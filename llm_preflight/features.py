@@ -355,6 +355,18 @@ def check_budget(config: dict[str, Any]) -> dict[str, Any]:
     return budget
 
 
+def native_request_error(
+    config: dict[str, Any], models: list[dict[str, Any]], model: dict[str, Any]
+) -> str | None:
+    """The first native request check that refuses a planned request, if any."""
+    try:
+        for _, options in _budget_work(config, models):
+            validate_native_request_options(model, options)
+    except ValueError as exc:
+        return str(exc)
+    return None
+
+
 def doctor_report(
     config: dict[str, Any],
     environment: dict[str, Any] | None = None,
@@ -375,11 +387,8 @@ def doctor_report(
     for model in models:
         provider = model.get("provider", "openai_compatible")
         resolved = {**PROVIDER_DEFAULTS.get(provider, {}), **model}
-        try:
-            for _, options in _budget_work(config, models):
-                validate_native_request_options(model, options)
-        except ValueError as exc:
-            checks.append({"ok": False, "model": model["model"], "message": str(exc)})
+        if message := native_request_error(config, models, model):
+            checks.append({"ok": False, "model": model["model"], "message": message})
             continue
         key_env = resolved.get("api_key_env")
         credential_source = None

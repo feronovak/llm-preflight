@@ -5662,3 +5662,69 @@ def test_dry_run_agent_smoke_on_mistral_large_4_with_top_p_one_exits_0(
     )
     cli.main()
     assert "mistral-large-4" in capsys.readouterr().out
+
+
+def test_mcp_config_file_is_still_a_benchmark_config(monkeypatch, tmp_path, capsys):
+    (tmp_path / "mcp").write_text(
+        json.dumps(
+            {
+                "prompt": "Reply with ok.",
+                "validation": {"exact": "ok"},
+                "models": [
+                    {
+                        "name": "local",
+                        "provider": "mock",
+                        "model": "local",
+                        "response": "ok",
+                    }
+                ],
+                "repetitions": 1,
+                "warmups": 0,
+            }
+        )
+    )
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(sys, "argv", ["llm-preflight", "mcp", "--dry-run", "--json"])
+
+    cli.main()
+
+    assert json.loads(capsys.readouterr().out)["requests"] == 1
+
+
+def test_mcp_subcommand_rejects_non_directory_workspace(monkeypatch, tmp_path, capsys):
+    target = tmp_path / "file.txt"
+    target.write_text("x")
+    monkeypatch.setattr(
+        sys, "argv", ["llm-preflight", "mcp", "--workspace", str(target)]
+    )
+
+    with pytest.raises(SystemExit) as exc_info:
+        cli.main()
+
+    assert exc_info.value.code == 2
+    assert "must be a directory" in capsys.readouterr().err
+
+
+def test_top_level_workspace_flag_still_rejected(monkeypatch, tmp_path):
+    monkeypatch.setattr(sys, "argv", ["llm-preflight", "--workspace", str(tmp_path)])
+
+    with pytest.raises(SystemExit) as exc_info:
+        cli.main()
+
+    assert exc_info.value.code == 2
+
+
+@pytest.mark.parametrize("flag", ["--version", "--vers", "--help", "--he", "-h"])
+@pytest.mark.parametrize("workspace_first", [False, True])
+def test_mcp_with_an_exiting_flag_keeps_the_benchmark_behaviour(
+    monkeypatch, tmp_path, capsys, flag, workspace_first
+):
+    workspace = ["--workspace", str(tmp_path)]
+    arguments = [*workspace, flag] if workspace_first else [flag, *workspace]
+    monkeypatch.setattr(sys, "argv", ["llm-preflight", "mcp", *arguments])
+
+    with pytest.raises(SystemExit) as exc_info:
+        cli.main()
+
+    assert exc_info.value.code == 0
+    assert capsys.readouterr().out

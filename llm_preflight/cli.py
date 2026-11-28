@@ -2887,7 +2887,36 @@ def _gate_main(argv: list[str]) -> None:
         raise SystemExit(exit_code)
 
 
+def _may_exit_before_parsing(arg: str) -> bool:
+    """An argument the benchmark parser may read as `--help`, `-h` or `--version`."""
+    if arg == "-h":
+        return True
+    return (
+        len(arg) > 2
+        and arg.startswith("--")
+        and any(flag.startswith(arg) for flag in ("--help", "--version"))
+    )
+
+
+def _starts_mcp_server(argv: list[str]) -> bool:
+    """Whether `mcp` is this subcommand and not a config path.
+
+    `--workspace` is rejected by the benchmark parser, so `mcp` starts the
+    server only then; a flag that exits 0 before that rejection, abbreviations
+    included, keeps winning.
+    """
+    rest = argv[2:]
+    if len(argv) < 2 or argv[1] != "mcp" or any(map(_may_exit_before_parsing, rest)):
+        return False
+    return any(arg == "--workspace" or arg.startswith("--workspace=") for arg in rest)
+
+
 def main() -> None:
+    if _starts_mcp_server(sys.argv):
+        from llm_preflight import mcp
+
+        mcp.main(sys.argv[2:], prog=f"{_display_command()} mcp")
+        return
     if len(sys.argv) > 1 and sys.argv[1] == "attest":
         try:
             _attest_main(sys.argv[2:])

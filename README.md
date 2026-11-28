@@ -339,6 +339,8 @@ Install the package (`python3 -m pip install llm-preflight`), then configure the
 stdio command `llm-preflight-mcp` in your MCP client. If you installed into a
 virtual environment, set `command` to the absolute path of that environment's
 `llm-preflight-mcp`, or install it with a pipx-style tool so it is on `PATH`.
+`llm-preflight mcp --workspace PATH` starts the same server and is the command
+that MCP Registry-driven clients derive.
 
 ```json
 {

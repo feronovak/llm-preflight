@@ -2112,6 +2112,19 @@ def test_cli_reference_documents_every_help_flag(argv, monkeypatch, capsys):
         assert re.search(rf"(?<![\w-]){re.escape(flag)}(?![\w-])", page), (argv, flag)
 
 
+def test_cli_reference_documents_the_mcp_subcommand_flags(capsys):
+    from llm_preflight import mcp
+
+    with pytest.raises(SystemExit):
+        mcp.main(["--help"])
+    flags = set(re.findall(r"(?<![\w-])--[a-z][a-z0-9-]*", capsys.readouterr().out))
+    page = (ROOT / "docs/reference/cli.md").read_text()
+
+    assert "--workspace" in flags
+    for flag in sorted(flags - {"--help"}):
+        assert re.search(rf"(?<![\w-]){re.escape(flag)}(?![\w-])", page), flag
+
+
 def test_action_doc_names_key_variables_for_doctor():
     page = (ROOT / "docs/automation/github-action.md").read_text()
 

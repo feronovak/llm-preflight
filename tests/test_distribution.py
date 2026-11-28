@@ -7,6 +7,8 @@ import sys
 import textwrap
 from pathlib import Path
 
+import pytest
+
 from llm_preflight import __version__
 
 ROOT = Path(__file__).parent.parent
@@ -98,6 +100,7 @@ def test_mcp_registry_manifest_and_plugin_keep_discovery_local_and_safe():
             "version": __version__,
             "transport": {"type": "stdio"},
             "packageArguments": [
+                {"type": "positional", "value": "mcp"},
                 {
                     "type": "named",
                     "name": "--workspace",
@@ -113,7 +116,7 @@ def test_mcp_registry_manifest_and_plugin_keep_discovery_local_and_safe():
                             "placeholder": "/absolute/path/to/repository",
                         }
                     },
-                }
+                },
             ],
         }
     ]
@@ -126,20 +129,35 @@ def test_mcp_registry_manifest_and_plugin_keep_discovery_local_and_safe():
     assert "must not infer approval" in skill
 
 
-def test_registry_workspace_argument_starts_the_server_with_the_selected_workspace(
-    tmp_path,
-):
-    manifest = json.loads((ROOT / "server.json").read_text())
-    package = manifest["packages"][0]
+def _registry_derived_argv(workspace, equals_form):
+    package = json.loads((ROOT / "server.json").read_text())["packages"][0]
+    entry = re.search(
+        rf'^{re.escape(package["identifier"])} = "([^"]+)"$',
+        (ROOT / "pyproject.toml").read_text(),
+        re.MULTILINE,
+    )
+    assert entry and entry.group(1) == "llm_preflight.__main__:main"
+    inputs = {"workspace_path": str(workspace)}
     arguments = []
-    inputs = {"workspace_path": str(tmp_path)}
     for argument in package["packageArguments"]:
+        value = argument["value"].format_map(inputs)
+        if argument["type"] == "named" and equals_form:
+            arguments.append(f"{argument['name']}={value}")
+            continue
         if argument["type"] == "named":
             arguments.append(argument["name"])
-        if "value" in argument:
-            arguments.append(argument["value"].format_map(inputs))
+        arguments.append(value)
+    return [sys.executable, "-m", "llm_preflight", *arguments]
 
-    (tmp_path / "benchmark.json").write_text(
+
+@pytest.mark.parametrize("equals_form", [False, True])
+@pytest.mark.parametrize("workspace_name", ["workspace", "pracovný priestor"])
+def test_registry_derived_command_starts_the_mcp_server(
+    tmp_path, workspace_name, equals_form
+):
+    workspace = tmp_path / workspace_name
+    workspace.mkdir()
+    (workspace / "benchmark.json").write_text(
         json.dumps(
             {
                 "prompt": "Reply with ok.",
@@ -159,9 +177,10 @@ def test_registry_workspace_argument_starts_the_server_with_the_selected_workspa
     )
     requests = [
         {"jsonrpc": "2.0", "id": 1, "method": "initialize"},
+        {"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
         {
             "jsonrpc": "2.0",
-            "id": 2,
+            "id": 3,
             "method": "tools/call",
             "params": {
                 "name": "dry_run_plan",
@@ -170,20 +189,36 @@ def test_registry_workspace_argument_starts_the_server_with_the_selected_workspa
         },
     ]
     result = subprocess.run(
-        [sys.executable, "-m", "llm_preflight.mcp", *arguments],
+        _registry_derived_argv(workspace, equals_form),
         input="".join(json.dumps(request) + "\n" for request in requests),
         capture_output=True,
         text=True,
         check=False,
         timeout=10,
+        encoding="utf-8",
     )
 
     assert result.returncode == 0, result.stderr
     responses = [json.loads(line) for line in result.stdout.splitlines()]
-    plan = responses[1]["result"]["structuredContent"]
+    assert {tool["name"] for tool in responses[1]["result"]["tools"]} == {
+        "audit_source",
+        "validate_config",
+        "dry_run_plan",
+        "run_preflight",
+        "diff_baseline",
+        "verify",
+        "gate",
+        "migrate_plan",
+    }
+    plan = responses[2]["result"]["structuredContent"]
     assert plan["ok"] is True
     assert plan["requests"] == 1
-    workspace = package["packageArguments"][0]["variables"]["workspace_path"]
+
+
+def test_registry_manifest_requires_a_workspace_directory():
+    package = json.loads((ROOT / "server.json").read_text())["packages"][0]
+    workspace = package["packageArguments"][1]["variables"]["workspace_path"]
+
     assert workspace["isRequired"] is True
     assert workspace["format"] == "filepath"
     assert "default" not in workspace

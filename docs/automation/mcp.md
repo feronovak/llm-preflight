@@ -56,8 +56,8 @@ select the MCP executable explicitly from the published package:
 Replace the workspace path with the repository the server may read. The PyPI
 package and MCP executable have different names, so this form selects the
 executable explicitly. The same server also starts as
-`uvx llm-preflight==VERSION mcp --workspace /absolute/path/to/repository` from
-2.25.10 on, which is the command a registry-driven client derives from `server.json`. Keep the
+`uvx llm-preflight==VERSION mcp --workspace /absolute/path/to/repository` with a
+release that includes the `mcp` subcommand, which is the command a registry-driven client derives from `server.json`. Keep the
 workspace argument and client-side tool approval enabled.
 
 `validate_config` advertises every JSON type accepted for the optional
@@ -216,12 +216,13 @@ the matching package version is available on PyPI.
 
 The manifest passes the fixed argument `mcp` before the required `--workspace`
 value, so a client that builds its command from the registry runs
-`uvx llm-preflight==VERSION mcp --workspace PATH`. `llm-preflight mcp` starts
-the same server as `llm-preflight-mcp`, with the same arguments and exit codes.
+`uvx llm-preflight==VERSION mcp --workspace PATH`. `llm-preflight mcp` with
+`--workspace` starts the same server as `llm-preflight-mcp`, with the same
+arguments and exit codes; without `--workspace`, `mcp` is read as a config path.
 A test builds that command from `server.json` and drives the handshake. The
 installed MCP command and explicit uv configuration above work too. Registry
-entries are immutable: versions before 2.25.10 keep the older command, which
-starts the benchmark CLI.
+entries are immutable: an entry published before the `mcp` subcommand keeps the
+older command, which starts the benchmark CLI.
 
 The repository also includes a small Codex plugin at
 `plugins/llm-preflight/`. Its skill teaches the no-spend workflow but

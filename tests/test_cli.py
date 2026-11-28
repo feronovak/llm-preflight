@@ -5712,3 +5712,19 @@ def test_top_level_workspace_flag_still_rejected(monkeypatch, tmp_path):
         cli.main()
 
     assert exc_info.value.code == 2
+
+
+@pytest.mark.parametrize("flag", ["--version", "--help", "-h"])
+@pytest.mark.parametrize("workspace_first", [False, True])
+def test_mcp_with_an_exiting_flag_keeps_the_benchmark_behaviour(
+    monkeypatch, tmp_path, capsys, flag, workspace_first
+):
+    workspace = ["--workspace", str(tmp_path)]
+    arguments = [*workspace, flag] if workspace_first else [flag, *workspace]
+    monkeypatch.setattr(sys, "argv", ["llm-preflight", "mcp", *arguments])
+
+    with pytest.raises(SystemExit) as exc_info:
+        cli.main()
+
+    assert exc_info.value.code == 0
+    assert capsys.readouterr().out

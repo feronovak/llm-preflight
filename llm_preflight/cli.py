@@ -2887,14 +2887,23 @@ def _gate_main(argv: list[str]) -> None:
         raise SystemExit(exit_code)
 
 
-def _has_workspace_flag(argv: list[str]) -> bool:
-    return any(
-        arg == "--workspace" or arg.startswith("--workspace=") for arg in argv[2:]
-    )
+_EXITING_FLAGS = {"--help", "-h", "--version"}
+
+
+def _starts_mcp_server(argv: list[str]) -> bool:
+    """Whether `mcp` is this subcommand and not a config path.
+
+    `--workspace` is rejected by the benchmark parser, so `mcp` starts the
+    server only then; a flag that exits 0 before that rejection keeps winning.
+    """
+    rest = argv[2:]
+    if len(argv) < 2 or argv[1] != "mcp" or _EXITING_FLAGS.intersection(rest):
+        return False
+    return any(arg == "--workspace" or arg.startswith("--workspace=") for arg in rest)
 
 
 def main() -> None:
-    if len(sys.argv) > 1 and sys.argv[1] == "mcp" and _has_workspace_flag(sys.argv):
+    if _starts_mcp_server(sys.argv):
         from llm_preflight import mcp
 
         mcp.main(sys.argv[2:], prog=f"{_display_command()} mcp")

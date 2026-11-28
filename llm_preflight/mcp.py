@@ -443,7 +443,7 @@ def _tools() -> list[dict[str, Any]]:
         {
             "ok": {
                 "type": "boolean",
-                "description": "False when a native request check refuses a planned request; see checks.",
+                "description": "False when a native request check refuses a planned request, or the profile selection or request plan is invalid; see checks.",
             },
             "name": {
                 "type": ["string", "null", "number", "boolean", "object", "array"],
@@ -461,7 +461,7 @@ def _tools() -> list[dict[str, Any]]:
                     },
                     "required": ["ok", "model", "message"],
                 },
-                "description": "One entry per model a native request check refuses, as --doctor reports it; empty when ok is true.",
+                "description": "One entry per model a native request check refuses, or whose profile selection or request plan is invalid, as --doctor reports it; empty when ok is true.",
             },
         },
         ["ok", "name", "models", "checks"],
@@ -1001,7 +1001,7 @@ def _call(
         validate_prompt_type(config)
         models = resolve_models(config)
         checks = [
-            {"ok": False, "model": model["model"], "message": message}
+            {"ok": False, "model": str(model["model"]), "message": message}
             for model in models
             if (message := native_request_error(config, models, model))
         ]

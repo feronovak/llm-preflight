@@ -228,6 +228,7 @@ def test_testpypi_clean_install_exercises_the_mcp_no_spend_handshake():
     workflow = (ROOT / ".github/workflows/testpypi.yml").read_text()
 
     assert "llm-preflight-mcp --workspace" in workflow
+    assert "llm-preflight mcp --workspace" in workflow
     assert '"method":"initialize"' in workflow
     assert '"method":"resources/read"' in workflow
     assert "safe-workflow" in workflow

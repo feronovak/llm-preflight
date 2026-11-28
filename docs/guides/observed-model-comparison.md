@@ -346,7 +346,6 @@ retains the row, settings, config and result hashes.
 
 | Provider route | Exact API model ID | Checks passed / 8 | API successes / 8 | Mean latency | Estimated cost / 8 |
 |---|---|---:|---:|---:|---:|
-| OpenAI (added 2026-11-18) | `gpt-6.2-astra` | 8/8 | 8/8 | 3.370s | $0.008224 |
 | OpenAI | `gpt-6.2-sol` | 8/8 | 8/8 | 1.471s | $0.002076 |
 
 It was measured on a different day and build than the 2026-10-29 rows, so it is

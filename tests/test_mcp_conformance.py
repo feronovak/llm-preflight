@@ -270,6 +270,26 @@ def test_every_tool_result_validates_against_its_output_schema(tmp_path):
             {"prompt": "Reply with ok.", "discovery": [{"provider": "openrouter"}]}
         )
     )
+    (tmp_path / "geo.json").write_text(
+        json.dumps(
+            {
+                "prompt": "hi",
+                "request": {"provider_options": {"anthropic": {"inference_geo": "us"}}},
+                "models": [
+                    {"provider": "anthropic", "model": "claude-opus-4-5-20251101"}
+                ],
+            }
+        )
+    )
+    (tmp_path / "numeric_model.json").write_text(
+        json.dumps(
+            {
+                "prompt": "hi",
+                "profiles": "nope",
+                "models": [{"provider": "anthropic", "model": 123}],
+            }
+        )
+    )
     (tmp_path / "live.json").write_text(
         json.dumps(
             {"prompt": "ok", "models": [{"provider": "openai", "model": "gpt-test"}]}
@@ -305,6 +325,8 @@ def test_every_tool_result_validates_against_its_output_schema(tmp_path):
         ],
         "validate_config": [
             ({"config": "mock.json"}, False),
+            ({"config": "geo.json"}, False),
+            ({"config": "numeric_model.json"}, False),
             ({"config": "missing.json"}, True),
         ],
         "dry_run_plan": [
@@ -359,6 +381,13 @@ def test_every_tool_result_validates_against_its_output_schema(tmp_path):
                 result["structuredContent"], tools[name]["outputSchema"]
             )
             assert not errors, (name, arguments, errors)
+    geo = _call(tmp_path, "validate_config", {"config": "geo.json"})
+    assert geo["structuredContent"]["ok"] is False
+    numeric = _call(tmp_path, "validate_config", {"config": "numeric_model.json"})
+    assert numeric["structuredContent"]["checks"][0]["model"] == "123"
+    assert (
+        "unknown profiles: nope" in numeric["structuredContent"]["checks"][0]["message"]
+    )
     retired = _call(tmp_path, "dry_run_plan", {"config": "retired.json"})
     assert retired["structuredContent"]["retirements"]["decision"] == "fail"
     assert retired["structuredContent"]["pricing_warnings"]

@@ -17,6 +17,7 @@ from .attestation import (
     load_record,
     verify_record,
 )
+from .catalog import resolve_models
 from .cli import (
     _format_audit_source,
     _format_gate,
@@ -31,6 +32,7 @@ from .features import (
     apply_provider_presets,
     check_budget,
     compare_results,
+    native_request_error,
 )
 from .redaction import redact_secrets
 from .retirements import today_utc
@@ -75,7 +77,8 @@ before a live run.
 
 1. Call `validate_config` after an LLM integration change. This validates any
    local image fixture path, MIME type, size, and content fingerprint without a
-   provider call.
+   provider call, and runs the same native request checks as `--doctor`. Report
+   `checks` when `ok` is false.
 2. Call `dry_run_plan` and report the request bound, estimated cost (which is
    intentionally unavailable for image inputs), pricing
    coverage, every non-eligible smoke reason, and the `retirements` decision:
@@ -438,14 +441,30 @@ def _tools() -> list[dict[str, Any]]:
     )
     error_or_validate = _output_schema(
         {
-            "ok": {"const": True},
+            "ok": {
+                "type": "boolean",
+                "description": "False when a native request check refuses a planned request, or the profile selection or request plan is invalid; see checks.",
+            },
             "name": {
                 "type": ["string", "null", "number", "boolean", "object", "array"],
                 "description": "Configured label, preserved as accepted JSON metadata.",
             },
             "models": {"type": "integer", "minimum": 0},
+            "checks": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "ok": {"const": False},
+                        "model": {"type": "string"},
+                        "message": {"type": "string"},
+                    },
+                    "required": ["ok", "model", "message"],
+                },
+                "description": "One entry per model a native request check refuses, or whose profile selection or request plan is invalid, as --doctor reports it; empty when ok is true.",
+            },
         },
-        ["ok", "name", "models"],
+        ["ok", "name", "models", "checks"],
         "Validated local configuration summary.",
     )
     error_or_migrate = _output_schema(
@@ -980,11 +999,18 @@ def _call(
     if name == "validate_config":
         config = _readonly_config(_path(arguments["config"], workspace))
         validate_prompt_type(config)
+        models = resolve_models(config)
+        checks = [
+            {"ok": False, "model": str(model["model"]), "message": message}
+            for model in models
+            if (message := native_request_error(config, models, model))
+        ]
         return _tool_result(
             {
-                "ok": True,
+                "ok": not checks,
                 "name": config.get("name"),
                 "models": len(config.get("models", [])),
+                "checks": checks,
             },
             standard=standard,
         )

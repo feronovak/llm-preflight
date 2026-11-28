@@ -213,6 +213,7 @@ def test_standard_mcp_describes_safe_tools_and_exposes_the_safe_workflow(tmp_pat
         "ok",
         "name",
         "models",
+        "checks",
     ]
     assert by_name["dry_run_plan"]["outputSchema"]["oneOf"][1]["required"] == [
         "ok",
@@ -1095,7 +1096,12 @@ def test_validate_config_name_schema_accepts_every_preserved_json_name(
 
     result = response["result"]
     assert result["isError"] is False
-    assert result["structuredContent"] == {"ok": True, "name": name, "models": 1}
+    assert result["structuredContent"] == {
+        "ok": True,
+        "name": name,
+        "models": 1,
+        "checks": [],
+    }
     schema = next(
         tool["outputSchema"]
         for tool in tools["result"]["tools"]
@@ -2258,3 +2264,76 @@ def test_run_tool_agent_smoke_on_mistral_large_4_with_top_p_one(tmp_path, monkey
     )
     assert plan["result"]["isError"] is False
     assert plan["result"]["structuredContent"]["ok"] is True
+
+
+GEO = {"provider_options": {"anthropic": {"inference_geo": "us"}}}
+
+
+def _geo_config(tmp_path, models, **extra):
+    config = {"prompt": "hi", "models": models, **extra}
+    (tmp_path / "benchmark.json").write_text(json.dumps(config))
+    return tmp_path / "benchmark.json"
+
+
+def _validate(tmp_path):
+    response = _tool(tmp_path, "validate_config", {"config": "benchmark.json"})
+    assert response["result"]["isError"] is False
+    return response["result"]["structuredContent"]
+
+
+@pytest.mark.parametrize(
+    "model", ["claude-opus-4-5-20251101", "claude-haiku-4-5-20251001"]
+)
+def test_validate_config_matches_doctor_for_models_without_inference_geo(
+    tmp_path, monkeypatch, capsys, model
+):
+    from llm_preflight import cli
+
+    monkeypatch.setattr(cli, "today_utc", lambda: date(2026, 10, 9))
+    config = _geo_config(
+        tmp_path, [{"provider": "anthropic", "model": model}], request=GEO
+    )
+    message = f"{model} does not support inference_geo"
+
+    code, out = _cli(monkeypatch, capsys, config, "--doctor", "--json", "--no-env-file")
+
+    assert code == 1
+    assert message in [check.get("message") for check in json.loads(out)["checks"]]
+    content = _validate(tmp_path)
+    assert content["ok"] is False
+    assert content["checks"] == [{"ok": False, "model": model, "message": message}]
+
+
+def test_validate_config_checks_profile_request_options(tmp_path):
+    _geo_config(
+        tmp_path,
+        [{"provider": "anthropic", "model": "claude-opus-4-5-20251101"}],
+        profiles="geo",
+        prompts=[{"name": "geo", "prompt": "hi", "request": GEO}],
+    )
+
+    assert _validate(tmp_path)["ok"] is False
+
+
+def test_validate_config_lists_each_failing_model_once(tmp_path):
+    _geo_config(
+        tmp_path,
+        [
+            {"provider": "anthropic", "model": "claude-opus-4-5-20251101"},
+            {"provider": "anthropic", "model": "claude-opus-4-8"},
+            {"provider": "mock", "model": "claude-opus-4-5-20251101"},
+        ],
+        request=GEO,
+    )
+
+    content = _validate(tmp_path)
+    assert content["ok"] is False
+    assert [check["model"] for check in content["checks"]] == [
+        "claude-opus-4-5-20251101"
+    ]
+
+
+def test_validate_config_valid_config_reports_empty_checks(tmp_path):
+    _geo_config(tmp_path, [{"provider": "mock", "model": "local", "response": "ok"}])
+
+    assert _validate(tmp_path) == {"ok": True, "name": None, "models": 1, "checks": []}

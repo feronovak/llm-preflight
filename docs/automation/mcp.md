@@ -218,7 +218,8 @@ The manifest passes the fixed argument `mcp` before the required `--workspace`
 value, so a client that builds its command from the registry runs
 `uvx llm-preflight==VERSION mcp --workspace PATH`. `llm-preflight mcp` with
 `--workspace` starts the same server as `llm-preflight-mcp`, with the same
-arguments and exit codes; without `--workspace`, `mcp` is read as a config path.
+arguments and exit codes, except that `--help`, `-h` and `--version` keep the
+benchmark CLI's behaviour; without `--workspace`, `mcp` is read as a config path.
 A test builds that command from `server.json` and drives the handshake. The
 installed MCP command and explicit uv configuration above work too. Registry
 entries are immutable: an entry published before the `mcp` subcommand keeps the

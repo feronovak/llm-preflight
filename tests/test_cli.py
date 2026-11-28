@@ -5714,7 +5714,7 @@ def test_top_level_workspace_flag_still_rejected(monkeypatch, tmp_path):
     assert exc_info.value.code == 2
 
 
-@pytest.mark.parametrize("flag", ["--version", "--help", "-h"])
+@pytest.mark.parametrize("flag", ["--version", "--vers", "--help", "--he", "-h"])
 @pytest.mark.parametrize("workspace_first", [False, True])
 def test_mcp_with_an_exiting_flag_keeps_the_benchmark_behaviour(
     monkeypatch, tmp_path, capsys, flag, workspace_first

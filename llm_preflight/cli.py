@@ -2887,17 +2887,26 @@ def _gate_main(argv: list[str]) -> None:
         raise SystemExit(exit_code)
 
 
-_EXITING_FLAGS = {"--help", "-h", "--version"}
+def _may_exit_before_parsing(arg: str) -> bool:
+    """An argument the benchmark parser may read as `--help`, `-h` or `--version`."""
+    if arg == "-h":
+        return True
+    return (
+        len(arg) > 2
+        and arg.startswith("--")
+        and any(flag.startswith(arg) for flag in ("--help", "--version"))
+    )
 
 
 def _starts_mcp_server(argv: list[str]) -> bool:
     """Whether `mcp` is this subcommand and not a config path.
 
     `--workspace` is rejected by the benchmark parser, so `mcp` starts the
-    server only then; a flag that exits 0 before that rejection keeps winning.
+    server only then; a flag that exits 0 before that rejection, abbreviations
+    included, keeps winning.
     """
     rest = argv[2:]
-    if len(argv) < 2 or argv[1] != "mcp" or _EXITING_FLAGS.intersection(rest):
+    if len(argv) < 2 or argv[1] != "mcp" or any(map(_may_exit_before_parsing, rest)):
         return False
     return any(arg == "--workspace" or arg.startswith("--workspace=") for arg in rest)
 

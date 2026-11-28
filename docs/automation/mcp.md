@@ -56,8 +56,8 @@ select the MCP executable explicitly from the published package:
 Replace the workspace path with the repository the server may read. The PyPI
 package and MCP executable have different names, so this form selects the
 executable explicitly. The same server also starts as
-`uvx llm-preflight==2.25.9 mcp --workspace /absolute/path/to/repository`, which
-is the command a registry-driven client derives from `server.json`. Keep the
+`uvx llm-preflight==VERSION mcp --workspace /absolute/path/to/repository` from
+2.25.10 on, which is the command a registry-driven client derives from `server.json`. Keep the
 workspace argument and client-side tool approval enabled.
 
 `validate_config` advertises every JSON type accepted for the optional

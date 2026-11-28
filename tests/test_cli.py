@@ -5664,14 +5664,31 @@ def test_dry_run_agent_smoke_on_mistral_large_4_with_top_p_one_exits_0(
     assert "mistral-large-4" in capsys.readouterr().out
 
 
-def test_mcp_subcommand_requires_workspace(monkeypatch, capsys):
-    monkeypatch.setattr(sys, "argv", ["llm-preflight", "mcp"])
+def test_mcp_config_file_is_still_a_benchmark_config(monkeypatch, tmp_path, capsys):
+    (tmp_path / "mcp").write_text(
+        json.dumps(
+            {
+                "prompt": "Reply with ok.",
+                "validation": {"exact": "ok"},
+                "models": [
+                    {
+                        "name": "local",
+                        "provider": "mock",
+                        "model": "local",
+                        "response": "ok",
+                    }
+                ],
+                "repetitions": 1,
+                "warmups": 0,
+            }
+        )
+    )
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(sys, "argv", ["llm-preflight", "mcp", "--dry-run", "--json"])
 
-    with pytest.raises(SystemExit) as exc_info:
-        cli.main()
+    cli.main()
 
-    assert exc_info.value.code == 2
-    assert "--workspace" in capsys.readouterr().err
+    assert json.loads(capsys.readouterr().out)["requests"] == 1
 
 
 def test_mcp_subcommand_rejects_non_directory_workspace(monkeypatch, tmp_path, capsys):

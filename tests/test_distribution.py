@@ -200,7 +200,16 @@ def test_registry_derived_command_starts_the_mcp_server(
 
     assert result.returncode == 0, result.stderr
     responses = [json.loads(line) for line in result.stdout.splitlines()]
-    assert len(responses[1]["result"]["tools"]) == 8
+    assert {tool["name"] for tool in responses[1]["result"]["tools"]} == {
+        "audit_source",
+        "validate_config",
+        "dry_run_plan",
+        "run_preflight",
+        "diff_baseline",
+        "verify",
+        "gate",
+        "migrate_plan",
+    }
     plan = responses[2]["result"]["structuredContent"]
     assert plan["ok"] is True
     assert plan["requests"] == 1

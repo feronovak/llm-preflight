@@ -2887,8 +2887,14 @@ def _gate_main(argv: list[str]) -> None:
         raise SystemExit(exit_code)
 
 
+def _has_workspace_flag(argv: list[str]) -> bool:
+    return any(
+        arg == "--workspace" or arg.startswith("--workspace=") for arg in argv[2:]
+    )
+
+
 def main() -> None:
-    if len(sys.argv) > 1 and sys.argv[1] == "mcp":
+    if len(sys.argv) > 1 and sys.argv[1] == "mcp" and _has_workspace_flag(sys.argv):
         from llm_preflight import mcp
 
         mcp.main(sys.argv[2:], prog=f"{_display_command()} mcp")

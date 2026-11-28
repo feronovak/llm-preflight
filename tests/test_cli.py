@@ -5662,3 +5662,36 @@ def test_dry_run_agent_smoke_on_mistral_large_4_with_top_p_one_exits_0(
     )
     cli.main()
     assert "mistral-large-4" in capsys.readouterr().out
+
+
+def test_mcp_subcommand_requires_workspace(monkeypatch, capsys):
+    monkeypatch.setattr(sys, "argv", ["llm-preflight", "mcp"])
+
+    with pytest.raises(SystemExit) as exc_info:
+        cli.main()
+
+    assert exc_info.value.code == 2
+    assert "--workspace" in capsys.readouterr().err
+
+
+def test_mcp_subcommand_rejects_non_directory_workspace(monkeypatch, tmp_path, capsys):
+    target = tmp_path / "file.txt"
+    target.write_text("x")
+    monkeypatch.setattr(
+        sys, "argv", ["llm-preflight", "mcp", "--workspace", str(target)]
+    )
+
+    with pytest.raises(SystemExit) as exc_info:
+        cli.main()
+
+    assert exc_info.value.code == 2
+    assert "must be a directory" in capsys.readouterr().err
+
+
+def test_top_level_workspace_flag_still_rejected(monkeypatch, tmp_path):
+    monkeypatch.setattr(sys, "argv", ["llm-preflight", "--workspace", str(tmp_path)])
+
+    with pytest.raises(SystemExit) as exc_info:
+        cli.main()
+
+    assert exc_info.value.code == 2

@@ -2888,6 +2888,11 @@ def _gate_main(argv: list[str]) -> None:
 
 
 def main() -> None:
+    if len(sys.argv) > 1 and sys.argv[1] == "mcp":
+        from llm_preflight import mcp
+
+        mcp.main(sys.argv[2:], prog=f"{_display_command()} mcp")
+        return
     if len(sys.argv) > 1 and sys.argv[1] == "attest":
         try:
             _attest_main(sys.argv[2:])

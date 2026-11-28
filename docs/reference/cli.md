@@ -10,7 +10,7 @@ Machine decision schemas and benchmark exit codes are unchanged.
 
 Run `llm-preflight --help` for the installed version. The options below match this
 version. A normal benchmark takes `config`, a benchmark JSON path. Standalone
-commands such as `init`, `catalog`, `models`, `migrate`, `report`, `attest`, `verify` and
+commands such as `init`, `catalog`, `models`, `migrate`, `mcp`, `report`, `attest`, `verify` and
 `gate`, plus `--audit-source`, `--quick`, `--diff` and `--replay`, have their own
 inputs; see their `--help`.
 
@@ -39,6 +39,7 @@ claim savings. Strict pricing freshness checks every source description.
 
 | Option | Default | Purpose |
 |---|---:|---|
+| `mcp --workspace PATH` | required | Start the local [MCP server](../automation/mcp.md) on stdio, the same server as `llm-preflight-mcp`. `PATH` must be an existing directory, else exit 2. It is the command the MCP Registry manifest derives, `uvx llm-preflight==VERSION mcp --workspace PATH`. No provider request. |
 | `report RESULT [--format html\|markdown\|svg] [--record RECORD] [--output PATH]` | HTML to stdout | Render saved schema-version-1 evidence offline; this command runs no benchmark. `svg` is the [preflight card](../guides/reports.md#preflight-card); `--record` adds the record's valid-until date and repository, and refuses a record that fails verification or attests another result. |
 | `attest RESULT [--config PATH] [--output PATH] [--force] [--json]` | `RESULT` with `.preflight.json` | Write an in-toto record that this result's check ran, with its decision copied, never upgraded. It refuses a result without schema-version-1 provenance and never replaces a record without `--force`. `--config` defaults to the result's recorded `source_config_path`. The record carries the GitHub Actions run identity the result recorded when it ran, only when `attest` runs in that same run; otherwise its origin is `local` and `attest` prints why (`origin_reason` in `--json`). No provider request. |
 | `verify RECORD [--max-age-days DAYS] [--json]` | 30 days | Report a record's integrity and freshness separately, with this verifier's retirement-snapshot date. Exit 0 intact and fresh, 1 integrity broken, 3 intact but stale or superseded. Signatures are not checked here; use `gh attestation verify`. |

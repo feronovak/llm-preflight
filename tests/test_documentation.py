@@ -2103,6 +2103,7 @@ def _help_flags(argv, monkeypatch, capsys):
         ["verify"],
         ["gate"],
         ["report"],
+        ["mcp"],
     ],
 )
 def test_cli_reference_documents_every_help_flag(argv, monkeypatch, capsys):

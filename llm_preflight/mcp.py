@@ -1205,10 +1205,12 @@ def _response(message: dict[str, Any], workspace: Path) -> dict[str, Any] | None
         }
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(description="Local LLM Preflight MCP server")
+def main(argv: list[str] | None = None, prog: str | None = None) -> None:
+    parser = argparse.ArgumentParser(
+        prog=prog, description="Local LLM Preflight MCP server"
+    )
     parser.add_argument("--workspace", type=Path, required=True)
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     workspace = args.workspace.resolve()
     if not workspace.is_dir():
         parser.error("--workspace must be a directory")

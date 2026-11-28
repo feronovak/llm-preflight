@@ -19,6 +19,10 @@
       },
       "packageArguments": [
         {
+          "type": "positional",
+          "value": "mcp"
+        },
+        {
           "type": "named",
           "name": "--workspace",
           "value": "{workspace_path}",

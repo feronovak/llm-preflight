@@ -2,7 +2,7 @@
 
 <!-- mcp-name: io.github.feronovak/llm-preflight -->
 
-**Last reviewed:** 2026-11-18 · **As of:** v2.25.8
+**Last reviewed:** 2026-11-29 · **As of:** v2.26.0
 
 [![PyPI](https://img.shields.io/pypi/v/llm-preflight)](https://pypi.org/project/llm-preflight/)
 [![Tests](https://github.com/feronovak/llm-preflight/actions/workflows/tests.yml/badge.svg)](https://github.com/feronovak/llm-preflight/actions/workflows/tests.yml)
@@ -242,7 +242,8 @@ keeping its existing fields, to check the validator locally:
 
 Microsoft Foundry has no starter, because every resource has its own URL: copy
 `examples/foundry-mai-thinking-1.json` and set `base_url` to your resource's
-`/openai/v1` route (key in `FOUNDRY_API_KEY`).
+`/openai/v1` route (key in `FOUNDRY_API_KEY`). The `foundry` provider is not yet
+live-smoked: it is tested with mocked fixtures only.
 
 Set `OPENAI_API_KEY` in your shell or in an uncommitted `.env.production`
 beside `live.json`. The config stores the variable name, never the key.

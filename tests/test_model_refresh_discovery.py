@@ -186,3 +186,15 @@ def test_cohere_discovery_stops_after_twenty_distinct_pages(monkeypatch):
     with pytest.raises(ValueError, match="20-page safety limit"):
         discover_models({"provider": "cohere", "limit": 5})
     assert len(calls) == 20
+
+
+def test_env_example_lists_every_provider_key():
+    from llm_preflight.providers import PROVIDER_DEFAULTS
+
+    template = Path(".env.example").read_text()
+    missing = [
+        defaults["api_key_env"]
+        for defaults in PROVIDER_DEFAULTS.values()
+        if defaults.get("api_key_env") and defaults["api_key_env"] not in template
+    ]
+    assert missing == []

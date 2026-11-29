@@ -167,6 +167,9 @@ OPENROUTER_API_KEY=""
 # TypeSafe / Jev: optional catalog access; excluded from the text live run.
 # Sign in and open API keys at https://console.typesafe.ai/
 TYPESAFE_API_KEY=""
+
+# Microsoft Foundry resource key, sent as a Bearer token; set base_url in the config, not here.
+FOUNDRY_API_KEY=""
 """
 
 INSTRUCTION_BLOCK_START = "<!-- llm-preflight:agent-instructions:v1:start -->"

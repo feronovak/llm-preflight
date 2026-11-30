@@ -59,16 +59,19 @@ llm-preflight draft-contract . --target app/models.py:Ticket
 
 The reply parser is read from the function around the call site:
 `json.loads`, `model_validate_json`, `parse_raw` and `validate_json` give
-`raw_json`. A call counts as fence handling only when it acts on the reply: its
-receiver or an argument is a name the parser call reads, or a name that value
-was assigned from (`body` in `body = cleaned.removeprefix(...)` when
-`cleaned = text.strip()` and the parser reads `body`). Then a string method that
-strips a fence (`strip`, `removeprefix`, `replace`, a regex `sub`, or `sub` on a
-name assigned from `re.compile` with a fence in its pattern) gives `fenced_ok`,
-and a regex or split on a fence gives `first_fenced_block`. A fence mentioned in
-a prompt, a fence strip on another variable, a `startswith` check, and fence
-handling inside a helper function are not counted. With no parser call in the
-function, `consumer` is left out.
+`raw_json`. A call counts as fence handling only when it acts on the reply. The
+reply is what the parser call reads, followed back through assignments, but only
+through string transforms: a name, an attribute or subscript of it, `+`, a
+method such as `strip()` or `removeprefix()` on it, and the text argument of
+`re.sub`, `re.search` or a compiled pattern's `sub` or `search`. The flow stops
+at any other call, so the prompt passed to the LLM call (`input=prompt`) and a
+helper's arguments (`clean(text)`) are never the reply. On the reply, a string
+method that strips a fence (`strip`, `removeprefix`, `replace`, a regex `sub`, or
+`sub` on a name assigned from `re.compile` with a fence in its pattern) gives
+`fenced_ok`, and a regex or split on a fence gives `first_fenced_block`. A fence
+mentioned in a prompt, a fence strip on another variable, a `startswith` check,
+and fence handling inside a helper function are not counted. With no parser call
+in the function, `consumer` is left out.
 
 ## How doubt is shown
 

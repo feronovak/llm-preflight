@@ -1184,3 +1184,61 @@ def test_populate_by_name_makes_an_aliased_field_not_inferred(tmp_path):
         assert [i["construct"] for i in result["not_inferred"]] == [
             "populate_by_name" if result is report else "validate_by_name"
         ]
+
+
+def _sent_prompt_app(tmp_path, prompt_line, after=""):
+    source = (
+        "import re\nfrom pydantic import BaseModel\n\n"
+        'TEMPLATE = "Reply with JSON, never in ``` fences"\n\n'
+        "class Ticket(BaseModel):\n    title: str\n\n"
+        "def read(client, note, ticket_text):\n"
+        f"    {prompt_line}\n"
+        "    reply = client.responses.create(model='x', input=prompt).output_text\n"
+        f"{after}"
+        "    return Ticket.model_validate_json(reply)\n"
+    )
+    (tmp_path / "app.py").write_text(source)
+    return build_report(tmp_path, "app.py:Ticket")
+
+
+@pytest.mark.parametrize(
+    "prompt_line",
+    [
+        'prompt = TEMPLATE.replace("```", "code fences") + ticket_text',
+        'prompt = note.strip("`") + ticket_text',
+        'prompt = re.sub(r"```", "", TEMPLATE) + ticket_text',
+    ],
+)
+def test_fence_handling_on_the_prompt_sent_to_the_llm_is_ignored(tmp_path, prompt_line):
+    report = _sent_prompt_app(tmp_path, prompt_line)
+
+    assert report["consumer"]["value"] == "raw_json"
+    assert "allow_fenced_json" not in report["config"]["prompts"][0]["validation"]
+    assert "fenced payload" in [i["name"] for i in report["fixtures"]]
+
+
+def test_fence_strip_on_the_llm_reply_still_counts(tmp_path):
+    report = _sent_prompt_app(
+        tmp_path,
+        "prompt = ticket_text",
+        '    reply = reply.strip().removeprefix("```json")\n',
+    )
+
+    assert report["consumer"]["value"] == "fenced_ok"
+
+
+def test_flow_does_not_pass_through_other_calls(tmp_path):
+    source = (
+        "from pydantic import BaseModel\n\n"
+        "class Ticket(BaseModel):\n    title: str\n\n"
+        "def read(text, client):\n"
+        "    client.create(response_format=Ticket)\n"
+        "    text.removeprefix('```')\n"
+        "    cleaned = clean(text)\n"
+        "    return Ticket.model_validate_json(cleaned)\n"
+    )
+    (tmp_path / "app.py").write_text(source)
+
+    report = build_report(tmp_path)
+
+    assert report["consumer"]["value"] == "raw_json"

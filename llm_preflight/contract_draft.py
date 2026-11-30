@@ -357,24 +357,84 @@ def _is_parser_call(node: ast.Call) -> bool:
     return is_json or func.attr in _PARSE_METHODS | {"validate_json"}
 
 
+_TRANSFORMS = {
+    "strip",
+    "lstrip",
+    "rstrip",
+    "removeprefix",
+    "removesuffix",
+    "replace",
+    "split",
+    "rsplit",
+    "partition",
+    "rpartition",
+    "group",
+    "groups",
+    "lower",
+    "upper",
+    "decode",
+    "encode",
+}
+_REGEX_CALLS = _FENCE_SPLITTERS | _FENCE_STRIPPERS | {"sub", "subn"}
+
+
+def _regex_subject(node: ast.Call, patterns: set[str]) -> ast.expr | None:
+    """The text a regex call works on: `re.sub(p, r, TEXT)` or `PATTERN.sub(r, TEXT)`."""
+    func = node.func
+    if not (isinstance(func, ast.Attribute) and func.attr in _REGEX_CALLS):
+        return None
+    if not isinstance(func.value, ast.Name):
+        return None
+    if func.value.id == "re":
+        index = 2 if func.attr in {"sub", "subn"} else 1
+    elif func.value.id in patterns:
+        index = 1 if func.attr in {"sub", "subn"} else 0
+    else:
+        return None
+    keywords = {kw.arg: kw.value for kw in node.keywords}
+    if index < len(node.args):
+        return node.args[index]
+    return keywords.get("string")
+
+
+def _flow(node: ast.expr, patterns: set[str]) -> set[str]:
+    """Names whose text the value is made from by string transforms alone.
+
+    A call that is not a string transform or a regex call ends the flow, so the
+    arguments of the LLM call that produced a reply (its prompt) never count.
+    """
+    if isinstance(node, ast.Name):
+        return {node.id}
+    if isinstance(node, (ast.Attribute, ast.Subscript, ast.Await, ast.Starred)):
+        return _flow(node.value, patterns)
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+        return _flow(node.left, patterns) | _flow(node.right, patterns)
+    if isinstance(node, ast.IfExp):
+        return _flow(node.body, patterns) | _flow(node.orelse, patterns)
+    if isinstance(node, ast.Call):
+        subject = _regex_subject(node, patterns)
+        if subject is not None:
+            return _flow(subject, patterns)
+        func = node.func
+        if isinstance(func, ast.Attribute) and func.attr in _TRANSFORMS:
+            return _flow(func.value, patterns)
+    return set()
+
+
 def _reply_names(
-    scope: ast.AST, parsers: list[ast.Call], patterns: set[str]
+    parsers: list[ast.Call], scope: ast.AST, patterns: set[str]
 ) -> set[str]:
-    """Names the parser call reads, and the names those were assigned from."""
-    skip = patterns | {"re"}
-    names = {name for call in parsers for arg in call.args for name in _names(arg)}
-    names -= skip
-    assigned = [
-        (target_names, value)
-        for node in ast.walk(scope)
-        for target_names, value in _assignments(node)
-    ]
+    """Names the parser reads, and the names those were made from."""
+    names = {
+        n for call in parsers for arg in call.args[:1] for n in _flow(arg, patterns)
+    }
+    assigned = [pair for node in ast.walk(scope) for pair in _assignments(node)]
     changed = True
     while changed:
         changed = False
         for targets, value in assigned:
-            if targets & names and not (_names(value) - skip) <= names:
-                names |= _names(value) - skip
+            if targets & names and not _flow(value, patterns) <= names:
+                names |= _flow(value, patterns)
                 changed = True
     return names
 
@@ -399,8 +459,7 @@ def _fence_handling(node: ast.Call, patterns: set[str], reply: set[str]) -> str 
     pattern_held = isinstance(func.value, ast.Name) and func.value.id in patterns
     if not (pattern_given or pattern_held):
         return None
-    acted_on = _names(func.value) | {n for arg in node.args for n in _names(arg)}
-    if not (acted_on - patterns - {"re"}) & reply:
+    if not _flow(node, patterns) & reply:
         return None
     if func.attr in _FENCE_SPLITTERS:
         return "first_fenced_block"
@@ -418,7 +477,7 @@ def _consumer(site: _Site) -> tuple[str | None, str | None]:
     if not parsers:
         return None, None
     patterns = _fence_patterns(site.module)
-    reply = _reply_names(site.scope, parsers, patterns)
+    reply = _reply_names(parsers, site.scope, patterns)
     for node in calls:
         handling = _fence_handling(node, patterns, reply)
         if handling:

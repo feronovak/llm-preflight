@@ -59,7 +59,7 @@ llm-preflight draft-contract . --target app/models.py:Ticket
 
 The reply parser is read from the function around the call site:
 `json.loads`, `model_validate_json` and `parse_raw` give `raw_json`; code that
-strips Markdown fences (`strip`, `removeprefix`, `replace`, a regex `sub`) gives
+strips Markdown fences (`strip`, `removeprefix`, `replace`, a regex `sub`, or `sub` on a name assigned from `re.compile`) gives
 `fenced_ok`, while a `startswith` check for a fence does not, and a regex or split on a fence gives
 `first_fenced_block`. Only a string method or regex call on the reply
 counts as fence handling; a fence mentioned in a prompt does not. When no parser is found, `consumer` is left out.

@@ -323,34 +323,36 @@ def _sites(reader: _Reader, classes: dict[str, list[_Class]]) -> list[_Site]:
 # --- consumer -------------------------------------------------------------
 
 
-def _compiles_a_fence(module: ast.Module) -> bool:
-    """Whether the module compiles a regex that mentions a Markdown fence."""
-    return any(
-        isinstance(node, ast.Call)
-        and _base_name(node.func) == "compile"
-        and any(
-            isinstance(arg, ast.Constant)
-            and isinstance(arg.value, str)
-            and "`" in arg.value
-            for arg in node.args
-        )
-        for node in ast.walk(module)
+def _fence_patterns(module: ast.Module) -> set[str]:
+    """Names assigned a compiled regex that mentions a Markdown fence."""
+    names: set[str] = set()
+    for node in ast.walk(module):
+        if (
+            isinstance(node, ast.Assign)
+            and isinstance(node.value, ast.Call)
+            and _base_name(node.value.func) == "compile"
+            and any(_mentions_fence(arg) for arg in node.value.args)
+        ):
+            names.update(t.id for t in node.targets if isinstance(t, ast.Name))
+    return names
+
+
+def _mentions_fence(node: ast.expr) -> bool:
+    return (
+        isinstance(node, ast.Constant)
+        and isinstance(node.value, str)
+        and "`" in node.value
     )
 
 
-def _fence_handling(node: ast.Call, compiled: bool) -> str | None:
+def _fence_handling(node: ast.Call, patterns: set[str]) -> str | None:
     """The consumer a call implies when it strips or looks for a fence."""
     func = node.func
     if not isinstance(func, ast.Attribute):
         return None
-    pattern_given = any(
-        isinstance(arg, ast.Constant)
-        and isinstance(arg.value, str)
-        and "`" in arg.value
-        for arg in node.args
-    )
-    # `pattern.sub(...)` on a compiled fence pattern has no fence argument.
-    pattern_held = compiled and _base_name(func.value) != "re"
+    pattern_given = any(_mentions_fence(arg) for arg in node.args)
+    # `FENCE.sub(...)` on a compiled fence pattern has no fence argument.
+    pattern_held = isinstance(func.value, ast.Name) and func.value.id in patterns
     if not (pattern_given or pattern_held):
         return None
     if func.attr in _FENCE_SPLITTERS:
@@ -365,11 +367,11 @@ def _fence_handling(node: ast.Call, compiled: bool) -> str | None:
 def _consumer(site: _Site) -> tuple[str | None, str | None]:
     """The parser the call site's function applies to the response text."""
     parsed: ast.Call | None = None
-    compiled = _compiles_a_fence(site.module)
+    patterns = _fence_patterns(site.module)
     for node in ast.walk(site.scope):
         if not isinstance(node, ast.Call):
             continue
-        handling = _fence_handling(node, compiled)
+        handling = _fence_handling(node, patterns)
         if handling:
             return handling, f"{site.file}:{node.lineno}"
         func = node.func

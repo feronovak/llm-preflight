@@ -1019,3 +1019,62 @@ def test_inherited_alias_generator_and_extra_forbid_are_read_from_the_base(tmp_p
     assert [i["construct"] for i in report["not_inferred"]] == ["alias_generator"]
     assert "additionalProperties" not in _schema(report)
     assert _rules(report)["$"]["status"] == "partial"
+
+
+def _plain_app(tmp_path, source):
+    (tmp_path / "app.py").write_text(textwrap.dedent(source))
+    return build_report(tmp_path)
+
+
+def test_compiled_fence_pattern_used_elsewhere_does_not_taint_other_calls(tmp_path):
+    report = _plain_app(
+        tmp_path,
+        """
+        import re
+        from pydantic import BaseModel
+
+        FENCE = re.compile(r"```json(.*?)```", re.S)
+
+        class Ticket(BaseModel):
+            title: str
+
+        def other(text):
+            return FENCE.search(text)
+
+        def read(text, client):
+            client.create(response_format=Ticket)
+            first_line = text.split("\\n", 1)[0]
+            return Ticket.model_validate_json(text)
+        """,
+    )
+
+    assert report["consumer"]["value"] == "raw_json"
+    assert "fenced payload" in [i["name"] for i in report["fixtures"]]
+
+
+def test_another_compiled_pattern_sub_is_not_fence_stripping(tmp_path):
+    report = _plain_app(
+        tmp_path,
+        """
+        import re
+        from pydantic import BaseModel
+
+        FENCE = re.compile(r"```")
+        SPACES = re.compile(r"\\s+")
+
+        class Ticket(BaseModel):
+            title: str
+
+        def guard(text):
+            if FENCE.search(text):
+                raise ValueError("no fences")
+
+        def read(text, client):
+            client.create(response_format=Ticket)
+            guard(text)
+            return Ticket.model_validate_json(SPACES.sub(" ", text))
+        """,
+    )
+
+    assert report["consumer"]["value"] == "raw_json"
+    assert "fenced payload" in [i["name"] for i in report["fixtures"]]

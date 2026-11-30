@@ -71,7 +71,9 @@ review.
 
 Start a preflight with a benchmark config that reflects the application's
 prompt and response contract. The other MCP tools use an existing
-workspace-relative config; they do not create or approve one. Use the CLI's
+workspace-relative config; they do not create or approve one. To start a
+config from the application's own Python models, call `draft_contract`: it
+returns a draft for a person to review and writes no file. Use the CLI's
 `--contract-check` to prove accepted and rejected response fixtures locally
 before a live run.
 

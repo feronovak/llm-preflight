@@ -114,13 +114,46 @@ def test_extra_forbid_maps_additional_properties_false():
     assert schema["additionalProperties"] is False
 
 
-def test_optional_field_is_partial_not_required():
+def test_optional_field_is_not_inferred_and_null_passes(tmp_path):
+    root = _app(
+        tmp_path,
+        """
+        from typing import Optional
+        from pydantic import BaseModel
+
+        class M(BaseModel):
+            title: str
+            assignee: Optional[str] = None
+            tags: list[Optional[str]]
+
+        def read(t):
+            return M.model_validate_json(t)
+        """,
+    )
+
+    report = build_report(root)
+
+    schema = _schema(report)
+    assert list(schema["properties"]) == ["title", "tags"]
+    assert schema["properties"]["tags"] == {"type": "array"}
+    assert "$.assignee" not in _rules(report)
+    assert [i["construct"] for i in report["not_inferred"]] == [
+        "Optional[str]",
+        "Optional[str]",
+    ]
+    validation = report["config"]["prompts"][0]["validation"]
+    evaluator = contract_draft.validation_evaluator(validation)
+    assert contract_draft._accepts(
+        '{"title":"a","assignee":null,"tags":[null,"x"]}', evaluator
+    )
+
+
+def test_nested_optional_field_is_left_out_of_the_nested_object():
     report = build_report(FIXTURES / "pydantic_app")
 
-    rule = _rules(report)["$.address.zip_code"]
-    assert rule["status"] == "partial"
-    assert "null" in rule["note"]
-    assert "zip_code" not in _schema(report)["properties"]["address"]["required"]
+    address = _schema(report)["properties"]["address"]
+    assert list(address["properties"]) == ["city"]
+    assert any(i["construct"] == "Optional[str]" for i in report["not_inferred"])
 
 
 def test_string_length_is_partial_and_keeps_the_type(tmp_path):
@@ -754,3 +787,157 @@ def test_next_commands_use_the_given_path_and_target():
     assert contract_draft.next_commands(
         {"ok": True, "written": "d.json"}, ".", None
     ) == ["llm-preflight d.json --contract-check --no-save"]
+
+
+def _drafted(tmp_path, body, target="app.py:M"):
+    header = "from typing import Annotated, Tuple\nfrom pydantic import *\n"
+    (tmp_path / "app.py").write_text(header + textwrap.dedent(body))
+    return build_report(tmp_path, target)
+
+
+def test_validation_alias_names_the_key_and_alias_choices_are_not_inferred(tmp_path):
+    report = _drafted(
+        tmp_path,
+        """
+        class M(BaseModel):
+            title: str = Field(validation_alias="Title")
+            both: str = Field(alias="a", validation_alias="b")
+            owner: str = Field(validation_alias=AliasChoices("x", "y"))
+            path: str = Field(validation_alias=AliasPath("a", 0))
+        """,
+    )
+
+    assert list(_schema(report)["properties"]) == ["Title", "b"]
+    constructs = [i["construct"] for i in report["not_inferred"]]
+    assert constructs == ["AliasChoices('x', 'y')", "AliasPath('a', 0)"]
+
+
+def test_alias_generator_is_not_inferred(tmp_path):
+    report = _drafted(
+        tmp_path,
+        """
+        class M(BaseModel):
+            model_config = ConfigDict(alias_generator=str.upper)
+            plain: str
+            named: str = Field(alias="Named")
+        """,
+    )
+
+    assert list(_schema(report)["properties"]) == ["Named"]
+    assert [i["construct"] for i in report["not_inferred"]] == ["alias_generator"]
+
+
+def test_fence_text_in_a_prompt_argument_does_not_set_fenced_ok(tmp_path):
+    root = _app(
+        tmp_path,
+        """
+        import textwrap
+        from pydantic import BaseModel
+
+        class Verdict(BaseModel):
+            label: str
+
+        def read(text, client):
+            client.create(
+                response_format=Verdict,
+                prompt=textwrap.dedent("Reply with bare JSON. Never wrap it in ``` fences."),
+            )
+            return Verdict.model_validate_json(text)
+        """,
+    )
+
+    report = build_report(root)
+
+    assert report["consumer"]["value"] == "raw_json"
+    validation = report["config"]["prompts"][0]["validation"]
+    assert "allow_fenced_json" not in validation
+    assert "fenced payload" in [i["name"] for i in report["fixtures"]]
+
+
+def test_default_inside_annotated_field_is_not_required(tmp_path):
+    report = _drafted(
+        tmp_path,
+        """
+        class M(BaseModel):
+            a: Annotated[int, Field(default=3)]
+            b: Annotated[int, Field(default=...)]
+            c: Annotated[int, Field(default_factory=int)]
+            d: Annotated[int, Field(alias="D")] = 5
+        """,
+    )
+
+    assert _schema(report)["required"] == ["b"]
+    assert list(_schema(report)["properties"]) == ["a", "b", "c", "D"]
+
+
+def test_only_variadic_tuples_map_to_items(tmp_path):
+    report = _drafted(
+        tmp_path,
+        """
+        class M(BaseModel):
+            pair: Tuple[int, str]
+            many: Tuple[int, ...]
+            bare: tuple
+            word: str
+        """,
+    )
+
+    props = _schema(report)["properties"]
+    assert "pair" not in props
+    assert props["many"] == {"type": "array", "items": {"type": "integer"}}
+    assert props["bare"] == {"type": "array"}
+    assert [i["construct"] for i in report["not_inferred"]] == ["Tuple[int, str]"]
+
+
+def test_fractional_integer_bounds_round_inward(tmp_path):
+    report = _drafted(
+        tmp_path,
+        """
+        class M(BaseModel):
+            a: int = Field(ge=0.5, le=9.5)
+            b: int = Field(gt=0.5, lt=3.5)
+        """,
+    )
+
+    props = _schema(report)["properties"]
+    assert props["a"] == {"type": "integer", "minimum": 1, "maximum": 9}
+    assert props["b"] == {"type": "integer", "minimum": 1, "maximum": 3}
+    assert report["ok"] is True
+
+
+def test_contradictory_bounds_give_ok_false_with_a_todo_not_an_error(tmp_path):
+    report = _drafted(
+        tmp_path,
+        """
+        class M(BaseModel):
+            a: int = Field(ge=5, le=1)
+        """,
+    )
+
+    assert report["ok"] is False
+    assert report["config"] is None
+    assert "minimum must not exceed maximum" in report["todo"][0]
+    assert contract_draft.exit_code(report) == 1
+
+
+def test_disagreeing_shapes_say_so_and_show_the_shape(tmp_path):
+    root = _app(
+        tmp_path,
+        """
+        from pydantic import BaseModel, TypeAdapter
+
+        class Label(BaseModel):
+            name: str
+
+        def read(text):
+            Label.model_validate_json(text)
+            return TypeAdapter(list[Label]).validate_json(text)
+        """,
+    )
+
+    report = build_report(root, "app.py:Label")
+
+    assert "disagree" in report["todo"][0]
+    text = contract_draft.format_report(report)
+    assert "candidate: Label (list)" in text
+    assert "candidate: Label (object)" in text

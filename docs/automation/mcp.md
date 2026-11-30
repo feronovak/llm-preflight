@@ -152,7 +152,8 @@ only literal model IDs; a model chosen at run time needs review.
 ## Start with a project contract
 
 The other MCP tools read an existing benchmark config; they do not create a
-project contract. Use the [project integration guide](../getting-started/project-integration.md)
+project contract. `draft_contract` drafts one from the application's Python
+models for a person to review; it writes no file. Use the [project integration guide](../getting-started/project-integration.md)
 to adapt one representative request, the application's response rule, accepted
 and rejected fixtures, an existing env-file reference, and request bounds.
 Run `llm-preflight benchmark.json --contract-check` to test those fixtures

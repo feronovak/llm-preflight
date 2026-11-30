@@ -60,7 +60,8 @@ llm-preflight draft-contract . --target app/models.py:Ticket
 The reply parser is read from the function around the call site:
 `json.loads`, `model_validate_json` and `parse_raw` give `raw_json`; code that
 strips Markdown fences gives `fenced_ok`, and a regex or split on a fence gives
-`first_fenced_block`. When no parser is found, `consumer` is left out.
+`first_fenced_block`. Only a string method or regex call on the reply
+counts as fence handling; a fence mentioned in a prompt does not. When no parser is found, `consumer` is left out.
 
 ## How doubt is shown
 
@@ -70,14 +71,20 @@ fingerprint.
 
 - `status: inferred` is a rule the code states.
 - `status: partial` is a weaker rule than the code enforces, and `note` says
-  what was dropped. An `Optional[X]` field becomes "not required" because the
-  subset has no null type; a string `min_length` or `pattern` keeps only the
-  type; any other constraint it does not map (`multiple_of`, `strict`, ...)
-  is named in the note; a missing parser is a partial `validation.consumer`.
+  what was dropped. A string `min_length` or `pattern` keeps only the type;
+  any other constraint it does not map (`multiple_of`, `strict`, ...) is named
+  in the note; a missing parser is a partial `validation.consumer`. A bound
+  that is not a whole number on an integer field is rounded inward.
 - `not_inferred` lists what could not be expressed, with `source`, `construct`
-  and `reason`: a `@field_validator`, an `Annotated` validator such as
-  `AfterValidator`, a `Union`, a custom `__get_validators__`.
-  These are never written to the config.
+  and `reason`, and the construct is never written to the config. That covers
+  a `@field_validator`, an `Annotated` validator such as `AfterValidator`, a
+  `Union`, a custom `__get_validators__`, and an `Optional[X]` field: it
+  accepts `null`, which the subset cannot say, so the field is left out of
+  `properties` rather than drafted as a non-null type. Likewise an
+  `AliasChoices`, an `AliasPath` or an `alias_generator` hides the key a field
+  is read from, and a fixed-length tuple such as `Tuple[int, str]` has no
+  equivalent; only `Tuple[X, ...]` maps to an array. A string `alias` or
+  `validation_alias` names the key.
 
 ## Fixtures
 

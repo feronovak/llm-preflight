@@ -2407,3 +2407,10 @@ def test_draft_contract_declares_a_read_only_closed_world_schema():
     }
     assert tool["inputSchema"]["required"] == ["path"]
     assert tool["inputSchema"]["additionalProperties"] is False
+
+
+def test_safe_workflow_names_draft_contract():
+    flat = " ".join(mcp.SAFE_WORKFLOW.split())
+
+    assert "`draft_contract`" in flat
+    assert "they do not create or approve one" in flat

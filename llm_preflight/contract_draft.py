@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import ast
 import json
+import math
 import shlex
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -36,6 +37,16 @@ _VALIDATOR_DECORATORS = {
     "model_validator",
     "root_validator",
 }
+_FENCE_STRIPPERS = {
+    "strip",
+    "lstrip",
+    "rstrip",
+    "removeprefix",
+    "removesuffix",
+    "replace",
+    "startswith",
+    "endswith",
+}
 _FENCE_SPLITTERS = {
     "search",
     "findall",
@@ -58,7 +69,8 @@ _FIXTURE_HINTS = (
 )
 _PLACEHOLDER_PROMPT = "TODO: replace with the prompt your application sends"
 _SCALARS = {"str": "string", "int": "integer", "float": "number", "bool": "boolean"}
-_LISTS = {"list", "List", "Sequence", "Set", "set", "FrozenSet", "frozenset", "Tuple"}
+_LISTS = {"list", "List", "Sequence", "Set", "set", "FrozenSet", "frozenset"}
+_TUPLES = {"tuple", "Tuple"}
 _DICTS = {"dict", "Dict", "Mapping"}
 _ENUM_BASES = {"Enum", "IntEnum", "StrEnum"}
 _WRONG_LABEL = "__not_a_label__"
@@ -84,7 +96,6 @@ class _Site:
 @dataclass
 class _Mapped:
     schema: dict[str, Any] | None
-    optional: bool = False
     notes: list[str] = field(default_factory=list)
 
 
@@ -321,12 +332,13 @@ def _consumer(site: _Site) -> tuple[str | None, str | None]:
                 for arg in node.args
                 if isinstance(arg, ast.Constant) and isinstance(arg.value, str)
             ]
-            fence = [text for text in text_args if "```" in text]
-            if fence and _base_name(node.func) in _FENCE_SPLITTERS:
-                return "first_fenced_block", f"{site.file}:{node.lineno}"
-            if fence or any(set(text) == {"`"} for text in text_args):
-                return "fenced_ok", f"{site.file}:{node.lineno}"
             func = node.func
+            method = func.attr if isinstance(func, ast.Attribute) else ""
+            fence = [text for text in text_args if "`" in text]
+            if fence and method in _FENCE_SPLITTERS:
+                return "first_fenced_block", f"{site.file}:{node.lineno}"
+            if fence and method in _FENCE_STRIPPERS:
+                return "fenced_ok", f"{site.file}:{node.lineno}"
             if parsed is None and isinstance(func, ast.Attribute):
                 is_json = func.attr == "loads" and _base_name(func.value) == "json"
                 if is_json or func.attr in _PARSE_METHODS | {"validate_json"}:
@@ -381,6 +393,14 @@ _HARMLESS_OPTIONS = {
 }
 
 
+def _is_number(value: Any) -> bool:
+    return (
+        isinstance(value, (int, float))
+        and not isinstance(value, bool)
+        and math.isfinite(value)
+    )
+
+
 def _apply_bounds(
     schema: dict[str, Any], options: dict[str, ast.expr], notes: list[str]
 ) -> None:
@@ -388,18 +408,20 @@ def _apply_bounds(
     handled: set[str] = set()
     for key, target in (("ge", "minimum"), ("le", "maximum")):
         bound = _constant(options.get(key))
-        if (
-            key in options
-            and kind in {"integer", "number"}
-            and isinstance(bound, (int, float))
-            and not isinstance(bound, bool)
-        ):
-            schema[target] = bound
+        if key in options and _is_number(bound) and kind in {"integer", "number"}:
+            round_ = (
+                (math.ceil if key == "ge" else math.floor)
+                if kind == "integer"
+                else None
+            )
+            schema[target] = round_(bound) if round_ else bound
             handled.add(key)
-    for key, delta, target in (("gt", 1, "minimum"), ("lt", -1, "maximum")):
+    for key, target in (("gt", "minimum"), ("lt", "maximum")):
         bound = _constant(options.get(key))
-        if key in options and kind == "integer" and type(bound) is int:
-            schema[target] = bound + delta
+        if key in options and _is_number(bound) and kind == "integer":
+            schema[target] = (
+                math.floor(bound) + 1 if key == "gt" else math.ceil(bound) - 1
+            )
             handled.add(key)
     for key, target in (("min_length", "minItems"), ("max_length", "maxItems")):
         bound = _constant(options.get(key))
@@ -467,7 +489,7 @@ def _unmapped(
 def _named(name: str, file: str, ctx: _Context, path: str, node: ast.AST) -> _Mapped:
     if name in _SCALARS:
         return _Mapped({"type": _SCALARS[name]})
-    if name in _LISTS:
+    if name in _LISTS | _TUPLES:
         return _Mapped({"type": "array"})
     if name in _DICTS:
         return _Mapped({"type": "object"}, notes=["dict values are not constrained"])
@@ -484,17 +506,15 @@ def _is_none(node: ast.expr) -> bool:
 def _union(
     parts: list[ast.expr], file: str, ctx: _Context, path: str, node: ast.AST
 ) -> _Mapped:
-    kept = [item for item in parts if not _is_none(item)]
-    if len(kept) == 1 and len(parts) == 2:
-        inner = _map(kept[0], file, ctx, path)
-        if inner.schema is not None:
-            inner.optional = True
-            inner.notes.append(
-                "Optional: the subset has no null type, so the field is not required"
-            )
-        return inner
     return _unmapped(
-        ctx, file, node, ast.unparse(node), "a Union has no equivalent in the subset"
+        ctx,
+        file,
+        node,
+        ast.unparse(node),
+        "null is accepted here and the subset has no null type"
+        if any(_is_none(item) for item in parts)
+        and len([i for i in parts if not _is_none(i)]) == 1
+        else "a Union has no equivalent in the subset",
     )
 
 
@@ -527,7 +547,17 @@ def _subscript(node: ast.Subscript, file: str, ctx: _Context, path: str) -> _Map
                 )
                 mapped.notes.append(f"{construct[:80]} is not enforced")
         return mapped
-    if head in _LISTS:
+    if head in _TUPLES:
+        if not (len(inner) == 2 and _constant(inner[1]) is Ellipsis):
+            return _unmapped(
+                ctx,
+                file,
+                node,
+                ast.unparse(node),
+                "a fixed-length tuple has no equivalent",
+            )
+        head = "list"
+    if head in _LISTS | {"list"}:
         items = _map(inner[0], file, ctx, f"{path}[]")
         if items.schema is None:
             return _Mapped({"type": "array"}, notes=["item type not inferred"])
@@ -573,48 +603,88 @@ def _class_chain(cls: _Class, ctx: _Context) -> list[_Class]:
     return [*chain, cls]
 
 
-def _forbids_extra(node: ast.ClassDef) -> bool:
+def _config_options(node: ast.ClassDef) -> dict[str, ast.expr]:
+    """Options of `model_config = ConfigDict(...)`, a dict, or a `Config` class."""
+    options: dict[str, ast.expr] = {}
     for item in node.body:
         if isinstance(item, ast.Assign) and any(
             isinstance(t, ast.Name) and t.id == "model_config" for t in item.targets
         ):
             value = item.value
             if isinstance(value, ast.Call):
-                extra = _keywords(value).get("extra")
+                options.update(_keywords(value))
             elif isinstance(value, ast.Dict):
-                extra = next(
-                    (
-                        v
-                        for k, v in zip(value.keys, value.values, strict=True)
-                        if _constant(k) == "extra"
-                    ),
-                    None,
+                options.update(
+                    {
+                        key.value: child
+                        for key, child in zip(value.keys, value.values, strict=True)
+                        if isinstance(key, ast.Constant) and isinstance(key.value, str)
+                    }
                 )
-            else:
-                extra = None
-            if extra is not None and _is_forbid(extra):
-                return True
         if isinstance(item, ast.ClassDef) and item.name == "Config":
             for line in item.body:
-                if (
-                    isinstance(line, ast.Assign)
-                    and any(
-                        isinstance(t, ast.Name) and t.id == "extra"
-                        for t in line.targets
+                if isinstance(line, ast.Assign):
+                    options.update(
+                        {
+                            t.id: line.value
+                            for t in line.targets
+                            if isinstance(t, ast.Name)
+                        }
                     )
-                    and _is_forbid(line.value)
-                ):
-                    return True
-    return False
+    return options
+
+
+def _forbids_extra(node: ast.ClassDef) -> bool:
+    extra = _config_options(node).get("extra")
+    return extra is not None and _is_forbid(extra)
 
 
 def _is_forbid(node: ast.expr) -> bool:
     return _constant(node) == "forbid" or _base_name(node) == "forbid"
 
 
-def _field_name(options: dict[str, ast.expr], name: str) -> str:
-    alias = _constant(options.get("alias"))
-    return alias if isinstance(alias, str) and alias else name
+def _annotated_fields(annotation: ast.expr) -> list[ast.Call]:
+    """The `Field(...)` calls inside an `Annotated[...]` annotation."""
+    if not (
+        isinstance(annotation, ast.Subscript)
+        and _base_name(annotation.value) == "Annotated"
+        and isinstance(annotation.slice, ast.Tuple)
+    ):
+        return []
+    calls = (_field_call(extra) for extra in annotation.slice.elts[1:])
+    return [call for call in calls if call is not None]
+
+
+def _field_options(item: ast.AnnAssign) -> dict[str, ast.expr]:
+    """Field options from the assigned `Field(...)` and from `Annotated` metadata."""
+    options: dict[str, ast.expr] = {}
+    for call in _annotated_fields(item.annotation):
+        options.update(_keywords(call))
+    assigned = _field_call(item.value)
+    if assigned is not None:
+        options.update(_keywords(assigned))
+    return options
+
+
+def _field_key(
+    options: dict[str, ast.expr], name: str, generated: bool
+) -> tuple[str | None, str]:
+    """The JSON key a field is read from, or None with the construct that hides it."""
+    for option in ("validation_alias", "alias"):
+        if option in options:
+            value = _constant(options[option])
+            if isinstance(value, str) and value:
+                return value, ""
+            return None, ast.unparse(options[option])
+    if generated:
+        return None, "alias_generator"
+    return name, ""
+
+
+def _field_has_default(item: ast.AnnAssign) -> bool:
+    return _has_default(item.value) or any(
+        _has_default(call) for call in _annotated_fields(item.annotation)
+    )
 
 
 def _object_schema(cls: _Class, ctx: _Context, path: str) -> dict[str, Any]:
@@ -623,6 +693,7 @@ def _object_schema(cls: _Class, ctx: _Context, path: str) -> dict[str, Any]:
     complete = True
     forbid = _forbids_extra(cls.node)
     total = True
+    generator_noted = False
     for entry in _class_chain(cls, ctx):
         _note_validators(entry, ctx)
         keywords = {kw.arg: kw.value for kw in entry.node.keywords}
@@ -640,8 +711,23 @@ def _object_schema(cls: _Class, ctx: _Context, path: str) -> dict[str, Any]:
             ):
                 continue
             call = _field_call(item.value)
+            key, hidden = _field_key(
+                _field_options(item),
+                name,
+                "alias_generator" in _config_options(entry.node),
+            )
+            if key is None:
+                complete = False
+                if hidden != "alias_generator" or not generator_noted:
+                    ctx.skip(
+                        entry.file,
+                        item,
+                        hidden[:80],
+                        "the key this field is read from cannot be named statically",
+                    )
+                    generator_noted = generator_noted or hidden == "alias_generator"
+                continue
             options = _keywords(call) if call is not None else {}
-            key = _field_name(options, name)
             mapped = _annotation(
                 item.annotation, entry.file, ctx, f"{path}.{key}", options
             )
@@ -654,8 +740,7 @@ def _object_schema(cls: _Class, ctx: _Context, path: str) -> dict[str, Any]:
                     total or wrapper == "Required"
                 )
             else:
-                is_required = not _has_default(item.value)
-            is_required = is_required and not mapped.optional
+                is_required = not _field_has_default(item)
             properties[key] = mapped.schema
             if is_required and key not in required:
                 required.append(key)
@@ -933,6 +1018,20 @@ def _empty_report(reader: _Reader, candidates: list[dict[str, Any]]) -> dict[str
     }
 
 
+def _not_selected(chosen: list[tuple[_Class, str, list[_Site]]]) -> str:
+    if not chosen:
+        return (
+            "No LLM call site with a known model was found; "
+            "name the model with --target FILE:NAME."
+        )
+    if len({id(cls) for cls, _, _ in chosen}) == 1:
+        return (
+            "The call sites of this model disagree on its shape (list or object); "
+            "no draft was made. Make them agree or draft each call site's model."
+        )
+    return "Name the model with --target FILE:NAME."
+
+
 def build_report(path: Path, target: str | None = None) -> dict[str, Any]:
     """Read the project at `path` and draft a contract; nothing is written."""
     if not path.exists():
@@ -948,11 +1047,7 @@ def build_report(path: Path, target: str | None = None) -> dict[str, Any]:
     listed = [_candidate(cls, shape, found) for cls, shape, found in chosen]
     report = _empty_report(reader, listed)
     if len(chosen) != 1:
-        report["todo"] = [
-            "Name the model with --target FILE:NAME."
-            if chosen
-            else "No LLM call site with a known model was found; name the model with --target FILE:NAME."
-        ]
+        report["todo"] = [_not_selected(chosen)]
         return report
     cls, shape, found = chosen[0]
     return _draft(
@@ -1026,7 +1121,11 @@ def _finish(
     report: dict[str, Any], reader: _Reader, validation: dict[str, Any], cls: _Class
 ) -> None:
     schema = validation["json_schema"]
-    validate_output_schema(schema, "validation.json_schema")
+    try:
+        validate_output_schema(schema, "validation.json_schema")
+    except ValueError as exc:
+        report["todo"] = [f"The drafted schema was refused by the validator: {exc}"]
+        return
     evaluator = validation_evaluator(validation)
     passes, conflicts, skipped = _repo_fixtures(reader, schema, evaluator)
     if not passes:
@@ -1072,9 +1171,20 @@ def _finish(
         "max_requests": 2,
         "request": {"max_output_tokens": 512, "retry": {"max_attempts": 1}},
     }
-    validate_config_validations(config)
-    if not check_contract(config)["ok"]:
-        raise ValueError("the drafted fixtures do not match the drafted validator")
+    try:
+        validate_config_validations(config)
+        proven = check_contract(config)["ok"]
+    except ValueError as exc:
+        report["todo"] = [f"The drafted config was refused by the validator: {exc}"]
+        return
+    if not proven:
+        report["todo"] = [
+            (
+                "The drafted fixtures do not match the drafted validator; "
+                "the draft was dropped. Name a simpler model with --target."
+            )
+        ]
+        return
     report["ok"] = True
     report["config"] = config
     report["conflicts"] = conflicts
@@ -1139,7 +1249,7 @@ def format_report(report: dict[str, Any]) -> str:
     else:
         lines.append("No single target model was selected.")
         lines += [
-            f"  candidate: {item['name']} at {item['file']}:{item['line']}"
+            f"  candidate: {item['name']} ({item['shape']}) at {item['file']}:{item['line']}"
             for item in report["candidates"]
         ]
     consumer = report["consumer"]

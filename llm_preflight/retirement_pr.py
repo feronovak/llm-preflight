@@ -62,6 +62,16 @@ def _is_stale(verdict: dict[str, Any], today: date) -> bool:
     return (today - date.fromisoformat(as_of)).days > DEFAULT_MAX_AGE_DAYS
 
 
+def _in_workflows(target: Path) -> bool:
+    """Whether the file written is under a `.github/workflows` directory.
+
+    The check is on the resolved target, so a symlink to a workflow and a
+    `--source` set below `.github` are both caught.
+    """
+    parts = target.parts
+    return any(parts[i : i + 2] == _WORKFLOWS for i in range(len(parts) - 1))
+
+
 def _skip_reason(
     reference: dict[str, Any], today: date, protected: set[Path], root: Path
 ) -> str | None:
@@ -75,10 +85,10 @@ def _skip_reason(
         return "no_named_replacement"
     if verdict.get("replacement_status") in _AFFECTED:
         return "replacement_unusable"
-    path = Path(reference["path"])
-    if path.parts[:2] == _WORKFLOWS:
+    target = (root / reference["path"]).resolve()
+    if _in_workflows(target):
         return "workflow_file"
-    if (root / path).resolve() in protected:
+    if target in protected:
         return "candidate_file"
     return None
 

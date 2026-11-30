@@ -262,6 +262,28 @@ def test_workflow_files_are_never_edited(rows, spend, repo, monkeypatch, capsys)
     assert {s["reason"] for s in result["skipped"]} == {"workflow_file"}
 
 
+def test_workflow_reached_by_symlink_is_never_edited(
+    rows, spend, repo, monkeypatch, capsys
+):
+    workflow = repo / ".github" / "workflows" / "ci.yml"
+    before = workflow.read_bytes()
+    (repo / "models.yml").symlink_to(workflow)
+    result = _prepare(monkeypatch, capsys, repo)
+    assert workflow.read_bytes() == before
+    assert all(s["path"] != "models.yml" for s in result["swaps"])
+    assert {"models.yml"} <= {s["path"] for s in result["skipped"]}
+
+
+def test_workflow_is_never_edited_when_source_is_below_github(
+    rows, spend, repo, monkeypatch, capsys
+):
+    workflow = repo / ".github" / "workflows" / "ci.yml"
+    before = workflow.read_bytes()
+    result = _prepare(monkeypatch, capsys, repo / ".github", config=None)
+    assert workflow.read_bytes() == before
+    assert result["swaps"] == [] and result["decision"] == "none"
+
+
 def test_candidate_file_is_never_edited(rows, spend, repo, monkeypatch, capsys):
     _prepare(monkeypatch, capsys, repo)
     candidate = (repo / "retirement-candidate.json").read_text()

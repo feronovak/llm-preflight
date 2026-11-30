@@ -3,6 +3,7 @@ import os
 import shutil
 import subprocess
 import sys
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -5728,3 +5729,80 @@ def test_mcp_with_an_exiting_flag_keeps_the_benchmark_behaviour(
 
     assert exc_info.value.code == 0
     assert capsys.readouterr().out
+
+
+def _canary_config(tmp_path):
+    config = tmp_path / "benchmark.json"
+    config.write_text(
+        '{"prompt":"Reply with ok","validation":{"exact":"ok"},'
+        '"models":[{"provider":"mock","model":"local","response":"ok",'
+        '"input_cost_per_million":1,"output_cost_per_million":1}],'
+        '"max_requests":12,"max_estimated_cost_usd":0.01}'
+    )
+    return config
+
+
+def _canary_approve(monkeypatch, config, approval, *extra, ceiling="0.05"):
+    expiry = datetime.now(timezone.utc) + timedelta(days=30)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "llm-preflight",
+            "canary",
+            "approve",
+            str(config),
+            "--approval",
+            str(approval),
+            "--period-ceiling-usd",
+            ceiling,
+            "--period-max-requests",
+            "100",
+            "--note",
+            "Reviewed.",
+            "--expires-at",
+            expiry.isoformat(),
+            *extra,
+        ],
+    )
+    cli.main()
+
+
+def test_canary_approve_prints_the_plan_and_writes_a_standing_approval(
+    monkeypatch, tmp_path, capsys
+):
+    config = _canary_config(tmp_path)
+    approval = tmp_path / "canary.approval.json"
+
+    _canary_approve(monkeypatch, config, approval)
+
+    assert "No request was sent." in capsys.readouterr().out
+    written = json.loads(approval.read_text())
+    assert written["kind"] == "llm-preflight-standing-approval"
+    assert written["authorizes_paid_run"] is False
+    assert written["bounds"]["period_ceiling_usd"] == 0.05
+    assert written["bounds"]["period_max_runs"] >= 1
+    for key in ("plan_sha256", "contract_sha256", "routes_sha256", "selection_sha256"):
+        assert len(written[key]) == 64
+    with pytest.raises(SystemExit) as exc:
+        _canary_approve(monkeypatch, config, approval)
+    assert exc.value.code == 2
+    assert "already exists" in capsys.readouterr().err
+    _canary_approve(monkeypatch, config, approval, "--replace")
+
+
+def test_canary_approve_refuses_a_ceiling_below_one_run_and_writes_nothing(
+    monkeypatch, tmp_path, capsys
+):
+    approval = tmp_path / "canary.approval.json"
+    plan = cli.dry_run_plan(cli._migrate_config(_canary_config(tmp_path)), None)
+    too_small = str(plan["maximum_estimated_cost_usd"] / 2)
+
+    with pytest.raises(SystemExit) as exc:
+        _canary_approve(
+            monkeypatch, tmp_path / "benchmark.json", approval, ceiling=too_small
+        )
+
+    assert exc.value.code == 2
+    assert not approval.exists()
+    assert "do not fit one run" in capsys.readouterr().err

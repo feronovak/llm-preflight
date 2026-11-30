@@ -108,6 +108,24 @@ evidence for your route. Do not advance the date without checking the source:
 }
 ```
 
+### Standing approval and monthly ledger
+
+A receipt from `--approval-receipt` bounds one run and does not limit how often
+it is used. For a run that repeats on a schedule, record a standing approval
+with `llm-preflight canary approve` ([CLI reference](../reference/cli.md#standing-approval-for-scheduled-runs)).
+It caps spend per UTC calendar month by a USD ceiling and a request count,
+expires after at most 12 months, and is void when the plan, contract, routes,
+selection or any bound changes, including a package upgrade that changes the
+plan. `approve` sends no request.
+
+A run that uses a standing approval is counted in a ledger file
+(`canary.ledger.json`) bound to the approval's digest, with one entry per month
+(`runs`, `requests`, `max_estimated_cost_usd`). The entry is written before the
+run's first request, so a crashed run still counts. A missing ledger refuses
+the run; only an explicit start creates one, and never over an existing file. A
+ledger that is malformed, belongs to another approval, or has no room left for
+one more worst-case run refuses too. The counts reset in the next UTC month.
+
 `migrate --run` spends only after a recorded approval receipt matches the plan built from the candidate file, the plan has a maximum cost, and the budget check passes; otherwise it loads no env file and calls no provider. The receipt bounds each run, not their total: until it expires, every `--run` on the same candidate spends up to `maximum_estimated_cost_usd` again. For a single run, choose a short `--approval-expires-at` or delete the receipt afterwards.
 
 Run `--dry-run` or `--pricing-check` after pricing edits. The coverage report

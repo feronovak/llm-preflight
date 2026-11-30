@@ -56,6 +56,19 @@ the config. Masking does not change the approval receipt hash, which still
 covers the unmasked plan; a receipt still reports `mismatch` when the plan
 changes.
 
+## Standing approval and ledger files
+
+`canary approve` writes a `llm-preflight-standing-approval` file (`schema_version`
+1): `plan_sha256`, `contract_sha256`, `routes_sha256`, `selection_sha256`,
+`bounds` (`possible_requests_per_run`, `maximum_estimated_cost_usd_per_run`,
+`period` `calendar-month-utc`, `period_max_requests`, `period_ceiling_usd`,
+`period_max_runs`), `created_at`, `expires_at`, `note`,
+`recorded_human_approval: true` and `authorizes_paid_run: false`. Its ledger is a
+`llm-preflight-canary-ledger` file (`schema_version` 1): `approval_sha256` (the
+digest of the approval's canonical JSON) and `months`, a map from `YYYY-MM` (UTC)
+to `runs`, `requests` and `max_estimated_cost_usd` (a decimal string). Neither
+file is a result and neither holds response or prompt text.
+
 A result masks every `base_url` the same way: `models[].base_url` and each
 `base_url` under `source_config` (run `--json`, the saved result files and the MCP
 `run_preflight` result). A host-name token stays visible, so keep credentials

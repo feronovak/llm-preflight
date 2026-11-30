@@ -9,6 +9,7 @@ rebuilt now. The comment is the authorizing act; nothing here merges anything.
 
 from __future__ import annotations
 
+import json
 import re
 import shutil
 import subprocess  # nosec B404 - only CalledProcessError is used; run_git starts Git
@@ -21,7 +22,7 @@ from typing import Any
 
 from .approval import create_approval_receipt, write_approval_receipt
 from .git import run_git
-from .migrate import build_report, exit_code
+from .migrate import _COPIED, build_report, exit_code
 from .redaction import redact_secrets
 from .retirements import DEFAULT_MAX_AGE_DAYS
 from .source_audit import audit_source
@@ -38,6 +39,7 @@ _APPROVAL = re.compile(
 )
 _LOGIN = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})")
 _AFFECTED = {"retired", "retiring"}
+_OVERRIDES = "contract_row_has_overrides"
 _REPORTED = _AFFECTED | {"stale", "alias_unmapped"}
 _COVERED = {"candidate", "replacement_in_config"}
 _JS_SUFFIXES = {".js", ".mjs", ".cjs", ".ts", ".tsx"}
@@ -72,6 +74,19 @@ def _in_workflows(target: Path) -> bool:
     return any(parts[i : i + 2] == _WORKFLOWS for i in range(len(parts) - 1))
 
 
+def _is_record(target: Path) -> bool:
+    """llm-preflight's own evidence: a record of what was approved or run."""
+    if ".llm-preflight" in target.parts or target.name.endswith(".preflight.json"):
+        return True
+    if target.suffix != ".json":
+        return False
+    try:
+        data = json.loads(target.read_text(encoding="utf-8"))
+    except (OSError, ValueError, RecursionError):
+        return False
+    return isinstance(data, dict) and "approvals" in data
+
+
 def _skip_reason(
     reference: dict[str, Any], today: date, protected: set[Path], root: Path
 ) -> str | None:
@@ -90,6 +105,8 @@ def _skip_reason(
         return "workflow_file"
     if target in protected:
         return "candidate_file"
+    if _is_record(target):
+        return "llm_preflight_record"
     return None
 
 
@@ -238,10 +255,16 @@ def _contract_gap(
     config: Path | None,
     report: dict[str, Any] | None,
     swaps: list[dict[str, Any]],
+    skipped: list[dict[str, Any]],
 ) -> str | None:
     """Why the paid check cannot be offered, or None when the contract is usable."""
     if config is None:
         return "no benchmark config (contract) was given; see `llm-preflight init`"
+    if any(item["reason"] == _OVERRIDES for item in skipped):
+        return (
+            "a contract row has settings the tested candidate does not copy; "
+            "change that row by hand"
+        )
     candidate = report["candidate_config"] if report else None
     plan = report["plan"] if report else None
     if candidate is None or plan is None:
@@ -266,6 +289,15 @@ def _mark_coverage(swaps: list[dict[str, Any]], report: dict[str, Any] | None) -
         swap["covered"] = (swap["provider"], _catalog(swap["model"]).lower()) in covered
 
 
+def _config_rows(config: Path) -> dict[tuple[str, str], list[dict[str, Any]]]:
+    """The contract's model rows by provider and catalog ID."""
+    rows: dict[tuple[str, str], list[dict[str, Any]]] = {}
+    for row in json.loads(config.read_text(encoding="utf-8")).get("models", []):
+        key = (row.get("provider", "openai_compatible"), _catalog(row["model"]).lower())
+        rows.setdefault(key, []).append(row)
+    return rows
+
+
 def _config_rows_kept(
     swaps: list[dict[str, Any]],
     skipped: list[dict[str, Any]],
@@ -273,9 +305,14 @@ def _config_rows_kept(
     report: dict[str, Any] | None,
     root: Path,
 ) -> list[dict[str, Any]]:
-    """Leave the config row alone when its replacement is already in the config."""
+    """Leave a config row alone when it is already replaced or cannot be copied.
+
+    The candidate copies only provider, route and key settings, so a row with
+    other keys (overrides, prices) would not be the row the smoke tested.
+    """
     if config is None or report is None:
         return swaps
+    rows = _config_rows(config)
     present = {
         (entry["provider"], _catalog(entry["model"]).lower())
         for entry in report["models"]
@@ -284,10 +321,15 @@ def _config_rows_kept(
     kept = []
     for swap in swaps:
         same = (root / swap["path"]).resolve() == config.resolve()
-        if same and (swap["provider"], _catalog(swap["model"]).lower()) in present:
+        key = (swap["provider"], _catalog(swap["model"]).lower())
+        reason = None
+        if same and key in present:
+            reason = "replacement_in_config"
+        elif same and any(set(row) - {"model", *_COPIED} for row in rows.get(key, [])):
+            reason = _OVERRIDES
+        if reason:
             skipped.append(
-                {k: swap[k] for k in ("path", "line", "model")}
-                | {"reason": "replacement_in_config"}
+                {k: swap[k] for k in ("path", "line", "model")} | {"reason": reason}
             )
         else:
             kept.append(swap)
@@ -399,20 +441,21 @@ def run(
         )
     swaps = _config_rows_kept(swaps, skipped, config, report, root)
     _mark_coverage(swaps, report)
-    gap = _contract_gap(config, report, swaps)
+    blocked = any(item["reason"] == _OVERRIDES for item in skipped)
+    gap = _contract_gap(config, report, swaps, skipped)
     plan = report["plan"] if report else None
     line = None if gap or plan is None else _approval_line(plan)
     state: dict[str, Any] = {"state": "missing"}
     ran = False
-    if approval and swaps:
+    if approval and (swaps or blocked):
         state = (
             check_approval(*approval, plan)
             if plan is not None and not gap
             else _refuse(gap or "no plan could be built")
         )
-        if state["state"] == "approved" and config and candidate:
+        if state["state"] == "approved" and config and candidate and plan:
             report, state = _paid_check(
-                config, candidate, today, plan_for, smoke_for, approval
+                config, candidate, today, plan_for, smoke_for, approval, plan
             )
             ran = state["state"] == "recorded"
             if not ran:
@@ -422,7 +465,9 @@ def run(
         swaps, skipped = done, skipped + failed
     stage = "run" if ran else "refused" if state["state"] == "refused" else "prepared"
     decision, reason = (
-        _decide(gap, report, ran) if swaps else ("none", "nothing to replace")
+        _decide(gap, report, ran)
+        if swaps or blocked
+        else ("none", "nothing to replace")
     )
     ref = _tested_ref(root) if ran else None
     return _result(
@@ -437,13 +482,17 @@ def _paid_check(
     plan_for: Callable[[Path], dict[str, Any]],
     smoke_for: Callable[[Path], dict[str, Any]],
     approval: tuple[str, str, str],
+    plan: dict[str, Any],
 ) -> tuple[dict[str, Any], dict[str, Any]]:
-    """Write the 15-minute receipt in a private temp directory and run once."""
+    """Write the 15-minute receipt for the plan the comment was checked against.
+
+    `migrate` rebuilds the plan and compares it to the receipt, so a plan that
+    changed since the check ends in `mismatch` and no request.
+    """
     _, approver, url = approval
     workdir = Path(tempfile.mkdtemp(prefix="llm-preflight-approval-"))
     try:
         path = workdir / "receipt.json"
-        plan = plan_for(candidate)
         expiry = datetime.now(timezone.utc) + timedelta(minutes=RECEIPT_MINUTES)
         receipt = create_approval_receipt(
             plan, note=f"{approver} {url}", expires_at=expiry.isoformat()

@@ -284,6 +284,88 @@ def test_workflow_is_never_edited_when_source_is_below_github(
     assert result["swaps"] == [] and result["decision"] == "none"
 
 
+def test_config_row_with_overrides_is_not_edited_and_stays_inconclusive(
+    rows, spend, repo, monkeypatch, capsys
+):
+    config = json.loads((repo / "benchmark.json").read_text())
+    config["models"][0] |= {
+        "max_tokens_parameter": "max_tokens",
+        "input_cost_per_million": 2.5,
+        "output_cost_per_million": 10,
+    }
+    text = json.dumps(config, indent=2)
+    (repo / "benchmark.json").write_text(text)
+    result = _prepare(monkeypatch, capsys, repo)
+    assert (repo / "benchmark.json").read_text() == text
+    assert any(s["reason"] == "contract_row_has_overrides" for s in result["skipped"])
+    assert result["decision"] == "inconclusive" and result["approval_line"] is None
+    assert result["pr"]["draft"] is True
+    assert "by hand" in result["reason"]
+    guess = "/llm-preflight approve requests=9 max-usd=1 plan=00000000"
+    code, run, _ = _approve(monkeypatch, capsys, _main_checkout_with(repo, text), guess)
+    assert code == 2 and "by hand" in run["approval"]["reason"]
+    assert spend["benchmark"] == 0
+
+
+def _main_checkout_with(repo, config_text):
+    main = _main_checkout(repo)
+    (main / "benchmark.json").write_text(config_text)
+    return main
+
+
+def test_llm_preflight_records_are_never_edited(rows, spend, repo, monkeypatch, capsys):
+    approved = {
+        "models": [{"provider": "openai", "model": "gpt-4o"}],
+        "approvals": [{"model": "gpt-4o", "approved_at": "2026-01-01T00:00:00+00:00"}],
+    }
+    records = {
+        "benchmark.approved.json": json.dumps(approved, indent=2),
+        "run.preflight.json": '{"model": "gpt-4o"}\n',
+        ".llm-preflight/evidence.json": '{"model": "gpt-4o"}\n',
+    }
+    for name, text in records.items():
+        path = repo / name
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(text)
+    result = _prepare(monkeypatch, capsys, repo)
+    for name, text in records.items():
+        assert (repo / name).read_text() == text
+    reasons = {s["path"]: s["reason"] for s in result["skipped"]}
+    assert {reasons[name] for name in records} == {"llm_preflight_record"}
+
+
+def test_plan_change_between_check_and_receipt_runs_nothing(
+    rows, spend, repo, monkeypatch, capsys
+):
+    line = _line(monkeypatch, capsys, repo)
+    real = cli._migrate_plan
+    calls = []
+
+    def changing(path):
+        calls.append(path)
+        plan = real(path)
+        if len(calls) > 1:
+            plan = {**plan, "possible_requests": plan["possible_requests"] + 1}
+        return plan
+
+    monkeypatch.setattr(cli, "_migrate_plan", changing)
+    code, result, _ = _approve(monkeypatch, capsys, _main_checkout(repo), line)
+    assert code == 2 and result["stage"] == "refused"
+    assert spend["benchmark"] == 0 and spend["env"] == 0
+
+
+def test_approved_run_edits_only_the_candidate_file(
+    rows, spend, repo, monkeypatch, capsys
+):
+    line = _line(monkeypatch, capsys, repo)
+    main = _main_checkout(repo)
+    before = {p: p.read_bytes() for p in main.rglob("*") if p.is_file()}
+    _approve(monkeypatch, capsys, main, line)
+    after = {p: p.read_bytes() for p in main.rglob("*") if p.is_file()}
+    changed = {p.name for p in after if before.get(p) != after[p]}
+    assert changed == {"retirement-candidate.json"}
+
+
 def test_candidate_file_is_never_edited(rows, spend, repo, monkeypatch, capsys):
     _prepare(monkeypatch, capsys, repo)
     candidate = (repo / "retirement-candidate.json").read_text()

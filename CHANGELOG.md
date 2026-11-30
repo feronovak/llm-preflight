@@ -8,8 +8,11 @@ All notable changes to this project are documented here.
 
 - `llm-preflight canary approve CONFIG --approval FILE --period-ceiling-usd USD --period-max-requests N --note TEXT --expires-at TIMESTAMP` prints the no-spend plan and records a standing approval for runs that repeat on a schedule: a monthly (UTC) USD ceiling and request count, at most 12 months of validity, and a run count worked out from one run's retry-expanded worst case. It refuses, writing nothing, when the maximum cost is unknown or the bounds do not fit one run. The approval is void when the plan, contract, routes, selection or a bound changes, and never authorizes a run by itself. The approval and its monthly ledger (`llm-preflight-standing-approval`, `llm-preflight-canary-ledger`) are described in [pricing and safety](docs/guides/pricing-and-safety.md#standing-approval-and-monthly-ledger). Nothing sends a request yet.
 
+- `llm-preflight canary run`, `canary accept` and `canary compare` check a frozen contract for silent provider changes. `run` sends the config's requests, keeps only the shape of the answers (format, key paths, declared labels, valid and fenced rates, latency and token medians, the provider-reported model) and reports `stable`, `drift` with the changed fields, or `inconclusive` (provider errors, a different contract, no approval or ledger room) against a baseline you accepted with `accept`. A route that is not `mock` runs only under a valid standing approval and a ledger with room, and `--start-ledger` is the only way to create a ledger. `compare` works offline and exits 0, 1 or 3. Reports carry no response or prompt text. See [CLI reference](docs/reference/cli.md#canary-scheduled-drift-check).
+
 ### Fixed
 
+- Two canary runs sharing a ledger can no longer both take the last slot of a month: the ledger is locked while a run is reserved.
 - `--verify-approval-receipt` and `migrate --verify-approval-receipt` now report `invalid` for a receipt whose `kind` is not `llm-preflight-approval-receipt`, so a standing approval is never accepted as a single-run receipt. Receipts written by earlier versions are unaffected.
 
 ## 2.26.0 - 2026-11-29

@@ -2099,6 +2099,7 @@ def _help_flags(argv, monkeypatch, capsys):
         ["models", "approve"],
         ["models", "remove"],
         ["migrate"],
+        ["retirement-pr"],
         ["attest"],
         ["verify"],
         ["gate"],

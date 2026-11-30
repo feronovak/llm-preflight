@@ -196,6 +196,50 @@ they support, not as broad claims about model intelligence.
 `structured-extraction`, `reasoning`, and `load` remain accepted as
 compatibility aliases for existing configurations.
 
+## Canary: scheduled drift check
+
+`llm-preflight canary run CONFIG --baseline FILE [--approval FILE --ledger FILE --start-ledger] [--tests SELECTOR] [--env-file FILE | --no-env-file] [--output-dir DIR] [--fingerprint-out FILE --replace] [--format text|json|markdown] [--ci]`
+runs the frozen config and compares the shape of what came back with an
+accepted baseline. `canary accept FINGERPRINT --baseline FILE [--replace]`
+writes a fingerprint as the baseline, with the default tolerances written out
+so a human can edit them; it sends no request. `canary compare BASELINE CURRENT`
+compares two fingerprint files offline.
+
+A fingerprint keeps shape per route and test case, never text: the modal
+format (`json_object`, `json_array`, `json_scalar`, `text`, `empty`), the share
+of valid and fenced responses, the JSON key paths in at least half the
+responses (depth 3, at most 64), the labels of a declared `allowed_values` or
+`json_set` (an undeclared value becomes `<undeclared>`), and the p50 latency,
+input tokens and output tokens. Per route it records the provider-reported
+model and the pass/fail verdict; the verdict is recorded, not compared, because
+the valid-output rate already carries it.
+
+A run is `drift` when a field moves past its tolerance, in either direction:
+format, key paths and observed model on any change; the set of labels with a
+share of 0.34 or more; valid or fenced rate by 0.25; p50 latency by a ratio of
+2.0 and 1.0 s; p50 output tokens by 1.5 and 32; p50 input tokens by more than
+the larger of 2% and 4 tokens. It is `stable` when every case was compared and
+none moved. It is `inconclusive`, never drift, when a case had fewer than 60%
+successful requests, when the baseline came from a different validator
+version, contract, routes, prompts, selection or repetition count, or when the
+run was not allowed to spend: no approval, an approval that no longer matches
+or has expired, no ledger, or a month's bound used up.
+
+A route that is not `mock` sends requests only with a valid standing approval
+and a ledger with room: the approval is verified, against the plan built for
+its creation date, before a ledger slot is reserved, and the slot is written
+before the first request. A missing ledger is created only by `--start-ledger`.
+A config whose routes are all `mock` needs neither. When `--baseline` does not
+exist, the run is a seeding run: it needs `--fingerprint-out`, reports
+`inconclusive` and leaves you to review the fingerprint and `canary accept` it.
+
+Exit codes: `canary compare` exits 0 stable, 1 drift, 3 inconclusive. `canary
+run` exits 0 unless `--ci` is set, then the same; both exit 2 on a usage error
+or an unreadable file. Reports (text, JSON, markdown) carry the changed field,
+its baseline and current value and the tolerance, plus the run-day
+`pricing_coverage` and `retirements` status as information, never as drift.
+They hold no response or prompt text. Saved results follow `save_responses`.
+
 ## Standing approval for scheduled runs
 
 `llm-preflight canary approve CONFIG --approval FILE --period-ceiling-usd USD --period-max-requests N --note TEXT --expires-at TIMESTAMP [--tests SELECTOR] [--replace]`

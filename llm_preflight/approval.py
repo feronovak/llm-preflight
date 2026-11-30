@@ -6,6 +6,8 @@ import hashlib
 import json
 import os
 import tempfile
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import date, datetime, timezone
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -84,6 +86,20 @@ def write_approval_receipt(
     if path.exists() and not replace:
         raise ValueError(f"approval receipt already exists: {path}; use {replace_flag}")
     _write_json_atomic(path, receipt, label="approval receipt")
+
+
+def write_json_artifact(
+    path: Path,
+    payload: dict[str, Any],
+    *,
+    label: str,
+    replace: bool,
+    replace_flag: str = "--replace",
+) -> None:
+    """Write one local JSON artifact atomically with owner-only permissions."""
+    if path.exists() and not replace:
+        raise ValueError(f"{label} already exists: {path}; use {replace_flag}")
+    _write_json_atomic(path, payload, label=label)
 
 
 def load_approval_receipt(path: Path) -> dict[str, Any]:
@@ -417,15 +433,37 @@ def reserve_and_write(
     existing file.
     """
     sha = standing_approval_sha256(receipt)
-    if start:
-        if path.exists():
-            raise ValueError(f"ledger already exists: {path}; refusing to restart it")
-        ledger = start_ledger(sha)
-    else:
-        ledger = _load_ledger(path)
-    updated = reserve_run(ledger, receipt, now=now)
-    _write_json_atomic(path, updated, label="ledger")
+    with _ledger_lock(path):
+        if start:
+            if path.exists():
+                raise ValueError(
+                    f"ledger already exists: {path}; refusing to restart it"
+                )
+            ledger = start_ledger(sha)
+        else:
+            ledger = _load_ledger(path)
+        updated = reserve_run(ledger, receipt, now=now)
+        _write_json_atomic(path, updated, label="ledger")
     return updated
+
+
+@contextmanager
+def _ledger_lock(path: Path) -> Iterator[None]:
+    """Hold an exclusive lock so two runs cannot both take the last slot."""
+    import fcntl
+
+    if path.is_symlink():
+        raise ValueError("ledger path must not be a symbolic link")
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    lock_path = path.with_name(f".{path.name}.lock")
+    if lock_path.is_symlink():
+        raise ValueError("ledger lock path must not be a symbolic link")
+    descriptor = os.open(lock_path, os.O_WRONLY | os.O_CREAT, 0o600)
+    try:
+        fcntl.flock(descriptor, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(descriptor)
 
 
 def _load_ledger(path: Path) -> dict[str, Any]:

@@ -6,7 +6,7 @@ import hashlib
 import json
 import os
 import tempfile
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
@@ -74,13 +74,15 @@ def verify_approval_receipt(
 
 
 def write_approval_receipt(
-    path: Path, receipt: dict[str, Any], *, replace: bool
+    path: Path,
+    receipt: dict[str, Any],
+    *,
+    replace: bool,
+    replace_flag: str = "--replace-approval-receipt",
 ) -> None:
     """Write one local receipt atomically with owner-only permissions."""
     if path.exists() and not replace:
-        raise ValueError(
-            f"approval receipt already exists: {path}; use --replace-approval-receipt"
-        )
+        raise ValueError(f"approval receipt already exists: {path}; use {replace_flag}")
     _write_json_atomic(path, receipt, label="approval receipt")
 
 
@@ -198,7 +200,12 @@ def period_max_runs(
         raise ValueError("period ceiling must be greater than 0")
     runs = limit // requests
     if cost > 0:
-        runs = min(runs, int(ceiling // cost))
+        try:
+            runs = min(runs, int(ceiling // cost))
+        except InvalidOperation:
+            raise ValueError(
+                "period ceiling is too large for the per-run cost"
+            ) from None
     if runs < 1:
         raise ValueError(
             "the period bounds do not fit one run at its worst case; raise the "
@@ -316,6 +323,16 @@ def verify_standing_approval(
     return _verification(
         "recorded", "standing approval matches the current run and has not expired"
     )
+
+
+def standing_approval_plan_date(receipt: dict[str, Any]) -> date:
+    """The UTC day the approval's plan is built for, at creation and every check.
+
+    The plan carries date-driven statuses (price staleness, retirement dates).
+    Building it for this day each time keeps a snapshot going stale from voiding
+    the approval, while a price, model, request or test change still does.
+    """
+    return _timestamp(receipt.get("created_at"), "approval creation").date()
 
 
 def standing_approval_sha256(receipt: dict[str, Any]) -> str:

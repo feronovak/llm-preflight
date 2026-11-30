@@ -5806,3 +5806,198 @@ def test_canary_approve_refuses_a_ceiling_below_one_run_and_writes_nothing(
     assert exc.value.code == 2
     assert not approval.exists()
     assert "do not fit one run" in capsys.readouterr().err
+
+
+_CREATED = datetime(2026, 11, 30, 12, tzinfo=timezone.utc)
+_STALE_CONFIG = {
+    "prompt": "hi",
+    "max_tokens": 16,
+    "models": [{"provider": "openai", "model": "gpt-5.6-luna"}],
+}
+_RETIRING_CONFIG = {
+    "prompt": "hi",
+    "max_tokens": 16,
+    "models": [
+        {
+            "provider": "openai",
+            "model": "gpt-4o",
+            "input_cost_per_million": 1,
+            "output_cost_per_million": 2,
+        }
+    ],
+}
+_PRICE_CHANGE_CONFIG = {
+    "prompt": "hi",
+    "max_tokens": 16,
+    "models": [{"provider": "gemini", "model": "gemini-4-argon"}],
+}
+
+
+def _plan_on(config, day):
+    return cli.dry_run_plan(dict(config), None, today=day)
+
+
+def _standing_for(config, created=_CREATED):
+    from llm_preflight.approval import create_standing_approval
+
+    fingerprints = {
+        "contract_sha256": "c" * 64,
+        "routes_sha256": "r" * 64,
+        "selection_sha256": "s" * 64,
+    }
+    receipt = create_standing_approval(
+        _plan_on(config, created.date()),
+        fingerprints,
+        period_ceiling_usd=1.0,
+        period_max_requests=100,
+        note="Reviewed.",
+        expires_at="2027-06-01T00:00:00+00:00",
+        now=created,
+    )
+    return receipt, fingerprints
+
+
+def _verify_on(receipt, fingerprints, config, plan_day, now):
+    from llm_preflight.approval import verify_standing_approval
+
+    plan = _plan_on(config, plan_day)
+    return verify_standing_approval(receipt, plan, fingerprints, now=now)
+
+
+def test_dry_run_plan_today_drives_pricing_status():
+    from datetime import date
+
+    before = _plan_on(_STALE_CONFIG, date(2026, 11, 30))
+    after = _plan_on(_STALE_CONFIG, date(2027, 3, 1))
+
+    assert before["pricing_coverage"]["models"][0]["status"] == "priced"
+    assert after["pricing_coverage"]["models"][0]["status"] == "stale"
+    assert before["pricing_warnings"] != after["pricing_warnings"]
+
+
+def test_standing_approval_survives_stale_snapshot_and_retirement_date():
+    from llm_preflight.approval import standing_approval_plan_date
+
+    for config in (_STALE_CONFIG, _RETIRING_CONFIG):
+        receipt, fingerprints = _standing_for(config)
+        plan_date = standing_approval_plan_date(receipt)
+        for later in (
+            datetime(2026, 12, 31, tzinfo=timezone.utc),
+            datetime(2027, 3, 1, tzinfo=timezone.utc),
+        ):
+            kept = _verify_on(receipt, fingerprints, config, plan_date, later)
+            assert kept["state"] == "recorded"
+            drifted = _verify_on(receipt, fingerprints, config, later.date(), later)
+            assert drifted["state"] == "mismatch"
+
+
+def test_standing_approval_void_on_scheduled_price_change(monkeypatch):
+    from datetime import date
+
+    from llm_preflight import pricing
+
+    key = ("gemini", "gemini-4-argon")
+    pending = {key: (date(2099, 1, 1), 99.0, 99.0, 9.0)}
+    in_force = {key: (date(2000, 1, 1), 99.0, 99.0, 9.0)}
+    monkeypatch.setattr(pricing, "PUBLIC_PRICING_CHANGES", pending)
+    receipt, fingerprints = _standing_for(_PRICE_CHANGE_CONFIG)
+    monkeypatch.setattr(pricing, "PUBLIC_PRICING_CHANGES", in_force)
+
+    result = _verify_on(
+        receipt, fingerprints, _PRICE_CHANGE_CONFIG, _CREATED.date(), _CREATED
+    )
+
+    assert result["state"] == "mismatch"
+    assert "plan_sha256" in result["reason"]
+    assert "maximum_estimated_cost_usd_per_run" in result["reason"]
+
+
+def test_canary_approve_plan_and_receipt_share_one_clock(monkeypatch, tmp_path):
+    from datetime import date
+
+    class Late(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2026, 11, 30, 23, 59, 59, tzinfo=tz)
+
+    seen = []
+    real = cli.dry_run_plan
+
+    def spy(config, selector, today=None, **kwargs):
+        seen.append(today)
+        return real(config, selector, today=today, **kwargs)
+
+    monkeypatch.setattr(cli, "datetime", Late)
+    monkeypatch.setattr(cli, "dry_run_plan", spy)
+    approval = tmp_path / "a.json"
+
+    _canary_approve(monkeypatch, _canary_config(tmp_path), approval)
+
+    created = json.loads(approval.read_text())["created_at"]
+    assert seen == [date(2026, 11, 30)]
+    assert created.startswith("2026-11-30T23:59:59")
+
+
+def test_canary_approve_tests_spellings_give_the_runs_selection_digest(
+    monkeypatch, tmp_path, capsys
+):
+    config = _canary_config(tmp_path)
+    config.write_text(
+        config.read_text().replace('"max_requests":12', '"max_requests":100')
+    )
+    digests = set()
+    for index, spelling in enumerate(
+        (
+            "quick-migration-check,exact-routing-check",
+            "exact-routing-check,quick-migration-check",
+        )
+    ):
+        approval = tmp_path / f"a{index}.json"
+        _canary_approve(monkeypatch, config, approval, "--tests", spelling)
+        digests.add(json.loads(approval.read_text())["selection_sha256"])
+    assert len(digests) == 1
+
+    out = tmp_path / "results"
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "llm-preflight",
+            str(config),
+            "--tests",
+            "quick-migration-check,exact-routing-check",
+            "--no-env-file",
+            "--output-dir",
+            str(out),
+        ],
+    )
+    with pytest.raises(SystemExit):
+        cli.main()
+    recorded = {
+        json.loads(f.read_text())["selection_sha256"] for f in out.glob("*.json")
+    }
+    assert recorded == digests
+
+
+def test_canary_approve_names_its_replace_flag(monkeypatch, tmp_path, capsys):
+    config = _canary_config(tmp_path)
+    approval = tmp_path / "a.json"
+    _canary_approve(monkeypatch, config, approval)
+    with pytest.raises(SystemExit):
+        _canary_approve(monkeypatch, config, approval)
+    err = capsys.readouterr().err
+    assert "use --replace" in err
+    assert "--replace-approval-receipt" not in err
+
+
+def test_canary_approve_oversized_ceiling_exits_2(monkeypatch, tmp_path, capsys):
+    with pytest.raises(SystemExit) as exc:
+        _canary_approve(
+            monkeypatch,
+            _canary_config(tmp_path),
+            tmp_path / "a.json",
+            ceiling="1e30",
+        )
+    assert exc.value.code == 2
+    assert "Traceback" not in capsys.readouterr().err
+    assert not (tmp_path / "a.json").exists()

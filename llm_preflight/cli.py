@@ -809,6 +809,7 @@ def dry_run_plan(
         "pricing_warnings": [
             *pricing_freshness_report(
                 models,
+                today,
                 enforce_override_freshness=bool(config.get("require_current_pricing")),
             )["warnings"],
             *owner_price_warnings(
@@ -817,9 +818,11 @@ def dry_run_plan(
             ),
         ],
         "pricing_coverage": pricing_coverage_report(
-            models, require_current_pricing=bool(config.get("require_current_pricing"))
+            models,
+            today,
+            require_current_pricing=bool(config.get("require_current_pricing")),
         ),
-        "smoke_eligibility": smoke_eligibility_report(models, config),
+        "smoke_eligibility": smoke_eligibility_report(models, config, today),
         "retirements": retirements,
         "configuration_warnings": preset_warnings(config, models),
         "presets": config.get("presets", []),
@@ -2596,16 +2599,18 @@ def _canary_main(argv: list[str]) -> None:
 
 
 def _canary_approve(args: argparse.Namespace) -> None:
-    fingerprints = current_fingerprints(args.config, {"tests": args.tests})
+    tests = canonical_test_selector(args.tests) if args.tests else None
+    fingerprints = current_fingerprints(args.config, {"tests": tests})
     selection = {
         **DEFAULT_SELECTION,
-        "tests": args.tests,
+        "tests": tests,
         "repetitions": fingerprints["repetitions"],
     }
     fingerprints["selection_sha256"] = selection_fingerprint(selection)
     config = _migrate_config(args.config)
+    now = datetime.now(timezone.utc)
     try:
-        plan = dry_run_plan(config, args.tests, today=today_utc())
+        plan = dry_run_plan(config, args.tests, today=now.date())
     except (TypeError, AttributeError):
         raise ValueError("config has a value of the wrong type") from None
     print(redact_secrets(_format_dry_run_plan(plan)), end="")
@@ -2618,8 +2623,11 @@ def _canary_approve(args: argparse.Namespace) -> None:
         period_max_requests=args.period_max_requests,
         note=args.note,
         expires_at=args.expires_at,
+        now=now,
     )
-    write_approval_receipt(args.approval, receipt, replace=args.replace)
+    write_approval_receipt(
+        args.approval, receipt, replace=args.replace, replace_flag="--replace"
+    )
     bounds = receipt["bounds"]
     print(
         f"Wrote standing approval {args.approval}: up to "

@@ -249,3 +249,33 @@ def test_standing_approval_created_in_the_future_is_invalid():
     }
     assert verify(future)["state"] == "invalid"
     assert verify(receipt)["state"] == "recorded"
+
+
+def test_standing_approval_plan_date_is_utc():
+    from datetime import date
+
+    from llm_preflight.approval import standing_approval_plan_date
+
+    receipt = {"created_at": "2026-11-30T23:30:00-02:00"}
+    assert standing_approval_plan_date(receipt) == date(2026, 12, 1)
+    for bad in ({}, {"created_at": "yesterday"}, {"created_at": "2026-11-30"}):
+        with pytest.raises(ValueError):
+            standing_approval_plan_date(bad)
+
+
+def test_unrepresentable_period_bounds_are_a_value_error():
+    with pytest.raises(ValueError, match="too large"):
+        period_max_runs(1, 0.0001, 10**9, 1e300)
+    huge = standing()
+    huge["bounds"] = {**huge["bounds"], "period_ceiling_usd": 1e300}
+    assert verify(huge)["state"] == "invalid"
+
+
+def test_replace_hint_names_the_flag_of_the_command(tmp_path):
+    path = tmp_path / "a.json"
+    receipt = standing()
+    write_approval_receipt(path, receipt, replace=False, replace_flag="--replace")
+    with pytest.raises(ValueError, match="use --replace$"):
+        write_approval_receipt(path, receipt, replace=False, replace_flag="--replace")
+    with pytest.raises(ValueError, match="use --replace-approval-receipt$"):
+        write_approval_receipt(path, receipt, replace=False)

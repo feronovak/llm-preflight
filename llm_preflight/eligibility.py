@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import date
 from typing import Any
 
 from .pricing import pricing_coverage_report
@@ -61,10 +62,17 @@ def assert_text_smoke_models(models: list[dict[str, Any]]) -> None:
 
 
 def smoke_eligibility_report(
-    models: list[dict[str, Any]], config: dict[str, Any]
+    models: list[dict[str, Any]],
+    config: dict[str, Any],
+    today: date | None = None,
 ) -> dict[str, Any]:
-    """Explain which discovered models may enter a bounded paid smoke plan."""
-    coverage = pricing_coverage_report(models, require_current_pricing=True)
+    """Explain which discovered models may enter a bounded paid smoke plan.
+
+    `today` is the day pricing staleness is judged on; default: now.
+    """
+    coverage = pricing_coverage_report(
+        models, today=today, require_current_pricing=True
+    )
     pricing = {
         (entry["provider"], entry["model"]): entry["status"]
         for entry in coverage["models"]

@@ -118,6 +118,12 @@ expires after at most 12 months, and is void when the plan, contract, routes,
 selection or any bound changes, including a package upgrade that changes the
 plan. `approve` sends no request.
 
+The digest covers the plan as built on the approval's UTC creation date, so a
+price snapshot growing stale or a retirement date passing does not void it. A
+change to prices, including a scheduled price change taking effect, to models,
+requests or tests does. Each run still applies its own pricing checks on the
+day it runs.
+
 A run that uses a standing approval is counted in a ledger file
 (`canary.ledger.json`) bound to the approval's digest, with one entry per month
 (`runs`, `requests`, `max_estimated_cost_usd`). The entry is written before the

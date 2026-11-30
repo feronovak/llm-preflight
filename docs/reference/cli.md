@@ -216,7 +216,10 @@ future or is more than 12 months away.
 
 The approval is bound to the plan hash, `contract_sha256`, `routes_sha256` and
 `selection_sha256` of the config. Any change to them, or to the per-run bounds,
-voids it. It records human review and has `authorizes_paid_run: false`. A
+voids it. The plan is built for the UTC date the approval was created, so a
+price snapshot going stale or a retirement date passing does not void it, while
+a change to prices, models, requests or tests does. `--tests` names are
+compared in their canonical order and spelling. It records human review and has `authorizes_paid_run: false`. A
 standing approval and a `--approval-receipt` receipt are different kinds
 (`llm-preflight-standing-approval` and `llm-preflight-approval-receipt`);
 neither verifies as the other. See [pricing and safety](../guides/pricing-and-safety.md#standing-approval-and-monthly-ledger).

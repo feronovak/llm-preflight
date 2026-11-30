@@ -63,7 +63,8 @@ changes.
 `bounds` (`possible_requests_per_run`, `maximum_estimated_cost_usd_per_run`,
 `period` `calendar-month-utc`, `period_max_requests`, `period_ceiling_usd`,
 `period_max_runs`), `created_at`, `expires_at`, `note`,
-`recorded_human_approval: true` and `authorizes_paid_run: false`. Its ledger is a
+`recorded_human_approval: true` and `authorizes_paid_run: false`. `created_at`
+also fixes the UTC date the plan is built for when the approval is checked. Its ledger is a
 `llm-preflight-canary-ledger` file (`schema_version` 1): `approval_sha256` (the
 digest of the approval's canonical JSON) and `months`, a map from `YYYY-MM` (UTC)
 to `runs`, `requests` and `max_estimated_cost_usd` (a decimal string). Neither

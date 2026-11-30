@@ -1760,7 +1760,9 @@ def test_fenced_only_responses_still_get_break_fixtures(tmp_path):
 
 def test_responses_that_look_like_secrets_or_are_unreadable_are_skipped(tmp_path):
     root = _schema_app(tmp_path / "app")
-    secret = '{"product": "sk-ant-api03-' + "a" * 40 + '", "priority": "low"}'
+    secret = (
+        '{"product": "sk-ant-api03-' + "a" * 40 + '", "priority": "low"}'
+    )  # pragma: allowlist secret
     folder = _responses(
         tmp_path,
         {

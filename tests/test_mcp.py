@@ -2450,10 +2450,10 @@ def test_draft_contract_keeps_a_property_named_password(tmp_path):
 
 
 def test_draft_contract_refuses_a_draft_that_holds_a_secret_value(tmp_path):
-    secret = "sk-ant-api03-" + "a" * 40
+    leaked = "sk-ant-api03-" + "a" * 40  # pragma: allowlist secret
     (tmp_path / "schema.json").write_text(
         '{"type": "object", "properties": {"k": {"type": "string", '
-        f'"enum": ["{secret}", "b"]}}}}}}'
+        f'"enum": ["{leaked}", "b"]}}}}}}'
     )
 
     result = _draft_call(tmp_path, {"path": ".", "target": "schema.json"})["result"]
@@ -2461,7 +2461,7 @@ def test_draft_contract_refuses_a_draft_that_holds_a_secret_value(tmp_path):
     assert result["isError"] is True
     error = result["structuredContent"]["error"]
     assert "config.prompts[0]" in error
-    assert secret not in json.dumps(result)
+    assert leaked not in json.dumps(result)
 
 
 def test_draft_contract_path_confined_to_workspace(tmp_path):

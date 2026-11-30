@@ -273,9 +273,12 @@ def verify_standing_approval(
     ):
         return _verification("invalid", "standing approval schema is not supported")
     bounds = receipt["bounds"]
+    current = now or datetime.now(timezone.utc)
     try:
         expiry = _timestamp(receipt.get("expires_at"), "approval expiry")
         created = _timestamp(receipt.get("created_at"), "approval creation")
+        if created > current:
+            raise ValueError("approval is dated in the future")
         if expiry > _add_months(created, MAX_VALIDITY_MONTHS):
             raise ValueError("approval is valid for more than 12 months")
         if bounds.get("period") != PERIOD or bounds.get("period_max_runs") != (
@@ -289,15 +292,15 @@ def verify_standing_approval(
             raise ValueError("approval bounds are inconsistent")
     except ValueError:
         return _verification("invalid", "standing approval is malformed")
-    if expiry <= (now or datetime.now(timezone.utc)):
+    if expiry <= current:
         return _verification("expired", "standing approval has expired")
-    current = {
+    expected = {
         "plan_sha256": _fingerprint(without_credentials(plan)),
         "contract_sha256": fingerprints["contract_sha256"],
         "routes_sha256": fingerprints["routes_sha256"],
         "selection_sha256": fingerprints["selection_sha256"],
     }
-    changed = [key for key, value in current.items() if receipt.get(key) != value]
+    changed = [key for key, value in expected.items() if receipt.get(key) != value]
     if bounds.get("possible_requests_per_run") != plan.get("possible_requests"):
         changed.append("possible_requests_per_run")
     if bounds.get("maximum_estimated_cost_usd_per_run") != plan.get(
@@ -374,8 +377,9 @@ def _ledger_entry(entry: Any) -> dict[str, Any]:
     if not isinstance(entry, dict):
         raise ValueError("ledger entry is malformed")  # noqa: TRY004
     for key in ("runs", "requests"):
-        if isinstance(entry.get(key), bool) or not isinstance(entry.get(key), int):
-            raise ValueError("ledger entry is malformed")  # noqa: TRY004
+        count = entry.get(key)
+        if isinstance(count, bool) or not isinstance(count, int) or count < 0:
+            raise ValueError("ledger entry is malformed")
     return {
         "runs": entry["runs"],
         "requests": entry["requests"],

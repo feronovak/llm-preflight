@@ -225,3 +225,27 @@ def test_existing_v1_receipt_bytes_and_verify_unchanged(tmp_path):
     }
     changed = verify_approval_receipt(receipt, {**PLAN, "benchmark": "x"}, now=NOW)
     assert changed["state"] == "mismatch"
+
+
+def test_ledger_refuses_negative_counts(tmp_path):
+    receipt = standing(period_ceiling_usd=0.1)
+    path = tmp_path / "ledger.json"
+    reserve_and_write(path, receipt, start=True, now=NOW)
+    ledger = json.loads(path.read_text())
+    for field in ("runs", "requests"):
+        entry = {"runs": 0, "requests": 0, "max_estimated_cost_usd": "0"}
+        ledger["months"]["2026-11"] = {**entry, field: -50}
+        path.write_text(json.dumps(ledger))
+        with pytest.raises(ValueError, match="malformed"):
+            reserve_and_write(path, receipt, start=False, now=NOW)
+
+
+def test_standing_approval_created_in_the_future_is_invalid():
+    receipt = standing()
+    future = {
+        **receipt,
+        "created_at": "2030-01-01T00:00:00+00:00",
+        "expires_at": "2030-12-01T00:00:00+00:00",
+    }
+    assert verify(future)["state"] == "invalid"
+    assert verify(receipt)["state"] == "recorded"

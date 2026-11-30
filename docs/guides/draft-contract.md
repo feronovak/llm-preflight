@@ -107,11 +107,14 @@ carry no constraint and are not listed. A keyword that does not apply to its
 type (`minimum` on a string), a malformed value, and a node the validator
 refuses (`minItems` above `maxItems`) are listed too.
 
-Dropping a constraint only makes the draft weaker. `additionalProperties: false`
-is the one keyword that would tighten, so it is dropped, with a
-`not_inferred` entry, when a property or required key was not written. An
-`integer` rule is `partial`: JSON Schema accepts `1.0`, this validator rejects
-it. A schema nested more than 32 levels deep stops there, with a note.
+Dropping a constraint only makes the draft weaker, except where one keyword
+widens what another means. Three such cases are handled: `additionalProperties:
+false` is dropped, with a `not_inferred` entry, when a property, a required key
+or `patternProperties` was not written; `items` is not written beside
+`prefixItems` (it applies only after those positions); and the keywords next to
+a `$ref` are not written unless `$schema` is 2019-09 or 2020-12, because older
+drafts ignore them. An `integer` rule is `partial`: JSON Schema accepts `1.0`,
+this validator rejects it. A schema nested more than 32 levels deep stops there, with a note.
 
 ## Recorded responses
 

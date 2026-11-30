@@ -974,9 +974,8 @@ def _synth(schema: dict[str, Any]) -> Any:
     if kind == "array":
         count = max(schema.get("minItems", 0), 1 if "items" in schema else 0)
         count = min(count, schema.get("maxItems", count))
-        return (
-            [_synth(schema["items"]) for _ in range(count)] if "items" in schema else []
-        )
+        item = _synth(schema["items"]) if "items" in schema else "example"
+        return [item for _ in range(count)]
     if kind == "integer":
         low, high = schema.get("minimum"), schema.get("maximum")
         if low is not None:
@@ -1217,14 +1216,20 @@ class _SchemaMapper:
 
     Every keyword written is one the validator enforces as JSON Schema does;
     every other keyword is reported with its file:line and left out. Dropping a
-    constraint only makes the draft weaker, so `additionalProperties: false`,
-    the one keyword that tightens when a property is missing, is dropped too
-    when a property or required key was not written.
+    constraint only makes the draft weaker, except where another keyword widens
+    what a written one means. Those are handled one by one:
+    `additionalProperties: false` is dropped when a property, a required key or
+    `patternProperties` was not written; `items` is dropped beside `prefixItems`;
+    keywords next to `$ref` are dropped unless `$schema` is 2019-09 or 2020-12,
+    because older drafts ignore them.
     """
 
-    def __init__(self, file: str, lines: dict[tuple[Any, ...], int]) -> None:
+    def __init__(
+        self, file: str, lines: dict[tuple[Any, ...], int], modern: bool = False
+    ) -> None:
         self.file = file
         self.lines = lines
+        self.modern = modern
         self.rules: list[dict[str, Any]] = []
         self.not_inferred: list[dict[str, str]] = []
 
@@ -1250,6 +1255,13 @@ class _SchemaMapper:
             self._skip(path, shown, "is nested too deeply to read; not written")
             return None
         dropped = self._unsupported(value, path, shown)
+        if "$ref" in value and not self.modern:
+            self._skip(
+                path,
+                shown,
+                "keywords next to $ref are ignored before draft 2019-09; not written",
+            )
+            return None
         kind = self._kind(value, path, shown)
         if kind is None:
             return None
@@ -1354,6 +1366,14 @@ class _SchemaMapper:
                 )
         if "items" not in value:
             return False
+        if "prefixItems" in value:
+            dropped.append("items")
+            self._skip(
+                (*path, "items"),
+                "items",
+                "applies only after prefixItems, which is not in the subset; not written",
+            )
+            return True
         if not isinstance(value["items"], dict):
             dropped.append("items")
             self._skip(
@@ -1419,7 +1439,11 @@ class _SchemaMapper:
         if required:
             out["required"] = required
         if "additionalProperties" in value:
-            unwritten = incomplete or bool(set(required) - set(properties))
+            unwritten = (
+                incomplete
+                or "patternProperties" in value
+                or bool(set(required) - set(properties))
+            )
             self._additional(value, path, out, dropped, unwritten)
         return incomplete
 
@@ -1439,7 +1463,7 @@ class _SchemaMapper:
             return
         dropped.append("additionalProperties")
         reason = (
-            "a property or required key was not written, so extra keys stay allowed"
+            "a property, required key or patternProperties was not written, so extra keys stay allowed"
             if setting is False
             else "only true or false can be written; extra keys stay allowed"
         )
@@ -1807,7 +1831,11 @@ def _draft_schema_file(
         text = (reader.root / file).read_text(encoding="utf-8")
     except OSError:
         text = ""
-    mapper = _SchemaMapper(file, _key_lines(text))
+    dialect = value.get("$schema") if isinstance(value, dict) else None
+    modern = isinstance(dialect, str) and any(
+        year in dialect for year in ("2019-09", "2020-12")
+    )
+    mapper = _SchemaMapper(file, _key_lines(text), modern)
     schema = mapper.node(value, (), "$")
     title = value.get("title") if isinstance(value, dict) else None
     name = (

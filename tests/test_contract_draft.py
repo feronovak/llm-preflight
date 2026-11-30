@@ -1888,3 +1888,71 @@ def test_next_commands_keep_the_responses_option():
             "--responses recorded --output benchmark.json"
         )
     ]
+
+
+def _accepts_response(report, value):
+    evaluator = contract_draft.validation_evaluator(
+        report["config"]["prompts"][0]["validation"]
+    )
+    return contract_draft._accepts(json.dumps(value), evaluator)
+
+
+def test_pattern_properties_keep_additional_properties_false_from_rejecting_keys(
+    tmp_path,
+):
+    text = (
+        '{"type": "object", "properties": {"label": {"type": "string", '
+        '"enum": ["a", "b"]}}, "patternProperties": {"^x_": {"type": "string"}}, '
+        '"required": ["label"], "additionalProperties": false}'
+    )
+    report = build_report(_schema_app(tmp_path, text), "schema.json")
+
+    assert "additionalProperties" not in _schema(report)
+    assert {"patternProperties", "additionalProperties"} <= {
+        i["construct"] for i in report["not_inferred"]
+    }
+    assert _accepts_response(report, {"label": "a", "x_1": "t"}) is True
+
+
+def test_items_beside_prefix_items_is_not_written(tmp_path):
+    text = (
+        '{"type": "object", "properties": {"k": {"type": "array", '
+        '"prefixItems": [{"type": "string"}], "items": {"type": "integer"}, '
+        '"minItems": 1}}}'
+    )
+    report = build_report(_schema_app(tmp_path, text), "schema.json")
+
+    assert _schema(report)["properties"]["k"] == {"type": "array", "minItems": 1}
+    assert {"prefixItems", "items"} <= {i["construct"] for i in report["not_inferred"]}
+    assert _accepts_response(report, {"k": ["a", 1]}) is True
+
+
+@pytest.mark.parametrize(
+    ("dialect", "written"),
+    [
+        ("http://json-schema.org/draft-07/schema#", False),
+        ("http://json-schema.org/draft-04/schema#", False),
+        ("", False),
+        ("https://json-schema.org/draft/2019-09/schema", True),
+        ("https://json-schema.org/draft/2020-12/schema", True),
+    ],
+)
+def test_keywords_next_to_ref_are_written_only_where_the_draft_applies_them(
+    tmp_path, dialect, written
+):
+    schema = {
+        "type": "object",
+        "properties": {
+            "k": {"type": "string"},
+            "r": {"$ref": "#/$defs/x", "type": "object", "required": ["label"]},
+        },
+        "$defs": {"x": {"type": "string"}},
+    }
+    if dialect:
+        schema["$schema"] = dialect
+    report = build_report(_schema_app(tmp_path, json.dumps(schema)), "schema.json")
+
+    assert ("r" in _schema(report)["properties"]) is written
+    assert any(i["construct"] == "$ref" for i in report["not_inferred"])
+    if not written:
+        assert _accepts_response(report, {"k": "v", "r": "x"}) is True

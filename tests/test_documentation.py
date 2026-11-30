@@ -2162,6 +2162,44 @@ def test_pages_pin_the_current_published_version(page, pin):
     assert pin.format(v=version) in (ROOT / page).read_text()
 
 
+def test_canary_template_permissions_pinned_and_no_repo_write():
+    text = (ROOT / "examples/github-actions/canary.yml").read_text()
+    permissions = text.split("\npermissions:\n", 1)[1].split("\n\n", 1)[0]
+
+    assert sorted(line.strip() for line in permissions.splitlines()) == [
+        "actions: read",
+        "contents: read",
+        "issues: write",
+    ]
+    assert text.count("\npermissions:") == 1
+    uses = re.findall(r"uses: (\S+)", text)
+    assert uses
+    for reference in uses:
+        assert re.fullmatch(r"[\w.-]+/[\w./-]+@[0-9a-f]{40}", reference), reference
+    for write in ("git push", "git commit", "gh pr ", "contents: write"):
+        assert write not in text
+    assert "retention-days: 90" in text
+    restore = text.split("Restore the previous ledger", 1)[1].split("- name:", 1)[0]
+    assert "unzip -l previous.zip" in restore
+    assert "cron:" in text and "start_ledger:" in text
+    assert "group: llm-preflight-canary" in text
+    assert "llm-preflight-canary" in text.split("gh issue create", 1)[1]
+
+
+def test_canary_template_version_matches_pin():
+    version = _published_version()
+    text = (ROOT / "examples/github-actions/canary.yml").read_text()
+    guide = (ROOT / "docs/guides/canary.md").read_text()
+
+    assert f'python -m pip install "llm-preflight=={version}"' in text
+    assert re.findall(r"llm-preflight==([\d.]+)", text) == [version]
+    assert f"**As of:** v{version}" in guide
+    assert "not verified until a release" in " ".join(guide.split())
+    assert "docs/guides/canary.md" in (
+        ROOT / "docs/automation/github-action.md"
+    ).read_text().replace("../guides/canary.md", "docs/guides/canary.md")
+
+
 def test_release_docs_describe_the_registry_publish():
     page = " ".join((ROOT / "docs/development/releases.md").read_text().split())
     contributing = (ROOT / "CONTRIBUTING.md").read_text()

@@ -36,6 +36,13 @@ published package to keep pull-request validation installable from PyPI.
 Update that pin after each newer package is published and the workflow
 succeeds against it.
 
+## Scheduled canary
+
+To watch a frozen contract for silent provider changes, copy
+[`examples/github-actions/canary.yml`](../../examples/github-actions/canary.yml):
+a weekly run that opens one issue on drift. It does not use this Action and
+needs a standing approval. See the [canary guide](../guides/canary.md).
+
 ## Keep the pin current
 
 The bundled retirement rows go stale 30 days after their review date, and

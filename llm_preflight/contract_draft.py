@@ -44,8 +44,8 @@ _FENCE_STRIPPERS = {
     "removeprefix",
     "removesuffix",
     "replace",
-    "startswith",
-    "endswith",
+    "sub",
+    "subn",
 }
 _FENCE_SPLITTERS = {
     "search",
@@ -91,6 +91,7 @@ class _Site:
     name: str
     shape: str
     scope: ast.AST
+    module: ast.Module
 
 
 @dataclass
@@ -315,34 +316,67 @@ def _sites(reader: _Reader, classes: dict[str, list[_Class]]) -> list[_Site]:
                     references.append(_class_reference(func.value.args[0]))
             for name, shape in references:
                 if name and _model(classes, name, file) is not None:
-                    sites.append(_Site(file, call.lineno, name, shape, scope))
+                    sites.append(_Site(file, call.lineno, name, shape, scope, tree))
     return sorted(sites, key=lambda site: (site.file, site.line, site.name))
 
 
 # --- consumer -------------------------------------------------------------
 
 
+def _compiles_a_fence(module: ast.Module) -> bool:
+    """Whether the module compiles a regex that mentions a Markdown fence."""
+    return any(
+        isinstance(node, ast.Call)
+        and _base_name(node.func) == "compile"
+        and any(
+            isinstance(arg, ast.Constant)
+            and isinstance(arg.value, str)
+            and "`" in arg.value
+            for arg in node.args
+        )
+        for node in ast.walk(module)
+    )
+
+
+def _fence_handling(node: ast.Call, compiled: bool) -> str | None:
+    """The consumer a call implies when it strips or looks for a fence."""
+    func = node.func
+    if not isinstance(func, ast.Attribute):
+        return None
+    pattern_given = any(
+        isinstance(arg, ast.Constant)
+        and isinstance(arg.value, str)
+        and "`" in arg.value
+        for arg in node.args
+    )
+    # `pattern.sub(...)` on a compiled fence pattern has no fence argument.
+    pattern_held = compiled and _base_name(func.value) != "re"
+    if not (pattern_given or pattern_held):
+        return None
+    if func.attr in _FENCE_SPLITTERS:
+        return "first_fenced_block"
+    if func.attr in _FENCE_STRIPPERS and (
+        pattern_given or func.attr in {"sub", "subn"}
+    ):
+        return "fenced_ok"
+    return None
+
+
 def _consumer(site: _Site) -> tuple[str | None, str | None]:
     """The parser the call site's function applies to the response text."""
     parsed: ast.Call | None = None
+    compiled = _compiles_a_fence(site.module)
     for node in ast.walk(site.scope):
-        if isinstance(node, ast.Call):
-            text_args = [
-                arg.value
-                for arg in node.args
-                if isinstance(arg, ast.Constant) and isinstance(arg.value, str)
-            ]
-            func = node.func
-            method = func.attr if isinstance(func, ast.Attribute) else ""
-            fence = [text for text in text_args if "`" in text]
-            if fence and method in _FENCE_SPLITTERS:
-                return "first_fenced_block", f"{site.file}:{node.lineno}"
-            if fence and method in _FENCE_STRIPPERS:
-                return "fenced_ok", f"{site.file}:{node.lineno}"
-            if parsed is None and isinstance(func, ast.Attribute):
-                is_json = func.attr == "loads" and _base_name(func.value) == "json"
-                if is_json or func.attr in _PARSE_METHODS | {"validate_json"}:
-                    parsed = node
+        if not isinstance(node, ast.Call):
+            continue
+        handling = _fence_handling(node, compiled)
+        if handling:
+            return handling, f"{site.file}:{node.lineno}"
+        func = node.func
+        if parsed is None and isinstance(func, ast.Attribute):
+            is_json = func.attr == "loads" and _base_name(func.value) == "json"
+            if is_json or func.attr in _PARSE_METHODS | {"validate_json"}:
+                parsed = node
     if parsed is not None:
         return "raw_json", f"{site.file}:{parsed.lineno}"
     return None, None
@@ -634,9 +668,12 @@ def _config_options(node: ast.ClassDef) -> dict[str, ast.expr]:
     return options
 
 
-def _forbids_extra(node: ast.ClassDef) -> bool:
-    extra = _config_options(node).get("extra")
-    return extra is not None and _is_forbid(extra)
+def _chain_config(chain: list[_Class]) -> dict[str, ast.expr]:
+    """Config options along the inheritance chain, a child overriding its base."""
+    options: dict[str, ast.expr] = {}
+    for entry in chain:
+        options.update(_config_options(entry.node))
+    return options
 
 
 def _is_forbid(node: ast.expr) -> bool:
@@ -691,10 +728,13 @@ def _object_schema(cls: _Class, ctx: _Context, path: str) -> dict[str, Any]:
     properties: dict[str, Any] = {}
     required: list[str] = []
     complete = True
-    forbid = _forbids_extra(cls.node)
+    chain = _class_chain(cls, ctx)
+    config = _chain_config(chain)
+    forbid = "extra" in config and _is_forbid(config["extra"])
+    generated = "alias_generator" in config
     total = True
     generator_noted = False
-    for entry in _class_chain(cls, ctx):
+    for entry in chain:
         _note_validators(entry, ctx)
         keywords = {kw.arg: kw.value for kw in entry.node.keywords}
         total = _constant(keywords.get("total")) is not False
@@ -714,7 +754,7 @@ def _object_schema(cls: _Class, ctx: _Context, path: str) -> dict[str, Any]:
             key, hidden = _field_key(
                 _field_options(item),
                 name,
-                "alias_generator" in _config_options(entry.node),
+                generated,
             )
             if key is None:
                 complete = False

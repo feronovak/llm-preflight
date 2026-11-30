@@ -59,7 +59,8 @@ llm-preflight draft-contract . --target app/models.py:Ticket
 
 The reply parser is read from the function around the call site:
 `json.loads`, `model_validate_json` and `parse_raw` give `raw_json`; code that
-strips Markdown fences gives `fenced_ok`, and a regex or split on a fence gives
+strips Markdown fences (`strip`, `removeprefix`, `replace`, a regex `sub`) gives
+`fenced_ok`, while a `startswith` check for a fence does not, and a regex or split on a fence gives
 `first_fenced_block`. Only a string method or regex call on the reply
 counts as fence handling; a fence mentioned in a prompt does not. When no parser is found, `consumer` is left out.
 
@@ -81,7 +82,7 @@ fingerprint.
   `Union`, a custom `__get_validators__`, and an `Optional[X]` field: it
   accepts `null`, which the subset cannot say, so the field is left out of
   `properties` rather than drafted as a non-null type. Likewise an
-  `AliasChoices`, an `AliasPath` or an `alias_generator` hides the key a field
+  `AliasChoices`, an `AliasPath` or an `alias_generator`, also one set on a base class, hides the key a field
   is read from, and a fixed-length tuple such as `Tuple[int, str]` has no
   equivalent; only `Tuple[X, ...]` maps to an array. A string `alias` or
   `validation_alias` names the key.

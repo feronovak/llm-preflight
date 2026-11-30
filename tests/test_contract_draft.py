@@ -941,3 +941,81 @@ def test_disagreeing_shapes_say_so_and_show_the_shape(tmp_path):
     text = contract_draft.format_report(report)
     assert "candidate: Label (list)" in text
     assert "candidate: Label (object)" in text
+
+
+def _consumer_of(tmp_path, body):
+    source = (
+        "import json\nimport re\nfrom pydantic import BaseModel\n\n"
+        "FENCE = re.compile(r'^```(?:json)?\\s*|\\s*```$')\n\n"
+        "class Ticket(BaseModel):\n    title: str\n\n"
+        "def read(text, client):\n"
+        "    client.create(response_format=Ticket)\n"
+        + textwrap.indent(textwrap.dedent(body), "    ")
+    )
+    (tmp_path / "app.py").write_text(source)
+    return build_report(tmp_path)
+
+
+def test_regex_sub_that_strips_a_fence_is_fenced_ok(tmp_path):
+    report = _consumer_of(
+        tmp_path,
+        """
+        cleaned = re.sub(r"^```(?:json)?\\s*|\\s*```$", "", text.strip())
+        return Ticket.model_validate_json(cleaned)
+        """,
+    )
+
+    assert report["consumer"]["value"] == "fenced_ok"
+    assert "fenced payload" not in [i["name"] for i in report["fixtures"]]
+
+
+def test_compiled_pattern_sub_that_strips_a_fence_is_fenced_ok(tmp_path):
+    report = _consumer_of(
+        tmp_path,
+        """
+        return Ticket.model_validate_json(FENCE.sub("", text))
+        """,
+    )
+
+    assert report["consumer"]["value"] == "fenced_ok"
+
+
+def test_startswith_check_for_a_fence_is_not_fence_handling(tmp_path):
+    report = _consumer_of(
+        tmp_path,
+        """
+        if text.startswith("```"):
+            raise ValueError("no fences")
+        return Ticket.model_validate_json(text)
+        """,
+    )
+
+    assert report["consumer"]["value"] == "raw_json"
+    assert "fenced payload" in [i["name"] for i in report["fixtures"]]
+
+
+def test_inherited_alias_generator_and_extra_forbid_are_read_from_the_base(tmp_path):
+    root = _app(
+        tmp_path,
+        """
+        from pydantic import BaseModel, ConfigDict, Field
+        from pydantic.alias_generators import to_camel
+
+        class CamelModel(BaseModel):
+            model_config = ConfigDict(alias_generator=to_camel, extra="forbid")
+
+        class Ticket(CamelModel):
+            due_date: str
+            named: str = Field(alias="Named")
+
+        def read(t):
+            return Ticket.model_validate_json(t)
+        """,
+    )
+
+    report = build_report(root)
+
+    assert list(_schema(report)["properties"]) == ["Named"]
+    assert [i["construct"] for i in report["not_inferred"]] == ["alias_generator"]
+    assert "additionalProperties" not in _schema(report)
+    assert _rules(report)["$"]["status"] == "partial"

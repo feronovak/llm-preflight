@@ -505,6 +505,10 @@ def test_baseline_tolerance_can_widen_a_band_and_rejects_unknown_keys(
         lambda route: route.pop("verdict"),
         lambda route: route["cases"]["prompt"].update(keys="x"),
         lambda route: route["cases"]["prompt"].update(ok=99),
+        lambda route: route["cases"]["prompt"].pop("format"),
+        lambda route: route["cases"]["prompt"].pop("latency_p50_seconds"),
+        lambda route: route["cases"]["prompt"].pop("input_tokens_p50"),
+        lambda route: route["cases"]["prompt"].pop("output_tokens_p50"),
     ],
 )
 def test_malformed_baseline_exits_2_before_any_request(

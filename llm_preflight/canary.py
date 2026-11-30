@@ -242,6 +242,14 @@ def _valid_case(case: Any) -> bool:
     ok: Any = case.get("ok")
     if not (_count(samples) and _count(ok)) or ok > samples:
         return False
+    required = (
+        "format",
+        "latency_p50_seconds",
+        "input_tokens_p50",
+        "output_tokens_p50",
+    )
+    if not all(key in case for key in required):
+        return False
     rates = (case.get("valid_rate"), case.get("fenced_rate"))
     medians = (
         case.get("latency_p50_seconds"),

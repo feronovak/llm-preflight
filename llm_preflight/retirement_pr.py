@@ -1,0 +1,499 @@
+"""Turn retiring literal model IDs in a repository into one checked fix.
+
+`prepare` edits the literal IDs that `--audit-source` reports to the replacement
+the bundled retirement row names, and builds the pull request body with a
+three-state verdict. It calls no provider. The one paid check, `migrate`'s
+bounded smoke, runs only on a valid approval comment whose bounds cover the plan
+rebuilt now. The comment is the authorizing act; nothing here merges anything.
+"""
+
+from __future__ import annotations
+
+import re
+import shutil
+import subprocess  # nosec B404 - only CalledProcessError is used; run_git starts Git
+import tempfile
+from collections.abc import Callable
+from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal, InvalidOperation
+from pathlib import Path
+from typing import Any
+
+from .approval import create_approval_receipt, write_approval_receipt
+from .git import run_git
+from .migrate import build_report, exit_code
+from .redaction import redact_secrets
+from .retirements import DEFAULT_MAX_AGE_DAYS
+from .source_audit import audit_source
+
+SCHEMA_VERSION = 1
+BRANCH = "llm-preflight/retirement-fix"
+TITLE = "Replace retiring model IDs"
+CANDIDATE_NAME = "retirement-candidate.json"
+RECEIPT_MINUTES = 15
+MAX_COMMENT_BYTES = 4096
+
+_APPROVAL = re.compile(
+    r"/llm-preflight approve requests=(\d+) max-usd=(\d+(?:\.\d+)?) plan=([0-9a-f]{8})"
+)
+_LOGIN = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})")
+_AFFECTED = {"retired", "retiring"}
+_REPORTED = _AFFECTED | {"stale", "alias_unmapped"}
+_COVERED = {"candidate", "replacement_in_config"}
+_JS_SUFFIXES = {".js", ".mjs", ".cjs", ".ts", ".tsx"}
+_YAML_SUFFIXES = {".yaml", ".yml"}
+_WORKFLOWS = (".github", "workflows")
+_ID_CHARS = r"A-Za-z0-9._:/-"
+
+
+def _catalog(model: str) -> str:
+    return model.rsplit("/", 1)[-1]
+
+
+def _replacement_id(model: str, replacement: str) -> str:
+    """The replacement under the same provider prefix the source used."""
+    return model[: len(model) - len(_catalog(model))] + replacement
+
+
+def _is_stale(verdict: dict[str, Any], today: date) -> bool:
+    as_of = verdict.get("as_of")
+    if not as_of:
+        return False
+    return (today - date.fromisoformat(as_of)).days > DEFAULT_MAX_AGE_DAYS
+
+
+def _skip_reason(
+    reference: dict[str, Any], today: date, protected: set[Path], root: Path
+) -> str | None:
+    verdict = reference["retirement"]
+    status = verdict["status"]
+    if status not in _AFFECTED and status != "stale":
+        return status
+    if status == "stale" or _is_stale(verdict, today):
+        return "snapshot_stale"
+    if not verdict.get("replacement"):
+        return "no_named_replacement"
+    if verdict.get("replacement_status") in _AFFECTED:
+        return "replacement_unusable"
+    path = Path(reference["path"])
+    if path.parts[:2] == _WORKFLOWS:
+        return "workflow_file"
+    if (root / path).resolve() in protected:
+        return "candidate_file"
+    return None
+
+
+def collect_swaps(
+    root: Path, today: date, protected: set[Path]
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Swappable references and the reported ones that are skipped, with why."""
+    swaps: list[dict[str, Any]] = []
+    skipped: list[dict[str, Any]] = []
+    for reference in audit_source(root, today)["references"]:
+        verdict = reference["retirement"]
+        if verdict["status"] not in _REPORTED:
+            continue
+        place = {
+            "path": reference["path"],
+            "line": reference["line"],
+            "model": reference["model"],
+        }
+        reason = _skip_reason(reference, today, protected, root)
+        if reason:
+            skipped.append({**place, "reason": reason})
+            continue
+        swaps.append(
+            {
+                **place,
+                "provider": reference["provider"],
+                "replacement": _replacement_id(
+                    reference["model"], verdict["replacement"]
+                ),
+                "retirement_date": verdict.get("retirement_date"),
+                "source_url": verdict.get("source_url"),
+            }
+        )
+    return swaps, skipped
+
+
+def _swap_line(line: str, old: str, new: str, suffix: str) -> tuple[str, int]:
+    """Replace the exact quoted or `model:` token; a longer ID is never touched."""
+    quotes = "['\"`]" if suffix in _JS_SUFFIXES else "['\"]"
+    out, count = re.subn(
+        rf"({quotes}){re.escape(old)}\1",
+        lambda match: match.group(1) + new + match.group(1),
+        line,
+    )
+    if suffix in _YAML_SUFFIXES:
+        code, hash_, comment = out.partition("#")
+        code, more = re.subn(
+            rf"(\bmodel(?:_id)?\s*:\s*){re.escape(old)}(?![{_ID_CHARS}])",
+            lambda match: match.group(1) + new,
+            code,
+        )
+        out, count = code + hash_ + comment, count + more
+    return out, count
+
+
+def apply_swaps(
+    root: Path, swaps: list[dict[str, Any]]
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Write the swaps; one that cannot be applied is skipped, never forced."""
+    done: list[dict[str, Any]] = []
+    failed: list[dict[str, Any]] = []
+    by_file: dict[str, list[dict[str, Any]]] = {}
+    for swap in swaps:
+        by_file.setdefault(swap["path"], []).append(swap)
+    for name, items in by_file.items():
+        path = root / name
+        try:
+            lines = path.read_bytes().decode("utf-8").splitlines(keepends=True)
+        except (OSError, UnicodeDecodeError):
+            failed.extend({**s, "reason": "unreadable_path"} for s in items)
+            continue
+        for swap in items:
+            index = swap["line"] - 1
+            changed, count = (
+                _swap_line(
+                    lines[index], swap["model"], swap["replacement"], path.suffix
+                )
+                if index < len(lines)
+                else ("", 0)
+            )
+            if count:
+                lines[index] = changed
+                done.append(swap)
+            else:
+                failed.append({**swap, "reason": "token_not_found"})
+        path.write_bytes("".join(lines).encode("utf-8"))
+    return done, failed
+
+
+def _plan_prefix(plan: dict[str, Any]) -> str:
+    """First 8 hex of the plan fingerprint the approval receipt records."""
+    expiry = (datetime.now(timezone.utc) + timedelta(minutes=1)).isoformat()
+    receipt = create_approval_receipt(plan, note="plan", expires_at=expiry)
+    return str(receipt["plan_sha256"])[:8]
+
+
+def _usd(value: float) -> str:
+    return format(Decimal(str(value)), "f")
+
+
+def _approval_line(plan: dict[str, Any]) -> str | None:
+    """The comment to copy; none while the plan has no maximum cost."""
+    maximum = plan["maximum_estimated_cost_usd"]
+    if maximum is None:
+        return None
+    return (
+        f"/llm-preflight approve requests={plan['possible_requests']} "
+        f"max-usd={_usd(maximum)} plan={_plan_prefix(plan)}"
+    )
+
+
+def _refuse(reason: str) -> dict[str, Any]:
+    return {"state": "refused", "reason": reason}
+
+
+def check_approval(
+    comment: str, approver: str, url: str, plan: dict[str, Any]
+) -> dict[str, Any]:
+    """Whether this comment authorizes one run of this plan; never raises."""
+    if len(comment.encode("utf-8")) > MAX_COMMENT_BYTES:
+        return _refuse("the approval comment is too long")
+    found = _APPROVAL.fullmatch(comment.strip())
+    if not found:
+        return _refuse(
+            "the comment is not exactly '/llm-preflight approve requests=N "
+            "max-usd=X plan=<8 hex>'"
+        )
+    if not _LOGIN.fullmatch(approver) or not url.startswith("https://"):
+        return _refuse("the approver login or comment URL is invalid")
+    requests, usd, prefix = int(found[1]), Decimal(found[2]), found[3]
+    if prefix != _plan_prefix(plan):
+        return _refuse("the plan changed since the approval line was printed")
+    maximum = plan["maximum_estimated_cost_usd"]
+    if maximum is None:
+        return _refuse("the plan has no maximum cost")
+    try:
+        covered = requests >= plan["possible_requests"] and usd >= Decimal(str(maximum))
+    except InvalidOperation:
+        covered = False
+    if not covered:
+        return _refuse("the approved bounds do not cover the plan")
+    return {"state": "approved", "reason": "bounds cover the plan"}
+
+
+def _contract_gap(
+    config: Path | None,
+    report: dict[str, Any] | None,
+    swaps: list[dict[str, Any]],
+) -> str | None:
+    """Why the paid check cannot be offered, or None when the contract is usable."""
+    if config is None:
+        return "no benchmark config (contract) was given; see `llm-preflight init`"
+    candidate = report["candidate_config"] if report else None
+    plan = report["plan"] if report else None
+    if candidate is None or plan is None:
+        return "the contract has no model that needs a replacement"
+    settings = candidate["config"]
+    if "prompt" not in settings and "profiles" not in settings:
+        return "the contract has only prompts; add a prompt or profiles"
+    if plan["maximum_estimated_cost_usd"] is None:
+        return "the plan is unbounded: a replacement has no bundled price"
+    if any(not swap["covered"] for swap in swaps):
+        return "some retiring IDs are not covered by the contract"
+    return None
+
+
+def _mark_coverage(swaps: list[dict[str, Any]], report: dict[str, Any] | None) -> None:
+    covered = {
+        (entry["provider"], _catalog(entry["model"]).lower())
+        for entry in (report["models"] if report else [])
+        if entry["outcome"] in _COVERED
+    }
+    for swap in swaps:
+        swap["covered"] = (swap["provider"], _catalog(swap["model"]).lower()) in covered
+
+
+def _config_rows_kept(
+    swaps: list[dict[str, Any]],
+    skipped: list[dict[str, Any]],
+    config: Path | None,
+    report: dict[str, Any] | None,
+    root: Path,
+) -> list[dict[str, Any]]:
+    """Leave the config row alone when its replacement is already in the config."""
+    if config is None or report is None:
+        return swaps
+    present = {
+        (entry["provider"], _catalog(entry["model"]).lower())
+        for entry in report["models"]
+        if entry["outcome"] == "replacement_in_config"
+    }
+    kept = []
+    for swap in swaps:
+        same = (root / swap["path"]).resolve() == config.resolve()
+        if same and (swap["provider"], _catalog(swap["model"]).lower()) in present:
+            skipped.append(
+                {k: swap[k] for k in ("path", "line", "model")}
+                | {"reason": "replacement_in_config"}
+            )
+        else:
+            kept.append(swap)
+    return kept
+
+
+def _tested_ref(root: Path) -> str | None:
+    try:
+        return run_git(root, "rev-parse", "HEAD").stdout.strip() or None
+    except (OSError, ValueError, subprocess.CalledProcessError):
+        return None
+
+
+def _plan_summary(plan: dict[str, Any] | None) -> dict[str, Any] | None:
+    if plan is None:
+        return None
+    return {
+        key: plan[key]
+        for key in (
+            "requests",
+            "possible_requests",
+            "estimated_cost_usd",
+            "maximum_estimated_cost_usd",
+        )
+    }
+
+
+def _decide(
+    gap: str | None, report: dict[str, Any] | None, ran: bool
+) -> tuple[str, str]:
+    if gap:
+        return "inconclusive", gap
+    if ran and report and report["smoke"]:
+        smoke = report["smoke"]
+        return smoke["state"], smoke["reason"] or "the bounded smoke finished"
+    return "inconclusive", "paid check not approved"
+
+
+def build_body(result: dict[str, Any]) -> str:
+    """The pull request body, rendered from the result dict only."""
+    lines = [f"**Verdict: {result['decision']}** ({result['reason']})", ""]
+    lines += ["| Path | Old | New | Retires | Source |", "|---|---|---|---|---|"]
+    for swap in result["swaps"]:
+        note = "" if swap["covered"] else " (not covered by the contract)"
+        lines.append(
+            f"| `{swap['path']}:{swap['line']}` | `{swap['model']}` | "
+            f"`{swap['replacement']}`{note} | {swap['retirement_date'] or 'n/a'} | "
+            f"{swap['source_url']} |"
+        )
+    if result["skipped"]:
+        lines += ["", "Not changed:"]
+        lines += [
+            f"- `{item['path']}:{item['line']}` `{item['model']}`: {item['reason']}"
+            for item in result["skipped"]
+        ]
+    plan = result["plan"]
+    if plan:
+        cost = plan["maximum_estimated_cost_usd"]
+        lines += [
+            "",
+            (
+                f"Plan: {plan['possible_requests']} requests at most, estimated "
+                f"{plan['estimated_cost_usd']} USD, maximum "
+                f"{'unbounded' if cost is None else cost} USD."
+            ),
+        ]
+    if result["approval_line"] and result["stage"] != "run":
+        lines += [
+            "",
+            "To run the one paid check, a repository member comments exactly:",
+            "",
+            f"`{result['approval_line']}`",
+        ]
+    if result["stage"] == "run":
+        lines += [
+            "",
+            (
+                f"Paid requests made: {result['paid_requests_made']}. "
+                f"Tested default-branch commit: {result['tested_ref'] or 'unknown'}."
+            ),
+        ]
+    return redact_secrets("\n".join(lines) + "\n")  # type: ignore[no-any-return]
+
+
+def run(
+    *,
+    root: Path,
+    config: Path | None,
+    today: date,
+    plan_for: Callable[[Path], dict[str, Any]],
+    smoke_for: Callable[[Path], dict[str, Any]],
+    approval: tuple[str, str, str] | None = None,
+) -> dict[str, Any]:
+    """One retirement fix. `approval` is (comment, approver, comment URL).
+
+    Without it nothing is spent and the tree is edited. With it the tree is not
+    edited: the comment is checked against the plan rebuilt now, and only a valid
+    one runs the smoke once.
+    """
+    if not root.is_dir():
+        raise ValueError(f"--source must be a directory: {root}")
+    candidate = config.parent / CANDIDATE_NAME if config else None
+    protected = {candidate.resolve()} if candidate else set()
+    swaps, skipped = collect_swaps(root, today, protected)
+    report = None
+    if config and swaps:
+        report = build_report(
+            config, today, output=candidate, replace=True, plan_for=plan_for
+        )
+    swaps = _config_rows_kept(swaps, skipped, config, report, root)
+    _mark_coverage(swaps, report)
+    gap = _contract_gap(config, report, swaps)
+    plan = report["plan"] if report else None
+    line = None if gap or plan is None else _approval_line(plan)
+    state: dict[str, Any] = {"state": "missing"}
+    ran = False
+    if approval and swaps:
+        state = (
+            check_approval(*approval, plan)
+            if plan is not None and not gap
+            else _refuse(gap or "no plan could be built")
+        )
+        if state["state"] == "approved" and config and candidate:
+            report, state = _paid_check(
+                config, candidate, today, plan_for, smoke_for, approval
+            )
+            ran = state["state"] == "recorded"
+            if not ran:
+                state = _refuse(state["reason"])
+    elif not approval and swaps:
+        done, failed = apply_swaps(root, swaps)
+        swaps, skipped = done, skipped + failed
+    stage = "run" if ran else "refused" if state["state"] == "refused" else "prepared"
+    decision, reason = (
+        _decide(gap, report, ran) if swaps else ("none", "nothing to replace")
+    )
+    ref = _tested_ref(root) if ran else None
+    return _result(
+        stage, decision, reason, swaps, skipped, plan, line, state, report, ref
+    )
+
+
+def _paid_check(
+    config: Path,
+    candidate: Path,
+    today: date,
+    plan_for: Callable[[Path], dict[str, Any]],
+    smoke_for: Callable[[Path], dict[str, Any]],
+    approval: tuple[str, str, str],
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Write the 15-minute receipt in a private temp directory and run once."""
+    _, approver, url = approval
+    workdir = Path(tempfile.mkdtemp(prefix="llm-preflight-approval-"))
+    try:
+        path = workdir / "receipt.json"
+        plan = plan_for(candidate)
+        expiry = datetime.now(timezone.utc) + timedelta(minutes=RECEIPT_MINUTES)
+        receipt = create_approval_receipt(
+            plan, note=f"{approver} {url}", expires_at=expiry.isoformat()
+        )
+        write_approval_receipt(path, receipt, replace=False)
+        report = build_report(
+            config,
+            today,
+            output=candidate,
+            plan_for=plan_for,
+            run=True,
+            receipt=path,
+            smoke_for=smoke_for,
+        )
+    finally:
+        shutil.rmtree(workdir, ignore_errors=True)
+    return report, report["approval"]
+
+
+def _result(
+    stage: str,
+    decision: str,
+    reason: str,
+    swaps: list[dict[str, Any]],
+    skipped: list[dict[str, Any]],
+    plan: dict[str, Any] | None,
+    line: str | None,
+    approval: dict[str, Any],
+    report: dict[str, Any] | None,
+    tested_ref: str | None,
+) -> dict[str, Any]:
+    draft = decision != "pass"
+    result = {
+        "schema_version": SCHEMA_VERSION,
+        "kind": "retirement-pr",
+        "decision": decision,
+        "reason": reason,
+        "stage": stage,
+        "swaps": swaps,
+        "skipped": skipped,
+        "plan": _plan_summary(plan),
+        "approval_line": line,
+        "approval": {"state": approval["state"], "reason": approval.get("reason")},
+        "pr": None
+        if decision == "none"
+        else {
+            "branch": BRANCH,
+            "title": TITLE,
+            "draft": draft,
+        },
+        "paid_requests_made": report["paid_requests_made"] if report else 0,
+        "tested_ref": tested_ref,
+        "warnings": report["warnings"] if report else [],
+    }
+    redacted: dict[str, Any] = redact_secrets(result)
+    return redacted
+
+
+def exit_status(result: dict[str, Any]) -> int:
+    """2 for a refused approval; after a paid check, like `migrate --run`."""
+    if result["stage"] == "refused":
+        return 2
+    return exit_code(result["decision"], False, result["stage"] == "run")

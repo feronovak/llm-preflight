@@ -1,0 +1,400 @@
+import json
+import shutil
+import sys
+from datetime import date
+from pathlib import Path
+
+import pytest
+
+from llm_preflight import cli, retirements
+
+TODAY = date(2026, 11, 20)
+URL = "https://example.test/deprecations"
+FIXTURE = Path(__file__).parent / "fixtures" / "retirement_repo"
+APPROVER = ["--approver", "maintainer", "--approval-url", "https://example.test/c/1"]
+
+
+def _row(status, **extra):
+    return {"status": status, "as_of": "2026-11-19", "source_url": URL, **extra}
+
+
+@pytest.fixture
+def rows(monkeypatch):
+    table = {
+        ("openai", "gpt-4o"): _row(
+            "deprecated", replacement="gpt-5.6-luna", retirement_date="2027-01-14"
+        ),
+        ("openai", "gpt-4.1"): _row(
+            "deprecated", replacement="gpt-5.6-luna", retirement_date="2027-01-14"
+        ),
+        ("openai", "gpt-5.6-luna"): _row("active"),
+    }
+    monkeypatch.setattr(retirements, "PUBLIC_RETIREMENTS", table)
+    monkeypatch.setattr(cli, "today_utc", lambda: TODAY)
+    return table
+
+
+@pytest.fixture
+def spend(monkeypatch):
+    """Count every provider call and env load; the fake smoke passes."""
+    calls = {
+        "benchmark": 0,
+        "env": 0,
+        "decision": {"state": "pass", "reason": "ok"},
+        "samples": [{"ok": True, "attempts": 1}, {"ok": True}],
+    }
+
+    def benchmark(config, **kwargs):
+        calls["benchmark"] += 1
+        return {
+            "decision": dict(calls["decision"]),
+            "models": [{"samples": list(calls["samples"])}],
+        }
+
+    def load_env(path):
+        calls["env"] += 1
+        return set()
+
+    monkeypatch.setattr(cli, "run_benchmark", benchmark)
+    monkeypatch.setattr(cli, "load_env_file", load_env)
+    monkeypatch.setattr(cli, "redact_result", lambda result: result)
+    monkeypatch.setattr(cli, "save_result", lambda result, out: out / "saved.json")
+    return calls
+
+
+@pytest.fixture
+def repo(tmp_path):
+    target = tmp_path / "repo"
+    shutil.copytree(FIXTURE, target)
+    return target
+
+
+def _run(monkeypatch, capsys, repo, *flags, config="benchmark.json"):
+    args = [
+        "retirement-pr",
+        "--source",
+        str(repo),
+        "--body",
+        str(repo.parent / "body.md"),
+    ]
+    if config:
+        args += ["--config", str(repo / config)]
+    monkeypatch.setattr(sys, "argv", ["llm-preflight", *args, "--json", *flags])
+    try:
+        cli.main()
+        code = 0
+    except SystemExit as exc:
+        code = exc.code
+    out = capsys.readouterr()
+    return code, (json.loads(out.out) if out.out.strip() else None), out.err
+
+
+def _prepare(monkeypatch, capsys, repo, **kwargs):
+    code, result, _ = _run(monkeypatch, capsys, repo, **kwargs)
+    assert code == 0
+    return result
+
+
+def _main_checkout(repo):
+    """The default branch the approved run tests: the fixture, unedited."""
+    target = repo.parent / "main"
+    shutil.copytree(FIXTURE, target)
+    return target
+
+
+def _approve(monkeypatch, capsys, checkout, comment, *flags):
+    path = checkout.parent / "comment.txt"
+    path.write_text(comment, encoding="utf-8")
+    return _run(
+        monkeypatch,
+        capsys,
+        checkout,
+        "--approve-comment",
+        str(path),
+        *APPROVER,
+        "--output-dir",
+        str(checkout.parent / "res"),
+        *flags,
+    )
+
+
+def _line(monkeypatch, capsys, repo):
+    return _prepare(monkeypatch, capsys, repo)["approval_line"]
+
+
+def _body(repo):
+    return (repo.parent / "body.md").read_text(encoding="utf-8")
+
+
+def _unbounded(real):
+    def plan(*args, **kwargs):
+        return {**real(*args, **kwargs), "maximum_estimated_cost_usd": None}
+
+    return plan
+
+
+def test_end_to_end_fixture_repo_swaps_id_and_reports_pass_with_mocked_provider(
+    rows, spend, repo, monkeypatch, capsys
+):
+    prepared = _prepare(monkeypatch, capsys, repo)
+    source = (repo / "app.py").read_text()
+    assert 'MODEL = "gpt-5.6-luna"' in source and 'SMALL = "gpt-4o-mini"' in source
+    assert prepared["decision"] == "inconclusive" and prepared["pr"]["draft"]
+    assert "paid check not approved" in _body(repo)
+    assert spend["benchmark"] == 0
+
+    code, run, _ = _approve(
+        monkeypatch, capsys, _main_checkout(repo), prepared["approval_line"]
+    )
+    assert code == 0 and spend["benchmark"] == 1
+    assert run["stage"] == "run" and run["decision"] == "pass"
+    assert run["pr"]["draft"] is False and run["paid_requests_made"] == 2
+    assert "**Verdict: pass**" in _body(repo)
+
+
+def test_no_approval_makes_zero_provider_requests(
+    rows, spend, repo, monkeypatch, capsys
+):
+    _prepare(monkeypatch, capsys, repo)
+    assert spend["benchmark"] == 0 and spend["env"] == 0
+
+
+def test_approval_below_plan_bounds_is_refused_without_requests(
+    rows, spend, repo, monkeypatch, capsys
+):
+    line = _line(monkeypatch, capsys, repo)
+    main = _main_checkout(repo)
+    head, _, tail = line.partition(" max-usd=")
+    few = head.split("requests=")[0] + "requests=0 max-usd=" + tail
+    cheap = head + " max-usd=0 plan=" + line[-8:]
+    for comment in (few, cheap):
+        code, result, _ = _approve(monkeypatch, capsys, main, comment)
+        assert code == 2 and result["stage"] == "refused"
+        assert "bounds" in result["approval"]["reason"]
+    assert spend["benchmark"] == 0 and spend["env"] == 0
+
+
+def test_approval_with_other_plan_prefix_is_refused(
+    rows, spend, repo, monkeypatch, capsys
+):
+    line = _line(monkeypatch, capsys, repo)
+    other = line[:-8] + ("1" * 8 if line[-8:] == "0" * 8 else "0" * 8)
+    code, result, _ = _approve(monkeypatch, capsys, _main_checkout(repo), other)
+    assert code == 2 and "plan changed" in result["approval"]["reason"]
+    assert spend["benchmark"] == 0 and spend["env"] == 0
+
+
+@pytest.mark.parametrize(
+    "mutate",
+    [
+        lambda line: line + "\nplease also run it twice",
+        lambda line: "ok " + line,
+        lambda line: line.upper(),
+        lambda line: line.replace("approve", "approve  "),
+        lambda line: "",
+        lambda line: line + " " * 5000,
+    ],
+)
+def test_malformed_or_extra_text_approval_is_refused(
+    rows, spend, repo, monkeypatch, capsys, mutate
+):
+    line = _line(monkeypatch, capsys, repo)
+    code, result, _ = _approve(monkeypatch, capsys, _main_checkout(repo), mutate(line))
+    assert code == 2 and result["stage"] == "refused"
+    assert spend["benchmark"] == 0 and spend["env"] == 0
+
+
+def test_paid_requests_stay_within_approved_count(
+    rows, spend, repo, monkeypatch, capsys
+):
+    line = _line(monkeypatch, capsys, repo)
+    approved = int(line.split("requests=")[1].split()[0])
+    _, result, _ = _approve(monkeypatch, capsys, _main_checkout(repo), line)
+    assert spend["benchmark"] == 1
+    assert 0 < result["paid_requests_made"] <= approved
+
+
+@pytest.mark.parametrize("state, code", [("fail", 1), ("inconclusive", 3)])
+def test_fail_and_inconclusive_keep_pr_draft_with_reason(
+    rows, spend, repo, monkeypatch, capsys, state, code
+):
+    line = _line(monkeypatch, capsys, repo)
+    spend["decision"] = {"state": state, "reason": "contract check failed"}
+    main = _main_checkout(repo)
+    got, result, _ = _approve(monkeypatch, capsys, main, line)
+    assert got == code and result["decision"] == state
+    assert result["pr"]["draft"] is True
+    assert "contract check failed" in _body(repo)
+
+
+def test_no_config_opens_draft_without_approval_line(
+    rows, spend, repo, monkeypatch, capsys
+):
+    result = _prepare(monkeypatch, capsys, repo, config=None)
+    assert result["decision"] == "inconclusive" and result["pr"]["draft"]
+    assert result["approval_line"] is None and "contract" in result["reason"]
+    assert 'MODEL = "gpt-5.6-luna"' in (repo / "app.py").read_text()
+    assert "/llm-preflight approve" not in _body(repo)
+
+
+def test_prompts_only_config_offers_no_approval_line(
+    rows, spend, repo, monkeypatch, capsys
+):
+    config = json.loads((repo / "benchmark.json").read_text())
+    config["prompts"] = [{"name": "p", "prompt": config.pop("prompt")}]
+    (repo / "benchmark.json").write_text(json.dumps(config))
+    result = _prepare(monkeypatch, capsys, repo)
+    assert result["approval_line"] is None and "prompts" in result["reason"]
+
+
+def test_unbounded_plan_offers_no_approval_line(rows, spend, repo, monkeypatch, capsys):
+    monkeypatch.setattr(cli, "dry_run_plan", _unbounded(cli.dry_run_plan))
+    result = _prepare(monkeypatch, capsys, repo)
+    assert result["approval_line"] is None and "unbounded" in result["reason"]
+    assert result["decision"] == "inconclusive"
+
+
+def test_workflow_files_are_never_edited(rows, spend, repo, monkeypatch, capsys):
+    workflow = repo / ".github" / "workflows" / "ci.yml"
+    before = workflow.read_bytes()
+    result = _prepare(monkeypatch, capsys, repo)
+    assert workflow.read_bytes() == before
+    assert {s["reason"] for s in result["skipped"]} == {"workflow_file"}
+
+
+def test_candidate_file_is_never_edited(rows, spend, repo, monkeypatch, capsys):
+    _prepare(monkeypatch, capsys, repo)
+    candidate = (repo / "retirement-candidate.json").read_text()
+    result = _prepare(monkeypatch, capsys, repo)
+    assert (repo / "retirement-candidate.json").read_text() == candidate
+    assert all(s["path"] != "retirement-candidate.json" for s in result["swaps"])
+
+
+def test_config_row_with_replacement_already_present_is_kept(
+    rows, spend, repo, monkeypatch, capsys
+):
+    config = json.loads((repo / "benchmark.json").read_text())
+    config["models"].append({"provider": "openai", "model": "gpt-5.6-luna"})
+    (repo / "benchmark.json").write_text(json.dumps(config))
+    result = _prepare(monkeypatch, capsys, repo)
+    assert "gpt-4o" in (repo / "benchmark.json").read_text()
+    assert any(s["reason"] == "replacement_in_config" for s in result["skipped"])
+
+
+def test_prefixed_id_keeps_prefix(rows, spend, repo, monkeypatch, capsys):
+    (repo / "app.py").write_text('MODEL = "openai/gpt-4o"\n', encoding="utf-8")
+    _prepare(monkeypatch, capsys, repo)
+    assert (repo / "app.py").read_text() == 'MODEL = "openai/gpt-5.6-luna"\n'
+
+
+def test_two_ids_one_line(rows, spend, repo, monkeypatch, capsys):
+    (repo / "app.py").write_text('PAIR = ("gpt-4o", "gpt-4.1")\n', encoding="utf-8")
+    result = _prepare(monkeypatch, capsys, repo)
+    assert (repo / "app.py").read_text() == (
+        'PAIR = ("gpt-5.6-luna", "gpt-5.6-luna")\n'
+    )
+    assert len([s for s in result["swaps"] if s["path"] == "app.py"]) == 2
+
+
+def test_unicode_path_and_crlf_are_kept(rows, spend, repo, monkeypatch, capsys):
+    path = repo / "módulo ✓.py"
+    path.write_bytes('# é\r\nMODEL = "gpt-4o"\r\n'.encode())
+    _prepare(monkeypatch, capsys, repo)
+    assert path.read_bytes() == '# é\r\nMODEL = "gpt-5.6-luna"\r\n'.encode()
+
+
+def test_id_outside_contract_is_inconclusive(rows, spend, repo, monkeypatch, capsys):
+    config = json.loads((repo / "benchmark.json").read_text())
+    config["models"] = [{"provider": "openai", "model": "gpt-4.1"}]
+    (repo / "benchmark.json").write_text(json.dumps(config))
+    result = _prepare(monkeypatch, capsys, repo)
+    assert result["decision"] == "inconclusive" and result["approval_line"] is None
+    assert "not covered by the contract" in _body(repo)
+
+
+def test_stale_snapshot_or_unusable_replacement_is_skipped(
+    rows, spend, repo, monkeypatch, capsys
+):
+    rows[("openai", "gpt-4o")] = _row(
+        "deprecated", replacement="gpt-4.1", as_of="2026-01-01"
+    )
+    rows[("openai", "gpt-4.1")] = _row("deprecated", replacement="gpt-4o")
+    (repo / "extra.py").write_text('A = "gpt-4o"\nB = "gpt-4.1"\n', encoding="utf-8")
+    result = _prepare(monkeypatch, capsys, repo, config=None)
+    reasons = {s["reason"] for s in result["skipped"]}
+    assert {"snapshot_stale", "replacement_unusable"} <= reasons
+    assert result["swaps"] == [] and result["decision"] == "none"
+    assert 'A = "gpt-4o"' in (repo / "extra.py").read_text()
+
+
+def test_nothing_retiring_opens_no_pr(rows, spend, tmp_path, monkeypatch, capsys):
+    clean = tmp_path / "clean"
+    clean.mkdir()
+    (clean / "app.py").write_text('MODEL = "gpt-5.6-luna"\n', encoding="utf-8")
+    code, result, _ = _run(monkeypatch, capsys, clean, config=None)
+    assert code == 0 and result["decision"] == "none" and result["pr"] is None
+    assert not (tmp_path / "body.md").exists()
+
+
+def test_yaml_model_key_is_replaced_and_comment_is_not(
+    rows, spend, repo, monkeypatch, capsys
+):
+    path = repo / "bench.yaml"
+    path.write_text(
+        "model: gpt-4o\n# model: gpt-4o\nname: gpt-4o-mini\n", encoding="utf-8"
+    )
+    _prepare(monkeypatch, capsys, repo)
+    assert path.read_text() == (
+        "model: gpt-5.6-luna\n# model: gpt-4o\nname: gpt-4o-mini\n"
+    )
+
+
+def test_invalid_approver_login_is_refused(rows, spend, repo, monkeypatch, capsys):
+    line = _line(monkeypatch, capsys, repo)
+    path = repo.parent / "comment.txt"
+    path.write_text(line, encoding="utf-8")
+    code, result, _ = _run(
+        monkeypatch,
+        capsys,
+        _main_checkout(repo),
+        "--approve-comment",
+        str(path),
+        "--approver",
+        "bad login",
+        "--approval-url",
+        "https://example.test/c/1",
+    )
+    assert code == 2 and result["stage"] == "refused" and spend["benchmark"] == 0
+
+
+@pytest.mark.parametrize(
+    "flags",
+    [
+        ["--approve-comment", "c.txt"],
+        [*APPROVER],
+        ["--env-file", "e"],
+        ["--output-dir", "o"],
+    ],
+)
+def test_usage_errors_exit_2_without_requests(
+    rows, spend, repo, monkeypatch, capsys, flags
+):
+    code, _, _ = _run(monkeypatch, capsys, repo, *flags)
+    assert code == 2 and spend["benchmark"] == 0
+
+
+def test_missing_source_directory_is_a_config_error(
+    rows, spend, tmp_path, monkeypatch, capsys
+):
+    code, _, err = _run(monkeypatch, capsys, tmp_path / "nope", config=None)
+    assert code == 2 and "--source" in err
+
+
+def test_body_names_swaps_skipped_and_approval_line(
+    rows, spend, repo, monkeypatch, capsys
+):
+    _prepare(monkeypatch, capsys, repo)
+    body = _body(repo)
+    assert "`app.py:1`" in body and "`gpt-5.6-luna`" in body and URL in body
+    assert "workflow_file" in body
+    assert "/llm-preflight approve requests=" in body

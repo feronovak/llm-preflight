@@ -4,6 +4,10 @@ All notable changes to this project are documented here.
 
 ## Unreleased
 
+### Added
+
+- New `llm-preflight retirement-pr` command: it replaces the literal retiring model IDs in a repository with the provider-named replacement and writes a pull request body with a `pass`, `fail` or `inconclusive` verdict. It calls no provider until a comment `/llm-preflight approve requests=N max-usd=X plan=<8 hex>` whose bounds cover the plan is passed with `--approve-comment`; then it runs the bounded `migrate` smoke once. With no contract, a prompts-only config or an unbounded plan the verdict stays `inconclusive` and no approval line is offered. It never edits `.github/workflows/` or merges. See the [CLI reference](docs/reference/cli.md).
+
 ## 2.26.0 - 2026-11-29
 
 ### Added

@@ -4,6 +4,14 @@ All notable changes to this project are documented here.
 
 ## Unreleased
 
+### Added
+
+- `llm-preflight canary approve CONFIG --approval FILE --period-ceiling-usd USD --period-max-requests N --note TEXT --expires-at TIMESTAMP` prints the no-spend plan and records a standing approval for runs that repeat on a schedule: a monthly (UTC) USD ceiling and request count, at most 12 months of validity, and a run count worked out from one run's retry-expanded worst case. It refuses, writing nothing, when the maximum cost is unknown or the bounds do not fit one run. The approval is void when the plan, contract, routes, selection or a bound changes, and never authorizes a run by itself. The approval and its monthly ledger (`llm-preflight-standing-approval`, `llm-preflight-canary-ledger`) are described in [pricing and safety](docs/guides/pricing-and-safety.md#standing-approval-and-monthly-ledger). Nothing sends a request yet.
+
+### Fixed
+
+- `--verify-approval-receipt` and `migrate --verify-approval-receipt` now report `invalid` for a receipt whose `kind` is not `llm-preflight-approval-receipt`, so a standing approval is never accepted as a single-run receipt. Receipts written by earlier versions are unaffected.
+
 ## 2.26.0 - 2026-11-29
 
 ### Added

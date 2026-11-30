@@ -18,13 +18,16 @@ from typing import Any
 from . import __version__
 from .approval import (
     create_approval_receipt,
+    create_standing_approval,
     load_approval_receipt,
     verify_approval_receipt,
     write_approval_receipt,
 )
 from .attestation import (
     DEFAULT_MAX_AGE_DAYS,
+    DEFAULT_SELECTION,
     attest_result,
+    current_fingerprints,
     default_record_path,
     describe_route,
     gate,
@@ -48,6 +51,7 @@ from .client import PROVIDER_DEFAULTS
 from .contracts import (
     check_contract,
     contract_fixtures_declared,
+    selection_fingerprint,
     without_prompt_files,
 )
 from .eligibility import eligibility_next_step, smoke_eligibility_report
@@ -805,6 +809,7 @@ def dry_run_plan(
         "pricing_warnings": [
             *pricing_freshness_report(
                 models,
+                today,
                 enforce_override_freshness=bool(config.get("require_current_pricing")),
             )["warnings"],
             *owner_price_warnings(
@@ -813,9 +818,11 @@ def dry_run_plan(
             ),
         ],
         "pricing_coverage": pricing_coverage_report(
-            models, require_current_pricing=bool(config.get("require_current_pricing"))
+            models,
+            today,
+            require_current_pricing=bool(config.get("require_current_pricing")),
         ),
-        "smoke_eligibility": smoke_eligibility_report(models, config),
+        "smoke_eligibility": smoke_eligibility_report(models, config, today),
         "retirements": retirements,
         "configuration_warnings": preset_warnings(config, models),
         "presets": config.get("presets", []),
@@ -2559,6 +2566,78 @@ def _migrate_main(argv: list[str]) -> None:
         raise SystemExit(code)
 
 
+def _canary_main(argv: list[str]) -> None:
+    parser = argparse.ArgumentParser(
+        prog=f"{_display_command()} canary",
+        description="Scheduled contract runs under a standing spend approval",
+    )
+    commands = parser.add_subparsers(dest="command", required=True)
+    approve = commands.add_parser(
+        "approve",
+        help="record a standing monthly spend approval; sends no request",
+    )
+    approve.add_argument("config", type=Path, help="the frozen benchmark config")
+    approve.add_argument("--approval", type=Path, required=True, help="approval file")
+    approve.add_argument(
+        "--period-ceiling-usd", type=float, required=True, help="USD per UTC month"
+    )
+    approve.add_argument(
+        "--period-max-requests", type=int, required=True, help="requests per UTC month"
+    )
+    approve.add_argument("--note", required=True, help="human review note")
+    approve.add_argument(
+        "--expires-at",
+        required=True,
+        help="timezone-qualified ISO-8601 expiry, at most 12 months away",
+    )
+    approve.add_argument("--tests", help="test profiles the scheduled run selects")
+    approve.add_argument(
+        "--replace", action="store_true", help="replace an existing approval file"
+    )
+    args = parser.parse_args(argv)
+    _canary_approve(args)
+
+
+def _canary_approve(args: argparse.Namespace) -> None:
+    tests = canonical_test_selector(args.tests) if args.tests else None
+    fingerprints = current_fingerprints(args.config, {"tests": tests})
+    selection = {
+        **DEFAULT_SELECTION,
+        "tests": tests,
+        "repetitions": fingerprints["repetitions"],
+    }
+    fingerprints["selection_sha256"] = selection_fingerprint(selection)
+    config = _migrate_config(args.config)
+    now = datetime.now(timezone.utc)
+    try:
+        plan = dry_run_plan(config, args.tests, today=now.date())
+    except (TypeError, AttributeError):
+        raise ValueError("config has a value of the wrong type") from None
+    print(redact_secrets(_format_dry_run_plan(plan)), end="")
+    if plan["budget_limits"]["violations"]:
+        raise ValueError(plan["budget_limits"]["violations"][0])
+    receipt = create_standing_approval(
+        plan,
+        fingerprints,
+        period_ceiling_usd=args.period_ceiling_usd,
+        period_max_requests=args.period_max_requests,
+        note=args.note,
+        expires_at=args.expires_at,
+        now=now,
+    )
+    write_approval_receipt(
+        args.approval, receipt, replace=args.replace, replace_flag="--replace"
+    )
+    bounds = receipt["bounds"]
+    print(
+        f"Wrote standing approval {args.approval}: up to "
+        f"{bounds['period_max_runs']} run(s) per UTC month, each "
+        f"{bounds['possible_requests_per_run']} request(s) and up to "
+        f"${bounds['maximum_estimated_cost_usd_per_run']} at worst, until "
+        f"{receipt['expires_at']}. No request was sent."
+    )
+
+
 def _report_main(argv: list[str]) -> None:
     parser = argparse.ArgumentParser(
         description="Render a safe offline report from saved result JSON"
@@ -2943,6 +3022,16 @@ def main() -> None:
     if len(sys.argv) > 1 and sys.argv[1] == "gate":
         try:
             _gate_main(sys.argv[2:])
+        except (OSError, TypeError, ValueError, json.JSONDecodeError) as exc:
+            print(
+                f"{_display_command()}: error: {redact_secrets(str(exc))}",
+                file=sys.stderr,
+            )
+            raise SystemExit(2) from None
+        return
+    if len(sys.argv) > 1 and sys.argv[1] == "canary":
+        try:
+            _canary_main(sys.argv[2:])
         except (OSError, TypeError, ValueError, json.JSONDecodeError) as exc:
             print(
                 f"{_display_command()}: error: {redact_secrets(str(exc))}",

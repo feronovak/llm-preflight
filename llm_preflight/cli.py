@@ -2738,10 +2738,19 @@ def _canary_run(args: argparse.Namespace) -> None:
     config = _migrate_config(args.config)
     approval = _canary_load_optional(args.approval)
     paid = any(model.get("provider") != "mock" for model in config["models"])
+    if args.fingerprint_out and args.fingerprint_out.exists() and not args.replace:
+        raise ValueError(
+            f"fingerprint already exists: {args.fingerprint_out}; use --replace"
+        )
+    if "prompt" not in config and not selected_profiles(config, tests):
+        raise ValueError("select a custom prompt before running the benchmark")
+    check_budget(config)
     reason = _canary_refusal(config, args, fingerprints, approval) if paid else None
     different = canary.incomparable(baseline, contract) if baseline else []
     if reason is None and different:
         reason = "incomparable contract: " + ", ".join(different)
+    if reason is None and paid:
+        _load_config_env_file(args.config, args, config)
     if reason is None and paid and approval is not None:
         try:
             reserve_and_write(args.ledger, approval, start=args.start_ledger)
@@ -2750,11 +2759,6 @@ def _canary_run(args: argparse.Namespace) -> None:
     if reason is not None:
         _canary_emit(canary.blocked_report(reason), args, args.ci)
         return
-    if "prompt" not in config and not selected_profiles(config, tests):
-        raise ValueError("select a custom prompt before running the benchmark")
-    check_budget(config)
-    if paid:
-        _load_config_env_file(args.config, args, config)
     config["_source_config_path"] = str(args.config.resolve())
     observer = canary.Observer()
     selection = {

@@ -528,3 +528,80 @@ def test_malformed_baseline_exits_2_before_any_request(
     assert code == 2
     assert "malformed" in captured.err
     assert provider.requests == before
+
+
+def test_deeply_nested_arrays_shape_without_crashing():
+    evaluator = {"type": "json_object"}
+    for depth in (50, 900, 2000):
+        text = "[" * depth + "]" * depth
+        shaped = canary.shape(text, evaluator)
+        assert shaped["format"] in {"json_array", "text"}
+        assert shaped["keys"] == []
+    nested = '{"a":' + "[" * 900 + "]" * 900 + "}"
+    assert canary.shape(nested, evaluator)["keys"] == ["a"]
+    deep_labels = {"type": "json_set", "key": "k", "expected": [1]}
+    wrapped = '{"k":[' + "[" * 900 + "]" * 900 + "]}"
+    assert canary.shape(wrapped, deep_labels)["labels"]
+
+
+def test_run_with_deeply_nested_responses_is_stable_against_its_own_baseline(
+    canary_env, provider, tmp_path
+):
+    provider.text = "[" * 2000 + "]" * 2000
+    seed = tmp_path / "deep.json"
+    assert canary_env.run(fingerprint=seed)[0] == 1
+    canary_env.invoke(
+        "accept", str(seed), "--baseline", str(canary_env.baseline), "--replace"
+    )
+
+    code, captured = canary_env.run()
+
+    assert code == 0, captured.out
+    assert report_of(captured)["verdict"] == "stable"
+
+
+def test_existing_fingerprint_without_replace_spends_nothing(canary_env, provider):
+    ledger = canary_env.ledger.read_text()
+    before = provider.requests
+    out = canary_env.baseline.parent / "taken.json"
+    out.write_text("{}")
+
+    code, captured = canary_env.invoke(
+        "run",
+        str(canary_env.config),
+        "--baseline",
+        str(canary_env.baseline),
+        "--approval",
+        str(canary_env.approval),
+        "--ledger",
+        str(canary_env.ledger),
+        "--no-env-file",
+        "--fingerprint-out",
+        str(out),
+        "--ci",
+    )
+
+    assert code == 2
+    assert "--replace" in captured.err
+    assert canary_env.ledger.read_text() == ledger
+    assert provider.requests == before
+
+
+def test_case_with_no_successful_request_is_inconclusive_in_compare(
+    canary_env, tmp_path
+):
+    base = json.loads(canary_env.baseline.read_text())
+    broken = json.loads(canary_env.baseline.read_text())
+    case = broken["routes"]["openai_compatible/m"]["cases"]["prompt"]
+    case.update(ok=0, valid_rate=None, fenced_rate=None, format=None)
+    path = tmp_path / "broken.json"
+    path.write_text(json.dumps(broken))
+    base["tolerance"]["min_ok_rate"] = 0
+    canary_env.baseline.write_text(json.dumps(base))
+
+    code, captured = canary_env.invoke(
+        "compare", str(canary_env.baseline), str(path), "--format", "json"
+    )
+
+    assert code == 3
+    assert json.loads(captured.out)["verdict"] == "inconclusive"

@@ -80,7 +80,7 @@ def _paths(value: Any, prefix: str, depth: int) -> set[str]:
             found |= _paths(child, path, depth + 1)
     elif isinstance(value, list):
         for child in value:
-            found |= _paths(child, f"{prefix}[]", depth)
+            found |= _paths(child, f"{prefix}[]", depth + 1)
     return found
 
 
@@ -110,12 +110,25 @@ def _labels(text: str, parsed: Any, evaluator: dict[str, Any]) -> list[str]:
     return sorted({label if label in declared else UNDECLARED for label in labels})
 
 
+def _safe_labels(text: str, parsed: Any, evaluator: dict[str, Any]) -> list[str]:
+    try:
+        return _labels(text, parsed, evaluator)
+    except RecursionError:
+        return [UNDECLARED]
+
+
 def shape(text: Any, evaluator: dict[str, Any]) -> dict[str, Any]:
     """The structure of one response: format, fences, key paths, labels."""
     text = text if isinstance(text, str) else ""
     if not text.strip():
         return {"format": "empty", "fenced": False, "keys": [], "labels": []}
     is_json, parsed, fenced = _parse(text)
+    keys: set[str] = set()
+    if is_json:
+        try:
+            keys = _paths(parsed, "", 1)
+        except RecursionError:
+            is_json, parsed = False, None
     if not is_json:
         kind = "text"
     elif isinstance(parsed, dict):
@@ -127,8 +140,8 @@ def shape(text: Any, evaluator: dict[str, Any]) -> dict[str, Any]:
     return {
         "format": kind,
         "fenced": fenced,
-        "keys": sorted(_paths(parsed, "", 1)) if is_json else [],
-        "labels": _labels(text, parsed, evaluator),
+        "keys": sorted(keys),
+        "labels": _safe_labels(text, parsed, evaluator),
     }
 
 
@@ -396,7 +409,7 @@ def _case_changes(
 
 
 def _comparable(case: dict[str, Any], tol: dict[str, Any]) -> bool:
-    return bool(case["samples"]) and case["ok"] / case["samples"] >= tol["min_ok_rate"]
+    return case["ok"] > 0 and case["ok"] / case["samples"] >= tol["min_ok_rate"]
 
 
 def compare(baseline: dict[str, Any], current: dict[str, Any]) -> dict[str, Any]:

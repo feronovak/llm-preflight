@@ -6,7 +6,9 @@ coverage test instead of being silently skipped.
 """
 
 import json
+import shutil
 from datetime import date
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -314,6 +316,14 @@ def test_every_tool_result_validates_against_its_output_schema(tmp_path):
     (tmp_path / "unknown").mkdir()
     (tmp_path / "unknown" / "app.py").write_text('model = "gpt-unlisted"\n')
     (tmp_path / "empty").mkdir()
+    shutil.copytree(
+        Path(__file__).parent / "fixtures" / "contract_draft" / "pydantic_app",
+        tmp_path / "draft_app",
+    )
+    shutil.copytree(
+        Path(__file__).parent / "fixtures" / "contract_draft" / "ambiguous_app",
+        tmp_path / "draft_ambiguous",
+    )
     calls = {
         "audit_source": [
             ({}, False),
@@ -355,6 +365,13 @@ def test_every_tool_result_validates_against_its_output_schema(tmp_path):
             ({"config": "retired.json"}, False),
             ({"config": "missing.json"}, True),
             ({"config": "discovery.json"}, True),
+        ],
+        "draft_contract": [
+            ({"path": "draft_app"}, False),
+            ({"path": "draft_app", "target": "app.py:Address"}, False),
+            ({"path": "draft_ambiguous"}, False),
+            ({"path": "draft_app", "target": "missing.py"}, True),
+            ({"path": ".."}, True),
         ],
         "gate": [
             ({"config": "mock.json", "records": ["records"]}, False),

@@ -209,6 +209,7 @@ def test_registry_derived_command_starts_the_mcp_server(
         "verify",
         "gate",
         "migrate_plan",
+        "draft_contract",
     }
     plan = responses[2]["result"]["structuredContent"]
     assert plan["ok"] is True

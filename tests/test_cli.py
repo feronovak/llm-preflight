@@ -5728,3 +5728,138 @@ def test_mcp_with_an_exiting_flag_keeps_the_benchmark_behaviour(
 
     assert exc_info.value.code == 0
     assert capsys.readouterr().out
+
+
+_DRAFT_APP = Path(__file__).parent / "fixtures" / "contract_draft"
+
+
+def _draft(monkeypatch, *arguments):
+    monkeypatch.setattr(sys, "argv", ["llm-preflight", "draft-contract", *arguments])
+    cli.main()
+
+
+def test_draft_contract_prints_without_writing(monkeypatch, tmp_path, capsys):
+    monkeypatch.chdir(tmp_path)
+
+    _draft(monkeypatch, str(_DRAFT_APP / "pydantic_app"))
+
+    out = capsys.readouterr().out
+    assert "review required" in out
+    assert "Rule inferred: $.product (app.py:21)" in out
+    assert '"validation_fixtures"' in out
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_draft_contract_writes_with_output_and_next_command(
+    monkeypatch, tmp_path, capsys
+):
+    target = tmp_path / "draft.json"
+
+    _draft(monkeypatch, str(_DRAFT_APP / "pydantic_app"), "--output", str(target))
+
+    assert json.loads(target.read_text())["prompts"][0]["name"] == "ticket"
+    assert f"Next: llm-preflight {target} --contract-check --no-save" in (
+        capsys.readouterr().out
+    )
+
+
+def test_output_refuses_existing_without_replace(monkeypatch, tmp_path, capsys):
+    target = tmp_path / "draft.json"
+    target.write_text("keep")
+
+    with pytest.raises(SystemExit) as exc_info:
+        _draft(monkeypatch, str(_DRAFT_APP / "pydantic_app"), "--output", str(target))
+
+    assert exc_info.value.code == 2
+    assert "--replace" in capsys.readouterr().err
+    assert target.read_text() == "keep"
+
+
+def test_output_refuses_symlink(monkeypatch, tmp_path, capsys):
+    real = tmp_path / "real.json"
+    real.write_text("keep")
+    link = tmp_path / "link.json"
+    link.symlink_to(real)
+
+    with pytest.raises(SystemExit) as exc_info:
+        _draft(
+            monkeypatch,
+            str(_DRAFT_APP / "pydantic_app"),
+            "--output",
+            str(link),
+            "--replace",
+        )
+
+    assert exc_info.value.code == 2
+    assert "symlink" in capsys.readouterr().err
+    assert real.read_text() == "keep"
+
+
+def test_replace_overwrites(monkeypatch, tmp_path):
+    target = tmp_path / "draft.json"
+    target.write_text("old")
+
+    _draft(
+        monkeypatch,
+        str(_DRAFT_APP / "pydantic_app"),
+        "--output",
+        str(target),
+        "--replace",
+    )
+
+    assert json.loads(target.read_text())["name"] == "ticket-contract-draft"
+
+
+def test_replace_without_output_is_a_usage_error(monkeypatch, tmp_path, capsys):
+    with pytest.raises(SystemExit) as exc_info:
+        _draft(monkeypatch, str(_DRAFT_APP / "pydantic_app"), "--replace")
+
+    assert exc_info.value.code == 2
+    assert "--replace requires --output" in capsys.readouterr().err
+
+
+def test_json_report_shape(monkeypatch, capsys):
+    _draft(monkeypatch, str(_DRAFT_APP / "pydantic_app"), "--json")
+
+    report = json.loads(capsys.readouterr().out)
+    assert list(report) == [
+        "schema_version",
+        "ok",
+        "review_required",
+        "target",
+        "candidates",
+        "consumer",
+        "rules",
+        "not_inferred",
+        "fixtures",
+        "conflicts",
+        "files",
+        "todo",
+        "config",
+        "written",
+        "next_commands",
+    ]
+    assert report["written"] is None
+    assert report["files"]["limit_reached"] is False
+
+
+def test_ambiguous_draft_exits_1_and_writes_nothing(monkeypatch, tmp_path, capsys):
+    target = tmp_path / "draft.json"
+
+    with pytest.raises(SystemExit) as exc_info:
+        _draft(monkeypatch, str(_DRAFT_APP / "ambiguous_app"), "--output", str(target))
+
+    assert exc_info.value.code == 1
+    assert "candidate: One" in capsys.readouterr().out
+    assert not target.exists()
+
+
+def test_missing_path_and_bad_target_exit_2(monkeypatch, tmp_path, capsys):
+    for arguments in (
+        [str(tmp_path / "missing")],
+        [str(_DRAFT_APP / "ambiguous_app"), "--target", "nope.py"],
+    ):
+        with pytest.raises(SystemExit) as exc_info:
+            _draft(monkeypatch, *arguments)
+        assert exc_info.value.code == 2
+    assert "error:" in capsys.readouterr().err

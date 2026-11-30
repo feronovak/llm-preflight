@@ -1,0 +1,640 @@
+import json
+import shutil
+import subprocess
+import textwrap
+from pathlib import Path
+
+import pytest
+
+from llm_preflight import contract_draft
+from llm_preflight.contract_draft import build_report
+from llm_preflight.contracts import check_contract
+from llm_preflight.runner import load_config
+
+FIXTURES = Path(__file__).parent / "fixtures" / "contract_draft"
+ROOT = Path(__file__).resolve().parent.parent
+requires_git = pytest.mark.skipif(
+    shutil.which("git") is None, reason="git is not installed"
+)
+
+
+def _app(tmp_path: Path, source: str, name: str = "app.py") -> Path:
+    (tmp_path / name).write_text(textwrap.dedent(source), encoding="utf-8")
+    return tmp_path
+
+
+def _schema(report):
+    return report["config"]["prompts"][0]["validation"]["json_schema"]
+
+
+def _rules(report):
+    return {rule["path"]: rule for rule in report["rules"]}
+
+
+def test_pydantic_model_maps_to_json_schema_with_sources():
+    report = build_report(FIXTURES / "pydantic_app")
+
+    assert report["ok"] is True
+    assert report["review_required"] is True
+    assert report["target"]["name"] == "Ticket"
+    assert report["target"]["selected_by"] == "call_site"
+    assert _schema(report)["required"] == [
+        "product",
+        "priority",
+        "kind",
+        "score",
+        "tags",
+        "address",
+    ]
+    assert report["rules"]
+    for rule in report["rules"]:
+        file, _, line = rule["source"].rpartition(":")
+        assert file.endswith(".py") and line.isdigit(), rule
+    assert _rules(report)["$.product"]["source"] == "app.py:21"
+    assert _rules(report)["$.address.city"]["source"] == "app.py:14"
+
+
+def test_dataclass_and_typeddict_map_required_and_optional(tmp_path):
+    root = _app(
+        tmp_path,
+        """
+        from dataclasses import dataclass, field
+        from typing import NotRequired, TypedDict
+
+        @dataclass
+        class Verdict:
+            label: str
+            confidence: float
+            reasons: list[str] = field(default_factory=list)
+
+        class Summary(TypedDict):
+            title: str
+            body: NotRequired[str]
+        """,
+    )
+
+    verdict = build_report(root, "app.py:Verdict")
+    summary = build_report(root, "app.py:Summary")
+
+    assert _schema(verdict)["required"] == ["label", "confidence"]
+    assert _schema(verdict)["properties"]["reasons"] == {
+        "type": "array",
+        "items": {"type": "string"},
+    }
+    assert verdict["target"]["kind"] == "dataclass"
+    assert _schema(summary)["required"] == ["title"]
+    assert summary["target"]["kind"] == "typeddict"
+
+
+def test_literal_and_enum_map_to_enum():
+    schema = _schema(build_report(FIXTURES / "pydantic_app"))
+
+    assert schema["properties"]["kind"] == {"type": "string", "enum": ["bug", "ask"]}
+    assert schema["properties"]["priority"] == {
+        "type": "string",
+        "enum": ["high", "low"],
+    }
+
+
+def test_field_bounds_map_to_minimum_maximum():
+    schema = _schema(build_report(FIXTURES / "pydantic_app"))
+
+    assert schema["properties"]["score"] == {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 5,
+    }
+    assert schema["properties"]["tags"]["minItems"] == 1
+    assert schema["properties"]["tags"]["maxItems"] == 3
+
+
+def test_extra_forbid_maps_additional_properties_false():
+    schema = _schema(build_report(FIXTURES / "pydantic_app"))
+
+    assert schema["additionalProperties"] is False
+
+
+def test_optional_field_is_partial_not_required():
+    report = build_report(FIXTURES / "pydantic_app")
+
+    rule = _rules(report)["$.address.zip_code"]
+    assert rule["status"] == "partial"
+    assert "null" in rule["note"]
+    assert "zip_code" not in _schema(report)["properties"]["address"]["required"]
+
+
+def test_string_length_is_partial_and_keeps_the_type(tmp_path):
+    root = _app(
+        tmp_path,
+        """
+        from pydantic import BaseModel, Field
+
+        class M(BaseModel):
+            name: str = Field(min_length=3)
+        """,
+    )
+
+    report = build_report(root, "app.py")
+
+    assert _schema(report)["properties"]["name"] == {"type": "string"}
+    assert _rules(report)["$.name"]["status"] == "partial"
+
+
+def test_field_validator_and_union_are_not_inferred_never_guessed():
+    report = build_report(FIXTURES / "unsupported_app")
+
+    constructs = {item["construct"] for item in report["not_inferred"]}
+    assert "field_validator" in constructs
+    assert any(item["construct"].startswith("Union") for item in report["not_inferred"])
+    assert all(item["source"].startswith("app.py:") for item in report["not_inferred"])
+    assert list(_schema(report)["properties"]) == ["name"]
+    assert "$.value" not in _rules(report)
+
+
+def test_forbid_with_an_uninferred_field_is_partial(tmp_path):
+    root = _app(
+        tmp_path,
+        """
+        from typing import Union
+        from pydantic import BaseModel, ConfigDict
+
+        class M(BaseModel):
+            model_config = ConfigDict(extra="forbid")
+            a: str
+            b: Union[int, str]
+        """,
+    )
+
+    report = build_report(root, "app.py")
+
+    assert "additionalProperties" not in _schema(report)
+    assert _rules(report)["$"]["status"] == "partial"
+
+
+def test_model_with_nothing_inferable_is_not_ok(tmp_path):
+    root = _app(
+        tmp_path,
+        """
+        from typing import Union
+        from pydantic import BaseModel
+
+        class M(BaseModel):
+            a: Union[int, str]
+        """,
+    )
+
+    report = build_report(root, "app.py")
+
+    assert report["ok"] is False
+    assert report["config"] is None
+    assert report["not_inferred"]
+
+
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [
+        ("return Verdict.model_validate_json(text)", "raw_json"),
+        ("return Verdict(**json.loads(text))", "raw_json"),
+        (
+            'text = text.strip().removeprefix("```json")\n    return json.loads(text)',
+            "fenced_ok",
+        ),
+        (
+            (
+                'found = re.search(r"```json(.*?)```", text, re.S)\n'
+                "    return json.loads(found.group(1))"
+            ),
+            "first_fenced_block",
+        ),
+    ],
+)
+def test_consumer_detected_from_call_site(tmp_path, body, expected):
+    source = (
+        "import json\n"
+        "import re\n"
+        "from pydantic import BaseModel\n\n"
+        "class Verdict(BaseModel):\n"
+        "    label: str\n\n"
+        "def read(text, client):\n"
+        "    client.create(response_format=Verdict)\n"
+        f"    {body}\n"
+    )
+    (tmp_path / "app.py").write_text(source)
+
+    report = build_report(tmp_path)
+
+    assert report["consumer"]["value"] == expected
+    validation = report["config"]["prompts"][0]["validation"]
+    assert validation["consumer"] == expected
+    assert validation.get("allow_fenced_json", False) is (expected != "raw_json")
+    assert report["consumer"]["source"].startswith("app.py:")
+
+
+def test_unreadable_consumer_omitted_as_partial(tmp_path):
+    root = _app(
+        tmp_path,
+        """
+        from pydantic import BaseModel
+
+        class Verdict(BaseModel):
+            label: str
+
+        def ask(client):
+            return client.create(response_format=Verdict)
+        """,
+    )
+
+    report = build_report(root)
+
+    assert report["consumer"] == {"value": None, "source": None}
+    assert "consumer" not in report["config"]["prompts"][0]["validation"]
+    rule = _rules(report)["validation.consumer"]
+    assert rule["status"] == "partial"
+    assert rule["source"] == "app.py:8"
+
+
+def test_single_call_site_selects_target():
+    report = build_report(FIXTURES / "pydantic_app")
+
+    assert [item["name"] for item in report["candidates"]] == ["Ticket"]
+    assert report["candidates"][0]["call_sites"] == ["app.py:32", "app.py:35"]
+
+
+def test_type_adapter_list_call_site_maps_to_array(tmp_path):
+    root = _app(
+        tmp_path,
+        """
+        from pydantic import BaseModel, TypeAdapter
+
+        class Row(BaseModel):
+            id: int
+
+        def read(text):
+            return TypeAdapter(list[Row]).validate_json(text)
+        """,
+    )
+
+    report = build_report(root)
+
+    assert _schema(report)["type"] == "array"
+    assert _schema(report)["items"]["required"] == ["id"]
+
+
+def test_ambiguous_targets_exit_1_with_candidates():
+    report = build_report(FIXTURES / "ambiguous_app")
+
+    assert report["ok"] is False
+    assert report["target"] is None
+    assert report["config"] is None
+    assert [item["name"] for item in report["candidates"]] == ["One", "Two"]
+    assert contract_draft.exit_code(report) == 1
+
+
+def test_no_call_site_lists_no_candidates(tmp_path):
+    root = _app(tmp_path, "x = 1\n")
+
+    report = build_report(root)
+
+    assert report["ok"] is False
+    assert report["candidates"] == []
+
+
+def test_explicit_target_wins():
+    report = build_report(FIXTURES / "ambiguous_app", "app.py:Two")
+
+    assert report["ok"] is True
+    assert report["target"]["name"] == "Two"
+    assert report["target"]["selected_by"] == "target"
+
+
+def test_explicit_target_must_be_a_read_file_and_known_model(tmp_path):
+    with pytest.raises(ValueError, match="target file was not read"):
+        build_report(FIXTURES / "ambiguous_app", "../x.py")
+    with pytest.raises(ValueError, match="not found"):
+        build_report(FIXTURES / "ambiguous_app", "app.py:Missing")
+    with pytest.raises(ValueError, match="path does not exist"):
+        build_report(tmp_path / "missing")
+
+
+def test_file_without_name_and_two_models_lists_candidates():
+    report = build_report(FIXTURES / "ambiguous_app", "app.py")
+
+    assert report["ok"] is False
+    assert len(report["candidates"]) == 2
+
+
+def test_repo_fixture_becomes_pass_fixture():
+    report = build_report(FIXTURES / "pydantic_app")
+
+    passes = [
+        item
+        for item in report["config"]["prompts"][0]["validation_fixtures"]
+        if item["expect"] == "pass"
+    ]
+    assert [item["name"] for item in passes] == ["fixtures/ticket_ok.json"]
+    origins = {item["name"]: item["origin"] for item in report["fixtures"]}
+    assert origins["fixtures/ticket_ok.json"] == "repo"
+
+
+def test_conflicting_repo_fixture_reported_not_used():
+    report = build_report(FIXTURES / "pydantic_app")
+
+    assert report["conflicts"] == [
+        {"source": "fixtures/ticket_bad.json:1", "reason": "fails the inferred schema"}
+    ]
+    names = [item["name"] for item in report["fixtures"]]
+    assert "fixtures/ticket_bad.json" not in names
+
+
+def test_synthesized_pass_fixture_when_repo_has_none():
+    report = build_report(FIXTURES / "unsupported_app")
+
+    passes = [item for item in report["fixtures"] if item["expect"] == "pass"]
+    assert passes == [
+        {
+            "name": "synthesized pass",
+            "expect": "pass",
+            "origin": "synthesized",
+            "source": "schema",
+        }
+    ]
+
+
+def test_fixture_that_looks_like_a_secret_is_skipped(tmp_path):
+    root = _app(
+        tmp_path,
+        """
+        from pydantic import BaseModel
+
+        class M(BaseModel):
+            api_key: str
+
+        def read(t):
+            return M.model_validate_json(t)
+        """,
+    )
+    (tmp_path / "fixtures").mkdir()
+    (tmp_path / "fixtures" / "m.json").write_text(
+        '{"api_key": "sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789"}'
+    )
+
+    report = build_report(root)
+
+    assert report["files"]["skipped"] == [
+        {"path": "fixtures/m.json", "reason": "looks like it holds a secret"}
+    ]
+    assert "sk-ant" not in json.dumps(report)
+
+
+def test_break_mutations_missing_key_wrong_label_fenced_rejected():
+    report = build_report(FIXTURES / "pydantic_app")
+
+    fails = {
+        item["name"]
+        for item in report["config"]["prompts"][0]["validation_fixtures"]
+        if item["expect"] == "fail"
+    }
+    assert fails == {
+        "missing required key product",
+        "wrong label for priority",
+        "fenced payload",
+    }
+
+
+def test_fenced_mutation_dropped_when_consumer_tolerates_fences(tmp_path):
+    root = _app(
+        tmp_path,
+        """
+        import json
+        from pydantic import BaseModel
+
+        class Verdict(BaseModel):
+            label: str
+
+        def read(text, client):
+            client.create(response_format=Verdict)
+            return json.loads(text.removeprefix("```json").removesuffix("```"))
+        """,
+    )
+
+    report = build_report(root)
+
+    fails = [item["name"] for item in report["fixtures"] if item["expect"] == "fail"]
+    assert "fenced payload" not in fails
+    assert fails == ["missing required key label"]
+
+
+def test_a_model_with_no_breakable_rule_still_gets_a_fail_fixture(tmp_path):
+    root = _app(
+        tmp_path,
+        """
+        import json
+        from pydantic import BaseModel
+
+        class M(BaseModel):
+            a: str = "x"
+
+        def read(text, client):
+            client.create(response_format=M)
+            return json.loads(text.removeprefix("```json"))
+        """,
+    )
+
+    report = build_report(root)
+
+    assert [i["name"] for i in report["fixtures"] if i["expect"] == "fail"] == [
+        "not json"
+    ]
+
+
+def test_draft_passes_contract_check(tmp_path):
+    report = build_report(FIXTURES / "pydantic_app")
+    path = tmp_path / "draft.json"
+    contract_draft.write_config(report, path, replace=False)
+
+    result = check_contract(load_config(path))
+
+    assert result["ok"] is True
+    assert result["prompt_fixtures"][0]["prompt"] == "ticket"
+    assert {item["actual"] for item in result["prompt_fixtures"][0]["fixtures"]} == {
+        "pass",
+        "fail",
+    }
+
+
+def test_example_contract_draft_round_trip(tmp_path):
+    example = ROOT / "examples" / "contract-draft"
+    report = build_report(example)
+
+    committed = json.loads((example / "benchmark.draft.json").read_text())
+    assert report["config"] == committed
+    path = tmp_path / "draft.json"
+    contract_draft.write_config(report, path, replace=False)
+    assert path.read_text() == (example / "benchmark.draft.json").read_text()
+    assert check_contract(load_config(path))["ok"] is True
+
+
+def test_unicode_field_names(tmp_path):
+    root = _app(
+        tmp_path,
+        """
+        from pydantic import BaseModel
+
+        class Zákazník(BaseModel):
+            meno_š: str
+            město: int
+
+        def read(t):
+            return Zákazník.model_validate_json(t)
+        """,
+    )
+
+    report = build_report(root)
+
+    assert list(_schema(report)["properties"]) == ["meno_š", "město"]
+    assert "Zákazník" in json.dumps(report, ensure_ascii=False)
+    assert report["config"]["models"][0]["response"] == '{"meno_š":"example","město":0}'
+
+
+@requires_git
+def test_gitignored_and_skip_dirs_not_read(tmp_path):
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    source = "from pydantic import BaseModel\nclass {0}(BaseModel):\n    a: str\n"
+    (tmp_path / ".gitignore").write_text("ignored/\n")
+    for directory, name in (
+        ("ignored", "Hidden"),
+        ("node_modules", "Vendor"),
+        ("src", "Real"),
+    ):
+        (tmp_path / directory).mkdir()
+        (tmp_path / directory / "m.py").write_text(
+            source.format(name) + f"x = {name}.model_validate_json('')\n"
+        )
+
+    report = build_report(tmp_path)
+
+    assert report["files"]["selection"] == "git"
+    assert [item["name"] for item in report["candidates"]] == ["Real"]
+    assert report["files"]["read"] == 1
+
+
+def test_symlink_outside_root_not_read(tmp_path):
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "m.py").write_text(
+        "from pydantic import BaseModel\nclass Out(BaseModel):\n    a: str\n"
+        "x = Out.model_validate_json('')\n"
+    )
+    root = tmp_path / "root"
+    root.mkdir()
+    (root / "link.py").symlink_to(outside / "m.py")
+
+    report = build_report(root)
+
+    assert report["files"]["read"] == 0
+    assert report["candidates"] == []
+
+
+@pytest.mark.parametrize(("count", "reached"), [(3, False), (4, True)])
+def test_total_limit_sets_limit_reached(tmp_path, monkeypatch, count, reached):
+    monkeypatch.setattr(contract_draft, "MAX_FILES", 3)
+    for index in range(count):
+        (tmp_path / f"f{index:03d}.json").write_text("{}")
+
+    report = build_report(tmp_path)
+
+    assert report["files"]["read"] == 3
+    assert report["files"]["limit_reached"] is reached
+
+
+@pytest.mark.parametrize(("second", "reached"), [(5, False), (6, True)])
+def test_total_bytes_limit_sets_limit_reached(tmp_path, monkeypatch, second, reached):
+    monkeypatch.setattr(contract_draft, "MAX_TOTAL_BYTES", 10)
+    (tmp_path / "a.json").write_text("[" + " " * 3 + "]")  # 5 bytes
+    (tmp_path / "b.json").write_text("[" + " " * (second - 2) + "]")
+
+    report = build_report(tmp_path)
+
+    assert report["files"]["limit_reached"] is reached
+    assert report["files"]["read"] == (1 if reached else 2)
+
+
+@pytest.mark.parametrize(("size", "skipped"), [(10, False), (11, True)])
+def test_file_over_size_cap_skipped(tmp_path, monkeypatch, size, skipped):
+    monkeypatch.setattr(contract_draft, "MAX_FILE_BYTES", 10)
+    (tmp_path / "big.json").write_text("[" + " " * (size - 2) + "]")
+
+    report = build_report(tmp_path)
+
+    assert bool(report["files"]["skipped"]) is skipped
+    if skipped:
+        assert report["files"]["skipped"] == [
+            {"path": "big.json", "reason": "larger than the 1 MiB file cap"}
+        ]
+    assert report["files"]["read"] == (0 if skipped else 1)
+
+
+def test_documented_limits_are_the_planned_constants():
+    assert contract_draft.MAX_FILE_BYTES == 1024 * 1024
+    assert contract_draft.MAX_FILES == 5000
+    assert contract_draft.MAX_TOTAL_BYTES == 32 * 1024 * 1024
+
+
+def test_syntax_error_and_non_utf8_skipped_with_note(tmp_path):
+    (tmp_path / "bad.py").write_text("def (:\n")
+    (tmp_path / "latin.py").write_bytes(b"x = '\xe9'\n")
+    (tmp_path / "broken.json").write_text("{")
+
+    report = build_report(tmp_path)
+
+    assert report["files"]["skipped"] == [
+        {"path": "bad.py", "reason": "could not be parsed: SyntaxError"},
+        {"path": "broken.json", "reason": "could not be parsed: JSONDecodeError"},
+        {"path": "latin.py", "reason": "not valid UTF-8"},
+    ]
+
+
+def test_target_code_never_imported(tmp_path):
+    marker = tmp_path / "imported.txt"
+    root = _app(
+        tmp_path,
+        f"""
+        from pathlib import Path
+        from pydantic import BaseModel
+
+        Path({str(marker)!r}).write_text("ran")
+        raise RuntimeError("must not be imported")
+
+        class M(BaseModel):
+            a: str
+
+        def read(t):
+            return M.model_validate_json(t)
+        """,
+    )
+
+    report = build_report(root)
+
+    assert report["ok"] is True
+    assert not marker.exists()
+
+
+def test_report_is_deterministic():
+    first = json.dumps(build_report(FIXTURES / "pydantic_app"))
+    second = json.dumps(build_report(FIXTURES / "pydantic_app"))
+
+    assert first == second
+
+
+def test_refuse_output_rejects_symlink_and_existing_file(tmp_path):
+    existing = tmp_path / "a.json"
+    existing.write_text("{}")
+    link = tmp_path / "link.json"
+    link.symlink_to(existing)
+
+    with pytest.raises(ValueError, match="symlink"):
+        contract_draft.refuse_output(link, replace=True)
+    with pytest.raises(ValueError, match="--replace"):
+        contract_draft.refuse_output(existing, replace=False)
+    contract_draft.refuse_output(existing, replace=True)
+    contract_draft.refuse_output(tmp_path / "new.json", replace=False)

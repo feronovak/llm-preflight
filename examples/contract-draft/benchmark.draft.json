@@ -1,0 +1,89 @@
+{
+  "name": "triage-contract-draft",
+  "prompts": [
+    {
+      "name": "triage",
+      "prompt": "TODO: replace with the prompt your application sends",
+      "validation": {
+        "json_schema": {
+          "type": "object",
+          "properties": {
+            "product": {
+              "type": "string"
+            },
+            "priority": {
+              "type": "string",
+              "enum": [
+                "high",
+                "medium",
+                "low"
+              ]
+            },
+            "score": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 5
+            },
+            "tags": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "minItems": 1
+            },
+            "note": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "product",
+            "priority",
+            "score",
+            "tags"
+          ],
+          "additionalProperties": false
+        },
+        "consumer": "raw_json"
+      },
+      "validation_fixtures": [
+        {
+          "name": "fixtures/triage_ok.json",
+          "response": "{\"product\":\"Checkout\",\"priority\":\"high\",\"score\":4,\"tags\":[\"payments\"]}",
+          "expect": "pass"
+        },
+        {
+          "name": "missing required key product",
+          "response": "{\"priority\":\"high\",\"score\":4,\"tags\":[\"payments\"]}",
+          "expect": "fail"
+        },
+        {
+          "name": "wrong label for priority",
+          "response": "{\"product\":\"Checkout\",\"priority\":\"__not_a_label__\",\"score\":4,\"tags\":[\"payments\"]}",
+          "expect": "fail"
+        },
+        {
+          "name": "fenced payload",
+          "response": "```json\n{\"product\":\"Checkout\",\"priority\":\"high\",\"score\":4,\"tags\":[\"payments\"]}\n```",
+          "expect": "fail"
+        }
+      ]
+    }
+  ],
+  "models": [
+    {
+      "name": "local-mock",
+      "provider": "mock",
+      "model": "local",
+      "response": "{\"product\":\"Checkout\",\"priority\":\"high\",\"score\":4,\"tags\":[\"payments\"]}"
+    }
+  ],
+  "repetitions": 1,
+  "warmups": 0,
+  "max_requests": 2,
+  "request": {
+    "max_output_tokens": 512,
+    "retry": {
+      "max_attempts": 1
+    }
+  }
+}

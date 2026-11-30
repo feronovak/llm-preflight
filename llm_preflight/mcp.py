@@ -10,7 +10,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
-from . import __version__, migrate
+from . import __version__, contract_draft, migrate
 from .attestation import (
     DEFAULT_MAX_AGE_DAYS,
     gate,
@@ -178,6 +178,7 @@ def _arguments(name: str, arguments: Any) -> dict[str, Any]:
         "validate_config": {"config"},
         "dry_run_plan": {"config"},
         "migrate_plan": {"config"},
+        "draft_contract": {"path", "target"},
         "run_preflight": {"config", "env_file", "confirm_paid_run"},
         "diff_baseline": {"baseline", "current"},
         "verify": {"record", "max_age_days"},
@@ -194,6 +195,7 @@ def _arguments(name: str, arguments: Any) -> dict[str, Any]:
         "validate_config": {"config"},
         "dry_run_plan": {"config"},
         "migrate_plan": {"config"},
+        "draft_contract": {"path"},
         "run_preflight": {"config"},
         "diff_baseline": {"baseline", "current"},
         "verify": {"record"},
@@ -211,6 +213,7 @@ def _arguments(name: str, arguments: Any) -> dict[str, Any]:
         if key
         in {
             "path",
+            "target",
             "config",
             "env_file",
             "baseline",
@@ -466,6 +469,41 @@ def _tools() -> list[dict[str, Any]]:
         },
         ["ok", "name", "models", "checks"],
         "Validated local configuration summary.",
+    )
+    error_or_draft = _output_schema(
+        {
+            "schema_version": {"type": "integer", "minimum": 1},
+            "ok": {"type": "boolean"},
+            "review_required": {"const": True},
+            "target": {"type": ["object", "null"]},
+            "candidates": {"type": "array", "items": {"type": "object"}},
+            "consumer": {"type": "object"},
+            "rules": {"type": "array", "items": {"type": "object"}},
+            "not_inferred": {"type": "array", "items": {"type": "object"}},
+            "fixtures": {"type": "array", "items": {"type": "object"}},
+            "files": {"type": "object"},
+            "todo": {"type": "array", "items": {"type": "string"}},
+            "config": {"type": ["object", "null"]},
+            "written": {"type": "null"},
+            "next_commands": {"type": "array", "items": {"type": "string"}},
+        },
+        [
+            "schema_version",
+            "ok",
+            "review_required",
+            "target",
+            "candidates",
+            "consumer",
+            "rules",
+            "not_inferred",
+            "fixtures",
+            "files",
+            "todo",
+            "config",
+            "written",
+            "next_commands",
+        ],
+        "The CLI draft-contract --json object. ok is false when no single model could be drafted; config is then null. review_required is always true: the draft is for a person to review.",
     )
     error_or_migrate = _output_schema(
         {
@@ -964,6 +1002,32 @@ def _tools() -> list[dict[str, Any]]:
             "outputSchema": error_or_migrate,
             "annotations": readonly_annotations,
         },
+        {
+            "name": "draft_contract",
+            "description": (
+                "Read the Python models under a workspace path (Pydantic, "
+                "dataclass, TypedDict, Enum, Literal) and return a draft output "
+                "contract: the config inline, every rule with its source "
+                "file:line, and what could not be inferred. The code is read, "
+                "never imported or run. Writes no file and makes no provider "
+                "request; save the config yourself and have a person review it."
+            ),
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "path": path_schema,
+                    "target": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "FILE or FILE:NAME relative to path; needed when the call sites name none or several models.",
+                    },
+                },
+                "required": ["path"],
+                "additionalProperties": False,
+            },
+            "outputSchema": error_or_draft,
+            "annotations": {**readonly_annotations, "idempotentHint": True},
+        },
     ]
 
 
@@ -1030,6 +1094,16 @@ def _call(
             report,
             standard=standard,
             summary=migrate.format_report(report).splitlines()[0],
+        )
+    if name == "draft_contract":
+        report = contract_draft.build_report(
+            _path(arguments["path"], workspace), arguments.get("target")
+        )
+        report["next_commands"] = []
+        return _tool_result(
+            report,
+            standard=standard,
+            summary=contract_draft.format_report(report).splitlines()[1],
         )
     if name == "diff_baseline":
         baseline = json.loads(_path(arguments["baseline"], workspace).read_text())

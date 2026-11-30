@@ -132,6 +132,7 @@ def test_standard_mcp_clients_negotiate_any_initialize_version_and_discover_tool
         "verify",
         "gate",
         "migrate_plan",
+        "draft_contract",
     ]
     assert "resultType" not in listed["result"]
     assert plan["result"]["isError"] is False
@@ -335,6 +336,7 @@ def test_discover_and_mock_tools_are_modern_and_read_only(tmp_path):
         "verify",
         "gate",
         "migrate_plan",
+        "draft_contract",
     ]
     assert plan["result"]["isError"] is False
     assert plan["result"]["structuredContent"]["pricing_coverage"]["summary"] == {
@@ -2337,3 +2339,71 @@ def test_validate_config_valid_config_reports_empty_checks(tmp_path):
     _geo_config(tmp_path, [{"provider": "mock", "model": "local", "response": "ok"}])
 
     assert _validate(tmp_path) == {"ok": True, "name": None, "models": 1, "checks": []}
+
+
+_DRAFT_FIXTURES = Path(__file__).parent / "fixtures" / "contract_draft"
+
+
+def _draft_call(tmp_path, arguments):
+    return mcp._response(
+        {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {"name": "draft_contract", "arguments": arguments},
+        },
+        tmp_path,
+    )
+
+
+def test_draft_contract_tool_readonly_writes_nothing(tmp_path, monkeypatch):
+    import shutil
+
+    shutil.copytree(_DRAFT_FIXTURES / "pydantic_app", tmp_path / "app")
+    before = sorted(str(p) for p in tmp_path.rglob("*"))
+
+    def refuse(*args, **kwargs):
+        raise AssertionError("draft_contract must not run, load env or open a socket")
+
+    monkeypatch.setattr(mcp, "run_benchmark", refuse)
+    monkeypatch.setattr(mcp, "load_env_file", refuse)
+    monkeypatch.setattr("socket.socket.connect", refuse)
+    result = _draft_call(tmp_path, {"path": "app"})["result"]
+
+    report = result["structuredContent"]
+    assert result["isError"] is False
+    assert report["ok"] is True
+    assert report["written"] is None
+    assert report["config"]["prompts"][0]["name"] == "ticket"
+    assert report["review_required"] is True
+    assert result["content"][0]["text"].startswith("Target: Ticket")
+    assert sorted(str(p) for p in tmp_path.rglob("*")) == before
+
+
+def test_draft_contract_path_confined_to_workspace(tmp_path):
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+
+    for arguments in ({"path": ".."}, {"path": str(tmp_path)}):
+        result = _draft_call(workspace, arguments)["result"]
+        assert result["isError"] is True
+        assert "workspace" in result["structuredContent"]["error"]
+
+
+def test_draft_contract_rejects_bad_arguments(tmp_path):
+    for arguments in ({}, {"path": "a", "extra": "x"}, {"path": "a", "target": ""}):
+        response = _draft_call(tmp_path, arguments)
+        assert response["error"]["code"] == -32602
+
+
+def test_draft_contract_declares_a_read_only_closed_world_schema():
+    tool = {t["name"]: t for t in mcp._tools()}["draft_contract"]
+
+    assert tool["annotations"] == {
+        "readOnlyHint": True,
+        "destructiveHint": False,
+        "openWorldHint": False,
+        "idempotentHint": True,
+    }
+    assert tool["inputSchema"]["required"] == ["path"]
+    assert tool["inputSchema"]["additionalProperties"] is False

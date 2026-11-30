@@ -1,0 +1,117 @@
+# Draft an output contract from your own Python models
+
+**Last reviewed:** 2026-11-30 · **As of:** v2.26.0
+
+You have a Pydantic model, dataclass or TypedDict that your application parses
+a model reply into. `draft-contract` reads that code and drafts the output
+contract for it: a `validation` with a `json_schema`, fixtures that must pass
+and fixtures that must fail, and a mock model so the check runs without a key.
+The code is read with `ast` and `json`; nothing from your project is imported
+or run, and no provider is called.
+
+The result is a draft for you to review, not a verified contract.
+`review_required` is always `true`.
+
+## Run it
+
+Works from an installed package, on Python 3.10 or later.
+
+```bash
+llm-preflight draft-contract examples/contract-draft
+```
+
+With no `--output`, nothing is written: the command prints the report and the
+draft config. To keep it, then check it with no key and no spend:
+
+```bash
+llm-preflight draft-contract . --output benchmark.json
+llm-preflight benchmark.json --contract-check --no-save
+```
+
+Expected: `Contract check: ok`, one line per fixture. `--output` refuses an
+existing file unless you add `--replace`, and refuses a symlink.
+
+## Which model it drafts
+
+Without `--target`, the command looks for the model at your LLM call sites:
+`response_format=`, `response_model=`, `text_format=` or `output_type=` set to
+a model class (or `list[Model]`), `Model.model_validate_json(...)`,
+`Model.parse_raw(...)` and `TypeAdapter(Model).validate_json(...)`. It drafts
+only when exactly one model is found. With none or several it exits 1, lists
+the candidates and picks none. Name one with `--target FILE:NAME`, where
+`FILE` is relative to `PATH`:
+
+```bash
+llm-preflight draft-contract . --target app/models.py:Ticket
+```
+
+## What it maps
+
+| Source | Draft rule |
+|---|---|
+| Pydantic `BaseModel`, `@dataclass`, `TypedDict` | `type: object` with `properties` and `required` |
+| `str`, `int`, `float`, `bool`, `list[X]`, nested model | the matching type |
+| `Literal[...]`, `Enum` of strings or integers | `enum` |
+| `Field(ge=, le=)` | `minimum`, `maximum` (`gt`, `lt` on an integer too) |
+| `Field(min_length=, max_length=)` on a list | `minItems`, `maxItems` |
+| `extra="forbid"` | `additionalProperties: false` |
+| `list[Model]` at a call site | an `array` schema |
+
+The reply parser is read from the function around the call site:
+`json.loads`, `model_validate_json` and `parse_raw` give `raw_json`; code that
+strips Markdown fences gives `fenced_ok`, and a regex or split on a fence gives
+`first_fenced_block`. When no parser is found, `consumer` is left out.
+
+## How doubt is shown
+
+Every rule in the report has a `source` of `file:line`. That detail stays in
+the report, not in the config, so a moved line never changes a contract
+fingerprint.
+
+- `status: inferred` is a rule the code states.
+- `status: partial` is a weaker rule than the code enforces, and `note` says
+  what was dropped. An `Optional[X]` field becomes "not required" because the
+  subset has no null type; a string `min_length` or `pattern` keeps only the
+  type; a missing parser is a partial `validation.consumer`.
+- `not_inferred` lists what could not be expressed, with `source`, `construct`
+  and `reason`: a `@field_validator`, a `Union`, a custom `__get_validators__`.
+  These are never written to the config.
+
+## Fixtures
+
+- Pass fixtures come from JSON files in your repository, only from paths that
+  look like fixtures or samples and that share a property name with the model,
+  and only when the response satisfies the drafted schema. A file that shares
+  property names but fails the schema is reported under `conflicts` and not
+  used. A file that looks like it holds a secret is skipped. With none, one
+  pass fixture is synthesized from the schema (`origin: synthesized`).
+- Fail fixtures are mutations of the first pass fixture: a missing required
+  key, a wrong enum label and a fenced payload. A fenced payload is kept only
+  when your consumer rejects it. If no mutation applies, a plain `not json`
+  response is the fail fixture.
+
+The prompt is a placeholder (`TODO: replace ...`) listed under `todo`, and the
+model is a local `mock` that returns a pass fixture. Replace both before a
+benchmark.
+
+## Read limits
+
+Files are chosen as `--audit-source` chooses them: tracked and unignored files
+under a git work tree, otherwise the filesystem, with `.git`, `.venv`, `venv`,
+`node_modules`, `__pycache__` and `results` skipped and symlinks followed only
+inside `PATH`. Only `.py` and `.json` files are read. A file over 1 MiB is
+skipped, and reading stops at 5,000 files or 32 MiB, with
+`files.limit_reached: true`. A Python file with a syntax error, a JSON file
+that does not parse, and a file that is not UTF-8 are skipped and listed under
+`files.skipped`.
+
+## Exit status
+
+`0` a draft was produced; `1` nothing could be inferred, or the model is
+ambiguous; `2` a usage error, an unreadable path, or a refused `--output`.
+
+## Related
+
+- [CLI reference](../reference/cli.md)
+- [Output contracts](output-contracts.md)
+- [MCP server](../automation/mcp.md): the read-only `draft_contract` tool

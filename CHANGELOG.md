@@ -4,6 +4,10 @@ All notable changes to this project are documented here.
 
 ## Unreleased
 
+### Added
+
+- New `llm-preflight draft-contract PATH [--target FILE[:NAME]] [--output CONFIG] [--replace] [--json]` drafts an output contract from the Pydantic models, dataclasses, TypedDicts, Enums and Literals your code already parses replies into. It reads the code with `ast` and never imports or runs it, calls no provider, and writes nothing without `--output` (which refuses an existing file without `--replace`, and a symlink). Every rule in the report carries its `file:line`; a shape the output-schema subset cannot express is listed under `not_inferred` and not guessed, and the draft config uses only existing keys, passes `--contract-check` and runs on a local mock model. Fixtures come from your repository's JSON files, with synthesized break cases (missing key, wrong label, fenced payload). The read-only MCP tool `draft_contract` returns the same report with the config inline and writes no file. See [Draft an output contract from your own Python models](docs/guides/draft-contract.md).
+
 ## 2.26.0 - 2026-11-29
 
 ### Added

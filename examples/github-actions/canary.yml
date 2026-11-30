@@ -47,7 +47,10 @@ jobs:
             --jq '[.artifacts[] | select(.expired == false)][0].id // empty')
           if [ -n "$id" ]; then
             gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts/${id}/zip" > previous.zip
-            unzip -o -j previous.zip canary.ledger.json -d canary-out
+            # An earlier run that refused for want of a ledger uploaded a report only.
+            if unzip -l previous.zip | grep -q ' canary.ledger.json$'; then
+              unzip -o -j previous.zip canary.ledger.json -d canary-out
+            fi
           fi
       - name: Run the canary
         id: canary

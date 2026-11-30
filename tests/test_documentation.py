@@ -2179,6 +2179,8 @@ def test_canary_template_permissions_pinned_and_no_repo_write():
     for write in ("git push", "git commit", "gh pr ", "contents: write"):
         assert write not in text
     assert "retention-days: 90" in text
+    restore = text.split("Restore the previous ledger", 1)[1].split("- name:", 1)[0]
+    assert "unzip -l previous.zip" in restore
     assert "cron:" in text and "start_ledger:" in text
     assert "group: llm-preflight-canary" in text
     assert "llm-preflight-canary" in text.split("gh issue create", 1)[1]

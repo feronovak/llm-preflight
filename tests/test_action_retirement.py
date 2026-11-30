@@ -424,8 +424,54 @@ def test_nothing_retiring_opens_no_pr(sandbox):
     result = sandbox.prepare(checkout)
 
     assert result.returncode == 0, result.stderr
-    assert not (sandbox.gh_state / "log").exists()
+    assert not any(line.startswith("pr ") for line in sandbox.gh_log())
     assert "no pull request opened" in (sandbox.root / "summary.md").read_text()
+
+
+def _remote_has_branch(sandbox):
+    listed = subprocess.run(
+        ["git", "--git-dir", str(sandbox.remote), "branch", "--list", BRANCH],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return bool(listed.stdout.strip())
+
+
+def test_row_with_overrides_alone_reports_the_reason_and_opens_no_pr(sandbox):
+    checkout = sandbox.checkout()
+    (checkout / "app.py").unlink()
+    config = checkout / "benchmark.json"
+    config.write_text(
+        config.read_text().replace(
+            '"gpt-4o"}', '"gpt-4o", "input_cost_per_million": 1}'
+        )
+    )
+
+    result = sandbox.prepare(checkout)
+
+    assert result.returncode == 0, result.stderr
+    summary = (sandbox.root / "summary.md").read_text()
+    assert "Nothing replaced: inconclusive" in summary
+    assert "::warning::Nothing replaced" in result.stdout
+    assert not any(line.startswith("pr ") for line in sandbox.gh_log())
+    assert not _remote_has_branch(sandbox)
+
+
+def test_prepare_from_another_branch_is_refused_before_any_edit(sandbox):
+    checkout = sandbox.checkout()
+    sandbox.git("checkout", "-b", "feature", cwd=checkout)
+    (checkout / "unrelated.txt").write_text("untested\n")
+    sandbox.git("add", "-A", cwd=checkout)
+    sandbox.git("commit", "-m", "unrelated", cwd=checkout)
+
+    result = sandbox.prepare(checkout)
+
+    assert result.returncode == 1
+    assert "not the tip of the default branch main" in result.stderr
+    assert "gpt-4o" in (checkout / "app.py").read_text()
+    assert not _remote_has_branch(sandbox)
+    assert not any(line.startswith("pr create") for line in sandbox.gh_log())
 
 
 def test_retirement_mode_rejects_run_paid_attest_sign(tmp_path):
@@ -517,8 +563,17 @@ def _job(name):
     ]
 
 
+def test_template_serialises_per_job_not_per_workflow():
+    assert not re.search(r"^concurrency:", TEMPLATE, re.MULTILINE)
+    for name in ("prepare", "approved-check"):
+        job = _job(name)
+        assert "concurrency:" in job
+        assert "cancel-in-progress: false" in job
+
+
 def test_template_prepare_job_has_write_permissions_and_no_secrets():
     prepare = _job("prepare")
+    assert "ref: ${{ github.event.repository.default_branch }}" in prepare
 
     assert prepare.startswith("prepare:")
     assert "contents: write" in prepare

@@ -193,6 +193,12 @@ runs:
         work="$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/llm-preflight-retirement.XXXXXX")"
         trap 'rm -rf "$work"' EXIT
         field() { python -c 'import json, sys; print(json.load(open(sys.argv[1]))[sys.argv[2]])' "$work/result.json" "$1"; }
+        base="$(gh repo view "$REPOSITORY" --json defaultBranchRef --jq .defaultBranchRef.name)"
+        git fetch origin "$base"
+        if [ "$(git rev-parse HEAD)" != "$(git rev-parse FETCH_HEAD)" ]; then
+          echo "The checkout is not the tip of the default branch $base; run this from $base so the pull request holds only the replacements" >&2
+          exit 1
+        fi
         args=(--source "$SOURCE" --body "$work/body.md" --json)
         if [ -f "$CONFIG" ]; then
           args+=(--config "$CONFIG")
@@ -202,6 +208,12 @@ runs:
           echo "No retiring model ID to replace; no pull request opened." >> "$GITHUB_STEP_SUMMARY"
           exit 0
         fi
+        if [ "$(python -c 'import json, sys; print(len(json.load(open(sys.argv[1]))["swaps"]))' "$work/result.json")" = "0" ]; then
+          note="Nothing replaced: $(field decision) ($(field reason)); no pull request opened."
+          echo "::warning::$note"
+          echo "$note" >> "$GITHUB_STEP_SUMMARY"
+          exit 0
+        fi
         mapfile -d '' -t paths < <(python -c 'import json, sys; sys.stdout.write("".join(path + "\0" for path in sorted({swap["path"] for swap in json.load(open(sys.argv[1]))["swaps"]})))' "$work/result.json")
         title="$(python -c 'import json, sys; print(json.load(open(sys.argv[1]))["pr"]["title"])' "$work/result.json")"
         git checkout -B "$branch"
@@ -209,7 +221,6 @@ runs:
         git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -m "$title"
         expected="$(git ls-remote --heads origin "$branch" | cut -f1)"
         git push --force-with-lease="$branch:$expected" origin "HEAD:refs/heads/$branch"
-        base="$(gh repo view "$REPOSITORY" --json defaultBranchRef --jq .defaultBranchRef.name)"
         number="$(gh pr list --repo "$REPOSITORY" --head "$branch" --state open --json number --jq '.[0].number // empty')"
         if [ -z "$number" ]; then
           gh pr create --repo "$REPOSITORY" --draft --base "$base" --head "$branch" --title "$title" --body-file "$work/body.md"

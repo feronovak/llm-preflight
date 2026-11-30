@@ -10,12 +10,20 @@ from __future__ import annotations
 import ast
 import json
 import math
+import os
 import shlex
+from bisect import bisect_right
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from .contracts import check_contract, validate_output_schema, validation_evaluator
+from .attestation import printable
+from .contracts import (
+    _SCHEMA_TYPES,
+    check_contract,
+    validate_output_schema,
+    validation_evaluator,
+)
 from .profiles import evaluate_consumer_response, evaluate_response
 from .redaction import redact_secrets
 from .runner import validate_config_validations
@@ -27,6 +35,7 @@ MAX_FILES = 5000
 MAX_TOTAL_BYTES = 32 * 1024 * 1024
 MAX_REPO_FIXTURES = 3
 MAX_CONFLICTS = 20
+MAX_RESPONSES = 20
 
 _READ_SUFFIXES = {".py", ".json"}
 _CALL_KEYWORDS = {"response_format", "response_model", "text_format", "output_type"}
@@ -955,16 +964,25 @@ def _synth(schema: dict[str, Any]) -> Any:
         return schema["enum"][0]
     kind = schema["type"]
     if kind == "object":
+        properties = schema.get("properties", {})
+        found = {key: _synth(child) for key, child in properties.items()}
         return {
-            key: _synth(child) for key, child in schema.get("properties", {}).items()
+            **found,
+            **{
+                key: "example" for key in schema.get("required", []) if key not in found
+            },
         }
     if kind == "array":
         count = max(schema.get("minItems", 0), 1 if "items" in schema else 0)
         count = min(count, schema.get("maxItems", count))
-        return (
-            [_synth(schema["items"]) for _ in range(count)] if "items" in schema else []
-        )
-    if kind in {"integer", "number"}:
+        item = _synth(schema["items"]) if "items" in schema else "example"
+        return [item for _ in range(count)]
+    if kind == "integer":
+        low, high = schema.get("minimum"), schema.get("maximum")
+        if low is not None:
+            return math.ceil(low)
+        return math.floor(high) if high is not None and high < 0 else 0
+    if kind == "number":
         value = schema.get("minimum", min(0, schema.get("maximum", 0)))
         return min(value, schema.get("maximum", value))
     return True if kind == "boolean" else "example"
@@ -993,7 +1011,10 @@ def _is_fixture_path(name: str) -> bool:
 
 
 def _repo_fixtures(
-    reader: _Reader, schema: dict[str, Any], evaluator: dict[str, Any]
+    reader: _Reader,
+    schema: dict[str, Any],
+    evaluator: dict[str, Any],
+    exclude: str | None = None,
 ) -> tuple[list[dict[str, str]], list[dict[str, str]], list[dict[str, str]]]:
     passes: list[dict[str, str]] = []
     conflicts: list[dict[str, str]] = []
@@ -1001,7 +1022,9 @@ def _repo_fixtures(
     names = _property_names(schema)
     for name, value in sorted(reader.json_files.items()):
         sample = value[0] if isinstance(value, list) and value else value
-        if not _is_fixture_path(name) or not isinstance(sample, dict):
+        if name == exclude or not _is_fixture_path(name):
+            continue
+        if not isinstance(sample, dict):
             continue
         if names and not names & set(sample):
             continue
@@ -1036,9 +1059,17 @@ def _enum_slot(value: Any, schema: dict[str, Any]) -> tuple[dict[str, Any], str]
     if holder is None:
         return None
     for key, child in target.get("properties", {}).items():
-        if "enum" in child and key in holder:
+        if "enum" in child and key in holder and _is_label_enum(child["enum"]):
             return holder, key
     return None
+
+
+def _is_label_enum(values: list[Any]) -> bool:
+    if all(isinstance(item, str) for item in values):
+        return True
+    return all(
+        isinstance(item, (int, float)) and not isinstance(item, bool) for item in values
+    )
 
 
 def _mutations(schema: dict[str, Any], sample: Any) -> list[tuple[str, Any]]:
@@ -1085,6 +1116,524 @@ def _fail_fixtures(
             }
         )
     return fails
+
+
+# --- JSON Schema files ----------------------------------------------------
+
+_SCHEMA_KEYWORDS = {
+    "type",
+    "properties",
+    "required",
+    "items",
+    "minItems",
+    "maxItems",
+    "enum",
+    "additionalProperties",
+    "minimum",
+    "maximum",
+}
+# Annotations carry no constraint, so leaving them out changes no verdict.
+_SCHEMA_ANNOTATIONS = {
+    "$schema",
+    "$id",
+    "$comment",
+    "$defs",
+    "definitions",
+    "title",
+    "description",
+    "default",
+    "examples",
+    "deprecated",
+    "readOnly",
+    "writeOnly",
+}
+_APPLIES_TO = {
+    "properties": {"object"},
+    "required": {"object"},
+    "additionalProperties": {"object"},
+    "items": {"array"},
+    "minItems": {"array"},
+    "maxItems": {"array"},
+    "minimum": {"integer", "number"},
+    "maximum": {"integer", "number"},
+}
+_INTEGER_NOTE = "JSON Schema accepts 1.0 as an integer; this validator rejects it"
+_MAX_SCHEMA_PATH = 64
+
+
+def _key_lines(text: str) -> dict[tuple[Any, ...], int]:
+    """The line of every key and value of a JSON text that json.loads accepted."""
+    newlines = [at for at, char in enumerate(text) if char == "\n"]
+    lines: dict[tuple[Any, ...], int] = {}
+    decoder = json.JSONDecoder()
+
+    def blank(at: int) -> int:
+        while text[at] in " \t\r\n":
+            at += 1
+        return at
+
+    def walk(at: int, path: tuple[Any, ...]) -> int:
+        at = blank(at)
+        lines.setdefault(path, bisect_right(newlines, at) + 1)
+        if text[at] == "{":
+            at = blank(at + 1)
+            while text[at] != "}":
+                key, end = decoder.raw_decode(text, at)
+                lines[(*path, key)] = bisect_right(newlines, at) + 1
+                at = blank(walk(blank(end) + 1, (*path, key)))
+                at = blank(at + 1) if text[at] == "," else at
+            return at + 1
+        if text[at] == "[":
+            at = blank(at + 1)
+            index = 0
+            while text[at] != "]":
+                at = blank(walk(at, (*path, index)))
+                at = blank(at + 1) if text[at] == "," else at
+                index += 1
+            return at + 1
+        return decoder.raw_decode(text, at)[1]
+
+    try:
+        walk(0, ())
+    except (ValueError, IndexError, RecursionError):
+        return {}
+    return lines
+
+
+def _enum_type(values: Any) -> str | None:
+    if not isinstance(values, list) or not values:
+        return None
+    if all(isinstance(item, str) for item in values):
+        return "string"
+    return "integer" if all(type(item) is int for item in values) else None
+
+
+def _informative(schema: dict[str, Any]) -> bool:
+    return bool(schema.get("properties") or "items" in schema or "enum" in schema)
+
+
+class _SchemaMapper:
+    """Map a JSON Schema onto the output-schema subset the validator enforces.
+
+    Every keyword written is one the validator enforces as JSON Schema does;
+    every other keyword is reported with its file:line and left out. Dropping a
+    constraint only makes the draft weaker, except where another keyword widens
+    what a written one means. Those are handled one by one:
+    `additionalProperties: false` is dropped when a property, a required key or
+    `patternProperties` was not written; `items` is dropped beside `prefixItems`;
+    keywords next to `$ref` are dropped unless `$schema` is 2019-09 or 2020-12,
+    because older drafts ignore them.
+    """
+
+    def __init__(
+        self, file: str, lines: dict[tuple[Any, ...], int], modern: bool = False
+    ) -> None:
+        self.file = file
+        self.lines = lines
+        self.modern = modern
+        self.rules: list[dict[str, Any]] = []
+        self.not_inferred: list[dict[str, str]] = []
+
+    def _source(self, path: tuple[Any, ...]) -> str:
+        return f"{self.file}:{self.lines.get(path, 1)}"
+
+    def _skip(self, path: tuple[Any, ...], construct: str, reason: str) -> None:
+        self.not_inferred.append(
+            {"source": self._source(path), "construct": construct, "reason": reason}
+        )
+
+    def node(
+        self,
+        value: Any,
+        path: tuple[Any, ...],
+        shown: str,
+        required: bool | None = None,
+    ) -> dict[str, Any] | None:
+        if not isinstance(value, dict):
+            self._skip(path, shown, "a schema must be an object; it was not written")
+            return None
+        if len(path) > _MAX_SCHEMA_PATH:
+            self._skip(path, shown, "is nested too deeply to read; not written")
+            return None
+        dropped = self._unsupported(value, path, shown)
+        if "$ref" in value and not self.modern:
+            self._skip(
+                path,
+                shown,
+                "keywords next to $ref are ignored before draft 2019-09; not written",
+            )
+            return None
+        kind = self._kind(value, path, shown)
+        if kind is None:
+            return None
+        out: dict[str, Any] = {"type": kind}
+        incomplete = False
+        for key in value:
+            if key in _APPLIES_TO and kind not in _APPLIES_TO[key]:
+                dropped.append(key)
+                self._skip(
+                    (*path, key), key, f"does not apply to type {kind}; not written"
+                )
+        if kind == "object":
+            incomplete = self._object(value, path, shown, out, dropped)
+        elif kind == "array":
+            incomplete = self._array(value, path, shown, out, dropped)
+        else:
+            self._bounds(value, path, kind, out, dropped)
+        if "enum" in value and not self._enum(value, path, out):
+            dropped.append("enum")
+        try:
+            validate_output_schema(out, shown)
+        except ValueError as exc:
+            self._skip(path, shown, f"was refused by the validator: {exc}")
+            return None
+        self._record(out, path, shown, required, dropped, incomplete)
+        return out
+
+    def _unsupported(
+        self, value: dict[str, Any], path: tuple[Any, ...], shown: str
+    ) -> list[str]:
+        dropped = []
+        for key in value:
+            if key not in _SCHEMA_KEYWORDS and key not in _SCHEMA_ANNOTATIONS:
+                dropped.append(key)
+                self._skip(
+                    (*path, key),
+                    key,
+                    f"is not in the output-schema subset; the constraint at {shown} was not written",
+                )
+        return dropped
+
+    def _kind(
+        self, value: dict[str, Any], path: tuple[Any, ...], shown: str
+    ) -> str | None:
+        declared = value.get("type")
+        if "type" not in value:
+            inferred = _enum_type(value.get("enum"))
+            if inferred is None:
+                self._skip(path, shown, "has no type the subset can state; not written")
+            return inferred
+        if isinstance(declared, str) and declared in _SCHEMA_TYPES:
+            return declared
+        self._skip(
+            (*path, "type"), "type", f"{shown} has a type the subset cannot state"
+        )
+        return None
+
+    def _enum(
+        self, value: dict[str, Any], path: tuple[Any, ...], out: dict[str, Any]
+    ) -> bool:
+        values = value["enum"]
+        if isinstance(values, list) and values:
+            out["enum"] = values
+            return True
+        self._skip((*path, "enum"), "enum", "must be a non-empty list; not written")
+        return False
+
+    def _bounds(
+        self,
+        value: dict[str, Any],
+        path: tuple[Any, ...],
+        kind: str,
+        out: dict[str, Any],
+        dropped: list[str],
+    ) -> None:
+        for key in ("minimum", "maximum"):
+            if key not in value or kind not in _APPLIES_TO[key]:
+                continue
+            if _is_number(value[key]):
+                out[key] = value[key]
+            else:
+                dropped.append(key)
+                self._skip((*path, key), key, "must be a finite number; not written")
+
+    def _array(
+        self,
+        value: dict[str, Any],
+        path: tuple[Any, ...],
+        shown: str,
+        out: dict[str, Any],
+        dropped: list[str],
+    ) -> bool:
+        for key in ("minItems", "maxItems"):
+            if key not in value:
+                continue
+            if type(value[key]) is int and value[key] >= 0:
+                out[key] = value[key]
+            else:
+                dropped.append(key)
+                self._skip(
+                    (*path, key), key, "must be a non-negative integer; not written"
+                )
+        if "items" not in value:
+            return False
+        if "prefixItems" in value:
+            dropped.append("items")
+            self._skip(
+                (*path, "items"),
+                "items",
+                "applies only after prefixItems, which is not in the subset; not written",
+            )
+            return True
+        if not isinstance(value["items"], dict):
+            dropped.append("items")
+            self._skip(
+                (*path, "items"), "items", "only one schema for items can be written"
+            )
+            return True
+        items = self.node(value["items"], (*path, "items"), f"{shown}[]")
+        if items is None:
+            return True
+        out["items"] = items
+        return False
+
+    def _required(
+        self, value: dict[str, Any], path: tuple[Any, ...], dropped: list[str]
+    ) -> list[str]:
+        names = value.get("required", [])
+        if (
+            isinstance(names, list)
+            and all(isinstance(item, str) and item for item in names)
+            and len(set(names)) == len(names)
+        ):
+            return names
+        dropped.append("required")
+        self._skip(
+            (*path, "required"),
+            "required",
+            "must be unique non-empty names; not written",
+        )
+        return []
+
+    def _object(
+        self,
+        value: dict[str, Any],
+        path: tuple[Any, ...],
+        shown: str,
+        out: dict[str, Any],
+        dropped: list[str],
+    ) -> bool:
+        required = self._required(value, path, dropped) if "required" in value else []
+        properties: dict[str, Any] = {}
+        incomplete = False
+        raw = value.get("properties", {})
+        if not isinstance(raw, dict):
+            dropped.append("properties")
+            self._skip(
+                (*path, "properties"), "properties", "must be an object; not written"
+            )
+            raw = {}
+            incomplete = True
+        for name, child in raw.items():
+            mapped = self.node(
+                child,
+                (*path, "properties", name),
+                f"{shown}.{name}",
+                name in required,
+            )
+            if mapped is None:
+                incomplete = True
+            else:
+                properties[name] = mapped
+        if "properties" in value:
+            out["properties"] = properties
+        if required:
+            out["required"] = required
+        if "additionalProperties" in value:
+            unwritten = (
+                incomplete
+                or "patternProperties" in value
+                or bool(set(required) - set(properties))
+            )
+            self._additional(value, path, out, dropped, unwritten)
+        return incomplete
+
+    def _additional(
+        self,
+        value: dict[str, Any],
+        path: tuple[Any, ...],
+        out: dict[str, Any],
+        dropped: list[str],
+        unwritten: bool,
+    ) -> None:
+        setting = value["additionalProperties"]
+        if setting is True:
+            return
+        if setting is False and not unwritten:
+            out["additionalProperties"] = False
+            return
+        dropped.append("additionalProperties")
+        reason = (
+            "a property, required key or patternProperties was not written, so extra keys stay allowed"
+            if setting is False
+            else "only true or false can be written; extra keys stay allowed"
+        )
+        self._skip((*path, "additionalProperties"), "additionalProperties", reason)
+
+    def _record(
+        self,
+        out: dict[str, Any],
+        path: tuple[Any, ...],
+        shown: str,
+        required: bool | None,
+        dropped: list[str],
+        incomplete: bool,
+    ) -> None:
+        notes = []
+        if dropped:
+            notes.append(f"not written: {', '.join(dict.fromkeys(dropped))}")
+        if incomplete:
+            notes.append("a property or item was not inferred and is not checked")
+        if out["type"] == "integer":
+            notes.append(_INTEGER_NOTE)
+        detail: dict[str, Any] = {"schema": out}
+        if required is not None:
+            detail["required"] = required
+        self.rules.append(
+            {
+                "path": shown,
+                "value": detail,
+                "status": "partial" if notes else "inferred",
+                "source": self._source(path),
+                "note": "; ".join(notes),
+            }
+        )
+
+
+def _schema_target(target: str, reader: _Reader) -> str | None:
+    name = target.removeprefix("./")
+    if name in reader.json_files:
+        return name
+    if name.rpartition(":")[0] in reader.json_files:
+        raise ValueError("a JSON Schema target takes the file only, with no :NAME")
+    return None
+
+
+# --- recorded responses -----------------------------------------------------
+
+
+@dataclass
+class _Responses:
+    items: list[dict[str, str]] = field(default_factory=list)
+    skipped: list[dict[str, str]] = field(default_factory=list)
+
+
+def _response_files(root: Path, skipped: list[dict[str, str]]) -> list[Path]:
+    found: list[Path] = []
+    for current, dirs, files in os.walk(root):
+        for name in dirs:
+            if (Path(current) / name).is_symlink():
+                skipped.append(
+                    {
+                        "path": (Path(current) / name).relative_to(root).as_posix(),
+                        "reason": "is a symlink",
+                    }
+                )
+        for name in [*dirs, *files]:
+            if name.startswith("."):
+                skipped.append(
+                    {
+                        "path": (Path(current) / name).relative_to(root).as_posix(),
+                        "reason": "hidden",
+                    }
+                )
+        dirs[:] = sorted(name for name in dirs if not name.startswith("."))
+        found += [Path(current) / name for name in files if not name.startswith(".")]
+        if len(found) > MAX_FILES:
+            skipped.append(
+                {
+                    "path": ".",
+                    "reason": f"more than {MAX_FILES} files; the rest were not read",
+                }
+            )
+            return sorted(found)[:MAX_FILES]
+    return sorted(found)
+
+
+def _response_pieces(file: Path, text: str) -> list[tuple[int, str]]:
+    if file.suffix.casefold() == ".jsonl":
+        return [
+            (number, line)
+            for number, line in enumerate(text.splitlines(), 1)
+            if line.strip()
+        ]
+    return [(1, text)] if text.strip() else []
+
+
+def read_responses(path: Path) -> _Responses:
+    """Recorded model responses under `path`: one file, or a folder of files.
+
+    A `.jsonl` file is one response per line; any other file is one response,
+    kept as recorded. Symlinks inside a folder, hidden files, files over the
+    size cap and anything that looks like a secret are skipped with a note.
+    """
+    if not path.exists():
+        raise ValueError(f"responses path does not exist: {path}")
+    recorded = _Responses()
+    is_folder = path.is_dir()
+    for file in _response_files(path, recorded.skipped) if is_folder else [path]:
+        name = file.relative_to(path).as_posix() if is_folder else file.name
+        if is_folder and file.is_symlink():
+            recorded.skipped.append({"path": name, "reason": "is a symlink"})
+            continue
+        if not file.is_file():
+            continue
+        if file.stat().st_size > MAX_FILE_BYTES:
+            recorded.skipped.append(
+                {"path": name, "reason": "larger than the 1 MiB file cap"}
+            )
+            continue
+        try:
+            text = file.read_bytes().decode("utf-8")
+        except UnicodeDecodeError:
+            recorded.skipped.append({"path": name, "reason": "not valid UTF-8"})
+            continue
+        pieces = _response_pieces(file, text)
+        if not pieces:
+            recorded.skipped.append({"path": name, "reason": "empty"})
+        for number, piece in pieces:
+            source = f"{name}:{number}"
+            if redact_secrets(piece) != piece:
+                recorded.skipped.append(
+                    {"path": source, "reason": "looks like it holds a secret"}
+                )
+            elif len(recorded.items) >= MAX_RESPONSES:
+                recorded.skipped.append(
+                    {
+                        "path": name,
+                        "reason": f"more than {MAX_RESPONSES} responses; the rest were not read",
+                    }
+                )
+                return recorded
+            else:
+                label = source if file.suffix.casefold() == ".jsonl" else name
+                recorded.items.append(
+                    {"name": f"responses:{label}", "response": piece, "source": source}
+                )
+    return recorded
+
+
+def _response_fixtures(
+    recorded: _Responses, evaluator: dict[str, Any]
+) -> tuple[list[dict[str, str]], list[dict[str, str]]]:
+    passes: list[dict[str, str]] = []
+    conflicts: list[dict[str, str]] = []
+    for item in recorded.items:
+        if _accepts(item["response"], evaluator):
+            passes.append({**item, "origin": "responses"})
+        else:
+            conflicts.append(
+                {"source": item["source"], "reason": "fails the inferred schema"}
+            )
+    return passes, conflicts
+
+
+def _is_json(text: str) -> bool:
+    try:
+        json.loads(text)
+    except ValueError:
+        return False
+    return True
 
 
 # --- report ---------------------------------------------------------------
@@ -1185,12 +1734,22 @@ def _not_selected(chosen: list[tuple[_Class, str, list[_Site]]]) -> str:
     return "Name the model with --target FILE:NAME."
 
 
-def build_report(path: Path, target: str | None = None) -> dict[str, Any]:
-    """Read the project at `path` and draft a contract; nothing is written."""
+def build_report(
+    path: Path, target: str | None = None, responses: Path | None = None
+) -> dict[str, Any]:
+    """Read the project at `path` and draft a contract; nothing is written.
+
+    `target` names a Python file or model, or a JSON Schema file. `responses`
+    is a file or folder of recorded responses that become pass fixtures.
+    """
     if not path.exists():
         raise ValueError(f"path does not exist: {path}")
+    recorded = read_responses(responses) if responses is not None else _Responses()
     root = path.resolve()
     reader = _Reader(root)
+    schema_file = _schema_target(target, reader) if target else None
+    if schema_file is not None:
+        return _draft_schema_file(reader, schema_file, recorded)
     classes = _index_classes(reader.python)
     sites = _sites(reader, classes)
     if target:
@@ -1210,6 +1769,7 @@ def build_report(path: Path, target: str | None = None) -> dict[str, Any]:
         cls,
         shape,
         found,
+        recorded,
         selected_by="target" if target else "call_site",
     )
 
@@ -1221,6 +1781,7 @@ def _draft(
     cls: _Class,
     shape: str,
     found: list[_Site],
+    recorded: _Responses,
     *,
     selected_by: str,
 ) -> dict[str, Any]:
@@ -1266,12 +1827,79 @@ def _draft(
             else "no response parser was found at the call site, so none is declared",
         }
     )
-    _finish(report, reader, validation, cls)
+    _finish(report, reader, validation, cls.name, recorded)
+    return report
+
+
+def _draft_schema_file(
+    reader: _Reader, file: str, recorded: _Responses
+) -> dict[str, Any]:
+    """Draft from a JSON Schema file; nothing in it is run or fetched."""
+    value = reader.json_files[file]
+    try:
+        text = (reader.root / file).read_text(encoding="utf-8")
+    except OSError:
+        text = ""
+    dialect = value.get("$schema") if isinstance(value, dict) else None
+    modern = isinstance(dialect, str) and any(
+        year in dialect for year in ("2019-09", "2020-12")
+    )
+    mapper = _SchemaMapper(file, _key_lines(text), modern)
+    schema = mapper.node(value, (), "$")
+    title = value.get("title") if isinstance(value, dict) else None
+    name = (
+        title.strip()[:80]
+        if isinstance(title, str) and title.strip()
+        else Path(file).stem
+    )
+    shape = schema["type"] if schema else "unknown"
+    report = _empty_report(
+        reader,
+        [
+            {
+                "file": file,
+                "line": 1,
+                "name": name,
+                "kind": "json_schema",
+                "shape": shape,
+                "call_sites": [],
+            }
+        ],
+    )
+    report["target"] = {
+        "file": file,
+        "line": 1,
+        "name": name,
+        "kind": "json_schema",
+        "selected_by": "target",
+    }
+    report["not_inferred"] = mapper.not_inferred
+    report["rules"] = mapper.rules
+    if schema is None or not _informative(schema):
+        report["todo"] = [
+            "No constraint of the schema could be inferred; see not_inferred."
+        ]
+        return report
+    mapper.rules.append(
+        {
+            "path": "validation.consumer",
+            "value": None,
+            "status": "partial",
+            "source": f"{file}:1",
+            "note": "a schema file has no call site, so no response parser is declared",
+        }
+    )
+    _finish(report, reader, {"json_schema": schema}, name, recorded, exclude=file)
     return report
 
 
 def _finish(
-    report: dict[str, Any], reader: _Reader, validation: dict[str, Any], cls: _Class
+    report: dict[str, Any],
+    reader: _Reader,
+    validation: dict[str, Any],
+    name: str,
+    recorded: _Responses,
+    exclude: str | None = None,
 ) -> None:
     schema = validation["json_schema"]
     try:
@@ -1280,7 +1908,12 @@ def _finish(
         report["todo"] = [f"The drafted schema was refused by the validator: {exc}"]
         return
     evaluator = validation_evaluator(validation)
-    passes, conflicts, skipped = _repo_fixtures(reader, schema, evaluator)
+    passes, conflicts = _response_fixtures(recorded, evaluator)
+    repo_passes, repo_conflicts, skipped = _repo_fixtures(
+        reader, schema, evaluator, exclude
+    )
+    passes += repo_passes
+    conflicts = (conflicts + repo_conflicts)[:MAX_CONFLICTS]
     if not passes:
         text = _text(_synth(schema))
         passes = [
@@ -1291,14 +1924,17 @@ def _finish(
                 "source": "schema",
             }
         ]
-    fails = _fail_fixtures(schema, passes[0]["response"], evaluator)
+    base = next(
+        (item["response"] for item in passes if _is_json(item["response"])), None
+    )
+    fails = _fail_fixtures(schema, base or _text(_synth(schema)), evaluator)
     fixtures = [
         {"name": item["name"], "response": item["response"], "expect": expect}
         for group, expect in ((passes, "pass"), (fails, "fail"))
         for item in group
     ]
     slug = (
-        "".join(ch if ch.isalnum() else "-" for ch in cls.name.casefold()).strip("-")
+        "".join(ch if ch.isalnum() else "-" for ch in name.casefold()).strip("-")
         or "model"
     )
     config = {
@@ -1341,7 +1977,7 @@ def _finish(
     report["ok"] = True
     report["config"] = config
     report["conflicts"] = conflicts
-    report["files"]["skipped"] = [*reader.skipped, *skipped]
+    report["files"]["skipped"] = [*reader.skipped, *skipped, *recorded.skipped]
     report["fixtures"] = [
         {
             "name": item["name"],
@@ -1376,7 +2012,10 @@ def write_config(report: dict[str, Any], output: Path, replace: bool) -> None:
 
 
 def next_commands(
-    report: dict[str, Any], path: str | Path, target: str | None
+    report: dict[str, Any],
+    path: str | Path,
+    target: str | None,
+    responses: str | Path | None = None,
 ) -> list[str]:
     if not report["ok"]:
         return []
@@ -1387,6 +2026,8 @@ def next_commands(
     command = f"llm-preflight draft-contract {shlex.quote(str(path))}"
     if target:
         command += f" --target {shlex.quote(target)}"
+    if responses:
+        command += f" --responses {shlex.quote(str(responses))}"
     return [f"{command} --output benchmark.json"]
 
 
@@ -1430,12 +2071,18 @@ def format_report(report: dict[str, Any]) -> str:
         + (", read limit reached" if files["limit_reached"] else "")
     )
     lines += [f"To do: {item}" for item in report["todo"]]
-    if report["config"] is not None:
-        lines.append(json.dumps(report["config"], indent=2, ensure_ascii=False))
+    config_at = len(lines)
     if report["written"]:
         lines.append(f"Wrote {report['written']}")
     lines += [f"Next: {item}" for item in report["next_commands"]]
-    return "\n".join(lines) + "\n"
+    # Names come from the project's files, so control characters are escaped;
+    # the JSON block already escapes them.
+    shown = [printable(line) for line in lines]
+    if report["config"] is not None:
+        shown.insert(
+            config_at, json.dumps(report["config"], indent=2, ensure_ascii=False)
+        )
+    return "\n".join(shown) + "\n"
 
 
 def exit_code(report: dict[str, Any]) -> int:

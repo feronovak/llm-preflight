@@ -2380,6 +2380,90 @@ def test_draft_contract_tool_readonly_writes_nothing(tmp_path, monkeypatch):
     assert sorted(str(p) for p in tmp_path.rglob("*")) == before
 
 
+def test_draft_contract_takes_a_schema_target_and_responses(tmp_path):
+    (tmp_path / "schema.json").write_text(
+        '{"type": "object", "required": ["a"], "properties": '
+        '{"a": {"type": "string", "pattern": "x"}}}'
+    )
+    (tmp_path / "recorded").mkdir()
+    (tmp_path / "recorded" / "r.json").write_text('{"a": "v"}')
+    (tmp_path / "recorded" / "bad.json").write_text('{"a": 1}')
+
+    result = _draft_call(
+        tmp_path,
+        {"path": ".", "target": "schema.json", "responses": "recorded"},
+    )["result"]
+
+    report = result["structuredContent"]
+    assert result["isError"] is False
+    assert report["target"]["kind"] == "json_schema"
+    assert [i["construct"] for i in report["not_inferred"]] == ["pattern"]
+    assert [f["origin"] for f in report["fixtures"] if f["expect"] == "pass"] == [
+        "responses"
+    ]
+    assert [c["source"] for c in report["conflicts"]] == ["bad.json:1"]
+    assert report["written"] is None
+    assert report["next_commands"] == []
+
+
+def test_draft_contract_responses_are_confined_to_the_workspace(tmp_path):
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    (workspace / "schema.json").write_text(
+        '{"type": "object", "properties": {"a": {"type": "string"}}}'
+    )
+    (tmp_path / "outside").mkdir()
+    (tmp_path / "outside" / "r.json").write_text('{"a": "v"}')
+    (workspace / "link").symlink_to(tmp_path / "outside")
+
+    for responses in ("..", "../outside", str(tmp_path / "outside"), "link"):
+        result = _draft_call(
+            workspace,
+            {"path": ".", "target": "schema.json", "responses": responses},
+        )["result"]
+        assert result["isError"] is True, responses
+        assert "workspace" in result["structuredContent"]["error"]
+
+
+def test_draft_contract_keeps_a_property_named_password(tmp_path):
+    (tmp_path / "schema.json").write_text(
+        '{"type": "object", "required": ["password", "token"], "properties": '
+        '{"password": {"type": "string"}, "token": {"type": "string"}}}'
+    )
+    (tmp_path / "app.py").write_text(
+        "from dataclasses import dataclass\n\n@dataclass\nclass Login:\n"
+        "    password: str\n    secret: str\n"
+    )
+
+    for target in ("schema.json", "app.py:Login"):
+        result = _draft_call(tmp_path, {"path": ".", "target": target})["result"]
+
+        report = result["structuredContent"]
+        assert result["isError"] is False, target
+        assert report["ok"] is True
+        properties = report["config"]["prompts"][0]["validation"]["json_schema"][
+            "properties"
+        ]
+        assert "password" in properties
+        assert "[REDACTED]" not in json.dumps(report)
+        assert any(rule["path"] == "$.password" for rule in report["rules"])
+
+
+def test_draft_contract_refuses_a_draft_that_holds_a_secret_value(tmp_path):
+    leaked = "sk-ant-api03-" + "a" * 40  # pragma: allowlist secret
+    (tmp_path / "schema.json").write_text(
+        '{"type": "object", "properties": {"k": {"type": "string", '
+        f'"enum": ["{leaked}", "b"]}}}}}}'
+    )
+
+    result = _draft_call(tmp_path, {"path": ".", "target": "schema.json"})["result"]
+
+    assert result["isError"] is True
+    error = result["structuredContent"]["error"]
+    assert "config.prompts[0]" in error
+    assert leaked not in json.dumps(result)
+
+
 def test_draft_contract_path_confined_to_workspace(tmp_path):
     workspace = tmp_path / "workspace"
     workspace.mkdir()
@@ -2391,7 +2475,13 @@ def test_draft_contract_path_confined_to_workspace(tmp_path):
 
 
 def test_draft_contract_rejects_bad_arguments(tmp_path):
-    for arguments in ({}, {"path": "a", "extra": "x"}, {"path": "a", "target": ""}):
+    for arguments in (
+        {},
+        {"path": "a", "extra": "x"},
+        {"path": "a", "target": ""},
+        {"path": "a", "responses": ""},
+        {"path": "a", "responses": 1},
+    ):
         response = _draft_call(tmp_path, arguments)
         assert response["error"]["code"] == -32602
 
@@ -2406,6 +2496,7 @@ def test_draft_contract_declares_a_read_only_closed_world_schema():
         "idempotentHint": True,
     }
     assert tool["inputSchema"]["required"] == ["path"]
+    assert set(tool["inputSchema"]["properties"]) == {"path", "target", "responses"}
     assert tool["inputSchema"]["additionalProperties"] is False
 
 

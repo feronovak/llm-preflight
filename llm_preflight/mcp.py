@@ -180,7 +180,7 @@ def _arguments(name: str, arguments: Any) -> dict[str, Any]:
         "validate_config": {"config"},
         "dry_run_plan": {"config"},
         "migrate_plan": {"config"},
-        "draft_contract": {"path", "target"},
+        "draft_contract": {"path", "target", "responses"},
         "run_preflight": {"config", "env_file", "confirm_paid_run"},
         "diff_baseline": {"baseline", "current"},
         "verify": {"record", "max_age_days"},
@@ -216,6 +216,7 @@ def _arguments(name: str, arguments: Any) -> dict[str, Any]:
         in {
             "path",
             "target",
+            "responses",
             "config",
             "env_file",
             "baseline",
@@ -293,14 +294,47 @@ def _gate_selection(arguments: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _redact_text_only(value: Any) -> Any:
+    """Redact string values and names, never a name's value: a schema property
+    called `password` is a name, not a credential."""
+    if isinstance(value, dict):
+        return {
+            redact_secrets(key) if isinstance(key, str) else key: _redact_text_only(
+                item
+            )
+            for key, item in value.items()
+        }
+    if isinstance(value, list):
+        return [_redact_text_only(item) for item in value]
+    return redact_secrets(value) if isinstance(value, str) else value
+
+
+def _first_difference(before: Any, after: Any, path: str = "config") -> str | None:
+    if isinstance(before, dict) and isinstance(after, dict):
+        for (key, left), (other, right) in zip(before.items(), after.items()):
+            found = f"{path}.{key}" if key != other else None
+            found = found or _first_difference(left, right, f"{path}.{key}")
+            if found:
+                return found
+        return None
+    if isinstance(before, list) and isinstance(after, list):
+        for index, (left, right) in enumerate(zip(before, after)):
+            found = _first_difference(left, right, f"{path}[{index}]")
+            if found:
+                return found
+        return None
+    return None if before == after else path
+
+
 def _tool_result(
     value: dict[str, Any],
     *,
     error: bool = False,
     standard: bool = False,
     summary: str | None = None,
+    redact_keys: bool = True,
 ) -> dict[str, Any]:
-    safe = redact_secrets(value)
+    safe = redact_secrets(value) if redact_keys else value
     # A summary leads the text content; the serialized JSON stays for clients
     # that read text instead of structured content.
     content = [{"type": "text", "text": redact_secrets(summary)}] if summary else []
@@ -1010,11 +1044,13 @@ def _tools() -> list[dict[str, Any]]:
             "name": "draft_contract",
             "description": (
                 "Read the Python models under a workspace path (Pydantic, "
-                "dataclass, TypedDict, Enum, Literal) and return a draft output "
-                "contract: the config inline, every rule with its source "
-                "file:line, and what could not be inferred. The code is read, "
-                "never imported or run. Writes no file and makes no provider "
-                "request; save the config yourself and have a person review it."
+                "dataclass, TypedDict, Enum, Literal) or a JSON Schema file "
+                "and return a draft output contract: the config inline, every "
+                "rule with its source file:line, and what could not be "
+                "inferred. Recorded responses can be added as pass fixtures. "
+                "The code is read, never imported or run. Writes no file and "
+                "makes no provider request; save the config yourself and have "
+                "a person review it."
             ),
             "inputSchema": {
                 "type": "object",
@@ -1023,7 +1059,11 @@ def _tools() -> list[dict[str, Any]]:
                     "target": {
                         "type": "string",
                         "minLength": 1,
-                        "description": "FILE or FILE:NAME relative to path; needed when the call sites name none or several models.",
+                        "description": "FILE or FILE:NAME relative to path, or a JSON Schema file relative to path; needed when the call sites name none or several models.",
+                    },
+                    "responses": {
+                        **path_schema,
+                        "description": "Workspace-relative file or folder of recorded model responses, used as pass fixtures (.jsonl is one response per line).",
                     },
                 },
                 "required": ["path"],
@@ -1100,14 +1140,29 @@ def _call(
             summary=migrate.format_report(report).splitlines()[0],
         )
     if name == "draft_contract":
+        responses = arguments.get("responses")
         report = contract_draft.build_report(
-            _path(arguments["path"], workspace), arguments.get("target")
+            _path(arguments["path"], workspace),
+            arguments.get("target"),
+            _path(responses, workspace) if responses is not None else None,
         )
         report["next_commands"] = []
+        safe = _redact_text_only(report)
+        leaked = _first_difference(report["config"], safe["config"])
+        if leaked:
+            return _tool_result(
+                {
+                    "error": f"the draft holds a value that looks like a secret at {leaked}; "
+                    "no draft is returned. Run the CLI draft-contract on the workspace instead"
+                },
+                error=True,
+                standard=standard,
+            )
         return _tool_result(
-            report,
+            safe,
             standard=standard,
             summary=contract_draft.format_report(report).splitlines()[1],
+            redact_keys=False,
         )
     if name == "diff_baseline":
         baseline = json.loads(_path(arguments["baseline"], workspace).read_text())

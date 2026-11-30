@@ -47,9 +47,13 @@ changes of the pull request.
 leaves every ID with no named usable replacement, every stale row and every
 file under `.github/workflows/` alone; the body lists those under "Not
 changed". It opens one pull request for the repository and updates it on later
-runs: the branch is rebuilt from the default branch each time, so do not add
-commits to it by hand. A pull request already marked ready goes back to draft
-when it is updated, because its content changed.
+runs. The branch is one commit on the tip of the default branch, so do not add
+commits to it by hand. A run that finds the same replacements on the same tip
+changes nothing, so the verdict of an approved check stays. When the default
+branch has moved or a new ID appeared, the branch and body are rebuilt, and a
+pull request already marked ready goes back to draft because its content
+changed. Start the workflow from the default branch: from any other branch it
+exits 1.
 
 The verdict is `inconclusive (paid check not approved)` and the pull request is
 a draft until the paid check has run. With no `benchmark.json`, a config with
@@ -69,10 +73,13 @@ A repository owner, member or collaborator copies it into a comment on the pull
 request. The comment must hold exactly that line. The check runs only when the
 plan rebuilt from the default branch now has the same 8-hex prefix and its
 possible requests and maximum cost fit inside the numbers in the comment; one
-comment gives at most one run. The Action checks the commenter's association
-and that the pull request is the open `llm-preflight/retirement-fix` branch of
-this repository, in the workflow `if:` and again in the step, so a copied
-workflow that drops the `if:` still refuses a stranger.
+comment gives at most one run, and re-running the job does not run it again
+(comment again to approve). The Action checks the commenter's association and
+that the pull request is the open `llm-preflight/retirement-fix` branch of this
+repository, in the workflow `if:` and again in the step, so a copied workflow
+that drops the `if:` still refuses a stranger. It also skips when the pull
+request is not a single commit on the tip of the default branch that the check
+tests; run `prepare` again, then comment.
 
 | Result | The pull request |
 |---|---|

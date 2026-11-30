@@ -108,10 +108,14 @@ runs:
       shell: bash
       run: |
         set -euo pipefail
-        if ! llm-preflight retirement-pr --help > /dev/null 2>&1; then
-          echo 'mode "retirement-pr" needs package-version 2.27.0 or later' >&2
-          exit 1
-        fi
+        help="$(llm-preflight retirement-pr --help 2>&1 || true)"
+        case "$help" in
+          *--approve-comment*) ;;
+          *)
+            echo 'mode "retirement-pr" needs package-version 2.27.0 or later' >&2
+            exit 1
+            ;;
+        esac
     - name: Run no-spend preflight checks
       if: ${{ inputs.mode != 'retirement-pr' }}
       shell: bash
@@ -219,9 +223,22 @@ runs:
         git checkout -B "$branch"
         git -C "$SOURCE" add -- "${paths[@]}"
         git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -m "$title"
-        expected="$(git ls-remote --heads origin "$branch" | cut -f1)"
-        git push --force-with-lease="$branch:$expected" origin "HEAD:refs/heads/$branch"
         number="$(gh pr list --repo "$REPOSITORY" --head "$branch" --state open --json number --jq '.[0].number // empty')"
+        expected="$(git ls-remote --heads origin "$branch" | cut -f1)"
+        current=false
+        if [ -n "$expected" ]; then
+          git fetch origin "$branch"
+          if [ "$(git rev-parse 'FETCH_HEAD^{tree}')" = "$(git rev-parse 'HEAD^{tree}')" ] && [ "$(git rev-parse 'FETCH_HEAD^')" = "$(git rev-parse 'HEAD^')" ]; then
+            current=true
+          fi
+        fi
+        if [ "$current" = true ] && [ -n "$number" ]; then
+          echo "The retirement fix pull request already holds these replacements on the default branch tip; left unchanged." >> "$GITHUB_STEP_SUMMARY"
+          exit 0
+        fi
+        if [ "$current" = false ]; then
+          git push --force-with-lease="$branch:$expected" origin "HEAD:refs/heads/$branch"
+        fi
         if [ -z "$number" ]; then
           gh pr create --repo "$REPOSITORY" --draft --base "$base" --head "$branch" --title "$title" --body-file "$work/body.md"
         else
@@ -259,14 +276,17 @@ runs:
           *) skip "the comment is not an approval" ;;
         esac
         [ "$(event action)" = "created" ] || skip "only a new comment approves"
+        [ "${GITHUB_RUN_ATTEMPT:-1}" = "1" ] || skip "a re-run does not spend again on the same comment; comment again to approve"
         case "$(event comment.author_association)" in
           OWNER|MEMBER|COLLABORATOR) ;;
           *) skip "the commenter is not a repository owner, member or collaborator" ;;
         esac
         number="$(event issue.number)"
         [ -n "$(event issue.pull_request.url)" ] || skip "the comment is not on a pull request"
-        head="$(gh pr view "$number" --repo "$REPOSITORY" --json headRefName,isCrossRepository,state --jq '[.headRefName, .isCrossRepository, .state] | @tsv')"
-        [ "$head" = "$(printf '%s\tfalse\tOPEN' "$branch")" ] || skip "the pull request is not the open $branch branch of this repository"
+        IFS=$'\t' read -r name cross state oid count < <(gh pr view "$number" --repo "$REPOSITORY" --json headRefName,isCrossRepository,state,headRefOid,commits --jq '[.headRefName, .isCrossRepository, .state, .headRefOid, (.commits | length)] | @tsv')
+        [ "$name:$cross:$state" = "$branch:false:OPEN" ] || skip "the pull request is not the open $branch branch of this repository"
+        parents="$(gh api "repos/$REPOSITORY/commits/$oid" --jq '[.parents[].sha] | join(" ")')"
+        [ "$count" = "1" ] && [ "$parents" = "$(git rev-parse HEAD)" ] || skip "the pull request was built from an older default-branch commit; run prepare again"
         args=(--source "$SOURCE" --body "$work/body.md" --approve-comment "$work/comment.txt"
           --approver "$(event comment.user.login)" --approval-url "$(event comment.html_url)"
           --output-dir "$work/results")

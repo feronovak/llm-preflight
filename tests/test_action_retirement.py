@@ -62,6 +62,7 @@ cli.save_result = lambda result, out: out / "saved.json"
 GH_SHIM = """#!{python}
 import os
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -104,8 +105,19 @@ elif command == ["pr", "view"]:
     if option("--json") == "isDraft":
         print(get("draft", "true"))
     else:
-        print(get("head", "{branch}") + "\\t" + get("cross", "false") + "\\t"
-              + get("pr_state", "OPEN"))
+        git = ["git", "--git-dir", os.environ["GH_REMOTE"]]
+        head = get("head", "{branch}")
+        oid = subprocess.run(git + ["rev-parse", "{branch}"], capture_output=True,
+                             text=True, check=True).stdout.strip()
+        count = subprocess.run(git + ["rev-list", "--count", "main.." + "{branch}"],
+                               capture_output=True, text=True, check=True).stdout.strip()
+        print("\\t".join([head, get("cross", "false"), get("pr_state", "OPEN"), oid, count]))
+elif command[0] == "api":
+    sha = args[1].rsplit("/", 1)[1]
+    line = subprocess.run(["git", "--git-dir", os.environ["GH_REMOTE"], "rev-list",
+                           "--parents", "-n1", sha], capture_output=True, text=True,
+                          check=True).stdout.split()
+    print(" ".join(line[1:]))
 else:
     sys.exit("unexpected gh call: " + " ".join(args))
 """
@@ -183,6 +195,7 @@ class Sandbox:
             **base,
             "PATH": f"{self.bin}:{os.environ['PATH']}",
             "GH_STATE": str(self.gh_state),
+            "GH_REMOTE": str(self.remote),
             "CALLS_FILE": str(self.calls),
             "GITHUB_STEP_SUMMARY": str(self.root / "summary.md"),
             "RUNNER_TEMP": str(self.root),
@@ -214,6 +227,7 @@ class Sandbox:
         pull_request=True,
         smoke="pass",
         env_file="",
+        attempt="1",
     ):
         event = {
             "action": action,
@@ -232,12 +246,25 @@ class Sandbox:
         return subprocess.run(
             ["bash", "-e", "-c", _script(APPROVE_STEP)],
             cwd=checkout,
-            env=self.env(EVENT_PATH=str(path), SMOKE_STATE=smoke, ENV_FILE=env_file),
+            env=self.env(
+                EVENT_PATH=str(path),
+                SMOKE_STATE=smoke,
+                ENV_FILE=env_file,
+                GITHUB_RUN_ATTEMPT=attempt,
+            ),
             capture_output=True,
             text=True,
             timeout=120,
             check=False,
         )
+
+    def push_to_main(self, name, text):
+        """A later commit on the default branch, as a merged change would be."""
+        target = self.checkout()
+        (target / name).write_text(text)
+        self.git("add", "-A", cwd=target)
+        self.git("commit", "-m", f"add {name}", cwd=target)
+        self.git("push", "origin", "main", cwd=target)
 
     def pr(self, name):
         path = self.gh_state / name
@@ -390,6 +417,7 @@ def test_malformed_approval_from_a_member_runs_nothing(prepared):
 
 def test_open_pr_is_updated_not_duplicated(prepared):
     (prepared.gh_state / "draft").write_text("false")  # it was marked ready before
+    prepared.push_to_main("late.py", 'MODEL = "gpt-4o"\n')
 
     result = prepared.prepare(prepared.checkout())
 
@@ -399,6 +427,7 @@ def test_open_pr_is_updated_not_duplicated(prepared):
     assert sum(line.startswith("pr edit 1") for line in log) == 1
     assert any(line.startswith("pr ready 1") and "--undo" in line for line in log)
     assert prepared.pr("draft") == "true"
+    assert "gpt-5.6-luna" in prepared.remote_file(BRANCH, "late.py")
     commits = subprocess.run(
         [
             "git",
@@ -413,6 +442,96 @@ def test_open_pr_is_updated_not_duplicated(prepared):
         check=True,
     ).stdout.strip()
     assert commits == "1"
+
+
+def test_unchanged_prepare_keeps_the_passed_verdict_and_ready_state(prepared):
+    approved = prepared.approve(prepared.checkout(), prepared.approval_line())
+    assert approved.returncode == 0, approved.stderr
+    body = prepared.pr("body")
+    branch = prepared.remote_file(BRANCH, "app.py")
+    before = len(prepared.gh_log())
+    sha = subprocess.run(
+        ["git", "--git-dir", str(prepared.remote), "rev-parse", BRANCH],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+
+    result = prepared.prepare(prepared.checkout())
+
+    assert result.returncode == 0, result.stderr
+    assert prepared.pr("draft") == "false"
+    assert prepared.pr("body") == body
+    assert "**Verdict: pass**" in body
+    assert prepared.remote_file(BRANCH, "app.py") == branch
+    assert [
+        line
+        for line in prepared.gh_log()[before:]
+        if line.startswith(("pr edit", "pr ready", "pr create"))
+    ] == []
+    assert (
+        subprocess.run(
+            ["git", "--git-dir", str(prepared.remote), "rev-parse", BRANCH],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout
+        == sha
+    )
+
+
+def test_unchanged_branch_without_an_open_pr_opens_one(prepared):
+    (prepared.gh_state / "number").unlink()
+
+    result = prepared.prepare(prepared.checkout())
+
+    assert result.returncode == 0, result.stderr
+    assert sum(line.startswith("pr create") for line in prepared.gh_log()) == 2
+    assert prepared.pr("number") == "1"
+
+
+def test_approval_is_skipped_when_the_pr_was_built_from_an_older_main(prepared):
+    prepared.push_to_main("late.py", 'MODEL = "gpt-4o"\n')
+
+    result = prepared.approve(prepared.checkout(), prepared.approval_line())
+
+    assert result.returncode == 0, result.stderr
+    assert prepared.provider_requests() == 0
+    assert prepared.pr("draft") == "true"
+    summary = (prepared.root / "summary.md").read_text()
+    assert "built from an older default-branch commit; run prepare again" in summary
+
+
+def test_approval_is_skipped_when_the_pr_has_more_than_one_commit(prepared):
+    work = prepared.root / "bot"
+    prepared.git(
+        "clone", "--branch", BRANCH, str(prepared.remote), str(work), cwd=prepared.root
+    )
+    (work / "extra.txt").write_text("hand edit\n")
+    prepared.git("add", "-A", cwd=work)
+    prepared.git("commit", "-m", "hand edit", cwd=work)
+    prepared.git("push", "origin", BRANCH, cwd=work)
+
+    result = prepared.approve(prepared.checkout(), prepared.approval_line())
+
+    assert result.returncode == 0, result.stderr
+    assert prepared.provider_requests() == 0
+    assert prepared.pr("draft") == "true"
+
+
+def test_rerun_of_the_approval_job_does_not_spend_again(prepared):
+    line = prepared.approval_line()
+    first = prepared.approve(prepared.checkout(), line)
+    assert first.returncode == 0, first.stderr
+    assert prepared.provider_requests() == 1
+    (prepared.gh_state / "draft").write_text("true")
+
+    rerun = prepared.approve(prepared.checkout(), line, attempt="2")
+
+    assert rerun.returncode == 0, rerun.stderr
+    assert prepared.provider_requests() == 1
+    assert prepared.pr("draft") == "true"
+    assert "a re-run does not spend again" in (prepared.root / "summary.md").read_text()
 
 
 def test_nothing_retiring_opens_no_pr(sandbox):
@@ -504,13 +623,25 @@ def test_retirement_mode_rejects_run_paid_attest_sign(tmp_path):
     )
 
 
-def test_retirement_mode_needs_a_package_that_has_the_subcommand(tmp_path):
+@pytest.mark.parametrize(
+    ("shim", "accepted"),
+    [
+        ("exit 2", False),
+        # 2.26.0 has no such subcommand: it prints the main help and exits 0.
+        ('echo "usage: llm-preflight [-h] [--doctor] config"', False),
+        ('echo "usage: llm-preflight retirement-pr [--approve-comment FILE]"', True),
+    ],
+    ids=["fails", "old-cli-prints-main-help", "new-cli"],
+)
+def test_retirement_mode_needs_a_package_that_has_the_subcommand(
+    tmp_path, shim, accepted
+):
     script = _script("Check that the package has retirement-pr")
-    old = tmp_path / "llm-preflight"
-    old.write_text("#!/bin/bash\nexit 2\n")
-    old.chmod(0o755)
+    command = tmp_path / "llm-preflight"
+    command.write_text(f"#!/bin/bash\n{shim}\n")
+    command.chmod(0o755)
 
-    refused = subprocess.run(
+    result = subprocess.run(
         ["bash", "-c", script],
         env={**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}"},
         capture_output=True,
@@ -519,8 +650,9 @@ def test_retirement_mode_needs_a_package_that_has_the_subcommand(tmp_path):
         check=False,
     )
 
-    assert refused.returncode == 1
-    assert "package-version 2.27.0 or later" in refused.stderr
+    assert (result.returncode == 0) is accepted, result.stderr
+    if not accepted:
+        assert "package-version 2.27.0 or later" in result.stderr
 
 
 def test_default_mode_unchanged():

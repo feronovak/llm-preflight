@@ -324,6 +324,11 @@ def test_every_tool_result_validates_against_its_output_schema(tmp_path):
         Path(__file__).parent / "fixtures" / "contract_draft" / "ambiguous_app",
         tmp_path / "draft_ambiguous",
     )
+    (tmp_path / "draft_app" / "schema.json").write_text(
+        '{"type": "object", "properties": {"a": {"type": "string"}}}'
+    )
+    (tmp_path / "draft_app" / "recorded").mkdir()
+    (tmp_path / "draft_app" / "recorded" / "r.json").write_text('{"a": "v"}')
     calls = {
         "audit_source": [
             ({}, False),
@@ -369,6 +374,17 @@ def test_every_tool_result_validates_against_its_output_schema(tmp_path):
         "draft_contract": [
             ({"path": "draft_app"}, False),
             ({"path": "draft_app", "target": "app.py:Address"}, False),
+            ({"path": "draft_app", "target": "schema.json"}, False),
+            (
+                {
+                    "path": "draft_app",
+                    "target": "schema.json",
+                    "responses": "draft_app/recorded",
+                },
+                False,
+            ),
+            ({"path": "draft_app", "responses": "missing"}, True),
+            ({"path": "draft_app", "responses": "../x"}, True),
             ({"path": "draft_ambiguous"}, False),
             ({"path": "draft_app", "target": "missing.py"}, True),
             ({"path": ".."}, True),

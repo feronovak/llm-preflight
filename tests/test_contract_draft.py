@@ -1242,3 +1242,649 @@ def test_flow_does_not_pass_through_other_calls(tmp_path):
     report = build_report(tmp_path)
 
     assert report["consumer"]["value"] == "raw_json"
+
+
+# --- JSON Schema file target and --responses ---------------------------------
+
+SCHEMA_FILE = """\
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Ticket",
+  "type": "object",
+  "required": ["product", "priority"],
+  "additionalProperties": false,
+  "properties": {
+    "product": {"type": "string", "description": "what broke"},
+    "priority": {"type": "string", "enum": ["low", "high"]},
+    "score": {"type": "number", "minimum": 0, "maximum": 1},
+    "tags": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 4}
+  }
+}
+"""
+
+
+def _schema_app(tmp_path, text=SCHEMA_FILE, name="schema.json"):
+    tmp_path.mkdir(parents=True, exist_ok=True)
+    (tmp_path / name).write_text(text, encoding="utf-8")
+    return tmp_path
+
+
+def _skipped(report):
+    return {
+        (item["construct"], item["source"].rpartition(":")[2])
+        for item in report["not_inferred"]
+    }
+
+
+def test_json_schema_file_target_maps_the_subset_with_sources(tmp_path):
+    report = build_report(_schema_app(tmp_path), "schema.json")
+
+    assert report["ok"] is True
+    assert report["target"] == {
+        "file": "schema.json",
+        "line": 1,
+        "name": "Ticket",
+        "kind": "json_schema",
+        "selected_by": "target",
+    }
+    assert _schema(report) == {
+        "type": "object",
+        "properties": {
+            "product": {"type": "string"},
+            "priority": {"type": "string", "enum": ["low", "high"]},
+            "score": {"type": "number", "minimum": 0, "maximum": 1},
+            "tags": {
+                "type": "array",
+                "items": {"type": "string"},
+                "minItems": 1,
+                "maxItems": 4,
+            },
+        },
+        "required": ["product", "priority"],
+        "additionalProperties": False,
+    }
+    assert report["not_inferred"] == []
+    rules = _rules(report)
+    assert rules["$.product"]["source"] == "schema.json:8"
+    assert rules["$.priority"]["status"] == "inferred"
+    assert rules["$.tags[]"]["source"] == "schema.json:11"
+    assert rules["$"]["source"] == "schema.json:1"
+    for rule in report["rules"]:
+        assert rule["source"].startswith("schema.json:"), rule
+    assert report["fixtures"][0]["origin"] == "synthesized"
+
+
+def test_schema_draft_passes_contract_check(tmp_path):
+    report = build_report(_schema_app(tmp_path), "schema.json")
+    path = tmp_path / "draft.json"
+    path.write_text(json.dumps(report["config"]))
+
+    assert check_contract(load_config(path))["ok"] is True
+
+
+def test_unsupported_keywords_are_reported_with_file_and_line(tmp_path):
+    text = """\
+{
+  "type": "object",
+  "required": ["a"],
+  "patternProperties": {"^x": {"type": "string"}},
+  "properties": {
+    "a": {"type": "string", "pattern": "^a", "minLength": 2, "format": "email"},
+    "b": {"const": "fixed"},
+    "c": {"oneOf": [{"type": "string"}, {"type": "integer"}]},
+    "d": {"$ref": "#/$defs/d"},
+    "e": {"type": "integer", "exclusiveMinimum": 0, "multipleOf": 2},
+    "f": {"type": "array", "items": {"type": "string"}, "uniqueItems": true},
+    "g": {"type": "string", "x-vendor": 1}
+  },
+  "allOf": [{"required": ["b"]}],
+  "if": {"properties": {}},
+  "$defs": {"d": {"type": "string"}}
+}
+"""
+    report = build_report(_schema_app(tmp_path, text), "schema.json")
+
+    assert report["ok"] is True
+    assert _skipped(report) >= {
+        ("patternProperties", "4"),
+        ("pattern", "6"),
+        ("minLength", "6"),
+        ("format", "6"),
+        ("const", "7"),
+        ("oneOf", "8"),
+        ("$ref", "9"),
+        ("exclusiveMinimum", "10"),
+        ("multipleOf", "10"),
+        ("uniqueItems", "11"),
+        ("x-vendor", "12"),
+        ("allOf", "14"),
+        ("if", "15"),
+    }
+    assert "$defs" not in {item["construct"] for item in report["not_inferred"]}
+    assert _schema(report)["properties"].keys() == {"a", "e", "f", "g"}
+    assert _schema(report)["required"] == ["a"]
+    assert _rules(report)["$.a"]["status"] == "partial"
+    assert "pattern" in _rules(report)["$.a"]["note"]
+
+
+def test_annotation_keywords_are_not_reported(tmp_path):
+    text = """\
+{"$schema": "x", "$id": "y", "$comment": "c", "title": "T", "description": "d",
+ "type": "object", "examples": [{}], "deprecated": false,
+ "properties": {"a": {"type": "string", "default": "z", "readOnly": true,
+                      "writeOnly": false, "examples": ["q"]}},
+ "definitions": {"unused": {"type": "string"}}}
+"""
+    report = build_report(_schema_app(tmp_path, text), "schema.json")
+
+    assert report["ok"] is True
+    assert report["not_inferred"] == []
+    assert _schema(report)["properties"] == {"a": {"type": "string"}}
+
+
+@pytest.mark.parametrize(
+    "prop",
+    [
+        '{"type": "null"}',
+        '{"type": ["string", "null"]}',
+        '{"anyOf": [{"type": "string"}, {"type": "null"}]}',
+        '{"properties": {"x": {"type": "string"}}}',
+        "true",
+        '{"type": "any"}',
+    ],
+)
+def test_null_unions_and_untyped_nodes_leave_the_property_out(tmp_path, prop):
+    text = (
+        '{"type": "object", "required": ["n", "k"], "properties": '
+        '{"k": {"type": "string"}, "n": ' + prop + "}}"
+    )
+    report = build_report(_schema_app(tmp_path, text), "schema.json")
+
+    assert report["ok"] is True
+    assert _schema(report)["properties"] == {"k": {"type": "string"}}
+    assert _schema(report)["required"] == ["n", "k"]
+    assert report["not_inferred"]
+    assert _rules(report)["$"]["status"] == "partial"
+    assert "$.n" not in _rules(report)
+
+
+def test_additional_properties_false_is_dropped_when_a_property_is_not_written(
+    tmp_path,
+):
+    text = (
+        '{"type": "object", "additionalProperties": false, "properties": '
+        '{"a": {"type": "string"}, "b": {"$ref": "#/x"}}}'
+    )
+    report = build_report(_schema_app(tmp_path, text), "schema.json")
+
+    assert report["ok"] is True
+    assert "additionalProperties" not in _schema(report)
+    assert ("additionalProperties", "1") in _skipped(report)
+    assert any("extra keys" in item["reason"] for item in report["not_inferred"])
+
+
+def test_additional_properties_false_is_dropped_when_a_required_key_has_no_property(
+    tmp_path,
+):
+    text = (
+        '{"type": "object", "required": ["a", "ghost"], "additionalProperties": '
+        'false, "properties": {"a": {"type": "string"}}}'
+    )
+    report = build_report(_schema_app(tmp_path, text), "schema.json")
+
+    assert report["ok"] is True
+    assert "additionalProperties" not in _schema(report)
+    assert _schema(report)["required"] == ["a", "ghost"]
+
+
+@pytest.mark.parametrize(
+    ("value", "kept"), [("true", True), ('{"type": "string"}', False), ("1", False)]
+)
+def test_additional_properties_other_forms(tmp_path, value, kept):
+    text = (
+        '{"type": "object", "properties": {"a": {"type": "string"}}, '
+        f'"additionalProperties": {value}}}'
+    )
+    report = build_report(_schema_app(tmp_path, text), "schema.json")
+
+    assert "additionalProperties" not in _schema(report)
+    assert bool(report["not_inferred"]) is (not kept)
+
+
+def test_integer_is_partial_because_the_validator_rejects_1_0(tmp_path):
+    text = '{"type": "object", "properties": {"n": {"type": "integer"}}}'
+    root = _schema_app(tmp_path / "app", text)
+    responses = tmp_path / "recorded"
+    responses.mkdir()
+    (responses / "a.json").write_text('{"n": 1}')
+    (responses / "b.json").write_text('{"n": 1.0}')
+
+    report = build_report(root, "schema.json", responses)
+
+    assert _rules(report)["$.n"]["status"] == "partial"
+    assert "1.0" in _rules(report)["$.n"]["note"]
+    assert [c["source"] for c in report["conflicts"]] == ["b.json:1"]
+
+
+@pytest.mark.parametrize(
+    ("node", "expected"),
+    [
+        ('{"enum": ["a", "b"]}', {"type": "string", "enum": ["a", "b"]}),
+        ('{"enum": [1, 2]}', {"type": "integer", "enum": [1, 2]}),
+        ('{"type": "number", "enum": [1, 2.5]}', {"type": "number", "enum": [1, 2.5]}),
+        ('{"enum": ["a", 1]}', None),
+        ('{"enum": ["a", null]}', None),
+        ('{"type": "string", "enum": ["a", null]}', None),
+        ('{"enum": []}', None),
+        ('{"enum": "a"}', None),
+        ('{"enum": [true]}', None),
+    ],
+)
+def test_enum_is_mapped_only_when_the_validator_can_enforce_it(
+    tmp_path, node, expected
+):
+    text = (
+        '{"type": "object", "properties": {"k": {"type": "string"}, "e": ' + node + "}}"
+    )
+    report = build_report(_schema_app(tmp_path, text), "schema.json")
+
+    assert report["ok"] is True
+    assert _schema(report)["properties"].get("e") == expected
+    assert bool(report["not_inferred"]) is (expected is None)
+
+
+@pytest.mark.parametrize(
+    "node",
+    [
+        '{"type": "string", "minimum": 1}',
+        '{"type": "integer", "items": {"type": "string"}}',
+        '{"type": "string", "required": ["a"]}',
+        '{"type": "array", "maximum": 3}',
+        '{"type": "boolean", "properties": {}}',
+    ],
+)
+def test_keyword_that_does_not_apply_to_the_type_is_reported(tmp_path, node):
+    text = (
+        '{"type": "object", "properties": {"k": {"type": "string"}, "x": ' + node + "}}"
+    )
+    report = build_report(_schema_app(tmp_path, text), "schema.json")
+
+    assert report["ok"] is True
+    assert any("does not apply" in i["reason"] for i in report["not_inferred"])
+    contract_draft.validate_output_schema(_schema(report), "schema")
+
+
+@pytest.mark.parametrize(
+    "node",
+    [
+        '{"type": "array", "minItems": 3, "maxItems": 1}',
+        '{"type": "integer", "minimum": 5, "maximum": 1}',
+        '{"type": "array", "minItems": -1}',
+        '{"type": "array", "minItems": 1.5}',
+        '{"type": "array", "minItems": true}',
+        '{"type": "number", "minimum": "1"}',
+        '{"type": "number", "maximum": true}',
+        '{"type": "array", "items": [{"type": "string"}]}',
+        '{"type": "array", "items": false}',
+        '{"type": "object", "required": ["a", "a"]}',
+        '{"type": "object", "required": "a"}',
+        '{"type": "object", "required": [""]}',
+        '{"type": "object", "properties": []}',
+    ],
+)
+def test_malformed_or_contradictory_constraints_never_break_the_draft(tmp_path, node):
+    text = (
+        '{"type": "object", "properties": {"k": {"type": "string"}, "x": ' + node + "}}"
+    )
+    report = build_report(_schema_app(tmp_path, text), "schema.json")
+
+    assert report["ok"] is True, report["todo"]
+    assert report["not_inferred"]
+    contract_draft.validate_output_schema(_schema(report), "schema")
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["[]", "true", '{"$ref": "#/x"}', '{"type": "object"}', '{"type": "string"}'],
+)
+def test_non_object_or_unusable_schema_files_are_not_ok(tmp_path, text):
+    report = build_report(_schema_app(tmp_path, text), "schema.json")
+
+    assert report["ok"] is False
+    assert report["config"] is None
+    assert report["todo"]
+
+
+def test_array_root_and_scalar_enum_root(tmp_path):
+    array = build_report(
+        _schema_app(
+            tmp_path / "a",
+            '{"type": "array", "items": {"type": "object", "required": ["a"], '
+            '"properties": {"a": {"type": "string"}}}}',
+        ),
+        "schema.json",
+    )
+    scalar = build_report(
+        _schema_app(tmp_path / "b", '{"enum": ["yes", "no"]}'), "schema.json"
+    )
+
+    assert array["ok"] is True
+    assert _schema(array)["type"] == "array"
+    assert scalar["ok"] is True
+    assert _schema(scalar) == {"type": "string", "enum": ["yes", "no"]}
+    assert [f["name"] for f in scalar["fixtures"] if f["expect"] == "fail"]
+
+
+def test_schema_target_takes_the_file_only(tmp_path):
+    root = _schema_app(tmp_path)
+
+    with pytest.raises(ValueError, match="no :NAME"):
+        build_report(root, "schema.json:Ticket")
+
+
+def test_schema_file_is_not_used_as_its_own_fixture(tmp_path):
+    root = _schema_app(tmp_path, name="sample_schema.json")
+
+    report = build_report(root, "sample_schema.json")
+
+    assert [f["origin"] for f in report["fixtures"] if f["expect"] == "pass"] == [
+        "synthesized"
+    ]
+    assert report["conflicts"] == []
+
+
+def test_schema_line_numbers_survive_crlf_unicode_and_duplicate_keys(tmp_path):
+    text = (
+        '{\r\n  "type": "object",\r\n  "properties": {\r\n'
+        '    "naïve": {"type": "string", "pattern": "é"},\r\n'
+        '    "x": {"type": "string", "pattern": "a", "pattern": "b"}\r\n  }\r\n}\r\n'
+    )
+    (tmp_path / "schema.json").write_bytes(text.encode("utf-8"))
+
+    report = build_report(tmp_path, "schema.json")
+
+    assert [i["source"] for i in report["not_inferred"]] == [
+        "schema.json:4",
+        "schema.json:5",
+    ]
+    assert "$.naïve" in _rules(report)
+
+
+def test_deeply_nested_schema_stops_at_a_depth_cap_instead_of_crashing(tmp_path):
+    text = '{"type": "array", "items": ' * 500 + '{"type": "string"}' + "}" * 500
+    report = build_report(_schema_app(tmp_path, text), "schema.json")
+
+    assert any("nested too deeply" in i["reason"] for i in report["not_inferred"])
+
+
+def test_schema_target_is_found_through_a_single_file_path(tmp_path):
+    root = _schema_app(tmp_path)
+
+    report = build_report(root / "schema.json", "schema.json")
+
+    assert report["ok"] is True
+
+
+# --- responses ---------------------------------------------------------------
+
+
+def _responses(tmp_path, files):
+    folder = tmp_path / "recorded"
+    folder.mkdir(parents=True, exist_ok=True)
+    for name, text in files.items():
+        target = folder / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(text if isinstance(text, bytes) else text.encode())
+    return folder
+
+
+GOOD = '{"product": "kettle", "priority": "high"}'
+
+
+def test_responses_become_pass_fixtures_with_origin_responses(tmp_path):
+    root = _schema_app(tmp_path / "app")
+    folder = _responses(tmp_path, {"one.json": GOOD, "sub/two.txt": GOOD})
+
+    report = build_report(root, "schema.json", folder)
+
+    passes = [f for f in report["fixtures"] if f["expect"] == "pass"]
+    assert [(f["origin"], f["source"]) for f in passes] == [
+        ("responses", "one.json:1"),
+        ("responses", "sub/two.txt:1"),
+    ]
+    fixtures = report["config"]["prompts"][0]["validation_fixtures"]
+    assert fixtures[0] == {
+        "name": "responses:one.json",
+        "response": GOOD,
+        "expect": "pass",
+    }
+    assert report["config"]["models"][0]["response"] == GOOD
+    assert report["conflicts"] == []
+    assert check_contract(report["config"])["ok"] is True
+
+
+def test_a_response_that_fails_the_schema_is_a_conflict_not_a_fixture(tmp_path):
+    root = _schema_app(tmp_path / "app")
+    folder = _responses(
+        tmp_path,
+        {"ok.json": GOOD, "bad.json": '{"product": "x", "priority": "urgent"}'},
+    )
+
+    report = build_report(root, "schema.json", folder)
+
+    assert report["conflicts"] == [
+        {"source": "bad.json:1", "reason": "fails the inferred schema"}
+    ]
+    names = [f["name"] for f in report["config"]["prompts"][0]["validation_fixtures"]]
+    assert "responses:bad.json" not in names
+
+
+def test_jsonl_responses_are_one_fixture_per_line(tmp_path):
+    root = _schema_app(tmp_path / "app")
+    lines = GOOD + "\n\n" + '{"product": 1}' + "\n" + GOOD.replace("kettle", "lamp")
+    file = _responses(tmp_path, {"run.jsonl": lines}) / "run.jsonl"
+
+    report = build_report(root, "schema.json", file)
+
+    assert [f["source"] for f in report["fixtures"] if f["origin"] == "responses"] == [
+        "run.jsonl:1",
+        "run.jsonl:4",
+    ]
+    assert [c["source"] for c in report["conflicts"]] == ["run.jsonl:3"]
+    names = [f["name"] for f in report["config"]["prompts"][0]["validation_fixtures"]]
+    assert len(names) == len(set(names))
+
+
+def test_responses_for_a_python_model(tmp_path):
+    shutil.copytree(FIXTURES / "pydantic_app", tmp_path / "app")
+    base = build_report(tmp_path / "app")
+    sample = next(
+        f
+        for f in base["config"]["prompts"][0]["validation_fixtures"]
+        if f["expect"] == "pass"
+    )["response"]
+    folder = _responses(tmp_path, {"r.json": sample})
+
+    report = build_report(tmp_path / "app", None, folder)
+
+    assert report["ok"] is True
+    assert report["fixtures"][0]["origin"] == "responses"
+
+
+_TOLERANT_APP = """
+import json
+from pydantic import BaseModel
+
+class Verdict(BaseModel):
+    label: str
+
+def read(text, client):
+    client.create(response_format=Verdict)
+    return json.loads(text.removeprefix("```json").removesuffix("```"))
+"""
+
+
+def test_fenced_recorded_response_passes_only_a_fence_tolerant_consumer(tmp_path):
+    folder = _responses(tmp_path, {"f.txt": '```json\n{"label": "a"}\n```'})
+    tolerant = tmp_path / "tolerant"
+    tolerant.mkdir()
+    (tolerant / "app.py").write_text(_TOLERANT_APP)
+    strict = tmp_path / "strict"
+    strict.mkdir()
+    (strict / "app.py").write_text(
+        _TOLERANT_APP.replace(
+            'text.removeprefix("```json").removesuffix("```")', "text"
+        )
+    )
+
+    accepted = build_report(tolerant, None, folder)
+    refused = build_report(strict, None, folder)
+
+    assert accepted["conflicts"] == []
+    assert accepted["fixtures"][0]["origin"] == "responses"
+    assert [c["source"] for c in refused["conflicts"]] == ["f.txt:1"]
+
+
+def test_fenced_only_responses_still_get_break_fixtures(tmp_path):
+    root = tmp_path / "app"
+    root.mkdir()
+    (root / "app.py").write_text(_TOLERANT_APP)
+    folder = _responses(tmp_path, {"f.txt": '```json\n{"label": "a"}\n```'})
+
+    report = build_report(root, None, folder)
+
+    assert report["ok"] is True
+    assert "missing required key label" in [f["name"] for f in report["fixtures"]]
+    assert check_contract(report["config"])["ok"] is True
+
+
+def test_responses_that_look_like_secrets_or_are_unreadable_are_skipped(tmp_path):
+    root = _schema_app(tmp_path / "app")
+    secret = '{"product": "sk-ant-api03-' + "a" * 40 + '", "priority": "low"}'
+    folder = _responses(
+        tmp_path,
+        {
+            "ok.json": GOOD,
+            "secret.json": secret,
+            "latin.json": b"\xff\xfe",
+            "empty.txt": "  \n",
+            ".hidden.json": GOOD,
+        },
+    )
+
+    report = build_report(root, "schema.json", folder)
+
+    skipped = {item["path"]: item["reason"] for item in report["files"]["skipped"]}
+    assert skipped["secret.json:1"] == "looks like it holds a secret"
+    assert skipped["latin.json"] == "not valid UTF-8"
+    assert skipped["empty.txt"] == "empty"
+    assert ".hidden.json" not in skipped
+    assert "sk-ant" not in json.dumps(report)
+    assert [f["source"] for f in report["fixtures"] if f["origin"] == "responses"] == [
+        "ok.json:1"
+    ]
+
+
+def test_response_files_over_the_cap_are_skipped(tmp_path, monkeypatch):
+    monkeypatch.setattr(contract_draft, "MAX_FILE_BYTES", 100)
+    small = '{"type": "object", "properties": {"product": {"type": "string"}}}'
+    root = _schema_app(tmp_path / "app", small)
+    folder = _responses(tmp_path, {"a.json": GOOD, "b.json": GOOD + " " * 100})
+
+    report = build_report(root, "schema.json", folder)
+
+    assert [f["source"] for f in report["fixtures"] if f["origin"] == "responses"] == [
+        "a.json:1"
+    ]
+    skipped = report["files"]["skipped"]
+    assert {"path": "b.json", "reason": "larger than the 1 MiB file cap"} in skipped
+
+
+@pytest.mark.parametrize(("count", "noted"), [(3, False), (4, True)])
+def test_response_count_is_capped(tmp_path, monkeypatch, count, noted):
+    monkeypatch.setattr(contract_draft, "MAX_RESPONSES", 3)
+    root = _schema_app(tmp_path / "app")
+    folder = _responses(tmp_path, {f"r{i}.json": GOOD for i in range(count)})
+
+    report = build_report(root, "schema.json", folder)
+
+    kept = [f for f in report["fixtures"] if f["origin"] == "responses"]
+    assert len(kept) == 3
+    reasons = [s["reason"] for s in report["files"]["skipped"]]
+    assert any("more than 3 responses" in reason for reason in reasons) is noted
+
+
+def test_symlinked_response_files_are_not_read(tmp_path):
+    root = _schema_app(tmp_path / "app")
+    outside = tmp_path / "outside.json"
+    outside.write_text(GOOD)
+    folder = _responses(tmp_path, {"ok.json": GOOD})
+    (folder / "link.json").symlink_to(outside)
+
+    report = build_report(root, "schema.json", folder)
+
+    assert [f["source"] for f in report["fixtures"] if f["origin"] == "responses"] == [
+        "ok.json:1"
+    ]
+    assert {"path": "link.json", "reason": "is a symlink"} in report["files"]["skipped"]
+
+
+def test_missing_responses_path_is_an_error(tmp_path):
+    with pytest.raises(ValueError, match="responses path does not exist"):
+        build_report(_schema_app(tmp_path), "schema.json", tmp_path / "nope")
+
+
+def test_empty_responses_folder_keeps_the_synthesized_fixture(tmp_path):
+    folder = _responses(tmp_path, {})
+
+    report = build_report(_schema_app(tmp_path / "app"), "schema.json", folder)
+
+    assert [f["origin"] for f in report["fixtures"] if f["expect"] == "pass"] == [
+        "synthesized"
+    ]
+
+
+def test_enum_of_objects_does_not_break_the_mutations(tmp_path):
+    text = (
+        '{"type": "object", "required": ["k"], "properties": {"k": '
+        '{"type": "object", "enum": [{"a": 1}, {"b": 2}]}}}'
+    )
+    report = build_report(_schema_app(tmp_path, text), "schema.json")
+
+    assert report["ok"] is True
+    assert not any("wrong label" in f["name"] for f in report["fixtures"])
+
+
+@pytest.mark.parametrize(
+    "bounds",
+    ['"minimum": 1.5', '"maximum": -2.5', '"minimum": 0.5, "maximum": 3.5'],
+)
+def test_integer_with_fractional_bounds_gets_an_integer_fixture(tmp_path, bounds):
+    text = (
+        '{"type": "object", "required": ["n"], "properties": '
+        '{"n": {"type": "integer", ' + bounds + "}}}"
+    )
+    report = build_report(_schema_app(tmp_path, text), "schema.json")
+
+    assert report["ok"] is True, report["todo"]
+
+
+def test_schema_and_responses_report_is_deterministic(tmp_path):
+    root = _schema_app(tmp_path / "app")
+    folder = _responses(tmp_path, {"a.json": GOOD, "b.json": GOOD})
+
+    first = json.dumps(build_report(root, "schema.json", folder))
+    second = json.dumps(build_report(root, "schema.json", folder))
+
+    assert first == second
+
+
+def test_next_commands_keep_the_responses_option():
+    report = {"ok": True, "written": None}
+
+    assert contract_draft.next_commands(report, "app", "schema.json", "recorded") == [
+        (
+            "llm-preflight draft-contract app --target schema.json "
+            "--responses recorded --output benchmark.json"
+        )
+    ]

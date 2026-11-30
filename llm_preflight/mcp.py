@@ -180,7 +180,7 @@ def _arguments(name: str, arguments: Any) -> dict[str, Any]:
         "validate_config": {"config"},
         "dry_run_plan": {"config"},
         "migrate_plan": {"config"},
-        "draft_contract": {"path", "target"},
+        "draft_contract": {"path", "target", "responses"},
         "run_preflight": {"config", "env_file", "confirm_paid_run"},
         "diff_baseline": {"baseline", "current"},
         "verify": {"record", "max_age_days"},
@@ -216,6 +216,7 @@ def _arguments(name: str, arguments: Any) -> dict[str, Any]:
         in {
             "path",
             "target",
+            "responses",
             "config",
             "env_file",
             "baseline",
@@ -1010,11 +1011,13 @@ def _tools() -> list[dict[str, Any]]:
             "name": "draft_contract",
             "description": (
                 "Read the Python models under a workspace path (Pydantic, "
-                "dataclass, TypedDict, Enum, Literal) and return a draft output "
-                "contract: the config inline, every rule with its source "
-                "file:line, and what could not be inferred. The code is read, "
-                "never imported or run. Writes no file and makes no provider "
-                "request; save the config yourself and have a person review it."
+                "dataclass, TypedDict, Enum, Literal) or a JSON Schema file "
+                "and return a draft output contract: the config inline, every "
+                "rule with its source file:line, and what could not be "
+                "inferred. Recorded responses can be added as pass fixtures. "
+                "The code is read, never imported or run. Writes no file and "
+                "makes no provider request; save the config yourself and have "
+                "a person review it."
             ),
             "inputSchema": {
                 "type": "object",
@@ -1023,7 +1026,11 @@ def _tools() -> list[dict[str, Any]]:
                     "target": {
                         "type": "string",
                         "minLength": 1,
-                        "description": "FILE or FILE:NAME relative to path; needed when the call sites name none or several models.",
+                        "description": "FILE or FILE:NAME relative to path, or a JSON Schema file relative to path; needed when the call sites name none or several models.",
+                    },
+                    "responses": {
+                        **path_schema,
+                        "description": "Workspace-relative file or folder of recorded model responses, used as pass fixtures (.jsonl is one response per line).",
                     },
                 },
                 "required": ["path"],
@@ -1100,8 +1107,11 @@ def _call(
             summary=migrate.format_report(report).splitlines()[0],
         )
     if name == "draft_contract":
+        responses = arguments.get("responses")
         report = contract_draft.build_report(
-            _path(arguments["path"], workspace), arguments.get("target")
+            _path(arguments["path"], workspace),
+            arguments.get("target"),
+            _path(responses, workspace) if responses is not None else None,
         )
         report["next_commands"] = []
         return _tool_result(

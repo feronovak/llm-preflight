@@ -73,6 +73,66 @@ mentioned in a prompt, a fence strip on another variable, a `startswith` check,
 and fence handling inside a helper function are not counted. With no parser call
 in the function, `consumer` is left out.
 
+## From a JSON Schema file
+
+If the contract already lives in a JSON Schema file, name it with `--target`,
+relative to `PATH`:
+
+```bash
+llm-preflight draft-contract . --target schemas/ticket.json
+```
+
+The file is read as data: nothing is fetched, and `$ref` is not followed. A
+schema file has no call site, so no `consumer` is declared. The target takes
+the file only, with no `:NAME`.
+
+| JSON Schema | Draft rule |
+|---|---|
+| `type` `object`, `array`, `string`, `number`, `integer`, `boolean` | the same type |
+| `properties`, `required`, `items`, `minItems`, `maxItems` | the same keyword |
+| `minimum`, `maximum` | the same keyword, on a number or integer |
+| `enum` | `enum`; with no `type`, strings give `string` and whole numbers `integer` |
+| `additionalProperties: false` | the same, only when every property and required key was written |
+
+Every other keyword is listed under `not_inferred` with its `file:line` and is
+never written: `pattern`, `minLength`, `format`, `const`, `oneOf`, `anyOf`,
+`allOf`, `not`, `if`, `$ref`, `exclusiveMinimum`, `multipleOf`, `uniqueItems`,
+`patternProperties`, an `additionalProperties` schema, a fixed-length `items`
+list, and any keyword the command does not know. A type the subset cannot say
+(`null`, `["string", "null"]`) or a node with no type leaves the property out
+of `properties`; its name stays in `required`, so the key must be present.
+Annotations (`title`, `description`, `default`, `examples`, `$schema`, `$id`,
+`$comment`, `$defs`, `definitions`, `deprecated`, `readOnly`, `writeOnly`)
+carry no constraint and are not listed. A keyword that does not apply to its
+type (`minimum` on a string), a malformed value, and a node the validator
+refuses (`minItems` above `maxItems`) are listed too.
+
+Dropping a constraint only makes the draft weaker. `additionalProperties: false`
+is the one keyword that would tighten, so it is dropped, with a
+`not_inferred` entry, when a property or required key was not written. An
+`integer` rule is `partial`: JSON Schema accepts `1.0`, this validator rejects
+it. A schema nested more than 32 levels deep stops there, with a note.
+
+## Recorded responses
+
+`--responses PATH` adds responses you recorded from the model as pass fixtures:
+
+```bash
+llm-preflight draft-contract . --target schemas/ticket.json --responses recorded/
+```
+
+`PATH` is a file or a folder (read in name order). Each file is one response,
+kept exactly as recorded; a `.jsonl` file is one response per line. At most 20
+responses are read. A response that satisfies the drafted schema, under the
+consumer the draft declares, becomes a pass fixture with `origin: responses`,
+placed before fixtures from your repository. A response that fails it is listed
+under `conflicts` with its `file:line` and is not used: the draft never turns a
+real response into a fail fixture. Symlinks inside a folder, hidden files, files
+over 1 MiB, files that are not UTF-8 or empty, and anything that looks like a
+secret are skipped and listed under `files.skipped`. It works with a Python
+model as well as a schema file. With the MCP tool, `responses` is relative to
+the workspace, not to `path`.
+
 ## How doubt is shown
 
 Every rule in the report has a `source` of `file:line`. That detail stays in
@@ -99,7 +159,7 @@ fingerprint.
 
 ## Fixtures
 
-- Pass fixtures come from JSON files in your repository, only from paths that
+- Pass fixtures come from `--responses` and from JSON files in your repository, only from paths that
   look like fixtures or samples and that share a property name with the model,
   and only when the response satisfies the drafted schema. A file that shares
   property names but fails the schema is reported under `conflicts` and not

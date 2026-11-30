@@ -5866,6 +5866,112 @@ def test_missing_path_and_bad_target_exit_2(monkeypatch, tmp_path, capsys):
     assert "error:" in capsys.readouterr().err
 
 
+_DRAFT_SCHEMA = (
+    '{"title": "Ticket", "type": "object", "required": ["product"], '
+    '"properties": {"product": {"type": "string"}, "note": {"pattern": "x"}}}'
+)
+
+
+def _schema_project(tmp_path):
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / "schema.json").write_text(_DRAFT_SCHEMA)
+    recorded = tmp_path / "recorded"
+    recorded.mkdir()
+    (recorded / "good.json").write_text('{"product": "kettle"}')
+    (recorded / "bad.json").write_text('{"product": 3}')
+    return project, recorded
+
+
+def test_draft_contract_schema_target_and_responses_json_report(
+    monkeypatch, tmp_path, capsys
+):
+    project, recorded = _schema_project(tmp_path)
+
+    _draft(
+        monkeypatch,
+        str(project),
+        "--target",
+        "schema.json",
+        "--responses",
+        str(recorded),
+        "--json",
+    )
+
+    report = json.loads(capsys.readouterr().out)
+    assert report["ok"] is True
+    assert report["target"]["kind"] == "json_schema"
+    assert {i["construct"] for i in report["not_inferred"]} == {"pattern", "$.note"}
+    assert {i["source"] for i in report["not_inferred"]} == {"schema.json:1"}
+    assert [f["origin"] for f in report["fixtures"] if f["expect"] == "pass"] == [
+        "responses"
+    ]
+    assert [c["source"] for c in report["conflicts"]] == ["bad.json:1"]
+    assert report["next_commands"] == [
+        (
+            f"llm-preflight draft-contract {project} --target schema.json "
+            f"--responses {recorded} --output benchmark.json"
+        )
+    ]
+
+
+def test_draft_contract_responses_in_text_output_and_written_config(
+    monkeypatch, tmp_path, capsys
+):
+    project, recorded = _schema_project(tmp_path)
+    output = tmp_path / "draft.json"
+
+    _draft(
+        monkeypatch,
+        str(project),
+        "--target",
+        "schema.json",
+        "--responses",
+        str(recorded),
+        "--output",
+        str(output),
+    )
+
+    out = capsys.readouterr().out
+    assert "Fixture pass: responses:good.json (responses)" in out
+    assert "Conflict: bad.json:1 fails the inferred schema" in out
+    assert "Not inferred: pattern at schema.json:1" in out
+    names = [
+        f["name"]
+        for f in json.loads(output.read_text())["prompts"][0]["validation_fixtures"]
+    ]
+    assert "responses:good.json" in names
+
+
+def test_draft_contract_missing_responses_path_exits_2(monkeypatch, tmp_path, capsys):
+    project, _ = _schema_project(tmp_path)
+
+    with pytest.raises(SystemExit) as exc_info:
+        _draft(
+            monkeypatch,
+            str(project),
+            "--target",
+            "schema.json",
+            "--responses",
+            str(tmp_path / "missing"),
+        )
+
+    assert exc_info.value.code == 2
+    assert "responses path does not exist" in capsys.readouterr().err
+
+
+def test_draft_contract_schema_target_with_a_name_exits_2(
+    monkeypatch, tmp_path, capsys
+):
+    project, _ = _schema_project(tmp_path)
+
+    with pytest.raises(SystemExit) as exc_info:
+        _draft(monkeypatch, str(project), "--target", "schema.json:Ticket")
+
+    assert exc_info.value.code == 2
+    assert "error:" in capsys.readouterr().err
+
+
 def _canary_config(tmp_path):
     config = tmp_path / "benchmark.json"
     config.write_text(

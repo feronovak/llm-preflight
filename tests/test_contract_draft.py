@@ -1078,3 +1078,109 @@ def test_another_compiled_pattern_sub_is_not_fence_stripping(tmp_path):
 
     assert report["consumer"]["value"] == "raw_json"
     assert "fenced payload" in [i["name"] for i in report["fixtures"]]
+
+
+_FENCE_APP = """
+import json
+import re
+from pydantic import BaseModel
+
+TEMPLATE = "Reply with JSON, never in ``` fences"
+FENCE = re.compile(r"```")
+
+class Ticket(BaseModel):
+    title: str
+
+def read(text, other, client):
+    client.create(response_format=Ticket)
+{body}
+"""
+
+
+def _fence_report(tmp_path, body):
+    source = _FENCE_APP.format(body=textwrap.indent(textwrap.dedent(body), "    "))
+    (tmp_path / "app.py").write_text(source)
+    return build_report(tmp_path)
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        'prompt = TEMPLATE.replace("```", "")\nreturn Ticket.model_validate_json(text)',
+        'cleaned = other.strip("`")\nreturn Ticket.model_validate_json(text)',
+        'other = other.removeprefix("```json")\nreturn Ticket.model_validate_json(text)',
+        'x = FENCE.sub("", other)\nreturn Ticket.model_validate_json(text)',
+        'print(re.sub(r"```", "", other))\nreturn Ticket.model_validate_json(text)',
+    ],
+)
+def test_fence_handling_on_something_other_than_the_reply_is_ignored(tmp_path, body):
+    report = _fence_report(tmp_path, body)
+
+    assert report["consumer"]["value"] == "raw_json"
+    assert "fenced payload" in [i["name"] for i in report["fixtures"]]
+
+
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [
+        (
+            (
+                'cleaned = text.strip()\nbody = cleaned.removeprefix("```json")\n'
+                "return Ticket.model_validate_json(body)"
+            ),
+            "fenced_ok",
+        ),
+        (
+            'return Ticket.model_validate_json(re.sub(r"```", "", text))',
+            "fenced_ok",
+        ),
+        (
+            'return Ticket.model_validate_json(FENCE.sub("", text.strip()))',
+            "fenced_ok",
+        ),
+        (
+            (
+                'found = re.search(r"```json(.*?)```", text, re.S)\n'
+                "return json.loads(found.group(1))"
+            ),
+            "first_fenced_block",
+        ),
+    ],
+)
+def test_fence_handling_on_the_reply_or_a_name_derived_from_it_counts(
+    tmp_path, body, expected
+):
+    assert _fence_report(tmp_path, body)["consumer"]["value"] == expected
+
+
+def test_fence_handling_without_a_parser_call_gives_no_consumer(tmp_path):
+    report = _fence_report(tmp_path, 'return text.removeprefix("```")')
+
+    assert report["consumer"] == {"value": None, "source": None}
+
+
+def test_populate_by_name_makes_an_aliased_field_not_inferred(tmp_path):
+    report = _drafted(
+        tmp_path,
+        """
+        class Base(BaseModel):
+            model_config = ConfigDict(populate_by_name=True)
+
+        class M(Base):
+            title: str = Field(alias="Title")
+            plain: str
+
+        class N(BaseModel):
+            model_config = ConfigDict(validate_by_name=True, validate_by_alias=True)
+            title: str = Field(validation_alias="Title")
+            plain: str
+        """,
+        "app.py:M",
+    )
+    other = build_report(tmp_path, "app.py:N")
+
+    for result in (report, other):
+        assert list(_schema(result)["properties"]) == ["plain"]
+        assert [i["construct"] for i in result["not_inferred"]] == [
+            "populate_by_name" if result is report else "validate_by_name"
+        ]

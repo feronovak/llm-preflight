@@ -345,8 +345,52 @@ def _mentions_fence(node: ast.expr) -> bool:
     )
 
 
-def _fence_handling(node: ast.Call, patterns: set[str]) -> str | None:
-    """The consumer a call implies when it strips or looks for a fence."""
+def _names(node: ast.AST) -> set[str]:
+    return {item.id for item in ast.walk(node) if isinstance(item, ast.Name)}
+
+
+def _is_parser_call(node: ast.Call) -> bool:
+    func = node.func
+    if not isinstance(func, ast.Attribute):
+        return False
+    is_json = func.attr == "loads" and _base_name(func.value) == "json"
+    return is_json or func.attr in _PARSE_METHODS | {"validate_json"}
+
+
+def _reply_names(
+    scope: ast.AST, parsers: list[ast.Call], patterns: set[str]
+) -> set[str]:
+    """Names the parser call reads, and the names those were assigned from."""
+    skip = patterns | {"re"}
+    names = {name for call in parsers for arg in call.args for name in _names(arg)}
+    names -= skip
+    assigned = [
+        (target_names, value)
+        for node in ast.walk(scope)
+        for target_names, value in _assignments(node)
+    ]
+    changed = True
+    while changed:
+        changed = False
+        for targets, value in assigned:
+            if targets & names and not (_names(value) - skip) <= names:
+                names |= _names(value) - skip
+                changed = True
+    return names
+
+
+def _assignments(node: ast.AST) -> list[tuple[set[str], ast.expr]]:
+    if isinstance(node, ast.Assign):
+        return [({n for t in node.targets for n in _names(t)}, node.value)]
+    if isinstance(node, (ast.AnnAssign, ast.AugAssign)) and node.value is not None:
+        return [(_names(node.target), node.value)]
+    if isinstance(node, ast.NamedExpr):
+        return [(_names(node.target), node.value)]
+    return []
+
+
+def _fence_handling(node: ast.Call, patterns: set[str], reply: set[str]) -> str | None:
+    """The consumer a call implies when it strips or looks for a fence in the reply."""
     func = node.func
     if not isinstance(func, ast.Attribute):
         return None
@@ -354,6 +398,9 @@ def _fence_handling(node: ast.Call, patterns: set[str]) -> str | None:
     # `FENCE.sub(...)` on a compiled fence pattern has no fence argument.
     pattern_held = isinstance(func.value, ast.Name) and func.value.id in patterns
     if not (pattern_given or pattern_held):
+        return None
+    acted_on = _names(func.value) | {n for arg in node.args for n in _names(arg)}
+    if not (acted_on - patterns - {"re"}) & reply:
         return None
     if func.attr in _FENCE_SPLITTERS:
         return "first_fenced_block"
@@ -366,22 +413,17 @@ def _fence_handling(node: ast.Call, patterns: set[str]) -> str | None:
 
 def _consumer(site: _Site) -> tuple[str | None, str | None]:
     """The parser the call site's function applies to the response text."""
-    parsed: ast.Call | None = None
+    calls = [n for n in ast.walk(site.scope) if isinstance(n, ast.Call)]
+    parsers = [call for call in calls if _is_parser_call(call)]
+    if not parsers:
+        return None, None
     patterns = _fence_patterns(site.module)
-    for node in ast.walk(site.scope):
-        if not isinstance(node, ast.Call):
-            continue
-        handling = _fence_handling(node, patterns)
+    reply = _reply_names(site.scope, parsers, patterns)
+    for node in calls:
+        handling = _fence_handling(node, patterns, reply)
         if handling:
             return handling, f"{site.file}:{node.lineno}"
-        func = node.func
-        if parsed is None and isinstance(func, ast.Attribute):
-            is_json = func.attr == "loads" and _base_name(func.value) == "json"
-            if is_json or func.attr in _PARSE_METHODS | {"validate_json"}:
-                parsed = node
-    if parsed is not None:
-        return "raw_json", f"{site.file}:{parsed.lineno}"
-    return None, None
+    return "raw_json", f"{site.file}:{parsers[0].lineno}"
 
 
 # --- mapping --------------------------------------------------------------
@@ -706,18 +748,27 @@ def _field_options(item: ast.AnnAssign) -> dict[str, ast.expr]:
 
 
 def _field_key(
-    options: dict[str, ast.expr], name: str, generated: bool
+    options: dict[str, ast.expr], name: str, generated: bool, by_name: str
 ) -> tuple[str | None, str]:
     """The JSON key a field is read from, or None with the construct that hides it."""
     for option in ("validation_alias", "alias"):
         if option in options:
             value = _constant(options[option])
             if isinstance(value, str) and value:
-                return value, ""
+                # With by-name validation the field name is accepted too.
+                return (None, by_name) if by_name else (value, "")
             return None, ast.unparse(options[option])
     if generated:
         return None, "alias_generator"
     return name, ""
+
+
+def _by_name_option(config: dict[str, ast.expr]) -> str:
+    """The config option that lets a field be read by its name as well as its alias."""
+    for option in ("populate_by_name", "validate_by_name"):
+        if option in config and _constant(config[option]) is not False:
+            return option
+    return ""
 
 
 def _field_has_default(item: ast.AnnAssign) -> bool:
@@ -757,6 +808,7 @@ def _object_schema(cls: _Class, ctx: _Context, path: str) -> dict[str, Any]:
                 _field_options(item),
                 name,
                 generated,
+                _by_name_option(config),
             )
             if key is None:
                 complete = False
@@ -765,7 +817,7 @@ def _object_schema(cls: _Class, ctx: _Context, path: str) -> dict[str, Any]:
                         entry.file,
                         item,
                         hidden[:80],
-                        "the key this field is read from cannot be named statically",
+                        "the key this field is read from is not one name that can be stated",
                     )
                     generator_noted = generator_noted or hidden == "alias_generator"
                 continue

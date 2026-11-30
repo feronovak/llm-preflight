@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import ast
 import json
+import shlex
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -351,40 +352,63 @@ def _has_default(value: ast.expr | None) -> bool:
     if call is None:
         return True
     options = _keywords(call)
-    if "default" in options or "default_factory" in options:
+    if "default_factory" in options:
         return True
+    if "default" in options:
+        return _constant(options["default"]) is not Ellipsis
     return bool(call.args) and _constant(call.args[0]) is not Ellipsis
+
+
+_HARMLESS_OPTIONS = {
+    "default",
+    "default_factory",
+    "alias",
+    "validation_alias",
+    "serialization_alias",
+    "description",
+    "title",
+    "examples",
+    "json_schema_extra",
+    "exclude",
+    "repr",
+    "frozen",
+    "deprecated",
+    "init",
+    "kw_only",
+    "hash",
+    "compare",
+    "metadata",
+}
 
 
 def _apply_bounds(
     schema: dict[str, Any], options: dict[str, ast.expr], notes: list[str]
 ) -> None:
     kind = schema.get("type")
+    handled: set[str] = set()
     for key, target in (("ge", "minimum"), ("le", "maximum")):
         bound = _constant(options.get(key))
-        if key in options and kind in {"integer", "number"}:
-            if isinstance(bound, (int, float)) and not isinstance(bound, bool):
-                schema[target] = bound
-            else:
-                notes.append(f"{key} is not a literal number")
-    for key, delta, target in (("gt", 1, "minimum"), ("lt", -1, "maximum")):
-        if key not in options:
-            continue
-        bound = _constant(options[key])
-        if kind == "integer" and type(bound) is int:
-            schema[target] = bound + delta
-        else:
-            notes.append(f"{key} is exclusive and has no equivalent here; dropped")
-    for key, target in (("min_length", "minItems"), ("max_length", "maxItems")):
-        if key not in options:
-            continue
-        bound = _constant(options[key])
-        if kind == "array" and type(bound) is int:
+        if (
+            key in options
+            and kind in {"integer", "number"}
+            and isinstance(bound, (int, float))
+            and not isinstance(bound, bool)
+        ):
             schema[target] = bound
-        elif kind == "string":
-            notes.append(f"{key} on a string is not enforced; only the type is kept")
-    if "pattern" in options or "regex" in options:
-        notes.append("pattern is not enforced; only the type is kept")
+            handled.add(key)
+    for key, delta, target in (("gt", 1, "minimum"), ("lt", -1, "maximum")):
+        bound = _constant(options.get(key))
+        if key in options and kind == "integer" and type(bound) is int:
+            schema[target] = bound + delta
+            handled.add(key)
+    for key, target in (("min_length", "minItems"), ("max_length", "maxItems")):
+        bound = _constant(options.get(key))
+        if key in options and kind == "array" and type(bound) is int:
+            schema[target] = bound
+            handled.add(key)
+    for key in options:
+        if key not in handled and key not in _HARMLESS_OPTIONS:
+            notes.append(f"{key} is not enforced; the rule is weaker than the code")
 
 
 def _literal_values(node: ast.expr) -> list[Any] | None:
@@ -493,6 +517,15 @@ def _subscript(node: ast.Subscript, file: str, ctx: _Context, path: str) -> _Map
             call = _field_call(extra)
             if call is not None and mapped.schema is not None:
                 _apply_bounds(mapped.schema, _keywords(call), mapped.notes)
+            elif call is None:
+                construct = ast.unparse(extra)
+                ctx.skip(
+                    file,
+                    extra,
+                    construct[:80],
+                    "annotation metadata cannot be expressed in the output-schema subset",
+                )
+                mapped.notes.append(f"{construct[:80]} is not enforced")
         return mapped
     if head in _LISTS:
         items = _map(inner[0], file, ctx, f"{path}[]")
@@ -844,7 +877,10 @@ def _candidates(
 
 
 def _explicit(
-    target: str, classes: dict[str, list[_Class]], files: set[str]
+    target: str,
+    classes: dict[str, list[_Class]],
+    files: set[str],
+    sites: list[_Site],
 ) -> list[tuple[_Class, str, list[_Site]]]:
     name = ""
     file = target.removeprefix("./")
@@ -860,9 +896,16 @@ def _explicit(
     ]
     if name and not options:
         raise ValueError(f"target model {name} not found in {file}")
-    return [
-        (item, "object", []) for item in sorted(options, key=lambda c: c.node.lineno)
-    ]
+    chosen: list[tuple[_Class, str, list[_Site]]] = []
+    for cls in sorted(options, key=lambda c: c.node.lineno):
+        own = [
+            site
+            for site in sites
+            if site.name == cls.name and _model(classes, site.name, site.file) is cls
+        ]
+        for shape in sorted({site.shape for site in own}) or ["object"]:
+            chosen.append((cls, shape, [s for s in own if s.shape == shape]))
+    return chosen
 
 
 def _empty_report(reader: _Reader, candidates: list[dict[str, Any]]) -> dict[str, Any]:
@@ -899,7 +942,7 @@ def build_report(path: Path, target: str | None = None) -> dict[str, Any]:
     classes = _index_classes(reader.python)
     sites = _sites(reader, classes)
     if target:
-        chosen = _explicit(target, classes, set(reader.python))
+        chosen = _explicit(target, classes, set(reader.python), sites)
     else:
         chosen = list(_candidates(classes, sites).values())
     listed = [_candidate(cls, shape, found) for cls, shape, found in chosen]
@@ -920,7 +963,6 @@ def build_report(path: Path, target: str | None = None) -> dict[str, Any]:
         shape,
         found,
         selected_by="target" if target else "call_site",
-        all_sites=sites,
     )
 
 
@@ -933,7 +975,6 @@ def _draft(
     found: list[_Site],
     *,
     selected_by: str,
-    all_sites: list[_Site],
 ) -> dict[str, Any]:
     ctx = _Context(classes)
     mapped = _class_schema(cls, ctx, "$")
@@ -952,11 +993,7 @@ def _draft(
         return report
     if shape == "list":
         schema = {"type": "array", "items": schema}
-    sites = found or [
-        site
-        for site in all_sites
-        if site.name == cls.name and _model(classes, site.name, site.file) is cls
-    ]
+    sites = found
     consumer, source = next(
         ((value, src) for value, src in map(_consumer, sites) if value), (None, None)
     )
@@ -1075,12 +1112,19 @@ def write_config(report: dict[str, Any], output: Path, replace: bool) -> None:
     report["written"] = str(output)
 
 
-def next_commands(report: dict[str, Any]) -> list[str]:
+def next_commands(
+    report: dict[str, Any], path: str | Path, target: str | None
+) -> list[str]:
     if not report["ok"]:
         return []
     if report["written"]:
-        return [f"llm-preflight {report['written']} --contract-check --no-save"]
-    return ["llm-preflight draft-contract PATH --output benchmark.json"]
+        return [
+            f"llm-preflight {shlex.quote(str(report['written']))} --contract-check --no-save"
+        ]
+    command = f"llm-preflight draft-contract {shlex.quote(str(path))}"
+    if target:
+        command += f" --target {shlex.quote(target)}"
+    return [f"{command} --output benchmark.json"]
 
 
 def format_report(report: dict[str, Any]) -> str:

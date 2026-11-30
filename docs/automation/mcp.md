@@ -320,7 +320,7 @@ remains a user-controlled workspace decision.
 
 ## Available tools
 
-The server exposes eight tools.
+The server exposes nine tools.
 
 | Tool | What it does | Provider access |
 |---|---|---|

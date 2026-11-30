@@ -2593,7 +2593,9 @@ def _draft_contract_main(argv: list[str]) -> None:
     report = contract_draft.build_report(args.path, args.target)
     if args.output and report["ok"]:
         contract_draft.write_config(report, args.output, args.replace)
-    report["next_commands"] = contract_draft.next_commands(report)
+    report["next_commands"] = contract_draft.next_commands(
+        report, args.path, args.target
+    )
     print(
         json.dumps(report, indent=2, ensure_ascii=False)
         if args.json

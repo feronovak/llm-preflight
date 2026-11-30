@@ -637,3 +637,120 @@ def test_refuse_output_rejects_symlink_and_existing_file(tmp_path):
         contract_draft.refuse_output(existing, replace=False)
     contract_draft.refuse_output(existing, replace=True)
     contract_draft.refuse_output(tmp_path / "new.json", replace=False)
+
+
+def test_annotated_validator_and_unmapped_constraint_are_not_guessed(tmp_path):
+    root = _app(
+        tmp_path,
+        """
+        from typing import Annotated
+        from pydantic import AfterValidator, BaseModel, Field
+
+        def _check(value):
+            return value
+
+        class Ticket(BaseModel):
+            code: Annotated[str, AfterValidator(_check)]
+            count: int = Field(multiple_of=5)
+            size: float = Field(ge=0, strict=True, description="x")
+
+        def read(client):
+            return client.parse(text_format=Ticket)
+        """,
+    )
+
+    report = build_report(root)
+
+    skipped = report["not_inferred"]
+    assert [item["construct"] for item in skipped] == ["AfterValidator(_check)"]
+    assert skipped[0]["source"] == "app.py:9"
+    rules = _rules(report)
+    assert rules["$.code"]["status"] == "partial"
+    assert "AfterValidator(_check)" in rules["$.code"]["note"]
+    assert rules["$.count"]["status"] == "partial"
+    assert "multiple_of" in rules["$.count"]["note"]
+    assert rules["$.size"]["status"] == "partial"
+    assert "strict" in rules["$.size"]["note"]
+    assert "description" not in rules["$.size"]["note"]
+    assert _schema(report)["properties"]["size"] == {"type": "number", "minimum": 0}
+
+
+def test_field_default_ellipsis_is_required(tmp_path):
+    root = _app(
+        tmp_path,
+        """
+        from pydantic import BaseModel, Field
+
+        class M(BaseModel):
+            code: str = Field(default=..., description="x")
+            note: str = Field(default="n")
+
+        def read(t):
+            return M.model_validate_json(t)
+        """,
+    )
+
+    report = build_report(root)
+
+    assert _schema(report)["required"] == ["code"]
+    assert "missing required key code" in [item["name"] for item in report["fixtures"]]
+
+
+def test_explicit_target_takes_the_shape_from_its_call_sites(tmp_path):
+    root = _app(
+        tmp_path,
+        """
+        from pydantic import BaseModel, TypeAdapter
+
+        class Label(BaseModel):
+            name: str
+
+        class Other(BaseModel):
+            id: int
+
+        def read(text):
+            Other.model_validate_json(text)
+            return TypeAdapter(list[Label]).validate_json(text)
+        """,
+    )
+
+    report = build_report(root, "app.py:Label")
+
+    assert report["ok"] is True
+    assert _schema(report)["type"] == "array"
+    assert report["config"]["models"][0]["response"] == '[{"name":"example"}]'
+
+
+def test_explicit_target_with_disagreeing_shapes_stops_and_lists_both(tmp_path):
+    root = _app(
+        tmp_path,
+        """
+        from pydantic import BaseModel, TypeAdapter
+
+        class Label(BaseModel):
+            name: str
+
+        def read(text):
+            Label.model_validate_json(text)
+            return TypeAdapter(list[Label]).validate_json(text)
+        """,
+    )
+
+    report = build_report(root, "app.py:Label")
+
+    assert report["ok"] is False
+    assert [(c["name"], c["shape"]) for c in report["candidates"]] == [
+        ("Label", "list"),
+        ("Label", "object"),
+    ]
+
+
+def test_next_commands_use_the_given_path_and_target():
+    report = {"ok": True, "written": None}
+
+    assert contract_draft.next_commands(report, "my app", "a.py:T") == [
+        "llm-preflight draft-contract 'my app' --target a.py:T --output benchmark.json"
+    ]
+    assert contract_draft.next_commands(
+        {"ok": True, "written": "d.json"}, ".", None
+    ) == ["llm-preflight d.json --contract-check --no-save"]

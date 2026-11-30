@@ -72,9 +72,11 @@ fingerprint.
 - `status: partial` is a weaker rule than the code enforces, and `note` says
   what was dropped. An `Optional[X]` field becomes "not required" because the
   subset has no null type; a string `min_length` or `pattern` keeps only the
-  type; a missing parser is a partial `validation.consumer`.
+  type; any other constraint it does not map (`multiple_of`, `strict`, ...)
+  is named in the note; a missing parser is a partial `validation.consumer`.
 - `not_inferred` lists what could not be expressed, with `source`, `construct`
-  and `reason`: a `@field_validator`, a `Union`, a custom `__get_validators__`.
+  and `reason`: a `@field_validator`, an `Annotated` validator such as
+  `AfterValidator`, a `Union`, a custom `__get_validators__`.
   These are never written to the config.
 
 ## Fixtures

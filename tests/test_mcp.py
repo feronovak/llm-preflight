@@ -1754,8 +1754,8 @@ def test_agent_guidance_never_presents_a_gate_pass_as_approval(tmp_path):
         assert "a gate `pass` is not approval" in flat
     assert "| `verify` |" in guide
     assert "| `gate` |" in guide
-    assert "eight tools" in " ".join(guide.split())
-    assert "eight tools" in " ".join(readme.split())
+    assert "nine tools" in " ".join(guide.split())
+    assert "nine tools" in " ".join(readme.split())
 
 
 def test_gate_without_a_repository_cannot_decide(proof_workspace):

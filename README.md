@@ -354,7 +354,7 @@ that MCP Registry-driven clients derive.
 }
 ```
 
-The server has eight tools:
+The server has nine tools:
 
 | Tool | What it does | Can spend money |
 |---|---|---|

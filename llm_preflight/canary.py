@@ -227,8 +227,43 @@ def build_fingerprint(
     }
 
 
+def _number(value: Any) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def _count(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and value >= 0
+
+
+def _valid_case(case: Any) -> bool:
+    if not isinstance(case, dict):
+        return False
+    samples: Any = case.get("samples")
+    ok: Any = case.get("ok")
+    if not (_count(samples) and _count(ok)) or ok > samples:
+        return False
+    rates = (case.get("valid_rate"), case.get("fenced_rate"))
+    medians = (
+        case.get("latency_p50_seconds"),
+        case.get("input_tokens_p50"),
+        case.get("output_tokens_p50"),
+    )
+    labels = case.get("labels")
+    return (
+        isinstance(case.get("failures"), dict)
+        and all(_number(rate) if ok else rate is None for rate in rates)
+        and all(value is None or _number(value) for value in medians)
+        and (case.get("format") is None or isinstance(case["format"], str))
+        and isinstance(case.get("keys"), list)
+        and all(isinstance(key, str) for key in case["keys"])
+        and isinstance(labels, dict)
+        and all(isinstance(k, str) and _number(v) for k, v in labels.items())
+    )
+
+
 def validate_fingerprint(value: Any, label: str) -> dict[str, Any]:
-    """The fingerprint if it has the supported shape, else a ValueError."""
+    """The fingerprint if every route and case has the written shape, else a
+    ValueError, so a bad file fails at load, before any request."""
     if (
         not isinstance(value, dict)
         or value.get("schema_version") != 1
@@ -237,6 +272,15 @@ def validate_fingerprint(value: Any, label: str) -> dict[str, Any]:
         or not isinstance(value.get("routes"), dict)
     ):
         raise ValueError(f"{label} is not a supported canary fingerprint")
+    for route in value["routes"].values():
+        if (
+            not isinstance(route, dict)
+            or route.get("verdict") not in {"passed", "failed"}
+            or "observed_model" not in route
+            or not isinstance(route.get("cases"), dict)
+            or not all(_valid_case(case) for case in route["cases"].values())
+        ):
+            raise ValueError(f"{label} has a malformed route or case")
     return value
 
 

@@ -495,3 +495,32 @@ def test_baseline_tolerance_can_widen_a_band_and_rejects_unknown_keys(
     code, captured = canary_env.run()
     assert code == 2
     assert "unknown" in captured.err
+
+
+@pytest.mark.parametrize(
+    "damage",
+    [
+        lambda route: route["cases"]["prompt"].pop("valid_rate"),
+        lambda route: route.pop("observed_model"),
+        lambda route: route.pop("verdict"),
+        lambda route: route["cases"]["prompt"].update(keys="x"),
+        lambda route: route["cases"]["prompt"].update(ok=99),
+    ],
+)
+def test_malformed_baseline_exits_2_before_any_request(
+    canary_env, provider, tmp_path, damage
+):
+    base = json.loads(canary_env.baseline.read_text())
+    damage(base["routes"]["openai_compatible/m"])
+    canary_env.baseline.write_text(json.dumps(base))
+    before = provider.requests
+
+    code, captured = canary_env.run()
+    assert code == 2
+    assert "malformed" in captured.err
+    code, captured = canary_env.invoke(
+        "compare", str(canary_env.baseline), str(canary_env.baseline)
+    )
+    assert code == 2
+    assert "malformed" in captured.err
+    assert provider.requests == before

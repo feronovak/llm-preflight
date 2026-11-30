@@ -15,7 +15,7 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from . import __version__, canary, retirement_pr
+from . import __version__, canary, contract_draft, retirement_pr
 from .approval import (
     create_approval_receipt,
     create_standing_approval,
@@ -2570,6 +2570,47 @@ def _migrate_main(argv: list[str]) -> None:
         raise SystemExit(code)
 
 
+def _draft_contract_main(argv: list[str]) -> None:
+    parser = argparse.ArgumentParser(
+        prog="llm-preflight draft-contract",
+        description=(
+            "Read the Python models a project already has and print a draft "
+            "output contract with the source line of every rule. The code is "
+            "read, never imported or run; no provider is called; nothing is "
+            "written without --output"
+        ),
+    )
+    parser.add_argument("path", type=Path, help="project directory or Python file")
+    parser.add_argument(
+        "--target", help="model to draft, as FILE or FILE:NAME relative to PATH"
+    )
+    parser.add_argument("--output", type=Path, help="write the draft config here")
+    parser.add_argument(
+        "--replace", action="store_true", help="overwrite an existing --output file"
+    )
+    parser.add_argument("--json", action="store_true", help="print the report as JSON")
+    args = parser.parse_args(argv)
+    if args.replace and not args.output:
+        parser.error("--replace requires --output")
+    if args.output:
+        contract_draft.refuse_output(args.output, args.replace)
+    report = contract_draft.build_report(args.path, args.target)
+    if args.output and report["ok"]:
+        contract_draft.write_config(report, args.output, args.replace)
+    report["next_commands"] = contract_draft.next_commands(
+        report, args.path, args.target
+    )
+    print(
+        json.dumps(report, indent=2, ensure_ascii=False)
+        if args.json
+        else contract_draft.format_report(report),
+        end="\n" if args.json else "",
+    )
+    code = contract_draft.exit_code(report)
+    if code:
+        raise SystemExit(code)
+
+
 def _retirement_pr_args(
     parser: argparse.ArgumentParser, args: argparse.Namespace
 ) -> None:
@@ -3382,6 +3423,19 @@ def main() -> None:
     if len(sys.argv) > 1 and sys.argv[1] == "migrate":
         try:
             _migrate_main(sys.argv[2:])
+        except (KeyboardInterrupt, EOFError):
+            print("Benchmark cancelled; no artifacts saved.", file=sys.stderr)
+            raise SystemExit(130) from None
+        except (OSError, ValueError, RecursionError) as exc:
+            print(
+                f"{_display_command()}: error: {redact_secrets(str(exc))}",
+                file=sys.stderr,
+            )
+            raise SystemExit(2) from None
+        return
+    if len(sys.argv) > 1 and sys.argv[1] == "draft-contract":
+        try:
+            _draft_contract_main(sys.argv[2:])
         except (KeyboardInterrupt, EOFError):
             print("Benchmark cancelled; no artifacts saved.", file=sys.stderr)
             raise SystemExit(130) from None

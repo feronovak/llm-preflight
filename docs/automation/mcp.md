@@ -152,7 +152,8 @@ only literal model IDs; a model chosen at run time needs review.
 ## Start with a project contract
 
 The other MCP tools read an existing benchmark config; they do not create a
-project contract. Use the [project integration guide](../getting-started/project-integration.md)
+project contract. `draft_contract` drafts one from the application's Python
+models for a person to review; it writes no file. Use the [project integration guide](../getting-started/project-integration.md)
 to adapt one representative request, the application's response rule, accepted
 and rejected fixtures, an existing env-file reference, and request bounds.
 Run `llm-preflight benchmark.json --contract-check` to test those fixtures
@@ -233,8 +234,8 @@ explicit, project-local setup decision.
 On the standard protocol path, `tools/list` also declares a client-visible
 safety hint for every tool and a JSON output schema for its structured result.
 `audit_source`, `validate_config`, `dry_run_plan`, `diff_baseline`,
-`verify`, `gate` and `migrate_plan` are read-only and closed to the external world;
-`audit_source`, `verify` and `gate` are also marked idempotent. `run_preflight` is marked as external-world capable,
+`verify`, `gate`, `migrate_plan` and `draft_contract` are read-only and closed to the external world;
+`audit_source`, `verify`, `gate` and `draft_contract` are also marked idempotent. `run_preflight` is marked as external-world capable,
 because a confirmed live configuration can contact a provider.
 
 ## Connect common coding agents
@@ -320,7 +321,7 @@ remains a user-controlled workspace decision.
 
 ## Available tools
 
-The server exposes eight tools.
+The server exposes nine tools.
 
 | Tool | What it does | Provider access |
 |---|---|---|
@@ -332,6 +333,7 @@ The server exposes eight tools.
 | `verify` | Reports a record's integrity and freshness separately and returns the CLI `verify --json` object, with its first text line. | Never contacts a provider or loads credentials. |
 | `gate` | Decides whether the workspace has a fresh passing CI record for its contract under the given selection and returns the CLI `gate --json` object, with its first text line. A gate `pass` is not approval. | Never contacts a provider or loads credentials. |
 | `migrate_plan` | Takes `config` and returns the CLI `migrate --json` report: the provider-named replacement for each retired or retiring model, an inline redacted `candidate_config` (`path: null`), `smoke: null` and `approval.state: missing`, with the decision as the first text line. Writes no file and runs no smoke. A config with `discovery` is rejected. The candidate is inline only and `next_steps` uses CLI wording (`--output PATH`), which this tool has no argument for: save `candidate_config.config` as a workspace file beside the source config, then run `validate_config`, `dry_run_plan` and, after explicit approval, `run_preflight` with `confirm_paid_run`. | Never contacts a provider or loads credentials. |
+| `draft_contract` | Takes a workspace-relative `path` and an optional `target` (`FILE` or `FILE:NAME` relative to `path`) and returns the CLI `draft-contract --json` report: the Python model it drafted a contract for, every inferred rule with its `file:line`, what was `not_inferred`, the fixtures and the draft `config` inline, with the target as the first text line. It reads `.py` and `.json` files statically and never imports or runs them, writes no file (`written` is `null`, `next_commands` is empty) and reports `ok: false` with the candidates when no single model is found. `review_required` is always `true`: save `config` as a workspace file yourself, have a person review it, then run `validate_config`. | Never contacts a provider or loads credentials. |
 
 ## Discover the safe workflow
 

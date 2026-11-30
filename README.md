@@ -354,7 +354,7 @@ that MCP Registry-driven clients derive.
 }
 ```
 
-The server has eight tools:
+The server has nine tools:
 
 | Tool | What it does | Can spend money |
 |---|---|---|
@@ -366,6 +366,7 @@ The server has eight tools:
 | `verify` | Report a proof-of-preflight record's integrity and freshness | no |
 | `gate` | Decide offline whether a fresh passing CI record covers the contract | no |
 | `migrate_plan` | Report the provider-named replacement for each retired model | no |
+| `draft_contract` | Draft an output contract from your Python models, with the source line of every rule | no |
 
 For an existing contract, begin with `validate_config` and `dry_run_plan`.
 

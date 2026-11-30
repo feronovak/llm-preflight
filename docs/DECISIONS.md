@@ -113,6 +113,14 @@ authorization remains separate from a numeric rating.
 
 **Consequence:** An agent connected over MCP can read the same report and save the candidate itself. `migrate --run` is command-line only and has no MCP tool, so over MCP a paid run is `run_preflight` with `confirm_paid_run` after explicit user approval. The plugin and the Action cannot run `migrate`, and the report format is not promised to them.
 
+## draft-contract is command-line plus one read-only MCP tool
+
+**Decision:** Offer `draft-contract` as its own subcommand and, over MCP, only the read-only `draft_contract` tool; it is not an `init` flag, a main-command flag, a plugin entry or a GitHub Action input.
+
+**Why:** It follows `migrate`: a report that writes nothing without `--output`, never overwrites without `--replace`, and maps one to one onto a read-only tool. `init` writes a benchmark by default and already has many flag combinations, and the main command has more than 40 flags that are hard to remove later.
+
+**Consequence:** The draft is for a person to review (`review_required` is always true). Source file and line stay in the report, never in the config, so a moved line does not change a contract fingerprint. The tool writes no file, so an agent saves the config itself. The plugin and the Action cannot run it.
+
 ## Migrate runs on an approval receipt
 
 **Decision:** `migrate --run` requires a recorded approval receipt that matches the plan rebuilt from the candidate file; `--run` is the authorizing act, and the receipt alone starts nothing.

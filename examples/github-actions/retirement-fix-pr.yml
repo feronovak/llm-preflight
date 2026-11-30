@@ -1,0 +1,66 @@
+name: Retirement fix PR
+
+# Needs llm-preflight 2.27.0 or later. Save as .github/workflows/retirement-fix-pr.yml.
+# Settings > Actions > General > "Allow GitHub Actions to create and approve
+# pull requests" must be on. A pull request opened with GITHUB_TOKEN starts no
+# other workflow; use a token of your own for `token` and the checkout to change that.
+
+on:
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+  issue_comment:
+    types: [created]
+
+permissions: {}
+
+jobs:
+  prepare:
+    if: ${{ github.event_name != 'issue_comment' }}
+    runs-on: ubuntu-latest
+    concurrency:
+      group: retirement-fix-pr-prepare
+      cancel-in-progress: false
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+      - uses: feronovak/llm-preflight@v2.27.0
+        with:
+          mode: retirement-pr
+          config: benchmark.json
+          package-version: "2.27.0"
+
+  approved-check:
+    # The paid check runs only for a repository owner, member or collaborator
+    # who comments `/llm-preflight approve requests=N max-usd=X plan=<8 hex>`
+    # on the pull request. The Action also checks that the pull request is
+    # the bot branch of this repository.
+    if: >-
+      ${{ github.event_name == 'issue_comment'
+      && github.event.issue.pull_request
+      && contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association)
+      && startsWith(github.event.comment.body, '/llm-preflight approve') }}
+    runs-on: ubuntu-latest
+    concurrency:
+      group: retirement-fix-pr-approved-check
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      # The default branch is what gets tested; never check out the pull request head.
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - uses: feronovak/llm-preflight@v2.27.0
+        with:
+          mode: retirement-pr
+          config: benchmark.json
+          package-version: "2.27.0"
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}

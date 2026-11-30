@@ -113,6 +113,32 @@ Read the [agent decision contract](../reference/decision.md)
 and [pricing and safety guide](../guides/pricing-and-safety.md) before using it
 for a live integration change.
 
+## Retirement fix pull request
+
+`mode: retirement-pr` (from 2.27.0) turns a retiring model ID into a draft
+pull request instead of running the preflight checks. Set up and approval are
+in the [retirement fix pull request guide](../guides/retirement-fix-pr.md); the
+[workflow template](../../examples/github-actions/retirement-fix-pr.yml) has
+two jobs, `prepare` and `approved-check`.
+
+| Input | Default | In mode `retirement-pr` |
+|---|---|---|
+| `mode` | `preflight` | `retirement-pr`; any other value exits 1 |
+| `source` | `.` | directory whose literal model IDs are replaced |
+| `token` | `${{ github.token }}` | the token `gh` uses to read, open and update the pull request |
+| `config` | `benchmark.json` | the contract the replacement is checked against; a missing file leaves the pull request an inconclusive draft |
+| `env-file` | empty | passed to `--env-file` for the approved check; empty loads no env file |
+| `package-version` | see above | must be 2.27.0 or later |
+
+`run-paid`, `attest` and `sign` with `retirement-pr` exit 1. The default mode
+and every input above `mode` keep their meaning. Turn on **Allow GitHub
+Actions to create and approve pull requests** in the repository settings. A
+pull request opened with `GITHUB_TOKEN` starts no other workflow. The paid
+check runs only on a comment `/llm-preflight approve requests=N max-usd=X
+plan=<8 hex>` from an owner, member or collaborator on the open
+`llm-preflight/retirement-fix` pull request of the same repository; the Action
+never merges.
+
 ## Proof of preflight
 
 From 2.22.0, two more inputs, both off by default, turn the paid smoke into a

@@ -70,6 +70,9 @@ Bundled retirement rows were rechecked on **2026-11-18**, except
 Non-retired rows become stale on **2026-12-19** (day 31; those two on
 2026-12-20 and 2026-12-27), and `--ci` then returns `3`; retired models still return `1`. Pricing snapshots have their own review dates and expiry.
 
+To turn the findings into a draft pull request that swaps the IDs and checks
+the replacement, see the [retirement fix pull request](retirement-fix-pr.md).
+
 ## What the scan does not see
 
 The scan reads quoted strings, backtick strings in JavaScript and TypeScript

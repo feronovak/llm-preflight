@@ -56,6 +56,8 @@ see [direct GLM, DeepSeek and Qwen checks](guides/native-chinese-models.md).
   probe candidates and prepare bounded plans.
 - [Model retirements](guides/retirements.md) — audit literal IDs and understand
   snapshot freshness, replacements and exit behavior.
+- [Retirement fix pull request](guides/retirement-fix-pr.md) — a draft pull
+  request that swaps a retiring ID, with one approved, bounded check.
 - [Pricing and safety](guides/pricing-and-safety.md) — review retries, estimated
   cost, unknown usage and response retention before provider work.
 - [Image-to-text inputs](guides/vision-inputs.md) — check local inputs and

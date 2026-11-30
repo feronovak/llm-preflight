@@ -374,9 +374,8 @@ def test_fixture_that_looks_like_a_secret_is_skipped(tmp_path):
         """,
     )
     (tmp_path / "fixtures").mkdir()
-    (tmp_path / "fixtures" / "m.json").write_text(
-        '{"api_key": "sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789"}'
-    )
+    leaky = "sk-ant-" + "api03-" + "abcdefghijklmnopqrstuvwxyz0123456789"
+    (tmp_path / "fixtures" / "m.json").write_text(json.dumps({"api_key": leaky}))
 
     report = build_report(root)
 

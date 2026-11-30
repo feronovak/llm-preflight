@@ -196,6 +196,34 @@ they support, not as broad claims about model intelligence.
 `structured-extraction`, `reasoning`, and `load` remain accepted as
 compatibility aliases for existing configurations.
 
+## Standing approval for scheduled runs
+
+`llm-preflight canary approve CONFIG --approval FILE --period-ceiling-usd USD --period-max-requests N --note TEXT --expires-at TIMESTAMP [--tests SELECTOR] [--replace]`
+prints the no-spend plan for the config and writes a standing approval to
+`FILE`. It sends no request and loads no env file. `--tests` names the test
+profiles the scheduled run selects, so the approval covers that selection. An
+existing file is replaced only with `--replace`.
+
+The approval records a monthly bound (UTC calendar month): at most
+`--period-ceiling-usd` and `--period-max-requests`, and so at most
+`period_max_runs` runs, the lower of the ceiling divided by one run's
+`maximum_estimated_cost_usd` and the period requests divided by one run's
+`possible_requests`, rounded down. Each run is counted at that retry-expanded
+worst case, not its actual cost. `approve` exits 2 and writes nothing when the
+plan has no maximum estimated cost, when the bounds do not fit one run, when
+the plan breaks a configured limit, or when `--expires-at` is not in the
+future or is more than 12 months away.
+
+The approval is bound to the plan hash, `contract_sha256`, `routes_sha256` and
+`selection_sha256` of the config. Any change to them, or to the per-run bounds,
+voids it. The plan is built for the UTC date the approval was created, so a
+price snapshot going stale or a retirement date passing does not void it, while
+a change to prices, models, requests or tests does. `--tests` names are
+compared in their canonical order and spelling. It records human review and has `authorizes_paid_run: false`. A
+standing approval and a `--approval-receipt` receipt are different kinds
+(`llm-preflight-standing-approval` and `llm-preflight-approval-receipt`);
+neither verifies as the other. See [pricing and safety](../guides/pricing-and-safety.md#standing-approval-and-monthly-ledger).
+
 ## Model lifecycle commands
 
 Use the catalogue lifecycle below for all new work. It keeps discovery, the

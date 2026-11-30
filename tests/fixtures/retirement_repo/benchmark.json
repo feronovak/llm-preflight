@@ -1,0 +1,5 @@
+{
+  "name": "retirement fixture",
+  "prompt": "Reply with the single word OK.",
+  "models": [{"provider": "openai", "model": "gpt-4o"}]
+}

@@ -6,6 +6,7 @@ All notable changes to this project are documented here.
 
 ### Added
 
+- New `llm-preflight retirement-pr` command: it replaces the literal retiring model IDs in a repository with the provider-named replacement and writes a pull request body with a `pass`, `fail` or `inconclusive` verdict. It calls no provider until a comment `/llm-preflight approve requests=N max-usd=X plan=<8 hex>` whose bounds cover the plan is passed with `--approve-comment`; then it runs the bounded `migrate` smoke once. With no contract, a prompts-only config or an unbounded plan the verdict stays `inconclusive` and no approval line is offered. It never edits `.github/workflows/` or merges. See the [CLI reference](docs/reference/cli.md).
 - `llm-preflight canary approve CONFIG --approval FILE --period-ceiling-usd USD --period-max-requests N --note TEXT --expires-at TIMESTAMP` prints the no-spend plan and records a standing approval for runs that repeat on a schedule: a monthly (UTC) USD ceiling and request count, at most 12 months of validity, and a run count worked out from one run's retry-expanded worst case. It refuses, writing nothing, when the maximum cost is unknown or the bounds do not fit one run. The approval is void when the plan, contract, routes, selection or a bound changes, and never authorizes a run by itself. The approval and its monthly ledger (`llm-preflight-standing-approval`, `llm-preflight-canary-ledger`) are described in [pricing and safety](docs/guides/pricing-and-safety.md#standing-approval-and-monthly-ledger). Nothing sends a request yet.
 
 ### Fixed

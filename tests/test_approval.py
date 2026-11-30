@@ -279,3 +279,29 @@ def test_replace_hint_names_the_flag_of_the_command(tmp_path):
         write_approval_receipt(path, receipt, replace=False, replace_flag="--replace")
     with pytest.raises(ValueError, match="use --replace-approval-receipt$"):
         write_approval_receipt(path, receipt, replace=False)
+
+
+def test_concurrent_reservations_cannot_both_take_the_last_slot(tmp_path):
+    import threading
+
+    receipt = standing()
+    path = tmp_path / "ledger.json"
+    reserve_and_write(path, receipt, start=True, now=NOW)
+    total = receipt["bounds"]["period_max_runs"]
+    outcomes = []
+
+    def take():
+        try:
+            reserve_and_write(path, receipt, start=False, now=NOW)
+            outcomes.append("ok")
+        except ValueError:
+            outcomes.append("refused")
+
+    threads = [threading.Thread(target=take) for _ in range(total + 4)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+
+    assert outcomes.count("ok") == total - 1
+    assert json.loads(path.read_text())["months"]["2026-11"]["runs"] == total

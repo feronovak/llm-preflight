@@ -15,13 +15,17 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from . import __version__, retirement_pr
+from . import __version__, canary, retirement_pr
 from .approval import (
     create_approval_receipt,
     create_standing_approval,
     load_approval_receipt,
+    reserve_and_write,
+    standing_approval_plan_date,
     verify_approval_receipt,
+    verify_standing_approval,
     write_approval_receipt,
+    write_json_artifact,
 )
 from .attestation import (
     DEFAULT_MAX_AGE_DAYS,
@@ -2675,19 +2679,72 @@ def _canary_main(argv: list[str]) -> None:
     approve.add_argument(
         "--replace", action="store_true", help="replace an existing approval file"
     )
+    run = commands.add_parser(
+        "run",
+        help="run the frozen config and compare its shape with the baseline",
+    )
+    run.add_argument("config", type=Path, help="the frozen benchmark config")
+    run.add_argument("--baseline", type=Path, required=True, help="accepted baseline")
+    run.add_argument("--approval", type=Path, help="standing approval (paid routes)")
+    run.add_argument("--ledger", type=Path, help="monthly ledger (paid routes)")
+    run.add_argument(
+        "--start-ledger",
+        action="store_true",
+        help="create the ledger for this approval; never over an existing file",
+    )
+    run.add_argument("--tests", help="test profiles to run, as approved")
+    run.add_argument("--env-file", type=Path, help="env file with provider keys")
+    run.add_argument("--no-env-file", action="store_true", help="load no env file")
+    run.add_argument("--output-dir", type=Path, help="result directory")
+    run.add_argument(
+        "--fingerprint-out", type=Path, help="write this run's fingerprint here"
+    )
+    run.add_argument("--replace", action="store_true", help="replace the fingerprint")
+    run.add_argument("--format", choices=_CANARY_FORMATS, default="text")
+    run.add_argument("--ci", action="store_true", help="exit 1 on drift, 3 if unclear")
+    accept = commands.add_parser(
+        "accept", help="write a fingerprint as the accepted baseline; no request"
+    )
+    accept.add_argument("fingerprint", type=Path, help="fingerprint from canary run")
+    accept.add_argument("--baseline", type=Path, required=True, help="baseline file")
+    accept.add_argument(
+        "--replace", action="store_true", help="replace an existing baseline"
+    )
+    compare = commands.add_parser(
+        "compare", help="compare two fingerprints offline; exit 0, 1 or 3"
+    )
+    compare.add_argument("baseline", type=Path)
+    compare.add_argument("current", type=Path)
+    compare.add_argument("--format", choices=_CANARY_FORMATS, default="text")
     args = parser.parse_args(argv)
-    _canary_approve(args)
+    {
+        "approve": _canary_approve,
+        "run": _canary_run,
+        "accept": _canary_accept,
+        "compare": _canary_compare,
+    }[args.command](args)
 
 
-def _canary_approve(args: argparse.Namespace) -> None:
-    tests = canonical_test_selector(args.tests) if args.tests else None
-    fingerprints = current_fingerprints(args.config, {"tests": tests})
+_CANARY_FORMATS = ("text", "json", "markdown")
+
+
+def _canary_fingerprints(
+    path: Path, tests_arg: str | None
+) -> tuple[dict[str, Any], str | None]:
+    """The run's fingerprints and the canonical test selector they were built for."""
+    tests = canonical_test_selector(tests_arg) if tests_arg else None
+    fingerprints = current_fingerprints(path, {"tests": tests})
     selection = {
         **DEFAULT_SELECTION,
         "tests": tests,
         "repetitions": fingerprints["repetitions"],
     }
     fingerprints["selection_sha256"] = selection_fingerprint(selection)
+    return fingerprints, tests
+
+
+def _canary_approve(args: argparse.Namespace) -> None:
+    fingerprints, _tests = _canary_fingerprints(args.config, args.tests)
     config = _migrate_config(args.config)
     now = datetime.now(timezone.utc)
     try:
@@ -2717,6 +2774,146 @@ def _canary_approve(args: argparse.Namespace) -> None:
         f"${bounds['maximum_estimated_cost_usd_per_run']} at worst, until "
         f"{receipt['expires_at']}. No request was sent."
     )
+
+
+def _canary_load(path: Path, label: str) -> dict[str, Any]:
+    if path.is_symlink():
+        raise ValueError(f"{label} path must not be a symbolic link")
+    value = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(value, dict):
+        raise ValueError(f"{label} must be a JSON object")  # noqa: TRY004
+    return value
+
+
+def _canary_emit(report: dict[str, Any], args: argparse.Namespace, ci: bool) -> None:
+    print(redact_secrets(canary.format_report(report, args.format)), end="")
+    if ci and canary.EXIT_CODES[report["verdict"]]:
+        raise SystemExit(canary.EXIT_CODES[report["verdict"]])
+
+
+def _canary_refusal(
+    config: dict[str, Any],
+    args: argparse.Namespace,
+    fingerprints: dict[str, Any],
+    approval: dict[str, Any] | None,
+) -> str | None:
+    """Why a paid run may not start, before any request or ledger slot."""
+    if approval is None:
+        return "no standing approval was given for a paid route"
+    plan = dry_run_plan(config, args.tests, today=standing_approval_plan_date(approval))
+    verification = verify_standing_approval(approval, plan, fingerprints)
+    if not verification["ok"]:
+        return f"standing approval {verification['state']}: {verification['reason']}"
+    if args.ledger is None:
+        return "no ledger was given for a paid route"
+    return None
+
+
+def _canary_run(args: argparse.Namespace) -> None:
+    args.output_dir = args.output_dir or Path("results")
+    if args.no_env_file and args.env_file:
+        raise ValueError("--no-env-file cannot be combined with --env-file")
+    fingerprints, tests = _canary_fingerprints(args.config, args.tests)
+    contract = canary.contract_of(fingerprints, fingerprints["selection_sha256"])
+    baseline = _canary_baseline(args)
+    config = _migrate_config(args.config)
+    approval = _canary_load_optional(args.approval)
+    paid = any(model.get("provider") != "mock" for model in config["models"])
+    if args.fingerprint_out and args.fingerprint_out.exists() and not args.replace:
+        raise ValueError(
+            f"fingerprint already exists: {args.fingerprint_out}; use --replace"
+        )
+    if "prompt" not in config and not selected_profiles(config, tests):
+        raise ValueError("select a custom prompt before running the benchmark")
+    check_budget(config)
+    reason = _canary_refusal(config, args, fingerprints, approval) if paid else None
+    different = canary.incomparable(baseline, contract) if baseline else []
+    if reason is None and different:
+        reason = "incomparable contract: " + ", ".join(different)
+    if reason is None and paid:
+        _load_config_env_file(args.config, args, config)
+    if reason is None and paid and approval is not None:
+        try:
+            reserve_and_write(args.ledger, approval, start=args.start_ledger)
+        except ValueError as exc:
+            reason = f"ledger: {exc}"
+    if reason is not None:
+        _canary_emit(canary.blocked_report(reason), args, args.ci)
+        return
+    config["_source_config_path"] = str(args.config.resolve())
+    observer = canary.Observer()
+    selection = {
+        "prompt": None,
+        "tests": tests,
+        "environment": None,
+        "migration_check": False,
+        "smoke": False,
+    }
+    with benchmark_run_lock(args.output_dir):
+        result = redact_result(
+            run_benchmark(config, tests, selection=selection, observe_sample=observer)
+        )
+    save_result(result, args.output_dir)
+    fingerprint = canary.build_fingerprint(result, observer, contract)
+    if args.fingerprint_out:
+        write_json_artifact(
+            args.fingerprint_out,
+            fingerprint,
+            label="fingerprint",
+            replace=args.replace,
+        )
+    today = dry_run_plan(config, args.tests, today=today_utc())
+    status = {key: today[key] for key in ("pricing_coverage", "retirements")}
+    report = (
+        canary.compare(baseline, fingerprint)
+        if baseline
+        else canary.blocked_report(
+            "no baseline yet; review the fingerprint, then run `canary accept`"
+        )
+    )
+    report = canary.with_status(report, status)
+    _canary_emit(report, args, args.ci)
+
+
+def _canary_baseline(args: argparse.Namespace) -> dict[str, Any] | None:
+    """The accepted baseline, or None for a seeding run that writes a fingerprint."""
+    if not args.baseline.exists():
+        if not args.fingerprint_out:
+            raise ValueError(
+                f"baseline not found: {args.baseline}; a seeding run needs "
+                "--fingerprint-out"
+            )
+        return None
+    baseline = canary.validate_fingerprint(
+        _canary_load(args.baseline, "baseline"), "baseline"
+    )
+    canary.tolerance_of(baseline)
+    return baseline
+
+
+def _canary_load_optional(path: Path | None) -> dict[str, Any] | None:
+    return _canary_load(path, "standing approval") if path else None
+
+
+def _canary_accept(args: argparse.Namespace) -> None:
+    fingerprint = canary.validate_fingerprint(
+        _canary_load(args.fingerprint, "fingerprint"), "fingerprint"
+    )
+    write_json_artifact(
+        args.baseline,
+        canary.accepted_baseline(fingerprint),
+        label="baseline",
+        replace=args.replace,
+    )
+    print(f"Wrote baseline {args.baseline}. No request was sent.")
+
+
+def _canary_compare(args: argparse.Namespace) -> None:
+    report = canary.compare(
+        _canary_load(args.baseline, "baseline"),
+        _canary_load(args.current, "current fingerprint"),
+    )
+    _canary_emit(report, args, True)
 
 
 def _report_main(argv: list[str]) -> None:

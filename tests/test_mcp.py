@@ -2425,6 +2425,45 @@ def test_draft_contract_responses_are_confined_to_the_workspace(tmp_path):
         assert "workspace" in result["structuredContent"]["error"]
 
 
+def test_draft_contract_keeps_a_property_named_password(tmp_path):
+    (tmp_path / "schema.json").write_text(
+        '{"type": "object", "required": ["password", "token"], "properties": '
+        '{"password": {"type": "string"}, "token": {"type": "string"}}}'
+    )
+    (tmp_path / "app.py").write_text(
+        "from dataclasses import dataclass\n\n@dataclass\nclass Login:\n"
+        "    password: str\n    secret: str\n"
+    )
+
+    for target in ("schema.json", "app.py:Login"):
+        result = _draft_call(tmp_path, {"path": ".", "target": target})["result"]
+
+        report = result["structuredContent"]
+        assert result["isError"] is False, target
+        assert report["ok"] is True
+        properties = report["config"]["prompts"][0]["validation"]["json_schema"][
+            "properties"
+        ]
+        assert "password" in properties
+        assert "[REDACTED]" not in json.dumps(report)
+        assert any(rule["path"] == "$.password" for rule in report["rules"])
+
+
+def test_draft_contract_refuses_a_draft_that_holds_a_secret_value(tmp_path):
+    secret = "sk-ant-api03-" + "a" * 40
+    (tmp_path / "schema.json").write_text(
+        '{"type": "object", "properties": {"k": {"type": "string", '
+        f'"enum": ["{secret}", "b"]}}}}}}'
+    )
+
+    result = _draft_call(tmp_path, {"path": ".", "target": "schema.json"})["result"]
+
+    assert result["isError"] is True
+    error = result["structuredContent"]["error"]
+    assert "config.prompts[0]" in error
+    assert secret not in json.dumps(result)
+
+
 def test_draft_contract_path_confined_to_workspace(tmp_path):
     workspace = tmp_path / "workspace"
     workspace.mkdir()

@@ -1778,7 +1778,7 @@ def test_responses_that_look_like_secrets_or_are_unreadable_are_skipped(tmp_path
     assert skipped["secret.json:1"] == "looks like it holds a secret"
     assert skipped["latin.json"] == "not valid UTF-8"
     assert skipped["empty.txt"] == "empty"
-    assert ".hidden.json" not in skipped
+    assert skipped[".hidden.json"] == "hidden"
     assert "sk-ant" not in json.dumps(report)
     assert [f["source"] for f in report["fixtures"] if f["origin"] == "responses"] == [
         "ok.json:1"
@@ -1956,3 +1956,51 @@ def test_keywords_next_to_ref_are_written_only_where_the_draft_applies_them(
     assert any(i["construct"] == "$ref" for i in report["not_inferred"])
     if not written:
         assert _accepts_response(report, {"k": "v", "r": "x"}) is True
+
+
+def test_hidden_files_and_folders_in_responses_are_listed_as_hidden(tmp_path):
+    root = _schema_app(tmp_path / "app")
+    folder = _responses(
+        tmp_path, {"ok.json": GOOD, ".git/x.json": GOOD, "sub/.n.json": GOOD}
+    )
+
+    report = build_report(root, "schema.json", folder)
+
+    skipped = {item["path"]: item["reason"] for item in report["files"]["skipped"]}
+    assert skipped[".git"] == "hidden"
+    assert skipped["sub/.n.json"] == "hidden"
+    assert [f["source"] for f in report["fixtures"] if f["origin"] == "responses"] == [
+        "ok.json:1"
+    ]
+
+
+def test_terminal_text_escapes_control_characters_but_json_does_not(tmp_path):
+    schema = {
+        "title": "T\x1b[2J\rX",
+        "type": "object",
+        "properties": {"k\x1b[31m": {"type": "string", "pattern": "a\rb"}},
+    }
+    report = build_report(_schema_app(tmp_path, json.dumps(schema)), "schema.json")
+
+    text = contract_draft.format_report(report)
+
+    assert report["ok"] is True
+    assert "\x1b" not in text
+    assert "\r" not in text
+    assert "T\\x1b[2J\\rX" in text
+    assert "$.k\\x1b[31m" in text
+    assert report["target"]["name"] == "T\x1b[2J\rX"
+    properties = _schema(report)["properties"]
+    assert "k\x1b[31m" in properties
+    assert "\x1b" not in json.dumps(report)
+
+
+def test_terminal_text_escapes_python_model_names(tmp_path):
+    root = _app(
+        tmp_path,
+        "from dataclasses import dataclass\n\n@dataclass\nclass Ticket:\n    ok: str\n",
+    )
+    report = build_report(root, "app.py:Ticket")
+    report["rules"][0]["path"] = "$.bad\x1b[0m"
+
+    assert "\x1b" not in contract_draft.format_report(report)

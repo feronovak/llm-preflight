@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from .attestation import printable
 from .contracts import (
     _SCHEMA_TYPES,
     check_contract,
@@ -1528,6 +1529,14 @@ def _response_files(root: Path, skipped: list[dict[str, str]]) -> list[Path]:
                         "reason": "is a symlink",
                     }
                 )
+        for name in [*dirs, *files]:
+            if name.startswith("."):
+                skipped.append(
+                    {
+                        "path": (Path(current) / name).relative_to(root).as_posix(),
+                        "reason": "hidden",
+                    }
+                )
         dirs[:] = sorted(name for name in dirs if not name.startswith("."))
         found += [Path(current) / name for name in files if not name.startswith(".")]
         if len(found) > MAX_FILES:
@@ -2062,12 +2071,18 @@ def format_report(report: dict[str, Any]) -> str:
         + (", read limit reached" if files["limit_reached"] else "")
     )
     lines += [f"To do: {item}" for item in report["todo"]]
-    if report["config"] is not None:
-        lines.append(json.dumps(report["config"], indent=2, ensure_ascii=False))
+    config_at = len(lines)
     if report["written"]:
         lines.append(f"Wrote {report['written']}")
     lines += [f"Next: {item}" for item in report["next_commands"]]
-    return "\n".join(lines) + "\n"
+    # Names come from the project's files, so control characters are escaped;
+    # the JSON block already escapes them.
+    shown = [printable(line) for line in lines]
+    if report["config"] is not None:
+        shown.insert(
+            config_at, json.dumps(report["config"], indent=2, ensure_ascii=False)
+        )
+    return "\n".join(shown) + "\n"
 
 
 def exit_code(report: dict[str, Any]) -> int:

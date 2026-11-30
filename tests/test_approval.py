@@ -23,7 +23,7 @@ FINGERPRINTS = {
     "routes_sha256": "r" * 64,
     "selection_sha256": "s" * 64,
 }
-V1_PLAN_SHA256 = "14e582d088cd3ed97e56a7b9eb576747dc010546a7d8f53302936b64947d31b2"
+V1_PLAN_SHA256 = "14e582d088cd3ed97e56a7b9eb576747dc010546a7d8f53302936b64947d31b2"  # pragma: allowlist secret
 
 
 def standing(**overrides):

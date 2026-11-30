@@ -1,0 +1,9 @@
+name: ci
+on: push
+env:
+  CHAT_MODEL: "gpt-4o"
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo model gpt-4o

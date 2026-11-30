@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import copy
+import functools
 import hashlib
 import json
 import os
@@ -644,6 +645,7 @@ def _execute(
     concurrency: int,
     save_responses: bool | str,
     on_complete: Callable[[dict[str, Any], dict[str, Any]], None] | None = None,
+    observe: Callable[[str, dict[str, Any], dict[str, Any]], None] | None = None,
 ) -> list[dict[str, Any]]:
     samples: list[dict[str, Any]] = []
     with ThreadPoolExecutor(max_workers=concurrency) as pool:
@@ -703,6 +705,8 @@ def _execute(
             _add_response_preview(sample)
             if level is not None:
                 sample["concurrency"] = level
+            if observe:
+                observe(case["id"], case["evaluator"], dict(sample))
             failed_output = not sample["ok"] or not sample.get("valid_output", True)
             if (save_responses != "failures" and not save_responses) or (
                 save_responses == "failures" and not failed_output
@@ -759,6 +763,7 @@ def _run_profiles(
     warmup_samples: list[dict[str, Any]],
     on_complete: Callable[[dict[str, Any], str], None] | None = None,
     keep_mistral_top_p: bool = False,
+    observe: Callable[[str, dict[str, Any], dict[str, Any]], None] | None = None,
 ) -> list[dict[str, Any]]:
     repetitions = int(config.get("suite_repetitions", 1))
     save_responses = config.get("save_responses", False)
@@ -793,6 +798,7 @@ def _run_profiles(
                     level,
                     save_responses=save_responses,
                     on_complete=progress_callback,
+                    observe=observe,
                 )
                 samples.extend(level_samples)
                 by_concurrency.append(
@@ -813,6 +819,7 @@ def _run_profiles(
                 1,
                 save_responses=save_responses,
                 on_complete=progress_callback,
+                observe=observe,
             )
             by_concurrency = None
 
@@ -879,6 +886,10 @@ def run_benchmark(
     profile_selector: str | None = None,
     progress: Callable[[dict[str, Any]], None] | None = None,
     selection: Mapping[str, Any] | None = None,
+    observe_sample: Callable[
+        [dict[str, Any], str, dict[str, Any], dict[str, Any]], None
+    ]
+    | None = None,
 ) -> dict[str, Any]:
     """Run the benchmark and return its result.
 
@@ -887,6 +898,10 @@ def run_benchmark(
     how many times each prompt was sent, so a gate can tell which selection the
     run checked; it holds names only, never values. The result also records
     the GitHub Actions run it ran in, if any.
+
+    `observe_sample(model, case_id, evaluator, sample)` is an internal hook for
+    the canary. It sees a copy of each measured sample, response included,
+    before the runner drops the response; it cannot change the result.
     """
     identity = _run_identity()
     validate_config_validations(config)
@@ -998,6 +1013,9 @@ def run_benchmark(
                 warmup_samples,
                 on_complete=report_sample,
                 keep_mistral_top_p=needs_mistral_top_p(models),
+                observe=(
+                    functools.partial(observe_sample, model) if observe_sample else None
+                ),
             )
             if profiles
             else []
@@ -1020,6 +1038,13 @@ def run_benchmark(
                 for future in as_completed(futures):
                     sample = future.result()
                     _validate(sample, validation)
+                    if observe_sample:
+                        observe_sample(
+                            model,
+                            str(config.get("prompt_name") or "prompt"),
+                            validation_evaluator(validation),
+                            dict(sample),
+                        )
                     report_sample(sample, config.get("prompt_name", "config-prompt"))
                     if not _should_keep_response(config, sample):
                         sample.pop("response", None)

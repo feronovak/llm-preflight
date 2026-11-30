@@ -129,6 +129,14 @@ authorization remains separate from a numeric rating.
 
 **Consequence:** A receipt still has `authorizes_paid_run: false`. A missing, expired, mismatched or unbounded receipt, or a changed candidate, ends the run before any env file is loaded or provider is called.
 
+## The Action may run migrate to open, never merge, a retirement fix PR
+
+**Decision:** `retirement-pr` and its GitHub Action mode may run `migrate`'s bounded smoke to check a retirement fix. It opens the pull request as a draft and never merges it. The paid check runs only on a PR comment `/llm-preflight approve requests=N max-usd=X plan=<8 hex>` from a repository owner, member or collaborator whose bounds cover the plan rebuilt now. The maintainer approved this on 2026-11-30. It supersedes "The plugin and the Action cannot run `migrate`" in the entry "Migrate is command-line, plus one read-only MCP tool".
+
+**Why:** A retired model ID becomes a checked change only if the contract is run on the replacement. A comment carries the request count and the cost ceiling, binds to one plan, and records who approved what; a label cannot. The existing receipt and `migrate --run` stay the only spend path.
+
+**Consequence:** One comment gives one run. The command does not check the commenter; the caller must. `migrate --run` stays command-line and has no MCP tool, the receipt format and `authorizes_paid_run: false` do not change, and the plugin still cannot run `migrate`.
+
 ## Repeat migrate runs under one receipt
 
 **Decision:** A recorded receipt bounds each `migrate --run`, not their total; repeat runs on one receipt are not limited in code.

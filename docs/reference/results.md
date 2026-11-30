@@ -56,6 +56,21 @@ the config. Masking does not change the approval receipt hash, which still
 covers the unmasked plan; a receipt still reports `mismatch` when the plan
 changes.
 
+## Canary fingerprint and baseline files
+
+`canary run --fingerprint-out` writes a `llm-preflight-canary-fingerprint`
+file (`schema_version` 1): `contract` (`validator_version`, `contract_sha256`,
+`routes_sha256`, `selection_sha256`, `prompts`, `repetitions`) and `routes`, a
+map from `provider/model` to `verdict`, `observed_model` and `cases`; each case
+holds `samples`, `ok`, `failures`, `valid_rate`, `fenced_rate`, `format`,
+`keys`, `labels` (label to share), `latency_p50_seconds`, `input_tokens_p50`
+and `output_tokens_p50`. A baseline is the same file with a `tolerance` object
+(`canary accept` writes the defaults). Neither holds response or prompt text;
+key paths and declared labels are the shape of a response, not its content.
+`canary compare` and `canary run --format json` report `verdict` (`stable`,
+`drift`, `inconclusive`), `changes` (route, case, field, baseline, current,
+tolerance), `reasons` and, for a run, `status`.
+
 ## Standing approval and ledger files
 
 `canary approve` writes a `llm-preflight-standing-approval` file (`schema_version`

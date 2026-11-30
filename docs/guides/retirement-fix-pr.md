@@ -1,0 +1,99 @@
+# Retirement fix pull request
+
+**Last reviewed:** 2026-11-30 · **As of:** v2.26.0 (the Action mode needs 2.27.0)
+
+A model ID your repository names can be retired. This workflow opens a draft
+pull request that replaces it with the replacement the provider names, runs
+the no-spend checks, and, only after a repository member approves one bounded
+paid check, runs your contract against the replacement and reports `pass`,
+`fail` or `inconclusive`. It never merges anything. It runs in your own GitHub
+Actions with your own keys; llm-preflight hosts no service and collects no
+telemetry.
+
+The decisions live in the [`retirement-pr` command](../reference/cli.md); the
+Action mode only runs Git and `gh`. To try the edit without GitHub, run
+`llm-preflight retirement-pr --config benchmark.json --body body.md` in a
+checkout: it edits the files and writes the pull request body, and calls no
+provider.
+
+## Set it up
+
+1. In the repository, turn on **Settings > Actions > General > Allow GitHub
+   Actions to create and approve pull requests**. Without it the pull request
+   cannot be opened.
+2. Copy [the template](../../examples/github-actions/retirement-fix-pr.yml) to
+   `.github/workflows/retirement-fix-pr.yml`. It needs `package-version`
+   `2.27.0` or later. The key goes in the `approved-check` job only; change
+   `OPENAI_API_KEY` to the variables your `benchmark.json` names.
+3. Keep your contract in `benchmark.json`: the prompt, the tests and the
+   models you use today. It is the contract the replacement is checked
+   against. See [output contracts](output-contracts.md).
+
+The template has two jobs.
+
+| Job | Runs on | Can | Cannot |
+|---|---|---|---|
+| `prepare` | `schedule`, `workflow_dispatch` | push the `llm-preflight/retirement-fix` branch, open or update the draft pull request (`contents: write`, `pull-requests: write`) | read a secret, call a provider |
+| `approved-check` | `issue_comment`, from an owner, member or collaborator | run the one paid check, edit the pull request body, mark it ready (`contents: read`, `pull-requests: write`) | push, merge |
+
+`approved-check` checks out the default branch and never the pull request
+head, so the contract it runs and the key it holds are never exposed to the
+changes of the pull request.
+
+## What the pull request shows
+
+`prepare` replaces the literal IDs that
+[`--audit-source`](retirements.md) reports as `retired` or `retiring` and
+leaves every ID with no named usable replacement, every stale row and every
+file under `.github/workflows/` alone; the body lists those under "Not
+changed". It opens one pull request for the repository and updates it on later
+runs: the branch is rebuilt from the default branch each time, so do not add
+commits to it by hand. A pull request already marked ready goes back to draft
+when it is updated, because its content changed.
+
+The verdict is `inconclusive (paid check not approved)` and the pull request is
+a draft until the paid check has run. With no `benchmark.json`, a config with
+only `prompts`, an unbounded plan or an ID the contract does not cover, the
+body says why and offers no approval line; see
+[output contracts](output-contracts.md) and `llm-preflight init`.
+
+## Approve the paid check
+
+The body prints one line with the request count and cost ceiling of the plan:
+
+```text
+/llm-preflight approve requests=8 max-usd=0.0040 plan=1a2b3c4d
+```
+
+A repository owner, member or collaborator copies it into a comment on the pull
+request. The comment must hold exactly that line. The check runs only when the
+plan rebuilt from the default branch now has the same 8-hex prefix and its
+possible requests and maximum cost fit inside the numbers in the comment; one
+comment gives at most one run. The Action checks the commenter's association
+and that the pull request is the open `llm-preflight/retirement-fix` branch of
+this repository, in the workflow `if:` and again in the step, so a copied
+workflow that drops the `if:` still refuses a stranger.
+
+| Result | The pull request |
+|---|---|
+| `pass` | the body shows the verdict, the requests made and the tested default-branch commit; it is marked ready for review |
+| `fail` or `inconclusive` | the body shows the reason; it stays a draft; the job ends with exit 1 or 3 |
+| refused (other text, another plan, lower bounds) | nothing changes and no request is made; the job ends with exit 2 and a reason in the log |
+
+A comment from anyone else, on another pull request, or one that does not start
+with `/llm-preflight approve` is ignored with a notice in the job summary.
+Merging stays a human decision.
+
+## Limits
+
+- A pull request opened with `GITHUB_TOKEN` starts no other workflow, so your
+  tests do not run on it by themselves. To have them run, pass a token of
+  your own (a fine-grained personal access token or a GitHub App token with
+  `contents` and `pull-requests` write) as the Action's `token` input and as
+  the `token` of the `prepare` checkout step.
+- `retirement-pr` cannot be combined with `run-paid`, `attest` or `sign`.
+- The snapshot is the one bundled in the package version you install: a row
+  stale for more than 30 days is skipped, so keep the
+  [pin current](../automation/github-action.md#keep-the-pin-current).
+- The check proves your contract on the replacement for the models and
+  prompts in `benchmark.json`; IDs outside it are listed as not covered.

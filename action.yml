@@ -6,8 +6,20 @@ branding:
   color: purple
 
 inputs:
+  mode:
+    description: '"preflight" (default) runs the no-spend checks and the optional paid smoke. "retirement-pr" opens or updates a draft pull request that replaces retiring model IDs, and on an approval comment runs the one bounded paid check. Needs package-version 2.27.0 or later, and cannot be combined with run-paid, attest or sign.'
+    required: false
+    default: preflight
+  source:
+    description: Mode retirement-pr only. Directory of the repository whose literal model IDs are replaced.
+    required: false
+    default: .
+  token:
+    description: Mode retirement-pr only. Token the gh CLI uses to read, open and update the pull request. The branch is pushed with the credentials of the checkout step.
+    required: false
+    default: ${{ github.token }}
   config:
-    description: Path to the benchmark configuration.
+    description: Path to the benchmark configuration. In mode retirement-pr it is the contract the replacement is checked against; when the file is missing the pull request stays an inconclusive draft.
     required: false
     default: benchmark.json
   package-version:
@@ -34,6 +46,29 @@ inputs:
 runs:
   using: composite
   steps:
+    - name: Check the mode and its inputs
+      shell: bash
+      env:
+        MODE: ${{ inputs.mode }}
+        RUN_PAID: ${{ inputs.run-paid }}
+        ATTEST: ${{ inputs.attest }}
+        SIGN: ${{ inputs.sign }}
+      run: |
+        set -euo pipefail
+        case "$MODE" in
+          preflight) exit 0 ;;
+          retirement-pr) ;;
+          *)
+            echo 'mode must be "preflight" or "retirement-pr"' >&2
+            exit 1
+            ;;
+        esac
+        for name in RUN_PAID ATTEST SIGN; do
+          if [ "${!name}" = "true" ]; then
+            echo 'mode "retirement-pr" cannot be combined with run-paid, attest or sign: its one paid check runs only on an approval comment' >&2
+            exit 1
+          fi
+        done
     - name: Check proof-of-preflight inputs
       if: ${{ inputs.attest == 'true' || inputs.sign == 'true' }}
       shell: bash
@@ -68,7 +103,17 @@ runs:
         done
         echo "PyPI does not yet serve llm-preflight==${version}" >&2
         exit 1
+    - name: Check that the package has retirement-pr
+      if: ${{ inputs.mode == 'retirement-pr' }}
+      shell: bash
+      run: |
+        set -euo pipefail
+        if ! llm-preflight retirement-pr --help > /dev/null 2>&1; then
+          echo 'mode "retirement-pr" needs package-version 2.27.0 or later' >&2
+          exit 1
+        fi
     - name: Run no-spend preflight checks
+      if: ${{ inputs.mode != 'retirement-pr' }}
       shell: bash
       env:
         CONFIG: ${{ inputs.config }}
@@ -87,7 +132,7 @@ runs:
         } >> "$GITHUB_STEP_SUMMARY"
     - name: Run explicitly authorized paid smoke
       id: paid
-      if: ${{ inputs.run-paid == 'true' }}
+      if: ${{ inputs.mode != 'retirement-pr' && inputs.run-paid == 'true' }}
       shell: bash
       env:
         CONFIG: ${{ inputs.config }}
@@ -132,6 +177,110 @@ runs:
               "$record" "$predicate"
             echo "predicate=$predicate" >> "$GITHUB_OUTPUT"
           fi
+        fi
+        exit "$status"
+    - name: Open or update the retirement fix pull request
+      if: ${{ inputs.mode == 'retirement-pr' && github.event_name != 'issue_comment' }}
+      shell: bash
+      env:
+        CONFIG: ${{ inputs.config }}
+        SOURCE: ${{ inputs.source }}
+        GH_TOKEN: ${{ inputs.token }}
+        REPOSITORY: ${{ github.repository }}
+      run: |
+        set -euo pipefail
+        branch="llm-preflight/retirement-fix"
+        work="$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/llm-preflight-retirement.XXXXXX")"
+        trap 'rm -rf "$work"' EXIT
+        field() { python -c 'import json, sys; print(json.load(open(sys.argv[1]))[sys.argv[2]])' "$work/result.json" "$1"; }
+        args=(--source "$SOURCE" --body "$work/body.md" --json)
+        if [ -f "$CONFIG" ]; then
+          args+=(--config "$CONFIG")
+        fi
+        llm-preflight retirement-pr "${args[@]}" > "$work/result.json"
+        if [ "$(field decision)" = "none" ]; then
+          echo "No retiring model ID to replace; no pull request opened." >> "$GITHUB_STEP_SUMMARY"
+          exit 0
+        fi
+        mapfile -d '' -t paths < <(python -c 'import json, sys; sys.stdout.write("".join(path + "\0" for path in sorted({swap["path"] for swap in json.load(open(sys.argv[1]))["swaps"]})))' "$work/result.json")
+        title="$(python -c 'import json, sys; print(json.load(open(sys.argv[1]))["pr"]["title"])' "$work/result.json")"
+        git checkout -B "$branch"
+        git -C "$SOURCE" add -- "${paths[@]}"
+        git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -m "$title"
+        expected="$(git ls-remote --heads origin "$branch" | cut -f1)"
+        git push --force-with-lease="$branch:$expected" origin "HEAD:refs/heads/$branch"
+        base="$(gh repo view "$REPOSITORY" --json defaultBranchRef --jq .defaultBranchRef.name)"
+        number="$(gh pr list --repo "$REPOSITORY" --head "$branch" --state open --json number --jq '.[0].number // empty')"
+        if [ -z "$number" ]; then
+          gh pr create --repo "$REPOSITORY" --draft --base "$base" --head "$branch" --title "$title" --body-file "$work/body.md"
+        else
+          gh pr edit "$number" --repo "$REPOSITORY" --title "$title" --body-file "$work/body.md"
+          if [ "$(gh pr view "$number" --repo "$REPOSITORY" --json isDraft --jq .isDraft)" = "false" ]; then
+            gh pr ready "$number" --repo "$REPOSITORY" --undo
+          fi
+        fi
+        echo "Retirement fix pull request is a draft until the approved check passes." >> "$GITHUB_STEP_SUMMARY"
+    - name: Run the approved retirement check
+      if: ${{ inputs.mode == 'retirement-pr' && github.event_name == 'issue_comment' }}
+      shell: bash
+      env:
+        CONFIG: ${{ inputs.config }}
+        SOURCE: ${{ inputs.source }}
+        ENV_FILE: ${{ inputs.env-file }}
+        GH_TOKEN: ${{ inputs.token }}
+        REPOSITORY: ${{ github.repository }}
+        EVENT_PATH: ${{ github.event_path }}
+      run: |
+        set -euo pipefail
+        branch="llm-preflight/retirement-fix"
+        work="$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/llm-preflight-retirement.XXXXXX")"
+        trap 'rm -rf "$work"' EXIT
+        event() { python -c '
+        import json, sys
+        value = json.load(open(sys.argv[1]))
+        for key in sys.argv[2].split("."):
+            value = value.get(key) if isinstance(value, dict) else None
+        sys.stdout.write("" if value is None else str(value))' "$EVENT_PATH" "$1"; }
+        skip() { echo "::notice::Retirement check not run: $1"; echo "Retirement check not run: $1" >> "$GITHUB_STEP_SUMMARY"; exit 0; }
+        event comment.body > "$work/comment.txt"
+        case "$(cat "$work/comment.txt")" in
+          "/llm-preflight approve"*) ;;
+          *) skip "the comment is not an approval" ;;
+        esac
+        [ "$(event action)" = "created" ] || skip "only a new comment approves"
+        case "$(event comment.author_association)" in
+          OWNER|MEMBER|COLLABORATOR) ;;
+          *) skip "the commenter is not a repository owner, member or collaborator" ;;
+        esac
+        number="$(event issue.number)"
+        [ -n "$(event issue.pull_request.url)" ] || skip "the comment is not on a pull request"
+        head="$(gh pr view "$number" --repo "$REPOSITORY" --json headRefName,isCrossRepository,state --jq '[.headRefName, .isCrossRepository, .state] | @tsv')"
+        [ "$head" = "$(printf '%s\tfalse\tOPEN' "$branch")" ] || skip "the pull request is not the open $branch branch of this repository"
+        args=(--source "$SOURCE" --body "$work/body.md" --approve-comment "$work/comment.txt"
+          --approver "$(event comment.user.login)" --approval-url "$(event comment.html_url)"
+          --output-dir "$work/results")
+        if [ -f "$CONFIG" ]; then
+          args+=(--config "$CONFIG")
+        fi
+        if [ -n "$ENV_FILE" ]; then
+          args+=(--env-file "$ENV_FILE")
+        else
+          args+=(--no-env-file)
+        fi
+        set +e
+        llm-preflight retirement-pr "${args[@]}"
+        status=$?
+        set -e
+        if [ "$status" -eq 2 ] || [ ! -s "$work/body.md" ]; then
+          echo "The approval was refused or could not run; no paid request was made." >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
+        fi
+        gh pr edit "$number" --repo "$REPOSITORY" --body-file "$work/body.md"
+        if [ "$status" -eq 0 ]; then
+          gh pr ready "$number" --repo "$REPOSITORY"
+          echo "The approved check passed; the pull request is ready for review. It is never merged by this action." >> "$GITHUB_STEP_SUMMARY"
+        else
+          echo "The approved check did not pass; the pull request stays a draft." >> "$GITHUB_STEP_SUMMARY"
         fi
         exit "$status"
     - name: Upload the preflight record

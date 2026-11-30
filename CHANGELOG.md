@@ -12,6 +12,8 @@ All notable changes to this project are documented here.
 
 - `llm-preflight canary run`, `canary accept` and `canary compare` check a frozen contract for silent provider changes. `run` sends the config's requests, keeps only the shape of the answers (format, key paths, declared labels, valid and fenced rates, latency and token medians, the provider-reported model) and reports `stable`, `drift` with the changed fields, or `inconclusive` (provider errors, a different contract, no approval or ledger room) against a baseline you accepted with `accept`. A route that is not `mock` runs only under a valid standing approval and a ledger with room (reserved under a lock, so two runs cannot both take the last slot), and `--start-ledger` is the only way to create a ledger. `compare` works offline and exits 0, 1 or 3. Reports carry no response or prompt text. See [CLI reference](docs/reference/cli.md#canary-scheduled-drift-check).
 
+- A copyable weekly GitHub workflow, `examples/github-actions/canary.yml`, runs `llm-preflight canary run` on a schedule under a standing approval and a ledger restored from the previous run's artifact. It opens or updates one `llm-preflight-canary` issue on drift or an inconclusive result, uploads the ledger, fingerprint and report for 90 days, and never writes to the repository. The new [canary guide](docs/guides/canary.md) covers setup and reading results; the template is not verified against a released package until the next release.
+
 ### Fixed
 
 - `--verify-approval-receipt` and `migrate --verify-approval-receipt` now report `invalid` for a receipt whose `kind` is not `llm-preflight-approval-receipt`, so a standing approval is never accepted as a single-run receipt. Receipts written by earlier versions are unaffected.

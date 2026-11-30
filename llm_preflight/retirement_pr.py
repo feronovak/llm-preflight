@@ -23,6 +23,7 @@ from typing import Any
 from .approval import create_approval_receipt, write_approval_receipt
 from .git import run_git
 from .migrate import _COPIED, build_report, exit_code
+from .migrate import _load as _load_config
 from .redaction import redact_secrets
 from .retirements import DEFAULT_MAX_AGE_DAYS
 from .source_audit import audit_source
@@ -290,9 +291,9 @@ def _mark_coverage(swaps: list[dict[str, Any]], report: dict[str, Any] | None) -
 
 
 def _config_rows(config: Path) -> dict[tuple[str, str], list[dict[str, Any]]]:
-    """The contract's model rows by provider and catalog ID."""
+    """The contract's model rows, aliases resolved, by provider and catalog ID."""
     rows: dict[tuple[str, str], list[dict[str, Any]]] = {}
-    for row in json.loads(config.read_text(encoding="utf-8")).get("models", []):
+    for row in _load_config(config)["models"]:
         key = (row.get("provider", "openai_compatible"), _catalog(row["model"]).lower())
         rows.setdefault(key, []).append(row)
     return rows

@@ -307,6 +307,32 @@ def test_config_row_with_overrides_is_not_edited_and_stays_inconclusive(
     assert spend["benchmark"] == 0
 
 
+def test_alias_contract_with_overrides_exits_cleanly_and_edits_nothing(
+    rows, spend, repo, monkeypatch, capsys
+):
+    config = {
+        "name": "alias contract",
+        "prompt": "Reply with the single word OK.",
+        "models": ["fast"],
+        "aliases": {
+            "fast": {
+                "provider": "openai",
+                "model": "gpt-4o",
+                "input_cost_per_million": 2.5,
+                "output_cost_per_million": 10,
+            }
+        },
+    }
+    text = json.dumps(config, indent=2)
+    (repo / "benchmark.json").write_text(text)
+    code, result, err = _run(monkeypatch, capsys, repo)
+    assert code == 0 and "Traceback" not in err
+    assert (repo / "benchmark.json").read_text() == text
+    assert any(s["reason"] == "contract_row_has_overrides" for s in result["skipped"])
+    assert result["decision"] == "inconclusive" and result["approval_line"] is None
+    assert spend["benchmark"] == 0
+
+
 def _main_checkout_with(repo, config_text):
     main = _main_checkout(repo)
     (main / "benchmark.json").write_text(config_text)

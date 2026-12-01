@@ -646,7 +646,7 @@ def test_qwen_4_max_official_snapshot_pricing():
 
     assert model["input_cost_per_million"] == 1.5
     assert model["output_cost_per_million"] == 4.5
-    assert model["cached_input_cost_per_million"] == 0.075
+    assert model["cached_input_cost_per_million"] is None
     assert model["cache_write_input_cost_per_million"] == 1.875
     assert model["pricing_metadata"]["as_of"] == "2026-11-21"
     assert model["pricing_metadata"]["source_url"] == (
@@ -1285,7 +1285,7 @@ def test_public_snapshot_metadata_is_refreshed_after_a_package_upgrade(monkeypat
     assert refreshed["pricing_metadata"]["as_of"] == "2026-08-11"
 
 
-@pytest.mark.parametrize("model_id", ["qwen3.8-max", "qwen3.8-flash"])
+@pytest.mark.parametrize("model_id", ["qwen4-max", "qwen3.8-max", "qwen3.8-flash"])
 def test_native_model_studio_cache_price_needs_reviewed_account_evidence(model_id):
     model = apply_public_pricing({"provider": "qwen", "model": model_id})
     assert model["cached_input_cost_per_million"] is None

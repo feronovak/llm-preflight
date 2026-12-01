@@ -179,13 +179,14 @@ route, settings and date.
 
 ### Native Qwen 3.8 corrections in source
 
-The Max and Flash rows use Model Studio Singapore/International standard
+The Qwen 4 Max, Qwen 3.8 Max and Flash rows use Model Studio Singapore/International standard
 input/output prices, rechecked against [Alibaba's pricing page](https://www.alibabacloud.com/help/en/model-studio/model-pricing)
 on November 21. Other regions and deployment scopes require their own reviewed
 overrides. For these models, [cache prices](https://www.alibabacloud.com/help/en/model-studio/context-cache)
 must come from the account console. The source defaults their cache-hit rate
 to `null`, so reported cache hits leave cost unknown until an explicit reviewed
-override is supplied. QwenCloud cache prices are not substituted.
+override is supplied. `qwen4-max` keeps its cache-write rate of 1.875 (5-minute
+rate). QwenCloud cache prices are not substituted.
 
 2.22.0 also uses `max_completion_tokens` for native Qwen 3.8
 Max, Max-0902 and Flash, covering reasoning plus answer; `qwen4-max` uses it

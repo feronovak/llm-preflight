@@ -18,8 +18,8 @@ from .retirements import GEMINI_MODEL_REDIRECTS
 # freshness still requires a new review. Redirected Gemini aliases have no
 # reviewed effective-route price and are deliberately omitted.
 # DeepSeek snapshots use peak rates (input, cache hit, output); off-peak is half.
-# Qwen 3.8 snapshots use Model Studio Singapore/International list rates;
-# its cache-hit price needs account-console evidence. TypeSafe Jev bills input only.
+# Qwen 3.8 and Qwen 4 Max snapshots use Model Studio Singapore/International
+# list rates; their cache-hit price needs account-console evidence. TypeSafe Jev bills input only.
 # Snapshot rows were reviewed against their primary official sources on
 # their recorded dates. Qwen rows retain USD list rates, excluding temporary
 # discounts.
@@ -475,7 +475,7 @@ PUBLIC_PRICING_DETAILS: dict[tuple[str, str], dict[str, Any]] = {
         "cached_input_cost_per_million": 0.044,
     },
     ("qwen", "qwen4-max"): {
-        "cached_input_cost_per_million": 0.075,
+        "cached_input_cost_per_million": None,
         "cache_write_input_cost_per_million": 1.875,
     },
     ("qwen", "qwen3.8-max"): {

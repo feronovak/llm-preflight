@@ -361,7 +361,7 @@ def test_published_openai_cache_writes_use_the_full_request_context_boundary(
         + 1000 * output_rate
     ) / 1_000_000
     assert estimate_sample_cost(sample, model) == pytest.approx(expected)
-    expected_as_of = "2026-12-01" if model_id == "gpt-5.6-sol" else "2026-11-21"
+    expected_as_of = "2026-11-04" if model_id == "gpt-5.6-sol" else "2026-11-21"
     assert model["pricing_metadata"]["as_of"] == expected_as_of
 
 
@@ -421,15 +421,16 @@ def test_current_release_refreshes_every_reviewed_snapshot_row():
         return {m for (_, m), rates in PUBLIC_PRICING.items() if rates[2] == day}
 
     assert {rates[2] for rates in PUBLIC_PRICING.values()} == {
+        "2026-11-04",
         "2026-11-18",
         "2026-11-21",
         "2026-11-23",
         "2026-11-27",
-        "2026-12-01",
     }
-    # gpt-5.6-sol was re-read on 2026-12-01: its pages still list the
-    # promotional rate after the stated end date and publish no later rate.
-    assert priced_on("2026-12-01") == {"gpt-5.6-sol"}
+    # The promotional gpt-5.6-sol price ended 2026-11-30 and no later rate is
+    # published: the row is not re-dated past its promotion end, so it goes
+    # stale on 2026-12-05.
+    assert priced_on("2026-11-04") == {"gpt-5.6-sol"}
     # Moonshot's page renders no prices, so the two Kimi rows keep their date.
     assert priced_on("2026-11-18") == {"kimi-k3.1-pro", "kimi-k3.1-pro-highspeed"}
     assert priced_on("2026-11-23") == {"claude-haiku-4-5-20251001", "claude-opus-4-8"}

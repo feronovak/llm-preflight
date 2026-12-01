@@ -5,7 +5,7 @@
   "warmups": 0,
   "concurrency": 1,
   "max_requests": 100,
-  "max_estimated_cost_usd": 0.035922,
+  "max_estimated_cost_usd": 0.030572,
   "require_current_pricing": true,
   "request": {
     "temperature": 0,
@@ -15,12 +15,6 @@
     {
       "provider": "openai",
       "model": "gpt-5.6-luna",
-      "catalog_type": "text-ready",
-      "capabilities": {"adapter": "openai_responses"}
-    },
-    {
-      "provider": "openai",
-      "model": "gpt-5.6-sol",
       "catalog_type": "text-ready",
       "capabilities": {"adapter": "openai_responses"}
     },

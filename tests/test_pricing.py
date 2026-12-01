@@ -834,7 +834,7 @@ def test_public_pricing_snapshot_is_reviewed_for_this_release():
         ("mistral", "mistral-large-4-0"): (0.7, 2.1, "2026-11-21"),
         ("openai", "gpt-5.6-luna"): (0.2, 1.2, "2026-11-21"),
         ("openai", "gpt-5.6-terra"): (2.0, 12.0, "2026-11-21"),
-        ("openai", "gpt-5.6-sol"): (4.0, 20.0, "2026-12-01"),
+        ("openai", "gpt-5.6-sol"): (4.0, 20.0, "2026-11-04"),
         ("openai", "gpt-5.5"): (5.0, 30.0, "2026-11-21"),
         ("openai", "gpt-5.4-mini"): (0.75, 4.5, "2026-11-21"),
         ("openai", "gpt-5.4-nano"): (0.2, 1.25, "2026-11-21"),
@@ -915,15 +915,33 @@ def test_approved_smoke_cohort_has_complete_current_pricing(snapshot_review_day)
     )
 
     assert report["summary"] == {
-        "selected": 7,
-        "billable": 7,
+        "selected": 6,
+        "billable": 6,
         "exempt": 0,
-        "priced": 7,
+        "priced": 6,
         "undated": 0,
         "stale": 0,
         "unknown": 0,
     }
     assert report["enforcement_ok"] is True
+
+
+def test_gpt_5_6_sol_is_not_redated_past_its_promotion_end():
+    models = resolve_pricing([{"provider": "openai", "model": "gpt-5.6-sol"}])["models"]
+    assert models[0]["pricing_metadata"]["as_of"] == "2026-11-04"
+
+    last_fresh = pricing_coverage_report(
+        models, today=date(2026, 12, 4), require_current_pricing=True
+    )
+    assert last_fresh["summary"]["priced"] == 1
+    assert last_fresh["enforcement_ok"] is True
+
+    expired = pricing_coverage_report(
+        models, today=date(2026, 12, 5), require_current_pricing=True
+    )
+    assert expired["summary"]["stale"] == 1
+    assert expired["models"][0]["status"] == "stale"
+    assert expired["enforcement_ok"] is False
 
 
 def test_mock_fixtures_do_not_count_as_priced_billable_models():

@@ -8,11 +8,12 @@ are described in [native provider checks](native-providers.md).
 
 Package version: **2.26.0**. The table records this version's reviewed
 public-route rates, not account access or model quality.
-The `gpt-5.6-sol` row was reviewed on 2026-12-01 UTC and becomes stale on
-2027-01-01. Its official model and pricing pages, re-read that day, still list
-the promotional rate with an end date of November 30, 2026; no later rate is
-published, so the row records the listed rate and no later transition is
-invented. The `kimi-k3.1-pro` and `kimi-k3.1-pro-highspeed` rows were reviewed
+The `gpt-5.6-sol` row keeps its 2026-11-04 review date and becomes stale on
+2026-12-05. Its official model and pricing pages, re-read on 2026-12-01, still
+list the promotional rate with an end date of November 30, 2026 and publish no
+current rate, so the row is not re-dated; the pricing check blocks it from
+2026-12-05 until a reviewed rate is bundled or a reviewed price override is
+supplied. The `kimi-k3.1-pro` and `kimi-k3.1-pro-highspeed` rows were reviewed
 on 2026-11-18 and become stale on 2026-12-19: Moonshot's pricing page rendered
 no prices on 2026-12-01, so their rates could not be re-read. The
 `claude-haiku-4-5-20251001` and `claude-opus-4-8` rows were reviewed on
@@ -88,7 +89,7 @@ Responses API, so a run needs `adapter: openai_responses`.
 | `openai` | `gpt-6-luna` | 0.10 | 0.50 | 2026-11-21 |
 | `openai` | `gpt-6-cyber` | 20.00 | 100.00 | 2026-11-21 |
 | `openai` | `gpt-5.6-cyber` | 12.50 | 75.00 | 2026-11-21 |
-| `openai` | `gpt-5.6-sol` | 4.00 | 20.00 | 2026-12-01 |
+| `openai` | `gpt-5.6-sol` | 4.00 | 20.00 | 2026-11-04 |
 | `openai` | `gpt-5.6-terra` | 2.00 | 12.00 | 2026-11-21 |
 | `openai` | `gpt-5.6-luna` | 0.20 | 1.20 | 2026-11-21 |
 | `openai` | `gpt-5.5` | 5.00 | 30.00 | 2026-11-21 |
@@ -174,7 +175,7 @@ tokens: $1 input, $0.05 cache reads, $1.25 cache writes (30-minute retention),
 and $5 output. Above 272,000 total input tokens, input and cache rates double
 and output costs $7.50 for the whole request. Twelve-hour cache writes, Fast,
 Batch/Flex and regional processing require their own reviewed overrides.
-The row becomes stale on 2026-12-19; strict pricing then blocks execution.
+The row becomes stale on 2026-12-22; strict pricing then blocks execution.
 OpenAI retirement status remains unknown when its deprecations page does not
 list an ID. Pricing coverage does not establish account access or approval.
 
@@ -329,9 +330,10 @@ The adapter already retains reported cache-write counts. Cost accounting now
 prices those counts and the no-spend budget includes the possible write
 premium, 1.25 times the applicable input rate. Cache writes count toward the
 full request's 272k threshold. GPT-6.1 Sol's write rates remain as below.
-GPT-5.6 Sol's promotional pricing is available until November 30, 2026, per
-the official model and pricing pages; no later rate is published, so no later
-transition is invented.
+GPT-5.6 Sol's promotional pricing was available until November 30, 2026, per
+the official model and pricing pages. On 2026-12-01 the pages still list that
+rate and publish no later one, so the row keeps its 2026-11-04 review date and
+no later transition is invented.
 
 ### Cache-read rates for older OpenAI and Claude rows
 

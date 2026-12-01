@@ -124,7 +124,7 @@ def test_tracked_approved_smoke_cohort_is_fully_eligible(snapshot_review_day):
 
     report = smoke_eligibility_report(resolve_models(config), config)
 
-    assert report["summary"] == {"discovered": 7, "needs_review": 0, "eligible": 7}
+    assert report["summary"] == {"discovered": 6, "needs_review": 0, "eligible": 6}
 
 
 def test_every_non_eligible_reason_has_a_next_step():

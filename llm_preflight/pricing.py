@@ -27,7 +27,7 @@ from .retirements import GEMINI_MODEL_REDIRECTS
 PUBLIC_PRICING: dict[tuple[str, str], tuple[float, float, str]] = {
     ("openai", "gpt-5.6-luna"): (0.2, 1.2, "2026-11-21"),
     ("openai", "gpt-5.6-terra"): (2.0, 12.0, "2026-11-21"),
-    ("openai", "gpt-5.6-sol"): (4.0, 20.0, "2026-12-01"),
+    ("openai", "gpt-5.6-sol"): (4.0, 20.0, "2026-11-04"),
     ("openai", "gpt-5.5"): (5.0, 30.0, "2026-11-21"),
     ("openai", "gpt-5.4-mini"): (0.75, 4.5, "2026-11-21"),
     ("openai", "gpt-5.4-nano"): (0.2, 1.25, "2026-11-21"),

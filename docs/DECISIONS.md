@@ -164,3 +164,11 @@ authorization remains separate from a numeric rating.
 **Decision:** The `pypi` GitHub environment has no required reviewers, so no person approves the PyPI job after the tag. The owner's approval to publish is the `v*` tag for a manual release, and turning the repository variable `AUTO_RELEASE` on for an automatic data-only release, where the GitHub App creates the tag. The maintainer decided this on 2026-11-17.
 
 **Consequence:** Build-rating gate 5 reads the owner's approval as that tag or variable. `docs/development/releases.md` states that the environment has no required reviewers.
+
+## Canary and standing approvals are CLI and Action only
+
+**Decision:** `canary` and standing approvals ship in 2.27.0 on the CLI and the GitHub Action workflow template only. The MCP server and the plugin have no canary or standing-approval tool. The maintainer decided this on 2026-12-01.
+
+**Scope:** This entry covers 2.27.0.
+
+**Consequence:** `docs/guides/canary.md` states the limitation. A canary or standing-approval tool in MCP or the plugin needs its own decision.

@@ -5983,8 +5983,8 @@ def _canary_config(tmp_path):
     return config
 
 
-def _canary_approve(monkeypatch, config, approval, *extra, ceiling="0.05"):
-    expiry = datetime.now(timezone.utc) + timedelta(days=30)
+def _canary_approve(monkeypatch, config, approval, *extra, ceiling="0.05", now=None):
+    expiry = (now or datetime.now(timezone.utc)) + timedelta(days=30)
     monkeypatch.setattr(
         sys,
         "argv",
@@ -6172,7 +6172,12 @@ def test_canary_approve_plan_and_receipt_share_one_clock(monkeypatch, tmp_path):
     monkeypatch.setattr(cli, "dry_run_plan", spy)
     approval = tmp_path / "a.json"
 
-    _canary_approve(monkeypatch, _canary_config(tmp_path), approval)
+    _canary_approve(
+        monkeypatch,
+        _canary_config(tmp_path),
+        approval,
+        now=datetime(2026, 11, 30, 23, 59, 59, tzinfo=timezone.utc),
+    )
 
     created = json.loads(approval.read_text())["created_at"]
     assert seen == [date(2026, 11, 30)]

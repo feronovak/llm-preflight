@@ -605,3 +605,22 @@ def test_case_with_no_successful_request_is_inconclusive_in_compare(
 
     assert code == 3
     assert json.loads(captured.out)["verdict"] == "inconclusive"
+
+
+@pytest.mark.parametrize(
+    ("base", "now", "ratio", "change", "moved"),
+    [
+        (1.0, 2.0, 2.0, 0.0, True),
+        (1.0, 1.9, 2.0, 0.0, False),
+        (2.0, 1.0, 2.0, 0.0, True),
+        (1.0, 2.0, 2.0, 1.0, True),
+        (1.0, 2.0, 2.0, 1.1, False),
+        (0.0, 1.0, 2.0, 0.0, True),
+        (None, None, 2.0, 0.0, False),
+        (None, 1.0, 2.0, 0.0, True),
+    ],
+)
+def test_moved_is_inclusive_at_the_exact_ratio_and_change_boundary(
+    base, now, ratio, change, moved
+):
+    assert canary._moved(base, now, ratio, change) is moved

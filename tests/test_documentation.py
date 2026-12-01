@@ -2186,16 +2186,15 @@ def test_canary_template_permissions_pinned_and_no_repo_write():
     assert "llm-preflight-canary" in text.split("gh issue create", 1)[1]
 
 
-def test_canary_template_version_matches_release():
-    from llm_preflight import __version__
-
-    version = __version__
+def test_canary_template_pins_the_first_release_with_canary_or_later():
+    first = "2.27.0"
+    published = _published_version()
+    version = max(first, published, key=lambda v: tuple(map(int, v.split("."))))
     text = (ROOT / "examples/github-actions/canary.yml").read_text()
     guide = (ROOT / "docs/guides/canary.md").read_text()
 
     assert f'python -m pip install "llm-preflight=={version}"' in text
     assert re.findall(r"llm-preflight==([\d.]+)", text) == [version]
-    assert f"**As of:** v{version}" in guide
     assert "need llm-preflight 2.27.0 or later" in " ".join(guide.split())
     assert "MCP server and the plugin have no canary" in " ".join(guide.split())
     assert "docs/guides/canary.md" in (

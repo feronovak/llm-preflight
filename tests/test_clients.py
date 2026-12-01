@@ -1930,8 +1930,9 @@ def test_gemini_4_generate_content_protocol_and_cost(
     assert sample["input_tokens"] == 1000
     assert sample["cached_input_tokens"] == 800
     assert sample["output_tokens"] == 100
+    # gemini-4-argon and gemini-4-carbon move to 4/20 on 2026-12-01.
     expected_cost = {"gemini-4-hydrogen": 0.00111, "gemini-4-neon": 0.00222}.get(
-        model_id, 0.00148
+        model_id, 0.00296
     )
     assert estimate_sample_cost(sample, model) == pytest.approx(expected_cost)
     assert captured == [

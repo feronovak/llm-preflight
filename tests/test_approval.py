@@ -305,3 +305,13 @@ def test_concurrent_reservations_cannot_both_take_the_last_slot(tmp_path):
 
     assert outcomes.count("ok") == total - 1
     assert json.loads(path.read_text())["months"]["2026-11"]["runs"] == total
+
+
+def test_verify_accepts_expiry_exactly_12_months_after_creation_and_refuses_later():
+    exact = standing(expires_at="2027-11-30T12:00:00+00:00")
+    one_second_later = {**exact, "expires_at": "2027-11-30T12:00:01+00:00"}
+
+    assert verify(exact)["state"] == "recorded"
+    result = verify(one_second_later)
+    assert result["state"] == "invalid"
+    assert result["reason"] == "standing approval is malformed"

@@ -212,3 +212,24 @@ def test_eligibility_next_step_covers_refused_text_and_priced_entries():
     assert eligibility_next_step(
         {"provider": "openai", "model": "m", "reason": "unknown_pricing"}
     ) == ("add reviewed direct-provider pricing with an as_of date")
+
+
+def test_smoke_eligibility_today_decides_pricing_staleness():
+    from datetime import date
+
+    row = {
+        "provider": "openai",
+        "model": "ready",
+        "catalog_type": "text-ready",
+        "capabilities": {"adapter": "openai_responses"},
+        "input_cost_per_million": 1,
+        "output_cost_per_million": 2,
+        "pricing_metadata": {"source": "official snapshot", "as_of": "2026-11-18"},
+    }
+    config = {"max_requests": 8, "max_estimated_cost_usd": 1}
+
+    fresh = smoke_eligibility_report([row], config, today=date(2026, 11, 30))
+    stale = smoke_eligibility_report([row], config, today=date(2027, 3, 1))
+
+    assert fresh["models"][0]["reason"] == "eligible"
+    assert stale["models"][0]["reason"] != "eligible"

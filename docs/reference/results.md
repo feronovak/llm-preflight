@@ -56,6 +56,35 @@ the config. Masking does not change the approval receipt hash, which still
 covers the unmasked plan; a receipt still reports `mismatch` when the plan
 changes.
 
+## Canary fingerprint and baseline files
+
+`canary run --fingerprint-out` writes a `llm-preflight-canary-fingerprint`
+file (`schema_version` 1): `contract` (`validator_version`, `contract_sha256`,
+`routes_sha256`, `selection_sha256`, `prompts`, `repetitions`) and `routes`, a
+map from `provider/model` to `verdict`, `observed_model` and `cases`; each case
+holds `samples`, `ok`, `failures`, `valid_rate`, `fenced_rate`, `format`,
+`keys`, `labels` (label to share), `latency_p50_seconds`, `input_tokens_p50`
+and `output_tokens_p50`. A baseline is the same file with a `tolerance` object
+(`canary accept` writes the defaults). Neither holds response or prompt text;
+key paths and declared labels are the shape of a response, not its content.
+`canary compare` and `canary run --format json` report `verdict` (`stable`,
+`drift`, `inconclusive`), `changes` (route, case, field, baseline, current,
+tolerance), `reasons` and, for a run, `status`.
+
+## Standing approval and ledger files
+
+`canary approve` writes a `llm-preflight-standing-approval` file (`schema_version`
+1): `plan_sha256`, `contract_sha256`, `routes_sha256`, `selection_sha256`,
+`bounds` (`possible_requests_per_run`, `maximum_estimated_cost_usd_per_run`,
+`period` `calendar-month-utc`, `period_max_requests`, `period_ceiling_usd`,
+`period_max_runs`), `created_at`, `expires_at`, `note`,
+`recorded_human_approval: true` and `authorizes_paid_run: false`. `created_at`
+also fixes the UTC date the plan is built for when the approval is checked. Its ledger is a
+`llm-preflight-canary-ledger` file (`schema_version` 1): `approval_sha256` (the
+digest of the approval's canonical JSON) and `months`, a map from `YYYY-MM` (UTC)
+to `runs`, `requests` and `max_estimated_cost_usd` (a decimal string). Neither
+file is a result and neither holds response or prompt text.
+
 A result masks every `base_url` the same way: `models[].base_url` and each
 `base_url` under `source_config` (run `--json`, the saved result files and the MCP
 `run_preflight` result). A host-name token stays visible, so keep credentials
@@ -89,7 +118,7 @@ route as run and replays unchanged. A masked route never reaches a provider: a
 | `pricing_coverage` | Coverage for every selected direct model and OpenRouter route, including `priced`, `undated`, `stale`, or `unknown` status, source, source URL, as-of date, stable warning code, remediation, and whether a mock fixture is pricing-exempt. The summary separates all `selected` rows from `billable` rows and `exempt` mock fixtures, so `priced` never counts a mock. `ok` is false for stale or unknown pricing; `enforcement_ok` additionally becomes false for undated pricing when `require_current_pricing` is enabled, and is the paid-run/CI gate verdict. |
 | `configuration_warnings` | Non-blocking comparability warnings implied by the selected configuration, such as including Anthropic with the `json` preset. Anthropic receives no equivalent native JSON-mode request, so those results are not directly comparable to providers that do. |
 | `pricing_ledger`, `pricing_fingerprint` | Redacted resolved per-model prices/provenance used by this run and their stable SHA-256 identity. These are additive fields in schema version 1. |
-| `provenance` | Secret-safe evidence identity. It includes versioned hashes of the effective configuration, contract, and resolved routes; reuses the pricing fingerprint; records per-prompt hashes and declared request/cost caps; and combines these in `evidence_sha256`. It never exposes routes, headers, prompts, or secrets through this field. `provenance.prompts` lists the prompts the run sent, each once, and nothing else. A profile run lists every case of the selected profiles (a custom prompt is one case under its own name) and not the top-level prompt. Any other run lists only its top-level prompt, or under `--prompt` only the selected prompt; the configured `prompts` list is not listed when it did not run. Each entry has `name`, `sha256` and `chars` of the prompt text, and `request_sha256`, a canonical hash of the request options sent with it: the run's `request` (or the default `temperature` 0 and `max_output_tokens` 256), merged with a test's own `request` and expanded `presets`. A built-in test's presets expand into its own request, which replaces those keys of the run request, a `provider_options` object as a whole. A custom prompt's request replaces those keys, then its presets fill only keys left unset. A custom prompt's `provider_options` object replaces that dict, and top-level presets fill only the defaults the prompt left unset. The hash also includes its `system_prompt`. Runtime-only keys are left out, values under credential key names such as `api_key` or `Authorization` are masked, other text is hashed as written, and each input image counts by its content digest and MIME type, never its path. A `name` that looks like a key, such as `sk-greeting`, is stored redacted and hashed as stored. |
+| `provenance` | Secret-safe evidence identity. It includes versioned hashes of the effective configuration, contract, and resolved routes; reuses the pricing fingerprint; records per-prompt hashes and declared request/cost caps; and combines these in `evidence_sha256`. It never exposes routes, headers, prompts, or secrets through this field. `provenance.prompts` lists the prompts the run sent, each once, and nothing else. A profile run lists every case of the selected profiles (a custom prompt is one case under its own name) and not the top-level prompt. Any other run lists only its top-level prompt, or under `--prompt` only the selected prompt; the configured `prompts` list is not listed when it did not run. Each entry has `name`, `sha256` and `chars` of the prompt text, and `request_sha256`, a canonical hash of the request options sent with it: the run's `request` (or the default `temperature` 0 and `max_output_tokens` 256), merged with a test's own `request` and expanded `presets`. A built-in test's presets expand into its own request, which replaces those keys of the run request, a `provider_options` object as a whole, except that a run with a Mistral Large 4 route keeps the run request's `provider_options.mistral.top_p` in it. A custom prompt's request replaces those keys, then its presets fill only keys left unset. A custom prompt's `provider_options` object replaces that dict, and top-level presets fill only the defaults the prompt left unset. The hash also includes its `system_prompt`. Runtime-only keys are left out, values under credential key names such as `api_key` or `Authorization` are masked, other text is hashed as written, and each input image counts by its content digest and MIME type, never its path. A `name` that looks like a key, such as `sk-greeting`, is stored redacted and hashed as stored. |
 | `decision` | Additive agent decision object with its own `decision.schema_version`. It exposes `pass`, `fail`, or `inconclusive`, an exact safe next command, and verbatim blocking warnings. See [Agent decision contract](decision.md). |
 | `source_config` | Redacted input configuration, retained for replay and audit. |
 | `source_config_path` | Absolute source configuration path when available; `--replay` uses its adjacent `.env.production` by default. |

@@ -1,0 +1,200 @@
+# Draft an output contract from your own Python models
+
+**Last reviewed:** 2026-11-30 · **As of:** v2.26.0
+
+You have a Pydantic model, dataclass or TypedDict that your application parses
+a model reply into. `draft-contract` reads that code and drafts the output
+contract for it: a `validation` with a `json_schema`, fixtures that must pass
+and fixtures that must fail, and a mock model so the check runs without a key.
+The code is read with `ast` and `json`; nothing from your project is imported
+or run, and no provider is called.
+
+The result is a draft for you to review, not a verified contract.
+`review_required` is always `true`.
+
+## Run it
+
+Works from an installed package, on Python 3.10 or later.
+
+```bash
+llm-preflight draft-contract examples/contract-draft
+```
+
+With no `--output`, nothing is written: the command prints the report and the
+draft config. To keep it, then check it with no key and no spend:
+
+```bash
+llm-preflight draft-contract . --output benchmark.json
+llm-preflight benchmark.json --contract-check --no-save
+```
+
+Expected: `Contract check: ok`, one line per fixture. `--output` refuses an
+existing file unless you add `--replace`, and refuses a symlink.
+
+## Which model it drafts
+
+Without `--target`, the command looks for the model at your LLM call sites:
+`response_format=`, `response_model=`, `text_format=` or `output_type=` set to
+a model class (or `list[Model]`), `Model.model_validate_json(...)`,
+`Model.parse_raw(...)` and `TypeAdapter(Model).validate_json(...)`. It drafts
+only when exactly one model is found. With none or several it exits 1, lists
+the candidates and picks none. Name one with `--target FILE:NAME`, where
+`FILE` is relative to `PATH`:
+
+```bash
+llm-preflight draft-contract . --target app/models.py:Ticket
+```
+
+## What it maps
+
+| Source | Draft rule |
+|---|---|
+| Pydantic `BaseModel`, `@dataclass`, `TypedDict` | `type: object` with `properties` and `required` |
+| `str`, `int`, `float`, `bool`, `list[X]`, nested model | the matching type |
+| `Literal[...]`, `Enum` of strings or integers | `enum` |
+| `Field(ge=, le=)` | `minimum`, `maximum` (`gt`, `lt` on an integer too) |
+| `Field(min_length=, max_length=)` on a list | `minItems`, `maxItems` |
+| `extra="forbid"` | `additionalProperties: false` |
+| `list[Model]` at a call site | an `array` schema |
+
+The reply parser is read from the function around the call site:
+`json.loads`, `model_validate_json`, `parse_raw` and `validate_json` give
+`raw_json`. A call counts as fence handling only when it acts on the reply. The
+reply is what the parser call reads, followed back through assignments, but only
+through string transforms: a name, an attribute or subscript of it, `+`, a
+method such as `strip()` or `removeprefix()` on it, and the text argument of
+`re.sub`, `re.search` or a compiled pattern's `sub` or `search`. The flow stops
+at any other call, so the prompt passed to the LLM call (`input=prompt`) and a
+helper's arguments (`clean(text)`) are never the reply. On the reply, a string
+method that strips a fence (`strip`, `removeprefix`, `replace`, a regex `sub`, or
+`sub` on a name assigned from `re.compile` with a fence in its pattern) gives
+`fenced_ok`, and a regex or split on a fence gives `first_fenced_block`. A fence
+mentioned in a prompt, a fence strip on another variable, a `startswith` check,
+and fence handling inside a helper function are not counted. With no parser call
+in the function, `consumer` is left out.
+
+## From a JSON Schema file
+
+If the contract already lives in a JSON Schema file, name it with `--target`,
+relative to `PATH`:
+
+```bash
+llm-preflight draft-contract . --target schemas/ticket.json
+```
+
+The file is read as data: nothing is fetched, and `$ref` is not followed. A
+schema file has no call site, so no `consumer` is declared. The target takes
+the file only, with no `:NAME`.
+
+| JSON Schema | Draft rule |
+|---|---|
+| `type` `object`, `array`, `string`, `number`, `integer`, `boolean` | the same type |
+| `properties`, `required`, `items`, `minItems`, `maxItems` | the same keyword |
+| `minimum`, `maximum` | the same keyword, on a number or integer |
+| `enum` | `enum`; with no `type`, strings give `string` and whole numbers `integer` |
+| `additionalProperties: false` | the same, only when every property and required key was written |
+
+Every other keyword is listed under `not_inferred` with its `file:line` and is
+never written: `pattern`, `minLength`, `format`, `const`, `oneOf`, `anyOf`,
+`allOf`, `not`, `if`, `$ref`, `exclusiveMinimum`, `multipleOf`, `uniqueItems`,
+`patternProperties`, an `additionalProperties` schema, a fixed-length `items`
+list, and any keyword the command does not know. A type the subset cannot say
+(`null`, `["string", "null"]`) or a node with no type leaves the property out
+of `properties`; its name stays in `required`, so the key must be present.
+Annotations (`title`, `description`, `default`, `examples`, `$schema`, `$id`,
+`$comment`, `$defs`, `definitions`, `deprecated`, `readOnly`, `writeOnly`)
+carry no constraint and are not listed. A keyword that does not apply to its
+type (`minimum` on a string), a malformed value, and a node the validator
+refuses (`minItems` above `maxItems`) are listed too.
+
+Dropping a constraint only makes the draft weaker, except where one keyword
+widens what another means. Three such cases are handled: `additionalProperties:
+false` is dropped, with a `not_inferred` entry, when a property, a required key
+or `patternProperties` was not written; `items` is not written beside
+`prefixItems` (it applies only after those positions); and the keywords next to
+a `$ref` are not written unless `$schema` is 2019-09 or 2020-12, because older
+drafts ignore them. An `integer` rule is `partial`: JSON Schema accepts `1.0`,
+this validator rejects it. A schema nested more than 32 levels deep stops there, with a note.
+
+## Recorded responses
+
+`--responses PATH` adds responses you recorded from the model as pass fixtures:
+
+```bash
+llm-preflight draft-contract . --target schemas/ticket.json --responses recorded/
+```
+
+`PATH` is a file or a folder (read in name order). Each file is one response,
+kept exactly as recorded; a `.jsonl` file is one response per line. At most 20
+responses are read. A response that satisfies the drafted schema, under the
+consumer the draft declares, becomes a pass fixture with `origin: responses`,
+placed before fixtures from your repository. A response that fails it is listed
+under `conflicts` with its `file:line` and is not used: the draft never turns a
+real response into a fail fixture. Symlinks inside a folder, hidden files, files
+over 1 MiB, files that are not UTF-8 or empty, and anything that looks like a
+secret are skipped and listed under `files.skipped`. It works with a Python
+model as well as a schema file. With the MCP tool, `responses` is relative to
+the workspace, not to `path`.
+
+## How doubt is shown
+
+Every rule in the report has a `source` of `file:line`. That detail stays in
+the report, not in the config, so a moved line never changes a contract
+fingerprint.
+
+- `status: inferred` is a rule the code states.
+- `status: partial` is a weaker rule than the code enforces, and `note` says
+  what was dropped. A string `min_length` or `pattern` keeps only the type;
+  any other constraint it does not map (`multiple_of`, `strict`, ...) is named
+  in the note; a missing parser is a partial `validation.consumer`. A bound
+  that is not a whole number on an integer field is rounded inward.
+- `not_inferred` lists what could not be expressed, with `source`, `construct`
+  and `reason`, and the construct is never written to the config. That covers
+  a `@field_validator`, an `Annotated` validator such as `AfterValidator`, a
+  `Union`, a custom `__get_validators__`, and an `Optional[X]` field: it
+  accepts `null`, which the subset cannot say, so the field is left out of
+  `properties` rather than drafted as a non-null type. Likewise an
+  `AliasChoices`, an `AliasPath` or an `alias_generator`, also one set on a base class, hides the key a field
+  is read from, and an aliased field under `populate_by_name` or
+  `validate_by_name` is read by two keys, and a fixed-length tuple such as `Tuple[int, str]` has no
+  equivalent; only `Tuple[X, ...]` maps to an array. A string `alias` or
+  `validation_alias` names the key.
+
+## Fixtures
+
+- Pass fixtures come from `--responses` and from JSON files in your repository, only from paths that
+  look like fixtures or samples and that share a property name with the model,
+  and only when the response satisfies the drafted schema. A file that shares
+  property names but fails the schema is reported under `conflicts` and not
+  used. A file that looks like it holds a secret is skipped. With none, one
+  pass fixture is synthesized from the schema (`origin: synthesized`).
+- Fail fixtures are mutations of the first pass fixture: a missing required
+  key, a wrong enum label and a fenced payload. A fenced payload is kept only
+  when your consumer rejects it. If no mutation applies, a plain `not json`
+  response is the fail fixture.
+
+The prompt is a placeholder (`TODO: replace ...`) listed under `todo`, and the
+model is a local `mock` that returns a pass fixture. Replace both before a
+benchmark.
+
+## Read limits
+
+Files are chosen as `--audit-source` chooses them: tracked and unignored files
+under a git work tree, otherwise the filesystem, with `.git`, `.venv`, `venv`,
+`node_modules`, `__pycache__` and `results` skipped and symlinks followed only
+inside `PATH`. Only `.py` and `.json` files are read. A file over 1 MiB is
+skipped, and reading stops at 5,000 files or 32 MiB, with
+`files.limit_reached: true`. A Python file with a syntax error, a JSON file
+that does not parse, and a file that is not UTF-8 are skipped and listed under
+`files.skipped`.
+
+## Exit status
+
+`0` a draft was produced; `1` nothing could be inferred, or the model is
+ambiguous; `2` a usage error, an unreadable path, or a refused `--output`.
+
+## Related
+
+- [CLI reference](../reference/cli.md)
+- [Output contracts](output-contracts.md)
+- [MCP server](../automation/mcp.md): the read-only `draft_contract` tool

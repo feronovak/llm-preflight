@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import copy
+import functools
 import hashlib
 import json
 import os
@@ -15,11 +16,12 @@ from pathlib import Path
 from typing import Any, TypeGuard
 
 from .catalog import resolve_models
-from .client import create_client, observed_model
+from .client import create_client, needs_mistral_top_p, observed_model
 from .contracts import (
     DEFAULT_REQUEST,
     check_contract,
     contract_fixtures_declared,
+    foundry_route_keys,
     profile_request_options,
     provenance,
     selection_fingerprint,
@@ -145,6 +147,17 @@ def _is_string_list(value: Any) -> TypeGuard[list[str]]:
     return isinstance(value, list) and all(isinstance(item, str) for item in value)
 
 
+def _reject_number_or_boolean(config: dict[str, Any], key: str, expected: str) -> None:
+    value = config.get(key)
+    if isinstance(value, (bool, int, float)):
+        raise ValueError(f"'{key}' must be {expected}, got {type(value).__name__}")  # noqa: TRY004
+
+
+def validate_prompt_type(config: dict[str, Any]) -> None:
+    """Raise a config error when the prompt that runs is a number or boolean."""
+    _reject_number_or_boolean(config, "prompt", "a string")
+
+
 def validate_config_shape(config: Any) -> None:
     """Raise a config error naming the field when a config key has the wrong type.
 
@@ -153,6 +166,7 @@ def validate_config_shape(config: Any) -> None:
     """
     if not isinstance(config, dict):
         raise ValueError(f"config must be a JSON object, got {type(config).__name__}")  # noqa: TRY004
+    _reject_number_or_boolean(config, "models", "a list")
     profiles = config.get("profiles")
     if profiles and not (
         isinstance(profiles, str) or (_is_string_list(profiles) and all(profiles))
@@ -631,6 +645,7 @@ def _execute(
     concurrency: int,
     save_responses: bool | str,
     on_complete: Callable[[dict[str, Any], dict[str, Any]], None] | None = None,
+    observe: Callable[[str, dict[str, Any], dict[str, Any]], None] | None = None,
 ) -> list[dict[str, Any]]:
     samples: list[dict[str, Any]] = []
     with ThreadPoolExecutor(max_workers=concurrency) as pool:
@@ -690,6 +705,8 @@ def _execute(
             _add_response_preview(sample)
             if level is not None:
                 sample["concurrency"] = level
+            if observe:
+                observe(case["id"], case["evaluator"], dict(sample))
             failed_output = not sample["ok"] or not sample.get("valid_output", True)
             if (save_responses != "failures" and not save_responses) or (
                 save_responses == "failures" and not failed_output
@@ -745,6 +762,8 @@ def _run_profiles(
     warmups: int,
     warmup_samples: list[dict[str, Any]],
     on_complete: Callable[[dict[str, Any], str], None] | None = None,
+    keep_mistral_top_p: bool = False,
+    observe: Callable[[str, dict[str, Any], dict[str, Any]], None] | None = None,
 ) -> list[dict[str, Any]]:
     repetitions = int(config.get("suite_repetitions", 1))
     save_responses = config.get("save_responses", False)
@@ -752,7 +771,10 @@ def _run_profiles(
     for profile in profiles:
         progress_callback = _profile_progress_callback(on_complete, profile["name"])
         options = profile_request_options(
-            request_options, profile, config.get("presets")
+            request_options,
+            profile,
+            config.get("presets"),
+            keep_mistral_top_p=keep_mistral_top_p,
         )
         if options.get("input_images"):
             options["_image_base_dir"] = config.get("_config_dir")
@@ -776,6 +798,7 @@ def _run_profiles(
                     level,
                     save_responses=save_responses,
                     on_complete=progress_callback,
+                    observe=observe,
                 )
                 samples.extend(level_samples)
                 by_concurrency.append(
@@ -796,6 +819,7 @@ def _run_profiles(
                 1,
                 save_responses=save_responses,
                 on_complete=progress_callback,
+                observe=observe,
             )
             by_concurrency = None
 
@@ -862,6 +886,10 @@ def run_benchmark(
     profile_selector: str | None = None,
     progress: Callable[[dict[str, Any]], None] | None = None,
     selection: Mapping[str, Any] | None = None,
+    observe_sample: Callable[
+        [dict[str, Any], str, dict[str, Any], dict[str, Any]], None
+    ]
+    | None = None,
 ) -> dict[str, Any]:
     """Run the benchmark and return its result.
 
@@ -870,6 +898,10 @@ def run_benchmark(
     how many times each prompt was sent, so a gate can tell which selection the
     run checked; it holds names only, never values. The result also records
     the GitHub Actions run it ran in, if any.
+
+    `observe_sample(model, case_id, evaluator, sample)` is an internal hook for
+    the canary. It sees a copy of each measured sample, response included,
+    before the runner drops the response; it cannot change the result.
     """
     identity = _run_identity()
     validate_config_validations(config)
@@ -980,6 +1012,10 @@ def run_benchmark(
                 warmups,
                 warmup_samples,
                 on_complete=report_sample,
+                keep_mistral_top_p=needs_mistral_top_p(models),
+                observe=(
+                    functools.partial(observe_sample, model) if observe_sample else None
+                ),
             )
             if profiles
             else []
@@ -1002,6 +1038,13 @@ def run_benchmark(
                 for future in as_completed(futures):
                     sample = future.result()
                     _validate(sample, validation)
+                    if observe_sample:
+                        observe_sample(
+                            model,
+                            str(config.get("prompt_name") or "prompt"),
+                            validation_evaluator(validation),
+                            dict(sample),
+                        )
                     report_sample(sample, config.get("prompt_name", "config-prompt"))
                     if not _should_keep_response(config, sample):
                         sample.pop("response", None)
@@ -1015,12 +1058,7 @@ def run_benchmark(
                 sample.get("observed_model") for sample in [*samples, *warmup_samples]
             ),
             "base_url": client.model["base_url"],
-            **(
-                {"deployment": model["deployment"]}
-                if model.get("provider") == "foundry"
-                and model.get("deployment") is not None
-                else {}
-            ),
+            **foundry_route_keys(model),
             "capabilities": model.get("capabilities", {}),
             "context_length": model.get("context_length"),
             "max_output_tokens": model.get("max_output_tokens"),

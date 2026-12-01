@@ -6,7 +6,9 @@ coverage test instead of being silently skipped.
 """
 
 import json
+import shutil
 from datetime import date
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -270,6 +272,26 @@ def test_every_tool_result_validates_against_its_output_schema(tmp_path):
             {"prompt": "Reply with ok.", "discovery": [{"provider": "openrouter"}]}
         )
     )
+    (tmp_path / "geo.json").write_text(
+        json.dumps(
+            {
+                "prompt": "hi",
+                "request": {"provider_options": {"anthropic": {"inference_geo": "us"}}},
+                "models": [
+                    {"provider": "anthropic", "model": "claude-opus-4-5-20251101"}
+                ],
+            }
+        )
+    )
+    (tmp_path / "numeric_model.json").write_text(
+        json.dumps(
+            {
+                "prompt": "hi",
+                "profiles": "nope",
+                "models": [{"provider": "anthropic", "model": 123}],
+            }
+        )
+    )
     (tmp_path / "live.json").write_text(
         json.dumps(
             {"prompt": "ok", "models": [{"provider": "openai", "model": "gpt-test"}]}
@@ -294,6 +316,19 @@ def test_every_tool_result_validates_against_its_output_schema(tmp_path):
     (tmp_path / "unknown").mkdir()
     (tmp_path / "unknown" / "app.py").write_text('model = "gpt-unlisted"\n')
     (tmp_path / "empty").mkdir()
+    shutil.copytree(
+        Path(__file__).parent / "fixtures" / "contract_draft" / "pydantic_app",
+        tmp_path / "draft_app",
+    )
+    shutil.copytree(
+        Path(__file__).parent / "fixtures" / "contract_draft" / "ambiguous_app",
+        tmp_path / "draft_ambiguous",
+    )
+    (tmp_path / "draft_app" / "schema.json").write_text(
+        '{"type": "object", "properties": {"a": {"type": "string"}}}'
+    )
+    (tmp_path / "draft_app" / "recorded").mkdir()
+    (tmp_path / "draft_app" / "recorded" / "r.json").write_text('{"a": "v"}')
     calls = {
         "audit_source": [
             ({}, False),
@@ -305,6 +340,8 @@ def test_every_tool_result_validates_against_its_output_schema(tmp_path):
         ],
         "validate_config": [
             ({"config": "mock.json"}, False),
+            ({"config": "geo.json"}, False),
+            ({"config": "numeric_model.json"}, False),
             ({"config": "missing.json"}, True),
         ],
         "dry_run_plan": [
@@ -334,6 +371,24 @@ def test_every_tool_result_validates_against_its_output_schema(tmp_path):
             ({"config": "missing.json"}, True),
             ({"config": "discovery.json"}, True),
         ],
+        "draft_contract": [
+            ({"path": "draft_app"}, False),
+            ({"path": "draft_app", "target": "app.py:Address"}, False),
+            ({"path": "draft_app", "target": "schema.json"}, False),
+            (
+                {
+                    "path": "draft_app",
+                    "target": "schema.json",
+                    "responses": "draft_app/recorded",
+                },
+                False,
+            ),
+            ({"path": "draft_app", "responses": "missing"}, True),
+            ({"path": "draft_app", "responses": "../x"}, True),
+            ({"path": "draft_ambiguous"}, False),
+            ({"path": "draft_app", "target": "missing.py"}, True),
+            ({"path": ".."}, True),
+        ],
         "gate": [
             ({"config": "mock.json", "records": ["records"]}, False),
             (
@@ -359,6 +414,13 @@ def test_every_tool_result_validates_against_its_output_schema(tmp_path):
                 result["structuredContent"], tools[name]["outputSchema"]
             )
             assert not errors, (name, arguments, errors)
+    geo = _call(tmp_path, "validate_config", {"config": "geo.json"})
+    assert geo["structuredContent"]["ok"] is False
+    numeric = _call(tmp_path, "validate_config", {"config": "numeric_model.json"})
+    assert numeric["structuredContent"]["checks"][0]["model"] == "123"
+    assert (
+        "unknown profiles: nope" in numeric["structuredContent"]["checks"][0]["message"]
+    )
     retired = _call(tmp_path, "dry_run_plan", {"config": "retired.json"})
     assert retired["structuredContent"]["retirements"]["decision"] == "fail"
     assert retired["structuredContent"]["pricing_warnings"]

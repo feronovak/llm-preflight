@@ -132,6 +132,7 @@ def test_standard_mcp_clients_negotiate_any_initialize_version_and_discover_tool
         "verify",
         "gate",
         "migrate_plan",
+        "draft_contract",
     ]
     assert "resultType" not in listed["result"]
     assert plan["result"]["isError"] is False
@@ -213,6 +214,7 @@ def test_standard_mcp_describes_safe_tools_and_exposes_the_safe_workflow(tmp_pat
         "ok",
         "name",
         "models",
+        "checks",
     ]
     assert by_name["dry_run_plan"]["outputSchema"]["oneOf"][1]["required"] == [
         "ok",
@@ -334,6 +336,7 @@ def test_discover_and_mock_tools_are_modern_and_read_only(tmp_path):
         "verify",
         "gate",
         "migrate_plan",
+        "draft_contract",
     ]
     assert plan["result"]["isError"] is False
     assert plan["result"]["structuredContent"]["pricing_coverage"]["summary"] == {
@@ -1095,7 +1098,12 @@ def test_validate_config_name_schema_accepts_every_preserved_json_name(
 
     result = response["result"]
     assert result["isError"] is False
-    assert result["structuredContent"] == {"ok": True, "name": name, "models": 1}
+    assert result["structuredContent"] == {
+        "ok": True,
+        "name": name,
+        "models": 1,
+        "checks": [],
+    }
     schema = next(
         tool["outputSchema"]
         for tool in tools["result"]["tools"]
@@ -1746,8 +1754,8 @@ def test_agent_guidance_never_presents_a_gate_pass_as_approval(tmp_path):
         assert "a gate `pass` is not approval" in flat
     assert "| `verify` |" in guide
     assert "| `gate` |" in guide
-    assert "eight tools" in " ".join(guide.split())
-    assert "eight tools" in " ".join(readme.split())
+    assert "nine tools" in " ".join(guide.split())
+    assert "nine tools" in " ".join(readme.split())
 
 
 def test_gate_without_a_repository_cannot_decide(proof_workspace):
@@ -2086,12 +2094,23 @@ def test_decision_and_docs_without_main_branch_notes():
     assert "behind an approval receipt" not in flat["docs/DECISIONS.md"]
 
 
-@pytest.mark.parametrize("tool", ["validate_config", "dry_run_plan"])
-def test_mcp_malformed_config_shape_is_an_error_naming_the_field(tmp_path, tool):
+@pytest.mark.parametrize("tool", ["validate_config", "dry_run_plan", "run_preflight"])
+@pytest.mark.parametrize(
+    ("override", "message"),
+    [
+        ({"profiles": [{"a": 1}]}, "'profiles' must be a string or a list of strings"),
+        ({"models": 5}, "'models' must be a list, got int"),
+        ({"prompt": 5}, "'prompt' must be a string, got int"),
+    ],
+    ids=["profiles", "models", "prompt"],
+)
+def test_mcp_malformed_config_shape_is_an_error_naming_the_field(
+    tmp_path, tool, override, message
+):
     config = {
         "prompt": "hi",
         "models": [{"provider": "mock", "model": "local", "response": "ok"}],
-        "profiles": [{"a": 1}],
+        **override,
     }
     (tmp_path / "benchmark.json").write_text(json.dumps(config))
     response = mcp._response(
@@ -2106,7 +2125,7 @@ def test_mcp_malformed_config_shape_is_an_error_naming_the_field(tmp_path, tool)
     result = response["result"]
     assert result["isError"] is True
     text = json.dumps(result)
-    assert "'profiles' must be a string or a list of strings" in text
+    assert message in text
     assert "has no attribute" not in text
 
 
@@ -2215,3 +2234,274 @@ def test_dry_run_plan_tool_reports_ignored_owner_price(tmp_path):
     assert [w["code"] for w in warnings if w["code"] == "owner_price_ignored"] == [
         "owner_price_ignored"
     ]
+
+
+def test_run_tool_agent_smoke_on_mistral_large_4_with_top_p_one(tmp_path, monkeypatch):
+    monkeypatch.setenv("MISTRAL_API_KEY", "test")
+    (tmp_path / "benchmark.json").write_text(
+        json.dumps(
+            {
+                "prompt": "hi",
+                "profiles": "agent-smoke",
+                "models": [{"provider": "mistral", "model": "mistral-large-4"}],
+                "request": {
+                    "temperature": 0,
+                    "max_output_tokens": 128,
+                    "provider_options": {"mistral": {"top_p": 1}},
+                },
+            }
+        )
+    )
+    plan = mcp._response(
+        {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {
+                "name": "dry_run_plan",
+                "arguments": {"config": "benchmark.json"},
+            },
+        },
+        tmp_path,
+    )
+    assert plan["result"]["isError"] is False
+    assert plan["result"]["structuredContent"]["ok"] is True
+
+
+GEO = {"provider_options": {"anthropic": {"inference_geo": "us"}}}
+
+
+def _geo_config(tmp_path, models, **extra):
+    config = {"prompt": "hi", "models": models, **extra}
+    (tmp_path / "benchmark.json").write_text(json.dumps(config))
+    return tmp_path / "benchmark.json"
+
+
+def _validate(tmp_path):
+    response = _tool(tmp_path, "validate_config", {"config": "benchmark.json"})
+    assert response["result"]["isError"] is False
+    return response["result"]["structuredContent"]
+
+
+@pytest.mark.parametrize(
+    "model", ["claude-opus-4-5-20251101", "claude-haiku-4-5-20251001"]
+)
+def test_validate_config_matches_doctor_for_models_without_inference_geo(
+    tmp_path, monkeypatch, capsys, model
+):
+    from llm_preflight import cli
+
+    monkeypatch.setattr(cli, "today_utc", lambda: date(2026, 10, 9))
+    config = _geo_config(
+        tmp_path, [{"provider": "anthropic", "model": model}], request=GEO
+    )
+    message = f"{model} does not support inference_geo"
+
+    code, out = _cli(monkeypatch, capsys, config, "--doctor", "--json", "--no-env-file")
+
+    assert code == 1
+    assert message in [check.get("message") for check in json.loads(out)["checks"]]
+    content = _validate(tmp_path)
+    assert content["ok"] is False
+    assert content["checks"] == [{"ok": False, "model": model, "message": message}]
+
+
+def test_validate_config_checks_profile_request_options(tmp_path):
+    _geo_config(
+        tmp_path,
+        [{"provider": "anthropic", "model": "claude-opus-4-5-20251101"}],
+        profiles="geo",
+        prompts=[{"name": "geo", "prompt": "hi", "request": GEO}],
+    )
+
+    assert _validate(tmp_path)["ok"] is False
+
+
+def test_validate_config_lists_each_failing_model_once(tmp_path):
+    _geo_config(
+        tmp_path,
+        [
+            {"provider": "anthropic", "model": "claude-opus-4-5-20251101"},
+            {"provider": "anthropic", "model": "claude-opus-4-8"},
+            {"provider": "mock", "model": "claude-opus-4-5-20251101"},
+        ],
+        request=GEO,
+    )
+
+    content = _validate(tmp_path)
+    assert content["ok"] is False
+    assert [check["model"] for check in content["checks"]] == [
+        "claude-opus-4-5-20251101"
+    ]
+
+
+def test_validate_config_valid_config_reports_empty_checks(tmp_path):
+    _geo_config(tmp_path, [{"provider": "mock", "model": "local", "response": "ok"}])
+
+    assert _validate(tmp_path) == {"ok": True, "name": None, "models": 1, "checks": []}
+
+
+_DRAFT_FIXTURES = Path(__file__).parent / "fixtures" / "contract_draft"
+
+
+def _draft_call(tmp_path, arguments):
+    return mcp._response(
+        {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {"name": "draft_contract", "arguments": arguments},
+        },
+        tmp_path,
+    )
+
+
+def test_draft_contract_tool_readonly_writes_nothing(tmp_path, monkeypatch):
+    import shutil
+
+    shutil.copytree(_DRAFT_FIXTURES / "pydantic_app", tmp_path / "app")
+    before = sorted(str(p) for p in tmp_path.rglob("*"))
+
+    def refuse(*args, **kwargs):
+        raise AssertionError("draft_contract must not run, load env or open a socket")
+
+    monkeypatch.setattr(mcp, "run_benchmark", refuse)
+    monkeypatch.setattr(mcp, "load_env_file", refuse)
+    monkeypatch.setattr("socket.socket.connect", refuse)
+    result = _draft_call(tmp_path, {"path": "app"})["result"]
+
+    report = result["structuredContent"]
+    assert result["isError"] is False
+    assert report["ok"] is True
+    assert report["written"] is None
+    assert report["config"]["prompts"][0]["name"] == "ticket"
+    assert report["review_required"] is True
+    assert result["content"][0]["text"].startswith("Target: Ticket")
+    assert sorted(str(p) for p in tmp_path.rglob("*")) == before
+
+
+def test_draft_contract_takes_a_schema_target_and_responses(tmp_path):
+    (tmp_path / "schema.json").write_text(
+        '{"type": "object", "required": ["a"], "properties": '
+        '{"a": {"type": "string", "pattern": "x"}}}'
+    )
+    (tmp_path / "recorded").mkdir()
+    (tmp_path / "recorded" / "r.json").write_text('{"a": "v"}')
+    (tmp_path / "recorded" / "bad.json").write_text('{"a": 1}')
+
+    result = _draft_call(
+        tmp_path,
+        {"path": ".", "target": "schema.json", "responses": "recorded"},
+    )["result"]
+
+    report = result["structuredContent"]
+    assert result["isError"] is False
+    assert report["target"]["kind"] == "json_schema"
+    assert [i["construct"] for i in report["not_inferred"]] == ["pattern"]
+    assert [f["origin"] for f in report["fixtures"] if f["expect"] == "pass"] == [
+        "responses"
+    ]
+    assert [c["source"] for c in report["conflicts"]] == ["bad.json:1"]
+    assert report["written"] is None
+    assert report["next_commands"] == []
+
+
+def test_draft_contract_responses_are_confined_to_the_workspace(tmp_path):
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    (workspace / "schema.json").write_text(
+        '{"type": "object", "properties": {"a": {"type": "string"}}}'
+    )
+    (tmp_path / "outside").mkdir()
+    (tmp_path / "outside" / "r.json").write_text('{"a": "v"}')
+    (workspace / "link").symlink_to(tmp_path / "outside")
+
+    for responses in ("..", "../outside", str(tmp_path / "outside"), "link"):
+        result = _draft_call(
+            workspace,
+            {"path": ".", "target": "schema.json", "responses": responses},
+        )["result"]
+        assert result["isError"] is True, responses
+        assert "workspace" in result["structuredContent"]["error"]
+
+
+def test_draft_contract_keeps_a_property_named_password(tmp_path):
+    (tmp_path / "schema.json").write_text(
+        '{"type": "object", "required": ["password", "token"], "properties": '
+        '{"password": {"type": "string"}, "token": {"type": "string"}}}'
+    )
+    (tmp_path / "app.py").write_text(
+        "from dataclasses import dataclass\n\n@dataclass\nclass Login:\n"
+        "    password: str\n    secret: str\n"
+    )
+
+    for target in ("schema.json", "app.py:Login"):
+        result = _draft_call(tmp_path, {"path": ".", "target": target})["result"]
+
+        report = result["structuredContent"]
+        assert result["isError"] is False, target
+        assert report["ok"] is True
+        properties = report["config"]["prompts"][0]["validation"]["json_schema"][
+            "properties"
+        ]
+        assert "password" in properties
+        assert "[REDACTED]" not in json.dumps(report)
+        assert any(rule["path"] == "$.password" for rule in report["rules"])
+
+
+def test_draft_contract_refuses_a_draft_that_holds_a_secret_value(tmp_path):
+    leaked = "sk-ant-api03-" + "a" * 40  # pragma: allowlist secret
+    (tmp_path / "schema.json").write_text(
+        '{"type": "object", "properties": {"k": {"type": "string", '
+        f'"enum": ["{leaked}", "b"]}}}}}}'
+    )
+
+    result = _draft_call(tmp_path, {"path": ".", "target": "schema.json"})["result"]
+
+    assert result["isError"] is True
+    error = result["structuredContent"]["error"]
+    assert "config.prompts[0]" in error
+    assert leaked not in json.dumps(result)
+
+
+def test_draft_contract_path_confined_to_workspace(tmp_path):
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+
+    for arguments in ({"path": ".."}, {"path": str(tmp_path)}):
+        result = _draft_call(workspace, arguments)["result"]
+        assert result["isError"] is True
+        assert "workspace" in result["structuredContent"]["error"]
+
+
+def test_draft_contract_rejects_bad_arguments(tmp_path):
+    for arguments in (
+        {},
+        {"path": "a", "extra": "x"},
+        {"path": "a", "target": ""},
+        {"path": "a", "responses": ""},
+        {"path": "a", "responses": 1},
+    ):
+        response = _draft_call(tmp_path, arguments)
+        assert response["error"]["code"] == -32602
+
+
+def test_draft_contract_declares_a_read_only_closed_world_schema():
+    tool = {t["name"]: t for t in mcp._tools()}["draft_contract"]
+
+    assert tool["annotations"] == {
+        "readOnlyHint": True,
+        "destructiveHint": False,
+        "openWorldHint": False,
+        "idempotentHint": True,
+    }
+    assert tool["inputSchema"]["required"] == ["path"]
+    assert set(tool["inputSchema"]["properties"]) == {"path", "target", "responses"}
+    assert tool["inputSchema"]["additionalProperties"] is False
+
+
+def test_safe_workflow_names_draft_contract():
+    flat = " ".join(mcp.SAFE_WORKFLOW.split())
+
+    assert "`draft_contract`" in flat
+    assert "they do not create or approve one" in flat

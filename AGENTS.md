@@ -79,7 +79,7 @@ make package     # build the distribution
 make audit       # dependency and security audit
 ```
 
-For every reviewable build, apply the contributor-facing
+For every release candidate, apply the contributor-facing
 [build quality rating](docs/development/build-rating.md) and retain its evidence
 locally. Scores do not replace verification gates or owner release decisions.
 
@@ -113,6 +113,7 @@ critical-paths:       # a wrong verdict here ships a cost or trust figure users 
   - llm_preflight/retirements.py # a wrong retirement verdict fails or passes a user's CI gate
   - llm_preflight/source_audit.py # its decision drives the --audit-source --ci exit code
   - llm_preflight/migrate.py # its report names the replacement a user adopts for a retired model
+  - llm_preflight/retirement_pr.py # it edits a user repo to a replacement ID and gates the one paid check
   - llm_preflight/mcp.py # agents act on its verdicts and schemas without a human reading them
   - llm_preflight/attestation.py # a wrong gate verdict lets a stale, borrowed or forged pass reach main
   - llm_preflight/github_actions.py # the CI identity it records decides whether the gate accepts a record

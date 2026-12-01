@@ -2,7 +2,7 @@
 
 <!-- mcp-name: io.github.feronovak/llm-preflight -->
 
-**Last reviewed:** 2026-11-18 · **As of:** v2.25.8
+**Last reviewed:** 2026-11-29 · **As of:** v2.26.0
 
 [![PyPI](https://img.shields.io/pypi/v/llm-preflight)](https://pypi.org/project/llm-preflight/)
 [![Tests](https://github.com/feronovak/llm-preflight/actions/workflows/tests.yml/badge.svg)](https://github.com/feronovak/llm-preflight/actions/workflows/tests.yml)
@@ -14,7 +14,8 @@ Define the JSON shape, routing labels, or exact output your feature needs.
 Check responses against those rules, preview provider requests and estimated
 cost, and keep the decision, latency and cost as evidence for the change review.
 It also tells you which literal model IDs in your code are retired or retiring
-(Anthropic, OpenAI and selected Gemini models).
+(Anthropic, OpenAI and selected Gemini models; Foundry `MAI-Thinking-1` for
+configured models, not the source scan).
 
 A passing run is evidence for your account, prompts and validators. It is not
 production approval.
@@ -241,7 +242,8 @@ keeping its existing fields, to check the validator locally:
 
 Microsoft Foundry has no starter, because every resource has its own URL: copy
 `examples/foundry-mai-thinking-1.json` and set `base_url` to your resource's
-`/openai/v1` route (key in `FOUNDRY_API_KEY`).
+`/openai/v1` route (key in `FOUNDRY_API_KEY`). The `foundry` provider is not yet
+live-smoked: it is tested with mocked fixtures only.
 
 Set `OPENAI_API_KEY` in your shell or in an uncommitted `.env.production`
 beside `live.json`. The config stores the variable name, never the key.
@@ -338,6 +340,8 @@ Install the package (`python3 -m pip install llm-preflight`), then configure the
 stdio command `llm-preflight-mcp` in your MCP client. If you installed into a
 virtual environment, set `command` to the absolute path of that environment's
 `llm-preflight-mcp`, or install it with a pipx-style tool so it is on `PATH`.
+`llm-preflight mcp --workspace PATH` starts the same server and is the command
+that MCP Registry-driven clients derive.
 
 ```json
 {
@@ -350,7 +354,7 @@ virtual environment, set `command` to the absolute path of that environment's
 }
 ```
 
-The server has eight tools:
+The server has nine tools:
 
 | Tool | What it does | Can spend money |
 |---|---|---|
@@ -362,6 +366,7 @@ The server has eight tools:
 | `verify` | Report a proof-of-preflight record's integrity and freshness | no |
 | `gate` | Decide offline whether a fresh passing CI record covers the contract | no |
 | `migrate_plan` | Report the provider-named replacement for each retired model | no |
+| `draft_contract` | Draft an output contract from your Python models, with the source line of every rule | no |
 
 For an existing contract, begin with `validate_config` and `dry_run_plan`.
 

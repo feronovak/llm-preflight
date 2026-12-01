@@ -80,16 +80,17 @@ def test_release_freshness_accepts_only_expected_unpriced_examples(capsys, monke
     assert "expected to be unpriced but has a bundled price" in output
 
 
-def test_official_snapshots_stay_fresh_through_december_4(capsys):
+def test_official_snapshots_stay_fresh_through_december_18(capsys):
     script = _script()
-    script.main(["--today", "2026-12-04"])
-    assert "official pricing snapshot is stale" not in capsys.readouterr().out
+    assert script.main(["--today", "2026-12-18"]) == 0
+    capsys.readouterr()
 
-    assert script.main(["--today", "2026-12-05"]) == 1
+    assert script.main(["--today", "2026-12-19"]) == 1
     output = capsys.readouterr().out
     assert "official pricing snapshot is stale by 31 days" in output
     assert "official pricing snapshot is stale by 32 days" not in output
-    assert "examples/approved-smoke.json" in output
+    assert "FAIL pricing-check examples/kimi-k3.1-pro.json" in output
+    assert "FAIL pricing-check examples/approved-smoke.json" not in output
 
 
 def test_release_freshness_reports_stale_retirement_rows_in_the_examples(capsys):

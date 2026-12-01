@@ -23,6 +23,7 @@ from llm_preflight.runner import (
     select_custom_prompt,
     select_test_profiles,
     validate_config_validations,
+    validate_prompt_type,
 )
 
 
@@ -798,7 +799,7 @@ def test_a_builtin_test_applies_its_own_presets_over_the_parent_request(
     }
     budgeted = {
         _request_fingerprint(options)
-        for _, options in _budget_work({**prepared, "profiles": selector})
+        for _, options in _budget_work({**prepared, "profiles": selector}, [])
     }
     assert sent == recorded == gated == budgeted
     assert len(sent) == 2
@@ -3373,6 +3374,30 @@ def test_load_config_rejects_malformed_profiles(tmp_path, profiles):
         load_config(_write_config(tmp_path, config))
 
 
+@pytest.mark.parametrize("models", [5, True, 1.5, 0, False])
+def test_load_config_rejects_numeric_models(tmp_path, models):
+    config = {"prompt": "hi", "models": models, "discovery": {"provider": "mock"}}
+    with pytest.raises(ValueError, match="'models' must be a list, got"):
+        load_config(_write_config(tmp_path, config))
+
+
+@pytest.mark.parametrize("prompt", [5, True, 1.5, 0, False])
+def test_load_config_keeps_a_numeric_or_boolean_prompt(tmp_path, prompt):
+    config = {"prompt": prompt, "models": MODELS}
+    assert load_config(_write_config(tmp_path, config))["prompt"] == prompt
+
+
+@pytest.mark.parametrize("prompt", [5, True, 1.5, 0, False])
+def test_validate_prompt_type_rejects_numbers_and_booleans(prompt):
+    with pytest.raises(ValueError, match="'prompt' must be a string, got"):
+        validate_prompt_type({"prompt": prompt})
+
+
+@pytest.mark.parametrize("prompt", ["hi", "", None, ["a"], {"a": 1}])
+def test_validate_prompt_type_keeps_other_prompt_shapes(prompt):
+    validate_prompt_type({"prompt": prompt})
+
+
 @pytest.mark.parametrize("presets", [5, None, False, [5], [["a"]]])
 def test_load_config_rejects_malformed_presets(tmp_path, presets):
     config = {"prompt": "hi", "models": MODELS, "presets": presets}
@@ -3421,3 +3446,72 @@ def test_custom_prompt_profile_rejects_numeric_presets(presets):
     prompt = {"name": "a", "prompt": "x", "presets": presets}
     with pytest.raises(ValueError, match="'presets' of prompt 'a' must be a list"):
         custom_prompt_profile(prompt)
+
+
+def _mistral_agent_smoke_config(models):
+    return {
+        "name": "mistral-builtin",
+        "request": {
+            "temperature": 0,
+            "max_output_tokens": 128,
+            "provider_options": {"mistral": {"top_p": 1}},
+        },
+        "models": models,
+        "warmups": 0,
+        "suite_repetitions": 1,
+    }
+
+
+def _capture_runs(monkeypatch):
+    captured = []
+
+    class FakeClient:
+        model: ClassVar = {"base_url": "https://example.test"}
+
+        def run(self, prompt, options):
+            captured.append(dict(options))
+            return {
+                "ok": True,
+                "latency_seconds": 1,
+                "ttft_seconds": 0.1,
+                "output_tokens_per_second": 2,
+                "input_tokens": 1,
+                "output_tokens": 1,
+                "response_chars": 2,
+                "response": "ok",
+                "error": None,
+            }
+
+    monkeypatch.setattr(
+        "llm_preflight.runner.create_client", lambda model, timeout: FakeClient()
+    )
+    return captured
+
+
+def test_agent_smoke_run_on_mistral_large_4_sends_top_p_one(monkeypatch):
+    captured = _capture_runs(monkeypatch)
+    config = _mistral_agent_smoke_config(
+        [{"provider": "mistral", "model": "mistral-large-4"}]
+    )
+    run_benchmark(config, "agent-smoke")
+    assert captured
+    for options in captured:
+        assert options["temperature"] == 0
+        assert options["provider_options"]["mistral"]["top_p"] == 1
+
+
+def test_models_filter_without_mistral_large_4_keeps_fingerprints(monkeypatch):
+    from llm_preflight.contracts import _request_fingerprint
+
+    captured = _capture_runs(monkeypatch)
+    models = [{"provider": "openai", "model": "gpt-5.5"}]
+    result = run_benchmark(_mistral_agent_smoke_config(models), "agent-smoke")
+    sent = {_request_fingerprint(options) for options in captured}
+    assert sent == {e["request_sha256"] for e in result["provenance"]["prompts"]}
+    structured = [
+        options["provider_options"]["mistral"]
+        for options in captured
+        if "response_format" in options["provider_options"].get("mistral", {})
+    ]
+    assert structured
+    assert all("top_p" not in mistral for mistral in structured)

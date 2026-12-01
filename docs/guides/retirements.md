@@ -3,8 +3,8 @@
 **Last reviewed:** 2026-11-21 · **As of:** v2.25.8
 
 Providers retire models on published schedules. llm-preflight bundles a
-hand-reviewed snapshot of the official Anthropic, OpenAI and selected Gemini
-deprecation/model pages
+hand-reviewed snapshot of the official Anthropic, OpenAI, selected Gemini and Foundry
+(`MAI-Thinking-1`) deprecation/model pages
 and reports, for every model ID it meets, whether that page lists it as
 retired or retiring, the retirement date, and the replacement the provider
 names. No network request is made; the snapshot ships with the package.
@@ -65,8 +65,12 @@ including in submodules. Global and system Git configuration still apply.
 The same verdict appears in `--doctor` and `--dry-run` for the models a
 configuration approves.
 
-Bundled retirement rows were rechecked on **2026-11-21**. Non-retired rows
-become stale on **2026-12-22** (day 31), and `--ci` then returns `3`; retired models still return `1`. Pricing snapshots have their own review dates and expiry.
+Bundled retirement rows were rechecked on **2026-11-21**, except the Foundry
+`mai-thinking-1` row (**2026-11-26**). Non-retired rows become stale on
+**2026-12-22** (day 31; the `mai-thinking-1` row on 2026-12-27), and `--ci` then returns `3`; retired models still return `1`. Pricing snapshots have their own review dates and expiry.
+
+To turn the findings into a draft pull request that swaps the IDs and checks
+the replacement, see the [retirement fix pull request](retirement-fix-pr.md).
 
 ## What the scan does not see
 
@@ -188,6 +192,12 @@ from the ID.
   as its replacement. `gemini-3.1-pro-preview` has no row because the page
   states no shutdown date or replacement. Other Gemini IDs remain unknown;
   this is partial coverage.
+- Foundry: one row, `MAI-Thinking-1`, from the Microsoft table of the
+  [model retirement schedule](https://learn.microsoft.com/en-us/azure/foundry/openai/concepts/model-retirement-schedule).
+  It is Preview and retires on 2027-03-02; the page names no replacement.
+  Azure OpenAI models, other MAI models and `MAI-Code-2` are not in the
+  snapshot, so a Foundry model without a row is `unknown`. The source scan does
+  not read Foundry model IDs.
 - Text-generation models only. Audio, realtime, image, transcription,
   embedding and fine-tuning retirements are not in the snapshot.
 - A page entry that names more than one replacement, a replacement that
@@ -196,8 +206,10 @@ from the ID.
 
 ## Release retirement review
 
-The snapshot contains 121 rows: 38 Anthropic, 76 OpenAI and seven Gemini.
-All 121 rows were reviewed on 2026-11-21 and become stale on 2026-12-22
+The snapshot contains 122 rows: 38 Anthropic, 76 OpenAI, seven Gemini and one Foundry.
+121 rows were reviewed on 2026-11-21 and become stale on 2026-12-22; the
+`mai-thinking-1` row was reviewed on 2026-11-26 and becomes stale on
+2026-12-27
 (non-retired rows only; retired rows remain failures). The added dated OpenAI IDs
 `gpt-5.4-nano-2026-03-17` and `gpt-5.1-2025-11-13` share the published
 2027-04-01 retirement date of their aliases. The GPT-4o, GPT-4o mini, GPT-4.1 and

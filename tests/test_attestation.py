@@ -289,7 +289,7 @@ def test_attest_maps_the_saved_decision_onto_the_test_result_predicate(
     assert evidence["requests"] == 3
     assert evidence["costConfidence"] == saved["cost_confidence"]
     assert evidence["costUsd"] == saved["total_estimated_cost_usd"]
-    assert evidence["retirementSnapshot"] == "2026-11-21"
+    assert evidence["retirementSnapshot"] == "2026-11-26"
     assert evidence["claimsNotMade"] == [
         "production behaviour",
         "accuracy beyond the declared validators",
@@ -549,7 +549,7 @@ def test_verify_reports_intact_and_fresh_with_snapshot_and_signature_note(
         "Origin:    GitHub Actions "
         "https://github.com/acme/app/actions/runs/4425592351/attempts/1"
     ) in out
-    assert "Snapshot:  retirement snapshot 2026-11-21 (this verifier)" in out
+    assert "Snapshot:  retirement snapshot 2026-11-26 (this verifier)" in out
     assert "Signature: not checked here — use gh attestation verify" in out
     assert out.rstrip().endswith("Exit 0.")
     code, out, _ = _run(monkeypatch, capsys, "verify", record, "--json")
@@ -558,7 +558,7 @@ def test_verify_reports_intact_and_fresh_with_snapshot_and_signature_note(
     assert report["integrity"]["ok"] is True
     assert report["freshness"]["state"] == "fresh"
     assert report["freshness"]["age_days"] == 7
-    assert report["retirement_snapshot"] == "2026-11-21"
+    assert report["retirement_snapshot"] == "2026-11-26"
     assert report["signature"] == "not checked here — use gh attestation verify"
     assert report["origin"] == "github-actions"
 
@@ -1028,7 +1028,7 @@ def test_gate_blocks_a_record_superseded_by_the_verifier_snapshot(
 
     assert (code, report["reason_code"]) == (1, "superseded")
     assert "openai:gpt-4.1-mini (retired on 2027-01-14)" in report["why"]
-    assert "2026-11-21" in report["why"]
+    assert "2026-11-26" in report["why"]
 
 
 @pytest.mark.parametrize(
@@ -2545,3 +2545,40 @@ def test_card_record_needs_the_svg_format_and_output_writes_a_file(
     assert code == 0
     assert out == "Saved svg report to card.svg\n"
     assert (tmp_path / "card.svg").read_text(encoding="utf-8").startswith("<svg ")
+
+
+def test_current_fingerprints_with_a_numeric_base_prompt_and_selected_prompt(tmp_path):
+    config = {
+        "prompt": 5,
+        "prompts": [{"name": "a", "prompt": "hi"}],
+        "models": [{"provider": "mock", "model": "local", "response": "ok"}],
+    }
+    path = _config(tmp_path, config)
+
+    current = attestation.current_fingerprints(path, {"prompt": "a"})
+
+    assert len(current["contract_sha256"]) == 64
+
+
+def test_current_fingerprints_match_run_provenance_for_mistral_large_4_builtin_tests(
+    tmp_path,
+):
+    from llm_preflight.runner import selected_profiles
+
+    config = {
+        "prompt": "hi",
+        "models": [{"provider": "mistral", "model": "mistral-large-4"}],
+        "request": {
+            "temperature": 0,
+            "max_output_tokens": 128,
+            "provider_options": {"mistral": {"top_p": 1}},
+        },
+    }
+    path = _config(tmp_path, config)
+    profiles = selected_profiles(config, "agent-smoke")
+    models = resolve_pricing(resolve_models(config))["models"]
+    run = provenance(config, models, "", profiles)
+    current = attestation.current_fingerprints(path, {"tests": "agent-smoke"})
+    assert sorted(e["request_sha256"] for e in current["prompts"]) == sorted(
+        e["request_sha256"] for e in run["prompts"]
+    )

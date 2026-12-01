@@ -10,7 +10,7 @@ Machine decision schemas and benchmark exit codes are unchanged.
 
 Run `llm-preflight --help` for the installed version. The options below match this
 version. A normal benchmark takes `config`, a benchmark JSON path. Standalone
-commands such as `init`, `catalog`, `models`, `migrate`, `report`, `attest`, `verify` and
+commands such as `init`, `catalog`, `models`, `migrate`, `draft-contract`, `mcp`, `report`, `attest`, `verify` and
 `gate`, plus `--audit-source`, `--quick`, `--diff` and `--replay`, have their own
 inputs; see their `--help`.
 
@@ -39,6 +39,7 @@ claim savings. Strict pricing freshness checks every source description.
 
 | Option | Default | Purpose |
 |---|---:|---|
+| `mcp --workspace PATH` | required | Start the local [MCP server](../automation/mcp.md) on stdio, the same server as `llm-preflight-mcp`. `PATH` must be an existing directory, else exit 2. `mcp` starts the server only when `--workspace` follows it; otherwise it is read as a config file named `mcp`. It is the command the MCP Registry manifest derives, `uvx llm-preflight==VERSION mcp --workspace PATH`. No provider request. |
 | `report RESULT [--format html\|markdown\|svg] [--record RECORD] [--output PATH]` | HTML to stdout | Render saved schema-version-1 evidence offline; this command runs no benchmark. `svg` is the [preflight card](../guides/reports.md#preflight-card); `--record` adds the record's valid-until date and repository, and refuses a record that fails verification or attests another result. |
 | `attest RESULT [--config PATH] [--output PATH] [--force] [--json]` | `RESULT` with `.preflight.json` | Write an in-toto record that this result's check ran, with its decision copied, never upgraded. It refuses a result without schema-version-1 provenance and never replaces a record without `--force`. `--config` defaults to the result's recorded `source_config_path`. The record carries the GitHub Actions run identity the result recorded when it ran, only when `attest` runs in that same run; otherwise its origin is `local` and `attest` prints why (`origin_reason` in `--json`). No provider request. |
 | `verify RECORD [--max-age-days DAYS] [--json]` | 30 days | Report a record's integrity and freshness separately, with this verifier's retirement-snapshot date. Exit 0 intact and fresh, 1 integrity broken, 3 intact but stale or superseded. Signatures are not checked here; use `gh attestation verify`. |
@@ -64,7 +65,7 @@ claim savings. Strict pricing freshness checks every source description.
 | `init [PATH] [--force]` | `benchmark.json` | Create a mock config, or use `--template provider` with explicit `--provider`, `--model`, `--api-key-env` (the name of the key environment variable, never its value), and optional config-relative `--env-file` reference. `init` refuses to overwrite an existing file unless you pass `--force`; `--force` still refuses a symbolic link. `--write-env-example` (provider template only) also writes `.env.example` next to the config with that variable name and no value, and refuses to replace an existing `.env.example`. `--provider foundry` is refused with a hint to copy `examples/foundry-mai-thinking-1.json`, because every Foundry resource has its own `base_url`. Add `--interactive` to collect the config path, provider, model, key-variable name, and optional env reference without prompting for a secret. `--agent-instructions PATH` opt-in writes only the marker-delimited managed block in that file. `--check` requires that flag and exits nonzero when the block is missing or drifted; it writes nothing. |
 | `--models LIST` | — | Comma-separated `provider:model` list for `--quick`. An unprefixed ID is accepted only for recognizable OpenAI IDs. |
 | `--diff BASELINE CURRENT` | — | Compare two saved JSON result files; no benchmark run. |
-| `--replay PATH` | — | Re-run the saved source configuration in a result artifact. A route the result masks is restored from the config at its `source_config_path` as that file is now, not as it ran; without that config the command exits 2. |
+| `--replay PATH` | — | Re-run the saved source configuration in a result artifact. A route the result masks is restored from the config at its `source_config_path` as that file is now, not as it ran; without that config the command exits 2. The replay keeps each model's `adapter`, `response`, `latency_seconds` and `ttft_seconds` from the result's `source_config` (matched by provider and model, narrowed by `name` when several share them, then by `name` alone; none or several matches add nothing), and takes `headers` only from the config at `source_config_path`, never the redacted record: every entry in its `models`, `environments` or `aliases` with the same provider, model and route (base URL, a trailing `/` ignored) must carry the same non-empty headers, with the names the run recorded; otherwise, or without the file, a model replays without headers. With `--env`, the environment's models take their headers from the file the same way. |
 | `--changed-since PATH` | — | With discovery, run models absent from a prior catalog JSON. |
 | `--catalog` | off | Discover and print selected models; no generation. Each `base_url` prints as scheme and host[:port], as in `--dry-run --json`. |
 | `--tests LIST` | — | Comma-separated built-in/custom test selector; `agent-smoke` is the recommended five-check suite. |
@@ -195,6 +196,78 @@ they support, not as broad claims about model intelligence.
 `structured-extraction`, `reasoning`, and `load` remain accepted as
 compatibility aliases for existing configurations.
 
+## Canary: scheduled drift check
+
+`llm-preflight canary run CONFIG --baseline FILE [--approval FILE --ledger FILE --start-ledger] [--tests SELECTOR] [--env-file FILE | --no-env-file] [--output-dir DIR] [--fingerprint-out FILE --replace] [--format text|json|markdown] [--ci]`
+runs the frozen config and compares the shape of what came back with an
+accepted baseline. `canary accept FINGERPRINT --baseline FILE [--replace]`
+writes a fingerprint as the baseline, with the default tolerances written out
+so a human can edit them; it sends no request. `canary compare BASELINE CURRENT`
+compares two fingerprint files offline.
+
+A fingerprint keeps shape per route and test case, never text: the modal
+format (`json_object`, `json_array`, `json_scalar`, `text`, `empty`), the share
+of valid and fenced responses, the JSON key paths in at least half the
+responses (depth 3, at most 64), the labels of a declared `allowed_values` or
+`json_set` (an undeclared value becomes `<undeclared>`), and the p50 latency,
+input tokens and output tokens. Per route it records the provider-reported
+model and the pass/fail verdict; the verdict is recorded, not compared, because
+the valid-output rate already carries it.
+
+A run is `drift` when a field moves past its tolerance, in either direction:
+format, key paths and observed model on any change; the set of labels with a
+share of 0.34 or more; valid or fenced rate by 0.25; p50 latency by a ratio of
+2.0 and 1.0 s; p50 output tokens by 1.5 and 32; p50 input tokens by more than
+the larger of 2% and 4 tokens. It is `stable` when every case was compared and
+none moved. It is `inconclusive`, never drift, when a case had fewer than 60%
+successful requests, when the baseline came from a different validator
+version, contract, routes, prompts, selection or repetition count, or when the
+run was not allowed to spend: no approval, an approval that no longer matches
+or has expired, no ledger, or a month's bound used up.
+
+A route that is not `mock` sends requests only with a valid standing approval
+and a ledger with room: the approval is verified, against the plan built for
+its creation date, before a ledger slot is reserved, and the slot is written
+before the first request. A missing ledger is created only by `--start-ledger`.
+A config whose routes are all `mock` needs neither. When `--baseline` does not
+exist, the run is a seeding run: it needs `--fingerprint-out`, reports
+`inconclusive` and leaves you to review the fingerprint and `canary accept` it.
+
+Exit codes: `canary compare` exits 0 stable, 1 drift, 3 inconclusive. `canary
+run` exits 0 unless `--ci` is set, then the same; both exit 2 on a usage error
+or an unreadable file. Reports (text, JSON, markdown) carry the changed field,
+its baseline and current value and the tolerance, plus the run-day
+`pricing_coverage` and `retirements` status as information, never as drift.
+They hold no response or prompt text. Saved results follow `save_responses`.
+
+## Standing approval for scheduled runs
+
+`llm-preflight canary approve CONFIG --approval FILE --period-ceiling-usd USD --period-max-requests N --note TEXT --expires-at TIMESTAMP [--tests SELECTOR] [--replace]`
+prints the no-spend plan for the config and writes a standing approval to
+`FILE`. It sends no request and loads no env file. `--tests` names the test
+profiles the scheduled run selects, so the approval covers that selection. An
+existing file is replaced only with `--replace`.
+
+The approval records a monthly bound (UTC calendar month): at most
+`--period-ceiling-usd` and `--period-max-requests`, and so at most
+`period_max_runs` runs, the lower of the ceiling divided by one run's
+`maximum_estimated_cost_usd` and the period requests divided by one run's
+`possible_requests`, rounded down. Each run is counted at that retry-expanded
+worst case, not its actual cost. `approve` exits 2 and writes nothing when the
+plan has no maximum estimated cost, when the bounds do not fit one run, when
+the plan breaks a configured limit, or when `--expires-at` is not in the
+future or is more than 12 months away.
+
+The approval is bound to the plan hash, `contract_sha256`, `routes_sha256` and
+`selection_sha256` of the config. Any change to them, or to the per-run bounds,
+voids it. The plan is built for the UTC date the approval was created, so a
+price snapshot going stale or a retirement date passing does not void it, while
+a change to prices, models, requests or tests does. `--tests` names are
+compared in their canonical order and spelling. It records human review and has `authorizes_paid_run: false`. A
+standing approval and a `--approval-receipt` receipt are different kinds
+(`llm-preflight-standing-approval` and `llm-preflight-approval-receipt`);
+neither verifies as the other. See [pricing and safety](../guides/pricing-and-safety.md#standing-approval-and-monthly-ledger).
+
 ## Model lifecycle commands
 
 Use the catalogue lifecycle below for all new work. It keeps discovery, the
@@ -209,7 +282,9 @@ temporary candidate plan, benchmark execution, and permanent approval separate.
 | `catalog test WATCH_CONFIG --approved APPROVED --output CONFIG` | Write a runnable benchmark plan for permanent approved models, using the test settings in the watch config. |
 | `CANDIDATES --interactive --approve-to APPROVED` | Run the single interactive benchmark flow, then offer passing models for approval. |
 | `models approve PROVIDER:MODEL --from RESULT --approved APPROVED` | Explicitly approve one passing model from a saved result, optionally with `--note TEXT`. A route the result masks is restored from its `source_config_path` config; without it the command exits 2 and writes nothing. |
+| `draft-contract PATH [--target FILE[:NAME]] [--responses PATH] [--output CONFIG [--replace]] [--json]` | Read the Python models or a JSON Schema file under `PATH` (a directory, or one file) and print a draft output contract: a `validation` with a `json_schema`, pass and fail `validation_fixtures`, and a local `mock` model, using only existing config keys. The code is read with `ast` and never imported or run, and no provider is called. The model is found from LLM call sites, or named with `--target`; none or several exit 1 with the candidates listed. `--target` also takes a JSON Schema file relative to `PATH` (no `:NAME`): the keywords the output-schema subset enforces are written, every other keyword is listed under `not_inferred` with its `file:line`, and nothing is fetched or resolved (`$ref` is not followed). `--responses PATH` is a file or folder of recorded model responses: each file is one response (a `.jsonl` file is one per line), at most 20 are read, and one that satisfies the drafted schema becomes a pass fixture with `origin: responses`, while one that fails it is listed under `conflicts` and not used; symlinks inside a folder, hidden files, files over 1 MiB and anything that looks like a secret are skipped and listed under `files.skipped`. Without `--output` nothing is written. `--output` writes the config only when a draft was produced, refuses an existing file unless `--replace` is given, and refuses a symlink; `--replace` without `--output` is a usage error. Every rule in the report carries its `file:line`; what cannot be expressed is listed under `not_inferred`, never guessed. `--json` keys: `schema_version`, `ok`, `review_required` (always `true`), `target`, `candidates`, `consumer`, `rules`, `not_inferred`, `fixtures`, `conflicts`, `files`, `todo`, `config`, `written`, `next_commands`. Exit 0 a draft was produced, 1 nothing could be inferred or the model is ambiguous, 2 a usage error, an unreadable path or a refused `--output`. See [Draft an output contract](../guides/draft-contract.md). |
 | `migrate CONFIG [--output PATH [--replace]] [--run] [--verify-approval-receipt PATH] [--output-dir DIR] [--env-file PATH \| --no-env-file] [--ci] [--json]` | Report, for each explicit `models` entry, whether the bundled retirement row names a provider replacement. No provider is called without `--run` and `discovery` is ignored with a warning. Without `--output` no file is written. With `--output`, which must be in the config's directory and cannot be the source config, the replacement rows are written as a candidate config (one row per replacement; a new row copies only `provider`, public `base_url`, `api_key_env` and `api_version`; a replacement already in your config is written as your own row, with its prices, unless it sets `headers` or a custom `base_url`, so only a public `base_url` is ever written or printed; smoke settings are included; an existing file needs `--replace`) and the report adds the dry-run `plan`, `approval` (state `missing`) and the commands to record a receipt and run the smoke. With `--run`, which needs `--output` pointing at the candidate already written, `migrate` runs the bounded smoke once, only if all hold: the candidate re-derived now equals the file on disk; the plan is rebuilt from that file the way `--dry-run` loads it; the receipt named by `--verify-approval-receipt` verifies as `recorded` with `bounds` equal to the plan's; `maximum_estimated_cost_usd` is not null; the budget check passes. Otherwise no env file is loaded and no provider is called. `--run` is the authorizing act: the receipt is a required precondition only and still has `authorizes_paid_run: false`. `--verify-approval-receipt` without `--run` only reports `approval.state` (`missing`, `recorded`, `expired`, `mismatch`, `invalid`, `candidate_changed` or `unbounded`); a missing or unreadable receipt is reported, not raised. After a smoke the report adds `smoke` and `paid_requests_made`, and the run's decision replaces the decision of each row whose replacement was written on the same route; a row that kept its own route (custom `base_url` or `headers`) keeps its decision. `--run` exits like `--ci`: 1 for `fail`, 3 for `inconclusive`. `--env-file`, `--no-env-file` and `--output-dir` apply to `--run` only; `--replace` cannot be combined with `--run`. A config with only `prompts` stops with `select a custom prompt before running the benchmark`. A budget excess, a config value of the wrong type (which can surface after a provider request was already sent; the message says so) and a config with only `prompts` stop with exit 2 and no report (nothing is printed under `--json`). `paid_requests_made` counts provider attempts sent, retries included, including a request the provider rejected with 401 or 403, and not a request that stopped for a missing API key. After a smoke, `next_steps` no longer offer the record or run commands: a `pass` says that adopting the replacement is your step, while `fail` or `inconclusive` give the reason and the saved result and say not to adopt it. The smoke writes only its result files. A candidate file that is absent or differs from the derived one reports `candidate_changed` and `next_steps` give the rewrite command (`migrate CONFIG --output PATH --replace`) instead. Per model the `outcome` is `candidate`, `replacement_in_config`, `no_named_replacement`, `replacement_unusable` (the replacement is itself retired or retiring; the chain is not followed), `alias_unmapped` (the ID is an alias without a safe mapping to one snapshot row), `snapshot_stale`, `route_base_url` (the row sets a custom `base_url`), `route_headers` (the row sets `headers`; add the replacement by hand) or `not_affected`. A replacement with status `unknown` is reported as `unknown`, never active. The decision is the worst row decision. Exit 0 unless `--ci`: then 1 for `fail`, 3 for `inconclusive`; 2 for a usage or config error. Secret-shaped text is redacted; with `--output`, a redaction that would replace a non-string value (for example a schema property named `token`) is a config error naming the path, and without `--output` it is a warning and no candidate. Control characters in names are escaped. `--json` keys: `schema_version`, `kind`, `decision`, `models`, `candidate_config`, `plan`, `approval`, `smoke`, `paid_requests_made`, `warnings`, `next_steps`. |
+| `retirement-pr --body PATH [--config PATH] [--source DIR] [--approve-comment FILE --approver LOGIN --approval-url URL] [--output-dir DIR] [--env-file PATH \| --no-env-file] [--json]` | Replace the literal retiring model IDs that `--audit-source` finds under `--source` (default `.`) with the replacement the bundled row names, and write the pull request body to `--body`. Only a quoted ID (or a `model:` value in YAML) on the reported line is replaced, an ID that merely contains it is not, and a prefix such as `openai/` is kept. A reference is skipped, with a reason in `skipped`, when its row is stale, has no named replacement or a replacement that is itself retired or retiring, is under `.github/workflows/`, or is the candidate file `retirement-candidate.json` written beside `--config`; the `--config` row is left alone when its replacement is already in it, and also when it has keys beyond `provider`, `base_url`, `api_key_env` and `api_version` (overrides, prices), which the tested candidate would not carry: the verdict is then `inconclusive`, with no approval line, until you change that row by hand. llm-preflight's own records are skipped too (`reason: llm_preflight_record`): a JSON file with `approvals`, `*.preflight.json` and anything under `.llm-preflight/`. Without `--approve-comment` no provider is called, the tree is edited, and the candidate and plan are built from `--config` (the contract, read before the edit) the way `migrate --output` builds them. The verdict is `inconclusive` with a reason until the paid check runs: with no `--config`, a config with only `prompts`, an unbounded plan, or an ID the contract does not cover, the body says so and offers no approval line; otherwise the body prints one line, `/llm-preflight approve requests=N max-usd=X plan=<8 hex>`. With `--approve-comment FILE`, `--approver` and `--approval-url` (an `https` URL), the tree is not edited except that `retirement-candidate.json` beside `--config` is rewritten; the file must hold exactly that line, whose `plan` is the first 8 hex of the plan rebuilt now and whose `requests` and `max-usd` are at least the plan's `possible_requests` and `maximum_estimated_cost_usd`. Anything else (extra text, another plan, lower bounds, an unbounded plan) is refused with exit 2 and no request. A valid line writes a 15-minute approval receipt in a private temporary directory, removed afterwards, and runs the same bounded smoke as `migrate --run` once; the verdict is the smoke's `pass`, `fail` or `inconclusive`, and the exit code is 0, 1 or 3. The command never checks who wrote the comment: the caller must accept it only from a repository owner, member or collaborator. It never merges or pushes. With nothing to replace it writes no body and reports `decision: none`. `--env-file`, `--no-env-file` and `--output-dir` (default `results`) apply to `--approve-comment` only. `--json` keys: `schema_version`, `kind`, `decision`, `reason`, `stage` (`prepared`, `run` or `refused`), `swaps`, `skipped`, `plan`, `approval_line`, `approval`, `pr` (`branch`, `title`, `draft`; null when `decision` is `none`), `paid_requests_made`, `tested_ref`, `warnings`. Exit 2 for a usage or config error. |
 | `models remove PROVIDER:MODEL --approved APPROVED` | Confirm and remove a permanent model while recording a removal timestamp and optional `--note TEXT`. |
 
 Example:

@@ -44,7 +44,7 @@ select the MCP executable explicitly from the published package:
     "llm-preflight": {
       "command": "uvx",
       "args": [
-        "--from", "llm-preflight==2.25.9",
+        "--from", "llm-preflight==2.26.0",
         "llm-preflight-mcp",
         "--workspace", "/absolute/path/to/repository"
       ]
@@ -54,9 +54,10 @@ select the MCP executable explicitly from the published package:
 ```
 
 Replace the workspace path with the repository the server may read. The PyPI
-package and MCP executable have different names: `uvx llm-preflight` starts the
-benchmark CLI. A directory or registry installer that infers the executable
-from the package name may therefore need this manual configuration. Keep the
+package and MCP executable have different names, so this form selects the
+executable explicitly. The same server also starts as
+`uvx llm-preflight==VERSION mcp --workspace /absolute/path/to/repository` with a
+release that includes the `mcp` subcommand, which is the command a registry-driven client derives from `server.json`. Keep the
 workspace argument and client-side tool approval enabled.
 
 `validate_config` advertises every JSON type accepted for the optional
@@ -151,7 +152,8 @@ only literal model IDs; a model chosen at run time needs review.
 ## Start with a project contract
 
 The other MCP tools read an existing benchmark config; they do not create a
-project contract. Use the [project integration guide](../getting-started/project-integration.md)
+project contract. `draft_contract` drafts one from the application's Python
+models or a JSON Schema file for a person to review; it writes no file. Use the [project integration guide](../getting-started/project-integration.md)
 to adapt one representative request, the application's response rule, accepted
 and rejected fixtures, an existing env-file reference, and request bounds.
 Run `llm-preflight benchmark.json --contract-check` to test those fixtures
@@ -213,11 +215,16 @@ transport, including a required `--workspace` filepath argument; the registry
 stores metadata, not the server artifact. The manifest is published only after
 the matching package version is available on PyPI.
 
-The source manifest declares the workspace as a required user-supplied value
-and links to the manual setup above. Registry metadata alone does not establish
-that a directory selects the correct executable. Verify its generated command
-before using it; the installed MCP command and explicit uv configuration above
-work with the published package.
+The manifest passes the fixed argument `mcp` before the required `--workspace`
+value, so a client that builds its command from the registry runs
+`uvx llm-preflight==VERSION mcp --workspace PATH`. `llm-preflight mcp` with
+`--workspace` starts the same server as `llm-preflight-mcp`, with the same
+arguments and exit codes, except that `--help`, `-h` and `--version` keep the
+benchmark CLI's behaviour; without `--workspace`, `mcp` is read as a config path.
+A test builds that command from `server.json` and drives the handshake. The
+installed MCP command and explicit uv configuration above work too. Registry
+entries are immutable: an entry published before the `mcp` subcommand keeps the
+older command, which starts the benchmark CLI.
 
 The repository also includes a small Codex plugin at
 `plugins/llm-preflight/`. Its skill teaches the no-spend workflow but
@@ -227,8 +234,8 @@ explicit, project-local setup decision.
 On the standard protocol path, `tools/list` also declares a client-visible
 safety hint for every tool and a JSON output schema for its structured result.
 `audit_source`, `validate_config`, `dry_run_plan`, `diff_baseline`,
-`verify`, `gate` and `migrate_plan` are read-only and closed to the external world;
-`audit_source`, `verify` and `gate` are also marked idempotent. `run_preflight` is marked as external-world capable,
+`verify`, `gate`, `migrate_plan` and `draft_contract` are read-only and closed to the external world;
+`audit_source`, `verify`, `gate` and `draft_contract` are also marked idempotent. `run_preflight` is marked as external-world capable,
 because a confirmed live configuration can contact a provider.
 
 ## Connect common coding agents
@@ -314,18 +321,19 @@ remains a user-controlled workspace decision.
 
 ## Available tools
 
-The server exposes eight tools.
+The server exposes nine tools.
 
 | Tool | What it does | Provider access |
 |---|---|---|
 | `audit_source` | Audits literal model IDs under an optional workspace-relative `path` (default: the workspace) and returns the CLI `--audit-source --json` object, with secret-like strings redacted, and the decision as the first text line. Needs no benchmark config. | Never contacts a provider or loads credentials. |
-| `validate_config` | Validates one benchmark configuration's structure. Like the CLI `--doctor`, it does not evaluate `validation_fixtures`; prove them with the CLI `--contract-check`. `run_preflight` refuses a config whose fixtures fail. It does not run the native request checks that `--doctor` runs, so it can return `ok: true` for a config that `--doctor` fails, such as `claude-opus-4-5-20251101` with `inference_geo`; run `dry_run_plan`, which refuses such a config, after a change. | Never contacts a provider or loads credentials. |
+| `validate_config` | Validates one benchmark configuration's structure and runs the same native request checks as the CLI `--doctor`. It returns `ok: false` and a `checks` entry (`ok`, `model`, `message`) for each model whose planned request a native check refuses, such as `claude-opus-4-5-20251101` with `inference_geo`. A profile selection or request plan error (an unknown `profiles` name, a `warmups` that is not a number) is also reported in `checks`, as `--doctor` reports it; `checks` is empty when `ok` is true. A refused config is a normal result, not a tool error. Like `--doctor`, it does not evaluate `validation_fixtures`; prove them with the CLI `--contract-check`. `run_preflight` refuses a config whose fixtures fail. | Never contacts a provider or loads credentials. |
 | `dry_run_plan` | Returns the same plan as the CLI `--dry-run --json` (models, tests, redacted request, cost plan, `models[].base_url` masked to scheme and host[:port] with any path, query or userinfo shown as `/[REDACTED]` (a base URL that is not http(s) with a plain host prints as `[REDACTED]`), per-model `smoke_eligibility`, `retirements`, configuration warnings, `pricing_warnings` including `owner_price_ignored` for an owner price the snapshot replaced) plus `ok`, `pricing_ledger`, and `pricing_fingerprint`. | Never contacts a provider or loads credentials. |
 | `run_preflight` | Runs the configured benchmark. The result masks each `base_url` as `--dry-run --json` does. | A live-provider run requires explicit paid-run confirmation. |
 | `diff_baseline` | Compares two saved result artifacts. | Never contacts a provider. |
 | `verify` | Reports a record's integrity and freshness separately and returns the CLI `verify --json` object, with its first text line. | Never contacts a provider or loads credentials. |
 | `gate` | Decides whether the workspace has a fresh passing CI record for its contract under the given selection and returns the CLI `gate --json` object, with its first text line. A gate `pass` is not approval. | Never contacts a provider or loads credentials. |
 | `migrate_plan` | Takes `config` and returns the CLI `migrate --json` report: the provider-named replacement for each retired or retiring model, an inline redacted `candidate_config` (`path: null`), `smoke: null` and `approval.state: missing`, with the decision as the first text line. Writes no file and runs no smoke. A config with `discovery` is rejected. The candidate is inline only and `next_steps` uses CLI wording (`--output PATH`), which this tool has no argument for: save `candidate_config.config` as a workspace file beside the source config, then run `validate_config`, `dry_run_plan` and, after explicit approval, `run_preflight` with `confirm_paid_run`. | Never contacts a provider or loads credentials. |
+| `draft_contract` | Takes a workspace-relative `path`, an optional `target` (`FILE` or `FILE:NAME` relative to `path`, or a JSON Schema file relative to `path`) and an optional workspace-relative `responses` (a file or folder of recorded responses, added as pass fixtures) and returns the CLI `draft-contract --json` report: the Python model it drafted a contract for, every inferred rule with its `file:line`, what was `not_inferred`, the fixtures and the draft `config` inline, with the target as the first text line. It reads `.py` and `.json` files statically and never imports or runs them, writes no file (`written` is `null`, `next_commands` is empty) and reports `ok: false` with the candidates when no single model is found. Property names such as `password` are kept as written; only text values are redacted, and a draft whose `config` holds a value that looks like a secret returns an error naming its path instead of an altered draft. `review_required` is always `true`: save `config` as a workspace file yourself, have a person review it, then run `validate_config`. | Never contacts a provider or loads credentials. |
 
 ## Discover the safe workflow
 
@@ -360,7 +368,7 @@ first and report its `decision` and each retired or retiring model.
 
 1. Select an existing benchmark that reflects the application's deployed
    prompt and response contract. Prove its fixtures with `--contract-check`.
-2. Ask the agent to run `validate_config` after an LLM-related change. It checks structure only, not the native request checks `--doctor` runs, so step 3 is the check that refuses an unsupported option.
+2. Ask the agent to run `validate_config` after an LLM-related change. It checks structure and runs the native request checks `--doctor` runs; report `checks` when `ok` is false.
 3. Ask it to run `dry_run_plan` and report models, request count, estimated
    cost, every non-eligible `smoke_eligibility` reason, and the `retirements`
    decision: `fail` means a selected model is retired, `inconclusive` means one is retiring, its snapshot row is stale, or it is an `alias_unmapped`. The tool's `ok` stays `true` for a

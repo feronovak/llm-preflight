@@ -10,13 +10,14 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
-from . import __version__, migrate
+from . import __version__, contract_draft, migrate
 from .attestation import (
     DEFAULT_MAX_AGE_DAYS,
     gate,
     load_record,
     verify_record,
 )
+from .catalog import resolve_models
 from .cli import (
     _format_audit_source,
     _format_gate,
@@ -31,6 +32,7 @@ from .features import (
     apply_provider_presets,
     check_budget,
     compare_results,
+    native_request_error,
 )
 from .redaction import redact_secrets
 from .retirements import today_utc
@@ -39,6 +41,7 @@ from .runner import (
     load_config,
     run_benchmark,
     validate_config_validations,
+    validate_prompt_type,
 )
 from .source_audit import audit_source
 
@@ -68,13 +71,16 @@ review.
 
 Start a preflight with a benchmark config that reflects the application's
 prompt and response contract. The other MCP tools use an existing
-workspace-relative config; they do not create or approve one. Use the CLI's
+workspace-relative config; they do not create or approve one. To start a
+config from the application's own Python models, call `draft_contract`: it
+returns a draft for a person to review and writes no file. Use the CLI's
 `--contract-check` to prove accepted and rejected response fixtures locally
 before a live run.
 
 1. Call `validate_config` after an LLM integration change. This validates any
    local image fixture path, MIME type, size, and content fingerprint without a
-   provider call.
+   provider call, and runs the same native request checks as `--doctor`. Report
+   `checks` when `ok` is false.
 2. Call `dry_run_plan` and report the request bound, estimated cost (which is
    intentionally unavailable for image inputs), pricing
    coverage, every non-eligible smoke reason, and the `retirements` decision:
@@ -174,6 +180,7 @@ def _arguments(name: str, arguments: Any) -> dict[str, Any]:
         "validate_config": {"config"},
         "dry_run_plan": {"config"},
         "migrate_plan": {"config"},
+        "draft_contract": {"path", "target", "responses"},
         "run_preflight": {"config", "env_file", "confirm_paid_run"},
         "diff_baseline": {"baseline", "current"},
         "verify": {"record", "max_age_days"},
@@ -190,6 +197,7 @@ def _arguments(name: str, arguments: Any) -> dict[str, Any]:
         "validate_config": {"config"},
         "dry_run_plan": {"config"},
         "migrate_plan": {"config"},
+        "draft_contract": {"path"},
         "run_preflight": {"config"},
         "diff_baseline": {"baseline", "current"},
         "verify": {"record"},
@@ -207,6 +215,8 @@ def _arguments(name: str, arguments: Any) -> dict[str, Any]:
         if key
         in {
             "path",
+            "target",
+            "responses",
             "config",
             "env_file",
             "baseline",
@@ -284,14 +294,47 @@ def _gate_selection(arguments: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _redact_text_only(value: Any) -> Any:
+    """Redact string values and names, never a name's value: a schema property
+    called `password` is a name, not a credential."""
+    if isinstance(value, dict):
+        return {
+            redact_secrets(key) if isinstance(key, str) else key: _redact_text_only(
+                item
+            )
+            for key, item in value.items()
+        }
+    if isinstance(value, list):
+        return [_redact_text_only(item) for item in value]
+    return redact_secrets(value) if isinstance(value, str) else value
+
+
+def _first_difference(before: Any, after: Any, path: str = "config") -> str | None:
+    if isinstance(before, dict) and isinstance(after, dict):
+        for (key, left), (other, right) in zip(before.items(), after.items()):
+            found = f"{path}.{key}" if key != other else None
+            found = found or _first_difference(left, right, f"{path}.{key}")
+            if found:
+                return found
+        return None
+    if isinstance(before, list) and isinstance(after, list):
+        for index, (left, right) in enumerate(zip(before, after)):
+            found = _first_difference(left, right, f"{path}[{index}]")
+            if found:
+                return found
+        return None
+    return None if before == after else path
+
+
 def _tool_result(
     value: dict[str, Any],
     *,
     error: bool = False,
     standard: bool = False,
     summary: str | None = None,
+    redact_keys: bool = True,
 ) -> dict[str, Any]:
-    safe = redact_secrets(value)
+    safe = redact_secrets(value) if redact_keys else value
     # A summary leads the text content; the serialized JSON stays for clients
     # that read text instead of structured content.
     content = [{"type": "text", "text": redact_secrets(summary)}] if summary else []
@@ -437,15 +480,68 @@ def _tools() -> list[dict[str, Any]]:
     )
     error_or_validate = _output_schema(
         {
-            "ok": {"const": True},
+            "ok": {
+                "type": "boolean",
+                "description": "False when a native request check refuses a planned request, or the profile selection or request plan is invalid; see checks.",
+            },
             "name": {
                 "type": ["string", "null", "number", "boolean", "object", "array"],
                 "description": "Configured label, preserved as accepted JSON metadata.",
             },
             "models": {"type": "integer", "minimum": 0},
+            "checks": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "ok": {"const": False},
+                        "model": {"type": "string"},
+                        "message": {"type": "string"},
+                    },
+                    "required": ["ok", "model", "message"],
+                },
+                "description": "One entry per model a native request check refuses, or whose profile selection or request plan is invalid, as --doctor reports it; empty when ok is true.",
+            },
         },
-        ["ok", "name", "models"],
+        ["ok", "name", "models", "checks"],
         "Validated local configuration summary.",
+    )
+    error_or_draft = _output_schema(
+        {
+            "schema_version": {"type": "integer", "minimum": 1},
+            "ok": {"type": "boolean"},
+            "review_required": {"const": True},
+            "target": {"type": ["object", "null"]},
+            "candidates": {"type": "array", "items": {"type": "object"}},
+            "consumer": {"type": "object"},
+            "rules": {"type": "array", "items": {"type": "object"}},
+            "not_inferred": {"type": "array", "items": {"type": "object"}},
+            "fixtures": {"type": "array", "items": {"type": "object"}},
+            "conflicts": {"type": "array", "items": {"type": "object"}},
+            "files": {"type": "object"},
+            "todo": {"type": "array", "items": {"type": "string"}},
+            "config": {"type": ["object", "null"]},
+            "written": {"type": "null"},
+            "next_commands": {"type": "array", "items": {"type": "string"}},
+        },
+        [
+            "schema_version",
+            "ok",
+            "review_required",
+            "target",
+            "candidates",
+            "consumer",
+            "rules",
+            "not_inferred",
+            "fixtures",
+            "conflicts",
+            "files",
+            "todo",
+            "config",
+            "written",
+            "next_commands",
+        ],
+        "The CLI draft-contract --json object. ok is false when no single model could be drafted; config is then null. review_required is always true: the draft is for a person to review.",
     )
     error_or_migrate = _output_schema(
         {
@@ -944,6 +1040,38 @@ def _tools() -> list[dict[str, Any]]:
             "outputSchema": error_or_migrate,
             "annotations": readonly_annotations,
         },
+        {
+            "name": "draft_contract",
+            "description": (
+                "Read the Python models under a workspace path (Pydantic, "
+                "dataclass, TypedDict, Enum, Literal) or a JSON Schema file "
+                "and return a draft output contract: the config inline, every "
+                "rule with its source file:line, and what could not be "
+                "inferred. Recorded responses can be added as pass fixtures. "
+                "The code is read, never imported or run. Writes no file and "
+                "makes no provider request; save the config yourself and have "
+                "a person review it."
+            ),
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "path": path_schema,
+                    "target": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "FILE or FILE:NAME relative to path, or a JSON Schema file relative to path; needed when the call sites name none or several models.",
+                    },
+                    "responses": {
+                        **path_schema,
+                        "description": "Workspace-relative file or folder of recorded model responses, used as pass fixtures (.jsonl is one response per line).",
+                    },
+                },
+                "required": ["path"],
+                "additionalProperties": False,
+            },
+            "outputSchema": error_or_draft,
+            "annotations": {**readonly_annotations, "idempotentHint": True},
+        },
     ]
 
 
@@ -978,16 +1106,25 @@ def _call(
         )
     if name == "validate_config":
         config = _readonly_config(_path(arguments["config"], workspace))
+        validate_prompt_type(config)
+        models = resolve_models(config)
+        checks = [
+            {"ok": False, "model": str(model["model"]), "message": message}
+            for model in models
+            if (message := native_request_error(config, models, model))
+        ]
         return _tool_result(
             {
-                "ok": True,
+                "ok": not checks,
                 "name": config.get("name"),
                 "models": len(config.get("models", [])),
+                "checks": checks,
             },
             standard=standard,
         )
     if name == "dry_run_plan":
         config = _readonly_config(_path(arguments["config"], workspace))
+        validate_prompt_type(config)
         plan = dry_run_plan(config, today=today_utc(), pricing_evidence=True)
         return _tool_result(
             {"ok": not plan["budget_limits"]["violations"], **dry_run_output(plan)},
@@ -1001,6 +1138,31 @@ def _call(
             report,
             standard=standard,
             summary=migrate.format_report(report).splitlines()[0],
+        )
+    if name == "draft_contract":
+        responses = arguments.get("responses")
+        report = contract_draft.build_report(
+            _path(arguments["path"], workspace),
+            arguments.get("target"),
+            _path(responses, workspace) if responses is not None else None,
+        )
+        report["next_commands"] = []
+        safe = _redact_text_only(report)
+        leaked = _first_difference(report["config"], safe["config"])
+        if leaked:
+            return _tool_result(
+                {
+                    "error": f"the draft holds a value that looks like a secret at {leaked}; "
+                    "no draft is returned. Run the CLI draft-contract on the workspace instead"
+                },
+                error=True,
+                standard=standard,
+            )
+        return _tool_result(
+            safe,
+            standard=standard,
+            summary=contract_draft.format_report(report).splitlines()[1],
+            redact_keys=False,
         )
     if name == "diff_baseline":
         baseline = json.loads(_path(arguments["baseline"], workspace).read_text())
@@ -1034,6 +1196,7 @@ def _call(
     if name == "run_preflight":
         config_path = _path(arguments["config"], workspace)
         config = _config(config_path)
+        validate_prompt_type(config)
         config["_source_config_path"] = str(config_path)
         live = bool(config.get("discovery")) or any(
             model.get("provider") != "mock" for model in config.get("models", [])
@@ -1201,10 +1364,12 @@ def _response(message: dict[str, Any], workspace: Path) -> dict[str, Any] | None
         }
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(description="Local LLM Preflight MCP server")
+def main(argv: list[str] | None = None, prog: str | None = None) -> None:
+    parser = argparse.ArgumentParser(
+        prog=prog, description="Local LLM Preflight MCP server"
+    )
     parser.add_argument("--workspace", type=Path, required=True)
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     workspace = args.workspace.resolve()
     if not workspace.is_dir():
         parser.error("--workspace must be a directory")

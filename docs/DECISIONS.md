@@ -113,6 +113,14 @@ authorization remains separate from a numeric rating.
 
 **Consequence:** An agent connected over MCP can read the same report and save the candidate itself. `migrate --run` is command-line only and has no MCP tool, so over MCP a paid run is `run_preflight` with `confirm_paid_run` after explicit user approval. The plugin and the Action cannot run `migrate`, and the report format is not promised to them.
 
+## draft-contract is command-line plus one read-only MCP tool
+
+**Decision:** Offer `draft-contract` as its own subcommand and, over MCP, only the read-only `draft_contract` tool; it is not an `init` flag, a main-command flag, a plugin entry or a GitHub Action input.
+
+**Why:** It follows `migrate`: a report that writes nothing without `--output`, never overwrites without `--replace`, and maps one to one onto a read-only tool. `init` writes a benchmark by default and already has many flag combinations, and the main command has more than 40 flags that are hard to remove later.
+
+**Consequence:** The draft is for a person to review (`review_required` is always true). Source file and line stay in the report, never in the config, so a moved line does not change a contract fingerprint. The tool writes no file, so an agent saves the config itself. The plugin and the Action cannot run it.
+
 ## Migrate runs on an approval receipt
 
 **Decision:** `migrate --run` requires a recorded approval receipt that matches the plan rebuilt from the candidate file; `--run` is the authorizing act, and the receipt alone starts nothing.
@@ -120,6 +128,14 @@ authorization remains separate from a numeric rating.
 **Why:** The receipt is the only existing artifact that binds a human review to a plan and its cost bounds. Requiring it keeps the smoke inside what was reviewed, while the explicit flag keeps authorization with the user.
 
 **Consequence:** A receipt still has `authorizes_paid_run: false`. A missing, expired, mismatched or unbounded receipt, or a changed candidate, ends the run before any env file is loaded or provider is called.
+
+## The Action may run migrate to open, never merge, a retirement fix PR
+
+**Decision:** `retirement-pr` and its GitHub Action mode may run `migrate`'s bounded smoke to check a retirement fix. It opens the pull request as a draft and never merges it. The paid check runs only on a PR comment `/llm-preflight approve requests=N max-usd=X plan=<8 hex>` from a repository owner, member or collaborator whose bounds cover the plan rebuilt now. The maintainer approved this on 2026-11-30. It supersedes "The plugin and the Action cannot run `migrate`" in the entry "Migrate is command-line, plus one read-only MCP tool".
+
+**Why:** A retired model ID becomes a checked change only if the contract is run on the replacement. A comment carries the request count and the cost ceiling, binds to one plan, and records who approved what; a label cannot. The existing receipt and `migrate --run` stay the only spend path.
+
+**Consequence:** One comment gives one run. The command does not check the commenter; the caller must. `migrate --run` stays command-line and has no MCP tool, the receipt format and `authorizes_paid_run: false` do not change, and the plugin still cannot run `migrate`.
 
 ## Repeat migrate runs under one receipt
 

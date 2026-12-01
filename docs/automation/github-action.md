@@ -1,6 +1,6 @@
 # GitHub Marketplace Action
 
-Use the `v2.25.9` Action with `package-version: "2.25.9"` for reproducible CI.
+Use the `v2.26.0` Action with `package-version: "2.26.0"` for reproducible CI.
 An immutable release tag keeps the default of the release before it. An inconclusive paid decision remains exit 3; null cost
 and incomplete subtotals remain visible in attached evidence.
 
@@ -13,14 +13,14 @@ contract-preflight gate, not an evaluation platform or deployment approval.
 ```yaml
 steps:
   - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
-  - uses: feronovak/llm-preflight@v2.25.9
+  - uses: feronovak/llm-preflight@v2.26.0
     with:
       config: benchmark.json
-      package-version: "2.25.9"
+      package-version: "2.26.0"
 ```
 
 The Action installs the exact `package-version` input. The current repository
-source defaults to `2.25.9`; each release tag defaults to the package version of the release before it. The `v2.22.1` release tag retains the `2.22.0`
+source defaults to `2.26.0`; each release tag defaults to the package version of the release before it. The `v2.22.1` release tag retains the `2.22.0`
 default, so the example sets the input explicitly. The default execution path
 makes no provider generation request. For a non-mock config, the `--doctor`
 step exits 1 when a model's key variable is unset, so supply each key variable
@@ -36,6 +36,13 @@ published package to keep pull-request validation installable from PyPI.
 Update that pin after each newer package is published and the workflow
 succeeds against it.
 
+## Scheduled canary
+
+To watch a frozen contract for silent provider changes, copy
+[`examples/github-actions/canary.yml`](../../examples/github-actions/canary.yml):
+a weekly run that opens one issue on drift. It does not use this Action and
+needs a standing approval. See the [canary guide](../guides/canary.md).
+
 ## Keep the pin current
 
 The bundled retirement rows go stale 30 days after their review date, and
@@ -50,7 +57,7 @@ and the notice printed during its last 7 days.
 
 Dependabot moves the Action tag but not the `package-version` input. A tag's
 `action.yml` defaults to the package version of the release before it
-(for example `v2.25.9` defaults to the release before it), so a tag-only pin installs the previous
+(for example `v2.26.0` defaults to the release before it), so a tag-only pin installs the previous
 release and its data expires a release earlier. Keep `package-version` in
 your workflow, set to the tag's version, and bump both together:
 
@@ -66,10 +73,10 @@ updates:
 
 ```yaml
 steps:
-  - uses: feronovak/llm-preflight@v2.25.9
+  - uses: feronovak/llm-preflight@v2.26.0
     with:
       config: benchmark.json
-      package-version: "2.25.9"
+      package-version: "2.26.0"
 ```
 
 Dependabot's pull request changes the tag; edit `package-version` in that pull
@@ -89,10 +96,10 @@ credentials in GitHub Secrets rather than in a file in the repository.
 ```yaml
 steps:
   - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
-  - uses: feronovak/llm-preflight@v2.25.9
+  - uses: feronovak/llm-preflight@v2.26.0
     with:
       config: benchmark.json
-      package-version: "2.25.9"
+      package-version: "2.26.0"
       run-paid: "true"
     env:
       OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
@@ -105,6 +112,32 @@ prompts, responses, credentials, paths, host details, and custom run labels.
 Read the [agent decision contract](../reference/decision.md)
 and [pricing and safety guide](../guides/pricing-and-safety.md) before using it
 for a live integration change.
+
+## Retirement fix pull request
+
+`mode: retirement-pr` (from 2.27.0) turns a retiring model ID into a draft
+pull request instead of running the preflight checks. Set up and approval are
+in the [retirement fix pull request guide](../guides/retirement-fix-pr.md); the
+[workflow template](../../examples/github-actions/retirement-fix-pr.yml) has
+two jobs, `prepare` and `approved-check`.
+
+| Input | Default | In mode `retirement-pr` |
+|---|---|---|
+| `mode` | `preflight` | `retirement-pr`; any other value exits 1 |
+| `source` | `.` | directory whose literal model IDs are replaced |
+| `token` | `${{ github.token }}` | the token `gh` uses to read, open and update the pull request |
+| `config` | `benchmark.json` | the contract the replacement is checked against; a missing file leaves the pull request an inconclusive draft |
+| `env-file` | empty | passed to `--env-file` for the approved check; empty loads no env file |
+| `package-version` | see above | must be 2.27.0 or later |
+
+`run-paid`, `attest` and `sign` with `retirement-pr` exit 1. The default mode
+and every input above `mode` keep their meaning. Turn on **Allow GitHub
+Actions to create and approve pull requests** in the repository settings. A
+pull request opened with `GITHUB_TOKEN` starts no other workflow. The paid
+check runs only on a comment `/llm-preflight approve requests=N max-usd=X
+plan=<8 hex>` from an owner, member or collaborator on the open
+`llm-preflight/retirement-fix` pull request of the same repository; the Action
+never merges.
 
 ## Proof of preflight
 
@@ -138,7 +171,7 @@ the pull request's head commit as `commit`; it then checks that commit's
 configuration with the workflow and credentials of `main`. The protected
 environment's required reviewers approve each paid run.
 
-The workflow below uses `v2.25.9` with `package-version` `2.25.9`. The older `v2.22.1` release tag retains the `2.22.0` default; explicit package pins also make older tag behavior clear.
+The workflow below uses `v2.26.0` with `package-version` `2.26.0`. The older `v2.22.1` release tag retains the `2.22.0` default; explicit package pins also make older tag behavior clear.
 
 ```yaml
 name: LLM preflight record
@@ -164,10 +197,10 @@ jobs:
         with:
           ref: ${{ inputs.commit || github.sha }}
           persist-credentials: false
-      - uses: feronovak/llm-preflight@v2.25.9
+      - uses: feronovak/llm-preflight@v2.26.0
         with:
           config: benchmark.json
-          package-version: "2.25.9"
+          package-version: "2.26.0"
           run-paid: "true"
           attest: "true"
           sign: "true"

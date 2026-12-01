@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import urllib.parse
 from datetime import date, datetime, timezone
 from typing import Any, TypeGuard, cast
 
@@ -26,7 +27,7 @@ from .retirements import GEMINI_MODEL_REDIRECTS
 PUBLIC_PRICING: dict[tuple[str, str], tuple[float, float, str]] = {
     ("openai", "gpt-5.6-luna"): (0.2, 1.2, "2026-11-21"),
     ("openai", "gpt-5.6-terra"): (2.0, 12.0, "2026-11-21"),
-    ("openai", "gpt-5.6-sol"): (4.0, 20.0, "2026-11-04"),
+    ("openai", "gpt-5.6-sol"): (4.0, 20.0, "2026-12-01"),
     ("openai", "gpt-5.5"): (5.0, 30.0, "2026-11-21"),
     ("openai", "gpt-5.4-mini"): (0.75, 4.5, "2026-11-21"),
     ("openai", "gpt-5.4-nano"): (0.2, 1.25, "2026-11-21"),
@@ -53,25 +54,25 @@ PUBLIC_PRICING: dict[tuple[str, str], tuple[float, float, str]] = {
     ("anthropic", "claude-sonnet-5"): (2.0, 10.0, "2026-11-21"),
     ("anthropic", "claude-sonnet-5-5"): (2.0, 10.0, "2026-11-21"),
     ("anthropic", "claude-haiku-5-5"): (0.1, 0.5, "2026-11-21"),
-    ("anthropic", "claude-haiku-4-5-20251001"): (1.0, 5.0, "2026-11-21"),
+    ("anthropic", "claude-haiku-4-5-20251001"): (1.0, 5.0, "2026-11-23"),
     ("anthropic", "claude-fable-5"): (10.0, 50.0, "2026-11-21"),
     ("anthropic", "claude-fable-5-1"): (10.0, 50.0, "2026-11-21"),
     ("anthropic", "claude-fable-5-2"): (8.0, 40.0, "2026-11-21"),
     ("anthropic", "claude-mythos-5-2"): (8.0, 40.0, "2026-11-21"),
-    ("anthropic", "claude-opus-4-8"): (5.0, 25.0, "2026-11-21"),
+    ("anthropic", "claude-opus-4-8"): (5.0, 25.0, "2026-11-23"),
     ("anthropic", "claude-opus-4-5-20251101"): (5.0, 25.0, "2026-11-21"),
     ("anthropic", "claude-opus-4-6"): (5.0, 25.0, "2026-11-21"),
     ("anthropic", "claude-opus-4-7"): (5.0, 25.0, "2026-11-21"),
     ("anthropic", "claude-sonnet-4-6"): (3.0, 15.0, "2026-11-21"),
     ("anthropic", "claude-opus-5"): (5.0, 25.0, "2026-11-21"),
     ("anthropic", "claude-opus-5-5"): (4.0, 20.0, "2026-11-21"),
-    ("xai", "grok-4.3"): (1.25, 2.5, "2026-11-21"),
-    ("xai", "grok-4.20-0309-reasoning"): (1.25, 2.5, "2026-11-21"),
-    ("xai", "grok-4.20-0309-non-reasoning"): (1.25, 2.5, "2026-11-21"),
-    ("xai", "grok-4.20-multi-agent-0309"): (1.25, 2.5, "2026-11-21"),
-    ("xai", "grok-4.5"): (2.0, 6.0, "2026-11-21"),
-    ("xai", "grok-4.6"): (2.0, 6.0, "2026-11-21"),
-    ("xai", "grok-4.7"): (2.0, 6.0, "2026-11-21"),
+    ("xai", "grok-4.3"): (1.25, 2.5, "2026-11-27"),
+    ("xai", "grok-4.20-0309-reasoning"): (1.25, 2.5, "2026-11-27"),
+    ("xai", "grok-4.20-0309-non-reasoning"): (1.25, 2.5, "2026-11-27"),
+    ("xai", "grok-4.20-multi-agent-0309"): (1.25, 2.5, "2026-11-27"),
+    ("xai", "grok-4.5"): (2.0, 6.0, "2026-11-27"),
+    ("xai", "grok-4.6"): (2.0, 6.0, "2026-11-27"),
+    ("xai", "grok-4.7"): (2.0, 6.0, "2026-11-27"),
     ("deepseek", "deepseek-flash"): (0.3, 1.2, "2026-11-21"),
     ("deepseek", "deepseek-v4-flash"): (0.3, 1.2, "2026-11-21"),
     ("deepseek", "deepseek-v4-flash-vision-exp"): (0.3, 1.2, "2026-11-21"),
@@ -162,6 +163,14 @@ _MODEL_PRICING_PAGES = {
         "qwen3.7-plus",
     ): "https://www.alibabacloud.com/help/en/model-studio/model-pricing",
 }
+# Deployment types a bundled Foundry price covers, per model. Microsoft prices
+# each type separately; a type not listed here has no bundled price.
+FOUNDRY_PRICED_DEPLOYMENT_TYPES: dict[str, frozenset[str]] = {}
+_FOUNDRY_HOSTS = (
+    (".services.ai.azure.com", None),
+    (".openai.azure.com", "/openai/v1"),
+)
+
 PUBLIC_PRICING_SOURCES: dict[tuple[str, str], str] = {
     key: _MODEL_PRICING_PAGES.get(key, _PROVIDER_PRICING_PAGES[key[0]])
     for key in PUBLIC_PRICING
@@ -186,6 +195,8 @@ PUBLIC_PRICING_DETAILS: dict[tuple[str, str], dict[str, Any]] = {
         "cached_input_cost_per_million": 0.25,
         "cache_write_input_cost_per_million": 12.5,
     },
+    ("anthropic", "claude-haiku-4-5-20251001"): {"cached_input_cost_per_million": 0.1},
+    ("anthropic", "claude-opus-4-8"): {"cached_input_cost_per_million": 0.5},
     ("anthropic", "claude-opus-4-5-20251101"): {"cached_input_cost_per_million": 0.5},
     ("anthropic", "claude-opus-4-6"): {"cached_input_cost_per_million": 0.5},
     ("anthropic", "claude-opus-4-7"): {"cached_input_cost_per_million": 0.5},
@@ -791,6 +802,42 @@ def estimate_sample_cost(sample: dict[str, Any], model: dict[str, Any]) -> float
     return sample_cost_evidence(sample, model)[0]
 
 
+def _foundry_price_applies(model: dict[str, Any]) -> bool:
+    """A Foundry price holds only on an Azure host and a priced deployment type."""
+    parsed = urllib.parse.urlsplit(str(model.get("base_url") or ""))
+    try:
+        explicit_port = parsed.port
+    except ValueError:
+        return False
+    host = parsed.hostname or ""
+    path = parsed.path.rstrip("/")
+    on_azure = (
+        parsed.scheme == "https"
+        and "@" not in parsed.netloc
+        and explicit_port is None
+        and path.endswith("/openai/v1")
+        and any(
+            host.endswith(suffix)
+            and host.count(".") == suffix.count(".")
+            and (exact is None or path == exact)
+            for suffix, exact in _FOUNDRY_HOSTS
+        )
+    )
+    return on_azure and model.get("deployment_type") in (
+        FOUNDRY_PRICED_DEPLOYMENT_TYPES.get(model["model"].lower(), frozenset())
+    )
+
+
+def _route_voids_public_price(provider: str, model: dict[str, Any]) -> bool:
+    """Whether the route is not the one the bundled public price was read for."""
+    if provider == "foundry":
+        return not _foundry_price_applies(model)
+    if provider not in PROVIDER_DEFAULTS:
+        return False
+    public_url = PROVIDER_DEFAULTS[provider]["base_url"]
+    return str(model.get("base_url", public_url)).rstrip("/") != public_url
+
+
 def apply_public_pricing(model: dict[str, Any]) -> dict[str, Any]:
     if (
         model.get("input_cost_per_million") is not None
@@ -804,26 +851,29 @@ def apply_public_pricing(model: dict[str, Any]) -> dict[str, Any]:
         # sufficient to refresh direct-provider prices.
         if metadata.get("source") != "official snapshot":
             return {**model, "pricing_metadata": {"source": "user override"}}
-    key = (model.get("provider", "openai_compatible"), model["model"])
-    if key in PUBLIC_PRICING and key[0] in PROVIDER_DEFAULTS:
-        public_url = PROVIDER_DEFAULTS[key[0]]["base_url"]
-        if str(model.get("base_url", public_url)).rstrip("/") != public_url:
-            return {
-                **{
-                    k: v
-                    for k, v in model.items()
-                    if k
-                    not in {
-                        "input_cost_per_million",
-                        "output_cost_per_million",
-                        "cached_input_cost_per_million",
-                        "cache_write_input_cost_per_million",
-                        "pricing_tiers",
-                        "pricing_metadata",
-                    }
-                },
-                "pricing_metadata": {"source": "unknown"},
-            }
+    provider = model.get("provider", "openai_compatible")
+    # Foundry catalog IDs are written in mixed case; bundled rows are lower case.
+    key = (
+        provider,
+        model["model"].lower() if provider == "foundry" else model["model"],
+    )
+    if key in PUBLIC_PRICING and _route_voids_public_price(key[0], model):
+        return {
+            **{
+                k: v
+                for k, v in model.items()
+                if k
+                not in {
+                    "input_cost_per_million",
+                    "output_cost_per_million",
+                    "cached_input_cost_per_million",
+                    "cache_write_input_cost_per_million",
+                    "pricing_tiers",
+                    "pricing_metadata",
+                }
+            },
+            "pricing_metadata": {"source": "unknown"},
+        }
     pricing = PUBLIC_PRICING.get(key)
     if pricing is None:
         if key[0] == "gemini" and key[1] in GEMINI_MODEL_REDIRECTS:

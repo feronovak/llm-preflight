@@ -1,18 +1,25 @@
 # Official pricing snapshots and native routes
 
-**Last reviewed:** 2026-11-21 · **As of:** v2.25.9
+**Last reviewed:** 2026-12-01 · **As of:** v2.26.0
 
 This is not a ranking or a complete list of callable models. The catalogue can
 discover IDs returned by supported metadata endpoints; configured native routes
 are described in [native provider checks](native-providers.md).
 
-Package version: **2.25.9**. The table records this version's reviewed
+Package version: **2.26.0**. The table records this version's reviewed
 public-route rates, not account access or model quality.
-The `gpt-5.6-sol` row was reviewed on 2026-11-04 UTC and becomes stale on
-2026-12-05. Strict pricing then blocks execution. The `kimi-k3.1-pro` and `kimi-k3.1-pro-highspeed` rows were reviewed on
-2026-11-18 and become stale on 2026-12-19: Moonshot's pricing page rendered no
-prices on 2026-11-21, so their rates could not be re-read. Every other row was
-reviewed on 2026-11-21 and becomes stale on 2026-12-22. Explicit owner overrides
+The `gpt-5.6-sol` row was reviewed on 2026-12-01 UTC and becomes stale on
+2027-01-01. Its official model and pricing pages, re-read that day, still list
+the promotional rate with an end date of November 30, 2026; no later rate is
+published, so the row records the listed rate and no later transition is
+invented. The `kimi-k3.1-pro` and `kimi-k3.1-pro-highspeed` rows were reviewed
+on 2026-11-18 and become stale on 2026-12-19: Moonshot's pricing page rendered
+no prices on 2026-12-01, so their rates could not be re-read. The
+`claude-haiku-4-5-20251001` and `claude-opus-4-8` rows were reviewed on
+2026-11-23 and become stale on 2026-12-24. The seven `xai` rows (`grok-4.3`,
+the three `grok-4.20-0309` rows, `grok-4.5`, `grok-4.6` and `grok-4.7`) were
+reviewed on 2026-11-27 and become stale on 2026-12-28. Every other price row
+was reviewed on 2026-11-21 and becomes stale on 2026-12-22. Explicit owner overrides
 retain their own evidence and review dates.
 
 The [latest comparison](observed-model-comparison.md) measured 30 models with
@@ -39,7 +46,7 @@ coverage; this pricing table does not establish access or model quality.
 | `minimax` | `MINIMAX_API_KEY` | MiniMax native text chat |
 | `mistral` | `MISTRAL_API_KEY` | Mistral native text chat |
 | `cohere` | `COHERE_API_KEY` | Cohere native v2 text Chat |
-| `foundry` | `FOUNDRY_API_KEY` | Microsoft Foundry v1 text chat; your resource `base_url`, no bundled rows |
+| `foundry` | `FOUNDRY_API_KEY` | Microsoft Foundry v1 text chat; your resource `base_url`; a retirement row for `MAI-Thinking-1`, no bundled price |
 | `openrouter` | `OPENROUTER_API_KEY` | Routed catalog; live prices when present |
 | `openai_compatible` | `api_key_env` | Caller-supplied OpenAI-compatible base URL |
 | `typesafe` | `TYPESAFE_API_KEY` | Catalogue-only typed-decision (Jev); not text smoke |
@@ -81,7 +88,7 @@ Responses API, so a run needs `adapter: openai_responses`.
 | `openai` | `gpt-6-luna` | 0.10 | 0.50 | 2026-11-21 |
 | `openai` | `gpt-6-cyber` | 20.00 | 100.00 | 2026-11-21 |
 | `openai` | `gpt-5.6-cyber` | 12.50 | 75.00 | 2026-11-21 |
-| `openai` | `gpt-5.6-sol` | 4.00 | 20.00 | 2026-11-04 |
+| `openai` | `gpt-5.6-sol` | 4.00 | 20.00 | 2026-12-01 |
 | `openai` | `gpt-5.6-terra` | 2.00 | 12.00 | 2026-11-21 |
 | `openai` | `gpt-5.6-luna` | 0.20 | 1.20 | 2026-11-21 |
 | `openai` | `gpt-5.5` | 5.00 | 30.00 | 2026-11-21 |
@@ -96,7 +103,7 @@ Responses API, so a run needs `adapter: openai_responses`.
 | `anthropic` | `claude-fable-5` | 10.00 | 50.00 | 2026-11-21 |
 | `anthropic` | `claude-opus-5-5` | 4.00 | 20.00 | 2026-11-21 |
 | `anthropic` | `claude-opus-5` | 5.00 | 25.00 | 2026-11-21 |
-| `anthropic` | `claude-opus-4-8` | 5.00 | 25.00 | 2026-11-21 |
+| `anthropic` | `claude-opus-4-8` | 5.00 | 25.00 | 2026-11-23 |
 | `anthropic` | `claude-opus-4-7` | 5.00 | 25.00 | 2026-11-21 |
 | `anthropic` | `claude-opus-4-6` | 5.00 | 25.00 | 2026-11-21 |
 | `anthropic` | `claude-opus-4-5-20251101` | 5.00 | 25.00 | 2026-11-21 |
@@ -104,7 +111,7 @@ Responses API, so a run needs `adapter: openai_responses`.
 | `anthropic` | `claude-sonnet-5` | 2.00 | 10.00 | 2026-11-21 |
 | `anthropic` | `claude-sonnet-5-5` | 2.00 | 10.00 | 2026-11-21 |
 | `anthropic` | `claude-haiku-5-5` | 0.10 | 0.50 | 2026-11-21 |
-| `anthropic` | `claude-haiku-4-5-20251001` | 1.00 | 5.00 | 2026-11-21 |
+| `anthropic` | `claude-haiku-4-5-20251001` | 1.00 | 5.00 | 2026-11-23 |
 | `gemini` | `gemini-4-argon` | 2.00 | 10.00 | 2026-11-21 |
 | `gemini` | `gemini-4-carbon` | 2.00 | 10.00 | 2026-11-21 |
 | `gemini` | `gemini-4-hydrogen` | 1.50 | 7.50 | 2026-11-21 |
@@ -113,13 +120,13 @@ Responses API, so a run needs `adapter: openai_responses`.
 | `gemini` | `gemini-3.6-flash` | 0.75 | 3.75 | 2026-11-21 |
 | `gemini` | `gemini-3.1-pro-preview` | 2.00 | 12.00 | 2026-11-21 |
 | `gemini` | `gemini-3.1-flash-lite` | 0.25 | 1.50 | 2026-11-21 |
-| `xai` | `grok-4.7` | 2.00 | 6.00 | 2026-11-21 |
-| `xai` | `grok-4.6` | 2.00 | 6.00 | 2026-11-21 |
-| `xai` | `grok-4.5` | 2.00 | 6.00 | 2026-11-21 |
-| `xai` | `grok-4.3` | 1.25 | 2.50 | 2026-11-21 |
-| `xai` | `grok-4.20-0309-reasoning` | 1.25 | 2.50 | 2026-11-21 |
-| `xai` | `grok-4.20-0309-non-reasoning` | 1.25 | 2.50 | 2026-11-21 |
-| `xai` | `grok-4.20-multi-agent-0309` | 1.25 | 2.50 | 2026-11-21 |
+| `xai` | `grok-4.7` | 2.00 | 6.00 | 2026-11-27 |
+| `xai` | `grok-4.6` | 2.00 | 6.00 | 2026-11-27 |
+| `xai` | `grok-4.5` | 2.00 | 6.00 | 2026-11-27 |
+| `xai` | `grok-4.3` | 1.25 | 2.50 | 2026-11-27 |
+| `xai` | `grok-4.20-0309-reasoning` | 1.25 | 2.50 | 2026-11-27 |
+| `xai` | `grok-4.20-0309-non-reasoning` | 1.25 | 2.50 | 2026-11-27 |
+| `xai` | `grok-4.20-multi-agent-0309` | 1.25 | 2.50 | 2026-11-27 |
 | `deepseek` | `deepseek-flash` | 0.30 | 1.20 | 2026-11-21 |
 | `deepseek` | `deepseek-v4-flash` | 0.30 | 1.20 | 2026-11-21 |
 | `deepseek` | `deepseek-v4-flash-vision-exp` | 0.30 | 1.20 | 2026-11-21 |
@@ -146,7 +153,8 @@ DeepSeek rows use peak rates (input, cache hit, output); off-peak is half. Qwen 
 Qwen 3.7 Plus source currently shows a temporary 20% discount, so this snapshot
 is a conservative estimate for that model. It has a higher band above 256k
 input. GPT-5.5, GPT-6 and several Grok/Gemini IDs have long-context bands.
-Grok's long-context band starts at 200,000 input tokens. GPT-6.1 Sol
+Grok's higher rate applies to the whole request once the prompt, cached
+tokens included, reaches 200,000 input tokens. GPT-6.1 Sol
 has a $0.10 cached-input rate for up to 272k input tokens and $0.20 above
 that threshold. See
 [`pricing.py`](../../llm_preflight/pricing.py) and

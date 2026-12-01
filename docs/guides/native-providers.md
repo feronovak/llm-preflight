@@ -63,17 +63,26 @@ route, which must be `https` and end `/openai/v1`, for example
 - A stream must end with `finish_reason: stop`; `length` and `content_filter`
   fail, and the error names the content filter. Azure's leading
   `prompt_filter_results` chunk is accepted. Usage comes from the final chunk.
-- No Foundry model has a bundled price, retirement row or importance tier in
-  this release: cost is unknown, so `--pricing-check` exits 1, and the dry run refuses when
-  `max_estimated_cost_usd` or `require_current_pricing` is set, until you supply
-  your own rates. A `foundry:gpt-*` model does not
+- `MAI-Thinking-1` has a bundled retirement row (Preview, retires 2027-03-02)
+  and an importance tier, but no bundled price: Microsoft's pricing page lists
+  its rates as `$-`. Cost is unknown, so `--pricing-check` exits 1, and the dry run
+  refuses when `max_estimated_cost_usd` or `require_current_pricing` is set,
+  until you supply your own rates. `MAI-Code-2` and `MAI-Code-2-Flash` are not
+  on Microsoft's pages and have no row. A `foundry:gpt-*` model does not
   reuse OpenAI prices, retirement rows or GPT-6 checks.
+- A bundled Foundry price applies only on an Azure host
+  (`https://<name>.services.ai.azure.com/.../openai/v1` or
+  `https://<name>.openai.azure.com/openai/v1`) and only when `deployment_type`
+  (`global`, `data_zone` or `regional`) names a type the row prices. A gateway
+  host or a missing or other type leaves the price unknown.
 - Entra ID sign-in is not supported; use a resource key.
+- The `foundry` provider is not yet live-smoked: it is tested with mocked
+  fixtures only, so a real Foundry resource may still reveal differences.
 - `init --template provider --provider foundry` and `init --interactive` refuse,
   because a starter cannot know your resource URL; copy the example and set
   `base_url`. `catalog init --providers foundry` refuses as for `zai`.
-- `deployment`, when set, is part of the route fingerprint, `--replay` and
-  `models approve`; configs without it hash as before.
+- `deployment` and `deployment_type`, when set, are part of the route
+  fingerprint, `--replay` and `models approve`; configs without it hash as before.
 
 ## Run the checks without spending
 
@@ -131,9 +140,10 @@ the three commands above do not need a key or contact the provider.
   set `top_p` to 1 as well. The built-in tests that use the `structured`
   preset (`structured-output-check`, `strict-json-extraction`,
   `code-patch-summary`, `source-grounded-quiz`, and the `agent-smoke` suite
-  that contains them) cannot run on this model, because they replace
-  `provider_options` and drop `top_p`; use a custom prompt with its own request
-  instead.
+  that contains them) replace `provider_options` with their own, so when a run
+  has a Mistral Large 4 route they take `top_p` from the run request's
+  `provider_options.mistral.top_p`. Set it to 1 there; without it they are
+  refused like any other request.
 - Cohere's adapter uses v2 Chat and bills from `usage.billed_units`, not the
   larger count that can include provider-injected tokens. Cohere publishes no
   per-token price for Command A+, so the snapshot has no bundled price: cost is
@@ -182,7 +192,7 @@ configured native models; no metadata discovery endpoint is integrated.
 | Source audit and change plans | New literal model families and explicit provider prefixes; an explicit OpenRouter route does not inherit native prices. Literal scanning does not resolve an application's dynamic endpoint or execute its parser. |
 | MCP | Existing contract, pricing and plan tools reuse native validation. Read-only tools accept configured models and refuse provider discovery. Live calls retain explicit confirmation requirements. |
 | Saved results and reports | Existing normalized usage, observed model identity, cost coverage and decision fields; no new live result is implied by fixtures. |
-| GitHub Action | Runs the installed package. Set `package-version: "2.25.9"` to use these providers. |
+| GitHub Action | Runs the installed package. Set `package-version: "2.26.0"` to use these providers. |
 | Agent plugin | Existing guidance requires reporting the contract, price/plan decision, warnings and unknown evidence before any live work. |
 
 DeepSeek's `deepseek-flash` currently resolves to V4.1-Flash-1017. The legacy

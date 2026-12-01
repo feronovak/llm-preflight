@@ -17,7 +17,7 @@ def test_current_snapshots_doc_lists_every_official_pricing_id():
 
     page = (ROOT / "docs/guides/current-snapshots.md").read_text()
 
-    assert "**Last reviewed:** 2026-11-21 · **As of:** v2.25.9" in page
+    assert "**Last reviewed:** 2026-12-01 · **As of:** v2.26.0" in page
     from llm_preflight import __version__
 
     assert f"Package version: **{__version__}**" in page
@@ -452,8 +452,8 @@ def test_docs_match_the_2_10_0_workflow_and_current_workflow_pin():
     assert "docs/guides/model-change.md#common-jobs" in readme
     assert "catalog prepare benchmarks/watch.json" in model_change
     assert "## Safety boundary" in readme
-    assert "llm-preflight==2.25.9" in workflow
-    assert "starter workflow pins the latest published package, 2.25.9" in ci
+    assert "llm-preflight==2.26.0" in workflow
+    assert "starter workflow pins the latest published package, 2.26.0" in ci
     assert (
         "| [`docs/reference/decision.md`](reference/decision.md) | Agent decision contract "
         "| stamped | 2026-11-11 | v2.24.2 |"
@@ -555,7 +555,7 @@ def test_readme_provider_starter_has_runnable_local_contract_fixtures(tmp_path):
 def test_marketplace_action_writes_no_spend_and_paid_github_summaries():
     action = (ROOT / "action.yml").read_text()
 
-    assert 'default: "2.25.9"' in action
+    assert 'default: "2.26.0"' in action
     assert "GITHUB_STEP_SUMMARY" in action
     assert "No generation requests were made by the default checks." in action
     assert 'python -m llm_preflight report "$result_file" --format markdown' in action
@@ -651,7 +651,7 @@ def test_visitor_docs_stamp_json_evidence_and_release_scope_are_current():
         in (ROOT / "docs/index.md").read_text()
     )
     assert (
-        "**Last reviewed:** 2026-11-18 · **As of:** v2.25.8"
+        "**Last reviewed:** 2026-11-29 · **As of:** v2.26.0"
         in (ROOT / "README.md").read_text()
     )
     assert (
@@ -676,8 +676,8 @@ def test_marketplace_action_docs_describe_the_current_published_release():
     action_guide = (ROOT / "docs/automation/github-action.md").read_text()
 
     assert "**Last reviewed:** 2026-11-11 · **As of:** v2.24.2" in action_guide
-    assert 'package-version: "2.25.9"' in action_guide
-    assert "source defaults to `2.25.9`" in action_guide
+    assert 'package-version: "2.26.0"' in action_guide
+    assert "source defaults to `2.26.0`" in action_guide
     assert "An immutable release tag keeps the default of the release before it" in (
         " ".join(action_guide.split())
     )
@@ -1207,11 +1207,11 @@ def test_gate_and_record_workflows_pin_every_action_and_the_package():
     for workflow in (gate, record):
         for reference in re.findall(r"uses: (\S+)", workflow):
             assert re.fullmatch(
-                r"feronovak/llm-preflight@v2\.25\.9|[\w.-]+/[\w./-]+@[0-9a-f]{40}",
+                r"feronovak/llm-preflight@v2\.26\.0|[\w.-]+/[\w./-]+@[0-9a-f]{40}",
                 reference,
             ), reference
     assert "on:\n  pull_request:" in gate
-    assert 'python -m pip install "llm-preflight==2.25.9"' in gate
+    assert 'python -m pip install "llm-preflight==2.26.0"' in gate
     assert "not an available package or tag yet" not in gate
     assert "not an available package or tag yet" not in record
     gate_fence = gate.split("```yaml", 1)[1].split("```", 1)[0]
@@ -1223,7 +1223,7 @@ def test_gate_and_record_workflows_pin_every_action_and_the_package():
     assert "gh attestation verify" in gate
     assert "--predicate-type https://in-toto.io/attestation/test-result/v0.1" in gate
     assert 'attest: "true"' in record and 'sign: "true"' in record
-    assert 'package-version: "2.25.9"' in record
+    assert 'package-version: "2.26.0"' in record
     assert "id-token: write" in record and "attestations: write" in record
     assert HONESTY_LINE in record
 
@@ -2099,6 +2099,7 @@ def _help_flags(argv, monkeypatch, capsys):
         ["models", "approve"],
         ["models", "remove"],
         ["migrate"],
+        ["retirement-pr"],
         ["attest"],
         ["verify"],
         ["gate"],
@@ -2110,6 +2111,19 @@ def test_cli_reference_documents_every_help_flag(argv, monkeypatch, capsys):
 
     for flag in sorted(_help_flags(argv, monkeypatch, capsys) - {"--help"}):
         assert re.search(rf"(?<![\w-]){re.escape(flag)}(?![\w-])", page), (argv, flag)
+
+
+def test_cli_reference_documents_the_mcp_subcommand_flags(capsys):
+    from llm_preflight import mcp
+
+    with pytest.raises(SystemExit):
+        mcp.main(["--help"])
+    flags = set(re.findall(r"(?<![\w-])--[a-z][a-z0-9-]*", capsys.readouterr().out))
+    page = (ROOT / "docs/reference/cli.md").read_text()
+
+    assert "--workspace" in flags
+    for flag in sorted(flags - {"--help"}):
+        assert re.search(rf"(?<![\w-]){re.escape(flag)}(?![\w-])", page), flag
 
 
 def test_action_doc_names_key_variables_for_doctor():
@@ -2146,6 +2160,44 @@ def test_pages_pin_the_current_published_version(page, pin):
     version = _published_version()
 
     assert pin.format(v=version) in (ROOT / page).read_text()
+
+
+def test_canary_template_permissions_pinned_and_no_repo_write():
+    text = (ROOT / "examples/github-actions/canary.yml").read_text()
+    permissions = text.split("\npermissions:\n", 1)[1].split("\n\n", 1)[0]
+
+    assert sorted(line.strip() for line in permissions.splitlines()) == [
+        "actions: read",
+        "contents: read",
+        "issues: write",
+    ]
+    assert text.count("\npermissions:") == 1
+    uses = re.findall(r"uses: (\S+)", text)
+    assert uses
+    for reference in uses:
+        assert re.fullmatch(r"[\w.-]+/[\w./-]+@[0-9a-f]{40}", reference), reference
+    for write in ("git push", "git commit", "gh pr ", "contents: write"):
+        assert write not in text
+    assert "retention-days: 90" in text
+    restore = text.split("Restore the previous ledger", 1)[1].split("- name:", 1)[0]
+    assert "unzip -l previous.zip" in restore
+    assert "cron:" in text and "start_ledger:" in text
+    assert "group: llm-preflight-canary" in text
+    assert "llm-preflight-canary" in text.split("gh issue create", 1)[1]
+
+
+def test_canary_template_version_matches_pin():
+    version = _published_version()
+    text = (ROOT / "examples/github-actions/canary.yml").read_text()
+    guide = (ROOT / "docs/guides/canary.md").read_text()
+
+    assert f'python -m pip install "llm-preflight=={version}"' in text
+    assert re.findall(r"llm-preflight==([\d.]+)", text) == [version]
+    assert f"**As of:** v{version}" in guide
+    assert "not verified until a release" in " ".join(guide.split())
+    assert "docs/guides/canary.md" in (
+        ROOT / "docs/automation/github-action.md"
+    ).read_text().replace("../guides/canary.md", "docs/guides/canary.md")
 
 
 def test_release_docs_describe_the_registry_publish():

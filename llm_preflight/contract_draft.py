@@ -1,0 +1,2089 @@
+"""Draft an output contract from the Python models a project already has.
+
+The code is read with `ast` and `json` only: nothing from the target project is
+imported or run. Every rule carries the file and line it came from; a shape the
+output-schema subset cannot express goes to `not_inferred` and is never guessed.
+"""
+
+from __future__ import annotations
+
+import ast
+import json
+import math
+import os
+import shlex
+from bisect import bisect_right
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from .attestation import printable
+from .contracts import (
+    _SCHEMA_TYPES,
+    check_contract,
+    validate_output_schema,
+    validation_evaluator,
+)
+from .profiles import evaluate_consumer_response, evaluate_response
+from .redaction import redact_secrets
+from .runner import validate_config_validations
+from .source_audit import _project_files
+
+SCHEMA_VERSION = 1
+MAX_FILE_BYTES = 1024 * 1024
+MAX_FILES = 5000
+MAX_TOTAL_BYTES = 32 * 1024 * 1024
+MAX_REPO_FIXTURES = 3
+MAX_CONFLICTS = 20
+MAX_RESPONSES = 20
+
+_READ_SUFFIXES = {".py", ".json"}
+_CALL_KEYWORDS = {"response_format", "response_model", "text_format", "output_type"}
+_PARSE_METHODS = {"model_validate_json", "parse_raw"}
+_VALIDATOR_DECORATORS = {
+    "field_validator",
+    "validator",
+    "model_validator",
+    "root_validator",
+}
+_FENCE_STRIPPERS = {
+    "strip",
+    "lstrip",
+    "rstrip",
+    "removeprefix",
+    "removesuffix",
+    "replace",
+    "sub",
+    "subn",
+}
+_FENCE_SPLITTERS = {
+    "search",
+    "findall",
+    "finditer",
+    "match",
+    "fullmatch",
+    "split",
+    "partition",
+}
+_FIXTURE_HINTS = (
+    "fixture",
+    "sample",
+    "response",
+    "golden",
+    "expected",
+    "testdata",
+    "test",
+    "mock",
+    "example",
+)
+_PLACEHOLDER_PROMPT = "TODO: replace with the prompt your application sends"
+_SCALARS = {"str": "string", "int": "integer", "float": "number", "bool": "boolean"}
+_LISTS = {"list", "List", "Sequence", "Set", "set", "FrozenSet", "frozenset"}
+_TUPLES = {"tuple", "Tuple"}
+_DICTS = {"dict", "Dict", "Mapping"}
+_ENUM_BASES = {"Enum", "IntEnum", "StrEnum"}
+_WRONG_LABEL = "__not_a_label__"
+
+
+@dataclass
+class _Class:
+    name: str
+    file: str
+    node: ast.ClassDef
+    kind: str
+
+
+@dataclass
+class _Site:
+    file: str
+    line: int
+    name: str
+    shape: str
+    scope: ast.AST
+    module: ast.Module
+
+
+@dataclass
+class _Mapped:
+    schema: dict[str, Any] | None
+    notes: list[str] = field(default_factory=list)
+
+
+@dataclass
+class _Context:
+    classes: dict[str, list[_Class]]
+    rules: list[dict[str, Any]] = field(default_factory=list)
+    not_inferred: list[dict[str, str]] = field(default_factory=list)
+    stack: list[int] = field(default_factory=list)
+
+    def skip(self, file: str, node: ast.AST, construct: str, reason: str) -> None:
+        self.not_inferred.append(
+            {
+                "source": f"{file}:{getattr(node, 'lineno', 1)}",
+                "construct": construct,
+                "reason": reason,
+            }
+        )
+
+    def rule(
+        self, path: str, value: Any, status: str, file: str, node: ast.AST, note: str
+    ) -> None:
+        self.rules.append(
+            {
+                "path": path,
+                "value": value,
+                "status": status,
+                "source": f"{file}:{getattr(node, 'lineno', 1)}",
+                "note": note,
+            }
+        )
+
+
+class _Reader:
+    """The files a draft may read, under the read limits."""
+
+    def __init__(self, root: Path) -> None:
+        self.root = root if root.is_dir() else root.parent
+        selected, selection, _reason = _project_files(root)
+        self.selection = selection
+        self.skipped: list[dict[str, str]] = []
+        self.limit_reached = False
+        self.python: dict[str, ast.Module] = {}
+        self.json_files: dict[str, Any] = {}
+        self.read = 0
+        self._load(selected)
+
+    def _relative(self, path: Path) -> str:
+        return path.relative_to(self.root).as_posix()
+
+    def _skip(self, name: str, reason: str) -> None:
+        self.skipped.append({"path": name, "reason": reason})
+
+    def _load(self, selected: list[Path]) -> None:
+        total = 0
+        for path in selected:
+            if path.suffix.casefold() not in _READ_SUFFIXES:
+                continue
+            name = self._relative(path)
+            size = path.stat().st_size
+            if size > MAX_FILE_BYTES:
+                self._skip(name, "larger than the 1 MiB file cap")
+                continue
+            if self.read >= MAX_FILES or total + size > MAX_TOTAL_BYTES:
+                self.limit_reached = True
+                break
+            total += size
+            self.read += 1
+            self._parse(path, name)
+
+    def _parse(self, path: Path, name: str) -> None:
+        try:
+            text = path.read_bytes().decode("utf-8")
+        except UnicodeDecodeError:
+            self._skip(name, "not valid UTF-8")
+            return
+        try:
+            if path.suffix.casefold() == ".py":
+                self.python[name] = ast.parse(text, filename=name)
+            else:
+                self.json_files[name] = json.loads(text)
+        except (SyntaxError, ValueError, RecursionError) as exc:
+            self._skip(name, f"could not be parsed: {type(exc).__name__}")
+
+
+def _base_name(node: ast.expr) -> str:
+    if isinstance(node, ast.Attribute):
+        return node.attr
+    if isinstance(node, ast.Name):
+        return node.id
+    if isinstance(node, ast.Subscript):
+        return _base_name(node.value)
+    return ""
+
+
+def _decorator_name(node: ast.expr) -> str:
+    return _base_name(node.func if isinstance(node, ast.Call) else node)
+
+
+def _own_kind(node: ast.ClassDef) -> str:
+    bases = {_base_name(base) for base in node.bases}
+    if "BaseModel" in bases:
+        return "pydantic"
+    if "TypedDict" in bases:
+        return "typeddict"
+    if bases & _ENUM_BASES:
+        return "enum"
+    if any(_decorator_name(item) == "dataclass" for item in node.decorator_list):
+        return "dataclass"
+    return ""
+
+
+def _index_classes(python: dict[str, ast.Module]) -> dict[str, list[_Class]]:
+    classes: dict[str, list[_Class]] = {}
+    for file, tree in python.items():
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ClassDef):
+                classes.setdefault(node.name, []).append(
+                    _Class(node.name, file, node, "")
+                )
+    for entries in classes.values():
+        for entry in entries:
+            entry.kind = _resolve_kind(entry, classes, set())
+    return classes
+
+
+def _resolve_kind(
+    entry: _Class, classes: dict[str, list[_Class]], seen: set[int]
+) -> str:
+    kind = _own_kind(entry.node)
+    if kind or id(entry) in seen:
+        return kind
+    seen.add(id(entry))
+    for base in entry.node.bases:
+        parent = _lookup(classes, _base_name(base), entry.file)
+        if parent is not None:
+            inherited = _resolve_kind(parent, classes, seen)
+            if inherited:
+                return inherited
+    return ""
+
+
+def _lookup(classes: dict[str, list[_Class]], name: str, file: str) -> _Class | None:
+    entries = classes.get(name, [])
+    same = [item for item in entries if item.file == file]
+    if len(same) == 1:
+        return same[0]
+    return entries[0] if len(entries) == 1 else None
+
+
+def _model(classes: dict[str, list[_Class]], name: str, file: str) -> _Class | None:
+    found = _lookup(classes, name, file)
+    return found if found is not None and found.kind else None
+
+
+def _constant(node: ast.expr | None) -> Any:
+    return node.value if isinstance(node, ast.Constant) else None
+
+
+def _keywords(call: ast.Call) -> dict[str, ast.expr]:
+    return {item.arg: item.value for item in call.keywords if item.arg}
+
+
+# --- call sites -----------------------------------------------------------
+
+
+def _class_reference(node: ast.expr) -> tuple[str, str]:
+    """The class name and shape (object or list) a type expression points at."""
+    if isinstance(node, ast.Subscript) and _base_name(node.value) in _LISTS:
+        inner = node.slice
+        if isinstance(inner, ast.Tuple) and inner.elts:
+            inner = inner.elts[0]
+        if isinstance(inner, (ast.Name, ast.Attribute)):
+            return _base_name(inner), "list"
+    if isinstance(node, (ast.Name, ast.Attribute)):
+        return _base_name(node), "object"
+    return "", ""
+
+
+def _calls_in(tree: ast.Module) -> list[tuple[ast.Call, ast.AST]]:
+    """Every call with its enclosing function (or the module)."""
+    found: list[tuple[ast.Call, ast.AST]] = []
+
+    def visit(node: ast.AST, scope: ast.AST) -> None:
+        for child in ast.iter_child_nodes(node):
+            if isinstance(child, ast.Call):
+                found.append((child, scope))
+            visit(
+                child,
+                child
+                if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef))
+                else scope,
+            )
+
+    visit(tree, tree)
+    return found
+
+
+def _sites(reader: _Reader, classes: dict[str, list[_Class]]) -> list[_Site]:
+    sites: list[_Site] = []
+    for file, tree in reader.python.items():
+        for call, scope in _calls_in(tree):
+            references: list[tuple[str, str]] = []
+            for key, value in _keywords(call).items():
+                if key in _CALL_KEYWORDS:
+                    references.append(_class_reference(value))
+            func = call.func
+            if isinstance(func, ast.Attribute):
+                if func.attr in _PARSE_METHODS and isinstance(func.value, ast.Name):
+                    references.append((func.value.id, "object"))
+                if (
+                    func.attr == "validate_json"
+                    and isinstance(func.value, ast.Call)
+                    and _base_name(func.value.func) == "TypeAdapter"
+                    and func.value.args
+                ):
+                    references.append(_class_reference(func.value.args[0]))
+            for name, shape in references:
+                if name and _model(classes, name, file) is not None:
+                    sites.append(_Site(file, call.lineno, name, shape, scope, tree))
+    return sorted(sites, key=lambda site: (site.file, site.line, site.name))
+
+
+# --- consumer -------------------------------------------------------------
+
+
+def _fence_patterns(module: ast.Module) -> set[str]:
+    """Names assigned a compiled regex that mentions a Markdown fence."""
+    names: set[str] = set()
+    for node in ast.walk(module):
+        if (
+            isinstance(node, ast.Assign)
+            and isinstance(node.value, ast.Call)
+            and _base_name(node.value.func) == "compile"
+            and any(_mentions_fence(arg) for arg in node.value.args)
+        ):
+            names.update(t.id for t in node.targets if isinstance(t, ast.Name))
+    return names
+
+
+def _mentions_fence(node: ast.expr) -> bool:
+    return (
+        isinstance(node, ast.Constant)
+        and isinstance(node.value, str)
+        and "`" in node.value
+    )
+
+
+def _names(node: ast.AST) -> set[str]:
+    return {item.id for item in ast.walk(node) if isinstance(item, ast.Name)}
+
+
+def _is_parser_call(node: ast.Call) -> bool:
+    func = node.func
+    if not isinstance(func, ast.Attribute):
+        return False
+    is_json = func.attr == "loads" and _base_name(func.value) == "json"
+    return is_json or func.attr in _PARSE_METHODS | {"validate_json"}
+
+
+_TRANSFORMS = {
+    "strip",
+    "lstrip",
+    "rstrip",
+    "removeprefix",
+    "removesuffix",
+    "replace",
+    "split",
+    "rsplit",
+    "partition",
+    "rpartition",
+    "group",
+    "groups",
+    "lower",
+    "upper",
+    "decode",
+    "encode",
+}
+_REGEX_CALLS = _FENCE_SPLITTERS | _FENCE_STRIPPERS | {"sub", "subn"}
+
+
+def _regex_subject(node: ast.Call, patterns: set[str]) -> ast.expr | None:
+    """The text a regex call works on: `re.sub(p, r, TEXT)` or `PATTERN.sub(r, TEXT)`."""
+    func = node.func
+    if not (isinstance(func, ast.Attribute) and func.attr in _REGEX_CALLS):
+        return None
+    if not isinstance(func.value, ast.Name):
+        return None
+    if func.value.id == "re":
+        index = 2 if func.attr in {"sub", "subn"} else 1
+    elif func.value.id in patterns:
+        index = 1 if func.attr in {"sub", "subn"} else 0
+    else:
+        return None
+    keywords = {kw.arg: kw.value for kw in node.keywords}
+    if index < len(node.args):
+        return node.args[index]
+    return keywords.get("string")
+
+
+def _flow(node: ast.expr, patterns: set[str]) -> set[str]:
+    """Names whose text the value is made from by string transforms alone.
+
+    A call that is not a string transform or a regex call ends the flow, so the
+    arguments of the LLM call that produced a reply (its prompt) never count.
+    """
+    if isinstance(node, ast.Name):
+        return {node.id}
+    if isinstance(node, (ast.Attribute, ast.Subscript, ast.Await, ast.Starred)):
+        return _flow(node.value, patterns)
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+        return _flow(node.left, patterns) | _flow(node.right, patterns)
+    if isinstance(node, ast.IfExp):
+        return _flow(node.body, patterns) | _flow(node.orelse, patterns)
+    if isinstance(node, ast.Call):
+        subject = _regex_subject(node, patterns)
+        if subject is not None:
+            return _flow(subject, patterns)
+        func = node.func
+        if isinstance(func, ast.Attribute) and func.attr in _TRANSFORMS:
+            return _flow(func.value, patterns)
+    return set()
+
+
+def _reply_names(
+    parsers: list[ast.Call], scope: ast.AST, patterns: set[str]
+) -> set[str]:
+    """Names the parser reads, and the names those were made from."""
+    names = {
+        n for call in parsers for arg in call.args[:1] for n in _flow(arg, patterns)
+    }
+    assigned = [pair for node in ast.walk(scope) for pair in _assignments(node)]
+    changed = True
+    while changed:
+        changed = False
+        for targets, value in assigned:
+            if targets & names and not _flow(value, patterns) <= names:
+                names |= _flow(value, patterns)
+                changed = True
+    return names
+
+
+def _assignments(node: ast.AST) -> list[tuple[set[str], ast.expr]]:
+    if isinstance(node, ast.Assign):
+        return [({n for t in node.targets for n in _names(t)}, node.value)]
+    if isinstance(node, (ast.AnnAssign, ast.AugAssign)) and node.value is not None:
+        return [(_names(node.target), node.value)]
+    if isinstance(node, ast.NamedExpr):
+        return [(_names(node.target), node.value)]
+    return []
+
+
+def _fence_handling(node: ast.Call, patterns: set[str], reply: set[str]) -> str | None:
+    """The consumer a call implies when it strips or looks for a fence in the reply."""
+    func = node.func
+    if not isinstance(func, ast.Attribute):
+        return None
+    pattern_given = any(_mentions_fence(arg) for arg in node.args)
+    # `FENCE.sub(...)` on a compiled fence pattern has no fence argument.
+    pattern_held = isinstance(func.value, ast.Name) and func.value.id in patterns
+    if not (pattern_given or pattern_held):
+        return None
+    if not _flow(node, patterns) & reply:
+        return None
+    if func.attr in _FENCE_SPLITTERS:
+        return "first_fenced_block"
+    if func.attr in _FENCE_STRIPPERS and (
+        pattern_given or func.attr in {"sub", "subn"}
+    ):
+        return "fenced_ok"
+    return None
+
+
+def _consumer(site: _Site) -> tuple[str | None, str | None]:
+    """The parser the call site's function applies to the response text."""
+    calls = [n for n in ast.walk(site.scope) if isinstance(n, ast.Call)]
+    parsers = [call for call in calls if _is_parser_call(call)]
+    if not parsers:
+        return None, None
+    patterns = _fence_patterns(site.module)
+    reply = _reply_names(parsers, site.scope, patterns)
+    for node in calls:
+        handling = _fence_handling(node, patterns, reply)
+        if handling:
+            return handling, f"{site.file}:{node.lineno}"
+    return "raw_json", f"{site.file}:{parsers[0].lineno}"
+
+
+# --- mapping --------------------------------------------------------------
+
+
+def _field_call(value: ast.expr | None) -> ast.Call | None:
+    if isinstance(value, ast.Call) and _base_name(value.func) in {"Field", "field"}:
+        return value
+    return None
+
+
+def _has_default(value: ast.expr | None) -> bool:
+    if value is None:
+        return False
+    call = _field_call(value)
+    if call is None:
+        return True
+    options = _keywords(call)
+    if "default_factory" in options:
+        return True
+    if "default" in options:
+        return _constant(options["default"]) is not Ellipsis
+    return bool(call.args) and _constant(call.args[0]) is not Ellipsis
+
+
+_HARMLESS_OPTIONS = {
+    "default",
+    "default_factory",
+    "alias",
+    "validation_alias",
+    "serialization_alias",
+    "description",
+    "title",
+    "examples",
+    "json_schema_extra",
+    "exclude",
+    "repr",
+    "frozen",
+    "deprecated",
+    "init",
+    "kw_only",
+    "hash",
+    "compare",
+    "metadata",
+}
+
+
+def _is_number(value: Any) -> bool:
+    return (
+        isinstance(value, (int, float))
+        and not isinstance(value, bool)
+        and math.isfinite(value)
+    )
+
+
+def _apply_bounds(
+    schema: dict[str, Any], options: dict[str, ast.expr], notes: list[str]
+) -> None:
+    kind = schema.get("type")
+    handled: set[str] = set()
+    for key, target in (("ge", "minimum"), ("le", "maximum")):
+        bound = _constant(options.get(key))
+        if key in options and _is_number(bound) and kind in {"integer", "number"}:
+            round_ = (
+                (math.ceil if key == "ge" else math.floor)
+                if kind == "integer"
+                else None
+            )
+            schema[target] = round_(bound) if round_ else bound
+            handled.add(key)
+    for key, target in (("gt", "minimum"), ("lt", "maximum")):
+        bound = _constant(options.get(key))
+        if key in options and _is_number(bound) and kind == "integer":
+            schema[target] = (
+                math.floor(bound) + 1 if key == "gt" else math.ceil(bound) - 1
+            )
+            handled.add(key)
+    for key, target in (("min_length", "minItems"), ("max_length", "maxItems")):
+        bound = _constant(options.get(key))
+        if key in options and kind == "array" and type(bound) is int:
+            schema[target] = bound
+            handled.add(key)
+    for key in options:
+        if key not in handled and key not in _HARMLESS_OPTIONS:
+            notes.append(f"{key} is not enforced; the rule is weaker than the code")
+
+
+def _literal_values(node: ast.expr) -> list[Any] | None:
+    items = node.slice.elts if isinstance(node.slice, ast.Tuple) else [node.slice]  # type: ignore[attr-defined]
+    values = [_constant(item) for item in items]
+    if any(not isinstance(item, ast.Constant) or item.value is None for item in items):
+        return None
+    return values
+
+
+def _enum_schema(values: list[Any]) -> dict[str, Any] | None:
+    if values and all(isinstance(item, str) for item in values):
+        return {"type": "string", "enum": values}
+    if values and all(type(item) is int for item in values):
+        return {"type": "integer", "enum": values}
+    return None
+
+
+def _annotation(
+    node: ast.expr, file: str, ctx: _Context, path: str, options: dict[str, ast.expr]
+) -> _Mapped:
+    mapped = _map(node, file, ctx, path)
+    if mapped.schema is not None and options:
+        _apply_bounds(mapped.schema, options, mapped.notes)
+    return mapped
+
+
+def _map(node: ast.expr, file: str, ctx: _Context, path: str) -> _Mapped:
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        text = node.value
+        try:
+            node = ast.parse(text, mode="eval").body
+        except SyntaxError:
+            return _unmapped(ctx, file, node, text)
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.BitOr):
+        return _union([node.left, node.right], file, ctx, path, node)
+    if isinstance(node, ast.Name | ast.Attribute):
+        return _named(_base_name(node), file, ctx, path, node)
+    if isinstance(node, ast.Subscript):
+        return _subscript(node, file, ctx, path)
+    return _unmapped(ctx, file, node, ast.unparse(node))
+
+
+def _unmapped(
+    ctx: _Context, file: str, node: ast.AST, construct: str, reason: str = ""
+) -> _Mapped:
+    ctx.skip(
+        file,
+        node,
+        construct[:80],
+        reason or "this annotation has no equivalent in the output-schema subset",
+    )
+    return _Mapped(None)
+
+
+def _named(name: str, file: str, ctx: _Context, path: str, node: ast.AST) -> _Mapped:
+    if name in _SCALARS:
+        return _Mapped({"type": _SCALARS[name]})
+    if name in _LISTS | _TUPLES:
+        return _Mapped({"type": "array"})
+    if name in _DICTS:
+        return _Mapped({"type": "object"}, notes=["dict values are not constrained"])
+    target = _model(ctx.classes, name, file)
+    if target is None:
+        return _unmapped(ctx, file, node, name)
+    return _class_schema(target, ctx, path)
+
+
+def _is_none(node: ast.expr) -> bool:
+    return isinstance(node, ast.Constant) and node.value is None
+
+
+def _union(
+    parts: list[ast.expr], file: str, ctx: _Context, path: str, node: ast.AST
+) -> _Mapped:
+    return _unmapped(
+        ctx,
+        file,
+        node,
+        ast.unparse(node),
+        "null is accepted here and the subset has no null type"
+        if any(_is_none(item) for item in parts)
+        and len([i for i in parts if not _is_none(i)]) == 1
+        else "a Union has no equivalent in the subset",
+    )
+
+
+def _subscript(node: ast.Subscript, file: str, ctx: _Context, path: str) -> _Mapped:
+    head = _base_name(node.value)
+    inner = node.slice.elts if isinstance(node.slice, ast.Tuple) else [node.slice]
+    if head == "Literal":
+        values = _literal_values(node)
+        schema = _enum_schema(values) if values is not None else None
+        if schema is None:
+            return _unmapped(ctx, file, node, ast.unparse(node), "mixed Literal values")
+        return _Mapped(schema)
+    if head == "Optional":
+        return _union([inner[0], ast.Constant(None)], file, ctx, path, node)
+    if head == "Union":
+        return _union(list(inner), file, ctx, path, node)
+    if head in {"Annotated", "Required", "NotRequired"}:
+        mapped = _map(inner[0], file, ctx, path)
+        for extra in inner[1:]:
+            call = _field_call(extra)
+            if call is not None and mapped.schema is not None:
+                _apply_bounds(mapped.schema, _keywords(call), mapped.notes)
+            elif call is None:
+                construct = ast.unparse(extra)
+                ctx.skip(
+                    file,
+                    extra,
+                    construct[:80],
+                    "annotation metadata cannot be expressed in the output-schema subset",
+                )
+                mapped.notes.append(f"{construct[:80]} is not enforced")
+        return mapped
+    if head in _TUPLES:
+        if not (len(inner) == 2 and _constant(inner[1]) is Ellipsis):
+            return _unmapped(
+                ctx,
+                file,
+                node,
+                ast.unparse(node),
+                "a fixed-length tuple has no equivalent",
+            )
+        head = "list"
+    if head in _LISTS | {"list"}:
+        items = _map(inner[0], file, ctx, f"{path}[]")
+        if items.schema is None:
+            return _Mapped({"type": "array"}, notes=["item type not inferred"])
+        return _Mapped({"type": "array", "items": items.schema}, notes=items.notes)
+    if head in _DICTS:
+        return _Mapped({"type": "object"}, notes=["dict values are not constrained"])
+    return _unmapped(ctx, file, node, ast.unparse(node))
+
+
+def _class_schema(cls: _Class, ctx: _Context, path: str) -> _Mapped:
+    if id(cls) in ctx.stack:
+        return _unmapped(ctx, cls.file, cls.node, cls.name, "recursive model")
+    ctx.stack.append(id(cls))
+    try:
+        if cls.kind == "enum":
+            return _enum_class(cls, ctx)
+        return _Mapped(_object_schema(cls, ctx, path))
+    finally:
+        ctx.stack.pop()
+
+
+def _enum_class(cls: _Class, ctx: _Context) -> _Mapped:
+    values = [
+        _constant(item.value)
+        for item in cls.node.body
+        if isinstance(item, ast.Assign) and isinstance(item.value, ast.Constant)
+    ]
+    members = [item for item in cls.node.body if isinstance(item, ast.Assign)]
+    schema = _enum_schema(values) if len(values) == len(members) else None
+    if schema is None:
+        return _unmapped(
+            ctx, cls.file, cls.node, cls.name, "enum values are not literals"
+        )
+    return _Mapped(schema)
+
+
+def _class_chain(cls: _Class, ctx: _Context) -> list[_Class]:
+    chain: list[_Class] = []
+    for base in cls.node.bases:
+        parent = _model(ctx.classes, _base_name(base), cls.file)
+        if parent is not None and parent is not cls:
+            chain.extend(_class_chain(parent, ctx))
+    return [*chain, cls]
+
+
+def _config_options(node: ast.ClassDef) -> dict[str, ast.expr]:
+    """Options of `model_config = ConfigDict(...)`, a dict, or a `Config` class."""
+    options: dict[str, ast.expr] = {}
+    for item in node.body:
+        if isinstance(item, ast.Assign) and any(
+            isinstance(t, ast.Name) and t.id == "model_config" for t in item.targets
+        ):
+            value = item.value
+            if isinstance(value, ast.Call):
+                options.update(_keywords(value))
+            elif isinstance(value, ast.Dict):
+                options.update(
+                    {
+                        key.value: child
+                        for key, child in zip(value.keys, value.values, strict=True)
+                        if isinstance(key, ast.Constant) and isinstance(key.value, str)
+                    }
+                )
+        if isinstance(item, ast.ClassDef) and item.name == "Config":
+            for line in item.body:
+                if isinstance(line, ast.Assign):
+                    options.update(
+                        {
+                            t.id: line.value
+                            for t in line.targets
+                            if isinstance(t, ast.Name)
+                        }
+                    )
+    return options
+
+
+def _chain_config(chain: list[_Class]) -> dict[str, ast.expr]:
+    """Config options along the inheritance chain, a child overriding its base."""
+    options: dict[str, ast.expr] = {}
+    for entry in chain:
+        options.update(_config_options(entry.node))
+    return options
+
+
+def _is_forbid(node: ast.expr) -> bool:
+    return _constant(node) == "forbid" or _base_name(node) == "forbid"
+
+
+def _annotated_fields(annotation: ast.expr) -> list[ast.Call]:
+    """The `Field(...)` calls inside an `Annotated[...]` annotation."""
+    if not (
+        isinstance(annotation, ast.Subscript)
+        and _base_name(annotation.value) == "Annotated"
+        and isinstance(annotation.slice, ast.Tuple)
+    ):
+        return []
+    calls = (_field_call(extra) for extra in annotation.slice.elts[1:])
+    return [call for call in calls if call is not None]
+
+
+def _field_options(item: ast.AnnAssign) -> dict[str, ast.expr]:
+    """Field options from the assigned `Field(...)` and from `Annotated` metadata."""
+    options: dict[str, ast.expr] = {}
+    for call in _annotated_fields(item.annotation):
+        options.update(_keywords(call))
+    assigned = _field_call(item.value)
+    if assigned is not None:
+        options.update(_keywords(assigned))
+    return options
+
+
+def _field_key(
+    options: dict[str, ast.expr], name: str, generated: bool, by_name: str
+) -> tuple[str | None, str]:
+    """The JSON key a field is read from, or None with the construct that hides it."""
+    for option in ("validation_alias", "alias"):
+        if option in options:
+            value = _constant(options[option])
+            if isinstance(value, str) and value:
+                # With by-name validation the field name is accepted too.
+                return (None, by_name) if by_name else (value, "")
+            return None, ast.unparse(options[option])
+    if generated:
+        return None, "alias_generator"
+    return name, ""
+
+
+def _by_name_option(config: dict[str, ast.expr]) -> str:
+    """The config option that lets a field be read by its name as well as its alias."""
+    for option in ("populate_by_name", "validate_by_name"):
+        if option in config and _constant(config[option]) is not False:
+            return option
+    return ""
+
+
+def _field_has_default(item: ast.AnnAssign) -> bool:
+    return _has_default(item.value) or any(
+        _has_default(call) for call in _annotated_fields(item.annotation)
+    )
+
+
+def _object_schema(cls: _Class, ctx: _Context, path: str) -> dict[str, Any]:
+    properties: dict[str, Any] = {}
+    required: list[str] = []
+    complete = True
+    chain = _class_chain(cls, ctx)
+    config = _chain_config(chain)
+    forbid = "extra" in config and _is_forbid(config["extra"])
+    generated = "alias_generator" in config
+    total = True
+    generator_noted = False
+    for entry in chain:
+        _note_validators(entry, ctx)
+        keywords = {kw.arg: kw.value for kw in entry.node.keywords}
+        total = _constant(keywords.get("total")) is not False
+        for item in entry.node.body:
+            if not isinstance(item, ast.AnnAssign) or not isinstance(
+                item.target, ast.Name
+            ):
+                continue
+            name = item.target.id
+            if (
+                name.startswith("_")
+                or name == "model_config"
+                or "ClassVar" in ast.dump(item.annotation)
+            ):
+                continue
+            call = _field_call(item.value)
+            key, hidden = _field_key(
+                _field_options(item),
+                name,
+                generated,
+                _by_name_option(config),
+            )
+            if key is None:
+                complete = False
+                if hidden != "alias_generator" or not generator_noted:
+                    ctx.skip(
+                        entry.file,
+                        item,
+                        hidden[:80],
+                        "the key this field is read from is not one name that can be stated",
+                    )
+                    generator_noted = generator_noted or hidden == "alias_generator"
+                continue
+            options = _keywords(call) if call is not None else {}
+            mapped = _annotation(
+                item.annotation, entry.file, ctx, f"{path}.{key}", options
+            )
+            if mapped.schema is None:
+                complete = False
+                continue
+            wrapper = _base_name(item.annotation)
+            if entry.kind == "typeddict":
+                is_required = wrapper != "NotRequired" and (
+                    total or wrapper == "Required"
+                )
+            else:
+                is_required = not _field_has_default(item)
+            properties[key] = mapped.schema
+            if is_required and key not in required:
+                required.append(key)
+            if not is_required and key in required:
+                required.remove(key)
+            ctx.rule(
+                f"{path}.{key}",
+                {"schema": mapped.schema, "required": is_required},
+                "partial" if mapped.notes else "inferred",
+                entry.file,
+                item,
+                "; ".join(dict.fromkeys(mapped.notes)),
+            )
+    schema: dict[str, Any] = {"type": "object", "properties": properties}
+    if required:
+        schema["required"] = required
+    if forbid and complete:
+        schema["additionalProperties"] = False
+        ctx.rule(
+            path or "$",
+            {"additionalProperties": False},
+            "inferred",
+            cls.file,
+            cls.node,
+            "",
+        )
+    elif forbid:
+        ctx.rule(
+            path or "$",
+            {"additionalProperties": False},
+            "partial",
+            cls.file,
+            cls.node,
+            "extra fields are forbidden, but a field was not inferred, so extra keys are not rejected",
+        )
+    return schema
+
+
+def _note_validators(cls: _Class, ctx: _Context) -> None:
+    for item in cls.node.body:
+        if not isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        names = {_decorator_name(deco) for deco in item.decorator_list}
+        marker = sorted(names & _VALIDATOR_DECORATORS)
+        if marker or item.name == "__get_validators__":
+            ctx.skip(
+                cls.file,
+                item,
+                marker[0] if marker else item.name,
+                "validator logic cannot be expressed in the output-schema subset",
+            )
+
+
+# --- fixtures -------------------------------------------------------------
+
+
+def _synth(schema: dict[str, Any]) -> Any:
+    if "enum" in schema:
+        return schema["enum"][0]
+    kind = schema["type"]
+    if kind == "object":
+        properties = schema.get("properties", {})
+        found = {key: _synth(child) for key, child in properties.items()}
+        return {
+            **found,
+            **{
+                key: "example" for key in schema.get("required", []) if key not in found
+            },
+        }
+    if kind == "array":
+        count = max(schema.get("minItems", 0), 1 if "items" in schema else 0)
+        count = min(count, schema.get("maxItems", count))
+        item = _synth(schema["items"]) if "items" in schema else "example"
+        return [item for _ in range(count)]
+    if kind == "integer":
+        low, high = schema.get("minimum"), schema.get("maximum")
+        if low is not None:
+            return math.ceil(low)
+        return math.floor(high) if high is not None and high < 0 else 0
+    if kind == "number":
+        value = schema.get("minimum", min(0, schema.get("maximum", 0)))
+        return min(value, schema.get("maximum", value))
+    return True if kind == "boolean" else "example"
+
+
+def _text(value: Any) -> str:
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+
+
+def _accepts(response: str, evaluator: dict[str, Any]) -> bool:
+    if not evaluate_response(response, evaluator)["valid"]:
+        return False
+    consumed = evaluate_consumer_response(response, evaluator)
+    return consumed is None or bool(consumed["valid"])
+
+
+def _property_names(schema: dict[str, Any]) -> set[str]:
+    target = schema.get("items", schema) if schema["type"] == "array" else schema
+    return set(target.get("properties", {}))
+
+
+def _is_fixture_path(name: str) -> bool:
+    return any(
+        hint in part.casefold() for part in name.split("/") for hint in _FIXTURE_HINTS
+    )
+
+
+def _repo_fixtures(
+    reader: _Reader,
+    schema: dict[str, Any],
+    evaluator: dict[str, Any],
+    exclude: str | None = None,
+) -> tuple[list[dict[str, str]], list[dict[str, str]], list[dict[str, str]]]:
+    passes: list[dict[str, str]] = []
+    conflicts: list[dict[str, str]] = []
+    skipped: list[dict[str, str]] = []
+    names = _property_names(schema)
+    for name, value in sorted(reader.json_files.items()):
+        sample = value[0] if isinstance(value, list) and value else value
+        if name == exclude or not _is_fixture_path(name):
+            continue
+        if not isinstance(sample, dict):
+            continue
+        if names and not names & set(sample):
+            continue
+        text = _text(value)
+        if redact_secrets(text) != text:
+            skipped.append({"path": name, "reason": "looks like it holds a secret"})
+        elif not _accepts(text, evaluator):
+            conflicts.append(
+                {"source": f"{name}:1", "reason": "fails the inferred schema"}
+            )
+        elif len(passes) < MAX_REPO_FIXTURES:
+            passes.append(
+                {
+                    "name": name,
+                    "response": text,
+                    "origin": "repo",
+                    "source": f"{name}:1",
+                }
+            )
+    return passes, conflicts[:MAX_CONFLICTS], skipped
+
+
+def _first_object(value: Any) -> dict[str, Any] | None:
+    if isinstance(value, list):
+        return _first_object(value[0]) if value else None
+    return value if isinstance(value, dict) else None
+
+
+def _enum_slot(value: Any, schema: dict[str, Any]) -> tuple[dict[str, Any], str] | None:
+    target = schema.get("items", schema) if schema["type"] == "array" else schema
+    holder = _first_object(value)
+    if holder is None:
+        return None
+    for key, child in target.get("properties", {}).items():
+        if "enum" in child and key in holder and _is_label_enum(child["enum"]):
+            return holder, key
+    return None
+
+
+def _is_label_enum(values: list[Any]) -> bool:
+    if all(isinstance(item, str) for item in values):
+        return True
+    return all(
+        isinstance(item, (int, float)) and not isinstance(item, bool) for item in values
+    )
+
+
+def _mutations(schema: dict[str, Any], sample: Any) -> list[tuple[str, Any]]:
+    target = schema.get("items", schema) if schema["type"] == "array" else schema
+    found: list[tuple[str, Any]] = []
+    holder = _first_object(sample)
+    if holder is not None and target.get("required"):
+        key = target["required"][0]
+        broken = json.loads(_text(sample))
+        _first_object(broken).pop(key, None)  # type: ignore[union-attr]
+        found.append((f"missing required key {key}", broken))
+    slot = _enum_slot(sample, schema)
+    if slot is not None:
+        broken = json.loads(_text(sample))
+        _, key = slot
+        enum = target["properties"][key]["enum"]
+        _first_object(broken)[key] = (  # type: ignore[index]
+            _WRONG_LABEL if isinstance(enum[0], str) else max(enum) + 1
+        )
+        found.append((f"wrong label for {key}", broken))
+    return found
+
+
+def _fail_fixtures(
+    schema: dict[str, Any], pass_text: str, evaluator: dict[str, Any]
+) -> list[dict[str, str]]:
+    sample = json.loads(pass_text)
+    candidates: list[tuple[str, str]] = [
+        (name, _text(value)) for name, value in _mutations(schema, sample)
+    ]
+    candidates.append(("fenced payload", f"```json\n{pass_text}\n```"))
+    fails = [
+        {"name": name, "response": text, "origin": "synthesized", "source": "mutation"}
+        for name, text in candidates
+        if not _accepts(text, evaluator)
+    ]
+    if not fails:
+        fails.append(
+            {
+                "name": "not json",
+                "response": "not json",
+                "origin": "synthesized",
+                "source": "mutation",
+            }
+        )
+    return fails
+
+
+# --- JSON Schema files ----------------------------------------------------
+
+_SCHEMA_KEYWORDS = {
+    "type",
+    "properties",
+    "required",
+    "items",
+    "minItems",
+    "maxItems",
+    "enum",
+    "additionalProperties",
+    "minimum",
+    "maximum",
+}
+# Annotations carry no constraint, so leaving them out changes no verdict.
+_SCHEMA_ANNOTATIONS = {
+    "$schema",
+    "$id",
+    "$comment",
+    "$defs",
+    "definitions",
+    "title",
+    "description",
+    "default",
+    "examples",
+    "deprecated",
+    "readOnly",
+    "writeOnly",
+}
+_APPLIES_TO = {
+    "properties": {"object"},
+    "required": {"object"},
+    "additionalProperties": {"object"},
+    "items": {"array"},
+    "minItems": {"array"},
+    "maxItems": {"array"},
+    "minimum": {"integer", "number"},
+    "maximum": {"integer", "number"},
+}
+_INTEGER_NOTE = "JSON Schema accepts 1.0 as an integer; this validator rejects it"
+_MAX_SCHEMA_PATH = 64
+
+
+def _key_lines(text: str) -> dict[tuple[Any, ...], int]:
+    """The line of every key and value of a JSON text that json.loads accepted."""
+    newlines = [at for at, char in enumerate(text) if char == "\n"]
+    lines: dict[tuple[Any, ...], int] = {}
+    decoder = json.JSONDecoder()
+
+    def blank(at: int) -> int:
+        while text[at] in " \t\r\n":
+            at += 1
+        return at
+
+    def walk(at: int, path: tuple[Any, ...]) -> int:
+        at = blank(at)
+        lines.setdefault(path, bisect_right(newlines, at) + 1)
+        if text[at] == "{":
+            at = blank(at + 1)
+            while text[at] != "}":
+                key, end = decoder.raw_decode(text, at)
+                lines[(*path, key)] = bisect_right(newlines, at) + 1
+                at = blank(walk(blank(end) + 1, (*path, key)))
+                at = blank(at + 1) if text[at] == "," else at
+            return at + 1
+        if text[at] == "[":
+            at = blank(at + 1)
+            index = 0
+            while text[at] != "]":
+                at = blank(walk(at, (*path, index)))
+                at = blank(at + 1) if text[at] == "," else at
+                index += 1
+            return at + 1
+        return decoder.raw_decode(text, at)[1]
+
+    try:
+        walk(0, ())
+    except (ValueError, IndexError, RecursionError):
+        return {}
+    return lines
+
+
+def _enum_type(values: Any) -> str | None:
+    if not isinstance(values, list) or not values:
+        return None
+    if all(isinstance(item, str) for item in values):
+        return "string"
+    return "integer" if all(type(item) is int for item in values) else None
+
+
+def _informative(schema: dict[str, Any]) -> bool:
+    return bool(schema.get("properties") or "items" in schema or "enum" in schema)
+
+
+class _SchemaMapper:
+    """Map a JSON Schema onto the output-schema subset the validator enforces.
+
+    Every keyword written is one the validator enforces as JSON Schema does;
+    every other keyword is reported with its file:line and left out. Dropping a
+    constraint only makes the draft weaker, except where another keyword widens
+    what a written one means. Those are handled one by one:
+    `additionalProperties: false` is dropped when a property, a required key or
+    `patternProperties` was not written; `items` is dropped beside `prefixItems`;
+    keywords next to `$ref` are dropped unless `$schema` is 2019-09 or 2020-12,
+    because older drafts ignore them.
+    """
+
+    def __init__(
+        self, file: str, lines: dict[tuple[Any, ...], int], modern: bool = False
+    ) -> None:
+        self.file = file
+        self.lines = lines
+        self.modern = modern
+        self.rules: list[dict[str, Any]] = []
+        self.not_inferred: list[dict[str, str]] = []
+
+    def _source(self, path: tuple[Any, ...]) -> str:
+        return f"{self.file}:{self.lines.get(path, 1)}"
+
+    def _skip(self, path: tuple[Any, ...], construct: str, reason: str) -> None:
+        self.not_inferred.append(
+            {"source": self._source(path), "construct": construct, "reason": reason}
+        )
+
+    def node(
+        self,
+        value: Any,
+        path: tuple[Any, ...],
+        shown: str,
+        required: bool | None = None,
+    ) -> dict[str, Any] | None:
+        if not isinstance(value, dict):
+            self._skip(path, shown, "a schema must be an object; it was not written")
+            return None
+        if len(path) > _MAX_SCHEMA_PATH:
+            self._skip(path, shown, "is nested too deeply to read; not written")
+            return None
+        dropped = self._unsupported(value, path, shown)
+        if "$ref" in value and not self.modern:
+            self._skip(
+                path,
+                shown,
+                "keywords next to $ref are ignored before draft 2019-09; not written",
+            )
+            return None
+        kind = self._kind(value, path, shown)
+        if kind is None:
+            return None
+        out: dict[str, Any] = {"type": kind}
+        incomplete = False
+        for key in value:
+            if key in _APPLIES_TO and kind not in _APPLIES_TO[key]:
+                dropped.append(key)
+                self._skip(
+                    (*path, key), key, f"does not apply to type {kind}; not written"
+                )
+        if kind == "object":
+            incomplete = self._object(value, path, shown, out, dropped)
+        elif kind == "array":
+            incomplete = self._array(value, path, shown, out, dropped)
+        else:
+            self._bounds(value, path, kind, out, dropped)
+        if "enum" in value and not self._enum(value, path, out):
+            dropped.append("enum")
+        try:
+            validate_output_schema(out, shown)
+        except ValueError as exc:
+            self._skip(path, shown, f"was refused by the validator: {exc}")
+            return None
+        self._record(out, path, shown, required, dropped, incomplete)
+        return out
+
+    def _unsupported(
+        self, value: dict[str, Any], path: tuple[Any, ...], shown: str
+    ) -> list[str]:
+        dropped = []
+        for key in value:
+            if key not in _SCHEMA_KEYWORDS and key not in _SCHEMA_ANNOTATIONS:
+                dropped.append(key)
+                self._skip(
+                    (*path, key),
+                    key,
+                    f"is not in the output-schema subset; the constraint at {shown} was not written",
+                )
+        return dropped
+
+    def _kind(
+        self, value: dict[str, Any], path: tuple[Any, ...], shown: str
+    ) -> str | None:
+        declared = value.get("type")
+        if "type" not in value:
+            inferred = _enum_type(value.get("enum"))
+            if inferred is None:
+                self._skip(path, shown, "has no type the subset can state; not written")
+            return inferred
+        if isinstance(declared, str) and declared in _SCHEMA_TYPES:
+            return declared
+        self._skip(
+            (*path, "type"), "type", f"{shown} has a type the subset cannot state"
+        )
+        return None
+
+    def _enum(
+        self, value: dict[str, Any], path: tuple[Any, ...], out: dict[str, Any]
+    ) -> bool:
+        values = value["enum"]
+        if isinstance(values, list) and values:
+            out["enum"] = values
+            return True
+        self._skip((*path, "enum"), "enum", "must be a non-empty list; not written")
+        return False
+
+    def _bounds(
+        self,
+        value: dict[str, Any],
+        path: tuple[Any, ...],
+        kind: str,
+        out: dict[str, Any],
+        dropped: list[str],
+    ) -> None:
+        for key in ("minimum", "maximum"):
+            if key not in value or kind not in _APPLIES_TO[key]:
+                continue
+            if _is_number(value[key]):
+                out[key] = value[key]
+            else:
+                dropped.append(key)
+                self._skip((*path, key), key, "must be a finite number; not written")
+
+    def _array(
+        self,
+        value: dict[str, Any],
+        path: tuple[Any, ...],
+        shown: str,
+        out: dict[str, Any],
+        dropped: list[str],
+    ) -> bool:
+        for key in ("minItems", "maxItems"):
+            if key not in value:
+                continue
+            if type(value[key]) is int and value[key] >= 0:
+                out[key] = value[key]
+            else:
+                dropped.append(key)
+                self._skip(
+                    (*path, key), key, "must be a non-negative integer; not written"
+                )
+        if "items" not in value:
+            return False
+        if "prefixItems" in value:
+            dropped.append("items")
+            self._skip(
+                (*path, "items"),
+                "items",
+                "applies only after prefixItems, which is not in the subset; not written",
+            )
+            return True
+        if not isinstance(value["items"], dict):
+            dropped.append("items")
+            self._skip(
+                (*path, "items"), "items", "only one schema for items can be written"
+            )
+            return True
+        items = self.node(value["items"], (*path, "items"), f"{shown}[]")
+        if items is None:
+            return True
+        out["items"] = items
+        return False
+
+    def _required(
+        self, value: dict[str, Any], path: tuple[Any, ...], dropped: list[str]
+    ) -> list[str]:
+        names = value.get("required", [])
+        if (
+            isinstance(names, list)
+            and all(isinstance(item, str) and item for item in names)
+            and len(set(names)) == len(names)
+        ):
+            return names
+        dropped.append("required")
+        self._skip(
+            (*path, "required"),
+            "required",
+            "must be unique non-empty names; not written",
+        )
+        return []
+
+    def _object(
+        self,
+        value: dict[str, Any],
+        path: tuple[Any, ...],
+        shown: str,
+        out: dict[str, Any],
+        dropped: list[str],
+    ) -> bool:
+        required = self._required(value, path, dropped) if "required" in value else []
+        properties: dict[str, Any] = {}
+        incomplete = False
+        raw = value.get("properties", {})
+        if not isinstance(raw, dict):
+            dropped.append("properties")
+            self._skip(
+                (*path, "properties"), "properties", "must be an object; not written"
+            )
+            raw = {}
+            incomplete = True
+        for name, child in raw.items():
+            mapped = self.node(
+                child,
+                (*path, "properties", name),
+                f"{shown}.{name}",
+                name in required,
+            )
+            if mapped is None:
+                incomplete = True
+            else:
+                properties[name] = mapped
+        if "properties" in value:
+            out["properties"] = properties
+        if required:
+            out["required"] = required
+        if "additionalProperties" in value:
+            unwritten = (
+                incomplete
+                or "patternProperties" in value
+                or bool(set(required) - set(properties))
+            )
+            self._additional(value, path, out, dropped, unwritten)
+        return incomplete
+
+    def _additional(
+        self,
+        value: dict[str, Any],
+        path: tuple[Any, ...],
+        out: dict[str, Any],
+        dropped: list[str],
+        unwritten: bool,
+    ) -> None:
+        setting = value["additionalProperties"]
+        if setting is True:
+            return
+        if setting is False and not unwritten:
+            out["additionalProperties"] = False
+            return
+        dropped.append("additionalProperties")
+        reason = (
+            "a property, required key or patternProperties was not written, so extra keys stay allowed"
+            if setting is False
+            else "only true or false can be written; extra keys stay allowed"
+        )
+        self._skip((*path, "additionalProperties"), "additionalProperties", reason)
+
+    def _record(
+        self,
+        out: dict[str, Any],
+        path: tuple[Any, ...],
+        shown: str,
+        required: bool | None,
+        dropped: list[str],
+        incomplete: bool,
+    ) -> None:
+        notes = []
+        if dropped:
+            notes.append(f"not written: {', '.join(dict.fromkeys(dropped))}")
+        if incomplete:
+            notes.append("a property or item was not inferred and is not checked")
+        if out["type"] == "integer":
+            notes.append(_INTEGER_NOTE)
+        detail: dict[str, Any] = {"schema": out}
+        if required is not None:
+            detail["required"] = required
+        self.rules.append(
+            {
+                "path": shown,
+                "value": detail,
+                "status": "partial" if notes else "inferred",
+                "source": self._source(path),
+                "note": "; ".join(notes),
+            }
+        )
+
+
+def _schema_target(target: str, reader: _Reader) -> str | None:
+    name = target.removeprefix("./")
+    if name in reader.json_files:
+        return name
+    if name.rpartition(":")[0] in reader.json_files:
+        raise ValueError("a JSON Schema target takes the file only, with no :NAME")
+    return None
+
+
+# --- recorded responses -----------------------------------------------------
+
+
+@dataclass
+class _Responses:
+    items: list[dict[str, str]] = field(default_factory=list)
+    skipped: list[dict[str, str]] = field(default_factory=list)
+
+
+def _response_files(root: Path, skipped: list[dict[str, str]]) -> list[Path]:
+    found: list[Path] = []
+    for current, dirs, files in os.walk(root):
+        for name in dirs:
+            if (Path(current) / name).is_symlink():
+                skipped.append(
+                    {
+                        "path": (Path(current) / name).relative_to(root).as_posix(),
+                        "reason": "is a symlink",
+                    }
+                )
+        for name in [*dirs, *files]:
+            if name.startswith("."):
+                skipped.append(
+                    {
+                        "path": (Path(current) / name).relative_to(root).as_posix(),
+                        "reason": "hidden",
+                    }
+                )
+        dirs[:] = sorted(name for name in dirs if not name.startswith("."))
+        found += [Path(current) / name for name in files if not name.startswith(".")]
+        if len(found) > MAX_FILES:
+            skipped.append(
+                {
+                    "path": ".",
+                    "reason": f"more than {MAX_FILES} files; the rest were not read",
+                }
+            )
+            return sorted(found)[:MAX_FILES]
+    return sorted(found)
+
+
+def _response_pieces(file: Path, text: str) -> list[tuple[int, str]]:
+    if file.suffix.casefold() == ".jsonl":
+        return [
+            (number, line)
+            for number, line in enumerate(text.splitlines(), 1)
+            if line.strip()
+        ]
+    return [(1, text)] if text.strip() else []
+
+
+def read_responses(path: Path) -> _Responses:
+    """Recorded model responses under `path`: one file, or a folder of files.
+
+    A `.jsonl` file is one response per line; any other file is one response,
+    kept as recorded. Symlinks inside a folder, hidden files, files over the
+    size cap and anything that looks like a secret are skipped with a note.
+    """
+    if not path.exists():
+        raise ValueError(f"responses path does not exist: {path}")
+    recorded = _Responses()
+    is_folder = path.is_dir()
+    for file in _response_files(path, recorded.skipped) if is_folder else [path]:
+        name = file.relative_to(path).as_posix() if is_folder else file.name
+        if is_folder and file.is_symlink():
+            recorded.skipped.append({"path": name, "reason": "is a symlink"})
+            continue
+        if not file.is_file():
+            continue
+        if file.stat().st_size > MAX_FILE_BYTES:
+            recorded.skipped.append(
+                {"path": name, "reason": "larger than the 1 MiB file cap"}
+            )
+            continue
+        try:
+            text = file.read_bytes().decode("utf-8")
+        except UnicodeDecodeError:
+            recorded.skipped.append({"path": name, "reason": "not valid UTF-8"})
+            continue
+        pieces = _response_pieces(file, text)
+        if not pieces:
+            recorded.skipped.append({"path": name, "reason": "empty"})
+        for number, piece in pieces:
+            source = f"{name}:{number}"
+            if redact_secrets(piece) != piece:
+                recorded.skipped.append(
+                    {"path": source, "reason": "looks like it holds a secret"}
+                )
+            elif len(recorded.items) >= MAX_RESPONSES:
+                recorded.skipped.append(
+                    {
+                        "path": name,
+                        "reason": f"more than {MAX_RESPONSES} responses; the rest were not read",
+                    }
+                )
+                return recorded
+            else:
+                label = source if file.suffix.casefold() == ".jsonl" else name
+                recorded.items.append(
+                    {"name": f"responses:{label}", "response": piece, "source": source}
+                )
+    return recorded
+
+
+def _response_fixtures(
+    recorded: _Responses, evaluator: dict[str, Any]
+) -> tuple[list[dict[str, str]], list[dict[str, str]]]:
+    passes: list[dict[str, str]] = []
+    conflicts: list[dict[str, str]] = []
+    for item in recorded.items:
+        if _accepts(item["response"], evaluator):
+            passes.append({**item, "origin": "responses"})
+        else:
+            conflicts.append(
+                {"source": item["source"], "reason": "fails the inferred schema"}
+            )
+    return passes, conflicts
+
+
+def _is_json(text: str) -> bool:
+    try:
+        json.loads(text)
+    except ValueError:
+        return False
+    return True
+
+
+# --- report ---------------------------------------------------------------
+
+
+def _candidate(cls: _Class, shape: str, sites: list[_Site]) -> dict[str, Any]:
+    return {
+        "file": cls.file,
+        "line": cls.node.lineno,
+        "name": cls.name,
+        "kind": cls.kind,
+        "shape": shape,
+        "call_sites": [f"{site.file}:{site.line}" for site in sites],
+    }
+
+
+def _candidates(
+    classes: dict[str, list[_Class]], sites: list[_Site]
+) -> dict[tuple[str, str, str], tuple[_Class, str, list[_Site]]]:
+    found: dict[tuple[str, str, str], tuple[_Class, str, list[_Site]]] = {}
+    for site in sites:
+        cls = _model(classes, site.name, site.file)
+        if cls is None:
+            continue
+        key = (cls.file, cls.name, site.shape)
+        found.setdefault(key, (cls, site.shape, []))[2].append(site)
+    return found
+
+
+def _explicit(
+    target: str,
+    classes: dict[str, list[_Class]],
+    files: set[str],
+    sites: list[_Site],
+) -> list[tuple[_Class, str, list[_Site]]]:
+    name = ""
+    file = target.removeprefix("./")
+    if file not in files:
+        file, _, name = file.rpartition(":")
+    if file not in files:
+        raise ValueError(f"target file was not read: {target}")
+    options = [
+        item
+        for entries in classes.values()
+        for item in entries
+        if item.file == file and item.kind and (not name or item.name == name)
+    ]
+    if name and not options:
+        raise ValueError(f"target model {name} not found in {file}")
+    chosen: list[tuple[_Class, str, list[_Site]]] = []
+    for cls in sorted(options, key=lambda c: c.node.lineno):
+        own = [
+            site
+            for site in sites
+            if site.name == cls.name and _model(classes, site.name, site.file) is cls
+        ]
+        for shape in sorted({site.shape for site in own}) or ["object"]:
+            chosen.append((cls, shape, [s for s in own if s.shape == shape]))
+    return chosen
+
+
+def _empty_report(reader: _Reader, candidates: list[dict[str, Any]]) -> dict[str, Any]:
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "ok": False,
+        "review_required": True,
+        "target": None,
+        "candidates": candidates,
+        "consumer": {"value": None, "source": None},
+        "rules": [],
+        "not_inferred": [],
+        "fixtures": [],
+        "conflicts": [],
+        "files": {
+            "selection": reader.selection,
+            "read": reader.read,
+            "skipped": reader.skipped,
+            "limit_reached": reader.limit_reached,
+        },
+        "todo": [],
+        "config": None,
+        "written": None,
+        "next_commands": [],
+    }
+
+
+def _not_selected(chosen: list[tuple[_Class, str, list[_Site]]]) -> str:
+    if not chosen:
+        return (
+            "No LLM call site with a known model was found; "
+            "name the model with --target FILE:NAME."
+        )
+    if len({id(cls) for cls, _, _ in chosen}) == 1:
+        return (
+            "The call sites of this model disagree on its shape (list or object); "
+            "no draft was made. Make them agree or draft each call site's model."
+        )
+    return "Name the model with --target FILE:NAME."
+
+
+def build_report(
+    path: Path, target: str | None = None, responses: Path | None = None
+) -> dict[str, Any]:
+    """Read the project at `path` and draft a contract; nothing is written.
+
+    `target` names a Python file or model, or a JSON Schema file. `responses`
+    is a file or folder of recorded responses that become pass fixtures.
+    """
+    if not path.exists():
+        raise ValueError(f"path does not exist: {path}")
+    recorded = read_responses(responses) if responses is not None else _Responses()
+    root = path.resolve()
+    reader = _Reader(root)
+    schema_file = _schema_target(target, reader) if target else None
+    if schema_file is not None:
+        return _draft_schema_file(reader, schema_file, recorded)
+    classes = _index_classes(reader.python)
+    sites = _sites(reader, classes)
+    if target:
+        chosen = _explicit(target, classes, set(reader.python), sites)
+    else:
+        chosen = list(_candidates(classes, sites).values())
+    listed = [_candidate(cls, shape, found) for cls, shape, found in chosen]
+    report = _empty_report(reader, listed)
+    if len(chosen) != 1:
+        report["todo"] = [_not_selected(chosen)]
+        return report
+    cls, shape, found = chosen[0]
+    return _draft(
+        report,
+        reader,
+        classes,
+        cls,
+        shape,
+        found,
+        recorded,
+        selected_by="target" if target else "call_site",
+    )
+
+
+def _draft(
+    report: dict[str, Any],
+    reader: _Reader,
+    classes: dict[str, list[_Class]],
+    cls: _Class,
+    shape: str,
+    found: list[_Site],
+    recorded: _Responses,
+    *,
+    selected_by: str,
+) -> dict[str, Any]:
+    ctx = _Context(classes)
+    mapped = _class_schema(cls, ctx, "$")
+    report["target"] = {
+        "file": cls.file,
+        "line": cls.node.lineno,
+        "name": cls.name,
+        "kind": cls.kind,
+        "selected_by": selected_by,
+    }
+    report["not_inferred"] = ctx.not_inferred
+    report["rules"] = ctx.rules
+    schema = mapped.schema
+    if schema is None or (cls.kind != "enum" and not schema.get("properties")):
+        report["todo"] = ["No field of the model could be inferred; see not_inferred."]
+        return report
+    if shape == "list":
+        schema = {"type": "array", "items": schema}
+    sites = found
+    consumer, source = next(
+        ((value, src) for value, src in map(_consumer, sites) if value), (None, None)
+    )
+    validation: dict[str, Any] = {"json_schema": schema}
+    if consumer is not None:
+        validation["consumer"] = consumer
+        if consumer != "raw_json":
+            validation["allow_fenced_json"] = True
+    report["consumer"] = {"value": consumer, "source": source}
+    anchor = sites[0] if sites else None
+    fallback = (
+        f"{anchor.file}:{anchor.line}" if anchor else f"{cls.file}:{cls.node.lineno}"
+    )
+    ctx.rules.append(
+        {
+            "path": "validation.consumer",
+            "value": consumer,
+            "status": "inferred" if consumer else "partial",
+            "source": source or fallback,
+            "note": ""
+            if consumer
+            else "no response parser was found at the call site, so none is declared",
+        }
+    )
+    _finish(report, reader, validation, cls.name, recorded)
+    return report
+
+
+def _draft_schema_file(
+    reader: _Reader, file: str, recorded: _Responses
+) -> dict[str, Any]:
+    """Draft from a JSON Schema file; nothing in it is run or fetched."""
+    value = reader.json_files[file]
+    try:
+        text = (reader.root / file).read_text(encoding="utf-8")
+    except OSError:
+        text = ""
+    dialect = value.get("$schema") if isinstance(value, dict) else None
+    modern = isinstance(dialect, str) and any(
+        year in dialect for year in ("2019-09", "2020-12")
+    )
+    mapper = _SchemaMapper(file, _key_lines(text), modern)
+    schema = mapper.node(value, (), "$")
+    title = value.get("title") if isinstance(value, dict) else None
+    name = (
+        title.strip()[:80]
+        if isinstance(title, str) and title.strip()
+        else Path(file).stem
+    )
+    shape = schema["type"] if schema else "unknown"
+    report = _empty_report(
+        reader,
+        [
+            {
+                "file": file,
+                "line": 1,
+                "name": name,
+                "kind": "json_schema",
+                "shape": shape,
+                "call_sites": [],
+            }
+        ],
+    )
+    report["target"] = {
+        "file": file,
+        "line": 1,
+        "name": name,
+        "kind": "json_schema",
+        "selected_by": "target",
+    }
+    report["not_inferred"] = mapper.not_inferred
+    report["rules"] = mapper.rules
+    if schema is None or not _informative(schema):
+        report["todo"] = [
+            "No constraint of the schema could be inferred; see not_inferred."
+        ]
+        return report
+    mapper.rules.append(
+        {
+            "path": "validation.consumer",
+            "value": None,
+            "status": "partial",
+            "source": f"{file}:1",
+            "note": "a schema file has no call site, so no response parser is declared",
+        }
+    )
+    _finish(report, reader, {"json_schema": schema}, name, recorded, exclude=file)
+    return report
+
+
+def _finish(
+    report: dict[str, Any],
+    reader: _Reader,
+    validation: dict[str, Any],
+    name: str,
+    recorded: _Responses,
+    exclude: str | None = None,
+) -> None:
+    schema = validation["json_schema"]
+    try:
+        validate_output_schema(schema, "validation.json_schema")
+    except ValueError as exc:
+        report["todo"] = [f"The drafted schema was refused by the validator: {exc}"]
+        return
+    evaluator = validation_evaluator(validation)
+    passes, conflicts = _response_fixtures(recorded, evaluator)
+    repo_passes, repo_conflicts, skipped = _repo_fixtures(
+        reader, schema, evaluator, exclude
+    )
+    passes += repo_passes
+    conflicts = (conflicts + repo_conflicts)[:MAX_CONFLICTS]
+    if not passes:
+        text = _text(_synth(schema))
+        passes = [
+            {
+                "name": "synthesized pass",
+                "response": text,
+                "origin": "synthesized",
+                "source": "schema",
+            }
+        ]
+    base = next(
+        (item["response"] for item in passes if _is_json(item["response"])), None
+    )
+    fails = _fail_fixtures(schema, base or _text(_synth(schema)), evaluator)
+    fixtures = [
+        {"name": item["name"], "response": item["response"], "expect": expect}
+        for group, expect in ((passes, "pass"), (fails, "fail"))
+        for item in group
+    ]
+    slug = (
+        "".join(ch if ch.isalnum() else "-" for ch in name.casefold()).strip("-")
+        or "model"
+    )
+    config = {
+        "name": f"{slug}-contract-draft",
+        "prompts": [
+            {
+                "name": slug,
+                "prompt": _PLACEHOLDER_PROMPT,
+                "validation": validation,
+                "validation_fixtures": fixtures,
+            }
+        ],
+        "models": [
+            {
+                "name": "local-mock",
+                "provider": "mock",
+                "model": "local",
+                "response": passes[0]["response"],
+            }
+        ],
+        "repetitions": 1,
+        "warmups": 0,
+        "max_requests": 2,
+        "request": {"max_output_tokens": 512, "retry": {"max_attempts": 1}},
+    }
+    try:
+        validate_config_validations(config)
+        proven = check_contract(config)["ok"]
+    except ValueError as exc:
+        report["todo"] = [f"The drafted config was refused by the validator: {exc}"]
+        return
+    if not proven:
+        report["todo"] = [
+            (
+                "The drafted fixtures do not match the drafted validator; "
+                "the draft was dropped. Name a simpler model with --target."
+            )
+        ]
+        return
+    report["ok"] = True
+    report["config"] = config
+    report["conflicts"] = conflicts
+    report["files"]["skipped"] = [*reader.skipped, *skipped, *recorded.skipped]
+    report["fixtures"] = [
+        {
+            "name": item["name"],
+            "expect": expect,
+            "origin": item["origin"],
+            "source": item["source"],
+        }
+        for group, expect in ((passes, "pass"), (fails, "fail"))
+        for item in group
+    ]
+    report["todo"] = [
+        "Replace the placeholder prompt in prompts[0].prompt with the prompt your application sends.",
+        "Review every rule: this is a draft, not a verified contract.",
+        "The mock model returns a pass fixture; point models at the model you want to test.",
+    ]
+
+
+def refuse_output(output: Path, replace: bool) -> None:
+    """Refuse a write target that is a symlink, or exists without --replace."""
+    if output.is_symlink():
+        raise ValueError(f"--output must not be a symlink: {output}")
+    if output.exists() and not replace:
+        raise ValueError(f"{output} exists; pass --replace to overwrite it")
+
+
+def write_config(report: dict[str, Any], output: Path, replace: bool) -> None:
+    """Write the draft config; the caller has already called refuse_output."""
+    text = json.dumps(report["config"], indent=2, ensure_ascii=False) + "\n"
+    with output.open("w" if replace else "x", encoding="utf-8") as handle:
+        handle.write(text)
+    report["written"] = str(output)
+
+
+def next_commands(
+    report: dict[str, Any],
+    path: str | Path,
+    target: str | None,
+    responses: str | Path | None = None,
+) -> list[str]:
+    if not report["ok"]:
+        return []
+    if report["written"]:
+        return [
+            f"llm-preflight {shlex.quote(str(report['written']))} --contract-check --no-save"
+        ]
+    command = f"llm-preflight draft-contract {shlex.quote(str(path))}"
+    if target:
+        command += f" --target {shlex.quote(target)}"
+    if responses:
+        command += f" --responses {shlex.quote(str(responses))}"
+    return [f"{command} --output benchmark.json"]
+
+
+def format_report(report: dict[str, Any]) -> str:
+    target = report["target"]
+    lines = [
+        "draft-contract: review required; this is a draft, not a verified contract"
+    ]
+    if target:
+        lines.append(
+            f"Target: {target['name']} ({target['kind']}) at {target['file']}:{target['line']}, selected by {target['selected_by']}"
+        )
+    else:
+        lines.append("No single target model was selected.")
+        lines += [
+            f"  candidate: {item['name']} ({item['shape']}) at {item['file']}:{item['line']}"
+            for item in report["candidates"]
+        ]
+    consumer = report["consumer"]
+    if consumer["value"]:
+        lines.append(f"Consumer: {consumer['value']} ({consumer['source']})")
+    lines += [
+        f"Rule {item['status']}: {item['path']} ({item['source']})"
+        + (f" - {item['note']}" if item["note"] else "")
+        for item in report["rules"]
+    ]
+    lines += [
+        f"Not inferred: {item['construct']} at {item['source']} - {item['reason']}"
+        for item in report["not_inferred"]
+    ]
+    lines += [
+        f"Fixture {item['expect']}: {item['name']} ({item['origin']})"
+        for item in report["fixtures"]
+    ]
+    lines += [
+        f"Conflict: {item['source']} {item['reason']}" for item in report["conflicts"]
+    ]
+    files = report["files"]
+    lines.append(
+        f"Files read: {files['read']} ({files['selection']}), skipped {len(files['skipped'])}"
+        + (", read limit reached" if files["limit_reached"] else "")
+    )
+    lines += [f"To do: {item}" for item in report["todo"]]
+    config_at = len(lines)
+    if report["written"]:
+        lines.append(f"Wrote {report['written']}")
+    lines += [f"Next: {item}" for item in report["next_commands"]]
+    # Names come from the project's files, so control characters are escaped;
+    # the JSON block already escapes them.
+    shown = [printable(line) for line in lines]
+    if report["config"] is not None:
+        shown.insert(
+            config_at, json.dumps(report["config"], indent=2, ensure_ascii=False)
+        )
+    return "\n".join(shown) + "\n"
+
+
+def exit_code(report: dict[str, Any]) -> int:
+    return 0 if report["ok"] else 1

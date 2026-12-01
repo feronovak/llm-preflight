@@ -281,7 +281,15 @@ def test_explicit_reviewed_price_override_for_redirected_gemini_is_preserved():
     assert apply_public_pricing(config) == config
 
 
-def test_gemini_4_example_is_a_bounded_fixture_verified_plan(snapshot_review_day):
+def test_gemini_4_example_is_a_bounded_fixture_verified_plan(monkeypatch):
+    class IntroductoryRateDay(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2026, 11, 30, tzinfo=tz)
+
+    # The example's cost bound is sized for the introductory rate that ends
+    # 2026-11-30; the rates from 2026-12-01 are covered in test_pricing.py.
+    monkeypatch.setattr("llm_preflight.pricing.datetime", IntroductoryRateDay)
     from llm_preflight.catalog import resolve_models
     from llm_preflight.client import create_client
     from llm_preflight.contracts import check_contract
@@ -353,7 +361,7 @@ def test_published_openai_cache_writes_use_the_full_request_context_boundary(
         + 1000 * output_rate
     ) / 1_000_000
     assert estimate_sample_cost(sample, model) == pytest.approx(expected)
-    expected_as_of = "2026-11-04" if model_id == "gpt-5.6-sol" else "2026-11-21"
+    expected_as_of = "2026-12-01" if model_id == "gpt-5.6-sol" else "2026-11-21"
     assert model["pricing_metadata"]["as_of"] == expected_as_of
 
 
@@ -413,15 +421,27 @@ def test_current_release_refreshes_every_reviewed_snapshot_row():
         return {m for (_, m), rates in PUBLIC_PRICING.items() if rates[2] == day}
 
     assert {rates[2] for rates in PUBLIC_PRICING.values()} == {
-        "2026-11-04",
         "2026-11-18",
         "2026-11-21",
+        "2026-11-23",
+        "2026-11-27",
+        "2026-12-01",
     }
-    # The promotional gpt-5.6-sol price ends 2026-11-30; its review date stays
-    # at the last full review so the row goes stale before the promotion ends.
-    assert priced_on("2026-11-04") == {"gpt-5.6-sol"}
+    # gpt-5.6-sol was re-read on 2026-12-01: its pages still list the
+    # promotional rate after the stated end date and publish no later rate.
+    assert priced_on("2026-12-01") == {"gpt-5.6-sol"}
     # Moonshot's page renders no prices, so the two Kimi rows keep their date.
     assert priced_on("2026-11-18") == {"kimi-k3.1-pro", "kimi-k3.1-pro-highspeed"}
+    assert priced_on("2026-11-23") == {"claude-haiku-4-5-20251001", "claude-opus-4-8"}
+    assert priced_on("2026-11-27") == {
+        "grok-4.3",
+        "grok-4.20-0309-reasoning",
+        "grok-4.20-0309-non-reasoning",
+        "grok-4.20-multi-agent-0309",
+        "grok-4.5",
+        "grok-4.6",
+        "grok-4.7",
+    }
     assert priced_on("2026-11-21") >= {
         "claude-opus-4-5-20251101",
         "claude-opus-4-6",
@@ -440,7 +460,19 @@ def test_current_release_refreshes_every_reviewed_snapshot_row():
         "gpt-6.2-sol",
         "gpt-6-cyber",
     }
-    assert {row["as_of"] for row in PUBLIC_RETIREMENTS.values()} == {"2026-11-21"}
+    assert {row["as_of"] for row in PUBLIC_RETIREMENTS.values()} == {
+        "2026-11-21",
+        "2026-11-26",
+    }
+
+    def retired_on(day):
+        return {
+            model
+            for (_, model), row in PUBLIC_RETIREMENTS.items()
+            if row["as_of"] == day
+        }
+
+    assert retired_on("2026-11-26") == {"mai-thinking-1"}
 
 
 def test_current_typesafe_catalog_snapshot_is_priced_but_not_text_callable():

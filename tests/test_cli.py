@@ -3,6 +3,7 @@ import os
 import shutil
 import subprocess
 import sys
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -2993,7 +2994,9 @@ def test_main_pricing_check_exits_nonzero_for_unknown_pricing(
     )
 
 
-def test_pricing_check_prices_gemini_4_neon(monkeypatch, tmp_path, capsys):
+def test_pricing_check_prices_gemini_4_neon(
+    monkeypatch, tmp_path, capsys, snapshot_review_day
+):
     config = tmp_path / "benchmark.json"
     config.write_text(
         '{"prompt":"hello","models":[{"provider":"gemini","model":"gemini-4-neon"}]}'
@@ -3303,18 +3306,28 @@ def test_replay_loads_env_file_beside_the_recorded_source_config(tmp_path, monke
     assert loaded == [source_config.parent / ".env.production"]
 
 
-def test_replay_rejects_a_source_config_with_a_wrong_typed_presets_field(
-    tmp_path, monkeypatch, capsys
+@pytest.mark.parametrize(
+    ("source_config", "message"),
+    [
+        (
+            {"prompt": "Reply with ok.", "models": [], "presets": 7},
+            "'presets' must be a list of strings",
+        ),
+        (
+            {"prompt": "Reply with ok.", "models": 5},
+            "'models' must be a list, got int",
+        ),
+    ],
+    ids=["presets", "models"],
+)
+def test_replay_rejects_a_source_config_with_a_wrong_typed_field(
+    tmp_path, monkeypatch, capsys, source_config, message
 ):
     result_path = tmp_path / "run.json"
     result_path.write_text(
         json.dumps(
             {
-                "source_config": {
-                    "prompt": "Reply with ok.",
-                    "models": [],
-                    "presets": 7,
-                },
+                "source_config": source_config,
                 "models": [],
                 "settings": {},
             }
@@ -3328,7 +3341,7 @@ def test_replay_rejects_a_source_config_with_a_wrong_typed_presets_field(
         cli.main()
 
     assert exc_info.value.code == 2
-    assert "'presets' must be a list of strings" in capsys.readouterr().err
+    assert message in capsys.readouterr().err
 
 
 def test_models_from_cli_rejects_an_unprefixed_non_openai_model_name():
@@ -4189,6 +4202,31 @@ def test_audit_source_prints_a_retired_model_without_a_recorded_date(
     )
 
 
+def test_audit_source_prints_a_retiring_model_without_a_recorded_date(
+    monkeypatch, tmp_path, capsys
+):
+    monkeypatch.setattr(
+        _retirements,
+        "PUBLIC_RETIREMENTS",
+        {
+            ("openai", "gpt-undated"): {
+                "status": "deprecated",
+                "as_of": "2026-10-01",
+                "source_url": _RETIREMENT_URL,
+            }
+        },
+    )
+    monkeypatch.setattr(cli, "today_utc", lambda: _date(2026, 10, 9))
+    (tmp_path / "app.py").write_text('a = "gpt-undated"\n')
+
+    lines = _audit_text(monkeypatch, capsys, tmp_path)
+
+    assert any(
+        "retiring (date not recorded)" in line and "to be announced" not in line
+        for line in lines
+    )
+
+
 def test_audit_source_terminal_output_shows_a_stale_reference(
     monkeypatch, tmp_path, capsys, retirement_table
 ):
@@ -4798,6 +4836,8 @@ _ISSUE_SHAPES = {
         {"prompt": "hi", "models": _MOCK_MODELS, "presets": 5},
         "'presets'",
     ),
+    "models-int": ({"prompt": "hi", "models": 5}, "'models'"),
+    "prompt-int": ({"prompt": 5, "models": _MOCK_MODELS}, "'prompt'"),
 }
 
 
@@ -4878,6 +4918,116 @@ def test_environment_overlay_with_malformed_presets_is_a_config_error(
     err = capsys.readouterr().err
     assert exc.value.code == 2
     assert "'presets' must be a list of strings" in err
+
+
+@pytest.mark.parametrize(
+    "overlay", [{"models": 5}, {"prompt": 5}], ids=["models", "prompt"]
+)
+def test_environment_overlay_with_numeric_models_or_prompt_is_a_config_error(
+    monkeypatch, tmp_path, capsys, overlay
+):
+    config = tmp_path / "benchmark.json"
+    config.write_text(
+        json.dumps(
+            {
+                "prompt": "hi",
+                "models": _MOCK_MODELS,
+                "environments": {"ci": overlay},
+            }
+        )
+    )
+    monkeypatch.setattr(
+        sys, "argv", ["llm-preflight", str(config), "--dry-run", "--env", "ci"]
+    )
+
+    with pytest.raises(SystemExit) as exc:
+        cli.main()
+
+    err = capsys.readouterr().err
+    assert exc.value.code == 2
+    assert f"'{next(iter(overlay))}' must be" in err
+    assert "Traceback" not in err
+
+
+def _exit_code(monkeypatch, capsys, argv):
+    monkeypatch.setattr(sys, "argv", ["llm-preflight", *argv])
+    try:
+        cli.main()
+    except SystemExit as exc:
+        code = exc.code
+    else:
+        code = 0
+    assert "Traceback" not in capsys.readouterr().err
+    return code
+
+
+def test_numeric_prompt_real_run_is_a_config_error(monkeypatch, tmp_path, capsys):
+    config = tmp_path / "benchmark.json"
+    config.write_text(json.dumps({"prompt": 5, "models": _MOCK_MODELS}))
+    monkeypatch.setattr(sys, "argv", ["llm-preflight", str(config), "--no-save"])
+
+    with pytest.raises(SystemExit) as exc:
+        cli.main()
+
+    err = capsys.readouterr().err
+    assert exc.value.code == 2
+    assert "'prompt'" in err
+    assert "Traceback" not in err
+
+
+def test_numeric_prompt_with_selected_tests_is_a_config_error(
+    monkeypatch, tmp_path, capsys
+):
+    config = tmp_path / "benchmark.json"
+    config.write_text(json.dumps({"prompt": 5, "models": _MOCK_MODELS}))
+
+    code = _exit_code(
+        monkeypatch,
+        capsys,
+        [str(config), "--tests", "structured-output-check", "--dry-run"],
+    )
+
+    assert code == 2
+
+
+_REPLACEMENT_CONFIGS = {
+    "prompt-flag": (
+        {"prompts": [{"name": "a", "prompt": "hi"}]},
+        ["--prompt", "a"],
+    ),
+    "env": ({"environments": {"ci": {"prompt": "hi"}}}, ["--env", "ci"]),
+}
+
+
+@pytest.mark.parametrize("mode", [["--dry-run"], ["--doctor"], ["--no-save"]])
+@pytest.mark.parametrize("replacement", sorted(_REPLACEMENT_CONFIGS))
+@pytest.mark.parametrize("prompt", [5, False, 0])
+def test_replaced_numeric_prompt_keeps_its_exit_codes(
+    monkeypatch, tmp_path, capsys, prompt, replacement, mode
+):
+    extra, flags = _REPLACEMENT_CONFIGS[replacement]
+    codes = []
+    for base in ("hi", prompt):
+        config = tmp_path / f"{len(codes)}.json"
+        config.write_text(json.dumps({"prompt": base, "models": _MOCK_MODELS, **extra}))
+        codes.append(_exit_code(monkeypatch, capsys, [str(config), *flags, *mode]))
+
+    assert codes[1] == codes[0]
+
+
+@pytest.mark.parametrize(
+    "extra", [{"prompt": "hi"}, {"prompt": None}, {"prompt": ""}], ids=str
+)
+def test_string_null_and_empty_prompt_still_dry_run(
+    monkeypatch, tmp_path, capsys, extra
+):
+    config = tmp_path / "benchmark.json"
+    config.write_text(json.dumps({"models": _MOCK_MODELS, **extra}))
+    monkeypatch.setattr(sys, "argv", ["llm-preflight", str(config), "--dry-run"])
+
+    cli.main()
+
+    assert "Traceback" not in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("flag", ["--dry-run", "--doctor"])
@@ -5485,3 +5635,610 @@ def test_interactive_changed_since_preview_shows_the_ignored_owner_price(
     monkeypatch.setattr(sys, "argv", [*argv, "--changed-since", str(previous)])
     cli.main()
     assert "owner cached_input_cost_per_million 0.9 ignored" in capsys.readouterr().err
+
+
+def test_dry_run_agent_smoke_on_mistral_large_4_with_top_p_one_exits_0(
+    monkeypatch, tmp_path, capsys
+):
+    config = tmp_path / "benchmark.json"
+    config.write_text(
+        json.dumps(
+            {
+                "prompt": "hello",
+                "models": [{"provider": "mistral", "model": "mistral-large-4"}],
+                "request": {
+                    "temperature": 0,
+                    "max_output_tokens": 128,
+                    "provider_options": {"mistral": {"top_p": 1}},
+                },
+                "warmups": 0,
+            }
+        )
+    )
+    monkeypatch.setenv("MISTRAL_API_KEY", "test")
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["llm-preflight", str(config), "--tests", "agent-smoke", "--dry-run"],
+    )
+    cli.main()
+    assert "mistral-large-4" in capsys.readouterr().out
+
+
+def test_mcp_config_file_is_still_a_benchmark_config(monkeypatch, tmp_path, capsys):
+    (tmp_path / "mcp").write_text(
+        json.dumps(
+            {
+                "prompt": "Reply with ok.",
+                "validation": {"exact": "ok"},
+                "models": [
+                    {
+                        "name": "local",
+                        "provider": "mock",
+                        "model": "local",
+                        "response": "ok",
+                    }
+                ],
+                "repetitions": 1,
+                "warmups": 0,
+            }
+        )
+    )
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(sys, "argv", ["llm-preflight", "mcp", "--dry-run", "--json"])
+
+    cli.main()
+
+    assert json.loads(capsys.readouterr().out)["requests"] == 1
+
+
+def test_mcp_subcommand_rejects_non_directory_workspace(monkeypatch, tmp_path, capsys):
+    target = tmp_path / "file.txt"
+    target.write_text("x")
+    monkeypatch.setattr(
+        sys, "argv", ["llm-preflight", "mcp", "--workspace", str(target)]
+    )
+
+    with pytest.raises(SystemExit) as exc_info:
+        cli.main()
+
+    assert exc_info.value.code == 2
+    assert "must be a directory" in capsys.readouterr().err
+
+
+def test_top_level_workspace_flag_still_rejected(monkeypatch, tmp_path):
+    monkeypatch.setattr(sys, "argv", ["llm-preflight", "--workspace", str(tmp_path)])
+
+    with pytest.raises(SystemExit) as exc_info:
+        cli.main()
+
+    assert exc_info.value.code == 2
+
+
+@pytest.mark.parametrize("flag", ["--version", "--vers", "--help", "--he", "-h"])
+@pytest.mark.parametrize("workspace_first", [False, True])
+def test_mcp_with_an_exiting_flag_keeps_the_benchmark_behaviour(
+    monkeypatch, tmp_path, capsys, flag, workspace_first
+):
+    workspace = ["--workspace", str(tmp_path)]
+    arguments = [*workspace, flag] if workspace_first else [flag, *workspace]
+    monkeypatch.setattr(sys, "argv", ["llm-preflight", "mcp", *arguments])
+
+    with pytest.raises(SystemExit) as exc_info:
+        cli.main()
+
+    assert exc_info.value.code == 0
+    assert capsys.readouterr().out
+
+
+_DRAFT_APP = Path(__file__).parent / "fixtures" / "contract_draft"
+
+
+def _draft(monkeypatch, *arguments):
+    monkeypatch.setattr(sys, "argv", ["llm-preflight", "draft-contract", *arguments])
+    cli.main()
+
+
+def test_draft_contract_prints_without_writing(monkeypatch, tmp_path, capsys):
+    monkeypatch.chdir(tmp_path)
+
+    _draft(monkeypatch, str(_DRAFT_APP / "pydantic_app"))
+
+    out = capsys.readouterr().out
+    assert "review required" in out
+    assert "Rule inferred: $.product (app.py:21)" in out
+    assert '"validation_fixtures"' in out
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_draft_contract_writes_with_output_and_next_command(
+    monkeypatch, tmp_path, capsys
+):
+    target = tmp_path / "draft.json"
+
+    _draft(monkeypatch, str(_DRAFT_APP / "pydantic_app"), "--output", str(target))
+
+    assert json.loads(target.read_text())["prompts"][0]["name"] == "ticket"
+    assert f"Next: llm-preflight {target} --contract-check --no-save" in (
+        capsys.readouterr().out
+    )
+
+
+def test_output_refuses_existing_without_replace(monkeypatch, tmp_path, capsys):
+    target = tmp_path / "draft.json"
+    target.write_text("keep")
+
+    with pytest.raises(SystemExit) as exc_info:
+        _draft(monkeypatch, str(_DRAFT_APP / "pydantic_app"), "--output", str(target))
+
+    assert exc_info.value.code == 2
+    assert "--replace" in capsys.readouterr().err
+    assert target.read_text() == "keep"
+
+
+def test_output_refuses_symlink(monkeypatch, tmp_path, capsys):
+    real = tmp_path / "real.json"
+    real.write_text("keep")
+    link = tmp_path / "link.json"
+    link.symlink_to(real)
+
+    with pytest.raises(SystemExit) as exc_info:
+        _draft(
+            monkeypatch,
+            str(_DRAFT_APP / "pydantic_app"),
+            "--output",
+            str(link),
+            "--replace",
+        )
+
+    assert exc_info.value.code == 2
+    assert "symlink" in capsys.readouterr().err
+    assert real.read_text() == "keep"
+
+
+def test_replace_overwrites(monkeypatch, tmp_path):
+    target = tmp_path / "draft.json"
+    target.write_text("old")
+
+    _draft(
+        monkeypatch,
+        str(_DRAFT_APP / "pydantic_app"),
+        "--output",
+        str(target),
+        "--replace",
+    )
+
+    assert json.loads(target.read_text())["name"] == "ticket-contract-draft"
+
+
+def test_replace_without_output_is_a_usage_error(monkeypatch, tmp_path, capsys):
+    with pytest.raises(SystemExit) as exc_info:
+        _draft(monkeypatch, str(_DRAFT_APP / "pydantic_app"), "--replace")
+
+    assert exc_info.value.code == 2
+    assert "--replace requires --output" in capsys.readouterr().err
+
+
+def test_json_report_shape(monkeypatch, capsys):
+    _draft(monkeypatch, str(_DRAFT_APP / "pydantic_app"), "--json")
+
+    report = json.loads(capsys.readouterr().out)
+    assert list(report) == [
+        "schema_version",
+        "ok",
+        "review_required",
+        "target",
+        "candidates",
+        "consumer",
+        "rules",
+        "not_inferred",
+        "fixtures",
+        "conflicts",
+        "files",
+        "todo",
+        "config",
+        "written",
+        "next_commands",
+    ]
+    assert report["written"] is None
+    assert report["files"]["limit_reached"] is False
+
+
+def test_ambiguous_draft_exits_1_and_writes_nothing(monkeypatch, tmp_path, capsys):
+    target = tmp_path / "draft.json"
+
+    with pytest.raises(SystemExit) as exc_info:
+        _draft(monkeypatch, str(_DRAFT_APP / "ambiguous_app"), "--output", str(target))
+
+    assert exc_info.value.code == 1
+    assert "candidate: One" in capsys.readouterr().out
+    assert not target.exists()
+
+
+def test_missing_path_and_bad_target_exit_2(monkeypatch, tmp_path, capsys):
+    for arguments in (
+        [str(tmp_path / "missing")],
+        [str(_DRAFT_APP / "ambiguous_app"), "--target", "nope.py"],
+    ):
+        with pytest.raises(SystemExit) as exc_info:
+            _draft(monkeypatch, *arguments)
+        assert exc_info.value.code == 2
+    assert "error:" in capsys.readouterr().err
+
+
+_DRAFT_SCHEMA = (
+    '{"title": "Ticket", "type": "object", "required": ["product"], '
+    '"properties": {"product": {"type": "string"}, "note": {"pattern": "x"}}}'
+)
+
+
+def _schema_project(tmp_path):
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / "schema.json").write_text(_DRAFT_SCHEMA)
+    recorded = tmp_path / "recorded"
+    recorded.mkdir()
+    (recorded / "good.json").write_text('{"product": "kettle"}')
+    (recorded / "bad.json").write_text('{"product": 3}')
+    return project, recorded
+
+
+def test_draft_contract_schema_target_and_responses_json_report(
+    monkeypatch, tmp_path, capsys
+):
+    project, recorded = _schema_project(tmp_path)
+
+    _draft(
+        monkeypatch,
+        str(project),
+        "--target",
+        "schema.json",
+        "--responses",
+        str(recorded),
+        "--json",
+    )
+
+    report = json.loads(capsys.readouterr().out)
+    assert report["ok"] is True
+    assert report["target"]["kind"] == "json_schema"
+    assert {i["construct"] for i in report["not_inferred"]} == {"pattern", "$.note"}
+    assert {i["source"] for i in report["not_inferred"]} == {"schema.json:1"}
+    assert [f["origin"] for f in report["fixtures"] if f["expect"] == "pass"] == [
+        "responses"
+    ]
+    assert [c["source"] for c in report["conflicts"]] == ["bad.json:1"]
+    assert report["next_commands"] == [
+        (
+            f"llm-preflight draft-contract {project} --target schema.json "
+            f"--responses {recorded} --output benchmark.json"
+        )
+    ]
+
+
+def test_draft_contract_responses_in_text_output_and_written_config(
+    monkeypatch, tmp_path, capsys
+):
+    project, recorded = _schema_project(tmp_path)
+    output = tmp_path / "draft.json"
+
+    _draft(
+        monkeypatch,
+        str(project),
+        "--target",
+        "schema.json",
+        "--responses",
+        str(recorded),
+        "--output",
+        str(output),
+    )
+
+    out = capsys.readouterr().out
+    assert "Fixture pass: responses:good.json (responses)" in out
+    assert "Conflict: bad.json:1 fails the inferred schema" in out
+    assert "Not inferred: pattern at schema.json:1" in out
+    names = [
+        f["name"]
+        for f in json.loads(output.read_text())["prompts"][0]["validation_fixtures"]
+    ]
+    assert "responses:good.json" in names
+
+
+def test_draft_contract_missing_responses_path_exits_2(monkeypatch, tmp_path, capsys):
+    project, _ = _schema_project(tmp_path)
+
+    with pytest.raises(SystemExit) as exc_info:
+        _draft(
+            monkeypatch,
+            str(project),
+            "--target",
+            "schema.json",
+            "--responses",
+            str(tmp_path / "missing"),
+        )
+
+    assert exc_info.value.code == 2
+    assert "responses path does not exist" in capsys.readouterr().err
+
+
+def test_draft_contract_schema_target_with_a_name_exits_2(
+    monkeypatch, tmp_path, capsys
+):
+    project, _ = _schema_project(tmp_path)
+
+    with pytest.raises(SystemExit) as exc_info:
+        _draft(monkeypatch, str(project), "--target", "schema.json:Ticket")
+
+    assert exc_info.value.code == 2
+    assert "error:" in capsys.readouterr().err
+
+
+def _canary_config(tmp_path):
+    config = tmp_path / "benchmark.json"
+    config.write_text(
+        '{"prompt":"Reply with ok","validation":{"exact":"ok"},'
+        '"models":[{"provider":"mock","model":"local","response":"ok",'
+        '"input_cost_per_million":1,"output_cost_per_million":1}],'
+        '"max_requests":12,"max_estimated_cost_usd":0.01}'
+    )
+    return config
+
+
+def _canary_approve(monkeypatch, config, approval, *extra, ceiling="0.05"):
+    expiry = datetime.now(timezone.utc) + timedelta(days=30)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "llm-preflight",
+            "canary",
+            "approve",
+            str(config),
+            "--approval",
+            str(approval),
+            "--period-ceiling-usd",
+            ceiling,
+            "--period-max-requests",
+            "100",
+            "--note",
+            "Reviewed.",
+            "--expires-at",
+            expiry.isoformat(),
+            *extra,
+        ],
+    )
+    cli.main()
+
+
+def test_canary_approve_prints_the_plan_and_writes_a_standing_approval(
+    monkeypatch, tmp_path, capsys
+):
+    config = _canary_config(tmp_path)
+    approval = tmp_path / "canary.approval.json"
+
+    _canary_approve(monkeypatch, config, approval)
+
+    assert "No request was sent." in capsys.readouterr().out
+    written = json.loads(approval.read_text())
+    assert written["kind"] == "llm-preflight-standing-approval"
+    assert written["authorizes_paid_run"] is False
+    assert written["bounds"]["period_ceiling_usd"] == 0.05
+    assert written["bounds"]["period_max_runs"] >= 1
+    for key in ("plan_sha256", "contract_sha256", "routes_sha256", "selection_sha256"):
+        assert len(written[key]) == 64
+    with pytest.raises(SystemExit) as exc:
+        _canary_approve(monkeypatch, config, approval)
+    assert exc.value.code == 2
+    assert "already exists" in capsys.readouterr().err
+    _canary_approve(monkeypatch, config, approval, "--replace")
+
+
+def test_canary_approve_refuses_a_ceiling_below_one_run_and_writes_nothing(
+    monkeypatch, tmp_path, capsys
+):
+    approval = tmp_path / "canary.approval.json"
+    plan = cli.dry_run_plan(cli._migrate_config(_canary_config(tmp_path)), None)
+    too_small = str(plan["maximum_estimated_cost_usd"] / 2)
+
+    with pytest.raises(SystemExit) as exc:
+        _canary_approve(
+            monkeypatch, tmp_path / "benchmark.json", approval, ceiling=too_small
+        )
+
+    assert exc.value.code == 2
+    assert not approval.exists()
+    assert "do not fit one run" in capsys.readouterr().err
+
+
+_CREATED = datetime(2026, 11, 30, 12, tzinfo=timezone.utc)
+_STALE_CONFIG = {
+    "prompt": "hi",
+    "max_tokens": 16,
+    "models": [{"provider": "openai", "model": "gpt-5.6-luna"}],
+}
+_RETIRING_CONFIG = {
+    "prompt": "hi",
+    "max_tokens": 16,
+    "models": [
+        {
+            "provider": "openai",
+            "model": "gpt-4o",
+            "input_cost_per_million": 1,
+            "output_cost_per_million": 2,
+        }
+    ],
+}
+_PRICE_CHANGE_CONFIG = {
+    "prompt": "hi",
+    "max_tokens": 16,
+    "models": [{"provider": "gemini", "model": "gemini-4-argon"}],
+}
+
+
+def _plan_on(config, day):
+    return cli.dry_run_plan(dict(config), None, today=day)
+
+
+def _standing_for(config, created=_CREATED):
+    from llm_preflight.approval import create_standing_approval
+
+    fingerprints = {
+        "contract_sha256": "c" * 64,
+        "routes_sha256": "r" * 64,
+        "selection_sha256": "s" * 64,
+    }
+    receipt = create_standing_approval(
+        _plan_on(config, created.date()),
+        fingerprints,
+        period_ceiling_usd=1.0,
+        period_max_requests=100,
+        note="Reviewed.",
+        expires_at="2027-06-01T00:00:00+00:00",
+        now=created,
+    )
+    return receipt, fingerprints
+
+
+def _verify_on(receipt, fingerprints, config, plan_day, now):
+    from llm_preflight.approval import verify_standing_approval
+
+    plan = _plan_on(config, plan_day)
+    return verify_standing_approval(receipt, plan, fingerprints, now=now)
+
+
+def test_dry_run_plan_today_drives_pricing_status():
+    from datetime import date
+
+    before = _plan_on(_STALE_CONFIG, date(2026, 11, 30))
+    after = _plan_on(_STALE_CONFIG, date(2027, 3, 1))
+
+    assert before["pricing_coverage"]["models"][0]["status"] == "priced"
+    assert after["pricing_coverage"]["models"][0]["status"] == "stale"
+    assert before["pricing_warnings"] != after["pricing_warnings"]
+
+
+def test_standing_approval_survives_stale_snapshot_and_retirement_date():
+    from llm_preflight.approval import standing_approval_plan_date
+
+    for config in (_STALE_CONFIG, _RETIRING_CONFIG):
+        receipt, fingerprints = _standing_for(config)
+        plan_date = standing_approval_plan_date(receipt)
+        for later in (
+            datetime(2026, 12, 31, tzinfo=timezone.utc),
+            datetime(2027, 3, 1, tzinfo=timezone.utc),
+        ):
+            kept = _verify_on(receipt, fingerprints, config, plan_date, later)
+            assert kept["state"] == "recorded"
+            drifted = _verify_on(receipt, fingerprints, config, later.date(), later)
+            assert drifted["state"] == "mismatch"
+
+
+def test_standing_approval_void_on_scheduled_price_change(monkeypatch):
+    from datetime import date
+
+    from llm_preflight import pricing
+
+    key = ("gemini", "gemini-4-argon")
+    pending = {key: (date(2099, 1, 1), 99.0, 99.0, 9.0)}
+    in_force = {key: (date(2000, 1, 1), 99.0, 99.0, 9.0)}
+    monkeypatch.setattr(pricing, "PUBLIC_PRICING_CHANGES", pending)
+    receipt, fingerprints = _standing_for(_PRICE_CHANGE_CONFIG)
+    monkeypatch.setattr(pricing, "PUBLIC_PRICING_CHANGES", in_force)
+
+    result = _verify_on(
+        receipt, fingerprints, _PRICE_CHANGE_CONFIG, _CREATED.date(), _CREATED
+    )
+
+    assert result["state"] == "mismatch"
+    assert "plan_sha256" in result["reason"]
+    assert "maximum_estimated_cost_usd_per_run" in result["reason"]
+
+
+def test_canary_approve_plan_and_receipt_share_one_clock(monkeypatch, tmp_path):
+    from datetime import date
+
+    class Late(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2026, 11, 30, 23, 59, 59, tzinfo=tz)
+
+    seen = []
+    real = cli.dry_run_plan
+
+    def spy(config, selector, today=None, **kwargs):
+        seen.append(today)
+        return real(config, selector, today=today, **kwargs)
+
+    monkeypatch.setattr(cli, "datetime", Late)
+    monkeypatch.setattr(cli, "dry_run_plan", spy)
+    approval = tmp_path / "a.json"
+
+    _canary_approve(monkeypatch, _canary_config(tmp_path), approval)
+
+    created = json.loads(approval.read_text())["created_at"]
+    assert seen == [date(2026, 11, 30)]
+    assert created.startswith("2026-11-30T23:59:59")
+
+
+def test_canary_approve_tests_spellings_give_the_runs_selection_digest(
+    monkeypatch, tmp_path, capsys
+):
+    config = _canary_config(tmp_path)
+    config.write_text(
+        config.read_text().replace('"max_requests":12', '"max_requests":100')
+    )
+    digests = set()
+    for index, spelling in enumerate(
+        (
+            "quick-migration-check,exact-routing-check",
+            "exact-routing-check,quick-migration-check",
+        )
+    ):
+        approval = tmp_path / f"a{index}.json"
+        _canary_approve(monkeypatch, config, approval, "--tests", spelling)
+        digests.add(json.loads(approval.read_text())["selection_sha256"])
+    assert len(digests) == 1
+
+    out = tmp_path / "results"
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "llm-preflight",
+            str(config),
+            "--tests",
+            "quick-migration-check,exact-routing-check",
+            "--no-env-file",
+            "--output-dir",
+            str(out),
+        ],
+    )
+    with pytest.raises(SystemExit):
+        cli.main()
+    recorded = {
+        json.loads(f.read_text())["selection_sha256"] for f in out.glob("*.json")
+    }
+    assert recorded == digests
+
+
+def test_canary_approve_names_its_replace_flag(monkeypatch, tmp_path, capsys):
+    config = _canary_config(tmp_path)
+    approval = tmp_path / "a.json"
+    _canary_approve(monkeypatch, config, approval)
+    with pytest.raises(SystemExit):
+        _canary_approve(monkeypatch, config, approval)
+    err = capsys.readouterr().err
+    assert "use --replace" in err
+    assert "--replace-approval-receipt" not in err
+
+
+def test_canary_approve_oversized_ceiling_exits_2(monkeypatch, tmp_path, capsys):
+    with pytest.raises(SystemExit) as exc:
+        _canary_approve(
+            monkeypatch,
+            _canary_config(tmp_path),
+            tmp_path / "a.json",
+            ceiling="1e30",
+        )
+    assert exc.value.code == 2
+    assert "Traceback" not in capsys.readouterr().err
+    assert not (tmp_path / "a.json").exists()

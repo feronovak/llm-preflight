@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented here.
 
+## Unreleased
+
+### Fixed
+
+- The bundled replacement for five OpenAI models now matches the official deprecations page: `gpt-5-2025-08-07` and `o3-2025-04-16` (retiring 2026-12-11) name `gpt-6.2-sol` (was `gpt-6.1-sol`), and `gpt-5.3-codex`, `gpt-5.1` and `gpt-5.1-2025-11-13` (retiring 2027-04-01) name `gpt-6.2-sol` (was `gpt-6-sol`). The verdict, `migrate`, `next_command` and `retirement-pr` show the new replacement. The five rows were reviewed on 2026-12-02 and become stale on 2027-01-02; verdicts and exit codes are unchanged. See [retirements](docs/guides/retirements.md). Breaking: approval receipts, standing canary approvals and pending `retirement-pr` approval comments recorded before this change verify as `mismatch` (exit 1), because `newest_as_of` in every plan is now 2026-12-02. Record receipts again with `--dry-run --approval-receipt --replace-approval-receipt`, and take a new `plan=<8 hex>` from the next `retirement-pr` run.
+
 ## 2.27.0 - 2026-12-01
 
 ### Added

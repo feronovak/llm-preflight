@@ -2052,8 +2052,11 @@ def test_retirements_guide_dates_match_the_snapshot():
     page = (ROOT / "docs/guides/retirements.md").read_text()
     reviewed = {row["as_of"] for row in PUBLIC_RETIREMENTS.values()}
     stale = {
-        (date.fromisoformat(day) + timedelta(days=DEFAULT_MAX_AGE_DAYS + 1)).isoformat()
-        for day in reviewed
+        (
+            date.fromisoformat(row["as_of"]) + timedelta(days=DEFAULT_MAX_AGE_DAYS + 1)
+        ).isoformat()
+        for row in PUBLIC_RETIREMENTS.values()
+        if row["status"] != "retired"
     }
     day_re = r"\s+\**(\d{4}-\d{2}-\d{2})"
     for phrase, allowed in (

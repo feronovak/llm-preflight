@@ -344,7 +344,7 @@ def test_snapshot_pins_reviewed_rows_for_this_release():
     assert providers == {"anthropic", "foundry", "gemini", "openai"}
     assert sum(1 for p, _ in PUBLIC_RETIREMENTS if p == "anthropic") == 38
     assert sum(1 for p, _ in PUBLIC_RETIREMENTS if p == "openai") == 76
-    assert sum(1 for p, _ in PUBLIC_RETIREMENTS if p == "gemini") == 7
+    assert sum(1 for p, _ in PUBLIC_RETIREMENTS if p == "gemini") == 9
     assert sum(1 for p, _ in PUBLIC_RETIREMENTS if p == "foundry") == 1
 
 
@@ -390,6 +390,44 @@ def test_gemini_3_1_flash_lite_retires_on_2027_05_07():
     after = retirement_verdict("gemini", "gemini-3.1-flash-lite", date(2027, 5, 7))
     assert after["status"] == "retired"
     assert after["decision"] == "fail"
+
+
+def test_gemini_2_5_rows_are_retired_and_name_the_routed_replacement():
+    expected = {
+        "gemini-2.5-pro": "gemini-3.8-flash",
+        "gemini-2.5-flash": "gemini-3.5-flash-lite",
+    }
+    statuses = {"gemini-3.8-flash": "active", "gemini-3.5-flash-lite": "unknown"}
+    for model, replacement in expected.items():
+        assert PUBLIC_RETIREMENTS[("gemini", model)] == {
+            "status": "retired",
+            "retirement_date": "2026-12-01",
+            "replacement": replacement,
+            "as_of": "2026-12-02",
+            "source_url": GEMINI_DEPRECATIONS_URL,
+        }
+        assert model not in GEMINI_MODEL_REDIRECTS
+        verdict = retirement_verdict("gemini", model, date(2026, 12, 2))
+        assert (verdict["status"], verdict["decision"]) == ("retired", "fail")
+        assert verdict["replacement"] == replacement
+        assert replacement in verdict["next_command"]
+        assert verdict["replacement_status"] == statuses[replacement]
+        assert "redirected" not in verdict
+        assert "routes_to" not in verdict
+
+
+def test_gemini_2_5_retired_rows_never_go_stale():
+    for model in ("gemini-2.5-pro", "gemini-2.5-flash"):
+        assert retirement_verdict("gemini", model, date(2027, 6, 1))["status"] == (
+            "retired"
+        )
+
+
+def test_gemini_2_5_lookup_is_case_insensitive_and_exact():
+    day = date(2026, 12, 2)
+    assert retirement_verdict("gemini", "Gemini-2.5-Pro", day)["status"] == "retired"
+    for model in ("gemini-2.5-pro-preview-06-05", "gemini-2.5-flash-lite"):
+        assert retirement_verdict("gemini", model, day)["status"] == "unknown"
 
 
 def test_gemini_alias_rows_are_active_and_carry_their_route():

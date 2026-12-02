@@ -216,7 +216,7 @@ def test_gemini_3_1_pricing_has_cache_and_long_context_tiers():
     [
         ("gpt-5.6-luna", 0.02, 0.04, 0.4, 1.8),
         ("gpt-5.6-terra", 0.2, 0.4, 4.0, 18.0),
-        ("gpt-5.6-sol", 0.4, 0.8, 8.0, 30.0),
+        ("gpt-5.6-sol", 0.5, 1.0, 10.0, 45.0),
     ],
 )
 def test_gpt_5_6_pricing_has_cache_and_long_context_tiers(
@@ -439,7 +439,7 @@ def test_gemini_3_1_flash_lite_official_snapshot_pricing():
     [
         ("gpt-5.6-luna", 0.2, 1.2),
         ("gpt-5.6-terra", 2.0, 12.0),
-        ("gpt-5.6-sol", 4.0, 20.0),
+        ("gpt-5.6-sol", 5.0, 30.0),
     ],
 )
 def test_gpt_5_6_official_snapshot_pricing(model_id, input_price, output_price):
@@ -833,8 +833,8 @@ def test_public_pricing_snapshot_is_reviewed_for_this_release():
         ("mistral", "mistral-large-4"): (0.7, 2.1, "2026-11-21"),
         ("mistral", "mistral-large-4-0"): (0.7, 2.1, "2026-11-21"),
         ("openai", "gpt-5.6-luna"): (0.2, 1.2, "2026-11-21"),
-        ("openai", "gpt-5.6-terra"): (2.0, 12.0, "2026-11-21"),
-        ("openai", "gpt-5.6-sol"): (4.0, 20.0, "2026-11-04"),
+        ("openai", "gpt-5.6-terra"): (2.0, 12.0, "2026-12-02"),
+        ("openai", "gpt-5.6-sol"): (5.0, 30.0, "2026-12-02"),
         ("openai", "gpt-5.5"): (5.0, 30.0, "2026-11-21"),
         ("openai", "gpt-5.4-mini"): (0.75, 4.5, "2026-11-21"),
         ("openai", "gpt-5.4-nano"): (0.2, 1.25, "2026-11-21"),
@@ -926,18 +926,51 @@ def test_approved_smoke_cohort_has_complete_current_pricing(snapshot_review_day)
     assert report["enforcement_ok"] is True
 
 
-def test_gpt_5_6_sol_is_not_redated_past_its_promotion_end():
+def test_gpt_5_6_sol_bundles_post_promotion_rates():
+    model = apply_public_pricing({"provider": "openai", "model": "gpt-5.6-sol"})
+    assert model["input_cost_per_million"] == 5.0
+    assert model["output_cost_per_million"] == 30.0
+    assert model["cached_input_cost_per_million"] == 0.5
+    assert model["cache_write_input_cost_per_million"] == 6.25
+    short, long = model["pricing_tiers"]
+    assert short == {
+        "up_to_input_tokens": 272_000,
+        "input_cost_per_million": 5.0,
+        "output_cost_per_million": 30.0,
+        "cached_input_cost_per_million": 0.5,
+        "cache_write_input_cost_per_million": 6.25,
+    }
+    assert long == {
+        "input_cost_per_million": 10.0,
+        "output_cost_per_million": 45.0,
+        "cached_input_cost_per_million": 1.0,
+        "cache_write_input_cost_per_million": 12.5,
+    }
+    assert model["pricing_metadata"]["as_of"] == "2026-12-02"
+    assert model["pricing_metadata"]["source_url"] == (
+        "https://developers.openai.com/api/docs/models/gpt-5.6-sol"
+    )
+
+
+def test_gpt_5_6_terra_rates_confirmed_and_redated():
+    model = apply_public_pricing({"provider": "openai", "model": "gpt-5.6-terra"})
+    assert model["input_cost_per_million"] == 2.0
+    assert model["output_cost_per_million"] == 12.0
+    assert model["pricing_metadata"]["as_of"] == "2026-12-02"
+
+
+def test_gpt_5_6_sol_review_date_goes_stale_after_30_days():
     models = resolve_pricing([{"provider": "openai", "model": "gpt-5.6-sol"}])["models"]
-    assert models[0]["pricing_metadata"]["as_of"] == "2026-11-04"
+    assert models[0]["pricing_metadata"]["as_of"] == "2026-12-02"
 
     last_fresh = pricing_coverage_report(
-        models, today=date(2026, 12, 4), require_current_pricing=True
+        models, today=date(2027, 1, 1), require_current_pricing=True
     )
     assert last_fresh["summary"]["priced"] == 1
     assert last_fresh["enforcement_ok"] is True
 
     expired = pricing_coverage_report(
-        models, today=date(2026, 12, 5), require_current_pricing=True
+        models, today=date(2027, 1, 2), require_current_pricing=True
     )
     assert expired["summary"]["stale"] == 1
     assert expired["models"][0]["status"] == "stale"

@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented here.
 
+## Unreleased
+
+### Fixed
+
+- Bundled `gpt-5.6-sol` prices now match OpenAI's official pages, read on 2026-12-02: up to 272,000 input tokens, input 5.00 (was 4.00), output 30.00 (was 20.00), cache read 0.50 (was 0.40) and cache write 6.25 (was 5.00); above it, input 10.00 (was 8.00), output 45.00 (was 30.00), cache read 1.00 (was 0.80) and cache write 12.50 (was 10.00). `gpt-5.6-terra` was re-read and its rates are unchanged. Both rows are re-dated to 2026-12-02, so they become stale on 2027-01-02, and strict pricing no longer blocks `gpt-5.6-sol` from 2026-12-05. Breaking: `gpt-5.6-sol` cost estimates rise (input by 25%, output by 50%), so a plan with `max_estimated_cost_usd` can now make `--dry-run` exit 2 where it exited 0; and approval receipts for any plan that names `gpt-5.6-sol` or `gpt-5.6-terra` verify as `mismatch` (`--dry-run --verify-approval-receipt` exits 1 where it exited 0) because the pricing review date is part of the plan; record them again with `--dry-run --approval-receipt --replace-approval-receipt`. See [current snapshots](docs/guides/current-snapshots.md).
+
 ## 2.27.0 - 2026-12-01
 
 ### Added

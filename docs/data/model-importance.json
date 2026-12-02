@@ -105,8 +105,8 @@
     {
       "provider": "anthropic",
       "model": "claude-haiku-4-5-20251001",
-      "tier": 3,
-      "reason": "deprecated, retirement 2027-01-22"
+      "tier": 2,
+      "reason": "older Anthropic generation, dated snapshot, still active"
     },
     {
       "provider": "anthropic",

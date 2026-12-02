@@ -1,11 +1,13 @@
 """Nightly source watch: compare public upstream sources with the bundle.
 
 Reads the bundled pricing and retirement data, fetches the official model list
-page of Anthropic, OpenAI, Gemini and xAI, the public OpenRouter model list and
-every official page the bundle cites, and reports what changed: a new model, a
-price signal, a changed page, a page that could not be read. It never edits
-bundled data; OpenRouter is a signal (for the other providers the only one),
-the official page is the source. State is one snapshot file: `--previous` in, `--write` out.
+page of Anthropic, OpenAI, Gemini, xAI, Mistral, DeepSeek, Qwen, Moonshot, Z.ai,
+MiniMax and Cohere, the public OpenRouter model list and every official page the
+bundle cites (plus the deprecation or lifecycle page of each provider that
+publishes one), and reports what changed: a new model, a new OpenRouter author
+the watch does not cover (`new-provider`), a price signal, a changed page, a page
+that could not be read. It never edits bundled data; OpenRouter is a signal, the
+official page is the source. State is one snapshot file: `--previous` in, `--write` out.
 """
 
 from __future__ import annotations
@@ -31,6 +33,7 @@ from llm_preflight.catalog import _normalized_model_id
 from llm_preflight.pricing import PUBLIC_PRICING, PUBLIC_PRICING_SOURCES
 from llm_preflight.retirements import (
     ANTHROPIC_DEPRECATIONS_URL,
+    FOUNDRY_RETIREMENTS_URL,
     GEMINI_DEPRECATIONS_URL,
     OPENAI_DEPRECATIONS_URL,
     PUBLIC_RETIREMENTS,
@@ -41,7 +44,19 @@ DEPRECATION_URLS = {
     "ANTHROPIC_DEPRECATIONS_URL": ANTHROPIC_DEPRECATIONS_URL,
     "OPENAI_DEPRECATIONS_URL": OPENAI_DEPRECATIONS_URL,
     "GEMINI_DEPRECATIONS_URL": GEMINI_DEPRECATIONS_URL,
+    "FOUNDRY_RETIREMENTS_URL": FOUNDRY_RETIREMENTS_URL,
+    "MISTRAL_LIFECYCLE_URL": "https://docs.mistral.ai/inference/model-lifecycle",
+    "XAI_RELEASE_NOTES_URL": "https://docs.x.ai/developers/release-notes",
+    "DEEPSEEK_UPDATES_URL": "https://api-docs.deepseek.com/updates",
+    "QWEN_DEPRECATIONS_URL": "https://www.alibabacloud.com/help/en/model-studio/model-depreciation",
+    "MOONSHOT_MODELS_URL": "https://platform.kimi.ai/docs/models",  # lists #deprecated-models
+    "MINIMAX_RELEASE_NOTES_URL": "https://platform.minimax.io/docs/release-notes/models",
+    "COHERE_DEPRECATIONS_URL": "https://docs.cohere.com/docs/deprecations",
+    "BEDROCK_LIFECYCLE_URL": "https://docs.aws.amazon.com/bedrock/latest/userguide/model-lifecycle.html",
 }
+# Z.ai (checked 2026-12-02): no deprecation or lifecycle page; docs.z.ai
+# release notes name no retirement. Its sunsets reach the watch through the model
+# page and OpenRouter only. Look again when it publishes one.
 # Official model list page per provider, read without a key. A page that lists
 # no ID of the provider's family has been reshaped or blocked.
 MODEL_PAGES = {
@@ -49,13 +64,31 @@ MODEL_PAGES = {
     "openai": "https://developers.openai.com/api/docs/models",
     "gemini": "https://aistudio.google.com/docs/models",
     "xai": "https://docs.x.ai/developers/models",
+    "mistral": "https://docs.mistral.ai/models",
+    "deepseek": "https://api-docs.deepseek.com/quick_start/pricing",
+    "qwen": "https://www.alibabacloud.com/help/en/model-studio/models",
+    "moonshot": "https://platform.kimi.ai/docs/models",
+    "zai": "https://docs.z.ai/guides/overview/overview",
+    "minimax": "https://platform.minimax.io/docs/guides/models-intro",
+    "cohere": "https://docs.cohere.com/docs/models",
 }
 MODEL_ID_PREFIXES = {
     "anthropic": "claude-",
     "openai": r"(?:gpt-|o\d)",
     "gemini": "gemini-",
     "xai": "grok-",
+    "mistral": r"(?:mistral|ministral|codestral|magistral|devstral|pixtral|voxtral)-",
+    "deepseek": "deepseek-",
+    "qwen": "qwen",
+    "moonshot": "kimi-",
+    "zai": "glm-",
+    "minimax": "(?i:minimax)-",
+    "cohere": "command-",
 }
+# Where a provider's page puts an ID besides a cell, bold text or `/models/` link.
+MODEL_ID_ANCHORS = {"zai": r"/v?llm/"}
+# Pages whose model IDs are the text of links to API guides: those links are kept.
+MODEL_ID_IN_LINKS = frozenset({"qwen", "minimax"})
 OPENROUTER_SOURCE = "openrouter"
 SNAPSHOT_VERSION = 1
 TIMEOUT_SECONDS = 20
@@ -73,6 +106,8 @@ OPENROUTER_AUTHORS = {
     "mistral": "mistralai",
     "zai": "z-ai",
 }
+# Authors that are not labs: OpenRouter's own routers.
+OPENROUTER_ROUTER_AUTHORS = frozenset({"openrouter"})
 # Price signals reviewed against the official page and closed as no change:
 # (provider, model) -> (bundled in/out, OpenRouter in/out, checked date). Only an
 # exact match on both pairs is listed as acknowledged; any price move fires again.
@@ -359,11 +394,13 @@ def model_ids(provider: str, body: str) -> set[str]:
     """Model IDs a provider's page names: a table cell, bold code, a model link
     slug or a JSON `name`. Prose, aliases and asset file names are not read."""
     prefix = MODEL_ID_PREFIXES[provider]
+    anchors = "|".join(("", *filter(None, [MODEL_ID_ANCHORS.get(provider)])))
     pattern = (
-        rf"""(?:>|\*\*|/models/|"name":")\s*"""
-        rf"""({prefix}[a-z0-9.-]*?)\s*(?=[<*"?#)])"""
+        rf"""(?:>|\*\*|/models/|"name":"{anchors})\s*"""
+        rf"""({prefix}[A-Za-z0-9.-]*?)\s*(?=[<*"?#)])"""
     )
-    body = _OTHER_LINK.sub("", body)
+    if provider not in MODEL_ID_IN_LINKS:
+        body = _OTHER_LINK.sub("", body)
     return {i for i in re.findall(pattern, body) if not _ASSET.search(i)}
 
 
@@ -402,12 +439,47 @@ def _per_million(value: Any) -> float | None:
     return round(price, 6) if price >= 0 else None
 
 
+def _is_text_model(item: dict[str, Any]) -> bool:
+    """True when OpenRouter declares text among the model's outputs."""
+    architecture = item.get("architecture")
+    outputs = (
+        architecture.get("output_modalities")
+        if isinstance(architecture, dict)
+        else None
+    )
+    return isinstance(outputs, list) and "text" in outputs
+
+
+def _new_provider_findings(items: list[Any], covered: set[str]) -> list[dict[str, Any]]:
+    """One `new-provider` finding per OpenRouter author the watch does not cover,
+    with the author's text models. The author is a signal; the official pages of
+    the provider are the source of any row."""
+    models: dict[str, list[str]] = {}
+    for item in items:
+        model_id = item.get("id") if isinstance(item, dict) else None
+        if not isinstance(model_id, str) or "/" not in model_id or ":" in model_id:
+            continue
+        author, name = model_id.split("/", 1)
+        if author in covered or author in OPENROUTER_ROUTER_AUTHORS or not name:
+            continue
+        if author.startswith("~"):  # an alias of a vendor's model, not a lab
+            continue
+        if _is_text_model(item):
+            models.setdefault(author, []).append(name)
+    return [
+        {"key": f"new-provider:{author}", "type": "new-provider", "author": author,
+         "models": sorted(set(names)), "source": OPENROUTER_SOURCE}
+        for author, names in sorted(models.items())
+    ]  # fmt: skip
+
+
 def openrouter_findings(
     payload: Any,
     listed: dict[str, set[str]] | None = None,
     acknowledged: list[dict[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
-    """`new-model` and `price-signal` findings for covered providers only.
+    """`new-model` and `price-signal` findings for covered providers, and a
+    `new-provider` finding for each other OpenRouter author with a text model.
 
     A model an official page lists is that page's finding, not this one's. A new
     model of a provider whose official page was read is marked `openrouter_only`.
@@ -418,8 +490,9 @@ def openrouter_findings(
     bundled: dict[tuple[str, str], tuple[str, tuple[float, float, str]]] = {}
     for (provider, model), row in PUBLIC_PRICING.items():
         bundled[(provider, _comparable_id(model))] = (model, row)
-    authors = {OPENROUTER_AUTHORS.get(p, p): p for p, _ in PUBLIC_PRICING}
-    findings = []
+    providers = {p for p, _ in PUBLIC_PRICING} | set(MODEL_PAGES)
+    authors = {OPENROUTER_AUTHORS.get(p, p): p for p in providers}
+    findings = _new_provider_findings(items, set(authors))
     for item in items:
         model_id = item.get("id") if isinstance(item, dict) else None
         if not isinstance(model_id, str) or "/" not in model_id or ":" in model_id:
@@ -652,6 +725,7 @@ def render_text(
         f"{item['type']}: {item['key']}"
         + (f" (source: {item['source']})" if item.get("source") else "")
         + (" (OpenRouter-only)" if item.get("openrouter_only") else "")
+        + (f" models: {', '.join(item['models'])}" if item.get("models") else "")
         for item in findings
     ] or ["source watch: no findings"]
     for item in ignored or []:

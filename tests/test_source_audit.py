@@ -52,6 +52,7 @@ def test_source_audit_reports_literal_model_ids_without_network(tmp_path):
         "foundry",
         "gemini",
         "minimax",
+        "mistral",
         "openai",
     ]
     assert any("not a verdict" in note for note in report["notes"])
@@ -773,3 +774,21 @@ def test_source_audit_reports_minimax_m2_5_as_retired():
     assert reference["provider"] == "minimax"
     assert reference["retirement"]["status"] == "retired"
     assert report["decision"] == "fail"
+
+
+def test_source_audit_reports_dated_mistral_large_as_retired():
+    report = audit_source_text(
+        Path("app.py"), 'model = "mistral-large-2411"\n', today=date(2026, 12, 2)
+    )
+
+    reference = report["references"][0]
+    assert reference["provider"] == "mistral"
+    assert reference["retirement"]["status"] == "retired"
+
+
+def test_source_audit_does_not_read_codestral_ids():
+    report = audit_source_text(
+        Path("app.py"), 'model = "codestral-2508"\n', today=date(2026, 12, 2)
+    )
+
+    assert report["references"] == []

@@ -510,7 +510,7 @@ def test_current_release_refreshes_every_reviewed_snapshot_row():
         "minimax-m2.5-highspeed",
         "minimax-m2.7",
         "minimax-m2.7-highspeed",
-    }
+    } | {model for provider, model in PUBLIC_RETIREMENTS if provider == "mistral"}
 
 
 def test_openai_image_models_have_no_retirement_rows():

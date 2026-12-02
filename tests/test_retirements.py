@@ -4,12 +4,14 @@ from datetime import date, datetime, timedelta, timezone
 import pytest
 
 from llm_preflight import retirements
+from llm_preflight.pricing import PUBLIC_PRICING
 from llm_preflight.retirements import (
     ANTHROPIC_DEPRECATIONS_URL,
     FOUNDRY_RETIREMENTS_URL,
     GEMINI_DEPRECATIONS_URL,
     GEMINI_MODEL_REDIRECTS,
     MINIMAX_MODELS_URL,
+    MISTRAL_MODELS_URL,
     OPENAI_DEPRECATIONS_URL,
     PUBLIC_RETIREMENTS,
     RETIREMENT_PROVIDERS,
@@ -109,7 +111,9 @@ def test_unknown_model_is_not_a_verdict(table):
     verdict = retirement_verdict("openai", "gpt-nothing", TODAY)
     assert verdict["status"] == "unknown"
     assert verdict["decision"] == "none"
-    assert "anthropic, foundry, gemini, minimax, openai" in verdict["next_step"]
+    assert (
+        "anthropic, foundry, gemini, minimax, mistral, openai" in verdict["next_step"]
+    )
     assert "next_command" not in verdict
 
 
@@ -248,9 +252,10 @@ def test_every_snapshot_row_is_well_formed():
 
     for (provider, model), row in PUBLIC_RETIREMENTS.items():
         assert provider in RETIREMENT_PROVIDERS, model
-        # The source scanner has no Foundry model prefix yet, so Foundry rows
-        # are checked for their own source only.
-        if provider != "foundry":
+        # The source scanner has no Foundry model prefix and reads Mistral IDs
+        # only as mistral-large-*, so those rows are checked for their own
+        # source only.
+        if provider not in {"foundry", "mistral"}:
             assert _provider_for(model) == provider, model
             assert _MODEL_PREFIX.match(model), model
         assert row["status"] in {"active", "deprecated", "retired"}, model
@@ -266,6 +271,7 @@ def test_every_snapshot_row_is_well_formed():
                 },
                 "foundry": {FOUNDRY_RETIREMENTS_URL},
                 "minimax": {MINIMAX_MODELS_URL},
+                "mistral": {MISTRAL_MODELS_URL},
             }[provider]
         ), model
         assert set(row) <= {
@@ -282,7 +288,9 @@ def test_every_snapshot_row_is_well_formed():
         if "retirement_date" in row:
             date.fromisoformat(row["retirement_date"])
             assert row["status"] != "active", model
-        if "replacement" in row and provider != "foundry":
+        if "replacement" in row and provider == "mistral":
+            assert ("mistral", row["replacement"]) in PUBLIC_PRICING, model
+        if "replacement" in row and provider not in {"foundry", "mistral"}:
             replacement = row["replacement"]
             assert _MODEL_PREFIX.match(replacement), model
             assert _provider_for(replacement) == provider, model
@@ -350,12 +358,20 @@ def test_snapshot_pins_reviewed_rows_for_this_release():
         "source_url": GEMINI_DEPRECATIONS_URL,
     }
     providers = {provider for provider, _ in PUBLIC_RETIREMENTS}
-    assert providers == {"anthropic", "foundry", "gemini", "minimax", "openai"}
+    assert providers == {
+        "anthropic",
+        "foundry",
+        "gemini",
+        "minimax",
+        "mistral",
+        "openai",
+    }
     assert sum(1 for p, _ in PUBLIC_RETIREMENTS if p == "anthropic") == 38
     assert sum(1 for p, _ in PUBLIC_RETIREMENTS if p == "openai") == 76
     assert sum(1 for p, _ in PUBLIC_RETIREMENTS if p == "gemini") == 9
     assert sum(1 for p, _ in PUBLIC_RETIREMENTS if p == "foundry") == 1
     assert sum(1 for p, _ in PUBLIC_RETIREMENTS if p == "minimax") == 4
+    assert sum(1 for p, _ in PUBLIC_RETIREMENTS if p == "mistral") == 42
 
 
 @pytest.mark.parametrize("model", ["claude-fable-5-2", "claude-mythos-5-2"])
@@ -458,6 +474,7 @@ def test_snapshot_summary_reports_coverage_and_dates():
         "foundry",
         "gemini",
         "minimax",
+        "mistral",
         "openai",
     ]
     assert summary["rows"] == len(PUBLIC_RETIREMENTS)
@@ -572,6 +589,7 @@ def test_retirement_report_summarises_a_model_list(table):
         "foundry",
         "gemini",
         "minimax",
+        "mistral",
         "openai",
     ]
 
@@ -892,3 +910,47 @@ def test_minimax_m3_has_no_retirement_row():
     verdict = retirement_verdict("minimax", "MiniMax-M3", date(2026, 12, 2))
 
     assert verdict["status"] == "unknown"
+
+
+def test_mistral_snapshot_pins_reviewed_rows():
+    today = date(2026, 12, 2)
+
+    large = retirement_verdict("mistral", "mistral-large-2512", today)
+    assert large["status"] == "retiring"
+    assert large["retirement_date"] == "2027-04-30"
+    assert large["replacement"] == "mistral-large-4-0"
+    assert large["source_url"] == MISTRAL_MODELS_URL
+
+    old_large = retirement_verdict("mistral", "mistral-large-2411", today)
+    assert old_large["status"] == "retired"
+    assert old_large["decision"] == "fail"
+    assert "replacement" not in old_large
+
+    codestral = retirement_verdict("mistral", "codestral-2508", today)
+    assert codestral["status"] == "retiring"
+    assert codestral["retirement_date"] == "2026-12-31"
+    assert "replacement" not in codestral
+
+    small = retirement_verdict("mistral", "mistral-small-2506", today)
+    assert small["status"] == "retired"
+    assert small["replacement"] == "mistral-small-4-0-26-03"
+    assert small["replacement_status"] == "unknown"
+
+
+def test_mistral_latest_aliases_have_no_row():
+    assert not [
+        model
+        for provider, model in PUBLIC_RETIREMENTS
+        if provider == "mistral" and model.endswith("-latest")
+    ]
+    verdict = retirement_verdict("mistral", "devstral-latest", date(2026, 12, 2))
+    assert verdict["status"] == "unknown"
+
+
+def test_mistral_current_models_have_no_retirement_row():
+    for model in (
+        "mistral-large-4-0",
+        "mistral-small-4-0-26-03",
+        "ministral-3-8b-25-12",
+    ):
+        assert ("mistral", model) not in PUBLIC_RETIREMENTS

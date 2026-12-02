@@ -57,7 +57,7 @@ fingerprint expires the prior probe result.
 OpenRouter pricing comes from its live catalog and is labelled `openrouter
 routed` with authoritative confidence: it applies when the benchmark is routed
 through OpenRouter. Selected direct OpenAI, Gemini, Anthropic, xAI, DeepSeek,
-Qwen, and TypeSafe prices are maintained as timestamped `official snapshot`
+Qwen, Meta (Muse) and TypeSafe prices are maintained as timestamped `official snapshot`
 records. The IDs and headline rates in this package are listed in
 [current snapshots](current-snapshots.md). DeepSeek snapshots use peak
 rates (input, cache hit, output); off-peak is half. Gemini 4 Argon and Gemini 3.6/3.8 Flash

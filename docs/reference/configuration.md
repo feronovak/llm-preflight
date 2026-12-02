@@ -28,6 +28,7 @@ with the exact reviewed ID your application uses:
 | `moonshot` | `MOONSHOT_API_KEY` |
 | `minimax` | `MINIMAX_API_KEY` |
 | `mistral` | `MISTRAL_API_KEY` |
+| `meta` | `MODEL_API_KEY` |
 | `cohere` | `COHERE_API_KEY` |
 | `foundry` | `FOUNDRY_API_KEY` |
 | `typesafe` | `TYPESAFE_API_KEY` |

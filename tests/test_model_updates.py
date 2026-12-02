@@ -431,7 +431,16 @@ def test_current_release_refreshes_every_reviewed_snapshot_row():
     }
     # The post-promotion gpt-5.6 Sol rates and the unchanged Terra rates were
     # read from the official pages on 2026-12-02.
-    assert priced_on("2026-12-02") == {"gpt-5.6-sol", "gpt-5.6-terra"}
+    # Meta's pricing page was read on the same day for the five Muse rows.
+    assert priced_on("2026-12-02") == {
+        "gpt-5.6-sol",
+        "gpt-5.6-terra",
+        "muse-wonder-1.0",
+        "muse-spark-1.3",
+        "muse-spark-1.2",
+        "muse-spark-1.1",
+        "muse-ember-1.0",
+    }
     # Moonshot's page renders no prices, so the two Kimi rows keep their date.
     assert priced_on("2026-11-18") == {"kimi-k3.1-pro", "kimi-k3.1-pro-highspeed"}
     assert priced_on("2026-11-23") == {"claude-haiku-4-5-20251001", "claude-opus-4-8"}

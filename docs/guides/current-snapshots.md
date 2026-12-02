@@ -8,7 +8,7 @@ are described in [native provider checks](native-providers.md).
 
 Package version: **2.27.2**. The table records this version's reviewed
 public-route rates, not account access or model quality.
-The `gpt-5.6-sol` and `gpt-5.6-terra` rows were reviewed on 2026-12-02 and
+The `gpt-5.6-sol`, `gpt-5.6-terra` and five `meta` Muse rows were reviewed on 2026-12-02 and
 become stale on 2027-01-02. The official pages now list Sol at 5.00 input and
 30.00 output per million tokens; Terra's rates are unchanged. The `kimi-k3.1-pro` and `kimi-k3.1-pro-highspeed` rows were reviewed
 on 2026-11-18 and become stale on 2026-12-19: Moonshot's pricing page rendered
@@ -43,6 +43,7 @@ coverage; this pricing table does not establish access or model quality.
 | `moonshot` | `MOONSHOT_API_KEY` | Kimi native text chat |
 | `minimax` | `MINIMAX_API_KEY` | MiniMax native text chat |
 | `mistral` | `MISTRAL_API_KEY` | Mistral native text chat |
+| `meta` | `MODEL_API_KEY` | Meta Model API (Muse) native text chat; fixed `https://api.meta.ai/v1` |
 | `cohere` | `COHERE_API_KEY` | Cohere native v2 text Chat |
 | `foundry` | `FOUNDRY_API_KEY` | Microsoft Foundry v1 text chat; your resource `base_url`; a retirement row for `MAI-Thinking-1`, no bundled price |
 | `openrouter` | `OPENROUTER_API_KEY` | Routed catalog; live prices when present |
@@ -51,7 +52,7 @@ coverage; this pricing table does not establish access or model quality.
 | `mock` | — | Local fixtures; no provider call |
 
 `catalog init` can include `openai`, `anthropic`, `gemini`, `xai`, `openrouter`,
-`deepseek`, `qwen`, `typesafe`, `moonshot`, `minimax`, `mistral`, and `cohere`.
+`deepseek`, `qwen`, `typesafe`, `moonshot`, `minimax`, `mistral`, `meta`, and `cohere`.
 Z.ai supports configured native models; no documented metadata discovery
 endpoint is integrated. `foundry` has no default URL and no discovery; `catalog init` refuses it.
 
@@ -143,9 +144,23 @@ Responses API, so a run needs `adapter: openai_responses`.
 | `minimax` | `MiniMax-M3` | 0.30 | 1.20 | 2026-11-21 |
 | `mistral` | `mistral-large-4` | 0.70 | 2.10 | 2026-11-21 |
 | `mistral` | `mistral-large-4-0` | 0.70 | 2.10 | 2026-11-21 |
+| `meta` | `muse-wonder-1.0` | 4.00 | 20.00 | 2026-12-02 |
+| `meta` | `muse-spark-1.3` | 1.25 | 4.25 | 2026-12-02 |
+| `meta` | `muse-spark-1.2` | 1.25 | 4.25 | 2026-12-02 |
+| `meta` | `muse-spark-1.1` | 1.25 | 4.25 | 2026-12-02 |
+| `meta` | `muse-ember-1.0` | 0.10 | 0.50 | 2026-12-02 |
 | `typesafe` | `jev-latest` | 0.042 | 0.00 | 2026-11-21 |
 | `typesafe` | `jev-1.13.0` | 0.042 | 0.00 | 2026-11-21 |
 | `typesafe` | `jev-1.14.0` | 0.042 | 0.00 | 2026-11-21 |
+
+Meta rows are the standard Model API rates from Meta's
+[pricing page](https://dev.meta.ai/docs/pricing-rate-limits), read on
+2026-12-02, and apply only on `https://api.meta.ai/v1`. Muse Ember's input,
+cache and output rates triple above 200,000 input tokens, for the whole request.
+Cache reads are priced and cache writes stay unknown. The Contributor IDs
+(`muse-spark-1.3-contributor`, `muse-spark-1.2-contributor`) have no row, so
+their price is unknown. Meta publishes no retirement dates, so there are no
+`meta` retirement rows.
 
 DeepSeek rows use peak rates (input, cache hit, output); off-peak is half. Qwen rows use USD list rates; the
 Qwen 3.7 Plus source currently shows a temporary 20% discount, so this snapshot

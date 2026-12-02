@@ -34,7 +34,7 @@ A `scaffolded` document is a skeleton the tool wrote; it asserts nothing.
 | [`docs/getting-started/project-integration.md`](getting-started/project-integration.md) | Set up a real project | stamped | 2026-11-11 | v2.24.2 |
 | [`docs/getting-started/safe-demo.md`](getting-started/safe-demo.md) | Getting started | stamped | 2026-11-11 | v2.24.2 |
 | [`docs/guides/canary.md`](guides/canary.md) | Scheduled canary: catch silent provider changes | stamped | 2026-12-01 | v2.27.0 |
-| [`docs/guides/current-snapshots.md`](guides/current-snapshots.md) | Official pricing snapshots and native routes | stamped | 2026-12-02 | v2.27.1 |
+| [`docs/guides/current-snapshots.md`](guides/current-snapshots.md) | Official pricing snapshots and native routes | stamped | 2026-12-02 | v2.27.2 |
 | [`docs/guides/draft-contract.md`](guides/draft-contract.md) | Draft an output contract from your own Python models | stamped | 2026-11-30 | v2.26.0 |
 | [`docs/guides/interactive-runs.md`](guides/interactive-runs.md) | Interactive benchmark mode | stamped | 2026-11-10 | v2.24.0 |
 | [`docs/guides/model-catalog.md`](guides/model-catalog.md) | Model catalogue: discover, test, and keep models | stamped | 2026-11-11 | v2.24.2 |
@@ -47,7 +47,7 @@ A `scaffolded` document is a skeleton the tool wrote; it asserts nothing.
 | [`docs/guides/proof-of-preflight.md`](guides/proof-of-preflight.md) | Proof of preflight: the record and the merge gate | stamped | 2026-11-11 | v2.24.2 |
 | [`docs/guides/reports.md`](guides/reports.md) | Reviewable reports | stamped | 2026-11-11 | v2.24.2 |
 | [`docs/guides/retirement-fix-pr.md`](guides/retirement-fix-pr.md) | Retirement fix pull request | stamped | 2026-11-30 | v2.26.0 |
-| [`docs/guides/retirements.md`](guides/retirements.md) | Model retirements: the bundled snapshot and its verdict | stamped | 2026-12-02 | v2.27.1 |
+| [`docs/guides/retirements.md`](guides/retirements.md) | Model retirements: the bundled snapshot and its verdict | stamped | 2026-12-02 | v2.27.2 |
 | [`docs/guides/vision-inputs.md`](guides/vision-inputs.md) | Image-to-text contract inputs | stamped | 2026-11-11 | v2.24.2 |
 | [`docs/index.md`](index.md) | LLM Preflight documentation | stamped | 2026-11-11 | v2.24.2 |
 | [`docs/operations/troubleshooting.md`](operations/troubleshooting.md) | Troubleshooting | unstamped | — | — |

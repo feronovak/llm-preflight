@@ -16,7 +16,7 @@
       "properties": {"order_number": {"type": "string"}}
     }
   },
-  "models": [{"provider": "gemini", "model": "gemini-2.5-flash"}],
+  "models": [{"provider": "gemini", "model": "gemini-3.5-flash-lite"}],
   "repetitions": 1,
   "warmups": 0,
   "max_requests": 1

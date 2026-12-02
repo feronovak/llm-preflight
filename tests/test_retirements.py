@@ -7,6 +7,8 @@ from llm_preflight import retirements
 from llm_preflight.pricing import PUBLIC_PRICING
 from llm_preflight.retirements import (
     ANTHROPIC_DEPRECATIONS_URL,
+    BEDROCK_ERGO_URL,
+    BEDROCK_LIFECYCLE_URL,
     FOUNDRY_RETIREMENTS_URL,
     GEMINI_DEPRECATIONS_URL,
     GEMINI_MODEL_REDIRECTS,
@@ -119,7 +121,8 @@ def test_unknown_model_is_not_a_verdict(table):
     assert verdict["status"] == "unknown"
     assert verdict["decision"] == "none"
     assert (
-        "anthropic, foundry, gemini, minimax, mistral, openai" in verdict["next_step"]
+        "anthropic, bedrock, foundry, gemini, minimax, mistral, openai"
+        in verdict["next_step"]
     )
     assert "next_command" not in verdict
 
@@ -259,10 +262,10 @@ def test_every_snapshot_row_is_well_formed():
 
     for (provider, model), row in PUBLIC_RETIREMENTS.items():
         assert provider in RETIREMENT_PROVIDERS, model
-        # The source scanner has no Foundry model prefix and reads Mistral IDs
-        # only as mistral-large-*, so those rows are checked for their own
-        # source only.
-        if provider not in {"foundry", "mistral"} and model != "m2-her":
+        # The source scanner has no Foundry or Bedrock model prefix and reads
+        # Mistral IDs only as mistral-large-*, so those rows are checked for
+        # their own source only.
+        if provider not in {"foundry", "bedrock", "mistral"} and model != "m2-her":
             assert _provider_for(model) == provider, model
             assert _MODEL_PREFIX.match(model), model
         assert row["status"] in {"active", "deprecated", "retired"}, model
@@ -276,6 +279,7 @@ def test_every_snapshot_row_is_well_formed():
                     GEMINI_DEPRECATIONS_URL,
                     "https://aistudio.google.com/docs/models/gemini-4-argon",
                 },
+                "bedrock": {BEDROCK_LIFECYCLE_URL, BEDROCK_ERGO_URL},
                 "foundry": {FOUNDRY_RETIREMENTS_URL},
                 "minimax": {MINIMAX_MODELS_URL},
                 "mistral": {MISTRAL_MODELS_URL},
@@ -289,8 +293,13 @@ def test_every_snapshot_row_is_well_formed():
             "source_url",
             "redirected",
             "routes_to",
+            "regions",
         }
-        if row["status"] == "retired" and (provider, model) not in UNDATED_RETIRED:
+        if (
+            row["status"] == "retired"
+            and "regions" not in row
+            and (provider, model) not in UNDATED_RETIRED
+        ):
             assert "retirement_date" in row, model
         if "retirement_date" in row:
             date.fromisoformat(row["retirement_date"])
@@ -367,6 +376,7 @@ def test_snapshot_pins_reviewed_rows_for_this_release():
     providers = {provider for provider, _ in PUBLIC_RETIREMENTS}
     assert providers == {
         "anthropic",
+        "bedrock",
         "foundry",
         "gemini",
         "minimax",
@@ -478,6 +488,7 @@ def test_snapshot_summary_reports_coverage_and_dates():
     summary = snapshot_summary()
     assert summary["providers"] == [
         "anthropic",
+        "bedrock",
         "foundry",
         "gemini",
         "minimax",
@@ -593,6 +604,7 @@ def test_retirement_report_summarises_a_model_list(table):
     ]
     assert report["snapshot"]["providers"] == [
         "anthropic",
+        "bedrock",
         "foundry",
         "gemini",
         "minimax",

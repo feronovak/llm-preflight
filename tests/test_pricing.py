@@ -843,6 +843,14 @@ def test_public_pricing_snapshot_is_reviewed_for_this_release():
         ("minimax", "MiniMax-M3"): (0.3, 1.2, "2026-12-02"),
         ("mistral", "mistral-large-4"): (0.7, 2.1, "2026-11-21"),
         ("mistral", "mistral-large-4-0"): (0.7, 2.1, "2026-11-21"),
+        ("mistral", "mistral-small-4-0-26-03"): (0.15, 0.6, "2026-12-02"),
+        ("mistral", "mistral-small-2603"): (0.15, 0.6, "2026-12-02"),
+        ("mistral", "ministral-3-14b-25-12"): (0.2, 0.2, "2026-12-02"),
+        ("mistral", "ministral-14b-2512"): (0.2, 0.2, "2026-12-02"),
+        ("mistral", "ministral-3-8b-25-12"): (0.15, 0.15, "2026-12-02"),
+        ("mistral", "ministral-8b-2512"): (0.15, 0.15, "2026-12-02"),
+        ("mistral", "ministral-3-3b-25-12"): (0.1, 0.1, "2026-12-02"),
+        ("mistral", "ministral-3b-2512"): (0.1, 0.1, "2026-12-02"),
         ("openai", "gpt-5.6-luna"): (0.2, 1.2, "2026-11-21"),
         ("openai", "gpt-5.6-terra"): (2.0, 12.0, "2026-12-02"),
         ("openai", "gpt-5.6-sol"): (5.0, 30.0, "2026-12-02"),
@@ -1869,3 +1877,30 @@ def test_top_level_cache_rates_match_the_first_pricing_tier():
             assert detail.get(field) == tiers[0].get(field), (key, field)
         checked += 1
     assert checked
+
+
+@pytest.mark.parametrize(
+    "model_id,page,input_rate,output_rate",
+    [
+        ("mistral-small-4-0-26-03", "mistral-small-4-0-26-03", 0.15, 0.6),
+        ("mistral-small-2603", "mistral-small-4-0-26-03", 0.15, 0.6),
+        ("ministral-3-14b-25-12", "ministral-3-14b-25-12", 0.2, 0.2),
+        ("ministral-14b-2512", "ministral-3-14b-25-12", 0.2, 0.2),
+        ("ministral-3-8b-25-12", "ministral-3-8b-25-12", 0.15, 0.15),
+        ("ministral-8b-2512", "ministral-3-8b-25-12", 0.15, 0.15),
+        ("ministral-3-3b-25-12", "ministral-3-3b-25-12", 0.1, 0.1),
+        ("ministral-3b-2512", "ministral-3-3b-25-12", 0.1, 0.1),
+    ],
+)
+def test_mistral_price_rows_carry_their_printed_source(
+    model_id, page, input_rate, output_rate
+):
+    model = apply_public_pricing({"provider": "mistral", "model": model_id})
+
+    assert model["input_cost_per_million"] == input_rate
+    assert model["output_cost_per_million"] == output_rate
+    assert "cached_input_cost_per_million" not in model
+    assert model["pricing_metadata"]["as_of"] == "2026-12-02"
+    assert model["pricing_metadata"]["source_url"] == (
+        f"https://docs.mistral.ai/models/{page}"
+    )

@@ -16,7 +16,7 @@ no prices on 2026-12-01, so their rates could not be re-read. The
 `claude-haiku-4-5-20251001` and `claude-opus-4-8` rows were reviewed on
 2026-11-23 and become stale on 2026-12-24. The seven `xai` rows (`grok-4.3`,
 the three `grok-4.20-0309` rows, `grok-4.5`, `grok-4.6` and `grok-4.7`) were
-reviewed on 2026-11-27 and become stale on 2026-12-28. The `glm-5.4` row and the
+reviewed on 2026-11-27 and become stale on 2026-12-28. The `glm-5.4` row, the eight `mistral-small` and `ministral` rows and the
 `glm-5.3`, `glm-5.3-flash` and `glm-5.3-flashx`, four `deepseek` and two `minimax`
 rows were reviewed on 2026-12-02 and become stale on 2027-01-02. Every other price row
 was reviewed on 2026-11-21 and becomes stale on 2026-12-22. Explicit owner overrides
@@ -146,6 +146,14 @@ Responses API, so a run needs `adapter: openai_responses`.
 | `minimax` | `MiniMax-M3` | 0.30 | 1.20 | 2026-12-02 |
 | `mistral` | `mistral-large-4` | 0.70 | 2.10 | 2026-11-21 |
 | `mistral` | `mistral-large-4-0` | 0.70 | 2.10 | 2026-11-21 |
+| `mistral` | `mistral-small-4-0-26-03` | 0.15 | 0.60 | 2026-12-02 |
+| `mistral` | `mistral-small-2603` | 0.15 | 0.60 | 2026-12-02 |
+| `mistral` | `ministral-3-14b-25-12` | 0.20 | 0.20 | 2026-12-02 |
+| `mistral` | `ministral-14b-2512` | 0.20 | 0.20 | 2026-12-02 |
+| `mistral` | `ministral-3-8b-25-12` | 0.15 | 0.15 | 2026-12-02 |
+| `mistral` | `ministral-8b-2512` | 0.15 | 0.15 | 2026-12-02 |
+| `mistral` | `ministral-3-3b-25-12` | 0.10 | 0.10 | 2026-12-02 |
+| `mistral` | `ministral-3b-2512` | 0.10 | 0.10 | 2026-12-02 |
 | `typesafe` | `jev-latest` | 0.042 | 0.00 | 2026-11-21 |
 | `typesafe` | `jev-1.13.0` | 0.042 | 0.00 | 2026-11-21 |
 | `typesafe` | `jev-1.14.0` | 0.042 | 0.00 | 2026-11-21 |

@@ -95,6 +95,14 @@ PUBLIC_PRICING: dict[tuple[str, str], tuple[float, float, str]] = {
     ("minimax", "MiniMax-M3"): (0.3, 1.2, "2026-12-02"),
     ("mistral", "mistral-large-4"): (0.7, 2.1, "2026-11-21"),
     ("mistral", "mistral-large-4-0"): (0.7, 2.1, "2026-11-21"),
+    ("mistral", "mistral-small-4-0-26-03"): (0.15, 0.6, "2026-12-02"),
+    ("mistral", "mistral-small-2603"): (0.15, 0.6, "2026-12-02"),
+    ("mistral", "ministral-3-14b-25-12"): (0.2, 0.2, "2026-12-02"),
+    ("mistral", "ministral-14b-2512"): (0.2, 0.2, "2026-12-02"),
+    ("mistral", "ministral-3-8b-25-12"): (0.15, 0.15, "2026-12-02"),
+    ("mistral", "ministral-8b-2512"): (0.15, 0.15, "2026-12-02"),
+    ("mistral", "ministral-3-3b-25-12"): (0.1, 0.1, "2026-12-02"),
+    ("mistral", "ministral-3b-2512"): (0.1, 0.1, "2026-12-02"),
 }
 
 _PROVIDER_PRICING_PAGES = {
@@ -147,6 +155,38 @@ _MODEL_PRICING_PAGES = {
             "gpt-5.6-cyber",
         )
     },
+    (
+        "mistral",
+        "mistral-small-4-0-26-03",
+    ): "https://docs.mistral.ai/models/mistral-small-4-0-26-03",
+    (
+        "mistral",
+        "mistral-small-2603",
+    ): "https://docs.mistral.ai/models/mistral-small-4-0-26-03",
+    (
+        "mistral",
+        "ministral-3-14b-25-12",
+    ): "https://docs.mistral.ai/models/ministral-3-14b-25-12",
+    (
+        "mistral",
+        "ministral-14b-2512",
+    ): "https://docs.mistral.ai/models/ministral-3-14b-25-12",
+    (
+        "mistral",
+        "ministral-3-8b-25-12",
+    ): "https://docs.mistral.ai/models/ministral-3-8b-25-12",
+    (
+        "mistral",
+        "ministral-8b-2512",
+    ): "https://docs.mistral.ai/models/ministral-3-8b-25-12",
+    (
+        "mistral",
+        "ministral-3-3b-25-12",
+    ): "https://docs.mistral.ai/models/ministral-3-3b-25-12",
+    (
+        "mistral",
+        "ministral-3b-2512",
+    ): "https://docs.mistral.ai/models/ministral-3-3b-25-12",
     (
         "qwen",
         "qwen4-max",

@@ -432,7 +432,8 @@ def test_current_release_refreshes_every_reviewed_snapshot_row():
     # The post-promotion gpt-5.6 Sol rates and the unchanged Terra rates were
     # read from the official pages on 2026-12-02.
     # The Z.ai, DeepSeek and MiniMax rows were re-read from their official
-    # pricing pages on the same day.
+    # pricing pages on the same day, and the Mistral Small 4 and Ministral 3 rows
+    # were added from their model pages.
     assert priced_on("2026-12-02") == {
         "gpt-5.6-sol",
         "gpt-5.6-terra",
@@ -446,6 +447,14 @@ def test_current_release_refreshes_every_reviewed_snapshot_row():
         "deepseek-v4-pro",
         "MiniMax-M3",
         "MiniMax-M3.1-Flash",
+        "mistral-small-4-0-26-03",
+        "mistral-small-2603",
+        "ministral-3-14b-25-12",
+        "ministral-14b-2512",
+        "ministral-3-8b-25-12",
+        "ministral-8b-2512",
+        "ministral-3-3b-25-12",
+        "ministral-3b-2512",
     }
     # Moonshot's page renders no prices, so the two Kimi rows keep their date.
     assert priced_on("2026-11-18") == {"kimi-k3.1-pro", "kimi-k3.1-pro-highspeed"}

@@ -4,7 +4,7 @@ Use this rubric for every reviewable build and for every tagged release. It
 serves maintainers and contributors; it rates this project's implementation
 and evidence, not model performance or market popularity.
 
-Current rubric: `build-rating-3` (see [Rubric identifier](#rubric-identifier)).
+Current rubric: `build-rating-4` (see [Rubric identifier](#rubric-identifier)).
 
 ## Scope and identity
 
@@ -228,7 +228,10 @@ outputs in an existing LLM feature.
    source-checkout prototypes and deferred scope are consistent. Unpublished
    work is not described as an available release. Every date the docs or
    release notes give for a snapshot expiry or behavior change matches the
-   code's own computation.
+   code's own computation. The README `As of` stamp names the rated version,
+   and `## New` and the sections it affects cover every user-facing addition
+   since the baseline tag. Every guide whose feature changed is updated. A
+   stale stamp or a missing user-facing feature is `fail`.
 5. **D5:** Guidance explains failure/inconclusive cases, privacy, pricing
    completeness and application-alignment limits in plain language. Material
    claims have supporting evidence; redundant/stale instructions are corrected.
@@ -323,7 +326,7 @@ authorizes publication or spend.
 ## Per-build report template
 
 ```text
-Rubric: build-rating-3
+Rubric: build-rating-4
 Build/version/date:
 Commit + dirty state + source SHA-256:
 Wheel SHA-256 / sdist SHA-256:
@@ -359,17 +362,21 @@ Optional adoption observations: [known/unknown; no invented project counts]
 
 ## Rubric identifier
 
-The current identifier is `build-rating-3`. It records the revisions made to
-`build-rating-2` on October 11: explicit expiry boundaries, independent installed
-and SDK probes, guidance-surface coverage, and separate build verdict and
-publication readiness. The weights and checkpoint set are unchanged; the
-evidence and gate definitions are more precise. Gate 5 now calls for a PyPI
+The current identifier is `build-rating-4`. On December 2 it added one rule to D4: a release
+cannot rate 100/100 with a stale README, because the README `As of` stamp must
+name the rated version and `## New` must cover every user-facing addition since
+the baseline tag. The weights and checkpoint set are unchanged. The revision is
+recorded in [Product decisions](../DECISIONS.md#build-rating-revision-4).
+
+`build-rating-3` revised `build-rating-2` on October 11: explicit expiry
+boundaries, independent installed and SDK probes, guidance-surface coverage,
+and separate build verdict and publication readiness. Gate 5 calls for a PyPI
 yank procedure, which uses the release-management UI, rather than assuming a
-CLI command. The revision is recorded in
+CLI command. That revision is recorded in
 [Product decisions](../DECISIONS.md#build-rating-revision-3).
 
 Historical reports retain their original identifier and verdict. Compare
-`build-rating-2` and `build-rating-3` checkpoint by checkpoint, accounting for
+`build-rating-2`, `build-rating-3` and `build-rating-4` checkpoint by checkpoint, accounting for
 the text of the rubric used by each report; do not silently relabel old scores.
 
 `build-rating-2` replaced `build-rating-1`,

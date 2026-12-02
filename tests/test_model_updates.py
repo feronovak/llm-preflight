@@ -401,7 +401,7 @@ def test_published_openai_cache_write_budget_includes_premium_and_long_context(
 
 @pytest.mark.parametrize(
     "model,replacement",
-    [("gpt-5.4-nano-2026-03-17", "gpt-6-luna"), ("gpt-5.1-2025-11-13", "gpt-6-sol")],
+    [("gpt-5.4-nano-2026-03-17", "gpt-6-luna"), ("gpt-5.1-2025-11-13", "gpt-6.2-sol")],
 )
 def test_october_dated_openai_ids_reach_their_announced_retirement_boundary(
     model, replacement
@@ -476,7 +476,19 @@ def test_current_release_refreshes_every_reviewed_snapshot_row():
         }
 
     assert retired_on("2026-11-26") == {"mai-thinking-1"}
-    assert retired_on("2026-12-02") == {"gemini-2.5-pro", "gemini-2.5-flash"}
+    assert retired_on("2026-12-02") == {
+        "gpt-5-2025-08-07",
+        "o3-2025-04-16",
+        "gpt-5.3-codex",
+        "gpt-5.1",
+        "gpt-5.1-2025-11-13",
+        "gemini-2.5-pro",
+        "gemini-2.5-flash",
+    }
+
+
+def test_openai_image_models_have_no_retirement_rows():
+    assert not [m for (p, m) in PUBLIC_RETIREMENTS if p == "openai" and "image" in m]
 
 
 def test_current_typesafe_catalog_snapshot_is_priced_but_not_text_callable():

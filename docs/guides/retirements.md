@@ -65,10 +65,11 @@ including in submodules. Global and system Git configuration still apply.
 The same verdict appears in `--doctor` and `--dry-run` for the models a
 configuration approves.
 
-Bundled retirement rows were rechecked on **2026-11-21**, except the Foundry
-`mai-thinking-1` row (**2026-11-26**) and the retired Gemini 2.5 rows
-(**2026-12-02**). Non-retired rows become stale on
-**2026-12-22** (day 31; the `mai-thinking-1` row on 2026-12-27), and `--ci` then returns `3`; retired models still return `1`. Pricing snapshots have their own review dates and expiry.
+Bundled retirement rows were rechecked on **2026-11-21**, except five OpenAI
+rows and the two retired Gemini 2.5 rows (**2026-12-02**) and the Foundry
+`mai-thinking-1` row (**2026-11-26**).
+Non-retired rows become stale on **2026-12-22** (day 31; the five OpenAI rows on
+2027-01-02, the `mai-thinking-1` row on 2026-12-27), and `--ci` then returns `3`; retired models still return `1`. Pricing snapshots have their own review dates and expiry.
 
 To turn the findings into a draft pull request that swaps the IDs and checks
 the replacement, see the [retirement fix pull request](retirement-fix-pr.md).
@@ -156,7 +157,7 @@ prints one ready command that previews the switch without spending:
 
 ```text
 Next:
-  llm-preflight --quick "<your prompt>" --models openai:gpt-5.1,openai:gpt-6-sol --dry-run
+  llm-preflight --quick "<your prompt>" --models openai:gpt-5.1,openai:gpt-6.2-sol --dry-run
 ```
 
 Replace the prompt with the one your application sends. The replacement is
@@ -211,9 +212,12 @@ from the ID.
 ## Release retirement review
 
 The snapshot contains 124 rows: 38 Anthropic, 76 OpenAI, nine Gemini and one Foundry.
-121 rows were reviewed on 2026-11-21 and become stale on 2026-12-22; the
-`mai-thinking-1` row was reviewed on 2026-11-26 and becomes stale on
-2026-12-27; the two retired Gemini 2.5 rows were reviewed on 2026-12-02
+116 rows were reviewed on 2026-11-21 and become stale on 2026-12-22; five
+OpenAI rows (`gpt-5-2025-08-07`, `o3-2025-04-16`, `gpt-5.3-codex`, `gpt-5.1`,
+`gpt-5.1-2025-11-13`) were reviewed on 2026-12-02 and become stale on
+2027-01-02; the two retired Gemini 2.5 rows were also reviewed on 2026-12-02;
+the `mai-thinking-1` row was reviewed on 2026-11-26 and becomes
+stale on 2026-12-27
 (non-retired rows only; retired rows remain failures). The added dated OpenAI IDs
 `gpt-5.4-nano-2026-03-17` and `gpt-5.1-2025-11-13` share the published
 2027-04-01 retirement date of their aliases. The GPT-4o, GPT-4o mini, GPT-4.1 and

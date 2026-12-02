@@ -184,16 +184,20 @@ _OPENAI: dict[str, dict[str, Any]] = {
     "gpt-4.1-mini": _openai("deprecated", "2027-01-14", "gpt-6-luna"),
     "gpt-4.1-mini-2025-04-14": _openai("deprecated", "2027-01-14", "gpt-6-luna"),
     # 2026-10-01 announcement
-    "gpt-5.3-codex": _openai("deprecated", "2027-04-01", "gpt-6-sol"),
+    "gpt-5.3-codex": _openai(
+        "deprecated", "2027-04-01", "gpt-6.2-sol", as_of="2026-12-02"
+    ),
     "gpt-5.4-nano": _openai("deprecated", "2027-04-01", "gpt-6-luna"),
     "gpt-5.4-nano-2026-03-17": _openai("deprecated", "2027-04-01", "gpt-6-luna"),
-    "gpt-5.1": _openai("deprecated", "2027-04-01", "gpt-6-sol"),
-    "gpt-5.1-2025-11-13": _openai("deprecated", "2027-04-01", "gpt-6-sol"),
+    "gpt-5.1": _openai("deprecated", "2027-04-01", "gpt-6.2-sol", as_of="2026-12-02"),
+    "gpt-5.1-2025-11-13": _openai(
+        "deprecated", "2027-04-01", "gpt-6.2-sol", as_of="2026-12-02"
+    ),
     # 2026-09-11: no replacement named on the page
     "gpt-5.4-cyber": _openai("retired", "2026-10-01"),
     # 2026-06-11 announcement
     "gpt-5-2025-08-07": _openai(
-        "deprecated", "2026-12-11", "gpt-6.1-sol", as_of="2026-11-21"
+        "deprecated", "2026-12-11", "gpt-6.2-sol", as_of="2026-12-02"
     ),
     "gpt-5-mini-2025-08-07": _openai(
         "deprecated", "2026-12-11", "gpt-6.1-terra", as_of="2026-11-21"
@@ -201,11 +205,11 @@ _OPENAI: dict[str, dict[str, Any]] = {
     "gpt-5-nano-2025-08-07": _openai(
         "deprecated", "2026-12-11", "gpt-6-luna", as_of="2026-11-21"
     ),
-    # The page names gpt-6.1-sol with reasoning.mode: pro; a replacement that needs a mode setting is not recorded.
+    # The page names gpt-6.2-sol with reasoning.mode: pro; a replacement that needs a mode setting is not recorded.
     "gpt-5-pro-2025-10-06": _openai("deprecated", "2026-12-11"),
     "o3-pro-2025-06-10": _openai("deprecated", "2026-12-11"),
     "o3-2025-04-16": _openai(
-        "deprecated", "2026-12-11", "gpt-6.1-sol", as_of="2026-11-21"
+        "deprecated", "2026-12-11", "gpt-6.2-sol", as_of="2026-12-02"
     ),
     # 2026-05-08 announcement
     "gpt-5.2-chat-latest": _openai("retired", "2026-08-10", "gpt-5.6-sol"),

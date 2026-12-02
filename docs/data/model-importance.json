@@ -171,8 +171,8 @@
     {
       "provider": "anthropic",
       "model": "claude-opus-4-5-20251101",
-      "tier": 2,
-      "reason": "older Anthropic generation, dated snapshot, still active"
+      "tier": 3,
+      "reason": "deprecated, retirement 2027-01-22"
     },
     {
       "provider": "anthropic",
@@ -214,7 +214,7 @@
       "provider": "anthropic",
       "model": "claude-sonnet-4-5-20250929",
       "tier": 3,
-      "reason": "deprecated, retirement 2026-11-30"
+      "reason": "retired 2026-11-30"
     },
     {
       "provider": "anthropic",

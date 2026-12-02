@@ -289,10 +289,17 @@ def test_every_snapshot_row_is_well_formed():
 
 def test_snapshot_pins_reviewed_rows_for_this_release():
     assert PUBLIC_RETIREMENTS[("anthropic", "claude-sonnet-4-5-20250929")] == {
-        "status": "deprecated",
+        "status": "retired",
         "retirement_date": "2026-11-30",
         "replacement": "claude-sonnet-5-5",
-        "as_of": "2026-11-21",
+        "as_of": "2026-12-02",
+        "source_url": ANTHROPIC_DEPRECATIONS_URL,
+    }
+    assert PUBLIC_RETIREMENTS[("anthropic", "claude-opus-4-5-20251101")] == {
+        "status": "deprecated",
+        "retirement_date": "2027-01-22",
+        "replacement": "claude-opus-5-5",
+        "as_of": "2026-12-02",
         "source_url": ANTHROPIC_DEPRECATIONS_URL,
     }
     assert PUBLIC_RETIREMENTS[("anthropic", "claude-mythos-preview")] == {
@@ -832,3 +839,20 @@ def test_o3_is_retired_and_fails_on_its_shutdown_date():
     verdict = retirement_verdict("openai", "o3-2025-04-16", date(2026, 12, 11))
     assert verdict["status"] == "retired"
     assert verdict["decision"] == "fail"
+
+
+def test_undated_claude_opus_4_5_follows_dated_row():
+    verdict = retirement_verdict("anthropic", "claude-opus-4-5", date(2026, 12, 2))
+    assert (verdict["status"], verdict["decision"]) == ("retiring", "inconclusive")
+    assert verdict["matched_id"] == "claude-opus-4-5-20251101"
+    assert verdict["retirement_date"] == "2027-01-22"
+    assert verdict["replacement"] == "claude-opus-5-5"
+    assert verdict["replacement_status"] == "active"
+    assert (
+        "anthropic:claude-opus-4-5,anthropic:claude-opus-5-5"
+        in (verdict["next_command"])
+    )
+    day_before = retirement_verdict("anthropic", "claude-opus-4-5", date(2027, 1, 21))
+    assert day_before["decision"] != "fail"
+    on_day = retirement_verdict("anthropic", "claude-opus-4-5", date(2027, 1, 22))
+    assert (on_day["status"], on_day["decision"]) == ("retired", "fail")

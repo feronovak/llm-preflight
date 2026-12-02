@@ -482,6 +482,8 @@ def test_current_release_refreshes_every_reviewed_snapshot_row():
         "gpt-5.3-codex",
         "gpt-5.1",
         "gpt-5.1-2025-11-13",
+        "gemini-2.5-pro",
+        "gemini-2.5-flash",
     }
 
 

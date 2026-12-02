@@ -636,7 +636,7 @@ def test_glm_5_3_uses_official_native_rates_and_cache_discount():
     assert model["input_cost_per_million"] == 1.4
     assert model["output_cost_per_million"] == 4.4
     assert model["cached_input_cost_per_million"] == 0.26
-    assert model["pricing_metadata"]["as_of"] == "2026-11-21"
+    assert model["pricing_metadata"]["as_of"] == "2026-12-02"
     assert model["pricing_metadata"]["source_url"] == (
         "https://docs.z.ai/guides/overview/pricing"
     )
@@ -644,6 +644,17 @@ def test_glm_5_3_uses_official_native_rates_and_cache_discount():
         {"input_tokens": 1000, "cached_input_tokens": 800, "output_tokens": 100},
         model,
     ) == pytest.approx(0.000928)
+
+
+def test_glm_5_4_snapshot_prices_with_cached_input():
+    model = apply_public_pricing({"provider": "zai", "model": "glm-5.4"})
+    assert model["input_cost_per_million"] == 1.4
+    assert model["output_cost_per_million"] == 4.4
+    assert model["cached_input_cost_per_million"] == 0.26
+    assert model["pricing_metadata"]["as_of"] == "2026-12-02"
+    assert model["pricing_metadata"]["source_url"] == (
+        "https://docs.z.ai/guides/overview/pricing"
+    )
 
 
 def test_gemini_3_8_flash_uses_the_current_introductory_rate(snapshot_review_day):
@@ -674,7 +685,7 @@ def test_deepseek_flash_snapshot_uses_conservative_peak_rates(model_id):
     assert model["input_cost_per_million"] == 0.3
     assert model["output_cost_per_million"] == 1.2
     assert model["cached_input_cost_per_million"] == 0.006
-    assert model["pricing_metadata"]["as_of"] == "2026-11-21"
+    assert model["pricing_metadata"]["as_of"] == "2026-12-02"
     assert model["pricing_metadata"]["source_url"] == (
         "https://api-docs.deepseek.com/quick_start/pricing"
     )
@@ -803,7 +814,7 @@ def test_deepseek_v4_pro_snapshot_uses_conservative_peak_rates():
     assert model["input_cost_per_million"] == 1.32
     assert model["output_cost_per_million"] == 3.96
     assert model["cached_input_cost_per_million"] == 0.044
-    assert model["pricing_metadata"]["as_of"] == "2026-11-21"
+    assert model["pricing_metadata"]["as_of"] == "2026-12-02"
     assert model["pricing_metadata"]["source_url"] == (
         "https://api-docs.deepseek.com/quick_start/pricing"
     )
@@ -823,15 +834,23 @@ def test_public_pricing_snapshot_is_reviewed_for_this_release():
     from llm_preflight.pricing import PUBLIC_PRICING, PUBLIC_PRICING_SOURCES
 
     assert PUBLIC_PRICING == {
-        ("zai", "glm-5.3-flash"): (0.15, 0.5, "2026-11-21"),
-        ("zai", "glm-5.3-flashx"): (0.37, 1.25, "2026-11-21"),
+        ("zai", "glm-5.3-flash"): (0.15, 0.5, "2026-12-02"),
+        ("zai", "glm-5.3-flashx"): (0.37, 1.25, "2026-12-02"),
         ("anthropic", "claude-mythos-5-1"): (10, 50, "2026-11-21"),
         ("moonshot", "kimi-k3.1-pro"): (2, 10, "2026-11-18"),
         ("moonshot", "kimi-k3.1-pro-highspeed"): (4, 20, "2026-11-18"),
-        ("minimax", "MiniMax-M3.1-Flash"): (0.15, 0.6, "2026-11-21"),
-        ("minimax", "MiniMax-M3"): (0.3, 1.2, "2026-11-21"),
+        ("minimax", "MiniMax-M3.1-Flash"): (0.15, 0.6, "2026-12-02"),
+        ("minimax", "MiniMax-M3"): (0.3, 1.2, "2026-12-02"),
         ("mistral", "mistral-large-4"): (0.7, 2.1, "2026-11-21"),
         ("mistral", "mistral-large-4-0"): (0.7, 2.1, "2026-11-21"),
+        ("mistral", "mistral-small-4-0-26-03"): (0.15, 0.6, "2026-12-02"),
+        ("mistral", "mistral-small-2603"): (0.15, 0.6, "2026-12-02"),
+        ("mistral", "ministral-3-14b-25-12"): (0.2, 0.2, "2026-12-02"),
+        ("mistral", "ministral-14b-2512"): (0.2, 0.2, "2026-12-02"),
+        ("mistral", "ministral-3-8b-25-12"): (0.15, 0.15, "2026-12-02"),
+        ("mistral", "ministral-8b-2512"): (0.15, 0.15, "2026-12-02"),
+        ("mistral", "ministral-3-3b-25-12"): (0.1, 0.1, "2026-12-02"),
+        ("mistral", "ministral-3b-2512"): (0.1, 0.1, "2026-12-02"),
         ("openai", "gpt-5.6-luna"): (0.2, 1.2, "2026-11-21"),
         ("openai", "gpt-5.6-terra"): (2.0, 12.0, "2026-12-02"),
         ("openai", "gpt-5.6-sol"): (5.0, 30.0, "2026-12-02"),
@@ -880,15 +899,16 @@ def test_public_pricing_snapshot_is_reviewed_for_this_release():
         ("xai", "grok-4.5"): (2.0, 6.0, "2026-11-27"),
         ("xai", "grok-4.6"): (2.0, 6.0, "2026-11-27"),
         ("xai", "grok-4.7"): (2.0, 6.0, "2026-11-27"),
-        ("deepseek", "deepseek-flash"): (0.3, 1.2, "2026-11-21"),
-        ("deepseek", "deepseek-v4-flash"): (0.3, 1.2, "2026-11-21"),
-        ("deepseek", "deepseek-v4-flash-vision-exp"): (0.3, 1.2, "2026-11-21"),
-        ("deepseek", "deepseek-v4-pro"): (1.32, 3.96, "2026-11-21"),
+        ("deepseek", "deepseek-flash"): (0.3, 1.2, "2026-12-02"),
+        ("deepseek", "deepseek-v4-flash"): (0.3, 1.2, "2026-12-02"),
+        ("deepseek", "deepseek-v4-flash-vision-exp"): (0.3, 1.2, "2026-12-02"),
+        ("deepseek", "deepseek-v4-pro"): (1.32, 3.96, "2026-12-02"),
         ("qwen", "qwen4-max"): (1.5, 4.5, "2026-11-21"),
         ("qwen", "qwen3.8-max"): (2.0, 6.0, "2026-11-21"),
         ("qwen", "qwen3.8-flash"): (0.15, 0.47, "2026-11-21"),
         ("qwen", "qwen3.7-plus"): (0.4, 1.6, "2026-11-21"),
-        ("zai", "glm-5.3"): (1.4, 4.4, "2026-11-21"),
+        ("zai", "glm-5.4"): (1.4, 4.4, "2026-12-02"),
+        ("zai", "glm-5.3"): (1.4, 4.4, "2026-12-02"),
         ("typesafe", "jev-latest"): (0.042, 0.0, "2026-11-21"),
         ("typesafe", "jev-1.13.0"): (0.042, 0.0, "2026-11-21"),
         ("typesafe", "jev-1.14.0"): (0.042, 0.0, "2026-11-21"),
@@ -1857,3 +1877,30 @@ def test_top_level_cache_rates_match_the_first_pricing_tier():
             assert detail.get(field) == tiers[0].get(field), (key, field)
         checked += 1
     assert checked
+
+
+@pytest.mark.parametrize(
+    "model_id,page,input_rate,output_rate",
+    [
+        ("mistral-small-4-0-26-03", "mistral-small-4-0-26-03", 0.15, 0.6),
+        ("mistral-small-2603", "mistral-small-4-0-26-03", 0.15, 0.6),
+        ("ministral-3-14b-25-12", "ministral-3-14b-25-12", 0.2, 0.2),
+        ("ministral-14b-2512", "ministral-3-14b-25-12", 0.2, 0.2),
+        ("ministral-3-8b-25-12", "ministral-3-8b-25-12", 0.15, 0.15),
+        ("ministral-8b-2512", "ministral-3-8b-25-12", 0.15, 0.15),
+        ("ministral-3-3b-25-12", "ministral-3-3b-25-12", 0.1, 0.1),
+        ("ministral-3b-2512", "ministral-3-3b-25-12", 0.1, 0.1),
+    ],
+)
+def test_mistral_price_rows_carry_their_printed_source(
+    model_id, page, input_rate, output_rate
+):
+    model = apply_public_pricing({"provider": "mistral", "model": model_id})
+
+    assert model["input_cost_per_million"] == input_rate
+    assert model["output_cost_per_million"] == output_rate
+    assert "cached_input_cost_per_million" not in model
+    assert model["pricing_metadata"]["as_of"] == "2026-12-02"
+    assert model["pricing_metadata"]["source_url"] == (
+        f"https://docs.mistral.ai/models/{page}"
+    )

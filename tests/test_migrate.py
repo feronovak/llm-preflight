@@ -1879,3 +1879,13 @@ def test_migrate_unmapped_alias_outcome(monkeypatch, tmp_path):
     assert "gpt-x-2025-01-01" in entry["next_step"]
     assert report["decision"] == "inconclusive"
     assert report["candidate_config"] is None
+
+
+def test_minimax_m2_5_stops_with_no_named_replacement(tmp_path):
+    path = _write(tmp_path, [_m("MiniMax-M2.5", provider="minimax")])
+    report = migrate.build_report(path, date(2026, 12, 2))
+
+    entry = _entry(report, "MiniMax-M2.5")
+    assert entry["outcome"] == "no_named_replacement"
+    assert entry["replacement"] is None
+    assert report["decision"] == "fail"

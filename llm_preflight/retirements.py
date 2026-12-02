@@ -21,7 +21,16 @@ FOUNDRY_RETIREMENTS_URL = (
     "https://learn.microsoft.com/en-us/azure/foundry/openai/concepts/"
     "model-retirement-schedule"
 )
-RETIREMENT_PROVIDERS: tuple[str, ...] = ("anthropic", "foundry", "gemini", "openai")
+MINIMAX_MODELS_URL = "https://platform.minimax.io/docs/faq/models.md"
+MISTRAL_MODELS_URL = "https://docs.mistral.ai/models"
+RETIREMENT_PROVIDERS: tuple[str, ...] = (
+    "anthropic",
+    "foundry",
+    "gemini",
+    "minimax",
+    "mistral",
+    "openai",
+)
 GEMINI_MODEL_REDIRECTS = {
     "gemini-3.5-flash": "gemini-3.6-flash",
     "gemini-3.7-flash": "gemini-3.8-flash",
@@ -91,6 +100,36 @@ def _foundry(
     return _row(
         status,
         source_url=FOUNDRY_RETIREMENTS_URL,
+        retirement_date=retirement_date,
+        replacement=replacement,
+        as_of=as_of,
+    )
+
+
+def _minimax(
+    status: str,
+    retirement_date: str | None = None,
+    replacement: str | None = None,
+    as_of: str = _REVIEWED,
+) -> dict[str, Any]:
+    return _row(
+        status,
+        source_url=MINIMAX_MODELS_URL,
+        retirement_date=retirement_date,
+        replacement=replacement,
+        as_of=as_of,
+    )
+
+
+def _mistral(
+    status: str,
+    retirement_date: str | None = None,
+    replacement: str | None = None,
+    as_of: str = _REVIEWED,
+) -> dict[str, Any]:
+    return _row(
+        status,
+        source_url=MISTRAL_MODELS_URL,
         retirement_date=retirement_date,
         replacement=replacement,
         as_of=as_of,
@@ -339,11 +378,124 @@ _FOUNDRY: dict[str, dict[str, Any]] = {
     "mai-thinking-1": _foundry("deprecated", "2027-03-02", as_of="2026-11-26"),
 }
 
+# MiniMax: the LLM rows of the "Retired Models" table on the official model
+# list, keyed by the ID it prints, in lower case. The page names no
+# pay-as-you-go replacement (plan subscriptions route to M3.1 Flash, which is
+# not a replacement for API requests). The M2.5 and M2.7 families carry the
+# 2026-11-18 date of the "MiniMax M2.5 and M2.7 Model Retirement Notice"; the
+# table gives M2.1, M2 and M2-her no date. Music models are not text models.
+_MINIMAX: dict[str, dict[str, Any]] = {
+    **{
+        model: _minimax("retired", "2026-11-18", as_of="2026-12-02")
+        for model in (
+            "minimax-m2.5",
+            "minimax-m2.5-highspeed",
+            "minimax-m2.7",
+            "minimax-m2.7-highspeed",
+        )
+    },
+    **{
+        model: _minimax("retired", as_of="2026-12-02")
+        for model in (
+            "minimax-m2.1",
+            "minimax-m2.1-highspeed",
+            "minimax-m2",
+            "m2-her",
+        )
+    },
+}
+
+_MISTRAL_LARGE_4 = "mistral-large-4-0"
+_MISTRAL_SMALL_4 = "mistral-small-2603"
+_MINISTRAL_14B = "ministral-14b-2512"
+_MINISTRAL_8B = "ministral-8b-2512"
+_MINISTRAL_3B = "ministral-3b-2512"
+
+# Mistral: the text-generation rows of the "Deprecated & retired models" table
+# on the official model list, keyed by each API ID the table prints, in lower
+# case. Skipped: `-latest` aliases (they move), rows with no API ID, and
+# embedding, OCR, audio and moderation models. A replacement is recorded only
+# when the table names a model with a bundled price row, under the ID a
+# smoke on 2026-12-02 showed the API accepts (the longer versioned IDs the model
+# pages print were rejected); a replacement that is itself deprecated or retired (Medium 3.5,
+# Large 3, Leanstral 1.5, Codestral 24.05), the unversioned "Codestral" and a
+# third-party model (GLM 5.3) are left out, so those rows name none. Active
+# Mistral models carry no row, so an ID without one stays unknown.
+_MISTRAL: dict[str, dict[str, Any]] = {
+    model: _mistral(
+        "retired" if retires < "2026-12-02" else "deprecated",
+        retires,
+        replacement,
+        as_of="2026-12-02",
+    )
+    for models, retires, replacement in (
+        (("codestral-2508",), "2026-12-31", None),
+        (("mistral-large-2512",), "2027-04-30", _MISTRAL_LARGE_4),
+        (("mistral-medium-3-5",), "2027-04-30", _MISTRAL_LARGE_4),
+        (("labs-leanstral-1-5",), "2026-09-30", None),
+        (("zai-glm-5-2", "glm-5-2"), "2026-10-31", None),
+        (("open-mistral-nemo-2407", "open-mistral-nemo"), "2026-07-31", _MINISTRAL_8B),
+        (("mistral-medium-2505", "mistral-medium-2508"), "2026-08-31", None),
+        (("magistral-medium-2509", "devstral-2512"), "2026-07-31", None),
+        (("labs-leanstral-2603",), "2026-06-30", None),
+        (
+            ("mistral-small-2506", "magistral-small-2509"),
+            "2026-07-31",
+            _MISTRAL_SMALL_4,
+        ),
+        (("labs-mistral-small-creative",), "2026-04-30", _MINISTRAL_8B),
+        (
+            (
+                "pixtral-large-2411",
+                "mistral-large-2411",
+                "devstral-medium-2507",
+            ),
+            "2026-05-31",
+            None,
+        ),
+        (("devstral-small-2507",), "2026-05-31", _MISTRAL_SMALL_4),
+        (("labs-devstral-small-2512",), "2026-03-31", None),
+        (("pixtral-12b-2409",), "2025-12-31", _MINISTRAL_14B),
+        (("ministral-3b-2410",), "2025-12-31", _MINISTRAL_3B),
+        (("ministral-8b-2410",), "2025-12-31", _MINISTRAL_8B),
+        (
+            (
+                "mistral-small-2409",
+                "mistral-small-2501",
+                "mistral-small-2503",
+                "magistral-small-2506",
+                "magistral-small-2507",
+            ),
+            "2025-11-30",
+            _MISTRAL_SMALL_4,
+        ),
+        (
+            ("devstral-small-2505", "magistral-medium-2506", "magistral-medium-2507"),
+            "2025-11-30",
+            None,
+        ),
+        (("mistral-saba-2502",), "2025-09-30", _MISTRAL_SMALL_4),
+        (("open-codestral-mamba",), "2025-06-06", None),
+        (
+            ("codestral-2405", "mistral-medium-2312", "mistral-large-2402"),
+            "2025-06-16",
+            None,
+        ),
+        (("mistral-small-2402",), "2025-06-16", _MISTRAL_SMALL_4),
+        (("open-mixtral-8x7b", "open-mixtral-8x22b"), "2025-03-30", _MISTRAL_SMALL_4),
+        (("open-mistral-7b",), "2025-03-30", _MINISTRAL_8B),
+        (("mistral-large-2407",), "2025-03-30", None),
+    )
+    for model in models
+}
+
 PUBLIC_RETIREMENTS: dict[tuple[str, str], dict[str, Any]] = {
     **{("anthropic", model): row for model, row in _ANTHROPIC.items()},
     **{("openai", model): row for model, row in _OPENAI.items()},
     **{("gemini", model): row for model, row in _GEMINI.items()},
     **{("foundry", model): row for model, row in _FOUNDRY.items()},
+    **{("minimax", model): row for model, row in _MINIMAX.items()},
+    **{("mistral", model): row for model, row in _MISTRAL.items()},
 }
 
 

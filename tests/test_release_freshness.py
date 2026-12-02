@@ -43,10 +43,17 @@ def test_release_freshness_names_each_stale_example_and_its_reason(capsys):
         for line in output.splitlines()
         if line.startswith("FAIL pricing-check")
     ]
+    reviewed_2026_12_02 = {
+        "glm-5.3-flash",
+        "glm-5.3-flashx",
+        "glm-5.3-comparison",
+        "minimax-m3.1-flash",
+        "minimax-m3",
+    }
     assert failed == [
         f"examples/{example}.json"
         for example in script.EXAMPLES
-        if example not in script.EXPECTED_UNPRICED
+        if example not in script.EXPECTED_UNPRICED | reviewed_2026_12_02
     ]
     assert "mistral/mistral-large-4: official pricing snapshot is stale by 31 days" in (
         output

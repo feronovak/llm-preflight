@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented here.
 
+## Unreleased
+
+### Added
+
+- A [Meta Muse example](examples/meta-muse-spark-1.3-openrouter.json) for `openrouter:meta/muse-spark-1.3`, and a Meta Muse section in [native providers](docs/guides/native-providers.md#meta-muse) with the OpenRouter route and an `openai_compatible` recipe for the Meta Model API (`https://api.meta.ai/v1`). Muse has no bundled price, so supply your own rates; the Meta Model API recipe is not live-smoked.
+
 ## 2.27.2 - 2026-12-02
 
 ### Changed

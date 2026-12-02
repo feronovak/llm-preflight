@@ -243,8 +243,8 @@
     {
       "provider": "deepseek",
       "model": "deepseek-v4-flash",
-      "tier": 2,
-      "reason": "DeepSeek small size"
+      "tier": 3,
+      "reason": "retired legacy name, served by deepseek-flash"
     },
     {
       "provider": "deepseek",
@@ -998,9 +998,15 @@
     },
     {
       "provider": "zai",
-      "model": "glm-5.3",
+      "model": "glm-5.4",
       "tier": 1,
-      "reason": "newest Z.ai flagship, measured 2026-10-29"
+      "reason": "newest Z.ai flagship"
+    },
+    {
+      "provider": "zai",
+      "model": "glm-5.3",
+      "tier": 2,
+      "reason": "previous Z.ai flagship, measured 2026-10-29"
     },
     {
       "provider": "zai",

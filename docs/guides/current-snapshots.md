@@ -16,7 +16,9 @@ no prices on 2026-12-01, so their rates could not be re-read. The
 `claude-haiku-4-5-20251001` and `claude-opus-4-8` rows were reviewed on
 2026-11-23 and become stale on 2026-12-24. The seven `xai` rows (`grok-4.3`,
 the three `grok-4.20-0309` rows, `grok-4.5`, `grok-4.6` and `grok-4.7`) were
-reviewed on 2026-11-27 and become stale on 2026-12-28. Every other price row
+reviewed on 2026-11-27 and become stale on 2026-12-28. The `glm-5.4` row and the
+`glm-5.3`, `glm-5.3-flash` and `glm-5.3-flashx`, four `deepseek` and two `minimax`
+rows were reviewed on 2026-12-02 and become stale on 2027-01-02. Every other price row
 was reviewed on 2026-11-21 and becomes stale on 2026-12-22. Explicit owner overrides
 retain their own evidence and review dates.
 
@@ -125,22 +127,23 @@ Responses API, so a run needs `adapter: openai_responses`.
 | `xai` | `grok-4.20-0309-reasoning` | 1.25 | 2.50 | 2026-11-27 |
 | `xai` | `grok-4.20-0309-non-reasoning` | 1.25 | 2.50 | 2026-11-27 |
 | `xai` | `grok-4.20-multi-agent-0309` | 1.25 | 2.50 | 2026-11-27 |
-| `deepseek` | `deepseek-flash` | 0.30 | 1.20 | 2026-11-21 |
-| `deepseek` | `deepseek-v4-flash` | 0.30 | 1.20 | 2026-11-21 |
-| `deepseek` | `deepseek-v4-flash-vision-exp` | 0.30 | 1.20 | 2026-11-21 |
-| `deepseek` | `deepseek-v4-pro` | 1.32 | 3.96 | 2026-11-21 |
+| `deepseek` | `deepseek-flash` | 0.30 | 1.20 | 2026-12-02 |
+| `deepseek` | `deepseek-v4-flash` | 0.30 | 1.20 | 2026-12-02 |
+| `deepseek` | `deepseek-v4-flash-vision-exp` | 0.30 | 1.20 | 2026-12-02 |
+| `deepseek` | `deepseek-v4-pro` | 1.32 | 3.96 | 2026-12-02 |
 | `qwen` | `qwen4-max` | 1.50 | 4.50 | 2026-11-21 |
 | `qwen` | `qwen3.8-max` | 2.00 | 6.00 | 2026-11-21 |
 | `qwen` | `qwen3.8-flash` | 0.15 | 0.47 | 2026-11-21 |
 | `qwen` | `qwen3.7-plus` | 0.40 | 1.60 | 2026-11-21 |
-| `zai` | `glm-5.3` | 1.40 | 4.40 | 2026-11-21 |
-| `zai` | `glm-5.3-flash` | 0.15 | 0.50 | 2026-11-21 |
-| `zai` | `glm-5.3-flashx` | 0.37 | 1.25 | 2026-11-21 |
+| `zai` | `glm-5.4` | 1.40 | 4.40 | 2026-12-02 |
+| `zai` | `glm-5.3` | 1.40 | 4.40 | 2026-12-02 |
+| `zai` | `glm-5.3-flash` | 0.15 | 0.50 | 2026-12-02 |
+| `zai` | `glm-5.3-flashx` | 0.37 | 1.25 | 2026-12-02 |
 | `anthropic` | `claude-mythos-5-1` | 10.00 | 50.00 | 2026-11-21 |
 | `moonshot` | `kimi-k3.1-pro` | 2.00 | 10.00 | 2026-11-18 |
 | `moonshot` | `kimi-k3.1-pro-highspeed` | 4.00 | 20.00 | 2026-11-18 |
-| `minimax` | `MiniMax-M3.1-Flash` | 0.15 | 0.60 | 2026-11-21 |
-| `minimax` | `MiniMax-M3` | 0.30 | 1.20 | 2026-11-21 |
+| `minimax` | `MiniMax-M3.1-Flash` | 0.15 | 0.60 | 2026-12-02 |
+| `minimax` | `MiniMax-M3` | 0.30 | 1.20 | 2026-12-02 |
 | `mistral` | `mistral-large-4` | 0.70 | 2.10 | 2026-11-21 |
 | `mistral` | `mistral-large-4-0` | 0.70 | 2.10 | 2026-11-21 |
 | `typesafe` | `jev-latest` | 0.042 | 0.00 | 2026-11-21 |

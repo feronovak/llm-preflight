@@ -12,6 +12,8 @@ from collections.abc import Iterable
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
+from .providers import bedrock_base_model, bedrock_region
+
 ANTHROPIC_DEPRECATIONS_URL = (
     "https://platform.claude.com/docs/en/about-claude/model-deprecations"
 )
@@ -21,10 +23,15 @@ FOUNDRY_RETIREMENTS_URL = (
     "https://learn.microsoft.com/en-us/azure/foundry/openai/concepts/"
     "model-retirement-schedule"
 )
+BEDROCK_LIFECYCLE_URL = (
+    "https://docs.aws.amazon.com/bedrock/latest/userguide/model-lifecycle-legacy.html"
+)
+BEDROCK_ERGO_URL = "https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-ergo-1-0.html"
 MINIMAX_MODELS_URL = "https://platform.minimax.io/docs/faq/models.md"
 MISTRAL_MODELS_URL = "https://docs.mistral.ai/models"
 RETIREMENT_PROVIDERS: tuple[str, ...] = (
     "anthropic",
+    "bedrock",
     "foundry",
     "gemini",
     "minimax",
@@ -106,6 +113,27 @@ def _foundry(
     )
 
 
+def _bedrock(*groups: tuple[str, str, str], as_of: str = _REVIEWED) -> dict[str, Any]:
+    """A Bedrock row: one `(status, EOL date, "<region> <region> ...")` per group.
+
+    Bedrock sets an EOL date per Region; a Region outside every group has no row.
+    """
+    row = _row(
+        "retired" if all(g[0] == "retired" for g in groups) else "deprecated",
+        source_url=BEDROCK_LIFECYCLE_URL,
+        as_of=as_of,
+    )
+    row["regions"] = tuple(
+        {
+            "regions": tuple(regions.split()),
+            "status": status,
+            "retirement_date": retirement_date,
+        }
+        for status, retirement_date, regions in groups
+    )
+    return row
+
+
 def _minimax(
     status: str,
     retirement_date: str | None = None,
@@ -138,8 +166,8 @@ def _mistral(
 
 # Anthropic: "Model status" table and "Deprecation history" on the official
 # page. Active rows carry no retirement date; the page's "not sooner than"
-# dates are floors, not retirements. Partner platforms (Bedrock, Vertex) set
-# their own schedules and are not represented.
+# dates are floors, not retirements. Bedrock sets its own schedule; see the
+# `bedrock` rows below. Vertex is not represented.
 _ANTHROPIC: dict[str, dict[str, Any]] = {
     "claude-fable-5-2": _anthropic("active", as_of="2026-11-21"),
     "claude-mythos-5-2": _anthropic("active", as_of="2026-11-21"),
@@ -378,6 +406,103 @@ _FOUNDRY: dict[str, dict[str, Any]] = {
     "mai-thinking-1": _foundry("deprecated", "2027-03-02", as_of="2026-11-26"),
 }
 
+# Bedrock: the "Models with a scheduled EOL date" and "Models that have reached
+# EOL" lists of the official lifecycle page, keyed by the base model ID it
+# prints. AWS dates each Region group separately and lists only the Regions an
+# EOL date covers; the verdict reads the Region of base_url. The page names no
+# replacement. Only models with a first-party row above are listed, plus the
+# Amazon Ergo card ("Lifecycle: Active", no EOL date).
+_BEDROCK: dict[str, dict[str, Any]] = {
+    "anthropic.claude-sonnet-4-5-20250929-v1:0": _bedrock(
+        (
+            "deprecated",
+            "2027-04-08",
+            (
+                "af-south-1 ap-east-2 ap-northeast-1 ap-northeast-2 "
+                "ap-northeast-3 ap-south-1 ap-south-2 ap-southeast-1 "
+                "ap-southeast-2 ap-southeast-3 ap-southeast-4 ap-southeast-5 "
+                "ap-southeast-6 ap-southeast-7 ca-central-1 ca-west-1 "
+                "eu-central-1 eu-central-2 eu-north-1 eu-south-1 eu-south-2 "
+                "eu-west-1 eu-west-2 eu-west-3 il-central-1 mx-central-1 "
+                "sa-east-1 us-east-1 us-east-2 us-west-1 us-west-2"
+            ),
+        ),
+        ("deprecated", "2027-04-27", "us-gov-east-1 us-gov-west-1"),
+        as_of="2026-12-02",
+    ),
+    "anthropic.claude-opus-4-5-20251101-v1:0": _bedrock(
+        (
+            "deprecated",
+            "2027-05-23",
+            (
+                "af-south-1 ap-east-2 ap-northeast-1 ap-northeast-2 "
+                "ap-northeast-3 ap-south-1 ap-south-2 ap-southeast-1 "
+                "ap-southeast-2 ap-southeast-3 ap-southeast-4 ap-southeast-5 "
+                "ap-southeast-6 ap-southeast-7 ca-central-1 ca-west-1 "
+                "eu-central-1 eu-central-2 eu-north-1 eu-south-1 eu-south-2 "
+                "eu-west-1 eu-west-2 eu-west-3 il-central-1 me-central-1 "
+                "me-south-1 mx-central-1 sa-east-1 us-east-1 us-east-2 us-west-1 "
+                "us-west-2"
+            ),
+        ),
+        as_of="2026-12-02",
+    ),
+    "anthropic.claude-opus-4-1-20250805-v1:0": _bedrock(
+        ("deprecated", "2027-01-08", "us-east-1 us-east-2 us-west-2"),
+        as_of="2026-12-02",
+    ),
+    "anthropic.claude-sonnet-4-20250514-v1:0": _bedrock(
+        (
+            "retired",
+            "2026-10-14",
+            (
+                "ap-northeast-1 eu-central-1 eu-north-1 eu-south-1 eu-south-2 "
+                "eu-west-1 eu-west-3 us-east-1 us-east-2 us-west-1 us-west-2 "
+                "ap-east-2 ap-northeast-2 ap-northeast-3 ap-south-1 ap-south-2 "
+                "ap-southeast-1 ap-southeast-2 ap-southeast-3 ap-southeast-4 "
+                "ap-southeast-5 ap-southeast-7 il-central-1"
+            ),
+        ),
+        as_of="2026-12-02",
+    ),
+    "anthropic.claude-3-7-sonnet-20250219-v1:0": _bedrock(
+        ("deprecated", "2026-11-13", "ap-south-1 eu-west-2"),
+        as_of="2026-12-02",
+    ),
+    "anthropic.claude-3-5-sonnet-20240620-v1:0": _bedrock(
+        ("deprecated", "2026-11-13", "ap-northeast-2 ap-south-1 ap-southeast-1"),
+        as_of="2026-12-02",
+    ),
+    "anthropic.claude-3-5-sonnet-20241022-v2:0": _bedrock(
+        ("deprecated", "2026-11-13", "ap-northeast-2 ap-south-1 ap-southeast-1"),
+        as_of="2026-12-02",
+    ),
+    "anthropic.claude-3-sonnet-20240229-v1:0": _bedrock(
+        ("deprecated", "2026-11-13", "ap-south-1 ap-southeast-1 eu-west-2 sa-east-1"),
+        ("deprecated", "2026-11-27", "ca-central-1"),
+        as_of="2026-12-02",
+    ),
+    "anthropic.claude-3-haiku-20240307-v1:0": _bedrock(
+        (
+            "retired",
+            "2026-09-10",
+            (
+                "ap-northeast-1 ap-southeast-2 eu-central-1 eu-west-1 eu-west-2 "
+                "eu-west-3 us-east-1 us-east-2 us-west-2 us-gov-east-1 "
+                "us-gov-west-1"
+            ),
+        ),
+        (
+            "deprecated",
+            "2026-11-13",
+            "ap-northeast-2 ap-south-1 ap-southeast-1 eu-central-2 sa-east-1",
+        ),
+        ("deprecated", "2026-11-27", "ca-central-1"),
+        as_of="2026-12-02",
+    ),
+    "amazon.ergo-1.0": _row("active", source_url=BEDROCK_ERGO_URL, as_of="2026-12-02"),
+}
+
 # MiniMax: the LLM rows of the "Retired Models" table on the official model
 # list, keyed by the ID it prints, in lower case. The page names no
 # pay-as-you-go replacement (plan subscriptions route to M3.1 Flash, which is
@@ -493,6 +618,7 @@ PUBLIC_RETIREMENTS: dict[tuple[str, str], dict[str, Any]] = {
     **{("anthropic", model): row for model, row in _ANTHROPIC.items()},
     **{("openai", model): row for model, row in _OPENAI.items()},
     **{("gemini", model): row for model, row in _GEMINI.items()},
+    **{("bedrock", model): row for model, row in _BEDROCK.items()},
     **{("foundry", model): row for model, row in _FOUNDRY.items()},
     **{("minimax", model): row for model, row in _MINIMAX.items()},
     **{("mistral", model): row for model, row in _MISTRAL.items()},
@@ -645,14 +771,48 @@ def _unmapped_verdict(candidates: list[str]) -> dict[str, Any]:
     }
 
 
+def _region_row(row: dict[str, Any], region: str | None) -> dict[str, Any] | None:
+    """The row as the Region's group dates it, or None when no group lists it."""
+    for group in row["regions"]:
+        if region in group["regions"]:
+            return {
+                **{key: value for key, value in row.items() if key != "regions"},
+                "status": group["status"],
+                "retirement_date": group["retirement_date"],
+            }
+    return None
+
+
+def _unlisted_region_verdict(row: dict[str, Any], region: str | None) -> dict[str, Any]:
+    listed = sorted({r for group in row["regions"] for r in group["regions"]})
+    where = f"Region {region}" if region else "a route with no known Region"
+    return {
+        "status": "unknown",
+        "decision": "none",
+        "reason": f"no retirement snapshot row for this model in {where}",
+        "next_step": (
+            "the provider lists an end-of-life date only in "
+            f"{', '.join(listed)}; read {row['source_url']} for {where}"
+        ),
+    }
+
+
 def retirement_verdict(
     provider: str | None,
     model: str,
     today: date,
     max_age_days: int = DEFAULT_MAX_AGE_DAYS,
+    *,
+    region: str | None = None,
 ) -> dict[str, Any]:
-    """Classify one model against the bundled snapshot for the given day."""
+    """Classify one model against the bundled snapshot for the given day.
+
+    `region` selects the Region group of a Bedrock row; without it, a row that
+    dates Regions separately is unknown.
+    """
     catalog_model = _catalog_id(model).lower()
+    if provider == "bedrock":
+        catalog_model = bedrock_base_model(catalog_model)
     row = PUBLIC_RETIREMENTS.get((provider, catalog_model)) if provider else None
     matched_id = None
     if provider and row is None:
@@ -676,6 +836,11 @@ def retirement_verdict(
                 f"snapshot covers {covered} text-generation models"
             ),
         }
+    if "regions" in row:
+        regional = _region_row(row, region)
+        if regional is None:
+            return _unlisted_region_verdict(row, region)
+        row = regional
     verdict: dict[str, Any] = {
         key: row[key]
         for key in ("retirement_date", "replacement", "as_of", "source_url")
@@ -768,7 +933,13 @@ def retirement_report(
     entries = []
     for model in models:
         provider = model.get("provider", "openai_compatible")
-        verdict = retirement_verdict(provider, model["model"], today, max_age_days)
+        verdict = retirement_verdict(
+            provider,
+            model["model"],
+            today,
+            max_age_days,
+            region=bedrock_region(model.get("base_url")),
+        )
         entries.append({"provider": provider, "model": model["model"], **verdict})
     summary = {
         status: sum(entry["status"] == status for entry in entries)

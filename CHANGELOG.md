@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented here.
 
+## Unreleased
+
+### Changed
+
+- `claude-opus-4-5-20251101` is now bundled as deprecated, retiring 2027-01-22 with replacement `claude-opus-5-5`, and `claude-sonnet-4-5-20250929` as retired (2026-11-30, replacement `claude-sonnet-5-5`), both read from Anthropic's [model deprecations page](https://platform.claude.com/docs/en/about-claude/model-deprecations) on 2026-12-02. The undated `claude-opus-4-5` follows the dated Opus row. The Sonnet row covers Anthropic-operated platforms; Amazon Bedrock still lists that model as deprecated and is not represented. Breaking: the retirement verdict for the Opus IDs is `retiring` (inconclusive) with `claude-opus-5-5` named, where it was `active` (pass), so `--doctor --ci`, `--dry-run --ci`, `--audit-source --ci` and `migrate --ci` exit 3 where they exited 0 for configs and repositories naming either ID, and from 2027-01-22 the verdict is `retired` and `--ci` exits 1; the Sonnet verdict was already `retired` (fail) once its date passed, so only the recorded status changes. A saved plan or approval receipt for a config naming one of these models verifies as `mismatch`, because its retirement entry changed, and `migrate --run` is gated on the same receipt. Record receipts again with `--dry-run --approval-receipt --replace-approval-receipt`. See [retirements](docs/guides/retirements.md).
+
 ## 2.27.1 - 2026-12-02
 
 ### Fixed

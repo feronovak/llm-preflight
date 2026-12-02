@@ -1,6 +1,6 @@
 # Model retirements: the bundled snapshot and its verdict
 
-**Last reviewed:** 2026-11-21 · **As of:** v2.25.8
+**Last reviewed:** 2026-12-02 · **As of:** v2.27.1
 
 Providers retire models on published schedules. llm-preflight bundles a
 hand-reviewed snapshot of the official Anthropic, OpenAI, selected Gemini and Foundry
@@ -66,7 +66,8 @@ The same verdict appears in `--doctor` and `--dry-run` for the models a
 configuration approves.
 
 Bundled retirement rows were rechecked on **2026-11-21**, except five OpenAI
-rows and the two retired Gemini 2.5 rows (**2026-12-02**) and the Foundry
+rows, the two retired Gemini 2.5 rows and the Anthropic `claude-opus-4-5-20251101`
+and `claude-sonnet-4-5-20250929` rows (**2026-12-02**) and the Foundry
 `mai-thinking-1` row (**2026-11-26**).
 Non-retired rows become stale on **2026-12-22** (day 31; the five OpenAI rows on
 2027-01-02, the `mai-thinking-1` row on 2026-12-27), and `--ci` then returns `3`; retired models still return `1`. Pricing snapshots have their own review dates and expiry.
@@ -176,8 +177,12 @@ from the ID.
 
 - Anthropic: the model status table on the
   [model deprecations page](https://platform.claude.com/docs/en/about-claude/model-deprecations).
-  Active models are listed, so `active` is evidence. Partner platforms
-  (Bedrock, Vertex) set their own schedules and are not represented.
+  Active models are listed, so `active` is evidence. `claude-opus-4-5-20251101`
+  is deprecated and retires on 2027-01-22 (replacement `claude-opus-5-5`); the
+  undated `claude-opus-4-5` follows that row. `claude-sonnet-4-5-20250929` is
+  retired (2026-11-30, replacement `claude-sonnet-5-5`). Partner platforms
+  (Bedrock, Vertex) set their own schedules and are not represented: Bedrock
+  still lists `claude-sonnet-4-5-20250929` as deprecated.
 - OpenAI: the model entries on the
   [deprecations page](https://developers.openai.com/api/docs/deprecations).
   OpenAI publishes no active list, so an OpenAI ID absent from that page is
@@ -212,10 +217,12 @@ from the ID.
 ## Release retirement review
 
 The snapshot contains 124 rows: 38 Anthropic, 76 OpenAI, nine Gemini and one Foundry.
-116 rows were reviewed on 2026-11-21 and become stale on 2026-12-22; five
+114 rows were reviewed on 2026-11-21 and become stale on 2026-12-22; five
 OpenAI rows (`gpt-5-2025-08-07`, `o3-2025-04-16`, `gpt-5.3-codex`, `gpt-5.1`,
 `gpt-5.1-2025-11-13`) were reviewed on 2026-12-02 and become stale on
-2027-01-02; the two retired Gemini 2.5 rows were also reviewed on 2026-12-02;
+2027-01-02; the two retired Gemini 2.5 rows, the retired
+`claude-sonnet-4-5-20250929` row and the deprecated `claude-opus-4-5-20251101`
+row (stale on 2027-01-02) were also reviewed on 2026-12-02;
 the `mai-thinking-1` row was reviewed on 2026-11-26 and becomes
 stale on 2026-12-27
 (non-retired rows only; retired rows remain failures). The added dated OpenAI IDs

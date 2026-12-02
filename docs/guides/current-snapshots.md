@@ -158,7 +158,8 @@ Responses API, so a run needs `adapter: openai_responses`.
 | `typesafe` | `jev-1.13.0` | 0.042 | 0.00 | 2026-11-21 |
 | `typesafe` | `jev-1.14.0` | 0.042 | 0.00 | 2026-11-21 |
 
-DeepSeek rows use peak rates (input, cache hit, output); off-peak is half. Qwen rows use USD list rates; the
+DeepSeek rows use peak rates (input, cache hit, output); off-peak is half. DeepSeek's pricing page lists `deepseek-v4-flash` and
+`deepseek-v4-flash-vision-exp` as retired legacy names that `deepseek-flash` serves at the Flash price; it gives no retirement date, so those rows stay priced. Qwen rows use USD list rates; the
 Qwen 3.7 Plus source currently shows a temporary 20% discount, so this snapshot
 is a conservative estimate for that model. It has a higher band above 256k
 input. GPT-5.5, GPT-6 and several Grok/Gemini IDs have long-context bands.

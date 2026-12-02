@@ -954,12 +954,31 @@ def test_readme_links_only_absolute_urls_or_anchors_for_the_pypi_page():
 def test_build_rating_requires_an_independent_rater_and_named_probes():
     rubric = (ROOT / "docs/development/build-rating.md").read_text()
 
-    assert "Current rubric: `build-rating-3`" in rubric
-    assert "Rubric: build-rating-3" in rubric
+    assert "Current rubric: `build-rating-4`" in rubric
+    assert "Rubric: build-rating-4" in rubric
     assert "**Independent rater.**" in rubric
     assert "**Name the probe.**" in rubric
     assert "make release-freshness" in rubric
     assert "#independent-probe-based-build-ratings" in rubric
+
+
+def test_readme_as_of_stamp_names_the_pyproject_version():
+    readme = (ROOT / "README.md").read_text()
+    stamp = re.search(r"\*\*As of:\*\* v(\d+\.\d+\.\d+)", readme)
+    version = re.search(
+        r'^version = "([^"]+)"', (ROOT / "pyproject.toml").read_text(), re.MULTILINE
+    )
+
+    assert stamp and version
+    assert stamp.group(1) == version.group(1)
+
+
+def test_build_rating_d4_fails_a_stale_readme():
+    rubric = " ".join((ROOT / "docs/development/build-rating.md").read_text().split())
+
+    assert "README `As of` stamp names the rated version" in rubric
+    assert "every user-facing addition since the baseline tag" in rubric
+    assert "stale stamp or a missing user-facing feature is `fail`" in rubric
 
 
 def test_build_rating_defines_expiry_gate_five_and_the_verdict_split():
@@ -1012,6 +1031,8 @@ def test_build_rating_revision_is_recorded_with_its_reason():
     decisions = " ".join((ROOT / "docs/DECISIONS.md").read_text().split())
 
     assert "build-rating-3" in decisions
+    assert "build-rating-4" in decisions
+    assert "stale README" in decisions
     assert "expiry boundaries" in decisions
     assert "publication readiness" in decisions
     assert "build-rating-2" in rubric

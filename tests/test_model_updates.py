@@ -143,6 +143,52 @@ def test_current_smoke_examples_choose_direct_gemini_routes():
         assert all(m.get("name", m["model"]) == "gemini-3.8-flash" for m in models)
 
 
+def run_ergo_example(monkeypatch, capsys, flag):
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "llm-preflight",
+            "examples/amazon-ergo-1.0-openrouter.json",
+            flag,
+            "--json",
+            "--no-save",
+            "--no-env-file",
+        ],
+    )
+    try:
+        cli.main()
+        status = 0
+    except SystemExit as exc:
+        status = exc.code
+    return status, json.loads(capsys.readouterr().out)
+
+
+def test_ergo_openrouter_example_passes_offline_checks(monkeypatch, capsys):
+    config = json.loads(Path("examples/amazon-ergo-1.0-openrouter.json").read_text())
+    assert config["models"] == [{"provider": "openrouter", "model": "amazon/ergo-1.0"}]
+    status, contract = run_ergo_example(monkeypatch, capsys, "--contract-check")
+    assert (status, contract["ok"]) == (0, True)
+    status, plan = run_ergo_example(monkeypatch, capsys, "--dry-run")
+    assert status == 0
+    assert plan["possible_requests"] == 1
+
+
+@pytest.mark.parametrize("key", [None, "test-key"])
+def test_ergo_openrouter_example_price_is_unknown_with_or_without_a_key(
+    monkeypatch, capsys, key
+):
+    if key:
+        monkeypatch.setenv("OPENROUTER_API_KEY", key)
+    else:
+        monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    status, report = run_ergo_example(monkeypatch, capsys, "--pricing-check")
+    assert status == 1
+    (model,) = report["models"]
+    assert (model["status"], model["source"]) == ("unknown", "unknown")
+    assert model["source"] != "official snapshot"
+
+
 def pricing_day(monkeypatch, day):
     class Clock(datetime):
         @classmethod

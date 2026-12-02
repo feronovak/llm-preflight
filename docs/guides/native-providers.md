@@ -119,6 +119,49 @@ not live-smoked, so supply your own rates and check a first call yourself. Meta'
 some fields (for example `stop`, `n` above 1 and `reasoning_effort: none`), and
 llm-preflight does not refuse them before the request.
 
+## Amazon Ergo
+
+Amazon Ergo (`amazon.ergo-1.0`) has no native provider and no bundled price.
+Two existing routes reach it.
+
+**OpenRouter (checked in the example).** Copy
+[Ergo through OpenRouter](../../examples/amazon-ergo-1.0-openrouter.json),
+which uses `provider: "openrouter"` and `model: "amazon/ergo-1.0"` with
+`OPENROUTER_API_KEY`, which a run needs. `--contract-check` and `--dry-run`
+need no key. The price stays `unknown` whether or not a key is set, and
+`--dry-run` cannot enforce a cost cap while it is unknown, so the example
+bounds the run with `max_requests`. To store a price, run
+`llm-preflight pricing-refresh examples/amazon-ergo-1.0-openrouter.json --write`,
+which reads OpenRouter's public catalog without a key and records it with the
+source `live catalog`. It is never labelled `official snapshot`.
+
+**Amazon Bedrock through `openai_compatible` (not live-smoked, supply your own
+rates).** Point an `openai_compatible` model at the `bedrock-runtime` Chat
+Completions route of one Region and authenticate with a Bedrock API key:
+
+```json
+{
+  "provider": "openai_compatible",
+  "model": "global.amazon.ergo-1.0",
+  "base_url": "https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1",
+  "api_key_env": "AWS_BEARER_TOKEN_BEDROCK",
+  "input_cost_per_million": 1.0,
+  "output_cost_per_million": 3.0,
+  "pricing_metadata": {
+    "source": "owner supplied",
+    "source_url": "https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-ergo-1-0.html",
+    "as_of": "2026-12-02"
+  }
+}
+```
+
+This recipe has not been run against Bedrock. Replace the rates and the date
+with your own reviewed values: the `global.` and `us.` inference profiles are
+priced differently, and no AWS rate is bundled. A short-term Bedrock key works
+only in the Region that issued it, so the Region in `base_url` must match.
+`bedrock-runtime` offers no model listing, so the model ID is entered
+explicitly.
+
 ## Run the checks without spending
 
 From the source checkout, with the candidate package installed, run:

@@ -403,8 +403,9 @@ _MINISTRAL_3B = "ministral-3b-2512"
 # on the official model list, keyed by each API ID the table prints, in lower
 # case. Skipped: `-latest` aliases (they move), rows with no API ID, and
 # embedding, OCR, audio and moderation models. A replacement is recorded only
-# when the table names a model with a bundled price row, under that row's
-# versioned ID; a replacement that is itself deprecated or retired (Medium 3.5,
+# when the table names a model with a bundled price row, under the ID a
+# smoke on 2026-12-02 showed the API accepts (the longer versioned IDs the model
+# pages print were rejected); a replacement that is itself deprecated or retired (Medium 3.5,
 # Large 3, Leanstral 1.5, Codestral 24.05), the unversioned "Codestral" and a
 # third-party model (GLM 5.3) are left out, so those rows name none. Active
 # Mistral models carry no row, so an ID without one stays unknown.

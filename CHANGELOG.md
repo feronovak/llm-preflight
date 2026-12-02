@@ -7,6 +7,7 @@ All notable changes to this project are documented here.
 ### Added
 
 - A copyable [Amazon Ergo example](examples/amazon-ergo-1.0-openrouter.json) runs `amazon/ergo-1.0` through OpenRouter, and the [native providers guide](docs/guides/native-providers.md#amazon-ergo) describes the unverified Bedrock `openai_compatible` route. No Ergo price is bundled: `--pricing-check` reports it as unknown until `pricing-refresh --write` stores the OpenRouter price.
+- A [Meta Muse example](examples/meta-muse-spark-1.3-openrouter.json) for `openrouter:meta/muse-spark-1.3`, and a Meta Muse section in [native providers](docs/guides/native-providers.md#meta-muse) with the OpenRouter route and an `openai_compatible` recipe for the Meta Model API (`https://api.meta.ai/v1`). Muse has no bundled price, so supply your own rates; the Meta Model API recipe is not live-smoked.
 
 ## 2.27.2 - 2026-12-02
 

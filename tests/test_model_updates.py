@@ -431,7 +431,22 @@ def test_current_release_refreshes_every_reviewed_snapshot_row():
     }
     # The post-promotion gpt-5.6 Sol rates and the unchanged Terra rates were
     # read from the official pages on 2026-12-02.
-    assert priced_on("2026-12-02") == {"gpt-5.6-sol", "gpt-5.6-terra"}
+    # The Z.ai, DeepSeek and MiniMax rows were re-read from their official
+    # pricing pages on the same day.
+    assert priced_on("2026-12-02") == {
+        "gpt-5.6-sol",
+        "gpt-5.6-terra",
+        "glm-5.4",
+        "glm-5.3",
+        "glm-5.3-flash",
+        "glm-5.3-flashx",
+        "deepseek-flash",
+        "deepseek-v4-flash",
+        "deepseek-v4-flash-vision-exp",
+        "deepseek-v4-pro",
+        "MiniMax-M3",
+        "MiniMax-M3.1-Flash",
+    }
     # Moonshot's page renders no prices, so the two Kimi rows keep their date.
     assert priced_on("2026-11-18") == {"kimi-k3.1-pro", "kimi-k3.1-pro-highspeed"}
     assert priced_on("2026-11-23") == {"claude-haiku-4-5-20251001", "claude-opus-4-8"}
@@ -449,10 +464,6 @@ def test_current_release_refreshes_every_reviewed_snapshot_row():
         "claude-opus-4-6",
         "claude-opus-4-7",
         "claude-sonnet-4-6",
-        "deepseek-flash",
-        "deepseek-v4-flash",
-        "deepseek-v4-flash-vision-exp",
-        "deepseek-v4-pro",
         "qwen4-max",
         "qwen3.8-max",
         "qwen3.8-flash",
@@ -486,6 +497,10 @@ def test_current_release_refreshes_every_reviewed_snapshot_row():
         "gpt-5.1-2025-11-13",
         "gemini-2.5-pro",
         "gemini-2.5-flash",
+        "minimax-m2.5",
+        "minimax-m2.5-highspeed",
+        "minimax-m2.7",
+        "minimax-m2.7-highspeed",
     }
 
 

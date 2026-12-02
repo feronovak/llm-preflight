@@ -9,6 +9,7 @@ from llm_preflight.retirements import (
     FOUNDRY_RETIREMENTS_URL,
     GEMINI_DEPRECATIONS_URL,
     GEMINI_MODEL_REDIRECTS,
+    MINIMAX_MODELS_URL,
     OPENAI_DEPRECATIONS_URL,
     PUBLIC_RETIREMENTS,
     RETIREMENT_PROVIDERS,
@@ -108,7 +109,7 @@ def test_unknown_model_is_not_a_verdict(table):
     verdict = retirement_verdict("openai", "gpt-nothing", TODAY)
     assert verdict["status"] == "unknown"
     assert verdict["decision"] == "none"
-    assert "anthropic, foundry, gemini, openai" in verdict["next_step"]
+    assert "anthropic, foundry, gemini, minimax, openai" in verdict["next_step"]
     assert "next_command" not in verdict
 
 
@@ -264,6 +265,7 @@ def test_every_snapshot_row_is_well_formed():
                     "https://aistudio.google.com/docs/models/gemini-4-argon",
                 },
                 "foundry": {FOUNDRY_RETIREMENTS_URL},
+                "minimax": {MINIMAX_MODELS_URL},
             }[provider]
         ), model
         assert set(row) <= {
@@ -348,11 +350,12 @@ def test_snapshot_pins_reviewed_rows_for_this_release():
         "source_url": GEMINI_DEPRECATIONS_URL,
     }
     providers = {provider for provider, _ in PUBLIC_RETIREMENTS}
-    assert providers == {"anthropic", "foundry", "gemini", "openai"}
+    assert providers == {"anthropic", "foundry", "gemini", "minimax", "openai"}
     assert sum(1 for p, _ in PUBLIC_RETIREMENTS if p == "anthropic") == 38
     assert sum(1 for p, _ in PUBLIC_RETIREMENTS if p == "openai") == 76
     assert sum(1 for p, _ in PUBLIC_RETIREMENTS if p == "gemini") == 9
     assert sum(1 for p, _ in PUBLIC_RETIREMENTS if p == "foundry") == 1
+    assert sum(1 for p, _ in PUBLIC_RETIREMENTS if p == "minimax") == 4
 
 
 @pytest.mark.parametrize("model", ["claude-fable-5-2", "claude-mythos-5-2"])
@@ -450,7 +453,13 @@ def test_gemini_alias_rows_are_active_and_carry_their_route():
 
 def test_snapshot_summary_reports_coverage_and_dates():
     summary = snapshot_summary()
-    assert summary["providers"] == ["anthropic", "foundry", "gemini", "openai"]
+    assert summary["providers"] == [
+        "anthropic",
+        "foundry",
+        "gemini",
+        "minimax",
+        "openai",
+    ]
     assert summary["rows"] == len(PUBLIC_RETIREMENTS)
     assert re.fullmatch(r"\d{4}-\d{2}-\d{2}", summary["oldest_as_of"])
     assert summary["oldest_as_of"] <= summary["newest_as_of"]
@@ -562,6 +571,7 @@ def test_retirement_report_summarises_a_model_list(table):
         "anthropic",
         "foundry",
         "gemini",
+        "minimax",
         "openai",
     ]
 
@@ -856,3 +866,29 @@ def test_undated_claude_opus_4_5_follows_dated_row():
     assert day_before["decision"] != "fail"
     on_day = retirement_verdict("anthropic", "claude-opus-4-5", date(2027, 1, 22))
     assert (on_day["status"], on_day["decision"]) == ("retired", "fail")
+
+
+@pytest.mark.parametrize(
+    "model",
+    [
+        "MiniMax-M2.5",
+        "MiniMax-M2.5-highspeed",
+        "MiniMax-M2.7",
+        "minimax-m2.7-highspeed",
+    ],
+)
+def test_minimax_m2_families_are_retired_without_replacement(model):
+    verdict = retirement_verdict("minimax", model, date(2026, 12, 2))
+
+    assert verdict["status"] == "retired"
+    assert verdict["decision"] == "fail"
+    assert verdict["retirement_date"] == "2026-11-18"
+    assert verdict["source_url"] == MINIMAX_MODELS_URL
+    assert "replacement" not in verdict
+    assert "no single replacement recorded" in verdict["next_step"]
+
+
+def test_minimax_m3_has_no_retirement_row():
+    verdict = retirement_verdict("minimax", "MiniMax-M3", date(2026, 12, 2))
+
+    assert verdict["status"] == "unknown"

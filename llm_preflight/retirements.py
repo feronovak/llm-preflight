@@ -21,7 +21,14 @@ FOUNDRY_RETIREMENTS_URL = (
     "https://learn.microsoft.com/en-us/azure/foundry/openai/concepts/"
     "model-retirement-schedule"
 )
-RETIREMENT_PROVIDERS: tuple[str, ...] = ("anthropic", "foundry", "gemini", "openai")
+MINIMAX_MODELS_URL = "https://platform.minimax.io/docs/faq/models.md"
+RETIREMENT_PROVIDERS: tuple[str, ...] = (
+    "anthropic",
+    "foundry",
+    "gemini",
+    "minimax",
+    "openai",
+)
 GEMINI_MODEL_REDIRECTS = {
     "gemini-3.5-flash": "gemini-3.6-flash",
     "gemini-3.7-flash": "gemini-3.8-flash",
@@ -91,6 +98,21 @@ def _foundry(
     return _row(
         status,
         source_url=FOUNDRY_RETIREMENTS_URL,
+        retirement_date=retirement_date,
+        replacement=replacement,
+        as_of=as_of,
+    )
+
+
+def _minimax(
+    status: str,
+    retirement_date: str | None = None,
+    replacement: str | None = None,
+    as_of: str = _REVIEWED,
+) -> dict[str, Any]:
+    return _row(
+        status,
+        source_url=MINIMAX_MODELS_URL,
         retirement_date=retirement_date,
         replacement=replacement,
         as_of=as_of,
@@ -339,11 +361,27 @@ _FOUNDRY: dict[str, dict[str, Any]] = {
     "mai-thinking-1": _foundry("deprecated", "2027-03-02", as_of="2026-11-26"),
 }
 
+# MiniMax: the "MiniMax M2.5 and M2.7 Model Retirement Notice" on the official
+# model list, keyed by the ID printed in its "Retired Models" table in lower
+# case. Retired rows only: the page names no pay-as-you-go replacement (plan
+# subscriptions route to M3.1 Flash, which is not a replacement for API
+# requests), and M2.1, M2 and the other retired rows carry no date.
+_MINIMAX: dict[str, dict[str, Any]] = {
+    model: _minimax("retired", "2026-11-18", as_of="2026-12-02")
+    for model in (
+        "minimax-m2.5",
+        "minimax-m2.5-highspeed",
+        "minimax-m2.7",
+        "minimax-m2.7-highspeed",
+    )
+}
+
 PUBLIC_RETIREMENTS: dict[tuple[str, str], dict[str, Any]] = {
     **{("anthropic", model): row for model, row in _ANTHROPIC.items()},
     **{("openai", model): row for model, row in _OPENAI.items()},
     **{("gemini", model): row for model, row in _GEMINI.items()},
     **{("foundry", model): row for model, row in _FOUNDRY.items()},
+    **{("minimax", model): row for model, row in _MINIMAX.items()},
 }
 
 

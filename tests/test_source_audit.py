@@ -51,6 +51,7 @@ def test_source_audit_reports_literal_model_ids_without_network(tmp_path):
         "anthropic",
         "foundry",
         "gemini",
+        "minimax",
         "openai",
     ]
     assert any("not a verdict" in note for note in report["notes"])
@@ -761,3 +762,14 @@ def test_backtick_in_python_is_not_reported(tmp_path):
     (tmp_path / "app.py").write_text('"""Use ``gpt-4o`` or `gpt-4o`."""\n')
 
     assert audit_source(tmp_path)["references"] == []
+
+
+def test_source_audit_reports_minimax_m2_5_as_retired():
+    report = audit_source_text(
+        Path("app.py"), 'model = "MiniMax-M2.5"\n', today=date(2026, 12, 2)
+    )
+
+    reference = report["references"][0]
+    assert reference["provider"] == "minimax"
+    assert reference["retirement"]["status"] == "retired"
+    assert report["decision"] == "fail"

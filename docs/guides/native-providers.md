@@ -97,8 +97,8 @@ need no key. The price stays `unknown` whether or not a key is set, and
 `--dry-run` cannot enforce a cost cap while it is unknown, so the example
 bounds the run with `max_requests`. To store a price, run
 `llm-preflight pricing-refresh examples/amazon-ergo-1.0-openrouter.json --write`,
-which reads OpenRouter's public catalog without a key and records it as
-`openrouter routed`. It is never labelled `official snapshot`.
+which reads OpenRouter's public catalog without a key and records it with the
+source `live catalog`. It is never labelled `official snapshot`.
 
 **Amazon Bedrock through `openai_compatible` (not live-smoked, supply your own
 rates).** Point an `openai_compatible` model at the `bedrock-runtime` Chat

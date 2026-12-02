@@ -107,7 +107,7 @@ authorization remains separate from a numeric rating.
 
 ## Build rating revision 4
 
-**Decision:** Use `build-rating-4` from the next release, retaining the eight
+**Decision:** On 2026-12-02, use `build-rating-4` from the next release, retaining the eight
 dimensions, 40 checkpoints and weights. D4 now fails a release whose README
 `As of` stamp does not name the rated version or whose `## New` misses a
 user-facing addition since the baseline tag.

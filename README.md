@@ -147,11 +147,11 @@ For benchmark runs, read the decision before acting:
   drafts an output contract from your Python models or a JSON Schema, with the
   source line of every rule.
 - [`retirement-pr`](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/retirement-fix-pr.md)
-  and the Action's `mode: retirement-pr` open a draft pull request that replaces
-  retiring model IDs; the one paid check runs only after an approval comment.
+  replaces retiring model IDs in your checkout and writes the pull request body;
+  the Action's `mode: retirement-pr` opens the draft pull request. The one paid
+  check runs only after an approval comment.
 - Examples for [Amazon Ergo and Meta Muse](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/native-providers.md#amazon-ergo)
-  (no bundled prices), and new models in the
-  [comparison guide](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/observed-model-comparison.md).
+  (no bundled prices).
 
 Everything else is on the [releases page](https://github.com/feronovak/llm-preflight/releases).
 
@@ -348,8 +348,9 @@ merge policy. It doesn't certify production behaviour. It proves the check was d
 reports `stable`, `drift` or `inconclusive` against an accepted baseline; paid
 routes run only under a valid standing approval and ledger.
 [`retirement-pr`](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/retirement-fix-pr.md)
-opens a draft pull request with the provider-named replacement for retiring
-model IDs and never merges.
+replaces retiring model IDs with the provider-named replacement and writes a
+pull request body; the Action's `mode: retirement-pr` opens the draft pull
+request. Neither merges.
 
 ### MCP for coding agents
 

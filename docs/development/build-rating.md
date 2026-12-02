@@ -362,7 +362,7 @@ Optional adoption observations: [known/unknown; no invented project counts]
 
 ## Rubric identifier
 
-The current identifier is `build-rating-4`. It adds one rule to D4: a release
+The current identifier is `build-rating-4`. On December 2 it added one rule to D4: a release
 cannot rate 100/100 with a stale README, because the README `As of` stamp must
 name the rated version and `## New` must cover every user-facing addition since
 the baseline tag. The weights and checkpoint set are unchanged. The revision is

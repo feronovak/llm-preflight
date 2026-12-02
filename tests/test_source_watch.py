@@ -935,7 +935,8 @@ def test_official_findings_are_text_rendered_with_their_source(sw, monkeypatch):
 
 def test_real_model_pages_are_https_pages_with_an_id_family_each():
     sw = _load()
-    assert set(sw.MODEL_PAGES) == set(sw.MODEL_ID_PREFIXES) >= set(OFFICIAL)
+    assert set(sw.MODEL_PAGES) == set(sw.MODEL_ID_PREFIXES)
+    assert set(sw.MODEL_PAGES) == set(OFFICIAL) | set(NEW_PAGES)
     assert all(url.startswith("https://") for url in sw.MODEL_PAGES.values())
 
 

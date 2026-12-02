@@ -378,19 +378,31 @@ _FOUNDRY: dict[str, dict[str, Any]] = {
     "mai-thinking-1": _foundry("deprecated", "2027-03-02", as_of="2026-11-26"),
 }
 
-# MiniMax: the "MiniMax M2.5 and M2.7 Model Retirement Notice" on the official
-# model list, keyed by the ID printed in its "Retired Models" table in lower
-# case. Retired rows only: the page names no pay-as-you-go replacement (plan
-# subscriptions route to M3.1 Flash, which is not a replacement for API
-# requests), and M2.1, M2 and the other retired rows carry no date.
+# MiniMax: the LLM rows of the "Retired Models" table on the official model
+# list, keyed by the ID it prints, in lower case. The page names no
+# pay-as-you-go replacement (plan subscriptions route to M3.1 Flash, which is
+# not a replacement for API requests). The M2.5 and M2.7 families carry the
+# 2026-11-18 date of the "MiniMax M2.5 and M2.7 Model Retirement Notice"; the
+# table gives M2.1, M2 and M2-her no date. Music models are not text models.
 _MINIMAX: dict[str, dict[str, Any]] = {
-    model: _minimax("retired", "2026-11-18", as_of="2026-12-02")
-    for model in (
-        "minimax-m2.5",
-        "minimax-m2.5-highspeed",
-        "minimax-m2.7",
-        "minimax-m2.7-highspeed",
-    )
+    **{
+        model: _minimax("retired", "2026-11-18", as_of="2026-12-02")
+        for model in (
+            "minimax-m2.5",
+            "minimax-m2.5-highspeed",
+            "minimax-m2.7",
+            "minimax-m2.7-highspeed",
+        )
+    },
+    **{
+        model: _minimax("retired", as_of="2026-12-02")
+        for model in (
+            "minimax-m2.1",
+            "minimax-m2.1-highspeed",
+            "minimax-m2",
+            "m2-her",
+        )
+    },
 }
 
 _MISTRAL_LARGE_4 = "mistral-large-4-0"

@@ -362,6 +362,30 @@
     },
     {
       "provider": "minimax",
+      "model": "minimax-m2.1",
+      "tier": 3,
+      "reason": "retired, listed on MiniMax's retired models table"
+    },
+    {
+      "provider": "minimax",
+      "model": "minimax-m2.1-highspeed",
+      "tier": 3,
+      "reason": "retired, listed on MiniMax's retired models table"
+    },
+    {
+      "provider": "minimax",
+      "model": "minimax-m2",
+      "tier": 3,
+      "reason": "retired, listed on MiniMax's retired models table"
+    },
+    {
+      "provider": "minimax",
+      "model": "m2-her",
+      "tier": 3,
+      "reason": "retired, listed on MiniMax's retired models table"
+    },
+    {
+      "provider": "minimax",
       "model": "MiniMax-M3",
       "tier": 1,
       "reason": "newest MiniMax flagship, measured 2026-11-11"

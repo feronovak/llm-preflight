@@ -4,7 +4,7 @@
 
 Providers retire models on published schedules. llm-preflight bundles a
 hand-reviewed snapshot of the official Anthropic, OpenAI, selected Gemini, Foundry
-(`MAI-Thinking-1`), MiniMax (retired M2.x) and Mistral (deprecated and retired) deprecation/model pages
+(`MAI-Thinking-1`), MiniMax (retired models) and Mistral (deprecated and retired) deprecation/model pages
 and reports, for every model ID it meets, whether that page lists it as
 retired or retiring, the retirement date, and the replacement the provider
 names. No network request is made; the snapshot ships with the package.
@@ -208,12 +208,16 @@ from the ID.
   Azure OpenAI models, other MAI models and `MAI-Code-2` are not in the
   snapshot, so a Foundry model without a row is `unknown`. The source scan does
   not read Foundry model IDs.
-- MiniMax: four rows, `minimax-m2.5`, `minimax-m2.5-highspeed`, `minimax-m2.7`
-  and `minimax-m2.7-highspeed`, from the retirement notice on the
-  [model list](https://platform.minimax.io/docs/faq/models.md). All four retired
-  on 2026-11-18. The page names no replacement for pay-as-you-go requests (the
-  plans route to M3.1 Flash), so the verdict names none. Every other MiniMax ID,
-  including `MiniMax-M3`, is `unknown`.
+- MiniMax: eight rows from the LLM entries of the "Retired Models" table on the
+  [model list](https://platform.minimax.io/docs/faq/models.md). `minimax-m2.5`,
+  `minimax-m2.5-highspeed`, `minimax-m2.7` and `minimax-m2.7-highspeed` retired
+  on 2026-11-18, the date of the retirement notice. `minimax-m2.1`,
+  `minimax-m2.1-highspeed`, `minimax-m2` and `m2-her` are listed as retired with
+  no date, so their verdict reads "listed as retired". The page names no
+  replacement for pay-as-you-go requests (the plans route to M3.1 Flash), so
+  the verdict names none. Music models are not in the snapshot, and every
+  other MiniMax ID, including `MiniMax-M3`, is `unknown`. The source scan reads
+  `MiniMax-M2*` IDs but not `M2-her`.
 - Mistral: 42 rows for the text models in the "Deprecated & retired models"
   table of the [model list](https://docs.mistral.ai/models), keyed by each API ID
   the table prints. `codestral-2508` (retires 2026-12-31) and `mistral-large-2512`
@@ -233,14 +237,14 @@ from the ID.
 
 ## Release retirement review
 
-The snapshot contains 170 rows: 38 Anthropic, 76 OpenAI, nine Gemini, one Foundry,
-four MiniMax and 42 Mistral.
+The snapshot contains 174 rows: 38 Anthropic, 76 OpenAI, nine Gemini, one Foundry,
+eight MiniMax and 42 Mistral.
 114 rows were reviewed on 2026-11-21 and become stale on 2026-12-22; five
 OpenAI rows (`gpt-5-2025-08-07`, `o3-2025-04-16`, `gpt-5.3-codex`, `gpt-5.1`,
 `gpt-5.1-2025-11-13`) were reviewed on 2026-12-02 and become stale on
 2027-01-02; the two retired Gemini 2.5 rows, the retired
 `claude-sonnet-4-5-20250929` row and the deprecated `claude-opus-4-5-20251101`
-row (stale on 2027-01-02) and the four MiniMax and 42 Mistral rows were also reviewed on 2026-12-02;
+row (stale on 2027-01-02) and the eight MiniMax and 42 Mistral rows were also reviewed on 2026-12-02;
 the `mai-thinking-1` row was reviewed on 2026-11-26 and becomes
 stale on 2026-12-27
 (non-retired rows only; retired rows remain failures). The added dated OpenAI IDs

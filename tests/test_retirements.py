@@ -24,6 +24,13 @@ from llm_preflight.retirements import (
 from llm_preflight.source_audit import _MODEL_PREFIX, _provider_for
 
 URL = "https://example.test/deprecations"
+# MiniMax's retired-models table gives these four no retirement date.
+UNDATED_RETIRED = {
+    ("minimax", "minimax-m2.1"),
+    ("minimax", "minimax-m2.1-highspeed"),
+    ("minimax", "minimax-m2"),
+    ("minimax", "m2-her"),
+}
 TABLE = {
     ("openai", "old-active"): {
         "status": "active",
@@ -255,7 +262,7 @@ def test_every_snapshot_row_is_well_formed():
         # The source scanner has no Foundry model prefix and reads Mistral IDs
         # only as mistral-large-*, so those rows are checked for their own
         # source only.
-        if provider not in {"foundry", "mistral"}:
+        if provider not in {"foundry", "mistral"} and model != "m2-her":
             assert _provider_for(model) == provider, model
             assert _MODEL_PREFIX.match(model), model
         assert row["status"] in {"active", "deprecated", "retired"}, model
@@ -283,7 +290,7 @@ def test_every_snapshot_row_is_well_formed():
             "redirected",
             "routes_to",
         }
-        if row["status"] == "retired":
+        if row["status"] == "retired" and (provider, model) not in UNDATED_RETIRED:
             assert "retirement_date" in row, model
         if "retirement_date" in row:
             date.fromisoformat(row["retirement_date"])
@@ -370,7 +377,7 @@ def test_snapshot_pins_reviewed_rows_for_this_release():
     assert sum(1 for p, _ in PUBLIC_RETIREMENTS if p == "openai") == 76
     assert sum(1 for p, _ in PUBLIC_RETIREMENTS if p == "gemini") == 9
     assert sum(1 for p, _ in PUBLIC_RETIREMENTS if p == "foundry") == 1
-    assert sum(1 for p, _ in PUBLIC_RETIREMENTS if p == "minimax") == 4
+    assert sum(1 for p, _ in PUBLIC_RETIREMENTS if p == "minimax") == 8
     assert sum(1 for p, _ in PUBLIC_RETIREMENTS if p == "mistral") == 42
 
 
@@ -904,6 +911,19 @@ def test_minimax_m2_families_are_retired_without_replacement(model):
     assert verdict["source_url"] == MINIMAX_MODELS_URL
     assert "replacement" not in verdict
     assert "no single replacement recorded" in verdict["next_step"]
+
+
+@pytest.mark.parametrize(
+    "model", ["MiniMax-M2.1", "MiniMax-M2.1-highspeed", "MiniMax-M2", "M2-her"]
+)
+def test_minimax_older_retired_models_have_no_date_or_replacement(model):
+    verdict = retirement_verdict("minimax", model, date(2026, 12, 2))
+
+    assert verdict["status"] == "retired"
+    assert verdict["decision"] == "fail"
+    assert verdict["reason"] == "listed as retired"
+    assert "retirement_date" not in verdict
+    assert "replacement" not in verdict
 
 
 def test_minimax_m3_has_no_retirement_row():

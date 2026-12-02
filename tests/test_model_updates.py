@@ -556,6 +556,10 @@ def test_current_release_refreshes_every_reviewed_snapshot_row():
         "minimax-m2.5-highspeed",
         "minimax-m2.7",
         "minimax-m2.7-highspeed",
+        "minimax-m2.1",
+        "minimax-m2.1-highspeed",
+        "minimax-m2",
+        "m2-her",
     } | {model for provider, model in PUBLIC_RETIREMENTS if provider == "mistral"}
 
 

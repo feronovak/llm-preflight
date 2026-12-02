@@ -792,3 +792,21 @@ def test_source_audit_does_not_read_codestral_ids():
     )
 
     assert report["references"] == []
+
+
+def test_source_audit_reports_minimax_m2_1_as_retired_without_a_date():
+    report = audit_source_text(
+        Path("app.py"), 'model = "MiniMax-M2.1"\n', today=date(2026, 12, 2)
+    )
+
+    retirement = report["references"][0]["retirement"]
+    assert retirement["status"] == "retired"
+    assert "retirement_date" not in retirement
+
+
+def test_source_audit_does_not_read_the_m2_her_id():
+    report = audit_source_text(
+        Path("app.py"), 'model = "M2-her"\n', today=date(2026, 12, 2)
+    )
+
+    assert report["references"] == []

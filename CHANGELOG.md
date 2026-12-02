@@ -4,6 +4,8 @@ All notable changes to this project are documented here.
 
 ## Unreleased
 
+## 2.27.3 - 2026-12-02
+
 ### Added
 
 - A copyable [Amazon Ergo example](examples/amazon-ergo-1.0-openrouter.json) runs `amazon/ergo-1.0` through OpenRouter, and the [native providers guide](docs/guides/native-providers.md#amazon-ergo) describes the unverified Bedrock `openai_compatible` route. No Ergo price is bundled: `--pricing-check` reports it as unknown until `pricing-refresh --write` stores the OpenRouter price.

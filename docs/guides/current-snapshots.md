@@ -401,6 +401,14 @@ Native Z.ai catalogue discovery is not implemented. Enter `glm-5.3` explicitly
 for native runs, or discover `z-ai/glm-5.3` through OpenRouter using its live
 route prices. A successful discovery is not an access or compatibility probe.
 
+### Amazon Ergo through OpenRouter
+
+No official snapshot row covers Amazon Ergo. The `openrouter` route reaches
+`amazon/ergo-1.0` and prices it from OpenRouter's live catalog, so the source
+is `openrouter routed`, or `unknown` without a key; a native or Bedrock rate is
+never assumed. See [Amazon Ergo](native-providers.md#amazon-ergo) for the
+example and the unverified Bedrock recipe.
+
 ## Gaps vs this documentation version
 
 These IDs are **not** in the snapshot table because they are not public

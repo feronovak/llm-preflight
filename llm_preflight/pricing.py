@@ -26,8 +26,8 @@ from .retirements import GEMINI_MODEL_REDIRECTS
 # discounts.
 PUBLIC_PRICING: dict[tuple[str, str], tuple[float, float, str]] = {
     ("openai", "gpt-5.6-luna"): (0.2, 1.2, "2026-11-21"),
-    ("openai", "gpt-5.6-terra"): (2.0, 12.0, "2026-11-21"),
-    ("openai", "gpt-5.6-sol"): (4.0, 20.0, "2026-11-04"),
+    ("openai", "gpt-5.6-terra"): (2.0, 12.0, "2026-12-02"),
+    ("openai", "gpt-5.6-sol"): (5.0, 30.0, "2026-12-02"),
     ("openai", "gpt-5.5"): (5.0, 30.0, "2026-11-21"),
     ("openai", "gpt-5.4-mini"): (0.75, 4.5, "2026-11-21"),
     ("openai", "gpt-5.4-nano"): (0.2, 1.25, "2026-11-21"),
@@ -284,21 +284,21 @@ PUBLIC_PRICING_DETAILS: dict[tuple[str, str], dict[str, Any]] = {
         ],
     },
     ("openai", "gpt-5.6-sol"): {
-        "cached_input_cost_per_million": 0.4,
-        "cache_write_input_cost_per_million": 5.0,
+        "cached_input_cost_per_million": 0.5,
+        "cache_write_input_cost_per_million": 6.25,
         "pricing_tiers": [
             {
                 "up_to_input_tokens": 272_000,
-                "input_cost_per_million": 4.0,
-                "output_cost_per_million": 20.0,
-                "cached_input_cost_per_million": 0.4,
-                "cache_write_input_cost_per_million": 5.0,
+                "input_cost_per_million": 5.0,
+                "output_cost_per_million": 30.0,
+                "cached_input_cost_per_million": 0.5,
+                "cache_write_input_cost_per_million": 6.25,
             },
             {
-                "input_cost_per_million": 8.0,
-                "output_cost_per_million": 30.0,
-                "cached_input_cost_per_million": 0.8,
-                "cache_write_input_cost_per_million": 10.0,
+                "input_cost_per_million": 10.0,
+                "output_cost_per_million": 45.0,
+                "cached_input_cost_per_million": 1.0,
+                "cache_write_input_cost_per_million": 12.5,
             },
         ],
     },

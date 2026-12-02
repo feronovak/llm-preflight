@@ -160,7 +160,7 @@ def _add_price_row(row: str = '    ("test", "new-model"): (1.0, 2.0, "2026-01-01
 
 def test_price_row_added_and_as_of_bumped_qualifies(repo):
     repo.edit(PRICING, _add_price_row())
-    repo.edit(PRICING, lambda t: t.replace('"2026-11-04"', '"2026-12-01"'))
+    repo.edit(PRICING, lambda t: t.replace('"2026-11-18"', '"2026-12-01"'))
     repo.release_prep()
     verdict = repo.classify()
     assert verdict["reasons"] == []

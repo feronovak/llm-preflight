@@ -1,6 +1,6 @@
 # Official pricing snapshots and native routes
 
-**Last reviewed:** 2026-12-01 · **As of:** v2.27.0
+**Last reviewed:** 2026-12-02 · **As of:** v2.27.0
 
 This is not a ranking or a complete list of callable models. The catalogue can
 discover IDs returned by supported metadata endpoints; configured native routes
@@ -8,12 +8,9 @@ are described in [native provider checks](native-providers.md).
 
 Package version: **2.27.0**. The table records this version's reviewed
 public-route rates, not account access or model quality.
-The `gpt-5.6-sol` row keeps its 2026-11-04 review date and becomes stale on
-2026-12-05. Its official model and pricing pages, re-read on 2026-12-01, still
-list the promotional rate with an end date of November 30, 2026 and publish no
-current rate, so the row is not re-dated; the pricing check blocks it from
-2026-12-05 until a reviewed rate is bundled or a reviewed price override is
-supplied. The `kimi-k3.1-pro` and `kimi-k3.1-pro-highspeed` rows were reviewed
+The `gpt-5.6-sol` and `gpt-5.6-terra` rows were reviewed on 2026-12-02 and
+become stale on 2027-01-02. The official pages now list Sol at 5.00 input and
+30.00 output per million tokens; Terra's rates are unchanged. The `kimi-k3.1-pro` and `kimi-k3.1-pro-highspeed` rows were reviewed
 on 2026-11-18 and become stale on 2026-12-19: Moonshot's pricing page rendered
 no prices on 2026-12-01, so their rates could not be re-read. The
 `claude-haiku-4-5-20251001` and `claude-opus-4-8` rows were reviewed on
@@ -89,8 +86,8 @@ Responses API, so a run needs `adapter: openai_responses`.
 | `openai` | `gpt-6-luna` | 0.10 | 0.50 | 2026-11-21 |
 | `openai` | `gpt-6-cyber` | 20.00 | 100.00 | 2026-11-21 |
 | `openai` | `gpt-5.6-cyber` | 12.50 | 75.00 | 2026-11-21 |
-| `openai` | `gpt-5.6-sol` | 4.00 | 20.00 | 2026-11-04 |
-| `openai` | `gpt-5.6-terra` | 2.00 | 12.00 | 2026-11-21 |
+| `openai` | `gpt-5.6-sol` | 5.00 | 30.00 | 2026-12-02 |
+| `openai` | `gpt-5.6-terra` | 2.00 | 12.00 | 2026-12-02 |
 | `openai` | `gpt-5.6-luna` | 0.20 | 1.20 | 2026-11-21 |
 | `openai` | `gpt-5.5` | 5.00 | 30.00 | 2026-11-21 |
 | `openai` | `gpt-5.4-mini` | 0.75 | 4.50 | 2026-11-21 |
@@ -321,7 +318,7 @@ write rates per million tokens:
 |---|---:|---:|
 | [`gpt-5.6-luna`](https://developers.openai.com/api/docs/models/gpt-5.6-luna) | 0.25 | 0.50 |
 | [`gpt-5.6-terra`](https://developers.openai.com/api/docs/models/gpt-5.6-terra) | 2.50 | 5.00 |
-| [`gpt-5.6-sol`](https://developers.openai.com/api/docs/models/gpt-5.6-sol) | 5.00 | 10.00 |
+| [`gpt-5.6-sol`](https://developers.openai.com/api/docs/models/gpt-5.6-sol) | 6.25 | 12.50 |
 | [`gpt-6-astra`](https://developers.openai.com/api/docs/models/gpt-6-astra) | 12.50 | 25.00 |
 | [`gpt-6-sol`](https://developers.openai.com/api/docs/models/gpt-6-sol) | 2.50 | 5.00 |
 | [`gpt-6-luna`](https://developers.openai.com/api/docs/models/gpt-6-luna) | 0.125 | 0.25 |
@@ -330,10 +327,11 @@ The adapter already retains reported cache-write counts. Cost accounting now
 prices those counts and the no-spend budget includes the possible write
 premium, 1.25 times the applicable input rate. Cache writes count toward the
 full request's 272k threshold. GPT-6.1 Sol's write rates remain as below.
-GPT-5.6 Sol's promotional pricing was available until November 30, 2026, per
-the official model and pricing pages. On 2026-12-01 the pages still list that
-rate and publish no later one, so the row keeps its 2026-11-04 review date and
-no later transition is invented.
+GPT-5.6 Sol's rates rose after its promotional pricing ended. On 2026-12-02
+the official model and pricing pages list, per million tokens, input 5.00,
+output 30.00, cache read 0.50 and cache write 6.25 up to 272,000 input tokens,
+and 10.00, 45.00, 1.00 and 12.50 above it; the table above shows the new write
+rates. GPT-5.6 Terra's rates were re-read and are unchanged.
 
 ### Cache-read rates for older OpenAI and Claude rows
 

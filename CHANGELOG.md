@@ -4,6 +4,17 @@ All notable changes to this project are documented here.
 
 ## Unreleased
 
+### Added
+
+- A native `bedrock` provider calls Amazon Bedrock's `bedrock-runtime` Chat Completions route (`https://bedrock-runtime.<region>.amazonaws.com/openai/v1`) with a Bedrock API key from `AWS_BEARER_TOKEN_BEDROCK`. `model` is an inference-profile ID such as `global.amazon.ergo-1.0`. It is not live-smoked: it is tested with mocked fixtures only, so a real Bedrock endpoint may still reveal differences. `init --template provider`, `init --interactive` and `catalog init` refuse `bedrock` as for `foundry`; copy the new [Ergo on Bedrock example](examples/bedrock-amazon-ergo-1.0.json) and set `base_url`. See [native providers](docs/guides/native-providers.md#amazon-bedrock).
+- Amazon Ergo is priced from the AWS [model card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-ergo-1-0.html), read on 2026-12-02, for the `global.amazon.ergo-1.0` (1.00 input, 3.00 output, 0.03 cache read, 1.25 cache write per million tokens) and `us.amazon.ergo-1.0` (1.10, 3.30, 0.033, 1.375) profiles, only on a `bedrock-runtime` host. The bare ID and other profiles, such as `eu.`, stay unknown. `amazon.ergo-1.0` is tier 2 in the importance list.
+- Bedrock has its own retirement rows, read from the AWS [model lifecycle page](https://docs.aws.amazon.com/bedrock/latest/userguide/model-lifecycle-legacy.html) on 2026-12-02: Claude Sonnet 4.5 (EOL 2027-04-08), Opus 4.5 (2027-05-23), Opus 4.1 (2027-01-08), Sonnet 4 (retired 2026-10-14), 3.7 Sonnet, 3.5 Sonnet v1 and v2, 3 Sonnet and 3 Haiku, and `amazon.ergo-1.0` (Active). AWS dates each Region separately, so the verdict reads the Region of `base_url`; a Region the page does not list is `unknown`, never `retired`, and so is a route with no Region (`migrate`, `--audit-source`, recorded attestations). First-party retirement rows and dates are unchanged. See [retirements](docs/guides/retirements.md).
+
+### Changed
+
+- The native providers guide no longer describes the Bedrock `openai_compatible` recipe for Ergo; the `bedrock` provider replaces it. The OpenRouter Ergo example is unchanged.
+- Breaking: the retirement snapshot grows from 174 to 184 rows and `providers` now lists `bedrock`, so `newest_as_of` can move and the plan changes: saved plans, approval receipts and standing approvals from `canary approve` verify as `mismatch`, and a pending `retirement-pr` approval comment no longer matches its plan. Record receipts again with `--dry-run --approval-receipt --replace-approval-receipt`, approve the canary again with `canary approve`, and use the new `plan=<8 hex>` from the next `retirement-pr` run. The `unknown` retirement `next_step` now lists `bedrock`. Existing configs hash as before: no config key is added.
+
 ## 2.27.3 - 2026-12-02
 
 ### Added

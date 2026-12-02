@@ -851,6 +851,8 @@ def test_public_pricing_snapshot_is_reviewed_for_this_release():
         ("mistral", "ministral-8b-2512"): (0.15, 0.15, "2026-12-02"),
         ("mistral", "ministral-3-3b-25-12"): (0.1, 0.1, "2026-12-02"),
         ("mistral", "ministral-3b-2512"): (0.1, 0.1, "2026-12-02"),
+        ("bedrock", "global.amazon.ergo-1.0"): (1.0, 3.0, "2026-12-02"),
+        ("bedrock", "us.amazon.ergo-1.0"): (1.1, 3.3, "2026-12-02"),
         ("openai", "gpt-5.6-luna"): (0.2, 1.2, "2026-11-21"),
         ("openai", "gpt-5.6-terra"): (2.0, 12.0, "2026-12-02"),
         ("openai", "gpt-5.6-sol"): (5.0, 30.0, "2026-12-02"),

@@ -331,7 +331,7 @@ def test_release_freshness_covers_gemini_4_example():
     [
         ("gpt-5.6-luna", 0.2, 0.02, 1.2),
         ("gpt-5.6-terra", 2, 0.2, 12),
-        ("gpt-5.6-sol", 4, 0.4, 20),
+        ("gpt-5.6-sol", 5, 0.5, 30),
         ("gpt-6-astra", 10, 1, 50),
         ("gpt-6-sol", 2, 0.2, 10),
         ("gpt-6-luna", 0.1, 0.01, 0.5),
@@ -361,7 +361,9 @@ def test_published_openai_cache_writes_use_the_full_request_context_boundary(
         + 1000 * output_rate
     ) / 1_000_000
     assert estimate_sample_cost(sample, model) == pytest.approx(expected)
-    expected_as_of = "2026-11-04" if model_id == "gpt-5.6-sol" else "2026-11-21"
+    expected_as_of = (
+        "2026-12-02" if model_id in {"gpt-5.6-sol", "gpt-5.6-terra"} else "2026-11-21"
+    )
     assert model["pricing_metadata"]["as_of"] == expected_as_of
 
 
@@ -370,7 +372,7 @@ def test_published_openai_cache_writes_use_the_full_request_context_boundary(
     [
         ("gpt-5.6-luna", 0.2, 1.2),
         ("gpt-5.6-terra", 2, 12),
-        ("gpt-5.6-sol", 4, 20),
+        ("gpt-5.6-sol", 5, 30),
         ("gpt-6-astra", 10, 50),
         ("gpt-6-sol", 2, 10),
         ("gpt-6-luna", 0.1, 0.5),
@@ -421,16 +423,15 @@ def test_current_release_refreshes_every_reviewed_snapshot_row():
         return {m for (_, m), rates in PUBLIC_PRICING.items() if rates[2] == day}
 
     assert {rates[2] for rates in PUBLIC_PRICING.values()} == {
-        "2026-11-04",
         "2026-11-18",
         "2026-11-21",
         "2026-11-23",
         "2026-11-27",
+        "2026-12-02",
     }
-    # The promotional gpt-5.6-sol price ended 2026-11-30 and no later rate is
-    # published: the row is not re-dated past its promotion end, so it goes
-    # stale on 2026-12-05.
-    assert priced_on("2026-11-04") == {"gpt-5.6-sol"}
+    # The post-promotion gpt-5.6 Sol rates and the unchanged Terra rates were
+    # read from the official pages on 2026-12-02.
+    assert priced_on("2026-12-02") == {"gpt-5.6-sol", "gpt-5.6-terra"}
     # Moonshot's page renders no prices, so the two Kimi rows keep their date.
     assert priced_on("2026-11-18") == {"kimi-k3.1-pro", "kimi-k3.1-pro-highspeed"}
     assert priced_on("2026-11-23") == {"claude-haiku-4-5-20251001", "claude-opus-4-8"}

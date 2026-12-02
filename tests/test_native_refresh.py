@@ -283,7 +283,8 @@ def test_reviewed_native_prices_keep_cache_partitions_and_provenance(
     assert priced.get("cache_write_input_cost_per_million") == write_rate
     as_of = priced["pricing_metadata"]["as_of"]
     held_back = {
-        "gpt-5.6-sol": "2026-11-04",
+        "gpt-5.6-sol": "2026-12-02",
+        "gpt-5.6-terra": "2026-12-02",
         "kimi-k3.1-pro": "2026-11-18",
         "kimi-k3.1-pro-highspeed": "2026-11-18",
     }

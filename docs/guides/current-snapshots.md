@@ -60,7 +60,9 @@ endpoint is integrated. `foundry` has no default URL and no discovery; `catalog 
 Bundled native prices apply to the reviewed default base URL. A different
 endpoint leaves the price unknown, including persisted official snapshots;
 supply an explicitly reviewed override for that deployment. OpenRouter keeps
-its own route prices. Kimi Highspeed is priced separately from standard Kimi.
+its own route prices, including for Meta Muse (`meta/muse-spark-1.3`), which has
+no bundled price; see [Meta Muse](native-providers.md#meta-muse). Kimi Highspeed
+is priced separately from standard Kimi.
 
 The bundled retirement rows have a visible end date. The doctor and dry-run
 report `snapshot.valid_until` for the selected models' rows (absent when none

@@ -1,5 +1,6 @@
 """Every advertised new native example has bounded, complete local fixtures."""
 
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -8,7 +9,7 @@ from llm_preflight.catalog import resolve_models
 from llm_preflight.client import create_client
 from llm_preflight.contracts import check_contract
 from llm_preflight.features import estimate_budget
-from llm_preflight.pricing import PUBLIC_PRICING
+from llm_preflight.pricing import PUBLIC_PRICING, pricing_coverage_report
 from llm_preflight.runner import load_config, validate_config_validations
 
 EXAMPLES = [
@@ -74,3 +75,18 @@ def test_price_sensitive_example_overrides_have_been_re_reviewed(name):
         if "pricing_metadata" in model
     ]
     assert dated == ["2026-11-21"]
+
+
+def test_muse_openrouter_example_passes_contract_and_never_uses_a_native_price():
+    path = Path("examples/meta-muse-spark-1.3-openrouter.json")
+    config = load_config(path)
+    assert config["models"][0] == {
+        "provider": "openrouter",
+        "model": "meta/muse-spark-1.3",
+    }
+    validate_config_validations(config)
+    assert check_contract(config)["ok"] is True
+    report = pricing_coverage_report(resolve_models(config), today=date(2026, 12, 2))
+    price = report["models"][0]
+    assert price["source"] != "official snapshot"
+    assert price["source"] in {"openrouter routed", "unknown"}

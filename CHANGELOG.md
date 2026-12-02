@@ -4,6 +4,10 @@ All notable changes to this project are documented here.
 
 ## Unreleased
 
+### Added
+
+- A [Meta Muse example](examples/meta-muse-spark-1.3-openrouter.json) for `openrouter:meta/muse-spark-1.3`, and a Meta Muse section in [native providers](docs/guides/native-providers.md#meta-muse) with the OpenRouter route and an `openai_compatible` recipe for the Meta Model API (`https://api.meta.ai/v1`). Muse has no bundled price, so supply your own rates; the Meta Model API recipe is not live-smoked.
+
 ### Changed
 
 - `glm-5.4` is now priced from Z.ai's [pricing page](https://docs.z.ai/guides/overview/pricing), read on 2026-12-02: 1.40 input, 0.26 cache read and 4.40 output per million tokens. `mistral-small-4-0-26-03`, `ministral-3-14b-25-12`, `ministral-3-8b-25-12`, `ministral-3-3b-25-12` and their second IDs (`mistral-small-2603`, `ministral-14b-2512`, `ministral-8b-2512`, `ministral-3b-2512`) are priced from their [Mistral model pages](https://docs.mistral.ai/models), also read on 2026-12-02. The GLM-5.3 rows, the DeepSeek rows and both MiniMax rows were re-read the same day and are unchanged. Breaking: for `glm-5.4` and the eight Mistral IDs, `--dry-run` with `max_estimated_cost_usd` or `require_current_pricing` now exits 0 where it exited 2 for the unknown price (unless the estimate is over the cap), and `--pricing-check` exits 0 where it exited 1; and an approval receipt, saved plan or standing approval from `canary approve` for a config naming any re-dated model verifies as `mismatch`, because the pricing review date is part of the plan. Record receipts again with `--dry-run --approval-receipt --replace-approval-receipt`, and approve the canary again with `canary approve`. See [current snapshots](docs/guides/current-snapshots.md).

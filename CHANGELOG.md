@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented here.
 
+## Unreleased
+
+### Changed
+
+- `gemini-2.5-pro` and `gemini-2.5-flash` are now bundled as retired, read from Google's [deprecations page](https://aistudio.google.com/docs/deprecations) on 2026-12-02: both shut down on 2026-12-01, and their endpoints now route requests to `gemini-3.8-flash` and `gemini-3.5-flash-lite` (billed at the replacement's rates). Breaking: the retirement verdict for these IDs is `retired` (fail) with the replacement named, where it was `unknown`, so `--audit-source --ci`, `--doctor` and `--dry-run` exit 1 where they exited 0; the retirement snapshot's newest review date moves to 2026-12-02, so saved plans and approval receipts verify as `mismatch` until recorded again with `--dry-run --approval-receipt --replace-approval-receipt`. See [retirements](docs/guides/retirements.md).
+
 ## 2.27.0 - 2026-12-01
 
 ### Added

@@ -307,6 +307,22 @@ _GEMINI = {
         retirement_date="2027-05-07",
         replacement="gemini-3.5-flash-lite",
     ),
+    # The page lists a shutdown date and routes requests to the replacement, so
+    # these are recorded retired, not as redirects.
+    "gemini-2.5-pro": _row(
+        "retired",
+        source_url=GEMINI_DEPRECATIONS_URL,
+        retirement_date="2026-12-01",
+        replacement="gemini-3.8-flash",
+        as_of="2026-12-02",
+    ),
+    "gemini-2.5-flash": _row(
+        "retired",
+        source_url=GEMINI_DEPRECATIONS_URL,
+        retirement_date="2026-12-01",
+        replacement="gemini-3.5-flash-lite",
+        as_of="2026-12-02",
+    ),
 }
 
 # Foundry: the "Microsoft" table of the official retirement schedule, keyed by

@@ -464,6 +464,7 @@ def test_current_release_refreshes_every_reviewed_snapshot_row():
     assert {row["as_of"] for row in PUBLIC_RETIREMENTS.values()} == {
         "2026-11-21",
         "2026-11-26",
+        "2026-12-02",
     }
 
     def retired_on(day):
@@ -474,6 +475,7 @@ def test_current_release_refreshes_every_reviewed_snapshot_row():
         }
 
     assert retired_on("2026-11-26") == {"mai-thinking-1"}
+    assert retired_on("2026-12-02") == {"gemini-2.5-pro", "gemini-2.5-flash"}
 
 
 def test_current_typesafe_catalog_snapshot_is_priced_but_not_text_callable():

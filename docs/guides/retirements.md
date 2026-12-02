@@ -66,7 +66,8 @@ The same verdict appears in `--doctor` and `--dry-run` for the models a
 configuration approves.
 
 Bundled retirement rows were rechecked on **2026-11-21**, except the Foundry
-`mai-thinking-1` row (**2026-11-26**). Non-retired rows become stale on
+`mai-thinking-1` row (**2026-11-26**) and the retired Gemini 2.5 rows
+(**2026-12-02**). Non-retired rows become stale on
 **2026-12-22** (day 31; the `mai-thinking-1` row on 2026-12-27), and `--ci` then returns `3`; retired models still return `1`. Pricing snapshots have their own review dates and expiry.
 
 To turn the findings into a draft pull request that swaps the IDs and checks
@@ -180,7 +181,7 @@ from the ID.
   [deprecations page](https://developers.openai.com/api/docs/deprecations).
   OpenAI publishes no active list, so an OpenAI ID absent from that page is
   `unknown`, not `active`.
-- Gemini: seven targeted rows from Google's
+- Gemini: nine targeted rows from Google's
   [deprecations page](https://aistudio.google.com/docs/deprecations) and
   [Gemini 4 Argon model page](https://aistudio.google.com/docs/models/gemini-4-argon).
   Gemini 4 Argon, 4 Neon, 3.6 Flash and 3.8 Flash are active. `gemini-3.5-flash` and
@@ -189,7 +190,10 @@ from the ID.
   They are recorded active, and the verdict names the route; it has no
   retirement date and no replacement command. `gemini-3.1-flash-lite` is
   deprecated and retires on 2027-05-07; Google names `gemini-3.5-flash-lite`
-  as its replacement. `gemini-3.1-pro-preview` has no row because the page
+  as its replacement. `gemini-2.5-pro` and `gemini-2.5-flash` retired on
+  2026-12-01: their endpoints now route to `gemini-3.8-flash` and
+  `gemini-3.5-flash-lite`, and the verdict names that replacement.
+  `gemini-3.1-pro-preview` has no row because the page
   states no shutdown date or replacement. Other Gemini IDs remain unknown;
   this is partial coverage.
 - Foundry: one row, `MAI-Thinking-1`, from the Microsoft table of the
@@ -206,7 +210,7 @@ from the ID.
 
 ## Release retirement review
 
-The snapshot contains 122 rows: 38 Anthropic, 76 OpenAI, seven Gemini and one Foundry.
+The snapshot contains 124 rows: 38 Anthropic, 76 OpenAI, nine Gemini and one Foundry.
 121 rows were reviewed on 2026-11-21 and become stale on 2026-12-22; the
 `mai-thinking-1` row was reviewed on 2026-11-26 and becomes stale on
 2026-12-27

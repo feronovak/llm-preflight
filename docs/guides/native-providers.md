@@ -106,15 +106,16 @@ key held in an environment variable you name:
   "provider": "openai_compatible",
   "model": "muse-spark-1.3",
   "base_url": "https://api.meta.ai/v1",
-  "api_key_env": "MODEL_API_KEY",
-  "input_cost_per_million": 0,
-  "output_cost_per_million": 0
+  "api_key_env": "MODEL_API_KEY"
 }
 ```
 
-Replace the two `0` placeholders with the rates from Meta's pricing page before
-you rely on a cost estimate. This recipe is not live-smoked, so supply your own
-rates and check a first call yourself. Meta's Chat Completions route rejects
+As written the price is unknown, so `--pricing-check` exits 1 and a cost cap
+refuses the dry run. To price it, add `input_cost_per_million` and
+`output_cost_per_million` with the rates from Meta's pricing page and a
+`pricing_metadata` block with its `source_url` and a reviewed `as_of` date. Do
+not use `0` as a placeholder: it counts as a known free price. This recipe is
+not live-smoked, so supply your own rates and check a first call yourself. Meta's Chat Completions route rejects
 some fields (for example `stop`, `n` above 1 and `reasoning_effort: none`), and
 llm-preflight does not refuse them before the request.
 

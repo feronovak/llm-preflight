@@ -935,7 +935,7 @@ def test_official_findings_are_text_rendered_with_their_source(sw, monkeypatch):
 
 def test_real_model_pages_are_https_pages_with_an_id_family_each():
     sw = _load()
-    assert set(sw.MODEL_PAGES) == set(sw.MODEL_ID_PREFIXES) == set(OFFICIAL)
+    assert set(sw.MODEL_PAGES) == set(sw.MODEL_ID_PREFIXES) >= set(OFFICIAL)
     assert all(url.startswith("https://") for url in sw.MODEL_PAGES.values())
 
 
@@ -1032,3 +1032,131 @@ def test_main_lists_acknowledged_in_json_and_text(sw, monkeypatch, capsys):
     assert sw.main([], read) == 0
     text = capsys.readouterr().out
     assert "acknowledged price signal: price-signal:zai:glm-5.3-flash" in text
+
+
+REAL_MODEL_PAGES = dict(_load().MODEL_PAGES)  # the `sw` fixture empties the module's
+REAL_DEPRECATION_URLS = dict(_load().DEPRECATION_URLS)
+
+NEW_PAGES = {
+    "mistral": ("https://docs.mistral.ai/models", {"mistral-large-4-0", "codestral-25-08"}),
+    "deepseek": ("https://api-docs.deepseek.com/quick_start/pricing", {"deepseek-flash", "deepseek-v4-pro"}),
+    "qwen": ("https://www.alibabacloud.com/help/en/model-studio/models", {"qwen3.8-flash", "qwen4-pro"}),
+    "moonshot": ("https://platform.kimi.ai/docs/models", {"kimi-k3.1-pro", "kimi-k4"}),
+    "zai": ("https://docs.z.ai/guides/overview/overview", {"glm-5.4", "glm-5.3"}),
+    "minimax": ("https://platform.minimax.io/docs/guides/models-intro", {"MiniMax-M3.1-Flash", "MiniMax-H3"}),
+    "cohere": ("https://docs.cohere.com/docs/models", {"command-a-plus-05-2026", "command-r7b-12-2024"}),
+}  # fmt: skip
+
+
+@pytest.mark.parametrize("provider", sorted(NEW_PAGES))
+def test_recorded_model_page_lists_its_ids(sw, provider):
+    url, expected = NEW_PAGES[provider]
+    body = (FIXTURES / f"models_{provider}.html").read_text()
+    assert sw.model_ids(provider, body) == expected
+    assert REAL_MODEL_PAGES[provider] == url
+
+
+def test_guide_link_text_is_not_a_mistral_id(sw):
+    body = (FIXTURES / "models_mistral.html").read_text()
+    assert "mistral-api-guide" not in sw.model_ids("mistral", body)
+
+
+def test_new_pages_report_unbundled_ids_with_their_source(sw, monkeypatch):
+    monkeypatch.setattr(sw, "MODEL_PAGES", {p: u for p, (u, _) in NEW_PAGES.items()})
+    served = {u: f"models_{p}.html" for p, (u, _) in NEW_PAGES.items()}
+    findings, _ = sw.run(None, _reader(served))
+    new = _new(findings)
+    assert new["new-model:zai:glm-5.4"]["source"] == NEW_PAGES["zai"][0]
+    assert new["new-model:minimax:MiniMax-H3"]["source"] == NEW_PAGES["minimax"][0]
+    assert not _by_type(findings, "fetch-failed")
+
+
+def _new_provider_reader():
+    def read(url):
+        if url == ROUTER:
+            return (FIXTURES / "openrouter_new_providers.json").read_bytes()
+        return (FIXTURES / "page_v1.html").read_bytes()
+
+    return read
+
+
+def test_new_openrouter_author_is_one_new_provider_finding(sw):
+    findings, _ = sw.run(None, _new_provider_reader())
+    found = {f["key"]: f for f in _by_type(findings, "new-provider")}
+    assert set(found) == {"new-provider:amazon", "new-provider:meta"}
+    assert found["new-provider:amazon"]["models"] == ["ergo-1", "ergo-1-lite"]
+    assert found["new-provider:amazon"]["source"] == "openrouter"
+    assert found["new-provider:meta"]["models"] == ["muse-1"]
+
+
+def test_new_provider_skips_non_text_unknown_free_and_router_entries(sw):
+    findings, _ = sw.run(None, _new_provider_reader())
+    text = json.dumps(_by_type(findings, "new-provider"))
+    for noise in ("pixel-lab", "no-arch-lab", ":free", "openrouter/", "auto", "~"):
+        assert noise not in text
+
+
+def test_bundled_and_page_watched_authors_are_not_new_providers(sw, monkeypatch):
+    monkeypatch.setattr(
+        sw, "MODEL_PAGES", {"cohere": "https://docs.cohere.com/docs/models"}
+    )
+    payload = {"data": [
+        {"id": "cohere/command-a", "architecture": {"output_modalities": ["text"]}},
+        {"id": "openai/gpt-new", "architecture": {"output_modalities": ["text"]}},
+    ]}  # fmt: skip
+    assert not _by_type(sw.openrouter_findings(payload), "new-provider")
+
+
+def test_new_provider_is_text_rendered_with_its_models(sw):
+    findings, _ = sw.run(None, _new_provider_reader())
+    lines = sw.render_text(findings).splitlines()
+    assert (
+        "new-provider: new-provider:amazon (source: openrouter) models: ergo-1, ergo-1-lite"
+        in lines
+    )
+
+
+NEW_DEPRECATION_PAGES = {
+    "MISTRAL_LIFECYCLE_URL": "mistral",
+    "XAI_RELEASE_NOTES_URL": "xai",
+    "DEEPSEEK_UPDATES_URL": "deepseek",
+    "QWEN_DEPRECATIONS_URL": "qwen",
+    "MOONSHOT_MODELS_URL": "moonshot",
+    "MINIMAX_RELEASE_NOTES_URL": "minimax",
+    "COHERE_DEPRECATIONS_URL": "cohere",
+    "BEDROCK_LIFECYCLE_URL": "bedrock",
+}
+RETIREMENT_LINE = "<p>Model example-1 will be retired on 2027-01-15.</p>"
+
+
+def _page_with(name, extra=""):
+    body = (FIXTURES / f"deprecations_{name}.html").read_text()
+    return body.replace("</main>", extra + "</main>")
+
+
+@pytest.mark.parametrize("constant, name", sorted(NEW_DEPRECATION_PAGES.items()))
+def test_retirement_line_on_a_new_page_is_page_changed(sw, monkeypatch, constant, name):
+    url = REAL_DEPRECATION_URLS[constant]
+    monkeypatch.setattr(sw, "DEPRECATION_URLS", {constant: url})
+    monkeypatch.setattr(sw, "PUBLIC_PRICING_SOURCES", {})
+    monkeypatch.setattr(sw, "PUBLIC_RETIREMENTS", {})
+    first = _reader({url: _page_with(name)})
+    _, snapshot = sw.run(None, first)
+    quiet = sw.run(snapshot, first)[0]
+    assert not _by_type(quiet, "page-changed") + _by_type(quiet, "fetch-failed")
+    second = _reader({url: _page_with(name, RETIREMENT_LINE)})
+    changed = _by_type(sw.run(snapshot, second)[0], "page-changed")
+    assert [(f["url"], f["cited_by"]) for f in changed] == [
+        (url, [f"retirements constant {constant}"])
+    ]
+    assert any("example-1" in line for line in changed[0]["changed_lines"])
+
+
+def test_real_bundle_watches_every_new_deprecation_page():
+    sw = _load()
+    assert set(NEW_DEPRECATION_PAGES) <= set(REAL_DEPRECATION_URLS)
+    assert "FOUNDRY_RETIREMENTS_URL" in REAL_DEPRECATION_URLS
+    assert all(u.startswith("https://") for u in REAL_DEPRECATION_URLS.values())
+    assert {sw.watched_url(u) for u in REAL_DEPRECATION_URLS.values()} <= set(
+        sw.cited_urls()
+    )

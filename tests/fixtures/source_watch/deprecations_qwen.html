@@ -1,0 +1,24 @@
+<html><body><main>
+<p>To optimize resources and provide users with the latest, most advanced models, Alibaba Cloud Model Studio periodically retires legacy models. This topic describes the model retirement process.</p>
+<p>Model types</p>
+<p>Model Studio offers two types of models: stable and preview. We recommend using stable models for production workloads.</p>
+<p>Stable models: Production-ready, commercially supported releases. A model series is available in three forms: the series name (for example, qwen-max, qwen-plus, qwen-turbo), a dated version name (for example, qwen-max-2025-01-25), and a -latest alias (for example, qwen-max-latest). All three forms are stable models.</p>
+<p>Preview models: Public preview releases, identified by preview, beta, or experimental in the model ID, or explicitly labeled &quot;Preview&quot; in the documentation or console. Preview models are intended for validating new capabilities and collecting feedback. They are updated more frequently and may be retired later.</p>
+<p>Retirement checkpoints</p>
+<p>Model retirement means that an older model version stops providing service, and you must switch to another model to continue using it. Resources created from the retired model, such as throughput reservations, dedicated deployments, model training, and LoRA deployments, also stop according to their own schedules. The schedule for each service type is as follows.</p>
+<p>Service typeCustomer notificationStop new purchasesStop renewalsStop service</p>
+<p>The key checkpoints for retiring public pool pay-as-you-go model API calls are as follows:</p>
+<p>Start of retirementA retirement announcement is published to inform you of the plan. From this date, new users cannot access the model, and the model&#x27;s default rate limits (QPM and TPM) may be gradually reducedSame for stable and preview models</p>
+<p>End of Marketing (EoM)All new purchases of the model stop. For pay-as-you-go models, new customers can no longer subscribe to the model&#x27;s pay-as-you-go billing serviceStable models: 30 days after the start of retirement; preview models: not applicable</p>
+<p>End of Service (EoS)All model services stop. Existing inference services can no longer be called, console features and documentation are retired, and related data is cleaned up and access permissions are revokedStable models: 3 months after the start of retirement; preview models: 14 days after the start of retirement</p>
+<p>Stable models: A retirement notice is published no later than 3 months before End of Service (EoS).</p>
+<p>Preview models: A retirement notice is published no later than 14 days before End of Service (EoS).</p>
+<p>If you have called a model scheduled for retirement in the last 3 months, we will also notify you by email or internal message.</p>
+<p>Retirement impact</p>
+<p>Model inference: Model inference will be discontinued. API calls to the retired model will fail.</p>
+<p>Console features and official documentation: Associated console features (such as Model Gallery and Experience Center) and the official documentation will also be retired. Related data is cleaned up and access permissions are revoked.</p>
+<p>Changes to retirement plans</p>
+<p>If risks arise, a retirement may be paused, postponed, or canceled. If a retirement is canceled, the model returns to normal sale and may be included in a later retirement plan.</p>
+<p>Published announcements may be updated, for example, to change replacement models or to cancel the retirement of some models. Any update includes a &quot;Change notes&quot; section that describes what changed, why, and how it compares with the previous version.</p>
+<p>Go to the Singapore region&#x27;s Model Monitoring page to check if your account is using any models scheduled for retirement.</p>
+</main></body></html>

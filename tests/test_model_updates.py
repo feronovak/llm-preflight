@@ -144,7 +144,6 @@ def test_current_smoke_examples_choose_direct_gemini_routes():
 
 
 def run_ergo_example(monkeypatch, capsys, flag):
-    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
     monkeypatch.setattr(
         sys,
         "argv",
@@ -175,7 +174,14 @@ def test_ergo_openrouter_example_passes_offline_checks(monkeypatch, capsys):
     assert plan["possible_requests"] == 1
 
 
-def test_ergo_openrouter_example_price_is_unknown_without_a_key(monkeypatch, capsys):
+@pytest.mark.parametrize("key", [None, "test-key"])
+def test_ergo_openrouter_example_price_is_unknown_with_or_without_a_key(
+    monkeypatch, capsys, key
+):
+    if key:
+        monkeypatch.setenv("OPENROUTER_API_KEY", key)
+    else:
+        monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
     status, report = run_ergo_example(monkeypatch, capsys, "--pricing-check")
     assert status == 1
     (model,) = report["models"]

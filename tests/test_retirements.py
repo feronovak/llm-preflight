@@ -933,7 +933,7 @@ def test_mistral_snapshot_pins_reviewed_rows():
 
     small = retirement_verdict("mistral", "mistral-small-2506", today)
     assert small["status"] == "retired"
-    assert small["replacement"] == "mistral-small-4-0-26-03"
+    assert small["replacement"] == "mistral-small-2603"
     assert small["replacement_status"] == "unknown"
 
 
@@ -950,7 +950,7 @@ def test_mistral_latest_aliases_have_no_row():
 def test_mistral_current_models_have_no_retirement_row():
     for model in (
         "mistral-large-4-0",
-        "mistral-small-4-0-26-03",
-        "ministral-3-8b-25-12",
+        "mistral-small-2603",
+        "ministral-8b-2512",
     ):
         assert ("mistral", model) not in PUBLIC_RETIREMENTS

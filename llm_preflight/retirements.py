@@ -394,10 +394,10 @@ _MINIMAX: dict[str, dict[str, Any]] = {
 }
 
 _MISTRAL_LARGE_4 = "mistral-large-4-0"
-_MISTRAL_SMALL_4 = "mistral-small-4-0-26-03"
-_MINISTRAL_14B = "ministral-3-14b-25-12"
-_MINISTRAL_8B = "ministral-3-8b-25-12"
-_MINISTRAL_3B = "ministral-3-3b-25-12"
+_MISTRAL_SMALL_4 = "mistral-small-2603"
+_MINISTRAL_14B = "ministral-14b-2512"
+_MINISTRAL_8B = "ministral-8b-2512"
+_MINISTRAL_3B = "ministral-3b-2512"
 
 # Mistral: the text-generation rows of the "Deprecated & retired models" table
 # on the official model list, keyed by each API ID the table prints, in lower

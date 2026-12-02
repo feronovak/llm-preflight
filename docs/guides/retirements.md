@@ -219,7 +219,7 @@ from the ID.
   the table prints. `codestral-2508` (retires 2026-12-31) and `mistral-large-2512`
   and `mistral-medium-3-5` (retire 2027-04-30) are deprecated; the rest are
   retired. A replacement is recorded only when the table names a model with a
-  bundled price, such as `mistral-large-4-0` or `mistral-small-4-0-26-03`; the
+  bundled price, such as `mistral-large-4-0` or `mistral-small-2603`; the
   others name none. `-latest` aliases and table rows with no API ID have no
   row, and current Mistral models carry no row, so any other Mistral ID is
   `unknown`. The source scan reads Mistral IDs only as `mistral-large-*`, so

@@ -639,50 +639,50 @@
     {
       "provider": "mistral",
       "model": "mistral-small-4-0-26-03",
-      "tier": 2,
-      "reason": "Mistral Small 4, generally available"
+      "tier": 3,
+      "reason": "versioned ID printed on the model page; the API rejected it on 2026-12-02"
     },
     {
       "provider": "mistral",
       "model": "mistral-small-2603",
-      "tier": 3,
-      "reason": "second ID of mistral-small-4-0-26-03"
+      "tier": 2,
+      "reason": "Mistral Small 4, generally available, smoke-tested 2026-12-02"
     },
     {
       "provider": "mistral",
       "model": "ministral-3-14b-25-12",
-      "tier": 2,
-      "reason": "Ministral 3 14B, generally available"
+      "tier": 3,
+      "reason": "versioned ID printed on the model page; the API rejected it on 2026-12-02"
     },
     {
       "provider": "mistral",
       "model": "ministral-14b-2512",
-      "tier": 3,
-      "reason": "second ID of ministral-3-14b-25-12"
+      "tier": 2,
+      "reason": "Ministral 3 14B, generally available, smoke-tested 2026-12-02"
     },
     {
       "provider": "mistral",
       "model": "ministral-3-8b-25-12",
-      "tier": 2,
-      "reason": "Ministral 3 8B, generally available"
+      "tier": 3,
+      "reason": "versioned ID printed on the model page; the API rejected it on 2026-12-02"
     },
     {
       "provider": "mistral",
       "model": "ministral-8b-2512",
-      "tier": 3,
-      "reason": "second ID of ministral-3-8b-25-12"
+      "tier": 2,
+      "reason": "Ministral 3 8B, generally available, smoke-tested 2026-12-02"
     },
     {
       "provider": "mistral",
       "model": "ministral-3-3b-25-12",
-      "tier": 2,
-      "reason": "Ministral 3 3B, generally available"
+      "tier": 3,
+      "reason": "versioned ID printed on the model page; the API rejected it on 2026-12-02"
     },
     {
       "provider": "mistral",
       "model": "ministral-3b-2512",
-      "tier": 3,
-      "reason": "second ID of ministral-3-3b-25-12"
+      "tier": 2,
+      "reason": "Ministral 3 3B, generally available, smoke-tested 2026-12-02"
     },
     {
       "provider": "moonshot",

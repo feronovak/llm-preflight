@@ -213,7 +213,7 @@ from the ID.
 The snapshot contains 124 rows: 38 Anthropic, 76 OpenAI, nine Gemini and one Foundry.
 121 rows were reviewed on 2026-11-21 and become stale on 2026-12-22; the
 `mai-thinking-1` row was reviewed on 2026-11-26 and becomes stale on
-2026-12-27
+2026-12-27; the two retired Gemini 2.5 rows were reviewed on 2026-12-02
 (non-retired rows only; retired rows remain failures). The added dated OpenAI IDs
 `gpt-5.4-nano-2026-03-17` and `gpt-5.1-2025-11-13` share the published
 2027-04-01 retirement date of their aliases. The GPT-4o, GPT-4o mini, GPT-4.1 and

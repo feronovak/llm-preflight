@@ -1,6 +1,6 @@
 # Model catalogue: discover, test, and keep models
 
-**Last reviewed:** 2026-11-11 · **As of:** v2.24.2
+**Last reviewed:** 2026-12-03 · **As of:** v2.27.5
 
 Use the catalogue when you want a small, trusted list of models for your own
 work. It is deliberately a local workflow: provider catalogues are broad;
@@ -55,6 +55,11 @@ directory that already holds your own files, such as `catalog init .`, the
 Keep API keys in `benchmarks/.env.production`, never in JSON or Git. If your
 project already has a neighbouring `.env.production`, setup reuses it rather
 than copying keys. `catalog init` asks before changing an existing workspace.
+`catalog init` also keeps the workspace out of git: in a new directory, or one
+holding only workspace files, it writes a `.gitignore` containing `*`; in a
+directory that already holds your own files (for example `catalog init .`) it
+adds only the workspace files to `.gitignore`. The key file and workspace files
+are created owner-only (mode 0600; new directories 0700).
 
 ## First time: choose models without guessing
 

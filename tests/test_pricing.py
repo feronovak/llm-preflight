@@ -831,6 +831,31 @@ def test_jev_snapshot_prices_input_only(model_id):
     assert model["pricing_metadata"]["source_url"] == "https://docs.typesafe.ai/models"
 
 
+@pytest.mark.parametrize(
+    ("model_id", "input_price", "output_price"),
+    [
+        (m, i, o)
+        for m, i, o in [
+            ("command-r-plus-08-2024", 2.5, 10.0),
+            ("command-r-03-2024", 0.5, 1.5),
+            ("command-r", 0.5, 1.5),
+            ("command-r-plus-04-2024", 3.0, 15.0),
+            ("command-r-plus", 3.0, 15.0),
+            ("command-light", 0.3, 0.6),
+        ]
+    ],
+)
+def test_cohere_snapshot_prices_come_from_the_pricing_faq(
+    model_id, input_price, output_price
+):
+    model = apply_public_pricing({"provider": "cohere", "model": model_id})
+
+    assert model["input_cost_per_million"] == input_price
+    assert model["output_cost_per_million"] == output_price
+    assert model["pricing_metadata"]["as_of"] == "2026-12-03"
+    assert model["pricing_metadata"]["source_url"] == "https://cohere.com/pricing"
+
+
 def test_public_pricing_snapshot_is_reviewed_for_this_release():
     from llm_preflight.pricing import PUBLIC_PRICING, PUBLIC_PRICING_SOURCES
 
@@ -852,6 +877,12 @@ def test_public_pricing_snapshot_is_reviewed_for_this_release():
         ("mistral", "ministral-8b-2512"): (0.15, 0.15, "2026-12-02"),
         ("mistral", "ministral-3-3b-25-12"): (0.1, 0.1, "2026-12-02"),
         ("mistral", "ministral-3b-2512"): (0.1, 0.1, "2026-12-02"),
+        ("cohere", "command-r-plus-08-2024"): (2.5, 10.0, "2026-12-03"),
+        ("cohere", "command-r-03-2024"): (0.5, 1.5, "2026-12-03"),
+        ("cohere", "command-r"): (0.5, 1.5, "2026-12-03"),
+        ("cohere", "command-r-plus-04-2024"): (3.0, 15.0, "2026-12-03"),
+        ("cohere", "command-r-plus"): (3.0, 15.0, "2026-12-03"),
+        ("cohere", "command-light"): (0.3, 0.6, "2026-12-03"),
         ("openai", "gpt-5.6-luna"): (0.2, 1.2, "2026-11-21"),
         ("openai", "gpt-5.6-terra"): (2.0, 12.0, "2026-12-02"),
         ("openai", "gpt-5.6-sol"): (5.0, 30.0, "2026-12-02"),

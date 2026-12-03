@@ -246,6 +246,9 @@ run` exits 0 unless `--ci` is set, then the same; both exit 2 on a usage error
 or an unreadable file. Reports (text, JSON, markdown) carry the changed field,
 its baseline and current value and the tolerance, plus the run-day
 `pricing_coverage` and `retirements` status as information, never as drift.
+Text and markdown reports show that status as readable lines, for example
+`run-day pricing: 1 priced, 0 undated, 0 stale, 0 unknown, 0 exempt` and `run-day retirements openai/gpt-4o: active`;
+`--format json` keeps the full objects.
 They hold no response or prompt text. Saved results follow `save_responses`.
 
 ## Standing approval for scheduled runs

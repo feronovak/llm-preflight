@@ -518,7 +518,42 @@ def _cell(value: Any) -> str:
 
 
 def _status_lines(report: dict[str, Any], bullet: str) -> list[str]:
+    """Run-day pricing and retirement status, one fact per line."""
     status = report.get("status")
     if not status:
         return []
-    return [f"{bullet}run-day {key}: {_cell(value)}" for key, value in status.items()]
+    lines: list[str] = []
+    pricing = status.get("pricing_coverage") or {}
+    lines += _status_block(
+        bullet,
+        "pricing",
+        pricing.get("summary") or {},
+        pricing.get("models") or [],
+        ("priced", "undated", "stale", "unknown", "exempt"),
+    )
+    retirements = status.get("retirements") or {}
+    lines += _status_block(
+        bullet,
+        "retirements",
+        retirements.get("summary") or {},
+        retirements.get("models") or [],
+        tuple(retirements.get("summary") or {}),
+    )
+    return lines
+
+
+def _status_block(
+    bullet: str,
+    label: str,
+    summary: dict[str, Any],
+    models: list[dict[str, Any]],
+    keys: tuple[str, ...],
+) -> list[str]:
+    counts = ", ".join(f"{summary[key]} {key}" for key in keys if key in summary)
+    lines = [f"{bullet}run-day {label}: {counts or 'no models'}"]
+    for entry in models:
+        lines.append(
+            f"{bullet}run-day {label} {entry.get('provider')}/{entry.get('model')}: "
+            f"{entry.get('status')}"
+        )
+    return lines

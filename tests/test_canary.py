@@ -418,6 +418,33 @@ def test_report_shows_run_day_status_as_structure(canary_env):
     assert set(report_of(captured)["status"]) == {"pricing_coverage", "retirements"}
 
 
+def test_text_report_shows_run_day_status_as_readable_lines(canary_env):
+    _code, captured = canary_env.run("--format", "text")
+    status = report_of(canary_env.run("--format", "json")[1])["status"]
+
+    lines = captured.out.splitlines()
+    assert not any("{" in line or "[" in line for line in lines)
+    assert any(line.startswith("  run-day pricing: ") for line in lines)
+    assert any(line.startswith("  run-day retirements: ") for line in lines)
+    for entry in status["pricing_coverage"]["models"]:
+        assert any(
+            f"{entry['provider']}/{entry['model']}: {entry['status']}" in line
+            for line in lines
+        )
+    for entry in status["retirements"]["models"]:
+        assert any(
+            f"{entry['provider']}/{entry['model']}: {entry['status']}" in line
+            for line in lines
+        )
+
+
+def test_json_report_keeps_run_day_status_unchanged(canary_env):
+    status = report_of(canary_env.run("--format", "json")[1])["status"]
+
+    assert set(status["pricing_coverage"]) >= {"ok", "summary", "models"}
+    assert set(status["retirements"]) >= {"decision", "summary", "models"}
+
+
 def test_exit_codes_0_1_3_and_usage_2(canary_env, provider, tmp_path):
     fingerprint = tmp_path / "now.json"
     canary_env.run(fingerprint=fingerprint)

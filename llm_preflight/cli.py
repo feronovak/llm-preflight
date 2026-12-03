@@ -348,6 +348,11 @@ def _models_from_cli(value: str) -> list[dict[str, Any]]:
             raise ValueError(
                 "unprefixed model names must be OpenAI model IDs; use provider:model"
             )
+        known = sorted({*PROVIDER_DEFAULTS, "openai_compatible"})
+        if separator and provider not in known:
+            raise ValueError(
+                f"unsupported provider {provider!r}; choose {', '.join(known)}"
+            )
         models.append(
             {"provider": provider, "model": model}
             if separator
@@ -356,6 +361,11 @@ def _models_from_cli(value: str) -> list[dict[str, Any]]:
     if not models:
         raise ValueError("--models must name at least one model")
     return models
+
+
+def _result_dir_lock(output_dir: Path, *, enabled: bool) -> Any:
+    """Lock the result directory; a --no-save run writes nothing there."""
+    return benchmark_run_lock(output_dir) if enabled else nullcontext()
 
 
 _RETIREMENT_EXIT = {"fail": 1, "inconclusive": 3}
@@ -1093,6 +1103,13 @@ SMOKE_REQUEST: dict[str, Any] = {
 }
 
 
+def _starter_request(provider: str) -> dict[str, Any]:
+    request = dict(SMOKE_REQUEST)
+    if provider != "mistral":
+        request.pop("provider_options")
+    return request
+
+
 def _provider_starter_config(
     provider: str, model: str, api_key_env: str, env_file: str | None = None
 ) -> dict[str, Any]:
@@ -1125,7 +1142,7 @@ def _provider_starter_config(
         "max_requests": 3,
         "max_estimated_cost_usd": 0.05,
         "save_responses": "failures",
-        "request": dict(SMOKE_REQUEST),
+        "request": _starter_request(provider),
     }
     if env_file is not None:
         config["env_file"] = env_file
@@ -3736,6 +3753,8 @@ def main() -> None:
         if args.all and not args.audit_source:
             parser.error("--all requires --audit-source")
         if args.init is not None:
+            if args.audit_source:
+                parser.error("--init cannot be combined with --audit-source")
             if args.config is not None:
                 parser.error("--init cannot be combined with a benchmark configuration")
             _write_starter_config(args.init)
@@ -4044,7 +4063,8 @@ def main() -> None:
                 json.dumps(redact_secrets(payload), indent=2)
                 if args.json
                 else redact_secrets(
-                    _format_dry_run_plan(plan)
+                    # the interactive session already printed this plan
+                    ("" if args.interactive else _format_dry_run_plan(plan))
                     + _migrate_pointer(plan["retirements"], args.config)
                 ),
                 end="" if not args.json else "\n",
@@ -4062,7 +4082,7 @@ def main() -> None:
             return
         check_budget(_budget_config(config, profile_selector))
         use_color = sys.stdout.isatty()
-        with benchmark_run_lock(args.output_dir):
+        with _result_dir_lock(args.output_dir, enabled=not args.no_save):
             result = run_benchmark(
                 config,
                 profile_selector=profile_selector,

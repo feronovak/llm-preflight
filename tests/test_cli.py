@@ -6601,3 +6601,81 @@ def test_verify_approval_receipt_json_output_unchanged(tmp_path, monkeypatch, ca
     assert code == 0
     assert "Approval receipt:" not in out
     assert set(json.loads(out)) == {"plan", "approval_verification"}
+
+
+@pytest.mark.parametrize(
+    "provider, expects_top_p",
+    [("openai", False), ("anthropic", False), ("gemini", False), ("mistral", True)],
+)
+def test_init_provider_starter_carries_mistral_options_only_for_mistral(
+    monkeypatch, tmp_path, provider, expects_top_p
+):
+    config_path = tmp_path / "benchmark.json"
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "llm-preflight",
+            "init",
+            str(config_path),
+            "--template",
+            "provider",
+            "--provider",
+            provider,
+            "--model",
+            "m-test",
+            "--api-key-env",
+            "TEST_KEY",
+        ],
+    )
+
+    cli.main()
+
+    request = json.loads(config_path.read_text())["request"]
+    assert ("provider_options" in request) is expects_top_p
+    assert request["temperature"] == 0
+
+
+def test_quick_dry_run_rejects_an_unknown_provider_with_exit_2(
+    monkeypatch, tmp_path, capsys
+):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["llm-preflight", "--quick", "x", "--models", "foo:bar", "--dry-run"],
+    )
+    with pytest.raises(SystemExit) as exc_info:
+        cli.main()
+    assert exc_info.value.code == 2
+    assert "unsupported provider 'foo'" in capsys.readouterr().err
+
+
+def test_no_save_run_leaves_no_run_lock_behind(monkeypatch, tmp_path):
+    config = tmp_path / "benchmark.json"
+    config.write_text(json.dumps(cli._starter_config()))
+    output_dir = tmp_path / "out"
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["llm-preflight", str(config), "--no-save", "--output-dir", str(output_dir)],
+    )
+
+    with pytest.raises(SystemExit):  # a mock-only run exits 3 (inconclusive)
+        cli.main()
+
+    assert not output_dir.exists() or not list(output_dir.iterdir())
+
+
+def test_init_flag_refuses_audit_source(monkeypatch, tmp_path, capsys):
+    config_path = tmp_path / "benchmark.json"
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["llm-preflight", "--init", str(config_path), "--audit-source", str(tmp_path)],
+    )
+    with pytest.raises(SystemExit) as exc_info:
+        cli.main()
+    assert exc_info.value.code == 2
+    assert "--init cannot be combined with --audit-source" in capsys.readouterr().err
+    assert not config_path.exists()

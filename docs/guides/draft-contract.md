@@ -1,6 +1,6 @@
 # Draft an output contract from your own Python models
 
-**Last reviewed:** 2026-11-30 · **As of:** v2.26.0
+**Last reviewed:** 2026-12-03 · **As of:** v2.27.5
 
 You have a Pydantic model, dataclass or TypedDict that your application parses
 a model reply into. `draft-contract` reads that code and drafts the output

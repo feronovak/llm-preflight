@@ -142,6 +142,29 @@ def test_gemini_rows_reach_source_audit_ci(
     assert ("automatically route" in reason) == (exit_code == 0)
 
 
+@pytest.mark.parametrize(
+    ("day", "decision", "exit_code"),
+    [(date(2026, 12, 14), "inconclusive", 3), (date(2026, 12, 15), "fail", 1)],
+)
+def test_gemini_4_argon_reaches_source_audit_ci_at_its_routing_date(
+    monkeypatch, tmp_path, capsys, day, decision, exit_code
+):
+    (tmp_path / "app.py").write_text('MODEL = "gemini-4-argon"\n')
+    monkeypatch.setattr(cli, "today_utc", lambda: day)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["llm-preflight", "--audit-source", str(tmp_path), "--ci", "--json"],
+    )
+    try:
+        cli.main()
+        status = 0
+    except SystemExit as exc:
+        status = exc.code
+    report = json.loads(capsys.readouterr().out)
+    assert (report["decision"], status) == (decision, exit_code)
+
+
 def test_current_smoke_examples_choose_direct_gemini_routes():
     for name in ("approved-smoke", "cross-provider-run"):
         config = json.loads((Path("examples") / f"{name}.json").read_text())

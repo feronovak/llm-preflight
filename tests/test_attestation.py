@@ -693,6 +693,33 @@ def test_verify_marks_a_record_superseded_once_its_route_retires(
     assert _run(monkeypatch, capsys, "verify", record)[0] == 0
 
 
+def test_gemini_4_argon_record_is_superseded_from_its_routing_date(
+    monkeypatch, capsys, tmp_path
+):
+    _config(
+        tmp_path,
+        {**CONFIG, "models": [{"provider": "gemini", "model": "gemini-4-argon"}]},
+    )
+    monkeypatch.setattr(cli, "today_utc", lambda: date(2026, 12, 14))
+    record = _attest(
+        monkeypatch,
+        capsys,
+        tmp_path,
+        route=("gemini", "gemini-4-argon"),
+        observed="gemini-4-argon-001",
+        timestamp="2026-12-10T08:00:00Z",
+    )
+    assert _gate(monkeypatch, capsys, "--records", "results")[0] == 0
+    assert _run(monkeypatch, capsys, "verify", record)[0] == 0
+    monkeypatch.setattr(cli, "today_utc", lambda: date(2026, 12, 15))
+
+    code, report = _gate(monkeypatch, capsys, "--records", "results")
+
+    assert (code, report["reason_code"]) == (1, "superseded")
+    assert "gemini:gemini-4-argon (retired on 2026-12-15)" in report["why"]
+    assert _run(monkeypatch, capsys, "verify", record)[0] == 3
+
+
 def _alias_route_record(monkeypatch, capsys, tmp_path):
     """A CI record whose checked route is the alias `anthropic:claude-opus-4-1`."""
     _config(

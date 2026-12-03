@@ -41,8 +41,23 @@ cannot succeed, run `mcp-publisher login github` and
 - `MCP_PUBLISHER_VERSION` and `MCP_PUBLISHER_SHA256` in the
   `mcp-registry-publish` job. To update the tool, download the release asset,
   compute its `sha256sum` yourself and change both values in one commit.
-- The published package version in `action.yml` (`package-version` default),
-  `examples/` and the documentation.
+- The published package version, every site below. A pin PR changes all of
+  them; `tests/test_distribution.py` fails when one disagrees with the
+  `action.yml` default. Find them again after a release with
+  `grep -rn "<current version>" --exclude-dir=.git .`.
+  - `action.yml` (`package-version` default);
+  - `examples/github-actions/preflight.yml`, `canary.yml` and
+    `retirement-fix-pr.yml`;
+  - `docs/automation/github-action.md`, `docs/automation/ci.md` and
+    `docs/automation/mcp.md`;
+  - `docs/getting-started/project-integration.md`;
+  - `docs/guides/canary.md`, `docs/guides/native-providers.md` and
+    `docs/guides/current-snapshots.md`;
+  - the pinned-version assertions in `tests/test_distribution.py`,
+    `tests/test_package.py` and `tests/test_documentation.py`.
+
+  `docs/guides/observed-model-comparison.md` and the release-tag history in
+  `docs/automation/github-action.md` name older versions on purpose; leave them.
 
 The Action smoke workflow (`.github/workflows/action-smoke.yml`) passes no
 version. It installs the `action.yml` default, so a pin PR changes nothing

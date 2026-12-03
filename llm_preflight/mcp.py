@@ -264,6 +264,10 @@ def _temporary_env(path: Path):
         os.environ.update(before)
 
 
+# A root is a path start, not the tail of a longer path or URL.
+_ROOT_START = r"(?<![\w.\-/\\:])"
+
+
 def _relative_text(text: str, workspace: Path) -> str:
     """Error text with the workspace prefix removed, so a path reads relative to
     the workspace root and the root itself reads `.`; a sibling directory that
@@ -273,21 +277,43 @@ def _relative_text(text: str, workspace: Path) -> str:
     roots = {*plain, *(repr(root)[1:-1] for root in plain)}
     for root in sorted(roots, key=len, reverse=True):
         escaped = re.escape(root)
-        text = re.sub(escaped + r"(?:/|\\\\|\\)", "", text)
-        text = re.sub(escaped + r"(?![\w.\-/\\])", ".", text)
+        text = re.sub(_ROOT_START + escaped + r"(?:/|\\\\|\\)", "", text)
+        text = re.sub(_ROOT_START + escaped + r"(?![\w.\-/\\])", ".", text)
     return text
 
 
-def _config(path: Path) -> dict[str, Any]:
+def _config_json(path: Path) -> Any:
+    name = display_path(path)
     try:
-        loaded = load_config(path)
+        return json.loads(path.read_text(encoding="utf-8"))
+    except UnicodeDecodeError as exc:
+        raise ValueError(f"config {name}: not valid JSON: {exc}") from exc
     except json.JSONDecodeError as exc:
         raise ValueError(
-            f"config {display_path(path)}: not valid JSON "
+            f"config {name}: not valid JSON: {exc.msg} "
             f"(line {exc.lineno} column {exc.colno})"
         ) from exc
+
+
+def _prompt_file_error(path: Path, parsed: Any) -> ValueError | None:
+    """Name the `prompt_file` whose text is not UTF-8, once the config itself
+    has decoded."""
+    for index, prompt in enumerate(parsed.get("prompts", [])):
+        try:
+            (path.parent / prompt["prompt_file"]).read_text(encoding="utf-8")
+        except UnicodeDecodeError:
+            return ValueError(f"prompts[{index}].prompt_file: not valid UTF-8 text")
+        except (OSError, KeyError, TypeError):
+            continue
+    return None
+
+
+def _config(path: Path) -> dict[str, Any]:
+    parsed = _config_json(path)
+    try:
+        loaded = load_config(path)
     except UnicodeDecodeError as exc:
-        raise ValueError(f"config {display_path(path)}: not valid JSON") from exc
+        raise _prompt_file_error(path, parsed) or exc from exc
     config = apply_provider_presets(apply_model_aliases(loaded))
     validate_config_validations(config)
     return config

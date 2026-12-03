@@ -204,8 +204,9 @@ outside the workspace or a record that is not JSON.
 
 Tool errors name files relative to the workspace root, and the root itself
 reads `.`; success results keep their absolute paths. A config file that is
-not JSON returns `config <path>: not valid JSON (line L column C)`, with no
-position when the file is not UTF-8 text. A line the server cannot parse gets
+not JSON returns `config <path>: not valid JSON: <decoder message> (line L
+column C)`, with no position when the file is not UTF-8 text; a `prompt_file`
+that is not UTF-8 text is named as `prompts[i].prompt_file`. A line the server cannot parse gets
 JSON-RPC error `-32700`; a JSON array (batching is not supported) or any other
 non-object message gets `-32600`.
 

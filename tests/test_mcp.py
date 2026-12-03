@@ -2630,17 +2630,64 @@ def test_validate_config_non_json_names_the_file(tmp_path, path):
         result = _tool_call(tmp_path, tool, {"config": path})["result"]
         assert result["isError"] is True
         assert result["structuredContent"]["error"] == (
-            f"config {path}: not valid JSON (line 1 column 1)"
+            f"config {path}: not valid JSON: Expecting value (line 1 column 1)"
         )
 
 
-def test_validate_config_non_utf8_has_no_position(tmp_path):
+def test_validate_config_non_utf8_keeps_the_decoder_message(tmp_path):
     (tmp_path / "bad.json").write_bytes(b"\xff\xfe\x00")
 
     result = _tool_call(tmp_path, "validate_config", {"config": "bad.json"})["result"]
 
     assert result["isError"] is True
-    assert result["structuredContent"]["error"] == "config bad.json: not valid JSON"
+    assert result["structuredContent"]["error"].startswith(
+        "config bad.json: not valid JSON: 'utf-8' codec can't decode byte 0xff"
+    )
+
+
+def test_validate_config_bom_keeps_the_decoder_message(tmp_path):
+    (tmp_path / "bom.json").write_bytes(b"\xef\xbb\xbf{}")
+
+    result = _tool_call(tmp_path, "validate_config", {"config": "bom.json"})["result"]
+
+    assert result["structuredContent"]["error"] == (
+        "config bom.json: not valid JSON: Unexpected UTF-8 BOM "
+        "(decode using utf-8-sig) (line 1 column 1)"
+    )
+
+
+def test_prompt_file_decode_error_names_the_prompt_file(tmp_path):
+    (tmp_path / "bad.txt").write_bytes(b"\xff\xfe")
+    (tmp_path / "c.json").write_text(
+        json.dumps(
+            {
+                "prompts": [
+                    {"name": "a", "prompt": "ok"},
+                    {"name": "b", "prompt_file": "bad.txt"},
+                ],
+                "models": [{"provider": "mock", "model": "local", "response": "ok"}],
+            }
+        )
+    )
+
+    result = _tool_call(tmp_path, "validate_config", {"config": "c.json"})["result"]
+
+    assert result["isError"] is True
+    error = result["structuredContent"]["error"]
+    assert "prompts[1].prompt_file" in error
+    assert "not valid JSON" not in error
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "https://api.example.com/app/v1/chat",
+        "/srv/app/config.json",
+        "/mnt/app",
+    ],
+)
+def test_relative_text_leaves_text_that_only_contains_the_root(text):
+    assert mcp._relative_text(text, Path("/app")) == text
 
 
 def test_relative_text_edges(tmp_path):

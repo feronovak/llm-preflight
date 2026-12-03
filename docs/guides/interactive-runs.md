@@ -10,7 +10,8 @@ configuration, review local evidence, and decide what to do next. Version
 llm-preflight benchmark.json --interactive
 ```
 
-For a no-spend walkthrough using synthetic routing fixtures:
+For a no-spend walkthrough using synthetic routing fixtures, from a **source
+checkout** (the wheel does not ship `examples/`):
 
 ```bash
 llm-preflight examples/interactive-contract.json --interactive --dry-run --no-env-file
@@ -185,8 +186,8 @@ A plan is evidence, not an executable configuration or authorization.
 
 ## Read the result
 
-To exercise the local mock, run the walkthrough without `--dry-run`, select
-`r`, then confirm `y`:
+To exercise the local mock, run the walkthrough from a **source checkout**
+without `--dry-run`, select `r`, then confirm `y`:
 
 ```bash
 llm-preflight examples/interactive-contract.json --interactive --no-env-file

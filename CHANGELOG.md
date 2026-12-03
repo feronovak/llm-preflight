@@ -4,6 +4,10 @@ All notable changes to this project are documented here.
 
 ## Unreleased
 
+### Fixed
+
+- `--baseline`, `--diff` and `--replay` now refuse a missing, unreadable or non-result file with exit 2 and one plain error line, where they crashed with a traceback (exit 1). `--baseline` is read before any request is sent or file written, so a bad baseline no longer follows a paid run. Breaking: `--baseline` with `--dry-run`, `--doctor`, `--pricing-check` or `--contract-check` now exits 2 on a bad file, where it ignored the file. `--dry-run --verify-approval-receipt` now ends its text output with `Approval receipt: <state> (<reason>)`, so a mismatch, expired or invalid receipt says why; exit codes and `--json` output are unchanged. The MCP `diff_baseline` tool returns the same plain message. See the [CLI reference](docs/reference/cli.md).
+
 ## 2.27.5 - 2026-12-03
 
 ### Added

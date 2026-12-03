@@ -988,3 +988,38 @@ def matrix_report(result: dict[str, Any]) -> str:
 
 def load_json(path: Path) -> dict[str, Any]:
     return json.loads(path.read_text(encoding="utf-8"))
+
+
+def load_saved_result(
+    path: Path, label: str, *, replay: bool = False
+) -> dict[str, Any]:
+    """Read a saved result and check the fields a comparison or replay reads."""
+    shown = f"{label} {os.fsencode(path).decode('utf-8', 'backslashreplace')}"
+    try:
+        text = path.read_text(encoding="utf-8")
+        result = json.loads(text)
+    except OSError as exc:
+        raise ValueError(
+            f"{shown}: cannot read the file ({exc.strerror or exc})"
+        ) from exc
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        position = (
+            f" (line {exc.lineno} column {exc.colno})"
+            if isinstance(exc, json.JSONDecodeError)
+            else ""
+        )
+        raise ValueError(f"{shown}: not valid JSON{position}") from exc
+    refusal = f"{shown} is not a saved result"
+    if not isinstance(result, dict):
+        raise ValueError(  # noqa: TRY004 - public saved-result error
+            f"{refusal}: expected a JSON object"
+        )
+    models = result.get("models")
+    if not isinstance(models, list) or not all(isinstance(m, dict) for m in models):
+        raise ValueError(f"{refusal}: 'models' must be a list of objects")
+    for index, model in enumerate(models):
+        if replay and not model.get("model"):
+            raise ValueError(f"{refusal}: models[{index}] has no 'model' ID")
+        if not replay and not isinstance(model.get("summary"), dict):
+            raise ValueError(f"{refusal}: models[{index}] has no 'summary' object")
+    return result

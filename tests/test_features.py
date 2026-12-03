@@ -15,6 +15,7 @@ from llm_preflight.features import (
     doctor_report,
     estimate_budget,
     filter_changed_models,
+    load_saved_result,
     matrix_report,
     replay_config,
 )
@@ -1387,3 +1388,43 @@ def test_doctor_with_profiles_accepts_mistral_large_4_with_top_p_one(monkeypatch
     config["request"]["provider_options"] = {}
     refused = doctor_report(config)
     assert any("top_p" in check["message"] for check in refused["checks"])
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        '{"models": []}',
+        '{"models": [{"model": "m", "summary": {}}]}',
+        '{"schema_version": 1, "models": [{"model": "m", "summary": {}}]}',
+    ],
+)
+def test_load_saved_result_accepts_legacy_and_empty_results(tmp_path, content):
+    path = tmp_path / "result.json"
+    path.write_text(content)
+
+    assert load_saved_result(path, "--diff BASELINE")["models"] is not None
+
+
+@pytest.mark.parametrize(
+    ("content", "replay", "message"),
+    [
+        (None, False, "cannot read the file"),
+        ("not json", False, "not valid JSON"),
+        ("[]", False, "expected a JSON object"),
+        ('{"schema_version": 1}', False, "'models' must be a list of objects"),
+        ('{"models": [5]}', False, "'models' must be a list of objects"),
+        ('{"models": [{"model": "m"}]}', False, "has no 'summary' object"),
+        ('{"models": [{"summary": {}}]}', True, "has no 'model' ID"),
+    ],
+)
+def test_load_saved_result_names_the_label_in_every_refusal(
+    tmp_path, content, replay, message
+):
+    path = tmp_path / "result.json"
+    if content is not None:
+        path.write_text(content)
+
+    with pytest.raises(ValueError, match="--baseline") as exc_info:
+        load_saved_result(path, "--baseline", replay=replay)
+
+    assert message in str(exc_info.value)

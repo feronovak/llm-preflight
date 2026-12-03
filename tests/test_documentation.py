@@ -456,7 +456,7 @@ def test_docs_match_the_2_10_0_workflow_and_current_workflow_pin():
     assert "starter workflow pins the latest published package, 2.27.5" in ci
     assert (
         "| [`docs/reference/decision.md`](reference/decision.md) | Agent decision contract "
-        "| stamped | 2026-11-11 | v2.24.2 |"
+        "| stamped | 2026-12-03 | v2.27.5 |"
     ) in docmap
 
 
@@ -608,24 +608,24 @@ def test_agent_honesty_docs_distinguish_terminal_decisions_and_pricing_gates():
 
 def test_visitor_docs_stamp_json_evidence_and_release_scope_are_current():
     for page in (ROOT / "docs/reference/decision.md",):
-        assert "**Last reviewed:** 2026-11-11 · **As of:** v2.24.2" in page.read_text()
+        assert "**Last reviewed:** 2026-12-03 · **As of:** v2.27.5" in page.read_text()
 
     assert (
-        "**Last reviewed:** 2026-11-11 · **As of:** v2.24.2"
+        "**Last reviewed:** 2026-12-03 · **As of:** v2.27.5"
         in (ROOT / "docs/automation/ci.md").read_text()
     )
 
     for page in (ROOT / "docs/guides/model-catalog.md",):
-        assert "**Last reviewed:** 2026-11-11 · **As of:** v2.24.2" in page.read_text()
+        assert "**Last reviewed:** 2026-12-03 · **As of:** v2.27.5" in page.read_text()
 
     for page in (ROOT / "docs/reference/results.md",):
         assert "**Last reviewed:** 2026-12-03 · **As of:** v2.27.5" in page.read_text()
 
     for page in (ROOT / "docs/automation/change-plans.md",):
-        assert "**Last reviewed:** 2026-11-11 · **As of:** v2.24.2" in page.read_text()
+        assert "**Last reviewed:** 2026-12-03 · **As of:** v2.27.5" in page.read_text()
 
     coding_agents = (ROOT / "docs/automation/coding-agents.md").read_text()
-    assert "**Last reviewed:** 2026-11-11 · **As of:** v2.24.2" in coding_agents
+    assert "**Last reviewed:** 2026-12-03 · **As of:** v2.27.5" in coding_agents
     for step in coding_agents.split("## ")[1:]:
         if "Run `--doctor`, `--pricing-check`, and `--dry-run`" in step:
             assert "`retirements` decision" in step
@@ -639,7 +639,7 @@ def test_visitor_docs_stamp_json_evidence_and_release_scope_are_current():
         assert "**Last reviewed:** 2026-12-03 · **As of:** v2.27.5" in page.read_text()
 
     for page in (ROOT / "docs/reference/configuration.md",):
-        assert "**Last reviewed:** 2026-11-11 · **As of:** v2.24.2" in page.read_text()
+        assert "**Last reviewed:** 2026-12-03 · **As of:** v2.27.5" in page.read_text()
 
     assert (
         "**Last reviewed:** 2026-12-03 · **As of:** v2.27.5"
@@ -647,7 +647,7 @@ def test_visitor_docs_stamp_json_evidence_and_release_scope_are_current():
     )
 
     assert (
-        "**Last reviewed:** 2026-11-11 · **As of:** v2.24.2"
+        "**Last reviewed:** 2026-12-03 · **As of:** v2.27.5"
         in (ROOT / "docs/index.md").read_text()
     )
     assert (
@@ -660,7 +660,7 @@ def test_visitor_docs_stamp_json_evidence_and_release_scope_are_current():
     )
 
     safe_demo = (ROOT / "docs/getting-started/safe-demo.md").read_text()
-    assert "**Last reviewed:** 2026-11-11 · **As of:** v2.24.2" in safe_demo
+    assert "**Last reviewed:** 2026-12-03 · **As of:** v2.27.5" in safe_demo
     assert "llm-preflight init live.json --template provider --interactive" in safe_demo
     assert safe_demo.count("**Last reviewed:**") == 1
     ci = (ROOT / "docs/automation/ci.md").read_text()
@@ -675,7 +675,7 @@ def test_visitor_docs_stamp_json_evidence_and_release_scope_are_current():
 def test_marketplace_action_docs_describe_the_current_published_release():
     action_guide = (ROOT / "docs/automation/github-action.md").read_text()
 
-    assert "**Last reviewed:** 2026-11-11 · **As of:** v2.24.2" in action_guide
+    assert "**Last reviewed:** 2026-12-03 · **As of:** v2.27.5" in action_guide
     assert 'package-version: "2.27.5"' in action_guide
     assert "source defaults to `2.27.5`" in action_guide
     assert "An immutable release tag keeps the default of the release before it" in (
@@ -754,7 +754,7 @@ def test_positioning_stays_local_and_decisions_and_reference_stay_public():
     assert "docs/DECISIONS.md" in tracked
     assert "docs/reference/decision.md" in tracked
     assert "docs/product/when-to-use.md" in tracked
-    assert "**Last reviewed:** 2026-11-11 · **As of:** v2.24.2" in when_to_use
+    assert "**Last reviewed:** 2026-12-03 · **As of:** v2.27.5" in when_to_use
     assert "../reference/decision.md" in when_to_use
     assert "../reference/decision.md" in action
     assert "schema_version" in reference
@@ -1109,7 +1109,7 @@ def test_proof_of_preflight_guide_explains_the_record_commands_and_reason_codes(
     guide = (ROOT / "docs/guides/proof-of-preflight.md").read_text()
     table = guide.split("## Gate reason codes", 1)[1].split("\n## ", 1)[0]
 
-    assert "**Last reviewed:** 2026-11-11 · **As of:** v2.24.2" in guide
+    assert "**Last reviewed:** 2026-12-03 · **As of:** v2.27.5" in guide
     assert HONESTY_LINE in guide
     assert "pilot signs the preflight" in guide
     for command in (
@@ -2249,3 +2249,24 @@ def test_draft_contract_run_section_is_installed_package_safe():
 
     assert "source checkout" in run_section
     assert "llm-preflight draft-contract path/to/your/code" in run_section
+
+
+def test_every_doc_as_of_stamp_is_at_least_the_current_minor_version():
+    package_version = re.search(
+        r'^version = "(\d+)\.(\d+)\.\d+"',
+        (ROOT / "pyproject.toml").read_text(),
+        re.MULTILINE,
+    )
+    assert package_version
+    current = tuple(int(part) for part in package_version.groups())
+    stamp = re.compile(r"\*\*As of:\*\* v(\d+)\.(\d+)\.\d+")
+
+    stale = []
+    for page in [ROOT / "README.md", *sorted((ROOT / "docs").rglob("*.md"))]:
+        found = stamp.search(page.read_text())
+        if found and tuple(int(part) for part in found.groups()) < current:
+            stale.append(
+                f"{page.relative_to(ROOT)}: v{found.group(1)}.{found.group(2)}"
+            )
+
+    assert not stale, stale

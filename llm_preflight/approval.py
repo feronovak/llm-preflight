@@ -5,7 +5,6 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-import tempfile
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import date, datetime, timezone
@@ -13,6 +12,7 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
 
+from .private_files import write_private_text
 from .redaction import without_credentials
 
 V1_KIND = "llm-preflight-approval-receipt"
@@ -143,28 +143,7 @@ def _fingerprint(value: Any) -> str:
 
 
 def _write_json_atomic(path: Path, payload: dict[str, Any], *, label: str) -> None:
-    if path.is_symlink():
-        raise ValueError(f"{label} path must not be a symbolic link")
-    parent_exists = path.parent.exists()
-    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    if not parent_exists:
-        path.parent.chmod(0o700)
-    descriptor, temporary = tempfile.mkstemp(
-        dir=path.parent, prefix=f".{path.name}.", suffix=".tmp", text=True
-    )
-    try:
-        os.fchmod(descriptor, 0o600)
-        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
-            json.dump(payload, handle, indent=2)
-            handle.write("\n")
-        os.replace(temporary, path)
-        path.chmod(0o600)
-    except BaseException:
-        try:
-            os.unlink(temporary)
-        except FileNotFoundError:
-            pass
-        raise
+    write_private_text(path, json.dumps(payload, indent=2) + "\n", label=label)
 
 
 def _money(value: Any, label: str) -> Decimal:

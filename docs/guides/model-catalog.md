@@ -38,12 +38,19 @@ direct-provider prices this package ships are listed in
 
 ```text
 benchmarks/
+├── .gitignore       # keeps the workspace out of git
+├── .env.production  # your API keys (a link to a neighbouring file if one exists)
 ├── watch.json       # what to discover and how candidate tests should run
 ├── approved.json    # models you deliberately keep
 ├── candidates.json  # temporary test plan; created later
 ├── results/         # saved benchmark evidence
 └── .llm-preflight/  # automatic catalogue snapshots and probe evidence
 ```
+
+The key file, `watch.json` and `approved.json` are created readable by you only
+(mode 0600), and a new workspace directory and `results/` as 0700. In a
+directory that already holds your own files, such as `catalog init .`, the
+`.gitignore` names only the workspace files and leaves your files visible.
 
 Keep API keys in `benchmarks/.env.production`, never in JSON or Git. If your
 project already has a neighbouring `.env.production`, setup reuses it rather

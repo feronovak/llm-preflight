@@ -482,6 +482,7 @@ def test_interactive_selection_numbers_custom_prompts_after_builtin_profiles(
 def test_main_selects_named_custom_prompt_non_interactively(
     monkeypatch, tmp_path, capsys
 ):
+    monkeypatch.chdir(tmp_path)
     config = tmp_path / "benchmark.json"
     config.write_text(
         '{"prompts":[{"name":"csv-review","prompt":"Review this CSV"}],'
@@ -511,6 +512,7 @@ def test_main_selects_named_custom_prompt_non_interactively(
 def test_main_allows_profiles_to_mix_builtin_and_custom_prompts(
     monkeypatch, tmp_path, capsys
 ):
+    monkeypatch.chdir(tmp_path)
     config = tmp_path / "benchmark.json"
     config.write_text(
         '{"prompts":[{"name":"csv-review","prompt":"Review this CSV"}],'
@@ -539,6 +541,7 @@ def test_main_allows_profiles_to_mix_builtin_and_custom_prompts(
 
 
 def test_main_allows_tests_alias_for_profiles(monkeypatch, tmp_path, capsys):
+    monkeypatch.chdir(tmp_path)
     config = tmp_path / "benchmark.json"
     config.write_text(
         '{"prompts":[{"name":"csv-review","prompt":"Review this CSV"}],'
@@ -2617,6 +2620,7 @@ def test_interactive_budget_retries_after_an_invalid_acceptance_value():
 def test_main_runs_benchmark_saves_and_prints_console_report(
     monkeypatch, tmp_path, capsys
 ):
+    monkeypatch.chdir(tmp_path)
     config = tmp_path / "benchmark.json"
     config.write_text('{"prompt":"hello","models":[{"model":"fake"}]}')
     result = {"models": [{"summary": {"failed": 0}}]}
@@ -2631,6 +2635,7 @@ def test_main_runs_benchmark_saves_and_prints_console_report(
 
 
 def test_main_json_output_redacts_result_boundary(monkeypatch, tmp_path, capsys):
+    monkeypatch.chdir(tmp_path)
     config = tmp_path / "benchmark.json"
     config.write_text('{"prompt":"hello","models":[{"model":"fake"}]}')
     result = {
@@ -2654,6 +2659,7 @@ def test_main_json_output_redacts_result_boundary(monkeypatch, tmp_path, capsys)
 
 
 def test_main_smoke_defaults_to_failed_response_retention(monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
     config = tmp_path / "benchmark.json"
     config.write_text('{"prompt":"hello","models":[{"model":"fake"}]}')
     captured = {}
@@ -3245,6 +3251,7 @@ def test_main_quick_can_skip_default_env_file(monkeypatch, tmp_path):
 
 
 def test_main_stop_on_api_error_sets_config(monkeypatch, tmp_path, capsys):
+    monkeypatch.chdir(tmp_path)
     config = tmp_path / "benchmark.json"
     config.write_text('{"prompt":"hello","models":[{"model":"fake"}]}')
     captured = {}
@@ -3268,6 +3275,7 @@ def test_main_stop_on_api_error_sets_config(monkeypatch, tmp_path, capsys):
 
 
 def test_main_fail_fast_alias_sets_any_fail(monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
     config = tmp_path / "benchmark.json"
     config.write_text('{"prompt":"hello","models":[{"model":"fake"}]}')
     captured = {}
@@ -3470,6 +3478,7 @@ def test_main_enforces_budget_for_tests_selected_on_command_line(monkeypatch, tm
 
 
 def test_main_exits_one_for_profile_validation_failures(monkeypatch, tmp_path, capsys):
+    monkeypatch.chdir(tmp_path)
     config = tmp_path / "benchmark.json"
     config.write_text('{"prompt":"hello","models":[{"model":"fake"}]}')
     result = {
@@ -3525,6 +3534,7 @@ def test_main_no_save_skips_artifact_writes(monkeypatch, tmp_path, capsys):
 
 
 def test_main_interrupt_exits_cleanly_without_saving(monkeypatch, tmp_path, capsys):
+    monkeypatch.chdir(tmp_path)
     config = tmp_path / "benchmark.json"
     config.write_text('{"prompt":"hello","models":[{"model":"fake"}]}')
 
@@ -6899,3 +6909,15 @@ def test_catalog_refresh_interactive_smoke_dry_run_shows_the_smoke_plan(
     out = capsys.readouterr().out
     assert out.count("Requests:") == 1
     assert "Requests: 1 nominal" in out
+
+
+def test_missing_discovery_keys_lists_a_shared_key_once(monkeypatch):
+    monkeypatch.delenv("SHARED_DISCOVERY_KEY", raising=False)
+    config = {
+        "discovery": [
+            {"provider": "openai", "api_key_env": "SHARED_DISCOVERY_KEY"},
+            {"provider": "anthropic", "api_key_env": "SHARED_DISCOVERY_KEY"},
+        ]
+    }
+
+    assert cli._missing_discovery_keys(config) == ["SHARED_DISCOVERY_KEY"]

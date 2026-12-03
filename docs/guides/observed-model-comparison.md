@@ -559,7 +559,8 @@ reproduces the 32 original-question requests with a $0.15 estimated-cost cap.
 The [full-check example](../../examples/anthropic-5.5-checks.json) selects all
 built-in profiles, with 106 requests and a $0.50 cap. Selecting `agent-smoke`
 with `--smoke` reduces that plan to 12 requests. Use **2.19.1** or newer and
-`ANTHROPIC_API_KEY` for these configurations:
+`ANTHROPIC_API_KEY` for these configurations, run from a **source checkout**
+(the wheel does not ship `examples/`):
 
 ```bash
 python3 -m llm_preflight examples/anthropic-5.5-comparison.json --pricing-check
@@ -587,7 +588,8 @@ The [GPT-6.1 comparison example](../../examples/gpt-6.1-sol-comparison.json)
 contains the same eight synthetic cases, twice each, through the Responses
 API. It declares 16 requests, no retries or warmups, a 512-token output limit,
 and a $0.10 estimated-cost cap. With the reviewed standard rates, its maximum
-estimate is $0.084730, including a possible cache-write premium.
+estimate is $0.084730, including a possible cache-write premium. Run these
+from a **source checkout**:
 
 ```bash
 python3 -m llm_preflight examples/gpt-6.1-sol-comparison.json --pricing-check
@@ -625,6 +627,7 @@ tokens. All 16 costs were known, including the two invalid outputs; the
 estimated total was $0.00118976, rounded in the table. The CLI decision was
 `fail` because two outputs failed validation. This run used `OPENROUTER_API_KEY`.
 The native Z.ai route was not tested because `ZAI_API_KEY` was unavailable.
+Run these from a **source checkout**:
 
 ```bash
 python3 -m llm_preflight examples/glm-5.3-openrouter-comparison.json --pricing-check
@@ -636,7 +639,8 @@ uses the same eight cases twice through Z.ai's standard Chat Completion API.
 It selects `low` reasoning, 512 output tokens, no retries or warmups,
 16 requests, and a $0.10 estimated-cost cap. The maximum estimate is
 $0.0376184 at the reviewed native rates. Its figures are planning estimates;
-the measured table row applies to OpenRouter / Relace.
+the measured table row applies to OpenRouter / Relace. Run these from a
+**source checkout**:
 
 ```bash
 python3 -m llm_preflight examples/glm-5.3-comparison.json --pricing-check

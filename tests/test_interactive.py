@@ -386,7 +386,7 @@ def test_main_interactive_dry_run_is_plain_and_never_executes(
     )
     cli.main()
     output = capsys.readouterr().out
-    assert "Requests: 1 nominal; up to 1 with 1 attempts" in output
+    assert output.count("Requests: 1 nominal; up to 1 with 1 attempts") == 1
     assert "\x1b[" not in output
 
 

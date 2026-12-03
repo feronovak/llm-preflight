@@ -254,7 +254,7 @@ keeping its existing fields, to check the validator locally:
 ```
 
 Microsoft Foundry has no starter, because every resource has its own URL: copy
-`examples/foundry-mai-thinking-1.json` and set `base_url` to your resource's
+`examples/foundry-mai-thinking-1.json` (from a source checkout) and set `base_url` to your resource's
 `/openai/v1` route (key in `FOUNDRY_API_KEY`). The `foundry` provider is not yet
 live-smoked: it is tested with mocked fixtures only.
 

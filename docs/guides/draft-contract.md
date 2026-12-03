@@ -14,11 +14,16 @@ The result is a draft for you to review, not a verified contract.
 
 ## Run it
 
-Works from an installed package, on Python 3.10 or later.
+Works from an installed package, on Python 3.10 or later. Point it at the
+directory that holds your models:
 
 ```bash
-llm-preflight draft-contract examples/contract-draft
+llm-preflight draft-contract path/to/your/code
 ```
+
+From a **source checkout**, the bundled sample is
+`llm-preflight draft-contract examples/contract-draft`; the wheel does not ship
+`examples/`.
 
 With no `--output`, nothing is written: the command prints the report and the
 draft config. To keep it, then check it with no key and no spend:

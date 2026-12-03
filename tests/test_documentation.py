@@ -2234,3 +2234,18 @@ def test_release_docs_describe_the_registry_publish():
     assert "**Re-run failed jobs**" in page
     assert "a pin PR changes nothing under `.github/`" in page
     assert "docs/development/releases.md" in contributing
+
+
+def test_docs_index_links_canary_and_draft_contract_guides():
+    index = (ROOT / "docs/index.md").read_text()
+
+    assert "](guides/canary.md)" in index
+    assert "](guides/draft-contract.md)" in index
+
+
+def test_draft_contract_run_section_is_installed_package_safe():
+    draft = (ROOT / "docs/guides/draft-contract.md").read_text()
+    run_section = draft.split("## Run it")[1].split("## Which model")[0]
+
+    assert "source checkout" in run_section
+    assert "llm-preflight draft-contract path/to/your/code" in run_section

@@ -130,7 +130,7 @@ which uses `provider: "openrouter"` and `model: "amazon/ergo-1.0"` with
 `OPENROUTER_API_KEY`, which a run needs. `--contract-check` and `--dry-run`
 need no key. The price stays `unknown` whether or not a key is set, and
 `--dry-run` cannot enforce a cost cap while it is unknown, so the example
-bounds the run with `max_requests`. To store a price, run
+bounds the run with `max_requests`. To store a price, run (from a **source checkout**)
 `llm-preflight pricing-refresh examples/amazon-ergo-1.0-openrouter.json --write`,
 which reads OpenRouter's public catalog without a key and records it with the
 source `live catalog`. It is never labelled `official snapshot`.

@@ -52,7 +52,7 @@ claim savings. Strict pricing freshness checks every source description.
 | `verify RECORD [--max-age-days DAYS] [--json]` | 30 days | Report a record's integrity and freshness separately, with this verifier's retirement-snapshot date. Exit 0 intact and fresh, 1 integrity broken, 3 intact but stale or superseded. Signatures are not checked here; use `gh attestation verify`. |
 | `gate [CONFIG] --records PATH... [--repository OWNER/NAME] [--env NAME] [--smoke] [--prompt NAME \| --tests LIST \| --migration-check] [--max-age-days DAYS] [--json]` | `benchmark.json`, `GITHUB_REPOSITORY`, a default run, 30 days | Decide offline whether a fresh, passing GitHub Actions record from this repository ran the same selection flags, as many times per prompt as the config asks, and matches the current contract, routes and prompts under them. Exit 0 pass, 1 blocked, 3 cannot decide, including when no repository is known or `--repository` contradicts `GITHUB_REPOSITORY`. It never fetches artifacts, loads credentials, reads the files a record names or contacts a provider. |
 | `--output-dir PATH` | `results` | Directory for saved result artifacts. |
-| `--no-save` | off | Do not create result artifacts. |
+| `--no-save` | off | Do not create result artifacts. It creates no run lock in the result directory, but still exits 2 while another run holds one. |
 | `--json` | off | Print the full result, plan, doctor report, or diff as JSON. |
 | `--env NAME` | — | Apply a named configuration overlay. |
 | `--smoke` | off | Set one repetition, no warmups, and concurrency one. It still makes paid requests; use `--dry-run` first. |
@@ -66,11 +66,11 @@ claim savings. Strict pricing freshness checks every source description.
 | `pricing-refresh CONFIG [--write] [--offline] [--provider openrouter] [--max-age-days DAYS] [--json]` | off | Propose or atomically write refreshed OpenRouter catalog prices and return full selected-model coverage; no generation. `--provider` names the catalog to read; `openrouter` is the only choice and the default. |
 | `--baseline PATH` | — | Compare a completed run with a saved result. With `--json`, embeds `baseline_diff` in one JSON document. Results with different output-contract evidence are incompatible; legacy artifacts without provenance are labelled `unknown`. The file is read and checked before any request or file write; a missing, unreadable or non-result file exits 2. |
 | `--ci` | off | Return exit code 1 if a requested baseline/diff regression fails. With `--audit-source`, `--doctor` or `--dry-run`: 1 for a retired model, 3 retiring or stale, or an alias that could not be mapped (`alias_unmapped`); `--audit-source` also exits 3 when it read no file. The `--audit-source --ci` line for exit 0 says no referenced model has a retirement finding in the snapshot, and counts the model IDs that have no snapshot row and are not verified. |
-| `--matrix` | off | Print model-by-test quality matrix instead of the normal report. |
+| `--matrix` | off | Print model-by-test quality matrix instead of the normal report. A run without test profiles shows one `prompt` column. |
 | `--quick TEXT` | — | Run one ad hoc prompt; requires `--models`. |
 | `--init [PATH]` | `benchmark.json` | Create a no-key mock config without overwriting a file. |
 | `init [PATH] [--force]` | `benchmark.json` | Create a mock config, or use `--template provider` with explicit `--provider`, `--model`, `--api-key-env` (the name of the key environment variable, never its value), and optional config-relative `--env-file` reference. `init` refuses to overwrite an existing file unless you pass `--force`; `--force` still refuses a symbolic link. `--write-env-example` (provider template only) also writes `.env.example` next to the config with that variable name and no value, and refuses to replace an existing `.env.example`. `--provider foundry` is refused with a hint to copy `examples/foundry-mai-thinking-1.json`, because every Foundry resource has its own `base_url`. Add `--interactive` to collect the config path, provider, model, key-variable name, and optional env reference without prompting for a secret. `--agent-instructions PATH` opt-in writes only the marker-delimited managed block in that file. `--check` requires that flag and exits nonzero when the block is missing or drifted; it writes nothing. |
-| `--models LIST` | — | Comma-separated `provider:model` list for `--quick`. An unprefixed ID is accepted only for recognizable OpenAI IDs. |
+| `--models LIST` | — | Comma-separated `provider:model` list for `--quick`. An unprefixed ID is accepted only for recognizable OpenAI IDs; with `--dry-run`, an unsupported provider exits 2. |
 | `--diff BASELINE CURRENT` | — | Compare two saved JSON result files; no benchmark run. Either file missing, unreadable or not a saved result: exit 2, nothing compared. |
 | `--replay PATH` | — | Re-run the saved source configuration in a result artifact. A route the result masks is restored from the config at its `source_config_path` as that file is now, not as it ran; without that config the command exits 2. A file that is missing, unreadable or not a saved result also exits 2. The replay keeps each model's `adapter`, `response`, `latency_seconds` and `ttft_seconds` from the result's `source_config` (matched by provider and model, narrowed by `name` when several share them, then by `name` alone; none or several matches add nothing), and takes `headers` only from the config at `source_config_path`, never the redacted record: every entry in its `models`, `environments` or `aliases` with the same provider, model and route (base URL, a trailing `/` ignored) must carry the same non-empty headers, with the names the run recorded; otherwise, or without the file, a model replays without headers. With `--env`, the environment's models take their headers from the file the same way. |
 | `--changed-since PATH` | — | With discovery, run models absent from a prior catalog JSON. |
@@ -102,7 +102,7 @@ claim savings. Strict pricing freshness checks every source description.
 ## Incompatible combinations and requirements
 
 - `--quick` requires `--models` and does not use a config file.
-- `--init` cannot be combined with `config`.
+- `--init` cannot be combined with `config` or `--audit-source`.
 - `init` is the preferred first-run command. `--init` remains a compatibility alias.
 - `--diff` runs alone; it compares its two positional JSON files.
 - `--profiles` and `--tests` cannot be combined.
@@ -246,6 +246,9 @@ run` exits 0 unless `--ci` is set, then the same; both exit 2 on a usage error
 or an unreadable file. Reports (text, JSON, markdown) carry the changed field,
 its baseline and current value and the tolerance, plus the run-day
 `pricing_coverage` and `retirements` status as information, never as drift.
+Text and markdown reports show that status as readable lines, for example
+`run-day pricing: 1 priced, 0 undated, 0 stale, 0 unknown, 0 exempt` and `run-day retirements openai/gpt-4o: active`;
+`--format json` keeps the full objects.
 They hold no response or prompt text. Saved results follow `save_responses`.
 
 ## Standing approval for scheduled runs

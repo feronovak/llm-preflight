@@ -960,12 +960,26 @@ def replay_config(
     return config
 
 
+def _prompt_matrix(result: dict[str, Any]) -> str:
+    """One column from the model summary, for a run without test profiles."""
+    lines = ["| Model | prompt |", "|---|---:|"]
+    for model in result["models"]:
+        summary = model.get("summary", {})
+        rate = summary.get("valid_output_rate", summary.get("success_rate"))
+        lines.append(
+            f"| {model['name']} | {'n/a' if rate is None else f'{rate:.0%}'} |"
+        )
+    return "\n".join(lines) + "\n"
+
+
 def matrix_report(result: dict[str, Any]) -> str:
     profile_names = []
     for model in result["models"]:
         for profile in model.get("profiles", []):
             if profile["name"] not in profile_names:
                 profile_names.append(profile["name"])
+    if not profile_names:
+        return _prompt_matrix(result)
     lines = [
         "| Model | " + " | ".join(profile_names) + " |",
         "|---|" + "|".join("---:" for _ in profile_names) + "|",

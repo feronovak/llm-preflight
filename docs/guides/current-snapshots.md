@@ -270,7 +270,8 @@ Google recommends at least 32,768 for existing applications with smaller caps;
 review that increase against your own budget. The bounded
 [`gemini-4-carbon.json`](../../examples/gemini-4-carbon.json) example explicitly
 chooses 32,768 tokens, `LOW` thinking, one request, no retries and a $0.35
-estimated-cost ceiling. Preview and check its local fixtures without spending:
+estimated-cost ceiling. Preview and check its local fixtures without spending, from a **source
+checkout** (the wheel does not ship `examples/`):
 
 ```bash
 llm-preflight examples/gemini-4-carbon.json --contract-check --json

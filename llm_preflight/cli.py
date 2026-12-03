@@ -2307,6 +2307,11 @@ def _catalog_main(argv: list[str]) -> None:
         print(f"Not a generic text benchmark: {other}")
         if not candidates:
             return
+        ledger = (
+            args.ledger or args.config.parent / ".llm-preflight" / "capabilities.json"
+        )
+        if ledger.is_symlink():
+            raise ValueError("capability ledger path must not be a symbolic link")
         for index, model in enumerate(candidates, 1):
             print(f"  {index}. {model['provider']}:{model['model']}")
         answer = args.models
@@ -2322,9 +2327,6 @@ def _catalog_main(argv: list[str]) -> None:
         if input("Run probes? [y/N]: ").strip().casefold() not in {"y", "yes"}:
             print("Cancelled.")
             return
-        ledger = (
-            args.ledger or args.config.parent / ".llm-preflight" / "capabilities.json"
-        )
         with benchmark_run_lock(ledger.parent):
             for model in selected:
                 probe = probe_model(model, ledger)

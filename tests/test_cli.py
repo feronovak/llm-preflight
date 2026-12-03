@@ -1735,6 +1735,51 @@ def test_catalog_init_creates_a_ready_local_workspace(monkeypatch, tmp_path):
     ).read_text()
 
 
+def test_catalog_probe_refuses_a_symlinked_ledger_before_any_request(
+    monkeypatch, tmp_path
+):
+    config = tmp_path / "watch.json"
+    config.write_text(
+        '{"prompt":"Reply with ok",'
+        '"models":[{"provider":"mock","model":"local","response":"ok"}]}'
+    )
+    real = tmp_path / "real.json"
+    real.write_text('{"schema_version": 1, "probes": {}}')
+    link = tmp_path / "ledger.json"
+    link.symlink_to(real)
+    candidate = {"provider": "mock", "model": "local", "catalog_type": "text-candidate"}
+    monkeypatch.setattr(cli, "apply_probe_evidence", lambda *_args: [candidate])
+    monkeypatch.setattr(
+        cli, "probe_model", lambda *_args: pytest.fail("no probe may be sent")
+    )
+    monkeypatch.setattr(
+        "builtins.input", lambda *_args: pytest.fail("no prompt may be shown")
+    )
+
+    with pytest.raises(ValueError, match="must not be a symbolic link"):
+        cli._catalog_main(
+            ["probe", str(config), "--no-env-file", "--ledger", str(link)]
+        )
+
+    assert link.is_symlink()
+    assert real.read_text() == '{"schema_version": 1, "probes": {}}'
+
+
+def test_catalog_init_refuses_a_symlinked_watch_file(monkeypatch, tmp_path, capsys):
+    workspace = tmp_path / "ws"
+    workspace.mkdir()
+    real = tmp_path / "real.json"
+    real.write_text("keep")
+    (workspace / "watch.json").symlink_to(real)
+
+    with pytest.raises(SystemExit) as exc:
+        _run_catalog_init(monkeypatch, workspace, "--replace")
+
+    assert exc.value.code == 2
+    assert "watch.json path must not be a symbolic link" in capsys.readouterr().err
+    assert real.read_text() == "keep"
+
+
 def _run_catalog_init(monkeypatch, workspace, *extra):
     monkeypatch.setattr(
         sys,

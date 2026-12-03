@@ -328,9 +328,10 @@ estimate unavailable.
 ### OpenAI cache-write pricing correction
 
 Rechecked October 16 UTC against each model's official page. Version 2.21.0
-adds the published cache-write rate for these six models; their cache-read
-rates and long-context input/output tiers were already bundled. Standard USD
-write rates per million tokens:
+adds the published cache-write rate for the first six models below; their
+cache-read rates and long-context input/output tiers were already bundled. The
+`gpt-6-cyber` row was read on 2026-12-03. Standard USD write rates per million
+tokens:
 
 | Model | Up to 272,000 total input tokens | Above 272,000 total input tokens |
 |---|---:|---:|

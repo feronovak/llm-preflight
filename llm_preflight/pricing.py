@@ -22,8 +22,8 @@ from .retirements import GEMINI_MODEL_REDIRECTS
 # Qwen 3.8 and Qwen 4 Max snapshots use Model Studio Singapore/International
 # list rates; their cache-hit price needs account-console evidence. TypeSafe Jev bills input only.
 # Cohere rows come from the pricing page FAQ on legacy models; it states the
-# deprecated rates "for existing customers", and the other Command models have
-# no stated rate, so they have no row.
+# deprecated rates "for existing customers"; `command` is listed there at a
+# legacy rate but is not bundled, and no other Command model has a row.
 # Snapshot rows were reviewed against their primary official sources on
 # their recorded dates. Qwen rows retain USD list rates, excluding temporary
 # discounts.

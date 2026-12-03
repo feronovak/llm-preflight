@@ -2,7 +2,7 @@
 
 <!-- mcp-name: io.github.feronovak/llm-preflight -->
 
-**Last reviewed:** 2026-12-02 · **As of:** v2.27.4
+**Last reviewed:** 2026-12-02 · **As of:** v2.27.5
 
 [![PyPI](https://img.shields.io/pypi/v/llm-preflight)](https://pypi.org/project/llm-preflight/)
 [![Tests](https://github.com/feronovak/llm-preflight/actions/workflows/tests.yml/badge.svg)](https://github.com/feronovak/llm-preflight/actions/workflows/tests.yml)
@@ -150,6 +150,9 @@ For benchmark runs, read the decision before acting:
   replaces retiring model IDs in your checkout and writes the pull request body;
   the Action's `mode: retirement-pr` opens the draft pull request. The one paid
   check runs only after an approval comment.
+- Bundled Cohere prices for `command-r-plus-08-2024` and the deprecated
+  `command-r`, `command-r-plus` and `command-light` families; see
+  [current snapshots](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/current-snapshots.md).
 - Examples for [Amazon Ergo and Meta Muse](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/native-providers.md#amazon-ergo)
   (no bundled prices).
 

@@ -2649,3 +2649,53 @@ def test_relative_text_edges(tmp_path):
     assert mcp._relative_text(f"x {ws}/a/b.json: bad", ws) == "x a/b.json: bad"
     assert mcp._relative_text(f"x {ws}2/a", ws) == f"x {ws}2/a"
     assert mcp._relative_text(f"'{ws}'", ws) == "'.'"
+
+
+def test_relative_text_matches_the_repr_escaped_root():
+    ws = Path("/tmp/back\\slash")
+    text = f"[Errno 2] No such file or directory: {str(ws / 'missing.json')!r}"
+
+    assert mcp._relative_text(text, ws) == (
+        "[Errno 2] No such file or directory: 'missing.json'"
+    )
+    assert mcp._relative_text(f"{str(ws)!r}", ws) == "'.'"
+
+
+def test_relative_text_handles_windows_style_roots():
+    from pathlib import PureWindowsPath
+
+    root = "C:\\Users\\me\\ws"
+    ws = PureWindowsPath(root)
+    text = f"[Errno 2] No such file or directory: {root + chr(92) + 'x.json'!r}"
+
+    assert mcp._relative_text(text, ws) == (
+        "[Errno 2] No such file or directory: 'x.json'"
+    )
+    assert mcp._relative_text(f"{root}\\sub\\x.json", ws) == "sub\\x.json"
+
+
+@pytest.mark.parametrize("name", ["back\\slash", "tab\tname", "it's here"])
+def test_tool_error_hides_a_workspace_whose_repr_differs(tmp_path, name):
+    workspace = (tmp_path / name).resolve()
+    workspace.mkdir()
+
+    response = _tool_call(workspace, "validate_config", {"config": "missing.json"})
+
+    text = response["result"]["structuredContent"]["error"]
+    assert str(workspace) not in text
+    assert repr(str(workspace))[1:-1] not in text
+    assert "missing.json" in text
+
+
+@pytest.mark.skipif(os.name == "nt", reason="needs a non-UTF-8 file name")
+def test_tool_error_hides_a_non_utf8_workspace(tmp_path):
+    workspace = Path(os.fsdecode(os.fsencode(tmp_path) + b"/bad\xff"))
+    workspace.mkdir()
+
+    response = _tool_call(workspace, "validate_config", {"config": "missing.json"})
+
+    text = response["result"]["structuredContent"]["error"]
+    assert str(workspace) not in text
+    assert repr(str(workspace))[1:-1] not in text
+    assert "bad" not in text
+    assert "missing.json" in text

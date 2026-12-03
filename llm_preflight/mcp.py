@@ -267,10 +267,13 @@ def _temporary_env(path: Path):
 def _relative_text(text: str, workspace: Path) -> str:
     """Error text with the workspace prefix removed, so a path reads relative to
     the workspace root and the root itself reads `.`; a sibling directory that
-    only shares the prefix stays untouched."""
-    for root in dict.fromkeys((str(workspace), display_path(workspace))):
+    only shares the prefix stays untouched. `OSError` shows a file name with
+    `repr()`, so each root is matched plain and `repr`-escaped."""
+    plain = (str(workspace), display_path(workspace))
+    roots = {*plain, *(repr(root)[1:-1] for root in plain)}
+    for root in sorted(roots, key=len, reverse=True):
         escaped = re.escape(root)
-        text = re.sub(escaped + r"[/\\]", "", text)
+        text = re.sub(escaped + r"(?:/|\\\\|\\)", "", text)
         text = re.sub(escaped + r"(?![\w.\-/\\])", ".", text)
     return text
 

@@ -1,11 +1,12 @@
 import json
 import sys
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from types import SimpleNamespace
 
 import pytest
 
 from llm_preflight import canary, cli, runner
+from llm_preflight.retirements import retirement_report, today_utc
 
 MARKER = "ÜBER-ß-secret-marker"
 BODY = {"labels": ["a", "b"], "note": MARKER}
@@ -441,8 +442,45 @@ def test_text_report_shows_run_day_status_as_readable_lines(canary_env):
 def test_json_report_keeps_run_day_status_unchanged(canary_env):
     status = report_of(canary_env.run("--format", "json")[1])["status"]
 
-    assert set(status["pricing_coverage"]) >= {"ok", "summary", "models"}
-    assert set(status["retirements"]) >= {"decision", "summary", "models"}
+    plan = cli.dry_run_plan(
+        cli._migrate_config(canary_env.config), None, today=today_utc()
+    )
+    assert status == {key: plan[key] for key in ("pricing_coverage", "retirements")}
+
+
+def test_text_status_keeps_retirement_and_pricing_facts():
+    retirements = retirement_report(
+        [{"provider": "anthropic", "model": "claude-opus-4-1-20250805"}],
+        date(2026, 12, 3),
+    )
+    pricing = {
+        "summary": {"priced": 0, "exempt": 1},
+        "models": [
+            {
+                "provider": "mock",
+                "model": "m",
+                "status": "priced",
+                "pricing_exempt": True,
+            },
+            {
+                "provider": "x",
+                "model": "y",
+                "status": "stale",
+                "remediation": "refresh the price",
+            },
+        ],
+    }
+    report = canary.with_status(
+        canary.blocked_report("r"),
+        {"pricing_coverage": pricing, "retirements": retirements},
+    )
+
+    out = canary.format_report(report, "text")
+
+    assert "run-day pricing mock/m: exempt" in out
+    assert "run-day pricing x/y: stale (refresh the price)" in out
+    assert "retired on 2026-08-05" in out
+    assert "claude-opus-4-8" in out
 
 
 def test_exit_codes_0_1_3_and_usage_2(canary_env, provider, tmp_path):

@@ -10,6 +10,7 @@ import json
 import re
 import statistics
 from collections import Counter
+from collections.abc import Callable
 from typing import Any
 
 from .runner import model_failed
@@ -530,6 +531,7 @@ def _status_lines(report: dict[str, Any], bullet: str) -> list[str]:
         pricing.get("summary") or {},
         pricing.get("models") or [],
         ("priced", "undated", "stale", "unknown", "exempt"),
+        _pricing_detail,
     )
     retirements = status.get("retirements") or {}
     lines += _status_block(
@@ -538,6 +540,7 @@ def _status_lines(report: dict[str, Any], bullet: str) -> list[str]:
         retirements.get("summary") or {},
         retirements.get("models") or [],
         tuple(retirements.get("summary") or {}),
+        _retirement_detail,
     )
     return lines
 
@@ -548,12 +551,30 @@ def _status_block(
     summary: dict[str, Any],
     models: list[dict[str, Any]],
     keys: tuple[str, ...],
+    detail: Callable[[dict[str, Any]], str],
 ) -> list[str]:
     counts = ", ".join(f"{summary[key]} {key}" for key in keys if key in summary)
     lines = [f"{bullet}run-day {label}: {counts or 'no models'}"]
     for entry in models:
         lines.append(
             f"{bullet}run-day {label} {entry.get('provider')}/{entry.get('model')}: "
-            f"{entry.get('status')}"
+            f"{detail(entry)}"
         )
     return lines
+
+
+def _pricing_detail(entry: dict[str, Any]) -> str:
+    state = "exempt" if entry.get("pricing_exempt") else str(entry.get("status"))
+    return _with_notes(state, entry.get("remediation"))
+
+
+def _retirement_detail(entry: dict[str, Any]) -> str:
+    state = str(entry.get("status"))
+    if state == "active":
+        return state
+    return _with_notes(state, entry.get("reason"), entry.get("next_step"))
+
+
+def _with_notes(state: str, *notes: Any) -> str:
+    kept = [str(note) for note in notes if note]
+    return f"{state} ({'; '.join(kept)})" if kept else state

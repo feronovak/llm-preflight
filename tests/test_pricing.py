@@ -323,7 +323,8 @@ def test_gpt_6_cyber_pricing_has_cache_write_and_long_context_tiers():
 
     assert model["cached_input_cost_per_million"] == 2.0
     assert model["cache_write_input_cost_per_million"] == 25.0
-    assert model["pricing_tiers"][1]["cache_write_input_cost_per_million"] is None
+    assert model["pricing_tiers"][1]["cache_write_input_cost_per_million"] == 50.0
+    assert model["pricing_metadata"]["as_of"] == "2026-12-03"
     short = {"input_tokens": 272_000, "output_tokens": 100}
     long = {"input_tokens": 272_001, "output_tokens": 100}
     assert estimate_sample_cost(short, model) == pytest.approx(
@@ -336,9 +337,9 @@ def test_gpt_6_cyber_pricing_has_cache_write_and_long_context_tiers():
     assert estimate_sample_cost(written, model) == pytest.approx(
         (271_000 * 20 + 1_000 * 25 + 100 * 100) / 1_000_000
     )
-    assert (
-        estimate_sample_cost({**long, "cache_write_input_tokens": 1_000}, model) is None
-    )
+    assert estimate_sample_cost(
+        {**long, "cache_write_input_tokens": 1_000}, model
+    ) == pytest.approx((271_001 * 40 + 1_000 * 50 + 100 * 150) / 1_000_000)
 
 
 def test_gpt_5_6_cyber_pricing_is_flat_with_cache_write():
@@ -867,7 +868,7 @@ def test_public_pricing_snapshot_is_reviewed_for_this_release():
         ("openai", "gpt-6.2-sol"): (2.0, 10.0, "2026-11-21"),
         ("openai", "gpt-6-sol"): (2.0, 10.0, "2026-11-21"),
         ("openai", "gpt-6-luna"): (0.1, 0.5, "2026-11-21"),
-        ("openai", "gpt-6-cyber"): (20.0, 100.0, "2026-11-21"),
+        ("openai", "gpt-6-cyber"): (20.0, 100.0, "2026-12-03"),
         ("openai", "gpt-5.6-cyber"): (12.5, 75.0, "2026-11-21"),
         ("gemini", "gemini-3.1-flash-lite"): (0.25, 1.5, "2026-11-21"),
         ("gemini", "gemini-3.1-pro-preview"): (2.0, 12.0, "2026-11-21"),

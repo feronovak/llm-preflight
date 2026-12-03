@@ -504,6 +504,7 @@ def test_current_release_refreshes_every_reviewed_snapshot_row():
         "2026-11-23",
         "2026-11-27",
         "2026-12-02",
+        "2026-12-03",
     }
     # The post-promotion gpt-5.6 Sol rates and the unchanged Terra rates were
     # read from the official pages on 2026-12-02.
@@ -556,8 +557,8 @@ def test_current_release_refreshes_every_reviewed_snapshot_row():
         "gemini-4-neon",
         "gpt-6.2-astra",
         "gpt-6.2-sol",
-        "gpt-6-cyber",
     }
+    assert priced_on("2026-12-03") >= {"gpt-6-cyber"}
     assert {row["as_of"] for row in PUBLIC_RETIREMENTS.values()} == {
         "2026-11-21",
         "2026-11-26",

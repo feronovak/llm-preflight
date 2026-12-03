@@ -9,8 +9,8 @@ import shlex
 import sys
 import tempfile
 from collections import Counter
-from collections.abc import Callable
-from contextlib import nullcontext, redirect_stdout
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager, nullcontext, redirect_stdout
 from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any, NoReturn
@@ -358,9 +358,33 @@ def _models_from_cli(value: str) -> list[dict[str, Any]]:
     return models
 
 
+@contextmanager
+def _check_result_dir_lock(output_dir: Path) -> Iterator[None]:
+    """Refuse a held run lock without creating any file (a --no-save run)."""
+    import fcntl
+
+    try:
+        descriptor = os.open(output_dir / ".llm-preflight.run.lock", os.O_WRONLY)
+    except OSError:
+        yield  # no lock file, so no other run holds this directory
+        return
+    try:
+        try:
+            fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            raise ValueError(
+                f"a benchmark is already running for {output_dir}; wait for it to finish"
+            ) from exc
+        yield
+    finally:
+        os.close(descriptor)
+
+
 def _result_dir_lock(output_dir: Path, *, enabled: bool) -> Any:
-    """Lock the result directory; a --no-save run writes nothing there."""
-    return benchmark_run_lock(output_dir) if enabled else nullcontext()
+    """Lock the result directory; a --no-save run only checks it, creating nothing."""
+    if enabled:
+        return benchmark_run_lock(output_dir)
+    return _check_result_dir_lock(output_dir)
 
 
 def _check_quick_providers(models: list[dict[str, Any]]) -> None:
@@ -1946,7 +1970,7 @@ def _watch_new_main(argv: list[str], prog: str | None = None) -> None:
         config, args.tests, smoke = selection
         config["_source_config_path"] = str(args.config.resolve())
         config["_config_dir"] = str(args.config.resolve().parent)
-        if smoke:
+        if smoke or args.smoke:
             args.smoke = True
             config = apply_smoke_mode(config)
             config.setdefault("save_responses", "failures")
@@ -1981,7 +2005,7 @@ def _watch_new_main(argv: list[str], prog: str | None = None) -> None:
             print("No new catalog candidates to test.", file=sys.stderr)
             return
         config = build_candidate_config(watch_config, approved_config, candidates)
-    if args.smoke:
+    if args.smoke and not args.interactive:  # the session applied it already
         config = apply_smoke_mode(config)
         config.setdefault("save_responses", "failures")
     if args.dry_run:

@@ -6801,3 +6801,101 @@ def test_quick_run_with_an_unknown_provider_keeps_its_run_exit_code(
     with pytest.raises(SystemExit) as exc_info:
         cli.main()
     assert exc_info.value.code == 1
+
+
+def test_no_save_run_still_refuses_a_held_result_directory_lock(
+    monkeypatch, tmp_path, capsys
+):
+    config = tmp_path / "benchmark.json"
+    config.write_text(json.dumps(cli._starter_config()))
+    output_dir = tmp_path / "out"
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["llm-preflight", str(config), "--no-save", "--output-dir", str(output_dir)],
+    )
+
+    with cli.benchmark_run_lock(output_dir):
+        with pytest.raises(SystemExit) as exc_info:
+            cli.main()
+        assert sorted(path.name for path in output_dir.iterdir()) == [
+            ".llm-preflight.run.lock"
+        ]
+
+    assert exc_info.value.code == 2
+    assert "a benchmark is already running" in capsys.readouterr().err
+
+
+def test_catalog_refresh_no_save_still_refuses_a_held_result_directory_lock(
+    monkeypatch, tmp_path, capsys
+):
+    watch, approved = _watch_refresh_setup(monkeypatch, tmp_path)
+    monkeypatch.setattr(
+        cli, "run_benchmark", lambda *a, **kw: pytest.fail("unexpected benchmark")
+    )
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "llm-preflight",
+            "catalog",
+            "refresh",
+            str(watch),
+            "--snapshot",
+            str(tmp_path / "snapshot.json"),
+            "--against",
+            str(approved),
+            "--test",
+            "--no-save",
+        ],
+    )
+
+    with cli.benchmark_run_lock(tmp_path / "results"):
+        with pytest.raises(SystemExit) as exc_info:
+            cli.main()
+        assert sorted(path.name for path in (tmp_path / "results").iterdir()) == [
+            ".llm-preflight.run.lock"
+        ]
+
+    assert exc_info.value.code == 2
+    assert "a benchmark is already running" in capsys.readouterr().err
+
+
+def test_catalog_refresh_interactive_smoke_dry_run_shows_the_smoke_plan(
+    monkeypatch, tmp_path, capsys
+):
+    watch, approved = _watch_refresh_setup(monkeypatch, tmp_path)
+    config = {
+        "prompt": "hi",
+        "repetitions": 3,
+        "models": [{"provider": "mock", "model": "local", "response": "ok"}],
+    }
+    monkeypatch.setattr(
+        cli,
+        "interactive_watch_selection",
+        lambda *args, **kwargs: (config, None, False),
+    )
+    monkeypatch.setattr("builtins.input", lambda _prompt: "")
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "llm-preflight",
+            "catalog",
+            "refresh",
+            str(watch),
+            "--snapshot",
+            str(tmp_path / "snapshot.json"),
+            "--against",
+            str(approved),
+            "--interactive",
+            "--smoke",
+            "--dry-run",
+        ],
+    )
+
+    cli.main()
+
+    out = capsys.readouterr().out
+    assert out.count("Requests:") == 1
+    assert "Requests: 1 nominal" in out

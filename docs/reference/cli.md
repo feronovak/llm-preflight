@@ -52,7 +52,7 @@ claim savings. Strict pricing freshness checks every source description.
 | `verify RECORD [--max-age-days DAYS] [--json]` | 30 days | Report a record's integrity and freshness separately, with this verifier's retirement-snapshot date. Exit 0 intact and fresh, 1 integrity broken, 3 intact but stale or superseded. Signatures are not checked here; use `gh attestation verify`. |
 | `gate [CONFIG] --records PATH... [--repository OWNER/NAME] [--env NAME] [--smoke] [--prompt NAME \| --tests LIST \| --migration-check] [--max-age-days DAYS] [--json]` | `benchmark.json`, `GITHUB_REPOSITORY`, a default run, 30 days | Decide offline whether a fresh, passing GitHub Actions record from this repository ran the same selection flags, as many times per prompt as the config asks, and matches the current contract, routes and prompts under them. Exit 0 pass, 1 blocked, 3 cannot decide, including when no repository is known or `--repository` contradicts `GITHUB_REPOSITORY`. It never fetches artifacts, loads credentials, reads the files a record names or contacts a provider. |
 | `--output-dir PATH` | `results` | Directory for saved result artifacts. |
-| `--no-save` | off | Do not create result artifacts, including the run lock in the result directory. |
+| `--no-save` | off | Do not create result artifacts. It creates no run lock in the result directory, but still exits 2 while another run holds one. |
 | `--json` | off | Print the full result, plan, doctor report, or diff as JSON. |
 | `--env NAME` | — | Apply a named configuration overlay. |
 | `--smoke` | off | Set one repetition, no warmups, and concurrency one. It still makes paid requests; use `--dry-run` first. |

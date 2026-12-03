@@ -1459,3 +1459,40 @@ def test_load_saved_result_names_the_label_in_every_refusal(
         load_saved_result(path, "--baseline", replay=replay)
 
     assert message in str(exc_info.value)
+
+
+def test_matrix_report_without_profiles_shows_one_prompt_column():
+    result = {
+        "models": [
+            {"name": "model-a", "summary": {"valid_output_rate": 1}},
+            {"name": "model-b", "summary": {"valid_output_rate": 0.5}},
+        ]
+    }
+
+    rendered = matrix_report(result)
+
+    assert "| Model | prompt |" in rendered
+    assert "|---|---:|" in rendered
+    assert "| model-a | 100% |" in rendered
+    assert "| model-b | 50% |" in rendered
+    assert "| Model | |" not in rendered
+
+
+def test_matrix_report_without_profiles_falls_back_to_success_rate():
+    result = {"models": [{"name": "model-a", "summary": {"success_rate": 0.25}}]}
+
+    assert "| model-a | 25% |" in matrix_report(result)
+
+
+def test_matrix_report_without_profiles_shows_na_without_summary():
+    result = {
+        "models": [
+            {"name": "model-a"},
+            {"name": "model-b", "summary": {"requests": 1}},
+        ]
+    }
+
+    rendered = matrix_report(result)
+
+    assert "| model-a | n/a |" in rendered
+    assert "| model-b | n/a |" in rendered

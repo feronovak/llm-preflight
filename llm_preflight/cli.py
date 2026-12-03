@@ -9,8 +9,8 @@ import shlex
 import sys
 import tempfile
 from collections import Counter
-from collections.abc import Callable
-from contextlib import nullcontext, redirect_stdout
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager, nullcontext, redirect_stdout
 from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any, NoReturn
@@ -356,6 +356,44 @@ def _models_from_cli(value: str) -> list[dict[str, Any]]:
     if not models:
         raise ValueError("--models must name at least one model")
     return models
+
+
+@contextmanager
+def _check_result_dir_lock(output_dir: Path) -> Iterator[None]:
+    """Refuse a held run lock without creating any file (a --no-save run)."""
+    import fcntl
+
+    try:
+        descriptor = os.open(output_dir / ".llm-preflight.run.lock", os.O_WRONLY)
+    except OSError:
+        yield  # no lock file, so no other run holds this directory
+        return
+    try:
+        try:
+            fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            raise ValueError(
+                f"a benchmark is already running for {output_dir}; wait for it to finish"
+            ) from exc
+        yield
+    finally:
+        os.close(descriptor)
+
+
+def _result_dir_lock(output_dir: Path, *, enabled: bool) -> Any:
+    """Lock the result directory; a --no-save run only checks it, creating nothing."""
+    if enabled:
+        return benchmark_run_lock(output_dir)
+    return _check_result_dir_lock(output_dir)
+
+
+def _check_quick_providers(models: list[dict[str, Any]]) -> None:
+    known = sorted({*PROVIDER_DEFAULTS, "openai_compatible"})
+    for model in models:
+        if model["provider"] not in known:
+            raise ValueError(
+                f"unsupported provider {model['provider']!r}; choose {', '.join(known)}"
+            )
 
 
 _RETIREMENT_EXIT = {"fail": 1, "inconclusive": 3}
@@ -1093,6 +1131,13 @@ SMOKE_REQUEST: dict[str, Any] = {
 }
 
 
+def _starter_request(provider: str) -> dict[str, Any]:
+    request = dict(SMOKE_REQUEST)
+    if provider != "mistral":
+        request.pop("provider_options")
+    return request
+
+
 def _provider_starter_config(
     provider: str, model: str, api_key_env: str, env_file: str | None = None
 ) -> dict[str, Any]:
@@ -1125,7 +1170,7 @@ def _provider_starter_config(
         "max_requests": 3,
         "max_estimated_cost_usd": 0.05,
         "save_responses": "failures",
-        "request": dict(SMOKE_REQUEST),
+        "request": _starter_request(provider),
     }
     if env_file is not None:
         config["env_file"] = env_file
@@ -1925,7 +1970,7 @@ def _watch_new_main(argv: list[str], prog: str | None = None) -> None:
         config, args.tests, smoke = selection
         config["_source_config_path"] = str(args.config.resolve())
         config["_config_dir"] = str(args.config.resolve().parent)
-        if smoke:
+        if smoke or args.smoke:
             args.smoke = True
             config = apply_smoke_mode(config)
             config.setdefault("save_responses", "failures")
@@ -1960,23 +2005,22 @@ def _watch_new_main(argv: list[str], prog: str | None = None) -> None:
             print("No new catalog candidates to test.", file=sys.stderr)
             return
         config = build_candidate_config(watch_config, approved_config, candidates)
-    if args.smoke:
+    if args.smoke and not args.interactive:  # the session applied it already
         config = apply_smoke_mode(config)
         config.setdefault("save_responses", "failures")
     if args.dry_run:
         plan = dry_run_plan(config, args.tests)
         plan["catalog_candidates"] = catalog_output(candidates)
-        print(
-            json.dumps(redact_secrets(dry_run_output(plan)), indent=2)
-            if args.json
-            else redact_secrets(_format_dry_run_plan(plan))
-        )
+        if args.json:
+            print(json.dumps(redact_secrets(dry_run_output(plan)), indent=2))
+        elif not args.interactive:  # an interactive session already printed the plan
+            print(redact_secrets(_format_dry_run_plan(plan)))
         if not args.interactive:
             _raise_limit_breach(plan)
         return
     if not args.interactive:
         check_budget(_budget_config(config, args.tests))
-    with benchmark_run_lock(args.output_dir):
+    with _result_dir_lock(args.output_dir, enabled=not args.no_save):
         result = redact_result(
             run_benchmark(
                 config,
@@ -3785,6 +3829,8 @@ def main() -> None:
         if args.all and not args.audit_source:
             parser.error("--all requires --audit-source")
         if args.init is not None:
+            if args.audit_source:
+                parser.error("--init cannot be combined with --audit-source")
             if args.config is not None:
                 parser.error("--init cannot be combined with a benchmark configuration")
             _write_starter_config(args.init)
@@ -3850,10 +3896,13 @@ def main() -> None:
                 parser.error("--quick requires --models")
             if not args.interactive:
                 _load_quick_env_file(args)
+            quick_models = _models_from_cli(args.models)
+            if args.dry_run:
+                _check_quick_providers(quick_models)
             config = {
                 "name": "quick",
                 "prompt": args.quick,
-                "models": _models_from_cli(args.models),
+                "models": quick_models,
                 "repetitions": 1,
                 "warmups": 0,
             }
@@ -4099,7 +4148,8 @@ def main() -> None:
                 json.dumps(redact_secrets(payload), indent=2)
                 if args.json
                 else redact_secrets(
-                    _format_dry_run_plan(plan)
+                    # the interactive session already printed this plan
+                    ("" if args.interactive else _format_dry_run_plan(plan))
                     + _migrate_pointer(plan["retirements"], args.config)
                 ),
                 end="" if not args.json else "\n",
@@ -4117,7 +4167,7 @@ def main() -> None:
             return
         check_budget(_budget_config(config, profile_selector))
         use_color = sys.stdout.isatty()
-        with benchmark_run_lock(args.output_dir):
+        with _result_dir_lock(args.output_dir, enabled=not args.no_save):
             result = run_benchmark(
                 config,
                 profile_selector=profile_selector,

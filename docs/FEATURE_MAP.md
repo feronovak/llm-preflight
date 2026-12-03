@@ -30,7 +30,7 @@ module names.
 | Pricing and cost reporting plus reviewed-snapshot and current-price coverage gates | live | `pricing.py`, `features.py`, `runner.py`, `cli.py` |
 | Native Kimi, MiniMax, Mistral and Cohere text routes, metadata discovery, reviewed price/setting guards and bounded fixture examples | live | `providers.py`, `client.py`, `catalog.py`, `docs/guides/native-providers.md` |
 | Official pricing snapshots for named public model IDs, listed for the current package version | live | `pricing.py`, `docs/guides/current-snapshots.md` |
-| Gemini 4 Argon synchronous GenerateContent requests, thinking/cache accounting, explicit output bounds and scheduled official price changes; deterministic protocol evidence | live | `client.py`, `pricing.py`, `tests/test_clients.py`, `examples/gemini-4-argon.json` |
+| Gemini 4 Argon and Carbon synchronous GenerateContent requests, thinking/cache accounting, explicit output bounds and scheduled official price changes; deterministic protocol evidence | live | `client.py`, `pricing.py`, `tests/test_clients.py`, `examples/gemini-4-carbon.json` |
 | Named profiles, presets, and strict JSON/consumer contracts for repeatable runs | live | `profiles.py`, `presets.py`, `runner.py` |
 | Image-to-text contract inputs — verified local paths or caller data URLs become OpenAI-compatible multipart content or Gemini inline data; image generation remains catalog-only | live | `images.py`, `client.py`, `runner.py` |
 | JSON-preset comparability warnings for Anthropic results | live | `presets.py`, `cli.py`, `runner.py` |

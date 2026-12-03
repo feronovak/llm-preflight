@@ -262,14 +262,18 @@ long decode and server-managed conversation state are outside this adapter.
 The tool keeps its existing 256-token default and any explicit output cap.
 Google recommends at least 32,768 for existing applications with smaller caps;
 review that increase against your own budget. The bounded
-[`gemini-4-argon.json`](../../examples/gemini-4-argon.json) example explicitly
+[`gemini-4-carbon.json`](../../examples/gemini-4-carbon.json) example explicitly
 chooses 32,768 tokens, `LOW` thinking, one request, no retries and a $0.35
 estimated-cost ceiling. Preview and check its local fixtures without spending:
 
 ```bash
-llm-preflight examples/gemini-4-argon.json --contract-check --json
-llm-preflight examples/gemini-4-argon.json --dry-run --json
+llm-preflight examples/gemini-4-carbon.json --contract-check --json
+llm-preflight examples/gemini-4-carbon.json --dry-run --json
 ```
+
+`gemini-4-argon` is deprecated and shuts down on 2026-12-15, when its requests
+route to `gemini-4-carbon` at the same standard rates, so the example names
+`gemini-4-carbon`.
 
 The example's ceiling covers the introductory output allowance. After the
 published increase it blocks execution until the owner reviews the limits;

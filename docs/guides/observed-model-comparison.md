@@ -1,6 +1,6 @@
 # Observed model comparison: support-routing example
 
-**Last reviewed:** 2026-11-18 · **As of:** v2.26.0
+**Last reviewed:** 2026-12-03 · **As of:** v2.27.5
 
 **Latest measurement:** 2026-11-19, `gemini-4-neon` (native Gemini route, eight cases; see [its section](#2026-11-19-gemini-4-neon)), beside the 2026-11-18 measurements: `gpt-6.2-sol` and `gpt-6.2-astra` (native OpenAI route, eight cases each) and the re-measure of `glm-5.3`, `glm-5.3-flashx`, `glm-5.3-flash` and `kimi-k3.1-pro` (see [the re-measure section](#2026-11-18-re-measure-of-glm-53-and-kimi-k31-pro); it replaces their 2026-10-29 rows in the README summary), beside the 2026-11-17 measurement of `qwen4-max`, the 2026-11-13 measurement of `gemini-4-hydrogen` and the 2026-11-11 measurement of four measured native model IDs (`gemini-4-carbon`, `MiniMax-M3`, `mistral-large-4`, `qwen3.8-flash`) and one attempted (`claude-mythos-5-2`, HTTP 404 on all eight calls, no result), and `claude-fable-5-2` and `gemini-3.1-flash-lite` (both 2026-11-11) and the 19 native model IDs measured on 2026-10-29: **30 measured models** in all (the README image summarizes the same 30), plus the one attempted route; eight cases each.
 The previous 12-model run and earlier tables retain their original dates and
@@ -559,7 +559,8 @@ reproduces the 32 original-question requests with a $0.15 estimated-cost cap.
 The [full-check example](../../examples/anthropic-5.5-checks.json) selects all
 built-in profiles, with 106 requests and a $0.50 cap. Selecting `agent-smoke`
 with `--smoke` reduces that plan to 12 requests. Use **2.19.1** or newer and
-`ANTHROPIC_API_KEY` for these configurations:
+`ANTHROPIC_API_KEY` for these configurations, run from a **source checkout**
+(the wheel does not ship `examples/`):
 
 ```bash
 python3 -m llm_preflight examples/anthropic-5.5-comparison.json --pricing-check
@@ -587,7 +588,8 @@ The [GPT-6.1 comparison example](../../examples/gpt-6.1-sol-comparison.json)
 contains the same eight synthetic cases, twice each, through the Responses
 API. It declares 16 requests, no retries or warmups, a 512-token output limit,
 and a $0.10 estimated-cost cap. With the reviewed standard rates, its maximum
-estimate is $0.084730, including a possible cache-write premium.
+estimate is $0.084730, including a possible cache-write premium. Run these
+from a **source checkout**:
 
 ```bash
 python3 -m llm_preflight examples/gpt-6.1-sol-comparison.json --pricing-check
@@ -625,6 +627,7 @@ tokens. All 16 costs were known, including the two invalid outputs; the
 estimated total was $0.00118976, rounded in the table. The CLI decision was
 `fail` because two outputs failed validation. This run used `OPENROUTER_API_KEY`.
 The native Z.ai route was not tested because `ZAI_API_KEY` was unavailable.
+Run these from a **source checkout**:
 
 ```bash
 python3 -m llm_preflight examples/glm-5.3-openrouter-comparison.json --pricing-check
@@ -636,7 +639,8 @@ uses the same eight cases twice through Z.ai's standard Chat Completion API.
 It selects `low` reasoning, 512 output tokens, no retries or warmups,
 16 requests, and a $0.10 estimated-cost cap. The maximum estimate is
 $0.0376184 at the reviewed native rates. Its figures are planning estimates;
-the measured table row applies to OpenRouter / Relace.
+the measured table row applies to OpenRouter / Relace. Run these from a
+**source checkout**:
 
 ```bash
 python3 -m llm_preflight examples/glm-5.3-comparison.json --pricing-check

@@ -6915,8 +6915,14 @@ def test_missing_discovery_keys_lists_a_shared_key_once(monkeypatch):
     monkeypatch.delenv("SHARED_DISCOVERY_KEY", raising=False)
     config = {
         "discovery": [
-            {"provider": "openai", "api_key_env": "SHARED_DISCOVERY_KEY"},
-            {"provider": "anthropic", "api_key_env": "SHARED_DISCOVERY_KEY"},
+            {
+                "provider": "openai",
+                "api_key_env": "SHARED_DISCOVERY_KEY",  # pragma: allowlist secret
+            },
+            {
+                "provider": "anthropic",
+                "api_key_env": "SHARED_DISCOVERY_KEY",  # pragma: allowlist secret
+            },
         ]
     }
 

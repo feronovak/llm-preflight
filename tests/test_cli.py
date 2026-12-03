@@ -2325,7 +2325,7 @@ def test_watch_new_reports_existing_output_as_a_cli_error(
     monkeypatch.setattr(
         cli,
         "_watch_new_main",
-        lambda argv: (_ for _ in ()).throw(
+        lambda argv, prog=None: (_ for _ in ()).throw(
             ValueError(f"{output} already exists; refusing to overwrite it")
         ),
     )

@@ -4,6 +4,10 @@ All notable changes to this project are documented here.
 
 ## Unreleased
 
+### Added
+
+- Cohere prices are bundled for `command-r-plus-08-2024` (2.50 input, 10.00 output per million tokens), and for the deprecated `command-r-03-2024` and its alias `command-r` (0.50 and 1.50), `command-r-plus-04-2024` and its alias `command-r-plus` (3.00 and 15.00) and `command-light` (0.30 and 0.60), read from the legacy-model FAQ on Cohere's [pricing page](https://cohere.com/pricing) on 2026-12-03; the deprecated rates are the page's rates for existing customers and the page gives no shutdown date, so no retirement row exists. `--pricing-check` and `--dry-run` cost estimates for these models now use the official rates instead of reporting the price as unknown; with `max_estimated_cost_usd` set, a plan naming them that exited 2 for the unknown price now exits 0 when the estimate is under the cap. The other Command models have no row because no official page states their rates. See [current snapshots](docs/guides/current-snapshots.md).
+
 ## 2.27.4 - 2026-12-03
 
 ### Fixed

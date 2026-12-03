@@ -96,14 +96,21 @@ def test_gemini_stable_alias_is_active_and_reports_its_route(model, replacement)
     assert "not shutting down" in verdict["reason"]
 
 
-@pytest.mark.parametrize(
-    "model", ["gemini-4-argon", "gemini-3.6-flash", "gemini-3.8-flash"]
-)
+@pytest.mark.parametrize("model", ["gemini-3.6-flash", "gemini-3.8-flash"])
 def test_current_gemini_models_have_reviewed_active_rows(model):
     verdict = retirement_verdict("gemini", model, date(2026, 10, 14))
     assert verdict["status"] == "active"
     assert verdict["decision"] == "pass"
     assert "retirement_date" not in verdict
+
+
+def test_gemini_4_argon_is_deprecated_until_its_routing_date():
+    before = retirement_verdict("gemini", "gemini-4-argon", date(2026, 12, 14))
+    assert (before["status"], before["decision"]) == ("retiring", "inconclusive")
+    assert before["retirement_date"] == "2026-12-15"
+    assert before["replacement"] == "gemini-4-carbon"
+    after = retirement_verdict("gemini", "gemini-4-argon", date(2026, 12, 15))
+    assert (after["status"], after["decision"]) == ("retired", "fail")
 
 
 @pytest.mark.parametrize(
@@ -342,9 +349,9 @@ def test_gemini_4_example_is_a_bounded_fixture_verified_plan(monkeypatch):
     from llm_preflight.features import check_budget
     from llm_preflight.runner import load_config, validate_config_validations
 
-    config = load_config(Path("examples/gemini-4-argon.json"))
+    config = load_config(Path("examples/gemini-4-carbon.json"))
     models = resolve_models(config)
-    assert len(models) == 1 and models[0]["model"] == "gemini-4-argon"
+    assert len(models) == 1 and models[0]["model"] == "gemini-4-carbon"
     assert config["max_requests"] == 1
     assert config["repetitions"] == 1 and config["warmups"] == 0
     assert config["request"]["retry"]["max_attempts"] == 1
@@ -369,7 +376,7 @@ def test_release_freshness_covers_gemini_4_example():
     import runpy
 
     script = runpy.run_path("scripts/release_freshness.py")
-    assert "gemini-4-argon" in script["EXAMPLES"]
+    assert "gemini-4-carbon" in script["EXAMPLES"]
 
 
 @pytest.mark.parametrize(
@@ -532,6 +539,7 @@ def test_current_release_refreshes_every_reviewed_snapshot_row():
         "2026-11-21",
         "2026-11-26",
         "2026-12-02",
+        "2026-12-03",
     }
 
     def retired_on(day):
@@ -542,6 +550,7 @@ def test_current_release_refreshes_every_reviewed_snapshot_row():
         }
 
     assert retired_on("2026-11-26") == {"mai-thinking-1"}
+    assert retired_on("2026-12-03") == {"gemini-4-argon"}
     assert retired_on("2026-12-02") == {
         "claude-opus-4-5-20251101",
         "claude-sonnet-4-5-20250929",

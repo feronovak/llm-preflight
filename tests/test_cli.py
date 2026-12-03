@@ -1776,6 +1776,42 @@ def test_catalog_init_creates_private_files_and_directories(monkeypatch, tmp_pat
     }
 
 
+def test_catalog_init_in_a_project_directory_ignores_only_workspace_files(
+    monkeypatch, tmp_path
+):
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    (tmp_path / "app.py").write_text("code\n")
+    (tmp_path / ".gitignore").write_text("build/\n")
+
+    _run_catalog_init(monkeypatch, tmp_path)
+
+    (tmp_path / "results" / "run.json").write_text("{}")
+    ignored = {
+        name: subprocess.run(
+            ["git", "-C", str(tmp_path), "check-ignore", "-q", name], check=False
+        ).returncode
+        == 0
+        for name in (
+            "app.py",
+            ".gitignore",
+            "build/x",
+            "watch.json",
+            "approved.json",
+            ".env.production",
+            "results/run.json",
+        )
+    }
+    assert ignored == {
+        "app.py": False,
+        ".gitignore": False,
+        "build/x": True,
+        "watch.json": True,
+        "approved.json": True,
+        ".env.production": True,
+        "results/run.json": True,
+    }
+
+
 def test_catalog_init_replace_keeps_existing_key_file_and_gitignore(
     monkeypatch, tmp_path
 ):

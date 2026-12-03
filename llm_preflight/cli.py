@@ -1677,6 +1677,49 @@ def _write_private_file(path: Path, content: str) -> None:
         handle.write(content)
 
 
+_CATALOG_WORKSPACE_ENTRIES = (
+    "watch.json",
+    "approved.json",
+    ".env.production",
+    "results",
+    "candidates.json",
+    ".llm-preflight",
+)
+
+
+def _ignore_catalog_workspace(directory: Path) -> None:
+    """Keep a catalog workspace out of git without hiding the user's own files.
+
+    A directory that is new, or holds only workspace files, ignores everything.
+    Any other directory gets a ``.gitignore`` naming only the workspace files.
+    """
+    gitignore = directory / ".gitignore"
+    others = (
+        {entry.name for entry in directory.iterdir()}
+        - set(_CATALOG_WORKSPACE_ENTRIES)
+        - {".gitignore"}
+        if directory.is_dir()
+        else set()
+    )
+    if not others:
+        if not gitignore.exists():
+            directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+            _write_private_file(gitignore, "*\n")
+        return
+    existing = gitignore.read_text(encoding="utf-8") if gitignore.exists() else ""
+    present = {line.strip() for line in existing.splitlines()}
+    missing = [
+        f"/{name}"
+        for name in _CATALOG_WORKSPACE_ENTRIES
+        if f"/{name}" not in present and f"/{name}/" not in present
+    ]
+    if missing:
+        separator = "" if not existing or existing.endswith("\n") else "\n"
+        gitignore.write_text(
+            existing + separator + "\n".join(missing) + "\n", encoding="utf-8"
+        )
+
+
 def _create_catalog_env_file(env_path: Path) -> None:
     """Reuse a project-level env file instead of copying credentials."""
     shared_env = env_path.parent.parent / ".env.production"
@@ -2146,10 +2189,8 @@ def _catalog_main(argv: list[str]) -> None:
         unknown = sorted(set(names) - set(sources))
         if unknown:
             parser.error(f"unknown providers: {', '.join(unknown)}")
+        _ignore_catalog_workspace(args.directory)
         args.directory.mkdir(mode=0o700, parents=True, exist_ok=True)
-        gitignore_path = args.directory / ".gitignore"
-        if not gitignore_path.exists():
-            _write_private_file(gitignore_path, "*\n")
         watch = {
             "name": "model-catalog-watch",
             "prompt": "Reply with ok.",

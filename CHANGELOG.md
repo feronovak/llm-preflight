@@ -4,6 +4,10 @@ All notable changes to this project are documented here.
 
 ## Unreleased
 
+### Fixed
+
+- `catalog init` now writes a `.gitignore` containing `*` into the workspace, so its key file and results are not shown by `git status` or committed by mistake, and creates `watch.json`, `approved.json` and the `.env.production` key file as mode 0600 and the workspace and `results/` as 0700, like `init`. An existing `.gitignore` or key file is not changed. See the [CLI reference](docs/reference/cli.md).
+
 ## 2.27.5 - 2026-12-03
 
 ### Added

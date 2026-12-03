@@ -1669,6 +1669,14 @@ def _missing_discovery_keys(config: dict[str, Any]) -> list[str]:
     return missing
 
 
+def _write_private_file(path: Path, content: str) -> None:
+    """Write ``content`` to ``path`` readable by the owner only."""
+    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+        os.fchmod(handle.fileno(), 0o600)
+        handle.write(content)
+
+
 def _create_catalog_env_file(env_path: Path) -> None:
     """Reuse a project-level env file instead of copying credentials."""
     shared_env = env_path.parent.parent / ".env.production"
@@ -1677,7 +1685,7 @@ def _create_catalog_env_file(env_path: Path) -> None:
     if shared_env.is_file():
         env_path.symlink_to(os.path.relpath(shared_env, env_path.parent))
         return
-    env_path.write_text(_ENV_TEMPLATE, encoding="utf-8")
+    _write_private_file(env_path, _ENV_TEMPLATE)
 
 
 def _watch_new_main(argv: list[str]) -> None:
@@ -2138,7 +2146,10 @@ def _catalog_main(argv: list[str]) -> None:
         unknown = sorted(set(names) - set(sources))
         if unknown:
             parser.error(f"unknown providers: {', '.join(unknown)}")
-        args.directory.mkdir(parents=True, exist_ok=True)
+        args.directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+        gitignore_path = args.directory / ".gitignore"
+        if not gitignore_path.exists():
+            _write_private_file(gitignore_path, "*\n")
         watch = {
             "name": "model-catalog-watch",
             "prompt": "Reply with ok.",
@@ -2150,15 +2161,13 @@ def _catalog_main(argv: list[str]) -> None:
             "request": dict(SMOKE_REQUEST),
             "discovery": [sources[name] for name in names],
         }
-        watch_path.write_text(json.dumps(watch, indent=2) + "\n", encoding="utf-8")
+        _write_private_file(watch_path, json.dumps(watch, indent=2) + "\n")
         if not approved_path.exists():
-            approved_path.write_text(
-                '{"models": [], "approvals": []}\n', encoding="utf-8"
-            )
+            _write_private_file(approved_path, '{"models": [], "approvals": []}\n')
         env_path = args.directory / ".env.production"
         if not env_path.exists():
             _create_catalog_env_file(env_path)
-        (args.directory / "results").mkdir(exist_ok=True)
+        (args.directory / "results").mkdir(mode=0o700, exist_ok=True)
         print(
             f"{'Updated' if existing_workspace else 'Created'} catalog workspace in {args.directory}"
         )

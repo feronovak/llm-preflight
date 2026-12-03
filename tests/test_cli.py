@@ -1732,6 +1732,104 @@ def test_catalog_init_creates_a_ready_local_workspace(monkeypatch, tmp_path):
     ).read_text()
 
 
+def _run_catalog_init(monkeypatch, workspace, *extra):
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["llm-preflight", "catalog", "init", str(workspace), "--providers", "openai"]
+        + list(extra),
+    )
+    cli.main()
+
+
+def test_catalog_init_workspace_is_git_ignored(monkeypatch, tmp_path):
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    workspace = tmp_path / "bench"
+
+    _run_catalog_init(monkeypatch, workspace)
+
+    assert (workspace / ".gitignore").read_text() == "*\n"
+    (workspace / "results" / "run.json").write_text("{}")
+    for name in (".env.production", "results/run.json", "watch.json"):
+        check = subprocess.run(
+            ["git", "-C", str(tmp_path), "check-ignore", "-q", f"bench/{name}"],
+            check=False,
+        )
+        assert check.returncode == 0, name
+
+
+def test_catalog_init_creates_private_files_and_directories(monkeypatch, tmp_path):
+    workspace = tmp_path / "bench"
+
+    _run_catalog_init(monkeypatch, workspace)
+
+    modes = {
+        name: (workspace / name).stat().st_mode & 0o777
+        for name in ("watch.json", "approved.json", ".env.production", "results", ".")
+    }
+    assert modes == {
+        "watch.json": 0o600,
+        "approved.json": 0o600,
+        ".env.production": 0o600,
+        "results": 0o700,
+        ".": 0o700,
+    }
+
+
+def test_catalog_init_in_a_project_directory_ignores_only_workspace_files(
+    monkeypatch, tmp_path
+):
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    (tmp_path / "app.py").write_text("code\n")
+    (tmp_path / ".gitignore").write_text("build/\n")
+
+    _run_catalog_init(monkeypatch, tmp_path)
+
+    (tmp_path / "results" / "run.json").write_text("{}")
+    ignored = {
+        name: subprocess.run(
+            ["git", "-C", str(tmp_path), "check-ignore", "-q", name], check=False
+        ).returncode
+        == 0
+        for name in (
+            "app.py",
+            ".gitignore",
+            "build/x",
+            "watch.json",
+            "approved.json",
+            ".env.production",
+            "results/run.json",
+        )
+    }
+    assert ignored == {
+        "app.py": False,
+        ".gitignore": False,
+        "build/x": True,
+        "watch.json": True,
+        "approved.json": True,
+        ".env.production": True,
+        "results/run.json": True,
+    }
+
+
+def test_catalog_init_replace_keeps_existing_key_file_and_gitignore(
+    monkeypatch, tmp_path
+):
+    workspace = tmp_path / "bench"
+    _run_catalog_init(monkeypatch, workspace)
+    key_file = workspace / ".env.production"
+    key_file.write_text("OPENAI_API_KEY=kept\n")
+    key_file.chmod(0o640)
+    (workspace / ".gitignore").write_text("custom\n")
+
+    _run_catalog_init(monkeypatch, workspace, "--replace")
+
+    assert key_file.read_text() == "OPENAI_API_KEY=kept\n"
+    assert key_file.stat().st_mode & 0o777 == 0o640
+    assert (workspace / ".gitignore").read_text() == "custom\n"
+    assert (workspace / "watch.json").stat().st_mode & 0o777 == 0o600
+
+
 def test_catalog_init_guides_new_users_to_all_providers_by_default(
     monkeypatch, tmp_path
 ):

@@ -6256,6 +6256,7 @@ _BAD_RESULTS = {
     "array": "[]",
     "invalid-json": "{nope",
     "config-as-result": _BENCH,
+    "unnamed-models": '{"models":[{"summary":{}},{"summary":{}}]}',
     "type-corrupt": '{"models":[{"name":"a","summary":{"success_rate":"x"}}]}',
 }
 
@@ -6323,6 +6324,18 @@ _BAD_DIFFS = [
     ("array", "[]", '{"models":[]}', "BASELINE"),
     ("invalid-json", '{"models":[]}', "{nope", "CURRENT"),
     ("missing-current", '{"models":[]}', None, "CURRENT"),
+    (
+        "unnamed-baseline",
+        (
+            '{"models":[{"summary":{}}],'
+            '"provenance":{"schema_version":1,"contract_sha256":"a"}}'
+        ),
+        (
+            '{"models":[{"name":"n","summary":{}}],'
+            '"provenance":{"schema_version":1,"contract_sha256":"b"}}'
+        ),
+        "BASELINE",
+    ),
     ("no-summary", '{"models":[{"model":"m"}]}', '{"models":[]}', "BASELINE"),
 ]
 
@@ -6359,6 +6372,33 @@ def test_diff_refuses_non_result_json(
 def test_replay_refuses_non_result_json(tmp_path, monkeypatch, capsys, content):
     result = tmp_path / "result.json"
     result.write_text(content)
+
+    code, captured = _run_main(monkeypatch, capsys, "--replay", str(result))
+
+    assert code == 2
+    assert "--replay" in captured.err
+    assert "Traceback" not in captured.err
+
+
+_REPLAY_SOURCE = (
+    '"models":[{"model":"m"}],'
+    '"source_config":{"prompt":"p","models":[{"provider":"mock","model":"m"}]}'
+)
+
+
+@pytest.mark.parametrize(
+    "field",
+    [
+        '"models":[{"model":5}],"source_config":{}',
+        '"models":[{"model":"m","provider":5}],"source_config":{}',
+        _REPLAY_SOURCE + ',"settings":[]',
+        _REPLAY_SOURCE + ',"pricing_ledger":{}',
+        _REPLAY_SOURCE + ',"source_config_path":5',
+    ],
+)
+def test_replay_refuses_wrong_field_types(tmp_path, monkeypatch, capsys, field):
+    result = tmp_path / "result.json"
+    result.write_text("{" + field + "}")
 
     code, captured = _run_main(monkeypatch, capsys, "--replay", str(result))
 

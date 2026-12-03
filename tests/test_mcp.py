@@ -2505,3 +2505,24 @@ def test_safe_workflow_names_draft_contract():
 
     assert "`draft_contract`" in flat
     assert "they do not create or approve one" in flat
+
+
+def test_diff_baseline_tool_refuses_non_result_json(tmp_path):
+    (tmp_path / "config.json").write_text("[]")
+    (tmp_path / "ok.json").write_text('{"models": []}')
+
+    result = mcp._response(
+        {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {
+                "name": "diff_baseline",
+                "arguments": {"baseline": "config.json", "current": "ok.json"},
+            },
+        },
+        tmp_path,
+    )["result"]
+
+    assert result["isError"] is True
+    assert "is not a saved result" in result["content"][0]["text"]

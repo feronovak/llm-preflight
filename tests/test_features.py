@@ -15,6 +15,7 @@ from llm_preflight.features import (
     doctor_report,
     estimate_budget,
     filter_changed_models,
+    load_saved_result,
     matrix_report,
     replay_config,
 )
@@ -1387,3 +1388,74 @@ def test_doctor_with_profiles_accepts_mistral_large_4_with_top_p_one(monkeypatch
     config["request"]["provider_options"] = {}
     refused = doctor_report(config)
     assert any("top_p" in check["message"] for check in refused["checks"])
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        '{"models": []}',
+        '{"models": [{"model": "m", "summary": {}}]}',
+        '{"schema_version": 1, "models": [{"model": "m", "summary": {}}]}',
+    ],
+)
+def test_load_saved_result_accepts_legacy_and_empty_results(tmp_path, content):
+    path = tmp_path / "result.json"
+    path.write_text(content)
+
+    assert load_saved_result(path, "--diff BASELINE")["models"] is not None
+
+
+@pytest.mark.parametrize(
+    ("content", "replay", "message"),
+    [
+        (None, False, "cannot read the file"),
+        ("not json", False, "not valid JSON"),
+        ("[]", False, "expected a JSON object"),
+        ('{"schema_version": 1}', False, "'models' must be a list of objects"),
+        ('{"models": [5]}', False, "'models' must be a list of objects"),
+        ('{"models": [{"model": "m"}]}', False, "has no 'summary' object"),
+        ('{"models": [{"name": [1], "summary": {}}]}', False, "'name' that is not"),
+        (
+            '{"models": [{"name": "a", "summary": {"success_rate": "x"}}]}',
+            False,
+            "'success_rate' that is not a number",
+        ),
+        (
+            '{"models": [{"name": "a", "summary": {"estimated_cost_usd": "1"}}]}',
+            False,
+            "'estimated_cost_usd' that is not a number",
+        ),
+        (
+            '{"models": [{"name": "a", "summary": {"latency_seconds": {"p95": "fast"}}}]}',
+            False,
+            "'latency_seconds.p95' that is not a number",
+        ),
+        ('{"models": [{"summary": {}}]}', False, "has no string 'name' or 'model'"),
+        ('{"models": [{"model": 5, "summary": {}}]}', False, "'model' that is not"),
+        ('{"models": [{"model": 5}]}', True, "has no 'model' ID"),
+        ('{"models": [{"model": "m", "provider": 5}]}', True, "'provider' that is not"),
+        ('{"models": [], "settings": []}', True, "'settings' must be an object"),
+        (
+            '{"models": [], "pricing_ledger": {}}',
+            True,
+            "'pricing_ledger' must be a list",
+        ),
+        (
+            '{"models": [], "source_config_path": 5}',
+            True,
+            "'source_config_path' must be a string",
+        ),
+        ('{"models": [{"summary": {}}]}', True, "has no 'model' ID"),
+    ],
+)
+def test_load_saved_result_names_the_label_in_every_refusal(
+    tmp_path, content, replay, message
+):
+    path = tmp_path / "result.json"
+    if content is not None:
+        path.write_text(content)
+
+    with pytest.raises(ValueError, match="--baseline") as exc_info:
+        load_saved_result(path, "--baseline", replay=replay)
+
+    assert message in str(exc_info.value)

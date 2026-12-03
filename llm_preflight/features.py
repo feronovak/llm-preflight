@@ -988,3 +988,92 @@ def matrix_report(result: dict[str, Any]) -> str:
 
 def load_json(path: Path) -> dict[str, Any]:
     return json.loads(path.read_text(encoding="utf-8"))
+
+
+def load_saved_result(
+    path: Path, label: str, *, replay: bool = False
+) -> dict[str, Any]:
+    """Read a saved result and check the fields a comparison or replay reads."""
+    shown = f"{label} {os.fsencode(path).decode('utf-8', 'backslashreplace')}"
+    try:
+        text = path.read_text(encoding="utf-8")
+        result = json.loads(text)
+    except OSError as exc:
+        raise ValueError(
+            f"{shown}: cannot read the file ({exc.strerror or exc})"
+        ) from exc
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        position = (
+            f" (line {exc.lineno} column {exc.colno})"
+            if isinstance(exc, json.JSONDecodeError)
+            else ""
+        )
+        raise ValueError(f"{shown}: not valid JSON{position}") from exc
+    refusal = f"{shown} is not a saved result"
+    if not isinstance(result, dict):
+        raise ValueError(  # noqa: TRY004 - public saved-result error
+            f"{refusal}: expected a JSON object"
+        )
+    models = result.get("models")
+    if not isinstance(models, list) or not all(isinstance(m, dict) for m in models):
+        raise ValueError(f"{refusal}: 'models' must be a list of objects")
+    for index, model in enumerate(models):
+        problem = (
+            _replay_model_problem(model) if replay else _comparison_field_problem(model)
+        )
+        if problem:
+            raise ValueError(f"{refusal}: models[{index}] {problem}")
+    problem = _replay_result_problem(result) if replay else None
+    if problem:
+        raise ValueError(f"{refusal}: {problem}")
+    return result
+
+
+def _replay_model_problem(model: dict[str, Any]) -> str | None:
+    if not isinstance(model.get("model"), str) or not model["model"]:
+        return "has no 'model' ID"
+    if "provider" in model and not isinstance(model["provider"], str):
+        return "has a 'provider' that is not a string"
+    return None
+
+
+def _replay_result_problem(result: dict[str, Any]) -> str | None:
+    """Name the first top-level field `replay_config` reads with the wrong type."""
+    expected = (
+        ("settings", dict, "an object"),
+        ("pricing_ledger", list, "a list"),
+        ("source_config_path", str, "a string"),
+    )
+    for key, kind, article in expected:
+        if key in result and not isinstance(result[key], kind):
+            return f"'{key}' must be {article}"
+    return None
+
+
+def _is_number(value: Any) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def _comparison_field_problem(model: dict[str, Any]) -> str | None:
+    """Name the first field `compare_results` reads that has the wrong type."""
+    for key in ("name", "model"):
+        if key in model and not isinstance(model[key], str):
+            return f"has a '{key}' that is not a string"
+    if "name" not in model and "model" not in model:
+        return "has no string 'name' or 'model'"
+    summary = model.get("summary")
+    if not isinstance(summary, dict):
+        return "has no 'summary' object"
+    optional = {
+        "valid_output_rate": summary.get("valid_output_rate"),
+        "estimated_cost_usd": summary.get("estimated_cost_usd"),
+        "latency_seconds.p95": _metric(summary, ("latency_seconds", "p95")),
+    }
+    required = {"success_rate": summary.get("success_rate", 0)}
+    for field, value in required.items():
+        if not _is_number(value):
+            return f"has a summary '{field}' that is not a number"
+    for field, value in optional.items():
+        if value is not None and not _is_number(value):
+            return f"has a summary '{field}' that is not a number"
+    return None

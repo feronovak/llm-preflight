@@ -32,6 +32,7 @@ from .features import (
     apply_provider_presets,
     check_budget,
     compare_results,
+    load_saved_result,
     native_request_error,
 )
 from .redaction import redact_secrets
@@ -1165,8 +1166,10 @@ def _call(
             redact_keys=False,
         )
     if name == "diff_baseline":
-        baseline = json.loads(_path(arguments["baseline"], workspace).read_text())
-        current = json.loads(_path(arguments["current"], workspace).read_text())
+        baseline = load_saved_result(
+            _path(arguments["baseline"], workspace), "baseline"
+        )
+        current = load_saved_result(_path(arguments["current"], workspace), "current")
         return _tool_result(compare_results(baseline, current), standard=standard)
     if name == "verify":
         record_path = _path(arguments["record"], workspace)

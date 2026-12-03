@@ -73,6 +73,7 @@ from .features import (
     estimate_budget,
     filter_changed_models,
     load_json,
+    load_saved_result,
     load_source_config,
     matrix_report,
     replay_config,
@@ -3771,8 +3772,14 @@ def main() -> None:
             )
         if args.replace_approval_receipt and not args.approval_receipt:
             parser.error("--replace-approval-receipt requires --approval-receipt")
+        baseline_result = (
+            load_saved_result(args.baseline, "--baseline") if args.baseline else None
+        )
         if args.diff:
-            diff = compare_results(load_json(args.diff[0]), load_json(args.diff[1]))
+            diff = compare_results(
+                load_saved_result(args.diff[0], "--diff BASELINE"),
+                load_saved_result(args.diff[1], "--diff CURRENT"),
+            )
             print(json.dumps(diff, indent=2) if args.json else _format_diff(diff))
             if args.ci and not diff["ok"]:
                 raise SystemExit(1)
@@ -3802,7 +3809,7 @@ def main() -> None:
                 "warmups": 0,
             }
         elif args.replay:
-            replay_result = load_json(args.replay)
+            replay_result = load_saved_result(args.replay, "--replay", replay=True)
             source_config_path = replay_result.get("source_config_path")
             try:
                 validate_config_shape(replay_result.get("source_config", {}))
@@ -4042,6 +4049,11 @@ def main() -> None:
                 ),
                 end="" if not args.json else "\n",
             )
+            if verification is not None and not args.json:
+                print(
+                    f"Approval receipt: {verification['state']} "
+                    f"({verification['reason']})"
+                )
             if verification is not None and not verification["ok"]:
                 raise SystemExit(1)
             if not args.interactive:
@@ -4094,8 +4106,8 @@ def main() -> None:
         parser.error(str(redact_secrets(str(exc))))
     baseline_diff: dict[str, Any] | None = None
     ci_failed = False
-    if args.baseline:
-        baseline_diff = compare_results(load_json(args.baseline), result)
+    if baseline_result is not None:
+        baseline_diff = compare_results(baseline_result, result)
         ci_failed = args.ci and not baseline_diff["ok"]
         if args.json:
             result["baseline_diff"] = baseline_diff

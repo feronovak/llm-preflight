@@ -348,11 +348,6 @@ def _models_from_cli(value: str) -> list[dict[str, Any]]:
             raise ValueError(
                 "unprefixed model names must be OpenAI model IDs; use provider:model"
             )
-        known = sorted({*PROVIDER_DEFAULTS, "openai_compatible"})
-        if separator and provider not in known:
-            raise ValueError(
-                f"unsupported provider {provider!r}; choose {', '.join(known)}"
-            )
         models.append(
             {"provider": provider, "model": model}
             if separator
@@ -366,6 +361,15 @@ def _models_from_cli(value: str) -> list[dict[str, Any]]:
 def _result_dir_lock(output_dir: Path, *, enabled: bool) -> Any:
     """Lock the result directory; a --no-save run writes nothing there."""
     return benchmark_run_lock(output_dir) if enabled else nullcontext()
+
+
+def _check_quick_providers(models: list[dict[str, Any]]) -> None:
+    known = sorted({*PROVIDER_DEFAULTS, "openai_compatible"})
+    for model in models:
+        if model["provider"] not in known:
+            raise ValueError(
+                f"unsupported provider {model['provider']!r}; choose {', '.join(known)}"
+            )
 
 
 _RETIREMENT_EXIT = {"fail": 1, "inconclusive": 3}
@@ -1975,17 +1979,16 @@ def _watch_new_main(argv: list[str]) -> None:
     if args.dry_run:
         plan = dry_run_plan(config, args.tests)
         plan["catalog_candidates"] = catalog_output(candidates)
-        print(
-            json.dumps(redact_secrets(dry_run_output(plan)), indent=2)
-            if args.json
-            else redact_secrets(_format_dry_run_plan(plan))
-        )
+        if args.json:
+            print(json.dumps(redact_secrets(dry_run_output(plan)), indent=2))
+        elif not args.interactive:  # an interactive session already printed the plan
+            print(redact_secrets(_format_dry_run_plan(plan)))
         if not args.interactive:
             _raise_limit_breach(plan)
         return
     if not args.interactive:
         check_budget(_budget_config(config, args.tests))
-    with benchmark_run_lock(args.output_dir):
+    with _result_dir_lock(args.output_dir, enabled=not args.no_save):
         result = redact_result(
             run_benchmark(
                 config,
@@ -3820,10 +3823,13 @@ def main() -> None:
                 parser.error("--quick requires --models")
             if not args.interactive:
                 _load_quick_env_file(args)
+            quick_models = _models_from_cli(args.models)
+            if args.dry_run:
+                _check_quick_providers(quick_models)
             config = {
                 "name": "quick",
                 "prompt": args.quick,
-                "models": _models_from_cli(args.models),
+                "models": quick_models,
                 "repetitions": 1,
                 "warmups": 0,
             }

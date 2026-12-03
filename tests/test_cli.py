@@ -6696,3 +6696,108 @@ def test_matrix_on_a_config_without_profiles_prints_a_filled_table(
     out = capsys.readouterr().out
     assert "| Model | prompt |" in out
     assert "| Model | |" not in out
+
+
+def _watch_refresh_setup(monkeypatch, tmp_path):
+    watch = tmp_path / "watch.json"
+    watch.write_text('{"prompt":"hello","models":[{"model":"old"}]}')
+    approved = tmp_path / "approved.json"
+    approved.write_text('{"models": []}')
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(
+        cli,
+        "resolve_models",
+        lambda _value: [{"provider": "openai", "model": "new"}],
+    )
+    return watch, approved
+
+
+def test_catalog_refresh_no_save_leaves_no_run_lock(monkeypatch, tmp_path):
+    watch, approved = _watch_refresh_setup(monkeypatch, tmp_path)
+    monkeypatch.setattr(
+        cli, "run_benchmark", lambda *args, **kwargs: {"models": [{"summary": {}}]}
+    )
+    monkeypatch.setattr(cli, "console_report", lambda *args, **kwargs: "rendered")
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "llm-preflight",
+            "catalog",
+            "refresh",
+            str(watch),
+            "--snapshot",
+            str(tmp_path / "snapshot.json"),
+            "--against",
+            str(approved),
+            "--test",
+            "--no-save",
+        ],
+    )
+
+    try:
+        cli.main()
+    except SystemExit:
+        pass
+
+    assert not (tmp_path / "results").exists() or not list(
+        (tmp_path / "results").iterdir()
+    )
+
+
+def test_catalog_refresh_interactive_dry_run_prints_the_plan_once(
+    monkeypatch, tmp_path, capsys
+):
+    watch, approved = _watch_refresh_setup(monkeypatch, tmp_path)
+    config = {
+        "prompt": "hi",
+        "models": [{"provider": "mock", "model": "local", "response": "ok"}],
+    }
+    monkeypatch.setattr(
+        cli,
+        "interactive_watch_selection",
+        lambda *args, **kwargs: (config, None, False),
+    )
+    monkeypatch.setattr(
+        cli, "run_benchmark", lambda *a, **kw: pytest.fail("unexpected benchmark")
+    )
+    monkeypatch.setattr("builtins.input", lambda _prompt: "")
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "llm-preflight",
+            "catalog",
+            "refresh",
+            str(watch),
+            "--snapshot",
+            str(tmp_path / "snapshot.json"),
+            "--against",
+            str(approved),
+            "--interactive",
+            "--dry-run",
+        ],
+    )
+
+    cli.main()
+
+    assert capsys.readouterr().out.count("Requests:") == 1
+
+
+def test_quick_run_with_an_unknown_provider_keeps_its_run_exit_code(
+    monkeypatch, tmp_path
+):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(
+        cli, "run_benchmark", lambda *a, **kw: {"models": [{"summary": {}}]}
+    )
+    monkeypatch.setattr(cli, "console_report", lambda *a, **kw: "rendered")
+    monkeypatch.setattr(cli, "_result_exit_code", lambda result: 1)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["llm-preflight", "--quick", "x", "--models", "foo:bar", "--no-save"],
+    )
+    with pytest.raises(SystemExit) as exc_info:
+        cli.main()
+    assert exc_info.value.code == 1

@@ -18,7 +18,7 @@ no prices on 2026-12-01, so their rates could not be re-read. The
 the three `grok-4.20-0309` rows, `grok-4.5`, `grok-4.6` and `grok-4.7`) were
 reviewed on 2026-11-27 and become stale on 2026-12-28. The `glm-5.4` row, the eight `mistral-small` and `ministral` rows and the
 `glm-5.3`, `glm-5.3-flash` and `glm-5.3-flashx`, four `deepseek` and two `minimax`
-rows were reviewed on 2026-12-02 and become stale on 2027-01-02. Every other price row
+rows were reviewed on 2026-12-02 and become stale on 2027-01-02. The `gpt-6-cyber` row was reviewed on 2026-12-03 and becomes stale on 2027-01-03: the official model page now lists the long-context cache-write rate. Every other price row
 was reviewed on 2026-11-21 and becomes stale on 2026-12-22. Explicit owner overrides
 retain their own evidence and review dates.
 
@@ -88,7 +88,7 @@ Responses API, so a run needs `adapter: openai_responses`.
 | `openai` | `gpt-6.2-sol` | 2.00 | 10.00 | 2026-11-21 |
 | `openai` | `gpt-6-sol` | 2.00 | 10.00 | 2026-11-21 |
 | `openai` | `gpt-6-luna` | 0.10 | 0.50 | 2026-11-21 |
-| `openai` | `gpt-6-cyber` | 20.00 | 100.00 | 2026-11-21 |
+| `openai` | `gpt-6-cyber` | 20.00 | 100.00 | 2026-12-03 |
 | `openai` | `gpt-5.6-cyber` | 12.50 | 75.00 | 2026-11-21 |
 | `openai` | `gpt-5.6-sol` | 5.00 | 30.00 | 2026-12-02 |
 | `openai` | `gpt-5.6-terra` | 2.00 | 12.00 | 2026-12-02 |
@@ -340,6 +340,11 @@ write rates per million tokens:
 | [`gpt-6-astra`](https://developers.openai.com/api/docs/models/gpt-6-astra) | 12.50 | 25.00 |
 | [`gpt-6-sol`](https://developers.openai.com/api/docs/models/gpt-6-sol) | 2.50 | 5.00 |
 | [`gpt-6-luna`](https://developers.openai.com/api/docs/models/gpt-6-luna) | 0.125 | 0.25 |
+| [`gpt-6-cyber`](https://developers.openai.com/api/docs/models/gpt-6-cyber) | 25.00 | 50.00 |
+
+Only the 30-minute write rates are bundled. OpenAI also lists 12-hour write rates
+(50.00 and 100.00 for `gpt-6-cyber`), which are not stored because GPT-6 runs refuse
+`prompt_cache_retention` other than `30m`.
 
 The adapter already retains reported cache-write counts. Cost accounting now
 prices those counts and the no-spend budget includes the possible write

@@ -716,11 +716,8 @@ _PIN_PATTERNS = (
     r'package-version: "(\d+\.\d+\.\d+)"',
 )
 _PIN_ROOTS = ("examples", "docs", "README.md")
-# These pages name older versions on purpose (release tags, a past run).
-_HISTORY_PAGES = {
-    "docs/automation/github-action.md",
-    "docs/guides/observed-model-comparison.md",
-}
+# This page names an older version on purpose (a past measured run).
+_HISTORY_PAGES = {"docs/guides/observed-model-comparison.md"}
 
 
 def _published_version() -> str:
@@ -765,5 +762,5 @@ def test_releases_page_names_every_pin_site():
         if _pinned_versions(path)
     ]
     assert sites
-    missing = [s for s in sites if Path(s).name not in page]
+    missing = [s for s in sites if f"`{s}`" not in page]
     assert missing == []

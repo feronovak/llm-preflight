@@ -46,8 +46,9 @@ cannot succeed, run `mcp-publisher login github` and
   `action.yml` default. Find them again after a release with
   `grep -rn "<current version>" --exclude-dir=.git .`.
   - `action.yml` (`package-version` default);
-  - `examples/github-actions/preflight.yml`, `canary.yml` and
-    `retirement-fix-pr.yml`;
+  - `examples/github-actions/preflight.yml`,
+    `examples/github-actions/canary.yml` and
+    `examples/github-actions/retirement-fix-pr.yml`;
   - `docs/automation/github-action.md`, `docs/automation/ci.md` and
     `docs/automation/mcp.md`;
   - `docs/getting-started/project-integration.md`;
@@ -56,8 +57,9 @@ cannot succeed, run `mcp-publisher login github` and
   - the pinned-version assertions in `tests/test_distribution.py`,
     `tests/test_package.py` and `tests/test_documentation.py`.
 
-  `docs/guides/observed-model-comparison.md` and the release-tag history in
-  `docs/automation/github-action.md` name older versions on purpose; leave them.
+  `docs/guides/observed-model-comparison.md` names an older version on purpose
+  (a past measured run); leave it. The release-tag history in
+  `docs/automation/github-action.md` is prose, so the test ignores it.
 
 The Action smoke workflow (`.github/workflows/action-smoke.yml`) passes no
 version. It installs the `action.yml` default, so a pin PR changes nothing

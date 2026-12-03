@@ -4,6 +4,8 @@ All notable changes to this project are documented here.
 
 ## Unreleased
 
+## 2.27.6 - 2026-12-03
+
 ### Fixed
 
 - The CLI help and usage output is clearer. `llm-preflight --help` lists the subcommands. `models --help` and `mcp --help` print their own usage, and `catalog refresh`, `models approve` and `models remove` show their full command name. A usage or config error now prints one `error:` line and a `run ... --help for usage` hint instead of the full usage block, and still exits 2; argument errors of `mcp --workspace` keep the MCP server's own full usage. `--change-plan` followed by a config path says the path was read as the `REF` and how to fix the command. See the [CLI reference](docs/reference/cli.md).

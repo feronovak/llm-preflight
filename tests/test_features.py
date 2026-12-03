@@ -1414,6 +1414,22 @@ def test_load_saved_result_accepts_legacy_and_empty_results(tmp_path, content):
         ('{"schema_version": 1}', False, "'models' must be a list of objects"),
         ('{"models": [5]}', False, "'models' must be a list of objects"),
         ('{"models": [{"model": "m"}]}', False, "has no 'summary' object"),
+        ('{"models": [{"name": [1], "summary": {}}]}', False, "'name' that is not"),
+        (
+            '{"models": [{"name": "a", "summary": {"success_rate": "x"}}]}',
+            False,
+            "'success_rate' that is not a number",
+        ),
+        (
+            '{"models": [{"name": "a", "summary": {"estimated_cost_usd": "1"}}]}',
+            False,
+            "'estimated_cost_usd' that is not a number",
+        ),
+        (
+            '{"models": [{"summary": {"latency_seconds": {"p95": "fast"}}}]}',
+            False,
+            "'latency_seconds.p95' that is not a number",
+        ),
         ('{"models": [{"summary": {}}]}', True, "has no 'model' ID"),
     ],
 )

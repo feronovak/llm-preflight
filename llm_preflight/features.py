@@ -1020,6 +1020,35 @@ def load_saved_result(
     for index, model in enumerate(models):
         if replay and not model.get("model"):
             raise ValueError(f"{refusal}: models[{index}] has no 'model' ID")
-        if not replay and not isinstance(model.get("summary"), dict):
-            raise ValueError(f"{refusal}: models[{index}] has no 'summary' object")
+        if not replay:
+            problem = _comparison_field_problem(model)
+            if problem:
+                raise ValueError(f"{refusal}: models[{index}] {problem}")
     return result
+
+
+def _is_number(value: Any) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def _comparison_field_problem(model: dict[str, Any]) -> str | None:
+    """Name the first field `compare_results` reads that has the wrong type."""
+    for key in ("name", "model"):
+        if key in model and not isinstance(model[key], str):
+            return f"has a '{key}' that is not a string"
+    summary = model.get("summary")
+    if not isinstance(summary, dict):
+        return "has no 'summary' object"
+    optional = {
+        "valid_output_rate": summary.get("valid_output_rate"),
+        "estimated_cost_usd": summary.get("estimated_cost_usd"),
+        "latency_seconds.p95": _metric(summary, ("latency_seconds", "p95")),
+    }
+    required = {"success_rate": summary.get("success_rate", 0)}
+    for field, value in required.items():
+        if not _is_number(value):
+            return f"has a summary '{field}' that is not a number"
+    for field, value in optional.items():
+        if value is not None and not _is_number(value):
+            return f"has a summary '{field}' that is not a number"
+    return None

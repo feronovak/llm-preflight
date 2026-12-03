@@ -6256,6 +6256,7 @@ _BAD_RESULTS = {
     "array": "[]",
     "invalid-json": "{nope",
     "config-as-result": _BENCH,
+    "type-corrupt": '{"models":[{"name":"a","summary":{"success_rate":"x"}}]}',
 }
 
 

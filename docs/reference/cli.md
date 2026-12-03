@@ -22,7 +22,7 @@ inputs; see their `--help`.
 with its own usage, including `models`, `models approve`, `catalog refresh` and
 `mcp`. A usage or config error prints one `error:` line and a
 `run <command> --help for usage` line to stderr, not the full usage block, and exits
-2. A bare `--change-plan` takes the next word as its `REF`, so a config path after
+2. The argument errors of `mcp` keep the MCP server's own full usage and print no hint. A bare `--change-plan` takes the next word as its `REF`, so a config path after
 it is read as the `REF`; put the config first or write `--change-plan=REF`.
 
 Render a saved result without running a benchmark:

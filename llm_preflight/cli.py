@@ -2352,7 +2352,7 @@ def _models_main(argv: list[str]) -> None:
     if argv and argv[0] == "remove":
         _remove_model_main(argv[1:])
         return
-    raise ValueError(
+    _Parser(prog=f"{_display_command()} models").error(
         "models command requires: approve PROVIDER:MODEL --from RESULT, or remove PROVIDER:MODEL"
     )
 
@@ -3045,7 +3045,10 @@ def _canary_compare(args: argparse.Namespace) -> None:
 
 
 def _report_main(argv: list[str]) -> None:
-    parser = _Parser(description="Render a safe offline report from saved result JSON")
+    parser = _Parser(
+        prog=f"{_display_command()} report",
+        description="Render a safe offline report from saved result JSON",
+    )
     parser.add_argument("result", type=Path, help="saved schema-version-1 result JSON")
     parser.add_argument(
         "--format",
@@ -3379,7 +3382,7 @@ _SUBCOMMANDS_EPILOG = """subcommands (run `<subcommand> --help` for its options)
   models          approve or remove permanent approved models
   migrate         plan a model migration
   report          render a saved result
-  attest          write a signed-off attestation for a result
+  attest          write a portable in-toto record of a saved result
   verify          verify a saved result or attestation
   gate            decide whether a change may ship
   canary          approve, run and compare canary checks
@@ -3567,7 +3570,7 @@ def main() -> None:
         return
     if len(sys.argv) > 1 and sys.argv[1] == "watch-new":
         try:
-            _watch_new_main(sys.argv[2:])
+            _watch_new_main(sys.argv[2:], prog=f"{_display_command()} watch-new")
         except (KeyboardInterrupt, EOFError):
             print("Benchmark cancelled; no artifacts saved.", file=sys.stderr)
             raise SystemExit(130) from None

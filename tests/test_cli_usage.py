@@ -90,6 +90,31 @@ def test_subcommand_usage_error_names_the_subcommand(monkeypatch, capsys):
     assert lines[1] == "run llm-preflight models approve --help for usage"
 
 
+def test_bare_models_is_a_one_line_error_with_a_hint(monkeypatch, capsys):
+    code, _, err = _run_cli(monkeypatch, capsys, "models")
+
+    assert code == 2
+    lines = err.splitlines()
+    assert len(lines) == 2
+    assert lines[0].startswith("llm-preflight models: error: models command requires")
+    assert lines[1] == "run llm-preflight models --help for usage"
+
+
+@pytest.mark.parametrize("name", ["report", "watch-new"])
+def test_standalone_parsers_hint_at_their_own_help(monkeypatch, capsys, name):
+    code, _, err = _run_cli(monkeypatch, capsys, name)
+
+    assert code == 2
+    assert err.splitlines()[-1] == f"run llm-preflight {name} --help for usage"
+
+
+def test_attest_epilog_does_not_claim_signing(monkeypatch, capsys):
+    _, out, _ = _run_cli(monkeypatch, capsys, "--help")
+
+    assert "signed-off" not in out
+    assert "in-toto" in out
+
+
 def test_change_plan_that_swallows_the_config_says_so(monkeypatch, tmp_path, capsys):
     config = tmp_path / "benchmark.json"
     config.write_text("{}", encoding="utf-8")

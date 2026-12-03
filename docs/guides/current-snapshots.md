@@ -1,12 +1,12 @@
 # Official pricing snapshots and native routes
 
-**Last reviewed:** 2026-12-02 · **As of:** v2.27.3
+**Last reviewed:** 2026-12-02 · **As of:** v2.27.4
 
 This is not a ranking or a complete list of callable models. The catalogue can
 discover IDs returned by supported metadata endpoints; configured native routes
 are described in [native provider checks](native-providers.md).
 
-Package version: **2.27.3**. The table records this version's reviewed
+Package version: **2.27.4**. The table records this version's reviewed
 public-route rates, not account access or model quality.
 The `gpt-5.6-sol` and `gpt-5.6-terra` rows were reviewed on 2026-12-02 and
 become stale on 2027-01-02. The official pages now list Sol at 5.00 input and

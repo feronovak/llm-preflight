@@ -161,7 +161,7 @@ Responses API, so a run needs `adapter: openai_responses`.
 | `typesafe` | `jev-1.14.0` | 0.042 | 0.00 | 2026-11-21 |
 
 DeepSeek rows use peak rates (input, cache hit, output); off-peak is half. DeepSeek's pricing page lists `deepseek-v4-flash` and
-`deepseek-v4-flash-vision-exp` as retired legacy names that `deepseek-flash` serves at the Flash price; it gives no retirement date, so those rows stay priced. Mistral prints two non-alias IDs for Small 4 and each Ministral 3 size; a one-request smoke on 2026-12-02 showed the API accepts `mistral-small-2603`, `ministral-14b-2512`, `ministral-8b-2512` and `ministral-3b-2512` and rejects the longer versioned IDs (`Invalid model`), which keep their price rows because the model pages print them. Qwen rows use USD list rates; the
+`deepseek-v4-flash-vision-exp` as retired legacy names that `deepseek-flash` serves at the Flash price; it gives no retirement date, so those rows stay priced. Mistral prints two non-alias IDs for Small 4 and each Ministral 3 size; a one-request smoke on 2026-12-02 showed the API accepts `mistral-small-2603`, `ministral-14b-2512`, `ministral-8b-2512` and `ministral-3b-2512` and rejects the longer versioned IDs (`Invalid model`), which keep their price rows because the model pages print them. Z.ai rows use input, cache read and output rates. The Z.ai page re-read on 2026-12-03 matches all four rows and lists cached-input storage as limited-time free; storage is not priced here. Qwen rows use USD list rates; the
 Qwen 3.7 Plus source currently shows a temporary 20% discount, so this snapshot
 is a conservative estimate for that model. It has a higher band above 256k
 input. GPT-5.5, GPT-6 and several Grok/Gemini IDs have long-context bands.

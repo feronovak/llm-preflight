@@ -6679,3 +6679,20 @@ def test_init_flag_refuses_audit_source(monkeypatch, tmp_path, capsys):
     assert exc_info.value.code == 2
     assert "--init cannot be combined with --audit-source" in capsys.readouterr().err
     assert not config_path.exists()
+
+
+def test_matrix_on_a_config_without_profiles_prints_a_filled_table(
+    monkeypatch, tmp_path, capsys
+):
+    config = tmp_path / "benchmark.json"
+    config.write_text(json.dumps(cli._starter_config()))
+    monkeypatch.setattr(
+        sys, "argv", ["llm-preflight", str(config), "--matrix", "--no-save"]
+    )
+
+    with pytest.raises(SystemExit):  # a mock-only run exits 3 (inconclusive)
+        cli.main()
+
+    out = capsys.readouterr().out
+    assert "| Model | prompt |" in out
+    assert "| Model | |" not in out

@@ -1,6 +1,6 @@
 # Data files
 
-**Last reviewed:** 2026-11-13 · **As of:** v2.25.3
+**Last reviewed:** 2026-12-03 · **As of:** v2.27.5
 
 Recorded observations and ratings that other pages cite. Nothing here is read at runtime.
 

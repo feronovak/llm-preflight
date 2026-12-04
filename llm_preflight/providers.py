@@ -1,7 +1,16 @@
 """Native public routes shared by transports and pricing provenance checks."""
 
+import re
+import urllib.parse
+
 # Foundry bills a deployment per type; a bundled price names the types it covers.
 FOUNDRY_DEPLOYMENT_TYPES = ("global", "data_zone", "regional")
+
+# Bedrock inference-profile prefixes; the model ID after the prefix is the base ID.
+BEDROCK_PROFILE_PREFIXES = ("us-gov", "global", "apac", "us", "eu", "jp", "au", "ca")
+_BEDROCK_HOST = re.compile(
+    r"bedrock-runtime\.([a-z]{2}(?:-[a-z]+)+-[0-9]+)\.amazonaws\.com", re.ASCII
+)
 
 PROVIDER_DEFAULTS = {
     "openai": {
@@ -63,6 +72,10 @@ PROVIDER_DEFAULTS = {
         "api_key_env": "FOUNDRY_API_KEY",  # pragma: allowlist secret
         "max_tokens_parameter": "max_completion_tokens",
     },
+    "bedrock": {
+        "api_key_env": "AWS_BEARER_TOKEN_BEDROCK",  # pragma: allowlist secret
+        "max_tokens_parameter": "max_completion_tokens",
+    },
     "typesafe": {
         "base_url": "https://api.typesafe.ai/v1",
         "api_key_env": "TYPESAFE_API_KEY",
@@ -71,3 +84,34 @@ PROVIDER_DEFAULTS = {
         "base_url": "https://mock.local/v1",
     },
 }
+
+
+def bedrock_region(base_url: object) -> str | None:
+    """The AWS Region of a keyed bedrock-runtime Chat Completions route, else None."""
+    if not isinstance(base_url, str):
+        return None
+    try:
+        parsed = urllib.parse.urlsplit(base_url)
+        explicit_port = parsed.port
+    except ValueError:
+        return None
+    match = _BEDROCK_HOST.fullmatch(parsed.hostname or "")
+    if (
+        parsed.scheme != "https"
+        or "@" in parsed.netloc
+        or explicit_port is not None
+        or parsed.query
+        or parsed.fragment
+        or parsed.path.rstrip("/") != "/openai/v1"
+        or match is None
+    ):
+        return None
+    return match.group(1)
+
+
+def bedrock_base_model(model: str) -> str:
+    """The base model ID of a Bedrock inference-profile ID."""
+    for prefix in BEDROCK_PROFILE_PREFIXES:
+        if model.startswith(prefix + "."):
+            return model[len(prefix) + 1 :]
+    return model

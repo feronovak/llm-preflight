@@ -15,7 +15,7 @@ Check responses against those rules, preview provider requests and estimated
 cost, and keep the decision, latency and cost as evidence for the change review.
 It also tells you which literal model IDs in your code are retired or retiring
 (Anthropic, OpenAI and selected Gemini models; MiniMax's retired models and Mistral's deprecated
-and retired text models, where the scan reads only `mistral-large-*`; Foundry `MAI-Thinking-1` for
+and retired text models, where the scan reads only `mistral-large-*`; Foundry `MAI-Thinking-1` and Amazon Bedrock Region-dated rows for
 configured models, not the source scan).
 
 A passing run is evidence for your account, prompts and validators. It is not
@@ -155,8 +155,8 @@ For benchmark runs, read the decision before acting:
   [current snapshots](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/current-snapshots.md).
 - Native [`meta` provider](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/native-providers.md#meta-muse)
   for Meta's Muse text models, with bundled official prices.
-- Examples for [Amazon Ergo and Meta Muse](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/native-providers.md#amazon-ergo)
-  through OpenRouter (no bundled prices).
+- Examples for [Amazon Ergo and Meta Muse](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/native-providers.md#amazon-ergo):
+  Ergo has a `bedrock` provider with bundled prices for two profiles; the OpenRouter Muse example has no bundled price.
 
 Everything else is on the [releases page](https://github.com/feronovak/llm-preflight/releases).
 
@@ -259,6 +259,11 @@ Microsoft Foundry has no starter, because every resource has its own URL: copy
 `examples/foundry-mai-thinking-1.json` (from a source checkout) and set `base_url` to your resource's
 `/openai/v1` route (key in `FOUNDRY_API_KEY`). The `foundry` provider is not yet
 live-smoked: it is tested with mocked fixtures only.
+
+Amazon Bedrock has no starter either, because every Region has its own URL: copy
+`examples/bedrock-amazon-ergo-1.0.json` and set `base_url` to your Region's
+`bedrock-runtime` `/openai/v1` route (key in `AWS_BEARER_TOKEN_BEDROCK`). The
+`bedrock` provider is not yet live-smoked: it is tested with mocked fixtures only.
 
 Set `OPENAI_API_KEY` in your shell or in an uncommitted `.env.production`
 beside `live.json`. The config stores the variable name, never the key.

@@ -7,7 +7,7 @@ import urllib.parse
 from datetime import date, datetime, timezone
 from typing import Any, TypeGuard, cast
 
-from .providers import PROVIDER_DEFAULTS
+from .providers import PROVIDER_DEFAULTS, bedrock_region
 from .retirements import GEMINI_MODEL_REDIRECTS
 
 # Standard synchronous API rates in USD per million tokens. Provider catalogs
@@ -117,6 +117,8 @@ PUBLIC_PRICING: dict[tuple[str, str], tuple[float, float, str]] = {
     ("meta", "muse-spark-1.2"): (1.25, 4.25, "2026-12-02"),
     ("meta", "muse-spark-1.1"): (1.25, 4.25, "2026-12-02"),
     ("meta", "muse-ember-1.0"): (0.1, 0.5, "2026-12-02"),
+    ("bedrock", "global.amazon.ergo-1.0"): (1.0, 3.0, "2026-12-02"),
+    ("bedrock", "us.amazon.ergo-1.0"): (1.1, 3.3, "2026-12-02"),
 }
 
 _PROVIDER_PRICING_PAGES = {
@@ -133,6 +135,7 @@ _PROVIDER_PRICING_PAGES = {
     "qwen": "https://www.qwencloud.com/models/qwen3.8-max",
     "zai": "https://docs.z.ai/guides/overview/pricing",
     "typesafe": "https://docs.typesafe.ai/models",
+    "bedrock": "https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-ergo-1-0.html",
 }
 _MODEL_PRICING_PAGES = {
     (
@@ -242,6 +245,15 @@ PUBLIC_PRICING_CHANGES = {
 }
 
 PUBLIC_PRICING_DETAILS: dict[tuple[str, str], dict[str, Any]] = {
+    # Bedrock cache write is the 30-minute rate of the model card.
+    ("bedrock", "global.amazon.ergo-1.0"): {
+        "cached_input_cost_per_million": 0.03,
+        "cache_write_input_cost_per_million": 1.25,
+    },
+    ("bedrock", "us.amazon.ergo-1.0"): {
+        "cached_input_cost_per_million": 0.033,
+        "cache_write_input_cost_per_million": 1.375,
+    },
     ("deepseek", "deepseek-v4-flash"): {"cached_input_cost_per_million": 0.006},
     ("deepseek", "deepseek-v4-flash-vision-exp"): {
         "cached_input_cost_per_million": 0.006
@@ -909,6 +921,9 @@ def _foundry_price_applies(model: dict[str, Any]) -> bool:
 
 def _route_voids_public_price(provider: str, model: dict[str, Any]) -> bool:
     """Whether the route is not the one the bundled public price was read for."""
+    if provider == "bedrock":
+        # A bedrock row is keyed by profile ID, so only the host needs the gate.
+        return bedrock_region(model.get("base_url")) is None
     if provider == "foundry":
         return not _foundry_price_applies(model)
     if provider not in PROVIDER_DEFAULTS:

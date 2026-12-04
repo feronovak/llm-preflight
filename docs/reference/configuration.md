@@ -31,6 +31,7 @@ with the exact reviewed ID your application uses:
 | `meta` | `MODEL_API_KEY` |
 | `cohere` | `COHERE_API_KEY` |
 | `foundry` | `FOUNDRY_API_KEY` |
+| `bedrock` | `AWS_BEARER_TOKEN_BEDROCK` |
 | `typesafe` | `TYPESAFE_API_KEY` |
 | `openai_compatible` | configured with `api_key_env` |
 

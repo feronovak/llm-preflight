@@ -877,6 +877,8 @@ def test_public_pricing_snapshot_is_reviewed_for_this_release():
         ("mistral", "ministral-8b-2512"): (0.15, 0.15, "2026-12-02"),
         ("mistral", "ministral-3-3b-25-12"): (0.1, 0.1, "2026-12-02"),
         ("mistral", "ministral-3b-2512"): (0.1, 0.1, "2026-12-02"),
+        ("bedrock", "global.amazon.ergo-1.0"): (1.0, 3.0, "2026-12-02"),
+        ("bedrock", "us.amazon.ergo-1.0"): (1.1, 3.3, "2026-12-02"),
         ("cohere", "command-r-plus-08-2024"): (2.5, 10.0, "2026-12-03"),
         ("cohere", "command-r-03-2024"): (0.5, 1.5, "2026-12-03"),
         ("cohere", "command-r"): (0.5, 1.5, "2026-12-03"),

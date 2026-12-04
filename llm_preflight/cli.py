@@ -182,6 +182,9 @@ TYPESAFE_API_KEY=""
 
 # Microsoft Foundry resource key, sent as a Bearer token; set base_url in the config, not here.
 FOUNDRY_API_KEY=""
+
+# Amazon Bedrock API key, sent as a Bearer token; set base_url in the config, not here.
+AWS_BEARER_TOKEN_BEDROCK=""
 """
 
 INSTRUCTION_BLOCK_START = "<!-- llm-preflight:agent-instructions:v1:start -->"
@@ -1148,6 +1151,11 @@ def _provider_starter_config(
         raise ValueError(
             "no starter for foundry: every resource has its own base_url; "
             "copy examples/foundry-mai-thinking-1.json and set base_url"
+        )
+    if provider == "bedrock":
+        raise ValueError(
+            "no starter for bedrock: every Region has its own base_url; "
+            "copy examples/bedrock-amazon-ergo-1.0.json and set base_url"
         )
     if provider not in PROVIDER_DEFAULTS or provider in {"mock", "openai_compatible"}:
         raise ValueError(f"unsupported starter provider {provider!r}")

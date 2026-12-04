@@ -41,17 +41,26 @@ DATA_TABLES: dict[str, tuple[str, ...]] = {
         "_OPENAI",
         "_GEMINI",
         "_FOUNDRY",
+        "_BEDROCK",
         "_REVIEWED",
         "ANTHROPIC_DEPRECATIONS_URL",
         "OPENAI_DEPRECATIONS_URL",
         "GEMINI_DEPRECATIONS_URL",
         "FOUNDRY_RETIREMENTS_URL",
+        "BEDROCK_LIFECYCLE_URL",
+        "BEDROCK_ERGO_URL",
     ),
 }
 # Functions a table value may call. Their definitions stay in the skeleton.
 BUILDERS: dict[str, tuple[str, ...]] = {
     "llm_preflight/pricing.py": ("date",),
-    "llm_preflight/retirements.py": ("_row", "_anthropic", "_openai", "_foundry"),
+    "llm_preflight/retirements.py": (
+        "_row",
+        "_anthropic",
+        "_openai",
+        "_foundry",
+        "_bedrock",
+    ),
 }
 
 PYPROJECT = "pyproject.toml"

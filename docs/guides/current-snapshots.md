@@ -48,6 +48,7 @@ coverage; this pricing table does not establish access or model quality.
 | `meta` | `MODEL_API_KEY` | Meta Model API (Muse) native text chat; fixed `https://api.meta.ai/v1` |
 | `cohere` | `COHERE_API_KEY` | Cohere native v2 text Chat |
 | `foundry` | `FOUNDRY_API_KEY` | Microsoft Foundry v1 text chat; your resource `base_url`; a retirement row for `MAI-Thinking-1`, no bundled price |
+| `bedrock` | `AWS_BEARER_TOKEN_BEDROCK` | Amazon Bedrock `bedrock-runtime` Chat Completions text chat; your Region's `base_url`; Ergo prices for the `global.` and `us.` profiles and Region-dated retirement rows |
 | `openrouter` | `OPENROUTER_API_KEY` | Routed catalog; live prices when present |
 | `openai_compatible` | `api_key_env` | Caller-supplied OpenAI-compatible base URL |
 | `typesafe` | `TYPESAFE_API_KEY` | Catalogue-only typed-decision (Jev); not text smoke |
@@ -56,7 +57,7 @@ coverage; this pricing table does not establish access or model quality.
 `catalog init` can include `openai`, `anthropic`, `gemini`, `xai`, `openrouter`,
 `deepseek`, `qwen`, `typesafe`, `moonshot`, `minimax`, `mistral`, `meta`, and `cohere`.
 Z.ai supports configured native models; no documented metadata discovery
-endpoint is integrated. `foundry` has no default URL and no discovery; `catalog init` refuses it.
+endpoint is integrated. `foundry` and `bedrock` have no default URL and no discovery; `catalog init` refuses them.
 
 Bundled native prices apply to the reviewed default base URL. A different
 endpoint leaves the price unknown, including persisted official snapshots;
@@ -157,6 +158,8 @@ Responses API, so a run needs `adapter: openai_responses`.
 | `mistral` | `ministral-8b-2512` | 0.15 | 0.15 | 2026-12-02 |
 | `mistral` | `ministral-3-3b-25-12` | 0.10 | 0.10 | 2026-12-02 |
 | `mistral` | `ministral-3b-2512` | 0.10 | 0.10 | 2026-12-02 |
+| `bedrock` | `global.amazon.ergo-1.0` | 1.00 | 3.00 | 2026-12-02 |
+| `bedrock` | `us.amazon.ergo-1.0` | 1.10 | 3.30 | 2026-12-02 |
 | `cohere` | `command-r-plus-08-2024` | 2.50 | 10.00 | 2026-12-03 |
 | `cohere` | `command-r-03-2024` | 0.50 | 1.50 | 2026-12-03 |
 | `cohere` | `command-r` | 0.50 | 1.50 | 2026-12-03 |
@@ -181,7 +184,7 @@ Cache reads are priced and cache writes stay unknown. The Contributor IDs
 their price is unknown. Meta publishes no retirement dates, so there are no
 `meta` retirement rows.
 
-DeepSeek rows use peak rates (input, cache hit, output); off-peak is half. DeepSeek's pricing page lists `deepseek-v4-flash` and
+DeepSeek rows use peak rates (input, cache hit, output); off-peak is half. The Bedrock rows are keyed by the inference-profile ID, apply only on a `bedrock-runtime` host and include the AWS 30-minute cache write rate; the bare `amazon.ergo-1.0` and an `eu.` profile have no row. DeepSeek's pricing page lists `deepseek-v4-flash` and
 `deepseek-v4-flash-vision-exp` as retired legacy names that `deepseek-flash` serves at the Flash price; it gives no retirement date, so those rows stay priced. Mistral prints two non-alias IDs for Small 4 and each Ministral 3 size; a one-request smoke on 2026-12-02 showed the API accepts `mistral-small-2603`, `ministral-14b-2512`, `ministral-8b-2512` and `ministral-3b-2512` and rejects the longer versioned IDs (`Invalid model`), which keep their price rows because the model pages print them. Cohere rows come from the legacy-model FAQ on `cohere.com/pricing`; it states the deprecated rates (`command-r`, `command-r-plus` as the aliases of the 03-2024 and 04-2024 models, and `command-light`) for existing customers, gives no shutdown date, and lists `command` at a legacy rate for existing customers without a bundled row; no other Command model has a row. Z.ai rows use input, cache read and output rates. The Z.ai page re-read on 2026-12-03 matches all four rows and lists cached-input storage as limited-time free; storage is not priced here. Qwen rows use USD list rates; the
 Qwen 3.7 Plus source currently shows a temporary 20% discount, so this snapshot
 is a conservative estimate for that model. It has a higher band above 256k

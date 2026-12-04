@@ -4,7 +4,7 @@
 
 Providers retire models on published schedules. llm-preflight bundles a
 hand-reviewed snapshot of the official Anthropic, OpenAI, selected Gemini, Foundry
-(`MAI-Thinking-1`), MiniMax (retired models) and Mistral (deprecated and retired) deprecation/model pages
+(`MAI-Thinking-1`), Amazon Bedrock (Region-dated EOL rows), MiniMax (retired models) and Mistral (deprecated and retired) deprecation/model pages
 and reports, for every model ID it meets, whether that page lists it as
 retired or retiring, the retirement date, and the replacement the provider
 names. No network request is made; the snapshot ships with the package.
@@ -67,9 +67,9 @@ configuration approves.
 
 Bundled retirement rows were rechecked on **2026-11-21**, except five OpenAI
 rows, the two retired Gemini 2.5 rows, the Anthropic `claude-opus-4-5-20251101`
-and `claude-sonnet-4-5-20250929` rows and the MiniMax and Mistral rows (**2026-12-02**), the
+and `claude-sonnet-4-5-20250929` rows, the Bedrock rows and the MiniMax and Mistral rows (**2026-12-02**), the
 `gemini-4-argon` row (**2026-12-03**) and the Foundry `mai-thinking-1` row (**2026-11-26**).
-Non-retired rows become stale on **2026-12-22** (day 31; the five OpenAI rows, the Opus 4.5 row and the three deprecated Mistral rows on
+Non-retired rows become stale on **2026-12-22** (day 31; the five OpenAI rows, the Opus 4.5 row, the non-retired Bedrock rows and the three deprecated Mistral rows on
 2027-01-02, the `gemini-4-argon` row on 2027-01-03, the `mai-thinking-1` row on 2026-12-27), and `--ci` then returns `3`; retired models still return `1`. Pricing snapshots have their own review dates and expiry.
 
 To turn the findings into a draft pull request that swaps the IDs and checks
@@ -180,9 +180,9 @@ from the ID.
   Active models are listed, so `active` is evidence. `claude-opus-4-5-20251101`
   is deprecated and retires on 2027-01-22 (replacement `claude-opus-5-5`); the
   undated `claude-opus-4-5` follows that row. `claude-sonnet-4-5-20250929` is
-  retired (2026-11-30, replacement `claude-sonnet-5-5`). Partner platforms
-  (Bedrock, Vertex) set their own schedules and are not represented: Bedrock
-  still lists `claude-sonnet-4-5-20250929` as deprecated.
+  retired (2026-11-30, replacement `claude-sonnet-5-5`). Amazon Bedrock sets
+  its own schedule, recorded in the `bedrock` rows below; Vertex is not
+  represented.
 - OpenAI: the model entries on the
   [deprecations page](https://developers.openai.com/api/docs/deprecations).
   OpenAI publishes no active list, so an OpenAI ID absent from that page is
@@ -210,6 +210,29 @@ from the ID.
   Azure OpenAI models, other MAI models and `MAI-Code-2` are not in the
   snapshot, so a Foundry model without a row is `unknown`. The source scan does
   not read Foundry model IDs.
+- Bedrock: ten `bedrock` rows from the
+  [model lifecycle page](https://docs.aws.amazon.com/bedrock/latest/userguide/model-lifecycle-legacy.html)
+  and the
+  [Amazon Ergo model card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-ergo-1-0.html),
+  read on 2026-12-02, keyed by the base model ID the page prints. AWS dates each
+  Region group separately and lists only the Regions an EOL date covers, so
+  `--doctor`, `--dry-run` and `migrate` (also the MCP `migrate_plan` tool) read
+  the Region of the `bedrock-runtime` `base_url`. The verdict strips an
+  inference-profile prefix (`us.`, `eu.`, `apac.`, `jp.`, `au.`, `ca.`,
+  `us-gov.`, `global.`) to the base ID. A Region the page does not list for a
+  model is `unknown`, never `retired`, and so is a Region-dated model where no
+  Region is known: `--audit-source`, recorded attestations and the
+  `report --format svg` card. No Bedrock row names a replacement, so `migrate`
+  reports a retired or retiring one as `no_named_replacement` (`snapshot_stale`
+  once the row is stale) and writes no candidate row for it. Rows: Claude
+  Sonnet 4.5 (EOL 2027-04-08, or 2027-04-27 in `us-gov-east-1` and
+  `us-gov-west-1`), Opus 4.5 (2027-05-23), Opus 4.1 (2027-01-08 in `us-east-1`,
+  `us-east-2` and `us-west-2`), Sonnet 4 (retired 2026-10-14), 3.7 Sonnet, 3.5
+  Sonnet v1 and v2, 3 Sonnet and 3 Haiku (dates from 2026-09-10 to 2026-11-27,
+  by Region), and `amazon.ergo-1.0`, listed Active with no EOL date. The page
+  names no replacement. Nova Premier, Omni, Pro, Lite and Micro have no AWS
+  lifecycle row and are not in the snapshot. The source scan does not read
+  Bedrock model IDs, so `retirement-pr` neither edits nor lists them.
 - MiniMax: eight rows from the LLM entries of the "Retired Models" table on the
   [model list](https://platform.minimax.io/docs/faq/models.md). `minimax-m2.5`,
   `minimax-m2.5-highspeed`, `minimax-m2.7` and `minimax-m2.7-highspeed` retired
@@ -239,14 +262,14 @@ from the ID.
 
 ## Release retirement review
 
-The snapshot contains 174 rows: 38 Anthropic, 76 OpenAI, nine Gemini, one Foundry,
-eight MiniMax and 42 Mistral.
-114 rows were reviewed on 2026-11-21 and become stale on 2026-12-22; five
+The snapshot contains 184 rows: 38 Anthropic, ten Bedrock, 76 OpenAI, nine Gemini,
+one Foundry, eight MiniMax and 42 Mistral.
+113 rows were reviewed on 2026-11-21 and become stale on 2026-12-22; five
 OpenAI rows (`gpt-5-2025-08-07`, `o3-2025-04-16`, `gpt-5.3-codex`, `gpt-5.1`,
 `gpt-5.1-2025-11-13`) were reviewed on 2026-12-02 and become stale on
 2027-01-02; the two retired Gemini 2.5 rows, the retired
 `claude-sonnet-4-5-20250929` row and the deprecated `claude-opus-4-5-20251101`
-row (stale on 2027-01-02) and the eight MiniMax and 42 Mistral rows were also reviewed on 2026-12-02;
+row (stale on 2027-01-02), the ten Bedrock rows and the eight MiniMax and 42 Mistral rows were also reviewed on 2026-12-02;
 the `gemini-4-argon` row was reviewed on 2026-12-03 and becomes stale on 2027-01-03;
 the `mai-thinking-1` row was reviewed on 2026-11-26 and becomes
 stale on 2026-12-27

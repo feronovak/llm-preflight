@@ -84,13 +84,17 @@ deterministic local fixtures.
 
 Supported provider names are `openai`, `anthropic`, `gemini`, `xai`,
 `openrouter`, `deepseek`, `qwen`, `zai`, `moonshot`, `minimax`, `mistral`, `meta`, `cohere`,
-`foundry`, `typesafe`, `openai_compatible`, and `mock`.
+`foundry`, `bedrock`, `typesafe`, `openai_compatible`, and `mock`.
 Native `zai` text runs are supported; its catalogue is not implemented.
 `foundry` requires `base_url` (`https`, ending `/openai/v1`) and accepts an
 optional `deployment` (1-64 ASCII letters, digits, `.`, `_`, `-`; defaults to
 `model`), an optional `deployment_type` (`global`, `data_zone` or `regional`;
 selects which bundled price applies), and refuses `api_version`. See
 [native provider checks](../guides/native-providers.md#microsoft-foundry).
+`bedrock` requires `base_url` (`https://bedrock-runtime.<region>.amazonaws.com/openai/v1`)
+and a `model` that is an inference-profile ID, not an ARN; its key defaults to
+`AWS_BEARER_TOKEN_BEDROCK`. See
+[native provider checks](../guides/native-providers.md#amazon-bedrock).
 TypeSafe Jev models are catalogue-visible typed-decision routes and are not
 eligible for the generic text smoke adapter. A discovery object requires
 `provider` and positive `limit`; it can also set case-insensitive regex

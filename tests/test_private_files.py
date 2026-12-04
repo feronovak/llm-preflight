@@ -40,3 +40,13 @@ def test_write_private_text_refuses_a_symbolic_link_and_leaves_its_target(tmp_pa
 
     assert target.read_text() == "keep"
     assert stat.S_IMODE(target.stat().st_mode) == 0o644
+
+
+def test_write_private_text_keeps_the_mode_of_an_existing_parent(tmp_path):
+    directory = tmp_path / ".llm-preflight"
+    directory.mkdir()
+    directory.chmod(0o755)
+
+    write_private_text(directory / "state.json", "data\n", label="state")
+
+    assert stat.S_IMODE(directory.stat().st_mode) == 0o755

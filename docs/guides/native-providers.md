@@ -201,9 +201,10 @@ the three commands above do not need a key or contact the provider.
   supported pricing path; this native path refuses them. Highspeed has its own
   input/output/write rates and shares the published $0.20 cache-read rate.
 - MiniMax uses `max_completion_tokens` to bound reasoning plus answer, with
-  reasoning separated from answer text. M3.1 Flash requires adaptive thinking;
-  M3 also accepts disabled thinking. Priority billing is outside the standard
-  snapshot path. M3's input/cache/output rates double above 512,000 input tokens.
+  reasoning separated from answer text. M4 and M3.1 Flash require adaptive
+  thinking; M3 also accepts disabled thinking. Priority billing is outside the
+  standard snapshot path. M3's input/cache/output rates double above 512,000
+  input tokens.
 - Mistral Large 4 is a public-preview model. Both `mistral-large-4` and
   `mistral-large-4-0` have reviewed prices. The adapter checks complete text
   streams, extracts final text from typed reasoning/text blocks, and accepts

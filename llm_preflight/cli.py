@@ -2196,7 +2196,11 @@ def _catalog_main(argv: list[str]) -> None:
             "qwen": {"provider": "qwen", "include": "qwen", "limit": 30},
             "typesafe": {"provider": "typesafe", "include": "^jev-", "limit": 10},
             "moonshot": {"provider": "moonshot", "include": "^kimi-k3", "limit": 20},
-            "minimax": {"provider": "minimax", "include": "^MiniMax-M3", "limit": 20},
+            "minimax": {
+                "provider": "minimax",
+                "include": "^MiniMax-M[34]",
+                "limit": 20,
+            },
             "mistral": {
                 "provider": "mistral",
                 "include": "^mistral-large-4",

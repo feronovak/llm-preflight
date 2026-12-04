@@ -34,6 +34,7 @@ GEMINI_4_THINKING_LEVELS = {
 GEMINI_4_MODELS = frozenset(GEMINI_4_THINKING_LEVELS)
 _GPT_6_PREFIXES = ("gpt-6-", "gpt-6.1-", "gpt-6.2-")
 _NO_INFERENCE_GEO_MODELS = {"claude-haiku-4-5-20251001", "claude-opus-4-5-20251101"}
+_MINIMAX_ADAPTIVE_ONLY_MODELS = {"MiniMax-M3.1-Flash", "MiniMax-M4"}
 
 _QWEN_COMBINED_OUTPUT_MODELS = {
     "qwen4-max",
@@ -336,7 +337,7 @@ def validate_native_request_options(
         thinking = provider_options.get("thinking", {"type": "adaptive"})
         allowed = (
             {"adaptive"}
-            if model["model"] == "MiniMax-M3.1-Flash"
+            if model["model"] in _MINIMAX_ADAPTIVE_ONLY_MODELS
             else {"adaptive", "disabled"}
         )
         if not isinstance(thinking, dict) or thinking.get("type") not in allowed:

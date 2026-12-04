@@ -40,6 +40,13 @@ NATIVE_CASES = [
         "max_completion_tokens",
     ),
     (
+        "minimax",
+        "MiniMax-M4",
+        "https://api.minimax.io/v1/chat/completions",
+        "MINIMAX_API_KEY",
+        "max_completion_tokens",
+    ),
+    (
         "mistral",
         "mistral-large-4",
         "https://api.mistral.ai/v1/chat/completions",
@@ -1070,7 +1077,8 @@ def test_terra_responses_requires_complete_well_formed_evidence(
 
 
 @pytest.mark.parametrize(
-    "model,allowed", [("MiniMax-M3", True), ("MiniMax-M3.1-Flash", False)]
+    "model,allowed",
+    [("MiniMax-M3", True), ("MiniMax-M3.1-Flash", False), ("MiniMax-M4", False)],
 )
 def test_minimax_disabled_reasoning_support_is_model_specific(model, allowed):
     from llm_preflight.features import estimate_budget
@@ -1093,6 +1101,28 @@ def test_minimax_disabled_reasoning_support_is_model_specific(model, allowed):
             estimate_budget(
                 {"prompt": "billing", "models": [config], "request": request}
             )
+
+
+@pytest.mark.parametrize("options", [{}, {"thinking": {"type": "adaptive"}}])
+def test_minimax_m4_accepts_omitted_or_adaptive_thinking(options):
+    body = create_client({"provider": "minimax", "model": "MiniMax-M4"}, 10).body(
+        "billing", {"provider_options": {"minimax": options}}
+    )
+    assert body.get("thinking") == options.get("thinking")
+    assert body["reasoning_split"] is True
+
+
+@pytest.mark.parametrize(
+    "options,message",
+    [
+        ({"reasoning_split": False}, "reasoning_split"),
+        ({"thinking": "adaptive"}, "thinking type"),
+    ],
+)
+def test_minimax_m4_refuses_unsupported_reasoning_settings(options, message):
+    client = create_client({"provider": "minimax", "model": "MiniMax-M4"}, 10)
+    with pytest.raises(ValueError, match=message):
+        client.body("billing", {"provider_options": {"minimax": options}})
 
 
 @pytest.mark.parametrize("model", ["claude-fable-5-1", "claude-mythos-5-1"])

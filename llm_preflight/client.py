@@ -14,7 +14,7 @@ from typing import Any
 from .eligibility import IncompatibleCatalogTypeError, incompatible_text_smoke_reason
 from .images import input_image_parts
 from .pricing import valid_token_count
-from .providers import FOUNDRY_DEPLOYMENT_TYPES, PROVIDER_DEFAULTS
+from .providers import FOUNDRY_DEPLOYMENT_TYPES, PROVIDER_DEFAULTS, bedrock_region
 from .redaction import credential_from_env
 from .security import open_public_url, require_http_url
 
@@ -169,6 +169,27 @@ def validate_foundry_route(model: dict[str, Any]) -> None:
         )
 
 
+_BEDROCK_ROUTE_HINT = (
+    "bedrock base_url must be https://bedrock-runtime.<region>.amazonaws.com/openai/v1 "
+    "with no port, credentials or query"
+)
+
+
+def validate_bedrock_route(model: dict[str, Any]) -> None:
+    """Refuse a Bedrock route that is not the keyed bedrock-runtime Chat route."""
+    base_url = model.get("base_url")
+    if not isinstance(base_url, str) or not base_url:
+        raise ValueError("bedrock requires base_url; " + _BEDROCK_ROUTE_HINT)
+    if bedrock_region(base_url) is None:
+        raise ValueError(_BEDROCK_ROUTE_HINT)
+    model_id = model.get("model")
+    if not isinstance(model_id, str) or not model_id or model_id.startswith("arn:"):
+        raise ValueError(
+            "bedrock model must be an inference-profile ID such as "
+            "global.amazon.ergo-1.0, not an ARN"
+        )
+
+
 def validate_native_request_options(
     model: dict[str, Any], options: dict[str, Any]
 ) -> None:
@@ -220,6 +241,7 @@ def validate_native_request_options(
         "mistral",
         "cohere",
         "foundry",
+        "bedrock",
     } and not (strict_openai or strict_claude):
         return
     provider_options = _provider_options(options, provider)
@@ -266,7 +288,9 @@ def validate_native_request_options(
         raise ValueError("Fable/Mythos 5.2 do not accept sampling parameters")
     if provider == "foundry":
         validate_foundry_route(model)
-    if provider in {"moonshot", "minimax", "mistral", "cohere", "foundry"}:
+    if provider == "bedrock":
+        validate_bedrock_route(model)
+    if provider in {"moonshot", "minimax", "mistral", "cohere", "foundry", "bedrock"}:
         expected_adapter = (
             "cohere_chat" if provider == "cohere" else "openai_compatible_chat"
         )
@@ -274,12 +298,12 @@ def validate_native_request_options(
             raise ValueError(f"native {provider} requires adapter={expected_adapter}")
         expected_parameter = (
             "max_completion_tokens"
-            if provider in {"minimax", "foundry"}
+            if provider in {"minimax", "foundry", "bedrock"}
             else "max_tokens"
         )
         allowed_parameters = (
             {"max_completion_tokens", "max_tokens"}
-            if provider == "foundry"
+            if provider in {"foundry", "bedrock"}
             else {expected_parameter}
         )
         if (
@@ -1419,7 +1443,7 @@ def create_client(model: dict[str, Any], timeout: float) -> ProviderClient:
     if "[REDACTED]" in str(resolved["base_url"]):
         raise ValueError("base_url is masked; copy the route from your config")
     require_http_url(resolved["base_url"], resolve_host=False)
-    if provider in {"moonshot", "minimax", "mistral", "cohere", "foundry"}:
+    if provider in {"moonshot", "minimax", "mistral", "cohere", "foundry", "bedrock"}:
         validate_native_request_options(resolved, {})
     adapters: dict[str, Any] = {
         "openai": OpenAICompatibleClient,
@@ -1434,6 +1458,7 @@ def create_client(model: dict[str, Any], timeout: float) -> ProviderClient:
         "mistral": NativeTextClient,
         "cohere": CohereClient,
         "foundry": FoundryClient,
+        "bedrock": NativeTextClient,
         "anthropic": AnthropicClient,
         "gemini": GeminiClient,
         "mock": MockClient,

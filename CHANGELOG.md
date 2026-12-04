@@ -4,6 +4,10 @@ All notable changes to this project are documented here.
 
 ## Unreleased
 
+### Added
+
+- A price is bundled for `MiniMax-M4`: 0.80 input, 3.10 output and 0.05 cached input per million tokens, read from MiniMax's [pricing page](https://platform.minimax.io/docs/pricing/overview) on 2026-12-04; the page lists no cache-write price and no input-length tiers for it. Breaking: for a config naming `MiniMax-M4`, `--pricing-check` exits 0 where it exited 1 for the unknown price; `--dry-run` with `max_estimated_cost_usd` or `require_current_pricing` now exits 0 where it exited 2 (unless the estimate is over the cap); a live run (`llm-preflight CONFIG`, its interactive consent, the live MCP run tool and `canary run`) with either set, which was refused with no request sent, now sends paid requests when the key is set and the worst-case cost is under the cap; `canary approve` for such a config without a cap, which exited 2, now writes a standing approval; and an approval receipt recorded before this change for a plan without a cost cap verifies as `mismatch`, because the plan is now priced. Record receipts again with `--dry-run --approval-receipt --replace-approval-receipt`. See [current snapshots](docs/guides/current-snapshots.md).
+
 ### Fixed
 
 - MCP errors are cleaner. A tool error now names files relative to the workspace root instead of the absolute path, a config file that is not JSON returns `config <path>: not valid JSON: <decoder message> (line L column C)` that names the file instead of a bare `Expecting value`, a `prompt_file` that is not UTF-8 text is named as `prompts[i].prompt_file`, and a batch or non-object message gets JSON-RPC `-32600` instead of `-32700` (an unparseable line keeps `-32700`). See the [MCP guide](docs/automation/mcp.md).

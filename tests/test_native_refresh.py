@@ -261,6 +261,7 @@ PRICES = [
     ("moonshot", "kimi-k3.1-pro-highspeed", 4, 20, 0.20, 4),
     ("minimax", "MiniMax-M3.1-Flash", 0.15, 0.60, 0.015, None),
     ("minimax", "MiniMax-M3", 0.30, 1.20, 0.06, None),
+    ("minimax", "MiniMax-M4", 0.80, 3.10, 0.05, None),
     ("mistral", "mistral-large-4", 0.70, 2.10, 0.07, None),
     ("mistral", "mistral-large-4-0", 0.70, 2.10, 0.07, None),
 ]
@@ -289,6 +290,7 @@ def test_reviewed_native_prices_keep_cache_partitions_and_provenance(
         "glm-5.3-flashx": "2026-12-02",
         "MiniMax-M3.1-Flash": "2026-12-02",
         "MiniMax-M3": "2026-12-02",
+        "MiniMax-M4": "2026-12-04",
         "kimi-k3.1-pro": "2026-11-18",
         "kimi-k3.1-pro-highspeed": "2026-11-18",
     }

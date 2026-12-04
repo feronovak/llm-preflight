@@ -102,6 +102,7 @@ PUBLIC_PRICING: dict[tuple[str, str], tuple[float, float, str]] = {
     ("moonshot", "kimi-k3.1-pro-highspeed"): (4, 20, "2026-11-18"),
     ("minimax", "MiniMax-M3.1-Flash"): (0.15, 0.6, "2026-12-02"),
     ("minimax", "MiniMax-M3"): (0.3, 1.2, "2026-12-02"),
+    ("minimax", "MiniMax-M4"): (0.8, 3.1, "2026-12-04"),
     ("mistral", "mistral-large-4"): (0.7, 2.1, "2026-11-21"),
     ("mistral", "mistral-large-4-0"): (0.7, 2.1, "2026-11-21"),
     ("mistral", "mistral-small-4-0-26-03"): (0.15, 0.6, "2026-12-02"),
@@ -261,6 +262,7 @@ PUBLIC_PRICING_DETAILS: dict[tuple[str, str], dict[str, Any]] = {
         "cache_write_input_cost_per_million": 4,
     },
     ("minimax", "MiniMax-M3.1-Flash"): {"cached_input_cost_per_million": 0.015},
+    ("minimax", "MiniMax-M4"): {"cached_input_cost_per_million": 0.05},
     ("minimax", "MiniMax-M3"): {
         "cached_input_cost_per_million": 0.06,
         "pricing_tiers": [

@@ -14,6 +14,7 @@ All notable changes to this project are documented here.
 
 ### Changed
 
+- Measured `MiniMax-M4` on 2026-12-04 (eight cases, same cases as 2026-10-29): 8/8 valid, $0.001136, mean latency 1.061s. The README table, [comparison guide](docs/guides/observed-model-comparison.md#2026-12-04-minimax-m4) and results image now show 31 models; 241 of 248 checks passed and 28 models passed all eight. A one-request [MiniMax M4 example](examples/minimax-m4.json) is in the [native providers](docs/guides/native-providers.md) route table.
 - The native providers guide no longer describes the Bedrock `openai_compatible` recipe for Ergo; the `bedrock` provider replaces it. The OpenRouter Ergo example is unchanged.
 - Breaking: the retirement snapshot grows from 174 to 184 rows and `providers` now lists `bedrock`, so the plan changes (`newest_as_of` stays 2026-12-03): saved plans, approval receipts and standing approvals from `canary approve` verify as `mismatch`, and a pending `retirement-pr` approval comment no longer matches its plan. Record receipts again with `--dry-run --approval-receipt --replace-approval-receipt`, approve the canary again with `canary approve`, and use the new `plan=<8 hex>` from the next `retirement-pr` run. The `unknown` retirement `next_step` now lists `bedrock`. Existing configs hash as before: no config key is added.
 

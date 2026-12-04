@@ -28,6 +28,7 @@ DEFAULT_DATA = (
     ROOT / "docs/data/model-comparison-2026-11-18-glm-5.3-flash.json",
     ROOT / "docs/data/model-comparison-2026-11-18-kimi-k3.1-pro.json",
     ROOT / "docs/data/model-comparison-2026-11-19.json",
+    ROOT / "docs/data/model-comparison-2026-12-04.json",
 )
 DEFAULT_OUTPUT = ROOT / f"docs/images/measured-models-{CURRENT_MEASUREMENT}.svg"
 DEFAULT_LIGHT_OUTPUT = (
@@ -59,6 +60,7 @@ MODEL_ORDER = (
     "qwen4-max",
     "qwen3.8-max",
     "qwen3.8-flash",
+    "MiniMax-M4",
     "MiniMax-M3",
     "mistral-large-4",
     "glm-5.3",
@@ -77,6 +79,7 @@ MODEL_NAMES = {
     "claude-opus-5-5": "Claude Opus 5.5",
     "claude-sonnet-5-5": "Claude Sonnet 5.5",
     "claude-haiku-5-5": "Claude Haiku 5.5",
+    "MiniMax-M4": "MiniMax M4",
     "gemini-4-argon": "Gemini 4 Argon",
     "gemini-4-neon": "Gemini 4 Neon",
     "gemini-4-hydrogen": "Gemini 4 Hydrogen",

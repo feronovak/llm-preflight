@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -1856,6 +1857,24 @@ def test_catalog_init_guides_new_users_to_all_providers_by_default(
         "mistral",
         "cohere",
     ]
+
+
+def test_catalog_init_minimax_filter_covers_m3_and_m4(monkeypatch, tmp_path):
+    workspace = tmp_path / "benchmarks"
+    monkeypatch.setattr("builtins.input", lambda prompt: "")
+    monkeypatch.setattr(
+        sys, "argv", ["llm-preflight", "catalog", "init", str(workspace)]
+    )
+
+    cli.main()
+
+    watch = json.loads((workspace / "watch.json").read_text())
+    (include,) = [
+        item["include"] for item in watch["discovery"] if item["provider"] == "minimax"
+    ]
+    for model in ("MiniMax-M4", "MiniMax-M3", "MiniMax-M3.1-Flash"):
+        assert re.search(include, model), model
+    assert not re.search(include, "MiniMax-M2.5")
 
 
 def test_catalog_init_checks_an_existing_workspace_before_provider_setup(

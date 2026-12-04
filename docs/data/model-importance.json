@@ -495,14 +495,20 @@
     {
       "provider": "minimax",
       "model": "MiniMax-M3",
-      "tier": 1,
-      "reason": "newest MiniMax flagship, measured 2026-11-11"
+      "tier": 2,
+      "reason": "previous MiniMax flagship, measured 2026-11-11"
     },
     {
       "provider": "minimax",
       "model": "MiniMax-M3.1-Flash",
       "tier": 2,
       "reason": "MiniMax small size"
+    },
+    {
+      "provider": "minimax",
+      "model": "MiniMax-M4",
+      "tier": 1,
+      "reason": "newest MiniMax flagship, released 2026-12-03"
     },
     {
       "provider": "mistral",

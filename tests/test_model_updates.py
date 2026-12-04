@@ -505,6 +505,7 @@ def test_current_release_refreshes_every_reviewed_snapshot_row():
         "2026-11-27",
         "2026-12-02",
         "2026-12-03",
+        "2026-12-04",
     }
     # The post-promotion gpt-5.6 Sol rates and the unchanged Terra rates were
     # read from the official pages on 2026-12-02.
@@ -512,6 +513,7 @@ def test_current_release_refreshes_every_reviewed_snapshot_row():
     # pricing pages on the same day, and the Mistral Small 4 and Ministral 3 rows
     # were added from their model pages, and the Bedrock Ergo profile rows from
     # the AWS model card.
+    assert priced_on("2026-12-04") == {"MiniMax-M4"}
     assert priced_on("2026-12-02") == {
         "gpt-5.6-sol",
         "gpt-5.6-terra",

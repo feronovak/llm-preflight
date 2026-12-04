@@ -185,6 +185,7 @@ _REVIEWED_NATIVE_TEXT_IDS = {
     "kimi-k3.1-pro-highspeed",
     "MiniMax-M3",
     "MiniMax-M3.1-Flash",
+    "MiniMax-M4",
     "mistral-large-4",
     "mistral-large-4-0",
 }

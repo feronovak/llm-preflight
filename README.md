@@ -143,6 +143,9 @@ For benchmark runs, read the decision before acting:
 - `MiniMax-M4` has a bundled price and is listed by `catalog init`; it requires
   adaptive thinking. See
   [current snapshots](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/current-snapshots.md).
+  All eight measured support-routing cases passed on the native MiniMax route;
+  see the
+  [comparison guide](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/observed-model-comparison.md#2026-12-04-minimax-m4).
 - A native [`bedrock` provider](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/native-providers.md#amazon-bedrock)
   for Amazon Bedrock's Chat Completions route, with a Bedrock API key and bundled
   retirement rows. It is not live-smoked: tested with mocked fixtures only.
@@ -166,30 +169,30 @@ Everything else is on the [releases page](https://github.com/feronovak/llm-prefl
 
 ## Observed results on a support-routing contract
 
-We ran **30 native model routes** through eight synthetic support-routing and
-strict JSON cases each. **233 of 240 checks passed**: two outputs failed their
-contract and five Kimi calls returned HTTP 429. **27 models passed all eight
-checks.** These are observations for this workload as of 2026-11-19, not a
+We ran **31 native model routes** through eight synthetic support-routing and
+strict JSON cases each. **241 of 248 checks passed**: two outputs failed their
+contract and five Kimi calls returned HTTP 429. **28 models passed all eight
+checks.** These are observations for this workload as of 2026-12-04, not a
 ranking of general intelligence or production approval.
 
 <a href="https://github.com/feronovak/llm-preflight/blob/main/docs/guides/observed-model-comparison.md">
 <picture>
 <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/feronovak/llm-preflight/main/docs/images/measured-models-2026-11-11-light.svg">
-<img src="https://raw.githubusercontent.com/feronovak/llm-preflight/main/docs/images/measured-models-2026-11-11.svg" alt="30 models attempted on 8 checks: 27 passed 8/8, 2 passed 7/8, Kimi 3 responses and 5 rate limits" width="830">
+<img src="https://raw.githubusercontent.com/feronovak/llm-preflight/main/docs/images/measured-models-2026-11-11.svg" alt="31 models attempted on 8 checks: 28 passed 8/8, 2 passed 7/8, Kimi 3 responses and 5 rate limits" width="830">
 </picture>
 </a>
 
 Each request used a 1,024-token output allowance and one attempt, with no
 retries. Passed counts valid outputs out of API responses; API errors are
 separate, so Kimi's 3/3 with 5 errors is an incomplete evaluation. Latency
-averages API responses only. The known token-cost subtotal is **$0.13850869**
-across 235 calls with usage; the total is unknown because the five error
+averages API responses only. The known token-cost subtotal is **$0.13964489**
+across 243 calls with usage; the total is unknown because the five error
 responses supplied no usage. Routes and settings differ, so read the
 [comparison guide](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/observed-model-comparison.md)
 before comparing rows. It has the method and the failure analysis.
 
 <details>
-<summary>The same 30 rows as a table</summary>
+<summary>The same 31 rows as a table</summary>
 
 | Model | Route | Group | Contract passed | API errors | Latency | Est. cost | Measured | Against 2026-10-29 |
 |---|---|---|---|---|---|---|---|---|
@@ -217,6 +220,7 @@ before comparing rows. It has the method and the failure analysis.
 | Qwen4 Max | Alibaba Singapore | Passed 8/8 | 8/8 | 0 | 2.676s | $0.002148 | 2026-11-17 | — |
 | Qwen 3.8 Max | Alibaba Singapore | Passed 8/8 | 8/8 | 0 | 3.834s | $0.006034 | 2026-10-29 | — |
 | Qwen 3.8 Flash | Alibaba Singapore | Passed 8/8 | 8/8 | 0 | 2.689s | $0.000547 | 2026-11-11 | — |
+| MiniMax M4 | MiniMax | Passed 8/8 | 8/8 | 0 | 1.061s | $0.001136 | 2026-12-04 | — |
 | MiniMax M3 | MiniMax | Passed 8/8 | 8/8 | 0 | 2.119s | $0.000680 | 2026-11-11 | — |
 | Mistral Large 4 | Mistral | Passed 8/8 | 8/8 | 0 | 7.043s | $0.005918 | 2026-11-11 | — |
 | GLM 5.3 | Z.ai | Contract failures | 7/8 · 1 wrong queue | 0 | 1.511s | $0.001327 | 2026-11-18 | Same: invoice-request still fails |

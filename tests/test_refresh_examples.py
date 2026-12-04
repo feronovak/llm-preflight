@@ -20,6 +20,7 @@ EXAMPLES = [
     ("kimi-k3.1-pro-highspeed", "moonshot", "kimi-k3.1-pro-highspeed"),
     ("minimax-m3.1-flash", "minimax", "MiniMax-M3.1-Flash"),
     ("minimax-m3", "minimax", "MiniMax-M3"),
+    ("minimax-m4", "minimax", "MiniMax-M4"),
     ("mistral-large-4", "mistral", "mistral-large-4"),
     ("cohere-command-a-plus", "cohere", "command-a-plus-05-2026"),
     ("mythos-5.1-restricted", "anthropic", "claude-mythos-5-1"),

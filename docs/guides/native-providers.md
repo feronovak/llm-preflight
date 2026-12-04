@@ -10,7 +10,8 @@ The `bedrock` provider needs 2.28.0 or later.
 The [October 29 comparison](observed-model-comparison.md) now supplies live
 observations for 19 native routes, including Terra, Kimi K3.1 Pro and GLM Flash/FlashX.
 It does not establish native MiniMax, Mistral or Cohere access; their keys were
-unavailable. Restricted Mythos and Kimi Highspeed were not accessible in the
+unavailable. [Later runs](observed-model-comparison.md) measured `MiniMax-M3`,
+`mistral-large-4` and `MiniMax-M4`. Restricted Mythos and Kimi Highspeed were not accessible in the
 preceding smoke, so neither appears as a successful measurement.
 
 Use a local contract to define the response your application needs, then
@@ -27,6 +28,7 @@ parser or grant approval for a live request.
 | `zai` | `glm-5.3-flashx` | `ZAI_API_KEY` | [GLM FlashX](../../examples/glm-5.3-flashx.json) |
 | `moonshot` | `kimi-k3.1-pro` | `MOONSHOT_API_KEY` | [Kimi Pro](../../examples/kimi-k3.1-pro.json) |
 | `moonshot` | `kimi-k3.1-pro-highspeed` | `MOONSHOT_API_KEY` | [Kimi Highspeed](../../examples/kimi-k3.1-pro-highspeed.json) |
+| `minimax` | `MiniMax-M4` | `MINIMAX_API_KEY` | [MiniMax M4](../../examples/minimax-m4.json) |
 | `minimax` | `MiniMax-M3.1-Flash` | `MINIMAX_API_KEY` | [MiniMax Flash](../../examples/minimax-m3.1-flash.json) |
 | `minimax` | `MiniMax-M3` | `MINIMAX_API_KEY` | [MiniMax M3](../../examples/minimax-m3.json) |
 | `mistral` | `mistral-large-4` | `MISTRAL_API_KEY` | [Mistral Large 4](../../examples/mistral-large-4.json) |

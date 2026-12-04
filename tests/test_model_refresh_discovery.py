@@ -15,6 +15,7 @@ from llm_preflight.source_audit import audit_source_text
     [
         ("moonshot", "kimi-k3.1-pro", "https://api.moonshot.ai/v1"),
         ("minimax", "MiniMax-M3.1-Flash", "https://api.minimax.io/v1"),
+        ("minimax", "MiniMax-M4", "https://api.minimax.io/v1"),
         ("mistral", "mistral-large-4", "https://api.mistral.ai/v1"),
     ],
 )

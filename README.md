@@ -140,6 +140,9 @@ For benchmark runs, read the decision before acting:
 
 ## New
 
+- `MiniMax-M4` has a bundled price and is listed by `catalog init`; it requires
+  adaptive thinking. See
+  [current snapshots](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/current-snapshots.md).
 - A native [`bedrock` provider](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/native-providers.md#amazon-bedrock)
   for Amazon Bedrock's Chat Completions route, with a Bedrock API key and bundled
   retirement rows. It is not live-smoked: tested with mocked fixtures only.

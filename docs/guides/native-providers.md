@@ -1,10 +1,11 @@
 # Check current native models
 
-**Last reviewed:** 2026-12-03 · **As of:** v2.27.5
+**Last reviewed:** 2026-12-04 · **As of:** v2.28.0
 
 Version 2.23.0 adds native Kimi, MiniMax, Mistral and
 Cohere text routes, GPT-6.1 Terra pricing, GLM Flash siblings and restricted
 Mythos pricing. Install `llm-preflight>=2.23.0` to use these additions.
+The `bedrock` provider needs 2.28.0 or later.
 
 The [October 29 comparison](observed-model-comparison.md) now supplies live
 observations for 19 native routes, including Terra, Kimi K3.1 Pro and GLM Flash/FlashX.
@@ -32,6 +33,7 @@ parser or grant approval for a live request.
 | `cohere` | `command-a-plus-05-2026` | `COHERE_API_KEY` | [Cohere Command A+](../../examples/cohere-command-a-plus.json) |
 | `anthropic` | `claude-mythos-5-1` | `ANTHROPIC_API_KEY` | [Restricted Mythos](../../examples/mythos-5.1-restricted.json) |
 | `foundry` | `MAI-Thinking-1` | `FOUNDRY_API_KEY` | [Foundry MAI](../../examples/foundry-mai-thinking-1.json) |
+| `bedrock` | `global.amazon.ergo-1.0` | `AWS_BEARER_TOKEN_BEDROCK` | [Bedrock Ergo](../../examples/bedrock-amazon-ergo-1.0.json) |
 
 Model IDs are case-sensitive. The `moonshot` provider names Kimi's native API;
 it uses `https://api.moonshot.ai/v1`. MiniMax uses `https://api.minimax.io/v1`,
@@ -84,6 +86,49 @@ route, which must be `https` and end `/openai/v1`, for example
 - `deployment` and `deployment_type`, when set, are part of the route
   fingerprint, `--replay` and `models approve`; configs without it hash as before.
 
+## Amazon Bedrock
+
+`provider: "bedrock"` calls the keyed Chat Completions route of one Region's
+`bedrock-runtime` endpoint, so it has no default URL. Set `base_url` to
+`https://bedrock-runtime.<region>.amazonaws.com/openai/v1` (https, no port,
+credentials or query; FIPS, China and `bedrock-mantle` hosts are refused).
+Requests go to `<base_url>/chat/completions` with `Authorization: Bearer` and
+the Bedrock API key from `AWS_BEARER_TOKEN_BEDROCK`. There is no SigV4 signing
+and no model listing, so the model ID is entered explicitly.
+
+- `model` is the inference-profile ID, for example `global.amazon.ergo-1.0`,
+  sent unchanged as the request `model`. An ARN is refused.
+- Only the Chat adapter is supported (`openai_responses` is refused), text
+  only. `tools`, `documents`, `connectors` and `web_search` in
+  `provider_options` are refused, as is a `service_tier` other than `standard`
+  or `auto`.
+- The output cap is sent as `max_completion_tokens`, the parameter AWS's
+  [Ergo model card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-ergo-1-0.html)
+  uses in its Chat Completions sample (AWS's
+  [Chat Completions page](https://docs.aws.amazon.com/bedrock/latest/userguide/inference-chat-completions.html)
+  names neither parameter). Ergo reasons within that cap, and the card advises
+  keeping it at 8192 or more. Set `max_tokens_parameter` to `max_tokens` to use
+  the other name.
+- A stream must end with `finish_reason: stop`; `length` fails. Usage comes
+  from the final chunk.
+- Ergo is priced for two profiles from the model card: `global.amazon.ergo-1.0`
+  (input 1.00, output 3.00, cache read 0.03, 30-minute cache write 1.25 per
+  million tokens) and `us.amazon.ergo-1.0` (1.10, 3.30, 0.033, 1.375). The bare
+  `amazon.ergo-1.0` and any other profile, such as `eu.`, have no bundled
+  price, so cost is unknown until you supply your own rates. A bundled price
+  applies only on a `bedrock-runtime` host; the same ID under `openai_compatible`
+  or behind a gateway host is never priced from the snapshot.
+- Bedrock has its own retirement rows (see [retirements](retirements.md)). The
+  verdict reads the Region of `base_url`; a Region the AWS page does not list is
+  `unknown`.
+- A short-term Bedrock key works only in the Region that issued it, so the
+  Region in `base_url` must match.
+- The `bedrock` provider is not yet live-smoked: it is tested with mocked
+  fixtures only, so a real Bedrock endpoint may still reveal differences.
+- `init --template provider --provider bedrock` and `init --interactive` refuse,
+  because a starter cannot know your Region; copy the example and set
+  `base_url`. `catalog init --providers bedrock` refuses as for `foundry`.
+
 ## Meta Muse
 
 Meta has no `provider` entry here: the Muse models (`muse-spark-1.3`,
@@ -121,8 +166,15 @@ llm-preflight does not refuse them before the request.
 
 ## Amazon Ergo
 
-Amazon Ergo (`amazon.ergo-1.0`) has no native provider and no bundled price.
-Two existing routes reach it.
+Amazon Ergo (`amazon.ergo-1.0`) has a native route through the
+[`bedrock` provider](#amazon-bedrock) and an OpenRouter route.
+
+**Amazon Bedrock (not live-smoked, mocked fixtures only).** Copy
+[Ergo on Bedrock](../../examples/bedrock-amazon-ergo-1.0.json), set `base_url`
+to your Region's `bedrock-runtime` route and keep `model` as the `global.` or
+`us.` inference-profile ID. Both profiles have bundled prices from the AWS model
+card; the bare ID and other profiles are unknown. `--contract-check`,
+`--pricing-check` and `--dry-run` need no key.
 
 **OpenRouter (checked in the example).** Copy
 [Ergo through OpenRouter](../../examples/amazon-ergo-1.0-openrouter.json),
@@ -135,36 +187,9 @@ bounds the run with `max_requests`. To store a price, run (from a **source check
 which reads OpenRouter's public catalog without a key and records it with the
 source `live catalog`. It is never labelled `official snapshot`.
 
-**Amazon Bedrock through `openai_compatible` (not live-smoked, supply your own
-rates).** Point an `openai_compatible` model at the `bedrock-runtime` Chat
-Completions route of one Region and authenticate with a Bedrock API key:
-
-```json
-{
-  "provider": "openai_compatible",
-  "model": "global.amazon.ergo-1.0",
-  "base_url": "https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1",
-  "api_key_env": "AWS_BEARER_TOKEN_BEDROCK",
-  "input_cost_per_million": 1.0,
-  "output_cost_per_million": 3.0,
-  "pricing_metadata": {
-    "source": "owner supplied",
-    "source_url": "https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-ergo-1-0.html",
-    "as_of": "2026-12-02"
-  }
-}
-```
-
-This recipe has not been run against Bedrock. Replace the rates and the date
-with your own reviewed values: the `global.` and `us.` inference profiles are
-priced differently, and no AWS rate is bundled. A short-term Bedrock key works
-only in the Region that issued it, so the Region in `base_url` must match.
-`bedrock-runtime` offers no model listing, so the model ID is entered
-explicitly.
-
 ## Run the checks without spending
 
-From the source checkout, with the candidate package installed, run:
+From a source checkout, with llm-preflight installed from it, run:
 
 ```bash
 llm-preflight examples/kimi-k3.1-pro.json --contract-check --json --no-env-file
@@ -174,7 +199,7 @@ llm-preflight examples/kimi-k3.1-pro.json --dry-run --json --no-env-file
 
 Substitute any example from the table. Each contains an accepted `billing`
 fixture and a rejected `sales` fixture, one request, no warmup, one attempt,
-4,096 output tokens and a $0.50 estimated-cost ceiling. The ceiling is a limit,
+4,096 output tokens (8,192 for Bedrock Ergo) and a $0.50 estimated-cost ceiling. The ceiling is a limit,
 not the expected cost or permission to spend. Review the model, prompt, output
 allowance and pricing before any live run. Reasoning can exhaust a small output
 allowance; a local fixture cannot establish that a model will return the answer.

@@ -1,6 +1,6 @@
 # Proof of preflight: the record and the merge gate
 
-**Last reviewed:** 2026-12-03 · **As of:** v2.27.5
+**Last reviewed:** 2026-12-04 · **As of:** v2.28.0
 
 Proof of preflight lets a required check block a pull request that changes an
 LLM contract until a fresh, passing check of that contract ran in this
@@ -258,7 +258,8 @@ reports `stale`, `verify` exits 3 and the card turns EXPIRED. `--max-age-days`
 shortens or lengthens the window for one gate or verify call.
 
 A route that retires supersedes the record on its retirement date, whatever
-its age. The verifier judges this with its own bundled retirement snapshot, not
+its age, except on Bedrock: a record carries no Region, so a Region-dated
+Bedrock route never supersedes it. The verifier judges this with its own bundled retirement snapshot, not
 the one the record was written with, and prints that snapshot's date. A route
 written as an Anthropic alias, such as `anthropic:claude-opus-4-1`, is judged by
 the dated snapshot row it stands for, so a CI record for a retired alias is

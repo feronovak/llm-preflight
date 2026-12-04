@@ -1,6 +1,6 @@
 # Data files
 
-**Last reviewed:** 2026-12-03 · **As of:** v2.27.5
+**Last reviewed:** 2026-12-04 · **As of:** v2.28.0
 
 Recorded observations and ratings that other pages cite. Nothing here is read at runtime.
 
@@ -18,7 +18,7 @@ Recorded observations and ratings that other pages cite. Nothing here is read at
 
 | Tier | Which models |
 |---|---|
-| 1 | Current-generation general-purpose text models a team would pick today: the flagship and main sizes of OpenAI, Anthropic, Google Gemini and xAI, and the newest flagship of each other natively supported provider. These are the models the measured comparison shows. |
+| 1 | Current-generation general-purpose text models a team would pick today: the flagship and main sizes of OpenAI, Anthropic, Google Gemini and xAI, and the newest flagship of each other natively supported provider. The measured comparison draws mainly on these. |
 | 2 | Other generally available text models: dated snapshots, older generations still active, specialised variants. |
 | 3 | Previews, restricted or invite-only access, deprecated or retiring models, and OpenRouter-only models. |
 

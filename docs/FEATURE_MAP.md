@@ -1,6 +1,6 @@
 # Product map
 
-**Last reviewed:** 2026-12-03 · **As of:** v2.27.5
+**Last reviewed:** 2026-12-04 · **As of:** v2.28.0
 
 What this tool does today. Present tense only — what is open belongs in the
 maintainer's private planning, what shipped belongs in [`CHANGELOG.md`](../CHANGELOG.md).
@@ -16,7 +16,7 @@ module names.
 | `--doctor` — validate config, keys, model resolution, redacted credential provenance, and pricing coverage without a run | live | `cli.py`, `features.py` |
 | Project configuration reuse — a config-relative env-file reference or explicit override loads existing credentials without copying values; MCP keeps the same workspace boundary | live | `env.py`, `cli.py`, `mcp.py` |
 | `--audit-source` — audit literal model IDs in a repository with pricing and retirement snapshot verdicts, no provider requests | live | `source_audit.py`, `git.py`, `retirements.py`, `cli.py` |
-| Bundled model retirement snapshot of official Anthropic, OpenAI, selected Gemini, MiniMax (retired models), Mistral (deprecated and retired) and Foundry (`MAI-Thinking-1`) sources, including Gemini aliases with no shutdown date that route to a newer model (recorded active), with a three-state verdict in the scan, doctor and dry-run | live | `retirements.py`, `features.py`, `cli.py`, `docs/guides/retirements.md` |
+| Bundled model retirement snapshot of official Anthropic, OpenAI, selected Gemini, MiniMax (retired models), Mistral (deprecated and retired), Foundry (`MAI-Thinking-1`) and Amazon Bedrock (Region-dated EOL rows) sources, including Gemini aliases with no shutdown date that route to a newer model (recorded active), with a three-state verdict in the scan, doctor and dry-run | live | `retirements.py`, `features.py`, `cli.py`, `docs/guides/retirements.md` |
 | `--change-plan [REF]` — inspect tracked, staged, and untracked Git changes for static LLM contract signals and recommend no-spend checks | live | `change_plan.py`, `git.py`, `source_audit.py`, `cli.py` |
 | `--contract-check` — local accepted/rejected validator fixtures, local image-fixture safety checks, and canonical tool-definition linting, without provider requests | live | `contracts.py`, `images.py`, `runner.py`, `cli.py` |
 | `--baseline` / `--ci` — compare against a previous result, fail when thresholds regress | live | `cli.py` |
@@ -44,6 +44,7 @@ module names.
 | `canary run`, `accept` and `compare` — check a frozen contract for silent provider changes from the shape of the answers, never their text | live | `canary.py`, `cli.py`, `docs/guides/canary.md` |
 | `canary approve` — a standing approval with a monthly USD ceiling and request cap for repeated runs, with a ledger; recorded approval, not a paid-run authority by itself | live | `approval.py`, `canary.py`, `cli.py`, `docs/reference/results.md` |
 | Native Microsoft Foundry route for the v1 OpenAI-compatible endpoint, with an optional `deployment` | live | `providers.py`, `client.py`, `docs/reference/cli.md` |
+| Native Amazon Bedrock `bedrock-runtime` Chat Completions route with a Bedrock API key and a Region `base_url`; tested with mocked fixtures only, not live-smoked | live | `providers.py`, `client.py`, `docs/guides/native-providers.md` |
 | `llm-preflight mcp --workspace PATH` — start the MCP server from the main command, the same as `llm-preflight-mcp` | live | `cli.py`, `mcp.py`, `docs/automation/mcp.md` |
 | Expiring local approval receipts — bind a review note to one dry-run plan and its bounds, without granting paid-run authority | live | `approval.py`, `cli.py` |
 | Terminal report — label local mock evidence, exclude mock rankings, suppress incomplete-evidence value recommendations, and label estimated costs | live | `runner.py`, `docs/reference/decision.md` |

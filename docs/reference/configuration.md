@@ -1,6 +1,6 @@
 # Configuration
 
-**Last reviewed:** 2026-12-03 · **As of:** v2.27.5
+**Last reviewed:** 2026-12-04 · **As of:** v2.28.0
 
 ## Models and providers
 
@@ -30,6 +30,7 @@ with the exact reviewed ID your application uses:
 | `mistral` | `MISTRAL_API_KEY` |
 | `cohere` | `COHERE_API_KEY` |
 | `foundry` | `FOUNDRY_API_KEY` |
+| `bedrock` | `AWS_BEARER_TOKEN_BEDROCK` |
 | `typesafe` | `TYPESAFE_API_KEY` |
 | `openai_compatible` | configured with `api_key_env` |
 

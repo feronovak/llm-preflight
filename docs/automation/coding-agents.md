@@ -1,6 +1,6 @@
 # LLM and coding-agent guide
 
-**Last reviewed:** 2026-12-03 · **As of:** v2.27.5
+**Last reviewed:** 2026-12-04 · **As of:** v2.28.0
 
 Use this tool to collect evidence for a model change. It validates explicit
 output contracts, measures requests from the current host, and estimates cost.
@@ -122,7 +122,7 @@ plan without asking for execution consent.
 
 `--change-plan` is a local static Git review. It includes modified, staged, and
 untracked files, then reports literal model IDs and likely prompt/schema/tool
-surface changes. It cannot see dynamic selection, imports no application code,
+surface changes. It does not read Bedrock model IDs. It cannot see dynamic selection, imports no application code,
 loads no credentials, and never authorizes paid work. Check `plan_incomplete`:
 when it is `true`, some changed files could not be read and need human review.
 

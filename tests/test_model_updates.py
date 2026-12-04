@@ -510,7 +510,8 @@ def test_current_release_refreshes_every_reviewed_snapshot_row():
     # read from the official pages on 2026-12-02.
     # The Z.ai, DeepSeek and MiniMax rows were re-read from their official
     # pricing pages on the same day, and the Mistral Small 4 and Ministral 3 rows
-    # were added from their model pages.
+    # were added from their model pages, and the Bedrock Ergo profile rows from
+    # the AWS model card.
     assert priced_on("2026-12-02") == {
         "gpt-5.6-sol",
         "gpt-5.6-terra",
@@ -532,6 +533,8 @@ def test_current_release_refreshes_every_reviewed_snapshot_row():
         "ministral-8b-2512",
         "ministral-3-3b-25-12",
         "ministral-3b-2512",
+        "global.amazon.ergo-1.0",
+        "us.amazon.ergo-1.0",
     }
     # Moonshot's page renders no prices, so the two Kimi rows keep their date.
     assert priced_on("2026-11-18") == {"kimi-k3.1-pro", "kimi-k3.1-pro-highspeed"}
@@ -593,7 +596,11 @@ def test_current_release_refreshes_every_reviewed_snapshot_row():
         "minimax-m2.1-highspeed",
         "minimax-m2",
         "m2-her",
-    } | {model for provider, model in PUBLIC_RETIREMENTS if provider == "mistral"}
+    } | {
+        model
+        for provider, model in PUBLIC_RETIREMENTS
+        if provider in {"mistral", "bedrock"}
+    }
 
 
 def test_openai_image_models_have_no_retirement_rows():

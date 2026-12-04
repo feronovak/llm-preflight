@@ -235,6 +235,78 @@
       "reason": "current Anthropic Sonnet, measured 2026-10-29"
     },
     {
+      "provider": "bedrock",
+      "model": "global.amazon.ergo-1.0",
+      "tier": 2,
+      "reason": "generally available on Bedrock, open weights, newly launched; not in the measured set"
+    },
+    {
+      "provider": "bedrock",
+      "model": "us.amazon.ergo-1.0",
+      "tier": 2,
+      "reason": "generally available on Bedrock, open weights, newly launched; not in the measured set"
+    },
+    {
+      "provider": "bedrock",
+      "model": "amazon.ergo-1.0",
+      "tier": 2,
+      "reason": "generally available on Bedrock, open weights, newly launched; not in the measured set"
+    },
+    {
+      "provider": "bedrock",
+      "model": "anthropic.claude-sonnet-4-5-20250929-v1:0",
+      "tier": 3,
+      "reason": "deprecated on Bedrock, EOL 2027-04-08"
+    },
+    {
+      "provider": "bedrock",
+      "model": "anthropic.claude-opus-4-5-20251101-v1:0",
+      "tier": 3,
+      "reason": "deprecated on Bedrock, EOL 2027-05-23"
+    },
+    {
+      "provider": "bedrock",
+      "model": "anthropic.claude-opus-4-1-20250805-v1:0",
+      "tier": 3,
+      "reason": "deprecated on Bedrock, EOL 2027-01-08"
+    },
+    {
+      "provider": "bedrock",
+      "model": "anthropic.claude-sonnet-4-20250514-v1:0",
+      "tier": 3,
+      "reason": "retired on Bedrock 2026-10-14"
+    },
+    {
+      "provider": "bedrock",
+      "model": "anthropic.claude-3-7-sonnet-20250219-v1:0",
+      "tier": 3,
+      "reason": "deprecated on Bedrock, EOL 2026-11-13"
+    },
+    {
+      "provider": "bedrock",
+      "model": "anthropic.claude-3-5-sonnet-20240620-v1:0",
+      "tier": 3,
+      "reason": "deprecated on Bedrock, EOL 2026-11-13"
+    },
+    {
+      "provider": "bedrock",
+      "model": "anthropic.claude-3-5-sonnet-20241022-v2:0",
+      "tier": 3,
+      "reason": "deprecated on Bedrock, EOL 2026-11-13"
+    },
+    {
+      "provider": "bedrock",
+      "model": "anthropic.claude-3-sonnet-20240229-v1:0",
+      "tier": 3,
+      "reason": "deprecated on Bedrock, EOL 2026-11-13"
+    },
+    {
+      "provider": "bedrock",
+      "model": "anthropic.claude-3-haiku-20240307-v1:0",
+      "tier": 3,
+      "reason": "retired on Bedrock 2026-09-10 in some Regions"
+    },
+    {
       "provider": "cohere",
       "model": "command-r-plus-08-2024",
       "tier": 2,

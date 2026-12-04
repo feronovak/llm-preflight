@@ -32,6 +32,7 @@ parser or grant approval for a live request.
 | `minimax` | `MiniMax-M3.1-Flash` | `MINIMAX_API_KEY` | [MiniMax Flash](../../examples/minimax-m3.1-flash.json) |
 | `minimax` | `MiniMax-M3` | `MINIMAX_API_KEY` | [MiniMax M3](../../examples/minimax-m3.json) |
 | `mistral` | `mistral-large-4` | `MISTRAL_API_KEY` | [Mistral Large 4](../../examples/mistral-large-4.json) |
+| `meta` | `muse-spark-1.3` | `MODEL_API_KEY` | none yet; set `provider: "meta"` and the model ID |
 | `cohere` | `command-a-plus-05-2026` | `COHERE_API_KEY` | [Cohere Command A+](../../examples/cohere-command-a-plus.json) |
 | `anthropic` | `claude-mythos-5-1` | `ANTHROPIC_API_KEY` | [Restricted Mythos](../../examples/mythos-5.1-restricted.json) |
 | `foundry` | `MAI-Thinking-1` | `FOUNDRY_API_KEY` | [Foundry MAI](../../examples/foundry-mai-thinking-1.json) |
@@ -42,6 +43,43 @@ it uses `https://api.moonshot.ai/v1`. MiniMax uses `https://api.minimax.io/v1`,
 Mistral uses `https://api.mistral.ai/v1`, and Cohere uses
 `https://api.cohere.com/v2`. Each route authenticates with its own environment
 variable. Provider credentials and output caps never come from discovery.
+
+## Meta Muse
+
+`provider: "meta"` calls the Meta Model API at the fixed route
+`https://api.meta.ai/v1` (Chat Completions, streamed), with the key from
+`MODEL_API_KEY`; keys start with `LLM_`. The output cap is sent as
+`max_completion_tokens`. This route is covered by mocked protocol fixtures
+only; no live request has been made against it.
+
+- Priced IDs: `muse-wonder-1.0`, `muse-spark-1.3`, `muse-spark-1.2`,
+  `muse-spark-1.1` and `muse-ember-1.0`, at Meta's standard rates (see
+  [current snapshots](current-snapshots.md)). Muse Ember's rates apply to the
+  whole request once input passes 200,000 tokens. Cache reads are priced; cache
+  writes are unknown. The price applies only on `https://api.meta.ai/v1`.
+- The Contributor IDs (`muse-spark-1.3-contributor`,
+  `muse-spark-1.2-contributor`) are not priced and report an unknown price.
+- Preflight refuses, before any spend, `stop`, `n` above 1, `logprobs`, the
+  presence and frequency penalties, `reasoning_effort: none`, hosted
+  `web_search` and image input (text only). Meta answers the first
+  five with an error or does not support them.
+- The `json` and `structured` presets set no `response_format` for `meta`, so
+  a built-in test such as `strict-json-extraction` runs on Muse without JSON
+  mode. For your own prompts, set
+  `request.provider_options.meta.response_format`; that setting does not reach a
+  built-in test with its own `provider_options`.
+- Meta publishes no deprecation dates, so no retirement rows are bundled.
+- `catalog init` includes a Meta source that lists models matching `^muse-`
+  from `GET /v1/models`.
+- A Muse model reached through OpenRouter or `openai_compatible` is not priced
+  from this snapshot, and the Meta request checks above do not apply to it.
+
+**OpenRouter.** [Muse Spark 1.3 on OpenRouter](../../examples/meta-muse-spark-1.3-openrouter.json)
+uses `openrouter:meta/muse-spark-1.3`. The price comes from the live OpenRouter
+catalog and is reported as `openrouter routed`; offline it is unknown, so
+`--pricing-check` exits 1 until the catalog is refreshed or you supply your own
+rates. The example sets no cost ceiling and does not require current pricing,
+so its dry run stays available offline.
 
 ## Microsoft Foundry
 
@@ -130,41 +168,6 @@ and no model listing, so the model ID is entered explicitly.
 - `init --template provider --provider bedrock` and `init --interactive` refuse,
   because a starter cannot know your Region; copy the example and set
   `base_url`. `catalog init --providers bedrock` refuses as for `foundry`.
-
-## Meta Muse
-
-Meta has no `provider` entry here: the Muse models (`muse-spark-1.3`,
-`muse-wonder-1.0`, `muse-ember-1.0`) have no bundled price or retirement row, and
-Meta lists no deprecation dates. Two existing routes reach them.
-
-**OpenRouter.** [Muse Spark 1.3 on OpenRouter](../../examples/meta-muse-spark-1.3-openrouter.json)
-uses `openrouter:meta/muse-spark-1.3`. The price comes from the live OpenRouter
-catalog and is reported as `openrouter routed`; offline it is unknown, so
-`--pricing-check` exits 1 until the catalog is refreshed or you supply your own
-rates. The example sets no cost ceiling and does not require current pricing,
-so its dry run stays available offline. An OpenRouter route never takes a
-native price.
-
-**Meta Model API.** Use `openai_compatible` with Meta's base URL and a Bearer
-key held in an environment variable you name:
-
-```json
-{
-  "provider": "openai_compatible",
-  "model": "muse-spark-1.3",
-  "base_url": "https://api.meta.ai/v1",
-  "api_key_env": "MODEL_API_KEY"
-}
-```
-
-As written the price is unknown, so `--pricing-check` exits 1 and a cost cap
-refuses the dry run. To price it, add `input_cost_per_million` and
-`output_cost_per_million` with the rates from Meta's pricing page and a
-`pricing_metadata` block with its `source_url` and a reviewed `as_of` date. Do
-not use `0` as a placeholder: it counts as a known free price. This recipe is
-not live-smoked, so supply your own rates and check a first call yourself. Meta's Chat Completions route rejects
-some fields (for example `stop`, `n` above 1 and `reasoning_effort: none`), and
-llm-preflight does not refuse them before the request.
 
 ## Amazon Ergo
 
@@ -287,7 +290,7 @@ to the routed host. See [current snapshots](current-snapshots.md).
 
 ## Discovery and other entry points
 
-`catalog init` includes Kimi, MiniMax, Mistral and Cohere metadata sources.
+`catalog init` includes Kimi, MiniMax, Mistral, Meta and Cohere metadata sources.
 Their metadata is a candidate for review, not a successful probe or approval.
 Cohere discovery filters Chat models and follows bounded pagination. Z.ai uses
 configured native models; no metadata discovery endpoint is integrated.
@@ -313,6 +316,7 @@ Provider specifications and prices: [Terra](https://developers.openai.com/api/do
 [Kimi](https://platform.kimi.ai/docs/api/chat),
 [MiniMax](https://platform.minimax.io/docs/api-reference/text-chat-openai),
 [Mistral](https://docs.mistral.ai/models/mistral-large-4-0),
+[Meta](https://dev.meta.ai/docs/pricing-rate-limits),
 [Cohere](https://docs.cohere.com/docs/command-a-plus),
 [GLM Flash](https://docs.z.ai/guides/vlm/glm-5.3-flash),
 [Fable/Mythos](https://platform.claude.com/docs/en/models/fable-5-1/overview),

@@ -59,6 +59,11 @@ PROVIDER_DEFAULTS = {
         "base_url": "https://api.mistral.ai/v1",
         "api_key_env": "MISTRAL_API_KEY",
     },
+    "meta": {
+        "base_url": "https://api.meta.ai/v1",
+        "api_key_env": "MODEL_API_KEY",  # pragma: allowlist secret
+        "max_tokens_parameter": "max_completion_tokens",
+    },
     "cohere": {
         "base_url": "https://api.cohere.com/v2",
         "api_key_env": "COHERE_API_KEY",

@@ -445,6 +445,36 @@
       "reason": "Gemini 4 generation, listed on the official models page 2026-11-19"
     },
     {
+      "provider": "meta",
+      "model": "muse-ember-1.0",
+      "tier": 2,
+      "reason": "generally available Muse model, newest Ember"
+    },
+    {
+      "provider": "meta",
+      "model": "muse-spark-1.1",
+      "tier": 2,
+      "reason": "older Muse Spark generation, still listed"
+    },
+    {
+      "provider": "meta",
+      "model": "muse-spark-1.2",
+      "tier": 2,
+      "reason": "older Muse Spark generation, still listed"
+    },
+    {
+      "provider": "meta",
+      "model": "muse-spark-1.3",
+      "tier": 1,
+      "reason": "newest Meta flagship, recommended for new work"
+    },
+    {
+      "provider": "meta",
+      "model": "muse-wonder-1.0",
+      "tier": 3,
+      "reason": "preview model"
+    },
+    {
       "provider": "minimax",
       "model": "minimax-m2.5",
       "tier": 3,

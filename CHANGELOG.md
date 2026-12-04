@@ -4,6 +4,10 @@ All notable changes to this project are documented here.
 
 ## Unreleased
 
+### Added
+
+- New native `meta` provider for the Meta Model API: `provider: "meta"` runs Muse text models over Chat Completions at `https://api.meta.ai/v1`, with the key read from `MODEL_API_KEY`. It works in `--contract-check`, `--pricing-check`, `--dry-run`, `--doctor`, live runs, the MCP validation tools and `--interactive`. Preflight refuses, before any spend, `stop`, `n` above 1, `logprobs`, the presence and frequency penalties, `reasoning_effort: none`, hosted `web_search` and image input. Bundled official prices (read on 2026-12-02) cover `muse-wonder-1.0`, `muse-spark-1.3`, `muse-spark-1.2`, `muse-spark-1.1` and `muse-ember-1.0`; Ember's higher rate applies to the whole request above 200,000 input tokens, cache reads are priced, cache writes stay unknown, and a price applies only on `api.meta.ai`. The Contributor IDs have no price and report an unknown price. `catalog init` gains a `meta` source (`^muse-`), `--audit-source` recognises `muse-` and `meta/` model IDs, and Meta API keys of the form `LLM_<number>_<secret>` are masked in output. Covered by mocked fixtures only; no live request has been made. See [native provider checks](docs/guides/native-providers.md) and [current snapshots](docs/guides/current-snapshots.md).
+
 ### Changed
 
 - Measured `MiniMax-M4` on 2026-12-04 (eight cases, same cases as 2026-10-29): 8/8 valid, $0.001136, mean latency 1.061s. The README table, [comparison guide](docs/guides/observed-model-comparison.md#2026-12-04-minimax-m4) and results image now show 31 models; 241 of 248 checks passed and 28 models passed all eight. A one-request [MiniMax M4 example](examples/minimax-m4.json) is in the [native providers](docs/guides/native-providers.md) route table.

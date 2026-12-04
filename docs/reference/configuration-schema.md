@@ -83,7 +83,7 @@ models also accept `response`, `latency_seconds`, and `ttft_seconds` for
 deterministic local fixtures.
 
 Supported provider names are `openai`, `anthropic`, `gemini`, `xai`,
-`openrouter`, `deepseek`, `qwen`, `zai`, `moonshot`, `minimax`, `mistral`, `cohere`,
+`openrouter`, `deepseek`, `qwen`, `zai`, `moonshot`, `minimax`, `mistral`, `meta`, `cohere`,
 `foundry`, `bedrock`, `typesafe`, `openai_compatible`, and `mock`.
 Native `zai`, `foundry` and `bedrock` text runs are supported; their catalogues
 are not implemented, so they cannot be `discovery` providers.

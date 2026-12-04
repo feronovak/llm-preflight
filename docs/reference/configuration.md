@@ -28,6 +28,7 @@ with the exact reviewed ID your application uses:
 | `moonshot` | `MOONSHOT_API_KEY` |
 | `minimax` | `MINIMAX_API_KEY` |
 | `mistral` | `MISTRAL_API_KEY` |
+| `meta` | `MODEL_API_KEY` |
 | `cohere` | `COHERE_API_KEY` |
 | `foundry` | `FOUNDRY_API_KEY` |
 | `bedrock` | `AWS_BEARER_TOKEN_BEDROCK` |
@@ -239,6 +240,7 @@ acceptance boundary aligned with the application that consumes its response.
 | OpenAI / Codex models | Requests `json_object` response format. | Keep raw JSON validation unless the deployed parser deliberately accepts fenced JSON. |
 | Claude | Uses the prompt and validator; no Anthropic-specific JSON field is forced. | Use `json_schema` plus a clear JSON-only instruction. Set `allow_fenced_json` only when the deployed parser accepts one fenced block. |
 | Gemini | Requests `application/json` MIME output and suppresses returned thoughts. | Keep the schema strict and inspect failed responses for safety or format changes. |
+| Meta (`meta`) | The `json` and `structured` presets set no `response_format`. | Rely on the prompt and validator; see [Meta Muse](../guides/native-providers.md#meta-muse). |
 
 For a low-cost, production-shaped functional check, select the recommended
 suite with `--tests agent-smoke --smoke`. It covers strict JSON extraction,

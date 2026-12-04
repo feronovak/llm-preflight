@@ -9,6 +9,7 @@ import pytest
 from llm_preflight.catalog import discover_models
 from llm_preflight.cli import main
 from llm_preflight.client import create_client, validate_native_request_options
+from llm_preflight.features import replay_config
 from llm_preflight.pricing import (
     PUBLIC_PRICING,
     PUBLIC_PRICING_SOURCES,
@@ -303,3 +304,90 @@ def test_init_interactive_writes_a_meta_starter(tmp_path, monkeypatch):
             "api_key_env": "MODEL_API_KEY",  # pragma: allowlist secret
         }
     ]
+
+
+META_ROUTE = "https://api.meta.ai/v1"
+MASKED_META_ROUTE = "https://api.meta.ai/[REDACTED]"
+
+
+def saved_result(tmp_path, source_routes, provider="openai_compatible"):
+    """A result file holding a masked `api.meta.ai` route, and its source config."""
+    entry = {"provider": provider, "model": "muse-spark-1.3"}
+    source = tmp_path / "benchmark.json"
+    source.write_text(
+        json.dumps(
+            {
+                "prompt": "hi",
+                "models": [{**entry, "base_url": route} for route in source_routes],
+            }
+        )
+    )
+    row = {**entry, "base_url": MASKED_META_ROUTE}
+    result = {
+        "source_config": {"prompt": "hi", "models": [row]},
+        "source_config_path": str(source),
+        "models": [{**row, "summary": {"failed": 0}}],
+        "settings": {},
+    }
+    path = tmp_path / "run.json"
+    path.write_text(json.dumps(result))
+    return path
+
+
+def replayed_route(monkeypatch, path):
+    seen = []
+
+    def stop(config, **kwargs):
+        seen.append(config)
+        raise SystemExit(0)
+
+    monkeypatch.setattr("llm_preflight.cli.run_benchmark", stop)
+    monkeypatch.setattr(
+        sys, "argv", ["llm-preflight", "--replay", str(path), "--no-env-file"]
+    )
+    with pytest.raises(SystemExit) as exc:
+        main()
+    assert exc.value.code == 0
+    return seen[0]["models"][0]["base_url"]
+
+
+def test_replay_restores_a_meta_route_saved_masked(tmp_path, monkeypatch):
+    path = saved_result(tmp_path, [META_ROUTE])
+    assert replayed_route(monkeypatch, path) == META_ROUTE
+
+
+def test_models_approve_restores_a_meta_route_saved_masked(tmp_path, monkeypatch):
+    path = saved_result(tmp_path, [META_ROUTE])
+    approved = tmp_path / "approved.json"
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "llm-preflight",
+            "models",
+            "approve",
+            "openai_compatible:muse-spark-1.3",
+            "--from",
+            str(path),
+            "--approved",
+            str(approved),
+        ],
+    )
+    main()
+    assert json.loads(approved.read_text())["models"][0]["base_url"] == META_ROUTE
+
+
+def test_replay_refuses_a_masked_meta_route_that_two_routes_match(tmp_path):
+    path = saved_result(tmp_path, [META_ROUTE, "https://api.meta.ai/other"])
+    result = json.loads(path.read_text())
+    source = json.loads((tmp_path / "benchmark.json").read_text())
+    with pytest.raises(ValueError, match="several routes in the source config"):
+        replay_config(result, source)
+
+
+def test_replay_of_a_native_meta_override_ignores_the_default_route(tmp_path):
+    path = saved_result(tmp_path, ["https://api.meta.ai/other"], provider="meta")
+    result = json.loads(path.read_text())
+    source = json.loads((tmp_path / "benchmark.json").read_text())
+    config = replay_config(result, source)
+    assert config["models"][0]["base_url"] == "https://api.meta.ai/other"

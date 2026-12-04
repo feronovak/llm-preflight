@@ -79,6 +79,11 @@ def mask_base_url(value: Any) -> Any:
         return REDACTED
     if value.rstrip("/") in _PUBLIC_BASE_URLS:
         return value
+    return mask_unlisted_base_url(value)
+
+
+def mask_unlisted_base_url(value: str) -> str:
+    """`mask_base_url` for a route that is not an exact public provider route."""
     try:
         parts = urlsplit(value)
     except ValueError:

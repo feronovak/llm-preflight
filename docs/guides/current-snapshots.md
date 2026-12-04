@@ -18,7 +18,7 @@ no prices on 2026-12-01, so their rates could not be re-read. The
 the three `grok-4.20-0309` rows, `grok-4.5`, `grok-4.6` and `grok-4.7`) were
 reviewed on 2026-11-27 and become stale on 2026-12-28. The `glm-5.4` row, the eight `mistral-small` and `ministral` rows and the
 `glm-5.3`, `glm-5.3-flash` and `glm-5.3-flashx`, four `deepseek` and two `minimax`
-rows were reviewed on 2026-12-02 and become stale on 2027-01-02. The `gpt-6-cyber` row was reviewed on 2026-12-03 and becomes stale on 2027-01-03: the official model page now lists the long-context cache-write rate. Every other price row
+rows were reviewed on 2026-12-02 and become stale on 2027-01-02. The `MiniMax-M4` row was reviewed on 2026-12-04 and becomes stale on 2027-01-04. The `gpt-6-cyber` row was reviewed on 2026-12-03 and becomes stale on 2027-01-03: the official model page now lists the long-context cache-write rate. Every other price row
 was reviewed on 2026-11-21 and becomes stale on 2026-12-22. Explicit owner overrides
 retain their own evidence and review dates.
 
@@ -148,6 +148,7 @@ Responses API, so a run needs `adapter: openai_responses`.
 | `moonshot` | `kimi-k3.1-pro-highspeed` | 4.00 | 20.00 | 2026-11-18 |
 | `minimax` | `MiniMax-M3.1-Flash` | 0.15 | 0.60 | 2026-12-02 |
 | `minimax` | `MiniMax-M3` | 0.30 | 1.20 | 2026-12-02 |
+| `minimax` | `MiniMax-M4` | 0.80 | 3.10 | 2026-12-04 |
 | `mistral` | `mistral-large-4` | 0.70 | 2.10 | 2026-11-21 |
 | `mistral` | `mistral-large-4-0` | 0.70 | 2.10 | 2026-11-21 |
 | `mistral` | `mistral-small-4-0-26-03` | 0.15 | 0.60 | 2026-12-02 |

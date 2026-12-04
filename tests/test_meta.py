@@ -276,3 +276,23 @@ def test_redaction_masks_llm_prefixed_key():
     key = "LLM_12_" + "a1B2c3D4" * 3
     assert redact_secrets(f"bad key {key} rejected") == "bad key [REDACTED] rejected"
     assert re.search("LLM_", redact_secrets("LLM_ is a prefix")) is not None
+
+
+def test_init_interactive_writes_a_meta_starter(tmp_path, monkeypatch):
+    path = tmp_path / "meta.json"
+    answers = iter([str(path), "meta", "muse-spark-1.3", "MODEL_API_KEY", ""])
+    monkeypatch.setattr("builtins.input", lambda _prompt: next(answers))
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["llm-preflight", "init", "--template", "provider", "--interactive"],
+    )
+    main()
+    assert json.loads(path.read_text())["models"] == [
+        {
+            "name": "meta-muse-spark-1.3",
+            "provider": "meta",
+            "model": "muse-spark-1.3",
+            "api_key_env": "MODEL_API_KEY",
+        }
+    ]

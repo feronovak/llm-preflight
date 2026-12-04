@@ -1,6 +1,6 @@
 # CLI reference
 
-**Last reviewed:** 2026-11-10 · **As of:** v2.24.0
+**Last reviewed:** 2026-12-03 · **As of:** v2.27.5
 
 From **2.22.2**, the terminal/Markdown summary labels mocks, excludes them from provider
 rankings, withholds cost/value recommendations when evidence warnings block
@@ -17,6 +17,13 @@ inputs; see their `--help`.
 `llm-preflight` is the primary command. From a source checkout, use
 `python3 -m llm_preflight`. Use `--help` for the installed command surface and
 `--version` to print the installed release.
+
+`llm-preflight --help` lists the subcommands, and each subcommand answers `--help`
+with its own usage, including `models`, `models approve`, `catalog refresh` and
+`mcp`. A usage or config error prints one `error:` line and a
+`run <command> --help for usage` line to stderr, not the full usage block, and exits
+2. The argument errors of `mcp` keep the MCP server's own full usage and print no hint. A bare `--change-plan` takes the next word as its `REF`, so a config path after
+it is read as the `REF`; put the config first or write `--change-plan=REF`.
 
 Render a saved result without running a benchmark:
 
@@ -45,7 +52,7 @@ claim savings. Strict pricing freshness checks every source description.
 | `verify RECORD [--max-age-days DAYS] [--json]` | 30 days | Report a record's integrity and freshness separately, with this verifier's retirement-snapshot date. Exit 0 intact and fresh, 1 integrity broken, 3 intact but stale or superseded. Signatures are not checked here; use `gh attestation verify`. |
 | `gate [CONFIG] --records PATH... [--repository OWNER/NAME] [--env NAME] [--smoke] [--prompt NAME \| --tests LIST \| --migration-check] [--max-age-days DAYS] [--json]` | `benchmark.json`, `GITHUB_REPOSITORY`, a default run, 30 days | Decide offline whether a fresh, passing GitHub Actions record from this repository ran the same selection flags, as many times per prompt as the config asks, and matches the current contract, routes and prompts under them. Exit 0 pass, 1 blocked, 3 cannot decide, including when no repository is known or `--repository` contradicts `GITHUB_REPOSITORY`. It never fetches artifacts, loads credentials, reads the files a record names or contacts a provider. |
 | `--output-dir PATH` | `results` | Directory for saved result artifacts. |
-| `--no-save` | off | Do not create result artifacts. |
+| `--no-save` | off | Do not create result artifacts. It creates no run lock in the result directory, but still exits 2 while another run holds one. |
 | `--json` | off | Print the full result, plan, doctor report, or diff as JSON. |
 | `--env NAME` | — | Apply a named configuration overlay. |
 | `--smoke` | off | Set one repetition, no warmups, and concurrency one. It still makes paid requests; use `--dry-run` first. |
@@ -57,15 +64,15 @@ claim savings. Strict pricing freshness checks every source description.
 | `--doctor` | off | Validate configuration, keys, model resolution, redacted credential provenance, and selected-model pricing coverage; no generation. It does not by itself block a benchmark. Reports each approved model's retirement status: a retired model is a failed check (exit 1 even without `--ci`); retiring, stale or an `alias_unmapped` model is a warning. An owner price the bundled snapshot replaces (for example a cached-only rate) is also a warning. |
 | `--pricing-check` | off | Report selected direct models and OpenRouter routes with priced, undated, stale, or unknown pricing plus remediation; no generation. Its `pricing_coverage.ok` is false for stale or unknown prices; `pricing_coverage.enforcement_ok` is the exit/gate verdict and additionally fails undated pricing with `require_current_pricing: true`. |
 | `pricing-refresh CONFIG [--write] [--offline] [--provider openrouter] [--max-age-days DAYS] [--json]` | off | Propose or atomically write refreshed OpenRouter catalog prices and return full selected-model coverage; no generation. `--provider` names the catalog to read; `openrouter` is the only choice and the default. |
-| `--baseline PATH` | — | Compare a completed run with a saved result. With `--json`, embeds `baseline_diff` in one JSON document. Results with different output-contract evidence are incompatible; legacy artifacts without provenance are labelled `unknown`. |
+| `--baseline PATH` | — | Compare a completed run with a saved result. With `--json`, embeds `baseline_diff` in one JSON document. Results with different output-contract evidence are incompatible; legacy artifacts without provenance are labelled `unknown`. The file is read and checked before any request or file write; a missing, unreadable or non-result file exits 2. |
 | `--ci` | off | Return exit code 1 if a requested baseline/diff regression fails. With `--audit-source`, `--doctor` or `--dry-run`: 1 for a retired model, 3 retiring or stale, or an alias that could not be mapped (`alias_unmapped`); `--audit-source` also exits 3 when it read no file. The `--audit-source --ci` line for exit 0 says no referenced model has a retirement finding in the snapshot, and counts the model IDs that have no snapshot row and are not verified. |
-| `--matrix` | off | Print model-by-test quality matrix instead of the normal report. |
+| `--matrix` | off | Print model-by-test quality matrix instead of the normal report. A run without test profiles shows one `prompt` column. |
 | `--quick TEXT` | — | Run one ad hoc prompt; requires `--models`. |
 | `--init [PATH]` | `benchmark.json` | Create a no-key mock config without overwriting a file. |
 | `init [PATH] [--force]` | `benchmark.json` | Create a mock config, or use `--template provider` with explicit `--provider`, `--model`, `--api-key-env` (the name of the key environment variable, never its value), and optional config-relative `--env-file` reference. `init` refuses to overwrite an existing file unless you pass `--force`; `--force` still refuses a symbolic link. `--write-env-example` (provider template only) also writes `.env.example` next to the config with that variable name and no value, and refuses to replace an existing `.env.example`. `--provider foundry` is refused with a hint to copy `examples/foundry-mai-thinking-1.json`, because every Foundry resource has its own `base_url`. `--provider bedrock` is refused with a hint to copy `examples/bedrock-amazon-ergo-1.0.json`, because every Bedrock Region has its own `base_url`. Add `--interactive` to collect the config path, provider, model, key-variable name, and optional env reference without prompting for a secret. `--agent-instructions PATH` opt-in writes only the marker-delimited managed block in that file. `--check` requires that flag and exits nonzero when the block is missing or drifted; it writes nothing. |
-| `--models LIST` | — | Comma-separated `provider:model` list for `--quick`. An unprefixed ID is accepted only for recognizable OpenAI IDs. |
-| `--diff BASELINE CURRENT` | — | Compare two saved JSON result files; no benchmark run. |
-| `--replay PATH` | — | Re-run the saved source configuration in a result artifact. A route the result masks is restored from the config at its `source_config_path` as that file is now, not as it ran; without that config the command exits 2. The replay keeps each model's `adapter`, `response`, `latency_seconds` and `ttft_seconds` from the result's `source_config` (matched by provider and model, narrowed by `name` when several share them, then by `name` alone; none or several matches add nothing), and takes `headers` only from the config at `source_config_path`, never the redacted record: every entry in its `models`, `environments` or `aliases` with the same provider, model and route (base URL, a trailing `/` ignored) must carry the same non-empty headers, with the names the run recorded; otherwise, or without the file, a model replays without headers. With `--env`, the environment's models take their headers from the file the same way. |
+| `--models LIST` | — | Comma-separated `provider:model` list for `--quick`. An unprefixed ID is accepted only for recognizable OpenAI IDs; with `--dry-run`, an unsupported provider exits 2. |
+| `--diff BASELINE CURRENT` | — | Compare two saved JSON result files; no benchmark run. Either file missing, unreadable or not a saved result: exit 2, nothing compared. |
+| `--replay PATH` | — | Re-run the saved source configuration in a result artifact. A route the result masks is restored from the config at its `source_config_path` as that file is now, not as it ran; without that config the command exits 2. A file that is missing, unreadable or not a saved result also exits 2. The replay keeps each model's `adapter`, `response`, `latency_seconds` and `ttft_seconds` from the result's `source_config` (matched by provider and model, narrowed by `name` when several share them, then by `name` alone; none or several matches add nothing), and takes `headers` only from the config at `source_config_path`, never the redacted record: every entry in its `models`, `environments` or `aliases` with the same provider, model and route (base URL, a trailing `/` ignored) must carry the same non-empty headers, with the names the run recorded; otherwise, or without the file, a model replays without headers. With `--env`, the environment's models take their headers from the file the same way. |
 | `--changed-since PATH` | — | With discovery, run models absent from a prior catalog JSON. |
 | `--catalog` | off | Discover and print selected models; no generation. Each `base_url` prints as scheme and host[:port], as in `--dry-run --json`. |
 | `--tests LIST` | — | Comma-separated built-in/custom test selector; `agent-smoke` is the recommended five-check suite. |
@@ -73,7 +80,7 @@ claim savings. Strict pricing freshness checks every source description.
 | `--dry-run` | off | Safe preview: print resolved work, cost estimate, and `smoke_eligibility`; no generation. A model is eligible only with compatible catalogue type, adapter evidence, current pricing, and declared request/cost limits. Non-eligible models are listed with a reason and next step; eligibility gates `catalog prepare`, does not block a reviewed bounded run of text models, and a live run refuses the models it lists as refused. Lists retirement verdicts and next commands after eligibility. The plan carries `budget_limits` (`max_requests`, `max_estimated_cost_usd` and `violations`), and the text plan prints `Limits:` and `Limit breach:` lines. A non-interactive dry run that breaks a limit prints the plan, then fails with the message and exit code 2 the live run gives for the same config (a request cap below the possible requests, a cost cap the estimate exceeds or with unknown pricing, or a `require_current_pricing` coverage gap); it writes no approval receipt. The interactive preview only shows the lines. When an owner price is ignored because it lacks `input_cost_per_million` and `output_cost_per_million` together, `pricing_warnings` carries an `owner_price_ignored` entry and the text plan prints it. With `--json`, each `models[].base_url` (and `catalog_candidates[].base_url` for catalog watch) prints only scheme and host[:port]; a path, query, userinfo or `;` parameter prints as `/[REDACTED]`, and an exact public provider route stays. A token in a host name stays visible. A base URL that is not http(s) with a plain host (for example `https://host;tok=1`) prints as `[REDACTED]`. Masking does not change the approval receipt hash, which still covers the unmasked plan; a receipt still reports `mismatch` when the plan changes. |
 | `--approval-receipt PATH` | — | With `--dry-run`, write an expiring private local receipt bound to that exact plan. Requires a review note and timezone-qualified expiry; never authorizes paid work. |
 | `--replace-approval-receipt` | off | Replace a receipt that already exists at the `--approval-receipt` path; without it an existing receipt is never overwritten. Requires `--approval-receipt`. |
-| `--verify-approval-receipt PATH` | — | With `--dry-run`, verify a receipt’s plan hash and expiry. A valid receipt is recorded evidence, not authorization. |
+| `--verify-approval-receipt PATH` | — | With `--dry-run`, verify a receipt’s plan hash and expiry. A valid receipt is recorded evidence, not authorization. Text output ends with `Approval receipt: <state> (<reason>)`; exit 0 for `recorded`, 1 for `mismatch`, `expired` or `invalid`, 2 for an unreadable receipt file. |
 | `--no-env-file` | off | Do not load an env file. |
 | `--env-file PATH` | — | Load this selected env file instead of a config reference or adjacent default. |
 | `--stop-on MODE` | — | Stop after `api-error`, `test-fail`, or `any-fail`. |
@@ -95,7 +102,7 @@ claim savings. Strict pricing freshness checks every source description.
 ## Incompatible combinations and requirements
 
 - `--quick` requires `--models` and does not use a config file.
-- `--init` cannot be combined with `config`.
+- `--init` cannot be combined with `config` or `--audit-source`.
 - `init` is the preferred first-run command. `--init` remains a compatibility alias.
 - `--diff` runs alone; it compares its two positional JSON files.
 - `--profiles` and `--tests` cannot be combined.
@@ -131,7 +138,8 @@ config beside its source to preserve relative file references. See
 For a completed benchmark, exit code `0` means `decision.state` is `pass`;
 `1` means `fail`; and `3` means `inconclusive`. Read the result's
 `blocking_warnings` verbatim before proposing paid work or approval. Exit code
-`2` remains invalid input or operational setup failure, and `130` remains a
+`2` remains invalid input or operational setup failure, including a missing,
+unreadable or non-result file passed to `--baseline`, `--diff` or `--replay`, and `130` remains a
 cancelled operation. The decision is present in JSON artifacts and MCP
 `run_preflight` results; see [Agent decision contract](decision.md).
 
@@ -238,6 +246,9 @@ run` exits 0 unless `--ci` is set, then the same; both exit 2 on a usage error
 or an unreadable file. Reports (text, JSON, markdown) carry the changed field,
 its baseline and current value and the tolerance, plus the run-day
 `pricing_coverage` and `retirements` status as information, never as drift.
+Text and markdown reports show that status as readable lines, for example
+`run-day pricing: 1 priced, 0 undated, 0 stale, 0 unknown, 0 exempt` and `run-day retirements openai/gpt-4o: active`;
+`--format json` keeps the full objects.
 They hold no response or prompt text. Saved results follow `save_responses`.
 
 ## Standing approval for scheduled runs
@@ -275,7 +286,7 @@ temporary candidate plan, benchmark execution, and permanent approval separate.
 
 | Command | Purpose |
 |---|---|
-| `catalog init [DIRECTORY] [--providers LIST] [--replace]` | Create an ignored local workspace with `watch.json`, `approved.json`, `.env.production`, and `results/`. Without `--providers`, it asks once and Enter means all supported providers (`openai`, `anthropic`, `gemini`, `xai`, `openrouter`, `deepseek`, `qwen`, `typesafe`). For an existing workspace, it asks before rewriting only `watch.json`; `--replace` is the scripted equivalent and preserves approvals, keys, and results. |
+| `catalog init [DIRECTORY] [--providers LIST] [--replace]` | Create a private local workspace with `watch.json`, `approved.json`, `.env.production`, and `results/`. In a new directory, or one that holds only workspace files, a `.gitignore` containing `*` keeps the whole workspace out of git. In a directory that already holds other files (for example `catalog init .` in a project), the `.gitignore` names only the workspace files and your own files stay visible to git; an existing `.gitignore` is appended to, never replaced. The files are created mode 0600 and a new directory 0700; an existing key file is left as it is, and when a neighbouring `.env.production` exists the workspace key file links to it and keeps its mode. Without `--providers`, it asks once and Enter means all supported providers (`openai`, `anthropic`, `gemini`, `xai`, `openrouter`, `deepseek`, `qwen`, `typesafe`). For an existing workspace, it asks before rewriting only `watch.json`; `--replace` is the scripted equivalent and preserves approvals, keys, and results. |
 | `catalog refresh WATCH_CONFIG` | Fetch provider metadata, classify catalogue entries, update the local snapshot, and report per-model `smoke_eligibility`. It makes no generation requests unless `--test` is given (see below). Optional legacy watch flags such as `--json`, `--snapshot`, and `--env-file` remain available. With `--write-config PATH --against APPROVED` it writes a benchmark config for newly discovered models (`--replace` overwrites an existing one). `--all-unapproved` writes every smoke-eligible unapproved model, and `--select-candidates` asks you on stdin to choose a small text-generation candidate set first. Both apply only together with `--write-config` and are silently ignored without it. |
 | `catalog prepare WATCH_CONFIG --against APPROVED --output CANDIDATES` | Group unapproved `text-ready` candidates by provider, require an explicit model selection, then write a temporary benchmark plan containing only smoke-eligible rows. `text-candidate` models first use `catalog probe`; non-text, unpriced, unbounded, or unproven rows remain visible in refresh eligibility output. Use `--replace` only when deliberately rebuilding that plan. |
 | `catalog probe WATCH_CONFIG [--models LIST] [--ledger PATH] [--no-env-file | --env-file PATH]` | Review `text-candidate` models, then make one explicitly confirmed, provider-native minimal request per selection. It uses the same explicit environment-file controls as benchmark runs. Results are saved locally in `.llm-preflight/capabilities.json` next to the watch config, or at `--ledger PATH`; response text and keys are never stored. |

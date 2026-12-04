@@ -9,11 +9,11 @@ import shlex
 import sys
 import tempfile
 from collections import Counter
-from collections.abc import Callable
-from contextlib import nullcontext, redirect_stdout
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager, nullcontext, redirect_stdout
 from datetime import date, datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, NoReturn
 
 from . import __version__, canary, contract_draft, retirement_pr
 from .approval import (
@@ -73,6 +73,7 @@ from .features import (
     estimate_budget,
     filter_changed_models,
     load_json,
+    load_saved_result,
     load_source_config,
     matrix_report,
     replay_config,
@@ -358,6 +359,44 @@ def _models_from_cli(value: str) -> list[dict[str, Any]]:
     if not models:
         raise ValueError("--models must name at least one model")
     return models
+
+
+@contextmanager
+def _check_result_dir_lock(output_dir: Path) -> Iterator[None]:
+    """Refuse a held run lock without creating any file (a --no-save run)."""
+    import fcntl
+
+    try:
+        descriptor = os.open(output_dir / ".llm-preflight.run.lock", os.O_WRONLY)
+    except OSError:
+        yield  # no lock file, so no other run holds this directory
+        return
+    try:
+        try:
+            fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            raise ValueError(
+                f"a benchmark is already running for {output_dir}; wait for it to finish"
+            ) from exc
+        yield
+    finally:
+        os.close(descriptor)
+
+
+def _result_dir_lock(output_dir: Path, *, enabled: bool) -> Any:
+    """Lock the result directory; a --no-save run only checks it, creating nothing."""
+    if enabled:
+        return benchmark_run_lock(output_dir)
+    return _check_result_dir_lock(output_dir)
+
+
+def _check_quick_providers(models: list[dict[str, Any]]) -> None:
+    known = sorted({*PROVIDER_DEFAULTS, "openai_compatible"})
+    for model in models:
+        if model["provider"] not in known:
+            raise ValueError(
+                f"unsupported provider {model['provider']!r}; choose {', '.join(known)}"
+            )
 
 
 _RETIREMENT_EXIT = {"fail": 1, "inconclusive": 3}
@@ -1095,6 +1134,13 @@ SMOKE_REQUEST: dict[str, Any] = {
 }
 
 
+def _starter_request(provider: str) -> dict[str, Any]:
+    request = dict(SMOKE_REQUEST)
+    if provider != "mistral":
+        request.pop("provider_options")
+    return request
+
+
 def _provider_starter_config(
     provider: str, model: str, api_key_env: str, env_file: str | None = None
 ) -> dict[str, Any]:
@@ -1132,7 +1178,7 @@ def _provider_starter_config(
         "max_requests": 3,
         "max_estimated_cost_usd": 0.05,
         "save_responses": "failures",
-        "request": dict(SMOKE_REQUEST),
+        "request": _starter_request(provider),
     }
     if env_file is not None:
         config["env_file"] = env_file
@@ -1186,7 +1232,7 @@ def _write_env_example(path: Path, api_key_env: str) -> None:
 
 
 def _init_main(argv: list[str]) -> None:
-    parser = argparse.ArgumentParser(prog=f"{_display_command()} init")
+    parser = _Parser(prog=f"{_display_command()} init")
     parser.add_argument("path", nargs="?", type=Path, default=Path("benchmark.json"))
     parser.add_argument("--template", choices=("mock", "provider"), default="mock")
     parser.add_argument("--provider")
@@ -1304,7 +1350,7 @@ def _init_main(argv: list[str]) -> None:
 
 
 def _pricing_refresh_main(argv: list[str]) -> None:
-    parser = argparse.ArgumentParser(prog=f"{_display_command()} pricing-refresh")
+    parser = _Parser(prog=f"{_display_command()} pricing-refresh")
     parser.add_argument("config", type=Path)
     parser.add_argument("--write", action="store_true")
     parser.add_argument("--json", action="store_true")
@@ -1378,6 +1424,16 @@ def _display_command() -> str:
     if Path(sys.argv[0]).name in {"cli.py", "__main__.py"}:
         return "python3 -m llm_preflight"
     return "llm-preflight"
+
+
+class _Parser(argparse.ArgumentParser):
+    """Report a usage error as one line plus a pointer to `--help`."""
+
+    def error(self, message: str) -> NoReturn:
+        self.exit(
+            2,
+            f"{self.prog}: error: {message}\nrun {self.prog} --help for usage\n",
+        )
 
 
 def _result_exit_code(result: dict[str, object]) -> int:
@@ -1677,6 +1733,57 @@ def _missing_discovery_keys(config: dict[str, Any]) -> list[str]:
     return missing
 
 
+def _write_private_file(path: Path, content: str) -> None:
+    """Write ``content`` to ``path`` readable by the owner only."""
+    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+        os.fchmod(handle.fileno(), 0o600)
+        handle.write(content)
+
+
+_CATALOG_WORKSPACE_ENTRIES = (
+    "watch.json",
+    "approved.json",
+    ".env.production",
+    "results",
+    "candidates.json",
+    ".llm-preflight",
+)
+
+
+def _ignore_catalog_workspace(directory: Path) -> None:
+    """Keep a catalog workspace out of git without hiding the user's own files.
+
+    A directory that is new, or holds only workspace files, ignores everything.
+    Any other directory gets a ``.gitignore`` naming only the workspace files.
+    """
+    gitignore = directory / ".gitignore"
+    others = (
+        {entry.name for entry in directory.iterdir()}
+        - set(_CATALOG_WORKSPACE_ENTRIES)
+        - {".gitignore"}
+        if directory.is_dir()
+        else set()
+    )
+    if not others:
+        if not gitignore.exists():
+            directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+            _write_private_file(gitignore, "*\n")
+        return
+    existing = gitignore.read_text(encoding="utf-8") if gitignore.exists() else ""
+    present = {line.strip() for line in existing.splitlines()}
+    missing = [
+        f"/{name}"
+        for name in _CATALOG_WORKSPACE_ENTRIES
+        if f"/{name}" not in present and f"/{name}/" not in present
+    ]
+    if missing:
+        separator = "" if not existing or existing.endswith("\n") else "\n"
+        gitignore.write_text(
+            existing + separator + "\n".join(missing) + "\n", encoding="utf-8"
+        )
+
+
 def _create_catalog_env_file(env_path: Path) -> None:
     """Reuse a project-level env file instead of copying credentials."""
     shared_env = env_path.parent.parent / ".env.production"
@@ -1685,13 +1792,11 @@ def _create_catalog_env_file(env_path: Path) -> None:
     if shared_env.is_file():
         env_path.symlink_to(os.path.relpath(shared_env, env_path.parent))
         return
-    env_path.write_text(_ENV_TEMPLATE, encoding="utf-8")
+    _write_private_file(env_path, _ENV_TEMPLATE)
 
 
-def _watch_new_main(argv: list[str]) -> None:
-    parser = argparse.ArgumentParser(
-        description="Watch provider catalogs for new models"
-    )
+def _watch_new_main(argv: list[str], prog: str | None = None) -> None:
+    parser = _Parser(prog=prog, description="Watch provider catalogs for new models")
     parser.add_argument("config", type=Path, help="watch benchmark JSON configuration")
     parser.add_argument("--snapshot", type=Path, help="local catalog snapshot path")
     parser.add_argument(
@@ -1873,7 +1978,7 @@ def _watch_new_main(argv: list[str]) -> None:
         config, args.tests, smoke = selection
         config["_source_config_path"] = str(args.config.resolve())
         config["_config_dir"] = str(args.config.resolve().parent)
-        if smoke:
+        if smoke or args.smoke:
             args.smoke = True
             config = apply_smoke_mode(config)
             config.setdefault("save_responses", "failures")
@@ -1908,23 +2013,22 @@ def _watch_new_main(argv: list[str]) -> None:
             print("No new catalog candidates to test.", file=sys.stderr)
             return
         config = build_candidate_config(watch_config, approved_config, candidates)
-    if args.smoke:
+    if args.smoke and not args.interactive:  # the session applied it already
         config = apply_smoke_mode(config)
         config.setdefault("save_responses", "failures")
     if args.dry_run:
         plan = dry_run_plan(config, args.tests)
         plan["catalog_candidates"] = catalog_output(candidates)
-        print(
-            json.dumps(redact_secrets(dry_run_output(plan)), indent=2)
-            if args.json
-            else redact_secrets(_format_dry_run_plan(plan))
-        )
+        if args.json:
+            print(json.dumps(redact_secrets(dry_run_output(plan)), indent=2))
+        elif not args.interactive:  # an interactive session already printed the plan
+            print(redact_secrets(_format_dry_run_plan(plan)))
         if not args.interactive:
             _raise_limit_breach(plan)
         return
     if not args.interactive:
         check_budget(_budget_config(config, args.tests))
-    with benchmark_run_lock(args.output_dir):
+    with _result_dir_lock(args.output_dir, enabled=not args.no_save):
         result = redact_result(
             run_benchmark(
                 config,
@@ -1983,7 +2087,10 @@ def _watch_new_main(argv: list[str]) -> None:
 
 
 def _approve_model_main(argv: list[str]) -> None:
-    parser = argparse.ArgumentParser(description="Approve a tested model locally")
+    parser = _Parser(
+        prog=f"{_display_command()} models approve",
+        description="Approve a tested model locally",
+    )
     parser.add_argument("model", help="provider:model")
     parser.add_argument("--from", dest="result_path", required=True, type=Path)
     parser.add_argument(
@@ -2069,7 +2176,7 @@ def _catalog_main(argv: list[str]) -> None:
         return
     action, *rest = argv
     if action == "init":
-        parser = argparse.ArgumentParser(prog=f"{_display_command()} catalog init")
+        parser = _Parser(prog=f"{_display_command()} catalog init")
         parser.add_argument(
             "directory", nargs="?", type=Path, default=Path("benchmarks")
         )
@@ -2146,7 +2253,8 @@ def _catalog_main(argv: list[str]) -> None:
         unknown = sorted(set(names) - set(sources))
         if unknown:
             parser.error(f"unknown providers: {', '.join(unknown)}")
-        args.directory.mkdir(parents=True, exist_ok=True)
+        _ignore_catalog_workspace(args.directory)
+        args.directory.mkdir(mode=0o700, parents=True, exist_ok=True)
         watch = {
             "name": "model-catalog-watch",
             "prompt": "Reply with ok.",
@@ -2158,25 +2266,23 @@ def _catalog_main(argv: list[str]) -> None:
             "request": dict(SMOKE_REQUEST),
             "discovery": [sources[name] for name in names],
         }
-        watch_path.write_text(json.dumps(watch, indent=2) + "\n", encoding="utf-8")
+        _write_private_file(watch_path, json.dumps(watch, indent=2) + "\n")
         if not approved_path.exists():
-            approved_path.write_text(
-                '{"models": [], "approvals": []}\n', encoding="utf-8"
-            )
+            _write_private_file(approved_path, '{"models": [], "approvals": []}\n')
         env_path = args.directory / ".env.production"
         if not env_path.exists():
             _create_catalog_env_file(env_path)
-        (args.directory / "results").mkdir(exist_ok=True)
+        (args.directory / "results").mkdir(mode=0o700, exist_ok=True)
         print(
             f"{'Updated' if existing_workspace else 'Created'} catalog workspace in {args.directory}"
         )
         print(f"Next: {_display_command()} catalog refresh {watch_path}")
         return
     if action == "refresh":
-        _watch_new_main(rest)
+        _watch_new_main(rest, prog=f"{_display_command()} catalog refresh")
         return
     if action == "probe":
-        parser = argparse.ArgumentParser(prog=f"{_display_command()} catalog probe")
+        parser = _Parser(prog=f"{_display_command()} catalog probe")
         parser.add_argument("config", type=Path)
         parser.add_argument("--models", help="numbers, provider/family, or all")
         parser.add_argument("--ledger", type=Path)
@@ -2234,7 +2340,7 @@ def _catalog_main(argv: list[str]) -> None:
                 print(f"{model['provider']}:{model['model']} → {probe['outcome']}")
         return
     if action == "test":
-        parser = argparse.ArgumentParser(prog=f"{_display_command()} catalog test")
+        parser = _Parser(prog=f"{_display_command()} catalog test")
         parser.add_argument("config", type=Path)
         parser.add_argument("--approved", type=Path, required=True)
         parser.add_argument("--output", type=Path, required=True)
@@ -2256,7 +2362,7 @@ def _catalog_main(argv: list[str]) -> None:
         args.output.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
         print(f"Wrote approved-model benchmark config to {args.output}")
         return
-    parser = argparse.ArgumentParser(prog=f"{_display_command()} catalog {action}")
+    parser = _Parser(prog=f"{_display_command()} catalog {action}")
     parser.add_argument("config", type=Path)
     parser.add_argument("--against", type=Path, required=True)
     if action == "prepare":
@@ -2281,20 +2387,34 @@ def _catalog_main(argv: list[str]) -> None:
     parser.error("choose refresh or prepare")
 
 
+_MODELS_USAGE = (
+    "approve PROVIDER:MODEL --from RESULT [--approved PATH] [--note TEXT]\n"
+    "remove PROVIDER:MODEL [--approved PATH] [--note TEXT]"
+)
+
+
 def _models_main(argv: list[str]) -> None:
+    if argv and argv[0] in {"-h", "--help"}:
+        print(
+            f"usage: {_display_command()} models {{approve,remove}} ...\n\n{_MODELS_USAGE}"
+        )
+        return
     if argv and argv[0] == "approve":
         _approve_model_main(argv[1:])
         return
     if argv and argv[0] == "remove":
         _remove_model_main(argv[1:])
         return
-    raise ValueError(
+    _Parser(prog=f"{_display_command()} models").error(
         "models command requires: approve PROVIDER:MODEL --from RESULT, or remove PROVIDER:MODEL"
     )
 
 
 def _remove_model_main(argv: list[str]) -> None:
-    parser = argparse.ArgumentParser(description="Remove a permanent approved model")
+    parser = _Parser(
+        prog=f"{_display_command()} models remove",
+        description="Remove a permanent approved model",
+    )
     parser.add_argument("model", help="provider:model")
     parser.add_argument(
         "--approved", type=Path, default=Path("benchmark.approved.json")
@@ -2512,7 +2632,7 @@ def _migrate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
 
 
 def _migrate_main(argv: list[str]) -> None:
-    parser = argparse.ArgumentParser(
+    parser = _Parser(
         prog="llm-preflight migrate",
         description=(
             "Report which provider-named replacement applies to each retired "
@@ -2579,7 +2699,7 @@ def _migrate_main(argv: list[str]) -> None:
 
 
 def _draft_contract_main(argv: list[str]) -> None:
-    parser = argparse.ArgumentParser(
+    parser = _Parser(
         prog="llm-preflight draft-contract",
         description=(
             "Read the Python models or a JSON Schema file a project already has "
@@ -2648,7 +2768,7 @@ def _retirement_pr_args(
 
 
 def _retirement_pr_main(argv: list[str]) -> None:
-    parser = argparse.ArgumentParser(
+    parser = _Parser(
         prog="llm-preflight retirement-pr",
         description=(
             "Replace retiring literal model IDs in a repository with the "
@@ -2713,7 +2833,7 @@ def _retirement_pr_main(argv: list[str]) -> None:
 
 
 def _canary_main(argv: list[str]) -> None:
-    parser = argparse.ArgumentParser(
+    parser = _Parser(
         prog=f"{_display_command()} canary",
         description="Scheduled contract runs under a standing spend approval",
     )
@@ -2978,8 +3098,9 @@ def _canary_compare(args: argparse.Namespace) -> None:
 
 
 def _report_main(argv: list[str]) -> None:
-    parser = argparse.ArgumentParser(
-        description="Render a safe offline report from saved result JSON"
+    parser = _Parser(
+        prog=f"{_display_command()} report",
+        description="Render a safe offline report from saved result JSON",
     )
     parser.add_argument("result", type=Path, help="saved schema-version-1 result JSON")
     parser.add_argument(
@@ -3059,7 +3180,7 @@ def _max_age_days(value: str) -> int:
 
 
 def _attest_main(argv: list[str]) -> None:
-    parser = argparse.ArgumentParser(
+    parser = _Parser(
         prog=f"{_display_command()} attest",
         description=(
             "Write a portable in-toto record of a saved result; it proves the "
@@ -3171,7 +3292,7 @@ def _verify_exit_code(report: dict[str, Any]) -> int:
 
 
 def _verify_main(argv: list[str]) -> None:
-    parser = argparse.ArgumentParser(
+    parser = _Parser(
         prog=f"{_display_command()} verify",
         description=(
             "Report a preflight record's integrity and freshness separately; "
@@ -3223,7 +3344,7 @@ def _format_gate(report: dict[str, Any]) -> str:
 
 
 def _gate_main(argv: list[str]) -> None:
-    parser = argparse.ArgumentParser(
+    parser = _Parser(
         prog=f"{_display_command()} gate",
         description=(
             "Decide offline whether this tree has a fresh passing preflight: "
@@ -3308,6 +3429,23 @@ def _gate_main(argv: list[str]) -> None:
         raise SystemExit(exit_code)
 
 
+_SUBCOMMANDS_EPILOG = """subcommands (run `<subcommand> --help` for its options):
+  init            write a starter benchmark config
+  catalog         watch provider catalogs, prepare and test candidate plans
+  models          approve or remove permanent approved models
+  migrate         plan a model migration
+  report          render a saved result
+  attest          write a portable in-toto record of a saved result
+  verify          verify a saved result or attestation
+  gate            decide whether a change may ship
+  canary          approve, run and compare canary checks
+  draft-contract  draft a response contract from application code
+  retirement-pr   prepare a model-retirement pull request
+  pricing-refresh refresh catalog prices
+  mcp             run the local MCP server (--workspace DIR)
+"""
+
+
 def _may_exit_before_parsing(arg: str) -> bool:
     """An argument the benchmark parser may read as `--help`, `-h` or `--version`."""
     if arg == "-h":
@@ -3338,6 +3476,10 @@ def main() -> None:
 
         mcp.main(sys.argv[2:], prog=f"{_display_command()} mcp")
         return
+    if sys.argv[1:2] == ["mcp"] and {"-h", "--help"} & set(sys.argv[2:]):
+        from llm_preflight import mcp
+
+        mcp.main(["--help"], prog=f"{_display_command()} mcp")
     if len(sys.argv) > 1 and sys.argv[1] == "attest":
         try:
             _attest_main(sys.argv[2:])
@@ -3481,7 +3623,7 @@ def main() -> None:
         return
     if len(sys.argv) > 1 and sys.argv[1] == "watch-new":
         try:
-            _watch_new_main(sys.argv[2:])
+            _watch_new_main(sys.argv[2:], prog=f"{_display_command()} watch-new")
         except (KeyboardInterrupt, EOFError):
             print("Benchmark cancelled; no artifacts saved.", file=sys.stderr)
             raise SystemExit(130) from None
@@ -3505,11 +3647,13 @@ def main() -> None:
             )
             raise SystemExit(2) from None
         return
-    parser = argparse.ArgumentParser(
+    parser = _Parser(
         description=(
             "Local, cross-provider preflight for a model change: validate output, "
             "latency, usage, and estimated cost before production."
-        )
+        ),
+        epilog=_SUBCOMMANDS_EPILOG,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument(
         "--version", action="version", version=f"%(prog)s {__version__}"
@@ -3693,6 +3837,8 @@ def main() -> None:
         if args.all and not args.audit_source:
             parser.error("--all requires --audit-source")
         if args.init is not None:
+            if args.audit_source:
+                parser.error("--init cannot be combined with --audit-source")
             if args.config is not None:
                 parser.error("--init cannot be combined with a benchmark configuration")
             _write_starter_config(args.init)
@@ -3729,8 +3875,14 @@ def main() -> None:
             )
         if args.replace_approval_receipt and not args.approval_receipt:
             parser.error("--replace-approval-receipt requires --approval-receipt")
+        baseline_result = (
+            load_saved_result(args.baseline, "--baseline") if args.baseline else None
+        )
         if args.diff:
-            diff = compare_results(load_json(args.diff[0]), load_json(args.diff[1]))
+            diff = compare_results(
+                load_saved_result(args.diff[0], "--diff BASELINE"),
+                load_saved_result(args.diff[1], "--diff CURRENT"),
+            )
             print(json.dumps(diff, indent=2) if args.json else _format_diff(diff))
             if args.ci and not diff["ok"]:
                 raise SystemExit(1)
@@ -3752,15 +3904,18 @@ def main() -> None:
                 parser.error("--quick requires --models")
             if not args.interactive:
                 _load_quick_env_file(args)
+            quick_models = _models_from_cli(args.models)
+            if args.dry_run:
+                _check_quick_providers(quick_models)
             config = {
                 "name": "quick",
                 "prompt": args.quick,
-                "models": _models_from_cli(args.models),
+                "models": quick_models,
                 "repetitions": 1,
                 "warmups": 0,
             }
         elif args.replay:
-            replay_result = load_json(args.replay)
+            replay_result = load_saved_result(args.replay, "--replay", replay=True)
             source_config_path = replay_result.get("source_config_path")
             try:
                 validate_config_shape(replay_result.get("source_config", {}))
@@ -3784,6 +3939,12 @@ def main() -> None:
                 environment = _load_config_env_file(replay_env_path, args, config)
         else:
             if args.config is None:
+                if args.change_plan and Path(args.change_plan).is_file():
+                    parser.error(
+                        f"--change-plan takes an optional REF, so it read "
+                        f"{args.change_plan} as the REF; put the config first "
+                        "or write --change-plan=REF"
+                    )
                 parser.error(
                     "config is required unless --quick, --diff, or --replay is used"
                 )
@@ -3995,11 +4156,17 @@ def main() -> None:
                 json.dumps(redact_secrets(payload), indent=2)
                 if args.json
                 else redact_secrets(
-                    _format_dry_run_plan(plan)
+                    # the interactive session already printed this plan
+                    ("" if args.interactive else _format_dry_run_plan(plan))
                     + _migrate_pointer(plan["retirements"], args.config)
                 ),
                 end="" if not args.json else "\n",
             )
+            if verification is not None and not args.json:
+                print(
+                    f"Approval receipt: {verification['state']} "
+                    f"({verification['reason']})"
+                )
             if verification is not None and not verification["ok"]:
                 raise SystemExit(1)
             if not args.interactive:
@@ -4008,7 +4175,7 @@ def main() -> None:
             return
         check_budget(_budget_config(config, profile_selector))
         use_color = sys.stdout.isatty()
-        with benchmark_run_lock(args.output_dir):
+        with _result_dir_lock(args.output_dir, enabled=not args.no_save):
             result = run_benchmark(
                 config,
                 profile_selector=profile_selector,
@@ -4052,8 +4219,8 @@ def main() -> None:
         parser.error(str(redact_secrets(str(exc))))
     baseline_diff: dict[str, Any] | None = None
     ci_failed = False
-    if args.baseline:
-        baseline_diff = compare_results(load_json(args.baseline), result)
+    if baseline_result is not None:
+        baseline_diff = compare_results(baseline_result, result)
         ci_failed = args.ci and not baseline_diff["ok"]
         if args.json:
             result["baseline_diff"] = baseline_diff

@@ -2,7 +2,7 @@
 
 <!-- mcp-name: io.github.feronovak/llm-preflight -->
 
-**Last reviewed:** 2026-12-02 · **As of:** v2.27.3
+**Last reviewed:** 2026-12-02 · **As of:** v2.27.5
 
 [![PyPI](https://img.shields.io/pypi/v/llm-preflight)](https://pypi.org/project/llm-preflight/)
 [![Tests](https://github.com/feronovak/llm-preflight/actions/workflows/tests.yml/badge.svg)](https://github.com/feronovak/llm-preflight/actions/workflows/tests.yml)
@@ -150,6 +150,9 @@ For benchmark runs, read the decision before acting:
   replaces retiring model IDs in your checkout and writes the pull request body;
   the Action's `mode: retirement-pr` opens the draft pull request. The one paid
   check runs only after an approval comment.
+- Bundled Cohere prices for `command-r-plus-08-2024` and the deprecated
+  `command-r`, `command-r-plus` and `command-light` families; see
+  [current snapshots](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/current-snapshots.md).
 - Examples for [Amazon Ergo and Meta Muse](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/native-providers.md#amazon-ergo):
   Ergo has a `bedrock` provider with bundled prices for two profiles; Muse has no bundled prices.
 
@@ -251,7 +254,7 @@ keeping its existing fields, to check the validator locally:
 ```
 
 Microsoft Foundry has no starter, because every resource has its own URL: copy
-`examples/foundry-mai-thinking-1.json` and set `base_url` to your resource's
+`examples/foundry-mai-thinking-1.json` (from a source checkout) and set `base_url` to your resource's
 `/openai/v1` route (key in `FOUNDRY_API_KEY`). The `foundry` provider is not yet
 live-smoked: it is tested with mocked fixtures only.
 

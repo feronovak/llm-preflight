@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
 from contextlib import contextmanager
 from pathlib import Path
@@ -32,6 +33,7 @@ from .features import (
     apply_provider_presets,
     check_budget,
     compare_results,
+    load_saved_result,
     native_request_error,
 )
 from .redaction import redact_secrets
@@ -43,7 +45,7 @@ from .runner import (
     validate_config_validations,
     validate_prompt_type,
 )
-from .source_audit import audit_source
+from .source_audit import audit_source, display_path
 
 PROTOCOL_VERSION = "2026-07-28"
 STANDARD_PROTOCOL_VERSION = "2025-06-18"
@@ -262,8 +264,57 @@ def _temporary_env(path: Path):
         os.environ.update(before)
 
 
+# A root is a path start, not the tail of a longer path or URL.
+_ROOT_START = r"(?<![\w.\-/\\:])"
+
+
+def _relative_text(text: str, workspace: Path) -> str:
+    """Error text with the workspace prefix removed, so a path reads relative to
+    the workspace root and the root itself reads `.`; a sibling directory that
+    only shares the prefix stays untouched. `OSError` shows a file name with
+    `repr()`, so each root is matched plain and `repr`-escaped."""
+    plain = (str(workspace), display_path(workspace))
+    roots = {*plain, *(repr(root)[1:-1] for root in plain)}
+    for root in sorted(roots, key=len, reverse=True):
+        escaped = re.escape(root)
+        text = re.sub(_ROOT_START + escaped + r"(?:/|\\\\|\\)", "", text)
+        text = re.sub(_ROOT_START + escaped + r"(?![\w.\-/\\])", ".", text)
+    return text
+
+
+def _config_json(path: Path) -> Any:
+    name = display_path(path)
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except UnicodeDecodeError as exc:
+        raise ValueError(f"config {name}: not valid JSON: {exc}") from exc
+    except json.JSONDecodeError as exc:
+        raise ValueError(
+            f"config {name}: not valid JSON: {exc.msg} "
+            f"(line {exc.lineno} column {exc.colno})"
+        ) from exc
+
+
+def _prompt_file_error(path: Path, parsed: Any) -> ValueError | None:
+    """Name the `prompt_file` whose text is not UTF-8, once the config itself
+    has decoded."""
+    for index, prompt in enumerate(parsed.get("prompts", [])):
+        try:
+            (path.parent / prompt["prompt_file"]).read_text(encoding="utf-8")
+        except UnicodeDecodeError:
+            return ValueError(f"prompts[{index}].prompt_file: not valid UTF-8 text")
+        except (OSError, KeyError, TypeError):
+            continue
+    return None
+
+
 def _config(path: Path) -> dict[str, Any]:
-    config = apply_provider_presets(apply_model_aliases(load_config(path)))
+    parsed = _config_json(path)
+    try:
+        loaded = load_config(path)
+    except UnicodeDecodeError as exc:
+        raise _prompt_file_error(path, parsed) or exc from exc
+    config = apply_provider_presets(apply_model_aliases(loaded))
     validate_config_validations(config)
     return config
 
@@ -1165,8 +1216,10 @@ def _call(
             redact_keys=False,
         )
     if name == "diff_baseline":
-        baseline = json.loads(_path(arguments["baseline"], workspace).read_text())
-        current = json.loads(_path(arguments["current"], workspace).read_text())
+        baseline = load_saved_result(
+            _path(arguments["baseline"], workspace), "baseline"
+        )
+        current = load_saved_result(_path(arguments["current"], workspace), "current")
         return _tool_result(compare_results(baseline, current), standard=standard)
     if name == "verify":
         record_path = _path(arguments["record"], workspace)
@@ -1335,7 +1388,9 @@ def _response(message: dict[str, Any], workspace: Path) -> dict[str, Any] | None
                 raise
             except Exception as exc:  # noqa: BLE001 - MCP tools must return errors
                 result = _tool_result(
-                    {"error": str(exc)}, error=True, standard=standard
+                    {"error": _relative_text(str(exc), workspace)},
+                    error=True,
+                    standard=standard,
                 )
         else:
             return {
@@ -1352,7 +1407,10 @@ def _response(message: dict[str, Any], workspace: Path) -> dict[str, Any] | None
             result.update(resultType="complete", ttlMs=0, cacheScope="private")
         return {"jsonrpc": "2.0", "id": request_id, "result": result}
     except ProtocolError as exc:
-        error: dict[str, Any] = {"code": exc.code, "message": str(exc)}
+        error: dict[str, Any] = {
+            "code": exc.code,
+            "message": _relative_text(str(exc), workspace),
+        }
         if exc.data is not None:
             error["data"] = exc.data
         return {"jsonrpc": "2.0", "id": request_id, "error": error}
@@ -1360,8 +1418,19 @@ def _response(message: dict[str, Any], workspace: Path) -> dict[str, Any] | None
         return {
             "jsonrpc": "2.0",
             "id": request_id,
-            "error": {"code": -32602, "message": redact_secrets(str(exc))},
+            "error": {
+                "code": -32602,
+                "message": redact_secrets(_relative_text(str(exc), workspace)),
+            },
         }
+
+
+def _print_error(code: int, message: str) -> None:
+    error = {"code": code, "message": redact_secrets(message)}
+    print(
+        json.dumps({"jsonrpc": "2.0", "id": None, "error": error}),
+        flush=True,
+    )
 
 
 def main(argv: list[str] | None = None, prog: str | None = None) -> None:
@@ -1376,8 +1445,18 @@ def main(argv: list[str] | None = None, prog: str | None = None) -> None:
     for raw in sys.stdin:
         try:
             message = json.loads(raw)
+        except Exception as exc:  # noqa: BLE001 - keep serving later requests
+            _print_error(-32700, str(exc))
+            continue
+        try:
             if not isinstance(message, dict):
-                raise TypeError("JSON-RPC message must be an object")
+                _print_error(
+                    -32600,
+                    "batch requests are not supported"
+                    if isinstance(message, list)
+                    else "JSON-RPC message must be an object",
+                )
+                continue
             response = _response(message, workspace)
             if response is not None:
                 print(
@@ -1385,16 +1464,7 @@ def main(argv: list[str] | None = None, prog: str | None = None) -> None:
                     flush=True,
                 )
         except Exception as exc:  # noqa: BLE001 - keep serving later requests
-            print(
-                json.dumps(
-                    {
-                        "jsonrpc": "2.0",
-                        "id": None,
-                        "error": {"code": -32700, "message": redact_secrets(str(exc))},
-                    }
-                ),
-                flush=True,
-            )
+            _print_error(-32700, str(exc))
 
 
 if __name__ == "__main__":

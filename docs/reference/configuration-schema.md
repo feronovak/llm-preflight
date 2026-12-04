@@ -1,6 +1,6 @@
 # Configuration reference
 
-**Last reviewed:** 2026-11-11 · **As of:** v2.24.2
+**Last reviewed:** 2026-12-03 · **As of:** v2.27.5
 
 Configurations are JSON. A config requires `models` or `discovery`, and either
 one top-level `prompt` or one or more named `prompts`.

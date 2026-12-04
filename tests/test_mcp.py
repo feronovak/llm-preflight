@@ -2505,3 +2505,244 @@ def test_safe_workflow_names_draft_contract():
 
     assert "`draft_contract`" in flat
     assert "they do not create or approve one" in flat
+
+
+def test_diff_baseline_tool_refuses_non_result_json(tmp_path):
+    (tmp_path / "config.json").write_text("[]")
+    (tmp_path / "ok.json").write_text('{"models": []}')
+
+    result = mcp._response(
+        {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {
+                "name": "diff_baseline",
+                "arguments": {"baseline": "config.json", "current": "ok.json"},
+            },
+        },
+        tmp_path,
+    )["result"]
+
+    assert result["isError"] is True
+    assert "is not a saved result" in result["content"][0]["text"]
+
+
+def _serve(monkeypatch, capsys, workspace, lines):
+    import io
+
+    monkeypatch.setattr("sys.stdin", io.StringIO("".join(f"{x}\n" for x in lines)))
+    mcp.main(["--workspace", str(workspace)])
+    return [json.loads(x) for x in capsys.readouterr().out.splitlines()]
+
+
+@pytest.mark.parametrize(
+    ("line", "message"),
+    [
+        (
+            '[{"jsonrpc":"2.0","id":1,"method":"ping"}]',
+            "batch requests are not supported",
+        ),
+        ("[]", "batch requests are not supported"),
+        ('"x"', "JSON-RPC message must be an object"),
+        ("1", "JSON-RPC message must be an object"),
+        ("null", "JSON-RPC message must be an object"),
+    ],
+)
+def test_batch_and_non_object_lines_return_invalid_request(
+    tmp_path, monkeypatch, capsys, line, message
+):
+    responses = _serve(monkeypatch, capsys, tmp_path, [line])
+
+    assert len(responses) == 1
+    assert responses[0]["id"] is None
+    assert responses[0]["error"] == {"code": -32600, "message": message}
+
+
+def test_unparseable_line_keeps_parse_error(tmp_path, monkeypatch, capsys):
+    responses = _serve(monkeypatch, capsys, tmp_path, ["{not json"])
+
+    assert len(responses) == 1
+    assert responses[0]["error"]["code"] == -32700
+
+
+def _tool_call(workspace, name, arguments):
+    return mcp._response(
+        {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {"name": name, "arguments": arguments},
+        },
+        workspace,
+    )
+
+
+@pytest.mark.parametrize(
+    ("name", "arguments", "relative"),
+    [
+        ("validate_config", {"config": "missing.json"}, "missing.json"),
+        ("validate_config", {"config": "sub/missing.json"}, "sub/missing.json"),
+        ("dry_run_plan", {"config": "missing.json"}, "missing.json"),
+        ("migrate_plan", {"config": "missing.json"}, "missing.json"),
+        ("run_preflight", {"config": "sub/missing.json"}, "sub/missing.json"),
+        ("validate_config", {"config": "sub"}, "sub"),
+        ("audit_source", {"path": "nope"}, "nope"),
+        ("draft_contract", {"path": "nope"}, "nope"),
+        ("verify", {"record": "missing.json"}, "missing.json"),
+    ],
+)
+def test_tool_errors_hold_no_absolute_workspace_path(
+    tmp_path, name, arguments, relative
+):
+    workspace = (tmp_path / "wörk space").resolve()
+    (workspace / "sub").mkdir(parents=True)
+
+    response = _tool_call(workspace, name, arguments)
+
+    text = json.dumps(response, ensure_ascii=False)
+    assert str(workspace) not in text
+    assert relative in text
+
+
+def test_diff_baseline_missing_baseline_holds_no_absolute_path(tmp_path):
+    workspace = (tmp_path / "wörk space").resolve()
+    workspace.mkdir()
+    (workspace / "current.json").write_text("{}")
+
+    response = _tool_call(
+        workspace,
+        "diff_baseline",
+        {"current": "current.json", "baseline": "gone.json"},
+    )
+
+    text = json.dumps(response, ensure_ascii=False)
+    assert str(workspace) not in text
+    assert "gone.json" in text
+
+
+@pytest.mark.parametrize("path", ["bad.json", "configs/bad.json"])
+def test_validate_config_non_json_names_the_file(tmp_path, path):
+    (tmp_path / "configs").mkdir()
+    (tmp_path / path).write_text("not json")
+
+    for tool in ("validate_config", "dry_run_plan"):
+        result = _tool_call(tmp_path, tool, {"config": path})["result"]
+        assert result["isError"] is True
+        assert result["structuredContent"]["error"] == (
+            f"config {path}: not valid JSON: Expecting value (line 1 column 1)"
+        )
+
+
+def test_validate_config_non_utf8_keeps_the_decoder_message(tmp_path):
+    (tmp_path / "bad.json").write_bytes(b"\xff\xfe\x00")
+
+    result = _tool_call(tmp_path, "validate_config", {"config": "bad.json"})["result"]
+
+    assert result["isError"] is True
+    assert result["structuredContent"]["error"].startswith(
+        "config bad.json: not valid JSON: 'utf-8' codec can't decode byte 0xff"
+    )
+
+
+def test_validate_config_bom_keeps_the_decoder_message(tmp_path):
+    (tmp_path / "bom.json").write_bytes(b"\xef\xbb\xbf{}")
+
+    result = _tool_call(tmp_path, "validate_config", {"config": "bom.json"})["result"]
+
+    assert result["structuredContent"]["error"] == (
+        "config bom.json: not valid JSON: Unexpected UTF-8 BOM "
+        "(decode using utf-8-sig) (line 1 column 1)"
+    )
+
+
+def test_prompt_file_decode_error_names_the_prompt_file(tmp_path):
+    (tmp_path / "bad.txt").write_bytes(b"\xff\xfe")
+    (tmp_path / "c.json").write_text(
+        json.dumps(
+            {
+                "prompts": [
+                    {"name": "a", "prompt": "ok"},
+                    {"name": "b", "prompt_file": "bad.txt"},
+                ],
+                "models": [{"provider": "mock", "model": "local", "response": "ok"}],
+            }
+        )
+    )
+
+    result = _tool_call(tmp_path, "validate_config", {"config": "c.json"})["result"]
+
+    assert result["isError"] is True
+    error = result["structuredContent"]["error"]
+    assert "prompts[1].prompt_file" in error
+    assert "not valid JSON" not in error
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "https://api.example.com/app/v1/chat",
+        "/srv/app/config.json",
+        "/mnt/app",
+    ],
+)
+def test_relative_text_leaves_text_that_only_contains_the_root(text):
+    assert mcp._relative_text(text, Path("/app")) == text
+
+
+def test_relative_text_edges(tmp_path):
+    ws = tmp_path / "ws"
+    assert mcp._relative_text(f"x {ws}", ws) == "x ."
+    assert mcp._relative_text(f"x {ws}/a/b.json: bad", ws) == "x a/b.json: bad"
+    assert mcp._relative_text(f"x {ws}2/a", ws) == f"x {ws}2/a"
+    assert mcp._relative_text(f"'{ws}'", ws) == "'.'"
+
+
+def test_relative_text_matches_the_repr_escaped_root():
+    ws = Path("/tmp/back\\slash")
+    text = f"[Errno 2] No such file or directory: {str(ws / 'missing.json')!r}"
+
+    assert mcp._relative_text(text, ws) == (
+        "[Errno 2] No such file or directory: 'missing.json'"
+    )
+    assert mcp._relative_text(f"{str(ws)!r}", ws) == "'.'"
+
+
+def test_relative_text_handles_windows_style_roots():
+    from pathlib import PureWindowsPath
+
+    root = "C:\\Users\\me\\ws"
+    ws = PureWindowsPath(root)
+    text = f"[Errno 2] No such file or directory: {root + chr(92) + 'x.json'!r}"
+
+    assert mcp._relative_text(text, ws) == (
+        "[Errno 2] No such file or directory: 'x.json'"
+    )
+    assert mcp._relative_text(f"{root}\\sub\\x.json", ws) == "sub\\x.json"
+
+
+@pytest.mark.parametrize("name", ["back\\slash", "tab\tname", "it's here"])
+def test_tool_error_hides_a_workspace_whose_repr_differs(tmp_path, name):
+    workspace = (tmp_path / name).resolve()
+    workspace.mkdir()
+
+    response = _tool_call(workspace, "validate_config", {"config": "missing.json"})
+
+    text = response["result"]["structuredContent"]["error"]
+    assert str(workspace) not in text
+    assert repr(str(workspace))[1:-1] not in text
+    assert "missing.json" in text
+
+
+@pytest.mark.skipif(os.name == "nt", reason="needs a non-UTF-8 file name")
+def test_tool_error_hides_a_non_utf8_workspace(tmp_path):
+    workspace = Path(os.fsdecode(os.fsencode(tmp_path) + b"/bad\xff"))
+    workspace.mkdir()
+
+    response = _tool_call(workspace, "validate_config", {"config": "missing.json"})
+
+    text = response["result"]["structuredContent"]["error"]
+    assert str(workspace) not in text
+    assert repr(str(workspace))[1:-1] not in text
+    assert "bad" not in text
+    assert "missing.json" in text

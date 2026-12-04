@@ -1,6 +1,6 @@
 # LLM Preflight documentation
 
-**Last reviewed:** 2026-11-11 · **As of:** v2.24.2
+**Last reviewed:** 2026-12-03 · **As of:** v2.27.5
 
 Check a declared application output rule before changing an LLM integration.
 Choose a task below; each path explains the inputs, expected result and next step.
@@ -22,6 +22,8 @@ Choose a task below; each path explains the inputs, expected result and next ste
 
 - [Interactive walkthrough](guides/interactive-runs.md) — native menu choices,
   a local test, and a CLI JSON request/result example.
+- [Draft a contract from your models](guides/draft-contract.md) — turn a
+  Pydantic model, dataclass or TypedDict into a reviewable contract draft.
 - [Reviewable reports](guides/reports.md) — export saved evidence without
   another provider request; understand what a report omits.
 - [Synthetic report gallery](../examples/reports/README.md) — reproduce a
@@ -56,6 +58,8 @@ see [direct GLM, DeepSeek and Qwen checks](guides/native-chinese-models.md).
   probe candidates and prepare bounded plans.
 - [Model retirements](guides/retirements.md) — audit literal IDs and understand
   snapshot freshness, replacements and exit behavior.
+- [Canary](guides/canary.md) — a scheduled workflow that re-checks a pinned
+  model on a cadence.
 - [Retirement fix pull request](guides/retirement-fix-pr.md) — a draft pull
   request that swaps a retiring ID, with one approved, bounded check.
 - [Pricing and safety](guides/pricing-and-safety.md) — review retries, estimated

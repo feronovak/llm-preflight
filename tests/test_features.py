@@ -15,6 +15,7 @@ from llm_preflight.features import (
     doctor_report,
     estimate_budget,
     filter_changed_models,
+    load_saved_result,
     matrix_report,
     replay_config,
 )
@@ -358,7 +359,7 @@ def test_pre_run_cost_estimate_counts_cjk_characters_as_whole_tokens():
     assert cjk["estimated_cost_usd"] == 4.0
 
 
-def test_gpt_6_cyber_budget_is_unknown_above_272k_input():
+def test_gpt_6_cyber_budget_includes_long_context_write_premium():
     from llm_preflight.pricing import apply_public_pricing
 
     model = apply_public_pricing({"provider": "openai", "model": "gpt-6-cyber"})
@@ -375,7 +376,9 @@ def test_gpt_6_cyber_budget_is_unknown_above_272k_input():
         )
 
     assert budget(4 * 100_000)["estimated_cost_usd"] is not None
-    assert budget(4 * 272_100)["estimated_cost_usd"] is None
+    long = budget(4 * 272_100)["estimated_cost_usd"]
+    assert long is not None
+    assert long == pytest.approx((272_100 * 50 + 1 * 150) / 1_000_000)
 
 
 def test_budget_check_rejects_excess_requests_and_cost():
@@ -1385,3 +1388,111 @@ def test_doctor_with_profiles_accepts_mistral_large_4_with_top_p_one(monkeypatch
     config["request"]["provider_options"] = {}
     refused = doctor_report(config)
     assert any("top_p" in check["message"] for check in refused["checks"])
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        '{"models": []}',
+        '{"models": [{"model": "m", "summary": {}}]}',
+        '{"schema_version": 1, "models": [{"model": "m", "summary": {}}]}',
+    ],
+)
+def test_load_saved_result_accepts_legacy_and_empty_results(tmp_path, content):
+    path = tmp_path / "result.json"
+    path.write_text(content)
+
+    assert load_saved_result(path, "--diff BASELINE")["models"] is not None
+
+
+@pytest.mark.parametrize(
+    ("content", "replay", "message"),
+    [
+        (None, False, "cannot read the file"),
+        ("not json", False, "not valid JSON"),
+        ("[]", False, "expected a JSON object"),
+        ('{"schema_version": 1}', False, "'models' must be a list of objects"),
+        ('{"models": [5]}', False, "'models' must be a list of objects"),
+        ('{"models": [{"model": "m"}]}', False, "has no 'summary' object"),
+        ('{"models": [{"name": [1], "summary": {}}]}', False, "'name' that is not"),
+        (
+            '{"models": [{"name": "a", "summary": {"success_rate": "x"}}]}',
+            False,
+            "'success_rate' that is not a number",
+        ),
+        (
+            '{"models": [{"name": "a", "summary": {"estimated_cost_usd": "1"}}]}',
+            False,
+            "'estimated_cost_usd' that is not a number",
+        ),
+        (
+            '{"models": [{"name": "a", "summary": {"latency_seconds": {"p95": "fast"}}}]}',
+            False,
+            "'latency_seconds.p95' that is not a number",
+        ),
+        ('{"models": [{"summary": {}}]}', False, "has no string 'name' or 'model'"),
+        ('{"models": [{"model": 5, "summary": {}}]}', False, "'model' that is not"),
+        ('{"models": [{"model": 5}]}', True, "has no 'model' ID"),
+        ('{"models": [{"model": "m", "provider": 5}]}', True, "'provider' that is not"),
+        ('{"models": [], "settings": []}', True, "'settings' must be an object"),
+        (
+            '{"models": [], "pricing_ledger": {}}',
+            True,
+            "'pricing_ledger' must be a list",
+        ),
+        (
+            '{"models": [], "source_config_path": 5}',
+            True,
+            "'source_config_path' must be a string",
+        ),
+        ('{"models": [{"summary": {}}]}', True, "has no 'model' ID"),
+    ],
+)
+def test_load_saved_result_names_the_label_in_every_refusal(
+    tmp_path, content, replay, message
+):
+    path = tmp_path / "result.json"
+    if content is not None:
+        path.write_text(content)
+
+    with pytest.raises(ValueError, match="--baseline") as exc_info:
+        load_saved_result(path, "--baseline", replay=replay)
+
+    assert message in str(exc_info.value)
+
+
+def test_matrix_report_without_profiles_shows_one_prompt_column():
+    result = {
+        "models": [
+            {"name": "model-a", "summary": {"valid_output_rate": 1}},
+            {"name": "model-b", "summary": {"valid_output_rate": 0.5}},
+        ]
+    }
+
+    rendered = matrix_report(result)
+
+    assert "| Model | prompt |" in rendered
+    assert "|---|---:|" in rendered
+    assert "| model-a | 100% |" in rendered
+    assert "| model-b | 50% |" in rendered
+    assert "| Model | |" not in rendered
+
+
+def test_matrix_report_without_profiles_falls_back_to_success_rate():
+    result = {"models": [{"name": "model-a", "summary": {"success_rate": 0.25}}]}
+
+    assert "| model-a | 25% |" in matrix_report(result)
+
+
+def test_matrix_report_without_profiles_shows_na_without_summary():
+    result = {
+        "models": [
+            {"name": "model-a"},
+            {"name": "model-b", "summary": {"requests": 1}},
+        ]
+    }
+
+    rendered = matrix_report(result)
+
+    assert "| model-a | n/a |" in rendered
+    assert "| model-b | n/a |" in rendered

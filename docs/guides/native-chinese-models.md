@@ -1,6 +1,6 @@
 # Direct GLM, DeepSeek and Qwen checks
 
-**Last reviewed:** 2026-11-11 · **As of:** v2.24.2
+**Last reviewed:** 2026-12-03 · **As of:** v2.27.5
 
 These direct routes bypass OpenRouter. Their deterministic protocol fixtures
 pass. The [dated comparison](observed-model-comparison.md) distinguishes native
@@ -39,8 +39,9 @@ that use it. Confirm the account endpoint before a live run.
 The example's Qwen override records Singapore/International list prices.
 Review the account's region and deployment scope against
 [Model Studio pricing](https://www.alibabacloud.com/help/en/model-studio/model-pricing).
-Its cache-hit rate is deliberately `null`: Alibaba directs Qwen 3.8 cache
-prices to the account console. Copy the reviewed rate into
+Its cache-hit rate is deliberately `null`: Alibaba directs Qwen 3.8 and
+Qwen 4 Max cache prices to the account console, so `qwen4-max` has no bundled
+cache-hit rate either. Copy the reviewed rate into
 `cached_input_cost_per_million` in your local configuration before relying on
 cache-hit cost figures. Otherwise cached requests retain unknown cost;
 neither OpenRouter nor QwenCloud cache rates are substituted.

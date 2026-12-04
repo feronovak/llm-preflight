@@ -21,6 +21,9 @@ from .retirements import GEMINI_MODEL_REDIRECTS
 # DeepSeek snapshots use peak rates (input, cache hit, output); off-peak is half.
 # Qwen 3.8 and Qwen 4 Max snapshots use Model Studio Singapore/International
 # list rates; their cache-hit price needs account-console evidence. TypeSafe Jev bills input only.
+# Cohere rows come from the pricing page FAQ on legacy models; it states the
+# deprecated rates "for existing customers"; `command` is listed there at a
+# legacy rate but is not bundled, and no other Command model has a row.
 # Snapshot rows were reviewed against their primary official sources on
 # their recorded dates. Qwen rows retain USD list rates, excluding temporary
 # discounts.
@@ -41,7 +44,7 @@ PUBLIC_PRICING: dict[tuple[str, str], tuple[float, float, str]] = {
     ("openai", "gpt-6.2-sol"): (2.0, 10.0, "2026-11-21"),
     ("openai", "gpt-6-sol"): (2.0, 10.0, "2026-11-21"),
     ("openai", "gpt-6-luna"): (0.1, 0.5, "2026-11-21"),
-    ("openai", "gpt-6-cyber"): (20.0, 100.0, "2026-11-21"),
+    ("openai", "gpt-6-cyber"): (20.0, 100.0, "2026-12-03"),
     ("openai", "gpt-5.6-cyber"): (12.5, 75.0, "2026-11-21"),
     ("gemini", "gemini-3.1-flash-lite"): (0.25, 1.5, "2026-11-21"),
     ("gemini", "gemini-3.1-pro-preview"): (2.0, 12.0, "2026-11-21"),
@@ -83,6 +86,12 @@ PUBLIC_PRICING: dict[tuple[str, str], tuple[float, float, str]] = {
     ("qwen", "qwen3.7-plus"): (0.4, 1.6, "2026-11-21"),
     ("zai", "glm-5.4"): (1.4, 4.4, "2026-12-02"),
     ("zai", "glm-5.3"): (1.4, 4.4, "2026-12-02"),
+    ("cohere", "command-r-plus-08-2024"): (2.5, 10.0, "2026-12-03"),
+    ("cohere", "command-r-03-2024"): (0.5, 1.5, "2026-12-03"),
+    ("cohere", "command-r"): (0.5, 1.5, "2026-12-03"),
+    ("cohere", "command-r-plus-04-2024"): (3.0, 15.0, "2026-12-03"),
+    ("cohere", "command-r-plus"): (3.0, 15.0, "2026-12-03"),
+    ("cohere", "command-light"): (0.3, 0.6, "2026-12-03"),
     ("typesafe", "jev-latest"): (0.042, 0.0, "2026-11-21"),
     ("typesafe", "jev-1.13.0"): (0.042, 0.0, "2026-11-21"),
     ("typesafe", "jev-1.14.0"): (0.042, 0.0, "2026-11-21"),
@@ -108,6 +117,7 @@ PUBLIC_PRICING: dict[tuple[str, str], tuple[float, float, str]] = {
 }
 
 _PROVIDER_PRICING_PAGES = {
+    "cohere": "https://cohere.com/pricing",
     "moonshot": "https://platform.kimi.ai/docs/pricing/chat",
     "minimax": "https://platform.minimax.io/docs/pricing/overview",
     "mistral": "https://docs.mistral.ai/models/mistral-large-4-0",
@@ -390,7 +400,7 @@ PUBLIC_PRICING_DETAILS: dict[tuple[str, str], dict[str, Any]] = {
                 "input_cost_per_million": 40.0,
                 "output_cost_per_million": 150.0,
                 "cached_input_cost_per_million": 4.0,
-                "cache_write_input_cost_per_million": None,
+                "cache_write_input_cost_per_million": 50.0,
             },
         ],
     },

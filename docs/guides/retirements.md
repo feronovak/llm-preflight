@@ -215,12 +215,16 @@ from the ID.
   and the
   [Amazon Ergo model card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-ergo-1-0.html),
   read on 2026-12-02, keyed by the base model ID the page prints. AWS dates each
-  Region group separately and lists only the Regions an EOL date covers, so the
-  verdict reads the Region of the `bedrock-runtime` `base_url` and strips an
+  Region group separately and lists only the Regions an EOL date covers, so
+  `--doctor`, `--dry-run` and `migrate` (also the MCP `migrate_plan` tool) read
+  the Region of the `bedrock-runtime` `base_url`. The verdict strips an
   inference-profile prefix (`us.`, `eu.`, `apac.`, `jp.`, `au.`, `ca.`,
   `us-gov.`, `global.`) to the base ID. A Region the page does not list for a
-  model is `unknown`, never `retired`, and so is a route with no known Region,
-  such as `migrate`, `--audit-source` and recorded attestations. Rows: Claude
+  model is `unknown`, never `retired`, and so is a Region-dated model where no
+  Region is known: `--audit-source`, recorded attestations and the
+  `report --format svg` card. No Bedrock row names a replacement, so `migrate`
+  reports a retired or retiring one as `no_named_replacement` (`snapshot_stale`
+  once the row is stale) and writes no candidate row for it. Rows: Claude
   Sonnet 4.5 (EOL 2027-04-08, or 2027-04-27 in `us-gov-east-1` and
   `us-gov-west-1`), Opus 4.5 (2027-05-23), Opus 4.1 (2027-01-08 in `us-east-1`,
   `us-east-2` and `us-west-2`), Sonnet 4 (retired 2026-10-14), 3.7 Sonnet, 3.5
@@ -228,7 +232,7 @@ from the ID.
   by Region), and `amazon.ergo-1.0`, listed Active with no EOL date. The page
   names no replacement. Nova Premier, Omni, Pro, Lite and Micro have no AWS
   lifecycle row and are not in the snapshot. The source scan does not read
-  Bedrock model IDs.
+  Bedrock model IDs, so `retirement-pr` neither edits nor lists them.
 - MiniMax: eight rows from the LLM entries of the "Retired Models" table on the
   [model list](https://platform.minimax.io/docs/faq/models.md). `minimax-m2.5`,
   `minimax-m2.5-highspeed`, `minimax-m2.7` and `minimax-m2.7-highspeed` retired

@@ -85,8 +85,8 @@ def bedrock_region(base_url: object) -> str | None:
     """The AWS Region of a keyed bedrock-runtime Chat Completions route, else None."""
     if not isinstance(base_url, str):
         return None
-    parsed = urllib.parse.urlsplit(base_url)
     try:
+        parsed = urllib.parse.urlsplit(base_url)
         explicit_port = parsed.port
     except ValueError:
         return None

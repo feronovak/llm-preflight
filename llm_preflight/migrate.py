@@ -22,7 +22,7 @@ from typing import Any
 from . import retirements
 from .approval import load_approval_receipt, verify_approval_receipt
 from .features import apply_model_aliases, apply_smoke_mode
-from .providers import PROVIDER_DEFAULTS
+from .providers import PROVIDER_DEFAULTS, bedrock_region
 from .redaction import redact_secrets
 from .retirements import DEFAULT_MAX_AGE_DAYS, retirement_verdict, worst_decision
 
@@ -476,7 +476,15 @@ def build_report(
         check_output(path, output, replace, reading)
     models = config["models"]
     listed = {_listed_key(m) for m in models}
-    verdicts = [retirement_verdict(_provider(m), m["model"], today) for m in models]
+    verdicts = [
+        retirement_verdict(
+            _provider(m),
+            m["model"],
+            today,
+            region=bedrock_region(m.get("base_url")),
+        )
+        for m in models
+    ]
     entries = [_entry(m, v, listed, today) for m, v in zip(models, verdicts)]
     warnings = []
     if "discovery" in config:

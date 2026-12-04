@@ -6,7 +6,7 @@ from datetime import date
 
 import pytest
 
-from llm_preflight import cli, pricing
+from llm_preflight import cli, mcp, migrate, pricing
 from llm_preflight.retirements import (
     PUBLIC_RETIREMENTS,
     retirement_report,
@@ -223,3 +223,86 @@ def test_region_groups_match_the_lifecycle_page(model, counts):
     assert [len(g["regions"]) for g in groups] == counts
     listed = [r for g in groups for r in g["regions"]]
     assert len(listed) == len(set(listed))
+
+
+SONNET_4_US = "us.anthropic.claude-sonnet-4-20250514-v1:0"
+MIGRATE_DAY = date(2026, 12, 4)
+
+
+def _config(tmp_path, *models):
+    path = tmp_path / "benchmark.json"
+    path.write_text(
+        json.dumps({"name": "bench", "prompt": "hi", "models": list(models)}),
+        encoding="utf-8",
+    )
+    return path
+
+
+def test_migrate_fails_a_retired_bedrock_row_without_replacement(tmp_path):
+    report = migrate.build_report(_config(tmp_path, _model(SONNET_4_US)), MIGRATE_DAY)
+    (entry,) = report["models"]
+    assert (entry["status"], entry["retirement_date"]) == ("retired", "2026-10-14")
+    assert entry["outcome"] == "no_named_replacement"
+    assert entry["replacement"] is None
+    assert entry["source_url"].endswith("model-lifecycle-legacy.html")
+    assert report["decision"] == "fail"
+    assert report["candidate_config"] is None
+    assert report["paid_requests_made"] == 0
+
+
+@pytest.mark.parametrize(
+    ("model", "base_url", "status", "decision"),
+    [
+        (SONNET_4_5, RUNTIME, "retiring", "inconclusive"),
+        ("global.amazon.ergo-1.0", RUNTIME, "active", "pass"),
+        (SONNET_3_7, RUNTIME, "unknown", "none"),
+        (SONNET_4_US, None, "unknown", "none"),
+        (SONNET_4_US, "https://[", "unknown", "none"),
+    ],
+)
+def test_migrate_and_dry_run_agree_on_the_region(
+    tmp_path, model, base_url, status, decision
+):
+    row = {"provider": "bedrock", "model": model}
+    if base_url is not None:
+        row["base_url"] = base_url
+    report = migrate.build_report(_config(tmp_path, row), MIGRATE_DAY)
+    (entry,) = report["models"]
+    assert (entry["status"], report["decision"]) == (status, decision)
+    assert retirement_report([row], MIGRATE_DAY)["decision"] == decision
+
+
+def test_migrate_ignores_a_malformed_url_on_another_provider(tmp_path):
+    row = {"provider": "openai", "model": "unlisted", "base_url": "https://["}
+    report = migrate.build_report(_config(tmp_path, row), MIGRATE_DAY)
+    assert report["decision"] == "none"
+
+
+def test_migrate_ci_exits_1_for_a_retired_bedrock_row(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(cli, "today_utc", lambda: MIGRATE_DAY)
+    path = _config(tmp_path, _model(SONNET_4_US))
+    monkeypatch.setattr(sys, "argv", ["llm-preflight", "migrate", str(path), "--ci"])
+    with pytest.raises(SystemExit) as stopped:
+        cli.main()
+    assert stopped.value.code == 1
+    assert "retired [no_named_replacement]" in capsys.readouterr().out
+
+
+def test_mcp_migrate_plan_fails_a_retired_bedrock_row(tmp_path, monkeypatch):
+    monkeypatch.setattr(mcp, "today_utc", lambda: MIGRATE_DAY)
+    _config(tmp_path, _model(SONNET_4_US))
+    response = mcp._response(
+        {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {
+                "name": "migrate_plan",
+                "arguments": {"config": "benchmark.json"},
+            },
+        },
+        tmp_path,
+    )
+    report = response["result"]["structuredContent"]
+    assert report["decision"] == "fail"
+    assert report["models"][0]["outcome"] == "no_named_replacement"

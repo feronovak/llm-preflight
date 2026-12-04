@@ -513,6 +513,7 @@ def test_current_release_refreshes_every_reviewed_snapshot_row():
     # pricing pages on the same day, and the Mistral Small 4 and Ministral 3 rows
     # were added from their model pages, and the Bedrock Ergo profile rows from
     # the AWS model card.
+    # Meta's pricing page was read on the same day for the five Muse rows.
     assert priced_on("2026-12-04") == {"MiniMax-M4"}
     assert priced_on("2026-12-02") == {
         "gpt-5.6-sol",
@@ -535,6 +536,11 @@ def test_current_release_refreshes_every_reviewed_snapshot_row():
         "ministral-8b-2512",
         "ministral-3-3b-25-12",
         "ministral-3b-2512",
+        "muse-wonder-1.0",
+        "muse-spark-1.3",
+        "muse-spark-1.2",
+        "muse-spark-1.1",
+        "muse-ember-1.0",
         "global.amazon.ergo-1.0",
         "us.amazon.ergo-1.0",
     }

@@ -27,7 +27,7 @@ from .pricing import (
     pricing_coverage_report,
     resolve_pricing,
 )
-from .redaction import mask_base_url
+from .redaction import mask_base_url, mask_unlisted_base_url
 from .retirements import retirement_report, today_utc
 from .runner import (
     profile_selector_text,
@@ -731,6 +731,19 @@ def load_source_config(path: Any) -> dict[str, Any] | None:
     return loaded if isinstance(loaded, dict) else None
 
 
+def _masks_to(route: str, recorded: str, provider: str) -> bool:
+    """Whether a result of this provider can hold `route` as `recorded`."""
+    if mask_base_url(route) == recorded:
+        return True
+    # Before `meta` was native its route was not public, so results of other
+    # providers saved then hold it masked.
+    return (
+        provider != "meta"
+        and route.rstrip("/") == PROVIDER_DEFAULTS["meta"]["base_url"]
+        and mask_unlisted_base_url(route) == recorded
+    )
+
+
 def restored_base_url(
     model: dict[str, Any], source: dict[str, Any] | None, action: str
 ) -> str:
@@ -746,7 +759,7 @@ def restored_base_url(
     candidates = {*_base_urls(source)}
     if "base_url" in PROVIDER_DEFAULTS.get(provider, {}):
         candidates.add(PROVIDER_DEFAULTS[provider]["base_url"])
-    matches = {item for item in candidates if mask_base_url(item) == recorded}
+    matches = {item for item in candidates if _masks_to(item, recorded, provider)}
     if len(matches) > 1:
         raise ValueError(
             f"result masks base_url for {provider}:{model.get('model')}; several "

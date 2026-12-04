@@ -169,6 +169,25 @@ def validate_foundry_route(model: dict[str, Any]) -> None:
         )
 
 
+_META_REJECTED_OPTIONS = frozenset({"stop", "presence_penalty", "frequency_penalty"})
+
+
+def _validate_meta_options(provider_options: dict[str, Any]) -> None:
+    """Refuse what the Meta Model API answers with HTTP 400 or does not support."""
+    rejected = sorted(_META_REJECTED_OPTIONS & provider_options.keys())
+    if rejected:
+        raise ValueError(
+            "native meta does not support " + ", ".join(rejected) + "; remove them"
+        )
+    n = provider_options.get("n", 1)
+    if isinstance(n, bool) or n != 1:
+        raise ValueError("native meta supports n=1 only")
+    if provider_options.get("logprobs"):
+        raise ValueError("native meta does not support logprobs")
+    if provider_options.get("reasoning_effort") == "none":
+        raise ValueError("native meta rejects reasoning_effort none (HTTP 400)")
+
+
 _BEDROCK_ROUTE_HINT = (
     "bedrock base_url must be https://bedrock-runtime.<region>.amazonaws.com/openai/v1 "
     "with no port, credentials or query"
@@ -239,6 +258,7 @@ def validate_native_request_options(
         "moonshot",
         "minimax",
         "mistral",
+        "meta",
         "cohere",
         "foundry",
         "bedrock",
@@ -290,7 +310,15 @@ def validate_native_request_options(
         validate_foundry_route(model)
     if provider == "bedrock":
         validate_bedrock_route(model)
-    if provider in {"moonshot", "minimax", "mistral", "cohere", "foundry", "bedrock"}:
+    if provider in {
+        "moonshot",
+        "minimax",
+        "mistral",
+        "meta",
+        "cohere",
+        "foundry",
+        "bedrock",
+    }:
         expected_adapter = (
             "cohere_chat" if provider == "cohere" else "openai_compatible_chat"
         )
@@ -298,7 +326,7 @@ def validate_native_request_options(
             raise ValueError(f"native {provider} requires adapter={expected_adapter}")
         expected_parameter = (
             "max_completion_tokens"
-            if provider in {"minimax", "foundry", "bedrock"}
+            if provider in {"minimax", "meta", "foundry", "bedrock"}
             else "max_tokens"
         )
         allowed_parameters = (
@@ -327,6 +355,8 @@ def validate_native_request_options(
             raise ValueError(
                 "native text preflight does not execute tools or hosted retrieval"
             )
+    if provider == "meta":
+        _validate_meta_options(provider_options)
     if provider == "mistral" and model_id in MISTRAL_GREEDY_TOP_P_MODELS:
         _reject_mistral_greedy_without_top_p_one(options, provider_options)
     if provider == "moonshot":
@@ -1443,7 +1473,15 @@ def create_client(model: dict[str, Any], timeout: float) -> ProviderClient:
     if "[REDACTED]" in str(resolved["base_url"]):
         raise ValueError("base_url is masked; copy the route from your config")
     require_http_url(resolved["base_url"], resolve_host=False)
-    if provider in {"moonshot", "minimax", "mistral", "cohere", "foundry", "bedrock"}:
+    if provider in {
+        "moonshot",
+        "minimax",
+        "mistral",
+        "meta",
+        "cohere",
+        "foundry",
+        "bedrock",
+    }:
         validate_native_request_options(resolved, {})
     adapters: dict[str, Any] = {
         "openai": OpenAICompatibleClient,
@@ -1456,6 +1494,7 @@ def create_client(model: dict[str, Any], timeout: float) -> ProviderClient:
         "moonshot": NativeTextClient,
         "minimax": NativeTextClient,
         "mistral": NativeTextClient,
+        "meta": NativeTextClient,
         "cohere": CohereClient,
         "foundry": FoundryClient,
         "bedrock": NativeTextClient,

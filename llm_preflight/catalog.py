@@ -188,6 +188,11 @@ _REVIEWED_NATIVE_TEXT_IDS = {
     "MiniMax-M4",
     "mistral-large-4",
     "mistral-large-4-0",
+    "muse-wonder-1.0",
+    "muse-spark-1.3",
+    "muse-spark-1.2",
+    "muse-spark-1.1",
+    "muse-ember-1.0",
 }
 
 
@@ -463,6 +468,7 @@ DISCOVERERS = {
     "moonshot": _native_text,
     "minimax": _native_text,
     "mistral": _native_text,
+    "meta": _native_text,
     "cohere": _cohere,
 }
 

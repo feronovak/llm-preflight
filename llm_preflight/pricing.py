@@ -113,6 +113,11 @@ PUBLIC_PRICING: dict[tuple[str, str], tuple[float, float, str]] = {
     ("mistral", "ministral-8b-2512"): (0.15, 0.15, "2026-12-02"),
     ("mistral", "ministral-3-3b-25-12"): (0.1, 0.1, "2026-12-02"),
     ("mistral", "ministral-3b-2512"): (0.1, 0.1, "2026-12-02"),
+    ("meta", "muse-wonder-1.0"): (4.0, 20.0, "2026-12-02"),
+    ("meta", "muse-spark-1.3"): (1.25, 4.25, "2026-12-02"),
+    ("meta", "muse-spark-1.2"): (1.25, 4.25, "2026-12-02"),
+    ("meta", "muse-spark-1.1"): (1.25, 4.25, "2026-12-02"),
+    ("meta", "muse-ember-1.0"): (0.1, 0.5, "2026-12-02"),
     ("bedrock", "global.amazon.ergo-1.0"): (1.0, 3.0, "2026-12-02"),
     ("bedrock", "us.amazon.ergo-1.0"): (1.1, 3.3, "2026-12-02"),
 }
@@ -122,6 +127,7 @@ _PROVIDER_PRICING_PAGES = {
     "moonshot": "https://platform.kimi.ai/docs/pricing/chat",
     "minimax": "https://platform.minimax.io/docs/pricing/overview",
     "mistral": "https://docs.mistral.ai/models/mistral-large-4-0",
+    "meta": "https://dev.meta.ai/docs/pricing-rate-limits",
     "openai": "https://developers.openai.com/api/docs/pricing",
     "anthropic": "https://platform.claude.com/docs/en/about-claude/pricing",
     "gemini": "https://aistudio.google.com/docs/pricing",
@@ -293,6 +299,27 @@ PUBLIC_PRICING_DETAILS: dict[tuple[str, str], dict[str, Any]] = {
     },
     ("mistral", "mistral-large-4"): {"cached_input_cost_per_million": 0.07},
     ("mistral", "mistral-large-4-0"): {"cached_input_cost_per_million": 0.07},
+    ("meta", "muse-wonder-1.0"): {"cached_input_cost_per_million": 0.2},
+    ("meta", "muse-spark-1.3"): {"cached_input_cost_per_million": 0.15},
+    ("meta", "muse-spark-1.2"): {"cached_input_cost_per_million": 0.15},
+    ("meta", "muse-spark-1.1"): {"cached_input_cost_per_million": 0.15},
+    # Over 200K input tokens the whole request bills at the long-context rate.
+    ("meta", "muse-ember-1.0"): {
+        "cached_input_cost_per_million": 0.004,
+        "pricing_tiers": [
+            {
+                "up_to_input_tokens": 200_000,
+                "input_cost_per_million": 0.1,
+                "cached_input_cost_per_million": 0.004,
+                "output_cost_per_million": 0.5,
+            },
+            {
+                "input_cost_per_million": 0.3,
+                "cached_input_cost_per_million": 0.012,
+                "output_cost_per_million": 1.5,
+            },
+        ],
+    },
     ("zai", "glm-5.4"): {"cached_input_cost_per_million": 0.26},
     ("zai", "glm-5.3"): {"cached_input_cost_per_million": 0.26},
     ("openai", "gpt-5.5"): {

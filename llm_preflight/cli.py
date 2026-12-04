@@ -167,6 +167,9 @@ MINIMAX_API_KEY=""
 # https://console.mistral.ai/api-keys
 MISTRAL_API_KEY=""
 
+# Meta / Muse: dev.meta.ai dashboard, API keys tab; keys start with LLM_.
+MODEL_API_KEY=""
+
 # Cohere / Command: https://dashboard.cohere.com/api-keys
 COHERE_API_KEY=""
 
@@ -2207,6 +2210,7 @@ def _catalog_main(argv: list[str]) -> None:
                 "include": "^mistral-large-4",
                 "limit": 20,
             },
+            "meta": {"provider": "meta", "include": "^muse-", "limit": 20},
             "cohere": {
                 "provider": "cohere",
                 "include": "^command-a-plus-",

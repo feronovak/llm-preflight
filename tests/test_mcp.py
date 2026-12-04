@@ -2746,3 +2746,17 @@ def test_tool_error_hides_a_non_utf8_workspace(tmp_path):
     assert repr(str(workspace))[1:-1] not in text
     assert "bad" not in text
     assert "missing.json" in text
+
+
+def test_validate_config_refuses_unsupported_meta_request_options(tmp_path):
+    _geo_config(
+        tmp_path,
+        [{"provider": "meta", "model": "muse-spark-1.3"}],
+        request={"provider_options": {"meta": {"stop": ["x"]}}},
+    )
+
+    content = _validate(tmp_path)
+
+    assert content["ok"] is False
+    assert [check["model"] for check in content["checks"]] == ["muse-spark-1.3"]
+    assert "stop" in content["checks"][0]["message"]

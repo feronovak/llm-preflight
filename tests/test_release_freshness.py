@@ -50,10 +50,12 @@ def test_release_freshness_names_each_stale_example_and_its_reason(capsys):
         "minimax-m3.1-flash",
         "minimax-m3",
     }
+    reviewed_2026_12_04 = {"minimax-m4"}
     assert failed == [
         f"examples/{example}.json"
         for example in script.EXAMPLES
-        if example not in script.EXPECTED_UNPRICED | reviewed_2026_12_02
+        if example
+        not in script.EXPECTED_UNPRICED | reviewed_2026_12_02 | reviewed_2026_12_04
     ]
     assert "mistral/mistral-large-4: official pricing snapshot is stale by 31 days" in (
         output

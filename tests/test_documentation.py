@@ -97,6 +97,7 @@ def _all_measured_rows():
             "2026-11-18-glm-5.3-flash",
             "2026-11-18-kimi-k3.1-pro",
             "2026-11-19",
+            "2026-12-04",
         )
         for row in json.loads(
             (ROOT / f"docs/data/model-comparison-{day}.json").read_text()
@@ -143,7 +144,7 @@ def test_documented_model_list_matches_comparison_evidence():
     rows = _summary_rows()
     readme = (ROOT / "README.md").read_text()
     ns = {"svg": "http://www.w3.org/2000/svg"}
-    assert len(rows) == 30
+    assert len(rows) == 31
     for name in (
         "measured-models-2026-11-11.svg",
         "measured-models-2026-11-11-light.svg",
@@ -225,7 +226,7 @@ def test_readme_counts_and_alt_text_follow_the_measured_data():
     known = sum(row["known_cost_subtotal_usd"] or 0 for row in rows)
     calls = sum(row["cost_coverage"]["known_requests"] for row in rows)
     full = sum(row["valid"] == row["requests"] for row in rows)
-    assert (len(rows), checks, passed, full, calls) == (30, 240, 233, 27, 235)
+    assert (len(rows), checks, passed, full, calls) == (31, 248, 241, 28, 243)
     assert sum(row["api_failures"] for row in rows) == 5
     assert f"**{passed} of {checks} checks" in readme
     assert f"**{full} models passed all eight\nchecks.**" in readme
@@ -233,10 +234,10 @@ def test_readme_counts_and_alt_text_follow_the_measured_data():
     assert f"across {calls} calls with usage" in readme
     assert "the five error\nresponses" in readme
     assert f"**{len(rows)} native model routes**" in readme
-    assert "as of 2026-11-19" in readme
+    assert "as of 2026-12-04" in readme
     assert "between 2026-10-29" not in readme and "All 20" not in readme
     assert (
-        "30 models attempted on 8 checks: 27 passed 8/8, 2 passed 7/8, "
+        "31 models attempted on 8 checks: 28 passed 8/8, 2 passed 7/8, "
         "Kimi 3 responses and 5 rate limits"
     ) in readme
 
@@ -1754,12 +1755,13 @@ def test_default_measured_image_adds_the_later_runs_without_redating_earlier_row
             "2026-11-18-glm-5.3-flash",
             "2026-11-18-kimi-k3.1-pro",
             "2026-11-19",
+            "2026-12-04",
         )
         for row in json.loads(
             (ROOT / f"docs/data/model-comparison-{day}.json").read_text()
         )["rows"]
     ]
-    assert len(rows) == 30
+    assert len(rows) == 31
     names = [row["name"] for row in rows]
     assert names.index("Claude Fable 5.2") + 1 == names.index("Claude Fable 5.1")
     assert names.index("Gemini 4 Hydrogen") == names.index("Gemini 4 Carbon") + 1
@@ -1770,6 +1772,7 @@ def test_default_measured_image_adds_the_later_runs_without_redating_earlier_row
         "2026-11-17",
         "2026-11-18",
         "2026-11-19",
+        "2026-12-04",
     }
     assert len([row for row in rows if row["date"] == "2026-10-29"]) == 15
     assert len([row for row in rows if row["date"] != "2026-10-29"]) == len(later) - 1
@@ -1898,6 +1901,43 @@ def test_gpt_6_2_astra_row_keeps_the_approved_bounds_and_settings():
         assert marker not in json.dumps(data)
 
 
+def test_minimax_m4_row_keeps_the_approved_bounds_and_settings():
+    text = (ROOT / "docs/data/model-comparison-2026-12-04.json").read_text()
+    data = json.loads(text)
+    base = json.loads((ROOT / "docs/data/model-comparison-2026-10-29.json").read_text())
+    five = json.loads(
+        (ROOT / "docs/data/model-comparison-2026-11-11-five-models.json").read_text()
+    )
+    assert data["approved_maximum_requests"] == 8
+    assert (
+        data["planned_maximum_token_estimate_usd"]
+        <= data["approved_maximum_token_estimate_usd"]
+        <= 0.4
+    )
+    assert data["method"]["case_set_sha256"] == base["method"]["case_set_sha256"]
+    (row,) = data["rows"]
+    assert row["model"] == "MiniMax-M4" and row["requests"] == 8
+    (m3,) = (r for r in five["rows"] if r["model"] == "MiniMax-M3")
+    assert row["retry_count"] == 0 and row["request"] == m3["request"]
+    assert row["valid"] + row["contract_failures"] == row["api_successful"]
+    assert re.fullmatch(r"[0-9a-f]{64}", row["result_sha256"])
+    assert data["totals"]["known_cost_subtotal_usd"] == row["known_cost_subtotal_usd"]
+    for marker in ("/home/", "scratch", '"response":', '"api_key":'):
+        assert marker not in text
+    guide = (ROOT / "docs/guides/observed-model-comparison.md").read_text()
+    section = guide.split("## 2026-12-04 MiniMax M4", 1)[1].split("\n## ", 1)[0]
+    assert "../data/model-comparison-2026-12-04.json" in section
+    assert (
+        f"| MiniMax | `MiniMax-M4` | 8/8 | 8/8 | "
+        f"{row['mean_latency_seconds']:.3f}s | ${row['estimated_cost_usd']:.6f} |"
+    ) in section
+    providers = (ROOT / "docs/guides/native-providers.md").read_text()
+    assert (
+        "| `minimax` | `MiniMax-M4` | `MINIMAX_API_KEY` | "
+        "[MiniMax M4](../../examples/minimax-m4.json) |"
+    ) in providers
+
+
 def test_flash_lite_row_keeps_the_approved_bounds_and_settings():
     data = json.loads(
         (ROOT / "docs/data/model-comparison-2026-11-11-flash-lite.json").read_text()
@@ -1947,12 +1987,12 @@ def test_measured_image_explains_contract_failures_api_errors_and_partial_cost()
     svg = ET.fromstring(module.render())
     ns = {"svg": "http://www.w3.org/2000/svg"}
     texts = list(svg.itertext())
-    assert "Eight application checks across 30 models" in texts
+    assert "Eight application checks across 31 models" in texts
     assert (
         "Small synthetic sample; passing does not establish overall model quality."
         in texts
     )
-    assert "30 models · 8 requests each · as of 2026-11-19" in texts
+    assert "31 models · 8 requests each · as of 2026-12-04" in texts
     assert [g.get("data-group") for g in svg.findall("svg:g[@data-group]", ns)] == [
         "pass",
         "partial",
@@ -1976,7 +2016,7 @@ def test_measured_image_explains_contract_failures_api_errors_and_partial_cost()
     assert rows["GPT-6.1 Terra"][1] == "8/8"
     assert rows["GPT-6.1 Terra"][4] == "$0.001218"
     assert svg.find("svg:desc", ns).text == (
-        "30 models attempted on 8 checks: 27 passed 8/8, 2 passed 7/8, "
+        "31 models attempted on 8 checks: 28 passed 8/8, 2 passed 7/8, "
         "Kimi K3.1 Pro 3 responses and 5 rate limits. "
         "Small synthetic sample, not a ranking or production approval."
     )
@@ -2031,7 +2071,7 @@ def test_guide_lists_the_five_added_models_with_their_recorded_results():
         assert re.fullmatch(r"[0-9a-f]{64}", row["result_sha256"])
     for field in ("requests", "api_successful", "api_failures", "valid"):
         assert data["totals"][field] == sum(row[field] for row in data["rows"])
-    assert "30 measured models" in guide
+    assert "31 measured models" in guide
     serialized = json.dumps(data)
     for marker in ("/home/", "scratch", '"response":', '"api_key":', "req_01"):
         assert marker not in serialized

@@ -1,0 +1,118 @@
+{
+  "schema_version": 1,
+  "observed_on": "2026-12-04",
+  "reviewed_on": "2026-12-04",
+  "tool_version": "2.27.5",
+  "source_commit": "ddce8180c4d8bdacea27d4a238fe8455e910b60f",
+  "source_dirty": false,
+  "approved_maximum_requests": 8,
+  "approved_maximum_token_estimate_usd": 0.4,
+  "planned_maximum_token_estimate_usd": 0.0258448,
+  "display_title": "Observed results on a support-routing contract",
+  "method": {
+    "case_source": "examples/current-model-comparison.json",
+    "case_set_sha256": "44818b3e81922a95709dd7553d10553153eb51098bbec48d32c2c2244688483e",
+    "case_count": 8,
+    "suite_repetitions": 1,
+    "warmups": 0,
+    "concurrency": 1,
+    "attempts": 1,
+    "max_output_tokens": 1024,
+    "temperature": "omitted",
+    "reasoning": "low effort where supported; provider-specific options retained per row",
+    "response_retention": "full response fields retained for failures only; bounded previews and evaluation flags may remain for passing calls",
+    "latency_scope": "successful API responses only, including contract failures; excludes API errors",
+    "native_routes": "Native MiniMax route. No OpenRouter fallback.",
+    "sample_limit": "single host, one call per case/model; not a model ranking or production approval"
+  },
+  "totals": {
+    "requests": 8,
+    "api_successful": 8,
+    "api_failures": 0,
+    "valid": 8,
+    "contract_failures": 0,
+    "retry_count": 0,
+    "estimated_cost_usd": 0.0011362,
+    "known_cost_subtotal_usd": 0.0011362,
+    "known_cost_requests": 8,
+    "missing_usage_requests": 0
+  },
+  "rows": [
+    {
+      "provider": "minimax",
+      "model": "MiniMax-M4",
+      "display_name": "MiniMax M4",
+      "route": "MiniMax",
+      "observed_on": "2026-12-04",
+      "observed_model": "MiniMax-M4",
+      "requests": 8,
+      "api_successful": 8,
+      "api_failures": 0,
+      "valid": 8,
+      "contract_failures": 0,
+      "retry_count": 0,
+      "mean_latency_seconds": 1.0613234914053464,
+      "latency_p50_seconds": 1.0221444990602322,
+      "latency_p95_seconds": 1.4532174634165131,
+      "mean_ttft_seconds": 1.047978647504351,
+      "input_tokens": 2004,
+      "cached_input_tokens": 1284,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 160,
+      "estimated_cost_usd": 0.0011362,
+      "known_cost_subtotal_usd": 0.0011362,
+      "cost_coverage": {
+        "known_requests": 8,
+        "unobserved_retry_requests": 0,
+        "missing_usage_requests": 0,
+        "missing_price_requests": 0
+      },
+      "configured_cap_usd": 0.4,
+      "decision": "pass",
+      "failures": [],
+      "request": {
+        "max_output_tokens": 1024,
+        "retry": {
+          "max_attempts": 1
+        },
+        "provider_options": {
+          "minimax": {
+            "reasoning_effort": "low"
+          }
+        }
+      },
+      "configuration": {
+        "name": "latest-models-minimax-MiniMax-M4",
+        "models": [
+          {
+            "provider": "minimax",
+            "model": "MiniMax-M4"
+          }
+        ],
+        "request": {
+          "max_output_tokens": 1024,
+          "retry": {
+            "max_attempts": 1
+          },
+          "provider_options": {
+            "minimax": {
+              "reasoning_effort": "low"
+            }
+          }
+        },
+        "suite_repetitions": 1,
+        "warmups": 0,
+        "concurrency": 1,
+        "timeout_seconds": 120,
+        "max_requests": 8,
+        "max_estimated_cost_usd": 0.4,
+        "require_current_pricing": true,
+        "save_responses": "failures"
+      },
+      "config_sha256": "59db3796684f9607b165feb0dccc2b0a25a93f4a8fd80bd0ca82eb446ba57bad",
+      "result_sha256": "1894a500f1e19bc1f96d3d2d13134b6c6e10cf2773e50fa2bf8a935cc29894e4",
+      "pricing_fingerprint": "f4d529c038bf6cd04b4be18ce223abe1e391dceb861c6ab6f66fa62074b7b9f9",
+      "validator_version": "output-schema-4"
+    }
+  ]
+}

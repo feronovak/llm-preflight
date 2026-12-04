@@ -35,6 +35,7 @@ EXAMPLES = (
     "kimi-k3.1-pro-highspeed",
     "minimax-m3.1-flash",
     "minimax-m3",
+    "minimax-m4",
     "mistral-large-4",
     "cohere-command-a-plus",
     "mythos-5.1-restricted",

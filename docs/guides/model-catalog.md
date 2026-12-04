@@ -1,6 +1,6 @@
 # Model catalogue: discover, test, and keep models
 
-**Last reviewed:** 2026-12-03 · **As of:** v2.27.5
+**Last reviewed:** 2026-12-04 · **As of:** v2.28.0
 
 Use the catalogue when you want a small, trusted list of models for your own
 work. It is deliberately a local workflow: provider catalogues are broad;
@@ -32,18 +32,26 @@ Press Enter to include all supported providers (`openai`, `anthropic`,
 `gemini`, `xai`, `openrouter`, `deepseek`, `qwen`, `typesafe`). Version 2.23.0 also
 includes `moonshot`, `minimax`, `mistral`, and `cohere`; `meta` is included too.
 See [native provider checks](native-providers.md). Z.ai is available through
-configured native models and has no integrated metadata discovery. Official
+configured native models and has no integrated metadata discovery. `foundry`
+and `bedrock` have no discovery either, and `catalog init` refuses them. Official
 direct-provider prices this package ships are listed in
 [current snapshots](current-snapshots.md). The command creates:
 
 ```text
 benchmarks/
+├── .gitignore       # keeps the workspace out of git
+├── .env.production  # your API keys (a link to a neighbouring file if one exists)
 ├── watch.json       # what to discover and how candidate tests should run
 ├── approved.json    # models you deliberately keep
 ├── candidates.json  # temporary test plan; created later
 ├── results/         # saved benchmark evidence
 └── .llm-preflight/  # automatic catalogue snapshots and probe evidence
 ```
+
+The key file, `watch.json` and `approved.json` are created readable by you only
+(mode 0600), and a new workspace directory and `results/` as 0700. In a
+directory that already holds your own files, such as `catalog init .`, the
+`.gitignore` names only the workspace files and leaves your files visible.
 
 Keep API keys in `benchmarks/.env.production`, never in JSON or Git. If your
 project already has a neighbouring `.env.production`, setup reuses it rather

@@ -4,7 +4,7 @@ Use the `v2.27.5` Action with `package-version: "2.27.5"` for reproducible CI.
 An immutable release tag keeps the default of the release before it. An inconclusive paid decision remains exit 3; null cost
 and incomplete subtotals remain visible in attached evidence.
 
-**Last reviewed:** 2026-12-03 · **As of:** v2.27.5
+**Last reviewed:** 2026-12-04 · **As of:** v2.28.0
 
 `feronovak/llm-preflight` runs three no-spend checks by default: configuration
 doctor, pricing coverage, and a bounded smoke dry-run. It is a local
@@ -119,7 +119,8 @@ for a live integration change.
 pull request instead of running the preflight checks. Set up and approval are
 in the [retirement fix pull request guide](../guides/retirement-fix-pr.md); the
 [workflow template](../../examples/github-actions/retirement-fix-pr.yml) has
-two jobs, `prepare` and `approved-check`.
+two jobs, `prepare` and `approved-check`. Bedrock model IDs are neither edited
+nor listed.
 
 | Input | Default | In mode `retirement-pr` |
 |---|---|---|

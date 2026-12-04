@@ -1446,6 +1446,12 @@ def test_load_saved_result_accepts_legacy_and_empty_results(tmp_path, content):
             "'source_config_path' must be a string",
         ),
         ('{"models": [{"summary": {}}]}', True, "has no 'model' ID"),
+        ('{"models": [{"model": ""}]}', True, "has no 'model' ID"),
+        (
+            '{"models": [{"name": "a", "summary": {"success_rate": true}}]}',
+            False,
+            "'success_rate' that is not a number",
+        ),
     ],
 )
 def test_load_saved_result_names_the_label_in_every_refusal(

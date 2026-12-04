@@ -1,6 +1,6 @@
 # CLI reference
 
-**Last reviewed:** 2026-12-03 · **As of:** v2.27.5
+**Last reviewed:** 2026-12-04 · **As of:** v2.28.0
 
 From **2.22.2**, the terminal/Markdown summary labels mocks, excludes them from provider
 rankings, withholds cost/value recommendations when evidence warnings block
@@ -20,9 +20,9 @@ inputs; see their `--help`.
 
 `llm-preflight --help` lists the subcommands, and each subcommand answers `--help`
 with its own usage, including `models`, `models approve`, `catalog refresh` and
-`mcp`. A usage or config error prints one `error:` line and a
-`run <command> --help for usage` line to stderr, not the full usage block, and exits
-2. The argument errors of `mcp` keep the MCP server's own full usage and print no hint. A bare `--change-plan` takes the next word as its `REF`, so a config path after
+`mcp`. A usage or config error prints one `error:` line to stderr, not the full usage
+block, and exits 2; a usage error, or a benchmark command's config error, adds a
+`run <command> --help for usage` line. The argument errors of `mcp` keep the MCP server's own full usage and print no hint. A bare `--change-plan` takes the next word as its `REF`, so a config path after
 it is read as the `REF`; put the config first or write `--change-plan=REF`.
 
 Render a saved result without running a benchmark:
@@ -286,10 +286,10 @@ temporary candidate plan, benchmark execution, and permanent approval separate.
 
 | Command | Purpose |
 |---|---|
-| `catalog init [DIRECTORY] [--providers LIST] [--replace]` | Create a private local workspace with `watch.json`, `approved.json`, `.env.production`, and `results/`. In a new directory, or one that holds only workspace files, a `.gitignore` containing `*` keeps the whole workspace out of git. In a directory that already holds other files (for example `catalog init .` in a project), the `.gitignore` names only the workspace files and your own files stay visible to git; an existing `.gitignore` is appended to, never replaced. The files are created mode 0600 and a new directory 0700; an existing key file is left as it is, and when a neighbouring `.env.production` exists the workspace key file links to it and keeps its mode. Without `--providers`, it asks once and Enter means all supported providers (`openai`, `anthropic`, `gemini`, `xai`, `openrouter`, `deepseek`, `qwen`, `typesafe`). For an existing workspace, it asks before rewriting only `watch.json`; `--replace` is the scripted equivalent and preserves approvals, keys, and results. |
+| `catalog init [DIRECTORY] [--providers LIST] [--replace]` | Create a private local workspace with `watch.json`, `approved.json`, `.env.production`, and `results/`. In a new directory, or one that holds only workspace files, a `.gitignore` containing `*` keeps the whole workspace out of git. In a directory that already holds other files (for example `catalog init .` in a project), the `.gitignore` names only the workspace files and your own files stay visible to git; an existing `.gitignore` is appended to, never replaced. The files are created mode 0600 and a new directory 0700; an existing key file is left as it is, and when a neighbouring `.env.production` exists the workspace key file links to it and keeps its mode. It refuses (exit 2) a symbolic link at `watch.json`, a dangling link at `approved.json`, and a dangling `.gitignore` link in a directory that holds only workspace files, instead of writing through it. Without `--providers`, it asks once and Enter means all supported providers (`openai`, `anthropic`, `gemini`, `xai`, `openrouter`, `deepseek`, `qwen`, `typesafe`, `moonshot`, `minimax`, `mistral`, `cohere`; not `zai`, `foundry` or `bedrock`). For an existing workspace, it asks before rewriting only `watch.json`; `--replace` is the scripted equivalent and preserves approvals, keys, and results. |
 | `catalog refresh WATCH_CONFIG` | Fetch provider metadata, classify catalogue entries, update the local snapshot, and report per-model `smoke_eligibility`. It makes no generation requests unless `--test` is given (see below). Optional legacy watch flags such as `--json`, `--snapshot`, and `--env-file` remain available. With `--write-config PATH --against APPROVED` it writes a benchmark config for newly discovered models (`--replace` overwrites an existing one). `--all-unapproved` writes every smoke-eligible unapproved model, and `--select-candidates` asks you on stdin to choose a small text-generation candidate set first. Both apply only together with `--write-config` and are silently ignored without it. |
 | `catalog prepare WATCH_CONFIG --against APPROVED --output CANDIDATES` | Group unapproved `text-ready` candidates by provider, require an explicit model selection, then write a temporary benchmark plan containing only smoke-eligible rows. `text-candidate` models first use `catalog probe`; non-text, unpriced, unbounded, or unproven rows remain visible in refresh eligibility output. Use `--replace` only when deliberately rebuilding that plan. |
-| `catalog probe WATCH_CONFIG [--models LIST] [--ledger PATH] [--no-env-file | --env-file PATH]` | Review `text-candidate` models, then make one explicitly confirmed, provider-native minimal request per selection. It uses the same explicit environment-file controls as benchmark runs. Results are saved locally in `.llm-preflight/capabilities.json` next to the watch config, or at `--ledger PATH`; response text and keys are never stored. |
+| `catalog probe WATCH_CONFIG [--models LIST] [--ledger PATH] [--no-env-file | --env-file PATH]` | Review `text-candidate` models, then make one explicitly confirmed, provider-native minimal request per selection. It uses the same explicit environment-file controls as benchmark runs. Results are saved locally in `.llm-preflight/capabilities.json` next to the watch config, or at `--ledger PATH`; response text and keys are never stored. A symbolic link at the ledger path is refused (exit 2) before the confirmation prompt and before any request. |
 | `catalog test WATCH_CONFIG --approved APPROVED --output CONFIG` | Write a runnable benchmark plan for permanent approved models, using the test settings in the watch config. |
 | `CANDIDATES --interactive --approve-to APPROVED` | Run the single interactive benchmark flow, then offer passing models for approval. |
 | `models approve PROVIDER:MODEL --from RESULT --approved APPROVED` | Explicitly approve one passing model from a saved result, optionally with `--note TEXT`. A route the result masks is restored from its `source_config_path` config; without it the command exits 2 and writes nothing. |

@@ -1,6 +1,6 @@
 # Git-aware change plans
 
-**Last reviewed:** 2026-12-03 · **As of:** v2.27.5
+**Last reviewed:** 2026-12-04 · **As of:** v2.28.0
 
 Use a change plan after an agent or engineer edits an LLM integration and before
 the ordinary no-spend checks:
@@ -45,7 +45,8 @@ reference, and a staged file is read from the index as well as the work tree;
 triggers from either carry `change` set to `deleted` or `staged`.
 
 Its findings are deliberately incomplete: dynamic model selection and generated
-prompts require human review. Treat the recommended `--doctor`, optional
+prompts require human review. Bedrock model IDs are not read, so review a
+Bedrock model change by hand. Treat the recommended `--doctor`, optional
 `--contract-check`, and `--dry-run` commands as the next no-spend steps, not as
 approval for a live benchmark.
 

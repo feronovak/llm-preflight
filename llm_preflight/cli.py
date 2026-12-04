@@ -90,6 +90,7 @@ from .pricing import (
     pricing_freshness_report,
     resolve_pricing,
 )
+from .private_files import write_private_text
 from .profiles import BUILTIN_PROFILES
 from .redaction import (
     mask_base_url,
@@ -1736,14 +1737,6 @@ def _missing_discovery_keys(config: dict[str, Any]) -> list[str]:
     return missing
 
 
-def _write_private_file(path: Path, content: str) -> None:
-    """Write ``content`` to ``path`` readable by the owner only."""
-    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
-        os.fchmod(handle.fileno(), 0o600)
-        handle.write(content)
-
-
 _CATALOG_WORKSPACE_ENTRIES = (
     "watch.json",
     "approved.json",
@@ -1771,7 +1764,7 @@ def _ignore_catalog_workspace(directory: Path) -> None:
     if not others:
         if not gitignore.exists():
             directory.mkdir(mode=0o700, parents=True, exist_ok=True)
-            _write_private_file(gitignore, "*\n")
+            write_private_text(gitignore, "*\n", label=".gitignore")
         return
     existing = gitignore.read_text(encoding="utf-8") if gitignore.exists() else ""
     present = {line.strip() for line in existing.splitlines()}
@@ -1795,7 +1788,7 @@ def _create_catalog_env_file(env_path: Path) -> None:
     if shared_env.is_file():
         env_path.symlink_to(os.path.relpath(shared_env, env_path.parent))
         return
-    _write_private_file(env_path, _ENV_TEMPLATE)
+    write_private_text(env_path, _ENV_TEMPLATE, label=".env.production")
 
 
 def _watch_new_main(argv: list[str], prog: str | None = None) -> None:
@@ -2274,9 +2267,15 @@ def _catalog_main(argv: list[str]) -> None:
             "request": dict(SMOKE_REQUEST),
             "discovery": [sources[name] for name in names],
         }
-        _write_private_file(watch_path, json.dumps(watch, indent=2) + "\n")
+        write_private_text(
+            watch_path, json.dumps(watch, indent=2) + "\n", label="watch.json"
+        )
         if not approved_path.exists():
-            _write_private_file(approved_path, '{"models": [], "approvals": []}\n')
+            write_private_text(
+                approved_path,
+                '{"models": [], "approvals": []}\n',
+                label="approved.json",
+            )
         env_path = args.directory / ".env.production"
         if not env_path.exists():
             _create_catalog_env_file(env_path)
@@ -2324,6 +2323,11 @@ def _catalog_main(argv: list[str]) -> None:
         print(f"Not a generic text benchmark: {other}")
         if not candidates:
             return
+        ledger = (
+            args.ledger or args.config.parent / ".llm-preflight" / "capabilities.json"
+        )
+        if ledger.is_symlink():
+            raise ValueError("capability ledger path must not be a symbolic link")
         for index, model in enumerate(candidates, 1):
             print(f"  {index}. {model['provider']}:{model['model']}")
         answer = args.models
@@ -2339,9 +2343,6 @@ def _catalog_main(argv: list[str]) -> None:
         if input("Run probes? [y/N]: ").strip().casefold() not in {"y", "yes"}:
             print("Cancelled.")
             return
-        ledger = (
-            args.ledger or args.config.parent / ".llm-preflight" / "capabilities.json"
-        )
         with benchmark_run_lock(ledger.parent):
             for model in selected:
                 probe = probe_model(model, ledger)

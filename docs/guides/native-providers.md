@@ -1,10 +1,11 @@
 # Check current native models
 
-**Last reviewed:** 2026-12-03 · **As of:** v2.27.5
+**Last reviewed:** 2026-12-04 · **As of:** v2.28.0
 
 Version 2.23.0 adds native Kimi, MiniMax, Mistral and
 Cohere text routes, GPT-6.1 Terra pricing, GLM Flash siblings and restricted
 Mythos pricing. Install `llm-preflight>=2.23.0` to use these additions.
+The `bedrock` provider needs 2.28.0 or later.
 
 The [October 29 comparison](observed-model-comparison.md) now supplies live
 observations for 19 native routes, including Terra, Kimi K3.1 Pro and GLM Flash/FlashX.
@@ -191,7 +192,7 @@ source `live catalog`. It is never labelled `official snapshot`.
 
 ## Run the checks without spending
 
-From the source checkout, with the candidate package installed, run:
+From a source checkout, with llm-preflight installed from it, run:
 
 ```bash
 llm-preflight examples/kimi-k3.1-pro.json --contract-check --json --no-env-file
@@ -201,7 +202,7 @@ llm-preflight examples/kimi-k3.1-pro.json --dry-run --json --no-env-file
 
 Substitute any example from the table. Each contains an accepted `billing`
 fixture and a rejected `sales` fixture, one request, no warmup, one attempt,
-4,096 output tokens and a $0.50 estimated-cost ceiling. The ceiling is a limit,
+4,096 output tokens (8,192 for Bedrock Ergo) and a $0.50 estimated-cost ceiling. The ceiling is a limit,
 not the expected cost or permission to spend. Review the model, prompt, output
 allowance and pricing before any live run. Reasoning can exhaust a small output
 allowance; a local fixture cannot establish that a model will return the answer.

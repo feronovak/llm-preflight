@@ -1,6 +1,6 @@
 # Code map
 
-**Last reviewed:** 2026-12-03 · **As of:** v2.27.5
+**Last reviewed:** 2026-12-04 · **As of:** v2.28.0
 
 Where code lives, and what each area is responsible for.
 
@@ -10,6 +10,7 @@ Where code lives, and what each area is responsible for.
 | `llm_preflight/images.py` | validate and materialize bounded local or caller-supplied image inputs without retaining bytes in results |
 | `llm_preflight/env.py` | resolve and load one explicitly selected project env file without executing shell code or overwriting shell values |
 | `llm_preflight/approval.py` | expiring local approval receipts and canary standing approvals; they never authorize provider work by themselves |
+| `llm_preflight/private_files.py` | atomic owner-only (0600) file writes that refuse a symbolic link |
 | `llm_preflight/attestation.py` | proof-of-preflight: attest a saved result, verify a record, gate a tree |
 | `llm_preflight/canary.py` | structural fingerprints of a contract run and the drift check between two |
 | `llm_preflight/contract_draft.py` | draft an output contract from a project's Python models or a JSON Schema file, reading the code with `ast` only |

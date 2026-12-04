@@ -1,6 +1,6 @@
 # Product map
 
-**Last reviewed:** 2026-12-03 · **As of:** v2.27.5
+**Last reviewed:** 2026-12-04 · **As of:** v2.28.0
 
 What this tool does today. Present tense only — what is open belongs in the
 maintainer's private planning, what shipped belongs in [`CHANGELOG.md`](../CHANGELOG.md).
@@ -44,6 +44,7 @@ module names.
 | `canary run`, `accept` and `compare` — check a frozen contract for silent provider changes from the shape of the answers, never their text | live | `canary.py`, `cli.py`, `docs/guides/canary.md` |
 | `canary approve` — a standing approval with a monthly USD ceiling and request cap for repeated runs, with a ledger; recorded approval, not a paid-run authority by itself | live | `approval.py`, `canary.py`, `cli.py`, `docs/reference/results.md` |
 | Native Microsoft Foundry route for the v1 OpenAI-compatible endpoint, with an optional `deployment` | live | `providers.py`, `client.py`, `docs/reference/cli.md` |
+| Native Amazon Bedrock `bedrock-runtime` Chat Completions route with a Bedrock API key and a Region `base_url`; tested with mocked fixtures only, not live-smoked | live | `providers.py`, `client.py`, `docs/guides/native-providers.md` |
 | `llm-preflight mcp --workspace PATH` — start the MCP server from the main command, the same as `llm-preflight-mcp` | live | `cli.py`, `mcp.py`, `docs/automation/mcp.md` |
 | Expiring local approval receipts — bind a review note to one dry-run plan and its bounds, without granting paid-run authority | live | `approval.py`, `cli.py` |
 | Terminal report — label local mock evidence, exclude mock rankings, suppress incomplete-evidence value recommendations, and label estimated costs | live | `runner.py`, `docs/reference/decision.md` |

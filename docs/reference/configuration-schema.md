@@ -1,6 +1,6 @@
 # Configuration reference
 
-**Last reviewed:** 2026-12-03 · **As of:** v2.27.5
+**Last reviewed:** 2026-12-04 · **As of:** v2.28.0
 
 Configurations are JSON. A config requires `models` or `discovery`, and either
 one top-level `prompt` or one or more named `prompts`.
@@ -85,7 +85,8 @@ deterministic local fixtures.
 Supported provider names are `openai`, `anthropic`, `gemini`, `xai`,
 `openrouter`, `deepseek`, `qwen`, `zai`, `moonshot`, `minimax`, `mistral`, `cohere`,
 `foundry`, `bedrock`, `typesafe`, `openai_compatible`, and `mock`.
-Native `zai` text runs are supported; its catalogue is not implemented.
+Native `zai`, `foundry` and `bedrock` text runs are supported; their catalogues
+are not implemented, so they cannot be `discovery` providers.
 `foundry` requires `base_url` (`https`, ending `/openai/v1`) and accepts an
 optional `deployment` (1-64 ASCII letters, digits, `.`, `_`, `-`; defaults to
 `model`), an optional `deployment_type` (`global`, `data_zone` or `regional`;

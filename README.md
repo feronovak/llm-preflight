@@ -2,7 +2,7 @@
 
 <!-- mcp-name: io.github.feronovak/llm-preflight -->
 
-**Last reviewed:** 2026-12-02 · **As of:** v2.27.5
+**Last reviewed:** 2026-12-04 · **As of:** v2.28.0
 
 [![PyPI](https://img.shields.io/pypi/v/llm-preflight)](https://pypi.org/project/llm-preflight/)
 [![Tests](https://github.com/feronovak/llm-preflight/actions/workflows/tests.yml/badge.svg)](https://github.com/feronovak/llm-preflight/actions/workflows/tests.yml)
@@ -140,6 +140,12 @@ For benchmark runs, read the decision before acting:
 
 ## New
 
+- `MiniMax-M4` has a bundled price and is listed by `catalog init`; it requires
+  adaptive thinking. See
+  [current snapshots](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/current-snapshots.md).
+- A native [`bedrock` provider](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/native-providers.md#amazon-bedrock)
+  for Amazon Bedrock's Chat Completions route, with a Bedrock API key and bundled
+  retirement rows. It is not live-smoked: tested with mocked fixtures only.
 - [`canary`](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/canary.md)
   checks a frozen contract on a schedule for silent provider changes, under a
   standing approval and a monthly ledger.

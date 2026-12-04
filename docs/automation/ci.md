@@ -1,6 +1,6 @@
 # CI and JSON output
 
-**Last reviewed:** 2026-12-03 · **As of:** v2.27.5
+**Last reviewed:** 2026-12-04 · **As of:** v2.28.0
 
 ## JSON output and exit status
 
@@ -38,8 +38,8 @@ llm-preflight benchmark.json --json --no-save > current.json
 llm-preflight --diff baseline.json current.json --json --ci > comparison.json
 ```
 
-The second command exits 1 when configured baseline thresholds regress and
-otherwise exits 0. This two-command form writes a standalone comparison
+The second command exits 1 when configured baseline thresholds regress, 2 when
+either file is missing or is not a saved result, and otherwise 0. This two-command form writes a standalone comparison
 artifact.
 
 `--baseline baseline.json --ci` also gates a live run. With `--json`, it emits
@@ -123,8 +123,7 @@ the null total and incomplete subtotal in CI consumers. Legacy artifacts
 without `cost_coverage` cannot substantiate cost completeness or savings.
 Unsupported output-schema constraints fail before requests (exit 2). Strict
 pricing checks expire dated evidence independently of source descriptions.
-The starter workflow remains pinned to the latest published package until the
-new release is available.
+
 It documents the bounded local tool set, workspace rules, and explicit paid-run
 confirmation separately from the CI workflow.
 

@@ -51,6 +51,8 @@ def test_source_audit_reports_literal_model_ids_without_network(tmp_path):
         "anthropic",
         "foundry",
         "gemini",
+        "minimax",
+        "mistral",
         "openai",
     ]
     assert any("not a verdict" in note for note in report["notes"])
@@ -761,3 +763,50 @@ def test_backtick_in_python_is_not_reported(tmp_path):
     (tmp_path / "app.py").write_text('"""Use ``gpt-4o`` or `gpt-4o`."""\n')
 
     assert audit_source(tmp_path)["references"] == []
+
+
+def test_source_audit_reports_minimax_m2_5_as_retired():
+    report = audit_source_text(
+        Path("app.py"), 'model = "MiniMax-M2.5"\n', today=date(2026, 12, 2)
+    )
+
+    reference = report["references"][0]
+    assert reference["provider"] == "minimax"
+    assert reference["retirement"]["status"] == "retired"
+    assert report["decision"] == "fail"
+
+
+def test_source_audit_reports_dated_mistral_large_as_retired():
+    report = audit_source_text(
+        Path("app.py"), 'model = "mistral-large-2411"\n', today=date(2026, 12, 2)
+    )
+
+    reference = report["references"][0]
+    assert reference["provider"] == "mistral"
+    assert reference["retirement"]["status"] == "retired"
+
+
+def test_source_audit_does_not_read_codestral_ids():
+    report = audit_source_text(
+        Path("app.py"), 'model = "codestral-2508"\n', today=date(2026, 12, 2)
+    )
+
+    assert report["references"] == []
+
+
+def test_source_audit_reports_minimax_m2_1_as_retired_without_a_date():
+    report = audit_source_text(
+        Path("app.py"), 'model = "MiniMax-M2.1"\n', today=date(2026, 12, 2)
+    )
+
+    retirement = report["references"][0]["retirement"]
+    assert retirement["status"] == "retired"
+    assert "retirement_date" not in retirement
+
+
+def test_source_audit_does_not_read_the_m2_her_id():
+    report = audit_source_text(
+        Path("app.py"), 'model = "M2-her"\n', today=date(2026, 12, 2)
+    )
+
+    assert report["references"] == []

@@ -40,7 +40,7 @@ EXAMPLES = (
     "mythos-5.1-restricted",
     "native-chinese-smoke",
     "approved-smoke",
-    "gemini-4-argon",
+    "gemini-4-carbon",
     "cross-provider-run",
     "frontier-candidates",
     "flagship-comparison",

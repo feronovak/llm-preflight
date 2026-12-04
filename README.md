@@ -2,7 +2,7 @@
 
 <!-- mcp-name: io.github.feronovak/llm-preflight -->
 
-**Last reviewed:** 2026-11-29 · **As of:** v2.26.0
+**Last reviewed:** 2026-12-02 · **As of:** v2.27.5
 
 [![PyPI](https://img.shields.io/pypi/v/llm-preflight)](https://pypi.org/project/llm-preflight/)
 [![Tests](https://github.com/feronovak/llm-preflight/actions/workflows/tests.yml/badge.svg)](https://github.com/feronovak/llm-preflight/actions/workflows/tests.yml)
@@ -14,7 +14,8 @@ Define the JSON shape, routing labels, or exact output your feature needs.
 Check responses against those rules, preview provider requests and estimated
 cost, and keep the decision, latency and cost as evidence for the change review.
 It also tells you which literal model IDs in your code are retired or retiring
-(Anthropic, OpenAI and selected Gemini models; Foundry `MAI-Thinking-1` for
+(Anthropic, OpenAI and selected Gemini models; MiniMax's retired models and Mistral's deprecated
+and retired text models, where the scan reads only `mistral-large-*`; Foundry `MAI-Thinking-1` for
 configured models, not the source scan).
 
 A passing run is evidence for your account, prompts and validators. It is not
@@ -139,11 +140,23 @@ For benchmark runs, read the decision before acting:
 
 ## New
 
-Claude Fable 5.2, Gemini 3.1 Flash-Lite, Gemini 4 Hydrogen, Gemini 4 Neon, Qwen4 Max, GPT-6.2 Sol, GPT-6.2 Astra and four more models in the
-[comparison guide](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/observed-model-comparison.md).
-The guide covers 31 routes; the 31st, Claude Mythos 5.2, returned HTTP 404 on
-all eight calls. Everything else
-is on the [releases page](https://github.com/feronovak/llm-preflight/releases).
+- [`canary`](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/canary.md)
+  checks a frozen contract on a schedule for silent provider changes, under a
+  standing approval and a monthly ledger.
+- [`draft-contract`](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/draft-contract.md)
+  drafts an output contract from your Python models or a JSON Schema, with the
+  source line of every rule.
+- [`retirement-pr`](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/retirement-fix-pr.md)
+  replaces retiring model IDs in your checkout and writes the pull request body;
+  the Action's `mode: retirement-pr` opens the draft pull request. The one paid
+  check runs only after an approval comment.
+- Bundled Cohere prices for `command-r-plus-08-2024` and the deprecated
+  `command-r`, `command-r-plus` and `command-light` families; see
+  [current snapshots](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/current-snapshots.md).
+- Examples for [Amazon Ergo and Meta Muse](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/native-providers.md#amazon-ergo)
+  (no bundled prices).
+
+Everything else is on the [releases page](https://github.com/feronovak/llm-preflight/releases).
 
 ## Observed results on a support-routing contract
 
@@ -241,7 +254,7 @@ keeping its existing fields, to check the validator locally:
 ```
 
 Microsoft Foundry has no starter, because every resource has its own URL: copy
-`examples/foundry-mai-thinking-1.json` and set `base_url` to your resource's
+`examples/foundry-mai-thinking-1.json` (from a source checkout) and set `base_url` to your resource's
 `/openai/v1` route (key in `FOUNDRY_API_KEY`). The `foundry` provider is not yet
 live-smoked: it is tested with mocked fixtures only.
 
@@ -333,6 +346,14 @@ records also need `gh attestation verify` before the gate. Follow
 [proof of preflight](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/proof-of-preflight.md)
 to configure it. A local fixture pass or installed package does not enforce a
 merge policy. It doesn't certify production behaviour. It proves the check was done.
+
+**Scheduled and automated checks.** [`canary`](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/canary.md)
+reports `stable`, `drift` or `inconclusive` against an accepted baseline; paid
+routes run only under a valid standing approval and ledger.
+[`retirement-pr`](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/retirement-fix-pr.md)
+replaces retiring model IDs with the provider-named replacement and writes a
+pull request body; the Action's `mode: retirement-pr` opens the draft pull
+request. Neither merges.
 
 ### MCP for coding agents
 

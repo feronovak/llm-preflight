@@ -1,6 +1,6 @@
 # Product decisions
 
-**Last reviewed:** 2026-10-14 · **As of:** v2.21.1
+**Last reviewed:** 2026-12-03 · **As of:** v2.27.5
 
 This is a short record of durable product boundaries. It explains the choices
 that shape the public contract; implementation details belong with the code.
@@ -104,6 +104,20 @@ to describe the PyPI UI yank procedure.
 **Consequence:** Reviewers compare checkpoint evidence against the rubric text
 used for that build. Earlier reports and scores are not rewritten, and release
 authorization remains separate from a numeric rating.
+
+## Build rating revision 4
+
+**Decision:** On 2026-12-02, use `build-rating-4` from the next release, retaining the eight
+dimensions, 40 checkpoints and weights. D4 now fails a release whose README
+`As of` stamp does not name the rated version or whose `## New` misses a
+user-facing addition since the baseline tag.
+
+**Why:** 2.27.3 rated 100/100 while the README, the project homepage, still said
+`As of: v2.26.0` and listed none of the 2.27.x features. A stale README was not
+a failing checkpoint.
+
+**Consequence:** Release prep updates the README stamp and `## New` with the
+version bump. Earlier reports keep `build-rating-3` and their scores.
 
 ## Migrate is command-line, plus one read-only MCP tool
 

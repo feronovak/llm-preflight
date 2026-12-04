@@ -1,6 +1,6 @@
 # When to use LLM Preflight
 
-**Last reviewed:** 2026-11-11 · **As of:** v2.24.2
+**Last reviewed:** 2026-12-03 · **As of:** v2.27.5
 
 LLM Preflight is for a local integration change: a model ID, provider route,
 prompt, request option, tool definition, schema, parser, or validation rule.

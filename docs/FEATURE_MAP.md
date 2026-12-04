@@ -1,6 +1,6 @@
 # Product map
 
-**Last reviewed:** 2026-10-13 · **As of:** v2.21.0
+**Last reviewed:** 2026-12-03 · **As of:** v2.27.5
 
 What this tool does today. Present tense only — what is open belongs in the
 maintainer's private planning, what shipped belongs in [`CHANGELOG.md`](../CHANGELOG.md).
@@ -16,7 +16,7 @@ module names.
 | `--doctor` — validate config, keys, model resolution, redacted credential provenance, and pricing coverage without a run | live | `cli.py`, `features.py` |
 | Project configuration reuse — a config-relative env-file reference or explicit override loads existing credentials without copying values; MCP keeps the same workspace boundary | live | `env.py`, `cli.py`, `mcp.py` |
 | `--audit-source` — audit literal model IDs in a repository with pricing and retirement snapshot verdicts, no provider requests | live | `source_audit.py`, `git.py`, `retirements.py`, `cli.py` |
-| Bundled model retirement snapshot of official Anthropic, OpenAI, selected Gemini and Foundry (`MAI-Thinking-1`) sources, including Gemini aliases with no shutdown date that route to a newer model (recorded active), with a three-state verdict in the scan, doctor and dry-run | live | `retirements.py`, `features.py`, `cli.py`, `docs/guides/retirements.md` |
+| Bundled model retirement snapshot of official Anthropic, OpenAI, selected Gemini, MiniMax (retired models), Mistral (deprecated and retired) and Foundry (`MAI-Thinking-1`) sources, including Gemini aliases with no shutdown date that route to a newer model (recorded active), with a three-state verdict in the scan, doctor and dry-run | live | `retirements.py`, `features.py`, `cli.py`, `docs/guides/retirements.md` |
 | `--change-plan [REF]` — inspect tracked, staged, and untracked Git changes for static LLM contract signals and recommend no-spend checks | live | `change_plan.py`, `git.py`, `source_audit.py`, `cli.py` |
 | `--contract-check` — local accepted/rejected validator fixtures, local image-fixture safety checks, and canonical tool-definition linting, without provider requests | live | `contracts.py`, `images.py`, `runner.py`, `cli.py` |
 | `--baseline` / `--ci` — compare against a previous result, fail when thresholds regress | live | `cli.py` |
@@ -30,7 +30,7 @@ module names.
 | Pricing and cost reporting plus reviewed-snapshot and current-price coverage gates | live | `pricing.py`, `features.py`, `runner.py`, `cli.py` |
 | Native Kimi, MiniMax, Mistral and Cohere text routes, metadata discovery, reviewed price/setting guards and bounded fixture examples | live | `providers.py`, `client.py`, `catalog.py`, `docs/guides/native-providers.md` |
 | Official pricing snapshots for named public model IDs, listed for the current package version | live | `pricing.py`, `docs/guides/current-snapshots.md` |
-| Gemini 4 Argon synchronous GenerateContent requests, thinking/cache accounting, explicit output bounds and scheduled official price changes; deterministic protocol evidence | live | `client.py`, `pricing.py`, `tests/test_clients.py`, `examples/gemini-4-argon.json` |
+| Gemini 4 Argon and Carbon synchronous GenerateContent requests, thinking/cache accounting, explicit output bounds and scheduled official price changes; deterministic protocol evidence | live | `client.py`, `pricing.py`, `tests/test_clients.py`, `examples/gemini-4-carbon.json` |
 | Named profiles, presets, and strict JSON/consumer contracts for repeatable runs | live | `profiles.py`, `presets.py`, `runner.py` |
 | Image-to-text contract inputs — verified local paths or caller data URLs become OpenAI-compatible multipart content or Gemini inline data; image generation remains catalog-only | live | `images.py`, `client.py`, `runner.py` |
 | JSON-preset comparability warnings for Anthropic results | live | `presets.py`, `cli.py`, `runner.py` |
@@ -40,6 +40,11 @@ module names.
 | Secret-safe result provenance — configuration, contract, route, pricing, and combined evidence fingerprints with prompt hashes and spend limits | live | `contracts.py`, `runner.py` |
 | `migrate` — report provider-named replacements for retired models, write a candidate config, and run one bounded smoke with `--run` after a recorded approval receipt | live | `migrate.py`, `cli.py`, `approval.py` |
 | `draft-contract` — draft an output contract from a project's Pydantic, dataclass and TypedDict models or a JSON Schema file, with recorded responses as pass fixtures, with the source line of every rule and no import or run of the code; read-only MCP tool `draft_contract` | live | `contract_draft.py`, `cli.py`, `mcp.py` |
+| `retirement-pr` — replace retiring literal model IDs in a repository with the provider-named replacement and write a pull request body with a `pass`, `fail` or `inconclusive` verdict; the GitHub Action `mode: retirement-pr` opens or updates one draft pull request on a schedule | live | `retirement_pr.py`, `cli.py`, `action.yml`, `docs/guides/retirement-fix-pr.md` |
+| `canary run`, `accept` and `compare` — check a frozen contract for silent provider changes from the shape of the answers, never their text | live | `canary.py`, `cli.py`, `docs/guides/canary.md` |
+| `canary approve` — a standing approval with a monthly USD ceiling and request cap for repeated runs, with a ledger; recorded approval, not a paid-run authority by itself | live | `approval.py`, `canary.py`, `cli.py`, `docs/reference/results.md` |
+| Native Microsoft Foundry route for the v1 OpenAI-compatible endpoint, with an optional `deployment` | live | `providers.py`, `client.py`, `docs/reference/cli.md` |
+| `llm-preflight mcp --workspace PATH` — start the MCP server from the main command, the same as `llm-preflight-mcp` | live | `cli.py`, `mcp.py`, `docs/automation/mcp.md` |
 | Expiring local approval receipts — bind a review note to one dry-run plan and its bounds, without granting paid-run authority | live | `approval.py`, `cli.py` |
 | Terminal report — label local mock evidence, exclude mock rankings, suppress incomplete-evidence value recommendations, and label estimated costs | live | `runner.py`, `docs/reference/decision.md` |
 | `report` — render saved schema-version-1 evidence as offline HTML or a privacy-filtered Markdown summary | live | `reporting.py`, `cli.py`, `action.yml` |

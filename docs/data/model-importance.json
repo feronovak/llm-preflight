@@ -235,6 +235,42 @@
       "reason": "current Anthropic Sonnet, measured 2026-10-29"
     },
     {
+      "provider": "cohere",
+      "model": "command-r-plus-08-2024",
+      "tier": 2,
+      "reason": "Command R+ 08-2024, live on the models page; priced from the pricing FAQ, not smoke-tested"
+    },
+    {
+      "provider": "cohere",
+      "model": "command-r-03-2024",
+      "tier": 3,
+      "reason": "deprecated Sept 15, 2025 (models page); no shutdown date; price is the existing-customer rate"
+    },
+    {
+      "provider": "cohere",
+      "model": "command-r",
+      "tier": 3,
+      "reason": "deprecated Sept 15, 2025 (models page); no shutdown date; price is the existing-customer rate"
+    },
+    {
+      "provider": "cohere",
+      "model": "command-r-plus-04-2024",
+      "tier": 3,
+      "reason": "deprecated Sept 15, 2025 (models page); no shutdown date; price is the existing-customer rate"
+    },
+    {
+      "provider": "cohere",
+      "model": "command-r-plus",
+      "tier": 3,
+      "reason": "deprecated Sept 15, 2025 (models page); no shutdown date; price is the existing-customer rate"
+    },
+    {
+      "provider": "cohere",
+      "model": "command-light",
+      "tier": 3,
+      "reason": "deprecated Sept 15, 2025 (models page); no shutdown date; price is the existing-customer rate"
+    },
+    {
       "provider": "deepseek",
       "model": "deepseek-flash",
       "tier": 2,
@@ -243,8 +279,8 @@
     {
       "provider": "deepseek",
       "model": "deepseek-v4-flash",
-      "tier": 2,
-      "reason": "DeepSeek small size"
+      "tier": 3,
+      "reason": "retired legacy name, served by deepseek-flash"
     },
     {
       "provider": "deepseek",
@@ -368,6 +404,54 @@
     },
     {
       "provider": "minimax",
+      "model": "minimax-m2.5",
+      "tier": 3,
+      "reason": "retired 2026-11-18"
+    },
+    {
+      "provider": "minimax",
+      "model": "minimax-m2.5-highspeed",
+      "tier": 3,
+      "reason": "retired 2026-11-18"
+    },
+    {
+      "provider": "minimax",
+      "model": "minimax-m2.7",
+      "tier": 3,
+      "reason": "retired 2026-11-18"
+    },
+    {
+      "provider": "minimax",
+      "model": "minimax-m2.7-highspeed",
+      "tier": 3,
+      "reason": "retired 2026-11-18"
+    },
+    {
+      "provider": "minimax",
+      "model": "minimax-m2.1",
+      "tier": 3,
+      "reason": "retired, listed on MiniMax's retired models table"
+    },
+    {
+      "provider": "minimax",
+      "model": "minimax-m2.1-highspeed",
+      "tier": 3,
+      "reason": "retired, listed on MiniMax's retired models table"
+    },
+    {
+      "provider": "minimax",
+      "model": "minimax-m2",
+      "tier": 3,
+      "reason": "retired, listed on MiniMax's retired models table"
+    },
+    {
+      "provider": "minimax",
+      "model": "m2-her",
+      "tier": 3,
+      "reason": "retired, listed on MiniMax's retired models table"
+    },
+    {
+      "provider": "minimax",
       "model": "MiniMax-M3",
       "tier": 1,
       "reason": "newest MiniMax flagship, measured 2026-11-11"
@@ -380,6 +464,258 @@
     },
     {
       "provider": "mistral",
+      "model": "codestral-2508",
+      "tier": 3,
+      "reason": "deprecated, retires 2026-12-31"
+    },
+    {
+      "provider": "mistral",
+      "model": "mistral-large-2512",
+      "tier": 3,
+      "reason": "deprecated, retires 2027-04-30"
+    },
+    {
+      "provider": "mistral",
+      "model": "mistral-medium-3-5",
+      "tier": 3,
+      "reason": "deprecated, retires 2027-04-30"
+    },
+    {
+      "provider": "mistral",
+      "model": "labs-leanstral-1-5",
+      "tier": 3,
+      "reason": "retired 2026-09-30"
+    },
+    {
+      "provider": "mistral",
+      "model": "zai-glm-5-2",
+      "tier": 3,
+      "reason": "retired 2026-10-31"
+    },
+    {
+      "provider": "mistral",
+      "model": "glm-5-2",
+      "tier": 3,
+      "reason": "retired 2026-10-31"
+    },
+    {
+      "provider": "mistral",
+      "model": "open-mistral-nemo-2407",
+      "tier": 3,
+      "reason": "retired 2026-07-31"
+    },
+    {
+      "provider": "mistral",
+      "model": "open-mistral-nemo",
+      "tier": 3,
+      "reason": "retired 2026-07-31"
+    },
+    {
+      "provider": "mistral",
+      "model": "mistral-medium-2505",
+      "tier": 3,
+      "reason": "retired 2026-08-31"
+    },
+    {
+      "provider": "mistral",
+      "model": "mistral-medium-2508",
+      "tier": 3,
+      "reason": "retired 2026-08-31"
+    },
+    {
+      "provider": "mistral",
+      "model": "magistral-medium-2509",
+      "tier": 3,
+      "reason": "retired 2026-07-31"
+    },
+    {
+      "provider": "mistral",
+      "model": "devstral-2512",
+      "tier": 3,
+      "reason": "retired 2026-07-31"
+    },
+    {
+      "provider": "mistral",
+      "model": "labs-leanstral-2603",
+      "tier": 3,
+      "reason": "retired 2026-06-30"
+    },
+    {
+      "provider": "mistral",
+      "model": "mistral-small-2506",
+      "tier": 3,
+      "reason": "retired 2026-07-31"
+    },
+    {
+      "provider": "mistral",
+      "model": "magistral-small-2509",
+      "tier": 3,
+      "reason": "retired 2026-07-31"
+    },
+    {
+      "provider": "mistral",
+      "model": "labs-mistral-small-creative",
+      "tier": 3,
+      "reason": "retired 2026-04-30"
+    },
+    {
+      "provider": "mistral",
+      "model": "pixtral-large-2411",
+      "tier": 3,
+      "reason": "retired 2026-05-31"
+    },
+    {
+      "provider": "mistral",
+      "model": "mistral-large-2411",
+      "tier": 3,
+      "reason": "retired 2026-05-31"
+    },
+    {
+      "provider": "mistral",
+      "model": "devstral-medium-2507",
+      "tier": 3,
+      "reason": "retired 2026-05-31"
+    },
+    {
+      "provider": "mistral",
+      "model": "devstral-small-2507",
+      "tier": 3,
+      "reason": "retired 2026-05-31"
+    },
+    {
+      "provider": "mistral",
+      "model": "labs-devstral-small-2512",
+      "tier": 3,
+      "reason": "retired 2026-03-31"
+    },
+    {
+      "provider": "mistral",
+      "model": "pixtral-12b-2409",
+      "tier": 3,
+      "reason": "retired 2025-12-31"
+    },
+    {
+      "provider": "mistral",
+      "model": "ministral-3b-2410",
+      "tier": 3,
+      "reason": "retired 2025-12-31"
+    },
+    {
+      "provider": "mistral",
+      "model": "ministral-8b-2410",
+      "tier": 3,
+      "reason": "retired 2025-12-31"
+    },
+    {
+      "provider": "mistral",
+      "model": "mistral-small-2409",
+      "tier": 3,
+      "reason": "retired 2025-11-30"
+    },
+    {
+      "provider": "mistral",
+      "model": "mistral-small-2501",
+      "tier": 3,
+      "reason": "retired 2025-11-30"
+    },
+    {
+      "provider": "mistral",
+      "model": "mistral-small-2503",
+      "tier": 3,
+      "reason": "retired 2025-11-30"
+    },
+    {
+      "provider": "mistral",
+      "model": "magistral-small-2506",
+      "tier": 3,
+      "reason": "retired 2025-11-30"
+    },
+    {
+      "provider": "mistral",
+      "model": "magistral-small-2507",
+      "tier": 3,
+      "reason": "retired 2025-11-30"
+    },
+    {
+      "provider": "mistral",
+      "model": "devstral-small-2505",
+      "tier": 3,
+      "reason": "retired 2025-11-30"
+    },
+    {
+      "provider": "mistral",
+      "model": "magistral-medium-2506",
+      "tier": 3,
+      "reason": "retired 2025-11-30"
+    },
+    {
+      "provider": "mistral",
+      "model": "magistral-medium-2507",
+      "tier": 3,
+      "reason": "retired 2025-11-30"
+    },
+    {
+      "provider": "mistral",
+      "model": "mistral-saba-2502",
+      "tier": 3,
+      "reason": "retired 2025-09-30"
+    },
+    {
+      "provider": "mistral",
+      "model": "open-codestral-mamba",
+      "tier": 3,
+      "reason": "retired 2025-06-06"
+    },
+    {
+      "provider": "mistral",
+      "model": "codestral-2405",
+      "tier": 3,
+      "reason": "retired 2025-06-16"
+    },
+    {
+      "provider": "mistral",
+      "model": "mistral-medium-2312",
+      "tier": 3,
+      "reason": "retired 2025-06-16"
+    },
+    {
+      "provider": "mistral",
+      "model": "mistral-large-2402",
+      "tier": 3,
+      "reason": "retired 2025-06-16"
+    },
+    {
+      "provider": "mistral",
+      "model": "mistral-small-2402",
+      "tier": 3,
+      "reason": "retired 2025-06-16"
+    },
+    {
+      "provider": "mistral",
+      "model": "open-mixtral-8x7b",
+      "tier": 3,
+      "reason": "retired 2025-03-30"
+    },
+    {
+      "provider": "mistral",
+      "model": "open-mixtral-8x22b",
+      "tier": 3,
+      "reason": "retired 2025-03-30"
+    },
+    {
+      "provider": "mistral",
+      "model": "open-mistral-7b",
+      "tier": 3,
+      "reason": "retired 2025-03-30"
+    },
+    {
+      "provider": "mistral",
+      "model": "mistral-large-2407",
+      "tier": 3,
+      "reason": "retired 2025-03-30"
+    },
+    {
+      "provider": "mistral",
       "model": "mistral-large-4",
       "tier": 1,
       "reason": "newest Mistral flagship, measured 2026-11-11"
@@ -389,6 +725,54 @@
       "model": "mistral-large-4-0",
       "tier": 2,
       "reason": "versioned ID of mistral-large-4"
+    },
+    {
+      "provider": "mistral",
+      "model": "mistral-small-4-0-26-03",
+      "tier": 3,
+      "reason": "versioned ID printed on the model page; the API rejected it on 2026-12-02"
+    },
+    {
+      "provider": "mistral",
+      "model": "mistral-small-2603",
+      "tier": 2,
+      "reason": "Mistral Small 4, generally available, smoke-tested 2026-12-02"
+    },
+    {
+      "provider": "mistral",
+      "model": "ministral-3-14b-25-12",
+      "tier": 3,
+      "reason": "versioned ID printed on the model page; the API rejected it on 2026-12-02"
+    },
+    {
+      "provider": "mistral",
+      "model": "ministral-14b-2512",
+      "tier": 2,
+      "reason": "Ministral 3 14B, generally available, smoke-tested 2026-12-02"
+    },
+    {
+      "provider": "mistral",
+      "model": "ministral-3-8b-25-12",
+      "tier": 3,
+      "reason": "versioned ID printed on the model page; the API rejected it on 2026-12-02"
+    },
+    {
+      "provider": "mistral",
+      "model": "ministral-8b-2512",
+      "tier": 2,
+      "reason": "Ministral 3 8B, generally available, smoke-tested 2026-12-02"
+    },
+    {
+      "provider": "mistral",
+      "model": "ministral-3-3b-25-12",
+      "tier": 3,
+      "reason": "versioned ID printed on the model page; the API rejected it on 2026-12-02"
+    },
+    {
+      "provider": "mistral",
+      "model": "ministral-3b-2512",
+      "tier": 2,
+      "reason": "Ministral 3 3B, generally available, smoke-tested 2026-12-02"
     },
     {
       "provider": "moonshot",
@@ -1028,9 +1412,15 @@
     },
     {
       "provider": "zai",
-      "model": "glm-5.3",
+      "model": "glm-5.4",
       "tier": 1,
-      "reason": "newest Z.ai flagship, measured 2026-10-29"
+      "reason": "newest Z.ai flagship"
+    },
+    {
+      "provider": "zai",
+      "model": "glm-5.3",
+      "tier": 2,
+      "reason": "previous Z.ai flagship, measured 2026-10-29"
     },
     {
       "provider": "zai",

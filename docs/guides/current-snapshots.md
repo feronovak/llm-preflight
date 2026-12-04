@@ -1,12 +1,12 @@
 # Official pricing snapshots and native routes
 
-**Last reviewed:** 2026-12-02 · **As of:** v2.27.2
+**Last reviewed:** 2026-12-02 · **As of:** v2.27.5
 
 This is not a ranking or a complete list of callable models. The catalogue can
 discover IDs returned by supported metadata endpoints; configured native routes
 are described in [native provider checks](native-providers.md).
 
-Package version: **2.27.2**. The table records this version's reviewed
+Package version: **2.27.5**. The table records this version's reviewed
 public-route rates, not account access or model quality.
 The `gpt-5.6-sol`, `gpt-5.6-terra` and five `meta` Muse rows were reviewed on 2026-12-02 and
 become stale on 2027-01-02. The official pages now list Sol at 5.00 input and
@@ -16,7 +16,9 @@ no prices on 2026-12-01, so their rates could not be re-read. The
 `claude-haiku-4-5-20251001` and `claude-opus-4-8` rows were reviewed on
 2026-11-23 and become stale on 2026-12-24. The seven `xai` rows (`grok-4.3`,
 the three `grok-4.20-0309` rows, `grok-4.5`, `grok-4.6` and `grok-4.7`) were
-reviewed on 2026-11-27 and become stale on 2026-12-28. Every other price row
+reviewed on 2026-11-27 and become stale on 2026-12-28. The `glm-5.4` row, the eight `mistral-small` and `ministral` rows and the
+`glm-5.3`, `glm-5.3-flash` and `glm-5.3-flashx`, four `deepseek` and two `minimax`
+rows were reviewed on 2026-12-02 and become stale on 2027-01-02. The `gpt-6-cyber` row was reviewed on 2026-12-03 and becomes stale on 2027-01-03: the official model page now lists the long-context cache-write rate. Every other price row
 was reviewed on 2026-11-21 and becomes stale on 2026-12-22. Explicit owner overrides
 retain their own evidence and review dates.
 
@@ -59,7 +61,9 @@ endpoint is integrated. `foundry` has no default URL and no discovery; `catalog 
 Bundled native prices apply to the reviewed default base URL. A different
 endpoint leaves the price unknown, including persisted official snapshots;
 supply an explicitly reviewed override for that deployment. OpenRouter keeps
-its own route prices. Kimi Highspeed is priced separately from standard Kimi.
+its own route prices, including for Meta Muse (`meta/muse-spark-1.3`), which takes
+no bundled price on that route; see [Meta Muse](native-providers.md#meta-muse). Kimi Highspeed
+is priced separately from standard Kimi.
 
 The bundled retirement rows have a visible end date. The doctor and dry-run
 report `snapshot.valid_until` for the selected models' rows (absent when none
@@ -85,7 +89,7 @@ Responses API, so a run needs `adapter: openai_responses`.
 | `openai` | `gpt-6.2-sol` | 2.00 | 10.00 | 2026-11-21 |
 | `openai` | `gpt-6-sol` | 2.00 | 10.00 | 2026-11-21 |
 | `openai` | `gpt-6-luna` | 0.10 | 0.50 | 2026-11-21 |
-| `openai` | `gpt-6-cyber` | 20.00 | 100.00 | 2026-11-21 |
+| `openai` | `gpt-6-cyber` | 20.00 | 100.00 | 2026-12-03 |
 | `openai` | `gpt-5.6-cyber` | 12.50 | 75.00 | 2026-11-21 |
 | `openai` | `gpt-5.6-sol` | 5.00 | 30.00 | 2026-12-02 |
 | `openai` | `gpt-5.6-terra` | 2.00 | 12.00 | 2026-12-02 |
@@ -126,24 +130,39 @@ Responses API, so a run needs `adapter: openai_responses`.
 | `xai` | `grok-4.20-0309-reasoning` | 1.25 | 2.50 | 2026-11-27 |
 | `xai` | `grok-4.20-0309-non-reasoning` | 1.25 | 2.50 | 2026-11-27 |
 | `xai` | `grok-4.20-multi-agent-0309` | 1.25 | 2.50 | 2026-11-27 |
-| `deepseek` | `deepseek-flash` | 0.30 | 1.20 | 2026-11-21 |
-| `deepseek` | `deepseek-v4-flash` | 0.30 | 1.20 | 2026-11-21 |
-| `deepseek` | `deepseek-v4-flash-vision-exp` | 0.30 | 1.20 | 2026-11-21 |
-| `deepseek` | `deepseek-v4-pro` | 1.32 | 3.96 | 2026-11-21 |
+| `deepseek` | `deepseek-flash` | 0.30 | 1.20 | 2026-12-02 |
+| `deepseek` | `deepseek-v4-flash` | 0.30 | 1.20 | 2026-12-02 |
+| `deepseek` | `deepseek-v4-flash-vision-exp` | 0.30 | 1.20 | 2026-12-02 |
+| `deepseek` | `deepseek-v4-pro` | 1.32 | 3.96 | 2026-12-02 |
 | `qwen` | `qwen4-max` | 1.50 | 4.50 | 2026-11-21 |
 | `qwen` | `qwen3.8-max` | 2.00 | 6.00 | 2026-11-21 |
 | `qwen` | `qwen3.8-flash` | 0.15 | 0.47 | 2026-11-21 |
 | `qwen` | `qwen3.7-plus` | 0.40 | 1.60 | 2026-11-21 |
-| `zai` | `glm-5.3` | 1.40 | 4.40 | 2026-11-21 |
-| `zai` | `glm-5.3-flash` | 0.15 | 0.50 | 2026-11-21 |
-| `zai` | `glm-5.3-flashx` | 0.37 | 1.25 | 2026-11-21 |
+| `zai` | `glm-5.4` | 1.40 | 4.40 | 2026-12-02 |
+| `zai` | `glm-5.3` | 1.40 | 4.40 | 2026-12-02 |
+| `zai` | `glm-5.3-flash` | 0.15 | 0.50 | 2026-12-02 |
+| `zai` | `glm-5.3-flashx` | 0.37 | 1.25 | 2026-12-02 |
 | `anthropic` | `claude-mythos-5-1` | 10.00 | 50.00 | 2026-11-21 |
 | `moonshot` | `kimi-k3.1-pro` | 2.00 | 10.00 | 2026-11-18 |
 | `moonshot` | `kimi-k3.1-pro-highspeed` | 4.00 | 20.00 | 2026-11-18 |
-| `minimax` | `MiniMax-M3.1-Flash` | 0.15 | 0.60 | 2026-11-21 |
-| `minimax` | `MiniMax-M3` | 0.30 | 1.20 | 2026-11-21 |
+| `minimax` | `MiniMax-M3.1-Flash` | 0.15 | 0.60 | 2026-12-02 |
+| `minimax` | `MiniMax-M3` | 0.30 | 1.20 | 2026-12-02 |
 | `mistral` | `mistral-large-4` | 0.70 | 2.10 | 2026-11-21 |
 | `mistral` | `mistral-large-4-0` | 0.70 | 2.10 | 2026-11-21 |
+| `mistral` | `mistral-small-4-0-26-03` | 0.15 | 0.60 | 2026-12-02 |
+| `mistral` | `mistral-small-2603` | 0.15 | 0.60 | 2026-12-02 |
+| `mistral` | `ministral-3-14b-25-12` | 0.20 | 0.20 | 2026-12-02 |
+| `mistral` | `ministral-14b-2512` | 0.20 | 0.20 | 2026-12-02 |
+| `mistral` | `ministral-3-8b-25-12` | 0.15 | 0.15 | 2026-12-02 |
+| `mistral` | `ministral-8b-2512` | 0.15 | 0.15 | 2026-12-02 |
+| `mistral` | `ministral-3-3b-25-12` | 0.10 | 0.10 | 2026-12-02 |
+| `mistral` | `ministral-3b-2512` | 0.10 | 0.10 | 2026-12-02 |
+| `cohere` | `command-r-plus-08-2024` | 2.50 | 10.00 | 2026-12-03 |
+| `cohere` | `command-r-03-2024` | 0.50 | 1.50 | 2026-12-03 |
+| `cohere` | `command-r` | 0.50 | 1.50 | 2026-12-03 |
+| `cohere` | `command-r-plus-04-2024` | 3.00 | 15.00 | 2026-12-03 |
+| `cohere` | `command-r-plus` | 3.00 | 15.00 | 2026-12-03 |
+| `cohere` | `command-light` | 0.30 | 0.60 | 2026-12-03 |
 | `meta` | `muse-wonder-1.0` | 4.00 | 20.00 | 2026-12-02 |
 | `meta` | `muse-spark-1.3` | 1.25 | 4.25 | 2026-12-02 |
 | `meta` | `muse-spark-1.2` | 1.25 | 4.25 | 2026-12-02 |
@@ -162,7 +181,8 @@ Cache reads are priced and cache writes stay unknown. The Contributor IDs
 their price is unknown. Meta publishes no retirement dates, so there are no
 `meta` retirement rows.
 
-DeepSeek rows use peak rates (input, cache hit, output); off-peak is half. Qwen rows use USD list rates; the
+DeepSeek rows use peak rates (input, cache hit, output); off-peak is half. DeepSeek's pricing page lists `deepseek-v4-flash` and
+`deepseek-v4-flash-vision-exp` as retired legacy names that `deepseek-flash` serves at the Flash price; it gives no retirement date, so those rows stay priced. Mistral prints two non-alias IDs for Small 4 and each Ministral 3 size; a one-request smoke on 2026-12-02 showed the API accepts `mistral-small-2603`, `ministral-14b-2512`, `ministral-8b-2512` and `ministral-3b-2512` and rejects the longer versioned IDs (`Invalid model`), which keep their price rows because the model pages print them. Cohere rows come from the legacy-model FAQ on `cohere.com/pricing`; it states the deprecated rates (`command-r`, `command-r-plus` as the aliases of the 03-2024 and 04-2024 models, and `command-light`) for existing customers, gives no shutdown date, and lists `command` at a legacy rate for existing customers without a bundled row; no other Command model has a row. Z.ai rows use input, cache read and output rates. The Z.ai page re-read on 2026-12-03 matches all four rows and lists cached-input storage as limited-time free; storage is not priced here. Qwen rows use USD list rates; the
 Qwen 3.7 Plus source currently shows a temporary 20% discount, so this snapshot
 is a conservative estimate for that model. It has a higher band above 256k
 input. GPT-5.5, GPT-6 and several Grok/Gemini IDs have long-context bands.
@@ -263,14 +283,19 @@ long decode and server-managed conversation state are outside this adapter.
 The tool keeps its existing 256-token default and any explicit output cap.
 Google recommends at least 32,768 for existing applications with smaller caps;
 review that increase against your own budget. The bounded
-[`gemini-4-argon.json`](../../examples/gemini-4-argon.json) example explicitly
+[`gemini-4-carbon.json`](../../examples/gemini-4-carbon.json) example explicitly
 chooses 32,768 tokens, `LOW` thinking, one request, no retries and a $0.35
-estimated-cost ceiling. Preview and check its local fixtures without spending:
+estimated-cost ceiling. Preview and check its local fixtures without spending, from a **source
+checkout** (the wheel does not ship `examples/`):
 
 ```bash
-llm-preflight examples/gemini-4-argon.json --contract-check --json
-llm-preflight examples/gemini-4-argon.json --dry-run --json
+llm-preflight examples/gemini-4-carbon.json --contract-check --json
+llm-preflight examples/gemini-4-carbon.json --dry-run --json
 ```
+
+`gemini-4-argon` is deprecated and shuts down on 2026-12-15, when its requests
+route to `gemini-4-carbon` at the same standard rates, so the example names
+`gemini-4-carbon`.
 
 The example's ceiling covers the introductory output allowance. After the
 published increase it blocks execution until the owner reviews the limits;
@@ -325,9 +350,10 @@ estimate unavailable.
 ### OpenAI cache-write pricing correction
 
 Rechecked October 16 UTC against each model's official page. Version 2.21.0
-adds the published cache-write rate for these six models; their cache-read
-rates and long-context input/output tiers were already bundled. Standard USD
-write rates per million tokens:
+adds the published cache-write rate for the first six models below; their
+cache-read rates and long-context input/output tiers were already bundled. The
+`gpt-6-cyber` row was read on 2026-12-03. Standard USD write rates per million
+tokens:
 
 | Model | Up to 272,000 total input tokens | Above 272,000 total input tokens |
 |---|---:|---:|
@@ -337,6 +363,11 @@ write rates per million tokens:
 | [`gpt-6-astra`](https://developers.openai.com/api/docs/models/gpt-6-astra) | 12.50 | 25.00 |
 | [`gpt-6-sol`](https://developers.openai.com/api/docs/models/gpt-6-sol) | 2.50 | 5.00 |
 | [`gpt-6-luna`](https://developers.openai.com/api/docs/models/gpt-6-luna) | 0.125 | 0.25 |
+| [`gpt-6-cyber`](https://developers.openai.com/api/docs/models/gpt-6-cyber) | 25.00 | 50.00 |
+
+Only the 30-minute write rates are bundled. OpenAI also lists 12-hour write rates
+(50.00 and 100.00 for `gpt-6-cyber`), which are not stored because GPT-6 runs refuse
+`prompt_cache_retention` other than `30m`.
 
 The adapter already retains reported cache-write counts. Cost accounting now
 prices those counts and the no-spend budget includes the possible write
@@ -415,6 +446,14 @@ OpenRouter/Relace measurements retain that host's separate route and prices.
 Native Z.ai catalogue discovery is not implemented. Enter `glm-5.3` explicitly
 for native runs, or discover `z-ai/glm-5.3` through OpenRouter using its live
 route prices. A successful discovery is not an access or compatibility probe.
+
+### Amazon Ergo through OpenRouter
+
+No official snapshot row covers Amazon Ergo. The `openrouter` route reaches
+`amazon/ergo-1.0`. Its price stays `unknown` until `pricing-refresh --write`
+stores the price from OpenRouter's public catalog with the source
+`live catalog`, which needs no key; a native or Bedrock rate is never assumed.
+See [Amazon Ergo](native-providers.md#amazon-ergo) for the example and the unverified Bedrock recipe.
 
 ## Gaps vs this documentation version
 

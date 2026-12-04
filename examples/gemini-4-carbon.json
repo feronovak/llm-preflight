@@ -1,12 +1,12 @@
 {
-  "name": "gemini-4-argon-bounded-contract",
+  "name": "gemini-4-carbon-bounded-contract",
   "prompt": "Reply with exactly: ready",
   "validation": {"exact": "ready"},
   "validation_fixtures": [
     {"name": "accepted-label", "response": "ready", "expect": "pass"},
     {"name": "rejected-label", "response": "not ready", "expect": "fail"}
   ],
-  "models": [{"provider": "gemini", "model": "gemini-4-argon"}],
+  "models": [{"provider": "gemini", "model": "gemini-4-carbon"}],
   "repetitions": 1,
   "warmups": 0,
   "concurrency": 1,

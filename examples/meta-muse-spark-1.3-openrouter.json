@@ -1,0 +1,46 @@
+{
+  "name": "meta-muse-spark-1.3-openrouter-support-routing",
+  "prompt": "I was charged twice for the same subscription. Which support queue should handle this?",
+  "validation": {
+    "exact": "billing"
+  },
+  "validation_fixtures": [
+    {
+      "name": "billing accepted",
+      "response": "billing",
+      "expect": "pass"
+    },
+    {
+      "name": "sales rejected",
+      "response": "sales",
+      "expect": "fail"
+    }
+  ],
+  "models": [
+    {
+      "provider": "openrouter",
+      "model": "meta/muse-spark-1.3"
+    }
+  ],
+  "repetitions": 1,
+  "warmups": 0,
+  "concurrency": 1,
+  "timeout_seconds": 120,
+  "max_requests": 1,
+  "require_current_pricing": false,
+  "save_responses": "failures",
+  "request": {
+    "system_prompt": "Return only one lowercase support queue label: billing, technical, or account.",
+    "max_output_tokens": 4096,
+    "retry": {
+      "max_attempts": 1
+    },
+    "provider_options": {
+      "openrouter": {
+        "reasoning": {
+          "effort": "low"
+        }
+      }
+    }
+  }
+}

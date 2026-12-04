@@ -1,6 +1,6 @@
 # Tests, pricing, and safety
 
-**Last reviewed:** 2026-11-10 · **As of:** v2.24.0
+**Last reviewed:** 2026-12-03 · **As of:** v2.27.5
 
 ## Built-in tests and validation
 

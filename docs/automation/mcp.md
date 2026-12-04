@@ -1,6 +1,6 @@
 # MCP server for coding agents
 
-**Last reviewed:** 2026-11-10 · **As of:** v2.24.0
+**Last reviewed:** 2026-12-03 · **As of:** v2.27.5
 
 Connect a coding agent to an existing project contract, validate it without
 provider access, then review a bounded plan. The local stdio server exposes
@@ -44,7 +44,7 @@ select the MCP executable explicitly from the published package:
     "llm-preflight": {
       "command": "uvx",
       "args": [
-        "--from", "llm-preflight==2.27.2",
+        "--from", "llm-preflight==2.27.5",
         "llm-preflight-mcp",
         "--workspace", "/absolute/path/to/repository"
       ]
@@ -201,6 +201,14 @@ under this selection, never that a model, a budget, a merge or paid work is
 approved. A blocked or undecided gate is a normal result, not a tool error;
 `isError` is reserved for arguments the tool cannot use, such as a path
 outside the workspace or a record that is not JSON.
+
+Tool errors name files relative to the workspace root, and the root itself
+reads `.`; success results keep their absolute paths. A config file that is
+not JSON returns `config <path>: not valid JSON: <decoder message> (line L
+column C)`, with no position when the file is not UTF-8 text; a `prompt_file`
+that is not UTF-8 text is named as `prompts[i].prompt_file`. A line the server cannot parse gets
+JSON-RPC error `-32700`; a JSON array (batching is not supported) or any other
+non-object message gets `-32600`.
 
 For a confirmed live run, a benchmark's relative `env_file` reference is
 accepted only when its resolved path remains within that workspace. An explicit

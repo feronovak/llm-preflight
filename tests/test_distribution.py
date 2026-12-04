@@ -49,7 +49,7 @@ def test_action_smoke_takes_the_package_version_from_the_action_default():
 def test_marketplace_action_installs_the_latest_published_package():
     action = (ROOT / "action.yml").read_text()
 
-    assert 'default: "2.27.2"' in action
+    assert 'default: "2.27.5"' in action
     assert 'python -m pip install "llm-preflight==${version}"' in action
     assert "sleep 20" in action
 
@@ -703,8 +703,64 @@ def test_current_published_package_pins_are_2_23_1():
     from pathlib import Path
 
     root = Path(__file__).resolve().parent.parent
-    assert 'default: "2.27.2"' in (root / "action.yml").read_text()
+    assert 'default: "2.27.5"' in (root / "action.yml").read_text()
     assert (
-        "llm-preflight==2.27.2"
+        "llm-preflight==2.27.5"
         in (root / "examples/github-actions/preflight.yml").read_text()
     )
+
+
+_PIN_PATTERNS = (
+    r"llm-preflight==(\d+\.\d+\.\d+)",
+    r"feronovak/llm-preflight@v(\d+\.\d+\.\d+)",
+    r'package-version: "(\d+\.\d+\.\d+)"',
+)
+_PIN_ROOTS = ("examples", "docs", "README.md")
+# This page names an older version on purpose (a past measured run).
+_HISTORY_PAGES = {"docs/guides/observed-model-comparison.md"}
+
+
+def _published_version() -> str:
+    match = re.search(
+        r'package-version:\n(?:.*\n)*?    default: "([^"]+)"',
+        (ROOT / "action.yml").read_text(),
+    )
+    assert match
+    return match.group(1)
+
+
+def _pinned_versions(path: Path) -> list[str]:
+    text = path.read_text()
+    return [v for pattern in _PIN_PATTERNS for v in re.findall(pattern, text)]
+
+
+def _pin_site_files() -> list[Path]:
+    files = []
+    for name in _PIN_ROOTS:
+        base = ROOT / name
+        found = [base] if base.is_file() else sorted(base.rglob("*"))
+        files += [f for f in found if f.suffix in {".md", ".yml"}]
+    return files
+
+
+def test_every_published_version_pin_matches_action_default():
+    version = _published_version()
+    stale = {}
+    for path in _pin_site_files():
+        name = str(path.relative_to(ROOT))
+        wrong = set(_pinned_versions(path)) - {version}
+        if wrong and name not in _HISTORY_PAGES:
+            stale[name] = sorted(wrong)
+    assert stale == {}
+
+
+def test_releases_page_names_every_pin_site():
+    page = (ROOT / "docs/development/releases.md").read_text()
+    sites = [
+        str(path.relative_to(ROOT))
+        for path in _pin_site_files()
+        if _pinned_versions(path)
+    ]
+    assert sites
+    missing = [s for s in sites if f"`{s}`" not in page]
+    assert missing == []

@@ -21,6 +21,9 @@ from .retirements import GEMINI_MODEL_REDIRECTS
 # DeepSeek snapshots use peak rates (input, cache hit, output); off-peak is half.
 # Qwen 3.8 and Qwen 4 Max snapshots use Model Studio Singapore/International
 # list rates; their cache-hit price needs account-console evidence. TypeSafe Jev bills input only.
+# Cohere rows come from the pricing page FAQ on legacy models; it states the
+# deprecated rates "for existing customers"; `command` is listed there at a
+# legacy rate but is not bundled, and no other Command model has a row.
 # Snapshot rows were reviewed against their primary official sources on
 # their recorded dates. Qwen rows retain USD list rates, excluding temporary
 # discounts.
@@ -41,7 +44,7 @@ PUBLIC_PRICING: dict[tuple[str, str], tuple[float, float, str]] = {
     ("openai", "gpt-6.2-sol"): (2.0, 10.0, "2026-11-21"),
     ("openai", "gpt-6-sol"): (2.0, 10.0, "2026-11-21"),
     ("openai", "gpt-6-luna"): (0.1, 0.5, "2026-11-21"),
-    ("openai", "gpt-6-cyber"): (20.0, 100.0, "2026-11-21"),
+    ("openai", "gpt-6-cyber"): (20.0, 100.0, "2026-12-03"),
     ("openai", "gpt-5.6-cyber"): (12.5, 75.0, "2026-11-21"),
     ("gemini", "gemini-3.1-flash-lite"): (0.25, 1.5, "2026-11-21"),
     ("gemini", "gemini-3.1-pro-preview"): (2.0, 12.0, "2026-11-21"),
@@ -73,27 +76,42 @@ PUBLIC_PRICING: dict[tuple[str, str], tuple[float, float, str]] = {
     ("xai", "grok-4.5"): (2.0, 6.0, "2026-11-27"),
     ("xai", "grok-4.6"): (2.0, 6.0, "2026-11-27"),
     ("xai", "grok-4.7"): (2.0, 6.0, "2026-11-27"),
-    ("deepseek", "deepseek-flash"): (0.3, 1.2, "2026-11-21"),
-    ("deepseek", "deepseek-v4-flash"): (0.3, 1.2, "2026-11-21"),
-    ("deepseek", "deepseek-v4-flash-vision-exp"): (0.3, 1.2, "2026-11-21"),
-    ("deepseek", "deepseek-v4-pro"): (1.32, 3.96, "2026-11-21"),
+    ("deepseek", "deepseek-flash"): (0.3, 1.2, "2026-12-02"),
+    ("deepseek", "deepseek-v4-flash"): (0.3, 1.2, "2026-12-02"),
+    ("deepseek", "deepseek-v4-flash-vision-exp"): (0.3, 1.2, "2026-12-02"),
+    ("deepseek", "deepseek-v4-pro"): (1.32, 3.96, "2026-12-02"),
     ("qwen", "qwen4-max"): (1.5, 4.5, "2026-11-21"),
     ("qwen", "qwen3.8-max"): (2.0, 6.0, "2026-11-21"),
     ("qwen", "qwen3.8-flash"): (0.15, 0.47, "2026-11-21"),
     ("qwen", "qwen3.7-plus"): (0.4, 1.6, "2026-11-21"),
-    ("zai", "glm-5.3"): (1.4, 4.4, "2026-11-21"),
+    ("zai", "glm-5.4"): (1.4, 4.4, "2026-12-02"),
+    ("zai", "glm-5.3"): (1.4, 4.4, "2026-12-02"),
+    ("cohere", "command-r-plus-08-2024"): (2.5, 10.0, "2026-12-03"),
+    ("cohere", "command-r-03-2024"): (0.5, 1.5, "2026-12-03"),
+    ("cohere", "command-r"): (0.5, 1.5, "2026-12-03"),
+    ("cohere", "command-r-plus-04-2024"): (3.0, 15.0, "2026-12-03"),
+    ("cohere", "command-r-plus"): (3.0, 15.0, "2026-12-03"),
+    ("cohere", "command-light"): (0.3, 0.6, "2026-12-03"),
     ("typesafe", "jev-latest"): (0.042, 0.0, "2026-11-21"),
     ("typesafe", "jev-1.13.0"): (0.042, 0.0, "2026-11-21"),
     ("typesafe", "jev-1.14.0"): (0.042, 0.0, "2026-11-21"),
-    ("zai", "glm-5.3-flash"): (0.15, 0.5, "2026-11-21"),
-    ("zai", "glm-5.3-flashx"): (0.37, 1.25, "2026-11-21"),
+    ("zai", "glm-5.3-flash"): (0.15, 0.5, "2026-12-02"),
+    ("zai", "glm-5.3-flashx"): (0.37, 1.25, "2026-12-02"),
     ("anthropic", "claude-mythos-5-1"): (10, 50, "2026-11-21"),
     ("moonshot", "kimi-k3.1-pro"): (2, 10, "2026-11-18"),
     ("moonshot", "kimi-k3.1-pro-highspeed"): (4, 20, "2026-11-18"),
-    ("minimax", "MiniMax-M3.1-Flash"): (0.15, 0.6, "2026-11-21"),
-    ("minimax", "MiniMax-M3"): (0.3, 1.2, "2026-11-21"),
+    ("minimax", "MiniMax-M3.1-Flash"): (0.15, 0.6, "2026-12-02"),
+    ("minimax", "MiniMax-M3"): (0.3, 1.2, "2026-12-02"),
     ("mistral", "mistral-large-4"): (0.7, 2.1, "2026-11-21"),
     ("mistral", "mistral-large-4-0"): (0.7, 2.1, "2026-11-21"),
+    ("mistral", "mistral-small-4-0-26-03"): (0.15, 0.6, "2026-12-02"),
+    ("mistral", "mistral-small-2603"): (0.15, 0.6, "2026-12-02"),
+    ("mistral", "ministral-3-14b-25-12"): (0.2, 0.2, "2026-12-02"),
+    ("mistral", "ministral-14b-2512"): (0.2, 0.2, "2026-12-02"),
+    ("mistral", "ministral-3-8b-25-12"): (0.15, 0.15, "2026-12-02"),
+    ("mistral", "ministral-8b-2512"): (0.15, 0.15, "2026-12-02"),
+    ("mistral", "ministral-3-3b-25-12"): (0.1, 0.1, "2026-12-02"),
+    ("mistral", "ministral-3b-2512"): (0.1, 0.1, "2026-12-02"),
     ("meta", "muse-wonder-1.0"): (4.0, 20.0, "2026-12-02"),
     ("meta", "muse-spark-1.3"): (1.25, 4.25, "2026-12-02"),
     ("meta", "muse-spark-1.2"): (1.25, 4.25, "2026-12-02"),
@@ -102,6 +120,7 @@ PUBLIC_PRICING: dict[tuple[str, str], tuple[float, float, str]] = {
 }
 
 _PROVIDER_PRICING_PAGES = {
+    "cohere": "https://cohere.com/pricing",
     "moonshot": "https://platform.kimi.ai/docs/pricing/chat",
     "minimax": "https://platform.minimax.io/docs/pricing/overview",
     "mistral": "https://docs.mistral.ai/models/mistral-large-4-0",
@@ -152,6 +171,38 @@ _MODEL_PRICING_PAGES = {
             "gpt-5.6-cyber",
         )
     },
+    (
+        "mistral",
+        "mistral-small-4-0-26-03",
+    ): "https://docs.mistral.ai/models/mistral-small-4-0-26-03",
+    (
+        "mistral",
+        "mistral-small-2603",
+    ): "https://docs.mistral.ai/models/mistral-small-4-0-26-03",
+    (
+        "mistral",
+        "ministral-3-14b-25-12",
+    ): "https://docs.mistral.ai/models/ministral-3-14b-25-12",
+    (
+        "mistral",
+        "ministral-14b-2512",
+    ): "https://docs.mistral.ai/models/ministral-3-14b-25-12",
+    (
+        "mistral",
+        "ministral-3-8b-25-12",
+    ): "https://docs.mistral.ai/models/ministral-3-8b-25-12",
+    (
+        "mistral",
+        "ministral-8b-2512",
+    ): "https://docs.mistral.ai/models/ministral-3-8b-25-12",
+    (
+        "mistral",
+        "ministral-3-3b-25-12",
+    ): "https://docs.mistral.ai/models/ministral-3-3b-25-12",
+    (
+        "mistral",
+        "ministral-3b-2512",
+    ): "https://docs.mistral.ai/models/ministral-3-3b-25-12",
     (
         "qwen",
         "qwen4-max",
@@ -255,6 +306,7 @@ PUBLIC_PRICING_DETAILS: dict[tuple[str, str], dict[str, Any]] = {
             },
         ],
     },
+    ("zai", "glm-5.4"): {"cached_input_cost_per_million": 0.26},
     ("zai", "glm-5.3"): {"cached_input_cost_per_million": 0.26},
     ("openai", "gpt-5.5"): {
         "cached_input_cost_per_million": 0.5,
@@ -363,7 +415,7 @@ PUBLIC_PRICING_DETAILS: dict[tuple[str, str], dict[str, Any]] = {
                 "input_cost_per_million": 40.0,
                 "output_cost_per_million": 150.0,
                 "cached_input_cost_per_million": 4.0,
-                "cache_write_input_cost_per_million": None,
+                "cache_write_input_cost_per_million": 50.0,
             },
         ],
     },

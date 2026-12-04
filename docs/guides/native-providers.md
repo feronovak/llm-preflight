@@ -1,6 +1,6 @@
 # Check current native models
 
-**Last reviewed:** 2026-11-11 · **As of:** v2.24.2
+**Last reviewed:** 2026-12-03 · **As of:** v2.27.5
 
 Version 2.23.0 adds native Kimi, MiniMax, Mistral and
 Cohere text routes, GPT-6.1 Terra pricing, GLM Flash siblings and restricted
@@ -110,6 +110,84 @@ route, which must be `https` and end `/openai/v1`, for example
 - `deployment` and `deployment_type`, when set, are part of the route
   fingerprint, `--replay` and `models approve`; configs without it hash as before.
 
+## Meta Muse
+
+Meta has no `provider` entry here: the Muse models (`muse-spark-1.3`,
+`muse-wonder-1.0`, `muse-ember-1.0`) have no bundled price or retirement row, and
+Meta lists no deprecation dates. Two existing routes reach them.
+
+**OpenRouter.** [Muse Spark 1.3 on OpenRouter](../../examples/meta-muse-spark-1.3-openrouter.json)
+uses `openrouter:meta/muse-spark-1.3`. The price comes from the live OpenRouter
+catalog and is reported as `openrouter routed`; offline it is unknown, so
+`--pricing-check` exits 1 until the catalog is refreshed or you supply your own
+rates. The example sets no cost ceiling and does not require current pricing,
+so its dry run stays available offline. An OpenRouter route never takes a
+native price.
+
+**Meta Model API.** Use `openai_compatible` with Meta's base URL and a Bearer
+key held in an environment variable you name:
+
+```json
+{
+  "provider": "openai_compatible",
+  "model": "muse-spark-1.3",
+  "base_url": "https://api.meta.ai/v1",
+  "api_key_env": "MODEL_API_KEY"
+}
+```
+
+As written the price is unknown, so `--pricing-check` exits 1 and a cost cap
+refuses the dry run. To price it, add `input_cost_per_million` and
+`output_cost_per_million` with the rates from Meta's pricing page and a
+`pricing_metadata` block with its `source_url` and a reviewed `as_of` date. Do
+not use `0` as a placeholder: it counts as a known free price. This recipe is
+not live-smoked, so supply your own rates and check a first call yourself. Meta's Chat Completions route rejects
+some fields (for example `stop`, `n` above 1 and `reasoning_effort: none`), and
+llm-preflight does not refuse them before the request.
+
+## Amazon Ergo
+
+Amazon Ergo (`amazon.ergo-1.0`) has no native provider and no bundled price.
+Two existing routes reach it.
+
+**OpenRouter (checked in the example).** Copy
+[Ergo through OpenRouter](../../examples/amazon-ergo-1.0-openrouter.json),
+which uses `provider: "openrouter"` and `model: "amazon/ergo-1.0"` with
+`OPENROUTER_API_KEY`, which a run needs. `--contract-check` and `--dry-run`
+need no key. The price stays `unknown` whether or not a key is set, and
+`--dry-run` cannot enforce a cost cap while it is unknown, so the example
+bounds the run with `max_requests`. To store a price, run (from a **source checkout**)
+`llm-preflight pricing-refresh examples/amazon-ergo-1.0-openrouter.json --write`,
+which reads OpenRouter's public catalog without a key and records it with the
+source `live catalog`. It is never labelled `official snapshot`.
+
+**Amazon Bedrock through `openai_compatible` (not live-smoked, supply your own
+rates).** Point an `openai_compatible` model at the `bedrock-runtime` Chat
+Completions route of one Region and authenticate with a Bedrock API key:
+
+```json
+{
+  "provider": "openai_compatible",
+  "model": "global.amazon.ergo-1.0",
+  "base_url": "https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1",
+  "api_key_env": "AWS_BEARER_TOKEN_BEDROCK",
+  "input_cost_per_million": 1.0,
+  "output_cost_per_million": 3.0,
+  "pricing_metadata": {
+    "source": "owner supplied",
+    "source_url": "https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-ergo-1-0.html",
+    "as_of": "2026-12-02"
+  }
+}
+```
+
+This recipe has not been run against Bedrock. Replace the rates and the date
+with your own reviewed values: the `global.` and `us.` inference profiles are
+priced differently, and no AWS rate is bundled. A short-term Bedrock key works
+only in the Region that issued it, so the Region in `base_url` must match.
+`bedrock-runtime` offers no model listing, so the model ID is entered
+explicitly.
+
 ## Run the checks without spending
 
 From the source checkout, with the candidate package installed, run:
@@ -218,7 +296,7 @@ configured native models; no metadata discovery endpoint is integrated.
 | Source audit and change plans | New literal model families and explicit provider prefixes; an explicit OpenRouter route does not inherit native prices. Literal scanning does not resolve an application's dynamic endpoint or execute its parser. |
 | MCP | Existing contract, pricing and plan tools reuse native validation. Read-only tools accept configured models and refuse provider discovery. Live calls retain explicit confirmation requirements. |
 | Saved results and reports | Existing normalized usage, observed model identity, cost coverage and decision fields; no new live result is implied by fixtures. |
-| GitHub Action | Runs the installed package. Set `package-version: "2.27.2"` to use these providers. |
+| GitHub Action | Runs the installed package. Set `package-version: "2.27.5"` to use these providers. |
 | Agent plugin | Existing guidance requires reporting the contract, price/plan decision, warnings and unknown evidence before any live work. |
 
 DeepSeek's `deepseek-flash` currently resolves to V4.1-Flash-1017. The legacy

@@ -289,7 +289,7 @@ def test_attest_maps_the_saved_decision_onto_the_test_result_predicate(
     assert evidence["requests"] == 3
     assert evidence["costConfidence"] == saved["cost_confidence"]
     assert evidence["costUsd"] == saved["total_estimated_cost_usd"]
-    assert evidence["retirementSnapshot"] == "2026-12-02"
+    assert evidence["retirementSnapshot"] == "2026-12-03"
     assert evidence["claimsNotMade"] == [
         "production behaviour",
         "accuracy beyond the declared validators",
@@ -549,7 +549,7 @@ def test_verify_reports_intact_and_fresh_with_snapshot_and_signature_note(
         "Origin:    GitHub Actions "
         "https://github.com/acme/app/actions/runs/4425592351/attempts/1"
     ) in out
-    assert "Snapshot:  retirement snapshot 2026-12-02 (this verifier)" in out
+    assert "Snapshot:  retirement snapshot 2026-12-03 (this verifier)" in out
     assert "Signature: not checked here — use gh attestation verify" in out
     assert out.rstrip().endswith("Exit 0.")
     code, out, _ = _run(monkeypatch, capsys, "verify", record, "--json")
@@ -558,7 +558,7 @@ def test_verify_reports_intact_and_fresh_with_snapshot_and_signature_note(
     assert report["integrity"]["ok"] is True
     assert report["freshness"]["state"] == "fresh"
     assert report["freshness"]["age_days"] == 7
-    assert report["retirement_snapshot"] == "2026-12-02"
+    assert report["retirement_snapshot"] == "2026-12-03"
     assert report["signature"] == "not checked here — use gh attestation verify"
     assert report["origin"] == "github-actions"
 
@@ -691,6 +691,33 @@ def test_verify_marks_a_record_superseded_once_its_route_retires(
     assert _run(monkeypatch, capsys, "verify", record)[0] == 3
     monkeypatch.setattr(cli, "today_utc", lambda: date(2027, 1, 13))
     assert _run(monkeypatch, capsys, "verify", record)[0] == 0
+
+
+def test_gemini_4_argon_record_is_superseded_from_its_routing_date(
+    monkeypatch, capsys, tmp_path
+):
+    _config(
+        tmp_path,
+        {**CONFIG, "models": [{"provider": "gemini", "model": "gemini-4-argon"}]},
+    )
+    monkeypatch.setattr(cli, "today_utc", lambda: date(2026, 12, 14))
+    record = _attest(
+        monkeypatch,
+        capsys,
+        tmp_path,
+        route=("gemini", "gemini-4-argon"),
+        observed="gemini-4-argon-001",
+        timestamp="2026-12-10T08:00:00Z",
+    )
+    assert _gate(monkeypatch, capsys, "--records", "results")[0] == 0
+    assert _run(monkeypatch, capsys, "verify", record)[0] == 0
+    monkeypatch.setattr(cli, "today_utc", lambda: date(2026, 12, 15))
+
+    code, report = _gate(monkeypatch, capsys, "--records", "results")
+
+    assert (code, report["reason_code"]) == (1, "superseded")
+    assert "gemini:gemini-4-argon (retired on 2026-12-15)" in report["why"]
+    assert _run(monkeypatch, capsys, "verify", record)[0] == 3
 
 
 def _alias_route_record(monkeypatch, capsys, tmp_path):
@@ -1028,7 +1055,7 @@ def test_gate_blocks_a_record_superseded_by_the_verifier_snapshot(
 
     assert (code, report["reason_code"]) == (1, "superseded")
     assert "openai:gpt-4.1-mini (retired on 2027-01-14)" in report["why"]
-    assert "2026-12-02" in report["why"]
+    assert "2026-12-03" in report["why"]
 
 
 @pytest.mark.parametrize(

@@ -96,14 +96,21 @@ def test_gemini_stable_alias_is_active_and_reports_its_route(model, replacement)
     assert "not shutting down" in verdict["reason"]
 
 
-@pytest.mark.parametrize(
-    "model", ["gemini-4-argon", "gemini-3.6-flash", "gemini-3.8-flash"]
-)
+@pytest.mark.parametrize("model", ["gemini-3.6-flash", "gemini-3.8-flash"])
 def test_current_gemini_models_have_reviewed_active_rows(model):
     verdict = retirement_verdict("gemini", model, date(2026, 10, 14))
     assert verdict["status"] == "active"
     assert verdict["decision"] == "pass"
     assert "retirement_date" not in verdict
+
+
+def test_gemini_4_argon_is_deprecated_until_its_routing_date():
+    before = retirement_verdict("gemini", "gemini-4-argon", date(2026, 12, 14))
+    assert (before["status"], before["decision"]) == ("retiring", "inconclusive")
+    assert before["retirement_date"] == "2026-12-15"
+    assert before["replacement"] == "gemini-4-carbon"
+    after = retirement_verdict("gemini", "gemini-4-argon", date(2026, 12, 15))
+    assert (after["status"], after["decision"]) == ("retired", "fail")
 
 
 @pytest.mark.parametrize(
@@ -135,12 +142,81 @@ def test_gemini_rows_reach_source_audit_ci(
     assert ("automatically route" in reason) == (exit_code == 0)
 
 
+@pytest.mark.parametrize(
+    ("day", "decision", "exit_code"),
+    [(date(2026, 12, 14), "inconclusive", 3), (date(2026, 12, 15), "fail", 1)],
+)
+def test_gemini_4_argon_reaches_source_audit_ci_at_its_routing_date(
+    monkeypatch, tmp_path, capsys, day, decision, exit_code
+):
+    (tmp_path / "app.py").write_text('MODEL = "gemini-4-argon"\n')
+    monkeypatch.setattr(cli, "today_utc", lambda: day)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["llm-preflight", "--audit-source", str(tmp_path), "--ci", "--json"],
+    )
+    try:
+        cli.main()
+        status = 0
+    except SystemExit as exc:
+        status = exc.code
+    report = json.loads(capsys.readouterr().out)
+    assert (report["decision"], status) == (decision, exit_code)
+
+
 def test_current_smoke_examples_choose_direct_gemini_routes():
     for name in ("approved-smoke", "cross-provider-run"):
         config = json.loads((Path("examples") / f"{name}.json").read_text())
         models = [m for m in config["models"] if m.get("provider") == "gemini"]
         assert models and all(m["model"] == "gemini-3.8-flash" for m in models)
         assert all(m.get("name", m["model"]) == "gemini-3.8-flash" for m in models)
+
+
+def run_ergo_example(monkeypatch, capsys, flag):
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "llm-preflight",
+            "examples/amazon-ergo-1.0-openrouter.json",
+            flag,
+            "--json",
+            "--no-save",
+            "--no-env-file",
+        ],
+    )
+    try:
+        cli.main()
+        status = 0
+    except SystemExit as exc:
+        status = exc.code
+    return status, json.loads(capsys.readouterr().out)
+
+
+def test_ergo_openrouter_example_passes_offline_checks(monkeypatch, capsys):
+    config = json.loads(Path("examples/amazon-ergo-1.0-openrouter.json").read_text())
+    assert config["models"] == [{"provider": "openrouter", "model": "amazon/ergo-1.0"}]
+    status, contract = run_ergo_example(monkeypatch, capsys, "--contract-check")
+    assert (status, contract["ok"]) == (0, True)
+    status, plan = run_ergo_example(monkeypatch, capsys, "--dry-run")
+    assert status == 0
+    assert plan["possible_requests"] == 1
+
+
+@pytest.mark.parametrize("key", [None, "test-key"])
+def test_ergo_openrouter_example_price_is_unknown_with_or_without_a_key(
+    monkeypatch, capsys, key
+):
+    if key:
+        monkeypatch.setenv("OPENROUTER_API_KEY", key)
+    else:
+        monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    status, report = run_ergo_example(monkeypatch, capsys, "--pricing-check")
+    assert status == 1
+    (model,) = report["models"]
+    assert (model["status"], model["source"]) == ("unknown", "unknown")
+    assert model["source"] != "official snapshot"
 
 
 def pricing_day(monkeypatch, day):
@@ -296,9 +372,9 @@ def test_gemini_4_example_is_a_bounded_fixture_verified_plan(monkeypatch):
     from llm_preflight.features import check_budget
     from llm_preflight.runner import load_config, validate_config_validations
 
-    config = load_config(Path("examples/gemini-4-argon.json"))
+    config = load_config(Path("examples/gemini-4-carbon.json"))
     models = resolve_models(config)
-    assert len(models) == 1 and models[0]["model"] == "gemini-4-argon"
+    assert len(models) == 1 and models[0]["model"] == "gemini-4-carbon"
     assert config["max_requests"] == 1
     assert config["repetitions"] == 1 and config["warmups"] == 0
     assert config["request"]["retry"]["max_attempts"] == 1
@@ -323,7 +399,7 @@ def test_release_freshness_covers_gemini_4_example():
     import runpy
 
     script = runpy.run_path("scripts/release_freshness.py")
-    assert "gemini-4-argon" in script["EXAMPLES"]
+    assert "gemini-4-carbon" in script["EXAMPLES"]
 
 
 @pytest.mark.parametrize(
@@ -428,13 +504,35 @@ def test_current_release_refreshes_every_reviewed_snapshot_row():
         "2026-11-23",
         "2026-11-27",
         "2026-12-02",
+        "2026-12-03",
     }
     # The post-promotion gpt-5.6 Sol rates and the unchanged Terra rates were
     # read from the official pages on 2026-12-02.
+    # The Z.ai, DeepSeek and MiniMax rows were re-read from their official
+    # pricing pages on the same day, and the Mistral Small 4 and Ministral 3 rows
+    # were added from their model pages.
     # Meta's pricing page was read on the same day for the five Muse rows.
     assert priced_on("2026-12-02") == {
         "gpt-5.6-sol",
         "gpt-5.6-terra",
+        "glm-5.4",
+        "glm-5.3",
+        "glm-5.3-flash",
+        "glm-5.3-flashx",
+        "deepseek-flash",
+        "deepseek-v4-flash",
+        "deepseek-v4-flash-vision-exp",
+        "deepseek-v4-pro",
+        "MiniMax-M3",
+        "MiniMax-M3.1-Flash",
+        "mistral-small-4-0-26-03",
+        "mistral-small-2603",
+        "ministral-3-14b-25-12",
+        "ministral-14b-2512",
+        "ministral-3-8b-25-12",
+        "ministral-8b-2512",
+        "ministral-3-3b-25-12",
+        "ministral-3b-2512",
         "muse-wonder-1.0",
         "muse-spark-1.3",
         "muse-spark-1.2",
@@ -458,10 +556,6 @@ def test_current_release_refreshes_every_reviewed_snapshot_row():
         "claude-opus-4-6",
         "claude-opus-4-7",
         "claude-sonnet-4-6",
-        "deepseek-flash",
-        "deepseek-v4-flash",
-        "deepseek-v4-flash-vision-exp",
-        "deepseek-v4-pro",
         "qwen4-max",
         "qwen3.8-max",
         "qwen3.8-flash",
@@ -469,12 +563,13 @@ def test_current_release_refreshes_every_reviewed_snapshot_row():
         "gemini-4-neon",
         "gpt-6.2-astra",
         "gpt-6.2-sol",
-        "gpt-6-cyber",
     }
+    assert priced_on("2026-12-03") >= {"gpt-6-cyber"}
     assert {row["as_of"] for row in PUBLIC_RETIREMENTS.values()} == {
         "2026-11-21",
         "2026-11-26",
         "2026-12-02",
+        "2026-12-03",
     }
 
     def retired_on(day):
@@ -485,6 +580,7 @@ def test_current_release_refreshes_every_reviewed_snapshot_row():
         }
 
     assert retired_on("2026-11-26") == {"mai-thinking-1"}
+    assert retired_on("2026-12-03") == {"gemini-4-argon"}
     assert retired_on("2026-12-02") == {
         "claude-opus-4-5-20251101",
         "claude-sonnet-4-5-20250929",
@@ -495,7 +591,15 @@ def test_current_release_refreshes_every_reviewed_snapshot_row():
         "gpt-5.1-2025-11-13",
         "gemini-2.5-pro",
         "gemini-2.5-flash",
-    }
+        "minimax-m2.5",
+        "minimax-m2.5-highspeed",
+        "minimax-m2.7",
+        "minimax-m2.7-highspeed",
+        "minimax-m2.1",
+        "minimax-m2.1-highspeed",
+        "minimax-m2",
+        "m2-her",
+    } | {model for provider, model in PUBLIC_RETIREMENTS if provider == "mistral"}
 
 
 def test_openai_image_models_have_no_retirement_rows():

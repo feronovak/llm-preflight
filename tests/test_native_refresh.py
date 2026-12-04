@@ -285,6 +285,10 @@ def test_reviewed_native_prices_keep_cache_partitions_and_provenance(
     held_back = {
         "gpt-5.6-sol": "2026-12-02",
         "gpt-5.6-terra": "2026-12-02",
+        "glm-5.3-flash": "2026-12-02",
+        "glm-5.3-flashx": "2026-12-02",
+        "MiniMax-M3.1-Flash": "2026-12-02",
+        "MiniMax-M3": "2026-12-02",
         "kimi-k3.1-pro": "2026-11-18",
         "kimi-k3.1-pro-highspeed": "2026-11-18",
     }
@@ -467,6 +471,7 @@ def test_mistral_request_omits_undocumented_stream_options():
         ("openai", "gpt-6.1-terra", {"prompt_cache_retention": "12h"}),
         ("openai", "gpt-6.2-sol", {"service_tier": "fast"}),
         ("openai", "gpt-6.2-sol", {"prompt_cache_retention": "12h"}),
+        ("openai", "gpt-6-cyber", {"prompt_cache_retention": "12h"}),
         ("anthropic", "claude-mythos-5-1", {"thinking": {"type": "disabled"}}),
         ("anthropic", "claude-mythos-5-1", {"tool_choice": {"type": "any"}}),
         ("anthropic", "claude-mythos-5-2", {"speed": "fast"}),

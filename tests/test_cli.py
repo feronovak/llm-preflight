@@ -1732,6 +1732,104 @@ def test_catalog_init_creates_a_ready_local_workspace(monkeypatch, tmp_path):
     ).read_text()
 
 
+def _run_catalog_init(monkeypatch, workspace, *extra):
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["llm-preflight", "catalog", "init", str(workspace), "--providers", "openai"]
+        + list(extra),
+    )
+    cli.main()
+
+
+def test_catalog_init_workspace_is_git_ignored(monkeypatch, tmp_path):
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    workspace = tmp_path / "bench"
+
+    _run_catalog_init(monkeypatch, workspace)
+
+    assert (workspace / ".gitignore").read_text() == "*\n"
+    (workspace / "results" / "run.json").write_text("{}")
+    for name in (".env.production", "results/run.json", "watch.json"):
+        check = subprocess.run(
+            ["git", "-C", str(tmp_path), "check-ignore", "-q", f"bench/{name}"],
+            check=False,
+        )
+        assert check.returncode == 0, name
+
+
+def test_catalog_init_creates_private_files_and_directories(monkeypatch, tmp_path):
+    workspace = tmp_path / "bench"
+
+    _run_catalog_init(monkeypatch, workspace)
+
+    modes = {
+        name: (workspace / name).stat().st_mode & 0o777
+        for name in ("watch.json", "approved.json", ".env.production", "results", ".")
+    }
+    assert modes == {
+        "watch.json": 0o600,
+        "approved.json": 0o600,
+        ".env.production": 0o600,
+        "results": 0o700,
+        ".": 0o700,
+    }
+
+
+def test_catalog_init_in_a_project_directory_ignores_only_workspace_files(
+    monkeypatch, tmp_path
+):
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    (tmp_path / "app.py").write_text("code\n")
+    (tmp_path / ".gitignore").write_text("build/\n")
+
+    _run_catalog_init(monkeypatch, tmp_path)
+
+    (tmp_path / "results" / "run.json").write_text("{}")
+    ignored = {
+        name: subprocess.run(
+            ["git", "-C", str(tmp_path), "check-ignore", "-q", name], check=False
+        ).returncode
+        == 0
+        for name in (
+            "app.py",
+            ".gitignore",
+            "build/x",
+            "watch.json",
+            "approved.json",
+            ".env.production",
+            "results/run.json",
+        )
+    }
+    assert ignored == {
+        "app.py": False,
+        ".gitignore": False,
+        "build/x": True,
+        "watch.json": True,
+        "approved.json": True,
+        ".env.production": True,
+        "results/run.json": True,
+    }
+
+
+def test_catalog_init_replace_keeps_existing_key_file_and_gitignore(
+    monkeypatch, tmp_path
+):
+    workspace = tmp_path / "bench"
+    _run_catalog_init(monkeypatch, workspace)
+    key_file = workspace / ".env.production"
+    key_file.write_text("OPENAI_API_KEY=kept\n")
+    key_file.chmod(0o640)
+    (workspace / ".gitignore").write_text("custom\n")
+
+    _run_catalog_init(monkeypatch, workspace, "--replace")
+
+    assert key_file.read_text() == "OPENAI_API_KEY=kept\n"
+    assert key_file.stat().st_mode & 0o777 == 0o640
+    assert (workspace / ".gitignore").read_text() == "custom\n"
+    assert (workspace / "watch.json").stat().st_mode & 0o777 == 0o600
+
+
 def test_catalog_init_guides_new_users_to_all_providers_by_default(
     monkeypatch, tmp_path
 ):
@@ -2227,7 +2325,7 @@ def test_watch_new_reports_existing_output_as_a_cli_error(
     monkeypatch.setattr(
         cli,
         "_watch_new_main",
-        lambda argv: (_ for _ in ()).throw(
+        lambda argv, prog=None: (_ for _ in ()).throw(
             ValueError(f"{output} already exists; refusing to overwrite it")
         ),
     )
@@ -6247,3 +6345,557 @@ def test_canary_approve_oversized_ceiling_exits_2(monkeypatch, tmp_path, capsys)
     assert exc.value.code == 2
     assert "Traceback" not in capsys.readouterr().err
     assert not (tmp_path / "a.json").exists()
+
+
+_BENCH = '{"prompt":"Reply with ok.","models":[{"provider":"mock","model":"local"}]}'
+_BAD_RESULTS = {
+    "missing": None,
+    "schema-only": '{"schema_version":1}',
+    "array": "[]",
+    "invalid-json": "{nope",
+    "config-as-result": _BENCH,
+    "unnamed-models": '{"models":[{"summary":{}},{"summary":{}}]}',
+    "type-corrupt": '{"models":[{"name":"a","summary":{"success_rate":"x"}}]}',
+}
+
+
+def _run_main(monkeypatch, capsys, *argv):
+    monkeypatch.setattr(sys, "argv", ["llm-preflight", *argv])
+    with pytest.raises(SystemExit) as exc_info:
+        cli.main()
+    captured = capsys.readouterr()
+    return exc_info.value.code, captured
+
+
+@pytest.mark.parametrize("kind", list(_BAD_RESULTS))
+def test_baseline_bad_file_exits_2_before_any_request(
+    tmp_path, monkeypatch, capsys, kind
+):
+    config = tmp_path / "benchmark.json"
+    config.write_text(_BENCH)
+    baseline = tmp_path / "baseline.json"
+    if _BAD_RESULTS[kind] is not None:
+        baseline.write_text(_BAD_RESULTS[kind])
+    out = tmp_path / "out"
+    calls = []
+    monkeypatch.setattr(cli, "run_benchmark", lambda *a, **k: calls.append(1))
+
+    code, captured = _run_main(
+        monkeypatch,
+        capsys,
+        str(config),
+        "--no-env-file",
+        "--baseline",
+        str(baseline),
+        "--output-dir",
+        str(out),
+    )
+
+    assert code == 2
+    assert "--baseline" in captured.err
+    assert "Traceback" not in captured.err
+    assert calls == []
+    assert not out.exists() or not list(out.iterdir())
+
+
+def test_baseline_bad_file_exits_2_with_dry_run(tmp_path, monkeypatch, capsys):
+    config = tmp_path / "benchmark.json"
+    config.write_text(_BENCH)
+
+    code, captured = _run_main(
+        monkeypatch,
+        capsys,
+        str(config),
+        "--no-env-file",
+        "--dry-run",
+        "--baseline",
+        str(tmp_path / "missing.json"),
+    )
+
+    assert code == 2
+    assert "--baseline" in captured.err
+
+
+_BAD_DIFFS = [
+    ("benchmark", _BENCH, _BENCH, "BASELINE"),
+    ("schema-only", '{"schema_version":1}', '{"models":[]}', "BASELINE"),
+    ("array", "[]", '{"models":[]}', "BASELINE"),
+    ("invalid-json", '{"models":[]}', "{nope", "CURRENT"),
+    ("missing-current", '{"models":[]}', None, "CURRENT"),
+    (
+        "unnamed-baseline",
+        (
+            '{"models":[{"summary":{}}],'
+            '"provenance":{"schema_version":1,"contract_sha256":"a"}}'
+        ),
+        (
+            '{"models":[{"name":"n","summary":{}}],'
+            '"provenance":{"schema_version":1,"contract_sha256":"b"}}'
+        ),
+        "BASELINE",
+    ),
+    ("no-summary", '{"models":[{"model":"m"}]}', '{"models":[]}', "BASELINE"),
+]
+
+
+@pytest.mark.parametrize(
+    ("baseline", "current", "label"),
+    [case[1:] for case in _BAD_DIFFS],
+    ids=[case[0] for case in _BAD_DIFFS],
+)
+def test_diff_refuses_non_result_json(
+    tmp_path, monkeypatch, capsys, baseline, current, label
+):
+    first = tmp_path / "a.json"
+    second = tmp_path / "b.json"
+    first.write_text(baseline)
+    if current is not None:
+        second.write_text(current)
+
+    code, captured = _run_main(monkeypatch, capsys, "--diff", str(first), str(second))
+
+    assert code == 2
+    assert label in captured.err
+    assert "Traceback" not in captured.err
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        "[]",
+        '{"models": 5, "source_config": {}}',
+        '{"models": [{"summary": {}}], "source_config": {}}',
+    ],
+)
+def test_replay_refuses_non_result_json(tmp_path, monkeypatch, capsys, content):
+    result = tmp_path / "result.json"
+    result.write_text(content)
+
+    code, captured = _run_main(monkeypatch, capsys, "--replay", str(result))
+
+    assert code == 2
+    assert "--replay" in captured.err
+    assert "Traceback" not in captured.err
+
+
+_REPLAY_SOURCE = (
+    '"models":[{"model":"m"}],'
+    '"source_config":{"prompt":"p","models":[{"provider":"mock","model":"m"}]}'
+)
+
+
+@pytest.mark.parametrize(
+    "field",
+    [
+        '"models":[{"model":5}],"source_config":{}',
+        '"models":[{"model":"m","provider":5}],"source_config":{}',
+        _REPLAY_SOURCE + ',"settings":[]',
+        _REPLAY_SOURCE + ',"pricing_ledger":{}',
+        _REPLAY_SOURCE + ',"source_config_path":5',
+    ],
+)
+def test_replay_refuses_wrong_field_types(tmp_path, monkeypatch, capsys, field):
+    result = tmp_path / "result.json"
+    result.write_text("{" + field + "}")
+
+    code, captured = _run_main(monkeypatch, capsys, "--replay", str(result))
+
+    assert code == 2
+    assert "--replay" in captured.err
+    assert "Traceback" not in captured.err
+
+
+_RECEIPT_CONFIG = (
+    '{"prompt":"Reply with ok","validation":{"exact":"ok"},'
+    '"models":[{"provider":"mock","model":"local","response":"ok",'
+    '"input_cost_per_million":1,"output_cost_per_million":1}],'
+    '"max_requests":12,"max_estimated_cost_usd":0.01}'
+)
+
+
+def _record_receipt(tmp_path, monkeypatch, capsys, expires="2099-01-01T00:00:00+00:00"):
+    config = tmp_path / "benchmark.json"
+    receipt = tmp_path / "approval.json"
+    config.write_text(_RECEIPT_CONFIG)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "llm-preflight",
+            str(config),
+            "--dry-run",
+            "--no-env-file",
+            "--approval-receipt",
+            str(receipt),
+            "--approval-note",
+            "Reviewed.",
+            "--approval-expires-at",
+            expires,
+        ],
+    )
+    cli.main()
+    capsys.readouterr()
+    return config, receipt
+
+
+def _verify_receipt(monkeypatch, capsys, config, receipt, *extra):
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "llm-preflight",
+            str(config),
+            "--dry-run",
+            "--no-env-file",
+            "--verify-approval-receipt",
+            str(receipt),
+            *extra,
+        ],
+    )
+    try:
+        cli.main()
+        code = 0
+    except SystemExit as exc:
+        code = exc.code or 0
+    return code, capsys.readouterr().out
+
+
+def test_verify_approval_receipt_text_prints_state_line(tmp_path, monkeypatch, capsys):
+    config, receipt = _record_receipt(tmp_path, monkeypatch, capsys)
+
+    code, out = _verify_receipt(monkeypatch, capsys, config, receipt)
+    assert code == 0
+    assert out.splitlines()[-1] == (
+        "Approval receipt: recorded "
+        "(receipt matches the current no-spend plan and has not expired)"
+    )
+
+    config.write_text(_RECEIPT_CONFIG.replace("0.01", "0.02"))
+    code, out = _verify_receipt(monkeypatch, capsys, config, receipt)
+    assert code == 1
+    assert out.splitlines()[-1] == (
+        "Approval receipt: mismatch (receipt does not match the current no-spend plan)"
+    )
+
+    written = json.loads(receipt.read_text())
+    written["expires_at"] = "2000-01-01T00:00:00+00:00"
+    receipt.write_text(json.dumps(written))
+    code, out = _verify_receipt(monkeypatch, capsys, config, receipt)
+    assert code == 1
+    assert out.splitlines()[-1] == "Approval receipt: expired (receipt has expired)"
+
+    written["schema_version"] = 99
+    receipt.write_text(json.dumps(written))
+    code, out = _verify_receipt(monkeypatch, capsys, config, receipt)
+    assert code == 1
+    assert out.splitlines()[-1] == (
+        "Approval receipt: invalid (receipt schema is not supported)"
+    )
+
+
+def test_verify_approval_receipt_json_output_unchanged(tmp_path, monkeypatch, capsys):
+    config, receipt = _record_receipt(tmp_path, monkeypatch, capsys)
+
+    code, out = _verify_receipt(monkeypatch, capsys, config, receipt, "--json")
+
+    assert code == 0
+    assert "Approval receipt:" not in out
+    assert set(json.loads(out)) == {"plan", "approval_verification"}
+
+
+@pytest.mark.parametrize(
+    "provider, expects_top_p",
+    [("openai", False), ("anthropic", False), ("gemini", False), ("mistral", True)],
+)
+def test_init_provider_starter_carries_mistral_options_only_for_mistral(
+    monkeypatch, tmp_path, provider, expects_top_p
+):
+    config_path = tmp_path / "benchmark.json"
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "llm-preflight",
+            "init",
+            str(config_path),
+            "--template",
+            "provider",
+            "--provider",
+            provider,
+            "--model",
+            "m-test",
+            "--api-key-env",
+            "TEST_KEY",
+        ],
+    )
+
+    cli.main()
+
+    request = json.loads(config_path.read_text())["request"]
+    assert ("provider_options" in request) is expects_top_p
+    assert request["temperature"] == 0
+
+
+def test_quick_dry_run_rejects_an_unknown_provider_with_exit_2(
+    monkeypatch, tmp_path, capsys
+):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["llm-preflight", "--quick", "x", "--models", "foo:bar", "--dry-run"],
+    )
+    with pytest.raises(SystemExit) as exc_info:
+        cli.main()
+    assert exc_info.value.code == 2
+    assert "unsupported provider 'foo'" in capsys.readouterr().err
+
+
+def test_no_save_run_leaves_no_run_lock_behind(monkeypatch, tmp_path):
+    config = tmp_path / "benchmark.json"
+    config.write_text(json.dumps(cli._starter_config()))
+    output_dir = tmp_path / "out"
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["llm-preflight", str(config), "--no-save", "--output-dir", str(output_dir)],
+    )
+
+    with pytest.raises(SystemExit):  # a mock-only run exits 3 (inconclusive)
+        cli.main()
+
+    assert not output_dir.exists() or not list(output_dir.iterdir())
+
+
+def test_init_flag_refuses_audit_source(monkeypatch, tmp_path, capsys):
+    config_path = tmp_path / "benchmark.json"
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["llm-preflight", "--init", str(config_path), "--audit-source", str(tmp_path)],
+    )
+    with pytest.raises(SystemExit) as exc_info:
+        cli.main()
+    assert exc_info.value.code == 2
+    assert "--init cannot be combined with --audit-source" in capsys.readouterr().err
+    assert not config_path.exists()
+
+
+def test_matrix_on_a_config_without_profiles_prints_a_filled_table(
+    monkeypatch, tmp_path, capsys
+):
+    config = tmp_path / "benchmark.json"
+    config.write_text(json.dumps(cli._starter_config()))
+    monkeypatch.setattr(
+        sys, "argv", ["llm-preflight", str(config), "--matrix", "--no-save"]
+    )
+
+    with pytest.raises(SystemExit):  # a mock-only run exits 3 (inconclusive)
+        cli.main()
+
+    out = capsys.readouterr().out
+    assert "| Model | prompt |" in out
+    assert "| Model | |" not in out
+
+
+def _watch_refresh_setup(monkeypatch, tmp_path):
+    watch = tmp_path / "watch.json"
+    watch.write_text('{"prompt":"hello","models":[{"model":"old"}]}')
+    approved = tmp_path / "approved.json"
+    approved.write_text('{"models": []}')
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(
+        cli,
+        "resolve_models",
+        lambda _value: [{"provider": "openai", "model": "new"}],
+    )
+    return watch, approved
+
+
+def test_catalog_refresh_no_save_leaves_no_run_lock(monkeypatch, tmp_path):
+    watch, approved = _watch_refresh_setup(monkeypatch, tmp_path)
+    monkeypatch.setattr(
+        cli, "run_benchmark", lambda *args, **kwargs: {"models": [{"summary": {}}]}
+    )
+    monkeypatch.setattr(cli, "console_report", lambda *args, **kwargs: "rendered")
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "llm-preflight",
+            "catalog",
+            "refresh",
+            str(watch),
+            "--snapshot",
+            str(tmp_path / "snapshot.json"),
+            "--against",
+            str(approved),
+            "--test",
+            "--no-save",
+        ],
+    )
+
+    try:
+        cli.main()
+    except SystemExit:
+        pass
+
+    assert not (tmp_path / "results").exists() or not list(
+        (tmp_path / "results").iterdir()
+    )
+
+
+def test_catalog_refresh_interactive_dry_run_prints_the_plan_once(
+    monkeypatch, tmp_path, capsys
+):
+    watch, approved = _watch_refresh_setup(monkeypatch, tmp_path)
+    config = {
+        "prompt": "hi",
+        "models": [{"provider": "mock", "model": "local", "response": "ok"}],
+    }
+    monkeypatch.setattr(
+        cli,
+        "interactive_watch_selection",
+        lambda *args, **kwargs: (config, None, False),
+    )
+    monkeypatch.setattr(
+        cli, "run_benchmark", lambda *a, **kw: pytest.fail("unexpected benchmark")
+    )
+    monkeypatch.setattr("builtins.input", lambda _prompt: "")
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "llm-preflight",
+            "catalog",
+            "refresh",
+            str(watch),
+            "--snapshot",
+            str(tmp_path / "snapshot.json"),
+            "--against",
+            str(approved),
+            "--interactive",
+            "--dry-run",
+        ],
+    )
+
+    cli.main()
+
+    assert capsys.readouterr().out.count("Requests:") == 1
+
+
+def test_quick_run_with_an_unknown_provider_keeps_its_run_exit_code(
+    monkeypatch, tmp_path
+):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(
+        cli, "run_benchmark", lambda *a, **kw: {"models": [{"summary": {}}]}
+    )
+    monkeypatch.setattr(cli, "console_report", lambda *a, **kw: "rendered")
+    monkeypatch.setattr(cli, "_result_exit_code", lambda result: 1)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["llm-preflight", "--quick", "x", "--models", "foo:bar", "--no-save"],
+    )
+    with pytest.raises(SystemExit) as exc_info:
+        cli.main()
+    assert exc_info.value.code == 1
+
+
+def test_no_save_run_still_refuses_a_held_result_directory_lock(
+    monkeypatch, tmp_path, capsys
+):
+    config = tmp_path / "benchmark.json"
+    config.write_text(json.dumps(cli._starter_config()))
+    output_dir = tmp_path / "out"
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["llm-preflight", str(config), "--no-save", "--output-dir", str(output_dir)],
+    )
+
+    with cli.benchmark_run_lock(output_dir):
+        with pytest.raises(SystemExit) as exc_info:
+            cli.main()
+        assert sorted(path.name for path in output_dir.iterdir()) == [
+            ".llm-preflight.run.lock"
+        ]
+
+    assert exc_info.value.code == 2
+    assert "a benchmark is already running" in capsys.readouterr().err
+
+
+def test_catalog_refresh_no_save_still_refuses_a_held_result_directory_lock(
+    monkeypatch, tmp_path, capsys
+):
+    watch, approved = _watch_refresh_setup(monkeypatch, tmp_path)
+    monkeypatch.setattr(
+        cli, "run_benchmark", lambda *a, **kw: pytest.fail("unexpected benchmark")
+    )
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "llm-preflight",
+            "catalog",
+            "refresh",
+            str(watch),
+            "--snapshot",
+            str(tmp_path / "snapshot.json"),
+            "--against",
+            str(approved),
+            "--test",
+            "--no-save",
+        ],
+    )
+
+    with cli.benchmark_run_lock(tmp_path / "results"):
+        with pytest.raises(SystemExit) as exc_info:
+            cli.main()
+        assert sorted(path.name for path in (tmp_path / "results").iterdir()) == [
+            ".llm-preflight.run.lock"
+        ]
+
+    assert exc_info.value.code == 2
+    assert "a benchmark is already running" in capsys.readouterr().err
+
+
+def test_catalog_refresh_interactive_smoke_dry_run_shows_the_smoke_plan(
+    monkeypatch, tmp_path, capsys
+):
+    watch, approved = _watch_refresh_setup(monkeypatch, tmp_path)
+    config = {
+        "prompt": "hi",
+        "repetitions": 3,
+        "models": [{"provider": "mock", "model": "local", "response": "ok"}],
+    }
+    monkeypatch.setattr(
+        cli,
+        "interactive_watch_selection",
+        lambda *args, **kwargs: (config, None, False),
+    )
+    monkeypatch.setattr("builtins.input", lambda _prompt: "")
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "llm-preflight",
+            "catalog",
+            "refresh",
+            str(watch),
+            "--snapshot",
+            str(tmp_path / "snapshot.json"),
+            "--against",
+            str(approved),
+            "--interactive",
+            "--smoke",
+            "--dry-run",
+        ],
+    )
+
+    cli.main()
+
+    out = capsys.readouterr().out
+    assert out.count("Requests:") == 1
+    assert "Requests: 1 nominal" in out

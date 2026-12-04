@@ -1,3 +1,6 @@
+import stat
+from pathlib import Path
+
 import pytest
 
 from llm_preflight.capability_ledger import (
@@ -126,3 +129,50 @@ def test_transient_probe_outcome_does_not_hide_a_model_from_retry(tmp_path):
     )
 
     assert models[0]["catalog_type"] == "text-candidate"
+
+
+def _probe():
+    return {"provider": "openai", "model": "gpt-test", "outcome": "text-ready"}
+
+
+def _existing_directory(path):
+    path.mkdir()
+    path.chmod(0o755)
+    return path
+
+
+def test_record_probe_tightens_an_existing_llm_preflight_directory(tmp_path):
+    directory = _existing_directory(tmp_path / ".llm-preflight")
+
+    record_probe(directory / "capabilities.json", _probe())
+
+    assert stat.S_IMODE(directory.stat().st_mode) == 0o700
+
+
+def test_record_probe_tightens_llm_preflight_when_the_ledger_path_is_bare(
+    tmp_path, monkeypatch
+):
+    directory = _existing_directory(tmp_path / ".llm-preflight")
+    monkeypatch.chdir(directory)
+
+    record_probe(Path("capabilities.json"), _probe())
+
+    assert stat.S_IMODE(directory.stat().st_mode) == 0o700
+
+
+def test_record_probe_keeps_the_mode_of_another_existing_ledger_parent(tmp_path):
+    directory = _existing_directory(tmp_path / "evidence")
+
+    record_probe(directory / "capabilities.json", _probe())
+
+    assert stat.S_IMODE(directory.stat().st_mode) == 0o755
+
+
+def test_record_probe_tightens_nothing_when_the_ledger_is_a_symbolic_link(tmp_path):
+    directory = _existing_directory(tmp_path / ".llm-preflight")
+    (directory / "capabilities.json").symlink_to(tmp_path / "target.json")
+
+    with pytest.raises(ValueError, match="must not be a symbolic link"):
+        record_probe(directory / "capabilities.json", _probe())
+
+    assert stat.S_IMODE(directory.stat().st_mode) == 0o755

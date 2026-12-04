@@ -4,6 +4,10 @@ All notable changes to this project are documented here.
 
 ## Unreleased
 
+### Fixed
+
+- Saving a `catalog probe` result sets an existing `.llm-preflight/` ledger directory to mode 0700 again (for example from 0755), as 2.27.5 did and 2.28.0 did not. Only a ledger parent named `.llm-preflight` is tightened: another `--ledger PATH` parent and the directories of other private files keep their mode. See the [CLI reference](docs/reference/cli.md).
+
 ## 2.28.0 - 2026-12-04
 
 ### Added

@@ -49,7 +49,7 @@ multipart `image_url` content. Gemini uses inline image data. This lets a Qwen
 image-capable model hosted through Model Studio be configured as an
 `openai_compatible` model with its workspace endpoint and `DASHSCOPE_API_KEY`.
 The Anthropic and OpenAI Responses adapters, Z.ai `glm-5.3`, and the native
-Moonshot, MiniMax, Mistral and Cohere routes reject `input_images`; native
+Moonshot, MiniMax, Mistral, Meta and Cohere routes reject `input_images`; native
 DeepSeek, Qwen and the other Z.ai models send multipart `image_url` content.
 
 Keep the contract mechanical. For example, check an OCR response against a

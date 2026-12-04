@@ -30,8 +30,8 @@ llm-preflight catalog init
 
 Press Enter to include all supported providers (`openai`, `anthropic`,
 `gemini`, `xai`, `openrouter`, `deepseek`, `qwen`, `typesafe`). Version 2.23.0 also
-includes `moonshot`, `minimax`, `mistral`, and `cohere`; see
-[native provider checks](native-providers.md). Z.ai is available through
+includes `moonshot`, `minimax`, `mistral`, and `cohere`; `meta` is included too.
+See [native provider checks](native-providers.md). Z.ai is available through
 configured native models and has no integrated metadata discovery. Official
 direct-provider prices this package ships are listed in
 [current snapshots](current-snapshots.md). The command creates:

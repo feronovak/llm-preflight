@@ -60,6 +60,11 @@ only; no live request has been made against it.
   presence and frequency penalties, `reasoning_effort: none`, hosted
   `web_search` and image input (text only). Meta answers the first
   five with an error or does not support them.
+- The `json` and `structured` presets set no `response_format` for `meta`, so
+  a built-in test such as `strict-json-extraction` runs on Muse without JSON
+  mode. For your own prompts, set
+  `request.provider_options.meta.response_format`; that setting does not reach a
+  built-in test with its own `provider_options`.
 - Meta publishes no deprecation dates, so no retirement rows are bundled.
 - `catalog init` includes a Meta source that lists models matching `^muse-`
   from `GET /v1/models`.

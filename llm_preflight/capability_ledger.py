@@ -45,6 +45,14 @@ def _write_private_json(path: Path, payload: dict[str, Any]) -> None:
     write_private_text(
         path, json.dumps(payload, indent=2) + "\n", label="capability ledger"
     )
+    _tighten_workspace_directory(path)
+
+
+def _tighten_workspace_directory(ledger: Path) -> None:
+    """Make a ``.llm-preflight`` ledger directory owner-only, even if it existed."""
+    directory = ledger.absolute().parent
+    if directory.name == ".llm-preflight":
+        directory.chmod(0o700)
 
 
 def apply_probe_evidence(

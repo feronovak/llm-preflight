@@ -26,7 +26,7 @@ _SECRET_TEXT_PATTERNS: list[tuple[re.Pattern[str], int | None]] = [
     (re.compile(r"\bsk-[A-Za-z0-9._-]+\b"), None),
     (re.compile(r"\bAIza[A-Za-z0-9_-]{20,}\b"), None),
     (re.compile(r"\bxai-[A-Za-z0-9_-]{16,}\b"), None),
-    (re.compile(r"\bLLM_[A-Za-z0-9_-]{16,}\b"), None),
+    (re.compile(r"\bLLM_\d+_[A-Za-z0-9_-]{16,}\b"), None),
 ]
 
 

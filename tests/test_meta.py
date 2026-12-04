@@ -272,6 +272,13 @@ def test_catalog_watch_meta_preset(tmp_path, monkeypatch):
     ]
 
 
+@pytest.mark.parametrize(
+    "name", ["LLM_GATEWAY_PRODUCTION_KEY", "LLM_PREFLIGHT_ANTHROPIC_KEY"]
+)
+def test_redaction_keeps_llm_prefixed_variable_names(name):
+    assert redact_secrets(f"api_key_env {name}") == f"api_key_env {name}"
+
+
 def test_redaction_masks_llm_prefixed_key():
     key = "LLM_12_" + "a1B2c3D4" * 3
     assert redact_secrets(f"bad key {key} rejected") == "bad key [REDACTED] rejected"
@@ -293,6 +300,6 @@ def test_init_interactive_writes_a_meta_starter(tmp_path, monkeypatch):
             "name": "meta-muse-spark-1.3",
             "provider": "meta",
             "model": "muse-spark-1.3",
-            "api_key_env": "MODEL_API_KEY",
+            "api_key_env": "MODEL_API_KEY",  # pragma: allowlist secret
         }
     ]

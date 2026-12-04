@@ -52,7 +52,7 @@ PROVIDER_DEFAULTS = {
     },
     "meta": {
         "base_url": "https://api.meta.ai/v1",
-        "api_key_env": "MODEL_API_KEY",
+        "api_key_env": "MODEL_API_KEY",  # pragma: allowlist secret
         "max_tokens_parameter": "max_completion_tokens",
     },
     "cohere": {

@@ -153,8 +153,10 @@ For benchmark runs, read the decision before acting:
 - Bundled Cohere prices for `command-r-plus-08-2024` and the deprecated
   `command-r`, `command-r-plus` and `command-light` families; see
   [current snapshots](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/current-snapshots.md).
+- Native [`meta` provider](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/native-providers.md#meta-muse)
+  for Meta's Muse text models, with bundled official prices.
 - Examples for [Amazon Ergo and Meta Muse](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/native-providers.md#amazon-ergo)
-  (no bundled prices).
+  through OpenRouter (no bundled prices).
 
 Everything else is on the [releases page](https://github.com/feronovak/llm-preflight/releases).
 

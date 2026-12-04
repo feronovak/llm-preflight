@@ -63,7 +63,14 @@ only; no live request has been made against it.
 - `catalog init` includes a Meta source that lists models matching `^muse-`
   from `GET /v1/models`.
 - A Muse model reached through OpenRouter or `openai_compatible` is not priced
-  from this snapshot.
+  from this snapshot, and the Meta request checks above do not apply to it.
+
+**OpenRouter.** [Muse Spark 1.3 on OpenRouter](../../examples/meta-muse-spark-1.3-openrouter.json)
+uses `openrouter:meta/muse-spark-1.3`. The price comes from the live OpenRouter
+catalog and is reported as `openrouter routed`; offline it is unknown, so
+`--pricing-check` exits 1 until the catalog is refreshed or you supply your own
+rates. The example sets no cost ceiling and does not require current pricing,
+so its dry run stays available offline.
 
 ## Microsoft Foundry
 
@@ -109,41 +116,6 @@ route, which must be `https` and end `/openai/v1`, for example
   `base_url`. `catalog init --providers foundry` refuses as for `zai`.
 - `deployment` and `deployment_type`, when set, are part of the route
   fingerprint, `--replay` and `models approve`; configs without it hash as before.
-
-## Meta Muse
-
-Meta has no `provider` entry here: the Muse models (`muse-spark-1.3`,
-`muse-wonder-1.0`, `muse-ember-1.0`) have no bundled price or retirement row, and
-Meta lists no deprecation dates. Two existing routes reach them.
-
-**OpenRouter.** [Muse Spark 1.3 on OpenRouter](../../examples/meta-muse-spark-1.3-openrouter.json)
-uses `openrouter:meta/muse-spark-1.3`. The price comes from the live OpenRouter
-catalog and is reported as `openrouter routed`; offline it is unknown, so
-`--pricing-check` exits 1 until the catalog is refreshed or you supply your own
-rates. The example sets no cost ceiling and does not require current pricing,
-so its dry run stays available offline. An OpenRouter route never takes a
-native price.
-
-**Meta Model API.** Use `openai_compatible` with Meta's base URL and a Bearer
-key held in an environment variable you name:
-
-```json
-{
-  "provider": "openai_compatible",
-  "model": "muse-spark-1.3",
-  "base_url": "https://api.meta.ai/v1",
-  "api_key_env": "MODEL_API_KEY"
-}
-```
-
-As written the price is unknown, so `--pricing-check` exits 1 and a cost cap
-refuses the dry run. To price it, add `input_cost_per_million` and
-`output_cost_per_million` with the rates from Meta's pricing page and a
-`pricing_metadata` block with its `source_url` and a reviewed `as_of` date. Do
-not use `0` as a placeholder: it counts as a known free price. This recipe is
-not live-smoked, so supply your own rates and check a first call yourself. Meta's Chat Completions route rejects
-some fields (for example `stop`, `n` above 1 and `reasoning_effort: none`), and
-llm-preflight does not refuse them before the request.
 
 ## Amazon Ergo
 

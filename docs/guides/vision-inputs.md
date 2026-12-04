@@ -1,6 +1,6 @@
 # Image-to-text contract inputs
 
-**Last reviewed:** 2026-12-03 · **As of:** v2.27.5
+**Last reviewed:** 2026-12-04 · **As of:** v2.28.0
 
 Use an image-to-text preflight when an application already relies on an image to
 produce text: OCR, classification labels, extraction, routing, or a structured
@@ -49,7 +49,7 @@ multipart `image_url` content. Gemini uses inline image data. This lets a Qwen
 image-capable model hosted through Model Studio be configured as an
 `openai_compatible` model with its workspace endpoint and `DASHSCOPE_API_KEY`.
 The Anthropic and OpenAI Responses adapters, Z.ai `glm-5.3`, and the native
-Moonshot, MiniMax, Mistral and Cohere routes reject `input_images`; native
+Moonshot, MiniMax, Mistral, Cohere, Foundry and Bedrock routes reject `input_images`; native
 DeepSeek, Qwen and the other Z.ai models send multipart `image_url` content.
 
 Keep the contract mechanical. For example, check an OCR response against a

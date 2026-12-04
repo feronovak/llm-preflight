@@ -1,6 +1,6 @@
 # Interactive benchmark mode
 
-**Last reviewed:** 2026-12-03 · **As of:** v2.27.5
+**Last reviewed:** 2026-12-04 · **As of:** v2.28.0
 
 Interactive mode helps you choose models and workload from an existing project
 configuration, review local evidence, and decide what to do next. Version

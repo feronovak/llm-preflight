@@ -1,6 +1,6 @@
 # Model retirements: the bundled snapshot and its verdict
 
-**Last reviewed:** 2026-12-02 · **As of:** v2.27.5
+**Last reviewed:** 2026-12-04 · **As of:** v2.28.0
 
 Providers retire models on published schedules. llm-preflight bundles a
 hand-reviewed snapshot of the official Anthropic, OpenAI, selected Gemini, Foundry
@@ -136,8 +136,9 @@ model exits 3 in all three commands, and a scan that read no file exits 3.
 
 The doctor fails a retired model without `--ci`, as it fails any configuration
 check; pipelines running `--doctor` turn red on the retirement date. Rows go
-stale 30 days after their review date (the bundled rows are stale from the 31st
-day after the 2026-11-21 review date), after which `--ci` returns 3 for
+stale 30 days after their review date (most bundled rows are
+stale from the 31st day after the 2026-11-21 review date, later-reviewed rows
+from the 31st day after their own), after which `--ci` returns 3 for
 every non-retired model in the snapshot (retired stays 1) until the package is
 updated; models with no row stay at 0.
 

@@ -1,6 +1,6 @@
 # MCP server for coding agents
 
-**Last reviewed:** 2026-12-03 · **As of:** v2.27.5
+**Last reviewed:** 2026-12-04 · **As of:** v2.28.0
 
 Connect a coding agent to an existing project contract, validate it without
 provider access, then review a bounded plan. The local stdio server exposes
@@ -145,7 +145,8 @@ the `decision`: `fail` means a referenced model is retired, `inconclusive`
 means one is retiring, its snapshot row is stale, it is an alias without a safe mapping to one snapshot row (`alias_unmapped`, with `alias_candidates`), or no file was read, `pass`
 means every referenced model the snapshot lists is active, and `none` means
 no reference is in the retirement snapshot, which is not a pass. It covers
-only literal model IDs; a model chosen at run time needs review.
+only literal model IDs; a model chosen at run time needs review. Bedrock model
+IDs are not read.
 `ok` stays `true` whatever the decision. See
 [source audit JSON](../reference/results.md#source-audit-json) for each field.
 
@@ -227,8 +228,9 @@ The manifest passes the fixed argument `mcp` before the required `--workspace`
 value, so a client that builds its command from the registry runs
 `uvx llm-preflight==VERSION mcp --workspace PATH`. `llm-preflight mcp` with
 `--workspace` starts the same server as `llm-preflight-mcp`, with the same
-arguments and exit codes, except that `--help`, `-h` and `--version` keep the
-benchmark CLI's behaviour; without `--workspace`, `mcp` is read as a config path.
+arguments and exit codes, except that `--version` keeps the benchmark CLI's
+behaviour. `mcp --help` and `mcp -h` print the MCP server's usage; otherwise,
+without `--workspace`, `mcp` is read as a config path.
 A test builds that command from `server.json` and drives the handshake. The
 installed MCP command and explicit uv configuration above work too. Registry
 entries are immutable: an entry published before the `mcp` subcommand keeps the

@@ -1,6 +1,6 @@
 # Reviewable reports
 
-**Last reviewed:** 2026-12-03 · **As of:** v2.27.5
+**Last reviewed:** 2026-12-04 · **As of:** v2.28.0
 
 With the installed CLI, render an existing result without repeating the
 benchmark or contacting a provider. Replace `results/run.json` with the actual
@@ -69,7 +69,8 @@ provider's responses named ("Observed": every distinct name, marked
 the probe count ("16 probes, all passed" or "13 of 16 passed", never a bare
 percentage); p95 latency; the cost per 1,000 calls when the run's cost is
 complete ("cost unknown" otherwise); and its status in the bundled
-retirement snapshot. An
+retirement snapshot (a Region-dated Bedrock model shows unknown and does not
+expire the card for retirement). An
 inconclusive card adds "Why:" with each blocking warning and "To pass:" with
 the step that clears it; a failed card adds the failure reason. A record adds
 its valid-until date and the repository whose CI run wrote it, or "none" for a

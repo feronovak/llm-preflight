@@ -1,6 +1,6 @@
 # Visual asset specification
 
-**Last reviewed:** 2026-12-03 · **As of:** v2.27.5
+**Last reviewed:** 2026-12-04 · **As of:** v2.28.0
 
 Use this specification when creating or regenerating project images. Measured
 results, terminal recordings and exported report cards have distinct profiles
@@ -82,22 +82,22 @@ product card fixtures.
 
 | Asset class | Source size | Layout |
 |---|---|---|
-| Measured-results image | 1280 px wide; current 20-row image is 1576 px high | 32 px text margins; 16 px panel margins; 16 px corners; header starts at y=148; data at y=196; 60 px per row; 180 px footer |
+| Measured-results image | 1040 px wide; current 30-row image is 1644 px high | 32 px text margins; 16 px panel margins; 16 px corners; header starts at y=132; data at y=180; 44 px per row; 40 px per group heading; 24 px footer |
 | Terminal GIF and MP4 | 1248 × 996 px | 90 columns × 28 rows; native viewport beneath window chrome; captions outside the viewport; 16 px outer frame margins |
 | Product report card | 600 px wide; content determines height | 20 px margin, 2 px black outline, native wrapping and verdict band |
 | Social preview image | 1280 × 640 px PNG, rendered from the SVG source | 80 px left margin; headline 64 px bold, three lines; footer rule at y=530. GitHub's recommended size, so it is not exported at 2× |
 | Historical demo GIF | 1100 × 720 px | Frozen legacy assets; new recordings use the current terminal profile |
 | Vision input fixture | 1254 × 1254 px | Input data, not promotional artwork; preserve exact bytes |
 
-Measured-image height is `196 + 60 × row_count + 180`. Keep the complete cohort in one
+Measured-image height is `180 + 44 × row_count + 40 × group_count + 24`. Keep the complete cohort in one
 image, increasing its height while preserving source order and context.
 Do not shrink text or discard failures to fit.
-The column origins are x=`32, 302, 480, 650, 800, 1030`: model, contract passed,
-API errors, mean latency, estimated token cost for this run, connection route.
-Show the date once, right-aligned in the header, as `Last update: DD.MM.YYYY` (the newest `observed_on` across the rows). Contract results use successful
+The column origins are x=`32, 372, 592, 752, 860`: model and route, contract passed,
+API errors, mean latency, estimated token cost for this run.
+Show the date once, in the subtitle, as `as of YYYY-MM-DD` (the newest `observed_on` across the rows). Contract results use successful
 API responses as their denominator; display API errors separately and explicitly
 mark incomplete evaluations. A partial cost shows its known subtotal and an
-unknown total. Add failure explanations below the affected cells.
+unknown total. Append failure explanations to the passed cell.
 
 SVG is the canonical measured-table image. It stays sharp in Markdown and
 can be opened at full size. Link a text equivalent for narrow screens and
@@ -109,7 +109,7 @@ figure at its intended display width before publication.
 
 Generate the figure from retained aggregates; never edit its numerical SVG
 labels by hand. The default summary joins the October 29 and
-November 11 JSON files (the five-model, Fable 5.2 and Flash-Lite aggregates), in that order, and keeps its 25 summarized models in one image, grouped by result (a hidden-model list in the script leaves out rows that stay in the guide). It writes a dark and a light variant; the README shows them through `<picture>`. Repeat
+later dated aggregates listed in `DEFAULT_DATA`, in that order, and keeps its 30 summarized models in one image, grouped by result (a hidden-model list in the script leaves out rows that stay in the guide). It writes a dark and a light variant; the README shows them through `<picture>`. Repeat
 `--data` to join other aggregates in the order given; a `--data` run uses only the
 files it names and never silently inherits historical rows.
 
@@ -121,7 +121,7 @@ their count. `known_cost_subtotal_usd` with positive `cost_coverage.known_reques
 permits a clearly labelled partial cost when the total remains null. Optional top-level `display_title` names the workload.
 
 Use the same positive request count for each row in one figure so its cost
-column has a truthful denominator. The subtitle shows the model count, request count and the date range of `observed_on`; each row shows its route beside the model name. Preserve separate rows when the same model has native and routed
+column has a truthful denominator. The subtitle shows the model count, request count and the newest `observed_on`; each row shows its route beside the model name. Preserve separate rows when the same model has native and routed
 observations. Keep missing latency/cost null in the JSON and unavailable in
 the image. Never infer a native Z.ai, DeepSeek or Qwen observation from an
 OpenRouter call. Keep model errors and wrong-label responses in the dataset.

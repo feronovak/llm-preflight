@@ -232,6 +232,7 @@ def test_replay_legacy_unmasked_result_is_unchanged():
 def test_cli_replay_sends_the_raw_route_from_the_recorded_source_config(
     monkeypatch, tmp_path
 ):
+    monkeypatch.chdir(tmp_path)
     raw = RAW_ROUTES["userinfo"]
     source = write_config(tmp_path, raw)
     result_path = tmp_path / "run.json"
@@ -252,6 +253,7 @@ def test_cli_replay_sends_the_raw_route_from_the_recorded_source_config(
 
 
 def test_cli_replay_keeps_adapter_mock_keys_and_file_headers(monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
     keys = {"adapter": "openai_responses", "response": "ok", "latency_seconds": 0.5}
     file_model = {"provider": "mock", "model": "local", **keys, "headers": {"X": "1"}}
     source = tmp_path / "benchmark.json"
@@ -382,6 +384,7 @@ def test_routes_fingerprint_distinguishes_routes_that_mask_alike():
 
 @pytest.mark.parametrize(("response", "code"), [("yes", 3), ("nope", 1)])
 def test_cli_mock_replay_exits_as_the_run_did(monkeypatch, tmp_path, response, code):
+    monkeypatch.chdir(tmp_path)
     config = {
         "prompt": "hi",
         "validation": {"exact": "yes"},
@@ -413,6 +416,43 @@ def test_cli_mock_replay_exits_as_the_run_did(monkeypatch, tmp_path, response, c
     assert codes == [code, code]
 
 
+def test_cli_replay_accepts_a_result_file_without_a_summary(
+    monkeypatch, tmp_path, capsys
+):
+    monkeypatch.chdir(tmp_path)
+    config = {
+        "prompt": "hi",
+        "models": [{"provider": "mock", "model": "m", "response": "ok"}],
+        "repetitions": 1,
+        "warmups": 0,
+    }
+    path = tmp_path / "benchmark.json"
+    path.write_text(json.dumps(config))
+    saved = tmp_path / "saved"
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["llm-preflight", str(path), "--no-env-file", "--output", str(saved)],
+    )
+    with pytest.raises(SystemExit):
+        cli.main()
+    result_path = next(saved.glob("*.json"))
+    result = json.loads(result_path.read_text())
+    for model in result["models"]:
+        model.pop("summary")
+    result_path.write_text(json.dumps(result))
+    capsys.readouterr()
+
+    monkeypatch.setattr(
+        sys, "argv", ["llm-preflight", "--replay", str(result_path), "--no-env-file"]
+    )
+    with pytest.raises(SystemExit) as exc:
+        cli.main()
+
+    assert exc.value.code != 2
+    assert "not a saved result" not in capsys.readouterr().err
+
+
 def test_replayed_openai_responses_model_uses_the_responses_endpoint():
     source = {
         "provider": "openai",
@@ -432,6 +472,7 @@ def test_replayed_openai_responses_model_uses_the_responses_endpoint():
 
 
 def test_cli_replay_with_env_never_sends_redacted_headers(monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
     stage = {
         "provider": "mock",
         "model": "m",
@@ -479,6 +520,7 @@ def test_cli_replay_with_env_never_sends_redacted_headers(monkeypatch, tmp_path)
 def test_cli_replay_with_env_aliases_never_sends_redacted_headers(
     monkeypatch, tmp_path
 ):
+    monkeypatch.chdir(tmp_path)
     entry = {
         "provider": "mock",
         "model": "m",

@@ -19,7 +19,7 @@ the three `grok-4.20-0309` rows, `grok-4.5`, `grok-4.6` and `grok-4.7`) were
 reviewed on 2026-11-27 and become stale on 2026-12-28. The `glm-5.4` row, the eight `mistral-small` and `ministral` rows and the
 `glm-5.3`, `glm-5.3-flash` and `glm-5.3-flashx`, four `deepseek` and two `minimax`
 rows were reviewed on 2026-12-02 and become stale on 2027-01-02. The `MiniMax-M4` row was reviewed on 2026-12-04 and becomes stale on 2027-01-04. The `gpt-6-cyber` row was reviewed on 2026-12-03 and becomes stale on 2027-01-03: the official model page now lists the long-context cache-write rate. The two `bedrock` rows were reviewed on 2026-12-02 (stale
-2027-01-02) and the six `cohere` rows on 2026-12-03 (stale 2027-01-03). The two `meta` Contributor rows and the `claude-mythos-5` and `qwen4-35b-a3b` rows were reviewed on 2026-12-05 and become stale on 2027-01-05. Every other price row
+2027-01-02) and the six `cohere` rows on 2026-12-03 (stale 2027-01-03). The `claude-mythos-5` and `qwen4-35b-a3b` rows were reviewed on 2026-12-05 and become stale on 2027-01-05. Every other price row
 was reviewed on 2026-11-21 and becomes stale on 2026-12-22. Explicit owner overrides
 retain their own evidence and review dates.
 
@@ -162,8 +162,6 @@ Responses API, so a run needs `adapter: openai_responses`.
 | `mistral` | `ministral-3b-2512` | 0.10 | 0.10 | 2026-12-02 |
 | `bedrock` | `global.amazon.ergo-1.0` | 1.00 | 3.00 | 2026-12-02 |
 | `bedrock` | `us.amazon.ergo-1.0` | 1.10 | 3.30 | 2026-12-02 |
-| `meta` | `muse-spark-1.3-contributor` | 0.10 | 0.20 | 2026-12-05 |
-| `meta` | `muse-spark-1.2-contributor` | 0.10 | 0.20 | 2026-12-05 |
 | `anthropic` | `claude-mythos-5` | 10.00 | 50.00 | 2026-12-05 |
 | `qwen` | `qwen4-35b-a3b` | 0.06 | 0.36 | 2026-12-05 |
 | `cohere` | `command-r-plus-08-2024` | 2.50 | 10.00 | 2026-12-03 |
@@ -189,12 +187,9 @@ Meta rows are the standard Model API rates from Meta's
 2026-12-02, and apply only on `https://api.meta.ai/v1`. Muse Ember's input,
 cache and output rates triple above 200,000 input tokens, for the whole request.
 Cache reads are priced and cache writes stay unknown. The Contributor IDs
-(`muse-spark-1.3-contributor`, `muse-spark-1.2-contributor`), read on
-2026-12-05, cost 0.10 input, 0.002 cached input and 0.20 output with no
-long-input band. Contributor mode is discounted in exchange for permission to
-use your content, including prompts and responses, to train future Meta models,
-so do not send sensitive or confidential content to these IDs. Meta publishes no
-retirement dates, so there are no `meta` retirement rows.
+(`muse-spark-1.3-contributor`, `muse-spark-1.2-contributor`) have no row, so
+their price is unknown. Meta publishes no retirement dates, so there are no
+`meta` retirement rows.
 
 The `claude-mythos-5` row comes from its
 [model page](https://platform.claude.com/docs/en/models/mythos-5/overview),

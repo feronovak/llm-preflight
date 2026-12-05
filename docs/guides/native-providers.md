@@ -58,7 +58,9 @@ only; no live request has been made against it.
   whole request once input passes 200,000 tokens. Cache reads are priced; cache
   writes are unknown. The price applies only on `https://api.meta.ai/v1`.
 - The Contributor IDs (`muse-spark-1.3-contributor`,
-  `muse-spark-1.2-contributor`) are not priced and report an unknown price.
+  `muse-spark-1.2-contributor`) are priced at Meta's Contributor rates. In
+  exchange for the discount, Meta may use your prompts and the model's responses
+  to train future models; do not send sensitive or confidential content to them.
 - Preflight refuses, before any spend, `stop`, `n` above 1, `logprobs`, the
   presence and frequency penalties, `reasoning_effort: none`, hosted
   `web_search` and image input (text only). Meta answers the first

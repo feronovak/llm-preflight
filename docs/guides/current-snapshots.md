@@ -19,7 +19,7 @@ the three `grok-4.20-0309` rows, `grok-4.5`, `grok-4.6` and `grok-4.7`) were
 reviewed on 2026-11-27 and become stale on 2026-12-28. The `glm-5.4` row, the eight `mistral-small` and `ministral` rows and the
 `glm-5.3`, `glm-5.3-flash` and `glm-5.3-flashx`, four `deepseek` and two `minimax`
 rows were reviewed on 2026-12-02 and become stale on 2027-01-02. The `MiniMax-M4` row was reviewed on 2026-12-04 and becomes stale on 2027-01-04. The `gpt-6-cyber` row was reviewed on 2026-12-03 and becomes stale on 2027-01-03: the official model page now lists the long-context cache-write rate. The two `bedrock` rows were reviewed on 2026-12-02 (stale
-2027-01-02) and the six `cohere` rows on 2026-12-03 (stale 2027-01-03). Every other price row
+2027-01-02) and the six `cohere` rows on 2026-12-03 (stale 2027-01-03). The two `meta` Contributor rows and the `claude-mythos-5` and `qwen4-35b-a3b` rows were reviewed on 2026-12-05 and become stale on 2027-01-05. Every other price row
 was reviewed on 2026-11-21 and becomes stale on 2026-12-22. Explicit owner overrides
 retain their own evidence and review dates.
 
@@ -162,6 +162,10 @@ Responses API, so a run needs `adapter: openai_responses`.
 | `mistral` | `ministral-3b-2512` | 0.10 | 0.10 | 2026-12-02 |
 | `bedrock` | `global.amazon.ergo-1.0` | 1.00 | 3.00 | 2026-12-02 |
 | `bedrock` | `us.amazon.ergo-1.0` | 1.10 | 3.30 | 2026-12-02 |
+| `meta` | `muse-spark-1.3-contributor` | 0.10 | 0.20 | 2026-12-05 |
+| `meta` | `muse-spark-1.2-contributor` | 0.10 | 0.20 | 2026-12-05 |
+| `anthropic` | `claude-mythos-5` | 10.00 | 50.00 | 2026-12-05 |
+| `qwen` | `qwen4-35b-a3b` | 0.06 | 0.36 | 2026-12-05 |
 | `cohere` | `command-r-plus-08-2024` | 2.50 | 10.00 | 2026-12-03 |
 | `cohere` | `command-r-03-2024` | 0.50 | 1.50 | 2026-12-03 |
 | `cohere` | `command-r` | 0.50 | 1.50 | 2026-12-03 |
@@ -185,9 +189,29 @@ Meta rows are the standard Model API rates from Meta's
 2026-12-02, and apply only on `https://api.meta.ai/v1`. Muse Ember's input,
 cache and output rates triple above 200,000 input tokens, for the whole request.
 Cache reads are priced and cache writes stay unknown. The Contributor IDs
-(`muse-spark-1.3-contributor`, `muse-spark-1.2-contributor`) have no row, so
-their price is unknown. Meta publishes no retirement dates, so there are no
-`meta` retirement rows.
+(`muse-spark-1.3-contributor`, `muse-spark-1.2-contributor`), read on
+2026-12-05, cost 0.10 input, 0.002 cached input and 0.20 output with no
+long-input band. Contributor mode is discounted in exchange for permission to
+use your content, including prompts and responses, to train future Meta models,
+so do not send sensitive or confidential content to these IDs. Meta publishes no
+retirement dates, so there are no `meta` retirement rows.
+
+The `claude-mythos-5` row comes from its
+[model page](https://platform.claude.com/docs/en/models/mythos-5/overview),
+read on 2026-12-05: 10.00 input, 1.00 cache read and 50.00 output. Anthropic
+publishes cache-write rates for this model, 12.50 (5-minute) and 20.00 (1-hour)
+per million tokens, but they are not bundled on purpose. A run that reports
+cache writes therefore has an unknown cost, and its decision is `inconclusive`
+(exit 3) instead of `pass`. Access is limited to verified organizations.
+
+The `qwen4-35b-a3b` row is the Singapore/International list rate on
+[Alibaba's pricing page](https://www.alibabacloud.com/help/en/model-studio/model-pricing),
+read on 2026-12-05, one band up to 1M input tokens; the free quota is excluded.
+Its cache prices are shown only in the account console, so reported cache hits
+or writes leave cost unknown. No Qwen retirement rows are bundled. Two live
+requests on the native route on 2026-12-05 reported usage the bundled rates
+price; with `max_output_tokens` 8 the reply reported 8 output tokens and no
+visible text, so allow room above the expected answer.
 
 DeepSeek rows use peak rates (input, cache hit, output); off-peak is half. The Bedrock rows are keyed by the inference-profile ID, apply only on a `bedrock-runtime` host and include the AWS 30-minute cache write rate; the bare `amazon.ergo-1.0` and an `eu.` profile have no row. DeepSeek's pricing page lists `deepseek-v4-flash` and
 `deepseek-v4-flash-vision-exp` as retired legacy names that `deepseek-flash` serves at the Flash price; it gives no retirement date, so those rows stay priced. Mistral prints two non-alias IDs for Small 4 and each Ministral 3 size; a one-request smoke on 2026-12-02 showed the API accepts `mistral-small-2603`, `ministral-14b-2512`, `ministral-8b-2512` and `ministral-3b-2512` and rejects the longer versioned IDs (`Invalid model`), which keep their price rows because the model pages print them. Cohere rows come from the legacy-model FAQ on `cohere.com/pricing`; it states the deprecated rates (`command-r`, `command-r-plus` as the aliases of the 03-2024 and 04-2024 models, and `command-light`) for existing customers, gives no shutdown date, and lists `command` at a legacy rate for existing customers without a bundled row; no other Command model has a row. Z.ai rows use input, cache read and output rates. The Z.ai page re-read on 2026-12-03 matches all four rows and lists cached-input storage as limited-time free; storage is not priced here. Qwen rows use USD list rates; the

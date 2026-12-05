@@ -506,6 +506,7 @@ def test_current_release_refreshes_every_reviewed_snapshot_row():
         "2026-12-02",
         "2026-12-03",
         "2026-12-04",
+        "2026-12-05",
     }
     # The post-promotion gpt-5.6 Sol rates and the unchanged Terra rates were
     # read from the official pages on 2026-12-02.
@@ -514,6 +515,12 @@ def test_current_release_refreshes_every_reviewed_snapshot_row():
     # were added from their model pages, and the Bedrock Ergo profile rows from
     # the AWS model card.
     # Meta's pricing page was read on the same day for the five Muse rows.
+    assert priced_on("2026-12-05") == {
+        "muse-spark-1.3-contributor",
+        "muse-spark-1.2-contributor",
+        "claude-mythos-5",
+        "qwen4-35b-a3b",
+    }
     assert priced_on("2026-12-04") == {"MiniMax-M4"}
     assert priced_on("2026-12-02") == {
         "gpt-5.6-sol",

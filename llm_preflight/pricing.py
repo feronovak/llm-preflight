@@ -20,7 +20,8 @@ from .retirements import GEMINI_MODEL_REDIRECTS
 # reviewed effective-route price and are deliberately omitted.
 # DeepSeek snapshots use peak rates (input, cache hit, output); off-peak is half.
 # Qwen 3.8 and Qwen 4 Max snapshots use Model Studio Singapore/International
-# list rates; their cache-hit price needs account-console evidence. TypeSafe Jev bills input only.
+# list rates; their cache-hit price needs account-console evidence. Qwen4 35B A3B
+# follows the same Singapore/International list-rate rule. TypeSafe Jev bills input only.
 # Cohere rows come from the pricing page FAQ on legacy models; it states the
 # deprecated rates "for existing customers"; `command` is listed there at a
 # legacy rate but is not bundled, and no other Command model has a row.
@@ -120,6 +121,10 @@ PUBLIC_PRICING: dict[tuple[str, str], tuple[float, float, str]] = {
     ("meta", "muse-ember-1.0"): (0.1, 0.5, "2026-12-02"),
     ("bedrock", "global.amazon.ergo-1.0"): (1.0, 3.0, "2026-12-02"),
     ("bedrock", "us.amazon.ergo-1.0"): (1.1, 3.3, "2026-12-02"),
+    ("meta", "muse-spark-1.3-contributor"): (0.1, 0.2, "2026-12-05"),
+    ("meta", "muse-spark-1.2-contributor"): (0.1, 0.2, "2026-12-05"),
+    ("anthropic", "claude-mythos-5"): (10.0, 50.0, "2026-12-05"),
+    ("qwen", "qwen4-35b-a3b"): (0.06, 0.36, "2026-12-05"),
 }
 
 _PROVIDER_PRICING_PAGES = {
@@ -143,6 +148,9 @@ _MODEL_PRICING_PAGES = {
         "anthropic",
         "claude-mythos-5-1",
     ): "https://platform.claude.com/docs/en/models/mythos-5-1/overview",
+    ("anthropic", "claude-mythos-5"): (
+        "https://platform.claude.com/docs/en/models/mythos-5/overview"
+    ),
     ("anthropic", "claude-haiku-4-5-20251001"): (
         "https://platform.claude.com/docs/en/models/haiku-4-5/overview"
     ),
@@ -223,6 +231,10 @@ _MODEL_PRICING_PAGES = {
         "qwen",
         "qwen3.7-plus",
     ): "https://www.alibabacloud.com/help/en/model-studio/model-pricing",
+    (
+        "qwen",
+        "qwen4-35b-a3b",
+    ): "https://www.alibabacloud.com/help/en/model-studio/model-pricing",
 }
 # Deployment types a bundled Foundry price covers, per model. Microsoft prices
 # each type separately; a type not listed here has no bundled price.
@@ -259,6 +271,10 @@ PUBLIC_PRICING_DETAILS: dict[tuple[str, str], dict[str, Any]] = {
     ("deepseek", "deepseek-v4-flash-vision-exp"): {
         "cached_input_cost_per_million": 0.006
     },
+    ("meta", "muse-spark-1.3-contributor"): {"cached_input_cost_per_million": 0.002},
+    ("meta", "muse-spark-1.2-contributor"): {"cached_input_cost_per_million": 0.002},
+    ("anthropic", "claude-mythos-5"): {"cached_input_cost_per_million": 1.0},
+    ("qwen", "qwen4-35b-a3b"): {"cached_input_cost_per_million": None},
     ("zai", "glm-5.3-flash"): {"cached_input_cost_per_million": 0.03},
     ("zai", "glm-5.3-flashx"): {"cached_input_cost_per_million": 0.075},
     ("anthropic", "claude-mythos-5-1"): {

@@ -464,9 +464,21 @@
     },
     {
       "provider": "meta",
+      "model": "muse-spark-1.2-contributor",
+      "tier": 2,
+      "reason": "Contributor-mode variant of Muse Spark 1.2; Meta may train on content"
+    },
+    {
+      "provider": "meta",
       "model": "muse-spark-1.3",
       "tier": 1,
       "reason": "newest Meta flagship, recommended for new work"
+    },
+    {
+      "provider": "meta",
+      "model": "muse-spark-1.3-contributor",
+      "tier": 2,
+      "reason": "Contributor-mode variant of Muse Spark 1.3; Meta may train on content"
     },
     {
       "provider": "meta",
@@ -1415,6 +1427,12 @@
       "model": "qwen3.8-flash",
       "tier": 2,
       "reason": "Qwen small size, measured 2026-11-11"
+    },
+    {
+      "provider": "qwen",
+      "model": "qwen4-35b-a3b",
+      "tier": 2,
+      "reason": "open-weight Qwen4 MoE, generally available on Model Studio"
     },
     {
       "provider": "qwen",

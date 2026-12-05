@@ -862,6 +862,10 @@ def test_public_pricing_snapshot_is_reviewed_for_this_release():
     assert PUBLIC_PRICING == {
         ("zai", "glm-5.3-flash"): (0.15, 0.5, "2026-12-02"),
         ("zai", "glm-5.3-flashx"): (0.37, 1.25, "2026-12-02"),
+        ("meta", "muse-spark-1.3-contributor"): (0.1, 0.2, "2026-12-05"),
+        ("meta", "muse-spark-1.2-contributor"): (0.1, 0.2, "2026-12-05"),
+        ("anthropic", "claude-mythos-5"): (10.0, 50.0, "2026-12-05"),
+        ("qwen", "qwen4-35b-a3b"): (0.06, 0.36, "2026-12-05"),
         ("anthropic", "claude-mythos-5-1"): (10, 50, "2026-11-21"),
         ("moonshot", "kimi-k3.1-pro"): (2, 10, "2026-11-18"),
         ("moonshot", "kimi-k3.1-pro-highspeed"): (4, 20, "2026-11-18"),
@@ -1433,6 +1437,38 @@ def test_public_snapshot_metadata_is_refreshed_after_a_package_upgrade(monkeypat
     assert refreshed["input_cost_per_million"] == 3
     assert refreshed["output_cost_per_million"] == 4
     assert refreshed["pricing_metadata"]["as_of"] == "2026-08-11"
+
+
+def test_claude_mythos_5_uses_its_overview_rates():
+    model = apply_public_pricing({"provider": "anthropic", "model": "claude-mythos-5"})
+
+    assert model["input_cost_per_million"] == 10.0
+    assert model["output_cost_per_million"] == 50.0
+    assert model["cached_input_cost_per_million"] == 1.0
+    assert model["pricing_metadata"]["as_of"] == "2026-12-05"
+    assert model["pricing_metadata"]["source_url"] == (
+        "https://platform.claude.com/docs/en/models/mythos-5/overview"
+    )
+    written = {"input_tokens": 100, "cache_write_input_tokens": 50, "output_tokens": 1}
+    assert estimate_sample_cost(written, model) is None
+
+
+def test_qwen4_35b_a3b_uses_international_list_rate():
+    model = apply_public_pricing({"provider": "qwen", "model": "qwen4-35b-a3b"})
+
+    assert model["input_cost_per_million"] == 0.06
+    assert model["output_cost_per_million"] == 0.36
+    assert model["cached_input_cost_per_million"] is None
+    assert "cache_write_input_cost_per_million" not in model
+    assert model["pricing_metadata"]["as_of"] == "2026-12-05"
+    assert model["pricing_metadata"]["source_url"] == (
+        "https://www.alibabacloud.com/help/en/model-studio/model-pricing"
+    )
+    cached = {"input_tokens": 100, "cached_input_tokens": 50, "output_tokens": 10}
+    assert estimate_sample_cost(cached, model) is None
+    assert estimate_sample_cost(
+        {**cached, "cached_input_tokens": 0}, model
+    ) == pytest.approx((100 * 0.06 + 10 * 0.36) / 1e6)
 
 
 @pytest.mark.parametrize("model_id", ["qwen4-max", "qwen3.8-max", "qwen3.8-flash"])

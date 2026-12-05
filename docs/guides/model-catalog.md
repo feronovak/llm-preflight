@@ -1,6 +1,6 @@
 # Model catalogue: discover, test, and keep models
 
-**Last reviewed:** 2026-12-04 · **As of:** v2.28.0
+**Last reviewed:** 2026-12-05 · **As of:** v2.29.0
 
 Use the catalogue when you want a small, trusted list of models for your own
 work. It is deliberately a local workflow: provider catalogues are broad;
@@ -29,9 +29,9 @@ llm-preflight catalog init
 ```
 
 Press Enter to include all supported providers (`openai`, `anthropic`,
-`gemini`, `xai`, `openrouter`, `deepseek`, `qwen`, `typesafe`). Version 2.23.0 also
-includes `moonshot`, `minimax`, `mistral`, and `cohere`; `meta` is included too.
-See [native provider checks](native-providers.md). Z.ai is available through
+`gemini`, `xai`, `openrouter`, `deepseek`, `qwen`, `typesafe`, `moonshot`,
+`minimax`, `mistral`, `meta`, `cohere`). `meta` needs 2.29.0 or later. See
+[native provider checks](native-providers.md). Z.ai is available through
 configured native models and has no integrated metadata discovery. `foundry`
 and `bedrock` have no discovery either, and `catalog init` refuses them. Official
 direct-provider prices this package ships are listed in

@@ -49,13 +49,15 @@ def test_release_freshness_names_each_stale_example_and_its_reason(capsys):
         "glm-5.3-comparison",
         "minimax-m3.1-flash",
         "minimax-m3",
+        "bedrock-amazon-ergo-1.0",
     }
     reviewed_2026_12_04 = {"minimax-m4"}
+    reviewed_2026_12_05 = {"kimi-k3.1-pro", "kimi-k3.1-pro-highspeed"}
+    still_fresh = reviewed_2026_12_02 | reviewed_2026_12_04 | reviewed_2026_12_05
     assert failed == [
         f"examples/{example}.json"
         for example in script.EXAMPLES
-        if example
-        not in script.EXPECTED_UNPRICED | reviewed_2026_12_02 | reviewed_2026_12_04
+        if example not in script.EXPECTED_UNPRICED | still_fresh
     ]
     assert "mistral/mistral-large-4: official pricing snapshot is stale by 31 days" in (
         output
@@ -89,17 +91,27 @@ def test_release_freshness_accepts_only_expected_unpriced_examples(capsys, monke
     assert "expected to be unpriced but has a bundled price" in output
 
 
-def test_official_snapshots_stay_fresh_through_december_18(capsys):
+def test_official_snapshots_stay_fresh_through_december_21(capsys):
     script = _script()
-    assert script.main(["--today", "2026-12-18"]) == 0
+    assert script.main(["--today", "2026-12-21"]) == 0
     capsys.readouterr()
 
-    assert script.main(["--today", "2026-12-19"]) == 1
+    assert script.main(["--today", "2026-12-22"]) == 1
     output = capsys.readouterr().out
     assert "official pricing snapshot is stale by 31 days" in output
     assert "official pricing snapshot is stale by 32 days" not in output
-    assert "FAIL pricing-check examples/kimi-k3.1-pro.json" in output
-    assert "FAIL pricing-check examples/approved-smoke.json" not in output
+    assert "ok pricing-check examples/kimi-k3.1-pro.json" in output
+    assert "ok pricing-check examples/bedrock-amazon-ergo-1.0.json" in output
+
+
+def test_release_freshness_checks_the_bedrock_ergo_example(capsys):
+    script = _script()
+
+    assert script.main(["--today", "2027-01-02"]) == 1
+    assert (
+        "FAIL pricing-check examples/bedrock-amazon-ergo-1.0.json"
+        in capsys.readouterr().out
+    )
 
 
 def test_release_freshness_reports_stale_retirement_rows_in_the_examples(capsys):

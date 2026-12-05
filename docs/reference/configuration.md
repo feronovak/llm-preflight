@@ -1,6 +1,6 @@
 # Configuration
 
-**Last reviewed:** 2026-12-04 · **As of:** v2.28.0
+**Last reviewed:** 2026-12-05 · **As of:** v2.29.0
 
 ## Models and providers
 
@@ -36,7 +36,8 @@ with the exact reviewed ID your application uses:
 | `openai_compatible` | configured with `api_key_env` |
 
 Release 2.23.0 adds the `moonshot`, `minimax`, `mistral`
-and `cohere` rows. Their current native adapters support text only. See
+and `cohere` rows, and 2.29.0 adds the `meta` row. Their current native adapters
+support text only. See
 [native provider checks](../guides/native-providers.md) for exact IDs,
 reasoning settings, public endpoint scope and bounded source examples.
 

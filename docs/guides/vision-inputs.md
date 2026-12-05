@@ -1,6 +1,6 @@
 # Image-to-text contract inputs
 
-**Last reviewed:** 2026-12-04 · **As of:** v2.28.0
+**Last reviewed:** 2026-12-05 · **As of:** v2.29.0
 
 Use an image-to-text preflight when an application already relies on an image to
 produce text: OCR, classification labels, extraction, routing, or a structured
@@ -44,8 +44,8 @@ encoded bytes. Replay that run from the original configuration, not result JSON.
 
 ## Select a supported route
 
-OpenRouter and an explicitly configured OpenAI-compatible endpoint use
-multipart `image_url` content. Gemini uses inline image data. This lets a Qwen
+OpenRouter, native OpenAI Chat Completions, xAI and an explicitly configured
+OpenAI-compatible endpoint use multipart `image_url` content. Gemini uses inline image data. This lets a Qwen
 image-capable model hosted through Model Studio be configured as an
 `openai_compatible` model with its workspace endpoint and `DASHSCOPE_API_KEY`.
 The Anthropic and OpenAI Responses adapters, Z.ai `glm-5.3`, and the native

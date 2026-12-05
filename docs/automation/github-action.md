@@ -4,7 +4,7 @@ Use the `v2.28.0` Action with `package-version: "2.28.0"` for reproducible CI.
 An immutable release tag keeps the default of the release before it. An inconclusive paid decision remains exit 3; null cost
 and incomplete subtotals remain visible in attached evidence.
 
-**Last reviewed:** 2026-12-04 · **As of:** v2.28.0
+**Last reviewed:** 2026-12-05 · **As of:** v2.29.0
 
 `feronovak/llm-preflight` runs three no-spend checks by default: configuration
 doctor, pricing coverage, and a bounded smoke dry-run. It is a local
@@ -31,10 +31,9 @@ request), so the discovery `base_url` decides where the key goes. A mock config
 needs no key. The action writes a
 compact job summary confirming those three no-spend checks completed.
 
-The repository's `Marketplace Action smoke` workflow explicitly pins a
-published package to keep pull-request validation installable from PyPI.
-Update that pin after each newer package is published and the workflow
-succeeds against it.
+The repository's `Marketplace Action smoke` workflow passes no
+`package-version`; it installs the `action.yml` default, which must be a
+published package.
 
 ## Scheduled canary
 

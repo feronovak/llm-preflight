@@ -169,6 +169,11 @@ def validate_foundry_route(model: dict[str, Any]) -> None:
         )
 
 
+# Native routes held to one text adapter, token-limit parameter and request checks.
+_NATIVE_TEXT_PROVIDERS = frozenset(
+    {"moonshot", "minimax", "mistral", "meta", "cohere", "foundry", "bedrock"}
+)
+
 _META_REJECTED_OPTIONS = frozenset({"stop", "presence_penalty", "frequency_penalty"})
 
 
@@ -251,18 +256,8 @@ def validate_native_request_options(
         and "inference_geo" in _provider_options(options, provider)
     ):
         raise ValueError(f"{model_id} does not support inference_geo")
-    if provider not in {
-        "zai",
-        "deepseek",
-        "qwen",
-        "moonshot",
-        "minimax",
-        "mistral",
-        "meta",
-        "cohere",
-        "foundry",
-        "bedrock",
-    } and not (strict_openai or strict_claude):
+    checked = _NATIVE_TEXT_PROVIDERS | {"zai", "deepseek", "qwen"}
+    if provider not in checked and not (strict_openai or strict_claude):
         return
     provider_options = _provider_options(options, provider)
     if {
@@ -310,15 +305,7 @@ def validate_native_request_options(
         validate_foundry_route(model)
     if provider == "bedrock":
         validate_bedrock_route(model)
-    if provider in {
-        "moonshot",
-        "minimax",
-        "mistral",
-        "meta",
-        "cohere",
-        "foundry",
-        "bedrock",
-    }:
+    if provider in _NATIVE_TEXT_PROVIDERS:
         expected_adapter = (
             "cohere_chat" if provider == "cohere" else "openai_compatible_chat"
         )
@@ -1473,15 +1460,7 @@ def create_client(model: dict[str, Any], timeout: float) -> ProviderClient:
     if "[REDACTED]" in str(resolved["base_url"]):
         raise ValueError("base_url is masked; copy the route from your config")
     require_http_url(resolved["base_url"], resolve_host=False)
-    if provider in {
-        "moonshot",
-        "minimax",
-        "mistral",
-        "meta",
-        "cohere",
-        "foundry",
-        "bedrock",
-    }:
+    if provider in _NATIVE_TEXT_PROVIDERS:
         validate_native_request_options(resolved, {})
     adapters: dict[str, Any] = {
         "openai": OpenAICompatibleClient,

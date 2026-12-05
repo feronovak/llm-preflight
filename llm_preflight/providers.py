@@ -61,6 +61,7 @@ PROVIDER_DEFAULTS = {
     },
     "meta": {
         "base_url": "https://api.meta.ai/v1",
+        # Names an env var, not a key: detect-secrets keyword false positive.
         "api_key_env": "MODEL_API_KEY",  # pragma: allowlist secret
         "max_tokens_parameter": "max_completion_tokens",
     },
@@ -69,10 +70,12 @@ PROVIDER_DEFAULTS = {
         "api_key_env": "COHERE_API_KEY",
     },
     "foundry": {
+        # Names an env var, not a key: detect-secrets keyword false positive.
         "api_key_env": "FOUNDRY_API_KEY",  # pragma: allowlist secret
         "max_tokens_parameter": "max_completion_tokens",
     },
     "bedrock": {
+        # Names an env var, not a key: detect-secrets keyword false positive.
         "api_key_env": "AWS_BEARER_TOKEN_BEDROCK",  # pragma: allowlist secret
         "max_tokens_parameter": "max_completion_tokens",
     },

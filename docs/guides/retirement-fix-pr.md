@@ -1,6 +1,6 @@
 # Retirement fix pull request
 
-**Last reviewed:** 2026-12-04 · **As of:** v2.28.0 (the Action mode needs 2.27.0)
+**Last reviewed:** 2026-12-05 · **As of:** v2.29.0 (the Action mode needs 2.27.0)
 
 A model ID your repository names can be retired. This workflow opens a draft
 pull request that replaces it with the replacement the provider names, runs
@@ -45,8 +45,10 @@ changes of the pull request.
 `prepare` replaces the literal IDs that
 [`--audit-source`](retirements.md) reports as `retired` or `retiring` and
 leaves every ID with no named usable replacement, every stale row and every
-file under `.github/workflows/` alone; the body lists those under "Not
-changed". The source scan does not read Bedrock model IDs, so they are neither
+file under `.github/workflows/` alone, as well as the candidate file and
+llm-preflight's own records (anything under `.llm-preflight/`,
+`*.preflight.json` and JSON files with an `approvals` key); the body lists
+those under "Not changed". The source scan does not read Bedrock model IDs, so they are neither
 edited nor listed. It opens one pull request for the repository and updates it on later
 runs. The branch is one commit on the tip of the default branch, so do not add
 commits to it by hand. A run that finds the same replacements on the same tip

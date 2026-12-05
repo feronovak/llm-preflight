@@ -1,25 +1,23 @@
 # Official pricing snapshots and native routes
 
-**Last reviewed:** 2026-12-04 · **As of:** v2.28.0
+**Last reviewed:** 2026-12-05 · **As of:** v2.29.0
 
 This is not a ranking or a complete list of callable models. The catalogue can
 discover IDs returned by supported metadata endpoints; configured native routes
 are described in [native provider checks](native-providers.md).
 
-Package version: **2.28.0**. The table records this version's reviewed
+Package version: **2.29.0**. The table records this version's reviewed
 public-route rates, not account access or model quality.
 The `gpt-5.6-sol`, `gpt-5.6-terra` and five `meta` Muse rows were reviewed on 2026-12-02 and
 become stale on 2027-01-02. The official pages now list Sol at 5.00 input and
-30.00 output per million tokens; Terra's rates are unchanged. The `kimi-k3.1-pro` and `kimi-k3.1-pro-highspeed` rows were reviewed
-on 2026-11-18 and become stale on 2026-12-19: Moonshot's pricing page rendered
-no prices on 2026-12-01, so their rates could not be re-read. The
+30.00 output per million tokens; Terra's rates are unchanged. The
 `claude-haiku-4-5-20251001` and `claude-opus-4-8` rows were reviewed on
 2026-11-23 and become stale on 2026-12-24. The seven `xai` rows (`grok-4.3`,
 the three `grok-4.20-0309` rows, `grok-4.5`, `grok-4.6` and `grok-4.7`) were
 reviewed on 2026-11-27 and become stale on 2026-12-28. The `glm-5.4` row, the eight `mistral-small` and `ministral` rows and the
 `glm-5.3`, `glm-5.3-flash` and `glm-5.3-flashx`, four `deepseek` and two `minimax`
 rows were reviewed on 2026-12-02 and become stale on 2027-01-02. The `MiniMax-M4` row was reviewed on 2026-12-04 and becomes stale on 2027-01-04. The `gpt-6-cyber` row was reviewed on 2026-12-03 and becomes stale on 2027-01-03: the official model page now lists the long-context cache-write rate. The two `bedrock` rows were reviewed on 2026-12-02 (stale
-2027-01-02) and the six `cohere` rows on 2026-12-03 (stale 2027-01-03). The `claude-mythos-5` and `qwen4-35b-a3b` rows were reviewed on 2026-12-05 and become stale on 2027-01-05. Every other price row
+2027-01-02) and the six `cohere` rows on 2026-12-03 (stale 2027-01-03). The `claude-mythos-5`, `qwen4-35b-a3b`, `kimi-k3.1-pro` and `kimi-k3.1-pro-highspeed` rows were reviewed on 2026-12-05 and become stale on 2027-01-05. Every other price row
 was reviewed on 2026-11-21 and becomes stale on 2026-12-22. Explicit owner overrides
 retain their own evidence and review dates.
 
@@ -145,8 +143,8 @@ Responses API, so a run needs `adapter: openai_responses`.
 | `zai` | `glm-5.3-flash` | 0.15 | 0.50 | 2026-12-02 |
 | `zai` | `glm-5.3-flashx` | 0.37 | 1.25 | 2026-12-02 |
 | `anthropic` | `claude-mythos-5-1` | 10.00 | 50.00 | 2026-11-21 |
-| `moonshot` | `kimi-k3.1-pro` | 2.00 | 10.00 | 2026-11-18 |
-| `moonshot` | `kimi-k3.1-pro-highspeed` | 4.00 | 20.00 | 2026-11-18 |
+| `moonshot` | `kimi-k3.1-pro` | 2.00 | 10.00 | 2026-12-05 |
+| `moonshot` | `kimi-k3.1-pro-highspeed` | 4.00 | 20.00 | 2026-12-05 |
 | `minimax` | `MiniMax-M3.1-Flash` | 0.15 | 0.60 | 2026-12-02 |
 | `minimax` | `MiniMax-M3` | 0.30 | 1.20 | 2026-12-02 |
 | `minimax` | `MiniMax-M4` | 0.80 | 3.10 | 2026-12-04 |

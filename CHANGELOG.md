@@ -4,6 +4,8 @@ All notable changes to this project are documented here.
 
 ## Unreleased
 
+## 2.29.0 - 2026-12-05
+
 ### Added
 
 - Prices are bundled for `claude-mythos-5` (10.00 input, 1.00 cache read, 50.00 output; Anthropic's published cache-write rates are deliberately not bundled; access is limited to verified organizations) and native `qwen4-35b-a3b` (0.06 input, 0.36 output, Singapore/International list rate; cache prices stay unknown), read on 2026-12-05. Breaking: for a config naming either ID without its own price, `--pricing-check` exits 0 where it exited 1 for the unknown price (when its other models are priced); `--dry-run` with `max_estimated_cost_usd` or `require_current_pricing` now exits 0 where it exited 2 (unless the estimate is over the cap); a live run (`llm-preflight CONFIG`, its interactive consent, the live MCP run tool and `canary run`) with either set, which was refused with no request sent, now sends paid requests when the key is set and the worst-case cost is under the cap; `canary approve` for such a config, with or without a cap, which exited 2, now exits 0 and writes a standing approval that lets `canary run` send paid requests; and an approval receipt recorded before this change for a plan without a cost cap verifies as `mismatch`, because the plan is now priced. Record receipts again with `--dry-run --approval-receipt --replace-approval-receipt`. See [current snapshots](docs/guides/current-snapshots.md).
@@ -11,6 +13,7 @@ All notable changes to this project are documented here.
 
 ### Changed
 
+- The `kimi-k3.1-pro` and `kimi-k3.1-pro-highspeed` price rows were re-read from Moonshot's [pricing page](https://platform.kimi.ai/docs/pricing/chat) on 2026-12-05; prices are unchanged and the rows now become stale on 2027-01-05 (was 2026-12-19). Breaking: approval receipts recorded for a plan that names either model before this change verify as `mismatch` (`--dry-run --verify-approval-receipt` exits 1 where it exited 0), because the pricing review date is part of the plan; record them again with `--dry-run --approval-receipt --replace-approval-receipt`.
 - Measured `MiniMax-M4` on 2026-12-04 (eight cases, same cases as 2026-10-29): 8/8 valid, $0.001136, mean latency 1.061s. The README table, [comparison guide](docs/guides/observed-model-comparison.md#2026-12-04-minimax-m4) and results image now show 31 models; 241 of 248 checks passed and 28 models passed all eight. A one-request [MiniMax M4 example](examples/minimax-m4.json) is in the [native providers](docs/guides/native-providers.md) route table.
 
 ### Fixed

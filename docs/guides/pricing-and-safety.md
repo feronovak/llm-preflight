@@ -1,6 +1,6 @@
 # Tests, pricing, and safety
 
-**Last reviewed:** 2026-12-04 · **As of:** v2.28.0
+**Last reviewed:** 2026-12-05 · **As of:** v2.29.0
 
 ## Built-in tests and validation
 
@@ -60,19 +60,21 @@ through OpenRouter. Selected direct OpenAI, Gemini, Anthropic, xAI, DeepSeek, Qw
 MiniMax, Mistral, Cohere, Meta (Muse), TypeSafe and Amazon Bedrock (Ergo) prices are maintained as timestamped `official snapshot`
 records. The IDs and headline rates in this package are listed in
 [current snapshots](current-snapshots.md). DeepSeek snapshots use peak
-rates (input, cache hit, output); off-peak is half. Gemini 4 Argon and Gemini 3.6/3.8 Flash
-use the published introductory rates and their scheduled UTC price changes.
+rates (input, cache hit, output); off-peak is half. Gemini 4 Argon and Carbon
+(introductory rates ended 2026-11-30) and Gemini 3.6/3.8 Flash (introductory
+rates through 2026-12-31) follow scheduled UTC price changes.
 These transitions do not refresh snapshot review dates. Redirected Gemini
 3.5/3.7 aliases have unknown effective prices; saved official rates are removed,
 while explicit owner overrides are preserved.
 Unknown prices stay
 unknown; the tool never silently treats an OpenRouter route as a direct-provider
 price.
-Explicit per-model prices override the registry; an owner price needs input and output together, and a cached-only rate is replaced by the bundled cache rate for `gpt-4.1`, `gpt-4.1-mini`, `gpt-5.4-mini`, `gpt-5.4-nano`, `claude-fable-5`, `claude-opus-5` and `claude-sonnet-5`. Dry run and doctor warn when this happens. An owner `cache_write_input_cost_per_million` still applies for a model whose bundled row has no cache-write rate. When a provider reports cache-hit
+Explicit per-model prices override the registry; an owner price needs input and output together, and a cached-only rate is replaced where the bundled row states a cache rate (for example `gpt-4.1`, `claude-sonnet-5`, `claude-mythos-5` or `muse-spark-1.3`), and becomes unknown where the row marks it unknown (`qwen4-max`, `qwen4-35b-a3b`). Dry run and doctor warn when this happens. An owner `cache_write_input_cost_per_million` still applies for a model whose bundled row has no cache-write rate. When a provider reports cache-hit
 tokens, the estimate applies the model's cached-input rate. Gemini 3.1 Pro
 Preview also uses its published per-request 200k-input tier, including thinking
-tokens in output usage. GPT-5.6 Luna/Terra/Sol and GPT-6 Astra/Sol/Luna price cache writes at 1.25
-times the applicable input rate, with the full-request 272k band applied.
+tokens in output usage. Bundled OpenAI GPT-5.6, GPT-6, GPT-6.1 and GPT-6.2 rows with a cache-write
+rate price writes at 1.25 times the applicable input rate, with the
+full-request 272k band applied (`gpt-5.6-cyber` has no band).
 GPT-6.1 Sol also prices reported cache writes at
 $2.50 per million input tokens, or $5.00 above 272k total input tokens; its
 cache reads cost $0.10 or $0.20 respectively. Plans include the possible write
@@ -195,8 +197,8 @@ saved results, reports and MCP output, and it masks a bare `Bearer` token of 16 
 more characters. `--dry-run --json`, the MCP `dry_run_plan` tool, run `--json`,
 saved results, the MCP `run_preflight` result, `--catalog` output and an
 interactive plan export print a model's `base_url` as scheme and host[:port], with
-any path, query, userinfo or parameter shown as `/[REDACTED]`. A token in a host
-name stays visible. A base URL that is not http(s) with a plain host (for example
+any path, query, userinfo or parameter shown as `/[REDACTED]`; an exact public
+provider route stays. A token in a host name stays visible. A base URL that is not http(s) with a plain host (for example
 `https://host;tok=1`) prints as `[REDACTED]`. Prompts, model metadata, and retained failed responses can
 still contain business data: review result artifacts before sharing them.
 

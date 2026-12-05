@@ -1,6 +1,6 @@
 # Result JSON schema
 
-**Last reviewed:** 2026-12-04 · **As of:** v2.28.0
+**Last reviewed:** 2026-12-05 · **As of:** v2.29.0
 
 `llm-preflight CONFIG --json` writes one result object to standard output. Saved
 `results/*.json` files use the same schema. The current `schema_version` is
@@ -151,7 +151,7 @@ Each `models[]` object identifies the resolved provider/model and includes:
 | Field | Meaning |
 |---|---|
 | `name`, `provider`, `model` | Human label and resolved model identity. |
-| `observed_model` | The model the provider's responses said answered, across measured and warmup requests: a string when they agree, the sorted distinct strings when they disagree, and `null` when no response named one. It is read from the OpenAI-compatible `model` field (OpenAI, OpenRouter, xAI, DeepSeek, Qwen, Z.ai, Moonshot, MiniMax, Mistral, Foundry, Bedrock and custom endpoints), the Anthropic `message_start` message's `model`, the Gemini `modelVersion` and the OpenAI Responses `model`. A value that is not a non-empty printable string of at most 256 characters is ignored, never repaired. It is a measurement, not configuration: it is not part of `provenance`, so no fingerprint depends on it. Results written before 2.22.0 do not have it. |
+| `observed_model` | The model the provider's responses said answered, across measured and warmup requests: a string when they agree, the sorted distinct strings when they disagree, and `null` when no response named one. It is read from the OpenAI-compatible `model` field (OpenAI, OpenRouter, xAI, DeepSeek, Qwen, Z.ai, Moonshot, MiniMax, Mistral, Meta, Foundry, Bedrock and custom endpoints), the Anthropic `message_start` message's `model`, the Gemini `modelVersion` and the OpenAI Responses `model`. A value that is not a non-empty printable string of at most 256 characters is ignored, never repaired. It is a measurement, not configuration: it is not part of `provenance`, so no fingerprint depends on it. Results written before 2.22.0 do not have it. |
 | `summary` | Measured requests, validation, timing, usage, cost, retries, and failures. |
 | `warmup_summary` | The same metrics for warmup requests; exclude it from your quality gate. |
 | `samples` | Per-request observations for a plain prompt, subject to `save_responses`. |

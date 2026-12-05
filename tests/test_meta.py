@@ -103,6 +103,8 @@ def test_meta_sends_max_completion_tokens(monkeypatch):
     [
         {"stop": ["x"]},
         {"n": 2},
+        {"n": 0},
+        {"n": True},
         {"logprobs": True},
         {"presence_penalty": 0.1},
         {"frequency_penalty": 0.1},

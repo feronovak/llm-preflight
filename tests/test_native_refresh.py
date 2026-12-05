@@ -298,8 +298,8 @@ def test_reviewed_native_prices_keep_cache_partitions_and_provenance(
         "MiniMax-M3.1-Flash": "2026-12-02",
         "MiniMax-M3": "2026-12-02",
         "MiniMax-M4": "2026-12-04",
-        "kimi-k3.1-pro": "2026-11-18",
-        "kimi-k3.1-pro-highspeed": "2026-11-18",
+        "kimi-k3.1-pro": "2026-12-05",
+        "kimi-k3.1-pro-highspeed": "2026-12-05",
     }
     assert as_of == held_back.get(model, "2026-11-21")
     assert priced["pricing_metadata"]["source_url"].startswith("https://")

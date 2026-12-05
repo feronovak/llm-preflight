@@ -13,6 +13,7 @@ All notable changes to this project are documented here.
 
 ### Changed
 
+- The `kimi-k3.1-pro` and `kimi-k3.1-pro-highspeed` price rows were re-read from Moonshot's [pricing page](https://platform.kimi.ai/docs/pricing/chat) on 2026-12-05; prices are unchanged and the rows now become stale on 2027-01-05 (was 2026-12-19). Breaking: approval receipts recorded for a plan that names either model before this change verify as `mismatch` (`--dry-run --verify-approval-receipt` exits 1 where it exited 0), because the pricing review date is part of the plan; record them again with `--dry-run --approval-receipt --replace-approval-receipt`.
 - Measured `MiniMax-M4` on 2026-12-04 (eight cases, same cases as 2026-10-29): 8/8 valid, $0.001136, mean latency 1.061s. The README table, [comparison guide](docs/guides/observed-model-comparison.md#2026-12-04-minimax-m4) and results image now show 31 models; 241 of 248 checks passed and 28 models passed all eight. A one-request [MiniMax M4 example](examples/minimax-m4.json) is in the [native providers](docs/guides/native-providers.md) route table.
 
 ### Fixed

@@ -39,6 +39,7 @@ EXAMPLES = (
     "mistral-large-4",
     "cohere-command-a-plus",
     "mythos-5.1-restricted",
+    "bedrock-amazon-ergo-1.0",
     "native-chinese-smoke",
     "approved-smoke",
     "gemini-4-carbon",

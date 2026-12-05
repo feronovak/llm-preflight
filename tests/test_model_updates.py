@@ -499,7 +499,6 @@ def test_current_release_refreshes_every_reviewed_snapshot_row():
         return {m for (_, m), rates in PUBLIC_PRICING.items() if rates[2] == day}
 
     assert {rates[2] for rates in PUBLIC_PRICING.values()} == {
-        "2026-11-18",
         "2026-11-21",
         "2026-11-23",
         "2026-11-27",
@@ -518,6 +517,8 @@ def test_current_release_refreshes_every_reviewed_snapshot_row():
     assert priced_on("2026-12-05") == {
         "claude-mythos-5",
         "qwen4-35b-a3b",
+        "kimi-k3.1-pro",
+        "kimi-k3.1-pro-highspeed",
     }
     assert priced_on("2026-12-04") == {"MiniMax-M4"}
     assert priced_on("2026-12-02") == {
@@ -549,8 +550,6 @@ def test_current_release_refreshes_every_reviewed_snapshot_row():
         "global.amazon.ergo-1.0",
         "us.amazon.ergo-1.0",
     }
-    # Moonshot's page renders no prices, so the two Kimi rows keep their date.
-    assert priced_on("2026-11-18") == {"kimi-k3.1-pro", "kimi-k3.1-pro-highspeed"}
     assert priced_on("2026-11-23") == {"claude-haiku-4-5-20251001", "claude-opus-4-8"}
     assert priced_on("2026-11-27") == {
         "grok-4.3",

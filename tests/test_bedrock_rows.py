@@ -111,7 +111,9 @@ def test_dry_run_refuses_unknown_price_under_a_cost_cap(monkeypatch, tmp_path, c
     assert "pricing is unknown" in capsys.readouterr().out
 
 
-def test_ergo_example_dry_run_prices_the_request(monkeypatch, capsys):
+def test_ergo_example_dry_run_prices_the_request(
+    monkeypatch, capsys, snapshot_review_day
+):
     monkeypatch.setattr(
         sys,
         "argv",

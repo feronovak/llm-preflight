@@ -1,6 +1,6 @@
 # Reviewable reports
 
-**Last reviewed:** 2026-12-04 · **As of:** v2.28.0
+**Last reviewed:** 2026-12-05 · **As of:** v2.29.0
 
 With the installed CLI, render an existing result without repeating the
 benchmark or contacting a provider. Replace `results/run.json` with the actual

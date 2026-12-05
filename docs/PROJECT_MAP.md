@@ -1,6 +1,6 @@
 # Code map
 
-**Last reviewed:** 2026-12-04 · **As of:** v2.28.0
+**Last reviewed:** 2026-12-05 · **As of:** v2.29.0
 
 Where code lives, and what each area is responsible for.
 
@@ -17,8 +17,9 @@ Where code lives, and what each area is responsible for.
 | `llm_preflight/migrate.py` | provider-named replacements for retired models, a candidate config and one bounded smoke |
 | `llm_preflight/retirement_pr.py` | replace retiring literal model IDs in a repository and write the pull request body with a verdict |
 | `llm_preflight/github_actions.py` | the GitHub Actions run identity a result and its record carry |
-| `tests/` | the suite; every behaviour change starts here per the development contract above |
+| `tests/` | the suite; every behaviour change starts here per the development contract in [`AGENTS.md`](../AGENTS.md) |
 | `docs/` | published documentation — guides, reference, operations, automation |
+| `scripts/` | maintainer tooling: release checks, source watch, image rendering and the project standard |
 | `examples/` | runnable configuration samples referenced by the guides |
 | `requirements/` | pinned dependency sets for development and CI |
 | `.github/` | CI workflows and safe issue forms for provider breakage and pricing drift |

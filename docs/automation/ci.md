@@ -1,6 +1,6 @@
 # CI and JSON output
 
-**Last reviewed:** 2026-12-04 · **As of:** v2.28.0
+**Last reviewed:** 2026-12-05 · **As of:** v2.29.0
 
 ## JSON output and exit status
 
@@ -116,6 +116,8 @@ llm-preflight pricing-refresh benchmark.json --offline --json
 ```
 
 For coding-agent integration, use the dedicated [MCP server guide](mcp.md).
+It documents the bounded local tool set, workspace rules, and explicit paid-run
+confirmation separately from the CI workflow.
 
 In 2.18.0, billable runs with missing usage or unobserved retry
 usage are inconclusive (exit 3), even when the output contract passes. Preserve
@@ -123,9 +125,6 @@ the null total and incomplete subtotal in CI consumers. Legacy artifacts
 without `cost_coverage` cannot substantiate cost completeness or savings.
 Unsupported output-schema constraints fail before requests (exit 2). Strict
 pricing checks expire dated evidence independently of source descriptions.
-
-It documents the bounded local tool set, workspace rules, and explicit paid-run
-confirmation separately from the CI workflow.
 
 ## GitHub Actions starter
 

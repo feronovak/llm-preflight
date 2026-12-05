@@ -2,7 +2,7 @@
 
 <!-- mcp-name: io.github.feronovak/llm-preflight -->
 
-**Last reviewed:** 2026-12-04 · **As of:** v2.28.0
+**Last reviewed:** 2026-12-05 · **As of:** v2.29.0
 
 [![PyPI](https://img.shields.io/pypi/v/llm-preflight)](https://pypi.org/project/llm-preflight/)
 [![Tests](https://github.com/feronovak/llm-preflight/actions/workflows/tests.yml/badge.svg)](https://github.com/feronovak/llm-preflight/actions/workflows/tests.yml)
@@ -140,6 +140,12 @@ For benchmark runs, read the decision before acting:
 
 ## New
 
+- Native [`meta` provider](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/native-providers.md#meta-muse)
+  for Meta's Muse text models, with bundled official prices. It is not
+  live-smoked: tested with mocked fixtures only.
+- Bundled prices for `claude-mythos-5` (verified organizations only) and native
+  `qwen4-35b-a3b`; see
+  [current snapshots](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/current-snapshots.md).
 - `MiniMax-M4` has a bundled price and is listed by `catalog init`; it requires
   adaptive thinking. See
   [current snapshots](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/current-snapshots.md).
@@ -162,8 +168,6 @@ For benchmark runs, read the decision before acting:
 - Bundled Cohere prices for `command-r-plus-08-2024` and the deprecated
   `command-r`, `command-r-plus` and `command-light` families; see
   [current snapshots](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/current-snapshots.md).
-- Native [`meta` provider](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/native-providers.md#meta-muse)
-  for Meta's Muse text models, with bundled official prices.
 - Examples for [Amazon Ergo and Meta Muse](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/native-providers.md#amazon-ergo):
   Ergo has a `bedrock` provider with bundled prices for two profiles; the OpenRouter Muse example has no bundled price.
 

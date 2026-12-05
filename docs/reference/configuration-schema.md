@@ -1,6 +1,6 @@
 # Configuration reference
 
-**Last reviewed:** 2026-12-04 · **As of:** v2.28.0
+**Last reviewed:** 2026-12-05 · **As of:** v2.29.0
 
 Configurations are JSON. A config requires `models` or `discovery`, and either
 one top-level `prompt` or one or more named `prompts`.
@@ -56,8 +56,10 @@ tool checks the file header, dimensions, a 10 MiB byte limit, and a 20-million
 pixel limit before sending a request. It records only the path, MIME type,
 dimensions, source type, and a content hash in the resolved configuration and
 results; image bytes are read and encoded only while making a supported provider request.
-Use it with OpenRouter/OpenAI-compatible chat routes or Gemini. Other adapters
-reject image inputs rather than silently dropping them.
+Use it with OpenRouter, `openai_compatible`, native OpenAI Chat Completions, xAI,
+DeepSeek, Qwen, Z.ai (not `glm-5.3`) or Gemini. Anthropic, OpenAI Responses,
+Moonshot, MiniMax, Mistral, Meta, Cohere, Foundry and Bedrock reject image
+inputs rather than silently dropping them.
 
 `retry` accepts `max_attempts` (2), `initial_delay_seconds` (0.25),
 `max_delay_seconds` (4), `backoff_multiplier` (2), `jitter_seconds` (0.1),
@@ -66,11 +68,11 @@ and `retry_on` (`rate_limit`, `timeout`, `transient_provider`, `network`).
 ## `models` and `discovery`
 
 A model requires `model`; `provider` defaults to `openai_compatible`. Useful
-optional model fields are `name`, `base_url`, `api_key_env`, `api_version`,
+optional model fields are `name`, `adapter`, `base_url`, `api_key_env`, `api_version`,
 `headers`, `input_cost_per_million`, `output_cost_per_million`,
 `cached_input_cost_per_million`, `cache_write_input_cost_per_million`,
 `pricing_tiers`, `max_tokens_parameter`, and
-`supports_temperature`. An owner price needs `input_cost_per_million` and `output_cost_per_million` together; a cached-only rate is replaced by the bundled cache rate for `gpt-4.1`, `gpt-4.1-mini`, `gpt-5.4-mini`, `gpt-5.4-nano`, `claude-fable-5`, `claude-opus-5` and `claude-sonnet-5`. Dry run and doctor warn when this happens. An owner `cache_write_input_cost_per_million` still applies for a model whose bundled row has no cache-write rate. When setting explicit prices, also set
+`supports_temperature`. An owner price needs `input_cost_per_million` and `output_cost_per_million` together; a cached-only rate is replaced where the bundled row states a cache rate (for example `gpt-4.1`, `claude-sonnet-5`, `claude-mythos-5` or `muse-spark-1.3`), and becomes unknown where the row marks it unknown (`qwen4-max`, `qwen4-35b-a3b`). Dry run and doctor warn when this happens. An owner `cache_write_input_cost_per_million` still applies for a model whose bundled row has no cache-write rate. When setting explicit prices, also set
 `pricing_metadata` with at least `source` and ISO-8601 `as_of`; otherwise
 `--pricing-check` reports the price as undated. `pricing_tiers` is an ordered per-request price list;
 each tier may set `up_to_input_tokens` before the next tier applies.

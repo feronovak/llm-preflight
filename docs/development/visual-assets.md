@@ -1,6 +1,6 @@
 # Visual asset specification
 
-**Last reviewed:** 2026-12-04 · **As of:** v2.28.0
+**Last reviewed:** 2026-12-05 · **As of:** v2.29.0
 
 Use this specification when creating or regenerating project images. Measured
 results, terminal recordings and exported report cards have distinct profiles
@@ -82,7 +82,7 @@ product card fixtures.
 
 | Asset class | Source size | Layout |
 |---|---|---|
-| Measured-results image | 1040 px wide; current 30-row image is 1644 px high | 32 px text margins; 16 px panel margins; 16 px corners; header starts at y=132; data at y=180; 44 px per row; 40 px per group heading; 24 px footer |
+| Measured-results image | 1040 px wide; current 31-row image is 1688 px high | 32 px text margins; 16 px panel margins; 16 px corners; header starts at y=132; data at y=180; 44 px per row; 40 px per group heading; 24 px footer |
 | Terminal GIF and MP4 | 1248 × 996 px | 90 columns × 28 rows; native viewport beneath window chrome; captions outside the viewport; 16 px outer frame margins |
 | Product report card | 600 px wide; content determines height | 20 px margin, 2 px black outline, native wrapping and verdict band |
 | Social preview image | 1280 × 640 px PNG, rendered from the SVG source | 80 px left margin; headline 64 px bold, three lines; footer rule at y=530. GitHub's recommended size, so it is not exported at 2× |
@@ -109,7 +109,7 @@ figure at its intended display width before publication.
 
 Generate the figure from retained aggregates; never edit its numerical SVG
 labels by hand. The default summary joins the October 29 and
-later dated aggregates listed in `DEFAULT_DATA`, in that order, and keeps its 30 summarized models in one image, grouped by result (a hidden-model list in the script leaves out rows that stay in the guide). It writes a dark and a light variant; the README shows them through `<picture>`. Repeat
+later dated aggregates listed in `DEFAULT_DATA`, in that order, and keeps its 31 summarized models in one image, grouped by result (a hidden-model list in the script leaves out rows that stay in the guide). It writes a dark and a light variant; the README shows them through `<picture>`. Repeat
 `--data` to join other aggregates in the order given; a `--data` run uses only the
 files it names and never silently inherits historical rows.
 

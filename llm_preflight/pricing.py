@@ -273,6 +273,8 @@ PUBLIC_PRICING_DETAILS: dict[tuple[str, str], dict[str, Any]] = {
     },
     ("meta", "muse-spark-1.3-contributor"): {"cached_input_cost_per_million": 0.002},
     ("meta", "muse-spark-1.2-contributor"): {"cached_input_cost_per_million": 0.002},
+    # Published cache-write rates (12.50 5-minute, 20 1-hour) are deliberately
+    # not bundled, so reported writes leave the cost unknown.
     ("anthropic", "claude-mythos-5"): {"cached_input_cost_per_million": 1.0},
     ("qwen", "qwen4-35b-a3b"): {"cached_input_cost_per_million": None},
     ("zai", "glm-5.3-flash"): {"cached_input_cost_per_million": 0.03},

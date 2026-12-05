@@ -198,8 +198,11 @@ retirement dates, so there are no `meta` retirement rows.
 
 The `claude-mythos-5` row comes from its
 [model page](https://platform.claude.com/docs/en/models/mythos-5/overview),
-read on 2026-12-05: 10.00 input, 1.00 cache read and 50.00 output. Cache writes
-stay unknown, and access is limited to verified organizations.
+read on 2026-12-05: 10.00 input, 1.00 cache read and 50.00 output. Anthropic
+publishes cache-write rates for this model, 12.50 (5-minute) and 20.00 (1-hour)
+per million tokens, but they are not bundled on purpose. A run that reports
+cache writes therefore has an unknown cost, and its decision is `inconclusive`
+(exit 3) instead of `pass`. Access is limited to verified organizations.
 
 The `qwen4-35b-a3b` row is the Singapore/International list rate on
 [Alibaba's pricing page](https://www.alibabacloud.com/help/en/model-studio/model-pricing),

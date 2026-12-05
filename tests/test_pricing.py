@@ -862,8 +862,6 @@ def test_public_pricing_snapshot_is_reviewed_for_this_release():
     assert PUBLIC_PRICING == {
         ("zai", "glm-5.3-flash"): (0.15, 0.5, "2026-12-02"),
         ("zai", "glm-5.3-flashx"): (0.37, 1.25, "2026-12-02"),
-        ("meta", "muse-spark-1.3-contributor"): (0.1, 0.2, "2026-12-05"),
-        ("meta", "muse-spark-1.2-contributor"): (0.1, 0.2, "2026-12-05"),
         ("anthropic", "claude-mythos-5"): (10.0, 50.0, "2026-12-05"),
         ("qwen", "qwen4-35b-a3b"): (0.06, 0.36, "2026-12-05"),
         ("anthropic", "claude-mythos-5-1"): (10, 50, "2026-11-21"),

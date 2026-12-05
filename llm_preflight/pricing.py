@@ -121,8 +121,6 @@ PUBLIC_PRICING: dict[tuple[str, str], tuple[float, float, str]] = {
     ("meta", "muse-ember-1.0"): (0.1, 0.5, "2026-12-02"),
     ("bedrock", "global.amazon.ergo-1.0"): (1.0, 3.0, "2026-12-02"),
     ("bedrock", "us.amazon.ergo-1.0"): (1.1, 3.3, "2026-12-02"),
-    ("meta", "muse-spark-1.3-contributor"): (0.1, 0.2, "2026-12-05"),
-    ("meta", "muse-spark-1.2-contributor"): (0.1, 0.2, "2026-12-05"),
     ("anthropic", "claude-mythos-5"): (10.0, 50.0, "2026-12-05"),
     ("qwen", "qwen4-35b-a3b"): (0.06, 0.36, "2026-12-05"),
 }
@@ -271,8 +269,6 @@ PUBLIC_PRICING_DETAILS: dict[tuple[str, str], dict[str, Any]] = {
     ("deepseek", "deepseek-v4-flash-vision-exp"): {
         "cached_input_cost_per_million": 0.006
     },
-    ("meta", "muse-spark-1.3-contributor"): {"cached_input_cost_per_million": 0.002},
-    ("meta", "muse-spark-1.2-contributor"): {"cached_input_cost_per_million": 0.002},
     # Published cache-write rates (12.50 5-minute, 20 1-hour) are deliberately
     # not bundled, so reported writes leave the cost unknown.
     ("anthropic", "claude-mythos-5"): {"cached_input_cost_per_million": 1.0},

@@ -172,32 +172,14 @@ def test_meta_rates(model_id, rates):
 
 
 @pytest.mark.parametrize("model_id", CONTRIBUTOR_IDS)
-def test_meta_contributor_ids_use_contributor_rates(model_id):
-    model = apply_public_pricing({"provider": "meta", "model": model_id})
-    assert model["input_cost_per_million"] == 0.1
-    assert model["output_cost_per_million"] == 0.2
-    assert model["cached_input_cost_per_million"] == 0.002
-    assert "cache_write_input_cost_per_million" not in model
-    assert "pricing_tiers" not in model
-    assert model["pricing_metadata"]["as_of"] == "2026-12-05"
-    assert model["pricing_metadata"]["source_url"] == PRICING_PAGE
-    long_prompt = {"input_tokens": 300_000, "output_tokens": 1000}
-    assert estimate_sample_cost(long_prompt, model) == pytest.approx(
-        (300_000 * 0.1 + 1000 * 0.2) / 1e6
-    )
-
-
-@pytest.mark.parametrize("model_id", CONTRIBUTOR_IDS)
-def test_meta_contributor_price_only_on_api_meta_ai(model_id):
-    priced = apply_public_pricing(
-        {
-            "provider": "meta",
-            "model": model_id,
-            "base_url": "https://proxy.example.com/v1",
-        }
-    )
+def test_meta_contributor_ids_have_no_price(model_id):
+    assert ("meta", model_id) not in PUBLIC_PRICING
+    priced = apply_public_pricing({"provider": "meta", "model": model_id})
     assert "input_cost_per_million" not in priced
-    assert priced["pricing_metadata"] == {"source": "unknown"}
+    assert "pricing_metadata" not in priced
+    assert (
+        estimate_sample_cost({"input_tokens": 10, "output_tokens": 1}, priced) is None
+    )
 
 
 def test_meta_price_only_on_api_meta_ai():

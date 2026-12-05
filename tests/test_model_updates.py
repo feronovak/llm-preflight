@@ -516,8 +516,6 @@ def test_current_release_refreshes_every_reviewed_snapshot_row():
     # the AWS model card.
     # Meta's pricing page was read on the same day for the five Muse rows.
     assert priced_on("2026-12-05") == {
-        "muse-spark-1.3-contributor",
-        "muse-spark-1.2-contributor",
         "claude-mythos-5",
         "qwen4-35b-a3b",
     }

@@ -6296,7 +6296,7 @@ def test_standing_approval_survives_stale_snapshot_and_retirement_date():
         receipt, fingerprints = _standing_for(config)
         plan_date = standing_approval_plan_date(receipt)
         for later in (
-            datetime(2026, 12, 31, tzinfo=timezone.utc),
+            datetime(2027, 1, 7, tzinfo=timezone.utc),
             datetime(2027, 3, 1, tzinfo=timezone.utc),
         ):
             kept = _verify_on(receipt, fingerprints, config, plan_date, later)

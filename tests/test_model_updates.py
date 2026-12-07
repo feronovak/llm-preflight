@@ -87,7 +87,7 @@ def test_gemini_stable_alias_is_active_and_reports_its_route(model, replacement)
     verdict = retirement_verdict("gemini", model, date(2026, 11, 18))
     assert verdict["status"] == "active"
     assert verdict["decision"] == "pass"
-    assert verdict["as_of"] == "2026-11-21"
+    assert verdict["as_of"] == "2026-12-07"
     assert "retirement_date" not in verdict
     assert "replacement" not in verdict
     assert "next_command" not in verdict
@@ -254,19 +254,11 @@ def test_gemini_4_neon_pricing_is_flat(monkeypatch, day):
 
 @pytest.mark.parametrize(
     "model_id,as_of",
-    [("gemini-4-argon", "2026-11-21"), ("gemini-4-carbon", "2026-11-21")],
+    [("gemini-4-argon", "2026-12-07"), ("gemini-4-carbon", "2026-12-07")],
 )
-@pytest.mark.parametrize(
-    "day,rates",
-    [
-        (date(2026, 11, 11), (2, 10, 0.1)),
-        (date(2026, 11, 30), (2, 10, 0.1)),
-        (date(2026, 12, 1), (4, 20, 0.2)),
-    ],
-)
-def test_gemini_4_pricing_switches_on_the_published_date(
-    monkeypatch, model_id, as_of, day, rates
-):
+@pytest.mark.parametrize("day", [date(2026, 11, 30), date(2026, 12, 7)])
+def test_gemini_4_pricing_is_flat_at_the_listed_rate(monkeypatch, model_id, as_of, day):
+    rates = (4, 20, 0.2)
     pricing_day(monkeypatch, day)
     model = apply_public_pricing({"provider": "gemini", "model": model_id})
     assert (
@@ -357,19 +349,11 @@ def test_explicit_reviewed_price_override_for_redirected_gemini_is_preserved():
     assert apply_public_pricing(config) == config
 
 
-def test_gemini_4_example_is_a_bounded_fixture_verified_plan(monkeypatch):
-    class IntroductoryRateDay(datetime):
-        @classmethod
-        def now(cls, tz=None):
-            return cls(2026, 11, 30, tzinfo=tz)
-
-    # The example's cost bound is sized for the introductory rate that ends
-    # 2026-11-30; the rates from 2026-12-01 are covered in test_pricing.py.
-    monkeypatch.setattr("llm_preflight.pricing.datetime", IntroductoryRateDay)
+def test_gemini_4_example_is_a_bounded_fixture_verified_plan():
     from llm_preflight.catalog import resolve_models
     from llm_preflight.client import create_client
     from llm_preflight.contracts import check_contract
-    from llm_preflight.features import check_budget
+    from llm_preflight.features import check_budget, estimate_budget
     from llm_preflight.runner import load_config, validate_config_validations
 
     config = load_config(Path("examples/gemini-4-carbon.json"))
@@ -385,11 +369,16 @@ def test_gemini_4_example_is_a_bounded_fixture_verified_plan(monkeypatch):
     assert check_contract(config)["ok"] is True
     assert (
         pricing_coverage_report(
-            models, today=date(2026, 11, 21), require_current_pricing=True
+            models, today=date(2026, 12, 7), require_current_pricing=True
         )["enforcement_ok"]
         is True
     )
-    assert check_budget(config)["possible_requests"] == 1
+    budget = estimate_budget(config, models)
+    assert budget["possible_requests"] == 1
+    assert budget["maximum_estimated_cost_usd"] == pytest.approx(0.655384)
+    # The example's cap was sized for the ended introductory rate.
+    with pytest.raises(ValueError, match="0.35"):
+        check_budget(config)
     assert create_client(models[0], 10).body(config["prompt"], config["request"])[
         "generationConfig"
     ] == {"maxOutputTokens": 32768, "thinkingConfig": {"thinkingLevel": "LOW"}}
@@ -438,7 +427,7 @@ def test_published_openai_cache_writes_use_the_full_request_context_boundary(
     ) / 1_000_000
     assert estimate_sample_cost(sample, model) == pytest.approx(expected)
     expected_as_of = (
-        "2026-12-02" if model_id in {"gpt-5.6-sol", "gpt-5.6-terra"} else "2026-11-21"
+        "2026-12-02" if model_id in {"gpt-5.6-sol", "gpt-5.6-terra"} else "2026-12-07"
     )
     assert model["pricing_metadata"]["as_of"] == expected_as_of
 
@@ -499,13 +488,11 @@ def test_current_release_refreshes_every_reviewed_snapshot_row():
         return {m for (_, m), rates in PUBLIC_PRICING.items() if rates[2] == day}
 
     assert {rates[2] for rates in PUBLIC_PRICING.values()} == {
-        "2026-11-21",
-        "2026-11-23",
-        "2026-11-27",
         "2026-12-02",
         "2026-12-03",
         "2026-12-04",
         "2026-12-05",
+        "2026-12-07",
     }
     # The post-promotion gpt-5.6 Sol rates and the unchanged Terra rates were
     # read from the official pages on 2026-12-02.
@@ -550,8 +537,9 @@ def test_current_release_refreshes_every_reviewed_snapshot_row():
         "global.amazon.ergo-1.0",
         "us.amazon.ergo-1.0",
     }
-    assert priced_on("2026-11-23") == {"claude-haiku-4-5-20251001", "claude-opus-4-8"}
-    assert priced_on("2026-11-27") == {
+    assert priced_on("2026-12-07") >= {
+        "claude-haiku-4-5-20251001",
+        "claude-opus-4-8",
         "grok-4.3",
         "grok-4.20-0309-reasoning",
         "grok-4.20-0309-non-reasoning",
@@ -559,8 +547,6 @@ def test_current_release_refreshes_every_reviewed_snapshot_row():
         "grok-4.5",
         "grok-4.6",
         "grok-4.7",
-    }
-    assert priced_on("2026-11-21") >= {
         "claude-opus-4-5-20251101",
         "claude-opus-4-6",
         "claude-opus-4-7",
@@ -575,10 +561,9 @@ def test_current_release_refreshes_every_reviewed_snapshot_row():
     }
     assert priced_on("2026-12-03") >= {"gpt-6-cyber"}
     assert {row["as_of"] for row in PUBLIC_RETIREMENTS.values()} == {
-        "2026-11-21",
-        "2026-11-26",
         "2026-12-02",
         "2026-12-03",
+        "2026-12-07",
     }
 
     def retired_on(day):
@@ -588,7 +573,7 @@ def test_current_release_refreshes_every_reviewed_snapshot_row():
             if row["as_of"] == day
         }
 
-    assert retired_on("2026-11-26") == {"mai-thinking-1"}
+    assert "mai-thinking-1" in retired_on("2026-12-07")
     assert retired_on("2026-12-03") == {"gemini-4-argon"}
     assert retired_on("2026-12-02") == {
         "claude-opus-4-5-20251101",

@@ -60,9 +60,9 @@ through OpenRouter. Selected direct OpenAI, Gemini, Anthropic, xAI, DeepSeek, Qw
 MiniMax, Mistral, Cohere, Meta (Muse), TypeSafe and Amazon Bedrock (Ergo) prices are maintained as timestamped `official snapshot`
 records. The IDs and headline rates in this package are listed in
 [current snapshots](current-snapshots.md). DeepSeek snapshots use peak
-rates (input, cache hit, output); off-peak is half. Gemini 4 Argon and Carbon
-(introductory rates ended 2026-11-30) and Gemini 3.6/3.8 Flash (introductory
-rates through 2026-12-31) follow scheduled UTC price changes.
+rates (input, cache hit, output); off-peak is half. Gemini 3.6/3.8 Flash
+(introductory rates through 2026-12-31) follow scheduled UTC price changes;
+Gemini 4 Argon and Carbon carry their current rate in the snapshot.
 These transitions do not refresh snapshot review dates. Redirected Gemini
 3.5/3.7 aliases have unknown effective prices; saved official rates are removed,
 while explicit owner overrides are preserved.

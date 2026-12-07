@@ -264,7 +264,14 @@ _OPENAI: dict[str, dict[str, Any]] = {
     ),
     # 2026-09-11: no replacement named on the page
     "gpt-5.4-cyber": _openai("retired", "2026-10-01"),
-    # 2026-06-11 announcement
+    # 2026-06-11 announcement; the page lists each bare alias with its snapshot.
+    # The pro aliases carry no replacement, like their snapshots below.
+    "gpt-5": _openai("deprecated", "2026-12-11", "gpt-6.2-sol"),
+    "gpt-5-mini": _openai("deprecated", "2026-12-11", "gpt-6.1-terra"),
+    "gpt-5-nano": _openai("deprecated", "2026-12-11", "gpt-6-luna"),
+    "gpt-5-pro": _openai("deprecated", "2026-12-11"),
+    "o3": _openai("deprecated", "2026-12-11", "gpt-6.2-sol"),
+    "o3-pro": _openai("deprecated", "2026-12-11"),
     "gpt-5-2025-08-07": _openai(
         "deprecated", "2026-12-11", "gpt-6.2-sol", as_of="2026-12-02"
     ),

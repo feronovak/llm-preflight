@@ -1106,6 +1106,12 @@
     },
     {
       "provider": "openai",
+      "model": "gpt-5",
+      "tier": 3,
+      "reason": "deprecated, retirement 2026-12-11"
+    },
+    {
+      "provider": "openai",
       "model": "gpt-5-2025-08-07",
       "tier": 3,
       "reason": "deprecated, retirement 2026-12-11"
@@ -1124,13 +1130,31 @@
     },
     {
       "provider": "openai",
+      "model": "gpt-5-mini",
+      "tier": 3,
+      "reason": "deprecated, retirement 2026-12-11"
+    },
+    {
+      "provider": "openai",
       "model": "gpt-5-mini-2025-08-07",
       "tier": 3,
       "reason": "deprecated, retirement 2026-12-11"
     },
     {
       "provider": "openai",
+      "model": "gpt-5-nano",
+      "tier": 3,
+      "reason": "deprecated, retirement 2026-12-11"
+    },
+    {
+      "provider": "openai",
       "model": "gpt-5-nano-2025-08-07",
+      "tier": 3,
+      "reason": "deprecated, retirement 2026-12-11"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-5-pro",
       "tier": 3,
       "reason": "deprecated, retirement 2026-12-11"
     },
@@ -1346,6 +1370,12 @@
     },
     {
       "provider": "openai",
+      "model": "o3",
+      "tier": 3,
+      "reason": "deprecated, retirement 2026-12-11"
+    },
+    {
+      "provider": "openai",
       "model": "o3-2025-04-16",
       "tier": 3,
       "reason": "deprecated, retirement 2026-12-11"
@@ -1373,6 +1403,12 @@
       "model": "o3-mini-2025-01-31",
       "tier": 3,
       "reason": "deprecated, retirement 2026-10-23"
+    },
+    {
+      "provider": "openai",
+      "model": "o3-pro",
+      "tier": 3,
+      "reason": "deprecated, retirement 2026-12-11"
     },
     {
       "provider": "openai",

@@ -384,7 +384,7 @@ def test_snapshot_pins_reviewed_rows_for_this_release():
         "openai",
     }
     assert sum(1 for p, _ in PUBLIC_RETIREMENTS if p == "anthropic") == 38
-    assert sum(1 for p, _ in PUBLIC_RETIREMENTS if p == "openai") == 76
+    assert sum(1 for p, _ in PUBLIC_RETIREMENTS if p == "openai") == 82
     assert sum(1 for p, _ in PUBLIC_RETIREMENTS if p == "gemini") == 9
     assert sum(1 for p, _ in PUBLIC_RETIREMENTS if p == "foundry") == 1
     assert sum(1 for p, _ in PUBLIC_RETIREMENTS if p == "minimax") == 8
@@ -415,6 +415,34 @@ def test_gpt_5_5_cyber_preview_is_retiring_without_replacement():
     assert retirement_verdict("openai", "gpt-5.5", date(2026, 11, 18))["status"] == (
         "unknown"
     )
+
+
+@pytest.mark.parametrize(
+    ("model", "replacement"),
+    [
+        ("gpt-5", "gpt-6.2-sol"),
+        ("gpt-5-mini", "gpt-6.1-terra"),
+        ("gpt-5-nano", "gpt-6-luna"),
+        ("gpt-5-pro", None),
+        ("o3", "gpt-6.2-sol"),
+        ("o3-pro", None),
+    ],
+)
+def test_december_11_openai_aliases_carry_the_page_date(model, replacement):
+    row = {
+        "status": "deprecated",
+        "retirement_date": "2026-12-11",
+        "as_of": "2026-12-07",
+        "source_url": OPENAI_DEPRECATIONS_URL,
+    }
+    if replacement:
+        row["replacement"] = replacement
+    assert PUBLIC_RETIREMENTS[("openai", model)] == row
+    before = retirement_verdict("openai", model, date(2026, 12, 10))
+    assert (before["status"], before["decision"]) == ("retiring", "inconclusive")
+    on = retirement_verdict("openai", model, date(2026, 12, 11))
+    assert (on["status"], on["decision"]) == ("retired", "fail")
+    assert on.get("replacement") == replacement
 
 
 def test_gemini_3_1_flash_lite_retires_on_2027_05_07():

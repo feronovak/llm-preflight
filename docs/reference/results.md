@@ -271,7 +271,7 @@ installed, Git could not list files (with Git's first error line, such as
 Each `references[]` entry has `path`, `line`,
 `provider`, `model`, pricing `status` and `confidence`, and a `retirement`
 verdict. `findings` lists the references with unknown pricing or a retired,
-retiring, stale or `alias_unmapped` verdict (an alias such as `gpt-5` with
+retiring, stale or `alias_unmapped` verdict (an alias such as `gpt-4o-search-preview` with
 dated snapshot rows but no safe single mapping, with its `alias_candidates`). `decision` (`fail`, `inconclusive`, `pass` or
 `none`) is the worst retirement decision across all references and drives
 the `--ci` exit code. When `files_scanned` is 0, including when every

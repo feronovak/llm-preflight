@@ -65,12 +65,12 @@ including in submodules. Global and system Git configuration still apply.
 The same verdict appears in `--doctor` and `--dry-run` for the models a
 configuration approves.
 
-Bundled retirement rows were rechecked on **2026-11-21**, except five OpenAI
+Bundled retirement rows were rechecked on **2026-12-07**, except five OpenAI
 rows, the two retired Gemini 2.5 rows, the Anthropic `claude-opus-4-5-20251101`
-and `claude-sonnet-4-5-20250929` rows, the Bedrock rows and the MiniMax and Mistral rows (**2026-12-02**), the
-`gemini-4-argon` row (**2026-12-03**) and the Foundry `mai-thinking-1` row (**2026-11-26**).
-Non-retired rows become stale on **2026-12-22** (day 31; the five OpenAI rows, the Opus 4.5 row, the non-retired Bedrock rows and the three deprecated Mistral rows on
-2027-01-02, the `gemini-4-argon` row on 2027-01-03, the `mai-thinking-1` row on 2026-12-27), and `--ci` then returns `3`; retired models still return `1`. Pricing snapshots have their own review dates and expiry.
+and `claude-sonnet-4-5-20250929` rows, the Bedrock rows and the MiniMax and Mistral rows (**2026-12-02**) and the
+`gemini-4-argon` row (**2026-12-03**).
+Non-retired rows become stale on **2027-01-07** (day 31; the five OpenAI rows, the Opus 4.5 row, the non-retired Bedrock rows and the three deprecated Mistral rows on
+2027-01-02, the `gemini-4-argon` row on 2027-01-03), and `--ci` then returns `3`; retired models still return `1`. Pricing snapshots have their own review dates and expiry.
 
 To turn the findings into a draft pull request that swaps the IDs and checks
 the replacement, see the [retirement fix pull request](retirement-fix-pr.md).
@@ -137,7 +137,7 @@ model exits 3 in all three commands, and a scan that read no file exits 3.
 The doctor fails a retired model without `--ci`, as it fails any configuration
 check; pipelines running `--doctor` turn red on the retirement date. Rows go
 stale 30 days after their review date (most bundled rows are
-stale from the 31st day after the 2026-11-21 review date, later-reviewed rows
+stale from the 31st day after the 2026-12-07 review date, later-reviewed rows
 from the 31st day after their own), after which `--ci` returns 3 for
 every non-retired model in the snapshot (retired stays 1) until the package is
 updated; models with no row stay at 0.
@@ -265,15 +265,13 @@ from the ID.
 
 The snapshot contains 184 rows: 38 Anthropic, ten Bedrock, 76 OpenAI, nine Gemini,
 one Foundry, eight MiniMax and 42 Mistral.
-113 rows were reviewed on 2026-11-21 and become stale on 2026-12-22; five
+114 rows were reviewed on 2026-12-07 and become stale on 2027-01-07; five
 OpenAI rows (`gpt-5-2025-08-07`, `o3-2025-04-16`, `gpt-5.3-codex`, `gpt-5.1`,
 `gpt-5.1-2025-11-13`) were reviewed on 2026-12-02 and become stale on
 2027-01-02; the two retired Gemini 2.5 rows, the retired
 `claude-sonnet-4-5-20250929` row and the deprecated `claude-opus-4-5-20251101`
 row (stale on 2027-01-02), the ten Bedrock rows and the eight MiniMax and 42 Mistral rows were also reviewed on 2026-12-02;
-the `gemini-4-argon` row was reviewed on 2026-12-03 and becomes stale on 2027-01-03;
-the `mai-thinking-1` row was reviewed on 2026-11-26 and becomes
-stale on 2026-12-27
+the `gemini-4-argon` row was reviewed on 2026-12-03 and becomes stale on 2027-01-03
 (non-retired rows only; retired rows remain failures). The added dated OpenAI IDs
 `gpt-5.4-nano-2026-03-17` and `gpt-5.1-2025-11-13` share the published
 2027-04-01 retirement date of their aliases. The GPT-4o, GPT-4o mini, GPT-4.1 and

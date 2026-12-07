@@ -33,6 +33,10 @@ GEMINI_4_THINKING_LEVELS = {
 }
 GEMINI_4_MODELS = frozenset(GEMINI_4_THINKING_LEVELS)
 _GPT_6_PREFIXES = ("gpt-6-", "gpt-6.1-", "gpt-6.2-")
+# Exact IDs: only these GPT-5.6 models are held to the bundled standard rates.
+_GPT_56_STANDARD_PRICED_MODELS = frozenset(
+    {"gpt-5.6-luna", "gpt-5.6-terra", "gpt-5.6-sol", "gpt-5.6-cyber"}
+)
 _NO_INFERENCE_GEO_MODELS = {"claude-haiku-4-5-20251001", "claude-opus-4-5-20251101"}
 _MINIMAX_ADAPTIVE_ONLY_MODELS = {"MiniMax-M3.1-Flash", "MiniMax-M4"}
 
@@ -214,6 +218,23 @@ def validate_bedrock_route(model: dict[str, Any]) -> None:
         )
 
 
+def _validate_openai_standard_pricing(
+    provider_options: dict[str, Any], family: str
+) -> None:
+    """Refuse billing settings whose rates are not bundled."""
+    # A tuple compares by equality, so a list or object is refused, not hashed.
+    if provider_options.get("service_tier", "default") not in (
+        "default",
+        "standard",
+        "auto",
+    ):
+        raise ValueError(
+            f"{family} preflight supports standard service-tier pricing only"
+        )
+    if provider_options.get("prompt_cache_retention", "30m") != "30m":
+        raise ValueError(f"{family} preflight supports 30m cache-write pricing only")
+
+
 def validate_native_request_options(
     model: dict[str, Any], options: dict[str, Any]
 ) -> None:
@@ -256,6 +277,10 @@ def validate_native_request_options(
         and "inference_geo" in _provider_options(options, provider)
     ):
         raise ValueError(f"{model_id} does not support inference_geo")
+    if provider == "openai" and model_id in _GPT_56_STANDARD_PRICED_MODELS:
+        _validate_openai_standard_pricing(
+            _provider_options(options, provider), "GPT-5.6"
+        )
     checked = _NATIVE_TEXT_PROVIDERS | {"zai", "deepseek", "qwen"}
     if provider not in checked and not (strict_openai or strict_claude):
         return
@@ -274,16 +299,7 @@ def validate_native_request_options(
             "token limits; use models and request.max_output_tokens"
         )
     if strict_openai:
-        if provider_options.get("service_tier", "default") not in {
-            "default",
-            "standard",
-            "auto",
-        }:
-            raise ValueError(
-                "GPT-6 preflight supports standard service-tier pricing only"
-            )
-        if provider_options.get("prompt_cache_retention", "30m") != "30m":
-            raise ValueError("GPT-6 preflight supports 30m cache-write pricing only")
+        _validate_openai_standard_pricing(provider_options, "GPT-6")
     if strict_claude:
         thinking = provider_options.get("thinking", {"type": "adaptive"})
         if not isinstance(thinking, dict) or thinking.get("type") != "adaptive":

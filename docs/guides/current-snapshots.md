@@ -384,7 +384,8 @@ tokens:
 | [`gpt-6-cyber`](https://developers.openai.com/api/docs/models/gpt-6-cyber) | 25.00 | 50.00 |
 
 Only the 30-minute write rates are bundled. OpenAI also lists 12-hour write rates
-(50.00 and 100.00 for `gpt-6-cyber`), which are not stored because GPT-6 runs refuse
+(50.00 and 100.00 for `gpt-6-cyber`), which are not stored because GPT-6,
+`gpt-5.6-luna`, `gpt-5.6-terra`, `gpt-5.6-sol` and `gpt-5.6-cyber` runs refuse
 `prompt_cache_retention` other than `30m`.
 
 The adapter already retains reported cache-write counts. Cost accounting now

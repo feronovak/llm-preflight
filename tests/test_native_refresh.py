@@ -481,6 +481,14 @@ def test_mistral_request_omits_undocumented_stream_options():
         ("openai", "gpt-6.2-sol", {"service_tier": "fast"}),
         ("openai", "gpt-6.2-sol", {"prompt_cache_retention": "12h"}),
         ("openai", "gpt-6-cyber", {"prompt_cache_retention": "12h"}),
+        ("openai", "gpt-5.6-luna", {"prompt_cache_retention": "12h"}),
+        ("openai", "gpt-5.6-luna", {"service_tier": "priority"}),
+        ("openai", "gpt-5.6-terra", {"prompt_cache_retention": "12h"}),
+        ("openai", "gpt-5.6-terra", {"service_tier": "priority"}),
+        ("openai", "gpt-5.6-sol", {"prompt_cache_retention": "12h"}),
+        ("openai", "gpt-5.6-sol", {"service_tier": "priority"}),
+        ("openai", "gpt-5.6-cyber", {"prompt_cache_retention": "12h"}),
+        ("openai", "gpt-5.6-cyber", {"service_tier": "priority"}),
         ("anthropic", "claude-mythos-5-1", {"thinking": {"type": "disabled"}}),
         ("anthropic", "claude-mythos-5-1", {"tool_choice": {"type": "any"}}),
         ("anthropic", "claude-mythos-5-2", {"speed": "fast"}),
@@ -527,6 +535,101 @@ def test_unsupported_native_billing_and_reasoning_settings_are_refused_by_plan_a
         estimate_budget(
             {"prompt": "hi", "request": options}, [apply_public_pricing(config)]
         )
+
+
+GPT_56_STANDARD_PRICED = [
+    "gpt-5.6-luna",
+    "gpt-5.6-terra",
+    "gpt-5.6-sol",
+    "gpt-5.6-cyber",
+]
+
+
+@pytest.mark.parametrize("model", GPT_56_STANDARD_PRICED)
+@pytest.mark.parametrize(
+    "settings",
+    [
+        {},
+        {"prompt_cache_retention": "30m"},
+        {"service_tier": "default"},
+        {"service_tier": "standard"},
+        {"service_tier": "auto"},
+    ],
+)
+def test_gpt_56_standard_billing_settings_are_accepted(model, settings):
+    body = create_client({"provider": "openai", "model": model}, 10).body(
+        "hi", {"provider_options": {"openai": settings}}
+    )
+    forwarded = {
+        key: body[key]
+        for key in ("prompt_cache_retention", "service_tier")
+        if key in body
+    }
+    assert forwarded == settings
+
+
+@pytest.mark.parametrize(
+    "provider_options,message",
+    [
+        ({"all": {"service_tier": "priority"}}, "service-tier"),
+        ({"service_tier": "priority"}, "service-tier"),
+        ({"openai": {"service_tier": None}}, "service-tier"),
+        ({"openai": {"service_tier": ["x"]}}, "service-tier"),
+        ({"openai": {"service_tier": {"x": 1}}}, "service-tier"),
+        ({"all": {"prompt_cache_retention": "12h"}}, "30m cache-write"),
+        ({"prompt_cache_retention": "12h"}, "30m cache-write"),
+        ({"openai": {"prompt_cache_retention": None}}, "30m cache-write"),
+    ],
+)
+def test_gpt_56_billing_refusal_reads_every_options_form(provider_options, message):
+    with pytest.raises(ValueError, match=f"GPT-5.6 preflight supports .*{message}"):
+        validate_native_request_options(
+            {"provider": "openai", "model": "gpt-5.6-sol"},
+            {"provider_options": provider_options},
+        )
+
+
+@pytest.mark.parametrize("tier", [["x"], {"x": 1}])
+def test_gpt_6_unhashable_service_tier_gets_the_normal_refusal(tier):
+    with pytest.raises(ValueError, match="GPT-6 preflight supports standard"):
+        validate_native_request_options(
+            {"provider": "openai", "model": "gpt-6-sol"},
+            {"provider_options": {"openai": {"service_tier": tier}}},
+        )
+
+
+def test_gpt_56_billing_refusal_adds_no_other_gpt_6_check(monkeypatch):
+    model = {"provider": "openai", "model": "gpt-5.6-sol"}
+    body = create_client(model, 10).body(
+        "hi", {"provider_options": {"openai": {"max_completion_tokens": 64}}}
+    )
+    assert body["max_completion_tokens"] == 64
+
+    monkeypatch.setenv("OPENAI_API_KEY", "fixture-key")
+    reply = {
+        "output": [
+            {"type": "message", "content": [{"type": "output_text", "text": "ok"}]}
+        ]
+    }
+    monkeypatch.setattr(
+        "llm_preflight.client.open_public_url",
+        lambda *args, **kwargs: io.BytesIO(json.dumps(reply).encode()),
+    )
+    sample = create_client({**model, "adapter": "openai_responses"}, 10).run(
+        "hi", {"retry": {"max_attempts": 1}}
+    )
+    assert sample["ok"] is True
+    assert sample["response"] == "ok"
+
+
+@pytest.mark.parametrize("model", ["gpt-5.5", "gpt-5.6-sol-2026-01-01"])
+def test_other_openai_models_keep_billing_settings(model):
+    settings = {"prompt_cache_retention": "12h", "service_tier": "priority"}
+    body = create_client({"provider": "openai", "model": model}, 10).body(
+        "hi", {"provider_options": {"openai": settings}}
+    )
+    assert body["prompt_cache_retention"] == "12h"
+    assert body["service_tier"] == "priority"
 
 
 @pytest.mark.parametrize(

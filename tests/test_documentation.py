@@ -17,7 +17,7 @@ def test_current_snapshots_doc_lists_every_official_pricing_id():
 
     page = (ROOT / "docs/guides/current-snapshots.md").read_text()
 
-    assert "**Last reviewed:** 2026-12-05 · **As of:** v2.29.0" in page
+    assert "**Last reviewed:** 2026-12-05 · **As of:** v2.29.1" in page
     from llm_preflight import __version__
 
     assert f"Package version: **{__version__}**" in page
@@ -652,7 +652,7 @@ def test_visitor_docs_stamp_json_evidence_and_release_scope_are_current():
         in (ROOT / "docs/index.md").read_text()
     )
     assert (
-        "**Last reviewed:** 2026-12-05 · **As of:** v2.29.0"
+        "**Last reviewed:** 2026-12-05 · **As of:** v2.29.1"
         in (ROOT / "README.md").read_text()
     )
     assert (
@@ -862,7 +862,7 @@ def test_retirements_guide_documents_the_verdict_and_its_upkeep():
     agent_validation = (ROOT / "docs/automation/agent-validation.md").read_text()
     changelog = (ROOT / "CHANGELOG.md").read_text()
 
-    assert "**Last reviewed:** 2026-12-05 · **As of:** v2.29.0" in guide
+    assert "**Last reviewed:** 2026-12-05 · **As of:** v2.29.1" in guide
     assert "`.gitignore`" in guide and "`--all`" in guide
     assert "| `--all` | off | With `--audit-source`" in cli_reference
     results_reference = (ROOT / "docs/reference/results.md").read_text()

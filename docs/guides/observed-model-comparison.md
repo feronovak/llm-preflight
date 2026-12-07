@@ -1,6 +1,6 @@
 # Observed model comparison: support-routing example
 
-**Last reviewed:** 2026-12-05 · **As of:** v2.29.0
+**Last reviewed:** 2026-12-05 · **As of:** v2.29.1
 
 **Latest measurement:** 2026-12-04, `MiniMax-M4` (native MiniMax route, eight cases; see [its section](#2026-12-04-minimax-m4)), beside the 2026-11-19 measurement of `gemini-4-neon` ([section](#2026-11-19-gemini-4-neon)), the 2026-11-18 measurements: `gpt-6.2-sol` and `gpt-6.2-astra` (native OpenAI route, eight cases each) and the re-measure of `glm-5.3`, `glm-5.3-flashx`, `glm-5.3-flash` and `kimi-k3.1-pro` (see [the re-measure section](#2026-11-18-re-measure-of-glm-53-and-kimi-k31-pro); it replaces their 2026-10-29 rows in the README summary), beside the 2026-11-17 measurement of `qwen4-max`, the 2026-11-13 measurement of `gemini-4-hydrogen` and the 2026-11-11 measurement of four measured native model IDs (`gemini-4-carbon`, `MiniMax-M3`, `mistral-large-4`, `qwen3.8-flash`) and one attempted (`claude-mythos-5-2`, HTTP 404 on all eight calls, no result), and `claude-fable-5-2` and `gemini-3.1-flash-lite` (both 2026-11-11) and the 19 native model IDs measured on 2026-10-29: **31 measured models** in all (the README image summarizes the same 31), plus the one attempted route; eight cases each.
 The previous 12-model run and earlier tables retain their original dates and
@@ -642,10 +642,9 @@ reads, and $4.00 output per million tokens, checked against the
 The example's route prices were re-reviewed on 2026-10-16 at $0.0608 input,
 $0.0565 cache reads and $4.40 output per million tokens, which raises its
 maximum estimate to $0.0361131392; past measurements used the prices of their
-day. The current example was reviewed again on 2026-11-04, and its rates were
-re-dated unchanged on 2026-11-21: Relace's endpoint
-catalogue lists $0.0703 input, $0.0703 cache reads and $4.3843 output per million
-tokens, giving a maximum estimate of $0.0359952028. This configuration refresh
+day. The current example was reviewed again on 2026-12-07: Relace's endpoint
+catalogue lists $0.0698 input, $0.0703 cache reads and $1.32 output per million
+tokens, giving a maximum estimate of $0.0108918952. This configuration refresh
 does not change the historical observations or their recorded costs.
 
 All requests completed successfully; 14 outputs passed the configured

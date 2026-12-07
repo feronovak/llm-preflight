@@ -155,12 +155,21 @@ def _add_price_row(row: str = '    ("test", "new-model"): (1.0, 2.0, "2026-01-01
     return lambda text: _replace(text, PRICING_HEADER, PRICING_HEADER + row)
 
 
+def _bump_as_of(model: str, new: str):
+    def edit(text):
+        row = re.search(rf'"{model}"\): \([^)]*"(\d{{4}}-\d{{2}}-\d{{2}})"\)', text)
+        assert row, model
+        return _replace(text, row[0], row[0].replace(row[1], new))
+
+    return edit
+
+
 # --- qualifies -----------------------------------------------------------------
 
 
 def test_price_row_added_and_as_of_bumped_qualifies(repo):
     repo.edit(PRICING, _add_price_row())
-    repo.edit(PRICING, lambda t: _replace(t, '"2026-11-23"', '"2026-12-01"'))
+    repo.edit(PRICING, _bump_as_of("claude-opus-4-8", "2099-01-01"))
     repo.release_prep()
     verdict = repo.classify()
     assert verdict["reasons"] == []

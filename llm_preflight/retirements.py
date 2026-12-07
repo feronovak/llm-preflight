@@ -49,7 +49,7 @@ _DATED_SUFFIX = {
 }
 _ANTHROPIC_ALIAS_TAIL = re.compile(r"-(?:latest|0)$")
 EXPIRY_NOTICE_DAYS = 7
-_REVIEWED = "2026-11-21"
+_REVIEWED = "2026-12-07"
 
 
 def _row(
@@ -169,8 +169,8 @@ def _mistral(
 # dates are floors, not retirements. Bedrock sets its own schedule; see the
 # `bedrock` rows below. Vertex is not represented.
 _ANTHROPIC: dict[str, dict[str, Any]] = {
-    "claude-fable-5-2": _anthropic("active", as_of="2026-11-21"),
-    "claude-mythos-5-2": _anthropic("active", as_of="2026-11-21"),
+    "claude-fable-5-2": _anthropic("active", as_of="2026-12-07"),
+    "claude-mythos-5-2": _anthropic("active", as_of="2026-12-07"),
     "claude-fable-5-1": _anthropic("active"),
     "claude-mythos-5-1": _anthropic("active"),
     "claude-fable-5": _anthropic("active"),
@@ -240,7 +240,7 @@ _ANTHROPIC: dict[str, dict[str, Any]] = {
 # itself deprecated, carries none.
 _OPENAI: dict[str, dict[str, Any]] = {
     # 2026-11-05 announcement: no replacement named on the page
-    "gpt-5.5-cyber-preview": _openai("deprecated", "2027-02-01", as_of="2026-11-21"),
+    "gpt-5.5-cyber-preview": _openai("deprecated", "2027-02-01", as_of="2026-12-07"),
     # 2026-10-14 announcement; aliases map to these dated snapshots on the
     # official model pages. The older gpt-4o-2024-05-13 keeps its October date.
     "gpt-4o": _openai("deprecated", "2027-01-14", "gpt-6-luna"),
@@ -264,15 +264,22 @@ _OPENAI: dict[str, dict[str, Any]] = {
     ),
     # 2026-09-11: no replacement named on the page
     "gpt-5.4-cyber": _openai("retired", "2026-10-01"),
-    # 2026-06-11 announcement
+    # 2026-06-11 announcement; the page lists each bare alias with its snapshot.
+    # The pro aliases carry no replacement, like their snapshots below.
+    "gpt-5": _openai("deprecated", "2026-12-11", "gpt-6.2-sol"),
+    "gpt-5-mini": _openai("deprecated", "2026-12-11", "gpt-6.1-terra"),
+    "gpt-5-nano": _openai("deprecated", "2026-12-11", "gpt-6-luna"),
+    "gpt-5-pro": _openai("deprecated", "2026-12-11"),
+    "o3": _openai("deprecated", "2026-12-11", "gpt-6.2-sol"),
+    "o3-pro": _openai("deprecated", "2026-12-11"),
     "gpt-5-2025-08-07": _openai(
         "deprecated", "2026-12-11", "gpt-6.2-sol", as_of="2026-12-02"
     ),
     "gpt-5-mini-2025-08-07": _openai(
-        "deprecated", "2026-12-11", "gpt-6.1-terra", as_of="2026-11-21"
+        "deprecated", "2026-12-11", "gpt-6.1-terra", as_of="2026-12-07"
     ),
     "gpt-5-nano-2025-08-07": _openai(
-        "deprecated", "2026-12-11", "gpt-6-luna", as_of="2026-11-21"
+        "deprecated", "2026-12-11", "gpt-6-luna", as_of="2026-12-07"
     ),
     # The page names gpt-6.2-sol with reasoning.mode: pro; a replacement that needs a mode setting is not recorded.
     "gpt-5-pro-2025-10-06": _openai("deprecated", "2026-12-11"),
@@ -367,7 +374,7 @@ _GEMINI = {
         as_of="2026-12-03",
     ),
     "gemini-4-neon": _row(
-        "active", source_url=GEMINI_DEPRECATIONS_URL, as_of="2026-11-21"
+        "active", source_url=GEMINI_DEPRECATIONS_URL, as_of="2026-12-07"
     ),
     **{
         model: {
@@ -406,7 +413,7 @@ _GEMINI = {
 # follow Azure's own dates and are not represented. The page names no
 # replacement for this row.
 _FOUNDRY: dict[str, dict[str, Any]] = {
-    "mai-thinking-1": _foundry("deprecated", "2027-03-02", as_of="2026-11-26"),
+    "mai-thinking-1": _foundry("deprecated", "2027-03-02", as_of="2026-12-07"),
 }
 
 # Bedrock: the "Models with a scheduled EOL date" and "Models that have reached

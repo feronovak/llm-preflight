@@ -1,6 +1,6 @@
 # Tests, pricing, and safety
 
-**Last reviewed:** 2026-12-05 · **As of:** v2.29.0
+**Last reviewed:** 2026-12-05 · **As of:** v2.29.1
 
 ## Built-in tests and validation
 
@@ -60,9 +60,9 @@ through OpenRouter. Selected direct OpenAI, Gemini, Anthropic, xAI, DeepSeek, Qw
 MiniMax, Mistral, Cohere, Meta (Muse), TypeSafe and Amazon Bedrock (Ergo) prices are maintained as timestamped `official snapshot`
 records. The IDs and headline rates in this package are listed in
 [current snapshots](current-snapshots.md). DeepSeek snapshots use peak
-rates (input, cache hit, output); off-peak is half. Gemini 4 Argon and Carbon
-(introductory rates ended 2026-11-30) and Gemini 3.6/3.8 Flash (introductory
-rates through 2026-12-31) follow scheduled UTC price changes.
+rates (input, cache hit, output); off-peak is half. Gemini 3.6/3.8 Flash
+(introductory rates through 2026-12-31) follow scheduled UTC price changes;
+Gemini 4 Argon and Carbon carry their current rate in the snapshot.
 These transitions do not refresh snapshot review dates. Redirected Gemini
 3.5/3.7 aliases have unknown effective prices; saved official rates are removed,
 while explicit owner overrides are preserved.
@@ -91,6 +91,17 @@ rate matching the cache lifetime; the bundled snapshot does not assume one.
 
 Estimates still exclude taxes, cache-storage fees, tool
 fees, and account-specific discounts not reported in usage.
+
+Estimates also do not price OpenAI service tiers. GPT-6, GPT-6.1, GPT-6.2,
+`gpt-5.6-luna`, `gpt-5.6-terra`, `gpt-5.6-sol` and `gpt-5.6-cyber` refuse a
+non-standard `service_tier` before any request
+([configuration reference](../reference/configuration.md)). Other OpenAI models
+accept it, but estimates, reported cost and cost caps still use the standard
+rates, so the cost shown can be too low (`priority`) or too high (`flex`), and a
+run can spend more than its cap. The tier named in the response is not read, on
+any OpenAI model: a request served on a faster tier, for example because the
+OpenAI project defaults to one, is priced at standard rates even when the config
+sets no tier.
 
 An explicit override is reviewed evidence, not a timeless number. Include a
 source and date so the coverage gate can assess it. The fragment below uses

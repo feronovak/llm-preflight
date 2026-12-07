@@ -303,17 +303,17 @@ def test_glm_routed_comparison_pins_the_observed_host_and_bounds_requests(
     assert options["reasoning"] == {"effort": "low"}
     budget = check_budget(config)
     assert budget["requests"] == budget["possible_requests"] == 16
-    assert budget["maximum_estimated_cost_usd"] == pytest.approx(0.0359952028)
+    assert budget["maximum_estimated_cost_usd"] == pytest.approx(0.0108918952)
     assert config["max_estimated_cost_usd"] == 0.1
     assert model["pricing_metadata"]["source_url"] == (
         "https://openrouter.ai/api/v1/models/z-ai/glm-5.3/endpoints"
     )
-    assert model["pricing_metadata"]["as_of"] == "2026-11-21"
+    assert model["pricing_metadata"]["as_of"] == "2026-12-07"
     assert (
         model["input_cost_per_million"],
         model["cached_input_cost_per_million"],
         model["output_cost_per_million"],
-    ) == (0.0703, 0.0703, 4.3843)
+    ) == (0.0698, 0.0703, 1.32)
 
 
 def test_custom_contract_examples_are_parseable_and_documented():

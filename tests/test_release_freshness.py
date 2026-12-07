@@ -35,7 +35,7 @@ def test_release_freshness_passes_on_the_snapshot_review_day(
 
 def test_release_freshness_names_each_stale_example_and_its_reason(capsys):
     script = _script()
-    assert script.main(["--today", "2026-12-22"]) == 1
+    assert script.main(["--today", "2027-01-07"]) == 1
 
     output = capsys.readouterr().out
     failed = [
@@ -43,30 +43,19 @@ def test_release_freshness_names_each_stale_example_and_its_reason(capsys):
         for line in output.splitlines()
         if line.startswith("FAIL pricing-check")
     ]
-    reviewed_2026_12_02 = {
-        "glm-5.3-flash",
-        "glm-5.3-flashx",
-        "glm-5.3-comparison",
-        "minimax-m3.1-flash",
-        "minimax-m3",
-        "bedrock-amazon-ergo-1.0",
-    }
-    reviewed_2026_12_04 = {"minimax-m4"}
-    reviewed_2026_12_05 = {"kimi-k3.1-pro", "kimi-k3.1-pro-highspeed"}
-    still_fresh = reviewed_2026_12_02 | reviewed_2026_12_04 | reviewed_2026_12_05
     assert failed == [
         f"examples/{example}.json"
         for example in script.EXAMPLES
-        if example not in script.EXPECTED_UNPRICED | still_fresh
+        if example not in script.EXPECTED_UNPRICED
     ]
     assert "mistral/mistral-large-4: official pricing snapshot is stale by 31 days" in (
         output
     )
-    assert "Release freshness on 2026-12-22: fail" in output
+    assert "Release freshness on 2027-01-07: fail" in output
 
 
 def test_release_freshness_names_the_stale_override_example(capsys):
-    assert _script().main(["--today", "2026-12-22"]) == 1
+    assert _script().main(["--today", "2027-01-07"]) == 1
 
     output = capsys.readouterr().out
     assert "FAIL pricing-check examples/glm-5.3-openrouter-comparison.json" in output
@@ -91,17 +80,16 @@ def test_release_freshness_accepts_only_expected_unpriced_examples(capsys, monke
     assert "expected to be unpriced but has a bundled price" in output
 
 
-def test_official_snapshots_stay_fresh_through_december_21(capsys):
+def test_official_snapshots_stay_fresh_through_january_1(capsys):
     script = _script()
-    assert script.main(["--today", "2026-12-21"]) == 0
+    assert script.main(["--today", "2027-01-01"]) == 0
     capsys.readouterr()
 
-    assert script.main(["--today", "2026-12-22"]) == 1
+    assert script.main(["--today", "2027-01-02"]) == 1
     output = capsys.readouterr().out
     assert "official pricing snapshot is stale by 31 days" in output
     assert "official pricing snapshot is stale by 32 days" not in output
     assert "ok pricing-check examples/kimi-k3.1-pro.json" in output
-    assert "ok pricing-check examples/bedrock-amazon-ergo-1.0.json" in output
 
 
 def test_release_freshness_checks_the_bedrock_ergo_example(capsys):
@@ -118,9 +106,9 @@ def test_release_freshness_reports_stale_retirement_rows_in_the_examples(capsys)
     script = _script()
     script.EXAMPLES = ()
 
-    assert script.main(["--today", "2026-12-21"]) == 0
+    assert script.main(["--today", "2027-01-06"]) == 0
     capsys.readouterr()
-    assert script.main(["--today", "2026-12-22"]) == 1
+    assert script.main(["--today", "2027-01-07"]) == 1
 
     output = capsys.readouterr().out
     assert "FAIL audit-source examples: inconclusive" in output
@@ -129,7 +117,7 @@ def test_release_freshness_reports_stale_retirement_rows_in_the_examples(capsys)
 
 def test_release_freshness_script_exits_non_zero_on_a_stale_day():
     result = subprocess.run(
-        [sys.executable, str(SCRIPT), "--today", "2026-12-22"],
+        [sys.executable, str(SCRIPT), "--today", "2027-01-07"],
         cwd=ROOT.parent,
         capture_output=True,
         text=True,
@@ -153,10 +141,10 @@ def test_make_release_freshness_and_the_release_workflow_run_the_script():
 
 def test_release_freshness_without_today_uses_the_real_utc_date(monkeypatch, capsys):
     script = _script()
-    monkeypatch.setattr(script, "today_utc", lambda: date(2026, 12, 22))
+    monkeypatch.setattr(script, "today_utc", lambda: date(2027, 1, 7))
 
     assert script.main([]) == 1
-    assert "Release freshness on 2026-12-22: fail" in capsys.readouterr().out
+    assert "Release freshness on 2027-01-07: fail" in capsys.readouterr().out
 
 
 def _cli_json(monkeypatch, capsys, arguments):
@@ -203,6 +191,10 @@ def _pin_cli_day(monkeypatch, today):
             "2026-12-21",
             "2026-12-22",
             "2027-01-01",
+            "2026-12-29",
+            "2027-01-02",
+            "2027-01-06",
+            "2027-01-07",
         )
     ],
 )
@@ -302,7 +294,7 @@ def test_release_retirement_gate_matches_cli_for_each_decision(
 
 
 def test_latest_comparison_is_checked_for_release_price_freshness(capsys):
-    assert _script().main(["--today", "2026-12-22"]) == 1
+    assert _script().main(["--today", "2027-01-07"]) == 1
     assert (
         "FAIL pricing-check examples/current-model-comparison.json"
         in capsys.readouterr().out

@@ -13,7 +13,7 @@ from typing import Any
 
 from .eligibility import IncompatibleCatalogTypeError, incompatible_text_smoke_reason
 from .images import input_image_parts
-from .pricing import valid_token_count
+from .pricing import PUBLIC_PRICING, valid_token_count
 from .providers import FOUNDRY_DEPLOYMENT_TYPES, PROVIDER_DEFAULTS, bedrock_region
 from .redaction import credential_from_env
 from .security import open_public_url, require_http_url
@@ -218,10 +218,8 @@ def validate_bedrock_route(model: dict[str, Any]) -> None:
         )
 
 
-def _validate_openai_standard_pricing(
-    provider_options: dict[str, Any], family: str
-) -> None:
-    """Refuse billing settings whose rates are not bundled."""
+def _validate_openai_service_tier(provider_options: dict[str, Any], label: str) -> None:
+    """Refuse a service tier whose rates are not bundled."""
     # A tuple compares by equality, so a list or object is refused, not hashed.
     if provider_options.get("service_tier", "default") not in (
         "default",
@@ -229,8 +227,15 @@ def _validate_openai_standard_pricing(
         "auto",
     ):
         raise ValueError(
-            f"{family} preflight supports standard service-tier pricing only"
+            f"{label} preflight supports standard service-tier pricing only"
         )
+
+
+def _validate_openai_standard_pricing(
+    provider_options: dict[str, Any], family: str
+) -> None:
+    """Refuse billing settings whose rates are not bundled."""
+    _validate_openai_service_tier(provider_options, family)
     if provider_options.get("prompt_cache_retention", "30m") != "30m":
         raise ValueError(f"{family} preflight supports 30m cache-write pricing only")
 
@@ -281,6 +286,12 @@ def validate_native_request_options(
         _validate_openai_standard_pricing(
             _provider_options(options, provider), "GPT-5.6"
         )
+    elif (
+        provider == "openai"
+        and not strict_openai
+        and (provider, model_id) in PUBLIC_PRICING
+    ):
+        _validate_openai_service_tier(_provider_options(options, provider), model_id)
     checked = _NATIVE_TEXT_PROVIDERS | {"zai", "deepseek", "qwen"}
     if provider not in checked and not (strict_openai or strict_claude):
         return

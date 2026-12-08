@@ -224,10 +224,11 @@ the three commands above do not need a key or contact the provider.
   incomplete or malformed output is a failed request.
   The official GPT-6 endpoint/settings govern
   tool calling; this tool validates canonical definitions locally and does not
-  execute tools or computer-use workflows. For GPT-6, `gpt-5.6-luna`,
-  `gpt-5.6-terra`, `gpt-5.6-sol` and `gpt-5.6-cyber`, Fast/Ultrafast and other
-  non-standard service tiers and non-30-minute cache-retention settings are
-  refused by this pricing path; see the
+  execute tools or computer-use workflows. For GPT-6 and every OpenAI model
+  with a bundled price, Fast/Ultrafast and other non-standard service tiers are
+  refused by this pricing path. For GPT-6, `gpt-5.6-luna`, `gpt-5.6-terra`,
+  `gpt-5.6-sol` and `gpt-5.6-cyber`, non-30-minute cache-retention settings are
+  refused too; see the
   [configuration reference](../reference/configuration.md).
 - Kimi K3.1 always reasons. Use `low`, `high` or `max`; its fixed sampling
   settings are omitted. The snapshot covers implicit caching with the default

@@ -622,13 +622,117 @@ def test_gpt_56_billing_refusal_adds_no_other_gpt_6_check(monkeypatch):
     assert sample["response"] == "ok"
 
 
-@pytest.mark.parametrize("model", ["gpt-5.5", "gpt-5.6-sol-2026-01-01"])
-def test_other_openai_models_keep_billing_settings(model):
-    settings = {"prompt_cache_retention": "12h", "service_tier": "priority"}
-    body = create_client({"provider": "openai", "model": model}, 10).body(
+PRICED_OPENAI_MODELS = sorted(
+    model for provider, model in PUBLIC_PRICING if provider == "openai"
+)
+OPENAI_ADAPTERS = [None, "openai_responses"]
+
+
+@pytest.mark.parametrize("model", PRICED_OPENAI_MODELS)
+@pytest.mark.parametrize("adapter", OPENAI_ADAPTERS)
+@pytest.mark.parametrize("tier", ["priority", "flex"])
+def test_priced_openai_models_refuse_a_non_standard_service_tier(model, adapter, tier):
+    from llm_preflight.features import estimate_budget
+    from llm_preflight.pricing import apply_public_pricing
+
+    config = {"provider": "openai", "model": model}
+    if adapter:
+        config["adapter"] = adapter
+    options = {"provider_options": {"openai": {"service_tier": tier}}}
+    with pytest.raises(ValueError, match="preflight supports standard service-tier"):
+        create_client(config, 10).body("hi", options)
+    with pytest.raises(ValueError, match="preflight supports standard service-tier"):
+        estimate_budget(
+            {"prompt": "hi", "request": options}, [apply_public_pricing(config)]
+        )
+
+
+@pytest.mark.parametrize("model", PRICED_OPENAI_MODELS)
+@pytest.mark.parametrize("adapter", OPENAI_ADAPTERS)
+@pytest.mark.parametrize(
+    "settings",
+    [
+        {},
+        {"service_tier": "default"},
+        {"service_tier": "standard"},
+        {"service_tier": "auto"},
+    ],
+)
+def test_priced_openai_models_accept_standard_service_tiers(model, adapter, settings):
+    config = {"provider": "openai", "model": model}
+    if adapter:
+        config["adapter"] = adapter
+    body = create_client(config, 10).body(
         "hi", {"provider_options": {"openai": settings}}
     )
+    forwarded = {key: body[key] for key in ("service_tier",) if key in body}
+    assert forwarded == settings
+
+
+@pytest.mark.parametrize(
+    "provider_options",
+    [
+        {"all": {"service_tier": "priority"}},
+        {"service_tier": "priority"},
+        {"openai": {"service_tier": None}},
+        {"openai": {"service_tier": ["x"]}},
+        {"openai": {"service_tier": {"x": 1}}},
+        {"openai": {"service_tier": "ünknown"}},
+        {"openai": {"service_tier": ""}},
+    ],
+)
+@pytest.mark.parametrize(
+    "extra",
+    [
+        {},
+        {"input_cost_per_million": 1.0, "output_cost_per_million": 2.0},
+        {"base_url": "https://proxy.example.com/v1"},
+    ],
+)
+def test_openai_service_tier_refusal_reads_every_options_form(provider_options, extra):
+    with pytest.raises(ValueError, match="gpt-5.5 preflight supports standard"):
+        validate_native_request_options(
+            {"provider": "openai", "model": "gpt-5.5", **extra},
+            {"provider_options": provider_options},
+        )
+
+
+def test_openai_service_tier_check_ignores_other_provider_sections():
+    validate_native_request_options(
+        {"provider": "openai", "model": "gpt-5.5"},
+        {"provider_options": {"mistral": {"service_tier": "priority"}}},
+    )
+
+
+@pytest.mark.parametrize("section", ["openai", "all"])
+def test_priced_openai_models_refuse_a_non_object_options_section(section):
+    with pytest.raises(ValueError, match=f"provider_options.{section} must be"):
+        validate_native_request_options(
+            {"provider": "openai", "model": "gpt-5.5"},
+            {"provider_options": {section: "priority"}},
+        )
+
+
+def test_older_priced_openai_models_keep_cache_retention():
+    body = create_client({"provider": "openai", "model": "gpt-5.5"}, 10).body(
+        "hi", {"provider_options": {"openai": {"prompt_cache_retention": "12h"}}}
+    )
     assert body["prompt_cache_retention"] == "12h"
+
+
+@pytest.mark.parametrize(
+    "provider,model",
+    [("openai", "gpt-5.6-sol-2026-01-01"), ("openai_compatible", "gpt-5.5")],
+)
+def test_unpriced_openai_routes_keep_a_non_standard_service_tier(provider, model):
+    config = {
+        "provider": provider,
+        "model": model,
+        "base_url": "https://proxy.example.com/v1",
+    }
+    body = create_client(config, 10).body(
+        "hi", {"provider_options": {provider: {"service_tier": "priority"}}}
+    )
     assert body["service_tier"] == "priority"
 
 

@@ -279,11 +279,12 @@ The adapter uses `store: false`. GPT-6 Responses require completed response
 status; partial text from an incomplete or failed response cannot count as a
 success.
 
-GPT-6 models and `gpt-5.6-luna`, `gpt-5.6-terra`, `gpt-5.6-sol` and
-`gpt-5.6-cyber` are priced at standard service-tier and 30-minute cache-write
-rates only, on either OpenAI adapter. When set, `service_tier` must be `default`,
-`standard` or `auto`, and `prompt_cache_retention` must be `30m`; any other
-value, including `null`, is refused before any request. The check reads the
-`all` and `openai` sections or flat keys, applies to a model with its own prices
-too, and one refused entry stops the whole run. Remove the setting or use an
-allowed value.
+GPT-6 models and every OpenAI model with a bundled price are priced at standard
+service-tier rates only, on either OpenAI adapter. When set, `service_tier` must
+be `default`, `standard` or `auto`. GPT-6 models and `gpt-5.6-luna`,
+`gpt-5.6-terra`, `gpt-5.6-sol` and `gpt-5.6-cyber` are also priced at 30-minute
+cache-write rates only: when set, `prompt_cache_retention` must be `30m`. Any
+other value of these settings, including `null`, is refused before any request.
+The checks read the `all` and `openai` sections or flat keys, apply to a model
+with its own prices or a custom `base_url` too, and one refused entry stops the
+whole run. Remove the setting or use an allowed value.

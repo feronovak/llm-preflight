@@ -2367,7 +2367,9 @@ def test_pricing_guide_states_the_openai_service_tier_limit():
     excluded = guide.split("Estimates still exclude", 1)[1].split("\n```", 1)[0]
     excluded = " ".join(excluded.split())
 
-    assert "`service_tier`" in excluded
-    assert "`priority`" in excluded and "`flex`" in excluded
-    assert "cost caps" in excluded
+    assert (
+        "every OpenAI model with a bundled price refuse a non-standard "
+        "`service_tier` before any request" in excluded
+    )
+    assert "Other OpenAI models accept it" not in excluded
     assert "tier named in the response is not read" in excluded

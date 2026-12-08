@@ -100,6 +100,8 @@ def test_cli_mcp_native_plan_price_and_retirement_evidence_agree(
         ("zai", "glm-5.3-flash", {"thinking": {"type": "disabled"}}),
         ("openai", "gpt-5.6-sol", {"prompt_cache_retention": "12h"}),
         ("openai", "gpt-5.6-sol", {"service_tier": "priority"}),
+        ("openai", "gpt-5.5", {"service_tier": "priority"}),
+        ("openai", "gpt-4.1", {"service_tier": "flex"}),
     ],
 )
 def test_mcp_and_cli_refuse_native_request_settings_before_work(

@@ -29,6 +29,7 @@ DEFAULT_DATA = (
     ROOT / "docs/data/model-comparison-2026-11-18-kimi-k3.1-pro.json",
     ROOT / "docs/data/model-comparison-2026-11-19.json",
     ROOT / "docs/data/model-comparison-2026-12-04.json",
+    ROOT / "docs/data/model-comparison-2026-12-08.json",
 )
 DEFAULT_OUTPUT = ROOT / f"docs/images/measured-models-{CURRENT_MEASUREMENT}.svg"
 DEFAULT_LIGHT_OUTPUT = (
@@ -63,6 +64,7 @@ MODEL_ORDER = (
     "MiniMax-M4",
     "MiniMax-M3",
     "mistral-large-4",
+    "glm-5.4",
     "glm-5.3",
     "glm-5.3-flashx",
     "glm-5.3-flash",

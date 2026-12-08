@@ -152,6 +152,9 @@ For benchmark runs, read the decision before acting:
   All eight measured support-routing cases passed on the native MiniMax route;
   see the
   [comparison guide](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/observed-model-comparison.md#2026-12-04-minimax-m4).
+- All eight measured support-routing cases passed for `glm-5.4` on the native
+  Z.ai route; see the
+  [comparison guide](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/observed-model-comparison.md#2026-12-08-glm-54).
 - A native [`bedrock` provider](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/native-providers.md#amazon-bedrock)
   for Amazon Bedrock's Chat Completions route, with a Bedrock API key and bundled
   retirement rows. It is not live-smoked: tested with mocked fixtures only.
@@ -175,30 +178,30 @@ Everything else is on the [releases page](https://github.com/feronovak/llm-prefl
 
 ## Observed results on a support-routing contract
 
-We ran **31 native model routes** through eight synthetic support-routing and
-strict JSON cases each. **241 of 248 checks passed**: two outputs failed their
-contract and five Kimi calls returned HTTP 429. **28 models passed all eight
-checks.** These are observations for this workload as of 2026-12-04, not a
+We ran **32 native model routes** through eight synthetic support-routing and
+strict JSON cases each. **249 of 256 checks passed**: two outputs failed their
+contract and five Kimi calls returned HTTP 429. **29 models passed all eight
+checks.** These are observations for this workload as of 2026-12-08, not a
 ranking of general intelligence or production approval.
 
 <a href="https://github.com/feronovak/llm-preflight/blob/main/docs/guides/observed-model-comparison.md">
 <picture>
 <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/feronovak/llm-preflight/main/docs/images/measured-models-2026-11-11-light.svg">
-<img src="https://raw.githubusercontent.com/feronovak/llm-preflight/main/docs/images/measured-models-2026-11-11.svg" alt="31 models attempted on 8 checks: 28 passed 8/8, 2 passed 7/8, Kimi 3 responses and 5 rate limits" width="830">
+<img src="https://raw.githubusercontent.com/feronovak/llm-preflight/main/docs/images/measured-models-2026-11-11.svg" alt="32 models attempted on 8 checks: 29 passed 8/8, 2 passed 7/8, Kimi 3 responses and 5 rate limits" width="830">
 </picture>
 </a>
 
 Each request used a 1,024-token output allowance and one attempt, with no
 retries. Passed counts valid outputs out of API responses; API errors are
 separate, so Kimi's 3/3 with 5 errors is an incomplete evaluation. Latency
-averages API responses only. The known token-cost subtotal is **$0.13964489**
-across 243 calls with usage; the total is unknown because the five error
+averages API responses only. The known token-cost subtotal is **$0.14096769**
+across 251 calls with usage; the total is unknown because the five error
 responses supplied no usage. Routes and settings differ, so read the
 [comparison guide](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/observed-model-comparison.md)
 before comparing rows. It has the method and the failure analysis.
 
 <details>
-<summary>The same 31 rows as a table</summary>
+<summary>The same 32 rows as a table</summary>
 
 | Model | Route | Group | Contract passed | API errors | Latency | Est. cost | Measured | Against 2026-10-29 |
 |---|---|---|---|---|---|---|---|---|
@@ -229,6 +232,7 @@ before comparing rows. It has the method and the failure analysis.
 | MiniMax M4 | MiniMax | Passed 8/8 | 8/8 | 0 | 1.061s | $0.001136 | 2026-12-04 | — |
 | MiniMax M3 | MiniMax | Passed 8/8 | 8/8 | 0 | 2.119s | $0.000680 | 2026-11-11 | — |
 | Mistral Large 4 | Mistral | Passed 8/8 | 8/8 | 0 | 7.043s | $0.005918 | 2026-11-11 | — |
+| GLM 5.4 | Z.ai | Passed 8/8 | 8/8 | 0 | 1.170s | $0.001323 | 2026-12-08 | — |
 | GLM 5.3 | Z.ai | Contract failures | 7/8 · 1 wrong queue | 0 | 1.511s | $0.001327 | 2026-11-18 | Same: invoice-request still fails |
 | GLM 5.3 FlashX | Z.ai | Passed 8/8 | 8/8 | 0 | 1.067s | $0.000372 | 2026-11-18 | Improved: ticket-extraction now passes |
 | GLM 5.3 Flash | Z.ai | Contract failures | 7/8 · 1 fenced JSON | 0 | 1.226s | $0.000162 | 2026-11-18 | Same: ticket-extraction still fenced JSON |

@@ -4,6 +4,10 @@ All notable changes to this project are documented here.
 
 ## Unreleased
 
+### Changed
+
+- Measured `glm-5.4` on 2026-12-08 (eight cases, same cases as 2026-10-29): 8/8 valid, $0.001323, mean latency 1.170s. The README table, [comparison guide](docs/guides/observed-model-comparison.md#2026-12-08-glm-54) and results image now show 32 models; 249 of 256 checks passed and 29 models passed all eight.
+
 ## 2.29.1 - 2026-12-07
 
 ### Changed

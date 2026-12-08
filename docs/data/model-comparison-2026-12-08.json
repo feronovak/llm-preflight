@@ -1,0 +1,124 @@
+{
+  "schema_version": 1,
+  "observed_on": "2026-12-08",
+  "reviewed_on": "2026-12-08",
+  "tool_version": "2.29.0",
+  "source_commit": "e7a849e41bd54113c523ea5484d71e6ee4afb194",
+  "source_dirty": false,
+  "approved_maximum_requests": 8,
+  "approved_maximum_token_estimate_usd": 0.4,
+  "planned_maximum_token_estimate_usd": 0.036832,
+  "display_title": "Observed results on a support-routing contract",
+  "method": {
+    "case_source": "examples/current-model-comparison.json",
+    "case_set_sha256": "44818b3e81922a95709dd7553d10553153eb51098bbec48d32c2c2244688483e",
+    "case_count": 8,
+    "suite_repetitions": 1,
+    "warmups": 0,
+    "concurrency": 1,
+    "attempts": 1,
+    "max_output_tokens": 1024,
+    "temperature": "omitted",
+    "reasoning": "low effort where supported; provider-specific options retained per row",
+    "response_retention": "full response fields retained for failures only; bounded previews and evaluation flags may remain for passing calls",
+    "latency_scope": "successful API responses only, including contract failures; excludes API errors",
+    "native_routes": "Native Z.ai route. No OpenRouter fallback.",
+    "sample_limit": "single host, one call per case/model; not a model ranking or production approval"
+  },
+  "totals": {
+    "requests": 8,
+    "api_successful": 8,
+    "api_failures": 0,
+    "valid": 8,
+    "contract_failures": 0,
+    "retry_count": 0,
+    "estimated_cost_usd": 0.0013228,
+    "known_cost_subtotal_usd": 0.0013228,
+    "known_cost_requests": 8,
+    "missing_usage_requests": 0
+  },
+  "rows": [
+    {
+      "provider": "zai",
+      "model": "glm-5.4",
+      "display_name": "GLM 5.4",
+      "route": "Z.ai",
+      "observed_on": "2026-12-08",
+      "observed_model": "glm-5.4",
+      "requests": 8,
+      "api_successful": 8,
+      "api_failures": 0,
+      "valid": 8,
+      "contract_failures": 0,
+      "retry_count": 0,
+      "mean_latency_seconds": 1.1699403037499678,
+      "latency_p50_seconds": 1.2253296240000964,
+      "latency_p95_seconds": 1.3771635463996517,
+      "mean_ttft_seconds": 1.0866092806247707,
+      "input_tokens": 574,
+      "cached_input_tokens": 0,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 118,
+      "estimated_cost_usd": 0.0013228,
+      "known_cost_subtotal_usd": 0.0013228,
+      "cost_coverage": {
+        "known_requests": 8,
+        "unobserved_retry_requests": 0,
+        "missing_usage_requests": 0,
+        "missing_price_requests": 0
+      },
+      "configured_cap_usd": 0.4,
+      "decision": "pass",
+      "failures": [],
+      "request": {
+        "max_output_tokens": 1024,
+        "retry": {
+          "max_attempts": 1
+        },
+        "provider_options": {
+          "zai": {
+            "thinking": {
+              "type": "enabled"
+            },
+            "reasoning_effort": "low"
+          }
+        }
+      },
+      "configuration": {
+        "name": "latest-models-zai-glm-5.4",
+        "models": [
+          {
+            "provider": "zai",
+            "model": "glm-5.4"
+          }
+        ],
+        "suite_repetitions": 1,
+        "warmups": 0,
+        "concurrency": 1,
+        "timeout_seconds": 120,
+        "request": {
+          "max_output_tokens": 1024,
+          "retry": {
+            "max_attempts": 1
+          },
+          "provider_options": {
+            "zai": {
+              "thinking": {
+                "type": "enabled"
+              },
+              "reasoning_effort": "low"
+            }
+          }
+        },
+        "max_requests": 8,
+        "max_estimated_cost_usd": 0.4,
+        "require_current_pricing": true,
+        "save_responses": "failures"
+      },
+      "config_sha256": "39db78b3e5c1be9342d1f1ee61c5c4fd3161c2e31b8c571029d3601c6738dbcb",
+      "result_sha256": "d8edfc08cb0f150c2be04d49f69998b8d963fa774a3791ea5212d4ee80a42895",
+      "pricing_fingerprint": "d1a9ea0ae12d27a5cecd50d08e62e0afe144814ce8afbff0acdd3bb99b98c5e5",
+      "validator_version": "output-schema-4"
+    }
+  ]
+}

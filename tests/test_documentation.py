@@ -17,7 +17,7 @@ def test_current_snapshots_doc_lists_every_official_pricing_id():
 
     page = (ROOT / "docs/guides/current-snapshots.md").read_text()
 
-    assert "**Last reviewed:** 2026-12-05 · **As of:** v2.29.0" in page
+    assert "**Last reviewed:** 2026-12-05 · **As of:** v2.29.1" in page
     from llm_preflight import __version__
 
     assert f"Package version: **{__version__}**" in page
@@ -405,7 +405,7 @@ def test_mcp_release_notes_and_security_boundary_are_current():
     assert "server requires `confirm_paid_run: true`" in mcp_guide
     assert "agent-supplied boolean" in mcp_guide
     assert "not proof of user approval" in mcp_guide
-    assert "**Last reviewed:** 2026-12-05 · **As of:** v2.29.0" in feature_map
+    assert "**Last reviewed:** 2026-12-05 · **As of:** v2.29.1" in feature_map
     assert "current-price coverage gate" in feature_map
     assert "`--doctor` — validate config, keys, model resolution" in feature_map
     assert "Schema-versioned agent decision contract" in feature_map
@@ -454,8 +454,8 @@ def test_docs_match_the_2_10_0_workflow_and_current_workflow_pin():
     assert "docs/guides/model-change.md#common-jobs" in readme
     assert "catalog prepare benchmarks/watch.json" in model_change
     assert "## Safety boundary" in readme
-    assert "llm-preflight==2.29.0" in workflow
-    assert "starter workflow pins the latest published package, 2.29.0" in ci
+    assert "llm-preflight==2.29.1" in workflow
+    assert "starter workflow pins the latest published package, 2.29.1" in ci
     assert (
         "| [`docs/reference/decision.md`](reference/decision.md) | Agent decision contract "
         "| stamped | 2026-12-05 | v2.29.0 |"
@@ -557,7 +557,7 @@ def test_readme_provider_starter_has_runnable_local_contract_fixtures(tmp_path):
 def test_marketplace_action_writes_no_spend_and_paid_github_summaries():
     action = (ROOT / "action.yml").read_text()
 
-    assert 'default: "2.29.0"' in action
+    assert 'default: "2.29.1"' in action
     assert "GITHUB_STEP_SUMMARY" in action
     assert "No generation requests were made by the default checks." in action
     assert 'python -m llm_preflight report "$result_file" --format markdown' in action
@@ -621,7 +621,7 @@ def test_visitor_docs_stamp_json_evidence_and_release_scope_are_current():
         assert "**Last reviewed:** 2026-12-05 · **As of:** v2.29.0" in page.read_text()
 
     for page in (ROOT / "docs/reference/results.md",):
-        assert "**Last reviewed:** 2026-12-05 · **As of:** v2.29.0" in page.read_text()
+        assert "**Last reviewed:** 2026-12-05 · **As of:** v2.29.1" in page.read_text()
 
     for page in (ROOT / "docs/automation/change-plans.md",):
         assert "**Last reviewed:** 2026-12-05 · **As of:** v2.29.0" in page.read_text()
@@ -641,10 +641,10 @@ def test_visitor_docs_stamp_json_evidence_and_release_scope_are_current():
         assert "**Last reviewed:** 2026-12-05 · **As of:** v2.29.0" in page.read_text()
 
     for page in (ROOT / "docs/reference/configuration.md",):
-        assert "**Last reviewed:** 2026-12-05 · **As of:** v2.29.0" in page.read_text()
+        assert "**Last reviewed:** 2026-12-05 · **As of:** v2.29.1" in page.read_text()
 
     assert (
-        "**Last reviewed:** 2026-12-05 · **As of:** v2.29.0"
+        "**Last reviewed:** 2026-12-05 · **As of:** v2.29.1"
         in (ROOT / "docs/guides/pricing-and-safety.md").read_text()
     )
 
@@ -653,11 +653,11 @@ def test_visitor_docs_stamp_json_evidence_and_release_scope_are_current():
         in (ROOT / "docs/index.md").read_text()
     )
     assert (
-        "**Last reviewed:** 2026-12-05 · **As of:** v2.29.0"
+        "**Last reviewed:** 2026-12-05 · **As of:** v2.29.1"
         in (ROOT / "README.md").read_text()
     )
     assert (
-        "**Last reviewed:** 2026-12-05 · **As of:** v2.29.0"
+        "**Last reviewed:** 2026-12-05 · **As of:** v2.29.1"
         in (ROOT / "docs/FEATURE_MAP.md").read_text()
     )
 
@@ -678,8 +678,8 @@ def test_marketplace_action_docs_describe_the_current_published_release():
     action_guide = (ROOT / "docs/automation/github-action.md").read_text()
 
     assert "**Last reviewed:** 2026-12-05 · **As of:** v2.29.0" in action_guide
-    assert 'package-version: "2.29.0"' in action_guide
-    assert "source defaults to `2.29.0`" in action_guide
+    assert 'package-version: "2.29.1"' in action_guide
+    assert "source defaults to `2.29.1`" in action_guide
     assert "An immutable release tag keeps the default of the release before it" in (
         " ".join(action_guide.split())
     )
@@ -863,7 +863,7 @@ def test_retirements_guide_documents_the_verdict_and_its_upkeep():
     agent_validation = (ROOT / "docs/automation/agent-validation.md").read_text()
     changelog = (ROOT / "CHANGELOG.md").read_text()
 
-    assert "**Last reviewed:** 2026-12-05 · **As of:** v2.29.0" in guide
+    assert "**Last reviewed:** 2026-12-05 · **As of:** v2.29.1" in guide
     assert "`.gitignore`" in guide and "`--all`" in guide
     assert "| `--all` | off | With `--audit-source`" in cli_reference
     results_reference = (ROOT / "docs/reference/results.md").read_text()
@@ -906,7 +906,7 @@ def test_retirements_guide_documents_the_verdict_and_its_upkeep():
     assert "3 retiring or stale" in cli_reference.split("| `--ci` |")[1].split("\n")[0]
     assert "retirement" in cli_reference.split("| `--doctor` |")[1].split("\n")[0]
     assert "retirement" in cli_reference.split("| `--dry-run` |")[1].split("\n")[0]
-    assert "**Last reviewed:** 2026-12-05 · **As of:** v2.29.0" in feature_map
+    assert "**Last reviewed:** 2026-12-05 · **As of:** v2.29.1" in feature_map
     assert "retirement snapshot" in feature_map
     assert "`retirement`" in agent_validation
     validation_text = " ".join(agent_validation.split())
@@ -1231,11 +1231,11 @@ def test_gate_and_record_workflows_pin_every_action_and_the_package():
     for workflow in (gate, record):
         for reference in re.findall(r"uses: (\S+)", workflow):
             assert re.fullmatch(
-                r"feronovak/llm-preflight@v2\.29\.0|[\w.-]+/[\w./-]+@[0-9a-f]{40}",
+                r"feronovak/llm-preflight@v2\.29\.1|[\w.-]+/[\w./-]+@[0-9a-f]{40}",
                 reference,
             ), reference
     assert "on:\n  pull_request:" in gate
-    assert 'python -m pip install "llm-preflight==2.29.0"' in gate
+    assert 'python -m pip install "llm-preflight==2.29.1"' in gate
     assert "not an available package or tag yet" not in gate
     assert "not an available package or tag yet" not in record
     gate_fence = gate.split("```yaml", 1)[1].split("```", 1)[0]
@@ -1247,7 +1247,7 @@ def test_gate_and_record_workflows_pin_every_action_and_the_package():
     assert "gh attestation verify" in gate
     assert "--predicate-type https://in-toto.io/attestation/test-result/v0.1" in gate
     assert 'attest: "true"' in record and 'sign: "true"' in record
-    assert 'package-version: "2.29.0"' in record
+    assert 'package-version: "2.29.1"' in record
     assert "id-token: write" in record and "attestations: write" in record
     assert HONESTY_LINE in record
 
@@ -2360,3 +2360,14 @@ def test_docs_name_the_meta_provider_in_the_lists_it_belongs_to():
     assert "MiniMax, Mistral, Meta, Foundry, Bedrock" in results
     assert "The `meta` provider needs 2.29.0 or later." in providers
     assert "`claude-mythos-5`" in new and "`qwen4-35b-a3b`" in new
+
+
+def test_pricing_guide_states_the_openai_service_tier_limit():
+    guide = (ROOT / "docs/guides/pricing-and-safety.md").read_text()
+    excluded = guide.split("Estimates still exclude", 1)[1].split("\n```", 1)[0]
+    excluded = " ".join(excluded.split())
+
+    assert "`service_tier`" in excluded
+    assert "`priority`" in excluded and "`flex`" in excluded
+    assert "cost caps" in excluded
+    assert "tier named in the response is not read" in excluded

@@ -14,7 +14,7 @@ A `scaffolded` document is a skeleton the tool wrote; it asserts nothing.
 | [`AGENTS.md`](../AGENTS.md) | Development Contract | unstamped | — | — |
 | [`CHANGELOG.md`](../CHANGELOG.md) | Changelog | unstamped | — | — |
 | [`CONTRIBUTING.md`](../CONTRIBUTING.md) | Contributing | unstamped | — | — |
-| [`README.md`](../README.md) | LLM Preflight | stamped | 2026-12-05 | v2.29.1 |
+| [`README.md`](../README.md) | LLM Preflight | stamped | 2026-12-05 | v2.29.2 |
 | [`SECURITY.md`](../SECURITY.md) | Security policy | unstamped | — | — |
 | [`docs/DECISIONS.md`](DECISIONS.md) | Product decisions | stamped | 2026-12-05 | v2.29.0 |
 | [`docs/FEATURE_MAP.md`](FEATURE_MAP.md) | Product map | stamped | 2026-12-05 | v2.29.1 |
@@ -34,16 +34,16 @@ A `scaffolded` document is a skeleton the tool wrote; it asserts nothing.
 | [`docs/getting-started/project-integration.md`](getting-started/project-integration.md) | Set up a real project | stamped | 2026-12-05 | v2.29.0 |
 | [`docs/getting-started/safe-demo.md`](getting-started/safe-demo.md) | Getting started | stamped | 2026-12-05 | v2.29.0 |
 | [`docs/guides/canary.md`](guides/canary.md) | Scheduled canary: catch silent provider changes | stamped | 2026-12-05 | v2.29.0 |
-| [`docs/guides/current-snapshots.md`](guides/current-snapshots.md) | Official pricing snapshots and native routes | stamped | 2026-12-05 | v2.29.1 |
+| [`docs/guides/current-snapshots.md`](guides/current-snapshots.md) | Official pricing snapshots and native routes | stamped | 2026-12-05 | v2.29.2 |
 | [`docs/guides/draft-contract.md`](guides/draft-contract.md) | Draft an output contract from your own Python models | stamped | 2026-12-05 | v2.29.0 |
 | [`docs/guides/interactive-runs.md`](guides/interactive-runs.md) | Interactive benchmark mode | stamped | 2026-12-05 | v2.29.0 |
 | [`docs/guides/model-catalog.md`](guides/model-catalog.md) | Model catalogue: discover, test, and keep models | stamped | 2026-12-05 | v2.29.0 |
 | [`docs/guides/model-change.md`](guides/model-change.md) | Workflows | unstamped | — | — |
 | [`docs/guides/native-chinese-models.md`](guides/native-chinese-models.md) | Direct GLM, DeepSeek and Qwen checks | stamped | 2026-12-05 | v2.29.0 |
 | [`docs/guides/native-providers.md`](guides/native-providers.md) | Check current native models | stamped | 2026-12-05 | v2.29.1 |
-| [`docs/guides/observed-model-comparison.md`](guides/observed-model-comparison.md) | Observed model comparison: support-routing example | stamped | 2026-12-05 | v2.29.1 |
+| [`docs/guides/observed-model-comparison.md`](guides/observed-model-comparison.md) | Observed model comparison: support-routing example | stamped | 2026-12-05 | v2.29.2 |
 | [`docs/guides/output-contracts.md`](guides/output-contracts.md) | Custom contract tests | unstamped | — | — |
-| [`docs/guides/pricing-and-safety.md`](guides/pricing-and-safety.md) | Tests, pricing, and safety | stamped | 2026-12-05 | v2.29.1 |
+| [`docs/guides/pricing-and-safety.md`](guides/pricing-and-safety.md) | Tests, pricing, and safety | stamped | 2026-12-05 | v2.29.2 |
 | [`docs/guides/proof-of-preflight.md`](guides/proof-of-preflight.md) | Proof of preflight: the record and the merge gate | stamped | 2026-12-05 | v2.29.0 |
 | [`docs/guides/reports.md`](guides/reports.md) | Reviewable reports | stamped | 2026-12-05 | v2.29.0 |
 | [`docs/guides/retirement-fix-pr.md`](guides/retirement-fix-pr.md) | Retirement fix pull request | stamped | 2026-12-05 | v2.29.0 |
@@ -54,7 +54,7 @@ A `scaffolded` document is a skeleton the tool wrote; it asserts nothing.
 | [`docs/product/when-to-use.md`](product/when-to-use.md) | When to use LLM Preflight | stamped | 2026-12-05 | v2.29.0 |
 | [`docs/reference/cli.md`](reference/cli.md) | CLI reference | stamped | 2026-12-05 | v2.29.0 |
 | [`docs/reference/configuration-schema.md`](reference/configuration-schema.md) | Configuration reference | stamped | 2026-12-05 | v2.29.0 |
-| [`docs/reference/configuration.md`](reference/configuration.md) | Configuration | stamped | 2026-12-05 | v2.29.1 |
+| [`docs/reference/configuration.md`](reference/configuration.md) | Configuration | stamped | 2026-12-05 | v2.29.2 |
 | [`docs/reference/decision.md`](reference/decision.md) | Agent decision contract | stamped | 2026-12-05 | v2.29.0 |
 | [`docs/reference/results.md`](reference/results.md) | Result JSON schema | stamped | 2026-12-05 | v2.29.1 |
 | [`examples/reports/README.md`](../examples/reports/README.md) | Reviewable report gallery | unstamped | — | — |

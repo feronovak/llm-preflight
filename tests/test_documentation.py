@@ -17,7 +17,7 @@ def test_current_snapshots_doc_lists_every_official_pricing_id():
 
     page = (ROOT / "docs/guides/current-snapshots.md").read_text()
 
-    assert "**Last reviewed:** 2026-12-05 · **As of:** v2.29.1" in page
+    assert "**Last reviewed:** 2026-12-05 · **As of:** v2.29.2" in page
     from llm_preflight import __version__
 
     assert f"Package version: **{__version__}**" in page
@@ -641,10 +641,10 @@ def test_visitor_docs_stamp_json_evidence_and_release_scope_are_current():
         assert "**Last reviewed:** 2026-12-05 · **As of:** v2.29.0" in page.read_text()
 
     for page in (ROOT / "docs/reference/configuration.md",):
-        assert "**Last reviewed:** 2026-12-05 · **As of:** v2.29.1" in page.read_text()
+        assert "**Last reviewed:** 2026-12-05 · **As of:** v2.29.2" in page.read_text()
 
     assert (
-        "**Last reviewed:** 2026-12-05 · **As of:** v2.29.1"
+        "**Last reviewed:** 2026-12-05 · **As of:** v2.29.2"
         in (ROOT / "docs/guides/pricing-and-safety.md").read_text()
     )
 
@@ -653,7 +653,7 @@ def test_visitor_docs_stamp_json_evidence_and_release_scope_are_current():
         in (ROOT / "docs/index.md").read_text()
     )
     assert (
-        "**Last reviewed:** 2026-12-05 · **As of:** v2.29.1"
+        "**Last reviewed:** 2026-12-05 · **As of:** v2.29.2"
         in (ROOT / "README.md").read_text()
     )
     assert (

@@ -1,6 +1,6 @@
 # Tests, pricing, and safety
 
-**Last reviewed:** 2026-12-05 · **As of:** v2.29.0
+**Last reviewed:** 2026-12-05 · **As of:** v2.29.1
 
 ## Built-in tests and validation
 
@@ -91,6 +91,17 @@ rate matching the cache lifetime; the bundled snapshot does not assume one.
 
 Estimates still exclude taxes, cache-storage fees, tool
 fees, and account-specific discounts not reported in usage.
+
+Estimates also do not price OpenAI service tiers. GPT-6, GPT-6.1, GPT-6.2,
+`gpt-5.6-luna`, `gpt-5.6-terra`, `gpt-5.6-sol` and `gpt-5.6-cyber` refuse a
+non-standard `service_tier` before any request
+([configuration reference](../reference/configuration.md)). Other OpenAI models
+accept it, but estimates, reported cost and cost caps still use the standard
+rates, so the cost shown can be too low (`priority`) or too high (`flex`), and a
+run can spend more than its cap. The tier named in the response is not read, on
+any OpenAI model: a request served on a faster tier, for example because the
+OpenAI project defaults to one, is priced at standard rates even when the config
+sets no tier.
 
 An explicit override is reviewed evidence, not a timeless number. Include a
 source and date so the coverage gate can assess it. The fragment below uses

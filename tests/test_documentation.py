@@ -17,7 +17,7 @@ def test_current_snapshots_doc_lists_every_official_pricing_id():
 
     page = (ROOT / "docs/guides/current-snapshots.md").read_text()
 
-    assert "**Last reviewed:** 2026-12-05 · **As of:** v2.29.0" in page
+    assert "**Last reviewed:** 2026-12-05 · **As of:** v2.29.1" in page
     from llm_preflight import __version__
 
     assert f"Package version: **{__version__}**" in page
@@ -404,7 +404,7 @@ def test_mcp_release_notes_and_security_boundary_are_current():
     assert "server requires `confirm_paid_run: true`" in mcp_guide
     assert "agent-supplied boolean" in mcp_guide
     assert "not proof of user approval" in mcp_guide
-    assert "**Last reviewed:** 2026-12-05 · **As of:** v2.29.0" in feature_map
+    assert "**Last reviewed:** 2026-12-05 · **As of:** v2.29.1" in feature_map
     assert "current-price coverage gate" in feature_map
     assert "`--doctor` — validate config, keys, model resolution" in feature_map
     assert "Schema-versioned agent decision contract" in feature_map
@@ -620,7 +620,7 @@ def test_visitor_docs_stamp_json_evidence_and_release_scope_are_current():
         assert "**Last reviewed:** 2026-12-05 · **As of:** v2.29.0" in page.read_text()
 
     for page in (ROOT / "docs/reference/results.md",):
-        assert "**Last reviewed:** 2026-12-05 · **As of:** v2.29.0" in page.read_text()
+        assert "**Last reviewed:** 2026-12-05 · **As of:** v2.29.1" in page.read_text()
 
     for page in (ROOT / "docs/automation/change-plans.md",):
         assert "**Last reviewed:** 2026-12-05 · **As of:** v2.29.0" in page.read_text()
@@ -640,10 +640,10 @@ def test_visitor_docs_stamp_json_evidence_and_release_scope_are_current():
         assert "**Last reviewed:** 2026-12-05 · **As of:** v2.29.0" in page.read_text()
 
     for page in (ROOT / "docs/reference/configuration.md",):
-        assert "**Last reviewed:** 2026-12-05 · **As of:** v2.29.0" in page.read_text()
+        assert "**Last reviewed:** 2026-12-05 · **As of:** v2.29.1" in page.read_text()
 
     assert (
-        "**Last reviewed:** 2026-12-05 · **As of:** v2.29.0"
+        "**Last reviewed:** 2026-12-05 · **As of:** v2.29.1"
         in (ROOT / "docs/guides/pricing-and-safety.md").read_text()
     )
 
@@ -652,11 +652,11 @@ def test_visitor_docs_stamp_json_evidence_and_release_scope_are_current():
         in (ROOT / "docs/index.md").read_text()
     )
     assert (
-        "**Last reviewed:** 2026-12-05 · **As of:** v2.29.0"
+        "**Last reviewed:** 2026-12-05 · **As of:** v2.29.1"
         in (ROOT / "README.md").read_text()
     )
     assert (
-        "**Last reviewed:** 2026-12-05 · **As of:** v2.29.0"
+        "**Last reviewed:** 2026-12-05 · **As of:** v2.29.1"
         in (ROOT / "docs/FEATURE_MAP.md").read_text()
     )
 
@@ -862,7 +862,7 @@ def test_retirements_guide_documents_the_verdict_and_its_upkeep():
     agent_validation = (ROOT / "docs/automation/agent-validation.md").read_text()
     changelog = (ROOT / "CHANGELOG.md").read_text()
 
-    assert "**Last reviewed:** 2026-12-05 · **As of:** v2.29.0" in guide
+    assert "**Last reviewed:** 2026-12-05 · **As of:** v2.29.1" in guide
     assert "`.gitignore`" in guide and "`--all`" in guide
     assert "| `--all` | off | With `--audit-source`" in cli_reference
     results_reference = (ROOT / "docs/reference/results.md").read_text()
@@ -905,7 +905,7 @@ def test_retirements_guide_documents_the_verdict_and_its_upkeep():
     assert "3 retiring or stale" in cli_reference.split("| `--ci` |")[1].split("\n")[0]
     assert "retirement" in cli_reference.split("| `--doctor` |")[1].split("\n")[0]
     assert "retirement" in cli_reference.split("| `--dry-run` |")[1].split("\n")[0]
-    assert "**Last reviewed:** 2026-12-05 · **As of:** v2.29.0" in feature_map
+    assert "**Last reviewed:** 2026-12-05 · **As of:** v2.29.1" in feature_map
     assert "retirement snapshot" in feature_map
     assert "`retirement`" in agent_validation
     validation_text = " ".join(agent_validation.split())
@@ -2325,3 +2325,14 @@ def test_docs_name_the_meta_provider_in_the_lists_it_belongs_to():
     assert "MiniMax, Mistral, Meta, Foundry, Bedrock" in results
     assert "The `meta` provider needs 2.29.0 or later." in providers
     assert "`claude-mythos-5`" in new and "`qwen4-35b-a3b`" in new
+
+
+def test_pricing_guide_states_the_openai_service_tier_limit():
+    guide = (ROOT / "docs/guides/pricing-and-safety.md").read_text()
+    excluded = guide.split("Estimates still exclude", 1)[1].split("\n```", 1)[0]
+    excluded = " ".join(excluded.split())
+
+    assert "`service_tier`" in excluded
+    assert "`priority`" in excluded and "`flex`" in excluded
+    assert "cost caps" in excluded
+    assert "tier named in the response is not read" in excluded

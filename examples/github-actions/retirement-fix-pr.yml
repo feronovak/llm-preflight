@@ -28,11 +28,11 @@ jobs:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
           ref: ${{ github.event.repository.default_branch }}
-      - uses: feronovak/llm-preflight@v2.29.1
+      - uses: feronovak/llm-preflight@v2.29.2
         with:
           mode: retirement-pr
           config: benchmark.json
-          package-version: "2.29.1"
+          package-version: "2.29.2"
 
   approved-check:
     # The paid check runs only for a repository owner, member or collaborator
@@ -57,10 +57,10 @@ jobs:
         with:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
-      - uses: feronovak/llm-preflight@v2.29.1
+      - uses: feronovak/llm-preflight@v2.29.2
         with:
           mode: retirement-pr
           config: benchmark.json
-          package-version: "2.29.1"
+          package-version: "2.29.2"
         env:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}

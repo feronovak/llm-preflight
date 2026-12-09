@@ -40,7 +40,7 @@ A `scaffolded` document is a skeleton the tool wrote; it asserts nothing.
 | [`docs/guides/model-catalog.md`](guides/model-catalog.md) | Model catalogue: discover, test, and keep models | stamped | 2026-12-09 | v2.29.2 |
 | [`docs/guides/model-change.md`](guides/model-change.md) | Workflows | unstamped | — | — |
 | [`docs/guides/native-chinese-models.md`](guides/native-chinese-models.md) | Direct GLM, DeepSeek and Qwen checks | stamped | 2026-12-09 | v2.29.2 |
-| [`docs/guides/native-providers.md`](guides/native-providers.md) | Check current native models | stamped | 2026-12-09 | v2.29.2 |
+| [`docs/guides/native-providers.md`](guides/native-providers.md) | Check current native models | stamped | 2026-12-09 | v2.29.3 |
 | [`docs/guides/observed-model-comparison.md`](guides/observed-model-comparison.md) | Observed model comparison: support-routing example | stamped | 2026-12-05 | v2.29.2 |
 | [`docs/guides/output-contracts.md`](guides/output-contracts.md) | Custom contract tests | unstamped | — | — |
 | [`docs/guides/pricing-and-safety.md`](guides/pricing-and-safety.md) | Tests, pricing, and safety | stamped | 2026-12-05 | v2.29.2 |

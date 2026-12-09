@@ -119,6 +119,7 @@ PUBLIC_PRICING: dict[tuple[str, str], tuple[float, float, str]] = {
     ("meta", "muse-spark-1.2"): (1.25, 4.25, "2026-12-02"),
     ("meta", "muse-spark-1.1"): (1.25, 4.25, "2026-12-02"),
     ("meta", "muse-ember-1.0"): (0.1, 0.5, "2026-12-02"),
+    ("meta", "muse-ember-1.1"): (0.07, 0.35, "2026-12-09"),
     ("bedrock", "global.amazon.ergo-1.0"): (1.0, 3.0, "2026-12-02"),
     ("bedrock", "us.amazon.ergo-1.0"): (1.1, 3.3, "2026-12-02"),
     ("anthropic", "claude-mythos-5"): (10.0, 50.0, "2026-12-05"),
@@ -315,6 +316,8 @@ PUBLIC_PRICING_DETAILS: dict[tuple[str, str], dict[str, Any]] = {
     ("meta", "muse-spark-1.3"): {"cached_input_cost_per_million": 0.15},
     ("meta", "muse-spark-1.2"): {"cached_input_cost_per_million": 0.15},
     ("meta", "muse-spark-1.1"): {"cached_input_cost_per_million": 0.15},
+    # List rate; the free launch week is deliberately not bundled.
+    ("meta", "muse-ember-1.1"): {"cached_input_cost_per_million": 0.002},
     # Over 200K input tokens the whole request bills at the long-context rate.
     ("meta", "muse-ember-1.0"): {
         "cached_input_cost_per_million": 0.004,

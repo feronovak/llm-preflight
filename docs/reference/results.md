@@ -69,7 +69,7 @@ and `output_tokens_p50`. A baseline is the same file with a `tolerance` object
 key paths and declared labels are the shape of a response, not its content.
 `canary compare` and `canary run --format json` report `verdict` (`stable`,
 `drift`, `inconclusive`), `changes` (route, case, field, baseline, current,
-tolerance), `reasons` and, for a run, `status`.
+tolerance), `reasons` and, for a run that sent its requests, `status`.
 
 ## Standing approval and ledger files
 
@@ -154,8 +154,8 @@ Each `models[]` object identifies the resolved provider/model and includes:
 | `observed_model` | The model the provider's responses said answered, across measured and warmup requests: a string when they agree, the sorted distinct strings when they disagree, and `null` when no response named one. It is read from the OpenAI-compatible `model` field (OpenAI, OpenRouter, xAI, DeepSeek, Qwen, Z.ai, Moonshot, MiniMax, Mistral, Meta, Foundry, Bedrock and custom endpoints), the Anthropic `message_start` message's `model`, the Gemini `modelVersion` and the OpenAI Responses `model`. A value that is not a non-empty printable string of at most 256 characters is ignored, never repaired. It is a measurement, not configuration: it is not part of `provenance`, so no fingerprint depends on it. Results written before 2.22.0 do not have it. |
 | `summary` | Measured requests, validation, timing, usage, cost, retries, and failures. |
 | `warmup_summary` | The same metrics for warmup requests; exclude it from your quality gate. |
-| `samples` | Per-request observations for a plain prompt, subject to `save_responses`. |
-| `profiles` | Per-test-pack results instead of top-level samples when using `--tests`. |
+| `samples` | Per-request observations, subject to `save_responses`. |
+| `profiles` | Per-test-pack results when using test profiles; `samples` then holds the same cases flattened. |
 
 `summary` fields include `requests`, `successful`, `failed`, `success_rate`,
 and `valid_output_rate`. The last field is the application-quality gate: a
@@ -227,16 +227,17 @@ Golden samples include normalized `golden_expected`, `golden_observed`, and
 ## Samples and profile cases
 
 A plain-prompt `samples[]` entry includes `ok`, `valid_output`,
-`quality_score`, `evaluation_error`, `failure_category`, `attempts`,
+`evaluation_error`, `failure_category`, `attempts`,
 `retry_count`, `retry_reasons`, timing, token counts, cost inputs,
 `inference_geo` (only when the route was not `global`: `us`, as reported by
 the response or requested; any other reported value is stored as-is and leaves
 the cost unavailable, except `not_available`, which is omitted), `observed_model` (that request's reported model, with the same string, list or
-`null` rule as the model result), and an optional response or response preview
-according to `save_responses`.
+`null` rule as the model result), and an optional `response`
+according to `save_responses`. A failed sample with response text also has a
+`response_preview` of up to 240 characters, whatever `save_responses` says.
 
 For a profile run, `profiles[]` contains `name`, `description`, `summary`, and
-per-case `samples`. Each sample has `case_id`; concurrency-health samples also
+per-case `samples`. Each sample has `case_id` and `quality_score`; concurrency-health samples also
 have `concurrency`.
 
 Do not parse terminal tables. Prefer `valid_output_rate` for application
@@ -247,10 +248,11 @@ unknown rather than zero.
 ## Baseline comparison JSON
 
 `llm-preflight --diff BASELINE CURRENT --json --ci` writes a separate comparison
-object: `ok` plus `models[]`. A compared row exposes
+object: `ok`, `comparability`, `cost_comparability`, `warnings` and `models[]`. A compared row exposes
 `latency_p95_delta_seconds`, `success_rate_delta`, `valid_output_rate_delta`,
 `cost_delta_usd`, and `regressions`. An added model has `status: "added"` and
-no regression by itself. A non-empty `regressions` list makes `--ci` exit 1.
+no regression by itself. A removed model has `status: "removed"` and counts as a
+regression; incompatible results mark every row `incompatible`. A non-empty `regressions` list makes `--ci` exit 1.
 
 ## Source audit JSON
 
@@ -275,7 +277,7 @@ retiring, stale or `alias_unmapped` verdict (an alias such as `gpt-4o-search-pre
 dated snapshot rows but no safe single mapping, with its `alias_candidates`). `decision` (`fail`, `inconclusive`, `pass` or
 `none`) is the worst retirement decision across all references and drives
 the `--ci` exit code. When `files_scanned` is 0, including when every
-selected file was unreadable, the decision is `inconclusive`: an audit that read nothing has no evidence. `next_commands`,
+selected file was unreadable, the decision is `inconclusive`: an audit that read nothing has no evidence. `ok`, `next_commands`,
 `retirement_snapshot`, `confidence` and `notes` complete the object.
 `retirement_snapshot.valid_until` is the oldest bundled row's review date plus
 30 days. The doctor `retirement.snapshot.valid_until` and the dry-run
@@ -350,7 +352,7 @@ separate objects; neither implies the other.
 - `repository` and `server_url`: the record's GitHub Actions repository and
   server, `null` for a local record.
 - `retirement_snapshot` (the newest review date in the verifier's own snapshot), `result`,
-  `origin`, `url` and `signature`, which is always "not checked here — use gh
+  `record` (the record path), `origin`, `url` and `signature`, which is always "not checked here — use gh
   attestation verify".
 
 ### Gate JSON

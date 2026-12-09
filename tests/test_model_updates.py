@@ -566,6 +566,7 @@ def test_current_release_refreshes_every_reviewed_snapshot_row():
         "2026-12-02",
         "2026-12-03",
         "2026-12-07",
+        "2026-12-09",
     }
 
     def retired_on(day):
@@ -577,6 +578,7 @@ def test_current_release_refreshes_every_reviewed_snapshot_row():
 
     assert "mai-thinking-1" in retired_on("2026-12-07")
     assert retired_on("2026-12-03") == {"gemini-4-argon"}
+    assert retired_on("2026-12-09") == {"codestral-2501"}
     assert retired_on("2026-12-02") == {
         "claude-opus-4-5-20251101",
         "claude-sonnet-4-5-20250929",
@@ -598,7 +600,7 @@ def test_current_release_refreshes_every_reviewed_snapshot_row():
     } | {
         model
         for provider, model in PUBLIC_RETIREMENTS
-        if provider in {"mistral", "bedrock"}
+        if provider in {"mistral", "bedrock"} and model != "codestral-2501"
     }
 
 

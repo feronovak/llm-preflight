@@ -388,7 +388,7 @@ def test_snapshot_pins_reviewed_rows_for_this_release():
     assert sum(1 for p, _ in PUBLIC_RETIREMENTS if p == "gemini") == 9
     assert sum(1 for p, _ in PUBLIC_RETIREMENTS if p == "foundry") == 1
     assert sum(1 for p, _ in PUBLIC_RETIREMENTS if p == "minimax") == 8
-    assert sum(1 for p, _ in PUBLIC_RETIREMENTS if p == "mistral") == 42
+    assert sum(1 for p, _ in PUBLIC_RETIREMENTS if p == "mistral") == 43
 
 
 @pytest.mark.parametrize("model", ["claude-fable-5-2", "claude-mythos-5-2"])
@@ -683,7 +683,7 @@ def test_no_recorded_replacement_is_itself_deprecated_or_retired():
 def test_release_retirement_review_date_and_exact_freshness_boundary():
     summary = snapshot_summary()
     assert summary["oldest_as_of"] == "2026-12-02"
-    assert summary["newest_as_of"] == "2026-12-07"
+    assert summary["newest_as_of"] == "2026-12-09"
     assert (
         retirement_verdict("anthropic", "claude-sonnet-5-5", date(2027, 1, 6))[
             "decision"
@@ -993,6 +993,23 @@ def test_mistral_snapshot_pins_reviewed_rows():
     assert small["status"] == "retired"
     assert small["replacement"] == "mistral-small-2603"
     assert small["replacement_status"] == "unknown"
+
+
+def test_codestral_2501_is_retired_without_replacement():
+    assert PUBLIC_RETIREMENTS[("mistral", "codestral-2501")] == {
+        "status": "retired",
+        "as_of": "2026-12-09",
+        "source_url": MISTRAL_MODELS_URL,
+        "retirement_date": "2025-11-30",
+    }
+    for model in ("codestral-2501", "Codestral-2501"):
+        verdict = retirement_verdict("mistral", model, date(2026, 12, 9))
+        assert (verdict["status"], verdict["decision"]) == ("retired", "fail")
+        assert "replacement" not in verdict
+    slug = retirement_verdict("mistral", "codestral-25-01", date(2026, 12, 9))
+    assert slug["status"] == "unknown"
+    later = retirement_verdict("mistral", "codestral-2501", date(2027, 6, 1))
+    assert later["status"] == "retired"
 
 
 def test_mistral_latest_aliases_have_no_row():

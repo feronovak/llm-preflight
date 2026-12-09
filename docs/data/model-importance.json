@@ -800,6 +800,12 @@
     },
     {
       "provider": "mistral",
+      "model": "codestral-2501",
+      "tier": 3,
+      "reason": "retired 2025-11-30"
+    },
+    {
+      "provider": "mistral",
       "model": "mistral-large-4",
       "tier": 1,
       "reason": "newest Mistral flagship, measured 2026-11-11"

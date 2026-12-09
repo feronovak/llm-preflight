@@ -203,8 +203,8 @@ Read `decision` before acting. `pass` is complete passing evidence; `fail` is
 evidence of a request or contract failure and takes precedence over degraded
 evidence; `inconclusive` means no hard failure was observed but the evidence is
 degraded by unknown/stale pricing, incomplete cost evidence, or a mock-only
-run. Cost confidence is blocking only for runs with billable routes; retries
-remain informational. Surface every `blocking_warnings` entry
+run. Cost confidence is blocking only for runs with billable routes, and so is
+retry usage that was not observed. Surface every `blocking_warnings` entry
 verbatim, then run `llm-preflight CONFIG --doctor --json` before paid work or
 approval. See [Agent decision contract](../reference/decision.md).
 
@@ -221,8 +221,7 @@ llm-preflight benchmark.json --tests agent-smoke --smoke --json --no-save > curr
 llm-preflight --diff baseline.json current.json --json --ci > comparison.json
 ```
 
-The comparison gate retains defaults for any threshold not explicitly
-overridden. Missing validation evidence or a model removed from the current run
+The comparison gate uses fixed default thresholds. Missing validation evidence or a model removed from the current run
 fails the comparison. Keep catalog discovery and new-model approval separate
 from a benchmark gate; discovery is not compatibility evidence, and a passing
 run is not approval unless a user explicitly records it.

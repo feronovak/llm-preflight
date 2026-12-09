@@ -152,7 +152,8 @@ IDs are not read.
 
 ## Start with a project contract
 
-The other MCP tools read an existing benchmark config; they do not create a
+`validate_config`, `dry_run_plan`, `run_preflight`, `migrate_plan` and `gate`
+read an existing benchmark config; they do not create a
 project contract. `draft_contract` drafts one from the application's Python
 models or a JSON Schema file for a person to review; it writes no file. Use the [project integration guide](../getting-started/project-integration.md)
 to adapt one representative request, the application's response rule, accepted
@@ -201,7 +202,8 @@ not approval: it shows that a fresh passing CI record matches this contract
 under this selection, never that a model, a budget, a merge or paid work is
 approved. A blocked or undecided gate is a normal result, not a tool error;
 `isError` is reserved for arguments the tool cannot use, such as a path
-outside the workspace or a record that is not JSON.
+outside the workspace or, for `verify`, a record that is not JSON; `gate`
+reports such a record as `record_error`.
 
 Tool errors name files relative to the workspace root, and the root itself
 reads `.`; success results keep their absolute paths. A config file that is
@@ -342,8 +344,8 @@ The server exposes nine tools.
 | `diff_baseline` | Compares two saved result artifacts. | Never contacts a provider. |
 | `verify` | Reports a record's integrity and freshness separately and returns the CLI `verify --json` object, with its first text line. | Never contacts a provider or loads credentials. |
 | `gate` | Decides whether the workspace has a fresh passing CI record for its contract under the given selection and returns the CLI `gate --json` object, with its first text line. A gate `pass` is not approval. | Never contacts a provider or loads credentials. |
-| `migrate_plan` | Takes `config` and returns the CLI `migrate --json` report: the provider-named replacement for each retired or retiring model, an inline redacted `candidate_config` (`path: null`), `smoke: null` and `approval.state: missing`, with the decision as the first text line. Writes no file and runs no smoke. A config with `discovery` is rejected. The candidate is inline only and `next_steps` uses CLI wording (`--output PATH`), which this tool has no argument for: save `candidate_config.config` as a workspace file beside the source config, then run `validate_config`, `dry_run_plan` and, after explicit approval, `run_preflight` with `confirm_paid_run`. | Never contacts a provider or loads credentials. |
-| `draft_contract` | Takes a workspace-relative `path`, an optional `target` (`FILE` or `FILE:NAME` relative to `path`, or a JSON Schema file relative to `path`) and an optional workspace-relative `responses` (a file or folder of recorded responses, added as pass fixtures) and returns the CLI `draft-contract --json` report: the Python model it drafted a contract for, every inferred rule with its `file:line`, what was `not_inferred`, the fixtures and the draft `config` inline, with the target as the first text line. It reads `.py` and `.json` files statically and never imports or runs them, writes no file (`written` is `null`, `next_commands` is empty) and reports `ok: false` with the candidates when no single model is found. Property names such as `password` are kept as written; only text values are redacted, and a draft whose `config` holds a value that looks like a secret returns an error naming its path instead of an altered draft. `review_required` is always `true`: save `config` as a workspace file yourself, have a person review it, then run `validate_config`. | Never contacts a provider or loads credentials. |
+| `migrate_plan` | Takes `config` and returns the CLI `migrate --json` report: the provider-named replacement for each retired or retiring model, an inline redacted `candidate_config` (`path: null`; the whole object is `null` when there is nothing safe to write), `smoke: null` and `approval.state: missing`, with the decision as the first text line. Writes no file and runs no smoke. A config with `discovery` is rejected. The candidate is inline only and `next_steps` uses CLI wording (`--output PATH`), which this tool has no argument for: save `candidate_config.config` as a workspace file beside the source config, then run `validate_config`, `dry_run_plan` and, after explicit approval, `run_preflight` with `confirm_paid_run`. | Never contacts a provider or loads credentials. |
+| `draft_contract` | Takes a workspace-relative `path`, an optional `target` (`FILE` or `FILE:NAME` relative to `path`, or a JSON Schema file relative to `path`) and an optional workspace-relative `responses` (a file or folder of recorded responses, added as pass fixtures) and returns the CLI `draft-contract --json` report: the Python model it drafted a contract for, every inferred rule with its `file:line`, what was `not_inferred`, the fixtures and the draft `config` inline, with the target as the first text line. It reads the project's `.py` and `.json` files statically (and the `responses` files, of any suffix) and never imports or runs them, writes no file (`written` is `null`, `next_commands` is empty) and reports `ok: false` with the candidates when no single model is found. Property names such as `password` are kept as written; only text values are redacted, and a draft whose `config` holds a value that looks like a secret returns an error naming its path instead of an altered draft. `review_required` is always `true`: save `config` as a workspace file yourself, have a person review it, then run `validate_config`. | Never contacts a provider or loads credentials. |
 
 ## Discover the safe workflow
 

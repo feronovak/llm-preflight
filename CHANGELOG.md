@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented here.
 
+## Unreleased
+
+### Fixed
+
+- Mistral's `codestral-2501` now has a retirement row: the [model list](https://docs.mistral.ai/models), read on 2026-12-09, shows it retired on 2025-11-30. No replacement is recorded, because the model the page names (`codestral-2508`) is itself deprecated. Breaking: the retirement verdict for this ID is `retired` (fail), where it was `unknown`, so for a config naming it `--doctor`, with or without `--ci`, `--dry-run --ci` and `migrate --ci` exit 1 where they exited 0 (`--dry-run` and `migrate` without `--ci` still exit 0), and an existing passing CI record for such a config becomes `superseded`, so `gate` (CLI and MCP) exits 1 and `verify` exits 3 where both passed. `--audit-source` does not read Codestral IDs and is unchanged. For every config, the snapshot's row count goes from 190 to 191 and `newest_as_of` from 2026-12-07 to 2026-12-09, so saved plans, approval receipts and standing approvals from `canary approve` verify as `mismatch`, and a pending `retirement-pr` approval comment no longer matches its plan. Record receipts again with `--dry-run --approval-receipt --replace-approval-receipt`, approve the canary again with `canary approve`, and use the new `plan=<8 hex>` from the next `retirement-pr` run. See [retirements](docs/guides/retirements.md).
+
 ## 2.29.2 - 2026-12-08
 
 ### Changed

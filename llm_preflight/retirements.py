@@ -623,6 +623,8 @@ _MISTRAL: dict[str, dict[str, Any]] = {
     )
     for model in models
 }
+# The table gained this entry after the 2026-12-02 read, so it has its own date.
+_MISTRAL["codestral-2501"] = _mistral("retired", "2025-11-30", as_of="2026-12-09")
 
 PUBLIC_RETIREMENTS: dict[tuple[str, str], dict[str, Any]] = {
     **{("anthropic", model): row for model, row in _ANTHROPIC.items()},

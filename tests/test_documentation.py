@@ -713,6 +713,15 @@ def test_project_integration_example_supports_local_contract_and_plan():
     assert "getting-started/project-integration.md" in docs_index
 
 
+def test_ci_mock_evidence_step_keeps_one_run_block_indentation():
+    ci = (ROOT / "docs/automation/ci.md").read_text()
+    step = ci.split("- name: Run the no-key mock evidence job")[1].split("```")[0]
+    lines = [line for line in step.split("run: |\n")[1].splitlines() if line.strip()]
+
+    # The first line sets a YAML block's indentation; a shallower line ends it.
+    assert {len(line) - len(line.lstrip()) for line in lines} == {4}
+
+
 def test_change_plans_guide_is_indexed_in_the_generated_document_map():
     docmap = (ROOT / "docs/DOCMAP.md").read_text()
 

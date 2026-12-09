@@ -94,7 +94,7 @@ expected inconclusive status:
 ```yaml
 - name: Run the no-key mock evidence job
   run: |
-        mkdir -p results
+    mkdir -p results
     set +e
     llm-preflight examples/starter/mock-benchmark.json --smoke --json --no-save > results/current.json
     status=$?

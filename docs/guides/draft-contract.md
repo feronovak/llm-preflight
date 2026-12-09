@@ -1,6 +1,6 @@
 # Draft an output contract from your own Python models
 
-**Last reviewed:** 2026-12-05 · **As of:** v2.29.0
+**Last reviewed:** 2026-12-09 · **As of:** v2.29.2
 
 You have a Pydantic model, dataclass or TypedDict that your application parses
 a model reply into. `draft-contract` reads that code and drafts the output
@@ -68,7 +68,7 @@ The reply parser is read from the function around the call site:
 reply is what the parser call reads, followed back through assignments, but only
 through string transforms: a name, an attribute or subscript of it, `+`, a
 method such as `strip()` or `removeprefix()` on it, and the text argument of
-`re.sub`, `re.search` or a compiled pattern's `sub` or `search`. The flow stops
+`re.sub`, `re.search` or the `sub` or `search` of a compiled pattern that has a fence in it. The flow stops
 at any other call, so the prompt passed to the LLM call (`input=prompt`) and a
 helper's arguments (`clean(text)`) are never the reply. On the reply, a string
 method that strips a fence (`strip`, `removeprefix`, `replace`, a regex `sub`, or
@@ -119,7 +119,7 @@ or `patternProperties` was not written; `items` is not written beside
 `prefixItems` (it applies only after those positions); and the keywords next to
 a `$ref` are not written unless `$schema` is 2019-09 or 2020-12, because older
 drafts ignore them. An `integer` rule is `partial`: JSON Schema accepts `1.0`,
-this validator rejects it. A schema nested more than 32 levels deep stops there, with a note.
+this validator rejects it. A schema stops at 32 levels of nested properties (64 of nested `items`), with a note.
 
 ## Recorded responses
 
@@ -152,7 +152,8 @@ fingerprint.
   what was dropped. A string `min_length` or `pattern` keeps only the type;
   any other constraint it does not map (`multiple_of`, `strict`, ...) is named
   in the note; a missing parser is a partial `validation.consumer`. A bound
-  that is not a whole number on an integer field is rounded inward.
+  that is not a whole number on an integer field is rounded inward (the rule
+  stays `inferred`).
 - `not_inferred` lists what could not be expressed, with `source`, `construct`
   and `reason`, and the construct is never written to the config. That covers
   a `@field_validator`, an `Annotated` validator such as `AfterValidator`, a

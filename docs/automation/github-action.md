@@ -4,7 +4,7 @@ Use the `v2.29.2` Action with `package-version: "2.29.2"` for reproducible CI.
 An immutable release tag keeps the default of the release before it. An inconclusive paid decision remains exit 3; null cost
 and incomplete subtotals remain visible in attached evidence.
 
-**Last reviewed:** 2026-12-05 · **As of:** v2.29.0
+**Last reviewed:** 2026-12-09 · **As of:** v2.29.2
 
 `feronovak/llm-preflight` runs three no-spend checks by default: configuration
 doctor, pricing coverage, and a bounded smoke dry-run. It is a local
@@ -39,7 +39,7 @@ published package.
 
 To watch a frozen contract for silent provider changes, copy
 [`examples/github-actions/canary.yml`](../../examples/github-actions/canary.yml):
-a weekly run that opens one issue on drift. It does not use this Action and
+a weekly run that opens one issue on drift or an inconclusive result. It does not use this Action and
 needs a standing approval. See the [canary guide](../guides/canary.md).
 
 ## Keep the pin current
@@ -130,8 +130,8 @@ nor listed.
 | `env-file` | empty | passed to `--env-file` for the approved check; empty loads no env file |
 | `package-version` | see above | must be 2.27.0 or later |
 
-`run-paid`, `attest` and `sign` with `retirement-pr` exit 1. The default mode
-and every input above `mode` keep their meaning. Turn on **Allow GitHub
+`run-paid`, `attest` and `sign` with `retirement-pr` exit 1. In the default
+mode, every other input keeps the meaning described above. Turn on **Allow GitHub
 Actions to create and approve pull requests** in the repository settings. A
 pull request opened with `GITHUB_TOKEN` starts no other workflow. The paid
 check runs only on a comment `/llm-preflight approve requests=N max-usd=X
@@ -225,7 +225,8 @@ A record is only as trustworthy as the workflow that produced it: whoever can
 edit this workflow or approve the environment can produce a passing record.
 Verify signed records with `gh attestation verify RECORD --repo OWNER/REPO
 --signer-workflow OWNER/REPO/.github/workflows/llm-preflight-record.yml
---source-ref refs/heads/main`, as the
+--source-ref refs/heads/main --predicate-type
+https://in-toto.io/attestation/test-result/v0.1`, as the
 [gate workflow](ci.md#proof-of-preflight-gate) does; a dispatched run for a
 pull request also runs from `main`.
 

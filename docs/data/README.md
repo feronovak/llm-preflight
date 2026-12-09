@@ -1,8 +1,8 @@
 # Data files
 
-**Last reviewed:** 2026-12-05 · **As of:** v2.29.0
+**Last reviewed:** 2026-12-09 · **As of:** v2.29.2
 
-Recorded observations and ratings that other pages cite. Nothing here is read at runtime.
+Recorded observations and ratings kept as evidence for the documentation. Nothing here is read at runtime.
 
 | File | What it holds |
 |---|---|

@@ -1,6 +1,6 @@
 # Reviewable reports
 
-**Last reviewed:** 2026-12-05 · **As of:** v2.29.0
+**Last reviewed:** 2026-12-09 · **As of:** v2.29.2
 
 With the installed CLI, render an existing result without repeating the
 benchmark or contacting a provider. Replace `results/run.json` with the actual
@@ -69,8 +69,8 @@ provider's responses named ("Observed": every distinct name, marked
 the probe count ("16 probes, all passed" or "13 of 16 passed", never a bare
 percentage); p95 latency; the cost per 1,000 calls when the run's cost is
 complete ("cost unknown" otherwise); and its status in the bundled
-retirement snapshot (a Region-dated Bedrock model shows unknown and does not
-expire the card for retirement). An
+retirement snapshot (a Region-dated Bedrock model shows "not in the bundled
+snapshot" and does not expire the card for retirement). An
 inconclusive card adds "Why:" with each blocking warning and "To pass:" with
 the step that clears it; a failed card adds the failure reason. A record adds
 its valid-until date and the repository whose CI run wrote it, or "none" for a
@@ -101,6 +101,6 @@ and a latency/cost regression against a comparable baseline. The fixtures are
 source-checkout examples, are invented and labeled as synthetic, and are not
 live provider evidence.
 
-The Marketplace Action adds a no-spend check summary to each workflow job. If
+The Marketplace Action adds a no-spend check summary to each preflight-mode workflow job. If
 the paid smoke is explicitly enabled, it appends the same privacy-filtered
 result summary after the run.

@@ -1,6 +1,6 @@
 # Product map
 
-**Last reviewed:** 2026-12-05 · **As of:** v2.29.1
+**Last reviewed:** 2026-12-09 · **As of:** v2.29.2
 
 What this tool does today. Present tense only — what is open belongs in the
 maintainer's private planning, what shipped belongs in [`CHANGELOG.md`](../CHANGELOG.md).
@@ -23,13 +23,13 @@ module names.
 | `--changed-since` — run only models absent from a catalog snapshot | live | `features.py`, `cli.py` |
 | `--interactive` with `--approve-to` — review a saved run, promote models only when the whole result decision passes | live | `cli.py` |
 | Capability ledger — what each model was observed to support | live | `capability_ledger.py` |
-| Catalog-to-smoke eligibility — classify each discovered model as eligible or requiring catalogue, probe, adapter, pricing, or bounds evidence; only eligible rows enter generated candidate plans | live | `eligibility.py`, `catalog.py`, `catalog_watch.py`, `cli.py` |
+| Catalog-to-smoke eligibility — classify each discovered model as eligible or requiring catalogue, probe, adapter, pricing, or bounds evidence, or as an incompatible type; `catalog prepare` writes only eligible rows | live | `eligibility.py`, `catalog.py`, `catalog_watch.py`, `cli.py` |
 | GitHub Marketplace Action — doctor, pricing, and dry-run checks without provider generation by default; adds a privacy-filtered job summary; an explicitly set input is required for a paid smoke; opt-in `attest` and `sign` inputs upload and sign a preflight record of that smoke | live | `action.yml`, `.github/workflows/action-smoke.yml` |
 | Safe provider-breakage and pricing-drift issue intake | live | `.github/ISSUE_TEMPLATE/` |
 | Product comparison guide — local contract preflight versus evaluation, observability, and provider administration | live | `docs/product/when-to-use.md` |
 | Pricing and cost reporting plus reviewed-snapshot and current-price coverage gates | live | `pricing.py`, `features.py`, `runner.py`, `cli.py` |
 | Native Kimi, MiniMax, Mistral and Cohere text routes, metadata discovery, reviewed price/setting guards and bounded fixture examples | live | `providers.py`, `client.py`, `catalog.py`, `docs/guides/native-providers.md` |
-| Native Meta Model API route (`meta`, Muse text models) on its fixed public URL, with bundled prices and request checks; tested with mocked fixtures only, not live-smoked | live | `providers.py`, `client.py`, `pricing.py`, `docs/guides/native-providers.md` |
+| Native Meta Model API route (`meta`, Muse text models) on its default public URL, with bundled prices and request checks; tested with mocked fixtures only, not live-smoked | live | `providers.py`, `client.py`, `pricing.py`, `docs/guides/native-providers.md` |
 | Official pricing snapshots for named public model IDs, listed for the current package version | live | `pricing.py`, `docs/guides/current-snapshots.md` |
 | Gemini 4 Argon and Carbon synchronous GenerateContent requests, thinking/cache accounting, explicit output bounds; deterministic protocol evidence | live | `client.py`, `pricing.py`, `tests/test_clients.py`, `examples/gemini-4-carbon.json` |
 | Named profiles, presets, and strict JSON/consumer contracts for repeatable runs | live | `profiles.py`, `presets.py`, `runner.py` |

@@ -1,6 +1,6 @@
 # Interactive benchmark mode
 
-**Last reviewed:** 2026-12-05 · **As of:** v2.29.0
+**Last reviewed:** 2026-12-09 · **As of:** v2.29.2
 
 Interactive mode helps you choose models and workload from an existing project
 configuration, review local evidence, and decide what to do next. Version
@@ -123,7 +123,9 @@ Use `back` to revisit the previous selection and `q` to cancel at any prompt.
 Invalid selections explain the problem and let you try again. Ctrl-C or EOF
 ends with exit 130 and keeps exports you already saved. Plain output has no
 screen-clearing sequences when redirected; with `--json`, prompts, menus and
-progress go to stderr and stdout contains the final JSON document.
+progress go to stderr and stdout contains the final JSON document. The
+`--approve-to` offer after a passing run is the exception: it prints to stdout,
+and `q` or EOF there does not exit cleanly (press Enter to skip it).
 
 The preview uses the shared CLI/MCP dry-run plan: effective models/tests,
 nominal and retry-expanded request bounds, available or unavailable estimated
@@ -145,7 +147,7 @@ contract rather than weaken a validator to make the run pass.
 - `e` or `back`: edit choices. Valid choices remain available for reuse.
 - `r`: review execution. Mock-only configurations ask to run a **local mock**;
   a configuration containing a provider model asks to run a **paid benchmark**.
-  Both require a separate `y`. Every other confirmation answer cancels.
+  Both require a separate `y` or `yes`. Every other confirmation answer cancels.
 - `q`: cancel without starting a benchmark.
 
 Retry-expanded work still obeys budget checks. If only `max_requests` is
@@ -214,8 +216,9 @@ chat prompts, selected interactively. The plan screen shows the request and
 cost ceiling before confirmation, every request line reports its own cost,
 and the whole run cost $0.005404. The config is
 [examples/flagship-comparison.json](../../examples/flagship-comparison.json).
-The current example also includes GPT-6.1 Sol, GLM-5.3 and reviewed bundled pricing;
-that model was not part of the original capture. Swap in your own model IDs
+The current example adds GPT-6.1 Sol and GLM-5.3, replaces Claude Opus 4.8 with
+Claude Opus 5 and uses reviewed bundled pricing; none of those changes is in the
+original capture. Swap in your own model IDs
 and prompts for a current run.
 
 ## Catalogue and approval

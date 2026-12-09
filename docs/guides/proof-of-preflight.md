@@ -1,6 +1,6 @@
 # Proof of preflight: the record and the merge gate
 
-**Last reviewed:** 2026-12-05 · **As of:** v2.29.0
+**Last reviewed:** 2026-12-09 · **As of:** v2.29.2
 
 Proof of preflight lets a required check block a pull request that changes an
 LLM contract until a fresh, passing check of that contract ran in this
@@ -149,7 +149,7 @@ Every gate decision carries one reason code, in the text output and as
 | `selection_changed` | blocked | 1 | No record ran the selection the gate requires, or the record predates selections; both selections are named. |
 | `contract_changed` | blocked | 1 | No record checked the current contract: its `validation`, validation fixtures, `prompts` entries, tools, test profiles or the validator version changed. |
 | `routes_changed` | blocked | 1 | No record checked the current provider routes. |
-| `prompt_changed` | blocked | 1 | No record checked the prompts sent now: the text of a prompt, including the top-level `prompt`, or the request options sent with it changed, or a prompt was added or removed. The `Why:` line names the prompt and whether its text or its request options changed. A record from before 2.22.0 has no request fingerprints and is blocked the same way. |
+| `prompt_changed` | blocked | 1 | No record checked the prompts sent now: the text of a prompt, including the top-level `prompt`, or the request options sent with it changed, or a prompt was added or removed. The `Why:` line names the prompt and whether its text or its request options changed. A record from before 2.22.0 records no selection either, so it is blocked as `selection_changed`. |
 | `stale` | blocked | 1 | The newest matching record is older than `--max-age-days` (default 30). |
 | `superseded` | blocked | 1 | A route the newest matching record checked has since retired, per this verifier's bundled retirement snapshot. |
 | `inconclusive_record` | blocked | 1 | The newest matching record is `WARNED`; an inconclusive run never passes. |
@@ -157,7 +157,7 @@ Every gate decision carries one reason code, in the text output and as
 | `inconsistent_record` | blocked | 1 | A record fails its integrity check, and no intact record matches. |
 | `committed_record` | blocked | 1 | The record is tracked by Git. A committed record can be hand-typed, so the gate never accepts one. |
 | `local_record` | blocked | 1 | The record has no CI run identity. |
-| `record_error` | cannot decide | 3 | A record path is missing, unreadable, not JSON, larger than 1 MiB or nested too deeply, or a record that fails its integrity check might be newer than the record the gate would decide on; the gate cannot decide without judging every record that might be the newest. |
+| `record_error` | cannot decide | 3 | A record path is missing, unreadable, not JSON, larger than 1 MiB or nested too deeply, Git cannot tell whether it is tracked, or a record that fails its integrity check might be newer than the record the gate would decide on; the gate cannot decide without judging every record that might be the newest. |
 | `config_error` | cannot decide | 3 | The configuration cannot be fingerprinted offline, for example because its routes come from catalogue discovery. |
 | `repository_unknown` | cannot decide | 3 | Neither `--repository` nor `GITHUB_REPOSITORY` names this tree's repository, or they name different ones. |
 
@@ -192,7 +192,8 @@ configuration, and it is only as strong as the place it runs:
   restored. Where records are signed, verify them before the gate with
   `gh attestation verify RECORD --repo OWNER/REPO --signer-workflow
   OWNER/REPO/.github/workflows/llm-preflight-record.yml --source-ref
-  refs/heads/main`, so only that workflow, run from `main`, can have
+  refs/heads/main --predicate-type
+  https://in-toto.io/attestation/test-result/v0.1`, so only that workflow, run from `main`, can have
   produced them.
 
 The gate compares everything a run sends, except credentials, and every
@@ -203,7 +204,8 @@ each setting the client reads to build its requests: provider, model,
 temperature is sent (as `supports_temperature`, `capabilities.temperature` and
 the built-in model list decide it), the value of a behaviour header
 (`anthropic-beta` and `anthropic-version`), the name of every other header,
-and a mock route's `response`. Replacing the value of any other header,
+on Foundry `deployment` and
+`deployment_type`, and a mock route's `response`. Replacing the value of any other header,
 including one that holds a credential under a name that is not a credential
 key, does not change the route hash. Fingerprints hash text as written, so
 prompts that differ only in a word that looks like a key, such as `sk-SK`,
@@ -271,8 +273,8 @@ so bound it like any other paid smoke.
 
 ## When the gate blocks
 
-Read the `Why:` line, then follow the numbered `Next:` steps; they never
-include a paid request without a dry-run first. The common cases:
+Read the `Why:` line, then follow the numbered `Next:` steps; run
+`--dry-run` before any paid step they name. The common cases:
 
 1. `contract_changed`, `routes_changed` or `prompt_changed`: the pull request
    changed what the record checked, which is the gate working. Review the
@@ -282,9 +284,10 @@ include a paid request without a dry-run first. The common cases:
    run sends the provider credentials wherever the configuration points.
 2. `stale` or `superseded`: run the bounded check again. For a retired route,
    move to the replacement the dry-run names first.
-3. `inconclusive_record` or `failed_record`: run `llm-preflight verify` on the
-   record to see the blocking warnings or failed tests, fix them, and run the
-   bounded check again.
+3. `inconclusive_record` or `failed_record`: open the record and read
+   `predicate.failedTests`, or `decision.blocking_warnings` in its
+   `llm-preflight/evidence` annotations, fix them, and run the bounded check
+   again.
 4. `selection_changed`: give the gate the selection flags of the run CI
    makes, or run CI with the selection the gate requires; the `Why:` line
    names both. A result from before 2.22.0 needs a new run.

@@ -1,6 +1,6 @@
 # Model catalogue: discover, test, and keep models
 
-**Last reviewed:** 2026-12-05 · **As of:** v2.29.0
+**Last reviewed:** 2026-12-09 · **As of:** v2.29.2
 
 Use the catalogue when you want a small, trusted list of models for your own
 work. It is deliberately a local workflow: provider catalogues are broad;
@@ -45,7 +45,7 @@ benchmarks/
 ├── approved.json    # models you deliberately keep
 ├── candidates.json  # temporary test plan; created later
 ├── results/         # saved benchmark evidence
-└── .llm-preflight/  # automatic catalogue snapshots and probe evidence
+└── .llm-preflight/  # catalogue snapshots and probe evidence; created later
 ```
 
 The key file, `watch.json` and `approved.json` are created readable by you only
@@ -57,7 +57,8 @@ Keep API keys in `benchmarks/.env.production`, never in JSON or Git. If your
 project already has a neighbouring `.env.production`, setup reuses it rather
 than copying keys. `catalog init` asks before changing an existing workspace.
 `catalog init` also keeps the workspace out of git: in a new directory, or one
-holding only workspace files, it writes a `.gitignore` containing `*`; in a
+holding only workspace files and no `.gitignore`, it writes a `.gitignore`
+containing `*` (an existing one there is left unchanged, so check it); in a
 directory that already holds your own files (for example `catalog init .`) it
 adds only the workspace files to `.gitignore`. The key file and workspace files
 are created owner-only (mode 0600; new directories 0700).
@@ -74,13 +75,15 @@ This makes metadata requests only. It tells you what changed since the last
 refresh; `Added: 0` simply means the provider IDs did not change. It does not
 mean there are no models, and it never sends your benchmark prompt.
 
-Each discovered model is placed in one of three useful groups:
+Discovered models fall into three groups. `catalog probe` prints these counts;
+`catalog refresh` prints category counts (such as `text-ready` and
+`text-candidate`) and a smoke-eligibility line.
 
 | Group | Meaning | What you do |
 |---|---|---|
-| **Ready to review for smoke** | Provider metadata, or a previous successful probe, identifies a supported text adapter. | Check current pricing and declared bounds in the dry-run before selecting it. |
+| **Ready to benchmark** | Provider metadata, or a previous successful probe, identifies a supported text adapter. | Check current pricing and declared bounds in the dry-run before selecting it. |
 | **Needs one probe** | It looks like a text model but metadata cannot safely prove the request shape. | Optionally make one small, provider-native request. |
-| **Not a generic text benchmark model** | It is image, audio, video, realtime, agent, a typed-decision model such as TypeSafe Jev, or another incompatible endpoint. | Leave it out of a normal text suite. |
+| **Not a generic text benchmark** | It is image, audio, video, realtime, agent, a typed-decision model such as TypeSafe Jev, or another incompatible endpoint. | Leave it out of a normal text suite. |
 
 The third group remains visible. It is not silently deleted or treated as a
 failed chat model. Refresh also returns `smoke_eligibility` in JSON: every
@@ -90,7 +93,7 @@ adapter evidence before it is eligible for a paid smoke.
 
 ### 2. Probe only the text candidates you care about
 
-If refresh reports **Needs one probe**, review those models first. This
+If refresh counts `text-candidate` models, review those models first. This
 **potentially paid** command sends a request only after selection and confirmation:
 
 ```bash
@@ -117,7 +120,7 @@ llm-preflight catalog prepare benchmarks/watch.json \
   --output benchmarks/candidates.json
 ```
 
-The selector shows only **Ready to review for smoke** models. Pick the few models you
+The selector shows only smoke-eligible, text-ready models. Pick the few models you
 want to compare; `all` means all displayed compatible text models, never every
 ID in every provider catalogue. The resulting `candidates.json` is temporary.
 It does not change your approved list or authorize a request. Preview the exact

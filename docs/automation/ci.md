@@ -1,6 +1,6 @@
 # CI and JSON output
 
-**Last reviewed:** 2026-12-05 · **As of:** v2.29.0
+**Last reviewed:** 2026-12-09 · **As of:** v2.29.2
 
 ## JSON output and exit status
 
@@ -38,7 +38,7 @@ llm-preflight benchmark.json --json --no-save > current.json
 llm-preflight --diff baseline.json current.json --json --ci > comparison.json
 ```
 
-The second command exits 1 when configured baseline thresholds regress, 2 when
+The second command exits 1 when a metric regresses past the thresholds below, 2 when
 either file is missing or is not a saved result, and otherwise 0. This two-command form writes a standalone comparison
 artifact.
 
@@ -48,10 +48,11 @@ human output, it prints the report followed by a readable diff. Prefer the
 two-command form when a later CI step needs a standalone comparison artifact.
 
 The CI comparison fails for a latency increase, a request-success or validation
-rate drop, a cost increase beyond its configured threshold, or different
+rate drop, a cost increase beyond its threshold, or different
 output-contract evidence. Legacy artifacts without provenance are reported as
 `unknown` comparability so their metric deltas remain visible. Costs are
-compared only when both result files contain a known estimate; retain
+compared only when both result files have complete cost evidence
+(`cost_confidence: complete`); retain
 `max_estimated_cost_usd` as the separate hard spend ceiling before a run.
 
 Default comparison thresholds are latency p95 **+25%**, request success
@@ -59,7 +60,7 @@ Default comparison thresholds are latency p95 **+25%**, request success
 **+25%**. A zero baseline uses the corresponding absolute increase threshold
 for latency or cost because a percentage change is undefined.
 
-When any custom threshold is configured, unspecified gates keep their defaults.
+These thresholds are fixed: no CLI flag or config key changes them.
 A baseline model missing from the current run is a failure, as is missing
 validation evidence; request success alone does not substitute for a validated
 output.
@@ -93,6 +94,7 @@ expected inconclusive status:
 ```yaml
 - name: Run the no-key mock evidence job
   run: |
+    mkdir -p results
     set +e
     llm-preflight examples/starter/mock-benchmark.json --smoke --json --no-save > results/current.json
     status=$?

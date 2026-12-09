@@ -1,6 +1,6 @@
 # Check current native models
 
-**Last reviewed:** 2026-12-05 · **As of:** v2.29.1
+**Last reviewed:** 2026-12-09 · **As of:** v2.29.2
 
 Version 2.23.0 adds native Kimi, MiniMax, Mistral and
 Cohere text routes, GPT-6.1 Terra pricing, GLM Flash siblings and restricted
@@ -47,7 +47,7 @@ variable. Provider credentials and output caps never come from discovery.
 
 ## Meta Muse
 
-`provider: "meta"` calls the Meta Model API at the fixed route
+`provider: "meta"` calls the Meta Model API at the default route
 `https://api.meta.ai/v1` (Chat Completions, streamed), with the key from
 `MODEL_API_KEY`; keys start with `LLM_`. The output cap is sent as
 `max_completion_tokens`. This route is covered by mocked protocol fixtures
@@ -253,16 +253,16 @@ the three commands above do not need a key or contact the provider.
   and `structured` presets set `temperature: 0` without `top_p`, so with them
   set `top_p` to 1 as well. The built-in tests that use the `structured`
   preset (`structured-output-check`, `strict-json-extraction`,
-  `code-patch-summary`, `source-grounded-quiz`, and the `agent-smoke` suite
-  that contains them) replace `provider_options` with their own, so when a run
+  `code-patch-summary`, `source-grounded-quiz`, and the `agent-smoke` suite,
+  which contains the last three) replace `provider_options` with their own, so when a run
   has a Mistral Large 4 route they take `top_p` from the run request's
   `provider_options.mistral.top_p`. Set it to 1 there; without it they are
   refused like any other request.
 - Cohere's adapter uses v2 Chat and bills from `usage.billed_units`, not the
   larger count that can include provider-injected tokens. Cohere publishes no
   per-token price for Command A+, so the snapshot has no bundled price: cost is
-  unknown, and `--pricing-check`, `--dry-run` and `require_current_pricing` refuse
-  the model until you supply your own rates. Model Vault, private deployments and
+  unknown. Until you supply your own rates, `--pricing-check` exits 1, and the dry
+  run refuses when `max_estimated_cost_usd` or `require_current_pricing` is set. Model Vault, private deployments and
   commercial agreements likewise require their own reviewed configuration and
   prices. Absent usage remains unknown cost.
 - GLM Flash/FlashX thinking cannot be disabled. GLM-5.3 remains text-only in its

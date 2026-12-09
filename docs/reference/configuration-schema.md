@@ -1,6 +1,6 @@
 # Configuration reference
 
-**Last reviewed:** 2026-12-05 · **As of:** v2.29.0
+**Last reviewed:** 2026-12-09 · **As of:** v2.29.2
 
 Configurations are JSON. A config requires `models` or `discovery`, and either
 one top-level `prompt` or one or more named `prompts`.
@@ -10,7 +10,7 @@ one top-level `prompt` or one or more named `prompts`.
 | Key | Default | Meaning |
 |---|---:|---|
 | `name` | `llm-benchmark` | Label stored in results. |
-| `env_file` | adjacent `.env.production` | Optional non-empty relative path to an existing env file within the configuration directory. It records a path only; it never copies secrets. Shell values take precedence. |
+| `env_file` | adjacent `.env.production` | Optional non-empty relative path to an env file within the configuration directory (a missing file loads nothing; `--doctor` reports `missing_file`). It records a path only; it never copies secrets. Shell values take precedence. |
 | `prompt` | — | Single prompt when not selecting test profiles. |
 | `models` | `[]` | Explicit model objects or alias strings. |
 | `discovery` | `[]` | Provider-catalog sources. |
@@ -44,7 +44,7 @@ one top-level `prompt` or one or more named `prompts`.
 | `max_output_tokens` | `256` | Maximum generated tokens for native providers. `max_tokens` is accepted for compatibility. |
 | `system_prompt` | — | Shared system instructions. |
 | `input_images` | — | Explicit local PNG, JPEG, WEBP, or GIF fixtures for supported image-to-text routes. |
-| `provider_options` | `{}` | Provider request body fields; one object or `{all, provider}` maps (`openai_compatible` is valid for a custom OpenAI-style endpoint). On `anthropic` rows `speed` other than `standard` is refused. |
+| `provider_options` | `{}` | Provider request body fields; one object or `{all, provider}` maps (`openai_compatible` is valid for a custom OpenAI-style endpoint). On `anthropic` rows `speed` other than `standard` is refused. On `openai` rows with a bundled price, and on GPT-6, `service_tier` other than `default`, `standard` or `auto` is refused; GPT-6 and the bundled GPT-5.6 models also refuse `prompt_cache_retention` other than `30m` ([details](configuration.md)). |
 | `retry` | two attempts | `true` or an object described below. |
 
 For the `mock` provider only, `response` supplies the returned text when it is
@@ -166,8 +166,8 @@ loading credentials or contacting a provider. Each item has exactly `name`,
 must contain at least one of each expectation, so it can catch an overly weak
 contract as well as an overly strict one. Put fixtures at the top level for a
 top-level prompt, or beside a named custom prompt and select it with
-`--prompt`. A benchmark refuses to start before provider work when configured
-top-level fixtures fail.
+`--prompt`. A benchmark refuses to start before provider work when any
+configured fixture, top-level or in a custom prompt, fails.
 
 `tools` is a local canonical declaration, not an implicit tool-calling request.
 Each entry has exactly `name`, `description`, and object-shaped `parameters`.

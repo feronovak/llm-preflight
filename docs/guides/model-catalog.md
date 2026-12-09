@@ -1,6 +1,6 @@
 # Model catalogue: discover, test, and keep models
 
-**Last reviewed:** 2026-12-05 · **As of:** v2.29.0
+**Last reviewed:** 2026-12-09 · **As of:** v2.29.2
 
 Use the catalogue when you want a small, trusted list of models for your own
 work. It is deliberately a local workflow: provider catalogues are broad;

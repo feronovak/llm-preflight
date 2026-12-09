@@ -1,6 +1,6 @@
 # LLM Preflight documentation
 
-**Last reviewed:** 2026-12-05 · **As of:** v2.29.0
+**Last reviewed:** 2026-12-09 · **As of:** v2.29.2
 
 Check a declared application output rule before changing an LLM integration.
 Choose a task below; each path explains the inputs, expected result and next step.

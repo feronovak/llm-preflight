@@ -1,6 +1,6 @@
 # Getting started
 
-**Last reviewed:** 2026-12-05 · **As of:** v2.29.0
+**Last reviewed:** 2026-12-09 · **As of:** v2.29.2
 
 Run a local mock check, interpret its result, then choose a path for your own
 application. This walkthrough requires Python 3.10+ and a terminal. It uses no

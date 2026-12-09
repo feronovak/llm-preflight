@@ -1,6 +1,6 @@
 # Image-to-text contract inputs
 
-**Last reviewed:** 2026-12-05 · **As of:** v2.29.0
+**Last reviewed:** 2026-12-09 · **As of:** v2.29.2
 
 Use an image-to-text preflight when an application already relies on an image to
 produce text: OCR, classification labels, extraction, routing, or a structured

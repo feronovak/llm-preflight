@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented here.
 
+## Unreleased
+
+### Added
+
+- A price is bundled for native `muse-ember-1.1` (0.07 input, 0.002 cache read, 0.35 output per million tokens, one rate at any context length; cache writes stay unknown), read on 2026-12-09, and `catalog` discovery now lists the ID as a text candidate. It is the list rate: Meta states the model is free until December 15, 2026, 11:59pm PT, so estimates, reported cost and cost caps are higher than Meta's charge until then. The model has not been tested live. Breaking: for a config naming this ID without its own price, `--pricing-check` exits 0 where it exited 1 for the unknown price (when its other models are priced); `--dry-run` with `max_estimated_cost_usd` or `require_current_pricing` now exits 0 where it exited 2 (unless the estimate is over the cap); a live run (`llm-preflight CONFIG`, its interactive consent, the live MCP run tool and `canary run`) with either set, which was refused with no request sent, now sends billable requests when the key is set and the worst-case cost is under the cap; `canary approve` for such a config, with or without a cap, which exited 2, now exits 0 and writes a standing approval that lets `canary run` send billable requests; and an approval receipt recorded before this change for a plan without a cost cap verifies as `mismatch`, because the plan is now priced. Record receipts again with `--dry-run --approval-receipt --replace-approval-receipt`. See [current snapshots](docs/guides/current-snapshots.md) and [native provider checks](docs/guides/native-providers.md).
+
 ## 2.29.2 - 2026-12-08
 
 ### Changed

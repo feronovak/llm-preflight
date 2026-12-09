@@ -3,6 +3,7 @@
 import json
 import re
 import sys
+from datetime import datetime
 
 import pytest
 
@@ -26,6 +27,7 @@ STANDARD_IDS = (
     "muse-spark-1.2",
     "muse-spark-1.1",
     "muse-ember-1.0",
+    "muse-ember-1.1",
 )
 CONTRIBUTOR_IDS = ("muse-spark-1.3-contributor", "muse-spark-1.2-contributor")
 
@@ -161,6 +163,7 @@ def test_meta_standard_rows_are_official_snapshots(model_id):
         ("muse-spark-1.2", (1.25, 4.25, 0.15)),
         ("muse-spark-1.1", (1.25, 4.25, 0.15)),
         ("muse-ember-1.0", (0.1, 0.5, 0.004)),
+        ("muse-ember-1.1", (0.07, 0.35, 0.002)),
     ],
 )
 def test_meta_rates(model_id, rates):
@@ -203,6 +206,31 @@ def test_meta_ember_tier_whole_request():
     assert low == pytest.approx(200_000 * 0.1 / 1e6 + 1000 * 0.5 / 1e6)
     # Over 200K, the whole request bills at the long-context rate.
     assert high == pytest.approx(200_001 * 0.3 / 1e6 + 1000 * 1.5 / 1e6)
+
+
+@pytest.mark.parametrize("input_tokens", [200_000, 200_001])
+def test_meta_ember_1_1_has_no_long_context_tier(input_tokens):
+    model = apply_public_pricing({"provider": "meta", "model": "muse-ember-1.1"})
+    cost = estimate_sample_cost(
+        {"input_tokens": input_tokens, "output_tokens": 1000}, model
+    )
+    assert cost == pytest.approx(input_tokens * 0.07 / 1e6 + 1000 * 0.35 / 1e6)
+
+
+@pytest.mark.parametrize("day", [9, 15, 16, 17])
+def test_meta_ember_1_1_is_never_free(monkeypatch, day):
+    class FixedDatetime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2026, 12, day, tzinfo=tz)
+
+    monkeypatch.setattr("llm_preflight.pricing.datetime", FixedDatetime)
+    priced = apply_public_pricing({"provider": "meta", "model": "muse-ember-1.1"})
+    assert (
+        priced["input_cost_per_million"],
+        priced["output_cost_per_million"],
+        priced["cached_input_cost_per_million"],
+    ) == (0.07, 0.35, 0.002)
 
 
 def test_meta_cached_read_priced_and_cache_write_unknown():
@@ -250,6 +278,7 @@ def test_catalog_discovery_for_meta(monkeypatch):
         return {
             "data": [
                 {"id": "muse-spark-1.3", "created": 1},
+                {"id": "muse-ember-1.1", "created": 3},
                 {"id": "something-else", "created": 2},
             ]
         }
@@ -257,8 +286,10 @@ def test_catalog_discovery_for_meta(monkeypatch):
     monkeypatch.setattr("llm_preflight.catalog._get_json", metadata)
     rows = discover_models({"provider": "meta", "include": "^muse-", "limit": 5})
     assert seen == [("https://api.meta.ai/v1/models", "MODEL_API_KEY")]
-    assert [r["model"] for r in rows] == ["muse-spark-1.3"]
-    assert rows[0]["catalog_type"] == "text-candidate"
+    assert {r["model"]: r["catalog_type"] for r in rows} == {
+        "muse-spark-1.3": "text-candidate",
+        "muse-ember-1.1": "text-candidate",
+    }
 
 
 def test_catalog_watch_meta_preset(tmp_path, monkeypatch):

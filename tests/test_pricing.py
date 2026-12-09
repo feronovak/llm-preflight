@@ -893,6 +893,7 @@ def test_public_pricing_snapshot_is_reviewed_for_this_release():
         ("meta", "muse-spark-1.2"): (1.25, 4.25, "2026-12-02"),
         ("meta", "muse-spark-1.1"): (1.25, 4.25, "2026-12-02"),
         ("meta", "muse-ember-1.0"): (0.1, 0.5, "2026-12-02"),
+        ("meta", "muse-ember-1.1"): (0.07, 0.35, "2026-12-09"),
         ("openai", "gpt-5.6-luna"): (0.2, 1.2, "2026-12-07"),
         ("openai", "gpt-5.6-terra"): (2.0, 12.0, "2026-12-02"),
         ("openai", "gpt-5.6-sol"): (5.0, 30.0, "2026-12-02"),

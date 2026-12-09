@@ -54,10 +54,13 @@ variable. Provider credentials and output caps never come from discovery.
 only; no live request has been made against it.
 
 - Priced IDs: `muse-wonder-1.0`, `muse-spark-1.3`, `muse-spark-1.2`,
-  `muse-spark-1.1` and `muse-ember-1.0`, at Meta's standard rates (see
-  [current snapshots](current-snapshots.md)). Muse Ember's rates apply to the
-  whole request once input passes 200,000 tokens. Cache reads are priced; cache
-  writes are unknown. The price applies only on `https://api.meta.ai/v1`.
+  `muse-spark-1.1`, `muse-ember-1.1` and `muse-ember-1.0`, at Meta's standard
+  rates (see [current snapshots](current-snapshots.md)). The higher
+  `muse-ember-1.0` rates apply to the whole request once input passes 200,000
+  tokens; `muse-ember-1.1` has one rate at any length. Cache reads are priced;
+  cache writes are unknown. The price applies only on `https://api.meta.ai/v1`.
+- `muse-ember-1.1` is priced at its list rate, although Meta states it is free
+  until December 15, 2026, 11:59pm PT. It has not been tested live.
 - The Contributor IDs (`muse-spark-1.3-contributor`,
   `muse-spark-1.2-contributor`) are not priced and report an unknown price.
 - Preflight refuses, before any spend, `stop`, `n` above 1, `logprobs`, the

@@ -86,7 +86,9 @@ coverage is known and before a paid run.
 After reviewing the plan and authorizing a bounded provider request, capture
 the JSON result and render a standalone report. The benchmark command below
 can spend money and has no separate approval prompt. With `save_responses: false`
-the example omits saved response text; its JSON still contains run metadata:
+the example omits saved response text; its JSON still contains run metadata, a copy of the
+configuration (prompts and fixtures included) and the local config path, so
+review it before sharing or committing it:
 
 ```bash
 mkdir -p results

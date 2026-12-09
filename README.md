@@ -140,6 +140,10 @@ For benchmark runs, read the decision before acting:
 
 ## New
 
+- Native `muse-ember-1.1` has a bundled list-rate price: 0.07 input, 0.002 cache
+  read and 0.35 output USD per million tokens. The model has not been tested
+  live. See
+  [current snapshots](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/current-snapshots.md).
 - Native [`meta` provider](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/native-providers.md#meta-muse)
   for Meta's Muse text models, with bundled official prices. It is not
   live-smoked: tested with mocked fixtures only.

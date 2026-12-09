@@ -86,9 +86,10 @@ coverage is known and before a paid run.
 After reviewing the plan and authorizing a bounded provider request, capture
 the JSON result and render a standalone report. The benchmark command below
 can spend money and has no separate approval prompt. With `save_responses: false`
-the example omits saved response text; its JSON still contains run metadata, a copy of the
-configuration (prompts and fixtures included) and the local config path, so
-review it before sharing or committing it:
+the example omits the saved response, but a failed sample with response text
+still has a `response_preview` of up to 240 characters. Its JSON also contains
+run metadata, a copy of the configuration (prompts and fixtures included) and
+the local config path, so review it before sharing or committing it:
 
 ```bash
 mkdir -p results
@@ -121,7 +122,7 @@ jobs:
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.13"
-      - run: python -m pip install "llm-preflight==2.29.2"
+      - run: python -m pip install "llm-preflight==2.29.3"
       - run: llm-preflight benchmark.json --contract-check
       - run: llm-preflight benchmark.json --dry-run --no-env-file --json
 ```

@@ -193,6 +193,7 @@ _REVIEWED_NATIVE_TEXT_IDS = {
     "muse-spark-1.2",
     "muse-spark-1.1",
     "muse-ember-1.0",
+    "muse-ember-1.1",
 }
 
 

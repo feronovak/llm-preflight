@@ -15,7 +15,7 @@ become stale on 2027-01-02. The official pages now list Sol at 5.00 input and
 rows were reviewed on 2026-12-02 and become stale on 2027-01-02. The `MiniMax-M4` row was reviewed on 2026-12-04 and becomes stale on 2027-01-04. The `gpt-6-cyber` row was reviewed on 2026-12-03 and becomes stale on 2027-01-03: the official model page now lists the long-context cache-write rate. The two `bedrock` rows were reviewed on 2026-12-02 (stale
 2027-01-02) and the six `cohere` rows on 2026-12-03 (stale 2027-01-03). The `claude-mythos-5`, `qwen4-35b-a3b`, `kimi-k3.1-pro` and `kimi-k3.1-pro-highspeed` rows were reviewed on 2026-12-05 and become stale on 2027-01-05. Every other price row
 was reviewed on 2026-12-07 and becomes stale on 2027-01-07. Explicit owner overrides
-retain their own evidence and review dates.
+retain their own evidence and review dates. The `muse-ember-1.1` row was reviewed on 2026-12-09 and becomes stale on 2027-01-09.
 
 The [latest comparison](observed-model-comparison.md) measured 32 models with
 eight cases each: 19 native routes on 2026-10-29, Claude Fable 5.2 and
@@ -169,14 +169,20 @@ Responses API, so a run needs `adapter: openai_responses`.
 | `meta` | `muse-spark-1.2` | 1.25 | 4.25 | 2026-12-02 |
 | `meta` | `muse-spark-1.1` | 1.25 | 4.25 | 2026-12-02 |
 | `meta` | `muse-ember-1.0` | 0.10 | 0.50 | 2026-12-02 |
+| `meta` | `muse-ember-1.1` | 0.07 | 0.35 | 2026-12-09 |
 | `typesafe` | `jev-latest` | 0.042 | 0.00 | 2026-12-07 |
 | `typesafe` | `jev-1.13.0` | 0.042 | 0.00 | 2026-12-07 |
 | `typesafe` | `jev-1.14.0` | 0.042 | 0.00 | 2026-12-07 |
 
 Meta rows are the standard Model API rates from Meta's
 [pricing page](https://dev.meta.ai/docs/pricing-rate-limits), read on
-2026-12-02, and apply only on `https://api.meta.ai/v1`. Muse Ember's input,
-cache and output rates triple above 200,000 input tokens, for the whole request.
+2026-12-02 (`muse-ember-1.1` on 2026-12-09), and apply only on
+`https://api.meta.ai/v1`. The `muse-ember-1.0` input, cache and output rates
+triple above 200,000 input tokens, for the whole request; `muse-ember-1.1` has
+one rate at any length. The `muse-ember-1.1` row is the list rate (0.002 cache
+read): Meta states the model is free until December 15, 2026, 11:59pm PT, so
+estimates and reported cost are higher than Meta's charge until then. This
+model has not been tested live.
 Cache reads are priced and cache writes stay unknown. The Contributor IDs
 (`muse-spark-1.3-contributor`, `muse-spark-1.2-contributor`) have no row, so
 their price is unknown. Meta publishes no retirement dates, so there are no

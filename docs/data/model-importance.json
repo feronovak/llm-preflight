@@ -448,7 +448,13 @@
       "provider": "meta",
       "model": "muse-ember-1.0",
       "tier": 2,
-      "reason": "generally available Muse model, newest Ember"
+      "reason": "older Ember version, still listed"
+    },
+    {
+      "provider": "meta",
+      "model": "muse-ember-1.1",
+      "tier": 2,
+      "reason": "newest Ember, recommended for new work; not smoked: no Meta key in the build environment"
     },
     {
       "provider": "meta",

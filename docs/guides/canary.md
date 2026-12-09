@@ -56,7 +56,8 @@ way. With no baseline file yet, the first run is a seeding run: it reports
 
 ## Read the result
 
-The run exits 0 for `stable`, 1 for `drift`, 3 for `inconclusive`, and 2 for a
+With `--ci`, as the template runs it, the run exits 0 for `stable`, 1 for
+`drift`, 3 for `inconclusive` (without `--ci` a verdict exits 0), and 2 for a
 usage error or an unreadable file (the job fails without opening an issue).
 
 - **`drift`**: the report lists each changed field with its baseline value,

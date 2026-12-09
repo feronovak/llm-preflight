@@ -60,8 +60,9 @@ exits 1.
 
 The verdict is `inconclusive (paid check not approved)` and the pull request is
 a draft until the paid check has run. With no `benchmark.json`, a config with
-only `prompts`, an unbounded plan or an ID the contract does not cover, the
-body says why and offers no approval line; see
+only `prompts`, an unbounded plan, an ID the contract does not cover, or a
+contract row with settings beyond `model`, `provider`, `base_url`, `api_key_env`
+and `api_version` (such a row is left unchanged), the body says why and offers no approval line; see
 [output contracts](output-contracts.md) and `llm-preflight init`.
 
 ## Approve the paid check
@@ -77,10 +78,10 @@ request. The comment must hold exactly that line. The check runs only when the
 plan rebuilt from the default branch now has the same 8-hex prefix and its
 possible requests and maximum cost fit inside the numbers in the comment; one
 comment gives at most one run, and re-running the job does not run it again
-(comment again to approve). The Action checks the commenter's association and
-that the pull request is the open `llm-preflight/retirement-fix` branch of this
-repository, in the workflow `if:` and again in the step, so a copied workflow
-that drops the `if:` still refuses a stranger. It also skips when the pull
+(comment again to approve). The workflow `if:` checks the
+commenter's association; the Action step checks it again, and also that the pull
+request is the open `llm-preflight/retirement-fix` branch of this repository, so
+a copied workflow that drops the `if:` still refuses a stranger. It also skips when the pull
 request is not a single commit on the tip of the default branch that the check
 tests; run `prepare` again, then comment.
 
@@ -91,7 +92,9 @@ tests; run `prepare` again, then comment.
 | refused (other text, another plan, lower bounds) | nothing changes and no request is made; the job ends with exit 2 and a reason in the log |
 
 A comment from anyone else, on another pull request, or one that does not start
-with `/llm-preflight approve` is ignored with a notice in the job summary.
+with `/llm-preflight approve` is ignored: the template skips the job for a
+stranger or other text, and on another pull request the step writes a notice in
+the job summary.
 Merging stays a human decision.
 
 ## Limits

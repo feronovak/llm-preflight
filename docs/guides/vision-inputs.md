@@ -39,8 +39,8 @@ bytes are not written to result JSON.
 
 An API caller may instead supply a strict base64 data URL such as
 `data:image/png;base64,...`. It has the same MIME, byte, and pixel checks; the
-resolved evidence retains only its source type and content hash, not the URL or
-encoded bytes. Replay that run from the original configuration, not result JSON.
+resolved evidence retains its source type, MIME type, dimensions and content hash, not
+the URL or encoded bytes. Replay that run from the original configuration, not result JSON.
 
 ## Select a supported route
 

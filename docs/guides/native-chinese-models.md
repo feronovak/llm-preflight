@@ -68,7 +68,7 @@ setting also works with installed 2.21.2. The automatic Qwen default correction
 ships in 2.22.0.
 In that release, planner, doctor and transport also reject overrides of
 model, messages, streaming and token-limit fields in provider options for all
-three native routes. Set `request.max_output_tokens` instead. A legacy
+three native routes. Set `request.max_output_tokens` instead. On Qwen, a legacy
 `max_tokens` model parameter is accepted only with explicitly disabled thinking.
 
 [GLM 5.3](https://docs.z.ai/guides/llm/glm-5.3) requires reasoning enabled.

@@ -67,8 +67,9 @@ configuration approves.
 
 Bundled retirement rows were rechecked on **2026-12-07**, except five OpenAI
 rows, the two retired Gemini 2.5 rows, the Anthropic `claude-opus-4-5-20251101`
-and `claude-sonnet-4-5-20250929` rows, the Bedrock rows and the MiniMax and Mistral rows (**2026-12-02**) and the
-`gemini-4-argon` row (**2026-12-03**).
+and `claude-sonnet-4-5-20250929` rows, the Bedrock rows and the MiniMax and Mistral rows (**2026-12-02**), the
+`gemini-4-argon` row (**2026-12-03**) and the retired `codestral-2501` row
+(**2026-12-09**).
 Non-retired rows become stale on **2027-01-07** (day 31; the five OpenAI rows, the Opus 4.5 row, the non-retired Bedrock rows and the three deprecated Mistral rows on
 2027-01-02, the `gemini-4-argon` row on 2027-01-03), and `--ci` then returns `3`; retired models still return `1`. Pricing snapshots have their own review dates and expiry.
 
@@ -244,7 +245,7 @@ from the ID.
   the verdict names none. Music models are not in the snapshot, and every
   other MiniMax ID, including `MiniMax-M3`, is `unknown`. The source scan reads
   `MiniMax-M2*` IDs but not `M2-her`.
-- Mistral: 42 rows for the text models in the "Deprecated & retired models"
+- Mistral: 43 rows for the text models in the "Deprecated & retired models"
   table of the [model list](https://docs.mistral.ai/models), keyed by each API ID
   the table prints. `codestral-2508` (retires 2026-12-31) and `mistral-large-2512`
   and `mistral-medium-3-5` (retire 2027-04-30) are deprecated; the rest are
@@ -263,8 +264,8 @@ from the ID.
 
 ## Release retirement review
 
-The snapshot contains 190 rows: 38 Anthropic, ten Bedrock, 82 OpenAI, nine Gemini,
-one Foundry, eight MiniMax and 42 Mistral.
+The snapshot contains 191 rows: 38 Anthropic, ten Bedrock, 82 OpenAI, nine Gemini,
+one Foundry, eight MiniMax and 43 Mistral.
 120 rows were reviewed on 2026-12-07 and become stale on 2027-01-07; five
 OpenAI rows (`gpt-5-2025-08-07`, `o3-2025-04-16`, `gpt-5.3-codex`, `gpt-5.1`,
 `gpt-5.1-2025-11-13`) were reviewed on 2026-12-02 and become stale on
@@ -272,7 +273,8 @@ OpenAI rows (`gpt-5-2025-08-07`, `o3-2025-04-16`, `gpt-5.3-codex`, `gpt-5.1`,
 `claude-sonnet-4-5-20250929` row and the deprecated `claude-opus-4-5-20251101`
 row (stale on 2027-01-02), the ten Bedrock rows and the eight MiniMax and 42 Mistral rows were also reviewed on 2026-12-02;
 the `gemini-4-argon` row was reviewed on 2026-12-03 and becomes stale on 2027-01-03
-(non-retired rows only; retired rows remain failures). The added dated OpenAI IDs
+(non-retired rows only; retired rows remain failures); the retired
+`codestral-2501` row was reviewed on 2026-12-09. The added dated OpenAI IDs
 `gpt-5.4-nano-2026-03-17` and `gpt-5.1-2025-11-13` share the published
 2027-04-01 retirement date of their aliases. The GPT-4o, GPT-4o mini, GPT-4.1 and
 GPT-4.1 mini aliases follow the schedule of the dated snapshots their official

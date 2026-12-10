@@ -16,9 +16,9 @@ A `scaffolded` document is a skeleton the tool wrote; it asserts nothing.
 | [`CONTRIBUTING.md`](../CONTRIBUTING.md) | Contributing | unstamped | — | — |
 | [`README.md`](../README.md) | LLM Preflight | stamped | 2026-12-05 | v2.29.3 |
 | [`SECURITY.md`](../SECURITY.md) | Security policy | unstamped | — | — |
-| [`docs/DECISIONS.md`](DECISIONS.md) | Product decisions | stamped | 2026-12-09 | v2.29.2 |
-| [`docs/FEATURE_MAP.md`](FEATURE_MAP.md) | Product map | stamped | 2026-12-09 | v2.29.2 |
-| [`docs/PROJECT_MAP.md`](PROJECT_MAP.md) | Code map | stamped | 2026-12-09 | v2.29.2 |
+| [`docs/DECISIONS.md`](DECISIONS.md) | Product decisions | stamped | 2026-12-10 | v2.29.3 |
+| [`docs/FEATURE_MAP.md`](FEATURE_MAP.md) | Product map | stamped | 2026-12-10 | v2.29.3 |
+| [`docs/PROJECT_MAP.md`](PROJECT_MAP.md) | Code map | stamped | 2026-12-10 | v2.29.3 |
 | [`docs/README.md`](README.md) | LLM Preflight documentation | unstamped | — | — |
 | [`docs/automation/agent-validation.md`](automation/agent-validation.md) | AI implementation testing | unstamped | — | — |
 | [`docs/automation/change-plans.md`](automation/change-plans.md) | Git-aware change plans | stamped | 2026-12-10 | v2.29.3 |
@@ -26,11 +26,11 @@ A `scaffolded` document is a skeleton the tool wrote; it asserts nothing.
 | [`docs/automation/coding-agents.md`](automation/coding-agents.md) | LLM and coding-agent guide | stamped | 2026-12-10 | v2.29.3 |
 | [`docs/automation/github-action.md`](automation/github-action.md) | GitHub Marketplace Action | stamped | 2026-12-10 | v2.29.3 |
 | [`docs/automation/mcp.md`](automation/mcp.md) | MCP server for coding agents | stamped | 2026-12-10 | v2.29.3 |
-| [`docs/data/README.md`](data/README.md) | Data files | stamped | 2026-12-09 | v2.29.2 |
+| [`docs/data/README.md`](data/README.md) | Data files | stamped | 2026-12-10 | v2.29.3 |
 | [`docs/development/build-rating.md`](development/build-rating.md) | Build quality rating | unstamped | — | — |
 | [`docs/development/documentation.md`](development/documentation.md) | Writing documentation | unstamped | — | — |
 | [`docs/development/releases.md`](development/releases.md) | Release workflow | unstamped | — | — |
-| [`docs/development/visual-assets.md`](development/visual-assets.md) | Visual asset specification | stamped | 2026-12-09 | v2.29.2 |
+| [`docs/development/visual-assets.md`](development/visual-assets.md) | Visual asset specification | stamped | 2026-12-10 | v2.29.3 |
 | [`docs/getting-started/project-integration.md`](getting-started/project-integration.md) | Set up a real project | stamped | 2026-12-10 | v2.29.3 |
 | [`docs/getting-started/safe-demo.md`](getting-started/safe-demo.md) | Getting started | stamped | 2026-12-10 | v2.29.3 |
 | [`docs/guides/canary.md`](guides/canary.md) | Scheduled canary: catch silent provider changes | stamped | 2026-12-10 | v2.29.3 |
@@ -49,9 +49,9 @@ A `scaffolded` document is a skeleton the tool wrote; it asserts nothing.
 | [`docs/guides/retirement-fix-pr.md`](guides/retirement-fix-pr.md) | Retirement fix pull request | stamped | 2026-12-10 | v2.29.3 |
 | [`docs/guides/retirements.md`](guides/retirements.md) | Model retirements: the bundled snapshot and its verdict | stamped | 2026-12-09 | v2.29.3 |
 | [`docs/guides/vision-inputs.md`](guides/vision-inputs.md) | Image-to-text contract inputs | stamped | 2026-12-10 | v2.29.3 |
-| [`docs/index.md`](index.md) | LLM Preflight documentation | stamped | 2026-12-09 | v2.29.2 |
+| [`docs/index.md`](index.md) | LLM Preflight documentation | stamped | 2026-12-10 | v2.29.3 |
 | [`docs/operations/troubleshooting.md`](operations/troubleshooting.md) | Troubleshooting | unstamped | — | — |
-| [`docs/product/when-to-use.md`](product/when-to-use.md) | When to use LLM Preflight | stamped | 2026-12-09 | v2.29.2 |
+| [`docs/product/when-to-use.md`](product/when-to-use.md) | When to use LLM Preflight | stamped | 2026-12-10 | v2.29.3 |
 | [`docs/reference/cli.md`](reference/cli.md) | CLI reference | stamped | 2026-12-10 | v2.29.3 |
 | [`docs/reference/configuration-schema.md`](reference/configuration-schema.md) | Configuration reference | stamped | 2026-12-10 | v2.29.3 |
 | [`docs/reference/configuration.md`](reference/configuration.md) | Configuration | stamped | 2026-12-10 | v2.29.3 |

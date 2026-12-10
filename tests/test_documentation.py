@@ -405,7 +405,7 @@ def test_mcp_release_notes_and_security_boundary_are_current():
     assert "server requires `confirm_paid_run: true`" in mcp_guide
     assert "agent-supplied boolean" in mcp_guide
     assert "not proof of user approval" in mcp_guide
-    assert "**Last reviewed:** 2026-12-09 · **As of:** v2.29.2" in feature_map
+    assert "**Last reviewed:** 2026-12-10 · **As of:** v2.29.3" in feature_map
     assert "current-price coverage gate" in feature_map
     assert "`--doctor` — validate config, keys, model resolution" in feature_map
     assert "Schema-versioned agent decision contract" in feature_map
@@ -649,7 +649,7 @@ def test_visitor_docs_stamp_json_evidence_and_release_scope_are_current():
     )
 
     assert (
-        "**Last reviewed:** 2026-12-09 · **As of:** v2.29.2"
+        "**Last reviewed:** 2026-12-10 · **As of:** v2.29.3"
         in (ROOT / "docs/index.md").read_text()
     )
     assert (
@@ -657,7 +657,7 @@ def test_visitor_docs_stamp_json_evidence_and_release_scope_are_current():
         in (ROOT / "README.md").read_text()
     )
     assert (
-        "**Last reviewed:** 2026-12-09 · **As of:** v2.29.2"
+        "**Last reviewed:** 2026-12-10 · **As of:** v2.29.3"
         in (ROOT / "docs/FEATURE_MAP.md").read_text()
     )
 
@@ -766,11 +766,11 @@ def test_positioning_stays_local_and_decisions_and_reference_stay_public():
     assert "docs/DECISIONS.md" in tracked
     assert "docs/reference/decision.md" in tracked
     assert "docs/product/when-to-use.md" in tracked
-    assert "**Last reviewed:** 2026-12-09 · **As of:** v2.29.2" in when_to_use
+    assert "**Last reviewed:** 2026-12-10 · **As of:** v2.29.3" in when_to_use
     assert "../reference/decision.md" in when_to_use
     assert "../reference/decision.md" in action
     assert "schema_version" in reference
-    assert "**Last reviewed:** 2026-12-09 · **As of:** v2.29.2" in decisions
+    assert "**Last reviewed:** 2026-12-10 · **As of:** v2.29.3" in decisions
     for decision in (
         "Local-first execution",
         "Standard-library runtime",
@@ -789,7 +789,7 @@ def test_positioning_stays_local_and_decisions_and_reference_stay_public():
 def test_project_map_indexes_distribution_assets():
     project_map = (ROOT / "docs/PROJECT_MAP.md").read_text()
 
-    assert "**Last reviewed:** 2026-12-09 · **As of:** v2.29.2" in project_map
+    assert "**Last reviewed:** 2026-12-10 · **As of:** v2.29.3" in project_map
     assert "CI workflows and safe issue forms" in project_map
     assert "llm_preflight/images.py" in project_map
     assert "action.yml" in project_map
@@ -915,7 +915,7 @@ def test_retirements_guide_documents_the_verdict_and_its_upkeep():
     assert "3 retiring or stale" in cli_reference.split("| `--ci` |")[1].split("\n")[0]
     assert "retirement" in cli_reference.split("| `--doctor` |")[1].split("\n")[0]
     assert "retirement" in cli_reference.split("| `--dry-run` |")[1].split("\n")[0]
-    assert "**Last reviewed:** 2026-12-09 · **As of:** v2.29.2" in feature_map
+    assert "**Last reviewed:** 2026-12-10 · **As of:** v2.29.3" in feature_map
     assert "retirement snapshot" in feature_map
     assert "`retirement`" in agent_validation
     validation_text = " ".join(agent_validation.split())

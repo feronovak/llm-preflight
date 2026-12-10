@@ -264,7 +264,8 @@ every reason code and what to do when the gate blocks.
 ## Release documentation checklist
 
 For every release, bump the version in `pyproject.toml`,
-`llm_preflight/__init__.py`, `server.json` and the Codex plugin manifest, with
+`llm_preflight/__init__.py`, `server.json` and the Codex and Claude Code plugin
+manifests, with
 a dated `CHANGELOG.md` heading, and run the package and documentation checks
 before tagging. After PyPI serves the new version, move the published-package
 pins, including `examples/github-actions/preflight.yml` and the expectations in

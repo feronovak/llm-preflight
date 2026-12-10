@@ -21,6 +21,7 @@ REAL_FILES = (
     "pyproject.toml",
     "server.json",
     "plugins/llm-preflight/.codex-plugin/plugin.json",
+    "plugins/llm-preflight/.claude-plugin/plugin.json",
 )
 
 
@@ -593,6 +594,7 @@ def test_path_allowlist_is_pinned():
         "llm_preflight/__init__.py",
         "server.json",
         "plugins/llm-preflight/.codex-plugin/plugin.json",
+        "plugins/llm-preflight/.claude-plugin/plugin.json",
     )
     assert rc.DATA_DOC_PATTERNS == (
         r"docs/data/.*",

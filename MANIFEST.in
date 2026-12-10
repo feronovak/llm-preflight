@@ -19,4 +19,5 @@ exclude server.json
 prune docs
 prune .github
 prune plugins
+prune .claude-plugin
 prune tests

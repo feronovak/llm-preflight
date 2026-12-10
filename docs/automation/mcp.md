@@ -242,6 +242,9 @@ The repository also includes a small Codex plugin at
 `plugins/llm-preflight/`. Its skill teaches the no-spend workflow but
 deliberately does not bundle an MCP command: choosing the workspace remains an
 explicit, project-local setup decision.
+For Claude Code, the same folder is a
+[Claude Code plugin](claude-code-plugin.md) that also runs the no-spend checks
+when a turn ends.
 
 On the standard protocol path, `tools/list` also declares a client-visible
 safety hint for every tool and a JSON output schema for its structured result.

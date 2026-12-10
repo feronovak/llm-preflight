@@ -1,0 +1,71 @@
+# Claude Code plugin
+
+**Last reviewed:** 2026-12-10 · **As of:** v2.29.3
+
+The plugin runs two local checks when a Claude Code turn ends: the
+[change plan](../reference/cli.md) and, when your config declares validation
+fixtures or tools, the contract check. It sends no provider request, writes no
+approval receipt and approves nothing. It also ships the same safe-preflight
+skill as the Codex plugin.
+
+## Install
+
+Requirements:
+
+- the `llm-preflight` command on `PATH` (`pip install llm-preflight` or
+  `uv tool install llm-preflight`)
+- `python3` on `PATH`, which runs the hook script
+- a benchmark config in the project, by default `benchmark.json`
+  (`llm-preflight init benchmark.json` creates one)
+
+```bash
+claude plugin marketplace add feronovak/llm-preflight
+claude plugin install llm-preflight@llm-preflight
+```
+
+The plugin option `config` names the config file, relative to the project
+directory. Without that file the hook prints nothing and gives no verdict.
+
+## What happens when a turn ends
+
+The `Stop` hook runs, in the project directory:
+
+```bash
+llm-preflight benchmark.json --change-plan=HEAD --json --no-env-file
+llm-preflight benchmark.json --contract-check --json --no-env-file
+```
+
+The second command runs only when the change plan reports a signal or is
+incomplete, and recommends the contract check. The scope is the work tree
+against `HEAD`, including staged and untracked files.
+
+| Result | What you see |
+|---|---|
+| No changed file touches a model ID, prompt, schema or tool definition | nothing |
+| A signal, with the contract check passing or not declared | a warning to you with the signals and the recommended no-spend commands |
+| The contract check fails | the turn is blocked once, and Claude reads the failing fixtures |
+| A check cannot run or cannot be read | a warning that starts `llm-preflight hook: inconclusive:` |
+
+A block asks Claude to treat the failure as evidence, keep validators and
+fixtures as strict as they are, fix the integration or report the failure, and
+start no paid run. The hook does not block while Claude is already continuing
+from a stop hook; it warns you instead.
+
+An inconclusive result is never a pass and never blocks: the command is not on
+`PATH`, it exits with an error, it takes longer than 25 seconds, its output is
+not a JSON report, or a changed file cannot be read.
+
+## Repeated results
+
+A session hears about one result once. The hook keeps a digest of each reported
+result for the last 100 sessions in `stop-hook-state.json` in the plugin's data
+directory. If that file cannot be written, the hook reports on every turn.
+
+## Limits
+
+- The checks see uncommitted changes only. A change committed during the turn is
+  not in scope.
+- The signals are static: a model chosen at run time is not detected.
+- A passing contract check tests the validator against your fixtures. It does
+  not execute your application or prove how a live model behaves.
+- The hook is for Claude Code. The Codex plugin has the skill only.

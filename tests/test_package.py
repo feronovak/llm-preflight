@@ -18,6 +18,10 @@ def test_package_version_is_consistent():
         Path("plugins/llm-preflight/.codex-plugin/plugin.json").read_text()
     )
     assert plugin["version"] == __version__
+    claude = json.loads(
+        Path("plugins/llm-preflight/.claude-plugin/plugin.json").read_text()
+    )
+    assert claude["version"] == __version__
 
 
 def test_shipped_image_to_text_examples_reference_a_real_local_fixture():
@@ -439,6 +443,7 @@ def test_source_distribution_manifest_keeps_only_public_release_material():
         "exclude server.json",
         "prune docs",
         "prune plugins",
+        "prune .claude-plugin",
     ):
         assert excluded in manifest
     assert "legacy-pypi-shim" not in manifest

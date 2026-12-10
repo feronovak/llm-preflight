@@ -90,7 +90,7 @@ A release qualifies when every change since the previous `v*` tag is one of:
   `llm_preflight/retirements.py` (`_ANTHROPIC`, `_OPENAI`, `_GEMINI`,
   `_REVIEWED` and the three `*_DEPRECATIONS_URL` constants);
 - the version files, as a patch bump of the previous tag: `pyproject.toml`,
-  `llm_preflight/__init__.py`, `server.json` and the Codex plugin manifest,
+  `llm_preflight/__init__.py`, `server.json` and the Codex and Claude Code plugin manifests,
   all naming the same version, with a dated `CHANGELOG.md` heading for it;
 - the data documentation: `docs/data/`, the measured-model images and guides
   (`observed-model-comparison.md`, `current-snapshots.md`), `visual-assets.md`,

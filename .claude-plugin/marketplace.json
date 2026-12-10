@@ -1,0 +1,14 @@
+{
+  "name": "llm-preflight",
+  "description": "The llm-preflight plugin: safe local LLM integration preflights.",
+  "owner": {
+    "name": "feronovak"
+  },
+  "plugins": [
+    {
+      "name": "llm-preflight",
+      "source": "./plugins/llm-preflight",
+      "description": "No-spend change plan and contract check when a turn ends."
+    }
+  ]
+}

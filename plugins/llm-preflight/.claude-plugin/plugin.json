@@ -1,0 +1,17 @@
+{
+  "name": "llm-preflight",
+  "version": "2.29.3",
+  "description": "No-spend llm-preflight change plan and contract check when a Claude Code turn ends.",
+  "author": {
+    "name": "feronovak"
+  },
+  "hooks": "./hooks/claude-hooks.json",
+  "userConfig": {
+    "config": {
+      "type": "string",
+      "title": "Benchmark config",
+      "description": "llm-preflight config file, relative to the project directory.",
+      "default": "benchmark.json"
+    }
+  }
+}

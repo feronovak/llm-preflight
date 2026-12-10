@@ -186,3 +186,11 @@ version bump. Earlier reports keep `build-rating-3` and their scores.
 **Scope:** This entry covers 2.27.0.
 
 **Consequence:** `docs/guides/canary.md` states the limitation. A canary or standing-approval tool in MCP or the plugin needs its own decision.
+
+## Claude Code plugin hook runs only change-plan and contract-check
+
+**Decision:** The Claude Code plugin's `Stop` hook runs `--change-plan` and `--contract-check` through the installed CLI, and nothing else. It warns on a signal, blocks once on a failing contract check, and reports a check that cannot run as inconclusive without blocking.
+
+**Why:** Both checks are local and need no credential. This is the plugin's own review of that widening: `migrate`, `draft-contract`, `canary` and live runs stay out of it.
+
+**Consequence:** The hook writes no approval receipt and starts no paid run. Its hook file is `hooks/claude-hooks.json`, named by the Claude Code manifest, because Codex loads `hooks/hooks.json` by default and the Codex plugin has no hook.

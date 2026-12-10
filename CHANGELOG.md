@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented here.
 
+## Unreleased
+
+### Added
+
+- A Claude Code plugin. When a turn ends with changes to a model ID, prompt, schema or tool definition, its hook runs `--change-plan` and, when your config declares fixtures or tools, `--contract-check`, then tells you which no-spend checks to run. A failing contract check blocks the turn once so Claude can fix it. The hook sends no provider request and approves nothing. Install it with `claude plugin marketplace add feronovak/llm-preflight` and `claude plugin install llm-preflight@llm-preflight`. See [Claude Code plugin](docs/automation/claude-code-plugin.md).
+
 ## 2.29.3 - 2026-12-09
 
 ### Added

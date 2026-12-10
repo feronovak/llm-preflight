@@ -68,6 +68,7 @@ INIT = "llm_preflight/__init__.py"
 JSON_VERSION_FILES = (
     "server.json",
     "plugins/llm-preflight/.codex-plugin/plugin.json",
+    "plugins/llm-preflight/.claude-plugin/plugin.json",
 )
 VERSION_FILES = (PYPROJECT, INIT, *JSON_VERSION_FILES)
 CHANGELOG = "CHANGELOG.md"

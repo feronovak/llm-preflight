@@ -30,6 +30,9 @@ It does not judge semantic quality or authorize a production rollout.
 5. Do not approve a model, raise a spend limit, or start a paid run without an
    explicit instruction. Unknown pricing is not zero cost.
 
+In Claude Code, the [plugin](claude-code-plugin.md) runs the no-spend change
+plan and contract check when a turn ends.
+
 ## Optional repository instruction block
 
 To add these rules to a repository without replacing its own instructions, opt

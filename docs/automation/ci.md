@@ -1,6 +1,6 @@
 # CI and JSON output
 
-**Last reviewed:** 2026-12-09 · **As of:** v2.29.2
+**Last reviewed:** 2026-12-10 · **As of:** v2.29.3
 
 ## JSON output and exit status
 
@@ -263,8 +263,11 @@ every reason code and what to do when the gate blocks.
 
 ## Release documentation checklist
 
-For every release, update the package version, the README's current
-what's-new section, `examples/github-actions/preflight.yml`, and the matching
-version expectations in `tests/test_package.py` together. Then run the package
-and documentation checks before tagging, so public installation instructions
-and release examples cannot drift from the published artifact.
+For every release, bump the version in `pyproject.toml`,
+`llm_preflight/__init__.py`, `server.json` and the Codex plugin manifest, with
+a dated `CHANGELOG.md` heading, and run the package and documentation checks
+before tagging. After PyPI serves the new version, move the published-package
+pins, including `examples/github-actions/preflight.yml` and the expectations in
+`tests/test_package.py`, in a separate pin PR. The
+[release workflow page](../development/releases.md#where-the-pins-live) lists
+every site.

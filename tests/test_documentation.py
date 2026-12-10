@@ -613,7 +613,7 @@ def test_visitor_docs_stamp_json_evidence_and_release_scope_are_current():
         assert "**Last reviewed:** 2026-12-10 · **As of:** v2.29.3" in page.read_text()
 
     assert (
-        "**Last reviewed:** 2026-12-09 · **As of:** v2.29.2"
+        "**Last reviewed:** 2026-12-10 · **As of:** v2.29.3"
         in (ROOT / "docs/automation/ci.md").read_text()
     )
 
@@ -624,10 +624,10 @@ def test_visitor_docs_stamp_json_evidence_and_release_scope_are_current():
         assert "**Last reviewed:** 2026-12-10 · **As of:** v2.29.3" in page.read_text()
 
     for page in (ROOT / "docs/automation/change-plans.md",):
-        assert "**Last reviewed:** 2026-12-09 · **As of:** v2.29.2" in page.read_text()
+        assert "**Last reviewed:** 2026-12-10 · **As of:** v2.29.3" in page.read_text()
 
     coding_agents = (ROOT / "docs/automation/coding-agents.md").read_text()
-    assert "**Last reviewed:** 2026-12-09 · **As of:** v2.29.2" in coding_agents
+    assert "**Last reviewed:** 2026-12-10 · **As of:** v2.29.3" in coding_agents
     for step in coding_agents.split("## ")[1:]:
         if "Run `--doctor`, `--pricing-check`, and `--dry-run`" in step:
             assert "`retirements` decision" in step
@@ -638,7 +638,7 @@ def test_visitor_docs_stamp_json_evidence_and_release_scope_are_current():
     )
 
     for page in (ROOT / "docs/automation/mcp.md",):
-        assert "**Last reviewed:** 2026-12-09 · **As of:** v2.29.2" in page.read_text()
+        assert "**Last reviewed:** 2026-12-10 · **As of:** v2.29.3" in page.read_text()
 
     for page in (ROOT / "docs/reference/configuration.md",):
         assert "**Last reviewed:** 2026-12-10 · **As of:** v2.29.3" in page.read_text()
@@ -662,7 +662,7 @@ def test_visitor_docs_stamp_json_evidence_and_release_scope_are_current():
     )
 
     safe_demo = (ROOT / "docs/getting-started/safe-demo.md").read_text()
-    assert "**Last reviewed:** 2026-12-09 · **As of:** v2.29.2" in safe_demo
+    assert "**Last reviewed:** 2026-12-10 · **As of:** v2.29.3" in safe_demo
     assert "llm-preflight init live.json --template provider --interactive" in safe_demo
     assert safe_demo.count("**Last reviewed:**") == 1
     ci = (ROOT / "docs/automation/ci.md").read_text()
@@ -677,7 +677,7 @@ def test_visitor_docs_stamp_json_evidence_and_release_scope_are_current():
 def test_marketplace_action_docs_describe_the_current_published_release():
     action_guide = (ROOT / "docs/automation/github-action.md").read_text()
 
-    assert "**Last reviewed:** 2026-12-09 · **As of:** v2.29.2" in action_guide
+    assert "**Last reviewed:** 2026-12-10 · **As of:** v2.29.3" in action_guide
     assert 'package-version: "2.29.3"' in action_guide
     assert "source defaults to `2.29.3`" in action_guide
     assert "An immutable release tag keeps the default of the release before it" in (

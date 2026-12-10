@@ -1,6 +1,6 @@
 # Tests, pricing, and safety
 
-**Last reviewed:** 2026-12-05 · **As of:** v2.29.2
+**Last reviewed:** 2026-12-10 · **As of:** v2.29.3
 
 ## Built-in tests and validation
 
@@ -86,8 +86,10 @@ $0.01 cache reads and $0.50 output per million tokens for prompts up to
 100,000 total input tokens; above that boundary all three rates are five
 times higher. Claude Sonnet 5.5 cache reads use the October 7 rate of $0.10
 per million tokens. Native Anthropic usage now includes cache reads and writes
-in the total input count. Reported writes require an explicit reviewed write
-rate matching the cache lifetime; the bundled snapshot does not assume one.
+in the total input count. Reported writes require a reviewed write
+rate matching the cache lifetime. Among Anthropic rows only
+`claude-mythos-5-1` bundles one (the 5-minute rate); for other Anthropic models
+configure `cache_write_input_cost_per_million`.
 
 Estimates still exclude taxes, cache-storage fees, tool
 fees, and account-specific discounts not reported in usage.

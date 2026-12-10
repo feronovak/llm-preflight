@@ -1,6 +1,6 @@
 # Scheduled canary: catch silent provider changes
 
-**Last reviewed:** 2026-12-09 · **As of:** v2.29.2
+**Last reviewed:** 2026-12-10 · **As of:** v2.29.3
 
 A provider can change what a model returns without changing its name: a field
 disappears from the JSON, a fence appears around it, a label set shifts, the
@@ -71,8 +71,10 @@ usage error or an unreadable file (the job fails without opening an issue).
   Changing the contract, models or tests, or upgrading the pinned package when
   the plan changes, voids the standing approval: record a new one.
 - **Route verdict**: each route's pass/fail verdict is recorded in the
-  fingerprint but not compared. The valid-output rate and the 60% rule already
-  carry it, so one invalid answer in a run does not count as drift.
+  fingerprint but not compared. The per-case valid-output rate carries it: a
+  change of 0.25 or more is drift. With four or fewer successful requests in a
+  case, one changed answer is therefore reported as drift; use at least five
+  repetitions if a single miss should not count.
 
 The report and the issue hold field names and numbers only, never response or
 prompt text, so an issue in a public repository leaks no content. The full

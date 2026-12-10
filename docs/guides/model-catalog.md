@@ -1,6 +1,6 @@
 # Model catalogue: discover, test, and keep models
 
-**Last reviewed:** 2026-12-09 · **As of:** v2.29.2
+**Last reviewed:** 2026-12-10 · **As of:** v2.29.3
 
 Use the catalogue when you want a small, trusted list of models for your own
 work. It is deliberately a local workflow: provider catalogues are broad;
@@ -70,6 +70,11 @@ are created owner-only (mode 0600; new directories 0700).
 ```bash
 llm-preflight catalog refresh benchmarks/watch.json
 ```
+
+`catalog refresh` exits 2 unless the API key of every provider listed in
+`watch.json` is available. Add the keys to `benchmarks/.env.production`, or
+include only the providers you have keys for
+(`llm-preflight catalog init --providers openai,anthropic`).
 
 This makes metadata requests only. It tells you what changed since the last
 refresh; `Added: 0` simply means the provider IDs did not change. It does not

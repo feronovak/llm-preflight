@@ -1,6 +1,6 @@
 # Configuration
 
-**Last reviewed:** 2026-12-05 · **As of:** v2.29.2
+**Last reviewed:** 2026-12-10 · **As of:** v2.29.3
 
 ## Models and providers
 
@@ -184,7 +184,7 @@ llm-preflight benchmark.json --tests exact-routing-check,csv-review
 ```
 
 For long content, use `prompt_file` relative to the config file. It must remain
-inside that directory; `..` paths are rejected. Use `prompt` or `prompt_file`,
+inside that directory; paths that resolve outside it are rejected. Use `prompt` or `prompt_file`,
 not both, and do not commit sensitive fixture data.
 
 For a migration-focused tutorial and runnable JSON, routing, and content-rule
@@ -225,7 +225,7 @@ disagrees with its validator.
 
 Presets translate intent into provider-aware options. Available presets are
 `json`, `no-reasoning`, `low-latency`, and `structured`. Explicit request
-values win over top-level and prompt preset defaults. A config with neither `request` nor `presets` sends temperature 0 and 256 output tokens; with presets and no `request`, presets expand onto an empty request, so temperature is the provider default unless a preset such as `low-latency` sets it. A prompt preset fills only keys left unset, under both `--prompt` and `--tests`. A prompt `provider_options` object replaces that dict; top-level presets then fill only the defaults that object left unset. A built-in test runs the same every time: its own presets expand into its own request, which replaces those keys of the run request, a `provider_options` object as a whole. So `strict-json-extraction` sends temperature 0, 256 output tokens and reasoning off whatever the run request sets. One exception: when the run has a Mistral Large 4 route, a built-in test that sets `provider_options` also keeps the run request's `provider_options.mistral.top_p` (its own preset value wins), because that model refuses temperature 0 without `top_p` 1. Nothing else carries over, and runs without that route are unchanged.
+values win over top-level and prompt preset defaults. A config with neither `request` nor `presets` sends temperature 0 and 256 output tokens; with presets and no `request`, presets expand onto an empty request, so temperature is the provider default unless a preset such as `low-latency` sets it. A prompt preset fills only keys left unset, under both `--prompt` and `--tests`. A prompt `provider_options` object replaces that dict; top-level presets then fill only the defaults that object left unset. A built-in test runs the same every time: its own presets expand into its own request, which replaces those keys of the run request, a `provider_options` object as a whole. So `strict-json-extraction` sends temperature 0 and 256 output tokens, turns reasoning off on OpenRouter and hides returned thoughts on Gemini, whatever the run request sets; it leaves other providers' reasoning settings as they are. One exception: when the run has a Mistral Large 4 route, a built-in test that sets `provider_options` also keeps the run request's `provider_options.mistral.top_p` (its own preset value wins), because that model refuses temperature 0 without `top_p` 1. Nothing else carries over, and runs without that route are unchanged.
 
 All native providers use a safe default output limit of 256 tokens when neither
 `max_output_tokens` nor `max_tokens` is set. Set an explicit limit for tasks
@@ -238,7 +238,7 @@ acceptance boundary aligned with the application that consumes its response.
 
 | Provider family | `structured` preset behavior | Contract guidance |
 |---|---|---|
-| OpenAI / Codex models | Requests `json_object` response format. | Keep raw JSON validation unless the deployed parser deliberately accepts fenced JSON. |
+| OpenAI / Codex models | On Chat Completions, requests `json_object` response format. With `adapter: openai_responses` the request is refused (`response_format` is unsupported there), including in built-in tests that use this preset. | Keep raw JSON validation unless the deployed parser deliberately accepts fenced JSON. |
 | Claude | Uses the prompt and validator; no Anthropic-specific JSON field is forced. | Use `json_schema` plus a clear JSON-only instruction. Set `allow_fenced_json` only when the deployed parser accepts one fenced block. |
 | Gemini | Requests `application/json` MIME output and suppresses returned thoughts. | Keep the schema strict and inspect failed responses for safety or format changes. |
 | Meta (`meta`) | The `json` and `structured` presets set no `response_format`. | Rely on the prompt and validator; see [Meta Muse](../guides/native-providers.md#meta-muse). |

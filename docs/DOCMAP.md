@@ -52,10 +52,10 @@ A `scaffolded` document is a skeleton the tool wrote; it asserts nothing.
 | [`docs/index.md`](index.md) | LLM Preflight documentation | stamped | 2026-12-09 | v2.29.2 |
 | [`docs/operations/troubleshooting.md`](operations/troubleshooting.md) | Troubleshooting | unstamped | — | — |
 | [`docs/product/when-to-use.md`](product/when-to-use.md) | When to use LLM Preflight | stamped | 2026-12-09 | v2.29.2 |
-| [`docs/reference/cli.md`](reference/cli.md) | CLI reference | stamped | 2026-12-09 | v2.29.2 |
-| [`docs/reference/configuration-schema.md`](reference/configuration-schema.md) | Configuration reference | stamped | 2026-12-09 | v2.29.2 |
-| [`docs/reference/configuration.md`](reference/configuration.md) | Configuration | stamped | 2026-12-05 | v2.29.2 |
-| [`docs/reference/decision.md`](reference/decision.md) | Agent decision contract | stamped | 2026-12-09 | v2.29.2 |
-| [`docs/reference/results.md`](reference/results.md) | Result JSON schema | stamped | 2026-12-09 | v2.29.2 |
+| [`docs/reference/cli.md`](reference/cli.md) | CLI reference | stamped | 2026-12-10 | v2.29.3 |
+| [`docs/reference/configuration-schema.md`](reference/configuration-schema.md) | Configuration reference | stamped | 2026-12-10 | v2.29.3 |
+| [`docs/reference/configuration.md`](reference/configuration.md) | Configuration | stamped | 2026-12-10 | v2.29.3 |
+| [`docs/reference/decision.md`](reference/decision.md) | Agent decision contract | stamped | 2026-12-10 | v2.29.3 |
+| [`docs/reference/results.md`](reference/results.md) | Result JSON schema | stamped | 2026-12-10 | v2.29.3 |
 | [`examples/reports/README.md`](../examples/reports/README.md) | Reviewable report gallery | unstamped | — | — |
 | [`plugins/llm-preflight/skills/llm-preflight/SKILL.md`](../plugins/llm-preflight/skills/llm-preflight/SKILL.md) | LLM Preflight | unstamped | — | — |

@@ -458,7 +458,7 @@ def test_docs_match_the_2_10_0_workflow_and_current_workflow_pin():
     assert "starter workflow pins the latest published package, 2.29.3" in ci
     assert (
         "| [`docs/reference/decision.md`](reference/decision.md) | Agent decision contract "
-        "| stamped | 2026-12-09 | v2.29.2 |"
+        "| stamped | 2026-12-10 | v2.29.3 |"
     ) in docmap
 
 
@@ -610,7 +610,7 @@ def test_agent_honesty_docs_distinguish_terminal_decisions_and_pricing_gates():
 
 def test_visitor_docs_stamp_json_evidence_and_release_scope_are_current():
     for page in (ROOT / "docs/reference/decision.md",):
-        assert "**Last reviewed:** 2026-12-09 · **As of:** v2.29.2" in page.read_text()
+        assert "**Last reviewed:** 2026-12-10 · **As of:** v2.29.3" in page.read_text()
 
     assert (
         "**Last reviewed:** 2026-12-09 · **As of:** v2.29.2"
@@ -621,7 +621,7 @@ def test_visitor_docs_stamp_json_evidence_and_release_scope_are_current():
         assert "**Last reviewed:** 2026-12-09 · **As of:** v2.29.2" in page.read_text()
 
     for page in (ROOT / "docs/reference/results.md",):
-        assert "**Last reviewed:** 2026-12-09 · **As of:** v2.29.2" in page.read_text()
+        assert "**Last reviewed:** 2026-12-10 · **As of:** v2.29.3" in page.read_text()
 
     for page in (ROOT / "docs/automation/change-plans.md",):
         assert "**Last reviewed:** 2026-12-09 · **As of:** v2.29.2" in page.read_text()
@@ -633,7 +633,7 @@ def test_visitor_docs_stamp_json_evidence_and_release_scope_are_current():
             assert "`retirements` decision" in step
 
     assert (
-        "**Last reviewed:** 2026-12-09 · **As of:** v2.29.2"
+        "**Last reviewed:** 2026-12-10 · **As of:** v2.29.3"
         in (ROOT / "docs/reference/cli.md").read_text()
     )
 
@@ -641,7 +641,7 @@ def test_visitor_docs_stamp_json_evidence_and_release_scope_are_current():
         assert "**Last reviewed:** 2026-12-09 · **As of:** v2.29.2" in page.read_text()
 
     for page in (ROOT / "docs/reference/configuration.md",):
-        assert "**Last reviewed:** 2026-12-05 · **As of:** v2.29.2" in page.read_text()
+        assert "**Last reviewed:** 2026-12-10 · **As of:** v2.29.3" in page.read_text()
 
     assert (
         "**Last reviewed:** 2026-12-05 · **As of:** v2.29.2"

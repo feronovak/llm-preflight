@@ -1,6 +1,6 @@
 # Draft an output contract from your own Python models
 
-**Last reviewed:** 2026-12-09 · **As of:** v2.29.2
+**Last reviewed:** 2026-12-10 · **As of:** v2.29.3
 
 You have a Pydantic model, dataclass or TypedDict that your application parses
 a model reply into. `draft-contract` reads that code and drafts the output
@@ -59,7 +59,7 @@ llm-preflight draft-contract . --target app/models.py:Ticket
 | `Literal[...]`, `Enum` of strings or integers | `enum` |
 | `Field(ge=, le=)` | `minimum`, `maximum` (`gt`, `lt` on an integer too) |
 | `Field(min_length=, max_length=)` on a list | `minItems`, `maxItems` |
-| `extra="forbid"` | `additionalProperties: false` |
+| `extra="forbid"` | `additionalProperties: false`, only when every field was written |
 | `list[Model]` at a call site | an `array` schema |
 
 The reply parser is read from the function around the call site:

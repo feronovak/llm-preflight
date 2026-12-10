@@ -1,6 +1,6 @@
 # Result JSON schema
 
-**Last reviewed:** 2026-12-09 · **As of:** v2.29.2
+**Last reviewed:** 2026-12-10 · **As of:** v2.29.3
 
 `llm-preflight CONFIG --json` writes one result object to standard output. Saved
 `results/*.json` files use the same schema. The current `schema_version` is
@@ -238,7 +238,8 @@ according to `save_responses`. A failed sample with response text also has a
 
 For a profile run, `profiles[]` contains `name`, `description`, `summary`, and
 per-case `samples`. Each sample has `case_id` and `quality_score`; concurrency-health samples also
-have `concurrency`.
+have `concurrency`. Each profile also has `dataset_version`, and a concurrency
+profile adds `by_concurrency` (one `concurrency` and `summary` per level).
 
 Do not parse terminal tables. Prefer `valid_output_rate` for application
 quality, `success_rate` for transport reliability, and `failure_category` for

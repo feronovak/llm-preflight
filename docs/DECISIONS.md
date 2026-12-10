@@ -1,6 +1,6 @@
 # Product decisions
 
-**Last reviewed:** 2026-12-09 · **As of:** v2.29.2
+**Last reviewed:** 2026-12-10 · **As of:** v2.29.3
 
 This is a short record of durable product boundaries. It explains the choices
 that shape the public contract; implementation details belong with the code.
@@ -131,7 +131,7 @@ version bump. Earlier reports keep `build-rating-3` and their scores.
 
 **Decision:** Offer `draft-contract` as its own subcommand and, over MCP, only the read-only `draft_contract` tool; it is not an `init` flag, a main-command flag, a plugin entry or a GitHub Action input.
 
-**Why:** It follows `migrate`: a report that writes nothing without `--output`, never overwrites without `--replace`, and maps one to one onto a read-only tool. `init` writes a benchmark by default and already has many flag combinations, and the main command has more than 40 flags that are hard to remove later.
+**Why:** It follows `migrate`: a report that writes nothing without `--output`, never overwrites without `--replace`, and maps one to one onto a read-only tool. `init` writes a benchmark by default and already has many flag combinations, and the main command has about 40 flags that are hard to remove later.
 
 **Consequence:** The draft is for a person to review (`review_required` is always true). Source file and line stay in the report, never in the config, so a moved line does not change a contract fingerprint. The tool writes no file, so an agent saves the config itself. The plugin and the Action cannot run it.
 

@@ -1,6 +1,6 @@
 # Configuration reference
 
-**Last reviewed:** 2026-12-09 · **As of:** v2.29.2
+**Last reviewed:** 2026-12-10 · **As of:** v2.29.3
 
 Configurations are JSON. A config requires `models` or `discovery`, and either
 one top-level `prompt` or one or more named `prompts`.
@@ -165,8 +165,8 @@ loading credentials or contacting a provider. Each item has exactly `name`,
 `response`, and `expect`, where `expect` is `pass` or `fail`. A fixture list
 must contain at least one of each expectation, so it can catch an overly weak
 contract as well as an overly strict one. Put fixtures at the top level for a
-top-level prompt, or beside a named custom prompt and select it with
-`--prompt`. A benchmark refuses to start before provider work when any
+top-level prompt, or beside a named custom prompt. `--contract-check` checks
+them all; `--prompt` narrows it to one custom prompt. A benchmark refuses to start before provider work when any
 configured fixture, top-level or in a custom prompt, fails.
 
 `tools` is a local canonical declaration, not an implicit tool-calling request.

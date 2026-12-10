@@ -1,6 +1,6 @@
 # Interactive benchmark mode
 
-**Last reviewed:** 2026-12-09 · **As of:** v2.29.2
+**Last reviewed:** 2026-12-10 · **As of:** v2.29.3
 
 Interactive mode helps you choose models and workload from an existing project
 configuration, review local evidence, and decide what to do next. Version
@@ -119,7 +119,9 @@ when an agent needs structured tool requests instead of CLI commands.
    a saved stop rule. Enter accepts the displayed default. A stray `y` here
    cannot authorize execution.
 
-Use `back` to revisit the previous selection and `q` to cancel at any prompt.
+Use `back` at a selection prompt to revisit the previous one (`back` at the
+action menu edits the choices), and `q` to cancel. At an export path, press
+Enter to go back; `back` would be used as the file name.
 Invalid selections explain the problem and let you try again. Ctrl-C or EOF
 ends with exit 130 and keeps exports you already saved. Plain output has no
 screen-clearing sequences when redirected; with `--json`, prompts, menus and
@@ -141,7 +143,8 @@ contract rather than weaken a validator to make the run pass.
 
 ## Choose the next action
 
-- `p` or Enter: print the selected plan and finish without generation.
+- `p` or Enter: finish without generation. The plan is the one shown above the
+  menu; with `--json` it is also written to stdout as JSON.
 - `s`: save the selected config at an explicit path, then return to this menu.
 - `x`: export the shared plan JSON at an explicit path, then return to this menu. Each `base_url` is masked as in `--dry-run --json`; `s` keeps the route so the saved config still runs.
 - `e` or `back`: edit choices. Valid choices remain available for reuse.

@@ -475,6 +475,99 @@ def _run_action_script(tmp_path, script, *, config=None, transport=False, **vari
     return result, outputs, runner_temp
 
 
+# Files a pull request's head could add to the checkout the Action runs in.
+PLANTED = (
+    "json.py",
+    "pip/__init__.py",
+    "pip/__main__.py",
+    "llm_preflight/__init__.py",
+    "llm_preflight/__main__.py",
+)
+# The job env a caller may set; every entry puts the checkout on the import path.
+CHECKOUT_PYTHONPATH = ".:src"
+needs_safe_path = pytest.mark.skipif(
+    sys.version_info < (3, 11),
+    reason="PREFL-817: PYTHONSAFEPATH needs Python 3.11; the Action runs 3.13",
+)
+
+
+def _plant(workspace):
+    marker = workspace.parent / "planted-ran"
+    for name in PLANTED:
+        path = workspace / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(
+            f"open({str(marker)!r}, 'a').write({name!r} + '\\n')\nraise SystemExit(97)\n"
+        )
+    return marker
+
+
+def _python_env(action, name):
+    """The Python variables a step declares; they override the job's."""
+    return dict(
+        re.findall(
+            r'^        (PYTHON\w+): "(.*)"$', _action_step(action, name), re.MULTILINE
+        )
+    )
+
+
+def test_every_action_step_that_runs_python_keeps_the_checkout_off_the_path():
+    action = (ROOT / "action.yml").read_text()
+    names = [
+        name
+        for name in re.findall(r"^    - name: (.+)$", action, re.MULTILINE)
+        if "run: |\n" in _action_step(action, name)
+        and re.search(
+            r"^\s*[^#]*(\bpython\b|\bllm-preflight (?=[\"$r]))",
+            _action_script(action, name),
+            re.MULTILINE,
+        )
+    ]
+
+    assert "Install LLM Preflight" in names
+    for name in names:
+        assert _python_env(action, name) == {
+            "PYTHONSAFEPATH": "1",
+            "PYTHONPATH": "",
+        }, name
+
+
+@needs_safe_path
+@pytest.mark.parametrize(
+    "name",
+    [
+        "Install LLM Preflight",
+        "Check that the package has retirement-pr",
+        "Run no-spend preflight checks",
+        "Run explicitly authorized paid smoke",
+    ],
+)
+def test_action_steps_never_run_python_from_the_checkout(tmp_path, name):
+    action = (ROOT / "action.yml").read_text()
+    (tmp_path / "bin").mkdir()
+    sleep = tmp_path / "bin/sleep"
+    sleep.write_text("#!/bin/bash\n")
+    sleep.chmod(0o755)
+    (tmp_path / "workspace").mkdir()
+    marker = _plant(tmp_path / "workspace")
+
+    result, _, _ = _run_action_script(
+        tmp_path,
+        _action_script(action, name),
+        **{
+            "PYTHONPATH": CHECKOUT_PYTHONPATH,
+            "PACKAGE_VERSION": "0.0.0",
+            "PIP_NO_INDEX": "1",
+            "ATTEST": "true",
+            "SIGN": "true",
+            **_python_env(action, name),
+        },
+    )
+
+    assert not marker.exists(), marker.read_text()
+    assert result.returncode != 97, result.stderr
+
+
 def test_action_paid_smoke_with_attest_off_writes_no_record(tmp_path):
     action = (ROOT / "action.yml").read_text()
     script = _action_script(action, "Run explicitly authorized paid smoke")

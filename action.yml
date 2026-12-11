@@ -46,6 +46,10 @@ inputs:
 runs:
   using: composite
   steps:
+    # The checkout can be a pull request's head, and these steps hold the
+    # caller's credentials. PYTHONSAFEPATH keeps the working directory off
+    # Python's import path, and an empty PYTHONPATH drops the job's entries,
+    # which may name the checkout. Every step that runs Python sets both.
     - name: Check the mode and its inputs
       shell: bash
       env:
@@ -91,6 +95,8 @@ runs:
     - name: Install LLM Preflight
       shell: bash
       env:
+        PYTHONSAFEPATH: "1"
+        PYTHONPATH: ""
         PACKAGE_VERSION: ${{ inputs.package-version }}
       run: |
         set -euo pipefail
@@ -106,6 +112,9 @@ runs:
     - name: Check that the package has retirement-pr
       if: ${{ inputs.mode == 'retirement-pr' }}
       shell: bash
+      env:
+        PYTHONSAFEPATH: "1"
+        PYTHONPATH: ""
       run: |
         set -euo pipefail
         help="$(llm-preflight retirement-pr --help 2>&1 || true)"
@@ -120,6 +129,8 @@ runs:
       if: ${{ inputs.mode != 'retirement-pr' }}
       shell: bash
       env:
+        PYTHONSAFEPATH: "1"
+        PYTHONPATH: ""
         CONFIG: ${{ inputs.config }}
       run: |
         set -euo pipefail
@@ -139,6 +150,8 @@ runs:
       if: ${{ inputs.mode != 'retirement-pr' && inputs.run-paid == 'true' }}
       shell: bash
       env:
+        PYTHONSAFEPATH: "1"
+        PYTHONPATH: ""
         CONFIG: ${{ inputs.config }}
         ENV_FILE: ${{ inputs.env-file }}
         ATTEST: ${{ inputs.attest }}
@@ -155,7 +168,7 @@ runs:
         llm-preflight "${args[@]}" > "$result_file"
         status=$?
         set -e
-        PYTHONPATH="$GITHUB_ACTION_PATH${PYTHONPATH:+:$PYTHONPATH}" \
+        PYTHONPATH="$GITHUB_ACTION_PATH" \
           python -m llm_preflight report "$result_file" --format markdown \
           >> "$GITHUB_STEP_SUMMARY"
         if [ "$ATTEST" = "true" ]; then
@@ -168,7 +181,7 @@ runs:
           record_dir="$RUNNER_TEMP/llm-preflight-record"
           record="$record_dir/llm-preflight-result.preflight.json"
           mkdir -p "$record_dir"
-          export PYTHONPATH="$GITHUB_ACTION_PATH${PYTHONPATH:+:$PYTHONPATH}"
+          export PYTHONPATH="$GITHUB_ACTION_PATH"
           python -m llm_preflight attest "$result" --config "$CONFIG" --output "$record"
           python -m llm_preflight report "$result" --format svg --record "$record" \
             --output "$record_dir/llm-preflight-card.svg"
@@ -187,6 +200,8 @@ runs:
       if: ${{ inputs.mode == 'retirement-pr' && github.event_name != 'issue_comment' }}
       shell: bash
       env:
+        PYTHONSAFEPATH: "1"
+        PYTHONPATH: ""
         CONFIG: ${{ inputs.config }}
         SOURCE: ${{ inputs.source }}
         GH_TOKEN: ${{ inputs.token }}
@@ -252,6 +267,8 @@ runs:
       if: ${{ inputs.mode == 'retirement-pr' && github.event_name == 'issue_comment' }}
       shell: bash
       env:
+        PYTHONSAFEPATH: "1"
+        PYTHONPATH: ""
         CONFIG: ${{ inputs.config }}
         SOURCE: ${{ inputs.source }}
         ENV_FILE: ${{ inputs.env-file }}

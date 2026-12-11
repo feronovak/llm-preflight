@@ -242,9 +242,16 @@ preflight record → Run workflow, or
 sends the provider credentials to whatever the pull request's configuration
 names, so review its routes first: a changed `base_url` sends the key to
 another host, and a changed `api_key_env` can send any variable of the job,
-such as the token the signing step uses. `llm-preflight benchmark.json
---doctor` checks for free that every route resolves, but it cannot tell
-whether a host is yours: the diff is the review. Records
+such as the token the signing step uses. The run also trusts the code in the
+checkout, which sits in the job that holds those credentials: Action versions
+up to 2.29.3 run Python from the checkout, so a pull request's own `json.py`,
+`pip/` or `llm_preflight/` runs with them and can write a passing record that
+the job then signs. Later versions keep the checkout off Python's import path,
+but any other step you add that runs files from the checkout still runs the
+pull request's code. Review the whole diff, not only the configuration.
+`llm-preflight benchmark.json --doctor` checks for free that every route
+resolves, but it cannot tell whether a host is yours: the diff is the review.
+Records
 from a pull request's own branch never count: anyone who can push a branch
 could otherwise edit the record workflow in one commit, record, and restore
 it in the next.

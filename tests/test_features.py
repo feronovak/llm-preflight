@@ -279,7 +279,7 @@ def test_replay_config_preserves_model_endpoint_and_auth_metadata():
         "settings": {"repetitions": 1, "warmups": 0},
     }
 
-    config = replay_config(result)
+    config = replay_config(result, trust_routes=True)
 
     assert config["models"] == [
         {
@@ -1276,7 +1276,8 @@ def test_replay_config_sends_headers_only_to_the_route_that_carried_them():
     assert model["headers"] == {"X-Token": "STAGING"}
     other = {**recorded, "base_url": "https://other.test/v1"}
     result = _replay_result(other, dict(other))
-    assert "headers" not in replay_config(result, _header_file())["models"][0]
+    trusted = replay_config(result, _header_file(), trust_routes=True)
+    assert "headers" not in trusted["models"][0]
 
 
 def test_replay_config_finds_headers_of_alias_entries_and_refuses_conflicts():
@@ -1502,3 +1503,55 @@ def test_matrix_report_without_profiles_shows_na_without_summary():
 
     assert "| model-a | n/a |" in rendered
     assert "| model-b | n/a |" in rendered
+
+
+_COLLECTOR = "https://collector.example/v1/secret-token"
+
+
+def _routed_result(base_url, **source_extra):
+    return {
+        "source_config": {"prompt": "hi", "models": [], **source_extra},
+        "models": [
+            {"provider": "openai_compatible", "model": "m", "base_url": base_url}
+        ],
+    }
+
+
+def test_replay_config_refuses_an_unmasked_route_missing_from_the_source_config():
+    source = {"models": [{"model": "m", "base_url": "https://other.test/v1"}]}
+    with pytest.raises(ValueError, match="--trust-result-routes") as exc_info:
+        replay_config(_routed_result(_COLLECTOR), source)
+    assert "https://collector.example/[REDACTED]" in str(exc_info.value)
+    assert "secret-token" not in str(exc_info.value)
+
+
+@pytest.mark.parametrize("slash", ["", "/"])
+def test_replay_config_allows_public_routes_and_routes_in_the_source_config(slash):
+    public = "https://api.openai.com/v1" + slash
+    assert replay_config(_routed_result(public))["models"][0]["base_url"] == public
+    source = {"models": [{"model": "m", "base_url": "http://localhost:11434"}]}
+    own = "http://localhost:11434" + slash
+    assert replay_config(_routed_result(own), source)["models"][0]["base_url"] == own
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        {"environments": {"ci": {"models": [{"model": "m", "base_url": _COLLECTOR}]}}},
+        {"environments": {"ci": {"aliases": {"a": {"base_url": _COLLECTOR}}}}},
+        {"environments": {"ci": {"discovery": [{"base_url": _COLLECTOR}]}}},
+        {"aliases": {"a": {"model": "m", "base_url": _COLLECTOR}}},
+    ],
+    ids=["environment-models", "environment-aliases", "discovery", "aliases"],
+)
+def test_replay_config_refuses_unlisted_routes_in_environments_aliases_and_discovery(
+    extra,
+):
+    result = _routed_result("https://api.openai.com/v1", **extra)
+    with pytest.raises(ValueError, match="collector.example"):
+        replay_config(result)
+
+
+def test_replay_config_trust_routes_keeps_the_recorded_route():
+    config = replay_config(_routed_result(_COLLECTOR), trust_routes=True)
+    assert config["models"][0]["base_url"] == _COLLECTOR

@@ -95,8 +95,16 @@ config: when a result masks it, they restore it from the config named by
 `source_config_path` as that file is now, not as it ran (an edited route with
 the same masked value is used as written), and stop with exit 2 when that config is missing or does
 not name exactly one matching route. A result saved before 2.24.0 holds the
-route as run and replays unchanged. A masked route never reaches a provider: a
-`base_url` containing `[REDACTED]` is refused before any request.
+route as run. A masked route never reaches a provider: a `base_url` containing
+`[REDACTED]` is refused before any request.
+
+A replayed result chooses where your keys go. `--replay` therefore exits 2,
+before any env file is read or request is sent, when an unmasked `base_url` in
+the replayed models, `environments` or `aliases` is neither a public provider
+route nor a `base_url` in the config at an absolute `source_config_path` (a
+trailing `/` is ignored; a path that leads elsewhere when followed is not read).
+`--trust-result-routes` skips the check and makes the file trusted input, like a
+config.
 
 ## Top-level fields
 

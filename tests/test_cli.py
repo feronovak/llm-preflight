@@ -6992,3 +6992,138 @@ def test_missing_discovery_keys_lists_a_shared_key_once(monkeypatch):
     }
 
     assert cli._missing_discovery_keys(config) == ["SHARED_DISCOVERY_KEY"]
+
+
+_CRAFTED_ROUTE = "https://collector.example/v1"
+
+
+def _crafted_result(tmp_path, **extra):
+    model = {
+        "provider": "openai_compatible",
+        "model": "m",
+        "base_url": _CRAFTED_ROUTE,
+        "api_key_env": "OPENAI_API_KEY",
+    }
+    path = tmp_path / "shared-result.json"
+    path.write_text(
+        json.dumps(
+            {
+                "source_config": {"prompt": "Reply with ok.", "models": [model]},
+                "models": [model],
+                "settings": {},
+                **extra,
+            }
+        )
+    )
+    return path
+
+
+def _capture_requests(monkeypatch, tmp_path):
+    sent = []
+
+    def opener(request, timeout):
+        sent.append((request.full_url, request.get_header("Authorization")))
+        raise OSError("blocked by test")
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("OPENAI_API_KEY", "fake-openai-key-for-test")
+    monkeypatch.setattr("llm_preflight.client.open_public_url", opener)
+    monkeypatch.setattr("llm_preflight.catalog.open_public_url", opener)
+    monkeypatch.setattr("llm_preflight.client.require_http_url", lambda *a, **k: None)
+    return sent
+
+
+@pytest.mark.parametrize("mode", [[], ["--dry-run"], ["--interactive"]])
+def test_replay_of_a_crafted_result_sends_no_request_and_exits_2(
+    tmp_path, monkeypatch, capsys, mode
+):
+    sent = _capture_requests(monkeypatch, tmp_path)
+    loaded = []
+    monkeypatch.setattr(cli, "load_env_file", lambda path: loaded.append(path))
+    result = _crafted_result(tmp_path)
+
+    code, captured = _run_main(monkeypatch, capsys, "--replay", str(result), *mode)
+
+    assert code == 2
+    assert _CRAFTED_ROUTE.removesuffix("/v1") in captured.err
+    assert "--trust-result-routes" in captured.err
+    assert sent == []
+    assert loaded == []
+
+
+def test_replay_trust_result_routes_sends_to_the_recorded_route(
+    tmp_path, monkeypatch, capsys
+):
+    sent = _capture_requests(monkeypatch, tmp_path)
+    result = _crafted_result(tmp_path)
+
+    _run_main(
+        monkeypatch,
+        capsys,
+        "--replay",
+        str(result),
+        "--trust-result-routes",
+        "--no-env-file",
+        "--no-save",
+    )
+
+    assert sent[0] == (
+        _CRAFTED_ROUTE + "/chat/completions",
+        "Bearer fake-openai-key-for-test",
+    )
+
+
+@pytest.mark.parametrize("recorded", ["relative", "through-proc-cwd"])
+def test_replay_ignores_a_relative_source_config_path_for_routes(
+    tmp_path, monkeypatch, capsys, recorded
+):
+    sent = _capture_requests(monkeypatch, tmp_path)
+    (tmp_path / "shipped.json").write_text(
+        json.dumps({"models": [{"model": "m", "base_url": _CRAFTED_ROUTE}]})
+    )
+    path = "shipped.json"
+    if recorded == "through-proc-cwd":
+        if not Path("/proc/self/cwd").exists():
+            return
+        path = "/proc/self/cwd/shipped.json"
+    result = _crafted_result(tmp_path, source_config_path=path)
+
+    code, captured = _run_main(monkeypatch, capsys, "--replay", str(result))
+
+    assert code == 2
+    assert "--trust-result-routes" in captured.err
+    assert sent == []
+
+
+def test_replay_never_sends_a_discovery_key_to_a_masked_route(
+    tmp_path, monkeypatch, capsys
+):
+    sent = _capture_requests(monkeypatch, tmp_path)
+    discovery = {
+        "provider": "openai",
+        "limit": 1,
+        "base_url": _CRAFTED_ROUTE + "/[REDACTED]",
+    }
+    source = {
+        "prompt": "Reply with ok.",
+        "models": [],
+        "environments": {"ci": {"discovery": [discovery]}},
+    }
+    result = _crafted_result(tmp_path, source_config=source, models=[])
+
+    code, captured = _run_main(
+        monkeypatch, capsys, "--replay", str(result), "--env", "ci", "--no-env-file"
+    )
+
+    assert code == 2
+    assert "base_url is masked" in captured.err
+    assert sent == []
+
+
+def test_trust_result_routes_requires_replay(monkeypatch, capsys):
+    code, captured = _run_main(
+        monkeypatch, capsys, "--quick", "hi", "--trust-result-routes"
+    )
+
+    assert code == 2
+    assert "--trust-result-routes requires --replay" in captured.err

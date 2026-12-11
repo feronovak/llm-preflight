@@ -8,6 +8,10 @@ All notable changes to this project are documented here.
 
 - A Claude Code plugin. When a turn ends with changes to a model ID, prompt, schema or tool definition, its hook runs `--change-plan` and, when your config declares fixtures or tools, `--contract-check`, then tells you which no-spend checks to run. A failing contract check blocks the turn once so Claude can fix it. The hook sends no provider request and approves nothing. Install it with `claude plugin marketplace add feronovak/llm-preflight` and `claude plugin install llm-preflight@llm-preflight`. See [Claude Code plugin](docs/automation/claude-code-plugin.md).
 
+### Fixed
+
+- `--replay` no longer sends your provider key to any host a result file names. Breaking: a replay whose result names an unmasked `base_url` that is neither a public provider route nor a `base_url` in the config at an absolute `source_config_path` now exits 2 before any env file is read or request is sent; before, it ran against that route. This affects results saved before 2.24.0 with a custom route, and results with a host-only custom route such as `http://localhost:11434`, when their config is gone, moved or no longer names the route, or when its recorded path now leads through a symbolic link. If you trust the file, pass `--trust-result-routes` to replay it as before. A masked route in an environment's `discovery` is now refused like a masked model route, also with the flag. See [results](docs/reference/results.md) and the [CLI reference](docs/reference/cli.md).
+
 ## 2.29.3 - 2026-12-09
 
 ### Added

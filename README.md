@@ -143,6 +143,10 @@ For benchmark runs, read the decision before acting:
 - A [Claude Code plugin](https://github.com/feronovak/llm-preflight/blob/main/docs/automation/claude-code-plugin.md)
   runs the no-spend change plan and contract check when a turn ends; see
   [install](#claude-code-plugin).
+- `--replay` sends your key only to a public provider route or one your config
+  names; `--trust-result-routes` restores the old behaviour for a result file you
+  trust. See
+  [results](https://github.com/feronovak/llm-preflight/blob/main/docs/reference/results.md).
 - Native `muse-ember-1.1` has a bundled list-rate price: 0.07 input, 0.002 cache
   read and 0.35 output USD per million tokens. The model has not been tested
   live. See

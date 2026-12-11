@@ -332,6 +332,21 @@ def test_gemini_output_limit_equal_to_the_planned_one_still_passes():
     assert body["generationConfig"]["maxOutputTokens"] == 256
 
 
+@pytest.mark.parametrize("section", ["generationConfig", "generation_config"])
+@pytest.mark.parametrize("field", ["maxOutputTokens", "max_output_tokens"])
+def test_gemini_refuses_every_spelling_of_a_different_output_limit(section, field):
+    model = {"provider": "gemini", "model": "gemini-2.5-flash"}
+    options = {
+        "max_output_tokens": 256,
+        "provider_options": {"gemini": {section: {field: 32000}}},
+    }
+    match = r"set request.max_output_tokens"
+    with pytest.raises(ValueError, match=match):
+        create_client(model, 10).body("hi", options)
+    with pytest.raises(ValueError, match=match):
+        estimate_budget({"prompt": "hi", "request": options, "models": [model]})
+
+
 @pytest.mark.parametrize("model", ["glm-5.3-flash", "glm-5.3-flashx"])
 def test_glm_flash_reasoning_cannot_be_disabled(model):
     with pytest.raises(ValueError, match="reasoning"):

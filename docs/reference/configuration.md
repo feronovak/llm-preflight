@@ -68,7 +68,9 @@ Set the output limit with `request.max_output_tokens` only; a model's
 `max_tokens_parameter` chooses the field name it is sent as. `max_tokens`,
 `max_completion_tokens` and `max_output_tokens` in `provider_options` are
 refused on every route before any request, because the cost estimate would not
-count them.
+count them. On `gemini`, `maxOutputTokens` or `max_output_tokens` under
+`generationConfig` or `generation_config` is refused unless it equals
+`request.max_output_tokens`.
 
 For normal benchmarks, enter only the provider and model ID you intend to use.
 Do not copy catalogue internals such as `catalog_type`, `catalog_confidence`,

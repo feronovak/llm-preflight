@@ -49,7 +49,8 @@ error wording.
 The cost ceiling counts output at `request.max_output_tokens`, and
 `request.provider_options` cannot raise it: `max_tokens`,
 `max_completion_tokens` and `max_output_tokens` there are refused on every route
-before any request.
+before any request. A Gemini `generationConfig` or `generation_config` output
+limit is refused when it differs.
 
 A catalogue probe is different from a benchmark: it sends one minimal request
 only after explicit confirmation, to establish whether a selected text candidate

@@ -262,6 +262,25 @@ def _merged_section(model: dict[str, Any]) -> str:
     return str(model.get("provider", "openai_compatible"))
 
 
+def _validate_gemini_output_limit(options: dict[str, Any]) -> None:
+    """Refuse a generation config limit that differs from the planned one."""
+    limit = options.get(
+        "max_output_tokens", options.get("max_tokens", DEFAULT_MAX_OUTPUT_TOKENS)
+    )
+    provider_options = _provider_options(options, "gemini")
+    # Google's JSON mapping reads the proto field names too.
+    for section in ("generationConfig", "generation_config"):
+        config = provider_options.get(section)
+        if not isinstance(config, dict):
+            continue
+        for field in ("maxOutputTokens", "max_output_tokens"):
+            if config.get(field, limit) != limit:
+                raise ValueError(
+                    "set request.max_output_tokens instead of overriding "
+                    f"{section}.{field}; it must match the planned budget"
+                )
+
+
 def validate_native_request_options(
     model: dict[str, Any], options: dict[str, Any]
 ) -> None:
@@ -291,6 +310,8 @@ def validate_native_request_options(
                 + "; use the configured prompt and request.max_output_tokens"
             )
     _reject_output_limit_override(_provider_options(options, _merged_section(model)))
+    if _merged_section(model) == "gemini":
+        _validate_gemini_output_limit(options)
     if (
         provider == "anthropic"
         and _provider_options(options, provider).get("speed", "standard") != "standard"
@@ -1394,15 +1415,11 @@ class GeminiClient(ProviderClient):
             "max_output_tokens", options.get("max_tokens", DEFAULT_MAX_OUTPUT_TOKENS)
         )
         generation["maxOutputTokens"] = limit
+        _validate_gemini_output_limit(options)
         if options.get("system_prompt"):
             body["systemInstruction"] = {"parts": [{"text": options["system_prompt"]}]}
         provider_options = _provider_options(options, "gemini")
         provider_generation = provider_options.pop("generationConfig", {})
-        if provider_generation.get("maxOutputTokens", limit) != limit:
-            raise ValueError(
-                "set request.max_output_tokens instead of overriding "
-                "generationConfig.maxOutputTokens; it must match the planned budget"
-            )
         generation.update(provider_generation)
         if self.model["model"] in GEMINI_4_MODELS:
             for parameter in ("temperature", "topP", "topK"):

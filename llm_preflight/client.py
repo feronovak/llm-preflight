@@ -578,6 +578,19 @@ def _retry_delay(config: dict[str, Any], retry_index: int) -> float:
     return delay + random.uniform(0, jitter) if jitter else delay  # nosec B311
 
 
+_PRINTABLE_REASON = re.compile(r"[A-Za-z0-9_]{1,40}")
+
+
+class _StoppedEarly(ValueError):
+    """The provider reported that the reply is not a complete text response."""
+
+    def __init__(self, field: str, reason: str):
+        shown = reason if _PRINTABLE_REASON.fullmatch(reason) else "unrecognized"
+        super().__init__(
+            f"provider stopped before a complete text response ({field} {shown})"
+        )
+
+
 class ProviderClient(ABC):
     """Provider adapter contract.
 
@@ -615,6 +628,32 @@ class ProviderClient(ABC):
         """The parts of `completion_evidence` this event carries."""
         return {"terminal"} if self.terminal_event(event) else set()
 
+    # The stream field naming why a reply ended, and the values that mean it is
+    # complete. None leaves the reason unchecked.
+    stop_reason_field = "stop_reason"
+    complete_stop_reasons: frozenset[str] | None = None
+    requires_stop_reason = False
+    # The value for a reply cut at the output limit.
+    length_stop_reason: str | None = None
+
+    def accept_length_stop(self) -> None:
+        """Count a length-limit stop as complete, for a capability probe."""
+        if self.complete_stop_reasons is not None and self.length_stop_reason:
+            self.complete_stop_reasons |= {self.length_stop_reason}
+
+    def stop_reasons(self, event: dict[str, Any]) -> set[str]:
+        """The reasons this event gives for the reply ending."""
+        return set()
+
+    def _check_stop_reasons(self, reasons: set[str]) -> None:
+        if self.complete_stop_reasons is None:
+            return
+        rejected = sorted(reasons - self.complete_stop_reasons)
+        if rejected:
+            raise _StoppedEarly(self.stop_reason_field, rejected[0])
+        if self.requires_stop_reason and not reasons:
+            raise _StoppedEarly(self.stop_reason_field, "missing")
+
     def event_model(self, event: dict[str, Any]) -> Any:
         """The model an event says answered; OpenAI-compatible chunks name it."""
         return event.get("model")
@@ -623,6 +662,23 @@ class ProviderClient(ABC):
         self, usage: dict[str, Any], request_options: dict[str, Any]
     ) -> dict[str, str]:
         return {}
+
+    def _usage_fields(
+        self, usage: dict[str, Any], request_options: dict[str, Any]
+    ) -> dict[str, Any]:
+        """The billed token counts of one response, as a sample records them."""
+        return {
+            "input_tokens": usage.get("input_tokens"),
+            "cached_input_tokens": usage.get("cached_input_tokens"),
+            **(
+                {"cache_write_input_tokens": usage["cache_write_input_tokens"]}
+                if "cache_write_input_tokens" in usage
+                else {}
+            ),
+            **({"cache_write_1h": True} if usage.get("cache_write_1h") else {}),
+            **self._geo_fields(usage, request_options),
+            "output_tokens": usage.get("output_tokens"),
+        }
 
     def run(self, prompt: str, request_options: dict[str, Any]) -> dict[str, Any]:
         started = time.perf_counter()
@@ -648,6 +704,7 @@ class ProviderClient(ABC):
             usage: dict[str, Any] = {}
             models: list[Any] = []
             evidence: set[str] = set()
+            stop_reasons: set[str] = set()
             try:
                 endpoint = self.endpoint()
                 require_http_url(endpoint)
@@ -680,6 +737,7 @@ class ProviderClient(ABC):
                             raise TypeError("provider stream event must be an object")
                         text, event_usage = self.parse_event(event)
                         evidence |= self.event_evidence(event)
+                        stop_reasons |= self.stop_reasons(event)
                         models.append(self.event_model(event))
                         usage.update(
                             {
@@ -701,6 +759,20 @@ class ProviderClient(ABC):
                         raise ValueError(
                             "provider stream ended before a complete response"
                         )
+                    self._check_stop_reasons(stop_reasons)
+            except _StoppedEarly as exc:
+                # The reply was billed, so the sample keeps its usage. The
+                # category is fixed: the provider's value must not pick one.
+                return {
+                    **self._failure(
+                        started,
+                        str(exc),
+                        attempts=attempt,
+                        retry_reasons=retry_reasons,
+                        failure_category="provider_error",
+                    ),
+                    **self._usage_fields(usage, request_options),
+                }
             except urllib.error.HTTPError as exc:
                 detail = exc.read(2000).decode("utf-8", errors="replace")
                 last_error = f"HTTP {exc.code}: {detail}"
@@ -740,16 +812,7 @@ class ProviderClient(ABC):
                     if first_token_at
                     else None,
                     "output_tokens_per_second": throughput,
-                    "input_tokens": usage.get("input_tokens"),
-                    "cached_input_tokens": usage.get("cached_input_tokens"),
-                    **(
-                        {"cache_write_input_tokens": usage["cache_write_input_tokens"]}
-                        if "cache_write_input_tokens" in usage
-                        else {}
-                    ),
-                    **({"cache_write_1h": True} if usage.get("cache_write_1h") else {}),
-                    **self._geo_fields(usage, request_options),
-                    "output_tokens": output_tokens,
+                    **self._usage_fields(usage, request_options),
                     "response_chars": sum(map(len, content)),
                     "response": "".join(content),
                     "observed_model": observed_model(models),
@@ -812,6 +875,18 @@ class ProviderClient(ABC):
 
 
 class OpenAICompatibleClient(ProviderClient):
+    stop_reason_field = "finish_reason"
+    complete_stop_reasons = frozenset({"stop"})
+    length_stop_reason = "length"
+
+    def stop_reasons(self, event: dict[str, Any]) -> set[str]:
+        return {
+            str(choice["finish_reason"])
+            for choice in event.get("choices") or []
+            if isinstance(choice, dict)
+            and choice.get("finish_reason") not in (None, "")
+        }
+
     def endpoint(self) -> str:
         return self.model["base_url"].rstrip("/") + "/chat/completions"
 
@@ -1273,15 +1348,25 @@ class AnthropicClient(ProviderClient):
     requires_complete_stream = True
     # `message_delta` carries the final output count, `message_stop` ends the stream.
     completion_evidence = frozenset({"message_delta", "message_stop"})
+    complete_stop_reasons = frozenset({"end_turn", "stop_sequence"})
+    requires_stop_reason = True
 
     def __init__(self, model: dict[str, Any], timeout: float):
         super().__init__(model, timeout)
-        self.requires_end_turn = model["model"] in {
+        # A probe of these models never counted a cut reply as complete.
+        if model["model"] not in {
             "claude-fable-5-1",
             "claude-fable-5-2",
             "claude-mythos-5-1",
             "claude-mythos-5-2",
-        }
+        }:
+            self.length_stop_reason = "max_tokens"
+
+    def stop_reasons(self, event: dict[str, Any]) -> set[str]:
+        if event.get("type") != "message_delta":
+            return set()
+        reason = (event.get("delta") or {}).get("stop_reason")
+        return set() if reason is None else {str(reason)}
 
     def event_evidence(self, event: dict[str, Any]) -> set[str]:
         return {str(event.get("type"))} & self.completion_evidence
@@ -1337,10 +1422,6 @@ class AnthropicClient(ProviderClient):
             and (event.get("delta") or {}).get("stop_reason") == "tool_use"
         ):
             raise ValueError(TOOL_CALL_ERROR)
-        if self.requires_end_turn and event.get("type") == "message_delta":
-            reason = (event.get("delta") or {}).get("stop_reason")
-            if reason not in {None, "end_turn", "stop_sequence"}:
-                raise ValueError("Anthropic did not finish a complete text response")
         usage = event.get("usage") or (event.get("message") or {}).get("usage") or {}
         # Anthropic's input count excludes both cache reads and writes; our
         # normalized count includes them for partition costing and price bands.
@@ -1397,6 +1478,16 @@ def _gemini_has_tool_call(candidates: Any) -> bool:
 
 class GeminiClient(ProviderClient):
     requires_complete_stream = True
+    stop_reason_field = "finishReason"
+    complete_stop_reasons = frozenset({"STOP"})
+    length_stop_reason = "MAX_TOKENS"
+
+    def stop_reasons(self, event: dict[str, Any]) -> set[str]:
+        return {
+            str(candidate["finishReason"])
+            for candidate in event.get("candidates") or []
+            if isinstance(candidate, dict) and candidate.get("finishReason") is not None
+        }
 
     def terminal_event(self, event: dict[str, Any]) -> bool:
         candidates = event.get("candidates") or []

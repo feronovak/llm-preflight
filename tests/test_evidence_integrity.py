@@ -374,7 +374,10 @@ def test_usage_evidence_survives_protocol_and_automation(
             event = {"type": "content_block_delta", "delta": {"text": "billing"}}
             if reported:
                 event["usage"] = {"input_tokens": 100, "output_tokens": 20}
-            ending = [{"type": "message_delta"}, {"type": "message_stop"}]
+            ending = [
+                {"type": "message_delta", "delta": {"stop_reason": "end_turn"}},
+                {"type": "message_stop"},
+            ]
         else:
             candidate = {
                 "content": {"parts": [{"text": "billing"}]},

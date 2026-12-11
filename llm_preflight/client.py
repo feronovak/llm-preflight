@@ -262,24 +262,56 @@ def _merged_section(model: dict[str, Any]) -> str:
     return str(model.get("provider", "openai_compatible"))
 
 
-def _validate_gemini_output_limit(options: dict[str, Any]) -> None:
-    """Refuse a generation config limit that differs from the planned one."""
+def _reject_completion_count(
+    model: dict[str, Any], provider_options: dict[str, Any]
+) -> None:
+    """Refuse extra completions: only one is priced and checked."""
+    # meta and moonshot refuse n themselves, with their own messages.
+    own_n_check = model.get("provider") in {"meta", "moonshot"}
+    for key in ("best_of",) if own_n_check else ("n", "best_of"):
+        if not _is_number(provider_options.get(key, 1), 1):
+            raise ValueError(
+                f"provider_options {key} must be 1; llm-preflight prices and "
+                "checks one completion per request"
+            )
+
+
+# Google's JSON mapping reads the proto field names too.
+_GEMINI_SNAKE_CASE_FIELDS = {
+    "candidate_count": "use candidateCount",
+    "max_output_tokens": "set request.max_output_tokens",
+}
+
+
+def _validate_gemini_generation_config(options: dict[str, Any]) -> None:
+    """Refuse generation settings the cost estimate would not see."""
     limit = options.get(
         "max_output_tokens", options.get("max_tokens", DEFAULT_MAX_OUTPUT_TOKENS)
     )
     provider_options = _provider_options(options, "gemini")
-    # Google's JSON mapping reads the proto field names too.
-    for section in ("generationConfig", "generation_config"):
-        config = provider_options.get(section, {})
-        # The body merge also takes a list of pairs, which no key check reads.
-        if not isinstance(config, dict):
-            raise ValueError(f"provider_options {section} must be an object")  # noqa: TRY004 - callers catch ValueError
-        for field in ("maxOutputTokens", "max_output_tokens"):
-            if config.get(field, limit) != limit:
-                raise ValueError(
-                    "set request.max_output_tokens instead of overriding "
-                    f"{section}.{field}; it must match the planned budget"
-                )
+    if "generation_config" in provider_options:
+        raise ValueError(
+            "provider_options generation_config is not accepted; use generationConfig"
+        )
+    config = provider_options.get("generationConfig", {})
+    # The body merge also takes a list of pairs, which no key check reads.
+    if not isinstance(config, dict):
+        raise ValueError("provider_options generationConfig must be an object")  # noqa: TRY004 - callers catch ValueError
+    for field, advice in _GEMINI_SNAKE_CASE_FIELDS.items():
+        if field in config:
+            raise ValueError(
+                f"provider_options generationConfig.{field} is not accepted; {advice}"
+            )
+    if config.get("maxOutputTokens", limit) != limit:
+        raise ValueError(
+            "set request.max_output_tokens instead of overriding "
+            "generationConfig.maxOutputTokens; it must match the planned budget"
+        )
+    if not _is_number(config.get("candidateCount", 1), 1):
+        raise ValueError(
+            "provider_options generationConfig.candidateCount must be 1; "
+            "llm-preflight prices and checks one completion per request"
+        )
 
 
 def validate_native_request_options(
@@ -310,9 +342,11 @@ def validate_native_request_options(
                 + ", ".join(sorted(unsupported))
                 + "; use the configured prompt and request.max_output_tokens"
             )
-    _reject_output_limit_override(_provider_options(options, _merged_section(model)))
+    sent_options = _provider_options(options, _merged_section(model))
+    _reject_output_limit_override(sent_options)
+    _reject_completion_count(model, sent_options)
     if _merged_section(model) == "gemini":
-        _validate_gemini_output_limit(options)
+        _validate_gemini_generation_config(options)
     if (
         provider == "anthropic"
         and _provider_options(options, provider).get("speed", "standard") != "standard"
@@ -1525,7 +1559,7 @@ class GeminiClient(ProviderClient):
             "max_output_tokens", options.get("max_tokens", DEFAULT_MAX_OUTPUT_TOKENS)
         )
         generation["maxOutputTokens"] = limit
-        _validate_gemini_output_limit(options)
+        validate_native_request_options(self.model, options)
         if options.get("system_prompt"):
             body["systemInstruction"] = {"parts": [{"text": options["system_prompt"]}]}
         provider_options = _provider_options(options, "gemini")

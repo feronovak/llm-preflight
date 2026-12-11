@@ -106,8 +106,9 @@ other fields. It accepts a raw JSON array with two items, at most 240 characters
 `no_markdown` rejects fenced blocks, headings, and list formatting. `max_chars`
 counts the response exactly as received, including whitespace. `allowed_values`
 matches a whole response without regard to case or surrounding whitespace.
-Every validation rejects an empty or whitespace-only response, so a refused,
-truncated or tool-only reply never passes a text contract.
+A reply the provider reports as refused, truncated or a tool call is a failed
+request before validation (see [results](../reference/results.md)). Every
+validation also rejects an empty or whitespace-only response.
 
 ## A production JSON contract
 

@@ -226,7 +226,8 @@ def test_replay_legacy_unmasked_result_is_unchanged():
         "source_config": {"prompt": "hi", "models": []},
         "models": [{"provider": "mock", "model": "local", "base_url": raw}],
     }
-    assert features.replay_config(legacy)["models"][0]["base_url"] == raw
+    config = features.replay_config(legacy, trust_routes=True)
+    assert config["models"][0]["base_url"] == raw
 
 
 def test_cli_replay_sends_the_raw_route_from_the_recorded_source_config(

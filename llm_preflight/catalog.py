@@ -480,6 +480,8 @@ def discover_models(source: dict[str, Any]) -> list[dict[str, Any]]:
         raise ValueError(f"catalog discovery is unsupported for provider {provider!r}")
     if "limit" not in source or int(source["limit"]) < 1:
         raise ValueError("every discovery source requires a positive 'limit'")
+    if "[REDACTED]" in str(source.get("base_url")):
+        raise ValueError("base_url is masked; copy the route from your config")
     models = DISCOVERERS[provider](source)
     include = source.get("include")
     exclude = source.get("exclude")

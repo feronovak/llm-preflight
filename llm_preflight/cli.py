@@ -72,7 +72,9 @@ from .features import (
     doctor_report,
     estimate_budget,
     filter_changed_models,
+    is_network_path,
     load_json,
+    load_replay_source,
     load_saved_result,
     load_source_config,
     matrix_report,
@@ -3736,6 +3738,12 @@ def main() -> None:
         help="re-run the saved source config and load its adjacent environment file",
     )
     parser.add_argument(
+        "--trust-result-routes",
+        action="store_true",
+        help="with --replay, send keys to any route the result names; "
+        "treat the file as trusted input, like a config",
+    )
+    parser.add_argument(
         "--changed-since",
         type=Path,
         help="run only models not present in a catalog JSON",
@@ -3846,6 +3854,8 @@ def main() -> None:
     try:
         if args.all and not args.audit_source:
             parser.error("--all requires --audit-source")
+        if args.trust_result_routes and not args.replay:
+            parser.error("--trust-result-routes requires --replay")
         if args.init is not None:
             if args.audit_source:
                 parser.error("--init cannot be combined with --audit-source")
@@ -3927,25 +3937,36 @@ def main() -> None:
         elif args.replay:
             replay_result = load_saved_result(args.replay, "--replay", replay=True)
             source_config_path = replay_result.get("source_config_path")
+            load_source = (
+                load_source_config if args.trust_result_routes else load_replay_source
+            )
             try:
                 validate_config_shape(replay_result.get("source_config", {}))
+                source = load_source(source_config_path)
                 config = replay_config(
-                    replay_result, load_source_config(source_config_path)
+                    replay_result,
+                    source,
+                    trust_routes=args.trust_result_routes,
                 )
             except ValueError as exc:
                 parser.error(str(exc))
             if config.get("request", {}).get("input_images"):
-                if not source_config_path:
+                if not source_config_path or (
+                    not args.trust_result_routes and is_network_path(source_config_path)
+                ):
                     parser.error(
                         "--replay with input_images requires the recorded source config path"
                     )
                 config["_config_dir"] = str(Path(source_config_path).parent.resolve())
-            replay_env_path = (
-                Path(source_config_path) if source_config_path else args.replay
-            )
+            # An env file can redirect traffic, so a result alone never picks one.
+            replay_env_path = None
+            if source is not None:
+                replay_env_path = Path(str(source_config_path))
+            elif args.trust_result_routes or args.env_file:
+                replay_env_path = Path(source_config_path or args.replay)
             if args.interactive:
                 deferred_env_path = replay_env_path
-            else:
+            elif replay_env_path is not None:
                 environment = _load_config_env_file(replay_env_path, args, config)
         else:
             if args.config is None:

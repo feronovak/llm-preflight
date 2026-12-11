@@ -29,6 +29,23 @@ mitigation. Do not include active API keys.
 - Treat benchmark JSON as trusted input. It controls outbound HTTP(S)
   destinations, custom headers, prompts, and provider-specific request fields.
   Do not run configurations from untrusted sources without reviewing them.
+- A replayed result chooses where your provider keys go: `--replay` runs the
+  routes and `api_key_env` names the file records. It exits 2, before any env
+  file is read or request is sent, when a `base_url` in the replayed models,
+  `environments` or `aliases` is neither a public provider route nor a
+  `base_url` in the config at an absolute `source_config_path` (a trailing `/`
+  is ignored). A relative path, one that leads elsewhere when followed (such as
+  a symbolic link) or a Windows network path is not read without the flag. A
+  masked route is never sent to. The check covers routes only: it does not limit
+  which `api_key_env` goes to an allowed route. An env file can redirect traffic
+  (a proxy or certificate variable), so without the flag `--replay` loads one
+  only from beside the config at a `source_config_path` that passes the same
+  rule, or from `--env-file`, never from the result's own directory; that
+  config's `env_file` names it, not the result's. A
+  `source_config_path` that points at a file the sender also gave you vouches
+  for its routes and env file. `--trust-result-routes` turns these checks off
+  and makes the result file trusted input, like a config. Review a result from
+  someone else before replaying it.
 - Custom provider URLs must use HTTP or HTTPS, include a host, and may not
   embed credentials.
 - `--audit-source` and `--change-plan` treat the inspected repository's Git

@@ -633,6 +633,13 @@ class ProviderClient(ABC):
     stop_reason_field = "stop_reason"
     complete_stop_reasons: frozenset[str] | None = None
     requires_stop_reason = False
+    # The value for a reply cut at the output limit.
+    length_stop_reason: str | None = None
+
+    def accept_length_stop(self) -> None:
+        """Count a length-limit stop as complete, for a capability probe."""
+        if self.complete_stop_reasons is not None and self.length_stop_reason:
+            self.complete_stop_reasons |= {self.length_stop_reason}
 
     def stop_reasons(self, event: dict[str, Any]) -> set[str]:
         """The reasons this event gives for the reply ending."""
@@ -870,12 +877,14 @@ class ProviderClient(ABC):
 class OpenAICompatibleClient(ProviderClient):
     stop_reason_field = "finish_reason"
     complete_stop_reasons = frozenset({"stop"})
+    length_stop_reason = "length"
 
     def stop_reasons(self, event: dict[str, Any]) -> set[str]:
         return {
             str(choice["finish_reason"])
             for choice in event.get("choices") or []
-            if isinstance(choice, dict) and choice.get("finish_reason") is not None
+            if isinstance(choice, dict)
+            and choice.get("finish_reason") not in (None, "")
         }
 
     def endpoint(self) -> str:
@@ -1342,6 +1351,17 @@ class AnthropicClient(ProviderClient):
     complete_stop_reasons = frozenset({"end_turn", "stop_sequence"})
     requires_stop_reason = True
 
+    def __init__(self, model: dict[str, Any], timeout: float):
+        super().__init__(model, timeout)
+        # A probe of these models never counted a cut reply as complete.
+        if model["model"] not in {
+            "claude-fable-5-1",
+            "claude-fable-5-2",
+            "claude-mythos-5-1",
+            "claude-mythos-5-2",
+        }:
+            self.length_stop_reason = "max_tokens"
+
     def stop_reasons(self, event: dict[str, Any]) -> set[str]:
         if event.get("type") != "message_delta":
             return set()
@@ -1460,6 +1480,7 @@ class GeminiClient(ProviderClient):
     requires_complete_stream = True
     stop_reason_field = "finishReason"
     complete_stop_reasons = frozenset({"STOP"})
+    length_stop_reason = "MAX_TOKENS"
 
     def stop_reasons(self, event: dict[str, Any]) -> set[str]:
         return {

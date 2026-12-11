@@ -2581,6 +2581,15 @@ def test_chat_completions_without_finish_reason_is_unchanged(monkeypatch):
     assert sample["response"] == "ok"
 
 
+@pytest.mark.parametrize("empty_on", ["every-chunk", "in-progress-chunks"])
+def test_chat_completions_empty_finish_reason_is_no_value(monkeypatch, empty_on):
+    last = "" if empty_on == "every-chunk" else "stop"
+    events = [_chat_delta({"content": "o"}, ""), _chat_delta({"content": "k"}, last)]
+    sample = _run_stream(monkeypatch, _GENERIC, events)
+    assert sample["ok"] is True
+    assert sample["response"] == "ok"
+
+
 @pytest.mark.parametrize(
     "reason",
     ["MAX_TOKENS", "SAFETY", "RECITATION", "OTHER", "FINISH_REASON_UNSPECIFIED"],

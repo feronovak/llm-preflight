@@ -247,7 +247,7 @@ request too, even when it has text. Only these values pass:
 | route | field | passes | no value |
 |---|---|---|---|
 | Anthropic, every model | `stop_reason` | `end_turn`, `stop_sequence` | fails |
-| `openai`, `openrouter`, `xai`, `deepseek`, `qwen`, `openai_compatible` Chat Completions | `finish_reason` | `stop` | not checked |
+| `openai`, `openrouter`, `xai`, `deepseek`, `qwen`, `openai_compatible` Chat Completions | `finish_reason` | `stop` | not checked, also when empty |
 | Gemini | `finishReason` | `STOP` | fails as a cut-off stream |
 
 Tool-call values report the tool-call error above. The error here is

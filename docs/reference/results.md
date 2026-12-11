@@ -220,6 +220,12 @@ token counts, and the decision is `fail` with `api_failure`. This applies to
 the Chat Completions, Responses (tool-call output items such as `function_call`), Anthropic and Gemini routes, including a tool call that
 follows text. The error text never names the tool or its arguments.
 
+A stream that is cut off is also a failed request with unknown token counts,
+even when text had arrived. An Anthropic stream must contain both
+`message_delta` and `message_stop`. A Gemini stream must carry a
+`finishReason`. The error is
+`provider stream ended before a complete response`.
+
 Golden samples include normalized `golden_expected`, `golden_observed`, and
 `golden_valid`. Consumer-profile samples include `consumer_valid_output`,
 `contract_only_failure`, and `consumer_rejection`.

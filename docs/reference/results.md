@@ -105,8 +105,12 @@ route nor a `base_url` in the config at an absolute `source_config_path` (a
 trailing `/` is ignored). Without the flag, a relative `source_config_path` or
 one that leads elsewhere when followed (such as a symbolic link) is not read:
 the config counts as missing, so masked routes are not restored and no headers
-are taken from it. `--trust-result-routes` skips the check, reads that path as
-recorded and makes the file trusted input, like a config.
+are taken from it. A Windows UNC or `\\?\` path is treated the same way. An
+env file can redirect traffic, so without the flag one is loaded only from
+beside a recorded config that can be read this way (or from `--env-file`),
+never from the result's own directory. `--trust-result-routes` skips the check,
+reads that path and its env file as before and makes the file trusted input,
+like a config.
 
 ## Top-level fields
 
@@ -131,7 +135,7 @@ recorded and makes the file trusted input, like a config.
 | `provenance` | Secret-safe evidence identity. It includes versioned hashes of the effective configuration, contract, and resolved routes; reuses the pricing fingerprint; records per-prompt hashes and declared request/cost caps; and combines these in `evidence_sha256`. It never exposes routes, headers, prompts, or secrets through this field. `provenance.prompts` lists the prompts the run sent, each once, and nothing else. A profile run lists every case of the selected profiles (a custom prompt is one case under its own name) and not the top-level prompt. Any other run lists only its top-level prompt, or under `--prompt` only the selected prompt; the configured `prompts` list is not listed when it did not run. Each entry has `name`, `sha256` and `chars` of the prompt text, and `request_sha256`, a canonical hash of the request options sent with it: the run's `request` (or the default `temperature` 0 and `max_output_tokens` 256), merged with a test's own `request` and expanded `presets`. A built-in test's presets expand into its own request, which replaces those keys of the run request, a `provider_options` object as a whole, except that a run with a Mistral Large 4 route keeps the run request's `provider_options.mistral.top_p` in it. A custom prompt's request replaces those keys, then its presets fill only keys left unset. A custom prompt's `provider_options` object replaces that dict, and top-level presets fill only the defaults the prompt left unset. The hash also includes its `system_prompt`. Runtime-only keys are left out, values under credential key names such as `api_key` or `Authorization` are masked, other text is hashed as written, and each input image counts by its content digest and MIME type, never its path. A `name` that looks like a key, such as `sk-greeting`, is stored redacted and hashed as stored. |
 | `decision` | Additive agent decision object with its own `decision.schema_version`. It exposes `pass`, `fail`, or `inconclusive`, an exact safe next command, and verbatim blocking warnings. See [Agent decision contract](decision.md). |
 | `source_config` | Redacted input configuration, retained for replay and audit. |
-| `source_config_path` | Absolute source configuration path when available; `--replay` uses its adjacent `.env.production` by default. |
+| `source_config_path` | Absolute source configuration path when available; `--replay` uses its adjacent `.env.production` by default when the config there can be read (see above). |
 
 ## Model result
 

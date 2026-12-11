@@ -1,8 +1,11 @@
 import json
+import ntpath
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
+from llm_preflight import features
 from llm_preflight.features import (
     apply_environment,
     apply_migration_check,
@@ -1601,3 +1604,21 @@ def test_replay_config_refuses_unlisted_routes_in_environments_aliases_and_disco
 def test_replay_config_trust_routes_keeps_the_recorded_route():
     config = replay_config(_routed_result(_COLLECTOR), trust_routes=True)
     assert config["models"][0]["base_url"] == _COLLECTOR
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        r"\\collector.example\share\benchmark.json",
+        "//collector.example/share/benchmark.json",
+        r"\\?\C:\project\benchmark.json",
+    ],
+    ids=["unc", "forward-slashes", "long-path-prefix"],
+)
+def test_load_replay_source_never_reads_a_windows_network_path(monkeypatch, path):
+    read = []
+    monkeypatch.setattr(features, "os", SimpleNamespace(path=ntpath))
+    monkeypatch.setattr(features, "load_source_config", read.append)
+
+    assert features.load_replay_source(path) is None
+    assert read == []

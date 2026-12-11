@@ -729,14 +729,25 @@ def load_source_config(path: Any) -> dict[str, Any] | None:
     return loaded if isinstance(loaded, dict) else None
 
 
+def is_network_path(path: str) -> bool:
+    r"""A Windows UNC or `\\?\` path: reading it can reach another host."""
+    return path.replace("/", "\\").startswith("\\\\")
+
+
 def load_replay_source(path: str | None) -> dict[str, Any] | None:
     """The recorded source config, only from the form a run records it in.
 
     A run records a resolved absolute path. A relative path, or one that leads
     elsewhere when followed (`/proc/self/cwd/...`), could name a file shipped
-    beside a crafted result, which must not vouch for its routes.
+    beside a crafted result, which must not vouch for its routes. A network
+    path could name a file on the sender's host and is not even resolved.
     """
-    if not path or not os.path.isabs(path) or os.path.realpath(path) != path:
+    if (
+        not path
+        or is_network_path(path)
+        or not os.path.isabs(path)
+        or os.path.realpath(path) != path
+    ):
         return None
     return load_source_config(path)
 

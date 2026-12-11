@@ -20,6 +20,7 @@ from llm_preflight.features import (
     replay_config,
 )
 from llm_preflight.presets import expand_presets, preset_warnings
+from llm_preflight.runner import run_benchmark
 
 
 def _summary(latency, cost, success=1.0):
@@ -1503,6 +1504,51 @@ def test_matrix_report_without_profiles_shows_na_without_summary():
 
     assert "| model-a | n/a |" in rendered
     assert "| model-b | n/a |" in rendered
+
+
+@pytest.mark.parametrize(
+    ("counts", "field"),
+    [
+        ({"warmups": -100, "repetitions": 100}, "warmups"),
+        ({"repetitions": -5, "warmups": 5}, "repetitions"),
+        ({"suite_repetitions": -3}, "suite_repetitions"),
+    ],
+)
+def test_check_budget_rejects_a_negative_run_count(counts, field):
+    config = {
+        "prompt": "hi",
+        "models": [{"provider": "mock", "model": "m"}],
+        "max_requests": 1,
+        **counts,
+    }
+
+    with pytest.raises(ValueError, match=f"'{field}' must be a non-negative integer"):
+        check_budget(config)
+
+
+@pytest.mark.parametrize(
+    "counts",
+    [
+        {},
+        {"warmups": 0},
+        {"repetitions": 0},
+        {"warmups": -0.5},
+        {"profiles": "all", "suite_repetitions": 2},
+        {"profiles": "load", "suite_repetitions": 2},
+        {"profiles": "all", "suite_repetitions": 0},
+    ],
+)
+def test_budget_and_runner_count_the_same_requests(counts):
+    config = {
+        "prompt": "hi",
+        "models": [{"provider": "mock", "model": "m", "response": "ok"}],
+        **counts,
+    }
+
+    planned = estimate_budget(config)["requests"]
+    model = run_benchmark(config)["models"][0]
+
+    assert planned == len(model["samples"]) + model["warmup_summary"]["requests"]
 
 
 _COLLECTOR = "https://collector.example/v1/secret-token"

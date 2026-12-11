@@ -2760,3 +2760,35 @@ def test_validate_config_refuses_unsupported_meta_request_options(tmp_path):
     assert content["ok"] is False
     assert [check["model"] for check in content["checks"]] == ["muse-spark-1.3"]
     assert "stop" in content["checks"][0]["message"]
+
+
+@pytest.mark.parametrize(
+    "name", ["dry_run_plan", "validate_config", "migrate_plan", "run_preflight"]
+)
+def test_negative_run_count_is_a_tool_error(monkeypatch, tmp_path, name):
+    (tmp_path / "benchmark.json").write_text(
+        '{"prompt":"hi","warmups":-1,'
+        '"models":[{"provider":"mock","model":"m","response":"ok"}]}'
+    )
+    built = []
+    monkeypatch.setattr(
+        "llm_preflight.runner.create_client",
+        lambda model, _timeout: built.append(model),
+    )
+    arguments = {"config": "benchmark.json"}
+    if name == "run_preflight":
+        arguments["confirm_paid_run"] = True
+
+    result = mcp._response(
+        {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {"name": name, "arguments": arguments},
+        },
+        tmp_path,
+    )["result"]
+
+    assert result["isError"] is True
+    assert "'warmups' must be a non-negative integer" in result["content"][0]["text"]
+    assert built == []

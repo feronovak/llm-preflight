@@ -7076,3 +7076,14 @@ def test_null_run_count_is_a_config_error_not_a_traceback(
     _assert_rejected_before_any_request(
         monkeypatch, tmp_path, capsys, [str(config), *mode], field
     )
+
+
+@pytest.mark.parametrize("value", [float("-inf"), float("nan")])
+def test_non_finite_run_count_exits_2_naming_the_field(
+    monkeypatch, tmp_path, capsys, value
+):
+    config = _write_mock_config(tmp_path, warmups=value)
+
+    _assert_rejected_before_any_request(
+        monkeypatch, tmp_path, capsys, [str(config), "--dry-run"], "warmups"
+    )

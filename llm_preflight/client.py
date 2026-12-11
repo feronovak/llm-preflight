@@ -255,6 +255,13 @@ def _reject_output_limit_override(provider_options: dict[str, Any]) -> None:
         )
 
 
+def _merged_section(model: dict[str, Any]) -> str:
+    """The ``provider_options`` section the model's adapter puts in the body."""
+    if model.get("adapter") == "openai_responses":
+        return "openai"
+    return str(model.get("provider", "openai_compatible"))
+
+
 def validate_native_request_options(
     model: dict[str, Any], options: dict[str, Any]
 ) -> None:
@@ -283,7 +290,7 @@ def validate_native_request_options(
                 + ", ".join(sorted(unsupported))
                 + "; use the configured prompt and request.max_output_tokens"
             )
-    _reject_output_limit_override(_provider_options(options, provider))
+    _reject_output_limit_override(_provider_options(options, _merged_section(model)))
     if (
         provider == "anthropic"
         and _provider_options(options, provider).get("speed", "standard") != "standard"

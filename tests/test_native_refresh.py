@@ -276,6 +276,27 @@ def test_provider_options_cannot_raise_output_limit(provider, model, field, form
         create_client(config, 10).body("hi", options)
 
 
+@pytest.mark.parametrize(
+    "model,section",
+    [
+        ({}, "openai_compatible"),
+        ({"adapter": "openai_responses"}, "openai"),
+        ({"provider": "openai_compatible", "adapter": "openai_responses"}, "openai"),
+        ({"provider": "openrouter", "adapter": "openai_responses"}, "openai"),
+    ],
+    ids=["no-provider", "responses-no-provider", "responses-compatible", "responses"],
+)
+def test_output_limit_is_refused_in_the_section_the_adapter_sends(model, section):
+    config = {"model": "gpt-4.1", "base_url": "https://host/v1", **model}
+    options = {"provider_options": {section: {"max_output_tokens": 32000}}}
+    with pytest.raises(ValueError, match="cannot override"):
+        create_client(config, 10).body("hi", options)
+    with pytest.raises(ValueError, match="cannot override"):
+        estimate_budget(
+            {"prompt": "hi", "request": options, "models": [config]},
+        )
+
+
 @pytest.mark.parametrize("provider", ["openai", "openrouter"])
 @pytest.mark.parametrize("field", ["max_tokens", "max_completion_tokens"])
 def test_dry_run_estimate_refuses_provider_options_output_limit(provider, field):

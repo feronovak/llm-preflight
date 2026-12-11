@@ -10,6 +10,7 @@ All notable changes to this project are documented here.
 
 ### Fixed
 
+- The GitHub Action no longer runs Python files from the checked-out repository. Its steps started Python in the workspace, so a pull request's own `pip/`, `json.py` or `llm_preflight/` was imported and run with the job's provider key and signing token. Every step that runs Python now sets `PYTHONSAFEPATH` and ignores the job's `PYTHONPATH`, so a job that relied on `PYTHONPATH` to reach these steps no longer does. Inputs, outputs and workspace-relative paths are unchanged. See [GitHub Action](docs/automation/github-action.md#proof-of-preflight).
 - A negative `warmups`, `repetitions` or `suite_repetitions` is now a config error. Breaking: a negative `warmups` or `repetitions` made `--dry-run` and the request and cost caps count fewer requests than the run sent, down to 0, so a run over `max_requests` or `max_estimated_cost_usd` was sent and could pass. The benchmark command in every mode (`--dry-run`, `--doctor`, live, interactive, with or without `--env`), `canary approve`, `canary run` and the MCP `validate_config`, `dry_run_plan`, `migrate_plan` and `run_preflight` tools now reject the value, name the field and send no request; these CLI commands exit 2. `gate` (CLI and MCP) reports such a config as `undecided` with `config_error`, and the CLI exits 3. A `null` or non-finite count is rejected the same way. Zero stays valid. See [configuration schema](docs/reference/configuration-schema.md).
 
 ## 2.29.3 - 2026-12-09

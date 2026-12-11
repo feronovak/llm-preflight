@@ -378,12 +378,32 @@ def selected_profiles(
     return select_test_profiles(config, profile_selector) if profile_selector else []
 
 
+def run_counts(config: dict[str, Any]) -> tuple[int, int, int]:
+    """`warmups`, `repetitions` and `suite_repetitions` with their defaults.
+
+    A negative count is refused: the runner would send nothing for it while the
+    request and cost caps subtracted it.
+    """
+    counts = []
+    for field, default in (
+        ("warmups", 1),
+        ("repetitions", 5),
+        ("suite_repetitions", 1),
+    ):
+        value = int(config.get(field, default))
+        if value < 0:
+            raise ValueError(
+                f"'{field}' must be a non-negative integer, got {config[field]}"
+            )
+        counts.append(value)
+    return counts[0], counts[1], counts[2]
+
+
 def run_repetitions(config: dict[str, Any], profiles: list[dict[str, Any]]) -> int:
     """How many times a run sends each prompt: `suite_repetitions` for test
     profiles, `repetitions` for the top-level prompt."""
-    if profiles:
-        return int(config.get("suite_repetitions", 1))
-    return int(config.get("repetitions", 5))
+    _, repetitions, suite_repetitions = run_counts(config)
+    return suite_repetitions if profiles else repetitions
 
 
 def _run_identity() -> dict[str, str] | None:
@@ -432,7 +452,9 @@ def _validate(sample: dict[str, Any], validation: dict[str, Any]) -> None:
 
 
 def validate_config_validations(config: dict[str, Any]) -> None:
-    """Reject unsupported validation keys before planning or spending requests."""
+    """Reject unsupported validation keys and negative run counts before
+    planning or spending requests."""
+    run_counts(config)
     _prepare_config_image_inputs(config)
 
     def validate_rules(validation: Any, location: str) -> None:
@@ -765,7 +787,7 @@ def _run_profiles(
     keep_mistral_top_p: bool = False,
     observe: Callable[[str, dict[str, Any], dict[str, Any]], None] | None = None,
 ) -> list[dict[str, Any]]:
-    repetitions = int(config.get("suite_repetitions", 1))
+    repetitions = run_counts(config)[2]
     save_responses = config.get("save_responses", False)
     results = []
     for profile in profiles:
@@ -909,8 +931,7 @@ def run_benchmark(
         raise ValueError(
             "validation fixtures failed; run --contract-check to inspect the contract"
         )
-    repetitions = int(config.get("repetitions", 5))
-    warmups = int(config.get("warmups", 1))
+    warmups, repetitions, suite_repetitions = run_counts(config)
     concurrency = int(config.get("concurrency", 1))
     timeout = float(config.get("timeout_seconds", 120))
     presets = [str(preset) for preset in config.get("presets") or []]
@@ -948,7 +969,7 @@ def run_benchmark(
 
     for model_index, model in enumerate(models, 1):
         request_total = (
-            _profile_request_count(profiles, int(config.get("suite_repetitions", 1)))
+            _profile_request_count(profiles, suite_repetitions)
             if profiles
             else repetitions
         )
@@ -1147,7 +1168,7 @@ def run_benchmark(
             "timeout_seconds": timeout,
             "request": without_private_fields(request_options),
             "profiles": [profile["name"] for profile in profiles],
-            "suite_repetitions": int(config.get("suite_repetitions", 1)),
+            "suite_repetitions": suite_repetitions,
         },
         "selection": {
             "prompt": None,

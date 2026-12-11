@@ -31,6 +31,7 @@ from .redaction import mask_base_url, mask_unlisted_base_url
 from .retirements import retirement_report, today_utc
 from .runner import (
     profile_selector_text,
+    run_counts,
     select_test_profiles,
     validate_config_shape,
 )
@@ -140,15 +141,12 @@ def _budget_work(
     request = dict(
         config.get("request", {} if config.get("presets") else DEFAULT_REQUEST)
     )
-    warmups = int(config.get("warmups", 1))
+    warmups, repetitions, suite_repetitions = run_counts(config)
     selector = config.get("profiles")
     if not selector:
-        return [(config.get("prompt", ""), request)] * (
-            int(config.get("repetitions", 5)) + warmups
-        )
+        return [(config.get("prompt", ""), request)] * (repetitions + warmups)
 
     work: list[tuple[str, dict[str, Any]]] = []
-    repetitions = int(config.get("suite_repetitions", 1))
     keep_top_p = needs_mistral_top_p(models)
     for profile in select_test_profiles(config, profile_selector_text(selector)):
         options = profile_request_options(
@@ -165,13 +163,13 @@ def _budget_work(
                         profile["cases"][index % len(profile["cases"])]["prompt"],
                         options,
                     )
-                    for index in range(max(repetitions, level))
+                    for index in range(max(suite_repetitions, level))
                 )
         else:
             work.extend(
                 (case["prompt"], options)
                 for case in profile["cases"]
-                for _ in range(repetitions)
+                for _ in range(suite_repetitions)
             )
     return work
 

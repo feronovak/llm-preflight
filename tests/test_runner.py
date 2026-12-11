@@ -19,6 +19,7 @@ from llm_preflight.runner import (
     report,
     result_failed,
     run_benchmark,
+    run_counts,
     save_result,
     select_custom_prompt,
     select_test_profiles,
@@ -3515,3 +3516,41 @@ def test_models_filter_without_mistral_large_4_keeps_fingerprints(monkeypatch):
     ]
     assert structured
     assert all("top_p" not in mistral for mistral in structured)
+
+
+@pytest.mark.parametrize(
+    ("counts", "field"),
+    [
+        ({"warmups": -100, "repetitions": 100}, "warmups"),
+        ({"repetitions": -5, "warmups": 5}, "repetitions"),
+    ],
+)
+def test_run_benchmark_sends_no_request_for_a_negative_run_count(
+    monkeypatch, counts, field
+):
+    built = []
+    monkeypatch.setattr(
+        "llm_preflight.runner.create_client",
+        lambda model, _timeout: built.append(model),
+    )
+    config = {"prompt": "hi", "models": [{"provider": "mock", "model": "m"}], **counts}
+
+    with pytest.raises(ValueError, match=f"'{field}' must be a non-negative integer"):
+        run_benchmark(config)
+
+    assert built == []
+
+
+@pytest.mark.parametrize("field", ["warmups", "repetitions", "suite_repetitions"])
+def test_run_counts_reject_a_negative_value_naming_the_field(field):
+    with pytest.raises(ValueError, match=f"'{field}' .* got -1"):
+        run_counts({field: -1})
+
+
+def test_run_counts_apply_the_run_defaults_and_accept_zero():
+    assert run_counts({}) == (1, 5, 1)
+    assert run_counts({"warmups": 0, "repetitions": 0, "suite_repetitions": 0}) == (
+        0,
+        0,
+        0,
+    )

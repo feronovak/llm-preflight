@@ -8,6 +8,10 @@ All notable changes to this project are documented here.
 
 - A Claude Code plugin. When a turn ends with changes to a model ID, prompt, schema or tool definition, its hook runs `--change-plan` and, when your config declares fixtures or tools, `--contract-check`, then tells you which no-spend checks to run. A failing contract check blocks the turn once so Claude can fix it. The hook sends no provider request and approves nothing. Install it with `claude plugin marketplace add feronovak/llm-preflight` and `claude plugin install llm-preflight@llm-preflight`. See [Claude Code plugin](docs/automation/claude-code-plugin.md).
 
+### Fixed
+
+- A negative `warmups`, `repetitions` or `suite_repetitions` is now a config error. Breaking: a negative `warmups` or `repetitions` made `--dry-run` and the request and cost caps count fewer requests than the run sent, down to 0, so a run over `max_requests` or `max_estimated_cost_usd` was sent and could pass. Every command that loads the config, including `--dry-run`, `--doctor`, a live run and the MCP tools, now rejects the value, names the field and sends no request; the CLI exits 2. Zero stays valid. See [configuration schema](docs/reference/configuration-schema.md).
+
 ## 2.29.3 - 2026-12-09
 
 ### Added

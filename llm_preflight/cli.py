@@ -117,6 +117,7 @@ from .runner import (
     redact_result,
     result_failed,
     run_benchmark,
+    run_counts,
     save_result,
     select_custom_prompt,
     select_test_profiles,
@@ -788,9 +789,9 @@ def _test_breakdown(
     if profile_selector:
         return profile_request_breakdown(
             select_test_profiles(config, profile_selector),
-            int(config.get("suite_repetitions", 1)),
+            run_counts(config)[2],
         )
-    repetitions = int(config.get("repetitions", 5))
+    repetitions = run_counts(config)[1]
     return [
         {
             "name": config.get("prompt_name", "config prompt"),

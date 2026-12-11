@@ -1,6 +1,6 @@
 # LLM Preflight documentation
 
-**Last reviewed:** 2026-12-10 · **As of:** v2.29.3
+**Last reviewed:** 2026-12-11 · **As of:** v2.30.0
 
 Check a declared application output rule before changing an LLM integration.
 Choose a task below; each path explains the inputs, expected result and next step.
@@ -82,6 +82,8 @@ see [direct GLM, DeepSeek and Qwen checks](guides/native-chinese-models.md).
   gate for fresh matching CI evidence, workflow protection and signature checks.
 - [Coding-agent workflow](automation/coding-agents.md) — preserve validators,
   inspect bounded plans and keep paid-run authority with the user.
+- [Claude Code plugin](automation/claude-code-plugin.md) — run the no-spend
+  change plan and contract check when a turn ends.
 - [Git-aware change plans](automation/change-plans.md) — inspect static change
   signals and proposed checks without authorizing execution.
 

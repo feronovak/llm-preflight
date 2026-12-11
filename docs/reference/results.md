@@ -1,6 +1,6 @@
 # Result JSON schema
 
-**Last reviewed:** 2026-12-10 · **As of:** v2.29.3
+**Last reviewed:** 2026-12-11 · **As of:** v2.30.0
 
 `llm-preflight CONFIG --json` writes one result object to standard output. Saved
 `results/*.json` files use the same schema. The current `schema_version` is
@@ -235,8 +235,8 @@ token counts, and the decision is `fail` with `api_failure`. This applies to
 the Chat Completions, Responses (tool-call output items such as `function_call`), Anthropic and Gemini routes, including a tool call that
 follows text. The error text never names the tool or its arguments.
 
-A stream that is cut off is also a failed request with unknown token counts,
-even when text had arrived. An Anthropic stream must contain both
+A cut-off Anthropic or Gemini stream is also a failed request with unknown token
+counts, even when text had arrived. An Anthropic stream must contain both
 `message_delta` and `message_stop`. A Gemini stream must carry a
 `finishReason`. The error is
 `provider stream ended before a complete response`.

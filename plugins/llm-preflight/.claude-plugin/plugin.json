@@ -1,6 +1,6 @@
 {
   "name": "llm-preflight",
-  "version": "2.29.3",
+  "version": "2.30.0",
   "description": "No-spend llm-preflight change plan and contract check when a Claude Code turn ends.",
   "author": {
     "name": "feronovak"

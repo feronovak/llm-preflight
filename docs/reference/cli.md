@@ -1,6 +1,6 @@
 # CLI reference
 
-**Last reviewed:** 2026-12-10 · **As of:** v2.29.3
+**Last reviewed:** 2026-12-11 · **As of:** v2.30.0
 
 From **2.22.2**, the terminal/Markdown summary labels mocks, excludes them from provider
 rankings, withholds cost/value recommendations when evidence warnings block

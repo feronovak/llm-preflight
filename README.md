@@ -2,7 +2,7 @@
 
 <!-- mcp-name: io.github.feronovak/llm-preflight -->
 
-**Last reviewed:** 2026-12-05 · **As of:** v2.29.3
+**Last reviewed:** 2026-12-11 · **As of:** v2.30.0
 
 [![PyPI](https://img.shields.io/pypi/v/llm-preflight)](https://pypi.org/project/llm-preflight/)
 [![Tests](https://github.com/feronovak/llm-preflight/actions/workflows/tests.yml/badge.svg)](https://github.com/feronovak/llm-preflight/actions/workflows/tests.yml)
@@ -140,6 +140,9 @@ For benchmark runs, read the decision before acting:
 
 ## New
 
+- A [Claude Code plugin](https://github.com/feronovak/llm-preflight/blob/main/docs/automation/claude-code-plugin.md)
+  runs the no-spend change plan and contract check when a turn ends; see
+  [install](#claude-code-plugin).
 - Native `muse-ember-1.1` has a bundled list-rate price: 0.07 input, 0.002 cache
   read and 0.35 output USD per million tokens. The model has not been tested
   live. See
@@ -383,6 +386,21 @@ routes run only under a valid standing approval and ledger.
 replaces retiring model IDs with the provider-named replacement and writes a
 pull request body; the Action's `mode: retirement-pr` opens the draft pull
 request. Neither merges.
+
+### Claude Code plugin
+
+When a turn ends with changes to a model ID, prompt, schema or tool definition,
+the plugin runs the change plan and any declared contract check. It sends no
+provider request and approves nothing. It needs `llm-preflight` and `python3` on
+`PATH` and a benchmark config in the project:
+
+```bash
+claude plugin marketplace add feronovak/llm-preflight
+claude plugin install llm-preflight@llm-preflight
+```
+
+See the
+[plugin guide](https://github.com/feronovak/llm-preflight/blob/main/docs/automation/claude-code-plugin.md).
 
 ### MCP for coding agents
 

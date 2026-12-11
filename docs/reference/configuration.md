@@ -1,6 +1,6 @@
 # Configuration
 
-**Last reviewed:** 2026-12-10 · **As of:** v2.29.3
+**Last reviewed:** 2026-12-11 · **As of:** v2.30.0
 
 ## Models and providers
 
@@ -64,8 +64,8 @@ Override endpoint and authentication details with `base_url`, `api_key_env`,
 and `headers`. Use `provider_options` inside `request` only when normalized
 settings such as temperature and system prompt are insufficient.
 
-Set the output limit with `request.max_output_tokens` only; a model's
-`max_tokens_parameter` chooses the field name it is sent as. `max_tokens`,
+Set the output limit with `request.max_output_tokens` only; on Chat Completions
+routes, a model's `max_tokens_parameter` chooses the field name it is sent as. `max_tokens`,
 `max_completion_tokens` and `max_output_tokens` in `provider_options` are
 refused on every route before any request, because the cost estimate would not
 count them. On `gemini`, `maxOutputTokens` or `max_output_tokens` under

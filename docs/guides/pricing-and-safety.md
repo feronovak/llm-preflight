@@ -1,6 +1,6 @@
 # Tests, pricing, and safety
 
-**Last reviewed:** 2026-12-10 · **As of:** v2.29.3
+**Last reviewed:** 2026-12-11 · **As of:** v2.30.0
 
 ## Built-in tests and validation
 
@@ -46,8 +46,8 @@ Socket-level connection failures are retried according to `retry_on: network`;
 the classification uses the transport exception rather than provider-specific
 error wording.
 
-The cost ceiling counts output at `request.max_output_tokens`, and
-`request.provider_options` cannot raise it: `max_tokens`,
+The cost ceiling counts output at `request.max_output_tokens`, and no
+output-limit key in `request.provider_options` can raise it: `max_tokens`,
 `max_completion_tokens` and `max_output_tokens` there are refused on every route
 before any request. A Gemini `generationConfig` or `generation_config` output
 limit is refused when it differs.

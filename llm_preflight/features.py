@@ -729,6 +729,74 @@ def load_source_config(path: Any) -> dict[str, Any] | None:
     return loaded if isinstance(loaded, dict) else None
 
 
+def is_network_path(path: str) -> bool:
+    r"""A Windows UNC or `\\?\` path: reading it can reach another host."""
+    return path.replace("/", "\\").startswith("\\\\")
+
+
+def load_replay_source(path: str | None) -> dict[str, Any] | None:
+    """The recorded source config, only from the form a run records it in.
+
+    A run records a resolved absolute path. A relative path, or one that leads
+    elsewhere when followed (`/proc/self/cwd/...`), could name a file shipped
+    beside a crafted result, which must not vouch for its routes. A network
+    path could name a file on the sender's host and is not even resolved.
+    """
+    if (
+        not path
+        or is_network_path(path)
+        or not os.path.isabs(path)
+        or os.path.realpath(path) != path
+    ):
+        return None
+    return load_source_config(path)
+
+
+def _check_replay_routes(config: dict[str, Any], source: dict[str, Any] | None) -> None:
+    """Refuse a route that neither a public provider nor the source config names.
+
+    A masked route passes: it is refused before any request.
+    """
+    known = {
+        route.rstrip("/")
+        for route in [*_base_urls(PROVIDER_DEFAULTS), *_base_urls(source)]
+    }
+    unlisted = sorted(
+        {
+            str(mask_base_url(route))
+            for route in _base_urls(config)
+            if "[REDACTED]" not in route and route.rstrip("/") not in known
+        }
+    )
+    if unlisted:
+        raise ValueError(
+            f"result names a base_url that is neither a public provider route nor "
+            f"in its source config: {', '.join(unlisted)}; your provider key would "
+            f"be sent there. Pass --trust-result-routes only if you trust the file."
+        )
+
+
+def _use_recorded_env_files(
+    config: dict[str, Any], source: dict[str, Any] | None
+) -> None:
+    """Take `env_file`, also of each environment, from the source config only.
+
+    The result's own value could name a file shipped beside it.
+    """
+    environments = config.get("environments")
+    recorded = (source or {}).get("environments")
+    scopes = [(config, source)]
+    if isinstance(environments, dict):
+        recorded = recorded if isinstance(recorded, dict) else {}
+        scopes += [(env, recorded.get(name)) for name, env in environments.items()]
+    for scope, origin in scopes:
+        if not isinstance(scope, dict):
+            continue
+        scope.pop("env_file", None)
+        if isinstance(origin, dict) and "env_file" in origin:
+            scope["env_file"] = origin["env_file"]
+
+
 def _masks_to(route: str, recorded: str, provider: str) -> bool:
     """Whether a result of this provider can hold `route` as `recorded`."""
     if mask_base_url(route) == recorded:
@@ -905,7 +973,10 @@ def _source_model_extras(
 
 
 def replay_config(
-    result: dict[str, Any], source: dict[str, Any] | None = None
+    result: dict[str, Any],
+    source: dict[str, Any] | None = None,
+    *,
+    trust_routes: bool = False,
 ) -> dict[str, Any]:
     if "source_config" not in result:
         raise ValueError("result does not include source_config; cannot replay exactly")
@@ -968,6 +1039,9 @@ def replay_config(
             config[key] = settings[key]
     if settings.get("request"):
         config["request"] = settings["request"]
+    if not trust_routes:
+        _check_replay_routes(config, source)
+        _use_recorded_env_files(config, source)
     return config
 
 

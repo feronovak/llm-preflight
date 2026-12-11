@@ -1074,6 +1074,7 @@ def test_anthropic_stream_preserves_total_input_and_cache_usage(
                     "delta": {"type": "text_delta", "text": "billing"},
                 },
                 {"type": "message_delta", "usage": {"output_tokens": 20}},
+                {"type": "message_stop"},
             ]
             return iter(f"data: {json.dumps(event)}\n".encode() for event in events)
 
@@ -2149,7 +2150,12 @@ def _chat_stream(model):
                     "responseId": "fixture",
                 },
                 {
-                    "candidates": [{"content": {"parts": [{"text": "ing"}]}}],
+                    "candidates": [
+                        {
+                            "content": {"parts": [{"text": "ing"}]},
+                            "finishReason": "STOP",
+                        }
+                    ],
                     "usageMetadata": {
                         "promptTokenCount": 9,
                         "candidatesTokenCount": 2,
@@ -2302,6 +2308,7 @@ def _anthropic_events(*blocks, stop="end_turn"):
                 }
             )
     events.append({"type": "message_delta", "delta": {"stop_reason": stop}})
+    events.append({"type": "message_stop"})
     return events
 
 
@@ -2407,6 +2414,73 @@ def test_fable_5_2_rejects_incomplete_stop_reason(monkeypatch):
     sample = _run_stream(monkeypatch, model, events)
     assert sample["ok"] is False
     assert sample["error"] == "Anthropic did not finish a complete text response"
+
+
+INCOMPLETE_STREAM_ERROR = "provider stream ended before a complete response"
+_TEXT = {"type": "text", "text": "bill"}
+_COMPLETE_ANTHROPIC = _anthropic_events(_TEXT)
+_CUT_OFF_STREAMS = {
+    "anthropic-no-message-stop": (_ANTHROPIC, _COMPLETE_ANTHROPIC[:-1]),
+    "anthropic-no-message-delta": (
+        _ANTHROPIC,
+        [e for e in _COMPLETE_ANTHROPIC if e["type"] != "message_delta"],
+    ),
+    "anthropic-after-text": (_ANTHROPIC, _COMPLETE_ANTHROPIC[:-2]),
+    "gemini-no-finish-reason": (_GEMINI, [_gemini_event([{"text": "bill"}])]),
+}
+
+
+@pytest.mark.parametrize("case", sorted(_CUT_OFF_STREAMS))
+def test_cut_off_stream_is_a_failed_request(monkeypatch, case):
+    model, events = _CUT_OFF_STREAMS[case]
+    sample = _run_stream(monkeypatch, model, events)
+    assert sample["ok"] is False
+    assert sample["error"] == INCOMPLETE_STREAM_ERROR
+    assert sample["response"] == ""
+    assert sample["input_tokens"] is None
+    assert sample["output_tokens"] is None
+
+
+@pytest.mark.parametrize("case", sorted(_CUT_OFF_STREAMS))
+def test_cut_off_stream_never_passes_or_gets_a_cost(monkeypatch, case):
+    from llm_preflight.runner import run_benchmark
+
+    model, events = _CUT_OFF_STREAMS[case]
+    for name in ("ANTHROPIC_API_KEY", "GEMINI_API_KEY"):
+        monkeypatch.setenv(name, "test")
+    monkeypatch.setattr(
+        "urllib.request.urlopen", lambda request, timeout: _StreamResponse(events)
+    )
+    result = run_benchmark(
+        {
+            "prompt": "hello",
+            "validation": {"max_chars": 500},
+            "models": [model],
+            "repetitions": 1,
+            "warmups": 0,
+        }
+    )
+    assert result["decision"]["state"] == "fail"
+    assert "api_failure" in json.dumps(result["decision"])
+    assert result["models"][0]["summary"]["estimated_cost_usd"] is None
+
+
+def test_anthropic_complete_stream_keeps_any_stop_reason(monkeypatch):
+    events = _anthropic_events(_TEXT, stop="max_tokens")
+    sample = _run_stream(monkeypatch, _ANTHROPIC, events)
+    assert sample["ok"] is True
+    assert sample["response"] == "bill"
+
+
+@pytest.mark.parametrize("finish", ["STOP", "MAX_TOKENS"])
+def test_gemini_finish_reason_before_the_last_chunk_completes(monkeypatch, finish):
+    events = [
+        _gemini_event([{"text": "bill"}], finish),
+        {"usageMetadata": {"promptTokenCount": 3, "candidatesTokenCount": 1}},
+    ]
+    sample = _run_stream(monkeypatch, _GEMINI, events)
+    assert sample["ok"] is True
+    assert sample["output_tokens"] == 1
 
 
 def test_native_chat_tool_call_delta_is_a_failed_request(monkeypatch):

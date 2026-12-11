@@ -347,6 +347,26 @@ def test_gemini_refuses_every_spelling_of_a_different_output_limit(section, fiel
         estimate_budget({"prompt": "hi", "request": options, "models": [model]})
 
 
+@pytest.mark.parametrize("section", ["generationConfig", "generation_config"])
+@pytest.mark.parametrize(
+    "value",
+    [[["maxOutputTokens", 32000]], [], "", None],
+    ids=["pairs", "empty-list", "string", "null"],
+)
+@pytest.mark.parametrize("form", ["flat", "all", "gemini"])
+def test_gemini_refuses_a_generation_config_that_is_not_an_object(section, value, form):
+    model = {"provider": "gemini", "model": "gemini-2.5-flash"}
+    settings = {section: value}
+    if form != "flat":
+        settings = {form: settings}
+    options = {"max_output_tokens": 256, "provider_options": settings}
+    match = f"{section} must be an object"
+    with pytest.raises(ValueError, match=match):
+        create_client(model, 10).body("hi", options)
+    with pytest.raises(ValueError, match=match):
+        estimate_budget({"prompt": "hi", "request": options, "models": [model]})
+
+
 @pytest.mark.parametrize("model", ["glm-5.3-flash", "glm-5.3-flashx"])
 def test_glm_flash_reasoning_cannot_be_disabled(model):
     with pytest.raises(ValueError, match="reasoning"):

@@ -270,9 +270,10 @@ def _validate_gemini_output_limit(options: dict[str, Any]) -> None:
     provider_options = _provider_options(options, "gemini")
     # Google's JSON mapping reads the proto field names too.
     for section in ("generationConfig", "generation_config"):
-        config = provider_options.get(section)
+        config = provider_options.get(section, {})
+        # The body merge also takes a list of pairs, which no key check reads.
         if not isinstance(config, dict):
-            continue
+            raise ValueError(f"provider_options {section} must be an object")  # noqa: TRY004 - callers catch ValueError
         for field in ("maxOutputTokens", "max_output_tokens"):
             if config.get(field, limit) != limit:
                 raise ValueError(

@@ -70,7 +70,7 @@ Set the output limit with `request.max_output_tokens` only; a model's
 refused on every route before any request, because the cost estimate would not
 count them. On `gemini`, `maxOutputTokens` or `max_output_tokens` under
 `generationConfig` or `generation_config` is refused unless it equals
-`request.max_output_tokens`.
+`request.max_output_tokens`; either section must be an object.
 
 For normal benchmarks, enter only the provider and model ID you intend to use.
 Do not copy catalogue internals such as `catalog_type`, `catalog_confidence`,

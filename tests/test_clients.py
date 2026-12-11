@@ -1073,7 +1073,11 @@ def test_anthropic_stream_preserves_total_input_and_cache_usage(
                     "type": "content_block_delta",
                     "delta": {"type": "text_delta", "text": "billing"},
                 },
-                {"type": "message_delta", "usage": {"output_tokens": 20}},
+                {
+                    "type": "message_delta",
+                    "delta": {"stop_reason": "end_turn"},
+                    "usage": {"output_tokens": 20},
+                },
                 {"type": "message_stop"},
             ]
             return iter(f"data: {json.dumps(event)}\n".encode() for event in events)
@@ -2413,7 +2417,9 @@ def test_fable_5_2_rejects_incomplete_stop_reason(monkeypatch):
     events = _anthropic_events({"type": "text", "text": "cut"}, stop="max_tokens")
     sample = _run_stream(monkeypatch, model, events)
     assert sample["ok"] is False
-    assert sample["error"] == "Anthropic did not finish a complete text response"
+    assert sample["error"] == (
+        "provider stopped before a complete text response (stop_reason max_tokens)"
+    )
 
 
 INCOMPLETE_STREAM_ERROR = "provider stream ended before a complete response"
@@ -2465,17 +2471,194 @@ def test_cut_off_stream_never_passes_or_gets_a_cost(monkeypatch, case):
     assert result["models"][0]["summary"]["estimated_cost_usd"] is None
 
 
-def test_anthropic_complete_stream_keeps_any_stop_reason(monkeypatch):
-    events = _anthropic_events(_TEXT, stop="max_tokens")
-    sample = _run_stream(monkeypatch, _ANTHROPIC, events)
+_STOPPED = "provider stopped before a complete text response"
+
+
+def _anthropic_usage_events(stop):
+    events = _anthropic_events(_TEXT, stop=stop)
+    events[0]["message"]["usage"] = {"input_tokens": 100, "output_tokens": 1}
+    events[-2]["usage"] = {"output_tokens": 900}
+    return events
+
+
+def _chat_usage_events(finish):
+    return [
+        _chat_delta({"content": "bill"}, finish),
+        {"choices": [], "usage": {"prompt_tokens": 100, "completion_tokens": 900}},
+    ]
+
+
+def _gemini_usage_events(finish):
+    return [
+        _gemini_event([{"text": "bill"}], finish),
+        {"usageMetadata": {"promptTokenCount": 100, "candidatesTokenCount": 900}},
+    ]
+
+
+_USAGE_ROUTES = {
+    "anthropic": (_ANTHROPIC, _anthropic_usage_events("max_tokens")),
+    "chat": (_GENERIC, _chat_usage_events("length")),
+    "gemini": (_GEMINI, _gemini_usage_events("MAX_TOKENS")),
+}
+
+
+@pytest.mark.parametrize(
+    "reason",
+    [
+        "max_tokens",
+        "refusal",
+        "pause_turn",
+        "model_context_window_exceeded",
+        "something_new",
+    ],
+)
+@pytest.mark.parametrize("model_id", ["claude-sonnet-5-5", "claude-opus-5-5"])
+def test_anthropic_incomplete_stop_reason_fails_on_every_model(
+    monkeypatch, model_id, reason
+):
+    model = {"provider": "anthropic", "model": model_id}
+    sample = _run_stream(monkeypatch, model, _anthropic_events(_TEXT, stop=reason))
+    assert sample["ok"] is False
+    assert sample["response"] == ""
+    assert sample["response_chars"] == 0
+    assert sample["failure_category"] == "provider_error"
+    assert sample["error"] == f"{_STOPPED} (stop_reason {reason})"
+
+
+@pytest.mark.parametrize("reason", ["end_turn", "stop_sequence"])
+@pytest.mark.parametrize(
+    "model_id", ["claude-sonnet-5-5", "claude-opus-5-5", "claude-fable-5-2"]
+)
+def test_anthropic_end_turn_and_stop_sequence_pass_on_every_model(
+    monkeypatch, model_id, reason
+):
+    model = {"provider": "anthropic", "model": model_id}
+    sample = _run_stream(monkeypatch, model, _anthropic_events(_TEXT, stop=reason))
     assert sample["ok"] is True
     assert sample["response"] == "bill"
 
 
-@pytest.mark.parametrize("finish", ["STOP", "MAX_TOKENS"])
-def test_gemini_finish_reason_before_the_last_chunk_completes(monkeypatch, finish):
+def test_anthropic_message_delta_without_stop_reason_fails(monkeypatch):
+    events = _anthropic_events(_TEXT, stop=None)
+    sample = _run_stream(monkeypatch, _ANTHROPIC, events)
+    assert sample["ok"] is False
+    assert sample["error"] == f"{_STOPPED} (stop_reason missing)"
+
+
+_CHAT_ROUTES = {
+    "openai": {"provider": "openai", "model": "gpt-4.1-mini"},
+    "openrouter": {"provider": "openrouter", "model": "z-ai/glm-5.3"},
+    "xai": {"provider": "xai", "model": "grok-4"},
+    "deepseek": {"provider": "deepseek", "model": "deepseek-flash"},
+    "qwen": {"provider": "qwen", "model": "qwen3.8-max"},
+    "openai_compatible": _GENERIC,
+}
+
+
+@pytest.mark.parametrize("reason", ["length", "content_filter", "error", "eos_token"])
+@pytest.mark.parametrize("route", sorted(_CHAT_ROUTES))
+def test_chat_completions_finish_reason_other_than_stop_fails(
+    monkeypatch, route, reason
+):
+    for name in (
+        "OPENAI_API_KEY",
+        "OPENROUTER_API_KEY",
+        "XAI_API_KEY",
+        "DEEPSEEK_API_KEY",
+        "DASHSCOPE_API_KEY",
+    ):
+        monkeypatch.setenv(name, "test")
+    sample = _run_stream(
+        monkeypatch, _CHAT_ROUTES[route], [_chat_delta({"content": "x"}, reason)]
+    )
+    assert sample["ok"] is False
+    assert sample["error"] == f"{_STOPPED} (finish_reason {reason})"
+
+
+def test_chat_completions_without_finish_reason_is_unchanged(monkeypatch):
+    sample = _run_stream(monkeypatch, _GENERIC, [_chat_delta({"content": "ok"})])
+    assert sample["ok"] is True
+    assert sample["response"] == "ok"
+
+
+@pytest.mark.parametrize("empty_on", ["every-chunk", "in-progress-chunks"])
+def test_chat_completions_empty_finish_reason_is_no_value(monkeypatch, empty_on):
+    last = "" if empty_on == "every-chunk" else "stop"
+    events = [_chat_delta({"content": "o"}, ""), _chat_delta({"content": "k"}, last)]
+    sample = _run_stream(monkeypatch, _GENERIC, events)
+    assert sample["ok"] is True
+    assert sample["response"] == "ok"
+
+
+@pytest.mark.parametrize(
+    "reason",
+    ["MAX_TOKENS", "SAFETY", "RECITATION", "OTHER", "FINISH_REASON_UNSPECIFIED"],
+)
+def test_gemini_finish_reason_other_than_stop_fails(monkeypatch, reason):
+    events = [_gemini_event([{"text": "bill"}], reason)]
+    sample = _run_stream(monkeypatch, _GEMINI, events)
+    assert sample["ok"] is False
+    assert sample["error"] == f"{_STOPPED} (finishReason {reason})"
+
+
+@pytest.mark.parametrize("route", sorted(_USAGE_ROUTES))
+def test_stopped_early_request_keeps_reported_usage(monkeypatch, route):
+    model, events = _USAGE_ROUTES[route]
+    sample = _run_stream(monkeypatch, model, events)
+    assert sample["ok"] is False
+    assert sample["input_tokens"] == 100
+    assert sample["output_tokens"] == 900
+
+
+@pytest.mark.parametrize("route", sorted(_USAGE_ROUTES))
+def test_stopped_early_request_is_priced_and_fails(monkeypatch, route):
+    from llm_preflight.runner import run_benchmark
+
+    model, events = _USAGE_ROUTES[route]
+    for name in ("ANTHROPIC_API_KEY", "GEMINI_API_KEY", "CUSTOM_KEY"):
+        monkeypatch.setenv(name, "test")
+    monkeypatch.setattr(
+        "urllib.request.urlopen", lambda request, timeout: _StreamResponse(events)
+    )
+    result = run_benchmark(
+        {
+            "prompt": "hello",
+            "validation": {"max_chars": 500},
+            "models": [
+                {**model, "input_cost_per_million": 1, "output_cost_per_million": 2}
+            ],
+            "repetitions": 1,
+            "warmups": 0,
+        }
+    )
+    summary = result["models"][0]["summary"]
+    assert result["decision"]["state"] == "fail"
+    assert "api_failure" in json.dumps(result["decision"])
+    assert summary["estimated_cost_usd"] == pytest.approx(0.0019)
+    assert result["cost_confidence"] == "complete"
+
+
+@pytest.mark.parametrize(
+    "reason", ["x" * 41, "bad value", "max_tokens\n", "\x1b[31m", {"a": 1}]
+)
+def test_stop_reason_error_never_echoes_an_unsafe_value(monkeypatch, reason):
+    events = _anthropic_events(_TEXT, stop=reason)
+    sample = _run_stream(monkeypatch, _ANTHROPIC, events)
+    assert sample["error"] == f"{_STOPPED} (stop_reason unrecognized)"
+
+
+def test_stop_reason_value_never_becomes_a_retryable_category(monkeypatch):
+    calls = []
+    events = _anthropic_events(_TEXT, stop="timeout")
+    sample = _run_stream(monkeypatch, _ANTHROPIC, events, calls=calls)
+    assert sample["failure_category"] == "provider_error"
+    assert sample["attempts"] == 1
+    assert len(calls) == 1
+
+
+def test_gemini_finish_reason_before_the_last_chunk_completes(monkeypatch):
     events = [
-        _gemini_event([{"text": "bill"}], finish),
+        _gemini_event([{"text": "bill"}], "STOP"),
         {"usageMetadata": {"promptTokenCount": 3, "candidatesTokenCount": 1}},
     ]
     sample = _run_stream(monkeypatch, _GEMINI, events)

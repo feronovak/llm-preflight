@@ -1184,7 +1184,12 @@ def test_restricted_mythos_stream_preserves_cache_and_rejects_incomplete_evidenc
     sample = create_client(model, 10).run("hi", {"retry": {"max_attempts": 1}})
     if failure:
         assert sample["ok"] is False
-        assert estimate_sample_cost(sample, model) is None
+        # A reply stopped by the token limit was billed, so it keeps its cost.
+        assert estimate_sample_cost(sample, model) == (
+            pytest.approx(expected_cost)
+            if failure == "limit" and expected_cost is not None
+            else None
+        )
     else:
         assert sample["ok"] is True
         assert sample["response"] == "billing"

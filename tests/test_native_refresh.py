@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 from llm_preflight.client import create_client, validate_native_request_options
+from llm_preflight.features import check_budget, estimate_budget
 from llm_preflight.pricing import PUBLIC_PRICING, estimate_sample_cost
 
 NATIVE_CASES = [
@@ -249,6 +250,65 @@ def test_native_provider_options_cannot_replace_planned_identity_or_limit(
         validate_native_request_options(config, options)
     with pytest.raises(ValueError, match="cannot override"):
         create_client(config, 10).body("hi", options)
+
+
+@pytest.mark.parametrize(
+    "provider,model",
+    [
+        ("openai", "gpt-4.1"),
+        ("openrouter", "openai/gpt-4.1"),
+        ("xai", "grok-4"),
+        ("anthropic", "claude-sonnet-4-5"),
+        ("openai_compatible", "local-model"),
+    ],
+)
+@pytest.mark.parametrize(
+    "field", ["max_tokens", "max_completion_tokens", "max_output_tokens"]
+)
+@pytest.mark.parametrize("form", ["flat", "all", "provider"])
+def test_provider_options_cannot_raise_output_limit(provider, model, field, form):
+    config = {"provider": provider, "model": model, "base_url": "https://host/v1"}
+    settings = {field: 32000}
+    if form != "flat":
+        settings = {provider if form == "provider" else form: settings}
+    options = {"max_output_tokens": 256, "provider_options": settings}
+    with pytest.raises(ValueError, match=r"cannot override.*request.max_output_tokens"):
+        create_client(config, 10).body("hi", options)
+
+
+@pytest.mark.parametrize("provider", ["openai", "openrouter"])
+@pytest.mark.parametrize("field", ["max_tokens", "max_completion_tokens"])
+def test_dry_run_estimate_refuses_provider_options_output_limit(provider, field):
+    config = {
+        "prompt": "hi",
+        "max_estimated_cost_usd": 0.01,
+        "request": {
+            "max_output_tokens": 256,
+            "provider_options": {field: 32000},
+        },
+        "models": [
+            {
+                "provider": provider,
+                "model": "gpt-4.1",
+                "input_cost_per_million": 2,
+                "output_cost_per_million": 8,
+            }
+        ],
+    }
+    for plan in (estimate_budget, check_budget):
+        with pytest.raises(ValueError, match="cannot override"):
+            plan(config)
+
+
+def test_gemini_output_limit_equal_to_the_planned_one_still_passes():
+    options = {
+        "max_output_tokens": 256,
+        "provider_options": {"generationConfig": {"maxOutputTokens": 256}},
+    }
+    body = create_client({"provider": "gemini", "model": "gemini-2.5-flash"}, 10).body(
+        "hi", options
+    )
+    assert body["generationConfig"]["maxOutputTokens"] == 256
 
 
 @pytest.mark.parametrize("model", ["glm-5.3-flash", "glm-5.3-flashx"])
@@ -601,9 +661,9 @@ def test_gpt_6_unhashable_service_tier_gets_the_normal_refusal(tier):
 def test_gpt_56_billing_refusal_adds_no_other_gpt_6_check(monkeypatch):
     model = {"provider": "openai", "model": "gpt-5.6-sol"}
     body = create_client(model, 10).body(
-        "hi", {"provider_options": {"openai": {"max_completion_tokens": 64}}}
+        "hi", {"provider_options": {"openai": {"user": "fixture-user"}}}
     )
-    assert body["max_completion_tokens"] == 64
+    assert body["user"] == "fixture-user"
 
     monkeypatch.setenv("OPENAI_API_KEY", "fixture-key")
     reply = {

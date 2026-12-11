@@ -468,6 +468,34 @@ def test_dry_run_plan_schema_describes_budget_limits(tmp_path):
     assert schema["properties"]["violations"]["items"] == {"type": "string"}
 
 
+def test_dry_run_plan_refuses_a_provider_options_output_limit(tmp_path):
+    (tmp_path / "benchmark.json").write_text(
+        json.dumps(
+            {
+                "prompt": "hi",
+                "request": {"provider_options": {"max_completion_tokens": 32000}},
+                "models": [{"provider": "openai", "model": "gpt-4.1"}],
+            }
+        )
+    )
+
+    result = mcp._response(
+        {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {
+                "name": "dry_run_plan",
+                "arguments": {"config": "benchmark.json"},
+            },
+        },
+        tmp_path,
+    )["result"]
+
+    assert result["isError"] is True
+    assert "request.max_output_tokens" in json.dumps(result)
+
+
 @pytest.mark.parametrize(("cap", "ok"), [(1, False), (6, True)])
 def test_dry_run_plan_breach_sets_ok_false(tmp_path, cap, ok):
     (tmp_path / "benchmark.json").write_text(

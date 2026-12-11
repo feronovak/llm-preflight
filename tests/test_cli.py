@@ -2788,6 +2788,23 @@ def test_main_dry_run_prints_resolved_plan_without_running(
     assert output["pricing_coverage"]["summary"]["priced"] == 1
 
 
+def test_main_dry_run_refuses_a_provider_options_output_limit(
+    monkeypatch, tmp_path, capsys
+):
+    config = tmp_path / "benchmark.json"
+    config.write_text(
+        '{"prompt":"hello","models":[{"provider":"openai","model":"gpt-4.1"}],'
+        '"request":{"provider_options":{"max_completion_tokens":32000}}}'
+    )
+    monkeypatch.setattr(sys, "argv", ["llm-preflight", str(config), "--dry-run"])
+
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main()
+
+    assert exit_info.value.code == 2
+    assert "request.max_output_tokens" in capsys.readouterr().err
+
+
 def test_main_dry_run_prints_human_readable_plan_by_default(
     monkeypatch, tmp_path, capsys
 ):

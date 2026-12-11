@@ -44,7 +44,7 @@ one top-level `prompt` or one or more named `prompts`.
 | `max_output_tokens` | `256` | Maximum generated tokens for native providers. `max_tokens` is accepted for compatibility. |
 | `system_prompt` | — | Shared system instructions. |
 | `input_images` | — | Explicit local PNG, JPEG, WEBP, or GIF fixtures for supported image-to-text routes. |
-| `provider_options` | `{}` | Provider request body fields; one object or `{all, provider}` maps (`openai_compatible` is valid for a custom OpenAI-style endpoint). On `anthropic` rows `speed` other than `standard` is refused. On `openai` rows with a bundled price, and on GPT-6, `service_tier` other than `default`, `standard` or `auto` is refused; GPT-6 and the bundled GPT-5.6 models also refuse `prompt_cache_retention` other than `30m` ([details](configuration.md)). |
+| `provider_options` | `{}` | Provider request body fields; one object or `{all, provider}` maps (`openai_compatible` is valid for a custom OpenAI-style endpoint). On `anthropic` rows `speed` other than `standard` is refused. On `openai` rows with a bundled price, and on GPT-6, `service_tier` other than `default`, `standard` or `auto` is refused; GPT-6 and the bundled GPT-5.6 models also refuse `prompt_cache_retention` other than `30m`. On every route `max_tokens`, `max_completion_tokens` and `max_output_tokens` are refused; set `request.max_output_tokens` ([details](configuration.md)). |
 | `retry` | two attempts | `true` or an object described below. |
 
 For the `mock` provider only, `response` supplies the returned text when it is

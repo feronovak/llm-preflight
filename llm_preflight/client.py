@@ -240,6 +240,21 @@ def _validate_openai_standard_pricing(
         raise ValueError(f"{family} preflight supports 30m cache-write pricing only")
 
 
+_OUTPUT_LIMIT_KEYS = frozenset(
+    {"max_tokens", "max_completion_tokens", "max_output_tokens"}
+)
+
+
+def _reject_output_limit_override(provider_options: dict[str, Any]) -> None:
+    """Refuse a limit the cost estimate would not see."""
+    if _OUTPUT_LIMIT_KEYS & provider_options.keys():
+        raise ValueError(
+            "provider_options cannot override token limits (max_tokens, "
+            "max_completion_tokens, max_output_tokens); "
+            "set request.max_output_tokens"
+        )
+
+
 def validate_native_request_options(
     model: dict[str, Any], options: dict[str, Any]
 ) -> None:
@@ -268,6 +283,7 @@ def validate_native_request_options(
                 + ", ".join(sorted(unsupported))
                 + "; use the configured prompt and request.max_output_tokens"
             )
+    _reject_output_limit_override(_provider_options(options, provider))
     if (
         provider == "anthropic"
         and _provider_options(options, provider).get("speed", "standard") != "standard"

@@ -365,6 +365,7 @@ def test_usage_evidence_survives_protocol_and_automation(
             payload["usage"] = {"input_tokens": 100, "output_tokens": 20}
         body = json.dumps(payload).encode()
     else:
+        ending = []
         if adapter == "chat":
             event = {"choices": [{"delta": {"content": "billing"}}]}
             if reported:
@@ -373,16 +374,23 @@ def test_usage_evidence_survives_protocol_and_automation(
             event = {"type": "content_block_delta", "delta": {"text": "billing"}}
             if reported:
                 event["usage"] = {"input_tokens": 100, "output_tokens": 20}
+            ending = [{"type": "message_delta"}, {"type": "message_stop"}]
         else:
-            event = {"candidates": [{"content": {"parts": [{"text": "billing"}]}}]}
+            candidate = {
+                "content": {"parts": [{"text": "billing"}]},
+                "finishReason": "STOP",
+            }
+            event = {"candidates": [candidate]}
             if reported:
                 event["usageMetadata"] = {
                     "promptTokenCount": 100,
                     "candidatesTokenCount": 20,
                 }
         # A later event without usage must not replace known counts with zero.
+        events = [event, {}, *ending]
         body = (
-            "data: " + json.dumps(event) + "\n\ndata: {}\n\ndata: [DONE]\n\n"
+            "".join(f"data: {json.dumps(item)}\n\n" for item in events)
+            + "data: [DONE]\n\n"
         ).encode()
 
     requests = []

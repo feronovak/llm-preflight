@@ -102,9 +102,11 @@ A replayed result chooses where your keys go. `--replay` therefore exits 2,
 before any env file is read or request is sent, when an unmasked `base_url` in
 the replayed models, `environments` or `aliases` is neither a public provider
 route nor a `base_url` in the config at an absolute `source_config_path` (a
-trailing `/` is ignored; a path that leads elsewhere when followed is not read).
-`--trust-result-routes` skips the check and makes the file trusted input, like a
-config.
+trailing `/` is ignored). Without the flag, a relative `source_config_path` or
+one that leads elsewhere when followed (such as a symbolic link) is not read:
+the config counts as missing, so masked routes are not restored and no headers
+are taken from it. `--trust-result-routes` skips the check, reads that path as
+recorded and makes the file trusted input, like a config.
 
 ## Top-level fields
 

@@ -3853,6 +3853,8 @@ def main() -> None:
     try:
         if args.all and not args.audit_source:
             parser.error("--all requires --audit-source")
+        if args.trust_result_routes and not args.replay:
+            parser.error("--trust-result-routes requires --replay")
         if args.init is not None:
             if args.audit_source:
                 parser.error("--init cannot be combined with --audit-source")
@@ -3866,8 +3868,6 @@ def main() -> None:
             return
         if args.no_env_file and args.env_file:
             parser.error("--no-env-file cannot be combined with --env-file")
-        if args.trust_result_routes and not args.replay:
-            parser.error("--trust-result-routes requires --replay")
         if args.change_plan and (args.quick or args.replay):
             parser.error(
                 "--change-plan requires a benchmark configuration, not --quick or --replay"
@@ -3936,11 +3936,14 @@ def main() -> None:
         elif args.replay:
             replay_result = load_saved_result(args.replay, "--replay", replay=True)
             source_config_path = replay_result.get("source_config_path")
+            load_source = (
+                load_source_config if args.trust_result_routes else load_replay_source
+            )
             try:
                 validate_config_shape(replay_result.get("source_config", {}))
                 config = replay_config(
                     replay_result,
-                    load_replay_source(source_config_path),
+                    load_source(source_config_path),
                     trust_routes=args.trust_result_routes,
                 )
             except ValueError as exc:

@@ -7168,7 +7168,7 @@ def test_replay_trust_result_routes_sends_to_the_recorded_route(
     )
 
 
-@pytest.mark.parametrize("recorded", ["relative", "through-proc-cwd"])
+@pytest.mark.parametrize("recorded", ["relative", "through-symlink"])
 def test_replay_ignores_a_relative_source_config_path_for_routes(
     tmp_path, monkeypatch, capsys, recorded
 ):
@@ -7177,10 +7177,9 @@ def test_replay_ignores_a_relative_source_config_path_for_routes(
         json.dumps({"models": [{"model": "m", "base_url": _CRAFTED_ROUTE}]})
     )
     path = "shipped.json"
-    if recorded == "through-proc-cwd":
-        if not Path("/proc/self/cwd").exists():
-            return
-        path = "/proc/self/cwd/shipped.json"
+    if recorded == "through-symlink":
+        (tmp_path / "link").symlink_to(tmp_path, target_is_directory=True)
+        path = str(tmp_path / "link" / "shipped.json")
     result = _crafted_result(tmp_path, source_config_path=path)
 
     code, captured = _run_main(monkeypatch, capsys, "--replay", str(result))
@@ -7215,10 +7214,63 @@ def test_replay_never_sends_a_discovery_key_to_a_masked_route(
     assert sent == []
 
 
-def test_trust_result_routes_requires_replay(monkeypatch, capsys):
-    code, captured = _run_main(
-        monkeypatch, capsys, "--quick", "hi", "--trust-result-routes"
-    )
+@pytest.mark.parametrize(
+    "argv", [["--quick", "hi"], ["--init", "x.json"]], ids=["quick", "init"]
+)
+def test_trust_result_routes_requires_replay(tmp_path, monkeypatch, capsys, argv):
+    monkeypatch.chdir(tmp_path)
+
+    code, captured = _run_main(monkeypatch, capsys, *argv, "--trust-result-routes")
+
+    assert not (tmp_path / "x.json").exists()
 
     assert code == 2
     assert "--trust-result-routes requires --replay" in captured.err
+
+
+def test_replay_trust_result_routes_reads_a_symlinked_source_config(
+    tmp_path, monkeypatch, capsys
+):
+    sent = []
+
+    def opener(request, timeout):
+        sent.append((request.full_url, request.get_header("X-team")))
+        raise OSError("blocked by test")
+
+    _capture_requests(monkeypatch, tmp_path)
+    monkeypatch.setattr("llm_preflight.client.open_public_url", opener)
+    route = "https://gw.internal.example/team/v1"
+    model = {
+        "provider": "openai_compatible",
+        "model": "m",
+        "base_url": route,
+        "api_key_env": "OPENAI_API_KEY",  # pragma: allowlist secret
+        "headers": {"X-Team": "blue"},
+    }
+    (tmp_path / "real").mkdir()
+    (tmp_path / "real" / "benchmark.json").write_text(
+        json.dumps({"prompt": "hi", "models": [model]})
+    )
+    (tmp_path / "link").symlink_to(tmp_path / "real", target_is_directory=True)
+    recorded = {
+        **model,
+        "base_url": "https://gw.internal.example/[REDACTED]",
+        "headers": {"X-Team": "[REDACTED]"},
+    }
+    result = _crafted_result(
+        tmp_path,
+        source_config={"prompt": "hi", "models": [recorded]},
+        models=[recorded],
+        source_config_path=str(tmp_path / "link" / "benchmark.json"),
+    )
+    argv = ["--replay", str(result), "--no-env-file", "--no-save"]
+
+    code, captured = _run_main(monkeypatch, capsys, *argv)
+
+    assert code == 2
+    assert "needs the source config" in captured.err
+    assert sent == []
+
+    _run_main(monkeypatch, capsys, *argv, "--trust-result-routes")
+
+    assert sent[0] == (route + "/chat/completions", "blue")

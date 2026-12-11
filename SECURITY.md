@@ -35,7 +35,7 @@ mitigation. Do not include active API keys.
   `environments` or `aliases` is neither a public provider route nor a
   `base_url` in the config at an absolute `source_config_path` (a trailing `/`
   is ignored). A relative path, or one that leads elsewhere when followed (such
-  as a symbolic link), is not read. A masked route is never sent to. The check
+  as a symbolic link), is not read without the flag. A masked route is never sent to. The check
   covers routes only: it does not limit which `api_key_env` goes to an allowed
   route, and a `source_config_path` that points at a file the sender also gave
   you vouches for its routes. `--trust-result-routes` turns the check off and

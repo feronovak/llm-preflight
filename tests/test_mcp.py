@@ -2762,7 +2762,9 @@ def test_validate_config_refuses_unsupported_meta_request_options(tmp_path):
     assert "stop" in content["checks"][0]["message"]
 
 
-@pytest.mark.parametrize("name", ["dry_run_plan", "validate_config", "run_preflight"])
+@pytest.mark.parametrize(
+    "name", ["dry_run_plan", "validate_config", "migrate_plan", "run_preflight"]
+)
 def test_negative_run_count_is_a_tool_error(monkeypatch, tmp_path, name):
     (tmp_path / "benchmark.json").write_text(
         '{"prompt":"hi","warmups":-1,'

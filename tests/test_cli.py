@@ -7064,3 +7064,15 @@ def test_interactive_rejects_a_negative_run_count_before_the_first_prompt(
     )
 
     assert asked == []
+
+
+@pytest.mark.parametrize("mode", [["--dry-run"], ["--doctor"]])
+@pytest.mark.parametrize("field", ["warmups", "repetitions", "suite_repetitions"])
+def test_null_run_count_is_a_config_error_not_a_traceback(
+    monkeypatch, tmp_path, capsys, mode, field
+):
+    config = _write_mock_config(tmp_path, **{field: None})
+
+    _assert_rejected_before_any_request(
+        monkeypatch, tmp_path, capsys, [str(config), *mode], field
+    )

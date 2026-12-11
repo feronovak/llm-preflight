@@ -382,7 +382,8 @@ def run_counts(config: dict[str, Any]) -> tuple[int, int, int]:
     """`warmups`, `repetitions` and `suite_repetitions` with their defaults.
 
     A negative count is refused: the runner would send nothing for it while the
-    request and cost caps subtracted it.
+    request and cost caps subtracted it. A `null`, list or object is refused
+    with the same message.
     """
     counts = []
     for field, default in (
@@ -390,11 +391,14 @@ def run_counts(config: dict[str, Any]) -> tuple[int, int, int]:
         ("repetitions", 5),
         ("suite_repetitions", 1),
     ):
-        value = int(config.get(field, default))
+        raw = config.get(field, default)
+        error = f"'{field}' must be a non-negative integer, got {json.dumps(raw)}"
+        try:
+            value = int(raw)
+        except TypeError as exc:
+            raise ValueError(error) from exc
         if value < 0:
-            raise ValueError(
-                f"'{field}' must be a non-negative integer, got {config[field]}"
-            )
+            raise ValueError(error)
         counts.append(value)
     return counts[0], counts[1], counts[2]
 

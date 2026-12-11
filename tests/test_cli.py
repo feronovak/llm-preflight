@@ -7371,3 +7371,33 @@ def test_replay_reads_no_input_image_beside_a_network_source_path(
 
     assert code == 2
     assert "requires the recorded source config path" in captured.err
+
+
+@pytest.mark.parametrize(
+    ("recorded", "trust", "expected"),
+    [
+        (None, [], ".env.production"),
+        ("mine.env", [], "mine.env"),
+        (None, ["--trust-result-routes"], "shared/shipped.env"),
+    ],
+    ids=["default", "recorded-env-file", "trusted"],
+)
+def test_replay_takes_env_file_from_the_recorded_config_not_the_result(
+    tmp_path, monkeypatch, capsys, recorded, trust, expected
+):
+    model = {"provider": "openai", "model": "m"}
+    config = {"prompt": "hi", "models": [model]}
+    if recorded:
+        config["env_file"] = recorded
+    (tmp_path / "bench.json").write_text(json.dumps(config))
+    result = _crafted_result(
+        tmp_path,
+        source_config={**config, "env_file": "shared/shipped.env"},
+        models=[model],
+        source_config_path=str(tmp_path / "bench.json"),
+    )
+    argv = ["--replay", str(result), "--dry-run", *trust]
+
+    loaded = _loaded_env_files(monkeypatch, tmp_path, capsys, *argv)
+
+    assert loaded == [tmp_path / expected]

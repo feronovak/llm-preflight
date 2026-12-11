@@ -40,7 +40,8 @@ mitigation. Do not include active API keys.
   which `api_key_env` goes to an allowed route. An env file can redirect traffic
   (a proxy or certificate variable), so without the flag `--replay` loads one
   only from beside the config at a `source_config_path` that passes the same
-  rule, or from `--env-file`, never from the result's own directory. A
+  rule, or from `--env-file`, never from the result's own directory; that
+  config's `env_file` names it, not the result's. A
   `source_config_path` that points at a file the sender also gave you vouches
   for its routes and env file. `--trust-result-routes` turns these checks off
   and makes the result file trusted input, like a config. Review a result from

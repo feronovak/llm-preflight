@@ -776,6 +776,27 @@ def _check_replay_routes(config: dict[str, Any], source: dict[str, Any] | None) 
         )
 
 
+def _use_recorded_env_files(
+    config: dict[str, Any], source: dict[str, Any] | None
+) -> None:
+    """Take `env_file`, also of each environment, from the source config only.
+
+    The result's own value could name a file shipped beside it.
+    """
+    environments = config.get("environments")
+    recorded = (source or {}).get("environments")
+    scopes = [(config, source)]
+    if isinstance(environments, dict):
+        recorded = recorded if isinstance(recorded, dict) else {}
+        scopes += [(env, recorded.get(name)) for name, env in environments.items()]
+    for scope, origin in scopes:
+        if not isinstance(scope, dict):
+            continue
+        scope.pop("env_file", None)
+        if isinstance(origin, dict) and "env_file" in origin:
+            scope["env_file"] = origin["env_file"]
+
+
 def _masks_to(route: str, recorded: str, provider: str) -> bool:
     """Whether a result of this provider can hold `route` as `recorded`."""
     if mask_base_url(route) == recorded:
@@ -1020,6 +1041,7 @@ def replay_config(
         config["request"] = settings["request"]
     if not trust_routes:
         _check_replay_routes(config, source)
+        _use_recorded_env_files(config, source)
     return config
 
 

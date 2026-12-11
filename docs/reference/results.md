@@ -108,7 +108,8 @@ the config counts as missing, so masked routes are not restored and no headers
 are taken from it. A Windows UNC or `\\?\` path is treated the same way. An
 env file can redirect traffic, so without the flag one is loaded only from
 beside a recorded config that can be read this way (or from `--env-file`),
-never from the result's own directory. `--trust-result-routes` skips the check,
+never from the result's own directory. Which file that is comes from the
+recorded config's `env_file`, not the result's. `--trust-result-routes` skips the check,
 reads that path and its env file as before and makes the file trusted input,
 like a config.
 

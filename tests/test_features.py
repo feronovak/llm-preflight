@@ -1622,3 +1622,18 @@ def test_load_replay_source_never_reads_a_windows_network_path(monkeypatch, path
 
     assert features.load_replay_source(path) is None
     assert read == []
+
+
+def test_replay_config_takes_overlay_env_files_from_the_recorded_config():
+    result = _replay_result({"provider": "mock", "model": "m"})
+    result["source_config"]["env_file"] = "shipped.env"
+    result["source_config"]["environments"] = {
+        "ci": {"env_file": "shipped.env"},
+        "prod": {"env_file": "shipped.env"},
+    }
+    source = {"environments": {"ci": {"env_file": "ci.env"}}}
+
+    config = replay_config(result, source)
+
+    assert "env_file" not in config
+    assert config["environments"] == {"ci": {"env_file": "ci.env"}, "prod": {}}

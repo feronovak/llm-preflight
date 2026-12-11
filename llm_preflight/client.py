@@ -561,9 +561,14 @@ class ProviderClient(ABC):
         """Return a text delta and any input/output token usage."""
 
     requires_complete_stream = False
+    completion_evidence: frozenset[str] = frozenset({"terminal"})
 
     def terminal_event(self, event: dict[str, Any]) -> bool:
         return False
+
+    def event_evidence(self, event: dict[str, Any]) -> set[str]:
+        """The parts of `completion_evidence` this event carries."""
+        return {"terminal"} if self.terminal_event(event) else set()
 
     def event_model(self, event: dict[str, Any]) -> Any:
         """The model an event says answered; OpenAI-compatible chunks name it."""
@@ -597,7 +602,7 @@ class ProviderClient(ABC):
             content: list[str] = []
             usage: dict[str, Any] = {}
             models: list[Any] = []
-            completed = False
+            evidence: set[str] = set()
             try:
                 endpoint = self.endpoint()
                 require_http_url(endpoint)
@@ -629,7 +634,7 @@ class ProviderClient(ABC):
                         if not isinstance(event, dict):
                             raise TypeError("provider stream event must be an object")
                         text, event_usage = self.parse_event(event)
-                        completed = completed or self.terminal_event(event)
+                        evidence |= self.event_evidence(event)
                         models.append(self.event_model(event))
                         usage.update(
                             {
@@ -644,7 +649,10 @@ class ProviderClient(ABC):
                             if first_token_at is None:
                                 first_token_at = time.perf_counter()
                             content.append(text)
-                    if self.requires_complete_stream and not completed:
+                    if (
+                        self.requires_complete_stream
+                        and not self.completion_evidence <= evidence
+                    ):
                         raise ValueError(
                             "provider stream ended before a complete response"
                         )
@@ -1217,17 +1225,21 @@ def _one_hour_cache_writes(usage: dict[str, Any]) -> bool:
 
 
 class AnthropicClient(ProviderClient):
+    requires_complete_stream = True
+    # `message_delta` carries the final output count, `message_stop` ends the stream.
+    completion_evidence = frozenset({"message_delta", "message_stop"})
+
     def __init__(self, model: dict[str, Any], timeout: float):
         super().__init__(model, timeout)
-        self.requires_complete_stream = model["model"] in {
+        self.requires_end_turn = model["model"] in {
             "claude-fable-5-1",
             "claude-fable-5-2",
             "claude-mythos-5-1",
             "claude-mythos-5-2",
         }
 
-    def terminal_event(self, event: dict[str, Any]) -> bool:
-        return event.get("type") == "message_stop"
+    def event_evidence(self, event: dict[str, Any]) -> set[str]:
+        return {str(event.get("type"))} & self.completion_evidence
 
     def _geo_fields(
         self, usage: dict[str, Any], request_options: dict[str, Any]
@@ -1280,7 +1292,7 @@ class AnthropicClient(ProviderClient):
             and (event.get("delta") or {}).get("stop_reason") == "tool_use"
         ):
             raise ValueError(TOOL_CALL_ERROR)
-        if self.requires_complete_stream and event.get("type") == "message_delta":
+        if self.requires_end_turn and event.get("type") == "message_delta":
             reason = (event.get("delta") or {}).get("stop_reason")
             if reason not in {None, "end_turn", "stop_sequence"}:
                 raise ValueError("Anthropic did not finish a complete text response")
@@ -1339,6 +1351,12 @@ def _gemini_has_tool_call(candidates: Any) -> bool:
 
 
 class GeminiClient(ProviderClient):
+    requires_complete_stream = True
+
+    def terminal_event(self, event: dict[str, Any]) -> bool:
+        candidates = event.get("candidates") or []
+        return bool(candidates and candidates[0].get("finishReason"))
+
     def endpoint(self) -> str:
         model = self.model["model"]
         return (

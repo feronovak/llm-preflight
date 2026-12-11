@@ -6992,3 +6992,98 @@ def test_missing_discovery_keys_lists_a_shared_key_once(monkeypatch):
     }
 
     assert cli._missing_discovery_keys(config) == ["SHARED_DISCOVERY_KEY"]
+
+
+def _write_mock_config(tmp_path, **settings):
+    path = tmp_path / "benchmark.json"
+    path.write_text(
+        json.dumps(
+            {
+                "prompt": "hi",
+                "models": [{"provider": "mock", "model": "m", "response": "ok"}],
+                **settings,
+            }
+        )
+    )
+    return path
+
+
+def _assert_rejected_before_any_request(monkeypatch, tmp_path, capsys, argv, field):
+    monkeypatch.chdir(tmp_path)
+    built = []
+    monkeypatch.setattr(
+        "llm_preflight.runner.create_client",
+        lambda model, _timeout: built.append(model),
+    )
+    monkeypatch.setattr(sys, "argv", ["llm-preflight", *argv])
+
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main()
+
+    assert exit_info.value.code == 2
+    assert f"'{field}' must be a non-negative integer" in capsys.readouterr().err
+    assert built == []
+    assert not (tmp_path / "results").exists()
+
+
+@pytest.mark.parametrize("mode", [["--dry-run"], ["--doctor"], []])
+@pytest.mark.parametrize("field", ["warmups", "repetitions", "suite_repetitions"])
+def test_negative_run_count_exits_2_before_any_request(
+    monkeypatch, tmp_path, capsys, mode, field
+):
+    config = _write_mock_config(tmp_path, **{field: -1})
+
+    _assert_rejected_before_any_request(
+        monkeypatch, tmp_path, capsys, [str(config), *mode], field
+    )
+
+
+def test_environment_overlay_with_a_negative_warmups_exits_2(
+    monkeypatch, tmp_path, capsys
+):
+    config = _write_mock_config(tmp_path, environments={"ci": {"warmups": -1}})
+
+    _assert_rejected_before_any_request(
+        monkeypatch,
+        tmp_path,
+        capsys,
+        [str(config), "--env", "ci", "--dry-run"],
+        "warmups",
+    )
+
+
+def test_interactive_rejects_a_negative_run_count_before_the_first_prompt(
+    monkeypatch, tmp_path, capsys
+):
+    config = _write_mock_config(tmp_path, warmups=-1)
+    asked = []
+    monkeypatch.setattr("builtins.input", lambda *args: asked.append(args) or "")
+
+    _assert_rejected_before_any_request(
+        monkeypatch, tmp_path, capsys, [str(config), "--interactive"], "warmups"
+    )
+
+    assert asked == []
+
+
+@pytest.mark.parametrize("mode", [["--dry-run"], ["--doctor"]])
+@pytest.mark.parametrize("field", ["warmups", "repetitions", "suite_repetitions"])
+def test_null_run_count_is_a_config_error_not_a_traceback(
+    monkeypatch, tmp_path, capsys, mode, field
+):
+    config = _write_mock_config(tmp_path, **{field: None})
+
+    _assert_rejected_before_any_request(
+        monkeypatch, tmp_path, capsys, [str(config), *mode], field
+    )
+
+
+@pytest.mark.parametrize("value", [float("-inf"), float("nan")])
+def test_non_finite_run_count_exits_2_naming_the_field(
+    monkeypatch, tmp_path, capsys, value
+):
+    config = _write_mock_config(tmp_path, warmups=value)
+
+    _assert_rejected_before_any_request(
+        monkeypatch, tmp_path, capsys, [str(config), "--dry-run"], "warmups"
+    )

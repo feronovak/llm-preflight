@@ -8,6 +8,10 @@ All notable changes to this project are documented here.
 
 - A Claude Code plugin. When a turn ends with changes to a model ID, prompt, schema or tool definition, its hook runs `--change-plan` and, when your config declares fixtures or tools, `--contract-check`, then tells you which no-spend checks to run. A failing contract check blocks the turn once so Claude can fix it. The hook sends no provider request and approves nothing. Install it with `claude plugin marketplace add feronovak/llm-preflight` and `claude plugin install llm-preflight@llm-preflight`. See [Claude Code plugin](docs/automation/claude-code-plugin.md).
 
+### Fixed
+
+- A negative `warmups`, `repetitions` or `suite_repetitions` is now a config error. Breaking: a negative `warmups` or `repetitions` made `--dry-run` and the request and cost caps count fewer requests than the run sent, down to 0, so a run over `max_requests` or `max_estimated_cost_usd` was sent and could pass. The benchmark command in every mode (`--dry-run`, `--doctor`, live, interactive, with or without `--env`), `canary approve`, `canary run` and the MCP `validate_config`, `dry_run_plan`, `migrate_plan` and `run_preflight` tools now reject the value, name the field and send no request; these CLI commands exit 2. `gate` (CLI and MCP) reports such a config as `undecided` with `config_error`, and the CLI exits 3. A `null` or non-finite count is rejected the same way. Zero stays valid. See [configuration schema](docs/reference/configuration-schema.md).
+
 ## 2.29.3 - 2026-12-09
 
 ### Added

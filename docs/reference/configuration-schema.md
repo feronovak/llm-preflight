@@ -16,9 +16,9 @@ one top-level `prompt` or one or more named `prompts`.
 | `discovery` | `[]` | Provider-catalog sources. |
 | `prompts` | `[]` | Named reusable custom prompt tests. |
 | `profiles` | — | Built-in/custom test selector (string or list of strings); use `all` for built-ins. |
-| `repetitions` | `5` | Measured runs per model for a single top-level prompt. |
-| `suite_repetitions` | `1` | Repetitions of each case in selected test profiles. |
-| `warmups` | `1` | Per-model warmup calls; per profile when tests are selected. |
+| `repetitions` | `5` | Measured runs per model for a single top-level prompt. Non-negative integer; a negative value is a config error (exit 2). |
+| `suite_repetitions` | `1` | Repetitions of each case in selected test profiles. Non-negative integer; a negative value is a config error (exit 2). |
+| `warmups` | `1` | Per-model warmup calls; per profile when tests are selected. Non-negative integer; a negative value is a config error (exit 2). |
 | `concurrency` | `1` | Parallel calls for a top-level prompt. |
 | `timeout_seconds` | `120` | Provider connect/read timeout, not a total streaming deadline. |
 | `request` | see below | Shared request options. |

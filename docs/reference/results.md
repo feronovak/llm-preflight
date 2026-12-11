@@ -241,6 +241,22 @@ counts, even when text had arrived. An Anthropic stream must contain both
 `finishReason`. The error is
 `provider stream ended before a complete response`.
 
+A reply the provider reports as refused, cut short or filtered is a failed
+request too, even when it has text. Only these values pass:
+
+| route | field | passes | no value |
+|---|---|---|---|
+| Anthropic, every model | `stop_reason` | `end_turn`, `stop_sequence` | fails |
+| `openai`, `openrouter`, `xai`, `deepseek`, `qwen`, `openai_compatible` Chat Completions | `finish_reason` | `stop` | not checked, also when empty |
+| Gemini | `finishReason` | `STOP` | fails as a cut-off stream |
+
+Tool-call values report the tool-call error above. The error here is
+`provider stopped before a complete text response (<field> <value>)`. The value
+reads `missing` when Anthropic sends none, and `unrecognized` when it is not
+1 to 40 letters, digits or underscores. Unlike the other failed requests, this
+one keeps the reported token counts, so it is priced like a completed request.
+It is not retried.
+
 Golden samples include normalized `golden_expected`, `golden_observed`, and
 `golden_valid`. Consumer-profile samples include `consumer_valid_output`,
 `contract_only_failure`, and `consumer_rejection`.

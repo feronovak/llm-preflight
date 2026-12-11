@@ -108,8 +108,10 @@ llm-preflight catalog probe benchmarks/watch.json
 Select one or a few model numbers, then confirm. The probe sends one minimal
 request and may be billable. It stores no response text—only the outcome,
 adapter, safe request settings, and a provider fingerprint when available.
-Successful models become **Ready to benchmark** locally. When the provider
-supplies a fingerprint (currently xAI), a change expires that evidence and asks
+Successful models become **Ready to benchmark** locally. A reply cut at the
+probe's 32-token limit still counts as success, except on Claude Fable and
+Mythos 5.1 and 5.2 and on routes that already failed a cut reply. When the
+provider supplies a fingerprint (currently xAI), a change expires that evidence and asks
 for a new probe; providers without one keep their evidence until you probe
 again.
 

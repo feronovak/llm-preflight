@@ -11,7 +11,10 @@ def probe_model(
     model: dict[str, Any], ledger_path: Path, timeout: float = 30
 ) -> dict[str, Any]:
     """Make one minimal provider-native request and persist only safe evidence."""
-    result = create_client(model, timeout).run(
+    client = create_client(model, timeout)
+    # The probe asks whether the model answers text, and 32 tokens can run out.
+    client.accept_length_stop()
+    result = client.run(
         "Reply with OK.",
         {"max_output_tokens": 32, "retry": {"max_attempts": 1}},
     )

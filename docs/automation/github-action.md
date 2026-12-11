@@ -221,6 +221,15 @@ routes point. A changed `base_url` sends the key to another host, and a
 changed `api_key_env` can send any variable of the job, such as the token the
 signing step uses. Approve the environment only for a diff you have read.
 
+The run also trusts the code in the checkout, which sits in the job that holds
+those credentials. Action versions up to 2.29.3 run Python from the checkout,
+so a pull request's own `json.py`, `pip/` or `llm_preflight/` runs with them
+and can write a passing record that the job then signs. Later versions keep the
+checkout off Python's import path: every Python step runs with
+`PYTHONSAFEPATH` set and ignores the job's `PYTHONPATH`. Any other step you add
+that runs files from the checkout still runs the pull request's code, so read
+the whole diff, not only the configuration.
+
 A record is only as trustworthy as the workflow that produced it: whoever can
 edit this workflow or approve the environment can produce a passing record.
 Verify signed records with `gh attestation verify RECORD --repo OWNER/REPO

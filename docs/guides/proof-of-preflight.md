@@ -281,7 +281,10 @@ Read the `Why:` line, then follow the numbered `Next:` steps; run
    pull request's configuration, its routes and base URLs above all, and the
    plan with `llm-preflight benchmark.json --dry-run`. Then start the record
    workflow from `main` with the pull request's head commit as `commit`; that
-   run sends the provider credentials wherever the configuration points.
+   run sends the provider credentials wherever the configuration points. It
+   also trusts the code in the checkout: Action versions up to 2.29.3 run
+   Python files found there, so read the whole diff. See the
+   [GitHub Action page](../automation/github-action.md#proof-of-preflight).
 2. `stale` or `superseded`: run the bounded check again. For a retired route,
    move to the replacement the dry-run names first.
 3. `inconclusive_record` or `failed_record`: open the record and read

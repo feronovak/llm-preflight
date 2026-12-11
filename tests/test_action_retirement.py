@@ -135,6 +135,11 @@ def _script(name):
     return textwrap.dedent(_step(name).split("run: |\n", 1)[1])
 
 
+def _python_env(name):
+    """The Python variables a step declares; they override the job's."""
+    return dict(re.findall(r'^        (PYTHON\w+): "(.*)"$', _step(name), re.MULTILINE))
+
+
 class Sandbox:
     """A bare remote, a checkout of the default branch, shims and a clock."""
 
@@ -203,6 +208,8 @@ class Sandbox:
             "SOURCE": ".",
             "GH_TOKEN": "test-token",
             "REPOSITORY": REPOSITORY,
+            # A job env that puts the checkout on the import path.
+            "PYTHONPATH": ".",
             **variables,
         }
 
@@ -210,7 +217,7 @@ class Sandbox:
         return subprocess.run(
             ["bash", "-e", "-c", _script(PREPARE_STEP)],
             cwd=checkout,
-            env=self.env(),
+            env=self.env(**_python_env(PREPARE_STEP)),
             capture_output=True,
             text=True,
             timeout=120,
@@ -251,6 +258,7 @@ class Sandbox:
                 SMOKE_STATE=smoke,
                 ENV_FILE=env_file,
                 GITHUB_RUN_ATTEMPT=attempt,
+                **_python_env(APPROVE_STEP),
             ),
             capture_output=True,
             text=True,
@@ -344,6 +352,30 @@ def test_action_opens_draft_pr_then_marks_ready_after_approved_pass(sandbox):
     assert not any(
         line.startswith(("pr merge", "pr close")) for line in sandbox.gh_log()
     )
+
+
+@pytest.mark.skipif(
+    sys.version_info < (3, 11),
+    reason="PREFL-817: PYTHONSAFEPATH needs Python 3.11; the Action runs 3.13",
+)
+def test_retirement_steps_never_run_python_from_the_checkout(sandbox):
+    marker = sandbox.root / "planted-ran"
+    planted = f"open({str(marker)!r}, 'a').write(__name__)\nraise SystemExit(97)\n"
+
+    def checkout():
+        target = sandbox.checkout()
+        (target / "llm_preflight").mkdir()
+        for name in ("json.py", "llm_preflight/__init__.py"):
+            (target / name).write_text(planted)
+        return target
+
+    prepared = sandbox.prepare(checkout())
+    assert not marker.exists(), prepared.stderr
+    assert prepared.returncode == 0, prepared.stderr
+    approved = sandbox.approve(checkout(), sandbox.approval_line())
+
+    assert not marker.exists(), approved.stderr
+    assert approved.returncode == 0, approved.stderr
 
 
 @pytest.mark.parametrize("state", ["fail", "inconclusive"])

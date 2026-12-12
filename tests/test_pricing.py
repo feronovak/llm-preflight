@@ -104,7 +104,7 @@ def test_sonnet_5_5_has_bundled_pricing_for_cost_checks():
     assert model["input_cost_per_million"] == 2.0
     assert model["output_cost_per_million"] == 10.0
     assert model["cached_input_cost_per_million"] == 0.1
-    assert model["pricing_metadata"]["as_of"] == "2026-12-07"
+    assert model["pricing_metadata"]["as_of"] == "2026-12-12"
     assert model["pricing_metadata"]["source"] == "official snapshot"
     assert model["pricing_metadata"]["source_url"] == (
         "https://platform.claude.com/docs/en/models/sonnet-5-5/overview"
@@ -124,7 +124,7 @@ def test_haiku_5_5_has_bundled_pricing_for_cost_checks():
     assert model["pricing_metadata"] == {
         "source": "official snapshot",
         "confidence": "official",
-        "as_of": "2026-12-07",
+        "as_of": "2026-12-12",
         "source_url": "https://platform.claude.com/docs/en/models/haiku-5-5/overview",
     }
 
@@ -862,9 +862,9 @@ def test_public_pricing_snapshot_is_reviewed_for_this_release():
     assert PUBLIC_PRICING == {
         ("zai", "glm-5.3-flash"): (0.15, 0.5, "2026-12-02"),
         ("zai", "glm-5.3-flashx"): (0.37, 1.25, "2026-12-02"),
-        ("anthropic", "claude-mythos-5"): (10.0, 50.0, "2026-12-05"),
+        ("anthropic", "claude-mythos-5"): (10.0, 50.0, "2026-12-12"),
         ("qwen", "qwen4-35b-a3b"): (0.06, 0.36, "2026-12-05"),
-        ("anthropic", "claude-mythos-5-1"): (10, 50, "2026-12-07"),
+        ("anthropic", "claude-mythos-5-1"): (10, 50, "2026-12-12"),
         ("moonshot", "kimi-k3.1-pro"): (2, 10, "2026-12-05"),
         ("moonshot", "kimi-k3.1-pro-highspeed"): (4, 20, "2026-12-05"),
         ("minimax", "MiniMax-M3.1-Flash"): (0.15, 0.6, "2026-12-02"),
@@ -921,9 +921,9 @@ def test_public_pricing_snapshot_is_reviewed_for_this_release():
         ("gemini", "gemini-4-hydrogen"): (1.5, 7.5, "2026-12-07"),
         ("gemini", "gemini-4-neon"): (3.0, 15.0, "2026-12-07"),
         ("anthropic", "claude-sonnet-5"): (2.0, 10.0, "2026-12-07"),
-        ("anthropic", "claude-sonnet-5-5"): (2.0, 10.0, "2026-12-07"),
-        ("anthropic", "claude-haiku-5-5"): (0.1, 0.5, "2026-12-07"),
-        ("anthropic", "claude-haiku-4-5-20251001"): (1.0, 5.0, "2026-12-07"),
+        ("anthropic", "claude-sonnet-5-5"): (2.0, 10.0, "2026-12-12"),
+        ("anthropic", "claude-haiku-5-5"): (0.1, 0.5, "2026-12-12"),
+        ("anthropic", "claude-haiku-4-5-20251001"): (1.0, 5.0, "2026-12-12"),
         ("anthropic", "claude-fable-5"): (10.0, 50.0, "2026-12-07"),
         ("anthropic", "claude-fable-5-1"): (10.0, 50.0, "2026-12-07"),
         ("anthropic", "claude-fable-5-2"): (8.0, 40.0, "2026-12-07"),
@@ -1444,7 +1444,7 @@ def test_claude_mythos_5_uses_its_overview_rates():
     assert model["input_cost_per_million"] == 10.0
     assert model["output_cost_per_million"] == 50.0
     assert model["cached_input_cost_per_million"] == 1.0
-    assert model["pricing_metadata"]["as_of"] == "2026-12-05"
+    assert model["pricing_metadata"]["as_of"] == "2026-12-12"
     assert model["pricing_metadata"]["source_url"] == (
         "https://platform.claude.com/docs/en/models/mythos-5/overview"
     )
@@ -1663,7 +1663,10 @@ def test_haiku_4_5_and_opus_4_8_price_cache_reads(model_id, inp, cached, url):
     model = apply_public_pricing({"provider": "anthropic", "model": model_id})
 
     assert model["cached_input_cost_per_million"] == cached
-    assert model["pricing_metadata"]["as_of"] == "2026-12-07"
+    expected_as_of = (
+        "2026-12-12" if model_id == "claude-haiku-4-5-20251001" else "2026-12-07"
+    )
+    assert model["pricing_metadata"]["as_of"] == expected_as_of
     assert model["pricing_metadata"]["source_url"] == url
     assert "cache_write_input_cost_per_million" not in model
     assert estimate_sample_cost(

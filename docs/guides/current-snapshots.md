@@ -13,9 +13,9 @@ become stale on 2027-01-02. The official pages now list Sol at 5.00 input and
 30.00 output per million tokens; Terra's rates are unchanged. The `glm-5.4` row, the eight `mistral-small` and `ministral` rows and the
 `glm-5.3`, `glm-5.3-flash` and `glm-5.3-flashx`, four `deepseek` and two `minimax`
 rows were reviewed on 2026-12-02 and become stale on 2027-01-02. The `MiniMax-M4` row was reviewed on 2026-12-04 and becomes stale on 2027-01-04. The `gpt-6-cyber` row was reviewed on 2026-12-03 and becomes stale on 2027-01-03: the official model page now lists the long-context cache-write rate. The two `bedrock` rows were reviewed on 2026-12-02 (stale
-2027-01-02) and the six `cohere` rows on 2026-12-03 (stale 2027-01-03). The `claude-mythos-5`, `qwen4-35b-a3b`, `kimi-k3.1-pro` and `kimi-k3.1-pro-highspeed` rows were reviewed on 2026-12-05 and become stale on 2027-01-05. Every other price row
+2027-01-02) and the six `cohere` rows on 2026-12-03 (stale 2027-01-03). The `qwen4-35b-a3b`, `kimi-k3.1-pro` and `kimi-k3.1-pro-highspeed` rows were reviewed on 2026-12-05 and become stale on 2027-01-05. Every other price row
 was reviewed on 2026-12-07 and becomes stale on 2027-01-07. Explicit owner overrides
-retain their own evidence and review dates. The `muse-ember-1.1` row was reviewed on 2026-12-09 and becomes stale on 2027-01-09.
+retain their own evidence and review dates. The `muse-ember-1.1` row was reviewed on 2026-12-09 and becomes stale on 2027-01-09. The `claude-mythos-5`, `claude-mythos-5-1`, `claude-sonnet-5-5`, `claude-haiku-5-5` and `claude-haiku-4-5-20251001` rows were re-read against their official overview pages on 2026-12-12 and become stale on 2027-01-12.
 
 The [latest comparison](observed-model-comparison.md) measured 32 models with
 eight cases each: 19 native routes on 2026-10-29, Claude Fable 5.2 and
@@ -108,9 +108,9 @@ Responses API, so a run needs `adapter: openai_responses`.
 | `anthropic` | `claude-opus-4-5-20251101` | 5.00 | 25.00 | 2026-12-07 |
 | `anthropic` | `claude-sonnet-4-6` | 3.00 | 15.00 | 2026-12-07 |
 | `anthropic` | `claude-sonnet-5` | 2.00 | 10.00 | 2026-12-07 |
-| `anthropic` | `claude-sonnet-5-5` | 2.00 | 10.00 | 2026-12-07 |
-| `anthropic` | `claude-haiku-5-5` | 0.10 | 0.50 | 2026-12-07 |
-| `anthropic` | `claude-haiku-4-5-20251001` | 1.00 | 5.00 | 2026-12-07 |
+| `anthropic` | `claude-sonnet-5-5` | 2.00 | 10.00 | 2026-12-12 |
+| `anthropic` | `claude-haiku-5-5` | 0.10 | 0.50 | 2026-12-12 |
+| `anthropic` | `claude-haiku-4-5-20251001` | 1.00 | 5.00 | 2026-12-12 |
 | `gemini` | `gemini-4-argon` | 4.00 | 20.00 | 2026-12-07 |
 | `gemini` | `gemini-4-carbon` | 4.00 | 20.00 | 2026-12-07 |
 | `gemini` | `gemini-4-hydrogen` | 1.50 | 7.50 | 2026-12-07 |
@@ -138,7 +138,7 @@ Responses API, so a run needs `adapter: openai_responses`.
 | `zai` | `glm-5.3` | 1.40 | 4.40 | 2026-12-02 |
 | `zai` | `glm-5.3-flash` | 0.15 | 0.50 | 2026-12-02 |
 | `zai` | `glm-5.3-flashx` | 0.37 | 1.25 | 2026-12-02 |
-| `anthropic` | `claude-mythos-5-1` | 10.00 | 50.00 | 2026-12-07 |
+| `anthropic` | `claude-mythos-5-1` | 10.00 | 50.00 | 2026-12-12 |
 | `moonshot` | `kimi-k3.1-pro` | 2.00 | 10.00 | 2026-12-05 |
 | `moonshot` | `kimi-k3.1-pro-highspeed` | 4.00 | 20.00 | 2026-12-05 |
 | `minimax` | `MiniMax-M3.1-Flash` | 0.15 | 0.60 | 2026-12-02 |
@@ -156,7 +156,7 @@ Responses API, so a run needs `adapter: openai_responses`.
 | `mistral` | `ministral-3b-2512` | 0.10 | 0.10 | 2026-12-02 |
 | `bedrock` | `global.amazon.ergo-1.0` | 1.00 | 3.00 | 2026-12-02 |
 | `bedrock` | `us.amazon.ergo-1.0` | 1.10 | 3.30 | 2026-12-02 |
-| `anthropic` | `claude-mythos-5` | 10.00 | 50.00 | 2026-12-05 |
+| `anthropic` | `claude-mythos-5` | 10.00 | 50.00 | 2026-12-12 |
 | `qwen` | `qwen4-35b-a3b` | 0.06 | 0.36 | 2026-12-05 |
 | `cohere` | `command-r-plus-08-2024` | 2.50 | 10.00 | 2026-12-03 |
 | `cohere` | `command-r-03-2024` | 0.50 | 1.50 | 2026-12-03 |

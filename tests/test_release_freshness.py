@@ -35,7 +35,7 @@ def test_release_freshness_passes_on_the_snapshot_review_day(
 
 def test_release_freshness_names_each_stale_example_and_its_reason(capsys):
     script = _script()
-    assert script.main(["--today", "2027-01-07"]) == 1
+    assert script.main(["--today", "2027-01-13"]) == 1
 
     output = capsys.readouterr().out
     failed = [
@@ -48,10 +48,10 @@ def test_release_freshness_names_each_stale_example_and_its_reason(capsys):
         for example in script.EXAMPLES
         if example not in script.EXPECTED_UNPRICED
     ]
-    assert "mistral/mistral-large-4: official pricing snapshot is stale by 31 days" in (
+    assert "mistral/mistral-large-4: official pricing snapshot is stale by 37 days" in (
         output
     )
-    assert "Release freshness on 2027-01-07: fail" in output
+    assert "Release freshness on 2027-01-13: fail" in output
 
 
 def test_release_freshness_names_the_stale_override_example(capsys):

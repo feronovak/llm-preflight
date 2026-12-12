@@ -80,7 +80,7 @@ while explicit owner overrides are preserved.
 Unknown prices stay
 unknown; the tool never silently treats an OpenRouter route as a direct-provider
 price.
-Explicit per-model prices override the registry; an owner price needs input and output together, and a cached-only rate is replaced where the bundled row states a cache rate (for example `gpt-4.1`, `claude-sonnet-5`, `claude-mythos-5` or `muse-spark-1.3`), and becomes unknown where the row marks it unknown (`qwen4-max`, `qwen4-35b-a3b`). Dry run and doctor warn when this happens. An owner `cache_write_input_cost_per_million` still applies for a model whose bundled row has no cache-write rate. When a provider reports cache-hit
+Explicit per-model prices override the registry; an owner price needs input and output together, and a cached-only rate is replaced where the bundled row states a cache rate (for example `gpt-4.1`, `claude-sonnet-5`, `claude-mythos-5` or `muse-spark-1.3`), and becomes unknown where the row marks it unknown (`qwen4-max`, `qwen4-35b-a3b`). Owner `pricing_tiers` without both prices are replaced by the bundled row's tiers, or dropped where the row has none (for example `gpt-4.1`). Dry run and doctor warn when this happens. An owner `cache_write_input_cost_per_million` still applies for a model whose bundled row has no cache-write rate. When a provider reports cache-hit
 tokens, the estimate applies the model's cached-input rate. Gemini 3.1 Pro
 Preview also uses its published per-request 200k-input tier, including thinking
 tokens in output usage. Bundled OpenAI GPT-5.6, GPT-6, GPT-6.1 and GPT-6.2 rows with a cache-write

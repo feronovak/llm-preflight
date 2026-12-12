@@ -677,6 +677,8 @@ def test_priced_alias_in_environment_is_not_edited(
         {"prod": "not an object"},
         {"prod": {"models": [7, None, "unknown"]}},
         {"prod": {"models": "gpt-4o"}},
+        {"prod": {"models": [{"provider": ["x"], "model": "gpt-4o"}]}},
+        {"prod": {"models": [{"provider": {"a": 1}, "model": "gpt-4o"}]}},
     ],
 )
 def test_malformed_environments_do_not_crash(
@@ -690,6 +692,39 @@ def test_malformed_environments_do_not_crash(
     code, result, err = _run(monkeypatch, capsys, repo)
     assert code == 0 and "Traceback" not in err
     assert result["decision"] == "inconclusive" and spend["benchmark"] == 0
+
+
+def test_unused_alias_with_non_string_provider_does_not_crash(
+    rows, spend, repo, monkeypatch, capsys
+):
+    _contract(
+        repo,
+        {"provider": "openai", "model": "gpt-4o"},
+        aliases={"u": {"provider": ["x"], "model": "gpt-4o"}},
+    )
+    code, result, err = _run(monkeypatch, capsys, repo)
+    assert code == 0 and "Traceback" not in err
+    assert result["decision"] == "inconclusive" and spend["benchmark"] == 0
+
+
+@pytest.mark.parametrize("extra", [{"provider": "openrouter"}, {}])
+def test_priced_row_beside_a_replaced_row_still_blocks(
+    extra, rows, spend, repo, monkeypatch, capsys
+):
+    rows[("openai", "gpt-4")] = _row(
+        "deprecated", replacement="gpt-5.6-luna", retirement_date="2027-01-14"
+    )
+    (repo / "app.py").write_text('MODEL = "gpt-4"\n', encoding="utf-8")
+    text = _contract(
+        repo,
+        {"provider": "openai", "model": "gpt-4"},
+        {"provider": "openai", "model": "gpt-5.6-luna"},
+        {"model": "gpt-4"} | extra | PRICED,
+    )
+    result = _prepare(monkeypatch, capsys, repo)
+    assert (repo / "benchmark.json").read_text() == text
+    assert ("benchmark.json", "gpt-4", "contract_row_has_overrides") in _reasons(result)
+    _assert_no_line_no_spend(spend, result)
 
 
 def test_plain_environments_row_matching_tested_row_is_swapped(

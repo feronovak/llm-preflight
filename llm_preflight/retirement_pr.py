@@ -292,8 +292,10 @@ def _contract_gap(
     return None
 
 
-def _row_key(row: dict[str, Any]) -> tuple[str, str, str]:
-    """A row's own provider, catalog ID and effective route."""
+def _row_key(row: dict[str, Any]) -> tuple[str, str, str] | None:
+    """A row's own provider, catalog ID and effective route; none if malformed."""
+    if not isinstance(_provider(row), str):
+        return None
     return (_provider(row), _catalog(row["model"]).lower(), _route(row))
 
 
@@ -306,7 +308,8 @@ def _smoked_keys(
     models = _load_config(config)["models"]
     entries = report["models"]
     rows, _ = _unique_rows(models, entries)
-    return {_row_key(models[i]) for i in _smoked_rows(models, entries, rows)}
+    keys = (_row_key(models[i]) for i in _smoked_rows(models, entries, rows))
+    return {key for key in keys if key}
 
 
 def _mark_coverage(
@@ -337,13 +340,15 @@ def _contract_reason(
     smoked: set[tuple[str, str, str]],
 ) -> str | None:
     """Why the rows of one swapped literal are left alone, or None to swap them."""
-    if any(_row_key(row)[:2] in present for row in rows):
-        return "replacement_in_config"
-    if any(set(row) - {"model", *_COPIED} for row in rows):
+    replaced = [
+        (key := _row_key(row)) is not None and key[:2] in present for row in rows
+    ]
+    others = [row for row, done in zip(rows, replaced) if not done]
+    if any(set(row) - {"model", *_COPIED} for row in others):
         return _OVERRIDES
-    if not rows or any(_row_key(row) not in smoked for row in rows):
+    if not rows or any(_row_key(row) not in smoked for row in others):
         return _NOT_COVERED
-    return None
+    return "replacement_in_config" if any(replaced) else None
 
 
 def _config_rows_kept(

@@ -2216,6 +2216,29 @@ def test_gemini_4_owner_write_rate_counts_only_from_the_billing_date(
     assert sample_cost_evidence(_UNCACHED, after) == (None, False, True)
 
 
+def test_gemini_4_bundled_row_with_only_an_owner_write_rate_counts_from_the_date(
+    monkeypatch,
+):
+    row = {
+        "provider": "gemini",
+        "model": "gemini-4-carbon",
+        "cache_write_input_cost_per_million": 5.0,
+    }
+    for day in (date(2026, 12, 12), date(2027, 1, 11)):
+        _clock(monkeypatch, day)
+        cost, _, missing_price = sample_cost_evidence(
+            _UNCACHED, apply_public_pricing(row)
+        )
+        assert missing_price is False and cost == pytest.approx(0.004 + 0.002)
+
+    _clock(monkeypatch, date(2027, 1, 12))
+    assert sample_cost_evidence(_UNCACHED, apply_public_pricing(row)) == (
+        None,
+        False,
+        True,
+    )
+
+
 def test_gemini_3_owner_write_rate_stays_priced(monkeypatch):
     _clock(monkeypatch, date(2027, 1, 12))
     owner = apply_public_pricing(

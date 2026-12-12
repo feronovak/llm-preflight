@@ -61,7 +61,8 @@ exits 1.
 The verdict is `inconclusive (paid check not approved)` and the pull request is
 a draft until the paid check has run. With no `benchmark.json`, a config with
 only `prompts`, an unbounded plan, an ID the contract does not cover, or a
-contract row with settings beyond `model`, `provider`, `base_url`, `api_key_env`
+contract row (found under `models`, `aliases` or `environments.<name>.models`,
+whatever its provider) with settings beyond `model`, `provider`, `base_url`, `api_key_env`
 and `api_version`, or one the smoke does not test (another provider, no
 `provider`, a custom `base_url`; such a row is left unchanged), the body says why and offers no approval line; see
 [output contracts](output-contracts.md) and `llm-preflight init`.

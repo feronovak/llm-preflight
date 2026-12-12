@@ -648,6 +648,48 @@ def test_priced_environments_row_is_not_edited(rows, spend, repo, monkeypatch, c
         result
     )
     _assert_no_line_no_spend(spend, result)
+    guess = "/llm-preflight approve requests=9 max-usd=1 plan=00000000"
+    code, run, _ = _approve(monkeypatch, capsys, _main_checkout_with(repo, text), guess)
+    assert code == 2 and run["stage"] == "refused" and spend["benchmark"] == 0
+
+
+def test_priced_alias_in_environment_is_not_edited(
+    rows, spend, repo, monkeypatch, capsys
+):
+    text = _contract(
+        repo,
+        {"provider": "openai", "model": "gpt-4o"},
+        aliases={"p": {"provider": "openai", "model": "gpt-4o"} | PRICED},
+        environments={"prod": {"models": ["p"]}},
+    )
+    result = _prepare(monkeypatch, capsys, repo)
+    assert (repo / "benchmark.json").read_text() == text
+    assert ("benchmark.json", "gpt-4o", "contract_row_has_overrides") in _reasons(
+        result
+    )
+    _assert_no_line_no_spend(spend, result)
+
+
+@pytest.mark.parametrize(
+    "environments",
+    [
+        ["not", "an", "object"],
+        {"prod": "not an object"},
+        {"prod": {"models": [7, None, "unknown"]}},
+        {"prod": {"models": "gpt-4o"}},
+    ],
+)
+def test_malformed_environments_do_not_crash(
+    environments, rows, spend, repo, monkeypatch, capsys
+):
+    _contract(
+        repo,
+        {"provider": "openai", "model": "gpt-4o"},
+        environments=environments,
+    )
+    code, result, err = _run(monkeypatch, capsys, repo)
+    assert code == 0 and "Traceback" not in err
+    assert result["decision"] == "inconclusive" and spend["benchmark"] == 0
 
 
 def test_plain_environments_row_matching_tested_row_is_swapped(

@@ -43,6 +43,7 @@ PUBLIC_PRICING: dict[tuple[str, str], tuple[float, float, str]] = {
     ("openai", "gpt-6.1-terra"): (1.0, 5.0, "2026-12-07"),
     ("openai", "gpt-6.2-astra"): (8.0, 40.0, "2026-12-07"),
     ("openai", "gpt-6.2-sol"): (2.0, 10.0, "2026-12-07"),
+    ("openai", "gpt-6.3-astra"): (8.0, 40.0, "2026-12-12"),
     ("openai", "gpt-6-sol"): (2.0, 10.0, "2026-12-07"),
     ("openai", "gpt-6-luna"): (0.1, 0.5, "2026-12-07"),
     ("openai", "gpt-6-cyber"): (20.0, 100.0, "2026-12-03"),
@@ -56,9 +57,9 @@ PUBLIC_PRICING: dict[tuple[str, str], tuple[float, float, str]] = {
     ("gemini", "gemini-4-hydrogen"): (1.5, 7.5, "2026-12-07"),
     ("gemini", "gemini-4-neon"): (3.0, 15.0, "2026-12-07"),
     ("anthropic", "claude-sonnet-5"): (2.0, 10.0, "2026-12-07"),
-    ("anthropic", "claude-sonnet-5-5"): (2.0, 10.0, "2026-12-07"),
-    ("anthropic", "claude-haiku-5-5"): (0.1, 0.5, "2026-12-07"),
-    ("anthropic", "claude-haiku-4-5-20251001"): (1.0, 5.0, "2026-12-07"),
+    ("anthropic", "claude-sonnet-5-5"): (2.0, 10.0, "2026-12-12"),
+    ("anthropic", "claude-haiku-5-5"): (0.1, 0.5, "2026-12-12"),
+    ("anthropic", "claude-haiku-4-5-20251001"): (1.0, 5.0, "2026-12-12"),
     ("anthropic", "claude-fable-5"): (10.0, 50.0, "2026-12-07"),
     ("anthropic", "claude-fable-5-1"): (10.0, 50.0, "2026-12-07"),
     ("anthropic", "claude-fable-5-2"): (8.0, 40.0, "2026-12-07"),
@@ -98,7 +99,7 @@ PUBLIC_PRICING: dict[tuple[str, str], tuple[float, float, str]] = {
     ("typesafe", "jev-1.14.0"): (0.042, 0.0, "2026-12-07"),
     ("zai", "glm-5.3-flash"): (0.15, 0.5, "2026-12-02"),
     ("zai", "glm-5.3-flashx"): (0.37, 1.25, "2026-12-02"),
-    ("anthropic", "claude-mythos-5-1"): (10, 50, "2026-12-07"),
+    ("anthropic", "claude-mythos-5-1"): (10, 50, "2026-12-12"),
     ("moonshot", "kimi-k3.1-pro"): (2, 10, "2026-12-05"),
     ("moonshot", "kimi-k3.1-pro-highspeed"): (4, 20, "2026-12-05"),
     ("minimax", "MiniMax-M3.1-Flash"): (0.15, 0.6, "2026-12-02"),
@@ -122,7 +123,7 @@ PUBLIC_PRICING: dict[tuple[str, str], tuple[float, float, str]] = {
     ("meta", "muse-ember-1.1"): (0.07, 0.35, "2026-12-09"),
     ("bedrock", "global.amazon.ergo-1.0"): (1.0, 3.0, "2026-12-02"),
     ("bedrock", "us.amazon.ergo-1.0"): (1.1, 3.3, "2026-12-02"),
-    ("anthropic", "claude-mythos-5"): (10.0, 50.0, "2026-12-05"),
+    ("anthropic", "claude-mythos-5"): (10.0, 50.0, "2026-12-12"),
     ("qwen", "qwen4-35b-a3b"): (0.06, 0.36, "2026-12-05"),
 }
 
@@ -176,6 +177,7 @@ _MODEL_PRICING_PAGES = {
             "gpt-6.1-terra",
             "gpt-6.2-astra",
             "gpt-6.2-sol",
+            "gpt-6.3-astra",
             "gpt-6-sol",
             "gpt-6-luna",
             "gpt-6-cyber",
@@ -248,10 +250,42 @@ PUBLIC_PRICING_SOURCES: dict[tuple[str, str], str] = {
     for key in PUBLIC_PRICING
 }
 
-# Known future standard rates do not refresh the source's review date.
+# Known future standard rates do not refresh the source's review date.  Each
+# overlay applies from its date; keys are row fields.  From 2027-01-12 Gemini 4
+# cache writes cost 1.25x the Standard input rate.
 PUBLIC_PRICING_CHANGES = {
-    ("gemini", "gemini-3.6-flash"): (date(2027, 1, 1), 1.5, 7.5, 0.15),
-    ("gemini", "gemini-3.8-flash"): (date(2027, 1, 1), 1.5, 7.5, 0.15),
+    ("gemini", "gemini-3.6-flash"): (
+        date(2027, 1, 1),
+        {
+            "input_cost_per_million": 1.5,
+            "output_cost_per_million": 7.5,
+            "cached_input_cost_per_million": 0.15,
+        },
+    ),
+    ("gemini", "gemini-3.8-flash"): (
+        date(2027, 1, 1),
+        {
+            "input_cost_per_million": 1.5,
+            "output_cost_per_million": 7.5,
+            "cached_input_cost_per_million": 0.15,
+        },
+    ),
+    ("gemini", "gemini-4-argon"): (
+        date(2027, 1, 12),
+        {"cache_write_input_cost_per_million": 5.0},
+    ),
+    ("gemini", "gemini-4-carbon"): (
+        date(2027, 1, 12),
+        {"cache_write_input_cost_per_million": 5.0},
+    ),
+    ("gemini", "gemini-4-hydrogen"): (
+        date(2027, 1, 12),
+        {"cache_write_input_cost_per_million": 1.875},
+    ),
+    ("gemini", "gemini-4-neon"): (
+        date(2027, 1, 12),
+        {"cache_write_input_cost_per_million": 3.75},
+    ),
 }
 
 PUBLIC_PRICING_DETAILS: dict[tuple[str, str], dict[str, Any]] = {
@@ -525,6 +559,25 @@ PUBLIC_PRICING_DETAILS: dict[tuple[str, str], dict[str, Any]] = {
                 "output_cost_per_million": 15.0,
                 "cached_input_cost_per_million": 0.2,
                 "cache_write_input_cost_per_million": 5.0,
+            },
+        ],
+    },
+    ("openai", "gpt-6.3-astra"): {
+        "cached_input_cost_per_million": 0.4,
+        "cache_write_input_cost_per_million": 10.0,
+        "pricing_tiers": [
+            {
+                "up_to_input_tokens": 272_000,
+                "input_cost_per_million": 8.0,
+                "output_cost_per_million": 40.0,
+                "cached_input_cost_per_million": 0.4,
+                "cache_write_input_cost_per_million": 10.0,
+            },
+            {
+                "input_cost_per_million": 16.0,
+                "output_cost_per_million": 60.0,
+                "cached_input_cost_per_million": 0.8,
+                "cache_write_input_cost_per_million": 20.0,
             },
         ],
     },
@@ -823,6 +876,22 @@ def unpriced_one_hour_writes(sample: dict[str, Any], model: dict[str, Any]) -> b
     )
 
 
+def _valid_or_zero(value: Any) -> int:
+    return int(value) if valid_token_count(value) else 0
+
+
+def unreported_cache_writes(sample: dict[str, Any], model: dict[str, Any]) -> bool:
+    """True when Gemini writes are surcharged but the response never reports them."""
+    return (
+        model.get("provider") == "gemini"
+        and (model.get("pricing_metadata") or {}).get("source") == "official snapshot"
+        and "cache_write_input_cost_per_million" in model
+        and "cache_write_input_tokens" not in sample
+        and valid_token_count(sample.get("input_tokens"))
+        and sample["input_tokens"] > _valid_or_zero(sample.get("cached_input_tokens"))
+    )
+
+
 ANTHROPIC_US_INFERENCE_MULTIPLIER = 1.1
 
 
@@ -878,6 +947,7 @@ def sample_cost_evidence(
     missing_price = (
         multiplier is None
         or unpriced_one_hour_writes(sample, model)
+        or unreported_cache_writes(sample, model)
         or any(
             not isinstance(value, (int, float))
             or isinstance(value, bool)
@@ -1011,10 +1081,12 @@ def apply_public_pricing(model: dict[str, Any]) -> dict[str, Any]:
     details = PUBLIC_PRICING_DETAILS.get(key, {})
     change = PUBLIC_PRICING_CHANGES.get(key)
     if change and datetime.now(timezone.utc).date() >= change[0]:
-        _, input_price, output_price, cache_price = change
-        details = {**details, "cached_input_cost_per_million": cache_price}
+        overlay = dict(change[1])
+        input_price = overlay.pop("input_cost_per_million", input_price)
+        output_price = overlay.pop("output_cost_per_million", output_price)
+        details = {**details, **overlay}
     return {
-        **model,
+        **{k: v for k, v in model.items() if k != "pricing_tiers"},
         "input_cost_per_million": input_price,
         "output_cost_per_million": output_price,
         **details,
@@ -1058,7 +1130,8 @@ def owner_price_warnings(
 
     An owner price applies only with both input and output prices; any
     other owner price field the snapshot replaces is ignored, and this names
-    it. An owner cache write rate is the exception: it applies where the
+    it, including owner pricing_tiers on a row whose bundled price has none.
+    An owner cache write rate is the exception: it applies where the
     bundled row has no write rate, so it is not warned about.
     """
     resolved = {

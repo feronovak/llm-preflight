@@ -2,7 +2,7 @@
 
 **Last reviewed:** 2026-12-11 · **As of:** v2.30.0
 
-**Latest measurement:** 2026-12-08, `glm-5.4` (native Z.ai route, eight cases; see [its section](#2026-12-08-glm-54)), beside the 2026-12-04 measurement of `MiniMax-M4` (native MiniMax route, eight cases; see [its section](#2026-12-04-minimax-m4)), beside the 2026-11-19 measurement of `gemini-4-neon` ([section](#2026-11-19-gemini-4-neon)), the 2026-11-18 measurements: `gpt-6.2-sol` and `gpt-6.2-astra` (native OpenAI route, eight cases each) and the re-measure of `glm-5.3`, `glm-5.3-flashx`, `glm-5.3-flash` and `kimi-k3.1-pro` (see [the re-measure section](#2026-11-18-re-measure-of-glm-53-and-kimi-k31-pro); it replaces their 2026-10-29 rows in the README summary), beside the 2026-11-17 measurement of `qwen4-max`, the 2026-11-13 measurement of `gemini-4-hydrogen` and the 2026-11-11 measurement of four measured native model IDs (`gemini-4-carbon`, `MiniMax-M3`, `mistral-large-4`, `qwen3.8-flash`) and one attempted (`claude-mythos-5-2`, HTTP 404 on all eight calls, no result), and `claude-fable-5-2` and `gemini-3.1-flash-lite` (both 2026-11-11) and the 19 native model IDs measured on 2026-10-29: **32 measured models** in all (the README image summarizes the same 32), plus the one attempted route; eight cases each.
+**Latest measurement:** 2026-12-12, `gpt-6.3-astra` (native OpenAI route, eight cases; see [its section](#2026-12-12-gpt-63-astra)), beside the 2026-12-08 measurement of `glm-5.4` (native Z.ai route, eight cases; see [its section](#2026-12-08-glm-54)), beside the 2026-12-04 measurement of `MiniMax-M4` (native MiniMax route, eight cases; see [its section](#2026-12-04-minimax-m4)), beside the 2026-11-19 measurement of `gemini-4-neon` ([section](#2026-11-19-gemini-4-neon)), the 2026-11-18 measurements: `gpt-6.2-sol` and `gpt-6.2-astra` (native OpenAI route, eight cases each) and the re-measure of `glm-5.3`, `glm-5.3-flashx`, `glm-5.3-flash` and `kimi-k3.1-pro` (see [the re-measure section](#2026-11-18-re-measure-of-glm-53-and-kimi-k31-pro); it replaces their 2026-10-29 rows in the README summary), beside the 2026-11-17 measurement of `qwen4-max`, the 2026-11-13 measurement of `gemini-4-hydrogen` and the 2026-11-11 measurement of four measured native model IDs (`gemini-4-carbon`, `MiniMax-M3`, `mistral-large-4`, `qwen3.8-flash`) and one attempted (`claude-mythos-5-2`, HTTP 404 on all eight calls, no result), and `claude-fable-5-2` and `gemini-3.1-flash-lite` (both 2026-11-11) and the 19 native model IDs measured on 2026-10-29: **33 measured models** in all (the README image summarizes the same 33), plus the one attempted route; eight cases each.
 The previous 12-model run and earlier tables retain their original dates and
 routes below. API rejection, rate limits and contract failures are separate
 observations. These repository-owned synthetic cases are not confirmed
@@ -54,7 +54,7 @@ the row, settings, config and result hashes.
 
 The 2026-10-29 run itself is described next (the four GLM and Kimi rows below are re-measured on 2026-11-18, above). All **152** planned calls were attempted: **147** returned API responses,
 **144** passed validation, **three** failed the output contract, and **five**
-returned API errors. **15 of 19 models passed 8/8 checks** in that run (16 of 20 with Claude Fable 5.2, 25 of 29 with all added rows before the 2026-11-18 re-measure, 26 of 29 after it, 27 of 30 with Gemini 4 Neon, 28 of 31 with MiniMax M4, 29 of 32 with GLM 5.4). No automatic retries,
+returned API errors. **15 of 19 models passed 8/8 checks** in that run (16 of 20 with Claude Fable 5.2, 25 of 29 with all added rows before the 2026-11-18 re-measure, 26 of 29 after it, 27 of 30 with Gemini 4 Neon, 28 of 31 with MiniMax M4, 29 of 32 with GLM 5.4, 30 of 33 with GPT-6.3 Astra). No automatic retries,
 provider fallback, alternative routes or additional paid probes were made.
 
 | Provider route | Exact API model ID | Checks passed / 8 | API successes / 8 | Mean latency | Estimated cost / 8 |
@@ -85,7 +85,7 @@ The [machine-readable aggregates](../data/model-comparison-2026-10-29.json)
 retain all 19 rows, request settings, reported identities, token/cost coverage,
 case and private-result hashes. The known token-cost subtotal is **$0.06902127**
 across **147** calls with usage (**$0.08218127** across **155** calls with Claude Fable 5.2,
-**$0.09205434** across **187** calls with the five-model rows, **$0.09384684** across **195** calls with the 2026-11-11 rows, **$0.10106784** across **203** calls with the rows added after those, **$0.14096769** across **251** calls with every later row). **Total cost remains unknown** because the five
+**$0.09205434** across **187** calls with the five-model rows, **$0.09384684** across **195** calls with the 2026-11-11 rows, **$0.10106784** across **203** calls with the rows added after those, **$0.14927169** across **259** calls with every later row). **Total cost remains unknown** because the five
 API errors supplied no usage. Kimi's partial known cost is retained in the JSON;
 the table and image label that subtotal as partial, while its full eight-call cost remains unknown. API errors
 are not assumed free. The approved maximum token-based estimate was **$1.64**,
@@ -256,6 +256,30 @@ smoke request and the eight cases used 9 requests.
 It was measured on a different day and build than the 2026-10-29 rows, so it is
 not a same-run comparison. This is scoped evidence on a small synthetic
 workload, not production approval.
+
+## 2026-12-12 GPT-6.3 Astra
+
+`gpt-6.3-astra` had a bundled price and a passed smoke but no eight-case
+measurement. On **2026-12-12** a separate run measured it on the same eight
+cases and settings as the 2026-11-18 GPT-6.2 Astra row: native OpenAI route
+(Responses API), low reasoning effort, a 1,024-token output allowance, one
+attempt, no warmups, no retries, source checkout at `e0ff17b` (version 2.29.3).
+The planned maximum from `--dry-run` was **$0.3333** for 8 requests, inside the
+approved $0.40 and 8 requests.
+
+All 8 calls returned API responses and passed validation. The measured cost was
+**$0.008304** (548 input tokens, none cached, 98 output tokens, usage on all 8
+calls). Mean latency was 1.951s (p50 1.753s, p95 3.129s). The
+[machine-readable aggregate](../data/model-comparison-2026-12-12.json) retains
+the row, settings, config and result hashes.
+
+| Provider route | Exact API model ID | Checks passed / 8 | API successes / 8 | Mean latency | Estimated cost / 8 |
+|---|---|---:|---:|---:|---:|
+| OpenAI | `gpt-6.3-astra` | 8/8 | 8/8 | 1.951s | $0.008304 |
+
+It was measured on a different day and build than the GPT-6.2 rows, so it is not
+a same-run comparison. This is scoped evidence on a small synthetic workload,
+not production approval.
 
 ## 2026-12-08 GLM 5.4
 

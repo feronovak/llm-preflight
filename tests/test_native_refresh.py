@@ -332,39 +332,171 @@ def test_gemini_output_limit_equal_to_the_planned_one_still_passes():
     assert body["generationConfig"]["maxOutputTokens"] == 256
 
 
-@pytest.mark.parametrize("section", ["generationConfig", "generation_config"])
-@pytest.mark.parametrize("field", ["maxOutputTokens", "max_output_tokens"])
-def test_gemini_refuses_every_spelling_of_a_different_output_limit(section, field):
-    model = {"provider": "gemini", "model": "gemini-2.5-flash"}
-    options = {
-        "max_output_tokens": 256,
-        "provider_options": {"gemini": {section: {field: 32000}}},
-    }
-    match = r"set request.max_output_tokens"
+def _assert_refused_before_any_request(model, options, match):
     with pytest.raises(ValueError, match=match):
         create_client(model, 10).body("hi", options)
+    config = {"prompt": "hi", "request": options, "models": [model]}
     with pytest.raises(ValueError, match=match):
-        estimate_budget({"prompt": "hi", "request": options, "models": [model]})
+        estimate_budget(config)
 
 
-@pytest.mark.parametrize("section", ["generationConfig", "generation_config"])
+def test_gemini_refuses_a_different_output_limit():
+    options = {
+        "max_output_tokens": 256,
+        "provider_options": {
+            "gemini": {"generationConfig": {"maxOutputTokens": 32000}}
+        },
+    }
+    _assert_refused_before_any_request(
+        {"provider": "gemini", "model": "gemini-2.5-flash"},
+        options,
+        r"set request.max_output_tokens instead of overriding",
+    )
+
+
+@pytest.mark.parametrize(
+    "settings,match",
+    [
+        ({"generation_config": {}}, "use generationConfig"),
+        ({"generation_config": {"maxOutputTokens": 256}}, "use generationConfig"),
+        ({"generation_config": {"candidateCount": 4}}, "use generationConfig"),
+        ({"generationConfig": {"candidate_count": 1}}, "use candidateCount"),
+        ({"generationConfig": {"candidate_count": 4}}, "use candidateCount"),
+        (
+            {"generationConfig": {"max_output_tokens": 256}},
+            "set request.max_output_tokens",
+        ),
+        (
+            {"generationConfig": {"max_output_tokens": 32000}},
+            "set request.max_output_tokens",
+        ),
+    ],
+)
+@pytest.mark.parametrize("form", ["flat", "all", "gemini"])
+def test_gemini_refuses_snake_case_generation_fields(settings, match, form):
+    if form != "flat":
+        settings = {form: settings}
+    _assert_refused_before_any_request(
+        {"provider": "gemini", "model": "gemini-2.5-flash"},
+        {"max_output_tokens": 256, "provider_options": settings},
+        match,
+    )
+
+
 @pytest.mark.parametrize(
     "value",
     [[["maxOutputTokens", 32000]], [], "", None],
     ids=["pairs", "empty-list", "string", "null"],
 )
 @pytest.mark.parametrize("form", ["flat", "all", "gemini"])
-def test_gemini_refuses_a_generation_config_that_is_not_an_object(section, value, form):
-    model = {"provider": "gemini", "model": "gemini-2.5-flash"}
-    settings = {section: value}
+def test_gemini_refuses_a_generation_config_that_is_not_an_object(value, form):
+    settings = {"generationConfig": value}
     if form != "flat":
         settings = {form: settings}
-    options = {"max_output_tokens": 256, "provider_options": settings}
-    match = f"{section} must be an object"
-    with pytest.raises(ValueError, match=match):
-        create_client(model, 10).body("hi", options)
-    with pytest.raises(ValueError, match=match):
-        estimate_budget({"prompt": "hi", "request": options, "models": [model]})
+    _assert_refused_before_any_request(
+        {"provider": "gemini", "model": "gemini-2.5-flash"},
+        {"max_output_tokens": 256, "provider_options": settings},
+        "generationConfig must be an object",
+    )
+
+
+@pytest.mark.parametrize("value", [2, 0, True, None, "1"])
+def test_gemini_refuses_several_candidates(value):
+    _assert_refused_before_any_request(
+        {"provider": "gemini", "model": "gemini-2.5-flash"},
+        {"provider_options": {"generationConfig": {"candidateCount": value}}},
+        "candidateCount must be 1",
+    )
+
+
+def test_gemini_single_candidate_still_passes():
+    model = {"provider": "gemini", "model": "gemini-2.5-flash"}
+    options = {"provider_options": {"generationConfig": {"candidateCount": 1}}}
+    body = create_client(model, 10).body("hi", options)
+    assert body["generationConfig"]["candidateCount"] == 1
+
+
+_COUNT_ROUTES = [
+    ("openai", "gpt-4.1"),
+    ("openrouter", "openai/gpt-4.1"),
+    ("xai", "grok-4"),
+    ("openai_compatible", "local-model"),
+    ("mistral", "mistral-large-3"),
+    ("anthropic", "claude-sonnet-4-5"),
+    ("gemini", "gemini-2.5-flash"),
+]
+
+
+@pytest.mark.parametrize("provider,model", _COUNT_ROUTES)
+@pytest.mark.parametrize("value", [2, 0, True, None, "2"])
+@pytest.mark.parametrize("form", ["flat", "all", "provider"])
+def test_provider_options_cannot_request_several_completions(
+    provider, model, value, form
+):
+    config = {"provider": provider, "model": model}
+    if provider == "openai_compatible":
+        config["base_url"] = "https://host/v1"
+    settings = {"n": value}
+    if form != "flat":
+        settings = {provider if form == "provider" else form: settings}
+    _assert_refused_before_any_request(
+        config, {"provider_options": settings}, "provider_options n must be 1"
+    )
+
+
+@pytest.mark.parametrize(
+    "provider,model",
+    [*_COUNT_ROUTES, ("meta", "muse-spark-1.1"), ("moonshot", "kimi-k3.1-pro")],
+)
+def test_best_of_above_one_is_refused(provider, model):
+    config = {"provider": provider, "model": model}
+    if provider == "openai_compatible":
+        config["base_url"] = "https://host/v1"
+    _assert_refused_before_any_request(
+        config,
+        {"provider_options": {"best_of": 4}},
+        "provider_options best_of must be 1",
+    )
+
+
+def test_responses_route_refuses_several_completions():
+    _assert_refused_before_any_request(
+        {
+            "provider": "openrouter",
+            "model": "openai/gpt-4.1",
+            "adapter": "openai_responses",
+        },
+        {"provider_options": {"openai": {"n": 4}}},
+        "provider_options n must be 1",
+    )
+
+
+def test_single_completion_still_passes():
+    model = {"provider": "openai", "model": "gpt-4.1"}
+    options = {"provider_options": {"n": 1, "best_of": 1}}
+    body = create_client(model, 10).body("hi", options)
+    assert (body["n"], body["best_of"]) == (1, 1)
+    assert estimate_budget({"prompt": "hi", "request": options, "models": [model]})
+
+
+@pytest.mark.parametrize("provider", ["openai", "openrouter"])
+def test_dry_run_estimate_refuses_several_completions(provider):
+    config = {
+        "prompt": "hi",
+        "max_estimated_cost_usd": 0.01,
+        "request": {"max_output_tokens": 256, "provider_options": {"n": 4}},
+        "models": [
+            {
+                "provider": provider,
+                "model": "gpt-4.1",
+                "input_cost_per_million": 2,
+                "output_cost_per_million": 8,
+            }
+        ],
+    }
+    for plan in (estimate_budget, check_budget):
+        with pytest.raises(ValueError, match="provider_options n must be 1"):
+            plan(config)
 
 
 @pytest.mark.parametrize("model", ["glm-5.3-flash", "glm-5.3-flashx"])
@@ -416,6 +548,7 @@ def test_reviewed_native_prices_keep_cache_partitions_and_provenance(
         "MiniMax-M4": "2026-12-04",
         "kimi-k3.1-pro": "2026-12-05",
         "kimi-k3.1-pro-highspeed": "2026-12-05",
+        "claude-mythos-5-1": "2026-12-12",
     }
     assert as_of == held_back.get(model, "2026-12-07")
     assert priced["pricing_metadata"]["source_url"].startswith("https://")
@@ -596,6 +729,9 @@ def test_mistral_request_omits_undocumented_stream_options():
         ("openai", "gpt-6.1-terra", {"prompt_cache_retention": "12h"}),
         ("openai", "gpt-6.2-sol", {"service_tier": "fast"}),
         ("openai", "gpt-6.2-sol", {"prompt_cache_retention": "12h"}),
+        ("openai", "gpt-6.3-astra", {"service_tier": "fast"}),
+        ("openai", "gpt-6.3-astra", {"prompt_cache_retention": "12h"}),
+        ("openai", "gpt-6.3-astra", {"prompt_cache_retention": "24h"}),
         ("openai", "gpt-6-cyber", {"prompt_cache_retention": "12h"}),
         ("openai", "gpt-5.6-luna", {"prompt_cache_retention": "12h"}),
         ("openai", "gpt-5.6-luna", {"service_tier": "priority"}),
@@ -1322,7 +1458,10 @@ def test_terra_responses_refuses_unsupported_options_before_plan_or_request(
         dry_run_plan({"prompt": "billing", "models": [model], "request": request})
 
 
-@pytest.mark.parametrize("model_id", ["gpt-6.1-terra", "gpt-6.2-astra", "gpt-6.2-sol"])
+@pytest.mark.parametrize(
+    "model_id",
+    ["gpt-6.1-terra", "gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.3-astra"],
+)
 @pytest.mark.parametrize(
     "patch,success",
     [
@@ -1707,3 +1846,14 @@ def test_unusable_or_not_available_reported_geo_keeps_the_standard_cost(
 def test_default_run_sample_has_no_inference_geo_key(monkeypatch):
     sample, _ = _geo_run(monkeypatch, _geo_events())
     assert "inference_geo" not in sample
+
+
+@pytest.mark.parametrize("adapter", [None, "openai_compatible_chat"])
+@pytest.mark.parametrize("field", ["model", "messages", "stream", "stream_options"])
+def test_gpt_6_3_chat_provider_options_cannot_replace_planned_identity(adapter, field):
+    config = {"provider": "openai", "model": "gpt-6.3-astra"}
+    if adapter:
+        config["adapter"] = adapter
+    options = {"provider_options": {"openai": {field: "override"}}}
+    with pytest.raises(ValueError, match="cannot override"):
+        validate_native_request_options(config, options)

@@ -2805,6 +2805,21 @@ def test_main_dry_run_refuses_a_provider_options_output_limit(
     assert "request.max_output_tokens" in capsys.readouterr().err
 
 
+def test_main_dry_run_refuses_several_completions(monkeypatch, tmp_path, capsys):
+    config = tmp_path / "benchmark.json"
+    config.write_text(
+        '{"prompt":"hello","models":[{"provider":"openai","model":"gpt-4.1"}],'
+        '"request":{"provider_options":{"n":4}}}'
+    )
+    monkeypatch.setattr(sys, "argv", ["llm-preflight", str(config), "--dry-run"])
+
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main()
+
+    assert exit_info.value.code == 2
+    assert "provider_options n must be 1" in capsys.readouterr().err
+
+
 def test_main_dry_run_prints_human_readable_plan_by_default(
     monkeypatch, tmp_path, capsys
 ):
@@ -2841,6 +2856,30 @@ def test_dry_run_plans_configured_profiles_given_as_a_list():
 
     assert listed["tests"] == joined["tests"]
     assert listed["requests"] == joined["requests"]
+
+
+def test_owner_tiers_on_untiered_row_do_not_lower_the_dry_run_cap():
+    config = {
+        "prompt": "hi",
+        "models": [
+            {
+                "provider": "openai",
+                "model": "gpt-4.1",
+                "pricing_tiers": [
+                    {"input_cost_per_million": 0.0, "output_cost_per_million": 0.0}
+                ],
+            }
+        ],
+        "max_estimated_cost_usd": 0.0001,
+        "suite_repetitions": 1,
+        "warmups": 0,
+    }
+
+    plan = cli.dry_run_plan(config)
+
+    assert plan["maximum_estimated_cost_usd"] > 0
+    assert plan["budget_limits"]["violations"]
+    assert "owner_price_ignored" in {w["code"] for w in plan["pricing_warnings"]}
 
 
 def test_dry_run_summarizes_smoke_eligibility():
@@ -6328,8 +6367,13 @@ def test_standing_approval_void_on_scheduled_price_change(monkeypatch):
     from llm_preflight import pricing
 
     key = ("gemini", "gemini-4-argon")
-    pending = {key: (date(2099, 1, 1), 99.0, 99.0, 9.0)}
-    in_force = {key: (date(2000, 1, 1), 99.0, 99.0, 9.0)}
+    price = {
+        "input_cost_per_million": 99.0,
+        "output_cost_per_million": 99.0,
+        "cached_input_cost_per_million": 9.0,
+    }
+    pending = {key: (date(2099, 1, 1), price)}
+    in_force = {key: (date(2000, 1, 1), price)}
     monkeypatch.setattr(pricing, "PUBLIC_PRICING_CHANGES", pending)
     receipt, fingerprints = _standing_for(_PRICE_CHANGE_CONFIG)
     monkeypatch.setattr(pricing, "PUBLIC_PRICING_CHANGES", in_force)

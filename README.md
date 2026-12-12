@@ -147,6 +147,25 @@ For benchmark runs, read the decision before acting:
   names; `--trust-result-routes` restores the old behaviour for a result file you
   trust. See
   [results](https://github.com/feronovak/llm-preflight/blob/main/docs/reference/results.md).
+- A `provider_options` value that asks for more than one completion (`n`,
+  `best_of`, or `candidateCount` on `gemini`) is refused before any request,
+  because a run prices and checks one completion. See
+  [configuration](https://github.com/feronovak/llm-preflight/blob/main/docs/reference/configuration.md).
+- `gpt-6.3-astra` has a bundled list-rate price: 8.00 input, 0.40 cached input,
+  10.00 cache write (30 minutes) and 40.00 output USD per million tokens up to
+  272,000 input tokens (16.00 / 0.80 / 20.00 / 60.00 above). Like the other
+  GPT-6 models it omits `temperature`, accepts only the standard service tier and
+  30-minute cache retention, and requires a completed response status. See
+  [current snapshots](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/current-snapshots.md).
+- Gemini 4 cache writes are priced at 1.25 times the input rate from 2027-01-12,
+  in `--dry-run` plans and cost caps. See
+  [pricing and safety](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/pricing-and-safety.md).
+- A reply a provider reports as refused, cut short or filtered now fails the
+  request on every Anthropic, Chat Completions and Gemini route, and a cut-off
+  Anthropic or Gemini stream fails too.
+- `retirement-pr` matches a contract row by the retiring ID it names and counts
+  it as covered only when the smoke tests it under its own provider and route.
+  See [retirement-pr](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/retirement-fix-pr.md).
 - Native `muse-ember-1.1` has a bundled list-rate price: 0.07 input, 0.002 cache
   read and 0.35 output USD per million tokens. The model has not been tested
   live. See
@@ -166,6 +185,9 @@ For benchmark runs, read the decision before acting:
 - All eight measured support-routing cases passed for `glm-5.4` on the native
   Z.ai route; see the
   [comparison guide](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/observed-model-comparison.md#2026-12-08-glm-54).
+- All eight measured support-routing cases passed for `gpt-6.3-astra` on the native
+  OpenAI route; see the
+  [comparison guide](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/observed-model-comparison.md#2026-12-12-gpt-63-astra).
 - A native [`bedrock` provider](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/native-providers.md#amazon-bedrock)
   for Amazon Bedrock's Chat Completions route, with a Bedrock API key and bundled
   retirement rows. It is not live-smoked: tested with mocked fixtures only.
@@ -189,33 +211,34 @@ Everything else is on the [releases page](https://github.com/feronovak/llm-prefl
 
 ## Observed results on a support-routing contract
 
-We ran **32 native model routes** through eight synthetic support-routing and
-strict JSON cases each. **249 of 256 checks passed**: two outputs failed their
-contract and five Kimi calls returned HTTP 429. **29 models passed all eight
-checks.** These are observations for this workload as of 2026-12-08, not a
+We ran **33 native model routes** through eight synthetic support-routing and
+strict JSON cases each. **257 of 264 checks passed**: two outputs failed their
+contract and five Kimi calls returned HTTP 429. **30 models passed all eight
+checks.** These are observations for this workload as of 2026-12-12, not a
 ranking of general intelligence or production approval.
 
 <a href="https://github.com/feronovak/llm-preflight/blob/main/docs/guides/observed-model-comparison.md">
 <picture>
 <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/feronovak/llm-preflight/main/docs/images/measured-models-2026-11-11-light.svg">
-<img src="https://raw.githubusercontent.com/feronovak/llm-preflight/main/docs/images/measured-models-2026-11-11.svg" alt="32 models attempted on 8 checks: 29 passed 8/8, 2 passed 7/8, Kimi 3 responses and 5 rate limits" width="830">
+<img src="https://raw.githubusercontent.com/feronovak/llm-preflight/main/docs/images/measured-models-2026-11-11.svg" alt="33 models attempted on 8 checks: 30 passed 8/8, 2 passed 7/8, Kimi 3 responses and 5 rate limits" width="830">
 </picture>
 </a>
 
 Each request used a 1,024-token output allowance and one attempt, with no
 retries. Passed counts valid outputs out of API responses; API errors are
 separate, so Kimi's 3/3 with 5 errors is an incomplete evaluation. Latency
-averages API responses only. The known token-cost subtotal is **$0.14096769**
-across 251 calls with usage; the total is unknown because the five error
+averages API responses only. The known token-cost subtotal is **$0.14927169**
+across 259 calls with usage; the total is unknown because the five error
 responses supplied no usage. Routes and settings differ, so read the
 [comparison guide](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/observed-model-comparison.md)
 before comparing rows. It has the method and the failure analysis.
 
 <details>
-<summary>The same 32 rows as a table</summary>
+<summary>The same 33 rows as a table</summary>
 
 | Model | Route | Group | Contract passed | API errors | Latency | Est. cost | Measured | Against 2026-10-29 |
 |---|---|---|---|---|---|---|---|---|
+| GPT-6.3 Astra | OpenAI | Passed 8/8 | 8/8 | 0 | 1.951s | $0.008304 | 2026-12-12 | — |
 | GPT-6.2 Astra | OpenAI | Passed 8/8 | 8/8 | 0 | 3.370s | $0.008224 | 2026-11-18 | — |
 | GPT-6.2 Sol | OpenAI | Passed 8/8 | 8/8 | 0 | 1.471s | $0.002076 | 2026-11-18 | — |
 | GPT-6 Astra | OpenAI | Passed 8/8 | 8/8 | 0 | 2.089s | $0.010580 | 2026-10-29 | — |

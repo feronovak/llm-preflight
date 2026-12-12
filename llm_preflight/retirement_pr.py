@@ -21,8 +21,17 @@ from pathlib import Path
 from typing import Any
 
 from .approval import create_approval_receipt, write_approval_receipt
+from .features import _file_model_entries
 from .git import run_git
-from .migrate import _COPIED, build_report, exit_code
+from .migrate import (
+    _COPIED,
+    _provider,
+    _route,
+    _smoked_rows,
+    _unique_rows,
+    build_report,
+    exit_code,
+)
 from .migrate import _load as _load_config
 from .redaction import redact_secrets
 from .retirements import DEFAULT_MAX_AGE_DAYS
@@ -41,8 +50,9 @@ _APPROVAL = re.compile(
 _LOGIN = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})")
 _AFFECTED = {"retired", "retiring"}
 _OVERRIDES = "contract_row_has_overrides"
+_NOT_COVERED = "contract_row_not_covered"
+_BLOCKING = {_OVERRIDES, _NOT_COVERED}
 _REPORTED = _AFFECTED | {"stale", "alias_unmapped"}
-_COVERED = {"candidate", "replacement_in_config"}
 _JS_SUFFIXES = {".js", ".mjs", ".cjs", ".ts", ".tsx"}
 _YAML_SUFFIXES = {".yaml", ".yml"}
 _WORKFLOWS = (".github", "workflows")
@@ -266,6 +276,8 @@ def _contract_gap(
             "a contract row has settings the tested candidate does not copy; "
             "change that row by hand"
         )
+    if any(item["reason"] == _NOT_COVERED for item in skipped):
+        return "some retiring IDs are not covered by the contract"
     candidate = report["candidate_config"] if report else None
     plan = report["plan"] if report else None
     if candidate is None or plan is None:
@@ -280,23 +292,71 @@ def _contract_gap(
     return None
 
 
-def _mark_coverage(swaps: list[dict[str, Any]], report: dict[str, Any] | None) -> None:
-    covered = {
-        (entry["provider"], _catalog(entry["model"]).lower())
-        for entry in (report["models"] if report else [])
-        if entry["outcome"] in _COVERED
-    }
+def _row_key(row: dict[str, Any]) -> tuple[str, str, str] | None:
+    """A row's own provider, catalog ID and effective route; none if malformed."""
+    if not isinstance(_provider(row), str):
+        return None
+    return (_provider(row), _catalog(row["model"]).lower(), _route(row))
+
+
+def _smoked_keys(
+    config: Path | None, report: dict[str, Any] | None
+) -> set[tuple[str, str, str]]:
+    """Keys of the contract rows the bounded smoke tests, as `migrate` decides."""
+    if config is None or report is None:
+        return set()
+    models = _load_config(config)["models"]
+    entries = report["models"]
+    rows, _ = _unique_rows(models, entries)
+    keys = (_row_key(models[i]) for i in _smoked_rows(models, entries, rows))
+    return {key for key in keys if key}
+
+
+def _replaced_keys(config: Path, report: dict[str, Any]) -> set[tuple[str, str, str]]:
+    """Keys of the contract rows whose replacement is already in the config."""
+    models = _load_config(config)["models"]
+    keys = (
+        _row_key(model)
+        for model, entry in zip(models, report["models"])
+        if entry["outcome"] == "replacement_in_config"
+    )
+    return {key for key in keys if key}
+
+
+def _mark_coverage(
+    swaps: list[dict[str, Any]], smoked: set[tuple[str, str, str]]
+) -> None:
+    """A swap outside the contract is covered when its provider and ID were smoked."""
+    covered = {key[:2] for key in smoked}
     for swap in swaps:
-        swap["covered"] = (swap["provider"], _catalog(swap["model"]).lower()) in covered
+        key = (swap["provider"], _catalog(swap["model"]).lower())
+        swap["covered"] = swap.get("covered", False) or key in covered
 
 
-def _config_rows(config: Path) -> dict[tuple[str, str], list[dict[str, Any]]]:
-    """The contract's model rows, aliases resolved, by provider and catalog ID."""
-    rows: dict[tuple[str, str], list[dict[str, Any]]] = {}
-    for row in _load_config(config)["models"]:
-        key = (row.get("provider", "openai_compatible"), _catalog(row["model"]).lower())
-        rows.setdefault(key, []).append(row)
-    return rows
+def _rows_by_literal(config: Path, model: str) -> list[dict[str, Any]]:
+    """Every runnable contract row (models, aliases, environments) naming `model`."""
+    source = json.loads(config.read_text(encoding="utf-8"))
+    return [
+        row
+        for row in _file_model_entries(source)
+        if isinstance(row, dict)
+        and isinstance(row.get("model"), str)
+        and row["model"].casefold() == model.casefold()
+    ]
+
+
+def _contract_reason(
+    rows: list[dict[str, Any]],
+    present: set[tuple[str, str, str]],
+    smoked: set[tuple[str, str, str]],
+) -> str | None:
+    """Why the rows of one swapped literal are left alone, or None to swap them."""
+    if any(set(row) - {"model", *_COPIED} for row in rows):
+        return _OVERRIDES
+    keys = [_row_key(row) for row in rows]
+    if not rows or any(key not in present | smoked for key in keys):
+        return _NOT_COVERED
+    return "replacement_in_config" if any(key in present for key in keys) else None
 
 
 def _config_rows_kept(
@@ -306,34 +366,29 @@ def _config_rows_kept(
     report: dict[str, Any] | None,
     root: Path,
 ) -> list[dict[str, Any]]:
-    """Leave a config row alone when it is already replaced or cannot be copied.
+    """Leave a contract line alone unless every row naming its ID was smoked.
 
-    The candidate copies only provider, route and key settings, so a row with
-    other keys (overrides, prices) would not be the row the smoke tested.
+    Rows are found by the literal ID, each under its own provider and route. A
+    row already replaced, with keys the candidate does not copy (overrides,
+    prices), or the smoke did not test, is not the row the smoke covered.
     """
     if config is None or report is None:
         return swaps
-    rows = _config_rows(config)
-    present = {
-        (entry["provider"], _catalog(entry["model"]).lower())
-        for entry in report["models"]
-        if entry["outcome"] == "replacement_in_config"
-    }
+    present = _replaced_keys(config, report)
+    smoked = _smoked_keys(config, report)
     kept = []
     for swap in swaps:
-        same = (root / swap["path"]).resolve() == config.resolve()
-        key = (swap["provider"], _catalog(swap["model"]).lower())
-        reason = None
-        if same and key in present:
-            reason = "replacement_in_config"
-        elif same and any(set(row) - {"model", *_COPIED} for row in rows.get(key, [])):
-            reason = _OVERRIDES
+        if (root / swap["path"]).resolve() != config.resolve():
+            kept.append(swap)
+            continue
+        rows = _rows_by_literal(config, swap["model"])
+        reason = _contract_reason(rows, present, smoked)
         if reason:
             skipped.append(
                 {k: swap[k] for k in ("path", "line", "model")} | {"reason": reason}
             )
         else:
-            kept.append(swap)
+            kept.append(swap | {"covered": True})
     return kept
 
 
@@ -441,8 +496,8 @@ def run(
             config, today, output=candidate, replace=True, plan_for=plan_for
         )
     swaps = _config_rows_kept(swaps, skipped, config, report, root)
-    _mark_coverage(swaps, report)
-    blocked = any(item["reason"] == _OVERRIDES for item in skipped)
+    _mark_coverage(swaps, _smoked_keys(config, report))
+    blocked = any(item["reason"] in _BLOCKING for item in skipped)
     gap = _contract_gap(config, report, swaps, skipped)
     plan = report["plan"] if report else None
     line = None if gap or plan is None else _approval_line(plan)

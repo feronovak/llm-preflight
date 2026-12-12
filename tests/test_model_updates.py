@@ -494,6 +494,7 @@ def test_current_release_refreshes_every_reviewed_snapshot_row():
         "2026-12-05",
         "2026-12-07",
         "2026-12-09",
+        "2026-12-12",
     }
     # The post-promotion gpt-5.6 Sol rates and the unchanged Terra rates were
     # read from the official pages on 2026-12-02.
@@ -503,8 +504,15 @@ def test_current_release_refreshes_every_reviewed_snapshot_row():
     # the AWS model card.
     # Meta's pricing page was read on the same day for the five Muse rows.
     assert priced_on("2026-12-09") == {"muse-ember-1.1"}
-    assert priced_on("2026-12-05") == {
+    assert priced_on("2026-12-12") == {
         "claude-mythos-5",
+        "claude-mythos-5-1",
+        "claude-sonnet-5-5",
+        "claude-haiku-5-5",
+        "claude-haiku-4-5-20251001",
+        "gpt-6.3-astra",
+    }
+    assert priced_on("2026-12-05") == {
         "qwen4-35b-a3b",
         "kimi-k3.1-pro",
         "kimi-k3.1-pro-highspeed",
@@ -540,7 +548,6 @@ def test_current_release_refreshes_every_reviewed_snapshot_row():
         "us.amazon.ergo-1.0",
     }
     assert priced_on("2026-12-07") >= {
-        "claude-haiku-4-5-20251001",
         "claude-opus-4-8",
         "grok-4.3",
         "grok-4.20-0309-reasoning",

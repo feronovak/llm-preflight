@@ -1637,3 +1637,23 @@ def test_replay_config_takes_overlay_env_files_from_the_recorded_config():
 
     assert "env_file" not in config
     assert config["environments"] == {"ci": {"env_file": "ci.env"}, "prod": {}}
+
+
+def test_gemini_4_plan_bills_input_at_write_rate_from_2027_01_12(monkeypatch):
+    from datetime import datetime
+
+    from llm_preflight.features import _request_cost
+    from llm_preflight.pricing import apply_public_pricing
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2027, 1, 12, tzinfo=tz)
+
+    monkeypatch.setattr("llm_preflight.pricing.datetime", Clock)
+    model = apply_public_pricing({"provider": "gemini", "model": "gemini-4-carbon"})
+    prompt = "x" * 4000
+
+    cost = _request_cost(model, prompt, {"max_output_tokens": 100})
+
+    assert cost == pytest.approx(1000 * 5.0 / 1e6 + 100 * 20.0 / 1e6)

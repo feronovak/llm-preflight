@@ -104,7 +104,7 @@ def test_sonnet_5_5_has_bundled_pricing_for_cost_checks():
     assert model["input_cost_per_million"] == 2.0
     assert model["output_cost_per_million"] == 10.0
     assert model["cached_input_cost_per_million"] == 0.1
-    assert model["pricing_metadata"]["as_of"] == "2026-12-07"
+    assert model["pricing_metadata"]["as_of"] == "2026-12-12"
     assert model["pricing_metadata"]["source"] == "official snapshot"
     assert model["pricing_metadata"]["source_url"] == (
         "https://platform.claude.com/docs/en/models/sonnet-5-5/overview"
@@ -124,7 +124,7 @@ def test_haiku_5_5_has_bundled_pricing_for_cost_checks():
     assert model["pricing_metadata"] == {
         "source": "official snapshot",
         "confidence": "official",
-        "as_of": "2026-12-07",
+        "as_of": "2026-12-12",
         "source_url": "https://platform.claude.com/docs/en/models/haiku-5-5/overview",
     }
 
@@ -602,6 +602,28 @@ def test_gpt_6_2_tiers_and_cache_rates(model_id, rates, input_tokens):
     )
 
 
+@pytest.mark.parametrize("input_tokens", [272_000, 272_001])
+def test_gpt_6_3_astra_tiers_and_cache_rates(input_tokens):
+    model = apply_public_pricing({"provider": "openai", "model": "gpt-6.3-astra"})
+    sample = {
+        "input_tokens": input_tokens,
+        "cached_input_tokens": 1_000,
+        "cache_write_input_tokens": 2_000,
+        "output_tokens": 100,
+    }
+    i, o, c, w = (
+        (16.0, 60.0, 0.8, 20.0) if input_tokens > 272_000 else (8.0, 40.0, 0.4, 10.0)
+    )
+    expected = (
+        (input_tokens - 3_000) * i + 1_000 * c + 2_000 * w + 100 * o
+    ) / 1_000_000
+
+    assert estimate_sample_cost(sample, model) == pytest.approx(expected)
+    assert model["pricing_metadata"]["source_url"] == (
+        "https://developers.openai.com/api/docs/models/gpt-6.3-astra"
+    )
+
+
 @pytest.mark.parametrize("written", [-1, 0.5, True, "10", float("nan"), 51])
 def test_invalid_cache_write_usage_cannot_produce_a_cost(written):
     model = apply_public_pricing({"provider": "openai", "model": "gpt-6.1-sol"})
@@ -862,9 +884,9 @@ def test_public_pricing_snapshot_is_reviewed_for_this_release():
     assert PUBLIC_PRICING == {
         ("zai", "glm-5.3-flash"): (0.15, 0.5, "2026-12-02"),
         ("zai", "glm-5.3-flashx"): (0.37, 1.25, "2026-12-02"),
-        ("anthropic", "claude-mythos-5"): (10.0, 50.0, "2026-12-05"),
+        ("anthropic", "claude-mythos-5"): (10.0, 50.0, "2026-12-12"),
         ("qwen", "qwen4-35b-a3b"): (0.06, 0.36, "2026-12-05"),
-        ("anthropic", "claude-mythos-5-1"): (10, 50, "2026-12-07"),
+        ("anthropic", "claude-mythos-5-1"): (10, 50, "2026-12-12"),
         ("moonshot", "kimi-k3.1-pro"): (2, 10, "2026-12-05"),
         ("moonshot", "kimi-k3.1-pro-highspeed"): (4, 20, "2026-12-05"),
         ("minimax", "MiniMax-M3.1-Flash"): (0.15, 0.6, "2026-12-02"),
@@ -908,6 +930,7 @@ def test_public_pricing_snapshot_is_reviewed_for_this_release():
         ("openai", "gpt-6.1-terra"): (1.0, 5.0, "2026-12-07"),
         ("openai", "gpt-6.2-astra"): (8.0, 40.0, "2026-12-07"),
         ("openai", "gpt-6.2-sol"): (2.0, 10.0, "2026-12-07"),
+        ("openai", "gpt-6.3-astra"): (8.0, 40.0, "2026-12-12"),
         ("openai", "gpt-6-sol"): (2.0, 10.0, "2026-12-07"),
         ("openai", "gpt-6-luna"): (0.1, 0.5, "2026-12-07"),
         ("openai", "gpt-6-cyber"): (20.0, 100.0, "2026-12-03"),
@@ -921,9 +944,9 @@ def test_public_pricing_snapshot_is_reviewed_for_this_release():
         ("gemini", "gemini-4-hydrogen"): (1.5, 7.5, "2026-12-07"),
         ("gemini", "gemini-4-neon"): (3.0, 15.0, "2026-12-07"),
         ("anthropic", "claude-sonnet-5"): (2.0, 10.0, "2026-12-07"),
-        ("anthropic", "claude-sonnet-5-5"): (2.0, 10.0, "2026-12-07"),
-        ("anthropic", "claude-haiku-5-5"): (0.1, 0.5, "2026-12-07"),
-        ("anthropic", "claude-haiku-4-5-20251001"): (1.0, 5.0, "2026-12-07"),
+        ("anthropic", "claude-sonnet-5-5"): (2.0, 10.0, "2026-12-12"),
+        ("anthropic", "claude-haiku-5-5"): (0.1, 0.5, "2026-12-12"),
+        ("anthropic", "claude-haiku-4-5-20251001"): (1.0, 5.0, "2026-12-12"),
         ("anthropic", "claude-fable-5"): (10.0, 50.0, "2026-12-07"),
         ("anthropic", "claude-fable-5-1"): (10.0, 50.0, "2026-12-07"),
         ("anthropic", "claude-fable-5-2"): (8.0, 40.0, "2026-12-07"),
@@ -1444,7 +1467,7 @@ def test_claude_mythos_5_uses_its_overview_rates():
     assert model["input_cost_per_million"] == 10.0
     assert model["output_cost_per_million"] == 50.0
     assert model["cached_input_cost_per_million"] == 1.0
-    assert model["pricing_metadata"]["as_of"] == "2026-12-05"
+    assert model["pricing_metadata"]["as_of"] == "2026-12-12"
     assert model["pricing_metadata"]["source_url"] == (
         "https://platform.claude.com/docs/en/models/mythos-5/overview"
     )
@@ -1663,7 +1686,10 @@ def test_haiku_4_5_and_opus_4_8_price_cache_reads(model_id, inp, cached, url):
     model = apply_public_pricing({"provider": "anthropic", "model": model_id})
 
     assert model["cached_input_cost_per_million"] == cached
-    assert model["pricing_metadata"]["as_of"] == "2026-12-07"
+    expected_as_of = (
+        "2026-12-12" if model_id == "claude-haiku-4-5-20251001" else "2026-12-07"
+    )
+    assert model["pricing_metadata"]["as_of"] == expected_as_of
     assert model["pricing_metadata"]["source_url"] == url
     assert "cache_write_input_cost_per_million" not in model
     assert estimate_sample_cost(
@@ -1819,11 +1845,6 @@ def test_owner_input_only_price_on_snapshot_model_warns():
             "base_url": "https://proxy.example/v1",
             "cached_input_cost_per_million": 0.9,
         },
-        {
-            "provider": "openai",
-            "model": "gpt-4.1",
-            "pricing_tiers": [{"max_input_tokens": 10, "input_cost_per_million": 1}],
-        },
     ],
 )
 def test_owner_price_that_applies_or_is_not_snapshot_priced_does_not_warn(model):
@@ -1852,17 +1873,18 @@ _OWNER_TIERS = [
 ]
 
 
+@pytest.mark.parametrize("model", ["gpt-5.5", "gpt-4.1"])
 @pytest.mark.parametrize(
     "extra",
     [{}, {"cached_input_cost_per_million": 0.9}],
     ids=["tiers-only", "tiers-and-cached"],
 )
-def test_owner_tiers_replaced_by_snapshot_tiers_warn(extra):
+def test_owner_tiers_replaced_by_snapshot_tiers_warn(model, extra):
     warnings = _owner_warnings(
         [
             {
                 "provider": "openai",
-                "model": "gpt-5.5",
+                "model": model,
                 "pricing_tiers": _OWNER_TIERS,
                 **extra,
             }
@@ -1870,6 +1892,47 @@ def test_owner_tiers_replaced_by_snapshot_tiers_warn(extra):
     )
     assert len(warnings) == 1
     assert "owner pricing_tiers ignored" in warnings[0]["message"]
+
+
+def test_owner_tiers_on_untiered_snapshot_row_are_dropped():
+    from llm_preflight.pricing import estimate_sample_cost, resolve_pricing
+
+    zero_tier = [{"input_cost_per_million": 0.0, "output_cost_per_million": 0.0}]
+    model = {"provider": "openai", "model": "gpt-4.1", "pricing_tiers": zero_tier}
+    resolved = resolve_pricing([model])["models"][0]
+
+    assert "pricing_tiers" not in resolved
+    assert resolved["pricing_metadata"]["source"] == "official snapshot"
+    sample = {"input_tokens": 1_000_000, "output_tokens": 1_000_000}
+    assert estimate_sample_cost(sample, resolved) == 10.0
+
+
+def test_persisted_snapshot_tiers_dropped_where_bundled_row_has_none():
+    from llm_preflight.catalog import resolve_models
+
+    resolved = resolve_models({"models": [{"provider": "openai", "model": "gpt-4.1"}]})[
+        0
+    ]
+    persisted = {**resolved, "pricing_tiers": _OWNER_TIERS}
+
+    again = resolve_models({"models": [persisted]})[0]
+
+    assert "pricing_tiers" not in again
+    assert _owner_warnings([persisted]) == []
+
+
+def test_owner_price_with_tiers_on_untiered_snapshot_row_is_kept():
+    from llm_preflight.catalog import resolve_models
+
+    model = {
+        "provider": "openai",
+        "model": "gpt-4.1",
+        "input_cost_per_million": 1.0,
+        "output_cost_per_million": 2.0,
+        "pricing_tiers": _OWNER_TIERS,
+    }
+    assert resolve_models({"models": [model]})[0]["pricing_tiers"] == _OWNER_TIERS
+    assert _owner_warnings([model]) == []
 
 
 def test_owner_cached_only_warning_leaves_the_pricing_fingerprint_unchanged():
@@ -1979,3 +2042,119 @@ def test_mistral_price_rows_carry_their_printed_source(
     assert model["pricing_metadata"]["source_url"] == (
         f"https://docs.mistral.ai/models/{page}"
     )
+
+
+def _clock(monkeypatch, day):
+    from datetime import datetime
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(day.year, day.month, day.day, tzinfo=tz)
+
+    monkeypatch.setattr("llm_preflight.pricing.datetime", Clock)
+
+
+_GEMINI_4 = ["gemini-4-argon", "gemini-4-carbon", "gemini-4-hydrogen", "gemini-4-neon"]
+
+
+@pytest.mark.parametrize("name", _GEMINI_4)
+def test_gemini_4_cache_write_rate_starts_2027_01_12(monkeypatch, name):
+    row = {"provider": "gemini", "model": name}
+    base = PUBLIC_PRICING[("gemini", name)][0]
+    _clock(monkeypatch, date(2027, 1, 11))
+    before = apply_public_pricing(row)
+    _clock(monkeypatch, date(2027, 1, 12))
+    after = apply_public_pricing(row)
+
+    assert "cache_write_input_cost_per_million" not in before
+    assert after["cache_write_input_cost_per_million"] == pytest.approx(base * 1.25)
+    for field in (
+        "input_cost_per_million",
+        "output_cost_per_million",
+        "cached_input_cost_per_million",
+    ):
+        assert after[field] == before[field]
+
+
+@pytest.mark.parametrize(
+    "name", ["gemini-3.1-flash-lite", "gemini-3.1-pro-preview", "gemini-3.6-flash"]
+)
+def test_gemini_3_rows_get_no_cache_write_rate(monkeypatch, name):
+    _clock(monkeypatch, date(2027, 2, 1))
+    priced = apply_public_pricing({"provider": "gemini", "model": name})
+
+    assert "cache_write_input_cost_per_million" not in priced
+
+
+def test_flash_price_change_still_applies_2027_01_01(monkeypatch):
+    row = {"provider": "gemini", "model": "gemini-3.6-flash"}
+    _clock(monkeypatch, date(2026, 12, 31))
+    before = apply_public_pricing(row)
+    _clock(monkeypatch, date(2027, 1, 1))
+    after = apply_public_pricing(row)
+
+    assert before["input_cost_per_million"] != 1.5
+    assert (
+        after["input_cost_per_million"],
+        after["output_cost_per_million"],
+        after["cached_input_cost_per_million"],
+    ) == (1.5, 7.5, 0.15)
+
+
+def _carbon(monkeypatch, day):
+    _clock(monkeypatch, day)
+    return apply_public_pricing({"provider": "gemini", "model": "gemini-4-carbon"})
+
+
+_UNCACHED = {"input_tokens": 1000, "output_tokens": 100}
+
+
+def test_gemini_4_unreported_writes_leave_price_unknown_from_2027_01_12(monkeypatch):
+    assert sample_cost_evidence(_UNCACHED, _carbon(monkeypatch, date(2027, 1, 12))) == (
+        None,
+        False,
+        True,
+    )
+    cost, missing_usage, missing_price = sample_cost_evidence(
+        _UNCACHED, _carbon(monkeypatch, date(2027, 1, 11))
+    )
+    assert cost == pytest.approx(0.004 + 0.002)
+    assert (missing_usage, missing_price) == (False, False)
+
+
+def test_gemini_4_fully_cached_sample_stays_priced(monkeypatch):
+    sample = {**_UNCACHED, "cached_input_tokens": 1000}
+
+    _, _, missing_price = sample_cost_evidence(
+        sample, _carbon(monkeypatch, date(2027, 1, 12))
+    )
+
+    assert missing_price is False
+
+
+def test_gemini_4_explicit_zero_writes_stay_priced(monkeypatch):
+    sample = {**_UNCACHED, "cache_write_input_tokens": 0}
+
+    cost, _, missing_price = sample_cost_evidence(
+        sample, _carbon(monkeypatch, date(2027, 1, 12))
+    )
+
+    assert missing_price is False
+    assert cost == pytest.approx(0.006)
+
+
+def test_gemini_4_owner_price_skips_unreported_write_rule(monkeypatch):
+    _clock(monkeypatch, date(2027, 1, 12))
+    owner = apply_public_pricing(
+        {
+            "provider": "gemini",
+            "model": "gemini-4-carbon",
+            "input_cost_per_million": 5,
+            "output_cost_per_million": 20,
+        }
+    )
+
+    _, _, missing_price = sample_cost_evidence(_UNCACHED, owner)
+
+    assert missing_price is False

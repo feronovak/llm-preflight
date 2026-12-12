@@ -82,7 +82,7 @@ product card fixtures.
 
 | Asset class | Source size | Layout |
 |---|---|---|
-| Measured-results image | 1040 px wide; current 32-row image is 1732 px high | 32 px text margins; 16 px panel margins; 16 px corners; header starts at y=132; data at y=180; 44 px per row; 40 px per group heading; 24 px footer |
+| Measured-results image | 1040 px wide; current 33-row image is 1776 px high | 32 px text margins; 16 px panel margins; 16 px corners; header starts at y=132; data at y=180; 44 px per row; 40 px per group heading; 24 px footer |
 | Terminal GIF and MP4 | 1248 × 996 px | 90 columns × 28 rows; native viewport beneath window chrome; captions outside the viewport; 16 px outer frame margins |
 | Product report card | 600 px wide; content determines height | 20 px margin, 2 px black outline, native wrapping and verdict band |
 | Social preview image | 1280 × 640 px PNG, rendered from the SVG source | 80 px left margin; headline 64 px bold, three lines; footer rule at y=530. GitHub's recommended size, so it is not exported at 2× |
@@ -109,7 +109,7 @@ figure at its intended display width before publication.
 
 Generate the figure from retained aggregates; never edit its numerical SVG
 labels by hand. The default summary joins the October 29 and
-later dated aggregates listed in `DEFAULT_DATA`, in that order, and keeps its 32 summarized models in one image, grouped by result (a hidden-model list in the script leaves out rows that stay in the guide). It writes a dark and a light variant; the README shows them through `<picture>`. Repeat
+later dated aggregates listed in `DEFAULT_DATA`, in that order, and keeps its 33 summarized models in one image, grouped by result (a hidden-model list in the script leaves out rows that stay in the guide). It writes a dark and a light variant; the README shows them through `<picture>`. Repeat
 `--data` to join other aggregates in the order given; a `--data` run uses only the
 files it names and never silently inherits historical rows.
 
@@ -194,7 +194,7 @@ new illustrations.
 
 | Asset | Profile and size | Source or regeneration |
 |---|---|---|
-| `docs/images/measured-models-2026-11-11.svg` | Current measured results, dark, 1040×1732; 32 rows in three result groups | `scripts/render_measured_models.py`; October 29, November 11, November 13, November 17, November 18, November 19, December 4 and December 8 aggregates (a later row for a model replaces its earlier row) |
+| `docs/images/measured-models-2026-11-11.svg` | Current measured results, dark, 1040×1776; 33 rows in three result groups | `scripts/render_measured_models.py`; October 29, November 11, November 13, November 17, November 18, November 19, December 4, December 8 and December 12 aggregates (a later row for a model replaces its earlier row) |
 | `docs/images/measured-models-2026-11-11-light.svg` | Light variant of the current measured results, same size and rows | Same renderer, `colors_light` tokens in `style.json` |
 | `docs/images/social-preview.svg` | Social preview source, 1280×640 | Hand-authored SVG with the documentation palette; render the PNG with a Liberation Sans renderer, e.g. `rsvg-convert -w 1280 -h 640 docs/images/social-preview.svg -o docs/images/social-preview.png`; upload in repository settings |
 | `docs/images/measured-models-2026-10-29.svg` | Previous measured results, 1280×1516; 19 rows | Retained October 29 aggregates; unchanged for older links |

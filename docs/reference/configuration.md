@@ -68,9 +68,15 @@ Set the output limit with `request.max_output_tokens` only; on Chat Completions
 routes, a model's `max_tokens_parameter` chooses the field name it is sent as. `max_tokens`,
 `max_completion_tokens` and `max_output_tokens` in `provider_options` are
 refused on every route before any request, because the cost estimate would not
-count them. On `gemini`, `maxOutputTokens` or `max_output_tokens` under
-`generationConfig` or `generation_config` is refused unless it equals
-`request.max_output_tokens`; either section must be an object.
+count them. On `gemini`, `generationConfig.maxOutputTokens` is refused unless it
+equals `request.max_output_tokens`, and `generationConfig` must be an object. The
+snake_case `generation_config`, `generationConfig.max_output_tokens` and
+`generationConfig.candidate_count` are refused.
+
+A request asks for one completion. `n` and `best_of` in `provider_options`, and
+`generationConfig.candidateCount` on `gemini`, are refused before any request
+unless they equal 1, because only one completion is priced and checked. `meta`
+refuses any other `n` too, and `moonshot` refuses `n` entirely.
 
 For normal benchmarks, enter only the provider and model ID you intend to use.
 Do not copy catalogue internals such as `catalog_type`, `catalog_confidence`,

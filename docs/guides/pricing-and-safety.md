@@ -49,8 +49,13 @@ error wording.
 The cost ceiling counts output at `request.max_output_tokens`, and no
 output-limit key in `request.provider_options` can raise it: `max_tokens`,
 `max_completion_tokens` and `max_output_tokens` there are refused on every route
-before any request. A Gemini `generationConfig` or `generation_config` output
-limit is refused when it differs.
+before any request. A Gemini `generationConfig.maxOutputTokens` is refused when
+it differs, and the snake_case `generation_config` and
+`generationConfig.max_output_tokens` are refused outright.
+
+It also counts one completion per request: `n`, `best_of` and Gemini's
+`generationConfig.candidateCount` cannot ask for more, and
+`generationConfig.candidate_count` is refused.
 
 A catalogue probe is different from a benchmark: it sends one minimal request
 only after explicit confirmation, to establish whether a selected text candidate
@@ -75,7 +80,7 @@ while explicit owner overrides are preserved.
 Unknown prices stay
 unknown; the tool never silently treats an OpenRouter route as a direct-provider
 price.
-Explicit per-model prices override the registry; an owner price needs input and output together, and a cached-only rate is replaced where the bundled row states a cache rate (for example `gpt-4.1`, `claude-sonnet-5`, `claude-mythos-5` or `muse-spark-1.3`), and becomes unknown where the row marks it unknown (`qwen4-max`, `qwen4-35b-a3b`). Dry run and doctor warn when this happens. An owner `cache_write_input_cost_per_million` still applies for a model whose bundled row has no cache-write rate. When a provider reports cache-hit
+Explicit per-model prices override the registry; an owner price needs input and output together, and a cached-only rate is replaced where the bundled row states a cache rate (for example `gpt-4.1`, `claude-sonnet-5`, `claude-mythos-5` or `muse-spark-1.3`), and becomes unknown where the row marks it unknown (`qwen4-max`, `qwen4-35b-a3b`). Owner `pricing_tiers` without both prices are replaced by the bundled row's tiers, or dropped where the row has none (for example `gpt-4.1`). Dry run and doctor warn when this happens. An owner `cache_write_input_cost_per_million` still applies for a model whose bundled row has no cache-write rate. When a provider reports cache-hit
 tokens, the estimate applies the model's cached-input rate. Gemini 3.1 Pro
 Preview also uses its published per-request 200k-input tier, including thinking
 tokens in output usage. Bundled OpenAI GPT-5.6, GPT-6, GPT-6.1 and GPT-6.2 rows with a cache-write
@@ -86,6 +91,14 @@ $2.50 per million input tokens, or $5.00 above 272k total input tokens; its
 cache reads cost $0.10 or $0.20 respectively. Plans include the possible write
 premium. Reported writes without a reviewed write rate make cost unavailable;
 configure `cache_write_input_cost_per_million` when that rate is not bundled.
+From 2027-01-12 bundled Gemini 4 rows carry a cache-write rate of 1.25 times
+input. Gemini does not report written tokens, so a request with uncached input
+and no write count has an unknown cost from that date; set
+`input_cost_per_million` at the write rate (5.00 argon and carbon, 1.875
+hydrogen, 3.75 neon) and `output_cost_per_million` to keep the run priced. Your
+own prices carry no write rate, and Google bills writes at 1.25 times input, so
+this keeps plans and caps an upper bound. See
+[current snapshots](current-snapshots.md#gemini-4-and-flash-pricing-transitions).
 
 **Since 2.19.1:** Claude Haiku 5.5 uses $0.10 input,
 $0.01 cache reads and $0.50 output per million tokens for prompts up to

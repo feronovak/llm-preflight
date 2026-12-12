@@ -296,8 +296,8 @@ Plans and cost caps price input at the write rate. To keep the run priced, set
 `input_cost_per_million` at the write rate (5.00 for `gemini-4-argon` and
 `gemini-4-carbon`, 1.875 for `gemini-4-hydrogen`, 3.75 for `gemini-4-neon`)
 together with `output_cost_per_million` on the model yourself. A model with your
-own prices stays priced only without a `cache_write_input_cost_per_million`: a
-write rate you set does not make the unreported write count known, so the cost
+own prices stays priced only without a `cache_write_input_cost_per_million` on the model or in a
+`pricing_tiers` entry: a write rate you set does not make the unreported write count known, so the cost
 is unknown as for the bundled row. Google bills writes at 1.25 times input, so
 input at the write rate keeps plans and caps an upper bound.
 

@@ -8,12 +8,12 @@
     "url": "https://github.com/feronovak/llm-preflight",
     "source": "github"
   },
-  "version": "2.29.3",
+  "version": "2.30.0",
   "packages": [
     {
       "registryType": "pypi",
       "identifier": "llm-preflight",
-      "version": "2.29.3",
+      "version": "2.30.0",
       "transport": {
         "type": "stdio"
       },

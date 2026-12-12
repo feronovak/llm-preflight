@@ -1,12 +1,12 @@
 # Official pricing snapshots and native routes
 
-**Last reviewed:** 2026-12-05 · **As of:** v2.29.3
+**Last reviewed:** 2026-12-11 · **As of:** v2.30.0
 
 This is not a ranking or a complete list of callable models. The catalogue can
 discover IDs returned by supported metadata endpoints; configured native routes
 are described in [native provider checks](native-providers.md).
 
-Package version: **2.29.3**. The table records this version's reviewed
+Package version: **2.30.0**. The table records this version's reviewed
 public-route rates, not account access or model quality.
 The `gpt-5.6-sol`, `gpt-5.6-terra` and five `meta` Muse rows were reviewed on 2026-12-02 and
 become stale on 2027-01-02. The official pages now list Sol at 5.00 input and
@@ -296,8 +296,10 @@ Plans and cost caps price input at the write rate. To keep the run priced, set
 `input_cost_per_million` at the write rate (5.00 for `gemini-4-argon` and
 `gemini-4-carbon`, 1.875 for `gemini-4-hydrogen`, 3.75 for `gemini-4-neon`)
 together with `output_cost_per_million` on the model yourself. A model with your
-own prices has no write rate, and Google bills writes at 1.25 times input, so
-this keeps plans and caps an upper bound.
+own prices stays priced only without a `cache_write_input_cost_per_million` on the model or in a
+`pricing_tiers` entry: a write rate you set does not make the unreported write count known, so the cost
+is unknown as for the bundled row. Google bills writes at 1.25 times input, so
+input at the write rate keeps plans and caps an upper bound.
 
 The tool selects these published rates using the current UTC date. A scheduled
 price change does not renew snapshot freshness: strict pricing checks still
@@ -343,10 +345,10 @@ llm-preflight examples/gemini-4-carbon.json --dry-run --json
 route to `gemini-4-carbon` at the same standard rates, so the example names
 `gemini-4-carbon`.
 
-The example's ceiling covers the introductory output allowance. After the
-published increase it blocks execution until the owner reviews the limits;
-the pricing freshness gate may block it earlier. Implicit cache discounts
-are applied only when usage reports a cache hit.
+The example's ceiling was sized for the introductory rates, which ended on
+2026-11-30. At the current rates `--dry-run` exits `2` until you review and raise
+the ceiling or lower the output cap; `--contract-check` still passes. Implicit
+cache discounts are applied only when usage reports a cache hit.
 
 ### Anthropic pricing and request updates in 2.19.1
 

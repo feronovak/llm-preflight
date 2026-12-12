@@ -2,7 +2,7 @@
 
 <!-- mcp-name: io.github.feronovak/llm-preflight -->
 
-**Last reviewed:** 2026-12-05 · **As of:** v2.29.3
+**Last reviewed:** 2026-12-11 · **As of:** v2.30.0
 
 [![PyPI](https://img.shields.io/pypi/v/llm-preflight)](https://pypi.org/project/llm-preflight/)
 [![Tests](https://github.com/feronovak/llm-preflight/actions/workflows/tests.yml/badge.svg)](https://github.com/feronovak/llm-preflight/actions/workflows/tests.yml)
@@ -140,14 +140,32 @@ For benchmark runs, read the decision before acting:
 
 ## New
 
+- A [Claude Code plugin](https://github.com/feronovak/llm-preflight/blob/main/docs/automation/claude-code-plugin.md)
+  runs the no-spend change plan and contract check when a turn ends; see
+  [install](#claude-code-plugin).
+- `--replay` sends your key only to a public provider route or one your config
+  names; `--trust-result-routes` restores the old behaviour for a result file you
+  trust. See
+  [results](https://github.com/feronovak/llm-preflight/blob/main/docs/reference/results.md).
+- A `provider_options` value that asks for more than one completion (`n`,
+  `best_of`, or `candidateCount` on `gemini`) is refused before any request,
+  because a run prices and checks one completion. See
+  [configuration](https://github.com/feronovak/llm-preflight/blob/main/docs/reference/configuration.md).
 - `gpt-6.3-astra` has a bundled list-rate price: 8.00 input, 0.40 cached input,
   10.00 cache write (30 minutes) and 40.00 output USD per million tokens up to
   272,000 input tokens (16.00 / 0.80 / 20.00 / 60.00 above). Like the other
   GPT-6 models it omits `temperature`, accepts only the standard service tier and
-  30-minute cache retention, and requires a completed response status. A
-  one-request smoke on 2026-12-12 passed (about $0.00024); it has no measured
-  eight-case run yet. See
+  30-minute cache retention, and requires a completed response status. See
   [current snapshots](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/current-snapshots.md).
+- Gemini 4 cache writes are priced at 1.25 times the input rate from 2027-01-12,
+  in `--dry-run` plans and cost caps. See
+  [pricing and safety](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/pricing-and-safety.md).
+- A reply a provider reports as refused, cut short or filtered now fails the
+  request on every Anthropic, Chat Completions and Gemini route, and a cut-off
+  Anthropic or Gemini stream fails too.
+- `retirement-pr` matches a contract row by the retiring ID it names and counts
+  it as covered only when the smoke tests it under its own provider and route.
+  See [retirement-pr](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/retirement-fix-pr.md).
 - Native `muse-ember-1.1` has a bundled list-rate price: 0.07 input, 0.002 cache
   read and 0.35 output USD per million tokens. The model has not been tested
   live. See
@@ -395,6 +413,21 @@ routes run only under a valid standing approval and ledger.
 replaces retiring model IDs with the provider-named replacement and writes a
 pull request body; the Action's `mode: retirement-pr` opens the draft pull
 request. Neither merges.
+
+### Claude Code plugin
+
+When a turn ends with changes to a model ID, prompt, schema or tool definition,
+the plugin runs the change plan and any declared contract check. It sends no
+provider request and approves nothing. It needs `llm-preflight` and `python3` on
+`PATH` and a benchmark config in the project:
+
+```bash
+claude plugin marketplace add feronovak/llm-preflight
+claude plugin install llm-preflight@llm-preflight
+```
+
+See the
+[plugin guide](https://github.com/feronovak/llm-preflight/blob/main/docs/automation/claude-code-plugin.md).
 
 ### MCP for coding agents
 

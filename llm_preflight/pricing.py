@@ -880,12 +880,24 @@ def _valid_or_zero(value: Any) -> int:
     return int(value) if valid_token_count(value) else 0
 
 
+def _sets_write_rate(model: dict[str, Any]) -> bool:
+    """True when the row or any of its pricing tiers states a cache-write rate."""
+    tiers = model.get("pricing_tiers")
+    return "cache_write_input_cost_per_million" in model or (
+        isinstance(tiers, list)
+        and any(
+            isinstance(tier, dict) and "cache_write_input_cost_per_million" in tier
+            for tier in tiers
+        )
+    )
+
+
 def unreported_cache_writes(sample: dict[str, Any], model: dict[str, Any]) -> bool:
     """True when Gemini writes are surcharged but the response never reports them."""
     return (
         model.get("provider") == "gemini"
-        and (model.get("pricing_metadata") or {}).get("source") == "official snapshot"
-        and "cache_write_input_cost_per_million" in model
+        and str(model.get("model", "")).startswith("gemini-4-")
+        and _sets_write_rate(model)
         and "cache_write_input_tokens" not in sample
         and valid_token_count(sample.get("input_tokens"))
         and sample["input_tokens"] > _valid_or_zero(sample.get("cached_input_tokens"))

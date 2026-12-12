@@ -2144,6 +2144,23 @@ def test_gemini_4_explicit_zero_writes_stay_priced(monkeypatch):
     assert cost == pytest.approx(0.006)
 
 
+def test_gemini_4_owner_write_rate_does_not_make_the_write_count_known(monkeypatch):
+    _clock(monkeypatch, date(2027, 1, 12))
+    owner = apply_public_pricing(
+        {
+            "provider": "gemini",
+            "model": "gemini-4-carbon",
+            "input_cost_per_million": 4,
+            "output_cost_per_million": 20,
+            "cache_write_input_cost_per_million": 5,
+        }
+    )
+
+    assert sample_cost_evidence(_UNCACHED, owner) == (None, False, True)
+    reported = {**_UNCACHED, "cache_write_input_tokens": 0}
+    assert sample_cost_evidence(reported, owner)[2] is False
+
+
 def test_gemini_4_owner_price_skips_unreported_write_rule(monkeypatch):
     _clock(monkeypatch, date(2027, 1, 12))
     owner = apply_public_pricing(

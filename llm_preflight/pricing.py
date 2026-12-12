@@ -884,7 +884,7 @@ def unreported_cache_writes(sample: dict[str, Any], model: dict[str, Any]) -> bo
     """True when Gemini writes are surcharged but the response never reports them."""
     return (
         model.get("provider") == "gemini"
-        and (model.get("pricing_metadata") or {}).get("source") == "official snapshot"
+        and str(model.get("model", "")).startswith("gemini-4-")
         and "cache_write_input_cost_per_million" in model
         and "cache_write_input_tokens" not in sample
         and valid_token_count(sample.get("input_tokens"))

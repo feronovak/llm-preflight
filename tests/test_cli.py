@@ -1,6 +1,7 @@
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -3823,6 +3824,61 @@ def test_change_plan_recommends_contract_check_for_per_prompt_fixtures(
     commands = cli._change_plan_commands(config, tmp_path / "benchmark.json")
 
     assert any("--contract-check --json" in command for command in commands)
+
+
+def test_change_plan_commands_carry_the_environment(monkeypatch, tmp_path, capsys):
+    config = tmp_path / "benchmark.json"
+    config.write_text(
+        json.dumps(
+            {
+                "prompt": "Reply with ok",
+                "validation": {"exact": "ok"},
+                "validation_fixtures": [
+                    {"name": "right", "response": "ok", "expect": "pass"},
+                    {"name": "wrong", "response": "no", "expect": "fail"},
+                ],
+                "models": [{"provider": "mock", "model": "local", "response": "ok"}],
+                "environments": {
+                    "ci": {
+                        "validation_fixtures": [
+                            {"name": "right", "response": "ok", "expect": "pass"},
+                            {"name": "wrong", "response": "ok", "expect": "fail"},
+                        ]
+                    }
+                },
+            }
+        )
+    )
+    identity = ["-c", "user.name=t", "-c", "user.email=t@example.invalid"]
+    for git in (["init"], ["add", "benchmark.json"], [*identity, "commit", "-m", "x"]):
+        subprocess.run(["git", *git], cwd=tmp_path, check=True, capture_output=True)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "llm-preflight",
+            str(config),
+            "--change-plan",
+            "HEAD",
+            "--env",
+            "ci",
+            "--json",
+        ],
+    )
+    cli.main()
+    commands = json.loads(capsys.readouterr().out)["recommended_commands"]
+
+    assert [command.split(" --env ci")[0].split()[-1] for command in commands] == [
+        "--doctor",
+        "--contract-check",
+        "--dry-run",
+    ]
+    assert all(" --env ci --json" in command for command in commands)
+    monkeypatch.setattr(sys, "argv", shlex.split(commands[1]))
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main()
+    assert exit_info.value.code == 1
 
 
 def test_selecting_a_bundled_custom_prompt_runs_it_without_unknown_profiles():

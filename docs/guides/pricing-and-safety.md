@@ -96,8 +96,11 @@ input. Gemini does not report written tokens, so a request with uncached input
 and no write count has an unknown cost from that date; set
 `input_cost_per_million` at the write rate (5.00 argon and carbon, 1.875
 hydrogen, 3.75 neon) and `output_cost_per_million` to keep the run priced. Your
-own prices carry no write rate, and Google bills writes at 1.25 times input, so
-this keeps plans and caps an upper bound. See
+own prices keep the run priced only without a
+`cache_write_input_cost_per_million`: a write rate you set does not make the
+unreported write count known, so such a Gemini 4 model has the same unknown
+cost. Google bills writes at 1.25 times input, so input at the write rate keeps
+plans and caps an upper bound. See
 [current snapshots](current-snapshots.md#gemini-4-and-flash-pricing-transitions).
 
 **Since 2.19.1:** Claude Haiku 5.5 uses $0.10 input,

@@ -250,10 +250,42 @@ PUBLIC_PRICING_SOURCES: dict[tuple[str, str], str] = {
     for key in PUBLIC_PRICING
 }
 
-# Known future standard rates do not refresh the source's review date.
+# Known future standard rates do not refresh the source's review date.  Each
+# overlay applies from its date; keys are row fields.  From 2027-01-12 Gemini 4
+# cache writes cost 1.25x the Standard input rate.
 PUBLIC_PRICING_CHANGES = {
-    ("gemini", "gemini-3.6-flash"): (date(2027, 1, 1), 1.5, 7.5, 0.15),
-    ("gemini", "gemini-3.8-flash"): (date(2027, 1, 1), 1.5, 7.5, 0.15),
+    ("gemini", "gemini-3.6-flash"): (
+        date(2027, 1, 1),
+        {
+            "input_cost_per_million": 1.5,
+            "output_cost_per_million": 7.5,
+            "cached_input_cost_per_million": 0.15,
+        },
+    ),
+    ("gemini", "gemini-3.8-flash"): (
+        date(2027, 1, 1),
+        {
+            "input_cost_per_million": 1.5,
+            "output_cost_per_million": 7.5,
+            "cached_input_cost_per_million": 0.15,
+        },
+    ),
+    ("gemini", "gemini-4-argon"): (
+        date(2027, 1, 12),
+        {"cache_write_input_cost_per_million": 5.0},
+    ),
+    ("gemini", "gemini-4-carbon"): (
+        date(2027, 1, 12),
+        {"cache_write_input_cost_per_million": 5.0},
+    ),
+    ("gemini", "gemini-4-hydrogen"): (
+        date(2027, 1, 12),
+        {"cache_write_input_cost_per_million": 1.875},
+    ),
+    ("gemini", "gemini-4-neon"): (
+        date(2027, 1, 12),
+        {"cache_write_input_cost_per_million": 3.75},
+    ),
 }
 
 PUBLIC_PRICING_DETAILS: dict[tuple[str, str], dict[str, Any]] = {
@@ -844,6 +876,22 @@ def unpriced_one_hour_writes(sample: dict[str, Any], model: dict[str, Any]) -> b
     )
 
 
+def _valid_or_zero(value: Any) -> int:
+    return int(value) if valid_token_count(value) else 0
+
+
+def unreported_cache_writes(sample: dict[str, Any], model: dict[str, Any]) -> bool:
+    """True when Gemini writes are surcharged but the response never reports them."""
+    return (
+        model.get("provider") == "gemini"
+        and (model.get("pricing_metadata") or {}).get("source") == "official snapshot"
+        and "cache_write_input_cost_per_million" in model
+        and "cache_write_input_tokens" not in sample
+        and valid_token_count(sample.get("input_tokens"))
+        and sample["input_tokens"] > _valid_or_zero(sample.get("cached_input_tokens"))
+    )
+
+
 ANTHROPIC_US_INFERENCE_MULTIPLIER = 1.1
 
 
@@ -899,6 +947,7 @@ def sample_cost_evidence(
     missing_price = (
         multiplier is None
         or unpriced_one_hour_writes(sample, model)
+        or unreported_cache_writes(sample, model)
         or any(
             not isinstance(value, (int, float))
             or isinstance(value, bool)
@@ -1032,8 +1081,10 @@ def apply_public_pricing(model: dict[str, Any]) -> dict[str, Any]:
     details = PUBLIC_PRICING_DETAILS.get(key, {})
     change = PUBLIC_PRICING_CHANGES.get(key)
     if change and datetime.now(timezone.utc).date() >= change[0]:
-        _, input_price, output_price, cache_price = change
-        details = {**details, "cached_input_cost_per_million": cache_price}
+        overlay = dict(change[1])
+        input_price = overlay.pop("input_cost_per_million", input_price)
+        output_price = overlay.pop("output_cost_per_million", output_price)
+        details = {**details, **overlay}
     return {
         **model,
         "input_cost_per_million": input_price,

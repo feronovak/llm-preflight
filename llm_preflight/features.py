@@ -211,6 +211,8 @@ def _request_cost(
     sample: dict[str, Any] = {
         "input_tokens": input_tokens,
         "output_tokens": max_output_tokens,
+        # Absent means unreported, which prices Gemini 4 as unknown.
+        "cache_write_input_tokens": 0,
     }
     geo = requested_inference_geo(model, options)
     if geo:

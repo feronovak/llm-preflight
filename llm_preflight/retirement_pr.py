@@ -312,6 +312,17 @@ def _smoked_keys(
     return {key for key in keys if key}
 
 
+def _replaced_keys(config: Path, report: dict[str, Any]) -> set[tuple[str, str, str]]:
+    """Keys of the contract rows whose replacement is already in the config."""
+    models = _load_config(config)["models"]
+    keys = (
+        _row_key(model)
+        for model, entry in zip(models, report["models"])
+        if entry["outcome"] == "replacement_in_config"
+    )
+    return {key for key in keys if key}
+
+
 def _mark_coverage(
     swaps: list[dict[str, Any]], smoked: set[tuple[str, str, str]]
 ) -> None:
@@ -336,19 +347,16 @@ def _rows_by_literal(config: Path, model: str) -> list[dict[str, Any]]:
 
 def _contract_reason(
     rows: list[dict[str, Any]],
-    present: set[tuple[str, str]],
+    present: set[tuple[str, str, str]],
     smoked: set[tuple[str, str, str]],
 ) -> str | None:
     """Why the rows of one swapped literal are left alone, or None to swap them."""
-    replaced = [
-        (key := _row_key(row)) is not None and key[:2] in present for row in rows
-    ]
-    others = [row for row, done in zip(rows, replaced) if not done]
-    if any(set(row) - {"model", *_COPIED} for row in others):
+    if any(set(row) - {"model", *_COPIED} for row in rows):
         return _OVERRIDES
-    if not rows or any(_row_key(row) not in smoked for row in others):
+    keys = [_row_key(row) for row in rows]
+    if not rows or any(key not in present | smoked for key in keys):
         return _NOT_COVERED
-    return "replacement_in_config" if any(replaced) else None
+    return "replacement_in_config" if any(key in present for key in keys) else None
 
 
 def _config_rows_kept(
@@ -366,11 +374,7 @@ def _config_rows_kept(
     """
     if config is None or report is None:
         return swaps
-    present = {
-        (entry["provider"], _catalog(entry["model"]).lower())
-        for entry in report["models"]
-        if entry["outcome"] == "replacement_in_config"
-    }
+    present = _replaced_keys(config, report)
     smoked = _smoked_keys(config, report)
     kept = []
     for swap in swaps:

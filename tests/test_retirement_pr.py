@@ -727,6 +727,35 @@ def test_priced_row_beside_a_replaced_row_still_blocks(
     _assert_no_line_no_spend(spend, result)
 
 
+PROXY = {"provider": "openai", "base_url": "https://proxy.test/v1"}
+
+
+@pytest.mark.parametrize(
+    ("extra", "reason"),
+    [
+        (PROXY | PRICED, "contract_row_has_overrides"),
+        (PROXY, "contract_row_not_covered"),
+        (
+            {"provider": "openai", "api_version": "x"} | PRICED,
+            "contract_row_has_overrides",
+        ),
+    ],
+)
+def test_second_row_of_the_same_provider_beside_a_replaced_row_blocks(
+    extra, reason, rows, spend, repo, monkeypatch, capsys
+):
+    text = _contract(
+        repo,
+        {"provider": "openai", "model": "gpt-4o"},
+        {"provider": "openai", "model": "gpt-5.6-luna"},
+        {"model": "gpt-4o"} | extra,
+    )
+    result = _prepare(monkeypatch, capsys, repo)
+    assert (repo / "benchmark.json").read_text() == text
+    assert ("benchmark.json", "gpt-4o", reason) in _reasons(result)
+    _assert_no_line_no_spend(spend, result)
+
+
 def test_plain_environments_row_matching_tested_row_is_swapped(
     rows, spend, repo, monkeypatch, capsys
 ):

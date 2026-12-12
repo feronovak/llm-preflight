@@ -880,6 +880,15 @@ def _valid_or_zero(value: Any) -> int:
     return int(value) if valid_token_count(value) else 0
 
 
+# Google bills Gemini 4 cache writes from this date; an owner write rate counts
+# as a surcharge only then, as the bundled rows do.
+GEMINI_4_WRITES_BILLED_FROM = date(2027, 1, 12)
+
+
+def _is_official_snapshot(model: dict[str, Any]) -> bool:
+    return (model.get("pricing_metadata") or {}).get("source") == "official snapshot"
+
+
 def _sets_write_rate(model: dict[str, Any]) -> bool:
     """True when the row or any of its pricing tiers states a cache-write rate."""
     tiers = model.get("pricing_tiers")
@@ -898,6 +907,10 @@ def unreported_cache_writes(sample: dict[str, Any], model: dict[str, Any]) -> bo
         model.get("provider") == "gemini"
         and str(model.get("model", "")).startswith("gemini-4-")
         and _sets_write_rate(model)
+        and (
+            _is_official_snapshot(model)
+            or datetime.now(timezone.utc).date() >= GEMINI_4_WRITES_BILLED_FROM
+        )
         and "cache_write_input_tokens" not in sample
         and valid_token_count(sample.get("input_tokens"))
         and sample["input_tokens"] > _valid_or_zero(sample.get("cached_input_tokens"))

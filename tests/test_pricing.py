@@ -602,6 +602,28 @@ def test_gpt_6_2_tiers_and_cache_rates(model_id, rates, input_tokens):
     )
 
 
+@pytest.mark.parametrize("input_tokens", [272_000, 272_001])
+def test_gpt_6_3_astra_tiers_and_cache_rates(input_tokens):
+    model = apply_public_pricing({"provider": "openai", "model": "gpt-6.3-astra"})
+    sample = {
+        "input_tokens": input_tokens,
+        "cached_input_tokens": 1_000,
+        "cache_write_input_tokens": 2_000,
+        "output_tokens": 100,
+    }
+    i, o, c, w = (
+        (16.0, 60.0, 0.8, 20.0) if input_tokens > 272_000 else (8.0, 40.0, 0.4, 10.0)
+    )
+    expected = (
+        (input_tokens - 3_000) * i + 1_000 * c + 2_000 * w + 100 * o
+    ) / 1_000_000
+
+    assert estimate_sample_cost(sample, model) == pytest.approx(expected)
+    assert model["pricing_metadata"]["source_url"] == (
+        "https://developers.openai.com/api/docs/models/gpt-6.3-astra"
+    )
+
+
 @pytest.mark.parametrize("written", [-1, 0.5, True, "10", float("nan"), 51])
 def test_invalid_cache_write_usage_cannot_produce_a_cost(written):
     model = apply_public_pricing({"provider": "openai", "model": "gpt-6.1-sol"})
@@ -908,6 +930,7 @@ def test_public_pricing_snapshot_is_reviewed_for_this_release():
         ("openai", "gpt-6.1-terra"): (1.0, 5.0, "2026-12-07"),
         ("openai", "gpt-6.2-astra"): (8.0, 40.0, "2026-12-07"),
         ("openai", "gpt-6.2-sol"): (2.0, 10.0, "2026-12-07"),
+        ("openai", "gpt-6.3-astra"): (8.0, 40.0, "2026-12-12"),
         ("openai", "gpt-6-sol"): (2.0, 10.0, "2026-12-07"),
         ("openai", "gpt-6-luna"): (0.1, 0.5, "2026-12-07"),
         ("openai", "gpt-6-cyber"): (20.0, 100.0, "2026-12-03"),

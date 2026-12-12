@@ -32,7 +32,7 @@ GEMINI_4_THINKING_LEVELS = {
     "gemini-4-neon": (*_GEMINI_4_THINKING_LEVELS, "XHIGH"),
 }
 GEMINI_4_MODELS = frozenset(GEMINI_4_THINKING_LEVELS)
-_GPT_6_PREFIXES = ("gpt-6-", "gpt-6.1-", "gpt-6.2-")
+_GPT_6_PREFIXES = ("gpt-6-", "gpt-6.1-", "gpt-6.2-", "gpt-6.3-")
 # Exact IDs: only these GPT-5.6 models are held to the bundled standard rates.
 _GPT_56_STANDARD_PRICED_MODELS = frozenset(
     {"gpt-5.6-luna", "gpt-5.6-terra", "gpt-5.6-sol", "gpt-5.6-cyber"}

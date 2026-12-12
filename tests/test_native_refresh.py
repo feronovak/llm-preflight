@@ -728,6 +728,9 @@ def test_mistral_request_omits_undocumented_stream_options():
         ("openai", "gpt-6.1-terra", {"prompt_cache_retention": "12h"}),
         ("openai", "gpt-6.2-sol", {"service_tier": "fast"}),
         ("openai", "gpt-6.2-sol", {"prompt_cache_retention": "12h"}),
+        ("openai", "gpt-6.3-astra", {"service_tier": "fast"}),
+        ("openai", "gpt-6.3-astra", {"prompt_cache_retention": "12h"}),
+        ("openai", "gpt-6.3-astra", {"prompt_cache_retention": "24h"}),
         ("openai", "gpt-6-cyber", {"prompt_cache_retention": "12h"}),
         ("openai", "gpt-5.6-luna", {"prompt_cache_retention": "12h"}),
         ("openai", "gpt-5.6-luna", {"service_tier": "priority"}),
@@ -1454,7 +1457,10 @@ def test_terra_responses_refuses_unsupported_options_before_plan_or_request(
         dry_run_plan({"prompt": "billing", "models": [model], "request": request})
 
 
-@pytest.mark.parametrize("model_id", ["gpt-6.1-terra", "gpt-6.2-astra", "gpt-6.2-sol"])
+@pytest.mark.parametrize(
+    "model_id",
+    ["gpt-6.1-terra", "gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.3-astra"],
+)
 @pytest.mark.parametrize(
     "patch,success",
     [

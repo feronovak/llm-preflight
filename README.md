@@ -140,6 +140,14 @@ For benchmark runs, read the decision before acting:
 
 ## New
 
+- `gpt-6.3-astra` has a bundled list-rate price: 8.00 input, 0.40 cached input,
+  10.00 cache write (30 minutes) and 40.00 output USD per million tokens up to
+  272,000 input tokens (16.00 / 0.80 / 20.00 / 60.00 above). Like the other
+  GPT-6 models it omits `temperature`, accepts only the standard service tier and
+  30-minute cache retention, and requires a completed response status. A
+  one-request smoke on 2026-12-12 passed (about $0.00024); it has no measured
+  eight-case run yet. See
+  [current snapshots](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/current-snapshots.md).
 - Native `muse-ember-1.1` has a bundled list-rate price: 0.07 input, 0.002 cache
   read and 0.35 output USD per million tokens. The model has not been tested
   live. See

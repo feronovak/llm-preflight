@@ -30,6 +30,7 @@ DEFAULT_DATA = (
     ROOT / "docs/data/model-comparison-2026-11-19.json",
     ROOT / "docs/data/model-comparison-2026-12-04.json",
     ROOT / "docs/data/model-comparison-2026-12-08.json",
+    ROOT / "docs/data/model-comparison-2026-12-12.json",
 )
 DEFAULT_OUTPUT = ROOT / f"docs/images/measured-models-{CURRENT_MEASUREMENT}.svg"
 DEFAULT_LIGHT_OUTPUT = (
@@ -37,6 +38,7 @@ DEFAULT_LIGHT_OUTPUT = (
 )
 # Display order inside each result group: provider, then model, newest/largest first.
 MODEL_ORDER = (
+    "gpt-6.3-astra",
     "gpt-6.2-astra",
     "gpt-6.2-sol",
     "gpt-6-astra",

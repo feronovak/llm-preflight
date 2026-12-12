@@ -1,0 +1,123 @@
+{
+  "schema_version": 1,
+  "observed_on": "2026-12-12",
+  "reviewed_on": "2026-12-12",
+  "tool_version": "2.29.3",
+  "source_commit": "e0ff17b7021bd98aaa20e2430183d196a5e749e4",
+  "source_dirty": false,
+  "approved_maximum_requests": 8,
+  "approved_maximum_token_estimate_usd": 0.4,
+  "planned_maximum_token_estimate_usd": 0.3333,
+  "display_title": "Observed results on a support-routing contract",
+  "method": {
+    "case_source": "examples/current-model-comparison.json",
+    "case_set_sha256": "44818b3e81922a95709dd7553d10553153eb51098bbec48d32c2c2244688483e",
+    "case_count": 8,
+    "suite_repetitions": 1,
+    "warmups": 0,
+    "concurrency": 1,
+    "attempts": 1,
+    "max_output_tokens": 1024,
+    "temperature": "omitted",
+    "reasoning": "low effort where supported; provider-specific options retained per row",
+    "response_retention": "full response fields retained for failures only; bounded previews and evaluation flags may remain for passing calls",
+    "latency_scope": "successful API responses only, including contract failures; excludes API errors",
+    "native_routes": "Native OpenAI route (Responses API). No OpenRouter fallback.",
+    "sample_limit": "single host, one call per case/model; not a model ranking or production approval"
+  },
+  "totals": {
+    "requests": 8,
+    "api_successful": 8,
+    "api_failures": 0,
+    "valid": 8,
+    "contract_failures": 0,
+    "retry_count": 0,
+    "estimated_cost_usd": 0.008304,
+    "known_cost_subtotal_usd": 0.008304,
+    "known_cost_requests": 8,
+    "missing_usage_requests": 0
+  },
+  "rows": [
+    {
+      "provider": "openai",
+      "model": "gpt-6.3-astra",
+      "display_name": "GPT-6.3 Astra",
+      "route": "OpenAI",
+      "observed_on": "2026-12-12",
+      "observed_model": "gpt-6.3-astra",
+      "requests": 8,
+      "api_successful": 8,
+      "api_failures": 0,
+      "valid": 8,
+      "contract_failures": 0,
+      "retry_count": 0,
+      "mean_latency_seconds": 1.951419596131018,
+      "latency_p50_seconds": 1.7526723585033324,
+      "latency_p95_seconds": 3.128720573536702,
+      "mean_ttft_seconds": null,
+      "input_tokens": 548,
+      "cached_input_tokens": 0,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 98,
+      "estimated_cost_usd": 0.008304,
+      "known_cost_subtotal_usd": 0.008304,
+      "cost_coverage": {
+        "known_requests": 8,
+        "unobserved_retry_requests": 0,
+        "missing_usage_requests": 0,
+        "missing_price_requests": 0
+      },
+      "configured_cap_usd": 0.4,
+      "decision": "pass",
+      "failures": [],
+      "request": {
+        "max_output_tokens": 1024,
+        "retry": {
+          "max_attempts": 1
+        },
+        "provider_options": {
+          "openai": {
+            "reasoning": {
+              "effort": "low"
+            }
+          }
+        }
+      },
+      "configuration": {
+        "name": "latest-models-openai-gpt-6.3-astra",
+        "models": [
+          {
+            "provider": "openai",
+            "model": "gpt-6.3-astra",
+            "adapter": "openai_responses"
+          }
+        ],
+        "request": {
+          "max_output_tokens": 1024,
+          "retry": {
+            "max_attempts": 1
+          },
+          "provider_options": {
+            "openai": {
+              "reasoning": {
+                "effort": "low"
+              }
+            }
+          }
+        },
+        "suite_repetitions": 1,
+        "warmups": 0,
+        "concurrency": 1,
+        "timeout_seconds": 120,
+        "max_requests": 8,
+        "max_estimated_cost_usd": 0.4,
+        "require_current_pricing": true,
+        "save_responses": "failures"
+      },
+      "config_sha256": "d6426e5a4f0e212d25cc8cdb5bc3fc6e77b6b7018299a57b2bd48713ac362357",
+      "result_sha256": "c1a45f62f0f6184f0b7f8e02fe0ec63d0f78f7037cdbb8078a8b93b993a53789",
+      "pricing_fingerprint": "8ef6aa6f0c76f2adc227843988b03fc23fbe30ada45c15614173f5478c565c28",
+      "validator_version": "output-schema-4"
+    }
+  ]
+}

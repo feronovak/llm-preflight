@@ -292,7 +292,11 @@ Google's responses report no count of written tokens, so from that date the
 cost of a Gemini 4 request with uncached input and no reported write count is
 unknown: the run is `inconclusive` and lists the model under `unpriced_models`.
 Plans and cost caps price input at the write rate. To keep the run priced, set
-`input_cost_per_million` and `output_cost_per_million` on the model yourself.
+`input_cost_per_million` at the write rate (5.00 for `gemini-4-argon` and
+`gemini-4-carbon`, 1.875 for `gemini-4-hydrogen`, 3.75 for `gemini-4-neon`)
+together with `output_cost_per_million` on the model yourself. A model with your
+own prices has no write rate, and Google bills writes at 1.25 times input, so
+this keeps plans and caps an upper bound.
 
 The tool selects these published rates using the current UTC date. A scheduled
 price change does not renew snapshot freshness: strict pricing checks still

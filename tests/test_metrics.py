@@ -243,3 +243,26 @@ def test_summary_adds_failure_diagnosis_hints():
 
 def test_stats():
     assert stats([1, 3])["mean"] == 2
+
+
+def test_gemini_4_run_after_2027_01_12_counts_unreported_writes_as_unpriced(
+    monkeypatch,
+):
+    from datetime import datetime
+
+    from llm_preflight.pricing import apply_public_pricing
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2027, 1, 12, tzinfo=tz)
+
+    monkeypatch.setattr("llm_preflight.pricing.datetime", Clock)
+    model = apply_public_pricing({"provider": "gemini", "model": "gemini-4-carbon"})
+
+    summary = summarize(
+        [{"ok": True, "input_tokens": 1000, "output_tokens": 10}], model
+    )
+
+    assert summary["estimated_cost_usd"] is None
+    assert summary["cost_coverage"]["missing_price_requests"] == 1

@@ -277,6 +277,23 @@ were read again on 2026-12-07; the Flash rates were rechecked on the same day:
 | `gemini-3.6-flash`, `gemini-3.8-flash` | Through 2026-12-31 | 0.75 | 0.075 | 3.75 |
 | `gemini-3.6-flash`, `gemini-3.8-flash` | From 2027-01-01 | 1.50 | 0.15 | 7.50 |
 
+From 2027-01-12 Google charges cache writes on every Gemini 4 model at 1.25
+times the Standard input rate (Gemini 3 and earlier are unchanged), per the
+[pricing page](https://aistudio.google.com/docs/pricing) and
+[caching page](https://aistudio.google.com/docs/caching#gemini-4-caching-pricing-changes):
+
+| Model | From | Cache write |
+|---|---|---:|
+| `gemini-4-argon`, `gemini-4-carbon` | 2027-01-12 | 5.00 |
+| `gemini-4-hydrogen` | 2027-01-12 | 1.875 |
+| `gemini-4-neon` | 2027-01-12 | 3.75 |
+
+Google's responses report no count of written tokens, so from that date the
+cost of a Gemini 4 request with uncached input and no reported write count is
+unknown: the run is `inconclusive` and lists the model under `unpriced_models`.
+Plans and cost caps price input at the write rate. To keep the run priced, set
+`input_cost_per_million` and `output_cost_per_million` on the model yourself.
+
 The tool selects these published rates using the current UTC date. A scheduled
 price change does not renew snapshot freshness: strict pricing checks still
 require a recent review. Explicit owner prices retain precedence.

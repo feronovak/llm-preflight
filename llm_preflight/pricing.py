@@ -1086,7 +1086,7 @@ def apply_public_pricing(model: dict[str, Any]) -> dict[str, Any]:
         output_price = overlay.pop("output_cost_per_million", output_price)
         details = {**details, **overlay}
     return {
-        **model,
+        **{k: v for k, v in model.items() if k != "pricing_tiers"},
         "input_cost_per_million": input_price,
         "output_cost_per_million": output_price,
         **details,
@@ -1130,7 +1130,8 @@ def owner_price_warnings(
 
     An owner price applies only with both input and output prices; any
     other owner price field the snapshot replaces is ignored, and this names
-    it. An owner cache write rate is the exception: it applies where the
+    it, including owner pricing_tiers on a row whose bundled price has none.
+    An owner cache write rate is the exception: it applies where the
     bundled row has no write rate, so it is not warned about.
     """
     resolved = {

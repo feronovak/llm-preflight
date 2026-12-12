@@ -72,7 +72,7 @@ optional model fields are `name`, `adapter`, `base_url`, `api_key_env`, `api_ver
 `headers`, `input_cost_per_million`, `output_cost_per_million`,
 `cached_input_cost_per_million`, `cache_write_input_cost_per_million`,
 `pricing_tiers`, `max_tokens_parameter`, and
-`supports_temperature`. An owner price needs `input_cost_per_million` and `output_cost_per_million` together; a cached-only rate is replaced where the bundled row states a cache rate (for example `gpt-4.1`, `claude-sonnet-5`, `claude-mythos-5` or `muse-spark-1.3`), and becomes unknown where the row marks it unknown (`qwen4-max`, `qwen4-35b-a3b`). Dry run and doctor warn when this happens. An owner `cache_write_input_cost_per_million` still applies for a model whose bundled row has no cache-write rate. When setting explicit prices, also set
+`supports_temperature`. An owner price needs `input_cost_per_million` and `output_cost_per_million` together; a cached-only rate is replaced where the bundled row states a cache rate (for example `gpt-4.1`, `claude-sonnet-5`, `claude-mythos-5` or `muse-spark-1.3`), and becomes unknown where the row marks it unknown (`qwen4-max`, `qwen4-35b-a3b`). Owner `pricing_tiers` without both prices are replaced by the bundled row's tiers, or dropped where the row has none (for example `gpt-4.1`). Dry run and doctor warn when this happens. An owner `cache_write_input_cost_per_million` still applies for a model whose bundled row has no cache-write rate. When setting explicit prices, also set
 `pricing_metadata` with at least `source` and ISO-8601 `as_of`; otherwise
 `--pricing-check` reports the price as undated. `pricing_tiers` is an ordered per-request price list;
 each tier may set `up_to_input_tokens` before the next tier applies.

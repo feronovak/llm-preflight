@@ -1346,6 +1346,12 @@
     },
     {
       "provider": "openai",
+      "model": "gpt-6.3-astra",
+      "tier": 1,
+      "reason": "newest OpenAI flagship, listed on the official models page 2026-12-12"
+    },
+    {
+      "provider": "openai",
       "model": "o1",
       "tier": 3,
       "reason": "deprecated, retirement 2026-10-23"

@@ -15,7 +15,7 @@ become stale on 2027-01-02. The official pages now list Sol at 5.00 input and
 rows were reviewed on 2026-12-02 and become stale on 2027-01-02. The `MiniMax-M4` row was reviewed on 2026-12-04 and becomes stale on 2027-01-04. The `gpt-6-cyber` row was reviewed on 2026-12-03 and becomes stale on 2027-01-03: the official model page now lists the long-context cache-write rate. The two `bedrock` rows were reviewed on 2026-12-02 (stale
 2027-01-02) and the six `cohere` rows on 2026-12-03 (stale 2027-01-03). The `qwen4-35b-a3b`, `kimi-k3.1-pro` and `kimi-k3.1-pro-highspeed` rows were reviewed on 2026-12-05 and become stale on 2027-01-05. Every other price row
 was reviewed on 2026-12-07 and becomes stale on 2027-01-07. Explicit owner overrides
-retain their own evidence and review dates. The `muse-ember-1.1` row was reviewed on 2026-12-09 and becomes stale on 2027-01-09. The `claude-mythos-5`, `claude-mythos-5-1`, `claude-sonnet-5-5`, `claude-haiku-5-5` and `claude-haiku-4-5-20251001` rows were re-read against their official overview pages on 2026-12-12 and become stale on 2027-01-12.
+retain their own evidence and review dates. The `muse-ember-1.1` row was reviewed on 2026-12-09 and becomes stale on 2027-01-09. The `claude-mythos-5`, `claude-mythos-5-1`, `claude-sonnet-5-5`, `claude-haiku-5-5` and `claude-haiku-4-5-20251001` rows were re-read against their official overview pages on 2026-12-12 and become stale on 2027-01-12. The `gpt-6.3-astra` row was reviewed on 2026-12-12 and becomes stale on 2027-01-12.
 
 The [latest comparison](observed-model-comparison.md) measured 32 models with
 eight cases each: 19 native routes on 2026-10-29, Claude Fable 5.2 and
@@ -83,6 +83,7 @@ Responses API, so a run needs `adapter: openai_responses`.
 | `openai` | `gpt-6.1-terra` | 1.00 | 5.00 | 2026-12-07 |
 | `openai` | `gpt-6.2-astra` | 8.00 | 40.00 | 2026-12-07 |
 | `openai` | `gpt-6.2-sol` | 2.00 | 10.00 | 2026-12-07 |
+| `openai` | `gpt-6.3-astra` | 8.00 | 40.00 | 2026-12-12 |
 | `openai` | `gpt-6-sol` | 2.00 | 10.00 | 2026-12-07 |
 | `openai` | `gpt-6-luna` | 0.10 | 0.50 | 2026-12-07 |
 | `openai` | `gpt-6-cyber` | 20.00 | 100.00 | 2026-12-03 |

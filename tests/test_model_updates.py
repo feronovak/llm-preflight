@@ -510,6 +510,7 @@ def test_current_release_refreshes_every_reviewed_snapshot_row():
         "claude-sonnet-5-5",
         "claude-haiku-5-5",
         "claude-haiku-4-5-20251001",
+        "gpt-6.3-astra",
     }
     assert priced_on("2026-12-05") == {
         "qwen4-35b-a3b",

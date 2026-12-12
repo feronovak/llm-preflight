@@ -528,3 +528,136 @@ def test_body_names_swaps_skipped_and_approval_line(
     assert "`app.py:1`" in body and "`gpt-5.6-luna`" in body and URL in body
     assert "workflow_file" in body
     assert "/llm-preflight approve requests=" in body
+
+
+PRICED = {"input_cost_per_million": 30, "output_cost_per_million": 60}
+
+
+def _contract(repo, *models, **extra):
+    config = {"name": "contract", "prompt": "Reply with the single word OK."}
+    text = json.dumps({**config, "models": list(models), **extra}, indent=2)
+    (repo / "benchmark.json").write_text(text)
+    return text
+
+
+def _reasons(result):
+    return {
+        (s["path"], s["model"], s["reason"])
+        for s in result["skipped"]
+        if s["path"] == "benchmark.json"
+    }
+
+
+def _assert_no_line_no_spend(spend, result):
+    assert result["decision"] == "inconclusive" and result["approval_line"] is None
+    assert result["pr"]["draft"] is True and spend["benchmark"] == 0
+
+
+def test_other_provider_contract_row_with_prices_is_not_covered(
+    rows, spend, repo, monkeypatch, capsys
+):
+    text = _contract(
+        repo,
+        {"provider": "openai", "model": "gpt-4o"},
+        {"provider": "openrouter", "model": "openai/gpt-4o"} | PRICED,
+    )
+    result = _prepare(monkeypatch, capsys, repo)
+    edited = (repo / "benchmark.json").read_text()
+    assert '"openai/gpt-4o"' in edited and '"model": "gpt-5.6-luna"' in edited
+    assert ("benchmark.json", "openai/gpt-4o", "contract_row_has_overrides") in (
+        _reasons(result)
+    )
+    _assert_no_line_no_spend(spend, result)
+    guess = "/llm-preflight approve requests=9 max-usd=1 plan=00000000"
+    code, run, _ = _approve(monkeypatch, capsys, _main_checkout_with(repo, text), guess)
+    assert code == 2 and run["stage"] == "refused" and spend["benchmark"] == 0
+
+
+def test_other_provider_contract_row_without_prices_is_not_covered(
+    rows, spend, repo, monkeypatch, capsys
+):
+    _contract(
+        repo,
+        {"provider": "openai", "model": "gpt-4o"},
+        {"provider": "openrouter", "model": "openai/gpt-4o"},
+    )
+    result = _prepare(monkeypatch, capsys, repo)
+    assert ("benchmark.json", "openai/gpt-4o", "contract_row_not_covered") in (
+        _reasons(result)
+    )
+    assert '"openai/gpt-4o"' in (repo / "benchmark.json").read_text()
+    _assert_no_line_no_spend(spend, result)
+    assert "not covered by the contract" in result["reason"]
+
+
+def test_contract_row_without_provider_is_not_covered(
+    rows, spend, repo, monkeypatch, capsys
+):
+    _contract(repo, {"model": "gpt-4o"})
+    result = _prepare(monkeypatch, capsys, repo)
+    assert ("benchmark.json", "gpt-4o", "contract_row_not_covered") in _reasons(result)
+    _assert_no_line_no_spend(spend, result)
+    _contract(repo, {"model": "gpt-4o"} | PRICED)
+    result = _prepare(monkeypatch, capsys, repo)
+    assert ("benchmark.json", "gpt-4o", "contract_row_has_overrides") in _reasons(
+        result
+    )
+    _assert_no_line_no_spend(spend, result)
+
+
+def test_contract_row_on_custom_route_is_not_covered(
+    rows, spend, repo, monkeypatch, capsys
+):
+    _contract(
+        repo,
+        {"provider": "openai", "model": "gpt-4o", "base_url": "https://proxy.test/v1"},
+    )
+    result = _prepare(monkeypatch, capsys, repo)
+    assert ("benchmark.json", "gpt-4o", "contract_row_not_covered") in _reasons(result)
+    _assert_no_line_no_spend(spend, result)
+
+
+def test_contract_row_on_public_route_is_still_covered(
+    rows, spend, repo, monkeypatch, capsys
+):
+    _contract(
+        repo,
+        {
+            "provider": "openai",
+            "model": "gpt-4o",
+            "base_url": "https://api.openai.com/v1",
+        },
+    )
+    result = _prepare(monkeypatch, capsys, repo)
+    assert not _reasons(result)
+    assert '"model": "gpt-5.6-luna"' in (repo / "benchmark.json").read_text()
+    assert result["approval_line"] is not None
+
+
+def test_priced_environments_row_is_not_edited(rows, spend, repo, monkeypatch, capsys):
+    text = _contract(
+        repo,
+        {"provider": "openai", "model": "gpt-4o"},
+        environments={
+            "prod": {"models": [{"provider": "openai", "model": "gpt-4o"} | PRICED]}
+        },
+    )
+    result = _prepare(monkeypatch, capsys, repo)
+    assert (repo / "benchmark.json").read_text() == text
+    assert ("benchmark.json", "gpt-4o", "contract_row_has_overrides") in _reasons(
+        result
+    )
+    _assert_no_line_no_spend(spend, result)
+
+
+def test_plain_environments_row_matching_tested_row_is_swapped(
+    rows, spend, repo, monkeypatch, capsys
+):
+    _contract(
+        repo,
+        {"provider": "openai", "model": "gpt-4o"},
+        environments={"prod": {"models": [{"provider": "openai", "model": "gpt-4o"}]}},
+    )
+    result = _prepare(monkeypatch, capsys, repo)
+    assert "gpt-4o" not in (repo / "benchmark.json").read_text()
+    assert not _reasons(result) and result["approval_line"] is not None

@@ -2858,6 +2858,30 @@ def test_dry_run_plans_configured_profiles_given_as_a_list():
     assert listed["requests"] == joined["requests"]
 
 
+def test_owner_tiers_on_untiered_row_do_not_lower_the_dry_run_cap():
+    config = {
+        "prompt": "hi",
+        "models": [
+            {
+                "provider": "openai",
+                "model": "gpt-4.1",
+                "pricing_tiers": [
+                    {"input_cost_per_million": 0.0, "output_cost_per_million": 0.0}
+                ],
+            }
+        ],
+        "max_estimated_cost_usd": 0.0001,
+        "suite_repetitions": 1,
+        "warmups": 0,
+    }
+
+    plan = cli.dry_run_plan(config)
+
+    assert plan["maximum_estimated_cost_usd"] > 0
+    assert plan["budget_limits"]["violations"]
+    assert "owner_price_ignored" in {w["code"] for w in plan["pricing_warnings"]}
+
+
 def test_dry_run_summarizes_smoke_eligibility():
     plan = {
         "benchmark": "catalog",

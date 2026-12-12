@@ -1845,11 +1845,6 @@ def test_owner_input_only_price_on_snapshot_model_warns():
             "base_url": "https://proxy.example/v1",
             "cached_input_cost_per_million": 0.9,
         },
-        {
-            "provider": "openai",
-            "model": "gpt-4.1",
-            "pricing_tiers": [{"max_input_tokens": 10, "input_cost_per_million": 1}],
-        },
     ],
 )
 def test_owner_price_that_applies_or_is_not_snapshot_priced_does_not_warn(model):
@@ -1878,17 +1873,18 @@ _OWNER_TIERS = [
 ]
 
 
+@pytest.mark.parametrize("model", ["gpt-5.5", "gpt-4.1"])
 @pytest.mark.parametrize(
     "extra",
     [{}, {"cached_input_cost_per_million": 0.9}],
     ids=["tiers-only", "tiers-and-cached"],
 )
-def test_owner_tiers_replaced_by_snapshot_tiers_warn(extra):
+def test_owner_tiers_replaced_by_snapshot_tiers_warn(model, extra):
     warnings = _owner_warnings(
         [
             {
                 "provider": "openai",
-                "model": "gpt-5.5",
+                "model": model,
                 "pricing_tiers": _OWNER_TIERS,
                 **extra,
             }
@@ -1896,6 +1892,47 @@ def test_owner_tiers_replaced_by_snapshot_tiers_warn(extra):
     )
     assert len(warnings) == 1
     assert "owner pricing_tiers ignored" in warnings[0]["message"]
+
+
+def test_owner_tiers_on_untiered_snapshot_row_are_dropped():
+    from llm_preflight.pricing import estimate_sample_cost, resolve_pricing
+
+    zero_tier = [{"input_cost_per_million": 0.0, "output_cost_per_million": 0.0}]
+    model = {"provider": "openai", "model": "gpt-4.1", "pricing_tiers": zero_tier}
+    resolved = resolve_pricing([model])["models"][0]
+
+    assert "pricing_tiers" not in resolved
+    assert resolved["pricing_metadata"]["source"] == "official snapshot"
+    sample = {"input_tokens": 1_000_000, "output_tokens": 1_000_000}
+    assert estimate_sample_cost(sample, resolved) == 10.0
+
+
+def test_persisted_snapshot_tiers_dropped_where_bundled_row_has_none():
+    from llm_preflight.catalog import resolve_models
+
+    resolved = resolve_models({"models": [{"provider": "openai", "model": "gpt-4.1"}]})[
+        0
+    ]
+    persisted = {**resolved, "pricing_tiers": _OWNER_TIERS}
+
+    again = resolve_models({"models": [persisted]})[0]
+
+    assert "pricing_tiers" not in again
+    assert _owner_warnings([persisted]) == []
+
+
+def test_owner_price_with_tiers_on_untiered_snapshot_row_is_kept():
+    from llm_preflight.catalog import resolve_models
+
+    model = {
+        "provider": "openai",
+        "model": "gpt-4.1",
+        "input_cost_per_million": 1.0,
+        "output_cost_per_million": 2.0,
+        "pricing_tiers": _OWNER_TIERS,
+    }
+    assert resolve_models({"models": [model]})[0]["pricing_tiers"] == _OWNER_TIERS
+    assert _owner_warnings([model]) == []
 
 
 def test_owner_cached_only_warning_leaves_the_pricing_fingerprint_unchanged():

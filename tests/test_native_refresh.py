@@ -340,6 +340,20 @@ def _assert_refused_before_any_request(model, options, match):
         estimate_budget(config)
 
 
+@pytest.mark.parametrize("section", ["generationConfig", "generation_config"])
+@pytest.mark.parametrize("field", ["maxOutputTokens", "max_output_tokens"])
+def test_gemini_refuses_a_lower_output_limit(section, field):
+    options = {
+        "max_output_tokens": 256,
+        "provider_options": {"gemini": {section: {field: 10}}},
+    }
+    _assert_refused_before_any_request(
+        {"provider": "gemini", "model": "gemini-2.5-flash"},
+        options,
+        r"(set request.max_output_tokens instead of overriding|is not accepted)",
+    )
+
+
 def test_gemini_refuses_a_different_output_limit():
     options = {
         "max_output_tokens": 256,

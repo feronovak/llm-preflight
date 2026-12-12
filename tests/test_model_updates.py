@@ -349,7 +349,7 @@ def test_explicit_reviewed_price_override_for_redirected_gemini_is_preserved():
     assert apply_public_pricing(config) == config
 
 
-def test_gemini_4_example_is_a_bounded_fixture_verified_plan():
+def test_gemini_4_example_is_a_bounded_fixture_verified_plan(snapshot_review_day):
     from llm_preflight.catalog import resolve_models
     from llm_preflight.client import create_client
     from llm_preflight.contracts import check_contract

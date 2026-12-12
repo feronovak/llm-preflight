@@ -1153,6 +1153,19 @@ def test_gate_cannot_fingerprint_discovered_routes_offline(
     assert "discovery" in report["why"]
 
 
+@pytest.mark.parametrize("field", ["warmups", "repetitions", "suite_repetitions"])
+def test_gate_cannot_decide_on_a_negative_run_count(
+    monkeypatch, capsys, tmp_path, field
+):
+    _attest(monkeypatch, capsys, tmp_path)
+    _config(tmp_path, {**CONFIG, field: -1})
+
+    code, report = _gate(monkeypatch, capsys, "--records", "results")
+
+    assert (code, report["reason_code"]) == (3, "config_error")
+    assert f"'{field}' must be a non-negative integer" in report["why"]
+
+
 def test_gate_text_and_json_carry_the_same_why_and_next(monkeypatch, capsys, tmp_path):
     _attest(monkeypatch, capsys, tmp_path, state="inconclusive")
 

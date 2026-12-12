@@ -1,6 +1,6 @@
 # MCP server for coding agents
 
-**Last reviewed:** 2026-12-10 · **As of:** v2.29.3
+**Last reviewed:** 2026-12-11 · **As of:** v2.30.0
 
 Connect a coding agent to an existing project contract, validate it without
 provider access, then review a bounded plan. The local stdio server exposes
@@ -341,7 +341,7 @@ The server exposes nine tools.
 | Tool | What it does | Provider access |
 |---|---|---|
 | `audit_source` | Audits literal model IDs under an optional workspace-relative `path` (default: the workspace) and returns the CLI `--audit-source --json` object, with secret-like strings redacted, and the decision as the first text line. Needs no benchmark config. | Never contacts a provider or loads credentials. |
-| `validate_config` | Validates one benchmark configuration's structure and runs the same native request checks as the CLI `--doctor`. It returns `ok: false` and a `checks` entry (`ok`, `model`, `message`) for each model whose planned request a native check refuses, such as `claude-opus-4-5-20251101` with `inference_geo`. A profile selection or request plan error (an unknown `profiles` name, a `warmups` that is not a number) is also reported in `checks`, as `--doctor` reports it; `checks` is empty when `ok` is true. A refused config is a normal result, not a tool error. Like `--doctor`, it does not evaluate `validation_fixtures`; prove them with the CLI `--contract-check`. `run_preflight` refuses a config whose fixtures fail. | Never contacts a provider or loads credentials. |
+| `validate_config` | Validates one benchmark configuration's structure and runs the same native request checks as the CLI `--doctor`. It returns `ok: false` and a `checks` entry (`ok`, `model`, `message`) for each model whose planned request a native check refuses, such as `claude-opus-4-5-20251101` with `inference_geo`. A profile selection or request plan error (such as an unknown `profiles` name) is also reported in `checks`, as `--doctor` reports it; `checks` is empty when `ok` is true. A refused config is a normal result, not a tool error. A `warmups`, `repetitions` or `suite_repetitions` that is negative, `null` or not a number is a tool error that names the field. Like `--doctor`, it does not evaluate `validation_fixtures`; prove them with the CLI `--contract-check`. `run_preflight` refuses a config whose fixtures fail. | Never contacts a provider or loads credentials. |
 | `dry_run_plan` | Returns the same plan as the CLI `--dry-run --json` (models, tests, redacted request, cost plan, `models[].base_url` masked to scheme and host[:port] with any path, query or userinfo shown as `/[REDACTED]` and an exact public provider route kept (a base URL that is not http(s) with a plain host prints as `[REDACTED]`), per-model `smoke_eligibility`, `retirements`, configuration warnings, `pricing_warnings` including `owner_price_ignored` for an owner price the snapshot replaced) plus `ok`, `pricing_ledger`, and `pricing_fingerprint`. | Never contacts a provider or loads credentials. |
 | `run_preflight` | Runs the configured benchmark. The result masks each `base_url` as `--dry-run --json` does. | A live-provider run requires explicit paid-run confirmation. |
 | `diff_baseline` | Compares two saved result artifacts. | Never contacts a provider. |

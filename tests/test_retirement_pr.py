@@ -605,6 +605,33 @@ def test_contract_row_without_provider_is_not_covered(
     _assert_no_line_no_spend(spend, result)
 
 
+def test_only_retiring_row_uncovered_is_inconclusive_not_nothing_to_replace(
+    rows, spend, repo, monkeypatch, capsys
+):
+    (repo / "app.py").unlink()
+    _contract(repo, {"provider": "openrouter", "model": "openai/gpt-4o"})
+    result = _prepare(monkeypatch, capsys, repo)
+    assert ("benchmark.json", "openai/gpt-4o", "contract_row_not_covered") in (
+        _reasons(result)
+    )
+    assert result["swaps"] == []
+    assert result["reason"] != "nothing to replace"
+    _assert_no_line_no_spend(spend, result)
+
+
+def test_retiring_id_outside_any_model_row_is_not_swapped(
+    rows, spend, repo, monkeypatch, capsys
+):
+    (repo / "app.py").unlink()
+    text = _contract(
+        repo, {"provider": "openai", "model": "gpt-5.6-luna"}, name="gpt-4o"
+    )
+    result = _prepare(monkeypatch, capsys, repo)
+    assert (repo / "benchmark.json").read_text() == text
+    assert ("benchmark.json", "gpt-4o", "contract_row_not_covered") in _reasons(result)
+    _assert_no_line_no_spend(spend, result)
+
+
 def test_contract_row_on_custom_route_is_not_covered(
     rows, spend, repo, monkeypatch, capsys
 ):

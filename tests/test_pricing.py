@@ -2144,6 +2144,115 @@ def test_gemini_4_explicit_zero_writes_stay_priced(monkeypatch):
     assert cost == pytest.approx(0.006)
 
 
+def test_gemini_4_owner_write_rate_does_not_make_the_write_count_known(monkeypatch):
+    _clock(monkeypatch, date(2027, 1, 12))
+    owner = apply_public_pricing(
+        {
+            "provider": "gemini",
+            "model": "gemini-4-carbon",
+            "input_cost_per_million": 4,
+            "output_cost_per_million": 20,
+            "cache_write_input_cost_per_million": 5,
+        }
+    )
+
+    assert sample_cost_evidence(_UNCACHED, owner) == (None, False, True)
+    reported = {**_UNCACHED, "cache_write_input_tokens": 0}
+    assert sample_cost_evidence(reported, owner)[2] is False
+
+
+def test_gemini_4_owner_tier_write_rate_does_not_make_the_write_count_known(
+    monkeypatch,
+):
+    _clock(monkeypatch, date(2027, 1, 12))
+    owner = apply_public_pricing(
+        {
+            "provider": "gemini",
+            "model": "gemini-4-carbon",
+            "input_cost_per_million": 4,
+            "output_cost_per_million": 20,
+            "pricing_metadata": {"source": "user override", "as_of": "2026-12-12"},
+            "pricing_tiers": [
+                {
+                    "up_to_input_tokens": 200000,
+                    "input_cost_per_million": 4,
+                    "output_cost_per_million": 20,
+                    "cache_write_input_cost_per_million": 5,
+                }
+            ],
+        }
+    )
+
+    assert sample_cost_evidence(_UNCACHED, owner) == (None, False, True)
+
+
+_OWNER_PRICES = {"input_cost_per_million": 4, "output_cost_per_million": 20}
+_OWNER_TIER = {
+    "up_to_input_tokens": 200000,
+    **_OWNER_PRICES,
+    "cache_write_input_cost_per_million": 5,
+}
+
+
+@pytest.mark.parametrize(
+    "write_rate",
+    [
+        {"cache_write_input_cost_per_million": 5},
+        {"pricing_tiers": [_OWNER_TIER]},
+    ],
+    ids=["model", "tier"],
+)
+def test_gemini_4_owner_write_rate_counts_only_from_the_billing_date(
+    monkeypatch, write_rate
+):
+    row = {"provider": "gemini", "model": "gemini-4-carbon", **_OWNER_PRICES}
+    _clock(monkeypatch, date(2027, 1, 11))
+    before = apply_public_pricing({**row, **write_rate})
+    cost, _, missing_price = sample_cost_evidence(_UNCACHED, before)
+    assert missing_price is False and cost == pytest.approx(0.004 + 0.002)
+
+    _clock(monkeypatch, date(2027, 1, 12))
+    after = apply_public_pricing({**row, **write_rate})
+    assert sample_cost_evidence(_UNCACHED, after) == (None, False, True)
+
+
+def test_gemini_4_bundled_row_with_only_an_owner_write_rate_counts_from_the_date(
+    monkeypatch,
+):
+    row = {
+        "provider": "gemini",
+        "model": "gemini-4-carbon",
+        "cache_write_input_cost_per_million": 5.0,
+    }
+    for day in (date(2026, 12, 12), date(2027, 1, 11)):
+        _clock(monkeypatch, day)
+        cost, _, missing_price = sample_cost_evidence(
+            _UNCACHED, apply_public_pricing(row)
+        )
+        assert missing_price is False and cost == pytest.approx(0.004 + 0.002)
+
+    _clock(monkeypatch, date(2027, 1, 12))
+    assert sample_cost_evidence(_UNCACHED, apply_public_pricing(row)) == (
+        None,
+        False,
+        True,
+    )
+
+
+def test_gemini_3_owner_write_rate_stays_priced(monkeypatch):
+    _clock(monkeypatch, date(2027, 1, 12))
+    owner = apply_public_pricing(
+        {
+            "provider": "gemini",
+            "model": "gemini-3.5-flash",
+            **_OWNER_PRICES,
+            "cache_write_input_cost_per_million": 5,
+        }
+    )
+
+    assert sample_cost_evidence(_UNCACHED, owner)[2] is False
+
+
 def test_gemini_4_owner_price_skips_unreported_write_rule(monkeypatch):
     _clock(monkeypatch, date(2027, 1, 12))
     owner = apply_public_pricing(

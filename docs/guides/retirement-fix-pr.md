@@ -1,6 +1,6 @@
 # Retirement fix pull request
 
-**Last reviewed:** 2026-12-10 · **As of:** v2.29.3 (the Action mode needs 2.27.0)
+**Last reviewed:** 2026-12-11 · **As of:** v2.30.0 (the Action mode needs 2.27.0)
 
 A model ID your repository names can be retired. This workflow opens a draft
 pull request that replaces it with the replacement the provider names, runs

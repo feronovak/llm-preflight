@@ -742,13 +742,15 @@ def _format_contract_check(report: dict[str, Any]) -> str:
     return "\n".join(lines) + "\n"
 
 
-def _change_plan_commands(config: dict[str, Any], config_path: Path) -> list[str]:
-    command = _display_command()
-    quoted_path = shlex.quote(str(config_path))
-    commands = [f"{command} {quoted_path} --doctor --json"]
+def _change_plan_commands(
+    config: dict[str, Any], config_path: Path, environment: str | None = None
+) -> list[str]:
+    command = f"{_display_command()} {shlex.quote(str(config_path))}"
+    suffix = f" --env {shlex.quote(environment)}" if environment else ""
+    commands = [f"{command} --doctor{suffix} --json"]
     if contract_fixtures_declared(config):
-        commands.append(f"{command} {quoted_path} --contract-check --json")
-    commands.append(f"{command} {quoted_path} --dry-run --json")
+        commands.append(f"{command} --contract-check{suffix} --json")
+    commands.append(f"{command} --dry-run{suffix} --json")
     return commands
 
 
@@ -3996,7 +3998,9 @@ def main() -> None:
             change_plan = git_change_plan(Path.cwd(), args.change_plan)
             change_payload = {
                 "change_plan": change_plan,
-                "recommended_commands": _change_plan_commands(config, args.config),
+                "recommended_commands": _change_plan_commands(
+                    config, args.config, args.environment_name
+                ),
             }
             if args.json:
                 print(json.dumps(change_payload, indent=2))

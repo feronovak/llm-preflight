@@ -1,6 +1,6 @@
 # Tests, pricing, and safety
 
-**Last reviewed:** 2026-12-10 · **As of:** v2.29.3
+**Last reviewed:** 2026-12-11 · **As of:** v2.30.0
 
 ## Built-in tests and validation
 
@@ -46,8 +46,8 @@ Socket-level connection failures are retried according to `retry_on: network`;
 the classification uses the transport exception rather than provider-specific
 error wording.
 
-The cost ceiling counts output at `request.max_output_tokens`, and
-`request.provider_options` cannot raise it: `max_tokens`,
+The cost ceiling counts output at `request.max_output_tokens`, and no
+output-limit key in `request.provider_options` can raise it: `max_tokens`,
 `max_completion_tokens` and `max_output_tokens` there are refused on every route
 before any request. A Gemini `generationConfig.maxOutputTokens` is refused when
 it differs, and the snake_case `generation_config` and
@@ -96,8 +96,12 @@ input. Gemini does not report written tokens, so a request with uncached input
 and no write count has an unknown cost from that date; set
 `input_cost_per_million` at the write rate (5.00 argon and carbon, 1.875
 hydrogen, 3.75 neon) and `output_cost_per_million` to keep the run priced. Your
-own prices carry no write rate, and Google bills writes at 1.25 times input, so
-this keeps plans and caps an upper bound. See
+own prices keep the run priced only without a
+`cache_write_input_cost_per_million` on the model or in a `pricing_tiers`
+entry: a write rate you set does not make the
+unreported write count known, so such a Gemini 4 model has the same unknown
+cost. Google bills writes at 1.25 times input, so input at the write rate keeps
+plans and caps an upper bound. See
 [current snapshots](current-snapshots.md#gemini-4-and-flash-pricing-transitions).
 
 **Since 2.19.1:** Claude Haiku 5.5 uses $0.10 input,

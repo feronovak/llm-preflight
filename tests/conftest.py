@@ -7,7 +7,7 @@ import pytest
 
 # Deterministic clock at or after every bundled snapshot review date.
 # Bump it when a newly reviewed row would otherwise be in the future.
-SNAPSHOT_REVIEW_DAY = date(2026, 12, 9)
+SNAPSHOT_REVIEW_DAY = date(2026, 12, 12)
 
 
 @pytest.fixture(autouse=True)

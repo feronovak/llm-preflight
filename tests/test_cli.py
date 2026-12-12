@@ -6343,8 +6343,13 @@ def test_standing_approval_void_on_scheduled_price_change(monkeypatch):
     from llm_preflight import pricing
 
     key = ("gemini", "gemini-4-argon")
-    pending = {key: (date(2099, 1, 1), 99.0, 99.0, 9.0)}
-    in_force = {key: (date(2000, 1, 1), 99.0, 99.0, 9.0)}
+    price = {
+        "input_cost_per_million": 99.0,
+        "output_cost_per_million": 99.0,
+        "cached_input_cost_per_million": 9.0,
+    }
+    pending = {key: (date(2099, 1, 1), price)}
+    in_force = {key: (date(2000, 1, 1), price)}
     monkeypatch.setattr(pricing, "PUBLIC_PRICING_CHANGES", pending)
     receipt, fingerprints = _standing_for(_PRICE_CHANGE_CONFIG)
     monkeypatch.setattr(pricing, "PUBLIC_PRICING_CHANGES", in_force)

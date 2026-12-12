@@ -1982,3 +1982,119 @@ def test_mistral_price_rows_carry_their_printed_source(
     assert model["pricing_metadata"]["source_url"] == (
         f"https://docs.mistral.ai/models/{page}"
     )
+
+
+def _clock(monkeypatch, day):
+    from datetime import datetime
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(day.year, day.month, day.day, tzinfo=tz)
+
+    monkeypatch.setattr("llm_preflight.pricing.datetime", Clock)
+
+
+_GEMINI_4 = ["gemini-4-argon", "gemini-4-carbon", "gemini-4-hydrogen", "gemini-4-neon"]
+
+
+@pytest.mark.parametrize("name", _GEMINI_4)
+def test_gemini_4_cache_write_rate_starts_2027_01_12(monkeypatch, name):
+    row = {"provider": "gemini", "model": name}
+    base = PUBLIC_PRICING[("gemini", name)][0]
+    _clock(monkeypatch, date(2027, 1, 11))
+    before = apply_public_pricing(row)
+    _clock(monkeypatch, date(2027, 1, 12))
+    after = apply_public_pricing(row)
+
+    assert "cache_write_input_cost_per_million" not in before
+    assert after["cache_write_input_cost_per_million"] == pytest.approx(base * 1.25)
+    for field in (
+        "input_cost_per_million",
+        "output_cost_per_million",
+        "cached_input_cost_per_million",
+    ):
+        assert after[field] == before[field]
+
+
+@pytest.mark.parametrize(
+    "name", ["gemini-3.1-flash-lite", "gemini-3.1-pro-preview", "gemini-3.6-flash"]
+)
+def test_gemini_3_rows_get_no_cache_write_rate(monkeypatch, name):
+    _clock(monkeypatch, date(2027, 2, 1))
+    priced = apply_public_pricing({"provider": "gemini", "model": name})
+
+    assert "cache_write_input_cost_per_million" not in priced
+
+
+def test_flash_price_change_still_applies_2027_01_01(monkeypatch):
+    row = {"provider": "gemini", "model": "gemini-3.6-flash"}
+    _clock(monkeypatch, date(2026, 12, 31))
+    before = apply_public_pricing(row)
+    _clock(monkeypatch, date(2027, 1, 1))
+    after = apply_public_pricing(row)
+
+    assert before["input_cost_per_million"] != 1.5
+    assert (
+        after["input_cost_per_million"],
+        after["output_cost_per_million"],
+        after["cached_input_cost_per_million"],
+    ) == (1.5, 7.5, 0.15)
+
+
+def _carbon(monkeypatch, day):
+    _clock(monkeypatch, day)
+    return apply_public_pricing({"provider": "gemini", "model": "gemini-4-carbon"})
+
+
+_UNCACHED = {"input_tokens": 1000, "output_tokens": 100}
+
+
+def test_gemini_4_unreported_writes_leave_price_unknown_from_2027_01_12(monkeypatch):
+    assert sample_cost_evidence(_UNCACHED, _carbon(monkeypatch, date(2027, 1, 12))) == (
+        None,
+        False,
+        True,
+    )
+    cost, missing_usage, missing_price = sample_cost_evidence(
+        _UNCACHED, _carbon(monkeypatch, date(2027, 1, 11))
+    )
+    assert cost == pytest.approx(0.004 + 0.002)
+    assert (missing_usage, missing_price) == (False, False)
+
+
+def test_gemini_4_fully_cached_sample_stays_priced(monkeypatch):
+    sample = {**_UNCACHED, "cached_input_tokens": 1000}
+
+    _, _, missing_price = sample_cost_evidence(
+        sample, _carbon(monkeypatch, date(2027, 1, 12))
+    )
+
+    assert missing_price is False
+
+
+def test_gemini_4_explicit_zero_writes_stay_priced(monkeypatch):
+    sample = {**_UNCACHED, "cache_write_input_tokens": 0}
+
+    cost, _, missing_price = sample_cost_evidence(
+        sample, _carbon(monkeypatch, date(2027, 1, 12))
+    )
+
+    assert missing_price is False
+    assert cost == pytest.approx(0.006)
+
+
+def test_gemini_4_owner_price_skips_unreported_write_rule(monkeypatch):
+    _clock(monkeypatch, date(2027, 1, 12))
+    owner = apply_public_pricing(
+        {
+            "provider": "gemini",
+            "model": "gemini-4-carbon",
+            "input_cost_per_million": 5,
+            "output_cost_per_million": 20,
+        }
+    )
+
+    _, _, missing_price = sample_cost_evidence(_UNCACHED, owner)
+
+    assert missing_price is False

@@ -91,6 +91,14 @@ $2.50 per million input tokens, or $5.00 above 272k total input tokens; its
 cache reads cost $0.10 or $0.20 respectively. Plans include the possible write
 premium. Reported writes without a reviewed write rate make cost unavailable;
 configure `cache_write_input_cost_per_million` when that rate is not bundled.
+From 2027-01-12 bundled Gemini 4 rows carry a cache-write rate of 1.25 times
+input. Gemini does not report written tokens, so a request with uncached input
+and no write count has an unknown cost from that date; set
+`input_cost_per_million` at the write rate (5.00 argon and carbon, 1.875
+hydrogen, 3.75 neon) and `output_cost_per_million` to keep the run priced. Your
+own prices carry no write rate, and Google bills writes at 1.25 times input, so
+this keeps plans and caps an upper bound. See
+[current snapshots](current-snapshots.md#gemini-4-and-flash-pricing-transitions).
 
 **Since 2.19.1:** Claude Haiku 5.5 uses $0.10 input,
 $0.01 cache reads and $0.50 output per million tokens for prompts up to

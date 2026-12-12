@@ -1845,3 +1845,14 @@ def test_unusable_or_not_available_reported_geo_keeps_the_standard_cost(
 def test_default_run_sample_has_no_inference_geo_key(monkeypatch):
     sample, _ = _geo_run(monkeypatch, _geo_events())
     assert "inference_geo" not in sample
+
+
+@pytest.mark.parametrize("adapter", [None, "openai_compatible_chat"])
+@pytest.mark.parametrize("field", ["model", "messages", "stream", "stream_options"])
+def test_gpt_6_3_chat_provider_options_cannot_replace_planned_identity(adapter, field):
+    config = {"provider": "openai", "model": "gpt-6.3-astra"}
+    if adapter:
+        config["adapter"] = adapter
+    options = {"provider_options": {"openai": {field: "override"}}}
+    with pytest.raises(ValueError, match="cannot override"):
+        validate_native_request_options(config, options)

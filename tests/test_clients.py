@@ -110,13 +110,13 @@ def _offline_public_route(monkeypatch, sent):
 
 
 def test_http_base_url_with_api_key_is_refused_naming_the_field():
-    with pytest.raises(ValueError, match="api_key_env.*https"):
+    with pytest.raises(ValueError, match="https.*api_key_env"):
         create_client({**_PLAIN_HTTP_ROUTE, "api_key_env": "CUSTOM_KEY"}, 10)
 
 
 def test_http_base_url_with_credential_header_is_refused_naming_the_header():
     model = {**_PLAIN_HTTP_ROUTE, "headers": {"X-Api-Key": "fake"}}
-    with pytest.raises(ValueError, match="headers.X-Api-Key.*https"):
+    with pytest.raises(ValueError, match="https.*headers.X-Api-Key"):
         create_client(model, 10)
 
 

@@ -131,11 +131,14 @@ public host and is checked before requests are made; direct loopback and private
 network endpoints are intentionally rejected. A route that sends a credential
 must use `https`: that is `api_key_env`, or a `headers` entry whose name contains
 `auth`, `key`, `token`, `secret`, `password` or `cookie` (for example
-`Authorization`, `X-Api-Key` or `X-Trace-Token`). A model route that breaks the
-rule fails that model before any request with an error that names the field; the
-run exits 1, and `--dry-run` does not check it. A `discovery` source that breaks
-it stops the command (benchmark, `--dry-run`, `--catalog`) before any request
-with a config error that names the field, and exits 2. A route with no
+`Authorization`, `X-Api-Key` or `X-Trace-Token`). The error names the field. A
+model route that breaks the rule makes `--dry-run` and the MCP `dry_run_plan`
+tool stop with a config error (exit 2) before any request; in a live run that
+model fails before any request and the run exits 1; `--doctor` does not check it.
+Every command that resolves `discovery` sources refuses a source that breaks it
+before any request: the benchmark, `--dry-run`, `--catalog` and `--pricing-check`
+exit 2, the MCP tools `validate_config` and `dry_run_plan` return an error, and
+`--doctor` reports a failed check (exit 1). A route with no
 credential may still use `http`.
 
 ## Image-to-text input fixtures

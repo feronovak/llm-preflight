@@ -53,7 +53,7 @@ def require_https_for_credentials(model: dict, url: str) -> None:
     """Refuse to send a key or credential header over plain http."""
     field = credential_field(model)
     if field and urllib.parse.urlsplit(url).scheme != "https":
-        raise ValueError(f"{field} sends a credential, so base_url must use https")
+        raise ValueError(f"base_url must use https when a credential is sent ({field})")
 
 
 class NoRedirectHandler(urllib.request.HTTPRedirectHandler):

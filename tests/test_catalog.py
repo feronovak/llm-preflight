@@ -710,7 +710,7 @@ def test_discovery_over_http_with_a_credential_is_refused(monkeypatch, extra, fi
         "limit": 1,
         **extra,
     }
-    with pytest.raises(ValueError, match=f"{field}.*https"):
+    with pytest.raises(ValueError, match=f"https.*{field}"):
         discover_models(source)
     assert sent == []
 

@@ -2833,6 +2833,36 @@ def test_main_dry_run_refuses_a_provider_options_output_limit(
     assert "request.max_output_tokens" in capsys.readouterr().err
 
 
+@pytest.mark.parametrize(
+    ("model_extra", "field"),
+    [
+        ({"api_key_env": "CUSTOM_KEY"}, "api_key_env"),  # pragma: allowlist secret
+        (
+            {"headers": {"X-Api-Key": "x"}},
+            "headers.X-Api-Key",
+        ),  # pragma: allowlist secret
+    ],
+)
+def test_main_dry_run_refuses_a_credential_over_http(
+    monkeypatch, tmp_path, capsys, model_extra, field
+):
+    config = tmp_path / "benchmark.json"
+    model = {
+        "provider": "openai_compatible",
+        "model": "m",
+        "base_url": "http://api.example.test/v1",
+        **model_extra,
+    }
+    config.write_text(json.dumps({"prompt": "hello", "models": [model]}))
+    monkeypatch.setattr(sys, "argv", ["llm-preflight", str(config), "--dry-run"])
+
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main()
+
+    assert exit_info.value.code == 2
+    assert f"a credential is sent ({field})" in capsys.readouterr().err
+
+
 def test_main_dry_run_refuses_several_completions(monkeypatch, tmp_path, capsys):
     config = tmp_path / "benchmark.json"
     config.write_text(

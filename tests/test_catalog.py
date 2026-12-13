@@ -677,6 +677,57 @@ def test_auto_watch_includes_current_direct_flagships(provider, model_id):
         assert not re.search(source["include"], "gemini-3.5-flash")
 
 
+def _plain_http_discovery(monkeypatch, sent):
+    monkeypatch.setattr(
+        "llm_preflight.security.socket.getaddrinfo",
+        lambda *_a, **_k: [(2, 1, 6, "", ("93.184.216.34", 80))],
+    )
+
+    def fake_open(request, timeout):
+        sent.append(request)
+        raise ValueError("offline")
+
+    monkeypatch.setattr("llm_preflight.catalog.open_public_url", fake_open)
+
+
+@pytest.mark.parametrize(
+    ("extra", "field"),
+    [
+        ({"api_key_env": "CUSTOM_KEY"}, "api_key_env"),  # pragma: allowlist secret
+        (
+            {"headers": {"X-Api-Key": "fake"}},
+            "headers.X-Api-Key",
+        ),  # pragma: allowlist secret
+    ],
+)
+def test_discovery_over_http_with_a_credential_is_refused(monkeypatch, extra, field):
+    monkeypatch.setenv("CUSTOM_KEY", "fake-key")
+    sent: list = []
+    _plain_http_discovery(monkeypatch, sent)
+    source = {
+        "provider": "openai_compatible",
+        "base_url": "http://api.example.test/v1",
+        "limit": 1,
+        **extra,
+    }
+    with pytest.raises(ValueError, match=f"https.*{field}"):
+        discover_models(source)
+    assert sent == []
+
+
+def test_discovery_over_http_without_a_credential_still_requests(monkeypatch):
+    sent: list = []
+    _plain_http_discovery(monkeypatch, sent)
+    source = {
+        "provider": "openai_compatible",
+        "base_url": "http://api.example.test/v1",
+        "limit": 1,
+    }
+    with pytest.raises(ValueError, match="offline"):
+        discover_models(source)
+    assert sent[0].full_url == "http://api.example.test/v1/models"
+
+
 def test_discovery_error_echoing_key_is_redacted(monkeypatch):
     from llm_preflight.redaction import redact_secrets
 

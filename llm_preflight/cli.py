@@ -128,6 +128,7 @@ from .runner import (
     validate_config_validations,
     validate_prompt_type,
 )
+from .security import require_https_for_credentials
 from .source_audit import audit_source
 
 _ENV_TEMPLATE = """# Copy this file to .env.production beside your benchmark configuration.
@@ -829,6 +830,13 @@ def dry_run_plan(
         profile_selector_text(configured_profiles) if configured_profiles else None
     )
     models = resolve_models(config)
+    for model in models:
+        route = {
+            **PROVIDER_DEFAULTS.get(model.get("provider", "openai_compatible"), {}),
+            **model,
+        }
+        if "base_url" in route:
+            require_https_for_credentials(route, route["base_url"])
     selected = {
         (model.get("provider", "openai_compatible"), model["model"]) for model in models
     }

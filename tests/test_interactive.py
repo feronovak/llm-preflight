@@ -97,6 +97,19 @@ def test_preview_uses_the_shared_plan_and_shows_retirement_evidence(monkeypatch)
     assert "Pricing coverage:" in text
 
 
+def test_plan_stage_refuses_a_credential_over_http_before_any_confirmation():
+    model = {
+        "provider": "openai_compatible",
+        "model": "m",
+        "base_url": "http://api.example.test/v1",
+        "api_key_env": "CUSTOM_KEY",  # pragma: allowlist secret
+    }
+    with pytest.raises(ValueError, match="https.*api_key_env") as raised:
+        select(mock_config(models=[model]), ["all", "", "1", "1", "y"])
+
+    assert "Run paid benchmark" not in str(raised.value)
+
+
 def test_preview_shows_limit_breach():
     result, output = select(
         mock_config(request={"retry": {"max_attempts": 2}}, max_requests=1),

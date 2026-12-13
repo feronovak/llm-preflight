@@ -36,6 +36,26 @@ def require_http_url(url: str, *, resolve_host: bool = True) -> None:
         raise ValueError("URL must use a public host")
 
 
+_CREDENTIAL_HEADER_PARTS = ("auth", "key", "token", "secret", "password", "cookie")
+
+
+def credential_field(model: dict) -> str | None:
+    """Name the model field that makes a request carry a credential, if any."""
+    if model.get("api_key_env"):
+        return "api_key_env"
+    for name in model.get("headers") or {}:
+        if any(part in str(name).casefold() for part in _CREDENTIAL_HEADER_PARTS):
+            return f"headers.{name}"
+    return None
+
+
+def require_https_for_credentials(model: dict, url: str) -> None:
+    """Refuse to send a key or credential header over plain http."""
+    field = credential_field(model)
+    if field and urllib.parse.urlsplit(url).scheme != "https":
+        raise ValueError(f"base_url must use https when a credential is sent ({field})")
+
+
 class NoRedirectHandler(urllib.request.HTTPRedirectHandler):
     """Fail closed: provider calls must not cross an unvalidated redirect."""
 

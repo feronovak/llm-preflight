@@ -89,6 +89,59 @@ def test_non_anthropic_clients_apply_the_safe_default_output_limit(provider):
         assert body[parameter] == 256
 
 
+_PLAIN_HTTP_ROUTE = {
+    "provider": "openai_compatible",
+    "model": "m",
+    "base_url": "http://api.example.test/v1",
+}
+
+
+def _offline_public_route(monkeypatch, sent):
+    monkeypatch.setattr(
+        "llm_preflight.security.socket.getaddrinfo",
+        lambda *_a, **_k: [(2, 1, 6, "", ("93.184.216.34", 80))],
+    )
+
+    def fake_open(request, timeout):
+        sent.append(request)
+        raise urllib.error.URLError("offline")
+
+    monkeypatch.setattr("llm_preflight.client.open_public_url", fake_open)
+
+
+def test_http_base_url_with_api_key_is_refused_naming_the_field():
+    with pytest.raises(ValueError, match="https.*api_key_env"):
+        create_client({**_PLAIN_HTTP_ROUTE, "api_key_env": "CUSTOM_KEY"}, 10)
+
+
+def test_http_base_url_with_credential_header_is_refused_naming_the_header():
+    model = {**_PLAIN_HTTP_ROUTE, "headers": {"X-Api-Key": "fake"}}
+    with pytest.raises(ValueError, match="https.*headers.X-Api-Key"):
+        create_client(model, 10)
+
+
+def test_http_base_url_without_credential_still_runs(monkeypatch):
+    sent = []
+    _offline_public_route(monkeypatch, sent)
+    client = create_client({**_PLAIN_HTTP_ROUTE, "headers": {"X-Trace": "1"}}, 10)
+    client.run("hi", {"retry": {"max_attempts": 1}})
+    assert sent[0].full_url == "http://api.example.test/v1/chat/completions"
+    assert "Authorization" not in dict(sent[0].header_items())
+
+
+def test_https_base_url_with_api_key_still_sends_the_key(monkeypatch):
+    monkeypatch.setenv("CUSTOM_KEY", "fake-key")
+    sent = []
+    _offline_public_route(monkeypatch, sent)
+    model = {
+        **_PLAIN_HTTP_ROUTE,
+        "base_url": "https://api.example.test/v1",
+        "api_key_env": "CUSTOM_KEY",
+    }
+    create_client(model, 10).run("hi", {"retry": {"max_attempts": 1}})
+    assert dict(sent[0].header_items())["Authorization"] == "Bearer fake-key"
+
+
 def test_runtime_url_validation_failure_becomes_a_normal_api_failure(monkeypatch):
     client = OpenAICompatibleClient(
         {

@@ -11,7 +11,11 @@ from typing import Any
 from .client import GEMINI_4_MODELS, PROVIDER_DEFAULTS
 from .pricing import resolve_pricing
 from .redaction import credential_from_env
-from .security import open_public_url, require_http_url
+from .security import (
+    open_public_url,
+    require_http_url,
+    require_https_for_credentials,
+)
 
 _MAX_CATALOG_RESPONSE_BYTES = 8 * 1024 * 1024
 
@@ -482,6 +486,9 @@ def discover_models(source: dict[str, Any]) -> list[dict[str, Any]]:
         raise ValueError("every discovery source requires a positive 'limit'")
     if "[REDACTED]" in str(source.get("base_url")):
         raise ValueError("base_url is masked; copy the route from your config")
+    route = _base(source)
+    if "base_url" in route:
+        require_https_for_credentials(route, route["base_url"])
     models = DISCOVERERS[provider](source)
     include = source.get("include")
     exclude = source.get("exclude")

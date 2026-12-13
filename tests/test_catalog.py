@@ -693,8 +693,11 @@ def _plain_http_discovery(monkeypatch, sent):
 @pytest.mark.parametrize(
     ("extra", "field"),
     [
-        ({"api_key_env": "CUSTOM_KEY"}, "api_key_env"),
-        ({"headers": {"X-Api-Key": "fake"}}, "headers.X-Api-Key"),
+        ({"api_key_env": "CUSTOM_KEY"}, "api_key_env"),  # pragma: allowlist secret
+        (
+            {"headers": {"X-Api-Key": "fake"}},
+            "headers.X-Api-Key",
+        ),  # pragma: allowlist secret
     ],
 )
 def test_discovery_over_http_with_a_credential_is_refused(monkeypatch, extra, field):

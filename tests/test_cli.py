@@ -1782,6 +1782,33 @@ def test_catalog_init_refuses_a_symlinked_watch_file(monkeypatch, tmp_path, caps
     assert real.read_text() == "keep"
 
 
+@pytest.mark.parametrize("others", [False, True])
+@pytest.mark.parametrize("link", ["dangling", "live"])
+def test_catalog_init_refuses_a_symlinked_gitignore_before_any_write(
+    monkeypatch, tmp_path, capsys, link, others
+):
+    workspace = tmp_path / "ws"
+    workspace.mkdir()
+    if others:
+        (workspace / "mine.txt").write_text("x")
+    target = tmp_path / "outside" / "gi-target"
+    target.parent.mkdir()
+    if link == "live":
+        target.write_text("keep\n")
+    (workspace / ".gitignore").symlink_to(os.path.relpath(target, workspace))
+
+    with pytest.raises(SystemExit) as exc:
+        _run_catalog_init(monkeypatch, workspace)
+
+    assert exc.value.code == 2
+    assert ".gitignore path must not be a symbolic link" in capsys.readouterr().err
+    assert target.exists() == (link == "live")
+    if link == "live":
+        assert target.read_text() == "keep\n"
+    assert not (workspace / "watch.json").exists()
+    assert not (workspace / "approved.json").exists()
+
+
 def _run_catalog_init(monkeypatch, workspace, *extra):
     monkeypatch.setattr(
         sys,

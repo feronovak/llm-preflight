@@ -1759,6 +1759,8 @@ def _ignore_catalog_workspace(directory: Path) -> None:
     Any other directory gets a ``.gitignore`` naming only the workspace files.
     """
     gitignore = directory / ".gitignore"
+    if gitignore.is_symlink():
+        raise ValueError(".gitignore path must not be a symbolic link")
     others = (
         {entry.name for entry in directory.iterdir()}
         - set(_CATALOG_WORKSPACE_ENTRIES)

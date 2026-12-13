@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented here.
 
+## Unreleased
+
+### Fixed
+
+- `catalog init` now refuses a symbolic link at `.gitignore`, live or dangling, in any directory, with exit 2 and before it writes anything. Before, a directory that already held other files wrote through the link, so git did not read the ignore file, `.env.production` stayed visible to git and the command still exited 0. Breaking: an invocation that succeeded with a symlinked `.gitignore` now exits 2; replace the link with a regular file. See [CLI reference](docs/reference/cli.md).
+
 ## 2.30.0 - 2026-12-12
 
 ### Changed

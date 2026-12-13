@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented here.
 
+## Unreleased
+
+### Fixed
+
+- A model route that sends a credential now requires an `https` `base_url`. Breaking: a model with `api_key_env`, or a credential header such as `Authorization` or `X-Api-Key` under `headers`, and a public `http://` `base_url` used to send the key in clear text; it now fails with a config error that names the field (`api_key_env` or `headers.<name>`). Change the `base_url` to `https`. A route with no credential keeps working over `http`. See [configuration](docs/reference/configuration.md).
+
 ## 2.30.0 - 2026-12-12
 
 ### Changed

@@ -16,7 +16,11 @@ from .images import input_image_parts
 from .pricing import PUBLIC_PRICING, valid_token_count
 from .providers import FOUNDRY_DEPLOYMENT_TYPES, PROVIDER_DEFAULTS, bedrock_region
 from .redaction import credential_from_env
-from .security import open_public_url, require_http_url
+from .security import (
+    open_public_url,
+    require_http_url,
+    require_https_for_credentials,
+)
 
 TokenUsage = dict[str, Any]
 MAX_RESPONSE_BYTES = 8 * 1024 * 1024
@@ -1707,4 +1711,6 @@ def create_client(model: dict[str, Any], timeout: float) -> ProviderClient:
         raise ValueError(
             f"unsupported provider {provider!r}; choose {', '.join(sorted(adapters))}"
         ) from exc
-    return adapter(resolved, timeout)
+    client = adapter(resolved, timeout)
+    require_https_for_credentials(resolved, resolved["base_url"])
+    return client

@@ -227,3 +227,17 @@ def test_short_origin_main_is_ambiguous_but_the_full_ref_is_not(tmp_path):
     assert git("merge-base", "--is-ancestor", head, "origin/main").returncode == 0
     full = git("merge-base", "--is-ancestor", head, "refs/remotes/origin/main")
     assert full.returncode == 1
+
+
+def test_ci_and_make_audit_share_one_secret_scan():
+    tests_yml = (WORKFLOWS / "tests.yml").read_text(encoding="utf-8")
+    makefile = (ROOT / "Makefile").read_text(encoding="utf-8")
+    assert "sh scripts/secret_scan.sh" in tests_yml
+    assert "sh scripts/secret_scan.sh" in makefile
+    assert "detect-secrets-hook" not in tests_yml + makefile
+
+
+def test_secret_scan_covers_every_tracked_file_but_its_exclusions():
+    script = (ROOT / "scripts/secret_scan.sh").read_text(encoding="utf-8")
+    assert "git ls-files ':!:.secrets.baseline' ':!:requirements/*.lock'" in script
+    assert "llm_preflight tests" not in script

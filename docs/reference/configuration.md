@@ -129,9 +129,12 @@ If the endpoint needs a key, add `"api_key_env": "PROXY_API_KEY"` and set it
 in `.env.production` or your shell. The endpoint must be an HTTP(S) URL on a
 public host and is checked before requests are made; direct loopback and private
 network endpoints are intentionally rejected. A route that sends a credential
-(`api_key_env`, or a credential header such as `Authorization` or `X-Api-Key`
-under `headers`) must use `https`; the error names the field. A route with no
-credential may still use `http`.
+must use `https`: that is `api_key_env`, or a `headers` entry whose name contains
+`auth`, `key`, `token`, `secret`, `password` or `cookie` (for example
+`Authorization`, `X-Api-Key` or `X-Trace-Token`). The same rule applies to a
+`discovery` source. A run fails that model before any request with an error that
+names the field, and the run exits 1; `--dry-run` does not check it. A route with
+no credential may still use `http`.
 
 ## Image-to-text input fixtures
 

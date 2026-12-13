@@ -136,6 +136,11 @@ per-test breakdown. A retirement `fail` or `inconclusive` is planning evidence;
 `--ci` applies the existing retirement exit rules. Estimates are not invoices.
 Read eligibility and retirement next steps before deciding to run.
 
+A model that sends a credential (`api_key_env` or a credential header) to an
+`http` `base_url` stops the session at the plan stage with a config error
+(exit 2), before any run confirmation; use an `https` route. See
+[configuration](../reference/configuration.md#openai-compatible-endpoints).
+
 Declared contract fixtures run locally before execution confirmation. Failed
 fixtures block the run action; preview, export and editing remain available.
 Missing fixtures are shown as unproven consumer correctness. Correct the

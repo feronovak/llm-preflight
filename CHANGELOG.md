@@ -2,7 +2,7 @@
 
 All notable changes to this project are documented here.
 
-## Unreleased
+## 2.31.0 - 2026-12-14
 
 ### Fixed
 
@@ -24,17 +24,19 @@ All notable changes to this project are documented here.
 
 - A stream that ends without a `finish_reason` is now a failed request on every Chat Completions route (`openai`, `openrouter`, `xai`, `deepseek`, `qwen`, `openai_compatible`) and on every `zai` model, as it already was for Anthropic, Gemini and `glm-5.3-flash`. Before, such a cut-off stream was `inconclusive` (exit 3), or a pass priced at one output token when the provider reported usage on every chunk. Breaking: a run that passed or was inconclusive on a stream with no `finish_reason`, including one from a custom `openai_compatible` server that never sends it, now fails with `provider stream ended before a complete response` (`api_failure`, exit 1), with unknown tokens and cost. A `length` or `content_filter` stop is unchanged. See [results](docs/reference/results.md).
 
-- `benchmark.auto.example.json` no longer selects models that are retired or shut down by the end of January 2027: `gemini-4-argon` (shuts down on 2026-12-15; its replacement `gemini-4-carbon` stays) and `gpt-4.1`, `gpt-4.1-mini` and `gpt-4.1-nano`. The example no longer makes `--ci` exit 1 from 2026-12-16 for them.
+- `benchmark.auto.example.json` no longer selects models that are retired or shut down by the end of January 2027: `gemini-4-argon` (shuts down on 2026-12-15; its replacement `gemini-4-carbon` stays) and `gpt-4.1`, `gpt-4.1-mini` and `gpt-4.1-nano`. With the old list, `--ci` exits 1 from 2026-12-15 for `gemini-4-argon` and from 2027-01-14 for `gpt-4.1` and `gpt-4.1-mini`.
 
 - On Windows, a benchmark run, a `--no-save` run and catalog watch probes now stop with a one-line error (exit 2) saying file locking needs Linux or macOS, instead of a Python traceback before the first request. A `canary run` with an approval ledger reports `inconclusive` with that ledger reason (exit 3 under `--ci`) and sends no request. Supported platforms are Linux and macOS (use WSL on Windows); the package no longer declares `OS Independent`. See [CLI reference](docs/reference/cli.md).
-
-- The release classifier now rejects a release whose new version section of `CHANGELOG.md` contains a breaking-change entry, so a data-only release with one (for example a price correction) keeps the maintainer's `tag` instead of publishing automatically. See [releases](docs/development/releases.md).
 
 - A model route or `discovery` source that sends a credential now requires an `https` `base_url`. Breaking: a model or discovery source with `api_key_env`, or a credential header such as `Authorization` or `X-Api-Key` under `headers` (a name containing `auth`, `key`, `token`, `secret`, `password` or `cookie`), and a public `http://` `base_url` used to send the key in clear text. The error names the field (`api_key_env` or `headers.<name>`). For a model route, `--dry-run`, the plan stage of an interactive run, `canary approve`, `canary run` and the MCP `dry_run_plan` tool now stop with a config error (exit 2) before any request, a non-interactive live run fails that model before any request and exits 1, and `--doctor` does not check it. Every command that resolves `discovery` sources refuses such a source before any request: the benchmark, `--dry-run`, `--catalog` and `--pricing-check` exit 2, the MCP tools `validate_config` and `dry_run_plan` return an error, and `--doctor` reports a failed check (exit 1). Change the `base_url` to `https`. A route with no credential keeps working over `http`. See [configuration](docs/reference/configuration.md).
 
 - `catalog init` now refuses a symbolic link at `.gitignore`, live or dangling, in any directory, with exit 2 and before it writes anything. Before, a directory that already held other files wrote through the link, so git did not read the ignore file, `.env.production` stayed visible to git and the command still exited 0. Breaking: an invocation that succeeded with a symlinked `.gitignore` now exits 2; replace the link with a regular file. See [CLI reference](docs/reference/cli.md).
 
 - `canary run` now checks the request and cost caps (`max_requests`, `max_estimated_cost_usd`) against the `--tests` selection it runs, as a normal run does. Before, it checked the config's default selection. Breaking: an approved `--tests` selection within the caps that exited 2 with `possible requests N exceed max_requests M` (N counted the default selection) now runs, and its exit code follows the report as for any canary run (with `--ci`: 0 stable, 1 drift, 3 inconclusive; otherwise 0), and a `--tests` selection over a cap that ran on a mock route because the default selection was within it now exits 2 before any request. Paid overspend was already blocked by `canary approve`. See [CLI reference](docs/reference/cli.md).
+
+### Internal
+
+- The release classifier now rejects a release whose new version section of `CHANGELOG.md` contains a breaking-change entry, so a data-only release with one (for example a price correction) keeps the maintainer's `tag` instead of publishing automatically. See [releases](docs/development/releases.md).
 
 ## 2.30.0 - 2026-12-12
 

@@ -26,6 +26,7 @@ from .pricing import (
     owner_price_warnings,
     pricing_coverage_report,
     resolve_pricing,
+    sets_write_rate,
 )
 from .redaction import mask_base_url, mask_unlisted_base_url
 from .retirements import retirement_report, today_utc
@@ -218,10 +219,7 @@ def _request_cost(
     if geo:
         sample["inference_geo"] = geo
     ordinary_cost = estimate_sample_cost(sample, model)
-    if any(
-        "cache_write_input_cost_per_million" in tier
-        for tier in model.get("pricing_tiers") or [model]
-    ):
+    if sets_write_rate(model):
         write_cost = estimate_sample_cost(
             {**sample, "cache_write_input_tokens": input_tokens}, model
         )

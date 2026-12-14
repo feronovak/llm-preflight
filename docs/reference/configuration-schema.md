@@ -176,4 +176,4 @@ The supported schema subset is `type`, `properties`, `required`, `items`,
 `enum`, and boolean `additionalProperties`; unsupported keys are rejected to
 avoid claiming portability the providers may not share.
 A parameter `type` is one supported JSON Schema type string; a list such as
-`["string", "null"]` is a config error (exit 2).
+`["string", "null"]` is a config error (exit 2; `gate` exits 3 with `config_error`).

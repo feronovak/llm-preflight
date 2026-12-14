@@ -8236,3 +8236,43 @@ def test_changed_since_rejects_other_shapes_with_exit_2(
 
     assert exc.value.code == 2
     assert "--changed-since" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("dangling", [False, True])
+def test_init_env_example_refuses_a_symbolic_link(
+    monkeypatch, tmp_path, capsys, dangling
+):
+    workspace = tmp_path / "init1"
+    workspace.mkdir()
+    target = tmp_path / "envex-target"
+    if not dangling:
+        target.write_text("keep\n")
+    (workspace / ".env.example").symlink_to(target)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "llm-preflight",
+            "init",
+            str(workspace / "b.json"),
+            "--template",
+            "provider",
+            "--provider",
+            "openai",
+            "--model",
+            "gpt-4.1-mini",
+            "--api-key-env",
+            "OPENAI_API_KEY",
+            "--write-env-example",
+        ],
+    )
+
+    with pytest.raises(SystemExit) as exc_info:
+        cli.main()
+
+    assert exc_info.value.code == 2
+    err = capsys.readouterr().err
+    assert "symbolic link" in err
+    assert ".env.example" in err
+    assert not (workspace / "b.json").exists()
+    assert (target.read_text() == "keep\n") if not dangling else not target.exists()

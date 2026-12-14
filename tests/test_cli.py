@@ -8183,3 +8183,56 @@ def test_models_approve_accepts_a_unique_model_beside_shared_entries(
     cli.main()
 
     assert [m["model"] for m in json.loads(approved.read_text())["models"]] == ["solo"]
+
+
+def _changed_since_run(monkeypatch, tmp_path, *extra):
+    config = tmp_path / "benchmark.json"
+    config.write_text(_OWNER_CACHED_ONLY_JSON)
+    monkeypatch.setattr(
+        sys, "argv", ["llm-preflight", str(config), "--dry-run", "--json", *extra]
+    )
+    cli.main()
+
+
+def test_changed_since_accepts_the_list_that_catalog_prints(
+    monkeypatch, tmp_path, capsys
+):
+    config = tmp_path / "benchmark.json"
+    config.write_text(_OWNER_CACHED_ONLY_JSON)
+    monkeypatch.setattr(sys, "argv", ["llm-preflight", str(config), "--catalog"])
+    cli.main()
+    catalog = capsys.readouterr().out
+    assert isinstance(json.loads(catalog), list)
+    previous = tmp_path / "catalog.json"
+    previous.write_text(catalog)
+
+    _changed_since_run(monkeypatch, tmp_path, "--changed-since", str(previous))
+
+    assert json.loads(capsys.readouterr().out)["models"] == []
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        '{"other": []}',
+        '{"models": "gpt"}',
+        '"text"',
+        "5",
+        "null",
+        "[1, 2]",
+        '[{"provider": "openai"}]',
+        '[{"model": "x", "provider": ["a"]}]',
+        '{"models": [{"model": "x", "provider": {"a": 1}}]}',
+    ],
+)
+def test_changed_since_rejects_other_shapes_with_exit_2(
+    monkeypatch, tmp_path, capsys, content
+):
+    previous = tmp_path / "previous.json"
+    previous.write_text(content)
+
+    with pytest.raises(SystemExit) as exc:
+        _changed_since_run(monkeypatch, tmp_path, "--changed-since", str(previous))
+
+    assert exc.value.code == 2
+    assert "--changed-since" in capsys.readouterr().err

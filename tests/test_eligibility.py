@@ -256,3 +256,11 @@ def test_status_is_per_entry_for_shared_model(august_catalog_review):
         "eligible",
         "undated_pricing",
     ]
+
+
+def test_entries_carry_the_entry_name():
+    report = smoke_eligibility_report(
+        [{"provider": "mock", "model": "m", "name": "route-a"}], {}
+    )
+
+    assert report["models"][0]["name"] == "route-a"

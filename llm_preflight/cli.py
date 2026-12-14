@@ -45,6 +45,7 @@ from .catalog import (
     classify_catalog_model,
     discover_models,
     model_label,
+    model_name_suffix,
     resolve_models,
 )
 from .catalog_probe import probe_model
@@ -1015,7 +1016,8 @@ def _format_dry_run_plan(plan: dict[str, Any]) -> str:
         if summary.get("exempt", 0):
             lines.append(f"{summary['exempt']} mock fixture(s) are pricing-exempt.")
         lines.extend(
-            f"- {entry['provider']}/{entry['model']} ({entry['status']}): "
+            f"- {entry['provider']}/{entry['model']}"
+            f"{model_name_suffix(entry, coverage['models'])} ({entry['status']}): "
             f"{entry['remediation']}"
             for entry in coverage.get("models", [])
             if entry.get("status") != "priced"
@@ -1036,7 +1038,8 @@ def _format_dry_run_plan(plan: dict[str, Any]) -> str:
             reason = entry.get("reason", "unknown")
             next_step = eligibility_next_step(entry)
             lines.append(
-                f"- {entry.get('provider', 'openai_compatible')}/{entry.get('model')}: "
+                f"- {entry.get('provider', 'openai_compatible')}/{entry.get('model')}"
+                f"{model_name_suffix(entry, eligibility_report['models'])}: "
                 f"{reason} — {next_step}"
             )
         if needs_review:

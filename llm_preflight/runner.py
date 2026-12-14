@@ -15,7 +15,11 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, TypeGuard
 
-from .catalog import duplicate_model_entry_error, resolve_models
+from .catalog import (
+    duplicate_model_entry_error,
+    model_name_suffix,
+    resolve_models,
+)
 from .client import create_client, needs_mistral_top_p, observed_model
 from .contracts import (
     DEFAULT_REQUEST,
@@ -1719,7 +1723,8 @@ def report(result: dict[str, Any]) -> str:
             if entry.get("status") == "priced":
                 continue
             lines.append(
-                f"- {entry['provider']}/{entry['model']} "
+                f"- {entry['provider']}/{entry['model']}"
+                f"{model_name_suffix(entry, coverage['models'])} "
                 f"({entry['status']}): {entry['remediation']}"
             )
         if summary.get("exempt", 0):

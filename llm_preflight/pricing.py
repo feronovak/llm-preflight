@@ -1277,6 +1277,7 @@ def _classify_pricing(
     entry = {
         "provider": provider,
         "model": name,
+        "name": model.get("name", name),
         "status": "priced",
         "source": source,
         "source_url": metadata.get("source_url"),

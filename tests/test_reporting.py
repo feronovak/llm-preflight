@@ -497,3 +497,25 @@ def test_rows_name_entries_sharing_a_model():
     assert "mock/same-id (route-b)" in html
     assert "mock/other" in html
     assert "mock/other (solo)" not in html
+
+
+def test_pricing_rows_name_entries_sharing_a_model():
+    result = sample_result()
+    result["pricing_coverage"] = {
+        "models": [
+            {
+                "provider": "mock",
+                "model": "same-id",
+                "name": name,
+                "status": "priced",
+                "source": "user override",
+                "as_of": as_of,
+            }
+            for name, as_of in (("route-a", "2026-12-01"), ("route-b", None))
+        ]
+    }
+
+    html = render_report_html(result)
+
+    assert "mock/same-id (route-a)" in html
+    assert "mock/same-id (route-b)" in html

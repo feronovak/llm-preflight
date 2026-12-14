@@ -1236,6 +1236,7 @@ def test_pricing_coverage_reports_selected_models_and_actionable_remediation():
         {
             "provider": "gemini",
             "model": "new-model",
+            "name": "new-model",
             "status": "unknown",
             "source": "unknown",
             "source_url": None,
@@ -1245,6 +1246,7 @@ def test_pricing_coverage_reports_selected_models_and_actionable_remediation():
         {
             "provider": "openai",
             "model": "old-model",
+            "name": "old-model",
             "status": "stale",
             "source": "official snapshot",
             "source_url": None,
@@ -1254,6 +1256,7 @@ def test_pricing_coverage_reports_selected_models_and_actionable_remediation():
         {
             "provider": "openrouter",
             "model": "vendor/model",
+            "name": "vendor/model",
             "status": "priced",
             "source": "live catalog",
             "source_url": None,

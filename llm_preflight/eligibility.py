@@ -114,6 +114,7 @@ def smoke_eligibility_report(
             {
                 "provider": provider,
                 "model": model_id,
+                "name": model.get("name", model_id),
                 "eligible": reason == "eligible",
                 "reason": reason,
                 "catalog_type": catalog_type,

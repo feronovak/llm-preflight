@@ -304,7 +304,7 @@ def _pricing_rows(result: dict[str, Any]) -> list[dict[str, str]]:
         as_of = entry.get("as_of")
         rows.append(
             {
-                "model": _model_id(entry),
+                "model": _model_id(entry, entries),
                 "status": status[:40],
                 "source": source_label,
                 "as_of": _text(as_of, 40) if isinstance(as_of, str) else "undated",

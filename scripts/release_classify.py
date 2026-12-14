@@ -400,17 +400,24 @@ def _version_reasons(
     return reasons, version
 
 
+_NEXT_SECTION = re.compile(r"^## ", re.MULTILINE)
+
+
 def _changelog_reasons(head: str, version: str) -> list[str]:
     heading = re.compile(
         rf"^## {re.escape(version)} - (\d{{4}}-\d{{2}}-\d{{2}})$", re.MULTILINE
     )
-    match = heading.search(_show(head, CHANGELOG))
+    text = _show(head, CHANGELOG)
+    match = heading.search(text)
     if match is None:
         return [f"{CHANGELOG}: no '## {version} - <date>' heading"]
     try:
         date.fromisoformat(match.group(1))
     except ValueError:
         return [f"{CHANGELOG}: invalid date {match.group(1)}"]
+    section = _NEXT_SECTION.split(text[match.end() :], maxsplit=1)[0]
+    if "Breaking:" in section:
+        return [f"{CHANGELOG}: section {version} has a 'Breaking:' entry"]
     return []
 
 

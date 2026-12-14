@@ -916,6 +916,10 @@ class OpenAICompatibleClient(ProviderClient):
     stop_reason_field = "finish_reason"
     complete_stop_reasons = frozenset({"stop"})
     length_stop_reason = "length"
+    requires_complete_stream = True
+
+    def terminal_event(self, event: dict[str, Any]) -> bool:
+        return bool(self.stop_reasons(event))
 
     def stop_reasons(self, event: dict[str, Any]) -> set[str]:
         return {
@@ -1151,13 +1155,6 @@ class CohereClient(NativeTextClient):
 
 class ZaiClient(NativeTextClient):
     """Z.ai's native Chat Completion protocol, with usage in the final event."""
-
-    def __init__(self, model: dict[str, Any], timeout: float):
-        super().__init__(model, timeout)
-        self.requires_complete_stream = model["model"] in {
-            "glm-5.3-flash",
-            "glm-5.3-flashx",
-        }
 
     def body(self, prompt: str, options: dict[str, Any]) -> dict[str, Any]:
         if self.model["model"] == "glm-5.3" and options.get("input_images"):

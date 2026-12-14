@@ -235,10 +235,11 @@ token counts, and the decision is `fail` with `api_failure`. This applies to
 the Chat Completions, Responses (tool-call output items such as `function_call`), Anthropic and Gemini routes, including a tool call that
 follows text. The error text never names the tool or its arguments.
 
-A cut-off Anthropic or Gemini stream is also a failed request with unknown token
-counts, even when text had arrived. An Anthropic stream must contain both
-`message_delta` and `message_stop`. A Gemini stream must carry a
-`finishReason`. The error is
+A cut-off stream is also a failed request with unknown token counts, even when
+text had arrived. An Anthropic stream must contain both `message_delta` and
+`message_stop`. A Gemini stream must carry a `finishReason`. A Chat Completions
+stream (`openai`, `openrouter`, `xai`, `deepseek`, `qwen`, `openai_compatible`)
+and a `zai` stream must carry a non-empty `finish_reason`. The error is
 `provider stream ended before a complete response`.
 
 A reply the provider reports as refused, cut short or filtered is a failed
@@ -247,7 +248,7 @@ request too, even when it has text. Only these values pass:
 | route | field | passes | no value |
 |---|---|---|---|
 | Anthropic, every model | `stop_reason` | `end_turn`, `stop_sequence` | fails |
-| `openai`, `openrouter`, `xai`, `deepseek`, `qwen`, `openai_compatible` Chat Completions | `finish_reason` | `stop` | not checked, also when empty |
+| `openai`, `openrouter`, `xai`, `deepseek`, `qwen`, `openai_compatible` Chat Completions | `finish_reason` | `stop` | fails as a cut-off stream, also when empty |
 | Gemini | `finishReason` | `STOP` | fails as a cut-off stream |
 
 Tool-call values report the tool-call error above. The error here is

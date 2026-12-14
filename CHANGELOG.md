@@ -10,8 +10,7 @@ All notable changes to this project are documented here.
 
 - `catalog init` now refuses a symbolic link at `.gitignore`, live or dangling, in any directory, with exit 2 and before it writes anything. Before, a directory that already held other files wrote through the link, so git did not read the ignore file, `.env.production` stayed visible to git and the command still exited 0. Breaking: an invocation that succeeded with a symlinked `.gitignore` now exits 2; replace the link with a regular file. See [CLI reference](docs/reference/cli.md).
 
-- `canary run` now checks the request and cost caps (`max_requests`, `max_estimated_cost_usd`) against the `--tests` selection it runs, as a normal run does. Before, it checked the config's default selection. Breaking: an approved `--tests` selection within the caps that exited 2 with `possible requests N exceed max_requests M` (N counted the default selection) now runs and exits 0 or 1 as the comparison decides, and a `--tests` selection over a cap that ran on a mock route because the default selection was within it now exits 2 before any request. Paid overspend was already blocked by `canary approve`. See [CLI reference](docs/reference/cli.md).
-
+- `canary run` now checks the request and cost caps (`max_requests`, `max_estimated_cost_usd`) against the `--tests` selection it runs, as a normal run does. Before, it checked the config's default selection. Breaking: an approved `--tests` selection within the caps that exited 2 with `possible requests N exceed max_requests M` (N counted the default selection) now runs, and its exit code follows the report as for any canary run (with `--ci`: 0 stable, 1 drift, 3 inconclusive; otherwise 0), and a `--tests` selection over a cap that ran on a mock route because the default selection was within it now exits 2 before any request. Paid overspend was already blocked by `canary approve`. See [CLI reference](docs/reference/cli.md).
 
 ## 2.30.0 - 2026-12-12
 

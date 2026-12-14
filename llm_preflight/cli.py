@@ -2156,14 +2156,19 @@ def _approve_model_main(argv: list[str]) -> None:
     if _result_exit_code(result) != 0:
         state = result.get("decision", {}).get("state", "failing")
         parser.error(f"refusing to approve a result with decision state {state}")
-    match = next(
-        (
-            item
-            for item in result.get("models", [])
-            if item.get("provider") == provider and item.get("model") == model_id
-        ),
-        None,
-    )
+    entries = [
+        item
+        for item in result.get("models", [])
+        if item.get("provider") == provider and item.get("model") == model_id
+    ]
+    if len(entries) > 1:
+        names = ", ".join(str(item.get("name", model_id)) for item in entries)
+        parser.error(
+            f"source result has {len(entries)} entries for {provider}:{model_id} "
+            f"({names}); approving one by name is not supported yet, add it to "
+            "the approved config by hand"
+        )
+    match = entries[0] if entries else None
     if match is None:
         parser.error("source result does not contain the requested model")
     if model_failed(match):
@@ -2532,14 +2537,22 @@ def interactive_promote_models(
         (item.get("provider", "openai_compatible"), item["model"])
         for item in approved.get("models", [])
     }
-    passing = [
+    all_models = result.get("models", [])
+    candidates = [
         model
-        for model in result.get("models", [])
-        if _result_exit_code(result) == 0
-        and not model_failed(model)
+        for model in all_models
+        if not model_failed(model)
         and (model.get("provider", "openai_compatible"), model["model"])
         not in approved_keys
     ]
+    shared = [model for model in candidates if model_name_suffix(model, all_models)]
+    passing = [model for model in candidates if model not in shared]
+    if shared:
+        labels = ", ".join(model_label(model, all_models) for model in shared)
+        output_fn(
+            f"Not offered (entries share a provider and model): {labels}; "
+            f"add one to {approved_path} by hand"
+        )
     if not passing:
         return
     output_fn("Passing models available to add to permanent approved tests:")

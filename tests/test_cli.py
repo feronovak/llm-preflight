@@ -8100,3 +8100,86 @@ def test_discovery_row_repeating_config_row_is_skipped_with_warning(
         assert "route-a" in warnings[0]["message"]
     assert "Configuration warnings:" in text
     assert "mock/same-id: discovery returned a model that is already planned" in text
+
+
+def _passing_entry(model, name, base_url):
+    return {
+        "provider": "mock",
+        "model": model,
+        "name": name,
+        "base_url": base_url,
+        "summary": {"requests": 1, "failed": 0},
+        "samples": [{"valid_output": True}],
+    }
+
+
+def _shared_entries_result(tmp_path):
+    path = tmp_path / "result.json"
+    path.write_text(
+        json.dumps(
+            {
+                "decision": {"state": "pass"},
+                "models": [
+                    _passing_entry("same-id", "route-a", "https://api.public.test/v1"),
+                    _passing_entry("same-id", "route-b", "https://gateway.test/v1"),
+                    _passing_entry("solo", "solo", "https://api.public.test/v1"),
+                ],
+            }
+        )
+    )
+    return path
+
+
+def test_models_approve_refuses_a_model_the_result_holds_twice(
+    monkeypatch, tmp_path, capsys
+):
+    result_path = _shared_entries_result(tmp_path)
+    approved = tmp_path / "approved.json"
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "llm-preflight",
+            "models",
+            "approve",
+            "mock:same-id",
+            "--from",
+            str(result_path),
+            "--approved",
+            str(approved),
+        ],
+    )
+
+    with pytest.raises(SystemExit) as exc_info:
+        cli.main()
+
+    assert exc_info.value.code == 2
+    err = capsys.readouterr().err
+    assert err.count("error:") == 1
+    assert "2 entries for mock:same-id (route-a, route-b)" in err
+    assert not approved.exists()
+
+
+def test_models_approve_accepts_a_unique_model_beside_shared_entries(
+    monkeypatch, tmp_path, capsys
+):
+    result_path = _shared_entries_result(tmp_path)
+    approved = tmp_path / "approved.json"
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "llm-preflight",
+            "models",
+            "approve",
+            "mock:solo",
+            "--from",
+            str(result_path),
+            "--approved",
+            str(approved),
+        ],
+    )
+
+    cli.main()
+
+    assert [m["model"] for m in json.loads(approved.read_text())["models"]] == ["solo"]

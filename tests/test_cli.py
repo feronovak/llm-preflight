@@ -1225,6 +1225,152 @@ def test_pricing_refresh_reports_duplicate_model_rows_without_cross_contaminatio
     assert [entry["status"] for entry in coverage["models"]] == ["priced", "unknown"]
 
 
+def _run_pricing_refresh(monkeypatch, *args):
+    monkeypatch.setattr(sys, "argv", ["llm-preflight", "pricing-refresh", *args])
+    cli.main()
+
+
+def _openrouter_catalog(_source):
+    return [
+        {
+            "provider": "openrouter",
+            "model": "vendor/model",
+            "input_cost_per_million": 1,
+            "output_cost_per_million": 2,
+        }
+    ]
+
+
+def test_pricing_refresh_offline_resolves_alias_models(monkeypatch, tmp_path, capsys):
+    config = tmp_path / "alias.json"
+    config.write_text(
+        '{"prompt":"Say ok.","aliases":{"fast":{"provider":"mock","model":"local"}},'
+        '"models":["fast"]}'
+    )
+
+    _run_pricing_refresh(monkeypatch, str(config), "--offline", "--json")
+
+    payload = json.loads(capsys.readouterr().out)
+    assert [m["model"] for m in payload["pricing_coverage"]["models"]] == ["local"]
+
+
+def test_pricing_refresh_prices_mixed_alias_and_inline_rows(
+    monkeypatch, tmp_path, capsys
+):
+    inline = '{"provider":"openai_compatible","model":"same-id"}'
+    mixed = tmp_path / "mixed.json"
+    mixed.write_text(
+        '{"prompt":"ok","aliases":{"fast":{"provider":"mock","model":"local"}},'
+        f'"models":["fast",{inline}]}}'
+    )
+    plain = tmp_path / "plain.json"
+    plain.write_text(f'{{"prompt":"ok","models":[{inline}]}}')
+
+    _run_pricing_refresh(monkeypatch, str(mixed), "--offline", "--json")
+    mixed_models = json.loads(capsys.readouterr().out)["pricing_coverage"]["models"]
+    _run_pricing_refresh(monkeypatch, str(plain), "--offline", "--json")
+    plain_models = json.loads(capsys.readouterr().out)["pricing_coverage"]["models"]
+
+    assert [m["model"] for m in mixed_models] == ["local", "same-id"]
+    assert mixed_models[1]["status"] == plain_models[0]["status"]
+
+
+def test_pricing_refresh_write_updates_alias_definition_and_keeps_alias_names(
+    monkeypatch, tmp_path
+):
+    config = tmp_path / "alias.json"
+    config.write_text(
+        json.dumps(
+            {
+                "prompt": "ok",
+                "aliases": {
+                    "fast": {"provider": "openrouter", "model": "vendor/model"},
+                    "unused": {"provider": "mock", "model": "local"},
+                },
+                "models": [
+                    "fast",
+                    {"provider": "openrouter", "model": "vendor/model"},
+                ],
+            }
+        )
+    )
+    monkeypatch.setattr(cli, "discover_models", _openrouter_catalog)
+
+    _run_pricing_refresh(monkeypatch, str(config), "--write")
+
+    written = json.loads(config.read_text())
+    assert written["models"][0] == "fast"
+    assert written["aliases"]["fast"]["pricing_metadata"]["source"] == "live catalog"
+    assert written["aliases"]["fast"]["input_cost_per_million"] == 1
+    assert written["models"][1]["pricing_metadata"]["source"] == "live catalog"
+    assert written["aliases"]["unused"] == {"provider": "mock", "model": "local"}
+
+
+def test_pricing_refresh_alias_used_twice_is_priced_twice_and_written_once(
+    monkeypatch, tmp_path, capsys
+):
+    config = tmp_path / "alias.json"
+    config.write_text(
+        '{"prompt":"ok","aliases":{"fast":{"provider":"openrouter",'
+        '"model":"vendor/model"}},"models":["fast","fast"]}'
+    )
+    monkeypatch.setattr(cli, "discover_models", _openrouter_catalog)
+
+    _run_pricing_refresh(monkeypatch, str(config), "--write", "--json")
+
+    payload = json.loads(capsys.readouterr().out)
+    assert len(payload["pricing_coverage"]["models"]) == 2
+    written = json.loads(config.read_text())
+    assert written["models"] == ["fast", "fast"]
+    assert written["aliases"]["fast"]["input_cost_per_million"] == 1
+
+
+@pytest.mark.parametrize(
+    "alias", ['"x"', '{"provider":"mock"}'], ids=["string", "no-model"]
+)
+def test_pricing_refresh_rejects_bad_alias_as_config_error(
+    monkeypatch, tmp_path, capsys, alias
+):
+    text = f'{{"prompt":"ok","aliases":{{"fast":{alias}}},"models":["fast"]}}'
+    config = tmp_path / "alias.json"
+    config.write_text(text)
+
+    with pytest.raises(SystemExit) as exc_info:
+        _run_pricing_refresh(monkeypatch, str(config), "--offline", "--write")
+
+    assert exc_info.value.code == 2
+    err = capsys.readouterr().err
+    assert "aliases.fast" in err
+    assert "Traceback" not in err
+    assert config.read_text() == text
+
+
+@pytest.mark.parametrize("aliases", ["[]", '{"old":"x"}'], ids=["list", "unused-bad"])
+def test_pricing_refresh_ignores_unused_or_odd_aliases_for_inline_rows(
+    monkeypatch, tmp_path, capsys, aliases
+):
+    rows = '"models":[{"provider":"openai_compatible","model":"m"}]'
+    config = tmp_path / "inline.json"
+    config.write_text(f'{{"prompt":"ok","aliases":{aliases},{rows}}}')
+
+    _run_pricing_refresh(monkeypatch, str(config), "--offline")
+
+    assert capsys.readouterr().out.strip() == "Pricing changes: 0"
+
+
+def test_pricing_refresh_unknown_alias_string_stays_config_error(
+    monkeypatch, tmp_path, capsys
+):
+    config = tmp_path / "alias.json"
+    config.write_text('{"prompt":"ok","aliases":{},"models":["ghost"]}')
+
+    with pytest.raises(SystemExit) as exc_info:
+        _run_pricing_refresh(monkeypatch, str(config), "--offline")
+
+    assert exc_info.value.code == 2
+    assert "Traceback" not in capsys.readouterr().err
+
+
 def test_init_mock_rejects_env_example_without_mutating_files(
     monkeypatch, tmp_path, capsys
 ):

@@ -430,6 +430,38 @@ def test_budget_owner_write_rate_on_tiered_row_breaks_cost_cap():
         check_budget(config)
 
 
+def test_budget_counts_owner_write_rate_on_owner_priced_tiers():
+    config = {
+        "prompt": "a" * 20_000,
+        "models": [
+            {
+                "provider": "openai",
+                "model": "gpt-5.5",
+                "input_cost_per_million": 5,
+                "output_cost_per_million": 30,
+                "cache_write_input_cost_per_million": 100,
+                "pricing_tiers": [
+                    {
+                        "up_to_input_tokens": 272_000,
+                        "input_cost_per_million": 5,
+                        "output_cost_per_million": 30,
+                    },
+                    {"input_cost_per_million": 10, "output_cost_per_million": 45},
+                ],
+            }
+        ],
+        "repetitions": 1,
+        "warmups": 0,
+        "request": {"max_output_tokens": 16},
+        "max_estimated_cost_usd": 0.1,
+    }
+    budget = estimate_budget(config)
+    assert budget["estimated_cost_usd"] == pytest.approx(0.50048)
+    assert budget["maximum_estimated_cost_usd"] == pytest.approx(1.00096)
+    with pytest.raises(ValueError, match="max_estimated_cost_usd"):
+        check_budget(config)
+
+
 def test_budget_untiered_owner_write_rate_unchanged():
     _, owner = _owner_write_budget("gpt-4.1", 100)
     _, plain = _owner_write_budget("gpt-4.1", None)

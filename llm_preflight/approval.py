@@ -12,7 +12,7 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
 
-from .private_files import write_private_text
+from .private_files import require_fcntl, write_private_text
 from .redaction import without_credentials
 
 V1_KIND = "llm-preflight-approval-receipt"
@@ -429,7 +429,7 @@ def reserve_and_write(
 @contextmanager
 def _ledger_lock(path: Path) -> Iterator[None]:
     """Hold an exclusive lock so two runs cannot both take the last slot."""
-    import fcntl
+    fcntl = require_fcntl()
 
     if path.is_symlink():
         raise ValueError("ledger path must not be a symbolic link")

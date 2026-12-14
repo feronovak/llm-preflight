@@ -1,4 +1,5 @@
 import json
+import sys
 from datetime import datetime, timezone
 
 import pytest
@@ -315,3 +316,13 @@ def test_verify_accepts_expiry_exactly_12_months_after_creation_and_refuses_late
     result = verify(one_second_later)
     assert result["state"] == "invalid"
     assert result["reason"] == "standing approval is malformed"
+
+
+def test_ledger_lock_refuses_without_fcntl(tmp_path, monkeypatch):
+    monkeypatch.setitem(sys.modules, "fcntl", None)
+    path = tmp_path / "ledgers" / "canary.ledger.json"
+
+    with pytest.raises(ValueError, match="Linux or macOS"):
+        reserve_and_write(path, standing(), start=True, now=NOW)
+
+    assert not path.parent.exists()

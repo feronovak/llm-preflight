@@ -3554,3 +3554,16 @@ def test_run_counts_apply_the_run_defaults_and_accept_zero():
         0,
         0,
     )
+
+
+def test_benchmark_run_lock_refuses_without_fcntl(tmp_path, monkeypatch):
+    monkeypatch.setitem(sys.modules, "fcntl", None)
+    output_dir = tmp_path / "results"
+
+    with (
+        pytest.raises(ValueError, match="Linux or macOS"),
+        benchmark_run_lock(output_dir),
+    ):
+        pass
+
+    assert not output_dir.exists()

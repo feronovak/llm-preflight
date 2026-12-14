@@ -22,7 +22,8 @@ A passing run is evidence for your account, prompts and validators. It is not
 production approval.
 
 Built for engineers maintaining an LLM feature. Runs locally as a CLI, GitHub
-Action, or MCP server. Python 3.10+; no third-party runtime dependencies.
+Action, or MCP server. Python 3.10+ on Linux and macOS (on Windows, use WSL); no third-party
+runtime dependencies.
 
 [Try it](#try-it-in-60-seconds) · [Observed models](#observed-results-on-a-support-routing-contract) · [Use your own contract](#first-live-run) · [CI and agents](#cli-ci-and-mcp)
 

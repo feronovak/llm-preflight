@@ -426,7 +426,7 @@ def _other_configs_kept(
     kept = []
     for swap in swaps:
         target = (root / swap["path"]).resolve()
-        if target == own or target.suffix != ".json":
+        if target == own:
             kept.append(swap)
         elif _priced_rows(target, swap["model"]):
             skipped.append(

@@ -885,3 +885,41 @@ def test_priced_other_config_does_not_change_the_contract_verdict(
     with_other = _prepare(monkeypatch, capsys, twin)
     for key in ("decision", "reason", "approval_line"):
         assert with_other[key] == base[key]
+
+
+@pytest.mark.parametrize("name", ["prod.JSON", "prod.yml"])
+def test_priced_json_content_under_another_suffix_is_not_edited(
+    rows, spend, repo, monkeypatch, capsys, name
+):
+    text = _other(repo, name, _priced_json())
+    result = _prepare(monkeypatch, capsys, repo)
+    assert (repo / name).read_text() == text
+    assert ("gpt-4o", "config_row_has_overrides") in {
+        (s["model"], s["reason"]) for s in result["skipped"] if s["path"] == name
+    }
+
+
+def test_only_priced_row_in_other_config_gives_decision_none(
+    rows, spend, repo, monkeypatch, capsys
+):
+    (repo / "app.py").unlink()
+    (repo / ".github" / "workflows" / "ci.yml").unlink()
+    (repo / "benchmark.json").write_text(json.dumps({"models": []}))
+    text = _other(repo, "prod.json", _priced_json())
+    result = _prepare(monkeypatch, capsys, repo)
+    assert result["decision"] == "none" and result["pr"] is None
+    assert result["swaps"] == [] and (repo / "prod.json").read_text() == text
+    assert not (repo.parent / "body.md").exists()
+
+
+def test_priced_uncovered_row_in_other_config_no_longer_blocks_the_line(
+    rows, spend, repo, monkeypatch, capsys
+):
+    _other(
+        repo,
+        "prod.json",
+        json.dumps({"models": [{"provider": "openai", "model": "gpt-4.1"} | PRICED]}),
+    )
+    result = _prepare(monkeypatch, capsys, repo)
+    assert result["approval_line"] is not None
+    assert result["reason"] == "paid check not approved"

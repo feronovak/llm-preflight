@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import copy
 import hashlib
 import json
 import os
@@ -1366,6 +1367,32 @@ def _init_main(argv: list[str]) -> None:
         print(f"Explore interactively: {command} {args.path} --interactive")
 
 
+def _require_alias_objects(config: dict[str, Any]) -> None:
+    used = [model for model in config.get("models", []) if isinstance(model, str)]
+    if not used:
+        return
+    aliases = config.get("aliases")
+    if not isinstance(aliases, dict):
+        aliases = {}
+    for name in dict.fromkeys(used):
+        alias = aliases.get(name)
+        if not isinstance(alias, dict) or "model" not in alias:
+            raise ValueError(f"aliases.{name} must be an object with 'model'")
+
+
+def _with_priced_rows(
+    config: dict[str, Any], priced: list[dict[str, Any]]
+) -> dict[str, Any]:
+    """Put each priced row back where it came from: alias definition or list slot."""
+    updated = copy.deepcopy(config)
+    for index, (raw, row) in enumerate(zip(config.get("models", []), priced)):
+        if isinstance(raw, str):
+            updated["aliases"][raw] = row
+        else:
+            updated["models"][index] = row
+    return updated
+
+
 def _pricing_refresh_main(argv: list[str]) -> None:
     parser = _Parser(prog=f"{_display_command()} pricing-refresh")
     parser.add_argument("config", type=Path)
@@ -1378,6 +1405,8 @@ def _pricing_refresh_main(argv: list[str]) -> None:
     if args.max_age_days < 0:
         parser.error("--max-age-days must be zero or greater")
     config = load_config(args.config)
+    _require_alias_objects(config)
+    resolved = apply_model_aliases(config)
     providers = {args.provider} if args.provider else {"openrouter"}
     sources = [
         {**source, "limit": 1000, "api_key_env": None}
@@ -1385,7 +1414,7 @@ def _pricing_refresh_main(argv: list[str]) -> None:
         if source.get("provider") in providers
     ]
     if not sources and any(
-        model.get("provider") == "openrouter" for model in config.get("models", [])
+        model.get("provider") == "openrouter" for model in resolved.get("models", [])
     ):
         sources = [{"provider": "openrouter", "limit": 1000, "api_key_env": None}]
     catalog: list[dict[str, Any]] = []
@@ -1393,7 +1422,7 @@ def _pricing_refresh_main(argv: list[str]) -> None:
         for source in sources:
             catalog.extend(discover_models(source))
     resolution = resolve_pricing(
-        config.get("models", []),
+        resolved.get("models", []),
         {
             "catalog": catalog,
             "source_url": "https://openrouter.ai/api/v1/models",
@@ -1420,9 +1449,9 @@ def _pricing_refresh_main(argv: list[str]) -> None:
         ),
     }
     if args.write:
-        updated = dict(config)
-        updated["models"] = models
-        _write_starter_config(args.config, updated, force=True)
+        _write_starter_config(
+            args.config, _with_priced_rows(config, models), force=True
+        )
     print(
         json.dumps(payload, indent=2)
         if args.json

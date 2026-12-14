@@ -258,7 +258,7 @@ def _validate_fixtures(fixtures: Any, location: str) -> None:
             raise ValueError(  # noqa: TRY004 - configuration errors share one public type
                 f"{item_location}.response must be a string"
             )
-        if fixture["expect"] not in {"pass", "fail"}:
+        if fixture["expect"] not in ("pass", "fail"):
             raise ValueError(f"{item_location}.expect must be pass or fail")
         outcomes.add(fixture["expect"])
     if outcomes != {"pass", "fail"}:
@@ -300,7 +300,8 @@ def _validate_tool_schema(schema: Any, location: str, *, root: bool = False) -> 
         raise ValueError(  # noqa: TRY004 - public config error
             f"{location} must be an object"
         )
-    if schema.get("type") not in _SCHEMA_TYPES:
+    schema_type = schema.get("type")
+    if not isinstance(schema_type, str) or schema_type not in _SCHEMA_TYPES:
         raise ValueError(f"{location}.type must be a supported JSON Schema type")
     if root and schema["type"] != "object":
         raise ValueError(f"{location}.type must be object")

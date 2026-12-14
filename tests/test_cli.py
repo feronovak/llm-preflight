@@ -1225,6 +1225,152 @@ def test_pricing_refresh_reports_duplicate_model_rows_without_cross_contaminatio
     assert [entry["status"] for entry in coverage["models"]] == ["priced", "unknown"]
 
 
+def _run_pricing_refresh(monkeypatch, *args):
+    monkeypatch.setattr(sys, "argv", ["llm-preflight", "pricing-refresh", *args])
+    cli.main()
+
+
+def _openrouter_catalog(_source):
+    return [
+        {
+            "provider": "openrouter",
+            "model": "vendor/model",
+            "input_cost_per_million": 1,
+            "output_cost_per_million": 2,
+        }
+    ]
+
+
+def test_pricing_refresh_offline_resolves_alias_models(monkeypatch, tmp_path, capsys):
+    config = tmp_path / "alias.json"
+    config.write_text(
+        '{"prompt":"Say ok.","aliases":{"fast":{"provider":"mock","model":"local"}},'
+        '"models":["fast"]}'
+    )
+
+    _run_pricing_refresh(monkeypatch, str(config), "--offline", "--json")
+
+    payload = json.loads(capsys.readouterr().out)
+    assert [m["model"] for m in payload["pricing_coverage"]["models"]] == ["local"]
+
+
+def test_pricing_refresh_prices_mixed_alias_and_inline_rows(
+    monkeypatch, tmp_path, capsys
+):
+    inline = '{"provider":"openai_compatible","model":"same-id"}'
+    mixed = tmp_path / "mixed.json"
+    mixed.write_text(
+        '{"prompt":"ok","aliases":{"fast":{"provider":"mock","model":"local"}},'
+        f'"models":["fast",{inline}]}}'
+    )
+    plain = tmp_path / "plain.json"
+    plain.write_text(f'{{"prompt":"ok","models":[{inline}]}}')
+
+    _run_pricing_refresh(monkeypatch, str(mixed), "--offline", "--json")
+    mixed_models = json.loads(capsys.readouterr().out)["pricing_coverage"]["models"]
+    _run_pricing_refresh(monkeypatch, str(plain), "--offline", "--json")
+    plain_models = json.loads(capsys.readouterr().out)["pricing_coverage"]["models"]
+
+    assert [m["model"] for m in mixed_models] == ["local", "same-id"]
+    assert mixed_models[1]["status"] == plain_models[0]["status"]
+
+
+def test_pricing_refresh_write_updates_alias_definition_and_keeps_alias_names(
+    monkeypatch, tmp_path
+):
+    config = tmp_path / "alias.json"
+    config.write_text(
+        json.dumps(
+            {
+                "prompt": "ok",
+                "aliases": {
+                    "fast": {"provider": "openrouter", "model": "vendor/model"},
+                    "unused": {"provider": "mock", "model": "local"},
+                },
+                "models": [
+                    "fast",
+                    {"provider": "openrouter", "model": "vendor/model"},
+                ],
+            }
+        )
+    )
+    monkeypatch.setattr(cli, "discover_models", _openrouter_catalog)
+
+    _run_pricing_refresh(monkeypatch, str(config), "--write")
+
+    written = json.loads(config.read_text())
+    assert written["models"][0] == "fast"
+    assert written["aliases"]["fast"]["pricing_metadata"]["source"] == "live catalog"
+    assert written["aliases"]["fast"]["input_cost_per_million"] == 1
+    assert written["models"][1]["pricing_metadata"]["source"] == "live catalog"
+    assert written["aliases"]["unused"] == {"provider": "mock", "model": "local"}
+
+
+def test_pricing_refresh_alias_used_twice_is_priced_twice_and_written_once(
+    monkeypatch, tmp_path, capsys
+):
+    config = tmp_path / "alias.json"
+    config.write_text(
+        '{"prompt":"ok","aliases":{"fast":{"provider":"openrouter",'
+        '"model":"vendor/model"}},"models":["fast","fast"]}'
+    )
+    monkeypatch.setattr(cli, "discover_models", _openrouter_catalog)
+
+    _run_pricing_refresh(monkeypatch, str(config), "--write", "--json")
+
+    payload = json.loads(capsys.readouterr().out)
+    assert len(payload["pricing_coverage"]["models"]) == 2
+    written = json.loads(config.read_text())
+    assert written["models"] == ["fast", "fast"]
+    assert written["aliases"]["fast"]["input_cost_per_million"] == 1
+
+
+@pytest.mark.parametrize(
+    "alias", ['"x"', '{"provider":"mock"}'], ids=["string", "no-model"]
+)
+def test_pricing_refresh_rejects_bad_alias_as_config_error(
+    monkeypatch, tmp_path, capsys, alias
+):
+    text = f'{{"prompt":"ok","aliases":{{"fast":{alias}}},"models":["fast"]}}'
+    config = tmp_path / "alias.json"
+    config.write_text(text)
+
+    with pytest.raises(SystemExit) as exc_info:
+        _run_pricing_refresh(monkeypatch, str(config), "--offline", "--write")
+
+    assert exc_info.value.code == 2
+    err = capsys.readouterr().err
+    assert "aliases.fast" in err
+    assert "Traceback" not in err
+    assert config.read_text() == text
+
+
+@pytest.mark.parametrize("aliases", ["[]", '{"old":"x"}'], ids=["list", "unused-bad"])
+def test_pricing_refresh_ignores_unused_or_odd_aliases_for_inline_rows(
+    monkeypatch, tmp_path, capsys, aliases
+):
+    rows = '"models":[{"provider":"openai_compatible","model":"m"}]'
+    config = tmp_path / "inline.json"
+    config.write_text(f'{{"prompt":"ok","aliases":{aliases},{rows}}}')
+
+    _run_pricing_refresh(monkeypatch, str(config), "--offline")
+
+    assert capsys.readouterr().out.strip() == "Pricing changes: 0"
+
+
+def test_pricing_refresh_unknown_alias_string_stays_config_error(
+    monkeypatch, tmp_path, capsys
+):
+    config = tmp_path / "alias.json"
+    config.write_text('{"prompt":"ok","aliases":{},"models":["ghost"]}')
+
+    with pytest.raises(SystemExit) as exc_info:
+        _run_pricing_refresh(monkeypatch, str(config), "--offline")
+
+    assert exc_info.value.code == 2
+    assert "Traceback" not in capsys.readouterr().err
+
+
 def test_init_mock_rejects_env_example_without_mutating_files(
     monkeypatch, tmp_path, capsys
 ):
@@ -6391,6 +6537,22 @@ def test_canary_approve_refuses_a_ceiling_below_one_run_and_writes_nothing(
     assert "do not fit one run" in capsys.readouterr().err
 
 
+def test_canary_approve_refuses_concurrency_zero_and_writes_nothing(
+    monkeypatch, tmp_path, capsys
+):
+    config = _canary_config(tmp_path)
+    data = json.loads(config.read_text())
+    config.write_text(json.dumps({**data, "concurrency": 0}))
+    approval = tmp_path / "canary.approval.json"
+
+    with pytest.raises(SystemExit) as exc:
+        _canary_approve(monkeypatch, config, approval)
+
+    assert exc.value.code == 2
+    assert not approval.exists()
+    assert "'concurrency' must be an integer of at least 1" in capsys.readouterr().err
+
+
 _CREATED = datetime(2026, 11, 30, 12, tzinfo=timezone.utc)
 _STALE_CONFIG = {
     "prompt": "hi",
@@ -7212,7 +7374,18 @@ def test_negative_run_count_exits_2_before_any_request(
     )
 
 
-@pytest.mark.parametrize("mode", [["--dry-run"], ["--doctor"], []])
+@pytest.mark.parametrize(
+    "mode",
+    [
+        ["--dry-run"],
+        ["--doctor"],
+        [],
+        ["--contract-check"],
+        ["--change-plan"],
+        ["--smoke"],
+        ["--migration-check"],
+    ],
+)
 @pytest.mark.parametrize("value", [0, -1, "abc"])
 def test_concurrency_below_one_exits_2_before_any_request(
     monkeypatch, tmp_path, capsys, mode, value
@@ -7731,3 +7904,40 @@ def test_main_rejects_invalid_validation_regex_before_requests(
     err = capsys.readouterr().err
     assert "validation.regex is not a valid regex" in err
     assert "Traceback" not in err
+
+
+_LIST_SHAPES = [
+    (
+        (
+            '"tools":[{"name":"t","description":"d","parameters":{"type":"object",'
+            '"properties":{"a":{"type":["string","null"]}}}}],'
+        ),
+        "tools[0].parameters.properties.a.type must be a supported JSON Schema type",
+    ),
+    (
+        (
+            '"validation":{"json_object":true},'
+            '"validation_fixtures":[{"name":"x","response":"{}","expect":["pass"]}],'
+        ),
+        "validation_fixtures[0].expect must be pass or fail",
+    ),
+]
+
+
+@pytest.mark.parametrize(("fragment", "message"), _LIST_SHAPES)
+def test_contract_check_reports_a_list_valued_field_as_a_config_error(
+    monkeypatch, tmp_path, capsys, fragment, message
+):
+    config = tmp_path / "benchmark.json"
+    config.write_text(
+        '{"prompt":"p",'
+        + fragment
+        + '"models":[{"provider":"mock","model":"local","response":"{}"}]}'
+    )
+    monkeypatch.setattr(sys, "argv", ["llm-preflight", str(config), "--contract-check"])
+
+    with pytest.raises(SystemExit) as exc_info:
+        cli.main()
+
+    assert exc_info.value.code == 2
+    assert message in capsys.readouterr().err

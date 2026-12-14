@@ -3523,6 +3523,22 @@ def _starts_mcp_server(argv: list[str]) -> bool:
     return any(arg == "--workspace" or arg.startswith("--workspace=") for arg in rest)
 
 
+def _changed_since_models(parser: argparse.ArgumentParser, previous: Any) -> list:
+    """Return the models of a prior catalog: a list or ``{"models": [...]}``."""
+    models = previous.get("models") if isinstance(previous, dict) else previous
+    if not isinstance(models, list) or not all(
+        isinstance(model, dict)
+        and isinstance(model.get("model"), str)
+        and isinstance(model.get("provider", ""), str)
+        for model in models
+    ):
+        parser.error(
+            "--changed-since expects a catalog JSON: a list of models "
+            'or {"models": [...]}, each with a "model" name'
+        )
+    return models
+
+
 def main() -> None:
     if _starts_mcp_server(sys.argv):
         from llm_preflight import mcp
@@ -4139,8 +4155,9 @@ def main() -> None:
             return
         owner_models = list(config.get("models", []))
         if args.changed_since:
-            previous = load_json(args.changed_since)
-            previous_models = previous.get("models", previous)
+            previous_models = _changed_since_models(
+                parser, load_json(args.changed_since)
+            )
             config["models"] = filter_changed_models(
                 resolve_models(config), previous_models
             )

@@ -3030,7 +3030,7 @@ def _canary_run(args: argparse.Namespace) -> None:
         )
     if "prompt" not in config and not selected_profiles(config, tests):
         raise ValueError("select a custom prompt before running the benchmark")
-    check_budget(config)
+    check_budget(_budget_config(config, tests))
     reason = _canary_refusal(config, args, fingerprints, approval) if paid else None
     different = canary.incomparable(baseline, contract) if baseline else []
     if reason is None and different:

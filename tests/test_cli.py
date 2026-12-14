@@ -7612,3 +7612,69 @@ def test_live_run_without_fcntl_exits_2_without_traceback(
     assert "Traceback" not in err
     assert err.splitlines()[0].startswith("llm-preflight: error: file locking needs")
     assert not output_dir.exists()
+
+
+def _canary_run_exit(monkeypatch, config, tmp_path, *extra):
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "llm-preflight",
+            "canary",
+            "run",
+            str(config),
+            "--baseline",
+            str(tmp_path / "baseline.json"),
+            "--fingerprint-out",
+            str(tmp_path / "fingerprint.json"),
+            "--output-dir",
+            str(tmp_path / "out"),
+            "--no-env-file",
+            *extra,
+        ],
+    )
+    try:
+        cli.main()
+    except SystemExit as exc:
+        return exc.code
+    return 0
+
+
+def _canary_budget_config(tmp_path, max_requests, profiles=None):
+    config = tmp_path / "budget.json"
+    extra = f'"profiles":"{profiles}",' if profiles else ""
+    config.write_text(
+        '{"prompt":"Reply with ok","validation":{"exact":"ok"},'
+        '"models":[{"provider":"mock","model":"local","response":"ok",'
+        '"input_cost_per_million":1,"output_cost_per_million":1}],'
+        f'{extra}"repetitions":1,"warmups":0,"max_requests":{max_requests}}}'
+    )
+    return config
+
+
+def test_canary_run_refuses_a_tests_selection_over_the_request_cap(
+    monkeypatch, tmp_path, capsys
+):
+    config = _canary_budget_config(tmp_path, 2)
+    assert cli.dry_run_plan(cli._migrate_config(config), None)["possible_requests"] == 2
+
+    code = _canary_run_exit(monkeypatch, config, tmp_path, "--tests", "all")
+
+    assert code == 2
+    assert "exceed max_requests 2" in capsys.readouterr().err
+
+
+def test_canary_run_budgets_the_tests_selection_not_the_default(
+    monkeypatch, tmp_path, capsys
+):
+    config = _canary_budget_config(tmp_path, 6, profiles="all")
+    migrated = cli._migrate_config(config)
+    assert cli.dry_run_plan(migrated, None)["possible_requests"] > 6
+    assert cli.dry_run_plan(migrated, "exact-routing-check")["possible_requests"] == 6
+
+    code = _canary_run_exit(
+        monkeypatch, config, tmp_path, "--tests", "exact-routing-check"
+    )
+
+    assert code == 0
+    assert "exceed max_requests" not in capsys.readouterr().err

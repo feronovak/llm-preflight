@@ -967,8 +967,8 @@ def test_readme_links_only_absolute_urls_or_anchors_for_the_pypi_page():
 def test_build_rating_requires_an_independent_rater_and_named_probes():
     rubric = (ROOT / "docs/development/build-rating.md").read_text()
 
-    assert "Current rubric: `build-rating-4`" in rubric
-    assert "Rubric: build-rating-4" in rubric
+    assert "Current rubric: `build-rating-5`" in rubric
+    assert "Rubric: build-rating-5" in rubric
     assert "**Independent rater.**" in rubric
     assert "**Name the probe.**" in rubric
     assert "make release-freshness" in rubric
@@ -1045,6 +1045,7 @@ def test_build_rating_revision_is_recorded_with_its_reason():
 
     assert "build-rating-3" in decisions
     assert "build-rating-4" in decisions
+    assert "build-rating-5" in decisions
     assert "stale README" in decisions
     assert "expiry boundaries" in decisions
     assert "publication readiness" in decisions

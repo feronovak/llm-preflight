@@ -119,6 +119,20 @@ a failing checkpoint.
 **Consequence:** Release prep updates the README stamp and `## New` with the
 version bump. Earlier reports keep `build-rating-3` and their scores.
 
+## Build rating revision 5
+
+**Decision:** On 2026-12-14, use `build-rating-5` from the next rating, retaining
+the eight dimensions, 40 checkpoints and weights. A defect already present in
+the previous release does not block a build on its own: it is recorded under
+`Known issues` with a card for the next version, and a gate that fails only
+because of it does not make the verdict blocked.
+
+**Why:** The rubric had no rule for defects a build inherits, so a rating read
+from the rubric alone disagreed with how the squad treats them.
+
+**Consequence:** Earlier reports keep `build-rating-4` and their verdicts. A
+defect the build introduces still fails its gate.
+
 ## Migrate is command-line, plus one read-only MCP tool
 
 **Decision:** Offer `migrate` through the command line and, over MCP, only the read-only `migrate_plan` tool; do not expose it as a plugin entry or GitHub Action input yet.

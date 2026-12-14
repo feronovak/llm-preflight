@@ -4,7 +4,7 @@ Use this rubric for every reviewable build and for every tagged release. It
 serves maintainers and contributors; it rates this project's implementation
 and evidence, not model performance or market popularity.
 
-Current rubric: `build-rating-4` (see [Rubric identifier](#rubric-identifier)).
+Current rubric: `build-rating-5` (see [Rubric identifier](#rubric-identifier)).
 
 ## Scope and identity
 
@@ -298,8 +298,10 @@ authorizes publication or spend.
 
 A defect that was already present in the previous release does not block this
 build on its own. It ships documented, listed under `Known issues` in the
-release notes, and gets a card for the next version. A defect the build
-introduces, or a failed gate, is not covered by this rule.
+release notes, and gets a card for the next version. A gate that fails only
+because of such a defect is recorded with that defect and its card under
+`Known issues` and does not make the verdict blocked. A defect the build
+introduces is not covered by this rule.
 
 ## Evidence workflow for every build
 
@@ -331,7 +333,7 @@ introduces, or a failed gate, is not covered by this rule.
 ## Per-build report template
 
 ```text
-Rubric: build-rating-4
+Rubric: build-rating-5
 Build/version/date:
 Commit + dirty state + source SHA-256:
 Wheel SHA-256 / sdist SHA-256:
@@ -368,7 +370,14 @@ Optional adoption observations: [known/unknown; no invented project counts]
 
 ## Rubric identifier
 
-The current identifier is `build-rating-4`. On December 2 it added one rule to D4: a release
+The current identifier is `build-rating-5`. On December 14 it added the
+existing-defect rule to the hard gates and verdict: a defect already present in
+the previous release is recorded under `Known issues` with its next-version card
+and does not block the build. The weights and checkpoint set are unchanged. The
+revision is recorded in
+[Product decisions](../DECISIONS.md#build-rating-revision-5).
+
+`build-rating-4` revised `build-rating-3`. On December 2 it added one rule to D4: a release
 cannot rate 100/100 with a stale README, because the README `As of` stamp must
 name the rated version and `## New` must cover every user-facing addition since
 the baseline tag. The weights and checkpoint set are unchanged. The revision is
@@ -382,7 +391,7 @@ CLI command. That revision is recorded in
 [Product decisions](../DECISIONS.md#build-rating-revision-3).
 
 Historical reports retain their original identifier and verdict. Compare
-`build-rating-2`, `build-rating-3` and `build-rating-4` checkpoint by checkpoint, accounting for
+`build-rating-2`, `build-rating-3`, `build-rating-4` and `build-rating-5` checkpoint by checkpoint, accounting for
 the text of the rubric used by each report; do not silently relabel old scores.
 
 `build-rating-2` replaced `build-rating-1`,

@@ -794,3 +794,94 @@ def test_plain_environments_row_matching_tested_row_is_swapped(
     result = _prepare(monkeypatch, capsys, repo)
     assert "gpt-4o" not in (repo / "benchmark.json").read_text()
     assert not _reasons(result) and result["approval_line"] is not None
+
+
+def _other(repo, name, text):
+    (repo / name).write_text(text)
+    return text
+
+
+def _priced_json():
+    row = {"provider": "openai", "model": "gpt-4o"} | PRICED
+    return json.dumps({"models": [row]})
+
+
+def _skipped(result, path):
+    return {
+        (s["path"], s["model"], s["reason"])
+        for s in result["skipped"]
+        if s["path"] == path
+    }
+
+
+def test_priced_row_in_other_config_is_not_edited(
+    rows, spend, repo, monkeypatch, capsys
+):
+    text = _other(repo, "prod.json", _priced_json())
+    result = _prepare(monkeypatch, capsys, repo)
+    assert (repo / "prod.json").read_text() == text
+    assert ("prod.json", "gpt-4o", "config_row_has_overrides") in _skipped(
+        result, "prod.json"
+    )
+    assert "config_row_has_overrides" in _body(repo).split("Not changed:")[1]
+    assert 'MODEL = "gpt-5.6-luna"' in (repo / "app.py").read_text()
+
+
+def test_priced_row_in_other_config_is_not_edited_without_config(
+    rows, spend, repo, monkeypatch, capsys
+):
+    text = _other(repo, "prod.json", _priced_json())
+    result = _prepare(monkeypatch, capsys, repo, config=None)
+    assert (repo / "prod.json").read_text() == text
+    assert ("prod.json", "gpt-4o", "config_row_has_overrides") in _skipped(
+        result, "prod.json"
+    )
+
+
+def test_priced_alias_or_environment_row_in_other_config_is_not_edited(
+    rows, spend, repo, monkeypatch, capsys
+):
+    row = {"provider": "openai", "model": "gpt-4o"} | PRICED
+    alias = _other(repo, "alias.json", json.dumps({"aliases": {"p": row}}))
+    env = _other(
+        repo, "env.json", json.dumps({"environments": {"prod": {"models": [row]}}})
+    )
+    result = _prepare(monkeypatch, capsys, repo)
+    assert (repo / "alias.json").read_text() == alias
+    assert (repo / "env.json").read_text() == env
+    assert _skipped(result, "alias.json") and _skipped(result, "env.json")
+
+
+def test_plain_row_in_other_config_is_still_swapped(
+    rows, spend, repo, monkeypatch, capsys
+):
+    row = {"provider": "openai", "model": "gpt-4o"}
+    _other(repo, "prod.json", json.dumps({"models": [row]}))
+    result = _prepare(monkeypatch, capsys, repo)
+    assert '"gpt-5.6-luna"' in (repo / "prod.json").read_text()
+    assert not _skipped(result, "prod.json")
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["{not json", '["gpt-4o"]', '{"default": "gpt-4o"}'],
+    ids=["bad", "list", "key"],
+)
+def test_other_json_without_model_rows_is_not_skipped_for_overrides(
+    rows, spend, repo, monkeypatch, capsys, text
+):
+    _other(repo, "other.json", text)
+    result = _prepare(monkeypatch, capsys, repo)
+    assert not _skipped(result, "other.json")
+
+
+def test_priced_other_config_does_not_change_the_contract_verdict(
+    rows, spend, repo, monkeypatch, capsys
+):
+    twin = repo.parent / "twin"
+    shutil.copytree(repo, twin)
+    _other(twin, "prod.json", _priced_json())
+    base = _prepare(monkeypatch, capsys, repo)
+    with_other = _prepare(monkeypatch, capsys, twin)
+    for key in ("decision", "reason", "approval_line"):
+        assert with_other[key] == base[key]

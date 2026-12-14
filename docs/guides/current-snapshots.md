@@ -24,7 +24,7 @@ Gemini 4 Hydrogen on 2026-11-13, Gemini 4 Neon on 2026-11-19, Qwen4 Max on 2026-
 A 34th route, `claude-mythos-5-2`, was attempted and returned only HTTP 404 for this account (8 calls), so it has no quality, latency or cost result. The first 20 models gave 152 of 160 validated
 outputs, three contract failures and five Kimi rate-limit errors; after the GLM re-measure one of the three contract failures is gone and the Kimi rate limits remain. Historical **16/16** Gemini evidence
 from October 14 is retained separately. Unmeasured added providers keep fixture-only
-coverage; this pricing table does not establish access or model quality.
+coverage (the `foundry` and `bedrock` providers are not live-verified: no smoke and no measured run); this pricing table does not establish access or model quality.
 
 ## Native routes
 

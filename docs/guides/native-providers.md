@@ -122,8 +122,9 @@ route, which must be `https` and end `/openai/v1`, for example
   (`global`, `data_zone` or `regional`) names a type the row prices. A gateway
   host or a missing or other type leaves the price unknown.
 - Entra ID sign-in is not supported; use a resource key.
-- The `foundry` provider is not yet live-smoked: it is tested with mocked
-  fixtures only, so a real Foundry resource may still reveal differences.
+- The `foundry` provider is not live-verified: it is tested with mocked
+  protocol fixtures only, with no live smoke and no measured run, so a real
+  Foundry resource may still reveal differences.
 - `init --template provider --provider foundry` and `init --interactive` refuse,
   because a starter cannot know your resource URL; copy the example and set
   `base_url`. `catalog init --providers foundry` refuses as for `zai`.
@@ -167,8 +168,9 @@ and no model listing, so the model ID is entered explicitly.
   `unknown`.
 - A short-term Bedrock key works only in the Region that issued it, so the
   Region in `base_url` must match.
-- The `bedrock` provider is not yet live-smoked: it is tested with mocked
-  fixtures only, so a real Bedrock endpoint may still reveal differences.
+- The `bedrock` provider is not live-verified: it is tested with mocked
+  protocol fixtures only, with no live smoke and no measured run, so a real
+  Bedrock endpoint may still reveal differences.
 - `init --template provider --provider bedrock` and `init --interactive` refuse,
   because a starter cannot know your Region; copy the example and set
   `base_url`. `catalog init --providers bedrock` refuses as for `foundry`.
@@ -178,7 +180,7 @@ and no model listing, so the model ID is entered explicitly.
 Amazon Ergo (`amazon.ergo-1.0`) has a native route through the
 [`bedrock` provider](#amazon-bedrock) and an OpenRouter route.
 
-**Amazon Bedrock (not live-smoked, mocked fixtures only).** Copy
+**Amazon Bedrock (not live-verified, mocked protocol fixtures only).** Copy
 [Ergo on Bedrock](../../examples/bedrock-amazon-ergo-1.0.json), set `base_url`
 to your Region's `bedrock-runtime` route and keep `model` as the `global.` or
 `us.` inference-profile ID. Both profiles have bundled prices from the AWS model

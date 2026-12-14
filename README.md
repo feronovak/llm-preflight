@@ -270,13 +270,13 @@ keeping its existing fields, to check the validator locally:
 
 Microsoft Foundry has no starter, because every resource has its own URL: copy
 `examples/foundry-mai-thinking-1.json` (from a source checkout) and set `base_url` to your resource's
-`/openai/v1` route (key in `FOUNDRY_API_KEY`). The `foundry` provider is not yet
-live-smoked: it is tested with mocked fixtures only.
+`/openai/v1` route (key in `FOUNDRY_API_KEY`). The `foundry` provider is not
+live-verified: it is tested with mocked protocol fixtures only, with no live smoke and no measured run.
 
 Amazon Bedrock has no starter either, because every Region has its own URL: copy
 `examples/bedrock-amazon-ergo-1.0.json` and set `base_url` to your Region's
 `bedrock-runtime` `/openai/v1` route (key in `AWS_BEARER_TOKEN_BEDROCK`). The
-`bedrock` provider is not yet live-smoked: it is tested with mocked fixtures only.
+`bedrock` provider is not live-verified: it is tested with mocked protocol fixtures only, with no live smoke and no measured run.
 
 Set `OPENAI_API_KEY` in your shell or in an uncommitted `.env.production`
 beside `live.json`. The config stores the variable name, never the key.

@@ -2,7 +2,7 @@
 
 <!-- mcp-name: io.github.feronovak/llm-preflight -->
 
-**Last reviewed:** 2026-12-11 · **As of:** v2.30.0
+**Last reviewed:** 2026-12-14 · **As of:** v2.31.0
 
 [![PyPI](https://img.shields.io/pypi/v/llm-preflight)](https://pypi.org/project/llm-preflight/)
 [![Tests](https://github.com/feronovak/llm-preflight/actions/workflows/tests.yml/badge.svg)](https://github.com/feronovak/llm-preflight/actions/workflows/tests.yml)
@@ -141,72 +141,32 @@ For benchmark runs, read the decision before acting:
 
 ## New
 
-- A [Claude Code plugin](https://github.com/feronovak/llm-preflight/blob/main/docs/automation/claude-code-plugin.md)
-  runs the no-spend change plan and contract check when a turn ends; see
-  [install](#claude-code-plugin).
-- `--replay` sends your key only to a public provider route or one your config
-  names; `--trust-result-routes` restores the old behaviour for a result file you
-  trust. See
-  [results](https://github.com/feronovak/llm-preflight/blob/main/docs/reference/results.md).
-- A `provider_options` value that asks for more than one completion (`n`,
-  `best_of`, or `candidateCount` on `gemini`) is refused before any request,
-  because a run prices and checks one completion. See
+- A model route or `discovery` source that sends a credential now requires an
+  `https` `base_url`; an `http` one is a config error (exit 2). See
   [configuration](https://github.com/feronovak/llm-preflight/blob/main/docs/reference/configuration.md).
-- `gpt-6.3-astra` has a bundled list-rate price: 8.00 input, 0.40 cached input,
-  10.00 cache write (30 minutes) and 40.00 output USD per million tokens up to
-  272,000 input tokens (16.00 / 0.80 / 20.00 / 60.00 above). Like the other
-  GPT-6 models it omits `temperature`, accepts only the standard service tier and
-  30-minute cache retention, and requires a completed response status. See
-  [current snapshots](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/current-snapshots.md).
-- Gemini 4 cache writes are priced at 1.25 times the input rate from 2027-01-12,
-  in `--dry-run` plans and cost caps. See
+- Two `models` entries with the same provider and model are planned, priced and
+  run separately when their `name`s differ; the same `name` is refused before any
+  request.
+- `canary run` checks the request and cost caps against the `--tests` selection
+  it runs. See [canary](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/canary.md).
+- A `concurrency` below 1, an invalid `validation.regex`, and a list-valued tool
+  parameter `type` or fixture `expect` are config errors (exit 2) before any
+  request, instead of a traceback or a failure after the requests were sent.
+- The plan and `max_estimated_cost_usd` count an owner cache-write rate on a row
+  with `pricing_tiers`, as the run bills it. See
   [pricing and safety](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/pricing-and-safety.md).
-- A reply a provider reports as refused, cut short or filtered now fails the
-  request on every Anthropic, Chat Completions and Gemini route, and a cut-off
-  Anthropic or Gemini stream fails too.
-- `retirement-pr` matches a contract row by the retiring ID it names and counts
-  it as covered only when the smoke tests it under its own provider and route.
-  See [retirement-pr](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/retirement-fix-pr.md).
-- Native `muse-ember-1.1` has a bundled list-rate price: 0.07 input, 0.002 cache
-  read and 0.35 output USD per million tokens. The model has not been tested
-  live. See
-  [current snapshots](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/current-snapshots.md).
-- Native [`meta` provider](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/native-providers.md#meta-muse)
-  for Meta's Muse text models, with bundled official prices. It is not
-  live-smoked: tested with mocked fixtures only.
-- Bundled prices for `claude-mythos-5` (verified organizations only) and native
-  `qwen4-35b-a3b`; see
-  [current snapshots](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/current-snapshots.md).
-- `MiniMax-M4` has a bundled price and is listed by `catalog init`; it requires
-  adaptive thinking. See
-  [current snapshots](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/current-snapshots.md).
-  All eight measured support-routing cases passed on the native MiniMax route;
-  see the
-  [comparison guide](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/observed-model-comparison.md#2026-12-04-minimax-m4).
-- All eight measured support-routing cases passed for `glm-5.4` on the native
-  Z.ai route; see the
-  [comparison guide](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/observed-model-comparison.md#2026-12-08-glm-54).
-- All eight measured support-routing cases passed for `gpt-6.3-astra` on the native
-  OpenAI route; see the
-  [comparison guide](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/observed-model-comparison.md#2026-12-12-gpt-63-astra).
-- A native [`bedrock` provider](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/native-providers.md#amazon-bedrock)
-  for Amazon Bedrock's Chat Completions route, with a Bedrock API key and bundled
-  retirement rows. It is not live-smoked: tested with mocked fixtures only.
-- [`canary`](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/canary.md)
-  checks a frozen contract on a schedule for silent provider changes, under a
-  standing approval and a monthly ledger.
-- [`draft-contract`](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/draft-contract.md)
-  drafts an output contract from your Python models or a JSON Schema, with the
-  source line of every rule.
-- [`retirement-pr`](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/retirement-fix-pr.md)
-  replaces retiring model IDs in your checkout and writes the pull request body;
-  the Action's `mode: retirement-pr` opens the draft pull request. The one paid
-  check runs only after an approval comment.
-- Bundled Cohere prices for `command-r-plus-08-2024` and the deprecated
-  `command-r`, `command-r-plus` and `command-light` families; see
-  [current snapshots](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/current-snapshots.md).
-- Examples for [Amazon Ergo and Meta Muse](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/native-providers.md#amazon-ergo):
-  Ergo has a `bedrock` provider with bundled prices for two profiles; the OpenRouter Muse example has no bundled price.
+- A Chat Completions or `zai` stream that ends without a `finish_reason` fails the
+  request.
+- `--changed-since` accepts the list that `--catalog` prints, and `pricing-refresh`
+  resolves `aliases`. See [CLI reference](https://github.com/feronovak/llm-preflight/blob/main/docs/reference/cli.md).
+- `catalog init` refuses a symlinked `.gitignore`; on Windows a run stops with a
+  one-line error saying file locking needs Linux or macOS (use WSL).
+- The Action waits up to about 10 minutes for PyPI to serve the pinned
+  `package-version`. See [GitHub Action](https://github.com/feronovak/llm-preflight/blob/main/docs/automation/github-action.md).
+- `benchmark.auto.example.json` no longer selects retired or shutting-down models.
+
+See the [CHANGELOG](https://github.com/feronovak/llm-preflight/blob/main/CHANGELOG.md) for the full 2.31.0 entries, including each
+`Breaking:` change with the old and new behaviour.
 
 Everything else is on the [releases page](https://github.com/feronovak/llm-preflight/releases).
 

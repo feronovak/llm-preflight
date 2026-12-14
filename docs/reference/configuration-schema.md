@@ -131,7 +131,8 @@ the first matching payload; use them only when that is the deployed behavior.
 for example `{"json_set":{"key":"exclude","expected":[2,3,4]}}`.
 `golden` is a deterministic trimmed,
 case-insensitive expected-answer check.
-Unknown validation keys are rejected before a benchmark can run. The supported
+Unknown validation keys are rejected before a benchmark can run. A `regex` that
+does not compile is a config error (exit 2; `gate` exits 3 with `config_error`). The supported
 JSON Schema subset handles object `required`/`properties`, arrays and item
 limits, primitive `type`, and `enum`. Every schema node must declare one of the
 supported types; a missing or misspelled type is a configuration error rather

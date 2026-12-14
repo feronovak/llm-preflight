@@ -385,6 +385,97 @@ def test_gpt_6_cyber_budget_includes_long_context_write_premium():
     assert long == pytest.approx((272_100 * 50 + 1 * 150) / 1_000_000)
 
 
+def _owner_write_budget(model, owner_rate, chars=20_000, **extra):
+    from llm_preflight.pricing import apply_public_pricing
+
+    row = apply_public_pricing({"provider": "openai", "model": model})
+    if owner_rate is not None:
+        row["cache_write_input_cost_per_million"] = owner_rate
+    config = {
+        "prompt": "a" * chars,
+        "models": [row],
+        "repetitions": 1,
+        "warmups": 0,
+        "request": {"max_output_tokens": 16},
+        **extra,
+    }
+    return config, estimate_budget(config)
+
+
+def test_budget_counts_owner_write_rate_on_tiered_bundled_row():
+    from llm_preflight.pricing import estimate_sample_cost
+
+    config, budget = _owner_write_budget("gpt-5.5", 100)
+    assert budget["estimated_cost_usd"] == pytest.approx(0.50048)
+    assert budget["maximum_estimated_cost_usd"] == pytest.approx(1.00096)
+    billed = estimate_sample_cost(
+        {
+            "input_tokens": 5000,
+            "output_tokens": 16,
+            "cache_write_input_tokens": 5000,
+        },
+        config["models"][0],
+    )
+    assert budget["estimated_cost_usd"] == pytest.approx(billed)
+
+
+def test_budget_owner_write_rate_applies_in_long_context_tier():
+    _, budget = _owner_write_budget("gpt-5.5", 100, chars=1_200_000)
+    assert budget["estimated_cost_usd"] == pytest.approx(30.00072)
+
+
+def test_budget_owner_write_rate_on_tiered_row_breaks_cost_cap():
+    config, _ = _owner_write_budget("gpt-5.5", 100, max_estimated_cost_usd=0.1)
+    with pytest.raises(ValueError, match="max_estimated_cost_usd"):
+        check_budget(config)
+
+
+def test_budget_counts_owner_write_rate_on_owner_priced_tiers():
+    config = {
+        "prompt": "a" * 20_000,
+        "models": [
+            {
+                "provider": "openai",
+                "model": "gpt-5.5",
+                "input_cost_per_million": 5,
+                "output_cost_per_million": 30,
+                "cache_write_input_cost_per_million": 100,
+                "pricing_tiers": [
+                    {
+                        "up_to_input_tokens": 272_000,
+                        "input_cost_per_million": 5,
+                        "output_cost_per_million": 30,
+                    },
+                    {"input_cost_per_million": 10, "output_cost_per_million": 45},
+                ],
+            }
+        ],
+        "repetitions": 1,
+        "warmups": 0,
+        "request": {"max_output_tokens": 16},
+        "max_estimated_cost_usd": 0.1,
+    }
+    budget = estimate_budget(config)
+    assert budget["estimated_cost_usd"] == pytest.approx(0.50048)
+    assert budget["maximum_estimated_cost_usd"] == pytest.approx(1.00096)
+    with pytest.raises(ValueError, match="max_estimated_cost_usd"):
+        check_budget(config)
+
+
+def test_budget_untiered_owner_write_rate_unchanged():
+    _, owner = _owner_write_budget("gpt-4.1", 100)
+    _, plain = _owner_write_budget("gpt-4.1", None)
+    assert owner["estimated_cost_usd"] == pytest.approx(0.500128)
+    assert plain["estimated_cost_usd"] == pytest.approx(0.010128)
+
+
+def test_budget_low_owner_write_rate_does_not_lower_maximum():
+    _, low = _owner_write_budget("gpt-5.5", 0.1)
+    _, plain = _owner_write_budget("gpt-5.5", None)
+    assert low["estimated_cost_usd"] == pytest.approx(0.02548)
+    assert low["estimated_cost_usd"] == plain["estimated_cost_usd"]
+
+
 def test_budget_check_rejects_excess_requests_and_cost():
     config = {
         "prompt": "hi",

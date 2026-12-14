@@ -885,7 +885,7 @@ def _valid_or_zero(value: Any) -> int:
 GEMINI_4_WRITES_BILLED_FROM = date(2027, 1, 12)
 
 
-def _sets_write_rate(model: dict[str, Any]) -> bool:
+def sets_write_rate(model: dict[str, Any]) -> bool:
     """True when the row or any of its pricing tiers states a cache-write rate."""
     tiers = model.get("pricing_tiers")
     return "cache_write_input_cost_per_million" in model or (
@@ -902,7 +902,7 @@ def unreported_cache_writes(sample: dict[str, Any], model: dict[str, Any]) -> bo
     return (
         model.get("provider") == "gemini"
         and str(model.get("model", "")).startswith("gemini-4-")
-        and _sets_write_rate(model)
+        and sets_write_rate(model)
         and datetime.now(timezone.utc).date() >= GEMINI_4_WRITES_BILLED_FROM
         and "cache_write_input_tokens" not in sample
         and valid_token_count(sample.get("input_tokens"))

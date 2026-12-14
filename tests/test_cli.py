@@ -1345,6 +1345,19 @@ def test_pricing_refresh_rejects_bad_alias_as_config_error(
     assert config.read_text() == text
 
 
+@pytest.mark.parametrize("aliases", ["[]", '{"old":"x"}'], ids=["list", "unused-bad"])
+def test_pricing_refresh_ignores_unused_or_odd_aliases_for_inline_rows(
+    monkeypatch, tmp_path, capsys, aliases
+):
+    rows = '"models":[{"provider":"openai_compatible","model":"m"}]'
+    config = tmp_path / "inline.json"
+    config.write_text(f'{{"prompt":"ok","aliases":{aliases},{rows}}}')
+
+    _run_pricing_refresh(monkeypatch, str(config), "--offline")
+
+    assert capsys.readouterr().out.strip() == "Pricing changes: 0"
+
+
 def test_pricing_refresh_unknown_alias_string_stays_config_error(
     monkeypatch, tmp_path, capsys
 ):

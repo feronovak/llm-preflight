@@ -1368,7 +1368,14 @@ def _init_main(argv: list[str]) -> None:
 
 
 def _require_alias_objects(config: dict[str, Any]) -> None:
-    for name, alias in config.get("aliases", {}).items():
+    used = [model for model in config.get("models", []) if isinstance(model, str)]
+    if not used:
+        return
+    aliases = config.get("aliases")
+    if not isinstance(aliases, dict):
+        aliases = {}
+    for name in dict.fromkeys(used):
+        alias = aliases.get(name)
         if not isinstance(alias, dict) or "model" not in alias:
             raise ValueError(f"aliases.{name} must be an object with 'model'")
 

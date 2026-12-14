@@ -6,7 +6,7 @@ All notable changes to this project are documented here.
 
 ### Fixed
 
-- `benchmark.auto.example.json` no longer lists `gemini-4-argon`, which shuts down on 2026-12-15, so the example does not make `--ci` exit 1 from 2026-12-16; it still lists its replacement `gemini-4-carbon`.
+- `benchmark.auto.example.json` no longer selects models that are retired or shut down by the end of January 2027: `gemini-4-argon` (shuts down on 2026-12-15; its replacement `gemini-4-carbon` stays) and `gpt-4.1`, `gpt-4.1-mini` and `gpt-4.1-nano`. The example no longer makes `--ci` exit 1 from 2026-12-16 for them.
 
 - On Windows, a benchmark run, a `--no-save` run and catalog watch probes now stop with a one-line error (exit 2) saying file locking needs Linux or macOS, instead of a Python traceback before the first request. A `canary run` with an approval ledger reports `inconclusive` with that ledger reason (exit 3 under `--ci`) and sends no request. Supported platforms are Linux and macOS (use WSL on Windows); the package no longer declares `OS Independent`. See [CLI reference](docs/reference/cli.md).
 

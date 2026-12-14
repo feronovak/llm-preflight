@@ -763,20 +763,20 @@ def test_native_discovery_error_echoing_key_is_redacted(monkeypatch, provider):
     assert redact_secrets(str(error.value)) == "rejected credential [REDACTED]"
 
 
-def test_auto_example_gemini_names_are_not_retiring():
-    from datetime import date
+def test_auto_example_selects_no_retired_or_soon_retiring_model():
+    import re
 
-    from llm_preflight.retirements import retirement_verdict
+    from llm_preflight.retirements import PUBLIC_RETIREMENTS
 
-    source = next(
-        s
-        for s in json.loads(Path("benchmark.auto.example.json").read_text())[
-            "discovery"
-        ]
-        if s.get("provider") == "gemini"
-    )
-    names = source["include"].strip("^$()").replace("\\", "").split("|")
-    assert names
-    for name in names:
-        status = retirement_verdict("gemini", name, date(2026, 12, 16))["status"]
-        assert status not in ("retiring", "retired"), name
+    sources = json.loads(Path("benchmark.auto.example.json").read_text())["discovery"]
+    selected = [
+        (provider, model, row)
+        for (provider, model), row in PUBLIC_RETIREMENTS.items()
+        for source in sources
+        if source["provider"] == provider
+        and source.get("include")
+        and re.search(source["include"], model)
+        and row["status"] != "active"
+        and row.get("retirement_date", "0000") < "2027-02-01"
+    ]
+    assert selected == []

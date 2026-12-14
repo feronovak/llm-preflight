@@ -461,8 +461,10 @@ def _validate_regex(pattern: Any, location: str) -> None:
         raise ValueError(f"{location} must be a string")  # noqa: TRY004
     try:
         re.compile(pattern)
-    except re.error as exc:
+    except (re.error, OverflowError) as exc:
         raise ValueError(f"{location} is not a valid regex: {exc}") from exc
+    except RecursionError as exc:
+        raise ValueError(f"{location} is not a valid regex: nested too deeply") from exc
 
 
 def validate_config_validations(config: dict[str, Any]) -> None:

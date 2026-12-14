@@ -7681,8 +7681,9 @@ def test_canary_run_budgets_the_tests_selection_not_the_default(
 
 
 @pytest.mark.parametrize("extra", [["--dry-run"], ["--no-save"]])
+@pytest.mark.parametrize("pattern", ["(", "a{4294967296}"])
 def test_main_rejects_invalid_validation_regex_before_requests(
-    monkeypatch, tmp_path, capsys, extra
+    monkeypatch, tmp_path, capsys, extra, pattern
 ):
     config = tmp_path / "benchmark.json"
     config.write_text(
@@ -7692,7 +7693,7 @@ def test_main_rejects_invalid_validation_regex_before_requests(
                 "models": [{"provider": "mock", "model": "m", "response": "{}"}],
                 "repetitions": 1,
                 "warmups": 0,
-                "validation": {"regex": "("},
+                "validation": {"regex": pattern},
             }
         )
     )

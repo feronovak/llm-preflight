@@ -3576,3 +3576,14 @@ def test_validate_config_validations_compiles_regex() -> None:
         validate_config_validations({**base, "validation": {"regex": "("}})
     with pytest.raises(ValueError, match=r"validation\.regex must be a string"):
         validate_config_validations({**base, "validation": {"regex": 3}})
+
+
+@pytest.mark.parametrize(
+    "pattern",
+    ["a{4294967296}", "(" * 2000 + ")" * 2000],
+    ids=["repeat-overflow", "deep-nesting"],
+)
+def test_validate_config_validations_rejects_uncompilable_regex(pattern) -> None:
+    config = {"prompt": "x", "validation": {"regex": pattern}}
+    with pytest.raises(ValueError, match=r"validation\.regex is not a valid regex"):
+        validate_config_validations(config)

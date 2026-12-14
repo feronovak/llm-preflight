@@ -6,7 +6,7 @@ All notable changes to this project are documented here.
 
 ### Fixed
 
-- An invalid `validation.regex` is now rejected at config validation, so `--dry-run`, `--doctor`, the MCP `validate_config` tool and a run stop with one `error:` line (exit 2) before any request. Before, the pattern was first compiled after every request had been sent, and the run ended in a traceback with exit 1. Breaking: a config with an invalid regex now exits 2 instead of 1. See [configuration schema](docs/reference/configuration-schema.md).
+- An invalid `validation.regex` is now rejected at config validation, so `--dry-run`, `--doctor` and a run stop with one `error:` line (exit 2) before any request, and the MCP `validate_config` tool returns a config error. Before, the pattern was first compiled after every request had been sent, and the run ended in a traceback with exit 1. Breaking: a config with an invalid regex now exits 2 instead of 1. See [configuration schema](docs/reference/configuration-schema.md).
 
 - On Windows, a benchmark run, a `--no-save` run and catalog watch probes now stop with a one-line error (exit 2) saying file locking needs Linux or macOS, instead of a Python traceback before the first request. A `canary run` with an approval ledger reports `inconclusive` with that ledger reason (exit 3 under `--ci`) and sends no request. Supported platforms are Linux and macOS (use WSL on Windows); the package no longer declares `OS Independent`. See [CLI reference](docs/reference/cli.md).
 

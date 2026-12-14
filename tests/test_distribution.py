@@ -378,7 +378,7 @@ import llm_preflight.client
 import llm_preflight.security
 
 EVENTS = [
-    {"model": "acme-chat-1-2026-09", "choices": [{"delta": {"content": "ok"}}]},
+    {"model": "acme-chat-1-2026-09", "choices": [{"delta": {"content": "ok"}, "finish_reason": "stop"}]},
     {
         "model": "acme-chat-1-2026-09",
         "choices": [],

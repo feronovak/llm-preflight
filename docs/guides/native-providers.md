@@ -268,7 +268,8 @@ the three commands above do not need a key or contact the provider.
   run refuses when `max_estimated_cost_usd` or `require_current_pricing` is set. Model Vault, private deployments and
   commercial agreements likewise require their own reviewed configuration and
   prices. Absent usage remains unknown cost.
-- GLM Flash/FlashX thinking cannot be disabled. GLM-5.3 remains text-only in its
+- Every GLM model must end its stream with `finish_reason: stop`; a stream
+  without one fails as a cut-off stream. GLM Flash/FlashX thinking cannot be disabled. GLM-5.3 remains text-only in its
   existing route. The newly added Kimi, MiniMax, Mistral and Cohere adapters
   currently accept text inputs only; model vision capabilities do not imply
   this adapter validates image contracts.

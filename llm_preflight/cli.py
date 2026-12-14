@@ -41,7 +41,13 @@ from .attestation import (
     verify_record,
 )
 from .capability_ledger import apply_probe_evidence, load_ledger
-from .catalog import classify_catalog_model, discover_models, resolve_models
+from .catalog import (
+    classify_catalog_model,
+    discover_models,
+    model_label,
+    model_name_suffix,
+    resolve_models,
+)
 from .catalog_probe import probe_model
 from .catalog_watch import (
     build_candidate_config,
@@ -830,7 +836,8 @@ def dry_run_plan(
     profile_selector = profile_selector or (
         profile_selector_text(configured_profiles) if configured_profiles else None
     )
-    models = resolve_models(config)
+    discovery_notes: list[dict[str, str]] = []
+    models = resolve_models(config, notes=discovery_notes)
     for model in models:
         route = {
             **PROVIDER_DEFAULTS.get(model.get("provider", "openai_compatible"), {}),
@@ -888,7 +895,10 @@ def dry_run_plan(
         ),
         "smoke_eligibility": smoke_eligibility_report(models, config, today),
         "retirements": retirements,
-        "configuration_warnings": preset_warnings(config, models),
+        "configuration_warnings": [
+            *preset_warnings(config, models),
+            *discovery_notes,
+        ],
         "presets": config.get("presets", []),
         "request": without_credentials(
             config.get("request", {"temperature": 0, "max_output_tokens": 256})
@@ -942,8 +952,7 @@ def _raise_limit_breach(plan: dict[str, Any]) -> None:
 def _format_dry_run_plan(plan: dict[str, Any]) -> str:
     if len(plan["models"]) <= 10:
         models = ", ".join(
-            f"{model.get('provider', 'openai_compatible')}:{model['model']}"
-            for model in plan["models"]
+            model_label(model, plan["models"]) for model in plan["models"]
         )
     else:
         providers = Counter(
@@ -1007,7 +1016,8 @@ def _format_dry_run_plan(plan: dict[str, Any]) -> str:
         if summary.get("exempt", 0):
             lines.append(f"{summary['exempt']} mock fixture(s) are pricing-exempt.")
         lines.extend(
-            f"- {entry['provider']}/{entry['model']} ({entry['status']}): "
+            f"- {entry['provider']}/{entry['model']}"
+            f"{model_name_suffix(entry, coverage['models'])} ({entry['status']}): "
             f"{entry['remediation']}"
             for entry in coverage.get("models", [])
             if entry.get("status") != "priced"
@@ -1028,7 +1038,8 @@ def _format_dry_run_plan(plan: dict[str, Any]) -> str:
             reason = entry.get("reason", "unknown")
             next_step = eligibility_next_step(entry)
             lines.append(
-                f"- {entry.get('provider', 'openai_compatible')}/{entry.get('model')}: "
+                f"- {entry.get('provider', 'openai_compatible')}/{entry.get('model')}"
+                f"{model_name_suffix(entry, eligibility_report['models'])}: "
                 f"{reason} — {next_step}"
             )
         if needs_review:
@@ -2145,14 +2156,19 @@ def _approve_model_main(argv: list[str]) -> None:
     if _result_exit_code(result) != 0:
         state = result.get("decision", {}).get("state", "failing")
         parser.error(f"refusing to approve a result with decision state {state}")
-    match = next(
-        (
-            item
-            for item in result.get("models", [])
-            if item.get("provider") == provider and item.get("model") == model_id
-        ),
-        None,
-    )
+    entries = [
+        item
+        for item in result.get("models", [])
+        if item.get("provider") == provider and item.get("model") == model_id
+    ]
+    if len(entries) > 1:
+        names = ", ".join(str(item.get("name", model_id)) for item in entries)
+        parser.error(
+            f"source result has {len(entries)} entries for {provider}:{model_id} "
+            f"({names}); approving one by name is not supported yet, add it to "
+            "the approved config by hand"
+        )
+    match = entries[0] if entries else None
     if match is None:
         parser.error("source result does not contain the requested model")
     if model_failed(match):
@@ -2521,14 +2537,22 @@ def interactive_promote_models(
         (item.get("provider", "openai_compatible"), item["model"])
         for item in approved.get("models", [])
     }
-    passing = [
+    all_models = result.get("models", [])
+    candidates = [
         model
-        for model in result.get("models", [])
-        if _result_exit_code(result) == 0
-        and not model_failed(model)
+        for model in all_models
+        if not model_failed(model)
         and (model.get("provider", "openai_compatible"), model["model"])
         not in approved_keys
     ]
+    shared = [model for model in candidates if model_name_suffix(model, all_models)]
+    passing = [model for model in candidates if model not in shared]
+    if shared:
+        labels = ", ".join(model_label(model, all_models) for model in shared)
+        output_fn(
+            f"Not offered (entries share a provider and model): {labels}; "
+            f"add one to {approved_path} by hand"
+        )
     if not passing:
         return
     output_fn("Passing models available to add to permanent approved tests:")

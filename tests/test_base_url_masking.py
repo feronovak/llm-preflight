@@ -140,7 +140,7 @@ def test_catalog_stdout_masks_base_url_and_written_config_keeps_it(
     config = tmp_path / "benchmark.json"
     config.write_text('{"prompt":"hello","models":[{"model":"fake"}]}')
     row = {"model": "fake", "base_url": RAW_ROUTES["userinfo"]}
-    monkeypatch.setattr(cli, "resolve_models", lambda value: [row])
+    monkeypatch.setattr(cli, "resolve_models", lambda value, **_: [row])
     run_cli(monkeypatch, str(config), "--catalog")
 
     out = capsys.readouterr().out

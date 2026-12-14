@@ -305,6 +305,116 @@ def test_resolve_deduplicates_explicit_and_discovered(monkeypatch):
     assert len(models) == 1
 
 
+def test_resolve_models_keeps_entries_with_distinct_names():
+    models = resolve_models(
+        {
+            "models": [
+                {"provider": "mock", "model": "same-id", "name": "route-a"},
+                {"provider": "mock", "model": "same-id", "name": "route-b"},
+            ]
+        }
+    )
+
+    assert [model["name"] for model in models] == ["route-a", "route-b"]
+
+
+@pytest.mark.parametrize(
+    "entries",
+    [
+        [
+            {"provider": "mock", "model": "same-id", "base_url": "https://a.test"},
+            {"provider": "mock", "model": "same-id", "base_url": "https://b.test"},
+        ],
+        [
+            {"provider": "mock", "model": "same-id"},
+            {"provider": "mock", "model": "same-id", "name": "same-id"},
+        ],
+        [
+            {"provider": "mock", "model": "same-id", "name": "\u00c9"},
+            {"provider": "mock", "model": "same-id", "name": "\u00c9"},
+        ],
+    ],
+)
+def test_resolve_models_refuses_entries_sharing_provider_model_and_name(
+    monkeypatch, entries
+):
+    def fail_discovery(source):
+        raise AssertionError("discovery must not run before the refusal")
+
+    monkeypatch.setattr("llm_preflight.catalog.discover_models", fail_discovery)
+
+    with pytest.raises(ValueError, match=r"models\[0\] and models\[1\] share"):
+        resolve_models(
+            {"models": entries, "discovery": [{"provider": "openai", "limit": 1}]}
+        )
+
+
+def test_resolve_models_compares_names_exactly_without_casefolding():
+    models = resolve_models(
+        {
+            "models": [
+                {"provider": "mock", "model": "m", "name": "Route"},
+                {"provider": "mock", "model": "m", "name": "route"},
+            ]
+        }
+    )
+
+    assert [model["name"] for model in models] == ["Route", "route"]
+
+
+def test_discovery_row_repeating_a_config_row_is_skipped_with_a_warning(monkeypatch):
+    monkeypatch.setattr(
+        "llm_preflight.catalog.discover_models",
+        lambda source: [{"provider": "openai", "model": "same"}],
+    )
+    notes = []
+
+    models = resolve_models(
+        {
+            "models": [{"provider": "openai", "model": "same", "name": "mine"}],
+            "discovery": [{"provider": "openai", "limit": 1}],
+        },
+        notes=notes,
+    )
+
+    assert [model["name"] for model in models] == ["mine"]
+    assert [(n["provider"], n["model"], n["code"]) for n in notes] == [
+        ("openai", "same", "discovery_duplicate")
+    ]
+    assert "mine" in notes[0]["message"]
+
+
+def test_two_discovery_sources_returning_one_model_warn_once(monkeypatch):
+    monkeypatch.setattr(
+        "llm_preflight.catalog.discover_models",
+        lambda source: [{"provider": "openai", "model": "same"}],
+    )
+    notes = []
+
+    models = resolve_models(
+        {"discovery": [{"provider": "openai", "limit": 1}] * 2}, notes=notes
+    )
+
+    assert len(models) == 1
+    assert [n["code"] for n in notes] == ["discovery_duplicate"]
+
+
+def test_model_label_names_only_entries_sharing_a_model():
+    from llm_preflight.catalog import model_label
+
+    models = [
+        {"provider": "mock", "model": "same-id", "name": "route-a"},
+        {"provider": "mock", "model": "same-id", "name": "route-b"},
+        {"provider": "mock", "model": "solo", "name": "custom"},
+    ]
+
+    assert [model_label(model, models) for model in models] == [
+        "mock:same-id (route-a)",
+        "mock:same-id (route-b)",
+        "mock:solo",
+    ]
+
+
 def test_resolve_enriches_matching_direct_model_from_openrouter_metadata():
     models = resolve_models(
         {

@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from .catalog import model_name_suffix
 from .contracts import (
     check_contract,
     contract_fixtures_declared,
@@ -86,7 +87,8 @@ def _choose_models(
             matches += 1
             output_fn(
                 f"  {services.style(str(index) + '.', '1;33', color)} "
-                f"{services.style(provider, '36', color)}: {model['model']}"
+                f"{services.style(provider, '36', color)}: "
+                f"{model['model']}{model_name_suffix(model, models)}"
             )
         output_fn(
             f"Showing {matches} of {len(models)} models; numbers keep their original meaning."

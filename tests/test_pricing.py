@@ -1236,6 +1236,7 @@ def test_pricing_coverage_reports_selected_models_and_actionable_remediation():
         {
             "provider": "gemini",
             "model": "new-model",
+            "name": "new-model",
             "status": "unknown",
             "source": "unknown",
             "source_url": None,
@@ -1245,6 +1246,7 @@ def test_pricing_coverage_reports_selected_models_and_actionable_remediation():
         {
             "provider": "openai",
             "model": "old-model",
+            "name": "old-model",
             "status": "stale",
             "source": "official snapshot",
             "source_url": None,
@@ -1254,6 +1256,7 @@ def test_pricing_coverage_reports_selected_models_and_actionable_remediation():
         {
             "provider": "openrouter",
             "model": "vendor/model",
+            "name": "vendor/model",
             "status": "priced",
             "source": "live catalog",
             "source_url": None,
@@ -1854,7 +1857,11 @@ def test_owner_price_that_applies_or_is_not_snapshot_priced_does_not_warn(model)
 def test_owner_price_warning_judges_only_the_first_duplicate_row():
     first = {"provider": "openai", "model": "gpt-4.1"}
     second = {**first, "cached_input_cost_per_million": 0.9}
-    assert _owner_warnings([first, second]) == []
+    from llm_preflight.catalog import resolve_models
+    from llm_preflight.pricing import owner_price_warnings
+
+    resolved = resolve_models({"models": [first]})
+    assert owner_price_warnings([first, second], resolved) == []
 
 
 def test_owner_price_warning_ignores_discovery_only_models():
@@ -2267,3 +2274,21 @@ def test_gemini_4_owner_price_skips_unreported_write_rule(monkeypatch):
     _, _, missing_price = sample_cost_evidence(_UNCACHED, owner)
 
     assert missing_price is False
+
+
+def test_owner_price_warning_names_second_entry():
+    models = [
+        {"provider": "openai", "model": "gpt-4.1", "name": "route-a"},
+        {
+            "provider": "openai",
+            "model": "gpt-4.1",
+            "name": "route-b",
+            "cached_input_cost_per_million": 0.9,
+        },
+    ]
+
+    warnings = _owner_warnings(models)
+
+    assert [(w["code"], w["name"]) for w in warnings] == [
+        ("owner_price_ignored", "route-b")
+    ]

@@ -15,7 +15,11 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, TypeGuard
 
-from .catalog import resolve_models
+from .catalog import (
+    duplicate_model_entry_error,
+    model_name_suffix,
+    resolve_models,
+)
 from .client import create_client, needs_mistral_top_p, observed_model
 from .contracts import (
     DEFAULT_REQUEST,
@@ -487,6 +491,9 @@ def validate_config_validations(config: dict[str, Any]) -> None:
     run_counts(config)
     run_concurrency(config)
     _prepare_config_image_inputs(config)
+    duplicate = duplicate_model_entry_error(config.get("models", []))
+    if duplicate:
+        raise ValueError(duplicate)
 
     def validate_rules(validation: Any, location: str) -> None:
         if validation is None:
@@ -987,7 +994,8 @@ def run_benchmark(
         raise ValueError("select a custom prompt before running the benchmark")
     prompt = config.get("prompt", "")
     models_result = []
-    pricing_resolution = resolve_pricing(resolve_models(config))
+    discovery_notes: list[dict[str, str]] = []
+    pricing_resolution = resolve_pricing(resolve_models(config, notes=discovery_notes))
     models = pricing_resolution["models"]
     if not models:
         raise ValueError("model discovery returned no models")
@@ -1230,7 +1238,10 @@ def run_benchmark(
         "pricing_coverage": pricing_coverage_report(
             models, require_current_pricing=bool(config.get("require_current_pricing"))
         ),
-        "configuration_warnings": preset_warnings(config, models),
+        "configuration_warnings": [
+            *preset_warnings(config, models),
+            *discovery_notes,
+        ],
         "source_config": redact_secrets(without_private_fields(config)),
         "total_input_tokens": sum(
             model[summary]["input_tokens"]
@@ -1712,7 +1723,8 @@ def report(result: dict[str, Any]) -> str:
             if entry.get("status") == "priced":
                 continue
             lines.append(
-                f"- {entry['provider']}/{entry['model']} "
+                f"- {entry['provider']}/{entry['model']}"
+                f"{model_name_suffix(entry, coverage['models'])} "
                 f"({entry['status']}): {entry['remediation']}"
             )
         if summary.get("exempt", 0):

@@ -2622,3 +2622,66 @@ def test_current_fingerprints_match_run_provenance_for_mistral_large_4_builtin_t
     assert sorted(e["request_sha256"] for e in current["prompts"]) == sorted(
         e["request_sha256"] for e in run["prompts"]
     )
+
+
+def test_gate_reports_config_error_for_duplicate_entry(monkeypatch, capsys, tmp_path):
+    entry = {"provider": "openai", "model": "gpt-4.1-mini"}
+    _attest(monkeypatch, capsys, tmp_path)
+    (tmp_path / "benchmark.json").write_text(
+        json.dumps({**CONFIG, "models": [entry, dict(entry)]})
+    )
+
+    code, report = _gate(monkeypatch, capsys, "--records", "results")
+
+    assert (code, report["decision"], report["reason_code"]) == (
+        3,
+        "undecided",
+        "config_error",
+    )
+    assert "models[0] and models[1] share provider 'openai'" in report["why"]
+
+
+def test_gate_blocks_a_record_made_before_a_second_named_entry_joined(
+    monkeypatch, capsys, tmp_path
+):
+    entry = {"provider": "openai", "model": "gpt-4.1-mini"}
+    _attest(monkeypatch, capsys, tmp_path)
+    (tmp_path / "benchmark.json").write_text(
+        json.dumps({**CONFIG, "models": [entry, {**entry, "name": "route-b"}]})
+    )
+
+    code, report = _gate(monkeypatch, capsys, "--records", "results")
+
+    assert (code, report["decision"], report["reason_code"]) == (
+        1,
+        "blocked",
+        "routes_changed",
+    )
+
+
+def test_routes_keep_each_entrys_own_observed_model():
+    row = {"provider": "openai", "model": "gpt-4o", "as_of": "2026-12-01"}
+    result = {
+        "pricing_ledger": [row, dict(row)],
+        "models": [
+            {
+                "provider": "openai",
+                "model": "gpt-4o",
+                "name": "public",
+                "observed_model": "gpt-4o-2024-08-06",
+            },
+            {
+                "provider": "openai",
+                "model": "gpt-4o",
+                "name": "gateway",
+                "observed_model": "gpt-4o-2024-05-13",
+            },
+        ],
+    }
+
+    routes = attestation._routes(result)
+
+    assert [route["observedModel"] for route in routes] == [
+        "gpt-4o-2024-08-06",
+        "gpt-4o-2024-05-13",
+    ]

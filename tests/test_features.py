@@ -955,7 +955,7 @@ def test_compare_results_does_not_treat_missing_validation_evidence_as_success()
 def test_budget_uses_the_long_context_price_tier(monkeypatch):
     monkeypatch.setattr(
         "llm_preflight.features.resolve_models",
-        lambda _config: [
+        lambda _config, **_: [
             {
                 "provider": "gemini",
                 "model": "tiered",
@@ -1748,3 +1748,27 @@ def test_gemini_4_plan_bills_input_at_write_rate_from_2027_01_12(monkeypatch):
     cost = _request_cost(model, prompt, {"max_output_tokens": 100})
 
     assert cost == pytest.approx(1000 * 5.0 / 1e6 + 100 * 20.0 / 1e6)
+
+
+def test_replay_keeps_each_named_entry_price():
+    def ledger_entry(price):
+        return {
+            "provider": "openai",
+            "model": "shared",
+            "input_cost_per_million": price,
+            "output_cost_per_million": price * 2,
+            "pricing_metadata": {"source": "user override", "as_of": "2026-01-01"},
+        }
+
+    result = {
+        "source_config": {"prompt": "hi", "models": []},
+        "models": [
+            {"provider": "openai", "model": "shared", "name": "route-a"},
+            {"provider": "openai", "model": "shared", "name": "route-b"},
+        ],
+        "pricing_ledger": [ledger_entry(1), ledger_entry(5)],
+    }
+
+    config = replay_config(result)
+
+    assert [m["input_cost_per_million"] for m in config["models"]] == [1, 5]

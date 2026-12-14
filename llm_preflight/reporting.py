@@ -175,10 +175,20 @@ def _identifier(value: Any) -> str:
     return re.sub(r"[^A-Za-z0-9._:/@+\-]", "?", _text(value))
 
 
-def _model_id(model: Mapping[str, Any]) -> str:
+def _model_id(model: Mapping[str, Any], models: list[Any] | None = None) -> str:
+    """`provider/model`, plus ` (name)` when another entry of `models` shares it."""
     provider = _identifier(model.get("provider", "unknown"))
     model_id = _identifier(model.get("model", "unknown"))
-    return f"{provider}/{model_id}"
+    label = f"{provider}/{model_id}"
+    shared = sum(
+        isinstance(other, Mapping)
+        and (other.get("provider"), other.get("model"))
+        == (model.get("provider"), model.get("model"))
+        for other in models or []
+    )
+    if shared > 1:
+        return f"{label} ({_identifier(model.get('name', model.get('model')))})"
+    return label
 
 
 def _model_rows(result: dict[str, Any]) -> list[dict[str, Any]]:
@@ -198,7 +208,7 @@ def _model_rows(result: dict[str, Any]) -> list[dict[str, Any]]:
                 continue
             rows.append(
                 {
-                    "model": _model_id(model),
+                    "model": _model_id(model, result["models"]),
                     "profile": profile_label,
                     "requests": _number(summary.get("requests")),
                     "failed": _number(summary.get("failed")),
@@ -294,7 +304,7 @@ def _pricing_rows(result: dict[str, Any]) -> list[dict[str, str]]:
         as_of = entry.get("as_of")
         rows.append(
             {
-                "model": _model_id(entry),
+                "model": _model_id(entry, entries),
                 "status": status[:40],
                 "source": source_label,
                 "as_of": _text(as_of, 40) if isinstance(as_of, str) else "undated",

@@ -233,3 +233,34 @@ def test_smoke_eligibility_today_decides_pricing_staleness():
 
     assert fresh["models"][0]["reason"] == "eligible"
     assert stale["models"][0]["reason"] != "eligible"
+
+
+def test_status_is_per_entry_for_shared_model(august_catalog_review):
+    base = {
+        "provider": "openai",
+        "model": "ready",
+        "catalog_type": "text-ready",
+        "capabilities": {"adapter": "openai_responses"},
+        "input_cost_per_million": 1,
+        "output_cost_per_million": 2,
+    }
+    report = smoke_eligibility_report(
+        [
+            {**base, "name": "priced", "pricing_metadata": {"as_of": "2026-08-31"}},
+            {**base, "name": "undated"},
+        ],
+        {"max_requests": 1, "max_estimated_cost_usd": 1},
+    )
+
+    assert [entry["reason"] for entry in report["models"]] == [
+        "eligible",
+        "undated_pricing",
+    ]
+
+
+def test_entries_carry_the_entry_name():
+    report = smoke_eligibility_report(
+        [{"provider": "mock", "model": "m", "name": "route-a"}], {}
+    )
+
+    assert report["models"][0]["name"] == "route-a"

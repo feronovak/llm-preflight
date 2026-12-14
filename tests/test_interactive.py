@@ -984,3 +984,62 @@ def test_preview_shows_ignored_owner_price():
         ["all", "", "1", "1", "n"],
     )
     assert "owner cached_input_cost_per_million 0.9 ignored" in "\n".join(output)
+
+
+def test_chooser_labels_entries_sharing_a_model():
+    config = mock_config(
+        models=[
+            {"provider": "mock", "model": "same-id", "name": "route-a"},
+            {"provider": "mock", "model": "same-id", "name": "route-b"},
+            {"provider": "mock", "model": "solo", "name": "custom"},
+        ]
+    )
+
+    _result, output = select(config, ["all", "", "1", "4", "n"])
+
+    text = "\n".join(output)
+    assert "mock: same-id (route-a)" in text
+    assert "mock: same-id (route-b)" in text
+    assert "mock: solo" in text
+    assert "solo (custom)" not in text
+
+
+def test_approve_offer_leaves_out_entries_sharing_a_model(tmp_path):
+    def entry(model, name):
+        return {
+            "provider": "mock",
+            "model": model,
+            "name": name,
+            "summary": {"requests": 1, "failed": 0},
+            "samples": [{"valid_output": True}],
+        }
+
+    result = {
+        "decision": {"state": "pass"},
+        "models": [
+            entry("same-id", "route-a"),
+            entry("same-id", "route-b"),
+            entry("solo", "solo"),
+        ],
+    }
+    approved = tmp_path / "approved.json"
+    output = []
+
+    cli.interactive_promote_models(
+        result,
+        tmp_path / "result.json",
+        approved,
+        input_fn=lambda prompt: "",
+        output_fn=output.append,
+    )
+
+    assert output == [
+        (
+            "Not offered (entries share a provider and model): "
+            "mock:same-id (route-a), mock:same-id (route-b); "
+            f"add one to {approved} by hand"
+        ),
+        "Passing models available to add to permanent approved tests:",
+        "  1. mock:solo",
+    ]
+    assert not approved.exists()

@@ -2925,3 +2925,23 @@ def test_validate_config_names_a_list_valued_contract_field(tmp_path, extra, mes
 
     assert result["isError"] is True
     assert message in result["structuredContent"]["error"]
+
+
+@pytest.mark.parametrize("tool", ["validate_config", "dry_run_plan"])
+def test_validate_config_and_dry_run_plan_refuse_duplicate_entry(tmp_path, tool):
+    (tmp_path / "c.json").write_text(
+        json.dumps(
+            {
+                "prompt": "hi",
+                "models": [{"provider": "mock", "model": "x", "response": "ok"}] * 2,
+            }
+        )
+    )
+
+    result = _tool_call(tmp_path, tool, {"config": "c.json"})["result"]
+
+    assert result["isError"] is True
+    assert (
+        "models[0] and models[1] share provider 'mock', model 'x'"
+        in (result["structuredContent"]["error"])
+    )

@@ -526,18 +526,86 @@ def discover_models(source: dict[str, Any]) -> list[dict[str, Any]]:
     )["models"]
 
 
-def resolve_models(config: dict[str, Any]) -> list[dict[str, Any]]:
+def _provider_of(model: dict[str, Any]) -> str:
+    return str(model.get("provider", "openai_compatible"))
+
+
+def duplicate_model_entry_error(models: list[Any]) -> str | None:
+    """Name the first two entries sharing provider, model and name, if any.
+
+    An entry's name defaults to its model ID and is compared exactly. Entries
+    that are not objects (an unresolved alias) are skipped.
+    """
+    first: dict[tuple[str, str, str], int] = {}
+    for index, model in enumerate(models):
+        if not isinstance(model, dict) or "model" not in model:
+            continue
+        key = (
+            _provider_of(model),
+            str(model["model"]),
+            str(model.get("name", model["model"])),
+        )
+        if key in first:
+            return (
+                f"models[{first[key]}] and models[{index}] share provider "
+                f"{key[0]!r}, model {key[1]!r} and name {key[2]!r}; "
+                "give each a distinct name"
+            )
+        first[key] = index
+    return None
+
+
+def model_name_suffix(model: dict[str, Any], models: list[dict[str, Any]]) -> str:
+    """` (name)` when another entry of `models` shares this provider and model."""
+    identity = (_provider_of(model), model["model"])
+    shared = sum(
+        1 for other in models if (_provider_of(other), other["model"]) == identity
+    )
+    return f" ({model.get('name', model['model'])})" if shared > 1 else ""
+
+
+def model_label(model: dict[str, Any], models: list[dict[str, Any]]) -> str:
+    """`provider:model`, plus ` (name)` when another entry shares that model."""
+    return f"{_provider_of(model)}:{model['model']}{model_name_suffix(model, models)}"
+
+
+def resolve_models(
+    config: dict[str, Any], *, notes: list[dict[str, str]] | None = None
+) -> list[dict[str, Any]]:
+    """Resolve the planned entries; a skipped discovery row is appended to `notes`."""
     models = list(config.get("models", []))
-    for source in config.get("discovery", []):
-        models.extend(discover_models(source))
-    seen: set[tuple[str, str]] = set()
-    unique = []
+    duplicate = duplicate_model_entry_error(models)
+    if duplicate:
+        raise ValueError(duplicate)
+    kept: dict[tuple[str, str], dict[str, Any]] = {}
     for model in models:
-        identity = (model.get("provider", "openai_compatible"), model["model"])
-        if identity not in seen:
-            seen.add(identity)
-            unique.append(classify_catalog_model(model))
-    return resolve_pricing(_enrich_from_openrouter(unique))["models"]
+        kept.setdefault((_provider_of(model), model["model"]), model)
+    for source in config.get("discovery", []):
+        for row in discover_models(source):
+            identity = (_provider_of(row), row["model"])
+            if identity in kept:
+                if notes is not None:
+                    notes.append(_discovery_duplicate_note(identity, kept[identity]))
+                continue
+            kept[identity] = row
+            models.append(row)
+    return resolve_pricing(
+        _enrich_from_openrouter([classify_catalog_model(model) for model in models])
+    )["models"]
+
+
+def _discovery_duplicate_note(
+    identity: tuple[str, str], keeper: dict[str, Any]
+) -> dict[str, str]:
+    return {
+        "provider": identity[0],
+        "model": identity[1],
+        "code": "discovery_duplicate",
+        "message": (
+            "discovery returned a model that is already planned; skipped it and "
+            f"kept the entry named {keeper.get('name', keeper['model'])!r}"
+        ),
+    }
 
 
 def _enrich_from_openrouter(models: list[dict[str, Any]]) -> list[dict[str, Any]]:

@@ -27,7 +27,7 @@ def test_interactive_selection_accepts_providers_families_profiles_and_repetitio
         {"provider": "openrouter", "model": "qwen/qwen3.7-plus"},
         {"provider": "openrouter", "model": "deepseek/deepseek-v4-pro"},
     ]
-    monkeypatch.setattr("llm_preflight.cli.resolve_models", lambda config: models)
+    monkeypatch.setattr("llm_preflight.cli.resolve_models", lambda config, **_: models)
     answers = iter(["openai,openrouter/qwen", "1,4", "2", "", "y"])
 
     selected = interactive_selection(
@@ -316,7 +316,7 @@ def test_dry_run_writes_and_verifies_a_non_authorizing_approval_receipt(
 def test_interactive_selection_can_cancel(monkeypatch):
     monkeypatch.setattr(
         "llm_preflight.cli.resolve_models",
-        lambda config: [{"provider": "openai", "model": "gpt-5.5"}],
+        lambda config, **_: [{"provider": "openai", "model": "gpt-5.5"}],
     )
     answers = iter(["all", "", "", "", "n"])
 
@@ -331,7 +331,7 @@ def test_interactive_selection_can_cancel(monkeypatch):
 
 def test_interactive_all_selects_functional_tests_but_not_load(monkeypatch):
     models = [{"provider": "mock", "model": "local", "response": "ok"}]
-    monkeypatch.setattr("llm_preflight.cli.resolve_models", lambda config: models)
+    monkeypatch.setattr("llm_preflight.cli.resolve_models", lambda config, **_: models)
     answers = iter(["all", "all", "", "4", "n"])
     output = []
 
@@ -351,7 +351,7 @@ def test_interactive_all_selects_functional_tests_but_not_load(monkeypatch):
 
 def test_interactive_selection_recommends_agent_smoke(monkeypatch):
     models = [{"provider": "mock", "model": "local", "response": "ok"}]
-    monkeypatch.setattr("llm_preflight.cli.resolve_models", lambda config: models)
+    monkeypatch.setattr("llm_preflight.cli.resolve_models", lambda config, **_: models)
     answers = iter(["all", "agent-smoke", "", "", "n"])
     prompts = []
     output = []
@@ -370,7 +370,7 @@ def test_interactive_selection_recommends_agent_smoke(monkeypatch):
 def test_interactive_selection_clears_screen_at_start(monkeypatch):
     monkeypatch.setattr(
         "llm_preflight.cli.resolve_models",
-        lambda config: [{"provider": "openai", "model": "gpt-5.5"}],
+        lambda config, **_: [{"provider": "openai", "model": "gpt-5.5"}],
     )
     answers = iter(["all", "", "", "", "n"])
     cleared = []
@@ -388,7 +388,7 @@ def test_interactive_selection_clears_screen_at_start(monkeypatch):
 def test_interactive_selection_can_color_distinct_sections(monkeypatch):
     monkeypatch.setattr(
         "llm_preflight.cli.resolve_models",
-        lambda config: [{"provider": "openai", "model": "gpt-5.5"}],
+        lambda config, **_: [{"provider": "openai", "model": "gpt-5.5"}],
     )
     output = []
     answers = iter(["all", "", "", "", "n"])
@@ -410,7 +410,7 @@ def test_interactive_selection_can_color_distinct_sections(monkeypatch):
 def test_interactive_selection_separates_repetitions_section(monkeypatch):
     monkeypatch.setattr(
         "llm_preflight.cli.resolve_models",
-        lambda config: [{"provider": "openai", "model": "gpt-5.5"}],
+        lambda config, **_: [{"provider": "openai", "model": "gpt-5.5"}],
     )
     output = []
     answers = iter(["all", "", "", "", "n"])
@@ -428,7 +428,7 @@ def test_interactive_selection_separates_repetitions_section(monkeypatch):
 def test_interactive_selection_lists_and_selects_named_custom_prompt(monkeypatch):
     monkeypatch.setattr(
         "llm_preflight.cli.resolve_models",
-        lambda config: [{"provider": "openai", "model": "gpt-5.5"}],
+        lambda config, **_: [{"provider": "openai", "model": "gpt-5.5"}],
     )
     output = []
     answers = iter(["all", "csv-review", "", "", "y"])
@@ -457,7 +457,7 @@ def test_interactive_selection_numbers_custom_prompts_after_builtin_profiles(
 ):
     monkeypatch.setattr(
         "llm_preflight.cli.resolve_models",
-        lambda config: [{"provider": "openai", "model": "gpt-5.5"}],
+        lambda config, **_: [{"provider": "openai", "model": "gpt-5.5"}],
     )
     output = []
     answers = iter(["all", "1,11,12", "1", "", "y"])
@@ -1467,7 +1467,7 @@ def test_interactive_selection_shows_request_and_cost_estimate(monkeypatch):
             "output_cost_per_million": 2,
         }
     ]
-    monkeypatch.setattr("llm_preflight.cli.resolve_models", lambda config: models)
+    monkeypatch.setattr("llm_preflight.cli.resolve_models", lambda config, **_: models)
     output = []
     answers = iter(["all", "", "2", "", "n"])
 
@@ -1491,7 +1491,7 @@ def test_interactive_selection_shows_request_and_cost_estimate(monkeypatch):
 def test_interactive_selection_explains_functional_tests_request_breakdown(monkeypatch):
     monkeypatch.setattr(
         "llm_preflight.cli.resolve_models",
-        lambda config: [{"provider": "openai", "model": "gpt-5.5"}],
+        lambda config, **_: [{"provider": "openai", "model": "gpt-5.5"}],
     )
     output = []
     answers = iter(["all", "all", "1", "", "n"])
@@ -1514,7 +1514,7 @@ def test_interactive_selection_explains_functional_tests_request_breakdown(monke
 def test_interactive_selection_shows_colored_run_plan_and_status_meaning(monkeypatch):
     monkeypatch.setattr(
         "llm_preflight.cli.resolve_models",
-        lambda config: [{"provider": "openai", "model": "gpt-5.5"}],
+        lambda config, **_: [{"provider": "openai", "model": "gpt-5.5"}],
     )
     output = []
     answers = iter(["all", "1", "1", "", "n"])
@@ -1541,7 +1541,7 @@ def test_interactive_selection_shows_colored_run_plan_and_status_meaning(monkeyp
 def test_interactive_selection_visually_separates_each_stage(monkeypatch):
     monkeypatch.setattr(
         "llm_preflight.cli.resolve_models",
-        lambda config: [{"provider": "mock", "model": "local"}],
+        lambda config, **_: [{"provider": "mock", "model": "local"}],
     )
     output = []
     answers = iter(["all", "", "", "", "n"])
@@ -1565,7 +1565,7 @@ def test_interactive_selection_visually_separates_each_stage(monkeypatch):
 def test_interactive_selection_accepts_stop_mode(monkeypatch):
     monkeypatch.setattr(
         "llm_preflight.cli.resolve_models",
-        lambda config: [{"provider": "openai", "model": "gpt-5.5"}],
+        lambda config, **_: [{"provider": "openai", "model": "gpt-5.5"}],
     )
     answers = iter(["all", "1", "1", "2", "y"])
 
@@ -1582,7 +1582,7 @@ def test_interactive_selection_accepts_stop_mode(monkeypatch):
 def test_interactive_selection_defaults_to_failed_response_retention(monkeypatch):
     monkeypatch.setattr(
         "llm_preflight.cli.resolve_models",
-        lambda config: [{"provider": "openai", "model": "gpt-5.5"}],
+        lambda config, **_: [{"provider": "openai", "model": "gpt-5.5"}],
     )
     answers = iter(["all", "", "", "", "y"])
 
@@ -1720,7 +1720,7 @@ def test_main_catalog_prints_safe_json(monkeypatch, tmp_path, capsys):
     monkeypatch.setattr(
         cli,
         "resolve_models",
-        lambda value: [{"model": "fake", "headers": {"Authorization": "secret"}}],
+        lambda value, **_: [{"model": "fake", "headers": {"Authorization": "secret"}}],
     )
     monkeypatch.setattr(sys, "argv", ["llm-preflight", str(config), "--catalog"])
     cli.main()
@@ -1735,7 +1735,7 @@ def test_watch_new_initializes_then_reports_new_models(monkeypatch, tmp_path, ca
     monkeypatch.setattr(
         cli,
         "resolve_models",
-        lambda value: [{"provider": "openai", "model": "old"}],
+        lambda value, **_: [{"provider": "openai", "model": "old"}],
     )
     monkeypatch.setattr(
         sys,
@@ -1755,7 +1755,7 @@ def test_watch_new_initializes_then_reports_new_models(monkeypatch, tmp_path, ca
     monkeypatch.setattr(
         cli,
         "resolve_models",
-        lambda value: [
+        lambda value, **_: [
             {"provider": "openai", "model": "old"},
             {"provider": "openai", "model": "new"},
         ],
@@ -1786,7 +1786,9 @@ def test_first_watch_test_runs_discovered_models_and_bootstraps_snapshot(
     snapshot = tmp_path / "snapshot.json"
     captured = []
     monkeypatch.setattr(
-        cli, "resolve_models", lambda _value: [{"provider": "openai", "model": "new"}]
+        cli,
+        "resolve_models",
+        lambda _value, **_: [{"provider": "openai", "model": "new"}],
     )
     monkeypatch.setattr(
         cli,
@@ -1820,7 +1822,9 @@ def test_catalog_refresh_uses_the_catalog_command_family(monkeypatch, tmp_path, 
     config = tmp_path / "watch.json"
     config.write_text('{"prompt":"hello","models":[{"model":"old"}]}')
     monkeypatch.setattr(
-        cli, "resolve_models", lambda value: [{"provider": "openai", "model": "old"}]
+        cli,
+        "resolve_models",
+        lambda value, **_: [{"provider": "openai", "model": "old"}],
     )
     monkeypatch.setattr(
         sys, "argv", ["llm-preflight", "catalog", "refresh", str(config), "--json"]
@@ -2245,7 +2249,7 @@ def test_catalog_refresh_lists_all_missing_provider_keys_before_discovery(
     monkeypatch.setattr(
         cli,
         "resolve_models",
-        lambda config: (_ for _ in ()).throw(AssertionError("must not discover")),
+        lambda config, **_: (_ for _ in ()).throw(AssertionError("must not discover")),
     )
     monkeypatch.setattr(
         sys, "argv", ["llm-preflight", "catalog", "refresh", str(watch)]
@@ -2313,7 +2317,7 @@ def test_watch_new_writes_a_regular_candidate_benchmark_config(
     monkeypatch.setattr(
         cli,
         "resolve_models",
-        lambda value: [
+        lambda value, **_: [
             {"provider": "openai", "model": "old"},
             {
                 "provider": "openai",
@@ -2386,7 +2390,7 @@ def test_watch_new_writes_only_smoke_eligible_candidates(
     monkeypatch.setattr(
         cli,
         "resolve_models",
-        lambda _value: [
+        lambda _value, **_: [
             ready,
             {**ready, "model": "probe", "catalog_type": "text-candidate"},
         ],
@@ -2425,7 +2429,7 @@ def test_watch_new_candidate_config_does_not_persist_inherited_headers(
     monkeypatch.setattr(
         cli,
         "resolve_models",
-        lambda value: [
+        lambda value, **_: [
             {
                 "provider": "openai",
                 "model": "new",
@@ -2471,7 +2475,9 @@ def test_watch_new_failed_candidate_run_does_not_advance_snapshot(
         json.dumps({"models": [{"provider": "openai", "model": "old"}]})
     )
     monkeypatch.setattr(
-        cli, "resolve_models", lambda value: [{"provider": "openai", "model": "new"}]
+        cli,
+        "resolve_models",
+        lambda value, **_: [{"provider": "openai", "model": "new"}],
     )
     monkeypatch.setattr(
         cli,
@@ -2516,7 +2522,7 @@ def test_watch_new_can_write_all_currently_unapproved_models(
     monkeypatch.setattr(
         cli,
         "resolve_models",
-        lambda value: [
+        lambda value, **_: [
             {"provider": "openai", "model": "old"},
             {
                 "provider": "openai",
@@ -2593,7 +2599,7 @@ def test_interactive_watch_reviews_unapproved_models_on_first_snapshot(
     monkeypatch.setattr(
         cli,
         "resolve_models",
-        lambda value: [
+        lambda value, **_: [
             {"provider": "openai", "model": "old"},
             {"provider": "openai", "model": "new"},
         ],
@@ -2644,7 +2650,7 @@ def test_watch_new_interrupt_exits_cleanly(monkeypatch, tmp_path, capsys):
     monkeypatch.setattr(
         cli,
         "resolve_models",
-        lambda value: [{"provider": "openai", "model": "candidate"}],
+        lambda value, **_: [{"provider": "openai", "model": "candidate"}],
     )
     monkeypatch.setattr(
         cli,
@@ -5184,7 +5190,7 @@ def test_catalog_dry_run_json_masks_candidate_base_url(monkeypatch, tmp_path, ca
     monkeypatch.setattr(
         cli,
         "resolve_models",
-        lambda _value: [
+        lambda _value, **_: [
             {"provider": "openai_compatible", "model": "new", "base_url": _URL_PARTS}
         ],
     )
@@ -5227,7 +5233,7 @@ def test_catalog_write_config_keeps_its_base_url(
     monkeypatch.setattr(
         cli,
         "resolve_models",
-        lambda _value: [
+        lambda _value, **_: [
             {
                 "provider": "openai",
                 "model": "new",
@@ -5283,7 +5289,7 @@ def test_catalog_write_config_reloads_with_prompt_file(
     monkeypatch.setattr(
         cli,
         "resolve_models",
-        lambda _value: [
+        lambda _value, **_: [
             {
                 "provider": "openai",
                 "model": "new",
@@ -5787,7 +5793,7 @@ def test_catalog_watch_dry_run_breach_exits_nonzero(monkeypatch, tmp_path, capsy
     monkeypatch.setattr(
         cli,
         "resolve_models",
-        lambda _value: [{"provider": "mock", "model": "new", "response": "ok"}],
+        lambda _value, **_: [{"provider": "mock", "model": "new", "response": "ok"}],
     )
     code, out, err = _cap_cli(
         monkeypatch,
@@ -7118,7 +7124,7 @@ def _watch_refresh_setup(monkeypatch, tmp_path):
     monkeypatch.setattr(
         cli,
         "resolve_models",
-        lambda _value: [{"provider": "openai", "model": "new"}],
+        lambda _value, **_: [{"provider": "openai", "model": "new"}],
     )
     return watch, approved
 
@@ -7941,3 +7947,156 @@ def test_contract_check_reports_a_list_valued_field_as_a_config_error(
 
     assert exc_info.value.code == 2
     assert message in capsys.readouterr().err
+
+
+def _write_named_entries_config(tmp_path, models, **settings):
+    path = tmp_path / "benchmark.json"
+    path.write_text(
+        json.dumps({"prompt": "hi", "models": models, "warmups": 0, **settings})
+    )
+    return path
+
+
+SAME_MODEL_ROUTES = [
+    {"provider": "mock", "model": "same-id", "name": "route-a", "response": "ok"},
+    {"provider": "mock", "model": "same-id", "name": "route-b", "response": "ok"},
+]
+
+
+def _main_output(monkeypatch, capsys, *argv):
+    monkeypatch.setattr(sys, "argv", ["llm-preflight", *map(str, argv)])
+    try:
+        cli.main()
+    except SystemExit as exc:
+        # A mock-only run exits 3: it gives no live-provider evidence.
+        assert exc.code in (0, 3)
+    return capsys.readouterr().out
+
+
+def test_dry_run_and_run_agree_on_named_entries_sharing_a_model(
+    monkeypatch, tmp_path, capsys
+):
+    monkeypatch.chdir(tmp_path)
+    single = _write_named_entries_config(tmp_path, SAME_MODEL_ROUTES[:1])
+    assert "Models: mock:same-id\n" in _main_output(
+        monkeypatch, capsys, single, "--dry-run"
+    )
+
+    config = _write_named_entries_config(tmp_path, SAME_MODEL_ROUTES, repetitions=1)
+    plan_text = _main_output(monkeypatch, capsys, config, "--dry-run")
+    plan = json.loads(_main_output(monkeypatch, capsys, config, "--dry-run", "--json"))
+    _main_output(monkeypatch, capsys, config, "--json")
+    (result_path,) = (tmp_path / "results").glob("*.json")
+    result = json.loads(result_path.read_text())
+
+    assert "Models: mock:same-id (route-a), mock:same-id (route-b)" in plan_text
+    assert plan["requests"] == 2
+    assert [model["name"] for model in plan["models"]] == ["route-a", "route-b"]
+    assert [model["name"] for model in result["models"]] == ["route-a", "route-b"]
+    assert all(model["summary"]["requests"] > 0 for model in result["models"])
+
+
+@pytest.mark.parametrize(
+    "models",
+    [
+        [
+            {"provider": "mock", "model": "x", "base_url": "https://a.test"},
+            {"provider": "mock", "model": "x", "base_url": "https://b.test"},
+        ],
+        [{"provider": "mock", "model": "x"}, {"provider": "mock", "model": "x"}],
+        [
+            {"provider": "mock", "model": "x"},
+            {"provider": "mock", "model": "x", "name": "x"},
+        ],
+    ],
+)
+@pytest.mark.parametrize("mode", [["--dry-run"], ["--doctor"], []])
+def test_entries_sharing_provider_model_and_name_are_refused(
+    monkeypatch, tmp_path, capsys, models, mode
+):
+    config = _write_named_entries_config(tmp_path, models)
+    monkeypatch.chdir(tmp_path)
+    built = []
+    monkeypatch.setattr(
+        "llm_preflight.runner.create_client",
+        lambda model, _timeout: built.append(model),
+    )
+    monkeypatch.setattr(sys, "argv", ["llm-preflight", str(config), *mode])
+
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main()
+
+    assert exit_info.value.code == 2
+    err = capsys.readouterr().err
+    assert err.count("error:") == 1
+    assert "models[0] and models[1] share provider 'mock', model 'x'" in err
+    assert built == []
+    assert not (tmp_path / "results").exists()
+
+
+def test_an_alias_listed_twice_is_refused(monkeypatch, tmp_path, capsys):
+    path = tmp_path / "benchmark.json"
+    path.write_text(
+        json.dumps(
+            {
+                "prompt": "hi",
+                "aliases": {"fast": {"provider": "mock", "model": "x"}},
+                "models": ["fast", "fast"],
+            }
+        )
+    )
+    monkeypatch.setattr(sys, "argv", ["llm-preflight", str(path), "--dry-run"])
+
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main()
+
+    assert exit_info.value.code == 2
+    assert "models[0] and models[1] share" in capsys.readouterr().err
+
+
+def test_an_environment_overlay_that_brings_in_a_duplicate_is_refused(
+    monkeypatch, tmp_path, capsys
+):
+    config = _write_named_entries_config(
+        tmp_path,
+        [{"provider": "mock", "model": "x"}],
+        environments={"ci": {"models": [{"provider": "mock", "model": "x"}] * 2}},
+    )
+    monkeypatch.setattr(
+        sys, "argv", ["llm-preflight", str(config), "--env", "ci", "--dry-run"]
+    )
+
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main()
+
+    assert exit_info.value.code == 2
+    assert "share provider" in capsys.readouterr().err
+
+
+def test_discovery_row_repeating_config_row_is_skipped_with_warning(
+    monkeypatch, tmp_path, capsys
+):
+    monkeypatch.setattr(
+        "llm_preflight.catalog.discover_models",
+        lambda source: [{"provider": "mock", "model": "same-id", "response": "ok"}],
+    )
+    config = _write_named_entries_config(
+        tmp_path,
+        SAME_MODEL_ROUTES[:1],
+        discovery=[{"provider": "mock", "limit": 1}],
+        repetitions=1,
+    )
+    monkeypatch.chdir(tmp_path)
+
+    plan = json.loads(_main_output(monkeypatch, capsys, config, "--dry-run", "--json"))
+    text = _main_output(monkeypatch, capsys, config, "--dry-run")
+    _main_output(monkeypatch, capsys, config, "--json")
+    (result_path,) = (tmp_path / "results").glob("*.json")
+    result = json.loads(result_path.read_text())
+
+    assert [model["name"] for model in plan["models"]] == ["route-a"]
+    for warnings in (plan["configuration_warnings"], result["configuration_warnings"]):
+        assert [w["code"] for w in warnings] == ["discovery_duplicate"]
+        assert "route-a" in warnings[0]["message"]
+    assert "Configuration warnings:" in text
+    assert "mock/same-id: discovery returned a model that is already planned" in text

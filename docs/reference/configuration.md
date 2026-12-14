@@ -143,6 +143,12 @@ exit 2, the MCP tools `validate_config` and `dry_run_plan` return an error, and
 `--doctor` reports a failed check (exit 1). A route with no
 credential may still use `http`.
 
+A `discovery` row for a provider and model that `models` or an earlier source
+already plans is skipped, whatever its `name`, and the plan and the result carry
+a `discovery_duplicate` configuration warning naming the entry that keeps the
+model. Only `models` entries can share a provider and model; see
+[configuration schema](configuration-schema.md).
+
 ## Image-to-text input fixtures
 
 Use `request.input_images` to preflight an existing text or JSON response

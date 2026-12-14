@@ -1004,11 +1004,22 @@ def replay_config(
         "pricing_tiers",
         "pricing_metadata",
     )
-    pricing_ledger = {
-        (entry.get("provider", "openai_compatible"), entry.get("model")): entry
-        for entry in result.get("pricing_ledger", [])
-        if isinstance(entry, dict) and entry.get("model")
-    }
+    pricing_ledger: dict[tuple[str, Any], list[dict[str, Any]]] = {}
+    for entry in result.get("pricing_ledger", []):
+        if isinstance(entry, dict) and entry.get("model"):
+            key = (entry.get("provider", "openai_compatible"), entry["model"])
+            pricing_ledger.setdefault(key, []).append(entry)
+    # The ledger keeps model order, so the n-th result model sharing a provider
+    # and model takes the n-th ledger row.
+    used: dict[tuple[str, Any], int] = {}
+
+    def ledger_row(model: dict[str, Any]) -> dict[str, Any]:
+        key = (model.get("provider", "openai_compatible"), model["model"])
+        position = used.get(key, 0)
+        used[key] = position + 1
+        rows = pricing_ledger.get(key, [])
+        return rows[position] if position < len(rows) else {}
+
     config["models"] = [
         {
             **{key: model[key] for key in replay_model_keys if key in model},
@@ -1021,11 +1032,7 @@ def replay_config(
             **_source_model_extras(model, result["source_config"]),
         }
         for model in result["models"]
-        for pricing in [
-            pricing_ledger.get(
-                (model.get("provider", "openai_compatible"), model["model"]), {}
-            )
-        ]
+        for pricing in [ledger_row(model)]
     ]
     for model in config["models"]:
         model.update(
@@ -1036,9 +1043,9 @@ def replay_config(
     _replay_overlays(config, source)
     config["discovery"] = []
     settings = result.get("settings", {})
-    for key in ("repetitions", "warmups", "concurrency", "suite_repetitions"):
-        if key in settings:
-            config[key] = settings[key]
+    for setting in ("repetitions", "warmups", "concurrency", "suite_repetitions"):
+        if setting in settings:
+            config[setting] = settings[setting]
     if settings.get("request"):
         config["request"] = settings["request"]
     if not trust_routes:

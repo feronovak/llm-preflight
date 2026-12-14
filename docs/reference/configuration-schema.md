@@ -84,6 +84,17 @@ maintain it automatically, so most users should not set it manually. Mock
 models also accept `response`, `latency_seconds`, and `ttft_seconds` for
 deterministic local fixtures.
 
+Several `models` entries may share a provider and model, for example one model
+through the public API and through a gateway `base_url`. Each is planned,
+priced and run as its own row, and the result, `--diff` and `--replay` tell
+them apart by `name` (default: the model ID), so give each a distinct `name`. Two
+entries with the same provider, model and `name` are refused with one `error:`
+line naming both (exit 2) before any request; `gate` reports `config_error`.
+The `Models:` line, the report rows and the interactive model list add
+` (name)` only to entries that share a provider and model. A `discovery` row
+for a model that is already planned is skipped and adds a
+`discovery_duplicate` configuration warning.
+
 Supported provider names are `openai`, `anthropic`, `gemini`, `xai`,
 `openrouter`, `deepseek`, `qwen`, `zai`, `moonshot`, `minimax`, `mistral`, `meta`, `cohere`,
 `foundry`, `bedrock`, `typesafe`, `openai_compatible`, and `mock`.

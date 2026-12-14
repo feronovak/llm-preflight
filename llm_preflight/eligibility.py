@@ -73,14 +73,24 @@ def smoke_eligibility_report(
     coverage = pricing_coverage_report(
         models, today=today, require_current_pricing=True
     )
-    pricing = {
-        (entry["provider"], entry["model"]): entry["status"]
-        for entry in coverage["models"]
-    }
+    # Coverage rows sort stably by provider and model, so entries that share a
+    # model keep the order of `models`: the n-th entry takes the n-th status.
+    statuses: dict[tuple[str, str], list[str]] = {}
+    for entry in coverage["models"]:
+        statuses.setdefault((entry["provider"], entry["model"]), []).append(
+            entry["status"]
+        )
+    taken: dict[tuple[str, str], int] = {}
     entries = []
     for model in models:
         provider = model.get("provider", "openai_compatible")
         model_id = model["model"]
+        position = taken.get((provider, model_id), 0)
+        taken[(provider, model_id)] = position + 1
+        shared_statuses = statuses.get((provider, model_id), [])
+        status = (
+            shared_statuses[position] if position < len(shared_statuses) else "unknown"
+        )
         catalog_type = model.get("catalog_type", "unknown")
         adapter = (model.get("capabilities") or {}).get("adapter")
         if catalog_type == "text-candidate":
@@ -91,8 +101,7 @@ def smoke_eligibility_report(
             reason = "incompatible_catalog_type"
         elif not adapter:
             reason = "adapter_evidence_required"
-        elif pricing.get((provider, model_id)) != "priced":
-            status = pricing.get((provider, model_id), "unknown")
+        elif status != "priced":
             reason = f"{status}_pricing"
         elif (
             config.get("max_requests") is None

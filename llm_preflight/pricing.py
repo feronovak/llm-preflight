@@ -1141,6 +1141,15 @@ def _finite_number(value: Any) -> bool:
     )
 
 
+def _entry_key(model: dict[str, Any]) -> tuple[str, str, str]:
+    """The identity of one planned entry: provider, model and name."""
+    return (
+        model.get("provider", "openai_compatible"),
+        model["model"],
+        model.get("name", model["model"]),
+    )
+
+
 def owner_price_warnings(
     config_models: list[dict[str, Any]], resolved_models: list[dict[str, Any]]
 ) -> list[dict[str, Any]]:
@@ -1152,13 +1161,11 @@ def owner_price_warnings(
     An owner cache write rate is the exception: it applies where the
     bundled row has no write rate, so it is not warned about.
     """
-    resolved = {
-        (m.get("provider", "openai_compatible"), m["model"]): m for m in resolved_models
-    }
+    resolved = {_entry_key(m): m for m in resolved_models}
     warnings: list[dict[str, Any]] = []
-    seen: set[tuple[str, str]] = set()
+    seen: set[tuple[str, str, str]] = set()
     for model in config_models:
-        key = (model.get("provider", "openai_compatible"), model["model"])
+        key = _entry_key(model)
         if key in seen:
             continue
         seen.add(key)
@@ -1180,6 +1187,7 @@ def owner_price_warnings(
             warnings.append(
                 {
                     "model": key[1],
+                    "name": key[2],
                     "provider": key[0],
                     "severity": "warning",
                     "code": "owner_price_ignored",

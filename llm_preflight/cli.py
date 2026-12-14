@@ -41,7 +41,12 @@ from .attestation import (
     verify_record,
 )
 from .capability_ledger import apply_probe_evidence, load_ledger
-from .catalog import classify_catalog_model, discover_models, resolve_models
+from .catalog import (
+    classify_catalog_model,
+    discover_models,
+    model_label,
+    resolve_models,
+)
 from .catalog_probe import probe_model
 from .catalog_watch import (
     build_candidate_config,
@@ -830,7 +835,8 @@ def dry_run_plan(
     profile_selector = profile_selector or (
         profile_selector_text(configured_profiles) if configured_profiles else None
     )
-    models = resolve_models(config)
+    discovery_notes: list[dict[str, str]] = []
+    models = resolve_models(config, notes=discovery_notes)
     for model in models:
         route = {
             **PROVIDER_DEFAULTS.get(model.get("provider", "openai_compatible"), {}),
@@ -888,7 +894,10 @@ def dry_run_plan(
         ),
         "smoke_eligibility": smoke_eligibility_report(models, config, today),
         "retirements": retirements,
-        "configuration_warnings": preset_warnings(config, models),
+        "configuration_warnings": [
+            *preset_warnings(config, models),
+            *discovery_notes,
+        ],
         "presets": config.get("presets", []),
         "request": without_credentials(
             config.get("request", {"temperature": 0, "max_output_tokens": 256})
@@ -942,8 +951,7 @@ def _raise_limit_breach(plan: dict[str, Any]) -> None:
 def _format_dry_run_plan(plan: dict[str, Any]) -> str:
     if len(plan["models"]) <= 10:
         models = ", ".join(
-            f"{model.get('provider', 'openai_compatible')}:{model['model']}"
-            for model in plan["models"]
+            model_label(model, plan["models"]) for model in plan["models"]
         )
     else:
         providers = Counter(

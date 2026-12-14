@@ -19,7 +19,7 @@ steps:
       package-version: "2.30.0"
 ```
 
-The Action installs the exact `package-version` input. The current repository
+The Action installs the exact `package-version` input. If PyPI does not yet serve that version, the install step retries for about 10 minutes (30 attempts, 20 s apart), then fails with `PyPI does not yet serve llm-preflight==<version>` (exit 1). The current repository
 source defaults to `2.30.0`; each release tag defaults to the package version of the release before it. The `v2.22.1` release tag retains the `2.22.0`
 default, so the example sets the input explicitly. The default execution path
 makes no provider generation request. For a non-mock config, the `--doctor`

@@ -108,7 +108,10 @@ release defaults), because that would make the next range fail the check.
 
 Any other change does not qualify, including a new feature, a `Breaking:`
 change of behaviour, anything under `.github/` or `scripts/`, and a dependency
-change. Such a release keeps the maintainer's `tag`.
+change. The classifier reads the new version's section of `CHANGELOG.md` and
+rejects a `Breaking:` entry anywhere in it, even for a pure data change such as
+a price correction; an entry in an older section does not matter. Such a
+release keeps the maintainer's `tag`.
 
 ### How the check works
 

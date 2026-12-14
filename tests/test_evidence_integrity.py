@@ -68,7 +68,9 @@ def test_bounded_routing_contract_through_cli_and_mcp(
     else:
         config.update(contract)
     event = {
-        "choices": [{"delta": {"content": json.dumps(output)}}],
+        "choices": [
+            {"delta": {"content": json.dumps(output)}, "finish_reason": "stop"}
+        ],
         "usage": {"prompt_tokens": 100, "completion_tokens": 20},
     }
     body = ("data: " + json.dumps(event) + "\n\ndata: [DONE]\n").encode()
@@ -163,7 +165,9 @@ def test_enum_boolean_identity_through_cli_and_mcp(
     else:
         config.update(contract)
     event = {
-        "choices": [{"delta": {"content": json.dumps(output)}}],
+        "choices": [
+            {"delta": {"content": json.dumps(output)}, "finish_reason": "stop"}
+        ],
         "usage": {"prompt_tokens": 100, "completion_tokens": 20},
     }
     body = ("data: " + json.dumps(event) + "\n\ndata: [DONE]\n").encode()
@@ -221,7 +225,7 @@ def test_protocol_cache_tier_cost_and_retry_completeness(monkeypatch, retry):
     from llm_preflight.runner import console_report, report
 
     calls = []
-    body = b'data: {"choices":[{"delta":{"content":"billing"}}],"usage":{"prompt_tokens":201,"completion_tokens":10,"prompt_tokens_details":{"cached_tokens":80}}}\n\ndata: [DONE]\n'
+    body = b'data: {"choices":[{"delta":{"content":"billing"},"finish_reason":"stop"}],"usage":{"prompt_tokens":201,"completion_tokens":10,"prompt_tokens_details":{"cached_tokens":80}}}\n\ndata: [DONE]\n'
 
     def response(request, timeout):
         calls.append(request)
@@ -367,7 +371,9 @@ def test_usage_evidence_survives_protocol_and_automation(
     else:
         ending = []
         if adapter == "chat":
-            event = {"choices": [{"delta": {"content": "billing"}}]}
+            event = {
+                "choices": [{"delta": {"content": "billing"}, "finish_reason": "stop"}]
+            }
             if reported:
                 event["usage"] = {"prompt_tokens": 100, "completion_tokens": 20}
         elif adapter == "anthropic":
@@ -469,7 +475,7 @@ def test_usage_evidence_survives_protocol_and_automation(
 
 def test_empty_streamed_response_fails_no_markdown_run(monkeypatch, tmp_path, capsys):
     event = {
-        "choices": [{"delta": {"content": ""}}],
+        "choices": [{"delta": {"content": ""}, "finish_reason": "stop"}],
         "usage": {"prompt_tokens": 100, "completion_tokens": 0},
     }
     body = ("data: " + json.dumps(event) + "\n\ndata: [DONE]\n").encode()

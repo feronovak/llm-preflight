@@ -208,7 +208,7 @@ def test_gpt_6_1_protocol_preserves_cache_reads_and_writes(
 
         def __iter__(self):
             event = {
-                "choices": [{"delta": {"content": "billing"}}],
+                "choices": [{"delta": {"content": "billing"}, "finish_reason": "stop"}],
                 "usage": {
                     "prompt_tokens": 1000,
                     "prompt_tokens_details": {
@@ -291,7 +291,11 @@ def test_glm_5_3_native_stream_preserves_usage_and_ignores_reasoning_text(monkey
         def __iter__(self):
             events = [
                 {"choices": [{"delta": {"reasoning_content": "private reasoning"}}]},
-                {"choices": [{"delta": {"content": "billing"}}]},
+                {
+                    "choices": [
+                        {"delta": {"content": "billing"}, "finish_reason": "stop"}
+                    ]
+                },
                 {
                     "choices": [],
                     "usage": {
@@ -1349,7 +1353,7 @@ def test_compatible_client_streams_text_and_usage(monkeypatch):
         def __iter__(self):
             return iter(
                 [
-                    b'data: {"choices":[{"delta":{"content":"hi"}}]}\n',
+                    b'data: {"choices":[{"delta":{"content":"hi"},"finish_reason":"stop"}]}\n',
                     b'data: {"choices":[],"usage":{"prompt_tokens":3,"completion_tokens":1}}\n',
                     b"data: [DONE]\n",
                 ]
@@ -1381,7 +1385,7 @@ def test_single_chunk_response_reports_no_throughput(monkeypatch):
             return iter(
                 [
                     (
-                        b'data: {"choices":[{"delta":{"content":"whole body at once"}}],'
+                        b'data: {"choices":[{"delta":{"content":"whole body at once"},"finish_reason":"stop"}],'
                         b'"usage":{"prompt_tokens":3,"completion_tokens":140}}\n'
                     ),
                     b"data: [DONE]\n",
@@ -1413,7 +1417,7 @@ def test_incremental_stream_reports_throughput(monkeypatch):
                 [
                     b'data: {"choices":[{"delta":{"content":"first"}}]}\n',
                     (
-                        b'data: {"choices":[{"delta":{"content":" second"}}],'
+                        b'data: {"choices":[{"delta":{"content":" second"},"finish_reason":"stop"}],'
                         b'"usage":{"prompt_tokens":3,"completion_tokens":2}}\n'
                     ),
                     b"data: [DONE]\n",
@@ -1447,7 +1451,7 @@ def test_burst_stream_below_generation_window_reports_no_throughput(monkeypatch)
                 [
                     b'data: {"choices":[{"delta":{"content":"first"}}]}\n',
                     (
-                        b'data: {"choices":[{"delta":{"content":" second"}}],'
+                        b'data: {"choices":[{"delta":{"content":" second"},"finish_reason":"stop"}],'
                         b'"usage":{"prompt_tokens":3,"completion_tokens":140}}\n'
                     ),
                     b"data: [DONE]\n",
@@ -1502,7 +1506,7 @@ def test_client_retries_retryable_http_error_and_records_attempts(monkeypatch):
         def __iter__(self):
             return iter(
                 [
-                    b'data: {"choices":[{"delta":{"content":"ok"}}]}\n',
+                    b'data: {"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}\n',
                     b'data: {"choices":[],"usage":{"prompt_tokens":2,"completion_tokens":1}}\n',
                     b"data: [DONE]\n",
                 ]
@@ -1556,7 +1560,7 @@ def test_client_retries_rate_limit_once_by_default(monkeypatch):
         def __iter__(self):
             return iter(
                 [
-                    b'data: {"choices":[{"delta":{"content":"ok"}}]}\n',
+                    b'data: {"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}\n',
                     b"data: [DONE]\n",
                 ]
             )
@@ -1759,7 +1763,7 @@ def test_success_latency_excludes_previous_retry_and_backoff(monkeypatch):
         def __iter__(self):
             return iter(
                 [
-                    b'data: {"choices":[{"delta":{"content":"ok"}}]}\n',
+                    b'data: {"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}\n',
                     b"data: [DONE]\n",
                 ]
             )
@@ -2114,12 +2118,14 @@ class _StreamResponse:
         )
 
 
-def _chat_chunk(model, text=None, usage=None):
+def _chat_chunk(model, text=None, usage=None, finish=None):
     chunk = {
         "id": "chatcmpl-fixture",
         "object": "chat.completion.chunk",
         "created": 1_791_000_000,
-        "choices": [{"index": 0, "delta": {"content": text}}] if text else [],
+        "choices": [{"index": 0, "delta": {"content": text}, "finish_reason": finish}]
+        if text
+        else [],
     }
     if model is not None:
         chunk["model"] = model
@@ -2131,7 +2137,7 @@ def _chat_chunk(model, text=None, usage=None):
 def _chat_stream(model):
     return [
         _chat_chunk(model, "bill"),
-        _chat_chunk(model, "ing"),
+        _chat_chunk(model, "ing", finish="stop"),
         _chat_chunk(model, usage={"prompt_tokens": 9, "completion_tokens": 2}),
     ]
 
@@ -2293,7 +2299,7 @@ def test_stream_records_every_distinct_reported_model_and_never_guesses(
 ):
     events = [
         _chat_chunk(models[0], "bill"),
-        _chat_chunk(models[1], "ing"),
+        _chat_chunk(models[1], "ing", finish="stop"),
         _chat_chunk(models[2], usage={"prompt_tokens": 9, "completion_tokens": 2}),
     ]
     monkeypatch.setenv("OPENAI_API_KEY", "test")
@@ -2629,10 +2635,99 @@ def test_chat_completions_finish_reason_other_than_stop_fails(
     assert sample["error"] == f"{_STOPPED} (finish_reason {reason})"
 
 
-def test_chat_completions_without_finish_reason_is_unchanged(monkeypatch):
-    sample = _run_stream(monkeypatch, _GENERIC, [_chat_delta({"content": "ok"})])
+_FINAL_USAGE = {"prompt_tokens": 9, "completion_tokens": 2}
+_CUT_CHAT_STREAMS = {
+    "final-usage": [
+        _chat_delta({"content": "bill"}),
+        {"choices": [], "usage": _FINAL_USAGE},
+    ],
+    "every-chunk-usage": [
+        {**_chat_delta({"content": "bill"}), "usage": _FINAL_USAGE},
+        {**_chat_delta({"content": "ing"}), "usage": _FINAL_USAGE},
+    ],
+    "empty-finish-reason": [_chat_delta({"content": "bill"}, "")],
+}
+
+
+def _set_chat_keys(monkeypatch):
+    for name in (
+        "OPENAI_API_KEY",
+        "OPENROUTER_API_KEY",
+        "XAI_API_KEY",
+        "DEEPSEEK_API_KEY",
+        "DASHSCOPE_API_KEY",
+        "ZAI_API_KEY",
+    ):
+        monkeypatch.setenv(name, "test")
+
+
+@pytest.mark.parametrize("shape", sorted(_CUT_CHAT_STREAMS))
+@pytest.mark.parametrize("route", sorted(_CHAT_ROUTES))
+def test_chat_cut_stream_without_finish_reason_fails(monkeypatch, route, shape):
+    _set_chat_keys(monkeypatch)
+    sample = _run_stream(monkeypatch, _CHAT_ROUTES[route], _CUT_CHAT_STREAMS[shape])
+    assert sample["ok"] is False
+    assert sample["error"] == INCOMPLETE_STREAM_ERROR
+    assert sample["response"] == ""
+    assert sample["input_tokens"] is None
+    assert sample["output_tokens"] is None
+
+
+@pytest.mark.parametrize("model_id", ["glm-5.3", "glm-5.4", "glm-5.3-flash"])
+@pytest.mark.parametrize("shape", ["final-usage", "every-chunk-usage"])
+def test_zai_cut_stream_fails_on_every_model(monkeypatch, model_id, shape):
+    _set_chat_keys(monkeypatch)
+    model = {"provider": "zai", "model": model_id}
+    sample = _run_stream(monkeypatch, model, _CUT_CHAT_STREAMS[shape])
+    assert sample["ok"] is False
+    assert sample["error"] == INCOMPLETE_STREAM_ERROR
+    assert sample["output_tokens"] is None
+
+
+@pytest.mark.parametrize("route", ["openai_compatible", "zai"])
+def test_cut_chat_stream_fails_the_run_with_unknown_cost(monkeypatch, route):
+    from llm_preflight.runner import run_benchmark
+
+    _set_chat_keys(monkeypatch)
+    monkeypatch.setenv("CUSTOM_KEY", "test")
+    model = (
+        _GENERIC
+        if route == "openai_compatible"
+        else {
+            "provider": "zai",
+            "model": "glm-5.3",
+        }
+    )
+    events = _CUT_CHAT_STREAMS["every-chunk-usage"]
+    monkeypatch.setattr(
+        "urllib.request.urlopen", lambda request, timeout: _StreamResponse(events)
+    )
+    result = run_benchmark(
+        {
+            "prompt": "hello",
+            "validation": {"max_chars": 500},
+            "models": [
+                {**model, "input_cost_per_million": 1, "output_cost_per_million": 2}
+            ],
+            "repetitions": 1,
+            "warmups": 0,
+        }
+    )
+    assert result["decision"]["state"] == "fail"
+    assert "api_failure" in json.dumps(result["decision"])
+    assert result["models"][0]["summary"]["estimated_cost_usd"] is None
+
+
+@pytest.mark.parametrize("model", [_GENERIC, {"provider": "zai", "model": "glm-5.3"}])
+def test_chat_finish_reason_before_the_usage_chunk_completes(monkeypatch, model):
+    _set_chat_keys(monkeypatch)
+    events = [
+        _chat_delta({"content": "bill"}, "stop"),
+        {"choices": [], "usage": _FINAL_USAGE},
+    ]
+    sample = _run_stream(monkeypatch, model, events)
     assert sample["ok"] is True
-    assert sample["response"] == "ok"
+    assert sample["output_tokens"] == 2
 
 
 @pytest.mark.parametrize("empty_on", ["every-chunk", "in-progress-chunks"])
@@ -2640,8 +2735,11 @@ def test_chat_completions_empty_finish_reason_is_no_value(monkeypatch, empty_on)
     last = "" if empty_on == "every-chunk" else "stop"
     events = [_chat_delta({"content": "o"}, ""), _chat_delta({"content": "k"}, last)]
     sample = _run_stream(monkeypatch, _GENERIC, events)
-    assert sample["ok"] is True
-    assert sample["response"] == "ok"
+    assert sample["ok"] is (empty_on == "in-progress-chunks")
+    if sample["ok"]:
+        assert sample["response"] == "ok"
+    else:
+        assert sample["error"] == INCOMPLETE_STREAM_ERROR
 
 
 @pytest.mark.parametrize(

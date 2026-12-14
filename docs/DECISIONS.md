@@ -127,8 +127,11 @@ the previous release does not block a build on its own: it is recorded under
 `Known issues` with a card for the next version, and a gate that fails only
 because of it does not make the verdict blocked.
 
-**Why:** The rubric had no rule for defects a build inherits, so a rating read
-from the rubric alone disagreed with how the squad treats them.
+**Why:** The rubric had no rule for defects a build inherits: a gate-2 defect
+already shipped in the previous release made every later build `blocked` until
+it was fixed, although gate 5 already treats a fix in a later release as the
+documented path ("A version whose gate-2 defect a later release fixed is marked
+in that later changelog").
 
 **Consequence:** Earlier reports keep `build-rating-4` and their verdicts. A
 defect the build introduces still fails its gate.

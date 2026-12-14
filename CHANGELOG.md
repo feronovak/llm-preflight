@@ -6,7 +6,7 @@ All notable changes to this project are documented here.
 
 ### Fixed
 
-- On Windows, a benchmark run, a `--no-save` run, catalog watch probes and a canary approval ledger write now stop with a one-line error (exit 2) saying file locking needs Linux or macOS, instead of a Python traceback before the first request. Supported platforms are Linux and macOS (use WSL on Windows); the package no longer declares `OS Independent`. See [CLI reference](docs/reference/cli.md).
+- On Windows, a benchmark run, a `--no-save` run and catalog watch probes now stop with a one-line error (exit 2) saying file locking needs Linux or macOS, instead of a Python traceback before the first request. A `canary run` with an approval ledger reports `inconclusive` with that ledger reason (exit 3 under `--ci`) and sends no request. Supported platforms are Linux and macOS (use WSL on Windows); the package no longer declares `OS Independent`. See [CLI reference](docs/reference/cli.md).
 
 - The release classifier now rejects a release whose new version section of `CHANGELOG.md` contains a breaking-change entry, so a data-only release with one (for example a price correction) keeps the maintainer's `tag` instead of publishing automatically. See [releases](docs/development/releases.md).
 

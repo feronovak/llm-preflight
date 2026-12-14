@@ -7212,6 +7212,29 @@ def test_negative_run_count_exits_2_before_any_request(
     )
 
 
+@pytest.mark.parametrize("mode", [["--dry-run"], ["--doctor"], []])
+@pytest.mark.parametrize("value", [0, -1, "abc"])
+def test_concurrency_below_one_exits_2_before_any_request(
+    monkeypatch, tmp_path, capsys, mode, value
+):
+    config = _write_mock_config(tmp_path, warmups=2, concurrency=value)
+    monkeypatch.chdir(tmp_path)
+    built = []
+    monkeypatch.setattr(
+        "llm_preflight.runner.create_client",
+        lambda model, _timeout: built.append(model),
+    )
+    monkeypatch.setattr(sys, "argv", ["llm-preflight", str(config), *mode])
+
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main()
+
+    assert exit_info.value.code == 2
+    assert "'concurrency' must be an integer of at least 1" in capsys.readouterr().err
+    assert built == []
+    assert not (tmp_path / "results").exists()
+
+
 def test_environment_overlay_with_a_negative_warmups_exits_2(
     monkeypatch, tmp_path, capsys
 ):

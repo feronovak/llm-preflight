@@ -19,7 +19,7 @@ one top-level `prompt` or one or more named `prompts`.
 | `repetitions` | `5` | Measured runs per model for a single top-level prompt. Non-negative integer; a negative value is a config error (exit 2; `gate` exits 3 with `config_error`). |
 | `suite_repetitions` | `1` | Repetitions of each case in selected test profiles. Non-negative integer; a negative value is a config error (exit 2; `gate` exits 3 with `config_error`). |
 | `warmups` | `1` | Per-model warmup calls; per profile when tests are selected. Non-negative integer; a negative value is a config error (exit 2; `gate` exits 3 with `config_error`). |
-| `concurrency` | `1` | Parallel calls for a top-level prompt. |
+| `concurrency` | `1` | Parallel calls for a top-level prompt. An integer of at least 1; 0 or less is a config error (exit 2) before any request. |
 | `timeout_seconds` | `120` | Provider connect/read timeout, not a total streaming deadline. |
 | `request` | see below | Shared request options. |
 | `validation` | non-empty | Top-level response checks. |

@@ -404,6 +404,20 @@ def run_counts(config: dict[str, Any]) -> tuple[int, int, int]:
     return counts[0], counts[1], counts[2]
 
 
+def run_concurrency(config: dict[str, Any]) -> int:
+    """`concurrency` with its default; below 1, or a value `int()` cannot read,
+    is refused because a thread pool needs at least one worker."""
+    raw = config.get("concurrency", 1)
+    error = f"'concurrency' must be an integer of at least 1, got {json.dumps(raw)}"
+    try:
+        value = int(raw)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ValueError(error) from exc
+    if value < 1:
+        raise ValueError(error)
+    return value
+
+
 def run_repetitions(config: dict[str, Any], profiles: list[dict[str, Any]]) -> int:
     """How many times a run sends each prompt: `suite_repetitions` for test
     profiles, `repetitions` for the top-level prompt."""
@@ -471,6 +485,7 @@ def validate_config_validations(config: dict[str, Any]) -> None:
     """Reject unsupported validation keys and negative run counts before
     planning or spending requests."""
     run_counts(config)
+    run_concurrency(config)
     _prepare_config_image_inputs(config)
 
     def validate_rules(validation: Any, location: str) -> None:
@@ -950,7 +965,7 @@ def run_benchmark(
             "validation fixtures failed; run --contract-check to inspect the contract"
         )
     warmups, repetitions, suite_repetitions = run_counts(config)
-    concurrency = int(config.get("concurrency", 1))
+    concurrency = run_concurrency(config)
     timeout = float(config.get("timeout_seconds", 120))
     presets = [str(preset) for preset in config.get("presets") or []]
     # Presets without a request expand onto an empty one, as the CLI, the MCP

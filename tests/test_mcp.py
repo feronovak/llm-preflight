@@ -2804,6 +2804,40 @@ def test_tool_error_hides_a_non_utf8_workspace(tmp_path):
     assert "missing.json" in text
 
 
+@pytest.mark.parametrize(
+    "name", ["dry_run_plan", "validate_config", "migrate_plan", "run_preflight"]
+)
+def test_concurrency_zero_is_a_tool_error(monkeypatch, tmp_path, name):
+    (tmp_path / "benchmark.json").write_text(
+        '{"prompt":"hi","warmups":2,"concurrency":0,'
+        '"models":[{"provider":"mock","model":"m","response":"ok"}]}'
+    )
+    built = []
+    monkeypatch.setattr(
+        "llm_preflight.runner.create_client",
+        lambda model, _timeout: built.append(model),
+    )
+    arguments = {"config": "benchmark.json"}
+    if name == "run_preflight":
+        arguments["confirm_paid_run"] = True
+
+    result = mcp._response(
+        {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {"name": name, "arguments": arguments},
+        },
+        tmp_path,
+    )["result"]
+
+    assert result["isError"] is True
+    assert (
+        "'concurrency' must be an integer of at least 1" in result["content"][0]["text"]
+    )
+    assert built == []
+
+
 def test_validate_config_refuses_unsupported_meta_request_options(tmp_path):
     _geo_config(
         tmp_path,

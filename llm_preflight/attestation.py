@@ -1674,20 +1674,30 @@ def _routes(result: Mapping[str, Any]) -> list[dict[str, Any]]:
         }
         for model in result.get("models", [])
     ]
-    return [
-        {
-            "provider": entry["provider"],
-            "model": entry["model"],
-            "pricingAsOf": entry.get("as_of"),
-            "observedModel": observed_model(
-                model.get("observed_model")
-                for model in models
-                if model.get("provider", "openai_compatible") == entry["provider"]
-                and model["model"] == entry["model"]
-            ),
-        }
-        for entry in ledger
-    ]
+    # The ledger keeps model order, so the n-th row of a provider and model
+    # pairs with the n-th result model of it, as `replay_config` does.
+    by_route: dict[tuple[str, str], list[Mapping[str, Any]]] = {}
+    for model in models:
+        key = (model.get("provider", "openai_compatible"), model["model"])
+        by_route.setdefault(key, []).append(model)
+    taken: dict[tuple[str, str], int] = {}
+    routes = []
+    for entry in ledger:
+        key = (entry["provider"], entry["model"])
+        position = taken.get(key, 0)
+        taken[key] = position + 1
+        own = by_route.get(key, [])
+        routes.append(
+            {
+                "provider": entry["provider"],
+                "model": entry["model"],
+                "pricingAsOf": entry.get("as_of"),
+                "observedModel": observed_model(
+                    [own[position].get("observed_model")] if position < len(own) else []
+                ),
+            }
+        )
+    return routes
 
 
 def _request_count(result: Mapping[str, Any]) -> int:

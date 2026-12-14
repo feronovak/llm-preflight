@@ -2657,3 +2657,31 @@ def test_gate_blocks_a_record_made_before_a_second_named_entry_joined(
         "blocked",
         "routes_changed",
     )
+
+
+def test_routes_keep_each_entrys_own_observed_model():
+    row = {"provider": "openai", "model": "gpt-4o", "as_of": "2026-12-01"}
+    result = {
+        "pricing_ledger": [row, dict(row)],
+        "models": [
+            {
+                "provider": "openai",
+                "model": "gpt-4o",
+                "name": "public",
+                "observed_model": "gpt-4o-2024-08-06",
+            },
+            {
+                "provider": "openai",
+                "model": "gpt-4o",
+                "name": "gateway",
+                "observed_model": "gpt-4o-2024-05-13",
+            },
+        ],
+    }
+
+    routes = attestation._routes(result)
+
+    assert [route["observedModel"] for route in routes] == [
+        "gpt-4o-2024-08-06",
+        "gpt-4o-2024-05-13",
+    ]

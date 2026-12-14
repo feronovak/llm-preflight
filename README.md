@@ -142,7 +142,7 @@ For benchmark runs, read the decision before acting:
 ## New
 
 - A model route or `discovery` source that sends a credential now requires an
-  `https` `base_url`; an `http` one is a config error (exit 2). See
+  `https` `base_url`; an `http` one is refused before any request is sent. See
   [configuration](https://github.com/feronovak/llm-preflight/blob/main/docs/reference/configuration.md).
 - Two `models` entries with the same provider and model are planned, priced and
   run separately when their `name`s differ; the same `name` is refused before any

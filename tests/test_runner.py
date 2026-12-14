@@ -3556,6 +3556,33 @@ def test_run_counts_apply_the_run_defaults_and_accept_zero():
     )
 
 
+@pytest.mark.parametrize("value", [0, -1, "abc", None])
+def test_run_benchmark_sends_no_request_for_a_concurrency_below_one(monkeypatch, value):
+    built = []
+    monkeypatch.setattr(
+        "llm_preflight.runner.create_client",
+        lambda model, _timeout: built.append(model),
+    )
+    config = {
+        "prompt": "hi",
+        "models": [{"provider": "mock", "model": "m"}],
+        "warmups": 2,
+        "concurrency": value,
+    }
+
+    with pytest.raises(
+        ValueError, match="'concurrency' must be an integer of at least 1"
+    ):
+        run_benchmark(config)
+
+    assert built == []
+
+
+def test_validate_config_validations_refuses_concurrency_zero():
+    with pytest.raises(ValueError, match="'concurrency' .* got 0"):
+        validate_config_validations({"concurrency": 0})
+
+
 def test_benchmark_run_lock_refuses_without_fcntl(tmp_path, monkeypatch):
     monkeypatch.setitem(sys.modules, "fcntl", None)
     output_dir = tmp_path / "results"

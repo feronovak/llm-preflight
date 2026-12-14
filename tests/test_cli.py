@@ -6537,6 +6537,22 @@ def test_canary_approve_refuses_a_ceiling_below_one_run_and_writes_nothing(
     assert "do not fit one run" in capsys.readouterr().err
 
 
+def test_canary_approve_refuses_concurrency_zero_and_writes_nothing(
+    monkeypatch, tmp_path, capsys
+):
+    config = _canary_config(tmp_path)
+    data = json.loads(config.read_text())
+    config.write_text(json.dumps({**data, "concurrency": 0}))
+    approval = tmp_path / "canary.approval.json"
+
+    with pytest.raises(SystemExit) as exc:
+        _canary_approve(monkeypatch, config, approval)
+
+    assert exc.value.code == 2
+    assert not approval.exists()
+    assert "'concurrency' must be an integer of at least 1" in capsys.readouterr().err
+
+
 _CREATED = datetime(2026, 11, 30, 12, tzinfo=timezone.utc)
 _STALE_CONFIG = {
     "prompt": "hi",
@@ -7356,6 +7372,40 @@ def test_negative_run_count_exits_2_before_any_request(
     _assert_rejected_before_any_request(
         monkeypatch, tmp_path, capsys, [str(config), *mode], field
     )
+
+
+@pytest.mark.parametrize(
+    "mode",
+    [
+        ["--dry-run"],
+        ["--doctor"],
+        [],
+        ["--contract-check"],
+        ["--change-plan"],
+        ["--smoke"],
+        ["--migration-check"],
+    ],
+)
+@pytest.mark.parametrize("value", [0, -1, "abc"])
+def test_concurrency_below_one_exits_2_before_any_request(
+    monkeypatch, tmp_path, capsys, mode, value
+):
+    config = _write_mock_config(tmp_path, warmups=2, concurrency=value)
+    monkeypatch.chdir(tmp_path)
+    built = []
+    monkeypatch.setattr(
+        "llm_preflight.runner.create_client",
+        lambda model, _timeout: built.append(model),
+    )
+    monkeypatch.setattr(sys, "argv", ["llm-preflight", str(config), *mode])
+
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main()
+
+    assert exit_info.value.code == 2
+    assert "'concurrency' must be an integer of at least 1" in capsys.readouterr().err
+    assert built == []
+    assert not (tmp_path / "results").exists()
 
 
 def test_environment_overlay_with_a_negative_warmups_exits_2(

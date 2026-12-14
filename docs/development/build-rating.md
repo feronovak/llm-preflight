@@ -296,6 +296,11 @@ Keep the numeric rating and readiness verdict separate. A strong average
 cannot hide weak documentation or product alignment. Passing this rubric never
 authorizes publication or spend.
 
+A defect that was already present in the previous release does not block this
+build on its own. It ships documented, listed under `Known issues` in the
+release notes, and gets a card for the next version. A defect the build
+introduces, or a failed gate, is not covered by this rule.
+
 ## Evidence workflow for every build
 
 1. Identify the source/artifacts and compare the diff with the baseline. Read
@@ -355,6 +360,7 @@ Numeric rating: strong/good/needs improvement/weak
 Build verdict: ready/needs improvement/blocked/unverified
 Publication readiness: not_assessed/ready/partial/blocked/unverified
 Unverified claims and known limitations:
+Known issues already in the previous release: [defect + next-version card]
 Surviving mutants and decisions:
 Top three improvements: [action + evidence of completion required]
 Optional adoption observations: [known/unknown; no invented project counts]

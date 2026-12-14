@@ -6,7 +6,7 @@ All notable changes to this project are documented here.
 
 ### Fixed
 
-- The GitHub Action now waits up to 10 minutes (30 attempts, 20 s apart) for PyPI to serve the pinned `package-version` before it fails, so a just-published version no longer needs a manual re-run. A version PyPI never serves still fails with `PyPI does not yet serve llm-preflight==<version>`. See [GitHub Action](docs/automation/github-action.md).
+- The GitHub Action now waits about 10 minutes (30 attempts, 20 s apart) for PyPI to serve the pinned `package-version` before it fails, so a just-published version no longer needs a manual re-run. A version PyPI never serves still fails with `PyPI does not yet serve llm-preflight==<version>`. See [GitHub Action](docs/automation/github-action.md).
 
 - An invalid `validation.regex` is now rejected at config validation, so `--dry-run`, `--doctor` and a run stop with one `error:` line (exit 2) before any request, and the MCP `validate_config` tool returns a config error. Before, the pattern was first compiled after every request had been sent, and the run ended in a traceback with exit 1. Breaking: a config with an invalid regex made `--dry-run` and `--doctor` exit 0 and the run exit 1 after it sent every request, and `canary approve` recorded an approval. The benchmark command in every mode now exits 2 before any request, `canary approve` exits 2 and records nothing, and `gate` (CLI and MCP) reports `undecided` with `config_error`, the CLI exiting 3 where it exited 1. The MCP `validate_config`, `dry_run_plan`, `migrate_plan` and `run_preflight` tools return an error. See [configuration schema](docs/reference/configuration-schema.md).
 

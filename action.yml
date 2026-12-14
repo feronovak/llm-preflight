@@ -105,7 +105,9 @@ runs:
           if python -m pip install "llm-preflight==${version}"; then
             exit 0
           fi
-          sleep 20
+          if [ "$attempt" -lt 30 ]; then
+            sleep 20
+          fi
         done
         echo "PyPI does not yet serve llm-preflight==${version}" >&2
         exit 1

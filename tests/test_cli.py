@@ -7979,6 +7979,8 @@ def test_changed_since_accepts_the_list_that_catalog_prints(
         "null",
         "[1, 2]",
         '[{"provider": "openai"}]',
+        '[{"model": "x", "provider": ["a"]}]',
+        '{"models": [{"model": "x", "provider": {"a": 1}}]}',
     ],
 )
 def test_changed_since_rejects_other_shapes_with_exit_2(

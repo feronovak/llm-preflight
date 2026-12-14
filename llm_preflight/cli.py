@@ -3527,7 +3527,9 @@ def _changed_since_models(parser: argparse.ArgumentParser, previous: Any) -> lis
     """Return the models of a prior catalog: a list or ``{"models": [...]}``."""
     models = previous.get("models") if isinstance(previous, dict) else previous
     if not isinstance(models, list) or not all(
-        isinstance(model, dict) and isinstance(model.get("model"), str)
+        isinstance(model, dict)
+        and isinstance(model.get("model"), str)
+        and isinstance(model.get("provider", ""), str)
         for model in models
     ):
         parser.error(

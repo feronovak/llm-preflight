@@ -617,3 +617,35 @@ def test_path_allowlist_is_pinned():
         r"docs/.*\.md",
         r"tests/test_distribution\.py",
     )
+
+
+def _add_changelog_entry(repo, entry: str, section: str) -> None:
+    repo.edit(
+        "CHANGELOG.md",
+        lambda t: t.replace(section, f"{section}\n\n### Fixed\n\n- {entry}\n", 1),
+    )
+
+
+@pytest.mark.parametrize(
+    "entry",
+    [
+        "Breaking: corrected a price; --pricing-check now exits 1 for X.",
+        "Corrected a price. Breaking: --pricing-check now exits 1 for X.",
+    ],
+)
+def test_breaking_entry_in_new_section_does_not_qualify(repo, entry):
+    repo.release_prep()
+    _add_changelog_entry(repo, entry, f"## {NEXT_VERSION} - 2026-11-14")
+    verdict = repo.classify()
+    assert verdict["qualifies"] is False
+    _assert_no(verdict, "Breaking")
+
+
+def test_breaking_entry_in_older_section_still_qualifies(repo):
+    repo.edit(
+        "CHANGELOG.md",
+        lambda t: t + "\n## 1.0.0 - 2025-01-01\n\n- Breaking: old change.\n",
+    )
+    repo.release_prep()
+    verdict = repo.classify()
+    assert verdict["qualifies"] is True, verdict["reasons"]

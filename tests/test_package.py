@@ -664,3 +664,11 @@ def test_native_chinese_smoke_has_three_direct_routes_and_bounded_reasoning(
     assert estimate_sample_cost(
         {"input_tokens": 100, "cached_input_tokens": 0, "output_tokens": 10}, qwen
     ) == pytest.approx(0.00026)
+
+
+def test_platform_classifiers_match_lock_support():
+    pyproject = Path("pyproject.toml").read_text()
+    assert "Operating System :: OS Independent" not in pyproject
+    assert "Operating System :: POSIX :: Linux" in pyproject
+    assert "Operating System :: MacOS" in pyproject
+    assert "Linux and macOS" in Path("README.md").read_text()

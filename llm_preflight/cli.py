@@ -92,7 +92,7 @@ from .pricing import (
     pricing_freshness_report,
     resolve_pricing,
 )
-from .private_files import write_private_text
+from .private_files import require_fcntl, write_private_text
 from .profiles import BUILTIN_PROFILES
 from .redaction import (
     mask_base_url,
@@ -372,7 +372,7 @@ def _models_from_cli(value: str) -> list[dict[str, Any]]:
 @contextmanager
 def _check_result_dir_lock(output_dir: Path) -> Iterator[None]:
     """Refuse a held run lock without creating any file (a --no-save run)."""
-    import fcntl
+    fcntl = require_fcntl()
 
     try:
         descriptor = os.open(output_dir / ".llm-preflight.run.lock", os.O_WRONLY)

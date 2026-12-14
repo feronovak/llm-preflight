@@ -3,6 +3,21 @@ from __future__ import annotations
 import os
 import tempfile
 from pathlib import Path
+from types import ModuleType
+
+FCNTL_MISSING_MESSAGE = (
+    "file locking needs Linux or macOS (fcntl is unavailable); "
+    "on Windows run llm-preflight under WSL"
+)
+
+
+def require_fcntl() -> ModuleType:
+    """Return ``fcntl`` or refuse with one clear message where it is missing."""
+    try:
+        import fcntl
+    except ImportError as exc:
+        raise ValueError(FCNTL_MISSING_MESSAGE) from exc
+    return fcntl
 
 
 def write_private_text(path: Path, content: str, *, label: str) -> None:

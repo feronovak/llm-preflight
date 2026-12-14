@@ -7575,3 +7575,40 @@ def test_replay_takes_env_file_from_the_recorded_config_not_the_result(
     loaded = _loaded_env_files(monkeypatch, tmp_path, capsys, *argv)
 
     assert loaded == [tmp_path / expected]
+
+
+@pytest.mark.parametrize("lock_file_exists", [False, True])
+def test_check_result_dir_lock_refuses_without_fcntl(
+    monkeypatch, tmp_path, lock_file_exists
+):
+    monkeypatch.setitem(sys.modules, "fcntl", None)
+    if lock_file_exists:
+        (tmp_path / ".llm-preflight.run.lock").touch()
+
+    with (
+        pytest.raises(ValueError, match="Linux or macOS"),
+        cli._check_result_dir_lock(tmp_path),
+    ):
+        pass
+
+
+@pytest.mark.parametrize("save", [True, False])
+def test_live_run_without_fcntl_exits_2_without_traceback(
+    monkeypatch, tmp_path, capsys, save
+):
+    monkeypatch.setitem(sys.modules, "fcntl", None)
+    config = tmp_path / "benchmark.json"
+    config.write_text(json.dumps(cli._starter_config()))
+    output_dir = tmp_path / "out"
+    argv = ["llm-preflight", str(config), "--output-dir", str(output_dir)]
+    monkeypatch.setattr(sys, "argv", argv + ([] if save else ["--no-save"]))
+
+    with pytest.raises(SystemExit) as exc_info:
+        cli.main()
+
+    err = capsys.readouterr().err
+    assert exc_info.value.code == 2
+    assert "Linux or macOS" in err
+    assert "Traceback" not in err
+    assert err.splitlines()[0].startswith("llm-preflight: error: file locking needs")
+    assert not output_dir.exists()

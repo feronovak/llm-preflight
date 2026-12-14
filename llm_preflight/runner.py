@@ -41,6 +41,7 @@ from .pricing import (
     pricing_freshness_report,
     resolve_pricing,
 )
+from .private_files import require_fcntl
 from .profiles import (
     PROFILE_ALIASES,
     evaluate_consumer_response,
@@ -57,7 +58,7 @@ from .redaction import mask_base_urls, redact_secrets, without_private_fields
 @contextmanager
 def benchmark_run_lock(output_dir: Path):
     """Prevent two processes spending money on the same result directory."""
-    import fcntl
+    fcntl = require_fcntl()
 
     output_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
     lock_path = output_dir / ".llm-preflight.run.lock"

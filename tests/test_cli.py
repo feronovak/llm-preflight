@@ -7678,3 +7678,32 @@ def test_canary_run_budgets_the_tests_selection_not_the_default(
 
     assert code == 0
     assert "exceed max_requests" not in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("extra", [["--dry-run"], ["--no-save"]])
+def test_main_rejects_invalid_validation_regex_before_requests(
+    monkeypatch, tmp_path, capsys, extra
+):
+    config = tmp_path / "benchmark.json"
+    config.write_text(
+        json.dumps(
+            {
+                "prompt": "x",
+                "models": [{"provider": "mock", "model": "m", "response": "{}"}],
+                "repetitions": 1,
+                "warmups": 0,
+                "validation": {"regex": "("},
+            }
+        )
+    )
+    monkeypatch.setattr(
+        sys, "argv", ["llm-preflight", str(config), "--no-env-file", *extra]
+    )
+
+    with pytest.raises(SystemExit) as exc:
+        cli.main()
+
+    assert exc.value.code == 2
+    err = capsys.readouterr().err
+    assert "validation.regex is not a valid regex" in err
+    assert "Traceback" not in err

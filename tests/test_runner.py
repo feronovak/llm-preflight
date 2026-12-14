@@ -3567,3 +3567,12 @@ def test_benchmark_run_lock_refuses_without_fcntl(tmp_path, monkeypatch):
         pass
 
     assert not output_dir.exists()
+
+
+def test_validate_config_validations_compiles_regex() -> None:
+    base = {"prompt": "x", "repetitions": 1, "warmups": 0}
+    validate_config_validations({**base, "validation": {"regex": "^ok$"}})
+    with pytest.raises(ValueError, match=r"validation\.regex is not a valid regex"):
+        validate_config_validations({**base, "validation": {"regex": "("}})
+    with pytest.raises(ValueError, match=r"validation\.regex must be a string"):
+        validate_config_validations({**base, "validation": {"regex": 3}})

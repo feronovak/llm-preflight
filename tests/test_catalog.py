@@ -662,7 +662,6 @@ def test_gemini_4_discovery_keeps_limits_and_does_not_claim_sampling_support(
     "provider,model_id",
     [
         ("xai", "grok-4.7"),
-        ("gemini", "gemini-4-argon"),
         ("gemini", "gemini-4-carbon"),
         ("gemini", "gemini-3.8-flash"),
     ],
@@ -762,3 +761,22 @@ def test_native_discovery_error_echoing_key_is_redacted(monkeypatch, provider):
             {"provider": provider, "limit": 1, "api_key_env": "DISCOVERY_TEST_KEY"}
         )
     assert redact_secrets(str(error.value)) == "rejected credential [REDACTED]"
+
+
+def test_auto_example_gemini_names_are_not_retiring():
+    from datetime import date
+
+    from llm_preflight.retirements import retirement_verdict
+
+    source = next(
+        s
+        for s in json.loads(Path("benchmark.auto.example.json").read_text())[
+            "discovery"
+        ]
+        if s.get("provider") == "gemini"
+    )
+    names = source["include"].strip("^$()").replace("\\", "").split("|")
+    assert names
+    for name in names:
+        status = retirement_verdict("gemini", name, date(2026, 12, 16))["status"]
+        assert status not in ("retiring", "retired"), name

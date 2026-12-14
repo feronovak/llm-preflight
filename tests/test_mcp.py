@@ -2848,3 +2848,46 @@ def test_negative_run_count_is_a_tool_error(monkeypatch, tmp_path, name):
     assert result["isError"] is True
     assert "'warmups' must be a non-negative integer" in result["content"][0]["text"]
     assert built == []
+
+
+@pytest.mark.parametrize(
+    ("extra", "message"),
+    [
+        (
+            {
+                "tools": [
+                    {
+                        "name": "t",
+                        "description": "d",
+                        "parameters": {
+                            "type": "object",
+                            "properties": {"a": {"type": ["string", "null"]}},
+                        },
+                    }
+                ]
+            },
+            "tools[0].parameters.properties.a.type",
+        ),
+        (
+            {
+                "validation": {"json_object": True},
+                "validation_fixtures": [
+                    {"name": "x", "response": "{}", "expect": ["pass"]}
+                ],
+            },
+            "validation_fixtures[0].expect",
+        ),
+    ],
+)
+def test_validate_config_names_a_list_valued_contract_field(tmp_path, extra, message):
+    config = {
+        "prompt": "hi",
+        "models": [{"provider": "mock", "model": "m", "response": "{}"}],
+        **extra,
+    }
+    (tmp_path / "benchmark.json").write_text(json.dumps(config))
+
+    result = _tool(tmp_path, "validate_config", {"config": "benchmark.json"})["result"]
+
+    assert result["isError"] is True
+    assert message in result["structuredContent"]["error"]

@@ -7854,3 +7854,40 @@ def test_main_rejects_invalid_validation_regex_before_requests(
     err = capsys.readouterr().err
     assert "validation.regex is not a valid regex" in err
     assert "Traceback" not in err
+
+
+_LIST_SHAPES = [
+    (
+        (
+            '"tools":[{"name":"t","description":"d","parameters":{"type":"object",'
+            '"properties":{"a":{"type":["string","null"]}}}}],'
+        ),
+        "tools[0].parameters.properties.a.type must be a supported JSON Schema type",
+    ),
+    (
+        (
+            '"validation":{"json_object":true},'
+            '"validation_fixtures":[{"name":"x","response":"{}","expect":["pass"]}],'
+        ),
+        "validation_fixtures[0].expect must be pass or fail",
+    ),
+]
+
+
+@pytest.mark.parametrize(("fragment", "message"), _LIST_SHAPES)
+def test_contract_check_reports_a_list_valued_field_as_a_config_error(
+    monkeypatch, tmp_path, capsys, fragment, message
+):
+    config = tmp_path / "benchmark.json"
+    config.write_text(
+        '{"prompt":"p",'
+        + fragment
+        + '"models":[{"provider":"mock","model":"local","response":"{}"}]}'
+    )
+    monkeypatch.setattr(sys, "argv", ["llm-preflight", str(config), "--contract-check"])
+
+    with pytest.raises(SystemExit) as exc_info:
+        cli.main()
+
+    assert exc_info.value.code == 2
+    assert message in capsys.readouterr().err

@@ -8276,3 +8276,24 @@ def test_init_env_example_refuses_a_symbolic_link(
     assert ".env.example" in err
     assert not (workspace / "b.json").exists()
     assert (target.read_text() == "keep\n") if not dangling else not target.exists()
+
+
+def test_write_env_example_refuses_links_and_keeps_an_existing_file(tmp_path):
+    live_target = tmp_path / "live-target"
+    live_target.write_text("keep\n")
+    live = tmp_path / "live-link"
+    live.symlink_to(live_target)
+    dangling_target = tmp_path / "dangling-target"
+    dangling = tmp_path / "dangling-link"
+    dangling.symlink_to(dangling_target)
+    regular = tmp_path / ".env.example"
+    regular.write_text("EXISTING=1\n")
+
+    for path in (live, dangling, regular):
+        with pytest.raises(ValueError, match=re.escape(str(path))):
+            cli._write_env_example(path, "OPENAI_API_KEY")
+
+    assert live_target.read_text() == "keep\n"
+    assert not dangling_target.exists()
+    assert regular.read_text() == "EXISTING=1\n"
+    assert dangling.is_symlink()

@@ -456,6 +456,17 @@ def _validate(sample: dict[str, Any], validation: dict[str, Any]) -> None:
     _add_response_preview(sample)
 
 
+def _validate_regex(pattern: Any, location: str) -> None:
+    if not isinstance(pattern, str):
+        raise ValueError(f"{location} must be a string")  # noqa: TRY004
+    try:
+        re.compile(pattern)
+    except (re.error, OverflowError) as exc:
+        raise ValueError(f"{location} is not a valid regex: {exc}") from exc
+    except RecursionError as exc:
+        raise ValueError(f"{location} is not a valid regex: nested too deeply") from exc
+
+
 def validate_config_validations(config: dict[str, Any]) -> None:
     """Reject unsupported validation keys and negative run counts before
     planning or spending requests."""
@@ -511,6 +522,8 @@ def validate_config_validations(config: dict[str, Any]) -> None:
             not isinstance(validation["contains"], str) or not validation["contains"]
         ):
             raise ValueError(f"{location}.contains must be a non-empty string")
+        if "regex" in validation:
+            _validate_regex(validation["regex"], f"{location}.regex")
         if "golden" in validation and (
             not isinstance(validation["golden"], str) or not validation["golden"]
         ):

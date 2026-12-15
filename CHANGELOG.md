@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented here.
 
+## Unreleased
+
+### Fixed
+
+- The four bundled `deepseek` price rows (`deepseek-flash`, `deepseek-v4-flash`, `deepseek-v4-flash-vision-exp`, `deepseek-v4-pro`) were re-read against DeepSeek's pricing page on 2026-12-15 and restamped: prices are unchanged, `deepseek-flash` is now served by DeepSeek-V4.1-Flash-1214 (it was V4.1-Flash-1017), and the rows become stale on 2027-01-15. Breaking: the review date is part of the pricing fingerprint an approval receipt binds, so a receipt recorded for a DeepSeek plan before this release verifies as `mismatch`. Re-record it with `--dry-run --approval-receipt --replace-approval-receipt`. See [current snapshots](docs/guides/current-snapshots.md) and [native providers](docs/guides/native-providers.md).
+
 ## 2.31.0 - 2026-12-14
 
 ### Fixed

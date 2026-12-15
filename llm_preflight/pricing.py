@@ -82,10 +82,10 @@ PUBLIC_PRICING: dict[tuple[str, str], tuple[float, float, str]] = {
     ("deepseek", "deepseek-v4-flash"): (0.3, 1.2, "2026-12-02"),
     ("deepseek", "deepseek-v4-flash-vision-exp"): (0.3, 1.2, "2026-12-02"),
     ("deepseek", "deepseek-v4-pro"): (1.32, 3.96, "2026-12-02"),
-    ("qwen", "qwen4-max"): (1.5, 4.5, "2026-12-07"),
-    ("qwen", "qwen3.8-max"): (2.0, 6.0, "2026-12-07"),
-    ("qwen", "qwen3.8-flash"): (0.15, 0.47, "2026-12-07"),
-    ("qwen", "qwen3.7-plus"): (0.4, 1.6, "2026-12-07"),
+    ("qwen", "qwen4-max"): (1.5, 4.5, "2026-12-15"),
+    ("qwen", "qwen3.8-max"): (2.0, 6.0, "2026-12-15"),
+    ("qwen", "qwen3.8-flash"): (0.15, 0.47, "2026-12-15"),
+    ("qwen", "qwen3.7-plus"): (0.4, 1.6, "2026-12-15"),
     ("zai", "glm-5.4"): (1.4, 4.4, "2026-12-02"),
     ("zai", "glm-5.3"): (1.4, 4.4, "2026-12-02"),
     ("cohere", "command-r-plus-08-2024"): (2.5, 10.0, "2026-12-03"),
@@ -124,7 +124,7 @@ PUBLIC_PRICING: dict[tuple[str, str], tuple[float, float, str]] = {
     ("bedrock", "global.amazon.ergo-1.0"): (1.0, 3.0, "2026-12-02"),
     ("bedrock", "us.amazon.ergo-1.0"): (1.1, 3.3, "2026-12-02"),
     ("anthropic", "claude-mythos-5"): (10.0, 50.0, "2026-12-12"),
-    ("qwen", "qwen4-35b-a3b"): (0.06, 0.36, "2026-12-05"),
+    ("qwen", "qwen4-35b-a3b"): (0.06, 0.36, "2026-12-15"),
 }
 
 _PROVIDER_PRICING_PAGES = {

@@ -13,9 +13,9 @@ become stale on 2027-01-02. The official pages now list Sol at 5.00 input and
 30.00 output per million tokens; Terra's rates are unchanged. The `glm-5.4` row, the eight `mistral-small` and `ministral` rows and the
 `glm-5.3`, `glm-5.3-flash` and `glm-5.3-flashx`, four `deepseek` and two `minimax`
 rows were reviewed on 2026-12-02 and become stale on 2027-01-02. The `MiniMax-M4` row was reviewed on 2026-12-04 and becomes stale on 2027-01-04. The `gpt-6-cyber` row was reviewed on 2026-12-03 and becomes stale on 2027-01-03: the official model page now lists the long-context cache-write rate. The two `bedrock` rows were reviewed on 2026-12-02 (stale
-2027-01-02) and the six `cohere` rows on 2026-12-03 (stale 2027-01-03). The `qwen4-35b-a3b`, `kimi-k3.1-pro` and `kimi-k3.1-pro-highspeed` rows were reviewed on 2026-12-05 and become stale on 2027-01-05. Every other price row
+2027-01-02) and the six `cohere` rows on 2026-12-03 (stale 2027-01-03). The `kimi-k3.1-pro` and `kimi-k3.1-pro-highspeed` rows were reviewed on 2026-12-05 and become stale on 2027-01-05. Every other price row
 was reviewed on 2026-12-07 and becomes stale on 2027-01-07. Explicit owner overrides
-retain their own evidence and review dates. The six `meta` Muse rows were re-read against Meta's pricing page on 2026-12-15 with every value unchanged, and become stale on 2027-01-15. The `claude-mythos-5`, `claude-mythos-5-1`, `claude-sonnet-5-5`, `claude-haiku-5-5` and `claude-haiku-4-5-20251001` rows were re-read against their official overview pages on 2026-12-12 and become stale on 2027-01-12. The `gpt-6.3-astra` row was reviewed on 2026-12-12 and becomes stale on 2027-01-12.
+retain their own evidence and review dates. The six `meta` Muse rows were re-read against Meta's pricing page on 2026-12-15 with every value unchanged, and become stale on 2027-01-15. The `claude-mythos-5`, `claude-mythos-5-1`, `claude-sonnet-5-5`, `claude-haiku-5-5` and `claude-haiku-4-5-20251001` rows were re-read against their official overview pages on 2026-12-12 and become stale on 2027-01-12. The `gpt-6.3-astra` row was reviewed on 2026-12-12 and becomes stale on 2027-01-12. The five `qwen` rows were re-read on 2026-12-15 and become stale on 2027-01-15.
 
 The [latest comparison](observed-model-comparison.md) measured 33 models with
 eight cases each: 19 native routes on 2026-10-29, Claude Fable 5.2 and
@@ -131,10 +131,10 @@ Responses API, so a run needs `adapter: openai_responses`.
 | `deepseek` | `deepseek-v4-flash` | 0.30 | 1.20 | 2026-12-02 |
 | `deepseek` | `deepseek-v4-flash-vision-exp` | 0.30 | 1.20 | 2026-12-02 |
 | `deepseek` | `deepseek-v4-pro` | 1.32 | 3.96 | 2026-12-02 |
-| `qwen` | `qwen4-max` | 1.50 | 4.50 | 2026-12-07 |
-| `qwen` | `qwen3.8-max` | 2.00 | 6.00 | 2026-12-07 |
-| `qwen` | `qwen3.8-flash` | 0.15 | 0.47 | 2026-12-07 |
-| `qwen` | `qwen3.7-plus` | 0.40 | 1.60 | 2026-12-07 |
+| `qwen` | `qwen4-max` | 1.50 | 4.50 | 2026-12-15 |
+| `qwen` | `qwen3.8-max` | 2.00 | 6.00 | 2026-12-15 |
+| `qwen` | `qwen3.8-flash` | 0.15 | 0.47 | 2026-12-15 |
+| `qwen` | `qwen3.7-plus` | 0.40 | 1.60 | 2026-12-15 |
 | `zai` | `glm-5.4` | 1.40 | 4.40 | 2026-12-02 |
 | `zai` | `glm-5.3` | 1.40 | 4.40 | 2026-12-02 |
 | `zai` | `glm-5.3-flash` | 0.15 | 0.50 | 2026-12-02 |
@@ -158,7 +158,7 @@ Responses API, so a run needs `adapter: openai_responses`.
 | `bedrock` | `global.amazon.ergo-1.0` | 1.00 | 3.00 | 2026-12-02 |
 | `bedrock` | `us.amazon.ergo-1.0` | 1.10 | 3.30 | 2026-12-02 |
 | `anthropic` | `claude-mythos-5` | 10.00 | 50.00 | 2026-12-12 |
-| `qwen` | `qwen4-35b-a3b` | 0.06 | 0.36 | 2026-12-05 |
+| `qwen` | `qwen4-35b-a3b` | 0.06 | 0.36 | 2026-12-15 |
 | `cohere` | `command-r-plus-08-2024` | 2.50 | 10.00 | 2026-12-03 |
 | `cohere` | `command-r-03-2024` | 0.50 | 1.50 | 2026-12-03 |
 | `cohere` | `command-r` | 0.50 | 1.50 | 2026-12-03 |
@@ -200,7 +200,7 @@ cache writes therefore has an unknown cost, and its decision is `inconclusive`
 
 The `qwen4-35b-a3b` row is the Singapore/International list rate on
 [Alibaba's pricing page](https://www.alibabacloud.com/help/en/model-studio/model-pricing),
-read on 2026-12-05, one band up to 1M input tokens; the free quota is excluded.
+read on 2026-12-15, one band up to 1M input tokens; the free quota is excluded.
 Its cache prices are shown only in the account console, so reported cache hits
 or writes leave cost unknown. No Qwen retirement rows are bundled. Two live
 requests on the native route on 2026-12-05 reported usage the bundled rates
@@ -248,7 +248,7 @@ route, settings and date.
 
 The Qwen 4 Max, Qwen 3.8 Max and Flash rows use Model Studio Singapore/International standard
 input/output prices, rechecked against [Alibaba's pricing page](https://www.alibabacloud.com/help/en/model-studio/model-pricing)
-on December 7. Other regions and deployment scopes require their own reviewed
+on December 15. Other regions and deployment scopes require their own reviewed
 overrides. For these models, [cache prices](https://www.alibabacloud.com/help/en/model-studio/context-cache)
 must come from the account console. The source defaults their cache-hit rate
 to `null`, so reported cache hits leave cost unknown until an explicit reviewed

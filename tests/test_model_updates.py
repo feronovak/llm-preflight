@@ -502,7 +502,8 @@ def test_current_release_refreshes_every_reviewed_snapshot_row():
     # pricing pages on the same day, and the Mistral Small 4 and Ministral 3 rows
     # were added from their model pages, and the Bedrock Ergo profile rows from
     # the AWS model card.
-    # Meta's pricing page was re-read on 2026-12-15 for all six Muse rows.
+    # Meta's pricing page was re-read on 2026-12-15 for all six Muse rows;
+    # Alibaba's pricing page was re-read the same day for the five qwen rows.
     assert priced_on("2026-12-15") == {
         "muse-wonder-1.0",
         "muse-spark-1.3",
@@ -510,6 +511,11 @@ def test_current_release_refreshes_every_reviewed_snapshot_row():
         "muse-spark-1.1",
         "muse-ember-1.0",
         "muse-ember-1.1",
+        "qwen4-max",
+        "qwen3.8-max",
+        "qwen3.8-flash",
+        "qwen3.7-plus",
+        "qwen4-35b-a3b",
     }
     assert priced_on("2026-12-12") == {
         "claude-mythos-5",
@@ -520,7 +526,6 @@ def test_current_release_refreshes_every_reviewed_snapshot_row():
         "gpt-6.3-astra",
     }
     assert priced_on("2026-12-05") == {
-        "qwen4-35b-a3b",
         "kimi-k3.1-pro",
         "kimi-k3.1-pro-highspeed",
     }
@@ -562,10 +567,6 @@ def test_current_release_refreshes_every_reviewed_snapshot_row():
         "claude-opus-4-6",
         "claude-opus-4-7",
         "claude-sonnet-4-6",
-        "qwen4-max",
-        "qwen3.8-max",
-        "qwen3.8-flash",
-        "qwen3.7-plus",
         "gemini-4-neon",
         "gpt-6.2-astra",
         "gpt-6.2-sol",

@@ -2,6 +2,10 @@
 
 All notable changes to this project are documented here.
 
+## Unreleased
+
+- The bundled prices of `qwen4-max`, `qwen3.8-max`, `qwen3.8-flash`, `qwen3.7-plus` and `qwen4-35b-a3b` were re-read against Alibaba's official pricing page on 2026-12-15 and are unchanged; their review date moves to 2026-12-15 and they become stale on 2027-01-15. Breaking: the review date is part of the priced plan, so an approval receipt recorded before this change for a plan naming any of these models verifies as `mismatch`, and so does a standing approval from `canary approve` for a config naming one of them, so `canary run` refuses the paid run until you approve the canary again with `canary approve`; a pending `retirement-pr` approval comment for such a plan no longer matches either, so use the new `plan=<8 hex>` from the next `retirement-pr` run. Record receipts again with `--dry-run --approval-receipt --replace-approval-receipt`. See [current snapshots](docs/guides/current-snapshots.md).
+
 ## 2.31.0 - 2026-12-14
 
 ### Fixed

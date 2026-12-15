@@ -128,6 +128,8 @@ def _scan_work_tree(root: Path, relative: str, staged: bool, found: _Findings) -
     try:
         path = (root / relative).resolve()
         if root != path and root not in path.parents:
+            # Never read outside the repository, and never call it read.
+            found.unreadable_path(display_path(relative))
             return
         text = _read_regular(path)
     except (OSError, RuntimeError):

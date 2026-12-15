@@ -2951,7 +2951,7 @@ def test_validate_config_and_dry_run_plan_refuse_duplicate_entry(tmp_path, tool)
     )
 
 
-_SECRET = "sk-ant-api03-" + "A1b2C3d4E5f6G7h8I9j0"
+_SECRET = "sk-ant-api03-" + "A1b2C3d4E5f6G7h8I9j0"  # pragma: allowlist secret
 
 
 def _stdio_call(monkeypatch, capsys, workspace, params):

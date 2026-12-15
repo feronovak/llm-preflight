@@ -8,14 +8,14 @@ are described in [native provider checks](native-providers.md).
 
 Package version: **2.31.0**. The table records this version's reviewed
 public-route rates, not account access or model quality.
-The `gpt-5.6-sol`, `gpt-5.6-terra` and five `meta` Muse rows were reviewed on 2026-12-02 and
+The `gpt-5.6-sol`, `gpt-5.6-terra` rows were reviewed on 2026-12-02 and
 become stale on 2027-01-02. The official pages now list Sol at 5.00 input and
 30.00 output per million tokens; Terra's rates are unchanged. The `glm-5.4` row, the eight `mistral-small` and `ministral` rows and the
 `glm-5.3`, `glm-5.3-flash` and `glm-5.3-flashx` and two `minimax`
 rows were reviewed on 2026-12-02 and become stale on 2027-01-02. The four `deepseek` rows were re-read on 2026-12-15 and become stale on 2027-01-15: prices are unchanged, and `deepseek-flash` is now served by DeepSeek-V4.1-Flash-1214. The `MiniMax-M4` row was reviewed on 2026-12-04 and becomes stale on 2027-01-04. The `gpt-6-cyber` row was reviewed on 2026-12-03 and becomes stale on 2027-01-03: the official model page now lists the long-context cache-write rate. The two `bedrock` rows were reviewed on 2026-12-02 (stale
 2027-01-02) and the six `cohere` rows on 2026-12-03 (stale 2027-01-03). The `kimi-k3.1-pro` and `kimi-k3.1-pro-highspeed` rows were reviewed on 2026-12-05 and become stale on 2027-01-05. Every other price row
 was reviewed on 2026-12-07 and becomes stale on 2027-01-07. Explicit owner overrides
-retain their own evidence and review dates. The `muse-ember-1.1` row was reviewed on 2026-12-09 and becomes stale on 2027-01-09. The `claude-mythos-5`, `claude-mythos-5-1`, `claude-sonnet-5-5`, `claude-haiku-5-5` and `claude-haiku-4-5-20251001` rows were re-read against their official overview pages on 2026-12-12 and become stale on 2027-01-12. The `gpt-6.3-astra` row was reviewed on 2026-12-12 and becomes stale on 2027-01-12. The five `qwen` rows were re-read on 2026-12-15 and become stale on 2027-01-15.
+retain their own evidence and review dates. The six `meta` Muse rows were re-read against Meta's pricing page on 2026-12-15 with every value unchanged, and become stale on 2027-01-15. The `claude-mythos-5`, `claude-mythos-5-1`, `claude-sonnet-5-5`, `claude-haiku-5-5` and `claude-haiku-4-5-20251001` rows were re-read against their official overview pages on 2026-12-12 and become stale on 2027-01-12. The `gpt-6.3-astra` row was reviewed on 2026-12-12 and becomes stale on 2027-01-12. The five `qwen` rows were re-read on 2026-12-15 and become stale on 2027-01-15.
 
 The [latest comparison](observed-model-comparison.md) measured 33 models with
 eight cases each: 19 native routes on 2026-10-29, Claude Fable 5.2 and
@@ -165,29 +165,30 @@ Responses API, so a run needs `adapter: openai_responses`.
 | `cohere` | `command-r-plus-04-2024` | 3.00 | 15.00 | 2026-12-03 |
 | `cohere` | `command-r-plus` | 3.00 | 15.00 | 2026-12-03 |
 | `cohere` | `command-light` | 0.30 | 0.60 | 2026-12-03 |
-| `meta` | `muse-wonder-1.0` | 4.00 | 20.00 | 2026-12-02 |
-| `meta` | `muse-spark-1.3` | 1.25 | 4.25 | 2026-12-02 |
-| `meta` | `muse-spark-1.2` | 1.25 | 4.25 | 2026-12-02 |
-| `meta` | `muse-spark-1.1` | 1.25 | 4.25 | 2026-12-02 |
-| `meta` | `muse-ember-1.0` | 0.10 | 0.50 | 2026-12-02 |
-| `meta` | `muse-ember-1.1` | 0.07 | 0.35 | 2026-12-09 |
+| `meta` | `muse-wonder-1.0` | 4.00 | 20.00 | 2026-12-15 |
+| `meta` | `muse-spark-1.3` | 1.25 | 4.25 | 2026-12-15 |
+| `meta` | `muse-spark-1.2` | 1.25 | 4.25 | 2026-12-15 |
+| `meta` | `muse-spark-1.1` | 1.25 | 4.25 | 2026-12-15 |
+| `meta` | `muse-ember-1.0` | 0.10 | 0.50 | 2026-12-15 |
+| `meta` | `muse-ember-1.1` | 0.07 | 0.35 | 2026-12-15 |
 | `typesafe` | `jev-latest` | 0.042 | 0.00 | 2026-12-07 |
 | `typesafe` | `jev-1.13.0` | 0.042 | 0.00 | 2026-12-07 |
 | `typesafe` | `jev-1.14.0` | 0.042 | 0.00 | 2026-12-07 |
 
 Meta rows are the standard Model API rates from Meta's
 [pricing page](https://dev.meta.ai/docs/pricing-rate-limits), read on
-2026-12-02 (`muse-ember-1.1` on 2026-12-09), and apply only on
+2026-12-15, and apply only on
 `https://api.meta.ai/v1`. The `muse-ember-1.0` input, cache and output rates
 triple above 200,000 input tokens, for the whole request; `muse-ember-1.1` has
 one rate at any length. The `muse-ember-1.1` row is the list rate (0.002 cache
-read): Meta states the model is free until December 15, 2026, 11:59pm PT, so
-estimates and reported cost are higher than Meta's charge until then. This
-model has not been tested live.
+read) that applies after Meta's free period (December 8 to December 15, 2026,
+11:59pm PT), which is not bundled. This model has not been tested live.
 Cache reads are priced and cache writes stay unknown. The Contributor IDs
 (`muse-spark-1.3-contributor`, `muse-spark-1.2-contributor`) have no row, so
-their price is unknown. Meta publishes no retirement dates, so there are no
-`meta` retirement rows.
+their price is unknown. Meta removes both from Model API on 2026-12-16 (8am PT),
+so they are bundled as two `meta` retirement rows naming the Standard ID as the
+replacement, billed at Standard rates (see [retirements](retirements.md)). A Muse
+Code subscription is not affected.
 
 The `claude-mythos-5` row comes from its
 [model page](https://platform.claude.com/docs/en/models/mythos-5/overview),

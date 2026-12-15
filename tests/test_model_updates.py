@@ -493,8 +493,8 @@ def test_current_release_refreshes_every_reviewed_snapshot_row():
         "2026-12-04",
         "2026-12-05",
         "2026-12-07",
-        "2026-12-09",
         "2026-12-12",
+        "2026-12-15",
     }
     # The post-promotion gpt-5.6 Sol rates and the unchanged Terra rates were
     # read from the official pages on 2026-12-02.
@@ -502,8 +502,15 @@ def test_current_release_refreshes_every_reviewed_snapshot_row():
     # pricing pages on the same day, and the Mistral Small 4 and Ministral 3 rows
     # were added from their model pages, and the Bedrock Ergo profile rows from
     # the AWS model card.
-    # Meta's pricing page was read on the same day for the five Muse rows.
-    assert priced_on("2026-12-09") == {"muse-ember-1.1"}
+    # Meta's pricing page was re-read on 2026-12-15 for all six Muse rows.
+    assert priced_on("2026-12-15") == {
+        "muse-wonder-1.0",
+        "muse-spark-1.3",
+        "muse-spark-1.2",
+        "muse-spark-1.1",
+        "muse-ember-1.0",
+        "muse-ember-1.1",
+    }
     assert priced_on("2026-12-12") == {
         "claude-mythos-5",
         "claude-mythos-5-1",
@@ -539,11 +546,6 @@ def test_current_release_refreshes_every_reviewed_snapshot_row():
         "ministral-8b-2512",
         "ministral-3-3b-25-12",
         "ministral-3b-2512",
-        "muse-wonder-1.0",
-        "muse-spark-1.3",
-        "muse-spark-1.2",
-        "muse-spark-1.1",
-        "muse-ember-1.0",
         "global.amazon.ergo-1.0",
         "us.amazon.ergo-1.0",
     }
@@ -574,6 +576,7 @@ def test_current_release_refreshes_every_reviewed_snapshot_row():
         "2026-12-03",
         "2026-12-07",
         "2026-12-09",
+        "2026-12-15",
     }
 
     def retired_on(day):
@@ -586,6 +589,10 @@ def test_current_release_refreshes_every_reviewed_snapshot_row():
     assert "mai-thinking-1" in retired_on("2026-12-07")
     assert retired_on("2026-12-03") == {"gemini-4-argon"}
     assert retired_on("2026-12-09") == {"codestral-2501"}
+    assert retired_on("2026-12-15") == {
+        "muse-spark-1.3-contributor",
+        "muse-spark-1.2-contributor",
+    }
     assert retired_on("2026-12-02") == {
         "claude-opus-4-5-20251101",
         "claude-sonnet-4-5-20250929",

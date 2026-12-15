@@ -25,12 +25,12 @@ def test_current_snapshots_doc_lists_every_official_pricing_id():
     assert "Gemini 4" in page
     assert "no live Gemini 4 result has been measured" not in page
     assert "16/16" in page and "observed-model-comparison.md" in page
-    assert "| `qwen` | `qwen4-max` | 1.50 | 4.50 | 2026-12-07 |" in page
+    assert "| `qwen` | `qwen4-max` | 1.50 | 4.50 | 2026-12-15 |" in page
     for model, rates in (
         ("qwen3.8-max", "2.00 | 6.00"),
         ("qwen3.8-flash", "0.15 | 0.47"),
     ):
-        assert f"| `qwen` | `{model}` | {rates} | 2026-12-07 |" in page
+        assert f"| `qwen` | `{model}` | {rates} | 2026-12-15 |" in page
     assert "Model Studio" in page and "account console" in page
     for (provider, model_id), (_, _, as_of) in PUBLIC_PRICING.items():
         rows = [

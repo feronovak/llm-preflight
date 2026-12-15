@@ -495,6 +495,7 @@ def test_current_release_refreshes_every_reviewed_snapshot_row():
         "2026-12-07",
         "2026-12-09",
         "2026-12-12",
+        "2026-12-15",
     }
     # The post-promotion gpt-5.6 Sol rates and the unchanged Terra rates were
     # read from the official pages on 2026-12-02.
@@ -512,8 +513,14 @@ def test_current_release_refreshes_every_reviewed_snapshot_row():
         "claude-haiku-4-5-20251001",
         "gpt-6.3-astra",
     }
-    assert priced_on("2026-12-05") == {
+    assert priced_on("2026-12-15") == {
+        "qwen4-max",
+        "qwen3.8-max",
+        "qwen3.8-flash",
+        "qwen3.7-plus",
         "qwen4-35b-a3b",
+    }
+    assert priced_on("2026-12-05") == {
         "kimi-k3.1-pro",
         "kimi-k3.1-pro-highspeed",
     }
@@ -560,10 +567,6 @@ def test_current_release_refreshes_every_reviewed_snapshot_row():
         "claude-opus-4-6",
         "claude-opus-4-7",
         "claude-sonnet-4-6",
-        "qwen4-max",
-        "qwen3.8-max",
-        "qwen3.8-flash",
-        "qwen3.7-plus",
         "gemini-4-neon",
         "gpt-6.2-astra",
         "gpt-6.2-sol",

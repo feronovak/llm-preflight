@@ -721,7 +721,7 @@ def test_qwen_4_max_official_snapshot_pricing():
     assert model["output_cost_per_million"] == 4.5
     assert model["cached_input_cost_per_million"] is None
     assert model["cache_write_input_cost_per_million"] == 1.875
-    assert model["pricing_metadata"]["as_of"] == "2026-12-07"
+    assert model["pricing_metadata"]["as_of"] == "2026-12-15"
     assert model["pricing_metadata"]["source_url"] == (
         "https://www.alibabacloud.com/help/en/model-studio/model-pricing"
     )
@@ -733,7 +733,7 @@ def test_qwen_3_8_max_official_snapshot_pricing():
     assert model["input_cost_per_million"] == 2.0
     assert model["output_cost_per_million"] == 6.0
     assert model["cached_input_cost_per_million"] is None
-    assert model["pricing_metadata"]["as_of"] == "2026-12-07"
+    assert model["pricing_metadata"]["as_of"] == "2026-12-15"
     assert model["pricing_metadata"]["source_url"] == (
         "https://www.alibabacloud.com/help/en/model-studio/model-pricing"
     )
@@ -745,7 +745,7 @@ def test_qwen_3_8_flash_official_snapshot_pricing():
     assert model["input_cost_per_million"] == 0.15
     assert model["output_cost_per_million"] == 0.47
     assert model["cached_input_cost_per_million"] is None
-    assert model["pricing_metadata"]["as_of"] == "2026-12-07"
+    assert model["pricing_metadata"]["as_of"] == "2026-12-15"
     assert model["pricing_metadata"]["source_url"] == (
         "https://www.alibabacloud.com/help/en/model-studio/model-pricing"
     )
@@ -764,6 +764,7 @@ def test_qwen_3_7_plus_uses_list_rates_not_the_temporary_discount():
         "output_cost_per_million": 4.8,
         "cached_input_cost_per_million": 0.24,
     }
+    assert model["pricing_metadata"]["as_of"] == "2026-12-15"
     assert (
         estimate_sample_cost({"input_tokens": 400_000, "output_tokens": 0}, model)
         == 0.48
@@ -885,7 +886,7 @@ def test_public_pricing_snapshot_is_reviewed_for_this_release():
         ("zai", "glm-5.3-flash"): (0.15, 0.5, "2026-12-02"),
         ("zai", "glm-5.3-flashx"): (0.37, 1.25, "2026-12-02"),
         ("anthropic", "claude-mythos-5"): (10.0, 50.0, "2026-12-12"),
-        ("qwen", "qwen4-35b-a3b"): (0.06, 0.36, "2026-12-05"),
+        ("qwen", "qwen4-35b-a3b"): (0.06, 0.36, "2026-12-15"),
         ("anthropic", "claude-mythos-5-1"): (10, 50, "2026-12-12"),
         ("moonshot", "kimi-k3.1-pro"): (2, 10, "2026-12-05"),
         ("moonshot", "kimi-k3.1-pro-highspeed"): (4, 20, "2026-12-05"),
@@ -969,10 +970,10 @@ def test_public_pricing_snapshot_is_reviewed_for_this_release():
         ("deepseek", "deepseek-v4-flash"): (0.3, 1.2, "2026-12-02"),
         ("deepseek", "deepseek-v4-flash-vision-exp"): (0.3, 1.2, "2026-12-02"),
         ("deepseek", "deepseek-v4-pro"): (1.32, 3.96, "2026-12-02"),
-        ("qwen", "qwen4-max"): (1.5, 4.5, "2026-12-07"),
-        ("qwen", "qwen3.8-max"): (2.0, 6.0, "2026-12-07"),
-        ("qwen", "qwen3.8-flash"): (0.15, 0.47, "2026-12-07"),
-        ("qwen", "qwen3.7-plus"): (0.4, 1.6, "2026-12-07"),
+        ("qwen", "qwen4-max"): (1.5, 4.5, "2026-12-15"),
+        ("qwen", "qwen3.8-max"): (2.0, 6.0, "2026-12-15"),
+        ("qwen", "qwen3.8-flash"): (0.15, 0.47, "2026-12-15"),
+        ("qwen", "qwen3.7-plus"): (0.4, 1.6, "2026-12-15"),
         ("zai", "glm-5.4"): (1.4, 4.4, "2026-12-02"),
         ("zai", "glm-5.3"): (1.4, 4.4, "2026-12-02"),
         ("typesafe", "jev-latest"): (0.042, 0.0, "2026-12-07"),
@@ -1485,7 +1486,7 @@ def test_qwen4_35b_a3b_uses_international_list_rate():
     assert model["output_cost_per_million"] == 0.36
     assert model["cached_input_cost_per_million"] is None
     assert "cache_write_input_cost_per_million" not in model
-    assert model["pricing_metadata"]["as_of"] == "2026-12-05"
+    assert model["pricing_metadata"]["as_of"] == "2026-12-15"
     assert model["pricing_metadata"]["source_url"] == (
         "https://www.alibabacloud.com/help/en/model-studio/model-pricing"
     )
@@ -1503,7 +1504,7 @@ def test_native_model_studio_cache_price_needs_reviewed_account_evidence(model_i
     assert model["pricing_metadata"]["source_url"] == (
         "https://www.alibabacloud.com/help/en/model-studio/model-pricing"
     )
-    assert model["pricing_metadata"]["as_of"] == "2026-12-07"
+    assert model["pricing_metadata"]["as_of"] == "2026-12-15"
     cached = {"input_tokens": 100, "cached_input_tokens": 50, "output_tokens": 10}
     assert estimate_sample_cost(cached, model) is None
     uncached = {**cached, "cached_input_tokens": 0}

@@ -47,8 +47,10 @@ changes of the pull request.
 leaves every ID with no named usable replacement, every stale row and every
 file under `.github/workflows/` alone, as well as the candidate file and
 llm-preflight's own records (anything under `.llm-preflight/`,
-`*.preflight.json` and JSON files with an `approvals` key); the body lists
-those under "Not changed". A model row with a price or another key the candidate
+`*.preflight.json` and JSON files with an `approvals` key) and a symbolic
+link to another file (`reason: symlinked_file`; the file it points to is
+edited under its own path when the scan reads it, and otherwise left for you to
+change by hand); the body lists those under "Not changed". A model row with a price or another key the candidate
 does not copy (`config_row_has_overrides`) in a JSON file other than `--config`
 is left alone too (in any file that holds JSON, whatever its name), because the replacement would keep the old model's prices;
 change that row by hand. The skip itself never makes the verdict `inconclusive`. The source scan does not read Bedrock model IDs, so they are neither

@@ -119,6 +119,8 @@ def _skip_reason(
         return "candidate_file"
     if _is_record(target):
         return "llm_preflight_record"
+    if target != root.resolve() / reference["path"]:
+        return "symlinked_file"
     return None
 
 

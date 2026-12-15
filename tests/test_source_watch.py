@@ -1161,3 +1161,41 @@ def test_real_bundle_watches_every_new_deprecation_page():
     assert {sw.watched_url(u) for u in REAL_DEPRECATION_URLS.values()} <= set(
         sw.cited_urls()
     )
+
+
+def _redirect(sw, handler, location):
+    import urllib.request
+
+    request = urllib.request.Request("https://example.test/x")
+    return handler.redirect_request(
+        request, None, 302, "Found", {"location": location}, location
+    )
+
+
+def test_redirect_to_non_https_is_refused(sw):
+    handler = sw.HTTPSOnlyRedirectHandler()
+    for target in ("http://169.254.169.254/latest", "ftp://example.test/x"):
+        with pytest.raises(sw.FetchError, match="not an https URL"):
+            _redirect(sw, handler, target)
+
+
+def test_redirect_to_https_is_followed(sw):
+    handler = sw.HTTPSOnlyRedirectHandler()
+    followed = _redirect(sw, handler, "https://other.test/y")
+    assert followed.full_url == "https://other.test/y"
+
+
+def test_fetch_installs_the_https_only_redirect_handler(sw, monkeypatch):
+    import urllib.request
+
+    seen = []
+
+    def action(request, timeout):
+        seen.append(urllib.request._opener.handlers)
+        return _Response(b"ok")
+
+    _urlopen(sw, monkeypatch, action)
+    monkeypatch.setattr(urllib.request, "_opener", None)
+    sw.fetch("https://example.test/x")
+    assert any(isinstance(h, sw.HTTPSOnlyRedirectHandler) for h in seen[0])
+    monkeypatch.setattr(urllib.request, "_opener", None)

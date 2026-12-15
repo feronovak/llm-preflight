@@ -165,6 +165,15 @@ class FetchError(Exception):
     """A source could not be read; the message is safe to report."""
 
 
+class HTTPSOnlyRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Follow a redirect only when its target is https, on every hop."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # type: ignore[no-untyped-def]
+        if not newurl.startswith("https://"):
+            raise FetchError("not an https URL")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
 def fetch(url: str) -> bytes:
     """GET a public URL with a size cap; raise FetchError with a short reason."""
     if not url.startswith("https://"):
@@ -172,9 +181,12 @@ def fetch(url: str) -> bytes:
     request = urllib.request.Request(
         url, headers={"User-Agent": "llm-preflight-source-watch"}
     )
+    urllib.request.install_opener(urllib.request.build_opener(HTTPSOnlyRedirectHandler))
     try:
         with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response:  # nosec B310
             body = response.read(MAX_BYTES + 1)
+    except FetchError:
+        raise
     except Exception as error:
         status = getattr(error, "code", None)
         raise FetchError(

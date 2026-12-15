@@ -21,6 +21,8 @@ ROOT = Path(__file__).parent.parent
 FIXTURE = ROOT / "tests" / "fixtures" / "retirement_repo"
 BRANCH = "llm-preflight/retirement-fix"
 REPOSITORY = "acme/app"
+EXIT_FAIL = 1
+EXIT_INCONCLUSIVE = 3
 APPROVE_STEP = "Run the approved retirement check"
 PREPARE_STEP = "Open or update the retirement fix pull request"
 
@@ -60,6 +62,7 @@ cli.save_result = lambda result, out: out / "saved.json"
 """
 
 GH_SHIM = """#!{python}
+import json
 import os
 import shutil
 import subprocess
@@ -85,11 +88,39 @@ def get(name, default=""):
     return path.read_text() if path.exists() else default
 
 
+def git(*cmd):
+    return subprocess.run(["git", "--git-dir", os.environ["GH_REMOTE"], *cmd],
+                          capture_output=True, text=True, check=True).stdout.strip()
+
+
+def answer(fields, available, jq):
+    # What gh prints: only the requested --json fields, through --jq if given.
+    if not fields:
+        sys.exit("gh: --json needs fields")
+    unknown = [f for f in fields.split(",") if f not in available]
+    if unknown:
+        sys.exit("gh: unknown JSON field: " + ",".join(unknown))
+    data = {f: available[f] for f in fields.split(",")}
+    if not jq:
+        print(json.dumps(data))
+        return
+    done = subprocess.run(["jq", "-r", jq], input=json.dumps(data),
+                          capture_output=True, text=True)
+    if done.returncode:
+        sys.exit("gh: bad --jq: " + done.stderr)
+    sys.stdout.write(done.stdout)
+
+
 command = args[:2]
 if command == ["repo", "view"]:
-    print("main")
+    answer(option("--json"), {"defaultBranchRef": {"name": "main"}}, option("--jq"))
 elif command == ["pr", "list"]:
-    print("1" if (state / "number").exists() else "")
+    numbers = [{"number": 1}] if (state / "number").exists() else []
+    if option("--json") != "number":
+        sys.exit("gh: unknown JSON field: " + str(option("--json")))
+    done = subprocess.run(["jq", "-r", option("--jq")], input=json.dumps(numbers),
+                          capture_output=True, text=True, check=True)
+    sys.stdout.write(done.stdout)
 elif command == ["pr", "create"]:
     put("number", "1")
     put("draft", "true")
@@ -102,22 +133,19 @@ elif command == ["pr", "edit"]:
 elif command == ["pr", "ready"]:
     put("draft", "true" if "--undo" in args else "false")
 elif command == ["pr", "view"]:
-    if option("--json") == "isDraft":
-        print(get("draft", "true"))
-    else:
-        git = ["git", "--git-dir", os.environ["GH_REMOTE"]]
-        head = get("head", "{branch}")
-        oid = subprocess.run(git + ["rev-parse", "{branch}"], capture_output=True,
-                             text=True, check=True).stdout.strip()
-        count = subprocess.run(git + ["rev-list", "--count", "main.." + "{branch}"],
-                               capture_output=True, text=True, check=True).stdout.strip()
-        print("\\t".join([head, get("cross", "false"), get("pr_state", "OPEN"), oid, count]))
+    count = get("commits") or git("rev-list", "--count", "main..{branch}")
+    answer(option("--json"), {
+        "isDraft": get("draft", "true") == "true",
+        "headRefName": get("head", "{branch}"),
+        "isCrossRepository": get("cross", "false") == "true",
+        "state": get("pr_state", "OPEN"),
+        "headRefOid": git("rev-parse", "{branch}"),
+        "commits": [{"oid": str(n)} for n in range(int(count))],
+    }, option("--jq"))
 elif command[0] == "api":
     sha = args[1].rsplit("/", 1)[1]
-    line = subprocess.run(["git", "--git-dir", os.environ["GH_REMOTE"], "rev-list",
-                           "--parents", "-n1", sha], capture_output=True, text=True,
-                          check=True).stdout.split()
-    print(" ".join(line[1:]))
+    parents = git("rev-list", "--parents", "-n1", sha).split()[1:]
+    answer("parents", {"parents": [{"sha": p} for p in parents]}, option("--jq"))
 else:
     sys.exit("unexpected gh call: " + " ".join(args))
 """
@@ -155,7 +183,9 @@ class Sandbox:
         mock.mkdir()
         (mock / "sitecustomize.py").write_text(SITECUSTOMIZE)
         gh = self.bin / "gh"
-        gh.write_text(GH_SHIM.format(python=sys.executable, branch=BRANCH))
+        gh.write_text(
+            GH_SHIM.replace("{python}", sys.executable).replace("{branch}", BRANCH)
+        )
         gh.chmod(0o755)
         command = self.bin / "llm-preflight"
         command.write_text(
@@ -191,14 +221,9 @@ class Sandbox:
         return target
 
     def env(self, **variables):
-        base = {
-            key: value
-            for key, value in os.environ.items()
-            if not key.startswith(("GITHUB_", "RUNNER_"))
-        }
+        # Only what the steps need: no HOME, no provider keys of this machine.
         return {
-            **base,
-            "PATH": f"{self.bin}:{os.environ['PATH']}",
+            "PATH": f"{self.bin}:/usr/bin:/bin",
             "GH_STATE": str(self.gh_state),
             "GH_REMOTE": str(self.remote),
             "CALLS_FILE": str(self.calls),
@@ -378,13 +403,17 @@ def test_retirement_steps_never_run_python_from_the_checkout(sandbox):
     assert approved.returncode == 0, approved.stderr
 
 
-@pytest.mark.parametrize("state", ["fail", "inconclusive"])
-def test_not_passing_check_updates_the_body_and_keeps_the_draft(prepared, state):
+@pytest.mark.parametrize(
+    ("state", "exit_code"), [("fail", EXIT_FAIL), ("inconclusive", EXIT_INCONCLUSIVE)]
+)
+def test_not_passing_check_updates_the_body_and_keeps_the_draft(
+    prepared, state, exit_code
+):
     result = prepared.approve(
         prepared.checkout(), prepared.approval_line(), smoke=state
     )
 
-    assert result.returncode in (1, 3), result.stderr
+    assert result.returncode == exit_code, result.stderr
     assert prepared.pr("draft") == "true"
     assert f"**Verdict: {state}**" in prepared.pr("body")
 
@@ -408,6 +437,7 @@ def test_action_gate_accepts_owner_member_collaborator(prepared, association):
         {"association": ""},
         {"head": "feature/other"},
         {"cross": "true"},
+        {"commits": "2"},
         {"pr_state": "CLOSED"},
         {"action": "edited"},
         {"pull_request": False},
@@ -417,10 +447,14 @@ def test_action_gate_accepts_owner_member_collaborator(prepared, association):
 def test_action_gate_requires_member_association_and_bot_branch(prepared, case):
     """A valid approval line from the wrong commenter or on the wrong pull request."""
     line = prepared.approval_line()
-    for name in ("head", "cross", "pr_state"):
+    for name in ("head", "cross", "pr_state", "commits"):
         if name in case:
             (prepared.gh_state / name).write_text(case[name])
-    options = {k: v for k, v in case.items() if k not in ("head", "cross", "pr_state")}
+    options = {
+        k: v
+        for k, v in case.items()
+        if k not in ("head", "cross", "pr_state", "commits")
+    }
 
     result = prepared.approve(prepared.checkout(), line, **options)
 

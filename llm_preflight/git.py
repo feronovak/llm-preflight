@@ -38,6 +38,22 @@ _HARDENING = (
     "-c",
     "protocol.allow=never",
 )
+# The subcommands run_git accepts, with the options placed after each one. A
+# diff driver's command cannot be disabled by configuration (an empty value
+# makes Git fail), so patch output switches drivers off per command instead.
+# Any other subcommand is refused: range-diff, for one, runs textconv even
+# with --no-textconv.
+_NO_DRIVERS = ("--no-ext-diff", "--no-textconv")
+_SUBCOMMANDS: dict[str, tuple[str, ...]] = {
+    "check-ignore": (),
+    "ls-files": (),
+    "rev-parse": (),
+    "diff": _NO_DRIVERS,
+    "log": _NO_DRIVERS,
+    "show": _NO_DRIVERS,
+}
+# These would turn the diff drivers back on.
+_DRIVER_OPTIONS = ("--ext-diff", "--textconv")
 
 
 def run_git(
@@ -47,8 +63,12 @@ def run_git(
 
     Raises FileNotFoundError when Git is not installed, CalledProcessError when
     Git fails and check is true, and ValueError when a configured filter driver
-    cannot be disabled.
+    cannot be disabled, the arguments are empty or start with an option, the
+    subcommand is not one of _SUBCOMMANDS, or an argument turns diff drivers on.
     """
+    subcommand, *rest = arguments or ("",)
+    if subcommand not in _SUBCOMMANDS or any(a in _DRIVER_OPTIONS for a in rest):
+        raise ValueError("run_git does not accept these Git arguments")
     executable = shutil.which("git")
     if executable is None:
         raise FileNotFoundError("git is not installed")
@@ -62,7 +82,7 @@ def run_git(
     overrides = _filter_overrides(command, environment)
     # No shell is used; callers pass fixed arguments or a validated reference.
     return subprocess.run(  # nosec B603
-        [*command, *overrides, *arguments],
+        [*command, *overrides, subcommand, *_SUBCOMMANDS[subcommand], *rest],
         check=check,
         # Git prints file names as raw bytes. Undecodable bytes become
         # surrogates, so a name that is not UTF-8 still opens as a path.

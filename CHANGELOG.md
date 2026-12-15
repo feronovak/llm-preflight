@@ -6,6 +6,8 @@ All notable changes to this project are documented here.
 
 ### Fixed
 
+- Security: the Git commands that `--change-plan`, `--audit-source` and the attestation checks run on a repository never start a diff driver (`textconv`, a driver `command` or `diff.external`) that the repository configures, and they refuse a Git subcommand they were not written for.
+
 - A streamed provider response is now read in bounded pieces, so an endpoint that sends one very long line with no newline is stopped at the 8 MiB safety limit instead of after the whole line is held in memory. The error message, exit codes and verdicts are unchanged.
 
 - `--change-plan` now lists a changed symbolic link that points outside the repository in `unreadable_files` instead of skipping it: `files_unreadable` counts it, `plan_incomplete` is `true` and `requires_preflight_review` is `true`. The target is still never read. Breaking: a clean repository whose only change was such a link used to report `plan_incomplete: false` and `requires_preflight_review: false`; it now reports both as `true`, so a CI step that gates on `requires_preflight_review` stops passing. Review the link, or remove it from the change. See [change plans](docs/automation/change-plans.md).

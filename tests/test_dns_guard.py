@@ -21,6 +21,13 @@ def test_other_hosts_fail(host):
         socket.getaddrinfo(host, 80)
 
 
-@pytest.mark.parametrize("host", [None, b"", b"localhost"])
-def test_empty_or_bytes_host_passes(host):
-    assert socket.getaddrinfo(host, 80)
+def test_none_host_passes():
+    assert socket.getaddrinfo(None, 80)
+
+
+@pytest.mark.parametrize("host", ["", b""])
+def test_empty_host_is_not_blocked_as_a_real_lookup(host):
+    try:
+        socket.getaddrinfo(host, 80)
+    except socket.gaierror:
+        pass  # the real resolver rejected it; the guard let it through

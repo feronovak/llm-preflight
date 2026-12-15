@@ -27,6 +27,7 @@ BEDROCK_LIFECYCLE_URL = (
     "https://docs.aws.amazon.com/bedrock/latest/userguide/model-lifecycle-legacy.html"
 )
 BEDROCK_ERGO_URL = "https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-ergo-1-0.html"
+META_PRICING_URL = "https://dev.meta.ai/docs/pricing-rate-limits"
 MINIMAX_MODELS_URL = "https://platform.minimax.io/docs/faq/models.md"
 MISTRAL_MODELS_URL = "https://docs.mistral.ai/models"
 RETIREMENT_PROVIDERS: tuple[str, ...] = (
@@ -34,6 +35,7 @@ RETIREMENT_PROVIDERS: tuple[str, ...] = (
     "bedrock",
     "foundry",
     "gemini",
+    "meta",
     "minimax",
     "mistral",
     "openai",
@@ -143,6 +145,21 @@ def _minimax(
     return _row(
         status,
         source_url=MINIMAX_MODELS_URL,
+        retirement_date=retirement_date,
+        replacement=replacement,
+        as_of=as_of,
+    )
+
+
+def _meta(
+    status: str,
+    retirement_date: str | None = None,
+    replacement: str | None = None,
+    as_of: str = _REVIEWED,
+) -> dict[str, Any]:
+    return _row(
+        status,
+        source_url=META_PRICING_URL,
         retirement_date=retirement_date,
         replacement=replacement,
         as_of=as_of,
@@ -540,6 +557,19 @@ _MINIMAX: dict[str, dict[str, Any]] = {
     },
 }
 
+# Meta: the "Contributor mode on Model API ends December 16, 2026" notice on the
+# pricing page. The two Contributor-mode variants of Muse Spark are removed from
+# Model API (and Muse Code pay-as-you-go) at 8am PT that day, and the page names
+# the Standard ID as the replacement. A Muse Code subscription is not affected.
+# The day is a UTC date, so the verdict turns 16 hours before 8am PT. The page
+# lists no other removal.
+_META: dict[str, dict[str, Any]] = {
+    f"muse-spark-{version}-contributor": _meta(
+        "deprecated", "2026-12-16", f"muse-spark-{version}", as_of="2026-12-15"
+    )
+    for version in ("1.3", "1.2")
+}
+
 _MISTRAL_LARGE_4 = "mistral-large-4-0"
 _MISTRAL_SMALL_4 = "mistral-small-2603"
 _MINISTRAL_14B = "ministral-14b-2512"
@@ -632,6 +662,7 @@ PUBLIC_RETIREMENTS: dict[tuple[str, str], dict[str, Any]] = {
     **{("gemini", model): row for model, row in _GEMINI.items()},
     **{("bedrock", model): row for model, row in _BEDROCK.items()},
     **{("foundry", model): row for model, row in _FOUNDRY.items()},
+    **{("meta", model): row for model, row in _META.items()},
     **{("minimax", model): row for model, row in _MINIMAX.items()},
     **{("mistral", model): row for model, row in _MISTRAL.items()},
 }

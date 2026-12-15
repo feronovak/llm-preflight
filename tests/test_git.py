@@ -43,7 +43,11 @@ def test_run_git_never_runs_a_configured_diff_command(
 
 @pytest.mark.parametrize(
     ("arguments", "lines"),
-    [(("diff",), ["-two", "+three"]), (("show", "HEAD"), ["-one", "+two"])],
+    [
+        (("diff",), ["-two", "+three"]),
+        (("show", "HEAD"), ["-one", "+two"]),
+        (("log", "-p", "-1"), ["-one", "+two"]),
+    ],
 )
 def test_run_git_still_prints_the_raw_patch(tmp_path, tripwire, arguments, lines):
     repo = _changed_repository(tmp_path / "repo")

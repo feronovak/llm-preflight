@@ -923,3 +923,109 @@ def test_priced_uncovered_row_in_other_config_no_longer_blocks_the_line(
     result = _prepare(monkeypatch, capsys, repo)
     assert result["approval_line"] is not None
     assert result["reason"] == "paid check not approved"
+
+
+def _link_to_app(repo, name="a_link.py"):
+    (repo / "z_real.py").write_text('MODEL = "gpt-4o"\n', encoding="utf-8")
+    (repo / name).symlink_to("z_real.py")
+
+
+def test_symlinked_source_file_is_skipped_not_written_through(
+    rows, spend, repo, monkeypatch, capsys
+):
+    _link_to_app(repo)
+    result = _prepare(monkeypatch, capsys, repo)
+    assert (repo / "a_link.py").is_symlink()
+    assert [s["path"] for s in result["swaps"] if s["path"].endswith(".py")].count(
+        "z_real.py"
+    ) == 1
+    assert 'gpt-4o"' not in (repo / "z_real.py").read_text()
+    assert all(s["path"] != "a_link.py" for s in result["swaps"])
+    assert ("a_link.py", "symlinked_file") in {
+        (s["path"], s["reason"]) for s in result["skipped"]
+    }
+
+
+def test_body_lists_a_symlinked_file_once_under_not_changed(
+    rows, spend, repo, monkeypatch, capsys
+):
+    _link_to_app(repo)
+    _prepare(monkeypatch, capsys, repo)
+    body = _body(repo)
+    assert body.count("a_link.py") == 1
+    assert "a_link.py:1" not in body.split("Not changed")[0]
+
+
+def test_symlink_to_a_file_in_a_subdirectory_is_skipped(
+    rows, spend, repo, monkeypatch, capsys
+):
+    (repo / "real").mkdir()
+    (repo / "real" / "m.py").write_text('MODEL = "gpt-4o"\n', encoding="utf-8")
+    (repo / "m_link.py").symlink_to("real/m.py")
+    result = _prepare(monkeypatch, capsys, repo)
+    assert [s["path"] for s in result["swaps"]].count("real/m.py") == 1
+    assert all(s["path"] != "m_link.py" for s in result["swaps"])
+    assert ("m_link.py", "symlinked_file") in {
+        (s["path"], s["reason"]) for s in result["skipped"]
+    }
+
+
+def _solo_repo(repo, target):
+    solo = repo.parent / "solo"
+    solo.mkdir()
+    (solo / target).write_text('MODEL = "gpt-4o"\n', encoding="utf-8")
+    (solo / "a_link.py").symlink_to(target)
+    return solo
+
+
+def test_symlink_to_unscanned_file_is_not_written(
+    rows, spend, repo, monkeypatch, capsys
+):
+    solo = _solo_repo(repo, "notes.txt")
+    before = (solo / "notes.txt").read_bytes()
+    result = _prepare(monkeypatch, capsys, solo, config=None)
+    assert (solo / "notes.txt").read_bytes() == before
+    assert (solo / "a_link.py").is_symlink()
+    assert result["swaps"] == [] and result["decision"] == "none"
+    assert ("a_link.py", "symlinked_file") in {
+        (s["path"], s["reason"]) for s in result["skipped"]
+    }
+
+
+def test_files_written_match_swap_paths_with_symlink(
+    rows, spend, repo, monkeypatch, capsys
+):
+    _link_to_app(repo)
+    files = [p for p in repo.rglob("*") if p.is_file() and not p.is_symlink()]
+    before = {p: p.read_bytes() for p in files}
+    result = _prepare(monkeypatch, capsys, repo)
+    changed = {
+        p.relative_to(repo).as_posix()
+        for p, data in before.items()
+        if p.read_bytes() != data
+    }
+    assert changed == {s["path"] for s in result["swaps"]}
+    assert "z_real.py" in changed and "a_link.py" not in changed
+
+
+def test_approval_after_symlink_prepare_names_real_file(
+    rows, spend, repo, monkeypatch, capsys
+):
+    _link_to_app(repo)
+    line = _line(monkeypatch, capsys, repo)
+    main = _main_checkout(repo)
+    _link_to_app(main)
+    code, run, _ = _approve(monkeypatch, capsys, main, line)
+    paths = {s["path"] for s in run["swaps"]}
+    assert code == 0 and "z_real.py" in paths and "a_link.py" not in paths
+
+
+def test_workflow_symlink_keeps_its_workflow_reason(
+    rows, spend, repo, monkeypatch, capsys
+):
+    workflow = repo / ".github" / "workflows" / "ci.yml"
+    (repo / "models.yml").symlink_to(workflow)
+    result = _prepare(monkeypatch, capsys, repo)
+    assert ("models.yml", "workflow_file") in {
+        (s["path"], s["reason"]) for s in result["skipped"]
+    }

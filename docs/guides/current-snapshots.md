@@ -1,6 +1,6 @@
 # Official pricing snapshots and native routes
 
-**Last reviewed:** 2026-12-14 · **As of:** v2.31.0
+**Last reviewed:** 2026-12-15 · **As of:** v2.31.0
 
 This is not a ranking or a complete list of callable models. The catalogue can
 discover IDs returned by supported metadata endpoints; configured native routes
@@ -11,8 +11,8 @@ public-route rates, not account access or model quality.
 The `gpt-5.6-sol`, `gpt-5.6-terra` rows were reviewed on 2026-12-02 and
 become stale on 2027-01-02. The official pages now list Sol at 5.00 input and
 30.00 output per million tokens; Terra's rates are unchanged. The `glm-5.4` row, the eight `mistral-small` and `ministral` rows and the
-`glm-5.3`, `glm-5.3-flash` and `glm-5.3-flashx`, four `deepseek` and two `minimax`
-rows were reviewed on 2026-12-02 and become stale on 2027-01-02. The `MiniMax-M4` row was reviewed on 2026-12-04 and becomes stale on 2027-01-04. The `gpt-6-cyber` row was reviewed on 2026-12-03 and becomes stale on 2027-01-03: the official model page now lists the long-context cache-write rate. The two `bedrock` rows were reviewed on 2026-12-02 (stale
+`glm-5.3`, `glm-5.3-flash` and `glm-5.3-flashx` and two `minimax`
+rows were reviewed on 2026-12-02 and become stale on 2027-01-02. The four `deepseek` rows were re-read on 2026-12-15 and become stale on 2027-01-15: prices are unchanged, and `deepseek-flash` is now served by DeepSeek-V4.1-Flash-1214. The `MiniMax-M4` row was reviewed on 2026-12-04 and becomes stale on 2027-01-04. The `gpt-6-cyber` row was reviewed on 2026-12-03 and becomes stale on 2027-01-03: the official model page now lists the long-context cache-write rate. The two `bedrock` rows were reviewed on 2026-12-02 (stale
 2027-01-02) and the six `cohere` rows on 2026-12-03 (stale 2027-01-03). The `kimi-k3.1-pro` and `kimi-k3.1-pro-highspeed` rows were reviewed on 2026-12-05 and become stale on 2027-01-05. Every other price row
 was reviewed on 2026-12-07 and becomes stale on 2027-01-07. Explicit owner overrides
 retain their own evidence and review dates. The six `meta` Muse rows were re-read against Meta's pricing page on 2026-12-15 with every value unchanged, and become stale on 2027-01-15. The `claude-mythos-5`, `claude-mythos-5-1`, `claude-sonnet-5-5`, `claude-haiku-5-5` and `claude-haiku-4-5-20251001` rows were re-read against their official overview pages on 2026-12-12 and become stale on 2027-01-12. The `gpt-6.3-astra` row was reviewed on 2026-12-12 and becomes stale on 2027-01-12. The five `qwen` rows were re-read on 2026-12-15 and become stale on 2027-01-15.
@@ -127,10 +127,10 @@ Responses API, so a run needs `adapter: openai_responses`.
 | `xai` | `grok-4.20-0309-reasoning` | 1.25 | 2.50 | 2026-12-07 |
 | `xai` | `grok-4.20-0309-non-reasoning` | 1.25 | 2.50 | 2026-12-07 |
 | `xai` | `grok-4.20-multi-agent-0309` | 1.25 | 2.50 | 2026-12-07 |
-| `deepseek` | `deepseek-flash` | 0.30 | 1.20 | 2026-12-02 |
-| `deepseek` | `deepseek-v4-flash` | 0.30 | 1.20 | 2026-12-02 |
-| `deepseek` | `deepseek-v4-flash-vision-exp` | 0.30 | 1.20 | 2026-12-02 |
-| `deepseek` | `deepseek-v4-pro` | 1.32 | 3.96 | 2026-12-02 |
+| `deepseek` | `deepseek-flash` | 0.30 | 1.20 | 2026-12-15 |
+| `deepseek` | `deepseek-v4-flash` | 0.30 | 1.20 | 2026-12-15 |
+| `deepseek` | `deepseek-v4-flash-vision-exp` | 0.30 | 1.20 | 2026-12-15 |
+| `deepseek` | `deepseek-v4-pro` | 1.32 | 3.96 | 2026-12-15 |
 | `qwen` | `qwen4-max` | 1.50 | 4.50 | 2026-12-15 |
 | `qwen` | `qwen3.8-max` | 2.00 | 6.00 | 2026-12-15 |
 | `qwen` | `qwen3.8-flash` | 0.15 | 0.47 | 2026-12-15 |
@@ -208,7 +208,7 @@ price; with `max_output_tokens` 8 the reply reported 8 output tokens and no
 visible text, so allow room above the expected answer.
 
 DeepSeek rows use peak rates (input, cache hit, output); off-peak is half. The Bedrock rows are keyed by the inference-profile ID, apply only on a `bedrock-runtime` host and include the AWS 30-minute cache write rate; the bare `amazon.ergo-1.0` and an `eu.` profile have no row. DeepSeek's pricing page lists `deepseek-v4-flash` and
-`deepseek-v4-flash-vision-exp` as retired legacy names that `deepseek-flash` serves at the Flash price; it gives no retirement date, so those rows stay priced. Mistral prints two non-alias IDs for Small 4 and each Ministral 3 size; a one-request smoke on 2026-12-02 showed the API accepts `mistral-small-2603`, `ministral-14b-2512`, `ministral-8b-2512` and `ministral-3b-2512` and rejects the longer versioned IDs (`Invalid model`), which keep their price rows because the model pages print them. Cohere rows come from the legacy-model FAQ on `cohere.com/pricing`; it states the deprecated rates (`command-r`, `command-r-plus` as the aliases of the 03-2024 and 04-2024 models, and `command-light`) for existing customers, gives no shutdown date, and lists `command` at a legacy rate for existing customers without a bundled row; no other Command model has a row. Z.ai rows use input, cache read and output rates. The Z.ai page re-read on 2026-12-03 matches all four rows and lists cached-input storage as limited-time free; storage is not priced here. Qwen rows use USD list rates; the
+`deepseek-v4-flash-vision-exp` as retired legacy names that `deepseek-flash` (V4.1-Flash-1214) serves at the Flash price; it gives no retirement date, so those rows stay priced. Mistral prints two non-alias IDs for Small 4 and each Ministral 3 size; a one-request smoke on 2026-12-02 showed the API accepts `mistral-small-2603`, `ministral-14b-2512`, `ministral-8b-2512` and `ministral-3b-2512` and rejects the longer versioned IDs (`Invalid model`), which keep their price rows because the model pages print them. Cohere rows come from the legacy-model FAQ on `cohere.com/pricing`; it states the deprecated rates (`command-r`, `command-r-plus` as the aliases of the 03-2024 and 04-2024 models, and `command-light`) for existing customers, gives no shutdown date, and lists `command` at a legacy rate for existing customers without a bundled row; no other Command model has a row. Z.ai rows use input, cache read and output rates. The Z.ai page re-read on 2026-12-03 matches all four rows and lists cached-input storage as limited-time free; storage is not priced here. Qwen rows use USD list rates; the
 Qwen 3.7 Plus source currently shows a temporary 20% discount, so this snapshot
 is a conservative estimate for that model. It has a higher band above 256k
 input. GPT-5.5, GPT-6 and several Grok/Gemini IDs have long-context bands.

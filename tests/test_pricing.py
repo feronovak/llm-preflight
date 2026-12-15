@@ -708,7 +708,7 @@ def test_deepseek_flash_snapshot_uses_conservative_peak_rates(model_id):
     assert model["input_cost_per_million"] == 0.3
     assert model["output_cost_per_million"] == 1.2
     assert model["cached_input_cost_per_million"] == 0.006
-    assert model["pricing_metadata"]["as_of"] == "2026-12-02"
+    assert model["pricing_metadata"]["as_of"] == "2026-12-15"
     assert model["pricing_metadata"]["source_url"] == (
         "https://api-docs.deepseek.com/quick_start/pricing"
     )
@@ -838,7 +838,7 @@ def test_deepseek_v4_pro_snapshot_uses_conservative_peak_rates():
     assert model["input_cost_per_million"] == 1.32
     assert model["output_cost_per_million"] == 3.96
     assert model["cached_input_cost_per_million"] == 0.044
-    assert model["pricing_metadata"]["as_of"] == "2026-12-02"
+    assert model["pricing_metadata"]["as_of"] == "2026-12-15"
     assert model["pricing_metadata"]["source_url"] == (
         "https://api-docs.deepseek.com/quick_start/pricing"
     )
@@ -966,10 +966,10 @@ def test_public_pricing_snapshot_is_reviewed_for_this_release():
         ("xai", "grok-4.5"): (2.0, 6.0, "2026-12-07"),
         ("xai", "grok-4.6"): (2.0, 6.0, "2026-12-07"),
         ("xai", "grok-4.7"): (2.0, 6.0, "2026-12-07"),
-        ("deepseek", "deepseek-flash"): (0.3, 1.2, "2026-12-02"),
-        ("deepseek", "deepseek-v4-flash"): (0.3, 1.2, "2026-12-02"),
-        ("deepseek", "deepseek-v4-flash-vision-exp"): (0.3, 1.2, "2026-12-02"),
-        ("deepseek", "deepseek-v4-pro"): (1.32, 3.96, "2026-12-02"),
+        ("deepseek", "deepseek-flash"): (0.3, 1.2, "2026-12-15"),
+        ("deepseek", "deepseek-v4-flash"): (0.3, 1.2, "2026-12-15"),
+        ("deepseek", "deepseek-v4-flash-vision-exp"): (0.3, 1.2, "2026-12-15"),
+        ("deepseek", "deepseek-v4-pro"): (1.32, 3.96, "2026-12-15"),
         ("qwen", "qwen4-max"): (1.5, 4.5, "2026-12-15"),
         ("qwen", "qwen3.8-max"): (2.0, 6.0, "2026-12-15"),
         ("qwen", "qwen3.8-flash"): (0.15, 0.47, "2026-12-15"),

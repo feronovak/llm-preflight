@@ -516,6 +516,10 @@ def test_current_release_refreshes_every_reviewed_snapshot_row():
         "qwen3.8-flash",
         "qwen3.7-plus",
         "qwen4-35b-a3b",
+        "deepseek-flash",
+        "deepseek-v4-flash",
+        "deepseek-v4-flash-vision-exp",
+        "deepseek-v4-pro",
     }
     assert priced_on("2026-12-12") == {
         "claude-mythos-5",
@@ -537,10 +541,6 @@ def test_current_release_refreshes_every_reviewed_snapshot_row():
         "glm-5.3",
         "glm-5.3-flash",
         "glm-5.3-flashx",
-        "deepseek-flash",
-        "deepseek-v4-flash",
-        "deepseek-v4-flash-vision-exp",
-        "deepseek-v4-pro",
         "MiniMax-M3",
         "MiniMax-M3.1-Flash",
         "mistral-small-4-0-26-03",

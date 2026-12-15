@@ -17,7 +17,7 @@ def test_current_snapshots_doc_lists_every_official_pricing_id():
 
     page = (ROOT / "docs/guides/current-snapshots.md").read_text()
 
-    assert "**Last reviewed:** 2026-12-14 · **As of:** v2.31.0" in page
+    assert "**Last reviewed:** 2026-12-15 · **As of:** v2.31.0" in page
     from llm_preflight import __version__
 
     assert f"Package version: **{__version__}**" in page
@@ -2438,3 +2438,10 @@ def test_pricing_guide_states_the_openai_service_tier_limit():
     )
     assert "Other OpenAI models accept it" not in excluded
     assert "tier named in the response is not read" in excluded
+
+
+def test_native_providers_names_the_current_deepseek_flash_snapshot():
+    page = (ROOT / "docs/guides/native-providers.md").read_text()
+
+    assert "V4.1-Flash-1214" in page
+    assert "Flash-1017" not in page

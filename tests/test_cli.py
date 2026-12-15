@@ -2099,7 +2099,12 @@ def test_catalog_init_minimax_filter_covers_m3_and_m4(monkeypatch, tmp_path):
     (include,) = [
         item["include"] for item in watch["discovery"] if item["provider"] == "minimax"
     ]
-    for model in ("MiniMax-M4", "MiniMax-M3", "MiniMax-M3.1-Flash"):
+    for model in (
+        "MiniMax-M4",
+        "MiniMax-M4-Highspeed",
+        "MiniMax-M3",
+        "MiniMax-M3.1-Flash",
+    ):
         assert re.search(include, model), model
     assert not re.search(include, "MiniMax-M2.5")
 

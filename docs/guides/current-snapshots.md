@@ -11,8 +11,7 @@ public-route rates, not account access or model quality.
 The `gpt-5.6-sol`, `gpt-5.6-terra` rows were reviewed on 2026-12-02 and
 become stale on 2027-01-02. The official pages now list Sol at 5.00 input and
 30.00 output per million tokens; Terra's rates are unchanged. The `glm-5.4` row, the eight `mistral-small` and `ministral` rows and the
-`glm-5.3`, `glm-5.3-flash` and `glm-5.3-flashx` and two `minimax`
-rows were reviewed on 2026-12-02 and become stale on 2027-01-02. The four `deepseek` rows were re-read on 2026-12-15 and become stale on 2027-01-15: prices are unchanged, and `deepseek-flash` is now served by DeepSeek-V4.1-Flash-1214. The `MiniMax-M4` row was reviewed on 2026-12-04 and becomes stale on 2027-01-04. The `gpt-6-cyber` row was reviewed on 2026-12-03 and becomes stale on 2027-01-03: the official model page now lists the long-context cache-write rate. The two `bedrock` rows were reviewed on 2026-12-02 (stale
+`glm-5.3`, `glm-5.3-flash` and `glm-5.3-flashx` rows were reviewed on 2026-12-02 and become stale on 2027-01-02. The four `deepseek` rows were re-read on 2026-12-15 and become stale on 2027-01-15: prices are unchanged, and `deepseek-flash` is now served by DeepSeek-V4.1-Flash-1214. The four `minimax` rows were re-read against MiniMax's pricing page on 2026-12-15 and become stale on 2027-01-15: the `MiniMax-M3`, `MiniMax-M3.1-Flash` and `MiniMax-M4` prices are unchanged, and `MiniMax-M4-Highspeed` is new. The `gpt-6-cyber` row was reviewed on 2026-12-03 and becomes stale on 2027-01-03: the official model page now lists the long-context cache-write rate. The two `bedrock` rows were reviewed on 2026-12-02 (stale
 2027-01-02) and the six `cohere` rows on 2026-12-03 (stale 2027-01-03). The `kimi-k3.1-pro` and `kimi-k3.1-pro-highspeed` rows were reviewed on 2026-12-05 and become stale on 2027-01-05. Every other price row
 was reviewed on 2026-12-07 and becomes stale on 2027-01-07. Explicit owner overrides
 retain their own evidence and review dates. The six `meta` Muse rows were re-read against Meta's pricing page on 2026-12-15 with every value unchanged, and become stale on 2027-01-15. The `claude-mythos-5`, `claude-mythos-5-1`, `claude-sonnet-5-5`, `claude-haiku-5-5` and `claude-haiku-4-5-20251001` rows were re-read against their official overview pages on 2026-12-12 and become stale on 2027-01-12. The `gpt-6.3-astra` row was reviewed on 2026-12-12 and becomes stale on 2027-01-12. The five `qwen` rows were re-read on 2026-12-15 and become stale on 2027-01-15.
@@ -142,9 +141,10 @@ Responses API, so a run needs `adapter: openai_responses`.
 | `anthropic` | `claude-mythos-5-1` | 10.00 | 50.00 | 2026-12-12 |
 | `moonshot` | `kimi-k3.1-pro` | 2.00 | 10.00 | 2026-12-05 |
 | `moonshot` | `kimi-k3.1-pro-highspeed` | 4.00 | 20.00 | 2026-12-05 |
-| `minimax` | `MiniMax-M3.1-Flash` | 0.15 | 0.60 | 2026-12-02 |
-| `minimax` | `MiniMax-M3` | 0.30 | 1.20 | 2026-12-02 |
-| `minimax` | `MiniMax-M4` | 0.80 | 3.10 | 2026-12-04 |
+| `minimax` | `MiniMax-M3.1-Flash` | 0.15 | 0.60 | 2026-12-15 |
+| `minimax` | `MiniMax-M3` | 0.30 | 1.20 | 2026-12-15 |
+| `minimax` | `MiniMax-M4` | 0.80 | 3.10 | 2026-12-15 |
+| `minimax` | `MiniMax-M4-Highspeed` | 1.60 | 6.20 | 2026-12-15 |
 | `mistral` | `mistral-large-4` | 0.70 | 2.10 | 2026-12-07 |
 | `mistral` | `mistral-large-4-0` | 0.70 | 2.10 | 2026-12-07 |
 | `mistral` | `mistral-small-4-0-26-03` | 0.15 | 0.60 | 2026-12-02 |

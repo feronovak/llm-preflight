@@ -146,6 +146,77 @@ def test_require_http_url_rejects_hostname_resolving_to_private_address(monkeypa
         require_http_url("https://provider.example/v1")
 
 
+def _answer(*addresses):
+    return lambda *args, **kwargs: [
+        (
+            socket.AF_INET6 if ":" in address else socket.AF_INET,
+            0,
+            0,
+            "",
+            (address, 443),
+        )
+        for address in addresses
+    ]
+
+
+def test_require_http_url_rejects_mixed_public_and_private_answer(monkeypatch):
+    monkeypatch.setattr(socket, "getaddrinfo", _answer("8.8.8.8", "10.0.0.7"))
+
+    with pytest.raises(ValueError, match="public host"):
+        require_http_url("https://provider.example/v1")
+
+
+def test_require_http_url_accepts_all_public_answer(monkeypatch):
+    monkeypatch.setattr(socket, "getaddrinfo", _answer("8.8.8.8", "1.1.1.1"))
+
+    require_http_url("https://provider.example/v1")
+
+
+def test_require_http_url_turns_resolve_failure_into_value_error(monkeypatch):
+    def fail(*args, **kwargs):
+        raise socket.gaierror("no such host")
+
+    monkeypatch.setattr(socket, "getaddrinfo", fail)
+
+    with pytest.raises(ValueError, match="could not be resolved") as exc_info:
+        require_http_url("https://provider.example/v1")
+
+    assert isinstance(exc_info.value.__cause__, OSError)
+
+
+def test_require_http_url_rejects_empty_answer(monkeypatch):
+    monkeypatch.setattr(socket, "getaddrinfo", lambda *args, **kwargs: [])
+
+    with pytest.raises(ValueError, match="public host"):
+        require_http_url("https://provider.example/v1")
+
+
+def test_require_http_url_rejects_ipv4_mapped_ipv6_literal():
+    with pytest.raises(ValueError, match="public host"):
+        require_http_url("http://[::ffff:10.0.0.7]/v1")
+
+
+def test_require_http_url_rejects_ipv4_mapped_ipv6_resolved_answer(monkeypatch):
+    monkeypatch.setattr(socket, "getaddrinfo", _answer("::ffff:10.0.0.7"))
+
+    with pytest.raises(ValueError, match="public host"):
+        require_http_url("https://provider.example/v1")
+
+
+def test_require_http_url_without_resolve_host_never_resolves(monkeypatch):
+    def fail(*args, **kwargs):
+        raise AssertionError("must not resolve")
+
+    monkeypatch.setattr(socket, "getaddrinfo", fail)
+
+    require_http_url("https://provider.example/v1", resolve_host=False)
+
+
+def test_require_http_url_without_resolve_host_still_rejects_private_literal():
+    with pytest.raises(ValueError, match="public host"):
+        require_http_url("http://10.0.0.7/v1", resolve_host=False)
+
+
 def test_provider_requests_refuse_redirects_instead_of_following_to_another_host():
     handler = NoRedirectHandler()
     request = urllib.request.Request("https://provider.example/v1")

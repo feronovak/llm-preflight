@@ -3,7 +3,8 @@
 import json
 import re
 import sys
-from datetime import datetime
+from datetime import date, datetime
+from pathlib import Path
 
 import pytest
 
@@ -18,7 +19,8 @@ from llm_preflight.pricing import (
     estimate_sample_cost,
 )
 from llm_preflight.redaction import redact_secrets
-from llm_preflight.source_audit import audit_source
+from llm_preflight.retirements import retirement_verdict
+from llm_preflight.source_audit import audit_source, audit_source_text
 
 PRICING_PAGE = "https://dev.meta.ai/docs/pricing-rate-limits"
 STANDARD_IDS = (
@@ -425,3 +427,43 @@ def test_replay_of_a_native_meta_override_ignores_the_default_route(tmp_path):
     source = json.loads((tmp_path / "benchmark.json").read_text())
     config = replay_config(result, source)
     assert config["models"][0]["base_url"] == "https://api.meta.ai/other"
+
+
+@pytest.mark.parametrize("model_id", CONTRIBUTOR_IDS)
+def test_meta_contributor_ids_retire_on_2026_12_16(model_id):
+    standard = model_id.removesuffix("-contributor")
+    before = retirement_verdict("meta", model_id, date(2026, 12, 15))
+    assert before["status"] == "retiring"
+    assert before["decision"] == "inconclusive"
+    after = retirement_verdict("meta", model_id, date(2026, 12, 16))
+    assert (after["status"], after["decision"]) == ("retired", "fail")
+    assert after["retirement_date"] == "2026-12-16"
+    assert after["replacement"] == standard
+    assert after["source_url"] == PRICING_PAGE
+    assert f"--models meta:{model_id},meta:{standard}" in after["next_command"]
+
+
+@pytest.mark.parametrize(
+    "model_id", ["MUSE-SPARK-1.2-CONTRIBUTOR", "meta/muse-spark-1.2-contributor"]
+)
+def test_meta_contributor_verdict_ignores_case_and_meta_prefix(model_id):
+    verdict = retirement_verdict("meta", model_id, date(2026, 12, 16))
+    assert verdict["status"] == "retired"
+    assert verdict["replacement"] == "muse-spark-1.2"
+
+
+@pytest.mark.parametrize("model_id", STANDARD_IDS)
+def test_meta_standard_ids_have_no_retirement_row(model_id):
+    verdict = retirement_verdict("meta", model_id, date(2026, 12, 16))
+    assert verdict["status"] == "unknown"
+
+
+def test_meta_audit_source_reports_retired_contributor_id():
+    report = audit_source_text(
+        Path("app.py"),
+        'm = "muse-spark-1.3-contributor"',
+        today=date(2026, 12, 16),
+    )
+    reference = report["references"][0]
+    assert reference["retirement"]["status"] == "retired"
+    assert reference["status"] == "pricing_unknown"

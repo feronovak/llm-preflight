@@ -59,10 +59,15 @@ only; no live request has been made against it.
   `muse-ember-1.0` rates apply to the whole request once input passes 200,000
   tokens; `muse-ember-1.1` has one rate at any length. Cache reads are priced;
   cache writes are unknown. The price applies only on `https://api.meta.ai/v1`.
-- `muse-ember-1.1` is priced at its list rate, although Meta states it is free
-  until December 15, 2026, 11:59pm PT. It has not been tested live.
+- `muse-ember-1.1` is priced at its list rate, which applies after Meta's free
+  period (December 8 to December 15, 2026, 11:59pm PT); the free period is not
+  bundled. It has not been tested live.
 - The Contributor IDs (`muse-spark-1.3-contributor`,
   `muse-spark-1.2-contributor`) are not priced and report an unknown price.
+  Meta removes both from Model API on 2026-12-16, so they are bundled as
+  retirement rows that name the Standard ID (`muse-spark-1.3`, `muse-spark-1.2`)
+  as the replacement, billed at Standard rates. A Muse Code subscription is not
+  covered.
 - Preflight refuses, before any spend, `stop`, `n` above 1, `logprobs`, the
   presence and frequency penalties, `reasoning_effort: none`, hosted
   `web_search` and image input (text only). Meta answers the first
@@ -72,7 +77,6 @@ only; no live request has been made against it.
   mode. For your own prompts, set
   `request.provider_options.meta.response_format`; that setting does not reach a
   built-in test with its own `provider_options`.
-- Meta publishes no deprecation dates, so no retirement rows are bundled.
 - `catalog init` includes a Meta source that lists models matching `^muse-`
   from `GET /v1/models`.
 - A Muse model reached through OpenRouter or `openai_compatible` is not priced

@@ -52,6 +52,7 @@ def test_source_audit_reports_literal_model_ids_without_network(tmp_path):
         "bedrock",
         "foundry",
         "gemini",
+        "meta",
         "minimax",
         "mistral",
         "openai",

@@ -1,6 +1,6 @@
 # Check current native models
 
-**Last reviewed:** 2026-12-11 · **As of:** v2.30.0
+**Last reviewed:** 2026-12-14 · **As of:** v2.31.0
 
 Version 2.23.0 adds native Kimi, MiniMax, Mistral and
 Cohere text routes, GPT-6.1 Terra pricing, GLM Flash siblings and restricted
@@ -59,10 +59,15 @@ only; no live request has been made against it.
   `muse-ember-1.0` rates apply to the whole request once input passes 200,000
   tokens; `muse-ember-1.1` has one rate at any length. Cache reads are priced;
   cache writes are unknown. The price applies only on `https://api.meta.ai/v1`.
-- `muse-ember-1.1` is priced at its list rate, although Meta states it is free
-  until December 15, 2026, 11:59pm PT. It has not been tested live.
+- `muse-ember-1.1` is priced at its list rate, which applies after Meta's free
+  period (December 8 to December 15, 2026, 11:59pm PT); the free period is not
+  bundled. It has not been tested live.
 - The Contributor IDs (`muse-spark-1.3-contributor`,
   `muse-spark-1.2-contributor`) are not priced and report an unknown price.
+  Meta removes both from Model API on 2026-12-16, so they are bundled as
+  retirement rows that name the Standard ID (`muse-spark-1.3`, `muse-spark-1.2`)
+  as the replacement, billed at Standard rates. A Muse Code subscription is not
+  covered.
 - Preflight refuses, before any spend, `stop`, `n` above 1, `logprobs`, the
   presence and frequency penalties, `reasoning_effort: none`, hosted
   `web_search` and image input (text only). Meta answers the first
@@ -72,7 +77,6 @@ only; no live request has been made against it.
   mode. For your own prompts, set
   `request.provider_options.meta.response_format`; that setting does not reach a
   built-in test with its own `provider_options`.
-- Meta publishes no deprecation dates, so no retirement rows are bundled.
 - `catalog init` includes a Meta source that lists models matching `^muse-`
   from `GET /v1/models`.
 - A Muse model reached through OpenRouter or `openai_compatible` is not priced
@@ -310,13 +314,13 @@ configured native models; no metadata discovery endpoint is integrated.
 | Source audit and change plans | New literal model families and explicit provider prefixes; an explicit OpenRouter route does not inherit native prices. Literal scanning does not resolve an application's dynamic endpoint or execute its parser. |
 | MCP | Existing contract, pricing and plan tools reuse native validation. Read-only tools accept configured models and refuse provider discovery. Live calls retain explicit confirmation requirements. |
 | Saved results and reports | Existing normalized usage, observed model identity, cost coverage and decision fields; no new live result is implied by fixtures. |
-| GitHub Action | Runs the installed package. Set `package-version: "2.30.0"` to use these providers; `meta` needs 2.29.0 or later. |
+| GitHub Action | Runs the installed package. Set `package-version: "2.31.0"` to use these providers; `meta` needs 2.29.0 or later. |
 | Agent plugin | Existing guidance requires reporting the contract, price/plan decision, warnings and unknown evidence before any live work. |
 
-DeepSeek's `deepseek-flash` currently resolves to V4.1-Flash-1017. The legacy
+DeepSeek's `deepseek-flash` currently resolves to V4.1-Flash-1214. The legacy
 `deepseek-v4-flash` and `deepseek-v4-flash-vision-exp` IDs are still accepted,
 but their original models are retired: requests to them are served by
-V4.1-Flash-1017 and billed at the Flash price. The image/text fixture verifies transport and retained observed
+V4.1-Flash-1214 and billed at the Flash price. The image/text fixture verifies transport and retained observed
 identity; it does not renew an older observation of the alias. Pre-run image
 cost remains unavailable. TypeSafe Jev 1.14 is updated for catalog pricing only
 and remains incompatible with a text smoke.

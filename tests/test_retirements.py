@@ -12,6 +12,7 @@ from llm_preflight.retirements import (
     FOUNDRY_RETIREMENTS_URL,
     GEMINI_DEPRECATIONS_URL,
     GEMINI_MODEL_REDIRECTS,
+    META_PRICING_URL,
     MINIMAX_MODELS_URL,
     MISTRAL_MODELS_URL,
     OPENAI_DEPRECATIONS_URL,
@@ -121,7 +122,7 @@ def test_unknown_model_is_not_a_verdict(table):
     assert verdict["status"] == "unknown"
     assert verdict["decision"] == "none"
     assert (
-        "anthropic, bedrock, foundry, gemini, minimax, mistral, openai"
+        "anthropic, bedrock, foundry, gemini, meta, minimax, mistral, openai"
         in verdict["next_step"]
     )
     assert "next_command" not in verdict
@@ -281,6 +282,7 @@ def test_every_snapshot_row_is_well_formed():
                 },
                 "bedrock": {BEDROCK_LIFECYCLE_URL, BEDROCK_ERGO_URL},
                 "foundry": {FOUNDRY_RETIREMENTS_URL},
+                "meta": {META_PRICING_URL},
                 "minimax": {MINIMAX_MODELS_URL},
                 "mistral": {MISTRAL_MODELS_URL},
             }[provider]
@@ -379,6 +381,7 @@ def test_snapshot_pins_reviewed_rows_for_this_release():
         "bedrock",
         "foundry",
         "gemini",
+        "meta",
         "minimax",
         "mistral",
         "openai",
@@ -387,6 +390,7 @@ def test_snapshot_pins_reviewed_rows_for_this_release():
     assert sum(1 for p, _ in PUBLIC_RETIREMENTS if p == "openai") == 82
     assert sum(1 for p, _ in PUBLIC_RETIREMENTS if p == "gemini") == 9
     assert sum(1 for p, _ in PUBLIC_RETIREMENTS if p == "foundry") == 1
+    assert sum(1 for p, _ in PUBLIC_RETIREMENTS if p == "meta") == 2
     assert sum(1 for p, _ in PUBLIC_RETIREMENTS if p == "minimax") == 8
     assert sum(1 for p, _ in PUBLIC_RETIREMENTS if p == "mistral") == 43
 
@@ -517,6 +521,7 @@ def test_snapshot_summary_reports_coverage_and_dates():
         "bedrock",
         "foundry",
         "gemini",
+        "meta",
         "minimax",
         "mistral",
         "openai",
@@ -633,6 +638,7 @@ def test_retirement_report_summarises_a_model_list(table):
         "bedrock",
         "foundry",
         "gemini",
+        "meta",
         "minimax",
         "mistral",
         "openai",
@@ -683,7 +689,7 @@ def test_no_recorded_replacement_is_itself_deprecated_or_retired():
 def test_release_retirement_review_date_and_exact_freshness_boundary():
     summary = snapshot_summary()
     assert summary["oldest_as_of"] == "2026-12-02"
-    assert summary["newest_as_of"] == "2026-12-09"
+    assert summary["newest_as_of"] == "2026-12-15"
     assert (
         retirement_verdict("anthropic", "claude-sonnet-5-5", date(2027, 1, 6))[
             "decision"

@@ -48,6 +48,10 @@ class _Stream:
     def __exit__(self, *args):
         return None
 
+    def readline(self, size=-1):
+        self._lines = getattr(self, "_lines", None) or iter(self)
+        return next(self._lines, b"")
+
     def __iter__(self):
         return iter(
             [f"data: {json.dumps(e)}\n".encode() for e in self.events]

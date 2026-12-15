@@ -767,6 +767,8 @@ def test_unconfirmed_live_run_never_loads_the_env_file(monkeypatch, tmp_path):
     )
     (tmp_path / ".env.production").write_text("TEST_MCP_SECRET=must-not-load\n")
     monkeypatch.delenv("TEST_MCP_SECRET", raising=False)
+    loaded = []
+    monkeypatch.setattr(mcp, "load_env_file", lambda path: loaded.append(path))
 
     response = mcp._response(
         {
@@ -786,7 +788,7 @@ def test_unconfirmed_live_run_never_loads_the_env_file(monkeypatch, tmp_path):
     )
 
     assert response["result"]["resultType"] == "input_required"
-    assert "TEST_MCP_SECRET" not in os.environ
+    assert loaded == []
 
 
 def test_default_live_env_symlink_must_stay_in_the_mcp_workspace(monkeypatch, tmp_path):
@@ -867,6 +869,8 @@ def test_mock_run_never_loads_the_env_file(monkeypatch, tmp_path):
     )
     (tmp_path / ".env.production").write_text("TEST_MCP_SECRET=must-not-load\n")
     monkeypatch.delenv("TEST_MCP_SECRET", raising=False)
+    loaded = []
+    monkeypatch.setattr(mcp, "load_env_file", lambda path: loaded.append(path))
 
     response = mcp._response(
         {
@@ -882,7 +886,7 @@ def test_mock_run_never_loads_the_env_file(monkeypatch, tmp_path):
     )
 
     assert response["result"]["isError"] is False
-    assert "TEST_MCP_SECRET" not in os.environ
+    assert loaded == []
     assert response["result"]["structuredContent"]["decision"] == {
         "schema_version": 1,
         "state": "inconclusive",
@@ -2945,3 +2949,144 @@ def test_validate_config_and_dry_run_plan_refuse_duplicate_entry(tmp_path, tool)
         "models[0] and models[1] share provider 'mock', model 'x'"
         in (result["structuredContent"]["error"])
     )
+
+
+_SECRET = "sk-ant-api03-" + "A1b2C3d4E5f6G7h8I9j0"  # pragma: allowlist secret
+
+
+def _stdio_call(monkeypatch, capsys, workspace, params):
+    request = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": params}
+    return _serve(monkeypatch, capsys, workspace, [json.dumps(request)])
+
+
+def test_stdio_redacts_a_secret_shaped_tool_name(tmp_path, monkeypatch, capsys):
+    responses = _stdio_call(
+        monkeypatch, capsys, tmp_path, {"_meta": META, "name": _SECRET, "arguments": {}}
+    )
+
+    assert len(responses) == 1
+    assert "error" in responses[0]
+    assert _SECRET not in json.dumps(responses[0])
+    assert "[REDACTED]" in responses[0]["error"]["message"]
+
+
+def test_stdio_redacts_a_secret_shaped_argument(tmp_path, monkeypatch, capsys):
+    responses = _stdio_call(
+        monkeypatch,
+        capsys,
+        tmp_path,
+        {"_meta": META, "name": "validate_config", "arguments": {"config": _SECRET}},
+    )
+
+    assert len(responses) == 1
+    assert _SECRET not in json.dumps(responses[0])
+    assert "[REDACTED]" in json.dumps(responses[0])
+
+
+def test_stdio_rejects_an_unsupported_2026_era_protocol_version(
+    tmp_path, monkeypatch, capsys
+):
+    meta = {"io.modelcontextprotocol/protocolVersion": "2099-01-01"}
+    responses = _stdio_call(
+        monkeypatch,
+        capsys,
+        tmp_path,
+        {"_meta": meta, "name": "validate_config", "arguments": {}},
+    )
+
+    assert len(responses) == 1
+    assert responses[0]["error"]["code"] == -32022
+    assert responses[0]["error"]["data"] == {"supported": ["2026-07-28"]}
+
+
+def _paid_gate_call(workspace, config, arguments=None):
+    (workspace / "benchmark.json").write_text(json.dumps(config))
+    return _tool_call(
+        workspace, "run_preflight", {"config": "benchmark.json", **(arguments or {})}
+    )["result"]
+
+
+def _refused_paid_run(result, ran):
+    assert ran == []
+    assert result["isError"] is True
+    assert "confirm_paid_run" in result["content"][0]["text"]
+
+
+def test_model_without_provider_needs_paid_run_confirmation(monkeypatch, tmp_path):
+    ran = []
+    monkeypatch.setattr(mcp, "run_benchmark", lambda config: ran.append(config))
+
+    result = _paid_gate_call(
+        tmp_path, {"prompt": "ok", "models": [{"model": "gpt-test"}]}
+    )
+
+    _refused_paid_run(result, ran)
+
+
+def test_mock_config_with_discovery_needs_paid_run_confirmation(monkeypatch, tmp_path):
+    ran = []
+    monkeypatch.setattr(mcp, "run_benchmark", lambda config: ran.append(config))
+
+    result = _paid_gate_call(
+        tmp_path,
+        {
+            "prompt": "ok",
+            "models": [{"provider": "mock", "model": "local", "response": "ok"}],
+            "discovery": [{"provider": "openai", "limit": 1}],
+        },
+    )
+
+    _refused_paid_run(result, ran)
+
+
+def test_explicit_false_confirmation_never_starts_a_paid_run(monkeypatch, tmp_path):
+    ran = []
+    monkeypatch.setattr(mcp, "run_benchmark", lambda config: ran.append(config))
+
+    result = _paid_gate_call(
+        tmp_path,
+        {"prompt": "ok", "models": [{"provider": "openai", "model": "gpt-test"}]},
+        {"confirm_paid_run": False},
+    )
+
+    _refused_paid_run(result, ran)
+
+
+def test_confirmed_live_run_leaves_no_env_file_key_in_the_process(
+    monkeypatch, tmp_path
+):
+    (tmp_path / ".env.production").write_text("TEST_MCP_SECRET=loaded-for-run\n")
+    monkeypatch.delenv("TEST_MCP_SECRET", raising=False)
+    seen = []
+
+    def fake_run(config):
+        seen.append(os.environ.get("TEST_MCP_SECRET"))
+        return {"ok": True}
+
+    monkeypatch.setattr(mcp, "run_benchmark", fake_run)
+
+    result = _paid_gate_call(
+        tmp_path,
+        {"prompt": "ok", "models": [{"provider": "openai", "model": "gpt-test"}]},
+        {"confirm_paid_run": True},
+    )
+
+    assert result["isError"] is False
+    assert seen == ["loaded-for-run"]
+    assert "TEST_MCP_SECRET" not in os.environ
+
+
+def test_unconfirmed_live_and_mock_runs_never_call_load_env_file(monkeypatch, tmp_path):
+    loaded = []
+    monkeypatch.setattr(mcp, "load_env_file", lambda path: loaded.append(path))
+    (tmp_path / ".env.production").write_text("TEST_MCP_SECRET=must-not-load\n")
+    live = {"prompt": "ok", "models": [{"provider": "openai", "model": "gpt-test"}]}
+    mock = {
+        "prompt": "ok",
+        "validation": {"exact": "ok"},
+        "models": [{"provider": "mock", "model": "local", "response": "ok"}],
+    }
+
+    assert _paid_gate_call(tmp_path, live)["isError"] is True
+    assert _paid_gate_call(tmp_path, mock)["isError"] is False
+    assert loaded == []

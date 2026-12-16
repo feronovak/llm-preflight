@@ -6,6 +6,8 @@ All notable changes to this project are documented here.
 
 ### Fixed
 
+- Source watch text output now escapes terminal control characters (such as escape sequences) in model IDs, authors and changed lines from OpenRouter and source pages, so they can no longer rewrite the terminal. `--json` output is unchanged.
+
 - The [project integration recipe](docs/getting-started/project-integration.md) pull request workflow now checks out with `persist-credentials: false`, so the checkout token is not left in `.git/config` for the install and benchmark steps. The generated-configuration example writes to a `mktemp` file instead of the fixed `/tmp/app-preflight.json`.
 
 ## 2.31.1 - 2026-12-16

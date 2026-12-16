@@ -119,6 +119,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.13"
@@ -146,9 +148,11 @@ does not contact a provider, read credentials, or execute the parser.
 From a checkout of this source version:
 
 ```bash
-python3 -m examples.application_alignment.export_preflight > /tmp/app-preflight.json
-python3 -m llm_preflight /tmp/app-preflight.json --contract-check --json
-python3 -m llm_preflight /tmp/app-preflight.json --dry-run --no-env-file --json
+preflight_json="$(mktemp)"
+python3 -m examples.application_alignment.export_preflight > "$preflight_json"
+python3 -m llm_preflight "$preflight_json" --contract-check --json
+python3 -m llm_preflight "$preflight_json" --dry-run --no-env-file --json
+rm -f "$preflight_json"
 ```
 
 The generated configuration uses a mock, one request, zero synthetic cost,

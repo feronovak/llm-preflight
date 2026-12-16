@@ -1,6 +1,6 @@
 # Model retirements: the bundled snapshot and its verdict
 
-**Last reviewed:** 2026-12-14 · **As of:** v2.31.0
+**Last reviewed:** 2026-12-16 · **As of:** v2.31.0
 
 Providers retire models on published schedules. llm-preflight bundles a
 hand-reviewed snapshot of the official Anthropic, OpenAI, selected Gemini, Foundry
@@ -68,10 +68,10 @@ configuration approves.
 Bundled retirement rows were rechecked on **2026-12-07**, except five OpenAI
 rows, the two retired Gemini 2.5 rows, the Anthropic `claude-opus-4-5-20251101`
 and `claude-sonnet-4-5-20250929` rows, the Bedrock rows and the MiniMax and Mistral rows (**2026-12-02**), the
-`gemini-4-argon` row (**2026-12-03**), the retired `codestral-2501` row
+`gemini-4-argon` row (**2026-12-16**), the retired `codestral-2501` row
 (**2026-12-09**) and the two Meta rows (**2026-12-15**).
 Non-retired rows become stale on **2027-01-07** (day 31; the five OpenAI rows, the Opus 4.5 row, the non-retired Bedrock rows and the three deprecated Mistral rows on
-2027-01-02, the `gemini-4-argon` row on 2027-01-03, the two Meta rows on 2027-01-15), and `--ci` then returns `3`; retired models still return `1`. Pricing snapshots have their own review dates and expiry.
+2027-01-02, the `gemini-4-argon` row on 2027-01-16, the two Meta rows on 2027-01-15), and `--ci` then returns `3`; retired models still return `1`. Pricing snapshots have their own review dates and expiry.
 
 To turn the findings into a draft pull request that swaps the IDs and checks
 the replacement, see the [retirement fix pull request](retirement-fix-pr.md).
@@ -194,7 +194,10 @@ from the ID.
   [Gemini 4 Argon model page](https://aistudio.google.com/docs/models/gemini-4-argon).
   Gemini 4 Neon, 3.6 Flash and 3.8 Flash are active. `gemini-4-argon` is
   deprecated and shuts down on 2026-12-15; its requests then route to
-  `gemini-4-carbon` at Carbon rates, which Google names as the replacement. `gemini-3.5-flash` and
+  `gemini-4-carbon` at Carbon rates, which Google names as the replacement
+  (`gemini-4-neon` is its alternative for faster responses). Google's page
+  says shutdown dates are the earliest possible dates, so a date here is not a
+  guarantee that the model stays up until then. `gemini-3.5-flash` and
   `gemini-3.7-flash` are no longer available in Google AI Studio, but their
   endpoints are not shutting down: requests route to 3.6 Flash and 3.8 Flash.
   They are recorded active, and the verdict names the route; it has no
@@ -272,7 +275,7 @@ OpenAI rows (`gpt-5-2025-08-07`, `o3-2025-04-16`, `gpt-5.3-codex`, `gpt-5.1`,
 2027-01-02; the two retired Gemini 2.5 rows, the retired
 `claude-sonnet-4-5-20250929` row and the deprecated `claude-opus-4-5-20251101`
 row (stale on 2027-01-02), the ten Bedrock rows and the eight MiniMax and 42 Mistral rows were also reviewed on 2026-12-02;
-the `gemini-4-argon` row was reviewed on 2026-12-03 and becomes stale on 2027-01-03
+the `gemini-4-argon` row was reviewed on 2026-12-16 and becomes stale on 2027-01-16
 (non-retired rows only; retired rows remain failures); the retired
 `codestral-2501` row was reviewed on 2026-12-09; the two Meta rows (the Contributor-mode variants of Muse Spark, removed from Model API on 2026-12-16) were reviewed on 2026-12-15 and become stale on 2027-01-15. The added dated OpenAI IDs
 `gpt-5.4-nano-2026-03-17` and `gpt-5.1-2025-11-13` share the published

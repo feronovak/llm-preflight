@@ -689,7 +689,7 @@ def test_no_recorded_replacement_is_itself_deprecated_or_retired():
 def test_release_retirement_review_date_and_exact_freshness_boundary():
     summary = snapshot_summary()
     assert summary["oldest_as_of"] == "2026-12-02"
-    assert summary["newest_as_of"] == "2026-12-15"
+    assert summary["newest_as_of"] == "2026-12-16"
     assert (
         retirement_verdict("anthropic", "claude-sonnet-5-5", date(2027, 1, 6))[
             "decision"

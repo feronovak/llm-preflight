@@ -48,7 +48,7 @@ A `scaffolded` document is a skeleton the tool wrote; it asserts nothing.
 | [`docs/guides/proof-of-preflight.md`](guides/proof-of-preflight.md) | Proof of preflight: the record and the merge gate | stamped | 2026-12-14 | v2.31.0 |
 | [`docs/guides/reports.md`](guides/reports.md) | Reviewable reports | stamped | 2026-12-14 | v2.31.0 |
 | [`docs/guides/retirement-fix-pr.md`](guides/retirement-fix-pr.md) | Retirement fix pull request | stamped | 2026-12-14 | v2.31.0 |
-| [`docs/guides/retirements.md`](guides/retirements.md) | Model retirements: the bundled snapshot and its verdict | stamped | 2026-12-14 | v2.31.0 |
+| [`docs/guides/retirements.md`](guides/retirements.md) | Model retirements: the bundled snapshot and its verdict | stamped | 2026-12-16 | v2.31.0 |
 | [`docs/guides/vision-inputs.md`](guides/vision-inputs.md) | Image-to-text contract inputs | stamped | 2026-12-14 | v2.31.0 |
 | [`docs/index.md`](index.md) | LLM Preflight documentation | stamped | 2026-12-14 | v2.31.0 |
 | [`docs/operations/troubleshooting.md`](operations/troubleshooting.md) | Troubleshooting | unstamped | — | — |

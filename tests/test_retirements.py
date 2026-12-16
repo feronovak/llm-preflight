@@ -434,16 +434,14 @@ def test_gpt_5_5_cyber_preview_is_retiring_without_replacement():
 )
 def test_december_11_openai_aliases_carry_the_page_date(model, replacement):
     row = {
-        "status": "deprecated",
+        "status": "retired",
         "retirement_date": "2026-12-11",
-        "as_of": "2026-12-07",
+        "as_of": "2026-12-16",
         "source_url": OPENAI_DEPRECATIONS_URL,
     }
     if replacement:
         row["replacement"] = replacement
     assert PUBLIC_RETIREMENTS[("openai", model)] == row
-    before = retirement_verdict("openai", model, date(2026, 12, 10))
-    assert (before["status"], before["decision"]) == ("retiring", "inconclusive")
     on = retirement_verdict("openai", model, date(2026, 12, 11))
     assert (on["status"], on["decision"]) == ("retired", "fail")
     assert on.get("replacement") == replacement
@@ -689,7 +687,7 @@ def test_no_recorded_replacement_is_itself_deprecated_or_retired():
 def test_release_retirement_review_date_and_exact_freshness_boundary():
     summary = snapshot_summary()
     assert summary["oldest_as_of"] == "2026-12-02"
-    assert summary["newest_as_of"] == "2026-12-15"
+    assert summary["newest_as_of"] == "2026-12-16"
     assert (
         retirement_verdict("anthropic", "claude-sonnet-5-5", date(2027, 1, 6))[
             "decision"
@@ -887,21 +885,21 @@ def test_snapshot_valid_until_uses_oldest_of_rows_reviewed_on_different_days(
 
 def test_openai_june_2026_batch_names_page_replacements():
     expected = {
-        "gpt-5-2025-08-07": ("gpt-6.2-sol", "2026-12-02"),
-        "gpt-5-mini-2025-08-07": ("gpt-6.1-terra", "2026-12-07"),
-        "gpt-5-nano-2025-08-07": ("gpt-6-luna", "2026-12-07"),
-        "o3-2025-04-16": ("gpt-6.2-sol", "2026-12-02"),
+        "gpt-5-2025-08-07": ("gpt-6.2-sol", "2026-12-16"),
+        "gpt-5-mini-2025-08-07": ("gpt-6.1-terra", "2026-12-16"),
+        "gpt-5-nano-2025-08-07": ("gpt-6-luna", "2026-12-16"),
+        "o3-2025-04-16": ("gpt-6.2-sol", "2026-12-16"),
     }
     for model, (replacement, as_of) in expected.items():
         row = PUBLIC_RETIREMENTS[("openai", model)]
-        assert row["status"] == "deprecated"
+        assert row["status"] == "retired"
         assert row["retirement_date"] == "2026-12-11"
         assert row["replacement"] == replacement
         assert row["as_of"] == as_of
     for model in ("gpt-5-pro-2025-10-06", "o3-pro-2025-06-10"):
         assert "replacement" not in PUBLIC_RETIREMENTS[("openai", model)]
-    verdict = retirement_verdict("openai", "gpt-5-2025-08-07", date(2026, 12, 2))
-    assert verdict["status"] == "retiring"
+    verdict = retirement_verdict("openai", "gpt-5-2025-08-07", date(2026, 12, 16))
+    assert verdict["status"] == "retired"
     assert verdict["replacement"] == "gpt-6.2-sol"
     assert "openai:gpt-6.2-sol" in verdict["next_command"]
 

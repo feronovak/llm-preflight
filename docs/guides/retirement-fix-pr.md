@@ -24,7 +24,9 @@ provider.
 2. Copy [the template](../../examples/github-actions/retirement-fix-pr.yml) to
    `.github/workflows/retirement-fix-pr.yml`. It needs `package-version`
    `2.27.0` or later. The key goes in the `approved-check` job only; change
-   `OPENAI_API_KEY` to the variables your `benchmark.json` names.
+   `OPENAI_API_KEY` to the variables your `benchmark.json` names. The template
+   pins the Action by commit SHA with the version as a comment; keep both
+   when you update it.
 3. Keep your contract in `benchmark.json`: the prompt, the tests and the
    models you use today. It is the contract the replacement is checked
    against. See [output contracts](output-contracts.md).

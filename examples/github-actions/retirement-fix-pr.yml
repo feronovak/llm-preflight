@@ -28,7 +28,7 @@ jobs:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
           ref: ${{ github.event.repository.default_branch }}
-      - uses: feronovak/llm-preflight@v2.31.1
+      - uses: feronovak/llm-preflight@8ffa1f31caf19cb630c65d5cbc136b797e0b387c # v2.31.1
         with:
           mode: retirement-pr
           config: benchmark.json
@@ -57,7 +57,7 @@ jobs:
         with:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
-      - uses: feronovak/llm-preflight@v2.31.1
+      - uses: feronovak/llm-preflight@8ffa1f31caf19cb630c65d5cbc136b797e0b387c # v2.31.1
         with:
           mode: retirement-pr
           config: benchmark.json

@@ -233,6 +233,50 @@ def test_previous_pin_substitution_qualifies(repo):
     assert repo.classify()["reasons"] == []
 
 
+OLD_SHA = "a" * 40
+GUIDE = "docs/automation/github-action.md"
+
+
+def _pin_line(uses: str, sha: str, version: str) -> str:
+    return f"  - uses: {uses}@{sha} # v{version}\n"
+
+
+def _repin(tmp_path, uses: str, sha: str | None, version: str) -> dict:
+    """Repin one `uses:` line; a None sha means the base tag's commit."""
+    repo = Repo(tmp_path, {GUIDE: _pin_line(uses, OLD_SHA, PREVIOUS_VERSION)})
+    sha = sha or _git(repo.path, "rev-parse", "HEAD")
+    repo.edit(GUIDE, lambda _: _pin_line(uses, sha, version))
+    repo.release_prep()
+    return repo.classify()
+
+
+def test_pin_sha_substitution_to_base_tag_commit_qualifies(tmp_path):
+    verdict = _repin(tmp_path, "feronovak/llm-preflight", None, BASE_VERSION)
+    assert verdict["reasons"] == []
+
+
+def test_pin_sha_to_another_commit_does_not_qualify(tmp_path):
+    verdict = _repin(tmp_path, "feronovak/llm-preflight", "b" * 40, BASE_VERSION)
+    _assert_no(verdict, "pin is not the commit of")
+
+
+def test_pin_comment_moved_without_sha_does_not_qualify(tmp_path):
+    verdict = _repin(tmp_path, "feronovak/llm-preflight", OLD_SHA, BASE_VERSION)
+    _assert_no(verdict, "moved apart")
+
+
+def test_pin_sha_moved_without_comment_does_not_qualify(tmp_path):
+    verdict = _repin(tmp_path, "feronovak/llm-preflight", None, PREVIOUS_VERSION)
+    _assert_no(verdict, "moved apart")
+
+
+def test_sha_change_without_version_change_on_third_party_action_does_not_qualify(
+    tmp_path,
+):
+    verdict = _repin(tmp_path, "actions/checkout", None, PREVIOUS_VERSION)
+    _assert_no(verdict, "outside the Action pin")
+
+
 def test_real_action_guide_pin_is_a_pure_substitution(tmp_path):
     # The shape of a pin PR: the guide names only the current pin, so moving
     # the previous release's version to the base tag's version is all it takes.
@@ -240,9 +284,13 @@ def test_real_action_guide_pin_is_a_pure_substitution(tmp_path):
     # release-prep merge and its pin PR they differ.
     guide = "docs/automation/github-action.md"
     current = (ROOT / guide).read_text(encoding="utf-8")
-    pins = set(re.findall(r"feronovak/llm-preflight@v(\d+\.\d+\.\d+)", current))
-    assert len(pins) == 1
+    pins = set(
+        re.findall(r"feronovak/llm-preflight@[0-9a-f]{40} # v(\d+\.\d+\.\d+)", current)
+    )
+    shas = set(re.findall(r"feronovak/llm-preflight@([0-9a-f]{40}) # v", current))
+    assert len(pins) == len(shas) == 1
     (pin,) = pins
+    (sha,) = shas
     major, minor, patch = (int(part) for part in pin.split("."))
     line = re.compile(rf"\b{major}\.{minor}\.(\d+)\b")
 
@@ -250,9 +298,14 @@ def test_real_action_guide_pin_is_a_pure_substitution(tmp_path):
         return f"{major}.{minor}.{max(int(match.group(1)) - 1, 0)}"
 
     # Every pin in the guide moves up by one release, history included.
-    previous = line.sub(lower, current)
+    previous = line.sub(lower, current).replace(sha, OLD_SHA)
+    # A patch of 0 cannot be lowered; the tag comment still has to move.
+    previous = previous.replace(
+        f"{OLD_SHA} # v{pin}", f"{OLD_SHA} # v{major}.{minor - 1}.9"
+    )
     pinned = Repo(tmp_path, {guide: previous}, tag=pin)
-    pinned.edit(guide, lambda _: current)
+    base_commit = _git(pinned.path, "rev-parse", "HEAD")
+    pinned.edit(guide, lambda _: current.replace(sha, base_commit))
     pinned.release_prep(version=f"{major}.{minor}.{patch + 1}")
     assert pinned.classify()["reasons"] == []
 

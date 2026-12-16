@@ -6,7 +6,7 @@ All notable changes to this project are documented here.
 
 ### Fixed
 
-- Interactive runs now follow the config's `save_responses`, like the CLI. They used to default it to `failures` and keep the full text of every failed response in the results directory; without the key they now save no full response text (the default is `false`), as on the CLI; `--smoke` runs still default to `failures`. Breaking: set `save_responses` to `failures` in the config to keep failed responses. See [interactive runs](docs/guides/interactive-runs.md).
+- Interactive runs now follow the config's `save_responses`, like the CLI. They used to default it to `failures` and keep the full text of every failed response in the results directory; without the key they now save no full response text (the default is `false`), as on the CLI; `--smoke` runs still default to `failures`. Breaking: set `save_responses` to `failures` in the config to keep failed responses. The interactive plan's `save_responses` also changes from `failures` to `false` for a config without the key, so an approval receipt recorded by `--interactive --dry-run --approval-receipt` before this change for such a config now verifies as `mismatch` (exit 1); record it again with `--approval-receipt PATH --replace-approval-receipt`. See [interactive runs](docs/guides/interactive-runs.md).
 
 - The [project integration recipe](docs/getting-started/project-integration.md) pull request workflow now checks out with `persist-credentials: false`, so the checkout token is not left in `.git/config` for the install and benchmark steps. The generated-configuration example writes to a `mktemp` file instead of the fixed `/tmp/app-preflight.json`.
 

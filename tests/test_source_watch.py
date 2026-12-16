@@ -1219,3 +1219,25 @@ def test_render_text_escapes_control_characters(sw):
     assert all(ch == "\n" or ch.isprintable() for ch in text)
     assert "evil-lab/x\\x1b[1A\\x1b[2K\\x9b\\x7f\\x0afake line" in text
     assert text.count("\n") == 3
+
+
+def test_dated_snapshot_row_of_the_cited_model_is_not_a_sibling(sw):
+    rows = ["pricing openai/gpt-4.1", "retirement openai/gpt-4.1"]
+    html = (
+        "<main><table>"
+        "<tr><td>gpt-4.1-2025-04-14</td><td>Input $3.00 per million, "
+        "Deprecated 2026-12-01</td></tr>"
+        "<tr><td>gpt-5.5-2026-04-23</td><td>$9</td></tr>"
+        "</table></main>"
+    )
+    kept = _kept(sw, html, rows)
+    assert "$3.00" in kept and "Deprecated 2026-12-01" in kept
+    assert "$9" not in kept
+
+
+def test_text_in_a_skipped_tag_does_not_decide_the_row(sw):
+    html = (
+        "<main><table><tr><td><svg><title>Claude Opus 5.5</title></svg>"
+        "Claude Sonnet 5.5</td><td>$3</td></tr></table></main>"
+    )
+    assert "$3" in _kept(sw, html)

@@ -1579,7 +1579,7 @@ def test_interactive_selection_accepts_stop_mode(monkeypatch):
     assert config["stop_on"] == "api-error"
 
 
-def test_interactive_selection_defaults_to_failed_response_retention(monkeypatch):
+def test_interactive_selection_leaves_response_retention_to_the_config(monkeypatch):
     monkeypatch.setattr(
         "llm_preflight.cli.resolve_models",
         lambda config, **_: [{"provider": "openai", "model": "gpt-5.5"}],
@@ -1593,7 +1593,7 @@ def test_interactive_selection_defaults_to_failed_response_retention(monkeypatch
     )
 
     config, _ = selected
-    assert config["save_responses"] == "failures"
+    assert "save_responses" not in config
 
 
 def test_interactive_progress_describes_model_request_status_tokens_and_cost():

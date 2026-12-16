@@ -1199,3 +1199,23 @@ def test_fetch_installs_the_https_only_redirect_handler(sw, monkeypatch):
     sw.fetch("https://example.test/x")
     assert any(isinstance(h, sw.HTTPSOnlyRedirectHandler) for h in seen[0])
     monkeypatch.setattr(urllib.request, "_opener", None)
+
+
+def test_render_text_escapes_control_characters(sw):
+    attack = "evil-lab/x\x1b[1A\x1b[2K\x9b\x7f\nfake line"
+    findings = [
+        {
+            "type": "new-model",
+            "key": attack,
+            "source": attack,
+            "models": [attack],
+        }
+    ]
+    ignored = [{"url": attack, "changed_lines": [attack + "\r"]}]
+    acknowledged = [{"key": attack, "checked": attack}]
+
+    text = sw.render_text(findings, ignored, acknowledged)
+
+    assert all(ch == "\n" or ch.isprintable() for ch in text)
+    assert "evil-lab/x\\x1b[1A\\x1b[2K\\x9b\\x7f\\x0afake line" in text
+    assert text.count("\n") == 3

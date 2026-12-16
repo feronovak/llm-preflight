@@ -8,6 +8,8 @@ All notable changes to this project are documented here.
 
 - Security: the [retirement fix pull request](docs/guides/retirement-fix-pr.md) template and the [Action guide](docs/automation/github-action.md) now pin the Action by commit SHA with the release tag as a comment, instead of by tag. Pin the Action the same way in workflows you copied from them.
 
+- The [project integration recipe](docs/getting-started/project-integration.md) pull request workflow now checks out with `persist-credentials: false`, so the checkout token is not left in `.git/config` for the install and benchmark steps. The generated-configuration example writes to a `mktemp` file instead of the fixed `/tmp/app-preflight.json`.
+
 ## 2.31.1 - 2026-12-16
 
 ### Fixed

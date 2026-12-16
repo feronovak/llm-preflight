@@ -98,6 +98,8 @@ PIN_PATTERNS = (
 )
 
 _VERSION = re.compile(r"\d+\.\d+\.\d+")
+_SHA = re.compile(r"\b[0-9a-f]{40}\b")
+_ACTION = "feronovak/llm-preflight@"
 _TAG = re.compile(r"v(\d+)\.(\d+)\.(\d+)")
 _PYPROJECT_VERSION = re.compile(r'^version = "(\d+\.\d+\.\d+)"$', re.MULTILINE)
 _PLAIN_CONSTANTS = (str, int, float, bool, type(None))
@@ -432,15 +434,27 @@ def _pin_reasons(path: str, base: str, head: str, base_version: str) -> list[str
         return [f"{path}: cannot be compared as text"]
     if len(before) != len(after):
         return [f"{path}: lines added or removed"]
+    base_commit = ""
     for old, new in zip(before, after):
         if old == new:
             continue
-        if _VERSION.sub("<v>", old) != _VERSION.sub("<v>", new):
+        if _mask(old) != _mask(new):
             return [f"{path}: change is not a version substitution"]
         pairs = zip(_VERSION.findall(old), _VERSION.findall(new))
         if any(a != b and b != base_version for a, b in pairs):
             return [f"{path}: pin is not the previous release {base_version}"]
+        shas = [(a, b) for a, b in zip(_SHA.findall(old), _SHA.findall(new)) if a != b]
+        if shas and _ACTION not in new:
+            return [f"{path}: a commit SHA changed outside the Action pin"]
+        if shas and not base_commit:
+            base_commit = _git("rev-parse", f"{base}^{{commit}}").decode().strip()
+        if any(b != base_commit for _, b in shas):
+            return [f"{path}: pin is not the commit of {base}"]
     return []
+
+
+def _mask(line: str) -> str:
+    return _VERSION.sub("<v>", _SHA.sub("<sha>", line))
 
 
 # --- Classification ------------------------------------------------------------

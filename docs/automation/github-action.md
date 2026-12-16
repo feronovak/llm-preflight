@@ -13,7 +13,7 @@ contract-preflight gate, not an evaluation platform or deployment approval.
 ```yaml
 steps:
   - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
-  - uses: feronovak/llm-preflight@v2.31.0
+  - uses: feronovak/llm-preflight@1cd19b94da4e9d50d6b99ab060a81ef9b2d529b3 # v2.31.0
     with:
       config: benchmark.json
       package-version: "2.31.0"
@@ -54,9 +54,9 @@ it red through the `--pricing-check` step (exit 1). Run
 `snapshot.valid_until` (the oldest selected row's review date plus 30 days)
 and the notice printed during its last 7 days.
 
-Dependabot moves the Action tag but not the `package-version` input. A tag's
+Pin the Action by commit SHA with the release tag as a trailing comment, because a tag is a moving reference. Dependabot moves the SHA and its tag comment together but not the `package-version` input. A tag's
 `action.yml` defaults to the package version of the release before it
-(for example `v2.31.0` defaults to the release before it), so a tag-only pin installs the previous
+(for example `v2.31.0` defaults to the release before it), so a pin without `package-version` installs the previous
 release and its data expires a release earlier. Keep `package-version` in
 your workflow, set to the tag's version, and bump both together:
 
@@ -72,7 +72,7 @@ updates:
 
 ```yaml
 steps:
-  - uses: feronovak/llm-preflight@v2.31.0
+  - uses: feronovak/llm-preflight@1cd19b94da4e9d50d6b99ab060a81ef9b2d529b3 # v2.31.0
     with:
       config: benchmark.json
       package-version: "2.31.0"
@@ -95,7 +95,7 @@ credentials in GitHub Secrets rather than in a file in the repository.
 ```yaml
 steps:
   - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
-  - uses: feronovak/llm-preflight@v2.31.0
+  - uses: feronovak/llm-preflight@1cd19b94da4e9d50d6b99ab060a81ef9b2d529b3 # v2.31.0
     with:
       config: benchmark.json
       package-version: "2.31.0"
@@ -197,7 +197,7 @@ jobs:
         with:
           ref: ${{ inputs.commit || github.sha }}
           persist-credentials: false
-      - uses: feronovak/llm-preflight@v2.31.0
+      - uses: feronovak/llm-preflight@1cd19b94da4e9d50d6b99ab060a81ef9b2d529b3 # v2.31.0
         with:
           config: benchmark.json
           package-version: "2.31.0"

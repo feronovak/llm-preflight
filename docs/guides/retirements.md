@@ -1,6 +1,6 @@
 # Model retirements: the bundled snapshot and its verdict
 
-**Last reviewed:** 2026-12-14 · **As of:** v2.31.0
+**Last reviewed:** 2026-12-16 · **As of:** v2.31.0
 
 Providers retire models on published schedules. llm-preflight bundles a
 hand-reviewed snapshot of the official Anthropic, OpenAI, selected Gemini, Foundry
@@ -194,7 +194,12 @@ from the ID.
   [Gemini 4 Argon model page](https://aistudio.google.com/docs/models/gemini-4-argon).
   Gemini 4 Neon, 3.6 Flash and 3.8 Flash are active. `gemini-4-argon` is
   deprecated and shuts down on 2026-12-15; its requests then route to
-  `gemini-4-carbon` at Carbon rates, which Google names as the replacement. `gemini-3.5-flash` and
+  `gemini-4-carbon` at Carbon rates, which Google names as the replacement
+  (`gemini-4-neon` is its alternative for faster responses). Google's page
+  says shutdown dates are the earliest possible dates and that it announces
+  the exact date in advance, so a model can keep serving after its listed
+  date. The snapshot still records the listed date as the retirement date.
+  `gemini-3.5-flash` and
   `gemini-3.7-flash` are no longer available in Google AI Studio, but their
   endpoints are not shutting down: requests route to 3.6 Flash and 3.8 Flash.
   They are recorded active, and the verdict names the route; it has no

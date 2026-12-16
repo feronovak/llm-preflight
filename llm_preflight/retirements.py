@@ -281,28 +281,29 @@ _OPENAI: dict[str, dict[str, Any]] = {
     ),
     # 2026-09-11: no replacement named on the page
     "gpt-5.4-cyber": _openai("retired", "2026-10-01"),
-    # 2026-06-11 announcement; the page lists each bare alias with its snapshot.
+    # 2026-06-11 announcement, shut down 2026-12-11 (Past deprecations); the page
+    # lists each bare alias with its snapshot.
     # The pro aliases carry no replacement, like their snapshots below.
-    "gpt-5": _openai("deprecated", "2026-12-11", "gpt-6.2-sol"),
-    "gpt-5-mini": _openai("deprecated", "2026-12-11", "gpt-6.1-terra"),
-    "gpt-5-nano": _openai("deprecated", "2026-12-11", "gpt-6-luna"),
-    "gpt-5-pro": _openai("deprecated", "2026-12-11"),
-    "o3": _openai("deprecated", "2026-12-11", "gpt-6.2-sol"),
-    "o3-pro": _openai("deprecated", "2026-12-11"),
+    "gpt-5": _openai("retired", "2026-12-11", "gpt-6.2-sol", as_of="2026-12-16"),
+    "gpt-5-mini": _openai("retired", "2026-12-11", "gpt-6.1-terra", as_of="2026-12-16"),
+    "gpt-5-nano": _openai("retired", "2026-12-11", "gpt-6-luna", as_of="2026-12-16"),
+    "gpt-5-pro": _openai("retired", "2026-12-11", as_of="2026-12-16"),
+    "o3": _openai("retired", "2026-12-11", "gpt-6.2-sol", as_of="2026-12-16"),
+    "o3-pro": _openai("retired", "2026-12-11", as_of="2026-12-16"),
     "gpt-5-2025-08-07": _openai(
-        "deprecated", "2026-12-11", "gpt-6.2-sol", as_of="2026-12-02"
+        "retired", "2026-12-11", "gpt-6.2-sol", as_of="2026-12-16"
     ),
     "gpt-5-mini-2025-08-07": _openai(
-        "deprecated", "2026-12-11", "gpt-6.1-terra", as_of="2026-12-07"
+        "retired", "2026-12-11", "gpt-6.1-terra", as_of="2026-12-16"
     ),
     "gpt-5-nano-2025-08-07": _openai(
-        "deprecated", "2026-12-11", "gpt-6-luna", as_of="2026-12-07"
+        "retired", "2026-12-11", "gpt-6-luna", as_of="2026-12-16"
     ),
     # The page names gpt-6.2-sol with reasoning.mode: pro; a replacement that needs a mode setting is not recorded.
-    "gpt-5-pro-2025-10-06": _openai("deprecated", "2026-12-11"),
-    "o3-pro-2025-06-10": _openai("deprecated", "2026-12-11"),
+    "gpt-5-pro-2025-10-06": _openai("retired", "2026-12-11", as_of="2026-12-16"),
+    "o3-pro-2025-06-10": _openai("retired", "2026-12-11", as_of="2026-12-16"),
     "o3-2025-04-16": _openai(
-        "deprecated", "2026-12-11", "gpt-6.2-sol", as_of="2026-12-02"
+        "retired", "2026-12-11", "gpt-6.2-sol", as_of="2026-12-16"
     ),
     # 2026-05-08 announcement
     "gpt-5.2-chat-latest": _openai("retired", "2026-08-10", "gpt-5.6-sol"),

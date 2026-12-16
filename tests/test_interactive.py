@@ -1043,3 +1043,14 @@ def test_approve_offer_leaves_out_entries_sharing_a_model(tmp_path):
         "  1. mock:solo",
     ]
     assert not approved.exists()
+
+
+@pytest.mark.parametrize("saved", [None, True, False, "failures"])
+def test_interactive_run_follows_the_config_save_responses(saved):
+    overrides = {} if saved is None else {"save_responses": saved}
+    result, output = select(mock_config(**overrides), ["all", "", "1", "4", "y"])
+    config, _profiles = result
+
+    assert config.get("save_responses") == saved
+    expected = f"Saved responses: {False if saved is None else saved}"
+    assert any(expected in line for line in output)

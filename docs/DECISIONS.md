@@ -1,6 +1,6 @@
 # Product decisions
 
-**Last reviewed:** 2026-12-14 · **As of:** v2.31.0
+**Last reviewed:** 2026-12-16 · **As of:** v2.31.1
 
 This is a short record of durable product boundaries. It explains the choices
 that shape the public contract; implementation details belong with the code.

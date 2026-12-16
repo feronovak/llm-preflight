@@ -1,6 +1,6 @@
 # CI and JSON output
 
-**Last reviewed:** 2026-12-14 · **As of:** v2.31.0
+**Last reviewed:** 2026-12-16 · **As of:** v2.31.1
 
 ## JSON output and exit status
 

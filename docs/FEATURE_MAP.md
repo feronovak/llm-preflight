@@ -1,6 +1,6 @@
 # Product map
 
-**Last reviewed:** 2026-12-14 · **As of:** v2.31.0
+**Last reviewed:** 2026-12-16 · **As of:** v2.31.1
 
 What this tool does today. Present tense only — what is open belongs in the
 maintainer's private planning, what shipped belongs in [`CHANGELOG.md`](../CHANGELOG.md).

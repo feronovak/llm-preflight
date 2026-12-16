@@ -1,6 +1,6 @@
 # Code map
 
-**Last reviewed:** 2026-12-14 · **As of:** v2.31.0
+**Last reviewed:** 2026-12-16 · **As of:** v2.31.1
 
 Where code lives, and what each area is responsible for.
 

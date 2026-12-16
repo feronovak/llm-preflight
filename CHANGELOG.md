@@ -4,6 +4,8 @@ All notable changes to this project are documented here.
 
 ## Unreleased
 
+## 2.31.1 - 2026-12-16
+
 ### Fixed
 
 - The [retirements guide](docs/guides/retirements.md) now names `gemini-4-neon` as Google's alternative for the deprecated `gemini-4-argon` and notes that Google's shutdown dates are the earliest possible dates. `gemini-4-argon` is now tier 3 in the [model importance](docs/data/README.md#model-importance) data.
@@ -27,6 +29,10 @@ All notable changes to this project are documented here.
 - Meta's `muse-spark-1.3-contributor` and `muse-spark-1.2-contributor` now have bundled retirement rows: Meta's [pricing page](https://dev.meta.ai/docs/pricing-rate-limits) says both are removed from Model API on 2026-12-16 (8am PT) and names `muse-spark-1.3` and `muse-spark-1.2` as the replacements, billed at Standard rates. A Muse Code subscription is not affected. Read on 2026-12-15, together with the six bundled `meta` prices, which are unchanged and re-dated. Breaking: the retirement verdict for these two IDs is `retiring` (inconclusive) until the removal day and `retired` (fail) from 2026-12-16, where it was `unknown`, so `--doctor`, `--dry-run` and `migrate` fail or exit 3 with `--ci` for configs naming them, `--audit-source --ci` does the same for the IDs it finds, and a CI record attested before this change for a config naming one of them becomes `superseded`, so `gate` (CLI and MCP) exits 1 and `verify` exits 3 where both passed; the snapshot's row count goes from 191 to 193 and `providers` now lists `meta`, and the six `meta` price rows carry a new review date, so saved plans, approval receipts and standing approvals from `canary approve` verify as `mismatch`, and a pending `retirement-pr` approval comment no longer matches its plan. Record receipts again with `--dry-run --approval-receipt --replace-approval-receipt`, approve the canary again with `canary approve`, and use the new `plan=<8 hex>` from the next `retirement-pr` run. See [retirements](docs/guides/retirements.md) and [native providers](docs/guides/native-providers.md).
 
 - The twelve bundled `openai` retirement rows for `gpt-5`, `gpt-5-mini`, `gpt-5-nano`, `gpt-5-pro`, `o3`, `o3-pro` and their dated snapshots now say `retired`: OpenAI's [deprecations page](https://developers.openai.com/api/docs/deprecations) lists them under past deprecations, shut down on 2026-12-11, with the same replacements (`gpt-6.2-sol`, `gpt-6.1-terra`, `gpt-6-luna`; none recorded for the two `pro` models). Read on 2026-12-16. The verdict for these IDs was already `retired` (fail) from 2026-12-11; the row status and its `retirement_date` and `replacement` fields now agree with the page. Breaking: the review date of these rows and the retirement snapshot date move to 2026-12-16, and the snapshot date is part of every plan, so a plan fingerprint changes for every config, not only those naming these models: an approval receipt recorded before this release verifies as `mismatch`, and so does a standing approval from `canary approve`, so `canary run` refuses the paid run until you approve the canary again with `canary approve`; a pending `retirement-pr` approval comment no longer matches its plan, so use the new `plan=<8 hex>` from the next `retirement-pr` run. Record receipts again with `--dry-run --approval-receipt --replace-approval-receipt`. See [retirements](docs/guides/retirements.md).
+
+### Internal
+
+- The maintainer source-watch script now refuses a redirect to a non-`https` URL on every hop. The MCP stdio redaction, the version check and the paid-run gate, the private-host guard and the Action retirement stub now have tests.
 
 ## 2.31.0 - 2026-12-14
 

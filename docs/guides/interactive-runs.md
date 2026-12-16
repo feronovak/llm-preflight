@@ -139,7 +139,7 @@ Read eligibility and retirement next steps before deciding to run.
 An interactive run follows the config's `save_responses`, like the CLI: without
 the key it saves no full response text (the default is `false`). Set
 `save_responses` to `failures` or `true` in the config to keep responses. See
-[configuration](../reference/configuration.md).
+[configuration schema](../reference/configuration-schema.md).
 
 A model that sends a credential (`api_key_env` or a credential header) to an
 `http` `base_url` stops the session at the plan stage with a config error

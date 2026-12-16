@@ -132,6 +132,7 @@ _SKIPPED_TAGS = {"script", "style", "noscript", "template", "svg"}
 GEMINI_DOCS_PREFIX = "https://aistudio.google.com/docs/"
 _CHROME_TAGS = {"nav", "footer"}
 _DATED_SUFFIX = re.compile(r"-\d{8}$")
+_DASHED_DATE_SUFFIX = re.compile(r"-\d{4}-\d{2}-\d{2}$")
 # A link whose target is not a model page; its text is a guide or API name.
 _OTHER_LINK = re.compile(
     r"""<a\s[^>]*href=["'](?![^"']*/models/)[^"']*["'][^>]*>.*?</a>""",
@@ -252,7 +253,7 @@ class _TextExtractor(HTMLParser):
             self.parts.append("\n")
 
     def handle_data(self, data: str) -> None:
-        if self._row_open and data.strip():
+        if self._row_open and not self._skip and data.strip():
             self._row_open = False
             assert self._is_sibling is not None
             self._row_dropped = self._is_sibling(data)
@@ -300,7 +301,7 @@ def _container_lines(html: str, rows: list[str]) -> list[str]:
 
 def _sibling_matcher(rows: list[str]) -> Callable[[str], bool] | None:
     """Match other models' table rows, only when `rows` cite one model."""
-    models = {_comparable_id(m) for m in map(_row_model, rows)}
+    models = {_sibling_id(m) for m in map(_row_model, rows)}
     if len(models) != 1 or "" in models:
         return None
     cited = models.pop()
@@ -308,7 +309,7 @@ def _sibling_matcher(rows: list[str]) -> Callable[[str], bool] | None:
     cited_words = set(cited.split("-"))
 
     def is_sibling(text: str) -> bool:
-        slug = _comparable_id("-".join(text.casefold().split()))
+        slug = _sibling_id(text)
         return (
             _MODEL_TEXT.fullmatch(slug) is not None
             and slug.startswith(prefix)
@@ -400,6 +401,13 @@ def cited_urls() -> dict[str, list[str]]:
 
 def _comparable_id(model_id: str) -> str:
     return _normalized_model_id(_DATED_SUFFIX.sub("", model_id))
+
+
+def _sibling_id(text: str) -> str:
+    """Comparable ID of a row's first cell; a `-YYYY-MM-DD` snapshot suffix is dropped."""
+    return _comparable_id(
+        _DASHED_DATE_SUFFIX.sub("", "-".join(text.casefold().split()))
+    )
 
 
 def model_ids(provider: str, body: str) -> set[str]:

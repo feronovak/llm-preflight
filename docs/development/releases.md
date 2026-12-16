@@ -105,9 +105,12 @@ A release qualifies when every change since the previous `v*` tag is one of:
   other documentation pages and `tests/test_distribution.py`.
 
 A pin PR must stay a pure substitution. Each changed line differs from the
-base only in versions and 40-hex commit SHAs. Every new version equals the
-version of the tag the range starts from, and every new SHA equals the commit
-of that tag. Write pinned text so it names the current pin and nothing
+base only in versions and, on the Action's own pin
+line, its 40-hex commit SHA. Every new version equals the version of the tag
+the range starts from, every new SHA equals the commit of that tag, and on
+that line the SHA and the `# vX.Y.Z` comment move together: changing one
+without the other, or changing any other action's SHA, falls back to a manual
+tag. Write pinned text so it names the current pin and nothing
 else: do not add or move an older version (for example a history of earlier
 release defaults), because that would make the next range fail the check.
 

@@ -100,6 +100,7 @@ PIN_PATTERNS = (
 _VERSION = re.compile(r"\d+\.\d+\.\d+")
 _SHA = re.compile(r"\b[0-9a-f]{40}\b")
 _ACTION = "feronovak/llm-preflight@"
+_ACTION_PIN = re.compile(rf"{re.escape(_ACTION)}[0-9a-f]{{40}}\b")
 _TAG = re.compile(r"v(\d+)\.(\d+)\.(\d+)")
 _PYPROJECT_VERSION = re.compile(r'^version = "(\d+\.\d+\.\d+)"$', re.MULTILINE)
 _PLAIN_CONSTANTS = (str, int, float, bool, type(None))
@@ -443,9 +444,14 @@ def _pin_reasons(path: str, base: str, head: str, base_version: str) -> list[str
         pairs = zip(_VERSION.findall(old), _VERSION.findall(new))
         if any(a != b and b != base_version for a, b in pairs):
             return [f"{path}: pin is not the previous release {base_version}"]
+        moved = any(
+            a != b for a, b in zip(_VERSION.findall(old), _VERSION.findall(new))
+        )
         shas = [(a, b) for a, b in zip(_SHA.findall(old), _SHA.findall(new)) if a != b]
         if shas and _ACTION not in new:
             return [f"{path}: a commit SHA changed outside the Action pin"]
+        if _ACTION_PIN.search(new) and moved != bool(shas):
+            return [f"{path}: pin SHA and tag comment moved apart"]
         if shas and not base_commit:
             base_commit = _git("rev-parse", f"{base}^{{commit}}").decode().strip()
         if any(b != base_commit for _, b in shas):

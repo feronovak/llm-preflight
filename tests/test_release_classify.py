@@ -260,6 +260,16 @@ def test_pin_sha_to_another_commit_does_not_qualify(tmp_path):
     _assert_no(verdict, "pin is not the commit of")
 
 
+def test_pin_comment_moved_without_sha_does_not_qualify(tmp_path):
+    verdict = _repin(tmp_path, "feronovak/llm-preflight", OLD_SHA, BASE_VERSION)
+    _assert_no(verdict, "moved apart")
+
+
+def test_pin_sha_moved_without_comment_does_not_qualify(tmp_path):
+    verdict = _repin(tmp_path, "feronovak/llm-preflight", None, PREVIOUS_VERSION)
+    _assert_no(verdict, "moved apart")
+
+
 def test_sha_change_without_version_change_on_third_party_action_does_not_qualify(
     tmp_path,
 ):
@@ -289,6 +299,10 @@ def test_real_action_guide_pin_is_a_pure_substitution(tmp_path):
 
     # Every pin in the guide moves up by one release, history included.
     previous = line.sub(lower, current).replace(sha, OLD_SHA)
+    # A patch of 0 cannot be lowered; the tag comment still has to move.
+    previous = previous.replace(
+        f"{OLD_SHA} # v{pin}", f"{OLD_SHA} # v{major}.{minor - 1}.9"
+    )
     pinned = Repo(tmp_path, {guide: previous}, tag=pin)
     base_commit = _git(pinned.path, "rev-parse", "HEAD")
     pinned.edit(guide, lambda _: current.replace(sha, base_commit))

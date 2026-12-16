@@ -6,6 +6,8 @@ All notable changes to this project are documented here.
 
 ### Fixed
 
+- Over the MCP server, `draft_contract` now keeps schema properties named like `password` or `token` in its structured result, matching its text content, instead of replacing them with `[REDACTED]`. Secret-shaped values are still redacted. See [MCP](docs/automation/mcp.md).
+
 - Interactive runs now follow the config's `save_responses`, like the CLI. They used to default it to `failures` and keep the full text of every failed response in the results directory; without the key they now save no full response text (the default is `false`), as on the CLI; `--smoke` runs still default to `failures`. Breaking: set `save_responses` to `failures` in the config to keep failed responses. The interactive plan's `save_responses` also changes from `failures` to `false` for a config without the key, so an approval receipt recorded by `--interactive --dry-run --approval-receipt` before this change for such a config now verifies as `mismatch` (exit 1); record it again with `--approval-receipt PATH --replace-approval-receipt`. See [interactive runs](docs/guides/interactive-runs.md).
 
 - Source watch text output now escapes terminal control characters (such as escape sequences) in model IDs, authors and changed lines from OpenRouter and source pages, so they can no longer rewrite the terminal. `--json` output is unchanged.

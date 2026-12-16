@@ -347,7 +347,8 @@ def _gate_selection(arguments: dict[str, Any]) -> dict[str, Any]:
 
 def _redact_text_only(value: Any) -> Any:
     """Redact string values and names, never a name's value: a schema property
-    called `password` is a name, not a credential."""
+    called `password` is a name, not a credential. `main()` uses it as the final
+    pass over every response."""
     if isinstance(value, dict):
         return {
             redact_secrets(key) if isinstance(key, str) else key: _redact_text_only(
@@ -1460,7 +1461,7 @@ def main(argv: list[str] | None = None, prog: str | None = None) -> None:
             response = _response(message, workspace)
             if response is not None:
                 print(
-                    json.dumps(redact_secrets(response), separators=(",", ":")),
+                    json.dumps(_redact_text_only(response), separators=(",", ":")),
                     flush=True,
                 )
         except Exception as exc:  # noqa: BLE001 - keep serving later requests

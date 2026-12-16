@@ -41,6 +41,13 @@ cannot succeed, run `mcp-publisher login github` and
 - `MCP_PUBLISHER_VERSION` and `MCP_PUBLISHER_SHA256` in the
   `mcp-registry-publish` job. To update the tool, download the release asset,
   compute its `sha256sum` yourself and change both values in one commit.
+- `requirements/ci.lock` and `requirements/release.lock`: exact pins with a
+  sha256 for every file PyPI lists, installed with `--require-hashes`. After
+  changing a pin, run
+  `python3 scripts/lock_hashes.py requirements/ci.lock requirements/release.lock`.
+  Both locks pin the same `setuptools` as `[build-system]` in
+  `pyproject.toml`, because builds run with `--no-isolation`; change all three
+  together.
 - The published package version, every site below. A pin PR changes all of
   them; `tests/test_distribution.py` fails when one disagrees with the
   `action.yml` default. Find them again after a release with

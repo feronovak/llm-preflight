@@ -1202,7 +1202,7 @@ def test_fetch_installs_the_https_only_redirect_handler(sw, monkeypatch):
 
 
 def test_render_text_escapes_control_characters(sw):
-    attack = "evil-lab/x\x1b[1A\x1b[2K\x9b\x7f"
+    attack = "evil-lab/x\x1b[1A\x1b[2K\x9b\x7f\nfake line"
     findings = [
         {
             "type": "new-model",
@@ -1217,4 +1217,5 @@ def test_render_text_escapes_control_characters(sw):
     text = sw.render_text(findings, ignored, acknowledged)
 
     assert all(ch == "\n" or ch.isprintable() for ch in text)
-    assert "evil-lab/x\\x1b[1A\\x1b[2K\\x9b\\x7f" in text
+    assert "evil-lab/x\\x1b[1A\\x1b[2K\\x9b\\x7f\\x0afake line" in text
+    assert text.count("\n") == 3

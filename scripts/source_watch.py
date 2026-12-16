@@ -728,7 +728,7 @@ def write_snapshot(path: Path, snapshot: dict[str, Any]) -> None:
         temp.unlink(missing_ok=True)
 
 
-_CONTROL = re.compile("[\x00-\x09\x0b-\x1f\x7f-\x9f]")
+_CONTROL = re.compile("[\x00-\x1f\x7f-\x9f]")
 
 
 def _escape_controls(text: str) -> str:

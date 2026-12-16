@@ -6,6 +6,8 @@ All notable changes to this project are documented here.
 
 ### Fixed
 
+- The [retirements guide](docs/guides/retirements.md) now names `gemini-4-neon` as Google's alternative for the deprecated `gemini-4-argon` and notes that Google's shutdown dates are the earliest possible dates. `gemini-4-argon` is now tier 3 in the [model importance](docs/data/README.md#model-importance) data.
+
 - `retirement-pr` no longer writes through a symbolic link. A tracked link to a source file that holds a retiring model ID used to be edited through to the real file while the pull request body, the commit and the approval run named the link, so the real file kept the old ID in the commit. The link is now left unchanged and listed under "Not changed" with `reason: symlinked_file`, and the file it points to is swapped once under its own path when the scan reads it (a source suffix, not under a skipped directory, not git-ignored); otherwise change it by hand. Breaking: a swap recorded under a symbolic link before is now skipped. A link whose target the scan does not read (for example a `.txt` file or a git-ignored one) is no longer edited through, and a run whose only reference was such a link now reports `decision: none` and writes no body or edit. See [CLI reference](docs/reference/cli.md) and [retirement fix pull request](docs/guides/retirement-fix-pr.md).
 
 - Security: the Git commands that `--change-plan`, `--audit-source` and the attestation checks run on a repository never start a diff driver (`textconv`, a driver `command` or `diff.external`) that the repository configures, and they refuse a Git subcommand they were not written for.

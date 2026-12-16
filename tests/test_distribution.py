@@ -809,7 +809,7 @@ def test_current_published_package_pins_are_2_23_1():
 
 _PIN_PATTERNS = (
     r"llm-preflight==(\d+\.\d+\.\d+)",
-    r"feronovak/llm-preflight@v(\d+\.\d+\.\d+)",
+    r"feronovak/llm-preflight@[0-9a-f]{40} # v(\d+\.\d+\.\d+)",
     r'package-version: "(\d+\.\d+\.\d+)"',
 )
 _PIN_ROOTS = ("examples", "docs", "README.md")
@@ -849,6 +849,21 @@ def test_every_published_version_pin_matches_action_default():
         if wrong and name not in _HISTORY_PAGES:
             stale[name] = sorted(wrong)
     assert stale == {}
+
+
+def test_action_is_pinned_by_commit_sha_with_tag_comment():
+    version = _published_version()
+    shas = set()
+    for path in _pin_site_files():
+        name = str(path.relative_to(ROOT))
+        for line in path.read_text().splitlines():
+            if "uses: feronovak/llm-preflight@" not in line or name in _HISTORY_PAGES:
+                continue
+            match = re.search(r"@([0-9a-f]{40}) # v(\d+\.\d+\.\d+)$", line)
+            assert match, f"{name}: {line.strip()}"
+            assert match.group(2) == version, f"{name}: {line.strip()}"
+            shas.add(match.group(1))
+    assert len(shas) == 1
 
 
 def test_releases_page_names_every_pin_site():

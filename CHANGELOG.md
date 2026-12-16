@@ -10,6 +10,8 @@ All notable changes to this project are documented here.
 
 - Interactive runs now follow the config's `save_responses`, like the CLI. They used to default it to `failures` and keep the full text of every failed response in the results directory; without the key they now save no full response text (the default is `false`), as on the CLI; `--smoke` runs still default to `failures`. Breaking: set `save_responses` to `failures` in the config to keep failed responses. The interactive plan's `save_responses` also changes from `failures` to `false` for a config without the key, so an approval receipt recorded by `--interactive --dry-run --approval-receipt` before this change for such a config now verifies as `mismatch` (exit 1); record it again with `--approval-receipt PATH --replace-approval-receipt`. See [interactive runs](docs/guides/interactive-runs.md).
 
+- Source watch now reports a price or retirement change on the cited model's own dated snapshot row (such as `gpt-4.1-2025-04-14` on a `gpt-4.1` page), and text inside `<svg>` or `<script>` no longer decides which model a table row belongs to. Rows of other models are still ignored.
+
 - Source watch text output now escapes terminal control characters (such as escape sequences) in model IDs, authors and changed lines from OpenRouter and source pages, so they can no longer rewrite the terminal. `--json` output is unchanged.
 
 - Security: the [retirement fix pull request](docs/guides/retirement-fix-pr.md) template and the [Action guide](docs/automation/github-action.md) now pin the Action by commit SHA with the release tag as a comment, instead of by tag. Pin the Action the same way in workflows you copied from them.

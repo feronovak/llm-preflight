@@ -728,6 +728,13 @@ def write_snapshot(path: Path, snapshot: dict[str, Any]) -> None:
         temp.unlink(missing_ok=True)
 
 
+_CONTROL = re.compile("[\x00-\x1f\x7f-\x9f]")
+
+
+def _escape_controls(text: str) -> str:
+    return _CONTROL.sub(lambda match: f"\\x{ord(match.group()):02x}", text)
+
+
 def render_text(
     findings: list[dict[str, Any]],
     ignored: list[dict[str, Any]] | None = None,
@@ -749,7 +756,7 @@ def render_text(
         lines.append(
             f"acknowledged price signal: {item['key']} (checked {item['checked']})"
         )
-    return "\n".join(lines)
+    return "\n".join(_escape_controls(line) for line in lines)
 
 
 def main(argv: list[str] | None = None, read: Any = fetch) -> int:

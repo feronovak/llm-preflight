@@ -2983,6 +2983,34 @@ def test_stdio_redacts_a_secret_shaped_argument(tmp_path, monkeypatch, capsys):
     assert "[REDACTED]" in json.dumps(responses[0])
 
 
+def test_stdio_draft_contract_keeps_password_and_token_property_names(
+    tmp_path, monkeypatch, capsys
+):
+    (tmp_path / "schema.json").write_text(
+        '{"type": "object", "required": ["password", "token"], "properties": '
+        '{"password": {"type": "string"}, "token": {"type": "string"}}}'
+    )
+
+    responses = _stdio_call(
+        monkeypatch,
+        capsys,
+        tmp_path,
+        {
+            "_meta": META,
+            "name": "draft_contract",
+            "arguments": {"path": ".", "target": "schema.json"},
+        },
+    )
+
+    result = responses[0]["result"]
+    structured = result["structuredContent"]
+    properties = structured["config"]["prompts"][0]["validation"]["json_schema"][
+        "properties"
+    ]
+    assert properties == {"password": {"type": "string"}, "token": {"type": "string"}}
+    assert json.loads(result["content"][-1]["text"]) == structured
+
+
 def test_stdio_rejects_an_unsupported_2026_era_protocol_version(
     tmp_path, monkeypatch, capsys
 ):

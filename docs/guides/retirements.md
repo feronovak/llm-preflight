@@ -196,8 +196,10 @@ from the ID.
   deprecated and shuts down on 2026-12-15; its requests then route to
   `gemini-4-carbon` at Carbon rates, which Google names as the replacement
   (`gemini-4-neon` is its alternative for faster responses). Google's page
-  says shutdown dates are the earliest possible dates, so a date here is not a
-  guarantee that the model stays up until then. `gemini-3.5-flash` and
+  says shutdown dates are the earliest possible dates and that it announces
+  the exact date in advance, so a model can keep serving after its listed
+  date. The snapshot still records the listed date as the retirement date.
+  `gemini-3.5-flash` and
   `gemini-3.7-flash` are no longer available in Google AI Studio, but their
   endpoints are not shutting down: requests route to 3.6 Flash and 3.8 Flash.
   They are recorded active, and the verdict names the route; it has no

@@ -4,6 +4,10 @@ All notable changes to this project are documented here.
 
 ## Unreleased
 
+### Fixed
+
+- The [project integration recipe](docs/getting-started/project-integration.md) pull request workflow now checks out with `persist-credentials: false`, so the checkout token is not left in `.git/config` for the install and benchmark steps. The generated-configuration example writes to a `mktemp` file instead of the fixed `/tmp/app-preflight.json`.
+
 ## 2.31.1 - 2026-12-16
 
 ### Fixed

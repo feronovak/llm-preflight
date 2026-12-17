@@ -51,6 +51,7 @@ _LOGIN = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})")
 _AFFECTED = {"retired", "retiring"}
 _OVERRIDES = "contract_row_has_overrides"
 _NOT_COVERED = "contract_row_not_covered"
+_CONFIG_OVERRIDES = "config_row_has_overrides"
 _BLOCKING = {_OVERRIDES, _NOT_COVERED}
 _REPORTED = _AFFECTED | {"stale", "alias_unmapped"}
 _JS_SUFFIXES = {".js", ".mjs", ".cjs", ".ts", ".tsx"}
@@ -118,6 +119,8 @@ def _skip_reason(
         return "candidate_file"
     if _is_record(target):
         return "llm_preflight_record"
+    if target != root.resolve() / reference["path"]:
+        return "symlinked_file"
     return None
 
 
@@ -333,9 +336,8 @@ def _mark_coverage(
         swap["covered"] = swap.get("covered", False) or key in covered
 
 
-def _rows_by_literal(config: Path, model: str) -> list[dict[str, Any]]:
-    """Every runnable contract row (models, aliases, environments) naming `model`."""
-    source = json.loads(config.read_text(encoding="utf-8"))
+def _rows_naming(source: Any, model: str) -> list[dict[str, Any]]:
+    """Every runnable row (models, aliases, environments) naming `model`."""
     return [
         row
         for row in _file_model_entries(source)
@@ -345,13 +347,23 @@ def _rows_by_literal(config: Path, model: str) -> list[dict[str, Any]]:
     ]
 
 
+def _rows_by_literal(config: Path, model: str) -> list[dict[str, Any]]:
+    """Every runnable contract row naming `model`."""
+    return _rows_naming(json.loads(config.read_text(encoding="utf-8")), model)
+
+
+def _has_overrides(row: dict[str, Any]) -> bool:
+    """A row with a key the candidate does not copy, such as a price."""
+    return bool(set(row) - {"model", *_COPIED})
+
+
 def _contract_reason(
     rows: list[dict[str, Any]],
     present: set[tuple[str, str, str]],
     smoked: set[tuple[str, str, str]],
 ) -> str | None:
     """Why the rows of one swapped literal are left alone, or None to swap them."""
-    if any(set(row) - {"model", *_COPIED} for row in rows):
+    if any(_has_overrides(row) for row in rows):
         return _OVERRIDES
     keys = [_row_key(row) for row in rows]
     if not rows or any(key not in present | smoked for key in keys):
@@ -389,6 +401,42 @@ def _config_rows_kept(
             )
         else:
             kept.append(swap | {"covered": True})
+    return kept
+
+
+def _priced_rows(target: Path, model: str) -> bool:
+    """Whether a JSON file holds a row naming `model` that carries overrides."""
+    try:
+        source = json.loads(target.read_text(encoding="utf-8"))
+        return any(_has_overrides(row) for row in _rows_naming(source, model))
+    except (OSError, UnicodeDecodeError, ValueError, RecursionError):
+        return False
+
+
+def _other_configs_kept(
+    swaps: list[dict[str, Any]],
+    skipped: list[dict[str, Any]],
+    config: Path | None,
+    root: Path,
+) -> list[dict[str, Any]]:
+    """Leave a priced or overridden row in any other JSON file unchanged.
+
+    The swap would keep the old model's prices on the replacement. The file is
+    not the contract, so the skip does not block the verdict.
+    """
+    own = config.resolve() if config else None
+    kept = []
+    for swap in swaps:
+        target = (root / swap["path"]).resolve()
+        if target == own:
+            kept.append(swap)
+        elif _priced_rows(target, swap["model"]):
+            skipped.append(
+                {k: swap[k] for k in ("path", "line", "model")}
+                | {"reason": _CONFIG_OVERRIDES}
+            )
+        else:
+            kept.append(swap)
     return kept
 
 
@@ -490,6 +538,7 @@ def run(
     candidate = config.parent / CANDIDATE_NAME if config else None
     protected = {candidate.resolve()} if candidate else set()
     swaps, skipped = collect_swaps(root, today, protected)
+    swaps = _other_configs_kept(swaps, skipped, config, root)
     report = None
     if config and swaps:
         report = build_report(

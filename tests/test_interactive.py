@@ -1,5 +1,6 @@
 """Interactive choices must describe the workload that is actually executed."""
 
+import io
 import json
 import sys
 from datetime import date
@@ -1043,3 +1044,64 @@ def test_approve_offer_leaves_out_entries_sharing_a_model(tmp_path):
         "  1. mock:solo",
     ]
     assert not approved.exists()
+
+
+@pytest.mark.parametrize("saved", [None, True, False, "failures"])
+def test_interactive_run_follows_the_config_save_responses(saved):
+    overrides = {} if saved is None else {"save_responses": saved}
+    result, output = select(mock_config(**overrides), ["all", "", "1", "4", "y"])
+    config, _profiles = result
+
+    assert config.get("save_responses") == saved
+    expected = f"Saved responses: {False if saved is None else saved}"
+    assert any(expected in line for line in output)
+
+
+def test_interactive_run_without_save_responses_keeps_only_the_preview(
+    monkeypatch, tmp_path
+):
+    config = tmp_path / "fail.json"
+    config.write_text(
+        json.dumps(
+            mock_config(
+                models=[
+                    {
+                        "provider": "mock",
+                        "model": "local",
+                        "response": "PRIVATE-CUSTOMER-DATA wrong",
+                    }
+                ],
+                validation={"exact": "ok"},
+            )
+        ),
+        encoding="utf-8",
+    )
+    results = tmp_path / "res"
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(sys, "stdin", io.StringIO("all\n\n\n4\nr\ny\n"))
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "llm-preflight",
+            str(config),
+            "--interactive",
+            "--no-env-file",
+            "--output-dir",
+            str(results),
+        ],
+    )
+
+    with pytest.raises(SystemExit):
+        cli.main()
+
+    saved = [json.loads(path.read_text()) for path in results.rglob("*.json")]
+    samples = [
+        sample
+        for document in saved
+        for model in document.get("models", [])
+        for sample in model.get("samples", [])
+    ]
+    assert samples
+    assert all("response" not in sample for sample in samples)
+    assert any("PRIVATE-CUSTOMER-DATA" in s["response_preview"] for s in samples)

@@ -206,6 +206,10 @@ def test_gpt_6_1_protocol_preserves_cache_reads_and_writes(
         def __exit__(self, *args):
             return None
 
+        def readline(self, size=-1):
+            self._lines = getattr(self, "_lines", None) or iter(self)
+            return next(self._lines, b"")
+
         def __iter__(self):
             event = {
                 "choices": [{"delta": {"content": "billing"}, "finish_reason": "stop"}],
@@ -287,6 +291,10 @@ def test_glm_5_3_native_stream_preserves_usage_and_ignores_reasoning_text(monkey
 
         def __exit__(self, *args):
             return None
+
+        def readline(self, size=-1):
+            self._lines = getattr(self, "_lines", None) or iter(self)
+            return next(self._lines, b"")
 
         def __iter__(self):
             events = [
@@ -531,6 +539,10 @@ def test_native_chinese_models_stream_answer_and_usage_without_openrouter(
 
         def __exit__(self, *args):
             return None
+
+        def readline(self, size=-1):
+            self._lines = getattr(self, "_lines", None) or iter(self)
+            return next(self._lines, b"")
 
         def __iter__(self):
             return iter(
@@ -1110,6 +1122,10 @@ def test_anthropic_stream_preserves_total_input_and_cache_usage(
         def __exit__(self, *args):
             return None
 
+        def readline(self, size=-1):
+            self._lines = getattr(self, "_lines", None) or iter(self)
+            return next(self._lines, b"")
+
         def __iter__(self):
             events = [
                 {
@@ -1350,6 +1366,10 @@ def test_compatible_client_streams_text_and_usage(monkeypatch):
         def __exit__(self, *args):
             return None
 
+        def readline(self, size=-1):
+            self._lines = getattr(self, "_lines", None) or iter(self)
+            return next(self._lines, b"")
+
         def __iter__(self):
             return iter(
                 [
@@ -1381,6 +1401,10 @@ def test_single_chunk_response_reports_no_throughput(monkeypatch):
         def __exit__(self, *args):
             return None
 
+        def readline(self, size=-1):
+            self._lines = getattr(self, "_lines", None) or iter(self)
+            return next(self._lines, b"")
+
         def __iter__(self):
             return iter(
                 [
@@ -1411,6 +1435,10 @@ def test_incremental_stream_reports_throughput(monkeypatch):
 
         def __exit__(self, *args):
             return None
+
+        def readline(self, size=-1):
+            self._lines = getattr(self, "_lines", None) or iter(self)
+            return next(self._lines, b"")
 
         def __iter__(self):
             return iter(
@@ -1445,6 +1473,10 @@ def test_burst_stream_below_generation_window_reports_no_throughput(monkeypatch)
 
         def __exit__(self, *args):
             return None
+
+        def readline(self, size=-1):
+            self._lines = getattr(self, "_lines", None) or iter(self)
+            return next(self._lines, b"")
 
         def __iter__(self):
             return iter(
@@ -1503,6 +1535,10 @@ def test_client_retries_retryable_http_error_and_records_attempts(monkeypatch):
         def __exit__(self, *args):
             return None
 
+        def readline(self, size=-1):
+            self._lines = getattr(self, "_lines", None) or iter(self)
+            return next(self._lines, b"")
+
         def __iter__(self):
             return iter(
                 [
@@ -1556,6 +1592,10 @@ def test_client_retries_rate_limit_once_by_default(monkeypatch):
 
         def __exit__(self, *args):
             return None
+
+        def readline(self, size=-1):
+            self._lines = getattr(self, "_lines", None) or iter(self)
+            return next(self._lines, b"")
 
         def __iter__(self):
             return iter(
@@ -1629,6 +1669,10 @@ def test_client_rejects_an_oversized_streaming_response(monkeypatch):
         def __exit__(self, *args):
             return None
 
+        def readline(self, size=-1):
+            self._lines = getattr(self, "_lines", None) or iter(self)
+            return next(self._lines, b"")
+
         def __iter__(self):
             return iter([b"data: " + b"x" * MAX_RESPONSE_BYTES])
 
@@ -1643,6 +1687,36 @@ def test_client_rejects_an_oversized_streaming_response(monkeypatch):
 
     assert sample["ok"] is False
     assert "8 MiB safety limit" in sample["error"]
+
+
+def test_client_bounds_a_streaming_line_without_a_newline(monkeypatch):
+    class Body(io.BytesIO):
+        largest = 0
+
+        def readline(self, size=-1):
+            line = super().readline(size)
+            Body.largest = max(Body.largest, len(line))
+            return line
+
+        def __next__(self):
+            line = self.readline()
+            if not line:
+                raise StopIteration
+            return line
+
+    monkeypatch.setenv("OPENAI_API_KEY", "test")
+    monkeypatch.setattr(
+        "urllib.request.urlopen",
+        lambda request, timeout: Body(b"x" * (MAX_RESPONSE_BYTES * 2)),
+    )
+
+    sample = create_client({"provider": "openai", "model": "model-a"}, 10).run(
+        "hello", {"retry": {"max_attempts": 1}}
+    )
+
+    assert sample["ok"] is False
+    assert "8 MiB safety limit" in sample["error"]
+    assert Body.largest <= MAX_RESPONSE_BYTES + 1
 
 
 def test_retry_delay_adds_bounded_jitter(monkeypatch):
@@ -1700,6 +1774,10 @@ def test_statusless_malformed_stream_is_not_retried(monkeypatch):
 
         def __exit__(self, *args):
             return None
+
+        def readline(self, size=-1):
+            self._lines = getattr(self, "_lines", None) or iter(self)
+            return next(self._lines, b"")
 
         def __iter__(self):
             return iter([b"data: not-json\n"])
@@ -1760,6 +1838,10 @@ def test_success_latency_excludes_previous_retry_and_backoff(monkeypatch):
         def __exit__(self, *args):
             return None
 
+        def readline(self, size=-1):
+            self._lines = getattr(self, "_lines", None) or iter(self)
+            return next(self._lines, b"")
+
         def __iter__(self):
             return iter(
                 [
@@ -1804,6 +1886,10 @@ def test_transient_socket_errors_are_retried_by_exception_type(monkeypatch):
 
         def __exit__(self, *args):
             return None
+
+        def readline(self, size=-1):
+            self._lines = getattr(self, "_lines", None) or iter(self)
+            return next(self._lines, b"")
 
         def __iter__(self):
             return iter([b'data: {"choices":[{"delta":{"content":"ok"}}]}\n'])
@@ -1945,6 +2031,10 @@ def test_gemini_4_generate_content_protocol_and_cost(
         def __exit__(self, *args):
             return None
 
+        def readline(self, size=-1):
+            self._lines = getattr(self, "_lines", None) or iter(self)
+            return next(self._lines, b"")
+
         def __iter__(self):
             event = {
                 "candidates": [
@@ -2068,6 +2158,10 @@ def test_gemini_4_thinking_only_truncation_cannot_pass_the_contract(monkeypatch,
         def __exit__(self, *args):
             return None
 
+        def readline(self, size=-1):
+            self._lines = getattr(self, "_lines", None) or iter(self)
+            return next(self._lines, b"")
+
         def __iter__(self):
             event = {
                 "candidates": [
@@ -2110,6 +2204,10 @@ class _StreamResponse:
 
     def __exit__(self, *args):
         return None
+
+    def readline(self, size=-1):
+        self._lines = getattr(self, "_lines", None) or iter(self)
+        return next(self._lines, b"")
 
     def __iter__(self):
         return iter(

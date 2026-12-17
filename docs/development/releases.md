@@ -41,6 +41,13 @@ cannot succeed, run `mcp-publisher login github` and
 - `MCP_PUBLISHER_VERSION` and `MCP_PUBLISHER_SHA256` in the
   `mcp-registry-publish` job. To update the tool, download the release asset,
   compute its `sha256sum` yourself and change both values in one commit.
+- `requirements/ci.lock` and `requirements/release.lock`: exact pins with a
+  sha256 for every file PyPI lists, installed with `--require-hashes`. After
+  changing a pin, run
+  `python3 scripts/lock_hashes.py requirements/ci.lock requirements/release.lock`.
+  Both locks pin the same `setuptools` as `[build-system]` in
+  `pyproject.toml`, because builds run with `--no-isolation`; change all three
+  together.
 - The published package version, every site below. A pin PR changes all of
   them; `tests/test_distribution.py` fails when one disagrees with the
   `action.yml` default. Find them again after a release with
@@ -51,6 +58,10 @@ cannot succeed, run `mcp-publisher login github` and
     `examples/github-actions/retirement-fix-pr.yml`;
   - `docs/automation/github-action.md`, `docs/automation/ci.md` and
     `docs/automation/mcp.md`;
+  - the Action commit SHA in `examples/github-actions/retirement-fix-pr.yml`
+    and `docs/automation/github-action.md`: the pin PR changes it together with
+    the `# vX.Y.Z` comment, taking it from `git rev-parse vX.Y.Z^{commit}`
+    after `published`;
   - `docs/getting-started/project-integration.md`;
   - `docs/guides/canary.md`, `docs/guides/native-providers.md` and
     `docs/guides/current-snapshots.md`;
@@ -101,8 +112,12 @@ A release qualifies when every change since the previous `v*` tag is one of:
   other documentation pages and `tests/test_distribution.py`.
 
 A pin PR must stay a pure substitution. Each changed line differs from the
-base only in versions, and every new version equals the version of the tag the
-range starts from. Write pinned text so it names the current pin and nothing
+base only in versions and, on the Action's own pin
+line, its 40-hex commit SHA. Every new version equals the version of the tag
+the range starts from, every new SHA equals the commit of that tag, and on
+that line the SHA and the `# vX.Y.Z` comment move together: changing one
+without the other, or changing any other action's SHA, falls back to a manual
+tag. Write pinned text so it names the current pin and nothing
 else: do not add or move an older version (for example a history of earlier
 release defaults), because that would make the next range fail the check.
 

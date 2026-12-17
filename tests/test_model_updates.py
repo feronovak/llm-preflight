@@ -578,6 +578,7 @@ def test_current_release_refreshes_every_reviewed_snapshot_row():
         "2026-12-07",
         "2026-12-09",
         "2026-12-15",
+        "2026-12-16",
     }
 
     def retired_on(day):
@@ -594,11 +595,23 @@ def test_current_release_refreshes_every_reviewed_snapshot_row():
         "muse-spark-1.3-contributor",
         "muse-spark-1.2-contributor",
     }
+    assert retired_on("2026-12-16") == {
+        "gpt-5",
+        "gpt-5-mini",
+        "gpt-5-nano",
+        "gpt-5-pro",
+        "o3",
+        "o3-pro",
+        "gpt-5-2025-08-07",
+        "gpt-5-mini-2025-08-07",
+        "gpt-5-nano-2025-08-07",
+        "gpt-5-pro-2025-10-06",
+        "o3-2025-04-16",
+        "o3-pro-2025-06-10",
+    }
     assert retired_on("2026-12-02") == {
         "claude-opus-4-5-20251101",
         "claude-sonnet-4-5-20250929",
-        "gpt-5-2025-08-07",
-        "o3-2025-04-16",
         "gpt-5.3-codex",
         "gpt-5.1",
         "gpt-5.1-2025-11-13",

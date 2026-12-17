@@ -1,6 +1,6 @@
 # Set up a real project
 
-**Last reviewed:** 2026-12-14 · **As of:** v2.31.0
+**Last reviewed:** 2026-12-16 · **As of:** v2.31.1
 
 Use one representative request from your application and a rule its consumer
 actually enforces. This example routes a known billing ticket and rejects the
@@ -119,10 +119,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.13"
-      - run: python -m pip install "llm-preflight==2.31.0"
+      - run: python -m pip install "llm-preflight==2.31.1"
       - run: llm-preflight benchmark.json --contract-check
       - run: llm-preflight benchmark.json --dry-run --no-env-file --json
 ```
@@ -146,9 +148,11 @@ does not contact a provider, read credentials, or execute the parser.
 From a checkout of this source version:
 
 ```bash
-python3 -m examples.application_alignment.export_preflight > /tmp/app-preflight.json
-python3 -m llm_preflight /tmp/app-preflight.json --contract-check --json
-python3 -m llm_preflight /tmp/app-preflight.json --dry-run --no-env-file --json
+preflight_json="$(mktemp)"
+python3 -m examples.application_alignment.export_preflight > "$preflight_json"
+python3 -m llm_preflight "$preflight_json" --contract-check --json
+python3 -m llm_preflight "$preflight_json" --dry-run --no-env-file --json
+rm -f "$preflight_json"
 ```
 
 The generated configuration uses a mock, one request, zero synthetic cost,

@@ -1251,13 +1251,17 @@ def _write_starter_config(
 
 
 def _write_env_example(path: Path, api_key_env: str) -> None:
-    if path.exists():
-        raise ValueError(f"{path} already exists; refusing to overwrite it")
-    path.write_text(
-        "# Set this value locally or as a CI secret. Never commit real credentials.\n"
-        f'{api_key_env}=""\n',
-        encoding="utf-8",
-    )
+    if path.is_symlink():
+        raise ValueError(f"{path} is a symbolic link; refusing to write through it")
+    try:
+        with path.open("x", encoding="utf-8") as handle:
+            handle.write(
+                "# Set this value locally or as a CI secret. "
+                "Never commit real credentials.\n"
+                f'{api_key_env}=""\n'
+            )
+    except FileExistsError as exc:
+        raise ValueError(f"{path} already exists; refusing to overwrite it") from exc
 
 
 def _init_main(argv: list[str]) -> None:
@@ -1357,6 +1361,8 @@ def _init_main(argv: list[str]) -> None:
     if args.force and args.path.is_symlink():
         parser.error(f"{args.path} is a symbolic link; refusing to replace it")
     env_example = args.path.parent / ".env.example"
+    if args.write_env_example and env_example.is_symlink():
+        parser.error(f"{env_example} is a symbolic link; refusing to write through it")
     if args.write_env_example and env_example.exists():
         parser.error(f"{env_example} already exists; refusing to overwrite it")
     instruction_content: str | None = None
@@ -3212,6 +3218,10 @@ def _report_main(argv: list[str]) -> None:
     else:
         rendered = render_job_summary(payload)
     if args.output:
+        if args.output.is_symlink():
+            parser.error(
+                f"{args.output} is a symbolic link; refusing to write through it"
+            )
         args.output.write_text(rendered, encoding="utf-8")
         print(f"Saved {args.format} report to {args.output}")
     else:

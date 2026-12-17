@@ -2,7 +2,7 @@
 
 <!-- mcp-name: io.github.feronovak/llm-preflight -->
 
-**Last reviewed:** 2026-12-14 · **As of:** v2.31.0
+**Last reviewed:** 2026-12-16 · **As of:** v2.31.1
 
 [![PyPI](https://img.shields.io/pypi/v/llm-preflight)](https://pypi.org/project/llm-preflight/)
 [![Tests](https://github.com/feronovak/llm-preflight/actions/workflows/tests.yml/badge.svg)](https://github.com/feronovak/llm-preflight/actions/workflows/tests.yml)
@@ -141,6 +141,24 @@ For benchmark runs, read the decision before acting:
 
 ## New
 
+- Security: `retirement-pr`, `init --write-env-example` and `report --output` no
+  longer write through a symbolic link, and the Git commands behind
+  `--change-plan`, `--audit-source` and the attestation checks never start a
+  diff driver your repository configures. `--change-plan` reports a symbolic link
+  that points outside the repository as unreadable and requires review. See
+  [CLI reference](https://github.com/feronovak/llm-preflight/blob/main/docs/reference/cli.md),
+  [retirement fix pull request](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/retirement-fix-pr.md)
+  and [change plans](https://github.com/feronovak/llm-preflight/blob/main/docs/automation/change-plans.md).
+- `retirement-pr` leaves a model row that carries a price or another key the
+  candidate does not copy unchanged, and lists it under "Not changed".
+- A streamed provider response is read in bounded pieces, so one very long line
+  is stopped at the 8 MiB limit.
+- Retirement data: Meta's `muse-spark-1.3-contributor` and
+  `muse-spark-1.2-contributor` (removed 2026-12-16) and the OpenAI `gpt-5` and
+  `o3` rows now say retired; DeepSeek and Qwen prices were re-read and re-dated;
+  `gemini-4-neon` is named as the alternative for `gemini-4-argon`. See
+  [retirements](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/retirements.md)
+  and [current snapshots](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/current-snapshots.md).
 - A model route or `discovery` source that sends a credential now requires an
   `https` `base_url`; an `http` one is refused before any request is sent. See
   [configuration](https://github.com/feronovak/llm-preflight/blob/main/docs/reference/configuration.md).
@@ -165,7 +183,7 @@ For benchmark runs, read the decision before acting:
   `package-version`. See [GitHub Action](https://github.com/feronovak/llm-preflight/blob/main/docs/automation/github-action.md).
 - `benchmark.auto.example.json` no longer selects retired or shutting-down models.
 
-See the [CHANGELOG](https://github.com/feronovak/llm-preflight/blob/main/CHANGELOG.md) for the full 2.31.0 entries, including each
+See the [CHANGELOG](https://github.com/feronovak/llm-preflight/blob/main/CHANGELOG.md) for the full 2.31.1 entries, including each
 `Breaking:` change with the old and new behaviour.
 
 Everything else is on the [releases page](https://github.com/feronovak/llm-preflight/releases).

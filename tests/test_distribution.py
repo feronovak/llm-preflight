@@ -49,7 +49,7 @@ def test_action_smoke_takes_the_package_version_from_the_action_default():
 def test_marketplace_action_installs_the_latest_published_package():
     action = (ROOT / "action.yml").read_text()
 
-    assert 'default: "2.31.0"' in action
+    assert 'default: "2.31.1"' in action
     assert 'python -m pip install "llm-preflight==${version}"' in action
     assert "sleep 20" in action
 
@@ -393,6 +393,10 @@ class Stream:
 
     def __exit__(self, *args):
         return None
+
+    def readline(self, size=-1):
+        self._lines = getattr(self, "_lines", None) or iter(self)
+        return next(self._lines, b"")
 
     def __iter__(self):
         lines = [f"data: {json.dumps(event)}\\n".encode() for event in EVENTS]
@@ -796,16 +800,16 @@ def test_current_published_package_pins_are_2_23_1():
     from pathlib import Path
 
     root = Path(__file__).resolve().parent.parent
-    assert 'default: "2.31.0"' in (root / "action.yml").read_text()
+    assert 'default: "2.31.1"' in (root / "action.yml").read_text()
     assert (
-        "llm-preflight==2.31.0"
+        "llm-preflight==2.31.1"
         in (root / "examples/github-actions/preflight.yml").read_text()
     )
 
 
 _PIN_PATTERNS = (
     r"llm-preflight==(\d+\.\d+\.\d+)",
-    r"feronovak/llm-preflight@v(\d+\.\d+\.\d+)",
+    r"feronovak/llm-preflight@[0-9a-f]{40} # v(\d+\.\d+\.\d+)",
     r'package-version: "(\d+\.\d+\.\d+)"',
 )
 _PIN_ROOTS = ("examples", "docs", "README.md")
@@ -845,6 +849,21 @@ def test_every_published_version_pin_matches_action_default():
         if wrong and name not in _HISTORY_PAGES:
             stale[name] = sorted(wrong)
     assert stale == {}
+
+
+def test_action_is_pinned_by_commit_sha_with_tag_comment():
+    version = _published_version()
+    shas = set()
+    for path in _pin_site_files():
+        name = str(path.relative_to(ROOT))
+        for line in path.read_text().splitlines():
+            if "uses: feronovak/llm-preflight@" not in line or name in _HISTORY_PAGES:
+                continue
+            match = re.search(r"@([0-9a-f]{40}) # v(\d+\.\d+\.\d+)$", line)
+            assert match, f"{name}: {line.strip()}"
+            assert match.group(2) == version, f"{name}: {line.strip()}"
+            shas.add(match.group(1))
+    assert len(shas) == 1
 
 
 def test_releases_page_names_every_pin_site():

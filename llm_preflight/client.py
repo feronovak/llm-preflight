@@ -762,7 +762,9 @@ class ProviderClient(ABC):
                 )
                 with open_public_url(request, timeout=self.timeout) as response:
                     response_bytes = 0
-                    for raw_line in response:
+                    while raw_line := response.readline(
+                        MAX_RESPONSE_BYTES - response_bytes + 1
+                    ):
                         response_bytes += len(raw_line)
                         if response_bytes > MAX_RESPONSE_BYTES:
                             raise ValueError(

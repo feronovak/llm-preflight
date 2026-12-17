@@ -8,7 +8,9 @@ def test_real_hostname_lookup_fails_naming_the_host():
         socket.getaddrinfo("example.com", 443)
 
 
-@pytest.mark.parametrize("host", ["localhost", "127.0.0.1", "127.0.0.5", "::1"])
+@pytest.mark.parametrize(
+    "host", ["localhost", "LOCALHOST", "127.0.0.1", "127.0.0.5", "::1"]
+)
 def test_loopback_lookup_passes(host):
     assert socket.getaddrinfo(host, 80)
 
@@ -17,3 +19,15 @@ def test_loopback_lookup_passes(host):
 def test_other_hosts_fail(host):
     with pytest.raises(AssertionError):
         socket.getaddrinfo(host, 80)
+
+
+def test_none_host_passes():
+    assert socket.getaddrinfo(None, 80)
+
+
+@pytest.mark.parametrize("host", ["", b""])
+def test_empty_host_is_not_blocked_as_a_real_lookup(host):
+    try:
+        socket.getaddrinfo(host, 80)
+    except socket.gaierror:
+        pass  # the real resolver rejected it; the guard let it through

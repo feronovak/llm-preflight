@@ -1161,3 +1161,83 @@ def test_real_bundle_watches_every_new_deprecation_page():
     assert {sw.watched_url(u) for u in REAL_DEPRECATION_URLS.values()} <= set(
         sw.cited_urls()
     )
+
+
+def _redirect(sw, handler, location):
+    import urllib.request
+
+    request = urllib.request.Request("https://example.test/x")
+    return handler.redirect_request(
+        request, None, 302, "Found", {"location": location}, location
+    )
+
+
+def test_redirect_to_non_https_is_refused(sw):
+    handler = sw.HTTPSOnlyRedirectHandler()
+    for target in ("http://169.254.169.254/latest", "ftp://example.test/x"):
+        with pytest.raises(sw.FetchError, match="not an https URL"):
+            _redirect(sw, handler, target)
+
+
+def test_redirect_to_https_is_followed(sw):
+    handler = sw.HTTPSOnlyRedirectHandler()
+    followed = _redirect(sw, handler, "https://other.test/y")
+    assert followed.full_url == "https://other.test/y"
+
+
+def test_fetch_installs_the_https_only_redirect_handler(sw, monkeypatch):
+    import urllib.request
+
+    seen = []
+
+    def action(request, timeout):
+        seen.append(urllib.request._opener.handlers)
+        return _Response(b"ok")
+
+    _urlopen(sw, monkeypatch, action)
+    monkeypatch.setattr(urllib.request, "_opener", None)
+    sw.fetch("https://example.test/x")
+    assert any(isinstance(h, sw.HTTPSOnlyRedirectHandler) for h in seen[0])
+    monkeypatch.setattr(urllib.request, "_opener", None)
+
+
+def test_render_text_escapes_control_characters(sw):
+    attack = "evil-lab/x\x1b[1A\x1b[2K\x9b\x7f\nfake line"
+    findings = [
+        {
+            "type": "new-model",
+            "key": attack,
+            "source": attack,
+            "models": [attack],
+        }
+    ]
+    ignored = [{"url": attack, "changed_lines": [attack + "\r"]}]
+    acknowledged = [{"key": attack, "checked": attack}]
+
+    text = sw.render_text(findings, ignored, acknowledged)
+
+    assert all(ch == "\n" or ch.isprintable() for ch in text)
+    assert "evil-lab/x\\x1b[1A\\x1b[2K\\x9b\\x7f\\x0afake line" in text
+    assert text.count("\n") == 3
+
+
+def test_dated_snapshot_row_of_the_cited_model_is_not_a_sibling(sw):
+    rows = ["pricing openai/gpt-4.1", "retirement openai/gpt-4.1"]
+    html = (
+        "<main><table>"
+        "<tr><td>gpt-4.1-2025-04-14</td><td>Input $3.00 per million, "
+        "Deprecated 2026-12-01</td></tr>"
+        "<tr><td>gpt-5.5-2026-04-23</td><td>$9</td></tr>"
+        "</table></main>"
+    )
+    kept = _kept(sw, html, rows)
+    assert "$3.00" in kept and "Deprecated 2026-12-01" in kept
+    assert "$9" not in kept
+
+
+def test_text_in_a_skipped_tag_does_not_decide_the_row(sw):
+    html = (
+        "<main><table><tr><td><svg><title>Claude Opus 5.5</title></svg>"
+        "Claude Sonnet 5.5</td><td>$3</td></tr></table></main>"
+    )
+    assert "$3" in _kept(sw, html)

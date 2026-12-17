@@ -519,3 +519,40 @@ def test_pricing_rows_name_entries_sharing_a_model():
 
     assert "mock/same-id (route-a)" in html
     assert "mock/same-id (route-b)" in html
+
+
+@pytest.mark.parametrize("dangling", [False, True])
+def test_report_output_refuses_a_symbolic_link(monkeypatch, tmp_path, capsys, dangling):
+    import sys
+
+    from llm_preflight import cli
+
+    source = tmp_path / "result.json"
+    source.write_text(json.dumps(sample_result()))
+    target = tmp_path / "victim.txt"
+    if not dangling:
+        target.write_text("keep\n")
+    link = tmp_path / "link.html"
+    link.symlink_to(target)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "llm-preflight",
+            "report",
+            str(source),
+            "--format",
+            "html",
+            "--output",
+            str(link),
+        ],
+    )
+
+    with pytest.raises(SystemExit) as exc_info:
+        cli.main()
+
+    assert exc_info.value.code == 2
+    err = capsys.readouterr().err
+    assert "symbolic link" in err
+    assert str(link) in err
+    assert (target.read_text() == "keep\n") if not dangling else not target.exists()

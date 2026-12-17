@@ -1,6 +1,6 @@
 # Retirement fix pull request
 
-**Last reviewed:** 2026-12-14 · **As of:** v2.31.0 (the Action mode needs 2.27.0)
+**Last reviewed:** 2026-12-16 · **As of:** v2.31.1 (the Action mode needs 2.27.0)
 
 A model ID your repository names can be retired. This workflow opens a draft
 pull request that replaces it with the replacement the provider names, runs
@@ -24,7 +24,9 @@ provider.
 2. Copy [the template](../../examples/github-actions/retirement-fix-pr.yml) to
    `.github/workflows/retirement-fix-pr.yml`. It needs `package-version`
    `2.27.0` or later. The key goes in the `approved-check` job only; change
-   `OPENAI_API_KEY` to the variables your `benchmark.json` names.
+   `OPENAI_API_KEY` to the variables your `benchmark.json` names. The template
+   pins the Action by commit SHA with the version as a comment; keep both
+   when you update it.
 3. Keep your contract in `benchmark.json`: the prompt, the tests and the
    models you use today. It is the contract the replacement is checked
    against. See [output contracts](output-contracts.md).
@@ -47,8 +49,13 @@ changes of the pull request.
 leaves every ID with no named usable replacement, every stale row and every
 file under `.github/workflows/` alone, as well as the candidate file and
 llm-preflight's own records (anything under `.llm-preflight/`,
-`*.preflight.json` and JSON files with an `approvals` key); the body lists
-those under "Not changed". The source scan does not read Bedrock model IDs, so they are neither
+`*.preflight.json` and JSON files with an `approvals` key) and a symbolic
+link to another file (`reason: symlinked_file`; the file it points to is
+edited under its own path when the scan reads it, and otherwise left for you to
+change by hand); the body lists those under "Not changed". A model row with a price or another key the candidate
+does not copy (`config_row_has_overrides`) in a JSON file other than `--config`
+is left alone too (in any file that holds JSON, whatever its name), because the replacement would keep the old model's prices;
+change that row by hand. The skip itself never makes the verdict `inconclusive`. The source scan does not read Bedrock model IDs, so they are neither
 edited nor listed. It opens one pull request for the repository and updates it on later
 runs. The branch is one commit on the tip of the default branch, so do not add
 commits to it by hand. A run that finds the same replacements on the same tip

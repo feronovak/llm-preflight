@@ -132,6 +132,7 @@ _SKIPPED_TAGS = {"script", "style", "noscript", "template", "svg"}
 GEMINI_DOCS_PREFIX = "https://aistudio.google.com/docs/"
 _CHROME_TAGS = {"nav", "footer"}
 _DATED_SUFFIX = re.compile(r"-\d{8}$")
+_DASHED_DATE_SUFFIX = re.compile(r"-\d{4}-\d{2}-\d{2}$")
 # A link whose target is not a model page; its text is a guide or API name.
 _OTHER_LINK = re.compile(
     r"""<a\s[^>]*href=["'](?![^"']*/models/)[^"']*["'][^>]*>.*?</a>""",
@@ -165,6 +166,15 @@ class FetchError(Exception):
     """A source could not be read; the message is safe to report."""
 
 
+class HTTPSOnlyRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Follow a redirect only when its target is https, on every hop."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # type: ignore[no-untyped-def]
+        if not newurl.startswith("https://"):
+            raise FetchError("not an https URL")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
 def fetch(url: str) -> bytes:
     """GET a public URL with a size cap; raise FetchError with a short reason."""
     if not url.startswith("https://"):
@@ -172,9 +182,12 @@ def fetch(url: str) -> bytes:
     request = urllib.request.Request(
         url, headers={"User-Agent": "llm-preflight-source-watch"}
     )
+    urllib.request.install_opener(urllib.request.build_opener(HTTPSOnlyRedirectHandler))
     try:
         with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response:  # nosec B310
             body = response.read(MAX_BYTES + 1)
+    except FetchError:
+        raise
     except Exception as error:
         status = getattr(error, "code", None)
         raise FetchError(
@@ -240,7 +253,7 @@ class _TextExtractor(HTMLParser):
             self.parts.append("\n")
 
     def handle_data(self, data: str) -> None:
-        if self._row_open and data.strip():
+        if self._row_open and not self._skip and data.strip():
             self._row_open = False
             assert self._is_sibling is not None
             self._row_dropped = self._is_sibling(data)
@@ -288,7 +301,7 @@ def _container_lines(html: str, rows: list[str]) -> list[str]:
 
 def _sibling_matcher(rows: list[str]) -> Callable[[str], bool] | None:
     """Match other models' table rows, only when `rows` cite one model."""
-    models = {_comparable_id(m) for m in map(_row_model, rows)}
+    models = {_sibling_id(m) for m in map(_row_model, rows)}
     if len(models) != 1 or "" in models:
         return None
     cited = models.pop()
@@ -296,7 +309,7 @@ def _sibling_matcher(rows: list[str]) -> Callable[[str], bool] | None:
     cited_words = set(cited.split("-"))
 
     def is_sibling(text: str) -> bool:
-        slug = _comparable_id("-".join(text.casefold().split()))
+        slug = _sibling_id(text)
         return (
             _MODEL_TEXT.fullmatch(slug) is not None
             and slug.startswith(prefix)
@@ -388,6 +401,13 @@ def cited_urls() -> dict[str, list[str]]:
 
 def _comparable_id(model_id: str) -> str:
     return _normalized_model_id(_DATED_SUFFIX.sub("", model_id))
+
+
+def _sibling_id(text: str) -> str:
+    """Comparable ID of a row's first cell; a `-YYYY-MM-DD` snapshot suffix is dropped."""
+    return _comparable_id(
+        _DASHED_DATE_SUFFIX.sub("", "-".join(text.casefold().split()))
+    )
 
 
 def model_ids(provider: str, body: str) -> set[str]:
@@ -716,6 +736,13 @@ def write_snapshot(path: Path, snapshot: dict[str, Any]) -> None:
         temp.unlink(missing_ok=True)
 
 
+_CONTROL = re.compile("[\x00-\x1f\x7f-\x9f]")
+
+
+def _escape_controls(text: str) -> str:
+    return _CONTROL.sub(lambda match: f"\\x{ord(match.group()):02x}", text)
+
+
 def render_text(
     findings: list[dict[str, Any]],
     ignored: list[dict[str, Any]] | None = None,
@@ -737,7 +764,7 @@ def render_text(
         lines.append(
             f"acknowledged price signal: {item['key']} (checked {item['checked']})"
         )
-    return "\n".join(lines)
+    return "\n".join(_escape_controls(line) for line in lines)
 
 
 def main(argv: list[str] | None = None, read: Any = fetch) -> int:

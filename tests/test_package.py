@@ -9,8 +9,8 @@ from llm_preflight.runner import load_config, run_benchmark
 
 
 def test_package_version_is_consistent():
-    assert __version__ == "2.31.0"
-    assert 'version = "2.31.0"' in Path("pyproject.toml").read_text()
+    assert __version__ == "2.31.1"
+    assert 'version = "2.31.1"' in Path("pyproject.toml").read_text()
     server = json.loads(Path("server.json").read_text())
     assert server["version"] == __version__
     assert {package["version"] for package in server["packages"]} == {__version__}
@@ -98,18 +98,80 @@ def test_project_metadata_exposes_classifiers_and_public_project_urls():
     assert "classifiers" not in package_data
 
 
-def test_ci_and_release_workflows_install_committed_tool_locks():
-    ci_workflow = Path(".github/workflows/tests.yml").read_text()
-    release_workflow = Path(".github/workflows/release.yml").read_text()
-    testpypi_workflow = Path(".github/workflows/testpypi.yml").read_text()
+def _workflow(name):
+    return Path(f".github/workflows/{name}").read_text()
 
-    assert "python -m pip install --requirement requirements/ci.lock" in ci_workflow
-    assert "python -m pip install --no-deps -e ." in ci_workflow
+
+def test_ci_and_release_workflows_install_committed_tool_locks():
+    ci = "python -m pip install --require-hashes --requirement requirements/ci.lock"
+    editable = "python -m pip install --no-deps --no-build-isolation -e ."
+
+    assert ci in _workflow("tests.yml")
+    assert editable in _workflow("tests.yml")
+    assert ci in _workflow("release-freshness.yml")
     assert (
-        "python -m pip install --requirement requirements/release.lock"
-        in release_workflow
+        "python -m pip install --require-hashes --requirement requirements/release.lock"
+        in _workflow("release.yml")
     )
-    assert 'test "${status}" -eq 3' in testpypi_workflow
+    assert 'test "${status}" -eq 3' in _workflow("testpypi.yml")
+
+
+def test_every_workflow_pip_install_is_hash_locked_or_the_published_check():
+    allowed = ("--require-hashes", "--no-deps --no-build-isolation -e .")
+    for path in sorted(Path(".github/workflows").glob("*.yml")):
+        for line in path.read_text().splitlines():
+            if "pip install" not in line or line.strip().startswith("#"):
+                continue
+            if path.name == "testpypi.yml" and "testpypi-venv" in line:
+                continue
+            assert any(item in line for item in allowed), (path.name, line)
+
+
+def test_testpypi_build_installs_from_both_locks():
+    workflow = _workflow("testpypi.yml")
+
+    assert ".[dev,audit,release]" not in workflow
+    assert (
+        "--require-hashes --requirement requirements/ci.lock"
+        " --requirement requirements/release.lock"
+    ) in workflow
+
+
+def test_published_builds_use_the_locked_backend():
+    for name in ("release.yml", "testpypi.yml"):
+        workflow = _workflow(name)
+        assert "python -m build --no-isolation" in workflow
+        assert "python -m build\n" not in workflow
+
+
+LOCKS = ("requirements/ci.lock", "requirements/release.lock")
+
+
+def _lock_requirements(path):
+    text = Path(path).read_text().replace(" \\\n", " ")
+    return [
+        line for line in text.splitlines() if line.strip() and not line.startswith("#")
+    ]
+
+
+def test_tool_locks_hash_every_pin():
+    pin = re.compile(r"^[\w.-]+==[\w.!+-]+( +--hash=sha256:[0-9a-f]{64})+$")
+    for path in LOCKS:
+        header = Path(path).read_text().split("\n\n", 1)[0]
+        assert "2.2.0" not in header
+        assert "scripts/lock_hashes.py" in header
+        pins = _lock_requirements(path)
+        assert pins
+        for line in pins:
+            assert pin.match(line.rstrip()), line
+
+
+def test_lock_setuptools_matches_build_system():
+    pyproject = Path("pyproject.toml").read_text()
+    pinned = re.search(r'requires = \["(setuptools==[^"]+)"\]', pyproject).group(1)
+    for path in LOCKS:
+        names = [line.split(" ", 1)[0] for line in _lock_requirements(path)]
+        assert pinned in names, path
 
 
 def test_setup_py_has_only_the_single_console_entry_point():
@@ -467,7 +529,7 @@ def test_first_run_starters_and_github_workflow_are_safe_and_documented():
         "retention-days:",
         # The starter must install the latest published package, not an
         # unreleased source version under development.
-        "llm-preflight==2.31.0",
+        "llm-preflight==2.31.1",
         "--doctor --json",
         "--pricing-check",
         "--smoke --dry-run --json",

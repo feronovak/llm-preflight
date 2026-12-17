@@ -766,6 +766,27 @@ def test_git_change_plan_reports_a_symlink_loop_as_unreadable(tmp_path):
     assert plan["plan_incomplete"] is True
 
 
+def test_git_change_plan_reports_a_symlink_outside_the_repository_as_unreadable(
+    tmp_path,
+):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _commit_initial(repo)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "prompt.py").write_text('MODEL = "gpt-4o"\n')
+    (repo / "link.py").symlink_to("../outside/prompt.py")
+
+    plan = git_change_plan(repo, "HEAD")
+
+    assert plan["changed_files"] == ["link.py"]
+    assert plan["unreadable_files"] == ["link.py"]
+    assert plan["files_unreadable"] == 1
+    assert plan["plan_incomplete"] is True
+    assert plan["requires_preflight_review"] is True
+    assert plan["triggers"] == []
+
+
 def test_git_change_plan_reports_a_deleted_file_that_is_not_utf8(tmp_path):
     _commit_initial(tmp_path)
     (tmp_path / "prompt.py").write_bytes('prompt = "hi"\n'.encode("utf-16"))

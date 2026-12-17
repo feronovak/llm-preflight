@@ -423,8 +423,8 @@
     {
       "provider": "gemini",
       "model": "gemini-4-argon",
-      "tier": 1,
-      "reason": "Gemini 4 generation, measured 2026-10-29"
+      "tier": 3,
+      "reason": "deprecated, retirement 2026-12-15"
     },
     {
       "provider": "gemini",

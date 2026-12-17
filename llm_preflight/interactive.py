@@ -450,7 +450,6 @@ def _select_once(
         selected_config["stop_on"] = stop_on
     else:
         selected_config.pop("stop_on", None)
-    selected_config.setdefault("save_responses", "failures")
     plan = dry_run_plan(
         selected_config,
         profile_selector,

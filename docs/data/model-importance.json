@@ -559,6 +559,12 @@
       "reason": "newest MiniMax flagship, released 2026-12-03"
     },
     {
+      "provider": "minimax",
+      "model": "MiniMax-M4-Highspeed",
+      "tier": 2,
+      "reason": "high-speed variant of MiniMax-M4"
+    },
+    {
       "provider": "mistral",
       "model": "codestral-2508",
       "tier": 3,

@@ -190,6 +190,7 @@ _REVIEWED_NATIVE_TEXT_IDS = {
     "MiniMax-M3",
     "MiniMax-M3.1-Flash",
     "MiniMax-M4",
+    "MiniMax-M4-Highspeed",
     "mistral-large-4",
     "mistral-large-4-0",
     "muse-wonder-1.0",

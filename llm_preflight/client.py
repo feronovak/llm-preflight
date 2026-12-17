@@ -42,7 +42,11 @@ _GPT_56_STANDARD_PRICED_MODELS = frozenset(
     {"gpt-5.6-luna", "gpt-5.6-terra", "gpt-5.6-sol", "gpt-5.6-cyber"}
 )
 _NO_INFERENCE_GEO_MODELS = {"claude-haiku-4-5-20251001", "claude-opus-4-5-20251101"}
-_MINIMAX_ADAPTIVE_ONLY_MODELS = {"MiniMax-M3.1-Flash", "MiniMax-M4"}
+_MINIMAX_ADAPTIVE_ONLY_MODELS = {
+    "MiniMax-M3.1-Flash",
+    "MiniMax-M4",
+    "MiniMax-M4-Highspeed",
+}
 
 _QWEN_COMBINED_OUTPUT_MODELS = {
     "qwen4-max",

@@ -48,6 +48,13 @@ NATIVE_CASES = [
         "max_completion_tokens",
     ),
     (
+        "minimax",
+        "MiniMax-M4-Highspeed",
+        "https://api.minimax.io/v1/chat/completions",
+        "MINIMAX_API_KEY",
+        "max_completion_tokens",
+    ),
+    (
         "mistral",
         "mistral-large-4",
         "https://api.mistral.ai/v1/chat/completions",
@@ -535,6 +542,7 @@ PRICES = [
     ("minimax", "MiniMax-M3.1-Flash", 0.15, 0.60, 0.015, None),
     ("minimax", "MiniMax-M3", 0.30, 1.20, 0.06, None),
     ("minimax", "MiniMax-M4", 0.80, 3.10, 0.05, None),
+    ("minimax", "MiniMax-M4-Highspeed", 1.60, 6.20, 0.10, None),
     ("mistral", "mistral-large-4", 0.70, 2.10, 0.07, None),
     ("mistral", "mistral-large-4-0", 0.70, 2.10, 0.07, None),
 ]
@@ -561,9 +569,10 @@ def test_reviewed_native_prices_keep_cache_partitions_and_provenance(
         "gpt-5.6-terra": "2026-12-02",
         "glm-5.3-flash": "2026-12-02",
         "glm-5.3-flashx": "2026-12-02",
-        "MiniMax-M3.1-Flash": "2026-12-02",
-        "MiniMax-M3": "2026-12-02",
-        "MiniMax-M4": "2026-12-04",
+        "MiniMax-M3.1-Flash": "2026-12-15",
+        "MiniMax-M3": "2026-12-15",
+        "MiniMax-M4": "2026-12-15",
+        "MiniMax-M4-Highspeed": "2026-12-15",
         "kimi-k3.1-pro": "2026-12-05",
         "kimi-k3.1-pro-highspeed": "2026-12-05",
         "claude-mythos-5-1": "2026-12-12",
@@ -1563,7 +1572,12 @@ def test_terra_responses_requires_complete_well_formed_evidence(
 
 @pytest.mark.parametrize(
     "model,allowed",
-    [("MiniMax-M3", True), ("MiniMax-M3.1-Flash", False), ("MiniMax-M4", False)],
+    [
+        ("MiniMax-M3", True),
+        ("MiniMax-M3.1-Flash", False),
+        ("MiniMax-M4", False),
+        ("MiniMax-M4-Highspeed", False),
+    ],
 )
 def test_minimax_disabled_reasoning_support_is_model_specific(model, allowed):
     from llm_preflight.features import estimate_budget
@@ -1604,8 +1618,9 @@ def test_minimax_m4_accepts_omitted_or_adaptive_thinking(options):
         ({"thinking": "adaptive"}, "thinking type"),
     ],
 )
-def test_minimax_m4_refuses_unsupported_reasoning_settings(options, message):
-    client = create_client({"provider": "minimax", "model": "MiniMax-M4"}, 10)
+@pytest.mark.parametrize("model", ["MiniMax-M4", "MiniMax-M4-Highspeed"])
+def test_minimax_m4_refuses_unsupported_reasoning_settings(model, options, message):
+    client = create_client({"provider": "minimax", "model": model}, 10)
     with pytest.raises(ValueError, match=message):
         client.body("billing", {"provider_options": {"minimax": options}})
 

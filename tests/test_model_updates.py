@@ -490,7 +490,6 @@ def test_current_release_refreshes_every_reviewed_snapshot_row():
     assert {rates[2] for rates in PUBLIC_PRICING.values()} == {
         "2026-12-02",
         "2026-12-03",
-        "2026-12-04",
         "2026-12-05",
         "2026-12-07",
         "2026-12-12",
@@ -516,6 +515,10 @@ def test_current_release_refreshes_every_reviewed_snapshot_row():
         "qwen3.8-flash",
         "qwen3.7-plus",
         "qwen4-35b-a3b",
+        "MiniMax-M3",
+        "MiniMax-M3.1-Flash",
+        "MiniMax-M4",
+        "MiniMax-M4-Highspeed",
         "deepseek-flash",
         "deepseek-v4-flash",
         "deepseek-v4-flash-vision-exp",
@@ -533,7 +536,6 @@ def test_current_release_refreshes_every_reviewed_snapshot_row():
         "kimi-k3.1-pro",
         "kimi-k3.1-pro-highspeed",
     }
-    assert priced_on("2026-12-04") == {"MiniMax-M4"}
     assert priced_on("2026-12-02") == {
         "gpt-5.6-sol",
         "gpt-5.6-terra",
@@ -541,8 +543,6 @@ def test_current_release_refreshes_every_reviewed_snapshot_row():
         "glm-5.3",
         "glm-5.3-flash",
         "glm-5.3-flashx",
-        "MiniMax-M3",
-        "MiniMax-M3.1-Flash",
         "mistral-small-4-0-26-03",
         "mistral-small-2603",
         "ministral-3-14b-25-12",

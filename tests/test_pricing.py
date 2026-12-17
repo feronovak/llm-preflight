@@ -890,9 +890,10 @@ def test_public_pricing_snapshot_is_reviewed_for_this_release():
         ("anthropic", "claude-mythos-5-1"): (10, 50, "2026-12-12"),
         ("moonshot", "kimi-k3.1-pro"): (2, 10, "2026-12-05"),
         ("moonshot", "kimi-k3.1-pro-highspeed"): (4, 20, "2026-12-05"),
-        ("minimax", "MiniMax-M3.1-Flash"): (0.15, 0.6, "2026-12-02"),
-        ("minimax", "MiniMax-M3"): (0.3, 1.2, "2026-12-02"),
-        ("minimax", "MiniMax-M4"): (0.8, 3.1, "2026-12-04"),
+        ("minimax", "MiniMax-M3.1-Flash"): (0.15, 0.6, "2026-12-15"),
+        ("minimax", "MiniMax-M3"): (0.3, 1.2, "2026-12-15"),
+        ("minimax", "MiniMax-M4"): (0.8, 3.1, "2026-12-15"),
+        ("minimax", "MiniMax-M4-Highspeed"): (1.6, 6.2, "2026-12-15"),
         ("mistral", "mistral-large-4"): (0.7, 2.1, "2026-12-07"),
         ("mistral", "mistral-large-4-0"): (0.7, 2.1, "2026-12-07"),
         ("mistral", "mistral-small-4-0-26-03"): (0.15, 0.6, "2026-12-02"),
@@ -2293,3 +2294,20 @@ def test_owner_price_warning_names_second_entry():
     assert [(w["code"], w["name"]) for w in warnings] == [
         ("owner_price_ignored", "route-b")
     ]
+
+
+def test_minimax_m4_highspeed_uses_the_published_rates():
+    from llm_preflight.pricing import apply_public_pricing
+
+    priced = apply_public_pricing(
+        {"provider": "minimax", "model": "MiniMax-M4-Highspeed"}
+    )
+
+    assert priced["input_cost_per_million"] == 1.6
+    assert priced["output_cost_per_million"] == 6.2
+    assert priced["cached_input_cost_per_million"] == 0.1
+    assert "pricing_tiers" not in priced
+    assert "cache_write_input_cost_per_million" not in priced
+    assert priced["pricing_metadata"]["source_url"] == (
+        "https://platform.minimax.io/docs/pricing/overview"
+    )

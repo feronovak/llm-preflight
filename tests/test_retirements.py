@@ -974,6 +974,12 @@ def test_minimax_m3_has_no_retirement_row():
     assert verdict["status"] == "unknown"
 
 
+def test_minimax_m4_highspeed_has_no_retirement_row():
+    verdict = retirement_verdict("minimax", "MiniMax-M4-Highspeed", date(2026, 12, 15))
+
+    assert verdict["status"] == "unknown"
+
+
 def test_mistral_snapshot_pins_reviewed_rows():
     today = date(2026, 12, 2)
 

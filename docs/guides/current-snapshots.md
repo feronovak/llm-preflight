@@ -187,9 +187,11 @@ triple above 200,000 input tokens, for the whole request; `muse-ember-1.1` has
 one rate at any length. The `muse-ember-1.1` row is the list rate (0.002 cache
 read) that applies after Meta's free period (December 8 to December 15, 2026,
 11:59pm PT), which is not bundled. This model has not been tested live.
-Cache reads are priced and cache writes stay unknown. The Contributor IDs
+Cache reads are priced and cache writes stay unknown. Meta rows price tokens
+only; Meta's web search, code execution and Realtime Voice session charges are
+not bundled, and native `meta` preflight sends no tools. The Contributor IDs
 (`muse-spark-1.3-contributor`, `muse-spark-1.2-contributor`) have no row, so
-their price is unknown. Meta removes both from Model API on 2026-12-16 (8am PT),
+their price is unknown. Meta removed both from Model API on 2026-12-16 and requests to them fail,
 so they are bundled as two `meta` retirement rows naming the Standard ID as the
 replacement, billed at Standard rates (see [retirements](retirements.md)). A Muse
 Code subscription is not affected.

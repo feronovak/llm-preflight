@@ -148,12 +148,11 @@ For benchmark runs, read the decision before acting:
   [current snapshots](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/current-snapshots.md) and
   [native providers](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/native-providers.md).
 - Interactive runs follow the config's `save_responses`, like the CLI, so they no
-  longer keep failed responses unless you set `failures`. See
+  longer keep failed responses unless you set `failures` (smoke runs still keep
+  them). See
   [interactive runs](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/interactive-runs.md).
 - Over MCP, `draft_contract` keeps schema properties named like `password` or
   `token` in its structured result. See [MCP](https://github.com/feronovak/llm-preflight/blob/main/docs/automation/mcp.md).
-- Source watch reports a change on the cited model's dated snapshot row and
-  escapes terminal control characters in its text output.
 - The retirement fix pull request template and the Action guide pin the Action by
   commit SHA, and the project integration recipe checks out without persisting
   credentials. See [GitHub Action](https://github.com/feronovak/llm-preflight/blob/main/docs/automation/github-action.md).

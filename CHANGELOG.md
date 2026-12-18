@@ -18,10 +18,6 @@ All notable changes to this project are documented here.
 
 - Interactive runs now follow the config's `save_responses`, like the CLI. They used to default it to `failures` and keep the full text of every failed response in the results directory; without the key they now save no full response text (the default is `false`), as on the CLI; `--smoke` runs still default to `failures`. Breaking: set `save_responses` to `failures` in the config to keep failed responses. The interactive plan's `save_responses` also changes from `failures` to `false` for a config without the key, so an approval receipt recorded by `--interactive --dry-run --approval-receipt` before this change for such a config now verifies as `mismatch` (exit 1); record it again with `--approval-receipt PATH --replace-approval-receipt`. See [interactive runs](docs/guides/interactive-runs.md).
 
-- Source watch now reports a price or retirement change on the cited model's own dated snapshot row (such as `gpt-4.1-2025-04-14` on a `gpt-4.1` page), and text inside `<svg>` or `<script>` no longer decides which model a table row belongs to. Rows of other models are still ignored.
-
-- Source watch text output now escapes terminal control characters (such as escape sequences) in model IDs, authors and changed lines from OpenRouter and source pages, so they can no longer rewrite the terminal. `--json` output is unchanged.
-
 - Security: the [retirement fix pull request](docs/guides/retirement-fix-pr.md) template and the [Action guide](docs/automation/github-action.md) now pin the Action by commit SHA with the release tag as a comment, instead of by tag. Pin the Action the same way in workflows you copied from them.
 
 - The [project integration recipe](docs/getting-started/project-integration.md) pull request workflow now checks out with `persist-credentials: false`, so the checkout token is not left in `.git/config` for the install and benchmark steps. The generated-configuration example writes to a `mktemp` file instead of the fixed `/tmp/app-preflight.json`.
@@ -29,6 +25,10 @@ All notable changes to this project are documented here.
 - The bundled `foundry` retirement row for `MAI-Thinking-1` was read again on 2026-12-18 against Microsoft's [model retirement schedule](https://learn.microsoft.com/en-us/azure/foundry/openai/concepts/model-retirement-schedule): it is still Preview and retires on 2027-03-02, so the row's status and `retirement_date` are unchanged and only its review date moves to 2026-12-18 (stale on 2027-01-18). Breaking: the review date of this row and the retirement snapshot date move to 2026-12-18, and the snapshot date is part of every plan, so a plan fingerprint changes for every config, not only those naming this model: an approval receipt recorded before this release verifies as `mismatch`, and so does a standing approval from `canary approve`, so `canary run` refuses the paid run until you approve the canary again with `canary approve`; a pending `retirement-pr` approval comment no longer matches its plan, so use the new `plan=<8 hex>` from the next `retirement-pr` run. Record receipts again with `--dry-run --approval-receipt --replace-approval-receipt`. See [retirements](docs/guides/retirements.md).
 
 - The [native providers guide](docs/guides/native-providers.md) now says MiniMax's US-hosted endpoint (`https://api-us.minimax.io/v1`) bills `MiniMax-M4` and `MiniMax-M4-Highspeed` at higher rates, so the bundled prices do not apply there and cost stays unknown until you set reviewed prices. It and [current snapshots](docs/guides/current-snapshots.md) also say Meta rows price tokens only (tool and Realtime Voice charges are not bundled) and that Meta removed the `muse-spark-*-contributor` IDs on 2026-12-16, so requests to them fail.
+
+### Internal
+
+- The maintainer source-watch script now keeps a price or retirement change on the cited model's own dated snapshot row (such as `gpt-4.1-2025-04-14` on a `gpt-4.1` page), ignores text inside `<svg>` or `<script>` when it decides which model a table row belongs to, and escapes terminal control characters in its text output.
 
 ## 2.31.1 - 2026-12-16
 

@@ -6,6 +6,8 @@ All notable changes to this project are documented here.
 
 ### Added
 
+- `gemini-helium` is now a bundled `gemini` price and retirement row, read from Google's [pricing](https://aistudio.google.com/docs/pricing) and [deprecations](https://aistudio.google.com/docs/deprecations) pages on 2026-12-19: 1.50 input, 0.075 cached input and 7.50 output per million tokens; the deprecations page lists no shutdown date. It is tier 1 in the [model importance](docs/data/README.md#model-importance) data. See [current snapshots](docs/guides/current-snapshots.md).
+
 - `mistral-5-flash` and `mistral-5-nano` (and their `mistral-5-0-flash` and `mistral-5-0-nano` aliases) are now bundled `mistral` price rows, read from Mistral's [pricing page](https://docs.mistral.ai/inference/pricing) on 2026-12-18: Flash at 0.21 input, 0.025 cached input and 0.60 output, Nano at 0.105 input, 0.0125 cached input and 0.30 output per million tokens. Both are in Public Preview and tier 3 in the [model importance](docs/data/README.md#model-importance) data. See [current snapshots](docs/guides/current-snapshots.md).
 
 ### Fixed

@@ -40,8 +40,12 @@ parser or grant approval for a live request.
 | `bedrock` | `global.amazon.ergo-1.0` | `AWS_BEARER_TOKEN_BEDROCK` | [Bedrock Ergo](../../examples/bedrock-amazon-ergo-1.0.json) |
 
 Model IDs are case-sensitive. The `moonshot` provider names Kimi's native API;
-it uses `https://api.moonshot.ai/v1`. MiniMax uses `https://api.minimax.io/v1`,
-Mistral uses `https://api.mistral.ai/v1`, and Cohere uses
+it uses `https://api.moonshot.ai/v1`. MiniMax uses `https://api.minimax.io/v1`.
+MiniMax's US-hosted endpoint `https://api-us.minimax.io/v1` bills MiniMax-M4 and
+MiniMax-M4-Highspeed at higher rates, so bundled prices do not apply there and
+cost stays unknown; set reviewed `input_cost_per_million`,
+`output_cost_per_million` and `cached_input_cost_per_million` from MiniMax's
+pricing page for that deployment. Mistral uses `https://api.mistral.ai/v1`, and Cohere uses
 `https://api.cohere.com/v2`. Each route authenticates with its own environment
 variable. Provider credentials and output caps never come from discovery.
 

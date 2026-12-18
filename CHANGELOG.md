@@ -4,6 +4,10 @@ All notable changes to this project are documented here.
 
 ## Unreleased
 
+### Changed
+
+- Breaking: over the MCP server, `audit_source` used to return every reference and finding, twice (in `content` and `structuredContent`), which on a large repository was megabytes. It now lists the first 25 references and the first 25 findings, most severe first (`retired`, `retiring`, `stale`, `alias_unmapped`, `unknown`, `active`), and adds `limit`, `omitted` and `counts` with the totals; `decision`, `next_commands` and the other keys are unchanged. Pass `all: true` to get every reference and finding, as the CLI `--all` does; that result carries the object in `structuredContent` and only the decision line in `content`. The CLI `--audit-source` and `--json` output is unchanged. See [MCP](docs/automation/mcp.md).
+
 ### Added
 
 - `mistral-5-flash` and `mistral-5-nano` (and their `mistral-5-0-flash` and `mistral-5-0-nano` aliases) are now bundled `mistral` price rows, read from Mistral's [pricing page](https://docs.mistral.ai/inference/pricing) on 2026-12-18: Flash at 0.21 input, 0.025 cached input and 0.60 output, Nano at 0.105 input, 0.0125 cached input and 0.30 output per million tokens. Both are in Public Preview and tier 3 in the [model importance](docs/data/README.md#model-importance) data. See [current snapshots](docs/guides/current-snapshots.md).

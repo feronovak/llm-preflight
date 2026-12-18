@@ -332,6 +332,7 @@ def test_every_tool_result_validates_against_its_output_schema(tmp_path):
     calls = {
         "audit_source": [
             ({}, False),
+            ({"all": True}, False),
             ({"path": "retired.json"}, False),
             ({"path": "unknown"}, False),
             ({"path": "empty"}, False),

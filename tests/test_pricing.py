@@ -2058,16 +2058,16 @@ def test_mistral_price_rows_carry_their_printed_source(
 
 
 @pytest.mark.parametrize(
-    "model_id,page,input_rate,cached_rate,output_rate",
+    "model_id,input_rate,cached_rate,output_rate",
     [
-        ("mistral-5-flash", "mistral-5-flash", 0.21, 0.025, 0.6),
-        ("mistral-5-0-flash", "mistral-5-flash", 0.21, 0.025, 0.6),
-        ("mistral-5-nano", "mistral-5-nano", 0.105, 0.0125, 0.3),
-        ("mistral-5-0-nano", "mistral-5-nano", 0.105, 0.0125, 0.3),
+        ("mistral-5-flash", 0.21, 0.025, 0.6),
+        ("mistral-5-0-flash", 0.21, 0.025, 0.6),
+        ("mistral-5-nano", 0.105, 0.0125, 0.3),
+        ("mistral-5-0-nano", 0.105, 0.0125, 0.3),
     ],
 )
 def test_mistral_5_price_rows_carry_their_printed_source(
-    model_id, page, input_rate, cached_rate, output_rate
+    model_id, input_rate, cached_rate, output_rate
 ):
     model = apply_public_pricing({"provider": "mistral", "model": model_id})
 
@@ -2076,7 +2076,7 @@ def test_mistral_5_price_rows_carry_their_printed_source(
     assert model["output_cost_per_million"] == output_rate
     assert model["pricing_metadata"]["as_of"] == "2026-12-18"
     assert model["pricing_metadata"]["source_url"] == (
-        f"https://docs.mistral.ai/models/{page}"
+        "https://docs.mistral.ai/inference/pricing"
     )
 
 

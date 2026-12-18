@@ -224,19 +224,19 @@ _MODEL_PRICING_PAGES = {
     (
         "mistral",
         "mistral-5-flash",
-    ): "https://docs.mistral.ai/models/mistral-5-flash",
+    ): "https://docs.mistral.ai/inference/pricing",
     (
         "mistral",
         "mistral-5-0-flash",
-    ): "https://docs.mistral.ai/models/mistral-5-flash",
+    ): "https://docs.mistral.ai/inference/pricing",
     (
         "mistral",
         "mistral-5-nano",
-    ): "https://docs.mistral.ai/models/mistral-5-nano",
+    ): "https://docs.mistral.ai/inference/pricing",
     (
         "mistral",
         "mistral-5-0-nano",
-    ): "https://docs.mistral.ai/models/mistral-5-nano",
+    ): "https://docs.mistral.ai/inference/pricing",
     (
         "qwen",
         "qwen4-max",

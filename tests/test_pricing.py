@@ -904,6 +904,10 @@ def test_public_pricing_snapshot_is_reviewed_for_this_release():
         ("mistral", "ministral-8b-2512"): (0.15, 0.15, "2026-12-02"),
         ("mistral", "ministral-3-3b-25-12"): (0.1, 0.1, "2026-12-02"),
         ("mistral", "ministral-3b-2512"): (0.1, 0.1, "2026-12-02"),
+        ("mistral", "mistral-5-flash"): (0.21, 0.6, "2026-12-18"),
+        ("mistral", "mistral-5-0-flash"): (0.21, 0.6, "2026-12-18"),
+        ("mistral", "mistral-5-nano"): (0.105, 0.3, "2026-12-18"),
+        ("mistral", "mistral-5-0-nano"): (0.105, 0.3, "2026-12-18"),
         ("bedrock", "global.amazon.ergo-1.0"): (1.0, 3.0, "2026-12-02"),
         ("bedrock", "us.amazon.ergo-1.0"): (1.1, 3.3, "2026-12-02"),
         ("cohere", "command-r-plus-08-2024"): (2.5, 10.0, "2026-12-03"),
@@ -2048,6 +2052,29 @@ def test_mistral_price_rows_carry_their_printed_source(
     assert model["output_cost_per_million"] == output_rate
     assert "cached_input_cost_per_million" not in model
     assert model["pricing_metadata"]["as_of"] == "2026-12-02"
+    assert model["pricing_metadata"]["source_url"] == (
+        f"https://docs.mistral.ai/models/{page}"
+    )
+
+
+@pytest.mark.parametrize(
+    "model_id,page,input_rate,cached_rate,output_rate",
+    [
+        ("mistral-5-flash", "mistral-5-flash", 0.21, 0.025, 0.6),
+        ("mistral-5-0-flash", "mistral-5-flash", 0.21, 0.025, 0.6),
+        ("mistral-5-nano", "mistral-5-nano", 0.105, 0.0125, 0.3),
+        ("mistral-5-0-nano", "mistral-5-nano", 0.105, 0.0125, 0.3),
+    ],
+)
+def test_mistral_5_price_rows_carry_their_printed_source(
+    model_id, page, input_rate, cached_rate, output_rate
+):
+    model = apply_public_pricing({"provider": "mistral", "model": model_id})
+
+    assert model["input_cost_per_million"] == input_rate
+    assert model["cached_input_cost_per_million"] == cached_rate
+    assert model["output_cost_per_million"] == output_rate
+    assert model["pricing_metadata"]["as_of"] == "2026-12-18"
     assert model["pricing_metadata"]["source_url"] == (
         f"https://docs.mistral.ai/models/{page}"
     )

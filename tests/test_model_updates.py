@@ -494,6 +494,7 @@ def test_current_release_refreshes_every_reviewed_snapshot_row():
         "2026-12-07",
         "2026-12-12",
         "2026-12-15",
+        "2026-12-18",
     }
     # The post-promotion gpt-5.6 Sol rates and the unchanged Terra rates were
     # read from the official pages on 2026-12-02.

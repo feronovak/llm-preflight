@@ -431,7 +431,7 @@ _GEMINI = {
 # follow Azure's own dates and are not represented. The page names no
 # replacement for this row.
 _FOUNDRY: dict[str, dict[str, Any]] = {
-    "mai-thinking-1": _foundry("deprecated", "2027-03-02", as_of="2026-12-07"),
+    "mai-thinking-1": _foundry("deprecated", "2027-03-02", as_of="2026-12-18"),
 }
 
 # Bedrock: the "Models with a scheduled EOL date" and "Models that have reached

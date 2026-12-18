@@ -68,14 +68,15 @@ only; no live request has been made against it.
   bundled. It has not been tested live.
 - The Contributor IDs (`muse-spark-1.3-contributor`,
   `muse-spark-1.2-contributor`) are not priced and report an unknown price.
-  Meta removes both from Model API on 2026-12-16, so they are bundled as
-  retirement rows that name the Standard ID (`muse-spark-1.3`, `muse-spark-1.2`)
+  Meta removed both from Model API on 2026-12-16 and requests to them fail, so
+  they are bundled as retirement rows that name the Standard ID (`muse-spark-1.3`, `muse-spark-1.2`)
   as the replacement, billed at Standard rates. A Muse Code subscription is not
   covered.
 - Preflight refuses, before any spend, `stop`, `n` above 1, `logprobs`, the
-  presence and frequency penalties, `reasoning_effort: none`, hosted
-  `web_search` and image input (text only). Meta answers the first
-  five with an error or does not support them.
+  presence and frequency penalties, `reasoning_effort: none`, `tools` (such as
+  hosted `web_search`) and image input (text only). Meta answers the first
+  five with an error or does not support them. Tool and Realtime Voice charges
+  are not priced.
 - The `json` and `structured` presets set no `response_format` for `meta`, so
   a built-in test such as `strict-json-extraction` runs on Muse without JSON
   mode. For your own prompts, set

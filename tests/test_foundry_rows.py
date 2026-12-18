@@ -122,7 +122,7 @@ def test_mai_thinking_1_retirement_row():
     assert PUBLIC_RETIREMENTS[("foundry", "mai-thinking-1")] == {
         "status": "deprecated",
         "retirement_date": "2027-03-02",
-        "as_of": "2026-12-07",
+        "as_of": "2026-12-18",
         "source_url": FOUNDRY_RETIREMENTS_URL,
     }
     now = retirement_verdict("foundry", "MAI-Thinking-1", date(2026, 12, 7))

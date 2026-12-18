@@ -842,6 +842,30 @@
     },
     {
       "provider": "mistral",
+      "model": "mistral-5-flash",
+      "tier": 3,
+      "reason": "Public Preview, price row only"
+    },
+    {
+      "provider": "mistral",
+      "model": "mistral-5-0-flash",
+      "tier": 3,
+      "reason": "Public Preview, price row only"
+    },
+    {
+      "provider": "mistral",
+      "model": "mistral-5-nano",
+      "tier": 3,
+      "reason": "Public Preview, price row only"
+    },
+    {
+      "provider": "mistral",
+      "model": "mistral-5-0-nano",
+      "tier": 3,
+      "reason": "Public Preview, price row only"
+    },
+    {
+      "provider": "mistral",
       "model": "mistral-small-2603",
       "tier": 2,
       "reason": "Mistral Small 4, generally available, smoke-tested 2026-12-02"

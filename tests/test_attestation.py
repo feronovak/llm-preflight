@@ -527,6 +527,13 @@ def _edit_record(path, edit):
     path.write_text(json.dumps(record))
 
 
+EDGE_TIMESTAMPS = ["9999-12-31T23:59:59-01:00", "0001-01-01T00:00:00+01:00"]
+
+
+def _set_checked_at(value):
+    return lambda record: _evidence(record).update(checkedAt=value)
+
+
 # verify
 
 
@@ -654,6 +661,25 @@ def test_verify_rejects_an_internally_inconsistent_record(
 
     assert code == 1
     assert problem in json.loads(out)["integrity"]["problems"]
+
+
+@pytest.mark.parametrize("checked_at", EDGE_TIMESTAMPS)
+def test_verify_reports_an_unconvertible_checked_at_as_an_integrity_problem(
+    monkeypatch, capsys, tmp_path, checked_at
+):
+    record = _attest(monkeypatch, capsys, tmp_path)
+    _edit_record(record, lambda data: _evidence(data).update(checkedAt=checked_at))
+
+    code, out, err = _run(monkeypatch, capsys, "verify", record, "--json")
+
+    report = json.loads(out)
+    assert code == 1
+    assert any(
+        "checkedAt is not a timezone-qualified ISO-8601 timestamp" in problem
+        for problem in report["integrity"]["problems"]
+    )
+    assert report["freshness"]["state"] == "unknown"
+    assert "Traceback" not in err
 
 
 @pytest.mark.parametrize(
@@ -1526,6 +1552,7 @@ def test_verify_rejects_a_malformed_selection(monkeypatch, capsys, tmp_path, sel
         lambda record: record["subject"][0].update(name="bench\x00mark.json"),
         lambda record: record["subject"][0].update(name=""),
         lambda record: _evidence(record).update(checkedAt="9999-12-31T00:00:00+00:00"),
+        *(_set_checked_at(value) for value in EDGE_TIMESTAMPS),
     ],
 )
 def test_gate_reports_a_hostile_record_as_inconsistent_without_crashing(
@@ -1982,8 +2009,22 @@ def test_gate_judges_a_record_by_its_own_consistency_never_by_files_in_the_tree(
             lambda data: _evidence(data).update(costConfidence="partial"),
             (0, "pass", "fresh_pass"),
         ),
+        *(
+            (
+                "2026-10-05T08:00:00+00:00",
+                _set_checked_at(value),
+                (3, "undecided", "record_error"),
+            )
+            for value in EDGE_TIMESTAMPS
+        ),
     ],
-    ids=["broken-and-newer", "broken-without-a-date", "broken-and-older"],
+    ids=[
+        "broken-and-newer",
+        "broken-without-a-date",
+        "broken-and-older",
+        "unconvertible-date-max",
+        "unconvertible-date-min",
+    ],
 )
 def test_gate_cannot_decide_while_a_broken_record_might_be_the_newest(
     monkeypatch, capsys, tmp_path, broken, edit, outcome

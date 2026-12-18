@@ -8,6 +8,12 @@ All notable changes to this project are documented here.
 
 - `mistral-5-flash` and `mistral-5-nano` (and their `mistral-5-0-flash` and `mistral-5-0-nano` aliases) are now bundled `mistral` price rows, read from Mistral's [pricing page](https://docs.mistral.ai/inference/pricing) on 2026-12-18: Flash at 0.21 input, 0.025 cached input and 0.60 output, Nano at 0.105 input, 0.0125 cached input and 0.30 output per million tokens. Both are in Public Preview and tier 3 in the [model importance](docs/data/README.md#model-importance) data. See [current snapshots](docs/guides/current-snapshots.md).
 
+### Changed
+
+- Measured `mistral-5-flash` and `mistral-5-nano` on the native Mistral route on 2026-12-19 (the same eight cases as 2026-10-29): 8/8 valid for both, $0.000449 and $0.000262, mean latency 0.935s and 0.596s. The README table, [comparison guide](docs/guides/observed-model-comparison.md#2026-12-19-mistral-5-flash-and-mistral-5-nano) and results image now show 35 models; 273 of 280 checks passed and 32 models passed all eight. Both stay tier 3 (Public Preview). Example configs: `examples/mistral-5-flash.json` and `examples/mistral-5-nano.json`, listed in [native providers](docs/guides/native-providers.md).
+
+- The results image and README table now label cost as the estimate at each run day's price. `gemini-4-argon` and `gemini-4-carbon` were measured at 2.00 input and 10.00 output per million tokens; at the bundled 4.00 and 20.00 the same tokens estimate $0.005456 each.
+
 ### Fixed
 
 - Over the MCP server, `draft_contract` now keeps schema properties named like `password` or `token` in its structured result, matching its text content, instead of replacing them with `[REDACTED]`. Secret-shaped values are still redacted. See [MCP](docs/automation/mcp.md).

@@ -844,7 +844,7 @@
       "provider": "mistral",
       "model": "mistral-5-flash",
       "tier": 3,
-      "reason": "Public Preview, price row only"
+      "reason": "Public Preview; measured on the eight cases on 2026-12-19 (8/8)"
     },
     {
       "provider": "mistral",
@@ -856,7 +856,7 @@
       "provider": "mistral",
       "model": "mistral-5-nano",
       "tier": 3,
-      "reason": "Public Preview, price row only"
+      "reason": "Public Preview; measured on the eight cases on 2026-12-19 (8/8)"
     },
     {
       "provider": "mistral",

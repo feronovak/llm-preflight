@@ -141,6 +141,9 @@ For benchmark runs, read the decision before acting:
 
 ## New
 
+- Measured `mistral-5-flash` and `mistral-5-nano` on the native Mistral route:
+  8/8 valid for both, at $0.000449 and $0.000262 for the eight calls. See the
+  [comparison guide](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/observed-model-comparison.md#2026-12-19-mistral-5-flash-and-mistral-5-nano).
 - Security: `retirement-pr`, `init --write-env-example` and `report --output` no
   longer write through a symbolic link, and the Git commands behind
   `--change-plan`, `--audit-source` and the attestation checks never start a
@@ -190,32 +193,36 @@ Everything else is on the [releases page](https://github.com/feronovak/llm-prefl
 
 ## Observed results on a support-routing contract
 
-We ran **33 native model routes** through eight synthetic support-routing and
-strict JSON cases each. **257 of 264 checks passed**: two outputs failed their
-contract and five Kimi calls returned HTTP 429. **30 models passed all eight
-checks.** These are observations for this workload as of 2026-12-12, not a
+We ran **35 native model routes** through eight synthetic support-routing and
+strict JSON cases each. **273 of 280 checks passed**: two outputs failed their
+contract and five Kimi calls returned HTTP 429. **32 models passed all eight
+checks.** These are observations for this workload as of 2026-12-19, not a
 ranking of general intelligence or production approval.
 
 <a href="https://github.com/feronovak/llm-preflight/blob/main/docs/guides/observed-model-comparison.md">
 <picture>
 <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/feronovak/llm-preflight/main/docs/images/measured-models-2026-11-11-light.svg">
-<img src="https://raw.githubusercontent.com/feronovak/llm-preflight/main/docs/images/measured-models-2026-11-11.svg" alt="33 models attempted on 8 checks: 30 passed 8/8, 2 passed 7/8, Kimi 3 responses and 5 rate limits" width="830">
+<img src="https://raw.githubusercontent.com/feronovak/llm-preflight/main/docs/images/measured-models-2026-11-11.svg" alt="35 models attempted on 8 checks: 32 passed 8/8, 2 passed 7/8, Kimi 3 responses and 5 rate limits" width="830">
 </picture>
 </a>
 
 Each request used a 1,024-token output allowance and one attempt, with no
 retries. Passed counts valid outputs out of API responses; API errors are
 separate, so Kimi's 3/3 with 5 errors is an incomplete evaluation. Latency
-averages API responses only. The known token-cost subtotal is **$0.14927169**
-across 259 calls with usage; the total is unknown because the five error
+averages API responses only. The known token-cost subtotal is **$0.14998269**
+across 275 calls with usage; the total is unknown because the five error
 responses supplied no usage. Routes and settings differ, so read the
 [comparison guide](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/observed-model-comparison.md)
-before comparing rows. It has the method and the failure analysis.
+before comparing rows. It has the method and the failure analysis. Costs are
+estimated at each model's price on its measurement day; Gemini 4 Argon and
+Carbon were measured at 2.00 input and 10.00 output per million tokens, and the
+bundled rate has been 4.00 and 20.00 since 2026-12-01, so the same tokens now
+estimate $0.005456 for each.
 
 <details>
-<summary>The same 33 rows as a table</summary>
+<summary>The same 35 rows as a table</summary>
 
-| Model | Route | Group | Contract passed | API errors | Latency | Est. cost | Measured | Against 2026-10-29 |
+| Model | Route | Group | Contract passed | API errors | Latency | Run-day cost | Measured | Against 2026-10-29 |
 |---|---|---|---|---|---|---|---|---|
 | GPT-6.3 Astra | OpenAI | Passed 8/8 | 8/8 | 0 | 1.951s | $0.008304 | 2026-12-12 | — |
 | GPT-6.2 Astra | OpenAI | Passed 8/8 | 8/8 | 0 | 3.370s | $0.008224 | 2026-11-18 | — |
@@ -245,6 +252,8 @@ before comparing rows. It has the method and the failure analysis.
 | MiniMax M4 | MiniMax | Passed 8/8 | 8/8 | 0 | 1.061s | $0.001136 | 2026-12-04 | — |
 | MiniMax M3 | MiniMax | Passed 8/8 | 8/8 | 0 | 2.119s | $0.000680 | 2026-11-11 | — |
 | Mistral Large 4 | Mistral | Passed 8/8 | 8/8 | 0 | 7.043s | $0.005918 | 2026-11-11 | — |
+| Mistral 5 Flash | Mistral | Passed 8/8 | 8/8 | 0 | 0.935s | $0.000449 | 2026-12-19 | — |
+| Mistral 5 Nano | Mistral | Passed 8/8 | 8/8 | 0 | 0.596s | $0.000262 | 2026-12-19 | — |
 | GLM 5.4 | Z.ai | Passed 8/8 | 8/8 | 0 | 1.170s | $0.001323 | 2026-12-08 | — |
 | GLM 5.3 | Z.ai | Contract failures | 7/8 · 1 wrong queue | 0 | 1.511s | $0.001327 | 2026-11-18 | Same: invoice-request still fails |
 | GLM 5.3 FlashX | Z.ai | Passed 8/8 | 8/8 | 0 | 1.067s | $0.000372 | 2026-11-18 | Improved: ticket-extraction now passes |

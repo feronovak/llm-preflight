@@ -567,6 +567,30 @@ def _audit_group_lines(
     return lines
 
 
+def _format_call_sites(sites: list[dict[str, Any]]) -> str:
+    findings = [(site, f) for site in sites for f in site["findings"]]
+    if not sites:
+        return "Call sites: none found.\n"
+    lines = [
+        (
+            f"Call sites: {_counted(len(sites), 'call')}, "
+            f"{_counted(len(findings), 'finding')} (advisory; the exit code is unchanged)."
+        )
+    ]
+    for site in sites:
+        model = site["model"] or "model not readable"
+        lines.append(f"  {site['path']}:{site['line']} ({model})")
+        for finding in site["findings"]:
+            models = ", ".join(finding["applies_to"])
+            lines.append(
+                f"    {finding['severity']}: {finding['rule']}: {finding['message']}"
+            )
+            lines.append(f"      Applies to: {models}")
+        if site["not_checked"]:
+            lines.append(f"    Not checked: {', '.join(site['not_checked'])}")
+    return "\n".join(lines) + "\n"
+
+
 def _format_audit_source(
     audit: dict[str, Any], show_all: bool = False, ci: bool = False
 ) -> str:
@@ -3855,6 +3879,12 @@ def main() -> None:
         help="with --audit-source, print every model and location instead of the first ones",
     )
     parser.add_argument(
+        "--call-sites",
+        action="store_true",
+        help="with --audit-source, also report Claude API call settings that the 5.5 "
+        "models reject or handle differently (Python, advisory, no exit code change)",
+    )
+    parser.add_argument(
         "--change-plan",
         nargs="?",
         const="HEAD",
@@ -3945,6 +3975,8 @@ def main() -> None:
     try:
         if args.all and not args.audit_source:
             parser.error("--all requires --audit-source")
+        if args.call_sites and not args.audit_source:
+            parser.error("--call-sites requires --audit-source")
         if args.trust_result_routes and not args.replay:
             parser.error("--trust-result-routes requires --replay")
         if args.init is not None:
@@ -3999,11 +4031,14 @@ def main() -> None:
                 raise SystemExit(1)
             return
         if args.audit_source:
-            audit = audit_source(args.audit_source, today=today_utc())
+            audit = audit_source(
+                args.audit_source, today=today_utc(), call_sites=args.call_sites
+            )
             print(
                 json.dumps(audit, indent=2)
                 if args.json
-                else _format_audit_source(audit, show_all=args.all, ci=args.ci),
+                else _format_audit_source(audit, show_all=args.all, ci=args.ci)
+                + (_format_call_sites(audit["call_sites"]) if args.call_sites else ""),
                 end="\n" if args.json else "",
             )
             _retirement_exit(audit["decision"], args.ci)

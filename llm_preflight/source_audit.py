@@ -9,6 +9,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
+from .call_site_audit import audit_call_sites
 from .git import run_git
 from .pricing import PUBLIC_PRICING
 from .redaction import redact_secrets
@@ -139,7 +140,9 @@ def display_path(path: Path | str) -> str:
     return os.fsencode(path).decode("utf-8", "backslashreplace")
 
 
-def audit_source(path: Path, today: date | None = None) -> dict[str, Any]:
+def audit_source(
+    path: Path, today: date | None = None, call_sites: bool = False
+) -> dict[str, Any]:
     """Find literal model IDs without importing project code or contacting providers."""
     current = today or today_utc()
     root = path.resolve()
@@ -147,17 +150,21 @@ def audit_source(path: Path, today: date | None = None) -> dict[str, Any]:
         raise ValueError(f"audit source path does not exist: {path}")
     files, file_selection, file_selection_reason = _project_files(root)
     references = []
+    sites: list[dict[str, Any]] = []
     unreadable = 0
     for file_path in files:
         # One file that is not UTF-8 or may not be read leaves the rest audited.
         try:
-            lines = file_path.read_text(encoding="utf-8").splitlines()
+            text = file_path.read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError):
             unreadable += 1
             continue
+        lines = text.splitlines()
         shown = display_path(
             file_path.relative_to(root) if root.is_dir() else file_path
         )
+        if call_sites and file_path.suffix == ".py":
+            sites.extend(audit_call_sites(text, shown))
         references.extend(
             _references_for_lines(lines, file_path.suffix, shown, current)
         )
@@ -166,7 +173,7 @@ def audit_source(path: Path, today: date | None = None) -> dict[str, Any]:
     if not scanned:
         # A scan that read no file has no evidence; unknown is never a pass.
         summary["decision"] = "inconclusive"
-    return {
+    report = {
         "root": display_path(root),
         "network_accessed": False,
         "files_scanned": scanned,
@@ -176,6 +183,10 @@ def audit_source(path: Path, today: date | None = None) -> dict[str, Any]:
         "references": references,
         **summary,
     }
+    if call_sites:
+        # Advisory only: call sites never change the decision or the exit code.
+        report["call_sites"] = sites
+    return report
 
 
 def _project_files(root: Path) -> tuple[list[Path], str, str | None]:

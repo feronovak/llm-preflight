@@ -1139,4 +1139,6 @@ def test_audit_source_still_reports_submodule_reference(
     except SystemExit:
         pass
     out = json.loads(capsys.readouterr().out)
-    assert "sub/lib.py" in {r["path"] for r in out["references"]}
+    found = {r["path"]: r for r in out["references"]}
+    assert found["sub/lib.py"]["retirement"]["status"] == "retiring"
+    assert out["decision"] == "inconclusive"

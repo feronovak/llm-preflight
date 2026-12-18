@@ -10,7 +10,7 @@ All notable changes to this project are documented here.
 
 ### Fixed
 
-- `retirement-pr` and the Action no longer fail when a retiring model ID sits inside a git submodule. The reference is listed as not changed (`reason: submodule`) and the pull request still opens for the other references; change it in the submodule's repository. `--audit-source` still reports it. See [retirement fix PR](docs/guides/retirement-fix-pr.md).
+- `retirement-pr` no longer edits a file inside a git submodule when it holds a retiring model ID. The reference is listed as not changed (`reason: submodule`), so the Action no longer fails at `git add` and still opens the pull request for the other references; change it in the submodule's repository. `--audit-source` still reports it. See [retirement fix PR](docs/guides/retirement-fix-pr.md).
 
 - Over the MCP server, `draft_contract` now keeps schema properties named like `password` or `token` in its structured result, matching its text content, instead of replacing them with `[REDACTED]`. Secret-shaped values are still redacted. See [MCP](docs/automation/mcp.md).
 

@@ -142,7 +142,8 @@ For benchmark runs, read the decision before acting:
 ## New
 
 - New bundled price rows: `mistral-5-flash` and `mistral-5-nano` (Mistral, Public
-  Preview) and `MiniMax-M4-Highspeed` (MiniMax). The MiniMax prices were re-read,
+  Preview) and `MiniMax-M4-Highspeed` (MiniMax); a config naming one of them is now priced, so
+  `--pricing-check` passes and capped runs go ahead. The MiniMax prices were re-read,
   and a retirement review date moved, so approval receipts and standing approvals
   recorded before this release verify as `mismatch`; record them again. See
   [current snapshots](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/current-snapshots.md) and

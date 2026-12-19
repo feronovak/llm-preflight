@@ -6,11 +6,17 @@ All notable changes to this project are documented here.
 
 ### Changed
 
-- Measured `gemini-helium` on 2026-12-19 (eight support-routing cases, native Gemini route): 8/8 valid, $0.003597, mean latency 1.377s. The README table, [comparison guide](docs/guides/observed-model-comparison.md#2026-12-19-gemini-helium) and results image now show 34 models; 265 of 272 checks passed and 31 models passed all eight.
+- Measured `gemini-helium` on 2026-12-19 (eight support-routing cases, native Gemini route): 8/8 valid, $0.003597, mean latency 1.377s. The README table, [comparison guide](docs/guides/observed-model-comparison.md#2026-12-19-gemini-helium) and results image now show 36 models (with the Mistral 5 rows); 281 of 288 checks passed and 33 models passed all eight.
 
 ### Added
 
 - `gemini-helium` is now a bundled `gemini` price and retirement row, read from Google's [pricing](https://aistudio.google.com/docs/pricing) and [deprecations](https://aistudio.google.com/docs/deprecations) pages on 2026-12-19: 1.50 input, 0.075 cached input and 7.50 output per million tokens; the deprecations page lists no shutdown date. From 2027-01-12 its cache writes cost 1.875 per million tokens (1.25 times the input rate), like the other Gemini 4 models, so a run whose uncached input comes with no reported write count is then unpriced. It now gets the Gemini 4 request checks: `temperature`, `topP` and `topK` are not sent, `thinkingLevel` must be `MINIMAL`, `LOW`, `MEDIUM`, `HIGH` or `XHIGH`, and discovery lists no temperature support. It is tier 1 in the [model importance](docs/data/README.md#model-importance) data. Breaking: a config for `gemini-helium` with `cachedContent` in the Gemini provider options, a `max_output_tokens` above 65,536, or a `thinkingLevel` outside the five levels now fails before any request where it was sent, and `temperature`, `topP` and `topK` set for it are no longer sent. The new retirement row moves the retirement snapshot date to 2026-12-19, and the snapshot date is part of every plan, so a plan fingerprint changes for every config, not only those naming this model: an approval receipt recorded before this release verifies as `mismatch`, and so does a standing approval from `canary approve`, so `canary run` refuses the paid run until you approve the canary again with `canary approve`; a pending `retirement-pr` approval comment no longer matches its plan, so use the new `plan=<8 hex>` from the next `retirement-pr` run. Record receipts again with `--dry-run --approval-receipt --replace-approval-receipt`. See [current snapshots](docs/guides/current-snapshots.md) and [retirements](docs/guides/retirements.md).
+
+### Changed
+
+- Measured `mistral-5-flash` and `mistral-5-nano` on the native Mistral route on 2026-12-19 (the same eight cases as 2026-10-29): 8/8 valid for both, $0.000449 and $0.000262, mean latency 0.935s and 0.596s. The README table, [comparison guide](docs/guides/observed-model-comparison.md#2026-12-19-mistral-5-flash-and-mistral-5-nano) and results image now show 35 models; 273 of 280 checks passed and 32 models passed all eight. Both stay tier 3 (Public Preview). Example configs: `examples/mistral-5-flash.json` and `examples/mistral-5-nano.json`, listed in [native providers](docs/guides/native-providers.md).
+
+- The results image and README table now label cost as the estimate at each run day's price. `gemini-4-argon` and `gemini-4-carbon` were measured at 2.00 input and 10.00 output per million tokens; at the bundled 4.00 and 20.00 the same tokens estimate $0.005456 each.
 
 ### Fixed
 

@@ -1561,6 +1561,30 @@ def test_verify_returns_the_cli_json_and_first_text_line(
     assert ("resultType" in result) is (meta is not None)
 
 
+@pytest.mark.parametrize(
+    "checked_at", ["9999-12-31T23:59:59-01:00", "0001-01-01T00:00:00+01:00"]
+)
+def test_verify_tool_reports_an_unconvertible_checked_at_as_an_integrity_problem(
+    proof_workspace, checked_at
+):
+    record = _record_name(proof_workspace)
+    path = proof_workspace / record
+    data = json.loads(path.read_text())
+    (evidence,) = (
+        item["annotations"]
+        for item in data["predicate"]["configuration"]
+        if item["name"] == "llm-preflight/evidence"
+    )
+    evidence["checkedAt"] = checked_at
+    path.write_text(json.dumps(data))
+
+    result = _tool(proof_workspace, "verify", {"record": record})["result"]
+
+    assert result["isError"] is False
+    assert result["structuredContent"]["integrity"]["problems"]
+    assert result["structuredContent"]["freshness"]["state"] == "unknown"
+
+
 @pytest.mark.parametrize("meta", [None, META], ids=["standard", "2026"])
 def test_gate_returns_the_cli_json_and_first_text_line(
     proof_workspace, monkeypatch, capsys, meta

@@ -16,11 +16,11 @@ become stale on 2027-01-02. The official pages now list Sol at 5.00 input and
 was reviewed on 2026-12-07 and becomes stale on 2027-01-07. Explicit owner overrides
 retain their own evidence and review dates. The six `meta` Muse rows were re-read against Meta's pricing page on 2026-12-15 with every value unchanged, and become stale on 2027-01-15. The `claude-mythos-5`, `claude-mythos-5-1`, `claude-sonnet-5-5`, `claude-haiku-5-5` and `claude-haiku-4-5-20251001` rows were re-read against their official overview pages on 2026-12-12 and become stale on 2027-01-12. The `gpt-6.3-astra` row was reviewed on 2026-12-12 and becomes stale on 2027-01-12. The five `qwen` rows were re-read on 2026-12-15 and become stale on 2027-01-15. The four `mistral-5` rows (Flash and Nano, each with its `mistral-5-0` alias) were read from Mistral's pricing page on 2026-12-18 and become stale on 2027-01-18; both models are in Public Preview and were measured live on 2026-12-19. The `gemini-helium` row was read from Google's pricing page on 2026-12-19 and becomes stale on 2027-01-19.
 
-The [latest comparison](observed-model-comparison.md) measured 35 models with
+The [latest comparison](observed-model-comparison.md) measured 36 models with
 eight cases each: 19 native routes on 2026-10-29, Claude Fable 5.2 and
 Gemini 3.1 Flash-Lite on 2026-11-11, four more models on 2026-11-11 and
-Gemini 4 Hydrogen on 2026-11-13, Gemini 4 Neon on 2026-11-19, Qwen4 Max on 2026-11-17, GPT-6.2 Sol and GPT-6.2 Astra on 2026-11-18, and a 2026-11-18 re-measure of the three GLM 5.3 sizes and Kimi K3.1 Pro that replaces their 2026-10-29 rows in the summary, MiniMax M4 on 2026-12-04, GLM 5.4 on 2026-12-08, GPT-6.3 Astra on 2026-12-12, and Mistral 5 Flash and Mistral 5 Nano on 2026-12-19.
-A 36th route, `claude-mythos-5-2`, was attempted and returned only HTTP 404 for this account (8 calls), so it has no quality, latency or cost result. The first 20 models gave 152 of 160 validated
+Gemini 4 Hydrogen on 2026-11-13, Gemini 4 Neon on 2026-11-19, Qwen4 Max on 2026-11-17, GPT-6.2 Sol and GPT-6.2 Astra on 2026-11-18, and a 2026-11-18 re-measure of the three GLM 5.3 sizes and Kimi K3.1 Pro that replaces their 2026-10-29 rows in the summary, MiniMax M4 on 2026-12-04, GLM 5.4 on 2026-12-08, GPT-6.3 Astra on 2026-12-12, Mistral 5 Flash and Mistral 5 Nano, and Gemini Helium on 2026-12-19.
+A 37th route, `claude-mythos-5-2`, was attempted and returned only HTTP 404 for this account (8 calls), so it has no quality, latency or cost result. The first 20 models gave 152 of 160 validated
 outputs, three contract failures and five Kimi rate-limit errors; after the GLM re-measure one of the three contract failures is gone and the Kimi rate limits remain. Historical **16/16** Gemini evidence
 from October 14 is retained separately. Unmeasured added providers keep fixture-only
 coverage; this pricing table does not establish access or model quality.

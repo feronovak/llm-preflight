@@ -31,6 +31,7 @@ DEFAULT_DATA = (
     ROOT / "docs/data/model-comparison-2026-12-04.json",
     ROOT / "docs/data/model-comparison-2026-12-08.json",
     ROOT / "docs/data/model-comparison-2026-12-12.json",
+    ROOT / "docs/data/model-comparison-2026-12-19-gemini-helium.json",
     ROOT / "docs/data/model-comparison-2026-12-19-mistral-5-flash.json",
     ROOT / "docs/data/model-comparison-2026-12-19-mistral-5-nano.json",
 )
@@ -52,6 +53,7 @@ MODEL_ORDER = (
     "claude-opus-5-5",
     "claude-sonnet-5-5",
     "claude-haiku-5-5",
+    "gemini-helium",
     "gemini-4-argon",
     "gemini-4-carbon",
     "gemini-4-hydrogen",

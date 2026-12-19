@@ -337,6 +337,56 @@ def prepared(sandbox):
     return sandbox
 
 
+def test_action_opens_pr_when_a_retiring_id_is_inside_a_submodule(sandbox):
+    inner = sandbox.root / "inner"
+    inner.mkdir()
+    sandbox.git("init", "-b", "main", cwd=inner)
+    (inner / "lib.py").write_text('MODEL = "gpt-4o"\n')
+    sandbox.git("add", "-A", cwd=inner)
+    sandbox.git("commit", "-m", "inner", cwd=inner)
+    seed = sandbox.checkout()
+    sandbox.git(
+        "-c",
+        "protocol.file.allow=always",
+        "submodule",
+        "add",
+        str(inner),
+        "sub",
+        cwd=seed,
+    )
+    sandbox.git("commit", "-m", "add submodule", cwd=seed)
+    sandbox.git("push", "origin", "main", cwd=seed)
+    checkout = sandbox.checkout()
+    sandbox.git(
+        "-c",
+        "protocol.file.allow=always",
+        "submodule",
+        "update",
+        "--init",
+        cwd=checkout,
+    )
+
+    result = sandbox.prepare(checkout)
+
+    assert result.returncode == 0, result.stderr
+    assert "gpt-5.6-luna" in sandbox.remote_file(BRANCH, "app.py")
+    changed = subprocess.run(
+        [
+            "git",
+            "--git-dir",
+            str(sandbox.remote),
+            "diff",
+            "--name-only",
+            f"main..{BRANCH}",
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.split()
+    assert "sub" not in changed and not any(c.startswith("sub/") for c in changed)
+    assert "submodule" in sandbox.pr("body")
+
+
 def test_action_opens_draft_pr_then_marks_ready_after_approved_pass(sandbox):
     result = sandbox.prepare(sandbox.checkout())
 

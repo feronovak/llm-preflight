@@ -14,6 +14,10 @@ All notable changes to this project are documented here.
 
 - The results image and README table now label cost as the estimate at each run day's price. `gemini-4-argon` and `gemini-4-carbon` were measured at 2.00 input and 10.00 output per million tokens; at the bundled 4.00 and 20.00 the same tokens estimate $0.005456 each.
 
+### Fixed
+
+- `retirement-pr` no longer edits a file inside a git submodule when it holds a retiring model ID. The reference is listed as not changed (`reason: submodule`), so the Action no longer fails at `git add` and still opens the pull request for the other references; change it in the submodule's repository. `--audit-source` still reports it. See [retirement fix PR](docs/guides/retirement-fix-pr.md).
+
 ## 2.31.2 - 2026-12-19
 
 ### Added

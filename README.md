@@ -151,6 +151,11 @@ For benchmark runs, read the decision before acting:
   longer keep failed responses unless you set `failures` (smoke runs still keep
   them). See
   [interactive runs](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/interactive-runs.md).
+- A timestamp that cannot be converted to UTC (such as `9999-12-31T23:59:59-01:00`)
+  in `gate`, `verify`, `canary approve` or an approval receipt is now reported as
+  malformed instead of crashing; `gate` for such a record beside another record
+  exits 3, and an `--expires-at` with such a value exits 2. See
+  [CLI reference](https://github.com/feronovak/llm-preflight/blob/main/docs/reference/cli.md).
 - Over MCP, `draft_contract` keeps schema properties named like `password` or
   `token` in its structured result. See [MCP](https://github.com/feronovak/llm-preflight/blob/main/docs/automation/mcp.md).
 - The retirement fix pull request template and the Action guide pin the Action by

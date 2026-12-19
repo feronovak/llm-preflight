@@ -2176,6 +2176,23 @@ def test_gemini_helium_unreported_writes_leave_price_unknown_from_2027_01_12(
     assert sample_cost_evidence(_UNCACHED, helium) == (None, False, True)
 
 
+def test_gemini_4_unbundled_id_with_own_write_rate_stays_unpriced(monkeypatch):
+    _clock(monkeypatch, date(2027, 1, 12))
+    owner = apply_public_pricing(
+        {
+            "provider": "gemini",
+            "model": "gemini-4-xenon",
+            "input_cost_per_million": 2,
+            "output_cost_per_million": 10,
+            "cache_write_input_cost_per_million": 2.5,
+        }
+    )
+
+    assert sample_cost_evidence(
+        {"input_tokens": 10_000, "output_tokens": 100}, owner
+    ) == (None, False, True)
+
+
 def test_gemini_4_fully_cached_sample_stays_priced(monkeypatch):
     sample = {**_UNCACHED, "cached_input_tokens": 1000}
 

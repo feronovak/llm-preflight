@@ -1983,10 +1983,13 @@ def test_gemini_4_preserves_explicit_limits_and_omits_ignored_sampling(model, li
     assert client.body("hello", {})["generationConfig"] == {"maxOutputTokens": 256}
 
 
-@pytest.mark.parametrize("model", GEMINI_4_MODELS)
-@pytest.mark.parametrize(
-    "provider_options,limit,message",
-    [
+_MINIMAL_OPTIONS = {
+    "generationConfig": {"thinkingConfig": {"thinkingLevel": "MINIMAL"}}
+}
+_UNSUPPORTED_GEMINI_4_CASES = [
+    (model, options, limit, message)
+    for model in GEMINI_4_MODELS
+    for options, limit, message in [
         ({"cachedContent": "cachedContents/example"}, 32768, "implicit caching"),
         ({}, 65537, "65536"),
         (
@@ -1994,7 +1997,16 @@ def test_gemini_4_preserves_explicit_limits_and_omits_ignored_sampling(model, li
             32768,
             "thinkingLevel must be",
         ),
-    ],
+    ]
+] + [
+    (model, _MINIMAL_OPTIONS, 32768, "thinkingLevel must be LOW, MEDIUM, HIGH")
+    for model in GEMINI_4_MODELS
+    if model != "gemini-helium"
+]
+
+
+@pytest.mark.parametrize(
+    "model,provider_options,limit,message", _UNSUPPORTED_GEMINI_4_CASES
 )
 def test_gemini_4_unsupported_options_fail_before_transport(
     monkeypatch, model, provider_options, limit, message

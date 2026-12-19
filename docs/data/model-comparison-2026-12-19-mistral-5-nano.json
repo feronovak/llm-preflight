@@ -1,0 +1,108 @@
+{
+ "schema_version": 1,
+ "observed_on": "2026-12-19",
+ "reviewed_on": "2026-12-19",
+ "tool_version": "2.31.1",
+ "source_commit": "274e91892011dd571ca338424b8008621c680cbe",
+ "source_dirty": false,
+ "approved_maximum_requests": 8,
+ "approved_maximum_token_estimate_usd": 0.4,
+ "planned_maximum_token_estimate_usd": 0.002517,
+ "display_title": "Observed results on a support-routing contract",
+ "method": {
+  "case_source": "examples/current-model-comparison.json",
+  "case_set_sha256": "44818b3e81922a95709dd7553d10553153eb51098bbec48d32c2c2244688483e",
+  "case_count": 8,
+  "suite_repetitions": 1,
+  "warmups": 0,
+  "concurrency": 1,
+  "attempts": 1,
+  "max_output_tokens": 1024,
+  "temperature": "omitted",
+  "reasoning": "no reasoning option set; the model was called with its defaults",
+  "response_retention": "full response fields retained for failures only; bounded previews and evaluation flags may remain for passing calls",
+  "latency_scope": "successful API responses only, including contract failures; excludes API errors",
+  "native_routes": "Native Mistral route (Chat Completions). No OpenRouter fallback.",
+  "sample_limit": "single host, one call per case/model; not a model ranking or production approval"
+ },
+ "totals": {
+  "requests": 8,
+  "api_successful": 8,
+  "api_failures": 0,
+  "valid": 8,
+  "contract_failures": 0,
+  "retry_count": 0,
+  "estimated_cost_usd": 0.000262,
+  "known_cost_subtotal_usd": 0.000262,
+  "known_cost_requests": 8,
+  "missing_usage_requests": 0
+ },
+ "rows": [
+  {
+   "provider": "mistral",
+   "model": "mistral-5-nano",
+   "display_name": "Mistral 5 Nano",
+   "route": "Mistral",
+   "observed_on": "2026-12-19",
+   "observed_model": "mistral-5-nano",
+   "requests": 8,
+   "api_successful": 8,
+   "api_failures": 0,
+   "valid": 8,
+   "contract_failures": 0,
+   "retry_count": 0,
+   "mean_latency_seconds": 0.5964168506252463,
+   "latency_p50_seconds": 0.5051371909794398,
+   "latency_p95_seconds": 0.9232841906312387,
+   "mean_ttft_seconds": 0.5553993979920051,
+   "input_tokens": 611,
+   "cached_input_tokens": 0,
+   "cache_write_input_tokens": 0,
+   "output_tokens": 660,
+   "estimated_cost_usd": 0.000262,
+   "known_cost_subtotal_usd": 0.000262,
+   "cost_coverage": {
+    "known_requests": 8,
+    "missing_usage_requests": 0,
+    "missing_price_requests": 0,
+    "unobserved_retry_requests": 0
+   },
+   "configured_cap_usd": 0.4,
+   "decision": "pass",
+   "failures": [],
+   "request": {
+    "max_output_tokens": 1024,
+    "retry": {
+     "max_attempts": 1
+    }
+   },
+   "configuration": {
+    "name": "mistral-5-nano-comparison",
+    "models": [
+     {
+      "provider": "mistral",
+      "model": "mistral-5-nano"
+     }
+    ],
+    "request": {
+     "max_output_tokens": 1024,
+     "retry": {
+      "max_attempts": 1
+     }
+    },
+    "suite_repetitions": 1,
+    "warmups": 0,
+    "concurrency": 1,
+    "timeout_seconds": 120,
+    "max_requests": 8,
+    "max_estimated_cost_usd": 0.4,
+    "require_current_pricing": true,
+    "save_responses": "failures"
+   },
+   "config_sha256": "4d984bde2aba06b80730408c0ed8fea5ea5d361c3eb2fb40e1aedcca0480d966",
+   "result_sha256": "d8a265e0d26a147be852a269627e3856d9e93ae9f877d6f9c6d4b458536b0ce0",
+   "pricing_fingerprint": "fc2427b7935043716847d5def80f06cceb5a847e43002964ebeed9a4a20d119a",
+   "validator_version": "output-schema-4"
+  }
+ ]
+}

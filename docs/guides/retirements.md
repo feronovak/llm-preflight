@@ -69,7 +69,7 @@ Bundled retirement rows were rechecked on **2026-12-07**, except three OpenAI
 rows, the two retired Gemini 2.5 rows, the Anthropic `claude-opus-4-5-20251101`
 and `claude-sonnet-4-5-20250929` rows, the Bedrock rows and the MiniMax and Mistral rows (**2026-12-02**), the
 `gemini-4-argon` row (**2026-12-03**), the retired `codestral-2501` row
-(**2026-12-09**), the two Meta rows (**2026-12-15**), the twelve retired OpenAI gpt-5 and o3 rows (**2026-12-16**) the `MAI-Thinking-1` row (**2026-12-18**) and the `gemini-helium` row (**2026-12-19**).
+(**2026-12-09**), the two Meta rows (**2026-12-15**), the twelve retired OpenAI gpt-5 and o3 rows (**2026-12-16**), the `MAI-Thinking-1` row (**2026-12-18**) and the `gemini-helium` row (**2026-12-19**).
 Non-retired rows become stale on **2027-01-07** (day 31; the three OpenAI rows, the Opus 4.5 row, the non-retired Bedrock rows and the three deprecated Mistral rows on
 2027-01-02, the `gemini-4-argon` row on 2027-01-03, the two Meta rows on 2027-01-15, the `MAI-Thinking-1` row on 2027-01-18, the `gemini-helium` row on 2027-01-19), and `--ci` then returns `3`; retired models still return `1`. Pricing snapshots have their own review dates and expiry.
 

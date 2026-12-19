@@ -1,6 +1,6 @@
 # MCP server for coding agents
 
-**Last reviewed:** 2026-12-19 · **As of:** v2.31.2
+**Last reviewed:** 2026-12-19 · **As of:** v2.31.3
 
 Connect a coding agent to an existing project contract, validate it without
 provider access, then review a bounded plan. The local stdio server exposes

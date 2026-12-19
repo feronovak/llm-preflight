@@ -1,6 +1,6 @@
 # Agent decision contract
 
-**Last reviewed:** 2026-12-19 · **As of:** v2.31.2
+**Last reviewed:** 2026-12-19 · **As of:** v2.31.3
 
 Every completed benchmark result includes an additive `decision` object. It is
 the machine-readable boundary for agents: consume it from the JSON artifact or

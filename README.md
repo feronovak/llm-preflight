@@ -2,7 +2,7 @@
 
 <!-- mcp-name: io.github.feronovak/llm-preflight -->
 
-**Last reviewed:** 2026-12-19 · **As of:** v2.31.2
+**Last reviewed:** 2026-12-19 · **As of:** v2.31.3
 
 [![PyPI](https://img.shields.io/pypi/v/llm-preflight)](https://pypi.org/project/llm-preflight/)
 [![Tests](https://github.com/feronovak/llm-preflight/actions/workflows/tests.yml/badge.svg)](https://github.com/feronovak/llm-preflight/actions/workflows/tests.yml)
@@ -141,31 +141,29 @@ For benchmark runs, read the decision before acting:
 
 ## New
 
-- New bundled price rows: `mistral-5-flash` and `mistral-5-nano` (Mistral, Public
-  Preview) and `MiniMax-M4-Highspeed` (MiniMax); a config naming one of them is now priced, so
-  `--pricing-check` passes and capped runs go ahead. The MiniMax prices were re-read,
-  and a retirement review date moved, so approval receipts and standing approvals
-  recorded before this release verify as `mismatch`; record them again. See
+- New bundled `gemini` price and retirement row: `gemini-helium` (tier 1). A config
+  naming it is now priced and gets the Gemini 4 request checks, and its measured
+  run (8/8 valid) is in the observed results below. The new retirement row moves
+  the retirement snapshot date, so approval receipts, standing approvals and
+  pending `retirement-pr` approval comments recorded before this release no
+  longer match; record them again. See
   [current snapshots](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/current-snapshots.md) and
-  [native providers](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/native-providers.md).
-- Interactive runs follow the config's `save_responses`, like the CLI, so they no
-  longer keep failed responses unless you set `failures` (smoke runs still keep
-  them). See
-  [interactive runs](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/interactive-runs.md).
-- A timestamp that cannot be converted to UTC (such as `9999-12-31T23:59:59-01:00`)
-  in `gate`, `verify`, `canary approve` or an approval receipt is now reported as
-  malformed instead of crashing; `gate` for such a record beside another record
-  exits 3, and an `--expires-at` with such a value exits 2. See
-  [CLI reference](https://github.com/feronovak/llm-preflight/blob/main/docs/reference/cli.md).
-- Over MCP, `draft_contract` keeps schema properties named like `password` or
-  `token` in its structured result. See [MCP](https://github.com/feronovak/llm-preflight/blob/main/docs/automation/mcp.md).
-- The retirement fix pull request template and the Action guide pin the Action by
-  commit SHA, and the project integration recipe checks out without persisting
-  credentials. See [GitHub Action](https://github.com/feronovak/llm-preflight/blob/main/docs/automation/github-action.md).
-- Guides note MiniMax's higher US-hosted endpoint rates and that Meta tool and
-  Realtime Voice charges are not priced.
+  [retirements](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/retirements.md).
+- `mistral-5-flash` and `mistral-5-nano` are now measured on the same eight
+  cases as the other models (8/8 valid for both); the observed results now cover
+  36 models and 288 checks. See the
+  [comparison guide](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/observed-model-comparison.md).
+- The 16 price rows and 16 retirement rows last reviewed on 2026-12-02 were read
+  again and re-dated with no change to a price or retirement date. A plan that
+  names one of them hashes differently, so approval receipts and standing
+  approvals for it verify as `mismatch`; record them again. They stay fresh
+  through 2027-01-18. See [current snapshots](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/current-snapshots.md).
+- `retirement-pr` no longer edits a file inside a git submodule: the reference is
+  listed as not changed (`reason: submodule`) and the pull request still opens for
+  the other references. See
+  [retirement fix PR](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/retirement-fix-pr.md).
 
-See the [CHANGELOG](https://github.com/feronovak/llm-preflight/blob/main/CHANGELOG.md) for the full 2.31.2 entries, including each
+See the [CHANGELOG](https://github.com/feronovak/llm-preflight/blob/main/CHANGELOG.md) for the full 2.31.3 entries, including each
 `Breaking:` change with the old and new behaviour.
 
 Everything else is on the [releases page](https://github.com/feronovak/llm-preflight/releases).

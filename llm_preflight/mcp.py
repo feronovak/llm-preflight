@@ -68,7 +68,10 @@ safe mapping to one snapshot row (`alias_unmapped`), or no file was read, `pass`
 means every referenced model the snapshot lists is active, and `none` means
 no reference is in the retirement snapshot. Report
 `retirement_snapshot.valid_until`, the last day before the oldest bundled row
-turns stale. It covers only literal model IDs; a model chosen at run time needs
+turns stale. A list of more than 25 references or
+findings is cut to its 25 most severe, most severe first (a shorter list keeps
+the CLI order), with totals in `counts`; pass `all: true` for every one. It
+covers only literal model IDs; a model chosen at run time needs
 review.
 
 Start a preflight with a benchmark config that reflects the application's
@@ -178,7 +181,7 @@ def _meta(params: dict[str, Any]) -> dict[str, Any]:
 
 def _arguments(name: str, arguments: Any) -> dict[str, Any]:
     allowed = {
-        "audit_source": {"path"},
+        "audit_source": {"path", "all"},
         "validate_config": {"config"},
         "dry_run_plan": {"config"},
         "migrate_plan": {"config"},
@@ -246,6 +249,8 @@ def _arguments(name: str, arguments: Any) -> dict[str, Any]:
     for flag in ("migration_check", "smoke"):
         if flag in arguments and not isinstance(arguments[flag], bool):
             raise ProtocolError(-32602, f"{flag} must be a boolean")
+    if "all" in arguments and not isinstance(arguments["all"], bool):
+        raise ProtocolError(-32602, "all must be a boolean")
     if "confirm_paid_run" in arguments and not isinstance(
         arguments["confirm_paid_run"], bool
     ):
@@ -376,6 +381,58 @@ def _first_difference(before: Any, after: Any, path: str = "config") -> str | No
                 return found
         return None
     return None if before == after else path
+
+
+_AUDIT_RESULT_LIMIT = 25
+_AUDIT_SEVERITY = (
+    "retired",
+    "retiring",
+    "stale",
+    "alias_unmapped",
+    "unknown",
+    "active",
+)
+
+
+def _severity(item: dict[str, Any]) -> int:
+    status = item["retirement"]["status"]
+    order = _AUDIT_SEVERITY
+    return order.index(status) if status in order else len(order)
+
+
+def _most_severe(items: list[dict[str, Any]], everything: bool) -> list[dict[str, Any]]:
+    """`items` as they are when they fit the limit; else the most severe ones."""
+    if everything or len(items) <= _AUDIT_RESULT_LIMIT:
+        return items
+    return sorted(items, key=_severity)[:_AUDIT_RESULT_LIMIT]
+
+
+def _bounded_audit(audit: dict[str, Any], *, everything: bool) -> dict[str, Any]:
+    """The audit with its totals and, unless `everything`, the most severe
+    references and findings up to the limit (file and line order within a status)."""
+    references, findings = audit["references"], audit["findings"]
+    by_status: dict[str, int] = {}
+    for item in references:
+        status = item["retirement"]["status"]
+        by_status[status] = by_status.get(status, 0) + 1
+    counts = {
+        "references": len(references),
+        "findings": len(findings),
+        "by_status": by_status,
+    }
+    shown_references = _most_severe(references, everything)
+    shown_findings = _most_severe(findings, everything)
+    return {
+        **audit,
+        "references": shown_references,
+        "findings": shown_findings,
+        "limit": None if everything else _AUDIT_RESULT_LIMIT,
+        "omitted": {
+            "references": len(references) - len(shown_references),
+            "findings": len(findings) - len(shown_findings),
+        },
+        "counts": counts,
+    }
 
 
 def _tool_result(
@@ -511,6 +568,33 @@ def _tools() -> list[dict[str, Any]]:
             },
             "confidence": {"type": "string"},
             "notes": strings_schema,
+            "limit": {
+                "type": ["integer", "null"],
+                "description": "Entries shown per list; null when all was requested.",
+            },
+            "omitted": {
+                "type": "object",
+                "properties": {
+                    "references": {"type": "integer", "minimum": 0},
+                    "findings": {"type": "integer", "minimum": 0},
+                },
+                "required": ["references", "findings"],
+                "additionalProperties": False,
+            },
+            "counts": {
+                "type": "object",
+                "description": "Totals over the full audit.",
+                "properties": {
+                    "references": {"type": "integer", "minimum": 0},
+                    "findings": {"type": "integer", "minimum": 0},
+                    "by_status": {
+                        "type": "object",
+                        "additionalProperties": {"type": "integer", "minimum": 0},
+                    },
+                },
+                "required": ["references", "findings", "by_status"],
+                "additionalProperties": False,
+            },
         },
         [
             "root",
@@ -527,6 +611,9 @@ def _tools() -> list[dict[str, Any]]:
             "retirement_snapshot",
             "confidence",
             "notes",
+            "limit",
+            "omitted",
+            "counts",
         ],
         "The CLI --audit-source --json object. decision is the worst retirement decision across references; none means no reference is in the retirement snapshot, and an audit that read no file is inconclusive. ok does not reflect it.",
     )
@@ -962,11 +1049,22 @@ def _tools() -> list[dict[str, Any]]:
             "description": (
                 "Audit literal model IDs in workspace source files for retirement "
                 "and pricing verdicts. Needs no benchmark config; makes no "
-                "provider request."
+                "provider request. Cuts more than 25 references or findings to "
+                "the 25 most severe, most severe first; pass all for every one."
             ),
             "inputSchema": {
                 "type": "object",
-                "properties": {"path": path_schema},
+                "properties": {
+                    "path": path_schema,
+                    "all": {
+                        "type": "boolean",
+                        "description": (
+                            "Return every reference and finding, as the CLI --all "
+                            "does; without it a list of more than 25 is cut to "
+                            "its 25 most severe, most severe first."
+                        ),
+                    },
+                },
                 "additionalProperties": False,
             },
             "outputSchema": error_or_audit,
@@ -1151,8 +1249,9 @@ def _call(
         audit = audit_source(
             _path(arguments.get("path", "."), workspace), today=today_utc()
         )
+        everything = arguments.get("all", False)
         return _tool_result(
-            audit,
+            _bounded_audit(audit, everything=everything),
             standard=standard,
             summary=_format_audit_source(audit).splitlines()[0],
         )

@@ -16,7 +16,9 @@ one snapshot row (`alias_unmapped`), or no file was read, `pass` means every
 referenced model the snapshot lists is active, and `none` means no reference
 is in the retirement snapshot; it is not a pass. Report
 `retirement_snapshot.valid_until`, the last day before the oldest bundled row
-turns stale. It covers only literal model IDs; a model chosen at run time needs
+turns stale. A list of more than 25 references or findings is cut to its 25
+most severe, most severe first (a shorter list keeps the CLI order), with
+totals in `counts`; pass `all: true` for every one. It covers only literal model IDs; a model chosen at run time needs
 review. `ok` does not reflect it. Then follow the
 [project integration guide](https://github.com/feronovak/llm-preflight/blob/main/docs/getting-started/project-integration.md)
 to create a benchmark; the other MCP tools read an existing config and do not

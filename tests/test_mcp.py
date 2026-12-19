@@ -199,7 +199,17 @@ def test_standard_mcp_describes_safe_tools_and_exposes_the_safe_workflow(tmp_pat
     }
     assert by_name["audit_source"]["inputSchema"] == {
         "type": "object",
-        "properties": {"path": {"type": "string", "minLength": 1}},
+        "properties": {
+            "path": {"type": "string", "minLength": 1},
+            "all": {
+                "type": "boolean",
+                "description": (
+                    "Return every reference and finding, as the CLI --all does; "
+                    "without it a list of more than 25 is cut to its 25 most "
+                    "severe, most severe first."
+                ),
+            },
+        },
         "additionalProperties": False,
     }
     migrate_schema = by_name["migrate_plan"]["outputSchema"]["oneOf"][1]["properties"]
@@ -1287,7 +1297,10 @@ def test_audit_source_matches_the_cli_json_and_first_text_line(
 
     result = _audit(tmp_path, {})["result"]
 
-    assert result["structuredContent"] == cli_json
+    extra = {"limit", "omitted", "counts"}
+    assert {
+        k: v for k, v in result["structuredContent"].items() if k not in extra
+    } == cli_json
     assert cli_json["files_unreadable"] == 1
     assert result["content"][0]["text"] == cli_first_line
 
@@ -1364,8 +1377,90 @@ def test_audit_source_of_a_missing_path_is_a_tool_error(tmp_path, audit_snapshot
     assert "audit source path does not exist" in result["structuredContent"]["error"]
 
 
+def _write_references(tmp_path, retired, unknown):
+    lines = [f'u{i} = "gpt-mystery-{i}"' for i in range(unknown)]
+    lines += [f'r{i} = "gpt-gone"' for i in range(retired)]
+    (tmp_path / "app.py").write_text("\n".join(lines) + "\n")
+
+
+def test_audit_source_caps_references_and_findings_at_the_limit(
+    tmp_path, audit_snapshot
+):
+    _write_references(tmp_path, retired=30, unknown=30)
+
+    result = _audit(tmp_path, {})["result"]
+
+    content = result["structuredContent"]
+    assert len(content["references"]) == 25
+    assert len(content["findings"]) == 25
+    assert content["limit"] == 25
+    assert content["omitted"] == {"references": 35, "findings": 35}
+    assert content["counts"]["references"] == 60
+    assert content["counts"]["findings"] == 60
+    assert content["counts"]["by_status"] == {"retired": 30, "unknown": 30}
+    assert content["decision"] == "fail"
+    assert json.loads(result["content"][1]["text"]) == content
+
+
+def test_audit_source_capped_result_lists_retired_before_unknown(
+    tmp_path, audit_snapshot
+):
+    _write_references(tmp_path, retired=3, unknown=30)
+
+    content = _audit(tmp_path, {})["result"]["structuredContent"]
+
+    statuses = [item["retirement"]["status"] for item in content["references"]]
+    assert statuses[:3] == ["retired"] * 3
+    assert statuses[3:] == ["unknown"] * 22
+    lines = [item["line"] for item in content["references"][3:]]
+    assert lines == sorted(lines)
+    finding_statuses = [item["retirement"]["status"] for item in content["findings"]]
+    assert finding_statuses[:3] == ["retired"] * 3
+    assert finding_statuses[3:] == ["unknown"] * 22
+
+
+def test_audit_source_at_the_limit_omits_nothing(tmp_path, audit_snapshot):
+    _write_references(tmp_path, retired=0, unknown=25)
+    at_limit = _audit(tmp_path, {})["result"]["structuredContent"]
+    assert at_limit["omitted"] == {"references": 0, "findings": 0}
+    assert len(at_limit["references"]) == 25
+
+    (tmp_path / "empty").mkdir()
+    nothing = _audit(tmp_path, {"path": "empty"})["result"]["structuredContent"]
+    assert nothing["omitted"] == {"references": 0, "findings": 0}
+    assert nothing["counts"] == {"references": 0, "findings": 0, "by_status": {}}
+
+
+def test_audit_source_all_returns_every_reference_and_finding(tmp_path, audit_snapshot):
+    _write_references(tmp_path, retired=30, unknown=30)
+
+    result = _audit(tmp_path, {"all": True})["result"]
+
+    content = result["structuredContent"]
+    assert len(content["references"]) == 60
+    assert len(content["findings"]) == 60
+    assert content["limit"] is None
+    assert content["omitted"] == {"references": 0, "findings": 0}
+    assert content["counts"]["references"] == 60
+    cli_json = json.loads(
+        json.dumps(mcp.audit_source(tmp_path, today=date(2026, 10, 9)))
+    )
+    extra = {"limit", "omitted", "counts"}
+    assert {k: v for k, v in content.items() if k not in extra} == cli_json
+    assert [block["type"] for block in result["content"]] == ["text", "text"]
+    assert result["content"][0]["text"].startswith("Decision: fail")
+    assert json.loads(result["content"][1]["text"]) == content
+
+
+@pytest.mark.parametrize("value", ["yes", 1, None])
+def test_audit_source_rejects_a_non_boolean_all(tmp_path, value):
+    error = _audit(tmp_path, {"all": value})["error"]
+    assert error["code"] == -32602
+    assert "all must be a boolean" in error["message"]
+
+
 @pytest.mark.parametrize(
-    "arguments", [{"path": ""}, {"path": 7}, {"all": True}, {"path": ".", "ci": True}]
+    "arguments", [{"path": ""}, {"path": 7}, {"ci": True}, {"path": ".", "ci": True}]
 )
 def test_audit_source_rejects_arguments_outside_its_schema(tmp_path, arguments):
     assert _audit(tmp_path, arguments)["error"]["code"] == -32602

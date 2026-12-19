@@ -32,7 +32,7 @@ All notable changes to this project are documented here.
 
 - The maintainer source-watch script now keeps a price or retirement change on the cited model's own dated snapshot row (such as `gpt-4.1-2025-04-14` on a `gpt-4.1` page), ignores text inside `<svg>` or `<script>` when it decides which model a table row belongs to, and escapes terminal control characters in its text output.
 
-## 2.31.2 - 2026-12-16
+## 2.31.1 - 2026-12-16
 
 ### Fixed
 

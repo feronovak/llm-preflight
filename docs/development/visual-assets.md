@@ -1,6 +1,6 @@
 # Visual asset specification
 
-**Last reviewed:** 2026-12-16 · **As of:** v2.31.1
+**Last reviewed:** 2026-12-19 · **As of:** v2.31.2
 
 Use this specification when creating or regenerating project images. Measured
 results, terminal recordings and exported report cards have distinct profiles

@@ -2,7 +2,7 @@
 
 <!-- mcp-name: io.github.feronovak/llm-preflight -->
 
-**Last reviewed:** 2026-12-16 · **As of:** v2.31.1
+**Last reviewed:** 2026-12-19 · **As of:** v2.31.2
 
 [![PyPI](https://img.shields.io/pypi/v/llm-preflight)](https://pypi.org/project/llm-preflight/)
 [![Tests](https://github.com/feronovak/llm-preflight/actions/workflows/tests.yml/badge.svg)](https://github.com/feronovak/llm-preflight/actions/workflows/tests.yml)
@@ -141,52 +141,31 @@ For benchmark runs, read the decision before acting:
 
 ## New
 
-- Measured `mistral-5-flash` and `mistral-5-nano` on the native Mistral route:
-  8/8 valid for both, at $0.000449 and $0.000262 for the eight calls. See the
-  [comparison guide](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/observed-model-comparison.md#2026-12-19-mistral-5-flash-and-mistral-5-nano).
-- Security: `retirement-pr`, `init --write-env-example` and `report --output` no
-  longer write through a symbolic link, and the Git commands behind
-  `--change-plan`, `--audit-source` and the attestation checks never start a
-  diff driver your repository configures. `--change-plan` reports a symbolic link
-  that points outside the repository as unreadable and requires review. See
-  [CLI reference](https://github.com/feronovak/llm-preflight/blob/main/docs/reference/cli.md),
-  [retirement fix pull request](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/retirement-fix-pr.md)
-  and [change plans](https://github.com/feronovak/llm-preflight/blob/main/docs/automation/change-plans.md).
-- `retirement-pr` leaves a model row that carries a price or another key the
-  candidate does not copy unchanged, and lists it under "Not changed".
-- A streamed provider response is read in bounded pieces, so one very long line
-  is stopped at the 8 MiB limit.
-- Retirement data: Meta's `muse-spark-1.3-contributor` and
-  `muse-spark-1.2-contributor` (removed 2026-12-16) and the OpenAI `gpt-5` and
-  `o3` rows now say retired; DeepSeek and Qwen prices were re-read and re-dated;
-  `gemini-4-neon` is named as the alternative for `gemini-4-argon`. See
-  [retirements](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/retirements.md)
-  and [current snapshots](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/current-snapshots.md).
-- A model route or `discovery` source that sends a credential now requires an
-  `https` `base_url`; an `http` one is refused before any request is sent. See
-  [configuration](https://github.com/feronovak/llm-preflight/blob/main/docs/reference/configuration.md).
-- Two `models` entries with the same provider and model are planned, priced and
-  run separately when their `name`s differ; the same `name` is refused before any
-  request.
-- `canary run` checks the request and cost caps against the `--tests` selection
-  it runs. See [canary](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/canary.md).
-- A `concurrency` below 1, an invalid `validation.regex`, and a list-valued tool
-  parameter `type` or fixture `expect` are config errors (exit 2) before any
-  request, instead of a traceback or a failure after the requests were sent.
-- The plan and `max_estimated_cost_usd` count an owner cache-write rate on a row
-  with `pricing_tiers`, as the run bills it. See
-  [pricing and safety](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/pricing-and-safety.md).
-- A Chat Completions or `zai` stream that ends without a `finish_reason` fails the
-  request.
-- `--changed-since` accepts the list that `--catalog` prints, and `pricing-refresh`
-  resolves `aliases`. See [CLI reference](https://github.com/feronovak/llm-preflight/blob/main/docs/reference/cli.md).
-- `catalog init` refuses a symlinked `.gitignore`; on Windows a run stops with a
-  one-line error saying file locking needs Linux or macOS (use WSL).
-- The Action waits up to about 10 minutes for PyPI to serve the pinned
-  `package-version`. See [GitHub Action](https://github.com/feronovak/llm-preflight/blob/main/docs/automation/github-action.md).
-- `benchmark.auto.example.json` no longer selects retired or shutting-down models.
+- New bundled price rows: `mistral-5-flash` and `mistral-5-nano` (Mistral, Public
+  Preview) and `MiniMax-M4-Highspeed` (MiniMax); a config naming one of them is now priced, so
+  `--pricing-check` passes and capped runs go ahead. The MiniMax prices were re-read,
+  and a retirement review date moved, so approval receipts and standing approvals
+  recorded before this release verify as `mismatch`; record them again. See
+  [current snapshots](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/current-snapshots.md) and
+  [native providers](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/native-providers.md).
+- Interactive runs follow the config's `save_responses`, like the CLI, so they no
+  longer keep failed responses unless you set `failures` (smoke runs still keep
+  them). See
+  [interactive runs](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/interactive-runs.md).
+- A timestamp that cannot be converted to UTC (such as `9999-12-31T23:59:59-01:00`)
+  in `gate`, `verify`, `canary approve` or an approval receipt is now reported as
+  malformed instead of crashing; `gate` for such a record beside another record
+  exits 3, and an `--expires-at` with such a value exits 2. See
+  [CLI reference](https://github.com/feronovak/llm-preflight/blob/main/docs/reference/cli.md).
+- Over MCP, `draft_contract` keeps schema properties named like `password` or
+  `token` in its structured result. See [MCP](https://github.com/feronovak/llm-preflight/blob/main/docs/automation/mcp.md).
+- The retirement fix pull request template and the Action guide pin the Action by
+  commit SHA, and the project integration recipe checks out without persisting
+  credentials. See [GitHub Action](https://github.com/feronovak/llm-preflight/blob/main/docs/automation/github-action.md).
+- Guides note MiniMax's higher US-hosted endpoint rates and that Meta tool and
+  Realtime Voice charges are not priced.
 
-See the [CHANGELOG](https://github.com/feronovak/llm-preflight/blob/main/CHANGELOG.md) for the full 2.31.1 entries, including each
+See the [CHANGELOG](https://github.com/feronovak/llm-preflight/blob/main/CHANGELOG.md) for the full 2.31.2 entries, including each
 `Breaking:` change with the old and new behaviour.
 
 Everything else is on the [releases page](https://github.com/feronovak/llm-preflight/releases).

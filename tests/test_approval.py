@@ -326,3 +326,31 @@ def test_ledger_lock_refuses_without_fcntl(tmp_path, monkeypatch):
         reserve_and_write(path, standing(), start=True, now=NOW)
 
     assert not path.parent.exists()
+
+
+EDGE_TIMESTAMPS = ["9999-12-31T23:59:59-01:00", "0001-01-01T00:00:00+01:00"]
+
+
+@pytest.mark.parametrize("value", EDGE_TIMESTAMPS)
+def test_verify_approval_receipt_reads_an_unconvertible_expiry_as_invalid(value):
+    receipt = {**v1_receipt(), "expires_at": value}
+
+    assert verify_approval_receipt(receipt, PLAN, now=NOW)["state"] == "invalid"
+
+
+@pytest.mark.parametrize("field", ["expires_at", "created_at"])
+@pytest.mark.parametrize("value", EDGE_TIMESTAMPS)
+def test_verify_standing_approval_reads_an_unconvertible_timestamp_as_invalid(
+    field, value
+):
+    receipt = {**standing(), field: value}
+
+    assert verify(receipt)["state"] == "invalid"
+
+
+@pytest.mark.parametrize("value", EDGE_TIMESTAMPS)
+def test_create_approval_refuses_an_unconvertible_expiry(value):
+    with pytest.raises(ValueError, match="outside the supported date range"):
+        create_approval_receipt(PLAN, note="Reviewed.", expires_at=value, now=NOW)
+    with pytest.raises(ValueError, match="outside the supported date range"):
+        standing(expires_at=value)

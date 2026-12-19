@@ -1,6 +1,6 @@
 # Claude Code plugin
 
-**Last reviewed:** 2026-12-16 · **As of:** v2.31.1
+**Last reviewed:** 2026-12-19 · **As of:** v2.31.2
 
 The plugin runs two local checks when a Claude Code turn ends: the
 [change plan](../reference/cli.md) and, when your config declares validation

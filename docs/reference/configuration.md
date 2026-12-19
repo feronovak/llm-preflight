@@ -1,6 +1,6 @@
 # Configuration
 
-**Last reviewed:** 2026-12-16 · **As of:** v2.31.1
+**Last reviewed:** 2026-12-19 · **As of:** v2.31.2
 
 ## Models and providers
 

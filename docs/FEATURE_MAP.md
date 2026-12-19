@@ -1,6 +1,6 @@
 # Product map
 
-**Last reviewed:** 2026-12-16 · **As of:** v2.31.1
+**Last reviewed:** 2026-12-19 · **As of:** v2.31.3
 
 What this tool does today. Present tense only — what is open belongs in the
 maintainer's private planning, what shipped belongs in [`CHANGELOG.md`](../CHANGELOG.md).
@@ -29,7 +29,7 @@ module names.
 | Safe provider-breakage and pricing-drift issue intake | live | `.github/ISSUE_TEMPLATE/` |
 | Product comparison guide — local contract preflight versus evaluation, observability, and provider administration | live | `docs/product/when-to-use.md` |
 | Pricing and cost reporting plus reviewed-snapshot and current-price coverage gates | live | `pricing.py`, `features.py`, `runner.py`, `cli.py` |
-| Native Kimi, MiniMax, Mistral and Cohere text routes, metadata discovery, reviewed price/setting guards and bounded fixture examples | live | `providers.py`, `client.py`, `catalog.py`, `docs/guides/native-providers.md` |
+| Native Kimi, MiniMax, Mistral and Cohere text routes, metadata discovery, reviewed price/setting guards and bounded fixture examples; Mistral Large 4, 5 Flash and 5 Nano are live-measured | live | `providers.py`, `client.py`, `catalog.py`, `docs/guides/native-providers.md` |
 | Native Meta Model API route (`meta`, Muse text models) on its default public URL, with bundled prices and request checks; tested with mocked fixtures only, not live-smoked | live | `providers.py`, `client.py`, `pricing.py`, `docs/guides/native-providers.md` |
 | Official pricing snapshots for named public model IDs, listed for the current package version | live | `pricing.py`, `docs/guides/current-snapshots.md` |
 | Gemini 4 Argon and Carbon synchronous GenerateContent requests, thinking/cache accounting, explicit output bounds; deterministic protocol evidence | live | `client.py`, `pricing.py`, `tests/test_clients.py`, `examples/gemini-4-carbon.json` |

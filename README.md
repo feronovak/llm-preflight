@@ -2,7 +2,7 @@
 
 <!-- mcp-name: io.github.feronovak/llm-preflight -->
 
-**Last reviewed:** 2026-12-16 · **As of:** v2.31.1
+**Last reviewed:** 2026-12-19 · **As of:** v2.31.3
 
 [![PyPI](https://img.shields.io/pypi/v/llm-preflight)](https://pypi.org/project/llm-preflight/)
 [![Tests](https://github.com/feronovak/llm-preflight/actions/workflows/tests.yml/badge.svg)](https://github.com/feronovak/llm-preflight/actions/workflows/tests.yml)
@@ -141,81 +141,65 @@ For benchmark runs, read the decision before acting:
 
 ## New
 
-- Security: `retirement-pr`, `init --write-env-example` and `report --output` no
-  longer write through a symbolic link, and the Git commands behind
-  `--change-plan`, `--audit-source` and the attestation checks never start a
-  diff driver your repository configures. `--change-plan` reports a symbolic link
-  that points outside the repository as unreadable and requires review. See
-  [CLI reference](https://github.com/feronovak/llm-preflight/blob/main/docs/reference/cli.md),
-  [retirement fix pull request](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/retirement-fix-pr.md)
-  and [change plans](https://github.com/feronovak/llm-preflight/blob/main/docs/automation/change-plans.md).
-- `retirement-pr` leaves a model row that carries a price or another key the
-  candidate does not copy unchanged, and lists it under "Not changed".
-- A streamed provider response is read in bounded pieces, so one very long line
-  is stopped at the 8 MiB limit.
-- Retirement data: Meta's `muse-spark-1.3-contributor` and
-  `muse-spark-1.2-contributor` (removed 2026-12-16) and the OpenAI `gpt-5` and
-  `o3` rows now say retired; DeepSeek and Qwen prices were re-read and re-dated;
-  `gemini-4-neon` is named as the alternative for `gemini-4-argon`. See
-  [retirements](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/retirements.md)
-  and [current snapshots](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/current-snapshots.md).
-- A model route or `discovery` source that sends a credential now requires an
-  `https` `base_url`; an `http` one is refused before any request is sent. See
-  [configuration](https://github.com/feronovak/llm-preflight/blob/main/docs/reference/configuration.md).
-- Two `models` entries with the same provider and model are planned, priced and
-  run separately when their `name`s differ; the same `name` is refused before any
-  request.
-- `canary run` checks the request and cost caps against the `--tests` selection
-  it runs. See [canary](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/canary.md).
-- A `concurrency` below 1, an invalid `validation.regex`, and a list-valued tool
-  parameter `type` or fixture `expect` are config errors (exit 2) before any
-  request, instead of a traceback or a failure after the requests were sent.
-- The plan and `max_estimated_cost_usd` count an owner cache-write rate on a row
-  with `pricing_tiers`, as the run bills it. See
-  [pricing and safety](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/pricing-and-safety.md).
-- A Chat Completions or `zai` stream that ends without a `finish_reason` fails the
-  request.
-- `--changed-since` accepts the list that `--catalog` prints, and `pricing-refresh`
-  resolves `aliases`. See [CLI reference](https://github.com/feronovak/llm-preflight/blob/main/docs/reference/cli.md).
-- `catalog init` refuses a symlinked `.gitignore`; on Windows a run stops with a
-  one-line error saying file locking needs Linux or macOS (use WSL).
-- The Action waits up to about 10 minutes for PyPI to serve the pinned
-  `package-version`. See [GitHub Action](https://github.com/feronovak/llm-preflight/blob/main/docs/automation/github-action.md).
-- `benchmark.auto.example.json` no longer selects retired or shutting-down models.
+- New bundled `gemini` price and retirement row: `gemini-helium` (tier 1). A config
+  naming it is now priced and gets the Gemini 4 request checks, and its measured
+  run (8/8 valid) is in the observed results below. The new retirement row moves
+  the retirement snapshot date, so approval receipts, standing approvals and
+  pending `retirement-pr` approval comments recorded before this release no
+  longer match; record them again. See
+  [current snapshots](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/current-snapshots.md) and
+  [retirements](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/retirements.md).
+- `mistral-5-flash` and `mistral-5-nano` are now measured on the same eight
+  cases as the other models (8/8 valid for both); the observed results now cover
+  36 models and 288 checks. See the
+  [comparison guide](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/observed-model-comparison.md).
+- The 16 price rows and 16 retirement rows last reviewed on 2026-12-02 were read
+  again and re-dated with no change to a price or retirement date. A plan that
+  names one of them hashes differently, so approval receipts and standing
+  approvals for it verify as `mismatch`; record them again. They stay fresh
+  through 2027-01-18. See [current snapshots](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/current-snapshots.md).
+- `retirement-pr` no longer edits a file inside a git submodule: the reference is
+  listed as not changed (`reason: submodule`) and the pull request still opens for
+  the other references. See
+  [retirement fix PR](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/retirement-fix-pr.md).
 
-See the [CHANGELOG](https://github.com/feronovak/llm-preflight/blob/main/CHANGELOG.md) for the full 2.31.1 entries, including each
+See the [CHANGELOG](https://github.com/feronovak/llm-preflight/blob/main/CHANGELOG.md) for the full 2.31.3 entries, including each
 `Breaking:` change with the old and new behaviour.
 
 Everything else is on the [releases page](https://github.com/feronovak/llm-preflight/releases).
 
 ## Observed results on a support-routing contract
 
-We ran **33 native model routes** through eight synthetic support-routing and
-strict JSON cases each. **257 of 264 checks passed**: two outputs failed their
-contract and five Kimi calls returned HTTP 429. **30 models passed all eight
-checks.** These are observations for this workload as of 2026-12-12, not a
+We ran **36 native model routes** through eight synthetic support-routing and
+strict JSON cases each. **281 of 288 checks passed**: two outputs failed their
+contract and five Kimi calls returned HTTP 429. **33 models passed all eight
+checks.** These are observations for this workload as of 2026-12-19, not a
 ranking of general intelligence or production approval.
 
 <a href="https://github.com/feronovak/llm-preflight/blob/main/docs/guides/observed-model-comparison.md">
 <picture>
 <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/feronovak/llm-preflight/main/docs/images/measured-models-2026-11-11-light.svg">
-<img src="https://raw.githubusercontent.com/feronovak/llm-preflight/main/docs/images/measured-models-2026-11-11.svg" alt="33 models attempted on 8 checks: 30 passed 8/8, 2 passed 7/8, Kimi 3 responses and 5 rate limits" width="830">
+<img src="https://raw.githubusercontent.com/feronovak/llm-preflight/main/docs/images/measured-models-2026-11-11.svg" alt="36 models attempted on 8 checks: 33 passed 8/8, 2 passed 7/8, Kimi 3 responses and 5 rate limits" width="830">
 </picture>
 </a>
 
 Each request used a 1,024-token output allowance and one attempt, with no
 retries. Passed counts valid outputs out of API responses; API errors are
 separate, so Kimi's 3/3 with 5 errors is an incomplete evaluation. Latency
-averages API responses only. The known token-cost subtotal is **$0.14927169**
-across 259 calls with usage; the total is unknown because the five error
+averages API responses only. The known token-cost subtotal is **$0.15357969**
+across 283 calls with usage; the total is unknown because the five error
 responses supplied no usage. Routes and settings differ, so read the
 [comparison guide](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/observed-model-comparison.md)
-before comparing rows. It has the method and the failure analysis.
+before comparing rows. It has the method and the failure analysis. Costs are
+estimated at each model's price on its measurement day; Gemini 4 Argon and
+Carbon were measured at 2.00 input and 10.00 output per million tokens, and the
+bundled rate has been 4.00 and 20.00 since 2026-12-01, so the same tokens now
+estimate $0.005456 for each.
 
 <details>
-<summary>The same 33 rows as a table</summary>
+<summary>The same 36 rows as a table</summary>
 
-| Model | Route | Group | Contract passed | API errors | Latency | Est. cost | Measured | Against 2026-10-29 |
+| Model | Route | Group | Contract passed | API errors | Latency | Run-day cost | Measured | Against 2026-10-29 |
 |---|---|---|---|---|---|---|---|---|
 | GPT-6.3 Astra | OpenAI | Passed 8/8 | 8/8 | 0 | 1.951s | $0.008304 | 2026-12-12 | — |
 | GPT-6.2 Astra | OpenAI | Passed 8/8 | 8/8 | 0 | 3.370s | $0.008224 | 2026-11-18 | — |
@@ -229,6 +213,7 @@ before comparing rows. It has the method and the failure analysis.
 | Claude Opus 5.5 | Anthropic | Passed 8/8 | 8/8 | 0 | 1.497s | $0.005740 | 2026-10-29 | — |
 | Claude Sonnet 5.5 | Anthropic | Passed 8/8 | 8/8 | 0 | 1.421s | $0.002870 | 2026-10-29 | — |
 | Claude Haiku 5.5 | Anthropic | Passed 8/8 | 8/8 | 0 | 1.758s | $0.000150 | 2026-10-29 | — |
+| Gemini Helium | Gemini | Passed 8/8 | 8/8 | 0 | 1.377s | $0.003597 | 2026-12-19 | — |
 | Gemini 4 Argon | Gemini | Passed 8/8 | 8/8 | 0 | 5.186s | $0.002728 | 2026-10-29 | — |
 | Gemini 4 Carbon | Gemini | Passed 8/8 | 8/8 | 0 | 4.687s | $0.002728 | 2026-11-11 | — |
 | Gemini 4 Hydrogen | Gemini | Passed 8/8 | 8/8 | 0 | 2.784s | $0.007221 | 2026-11-13 | — |
@@ -245,6 +230,8 @@ before comparing rows. It has the method and the failure analysis.
 | MiniMax M4 | MiniMax | Passed 8/8 | 8/8 | 0 | 1.061s | $0.001136 | 2026-12-04 | — |
 | MiniMax M3 | MiniMax | Passed 8/8 | 8/8 | 0 | 2.119s | $0.000680 | 2026-11-11 | — |
 | Mistral Large 4 | Mistral | Passed 8/8 | 8/8 | 0 | 7.043s | $0.005918 | 2026-11-11 | — |
+| Mistral 5 Flash | Mistral | Passed 8/8 | 8/8 | 0 | 0.935s | $0.000449 | 2026-12-19 | — |
+| Mistral 5 Nano | Mistral | Passed 8/8 | 8/8 | 0 | 0.596s | $0.000262 | 2026-12-19 | — |
 | GLM 5.4 | Z.ai | Passed 8/8 | 8/8 | 0 | 1.170s | $0.001323 | 2026-12-08 | — |
 | GLM 5.3 | Z.ai | Contract failures | 7/8 · 1 wrong queue | 0 | 1.511s | $0.001327 | 2026-11-18 | Same: invoice-request still fails |
 | GLM 5.3 FlashX | Z.ai | Passed 8/8 | 8/8 | 0 | 1.067s | $0.000372 | 2026-11-18 | Improved: ticket-extraction now passes |

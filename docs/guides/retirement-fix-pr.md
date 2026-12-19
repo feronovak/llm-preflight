@@ -1,6 +1,6 @@
 # Retirement fix pull request
 
-**Last reviewed:** 2026-12-16 · **As of:** v2.31.1 (the Action mode needs 2.27.0)
+**Last reviewed:** 2026-12-19 · **As of:** v2.31.3 (the Action mode needs 2.27.0)
 
 A model ID your repository names can be retired. This workflow opens a draft
 pull request that replaces it with the replacement the provider names, runs
@@ -52,7 +52,8 @@ llm-preflight's own records (anything under `.llm-preflight/`,
 `*.preflight.json` and JSON files with an `approvals` key) and a symbolic
 link to another file (`reason: symlinked_file`; the file it points to is
 edited under its own path when the scan reads it, and otherwise left for you to
-change by hand); the body lists those under "Not changed". A model row with a price or another key the candidate
+change by hand) and a file inside a git submodule (`reason: submodule`; change it in that
+submodule's repository, since the Action cannot stage it); the body lists those under "Not changed". A model row with a price or another key the candidate
 does not copy (`config_row_has_overrides`) in a JSON file other than `--config`
 is left alone too (in any file that holds JSON, whatever its name), because the replacement would keep the old model's prices;
 change that row by hand. The skip itself never makes the verdict `inconclusive`. The source scan does not read Bedrock model IDs, so they are neither

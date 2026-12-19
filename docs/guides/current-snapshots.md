@@ -1,26 +1,26 @@
 # Official pricing snapshots and native routes
 
-**Last reviewed:** 2026-12-16 · **As of:** v2.31.1
+**Last reviewed:** 2026-12-19 · **As of:** v2.31.3
 
 This is not a ranking or a complete list of callable models. The catalogue can
 discover IDs returned by supported metadata endpoints; configured native routes
 are described in [native provider checks](native-providers.md).
 
-Package version: **2.31.1**. The table records this version's reviewed
+Package version: **2.31.3**. The table records this version's reviewed
 public-route rates, not account access or model quality.
-The `gpt-5.6-sol`, `gpt-5.6-terra` rows were reviewed on 2026-12-02 and
-become stale on 2027-01-02. The official pages now list Sol at 5.00 input and
-30.00 output per million tokens; Terra's rates are unchanged. The `glm-5.4` row, the eight `mistral-small` and `ministral` rows and the
-`glm-5.3`, `glm-5.3-flash` and `glm-5.3-flashx` rows were reviewed on 2026-12-02 and become stale on 2027-01-02. The four `deepseek` rows were re-read on 2026-12-15 and become stale on 2027-01-15: prices are unchanged, and `deepseek-flash` is now served by DeepSeek-V4.1-Flash-1214. The four `minimax` rows were re-read against MiniMax's pricing page on 2026-12-15 and become stale on 2027-01-15: the `MiniMax-M3`, `MiniMax-M3.1-Flash` and `MiniMax-M4` prices are unchanged, and `MiniMax-M4-Highspeed` is new. The `gpt-6-cyber` row was reviewed on 2026-12-03 and becomes stale on 2027-01-03: the official model page now lists the long-context cache-write rate. The two `bedrock` rows were reviewed on 2026-12-02 (stale
-2027-01-02) and the six `cohere` rows on 2026-12-03 (stale 2027-01-03). The `kimi-k3.1-pro` and `kimi-k3.1-pro-highspeed` rows were reviewed on 2026-12-05 and become stale on 2027-01-05. Every other price row
+The `gpt-5.6-sol`, `gpt-5.6-terra` rows were re-read on 2026-12-19 and
+become stale on 2027-01-19. The official pages list Sol at 5.00 input and
+30.00 output per million tokens and Terra at 2.00 and 12.00; both are unchanged. The `glm-5.4` row, the eight `mistral-small` and `ministral` rows and the
+`glm-5.3`, `glm-5.3-flash` and `glm-5.3-flashx` rows were re-read on 2026-12-19 and become stale on 2027-01-19; all values are unchanged. The four `deepseek` rows were re-read on 2026-12-15 and become stale on 2027-01-15: prices are unchanged, and `deepseek-flash` is now served by DeepSeek-V4.1-Flash-1214. The four `minimax` rows were re-read against MiniMax's pricing page on 2026-12-15 and become stale on 2027-01-15: the `MiniMax-M3`, `MiniMax-M3.1-Flash` and `MiniMax-M4` prices are unchanged, and `MiniMax-M4-Highspeed` is new. The `gpt-6-cyber` row was reviewed on 2026-12-03 and becomes stale on 2027-01-03: the official model page now lists the long-context cache-write rate. The two `bedrock` rows were re-read on 2026-12-19 (stale
+2027-01-19; unchanged) and the six `cohere` rows on 2026-12-03 (stale 2027-01-03). The `kimi-k3.1-pro` and `kimi-k3.1-pro-highspeed` rows were reviewed on 2026-12-05 and become stale on 2027-01-05. Every other price row
 was reviewed on 2026-12-07 and becomes stale on 2027-01-07. Explicit owner overrides
-retain their own evidence and review dates. The six `meta` Muse rows were re-read against Meta's pricing page on 2026-12-15 with every value unchanged, and become stale on 2027-01-15. The `claude-mythos-5`, `claude-mythos-5-1`, `claude-sonnet-5-5`, `claude-haiku-5-5` and `claude-haiku-4-5-20251001` rows were re-read against their official overview pages on 2026-12-12 and become stale on 2027-01-12. The `gpt-6.3-astra` row was reviewed on 2026-12-12 and becomes stale on 2027-01-12. The five `qwen` rows were re-read on 2026-12-15 and become stale on 2027-01-15. The four `mistral-5` rows (Flash and Nano, each with its `mistral-5-0` alias) were read from Mistral's pricing page on 2026-12-18 and become stale on 2027-01-18; both models are in Public Preview.
+retain their own evidence and review dates. The six `meta` Muse rows were re-read against Meta's pricing page on 2026-12-15 with every value unchanged, and become stale on 2027-01-15. The `claude-mythos-5`, `claude-mythos-5-1`, `claude-sonnet-5-5`, `claude-haiku-5-5` and `claude-haiku-4-5-20251001` rows were re-read against their official overview pages on 2026-12-12 and become stale on 2027-01-12. The `gpt-6.3-astra` row was reviewed on 2026-12-12 and becomes stale on 2027-01-12. The five `qwen` rows were re-read on 2026-12-15 and become stale on 2027-01-15. The four `mistral-5` rows (Flash and Nano, each with its `mistral-5-0` alias) were read from Mistral's pricing page on 2026-12-18 and become stale on 2027-01-18; both models are in Public Preview and were measured live on 2026-12-19. The `gemini-helium` row was read from Google's pricing page on 2026-12-19 and becomes stale on 2027-01-19.
 
-The [latest comparison](observed-model-comparison.md) measured 33 models with
+The [latest comparison](observed-model-comparison.md) measured 36 models with
 eight cases each: 19 native routes on 2026-10-29, Claude Fable 5.2 and
 Gemini 3.1 Flash-Lite on 2026-11-11, four more models on 2026-11-11 and
-Gemini 4 Hydrogen on 2026-11-13, Gemini 4 Neon on 2026-11-19, Qwen4 Max on 2026-11-17, GPT-6.2 Sol and GPT-6.2 Astra on 2026-11-18, and a 2026-11-18 re-measure of the three GLM 5.3 sizes and Kimi K3.1 Pro that replaces their 2026-10-29 rows in the summary, MiniMax M4 on 2026-12-04, GLM 5.4 on 2026-12-08, and GPT-6.3 Astra on 2026-12-12.
-A 34th route, `claude-mythos-5-2`, was attempted and returned only HTTP 404 for this account (8 calls), so it has no quality, latency or cost result. The first 20 models gave 152 of 160 validated
+Gemini 4 Hydrogen on 2026-11-13, Gemini 4 Neon on 2026-11-19, Qwen4 Max on 2026-11-17, GPT-6.2 Sol and GPT-6.2 Astra on 2026-11-18, and a 2026-11-18 re-measure of the three GLM 5.3 sizes and Kimi K3.1 Pro that replaces their 2026-10-29 rows in the summary, MiniMax M4 on 2026-12-04, GLM 5.4 on 2026-12-08, GPT-6.3 Astra on 2026-12-12, Mistral 5 Flash and Mistral 5 Nano, and Gemini Helium on 2026-12-19.
+A 37th route, `claude-mythos-5-2`, was attempted and returned only HTTP 404 for this account (8 calls), so it has no quality, latency or cost result. The first 20 models gave 152 of 160 validated
 outputs, three contract failures and five Kimi rate-limit errors; after the GLM re-measure one of the three contract failures is gone and the Kimi rate limits remain. Historical **16/16** Gemini evidence
 from October 14 is retained separately. Unmeasured added providers keep fixture-only
 coverage; this pricing table does not establish access or model quality.
@@ -87,8 +87,8 @@ Responses API, so a run needs `adapter: openai_responses`.
 | `openai` | `gpt-6-luna` | 0.10 | 0.50 | 2026-12-07 |
 | `openai` | `gpt-6-cyber` | 20.00 | 100.00 | 2026-12-03 |
 | `openai` | `gpt-5.6-cyber` | 12.50 | 75.00 | 2026-12-07 |
-| `openai` | `gpt-5.6-sol` | 5.00 | 30.00 | 2026-12-02 |
-| `openai` | `gpt-5.6-terra` | 2.00 | 12.00 | 2026-12-02 |
+| `openai` | `gpt-5.6-sol` | 5.00 | 30.00 | 2026-12-19 |
+| `openai` | `gpt-5.6-terra` | 2.00 | 12.00 | 2026-12-19 |
 | `openai` | `gpt-5.6-luna` | 0.20 | 1.20 | 2026-12-07 |
 | `openai` | `gpt-5.5` | 5.00 | 30.00 | 2026-12-07 |
 | `openai` | `gpt-5.4-mini` | 0.75 | 4.50 | 2026-12-07 |
@@ -115,6 +115,7 @@ Responses API, so a run needs `adapter: openai_responses`.
 | `gemini` | `gemini-4-carbon` | 4.00 | 20.00 | 2026-12-07 |
 | `gemini` | `gemini-4-hydrogen` | 1.50 | 7.50 | 2026-12-07 |
 | `gemini` | `gemini-4-neon` | 3.00 | 15.00 | 2026-12-07 |
+| `gemini` | `gemini-helium` | 1.50 | 7.50 | 2026-12-19 |
 | `gemini` | `gemini-3.8-flash` | 0.75 | 3.75 | 2026-12-07 |
 | `gemini` | `gemini-3.6-flash` | 0.75 | 3.75 | 2026-12-07 |
 | `gemini` | `gemini-3.1-pro-preview` | 2.00 | 12.00 | 2026-12-07 |
@@ -134,10 +135,10 @@ Responses API, so a run needs `adapter: openai_responses`.
 | `qwen` | `qwen3.8-max` | 2.00 | 6.00 | 2026-12-15 |
 | `qwen` | `qwen3.8-flash` | 0.15 | 0.47 | 2026-12-15 |
 | `qwen` | `qwen3.7-plus` | 0.40 | 1.60 | 2026-12-15 |
-| `zai` | `glm-5.4` | 1.40 | 4.40 | 2026-12-02 |
-| `zai` | `glm-5.3` | 1.40 | 4.40 | 2026-12-02 |
-| `zai` | `glm-5.3-flash` | 0.15 | 0.50 | 2026-12-02 |
-| `zai` | `glm-5.3-flashx` | 0.37 | 1.25 | 2026-12-02 |
+| `zai` | `glm-5.4` | 1.40 | 4.40 | 2026-12-19 |
+| `zai` | `glm-5.3` | 1.40 | 4.40 | 2026-12-19 |
+| `zai` | `glm-5.3-flash` | 0.15 | 0.50 | 2026-12-19 |
+| `zai` | `glm-5.3-flashx` | 0.37 | 1.25 | 2026-12-19 |
 | `anthropic` | `claude-mythos-5-1` | 10.00 | 50.00 | 2026-12-12 |
 | `moonshot` | `kimi-k3.1-pro` | 2.00 | 10.00 | 2026-12-05 |
 | `moonshot` | `kimi-k3.1-pro-highspeed` | 4.00 | 20.00 | 2026-12-05 |
@@ -147,20 +148,20 @@ Responses API, so a run needs `adapter: openai_responses`.
 | `minimax` | `MiniMax-M4-Highspeed` | 1.60 | 6.20 | 2026-12-15 |
 | `mistral` | `mistral-large-4` | 0.70 | 2.10 | 2026-12-07 |
 | `mistral` | `mistral-large-4-0` | 0.70 | 2.10 | 2026-12-07 |
-| `mistral` | `mistral-small-4-0-26-03` | 0.15 | 0.60 | 2026-12-02 |
-| `mistral` | `mistral-small-2603` | 0.15 | 0.60 | 2026-12-02 |
-| `mistral` | `ministral-3-14b-25-12` | 0.20 | 0.20 | 2026-12-02 |
-| `mistral` | `ministral-14b-2512` | 0.20 | 0.20 | 2026-12-02 |
-| `mistral` | `ministral-3-8b-25-12` | 0.15 | 0.15 | 2026-12-02 |
-| `mistral` | `ministral-8b-2512` | 0.15 | 0.15 | 2026-12-02 |
-| `mistral` | `ministral-3-3b-25-12` | 0.10 | 0.10 | 2026-12-02 |
-| `mistral` | `ministral-3b-2512` | 0.10 | 0.10 | 2026-12-02 |
+| `mistral` | `mistral-small-4-0-26-03` | 0.15 | 0.60 | 2026-12-19 |
+| `mistral` | `mistral-small-2603` | 0.15 | 0.60 | 2026-12-19 |
+| `mistral` | `ministral-3-14b-25-12` | 0.20 | 0.20 | 2026-12-19 |
+| `mistral` | `ministral-14b-2512` | 0.20 | 0.20 | 2026-12-19 |
+| `mistral` | `ministral-3-8b-25-12` | 0.15 | 0.15 | 2026-12-19 |
+| `mistral` | `ministral-8b-2512` | 0.15 | 0.15 | 2026-12-19 |
+| `mistral` | `ministral-3-3b-25-12` | 0.10 | 0.10 | 2026-12-19 |
+| `mistral` | `ministral-3b-2512` | 0.10 | 0.10 | 2026-12-19 |
 | `mistral` | `mistral-5-flash` | 0.21 | 0.60 | 2026-12-18 |
 | `mistral` | `mistral-5-0-flash` | 0.21 | 0.60 | 2026-12-18 |
 | `mistral` | `mistral-5-nano` | 0.105 | 0.30 | 2026-12-18 |
 | `mistral` | `mistral-5-0-nano` | 0.105 | 0.30 | 2026-12-18 |
-| `bedrock` | `global.amazon.ergo-1.0` | 1.00 | 3.00 | 2026-12-02 |
-| `bedrock` | `us.amazon.ergo-1.0` | 1.10 | 3.30 | 2026-12-02 |
+| `bedrock` | `global.amazon.ergo-1.0` | 1.00 | 3.00 | 2026-12-19 |
+| `bedrock` | `us.amazon.ergo-1.0` | 1.10 | 3.30 | 2026-12-19 |
 | `anthropic` | `claude-mythos-5` | 10.00 | 50.00 | 2026-12-12 |
 | `qwen` | `qwen4-35b-a3b` | 0.06 | 0.36 | 2026-12-15 |
 | `cohere` | `command-r-plus-08-2024` | 2.50 | 10.00 | 2026-12-03 |
@@ -293,7 +294,7 @@ times the Standard input rate (Gemini 3 and earlier are unchanged), per the
 | Model | From | Cache write |
 |---|---|---:|
 | `gemini-4-argon`, `gemini-4-carbon` | 2027-01-12 | 5.00 |
-| `gemini-4-hydrogen` | 2027-01-12 | 1.875 |
+| `gemini-4-hydrogen`, `gemini-helium` | 2027-01-12 | 1.875 |
 | `gemini-4-neon` | 2027-01-12 | 3.75 |
 
 Google's responses report no count of written tokens, so from that date the
@@ -301,7 +302,7 @@ cost of a Gemini 4 request with uncached input and no reported write count is
 unknown: the run is `inconclusive` and lists the model under `unpriced_models`.
 Plans and cost caps price input at the write rate. To keep the run priced, set
 `input_cost_per_million` at the write rate (5.00 for `gemini-4-argon` and
-`gemini-4-carbon`, 1.875 for `gemini-4-hydrogen`, 3.75 for `gemini-4-neon`)
+`gemini-4-carbon`, 1.875 for `gemini-4-hydrogen` and `gemini-helium`, 3.75 for `gemini-4-neon`)
 together with `output_cost_per_million` on the model yourself. A model with your
 own prices stays priced only without a `cache_write_input_cost_per_million` on the model or in a
 `pricing_tiers` entry: a write rate you set does not make the unreported write count known, so the cost

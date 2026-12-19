@@ -1,6 +1,6 @@
 # Tests, pricing, and safety
 
-**Last reviewed:** 2026-12-16 · **As of:** v2.31.1
+**Last reviewed:** 2026-12-19 · **As of:** v2.31.3
 
 ## Built-in tests and validation
 
@@ -95,7 +95,7 @@ From 2027-01-12 bundled Gemini 4 rows carry a cache-write rate of 1.25 times
 input. Gemini does not report written tokens, so a request with uncached input
 and no write count has an unknown cost from that date; set
 `input_cost_per_million` at the write rate (5.00 argon and carbon, 1.875
-hydrogen, 3.75 neon) and `output_cost_per_million` to keep the run priced. Your
+hydrogen and helium, 3.75 neon) and `output_cost_per_million` to keep the run priced. Your
 own prices keep the run priced only without a
 `cache_write_input_cost_per_million` on the model or in a `pricing_tiers`
 entry: a write rate you set does not make the

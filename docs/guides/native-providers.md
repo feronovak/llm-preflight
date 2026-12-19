@@ -1,6 +1,6 @@
 # Check current native models
 
-**Last reviewed:** 2026-12-16 · **As of:** v2.31.1
+**Last reviewed:** 2026-12-19 · **As of:** v2.31.3
 
 Version 2.23.0 adds native Kimi, MiniMax, Mistral and
 Cohere text routes, GPT-6.1 Terra pricing, GLM Flash siblings and restricted
@@ -12,7 +12,7 @@ The [October 29 comparison](observed-model-comparison.md) now supplies live
 observations for 19 native routes, including Terra, Kimi K3.1 Pro and GLM Flash/FlashX.
 It does not establish native MiniMax, Mistral or Cohere access; their keys were
 unavailable. [Later runs](observed-model-comparison.md) measured `MiniMax-M3`,
-`mistral-large-4` and `MiniMax-M4`. Restricted Mythos and Kimi Highspeed were not accessible in the
+`mistral-large-4`, `MiniMax-M4`, and on 2026-12-19 `mistral-5-flash` and `mistral-5-nano`. Restricted Mythos and Kimi Highspeed were not accessible in the
 preceding smoke, so neither appears as a successful measurement.
 
 Use a local contract to define the response your application needs, then
@@ -33,6 +33,8 @@ parser or grant approval for a live request.
 | `minimax` | `MiniMax-M3.1-Flash` | `MINIMAX_API_KEY` | [MiniMax Flash](../../examples/minimax-m3.1-flash.json) |
 | `minimax` | `MiniMax-M3` | `MINIMAX_API_KEY` | [MiniMax M3](../../examples/minimax-m3.json) |
 | `mistral` | `mistral-large-4` | `MISTRAL_API_KEY` | [Mistral Large 4](../../examples/mistral-large-4.json) |
+| `mistral` | `mistral-5-flash` | `MISTRAL_API_KEY` | [Mistral 5 Flash](../../examples/mistral-5-flash.json) |
+| `mistral` | `mistral-5-nano` | `MISTRAL_API_KEY` | [Mistral 5 Nano](../../examples/mistral-5-nano.json) |
 | `meta` | `muse-spark-1.3` | `MODEL_API_KEY` | none yet; set `provider: "meta"` and the model ID |
 | `cohere` | `command-a-plus-05-2026` | `COHERE_API_KEY` | [Cohere Command A+](../../examples/cohere-command-a-plus.json) |
 | `anthropic` | `claude-mythos-5-1` | `ANTHROPIC_API_KEY` | [Restricted Mythos](../../examples/mythos-5.1-restricted.json) |
@@ -252,6 +254,11 @@ the three commands above do not need a key or contact the provider.
   thinking; M3 also accepts disabled thinking. Priority billing is outside the
   standard snapshot path. M3's input/cache/output rates double above 512,000
   input tokens.
+- Mistral 5 Flash and Mistral 5 Nano are Public Preview models. Live smokes and
+  eight-case runs on 2026-12-19 passed 8/8 for both on the native route with no
+  `temperature`, `top_p` or `reasoning_effort` set, so neither needs a setting
+  beyond the output allowance. The `mistral-5-0-flash` and `mistral-5-0-nano`
+  aliases were not called.
 - Mistral Large 4 is a public-preview model. Both `mistral-large-4` and
   `mistral-large-4-0` have reviewed prices. The adapter checks complete text
   streams, extracts final text from typed reasoning/text blocks, and accepts
@@ -319,7 +326,7 @@ configured native models; no metadata discovery endpoint is integrated.
 | Source audit and change plans | New literal model families and explicit provider prefixes; an explicit OpenRouter route does not inherit native prices. Literal scanning does not resolve an application's dynamic endpoint or execute its parser. |
 | MCP | Existing contract, pricing and plan tools reuse native validation. Read-only tools accept configured models and refuse provider discovery. Live calls retain explicit confirmation requirements. |
 | Saved results and reports | Existing normalized usage, observed model identity, cost coverage and decision fields; no new live result is implied by fixtures. |
-| GitHub Action | Runs the installed package. Set `package-version: "2.31.1"` to use these providers; `meta` needs 2.29.0 or later. |
+| GitHub Action | Runs the installed package. Set `package-version: "2.31.2"` to use these providers; `meta` needs 2.29.0 or later. |
 | Agent plugin | Existing guidance requires reporting the contract, price/plan decision, warnings and unknown evidence before any live work. |
 
 DeepSeek's `deepseek-flash` currently resolves to V4.1-Flash-1214. The legacy

@@ -35,7 +35,7 @@ def test_release_freshness_passes_on_the_snapshot_review_day(
 
 def test_release_freshness_names_each_stale_example_and_its_reason(capsys):
     script = _script()
-    assert script.main(["--today", "2027-01-16"]) == 1
+    assert script.main(["--today", "2027-01-19"]) == 1
 
     output = capsys.readouterr().out
     failed = [
@@ -48,10 +48,10 @@ def test_release_freshness_names_each_stale_example_and_its_reason(capsys):
         for example in script.EXAMPLES
         if example not in script.EXPECTED_UNPRICED
     ]
-    assert "mistral/mistral-large-4: official pricing snapshot is stale by 40 days" in (
+    assert "mistral/mistral-large-4: official pricing snapshot is stale by 43 days" in (
         output
     )
-    assert "Release freshness on 2027-01-16: fail" in output
+    assert "Release freshness on 2027-01-19: fail" in output
 
 
 def test_release_freshness_names_the_stale_override_example(capsys):
@@ -80,22 +80,35 @@ def test_release_freshness_accepts_only_expected_unpriced_examples(capsys, monke
     assert "expected to be unpriced but has a bundled price" in output
 
 
-def test_official_snapshots_stay_fresh_through_january_1(capsys):
+def test_official_snapshots_stay_fresh_through_january_4(capsys):
     script = _script()
-    assert script.main(["--today", "2027-01-01"]) == 0
+    assert script.main(["--today", "2027-01-04"]) == 0
     capsys.readouterr()
 
-    assert script.main(["--today", "2027-01-02"]) == 1
+    assert script.main(["--today", "2027-01-05"]) == 1
     output = capsys.readouterr().out
     assert "official pricing snapshot is stale by 31 days" in output
     assert "official pricing snapshot is stale by 32 days" not in output
-    assert "ok pricing-check examples/kimi-k3.1-pro.json" in output
+    assert "ok pricing-check examples/glm-5.3-flash.json" in output
+
+
+def test_restamped_official_snapshots_stay_fresh_through_january_18(capsys):
+    script = _script()
+    script.main(["--today", "2027-01-18"])
+    output = capsys.readouterr().out
+    assert "ok pricing-check examples/glm-5.3-flash.json" in output
+    assert "ok pricing-check examples/bedrock-amazon-ergo-1.0.json" in output
+
+    script.main(["--today", "2027-01-19"])
+    output = capsys.readouterr().out
+    assert "FAIL pricing-check examples/glm-5.3-flash.json" in output
+    assert "zai/glm-5.3-flash: official pricing snapshot is stale by 31 days" in output
 
 
 def test_release_freshness_checks_the_bedrock_ergo_example(capsys):
     script = _script()
 
-    assert script.main(["--today", "2027-01-02"]) == 1
+    assert script.main(["--today", "2027-01-19"]) == 1
     assert (
         "FAIL pricing-check examples/bedrock-amazon-ergo-1.0.json"
         in capsys.readouterr().out

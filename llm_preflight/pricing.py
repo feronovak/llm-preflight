@@ -30,8 +30,8 @@ from .retirements import GEMINI_MODEL_REDIRECTS
 # discounts.
 PUBLIC_PRICING: dict[tuple[str, str], tuple[float, float, str]] = {
     ("openai", "gpt-5.6-luna"): (0.2, 1.2, "2026-12-07"),
-    ("openai", "gpt-5.6-terra"): (2.0, 12.0, "2026-12-02"),
-    ("openai", "gpt-5.6-sol"): (5.0, 30.0, "2026-12-02"),
+    ("openai", "gpt-5.6-terra"): (2.0, 12.0, "2026-12-19"),
+    ("openai", "gpt-5.6-sol"): (5.0, 30.0, "2026-12-19"),
     ("openai", "gpt-5.5"): (5.0, 30.0, "2026-12-07"),
     ("openai", "gpt-5.4-mini"): (0.75, 4.5, "2026-12-07"),
     ("openai", "gpt-5.4-nano"): (0.2, 1.25, "2026-12-07"),
@@ -56,6 +56,7 @@ PUBLIC_PRICING: dict[tuple[str, str], tuple[float, float, str]] = {
     ("gemini", "gemini-4-carbon"): (4.0, 20.0, "2026-12-07"),
     ("gemini", "gemini-4-hydrogen"): (1.5, 7.5, "2026-12-07"),
     ("gemini", "gemini-4-neon"): (3.0, 15.0, "2026-12-07"),
+    ("gemini", "gemini-helium"): (1.5, 7.5, "2026-12-19"),
     ("anthropic", "claude-sonnet-5"): (2.0, 10.0, "2026-12-07"),
     ("anthropic", "claude-sonnet-5-5"): (2.0, 10.0, "2026-12-12"),
     ("anthropic", "claude-haiku-5-5"): (0.1, 0.5, "2026-12-12"),
@@ -86,8 +87,8 @@ PUBLIC_PRICING: dict[tuple[str, str], tuple[float, float, str]] = {
     ("qwen", "qwen3.8-max"): (2.0, 6.0, "2026-12-15"),
     ("qwen", "qwen3.8-flash"): (0.15, 0.47, "2026-12-15"),
     ("qwen", "qwen3.7-plus"): (0.4, 1.6, "2026-12-15"),
-    ("zai", "glm-5.4"): (1.4, 4.4, "2026-12-02"),
-    ("zai", "glm-5.3"): (1.4, 4.4, "2026-12-02"),
+    ("zai", "glm-5.4"): (1.4, 4.4, "2026-12-19"),
+    ("zai", "glm-5.3"): (1.4, 4.4, "2026-12-19"),
     ("cohere", "command-r-plus-08-2024"): (2.5, 10.0, "2026-12-03"),
     ("cohere", "command-r-03-2024"): (0.5, 1.5, "2026-12-03"),
     ("cohere", "command-r"): (0.5, 1.5, "2026-12-03"),
@@ -97,8 +98,8 @@ PUBLIC_PRICING: dict[tuple[str, str], tuple[float, float, str]] = {
     ("typesafe", "jev-latest"): (0.042, 0.0, "2026-12-07"),
     ("typesafe", "jev-1.13.0"): (0.042, 0.0, "2026-12-07"),
     ("typesafe", "jev-1.14.0"): (0.042, 0.0, "2026-12-07"),
-    ("zai", "glm-5.3-flash"): (0.15, 0.5, "2026-12-02"),
-    ("zai", "glm-5.3-flashx"): (0.37, 1.25, "2026-12-02"),
+    ("zai", "glm-5.3-flash"): (0.15, 0.5, "2026-12-19"),
+    ("zai", "glm-5.3-flashx"): (0.37, 1.25, "2026-12-19"),
     ("anthropic", "claude-mythos-5-1"): (10, 50, "2026-12-12"),
     ("moonshot", "kimi-k3.1-pro"): (2, 10, "2026-12-05"),
     ("moonshot", "kimi-k3.1-pro-highspeed"): (4, 20, "2026-12-05"),
@@ -108,14 +109,14 @@ PUBLIC_PRICING: dict[tuple[str, str], tuple[float, float, str]] = {
     ("minimax", "MiniMax-M4-Highspeed"): (1.6, 6.2, "2026-12-15"),
     ("mistral", "mistral-large-4"): (0.7, 2.1, "2026-12-07"),
     ("mistral", "mistral-large-4-0"): (0.7, 2.1, "2026-12-07"),
-    ("mistral", "mistral-small-4-0-26-03"): (0.15, 0.6, "2026-12-02"),
-    ("mistral", "mistral-small-2603"): (0.15, 0.6, "2026-12-02"),
-    ("mistral", "ministral-3-14b-25-12"): (0.2, 0.2, "2026-12-02"),
-    ("mistral", "ministral-14b-2512"): (0.2, 0.2, "2026-12-02"),
-    ("mistral", "ministral-3-8b-25-12"): (0.15, 0.15, "2026-12-02"),
-    ("mistral", "ministral-8b-2512"): (0.15, 0.15, "2026-12-02"),
-    ("mistral", "ministral-3-3b-25-12"): (0.1, 0.1, "2026-12-02"),
-    ("mistral", "ministral-3b-2512"): (0.1, 0.1, "2026-12-02"),
+    ("mistral", "mistral-small-4-0-26-03"): (0.15, 0.6, "2026-12-19"),
+    ("mistral", "mistral-small-2603"): (0.15, 0.6, "2026-12-19"),
+    ("mistral", "ministral-3-14b-25-12"): (0.2, 0.2, "2026-12-19"),
+    ("mistral", "ministral-14b-2512"): (0.2, 0.2, "2026-12-19"),
+    ("mistral", "ministral-3-8b-25-12"): (0.15, 0.15, "2026-12-19"),
+    ("mistral", "ministral-8b-2512"): (0.15, 0.15, "2026-12-19"),
+    ("mistral", "ministral-3-3b-25-12"): (0.1, 0.1, "2026-12-19"),
+    ("mistral", "ministral-3b-2512"): (0.1, 0.1, "2026-12-19"),
     ("mistral", "mistral-5-flash"): (0.21, 0.6, "2026-12-18"),
     ("mistral", "mistral-5-0-flash"): (0.21, 0.6, "2026-12-18"),
     ("mistral", "mistral-5-nano"): (0.105, 0.3, "2026-12-18"),
@@ -126,8 +127,8 @@ PUBLIC_PRICING: dict[tuple[str, str], tuple[float, float, str]] = {
     ("meta", "muse-spark-1.1"): (1.25, 4.25, "2026-12-15"),
     ("meta", "muse-ember-1.0"): (0.1, 0.5, "2026-12-15"),
     ("meta", "muse-ember-1.1"): (0.07, 0.35, "2026-12-15"),
-    ("bedrock", "global.amazon.ergo-1.0"): (1.0, 3.0, "2026-12-02"),
-    ("bedrock", "us.amazon.ergo-1.0"): (1.1, 3.3, "2026-12-02"),
+    ("bedrock", "global.amazon.ergo-1.0"): (1.0, 3.0, "2026-12-19"),
+    ("bedrock", "us.amazon.ergo-1.0"): (1.1, 3.3, "2026-12-19"),
     ("anthropic", "claude-mythos-5"): (10.0, 50.0, "2026-12-12"),
     ("qwen", "qwen4-35b-a3b"): (0.06, 0.36, "2026-12-15"),
 }
@@ -307,7 +308,18 @@ PUBLIC_PRICING_CHANGES = {
         date(2027, 1, 12),
         {"cache_write_input_cost_per_million": 3.75},
     ),
+    ("gemini", "gemini-helium"): (
+        date(2027, 1, 12),
+        {"cache_write_input_cost_per_million": 1.875},
+    ),
 }
+# Gemini 4 models without the `gemini-4-` prefix whose cache writes are
+# surcharged but never reported (the prefix covers the rest).
+GEMINI_4_CACHE_WRITE_MODELS = frozenset(
+    model
+    for (provider, model), (_, fields) in PUBLIC_PRICING_CHANGES.items()
+    if provider == "gemini" and "cache_write_input_cost_per_million" in fields
+)
 
 PUBLIC_PRICING_DETAILS: dict[tuple[str, str], dict[str, Any]] = {
     # Bedrock cache write is the 30-minute rate of the model card.
@@ -666,6 +678,9 @@ PUBLIC_PRICING_DETAILS: dict[tuple[str, str], dict[str, Any]] = {
     ("gemini", "gemini-4-neon"): {
         "cached_input_cost_per_million": 0.15,
     },
+    ("gemini", "gemini-helium"): {
+        "cached_input_cost_per_million": 0.075,
+    },
     ("deepseek", "deepseek-flash"): {
         "cached_input_cost_per_million": 0.006,
     },
@@ -927,7 +942,10 @@ def unreported_cache_writes(sample: dict[str, Any], model: dict[str, Any]) -> bo
     """True when Gemini writes are surcharged but the response never reports them."""
     return (
         model.get("provider") == "gemini"
-        and str(model.get("model", "")).startswith("gemini-4-")
+        and (
+            str(model.get("model", "")).startswith("gemini-4-")
+            or model.get("model") in GEMINI_4_CACHE_WRITE_MODELS
+        )
         and sets_write_rate(model)
         and datetime.now(timezone.utc).date() >= GEMINI_4_WRITES_BILLED_FROM
         and "cache_write_input_tokens" not in sample

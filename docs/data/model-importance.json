@@ -445,6 +445,12 @@
       "reason": "Gemini 4 generation, listed on the official models page 2026-11-19"
     },
     {
+      "provider": "gemini",
+      "model": "gemini-helium",
+      "tier": 1,
+      "reason": "Gemini 4 generation, listed on the official models page 2026-12-19"
+    },
+    {
       "provider": "meta",
       "model": "muse-ember-1.0",
       "tier": 2,
@@ -844,7 +850,7 @@
       "provider": "mistral",
       "model": "mistral-5-flash",
       "tier": 3,
-      "reason": "Public Preview, price row only"
+      "reason": "Public Preview; measured on the eight cases on 2026-12-19 (8/8)"
     },
     {
       "provider": "mistral",
@@ -856,7 +862,7 @@
       "provider": "mistral",
       "model": "mistral-5-nano",
       "tier": 3,
-      "reason": "Public Preview, price row only"
+      "reason": "Public Preview; measured on the eight cases on 2026-12-19 (8/8)"
     },
     {
       "provider": "mistral",

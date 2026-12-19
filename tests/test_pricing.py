@@ -659,7 +659,7 @@ def test_glm_5_3_uses_official_native_rates_and_cache_discount():
     assert model["input_cost_per_million"] == 1.4
     assert model["output_cost_per_million"] == 4.4
     assert model["cached_input_cost_per_million"] == 0.26
-    assert model["pricing_metadata"]["as_of"] == "2026-12-02"
+    assert model["pricing_metadata"]["as_of"] == "2026-12-19"
     assert model["pricing_metadata"]["source_url"] == (
         "https://docs.z.ai/guides/overview/pricing"
     )
@@ -674,7 +674,7 @@ def test_glm_5_4_snapshot_prices_with_cached_input():
     assert model["input_cost_per_million"] == 1.4
     assert model["output_cost_per_million"] == 4.4
     assert model["cached_input_cost_per_million"] == 0.26
-    assert model["pricing_metadata"]["as_of"] == "2026-12-02"
+    assert model["pricing_metadata"]["as_of"] == "2026-12-19"
     assert model["pricing_metadata"]["source_url"] == (
         "https://docs.z.ai/guides/overview/pricing"
     )
@@ -883,8 +883,8 @@ def test_public_pricing_snapshot_is_reviewed_for_this_release():
     from llm_preflight.pricing import PUBLIC_PRICING, PUBLIC_PRICING_SOURCES
 
     assert PUBLIC_PRICING == {
-        ("zai", "glm-5.3-flash"): (0.15, 0.5, "2026-12-02"),
-        ("zai", "glm-5.3-flashx"): (0.37, 1.25, "2026-12-02"),
+        ("zai", "glm-5.3-flash"): (0.15, 0.5, "2026-12-19"),
+        ("zai", "glm-5.3-flashx"): (0.37, 1.25, "2026-12-19"),
         ("anthropic", "claude-mythos-5"): (10.0, 50.0, "2026-12-12"),
         ("qwen", "qwen4-35b-a3b"): (0.06, 0.36, "2026-12-15"),
         ("anthropic", "claude-mythos-5-1"): (10, 50, "2026-12-12"),
@@ -896,20 +896,20 @@ def test_public_pricing_snapshot_is_reviewed_for_this_release():
         ("minimax", "MiniMax-M4-Highspeed"): (1.6, 6.2, "2026-12-15"),
         ("mistral", "mistral-large-4"): (0.7, 2.1, "2026-12-07"),
         ("mistral", "mistral-large-4-0"): (0.7, 2.1, "2026-12-07"),
-        ("mistral", "mistral-small-4-0-26-03"): (0.15, 0.6, "2026-12-02"),
-        ("mistral", "mistral-small-2603"): (0.15, 0.6, "2026-12-02"),
-        ("mistral", "ministral-3-14b-25-12"): (0.2, 0.2, "2026-12-02"),
-        ("mistral", "ministral-14b-2512"): (0.2, 0.2, "2026-12-02"),
-        ("mistral", "ministral-3-8b-25-12"): (0.15, 0.15, "2026-12-02"),
-        ("mistral", "ministral-8b-2512"): (0.15, 0.15, "2026-12-02"),
-        ("mistral", "ministral-3-3b-25-12"): (0.1, 0.1, "2026-12-02"),
-        ("mistral", "ministral-3b-2512"): (0.1, 0.1, "2026-12-02"),
+        ("mistral", "mistral-small-4-0-26-03"): (0.15, 0.6, "2026-12-19"),
+        ("mistral", "mistral-small-2603"): (0.15, 0.6, "2026-12-19"),
+        ("mistral", "ministral-3-14b-25-12"): (0.2, 0.2, "2026-12-19"),
+        ("mistral", "ministral-14b-2512"): (0.2, 0.2, "2026-12-19"),
+        ("mistral", "ministral-3-8b-25-12"): (0.15, 0.15, "2026-12-19"),
+        ("mistral", "ministral-8b-2512"): (0.15, 0.15, "2026-12-19"),
+        ("mistral", "ministral-3-3b-25-12"): (0.1, 0.1, "2026-12-19"),
+        ("mistral", "ministral-3b-2512"): (0.1, 0.1, "2026-12-19"),
         ("mistral", "mistral-5-flash"): (0.21, 0.6, "2026-12-18"),
         ("mistral", "mistral-5-0-flash"): (0.21, 0.6, "2026-12-18"),
         ("mistral", "mistral-5-nano"): (0.105, 0.3, "2026-12-18"),
         ("mistral", "mistral-5-0-nano"): (0.105, 0.3, "2026-12-18"),
-        ("bedrock", "global.amazon.ergo-1.0"): (1.0, 3.0, "2026-12-02"),
-        ("bedrock", "us.amazon.ergo-1.0"): (1.1, 3.3, "2026-12-02"),
+        ("bedrock", "global.amazon.ergo-1.0"): (1.0, 3.0, "2026-12-19"),
+        ("bedrock", "us.amazon.ergo-1.0"): (1.1, 3.3, "2026-12-19"),
         ("cohere", "command-r-plus-08-2024"): (2.5, 10.0, "2026-12-03"),
         ("cohere", "command-r-03-2024"): (0.5, 1.5, "2026-12-03"),
         ("cohere", "command-r"): (0.5, 1.5, "2026-12-03"),
@@ -923,8 +923,8 @@ def test_public_pricing_snapshot_is_reviewed_for_this_release():
         ("meta", "muse-ember-1.0"): (0.1, 0.5, "2026-12-15"),
         ("meta", "muse-ember-1.1"): (0.07, 0.35, "2026-12-15"),
         ("openai", "gpt-5.6-luna"): (0.2, 1.2, "2026-12-07"),
-        ("openai", "gpt-5.6-terra"): (2.0, 12.0, "2026-12-02"),
-        ("openai", "gpt-5.6-sol"): (5.0, 30.0, "2026-12-02"),
+        ("openai", "gpt-5.6-terra"): (2.0, 12.0, "2026-12-19"),
+        ("openai", "gpt-5.6-sol"): (5.0, 30.0, "2026-12-19"),
         ("openai", "gpt-5.5"): (5.0, 30.0, "2026-12-07"),
         ("openai", "gpt-5.4-mini"): (0.75, 4.5, "2026-12-07"),
         ("openai", "gpt-5.4-nano"): (0.2, 1.25, "2026-12-07"),
@@ -949,6 +949,7 @@ def test_public_pricing_snapshot_is_reviewed_for_this_release():
         ("gemini", "gemini-4-carbon"): (4.0, 20.0, "2026-12-07"),
         ("gemini", "gemini-4-hydrogen"): (1.5, 7.5, "2026-12-07"),
         ("gemini", "gemini-4-neon"): (3.0, 15.0, "2026-12-07"),
+        ("gemini", "gemini-helium"): (1.5, 7.5, "2026-12-19"),
         ("anthropic", "claude-sonnet-5"): (2.0, 10.0, "2026-12-07"),
         ("anthropic", "claude-sonnet-5-5"): (2.0, 10.0, "2026-12-12"),
         ("anthropic", "claude-haiku-5-5"): (0.1, 0.5, "2026-12-12"),
@@ -979,8 +980,8 @@ def test_public_pricing_snapshot_is_reviewed_for_this_release():
         ("qwen", "qwen3.8-max"): (2.0, 6.0, "2026-12-15"),
         ("qwen", "qwen3.8-flash"): (0.15, 0.47, "2026-12-15"),
         ("qwen", "qwen3.7-plus"): (0.4, 1.6, "2026-12-15"),
-        ("zai", "glm-5.4"): (1.4, 4.4, "2026-12-02"),
-        ("zai", "glm-5.3"): (1.4, 4.4, "2026-12-02"),
+        ("zai", "glm-5.4"): (1.4, 4.4, "2026-12-19"),
+        ("zai", "glm-5.3"): (1.4, 4.4, "2026-12-19"),
         ("typesafe", "jev-latest"): (0.042, 0.0, "2026-12-07"),
         ("typesafe", "jev-1.13.0"): (0.042, 0.0, "2026-12-07"),
         ("typesafe", "jev-1.14.0"): (0.042, 0.0, "2026-12-07"),
@@ -1038,7 +1039,7 @@ def test_gpt_5_6_sol_bundles_post_promotion_rates():
         "cached_input_cost_per_million": 1.0,
         "cache_write_input_cost_per_million": 12.5,
     }
-    assert model["pricing_metadata"]["as_of"] == "2026-12-02"
+    assert model["pricing_metadata"]["as_of"] == "2026-12-19"
     assert model["pricing_metadata"]["source_url"] == (
         "https://developers.openai.com/api/docs/models/gpt-5.6-sol"
     )
@@ -1048,21 +1049,21 @@ def test_gpt_5_6_terra_rates_confirmed_and_redated():
     model = apply_public_pricing({"provider": "openai", "model": "gpt-5.6-terra"})
     assert model["input_cost_per_million"] == 2.0
     assert model["output_cost_per_million"] == 12.0
-    assert model["pricing_metadata"]["as_of"] == "2026-12-02"
+    assert model["pricing_metadata"]["as_of"] == "2026-12-19"
 
 
 def test_gpt_5_6_sol_review_date_goes_stale_after_30_days():
     models = resolve_pricing([{"provider": "openai", "model": "gpt-5.6-sol"}])["models"]
-    assert models[0]["pricing_metadata"]["as_of"] == "2026-12-02"
+    assert models[0]["pricing_metadata"]["as_of"] == "2026-12-19"
 
     last_fresh = pricing_coverage_report(
-        models, today=date(2027, 1, 1), require_current_pricing=True
+        models, today=date(2027, 1, 18), require_current_pricing=True
     )
     assert last_fresh["summary"]["priced"] == 1
     assert last_fresh["enforcement_ok"] is True
 
     expired = pricing_coverage_report(
-        models, today=date(2027, 1, 2), require_current_pricing=True
+        models, today=date(2027, 1, 19), require_current_pricing=True
     )
     assert expired["summary"]["stale"] == 1
     assert expired["models"][0]["status"] == "stale"
@@ -2051,7 +2052,7 @@ def test_mistral_price_rows_carry_their_printed_source(
     assert model["input_cost_per_million"] == input_rate
     assert model["output_cost_per_million"] == output_rate
     assert "cached_input_cost_per_million" not in model
-    assert model["pricing_metadata"]["as_of"] == "2026-12-02"
+    assert model["pricing_metadata"]["as_of"] == "2026-12-19"
     assert model["pricing_metadata"]["source_url"] == (
         f"https://docs.mistral.ai/models/{page}"
     )
@@ -2091,7 +2092,13 @@ def _clock(monkeypatch, day):
     monkeypatch.setattr("llm_preflight.pricing.datetime", Clock)
 
 
-_GEMINI_4 = ["gemini-4-argon", "gemini-4-carbon", "gemini-4-hydrogen", "gemini-4-neon"]
+_GEMINI_4 = [
+    "gemini-4-argon",
+    "gemini-4-carbon",
+    "gemini-4-hydrogen",
+    "gemini-4-neon",
+    "gemini-helium",
+]
 
 
 @pytest.mark.parametrize("name", _GEMINI_4)
@@ -2157,6 +2164,33 @@ def test_gemini_4_unreported_writes_leave_price_unknown_from_2027_01_12(monkeypa
     )
     assert cost == pytest.approx(0.004 + 0.002)
     assert (missing_usage, missing_price) == (False, False)
+
+
+def test_gemini_helium_unreported_writes_leave_price_unknown_from_2027_01_12(
+    monkeypatch,
+):
+    _clock(monkeypatch, date(2027, 1, 12))
+    helium = apply_public_pricing({"provider": "gemini", "model": "gemini-helium"})
+
+    assert helium["cache_write_input_cost_per_million"] == 1.875
+    assert sample_cost_evidence(_UNCACHED, helium) == (None, False, True)
+
+
+def test_gemini_4_unbundled_id_with_own_write_rate_stays_unpriced(monkeypatch):
+    _clock(monkeypatch, date(2027, 1, 12))
+    owner = apply_public_pricing(
+        {
+            "provider": "gemini",
+            "model": "gemini-4-xenon",
+            "input_cost_per_million": 2,
+            "output_cost_per_million": 10,
+            "cache_write_input_cost_per_million": 2.5,
+        }
+    )
+
+    assert sample_cost_evidence(
+        {"input_tokens": 10_000, "output_tokens": 100}, owner
+    ) == (None, False, True)
 
 
 def test_gemini_4_fully_cached_sample_stays_priced(monkeypatch):

@@ -1,3 +1,3 @@
 """Local, cross-provider preflight checks for LLM integration changes."""
 
-__version__ = "2.31.2"
+__version__ = "2.31.3"

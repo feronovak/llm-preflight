@@ -1,6 +1,6 @@
 {
   "name": "llm-preflight",
-  "version": "2.31.2",
+  "version": "2.31.3",
   "description": "Safe local LLM integration preflight guidance.",
   "author": {
     "name": "feronovak"

@@ -1,6 +1,6 @@
 # LLM and coding-agent guide
 
-**Last reviewed:** 2026-12-19 · **As of:** v2.31.2
+**Last reviewed:** 2026-12-19 · **As of:** v2.31.3
 
 Use this tool to collect evidence for a model change. It validates explicit
 output contracts, measures requests from the current host, and estimates cost.

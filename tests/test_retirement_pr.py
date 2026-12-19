@@ -1,5 +1,6 @@
 import json
 import shutil
+import subprocess
 import sys
 from datetime import date
 from pathlib import Path
@@ -1029,3 +1030,115 @@ def test_workflow_symlink_keeps_its_workflow_reason(
     assert ("models.yml", "workflow_file") in {
         (s["path"], s["reason"]) for s in result["skipped"]
     }
+
+
+def _git(cwd, *args):
+    subprocess.run(
+        [
+            "git",
+            "-c",
+            "protocol.file.allow=always",
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@example.test",
+            *args,
+        ],
+        cwd=cwd,
+        check=True,
+        capture_output=True,
+    )
+
+
+def _with_submodule(repo, where="sub", extra=()):
+    """Track a file-protocol submodule at `where`, holding a retiring ID."""
+    inner = repo.parent / "inner"
+    inner.mkdir()
+    _git(inner, "init", "-q")
+    for name in ("lib.py", *extra):
+        (inner / name).parent.mkdir(parents=True, exist_ok=True)
+        (inner / name).write_text('MODEL = "gpt-4o"\n', encoding="utf-8")
+    _git(inner, "add", ".")
+    _git(inner, "commit", "-qm", "inner")
+    _git(repo, "init", "-q")
+    _git(repo, "submodule", "add", "-q", str(inner), where)
+    _git(repo, "add", ".")
+
+
+def test_reference_in_submodule_is_skipped_and_not_written(
+    rows, spend, repo, monkeypatch, capsys
+):
+    _with_submodule(repo)
+    lib = repo / "sub" / "lib.py"
+    before = lib.read_bytes()
+    result = _prepare(monkeypatch, capsys, repo)
+    assert lib.read_bytes() == before
+    assert {
+        "path": "sub/lib.py",
+        "line": 1,
+        "model": "gpt-4o",
+        "reason": "submodule",
+    } in result["skipped"]
+    assert all(not s["path"].startswith("sub/") for s in result["swaps"])
+    assert "app.py" in {s["path"] for s in result["swaps"]}
+
+
+def test_submodule_skip_holds_when_source_is_a_subdirectory(
+    rows, spend, repo, monkeypatch, capsys
+):
+    (repo / "src").mkdir()
+    (repo / "app.py").rename(repo / "src" / "app.py")
+    _with_submodule(repo, where="src/sub")
+    result = _prepare(monkeypatch, capsys, repo / "src", config=None)
+    reasons = {s["path"]: s["reason"] for s in result["skipped"]}
+    assert reasons["sub/lib.py"] == "submodule"
+    assert "app.py" in {s["path"] for s in result["swaps"]}
+
+
+def test_file_deep_in_submodule_is_skipped_and_prefix_sibling_is_swapped(
+    rows, spend, repo, monkeypatch, capsys
+):
+    _with_submodule(repo, extra=("a/b.py",))
+    (repo / "subway").mkdir()
+    (repo / "subway" / "x.py").write_text('M = "gpt-4o"\n', encoding="utf-8")
+    _git(repo, "add", "subway")
+    result = _prepare(monkeypatch, capsys, repo)
+    reasons = {s["path"]: s["reason"] for s in result["skipped"]}
+    assert reasons["sub/a/b.py"] == "submodule"
+    assert "subway/x.py" in {s["path"] for s in result["swaps"]}
+
+
+def test_only_submodule_reference_reports_none_and_lists_it_skipped(
+    rows, spend, tmp_path, monkeypatch, capsys
+):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _with_submodule(repo)
+    result = _prepare(monkeypatch, capsys, repo, config=None)
+    assert result["swaps"] == [] and result["decision"] == "none"
+    assert [s["reason"] for s in result["skipped"]] == ["submodule"]
+
+
+def test_body_lists_submodule_reference_under_not_changed(
+    rows, spend, repo, monkeypatch, capsys
+):
+    _with_submodule(repo)
+    _prepare(monkeypatch, capsys, repo)
+    assert "sub/lib.py" in _body(repo) and "submodule" in _body(repo)
+
+
+def test_audit_source_still_reports_submodule_reference(
+    rows, repo, monkeypatch, capsys
+):
+    _with_submodule(repo)
+    monkeypatch.setattr(
+        sys, "argv", ["llm-preflight", "--audit-source", str(repo), "--json"]
+    )
+    try:
+        cli.main()
+    except SystemExit:
+        pass
+    out = json.loads(capsys.readouterr().out)
+    found = {r["path"]: r for r in out["references"]}
+    assert found["sub/lib.py"]["retirement"]["status"] == "retiring"
+    assert out["decision"] == "inconclusive"

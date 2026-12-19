@@ -1917,6 +1917,7 @@ GEMINI_4_MODELS = [
     "gemini-4-carbon",
     "gemini-4-hydrogen",
     "gemini-4-neon",
+    "gemini-helium",
 ]
 
 
@@ -1982,18 +1983,30 @@ def test_gemini_4_preserves_explicit_limits_and_omits_ignored_sampling(model, li
     assert client.body("hello", {})["generationConfig"] == {"maxOutputTokens": 256}
 
 
-@pytest.mark.parametrize("model", GEMINI_4_MODELS)
-@pytest.mark.parametrize(
-    "provider_options,limit,message",
-    [
+_MINIMAL_OPTIONS = {
+    "generationConfig": {"thinkingConfig": {"thinkingLevel": "MINIMAL"}}
+}
+_UNSUPPORTED_GEMINI_4_CASES = [
+    (model, options, limit, message)
+    for model in GEMINI_4_MODELS
+    for options, limit, message in [
         ({"cachedContent": "cachedContents/example"}, 32768, "implicit caching"),
         ({}, 65537, "65536"),
         (
-            {"generationConfig": {"thinkingConfig": {"thinkingLevel": "MINIMAL"}}},
+            {"generationConfig": {"thinkingConfig": {"thinkingLevel": "EXTREME"}}},
             32768,
-            "thinkingLevel must be LOW, MEDIUM, HIGH",
+            "thinkingLevel must be",
         ),
-    ],
+    ]
+] + [
+    (model, _MINIMAL_OPTIONS, 32768, "thinkingLevel must be LOW, MEDIUM, HIGH")
+    for model in GEMINI_4_MODELS
+    if model != "gemini-helium"
+]
+
+
+@pytest.mark.parametrize(
+    "model,provider_options,limit,message", _UNSUPPORTED_GEMINI_4_CASES
 )
 def test_gemini_4_unsupported_options_fail_before_transport(
     monkeypatch, model, provider_options, limit, message
@@ -2084,9 +2097,11 @@ def test_gemini_4_generate_content_protocol_and_cost(
     assert sample["cached_input_tokens"] == 800
     assert sample["output_tokens"] == 100
     # gemini-4-argon and gemini-4-carbon move to 4/20 on 2026-12-01.
-    expected_cost = {"gemini-4-hydrogen": 0.00111, "gemini-4-neon": 0.00222}.get(
-        model_id, 0.00296
-    )
+    expected_cost = {
+        "gemini-4-hydrogen": 0.00111,
+        "gemini-4-neon": 0.00222,
+        "gemini-helium": 0.00111,
+    }.get(model_id, 0.00296)
     assert estimate_sample_cost(sample, model) == pytest.approx(expected_cost)
     assert captured == [
         (
@@ -3248,6 +3263,7 @@ def test_responses_route_keeps_other_options_for_a_non_openai_provider():
     [
         ("gemini-4-hydrogen", True),
         ("gemini-4-neon", True),
+        ("gemini-helium", True),
         ("gemini-4-argon", False),
         ("gemini-4-carbon", False),
     ],
@@ -3279,6 +3295,21 @@ def test_gemini_4_neon_rejects_unsupported_thinking_levels(level):
     }
     with pytest.raises(ValueError, match="thinkingLevel"):
         client.body("hello", options)
+
+
+def test_gemini_helium_accepts_minimal_thinking_and_drops_sampling():
+    client = create_client({"provider": "gemini", "model": "gemini-helium"}, 10)
+    options = {
+        "temperature": 0.2,
+        "provider_options": {
+            "gemini": {
+                "generationConfig": {"thinkingConfig": {"thinkingLevel": "MINIMAL"}}
+            }
+        },
+    }
+    body = client.body("hello", options)
+    assert body["generationConfig"]["thinkingConfig"] == {"thinkingLevel": "MINIMAL"}
+    assert "temperature" not in body["generationConfig"]
 
 
 def _mistral_large_4_config(model, request):

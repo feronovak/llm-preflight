@@ -394,6 +394,9 @@ _GEMINI = {
     "gemini-4-neon": _row(
         "active", source_url=GEMINI_DEPRECATIONS_URL, as_of="2026-12-07"
     ),
+    "gemini-helium": _row(
+        "active", source_url=GEMINI_DEPRECATIONS_URL, as_of="2026-12-19"
+    ),
     **{
         model: {
             **_row("active", source_url=GEMINI_DEPRECATIONS_URL),

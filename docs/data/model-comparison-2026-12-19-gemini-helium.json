@@ -1,0 +1,126 @@
+{
+  "schema_version": 1,
+  "observed_on": "2026-12-19",
+  "reviewed_on": "2026-12-19",
+  "tool_version": "2.31.2",
+  "source_commit": "bbd03312abf82417ecb4b65898229ceee602f595",
+  "source_dirty": false,
+  "approved_maximum_requests": 8,
+  "approved_maximum_token_estimate_usd": 0.4,
+  "planned_maximum_token_estimate_usd": 0.062283,
+  "display_title": "Observed results on a support-routing contract",
+  "method": {
+    "case_source": "examples/gpt-6.1-sol-comparison.json",
+    "case_set_sha256": "aa4c488d62089bb8d6736d14872a1621afb92db2ae8062e7f28cc1f8c4529364",
+    "case_count": 8,
+    "suite_repetitions": 1,
+    "warmups": 0,
+    "concurrency": 1,
+    "attempts": 1,
+    "max_output_tokens": 1024,
+    "temperature": "omitted",
+    "reasoning": "low thinking level (Gemini thinkingConfig LOW)",
+    "response_retention": "full response fields retained for failures only; bounded previews and evaluation flags may remain for passing calls",
+    "latency_scope": "successful API responses only, including contract failures; excludes API errors",
+    "native_routes": "Native Gemini route (generateContent). No OpenRouter fallback.",
+    "sample_limit": "single host, one call per case/model; not a model ranking or production approval"
+  },
+  "totals": {
+    "requests": 8,
+    "api_successful": 8,
+    "api_failures": 0,
+    "valid": 8,
+    "contract_failures": 0,
+    "retry_count": 0,
+    "estimated_cost_usd": 0.003597,
+    "known_cost_subtotal_usd": 0.003597,
+    "known_cost_requests": 8,
+    "missing_usage_requests": 0
+  },
+  "rows": [
+    {
+      "provider": "gemini",
+      "model": "gemini-helium",
+      "display_name": "Gemini Helium",
+      "route": "Gemini",
+      "observed_on": "2026-12-19",
+      "observed_model": "gemini-helium",
+      "requests": 8,
+      "api_successful": 8,
+      "api_failures": 0,
+      "valid": 8,
+      "contract_failures": 0,
+      "retry_count": 0,
+      "mean_latency_seconds": 1.376595278881723,
+      "latency_p50_seconds": 1.3589748385129496,
+      "latency_p95_seconds": 1.6812899642187402,
+      "mean_ttft_seconds": 1.372508523374563,
+      "input_tokens": 783,
+      "cached_input_tokens": 0,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 323,
+      "estimated_cost_usd": 0.003597,
+      "known_cost_subtotal_usd": 0.003597,
+      "cost_coverage": {
+        "known_requests": 8,
+        "unobserved_retry_requests": 0,
+        "missing_usage_requests": 0,
+        "missing_price_requests": 0
+      },
+      "configured_cap_usd": 0.4,
+      "decision": "pass",
+      "failures": [],
+      "request": {
+        "max_output_tokens": 1024,
+        "retry": {
+          "max_attempts": 1
+        },
+        "provider_options": {
+          "gemini": {
+            "generationConfig": {
+              "thinkingConfig": {
+                "thinkingLevel": "LOW"
+              }
+            }
+          }
+        }
+      },
+      "configuration": {
+        "name": "gemini-helium-support-routing-comparison",
+        "models": [
+          {
+            "provider": "gemini",
+            "model": "gemini-helium"
+          }
+        ],
+        "request": {
+          "max_output_tokens": 1024,
+          "retry": {
+            "max_attempts": 1
+          },
+          "provider_options": {
+            "gemini": {
+              "generationConfig": {
+                "thinkingConfig": {
+                  "thinkingLevel": "LOW"
+                }
+              }
+            }
+          }
+        },
+        "suite_repetitions": 1,
+        "warmups": 0,
+        "concurrency": 1,
+        "timeout_seconds": 120,
+        "max_requests": 8,
+        "max_estimated_cost_usd": 0.4,
+        "require_current_pricing": true,
+        "save_responses": "failures"
+      },
+      "config_sha256": "7769d7be52d490707b0cdaa09be31e4bd1db9e47c1f2e7b47536d2c3b2a2fe15",
+      "result_sha256": "83af65f5e6da5766836fcc4bdb74ae4b6febd7f209d0a4a7288b814a4b8af310",
+      "pricing_fingerprint": "43c9ce6516945b84c79bb7744f3e279934263b6b5f95608099a16b9781406c33",
+      "validator_version": "output-schema-4"
+    }
+  ]
+}

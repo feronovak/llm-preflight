@@ -31,6 +31,8 @@ DEFAULT_DATA = (
     ROOT / "docs/data/model-comparison-2026-12-04.json",
     ROOT / "docs/data/model-comparison-2026-12-08.json",
     ROOT / "docs/data/model-comparison-2026-12-12.json",
+    ROOT / "docs/data/model-comparison-2026-12-19-mistral-5-flash.json",
+    ROOT / "docs/data/model-comparison-2026-12-19-mistral-5-nano.json",
 )
 DEFAULT_OUTPUT = ROOT / f"docs/images/measured-models-{CURRENT_MEASUREMENT}.svg"
 DEFAULT_LIGHT_OUTPUT = (
@@ -66,6 +68,8 @@ MODEL_ORDER = (
     "MiniMax-M4",
     "MiniMax-M3",
     "mistral-large-4",
+    "mistral-5-flash",
+    "mistral-5-nano",
     "glm-5.4",
     "glm-5.3",
     "glm-5.3-flashx",
@@ -310,7 +314,13 @@ def render(
         f'rx="6" fill="{colors["header"]}"/>'
     )
     columns = layout["columns"]
-    headers = ("Model · route", "Contract passed", "API errors", "Latency", "Est. cost")
+    headers = (
+        "Model · route",
+        "Contract passed",
+        "API errors",
+        "Latency",
+        "Run-day cost",
+    )
     baseline = header_top + 27
     for x, header in zip(columns, headers):
         parts.append(text(x, baseline, header, layout["header_size"], bold=True))

@@ -2,7 +2,7 @@
 
 **Last reviewed:** 2026-12-19 · **As of:** v2.31.2
 
-**Latest measurement:** 2026-12-12, `gpt-6.3-astra` (native OpenAI route, eight cases; see [its section](#2026-12-12-gpt-63-astra)), beside the 2026-12-08 measurement of `glm-5.4` (native Z.ai route, eight cases; see [its section](#2026-12-08-glm-54)), beside the 2026-12-04 measurement of `MiniMax-M4` (native MiniMax route, eight cases; see [its section](#2026-12-04-minimax-m4)), beside the 2026-11-19 measurement of `gemini-4-neon` ([section](#2026-11-19-gemini-4-neon)), the 2026-11-18 measurements: `gpt-6.2-sol` and `gpt-6.2-astra` (native OpenAI route, eight cases each) and the re-measure of `glm-5.3`, `glm-5.3-flashx`, `glm-5.3-flash` and `kimi-k3.1-pro` (see [the re-measure section](#2026-11-18-re-measure-of-glm-53-and-kimi-k31-pro); it replaces their 2026-10-29 rows in the README summary), beside the 2026-11-17 measurement of `qwen4-max`, the 2026-11-13 measurement of `gemini-4-hydrogen` and the 2026-11-11 measurement of four measured native model IDs (`gemini-4-carbon`, `MiniMax-M3`, `mistral-large-4`, `qwen3.8-flash`) and one attempted (`claude-mythos-5-2`, HTTP 404 on all eight calls, no result), and `claude-fable-5-2` and `gemini-3.1-flash-lite` (both 2026-11-11) and the 19 native model IDs measured on 2026-10-29: **33 measured models** in all (the README image summarizes the same 33), plus the one attempted route; eight cases each.
+**Latest measurement:** 2026-12-19, `mistral-5-flash` and `mistral-5-nano` (native Mistral route, eight cases each; see [their section](#2026-12-19-mistral-5-flash-and-mistral-5-nano)), beside the 2026-12-12 measurement of `gpt-6.3-astra` (native OpenAI route, eight cases; see [its section](#2026-12-12-gpt-63-astra)), beside the 2026-12-08 measurement of `glm-5.4` (native Z.ai route, eight cases; see [its section](#2026-12-08-glm-54)), beside the 2026-12-04 measurement of `MiniMax-M4` (native MiniMax route, eight cases; see [its section](#2026-12-04-minimax-m4)), beside the 2026-11-19 measurement of `gemini-4-neon` ([section](#2026-11-19-gemini-4-neon)), the 2026-11-18 measurements: `gpt-6.2-sol` and `gpt-6.2-astra` (native OpenAI route, eight cases each) and the re-measure of `glm-5.3`, `glm-5.3-flashx`, `glm-5.3-flash` and `kimi-k3.1-pro` (see [the re-measure section](#2026-11-18-re-measure-of-glm-53-and-kimi-k31-pro); it replaces their 2026-10-29 rows in the README summary), beside the 2026-11-17 measurement of `qwen4-max`, the 2026-11-13 measurement of `gemini-4-hydrogen` and the 2026-11-11 measurement of four measured native model IDs (`gemini-4-carbon`, `MiniMax-M3`, `mistral-large-4`, `qwen3.8-flash`) and one attempted (`claude-mythos-5-2`, HTTP 404 on all eight calls, no result), and `claude-fable-5-2` and `gemini-3.1-flash-lite` (both 2026-11-11) and the 19 native model IDs measured on 2026-10-29: **35 measured models** in all (the README image summarizes the same 35), plus the one attempted route; eight cases each.
 The previous 12-model run and earlier tables retain their original dates and
 routes below. API rejection, rate limits and contract failures are separate
 observations. These repository-owned synthetic cases are not confirmed
@@ -54,7 +54,7 @@ the row, settings, config and result hashes.
 
 The 2026-10-29 run itself is described next (the four GLM and Kimi rows below are re-measured on 2026-11-18, above). All **152** planned calls were attempted: **147** returned API responses,
 **144** passed validation, **three** failed the output contract, and **five**
-returned API errors. **15 of 19 models passed 8/8 checks** in that run (16 of 20 with Claude Fable 5.2, 25 of 29 with all added rows before the 2026-11-18 re-measure, 26 of 29 after it, 27 of 30 with Gemini 4 Neon, 28 of 31 with MiniMax M4, 29 of 32 with GLM 5.4, 30 of 33 with GPT-6.3 Astra). No automatic retries,
+returned API errors. **15 of 19 models passed 8/8 checks** in that run (16 of 20 with Claude Fable 5.2, 25 of 29 with all added rows before the 2026-11-18 re-measure, 26 of 29 after it, 27 of 30 with Gemini 4 Neon, 28 of 31 with MiniMax M4, 29 of 32 with GLM 5.4, 30 of 33 with GPT-6.3 Astra, 32 of 35 with Mistral 5 Flash and Nano). No automatic retries,
 provider fallback, alternative routes or additional paid probes were made.
 
 | Provider route | Exact API model ID | Checks passed / 8 | API successes / 8 | Mean latency | Estimated cost / 8 |
@@ -85,7 +85,7 @@ The [machine-readable aggregates](../data/model-comparison-2026-10-29.json)
 retain all 19 rows, request settings, reported identities, token/cost coverage,
 case and private-result hashes. The known token-cost subtotal is **$0.06902127**
 across **147** calls with usage (**$0.08218127** across **155** calls with Claude Fable 5.2,
-**$0.09205434** across **187** calls with the five-model rows, **$0.09384684** across **195** calls with the 2026-11-11 rows, **$0.10106784** across **203** calls with the rows added after those, **$0.14927169** across **259** calls with every later row). **Total cost remains unknown** because the five
+**$0.09205434** across **187** calls with the five-model rows, **$0.09384684** across **195** calls with the 2026-11-11 rows, **$0.10106784** across **203** calls with the rows added after those, **$0.14998269** across **275** calls with every later row). **Total cost remains unknown** because the five
 API errors supplied no usage. Kimi's partial known cost is retained in the JSON;
 the table and image label that subtotal as partial, while its full eight-call cost remains unknown. API errors
 are not assumed free. The approved maximum token-based estimate was **$1.64**,
@@ -133,6 +133,10 @@ tested. Mean latency includes API successes, including contract failures, and
 excludes API errors.
 
 This run replaces the previous measurement in the README and current summaries.
+Each cost is the estimate at the bundled price on the day of its run. `gemini-4-argon` and
+`gemini-4-carbon` were measured at 2.00 input and 10.00 output per million tokens;
+the bundled rate has been 4.00 and 20.00 since 2026-12-01, so their 759 input and
+121 output tokens now estimate **$0.005456** each, not the $0.002728 shown.
 The October 14 run and earlier measurements remain below as history. They used
 different routes, two repetitions, and different output allowances, so these
 figures do not establish a like-for-like improvement or a general model ranking.
@@ -256,6 +260,40 @@ smoke request and the eight cases used 9 requests.
 It was measured on a different day and build than the 2026-10-29 rows, so it is
 not a same-run comparison. This is scoped evidence on a small synthetic
 workload, not production approval.
+
+## 2026-12-19 Mistral 5 Flash and Mistral 5 Nano
+
+`mistral-5-flash` and `mistral-5-nano` (both Mistral Public Preview) had a bundled
+price row but no live call. On **2026-12-19** each got a two-request smoke (the
+`billing-route` and `ticket-extraction` cases; both passed, with no rejected
+request setting, for $0.000104 and $0.000055) and then a separate eight-case
+run on the same cases and settings as the 2026-10-29 rows: native Mistral route
+(Chat Completions), no reasoning option set, a 1,024-token output allowance, one
+attempt, no warmups, no retries, source checkout at `274e918` (version 2.31.1).
+The planned maximum from `--dry-run` was **$0.005033** for Flash and
+**$0.002517** for Nano, each for 8 requests, inside the approved $0.40 and 8
+requests per model. The example configs are
+[`mistral-5-flash.json`](../../examples/mistral-5-flash.json) and
+[`mistral-5-nano.json`](../../examples/mistral-5-nano.json).
+
+All 16 calls returned API responses and passed validation. Flash cost
+**$0.000449** (611 input tokens, none cached, 534 output tokens, usage on all 8
+calls; mean latency 0.935s, p50 0.823s, p95 1.538s). Nano cost **$0.000262**
+(611 input tokens, none cached, 660 output tokens, usage on all 8 calls; mean
+latency 0.596s, p50 0.505s, p95 0.923s). The machine-readable aggregates
+([Flash](../data/model-comparison-2026-12-19-mistral-5-flash.json),
+[Nano](../data/model-comparison-2026-12-19-mistral-5-nano.json)) retain each
+row, its settings, config and result hashes.
+
+| Provider route | Exact API model ID | Checks passed / 8 | API successes / 8 | Mean latency | Estimated cost / 8 |
+|---|---|---:|---:|---:|---:|
+| Mistral | `mistral-5-flash` | 8/8 | 8/8 | 0.935s | $0.000449 |
+| Mistral | `mistral-5-nano` | 8/8 | 8/8 | 0.596s | $0.000262 |
+
+They were measured on a different day and build than the 2026-10-29 rows, so
+this is not a same-run comparison. The `mistral-5-0-flash` and `mistral-5-0-nano`
+aliases were not called. This is scoped evidence on a small synthetic workload,
+not production approval.
 
 ## 2026-12-12 GPT-6.3 Astra
 

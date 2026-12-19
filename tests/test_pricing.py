@@ -2092,7 +2092,13 @@ def _clock(monkeypatch, day):
     monkeypatch.setattr("llm_preflight.pricing.datetime", Clock)
 
 
-_GEMINI_4 = ["gemini-4-argon", "gemini-4-carbon", "gemini-4-hydrogen", "gemini-4-neon"]
+_GEMINI_4 = [
+    "gemini-4-argon",
+    "gemini-4-carbon",
+    "gemini-4-hydrogen",
+    "gemini-4-neon",
+    "gemini-helium",
+]
 
 
 @pytest.mark.parametrize("name", _GEMINI_4)
@@ -2158,6 +2164,16 @@ def test_gemini_4_unreported_writes_leave_price_unknown_from_2027_01_12(monkeypa
     )
     assert cost == pytest.approx(0.004 + 0.002)
     assert (missing_usage, missing_price) == (False, False)
+
+
+def test_gemini_helium_unreported_writes_leave_price_unknown_from_2027_01_12(
+    monkeypatch,
+):
+    _clock(monkeypatch, date(2027, 1, 12))
+    helium = apply_public_pricing({"provider": "gemini", "model": "gemini-helium"})
+
+    assert helium["cache_write_input_cost_per_million"] == 1.875
+    assert sample_cost_evidence(_UNCACHED, helium) == (None, False, True)
 
 
 def test_gemini_4_fully_cached_sample_stays_priced(monkeypatch):

@@ -308,7 +308,17 @@ PUBLIC_PRICING_CHANGES = {
         date(2027, 1, 12),
         {"cache_write_input_cost_per_million": 3.75},
     ),
+    ("gemini", "gemini-helium"): (
+        date(2027, 1, 12),
+        {"cache_write_input_cost_per_million": 1.875},
+    ),
 }
+# Gemini 4 models whose cache writes are surcharged but never reported.
+GEMINI_4_CACHE_WRITE_MODELS = frozenset(
+    model
+    for (provider, model), (_, fields) in PUBLIC_PRICING_CHANGES.items()
+    if provider == "gemini" and "cache_write_input_cost_per_million" in fields
+)
 
 PUBLIC_PRICING_DETAILS: dict[tuple[str, str], dict[str, Any]] = {
     # Bedrock cache write is the 30-minute rate of the model card.
@@ -931,7 +941,7 @@ def unreported_cache_writes(sample: dict[str, Any], model: dict[str, Any]) -> bo
     """True when Gemini writes are surcharged but the response never reports them."""
     return (
         model.get("provider") == "gemini"
-        and str(model.get("model", "")).startswith("gemini-4-")
+        and model.get("model") in GEMINI_4_CACHE_WRITE_MODELS
         and sets_write_rate(model)
         and datetime.now(timezone.utc).date() >= GEMINI_4_WRITES_BILLED_FROM
         and "cache_write_input_tokens" not in sample

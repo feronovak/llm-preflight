@@ -294,7 +294,7 @@ times the Standard input rate (Gemini 3 and earlier are unchanged), per the
 | Model | From | Cache write |
 |---|---|---:|
 | `gemini-4-argon`, `gemini-4-carbon` | 2027-01-12 | 5.00 |
-| `gemini-4-hydrogen` | 2027-01-12 | 1.875 |
+| `gemini-4-hydrogen`, `gemini-helium` | 2027-01-12 | 1.875 |
 | `gemini-4-neon` | 2027-01-12 | 3.75 |
 
 Google's responses report no count of written tokens, so from that date the
@@ -302,7 +302,7 @@ cost of a Gemini 4 request with uncached input and no reported write count is
 unknown: the run is `inconclusive` and lists the model under `unpriced_models`.
 Plans and cost caps price input at the write rate. To keep the run priced, set
 `input_cost_per_million` at the write rate (5.00 for `gemini-4-argon` and
-`gemini-4-carbon`, 1.875 for `gemini-4-hydrogen`, 3.75 for `gemini-4-neon`)
+`gemini-4-carbon`, 1.875 for `gemini-4-hydrogen` and `gemini-helium`, 3.75 for `gemini-4-neon`)
 together with `output_cost_per_million` on the model yourself. A model with your
 own prices stays priced only without a `cache_write_input_cost_per_million` on the model or in a
 `pricing_tiers` entry: a write rate you set does not make the unreported write count known, so the cost

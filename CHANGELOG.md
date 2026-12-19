@@ -2,11 +2,13 @@
 
 All notable changes to this project are documented here.
 
-## 2.31.3 - 2026-12-19
+## Unreleased
 
 ### Changed
 
 - Breaking: over the MCP server, `audit_source` used to return every reference and finding, twice (in `content` and `structuredContent`), which on a large repository was megabytes. It now cuts a list of more than 25 references or findings to its 25 most severe, most severe first (`retired`, `retiring`, `stale`, `alias_unmapped`, `unknown`, `active`); a shorter list keeps the CLI `--json` order. It also adds `limit`, `omitted` and `counts` with the totals; `decision`, `next_commands` and the other keys are unchanged. Pass `all: true` to get every reference and finding, as the CLI `--all` does; the result is in both `content` and `structuredContent`, capped by default and complete with `all: true`. The CLI `--audit-source` and `--json` output is unchanged. See [MCP](docs/automation/mcp.md).
+
+## 2.31.3 - 2026-12-19
 
 ### Added
 

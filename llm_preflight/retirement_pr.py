@@ -99,8 +99,26 @@ def _is_record(target: Path) -> bool:
     return isinstance(data, dict) and "approvals" in data
 
 
+def _submodule_dirs(root: Path) -> list[Path]:
+    """Resolved directories of the gitlinks Git tracks below root."""
+    try:
+        listing = run_git(root, "ls-files", "-z", "--stage").stdout
+    except (OSError, ValueError, subprocess.CalledProcessError):
+        return []
+    directories = []
+    for entry in listing.split("\0"):
+        mode, _, rest = entry.partition(" ")
+        if mode == "160000":
+            directories.append((root / rest.partition("\t")[2]).resolve())
+    return directories
+
+
 def _skip_reason(
-    reference: dict[str, Any], today: date, protected: set[Path], root: Path
+    reference: dict[str, Any],
+    today: date,
+    protected: set[Path],
+    root: Path,
+    submodules: list[Path],
 ) -> str | None:
     verdict = reference["retirement"]
     status = verdict["status"]
@@ -113,6 +131,8 @@ def _skip_reason(
     if verdict.get("replacement_status") in _AFFECTED:
         return "replacement_unusable"
     target = (root / reference["path"]).resolve()
+    if any(target.is_relative_to(directory) for directory in submodules):
+        return "submodule"
     if _in_workflows(target):
         return "workflow_file"
     if target in protected:
@@ -130,6 +150,7 @@ def collect_swaps(
     """Swappable references and the reported ones that are skipped, with why."""
     swaps: list[dict[str, Any]] = []
     skipped: list[dict[str, Any]] = []
+    submodules = _submodule_dirs(root)
     for reference in audit_source(root, today)["references"]:
         verdict = reference["retirement"]
         if verdict["status"] not in _REPORTED:
@@ -139,7 +160,7 @@ def collect_swaps(
             "line": reference["line"],
             "model": reference["model"],
         }
-        reason = _skip_reason(reference, today, protected, root)
+        reason = _skip_reason(reference, today, protected, root, submodules)
         if reason:
             skipped.append({**place, "reason": reason})
             continue

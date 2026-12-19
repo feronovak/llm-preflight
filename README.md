@@ -172,30 +172,30 @@ Everything else is on the [releases page](https://github.com/feronovak/llm-prefl
 
 ## Observed results on a support-routing contract
 
-We ran **33 native model routes** through eight synthetic support-routing and
-strict JSON cases each. **257 of 264 checks passed**: two outputs failed their
-contract and five Kimi calls returned HTTP 429. **30 models passed all eight
-checks.** These are observations for this workload as of 2026-12-12, not a
+We ran **34 native model routes** through eight synthetic support-routing and
+strict JSON cases each. **265 of 272 checks passed**: two outputs failed their
+contract and five Kimi calls returned HTTP 429. **31 models passed all eight
+checks.** These are observations for this workload as of 2026-12-19, not a
 ranking of general intelligence or production approval.
 
 <a href="https://github.com/feronovak/llm-preflight/blob/main/docs/guides/observed-model-comparison.md">
 <picture>
 <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/feronovak/llm-preflight/main/docs/images/measured-models-2026-11-11-light.svg">
-<img src="https://raw.githubusercontent.com/feronovak/llm-preflight/main/docs/images/measured-models-2026-11-11.svg" alt="33 models attempted on 8 checks: 30 passed 8/8, 2 passed 7/8, Kimi 3 responses and 5 rate limits" width="830">
+<img src="https://raw.githubusercontent.com/feronovak/llm-preflight/main/docs/images/measured-models-2026-11-11.svg" alt="34 models attempted on 8 checks: 31 passed 8/8, 2 passed 7/8, Kimi 3 responses and 5 rate limits" width="830">
 </picture>
 </a>
 
 Each request used a 1,024-token output allowance and one attempt, with no
 retries. Passed counts valid outputs out of API responses; API errors are
 separate, so Kimi's 3/3 with 5 errors is an incomplete evaluation. Latency
-averages API responses only. The known token-cost subtotal is **$0.14927169**
-across 259 calls with usage; the total is unknown because the five error
+averages API responses only. The known token-cost subtotal is **$0.15286869**
+across 267 calls with usage; the total is unknown because the five error
 responses supplied no usage. Routes and settings differ, so read the
 [comparison guide](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/observed-model-comparison.md)
 before comparing rows. It has the method and the failure analysis.
 
 <details>
-<summary>The same 33 rows as a table</summary>
+<summary>The same 34 rows as a table</summary>
 
 | Model | Route | Group | Contract passed | API errors | Latency | Est. cost | Measured | Against 2026-10-29 |
 |---|---|---|---|---|---|---|---|---|
@@ -211,6 +211,7 @@ before comparing rows. It has the method and the failure analysis.
 | Claude Opus 5.5 | Anthropic | Passed 8/8 | 8/8 | 0 | 1.497s | $0.005740 | 2026-10-29 | — |
 | Claude Sonnet 5.5 | Anthropic | Passed 8/8 | 8/8 | 0 | 1.421s | $0.002870 | 2026-10-29 | — |
 | Claude Haiku 5.5 | Anthropic | Passed 8/8 | 8/8 | 0 | 1.758s | $0.000150 | 2026-10-29 | — |
+| Gemini Helium | Gemini | Passed 8/8 | 8/8 | 0 | 1.377s | $0.003597 | 2026-12-19 | — |
 | Gemini 4 Argon | Gemini | Passed 8/8 | 8/8 | 0 | 5.186s | $0.002728 | 2026-10-29 | — |
 | Gemini 4 Carbon | Gemini | Passed 8/8 | 8/8 | 0 | 4.687s | $0.002728 | 2026-11-11 | — |
 | Gemini 4 Hydrogen | Gemini | Passed 8/8 | 8/8 | 0 | 2.784s | $0.007221 | 2026-11-13 | — |

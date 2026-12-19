@@ -1447,8 +1447,9 @@ def test_audit_source_all_returns_every_reference_and_finding(tmp_path, audit_sn
     )
     extra = {"limit", "omitted", "counts"}
     assert {k: v for k, v in content.items() if k not in extra} == cli_json
-    assert [block["type"] for block in result["content"]] == ["text"]
+    assert [block["type"] for block in result["content"]] == ["text", "text"]
     assert result["content"][0]["text"].startswith("Decision: fail")
+    assert json.loads(result["content"][1]["text"]) == content
 
 
 @pytest.mark.parametrize("value", ["yes", 1, None])

@@ -442,14 +442,12 @@ def _tool_result(
     standard: bool = False,
     summary: str | None = None,
     redact_keys: bool = True,
-    text_json: bool = True,
 ) -> dict[str, Any]:
     safe = redact_secrets(value) if redact_keys else value
     # A summary leads the text content; the serialized JSON stays for clients
     # that read text instead of structured content.
     content = [{"type": "text", "text": redact_secrets(summary)}] if summary else []
-    if text_json or not summary:
-        content.append({"type": "text", "text": json.dumps(safe, sort_keys=True)})
+    content.append({"type": "text", "text": json.dumps(safe, sort_keys=True)})
     result: dict[str, Any] = {
         "content": content,
         "structuredContent": safe,
@@ -1256,7 +1254,6 @@ def _call(
             _bounded_audit(audit, everything=everything),
             standard=standard,
             summary=_format_audit_source(audit).splitlines()[0],
-            text_json=not everything,
         )
     if name == "validate_config":
         config = _readonly_config(_path(arguments["config"], workspace))

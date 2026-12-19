@@ -140,17 +140,16 @@ The first text block leads with the decision, as the CLI's first line does:
 Decision: fail — 1 file audited; 2 model references: 1 retired, 0 retiring or stale, 1 unknown.
 ```
 
-The second text block and `structuredContent` carry the same JSON object,
-capped: `references` and `findings` each list at most the first 25 entries,
+The second text block is the same JSON object as `structuredContent`, capped: `references` and `findings` each list at most the first 25 entries,
 when more than 25, sorted by status (`retired`, `retiring`, `stale`, `alias_unmapped`, `unknown`,
 `active`) and by file and line within a status. `decision`, `next_commands`,
 `files_scanned` and `retirement_snapshot` always cover the full audit. Three keys
 say what was cut: `limit` (25, or `null` with `all`), `omitted` (`references`
 and `findings` left out) and `counts` (`references`, `findings` and
-`by_status` over the full audit). Pass `"all": true` to get every reference and
-finding, in the order of the CLI `--json`; then the first text block holds the
-decision line and `structuredContent` holds the object, with no second JSON copy.
-`all` must be a boolean. Report
+`by_status` over the full audit; `by_status` counts references, not models).
+Pass `"all": true` to get every reference and finding, in the order of the CLI
+`--json`; then the second text block and `structuredContent` both hold the
+complete object. `all` must be a boolean. Report
 the `decision`: `fail` means a referenced model is retired, `inconclusive`
 means one is retiring, its snapshot row is stale, it is an alias without a safe mapping to one snapshot row (`alias_unmapped`, with `alias_candidates`), or no file was read, `pass`
 means every referenced model the snapshot lists is active, and `none` means
@@ -389,7 +388,9 @@ See [Agent decision contract](../reference/decision.md).
 ## Safe agent workflow
 
 In a repository with no benchmark config, ask the agent to run `audit_source`
-first and report its `decision` and each retired or retiring model.
+first and report its `decision`. When `omitted` is not zero, either call it
+again with `"all": true` before listing retired or retiring models, or report the
+totals from `counts` and say the list is cut.
 
 1. Select an existing benchmark that reflects the application's deployed
    prompt and response contract. Prove its fixtures with `--contract-check`.

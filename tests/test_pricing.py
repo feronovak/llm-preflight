@@ -949,6 +949,7 @@ def test_public_pricing_snapshot_is_reviewed_for_this_release():
         ("gemini", "gemini-4-carbon"): (4.0, 20.0, "2026-12-07"),
         ("gemini", "gemini-4-hydrogen"): (1.5, 7.5, "2026-12-07"),
         ("gemini", "gemini-4-neon"): (3.0, 15.0, "2026-12-07"),
+        ("gemini", "gemini-helium"): (1.5, 7.5, "2026-12-19"),
         ("anthropic", "claude-sonnet-5"): (2.0, 10.0, "2026-12-07"),
         ("anthropic", "claude-sonnet-5-5"): (2.0, 10.0, "2026-12-12"),
         ("anthropic", "claude-haiku-5-5"): (0.1, 0.5, "2026-12-12"),
@@ -2091,7 +2092,13 @@ def _clock(monkeypatch, day):
     monkeypatch.setattr("llm_preflight.pricing.datetime", Clock)
 
 
-_GEMINI_4 = ["gemini-4-argon", "gemini-4-carbon", "gemini-4-hydrogen", "gemini-4-neon"]
+_GEMINI_4 = [
+    "gemini-4-argon",
+    "gemini-4-carbon",
+    "gemini-4-hydrogen",
+    "gemini-4-neon",
+    "gemini-helium",
+]
 
 
 @pytest.mark.parametrize("name", _GEMINI_4)
@@ -2157,6 +2164,33 @@ def test_gemini_4_unreported_writes_leave_price_unknown_from_2027_01_12(monkeypa
     )
     assert cost == pytest.approx(0.004 + 0.002)
     assert (missing_usage, missing_price) == (False, False)
+
+
+def test_gemini_helium_unreported_writes_leave_price_unknown_from_2027_01_12(
+    monkeypatch,
+):
+    _clock(monkeypatch, date(2027, 1, 12))
+    helium = apply_public_pricing({"provider": "gemini", "model": "gemini-helium"})
+
+    assert helium["cache_write_input_cost_per_million"] == 1.875
+    assert sample_cost_evidence(_UNCACHED, helium) == (None, False, True)
+
+
+def test_gemini_4_unbundled_id_with_own_write_rate_stays_unpriced(monkeypatch):
+    _clock(monkeypatch, date(2027, 1, 12))
+    owner = apply_public_pricing(
+        {
+            "provider": "gemini",
+            "model": "gemini-4-xenon",
+            "input_cost_per_million": 2,
+            "output_cost_per_million": 10,
+            "cache_write_input_cost_per_million": 2.5,
+        }
+    )
+
+    assert sample_cost_evidence(
+        {"input_tokens": 10_000, "output_tokens": 100}, owner
+    ) == (None, False, True)
 
 
 def test_gemini_4_fully_cached_sample_stays_priced(monkeypatch):

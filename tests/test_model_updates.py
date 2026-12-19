@@ -592,6 +592,7 @@ def test_current_release_refreshes_every_reviewed_snapshot_row():
         }
 
     assert retired_on("2026-12-18") == {"mai-thinking-1"}
+    assert retired_on("2026-12-19") == {"gemini-helium"}
     assert "mai-thinking-1" not in retired_on("2026-12-07")
     assert retired_on("2026-12-03") == {"gemini-4-argon"}
     assert retired_on("2026-12-09") == {"codestral-2501"}

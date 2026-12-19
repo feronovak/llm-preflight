@@ -375,6 +375,11 @@ def test_snapshot_pins_reviewed_rows_for_this_release():
         "as_of": "2026-12-07",
         "source_url": GEMINI_DEPRECATIONS_URL,
     }
+    assert PUBLIC_RETIREMENTS[("gemini", "gemini-helium")] == {
+        "status": "active",
+        "as_of": "2026-12-19",
+        "source_url": GEMINI_DEPRECATIONS_URL,
+    }
     providers = {provider for provider, _ in PUBLIC_RETIREMENTS}
     assert providers == {
         "anthropic",
@@ -388,7 +393,7 @@ def test_snapshot_pins_reviewed_rows_for_this_release():
     }
     assert sum(1 for p, _ in PUBLIC_RETIREMENTS if p == "anthropic") == 38
     assert sum(1 for p, _ in PUBLIC_RETIREMENTS if p == "openai") == 82
-    assert sum(1 for p, _ in PUBLIC_RETIREMENTS if p == "gemini") == 9
+    assert sum(1 for p, _ in PUBLIC_RETIREMENTS if p == "gemini") == 10
     assert sum(1 for p, _ in PUBLIC_RETIREMENTS if p == "foundry") == 1
     assert sum(1 for p, _ in PUBLIC_RETIREMENTS if p == "meta") == 2
     assert sum(1 for p, _ in PUBLIC_RETIREMENTS if p == "minimax") == 8

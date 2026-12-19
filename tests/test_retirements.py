@@ -327,7 +327,7 @@ def test_snapshot_pins_reviewed_rows_for_this_release():
         "status": "deprecated",
         "retirement_date": "2027-01-22",
         "replacement": "claude-opus-5-5",
-        "as_of": "2026-12-02",
+        "as_of": "2026-12-19",
         "source_url": ANTHROPIC_DEPRECATIONS_URL,
     }
     assert PUBLIC_RETIREMENTS[("anthropic", "claude-mythos-preview")] == {
@@ -352,7 +352,7 @@ def test_snapshot_pins_reviewed_rows_for_this_release():
         "status": "deprecated",
         "retirement_date": "2027-04-01",
         "replacement": "gpt-6.2-sol",
-        "as_of": "2026-12-02",
+        "as_of": "2026-12-19",
         "source_url": OPENAI_DEPRECATIONS_URL,
     }
     assert PUBLIC_RETIREMENTS[("openai", "gpt-4-1106-preview")] == {
@@ -914,7 +914,7 @@ def test_openai_october_batch_names_gpt_6_2_sol():
         row = PUBLIC_RETIREMENTS[("openai", model)]
         assert row["retirement_date"] == "2027-04-01"
         assert row["replacement"] == "gpt-6.2-sol"
-        assert row["as_of"] == "2026-12-02"
+        assert row["as_of"] == "2026-12-19"
 
 
 def test_o3_is_retired_and_fails_on_its_shutdown_date():

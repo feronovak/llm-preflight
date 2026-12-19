@@ -427,7 +427,7 @@ def test_published_openai_cache_writes_use_the_full_request_context_boundary(
     ) / 1_000_000
     assert estimate_sample_cost(sample, model) == pytest.approx(expected)
     expected_as_of = (
-        "2026-12-02" if model_id in {"gpt-5.6-sol", "gpt-5.6-terra"} else "2026-12-07"
+        "2026-12-19" if model_id in {"gpt-5.6-sol", "gpt-5.6-terra"} else "2026-12-07"
     )
     assert model["pricing_metadata"]["as_of"] == expected_as_of
 
@@ -488,7 +488,6 @@ def test_current_release_refreshes_every_reviewed_snapshot_row():
         return {m for (_, m), rates in PUBLIC_PRICING.items() if rates[2] == day}
 
     assert {rates[2] for rates in PUBLIC_PRICING.values()} == {
-        "2026-12-02",
         "2026-12-03",
         "2026-12-05",
         "2026-12-07",
@@ -498,7 +497,7 @@ def test_current_release_refreshes_every_reviewed_snapshot_row():
         "2026-12-19",
     }
     # The post-promotion gpt-5.6 Sol rates and the unchanged Terra rates were
-    # read from the official pages on 2026-12-02.
+    # read from the official pages on 2026-12-02 and again on 2026-12-19.
     # The Z.ai, DeepSeek and MiniMax rows were re-read from their official
     # pricing pages on the same day, and the Mistral Small 4 and Ministral 3 rows
     # were added from their model pages, and the Bedrock Ergo profile rows from
@@ -538,7 +537,8 @@ def test_current_release_refreshes_every_reviewed_snapshot_row():
         "kimi-k3.1-pro",
         "kimi-k3.1-pro-highspeed",
     }
-    assert priced_on("2026-12-02") == {
+    assert priced_on("2026-12-19") == {
+        "gemini-helium",
         "gpt-5.6-sol",
         "gpt-5.6-terra",
         "glm-5.4",
@@ -593,7 +593,6 @@ def test_current_release_refreshes_every_reviewed_snapshot_row():
         }
 
     assert retired_on("2026-12-18") == {"mai-thinking-1"}
-    assert retired_on("2026-12-19") == {"gemini-helium"}
     assert "mai-thinking-1" not in retired_on("2026-12-07")
     assert retired_on("2026-12-03") == {"gemini-4-argon"}
     assert retired_on("2026-12-09") == {"codestral-2501"}
@@ -616,11 +615,7 @@ def test_current_release_refreshes_every_reviewed_snapshot_row():
         "o3-pro-2025-06-10",
     }
     assert retired_on("2026-12-02") == {
-        "claude-opus-4-5-20251101",
         "claude-sonnet-4-5-20250929",
-        "gpt-5.3-codex",
-        "gpt-5.1",
-        "gpt-5.1-2025-11-13",
         "gemini-2.5-pro",
         "gemini-2.5-flash",
         "minimax-m2.5",
@@ -633,8 +628,30 @@ def test_current_release_refreshes_every_reviewed_snapshot_row():
         "m2-her",
     } | {
         model
-        for provider, model in PUBLIC_RETIREMENTS
-        if provider in {"mistral", "bedrock"} and model != "codestral-2501"
+        for (provider, model), row in PUBLIC_RETIREMENTS.items()
+        if provider in {"mistral", "bedrock"}
+        and model != "codestral-2501"
+        and row["status"] == "retired"
+    }
+    # The rows still scheduled to retire (or active) were re-read on 2026-12-19.
+    assert retired_on("2026-12-19") == {
+        "gemini-helium",
+        "claude-opus-4-5-20251101",
+        "gpt-5.3-codex",
+        "gpt-5.1",
+        "gpt-5.1-2025-11-13",
+        "amazon.ergo-1.0",
+        "codestral-2508",
+        "mistral-large-2512",
+        "mistral-medium-3-5",
+        "anthropic.claude-sonnet-4-5-20250929-v1:0",
+        "anthropic.claude-opus-4-5-20251101-v1:0",
+        "anthropic.claude-opus-4-1-20250805-v1:0",
+        "anthropic.claude-3-7-sonnet-20250219-v1:0",
+        "anthropic.claude-3-5-sonnet-20240620-v1:0",
+        "anthropic.claude-3-5-sonnet-20241022-v2:0",
+        "anthropic.claude-3-sonnet-20240229-v1:0",
+        "anthropic.claude-3-haiku-20240307-v1:0",
     }
 
 

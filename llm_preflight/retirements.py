@@ -199,7 +199,7 @@ _ANTHROPIC: dict[str, dict[str, Any]] = {
     "claude-opus-4-7": _anthropic("active"),
     "claude-opus-4-6": _anthropic("active"),
     "claude-opus-4-5-20251101": _anthropic(
-        "deprecated", "2027-01-22", "claude-opus-5-5", as_of="2026-12-02"
+        "deprecated", "2027-01-22", "claude-opus-5-5", as_of="2026-12-19"
     ),
     "claude-opus-4-1-20250805": _anthropic("retired", "2026-08-05", "claude-opus-4-8"),
     "claude-opus-4-20250514": _anthropic("retired", "2026-06-15", "claude-opus-4-8"),
@@ -271,13 +271,13 @@ _OPENAI: dict[str, dict[str, Any]] = {
     "gpt-4.1-mini-2025-04-14": _openai("deprecated", "2027-01-14", "gpt-6-luna"),
     # 2026-10-01 announcement
     "gpt-5.3-codex": _openai(
-        "deprecated", "2027-04-01", "gpt-6.2-sol", as_of="2026-12-02"
+        "deprecated", "2027-04-01", "gpt-6.2-sol", as_of="2026-12-19"
     ),
     "gpt-5.4-nano": _openai("deprecated", "2027-04-01", "gpt-6-luna"),
     "gpt-5.4-nano-2026-03-17": _openai("deprecated", "2027-04-01", "gpt-6-luna"),
-    "gpt-5.1": _openai("deprecated", "2027-04-01", "gpt-6.2-sol", as_of="2026-12-02"),
+    "gpt-5.1": _openai("deprecated", "2027-04-01", "gpt-6.2-sol", as_of="2026-12-19"),
     "gpt-5.1-2025-11-13": _openai(
-        "deprecated", "2027-04-01", "gpt-6.2-sol", as_of="2026-12-02"
+        "deprecated", "2027-04-01", "gpt-6.2-sol", as_of="2026-12-19"
     ),
     # 2026-09-11: no replacement named on the page
     "gpt-5.4-cyber": _openai("retired", "2026-10-01"),
@@ -459,7 +459,7 @@ _BEDROCK: dict[str, dict[str, Any]] = {
             ),
         ),
         ("deprecated", "2027-04-27", "us-gov-east-1 us-gov-west-1"),
-        as_of="2026-12-02",
+        as_of="2026-12-19",
     ),
     "anthropic.claude-opus-4-5-20251101-v1:0": _bedrock(
         (
@@ -476,11 +476,11 @@ _BEDROCK: dict[str, dict[str, Any]] = {
                 "us-west-2"
             ),
         ),
-        as_of="2026-12-02",
+        as_of="2026-12-19",
     ),
     "anthropic.claude-opus-4-1-20250805-v1:0": _bedrock(
         ("deprecated", "2027-01-08", "us-east-1 us-east-2 us-west-2"),
-        as_of="2026-12-02",
+        as_of="2026-12-19",
     ),
     "anthropic.claude-sonnet-4-20250514-v1:0": _bedrock(
         (
@@ -498,20 +498,20 @@ _BEDROCK: dict[str, dict[str, Any]] = {
     ),
     "anthropic.claude-3-7-sonnet-20250219-v1:0": _bedrock(
         ("deprecated", "2026-11-13", "ap-south-1 eu-west-2"),
-        as_of="2026-12-02",
+        as_of="2026-12-19",
     ),
     "anthropic.claude-3-5-sonnet-20240620-v1:0": _bedrock(
         ("deprecated", "2026-11-13", "ap-northeast-2 ap-south-1 ap-southeast-1"),
-        as_of="2026-12-02",
+        as_of="2026-12-19",
     ),
     "anthropic.claude-3-5-sonnet-20241022-v2:0": _bedrock(
         ("deprecated", "2026-11-13", "ap-northeast-2 ap-south-1 ap-southeast-1"),
-        as_of="2026-12-02",
+        as_of="2026-12-19",
     ),
     "anthropic.claude-3-sonnet-20240229-v1:0": _bedrock(
         ("deprecated", "2026-11-13", "ap-south-1 ap-southeast-1 eu-west-2 sa-east-1"),
         ("deprecated", "2026-11-27", "ca-central-1"),
-        as_of="2026-12-02",
+        as_of="2026-12-19",
     ),
     "anthropic.claude-3-haiku-20240307-v1:0": _bedrock(
         (
@@ -529,9 +529,9 @@ _BEDROCK: dict[str, dict[str, Any]] = {
             "ap-northeast-2 ap-south-1 ap-southeast-1 eu-central-2 sa-east-1",
         ),
         ("deprecated", "2026-11-27", "ca-central-1"),
-        as_of="2026-12-02",
+        as_of="2026-12-19",
     ),
-    "amazon.ergo-1.0": _row("active", source_url=BEDROCK_ERGO_URL, as_of="2026-12-02"),
+    "amazon.ergo-1.0": _row("active", source_url=BEDROCK_ERGO_URL, as_of="2026-12-19"),
 }
 
 # MiniMax: the LLM rows of the "Retired Models" table on the official model
@@ -595,7 +595,7 @@ _MISTRAL: dict[str, dict[str, Any]] = {
         "retired" if retires < "2026-12-02" else "deprecated",
         retires,
         replacement,
-        as_of="2026-12-02",
+        as_of="2026-12-02" if retires < "2026-12-02" else "2026-12-19",
     )
     for models, retires, replacement in (
         (("codestral-2508",), "2026-12-31", None),

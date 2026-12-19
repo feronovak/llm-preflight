@@ -68,8 +68,9 @@ safe mapping to one snapshot row (`alias_unmapped`), or no file was read, `pass`
 means every referenced model the snapshot lists is active, and `none` means
 no reference is in the retirement snapshot. Report
 `retirement_snapshot.valid_until`, the last day before the oldest bundled row
-turns stale. The result lists the first 25 references and findings, most
-severe first, with totals in `counts`; pass `all: true` for every one. It
+turns stale. A list of more than 25 references or
+findings is cut to its 25 most severe, most severe first (a shorter list keeps
+the CLI order), with totals in `counts`; pass `all: true` for every one. It
 covers only literal model IDs; a model chosen at run time needs
 review.
 
@@ -1050,8 +1051,8 @@ def _tools() -> list[dict[str, Any]]:
             "description": (
                 "Audit literal model IDs in workspace source files for retirement "
                 "and pricing verdicts. Needs no benchmark config; makes no "
-                "provider request. Lists the first 25 references and findings, "
-                "most severe first; pass all for every one."
+                "provider request. Cuts more than 25 references or findings to "
+                "the 25 most severe, most severe first; pass all for every one."
             ),
             "inputSchema": {
                 "type": "object",
@@ -1061,8 +1062,8 @@ def _tools() -> list[dict[str, Any]]:
                         "type": "boolean",
                         "description": (
                             "Return every reference and finding, as the CLI --all "
-                            "does; without it the result lists the first 25 of "
-                            "each, most severe first."
+                            "does; without it a list of more than 25 is cut to "
+                            "its 25 most severe, most severe first."
                         ),
                     },
                 },

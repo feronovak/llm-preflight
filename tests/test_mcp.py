@@ -205,8 +205,8 @@ def test_standard_mcp_describes_safe_tools_and_exposes_the_safe_workflow(tmp_pat
                 "type": "boolean",
                 "description": (
                     "Return every reference and finding, as the CLI --all does; "
-                    "without it the result lists the first 25 of each, most "
-                    "severe first."
+                    "without it a list of more than 25 is cut to its 25 most "
+                    "severe, most severe first."
                 ),
             },
         },
@@ -1414,6 +1414,9 @@ def test_audit_source_capped_result_lists_retired_before_unknown(
     assert statuses[3:] == ["unknown"] * 22
     lines = [item["line"] for item in content["references"][3:]]
     assert lines == sorted(lines)
+    finding_statuses = [item["retirement"]["status"] for item in content["findings"]]
+    assert finding_statuses[:3] == ["retired"] * 3
+    assert finding_statuses[3:] == ["unknown"] * 22
 
 
 def test_audit_source_at_the_limit_omits_nothing(tmp_path, audit_snapshot):
@@ -1439,6 +1442,11 @@ def test_audit_source_all_returns_every_reference_and_finding(tmp_path, audit_sn
     assert content["limit"] is None
     assert content["omitted"] == {"references": 0, "findings": 0}
     assert content["counts"]["references"] == 60
+    cli_json = json.loads(
+        json.dumps(mcp.audit_source(tmp_path, today=date(2026, 10, 9)))
+    )
+    extra = {"limit", "omitted", "counts"}
+    assert {k: v for k, v in content.items() if k not in extra} == cli_json
     assert [block["type"] for block in result["content"]] == ["text"]
     assert result["content"][0]["text"].startswith("Decision: fail")
 

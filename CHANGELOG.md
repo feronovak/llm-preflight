@@ -6,6 +6,8 @@ All notable changes to this project are documented here.
 
 ### Added
 
+- `--audit-source PATH --call-sites` also reads Anthropic Messages API calls in Python files and reports settings the Claude 5.5 models reject or handle differently: `temperature`, `top_p` and `top_k`, thinking budgets, disabled thinking, forced `tool_choice`, assistant prefill, `content[0]` reads and a small `max_tokens`. It is advisory and offline: the decision and exit codes are unchanged, values built at runtime are listed as `not_checked`, and each finding carries the migration-guide URL and the `2026-12-18` review date. Without the flag the output is unchanged. See [CLI reference](docs/reference/cli.md).
+
 - `mistral-5-flash` and `mistral-5-nano` (and their `mistral-5-0-flash` and `mistral-5-0-nano` aliases) are now bundled `mistral` price rows, read from Mistral's [pricing page](https://docs.mistral.ai/inference/pricing) on 2026-12-18: Flash at 0.21 input, 0.025 cached input and 0.60 output, Nano at 0.105 input, 0.0125 cached input and 0.30 output per million tokens. Both are in Public Preview and tier 3 in the [model importance](docs/data/README.md#model-importance) data. See [current snapshots](docs/guides/current-snapshots.md).
 
 ### Fixed

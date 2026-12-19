@@ -445,6 +445,12 @@
       "reason": "Gemini 4 generation, listed on the official models page 2026-11-19"
     },
     {
+      "provider": "gemini",
+      "model": "gemini-helium",
+      "tier": 1,
+      "reason": "Gemini 4 generation, listed on the official models page 2026-12-19"
+    },
+    {
       "provider": "meta",
       "model": "muse-ember-1.0",
       "tier": 2,

@@ -1,0 +1,29 @@
+{
+  "schema_version": 1,
+  "observed_on": "2026-12-19",
+  "tool_version": "2.31.1",
+  "model": "gemini-helium",
+  "route": "Gemini native",
+  "purpose": "one live request on the Gemini native route to check the bundled rates",
+  "requests": 1,
+  "request": {
+    "max_output_tokens": 256,
+    "retry": {
+      "max_attempts": 1
+    }
+  },
+  "observed_model": "gemini-helium",
+  "valid": true,
+  "latency_seconds": 1.5698053460218944,
+  "input_tokens": 70,
+  "output_tokens": 63,
+  "estimated_cost_usd": 0.0005775,
+  "bundled_rates_usd_per_million": {
+    "input": 1.5,
+    "output": 7.5,
+    "cached_input": 0.075
+  },
+  "cost_check": "70 x 1.50/1e6 + 63 x 7.50/1e6 = 0.0005775",
+  "pricing_fingerprint": "43c9ce6516945b84c79bb7744f3e279934263b6b5f95608099a16b9781406c33",
+  "result_sha256": "3447714ee325e07aa1f2ab091bcaec513758337629b006e2a9641a5564dadf8c"
+}

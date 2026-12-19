@@ -14,7 +14,7 @@ become stale on 2027-01-02. The official pages now list Sol at 5.00 input and
 `glm-5.3`, `glm-5.3-flash` and `glm-5.3-flashx` rows were reviewed on 2026-12-02 and become stale on 2027-01-02. The four `deepseek` rows were re-read on 2026-12-15 and become stale on 2027-01-15: prices are unchanged, and `deepseek-flash` is now served by DeepSeek-V4.1-Flash-1214. The four `minimax` rows were re-read against MiniMax's pricing page on 2026-12-15 and become stale on 2027-01-15: the `MiniMax-M3`, `MiniMax-M3.1-Flash` and `MiniMax-M4` prices are unchanged, and `MiniMax-M4-Highspeed` is new. The `gpt-6-cyber` row was reviewed on 2026-12-03 and becomes stale on 2027-01-03: the official model page now lists the long-context cache-write rate. The two `bedrock` rows were reviewed on 2026-12-02 (stale
 2027-01-02) and the six `cohere` rows on 2026-12-03 (stale 2027-01-03). The `kimi-k3.1-pro` and `kimi-k3.1-pro-highspeed` rows were reviewed on 2026-12-05 and become stale on 2027-01-05. Every other price row
 was reviewed on 2026-12-07 and becomes stale on 2027-01-07. Explicit owner overrides
-retain their own evidence and review dates. The six `meta` Muse rows were re-read against Meta's pricing page on 2026-12-15 with every value unchanged, and become stale on 2027-01-15. The `claude-mythos-5`, `claude-mythos-5-1`, `claude-sonnet-5-5`, `claude-haiku-5-5` and `claude-haiku-4-5-20251001` rows were re-read against their official overview pages on 2026-12-12 and become stale on 2027-01-12. The `gpt-6.3-astra` row was reviewed on 2026-12-12 and becomes stale on 2027-01-12. The five `qwen` rows were re-read on 2026-12-15 and become stale on 2027-01-15. The four `mistral-5` rows (Flash and Nano, each with its `mistral-5-0` alias) were read from Mistral's pricing page on 2026-12-18 and become stale on 2027-01-18; both models are in Public Preview and were measured live on 2026-12-19.
+retain their own evidence and review dates. The six `meta` Muse rows were re-read against Meta's pricing page on 2026-12-15 with every value unchanged, and become stale on 2027-01-15. The `claude-mythos-5`, `claude-mythos-5-1`, `claude-sonnet-5-5`, `claude-haiku-5-5` and `claude-haiku-4-5-20251001` rows were re-read against their official overview pages on 2026-12-12 and become stale on 2027-01-12. The `gpt-6.3-astra` row was reviewed on 2026-12-12 and becomes stale on 2027-01-12. The five `qwen` rows were re-read on 2026-12-15 and become stale on 2027-01-15. The four `mistral-5` rows (Flash and Nano, each with its `mistral-5-0` alias) were read from Mistral's pricing page on 2026-12-18 and become stale on 2027-01-18; both models are in Public Preview and were measured live on 2026-12-19. The `gemini-helium` row was read from Google's pricing page on 2026-12-19 and becomes stale on 2027-01-19.
 
 The [latest comparison](observed-model-comparison.md) measured 35 models with
 eight cases each: 19 native routes on 2026-10-29, Claude Fable 5.2 and
@@ -115,6 +115,7 @@ Responses API, so a run needs `adapter: openai_responses`.
 | `gemini` | `gemini-4-carbon` | 4.00 | 20.00 | 2026-12-07 |
 | `gemini` | `gemini-4-hydrogen` | 1.50 | 7.50 | 2026-12-07 |
 | `gemini` | `gemini-4-neon` | 3.00 | 15.00 | 2026-12-07 |
+| `gemini` | `gemini-helium` | 1.50 | 7.50 | 2026-12-19 |
 | `gemini` | `gemini-3.8-flash` | 0.75 | 3.75 | 2026-12-07 |
 | `gemini` | `gemini-3.6-flash` | 0.75 | 3.75 | 2026-12-07 |
 | `gemini` | `gemini-3.1-pro-preview` | 2.00 | 12.00 | 2026-12-07 |
@@ -293,7 +294,7 @@ times the Standard input rate (Gemini 3 and earlier are unchanged), per the
 | Model | From | Cache write |
 |---|---|---:|
 | `gemini-4-argon`, `gemini-4-carbon` | 2027-01-12 | 5.00 |
-| `gemini-4-hydrogen` | 2027-01-12 | 1.875 |
+| `gemini-4-hydrogen`, `gemini-helium` | 2027-01-12 | 1.875 |
 | `gemini-4-neon` | 2027-01-12 | 3.75 |
 
 Google's responses report no count of written tokens, so from that date the
@@ -301,7 +302,7 @@ cost of a Gemini 4 request with uncached input and no reported write count is
 unknown: the run is `inconclusive` and lists the model under `unpriced_models`.
 Plans and cost caps price input at the write rate. To keep the run priced, set
 `input_cost_per_million` at the write rate (5.00 for `gemini-4-argon` and
-`gemini-4-carbon`, 1.875 for `gemini-4-hydrogen`, 3.75 for `gemini-4-neon`)
+`gemini-4-carbon`, 1.875 for `gemini-4-hydrogen` and `gemini-helium`, 3.75 for `gemini-4-neon`)
 together with `output_cost_per_million` on the model yourself. A model with your
 own prices stays priced only without a `cache_write_input_cost_per_million` on the model or in a
 `pricing_tiers` entry: a write rate you set does not make the unreported write count known, so the cost

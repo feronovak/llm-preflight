@@ -132,7 +132,10 @@ def _timestamp(value: Any, label: str) -> datetime:
         raise ValueError(f"{label} must be an ISO-8601 timestamp") from exc
     if timestamp.tzinfo is None:
         raise ValueError(f"{label} must include a timezone")
-    return timestamp.astimezone(timezone.utc)
+    try:
+        return timestamp.astimezone(timezone.utc)
+    except OverflowError as exc:
+        raise ValueError(f"{label} is outside the supported date range") from exc
 
 
 def _fingerprint(value: Any) -> str:

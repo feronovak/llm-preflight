@@ -46,7 +46,14 @@ def _version() -> str:
 BASE_VERSION = _version()
 MAJOR, MINOR, PATCH = (int(part) for part in BASE_VERSION.split("."))
 NEXT_VERSION = f"{MAJOR}.{MINOR}.{PATCH + 1}"
-PREVIOUS_VERSION = f"{MAJOR}.{MINOR}.{max(PATCH - 1, 0)}"
+# Any version below the base: the first release of a minor line has PATCH 0.
+PREVIOUS_VERSION = (
+    f"{MAJOR}.{MINOR}.{PATCH - 1}"
+    if PATCH
+    else f"{MAJOR}.{MINOR - 1}.0"
+    if MINOR
+    else f"{MAJOR - 1}.0.0"
+)
 
 
 def _git(repo: Path, *args: str) -> str:

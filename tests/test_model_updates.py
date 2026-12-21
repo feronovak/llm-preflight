@@ -488,7 +488,6 @@ def test_current_release_refreshes_every_reviewed_snapshot_row():
         return {m for (_, m), rates in PUBLIC_PRICING.items() if rates[2] == day}
 
     assert {rates[2] for rates in PUBLIC_PRICING.values()} == {
-        "2026-12-05",
         "2026-12-07",
         "2026-12-12",
         "2026-12-15",
@@ -533,10 +532,6 @@ def test_current_release_refreshes_every_reviewed_snapshot_row():
         "claude-haiku-4-5-20251001",
         "gpt-6.3-astra",
     }
-    assert priced_on("2026-12-05") == {
-        "kimi-k3.1-pro",
-        "kimi-k3.1-pro-highspeed",
-    }
     assert priced_on("2026-12-19") == {
         "gemini-helium",
         "gpt-5.6-sol",
@@ -575,6 +570,8 @@ def test_current_release_refreshes_every_reviewed_snapshot_row():
     }
     assert priced_on("2026-12-21") == {
         "gpt-6-cyber",
+        "kimi-k3.1-pro",
+        "kimi-k3.1-pro-highspeed",
         "command-r-plus-08-2024",
         "command-r-03-2024",
         "command-r",

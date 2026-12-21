@@ -1,6 +1,6 @@
 # GitHub Marketplace Action
 
-Use the `v2.31.3` Action with `package-version: "2.31.3"` for reproducible CI.
+Use the `v2.32.0` Action with `package-version: "2.32.0"` for reproducible CI.
 An immutable release tag keeps the default of the release before it. An inconclusive paid decision remains exit 3; null cost
 and incomplete subtotals remain visible in attached evidence.
 
@@ -13,14 +13,14 @@ contract-preflight gate, not an evaluation platform or deployment approval.
 ```yaml
 steps:
   - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
-  - uses: feronovak/llm-preflight@d54e010a761ad4597d5abdb77fa92ea246129477 # v2.31.3
+  - uses: feronovak/llm-preflight@63abf82133523f85789d4fb02008623b267eccfb # v2.32.0
     with:
       config: benchmark.json
-      package-version: "2.31.3"
+      package-version: "2.32.0"
 ```
 
 The Action installs the exact `package-version` input. If PyPI does not yet serve that version, the install step retries for about 10 minutes (30 attempts, 20 s apart), then fails with `PyPI does not yet serve llm-preflight==<version>` (exit 1). The current repository
-source defaults to `2.31.3`; each release tag defaults to the package version of the release before it. The `v2.22.1` release tag retains the `2.22.0`
+source defaults to `2.32.0`; each release tag defaults to the package version of the release before it. The `v2.22.1` release tag retains the `2.22.0`
 default, so the example sets the input explicitly. The default execution path
 makes no provider generation request. For a non-mock config, the `--doctor`
 step exits 1 when a model's key variable is unset, so supply each key variable
@@ -56,7 +56,7 @@ and the notice printed during its last 7 days.
 
 Pin the Action by commit SHA with the release tag as a trailing comment, because a tag is a moving reference. Dependabot moves the SHA and its tag comment together but not the `package-version` input. A tag's
 `action.yml` defaults to the package version of the release before it
-(for example `v2.31.3` defaults to the release before it), so a pin without `package-version` installs the previous
+(for example `v2.32.0` defaults to the release before it), so a pin without `package-version` installs the previous
 release and its data expires a release earlier. Keep `package-version` in
 your workflow, set to the tag's version, and bump both together:
 
@@ -72,10 +72,10 @@ updates:
 
 ```yaml
 steps:
-  - uses: feronovak/llm-preflight@d54e010a761ad4597d5abdb77fa92ea246129477 # v2.31.3
+  - uses: feronovak/llm-preflight@63abf82133523f85789d4fb02008623b267eccfb # v2.32.0
     with:
       config: benchmark.json
-      package-version: "2.31.3"
+      package-version: "2.32.0"
 ```
 
 Dependabot's pull request changes the tag; edit `package-version` in that pull
@@ -95,10 +95,10 @@ credentials in GitHub Secrets rather than in a file in the repository.
 ```yaml
 steps:
   - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
-  - uses: feronovak/llm-preflight@d54e010a761ad4597d5abdb77fa92ea246129477 # v2.31.3
+  - uses: feronovak/llm-preflight@63abf82133523f85789d4fb02008623b267eccfb # v2.32.0
     with:
       config: benchmark.json
-      package-version: "2.31.3"
+      package-version: "2.32.0"
       run-paid: "true"
     env:
       OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
@@ -171,7 +171,7 @@ the pull request's head commit as `commit`; it then checks that commit's
 configuration with the workflow and credentials of `main`. The protected
 environment's required reviewers approve each paid run.
 
-The workflow below uses `v2.31.3` with `package-version` `2.31.3`. The older `v2.22.1` release tag retains the `2.22.0` default; explicit package pins also make older tag behavior clear.
+The workflow below uses `v2.32.0` with `package-version` `2.32.0`. The older `v2.22.1` release tag retains the `2.22.0` default; explicit package pins also make older tag behavior clear.
 
 ```yaml
 name: LLM preflight record
@@ -197,10 +197,10 @@ jobs:
         with:
           ref: ${{ inputs.commit || github.sha }}
           persist-credentials: false
-      - uses: feronovak/llm-preflight@d54e010a761ad4597d5abdb77fa92ea246129477 # v2.31.3
+      - uses: feronovak/llm-preflight@63abf82133523f85789d4fb02008623b267eccfb # v2.32.0
         with:
           config: benchmark.json
-          package-version: "2.31.3"
+          package-version: "2.32.0"
           run-paid: "true"
           attest: "true"
           sign: "true"

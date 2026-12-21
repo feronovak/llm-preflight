@@ -196,6 +196,7 @@ def _haiku_findings(sw, monkeypatch, prompt, completion):
     item = {
         "id": "anthropic/claude-haiku-4.5",
         "pricing": {"prompt": prompt, "completion": completion},
+        "architecture": {"output_modalities": ["text"]},
     }
     return sw.openrouter_findings({"data": [item]})
 
@@ -985,6 +986,7 @@ def _ack(sw, monkeypatch, bundled=(0.15, 0.5), seen=("0.0000000399", "0.00000007
     item = {
         "id": "z-ai/glm-5.3-flash",
         "pricing": {"prompt": seen[0], "completion": seen[1]},
+        "architecture": {"output_modalities": ["text"]},
     }
     acknowledged: list = []
     findings = sw.openrouter_findings({"data": [item]}, acknowledged=acknowledged)
@@ -1019,7 +1021,9 @@ def test_main_lists_acknowledged_in_json_and_text(sw, monkeypatch, capsys):
     monkeypatch.setattr(sw, "PUBLIC_PRICING", {ACK_KEY: (0.15, 0.5, "2026-11-21")})
     monkeypatch.setattr(sw, "ACKNOWLEDGED_PRICE_SIGNALS", {ACK_KEY: ACK_ROW})
     pricing = {"prompt": "0.0000000399", "completion": "0.0000000784"}
-    router = json.dumps({"data": [{"id": "z-ai/glm-5.3-flash", "pricing": pricing}]})
+    item = {"id": "z-ai/glm-5.3-flash", "pricing": pricing}
+    item["architecture"] = {"output_modalities": ["text"]}
+    router = json.dumps({"data": [item]})
 
     def read(url):
         if url == ROUTER:
@@ -1262,8 +1266,15 @@ def _shape_item(**changes):
         [{"slug": "openai/gpt-9", "pricing": {"prompt": "0.000001"}}],
         [{"id": "openai/gpt-4.1", "price": {"prompt": "0.000001"}}],
         [{"id": "openai/gpt-4.1", "pricing": {"prompt": "free"}}],
+        [{"id": "openai/gpt-4.1", "pricing": {"prompt": "0.000001"}, "modalities": {}}],
     ],
-    ids=["empty-list", "no-id", "renamed-pricing", "unparseable-price"],
+    ids=[
+        "empty-list",
+        "no-id",
+        "renamed-pricing",
+        "unparseable-price",
+        "renamed-architecture",
+    ],
 )
 def test_unreadable_openrouter_shape_is_fetch_failed(sw, items):
     with pytest.raises(sw.FetchError, match="unexpected JSON shape"):
@@ -1271,5 +1282,10 @@ def test_unreadable_openrouter_shape_is_fetch_failed(sw, items):
 
 
 def test_malformed_items_next_to_valid_ones_are_tolerated(sw):
-    items = [{"slug": "x"}, "junk", _shape_item()]
+    items = [
+        {"slug": "x"},
+        "junk",
+        {"id": "a/b", "pricing": {"prompt": "1"}},
+        _shape_item(),
+    ]
     assert _by_type(sw.openrouter_findings({"data": items}), "new-provider")

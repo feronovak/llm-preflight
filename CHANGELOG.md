@@ -6,7 +6,7 @@ All notable changes to this project are documented here.
 
 ### Fixed
 
-- The nightly source watch now reports `fetch-failed: unexpected JSON shape` for the OpenRouter model list when `data` is empty or no item has both an `id` and a readable price, where it used to return no findings silently. Malformed items next to valid ones are still skipped.
+- The nightly source watch now reports `fetch-failed: unexpected JSON shape` for the OpenRouter model list when `data` is empty or no item has both an `id` and a readable price, or no item has a readable `architecture.output_modalities`, where it used to return no findings silently. Malformed items next to valid ones are still skipped.
 
 ### Changed
 

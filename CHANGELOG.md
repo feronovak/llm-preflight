@@ -4,6 +4,10 @@ All notable changes to this project are documented here.
 
 ## Unreleased
 
+### Changed
+
+- The bundled `gemini` retirement row for `gemini-4-argon` was read again on 2026-12-21 against Google's [model page](https://aistudio.google.com/docs/models/gemini-4-argon) and [deprecations page](https://aistudio.google.com/docs/deprecations): it is still deprecated, shut down on 2026-12-15, with replacement `gemini-4-carbon`, so the row's status, `retirement_date` and `replacement` are unchanged and only its review date moves to 2026-12-21 (the stale note in its reason now starts on 2027-01-21). The verdict stays `retired` (`--ci` exits 1). Breaking: the review date of this row and the retirement snapshot date move to 2026-12-21, and the snapshot date is part of every plan, so a plan fingerprint changes for every config, not only those naming this model: an approval receipt recorded before this release verifies as `mismatch`, and so does a standing approval from `canary approve`, so `canary run` refuses the paid run until you approve the canary again with `canary approve`; a pending `retirement-pr` approval comment no longer matches its plan, so use the new `plan=<8 hex>` from the next `retirement-pr` run. Record receipts again with `--dry-run --approval-receipt --replace-approval-receipt`. `gate` and `verify` verdicts are unchanged. See [retirements](docs/guides/retirements.md).
+
 ## 2.32.0 - 2026-12-21
 
 ### Changed

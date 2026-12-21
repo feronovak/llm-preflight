@@ -584,13 +584,13 @@ def test_current_release_refreshes_every_reviewed_snapshot_row():
     }
     assert {row["as_of"] for row in PUBLIC_RETIREMENTS.values()} == {
         "2026-12-02",
-        "2026-12-03",
         "2026-12-07",
         "2026-12-09",
         "2026-12-15",
         "2026-12-16",
         "2026-12-18",
         "2026-12-19",
+        "2026-12-21",
     }
 
     def retired_on(day):
@@ -602,7 +602,7 @@ def test_current_release_refreshes_every_reviewed_snapshot_row():
 
     assert retired_on("2026-12-18") == {"mai-thinking-1"}
     assert "mai-thinking-1" not in retired_on("2026-12-07")
-    assert retired_on("2026-12-03") == {"gemini-4-argon"}
+    assert retired_on("2026-12-21") == {"gemini-4-argon"}
     assert retired_on("2026-12-09") == {"codestral-2501"}
     assert retired_on("2026-12-15") == {
         "muse-spark-1.3-contributor",

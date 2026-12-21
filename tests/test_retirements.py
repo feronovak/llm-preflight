@@ -692,7 +692,7 @@ def test_no_recorded_replacement_is_itself_deprecated_or_retired():
 def test_release_retirement_review_date_and_exact_freshness_boundary():
     summary = snapshot_summary()
     assert summary["oldest_as_of"] == "2026-12-02"
-    assert summary["newest_as_of"] == "2026-12-19"
+    assert summary["newest_as_of"] == "2026-12-21"
     assert (
         retirement_verdict("anthropic", "claude-sonnet-5-5", date(2027, 1, 6))[
             "decision"
@@ -1044,3 +1044,19 @@ def test_mistral_current_models_have_no_retirement_row():
         "ministral-8b-2512",
     ):
         assert ("mistral", model) not in PUBLIC_RETIREMENTS
+
+
+def test_gemini_4_argon_reread_keeps_the_retired_verdict():
+    assert PUBLIC_RETIREMENTS[("gemini", "gemini-4-argon")] == {
+        "status": "deprecated",
+        "as_of": "2026-12-21",
+        "source_url": "https://aistudio.google.com/docs/models/gemini-4-argon",
+        "retirement_date": "2026-12-15",
+        "replacement": "gemini-4-carbon",
+    }
+    fresh = retirement_verdict("gemini", "gemini-4-argon", date(2027, 1, 20))
+    assert (fresh["status"], fresh["decision"]) == ("retired", "fail")
+    assert fresh["reason"] == "retired on 2026-12-15"
+    stale = retirement_verdict("gemini", "gemini-4-argon", date(2027, 1, 21))
+    assert (stale["status"], stale["decision"]) == ("retired", "fail")
+    assert stale["reason"].endswith("older than 30 days, review " + stale["source_url"])

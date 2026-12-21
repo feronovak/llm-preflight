@@ -389,7 +389,7 @@ _GEMINI = {
         source_url="https://aistudio.google.com/docs/models/gemini-4-argon",
         retirement_date="2026-12-15",
         replacement="gemini-4-carbon",
-        as_of="2026-12-03",
+        as_of="2026-12-21",
     ),
     "gemini-4-neon": _row(
         "active", source_url=GEMINI_DEPRECATIONS_URL, as_of="2026-12-07"

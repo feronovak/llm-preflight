@@ -330,11 +330,11 @@ Carbon takes the same request shape and the same checks, per Google's
 its prices above were read from the official pricing page on 2026-12-07.
 Neon takes the Argon checks plus `XHIGH`; `MINIMAL` is rejected, per Google's
 [Gemini 4 Neon notes](https://aistudio.google.com/docs/whats-new-gemini-4-neon).
-Helium takes the Argon checks plus `MINIMAL` and `XHIGH`, so it accepts
-`MINIMAL` through `XHIGH`; Hydrogen takes the Argon checks plus `XHIGH`. Its
-rates are flat across the whole window: 3.00 input, 0.15 cached input and
+Neon's rates are flat across the whole window: 3.00 input, 0.15 cached input and
 15.00 output (USD per million tokens), read from the official pricing page on
 2026-11-19.
+Helium takes the Argon checks plus `MINIMAL` and `XHIGH`, so it accepts
+`MINIMAL` through `XHIGH`; Hydrogen takes the Argon checks plus `XHIGH`.
 Provider options cannot override the output cap used in the plan. Background
 long decode and server-managed conversation state are outside this adapter.
 

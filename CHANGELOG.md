@@ -4,6 +4,10 @@ All notable changes to this project are documented here.
 
 ## Unreleased
 
+### Fixed
+
+- The nightly source watch now reports `fetch-failed: unexpected JSON shape` for the OpenRouter model list when `data` is empty or no item has both an `id` and a readable price, where it used to return no findings silently. Malformed items next to valid ones are still skipped.
+
 ### Changed
 
 - The seven bundled price rows last reviewed on 2026-12-03 were re-read from their official pages on 2026-12-21 and re-dated; no price changed. The rows are `gpt-6-cyber` and the six `cohere` rows (`command-r-plus-08-2024`, `command-r-03-2024`, `command-r`, `command-r-plus-04-2024`, `command-r-plus`, `command-light`). They stay fresh through 2027-01-20: strict pricing no longer blocks them from 2027-01-03. Breaking: a plan that names one of the re-dated price rows now hashes differently, so an approval receipt recorded for it before this change verifies as `mismatch` (`--dry-run --verify-approval-receipt` exits 1 where it exited 0, and `migrate --run` refuses), a standing approval from `canary approve` for it no longer matches, so `canary run` refuses the paid run until you approve the canary again with `canary approve`, and a pending `retirement-pr` approval comment for it no longer matches its plan. Record the receipt again with `--dry-run --approval-receipt --replace-approval-receipt` and use the new `plan=<8 hex>` from the next `retirement-pr` run. Plans that name none of these rows are unchanged, and `gate` and `verify` verdicts are unchanged. See [current snapshots](docs/guides/current-snapshots.md).

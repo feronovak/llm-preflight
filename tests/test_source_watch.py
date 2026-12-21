@@ -1102,8 +1102,10 @@ def test_bundled_and_page_watched_authors_are_not_new_providers(sw, monkeypatch)
         sw, "MODEL_PAGES", {"cohere": "https://docs.cohere.com/docs/models"}
     )
     payload = {"data": [
-        {"id": "cohere/command-a", "architecture": {"output_modalities": ["text"]}},
-        {"id": "openai/gpt-new", "architecture": {"output_modalities": ["text"]}},
+        {"id": "cohere/command-a", "pricing": {"prompt": "0.000001"},
+         "architecture": {"output_modalities": ["text"]}},
+        {"id": "openai/gpt-new", "pricing": {"prompt": "0.000001"},
+         "architecture": {"output_modalities": ["text"]}},
     ]}  # fmt: skip
     assert not _by_type(sw.openrouter_findings(payload), "new-provider")
 
@@ -1241,3 +1243,33 @@ def test_text_in_a_skipped_tag_does_not_decide_the_row(sw):
         "Claude Sonnet 5.5</td><td>$3</td></tr></table></main>"
     )
     assert "$3" in _kept(sw, html)
+
+
+def _shape_item(**changes):
+    item = {
+        "id": "mistral/new-one",
+        "pricing": {"prompt": "0.000001", "completion": "0.000005"},
+        "architecture": {"output_modalities": ["text"]},
+    }
+    item.update(changes)
+    return item
+
+
+@pytest.mark.parametrize(
+    "items",
+    [
+        [],
+        [{"slug": "openai/gpt-9", "pricing": {"prompt": "0.000001"}}],
+        [{"id": "openai/gpt-4.1", "price": {"prompt": "0.000001"}}],
+        [{"id": "openai/gpt-4.1", "pricing": {"prompt": "free"}}],
+    ],
+    ids=["empty-list", "no-id", "renamed-pricing", "unparseable-price"],
+)
+def test_unreadable_openrouter_shape_is_fetch_failed(sw, items):
+    with pytest.raises(sw.FetchError, match="unexpected JSON shape"):
+        sw.openrouter_findings({"data": items})
+
+
+def test_malformed_items_next_to_valid_ones_are_tolerated(sw):
+    items = [{"slug": "x"}, "junk", _shape_item()]
+    assert _by_type(sw.openrouter_findings({"data": items}), "new-provider")

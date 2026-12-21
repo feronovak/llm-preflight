@@ -1,12 +1,12 @@
 # Official pricing snapshots and native routes
 
-**Last reviewed:** 2026-12-19 · **As of:** v2.31.3
+**Last reviewed:** 2026-12-21 · **As of:** v2.32.0
 
 This is not a ranking or a complete list of callable models. The catalogue can
 discover IDs returned by supported metadata endpoints; configured native routes
 are described in [native provider checks](native-providers.md).
 
-Package version: **2.31.3**. The table records this version's reviewed
+Package version: **2.32.0**. The table records this version's reviewed
 public-route rates, not account access or model quality.
 The `gpt-5.6-sol`, `gpt-5.6-terra` rows were re-read on 2026-12-19 and
 become stale on 2027-01-19. The official pages list Sol at 5.00 input and
@@ -329,7 +329,9 @@ Carbon takes the same request shape and the same checks, per Google's
 [Gemini 4 Carbon notes](https://aistudio.google.com/docs/whats-new-gemini-4-carbon);
 its prices above were read from the official pricing page on 2026-12-07.
 Neon takes the Argon checks plus `XHIGH`; `MINIMAL` is rejected, per Google's
-[Gemini 4 Neon notes](https://aistudio.google.com/docs/whats-new-gemini-4-neon). Its
+[Gemini 4 Neon notes](https://aistudio.google.com/docs/whats-new-gemini-4-neon).
+Helium takes the Argon checks plus `MINIMAL` and `XHIGH`, so it accepts
+`MINIMAL` through `XHIGH`; Hydrogen takes the Argon checks plus `XHIGH`. Its
 rates are flat across the whole window: 3.00 input, 0.15 cached input and
 15.00 output (USD per million tokens), read from the official pricing page on
 2026-11-19.

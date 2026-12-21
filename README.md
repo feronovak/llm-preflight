@@ -2,7 +2,7 @@
 
 <!-- mcp-name: io.github.feronovak/llm-preflight -->
 
-**Last reviewed:** 2026-12-19 · **As of:** v2.31.3
+**Last reviewed:** 2026-12-21 · **As of:** v2.32.0
 
 [![PyPI](https://img.shields.io/pypi/v/llm-preflight)](https://pypi.org/project/llm-preflight/)
 [![Tests](https://github.com/feronovak/llm-preflight/actions/workflows/tests.yml/badge.svg)](https://github.com/feronovak/llm-preflight/actions/workflows/tests.yml)
@@ -141,6 +141,15 @@ For benchmark runs, read the decision before acting:
 
 ## New
 
+- The MCP `audit_source` tool now cuts a list of more than 25 references or
+  findings to its 25 most severe and adds `limit`, `omitted` and `counts`; pass
+  `all: true` for every one. The CLI output is unchanged. See
+  [MCP](https://github.com/feronovak/llm-preflight/blob/main/docs/automation/mcp.md).
+- The seven price rows last reviewed on 2026-12-03 (`gpt-6-cyber` and six
+  `cohere` rows) were read again and re-dated with no change to a price. A plan
+  that names one of them hashes differently, so approval receipts and standing
+  approvals for it verify as `mismatch`; record them again. They stay fresh
+  through 2027-01-20. See [current snapshots](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/current-snapshots.md).
 - New bundled `gemini` price and retirement row: `gemini-helium` (tier 1). A config
   naming it is now priced and gets the Gemini 4 request checks, and its measured
   run (8/8 valid) is in the observed results below. The new retirement row moves
@@ -163,7 +172,7 @@ For benchmark runs, read the decision before acting:
   the other references. See
   [retirement fix PR](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/retirement-fix-pr.md).
 
-See the [CHANGELOG](https://github.com/feronovak/llm-preflight/blob/main/CHANGELOG.md) for the full 2.31.3 entries, including each
+See the [CHANGELOG](https://github.com/feronovak/llm-preflight/blob/main/CHANGELOG.md) for the full 2.32.0 entries, including each
 `Breaking:` change with the old and new behaviour.
 
 Everything else is on the [releases page](https://github.com/feronovak/llm-preflight/releases).

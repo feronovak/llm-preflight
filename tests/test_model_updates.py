@@ -488,13 +488,13 @@ def test_current_release_refreshes_every_reviewed_snapshot_row():
         return {m for (_, m), rates in PUBLIC_PRICING.items() if rates[2] == day}
 
     assert {rates[2] for rates in PUBLIC_PRICING.values()} == {
-        "2026-12-03",
         "2026-12-05",
         "2026-12-07",
         "2026-12-12",
         "2026-12-15",
         "2026-12-18",
         "2026-12-19",
+        "2026-12-21",
     }
     # The post-promotion gpt-5.6 Sol rates and the unchanged Terra rates were
     # read from the official pages on 2026-12-02 and again on 2026-12-19.
@@ -573,7 +573,15 @@ def test_current_release_refreshes_every_reviewed_snapshot_row():
         "gpt-6.2-astra",
         "gpt-6.2-sol",
     }
-    assert priced_on("2026-12-03") >= {"gpt-6-cyber"}
+    assert priced_on("2026-12-21") == {
+        "gpt-6-cyber",
+        "command-r-plus-08-2024",
+        "command-r-03-2024",
+        "command-r",
+        "command-r-plus-04-2024",
+        "command-r-plus",
+        "command-light",
+    }
     assert {row["as_of"] for row in PUBLIC_RETIREMENTS.values()} == {
         "2026-12-02",
         "2026-12-03",

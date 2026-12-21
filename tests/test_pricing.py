@@ -324,7 +324,7 @@ def test_gpt_6_cyber_pricing_has_cache_write_and_long_context_tiers():
     assert model["cached_input_cost_per_million"] == 2.0
     assert model["cache_write_input_cost_per_million"] == 25.0
     assert model["pricing_tiers"][1]["cache_write_input_cost_per_million"] == 50.0
-    assert model["pricing_metadata"]["as_of"] == "2026-12-03"
+    assert model["pricing_metadata"]["as_of"] == "2026-12-21"
     short = {"input_tokens": 272_000, "output_tokens": 100}
     long = {"input_tokens": 272_001, "output_tokens": 100}
     assert estimate_sample_cost(short, model) == pytest.approx(
@@ -875,7 +875,7 @@ def test_cohere_snapshot_prices_come_from_the_pricing_faq(
 
     assert model["input_cost_per_million"] == input_price
     assert model["output_cost_per_million"] == output_price
-    assert model["pricing_metadata"]["as_of"] == "2026-12-03"
+    assert model["pricing_metadata"]["as_of"] == "2026-12-21"
     assert model["pricing_metadata"]["source_url"] == "https://cohere.com/pricing"
 
 
@@ -910,12 +910,12 @@ def test_public_pricing_snapshot_is_reviewed_for_this_release():
         ("mistral", "mistral-5-0-nano"): (0.105, 0.3, "2026-12-18"),
         ("bedrock", "global.amazon.ergo-1.0"): (1.0, 3.0, "2026-12-19"),
         ("bedrock", "us.amazon.ergo-1.0"): (1.1, 3.3, "2026-12-19"),
-        ("cohere", "command-r-plus-08-2024"): (2.5, 10.0, "2026-12-03"),
-        ("cohere", "command-r-03-2024"): (0.5, 1.5, "2026-12-03"),
-        ("cohere", "command-r"): (0.5, 1.5, "2026-12-03"),
-        ("cohere", "command-r-plus-04-2024"): (3.0, 15.0, "2026-12-03"),
-        ("cohere", "command-r-plus"): (3.0, 15.0, "2026-12-03"),
-        ("cohere", "command-light"): (0.3, 0.6, "2026-12-03"),
+        ("cohere", "command-r-plus-08-2024"): (2.5, 10.0, "2026-12-21"),
+        ("cohere", "command-r-03-2024"): (0.5, 1.5, "2026-12-21"),
+        ("cohere", "command-r"): (0.5, 1.5, "2026-12-21"),
+        ("cohere", "command-r-plus-04-2024"): (3.0, 15.0, "2026-12-21"),
+        ("cohere", "command-r-plus"): (3.0, 15.0, "2026-12-21"),
+        ("cohere", "command-light"): (0.3, 0.6, "2026-12-21"),
         ("meta", "muse-wonder-1.0"): (4.0, 20.0, "2026-12-15"),
         ("meta", "muse-spark-1.3"): (1.25, 4.25, "2026-12-15"),
         ("meta", "muse-spark-1.2"): (1.25, 4.25, "2026-12-15"),
@@ -939,7 +939,7 @@ def test_public_pricing_snapshot_is_reviewed_for_this_release():
         ("openai", "gpt-6.3-astra"): (8.0, 40.0, "2026-12-12"),
         ("openai", "gpt-6-sol"): (2.0, 10.0, "2026-12-07"),
         ("openai", "gpt-6-luna"): (0.1, 0.5, "2026-12-07"),
-        ("openai", "gpt-6-cyber"): (20.0, 100.0, "2026-12-03"),
+        ("openai", "gpt-6-cyber"): (20.0, 100.0, "2026-12-21"),
         ("openai", "gpt-5.6-cyber"): (12.5, 75.0, "2026-12-07"),
         ("gemini", "gemini-3.1-flash-lite"): (0.25, 1.5, "2026-12-07"),
         ("gemini", "gemini-3.1-pro-preview"): (2.0, 12.0, "2026-12-07"),

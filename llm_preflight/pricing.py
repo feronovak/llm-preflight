@@ -47,6 +47,7 @@ PUBLIC_PRICING: dict[tuple[str, str], tuple[float, float, str]] = {
     ("openai", "gpt-6-sol"): (2.0, 10.0, "2026-12-07"),
     ("openai", "gpt-6-luna"): (0.1, 0.5, "2026-12-07"),
     ("openai", "gpt-6-cyber"): (20.0, 100.0, "2026-12-21"),
+    ("openai", "gpt-6.2-cyber"): (40.0, 200.0, "2026-12-22"),
     ("openai", "gpt-5.6-cyber"): (12.5, 75.0, "2026-12-07"),
     ("gemini", "gemini-3.1-flash-lite"): (0.25, 1.5, "2026-12-07"),
     ("gemini", "gemini-3.1-pro-preview"): (2.0, 12.0, "2026-12-07"),
@@ -72,6 +73,8 @@ PUBLIC_PRICING: dict[tuple[str, str], tuple[float, float, str]] = {
     ("anthropic", "claude-sonnet-4-6"): (3.0, 15.0, "2026-12-07"),
     ("anthropic", "claude-opus-5"): (5.0, 25.0, "2026-12-07"),
     ("anthropic", "claude-opus-5-5"): (4.0, 20.0, "2026-12-07"),
+    ("anthropic", "claude-opus-5-6"): (4.0, 20.0, "2026-12-22"),
+    ("anthropic", "claude-sonnet-5-6"): (2.0, 10.0, "2026-12-22"),
     ("xai", "grok-4.3"): (1.25, 2.5, "2026-12-07"),
     ("xai", "grok-4.20-0309-reasoning"): (1.25, 2.5, "2026-12-07"),
     ("xai", "grok-4.20-0309-non-reasoning"): (1.25, 2.5, "2026-12-07"),
@@ -166,6 +169,12 @@ _MODEL_PRICING_PAGES = {
     ("anthropic", "claude-haiku-5-5"): (
         "https://platform.claude.com/docs/en/models/haiku-5-5/overview"
     ),
+    ("anthropic", "claude-opus-5-6"): (
+        "https://platform.claude.com/docs/en/models/opus-5-6/overview"
+    ),
+    ("anthropic", "claude-sonnet-5-6"): (
+        "https://platform.claude.com/docs/en/models/sonnet-5-6/overview"
+    ),
     **{
         ("openai", model): f"https://developers.openai.com/api/docs/models/{model}"
         for model in (
@@ -187,6 +196,7 @@ _MODEL_PRICING_PAGES = {
             "gpt-6-sol",
             "gpt-6-luna",
             "gpt-6-cyber",
+            "gpt-6.2-cyber",
             "gpt-5.6-cyber",
         )
     },
@@ -520,6 +530,25 @@ PUBLIC_PRICING_DETAILS: dict[tuple[str, str], dict[str, Any]] = {
             },
         ],
     },
+    ("openai", "gpt-6.2-cyber"): {
+        "cached_input_cost_per_million": 2.0,
+        "cache_write_input_cost_per_million": 50.0,
+        "pricing_tiers": [
+            {
+                "up_to_input_tokens": 272_000,
+                "input_cost_per_million": 40.0,
+                "output_cost_per_million": 200.0,
+                "cached_input_cost_per_million": 2.0,
+                "cache_write_input_cost_per_million": 50.0,
+            },
+            {
+                "input_cost_per_million": 80.0,
+                "output_cost_per_million": 300.0,
+                "cached_input_cost_per_million": 4.0,
+                "cache_write_input_cost_per_million": 100.0,
+            },
+        ],
+    },
     ("openai", "gpt-5.6-cyber"): {
         "cached_input_cost_per_million": 1.25,
         "cache_write_input_cost_per_million": 15.625,
@@ -733,6 +762,12 @@ PUBLIC_PRICING_DETAILS: dict[tuple[str, str], dict[str, Any]] = {
         "cached_input_cost_per_million": 0.2,
     },
     ("anthropic", "claude-sonnet-5-5"): {
+        "cached_input_cost_per_million": 0.1,
+    },
+    ("anthropic", "claude-opus-5-6"): {
+        "cached_input_cost_per_million": 0.2,
+    },
+    ("anthropic", "claude-sonnet-5-6"): {
         "cached_input_cost_per_million": 0.1,
     },
     ("anthropic", "claude-haiku-5-5"): {

@@ -1,12 +1,12 @@
 # Official pricing snapshots and native routes
 
-**Last reviewed:** 2026-12-19 · **As of:** v2.31.3
+**Last reviewed:** 2026-12-21 · **As of:** v2.32.0
 
 This is not a ranking or a complete list of callable models. The catalogue can
 discover IDs returned by supported metadata endpoints; configured native routes
 are described in [native provider checks](native-providers.md).
 
-Package version: **2.31.3**. The table records this version's reviewed
+Package version: **2.32.0**. The table records this version's reviewed
 public-route rates, not account access or model quality.
 The `gpt-5.6-sol`, `gpt-5.6-terra` rows were re-read on 2026-12-19 and
 become stale on 2027-01-19. The official pages list Sol at 5.00 input and
@@ -14,13 +14,13 @@ become stale on 2027-01-19. The official pages list Sol at 5.00 input and
 `glm-5.3`, `glm-5.3-flash` and `glm-5.3-flashx` rows were re-read on 2026-12-19 and become stale on 2027-01-19; all values are unchanged. The four `deepseek` rows were re-read on 2026-12-15 and become stale on 2027-01-15: prices are unchanged, and `deepseek-flash` is now served by DeepSeek-V4.1-Flash-1214. The four `minimax` rows were re-read against MiniMax's pricing page on 2026-12-15 and become stale on 2027-01-15: the `MiniMax-M3`, `MiniMax-M3.1-Flash` and `MiniMax-M4` prices are unchanged, and `MiniMax-M4-Highspeed` is new. The `gpt-6-cyber` row was re-read on 2026-12-21 and becomes stale on 2027-01-21; all values are unchanged, including the long-context cache-write rate. The two `bedrock` rows were re-read on 2026-12-19 (stale
 2027-01-19; unchanged) and the six `cohere` rows on 2026-12-21 (stale 2027-01-21; unchanged). The `kimi-k3.1-pro` and `kimi-k3.1-pro-highspeed` rows were reviewed on 2026-12-05 and become stale on 2027-01-05. Every other price row
 was reviewed on 2026-12-07 and becomes stale on 2027-01-07. Explicit owner overrides
-retain their own evidence and review dates. The six `meta` Muse rows were re-read against Meta's pricing page on 2026-12-15 with every value unchanged, and become stale on 2027-01-15. The `claude-mythos-5`, `claude-mythos-5-1`, `claude-sonnet-5-5`, `claude-haiku-5-5` and `claude-haiku-4-5-20251001` rows were re-read against their official overview pages on 2026-12-12 and become stale on 2027-01-12. The `gpt-6.3-astra` row was reviewed on 2026-12-12 and becomes stale on 2027-01-12. The five `qwen` rows were re-read on 2026-12-15 and become stale on 2027-01-15. The four `mistral-5` rows (Flash and Nano, each with its `mistral-5-0` alias) were read from Mistral's pricing page on 2026-12-18 and become stale on 2027-01-18; both models are in Public Preview and were measured live on 2026-12-19. The `gemini-helium` row was read from Google's pricing page on 2026-12-19 and becomes stale on 2027-01-19.
+retain their own evidence and review dates. The six `meta` Muse rows were re-read against Meta's pricing page on 2026-12-15 with every value unchanged, and become stale on 2027-01-15. The `claude-mythos-5`, `claude-mythos-5-1`, `claude-sonnet-5-5`, `claude-haiku-5-5` and `claude-haiku-4-5-20251001` rows were re-read against their official overview pages on 2026-12-12 and become stale on 2027-01-12. The `claude-opus-5-6`, `claude-sonnet-5-6` and `gpt-6.2-cyber` rows were read from their official pages on 2026-12-22 and become stale on 2027-01-22. The `gpt-6.3-astra` row was reviewed on 2026-12-12 and becomes stale on 2027-01-12. The five `qwen` rows were re-read on 2026-12-15 and become stale on 2027-01-15. The four `mistral-5` rows (Flash and Nano, each with its `mistral-5-0` alias) were read from Mistral's pricing page on 2026-12-18 and become stale on 2027-01-18; both models are in Public Preview and were measured live on 2026-12-19. The `gemini-helium` row was read from Google's pricing page on 2026-12-19 and becomes stale on 2027-01-19.
 
-The [latest comparison](observed-model-comparison.md) measured 36 models with
+The [latest comparison](observed-model-comparison.md) measured 38 models with
 eight cases each: 19 native routes on 2026-10-29, Claude Fable 5.2 and
 Gemini 3.1 Flash-Lite on 2026-11-11, four more models on 2026-11-11 and
-Gemini 4 Hydrogen on 2026-11-13, Gemini 4 Neon on 2026-11-19, Qwen4 Max on 2026-11-17, GPT-6.2 Sol and GPT-6.2 Astra on 2026-11-18, and a 2026-11-18 re-measure of the three GLM 5.3 sizes and Kimi K3.1 Pro that replaces their 2026-10-29 rows in the summary, MiniMax M4 on 2026-12-04, GLM 5.4 on 2026-12-08, GPT-6.3 Astra on 2026-12-12, Mistral 5 Flash and Mistral 5 Nano, and Gemini Helium on 2026-12-19.
-A 37th route, `claude-mythos-5-2`, was attempted and returned only HTTP 404 for this account (8 calls), so it has no quality, latency or cost result. The first 20 models gave 152 of 160 validated
+Gemini 4 Hydrogen on 2026-11-13, Gemini 4 Neon on 2026-11-19, Qwen4 Max on 2026-11-17, GPT-6.2 Sol and GPT-6.2 Astra on 2026-11-18, and a 2026-11-18 re-measure of the three GLM 5.3 sizes and Kimi K3.1 Pro that replaces their 2026-10-29 rows in the summary, MiniMax M4 on 2026-12-04, GLM 5.4 on 2026-12-08, GPT-6.3 Astra on 2026-12-12, Mistral 5 Flash and Mistral 5 Nano, Gemini Helium on 2026-12-19, and Claude Opus 5.6 and Claude Sonnet 5.6 on 2026-12-22.
+A 39th route, `claude-mythos-5-2`, was attempted and returned only HTTP 404 for this account (8 calls), so it has no quality, latency or cost result. The first 20 models gave 152 of 160 validated
 outputs, three contract failures and five Kimi rate-limit errors; after the GLM re-measure one of the three contract failures is gone and the Kimi rate limits remain. Historical **16/16** Gemini evidence
 from October 14 is retained separately. Unmeasured added providers keep fixture-only
 coverage; this pricing table does not establish access or model quality.
@@ -72,7 +72,7 @@ Rates are USD per million tokens. `as_of` is the actual review date. Long-contex
 bands and cache rates are recorded in the bundled ledger. The DeepSeek rows
 use peak rates; Qwen uses Singapore/International list rates. Cohere
 publishes no per-token price for Command A+, so it has no row: its cost is
-unknown until you supply your own rates. `gpt-5.6-cyber` supports only the
+unknown until you supply your own rates. `gpt-5.6-cyber` and `gpt-6.2-cyber` support only the
 Responses API, so a run needs `adapter: openai_responses`.
 
 | Provider | Model ID | Input | Output | Last checked |
@@ -86,6 +86,7 @@ Responses API, so a run needs `adapter: openai_responses`.
 | `openai` | `gpt-6-sol` | 2.00 | 10.00 | 2026-12-07 |
 | `openai` | `gpt-6-luna` | 0.10 | 0.50 | 2026-12-07 |
 | `openai` | `gpt-6-cyber` | 20.00 | 100.00 | 2026-12-21 |
+| `openai` | `gpt-6.2-cyber` | 40.00 | 200.00 | 2026-12-22 |
 | `openai` | `gpt-5.6-cyber` | 12.50 | 75.00 | 2026-12-07 |
 | `openai` | `gpt-5.6-sol` | 5.00 | 30.00 | 2026-12-19 |
 | `openai` | `gpt-5.6-terra` | 2.00 | 12.00 | 2026-12-19 |
@@ -100,6 +101,7 @@ Responses API, so a run needs `adapter: openai_responses`.
 | `anthropic` | `claude-mythos-5-2` | 8.00 | 40.00 | 2026-12-07 |
 | `anthropic` | `claude-fable-5-1` | 10.00 | 50.00 | 2026-12-07 |
 | `anthropic` | `claude-fable-5` | 10.00 | 50.00 | 2026-12-07 |
+| `anthropic` | `claude-opus-5-6` | 4.00 | 20.00 | 2026-12-22 |
 | `anthropic` | `claude-opus-5-5` | 4.00 | 20.00 | 2026-12-07 |
 | `anthropic` | `claude-opus-5` | 5.00 | 25.00 | 2026-12-07 |
 | `anthropic` | `claude-opus-4-8` | 5.00 | 25.00 | 2026-12-07 |
@@ -108,6 +110,7 @@ Responses API, so a run needs `adapter: openai_responses`.
 | `anthropic` | `claude-opus-4-5-20251101` | 5.00 | 25.00 | 2026-12-07 |
 | `anthropic` | `claude-sonnet-4-6` | 3.00 | 15.00 | 2026-12-07 |
 | `anthropic` | `claude-sonnet-5` | 2.00 | 10.00 | 2026-12-07 |
+| `anthropic` | `claude-sonnet-5-6` | 2.00 | 10.00 | 2026-12-22 |
 | `anthropic` | `claude-sonnet-5-5` | 2.00 | 10.00 | 2026-12-12 |
 | `anthropic` | `claude-haiku-5-5` | 0.10 | 0.50 | 2026-12-12 |
 | `anthropic` | `claude-haiku-4-5-20251001` | 1.00 | 5.00 | 2026-12-12 |
@@ -329,10 +332,12 @@ Carbon takes the same request shape and the same checks, per Google's
 [Gemini 4 Carbon notes](https://aistudio.google.com/docs/whats-new-gemini-4-carbon);
 its prices above were read from the official pricing page on 2026-12-07.
 Neon takes the Argon checks plus `XHIGH`; `MINIMAL` is rejected, per Google's
-[Gemini 4 Neon notes](https://aistudio.google.com/docs/whats-new-gemini-4-neon). Its
-rates are flat across the whole window: 3.00 input, 0.15 cached input and
+[Gemini 4 Neon notes](https://aistudio.google.com/docs/whats-new-gemini-4-neon).
+Neon's rates are flat across the whole window: 3.00 input, 0.15 cached input and
 15.00 output (USD per million tokens), read from the official pricing page on
 2026-11-19.
+Helium takes the Argon checks plus `MINIMAL` and `XHIGH`, so it accepts
+`MINIMAL` through `XHIGH`; Hydrogen takes the Argon checks plus `XHIGH`.
 Provider options cannot override the output cap used in the plan. Background
 long decode and server-managed conversation state are outside this adapter.
 

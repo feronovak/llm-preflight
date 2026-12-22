@@ -1,6 +1,6 @@
 # MCP server for coding agents
 
-**Last reviewed:** 2026-12-19 · **As of:** v2.31.3
+**Last reviewed:** 2026-12-21 · **As of:** v2.32.0
 
 Connect a coding agent to an existing project contract, validate it without
 provider access, then review a bounded plan. The local stdio server exposes
@@ -44,7 +44,7 @@ select the MCP executable explicitly from the published package:
     "llm-preflight": {
       "command": "uvx",
       "args": [
-        "--from", "llm-preflight==2.31.3",
+        "--from", "llm-preflight==2.32.0",
         "llm-preflight-mcp",
         "--workspace", "/absolute/path/to/repository"
       ]

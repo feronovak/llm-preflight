@@ -1,6 +1,6 @@
 # Scheduled canary: catch silent provider changes
 
-**Last reviewed:** 2026-12-19 · **As of:** v2.31.3
+**Last reviewed:** 2026-12-21 · **As of:** v2.32.0
 
 A provider can change what a model returns without changing its name: a field
 disappears from the JSON, a fence appears around it, a label set shifts, the
@@ -10,7 +10,7 @@ reports `stable`, `drift` or `inconclusive`. It is a scheduled, paid run, so it
 needs a standing approval and a monthly ledger.
 
 The `canary` commands and standing approvals need llm-preflight 2.27.0 or
-later, and the workflow template installs `llm-preflight==2.31.3`. They are
+later, and the workflow template installs `llm-preflight==2.32.0`. They are
 available in the CLI and in that workflow template only: the MCP server and the
 plugin have no canary or standing-approval tool. Read the template and try it on
 a small config before relying on it.

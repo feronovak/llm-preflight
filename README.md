@@ -2,7 +2,7 @@
 
 <!-- mcp-name: io.github.feronovak/llm-preflight -->
 
-**Last reviewed:** 2026-12-19 · **As of:** v2.31.3
+**Last reviewed:** 2026-12-21 · **As of:** v2.32.0
 
 [![PyPI](https://img.shields.io/pypi/v/llm-preflight)](https://pypi.org/project/llm-preflight/)
 [![Tests](https://github.com/feronovak/llm-preflight/actions/workflows/tests.yml/badge.svg)](https://github.com/feronovak/llm-preflight/actions/workflows/tests.yml)
@@ -141,6 +141,15 @@ For benchmark runs, read the decision before acting:
 
 ## New
 
+- The MCP `audit_source` tool now cuts a list of more than 25 references or
+  findings to its 25 most severe and adds `limit`, `omitted` and `counts`; pass
+  `all: true` for every one. The CLI output is unchanged. See
+  [MCP](https://github.com/feronovak/llm-preflight/blob/main/docs/automation/mcp.md).
+- The seven price rows last reviewed on 2026-12-03 (`gpt-6-cyber` and six
+  `cohere` rows) were read again and re-dated with no change to a price. A plan
+  that names one of them hashes differently, so approval receipts and standing
+  approvals for it verify as `mismatch`; record them again. They stay fresh
+  through 2027-01-20. See [current snapshots](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/current-snapshots.md).
 - New bundled `gemini` price and retirement row: `gemini-helium` (tier 1). A config
   naming it is now priced and gets the Gemini 4 request checks, and its measured
   run (8/8 valid) is in the observed results below. The new retirement row moves
@@ -163,31 +172,31 @@ For benchmark runs, read the decision before acting:
   the other references. See
   [retirement fix PR](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/retirement-fix-pr.md).
 
-See the [CHANGELOG](https://github.com/feronovak/llm-preflight/blob/main/CHANGELOG.md) for the full 2.31.3 entries, including each
+See the [CHANGELOG](https://github.com/feronovak/llm-preflight/blob/main/CHANGELOG.md) for the full 2.32.0 entries, including each
 `Breaking:` change with the old and new behaviour.
 
 Everything else is on the [releases page](https://github.com/feronovak/llm-preflight/releases).
 
 ## Observed results on a support-routing contract
 
-We ran **36 native model routes** through eight synthetic support-routing and
-strict JSON cases each. **281 of 288 checks passed**: two outputs failed their
-contract and five Kimi calls returned HTTP 429. **33 models passed all eight
-checks.** These are observations for this workload as of 2026-12-19, not a
+We ran **38 native model routes** through eight synthetic support-routing and
+strict JSON cases each. **297 of 304 checks passed**: two outputs failed their
+contract and five Kimi calls returned HTTP 429. **35 models passed all eight
+checks.** These are observations for this workload as of 2026-12-22, not a
 ranking of general intelligence or production approval.
 
 <a href="https://github.com/feronovak/llm-preflight/blob/main/docs/guides/observed-model-comparison.md">
 <picture>
 <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/feronovak/llm-preflight/main/docs/images/measured-models-2026-11-11-light.svg">
-<img src="https://raw.githubusercontent.com/feronovak/llm-preflight/main/docs/images/measured-models-2026-11-11.svg" alt="36 models attempted on 8 checks: 33 passed 8/8, 2 passed 7/8, Kimi 3 responses and 5 rate limits" width="830">
+<img src="https://raw.githubusercontent.com/feronovak/llm-preflight/main/docs/images/measured-models-2026-11-11.svg" alt="38 models attempted on 8 checks: 35 passed 8/8, 2 passed 7/8, Kimi 3 responses and 5 rate limits" width="830">
 </picture>
 </a>
 
 Each request used a 1,024-token output allowance and one attempt, with no
 retries. Passed counts valid outputs out of API responses; API errors are
 separate, so Kimi's 3/3 with 5 errors is an incomplete evaluation. Latency
-averages API responses only. The known token-cost subtotal is **$0.15357969**
-across 283 calls with usage; the total is unknown because the five error
+averages API responses only. The known token-cost subtotal is **$0.16303969**
+across 299 calls with usage; the total is unknown because the five error
 responses supplied no usage. Routes and settings differ, so read the
 [comparison guide](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/observed-model-comparison.md)
 before comparing rows. It has the method and the failure analysis. Costs are
@@ -197,7 +206,7 @@ bundled rate has been 4.00 and 20.00 since 2026-12-01, so the same tokens now
 estimate $0.005456 for each.
 
 <details>
-<summary>The same 36 rows as a table</summary>
+<summary>The same 38 rows as a table</summary>
 
 | Model | Route | Group | Contract passed | API errors | Latency | Run-day cost | Measured | Against 2026-10-29 |
 |---|---|---|---|---|---|---|---|---|
@@ -210,7 +219,9 @@ estimate $0.005456 for each.
 | GPT-6 Luna | OpenAI | Passed 8/8 | 8/8 | 0 | 1.205s | $0.000174 | 2026-10-29 | — |
 | Claude Fable 5.2 | Anthropic | Passed 8/8 | 8/8 | 0 | 1.923s | $0.013160 | 2026-11-11 | — |
 | Claude Fable 5.1 | Anthropic | Passed 8/8 | 8/8 | 0 | 0.923s | $0.014500 | 2026-10-29 | — |
+| Claude Opus 5.6 | Anthropic | Passed 8/8 | 8/8 | 0 | 0.895s | $0.006000 | 2026-12-22 | — |
 | Claude Opus 5.5 | Anthropic | Passed 8/8 | 8/8 | 0 | 1.497s | $0.005740 | 2026-10-29 | — |
+| Claude Sonnet 5.6 | Anthropic | Passed 8/8 | 8/8 | 0 | 0.758s | $0.003460 | 2026-12-22 | — |
 | Claude Sonnet 5.5 | Anthropic | Passed 8/8 | 8/8 | 0 | 1.421s | $0.002870 | 2026-10-29 | — |
 | Claude Haiku 5.5 | Anthropic | Passed 8/8 | 8/8 | 0 | 1.758s | $0.000150 | 2026-10-29 | — |
 | Gemini Helium | Gemini | Passed 8/8 | 8/8 | 0 | 1.377s | $0.003597 | 2026-12-19 | — |

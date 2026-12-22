@@ -1,6 +1,6 @@
 # Check current native models
 
-**Last reviewed:** 2026-12-19 · **As of:** v2.31.3
+**Last reviewed:** 2026-12-21 · **As of:** v2.32.0
 
 Version 2.23.0 adds native Kimi, MiniMax, Mistral and
 Cohere text routes, GPT-6.1 Terra pricing, GLM Flash siblings and restricted
@@ -291,9 +291,10 @@ the three commands above do not need a key or contact the provider.
   this adapter validates image contracts.
 - Mythos 5.1 requires verified access and the provider's applicable retention
   arrangement. It shares Fable 5.1's published rates. Fable 5.2 is priced at
-  $8 / $40, and Mythos 5.2 at the same rates. All four require adaptive thinking
-  and reject forced tool choice. Fable 5.2 and Mythos 5.2 also refuse
-  `temperature`, `top_p` or `top_k` in `provider_options.anthropic`. Every
+  $8 / $40, and Mythos 5.2 at the same rates. All four, and Opus 5.6 and
+  Sonnet 5.6, require adaptive thinking and reject forced tool choice. Fable 5.2,
+  Mythos 5.2, Opus 5.6 and Sonnet 5.6 also refuse `temperature`, `top_p` or
+  `top_k` in `provider_options.anthropic`. Every
   Anthropic row refuses `speed` other than `standard`, because fast mode has its
   own rates that preflight does not price. On bundled Anthropic rows
   except `claude-haiku-4-5-20251001` and `claude-opus-4-5-20251101` (which refuse
@@ -326,7 +327,7 @@ configured native models; no metadata discovery endpoint is integrated.
 | Source audit and change plans | New literal model families and explicit provider prefixes; an explicit OpenRouter route does not inherit native prices. Literal scanning does not resolve an application's dynamic endpoint or execute its parser. |
 | MCP | Existing contract, pricing and plan tools reuse native validation. Read-only tools accept configured models and refuse provider discovery. Live calls retain explicit confirmation requirements. |
 | Saved results and reports | Existing normalized usage, observed model identity, cost coverage and decision fields; no new live result is implied by fixtures. |
-| GitHub Action | Runs the installed package. Set `package-version: "2.31.3"` to use these providers; `meta` needs 2.29.0 or later. |
+| GitHub Action | Runs the installed package. Set `package-version: "2.32.0"` to use these providers; `meta` needs 2.29.0 or later. |
 | Agent plugin | Existing guidance requires reporting the contract, price/plan decision, warnings and unknown evidence before any live work. |
 
 DeepSeek's `deepseek-flash` currently resolves to V4.1-Flash-1214. The legacy

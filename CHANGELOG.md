@@ -4,6 +4,8 @@ All notable changes to this project are documented here.
 
 ## Unreleased
 
+## 2.32.2 - 2026-12-22
+
 ### Changed
 
 - The bundled price and retirement rows last reviewed on 2026-12-07 were re-read from their official pages on 2026-12-22 and re-dated: the OpenAI, Anthropic, Gemini, xAI and Typesafe `jev-*` price rows of that day, `mistral-large-4` and `mistral-large-4-0`, the OpenAI, Anthropic and Gemini retirement rows of that day, and the two price overrides of the same day in `examples/`. No price, status, retirement date or replacement changed (the `gpt-4.1-nano` addition is listed under Fixed). They stay fresh through 2027-01-21: from 2027-01-07 strict pricing no longer blocks them and `--ci` no longer returns 3 for them as stale. Breaking: a plan that names one of the re-dated rows now hashes differently, so an approval receipt recorded for it before this change verifies as `mismatch` (`--dry-run --verify-approval-receipt` exits 1 where it exited 0, and `migrate --run` refuses), a standing approval from `canary approve` for it no longer matches, so `canary run` refuses the paid run until you approve the canary again with `canary approve`, and a pending `retirement-pr` approval comment for it no longer matches its plan. Record the receipt again with `--dry-run --approval-receipt --replace-approval-receipt` and use the new `plan=<8 hex>` from the next `retirement-pr` run. Plans that name none of these rows are unchanged, and `gate` and `verify` verdicts are unchanged. See [current snapshots](docs/guides/current-snapshots.md) and [retirements](docs/guides/retirements.md).
@@ -11,6 +13,11 @@ All notable changes to this project are documented here.
 ### Fixed
 
 - `gpt-4.1-nano` now prices cache reads at the published 0.025 per million tokens ([model page](https://developers.openai.com/api/docs/models/gpt-4.1-nano)) instead of the 0.10 input rate, so cost with cached input was overstated. As for other rows with a cache rate, a `cached_input_cost_per_million` set without your own input and output prices is now replaced by the bundled rate, with a warning.
+
+### Known issues
+
+- Also in 2.32.0 and 2.32.1: on some routes `request.provider_options.<provider>.model` or `.messages` replaces the planned model or prompt, while `--dry-run` prices the configured model.
+- Also in 2.32.0 and 2.32.1: an unknown top-level config key is ignored without a warning, so a misspelled `validation` falls back to the non-empty check.
 
 ## 2.32.1 - 2026-12-22
 

@@ -2,7 +2,7 @@
 
 <!-- mcp-name: io.github.feronovak/llm-preflight -->
 
-**Last reviewed:** 2026-12-21 · **As of:** v2.32.0
+**Last reviewed:** 2026-12-22 · **As of:** v2.32.1
 
 [![PyPI](https://img.shields.io/pypi/v/llm-preflight)](https://pypi.org/project/llm-preflight/)
 [![Tests](https://github.com/feronovak/llm-preflight/actions/workflows/tests.yml/badge.svg)](https://github.com/feronovak/llm-preflight/actions/workflows/tests.yml)
@@ -141,38 +141,35 @@ For benchmark runs, read the decision before acting:
 
 ## New
 
-- The MCP `audit_source` tool now cuts a list of more than 25 references or
-  findings to its 25 most severe and adds `limit`, `omitted` and `counts`; pass
-  `all: true` for every one. The CLI output is unchanged. See
-  [MCP](https://github.com/feronovak/llm-preflight/blob/main/docs/automation/mcp.md).
-- The seven price rows last reviewed on 2026-12-03 (`gpt-6-cyber` and six
-  `cohere` rows) were read again and re-dated with no change to a price. A plan
-  that names one of them hashes differently, so approval receipts and standing
-  approvals for it verify as `mismatch`; record them again. They stay fresh
-  through 2027-01-20. See [current snapshots](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/current-snapshots.md).
-- New bundled `gemini` price and retirement row: `gemini-helium` (tier 1). A config
-  naming it is now priced and gets the Gemini 4 request checks, and its measured
-  run (8/8 valid) is in the observed results below. The new retirement row moves
-  the retirement snapshot date, so approval receipts, standing approvals and
-  pending `retirement-pr` approval comments recorded before this release no
-  longer match; record them again. See
+- New bundled price rows: `claude-opus-5-6`, `claude-sonnet-5-6` (both tier 1,
+  also `anthropic` retirement rows) and `gpt-6.2-cyber`, so a config naming one
+  is now priced. The two Claude models get the Claude 5 request checks:
+  non-adaptive `thinking`, a forced `tool_choice`, and `temperature`, `top_p`
+  or `top_k` in `provider_options` fail before any request. `gpt-6.2-cyber` needs
+  `adapter: openai_responses`. See
   [current snapshots](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/current-snapshots.md) and
-  [retirements](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/retirements.md).
-- `mistral-5-flash` and `mistral-5-nano` are now measured on the same eight
-  cases as the other models (8/8 valid for both); the observed results now cover
-  36 models and 288 checks. See the
+  [native providers](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/native-providers.md).
+- `claude-opus-5-6` and `claude-sonnet-5-6` are measured on the same eight
+  support-routing cases as the other models (8/8 valid for both); the observed
+  results below now cover 38 models. See the
   [comparison guide](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/observed-model-comparison.md).
-- The 16 price rows and 16 retirement rows last reviewed on 2026-12-02 were read
-  again and re-dated with no change to a price or retirement date. A plan that
-  names one of them hashes differently, so approval receipts and standing
-  approvals for it verify as `mismatch`; record them again. They stay fresh
-  through 2027-01-18. See [current snapshots](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/current-snapshots.md).
-- `retirement-pr` no longer edits a file inside a git submodule: the reference is
-  listed as not changed (`reason: submodule`) and the pull request still opens for
-  the other references. See
-  [retirement fix PR](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/retirement-fix-pr.md).
+- The named replacement for `claude-opus-4-5-20251101` is now `claude-opus-5-6`
+  (`claude-opus-5-5` where the 5.6 data-retention terms do not fit), and for the
+  retired `claude-sonnet-4-5-20250929` it is `claude-sonnet-5-6`. If a config
+  on either old model sets non-adaptive `thinking`, a forced `tool_choice`, sampling
+  parameters or another option the 5.6 models refuse, `migrate --output` and
+  `retirement-pr` now exit 2 and write nothing, where they exited 0: remove the
+  setting, or for Opus 4.5 move to `claude-opus-5-5` by hand. See
+  [retirements](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/retirements.md).
+- The retirement and price snapshot dates move to 2026-12-22, so every plan
+  fingerprint changes: record approval receipts and standing approvals again,
+  and use the new `plan=<8 hex>` for a pending `retirement-pr` approval comment.
+  `gate` and `verify` verdicts are unchanged.
+- The `gemini-4-argon` retirement row and the two `kimi-k3.1-pro` price rows
+  were read again and re-dated, with no change to a price, status or
+  replacement. The Kimi rows stay fresh through 2027-01-20.
 
-See the [CHANGELOG](https://github.com/feronovak/llm-preflight/blob/main/CHANGELOG.md) for the full 2.32.0 entries, including each
+See the [CHANGELOG](https://github.com/feronovak/llm-preflight/blob/main/CHANGELOG.md) for the full 2.32.1 entries, including each
 `Breaking:` change with the old and new behaviour.
 
 Everything else is on the [releases page](https://github.com/feronovak/llm-preflight/releases).

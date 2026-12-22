@@ -1,6 +1,6 @@
 # Model retirements: the bundled snapshot and its verdict
 
-**Last reviewed:** 2026-12-21 · **As of:** v2.32.0
+**Last reviewed:** 2026-12-22 · **As of:** v2.32.1
 
 Providers retire models on published schedules. llm-preflight bundles a
 hand-reviewed snapshot of the official Anthropic, OpenAI, selected Gemini, Foundry
@@ -74,6 +74,11 @@ Non-retired rows become stale on **2027-01-07** (day 31; the three OpenAI rows, 
 
 To turn the findings into a draft pull request that swaps the IDs and checks
 the replacement, see the [retirement fix pull request](retirement-fix-pr.md).
+
+The replacements `claude-opus-5-6` and `claude-sonnet-5-6` refuse some request
+settings the older models took, so `retirement-pr` and `migrate --output` can
+exit `2` and write nothing: see
+[when the replacement refuses a setting](retirement-fix-pr.md#when-the-replacement-refuses-a-setting).
 
 ## What the scan does not see
 

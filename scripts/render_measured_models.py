@@ -34,6 +34,7 @@ DEFAULT_DATA = (
     ROOT / "docs/data/model-comparison-2026-12-19-gemini-helium.json",
     ROOT / "docs/data/model-comparison-2026-12-19-mistral-5-flash.json",
     ROOT / "docs/data/model-comparison-2026-12-19-mistral-5-nano.json",
+    ROOT / "docs/data/model-comparison-2026-12-22-claude-opus-5-6.json",
     ROOT / "docs/data/model-comparison-2026-12-22-claude-sonnet-5-6.json",
 )
 DEFAULT_OUTPUT = ROOT / f"docs/images/measured-models-{CURRENT_MEASUREMENT}.svg"
@@ -51,6 +52,7 @@ MODEL_ORDER = (
     "gpt-6-luna",
     "claude-fable-5-2",
     "claude-fable-5-1",
+    "claude-opus-5-6",
     "claude-opus-5-5",
     "claude-sonnet-5-6",
     "claude-sonnet-5-5",

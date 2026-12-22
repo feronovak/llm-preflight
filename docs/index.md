@@ -43,10 +43,10 @@ and Gemini 3.1 Flash-Lite on 2026-11-11, four more models on 2026-11-11,
 Gemini 4 Hydrogen on 2026-11-13, Qwen4 Max on 2026-11-17, GPT-6.2 Sol and
 GPT-6.2 Astra on 2026-11-18, Gemini 4 Neon on 2026-11-19, MiniMax M4 on
 2026-12-04, GLM 5.4 on 2026-12-08, GPT-6.3 Astra on 2026-12-12, Mistral 5 Flash and
-Nano and Gemini Helium on 2026-12-19 and Claude Sonnet 5.6 on 2026-12-22**. The
+Nano and Gemini Helium on 2026-12-19 and Claude Opus 5.6 and Claude Sonnet 5.6 on 2026-12-22**. The
 [README result image](../README.md#observed-results-on-a-support-routing-contract)
-shows the 37 models of its summary: 296 requests, 289 validated outputs, two
-contract failures and five rate-limit errors. The guide, with 37 measured models
+shows the 38 models of its summary: 304 requests, 297 validated outputs, two
+contract failures and five rate-limit errors. The guide, with 38 measured models
 and one attempted route (HTTP 404 only),
 includes the full table, settings, unknown-cost
 evidence and earlier measurements as history.

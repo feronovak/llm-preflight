@@ -196,6 +196,7 @@ def _haiku_findings(sw, monkeypatch, prompt, completion):
     item = {
         "id": "anthropic/claude-haiku-4.5",
         "pricing": {"prompt": prompt, "completion": completion},
+        "architecture": {"output_modalities": ["text"]},
     }
     return sw.openrouter_findings({"data": [item]})
 
@@ -985,6 +986,7 @@ def _ack(sw, monkeypatch, bundled=(0.15, 0.5), seen=("0.0000000399", "0.00000007
     item = {
         "id": "z-ai/glm-5.3-flash",
         "pricing": {"prompt": seen[0], "completion": seen[1]},
+        "architecture": {"output_modalities": ["text"]},
     }
     acknowledged: list = []
     findings = sw.openrouter_findings({"data": [item]}, acknowledged=acknowledged)
@@ -1019,7 +1021,9 @@ def test_main_lists_acknowledged_in_json_and_text(sw, monkeypatch, capsys):
     monkeypatch.setattr(sw, "PUBLIC_PRICING", {ACK_KEY: (0.15, 0.5, "2026-11-21")})
     monkeypatch.setattr(sw, "ACKNOWLEDGED_PRICE_SIGNALS", {ACK_KEY: ACK_ROW})
     pricing = {"prompt": "0.0000000399", "completion": "0.0000000784"}
-    router = json.dumps({"data": [{"id": "z-ai/glm-5.3-flash", "pricing": pricing}]})
+    item = {"id": "z-ai/glm-5.3-flash", "pricing": pricing}
+    item["architecture"] = {"output_modalities": ["text"]}
+    router = json.dumps({"data": [item]})
 
     def read(url):
         if url == ROUTER:
@@ -1102,8 +1106,10 @@ def test_bundled_and_page_watched_authors_are_not_new_providers(sw, monkeypatch)
         sw, "MODEL_PAGES", {"cohere": "https://docs.cohere.com/docs/models"}
     )
     payload = {"data": [
-        {"id": "cohere/command-a", "architecture": {"output_modalities": ["text"]}},
-        {"id": "openai/gpt-new", "architecture": {"output_modalities": ["text"]}},
+        {"id": "cohere/command-a", "pricing": {"prompt": "0.000001"},
+         "architecture": {"output_modalities": ["text"]}},
+        {"id": "openai/gpt-new", "pricing": {"prompt": "0.000001"},
+         "architecture": {"output_modalities": ["text"]}},
     ]}  # fmt: skip
     assert not _by_type(sw.openrouter_findings(payload), "new-provider")
 
@@ -1241,3 +1247,45 @@ def test_text_in_a_skipped_tag_does_not_decide_the_row(sw):
         "Claude Sonnet 5.5</td><td>$3</td></tr></table></main>"
     )
     assert "$3" in _kept(sw, html)
+
+
+def _shape_item(**changes):
+    item = {
+        "id": "mistral/new-one",
+        "pricing": {"prompt": "0.000001", "completion": "0.000005"},
+        "architecture": {"output_modalities": ["text"]},
+    }
+    item.update(changes)
+    return item
+
+
+@pytest.mark.parametrize(
+    "items",
+    [
+        [],
+        [{"slug": "openai/gpt-9", "pricing": {"prompt": "0.000001"}}],
+        [{"id": "openai/gpt-4.1", "price": {"prompt": "0.000001"}}],
+        [{"id": "openai/gpt-4.1", "pricing": {"prompt": "free"}}],
+        [{"id": "openai/gpt-4.1", "pricing": {"prompt": "0.000001"}, "modalities": {}}],
+    ],
+    ids=[
+        "empty-list",
+        "no-id",
+        "renamed-pricing",
+        "unparseable-price",
+        "renamed-architecture",
+    ],
+)
+def test_unreadable_openrouter_shape_is_fetch_failed(sw, items):
+    with pytest.raises(sw.FetchError, match="unexpected JSON shape"):
+        sw.openrouter_findings({"data": items})
+
+
+def test_malformed_items_next_to_valid_ones_are_tolerated(sw):
+    items = [
+        {"slug": "x"},
+        "junk",
+        {"id": "a/b", "pricing": {"prompt": "1"}},
+        _shape_item(),
+    ]
+    assert _by_type(sw.openrouter_findings({"data": items}), "new-provider")

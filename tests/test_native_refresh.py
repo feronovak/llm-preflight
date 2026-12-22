@@ -577,7 +577,7 @@ def test_reviewed_native_prices_keep_cache_partitions_and_provenance(
         "kimi-k3.1-pro-highspeed": "2026-12-21",
         "claude-mythos-5-1": "2026-12-12",
     }
-    assert as_of == held_back.get(model, "2026-12-07")
+    assert as_of == held_back.get(model, "2026-12-22")
     assert priced["pricing_metadata"]["source_url"].startswith("https://")
     sample = {
         "input_tokens": 1000,

@@ -369,6 +369,12 @@ def test_gpt_6_2_cyber_pricing_has_cache_write_and_long_context_tiers():
     )
 
 
+def test_gpt_4_1_nano_prices_cache_reads():
+    model = apply_public_pricing({"provider": "openai", "model": "gpt-4.1-nano"})
+
+    assert model["cached_input_cost_per_million"] == 0.025
+
+
 def test_gpt_5_6_cyber_pricing_is_flat_with_cache_write():
     model = apply_public_pricing({"provider": "openai", "model": "gpt-5.6-cyber"})
 
@@ -459,7 +465,7 @@ def test_gemini_3_1_flash_lite_official_snapshot_pricing():
     assert model["input_cost_per_million"] == 0.25
     assert model["output_cost_per_million"] == 1.5
     assert model["cached_input_cost_per_million"] == 0.025
-    assert model["pricing_metadata"]["as_of"] == "2026-12-07"
+    assert model["pricing_metadata"]["as_of"] == "2026-12-22"
 
 
 @pytest.mark.parametrize(
@@ -489,7 +495,7 @@ def test_gpt_6_astra_pricing_has_cache_and_long_context_tiers():
         "cached_input_cost_per_million": 2.0,
         "cache_write_input_cost_per_million": 25.0,
     }
-    assert model["pricing_metadata"]["as_of"] == "2026-12-07"
+    assert model["pricing_metadata"]["as_of"] == "2026-12-22"
     assert model["pricing_metadata"]["source_url"] == (
         "https://developers.openai.com/api/docs/models/gpt-6-astra"
     )
@@ -517,7 +523,7 @@ def test_gpt_6_sol_and_luna_use_official_short_and_long_context_rates():
         "cached_input_cost_per_million": 0.02,
         "cache_write_input_cost_per_million": 0.25,
     }
-    assert sol["pricing_metadata"]["as_of"] == "2026-12-07"
+    assert sol["pricing_metadata"]["as_of"] == "2026-12-22"
 
 
 @pytest.mark.parametrize(
@@ -565,7 +571,7 @@ def test_gpt_6_1_sol_uses_official_cache_and_long_context_rates():
             "cache_write_input_cost_per_million": 5.0,
         },
     ]
-    assert model["pricing_metadata"]["as_of"] == "2026-12-07"
+    assert model["pricing_metadata"]["as_of"] == "2026-12-22"
     assert model["pricing_metadata"]["source_url"] == (
         "https://developers.openai.com/api/docs/models/gpt-6.1-sol"
     )
@@ -713,7 +719,7 @@ def test_gemini_3_8_flash_uses_the_current_introductory_rate(snapshot_review_day
     assert model["input_cost_per_million"] == 0.75
     assert model["output_cost_per_million"] == 3.75
     assert model["cached_input_cost_per_million"] == 0.075
-    assert model["pricing_metadata"]["as_of"] == "2026-12-07"
+    assert model["pricing_metadata"]["as_of"] == "2026-12-22"
     assert model["pricing_metadata"]["source_url"] == (
         "https://aistudio.google.com/docs/pricing"
     )
@@ -807,7 +813,7 @@ def test_claude_opus_5_5_official_snapshot_pricing():
     assert model["input_cost_per_million"] == 4.0
     assert model["output_cost_per_million"] == 20.0
     assert model["cached_input_cost_per_million"] == 0.2
-    assert model["pricing_metadata"]["as_of"] == "2026-12-07"
+    assert model["pricing_metadata"]["as_of"] == "2026-12-22"
     assert model["pricing_metadata"]["source_url"] == (
         "https://platform.claude.com/docs/en/about-claude/pricing"
     )
@@ -824,7 +830,7 @@ def test_grok_4_7_uses_official_200k_breakpoint():
         "output_cost_per_million": 12.0,
         "cached_input_cost_per_million": 1.0,
     }
-    assert model["pricing_metadata"]["as_of"] == "2026-12-07"
+    assert model["pricing_metadata"]["as_of"] == "2026-12-22"
 
 
 def test_claude_fable_5_1_official_snapshot_pricing():
@@ -833,7 +839,7 @@ def test_claude_fable_5_1_official_snapshot_pricing():
     assert model["input_cost_per_million"] == 10.0
     assert model["output_cost_per_million"] == 50.0
     assert model["cached_input_cost_per_million"] == 0.25
-    assert model["pricing_metadata"]["as_of"] == "2026-12-07"
+    assert model["pricing_metadata"]["as_of"] == "2026-12-22"
 
 
 def test_claude_fable_5_2_official_snapshot_pricing():
@@ -843,7 +849,7 @@ def test_claude_fable_5_2_official_snapshot_pricing():
     assert model["output_cost_per_million"] == 40.0
     assert model["cached_input_cost_per_million"] == 0.2
     assert "cache_write_input_cost_per_million" not in model
-    assert model["pricing_metadata"]["as_of"] == "2026-12-07"
+    assert model["pricing_metadata"]["as_of"] == "2026-12-22"
     assert model["pricing_metadata"]["source_url"] == (
         "https://platform.claude.com/docs/en/about-claude/pricing"
     )
@@ -877,7 +883,7 @@ def test_jev_snapshot_prices_input_only(model_id):
 
     assert model["input_cost_per_million"] == 0.042
     assert model["output_cost_per_million"] == 0.0
-    assert model["pricing_metadata"]["as_of"] == "2026-12-07"
+    assert model["pricing_metadata"]["as_of"] == "2026-12-22"
     assert model["pricing_metadata"]["source_url"] == "https://docs.typesafe.ai/models"
 
 
@@ -921,8 +927,8 @@ def test_public_pricing_snapshot_is_reviewed_for_this_release():
         ("minimax", "MiniMax-M3"): (0.3, 1.2, "2026-12-15"),
         ("minimax", "MiniMax-M4"): (0.8, 3.1, "2026-12-15"),
         ("minimax", "MiniMax-M4-Highspeed"): (1.6, 6.2, "2026-12-15"),
-        ("mistral", "mistral-large-4"): (0.7, 2.1, "2026-12-07"),
-        ("mistral", "mistral-large-4-0"): (0.7, 2.1, "2026-12-07"),
+        ("mistral", "mistral-large-4"): (0.7, 2.1, "2026-12-22"),
+        ("mistral", "mistral-large-4-0"): (0.7, 2.1, "2026-12-22"),
         ("mistral", "mistral-small-4-0-26-03"): (0.15, 0.6, "2026-12-19"),
         ("mistral", "mistral-small-2603"): (0.15, 0.6, "2026-12-19"),
         ("mistral", "ministral-3-14b-25-12"): (0.2, 0.2, "2026-12-19"),
@@ -949,59 +955,59 @@ def test_public_pricing_snapshot_is_reviewed_for_this_release():
         ("meta", "muse-spark-1.1"): (1.25, 4.25, "2026-12-15"),
         ("meta", "muse-ember-1.0"): (0.1, 0.5, "2026-12-15"),
         ("meta", "muse-ember-1.1"): (0.07, 0.35, "2026-12-15"),
-        ("openai", "gpt-5.6-luna"): (0.2, 1.2, "2026-12-07"),
+        ("openai", "gpt-5.6-luna"): (0.2, 1.2, "2026-12-22"),
         ("openai", "gpt-5.6-terra"): (2.0, 12.0, "2026-12-19"),
         ("openai", "gpt-5.6-sol"): (5.0, 30.0, "2026-12-19"),
-        ("openai", "gpt-5.5"): (5.0, 30.0, "2026-12-07"),
-        ("openai", "gpt-5.4-mini"): (0.75, 4.5, "2026-12-07"),
-        ("openai", "gpt-5.4-nano"): (0.2, 1.25, "2026-12-07"),
-        ("openai", "gpt-4.1"): (2.0, 8.0, "2026-12-07"),
-        ("openai", "gpt-4.1-mini"): (0.4, 1.6, "2026-12-07"),
-        ("openai", "gpt-4.1-nano"): (0.1, 0.4, "2026-12-07"),
-        ("openai", "gpt-6-astra"): (10.0, 50.0, "2026-12-07"),
-        ("openai", "gpt-6.1-sol"): (2.0, 10.0, "2026-12-07"),
-        ("openai", "gpt-6.1-terra"): (1.0, 5.0, "2026-12-07"),
-        ("openai", "gpt-6.2-astra"): (8.0, 40.0, "2026-12-07"),
-        ("openai", "gpt-6.2-sol"): (2.0, 10.0, "2026-12-07"),
+        ("openai", "gpt-5.5"): (5.0, 30.0, "2026-12-22"),
+        ("openai", "gpt-5.4-mini"): (0.75, 4.5, "2026-12-22"),
+        ("openai", "gpt-5.4-nano"): (0.2, 1.25, "2026-12-22"),
+        ("openai", "gpt-4.1"): (2.0, 8.0, "2026-12-22"),
+        ("openai", "gpt-4.1-mini"): (0.4, 1.6, "2026-12-22"),
+        ("openai", "gpt-4.1-nano"): (0.1, 0.4, "2026-12-22"),
+        ("openai", "gpt-6-astra"): (10.0, 50.0, "2026-12-22"),
+        ("openai", "gpt-6.1-sol"): (2.0, 10.0, "2026-12-22"),
+        ("openai", "gpt-6.1-terra"): (1.0, 5.0, "2026-12-22"),
+        ("openai", "gpt-6.2-astra"): (8.0, 40.0, "2026-12-22"),
+        ("openai", "gpt-6.2-sol"): (2.0, 10.0, "2026-12-22"),
         ("openai", "gpt-6.3-astra"): (8.0, 40.0, "2026-12-12"),
-        ("openai", "gpt-6-sol"): (2.0, 10.0, "2026-12-07"),
-        ("openai", "gpt-6-luna"): (0.1, 0.5, "2026-12-07"),
+        ("openai", "gpt-6-sol"): (2.0, 10.0, "2026-12-22"),
+        ("openai", "gpt-6-luna"): (0.1, 0.5, "2026-12-22"),
         ("openai", "gpt-6-cyber"): (20.0, 100.0, "2026-12-21"),
         ("openai", "gpt-6.2-cyber"): (40.0, 200.0, "2026-12-22"),
         ("anthropic", "claude-opus-5-6"): (4.0, 20.0, "2026-12-22"),
         ("anthropic", "claude-sonnet-5-6"): (2.0, 10.0, "2026-12-22"),
-        ("openai", "gpt-5.6-cyber"): (12.5, 75.0, "2026-12-07"),
-        ("gemini", "gemini-3.1-flash-lite"): (0.25, 1.5, "2026-12-07"),
-        ("gemini", "gemini-3.1-pro-preview"): (2.0, 12.0, "2026-12-07"),
-        ("gemini", "gemini-3.6-flash"): (0.75, 3.75, "2026-12-07"),
-        ("gemini", "gemini-3.8-flash"): (0.75, 3.75, "2026-12-07"),
-        ("gemini", "gemini-4-argon"): (4.0, 20.0, "2026-12-07"),
-        ("gemini", "gemini-4-carbon"): (4.0, 20.0, "2026-12-07"),
-        ("gemini", "gemini-4-hydrogen"): (1.5, 7.5, "2026-12-07"),
-        ("gemini", "gemini-4-neon"): (3.0, 15.0, "2026-12-07"),
+        ("openai", "gpt-5.6-cyber"): (12.5, 75.0, "2026-12-22"),
+        ("gemini", "gemini-3.1-flash-lite"): (0.25, 1.5, "2026-12-22"),
+        ("gemini", "gemini-3.1-pro-preview"): (2.0, 12.0, "2026-12-22"),
+        ("gemini", "gemini-3.6-flash"): (0.75, 3.75, "2026-12-22"),
+        ("gemini", "gemini-3.8-flash"): (0.75, 3.75, "2026-12-22"),
+        ("gemini", "gemini-4-argon"): (4.0, 20.0, "2026-12-22"),
+        ("gemini", "gemini-4-carbon"): (4.0, 20.0, "2026-12-22"),
+        ("gemini", "gemini-4-hydrogen"): (1.5, 7.5, "2026-12-22"),
+        ("gemini", "gemini-4-neon"): (3.0, 15.0, "2026-12-22"),
         ("gemini", "gemini-helium"): (1.5, 7.5, "2026-12-19"),
-        ("anthropic", "claude-sonnet-5"): (2.0, 10.0, "2026-12-07"),
+        ("anthropic", "claude-sonnet-5"): (2.0, 10.0, "2026-12-22"),
         ("anthropic", "claude-sonnet-5-5"): (2.0, 10.0, "2026-12-12"),
         ("anthropic", "claude-haiku-5-5"): (0.1, 0.5, "2026-12-12"),
         ("anthropic", "claude-haiku-4-5-20251001"): (1.0, 5.0, "2026-12-12"),
-        ("anthropic", "claude-fable-5"): (10.0, 50.0, "2026-12-07"),
-        ("anthropic", "claude-fable-5-1"): (10.0, 50.0, "2026-12-07"),
-        ("anthropic", "claude-fable-5-2"): (8.0, 40.0, "2026-12-07"),
-        ("anthropic", "claude-mythos-5-2"): (8.0, 40.0, "2026-12-07"),
-        ("anthropic", "claude-opus-4-8"): (5.0, 25.0, "2026-12-07"),
-        ("anthropic", "claude-opus-4-5-20251101"): (5.0, 25.0, "2026-12-07"),
-        ("anthropic", "claude-opus-4-6"): (5.0, 25.0, "2026-12-07"),
-        ("anthropic", "claude-opus-4-7"): (5.0, 25.0, "2026-12-07"),
-        ("anthropic", "claude-sonnet-4-6"): (3.0, 15.0, "2026-12-07"),
-        ("anthropic", "claude-opus-5"): (5.0, 25.0, "2026-12-07"),
-        ("anthropic", "claude-opus-5-5"): (4.0, 20.0, "2026-12-07"),
-        ("xai", "grok-4.3"): (1.25, 2.5, "2026-12-07"),
-        ("xai", "grok-4.20-0309-reasoning"): (1.25, 2.5, "2026-12-07"),
-        ("xai", "grok-4.20-0309-non-reasoning"): (1.25, 2.5, "2026-12-07"),
-        ("xai", "grok-4.20-multi-agent-0309"): (1.25, 2.5, "2026-12-07"),
-        ("xai", "grok-4.5"): (2.0, 6.0, "2026-12-07"),
-        ("xai", "grok-4.6"): (2.0, 6.0, "2026-12-07"),
-        ("xai", "grok-4.7"): (2.0, 6.0, "2026-12-07"),
+        ("anthropic", "claude-fable-5"): (10.0, 50.0, "2026-12-22"),
+        ("anthropic", "claude-fable-5-1"): (10.0, 50.0, "2026-12-22"),
+        ("anthropic", "claude-fable-5-2"): (8.0, 40.0, "2026-12-22"),
+        ("anthropic", "claude-mythos-5-2"): (8.0, 40.0, "2026-12-22"),
+        ("anthropic", "claude-opus-4-8"): (5.0, 25.0, "2026-12-22"),
+        ("anthropic", "claude-opus-4-5-20251101"): (5.0, 25.0, "2026-12-22"),
+        ("anthropic", "claude-opus-4-6"): (5.0, 25.0, "2026-12-22"),
+        ("anthropic", "claude-opus-4-7"): (5.0, 25.0, "2026-12-22"),
+        ("anthropic", "claude-sonnet-4-6"): (3.0, 15.0, "2026-12-22"),
+        ("anthropic", "claude-opus-5"): (5.0, 25.0, "2026-12-22"),
+        ("anthropic", "claude-opus-5-5"): (4.0, 20.0, "2026-12-22"),
+        ("xai", "grok-4.3"): (1.25, 2.5, "2026-12-22"),
+        ("xai", "grok-4.20-0309-reasoning"): (1.25, 2.5, "2026-12-22"),
+        ("xai", "grok-4.20-0309-non-reasoning"): (1.25, 2.5, "2026-12-22"),
+        ("xai", "grok-4.20-multi-agent-0309"): (1.25, 2.5, "2026-12-22"),
+        ("xai", "grok-4.5"): (2.0, 6.0, "2026-12-22"),
+        ("xai", "grok-4.6"): (2.0, 6.0, "2026-12-22"),
+        ("xai", "grok-4.7"): (2.0, 6.0, "2026-12-22"),
         ("deepseek", "deepseek-flash"): (0.3, 1.2, "2026-12-15"),
         ("deepseek", "deepseek-v4-flash"): (0.3, 1.2, "2026-12-15"),
         ("deepseek", "deepseek-v4-flash-vision-exp"): (0.3, 1.2, "2026-12-15"),
@@ -1012,9 +1018,9 @@ def test_public_pricing_snapshot_is_reviewed_for_this_release():
         ("qwen", "qwen3.7-plus"): (0.4, 1.6, "2026-12-15"),
         ("zai", "glm-5.4"): (1.4, 4.4, "2026-12-19"),
         ("zai", "glm-5.3"): (1.4, 4.4, "2026-12-19"),
-        ("typesafe", "jev-latest"): (0.042, 0.0, "2026-12-07"),
-        ("typesafe", "jev-1.13.0"): (0.042, 0.0, "2026-12-07"),
-        ("typesafe", "jev-1.14.0"): (0.042, 0.0, "2026-12-07"),
+        ("typesafe", "jev-latest"): (0.042, 0.0, "2026-12-22"),
+        ("typesafe", "jev-1.13.0"): (0.042, 0.0, "2026-12-22"),
+        ("typesafe", "jev-1.14.0"): (0.042, 0.0, "2026-12-22"),
     }
     assert set(PUBLIC_PRICING_SOURCES) == set(PUBLIC_PRICING)
     assert all(
@@ -1033,7 +1039,7 @@ def test_approved_smoke_cohort_has_complete_current_pricing(snapshot_review_day)
 
     report = pricing_coverage_report(
         resolve_pricing(approved["models"])["models"],
-        today=date(2026, 12, 7),
+        today=date(2026, 12, 22),
         require_current_pricing=True,
     )
 
@@ -1568,7 +1574,7 @@ def test_terra_published_pricing_reaches_estimates_budget_and_freshness(
     assert model["output_cost_per_million"] == 5
     assert model["cached_input_cost_per_million"] == 0.05
     assert model["cache_write_input_cost_per_million"] == 1.25
-    assert model["pricing_metadata"]["as_of"] == "2026-12-07"
+    assert model["pricing_metadata"]["as_of"] == "2026-12-22"
     assert (
         model["pricing_metadata"]["source_url"]
         == "https://developers.openai.com/api/docs/models/gpt-6.1-terra"
@@ -1601,10 +1607,10 @@ def test_terra_published_pricing_reaches_estimates_budget_and_freshness(
         (total_input * 1.25 * multiplier + 100 * output_rate) / 1_000_000
     )
     current = pricing_coverage_report(
-        [model], today=date(2027, 1, 6), require_current_pricing=True
+        [model], today=date(2027, 1, 21), require_current_pricing=True
     )
     expired = pricing_coverage_report(
-        [model], today=date(2027, 1, 7), require_current_pricing=True
+        [model], today=date(2027, 1, 22), require_current_pricing=True
     )
     assert current["enforcement_ok"] is True
     assert expired["enforcement_ok"] is False
@@ -1653,7 +1659,7 @@ def test_published_cache_read_rates_price_cache_hits(
     assert model["input_cost_per_million"] == input_price
     assert model["cached_input_cost_per_million"] == cached_price
     assert "cache_write_input_cost_per_million" not in model
-    assert model["pricing_metadata"]["as_of"] == "2026-12-07"
+    assert model["pricing_metadata"]["as_of"] == "2026-12-22"
     assert estimate_sample_cost(
         {"input_tokens": 1_000_000, "cached_input_tokens": 800_000, "output_tokens": 0},
         model,
@@ -1727,7 +1733,7 @@ def test_haiku_4_5_and_opus_4_8_price_cache_reads(model_id, inp, cached, url):
 
     assert model["cached_input_cost_per_million"] == cached
     expected_as_of = (
-        "2026-12-12" if model_id == "claude-haiku-4-5-20251001" else "2026-12-07"
+        "2026-12-12" if model_id == "claude-haiku-4-5-20251001" else "2026-12-22"
     )
     assert model["pricing_metadata"]["as_of"] == expected_as_of
     assert model["pricing_metadata"]["source_url"] == url
@@ -1779,7 +1785,7 @@ def test_claude_4_x_official_snapshot_pricing(model_id, inp, out, cached):
     assert model["input_cost_per_million"] == inp
     assert model["output_cost_per_million"] == out
     assert model["cached_input_cost_per_million"] == cached
-    assert model["pricing_metadata"]["as_of"] == "2026-12-07"
+    assert model["pricing_metadata"]["as_of"] == "2026-12-22"
     assert model["pricing_metadata"]["source_url"] == (
         "https://platform.claude.com/docs/en/about-claude/pricing"
     )
@@ -1870,8 +1876,8 @@ def test_owner_input_only_price_on_snapshot_model_warns():
             "cached_input_cost_per_million": 0.5,
         },
         {
-            "provider": "openai",
-            "model": "gpt-4.1-nano",
+            "provider": "typesafe",
+            "model": "jev-latest",
             "cached_input_cost_per_million": 9,
         },
         {

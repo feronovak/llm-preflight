@@ -51,7 +51,7 @@ _DATED_SUFFIX = {
 }
 _ANTHROPIC_ALIAS_TAIL = re.compile(r"-(?:latest|0)$")
 EXPIRY_NOTICE_DAYS = 7
-_REVIEWED = "2026-12-07"
+_REVIEWED = "2026-12-22"
 
 
 def _row(
@@ -186,8 +186,8 @@ def _mistral(
 # dates are floors, not retirements. Bedrock sets its own schedule; see the
 # `bedrock` rows below. Vertex is not represented.
 _ANTHROPIC: dict[str, dict[str, Any]] = {
-    "claude-fable-5-2": _anthropic("active", as_of="2026-12-07"),
-    "claude-mythos-5-2": _anthropic("active", as_of="2026-12-07"),
+    "claude-fable-5-2": _anthropic("active", as_of="2026-12-22"),
+    "claude-mythos-5-2": _anthropic("active", as_of="2026-12-22"),
     "claude-fable-5-1": _anthropic("active"),
     "claude-mythos-5-1": _anthropic("active"),
     "claude-fable-5": _anthropic("active"),
@@ -259,7 +259,7 @@ _ANTHROPIC: dict[str, dict[str, Any]] = {
 # itself deprecated, carries none.
 _OPENAI: dict[str, dict[str, Any]] = {
     # 2026-11-05 announcement: no replacement named on the page
-    "gpt-5.5-cyber-preview": _openai("deprecated", "2027-02-01", as_of="2026-12-07"),
+    "gpt-5.5-cyber-preview": _openai("deprecated", "2027-02-01", as_of="2026-12-22"),
     # 2026-10-14 announcement; aliases map to these dated snapshots on the
     # official model pages. The older gpt-4o-2024-05-13 keeps its October date.
     "gpt-4o": _openai("deprecated", "2027-01-14", "gpt-6-luna"),
@@ -394,7 +394,7 @@ _GEMINI = {
         as_of="2026-12-21",
     ),
     "gemini-4-neon": _row(
-        "active", source_url=GEMINI_DEPRECATIONS_URL, as_of="2026-12-07"
+        "active", source_url=GEMINI_DEPRECATIONS_URL, as_of="2026-12-22"
     ),
     "gemini-helium": _row(
         "active", source_url=GEMINI_DEPRECATIONS_URL, as_of="2026-12-19"

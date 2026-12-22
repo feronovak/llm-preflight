@@ -75,7 +75,7 @@ def test_price_sensitive_example_overrides_have_been_re_reviewed(name):
         for model in config["models"]
         if "pricing_metadata" in model
     ]
-    assert dated == ["2026-12-07"]
+    assert dated == ["2026-12-22"]
 
 
 def test_muse_openrouter_example_passes_contract_and_never_uses_a_native_price():

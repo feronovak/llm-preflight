@@ -144,8 +144,8 @@ For benchmark runs, read the decision before acting:
 - New bundled price rows: `claude-opus-5-6`, `claude-sonnet-5-6` (both tier 1,
   also `anthropic` retirement rows) and `gpt-6.2-cyber`, so a config naming one
   is now priced. The two Claude models get the Claude 5 request checks:
-  non-adaptive `thinking`, a forced `tool_choice`, `temperature`, `top_p` and
-  `top_k` fail before any request. `gpt-6.2-cyber` needs
+  non-adaptive `thinking`, a forced `tool_choice`, and `temperature`, `top_p`
+  or `top_k` in `provider_options` fail before any request. `gpt-6.2-cyber` needs
   `adapter: openai_responses`. See
   [current snapshots](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/current-snapshots.md) and
   [native providers](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/native-providers.md).

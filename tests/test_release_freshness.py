@@ -35,7 +35,7 @@ def test_release_freshness_passes_on_the_snapshot_review_day(
 
 def test_release_freshness_names_each_stale_example_and_its_reason(capsys):
     script = _script()
-    assert script.main(["--today", "2027-01-19"]) == 1
+    assert script.main(["--today", "2027-01-21"]) == 1
 
     output = capsys.readouterr().out
     failed = [
@@ -48,10 +48,10 @@ def test_release_freshness_names_each_stale_example_and_its_reason(capsys):
         for example in script.EXAMPLES
         if example not in script.EXPECTED_UNPRICED
     ]
-    assert "mistral/mistral-large-4: official pricing snapshot is stale by 43 days" in (
+    assert "mistral/mistral-large-4: official pricing snapshot is stale by 45 days" in (
         output
     )
-    assert "Release freshness on 2027-01-19: fail" in output
+    assert "Release freshness on 2027-01-21: fail" in output
 
 
 def test_release_freshness_names_the_stale_override_example(capsys):
@@ -80,16 +80,20 @@ def test_release_freshness_accepts_only_expected_unpriced_examples(capsys, monke
     assert "expected to be unpriced but has a bundled price" in output
 
 
-def test_official_snapshots_stay_fresh_through_january_4(capsys):
+def test_official_snapshots_stay_fresh_through_january_6(capsys):
     script = _script()
-    assert script.main(["--today", "2027-01-04"]) == 0
+    assert script.main(["--today", "2027-01-06"]) == 0
     capsys.readouterr()
 
-    assert script.main(["--today", "2027-01-05"]) == 1
+    assert script.main(["--today", "2027-01-07"]) == 1
     output = capsys.readouterr().out
     assert "official pricing snapshot is stale by 31 days" in output
     assert "official pricing snapshot is stale by 32 days" not in output
     assert "ok pricing-check examples/glm-5.3-flash.json" in output
+    for example in ("kimi-k3.1-pro", "kimi-k3.1-pro-highspeed"):
+        assert any(
+            line.startswith("ok ") and example in line for line in output.splitlines()
+        ), example
 
 
 def test_restamped_official_snapshots_stay_fresh_through_january_18(capsys):

@@ -155,7 +155,11 @@ For benchmark runs, read the decision before acting:
   [comparison guide](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/observed-model-comparison.md).
 - The named replacement for `claude-opus-4-5-20251101` is now `claude-opus-5-6`
   (`claude-opus-5-5` where the 5.6 data-retention terms do not fit), and for the
-  retired `claude-sonnet-4-5-20250929` it is `claude-sonnet-5-6`. See
+  retired `claude-sonnet-4-5-20250929` it is `claude-sonnet-5-6`. If a config
+  on either old model sets non-adaptive `thinking`, a forced `tool_choice`, sampling
+  parameters or another option the 5.6 models refuse, `migrate --output` and
+  `retirement-pr` now exit 2 and write nothing, where they exited 0: remove the
+  setting, or for Opus 4.5 move to `claude-opus-5-5` by hand. See
   [retirements](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/retirements.md).
 - The retirement and price snapshot dates move to 2026-12-22, so every plan
   fingerprint changes: record approval receipts and standing approvals again,

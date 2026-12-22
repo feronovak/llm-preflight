@@ -75,6 +75,11 @@ Non-retired rows become stale on **2027-01-07** (day 31; the three OpenAI rows, 
 To turn the findings into a draft pull request that swaps the IDs and checks
 the replacement, see the [retirement fix pull request](retirement-fix-pr.md).
 
+The replacements `claude-opus-5-6` and `claude-sonnet-5-6` refuse some request
+settings the older models took, so `retirement-pr` and `migrate --output` can
+exit `2` and write nothing: see
+[when the replacement refuses a setting](retirement-fix-pr.md#when-the-replacement-refuses-a-setting).
+
 ## What the scan does not see
 
 The scan reads quoted strings, backtick strings in JavaScript and TypeScript

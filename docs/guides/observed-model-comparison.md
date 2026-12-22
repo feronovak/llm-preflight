@@ -2,7 +2,7 @@
 
 **Last reviewed:** 2026-12-21 · **As of:** v2.32.0
 
-**Latest measurement:** 2026-12-19, `gemini-helium` (native Gemini route, eight cases; see [its section](#2026-12-19-gemini-helium)), beside `mistral-5-flash` and `mistral-5-nano` (native Mistral route, eight cases each; see [their section](#2026-12-19-mistral-5-flash-and-mistral-5-nano)), beside the 2026-12-12 measurement of `gpt-6.3-astra` (native OpenAI route, eight cases; see [its section](#2026-12-12-gpt-63-astra)), beside the 2026-12-08 measurement of `glm-5.4` (native Z.ai route, eight cases; see [its section](#2026-12-08-glm-54)), beside the 2026-12-04 measurement of `MiniMax-M4` (native MiniMax route, eight cases; see [its section](#2026-12-04-minimax-m4)), beside the 2026-11-19 measurement of `gemini-4-neon` ([section](#2026-11-19-gemini-4-neon)), the 2026-11-18 measurements: `gpt-6.2-sol` and `gpt-6.2-astra` (native OpenAI route, eight cases each) and the re-measure of `glm-5.3`, `glm-5.3-flashx`, `glm-5.3-flash` and `kimi-k3.1-pro` (see [the re-measure section](#2026-11-18-re-measure-of-glm-53-and-kimi-k31-pro); it replaces their 2026-10-29 rows in the README summary), beside the 2026-11-17 measurement of `qwen4-max`, the 2026-11-13 measurement of `gemini-4-hydrogen` and the 2026-11-11 measurement of four measured native model IDs (`gemini-4-carbon`, `MiniMax-M3`, `mistral-large-4`, `qwen3.8-flash`) and one attempted (`claude-mythos-5-2`, HTTP 404 on all eight calls, no result), and `claude-fable-5-2` and `gemini-3.1-flash-lite` (both 2026-11-11) and the 19 native model IDs measured on 2026-10-29: **36 measured models** in all (the README image summarizes the same 36), plus the one attempted route; eight cases each.
+**Latest measurement:** 2026-12-22, `claude-sonnet-5-6` (native Anthropic route, eight cases; see [its section](#2026-12-22-claude-sonnet-56)), beside the 2026-12-19 measurement of `gemini-helium` (native Gemini route, eight cases; see [its section](#2026-12-19-gemini-helium)), beside `mistral-5-flash` and `mistral-5-nano` (native Mistral route, eight cases each; see [their section](#2026-12-19-mistral-5-flash-and-mistral-5-nano)), beside the 2026-12-12 measurement of `gpt-6.3-astra` (native OpenAI route, eight cases; see [its section](#2026-12-12-gpt-63-astra)), beside the 2026-12-08 measurement of `glm-5.4` (native Z.ai route, eight cases; see [its section](#2026-12-08-glm-54)), beside the 2026-12-04 measurement of `MiniMax-M4` (native MiniMax route, eight cases; see [its section](#2026-12-04-minimax-m4)), beside the 2026-11-19 measurement of `gemini-4-neon` ([section](#2026-11-19-gemini-4-neon)), the 2026-11-18 measurements: `gpt-6.2-sol` and `gpt-6.2-astra` (native OpenAI route, eight cases each) and the re-measure of `glm-5.3`, `glm-5.3-flashx`, `glm-5.3-flash` and `kimi-k3.1-pro` (see [the re-measure section](#2026-11-18-re-measure-of-glm-53-and-kimi-k31-pro); it replaces their 2026-10-29 rows in the README summary), beside the 2026-11-17 measurement of `qwen4-max`, the 2026-11-13 measurement of `gemini-4-hydrogen` and the 2026-11-11 measurement of four measured native model IDs (`gemini-4-carbon`, `MiniMax-M3`, `mistral-large-4`, `qwen3.8-flash`) and one attempted (`claude-mythos-5-2`, HTTP 404 on all eight calls, no result), and `claude-fable-5-2` and `gemini-3.1-flash-lite` (both 2026-11-11) and the 19 native model IDs measured on 2026-10-29: **37 measured models** in all (the README image summarizes the same 37), plus the one attempted route; eight cases each.
 The previous 12-model run and earlier tables retain their original dates and
 routes below. API rejection, rate limits and contract failures are separate
 observations. These repository-owned synthetic cases are not confirmed
@@ -294,6 +294,33 @@ They were measured on a different day and build than the 2026-10-29 rows, so
 this is not a same-run comparison. The `mistral-5-0-flash` and `mistral-5-0-nano`
 aliases were not called. This is scoped evidence on a small synthetic workload,
 not production approval.
+
+## 2026-12-22 Claude Sonnet 5.6
+
+`claude-sonnet-5-6` had a bundled price but no eight-case measurement. On
+**2026-12-22** a separate run measured it on the eight support-routing prompts
+of `examples/gpt-6.1-sol-comparison.json` (the same prompt texts as the earlier
+rows; that file carries no validation fixtures, so its case-set hash differs
+from the earlier rows): native Anthropic route, `output_config` effort `low`, a
+1,024-token output allowance, one pass, one attempt, no warmups, no retries,
+source checkout at `cadf0e8` (version 2.32.0). The planned maximum from
+`--dry-run` was **$0.083044** for 8 requests, inside the approved $0.40 and 8
+requests.
+
+All 8 calls returned API responses and passed validation. The measured cost was
+**$0.003460** (780 input tokens, none cached, 190 output tokens, usage on all 8
+calls), at the bundled rates of 2.00 input and 10.00 output per million tokens.
+Mean latency was 0.758s (p50 0.753s, p95 0.862s). The
+[machine-readable aggregate](../data/model-comparison-2026-12-22-claude-sonnet-5-6.json) retains
+the row, settings, config and result hashes.
+
+| Provider route | Exact API model ID | Checks passed / 8 | API successes / 8 | Mean latency | Estimated cost / 8 |
+|---|---|---:|---:|---:|---:|
+| Anthropic | `claude-sonnet-5-6` | 8/8 | 8/8 | 0.758s | $0.003460 |
+
+It was measured on a different build than the other rows, so it is not a
+same-run comparison. This is scoped evidence on a small synthetic workload, not
+production approval.
 
 ## 2026-12-19 Gemini Helium
 

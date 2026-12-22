@@ -73,6 +73,15 @@ equals `request.max_output_tokens`, and `generationConfig` must be an object. Th
 snake_case `generation_config`, `generationConfig.max_output_tokens` and
 `generationConfig.candidate_count` are refused.
 
+Some `provider_options` keys would replace the planned model or prompt, so they
+are refused before any request: `model`, `messages` and `prompt` on every route,
+`input` and `instructions` with `adapter: openai_responses`, `system` on
+`anthropic`, `models` (fallback models) and `preset` (which can set a model or
+system prompt) on `openrouter`, and `contents`, `systemInstruction` and
+`system_instruction` on `gemini`. Set the model in
+`models`, the prompt in `prompt` or your tests, and the system prompt in
+`request.system_prompt`.
+
 A request asks for one completion. `n` and `best_of` in `provider_options`, and
 `generationConfig.candidateCount` on `gemini`, are refused before any request
 unless they equal 1, because only one completion is priced and checked. `meta`

@@ -146,7 +146,9 @@ For benchmark runs, read the decision before acting:
   on every route, and each route's own prompt, system, fallback-model and preset
   keys are refused too, before any request. On the routes where such a run
   exited 0, it now exits 2: set the model in `models`, the prompt in `prompt`
-  or your tests, and the system prompt in `request.system_prompt`. See
+  or your tests, and the system prompt in `request.system_prompt`. One exception
+  remains: an `openai_compatible` entry whose `base_url` is OpenRouter still
+  sends `models` and `preset`, so another model can answer. See
   [configuration](https://github.com/feronovak/llm-preflight/blob/main/docs/reference/configuration.md).
 
 See the [CHANGELOG](https://github.com/feronovak/llm-preflight/blob/main/CHANGELOG.md) for the full 2.32.3 entries, including each

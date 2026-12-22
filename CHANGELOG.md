@@ -14,7 +14,7 @@ All notable changes to this project are documented here.
 
 - Also in 2.32.0 to 2.32.2: an `openai_compatible` entry whose `base_url` is OpenRouter still sends `provider_options` `models` and `preset`, so the model that answers can differ from the planned one.
 - Also in 2.32.0 to 2.32.2: on some OpenAI-compatible, OpenRouter, xAI and non-strict Anthropic and Responses routes, `stream` and `stream_options` in `provider_options` are still sent, and can fail a sample after the request is sent or leave it without token counts.
-- Also in 2.32.0 to 2.32.2: `provider_options` can add input that the cost estimate does not count: Gemini `cachedContent` (except on Gemini 4) and, with `adapter: openai_responses` on a provider other than `openai`, `previous_response_id` and `conversation`.
+- Also in 2.32.0 to 2.32.2: `provider_options` can add input that the cost estimate does not count: tool definitions in `provider_options.tools`, OpenRouter `plugins`, Gemini `cachedContent` (except on Gemini 4) and, with `adapter: openai_responses` on a provider other than `openai`, `previous_response_id` and `conversation`.
 - Also in 2.32.0 to 2.32.2: an unknown top-level config key is ignored without a warning, so a misspelled `validation` falls back to the non-empty check.
 
 ## 2.32.2 - 2026-12-22

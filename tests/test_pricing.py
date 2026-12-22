@@ -342,6 +342,33 @@ def test_gpt_6_cyber_pricing_has_cache_write_and_long_context_tiers():
     ) == pytest.approx((271_001 * 40 + 1_000 * 50 + 100 * 150) / 1_000_000)
 
 
+def test_gpt_6_2_cyber_pricing_has_cache_write_and_long_context_tiers():
+    model = apply_public_pricing({"provider": "openai", "model": "gpt-6.2-cyber"})
+
+    assert model["cached_input_cost_per_million"] == 2.0
+    assert model["cache_write_input_cost_per_million"] == 50.0
+    assert model["pricing_tiers"][1]["cache_write_input_cost_per_million"] == 100.0
+    assert model["pricing_metadata"]["as_of"] == "2026-12-22"
+    short = {"input_tokens": 272_000, "output_tokens": 100}
+    long = {"input_tokens": 272_001, "output_tokens": 100}
+    assert estimate_sample_cost(short, model) == pytest.approx(
+        (272_000 * 40 + 100 * 200) / 1_000_000
+    )
+    assert estimate_sample_cost(long, model) == pytest.approx(
+        (272_001 * 80 + 100 * 300) / 1_000_000
+    )
+    assert estimate_sample_cost(
+        {**short, "cache_write_input_tokens": 1_000}, model
+    ) == pytest.approx((271_000 * 40 + 1_000 * 50 + 100 * 200) / 1_000_000)
+    assert estimate_sample_cost(
+        {**long, "cache_write_input_tokens": 1_000}, model
+    ) == pytest.approx((271_001 * 80 + 1_000 * 100 + 100 * 300) / 1_000_000)
+    cached = {**short, "cached_input_tokens": 1_000}
+    assert estimate_sample_cost(cached, model) == pytest.approx(
+        (271_000 * 40 + 1_000 * 2 + 100 * 200) / 1_000_000
+    )
+
+
 def test_gpt_5_6_cyber_pricing_is_flat_with_cache_write():
     model = apply_public_pricing({"provider": "openai", "model": "gpt-5.6-cyber"})
 

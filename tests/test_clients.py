@@ -1076,6 +1076,7 @@ def test_current_anthropic_models_omit_unsupported_temperature():
     for model in (
         "claude-sonnet-5",
         "claude-sonnet-5-5",
+        "claude-sonnet-5-6",
         "claude-haiku-5-5",
         "claude-fable-5",
         "claude-fable-5-1",
@@ -1085,6 +1086,7 @@ def test_current_anthropic_models_omit_unsupported_temperature():
         "claude-opus-4-8",
         "claude-opus-5",
         "claude-opus-5-5",
+        "claude-opus-5-6",
     ):
         client = create_client({"provider": "anthropic", "model": model}, 10)
         assert "temperature" not in client.body(

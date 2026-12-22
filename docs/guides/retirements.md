@@ -68,8 +68,8 @@ configuration approves.
 Bundled retirement rows were rechecked on **2026-12-07**, except three OpenAI
 rows, the nine non-retired Bedrock rows and the three deprecated Mistral rows (**2026-12-19**), the two retired Gemini 2.5 rows, the retired Bedrock Sonnet 4 row and the MiniMax and other Mistral rows (**2026-12-02**), the
 `gemini-4-argon` row (**2026-12-21**; retired since 2026-12-15, so `--ci` keeps returning `1` and the 2027-01-21 age limit never applies), the retired `codestral-2501` row
-(**2026-12-09**), the two Meta rows (**2026-12-15**), the twelve retired OpenAI gpt-5 and o3 rows (**2026-12-16**), the `MAI-Thinking-1` row (**2026-12-18**) the `gemini-helium` row (**2026-12-19**) and the four Anthropic `claude-opus-5-6`, `claude-sonnet-5-6`, `claude-opus-4-5-20251101` and `claude-sonnet-4-5-20250929` rows (**2026-12-22**).
-Non-retired rows become stale on **2027-01-07** (day 31; the three OpenAI rows, the Opus 4.5 row, the non-retired Bedrock rows and the three deprecated Mistral rows on
+(**2026-12-09**), the two Meta rows (**2026-12-15**), the twelve retired OpenAI gpt-5 and o3 rows (**2026-12-16**), the `MAI-Thinking-1` row (**2026-12-18**), the `gemini-helium` row (**2026-12-19**) and the four Anthropic `claude-opus-5-6`, `claude-sonnet-5-6`, `claude-opus-4-5-20251101` and `claude-sonnet-4-5-20250929` rows (**2026-12-22**).
+Non-retired rows become stale on **2027-01-07** (day 31; the three OpenAI rows, the non-retired Bedrock rows and the three deprecated Mistral rows on
 2027-01-19, the two Meta rows on 2027-01-15, the `MAI-Thinking-1` row on 2027-01-18, the `gemini-helium` row on 2027-01-19, the non-retired Anthropic rows of that day on 2027-01-22), and `--ci` then returns `3`; retired models still return `1`. Pricing snapshots have their own review dates and expiry.
 
 To turn the findings into a draft pull request that swaps the IDs and checks

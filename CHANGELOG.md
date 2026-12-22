@@ -13,6 +13,7 @@ All notable changes to this project are documented here.
 ### Fixed
 
 - `gpt-4.1-nano` now prices cache reads at the published 0.025 per million tokens ([model page](https://developers.openai.com/api/docs/models/gpt-4.1-nano)) instead of the 0.10 input rate, so cost with cached input was overstated. As for other rows with a cache rate, a `cached_input_cost_per_million` set without your own input and output prices is now replaced by the bundled rate, with a warning.
+- The [retirements guide](docs/guides/retirements.md) no longer says the two Meta rows go stale on 2027-01-15: they are retired since 2026-12-16, so `--ci` keeps returning 1 for them.
 
 ### Known issues
 

@@ -268,7 +268,7 @@ from the ID.
 
 ## Release retirement review
 
-The snapshot contains 195 rows: 40 Anthropic, ten Bedrock, 82 OpenAI, nine Gemini,
+The snapshot contains 196 rows: 40 Anthropic, ten Bedrock, 82 OpenAI, ten Gemini,
 one Foundry, two Meta, eight MiniMax and 43 Mistral.
 109 rows were reviewed on 2026-12-07 and become stale on 2027-01-07; three
 OpenAI rows (`gpt-5.3-codex`, `gpt-5.1`, `gpt-5.1-2025-11-13`), the nine non-retired Bedrock rows and the three deprecated Mistral rows were re-read on 2026-12-19 and become stale on

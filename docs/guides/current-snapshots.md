@@ -72,7 +72,7 @@ Rates are USD per million tokens. `as_of` is the actual review date. Long-contex
 bands and cache rates are recorded in the bundled ledger. The DeepSeek rows
 use peak rates; Qwen uses Singapore/International list rates. Cohere
 publishes no per-token price for Command A+, so it has no row: its cost is
-unknown until you supply your own rates. `gpt-5.6-cyber` supports only the
+unknown until you supply your own rates. `gpt-5.6-cyber` and `gpt-6.2-cyber` support only the
 Responses API, so a run needs `adapter: openai_responses`.
 
 | Provider | Model ID | Input | Output | Last checked |

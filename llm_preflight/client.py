@@ -416,15 +416,19 @@ def validate_native_request_options(
     checked = _NATIVE_TEXT_PROVIDERS | {"zai", "deepseek", "qwen"}
     strict = provider in checked or strict_openai or strict_claude
     provider_options = _provider_options(options, provider)
-    if strict and {
-        "model",
-        "messages",
-        "stream",
-        "stream_options",
-        "max_tokens",
-        "max_completion_tokens",
-        "max_output_tokens",
-    } & provider_options.keys():
+    if (
+        strict
+        and {
+            "model",
+            "messages",
+            "stream",
+            "stream_options",
+            "max_tokens",
+            "max_completion_tokens",
+            "max_output_tokens",
+        }
+        & provider_options.keys()
+    ):
         raise ValueError(
             "native provider_options cannot override model, messages, streaming or "
             "token limits; use models and request.max_output_tokens"

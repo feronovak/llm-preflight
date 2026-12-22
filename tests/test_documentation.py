@@ -152,6 +152,9 @@ def test_documented_model_list_matches_comparison_evidence():
     readme = (ROOT / "README.md").read_text()
     ns = {"svg": "http://www.w3.org/2000/svg"}
     assert len(rows) == 38
+    snapshots = (ROOT / "docs/guides/current-snapshots.md").read_text()
+    assert f"measured {len(rows)} models with" in snapshots
+    assert f"A {len(rows) + 1}th route, `claude-mythos-5-2`" in snapshots
     for name in (
         "measured-models-2026-11-11.svg",
         "measured-models-2026-11-11-light.svg",

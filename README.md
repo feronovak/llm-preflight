@@ -2,7 +2,7 @@
 
 <!-- mcp-name: io.github.feronovak/llm-preflight -->
 
-**Last reviewed:** 2026-12-22 · **As of:** v2.32.2
+**Last reviewed:** 2026-12-22 · **As of:** v2.32.3
 
 [![PyPI](https://img.shields.io/pypi/v/llm-preflight)](https://pypi.org/project/llm-preflight/)
 [![Tests](https://github.com/feronovak/llm-preflight/actions/workflows/tests.yml/badge.svg)](https://github.com/feronovak/llm-preflight/actions/workflows/tests.yml)
@@ -141,24 +141,16 @@ For benchmark runs, read the decision before acting:
 
 ## New
 
-- `gpt-4.1-nano` cache reads are now priced at the published 0.025 per million
-  tokens, not the 0.10 input rate, so cost with cached input was overstated. A
-  `cached_input_cost_per_million` set without your own input and output prices
-  is now replaced by the bundled rate, with a warning.
-- The price and retirement rows last reviewed on 2026-12-07 were read again and
-  re-dated: OpenAI, Anthropic, Gemini, xAI, Typesafe `jev-*`,
-  `mistral-large-4` and `mistral-large-4-0`. No price, status, retirement date or
-  replacement changed apart from the `gpt-4.1-nano` cache rate. They stay fresh
-  through 2027-01-21. See
-  [current snapshots](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/current-snapshots.md) and
-  [retirements](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/retirements.md).
-- A plan that names one of the re-dated rows now hashes differently: record its
-  approval receipts and standing approvals again, and use the new `plan=<8 hex>`
-  for a pending `retirement-pr` approval comment. Other plans, and `gate` and
-  `verify` verdicts, are unchanged.
+- `request.provider_options` can no longer replace the model or prompt that
+  `--dry-run` planned and priced. `model`, `messages` and `prompt` are refused
+  on every route, and each route's own prompt, system, fallback-model and preset
+  keys are refused too, before any request. On the routes where such a run
+  exited 0, it now exits 2: set the model in `models`, the prompt in `prompt`
+  or your tests, and the system prompt in `request.system_prompt`. See
+  [configuration](https://github.com/feronovak/llm-preflight/blob/main/docs/reference/configuration.md).
 
-See the [CHANGELOG](https://github.com/feronovak/llm-preflight/blob/main/CHANGELOG.md) for the full 2.32.2 entries, including each
-`Breaking:` change with the old and new behaviour.
+See the [CHANGELOG](https://github.com/feronovak/llm-preflight/blob/main/CHANGELOG.md) for the full 2.32.3 entries, including each
+`Breaking:` change with the old and new behaviour and the known issues.
 
 Everything else is on the [releases page](https://github.com/feronovak/llm-preflight/releases).
 

@@ -4,9 +4,18 @@ All notable changes to this project are documented here.
 
 ## Unreleased
 
+## 2.32.3 - 2026-12-22
+
 ### Fixed
 
 - `request.provider_options` keys that replaced the model or prompt `--dry-run` planned and priced are now refused. Breaking: `model`, `messages` and `prompt` on every route, `input` and `instructions` with `adapter: openai_responses`, `system` on `anthropic`, `models` and `preset` on `openrouter`, and `contents`, `systemInstruction` and `system_instruction` on `gemini` are refused before any request, by `--dry-run` as by a real run, in the flat, `all` and per-provider forms (exit 2 on the routes where the run exited 0). Set the model in `models`, the prompt in `prompt` or your tests, and a system prompt in `request.system_prompt`. See [configuration](docs/reference/configuration.md).
+
+### Known issues
+
+- Also in 2.32.0 to 2.32.2: an `openai_compatible` entry whose `base_url` is OpenRouter still sends `provider_options` `models` and `preset`, so the model that answers can differ from the planned one.
+- Also in 2.32.0 to 2.32.2: on some OpenAI-compatible, OpenRouter, xAI and non-strict Anthropic and Responses routes, `stream` and `stream_options` in `provider_options` are still sent, and can fail a sample after the request is sent or leave it without token counts.
+- Also in 2.32.0 to 2.32.2: `provider_options` can add input that the cost estimate does not count: Gemini `cachedContent` (except on Gemini 4) and, with `adapter: openai_responses` on a provider other than `openai`, `previous_response_id` and `conversation`.
+- Also in 2.32.0 to 2.32.2: an unknown top-level config key is ignored without a warning, so a misspelled `validation` falls back to the non-empty check.
 
 ## 2.32.2 - 2026-12-22
 

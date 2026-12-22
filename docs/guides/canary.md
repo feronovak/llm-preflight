@@ -1,6 +1,6 @@
 # Scheduled canary: catch silent provider changes
 
-**Last reviewed:** 2026-12-21 · **As of:** v2.32.0
+**Last reviewed:** 2026-12-22 · **As of:** v2.32.1
 
 A provider can change what a model returns without changing its name: a field
 disappears from the JSON, a fence appears around it, a label set shifts, the

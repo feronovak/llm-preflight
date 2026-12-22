@@ -4,6 +4,8 @@ All notable changes to this project are documented here.
 
 ## Unreleased
 
+## 2.32.1 - 2026-12-22
+
 ### Added
 
 - `claude-opus-5-6`, `claude-sonnet-5-6` and `gpt-6.2-cyber` are now bundled price rows, and the two Claude models are bundled `anthropic` retirement rows (active; Anthropic lists no retirement sooner than 2027-12-21), read from [Opus 5.6](https://platform.claude.com/docs/en/models/opus-5-6/overview), [Sonnet 5.6](https://platform.claude.com/docs/en/models/sonnet-5-6/overview), [OpenAI's `gpt-6.2-cyber` page](https://developers.openai.com/api/docs/models/gpt-6.2-cyber) and the [Anthropic deprecations page](https://platform.claude.com/docs/en/about-claude/model-deprecations) on 2026-12-22: Opus 5.6 is 4.00 input, 0.20 cached input and 20.00 output per million tokens, Sonnet 5.6 is 2.00, 0.10 and 10.00, and `gpt-6.2-cyber` is 40.00 input, 2.00 cached input, 50.00 cache write and 200.00 output up to 272,000 input tokens (80.00, 4.00, 100.00 and 300.00 above). Both Claude models are tier 1 and `gpt-6.2-cyber` tier 3 in the [model importance](docs/data/README.md#model-importance) data, and both Claude models get the Claude 5 request checks. `gpt-6.2-cyber`, like `gpt-5.6-cyber`, supports only the Responses API, so a run needs `adapter: openai_responses`. Breaking: `thinking` other than adaptive, `tool_choice` `any` or `tool`, and `temperature`, `top_p` or `top_k` in `provider_options` for `claude-opus-5-6` and `claude-sonnet-5-6` now fail before any request, as Anthropic rejects them with a 400 error (see its [Opus 5.6](https://platform.claude.com/docs/en/models/opus-5-6/migration-guide) and [Sonnet 5.6](https://platform.claude.com/docs/en/models/sonnet-5-6/migration-guide) migration guides).

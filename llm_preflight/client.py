@@ -281,6 +281,8 @@ _ROUTE_PROMPT_KEYS = {
     "anthropic": frozenset({"system"}),
     "gemini": frozenset({"contents", "systemInstruction", "system_instruction"}),
 }
+# OpenRouter's fallback models, and presets that can set a model or system prompt.
+_OPENROUTER_KEYS = frozenset({"models", "preset"})
 
 
 def _reject_prompt_override(
@@ -293,6 +295,8 @@ def _reject_prompt_override(
         else _merged_section(model)
     )
     forbidden = _IDENTITY_KEYS | _ROUTE_PROMPT_KEYS.get(shape, frozenset())
+    if model.get("provider") == "openrouter":
+        forbidden |= _OPENROUTER_KEYS
     rejected = sorted(forbidden & provider_options.keys())
     if rejected:
         raise ValueError(

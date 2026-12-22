@@ -73,11 +73,12 @@ equals `request.max_output_tokens`, and `generationConfig` must be an object. Th
 snake_case `generation_config`, `generationConfig.max_output_tokens` and
 `generationConfig.candidate_count` are refused.
 
-The model and the prompt that are planned and priced are the ones sent.
-`model`, `messages` and `prompt` in `provider_options` are refused on every route
-before any request, as are `input` and `instructions` with
-`adapter: openai_responses`, `system` on `anthropic`, and `contents`,
-`systemInstruction` and `system_instruction` on `gemini`. Set the model in
+Some `provider_options` keys would replace the planned model or prompt, so they
+are refused before any request: `model`, `messages` and `prompt` on every route,
+`input` and `instructions` with `adapter: openai_responses`, `system` on
+`anthropic`, `models` (fallback models) and `preset` (which can set a model or
+system prompt) on `openrouter`, and `contents`, `systemInstruction` and
+`system_instruction` on `gemini`. Set the model in
 `models`, the prompt in `prompt` or your tests, and the system prompt in
 `request.system_prompt`.
 

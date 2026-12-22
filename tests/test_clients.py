@@ -3529,7 +3529,16 @@ _PROMPT_OVERRIDE_ROUTES = [
     (
         {"provider": "openrouter", "model": "vendor/model"},
         "openrouter",
-        ["model", "messages", "prompt"],
+        ["model", "messages", "prompt", "models", "preset"],
+    ),
+    (
+        {
+            "provider": "openrouter",
+            "model": "vendor/model",
+            "adapter": "openai_responses",
+        },
+        "openai",
+        ["models", "preset"],
     ),
     ({"provider": "xai", "model": "grok-4.7"}, "xai", ["model", "messages"]),
     (

@@ -22,7 +22,7 @@ The replacement keeps your request settings. `claude-opus-5-6` and
 `claude-sonnet-5-6`, the replacements for `claude-opus-4-5-20251101` and
 `claude-sonnet-4-5-20250929`, refuse these in Anthropic `provider_options`:
 `thinking` other than adaptive, `tool_choice` `any` or `tool`, `temperature`,
-`top_p`, `top_k`, `model`, `messages`, `stream` and `stream_options`. With one
+`top_p`, `top_k`, `stream` and `stream_options`. With one
 of them set, `retirement-pr` and `migrate --output` exit `2` and write nothing,
 and the Action step fails. Remove the setting and run again, or for Opus 4.5
 move to `claude-opus-5-5` by hand. In 2.32.0 the replacements were other models

@@ -78,6 +78,7 @@ def _supports_temperature(model: dict[str, Any]) -> bool:
         return model_id not in {
             "claude-sonnet-5",
             "claude-sonnet-5-5",
+            "claude-sonnet-5-6",
             "claude-haiku-5-5",
             "claude-fable-5",
             "claude-fable-5-1",
@@ -88,6 +89,7 @@ def _supports_temperature(model: dict[str, Any]) -> bool:
             "claude-opus-4-8",
             "claude-opus-5",
             "claude-opus-5-5",
+            "claude-opus-5-6",
         }
     return True
 

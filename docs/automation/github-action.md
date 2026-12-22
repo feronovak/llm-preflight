@@ -4,7 +4,7 @@ Use the `v2.32.1` Action with `package-version: "2.32.1"` for reproducible CI.
 An immutable release tag keeps the default of the release before it. An inconclusive paid decision remains exit 3; null cost
 and incomplete subtotals remain visible in attached evidence.
 
-**Last reviewed:** 2026-12-22 · **As of:** v2.32.1
+**Last reviewed:** 2026-12-22 · **As of:** v2.32.2
 
 `feronovak/llm-preflight` runs three no-spend checks by default: configuration
 doctor, pricing coverage, and a bounded smoke dry-run. It is a local

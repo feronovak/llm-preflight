@@ -2,7 +2,7 @@
 
 <!-- mcp-name: io.github.feronovak/llm-preflight -->
 
-**Last reviewed:** 2026-12-22 · **As of:** v2.32.1
+**Last reviewed:** 2026-12-22 · **As of:** v2.32.2
 
 [![PyPI](https://img.shields.io/pypi/v/llm-preflight)](https://pypi.org/project/llm-preflight/)
 [![Tests](https://github.com/feronovak/llm-preflight/actions/workflows/tests.yml/badge.svg)](https://github.com/feronovak/llm-preflight/actions/workflows/tests.yml)
@@ -141,35 +141,23 @@ For benchmark runs, read the decision before acting:
 
 ## New
 
-- New bundled price rows: `claude-opus-5-6`, `claude-sonnet-5-6` (both tier 1,
-  also `anthropic` retirement rows) and `gpt-6.2-cyber`, so a config naming one
-  is now priced. The two Claude models get the Claude 5 request checks:
-  non-adaptive `thinking`, a forced `tool_choice`, and `temperature`, `top_p`
-  or `top_k` in `provider_options` fail before any request. `gpt-6.2-cyber` needs
-  `adapter: openai_responses`. See
+- `gpt-4.1-nano` cache reads are now priced at the published 0.025 per million
+  tokens, not the 0.10 input rate, so cost with cached input was overstated. A
+  `cached_input_cost_per_million` set without your own input and output prices
+  is now replaced by the bundled rate, with a warning.
+- The price and retirement rows last reviewed on 2026-12-07 were read again and
+  re-dated: OpenAI, Anthropic, Gemini, xAI, Typesafe `jev-*`,
+  `mistral-large-4` and `mistral-large-4-0`. No price, status, retirement date or
+  replacement changed apart from the `gpt-4.1-nano` cache rate. They stay fresh
+  through 2027-01-21. See
   [current snapshots](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/current-snapshots.md) and
-  [native providers](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/native-providers.md).
-- `claude-opus-5-6` and `claude-sonnet-5-6` are measured on the same eight
-  support-routing cases as the other models (8/8 valid for both); the observed
-  results below now cover 38 models. See the
-  [comparison guide](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/observed-model-comparison.md).
-- The named replacement for `claude-opus-4-5-20251101` is now `claude-opus-5-6`
-  (`claude-opus-5-5` where the 5.6 data-retention terms do not fit), and for the
-  retired `claude-sonnet-4-5-20250929` it is `claude-sonnet-5-6`. If a config
-  on either old model sets non-adaptive `thinking`, a forced `tool_choice`, sampling
-  parameters or another option the 5.6 models refuse, `migrate --output` and
-  `retirement-pr` now exit 2 and write nothing, where they exited 0: remove the
-  setting, or for Opus 4.5 move to `claude-opus-5-5` by hand. See
   [retirements](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/retirements.md).
-- The retirement and price snapshot dates move to 2026-12-22, so every plan
-  fingerprint changes: record approval receipts and standing approvals again,
-  and use the new `plan=<8 hex>` for a pending `retirement-pr` approval comment.
-  `gate` and `verify` verdicts are unchanged.
-- The `gemini-4-argon` retirement row and the two `kimi-k3.1-pro` price rows
-  were read again and re-dated, with no change to a price, status or
-  replacement. The Kimi rows stay fresh through 2027-01-20.
+- A plan that names one of the re-dated rows now hashes differently: record its
+  approval receipts and standing approvals again, and use the new `plan=<8 hex>`
+  for a pending `retirement-pr` approval comment. Other plans, and `gate` and
+  `verify` verdicts, are unchanged.
 
-See the [CHANGELOG](https://github.com/feronovak/llm-preflight/blob/main/CHANGELOG.md) for the full 2.32.1 entries, including each
+See the [CHANGELOG](https://github.com/feronovak/llm-preflight/blob/main/CHANGELOG.md) for the full 2.32.2 entries, including each
 `Breaking:` change with the old and new behaviour.
 
 Everything else is on the [releases page](https://github.com/feronovak/llm-preflight/releases).

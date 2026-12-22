@@ -104,6 +104,7 @@ def _all_measured_rows():
             "2026-12-19-mistral-5-flash",
             "2026-12-19-mistral-5-nano",
             "2026-12-22-claude-opus-5-6",
+            "2026-12-22-claude-sonnet-5-6",
         )
         for row in json.loads(
             (ROOT / f"docs/data/model-comparison-{day}.json").read_text()
@@ -150,7 +151,7 @@ def test_documented_model_list_matches_comparison_evidence():
     rows = _summary_rows()
     readme = (ROOT / "README.md").read_text()
     ns = {"svg": "http://www.w3.org/2000/svg"}
-    assert len(rows) == 37
+    assert len(rows) == 38
     for name in (
         "measured-models-2026-11-11.svg",
         "measured-models-2026-11-11-light.svg",
@@ -232,7 +233,7 @@ def test_readme_counts_and_alt_text_follow_the_measured_data():
     known = sum(row["known_cost_subtotal_usd"] or 0 for row in rows)
     calls = sum(row["cost_coverage"]["known_requests"] for row in rows)
     full = sum(row["valid"] == row["requests"] for row in rows)
-    assert (len(rows), checks, passed, full, calls) == (37, 296, 289, 34, 291)
+    assert (len(rows), checks, passed, full, calls) == (38, 304, 297, 35, 299)
     assert sum(row["api_failures"] for row in rows) == 5
     assert f"**{passed} of {checks} checks" in readme
     assert f"**{full} models passed all eight\nchecks.**" in readme
@@ -243,7 +244,7 @@ def test_readme_counts_and_alt_text_follow_the_measured_data():
     assert "as of 2026-12-22" in readme
     assert "between 2026-10-29" not in readme and "All 20" not in readme
     assert (
-        "37 models attempted on 8 checks: 34 passed 8/8, 2 passed 7/8, "
+        "38 models attempted on 8 checks: 35 passed 8/8, 2 passed 7/8, "
         "Kimi 3 responses and 5 rate limits"
     ) in readme
 
@@ -1779,12 +1780,13 @@ def test_default_measured_image_adds_the_later_runs_without_redating_earlier_row
             "2026-12-19-mistral-5-flash",
             "2026-12-19-mistral-5-nano",
             "2026-12-22-claude-opus-5-6",
+            "2026-12-22-claude-sonnet-5-6",
         )
         for row in json.loads(
             (ROOT / f"docs/data/model-comparison-{day}.json").read_text()
         )["rows"]
     ]
-    assert len(rows) == 37
+    assert len(rows) == 38
     names = [row["name"] for row in rows]
     assert names.index("Claude Fable 5.2") + 1 == names.index("Claude Fable 5.1")
     assert names.index("Gemini 4 Hydrogen") == names.index("Gemini 4 Carbon") + 1
@@ -2105,6 +2107,43 @@ def test_claude_opus_5_6_row_keeps_the_approved_bounds_and_settings():
     ) in section
 
 
+def test_claude_sonnet_5_6_row_keeps_the_approved_bounds_and_settings():
+    text = (
+        ROOT / "docs/data/model-comparison-2026-12-22-claude-sonnet-5-6.json"
+    ).read_text()
+    data = json.loads(text)
+    source = json.loads((ROOT / "examples/gpt-6.1-sol-comparison.json").read_text())
+    case_hash = hashlib.sha256(
+        json.dumps(source["prompts"], sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
+    assert data["approved_maximum_requests"] == 8
+    assert (
+        data["planned_maximum_token_estimate_usd"]
+        <= data["approved_maximum_token_estimate_usd"]
+        <= 0.4
+    )
+    assert data["method"]["case_source"] == "examples/gpt-6.1-sol-comparison.json"
+    assert data["method"]["case_set_sha256"] == case_hash
+    assert data["method"]["case_count"] == len(source["prompts"]) == 8
+    (row,) = data["rows"]
+    assert row["model"] == row["observed_model"] == "claude-sonnet-5-6"
+    assert row["requests"] == 8 and row["retry_count"] == 0
+    assert row["request"]["max_output_tokens"] == 1024
+    assert row["request"]["retry"] == {"max_attempts": 1}
+    assert row["valid"] + row["contract_failures"] == row["api_successful"]
+    assert re.fullmatch(r"[0-9a-f]{64}", row["result_sha256"])
+    assert data["totals"]["known_cost_subtotal_usd"] == row["known_cost_subtotal_usd"]
+    for marker in ("/home/", "scratch", '"response":', '"api_key":'):
+        assert marker not in text
+    guide = (ROOT / "docs/guides/observed-model-comparison.md").read_text()
+    section = guide.split("## 2026-12-22 Claude Sonnet 5.6", 1)[1].split("\n## ", 1)[0]
+    assert "../data/model-comparison-2026-12-22-claude-sonnet-5-6.json" in section
+    assert (
+        f"| Anthropic | `claude-sonnet-5-6` | 8/8 | 8/8 | "
+        f"{row['mean_latency_seconds']:.3f}s | ${row['estimated_cost_usd']:.6f} |"
+    ) in section
+
+
 def test_mistral_5_rows_keep_the_approved_bounds_and_settings():
     base = json.loads((ROOT / "docs/data/model-comparison-2026-10-29.json").read_text())
     guide = (ROOT / "docs/guides/observed-model-comparison.md").read_text()
@@ -2191,12 +2230,12 @@ def test_measured_image_explains_contract_failures_api_errors_and_partial_cost()
     svg = ET.fromstring(module.render())
     ns = {"svg": "http://www.w3.org/2000/svg"}
     texts = list(svg.itertext())
-    assert "Eight application checks across 37 models" in texts
+    assert "Eight application checks across 38 models" in texts
     assert (
         "Small synthetic sample; passing does not establish overall model quality."
         in texts
     )
-    assert "37 models · 8 requests each · as of 2026-12-22" in texts
+    assert "38 models · 8 requests each · as of 2026-12-22" in texts
     assert [g.get("data-group") for g in svg.findall("svg:g[@data-group]", ns)] == [
         "pass",
         "partial",
@@ -2220,7 +2259,7 @@ def test_measured_image_explains_contract_failures_api_errors_and_partial_cost()
     assert rows["GPT-6.1 Terra"][1] == "8/8"
     assert rows["GPT-6.1 Terra"][4] == "$0.001218"
     assert svg.find("svg:desc", ns).text == (
-        "37 models attempted on 8 checks: 34 passed 8/8, 2 passed 7/8, "
+        "38 models attempted on 8 checks: 35 passed 8/8, 2 passed 7/8, "
         "Kimi K3.1 Pro 3 responses and 5 rate limits. "
         "Small synthetic sample, not a ranking or production approval."
     )
@@ -2275,7 +2314,7 @@ def test_guide_lists_the_five_added_models_with_their_recorded_results():
         assert re.fullmatch(r"[0-9a-f]{64}", row["result_sha256"])
     for field in ("requests", "api_successful", "api_failures", "valid"):
         assert data["totals"][field] == sum(row[field] for row in data["rows"])
-    assert "37 measured models" in guide
+    assert "38 measured models" in guide
     serialized = json.dumps(data)
     for marker in ("/home/", "scratch", '"response":', '"api_key":', "req_01"):
         assert marker not in serialized

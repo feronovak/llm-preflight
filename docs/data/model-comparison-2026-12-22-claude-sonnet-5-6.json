@@ -1,0 +1,122 @@
+{
+  "schema_version": 1,
+  "observed_on": "2026-12-22",
+  "reviewed_on": "2026-12-22",
+  "tool_version": "2.32.0",
+  "source_commit": "cadf0e806d199deabb91041ed08939180394a955",
+  "source_dirty": false,
+  "approved_maximum_requests": 8,
+  "approved_maximum_token_estimate_usd": 0.4,
+  "planned_maximum_token_estimate_usd": 0.083044,
+  "display_title": "Observed results on a support-routing contract",
+  "method": {
+    "case_source": "examples/gpt-6.1-sol-comparison.json",
+    "case_set_sha256": "aa4c488d62089bb8d6736d14872a1621afb92db2ae8062e7f28cc1f8c4529364",
+    "case_count": 8,
+    "suite_repetitions": 1,
+    "warmups": 0,
+    "concurrency": 1,
+    "attempts": 1,
+    "max_output_tokens": 1024,
+    "temperature": "omitted",
+    "reasoning": "low effort (Anthropic output_config effort low)",
+    "response_retention": "full response fields retained for failures only; bounded previews and evaluation flags may remain for passing calls",
+    "latency_scope": "successful API responses only, including contract failures; excludes API errors",
+    "native_routes": "Native Anthropic route (Messages API). No OpenRouter fallback.",
+    "sample_limit": "single host, one call per case/model; not a model ranking or production approval"
+  },
+  "totals": {
+    "requests": 8,
+    "api_successful": 8,
+    "api_failures": 0,
+    "valid": 8,
+    "contract_failures": 0,
+    "retry_count": 0,
+    "estimated_cost_usd": 0.00346,
+    "known_cost_subtotal_usd": 0.00346,
+    "known_cost_requests": 8,
+    "missing_usage_requests": 0
+  },
+  "rows": [
+    {
+      "provider": "anthropic",
+      "model": "claude-sonnet-5-6",
+      "display_name": "Claude Sonnet 5.6",
+      "route": "Anthropic",
+      "observed_on": "2026-12-22",
+      "observed_model": "claude-sonnet-5-6",
+      "requests": 8,
+      "api_successful": 8,
+      "api_failures": 0,
+      "valid": 8,
+      "contract_failures": 0,
+      "retry_count": 0,
+      "mean_latency_seconds": 0.7581026328698499,
+      "latency_p50_seconds": 0.7528124819509685,
+      "latency_p95_seconds": 0.8624715634621679,
+      "mean_ttft_seconds": 0.6580296341126086,
+      "input_tokens": 780,
+      "cached_input_tokens": 0,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 190,
+      "estimated_cost_usd": 0.00346,
+      "known_cost_subtotal_usd": 0.00346,
+      "cost_coverage": {
+        "known_requests": 8,
+        "unobserved_retry_requests": 0,
+        "missing_usage_requests": 0,
+        "missing_price_requests": 0
+      },
+      "configured_cap_usd": 0.4,
+      "decision": "pass",
+      "failures": [],
+      "request": {
+        "max_output_tokens": 1024,
+        "retry": {
+          "max_attempts": 1
+        },
+        "provider_options": {
+          "anthropic": {
+            "output_config": {
+              "effort": "low"
+            }
+          }
+        }
+      },
+      "configuration": {
+        "name": "claude-sonnet-5-6-support-routing-comparison",
+        "models": [
+          {
+            "provider": "anthropic",
+            "model": "claude-sonnet-5-6"
+          }
+        ],
+        "request": {
+          "max_output_tokens": 1024,
+          "retry": {
+            "max_attempts": 1
+          },
+          "provider_options": {
+            "anthropic": {
+              "output_config": {
+                "effort": "low"
+              }
+            }
+          }
+        },
+        "suite_repetitions": 1,
+        "warmups": 0,
+        "concurrency": 1,
+        "timeout_seconds": 120,
+        "max_requests": 8,
+        "max_estimated_cost_usd": 0.4,
+        "require_current_pricing": true,
+        "save_responses": "failures"
+      },
+      "config_sha256": "5605e0b719c0e9d49a3676f498f9955d4f223f00655957232d04e6b4273c174e",
+      "result_sha256": "9ce5d5cbab405370d63f298275acab9c6390cb4f1f576777392df8f10b9540c7",
+      "pricing_fingerprint": "2ab32972a99ee9afd531393198d5dfed91d194a3d16a9ac85184773767241cad",
+      "validator_version": "output-schema-4"
+    }
+  ]
+}

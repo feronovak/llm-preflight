@@ -274,6 +274,38 @@ def _merged_section(model: dict[str, Any]) -> str:
     return str(model.get("provider", "openai_compatible"))
 
 
+# Body fields that would replace the planned model or prompt, per request shape.
+_IDENTITY_KEYS = frozenset({"model", "messages", "prompt"})
+_ROUTE_PROMPT_KEYS = {
+    "openai_responses": frozenset({"input", "instructions"}),
+    "anthropic": frozenset({"system"}),
+    "gemini": frozenset({"contents", "systemInstruction", "system_instruction"}),
+}
+# OpenRouter's fallback models, and presets that can set a model or system prompt.
+_OPENROUTER_KEYS = frozenset({"models", "preset"})
+
+
+def _reject_prompt_override(
+    model: dict[str, Any], provider_options: dict[str, Any]
+) -> None:
+    """Refuse a model or prompt other than the one planned and priced."""
+    shape = (
+        "openai_responses"
+        if model.get("adapter") == "openai_responses"
+        else _merged_section(model)
+    )
+    forbidden = _IDENTITY_KEYS | _ROUTE_PROMPT_KEYS.get(shape, frozenset())
+    if model.get("provider") == "openrouter":
+        forbidden |= _OPENROUTER_KEYS
+    rejected = sorted(forbidden & provider_options.keys())
+    if rejected:
+        raise ValueError(
+            "provider_options cannot override the model or the prompt ("
+            + ", ".join(rejected)
+            + "); use models, the configured prompt and request.system_prompt"
+        )
+
+
 def _reject_completion_count(
     model: dict[str, Any], provider_options: dict[str, Any]
 ) -> None:
@@ -386,22 +418,28 @@ def validate_native_request_options(
     ):
         _validate_openai_service_tier(_provider_options(options, provider), model_id)
     checked = _NATIVE_TEXT_PROVIDERS | {"zai", "deepseek", "qwen"}
-    if provider not in checked and not (strict_openai or strict_claude):
-        return
+    strict = provider in checked or strict_openai or strict_claude
     provider_options = _provider_options(options, provider)
-    if {
-        "model",
-        "messages",
-        "stream",
-        "stream_options",
-        "max_tokens",
-        "max_completion_tokens",
-        "max_output_tokens",
-    } & provider_options.keys():
+    if (
+        strict
+        and {
+            "model",
+            "messages",
+            "stream",
+            "stream_options",
+            "max_tokens",
+            "max_completion_tokens",
+            "max_output_tokens",
+        }
+        & provider_options.keys()
+    ):
         raise ValueError(
             "native provider_options cannot override model, messages, streaming or "
             "token limits; use models and request.max_output_tokens"
         )
+    _reject_prompt_override(model, sent_options)
+    if not strict:
+        return
     if strict_openai:
         _validate_openai_standard_pricing(provider_options, "GPT-6")
     if strict_claude:

@@ -3522,3 +3522,121 @@ def test_native_mistral_large_4_builtin_tests_refuse_non_object_provider_options
     report = doctor_report({**config, "profiles": "agent-smoke"})
     assert report["ok"] is False
     assert any("top_p" in check["message"] for check in report["checks"])
+
+
+_PROMPT_OVERRIDE_ROUTES = [
+    ({"provider": "openai", "model": "gpt-4.1"}, "openai", ["model", "messages"]),
+    (
+        {"provider": "openrouter", "model": "vendor/model"},
+        "openrouter",
+        ["model", "messages", "prompt", "models", "preset"],
+    ),
+    (
+        {
+            "provider": "openrouter",
+            "model": "vendor/model",
+            "adapter": "openai_responses",
+        },
+        "openai",
+        ["models", "preset"],
+    ),
+    ({"provider": "xai", "model": "grok-4.7"}, "xai", ["model", "messages"]),
+    (
+        {"model": "local", "base_url": "https://example.com/v1"},
+        "openai_compatible",
+        ["model", "messages"],
+    ),
+    (
+        {"provider": "xai", "model": "grok-4.7", "adapter": "openai_responses"},
+        "openai",
+        ["model", "input", "instructions", "prompt"],
+    ),
+    (
+        {"provider": "anthropic", "model": "claude-opus-5-5"},
+        "anthropic",
+        ["model", "messages", "system"],
+    ),
+    (
+        {"provider": "gemini", "model": "gemini-4-argon"},
+        "gemini",
+        ["model", "contents", "systemInstruction", "system_instruction"],
+    ),
+]
+
+
+@pytest.mark.parametrize(
+    ("model", "section", "field"),
+    [
+        (model, section, field)
+        for model, section, fields in _PROMPT_OVERRIDE_ROUTES
+        for field in fields
+    ],
+)
+@pytest.mark.parametrize("scope", ["flat", "provider", "all"])
+@pytest.mark.parametrize("surface", ["wire", "budget", "doctor"])
+def test_provider_options_cannot_replace_the_planned_model_or_prompt(
+    model, section, field, scope, surface
+):
+    from llm_preflight.features import check_budget, doctor_report
+
+    raw = {field: "other"}
+    overrides = (
+        raw if scope == "flat" else {section if scope == "provider" else scope: raw}
+    )
+    request = {"max_output_tokens": 32768, "provider_options": overrides}
+    config = {"prompt": "ok", "models": [model], "request": request}
+
+    if surface == "doctor":
+        report = doctor_report(config)
+        assert report["ok"] is False
+        assert any("use models" in check["message"] for check in report["checks"])
+        return
+    with pytest.raises(ValueError, match="use models"):
+        if surface == "budget":
+            check_budget(config)
+        else:
+            create_client(model, 10).body("ok", request)
+
+
+@pytest.mark.parametrize("extra", [["--dry-run"], []])
+def test_prompt_override_on_one_model_stops_the_run_before_any_request(
+    tmp_path, monkeypatch, capsys, extra
+):
+    from llm_preflight.cli import main
+
+    config = tmp_path / "bench.json"
+    config.write_text(
+        json.dumps(
+            {
+                "prompt": "ok",
+                "models": [
+                    {"provider": "openai", "model": "gpt-4.1"},
+                    {"provider": "anthropic", "model": "claude-opus-5-5"},
+                ],
+                "request": {
+                    "provider_options": {"anthropic": {"model": "claude-fable-5-2"}}
+                },
+            }
+        )
+    )
+    monkeypatch.setenv("OPENAI_API_KEY", "test")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+    sent = []
+    monkeypatch.setattr(
+        "urllib.request.urlopen", lambda *args, **kwargs: sent.append(args)
+    )
+    monkeypatch.setattr(
+        "llm_preflight.client.open_public_url",
+        lambda *args, **kwargs: sent.append(args),
+    )
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(
+        "sys.argv", ["llm-preflight", str(config), "--no-env-file", *extra]
+    )
+
+    with pytest.raises(SystemExit) as exit_info:
+        main()
+
+    assert exit_info.value.code == 2
+    assert "use models" in capsys.readouterr().err
+    assert sent == []

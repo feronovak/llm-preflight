@@ -4,6 +4,10 @@ All notable changes to this project are documented here.
 
 ## Unreleased
 
+### Fixed
+
+- `request.provider_options` keys that replaced the model or prompt `--dry-run` planned and priced are now refused. Breaking: `model`, `messages` and `prompt` on every route, `input` and `instructions` with `adapter: openai_responses`, `system` on `anthropic`, `models` and `preset` on `openrouter`, and `contents`, `systemInstruction` and `system_instruction` on `gemini` are refused before any request, by `--dry-run` as by a real run, in the flat, `all` and per-provider forms (exit 2 on the routes where the run exited 0). Set the model in `models`, the prompt in `prompt` or your tests, and a system prompt in `request.system_prompt`. See [configuration](docs/reference/configuration.md).
+
 ## 2.32.2 - 2026-12-22
 
 ### Changed

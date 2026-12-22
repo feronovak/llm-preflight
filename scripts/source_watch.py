@@ -459,6 +459,22 @@ def _per_million(value: Any) -> float | None:
     return round(price, 6) if price >= 0 else None
 
 
+def _is_readable_item(item: Any) -> bool:
+    """True when an item has an `id` and a parseable prompt price."""
+    if not isinstance(item, dict) or not isinstance(item.get("id"), str):
+        return False
+    pricing = item.get("pricing")
+    return isinstance(pricing, dict) and _per_million(pricing.get("prompt")) is not None
+
+
+def _has_modalities(item: Any) -> bool:
+    """True when an item declares `architecture.output_modalities` as a list."""
+    architecture = item.get("architecture") if isinstance(item, dict) else None
+    return isinstance(architecture, dict) and isinstance(
+        architecture.get("output_modalities"), list
+    )
+
+
 def _is_text_model(item: dict[str, Any]) -> bool:
     """True when OpenRouter declares text among the model's outputs."""
     architecture = item.get("architecture")
@@ -505,7 +521,11 @@ def openrouter_findings(
     model of a provider whose official page was read is marked `openrouter_only`.
     """
     items = payload.get("data") if isinstance(payload, dict) else None
-    if not isinstance(items, list):
+    if (
+        not isinstance(items, list)
+        or not any(_is_readable_item(i) for i in items)
+        or not any(_has_modalities(i) for i in items)
+    ):
         raise FetchError("unexpected JSON shape")
     bundled: dict[tuple[str, str], tuple[str, tuple[float, float, str]]] = {}
     for (provider, model), row in PUBLIC_PRICING.items():

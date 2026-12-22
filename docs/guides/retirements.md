@@ -66,11 +66,11 @@ The same verdict appears in `--doctor` and `--dry-run` for the models a
 configuration approves.
 
 Bundled retirement rows were rechecked on **2026-12-07**, except three OpenAI
-rows, the Anthropic `claude-opus-4-5-20251101` row, the nine non-retired Bedrock rows and the three deprecated Mistral rows (**2026-12-19**), the two retired Gemini 2.5 rows, the retired Anthropic `claude-sonnet-4-5-20250929` row, the retired Bedrock Sonnet 4 row and the MiniMax and other Mistral rows (**2026-12-02**), the
+rows, the nine non-retired Bedrock rows and the three deprecated Mistral rows (**2026-12-19**), the two retired Gemini 2.5 rows, the retired Bedrock Sonnet 4 row and the MiniMax and other Mistral rows (**2026-12-02**), the
 `gemini-4-argon` row (**2026-12-21**; retired since 2026-12-15, so `--ci` keeps returning `1` and the 2027-01-21 age limit never applies), the retired `codestral-2501` row
-(**2026-12-09**), the two Meta rows (**2026-12-15**), the twelve retired OpenAI gpt-5 and o3 rows (**2026-12-16**), the `MAI-Thinking-1` row (**2026-12-18**) and the `gemini-helium` row (**2026-12-19**).
-Non-retired rows become stale on **2027-01-07** (day 31; the three OpenAI rows, the Opus 4.5 row, the non-retired Bedrock rows and the three deprecated Mistral rows on
-2027-01-19, the two Meta rows on 2027-01-15, the `MAI-Thinking-1` row on 2027-01-18, the `gemini-helium` row on 2027-01-19), and `--ci` then returns `3`; retired models still return `1`. Pricing snapshots have their own review dates and expiry.
+(**2026-12-09**), the two Meta rows (**2026-12-15**), the twelve retired OpenAI gpt-5 and o3 rows (**2026-12-16**), the `MAI-Thinking-1` row (**2026-12-18**), the `gemini-helium` row (**2026-12-19**) and the four Anthropic `claude-opus-5-6`, `claude-sonnet-5-6`, `claude-opus-4-5-20251101` and `claude-sonnet-4-5-20250929` rows (**2026-12-22**).
+Non-retired rows become stale on **2027-01-07** (day 31; the three OpenAI rows, the non-retired Bedrock rows and the three deprecated Mistral rows on
+2027-01-19, the two Meta rows on 2027-01-15, the `MAI-Thinking-1` row on 2027-01-18, the `gemini-helium` row on 2027-01-19, the non-retired Anthropic rows of that day on 2027-01-22), and `--ci` then returns `3`; retired models still return `1`. Pricing snapshots have their own review dates and expiry.
 
 To turn the findings into a draft pull request that swaps the IDs and checks
 the replacement, see the [retirement fix pull request](retirement-fix-pr.md).
@@ -179,9 +179,9 @@ from the ID.
 - Anthropic: the model status table on the
   [model deprecations page](https://platform.claude.com/docs/en/about-claude/model-deprecations).
   Active models are listed, so `active` is evidence. `claude-opus-4-5-20251101`
-  is deprecated and retires on 2027-01-22 (replacement `claude-opus-5-5`); the
+  is deprecated and retires on 2027-01-22 (replacement `claude-opus-5-6`, or `claude-opus-5-5` where the 5.6 data-retention terms do not fit); the
   undated `claude-opus-4-5` follows that row. `claude-sonnet-4-5-20250929` is
-  retired (2026-11-30, replacement `claude-sonnet-5-5`). Amazon Bedrock sets
+  retired (2026-11-30, replacement `claude-sonnet-5-6`). Amazon Bedrock sets
   its own schedule, recorded in the `bedrock` rows below; Vertex is not
   represented.
 - OpenAI: the model entries on the
@@ -268,16 +268,14 @@ from the ID.
 
 ## Release retirement review
 
-The snapshot contains 193 rows: 38 Anthropic, ten Bedrock, 82 OpenAI, nine Gemini,
+The snapshot contains 196 rows: 40 Anthropic, ten Bedrock, 82 OpenAI, ten Gemini,
 one Foundry, two Meta, eight MiniMax and 43 Mistral.
 109 rows were reviewed on 2026-12-07 and become stale on 2027-01-07; three
-OpenAI rows (`gpt-5.3-codex`, `gpt-5.1`, `gpt-5.1-2025-11-13`), the deprecated
-`claude-opus-4-5-20251101` row, the nine non-retired Bedrock rows and the three deprecated Mistral rows were re-read on 2026-12-19 and become stale on
-2027-01-19; the two retired Gemini 2.5 rows, the retired
-`claude-sonnet-4-5-20250929` row, the retired Bedrock Sonnet 4 row, the eight MiniMax rows and 39 retired Mistral rows were reviewed on 2026-12-02;
+OpenAI rows (`gpt-5.3-codex`, `gpt-5.1`, `gpt-5.1-2025-11-13`), the nine non-retired Bedrock rows and the three deprecated Mistral rows were re-read on 2026-12-19 and become stale on
+2027-01-19; the two retired Gemini 2.5 rows, the retired Bedrock Sonnet 4 row, the eight MiniMax rows and 39 retired Mistral rows were reviewed on 2026-12-02;
 the `gemini-4-argon` row was reviewed on 2026-12-21; it is retired (since 2026-12-15),
 so `--ci` keeps returning `1` for it (retired rows remain failures, they never go stale); the retired
-`codestral-2501` row was reviewed on 2026-12-09; the two Meta rows (the Contributor-mode variants of Muse Spark, removed from Model API on 2026-12-16) were reviewed on 2026-12-15 and become stale on 2027-01-15; the `MAI-Thinking-1` row was reviewed on 2026-12-18 and becomes stale on 2027-01-18; the `gemini-helium` row was reviewed on 2026-12-19 and becomes stale on 2027-01-19; the twelve OpenAI `gpt-5`, `gpt-5-mini`, `gpt-5-nano`, `gpt-5-pro`, `o3` and `o3-pro` rows with their dated snapshots are retired (shut down 2026-12-11) and were reviewed on 2026-12-16. The added dated OpenAI IDs
+`codestral-2501` row was reviewed on 2026-12-09; the two Meta rows (the Contributor-mode variants of Muse Spark, removed from Model API on 2026-12-16) were reviewed on 2026-12-15 and become stale on 2027-01-15; the `MAI-Thinking-1` row was reviewed on 2026-12-18 and becomes stale on 2027-01-18; the `gemini-helium` row was reviewed on 2026-12-19 and becomes stale on 2027-01-19; the `claude-opus-5-6`, `claude-sonnet-5-6` and `claude-opus-4-5-20251101` rows were reviewed on 2026-12-22 and become stale on 2027-01-22, and the retired `claude-sonnet-4-5-20250929` row was reviewed the same day; the twelve OpenAI `gpt-5`, `gpt-5-mini`, `gpt-5-nano`, `gpt-5-pro`, `o3` and `o3-pro` rows with their dated snapshots are retired (shut down 2026-12-11) and were reviewed on 2026-12-16. The added dated OpenAI IDs
 `gpt-5.4-nano-2026-03-17` and `gpt-5.1-2025-11-13` share the published
 2027-04-01 retirement date of their aliases. The GPT-4o, GPT-4o mini, GPT-4.1 and
 GPT-4.1 mini aliases follow the schedule of the dated snapshots their official

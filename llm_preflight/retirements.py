@@ -193,21 +193,23 @@ _ANTHROPIC: dict[str, dict[str, Any]] = {
     "claude-fable-5": _anthropic("active"),
     "claude-mythos-5": _anthropic("active"),
     "claude-mythos-preview": _anthropic("deprecated"),
+    "claude-opus-5-6": _anthropic("active", as_of="2026-12-22"),
     "claude-opus-5-5": _anthropic("active"),
     "claude-opus-5": _anthropic("active"),
     "claude-opus-4-8": _anthropic("active"),
     "claude-opus-4-7": _anthropic("active"),
     "claude-opus-4-6": _anthropic("active"),
     "claude-opus-4-5-20251101": _anthropic(
-        "deprecated", "2027-01-22", "claude-opus-5-5", as_of="2026-12-19"
+        "deprecated", "2027-01-22", "claude-opus-5-6", as_of="2026-12-22"
     ),
     "claude-opus-4-1-20250805": _anthropic("retired", "2026-08-05", "claude-opus-4-8"),
     "claude-opus-4-20250514": _anthropic("retired", "2026-06-15", "claude-opus-4-8"),
+    "claude-sonnet-5-6": _anthropic("active", as_of="2026-12-22"),
     "claude-sonnet-5-5": _anthropic("active"),
     "claude-sonnet-5": _anthropic("active"),
     "claude-sonnet-4-6": _anthropic("active"),
     "claude-sonnet-4-5-20250929": _anthropic(
-        "retired", "2026-11-30", "claude-sonnet-5-5", as_of="2026-12-02"
+        "retired", "2026-11-30", "claude-sonnet-5-6", as_of="2026-12-22"
     ),
     "claude-sonnet-4-20250514": _anthropic(
         "retired", "2026-06-15", "claude-sonnet-5-5"

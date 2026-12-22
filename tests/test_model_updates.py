@@ -87,7 +87,7 @@ def test_gemini_stable_alias_is_active_and_reports_its_route(model, replacement)
     verdict = retirement_verdict("gemini", model, date(2026, 11, 18))
     assert verdict["status"] == "active"
     assert verdict["decision"] == "pass"
-    assert verdict["as_of"] == "2026-12-07"
+    assert verdict["as_of"] == "2026-12-22"
     assert "retirement_date" not in verdict
     assert "replacement" not in verdict
     assert "next_command" not in verdict
@@ -254,7 +254,7 @@ def test_gemini_4_neon_pricing_is_flat(monkeypatch, day):
 
 @pytest.mark.parametrize(
     "model_id,as_of",
-    [("gemini-4-argon", "2026-12-07"), ("gemini-4-carbon", "2026-12-07")],
+    [("gemini-4-argon", "2026-12-22"), ("gemini-4-carbon", "2026-12-22")],
 )
 @pytest.mark.parametrize("day", [date(2026, 11, 30), date(2026, 12, 7)])
 def test_gemini_4_pricing_is_flat_at_the_listed_rate(monkeypatch, model_id, as_of, day):
@@ -369,7 +369,7 @@ def test_gemini_4_example_is_a_bounded_fixture_verified_plan(snapshot_review_day
     assert check_contract(config)["ok"] is True
     assert (
         pricing_coverage_report(
-            models, today=date(2026, 12, 7), require_current_pricing=True
+            models, today=date(2026, 12, 22), require_current_pricing=True
         )["enforcement_ok"]
         is True
     )
@@ -427,7 +427,7 @@ def test_published_openai_cache_writes_use_the_full_request_context_boundary(
     ) / 1_000_000
     assert estimate_sample_cost(sample, model) == pytest.approx(expected)
     expected_as_of = (
-        "2026-12-19" if model_id in {"gpt-5.6-sol", "gpt-5.6-terra"} else "2026-12-07"
+        "2026-12-19" if model_id in {"gpt-5.6-sol", "gpt-5.6-terra"} else "2026-12-22"
     )
     assert model["pricing_metadata"]["as_of"] == expected_as_of
 
@@ -488,7 +488,6 @@ def test_current_release_refreshes_every_reviewed_snapshot_row():
         return {m for (_, m), rates in PUBLIC_PRICING.items() if rates[2] == day}
 
     assert {rates[2] for rates in PUBLIC_PRICING.values()} == {
-        "2026-12-07",
         "2026-12-12",
         "2026-12-15",
         "2026-12-18",
@@ -552,7 +551,9 @@ def test_current_release_refreshes_every_reviewed_snapshot_row():
         "global.amazon.ergo-1.0",
         "us.amazon.ergo-1.0",
     }
-    assert priced_on("2026-12-07") >= {
+    # Every row last read on 2026-12-07 was read again on 2026-12-22.
+    assert len(priced_on("2026-12-22")) == 50
+    assert priced_on("2026-12-22") >= {
         "claude-opus-4-8",
         "grok-4.3",
         "grok-4.20-0309-reasoning",
@@ -580,14 +581,13 @@ def test_current_release_refreshes_every_reviewed_snapshot_row():
         "command-r-plus",
         "command-light",
     }
-    assert priced_on("2026-12-22") == {
+    assert priced_on("2026-12-22") >= {
         "claude-opus-5-6",
         "claude-sonnet-5-6",
         "gpt-6.2-cyber",
     }
     assert {row["as_of"] for row in PUBLIC_RETIREMENTS.values()} == {
         "2026-12-02",
-        "2026-12-07",
         "2026-12-09",
         "2026-12-15",
         "2026-12-16",
@@ -605,9 +605,10 @@ def test_current_release_refreshes_every_reviewed_snapshot_row():
         }
 
     assert retired_on("2026-12-18") == {"mai-thinking-1"}
-    assert "mai-thinking-1" not in retired_on("2026-12-07")
+    assert "mai-thinking-1" not in retired_on("2026-12-22")
     assert retired_on("2026-12-21") == {"gemini-4-argon"}
-    assert retired_on("2026-12-22") == {
+    assert len(retired_on("2026-12-22")) == 113
+    assert retired_on("2026-12-22") >= {
         "claude-opus-5-6",
         "claude-sonnet-5-6",
         "claude-opus-4-5-20251101",

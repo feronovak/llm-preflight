@@ -13,7 +13,8 @@ become stale on 2027-01-19. The official pages list Sol at 5.00 input and
 30.00 output per million tokens and Terra at 2.00 and 12.00; both are unchanged. The `glm-5.4` row, the eight `mistral-small` and `ministral` rows and the
 `glm-5.3`, `glm-5.3-flash` and `glm-5.3-flashx` rows were re-read on 2026-12-19 and become stale on 2027-01-19; all values are unchanged. The four `deepseek` rows were re-read on 2026-12-15 and become stale on 2027-01-15: prices are unchanged, and `deepseek-flash` is now served by DeepSeek-V4.1-Flash-1214. The four `minimax` rows were re-read against MiniMax's pricing page on 2026-12-15 and become stale on 2027-01-15: the `MiniMax-M3`, `MiniMax-M3.1-Flash` and `MiniMax-M4` prices are unchanged, and `MiniMax-M4-Highspeed` is new. The `gpt-6-cyber` row was re-read on 2026-12-21 and becomes stale on 2027-01-21; all values are unchanged, including the long-context cache-write rate. The two `bedrock` rows were re-read on 2026-12-19 (stale
 2027-01-19; unchanged) and the six `cohere` rows on 2026-12-21 (stale 2027-01-21; unchanged). The `kimi-k3.1-pro` and `kimi-k3.1-pro-highspeed` rows were reviewed on 2026-12-21 and become stale on 2027-01-21; the values are unchanged. Every other price row
-was reviewed on 2026-12-07 and becomes stale on 2027-01-07. Explicit owner overrides
+was reviewed on 2026-12-22 and becomes stale on 2027-01-22; one value is new, the `gpt-4.1-nano` cached-input rate of 0.025.
+Google's pricing page no longer has its own `gemini-4-argon` section: it bills Argon requests at the Carbon rates, which the row matches. Explicit owner overrides
 retain their own evidence and review dates. The six `meta` Muse rows were re-read against Meta's pricing page on 2026-12-15 with every value unchanged, and become stale on 2027-01-15. The `claude-mythos-5`, `claude-mythos-5-1`, `claude-sonnet-5-5`, `claude-haiku-5-5` and `claude-haiku-4-5-20251001` rows were re-read against their official overview pages on 2026-12-12 and become stale on 2027-01-12. The `claude-opus-5-6`, `claude-sonnet-5-6` and `gpt-6.2-cyber` rows were read from their official pages on 2026-12-22 and become stale on 2027-01-22. The `gpt-6.3-astra` row was reviewed on 2026-12-12 and becomes stale on 2027-01-12. The five `qwen` rows were re-read on 2026-12-15 and become stale on 2027-01-15. The four `mistral-5` rows (Flash and Nano, each with its `mistral-5-0` alias) were read from Mistral's pricing page on 2026-12-18 and become stale on 2027-01-18; both models are in Public Preview and were measured live on 2026-12-19. The `gemini-helium` row was read from Google's pricing page on 2026-12-19 and becomes stale on 2027-01-19.
 
 The [latest comparison](observed-model-comparison.md) measured 38 models with
@@ -77,59 +78,59 @@ Responses API, so a run needs `adapter: openai_responses`.
 
 | Provider | Model ID | Input | Output | Last checked |
 |---|---|---:|---:|---|
-| `openai` | `gpt-6-astra` | 10.00 | 50.00 | 2026-12-07 |
-| `openai` | `gpt-6.1-sol` | 2.00 | 10.00 | 2026-12-07 |
-| `openai` | `gpt-6.1-terra` | 1.00 | 5.00 | 2026-12-07 |
-| `openai` | `gpt-6.2-astra` | 8.00 | 40.00 | 2026-12-07 |
-| `openai` | `gpt-6.2-sol` | 2.00 | 10.00 | 2026-12-07 |
+| `openai` | `gpt-6-astra` | 10.00 | 50.00 | 2026-12-22 |
+| `openai` | `gpt-6.1-sol` | 2.00 | 10.00 | 2026-12-22 |
+| `openai` | `gpt-6.1-terra` | 1.00 | 5.00 | 2026-12-22 |
+| `openai` | `gpt-6.2-astra` | 8.00 | 40.00 | 2026-12-22 |
+| `openai` | `gpt-6.2-sol` | 2.00 | 10.00 | 2026-12-22 |
 | `openai` | `gpt-6.3-astra` | 8.00 | 40.00 | 2026-12-12 |
-| `openai` | `gpt-6-sol` | 2.00 | 10.00 | 2026-12-07 |
-| `openai` | `gpt-6-luna` | 0.10 | 0.50 | 2026-12-07 |
+| `openai` | `gpt-6-sol` | 2.00 | 10.00 | 2026-12-22 |
+| `openai` | `gpt-6-luna` | 0.10 | 0.50 | 2026-12-22 |
 | `openai` | `gpt-6-cyber` | 20.00 | 100.00 | 2026-12-21 |
 | `openai` | `gpt-6.2-cyber` | 40.00 | 200.00 | 2026-12-22 |
-| `openai` | `gpt-5.6-cyber` | 12.50 | 75.00 | 2026-12-07 |
+| `openai` | `gpt-5.6-cyber` | 12.50 | 75.00 | 2026-12-22 |
 | `openai` | `gpt-5.6-sol` | 5.00 | 30.00 | 2026-12-19 |
 | `openai` | `gpt-5.6-terra` | 2.00 | 12.00 | 2026-12-19 |
-| `openai` | `gpt-5.6-luna` | 0.20 | 1.20 | 2026-12-07 |
-| `openai` | `gpt-5.5` | 5.00 | 30.00 | 2026-12-07 |
-| `openai` | `gpt-5.4-mini` | 0.75 | 4.50 | 2026-12-07 |
-| `openai` | `gpt-5.4-nano` | 0.20 | 1.25 | 2026-12-07 |
-| `openai` | `gpt-4.1` | 2.00 | 8.00 | 2026-12-07 |
-| `openai` | `gpt-4.1-mini` | 0.40 | 1.60 | 2026-12-07 |
-| `openai` | `gpt-4.1-nano` | 0.10 | 0.40 | 2026-12-07 |
-| `anthropic` | `claude-fable-5-2` | 8.00 | 40.00 | 2026-12-07 |
-| `anthropic` | `claude-mythos-5-2` | 8.00 | 40.00 | 2026-12-07 |
-| `anthropic` | `claude-fable-5-1` | 10.00 | 50.00 | 2026-12-07 |
-| `anthropic` | `claude-fable-5` | 10.00 | 50.00 | 2026-12-07 |
+| `openai` | `gpt-5.6-luna` | 0.20 | 1.20 | 2026-12-22 |
+| `openai` | `gpt-5.5` | 5.00 | 30.00 | 2026-12-22 |
+| `openai` | `gpt-5.4-mini` | 0.75 | 4.50 | 2026-12-22 |
+| `openai` | `gpt-5.4-nano` | 0.20 | 1.25 | 2026-12-22 |
+| `openai` | `gpt-4.1` | 2.00 | 8.00 | 2026-12-22 |
+| `openai` | `gpt-4.1-mini` | 0.40 | 1.60 | 2026-12-22 |
+| `openai` | `gpt-4.1-nano` | 0.10 | 0.40 | 2026-12-22 |
+| `anthropic` | `claude-fable-5-2` | 8.00 | 40.00 | 2026-12-22 |
+| `anthropic` | `claude-mythos-5-2` | 8.00 | 40.00 | 2026-12-22 |
+| `anthropic` | `claude-fable-5-1` | 10.00 | 50.00 | 2026-12-22 |
+| `anthropic` | `claude-fable-5` | 10.00 | 50.00 | 2026-12-22 |
 | `anthropic` | `claude-opus-5-6` | 4.00 | 20.00 | 2026-12-22 |
-| `anthropic` | `claude-opus-5-5` | 4.00 | 20.00 | 2026-12-07 |
-| `anthropic` | `claude-opus-5` | 5.00 | 25.00 | 2026-12-07 |
-| `anthropic` | `claude-opus-4-8` | 5.00 | 25.00 | 2026-12-07 |
-| `anthropic` | `claude-opus-4-7` | 5.00 | 25.00 | 2026-12-07 |
-| `anthropic` | `claude-opus-4-6` | 5.00 | 25.00 | 2026-12-07 |
-| `anthropic` | `claude-opus-4-5-20251101` | 5.00 | 25.00 | 2026-12-07 |
-| `anthropic` | `claude-sonnet-4-6` | 3.00 | 15.00 | 2026-12-07 |
-| `anthropic` | `claude-sonnet-5` | 2.00 | 10.00 | 2026-12-07 |
+| `anthropic` | `claude-opus-5-5` | 4.00 | 20.00 | 2026-12-22 |
+| `anthropic` | `claude-opus-5` | 5.00 | 25.00 | 2026-12-22 |
+| `anthropic` | `claude-opus-4-8` | 5.00 | 25.00 | 2026-12-22 |
+| `anthropic` | `claude-opus-4-7` | 5.00 | 25.00 | 2026-12-22 |
+| `anthropic` | `claude-opus-4-6` | 5.00 | 25.00 | 2026-12-22 |
+| `anthropic` | `claude-opus-4-5-20251101` | 5.00 | 25.00 | 2026-12-22 |
+| `anthropic` | `claude-sonnet-4-6` | 3.00 | 15.00 | 2026-12-22 |
+| `anthropic` | `claude-sonnet-5` | 2.00 | 10.00 | 2026-12-22 |
 | `anthropic` | `claude-sonnet-5-6` | 2.00 | 10.00 | 2026-12-22 |
 | `anthropic` | `claude-sonnet-5-5` | 2.00 | 10.00 | 2026-12-12 |
 | `anthropic` | `claude-haiku-5-5` | 0.10 | 0.50 | 2026-12-12 |
 | `anthropic` | `claude-haiku-4-5-20251001` | 1.00 | 5.00 | 2026-12-12 |
-| `gemini` | `gemini-4-argon` | 4.00 | 20.00 | 2026-12-07 |
-| `gemini` | `gemini-4-carbon` | 4.00 | 20.00 | 2026-12-07 |
-| `gemini` | `gemini-4-hydrogen` | 1.50 | 7.50 | 2026-12-07 |
-| `gemini` | `gemini-4-neon` | 3.00 | 15.00 | 2026-12-07 |
+| `gemini` | `gemini-4-argon` | 4.00 | 20.00 | 2026-12-22 |
+| `gemini` | `gemini-4-carbon` | 4.00 | 20.00 | 2026-12-22 |
+| `gemini` | `gemini-4-hydrogen` | 1.50 | 7.50 | 2026-12-22 |
+| `gemini` | `gemini-4-neon` | 3.00 | 15.00 | 2026-12-22 |
 | `gemini` | `gemini-helium` | 1.50 | 7.50 | 2026-12-19 |
-| `gemini` | `gemini-3.8-flash` | 0.75 | 3.75 | 2026-12-07 |
-| `gemini` | `gemini-3.6-flash` | 0.75 | 3.75 | 2026-12-07 |
-| `gemini` | `gemini-3.1-pro-preview` | 2.00 | 12.00 | 2026-12-07 |
-| `gemini` | `gemini-3.1-flash-lite` | 0.25 | 1.50 | 2026-12-07 |
-| `xai` | `grok-4.7` | 2.00 | 6.00 | 2026-12-07 |
-| `xai` | `grok-4.6` | 2.00 | 6.00 | 2026-12-07 |
-| `xai` | `grok-4.5` | 2.00 | 6.00 | 2026-12-07 |
-| `xai` | `grok-4.3` | 1.25 | 2.50 | 2026-12-07 |
-| `xai` | `grok-4.20-0309-reasoning` | 1.25 | 2.50 | 2026-12-07 |
-| `xai` | `grok-4.20-0309-non-reasoning` | 1.25 | 2.50 | 2026-12-07 |
-| `xai` | `grok-4.20-multi-agent-0309` | 1.25 | 2.50 | 2026-12-07 |
+| `gemini` | `gemini-3.8-flash` | 0.75 | 3.75 | 2026-12-22 |
+| `gemini` | `gemini-3.6-flash` | 0.75 | 3.75 | 2026-12-22 |
+| `gemini` | `gemini-3.1-pro-preview` | 2.00 | 12.00 | 2026-12-22 |
+| `gemini` | `gemini-3.1-flash-lite` | 0.25 | 1.50 | 2026-12-22 |
+| `xai` | `grok-4.7` | 2.00 | 6.00 | 2026-12-22 |
+| `xai` | `grok-4.6` | 2.00 | 6.00 | 2026-12-22 |
+| `xai` | `grok-4.5` | 2.00 | 6.00 | 2026-12-22 |
+| `xai` | `grok-4.3` | 1.25 | 2.50 | 2026-12-22 |
+| `xai` | `grok-4.20-0309-reasoning` | 1.25 | 2.50 | 2026-12-22 |
+| `xai` | `grok-4.20-0309-non-reasoning` | 1.25 | 2.50 | 2026-12-22 |
+| `xai` | `grok-4.20-multi-agent-0309` | 1.25 | 2.50 | 2026-12-22 |
 | `deepseek` | `deepseek-flash` | 0.30 | 1.20 | 2026-12-15 |
 | `deepseek` | `deepseek-v4-flash` | 0.30 | 1.20 | 2026-12-15 |
 | `deepseek` | `deepseek-v4-flash-vision-exp` | 0.30 | 1.20 | 2026-12-15 |
@@ -149,8 +150,8 @@ Responses API, so a run needs `adapter: openai_responses`.
 | `minimax` | `MiniMax-M3` | 0.30 | 1.20 | 2026-12-15 |
 | `minimax` | `MiniMax-M4` | 0.80 | 3.10 | 2026-12-15 |
 | `minimax` | `MiniMax-M4-Highspeed` | 1.60 | 6.20 | 2026-12-15 |
-| `mistral` | `mistral-large-4` | 0.70 | 2.10 | 2026-12-07 |
-| `mistral` | `mistral-large-4-0` | 0.70 | 2.10 | 2026-12-07 |
+| `mistral` | `mistral-large-4` | 0.70 | 2.10 | 2026-12-22 |
+| `mistral` | `mistral-large-4-0` | 0.70 | 2.10 | 2026-12-22 |
 | `mistral` | `mistral-small-4-0-26-03` | 0.15 | 0.60 | 2026-12-19 |
 | `mistral` | `mistral-small-2603` | 0.15 | 0.60 | 2026-12-19 |
 | `mistral` | `ministral-3-14b-25-12` | 0.20 | 0.20 | 2026-12-19 |
@@ -179,9 +180,9 @@ Responses API, so a run needs `adapter: openai_responses`.
 | `meta` | `muse-spark-1.1` | 1.25 | 4.25 | 2026-12-15 |
 | `meta` | `muse-ember-1.0` | 0.10 | 0.50 | 2026-12-15 |
 | `meta` | `muse-ember-1.1` | 0.07 | 0.35 | 2026-12-15 |
-| `typesafe` | `jev-latest` | 0.042 | 0.00 | 2026-12-07 |
-| `typesafe` | `jev-1.13.0` | 0.042 | 0.00 | 2026-12-07 |
-| `typesafe` | `jev-1.14.0` | 0.042 | 0.00 | 2026-12-07 |
+| `typesafe` | `jev-latest` | 0.042 | 0.00 | 2026-12-22 |
+| `typesafe` | `jev-1.13.0` | 0.042 | 0.00 | 2026-12-22 |
+| `typesafe` | `jev-1.14.0` | 0.042 | 0.00 | 2026-12-22 |
 
 Meta rows are the standard Model API rates from Meta's
 [pricing page](https://dev.meta.ai/docs/pricing-rate-limits), read on
@@ -243,7 +244,7 @@ tokens: $1 input, $0.05 cache reads, $1.25 cache writes (30-minute retention),
 and $5 output. Above 272,000 total input tokens, input and cache rates double
 and output costs $7.50 for the whole request. Twelve-hour cache writes, Fast,
 Batch/Flex and regional processing require their own reviewed overrides.
-The row becomes stale on 2027-01-07; strict pricing then blocks execution.
+The row becomes stale on 2027-01-22; strict pricing then blocks execution.
 OpenAI retirement status remains unknown when its deprecations page does not
 list an ID. Pricing coverage does not establish account access or approval.
 
@@ -281,7 +282,7 @@ announces GA of `gemini-4-argon` on October 13. The
 [migration guide](https://ai.google.dev/gemini-api/docs/latest-model) and
 [pricing page](https://aistudio.google.com/docs/pricing) document these
 standard synchronous USD rates per million tokens. The Argon and Carbon rates
-were read again on 2026-12-07; the Flash rates were rechecked on the same day:
+were read again on 2026-12-22; the Flash rates were rechecked on the same day:
 
 | Model | Period | Input | Cached input | Output, including thinking |
 |---|---|---:|---:|---:|
@@ -330,7 +331,7 @@ accepts `thinkingConfig.thinkingLevel` values `LOW`, `MEDIUM`, `HIGH`, and
 rejects explicit `cachedContent` because only implicit caching is supported.
 Carbon takes the same request shape and the same checks, per Google's
 [Gemini 4 Carbon notes](https://aistudio.google.com/docs/whats-new-gemini-4-carbon);
-its prices above were read from the official pricing page on 2026-12-07.
+its prices above were read from the official pricing page on 2026-12-22.
 Neon takes the Argon checks plus `XHIGH`; `MINIMAL` is rejected, per Google's
 [Gemini 4 Neon notes](https://aistudio.google.com/docs/whats-new-gemini-4-neon).
 Neon's rates are flat across the whole window: 3.00 input, 0.15 cached input and
@@ -443,7 +444,8 @@ rates. GPT-5.6 Terra's rates were re-read and are unchanged.
 
 ### Cache-read rates for older OpenAI and Claude rows
 
-Checked 2026-11-12 against each model's official pricing page; the rows in the table above were reviewed again on 2026-12-07. These seven
+Checked 2026-11-12 against each model's official pricing page; the rows in the table above were reviewed again on 2026-12-22, when
+`gpt-4.1-nano` gained its published cache-read rate of 0.025. These seven
 rows now price cache reads at the published rate instead of the full input
 rate. Standard USD rates per million tokens:
 

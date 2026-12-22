@@ -332,20 +332,20 @@ def test_snapshot_pins_reviewed_rows_for_this_release():
     }
     assert PUBLIC_RETIREMENTS[("anthropic", "claude-mythos-preview")] == {
         "status": "deprecated",
-        "as_of": "2026-12-07",
+        "as_of": "2026-12-22",
         "source_url": ANTHROPIC_DEPRECATIONS_URL,
     }
     assert PUBLIC_RETIREMENTS[("anthropic", "claude-sonnet-5-5")]["status"] == "active"
     assert PUBLIC_RETIREMENTS[("openai", "gpt-5.4-cyber")] == {
         "status": "retired",
         "retirement_date": "2026-10-01",
-        "as_of": "2026-12-07",
+        "as_of": "2026-12-22",
         "source_url": OPENAI_DEPRECATIONS_URL,
     }
     assert PUBLIC_RETIREMENTS[("openai", "gpt-5.5-cyber-preview")] == {
         "status": "deprecated",
         "retirement_date": "2027-02-01",
-        "as_of": "2026-12-07",
+        "as_of": "2026-12-22",
         "source_url": OPENAI_DEPRECATIONS_URL,
     }
     assert PUBLIC_RETIREMENTS[("openai", "gpt-5.1")] == {
@@ -359,7 +359,7 @@ def test_snapshot_pins_reviewed_rows_for_this_release():
         "status": "retired",
         "retirement_date": "2026-10-23",
         "replacement": "gpt-5.6-sol",
-        "as_of": "2026-12-07",
+        "as_of": "2026-12-22",
         "source_url": OPENAI_DEPRECATIONS_URL,
     }
     assert "replacement" not in PUBLIC_RETIREMENTS[("openai", "o1-pro")]
@@ -367,12 +367,12 @@ def test_snapshot_pins_reviewed_rows_for_this_release():
     assert "replacement" not in PUBLIC_RETIREMENTS[("openai", "o1-preview")]
     assert PUBLIC_RETIREMENTS[("anthropic", "claude-fable-5-2")] == {
         "status": "active",
-        "as_of": "2026-12-07",
+        "as_of": "2026-12-22",
         "source_url": ANTHROPIC_DEPRECATIONS_URL,
     }
     assert PUBLIC_RETIREMENTS[("gemini", "gemini-4-neon")] == {
         "status": "active",
-        "as_of": "2026-12-07",
+        "as_of": "2026-12-22",
         "source_url": GEMINI_DEPRECATIONS_URL,
     }
     assert PUBLIC_RETIREMENTS[("gemini", "gemini-helium")] == {
@@ -404,7 +404,7 @@ def test_snapshot_pins_reviewed_rows_for_this_release():
 def test_claude_5_2_rows_are_active_and_dated_per_row(model):
     assert PUBLIC_RETIREMENTS[("anthropic", model)] == {
         "status": "active",
-        "as_of": "2026-12-07",
+        "as_of": "2026-12-22",
         "source_url": ANTHROPIC_DEPRECATIONS_URL,
     }
 
@@ -412,15 +412,17 @@ def test_claude_5_2_rows_are_active_and_dated_per_row(model):
 def test_gpt_5_5_cyber_preview_is_retiring_without_replacement():
     model = "gpt-5.5-cyber-preview"
     row = PUBLIC_RETIREMENTS[("openai", model)]
-    assert row["as_of"] == "2026-12-07"
+    assert row["as_of"] == "2026-12-22"
     assert row["source_url"] == OPENAI_DEPRECATIONS_URL
     now = retirement_verdict("openai", model, date(2026, 11, 18))
     assert (now["status"], now["decision"]) == ("retiring", "inconclusive")
     assert "replacement" not in now
-    assert retirement_verdict("openai", model, date(2027, 1, 6))["status"] == "retiring"
+    assert (
+        retirement_verdict("openai", model, date(2027, 1, 21))["status"] == "retiring"
+    )
     last = retirement_verdict("openai", model, date(2027, 2, 1))
     assert (last["status"], last["decision"]) == ("retired", "fail")
-    assert retirement_verdict("openai", model, date(2027, 1, 7))["status"] == "stale"
+    assert retirement_verdict("openai", model, date(2027, 1, 22))["status"] == "stale"
     assert retirement_verdict("openai", "gpt-5.5", date(2026, 11, 18))["status"] == (
         "unknown"
     )
@@ -457,7 +459,7 @@ def test_gemini_3_1_flash_lite_retires_on_2027_05_07():
         "status": "deprecated",
         "retirement_date": "2027-05-07",
         "replacement": "gemini-3.5-flash-lite",
-        "as_of": "2026-12-07",
+        "as_of": "2026-12-22",
         "source_url": GEMINI_DEPRECATIONS_URL,
     }
     now = retirement_verdict("gemini", "gemini-3.1-flash-lite", date(2026, 11, 18))
@@ -513,7 +515,7 @@ def test_gemini_alias_rows_are_active_and_carry_their_route():
         assert row["redirected"] is True
         assert row["routes_to"] == route
         assert "replacement" not in row
-        assert row["as_of"] == "2026-12-07"
+        assert row["as_of"] == "2026-12-22"
     assert ("gemini", "gemini-3.1-pro-preview") not in PUBLIC_RETIREMENTS
 
 
@@ -694,13 +696,13 @@ def test_release_retirement_review_date_and_exact_freshness_boundary():
     assert summary["oldest_as_of"] == "2026-12-02"
     assert summary["newest_as_of"] == "2026-12-22"
     assert (
-        retirement_verdict("anthropic", "claude-sonnet-5-5", date(2027, 1, 6))[
+        retirement_verdict("anthropic", "claude-sonnet-5-5", date(2027, 1, 21))[
             "decision"
         ]
         == "pass"
     )
     assert (
-        retirement_verdict("anthropic", "claude-sonnet-5-5", date(2027, 1, 7))[
+        retirement_verdict("anthropic", "claude-sonnet-5-5", date(2027, 1, 22))[
             "decision"
         ]
         == "inconclusive"

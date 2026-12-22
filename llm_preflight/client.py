@@ -78,6 +78,7 @@ def _supports_temperature(model: dict[str, Any]) -> bool:
         return model_id not in {
             "claude-sonnet-5",
             "claude-sonnet-5-5",
+            "claude-sonnet-5-6",
             "claude-haiku-5-5",
             "claude-fable-5",
             "claude-fable-5-1",
@@ -88,6 +89,7 @@ def _supports_temperature(model: dict[str, Any]) -> bool:
             "claude-opus-4-8",
             "claude-opus-5",
             "claude-opus-5-5",
+            "claude-opus-5-6",
         }
     return True
 
@@ -336,6 +338,8 @@ def validate_native_request_options(
         "claude-fable-5-2",
         "claude-mythos-5-1",
         "claude-mythos-5-2",
+        "claude-opus-5-6",
+        "claude-sonnet-5-6",
     }
     if provider == "openai" and model.get("adapter") == "openai_responses":
         supported = {
@@ -404,19 +408,25 @@ def validate_native_request_options(
         thinking = provider_options.get("thinking", {"type": "adaptive"})
         if not isinstance(thinking, dict) or thinking.get("type") != "adaptive":
             raise ValueError(
-                "Fable/Mythos 5.1 and Fable/Mythos 5.2 require adaptive reasoning"
+                "Fable/Mythos 5.1, Fable/Mythos 5.2, Opus 5.6 and Sonnet 5.6 "
+                "require adaptive reasoning"
             )
         choice = provider_options.get("tool_choice", {"type": "auto"})
         if not isinstance(choice, dict) or choice.get("type") not in {"auto", "none"}:
             raise ValueError(
-                "Fable/Mythos 5.1 and Fable/Mythos 5.2 do not support forced tool choice"
+                "Fable/Mythos 5.1, Fable/Mythos 5.2, Opus 5.6 and Sonnet 5.6 "
+                "do not support forced tool choice"
             )
     new_generation = provider == "anthropic" and model_id in {
         "claude-fable-5-2",
         "claude-mythos-5-2",
+        "claude-opus-5-6",
+        "claude-sonnet-5-6",
     }
     if new_generation and {"temperature", "top_p", "top_k"} & provider_options.keys():
-        raise ValueError("Fable/Mythos 5.2 do not accept sampling parameters")
+        raise ValueError(
+            "Fable/Mythos 5.2, Opus 5.6 and Sonnet 5.6 do not accept sampling parameters"
+        )
     if provider == "foundry":
         validate_foundry_route(model)
     if provider == "bedrock":

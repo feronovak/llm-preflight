@@ -494,6 +494,7 @@ def test_current_release_refreshes_every_reviewed_snapshot_row():
         "2026-12-18",
         "2026-12-19",
         "2026-12-21",
+        "2026-12-22",
     }
     # The post-promotion gpt-5.6 Sol rates and the unchanged Terra rates were
     # read from the official pages on 2026-12-02 and again on 2026-12-19.
@@ -579,15 +580,21 @@ def test_current_release_refreshes_every_reviewed_snapshot_row():
         "command-r-plus",
         "command-light",
     }
+    assert priced_on("2026-12-22") == {
+        "claude-opus-5-6",
+        "claude-sonnet-5-6",
+        "gpt-6.2-cyber",
+    }
     assert {row["as_of"] for row in PUBLIC_RETIREMENTS.values()} == {
         "2026-12-02",
-        "2026-12-03",
         "2026-12-07",
         "2026-12-09",
         "2026-12-15",
         "2026-12-16",
         "2026-12-18",
         "2026-12-19",
+        "2026-12-21",
+        "2026-12-22",
     }
 
     def retired_on(day):
@@ -599,7 +606,13 @@ def test_current_release_refreshes_every_reviewed_snapshot_row():
 
     assert retired_on("2026-12-18") == {"mai-thinking-1"}
     assert "mai-thinking-1" not in retired_on("2026-12-07")
-    assert retired_on("2026-12-03") == {"gemini-4-argon"}
+    assert retired_on("2026-12-21") == {"gemini-4-argon"}
+    assert retired_on("2026-12-22") == {
+        "claude-opus-5-6",
+        "claude-sonnet-5-6",
+        "claude-opus-4-5-20251101",
+        "claude-sonnet-4-5-20250929",
+    }
     assert retired_on("2026-12-09") == {"codestral-2501"}
     assert retired_on("2026-12-15") == {
         "muse-spark-1.3-contributor",
@@ -620,7 +633,6 @@ def test_current_release_refreshes_every_reviewed_snapshot_row():
         "o3-pro-2025-06-10",
     }
     assert retired_on("2026-12-02") == {
-        "claude-sonnet-4-5-20250929",
         "gemini-2.5-pro",
         "gemini-2.5-flash",
         "minimax-m2.5",
@@ -641,7 +653,6 @@ def test_current_release_refreshes_every_reviewed_snapshot_row():
     # The rows still scheduled to retire (or active) were re-read on 2026-12-19.
     assert retired_on("2026-12-19") == {
         "gemini-helium",
-        "claude-opus-4-5-20251101",
         "gpt-5.3-codex",
         "gpt-5.1",
         "gpt-5.1-2025-11-13",

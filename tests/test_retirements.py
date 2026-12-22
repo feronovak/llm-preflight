@@ -319,15 +319,15 @@ def test_snapshot_pins_reviewed_rows_for_this_release():
     assert PUBLIC_RETIREMENTS[("anthropic", "claude-sonnet-4-5-20250929")] == {
         "status": "retired",
         "retirement_date": "2026-11-30",
-        "replacement": "claude-sonnet-5-5",
-        "as_of": "2026-12-02",
+        "replacement": "claude-sonnet-5-6",
+        "as_of": "2026-12-22",
         "source_url": ANTHROPIC_DEPRECATIONS_URL,
     }
     assert PUBLIC_RETIREMENTS[("anthropic", "claude-opus-4-5-20251101")] == {
         "status": "deprecated",
         "retirement_date": "2027-01-22",
-        "replacement": "claude-opus-5-5",
-        "as_of": "2026-12-19",
+        "replacement": "claude-opus-5-6",
+        "as_of": "2026-12-22",
         "source_url": ANTHROPIC_DEPRECATIONS_URL,
     }
     assert PUBLIC_RETIREMENTS[("anthropic", "claude-mythos-preview")] == {
@@ -391,7 +391,7 @@ def test_snapshot_pins_reviewed_rows_for_this_release():
         "mistral",
         "openai",
     }
-    assert sum(1 for p, _ in PUBLIC_RETIREMENTS if p == "anthropic") == 38
+    assert sum(1 for p, _ in PUBLIC_RETIREMENTS if p == "anthropic") == 40
     assert sum(1 for p, _ in PUBLIC_RETIREMENTS if p == "openai") == 82
     assert sum(1 for p, _ in PUBLIC_RETIREMENTS if p == "gemini") == 10
     assert sum(1 for p, _ in PUBLIC_RETIREMENTS if p == "foundry") == 1
@@ -692,7 +692,7 @@ def test_no_recorded_replacement_is_itself_deprecated_or_retired():
 def test_release_retirement_review_date_and_exact_freshness_boundary():
     summary = snapshot_summary()
     assert summary["oldest_as_of"] == "2026-12-02"
-    assert summary["newest_as_of"] == "2026-12-19"
+    assert summary["newest_as_of"] == "2026-12-22"
     assert (
         retirement_verdict("anthropic", "claude-sonnet-5-5", date(2027, 1, 6))[
             "decision"
@@ -928,10 +928,10 @@ def test_undated_claude_opus_4_5_follows_dated_row():
     assert (verdict["status"], verdict["decision"]) == ("retiring", "inconclusive")
     assert verdict["matched_id"] == "claude-opus-4-5-20251101"
     assert verdict["retirement_date"] == "2027-01-22"
-    assert verdict["replacement"] == "claude-opus-5-5"
+    assert verdict["replacement"] == "claude-opus-5-6"
     assert verdict["replacement_status"] == "active"
     assert (
-        "anthropic:claude-opus-4-5,anthropic:claude-opus-5-5"
+        "anthropic:claude-opus-4-5,anthropic:claude-opus-5-6"
         in (verdict["next_command"])
     )
     day_before = retirement_verdict("anthropic", "claude-opus-4-5", date(2027, 1, 21))
@@ -1044,3 +1044,19 @@ def test_mistral_current_models_have_no_retirement_row():
         "ministral-8b-2512",
     ):
         assert ("mistral", model) not in PUBLIC_RETIREMENTS
+
+
+def test_gemini_4_argon_reread_keeps_the_retired_verdict():
+    assert PUBLIC_RETIREMENTS[("gemini", "gemini-4-argon")] == {
+        "status": "deprecated",
+        "as_of": "2026-12-21",
+        "source_url": "https://aistudio.google.com/docs/models/gemini-4-argon",
+        "retirement_date": "2026-12-15",
+        "replacement": "gemini-4-carbon",
+    }
+    fresh = retirement_verdict("gemini", "gemini-4-argon", date(2027, 1, 20))
+    assert (fresh["status"], fresh["decision"]) == ("retired", "fail")
+    assert fresh["reason"] == "retired on 2026-12-15"
+    stale = retirement_verdict("gemini", "gemini-4-argon", date(2027, 1, 21))
+    assert (stale["status"], stale["decision"]) == ("retired", "fail")
+    assert stale["reason"].endswith("older than 30 days, review " + stale["source_url"])

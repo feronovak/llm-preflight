@@ -34,6 +34,8 @@ DEFAULT_DATA = (
     ROOT / "docs/data/model-comparison-2026-12-19-gemini-helium.json",
     ROOT / "docs/data/model-comparison-2026-12-19-mistral-5-flash.json",
     ROOT / "docs/data/model-comparison-2026-12-19-mistral-5-nano.json",
+    ROOT / "docs/data/model-comparison-2026-12-22-claude-opus-5-6.json",
+    ROOT / "docs/data/model-comparison-2026-12-22-claude-sonnet-5-6.json",
 )
 DEFAULT_OUTPUT = ROOT / f"docs/images/measured-models-{CURRENT_MEASUREMENT}.svg"
 DEFAULT_LIGHT_OUTPUT = (
@@ -50,7 +52,9 @@ MODEL_ORDER = (
     "gpt-6-luna",
     "claude-fable-5-2",
     "claude-fable-5-1",
+    "claude-opus-5-6",
     "claude-opus-5-5",
+    "claude-sonnet-5-6",
     "claude-sonnet-5-5",
     "claude-haiku-5-5",
     "gemini-helium",
@@ -88,6 +92,7 @@ MODEL_NAMES = {
     "gpt-6-luna": "GPT-6 Luna",
     "claude-opus-5-5": "Claude Opus 5.5",
     "claude-sonnet-5-5": "Claude Sonnet 5.5",
+    "claude-sonnet-5-6": "Claude Sonnet 5.6",
     "claude-haiku-5-5": "Claude Haiku 5.5",
     "MiniMax-M4": "MiniMax M4",
     "gemini-4-argon": "Gemini 4 Argon",

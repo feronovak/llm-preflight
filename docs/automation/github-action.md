@@ -138,7 +138,9 @@ nor listed.
 `run-paid`, `attest` and `sign` with `retirement-pr` exit 1. In the default
 mode, every other input keeps the meaning described above. Turn on **Allow GitHub
 Actions to create and approve pull requests** in the repository settings. A
-pull request opened with `GITHUB_TOKEN` starts no other workflow. The paid
+pull request opened with `GITHUB_TOKEN` starts no other workflow. The
+`prepare` job passes `--allow-dirty` when the installed package has it, so a
+file changed by an earlier step does not stop it. The paid
 check runs only on a comment `/llm-preflight approve requests=N max-usd=X
 plan=<8 hex>` from an owner, member or collaborator on the open
 `llm-preflight/retirement-fix` pull request of the same repository; the Action

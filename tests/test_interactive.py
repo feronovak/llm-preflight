@@ -1120,3 +1120,79 @@ def test_interactive_preview_reads_the_models_data_file(monkeypatch, tmp_path, c
     cli.main()
 
     assert json.loads(capsys.readouterr().out)["models_data"] == str(data)
+
+
+def test_interactive_end_of_input_without_a_terminal_exits_2(
+    monkeypatch, tmp_path, capsys
+):
+    path = tmp_path / "config.json"
+    path.write_text(json.dumps(mock_config()))
+    monkeypatch.setattr(sys, "stdin", io.StringIO())
+    monkeypatch.setattr(
+        sys, "argv", ["llm-preflight", str(path), "--interactive", "--no-env-file"]
+    )
+
+    with pytest.raises(SystemExit) as exc:
+        cli.main()
+
+    assert exc.value.code == 2
+    err = capsys.readouterr().err
+    assert "run it in a terminal" in err
+    assert "saved exports were kept" in err
+
+
+def _approve_after_a_passing_run(monkeypatch, tmp_path, at_the_offer):
+    """An interactive run that passes, then `at_the_offer` answers the offer."""
+    path = tmp_path / "config.json"
+    path.write_text(json.dumps(mock_config()))
+    approved = tmp_path / "approved.json"
+    answers = iter(["all", "", "1", "4", "r", "y"])
+
+    def answer(_prompt=""):
+        reply = next(answers, None)
+        return at_the_offer() if reply is None else reply
+
+    monkeypatch.setattr(sys, "stdin", io.StringIO())
+    monkeypatch.setattr("builtins.input", answer)
+    # A mock run is inconclusive; only a passing run makes the offer.
+    monkeypatch.setattr(cli, "_result_exit_code", lambda result: 0)
+    argv = ["llm-preflight", str(path), "--interactive", "--no-env-file"]
+    argv += ["--output-dir", str(tmp_path / "results")]
+    monkeypatch.setattr(sys, "argv", [*argv, "--approve-to", str(approved)])
+    with pytest.raises(SystemExit) as exc:
+        cli.main()
+    assert not approved.exists()
+    assert list((tmp_path / "results").glob("*.json"))
+    return exc.value.code
+
+
+def _end_of_input():
+    raise EOFError
+
+
+def _interrupt():
+    raise KeyboardInterrupt
+
+
+def _closed_stdin():
+    """Answer as usual, then leave the next prompt without a stdin."""
+    sys.stdin = None
+    return "1"
+
+
+@pytest.mark.parametrize("at_the_offer", [_end_of_input, _closed_stdin])
+def test_approval_offer_without_a_terminal_exits_2(
+    monkeypatch, tmp_path, capsys, at_the_offer
+):
+    assert _approve_after_a_passing_run(monkeypatch, tmp_path, at_the_offer) == 2
+
+    err = capsys.readouterr().err
+    assert "stdin is not a terminal" in err
+    assert "the result was saved" in err
+    assert "models approve PROVIDER:MODEL --from" in err
+
+
+def test_approval_offer_interrupted_exits_130(monkeypatch, tmp_path, capsys):
+    assert _approve_after_a_passing_run(monkeypatch, tmp_path, _interrupt) == 130
+
+    assert "Approval cancelled; the result was saved" in capsys.readouterr().err

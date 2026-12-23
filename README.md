@@ -254,25 +254,19 @@ llm-preflight init live.json --template provider \
   --provider openai --model gpt-6.1-sol --api-key-env OPENAI_API_KEY
 ```
 
-The starter asks for exactly `ok`. Add this top-level field to `live.json`,
-keeping its existing fields, to check the validator locally:
-
-```json
-{
-  "validation_fixtures": [
-    {"name": "accepted-label", "response": "ok", "expect": "pass"},
-    {"name": "rejected-label", "response": "not ok", "expect": "fail"}
-  ]
-}
-```
+The starter asks for exactly `ok` and has two response fixtures, `ok` (must
+pass) and `not ok` (must fail), so `--contract-check` checks the validator
+locally. Change both when you change the rule.
 
 Microsoft Foundry has no starter, because every resource has its own URL: copy
-`examples/foundry-mai-thinking-1.json` (from a source checkout) and set `base_url` to your resource's
+[`foundry-mai-thinking-1.json`](https://github.com/feronovak/llm-preflight/blob/main/examples/foundry-mai-thinking-1.json)
+and set `base_url` to your resource's
 `/openai/v1` route (key in `FOUNDRY_API_KEY`). The `foundry` provider is not yet
 live-smoked: it is tested with mocked fixtures only.
 
 Amazon Bedrock has no starter either, because every Region has its own URL: copy
-`examples/bedrock-amazon-ergo-1.0.json` and set `base_url` to your Region's
+[`bedrock-amazon-ergo-1.0.json`](https://github.com/feronovak/llm-preflight/blob/main/examples/bedrock-amazon-ergo-1.0.json)
+and set `base_url` to your Region's
 `bedrock-runtime` `/openai/v1` route (key in `AWS_BEARER_TOKEN_BEDROCK`). The
 `bedrock` provider is not yet live-smoked: it is tested with mocked fixtures only.
 
@@ -315,18 +309,20 @@ llm-preflight report results/run.json --output report.html
 ```
 
 The renderer omits prompts, responses, local paths and identifying run metadata.
-For reproducible examples, run these from a **source checkout**:
+To try it without a key, save a run of the mock `benchmark.json` from
+[step 2](#2-now-a-mock-benchmark-run) in a new `demo/` directory and render it:
 
 ```bash
-python3 -m llm_preflight report examples/reports/schema-baseline.json --format markdown
-python3 -m llm_preflight report examples/reports/schema-break.json --format markdown
+llm-preflight benchmark.json --output-dir demo --no-env-file
+llm-preflight report demo/*.json --format markdown
 ```
 
-The first synthetic result passes; the second reports `contract_failure`, 67%
-contract validity and one contract-only failure. The
+The mock run exits `3` (`inconclusive`), as above. After a second run, name one
+of the JSON paths instead of `demo/*.json`. The
 [report gallery](https://github.com/feronovak/llm-preflight/tree/main/examples/reports)
-also demonstrates a gate blocked with `no_record` (exit `1`). These fixtures
-make no provider calls and cannot supply attested CI evidence.
+shows a passing result, a contract failure and a gate blocked with `no_record`
+(exit `1`). Its fixtures make no provider calls and cannot supply attested CI
+evidence.
 
 ## Choose your path
 

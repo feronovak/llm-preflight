@@ -446,7 +446,7 @@ def _script_value(text: str, offset: int, key: str) -> Iterator[_Hit]:
         return
     env = _SCRIPT_ENV.match(text, offset)
     if env:
-        if env["default"]:
+        if env["default"] and len(env["default"]) > 2:  # not just two quotes
             yield _quoted_hit(env.start("default"), env["default"], key)
         else:
             yield _Hit(offset, env.end(), env[0], key, runtime=True)
@@ -473,13 +473,10 @@ def _python_hits(text: str) -> list[_Hit] | None:
     except (SyntaxError, ValueError, RecursionError, MemoryError):
         return None
     source = _PythonSource(text, skip)
-    bound = _bound_names(nodes)
     imported = _imported_names(nodes)
-    hits: list[_Hit] = []
-    for node in nodes:
-        for expression, key, runtime in _model_slots(node, imported):
-            hits.extend(source.hits(expression, key, runtime, bound))
-    return hits
+    slots = [slot for node in nodes for slot in _model_slots(node, imported)]
+    bound = source.bound_names(nodes, slots)
+    return [hit for slot in slots for hit in source.hits(*slot, bound)]
 
 
 _SLOT_NODES = (ast.Assign, ast.AnnAssign, ast.arguments, ast.Dict, ast.Call)
@@ -550,6 +547,34 @@ class _PythonSource:
         start, end = self.span(expression)
         return [_Hit(start, end, "", key, runtime=True)]
 
+    def bound_names(
+        self, nodes: list[ast.AST], slots: list[tuple[ast.expr, str, bool]]
+    ) -> set[str]:
+        """Names bound to a literal the scan reports: passing one on adds nothing."""
+        at_position = {
+            id(part)
+            for expression, key, _ in slots
+            for part in _values(expression)
+            if (value := _text(part)) and _kind(_Hit(0, 0, value, key)) is not None
+        }
+        return {
+            name
+            for node in nodes
+            for name, value in _assignments(node)
+            if any(
+                id(part) in at_position or self.is_family_string(part)
+                for part in _values(value)
+            )
+        }
+
+    def is_family_string(self, node: ast.expr) -> bool:
+        """Whether the family rule reports exactly this literal."""
+        value = _text(node)
+        if not MODEL_PREFIX.match(value):
+            return False
+        written = self.text[slice(*self.span(node))]
+        return any(match["value"] == value for match in _QUOTED.finditer(written))
+
     def literal(self, node: ast.expr, value: str, key: str) -> _Hit:
         """The span inside the quotes; the whole expression when they differ."""
         start, end = self.span(node)
@@ -559,6 +584,13 @@ class _PythonSource:
         if quoted and quoted[2] == value:
             start, end = start + quoted.start(2), start + quoted.end(2)
         return _Hit(start, end, value, key)
+
+
+def _text(node: ast.expr) -> str:
+    """The string a literal holds; empty for anything else."""
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return node.value
+    return ""
 
 
 def _name_of(node: ast.AST) -> str | None:
@@ -604,10 +636,18 @@ def _values(expression: ast.expr) -> Iterator[ast.expr]:
             stack.extend((node.body, node.orelse))
         elif isinstance(node, ast.List | ast.Tuple | ast.Set):
             stack.extend(node.elts)
-        elif default := _lookup_default(node):
+        elif (default := _lookup_default(node)) and not _is_empty(default):
             stack.append(default)
         else:
             yield node
+
+
+def _is_empty(node: ast.expr) -> bool:
+    if isinstance(node, ast.Constant):
+        return not node.value
+    if isinstance(node, ast.List | ast.Tuple | ast.Set):
+        return not node.elts
+    return isinstance(node, ast.Dict) and not node.keys
 
 
 def _assignments(node: ast.AST) -> Iterator[tuple[str, ast.expr]]:
@@ -625,26 +665,6 @@ def _assignments(node: ast.AST) -> Iterator[tuple[str, ast.expr]]:
         for argument, default in zip(node.kwonlyargs, node.kw_defaults):
             if default:
                 yield argument.arg, default
-
-
-def _bound_names(nodes: list[ast.AST]) -> set[str]:
-    """Names bound to a literal the scan reports: passing one on adds nothing."""
-    return {
-        name
-        for node in nodes
-        for name, value in _assignments(node)
-        if any(_is_reported(name, part) for part in _values(value))
-    }
-
-
-def _is_reported(name: str, node: ast.expr) -> bool:
-    """A literal at a model key, or one the family rule reports anywhere."""
-    if not isinstance(node, ast.Constant) or not isinstance(node.value, str):
-        return False
-    if not node.value:
-        return False
-    family = MODEL_PREFIX.match(node.value) and _TOKEN.fullmatch(node.value)
-    return bool(family) or _kind(_Hit(0, 0, node.value, name)) is not None
 
 
 def _imported_names(nodes: list[ast.AST]) -> set[str]:

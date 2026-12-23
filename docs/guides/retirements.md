@@ -137,8 +137,10 @@ only in a comment counts. It does not see:
 - IDs built by concatenation or chosen at run time, which get no verdict;
 - files whose suffix is not in the list above (`.env`, `.go`, `.md` and so on).
 
-A YAML value such as `claude-3-haiku@20240307` is reported as
-`claude-3-haiku`, and `retirement-pr` does not edit it.
+An unquoted YAML value after a `model:` or `model_id:` key, such as
+`claude-3-haiku@20240307`, is reported as `claude-3-haiku` with that verdict,
+and `retirement-pr` does not edit it. Quoted, or under another key such as
+`default_model`, it is reported whole, with the `@` part, as `unknown`.
 
 A model ID in one of the unseen forms gets no retirement verdict from the scan,
 and an exit 0 is not evidence that none is in use.

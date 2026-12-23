@@ -326,6 +326,10 @@ def test_f_string_that_names_no_model_is_not_counted(tmp_path):
         'model = os.environ["MODEL"]\ncreate(model=model)\n',
         'model = cfg["model"]\ncreate(model=model)\n',
         'def f(model=""):\n    create(model=model)\n',
+        '\ncreate(model=os.getenv("MODEL", ""))\n',
+        '\ncreate(model=os.getenv("MODEL", None))\n',
+        '\ncreate(model=cfg.get("model", ""))\n',
+        'model = os.getenv("MODEL", "")\ncreate(model=model)\n',
     ],
 )
 def test_model_read_at_run_time_through_a_name_is_counted(tmp_path, source):
@@ -335,6 +339,27 @@ def test_model_read_at_run_time_through_a_name_is_counted(tmp_path, source):
     assert [(item["line"], item["kind"]) for item in report["unresolved"]] == [
         (2, "runtime_built")
     ]
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        'CLAUDE = "claude-3-5-sonnet-v2@20241022"\ncreate(model=CLAUDE)\n',
+        'M = "gpt-" "4-0314"\ncreate(model=M)\n',
+    ],
+)
+def test_a_name_bound_to_an_unreported_family_literal_is_counted(tmp_path, source):
+    report = _found(tmp_path, "app.py", source)
+
+    assert report["references"] == []
+    assert report["coverage"]["runtime_built"] == 1
+
+
+@pytest.mark.parametrize("fallback", ['|| ""', "?? ''", "|| ``"])
+def test_script_environment_model_with_an_empty_default_is_counted(tmp_path, fallback):
+    report = _found(tmp_path, "c.ts", f"x({{ model: process.env.MODEL {fallback} }})\n")
+
+    assert report["coverage"]["runtime_built"] == 1
 
 
 @pytest.mark.parametrize(

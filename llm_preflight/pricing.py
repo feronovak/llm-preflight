@@ -1245,7 +1245,8 @@ def owner_price_warnings(
     other owner price field the snapshot replaces is ignored, and this names
     it, including owner pricing_tiers on a row whose bundled price has none.
     An owner cache write rate is the exception: it applies where the
-    bundled row has no write rate, so it is not warned about.
+    bundled row has no write rate, so it is not warned about. A row that
+    marks the write rate unknown (null) replaces it and is warned about.
     """
     resolved = {_entry_key(m): m for m in resolved_models}
     warnings: list[dict[str, Any]] = []

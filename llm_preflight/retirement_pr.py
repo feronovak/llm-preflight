@@ -464,7 +464,8 @@ def _other_configs_kept(
 
 def _uncommitted(root: Path, swaps: list[dict[str, Any]]) -> list[str]:
     """Changed tracked files below root, and files a swap would edit but Git
-    does not track here: untracked, ignored or inside a nested repository.
+    does not track and watch here: untracked, ignored, inside a nested
+    repository, or marked skip-worktree or assume-unchanged.
     """
     changed = run_git(
         root,
@@ -479,8 +480,10 @@ def _uncommitted(root: Path, swaps: list[dict[str, Any]]) -> list[str]:
     )
     # Asking what is tracked, not what is untracked: `ls-files --others` hides
     # ignored files and everything inside a nested repository.
-    listed = run_git(root, "ls-files", "-z", "--cached").stdout.split("\0")
-    tracked = {display_path(name) for name in listed}
+    # `diff` hides edits to a skip-worktree (tag S) or assume-unchanged
+    # (lowercase tag) file, so only tag H counts.
+    listed = run_git(root, "ls-files", "-v", "-z", "--cached").stdout.split("\0")
+    tracked = {display_path(entry[2:]) for entry in listed if entry.startswith("H ")}
     untracked = sorted({swap["path"] for swap in swaps} - tracked)
     return [name for name in changed.stdout.split("\0") if name] + untracked
 
@@ -502,8 +505,9 @@ def _require_committed(root: Path, swaps: list[dict[str, Any]]) -> None:
     shown = ", ".join(printable(display_path(name)) for name in names[:3])
     more = f" and {len(names) - 3} more" if len(names) > 3 else ""
     raise ValueError(
-        f"--source has uncommitted changes ({shown}{more}); "
-        "commit them or pass --allow-dirty"
+        f"--source has uncommitted changes, or files Git does not track or "
+        f"watch (untracked, ignored, skip-worktree or assume-unchanged): "
+        f"{shown}{more}; commit or unmark them, or pass --allow-dirty"
     )
 
 

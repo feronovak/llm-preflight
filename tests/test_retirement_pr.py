@@ -1325,3 +1325,18 @@ def test_file_in_an_ignored_source_directory_is_refused(
     (scratch / "draft.py").write_text('MODEL = "gpt-4o"\n', encoding="utf-8")
 
     _refused_untouched(monkeypatch, capsys, repo, scratch, scratch / "draft.py")
+
+
+@pytest.mark.parametrize("flag", ["--skip-worktree", "--assume-unchanged"])
+def test_edited_file_git_is_told_not_to_watch_is_refused(
+    rows, spend, repo, monkeypatch, capsys, flag
+):
+    _commit_all(repo)
+    _git(repo, "update-index", flag, "app.py")
+    _edit(repo)
+    before = _tree(repo)
+
+    outcome = _run(monkeypatch, capsys, repo)
+
+    _assert_refused(repo, outcome, "app.py", flag.removeprefix("--"))
+    assert _tree(repo) == before

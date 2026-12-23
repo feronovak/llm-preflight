@@ -1293,3 +1293,35 @@ def test_allow_dirty_with_an_approval_comment_is_a_usage_error(
     assert code == 2
     assert "--allow-dirty cannot be combined with --approve-comment" in err
     assert spend["benchmark"] == 0
+
+
+def _refused_untouched(monkeypatch, capsys, repo, source, target):
+    before = target.read_bytes()
+    code, result, err = _run(monkeypatch, capsys, source, config=None)
+    assert code == 2
+    assert result is None
+    assert target.name in err and "--allow-dirty" in err
+    assert target.read_bytes() == before
+
+
+def test_file_in_a_nested_repository_is_refused(rows, spend, repo, monkeypatch, capsys):
+    _commit_all(repo)
+    nest = repo / "nest"
+    nest.mkdir()
+    (nest / "inner.py").write_text('MODEL = "gpt-4o"\n', encoding="utf-8")
+    _commit_all(nest)
+    _edit(nest, "inner.py")
+
+    _refused_untouched(monkeypatch, capsys, repo, repo, nest / "inner.py")
+
+
+def test_file_in_an_ignored_source_directory_is_refused(
+    rows, spend, repo, monkeypatch, capsys
+):
+    (repo / ".gitignore").write_text("scratch/\n", encoding="utf-8")
+    _commit_all(repo)
+    scratch = repo / "scratch"
+    scratch.mkdir()
+    (scratch / "draft.py").write_text('MODEL = "gpt-4o"\n', encoding="utf-8")
+
+    _refused_untouched(monkeypatch, capsys, repo, scratch, scratch / "draft.py")

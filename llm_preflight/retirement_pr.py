@@ -463,7 +463,9 @@ def _other_configs_kept(
 
 
 def _uncommitted(root: Path, swaps: list[dict[str, Any]]) -> list[str]:
-    """Changed tracked files below root, and untracked files a swap would edit."""
+    """Changed tracked files below root, and files a swap would edit but Git
+    does not track here: untracked, ignored or inside a nested repository.
+    """
     changed = run_git(
         root,
         "diff",
@@ -475,16 +477,12 @@ def _uncommitted(root: Path, swaps: list[dict[str, Any]]) -> list[str]:
         "--",
         ".",
     )
-    untracked = run_git(
-        root,
-        "ls-files",
-        "-z",
-        "--others",
-        "--exclude-standard",
-        "--",
-        *sorted({f":(literal){swap['path']}" for swap in swaps}),
-    )
-    return [name for name in (changed.stdout + untracked.stdout).split("\0") if name]
+    # Asking what is tracked, not what is untracked: `ls-files --others` hides
+    # ignored files and everything inside a nested repository.
+    listed = run_git(root, "ls-files", "-z", "--cached").stdout.split("\0")
+    tracked = {display_path(name) for name in listed}
+    untracked = sorted({swap["path"] for swap in swaps} - tracked)
+    return [name for name in changed.stdout.split("\0") if name] + untracked
 
 
 def _require_committed(root: Path, swaps: list[dict[str, Any]]) -> None:

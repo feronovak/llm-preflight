@@ -8614,3 +8614,61 @@ def test_contract_check_text_prints_why_a_fixture_failed(monkeypatch, tmp_path, 
         "- fail: fixture control expected fail, got pass: "
         "the validator accepted the response\n"
     ) in out
+
+
+def test_candidate_selection_with_closed_stdin_exits_2(
+    monkeypatch, tmp_path, capsys, august_catalog_review
+):
+    watch = tmp_path / "watch.json"
+    watch.write_text(
+        '{"prompt":"hello","max_requests":2,"max_estimated_cost_usd":0.01,'
+        '"models":[{"model":"old"}]}'
+    )
+    approved = tmp_path / "approved.json"
+    approved.write_text('{"models":[{"provider":"openai","model":"old"}]}')
+    snapshot = tmp_path / "snapshot.json"
+    output = tmp_path / "candidates.json"
+    snapshot.write_text(
+        json.dumps({"models": [{"provider": "openai", "model": "old"}]})
+    )
+    monkeypatch.setattr(
+        cli,
+        "resolve_models",
+        lambda value, **_: [
+            {"provider": "openai", "model": "old"},
+            {
+                "provider": "openai",
+                "model": "new",
+                "catalog_type": "text-ready",
+                "capabilities": {"adapter": "openai_responses"},
+                "input_cost_per_million": 1,
+                "output_cost_per_million": 2,
+                "pricing_metadata": {"as_of": "2026-08-31"},
+            },
+        ],
+    )
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "llm-preflight",
+            "watch-new",
+            str(watch),
+            "--snapshot",
+            str(snapshot),
+            "--against",
+            str(approved),
+            "--write-config",
+            str(output),
+            "--select-candidates",
+        ],
+    )
+
+    monkeypatch.setattr(sys, "stdin", None)
+
+    with pytest.raises(SystemExit) as exc:
+        cli.main()
+
+    assert exc.value.code == 2
+    assert "run it in a terminal" in capsys.readouterr().err
+    assert not output.exists()

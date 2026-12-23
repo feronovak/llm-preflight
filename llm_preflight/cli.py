@@ -2019,7 +2019,9 @@ def _watch_new_main(argv: list[str], prog: str | None = None) -> None:
             )
             return
         if args.select_candidates:
-            candidates = interactive_catalog_candidate_selection(candidates)
+            candidates = interactive_catalog_candidate_selection(
+                candidates, input_fn=_interactive_input
+            )
             if not candidates:
                 return
         if args.write_config.exists() and not args.replace:
@@ -4456,7 +4458,18 @@ def main() -> None:
     if exit_code := _result_exit_code(result):
         raise SystemExit(exit_code)
     if args.approve_to and path is not None:
-        interactive_promote_models(result, path, args.approve_to)
+        try:
+            interactive_promote_models(
+                result, path, args.approve_to, input_fn=_interactive_input
+            )
+        except (KeyboardInterrupt, EOFError) as exc:
+            saved = f"the result was saved to {path}"
+            _prompt_unanswered(
+                exc,
+                f"Approval cancelled; {saved}.",
+                f"{_IN_A_TERMINAL}, or use models approve PROVIDER:MODEL --from "
+                f"RESULT ({saved})",
+            )
 
 
 if __name__ == "__main__":

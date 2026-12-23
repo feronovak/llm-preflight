@@ -10,7 +10,7 @@ All notable changes to this project are documented here.
 - `init` warns when the chosen model is retired or retiring and names the replacement.
 - A failing `--contract-check` says why: the rule, the validator's error and the start of the response (`reason` in `--json`). See [output contracts](docs/guides/output-contracts.md).
 - A prompt that gets no input without a terminal now says what to pass instead, for example `catalog init --providers`, and closed stdin no longer prints a traceback. Breaking: input that ends while stdin is not a terminal exits 2 where it exited 130. Piped answers still work, and Ctrl-C still exits 130. See the [CLI reference](docs/reference/cli.md).
-- `retirement-pr` no longer edits over uncommitted work. Breaking: with uncommitted changes to tracked files under `--source`, an untracked file it would edit, or a repository Git cannot compare with `HEAD`, it now exits 2 and writes nothing where it edited the files and exited 0. Commit first, or pass the new `--allow-dirty` flag for the old behaviour. See the [retirement fix guide](docs/guides/retirement-fix-pr.md).
+- `retirement-pr` no longer edits over uncommitted work. Breaking: with uncommitted changes to tracked files under `--source`, a file it would edit that the repository does not track (untracked, ignored or inside a nested repository), or a repository Git cannot compare with `HEAD`, it now exits 2 and writes nothing where it edited the files and exited 0. Commit first, or pass the new `--allow-dirty` flag for the old behaviour. See the [retirement fix guide](docs/guides/retirement-fix-pr.md).
 - `--change-plan` without a config now says that it needs one.
 - The README commands run from a `pip install`, without a source checkout.
 

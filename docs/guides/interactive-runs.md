@@ -128,7 +128,8 @@ terminal exits 2. Both keep exports you already saved. Plain output has no
 screen-clearing sequences when redirected; with `--json`, prompts, menus and
 progress go to stderr and stdout contains the final JSON document. The
 `--approve-to` offer after a passing run is the exception: it prints to stdout,
-and `q` or EOF there does not exit cleanly (press Enter to skip it).
+and `q` there does not exit cleanly (press Enter to skip it). Ctrl-C or EOF at
+the offer ends as above; the result is already saved.
 
 The preview uses the shared CLI/MCP dry-run plan: effective models/tests,
 nominal and retry-expanded request bounds, available or unavailable estimated

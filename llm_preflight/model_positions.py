@@ -1,0 +1,633 @@
+"""Where a source file names a model, as exact text spans.
+
+A model is found by its position: a config key with `model` or `models` as a
+word, a Python model argument, assignment or default, or an SDK call shape.
+Elsewhere only a string with a known family prefix is reported. The audit and
+the retirement fix read the same spans, so what is edited is what is reported.
+Nothing here imports or runs the scanned code.
+"""
+
+from __future__ import annotations
+
+import ast
+import re
+import warnings
+from bisect import bisect_right
+from collections.abc import Iterable, Iterator
+from dataclasses import dataclass
+from typing import Any
+
+from .redaction import redact_secrets
+
+MODEL_PREFIX = re.compile(
+    r"^(?:openrouter/(?:[A-Za-z0-9_-]+/)?)?(?:(?:anthropic|openai|google|xai|x-ai|deepseek|qwen|alibaba|typesafe|z-ai|zai|moonshot|minimax|mistral|meta|cohere)/)?(?:kimi-[A-Za-z0-9]|muse-[A-Za-z0-9]|minimax-m[0-9]|mistral-large-[0-9]|command-a-plus-[0-9]|gpt-[A-Za-z0-9]|claude-[A-Za-z0-9]|gemini-[A-Za-z0-9]|grok-[A-Za-z0-9]|deepseek-[A-Za-z0-9]|qwen[A-Za-z0-9]|glm-[A-Za-z0-9]|jev-[A-Za-z0-9]|o[1-9](?:-|$))",
+    re.IGNORECASE,
+)
+
+# Calls whose model argument is positional or has another name; `model=`
+# keywords need no row. A row applies only in a file that imports `module`.
+# `callable` is matched on the end of the dotted call name, and `model_arg` is
+# a position (from 0) or a keyword.
+SDK_SHAPES: tuple[dict[str, Any], ...] = (
+    # https://platform.claude.com/docs/en/api/messages/create
+    {"module": "anthropic", "callable": "messages.create", "model_arg": "model"},
+    # https://github.com/openai/openai-python/blob/v0.28.1/README.md
+    {"module": "openai", "callable": "Completion.create", "model_arg": "engine"},
+    {"module": "openai", "callable": "ChatCompletion.create", "model_arg": "engine"},
+    # https://github.com/google-gemini/deprecated-generative-ai-python/blob/main/docs/api/google/generativeai/GenerativeModel.md
+    {"module": "google.generativeai", "callable": "GenerativeModel", "model_arg": 0},
+    # https://docs.cloud.google.com/python/docs/reference/vertexai/latest
+    {
+        "module": "vertexai.generative_models",
+        "callable": "GenerativeModel",
+        "model_arg": 0,
+    },
+    # https://reference.langchain.com/python/langchain/chat_models/base/init_chat_model
+    {"module": "langchain.chat_models", "callable": "init_chat_model", "model_arg": 0},
+)
+
+_JS_SUFFIXES = {".js", ".mjs", ".cjs", ".ts", ".tsx"}
+_YAML_SUFFIXES = {".yaml", ".yml"}
+_QUOTED = re.compile(
+    r"(?P<quote>['\"])(?P<value>[A-Za-z0-9][A-Za-z0-9._:/-]*)(?P=quote)"
+)
+_BACKTICKED = re.compile(r"`(?P<value>[A-Za-z0-9][A-Za-z0-9._:/-]*)`")
+_YAML_MODEL = re.compile(
+    r"\bmodel(?:_id)?\s*:\s*(?P<value>[A-Za-z0-9][A-Za-z0-9._:/-]*)"
+)
+
+# A key that ends in one of these describes a model; it does not name one.
+_NOT_A_NAME = {
+    "class",
+    "config",
+    "description",
+    "dir",
+    "directory",
+    "error",
+    "family",
+    "file",
+    "format",
+    "help",
+    "key",
+    "kind",
+    "label",
+    "message",
+    "path",
+    "paths",
+    "prompt",
+    "provider",
+    "secret",
+    "size",
+    "token",
+    "tokens",
+    "type",
+    "types",
+    "uri",
+    "url",
+    "version",
+}
+_RUNTIME_ARGUMENTS = {"model", "model_id", "model_name"}
+_TOKEN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/@-]*")
+_MAX_ID_LENGTH = 128
+_FILE_NAME = re.compile(
+    r"\.(?:bin|ckpt|csv|gguf|h5|joblib|js|json|md|onnx|pkl|pt|pth|py|safetensors|"
+    r"toml|ts|txt|yaml|yml)$",
+    re.IGNORECASE,
+)
+_TEMPLATE = re.compile(r"\$\{|\{\{|\$\(|^\$[A-Za-z_]|^process\.env\b")
+
+
+@dataclass(frozen=True)
+class Position:
+    line: int
+    start: int
+    end: int
+    value: str
+    key: str
+    kind: str  # reference, runtime_built or skipped
+    by_position: bool = True
+
+
+@dataclass(frozen=True)
+class _Hit:
+    """A value found at a model position, before it is classed."""
+
+    start: int
+    end: int
+    value: str
+    key: str
+    runtime: bool = False
+
+
+def _words(key: str) -> list[str]:
+    spaced = re.sub(r"([a-z0-9])([A-Z])|([A-Z])(?=[A-Z][a-z])", r"\1\3 \2", key)
+    return [word for word in re.split(r"[_\-.\s]+", spaced.casefold()) if word]
+
+
+def _is_model_key(key: str) -> bool:
+    return bool({"model", "models"} & set(_words(key)))
+
+
+def _kind(hit: _Hit) -> str | None:
+    """How a value at a model key is reported; None when it is not reported."""
+    if not _is_model_key(hit.key) and not hit.runtime:
+        return None
+    value = hit.value
+    if redact_secrets(value) != value:
+        return None
+    family = bool(MODEL_PREFIX.match(value))
+    if _words(hit.key)[-1] in _NOT_A_NAME and not family:
+        return None
+    if hit.runtime or _TEMPLATE.search(value):
+        return "runtime_built"
+    token = bool(_TOKEN.fullmatch(value)) and len(value) <= _MAX_ID_LENGTH
+    if family and token:
+        return "reference"
+    if not any(character.isalpha() for character in value):
+        return None
+    named = any(character.isdigit() or character == "-" for character in value)
+    if token and named and "://" not in value and not _FILE_NAME.search(value):
+        return "reference"
+    return "skipped"
+
+
+def scan_positions(text: str, suffix: str) -> list[Position]:
+    """Every model reference, runtime-built model and skipped value in `text`."""
+    suffix = suffix.casefold()
+    starts = _line_starts(text)
+    found: dict[tuple[int, int], Position] = {}
+    covered: list[tuple[int, int]] = []
+    for hit in _position_hits(text, suffix):
+        kind = _kind(hit)
+        if kind is None:
+            continue
+        line = bisect_right(starts, hit.start)
+        found.setdefault(
+            (hit.start, hit.end),
+            Position(line, hit.start, hit.end, hit.value, hit.key, kind),
+        )
+        if kind != "skipped":
+            covered.append((hit.start, hit.end))
+    covered.sort()
+    begins = [start for start, _ in covered]
+    for start, end, value in _family_strings(text, suffix):
+        index = bisect_right(begins, start) - 1
+        if (index >= 0 and start < covered[index][1]) or (start, end) in found:
+            continue
+        line = bisect_right(starts, start)
+        found[(start, end)] = Position(
+            line, start, end, value, "", "reference", by_position=False
+        )
+    return sorted(found.values(), key=lambda item: (item.start, item.end))
+
+
+def _line_starts(text: str) -> list[int]:
+    """Offsets where each line of `str.splitlines` begins."""
+    starts = [0]
+    for line in text.splitlines(keepends=True):
+        starts.append(starts[-1] + len(line))
+    return starts[:-1] or [0]
+
+
+def _lines(text: str) -> Iterator[tuple[int, str]]:
+    offset = 0
+    for line in text.splitlines(keepends=True):
+        yield offset, line.splitlines()[0]
+        offset += len(line)
+
+
+def _family_strings(text: str, suffix: str) -> Iterator[tuple[int, int, str]]:
+    """Strings with a known family prefix, wherever they are on a line."""
+    for offset, line in _lines(text):
+        matches = list(_QUOTED.finditer(line))
+        if suffix in _JS_SUFFIXES:
+            matches.extend(_BACKTICKED.finditer(line))
+        if suffix in _YAML_SUFFIXES:
+            matches.extend(_YAML_MODEL.finditer(line.split("#", 1)[0]))
+        for match in matches:
+            value = match.group("value")
+            if MODEL_PREFIX.match(value):
+                start, end = match.span("value")
+                yield offset + start, offset + end, value
+
+
+def _position_hits(text: str, suffix: str) -> Iterable[_Hit]:
+    if suffix == ".py":
+        hits = _python_hits(text)
+        return _script_hits(text) if hits is None else hits
+    if suffix in _JS_SUFFIXES:
+        return _script_hits(text)
+    if suffix in _YAML_SUFFIXES:
+        return _yaml_hits(text)
+    if suffix == ".json":
+        return _token_hits(text, _JSON_TOKEN, ":")
+    if suffix == ".toml":
+        return _token_hits(text, _TOML_TOKEN, "=")
+    return []
+
+
+# JSON and TOML: a key is the token before the separator.
+
+_JSON_TOKEN = re.compile(
+    r'(?P<string>"(?:[^"\\\n]|\\.)*")|(?P<comment>//[^\n]*|/\*(?s:.*?)\*/)'
+    r"|(?P<punct>[\[\]{}:,])|(?P<bare>[^\s\[\]{}:,\"/]+)"
+)
+_TOML_TOKEN = re.compile(
+    r'(?P<block>"""(?s:.*?)"""|' + r"'''(?s:.*?)''')"
+    r"|(?P<string>\"(?:[^\"\\\n]|\\.)*\"|'[^'\n]*')|(?P<comment>#[^\n]*)"
+    r"|(?P<punct>[\[\]{}=,])|(?P<bare>[^\s\[\]{}=,\"'#]+)"
+)
+
+
+def _token_hits(text: str, pattern: re.Pattern[str], separator: str) -> Iterator[_Hit]:
+    tokens = [m for m in pattern.finditer(text) if m.lastgroup != "comment"]
+    for index in range(1, len(tokens) - 1):
+        if tokens[index].group() != separator:
+            continue
+        name = tokens[index - 1]
+        if name.lastgroup not in {"string", "bare"}:
+            continue
+        key = name.group().strip("\"'")
+        if not _is_model_key(key):
+            continue
+        value = tokens[index + 1]
+        if value.lastgroup == "string":
+            yield _quoted_hit(value.start(), value.group(), key)
+        elif value.group() == "[":
+            yield from _listed_hits(tokens, index + 2, key, separator)
+
+
+def _listed_hits(
+    tokens: list[re.Match[str]], index: int, key: str, separator: str
+) -> Iterator[_Hit]:
+    """The strings that are direct items of the list starting at `index`."""
+    depth = 0
+    for position in range(index, len(tokens)):
+        token = tokens[position]
+        if token.group() in ("[", "{"):
+            depth += 1
+        elif token.group() in ("]", "}"):
+            if not depth:
+                return
+            depth -= 1
+        elif not depth and token.lastgroup == "string":
+            yield _quoted_hit(token.start(), token.group(), key)
+
+
+def _quoted_hit(offset: int, quoted: str, key: str) -> _Hit:
+    return _Hit(offset + 1, offset + len(quoted) - 1, quoted[1:-1], key)
+
+
+# YAML: line by line, since a bare value ends with its line.
+
+_STRING = r"\"(?:[^\"\\]|\\.)*\"|'[^']*'"
+_YAML_COMMENT = re.compile(rf"(?P<string>{_STRING})|(?<!\S)#")
+_YAML_KEY = re.compile(
+    r"(?:^[ \t]*(?:-[ \t]+)*|[{,][ \t]*)"
+    r"(?P<key>\"[^\"]*\"|'[^']*'|[^\s:#{}\[\],'\"&*!|>-][^\s:#{}\[\],'\"]*)"
+    r"[ \t]*:(?=\s|$|[\"'\[{])"
+)
+_YAML_DECORATION = re.compile(r"(?:[&!][^\s\[\]{},]*[ \t]*)*")
+_YAML_ITEM = re.compile(r"(?P<indent>[ \t]*)-[ \t]+(?P<item>.*)")
+_YAML_MAPPING = re.compile(r"(?:[^'\"\[{]*?|" + _STRING + r")[ \t]*:(?:\s|$)")
+_FLOW_TOKEN = re.compile(
+    rf"(?P<string>{_STRING})|(?P<comment>(?<!\S)#[^\n]*)|(?P<punct>[\[\]{{}},])"
+    r"|(?P<bare>[^\s\[\]{},'\"#][^\[\]{},#\r\n]*)"
+)
+_YAML_NOT_TEXT = {"", "~", "null", "true", "false"}
+
+
+def _without_comment(line: str) -> str:
+    for match in _YAML_COMMENT.finditer(line):
+        if not match.group("string"):
+            return line[: match.start()]
+    return line
+
+
+def _yaml_hits(text: str) -> Iterator[_Hit]:
+    block: int | None = None  # indent of the key that opened a block scalar
+    listing: tuple[str, int, int | None] | None = None  # key, indent, item indent
+    for offset, line in _lines(text):
+        indent = len(line) - len(line.lstrip())
+        if block is not None:
+            if not line.strip() or indent > block:
+                continue
+            block = None
+        code = _without_comment(line).rstrip()
+        if not code:
+            continue
+        item = _YAML_ITEM.fullmatch(code)
+        if listing and item and indent >= listing[1]:
+            key, key_indent, item_indent = listing
+            if item_indent in (None, indent):
+                listing = (key, key_indent, indent)
+                if not _YAML_MAPPING.match(item["item"]):
+                    yield from _yaml_value(
+                        text, offset + item.start("item"), item["item"], key
+                    )
+        elif listing and indent <= listing[1]:
+            listing = None
+        quoted = [m.span() for m in re.finditer(_STRING, code)]
+        for match in _YAML_KEY.finditer(code):
+            if any(start < match.start("key") < end for start, end in quoted):
+                continue
+            key = match["key"].strip("\"'")
+            start = (
+                match.end()
+                + len(code[match.end() :])
+                - len(code[match.end() :].lstrip())
+            )
+            rest = code[start:]
+            rest_start = start + len(_YAML_DECORATION.match(rest)[0])  # type: ignore[index]
+            rest = code[rest_start:]
+            if rest.startswith(("|", ">")):
+                block = match.start("key")
+            elif not _is_model_key(key):
+                continue
+            elif not rest:
+                listing = (key, match.start("key"), None)
+            else:
+                if match.group().lstrip().startswith(("{", ",")) and not (
+                    rest.startswith(("'", '"', "[", "{", "$"))
+                ):
+                    rest = re.split(r"[,}\]]", rest, maxsplit=1)[0].rstrip()
+                yield from _yaml_value(text, offset + rest_start, rest, key)
+
+
+def _yaml_value(text: str, offset: int, rest: str, key: str) -> Iterator[_Hit]:
+    """The value that starts at `offset`; `rest` is what its line holds of it."""
+    if rest.startswith(("${", "{{", "*")):
+        yield _Hit(offset, offset + len(rest), rest, key, runtime=True)
+    elif rest.startswith(("'", '"')):
+        quoted = re.match(_STRING, rest)
+        if quoted:
+            yield _quoted_hit(offset, quoted[0], key)
+    elif rest.startswith("["):
+        yield from _flow_hits(text, offset + 1, key)
+    elif not rest.startswith("{") and rest.casefold() not in _YAML_NOT_TEXT:
+        yield _Hit(offset, offset + len(rest), rest, key)
+
+
+def _flow_hits(text: str, offset: int, key: str) -> Iterator[_Hit]:
+    """The scalar items of a `[...]` list, which may span lines."""
+    for token in _FLOW_TOKEN.finditer(text, offset):
+        if token.lastgroup == "punct" and token.group() != ",":
+            return
+        if token.lastgroup == "string":
+            yield _quoted_hit(token.start(), token.group(), key)
+        elif token.lastgroup == "bare":
+            value = token.group().rstrip()
+            if value.casefold() not in _YAML_NOT_TEXT:
+                yield _Hit(token.start(), token.start() + len(value), value, key)
+
+
+# JavaScript and TypeScript, and Python that does not parse.
+
+_SCRIPT_STRING = _STRING + r"|`(?:[^`\\]|\\.)*`"
+_SCRIPT_KEY = re.compile(
+    r"(?<![\w$.\-])(?P<key>\"[\w$.\-]+\"|'[\w$.\-]+'|[A-Za-z_$][\w$.]*)"
+    r"\??[ \t]*(?::[ \t]*string[ \t]*(?==))?(?:=(?![=>])|:)[ \t]*"
+)
+_SCRIPT_COMMENT = re.compile(rf"(?P<string>{_SCRIPT_STRING})|//|/\*")
+_SCRIPT_ENV = re.compile(
+    r"(?:process|import\.meta)\.env(?:\.\w+|\[[^\]]*\])"
+    rf"(?:[ \t]*(?:\|\||\?\?)[ \t]*(?P<default>{_SCRIPT_STRING}))?"
+)
+_SCRIPT_ITEM = re.compile(
+    rf"\s*(?:(?P<string>{_SCRIPT_STRING})|[\w$.]+)\s*(?:,|(?=\]))"
+)
+
+
+def _script_hits(text: str) -> Iterator[_Hit]:
+    for offset, line in _lines(text):
+        if line.lstrip().startswith(("//", "*", "/*", "#")):
+            continue
+        for comment in _SCRIPT_COMMENT.finditer(line):
+            if not comment.group("string"):
+                line = line[: comment.start()]
+                break
+        for match in _SCRIPT_KEY.finditer(line):
+            key = match["key"].strip("\"'")
+            if _is_model_key(key):
+                yield from _script_value(text, offset + match.end(), key)
+
+
+def _script_value(text: str, offset: int, key: str) -> Iterator[_Hit]:
+    quoted = re.compile(_SCRIPT_STRING).match(text, offset)
+    if quoted:
+        yield _quoted_hit(offset, quoted[0], key)
+        return
+    env = _SCRIPT_ENV.match(text, offset)
+    if env:
+        if env["default"]:
+            yield _quoted_hit(env.start("default"), env["default"], key)
+        else:
+            yield _Hit(offset, env.end(), env[0], key, runtime=True)
+        return
+    if text.startswith("[", offset):
+        position = offset + 1
+        while item := _SCRIPT_ITEM.match(text, position):
+            if item["string"]:
+                yield _quoted_hit(item.start("string"), item["string"], key)
+            position = item.end()
+
+
+# Python, by its syntax tree.
+
+
+def _python_hits(text: str) -> list[_Hit] | None:
+    """The hits of a Python file, or None when it does not parse."""
+    skip = 1 if text.startswith("\ufeff") else 0
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            tree = ast.parse(text[skip:])
+        nodes = list(ast.walk(tree))
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
+        return None
+    source = _PythonSource(text, skip)
+    bound = _bound_names(nodes)
+    imported = _imported_names(nodes)
+    hits: list[_Hit] = []
+    for node in nodes:
+        for expression, key, runtime in _model_slots(node, imported):
+            hits.extend(source.hits(expression, key, runtime, bound))
+    return hits
+
+
+class _PythonSource:
+    """Maps `ast` positions (UTF-8 columns, `\\n`-style lines) to text offsets."""
+
+    def __init__(self, text: str, skip: int) -> None:
+        self.text = text
+        self.starts = [skip, *(m.end() for m in re.finditer(r"\r\n|\r|\n", text))]
+        self.encoded: dict[int, bytes] = {}
+
+    def offset(self, line: int, column: int) -> int:
+        start = self.starts[line - 1]
+        if line not in self.encoded:
+            end = self.starts[line] if line < len(self.starts) else len(self.text)
+            self.encoded[line] = self.text[start:end].encode("utf-8")
+        return start + len(self.encoded[line][:column].decode("utf-8", "ignore"))
+
+    def span(self, node: ast.expr) -> tuple[int, int]:
+        return (
+            self.offset(node.lineno, node.col_offset),
+            self.offset(node.end_lineno or node.lineno, node.end_col_offset or 0),
+        )
+
+    def hits(
+        self, expression: ast.expr, key: str, runtime: bool, bound: set[str]
+    ) -> list[_Hit]:
+        """The literals an expression can give; with none, whether it is built."""
+        literals: list[_Hit] = []
+        built: list[ast.expr] = []
+        stack = [expression]
+        while stack:
+            node = stack.pop()
+            if isinstance(node, ast.Constant):
+                if isinstance(node.value, str) and node.value:
+                    literals.append(self.literal(node, node.value, key))
+            elif isinstance(node, ast.BoolOp):
+                stack.extend(node.values)
+            elif isinstance(node, ast.IfExp):
+                stack.extend((node.body, node.orelse))
+            elif isinstance(node, ast.List | ast.Tuple | ast.Set):
+                stack.extend(node.elts)
+            elif isinstance(node, ast.JoinedStr):
+                built.append(node)
+            elif default := _lookup_default(node):
+                stack.append(default)
+            elif runtime and _name_of(node) not in bound:
+                built.append(node)
+        if literals or not built:
+            return literals
+        start, end = self.span(expression)
+        return [_Hit(start, end, "", key, runtime=True)]
+
+    def literal(self, node: ast.expr, value: str, key: str) -> _Hit:
+        """The span inside the quotes; the whole expression when they differ."""
+        start, end = self.span(node)
+        quoted = re.fullmatch(
+            r"(?s)[rRuU]*(\"\"\"|'''|\"|')(.*)\1", self.text[start:end]
+        )
+        if quoted and quoted[2] == value:
+            start, end = start + quoted.start(2), start + quoted.end(2)
+        return _Hit(start, end, value, key)
+
+
+def _name_of(node: ast.AST) -> str | None:
+    """The name a value is stored under: `x`, `a.x` or `a["x"]`."""
+    if isinstance(node, ast.Name):
+        return node.id
+    if isinstance(node, ast.Attribute):
+        return node.attr
+    if isinstance(node, ast.Subscript) and isinstance(node.slice, ast.Constant):
+        return str(node.slice.value)
+    return None
+
+
+def _dotted(node: ast.expr) -> str:
+    parts: list[str] = []
+    while isinstance(node, ast.Attribute):
+        parts.append(node.attr)
+        node = node.value
+    if isinstance(node, ast.Name):
+        parts.append(node.id)
+    return ".".join(reversed(parts))
+
+
+def _lookup_default(node: ast.AST) -> ast.expr | None:
+    """The default of `os.getenv(...)` or `mapping.get(...)`."""
+    if not isinstance(node, ast.Call):
+        return None
+    if _dotted(node.func).rsplit(".", 1)[-1] not in {"get", "getenv"}:
+        return None
+    if len(node.args) > 1:
+        return node.args[1]
+    return next((k.value for k in node.keywords if k.arg == "default"), None)
+
+
+def _assignments(node: ast.AST) -> Iterator[tuple[str, ast.expr]]:
+    """Each name an assignment or parameter default gives a value."""
+    if isinstance(node, ast.Assign | ast.AnnAssign) and node.value:
+        targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+        for target in targets:
+            if name := _name_of(target):
+                yield name, node.value
+    elif isinstance(node, ast.arguments):
+        positional = [*node.posonlyargs, *node.args]
+        defaulted = positional[len(positional) - len(node.defaults) :]
+        for argument, value in zip(defaulted, node.defaults):
+            yield argument.arg, value
+        for argument, default in zip(node.kwonlyargs, node.kw_defaults):
+            if default:
+                yield argument.arg, default
+
+
+def _bound_names(nodes: list[ast.AST]) -> set[str]:
+    """Names bound to a literal the scan reports: passing one on adds nothing."""
+    return {
+        name
+        for node in nodes
+        for name, value in _assignments(node)
+        if any(
+            isinstance(part, ast.Constant)
+            and isinstance(part.value, str)
+            and (_is_model_key(name) or MODEL_PREFIX.match(part.value))
+            for part in ast.walk(value)
+        )
+    }
+
+
+def _imported_names(nodes: list[ast.AST]) -> set[str]:
+    names: set[str] = set()
+    for node in nodes:
+        if isinstance(node, ast.Import):
+            names.update(alias.name for alias in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            names.add(node.module)
+            names.update(f"{node.module}.{alias.name}" for alias in node.names)
+    return names
+
+
+def _model_slots(
+    node: ast.AST, imported: set[str]
+) -> Iterator[tuple[ast.expr, str, bool]]:
+    """Expressions at a model position: (value, key, counted when not literal)."""
+    for name, value in _assignments(node):
+        yield value, name, False
+    if isinstance(node, ast.Dict):
+        for key, value in zip(node.keys, node.values):
+            if isinstance(key, ast.Constant) and isinstance(key.value, str):
+                yield value, key.value, False
+    elif isinstance(node, ast.Call):
+        for keyword in node.keywords:
+            if keyword.arg:
+                counted = keyword.arg in _RUNTIME_ARGUMENTS
+                yield keyword.value, keyword.arg, counted
+        first = node.args[0] if node.args else None
+        if isinstance(first, ast.Constant) and isinstance(first.value, str):
+            default = _lookup_default(node)
+            if default:
+                yield default, first.value, False
+        yield from _shape_slots(node, imported)
+
+
+def _shape_slots(
+    node: ast.Call, imported: set[str]
+) -> Iterator[tuple[ast.expr, str, bool]]:
+    called = f".{_dotted(node.func)}"
+    for shape in SDK_SHAPES:
+        module, argument = shape["module"], shape["model_arg"]
+        if not called.endswith(f".{shape['callable']}") or not any(
+            name == module or name.startswith(f"{module}.") for name in imported
+        ):
+            continue
+        if isinstance(argument, int):
+            if len(node.args) > argument:
+                yield node.args[argument], "model", True
+        else:
+            for keyword in node.keywords:
+                if keyword.arg == argument:
+                    yield keyword.value, "model", True

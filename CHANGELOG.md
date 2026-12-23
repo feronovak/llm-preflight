@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented here.
 
+## Unreleased
+
+### Fixed
+
+- `--audit-source` no longer skips model references while still printing a confident decision. A model is now found by where it is: config keys with `model` as a word (such as `default_model` or `MODEL`, quoted or not), Python model arguments, assignments and `os.getenv` defaults, and known SDK calls, whatever its name. An ID without data is reported as `unknown (no data)` and counted. A new `Coverage:` line (JSON and MCP `coverage` and `unresolved`) counts references, unknown, runtime-built and skipped, and the footer now counts the same unknown IDs as the decision line. `retirement-pr` edits exactly the text the audit read. Breaking: retired and retiring IDs that were missed before are now found, such as most bundled Mistral rows and `M2-her`, so `--audit-source --ci` can exit 1 or 3 where it exited 0; and a newly found ID that the `retirement-pr` contract does not cover makes its verdict `inconclusive`, with no approval line. See [retirements](docs/guides/retirements.md#what-the-scan-reads).
+
 ## 2.32.5 - 2026-12-23
 
 ### Fixed

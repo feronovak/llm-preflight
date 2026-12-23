@@ -15,7 +15,7 @@ Check responses against those rules, preview provider requests and estimated
 cost, and keep the decision, latency and cost as evidence for the change review.
 It also tells you which literal model IDs in your code are retired or retiring
 (Anthropic, OpenAI and selected Gemini models; MiniMax's retired models and Mistral's deprecated
-and retired text models, where the scan reads only `mistral-large-*`; Foundry `MAI-Thinking-1` and Amazon Bedrock Region-dated rows for
+and retired text models; Foundry `MAI-Thinking-1` and Amazon Bedrock Region-dated rows for
 configured models, not the source scan).
 
 A passing run is evidence for your account, prompts and validators. It is not
@@ -49,6 +49,7 @@ needed. Real output from a one-file fixture repo whose `app.py` names
 Decision: fail — 1 file audited; 1 model reference: 1 retired, 0 retiring or stale, 0 unknown.
 Exit 0 — add --ci to exit 1 on this decision.
 Files: tracked by git, plus untracked files .gitignore does not exclude.
+Coverage: 1 model reference found, 0 unknown, 0 runtime-built, 0 skipped.
 Retired:
   claude-3-opus-20240229 (1 reference) — retired 2026-01-05, replacement claude-opus-4-8
     app.py:3

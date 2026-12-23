@@ -4,6 +4,7 @@ from datetime import date, datetime, timedelta, timezone
 import pytest
 
 from llm_preflight import retirements
+from llm_preflight.model_positions import MODEL_PREFIX as _MODEL_PREFIX
 from llm_preflight.pricing import PUBLIC_PRICING
 from llm_preflight.retirements import (
     ANTHROPIC_DEPRECATIONS_URL,
@@ -24,7 +25,7 @@ from llm_preflight.retirements import (
     unique_next_commands,
     worst_decision,
 )
-from llm_preflight.source_audit import _MODEL_PREFIX, _provider_for
+from llm_preflight.source_audit import _provider_for
 
 URL = "https://example.test/deprecations"
 # MiniMax's retired-models table gives these four no retirement date.

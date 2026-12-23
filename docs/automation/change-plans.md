@@ -11,6 +11,7 @@ llm-preflight benchmark.json --change-plan HEAD --json
 
 The command compares the current worktree with `HEAD` (or the supplied Git
 reference), includes modified, staged, deleted, and untracked files, and reports literal model IDs
+([as the source audit reads them](../guides/retirements.md#what-the-scan-reads))
 plus likely prompt, validation, schema, tool, or provider-option surfaces. It
 uses Git argument arrays, does not execute project code, load credentials,
 contact providers, or authorize paid work. Git runs with the repository's

@@ -1,0 +1,277 @@
+import json
+from datetime import date
+
+import pytest
+
+from llm_preflight import retirement_pr
+from llm_preflight.source_audit import audit_source, audit_source_text
+
+TODAY = date(2026, 12, 23)
+
+
+def _found(tmp_path, name, text):
+    (tmp_path / name).write_text(text, encoding="utf-8")
+    return audit_source(tmp_path, today=TODAY)
+
+
+def _models(report):
+    return [(item["line"], item["model"]) for item in report["references"]]
+
+
+def test_unquoted_yaml_model_keys_are_found_in_any_case(tmp_path):
+    report = _found(
+        tmp_path,
+        "c.yaml",
+        "default_model: claude-3-haiku-20240307\nMODEL: claude-3-sonnet-20240229\n",
+    )
+
+    assert _models(report) == [
+        (1, "claude-3-haiku-20240307"),
+        (2, "claude-3-sonnet-20240229"),
+    ]
+
+
+def test_model_argument_of_an_unlisted_family_is_unknown_not_dropped(tmp_path):
+    report = _found(
+        tmp_path,
+        "app.py",
+        'create(model="text-davinci-003")\ncreate(model="zeta-large-latest")\n'
+        'create(model="mistral-large-latest")\n',
+    )
+
+    assert _models(report) == [
+        (1, "text-davinci-003"),
+        (2, "zeta-large-latest"),
+        (3, "mistral-large-latest"),
+    ]
+    assert report["references"][0]["retirement"]["status"] == "unknown"
+    assert report["coverage"]["found"] == 3
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        'x = os.getenv("LLM_MODEL", "zeta-7b")\n',
+        'x = os.environ.get("MODEL", "zeta-7b")\n',
+        'model = os.getenv("X", "zeta-7b")\n',
+        'model = os.getenv("X") or "zeta-7b"\n',
+        'x = cfg.get("model", "zeta-7b")\n',
+        'def f(model="zeta-7b"): pass\n',
+        'self.model: str = "zeta-7b" if fast else None\n',
+        'body = {"model": "zeta-7b"}\n',
+    ],
+)
+def test_python_model_positions_are_references(tmp_path, source):
+    assert _models(_found(tmp_path, "app.py", source)) == [(1, "zeta-7b")]
+
+
+def test_getenv_of_another_setting_is_not_a_reference(tmp_path):
+    report = _found(tmp_path, "app.py", 'r = os.getenv("REGION", "us-east-1")\n')
+
+    assert report["references"] == []
+    assert report["unresolved"] == []
+
+
+@pytest.mark.parametrize(
+    ("name", "text", "lines"),
+    [
+        ("c.yaml", "models:\n  - zeta-1\n  - 'zeta-2'\n", [2, 3]),
+        ("c.yml", "matrix:\n  model: [zeta-1, zeta-2]\n", [2, 2]),
+        ("c.json", '{"models": ["zeta-1",\n "zeta-2"]}\n', [1, 2]),
+        ("c.json", '{"a":1,"modelId":"zeta-1","b":{"model":"zeta-2"}}\n', [1, 1]),
+        ("c.toml", 'models = [\n  "zeta-1",  # fast\n  "zeta-2",\n]\n', [2, 3]),
+        ("c.toml", 'x = { model = "zeta-1" }\nagent.model = "zeta-2"\n', [1, 2]),
+        ("c.ts", "const model = 'zeta-1';\nx({ models: [`zeta-2`] });\n", [1, 2]),
+        (
+            "c.js",
+            'm = { model: process.env.M || "zeta-1" };\nmodel = "zeta-2";\n',
+            [1, 2],
+        ),
+    ],
+)
+def test_model_lists_and_keys_in_config_and_js_are_found(tmp_path, name, text, lines):
+    report = _found(tmp_path, name, text)
+
+    assert _models(report) == list(zip(lines, ["zeta-1", "zeta-2"]))
+    assert report["unresolved"] == []
+
+
+@pytest.mark.parametrize(
+    ("name", "text", "key"),
+    [
+        ("app.py", "create(model=chosen)\n", "model"),
+        ("app.py", 'create(model=f"zeta-{size}")\n', "model"),
+        ("app.py", 'create(model_name=os.getenv("M"))\n', "model_name"),
+        ("c.yaml", "model: ${{ vars.MODEL }}\n", "model"),
+        ("c.yaml", "model: *default\n", "model"),
+        ("c.json", '{"model": "{{ name }}"}\n', "model"),
+        ("c.ts", "x({ model: process.env.MODEL })\n", "model"),
+    ],
+)
+def test_runtime_built_model_is_counted_with_its_location(tmp_path, name, text, key):
+    report = _found(tmp_path, name, text)
+
+    assert report["references"] == []
+    assert report["unresolved"] == [
+        {"path": name, "line": 1, "key": key, "kind": "runtime_built"}
+    ]
+    assert report["coverage"]["runtime_built"] == 1
+
+
+def test_a_family_literal_bound_to_any_name_is_not_counted_twice(tmp_path):
+    report = _found(tmp_path, "app.py", 'M = "gpt-5.4-mini"\ncreate(model=M)\n')
+
+    assert _models(report) == [(1, "gpt-5.4-mini")]
+    assert report["unresolved"] == []
+
+
+def test_an_unreported_literal_behind_another_name_counts_as_runtime_built(tmp_path):
+    report = _found(tmp_path, "app.py", 'M = "zeta-1"\ncreate(model=M)\n')
+
+    assert report["references"] == []
+    assert report["coverage"]["runtime_built"] == 1
+
+
+def test_a_name_bound_to_a_model_literal_is_found_once(tmp_path):
+    report = _found(tmp_path, "app.py", 'MODEL = "zeta-1"\ncreate(model=MODEL)\n')
+
+    assert _models(report) == [(1, "zeta-1")]
+    assert report["unresolved"] == []
+
+
+def test_non_model_keys_are_not_references(tmp_path):
+    report = _found(
+        tmp_path,
+        "c.json",
+        '{"model_type": "bert-base", "model_dir": "out-1", "model_version": "v-2",\n'
+        ' "model": "auth.user", "model": "local", "model": "weights-1.bin",\n'
+        ' "model": "https://x.test/m-1", "model": "1.0.0", "modeling": "a-1"}\n',
+    )
+
+    assert report["references"] == []
+    assert [(item["line"], item["kind"]) for item in report["unresolved"]] == [
+        (2, "skipped")
+    ] * 3 + [(3, "skipped")]
+
+
+def test_secret_under_a_model_key_is_never_printed(tmp_path):
+    secret = "sk-" + "a1b2" * 8
+    report = _found(tmp_path, "c.yaml", f"model: {secret}\n")
+
+    assert secret not in json.dumps(report)
+    assert report["unresolved"] == []
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        'import openai\nopenai.Completion.create(engine="text-zeta-001")\n',
+        'from google import generativeai as genai\ngenai.GenerativeModel("text-zeta-001")\n',
+        (
+            "from vertexai.generative_models import GenerativeModel\n"
+            'GenerativeModel("text-zeta-001")\n'
+        ),
+        (
+            "from langchain.chat_models import init_chat_model\n"
+            'init_chat_model("text-zeta-001")\n'
+        ),
+    ],
+)
+def test_sdk_shapes_find_a_positional_or_renamed_model_argument(tmp_path, call):
+    assert _models(_found(tmp_path, "app.py", call)) == [(2, "text-zeta-001")]
+
+
+def test_sdk_shape_needs_the_module_import(tmp_path):
+    report = _found(tmp_path, "app.py", 'x.Completion.create(engine="text-zeta-001")\n')
+
+    assert report["references"] == []
+
+
+def test_bundled_mistral_row_is_reached_by_position(tmp_path):
+    report = _found(tmp_path, "c.yaml", "model: codestral-2508\n")
+
+    assert report["references"][0]["provider"] == "mistral"
+    assert report["references"][0]["retirement"]["status"] != "unknown"
+
+
+def test_bedrock_id_at_a_model_position_stays_unknown(tmp_path):
+    report = _found(tmp_path, "c.yaml", "model: global.amazon.ergo-1.0\n")
+
+    assert report["references"][0]["provider"] is None
+    assert report["decision"] == "none"
+
+
+def test_unparsable_python_falls_back_to_the_line_rule(tmp_path):
+    report = _found(
+        tmp_path, "app.py", 'print "old"\ncreate(model="zeta-1")\nmodel = load()\n'
+    )
+
+    assert _models(report) == [(2, "zeta-1")]
+
+
+@pytest.mark.parametrize("newline", ["\n", "\r\n"])
+def test_python_positions_survive_unicode_form_feed_and_crlf(tmp_path, newline):
+    text = newline.join(['s = "žč"; a(model="zeta-1")', "\f", 'b(model="zeta-2")', ""])
+
+    report = audit_source_text(tmp_path / "app.py", text, today=TODAY)
+
+    assert _models(report) == [(1, "zeta-1"), (4, "zeta-2")]
+
+
+def test_unknown_counts_agree_in_coverage_and_references(tmp_path):
+    report = _found(
+        tmp_path,
+        "c.yaml",
+        "model: zeta-1\nfallback_model: zeta-2\nMODEL: gpt-5.4-mini\nx_model: local\n",
+    )
+
+    assert report["coverage"] == {
+        "found": 3,
+        "unknown": 3,
+        "runtime_built": 0,
+        "skipped": 1,
+    }
+
+
+@pytest.fixture
+def table(monkeypatch):
+    rows = {
+        ("openai", "gpt-gone"): {
+            "status": "deprecated",
+            "retirement_date": "2026-10-01",
+            "replacement": "gpt-new",
+            "as_of": "2026-12-20",
+            "source_url": "https://example.test/d",
+        }
+    }
+    monkeypatch.setattr("llm_preflight.retirements.PUBLIC_RETIREMENTS", rows)
+
+
+def _apply(tmp_path, name, data):
+    (tmp_path / name).write_bytes(data)
+    swaps, _ = retirement_pr.collect_swaps(tmp_path.resolve(), TODAY, set())
+    done, failed = retirement_pr.apply_swaps(tmp_path.resolve(), swaps)
+    return done, failed, (tmp_path / name).read_bytes()
+
+
+@pytest.mark.usefixtures("table")
+def test_fix_pr_edits_unquoted_default_model_only_at_its_span(tmp_path):
+    done, failed, after = _apply(
+        tmp_path,
+        "c.yaml",
+        b"default_model: gpt-gone  # was gpt-gone\r\nnote: gpt-gone-x\r\n",
+    )
+
+    assert [len(done), failed] == [1, []]
+    assert after == b"default_model: gpt-new  # was gpt-gone\r\nnote: gpt-gone-x\r\n"
+
+
+@pytest.mark.usefixtures("table")
+def test_fix_pr_leaves_split_string_and_longer_id_alone(tmp_path):
+    source = b'a(model="gpt-" "gone")\nb = "gpt-gone-mini"\n'
+
+    done, failed, after = _apply(tmp_path, "app.py", source)
+
+    assert done == []
+    assert [item["reason"] for item in failed] == ["token_not_found"]
+    assert after == source

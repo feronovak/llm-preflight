@@ -33,6 +33,7 @@ from .migrate import (
     exit_code,
 )
 from .migrate import _load as _load_config
+from .model_positions import scan_positions
 from .redaction import redact_secrets
 from .retirements import DEFAULT_MAX_AGE_DAYS
 from .source_audit import audit_source
@@ -54,10 +55,7 @@ _NOT_COVERED = "contract_row_not_covered"
 _CONFIG_OVERRIDES = "config_row_has_overrides"
 _BLOCKING = {_OVERRIDES, _NOT_COVERED}
 _REPORTED = _AFFECTED | {"stale", "alias_unmapped"}
-_JS_SUFFIXES = {".js", ".mjs", ".cjs", ".ts", ".tsx"}
-_YAML_SUFFIXES = {".yaml", ".yml"}
 _WORKFLOWS = (".github", "workflows")
-_ID_CHARS = r"A-Za-z0-9._:/-"
 
 
 def _catalog(model: str) -> str:
@@ -178,23 +176,32 @@ def collect_swaps(
     return swaps, skipped
 
 
-def _swap_line(line: str, old: str, new: str, suffix: str) -> tuple[str, int]:
-    """Replace the exact quoted or `model:` token; a longer ID is never touched."""
-    quotes = "['\"`]" if suffix in _JS_SUFFIXES else "['\"]"
-    out, count = re.subn(
-        rf"({quotes}){re.escape(old)}\1",
-        lambda match: match.group(1) + new + match.group(1),
-        line,
-    )
-    if suffix in _YAML_SUFFIXES:
-        code, hash_, comment = out.partition("#")
-        code, more = re.subn(
-            rf"(\bmodel(?:_id)?\s*:\s*){re.escape(old)}(?![{_ID_CHARS}])",
-            lambda match: match.group(1) + new,
-            code,
-        )
-        out, count = code + hash_ + comment, count + more
-    return out, count
+def _swap_text(
+    text: str, suffix: str, swaps: list[dict[str, Any]]
+) -> tuple[str, list[bool]]:
+    """Replace each swap at the spans the audit read it from, and nowhere else.
+
+    Only text that is exactly the old ID is replaced: a longer ID, or one
+    written as several strings, is left alone.
+    """
+    spans: dict[tuple[int, str], list[tuple[int, int]]] = {}
+    for position in scan_positions(text, suffix):
+        if (
+            position.kind == "reference"
+            and text[position.start : position.end] == position.value
+        ):
+            spans.setdefault((position.line, position.value), []).append(
+                (position.start, position.end)
+            )
+    edits: dict[tuple[int, int], str] = {}
+    applied = []
+    for swap in swaps:
+        found = spans.get((swap["line"], swap["model"]), [])
+        edits.update(dict.fromkeys(found, swap["replacement"]))
+        applied.append(bool(found))
+    for (start, end), new in sorted(edits.items(), reverse=True):
+        text = text[:start] + new + text[end:]
+    return text, applied
 
 
 def apply_swaps(
@@ -209,25 +216,17 @@ def apply_swaps(
     for name, items in by_file.items():
         path = root / name
         try:
-            lines = path.read_bytes().decode("utf-8").splitlines(keepends=True)
+            text = path.read_bytes().decode("utf-8")
         except (OSError, UnicodeDecodeError):
             failed.extend({**s, "reason": "unreadable_path"} for s in items)
             continue
-        for swap in items:
-            index = swap["line"] - 1
-            changed, count = (
-                _swap_line(
-                    lines[index], swap["model"], swap["replacement"], path.suffix
-                )
-                if index < len(lines)
-                else ("", 0)
-            )
-            if count:
-                lines[index] = changed
+        changed, applied = _swap_text(text, path.suffix, items)
+        for swap, ok in zip(items, applied):
+            if ok:
                 done.append(swap)
             else:
                 failed.append({**swap, "reason": "token_not_found"})
-        path.write_bytes("".join(lines).encode("utf-8"))
+        path.write_bytes(changed.encode("utf-8"))
     return done, failed
 
 

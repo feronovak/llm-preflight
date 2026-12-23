@@ -309,6 +309,12 @@ untracked nested repository), `filesystem` (every file under the path) or
 `filesystem` mode, where it says why Git did not select the files: Git is not
 installed, Git could not list files (with Git's first error line, such as
 "not a git repository"), or the path is ignored by its enclosing repository.
+`coverage` holds the counts `found` (the length of `references`), `unknown`
+(references with no snapshot row), `runtime_built` and `skipped`;
+`unresolved[]` lists the runtime-built and skipped ones as `path`, `line`,
+`key` and `kind` (`runtime_built` or `skipped`), without their values. Neither
+changes `decision`. See
+[what the scan reads](../guides/retirements.md#what-the-scan-reads).
 Each `references[]` entry has `path`, `line`,
 `provider`, `model`, pricing `status` and `confidence`, and a `retirement`
 verdict. `findings` lists the references with unknown pricing or a retired,

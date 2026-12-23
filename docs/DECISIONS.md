@@ -193,10 +193,9 @@ defect the build introduces still fails its gate.
 ## 2.32.6 hides unknown model names in a patch version
 
 **Decision:** Release 2.32.6 is a patch version although it removes output: the
-source scan no longer prints a model name the bundled tables do not hold, the
-JSON and MCP `model` field can be `null`, and `unresolved[]` entries have no
-`key`. The maintainer decided on 2026-12-23 to hide unknown names and to keep
-this release.
+source scan no longer prints a model name the bundled tables do not hold, and
+the JSON and MCP `model` field can be `null`. The maintainer decided on
+2026-12-23 to hide unknown names and to keep this release.
 
 **Why:** A scanned file can hold a secret at a model key, and no list of key
 names covers every layout. Printing only bundled names closes that.

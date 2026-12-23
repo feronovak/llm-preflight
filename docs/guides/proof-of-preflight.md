@@ -105,7 +105,7 @@ wrote the record: `--prompt NAME`, `--tests LIST` (or its alias
 the gate requires a default run. It fingerprints the configuration as a run
 under those flags would, including how many times that run sends each prompt.
 The comparison is a hash of the raw selection, stored before the result is
-redacted. Credential-keyed values are masked and every other word is kept, so
+redacted. Strings under credential names are masked and every other word is kept, so
 prompt names that differ only by a word such as `sk-alpha` and `sk-beta` do
 not match. A record without that hash is blocked. `attest` copies the hash,
 the decision state, the blocking warnings and the cost confidence into the
@@ -209,10 +209,14 @@ on Foundry `deployment` and
 including one that holds a credential under a name that is not a credential
 key, does not change the route hash. Fingerprints hash text as written, so
 prompts that differ only in a word that looks like a key, such as `sk-SK`,
-never collide. A digest leaks nothing, so only values under credential names
-are left out of it: `api_key`, `apikey`, `Authorization`, names ending in
-`api-key` or `api_key`, and names with a `token`, `secret` or `password`
-word, such as `x-auth-token`.
+never collide. A digest leaks nothing, so only a string (or `null`) under a
+credential name is left out of it: `api_key`, `apikey`, `Authorization`, names
+ending in `api-key` or `api_key`, and names with a `token`, `secret` or
+`password` word, such as `x-auth-token`. An object, list, number or boolean
+under such a name counts, so a change to a schema property named `token_type`
+or to a `token_budget` blocks the gate. A string directly under such a name
+does not count, even where it is not a credential: changing
+`"enum": [{"token_type": "bearer"}]` to `"mac"` leaves every hash as it was.
 
 It leaves out settings that change neither what is sent nor how answers are
 judged: warmups, which never count toward the decision, `concurrency`,

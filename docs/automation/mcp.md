@@ -144,8 +144,8 @@ The second text block is the same JSON object as `structuredContent`, capped: `r
 when more than 25, sorted by status (`retired`, `retiring`, `stale`, `alias_unmapped`, `unknown`,
 `active`) and by file and line within a status. `decision`, `next_commands`,
 `files_scanned` and `retirement_snapshot` always cover the full audit. Three keys
-say what was cut: `limit` (25, or `null` with `all`), `omitted` (`references`
-and `findings` left out) and `counts` (`references`, `findings` and
+say what was cut: `limit` (25, or `null` with `all`), `omitted` (`references`,
+`findings` and `unresolved` left out; `unresolved` is cut to 25 too) and `counts` (`references`, `findings` and
 `by_status` over the full audit; `by_status` counts references, not models).
 Pass `"all": true` to get every reference and finding, in the order of the CLI
 `--json`; then the second text block and `structuredContent` both hold the
@@ -154,8 +154,8 @@ the `decision`: `fail` means a referenced model is retired, `inconclusive`
 means one is retiring, its snapshot row is stale, it is an alias without a safe mapping to one snapshot row (`alias_unmapped`, with `alias_candidates`), or no file was read, `pass`
 means every referenced model the snapshot lists is active, and `none` means
 no reference is in the retirement snapshot, which is not a pass. It covers
-only literal model IDs; a model chosen at run time needs review. Bedrock model
-IDs are not read.
+only literal model IDs; a model chosen at run time needs review and is counted
+in `coverage.runtime_built`. A Bedrock model ID gets no verdict.
 `ok` stays `true` whatever the decision. See
 [source audit JSON](../reference/results.md#source-audit-json) for each field.
 
@@ -349,7 +349,7 @@ The server exposes nine tools.
 
 | Tool | What it does | Provider access |
 |---|---|---|
-| `audit_source` | Audits literal model IDs under an optional workspace-relative `path` (default: the workspace) and returns the CLI `--audit-source --json` object with secret-like strings redacted, the decision as the first text line, and `references` and `findings` each cut to the 25 most severe when longer than 25; `all: true` returns every one. See [Start in a repository with no benchmark config](#start-in-a-repository-with-no-benchmark-config). Needs no benchmark config. | Never contacts a provider or loads credentials. |
+| `audit_source` | Audits literal model IDs under an optional workspace-relative `path` (default: the workspace) and returns the CLI `--audit-source --json` object with secret-like strings redacted, the decision as the first text line, `references` and `findings` each cut to the 25 most severe and `unresolved` to 25 when longer than 25; `all: true` returns every one. See [Start in a repository with no benchmark config](#start-in-a-repository-with-no-benchmark-config). Needs no benchmark config. | Never contacts a provider or loads credentials. |
 | `validate_config` | Validates one benchmark configuration's structure and runs the same native request checks as the CLI `--doctor`. It returns `ok: false` and a `checks` entry (`ok`, `model`, `message`) for each model whose planned request a native check refuses, such as `claude-opus-4-5-20251101` with `inference_geo`. A profile selection or request plan error (such as an unknown `profiles` name) is also reported in `checks`, as `--doctor` reports it; `checks` is empty when `ok` is true. A refused config is a normal result, not a tool error. A `warmups`, `repetitions` or `suite_repetitions` that is negative, `null` or not a number is a tool error that names the field. Like `--doctor`, it does not evaluate `validation_fixtures`; prove them with the CLI `--contract-check`. `run_preflight` refuses a config whose fixtures fail. | Never contacts a provider or loads credentials. |
 | `dry_run_plan` | Returns the same plan as the CLI `--dry-run --json` (models, tests, redacted request, cost plan, `models[].base_url` masked to scheme and host[:port] with any path, query or userinfo shown as `/[REDACTED]` and an exact public provider route kept (a base URL that is not http(s) with a plain host prints as `[REDACTED]`), per-model `smoke_eligibility`, `retirements`, configuration warnings, `pricing_warnings` including `owner_price_ignored` for an owner price the snapshot replaced) plus `ok`, `pricing_ledger`, and `pricing_fingerprint`. | Never contacts a provider or loads credentials. |
 | `run_preflight` | Runs the configured benchmark. The result masks each `base_url` as `--dry-run --json` does. | A live-provider run requires explicit paid-run confirmation. |

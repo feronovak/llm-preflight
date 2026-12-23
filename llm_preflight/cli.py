@@ -498,7 +498,11 @@ def _counted(count: int, noun: str, plural: str | None = None) -> str:
 
 
 def _audit_ci_reason(
-    code: int, unknown_ids: int, unmapped_ids: int, retiring_refs: int
+    code: int,
+    unknown_ids: int,
+    unmapped_ids: int,
+    retiring_refs: int,
+    runtime_built: int,
 ) -> str:
     notes = []
     base = _AUDIT_CI_EXIT[code]
@@ -509,11 +513,16 @@ def _audit_ci_reason(
             f"{_counted(unmapped_ids, 'alias', 'aliases')} could not be mapped "
             "to a snapshot row"
         )
-    if code == 0 and unknown_ids:
+    if unknown_ids:
         notes.append(
             f"{_counted(unknown_ids, 'model ID')} "
             f"{'has' if unknown_ids == 1 else 'have'} no snapshot row and "
             f"{'is' if unknown_ids == 1 else 'are'} not verified"
+        )
+    if runtime_built:
+        notes.append(
+            f"{_counted(runtime_built, 'runtime-built reference')} "
+            f"{'is' if runtime_built == 1 else 'are'} not verified"
         )
     return "; ".join([part for part in [base, *notes] if part]) + "."
 
@@ -525,11 +534,14 @@ def _audit_exit_line(
     unknown_ids: int = 0,
     unmapped_ids: int = 0,
     retiring_refs: int = 0,
+    runtime_built: int = 0,
 ) -> str:
     code = _RETIREMENT_EXIT.get(decision, 0)
     if ci:
         reason = (
-            _audit_ci_reason(code, unknown_ids, unmapped_ids, retiring_refs)
+            _audit_ci_reason(
+                code, unknown_ids, unmapped_ids, retiring_refs, runtime_built
+            )
             if audited
             else _AUDIT_CI_NOTHING_READ
         )
@@ -565,6 +577,47 @@ def _audit_group_lines(
         )
     if with_next:
         lines.append(f"    Next: {verdict.get('next_command', verdict['next_step'])}")
+    return lines
+
+
+def _audit_coverage_line(coverage: dict[str, int]) -> str:
+    return (
+        f"Coverage: {_counted(coverage['found'], 'model reference')} found, "
+        f"{coverage['unknown']} unknown, {coverage['runtime_built']} runtime-built, "
+        f"{coverage['skipped']} skipped."
+    )
+
+
+def _audit_unknown_lines(references: list[dict[str, Any]], show_all: bool) -> list[str]:
+    """The references the Decision line counts as unknown."""
+    unknown = [i for i in references if i["retirement"]["status"] == "unknown"]
+    if not unknown:
+        return []
+    groups = _audit_groups(unknown)
+    unpriced = sum(group[0]["status"] == "pricing_unknown" for group in groups)
+    head = (
+        f"Unknown (no data): {_counted(len(unknown), 'reference')} to "
+        f"{_counted(len(groups), 'model ID')}"
+    )
+    if unpriced:
+        head += f", {unpriced} also without a bundled price"
+    if not show_all:
+        return [f"{head} — use --all to list them."]
+    lines = [f"{head}:"]
+    for group in groups:
+        lines.extend(_audit_group_lines(group, show_all, with_next=False))
+    return lines
+
+
+def _audit_unresolved_lines(unresolved: list[dict[str, Any]]) -> list[str]:
+    lines = []
+    for heading, kind in (("Runtime-built:", "runtime_built"), ("Skipped:", "skipped")):
+        places = [item for item in unresolved if item["kind"] == kind]
+        if places:
+            lines.append(heading)
+            lines.extend(
+                f"    {item['path']}:{item['line']} ({item['key']})" for item in places
+            )
     return lines
 
 
@@ -623,9 +676,16 @@ def _format_audit_source(
             f"{f', {unmapped} alias unmapped' if unmapped else ''}."
         ),
         _audit_exit_line(
-            audit["decision"], ci, True, unknown_ids, unmapped_ids, retiring
+            audit["decision"],
+            ci,
+            True,
+            unknown_ids,
+            unmapped_ids,
+            retiring,
+            audit["coverage"]["runtime_built"],
         ),
         *files_lines,
+        _audit_coverage_line(audit["coverage"]),
     ]
     retired_groups = _audit_groups(
         [item for item in references if item["retirement"]["status"] == "retired"]
@@ -669,11 +729,12 @@ def _format_audit_source(
             f"({hidden_retired} retired, {hidden_retiring} retiring or stale) "
             "— use --all"
         )
+    lines.extend(_audit_unknown_lines(references, show_all))
     unpriced = [
         item
         for item in audit["findings"]
         if item["retirement"]["status"]
-        not in {"retired", "retiring", "stale", "alias_unmapped"}
+        not in {"retired", "retiring", "stale", "alias_unmapped", "unknown"}
     ]
     unpriced_groups = _audit_groups(unpriced)
     if unpriced and show_all:
@@ -686,6 +747,8 @@ def _format_audit_source(
             f"{_counted(len(unpriced), 'reference')} to "
             f"{_counted(len(unpriced_groups), 'model ID')} — use --all to list them."
         )
+    if show_all:
+        lines.extend(_audit_unresolved_lines(audit["unresolved"]))
     _append_expiry_notice(
         lines, selected_snapshot([item["retirement"] for item in references])
     )

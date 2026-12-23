@@ -422,14 +422,18 @@ def _bounded_audit(audit: dict[str, Any], *, everything: bool) -> dict[str, Any]
     }
     shown_references = _most_severe(references, everything)
     shown_findings = _most_severe(findings, everything)
+    unresolved = audit["unresolved"]
+    shown_unresolved = unresolved if everything else unresolved[:_AUDIT_RESULT_LIMIT]
     return {
         **audit,
+        "unresolved": shown_unresolved,
         "references": shown_references,
         "findings": shown_findings,
         "limit": None if everything else _AUDIT_RESULT_LIMIT,
         "omitted": {
             "references": len(references) - len(shown_references),
             "findings": len(findings) - len(shown_findings),
+            "unresolved": len(unresolved) - len(shown_unresolved),
         },
         "counts": counts,
     }
@@ -550,6 +554,31 @@ def _tools() -> list[dict[str, Any]]:
             },
             "files_unreadable": {"type": "integer", "minimum": 0},
             "references": {"type": "array", "items": reference_schema},
+            "coverage": {
+                "type": "object",
+                "description": "What the scan found over the full audit.",
+                "properties": {
+                    key: {"type": "integer", "minimum": 0}
+                    for key in ("found", "unknown", "runtime_built", "skipped")
+                },
+                "required": ["found", "unknown", "runtime_built", "skipped"],
+                "additionalProperties": False,
+            },
+            "unresolved": {
+                "type": "array",
+                "description": "Models built at run time and values skipped at a model key.",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "path": {"type": "string"},
+                        "line": {"type": "integer", "minimum": 1},
+                        "key": {"type": "string"},
+                        "kind": {"enum": ["runtime_built", "skipped"]},
+                    },
+                    "required": ["path", "line", "key", "kind"],
+                    "additionalProperties": False,
+                },
+            },
             "findings": {"type": "array", "items": reference_schema},
             "ok": {"const": True},
             "decision": {"enum": ["fail", "inconclusive", "pass", "none"]},
@@ -577,8 +606,9 @@ def _tools() -> list[dict[str, Any]]:
                 "properties": {
                     "references": {"type": "integer", "minimum": 0},
                     "findings": {"type": "integer", "minimum": 0},
+                    "unresolved": {"type": "integer", "minimum": 0},
                 },
-                "required": ["references", "findings"],
+                "required": ["references", "findings", "unresolved"],
                 "additionalProperties": False,
             },
             "counts": {
@@ -604,6 +634,8 @@ def _tools() -> list[dict[str, Any]]:
             "file_selection_reason",
             "files_unreadable",
             "references",
+            "coverage",
+            "unresolved",
             "findings",
             "ok",
             "decision",
@@ -1050,7 +1082,8 @@ def _tools() -> list[dict[str, Any]]:
                 "Audit literal model IDs in workspace source files for retirement "
                 "and pricing verdicts. Needs no benchmark config; makes no "
                 "provider request. Cuts more than 25 references or findings to "
-                "the 25 most severe, most severe first; pass all for every one."
+                "the 25 most severe, most severe first; unresolved is cut to 25; pass "
+                "all for every one."
             ),
             "inputSchema": {
                 "type": "object",

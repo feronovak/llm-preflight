@@ -1,4 +1,5 @@
 import contextlib
+import io
 import json
 import os
 import re
@@ -6,12 +7,12 @@ import shlex
 import shutil
 import subprocess
 import sys
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
 
-from llm_preflight import cli
+from llm_preflight import cli, retirements
 from llm_preflight.cli import (
     catalog_output,
     format_progress_event,
@@ -8381,3 +8382,293 @@ def test_write_env_example_refuses_links_and_keeps_an_existing_file(tmp_path):
     assert not dangling_target.exists()
     assert regular.read_text() == "EXISTING=1\n"
     assert dangling.is_symlink()
+
+
+def _cli(monkeypatch, *argv):
+    """Run the CLI and return its exit code."""
+    monkeypatch.setattr(sys, "argv", ["llm-preflight", *argv])
+    try:
+        cli.main()
+    except SystemExit as exc:
+        return exc.code
+    return 0
+
+
+def _provider_init(monkeypatch, config, model="gpt-test"):
+    return _cli(
+        monkeypatch,
+        "init",
+        str(config),
+        "--template",
+        "provider",
+        "--provider",
+        "openai",
+        "--model",
+        model,
+        "--api-key-env",
+        "OPENAI_API_KEY",
+    )
+
+
+def test_provider_starter_passes_its_printed_contract_check(
+    monkeypatch, tmp_path, capsys
+):
+    config = tmp_path / "live.json"
+    assert _provider_init(monkeypatch, config) == 0
+    out = capsys.readouterr().out
+    steps = [line for line in out.splitlines() if line.startswith(("Next:", "Then:"))]
+    assert [shlex.split(step)[-1] for step in steps] == [
+        "--contract-check",
+        "--doctor",
+        "--dry-run",
+    ]
+
+    assert _cli(monkeypatch, str(config), "--contract-check", "--no-env-file") == 0
+    assert "Contract check: ok" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("row", "replacement_row", "warning"),
+    [
+        (
+            {"status": "retired", "replacement": "new-model"},
+            {"status": "active"},
+            "Warning: openai:old-model is retired 2026-10-23, replacement new-model\n",
+        ),
+        (
+            {"status": "deprecated", "replacement": "new-model"},
+            {"status": "active"},
+            "Warning: openai:old-model is retiring 2027-01-14, replacement new-model\n",
+        ),
+        (
+            {"status": "retired"},
+            None,
+            (
+                "Warning: openai:old-model is retired 2026-10-23, "
+                "no single replacement recorded\n"
+            ),
+        ),
+        (
+            {"status": "retired", "replacement": "new-model"},
+            {"status": "retired"},
+            (
+                "Warning: openai:old-model is retired 2026-10-23, replacement new-model; "
+                "new-model is itself retired\n"
+            ),
+        ),
+        ({"status": "active"}, None, ""),
+        (None, None, ""),
+    ],
+    ids=[
+        "retired",
+        "retiring",
+        "none-named",
+        "replacement-retired",
+        "active",
+        "unknown",
+    ],
+)
+def test_init_warns_for_a_retired_model_and_names_the_replacement(
+    monkeypatch, tmp_path, capsys, row, replacement_row, warning
+):
+    def complete(model_row):
+        dates = {"retired": "2026-10-23", "deprecated": "2027-01-14"}
+        dated = {"as_of": "2026-11-19", "source_url": "https://example.test/d"}
+        if model_row["status"] in dates:
+            dated["retirement_date"] = dates[model_row["status"]]
+        return {**dated, **model_row}
+
+    table = {}
+    if row:
+        table["openai", "old-model"] = complete(row)
+    if replacement_row:
+        table["openai", "new-model"] = complete(replacement_row)
+    monkeypatch.setattr(retirements, "PUBLIC_RETIREMENTS", table)
+    monkeypatch.setattr(cli, "today_utc", lambda: date(2026, 11, 20))
+    config = tmp_path / "live.json"
+
+    assert _provider_init(monkeypatch, config, "old-model") == 0
+
+    assert capsys.readouterr().err == warning
+    assert json.loads(config.read_text())["models"][0]["model"] == "old-model"
+
+
+def _without_a_terminal(monkeypatch, text=""):
+    monkeypatch.setattr(sys, "stdin", io.StringIO(text))
+
+
+def test_catalog_init_without_a_terminal_exits_2_and_names_providers(
+    monkeypatch, tmp_path, capsys
+):
+    _without_a_terminal(monkeypatch)
+    workspace = tmp_path / "bench"
+
+    assert _cli(monkeypatch, "catalog", "init", str(workspace)) == 2
+
+    err = capsys.readouterr().err
+    assert "stdin is not a terminal" in err
+    assert "--providers LIST (or all)" in err
+    assert "Benchmark" not in err
+    assert not workspace.exists()
+
+
+def test_catalog_init_with_closed_stdin_exits_2(monkeypatch, tmp_path, capsys):
+    monkeypatch.setattr(sys, "stdin", None)
+
+    assert _cli(monkeypatch, "catalog", "init", str(tmp_path / "bench")) == 2
+    assert "--providers" in capsys.readouterr().err
+
+
+def test_catalog_init_on_an_existing_workspace_without_a_terminal_names_replace(
+    monkeypatch, tmp_path, capsys
+):
+    workspace = tmp_path / "bench"
+    args = ("catalog", "init", str(workspace))
+    assert _cli(monkeypatch, *args, "--providers", "openai") == 0
+    watch = (workspace / "watch.json").read_bytes()
+    _without_a_terminal(monkeypatch)
+
+    assert _cli(monkeypatch, *args) == 2
+
+    assert "--replace" in capsys.readouterr().err
+    assert (workspace / "watch.json").read_bytes() == watch
+
+
+@pytest.mark.parametrize(
+    ("error", "terminal"), [(KeyboardInterrupt, False), (EOFError, True)]
+)
+def test_catalog_init_cancelled_by_a_person_still_exits_130(
+    monkeypatch, tmp_path, capsys, error, terminal
+):
+    def cancel(_prompt=""):
+        raise error
+
+    stdin = io.StringIO()
+    stdin.isatty = lambda: terminal
+    monkeypatch.setattr(sys, "stdin", stdin)
+    monkeypatch.setattr("builtins.input", cancel)
+
+    assert _cli(monkeypatch, "catalog", "init", str(tmp_path / "bench")) == 130
+    assert capsys.readouterr().err == "Catalog setup cancelled; no files changed.\n"
+
+
+def test_catalog_init_takes_a_piped_answer(monkeypatch, tmp_path):
+    _without_a_terminal(monkeypatch, "openai\n")
+    workspace = tmp_path / "bench"
+
+    assert _cli(monkeypatch, "catalog", "init", str(workspace)) == 0
+    assert (workspace / "watch.json").exists()
+
+
+def test_init_interactive_end_of_input_names_the_options(monkeypatch, tmp_path, capsys):
+    _without_a_terminal(monkeypatch)
+
+    code = _cli(monkeypatch, "init", "--template", "provider", "--interactive")
+
+    assert code == 2
+    err = capsys.readouterr().err
+    assert all(name in err for name in ("--provider", "--model", "--api-key-env"))
+
+
+def test_models_remove_end_of_input_says_to_use_a_terminal(
+    monkeypatch, tmp_path, capsys
+):
+    approved = tmp_path / "approved.json"
+    approved.write_text('{"models": [{"provider": "openai", "model": "gpt-test"}]}')
+    before = approved.read_bytes()
+    _without_a_terminal(monkeypatch)
+
+    code = _cli(
+        monkeypatch, "models", "remove", "openai:gpt-test", "--approved", str(approved)
+    )
+
+    assert code == 2
+    assert "run it in a terminal" in capsys.readouterr().err
+    assert approved.read_bytes() == before
+
+
+def test_contract_check_text_prints_why_a_fixture_failed(monkeypatch, tmp_path, capsys):
+    config = tmp_path / "routing.json"
+    config.write_text(
+        json.dumps(
+            {
+                "prompt": "Label it.",
+                "models": [{"provider": "mock", "model": "local"}],
+                "validation": {"allowed_values": ["billing", "technical"]},
+                "validation_fixtures": [
+                    {"name": "model-reply", "response": "sales", "expect": "pass"},
+                    {"name": "control", "response": "billing", "expect": "fail"},
+                ],
+            }
+        )
+    )
+
+    assert _cli(monkeypatch, str(config), "--contract-check", "--no-env-file") == 1
+
+    out = capsys.readouterr().out
+    assert (
+        "- fail: fixture model-reply expected pass, got fail: allowed_values: "
+        'response was not an allowed value; response "sales"\n'
+    ) in out
+    assert (
+        "- fail: fixture control expected fail, got pass: "
+        "the validator accepted the response\n"
+    ) in out
+
+
+def test_candidate_selection_with_closed_stdin_exits_2(
+    monkeypatch, tmp_path, capsys, august_catalog_review
+):
+    watch = tmp_path / "watch.json"
+    watch.write_text(
+        '{"prompt":"hello","max_requests":2,"max_estimated_cost_usd":0.01,'
+        '"models":[{"model":"old"}]}'
+    )
+    approved = tmp_path / "approved.json"
+    approved.write_text('{"models":[{"provider":"openai","model":"old"}]}')
+    snapshot = tmp_path / "snapshot.json"
+    output = tmp_path / "candidates.json"
+    snapshot.write_text(
+        json.dumps({"models": [{"provider": "openai", "model": "old"}]})
+    )
+    monkeypatch.setattr(
+        cli,
+        "resolve_models",
+        lambda value, **_: [
+            {"provider": "openai", "model": "old"},
+            {
+                "provider": "openai",
+                "model": "new",
+                "catalog_type": "text-ready",
+                "capabilities": {"adapter": "openai_responses"},
+                "input_cost_per_million": 1,
+                "output_cost_per_million": 2,
+                "pricing_metadata": {"as_of": "2026-08-31"},
+            },
+        ],
+    )
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "llm-preflight",
+            "watch-new",
+            str(watch),
+            "--snapshot",
+            str(snapshot),
+            "--against",
+            str(approved),
+            "--write-config",
+            str(output),
+            "--select-candidates",
+        ],
+    )
+
+    monkeypatch.setattr(sys, "stdin", None)
+
+    with pytest.raises(SystemExit) as exc:
+        cli.main()
+
+    assert exc.value.code == 2
+    assert "run it in a terminal" in capsys.readouterr().err
+    assert not output.exists()

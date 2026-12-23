@@ -296,6 +296,10 @@ needs. The command does not load credentials or contact a provider.
 llm-preflight benchmark.json --contract-check
 ```
 
+When a fixture expected to pass fails, the output names the rule that rejected
+it, the validator's error and the start of the response, for example
+`allowed_values: response was not an allowed value; response "sales"`.
+
 If the integration declares callable tools, add canonical `tools` entries with
 `name`, `description`, and object-shaped `parameters`. `--contract-check`
 rejects names and JSON Schema features that are not portable in this local

@@ -224,6 +224,12 @@ runs:
         if [ -f "$CONFIG" ]; then
           args+=(--config "$CONFIG")
         fi
+        # An earlier step of the job may have changed a tracked file. An older
+        # package-version has no such flag.
+        help="$(llm-preflight retirement-pr --help 2>&1 || true)"
+        case "$help" in
+          *--allow-dirty*) args+=(--allow-dirty) ;;
+        esac
         llm-preflight retirement-pr "${args[@]}" > "$work/result.json"
         if [ "$(field decision)" = "none" ]; then
           echo "No retiring model ID to replace; no pull request opened." >> "$GITHUB_STEP_SUMMARY"

@@ -1071,3 +1071,80 @@ def test_fingerprints_without_credential_like_keys_are_unchanged():
         key: observed[key] for key in _CREDENTIAL_FREE_HASHES
     } == _CREDENTIAL_FREE_HASHES
     assert observed["prompts"][0]["request_sha256"] == _CREDENTIAL_FREE_REQUEST
+
+
+def _failed(validation, response):
+    """The result of one fixture expected to pass that the validator rejects."""
+    report = check_contract(
+        {
+            "validation": validation,
+            "validation_fixtures": [
+                {"name": "reply", "response": response, "expect": "pass"},
+                {"name": "control", "response": "", "expect": "fail"},
+            ],
+        }
+    )
+    return report["fixtures"][0]
+
+
+def test_failed_fixture_reports_the_rule_and_the_response():
+    result = _failed({"allowed_values": ["billing"]}, "sales")
+
+    assert result["reason"] == (
+        'allowed_values: response was not an allowed value; response "sales"'
+    )
+    assert result["error"] == "fixture expectation did not match validator result"
+
+
+@pytest.mark.parametrize(
+    ("validation", "response", "reason"),
+    [
+        (
+            {"max_chars": 20, "contains": "ok"},
+            "nope",
+            "contains: response did not contain 'ok'; response \"nope\"",
+        ),
+        (
+            {"allowed_values": ["a"], "consumer": "raw_json"},
+            "b",
+            'allowed_values: response was not an allowed value; response "b"',
+        ),
+        ({"exact": "a"}, "", 'exact: empty response; response ""'),
+        ({"exact": "a"}, "žltá", 'exact: exact match failed; response "žltá"'),
+        (
+            {"exact": "a"},
+            "b\n\x1b[31m\u202e",
+            'exact: exact match failed; response "b\\n\\u001b[31m\\u202e"',
+        ),
+        (
+            {"exact": "a"},
+            "b" * 81,
+            f'exact: exact match failed; response "{"b" * 80}"…',
+        ),
+    ],
+    ids=["combined", "consumer-config", "empty", "unicode", "control", "long"],
+)
+def test_failed_fixture_reason_covers_boundaries(validation, response, reason):
+    assert _failed(validation, response)["reason"] == reason
+
+
+def test_failed_fixture_reason_names_the_consumer_parser():
+    validation = {
+        "json_object": True,
+        "allow_fenced_json": True,
+        "consumer": "raw_json",
+    }
+
+    result = _failed(validation, "```json\n{}\n```")
+
+    assert result["actual"] == "fail"
+    assert result["reason"].startswith("consumer raw_json: invalid JSON; response ")
+
+
+@pytest.mark.parametrize("padding", [0, 70])
+def test_failed_fixture_reason_redacts_key_shaped_text(padding):
+    key = "sk-synthetic-secret-0123456789"
+
+    reason = _failed({"exact": "a"}, "x" * padding + " " + key)["reason"]
+
+    assert "sk-synth" not in reason

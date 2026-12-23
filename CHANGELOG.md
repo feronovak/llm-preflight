@@ -8,6 +8,16 @@ All notable changes to this project are documented here.
 
 - The 51 retired rows last read on 2026-12-02 and 2026-12-09 (40 Mistral, 8 MiniMax, `gemini-2.5-pro`, `gemini-2.5-flash` and the Bedrock Claude Sonnet 4 row) were read again on 2026-12-23; no status, date or replacement changed. `migrate` and `retirement-pr` keep reporting their outcomes through 2027-01-22 instead of `snapshot_stale` from January 2027. Breaking: every plan hash changes, including plans that name none of these models, so approval receipts verify as `mismatch`, `canary run` refuses its standing approval, and pending `retirement-pr` approval comments no longer match. Record each receipt again with `--dry-run --approval-receipt --replace-approval-receipt`, and use the new `plan=<8 hex>` from the next `retirement-pr` run. For each paid canary, run `canary approve --replace`, move the old ledger file away (it is bound to the old approval), then run `canary run` once with `--start-ledger`. The oldest retirement review date is now 2026-12-15, so `retirement_snapshot.valid_until` in the `--audit-source` JSON and the MCP audit moves from 2027-01-01 to 2027-01-14. `gate` and `verify` verdicts do not change. See [model retirements](docs/guides/retirements.md).
 
+### Fixed
+
+- The `init --template provider` starter now has one passing and one failing response fixture, and `--contract-check` is the first step it prints. Before, that check exited 2 on a new starter.
+- `init` warns when the chosen model is retired or retiring and names the replacement.
+- A failing `--contract-check` says why: the rule, the validator's error and the start of the response (`reason` in `--json`). See [output contracts](docs/guides/output-contracts.md).
+- A prompt that gets no input without a terminal now says what to pass instead, for example `catalog init --providers`, and closed stdin no longer prints a traceback. Breaking: input that ends while stdin is not a terminal exits 2 where it exited 130. Piped answers still work, and Ctrl-C still exits 130. See the [CLI reference](docs/reference/cli.md).
+- `retirement-pr` no longer edits over uncommitted work. Breaking: with uncommitted changes to tracked files under `--source`, a file it would edit that the repository does not track (untracked, ignored or inside a nested repository), a file it would edit that is marked `skip-worktree` or `assume-unchanged` (changed or not), or a repository Git cannot compare with `HEAD`, it now exits 2 and writes nothing where it edited the files and exited 0. Commit first, or pass the new `--allow-dirty` flag for the old behaviour. See the [retirement fix guide](docs/guides/retirement-fix-pr.md).
+- `--change-plan` without a config now says that it needs one.
+- The README commands run from a `pip install`, without a source checkout.
+
 ## 2.32.5 - 2026-12-23
 
 ### Fixed

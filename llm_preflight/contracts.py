@@ -26,6 +26,7 @@ _BEHAVIOUR_HEADERS = frozenset({"anthropic-beta", "anthropic-version"})
 
 _TOOL_NAME = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-"
 _SCHEMA_TYPES = {"object", "array", "string", "number", "integer", "boolean"}
+_REASON_RESPONSE_CHARS = 80
 
 
 def validation_evaluator(validation: dict[str, Any]) -> dict[str, Any]:
@@ -413,7 +414,43 @@ def _check_fixture(
     result = {"name": fixture["name"], "expected": fixture["expect"], "actual": actual}
     if actual != fixture["expect"]:
         result["error"] = "fixture expectation did not match validator result"
+        if actual == "fail":
+            result["reason"] = _failure_reason(
+                fixture["response"], evaluator, evaluation, consumer_evaluation
+            )
     return result
+
+
+def _failure_reason(
+    response: str,
+    evaluator: dict[str, Any],
+    evaluation: dict[str, Any],
+    consumer_evaluation: dict[str, Any] | None,
+) -> str:
+    """The rule that rejected a fixture, its error and the start of the response."""
+    # attestation imports this module, so its helper is imported on use.
+    from .attestation import printable
+
+    if evaluation["valid"] and consumer_evaluation is not None:
+        rule = f"consumer {evaluator['consumer_parser']}"
+        error = consumer_evaluation["error"]
+    else:
+        rule = _rejecting_rule(response, evaluator)
+        error = evaluation["error"]
+    # Redact before cutting: half a key no longer looks like one.
+    text = redact_secrets(response)
+    quoted = json.dumps(text[:_REASON_RESPONSE_CHARS], ensure_ascii=False)
+    cut = "…" if len(text) > _REASON_RESPONSE_CHARS else ""
+    return printable(redact_secrets(f"{rule}: {error}; response {quoted}{cut}"))
+
+
+def _rejecting_rule(response: str, evaluator: dict[str, Any]) -> str:
+    """The evaluator type that rejects the response; of several, the first."""
+    if evaluator["type"] == "all":
+        for child in evaluator["evaluators"]:
+            if not evaluate_response(response, child)["valid"]:
+                return _rejecting_rule(response, child)
+    return str(evaluator["type"])
 
 
 def provenance(

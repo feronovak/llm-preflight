@@ -4,10 +4,11 @@ import json
 import subprocess
 import sys
 from datetime import date
+from pathlib import Path
 
 import pytest
 
-from llm_preflight import cli, mcp, retirement_pr
+from llm_preflight import cli, mcp, model_positions, retirement_pr, source_audit
 from llm_preflight.pricing import PUBLIC_PRICING
 from llm_preflight.retirements import PUBLIC_RETIREMENTS
 from llm_preflight.source_audit import audit_source, audit_source_text
@@ -28,7 +29,7 @@ FILES = {
         "backup_model: zzmark-gpt-4o\n"
         "other_model: gpt-4o:zzmark-5\n"
         "last_model: gpt-4o@zzmark-6\n"
-        'DB_PASSWORD: "claude-zzmark"\n'
+        'DB_PASSWORD: "claude-zzmark"\n'  # pragma: allowlist secret
         "secrets:\n  model: zzmark-7\n"
         "zzmark_model_id: ${ZZ}\n"
         "model_name: claude-sonnet-4-latest\n"
@@ -305,3 +306,19 @@ def test_unknown_models_keep_exit_codes_and_change_plan_triggers(
     assert audit["decision"] == "none"
     assert plan["requires_preflight_review"] is True
     assert [(t["model"], t["line"]) for t in plan["triggers"]] == [(None, 1)]
+
+
+def test_the_bundled_ids_are_collected_once_per_file(monkeypatch):
+    collected = []
+
+    def counted():
+        collected.append(None)
+        return frozenset()
+
+    monkeypatch.setattr(model_positions, "bundled_ids", counted)
+    monkeypatch.setattr(source_audit, "bundled_ids", counted)
+    text = "".join(f"model_key: zz-{index}\nmodel: zz-{index}\n" for index in range(50))
+
+    audit_source_text(Path("c.yaml"), text)
+
+    assert len(collected) == 2  # once to read the file, once to name its models

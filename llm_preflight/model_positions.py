@@ -173,17 +173,19 @@ def _names_model(key: str) -> bool:
     return _is_model_key(key) and not _marks_secret(key)
 
 
-def is_bundled_id(value: str) -> bool:
-    """Whether a bundled price or retirement row has exactly this ID, in any case."""
-    wanted = value.casefold()
-    return any(
-        model.casefold() == wanted
+def bundled_ids() -> frozenset[str]:
+    """Every ID a bundled price or retirement row has, case-folded.
+
+    Collect it once per file: walking the tables for each value is too slow.
+    """
+    return frozenset(
+        model.casefold()
         for table in (pricing.PUBLIC_PRICING, retirements.PUBLIC_RETIREMENTS)
         for _, model in table
     )
 
 
-def _kind(hit: _Hit) -> str | None:
+def _kind(hit: _Hit, bundled: frozenset[str]) -> str | None:
     """How a value at a model key is reported; None when it is not reported."""
     secret = _marks_secret(hit.key)
     if not (_is_model_key(hit.key) or hit.runtime or hit.nested):
@@ -195,7 +197,7 @@ def _kind(hit: _Hit) -> str | None:
         # A family prefix is no proof here: `o1-…` can start a password. Quoted
         # family strings are still reported by `_family_strings`.
         named = _is_model_key(hit.key) and not hit.nested
-        return "reference" if named and is_bundled_id(value) else None
+        return "reference" if named and value.casefold() in bundled else None
     family = bool(MODEL_PREFIX.match(value))
     token = bool(_TOKEN.fullmatch(value)) and len(value) <= _MAX_ID_LENGTH
     if hit.nested:
@@ -224,9 +226,10 @@ def scan_positions(text: str, suffix: str) -> list[Position]:
     covered: list[tuple[int, int]] = []
     family = list(_family_strings(text, suffix))
     ends = {start: end for start, end, _ in family}
+    bundled = bundled_ids()
     # Nested values come last: one already reported is not counted again.
     for hit in sorted(_position_hits(text, suffix), key=lambda item: item.nested):
-        kind = _kind(hit)
+        kind = _kind(hit, bundled)
         if kind is None or (hit.nested and hit.start in ends):
             continue
         end = ends.get(hit.start, hit.end)
@@ -711,11 +714,13 @@ class _PythonSource:
         self, nodes: list[ast.AST], slots: list[tuple[ast.expr, str, bool]]
     ) -> set[str]:
         """Names bound to a literal the scan reports: passing one on adds nothing."""
+        bundled = bundled_ids()
         at_position = {
             id(part)
             for expression, key, _ in slots
             for part in _values(expression)
-            if (value := _text(part)) and _kind(_Hit(0, 0, value, key)) is not None
+            if (value := _text(part))
+            and _kind(_Hit(0, 0, value, key), bundled) is not None
         }
         return {
             name

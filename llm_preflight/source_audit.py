@@ -11,7 +11,7 @@ from typing import Any
 
 from . import retirements
 from .git import run_git
-from .model_positions import Position, is_bundled_id, scan_positions
+from .model_positions import Position, bundled_ids, scan_positions
 from .pricing import PUBLIC_PRICING
 from .redaction import redact_secrets
 from .retirements import (
@@ -289,7 +289,9 @@ def _bundled_provider(model: str) -> str | None:
     return providers.pop() if len(providers) == 1 else None
 
 
-def _reference(position: Position, display_path: str, today: date) -> dict[str, Any]:
+def _reference(
+    position: Position, display_path: str, today: date, bundled: frozenset[str]
+) -> dict[str, Any]:
     model = position.value
     provider = _provider_for(model)
     if provider is None and position.by_position:
@@ -302,7 +304,7 @@ def _reference(position: Position, display_path: str, today: date) -> dict[str, 
     # The one place where scanned text can reach a result: only a name the
     # bundled tables hold passes, so nothing else in a file is ever printed.
     named = public_route and (
-        priced or verdict["status"] != "unknown" or is_bundled_id(catalog_model)
+        priced or verdict["status"] != "unknown" or catalog_model.casefold() in bundled
     )
     return {
         "path": display_path,
@@ -333,7 +335,10 @@ def _scan_text(
                     "kind": position.kind,
                 }
             )
-    references = [_reference(item, display_path, today) for item in found.values()]
+    bundled = bundled_ids()
+    references = [
+        _reference(item, display_path, today, bundled) for item in found.values()
+    ]
     return references, unresolved
 
 

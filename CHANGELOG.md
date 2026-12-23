@@ -6,7 +6,7 @@ All notable changes to this project are documented here.
 
 ### Added
 
-- Your own model rows: `.llm-preflight/models.json` in the project, or `--models-data FILE`, replaces bundled price and retirement rows and adds models they do not list, so a correction no longer waits for a release. The main command, `migrate`, the workspace's MCP planning and run tools and the Action's `preflight` mode read it; `attest`, `verify`, `gate`, `retirement-pr` and `canary` do not. See [your own model rows](docs/reference/configuration.md#your-own-model-rows).
+- Your own model rows: `.llm-preflight/models.json` in the project, or `--models-data FILE`, replaces bundled price and retirement rows and adds models they do not list, so a correction no longer waits for a release. The main command, `migrate`, the retired-model warning of `init` (default file only), the workspace's MCP planning and run tools and the Action's `preflight` mode read it; `attest`, `verify`, `gate`, `retirement-pr` and `canary` do not. See [your own model rows](docs/reference/configuration.md#your-own-model-rows).
 - Output says where a model fact came from and how old it is: `data_source`, `data_age_days`, `bundled_status`, `replacement_chain` and `models_data` in JSON and MCP results. See [results](docs/reference/results.md#where-a-model-fact-came-from).
 - When a named replacement is itself retired, or has no retirement row, text output says so (`no retirement row, not verified`) instead of `unknown`.
 

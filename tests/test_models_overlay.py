@@ -883,3 +883,50 @@ def test_change_plan_commands_carry_the_models_data_file(project):
         commands = cli._change_plan_commands(json.loads(config.read_text()), config)
 
     assert all(f"--models-data {overlay.label}" in command for command in commands)
+
+
+# --- init's retired-model warning reads the overlay -----------------------------
+
+
+def _init(monkeypatch, capsys, provider, model):
+    return _run(
+        monkeypatch,
+        capsys,
+        "init",
+        "--template",
+        "provider",
+        "--provider",
+        provider,
+        "--model",
+        model,
+        "--api-key-env",
+        "EXAMPLE_KEY",
+    )
+
+
+def test_init_warns_from_the_overlay(project, monkeypatch, capsys):
+    _overlay(project, retirements={"openai": {"gpt-4.1": _retirement("retired")}})
+
+    code, _out, err = _init(monkeypatch, capsys, "openai", "gpt-4.1")
+
+    assert code == 0, err
+    assert "Warning: openai:gpt-4.1 is retired" in err
+
+
+def test_init_says_when_the_overlay_drops_a_retirement(project, monkeypatch, capsys):
+    _overlay(project, retirements={"gemini": {"gemini-2.5-pro": _retirement("active")}})
+
+    code, _out, err = _init(monkeypatch, capsys, "gemini", "gemini-2.5-pro")
+
+    assert code == 0, err
+    assert "gemini:gemini-2.5-pro is retired in the bundled snapshot" in err
+
+
+def test_init_writes_nothing_with_an_invalid_overlay(project, monkeypatch, capsys):
+    _overlay(project, retirements={"openai": {"gpt-4.1": {"status": "gone"}}})
+
+    code, _out, err = _init(monkeypatch, capsys, "openai", "gpt-4.1")
+
+    assert code == 2
+    assert "models data" in err
+    assert not (project / "benchmark.json").exists()

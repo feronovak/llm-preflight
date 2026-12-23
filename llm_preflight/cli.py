@@ -1375,8 +1375,12 @@ def _write_env_example(path: Path, api_key_env: str) -> None:
 
 def _warn_retired_model(provider: str, model: str) -> None:
     """Say on stderr that a new starter names a retired or retiring model."""
-    verdict = retirement_verdict(provider, model, today_utc())
+    today = today_utc()
+    verdict = retirement_verdict(provider, model, today)
     if verdict["status"] not in {"retired", "retiring"}:
+        entry = {**verdict, **output_fields(provider, model, verdict, today, None)}
+        if message := cleared_retirement(f"{provider}:{model}", entry):
+            print(redact_secrets(printable(f"Overlay: {message}")), file=sys.stderr)
         return
     line = f"Warning: {provider}:{model} is {_retirement_phrase(verdict)}"
     if verdict.get("replacement_status") in {"retired", "retiring"}:
@@ -1477,6 +1481,8 @@ def _init_main(argv: list[str]) -> None:
             )
         except ValueError as exc:
             parser.error(str(exc))
+        # Read before anything is written: an invalid file stops the command.
+        overlay = _load_models_data(parser, None)
         live = True
     if args.path.exists() and not args.force:
         parser.error(f"{args.path} already exists; refusing to overwrite it")
@@ -1502,7 +1508,8 @@ def _init_main(argv: list[str]) -> None:
         print(f"Next: {command} {args.path} --contract-check")
         print(f"Then: {command} {args.path} --doctor")
         print(f"Then: {command} {args.path} --smoke --dry-run")
-        _warn_retired_model(args.provider, args.model)
+        with model_data.applied(overlay):
+            _warn_retired_model(args.provider, args.model)
     else:
         print(f"Run the no-key demo: {command} {args.path} --no-save")
         print(f"Explore interactively: {command} {args.path} --interactive")

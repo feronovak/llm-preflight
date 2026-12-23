@@ -147,7 +147,8 @@ The [schema](configuration-schema.md#models-data-file) lists every key.
   changes that replacement's status, and the dated rows a selected alias
   resolves through count as that model's rows.
 - The main command (audit, doctor, dry run, pricing check, runs, interactive),
-  `migrate`, the MCP tools `audit_source`, `validate_config`, `dry_run_plan`,
+  `migrate`, the retired-model warning of `init` (the default file only), the
+  MCP tools `audit_source`, `validate_config`, `dry_run_plan`,
   `migrate_plan` and `run_preflight`, and the Action's `preflight` mode read it.
   `attest`, `verify`, `gate`, `retirement-pr`, `canary`, `report`,
   `pricing-refresh` and the `catalog` commands do not: a file in a pull request

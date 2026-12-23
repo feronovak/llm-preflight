@@ -12,10 +12,10 @@ import pytest
 from llm_preflight import change_plan as change_plan_module
 from llm_preflight import cli, mcp
 from llm_preflight.approval import (
-    create_standing_approval,
-    verify_standing_approval,
     create_approval_receipt,
+    create_standing_approval,
     verify_approval_receipt,
+    verify_standing_approval,
     write_approval_receipt,
 )
 from llm_preflight.change_plan import git_change_plan

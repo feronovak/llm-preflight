@@ -2737,8 +2737,9 @@ def _schema_in_validation(field, kind):
 
 
 def _schema_in_tools(field, kind):
-    tool = {"name": "record", "parameters": _object_schema(field, kind)}
-    return {"tools": [{"type": "function", "function": tool}]}
+    parameters = _object_schema(field, kind)
+    tool = {"name": "record", "description": "Record.", "parameters": parameters}
+    return {"tools": [tool]}
 
 
 def _schema_in_provider_options(field, kind):

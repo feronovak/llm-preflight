@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from llm_preflight.features import estimate_budget
 from llm_preflight.pricing import (
     PUBLIC_PRICING,
     PUBLIC_PRICING_SOURCES,
@@ -753,11 +754,47 @@ def test_qwen_4_max_official_snapshot_pricing():
     assert model["input_cost_per_million"] == 1.5
     assert model["output_cost_per_million"] == 4.5
     assert model["cached_input_cost_per_million"] is None
-    assert model["cache_write_input_cost_per_million"] == 1.875
+    assert model["cache_write_input_cost_per_million"] is None
     assert model["pricing_metadata"]["as_of"] == "2026-12-23"
     assert model["pricing_metadata"]["source_url"] == (
         "https://www.alibabacloud.com/help/en/model-studio/model-pricing"
     )
+    written = {
+        "input_tokens": 100,
+        "cache_write_input_tokens": 50,
+        "output_tokens": 10,
+    }
+    assert estimate_sample_cost(written, model) is None
+    unwritten = {**written, "cache_write_input_tokens": 0}
+    assert estimate_sample_cost(unwritten, model) == pytest.approx(0.000195)
+
+
+def test_reapplied_snapshot_drops_a_cache_write_rate_the_bundle_removed():
+    saved = {
+        "provider": "qwen",
+        "model": "qwen4-max",
+        "input_cost_per_million": 1.5,
+        "output_cost_per_million": 4.5,
+        "cache_write_input_cost_per_million": 1.875,
+        "pricing_metadata": {"source": "official snapshot", "as_of": "2026-12-15"},
+    }
+
+    applied = apply_public_pricing(saved)
+    assert applied["cache_write_input_cost_per_million"] is None
+
+
+def test_unknown_bundled_write_rate_keeps_the_plan_estimate():
+    budget = estimate_budget(
+        {
+            "prompt": "a" * 4000,
+            "models": [{"provider": "qwen", "model": "qwen4-max"}],
+            "repetitions": 1,
+            "warmups": 0,
+            "request": {"max_output_tokens": 100},
+        }
+    )
+
+    assert budget["estimated_cost_usd"] == pytest.approx((1000 * 1.5 + 100 * 4.5) / 1e6)
 
 
 def test_qwen_3_8_max_official_snapshot_pricing():

@@ -719,7 +719,7 @@ PUBLIC_PRICING_DETAILS: dict[tuple[str, str], dict[str, Any]] = {
     },
     ("qwen", "qwen4-max"): {
         "cached_input_cost_per_million": None,
-        "cache_write_input_cost_per_million": 1.875,
+        "cache_write_input_cost_per_million": None,
     },
     ("qwen", "qwen3.8-max"): {
         "cached_input_cost_per_million": None,
@@ -963,9 +963,15 @@ GEMINI_4_WRITES_BILLED_FROM = date(2027, 1, 12)
 
 
 def sets_write_rate(model: dict[str, Any]) -> bool:
-    """True when the row or any of its pricing tiers states a cache-write rate."""
+    """True when the row or any of its pricing tiers states a cache-write rate.
+
+    A bundled row's null rate means unknown, so it states none.
+    """
     tiers = model.get("pricing_tiers")
-    return "cache_write_input_cost_per_million" in model or (
+    bundled_null = (model.get("pricing_metadata") or {}).get(
+        "source"
+    ) == "official snapshot" and model.get("cache_write_input_cost_per_million") is None
+    return ("cache_write_input_cost_per_million" in model and not bundled_null) or (
         isinstance(tiers, list)
         and any(
             isinstance(tier, dict) and "cache_write_input_cost_per_million" in tier

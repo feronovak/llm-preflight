@@ -488,12 +488,11 @@ def test_current_release_refreshes_every_reviewed_snapshot_row():
         return {m for (_, m), rates in PUBLIC_PRICING.items() if rates[2] == day}
 
     assert {rates[2] for rates in PUBLIC_PRICING.values()} == {
-        "2026-12-12",
-        "2026-12-15",
         "2026-12-18",
         "2026-12-19",
         "2026-12-21",
         "2026-12-22",
+        "2026-12-23",
     }
     # The post-promotion gpt-5.6 Sol rates and the unchanged Terra rates were
     # read from the official pages on 2026-12-02 and again on 2026-12-19.
@@ -501,9 +500,9 @@ def test_current_release_refreshes_every_reviewed_snapshot_row():
     # pricing pages on the same day, and the Mistral Small 4 and Ministral 3 rows
     # were added from their model pages, and the Bedrock Ergo profile rows from
     # the AWS model card.
-    # Meta's pricing page was re-read on 2026-12-15 for all six Muse rows;
-    # Alibaba's pricing page was re-read the same day for the five qwen rows.
-    assert priced_on("2026-12-15") == {
+    # The rows last reviewed on 2026-12-12 and 2026-12-15 (Meta, Qwen, DeepSeek,
+    # MiniMax, five Claude rows and gpt-6.3-astra) were re-read on 2026-12-23.
+    assert priced_on("2026-12-23") == {
         "muse-wonder-1.0",
         "muse-spark-1.3",
         "muse-spark-1.2",
@@ -523,8 +522,6 @@ def test_current_release_refreshes_every_reviewed_snapshot_row():
         "deepseek-v4-flash",
         "deepseek-v4-flash-vision-exp",
         "deepseek-v4-pro",
-    }
-    assert priced_on("2026-12-12") == {
         "claude-mythos-5",
         "claude-mythos-5-1",
         "claude-sonnet-5-5",

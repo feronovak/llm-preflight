@@ -10,7 +10,8 @@ from pathlib import Path
 from typing import Any
 
 from .git import run_git
-from .pricing import PUBLIC_PRICING
+from .model_data import DEFAULT_OVERLAY, active
+from .pricing import has_public_price
 from .redaction import redact_secrets
 from .retirements import (
     retirement_verdict,
@@ -199,8 +200,17 @@ def _project_files(root: Path) -> tuple[list[Path], str, str | None]:
         and not any(part in _SKIP_PARTS for part in candidate.relative_to(root).parts)
         and candidate.is_file()
         and candidate.resolve().is_relative_to(root)
+        and not _is_models_data(candidate)
     )
     return files, file_selection, reason
+
+
+def _is_models_data(path: Path) -> bool:
+    """A models data file names the IDs it describes; they are not references."""
+    if path.parts[-len(DEFAULT_OVERLAY.parts) :] == DEFAULT_OVERLAY.parts:
+        return True
+    overlay = active()
+    return overlay is not None and path.resolve() == overlay.path
 
 
 def _git_files(root: Path) -> list[Path] | str:
@@ -293,7 +303,12 @@ def _references_for_lines(
             provider = _provider_for(model)
             catalog_model = model.rsplit("/", 1)[-1]
             key = (provider, catalog_model) if provider else None
-            priced = key in PUBLIC_PRICING if key else False
+            priced = has_public_price(key) if key else False
+            overlay = active()
+            confidence = "unknown"
+            if priced:
+                overlaid = overlay is not None and key in overlay.prices
+                confidence = "user_overlay" if overlaid else "official_snapshot"
             references.append(
                 {
                     "path": display_path,
@@ -301,7 +316,7 @@ def _references_for_lines(
                     "provider": provider,
                     "model": model,
                     "status": "pricing_known" if priced else "pricing_unknown",
-                    "confidence": "official_snapshot" if priced else "unknown",
+                    "confidence": confidence,
                     "retirement": retirement_verdict(provider, model, today),
                 }
             )

@@ -19,6 +19,7 @@ from .retirements import retirement_verdict
 _SCHEMA_VERSION = 1
 _SOURCE_LABELS = {
     "official snapshot": "official provider snapshot",
+    "models overlay": "models data file",
     "live catalog": "live provider catalogue",
     "openrouter catalog": "OpenRouter catalogue",
     "user override": "explicit price override",

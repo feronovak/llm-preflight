@@ -22,6 +22,7 @@ from typing import Any
 from . import retirements
 from .approval import load_approval_receipt, verify_approval_receipt
 from .features import apply_model_aliases, apply_smoke_mode
+from .model_data import active
 from .providers import PROVIDER_DEFAULTS, bedrock_region
 from .redaction import redact_secrets
 from .retirements import DEFAULT_MAX_AGE_DAYS, retirement_verdict, worst_decision
@@ -144,7 +145,9 @@ _NEXT_CANDIDATE_KEY_ENV = (
 
 def _next_step(outcome: str, verdict: dict[str, Any], model: dict[str, Any]) -> str:
     if outcome == "snapshot_stale":
-        return f"update llm-preflight or review {verdict['source_url']}"
+        overlay = active() if verdict.get("data_source") == "overlay" else None
+        name = overlay.label if overlay else "llm-preflight"
+        return f"update {name} or review {verdict['source_url']}"
     template = _NEXT.get(outcome)
     if template is None:
         return verdict["next_step"]

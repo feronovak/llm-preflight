@@ -12,7 +12,7 @@ from collections.abc import Iterable
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
-from .model_data import BUNDLED_RETIREMENTS, lookup_id
+from .model_data import BUNDLED_RETIREMENTS, active, lookup_id
 from .providers import bedrock_region
 
 ANTHROPIC_DEPRECATIONS_URL = (
@@ -94,18 +94,24 @@ def selected_snapshot(
     return summary
 
 
-def expiry_notice(snapshot: dict[str, Any], today: date) -> str | None:
-    """Text-only warning that the bundled rows go stale soon; never a verdict."""
+def expiry_notice(
+    snapshot: dict[str, Any], today: date, overlay_label: str | None = None
+) -> str | None:
+    """Text-only warning that the rows go stale soon; never a verdict.
+
+    `overlay_label` names the overlay file when its row is the oldest one.
+    """
     valid_until = snapshot.get("valid_until")
     if not valid_until:
         return None
     days_left = (date.fromisoformat(valid_until) - today).days
     if not 0 <= days_left <= EXPIRY_NOTICE_DAYS:
         return None
+    rows = f"rows in {overlay_label}" if overlay_label else "bundled retirement rows"
     return (
-        f"The bundled retirement rows for these models are valid until "
+        f"The {rows} for these models are valid until "
         f"{valid_until} ({days_left} {'day' if days_left == 1 else 'days'} left). After that, --ci returns "
-        "inconclusive for them until you update llm-preflight."
+        f"inconclusive for them until you update {overlay_label or 'llm-preflight'}."
     )
 
 
@@ -151,18 +157,35 @@ def today_utc() -> date:
 _DATED_INDEX: tuple[Any, dict[tuple[str, str], list[str]]] | None = None
 
 
+def _rows() -> dict[tuple[str, str], dict[str, Any]]:
+    """The rows a verdict reads: the bundle, under the overlay when one applies."""
+    overlay = active()
+    if overlay is None or not overlay.retirements:
+        return PUBLIC_RETIREMENTS
+    return overlay.over(PUBLIC_RETIREMENTS)
+
+
+def overlay_answers(provider: str, row_ids: Iterable[str]) -> str | None:
+    """The overlay file's label when it holds any of these rows."""
+    overlay = active()
+    if overlay and any((provider, row) in overlay.retirements for row in row_ids):
+        return overlay.label
+    return None
+
+
 def _dated_index() -> dict[tuple[str, str], list[str]]:
     """Dated rows by (provider, stem), built once per snapshot table."""
     global _DATED_INDEX
-    if _DATED_INDEX is None or _DATED_INDEX[0] is not PUBLIC_RETIREMENTS:
+    table = _rows()
+    if _DATED_INDEX is None or _DATED_INDEX[0] is not table:
         index: dict[tuple[str, str], list[str]] = {}
-        for provider, row_id in PUBLIC_RETIREMENTS:
+        for provider, row_id in table:
             suffix = _DATED_SUFFIX.get(provider)
             match = suffix and suffix.search(row_id)
             if match:
                 stem = row_id[: match.start()]
                 index.setdefault((provider, stem), []).append(row_id)
-        _DATED_INDEX = (PUBLIC_RETIREMENTS, index)
+        _DATED_INDEX = (table, index)
     return _DATED_INDEX[1]
 
 
@@ -242,18 +265,21 @@ def retirement_verdict(
     dates Regions separately is unknown.
     """
     catalog_model = lookup_id(provider or "", model)
-    row = PUBLIC_RETIREMENTS.get((provider, catalog_model)) if provider else None
+    table = _rows()
+    row = table.get((provider, catalog_model)) if provider else None
     matched_id = None
+    answering = [catalog_model]
     if provider and row is None:
         candidates = _alias_candidates(provider, catalog_model)
-        rows = [PUBLIC_RETIREMENTS[(provider, c)] for c in candidates]
+        answering = candidates
+        rows = [table[(provider, c)] for c in candidates]
         if rows and provider == "anthropic" and _same_finding(rows):
-            matched_id = min(
-                candidates, key=lambda c: PUBLIC_RETIREMENTS[(provider, c)]["as_of"]
-            )
-            row = PUBLIC_RETIREMENTS[(provider, matched_id)]
+            matched_id = min(candidates, key=lambda c: table[(provider, c)]["as_of"])
+            row = table[(provider, matched_id)]
         elif candidates:
-            return _unmapped_verdict(candidates)
+            return _from_layer(
+                _unmapped_verdict(candidates), overlay_answers(provider, answering)
+            )
     if provider is None or row is None:
         covered = ", ".join(RETIREMENT_PROVIDERS)
         return {
@@ -265,10 +291,11 @@ def retirement_verdict(
                 f"snapshot covers {covered} text-generation models"
             ),
         }
+    overlay_label = overlay_answers(provider, answering)
     if "regions" in row:
         regional = _region_row(row, region)
         if regional is None:
-            return _unlisted_region_verdict(row, region)
+            return _from_layer(_unlisted_region_verdict(row, region), overlay_label)
         row = regional
     verdict: dict[str, Any] = {
         key: row[key]
@@ -281,14 +308,15 @@ def retirement_verdict(
     as_of = row["as_of"]
     age_days = (today - date.fromisoformat(as_of)).days
     stale = age_days > max_age_days
+    row_name = f"row in {overlay_label}" if overlay_label else "snapshot row"
     stale_note = (
-        f"; snapshot row reviewed {as_of} is older than {max_age_days} days, "
+        f"; {row_name} reviewed {as_of} is older than {max_age_days} days, "
         f"review {source_url}"
     )
     replacement = row.get("replacement")
     if replacement:
         verdict["replacement_status"] = _row_status(
-            PUBLIC_RETIREMENTS.get((provider, replacement)), today
+            table.get((provider, replacement)), today
         )
         verdict["next_command"] = next_command(provider, catalog_model, replacement)
     base_status = _row_status(row, today)
@@ -300,7 +328,7 @@ def retirement_verdict(
         ) + (stale_note if stale else "")
     elif stale:
         status, decision = "stale", "inconclusive"
-        reason = f"snapshot row reviewed {as_of} is older than {max_age_days} days"
+        reason = f"{row_name} reviewed {as_of} is older than {max_age_days} days"
     elif base_status == "retiring":
         status, decision = "retiring", "inconclusive"
         reason = (
@@ -317,7 +345,7 @@ def retirement_verdict(
             else f"listed active as of {as_of}"
         )
     if status == "stale":
-        next_step = f"update llm-preflight or review {source_url}"
+        next_step = f"update {overlay_label or 'llm-preflight'} or review {source_url}"
     elif status in {"retired", "retiring"} and replacement:
         next_step = (
             f"provider names {replacement} as the replacement; preview it with "
@@ -337,6 +365,17 @@ def retirement_verdict(
             "next_step": next_step,
         }
     )
+    return _from_layer(verdict, overlay_label)
+
+
+def _from_layer(verdict: dict[str, Any], overlay_label: str | None) -> dict[str, Any]:
+    """Mark a verdict an overlay row answered; bundled verdicts stay unchanged.
+
+    The mark is part of the dry-run plan, so a receipt stops matching when an
+    overlay row starts or stops answering for a selected model.
+    """
+    if overlay_label:
+        verdict["data_source"] = "overlay"
     return verdict
 
 

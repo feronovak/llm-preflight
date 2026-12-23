@@ -1,0 +1,441 @@
+import json
+import os
+import sys
+from datetime import date, datetime
+
+import pytest
+
+from llm_preflight import cli, mcp, model_data, pricing, retirements
+
+TODAY = date(2026, 12, 23)
+URL = "https://example.com/models"
+DEFAULT = ".llm-preflight/models.json"
+
+
+@pytest.fixture(autouse=True)
+def project(tmp_path, monkeypatch):
+    """A project directory as the working directory, on a fixed day."""
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(TODAY.year, TODAY.month, TODAY.day, tzinfo=tz)
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(cli, "today_utc", lambda: TODAY)
+    monkeypatch.setattr(mcp, "today_utc", lambda: TODAY)
+    monkeypatch.setattr(pricing, "datetime", Clock)
+    return tmp_path
+
+
+def _retirement(status="active", as_of="2026-12-20", **extra):
+    return {"status": status, "as_of": as_of, "source_url": URL, **extra}
+
+
+def _price(input_=7.0, output=9.0, as_of="2026-12-20", **extra):
+    return {
+        "input_cost_per_million": input_,
+        "output_cost_per_million": output,
+        "as_of": as_of,
+        "source_url": URL,
+        **extra,
+    }
+
+
+def _overlay(root, path=DEFAULT, **sections):
+    target = root / path
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(json.dumps({"schema_version": 1, **sections}))
+    return target
+
+
+def _config(root, *models, name="benchmark.json"):
+    path = root / name
+    path.write_text(
+        json.dumps({"prompt": "Reply with ok.", "models": list(models)}),
+        encoding="utf-8",
+    )
+    return path
+
+
+def _model(model, provider="openai", **extra):
+    return {"provider": provider, "model": model, **extra}
+
+
+def _run(monkeypatch, capsys, *arguments):
+    monkeypatch.setattr(sys, "argv", ["llm-preflight", *map(str, arguments)])
+    try:
+        cli.main()
+        code = 0
+    except SystemExit as exc:
+        code = exc.code
+    captured = capsys.readouterr()
+    return code, captured.out, captured.err
+
+
+def _plan(monkeypatch, capsys, config, *flags):
+    code, out, err = _run(monkeypatch, capsys, config, "--dry-run", "--json", *flags)
+    assert code == 0, err
+    return json.loads(out)
+
+
+def _verdict(plan, index=0):
+    return plan["retirements"]["models"][index]
+
+
+# --- the overlay wins and says so -----------------------------------------------
+
+
+def test_overlay_row_wins_and_names_its_layer(project, monkeypatch, capsys):
+    _overlay(
+        project,
+        retirements={"openai": {"gpt-4.1": _retirement("retired")}},
+        prices={"openai": {"gpt-4.1": _price()}},
+    )
+
+    plan = _plan(monkeypatch, capsys, _config(project, _model("gpt-4.1")))
+
+    assert _verdict(plan)["status"] == "retired"
+    assert _verdict(plan)["data_source"] == "overlay"
+    assert plan["models"][0]["input_cost_per_million"] == 7.0
+    assert plan["models"][0]["pricing_metadata"] == {
+        "source": "models overlay",
+        "confidence": "user",
+        "as_of": "2026-12-20",
+        "source_url": URL,
+    }
+
+
+def test_the_overlay_does_not_outlive_the_command(project, monkeypatch, capsys):
+    _overlay(project, retirements={"openai": {"gpt-4.1": _retirement("retired")}})
+
+    _plan(monkeypatch, capsys, _config(project, _model("gpt-4.1")))
+
+    assert model_data.active() is None
+    assert (
+        retirements.retirement_verdict("openai", "gpt-4.1", TODAY).get("data_source")
+        is None
+    )
+
+
+def test_overlay_price_replaces_whole_row(project, monkeypatch, capsys):
+    _overlay(project, prices={"anthropic": {"claude-mythos-5": _price()}})
+
+    plan = _plan(
+        monkeypatch,
+        capsys,
+        _config(project, _model("claude-mythos-5", "anthropic")),
+    )
+
+    assert "cached_input_cost_per_million" not in plan["models"][0]
+
+
+def test_config_price_beats_overlay(project, monkeypatch, capsys):
+    _overlay(project, prices={"openai": {"gpt-4.1": _price()}})
+    owned = _model("gpt-4.1", input_cost_per_million=1, output_cost_per_million=2)
+
+    plan = _plan(monkeypatch, capsys, _config(project, owned))
+
+    assert plan["models"][0]["input_cost_per_million"] == 1
+    assert plan["models"][0]["pricing_metadata"] == {"source": "user override"}
+
+
+def test_overlay_price_keeps_the_custom_base_url_rule(project, monkeypatch, capsys):
+    _overlay(project, prices={"openai": {"my-model": _price()}})
+    routed = _model("my-model", base_url="https://proxy.example.com/v1")
+
+    plan = _plan(monkeypatch, capsys, _config(project, routed))
+
+    assert plan["models"][0]["pricing_metadata"] == {"source": "unknown"}
+
+
+def test_overlay_price_change_applies_from_its_date(project, monkeypatch, capsys):
+    change = {"from": "2026-12-23", "input_cost_per_million": 11.0}
+    _overlay(project, prices={"openai": {"my-model": _price(change=change)}})
+
+    plan = _plan(monkeypatch, capsys, _config(project, _model("my-model")))
+
+    assert plan["models"][0]["input_cost_per_million"] == 11.0
+    assert plan["models"][0]["output_cost_per_million"] == 9.0
+
+
+def test_models_data_flag_replaces_the_default_file(project, monkeypatch, capsys):
+    _overlay(project, prices={"openai": {"gpt-4.1": _price(input_=5.0)}})
+    _overlay(project, "other.json", prices={"openai": {"gpt-5.5": _price()}})
+    config = _config(project, _model("gpt-4.1"), _model("gpt-5.5"))
+
+    plan = _plan(monkeypatch, capsys, config, "--models-data", "other.json")
+
+    rates = {m["model"]: m["input_cost_per_million"] for m in plan["models"]}
+    assert rates == {"gpt-4.1": 2.0, "gpt-5.5": 7.0}
+
+
+def test_a_missing_models_data_file_exits_2(project, monkeypatch, capsys):
+    config = _config(project, _model("gpt-4.1"))
+
+    code, _, err = _run(
+        monkeypatch, capsys, config, "--dry-run", "--models-data", "absent.json"
+    )
+
+    assert code == 2
+    assert "absent.json" in err
+
+
+def test_overlay_row_goes_stale_after_30_days(project, monkeypatch, capsys):
+    _overlay(
+        project,
+        retirements={"openai": {"my-model": _retirement(as_of="2026-11-22")}},
+    )
+
+    plan = _plan(monkeypatch, capsys, _config(project, _model("my-model")))
+
+    verdict = _verdict(plan)
+    assert (verdict["status"], verdict["decision"]) == ("stale", "inconclusive")
+    assert verdict["next_step"] == f"update {DEFAULT} or review {URL}"
+    assert f"row in {DEFAULT} reviewed 2026-11-22" in verdict["reason"]
+
+
+def test_expiry_notice_names_the_overlay_file(project, monkeypatch, capsys):
+    _overlay(
+        project,
+        retirements={"openai": {"my-model": _retirement(as_of="2026-11-25")}},
+    )
+    config = _config(project, _model("my-model"))
+
+    _, out, _ = _run(monkeypatch, capsys, config, "--dry-run")
+
+    assert f"until you update {DEFAULT}" in out
+
+
+def test_overlay_dated_row_joins_alias_lookup(project, monkeypatch, capsys):
+    _overlay(
+        project,
+        retirements={"openai": {"my-model-2026-01-01": _retirement("retired")}},
+    )
+
+    plan = _plan(monkeypatch, capsys, _config(project, _model("my-model")))
+
+    assert _verdict(plan)["status"] == "alias_unmapped"
+    assert _verdict(plan)["data_source"] == "overlay"
+
+
+def test_overlay_bedrock_key_matches_a_profile_id(project, monkeypatch, capsys):
+    _overlay(
+        project,
+        retirements={"bedrock": {"US.vendor.Model-v1:0": _retirement("retired")}},
+    )
+    route = "https://bedrock-runtime.eu-west-1.amazonaws.com/openai/v1"
+    config = _config(project, _model("eu.vendor.model-v1:0", "bedrock", base_url=route))
+
+    plan = _plan(monkeypatch, capsys, config)
+
+    assert _verdict(plan)["status"] == "retired"
+
+
+def test_audit_skips_the_overlay_file(project, monkeypatch, capsys):
+    _overlay(project, retirements={"openai": {"gpt-4-turbo": _retirement("retired")}})
+    _overlay(
+        project,
+        "data/extra.json",
+        retirements={"openai": {"gpt-4o": _retirement("retired")}},
+    )
+    (project / "app.py").write_text('MODEL = "gpt-4.1"\n')
+
+    for flags in ((), ("--models-data", "data/extra.json")):
+        _, out, _ = _run(monkeypatch, capsys, "--audit-source", ".", "--json", *flags)
+        paths = {item["path"] for item in json.loads(out)["references"]}
+        expected = {"app.py"} if flags else {"app.py", "data/extra.json"}
+        assert paths == expected
+
+
+def test_audit_marks_an_overlay_price(project, monkeypatch, capsys):
+    _overlay(project, prices={"openai": {"gpt-9-house": _price()}})
+    (project / "app.py").write_text('MODEL = "gpt-9-house"\n')
+
+    _, out, _ = _run(monkeypatch, capsys, "--audit-source", ".", "--json")
+
+    reference = json.loads(out)["references"][0]
+    assert (reference["status"], reference["confidence"]) == (
+        "pricing_known",
+        "user_overlay",
+    )
+
+
+def test_migrate_reads_the_overlay(project, monkeypatch, capsys):
+    _overlay(
+        project,
+        retirements={
+            "openai": {"gpt-4.1": _retirement("retired", replacement="gpt-5.5")}
+        },
+    )
+    config = _config(project, _model("gpt-4.1"))
+
+    code, out, err = _run(monkeypatch, capsys, "migrate", config, "--json")
+
+    assert code == 0, err
+    assert json.loads(out)["decision"] == "fail"
+
+
+# --- invalid overlays are never ignored ------------------------------------------
+
+
+def _document(**sections):
+    return json.dumps({"schema_version": 1, **sections})
+
+
+def _retirement_document(model="m", **row):
+    return _document(retirements={"openai": {model: {**_retirement(), **row}}})
+
+
+def _price_document(model="m", provider="openai", **row):
+    return _document(prices={provider: {model: {**_price(), **row}}})
+
+
+INVALID = {
+    "not json": "{",
+    "not an object": "[]",
+    "no schema version": "{}",
+    "schema version": json.dumps({"schema_version": 2}),
+    "boolean schema version": json.dumps({"schema_version": True}),
+    "unknown key": _document(extra={}),
+    "unknown row key": _retirement_document(extra=1),
+    "unknown provider": _document(prices={"nobody": {}}),
+    "duplicate key": '{"schema_version": 1, "schema_version": 1}',
+    "negative rate": _price_document(input_cost_per_million=-1),
+    "infinite rate": _price_document(input_cost_per_million=float("inf")),
+    "huge integer rate": _price_document(input_cost_per_million=10**400),
+    "null input rate": _price_document(input_cost_per_million=None),
+    "future as_of": _price_document(as_of="2999-01-01"),
+    "compact as_of": _price_document(as_of="20261201"),
+    "too large": _document() + " " * (1024 * 1024),
+    "foundry price": _price_document(provider="foundry"),
+    "shell characters in model": _retirement_document("a;rm"),
+    "shell characters in replacement": _retirement_document(replacement="x $(touch y)"),
+    "shell characters in routes_to": _retirement_document(routes_to="x`y`"),
+    "http source": _retirement_document(source_url="http://example.com"),
+    "source with a space": _retirement_document(source_url="https://a.com/ b"),
+    "source with a control character": _retirement_document(
+        source_url="https://a.com/\u001b[2J"
+    ),
+    "unknown status": _retirement_document(status="gone"),
+    "redirected without route": _retirement_document(redirected=True),
+    "colliding keys": _document(
+        retirements={"openai": {"a": _retirement(), "A": _retirement()}}
+    ),
+    "regions outside bedrock": _retirement_document(regions=[]),
+    "empty tiers": _price_document(pricing_tiers=[]),
+    "deep nesting": "[" * 100_000,
+}
+
+
+@pytest.mark.parametrize("name", sorted(INVALID))
+def test_invalid_overlay_exits_2(project, monkeypatch, capsys, name):
+    (project / ".llm-preflight").mkdir()
+    (project / DEFAULT).write_text(INVALID[name])
+    config = _config(project, _model("gpt-4.1"))
+
+    code, out, err = _run(monkeypatch, capsys, config, "--dry-run")
+
+    assert code == 2, out
+    assert DEFAULT in err
+
+
+@pytest.mark.parametrize("kind", ["directory", "dangling link", "not utf-8"])
+def test_an_unreadable_overlay_exits_2(project, monkeypatch, capsys, kind):
+    target = project / DEFAULT
+    target.parent.mkdir()
+    if kind == "directory":
+        target.mkdir()
+    elif kind == "dangling link":
+        os.symlink("absent.json", target)
+    else:
+        target.write_bytes(b"\xff")
+    config = _config(project, _model("gpt-4.1"))
+
+    code, _, err = _run(monkeypatch, capsys, config, "--dry-run")
+
+    assert code == 2
+    assert DEFAULT in err
+
+
+# --- commands that ignore the overlay --------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [("--init", "starter.json"), ("pricing-refresh", "benchmark.json", "--offline")],
+)
+def test_commands_outside_the_overlay_do_not_read_it(
+    project, monkeypatch, capsys, arguments
+):
+    (project / ".llm-preflight").mkdir()
+    (project / DEFAULT).write_text("{")
+    _config(project, _model("gpt-4.1"))
+
+    code, _, err = _run(monkeypatch, capsys, *arguments)
+
+    assert code == 0, err
+
+
+# --- MCP ------------------------------------------------------------------------
+
+
+def _call(workspace, name, **arguments):
+    response = mcp._response(
+        {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {"name": name, "arguments": arguments},
+        },
+        workspace,
+    )
+    return response["result"]
+
+
+def test_mcp_reads_the_workspace_overlay(project):
+    _overlay(project, retirements={"openai": {"gpt-4.1": _retirement("retired")}})
+    _config(project, _model("gpt-4.1"))
+
+    result = _call(project, "dry_run_plan", config="benchmark.json")
+
+    assert result["structuredContent"]["retirements"]["decision"] == "fail"
+
+
+def test_mcp_overlay_does_not_leak_between_calls(tmp_path):
+    first, second = tmp_path / "first", tmp_path / "second"
+    for workspace in (first, second):
+        workspace.mkdir()
+        _config(workspace, _model("gpt-4.1"))
+    _overlay(first, retirements={"openai": {"gpt-4.1": _retirement("retired")}})
+
+    _call(first, "dry_run_plan", config="benchmark.json")
+    result = _call(second, "dry_run_plan", config="benchmark.json")
+
+    plan = result["structuredContent"]
+    assert "data_source" not in plan["retirements"]["models"][0]
+    assert model_data.active() is None
+
+
+def test_mcp_overlay_outside_workspace_is_refused(tmp_path):
+    workspace = tmp_path / "workspace"
+    (workspace / ".llm-preflight").mkdir(parents=True)
+    _config(workspace, _model("gpt-4.1"))
+    outside = _overlay(tmp_path, "outside.json")
+    os.symlink(outside, workspace / DEFAULT)
+
+    result = _call(workspace, "dry_run_plan", config="benchmark.json")
+
+    assert result["isError"] is True
+    assert "within the MCP workspace" in result["structuredContent"]["error"]
+
+
+def test_mcp_invalid_overlay_is_a_tool_error(project):
+    (project / ".llm-preflight").mkdir()
+    (project / DEFAULT).write_text("{")
+    _config(project, _model("gpt-4.1"))
+
+    result = _call(project, "validate_config", config="benchmark.json")
+
+    assert result["isError"] is True
+    assert DEFAULT in result["structuredContent"]["error"]

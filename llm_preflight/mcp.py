@@ -11,7 +11,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
-from . import __version__, contract_draft, migrate
+from . import __version__, contract_draft, migrate, model_data
 from .attestation import (
     DEFAULT_MAX_AGE_DAYS,
     gate,
@@ -50,6 +50,15 @@ from .source_audit import audit_source, display_path
 PROTOCOL_VERSION = "2026-07-28"
 STANDARD_PROTOCOL_VERSION = "2025-06-18"
 SAFE_WORKFLOW_URI = "llm-preflight://guides/safe-workflow"
+_OVERLAY_TOOLS = frozenset(
+    {
+        "audit_source",
+        "validate_config",
+        "dry_run_plan",
+        "migrate_plan",
+        "run_preflight",
+    }
+)
 _MAX_AGE_DAYS = 3650
 _MIGRATE_FOLLOW_UP = (
     "To check the candidate, save `candidate_config.config` beside the source "
@@ -145,6 +154,19 @@ def _path(value: str, workspace: Path) -> Path:
     if workspace != resolved and workspace not in resolved.parents:
         raise ValueError("path must stay within the MCP workspace")
     return resolved
+
+
+def _workspace_overlay(tool: str, workspace: Path) -> model_data.Overlay | None:
+    """The workspace's overlay, for the tools that apply one.
+
+    `verify` and `gate` judge a change, so a file inside it must not clear it.
+    No tool takes a path argument: an agent cannot pick the data that judges it.
+    """
+    default = workspace / model_data.DEFAULT_OVERLAY
+    if tool not in _OVERLAY_TOOLS or not os.path.lexists(default):
+        return None
+    label = model_data.DEFAULT_OVERLAY.as_posix()
+    return model_data.load_overlay(_path(label, workspace), label)
 
 
 def _env_path(
@@ -524,7 +546,7 @@ def _tools() -> list[dict[str, Any]]:
             "provider": {"type": ["string", "null"]},
             "model": {"type": "string"},
             "status": {"enum": ["pricing_known", "pricing_unknown"]},
-            "confidence": {"enum": ["official_snapshot", "unknown"]},
+            "confidence": {"enum": ["official_snapshot", "user_overlay", "unknown"]},
             "retirement": retirement_schema,
         },
         "required": [
@@ -1483,7 +1505,10 @@ def _response(message: dict[str, Any], workspace: Path) -> dict[str, Any] | None
             name = str(params.get("name", ""))
             arguments = _arguments(name, params.get("arguments", {}))
             try:
-                result = _call(name, arguments, workspace, metadata, standard=standard)
+                with model_data.applied(_workspace_overlay(name, workspace)):
+                    result = _call(
+                        name, arguments, workspace, metadata, standard=standard
+                    )
             except ProtocolError:
                 raise
             except Exception as exc:  # noqa: BLE001 - MCP tools must return errors

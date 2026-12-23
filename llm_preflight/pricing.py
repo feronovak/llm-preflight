@@ -5,9 +5,9 @@ import json
 import math
 import urllib.parse
 from datetime import date, datetime, timezone
-from typing import Any, TypeGuard, cast
+from typing import Any, NamedTuple, TypeGuard, cast
 
-from .model_data import BUNDLED_PRICES
+from .model_data import BUNDLED_PRICES, OVERLAY_SOURCE, active
 from .providers import PROVIDER_DEFAULTS, bedrock_region
 from .retirements import GEMINI_MODEL_REDIRECTS
 
@@ -69,6 +69,61 @@ PUBLIC_PRICING_DETAILS: dict[tuple[str, str], dict[str, Any]] = {
 }
 
 
+# Sources of a price the package or an overlay file supplied, not the owner's config.
+_SNAPSHOT_SOURCES = ("official snapshot", OVERLAY_SOURCE)
+_PRICE_FIELDS = (
+    "input_cost_per_million",
+    "output_cost_per_million",
+    *_DETAIL_FIELDS,
+    "pricing_metadata",
+)
+
+
+class _Price(NamedTuple):
+    """One public price row in effect, from the overlay or the bundle."""
+
+    input: float
+    output: float
+    as_of: str
+    details: dict[str, Any]
+    change: tuple[date, dict[str, Any]] | None
+    source_url: str
+    source: str
+
+
+def _public_price(key: tuple[str, str]) -> _Price | None:
+    overlay = active()
+    row = overlay.prices.get(key) if overlay else None
+    if row is not None:
+        return _Price(
+            row["input_cost_per_million"],
+            row["output_cost_per_million"],
+            row["as_of"],
+            _details(row),
+            _change(row) if "change" in row else None,
+            row["source_url"],
+            OVERLAY_SOURCE,
+        )
+    if key not in PUBLIC_PRICING:
+        return None
+    return _Price(
+        *PUBLIC_PRICING[key],
+        PUBLIC_PRICING_DETAILS.get(key, {}),
+        PUBLIC_PRICING_CHANGES.get(key),
+        PUBLIC_PRICING_SOURCES[key],
+        "official snapshot",
+    )
+
+
+def has_public_price(key: tuple[str, str]) -> bool:
+    """Whether the bundle or the active overlay prices this provider and model."""
+    return _public_price(key) is not None
+
+
+def _without_prices(model: dict[str, Any]) -> dict[str, Any]:
+    return {key: value for key, value in model.items() if key not in _PRICE_FIELDS}
+
+
 def _pricing_tier(model: dict[str, Any], input_tokens: int) -> dict[str, Any]:
     tiers = model.get("pricing_tiers")
     if isinstance(tiers, list):
@@ -94,13 +149,12 @@ def valid_token_count(value: Any) -> TypeGuard[int | float]:
 
 def unpriced_one_hour_writes(sample: dict[str, Any], model: dict[str, Any]) -> bool:
     """True when 1h writes would be billed at the bundled 5-minute write rate."""
-    bundled = PUBLIC_PRICING_DETAILS.get(
-        (str(model.get("provider")), str(model.get("model")))
-    )
+    public = _public_price((str(model.get("provider")), str(model.get("model"))))
     return (
         sample.get("cache_write_1h") is True
-        and "cache_write_input_cost_per_million" in (bundled or {})
-        and (model.get("pricing_metadata") or {}).get("source") == "official snapshot"
+        and public is not None
+        and "cache_write_input_cost_per_million" in public.details
+        and (model.get("pricing_metadata") or {}).get("source") in _SNAPSHOT_SOURCES
     )
 
 
@@ -151,7 +205,7 @@ def _inference_geo_multiplier(
     geo = sample.get("inference_geo")
     if (
         model.get("provider") != "anthropic"
-        or (model.get("pricing_metadata") or {}).get("source") != "official snapshot"
+        or (model.get("pricing_metadata") or {}).get("source") not in _SNAPSHOT_SOURCES
         or geo in (None, "global")
     ):
         return 1.0
@@ -274,12 +328,12 @@ def apply_public_pricing(model: dict[str, Any]) -> dict[str, Any]:
         and model.get("output_cost_per_million") is not None
     ):
         metadata = model.get("pricing_metadata") or {}
-        if metadata and metadata.get("source") != "official snapshot":
+        if metadata and metadata.get("source") not in _SNAPSHOT_SOURCES:
             return model
         # A prior pricing-refresh --write may have persisted an older bundled
         # snapshot.  Reapply the package snapshot so upgrading the package is
         # sufficient to refresh direct-provider prices.
-        if metadata.get("source") != "official snapshot":
+        if metadata.get("source") not in _SNAPSHOT_SOURCES:
             return {**model, "pricing_metadata": {"source": "user override"}}
     provider = model.get("provider", "openai_compatible")
     # Foundry catalog IDs are written in mixed case; bundled rows are lower case.
@@ -287,63 +341,39 @@ def apply_public_pricing(model: dict[str, Any]) -> dict[str, Any]:
         provider,
         model["model"].lower() if provider == "foundry" else model["model"],
     )
-    if key in PUBLIC_PRICING and _route_voids_public_price(key[0], model):
-        return {
-            **{
-                k: v
-                for k, v in model.items()
-                if k
-                not in {
-                    "input_cost_per_million",
-                    "output_cost_per_million",
-                    "cached_input_cost_per_million",
-                    "cache_write_input_cost_per_million",
-                    "pricing_tiers",
-                    "pricing_metadata",
-                }
-            },
-            "pricing_metadata": {"source": "unknown"},
-        }
-    pricing = PUBLIC_PRICING.get(key)
-    if pricing is None:
+    public = _public_price(key)
+    if public is not None and _route_voids_public_price(key[0], model):
+        return {**_without_prices(model), "pricing_metadata": {"source": "unknown"}}
+    if public is None:
         if key[0] == "gemini" and key[1] in GEMINI_MODEL_REDIRECTS:
             # Clear persisted package rates, while the override guard above
             # preserves an owner's explicitly reviewed effective-route price.
-            return {
-                **{
-                    k: v
-                    for k, v in model.items()
-                    if k
-                    not in {
-                        "input_cost_per_million",
-                        "output_cost_per_million",
-                        "cached_input_cost_per_million",
-                        "cache_write_input_cost_per_million",
-                        "pricing_tiers",
-                        "pricing_metadata",
-                    }
-                },
-                "pricing_metadata": {"source": "unknown"},
-            }
+            return {**_without_prices(model), "pricing_metadata": {"source": "unknown"}}
         return model
-    input_price, output_price, as_of = pricing
-    details = PUBLIC_PRICING_DETAILS.get(key, {})
-    change = PUBLIC_PRICING_CHANGES.get(key)
-    if change and datetime.now(timezone.utc).date() >= change[0]:
-        overlay = dict(change[1])
-        input_price = overlay.pop("input_cost_per_million", input_price)
-        output_price = overlay.pop("output_cost_per_million", output_price)
-        details = {**details, **overlay}
+    input_price, output_price, details = public.input, public.output, public.details
+    if public.change and datetime.now(timezone.utc).date() >= public.change[0]:
+        changed = dict(public.change[1])
+        input_price = changed.pop("input_cost_per_million", input_price)
+        output_price = changed.pop("output_cost_per_million", output_price)
+        details = {**details, **changed}
+    # An overlay row replaces the whole bundled row, so no rate persisted from
+    # an earlier snapshot may fill a gap in it.
+    persisted = (model.get("pricing_metadata") or {}).get("source") in _SNAPSHOT_SOURCES
+    base = (
+        _without_prices(model)
+        if public.source == OVERLAY_SOURCE and persisted
+        else {key: value for key, value in model.items() if key != "pricing_tiers"}
+    )
     return {
-        **{k: v for k, v in model.items() if k != "pricing_tiers"},
+        **base,
         "input_cost_per_million": input_price,
         "output_cost_per_million": output_price,
         **details,
         "pricing_metadata": {
-            "source": "official snapshot",
-            "confidence": "official",
-            "as_of": as_of,
-            "source_url": PUBLIC_PRICING_SOURCES[key],
+            "source": public.source,
+            "confidence": "user" if public.source == OVERLAY_SOURCE else "official",
+            "as_of": public.as_of,
+            "source_url": public.source_url,
         },
     }
 
@@ -407,7 +437,7 @@ def owner_price_warnings(
             continue
         applied = resolved.get(key) or {}
         metadata = applied.get("pricing_metadata") or {}
-        if metadata.get("source") != "official snapshot":
+        if metadata.get("source") not in _SNAPSHOT_SOURCES:
             continue
         ignored = [
             _ignored_owner_field(field, model[field], applied.get(field))
@@ -427,7 +457,7 @@ def owner_price_warnings(
                         + ": an owner price needs input_cost_per_million and "
                         "output_cost_per_million together"
                     ),
-                    "source": "official snapshot",
+                    "source": metadata["source"],
                     "as_of": metadata.get("as_of"),
                 }
             )
@@ -558,7 +588,7 @@ def _classify_pricing(
             "review the price and record the actual review date",
         )
     should_expire = enforce_override_freshness or source in {
-        "official snapshot",
+        *_SNAPSHOT_SOURCES,
         "live catalog",
         "openrouter routed",
     }
@@ -569,8 +599,11 @@ def _classify_pricing(
             if source == "official snapshot"
             else f"{source} pricing"
         )
+        overlay = active()
         remediation = (
-            "refresh the OpenRouter catalog price"
+            f"review the price in {overlay.label} and set a newer as_of"
+            if source == OVERLAY_SOURCE and overlay
+            else "refresh the OpenRouter catalog price"
             if provider == "openrouter"
             else (
                 "refresh the reviewed user override or set a newer as-of date"

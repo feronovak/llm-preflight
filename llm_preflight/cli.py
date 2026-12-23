@@ -12,11 +12,11 @@ import tempfile
 from collections import Counter
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager, nullcontext, redirect_stdout
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, NoReturn
 
-from . import __version__, canary, contract_draft, retirement_pr
+from . import __version__, canary, contract_draft, model_data, retirement_pr
 from .approval import (
     create_approval_receipt,
     create_standing_approval,
@@ -108,6 +108,9 @@ from .redaction import (
     without_credentials,
 )
 from .reporting import render_card_svg, render_job_summary, render_report_html
+from .retirements import (
+    DEFAULT_MAX_AGE_DAYS as ROW_MAX_AGE_DAYS,
+)
 from .retirements import (
     expiry_notice,
     retirement_report,
@@ -685,9 +688,8 @@ def _format_audit_source(
             f"{_counted(len(unpriced), 'reference')} to "
             f"{_counted(len(unpriced_groups), 'model ID')} — use --all to list them."
         )
-    _append_expiry_notice(
-        lines, selected_snapshot([item["retirement"] for item in references])
-    )
+    verdicts = [item["retirement"] for item in references]
+    _append_expiry_notice(lines, selected_snapshot(verdicts), verdicts)
     return "\n".join(lines) + "\n"
 
 
@@ -716,12 +718,36 @@ def _format_doctor(report: dict[str, Any]) -> str:
                 ],
             )
         )
-        _append_expiry_notice(lines, report["retirement"].get("snapshot", {}))
+        _append_expiry_notice(
+            lines,
+            report["retirement"].get("snapshot", {}),
+            report["retirement"]["models"],
+        )
     return "\n".join(lines) + "\n"
 
 
-def _append_expiry_notice(lines: list[str], snapshot: dict[str, Any]) -> None:
-    notice = expiry_notice(snapshot, today_utc())
+def _expiring_overlay(
+    snapshot: dict[str, Any], verdicts: list[dict[str, Any]]
+) -> str | None:
+    """The overlay file's label when its row sets the snapshot's last valid day."""
+    overlay = model_data.active()
+    if overlay is None or not snapshot.get("valid_until"):
+        return None
+    valid_until = date.fromisoformat(snapshot["valid_until"])
+    oldest = (valid_until - timedelta(days=ROW_MAX_AGE_DAYS)).isoformat()
+    answers = any(
+        verdict.get("data_source") == "overlay"
+        and verdict["status"] != "retired"
+        and verdict.get("as_of") == oldest
+        for verdict in verdicts
+    )
+    return overlay.label if answers else None
+
+
+def _append_expiry_notice(
+    lines: list[str], snapshot: dict[str, Any], verdicts: list[dict[str, Any]]
+) -> None:
+    notice = expiry_notice(snapshot, today_utc(), _expiring_overlay(snapshot, verdicts))
     if notice:
         lines.append(notice)
 
@@ -1074,7 +1100,9 @@ def _format_dry_run_plan(plan: dict[str, Any]) -> str:
                 retirements, [{"model": e["model"], "retirement": e} for e in flagged]
             )
         )
-    _append_expiry_notice(lines, retirements.get("snapshot", {}))
+    _append_expiry_notice(
+        lines, retirements.get("snapshot", {}), retirements.get("models", [])
+    )
     return "\n".join(lines) + "\n"
 
 
@@ -2752,9 +2780,35 @@ def _migrate_main(argv: list[str]) -> None:
         "--ci", action="store_true", help="exit 1 on fail and 3 on inconclusive"
     )
     parser.add_argument("--json", action="store_true", help="print the report as JSON")
+    _add_models_data_argument(parser)
     args = parser.parse_args(argv)
     _migrate_args(parser, args)
     args.output_dir = args.output_dir or Path("results")
+    with model_data.applied(_load_models_data(parser, args.models_data)):
+        _migrate_report(args)
+
+
+def _add_models_data_argument(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--models-data",
+        type=Path,
+        help=(
+            "model rows that replace bundled ones; defaults to "
+            f"{model_data.DEFAULT_OVERLAY.as_posix()} when present"
+        ),
+    )
+
+
+def _load_models_data(
+    parser: argparse.ArgumentParser, explicit: Path | None
+) -> model_data.Overlay | None:
+    try:
+        return model_data.find_overlay(explicit)
+    except ValueError as exc:
+        parser.error(str(redact_secrets(str(exc))))
+
+
+def _migrate_report(args: argparse.Namespace) -> None:
     report = build_migrate_report(
         args.config,
         today_utc(),
@@ -3938,7 +3992,16 @@ def main() -> None:
         type=Path,
         help="after an interactive saved run, offer passing models for approval here",
     )
+    _add_models_data_argument(parser)
     args = parser.parse_args()
+    # --init and --diff read no model facts, so a broken overlay cannot stop them.
+    reads_models = args.init is None and not args.diff
+    overlay = _load_models_data(parser, args.models_data) if reads_models else None
+    with model_data.applied(overlay):
+        _run_main(parser, args)
+
+
+def _run_main(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
     path: Path | None = None
     environment: dict[str, Any] | None = None
     deferred_env_path: Path | None = None

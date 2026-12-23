@@ -7,18 +7,24 @@ is validated strictly before any of its rows is used.
 from __future__ import annotations
 
 import json
+import os
 import re
 import sys
 import urllib.parse
-from collections.abc import Callable
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
 from datetime import date, datetime, timezone
 from importlib import resources
+from pathlib import Path
 from typing import Any
 
 from .providers import PROVIDER_DEFAULTS, bedrock_base_model
 
 SCHEMA_VERSION = 1
 MAX_BYTES = 1024 * 1024
+DEFAULT_OVERLAY = Path(".llm-preflight") / "models.json"
+# `pricing_metadata.source` of a price an overlay row answered.
+OVERLAY_SOURCE = "models overlay"
 Rows = dict[tuple[str, str], dict[str, Any]]
 
 _MODEL_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/@-]*")
@@ -289,6 +295,68 @@ def _bundled_rows(section: str) -> Rows:
         for provider, models in json.loads(bundled_text())[section].items()
         for model, row in models.items()
     }
+
+
+class Overlay:
+    """One validated overlay file; its rows replace bundled rows of the same key."""
+
+    def __init__(self, label: str, path: Path, retirements: Rows, prices: Rows) -> None:
+        self.label = label
+        self.path = path
+        self.retirements = retirements
+        self.prices = prices
+        self._merged: tuple[Mapping[Any, Any], Rows] | None = None
+
+    def over(self, bundled: Rows) -> Rows:
+        """The retirement rows in effect, merged once per bundled table."""
+        if self._merged is None or self._merged[0] is not bundled:
+            self._merged = (bundled, {**bundled, **self.retirements})
+        return self._merged[1]
+
+
+# Process-wide because the runner prices results on worker threads; set only
+# through `applied`, which always restores it.
+_ACTIVE: Overlay | None = None
+
+
+def active() -> Overlay | None:
+    """The overlay in effect, if any."""
+    return _ACTIVE
+
+
+@contextmanager
+def applied(overlay: Overlay | None) -> Iterator[None]:
+    """Put an overlay in effect for the duration of one command or tool call."""
+    global _ACTIVE
+    previous, _ACTIVE = _ACTIVE, overlay
+    try:
+        yield
+    finally:
+        _ACTIVE = previous
+
+
+def load_overlay(path: Path, label: str) -> Overlay:
+    """Read and validate one overlay file; raise ValueError naming it."""
+    try:
+        if not path.is_file():
+            raise ValueError("not a readable file")
+        with path.open("rb") as handle:
+            data = handle.read(MAX_BYTES + 1)
+        _require(len(data) <= MAX_BYTES, "the file is larger than 1 MiB")
+        retirements, prices = parse_document(data.decode("utf-8"))
+    except (OSError, ValueError) as exc:
+        raise ValueError(f"models data {label}: {exc}") from None
+    return Overlay(label, path.resolve(), retirements, prices)
+
+
+def find_overlay(explicit: Path | None = None) -> Overlay | None:
+    """The `--models-data` file, else the project file in the current directory."""
+    if explicit is not None:
+        return load_overlay(explicit, str(explicit))
+    # lexists: a dangling link is an overlay that cannot be read, not no overlay.
+    if not os.path.lexists(DEFAULT_OVERLAY):
+        return None
+    return load_overlay(DEFAULT_OVERLAY, DEFAULT_OVERLAY.as_posix())
 
 
 BUNDLED_RETIREMENTS = _bundled_rows("retirements")

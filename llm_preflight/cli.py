@@ -4055,10 +4055,7 @@ def main() -> None:
                 replay_env_path = Path(str(source_config_path))
             elif args.trust_result_routes or args.env_file:
                 replay_env_path = Path(source_config_path or args.replay)
-            if args.interactive:
-                deferred_env_path = replay_env_path
-            elif replay_env_path is not None:
-                environment = _load_config_env_file(replay_env_path, args, config)
+            deferred_env_path = replay_env_path
         else:
             if args.config is None:
                 if args.change_plan and Path(args.change_plan).is_file():
@@ -4070,17 +4067,19 @@ def main() -> None:
                 parser.error(
                     "config is required unless --quick, --diff, or --replay is used"
                 )
-            if args.interactive:
+            if args.interactive or not (args.contract_check or args.change_plan):
                 deferred_env_path = args.config
-            elif not args.contract_check and not args.change_plan:
-                environment = _load_config_env_file(args.config, args)
             config = load_config(args.config)
             config["_source_config_path"] = str(args.config.resolve())
         config = apply_environment(config, args.environment_name)
         config = apply_model_aliases(config)
         config = apply_provider_presets(config)
         validate_config_validations(config)
-        if deferred_env_path is not None and (config.get("discovery") or args.doctor):
+        # After the `--env` overlay, which may name its own `env_file`. Interactive
+        # runs wait for the selection unless discovery or the doctor needs keys.
+        if deferred_env_path is not None and (
+            not args.interactive or config.get("discovery") or args.doctor
+        ):
             environment = _load_config_env_file(deferred_env_path, args, config)
             deferred_env_path = None
         if args.change_plan:

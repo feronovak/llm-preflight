@@ -10,6 +10,10 @@ All notable changes to this project are documented here.
 - Output says where a model fact came from and how old it is: `data_source`, `data_age_days`, `bundled_status`, `replacement_chain` and `models_data` in JSON and MCP results. See [results](docs/reference/results.md#where-a-model-fact-came-from).
 - When a named replacement is itself retired, or has no retirement row, text output says so (`no retirement row, not verified`) instead of `unknown`.
 
+### Changed
+
+- The 51 retired rows last read on 2026-12-02 and 2026-12-09 (40 Mistral, 8 MiniMax, `gemini-2.5-pro`, `gemini-2.5-flash` and the Bedrock Claude Sonnet 4 row) were read again on 2026-12-23; no status, date or replacement changed. `migrate` and `retirement-pr` keep reporting their outcomes through 2027-01-22 instead of `snapshot_stale` from January 2027. Breaking: every plan hash changes, including plans that name none of these models, so approval receipts verify as `mismatch`, `canary run` refuses its standing approval, and pending `retirement-pr` approval comments no longer match. Record each receipt again with `--dry-run --approval-receipt --replace-approval-receipt`, and use the new `plan=<8 hex>` from the next `retirement-pr` run. For each paid canary, run `canary approve --replace`, move the old ledger file away (it is bound to the old approval), then run `canary run` once with `--start-ledger`. The oldest retirement review date is now 2026-12-15, so `retirement_snapshot.valid_until` in the `--audit-source` JSON and the MCP audit moves from 2027-01-01 to 2027-01-14. `gate` and `verify` verdicts do not change. See [model retirements](docs/guides/retirements.md).
+
 ### Internal
 
 - The bundled price and retirement rows moved to `llm_preflight/data/models.json` with unchanged values. A data-only release is now recognised from that file.

@@ -587,14 +587,13 @@ def test_current_release_refreshes_every_reviewed_snapshot_row():
         "gpt-6.2-cyber",
     }
     assert {row["as_of"] for row in PUBLIC_RETIREMENTS.values()} == {
-        "2026-12-02",
-        "2026-12-09",
         "2026-12-15",
         "2026-12-16",
         "2026-12-18",
         "2026-12-19",
         "2026-12-21",
         "2026-12-22",
+        "2026-12-23",
     }
 
     def retired_on(day):
@@ -614,7 +613,6 @@ def test_current_release_refreshes_every_reviewed_snapshot_row():
         "claude-opus-4-5-20251101",
         "claude-sonnet-4-5-20250929",
     }
-    assert retired_on("2026-12-09") == {"codestral-2501"}
     assert retired_on("2026-12-15") == {
         "muse-spark-1.3-contributor",
         "muse-spark-1.2-contributor",
@@ -633,7 +631,7 @@ def test_current_release_refreshes_every_reviewed_snapshot_row():
         "o3-2025-04-16",
         "o3-pro-2025-06-10",
     }
-    assert retired_on("2026-12-02") == {
+    assert retired_on("2026-12-23") == {
         "gemini-2.5-pro",
         "gemini-2.5-flash",
         "minimax-m2.5",
@@ -647,9 +645,7 @@ def test_current_release_refreshes_every_reviewed_snapshot_row():
     } | {
         model
         for (provider, model), row in PUBLIC_RETIREMENTS.items()
-        if provider in {"mistral", "bedrock"}
-        and model != "codestral-2501"
-        and row["status"] == "retired"
+        if provider in {"mistral", "bedrock"} and row["status"] == "retired"
     }
     # The rows still scheduled to retire (or active) were re-read on 2026-12-19.
     assert retired_on("2026-12-19") == {

@@ -569,13 +569,13 @@ def test_reviewed_native_prices_keep_cache_partitions_and_provenance(
         "gpt-5.6-terra": "2026-12-19",
         "glm-5.3-flash": "2026-12-19",
         "glm-5.3-flashx": "2026-12-19",
-        "MiniMax-M3.1-Flash": "2026-12-15",
-        "MiniMax-M3": "2026-12-15",
-        "MiniMax-M4": "2026-12-15",
-        "MiniMax-M4-Highspeed": "2026-12-15",
+        "MiniMax-M3.1-Flash": "2026-12-23",
+        "MiniMax-M3": "2026-12-23",
+        "MiniMax-M4": "2026-12-23",
+        "MiniMax-M4-Highspeed": "2026-12-23",
         "kimi-k3.1-pro": "2026-12-21",
         "kimi-k3.1-pro-highspeed": "2026-12-21",
-        "claude-mythos-5-1": "2026-12-12",
+        "claude-mythos-5-1": "2026-12-23",
     }
     assert as_of == held_back.get(model, "2026-12-22")
     assert priced["pricing_metadata"]["source_url"].startswith("https://")

@@ -104,7 +104,7 @@ def test_sonnet_5_5_has_bundled_pricing_for_cost_checks():
     assert model["input_cost_per_million"] == 2.0
     assert model["output_cost_per_million"] == 10.0
     assert model["cached_input_cost_per_million"] == 0.1
-    assert model["pricing_metadata"]["as_of"] == "2026-12-12"
+    assert model["pricing_metadata"]["as_of"] == "2026-12-23"
     assert model["pricing_metadata"]["source"] == "official snapshot"
     assert model["pricing_metadata"]["source_url"] == (
         "https://platform.claude.com/docs/en/models/sonnet-5-5/overview"
@@ -124,7 +124,7 @@ def test_haiku_5_5_has_bundled_pricing_for_cost_checks():
     assert model["pricing_metadata"] == {
         "source": "official snapshot",
         "confidence": "official",
-        "as_of": "2026-12-12",
+        "as_of": "2026-12-23",
         "source_url": "https://platform.claude.com/docs/en/models/haiku-5-5/overview",
     }
 
@@ -741,7 +741,7 @@ def test_deepseek_flash_snapshot_uses_conservative_peak_rates(model_id):
     assert model["input_cost_per_million"] == 0.3
     assert model["output_cost_per_million"] == 1.2
     assert model["cached_input_cost_per_million"] == 0.006
-    assert model["pricing_metadata"]["as_of"] == "2026-12-15"
+    assert model["pricing_metadata"]["as_of"] == "2026-12-23"
     assert model["pricing_metadata"]["source_url"] == (
         "https://api-docs.deepseek.com/quick_start/pricing"
     )
@@ -754,7 +754,7 @@ def test_qwen_4_max_official_snapshot_pricing():
     assert model["output_cost_per_million"] == 4.5
     assert model["cached_input_cost_per_million"] is None
     assert model["cache_write_input_cost_per_million"] == 1.875
-    assert model["pricing_metadata"]["as_of"] == "2026-12-15"
+    assert model["pricing_metadata"]["as_of"] == "2026-12-23"
     assert model["pricing_metadata"]["source_url"] == (
         "https://www.alibabacloud.com/help/en/model-studio/model-pricing"
     )
@@ -766,7 +766,7 @@ def test_qwen_3_8_max_official_snapshot_pricing():
     assert model["input_cost_per_million"] == 2.0
     assert model["output_cost_per_million"] == 6.0
     assert model["cached_input_cost_per_million"] is None
-    assert model["pricing_metadata"]["as_of"] == "2026-12-15"
+    assert model["pricing_metadata"]["as_of"] == "2026-12-23"
     assert model["pricing_metadata"]["source_url"] == (
         "https://www.alibabacloud.com/help/en/model-studio/model-pricing"
     )
@@ -778,7 +778,7 @@ def test_qwen_3_8_flash_official_snapshot_pricing():
     assert model["input_cost_per_million"] == 0.15
     assert model["output_cost_per_million"] == 0.47
     assert model["cached_input_cost_per_million"] is None
-    assert model["pricing_metadata"]["as_of"] == "2026-12-15"
+    assert model["pricing_metadata"]["as_of"] == "2026-12-23"
     assert model["pricing_metadata"]["source_url"] == (
         "https://www.alibabacloud.com/help/en/model-studio/model-pricing"
     )
@@ -797,7 +797,7 @@ def test_qwen_3_7_plus_uses_list_rates_not_the_temporary_discount():
         "output_cost_per_million": 4.8,
         "cached_input_cost_per_million": 0.24,
     }
-    assert model["pricing_metadata"]["as_of"] == "2026-12-15"
+    assert model["pricing_metadata"]["as_of"] == "2026-12-23"
     assert (
         estimate_sample_cost({"input_tokens": 400_000, "output_tokens": 0}, model)
         == 0.48
@@ -871,7 +871,7 @@ def test_deepseek_v4_pro_snapshot_uses_conservative_peak_rates():
     assert model["input_cost_per_million"] == 1.32
     assert model["output_cost_per_million"] == 3.96
     assert model["cached_input_cost_per_million"] == 0.044
-    assert model["pricing_metadata"]["as_of"] == "2026-12-15"
+    assert model["pricing_metadata"]["as_of"] == "2026-12-23"
     assert model["pricing_metadata"]["source_url"] == (
         "https://api-docs.deepseek.com/quick_start/pricing"
     )
@@ -918,15 +918,15 @@ def test_public_pricing_snapshot_is_reviewed_for_this_release():
     assert PUBLIC_PRICING == {
         ("zai", "glm-5.3-flash"): (0.15, 0.5, "2026-12-19"),
         ("zai", "glm-5.3-flashx"): (0.37, 1.25, "2026-12-19"),
-        ("anthropic", "claude-mythos-5"): (10.0, 50.0, "2026-12-12"),
-        ("qwen", "qwen4-35b-a3b"): (0.06, 0.36, "2026-12-15"),
-        ("anthropic", "claude-mythos-5-1"): (10, 50, "2026-12-12"),
+        ("anthropic", "claude-mythos-5"): (10.0, 50.0, "2026-12-23"),
+        ("qwen", "qwen4-35b-a3b"): (0.06, 0.36, "2026-12-23"),
+        ("anthropic", "claude-mythos-5-1"): (10, 50, "2026-12-23"),
         ("moonshot", "kimi-k3.1-pro"): (2, 10, "2026-12-21"),
         ("moonshot", "kimi-k3.1-pro-highspeed"): (4, 20, "2026-12-21"),
-        ("minimax", "MiniMax-M3.1-Flash"): (0.15, 0.6, "2026-12-15"),
-        ("minimax", "MiniMax-M3"): (0.3, 1.2, "2026-12-15"),
-        ("minimax", "MiniMax-M4"): (0.8, 3.1, "2026-12-15"),
-        ("minimax", "MiniMax-M4-Highspeed"): (1.6, 6.2, "2026-12-15"),
+        ("minimax", "MiniMax-M3.1-Flash"): (0.15, 0.6, "2026-12-23"),
+        ("minimax", "MiniMax-M3"): (0.3, 1.2, "2026-12-23"),
+        ("minimax", "MiniMax-M4"): (0.8, 3.1, "2026-12-23"),
+        ("minimax", "MiniMax-M4-Highspeed"): (1.6, 6.2, "2026-12-23"),
         ("mistral", "mistral-large-4"): (0.7, 2.1, "2026-12-22"),
         ("mistral", "mistral-large-4-0"): (0.7, 2.1, "2026-12-22"),
         ("mistral", "mistral-small-4-0-26-03"): (0.15, 0.6, "2026-12-19"),
@@ -949,12 +949,12 @@ def test_public_pricing_snapshot_is_reviewed_for_this_release():
         ("cohere", "command-r-plus-04-2024"): (3.0, 15.0, "2026-12-21"),
         ("cohere", "command-r-plus"): (3.0, 15.0, "2026-12-21"),
         ("cohere", "command-light"): (0.3, 0.6, "2026-12-21"),
-        ("meta", "muse-wonder-1.0"): (4.0, 20.0, "2026-12-15"),
-        ("meta", "muse-spark-1.3"): (1.25, 4.25, "2026-12-15"),
-        ("meta", "muse-spark-1.2"): (1.25, 4.25, "2026-12-15"),
-        ("meta", "muse-spark-1.1"): (1.25, 4.25, "2026-12-15"),
-        ("meta", "muse-ember-1.0"): (0.1, 0.5, "2026-12-15"),
-        ("meta", "muse-ember-1.1"): (0.07, 0.35, "2026-12-15"),
+        ("meta", "muse-wonder-1.0"): (4.0, 20.0, "2026-12-23"),
+        ("meta", "muse-spark-1.3"): (1.25, 4.25, "2026-12-23"),
+        ("meta", "muse-spark-1.2"): (1.25, 4.25, "2026-12-23"),
+        ("meta", "muse-spark-1.1"): (1.25, 4.25, "2026-12-23"),
+        ("meta", "muse-ember-1.0"): (0.1, 0.5, "2026-12-23"),
+        ("meta", "muse-ember-1.1"): (0.07, 0.35, "2026-12-23"),
         ("openai", "gpt-5.6-luna"): (0.2, 1.2, "2026-12-22"),
         ("openai", "gpt-5.6-terra"): (2.0, 12.0, "2026-12-19"),
         ("openai", "gpt-5.6-sol"): (5.0, 30.0, "2026-12-19"),
@@ -969,7 +969,7 @@ def test_public_pricing_snapshot_is_reviewed_for_this_release():
         ("openai", "gpt-6.1-terra"): (1.0, 5.0, "2026-12-22"),
         ("openai", "gpt-6.2-astra"): (8.0, 40.0, "2026-12-22"),
         ("openai", "gpt-6.2-sol"): (2.0, 10.0, "2026-12-22"),
-        ("openai", "gpt-6.3-astra"): (8.0, 40.0, "2026-12-12"),
+        ("openai", "gpt-6.3-astra"): (8.0, 40.0, "2026-12-23"),
         ("openai", "gpt-6-sol"): (2.0, 10.0, "2026-12-22"),
         ("openai", "gpt-6-luna"): (0.1, 0.5, "2026-12-22"),
         ("openai", "gpt-6-cyber"): (20.0, 100.0, "2026-12-21"),
@@ -987,9 +987,9 @@ def test_public_pricing_snapshot_is_reviewed_for_this_release():
         ("gemini", "gemini-4-neon"): (3.0, 15.0, "2026-12-22"),
         ("gemini", "gemini-helium"): (1.5, 7.5, "2026-12-19"),
         ("anthropic", "claude-sonnet-5"): (2.0, 10.0, "2026-12-22"),
-        ("anthropic", "claude-sonnet-5-5"): (2.0, 10.0, "2026-12-12"),
-        ("anthropic", "claude-haiku-5-5"): (0.1, 0.5, "2026-12-12"),
-        ("anthropic", "claude-haiku-4-5-20251001"): (1.0, 5.0, "2026-12-12"),
+        ("anthropic", "claude-sonnet-5-5"): (2.0, 10.0, "2026-12-23"),
+        ("anthropic", "claude-haiku-5-5"): (0.1, 0.5, "2026-12-23"),
+        ("anthropic", "claude-haiku-4-5-20251001"): (1.0, 5.0, "2026-12-23"),
         ("anthropic", "claude-fable-5"): (10.0, 50.0, "2026-12-22"),
         ("anthropic", "claude-fable-5-1"): (10.0, 50.0, "2026-12-22"),
         ("anthropic", "claude-fable-5-2"): (8.0, 40.0, "2026-12-22"),
@@ -1008,14 +1008,14 @@ def test_public_pricing_snapshot_is_reviewed_for_this_release():
         ("xai", "grok-4.5"): (2.0, 6.0, "2026-12-22"),
         ("xai", "grok-4.6"): (2.0, 6.0, "2026-12-22"),
         ("xai", "grok-4.7"): (2.0, 6.0, "2026-12-22"),
-        ("deepseek", "deepseek-flash"): (0.3, 1.2, "2026-12-15"),
-        ("deepseek", "deepseek-v4-flash"): (0.3, 1.2, "2026-12-15"),
-        ("deepseek", "deepseek-v4-flash-vision-exp"): (0.3, 1.2, "2026-12-15"),
-        ("deepseek", "deepseek-v4-pro"): (1.32, 3.96, "2026-12-15"),
-        ("qwen", "qwen4-max"): (1.5, 4.5, "2026-12-15"),
-        ("qwen", "qwen3.8-max"): (2.0, 6.0, "2026-12-15"),
-        ("qwen", "qwen3.8-flash"): (0.15, 0.47, "2026-12-15"),
-        ("qwen", "qwen3.7-plus"): (0.4, 1.6, "2026-12-15"),
+        ("deepseek", "deepseek-flash"): (0.3, 1.2, "2026-12-23"),
+        ("deepseek", "deepseek-v4-flash"): (0.3, 1.2, "2026-12-23"),
+        ("deepseek", "deepseek-v4-flash-vision-exp"): (0.3, 1.2, "2026-12-23"),
+        ("deepseek", "deepseek-v4-pro"): (1.32, 3.96, "2026-12-23"),
+        ("qwen", "qwen4-max"): (1.5, 4.5, "2026-12-23"),
+        ("qwen", "qwen3.8-max"): (2.0, 6.0, "2026-12-23"),
+        ("qwen", "qwen3.8-flash"): (0.15, 0.47, "2026-12-23"),
+        ("qwen", "qwen3.7-plus"): (0.4, 1.6, "2026-12-23"),
         ("zai", "glm-5.4"): (1.4, 4.4, "2026-12-19"),
         ("zai", "glm-5.3"): (1.4, 4.4, "2026-12-19"),
         ("typesafe", "jev-latest"): (0.042, 0.0, "2026-12-22"),
@@ -1513,7 +1513,7 @@ def test_claude_mythos_5_uses_its_overview_rates():
     assert model["input_cost_per_million"] == 10.0
     assert model["output_cost_per_million"] == 50.0
     assert model["cached_input_cost_per_million"] == 1.0
-    assert model["pricing_metadata"]["as_of"] == "2026-12-12"
+    assert model["pricing_metadata"]["as_of"] == "2026-12-23"
     assert model["pricing_metadata"]["source_url"] == (
         "https://platform.claude.com/docs/en/models/mythos-5/overview"
     )
@@ -1528,7 +1528,7 @@ def test_qwen4_35b_a3b_uses_international_list_rate():
     assert model["output_cost_per_million"] == 0.36
     assert model["cached_input_cost_per_million"] is None
     assert "cache_write_input_cost_per_million" not in model
-    assert model["pricing_metadata"]["as_of"] == "2026-12-15"
+    assert model["pricing_metadata"]["as_of"] == "2026-12-23"
     assert model["pricing_metadata"]["source_url"] == (
         "https://www.alibabacloud.com/help/en/model-studio/model-pricing"
     )
@@ -1546,7 +1546,7 @@ def test_native_model_studio_cache_price_needs_reviewed_account_evidence(model_i
     assert model["pricing_metadata"]["source_url"] == (
         "https://www.alibabacloud.com/help/en/model-studio/model-pricing"
     )
-    assert model["pricing_metadata"]["as_of"] == "2026-12-15"
+    assert model["pricing_metadata"]["as_of"] == "2026-12-23"
     cached = {"input_tokens": 100, "cached_input_tokens": 50, "output_tokens": 10}
     assert estimate_sample_cost(cached, model) is None
     uncached = {**cached, "cached_input_tokens": 0}
@@ -1733,7 +1733,7 @@ def test_haiku_4_5_and_opus_4_8_price_cache_reads(model_id, inp, cached, url):
 
     assert model["cached_input_cost_per_million"] == cached
     expected_as_of = (
-        "2026-12-12" if model_id == "claude-haiku-4-5-20251001" else "2026-12-22"
+        "2026-12-23" if model_id == "claude-haiku-4-5-20251001" else "2026-12-22"
     )
     assert model["pricing_metadata"]["as_of"] == expected_as_of
     assert model["pricing_metadata"]["source_url"] == url
@@ -2408,3 +2408,59 @@ def test_minimax_m4_highspeed_uses_the_published_rates():
     assert priced["pricing_metadata"]["source_url"] == (
         "https://platform.minimax.io/docs/pricing/overview"
     )
+
+
+def test_refreshed_price_rows_stay_fresh_for_the_release_window():
+    rows = {
+        "openai": ("gpt-6.3-astra",),
+        "anthropic": (
+            "claude-mythos-5",
+            "claude-mythos-5-1",
+            "claude-sonnet-5-5",
+            "claude-haiku-5-5",
+            "claude-haiku-4-5-20251001",
+        ),
+        "deepseek": (
+            "deepseek-flash",
+            "deepseek-v4-flash",
+            "deepseek-v4-flash-vision-exp",
+            "deepseek-v4-pro",
+        ),
+        "qwen": (
+            "qwen4-max",
+            "qwen3.8-max",
+            "qwen3.8-flash",
+            "qwen3.7-plus",
+            "qwen4-35b-a3b",
+        ),
+        "minimax": (
+            "MiniMax-M3.1-Flash",
+            "MiniMax-M3",
+            "MiniMax-M4",
+            "MiniMax-M4-Highspeed",
+        ),
+        "meta": (
+            "muse-wonder-1.0",
+            "muse-spark-1.3",
+            "muse-spark-1.2",
+            "muse-spark-1.1",
+            "muse-ember-1.0",
+            "muse-ember-1.1",
+        ),
+    }
+    keys = [(provider, model) for provider, names in rows.items() for model in names]
+    assert len(keys) == 25
+    assert all(key in PUBLIC_PRICING for key in keys)
+    models = [
+        apply_public_pricing({"provider": provider, "model": model})
+        for provider, model in keys
+    ]
+
+    def summary(today):
+        report = pricing_coverage_report(
+            models, today=today, require_current_pricing=True
+        )
+        return report["summary"]["priced"], report["summary"]["stale"]
+
+    assert summary(date(2027, 1, 22)) == (25, 0)
+    assert summary(date(2027, 1, 23)) == (0, 25)

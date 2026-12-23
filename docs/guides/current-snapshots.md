@@ -11,11 +11,11 @@ public-route rates, not account access or model quality.
 The `gpt-5.6-sol`, `gpt-5.6-terra` rows were re-read on 2026-12-19 and
 become stale on 2027-01-19. The official pages list Sol at 5.00 input and
 30.00 output per million tokens and Terra at 2.00 and 12.00; both are unchanged. The `glm-5.4` row, the eight `mistral-small` and `ministral` rows and the
-`glm-5.3`, `glm-5.3-flash` and `glm-5.3-flashx` rows were re-read on 2026-12-19 and become stale on 2027-01-19; all values are unchanged. The four `deepseek` rows were re-read on 2026-12-15 and become stale on 2027-01-15: prices are unchanged, and `deepseek-flash` is now served by DeepSeek-V4.1-Flash-1214. The four `minimax` rows were re-read against MiniMax's pricing page on 2026-12-15 and become stale on 2027-01-15: the `MiniMax-M3`, `MiniMax-M3.1-Flash` and `MiniMax-M4` prices are unchanged, and `MiniMax-M4-Highspeed` is new. The `gpt-6-cyber` row was re-read on 2026-12-21 and becomes stale on 2027-01-21; all values are unchanged, including the long-context cache-write rate. The two `bedrock` rows were re-read on 2026-12-19 (stale
+`glm-5.3`, `glm-5.3-flash` and `glm-5.3-flashx` rows were re-read on 2026-12-19 and become stale on 2027-01-19; all values are unchanged. The four `deepseek` rows were re-read on 2026-12-23 and become stale on 2027-01-23: prices are unchanged, and `deepseek-flash` is now served by DeepSeek-V4.1-Flash-1214. The four `minimax` rows were re-read against MiniMax's pricing page on 2026-12-23 and become stale on 2027-01-23; all values are unchanged. The `gpt-6-cyber` row was re-read on 2026-12-21 and becomes stale on 2027-01-21; all values are unchanged, including the long-context cache-write rate. The two `bedrock` rows were re-read on 2026-12-19 (stale
 2027-01-19; unchanged) and the six `cohere` rows on 2026-12-21 (stale 2027-01-21; unchanged). The `kimi-k3.1-pro` and `kimi-k3.1-pro-highspeed` rows were reviewed on 2026-12-21 and become stale on 2027-01-21; the values are unchanged. Every other price row
 was reviewed on 2026-12-22 and becomes stale on 2027-01-22; one value is new, the `gpt-4.1-nano` cached-input rate of 0.025.
 Google's pricing page no longer has its own `gemini-4-argon` section: it bills Argon requests at the Carbon rates, which the row matches. Explicit owner overrides
-retain their own evidence and review dates. The six `meta` Muse rows were re-read against Meta's pricing page on 2026-12-15 with every value unchanged, and become stale on 2027-01-15. The `claude-mythos-5`, `claude-mythos-5-1`, `claude-sonnet-5-5`, `claude-haiku-5-5` and `claude-haiku-4-5-20251001` rows were re-read against their official overview pages on 2026-12-12 and become stale on 2027-01-12. The `claude-opus-5-6`, `claude-sonnet-5-6` and `gpt-6.2-cyber` rows were read from their official pages on 2026-12-22 and become stale on 2027-01-22. The `gpt-6.3-astra` row was reviewed on 2026-12-12 and becomes stale on 2027-01-12. The five `qwen` rows were re-read on 2026-12-15 and become stale on 2027-01-15. The four `mistral-5` rows (Flash and Nano, each with its `mistral-5-0` alias) were read from Mistral's pricing page on 2026-12-18 and become stale on 2027-01-18; both models are in Public Preview and were measured live on 2026-12-19. The `gemini-helium` row was read from Google's pricing page on 2026-12-19 and becomes stale on 2027-01-19.
+retain their own evidence and review dates. The six `meta` Muse rows were re-read against Meta's pricing page on 2026-12-23 with every value unchanged, and become stale on 2027-01-23. The `claude-mythos-5`, `claude-mythos-5-1`, `claude-sonnet-5-5`, `claude-haiku-5-5` and `claude-haiku-4-5-20251001` rows were re-read against their official overview pages on 2026-12-23 and become stale on 2027-01-23. The `claude-opus-5-6`, `claude-sonnet-5-6` and `gpt-6.2-cyber` rows were read from their official pages on 2026-12-22 and become stale on 2027-01-22. The `gpt-6.3-astra` row was reviewed on 2026-12-23 and becomes stale on 2027-01-23. The five `qwen` rows were re-read on 2026-12-23 and become stale on 2027-01-23. The four `mistral-5` rows (Flash and Nano, each with its `mistral-5-0` alias) were read from Mistral's pricing page on 2026-12-18 and become stale on 2027-01-18; both models are in Public Preview and were measured live on 2026-12-19. The `gemini-helium` row was read from Google's pricing page on 2026-12-19 and becomes stale on 2027-01-19.
 
 The [latest comparison](observed-model-comparison.md) measured 38 models with
 eight cases each: 19 native routes on 2026-10-29, Claude Fable 5.2 and
@@ -83,7 +83,7 @@ Responses API, so a run needs `adapter: openai_responses`.
 | `openai` | `gpt-6.1-terra` | 1.00 | 5.00 | 2026-12-22 |
 | `openai` | `gpt-6.2-astra` | 8.00 | 40.00 | 2026-12-22 |
 | `openai` | `gpt-6.2-sol` | 2.00 | 10.00 | 2026-12-22 |
-| `openai` | `gpt-6.3-astra` | 8.00 | 40.00 | 2026-12-12 |
+| `openai` | `gpt-6.3-astra` | 8.00 | 40.00 | 2026-12-23 |
 | `openai` | `gpt-6-sol` | 2.00 | 10.00 | 2026-12-22 |
 | `openai` | `gpt-6-luna` | 0.10 | 0.50 | 2026-12-22 |
 | `openai` | `gpt-6-cyber` | 20.00 | 100.00 | 2026-12-21 |
@@ -112,9 +112,9 @@ Responses API, so a run needs `adapter: openai_responses`.
 | `anthropic` | `claude-sonnet-4-6` | 3.00 | 15.00 | 2026-12-22 |
 | `anthropic` | `claude-sonnet-5` | 2.00 | 10.00 | 2026-12-22 |
 | `anthropic` | `claude-sonnet-5-6` | 2.00 | 10.00 | 2026-12-22 |
-| `anthropic` | `claude-sonnet-5-5` | 2.00 | 10.00 | 2026-12-12 |
-| `anthropic` | `claude-haiku-5-5` | 0.10 | 0.50 | 2026-12-12 |
-| `anthropic` | `claude-haiku-4-5-20251001` | 1.00 | 5.00 | 2026-12-12 |
+| `anthropic` | `claude-sonnet-5-5` | 2.00 | 10.00 | 2026-12-23 |
+| `anthropic` | `claude-haiku-5-5` | 0.10 | 0.50 | 2026-12-23 |
+| `anthropic` | `claude-haiku-4-5-20251001` | 1.00 | 5.00 | 2026-12-23 |
 | `gemini` | `gemini-4-argon` | 4.00 | 20.00 | 2026-12-22 |
 | `gemini` | `gemini-4-carbon` | 4.00 | 20.00 | 2026-12-22 |
 | `gemini` | `gemini-4-hydrogen` | 1.50 | 7.50 | 2026-12-22 |
@@ -131,25 +131,25 @@ Responses API, so a run needs `adapter: openai_responses`.
 | `xai` | `grok-4.20-0309-reasoning` | 1.25 | 2.50 | 2026-12-22 |
 | `xai` | `grok-4.20-0309-non-reasoning` | 1.25 | 2.50 | 2026-12-22 |
 | `xai` | `grok-4.20-multi-agent-0309` | 1.25 | 2.50 | 2026-12-22 |
-| `deepseek` | `deepseek-flash` | 0.30 | 1.20 | 2026-12-15 |
-| `deepseek` | `deepseek-v4-flash` | 0.30 | 1.20 | 2026-12-15 |
-| `deepseek` | `deepseek-v4-flash-vision-exp` | 0.30 | 1.20 | 2026-12-15 |
-| `deepseek` | `deepseek-v4-pro` | 1.32 | 3.96 | 2026-12-15 |
-| `qwen` | `qwen4-max` | 1.50 | 4.50 | 2026-12-15 |
-| `qwen` | `qwen3.8-max` | 2.00 | 6.00 | 2026-12-15 |
-| `qwen` | `qwen3.8-flash` | 0.15 | 0.47 | 2026-12-15 |
-| `qwen` | `qwen3.7-plus` | 0.40 | 1.60 | 2026-12-15 |
+| `deepseek` | `deepseek-flash` | 0.30 | 1.20 | 2026-12-23 |
+| `deepseek` | `deepseek-v4-flash` | 0.30 | 1.20 | 2026-12-23 |
+| `deepseek` | `deepseek-v4-flash-vision-exp` | 0.30 | 1.20 | 2026-12-23 |
+| `deepseek` | `deepseek-v4-pro` | 1.32 | 3.96 | 2026-12-23 |
+| `qwen` | `qwen4-max` | 1.50 | 4.50 | 2026-12-23 |
+| `qwen` | `qwen3.8-max` | 2.00 | 6.00 | 2026-12-23 |
+| `qwen` | `qwen3.8-flash` | 0.15 | 0.47 | 2026-12-23 |
+| `qwen` | `qwen3.7-plus` | 0.40 | 1.60 | 2026-12-23 |
 | `zai` | `glm-5.4` | 1.40 | 4.40 | 2026-12-19 |
 | `zai` | `glm-5.3` | 1.40 | 4.40 | 2026-12-19 |
 | `zai` | `glm-5.3-flash` | 0.15 | 0.50 | 2026-12-19 |
 | `zai` | `glm-5.3-flashx` | 0.37 | 1.25 | 2026-12-19 |
-| `anthropic` | `claude-mythos-5-1` | 10.00 | 50.00 | 2026-12-12 |
+| `anthropic` | `claude-mythos-5-1` | 10.00 | 50.00 | 2026-12-23 |
 | `moonshot` | `kimi-k3.1-pro` | 2.00 | 10.00 | 2026-12-21 |
 | `moonshot` | `kimi-k3.1-pro-highspeed` | 4.00 | 20.00 | 2026-12-21 |
-| `minimax` | `MiniMax-M3.1-Flash` | 0.15 | 0.60 | 2026-12-15 |
-| `minimax` | `MiniMax-M3` | 0.30 | 1.20 | 2026-12-15 |
-| `minimax` | `MiniMax-M4` | 0.80 | 3.10 | 2026-12-15 |
-| `minimax` | `MiniMax-M4-Highspeed` | 1.60 | 6.20 | 2026-12-15 |
+| `minimax` | `MiniMax-M3.1-Flash` | 0.15 | 0.60 | 2026-12-23 |
+| `minimax` | `MiniMax-M3` | 0.30 | 1.20 | 2026-12-23 |
+| `minimax` | `MiniMax-M4` | 0.80 | 3.10 | 2026-12-23 |
+| `minimax` | `MiniMax-M4-Highspeed` | 1.60 | 6.20 | 2026-12-23 |
 | `mistral` | `mistral-large-4` | 0.70 | 2.10 | 2026-12-22 |
 | `mistral` | `mistral-large-4-0` | 0.70 | 2.10 | 2026-12-22 |
 | `mistral` | `mistral-small-4-0-26-03` | 0.15 | 0.60 | 2026-12-19 |
@@ -166,27 +166,27 @@ Responses API, so a run needs `adapter: openai_responses`.
 | `mistral` | `mistral-5-0-nano` | 0.105 | 0.30 | 2026-12-18 |
 | `bedrock` | `global.amazon.ergo-1.0` | 1.00 | 3.00 | 2026-12-19 |
 | `bedrock` | `us.amazon.ergo-1.0` | 1.10 | 3.30 | 2026-12-19 |
-| `anthropic` | `claude-mythos-5` | 10.00 | 50.00 | 2026-12-12 |
-| `qwen` | `qwen4-35b-a3b` | 0.06 | 0.36 | 2026-12-15 |
+| `anthropic` | `claude-mythos-5` | 10.00 | 50.00 | 2026-12-23 |
+| `qwen` | `qwen4-35b-a3b` | 0.06 | 0.36 | 2026-12-23 |
 | `cohere` | `command-r-plus-08-2024` | 2.50 | 10.00 | 2026-12-21 |
 | `cohere` | `command-r-03-2024` | 0.50 | 1.50 | 2026-12-21 |
 | `cohere` | `command-r` | 0.50 | 1.50 | 2026-12-21 |
 | `cohere` | `command-r-plus-04-2024` | 3.00 | 15.00 | 2026-12-21 |
 | `cohere` | `command-r-plus` | 3.00 | 15.00 | 2026-12-21 |
 | `cohere` | `command-light` | 0.30 | 0.60 | 2026-12-21 |
-| `meta` | `muse-wonder-1.0` | 4.00 | 20.00 | 2026-12-15 |
-| `meta` | `muse-spark-1.3` | 1.25 | 4.25 | 2026-12-15 |
-| `meta` | `muse-spark-1.2` | 1.25 | 4.25 | 2026-12-15 |
-| `meta` | `muse-spark-1.1` | 1.25 | 4.25 | 2026-12-15 |
-| `meta` | `muse-ember-1.0` | 0.10 | 0.50 | 2026-12-15 |
-| `meta` | `muse-ember-1.1` | 0.07 | 0.35 | 2026-12-15 |
+| `meta` | `muse-wonder-1.0` | 4.00 | 20.00 | 2026-12-23 |
+| `meta` | `muse-spark-1.3` | 1.25 | 4.25 | 2026-12-23 |
+| `meta` | `muse-spark-1.2` | 1.25 | 4.25 | 2026-12-23 |
+| `meta` | `muse-spark-1.1` | 1.25 | 4.25 | 2026-12-23 |
+| `meta` | `muse-ember-1.0` | 0.10 | 0.50 | 2026-12-23 |
+| `meta` | `muse-ember-1.1` | 0.07 | 0.35 | 2026-12-23 |
 | `typesafe` | `jev-latest` | 0.042 | 0.00 | 2026-12-22 |
 | `typesafe` | `jev-1.13.0` | 0.042 | 0.00 | 2026-12-22 |
 | `typesafe` | `jev-1.14.0` | 0.042 | 0.00 | 2026-12-22 |
 
 Meta rows are the standard Model API rates from Meta's
 [pricing page](https://dev.meta.ai/docs/pricing-rate-limits), read on
-2026-12-15, and apply only on
+2026-12-23, and apply only on
 `https://api.meta.ai/v1`. The `muse-ember-1.0` input, cache and output rates
 triple above 200,000 input tokens, for the whole request; `muse-ember-1.1` has
 one rate at any length. The `muse-ember-1.1` row is the list rate (0.002 cache
@@ -203,7 +203,7 @@ Code subscription is not affected.
 
 The `claude-mythos-5` row comes from its
 [model page](https://platform.claude.com/docs/en/models/mythos-5/overview),
-read on 2026-12-05: 10.00 input, 1.00 cache read and 50.00 output. Anthropic
+read on 2026-12-23: 10.00 input, 1.00 cache read and 50.00 output. Anthropic
 publishes cache-write rates for this model, 12.50 (5-minute) and 20.00 (1-hour)
 per million tokens, but they are not bundled on purpose. A run that reports
 cache writes therefore has an unknown cost, and its decision is `inconclusive`
@@ -211,7 +211,7 @@ cache writes therefore has an unknown cost, and its decision is `inconclusive`
 
 The `qwen4-35b-a3b` row is the Singapore/International list rate on
 [Alibaba's pricing page](https://www.alibabacloud.com/help/en/model-studio/model-pricing),
-read on 2026-12-15, one band up to 1M input tokens; the free quota is excluded.
+read on 2026-12-23, one band up to 1M input tokens; the free quota is excluded.
 Its cache prices are shown only in the account console, so reported cache hits
 or writes leave cost unknown. No Qwen retirement rows are bundled. Two live
 requests on the native route on 2026-12-05 reported usage the bundled rates
@@ -259,7 +259,7 @@ route, settings and date.
 
 The Qwen 4 Max, Qwen 3.8 Max and Flash rows use Model Studio Singapore/International standard
 input/output prices, rechecked against [Alibaba's pricing page](https://www.alibabacloud.com/help/en/model-studio/model-pricing)
-on December 15. Other regions and deployment scopes require their own reviewed
+on December 23. Other regions and deployment scopes require their own reviewed
 overrides. For these models, [cache prices](https://www.alibabacloud.com/help/en/model-studio/context-cache)
 must come from the account console. The source defaults their cache-hit rate
 to `null`, so reported cache hits leave cost unknown until an explicit reviewed

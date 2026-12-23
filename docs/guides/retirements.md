@@ -91,9 +91,10 @@ default, a Python f-string at a model key, or a `model`, `model_id` or
 an ID, such as `local`, is skipped. Neither changes the decision or the exit
 code. A known family ID quoted inside a runtime-built value, such as
 `${{ inputs.model || 'gpt-4o' }}`, is still a reference with its verdict. A
-value that looks like a secret is not reported, with two known exceptions: a bare YAML
-value that starts like a known family under a secret-marked key
-(`MODEL_PASSWORD: o1-…`), and an ID-shaped value under a key such as
+value that looks like a secret can still be reported in two cases. First, a value that
+starts like a known model family: any quoted string, under any key and in any scanned
+format, or a bare YAML value under a secret-marked model key
+(`MODEL_PASSWORD: o1-…`). Second, any ID-shaped value under a key such as
 `DB_PASS_MODEL`. Review the output before sharing it.
 
 Inside a Git work tree the scan reads the files Git considers part of the

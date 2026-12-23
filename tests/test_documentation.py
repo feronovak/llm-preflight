@@ -1111,7 +1111,8 @@ def test_readme_new_section_names_what_2_32_6_changes_for_users():
         "--replace-approval-receipt",
         "canary approve --replace",
         "`--contract-check`",
-        "exit 2 where they exited 130",
+        "exits 2 where it exited 130",
+        "`--change-plan` without a config",
         "full 2.32.6 entries",
     ):
         assert text in words

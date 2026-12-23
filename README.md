@@ -153,9 +153,9 @@ For benchmark runs, read the decision before acting:
   finds some, it exits 2 and writes nothing where it edited and exited 0.
   Commit first, or pass `--allow-dirty`. See the
   [retirement fix guide](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/retirement-fix-pr.md).
-- Price and retirement rows that would have gone stale from January 2027 were
-  re-read and re-dated. Breaking: every plan hash changes, so record approval
-  receipts again with
+- 25 price rows and 51 retired retirement rows that would have gone stale
+  between 2027-01-02 and 2027-01-15 were re-read and re-dated. Breaking: every
+  plan hash changes, so record approval receipts again with
   `--dry-run --approval-receipt --replace-approval-receipt`, and use the new
   `plan=<8 hex>` for `retirement-pr`. For each paid canary, run
   `canary approve --replace`, move the old ledger file away, then run
@@ -165,8 +165,9 @@ For benchmark runs, read the decision before acting:
 - New users: the provider starter passes `--contract-check` as written, a
   failing check says why, and `init` warns when the chosen model is retired or
   retiring.
-- A prompt that gets no input without a terminal says what to pass instead.
-  Breaking: these cases exit 2 where they exited 130.
+- A prompt that gets no input without a terminal says what to pass instead, and
+  `--change-plan` without a config says that it needs one. Breaking: a prompt
+  without input exits 2 where it exited 130.
 
 See the [CHANGELOG](https://github.com/feronovak/llm-preflight/blob/main/CHANGELOG.md) for the full 2.32.6 entries, including
 the `Breaking:` changes and the known issues.

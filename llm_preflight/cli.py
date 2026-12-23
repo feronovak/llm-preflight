@@ -92,6 +92,7 @@ from .interactive import InteractiveServices, select_interactively
 from .migrate import build_report as build_migrate_report
 from .migrate import exit_code as migrate_exit_code
 from .migrate import format_report as format_migrate_report
+from .migrate import models_data_flag
 from .presets import preset_warnings
 from .pricing import (
     annotate_coverage,
@@ -807,6 +808,7 @@ def _change_plan_commands(
 ) -> list[str]:
     command = f"{_display_command()} {shlex.quote(str(config_path))}"
     suffix = f" --env {shlex.quote(environment)}" if environment else ""
+    suffix += models_data_flag()
     commands = [f"{command} --doctor{suffix} --json"]
     if contract_fixtures_declared(config):
         commands.append(f"{command} --contract-check{suffix} --json")
@@ -1184,7 +1186,7 @@ def _migrate_pointer(retirements: dict[str, Any], config_path: Path | None) -> s
     return (
         "Next: preview the provider-named replacements without a provider call: "
         f"{_display_command()} migrate {shlex.quote(str(config_path))} "
-        f"--output {target}\n"
+        f"--output {target}{models_data_flag()}\n"
     )
 
 

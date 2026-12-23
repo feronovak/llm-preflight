@@ -22,7 +22,7 @@ from typing import Any
 from . import retirements
 from .approval import load_approval_receipt, verify_approval_receipt
 from .features import apply_model_aliases, apply_smoke_mode
-from .model_data import active, active_label
+from .model_data import DEFAULT_OVERLAY, active, active_label
 from .providers import PROVIDER_DEFAULTS, bedrock_region
 from .redaction import redact_secrets
 from .retirements import (
@@ -341,16 +341,28 @@ def _quoted(path: Path) -> str:
     return shlex.quote(_printable(str(path)))
 
 
+def models_data_flag() -> str:
+    """The `--models-data` a printed follow-up command needs to read the same rows.
+
+    Empty without an overlay, and for the default file, which is read anyway.
+    """
+    label = active_label()
+    if label is None or label == DEFAULT_OVERLAY.as_posix():
+        return ""
+    return f" --models-data {_quoted(Path(label))}"
+
+
 def _commands(config_path: Path, output: Path) -> tuple[str, str]:
     receipt = _quoted(output.parent / f"{output.stem}.approval.json")
     record = (
         f"llm-preflight {_quoted(output)} --dry-run --approval-receipt {receipt} "
         '--approval-note "<why you approve this spend>" '
         "--approval-expires-at <ISO-8601 time with timezone>"
+        f"{models_data_flag()}"
     )
     run = (
         f"llm-preflight migrate {_quoted(config_path)} --output {_quoted(output)} "
-        f"--run --verify-approval-receipt {receipt}"
+        f"--run --verify-approval-receipt {receipt}{models_data_flag()}"
     )
     return record, run
 
@@ -387,7 +399,7 @@ def _after_smoke(replacement: str, smoke: dict[str, Any]) -> str:
 def _rewrite_command(config_path: Path, output: Path) -> str:
     return (
         f"llm-preflight migrate {_quoted(config_path)} --output {_quoted(output)} "
-        "--replace"
+        f"--replace{models_data_flag()}"
     )
 
 

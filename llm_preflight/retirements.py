@@ -470,12 +470,12 @@ def output_fields(
 
 
 def cleared_retirement(name: str, verdict: dict[str, Any]) -> str | None:
-    """Text for an overlay row that turns a bundled retirement into a pass."""
+    """Text for an overlay row that leaves a bundled retirement not reported."""
     overlay = active()
     if (
         overlay is None
         or verdict.get("bundled_status") != "retired"
-        or verdict["status"] != "active"
+        or verdict["status"] not in {"active", "unknown"}
     ):
         return None
     return (

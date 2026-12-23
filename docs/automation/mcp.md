@@ -362,7 +362,8 @@ The server exposes nine tools.
 `audit_source`, `validate_config`, `dry_run_plan`, `migrate_plan` and
 `run_preflight` read the workspace's `.llm-preflight/models.json`
 ([your own model rows](../reference/configuration.md#your-own-model-rows)). No
-tool takes a path for it, so an agent cannot choose the data that judges it.
+tool accepts a path for it, but an agent that can write files in the workspace
+can create or change that file.
 `verify` and `gate` ignore it.
 
 ## Discover the safe workflow

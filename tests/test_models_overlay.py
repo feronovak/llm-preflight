@@ -778,3 +778,108 @@ def test_replay_takes_no_rate_saved_from_an_older_overlay(project):
     assert priced["input_cost_per_million"] == 7.0
     assert priced["cache_write_input_cost_per_million"] == 3.0
     assert "cached_input_cost_per_million" not in priced
+
+
+# --- an overlay must not quietly drop a bundled retirement ----------------------
+
+
+@pytest.mark.parametrize("flags", [["--dry-run"], ["--doctor"]])
+def test_an_overlay_without_the_region_says_it_drops_a_retirement(
+    project, monkeypatch, capsys, flags
+):
+    model = "anthropic.claude-sonnet-4-20250514-v1:0"
+    other_region = {
+        "regions": ["eu-west-1"],
+        "status": "retired",
+        "retirement_date": "2026-10-14",
+    }
+    _overlay(
+        project,
+        retirements={
+            "bedrock": {model: _retirement("retired", regions=[other_region])}
+        },
+    )
+    config = _config(
+        project,
+        _model(
+            model,
+            "bedrock",
+            base_url="https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1",
+        ),
+    )
+    monkeypatch.setenv("AWS_BEARER_TOKEN_BEDROCK", "fake-key-for-test")
+
+    _code, out, err = _run(monkeypatch, capsys, config, *flags)
+
+    assert "is retired in the bundled snapshot" in out, err
+
+
+# --- printed follow-up commands keep the models data file -----------------------
+
+
+def _retiring_overlay(project, path):
+    return _overlay(
+        project,
+        path,
+        retirements={
+            "openai": {"gpt-4.1": _retirement("retired", replacement="gpt-5.5")}
+        },
+    )
+
+
+@pytest.mark.parametrize(
+    "path,flag",
+    [("my rows.json", " --models-data 'my rows.json'"), (DEFAULT, "")],
+)
+def test_migrate_commands_carry_the_models_data_file(
+    project, monkeypatch, capsys, path, flag
+):
+    _retiring_overlay(project, path)
+    flags = ["--models-data", path] if flag else []
+    config = _config(project, _model("gpt-4.1"))
+    output = project / "candidate.json"
+    command = ["migrate", config, "--output", output, "--json", *flags]
+
+    _code, out, err = _run(monkeypatch, capsys, *command)
+    approval = json.loads(out)["approval"]
+    output.write_text("{}")
+    _code, changed, err = _run(
+        monkeypatch,
+        capsys,
+        *command,
+        "--verify-approval-receipt",
+        project / "candidate.approval.json",
+    )
+
+    printed = [approval["record_command"], approval["run_command"]]
+    printed += [s for s in json.loads(changed)["next_steps"] if "--replace" in s]
+    assert len(printed) == 3, err
+    for text in printed:
+        assert ("--models-data" in text) == bool(flag), text
+        assert flag in text
+
+
+def test_dry_run_migrate_pointer_carries_the_models_data_file(
+    project, monkeypatch, capsys
+):
+    _retiring_overlay(project, "rows.json")
+    config = _config(project, _model("gpt-4.1"))
+
+    _code, out, err = _run(
+        monkeypatch, capsys, config, "--dry-run", "--models-data", "rows.json"
+    )
+
+    pointer = next(
+        line for line in out.splitlines() if line.startswith("Next: preview")
+    )
+    assert pointer.endswith("--models-data rows.json"), err
+
+
+def test_change_plan_commands_carry_the_models_data_file(project):
+    overlay = model_data.find_overlay(_retiring_overlay(project, "rows.json"))
+    config = _config(project, _model("gpt-4.1"))
+
+    with model_data.applied(overlay):
+        commands = cli._change_plan_commands(json.loads(config.read_text()), config)
+
+    assert all(f"--models-data {overlay.label}" in command for command in commands)

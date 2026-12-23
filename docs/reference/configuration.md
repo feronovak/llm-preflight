@@ -152,7 +152,8 @@ The [schema](configuration-schema.md#models-data-file) lists every key.
   `attest`, `verify`, `gate`, `retirement-pr`, `canary`, `report`,
   `pricing-refresh` and the `catalog` commands do not: a file in a pull request
   must not clear the gate that judges it, or lower the cost an approval binds.
-  Those commands keep the bundled rows.
+  Those commands keep the bundled rows. `attest` still seals results of a run
+  that was costed with the file.
 - `--init` and `--diff` read no model rows.
 
 For CI to see the file, commit it. If `.llm-preflight` is in your `.gitignore`

@@ -104,7 +104,7 @@ def _status(row: dict[str, Any], where: str) -> None:
         row.get("status") in _STATUSES,
         f"{where} status must be one of {', '.join(_STATUSES)}",
     )
-    if row.get("retirement_date") is not None:
+    if "retirement_date" in row:
         _date(row["retirement_date"], f"{where} retirement_date")
 
 

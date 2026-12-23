@@ -1105,3 +1105,18 @@ def test_interactive_run_without_save_responses_keeps_only_the_preview(
     assert samples
     assert all("response" not in sample for sample in samples)
     assert any("PRIVATE-CUSTOMER-DATA" in s["response_preview"] for s in samples)
+
+
+def test_interactive_preview_reads_the_models_data_file(monkeypatch, tmp_path, capsys):
+    path = tmp_path / "config.json"
+    path.write_text(json.dumps(mock_config()))
+    data = tmp_path / "models.json"
+    data.write_text(json.dumps({"schema_version": 1}))
+    responses = iter(["all", "", "1", "4"])
+    monkeypatch.setattr("builtins.input", lambda _: next(responses))
+    argv = ["llm-preflight", str(path), "--interactive", "--dry-run", "--json"]
+    monkeypatch.setattr(sys, "argv", [*argv, "--models-data", str(data)])
+
+    cli.main()
+
+    assert json.loads(capsys.readouterr().out)["models_data"] == str(data)

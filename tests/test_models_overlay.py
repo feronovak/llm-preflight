@@ -319,6 +319,7 @@ INVALID = {
         source_url="https://a.com/\u001b[2J"
     ),
     "unknown status": _retirement_document(status="gone"),
+    "null retirement date": _retirement_document(retirement_date=None),
     "redirected without route": _retirement_document(redirected=True),
     "colliding keys": _document(
         retirements={"openai": {"a": _retirement(), "A": _retirement()}}

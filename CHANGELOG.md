@@ -6,7 +6,7 @@ All notable changes to this project are documented here.
 
 ### Fixed
 
-- `--env NAME` now loads the `env_file` of that environment. In 2.14.0 to 2.32.4, a run, `--doctor` or `--replay` loaded the base `env_file` (or `.env.production`), so requests could be billed to the base account. `--interactive` already loaded the right file. See [configuration](docs/reference/configuration-schema.md).
+- `--env NAME` now loads the `env_file` of that environment. In 2.14.0 to 2.32.4, a run, `--doctor` or `--replay` without `--interactive` loaded the base `env_file` (or `.env.production`), so requests could be billed to the base account. `--interactive` was affected in 2.14.0 to 2.20.1 and has loaded the right file since 2.21.0. See [configuration](docs/reference/configuration-schema.md).
 
 ### Known issues
 

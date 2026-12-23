@@ -143,9 +143,10 @@ For benchmark runs, read the decision before acting:
 
 - `--env NAME` now loads the `env_file` of that environment, so a run,
   `--doctor` or `--replay` uses its credentials. In 2.14.0 to 2.32.4 they
-  loaded the base `env_file` (or `.env.production`), so requests could be billed
-  to the base account. `--env-file` and `--no-env-file` still override both.
-  `--interactive` already loaded the right file. See
+  loaded the base `env_file` (or `.env.production`) without `--interactive`, so
+  requests could be billed to the base account. `--interactive` was affected in
+  2.14.0 to 2.20.1 and has loaded the right file since 2.21.0. `--env-file` and
+  `--no-env-file` still override both `env_file` settings. See
   [configuration](https://github.com/feronovak/llm-preflight/blob/main/docs/reference/configuration.md).
 
 See the [CHANGELOG](https://github.com/feronovak/llm-preflight/blob/main/CHANGELOG.md) for the full 2.32.5 entries and the

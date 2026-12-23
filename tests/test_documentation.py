@@ -1064,6 +1064,12 @@ def test_changelog_carries_open_known_issues_into_2_32_5():
             assert issue.replace("to 2.32.3:", "to 2.32.4:") in current
     assert not any("`--env NAME`" in issue for issue in current)
     assert "2.14.0 to 2.32.4" in section("2.32.5").split("### Known issues")[0]
+    readme = (ROOT / "README.md").read_text().split("## New")[1].split("\n## ")[0]
+    for text in (section("2.32.5"), readme):
+        words = " ".join(text.split())
+        assert "`--interactive` was affected in 2.14.0 to 2.20.1" in words
+        assert "has loaded the right file since 2.21.0" in words
+        assert "already loaded the right file" not in words
 
 
 def test_changelog_names_the_receipts_a_changed_plan_shape_invalidates():

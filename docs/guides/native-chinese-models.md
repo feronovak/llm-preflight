@@ -41,10 +41,11 @@ Review the account's region and deployment scope against
 [Model Studio pricing](https://www.alibabacloud.com/help/en/model-studio/model-pricing).
 Its cache-hit rate is deliberately `null`: Alibaba directs Qwen 3.8 and
 Qwen 4 Max cache prices to the account console, so `qwen4-max` has no bundled
-cache-hit rate either. Copy the reviewed rate into
-`cached_input_cost_per_million` in your local configuration, together with
-`input_cost_per_million` and `output_cost_per_million`, before relying on
-cache-hit cost figures. Otherwise cached requests retain unknown cost;
+cache-hit or cache-write rate either. Copy the reviewed rates into
+`cached_input_cost_per_million` and `cache_write_input_cost_per_million` in your
+local configuration, together with `input_cost_per_million` and
+`output_cost_per_million`, before relying on cached cost figures. Otherwise
+requests that report cache hits or writes retain unknown cost;
 neither OpenRouter nor QwenCloud cache rates are substituted.
 
 ## Validate locally first

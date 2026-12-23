@@ -43,7 +43,7 @@ PUBLIC_PRICING: dict[tuple[str, str], tuple[float, float, str]] = {
     ("openai", "gpt-6.1-terra"): (1.0, 5.0, "2026-12-22"),
     ("openai", "gpt-6.2-astra"): (8.0, 40.0, "2026-12-22"),
     ("openai", "gpt-6.2-sol"): (2.0, 10.0, "2026-12-22"),
-    ("openai", "gpt-6.3-astra"): (8.0, 40.0, "2026-12-12"),
+    ("openai", "gpt-6.3-astra"): (8.0, 40.0, "2026-12-23"),
     ("openai", "gpt-6-sol"): (2.0, 10.0, "2026-12-22"),
     ("openai", "gpt-6-luna"): (0.1, 0.5, "2026-12-22"),
     ("openai", "gpt-6-cyber"): (20.0, 100.0, "2026-12-21"),
@@ -59,9 +59,9 @@ PUBLIC_PRICING: dict[tuple[str, str], tuple[float, float, str]] = {
     ("gemini", "gemini-4-neon"): (3.0, 15.0, "2026-12-22"),
     ("gemini", "gemini-helium"): (1.5, 7.5, "2026-12-19"),
     ("anthropic", "claude-sonnet-5"): (2.0, 10.0, "2026-12-22"),
-    ("anthropic", "claude-sonnet-5-5"): (2.0, 10.0, "2026-12-12"),
-    ("anthropic", "claude-haiku-5-5"): (0.1, 0.5, "2026-12-12"),
-    ("anthropic", "claude-haiku-4-5-20251001"): (1.0, 5.0, "2026-12-12"),
+    ("anthropic", "claude-sonnet-5-5"): (2.0, 10.0, "2026-12-23"),
+    ("anthropic", "claude-haiku-5-5"): (0.1, 0.5, "2026-12-23"),
+    ("anthropic", "claude-haiku-4-5-20251001"): (1.0, 5.0, "2026-12-23"),
     ("anthropic", "claude-fable-5"): (10.0, 50.0, "2026-12-22"),
     ("anthropic", "claude-fable-5-1"): (10.0, 50.0, "2026-12-22"),
     ("anthropic", "claude-fable-5-2"): (8.0, 40.0, "2026-12-22"),
@@ -82,14 +82,14 @@ PUBLIC_PRICING: dict[tuple[str, str], tuple[float, float, str]] = {
     ("xai", "grok-4.5"): (2.0, 6.0, "2026-12-22"),
     ("xai", "grok-4.6"): (2.0, 6.0, "2026-12-22"),
     ("xai", "grok-4.7"): (2.0, 6.0, "2026-12-22"),
-    ("deepseek", "deepseek-flash"): (0.3, 1.2, "2026-12-15"),
-    ("deepseek", "deepseek-v4-flash"): (0.3, 1.2, "2026-12-15"),
-    ("deepseek", "deepseek-v4-flash-vision-exp"): (0.3, 1.2, "2026-12-15"),
-    ("deepseek", "deepseek-v4-pro"): (1.32, 3.96, "2026-12-15"),
-    ("qwen", "qwen4-max"): (1.5, 4.5, "2026-12-15"),
-    ("qwen", "qwen3.8-max"): (2.0, 6.0, "2026-12-15"),
-    ("qwen", "qwen3.8-flash"): (0.15, 0.47, "2026-12-15"),
-    ("qwen", "qwen3.7-plus"): (0.4, 1.6, "2026-12-15"),
+    ("deepseek", "deepseek-flash"): (0.3, 1.2, "2026-12-23"),
+    ("deepseek", "deepseek-v4-flash"): (0.3, 1.2, "2026-12-23"),
+    ("deepseek", "deepseek-v4-flash-vision-exp"): (0.3, 1.2, "2026-12-23"),
+    ("deepseek", "deepseek-v4-pro"): (1.32, 3.96, "2026-12-23"),
+    ("qwen", "qwen4-max"): (1.5, 4.5, "2026-12-23"),
+    ("qwen", "qwen3.8-max"): (2.0, 6.0, "2026-12-23"),
+    ("qwen", "qwen3.8-flash"): (0.15, 0.47, "2026-12-23"),
+    ("qwen", "qwen3.7-plus"): (0.4, 1.6, "2026-12-23"),
     ("zai", "glm-5.4"): (1.4, 4.4, "2026-12-19"),
     ("zai", "glm-5.3"): (1.4, 4.4, "2026-12-19"),
     ("cohere", "command-r-plus-08-2024"): (2.5, 10.0, "2026-12-21"),
@@ -103,13 +103,13 @@ PUBLIC_PRICING: dict[tuple[str, str], tuple[float, float, str]] = {
     ("typesafe", "jev-1.14.0"): (0.042, 0.0, "2026-12-22"),
     ("zai", "glm-5.3-flash"): (0.15, 0.5, "2026-12-19"),
     ("zai", "glm-5.3-flashx"): (0.37, 1.25, "2026-12-19"),
-    ("anthropic", "claude-mythos-5-1"): (10, 50, "2026-12-12"),
+    ("anthropic", "claude-mythos-5-1"): (10, 50, "2026-12-23"),
     ("moonshot", "kimi-k3.1-pro"): (2, 10, "2026-12-21"),
     ("moonshot", "kimi-k3.1-pro-highspeed"): (4, 20, "2026-12-21"),
-    ("minimax", "MiniMax-M3.1-Flash"): (0.15, 0.6, "2026-12-15"),
-    ("minimax", "MiniMax-M3"): (0.3, 1.2, "2026-12-15"),
-    ("minimax", "MiniMax-M4"): (0.8, 3.1, "2026-12-15"),
-    ("minimax", "MiniMax-M4-Highspeed"): (1.6, 6.2, "2026-12-15"),
+    ("minimax", "MiniMax-M3.1-Flash"): (0.15, 0.6, "2026-12-23"),
+    ("minimax", "MiniMax-M3"): (0.3, 1.2, "2026-12-23"),
+    ("minimax", "MiniMax-M4"): (0.8, 3.1, "2026-12-23"),
+    ("minimax", "MiniMax-M4-Highspeed"): (1.6, 6.2, "2026-12-23"),
     ("mistral", "mistral-large-4"): (0.7, 2.1, "2026-12-22"),
     ("mistral", "mistral-large-4-0"): (0.7, 2.1, "2026-12-22"),
     ("mistral", "mistral-small-4-0-26-03"): (0.15, 0.6, "2026-12-19"),
@@ -124,16 +124,16 @@ PUBLIC_PRICING: dict[tuple[str, str], tuple[float, float, str]] = {
     ("mistral", "mistral-5-0-flash"): (0.21, 0.6, "2026-12-18"),
     ("mistral", "mistral-5-nano"): (0.105, 0.3, "2026-12-18"),
     ("mistral", "mistral-5-0-nano"): (0.105, 0.3, "2026-12-18"),
-    ("meta", "muse-wonder-1.0"): (4.0, 20.0, "2026-12-15"),
-    ("meta", "muse-spark-1.3"): (1.25, 4.25, "2026-12-15"),
-    ("meta", "muse-spark-1.2"): (1.25, 4.25, "2026-12-15"),
-    ("meta", "muse-spark-1.1"): (1.25, 4.25, "2026-12-15"),
-    ("meta", "muse-ember-1.0"): (0.1, 0.5, "2026-12-15"),
-    ("meta", "muse-ember-1.1"): (0.07, 0.35, "2026-12-15"),
+    ("meta", "muse-wonder-1.0"): (4.0, 20.0, "2026-12-23"),
+    ("meta", "muse-spark-1.3"): (1.25, 4.25, "2026-12-23"),
+    ("meta", "muse-spark-1.2"): (1.25, 4.25, "2026-12-23"),
+    ("meta", "muse-spark-1.1"): (1.25, 4.25, "2026-12-23"),
+    ("meta", "muse-ember-1.0"): (0.1, 0.5, "2026-12-23"),
+    ("meta", "muse-ember-1.1"): (0.07, 0.35, "2026-12-23"),
     ("bedrock", "global.amazon.ergo-1.0"): (1.0, 3.0, "2026-12-19"),
     ("bedrock", "us.amazon.ergo-1.0"): (1.1, 3.3, "2026-12-19"),
-    ("anthropic", "claude-mythos-5"): (10.0, 50.0, "2026-12-12"),
-    ("qwen", "qwen4-35b-a3b"): (0.06, 0.36, "2026-12-15"),
+    ("anthropic", "claude-mythos-5"): (10.0, 50.0, "2026-12-23"),
+    ("qwen", "qwen4-35b-a3b"): (0.06, 0.36, "2026-12-23"),
 }
 
 _PROVIDER_PRICING_PAGES = {
@@ -719,7 +719,7 @@ PUBLIC_PRICING_DETAILS: dict[tuple[str, str], dict[str, Any]] = {
     },
     ("qwen", "qwen4-max"): {
         "cached_input_cost_per_million": None,
-        "cache_write_input_cost_per_million": 1.875,
+        "cache_write_input_cost_per_million": None,
     },
     ("qwen", "qwen3.8-max"): {
         "cached_input_cost_per_million": None,
@@ -963,9 +963,15 @@ GEMINI_4_WRITES_BILLED_FROM = date(2027, 1, 12)
 
 
 def sets_write_rate(model: dict[str, Any]) -> bool:
-    """True when the row or any of its pricing tiers states a cache-write rate."""
+    """True when the row or any of its pricing tiers states a cache-write rate.
+
+    A bundled row's null rate means unknown, so it states none.
+    """
     tiers = model.get("pricing_tiers")
-    return "cache_write_input_cost_per_million" in model or (
+    bundled_null = (model.get("pricing_metadata") or {}).get(
+        "source"
+    ) == "official snapshot" and model.get("cache_write_input_cost_per_million") is None
+    return ("cache_write_input_cost_per_million" in model and not bundled_null) or (
         isinstance(tiers, list)
         and any(
             isinstance(tier, dict) and "cache_write_input_cost_per_million" in tier
@@ -1239,7 +1245,8 @@ def owner_price_warnings(
     other owner price field the snapshot replaces is ignored, and this names
     it, including owner pricing_tiers on a row whose bundled price has none.
     An owner cache write rate is the exception: it applies where the
-    bundled row has no write rate, so it is not warned about.
+    bundled row has no write rate, so it is not warned about. A row that
+    marks the write rate unknown (null) replaces it and is warned about.
     """
     resolved = {_entry_key(m): m for m in resolved_models}
     warnings: list[dict[str, Any]] = []

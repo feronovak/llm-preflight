@@ -77,7 +77,6 @@ _NOT_A_NAME = {
     "file",
     "format",
     "help",
-    "key",
     "kind",
     "label",
     "message",
@@ -94,8 +93,20 @@ _NOT_A_NAME = {
 }
 # A key with one of these holds a credential: its value is never read.
 _SECRET_PARTS = ("apikey", "credential", "passphrase", "passwd", "password", "secret")
-_SECRET_WORDS = {"auth", "authorization", "keys", "oauth", "pwd"}
-_KEY_OWNERS = {"access", "api", "client", "private"}
+# Whole words, also with a trailing number such as `key2`.
+_SECRET_WORDS = {
+    "auth",
+    "authorization",
+    "bearer",
+    "cred",
+    "creds",
+    "jwt",
+    "key",
+    "keys",
+    "oauth",
+    "passcode",
+    "pwd",
+}
 # `model`, `models` and one-word forms such as `llmmodel` or `modelname`.
 _MODEL_WORD = re.compile(r"[a-z0-9]*model(?:s|names?|ids?)?")
 _RUNTIME_ARGUMENTS = {"model", "model_id", "model_name"}
@@ -145,14 +156,13 @@ def _is_model_key(key: str) -> bool:
 def _marks_secret(key: str) -> bool:
     words = _words(key)
     return any(
-        word in _SECRET_WORDS
+        word.rstrip("0123456789") in _SECRET_WORDS
         or word.endswith(("token", "tokens"))
         or any(part in word for part in _SECRET_PARTS)
         for word in words
     ) or any(
-        (first in _KEY_OWNERS and second in {"key", "keys"})
         # `DB_PASS`, but not the `pass` of `first_pass_model`.
-        or (first == "pass" and not _MODEL_WORD.fullmatch(second))
+        first == "pass" and not _MODEL_WORD.fullmatch(second)
         for first, second in pairwise((*words, ""))
     )
 
@@ -405,7 +415,9 @@ _YAML_ENTRY = re.compile(
 # One `key: value` entry of an object written as `{...}`.
 _PAIR = re.compile(
     r"\s*(?P<key>\"[^\"\n]*\"|'[^'\n]*'|[\w$.\-]+)\s*:\s*"
-    r"(?:(?P<string>" + _STRING + r"|`[^`]*`)|(?P<bare>[^\s,{}\[\]\"'`][^,{}\[\]\n]*))"
+    r"(?:(?P<string>"
+    + _STRING
+    + r"|`[^`]*`)|(?P<bare>[^\s,{}\[\]\"'`](?:[^,{}\[\]\n]*[^\s,{}\[\]])?))"
     r"\s*(?:,|(?=\}))"
 )
 
@@ -488,9 +500,7 @@ def _pair_hits(text: str, offset: int, bare: bool) -> Iterator[_Hit]:
         key = pair["key"].strip("\"'")
         if string := pair["string"]:
             yield _nested(_quoted_hit(pair.start("string"), string, key))
-        elif bare and (value := (pair["bare"] or "").rstrip()).casefold() not in (
-            _YAML_NOT_TEXT
-        ):
+        elif bare and (value := pair["bare"] or "").casefold() not in (_YAML_NOT_TEXT):
             start = pair.start("bare")
             yield _nested(_Hit(start, start + len(value), value, key))
         position = pair.end()

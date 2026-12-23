@@ -71,11 +71,13 @@ A model is found by where it is, not only by its name:
 
 A value at a model key is a reference when it is one word with a letter and
 either a digit or a hyphen, and is not a URL or a file name. A key that ends in
-a word such as `type`, `dir`, `path`, `url`, `version`, `provider`, `config` or
-`key` does not name a model, unless its value has a known family prefix. A key
-with a word that marks a secret (`password`, `passwd`, `pass`, `secret`, `token`,
-`auth`, `credential`, `api_key` and the like) is not read by position, whatever
-else it says: `MODEL_DB_PASSWORD` is never a model. A reference with no snapshot row is `unknown (no data)`: it is counted,
+a word such as `type`, `dir`, `path`, `url`, `version`, `provider` or `config`
+does not name a model, unless its value has a known family prefix. A key with a
+word that marks a secret (`password`, `passwd`, `pass`, `secret`, `token`,
+`key`, `auth`, `credential`, `jwt`, `bearer` and the like) is not read by
+position, whatever else it says: `MODEL_DB_PASSWORD` does not name a model.
+Only a known family ID there is still reported. The word list cannot name every
+secret. A reference with no snapshot row is `unknown (no data)`: it is counted,
 never dropped. An ID that is exactly one bundled row's ID takes that row's
 provider, except Bedrock and Foundry IDs, which stay `unknown`. An ID found
 only by its position with a route prefix such as `azure/` or `vertex_ai/` gets

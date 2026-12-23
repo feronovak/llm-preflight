@@ -379,6 +379,16 @@ def test_unclosed_lists_and_long_flow_lines_take_linear_time(tmp_path, name, pie
     assert time.perf_counter() - started < 2
 
 
+@pytest.mark.parametrize("name", ["c.ts", "c.yaml"])
+def test_a_long_run_of_spaces_in_a_mapping_takes_linear_time(tmp_path, name):
+    text = "model: {a: b" + " " * 20_000 + "x\n"
+
+    started = time.perf_counter()
+    audit_source_text(tmp_path / name, text, today=TODAY)
+
+    assert time.perf_counter() - started < 1
+
+
 @pytest.mark.parametrize(
     "model",
     [
@@ -423,6 +433,18 @@ def test_models_path_prefix_keeps_its_provider(tmp_path):
         "MODEL_DB_PASS",
         "model_passphrase",
         "MODEL_DB_PASS_PROD",
+        "MODEL_KEY_PROD",
+        "modelKeyProd",
+        "OPENAI_MODEL_KEY_2",
+        "MODEL_KEY2",
+        "MODEL_KEY_ID",
+        "MODEL_ACCOUNT_KEY_PROD",
+        "MODEL_SIGNING_KEY_PROD",
+        "MODEL_ENCRYPTION_KEY_V2",
+        "MODEL_JWT",
+        "MODEL_BEARER",
+        "MODEL_PASSCODE",
+        "MODEL_DB_CREDS",
     ],
 )
 @pytest.mark.parametrize(

@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Any
 
 from .approval import create_approval_receipt, write_approval_receipt
+from .attestation import printable
 from .features import _file_model_entries
 from .git import run_git
 from .migrate import (
@@ -35,7 +36,7 @@ from .migrate import (
 from .migrate import _load as _load_config
 from .redaction import redact_secrets
 from .retirements import DEFAULT_MAX_AGE_DAYS
-from .source_audit import audit_source
+from .source_audit import audit_source, display_path
 
 SCHEMA_VERSION = 1
 BRANCH = "llm-preflight/retirement-fix"
@@ -461,6 +462,53 @@ def _other_configs_kept(
     return kept
 
 
+def _uncommitted(root: Path, swaps: list[dict[str, Any]]) -> list[str]:
+    """Changed tracked files below root, and untracked files a swap would edit."""
+    changed = run_git(
+        root,
+        "diff",
+        "--name-only",
+        "-z",
+        "--relative",
+        "--ignore-submodules=all",
+        "HEAD",
+        "--",
+        ".",
+    )
+    untracked = run_git(
+        root,
+        "ls-files",
+        "-z",
+        "--others",
+        "--exclude-standard",
+        "--",
+        *sorted({f":(literal){swap['path']}" for swap in swaps}),
+    )
+    return [name for name in (changed.stdout + untracked.stdout).split("\0") if name]
+
+
+def _require_committed(root: Path, swaps: list[dict[str, Any]]) -> None:
+    """Refuse to edit over work Git could not restore. Outside Git, proceed."""
+    resolved = root.resolve()
+    if not any((place / ".git").exists() for place in (resolved, *resolved.parents)):
+        return
+    try:
+        names = _uncommitted(resolved, swaps)
+    except (OSError, ValueError, subprocess.CalledProcessError) as exc:
+        raise ValueError(
+            "Git could not compare --source with HEAD (no commit yet?), so it may "
+            "hold uncommitted changes; commit them or pass --allow-dirty"
+        ) from exc
+    if not names:
+        return
+    shown = ", ".join(printable(display_path(name)) for name in names[:3])
+    more = f" and {len(names) - 3} more" if len(names) > 3 else ""
+    raise ValueError(
+        f"--source has uncommitted changes ({shown}{more}); "
+        "commit them or pass --allow-dirty"
+    )
+
+
 def _tested_ref(root: Path) -> str | None:
     try:
         return run_git(root, "rev-parse", "HEAD").stdout.strip() or None
@@ -547,6 +595,7 @@ def run(
     plan_for: Callable[[Path], dict[str, Any]],
     smoke_for: Callable[[Path], dict[str, Any]],
     approval: tuple[str, str, str] | None = None,
+    allow_dirty: bool = False,
 ) -> dict[str, Any]:
     """One retirement fix. `approval` is (comment, approver, comment URL).
 
@@ -560,6 +609,9 @@ def run(
     protected = {candidate.resolve()} if candidate else set()
     swaps, skipped = collect_swaps(root, today, protected)
     swaps = _other_configs_kept(swaps, skipped, config, root)
+    # Before build_report, which already writes the candidate file.
+    if swaps and not approval and not allow_dirty:
+        _require_committed(root, swaps)
     report = None
     if config and swaps:
         report = build_report(

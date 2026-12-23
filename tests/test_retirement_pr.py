@@ -1,4 +1,5 @@
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -1063,6 +1064,7 @@ def _with_submodule(repo, where="sub", extra=()):
     _git(repo, "init", "-q")
     _git(repo, "submodule", "add", "-q", str(inner), where)
     _git(repo, "add", ".")
+    _git(repo, "commit", "-qm", "outer")
 
 
 def test_reference_in_submodule_is_skipped_and_not_written(
@@ -1102,6 +1104,7 @@ def test_file_deep_in_submodule_is_skipped_and_prefix_sibling_is_swapped(
     (repo / "subway").mkdir()
     (repo / "subway" / "x.py").write_text('M = "gpt-4o"\n', encoding="utf-8")
     _git(repo, "add", "subway")
+    _git(repo, "commit", "-qm", "sibling")
     result = _prepare(monkeypatch, capsys, repo)
     reasons = {s["path"]: s["reason"] for s in result["skipped"]}
     assert reasons["sub/a/b.py"] == "submodule"
@@ -1142,3 +1145,151 @@ def test_audit_source_still_reports_submodule_reference(
     found = {r["path"]: r for r in out["references"]}
     assert found["sub/lib.py"]["retirement"]["status"] == "retiring"
     assert out["decision"] == "inconclusive"
+
+
+def _commit_all(repo):
+    if not (repo / ".git").exists():
+        _git(repo, "init", "-q")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-qm", "tree")
+
+
+def _edit(repo, name="app.py"):
+    path = repo / name
+    path.write_text(path.read_text(encoding="utf-8") + "# wip\n", encoding="utf-8")
+
+
+def _tree(repo):
+    return {
+        path.relative_to(repo): path.read_bytes()
+        for path in repo.rglob("*")
+        if path.is_file() and ".git" not in path.parts
+    }
+
+
+def _assert_refused(repo, outcome, *names):
+    code, result, err = outcome
+    assert code == 2
+    assert result is None
+    assert "--allow-dirty" in err
+    assert all(name in err for name in names)
+    assert not (repo.parent / "body.md").exists()
+
+
+@pytest.mark.parametrize("stage", [False, True], ids=["unstaged", "staged"])
+def test_uncommitted_changes_are_refused_before_any_write(
+    rows, spend, repo, monkeypatch, capsys, stage
+):
+    _commit_all(repo)
+    _edit(repo)
+    if stage:
+        _git(repo, "add", "app.py")
+    before = _tree(repo)
+
+    outcome = _run(monkeypatch, capsys, repo)
+
+    _assert_refused(repo, outcome, "app.py")
+    assert _tree(repo) == before
+
+
+def test_untracked_file_it_would_edit_is_refused(
+    rows, spend, repo, monkeypatch, capsys
+):
+    _commit_all(repo)
+    (repo / "new [1].py").write_text('MODEL = "gpt-4o"\n', encoding="utf-8")
+    before = _tree(repo)
+
+    outcome = _run(monkeypatch, capsys, repo)
+
+    _assert_refused(repo, outcome, "new [1].py")
+    assert _tree(repo) == before
+
+
+def test_unrelated_untracked_and_touched_files_are_allowed(
+    rows, spend, repo, monkeypatch, capsys
+):
+    _commit_all(repo)
+    (repo / "notes.txt").write_text("scratch\n", encoding="utf-8")
+    os.utime(repo / "app.py", (1, 1))
+
+    result = _prepare(monkeypatch, capsys, repo)
+
+    assert "app.py" in {swap["path"] for swap in result["swaps"]}
+
+
+def test_changes_outside_the_source_directory_are_allowed(
+    rows, spend, repo, monkeypatch, capsys
+):
+    (repo / "src").mkdir()
+    (repo / "app.py").rename(repo / "src" / "app.py")
+    _commit_all(repo)
+    _edit(repo, "benchmark.json")
+
+    result = _prepare(monkeypatch, capsys, repo / "src", config=None)
+
+    assert "app.py" in {swap["path"] for swap in result["swaps"]}
+
+
+def test_repository_without_a_commit_is_refused(rows, spend, repo, monkeypatch, capsys):
+    _git(repo, "init", "-q")
+    before = _tree(repo)
+
+    _assert_refused(repo, _run(monkeypatch, capsys, repo))
+    assert _tree(repo) == before
+
+
+def test_repository_git_cannot_read_is_refused(rows, spend, repo, monkeypatch, capsys):
+    (repo / ".git").mkdir()
+    before = _tree(repo)
+
+    _assert_refused(repo, _run(monkeypatch, capsys, repo))
+    assert _tree(repo) == before
+
+
+def test_nothing_to_replace_in_a_dirty_tree_still_exits_0(
+    rows, spend, repo, monkeypatch, capsys
+):
+    del rows["openai", "gpt-4o"], rows["openai", "gpt-4.1"]
+    _commit_all(repo)
+    _edit(repo)
+
+    assert _prepare(monkeypatch, capsys, repo)["decision"] == "none"
+
+
+def test_allow_dirty_edits_a_tree_with_uncommitted_changes(
+    rows, spend, repo, monkeypatch, capsys
+):
+    _commit_all(repo)
+    _edit(repo)
+
+    code, result, _ = _run(monkeypatch, capsys, repo, "--allow-dirty")
+
+    assert code == 0
+    assert "app.py" in {swap["path"] for swap in result["swaps"]}
+    assert "# wip" in (repo / "app.py").read_text(encoding="utf-8")
+
+
+def test_approval_run_does_not_check_for_uncommitted_changes(
+    rows, spend, repo, monkeypatch, capsys
+):
+    line = _line(monkeypatch, capsys, repo)
+    checkout = _main_checkout(repo)
+    _commit_all(checkout)
+    _edit(checkout)
+
+    code, result, _ = _approve(monkeypatch, capsys, checkout, line)
+
+    assert code == 0
+    assert result["stage"] == "run"
+
+
+def test_allow_dirty_with_an_approval_comment_is_a_usage_error(
+    rows, spend, repo, monkeypatch, capsys
+):
+    code, _, err = _approve(
+        monkeypatch, capsys, repo, "/llm-preflight approve", "--allow-dirty"
+    )
+
+    assert code == 2
+    assert "--allow-dirty cannot be combined with --approve-comment" in err
+    assert spend["benchmark"] == 0

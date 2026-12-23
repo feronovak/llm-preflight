@@ -122,8 +122,9 @@ when an agent needs structured tool requests instead of CLI commands.
 Use `back` at a selection prompt to revisit the previous one (`back` at the
 action menu edits the choices), and `q` to cancel. At an export path, press
 Enter to go back; `back` would be used as the file name.
-Invalid selections explain the problem and let you try again. Ctrl-C or EOF
-ends with exit 130 and keeps exports you already saved. Plain output has no
+Invalid selections explain the problem and let you try again. Ctrl-C, or
+Ctrl-D in a terminal, ends with exit 130. Input that ends while stdin is not a
+terminal exits 2. Both keep exports you already saved. Plain output has no
 screen-clearing sequences when redirected; with `--json`, prompts, menus and
 progress go to stderr and stdout contains the final JSON document. The
 `--approve-to` offer after a passing run is the exception: it prints to stdout,

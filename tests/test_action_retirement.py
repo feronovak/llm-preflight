@@ -850,3 +850,32 @@ def test_template_approved_check_is_gated_and_tests_the_default_branch():
     assert re.search(r"^on:\n  schedule:", TEMPLATE, re.MULTILINE)
     assert "workflow_dispatch:" in TEMPLATE
     assert "types: [created]" in TEMPLATE
+
+
+def test_prepare_with_a_changed_tracked_file_still_opens_the_pr(sandbox):
+    checkout = sandbox.checkout()
+    app = checkout / "app.py"
+    app.write_text(app.read_text() + "# written by an earlier step\n")
+
+    result = sandbox.prepare(checkout)
+
+    assert result.returncode == 0, result.stderr
+    assert "gpt-5.6-luna" in sandbox.remote_file(BRANCH, "app.py")
+
+
+def test_prepare_omits_allow_dirty_for_an_older_package(sandbox):
+    command = sandbox.bin / "llm-preflight"
+    newer = sandbox.bin / "newer"
+    command.rename(newer)
+    command.write_text(
+        "#!/bin/bash\n"
+        'if [ "$*" = "retirement-pr --help" ]; then echo "--approve-comment"; exit 0; fi\n'
+        'for arg in "$@"; do [ "$arg" != "--allow-dirty" ] || exit 64; done\n'
+        f'exec "{newer}" "$@"\n'
+    )
+    command.chmod(0o755)
+
+    result = sandbox.prepare(sandbox.checkout())
+
+    assert result.returncode == 0, result.stderr
+    assert "gpt-5.6-luna" in sandbox.remote_file(BRANCH, "app.py")

@@ -1105,3 +1105,22 @@ def test_interactive_run_without_save_responses_keeps_only_the_preview(
     assert samples
     assert all("response" not in sample for sample in samples)
     assert any("PRIVATE-CUSTOMER-DATA" in s["response_preview"] for s in samples)
+
+
+def test_interactive_end_of_input_without_a_terminal_exits_2(
+    monkeypatch, tmp_path, capsys
+):
+    path = tmp_path / "config.json"
+    path.write_text(json.dumps(mock_config()))
+    monkeypatch.setattr(sys, "stdin", io.StringIO())
+    monkeypatch.setattr(
+        sys, "argv", ["llm-preflight", str(path), "--interactive", "--no-env-file"]
+    )
+
+    with pytest.raises(SystemExit) as exc:
+        cli.main()
+
+    assert exc.value.code == 2
+    err = capsys.readouterr().err
+    assert "run it in a terminal" in err
+    assert "saved exports were kept" in err

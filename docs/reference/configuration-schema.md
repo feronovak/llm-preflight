@@ -190,3 +190,36 @@ The supported schema subset is `type`, `properties`, `required`, `items`,
 avoid claiming portability the providers may not share.
 A parameter `type` is one supported JSON Schema type string; a list such as
 `["string", "null"]` is a config error (exit 2; `gate` exits 3 with `config_error`).
+
+## Models data file
+
+The [overlay file](configuration.md#your-own-model-rows) is JSON of at most
+1 MiB with `schema_version` (`1`) and the optional objects `retirements` and
+`prices`, each `{provider: {model: row}}`. Unknown keys, unknown providers and
+duplicate keys are errors.
+
+Every row needs `as_of` (`YYYY-MM-DD`, not in the future) and `source_url`
+(`https`, no spaces), and may carry `note`, a string the tool ignores. Model
+keys, `replacement` and `routes_to` match `[A-Za-z0-9][A-Za-z0-9._:/@-]*`.
+
+| Retirement row key | Meaning |
+|---|---|
+| `status` | Required: `active`, `deprecated` or `retired`. |
+| `retirement_date` | `YYYY-MM-DD`. |
+| `replacement` | The model ID the provider names. |
+| `redirected`, `routes_to` | `true` and the target ID for an alias that routes elsewhere. |
+| `regions` | `bedrock` only: a list of `{regions, status, retirement_date}`, all three required. |
+
+A retirement key is matched like a model ID: lower case, last path segment and,
+for Bedrock, the base ID without its profile prefix. Two keys that match the
+same model are an error. A price key is matched as written.
+
+| Price row key | Meaning |
+|---|---|
+| `input_cost_per_million`, `output_cost_per_million` | Required, USD per million tokens, zero or more. |
+| `cached_input_cost_per_million`, `cache_write_input_cost_per_million` | A rate, or `null` for published as unknown. An absent cached rate bills cached tokens at the input rate. |
+| `pricing_tiers` | A list of rate objects, each with input and output rates and optionally `up_to_input_tokens`. |
+| `change` | Rates that apply from the date in `from`. |
+
+`foundry` price rows are refused, because a Foundry price depends on the
+deployment type; set the price in the config.

@@ -256,6 +256,10 @@ gate itself does not check signatures. On other
 private repositories GitHub does not offer artifact attestations, so the
 record stays unsigned and the CI artifact is the evidence.
 
+`attest`, `verify` and `gate` ignore a
+[models data file](../reference/configuration.md#your-own-model-rows): a file in
+the pull request cannot clear the gate that judges it.
+
 ## Freshness
 
 A record stays fresh for 30 days after its run: `valid_until` is the check's

@@ -196,6 +196,12 @@ inconclusive; any known cost is displayed as an incomplete subtotal. Reports
 include warmup cost, and omit cost-based recommendations for a model with
 incomplete evidence. Token subtotals must be read alongside `usage_coverage`.
 
+A price from your
+[models data file](../reference/configuration.md#your-own-model-rows) replaces
+the bundled row, is labelled `models overlay`, and goes stale after 30 days like
+a bundled one. `canary` and `retirement-pr` ignore the file, so it cannot lower
+the maximum cost an approval binds.
+
 ## Snapshot verification
 
 The bundled direct-provider snapshot is release-reviewed evidence. Each model

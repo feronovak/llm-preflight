@@ -54,6 +54,8 @@ make check-dist
 - `profiles.py` defines built-in tests and deterministic evaluators;
   `pricing.py`, `presets.py`, `env.py`, `redaction.py`, and `security.py` are
   focused supporting modules.
+- `data/models.json` holds the price and retirement rows; `model_data.py` loads
+  and validates them and a user's overlay file.
 - Matching `tests/test_*.py` files are the executable behavior contract.
 
 ## Pull requests
@@ -62,7 +64,8 @@ make check-dist
 - Include tests for bug fixes and behavior changes.
 - Do not commit credentials, `.env.production`, benchmark results, prompts
   containing private data, or provider response payloads.
-- Update public pricing with an official source and an `as_of` date.
+- Update public pricing and retirement rows in `llm_preflight/data/models.json`,
+  each with an official `source_url` and an `as_of` date.
 - Run `make audit` with the `audit` optional dependencies before submitting
   security-sensitive changes.
 - Before a release, run `make release-freshness`; the

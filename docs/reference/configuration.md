@@ -96,6 +96,65 @@ Bundled prices are resolved when available. An unlisted model stays unpriced
 until reviewed rate evidence is supplied; do not copy zero prices into a live
 model merely to silence a warning. See [pricing and safety](../guides/pricing-and-safety.md).
 
+## Your own model rows
+
+The prices and retirement rows are data shipped with the package. To correct a
+row, or add a model it does not list, write `.llm-preflight/models.json` in the
+directory you run in, or pass `--models-data FILE`, which replaces that default
+file. No parent directory is searched.
+
+```json
+{
+  "schema_version": 1,
+  "retirements": {
+    "openai": {
+      "my-model": {
+        "status": "deprecated",
+        "retirement_date": "2027-03-01",
+        "replacement": "my-next-model",
+        "as_of": "2026-12-23",
+        "source_url": "https://example.com/deprecations"
+      }
+    }
+  },
+  "prices": {
+    "openai": {
+      "my-model": {
+        "input_cost_per_million": 1.0,
+        "output_cost_per_million": 4.0,
+        "as_of": "2026-12-23",
+        "source_url": "https://example.com/pricing"
+      }
+    }
+  }
+}
+```
+
+The [schema](configuration-schema.md#models-data-file) lists every key.
+
+- A row here replaces the whole bundled row with the same provider and model.
+  Retirement and price rows are separate, and no field is merged.
+- A price in the config, or from a live catalog, still wins over a price row. A
+  custom `base_url` voids a price row as it voids a bundled price.
+- A row goes stale 30 days after its `as_of`, like a bundled row, so an override
+  cannot last silently. The text then names this file.
+- Output says which layer answered (`data_source`). Where a row turns a bundled
+  `retired` into a pass, text output says so and `--doctor` warns.
+- An invalid file exits 2 (an MCP tool returns an error). It is never ignored.
+- An approval receipt stops matching when a row starts or stops answering for a
+  selected model. Rows for other models do not change the receipt.
+- The main command (audit, doctor, dry run, pricing check, runs, interactive),
+  `migrate`, the MCP tools `audit_source`, `validate_config`, `dry_run_plan`,
+  `migrate_plan` and `run_preflight`, and the Action's `preflight` mode read it.
+  `attest`, `verify`, `gate`, `retirement-pr`, `canary`, `report`,
+  `pricing-refresh` and the `catalog` commands do not: a file in a pull request
+  must not clear the gate that judges it, or lower the cost an approval binds.
+  Those commands keep the bundled rows.
+- `--init` and `--diff` read no model rows.
+
+For CI to see the file, commit it. If `.llm-preflight` is in your `.gitignore`
+(`catalog init` adds it), run `git add -f .llm-preflight/models.json`.
+
 ## Reuse an existing project env file
 
 Set a config-relative `env_file` to reference an existing local file without

@@ -35,6 +35,11 @@ The repository's `Marketplace Action smoke` workflow passes no
 `package-version`; it installs the `action.yml` default, which must be a
 published package.
 
+`preflight` mode applies a committed `.llm-preflight/models.json` from the
+checkout ([your own model rows](../reference/configuration.md#your-own-model-rows));
+there is no input for it. Gate, canary and retirement-PR modes ignore it. This
+needs a `package-version` that includes the feature.
+
 ## Scheduled canary
 
 To watch a frozen contract for silent provider changes, copy

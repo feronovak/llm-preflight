@@ -211,3 +211,11 @@ defect the build introduces still fails its gate.
 **Why:** Both checks are local and need no credential. This is the plugin's own review of that widening: `migrate`, `draft-contract`, `canary` and live runs stay out of it.
 
 **Consequence:** The hook writes no approval receipt and starts no paid run. Its hook file is `hooks/claude-hooks.json`, named by the Claude Code manifest, because Codex loads `hooks/hooks.json` by default and the Codex plugin has no hook.
+
+## A user's model rows do not reach the commands that judge or bind
+
+**Decision:** `.llm-preflight/models.json` and `--models-data` replace bundled rows in the main command (audit, doctor, dry run, pricing check, runs, interactive), `migrate`, the MCP tools `audit_source`, `validate_config`, `dry_run_plan`, `migrate_plan` and `run_preflight`, and the Action's `preflight` mode. `attest`, `verify`, `gate`, `retirement-pr`, `canary`, `report`, `pricing-refresh` and the `catalog` commands ignore them. MCP reads the workspace file only and takes no path argument.
+
+**Why:** `gate` must not be cleared by a file in the pull request it judges; its contract and route hashes hold no prices. `retirement-pr` and `canary` bind spend approvals, and an overlay price could understate the maximum cost. An agent must not pick the data that judges it.
+
+**Consequence:** This can be widened later without a break. A verdict an overlay row answers is part of the dry-run plan; the age of a row is not.

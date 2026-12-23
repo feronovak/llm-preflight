@@ -26,6 +26,10 @@ outputs, three contract failures and five Kimi rate-limit errors; after the GLM 
 from October 14 is retained separately. Unmeasured added providers keep fixture-only
 coverage; this pricing table does not establish access or model quality.
 
+The rows live in `llm_preflight/data/models.json`. You can replace or add rows
+for your own project with a
+[models data file](../reference/configuration.md#your-own-model-rows).
+
 ## Native routes
 
 | Provider | Default key | Role |

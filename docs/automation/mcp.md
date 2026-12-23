@@ -359,6 +359,12 @@ The server exposes nine tools.
 | `migrate_plan` | Takes `config` and returns the CLI `migrate --json` report: the provider-named replacement for each retired or retiring model, an inline redacted `candidate_config` (`path: null`; the whole object is `null` when there is nothing safe to write), `smoke: null` and `approval.state: missing`, with the decision as the first text line. Writes no file and runs no smoke. A config with `discovery` is rejected. The candidate is inline only and `next_steps` uses CLI wording (`--output PATH`), which this tool has no argument for: save `candidate_config.config` as a workspace file beside the source config, then run `validate_config`, `dry_run_plan` and, after explicit approval, `run_preflight` with `confirm_paid_run`. | Never contacts a provider or loads credentials. |
 | `draft_contract` | Takes a workspace-relative `path`, an optional `target` (`FILE` or `FILE:NAME` relative to `path`, or a JSON Schema file relative to `path`) and an optional workspace-relative `responses` (a file or folder of recorded responses, added as pass fixtures) and returns the CLI `draft-contract --json` report: the Python model it drafted a contract for, every inferred rule with its `file:line`, what was `not_inferred`, the fixtures and the draft `config` inline, with the target as the first text line. It reads the project's `.py` and `.json` files statically (and the `responses` files, of any suffix) and never imports or runs them, writes no file (`written` is `null`, `next_commands` is empty) and reports `ok: false` with the candidates when no single model is found. Property names such as `password` are kept as written; only text values are redacted, and a draft whose `config` holds a value that looks like a secret returns an error naming its path instead of an altered draft. `review_required` is always `true`: save `config` as a workspace file yourself, have a person review it, then run `validate_config`. | Never contacts a provider or loads credentials. |
 
+`audit_source`, `validate_config`, `dry_run_plan`, `migrate_plan` and
+`run_preflight` read the workspace's `.llm-preflight/models.json`
+([your own model rows](../reference/configuration.md#your-own-model-rows)). No
+tool takes a path for it, so an agent cannot choose the data that judges it.
+`verify` and `gate` ignore it.
+
 ## Discover the safe workflow
 
 Clients that support MCP resources can read

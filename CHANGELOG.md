@@ -2,11 +2,19 @@
 
 All notable changes to this project are documented here.
 
-## Unreleased
+## 2.32.5 - 2026-12-23
 
 ### Fixed
 
-- `--env NAME` now loads the `env_file` of that environment. Before, a run, `--doctor` or `--replay` loaded the base `env_file` (or `.env.production`), so requests could be billed to the base account. `--interactive` already loaded the right file. See [configuration](docs/reference/configuration-schema.md).
+- `--env NAME` now loads the `env_file` of that environment. In 2.14.0 to 2.32.4, a run, `--doctor` or `--replay` loaded the base `env_file` (or `.env.production`), so requests could be billed to the base account. `--interactive` already loaded the right file. See [configuration](docs/reference/configuration-schema.md).
+
+### Known issues
+
+- A string directly under a credential-like key is still masked even when it is not a credential, so changing `"enum": [{"token_type": "bearer"}]` to `"mac"` does not change a fingerprint.
+- Also in 2.32.0 to 2.32.4: an `openai_compatible` entry whose `base_url` is OpenRouter still sends `provider_options` `models` and `preset`, so the model that answers can differ from the planned one.
+- Also in 2.32.0 to 2.32.4: on some OpenAI-compatible, OpenRouter, xAI and non-strict Anthropic and Responses routes, `stream` and `stream_options` in `provider_options` are still sent, and can fail a sample after the request is sent or leave it without token counts.
+- Also in 2.32.0 to 2.32.4: `provider_options` can add input that the cost estimate does not count: tool definitions in `provider_options.tools`, OpenRouter `plugins`, Gemini `cachedContent` (except on Gemini 4) and, with `adapter: openai_responses` on a provider other than `openai`, `previous_response_id` and `conversation`.
+- Also in 2.32.0 to 2.32.4: an unknown top-level config key is ignored without a warning, so a misspelled `validation` falls back to the non-empty check.
 
 ## 2.32.4 - 2026-12-23
 

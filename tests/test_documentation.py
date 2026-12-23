@@ -1034,6 +1034,21 @@ def test_changelog_canary_recovery_starts_the_new_ledger_on_the_seeding_run():
     assert "`--start-ledger`" in after_baseline.split("`canary accept`")[0]
 
 
+def test_changelog_carries_open_known_issues_into_2_32_4():
+    changelog = (ROOT / "CHANGELOG.md").read_text()
+
+    def known_issues(version):
+        section = changelog.split(f"## {version} - ")[1].split("\n## ")[0]
+        return section.split("### Known issues")[1].strip().splitlines()
+
+    current = known_issues("2.32.4")
+    for issue in known_issues("2.32.3"):
+        assert issue.replace("to 2.32.2:", "to 2.32.3:") in current
+    assert any(
+        line.startswith("- Also in 2.14.0 to 2.32.3: `--env NAME`") for line in current
+    )
+
+
 def test_changelog_names_the_receipts_a_changed_plan_shape_invalidates():
     changelog = " ".join((ROOT / "CHANGELOG.md").read_text().split())
     section = changelog.split("## 2.20.1")[1].split("## 2.20.0")[0]

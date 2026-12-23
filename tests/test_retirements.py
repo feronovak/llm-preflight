@@ -1,11 +1,15 @@
+import json
 import re
+from collections import Counter
 from datetime import date, datetime, timedelta, timezone
 
 import pytest
 
 from llm_preflight import retirements
+from llm_preflight.migrate import build_report
 from llm_preflight.model_positions import MODEL_PREFIX as _MODEL_PREFIX
 from llm_preflight.pricing import PUBLIC_PRICING
+from llm_preflight.retirement_pr import collect_swaps
 from llm_preflight.retirements import (
     ANTHROPIC_DEPRECATIONS_URL,
     BEDROCK_ERGO_URL,
@@ -482,7 +486,7 @@ def test_gemini_2_5_rows_are_retired_and_name_the_routed_replacement():
             "status": "retired",
             "retirement_date": "2026-12-01",
             "replacement": replacement,
-            "as_of": "2026-12-02",
+            "as_of": "2026-12-23",
             "source_url": GEMINI_DEPRECATIONS_URL,
         }
         assert model not in GEMINI_MODEL_REDIRECTS
@@ -694,8 +698,8 @@ def test_no_recorded_replacement_is_itself_deprecated_or_retired():
 
 def test_release_retirement_review_date_and_exact_freshness_boundary():
     summary = snapshot_summary()
-    assert summary["oldest_as_of"] == "2026-12-02"
-    assert summary["newest_as_of"] == "2026-12-22"
+    assert summary["oldest_as_of"] == "2026-12-15"
+    assert summary["newest_as_of"] == "2026-12-23"
     assert (
         retirement_verdict("anthropic", "claude-sonnet-5-5", date(2027, 1, 21))[
             "decision"
@@ -1016,7 +1020,7 @@ def test_mistral_snapshot_pins_reviewed_rows():
 def test_codestral_2501_is_retired_without_replacement():
     assert PUBLIC_RETIREMENTS[("mistral", "codestral-2501")] == {
         "status": "retired",
-        "as_of": "2026-12-09",
+        "as_of": "2026-12-23",
         "source_url": MISTRAL_MODELS_URL,
         "retirement_date": "2025-11-30",
     }
@@ -1063,3 +1067,68 @@ def test_gemini_4_argon_reread_keeps_the_retired_verdict():
     stale = retirement_verdict("gemini", "gemini-4-argon", date(2027, 1, 21))
     assert (stale["status"], stale["decision"]) == ("retired", "fail")
     assert stale["reason"].endswith("older than 30 days, review " + stale["source_url"])
+
+
+REFRESH_DAY = date(2026, 12, 23)
+
+
+def _refreshed_rows():
+    rows = [
+        key
+        for key, row in PUBLIC_RETIREMENTS.items()
+        if row["as_of"] == REFRESH_DAY.isoformat()
+    ]
+    assert len(rows) == 51
+    return rows
+
+
+def _write_refreshed_config(path):
+    models = [
+        {
+            "provider": provider,
+            "model": model,
+            **(
+                {
+                    "base_url": "https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1"
+                }
+                if provider == "bedrock"
+                else {}
+            ),
+        }
+        for provider, model in _refreshed_rows()
+    ]
+    path.write_text(json.dumps({"prompt": "x", "models": models}), encoding="utf-8")
+    return path
+
+
+def test_refreshed_retired_rows_stay_fresh_for_the_release_window(tmp_path):
+    config = _write_refreshed_config(tmp_path / "benchmark.json")
+    last_fresh = REFRESH_DAY + timedelta(days=retirements.DEFAULT_MAX_AGE_DAYS)
+
+    def outcomes(today):
+        return Counter(row["outcome"] for row in build_report(config, today)["models"])
+
+    assert outcomes(last_fresh) == {"candidate": 21, "no_named_replacement": 30}
+    assert outcomes(last_fresh + timedelta(days=1)) == {"snapshot_stale": 51}
+
+
+def test_retirement_pr_still_swaps_refreshed_rows(tmp_path):
+    # The source scan recognises only some of the refreshed ID families, so the
+    # counts are asserted to keep an empty scan from passing.
+    source = "".join(
+        f"M{i} = {model!r}\n" for i, (_, model) in enumerate(_refreshed_rows())
+    )
+    (tmp_path / "app.py").write_text(source, encoding="utf-8")
+    last_fresh = REFRESH_DAY + timedelta(days=retirements.DEFAULT_MAX_AGE_DAYS)
+
+    def results(today):
+        swaps, skipped = collect_swaps(tmp_path, today, set())
+        return len(swaps), Counter(item["reason"] for item in skipped)
+
+    assert results(last_fresh) == (2, {"no_named_replacement": 10})
+    assert results(last_fresh + timedelta(days=1)) == (0, {"snapshot_stale": 12})
+
+
+def test_codestral_2508_keeps_its_own_review_date():
+    row = PUBLIC_RETIREMENTS[("mistral", "codestral-2508")]
+    assert (row["status"], row["as_of"]) == ("deprecated", "2026-12-19")

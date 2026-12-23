@@ -125,3 +125,13 @@ def test_change_plan_that_swallows_the_config_says_so(monkeypatch, tmp_path, cap
     assert "--change-plan takes an optional REF" in err
     assert "--change-plan=REF" in err
     assert "config is required unless" not in err
+
+
+def test_change_plan_without_a_config_names_the_argument(monkeypatch, capsys):
+    code, _, err = _run_cli(monkeypatch, capsys, "--change-plan")
+
+    assert code == 2
+    assert (
+        "--change-plan needs a benchmark config: llm-preflight CONFIG --change-plan [REF]"
+        in err
+    )

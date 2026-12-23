@@ -111,6 +111,7 @@ from .reporting import render_card_svg, render_job_summary, render_report_html
 from .retirements import (
     expiry_notice,
     retirement_report,
+    retirement_verdict,
     selected_snapshot,
     today_utc,
     unique_next_commands,
@@ -789,20 +790,29 @@ def _append_expiry_notice(lines: list[str], snapshot: dict[str, Any]) -> None:
         lines.append(notice)
 
 
+def _fixture_outcome(fixture: dict[str, str]) -> str:
+    """The result of one fixture, with why it differs from the expectation."""
+    outcome = f"expected {fixture['expected']}, got {fixture['actual']}"
+    if "reason" in fixture:
+        return f"{outcome}: {fixture['reason']}"
+    if fixture["actual"] != fixture["expected"]:
+        return f"{outcome}: the validator accepted the response"
+    return outcome
+
+
 def _format_contract_check(report: dict[str, Any]) -> str:
     lines = ["Contract check: " + ("ok" if report["ok"] else "failed")]
     for fixture in report["fixtures"]:
         status = "ok" if fixture["actual"] == fixture["expected"] else "fail"
         lines.append(
-            f"- {status}: fixture {fixture['name']} expected {fixture['expected']}, "
-            f"got {fixture['actual']}"
+            f"- {status}: fixture {fixture['name']} {_fixture_outcome(fixture)}"
         )
     for entry in report.get("prompt_fixtures", []):
         for fixture in entry["fixtures"]:
             status = "ok" if fixture["actual"] == fixture["expected"] else "fail"
             lines.append(
                 f"- {status}: prompt {entry['prompt']} fixture {fixture['name']} "
-                f"expected {fixture['expected']}, got {fixture['actual']}"
+                f"{_fixture_outcome(fixture)}"
             )
     lines.extend(
         f"- note: prompt {name} declares no fixtures"
@@ -1256,6 +1266,10 @@ def _provider_starter_config(
         "name": f"{provider}-starter",
         "prompt": "Reply with ok.",
         "validation": {"exact": "ok"},
+        "validation_fixtures": [
+            {"name": "accepted-label", "response": "ok", "expect": "pass"},
+            {"name": "rejected-label", "response": "not ok", "expect": "fail"},
+        ],
         "models": [
             {
                 "name": f"{provider}-{model}",
@@ -1327,6 +1341,17 @@ def _write_env_example(path: Path, api_key_env: str) -> None:
         raise ValueError(f"{path} already exists; refusing to overwrite it") from exc
 
 
+def _warn_retired_model(provider: str, model: str) -> None:
+    """Say on stderr that a new starter names a retired or retiring model."""
+    verdict = retirement_verdict(provider, model, today_utc())
+    if verdict["status"] not in {"retired", "retiring"}:
+        return
+    line = f"Warning: {provider}:{model} is {_retirement_phrase(verdict)}"
+    if verdict.get("replacement_status") in {"retired", "retiring"}:
+        line += f"; {verdict['replacement']} is itself {verdict['replacement_status']}"
+    print(redact_secrets(printable(line)), file=sys.stderr)
+
+
 def _init_main(argv: list[str]) -> None:
     parser = _Parser(prog=f"{_display_command()} init")
     parser.add_argument("path", nargs="?", type=Path, default=Path("benchmark.json"))
@@ -1360,7 +1385,9 @@ def _init_main(argv: list[str]) -> None:
     if args.interactive:
         if args.template != "provider":
             parser.error("--interactive requires --template provider")
-        entered_path = input(f"Benchmark config path [{args.path}]: ").strip()
+        entered_path = _interactive_input(
+            f"Benchmark config path [{args.path}]: "
+        ).strip()
         if entered_path:
             args.path = Path(entered_path)
         for attribute, label in (
@@ -1369,12 +1396,12 @@ def _init_main(argv: list[str]) -> None:
             ("api_key_env", "API key environment variable"),
         ):
             if getattr(args, attribute) is None:
-                value = input(f"{label}: ").strip()
+                value = _interactive_input(f"{label}: ").strip()
                 if not value:
                     parser.error(f"{label.lower()} is required")
                 setattr(args, attribute, value)
         if args.env_file is None:
-            entered_env_file = input(
+            entered_env_file = _interactive_input(
                 "Existing env file relative to the config (blank for default): "
             ).strip()
             if entered_env_file:
@@ -1440,8 +1467,10 @@ def _init_main(argv: list[str]) -> None:
     print(f"Created {args.path}")
     if live:
         print("Live provider starter: review the plan before paid requests.")
-        print(f"Next: {command} {args.path} --doctor")
+        print(f"Next: {command} {args.path} --contract-check")
+        print(f"Then: {command} {args.path} --doctor")
         print(f"Then: {command} {args.path} --smoke --dry-run")
+        _warn_retired_model(args.provider, args.model)
     else:
         print(f"Run the no-key demo: {command} {args.path} --no-save")
         print(f"Explore interactively: {command} {args.path} --interactive")
@@ -2053,7 +2082,9 @@ def _watch_new_main(argv: list[str], prog: str | None = None) -> None:
             )
             return
         if args.select_candidates:
-            candidates = interactive_catalog_candidate_selection(candidates)
+            candidates = interactive_catalog_candidate_selection(
+                candidates, input_fn=_interactive_input
+            )
             if not candidates:
                 return
         if args.write_config.exists() and not args.replace:
@@ -2356,7 +2387,7 @@ def _catalog_main(argv: list[str]) -> None:
                     "use --replace to rewrite its watch settings"
                 )
             answer = (
-                input(
+                _interactive_input(
                     "A catalog workspace already exists. Rewrite watch settings and keep "
                     "approved models, keys, and results? [y/N]: "
                 )
@@ -2371,7 +2402,7 @@ def _catalog_main(argv: list[str]) -> None:
         if provider_answer is None:
             print("=== Catalog setup ===")
             print("Choose provider catalogues now; this does not make paid requests.")
-            provider_answer = input(
+            provider_answer = _interactive_input(
                 f"Providers to include ({', '.join(sources)}, or all) [all]: "
             ).strip()
         if not provider_answer or provider_answer.casefold() == "all":
@@ -2461,7 +2492,7 @@ def _catalog_main(argv: list[str]) -> None:
             print(f"  {index}. {model['provider']}:{model['model']}")
         answer = args.models
         if answer is None:
-            answer = input(
+            answer = _interactive_input(
                 "Select text models to probe (numbers/provider/family/all), or Enter to cancel: "
             )
         selected = _select_numbered_models(candidates, answer, default_all=False)
@@ -2469,7 +2500,10 @@ def _catalog_main(argv: list[str]) -> None:
             print("Cancelled.")
             return
         print(f"This makes {len(selected)} minimal paid compatibility request(s).")
-        if input("Run probes? [y/N]: ").strip().casefold() not in {"y", "yes"}:
+        if _interactive_input("Run probes? [y/N]: ").strip().casefold() not in {
+            "y",
+            "yes",
+        }:
             print("Cancelled.")
             return
         with benchmark_run_lock(ledger.parent):
@@ -2572,7 +2606,9 @@ def _remove_model_main(argv: list[str]) -> None:
     if not matching:
         parser.error("model is not approved")
     answer = (
-        input(f"Remove {provider}:{model_id} from {args.approved}? [y/N]: ")
+        _interactive_input(
+            f"Remove {provider}:{model_id} from {args.approved}? [y/N]: "
+        )
         .strip()
         .casefold()
     )
@@ -2666,6 +2702,9 @@ def _clear_screen() -> None:
 
 
 def _interactive_input(prompt: str, *, json_output: bool = False) -> str:
+    # With stdin closed, input() raises RuntimeError instead of ending input.
+    if sys.stdin is None:
+        raise EOFError
     if json_output:
         print(redact_secrets(prompt), end="", file=sys.stderr, flush=True)
         return input("")
@@ -2911,6 +2950,8 @@ def _retirement_pr_args(
         )
     if args.no_env_file and args.env_file:
         parser.error("--no-env-file cannot be combined with --env-file")
+    if args.allow_dirty and approving:
+        parser.error("--allow-dirty cannot be combined with --approve-comment")
 
 
 def _retirement_pr_main(argv: list[str]) -> None:
@@ -2946,6 +2987,11 @@ def _retirement_pr_main(argv: list[str]) -> None:
     parser.add_argument(
         "--no-env-file", action="store_true", help="load no env file for the paid check"
     )
+    parser.add_argument(
+        "--allow-dirty",
+        action="store_true",
+        help="edit a source directory that has uncommitted changes",
+    )
     parser.add_argument("--json", action="store_true", help="print the result as JSON")
     args = parser.parse_args(argv)
     _retirement_pr_args(parser, args)
@@ -2961,6 +3007,7 @@ def _retirement_pr_main(argv: list[str]) -> None:
         plan_for=_migrate_plan,
         smoke_for=lambda path: _migrate_smoke(path, args),
         approval=approval,
+        allow_dirty=args.allow_dirty,
     )
     if result["stage"] != "refused" and result["pr"]:
         args.body.write_text(retirement_pr.build_body(result), encoding="utf-8")
@@ -3636,6 +3683,28 @@ def _changed_since_models(parser: argparse.ArgumentParser, previous: Any) -> lis
     return models
 
 
+def _prompt_unanswered(exc: BaseException, cancelled: str, hint: str) -> NoReturn:
+    """End a command whose prompt got no answer.
+
+    Input that ends with no terminal attached is a usage error (exit 2) that
+    `hint` resolves; Ctrl-C, or Ctrl-D in a terminal, is a person cancelling.
+    """
+    terminal = sys.stdin is not None and not sys.stdin.closed and sys.stdin.isatty()
+    if isinstance(exc, EOFError) and not terminal:
+        print(
+            f"{_display_command()}: error: input ended and stdin is not a "
+            f"terminal; {hint}",
+            file=sys.stderr,
+        )
+        raise SystemExit(2) from None
+    print(cancelled, file=sys.stderr)
+    raise SystemExit(130) from None
+
+
+_NO_ARTIFACTS = "Benchmark cancelled; no artifacts saved."
+_IN_A_TERMINAL = "run it in a terminal"
+
+
 def main() -> None:
     if _starts_mcp_server(sys.argv):
         from llm_preflight import mcp
@@ -3712,9 +3781,13 @@ def main() -> None:
     if len(sys.argv) > 1 and sys.argv[1] == "init":
         try:
             _init_main(sys.argv[2:])
-        except (KeyboardInterrupt, EOFError):
-            print("Setup cancelled; no artifacts saved.", file=sys.stderr)
-            raise SystemExit(130) from None
+        except (KeyboardInterrupt, EOFError) as exc:
+            _prompt_unanswered(
+                exc,
+                "Setup cancelled; no artifacts saved.",
+                "pass --provider, --model and --api-key-env to "
+                "init --template provider without --interactive",
+            )
         except (OSError, ValueError, json.JSONDecodeError) as exc:
             print(
                 f"{_display_command()}: error: {redact_secrets(str(exc))}",
@@ -3725,9 +3798,15 @@ def main() -> None:
     if len(sys.argv) > 1 and sys.argv[1] == "catalog":
         try:
             _catalog_main(sys.argv[2:])
-        except (KeyboardInterrupt, EOFError):
-            print("Benchmark cancelled; no artifacts saved.", file=sys.stderr)
-            raise SystemExit(130) from None
+        except (KeyboardInterrupt, EOFError) as exc:
+            if sys.argv[2:3] == ["init"]:
+                _prompt_unanswered(
+                    exc,
+                    "Catalog setup cancelled; no files changed.",
+                    "pass --providers LIST (or all), adding --replace for an "
+                    "existing workspace",
+                )
+            _prompt_unanswered(exc, _NO_ARTIFACTS, _IN_A_TERMINAL)
         except (OSError, ValueError, json.JSONDecodeError) as exc:
             print(
                 f"{_display_command()}: error: {redact_secrets(str(exc))}",
@@ -3738,9 +3817,8 @@ def main() -> None:
     if len(sys.argv) > 1 and sys.argv[1] == "models":
         try:
             _models_main(sys.argv[2:])
-        except (KeyboardInterrupt, EOFError):
-            print("Benchmark cancelled; no artifacts saved.", file=sys.stderr)
-            raise SystemExit(130) from None
+        except (KeyboardInterrupt, EOFError) as exc:
+            _prompt_unanswered(exc, _NO_ARTIFACTS, _IN_A_TERMINAL)
         except (OSError, ValueError, json.JSONDecodeError) as exc:
             print(
                 f"{_display_command()}: error: {redact_secrets(str(exc))}",
@@ -3790,9 +3868,8 @@ def main() -> None:
     if len(sys.argv) > 1 and sys.argv[1] == "watch-new":
         try:
             _watch_new_main(sys.argv[2:], prog=f"{_display_command()} watch-new")
-        except (KeyboardInterrupt, EOFError):
-            print("Benchmark cancelled; no artifacts saved.", file=sys.stderr)
-            raise SystemExit(130) from None
+        except (KeyboardInterrupt, EOFError) as exc:
+            _prompt_unanswered(exc, _NO_ARTIFACTS, _IN_A_TERMINAL)
         except (OSError, ValueError, json.JSONDecodeError) as exc:
             print(
                 f"{_display_command()}: error: {redact_secrets(str(exc))}",
@@ -4127,6 +4204,11 @@ def main() -> None:
                         f"{args.change_plan} as the REF; put the config first "
                         "or write --change-plan=REF"
                     )
+                if args.change_plan:
+                    parser.error(
+                        "--change-plan needs a benchmark config: "
+                        "llm-preflight CONFIG --change-plan [REF]"
+                    )
                 parser.error(
                     "config is required unless --quick, --diff, or --replay is used"
                 )
@@ -4394,13 +4476,14 @@ def main() -> None:
         result = redact_result(result)
         if not args.no_save:
             path = save_result(result, args.output_dir)
-    except (KeyboardInterrupt, EOFError):
-        print(
-            "Benchmark cancelled; saved exports were kept."
-            if args.interactive
-            else "Benchmark cancelled; no artifacts saved.",
-            file=sys.stderr,
-        )
+    except (KeyboardInterrupt, EOFError) as exc:
+        if args.interactive:
+            _prompt_unanswered(
+                exc,
+                "Benchmark cancelled; saved exports were kept.",
+                f"{_IN_A_TERMINAL} (saved exports were kept)",
+            )
+        print(_NO_ARTIFACTS, file=sys.stderr)
         raise SystemExit(130) from None
     except (OSError, ValueError, json.JSONDecodeError) as exc:
         parser.error(str(redact_secrets(str(exc))))
@@ -4438,7 +4521,18 @@ def main() -> None:
     if exit_code := _result_exit_code(result):
         raise SystemExit(exit_code)
     if args.approve_to and path is not None:
-        interactive_promote_models(result, path, args.approve_to)
+        try:
+            interactive_promote_models(
+                result, path, args.approve_to, input_fn=_interactive_input
+            )
+        except (KeyboardInterrupt, EOFError) as exc:
+            saved = f"the result was saved to {path}"
+            _prompt_unanswered(
+                exc,
+                f"Approval cancelled; {saved}.",
+                f"{_IN_A_TERMINAL}, or use models approve PROVIDER:MODEL --from "
+                f"RESULT ({saved})",
+            )
 
 
 if __name__ == "__main__":

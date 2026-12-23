@@ -247,7 +247,7 @@ def _staging_overlay_config(tmp_path, monkeypatch):
         '{"env_file":"base.env","prompt":"ok","repetitions":1,"warmups":0,'
         '"environments":{"staging":{"env_file":"staging.env"}},'
         '"models":[{"provider":"openai","model":"gpt-test",'
-        '"api_key_env":"TEST_OVERLAY_KEY"}]}'
+        '"api_key_env":"TEST_OVERLAY_KEY"}]}'  # pragma: allowlist secret
     )
     return config
 

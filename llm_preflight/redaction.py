@@ -168,33 +168,25 @@ def redact_secrets(value: Any) -> Any:
 
 
 def without_credentials(value: Any) -> Any:
-    """`value` with each credential-keyed value masked, for a fingerprint.
+    """`value` with each credential string masked, for a fingerprint.
 
-    Keys are matched as by `redact_secrets`; under `headers`, only a
-    credential header is masked, so a behaviour header such as
-    `anthropic-beta` still counts. Text is never matched: a digest of it
-    leaks nothing, and texts that differ only in a secret-like word, such as
+    Keys are matched as by `redact_secrets`. Under such a key only a string
+    or `null` is masked: an object or list is descended into and a number or
+    boolean is kept, so a schema property named `token_type` or a
+    `token_budget` still counts. `null` stands for a header value that the
+    route hash already dropped. Text is never matched: a digest of it leaks
+    nothing, and texts that differ only in a secret-like word, such as
     `sk-SK` and `sk-IGNORE`, must hash apart.
     """
     if isinstance(value, dict):
-        masked: dict[Any, Any] = {}
-        for key, item in value.items():
-            if isinstance(key, str) and _is_sensitive_key(key):
-                masked[key] = REDACTED
-            elif (
-                isinstance(key, str)
-                and key.casefold() == "headers"
-                and isinstance(item, dict)
-            ):
-                masked[key] = {
-                    name: REDACTED
-                    if isinstance(name, str) and _is_sensitive_key(name)
-                    else header
-                    for name, header in item.items()
-                }
-            else:
-                masked[key] = without_credentials(item)
-        return masked
+        return {
+            key: REDACTED
+            if isinstance(key, str)
+            and _is_sensitive_key(key)
+            and (item is None or isinstance(item, str))
+            else without_credentials(item)
+            for key, item in value.items()
+        }
     if isinstance(value, list | tuple):
         return [without_credentials(item) for item in value]
     return value

@@ -7,6 +7,7 @@ from llm_preflight.redaction import (
     credential_from_env,
     mask_base_url,
     redact_secrets,
+    without_credentials,
 )
 
 
@@ -204,3 +205,46 @@ def test_value_with_surrounding_whitespace_is_masked_trimmed_and_untrimmed(
     raw = f"Invalid header value {(key + padding)!r}"
     assert key not in redact_secrets(raw)
     assert key not in redact_secrets(f"echo {key + padding}")
+
+
+@pytest.mark.parametrize(
+    ("value", "hashed"),
+    [
+        (
+            {"api_key": "synthetic"},  # pragma: allowlist secret
+            {"api_key": "[REDACTED]"},
+        ),
+        ({"Authorization": None}, {"Authorization": "[REDACTED]"}),
+        ({"token_type": {"type": "string"}}, {"token_type": {"type": "string"}}),
+        ({"password": ["user"]}, {"password": ["user"]}),
+        ({"password": ("user",)}, {"password": ["user"]}),
+        ({"token_budget": 2048}, {"token_budget": 2048}),
+        ({"token_ratio": 0.5}, {"token_ratio": 0.5}),
+        ({"password": False}, {"password": False}),
+        (
+            {"secret": {"value": "kept", "token": "synthetic"}},
+            {"secret": {"value": "kept", "token": "[REDACTED]"}},
+        ),
+        (
+            {
+                "token": [
+                    {"api_key": "synthetic", "name": "a"}  # pragma: allowlist secret
+                ]
+            },
+            {"token": [{"api_key": "[REDACTED]", "name": "a"}]},
+        ),
+        (
+            {"properties": {"headers": {"password": {"type": "string"}}}},
+            {"properties": {"headers": {"password": {"type": "string"}}}},
+        ),
+        (
+            {"headers": {"Authorization": "Bearer synthetic", "X-Trace": "a"}},
+            {"headers": {"Authorization": "[REDACTED]", "X-Trace": "a"}},
+        ),
+    ],
+)
+def test_without_credentials_masks_only_strings_and_null_under_credential_keys(
+    value, hashed
+):
+    assert without_credentials(value) == hashed
+    assert without_credentials(without_credentials(value)) == hashed

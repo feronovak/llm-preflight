@@ -424,8 +424,8 @@ def provenance(
 ) -> dict[str, Any]:
     """Return non-secret, stable evidence fingerprints for a completed run.
 
-    A value kept only as a digest is hashed as written, credential-keyed
-    values masked; a string kept as text, such as a prompt name, is redacted
+    A value kept only as a digest is hashed as written, credential strings
+    masked; a string kept as text, such as a prompt name, is redacted
     before it is hashed, so the evidence hash covers exactly what is stored.
     """
     prompts = _prompt_fingerprints(config, profiles, models)
@@ -596,7 +596,7 @@ def _prompt_fingerprints(
 
 def _request_fingerprint(options: dict[str, Any]) -> str:
     """Hash the request options as sent: runtime-only keys dropped,
-    credential-keyed values masked, and each input image by its content
+    credential strings masked, and each input image by its content
     digest, not its path."""
     request = without_private_fields(options)
     images = request.get("input_images")
@@ -631,7 +631,7 @@ def _safe_base_url(value: Any) -> str | None:
 def _route_headers(headers: Any) -> dict[Any, Any]:
     """Names of every header, and values only for behaviour headers.
 
-    Credential-keyed values are masked later by ``without_credentials``.
+    Credential strings are masked later by ``without_credentials``.
     """
     if not isinstance(headers, dict):
         return {}
@@ -651,7 +651,7 @@ def _fingerprint(value: Any) -> str:
 
 
 def selection_fingerprint(selection: Mapping[str, Any]) -> str:
-    """Hash a run selection with credential-keyed values masked.
+    """Hash a run selection with credential strings masked.
 
     Text is kept, so two names that differ only after an ``sk-`` token do not
     share a digest. A saved result may still store the selection redacted.

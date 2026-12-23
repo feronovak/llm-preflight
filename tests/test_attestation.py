@@ -2726,3 +2726,53 @@ def test_routes_keep_each_entrys_own_observed_model():
         "gpt-4o-2024-08-06",
         "gpt-4o-2024-05-13",
     ]
+
+
+def _object_schema(field, kind):
+    return {"type": "object", "properties": {field: {"type": kind}}}
+
+
+def _schema_in_validation(field, kind):
+    return {"validation": {"json_schema": _object_schema(field, kind)}}
+
+
+def _schema_in_tools(field, kind):
+    parameters = _object_schema(field, kind)
+    tool = {"name": "record", "description": "Record.", "parameters": parameters}
+    return {"tools": [tool]}
+
+
+def _schema_in_provider_options(field, kind):
+    reply = {"name": "reply", "schema": _object_schema(field, kind)}
+    response_format = {"type": "json_schema", "json_schema": reply}
+    return {
+        "request": {"provider_options": {"response_format": response_format}},
+    }
+
+
+@pytest.mark.parametrize("field", ["token_type", "next_page_token", "reset_password"])
+@pytest.mark.parametrize(
+    ("place", "reason_code"),
+    [
+        (_schema_in_validation, "contract_changed"),
+        (_schema_in_tools, "contract_changed"),
+        (_schema_in_provider_options, "prompt_changed"),
+    ],
+    ids=["validation", "tools", "provider_options"],
+)
+def test_gate_blocks_a_changed_schema_field_with_a_credential_like_name(
+    monkeypatch, capsys, tmp_path, place, reason_code, field
+):
+    config = _config(tmp_path, {**CONFIG, **place(field, "string")})
+    _attest(monkeypatch, capsys, tmp_path)
+    code, report = _gate(monkeypatch, capsys, "--records", "results")
+    assert (code, report["reason_code"]) == (0, "fresh_pass")
+
+    config.write_text(json.dumps({**CONFIG, **place(field, "integer")}))
+    code, report = _gate(monkeypatch, capsys, "--records", "results")
+
+    assert (code, report["decision"], report["reason_code"]) == (
+        1,
+        "blocked",
+        reason_code,
+    )

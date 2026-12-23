@@ -573,18 +573,18 @@ def test_a_bare_unbundled_id_under_a_secret_key_is_not_reported(tmp_path, key, v
 @pytest.mark.parametrize(
     ("name", "text"),
     [
-        ("c.yaml", 'MODEL_PASSWORD: "o1-Zx9qLw7"\n'),
+        ("c.yaml", 'MODEL_PASSWORD: "o1-Zx9qLw7"\n'),  # pragma: allowlist secret
         ("c.yaml", "secret-model: o1-Zx9qLw7\n"),
-        ("c.json", '{"DB_PASS_MODEL": "o1-Zx9qLw7"}\n'),
-        ("app.py", 'MODEL_PASSWORD = "o1-Zx9qLw7"\n'),
-        ("c.ts", "const API_KEY = `o1-Zx9qLw7`;\n"),
+        ("c.json", '{"DB_PASS_MODEL": "o1-Zx9qLw7"}\n'),  # pragma: allowlist secret
+        ("app.py", 'MODEL_PASSWORD = "o1-Zx9qLw7"\n'),  # pragma: allowlist secret
+        ("c.ts", "const API_KEY = `o1-Zx9qLw7`;\n"),  # pragma: allowlist secret
     ],
 )
 def test_what_2_32_5_reported_under_a_secret_key_stays_reported(tmp_path, name, text):
     assert _models(_found(tmp_path, name, text)) == [(1, "o1-Zx9qLw7")]
 
 
-SECRET_YAML = "DB_PASS_MODEL: hunter2-Zx9q\nMODEL_PASSWORD: o1-Zx9qLw7\n"
+SECRET_YAML = "DB_PASS_MODEL: hunter2-Zx9q\nMODEL_PASSWORD: o1-Zx9qLw7\n"  # pragma: allowlist secret
 
 
 @pytest.mark.parametrize(

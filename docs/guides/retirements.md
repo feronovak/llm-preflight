@@ -79,11 +79,16 @@ word that marks a secret (`password`, `passwd`, `pw`, `pwd`, `psw`, `pin`,
 name a model, whatever else it says: `MODEL_DB_PASSWORD` and `DBPASS_MODEL` do
 not, and neither does `bypass_model`. The same holds for every key in a block,
 table, object or list under such a key or variable, such as `model` below
-`secrets:`. A class body and the arguments of a function call other than
-Python's `dict` are not under a key in this sense. By position, only an ID that
-has a bundled price or retirement row is read there; any other value is neither
-reported nor counted. The word list cannot name every secret. A reference with no snapshot row is `unknown (no data)`: it is counted,
-never dropped. An ID that is exactly one bundled row's ID takes that row's
+`secrets:`. In source code, only an object or list (also Python's `dict()`)
+written directly as the value of that key, variable or keyword argument counts,
+and so does an assignment to an attribute or item of such a variable. In any
+other expression (after `or` or `||`, in a condition, as a parameter default or
+a positional call argument, after a TypeScript cast or a type annotation that
+contains braces) or in a class body it does not. By position, only an ID that
+has a bundled price or retirement row is read under such a key; any other value
+is neither reported nor counted. The word list cannot name every secret.
+A reference with no snapshot row is `unknown (no data)`: it is counted, never
+dropped. An ID that is exactly one bundled row's ID takes that row's
 provider, except Bedrock and Foundry IDs, which stay `unknown`. An ID found
 only by its position with a route prefix such as `azure/` or `vertex_ai/` gets
 no provider and no verdict, and `retirement-pr` leaves it alone: another route

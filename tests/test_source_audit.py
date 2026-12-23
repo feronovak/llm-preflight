@@ -142,13 +142,13 @@ def test_source_audit_attaches_retirement_verdicts_and_a_decision(
     assert by_model["gpt-gone"]["status"] == "retired"
     assert by_model["gpt-going"]["status"] == "retiring"
     assert by_model["claude-fine"]["status"] == "active"
-    assert by_model["gpt-mystery"]["status"] == "unknown"
+    assert by_model[None]["status"] == "unknown"
     assert report["decision"] == "fail"
     assert [(f["path"], f["model"]) for f in report["findings"]] == [
         ("app.py", "gpt-gone"),
         ("app.py", "gpt-going"),
         ("app.py", "claude-fine"),
-        ("app.py", "gpt-mystery"),
+        ("app.py", None),
         ("other.py", "gpt-gone"),
     ]
     assert report["next_commands"] == [
@@ -642,7 +642,7 @@ def test_source_audit_lists_each_model_once_per_line_in_source_order(tmp_path):
 
     assert [(item["line"], item["model"]) for item in report["references"]] == [
         (1, "gpt-5.5"),
-        (2, "claude-x"),
+        (2, None),
         (2, "gpt-5.5"),
     ]
 
@@ -788,12 +788,12 @@ def test_source_audit_reports_dated_mistral_large_as_retired():
     assert reference["retirement"]["status"] == "retired"
 
 
-def test_source_audit_does_not_read_codestral_ids():
+def test_source_audit_reads_codestral_ids_at_a_model_position():
     report = audit_source_text(
         Path("app.py"), 'model = "codestral-2508"\n', today=date(2026, 12, 2)
     )
 
-    assert report["references"] == []
+    assert [item["provider"] for item in report["references"]] == ["mistral"]
 
 
 def test_source_audit_reports_minimax_m2_1_as_retired_without_a_date():
@@ -806,9 +806,11 @@ def test_source_audit_reports_minimax_m2_1_as_retired_without_a_date():
     assert "retirement_date" not in retirement
 
 
-def test_source_audit_does_not_read_the_m2_her_id():
+def test_source_audit_reads_the_m2_her_id_at_a_model_position():
     report = audit_source_text(
         Path("app.py"), 'model = "M2-her"\n', today=date(2026, 12, 2)
     )
 
-    assert report["references"] == []
+    assert [item["retirement"]["status"] for item in report["references"]] == [
+        "retired"
+    ]

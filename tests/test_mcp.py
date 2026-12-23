@@ -1400,7 +1400,7 @@ def test_audit_source_caps_references_and_findings_at_the_limit(
     assert len(content["references"]) == 25
     assert len(content["findings"]) == 25
     assert content["limit"] == 25
-    assert content["omitted"] == {"references": 35, "findings": 35}
+    assert content["omitted"] == {"references": 35, "findings": 35, "unresolved": 0}
     assert content["counts"]["references"] == 60
     assert content["counts"]["findings"] == 60
     assert content["counts"]["by_status"] == {"retired": 30, "unknown": 30}
@@ -1428,12 +1428,12 @@ def test_audit_source_capped_result_lists_retired_before_unknown(
 def test_audit_source_at_the_limit_omits_nothing(tmp_path, audit_snapshot):
     _write_references(tmp_path, retired=0, unknown=25)
     at_limit = _audit(tmp_path, {})["result"]["structuredContent"]
-    assert at_limit["omitted"] == {"references": 0, "findings": 0}
+    assert at_limit["omitted"] == {"references": 0, "findings": 0, "unresolved": 0}
     assert len(at_limit["references"]) == 25
 
     (tmp_path / "empty").mkdir()
     nothing = _audit(tmp_path, {"path": "empty"})["result"]["structuredContent"]
-    assert nothing["omitted"] == {"references": 0, "findings": 0}
+    assert nothing["omitted"] == {"references": 0, "findings": 0, "unresolved": 0}
     assert nothing["counts"] == {"references": 0, "findings": 0, "by_status": {}}
 
 
@@ -1446,7 +1446,7 @@ def test_audit_source_all_returns_every_reference_and_finding(tmp_path, audit_sn
     assert len(content["references"]) == 60
     assert len(content["findings"]) == 60
     assert content["limit"] is None
-    assert content["omitted"] == {"references": 0, "findings": 0}
+    assert content["omitted"] == {"references": 0, "findings": 0, "unresolved": 0}
     assert content["counts"]["references"] == 60
     cli_json = json.loads(
         json.dumps(mcp.audit_source(tmp_path, today=date(2026, 10, 9)))
@@ -1941,6 +1941,26 @@ def test_agent_guidance_never_presents_a_gate_pass_as_approval(tmp_path):
     assert "| `gate` |" in guide
     assert "nine tools" in " ".join(guide.split())
     assert "nine tools" in " ".join(readme.split())
+
+
+def test_agent_guidance_asks_for_the_audit_coverage_counts(tmp_path):
+    root = Path(__file__).parent.parent
+    skill = (root / "plugins/llm-preflight/skills/llm-preflight/SKILL.md").read_text()
+    instructions = mcp._response(
+        {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}}, tmp_path
+    )["result"]["instructions"]
+
+    guide = (root / "docs/automation/mcp.md").read_text()
+
+    for text in (mcp.SAFE_WORKFLOW, skill, instructions, guide):
+        flat = " ".join(text.split())
+        for count in (
+            "`coverage.unknown`",
+            "`runtime_built`",
+            "`skipped`",
+            "`model: null`",
+        ):
+            assert count in flat
 
 
 def test_gate_without_a_repository_cannot_decide(proof_workspace):
@@ -3243,3 +3263,13 @@ def test_unconfirmed_live_and_mock_runs_never_call_load_env_file(monkeypatch, tm
     assert _paid_gate_call(tmp_path, live)["isError"] is True
     assert _paid_gate_call(tmp_path, mock)["isError"] is False
     assert loaded == []
+
+
+def test_audit_source_caps_unresolved(tmp_path, audit_snapshot):
+    (tmp_path / "c.yaml").write_text("model: ${NAME}\n" * 30)
+
+    content = _audit(tmp_path, {})["result"]["structuredContent"]
+
+    assert len(content["unresolved"]) == 25
+    assert content["omitted"]["unresolved"] == 5
+    assert content["coverage"]["runtime_built"] == 30

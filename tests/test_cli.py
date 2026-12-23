@@ -4303,6 +4303,7 @@ def test_audit_source_leads_with_the_verdict_and_groups_findings_by_model(
             "Files: every file under the path; .gitignore is not applied because "
             "git is not installed."
         ),
+        "Coverage: 3 model references found, 0 unknown, 0 runtime-built, 0 skipped.",
         "Retired:",
         "  gpt-gone (2 references) — retired 2026-10-01, replacement gpt-new",
         "    app.py:2",
@@ -4448,20 +4449,20 @@ def test_audit_source_collapses_references_without_a_retirement_finding(
     lines = _audit_text(monkeypatch, capsys, tmp_path)
 
     assert lines[-1] == (
-        "Pricing unknown, no retirement finding: 3 references to 2 model IDs "
+        "Unknown (no data): 3 references, 3 also without a bundled price "
         "— use --all to list them."
     )
     assert not [line for line in lines if "gpt-mystery" in line]
 
     lines = _audit_text(monkeypatch, capsys, tmp_path, "--all")
 
-    unknown = lines[lines.index("Pricing unknown, no retirement finding:") :]
+    head = "Unknown (no data): 3 references, 3 also without a bundled price:"
+    unknown = lines[lines.index(head) :]
     assert unknown == [
-        "Pricing unknown, no retirement finding:",
-        "  gpt-mystery (2 references) — unknown",
+        head,
+        "  name not shown (3 references)",
         "    app.py:1",
         "    app.py:2",
-        "  gpt-other (1 reference) — unknown",
         "    app.py:3",
     ]
 
@@ -4513,6 +4514,8 @@ def test_audit_source_json_keeps_its_contract_and_is_never_capped(
         "file_selection_reason",
         "files_unreadable",
         "references",
+        "coverage",
+        "unresolved",
         "findings",
         "ok",
         "decision",
@@ -4571,7 +4574,7 @@ def test_audit_source_reports_none_when_no_reference_is_in_the_snapshot(
         "1 unknown."
     )
     assert lines[1] == "Exit 0 — --ci also exits 0 on this decision."
-    assert len(lines) == 3
+    assert len(lines) == 5
 
 
 def _doctor_config(tmp_path, model):
@@ -4790,7 +4793,7 @@ def test_audit_source_terminal_output_shows_a_stale_reference(
 
     assert lines[0].startswith("Decision: inconclusive — ")
     assert lines[0].endswith(": 0 retired, 1 retiring or stale, 0 unknown.")
-    assert lines[3:] == [
+    assert lines[4:] == [
         "Retiring or stale:",
         (
             "  gpt-old-row (1 reference) — snapshot stale (snapshot row reviewed "
@@ -5941,8 +5944,21 @@ def test_audit_source_ci_unknown_ids_exit_line_says_no_snapshot_finding(
     assert code == 0
     assert lines[1] == (
         "Exit 0 (--ci): no referenced model has a retirement finding in the "
-        "snapshot; 1 model ID has no snapshot row and is not verified."
+        "snapshot; 1 reference has no snapshot row and is not verified."
     )
+
+
+def test_audit_source_ci_failing_exit_line_still_counts_unknown_ids(
+    monkeypatch, tmp_path, capsys, alias_table
+):
+    code, lines = _audit_ci(
+        monkeypatch,
+        capsys,
+        tmp_path,
+        'a = "claude-opus-4-1-20250805"\nb = "gpt-mystery"\n',
+    )
+    assert code == 1
+    assert "1 reference has no snapshot row and is not verified." in lines[1]
 
 
 def test_audit_source_ci_unmapped_alias_exits_3(
@@ -8674,3 +8690,73 @@ def test_candidate_selection_with_closed_stdin_exits_2(
     assert exc.value.code == 2
     assert "run it in a terminal" in capsys.readouterr().err
     assert not output.exists()
+
+
+def test_audit_source_counts_agree_in_summary_footer_coverage_and_exit_line(
+    monkeypatch, tmp_path, capsys, retirement_table
+):
+    (tmp_path / "c.yaml").write_text(
+        "model: gpt-5.4-mini\nb_model: zeta-1\nc_model: zeta-2\n"
+        "d_model: ${NAME}\ne_model: local\n"
+    )
+
+    lines = _audit_text(monkeypatch, capsys, tmp_path, "--ci")
+
+    assert "3 model references" in lines[0] and "3 unknown" in lines[0]
+    assert lines[1] == (
+        "Exit 0 (--ci): no referenced model has a retirement finding in the "
+        "snapshot; 3 references have no snapshot row and are not verified; "
+        "1 runtime-built reference is not verified."
+    )
+    assert lines[3] == (
+        "Coverage: 3 model references found, 3 unknown, 1 runtime-built, 1 skipped."
+    )
+    assert lines[-1] == (
+        "Unknown (no data): 3 references, 2 also without a bundled price "
+        "— use --all to list them."
+    )
+
+    lines = _audit_text(monkeypatch, capsys, tmp_path, "--all")
+
+    assert lines[lines.index("Runtime-built:") + 1] == "    c.yaml:4"
+    assert lines[lines.index("Skipped:") + 1] == "    c.yaml:5"
+
+
+def test_audit_source_lists_active_unpriced_ids_on_their_own_line(
+    monkeypatch, tmp_path, capsys, retirement_table
+):
+    (tmp_path / "app.py").write_text('a = "gpt-new"\n')
+
+    lines = _audit_text(monkeypatch, capsys, tmp_path)
+
+    assert lines[-1] == (
+        "Pricing unknown, no retirement finding: 1 reference to 1 model ID "
+        "— use --all to list them."
+    )
+
+
+def test_audit_source_newly_found_retired_id_exits_1(
+    monkeypatch, tmp_path, capsys, retirement_table
+):
+    (tmp_path / "c.yaml").write_text("DEFAULT_MODEL: gpt-gone\n")
+    monkeypatch.setattr(
+        sys, "argv", ["llm-preflight", "--audit-source", str(tmp_path), "--ci"]
+    )
+
+    with pytest.raises(SystemExit) as exc_info:
+        cli.main()
+
+    assert exc_info.value.code == 1
+
+
+def test_audit_source_runtime_built_and_skipped_keep_exit_0(
+    monkeypatch, tmp_path, capsys, retirement_table
+):
+    (tmp_path / "c.yaml").write_text("model: ${NAME}\nfallback_model: local\n")
+    monkeypatch.setattr(
+        sys, "argv", ["llm-preflight", "--audit-source", str(tmp_path), "--ci"]
+    )
+
+    cli.main()
+
+    assert "Decision: none" in capsys.readouterr().out

@@ -1,6 +1,6 @@
 # Model retirements: the bundled snapshot and its verdict
 
-**Last reviewed:** 2026-12-22 · **As of:** v2.32.5
+**Last reviewed:** 2026-12-22 · **As of:** v2.32.6
 
 Providers retire models on published schedules. llm-preflight bundles a
 hand-reviewed snapshot of the official Anthropic, OpenAI, selected Gemini, Foundry
@@ -19,6 +19,7 @@ llm-preflight --audit-source .
 Decision: fail — 42 files audited; 57 model references: 6 retired, 2 retiring or stale, 31 unknown.
 Exit 0 — add --ci to exit 1 on this decision.
 Files: tracked by git, plus untracked files .gitignore does not exclude.
+Coverage: 57 model references found, 31 unknown, 3 runtime-built, 1 skipped.
 Retired:
   claude-3-haiku-20240307 (5 references) — retired <date>, replacement claude-haiku-4-5-20251001
     app/models.py:12
@@ -34,15 +35,67 @@ Retiring or stale:
     app/chat.py:21
     tests/test_chat.py:9
     Next: llm-preflight --quick "<your prompt>" --models openai:gpt-4o,openai:gpt-6-luna --dry-run
-Pricing unknown, no retirement finding: 14 references to 5 model IDs — use --all to list them.
+Unknown (no data): 31 references, 5 also without a bundled price — use --all to list them.
 ```
 
 The first line is the decision and the second the exit code it produces.
 Findings follow, grouped by model ID: retired models first, then retiring or
 stale ones, most-referenced first. The default output shows ten models and
 three locations for each; `--all` prints every model and location, including
-the references whose price is unknown but which have no retirement finding.
-`--json` always contains every reference.
+the unknown references, those that are active but have no bundled price, and
+where each runtime-built or skipped model is. `--json` always contains every
+reference.
+
+## What the scan reads
+
+A model is found by where it is, not only by its name:
+
+- YAML (including workflow files), TOML and JSON: the value of a key that has
+  `model` or `models` as a word, also written as one word with what precedes
+  or follows it (`default_model`, `MODEL`, `modelId`, `fallback-models`,
+  `llmmodel`, `modelname`, `model2`), quoted or, in YAML, bare, and the text items of a
+  list under it. The direct text entries of a mapping or table under such a key
+  are counted as skipped.
+- JavaScript and TypeScript: the same keys, with a quoted or backtick value or
+  a `process.env.X || "default"` default.
+- Python, read from its syntax tree without running it: keyword arguments,
+  assignments, dict keys, parameter defaults, and `os.getenv`,
+  `os.environ.get` and `.get` defaults under such a name, also inside `or` and
+  `if`/`else`; the `default` of a `--model` command line option
+  (`add_argument`, `option`) and of a `Field` or `Option` declaration. A file that does not parse is read line by line like
+  JavaScript. Known SDK calls whose model is positional or has another name
+  are read in files that import the SDK: `openai` `engine=`, Gemini and Vertex
+  AI `GenerativeModel("...")` and LangChain `init_chat_model("...")`.
+- Anywhere else, only a quoted string (or a YAML `model:` value) that starts
+  like a known family, such as `gpt-` or `claude-`.
+
+A value at a model key is a reference when it is one word with a letter and
+either a digit or a hyphen, and is not a URL or a file name. A key that ends in
+a word such as `type`, `dir`, `path`, `url`, `version`, `provider` or `config`
+does not name a model, unless its value has a known family prefix. A key with a
+word that marks a secret (`password`, `passwd`, `pw`, `pwd`, `psw`, `pin`,
+`secret`, `token`, `key`, `cookie`, `auth`, `access`, `sas`, `signature`,
+`credential`, `jwt`, `bearer`, any word ending in `pass` and the like) does not
+name a model, whatever else it says: `MODEL_DB_PASSWORD` and `DBPASS_MODEL` do
+not, and neither does `bypass_model`. By position, only an ID that has a
+bundled price or retirement row is read under such a key. This keeps
+credentials out of the counts; it does not decide which names are printed.
+A reference with no snapshot row is `unknown (no data)`: it is counted, never
+dropped. An ID that is exactly one bundled row's ID takes that row's
+provider, except Bedrock and Foundry IDs, which stay `unknown`. An ID found
+only by its position with a route prefix such as `azure/` or `vertex_ai/` gets
+no provider and no verdict, and `retirement-pr` leaves it alone: another route
+follows dates of its own. `models/` is not such a prefix. An ID behind a prefix
+that is not a known provider word is not named.
+
+The `Coverage:` line counts the rest. A model is runtime-built when it is a
+`${...}` or `{{...}}` template, a YAML alias, `process.env.X` without a
+default, a Python f-string at a model key, or a `model`, `model_id` or
+`model_name` argument that is not a literal. A value at a model key that is not
+an ID, such as `local`, is skipped. Neither changes the decision or the exit
+code. A known family ID quoted inside a runtime-built value, such as
+`${{ inputs.model || 'gpt-4o' }}`, is still a reference with its verdict. A
+value that the redaction rules recognize as a secret is not reported.
 
 Inside a Git work tree the scan reads the files Git considers part of the
 project: tracked files, including those of initialized submodules, plus
@@ -79,26 +132,53 @@ settings the older models took, so `retirement-pr` and `migrate --output` can
 exit `2` and write nothing: see
 [when the replacement refuses a setting](retirement-fix-pr.md#when-the-replacement-refuses-a-setting).
 
+## Which model names are printed
+
+The scan prints a model name only if it is in the bundled price or retirement
+tables, or is an alias of a row there, or has a row in your
+[models data file](../reference/configuration.md#your-own-model-rows). Any
+other model is shown by file and line and counted. Nothing else from inside a scanned file is printed, except
+the matched field word in a change plan.
+
+A name is printed when the last part of the ID, in any letter case, has a
+bundled price or retirement row, or is an alias the retirement table resolves
+(such as `claude-sonnet-4-latest`), and any text before it is only known
+provider words, `openrouter` or `models`. So `openrouter/openai/gpt-4o` is
+named, and `openai/<other text>/gpt-4o` gets no name and no verdict. A model
+without a name is listed as `path:line`, under `name not shown` with `--all`,
+and has `model: null` in JSON: open the file at that line to read it. This
+covers `--audit-source`, `--change-plan`, the MCP `audit_source` result,
+`retirement-pr` and the Claude Code plugin's Stop message. File paths are
+printed as they are.
+
 ## What the scan does not see
 
-The scan reads quoted strings, backtick strings in JavaScript and TypeScript
-files, and unquoted `model:` or `model_id:` values in YAML. It reads comments
-and documentation strings too, so an ID named only in a comment counts. It
-reports a model ID only when the whole literal is the ID. It does not see:
+The scan reads what [What the scan reads](#what-the-scan-reads) lists. It reads
+comments and documentation strings for quoted family names too, so an ID named
+only in a comment counts. It does not see:
 
-- IDs with a prefix other than the ones it knows, such as `azure/gpt-5`,
-  `models/gemini-2.5-pro`, Bedrock `anthropic.claude-…` and Vertex
-  `claude-…@date` forms;
-- template strings with `${…}` interpolation, and IDs built by concatenation or
-  chosen at run time;
-- unquoted assignments outside YAML, such as `MODEL=gpt-5` in a `.env` file or
-  a TOML value without quotes, and unquoted YAML values under any key other
-  than `model:` or `model_id:` (`model_name:`, list items);
-- provider-prefixed forms such as `"openai:gpt-4o"`;
+- away from a model key or argument, an ID that does not start like a known
+  family, or that has a prefix such as `azure/gpt-5`, `models/gemini-2.5-pro`,
+  `openai:gpt-4o`, Bedrock `anthropic.claude-…` or an unquoted value outside
+  YAML;
+- the values of a mapping under a model key, such as `model:` with `name: …`
+  below it: they are counted as skipped and get no verdict, unless the ID is
+  quoted and starts like a known family. Deeper levels, and lists of mappings,
+  are read only at their own model keys;
+- shell text inside a workflow `run:` block, and JavaScript and TypeScript
+  variables;
+- a Python name's value: a model passed by a name is counted as runtime-built
+  unless the literal bound to it is itself reported;
+- IDs built by concatenation or chosen at run time, which get no verdict;
 - files whose suffix is not in the list above (`.env`, `.go`, `.md` and so on).
 
-A model ID in one of these forms gets no retirement verdict from the scan, and
-an exit 0 is not evidence that none is in use.
+An unquoted YAML value after a `model:` or `model_id:` key, such as
+`claude-3-haiku@20240307`, is reported as `claude-3-haiku` with that verdict,
+and `retirement-pr` does not edit it. Quoted, or under another key such as
+`default_model`, it is reported whole, with the `@` part, as `unknown`.
+
+A model ID in one of the unseen forms gets no retirement verdict from the scan,
+and an exit 0 is not evidence that none is in use.
 
 ## Verdicts
 
@@ -249,8 +329,9 @@ from the ID.
   Sonnet v1 and v2, 3 Sonnet and 3 Haiku (dates from 2026-09-10 to 2026-11-27,
   by Region), and `amazon.ergo-1.0`, listed Active with no EOL date. The page
   names no replacement. Nova Premier, Omni, Pro, Lite and Micro have no AWS
-  lifecycle row and are not in the snapshot. The source scan does not read
-  Bedrock model IDs, so `retirement-pr` neither edits nor lists them.
+  lifecycle row and are not in the snapshot. The source scan gives no verdict
+  for a Bedrock model ID (at a model key it is counted as `unknown`), so
+  `retirement-pr` neither edits nor lists one.
 - MiniMax: eight rows from the LLM entries of the "Retired Models" table on the
   [model list](https://platform.minimax.io/docs/faq/models.md). `minimax-m2.5`,
   `minimax-m2.5-highspeed`, `minimax-m2.7` and `minimax-m2.7-highspeed` retired
@@ -260,7 +341,7 @@ from the ID.
   replacement for pay-as-you-go requests (the plans route to M3.1 Flash), so
   the verdict names none. Music models are not in the snapshot, and every
   other MiniMax ID, including `MiniMax-M3`, is `unknown`. The source scan reads
-  `MiniMax-M2*` IDs but not `M2-her`.
+  `M2-her` only at a model key or argument.
 - Mistral: 43 rows for the text models in the "Deprecated & retired models"
   table of the [model list](https://docs.mistral.ai/models), keyed by each API ID
   the table prints. `codestral-2508` (retires 2026-12-31) and `mistral-large-2512`
@@ -269,8 +350,8 @@ from the ID.
   bundled price, such as `mistral-large-4-0` or `mistral-small-2603`; the
   others name none. `-latest` aliases and table rows with no API ID have no
   row, and current Mistral models carry no row, so any other Mistral ID is
-  `unknown`. The source scan reads Mistral IDs only as `mistral-large-*`, so
-  it reports `mistral-large-2512` but not `codestral-2508`; `--doctor` and
+  `unknown`. Outside a model key or argument the
+  source scan reads Mistral IDs only as `mistral-large-*`; `--doctor` and
   `--dry-run` look up any configured ID.
 - Text-generation models only. Audio, realtime, image, transcription,
   embedding and fine-tuning retirements are not in the snapshot.

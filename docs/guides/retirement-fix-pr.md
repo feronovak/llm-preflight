@@ -1,6 +1,6 @@
 # Retirement fix pull request
 
-**Last reviewed:** 2026-12-22 · **As of:** v2.32.5 (the Action mode needs 2.27.0)
+**Last reviewed:** 2026-12-22 · **As of:** v2.32.6 (the Action mode needs 2.27.0)
 
 A model ID your repository names can be retired. This workflow opens a draft
 pull request that replaces it with the replacement the provider names, runs
@@ -73,8 +73,9 @@ change by hand) and a file inside a git submodule (`reason: submodule`; change i
 submodule's repository, since the Action cannot stage it); the body lists those under "Not changed". A model row with a price or another key the candidate
 does not copy (`config_row_has_overrides`) in a JSON file other than `--config`
 is left alone too (in any file that holds JSON, whatever its name), because the replacement would keep the old model's prices;
-change that row by hand. The skip itself never makes the verdict `inconclusive`. The source scan does not read Bedrock model IDs, so they are neither
-edited nor listed. It opens one pull request for the repository and updates it on later
+change that row by hand. The skip itself never makes the verdict `inconclusive`. The source scan gives no verdict for a Bedrock model ID, so it is neither
+edited nor listed. An ID written as several joined strings is reported but not
+edited (`reason: token_not_found`). It opens one pull request for the repository and updates it on later
 runs. The branch is one commit on the tip of the default branch, so do not add
 commits to it by hand. A run that finds the same replacements on the same tip
 changes nothing, so the verdict of an approved check stays. When the default

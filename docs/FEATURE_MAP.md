@@ -1,6 +1,6 @@
 # Product map
 
-**Last reviewed:** 2026-12-22 · **As of:** v2.32.5
+**Last reviewed:** 2026-12-22 · **As of:** v2.32.6
 
 What this tool does today. Present tense only — what is open belongs in the
 maintainer's private planning, what shipped belongs in [`CHANGELOG.md`](../CHANGELOG.md).
@@ -16,7 +16,7 @@ module names.
 | Claude Code plugin — a `Stop` hook runs `--change-plan` and, when declared, `--contract-check` on the turn's changes; it warns, blocks once on a failing contract check, and never sends a provider request | live | `plugins/llm-preflight/hooks/`, `.claude-plugin/marketplace.json`, `docs/automation/claude-code-plugin.md` |
 | `--doctor` — validate config, keys, model resolution, redacted credential provenance, and pricing coverage without a run | live | `cli.py`, `features.py` |
 | Project configuration reuse — a config-relative env-file reference or explicit override loads existing credentials without copying values; MCP keeps the same workspace boundary | live | `env.py`, `cli.py`, `mcp.py` |
-| `--audit-source` — audit literal model IDs in a repository with pricing and retirement snapshot verdicts, no provider requests | live | `source_audit.py`, `git.py`, `retirements.py`, `cli.py` |
+| `--audit-source` — audit literal model IDs in a repository with pricing and retirement snapshot verdicts, no provider requests | live | `source_audit.py`, `model_positions.py`, `git.py`, `retirements.py`, `cli.py` |
 | Bundled model retirement snapshot of official Anthropic, OpenAI, selected Gemini, Meta (Contributor-mode removals), MiniMax (retired models), Mistral (deprecated and retired), Foundry (`MAI-Thinking-1`) and Amazon Bedrock (Region-dated EOL rows) sources, including Gemini aliases with no shutdown date that route to a newer model (recorded active), with a three-state verdict in the scan, doctor and dry-run | live | `retirements.py`, `features.py`, `cli.py`, `docs/guides/retirements.md` |
 | Model rows as package data, a user overlay (`.llm-preflight/models.json`, `--models-data`), data source and age in output, and replacement chains | unreleased | `data/models.json`, `model_data.py`, `retirements.py`, `pricing.py`, `docs/reference/configuration.md` |
 | `--change-plan [REF]` — inspect tracked, staged, and untracked Git changes for static LLM contract signals and recommend no-spend checks | live | `change_plan.py`, `git.py`, `source_audit.py`, `cli.py` |

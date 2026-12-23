@@ -1,6 +1,6 @@
 # Git-aware change plans
 
-**Last reviewed:** 2026-12-22 · **As of:** v2.32.5
+**Last reviewed:** 2026-12-22 · **As of:** v2.32.6
 
 Use a change plan after an agent or engineer edits an LLM integration and before
 the ordinary no-spend checks:
@@ -11,6 +11,7 @@ llm-preflight benchmark.json --change-plan HEAD --json
 
 The command compares the current worktree with `HEAD` (or the supplied Git
 reference), includes modified, staged, deleted, and untracked files, and reports literal model IDs
+([as the source audit reads them](../guides/retirements.md#what-the-scan-reads))
 plus likely prompt, validation, schema, tool, or provider-option surfaces. It
 uses Git argument arrays, does not execute project code, load credentials,
 contact providers, or authorize paid work. Git runs with the repository's
@@ -45,8 +46,15 @@ reference, and a staged file is read from the index as well as the work tree;
 triggers from either carry `change` set to `deleted` or `staged`.
 
 Its findings are deliberately incomplete: dynamic model selection and generated
-prompts require human review. Bedrock model IDs are not read, so review a
-Bedrock model change by hand. Treat the recommended `--doctor`, optional
+prompts require human review. Model IDs are read as
+[`--audit-source` reads them](../guides/retirements.md#what-the-scan-reads), so
+any changed file with an ID-shaped value at a model key is flagged, also one
+that names no provider's model, such as `data_model: user-v2`. It sets
+`requires_preflight_review: true`, and its `provider` can be `null`. A trigger
+for a model the bundled tables do not hold has `model: null`, with its path and
+line: see [which model names are printed](../guides/retirements.md#which-model-names-are-printed). A Bedrock
+model ID gets no retirement verdict, so review a Bedrock model change by hand.
+Treat the recommended `--doctor`, optional
 `--contract-check`, and `--dry-run` commands as the next no-spend steps, not as
 approval for a live benchmark.
 

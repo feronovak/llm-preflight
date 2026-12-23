@@ -2,7 +2,7 @@
 
 <!-- mcp-name: io.github.feronovak/llm-preflight -->
 
-**Last reviewed:** 2026-12-22 · **As of:** v2.32.5
+**Last reviewed:** 2026-12-22 · **As of:** v2.32.6
 
 [![PyPI](https://img.shields.io/pypi/v/llm-preflight)](https://pypi.org/project/llm-preflight/)
 [![Tests](https://github.com/feronovak/llm-preflight/actions/workflows/tests.yml/badge.svg)](https://github.com/feronovak/llm-preflight/actions/workflows/tests.yml)
@@ -15,7 +15,7 @@ Check responses against those rules, preview provider requests and estimated
 cost, and keep the decision, latency and cost as evidence for the change review.
 It also tells you which literal model IDs in your code are retired or retiring
 (Anthropic, OpenAI and selected Gemini models; MiniMax's retired models and Mistral's deprecated
-and retired text models, where the scan reads only `mistral-large-*`; Foundry `MAI-Thinking-1` and Amazon Bedrock Region-dated rows for
+and retired text models; Foundry `MAI-Thinking-1` and Amazon Bedrock Region-dated rows for
 configured models, not the source scan).
 
 A passing run is evidence for your account, prompts and validators. It is not
@@ -49,6 +49,7 @@ needed. Real output from a one-file fixture repo whose `app.py` names
 Decision: fail — 1 file audited; 1 model reference: 1 retired, 0 retiring or stale, 0 unknown.
 Exit 0 — add --ci to exit 1 on this decision.
 Files: tracked by git, plus untracked files .gitignore does not exclude.
+Coverage: 1 model reference found, 0 unknown, 0 runtime-built, 0 skipped.
 Retired:
   claude-3-opus-20240229 (1 reference) — retired 2026-01-05, replacement claude-opus-4-8
     app.py:3
@@ -143,19 +144,39 @@ For benchmark runs, read the decision before acting:
 
 ## New
 
-- `--env NAME` now loads the `env_file` of that environment, so a run,
-  `--doctor` or `--replay` uses its credentials. In 2.14.0 to 2.32.4 they
-  loaded the base `env_file` (or `.env.production`) without `--interactive`, so
-  requests could be billed to the base account. `--interactive` was affected in
-  2.14.0 to 2.20.1 and has loaded the right file since 2.21.0. `--env-file` and
-  `--no-env-file` still override both `env_file` settings. Breaking: the base
-  file is no longer loaded when the overlay sets its own, so a key found only
-  there is missing, and an invalid overlay `env_file` now exits 2. Put every
-  needed key in the overlay's file, or pass `--env-file`. See
-  [configuration](https://github.com/feronovak/llm-preflight/blob/main/docs/reference/configuration.md).
+- `--audit-source` finds a model by where it is (config keys, Python model
+  arguments and defaults, known SDK calls), whatever its name. An ID without
+  data is reported as `unknown (no data)`, and a new `Coverage:` line counts
+  what was found and skipped; agents are told to report those counts. Breaking: retired and retiring IDs that were
+  missed before are now found, so `--audit-source --ci` can exit 1 or 3 where
+  it exited 0, and `--change-plan` and `retirement-pr` read IDs the same way.
+  Breaking: only a model in the bundled price or retirement tables is named.
+  Any other is shown by file and line, and JSON and MCP give `model: null`,
+  also for names that 2.32.5 printed.
+  See [what the scan reads](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/retirements.md#what-the-scan-reads).
+- `retirement-pr` no longer edits over uncommitted work. Breaking: when it
+  finds some, it exits 2 and writes nothing where it edited and exited 0.
+  Commit first, or pass `--allow-dirty`. See the
+  [retirement fix guide](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/retirement-fix-pr.md).
+- 25 price rows and 51 retired retirement rows that would have gone stale
+  between 2027-01-02 and 2027-01-15 were re-read and re-dated. Breaking: every
+  plan hash changes, so record approval receipts again with
+  `--dry-run --approval-receipt --replace-approval-receipt`, and use the new
+  `plan=<8 hex>` for `retirement-pr`. For each paid canary, run
+  `canary approve --replace`, move the old ledger file away, then run
+  `canary run` once with `--start-ledger`.
+- `qwen4-max` no longer has a bundled cache-write rate. Breaking: a run that
+  reports cache writes as `cache_write_tokens` ends `inconclusive` (exit 3).
+  Alibaba's `cache_creation_input_tokens` field is not read.
+- New users: the provider starter passes `--contract-check` as written, a
+  failing check says why, and `init` warns when the chosen model is retired or
+  retiring.
+- A prompt that gets no input without a terminal says what to pass instead, and
+  `--change-plan` without a config says that it needs one. Breaking: a prompt
+  without input exits 2 where it exited 130.
 
-See the [CHANGELOG](https://github.com/feronovak/llm-preflight/blob/main/CHANGELOG.md) for the full 2.32.5 entries, including
-the `Breaking:` change and the known issues.
+See the [CHANGELOG](https://github.com/feronovak/llm-preflight/blob/main/CHANGELOG.md) for the full 2.32.6 entries, including
+the `Breaking:` changes and the known issues.
 
 Everything else is on the [releases page](https://github.com/feronovak/llm-preflight/releases).
 

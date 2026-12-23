@@ -930,3 +930,54 @@ def test_init_writes_nothing_with_an_invalid_overlay(project, monkeypatch, capsy
     assert code == 2
     assert "models data" in err
     assert not (project / "benchmark.json").exists()
+
+
+def test_init_says_when_a_stale_overlay_row_covers_a_retirement(
+    project, monkeypatch, capsys
+):
+    row = _retirement("active", as_of="2026-11-01")
+    _overlay(project, retirements={"gemini": {"gemini-2.5-pro": row}})
+
+    code, _out, err = _init(monkeypatch, capsys, "gemini", "gemini-2.5-pro")
+
+    assert code == 0, err
+    assert "gemini:gemini-2.5-pro is retired in the bundled snapshot" in err
+    assert "stale" in err
+
+
+# --- the overlay under the source scan and the unknown write rate ---------------
+
+
+def test_audit_names_a_model_only_the_overlay_holds(project, monkeypatch, capsys):
+    _overlay(
+        project,
+        retirements={"openai": {"house-model-1": _retirement("retired")}},
+    )
+    (project / "app.py").write_text('MODEL = "house-model-1"\n')
+
+    code, out, err = _run(monkeypatch, capsys, "--audit-source", ".", "--json")
+
+    assert code == 0, err
+    (reference,) = json.loads(out)["references"]
+    assert reference["model"] == "house-model-1"
+    assert reference["provider"] == "openai"
+    assert reference["retirement"]["status"] == "retired"
+
+
+def test_an_overlay_null_write_rate_states_none_like_a_bundled_one(project):
+    model = {"provider": "qwen", "model": "qwen4-max"}
+    bundled = pricing.apply_public_pricing(model)
+    path = _overlay(
+        project,
+        prices={
+            "qwen": {
+                "qwen4-max": _price(1.5, 4.5, cache_write_input_cost_per_million=None)
+            }
+        },
+    )
+
+    with model_data.applied(model_data.find_overlay(path)):
+        overlaid = pricing.apply_public_pricing(model)
+
+    assert pricing.sets_write_rate(overlaid) is pricing.sets_write_rate(bundled)
+    assert pricing.sets_write_rate(overlaid) is False

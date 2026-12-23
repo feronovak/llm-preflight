@@ -168,9 +168,15 @@ GEMINI_4_WRITES_BILLED_FROM = date(2027, 1, 12)
 
 
 def sets_write_rate(model: dict[str, Any]) -> bool:
-    """True when the row or any of its pricing tiers states a cache-write rate."""
+    """True when the row or any of its pricing tiers states a cache-write rate.
+
+    A bundled row's null rate means unknown, so it states none.
+    """
     tiers = model.get("pricing_tiers")
-    return "cache_write_input_cost_per_million" in model or (
+    bundled_null = (model.get("pricing_metadata") or {}).get(
+        "source"
+    ) in _SNAPSHOT_SOURCES and model.get("cache_write_input_cost_per_million") is None
+    return ("cache_write_input_cost_per_million" in model and not bundled_null) or (
         isinstance(tiers, list)
         and any(
             isinstance(tier, dict) and "cache_write_input_cost_per_million" in tier
@@ -422,7 +428,8 @@ def owner_price_warnings(
     other owner price field the snapshot replaces is ignored, and this names
     it, including owner pricing_tiers on a row whose bundled price has none.
     An owner cache write rate is the exception: it applies where the
-    bundled row has no write rate, so it is not warned about.
+    bundled row has no write rate, so it is not warned about. A row that
+    marks the write rate unknown (null) replaces it and is warned about.
     """
     resolved = {_entry_key(m): m for m in resolved_models}
     warnings: list[dict[str, Any]] = []

@@ -1,6 +1,6 @@
 # Result JSON schema
 
-**Last reviewed:** 2026-12-22 · **As of:** v2.32.5
+**Last reviewed:** 2026-12-22 · **As of:** v2.32.6
 
 `llm-preflight CONFIG --json` writes one result object to standard output. Saved
 `results/*.json` files use the same schema. The current `schema_version` is
@@ -325,9 +325,17 @@ untracked nested repository), `filesystem` (every file under the path) or
 `filesystem` mode, where it says why Git did not select the files: Git is not
 installed, Git could not list files (with Git's first error line, such as
 "not a git repository"), or the path is ignored by its enclosing repository.
+`coverage` holds the counts `found` (the length of `references`), `unknown`
+(references with no snapshot row), `runtime_built` and `skipped`;
+`unresolved[]` lists the runtime-built and skipped ones as `path`, `line`,
+and `kind` (`runtime_built` or `skipped`), without their keys or values. Neither
+changes `decision`. See
+[what the scan reads](../guides/retirements.md#what-the-scan-reads).
 Each `references[]` entry has `path`, `line`,
 `provider`, `model`, pricing `status` and `confidence`, and a `retirement`
-verdict. `confidence` is `official_snapshot`, `user_overlay` for a price from
+verdict. `model` is `null` when neither the bundled tables nor your overlay hold the name (see
+[which model names are printed](../guides/retirements.md#which-model-names-are-printed)).
+`confidence` is `official_snapshot`, `user_overlay` for a price from
 your [overlay file](configuration.md#your-own-model-rows), or `unknown`; that
 file itself is not audited. `findings` lists the references with unknown pricing or a retired,
 retiring, stale or `alias_unmapped` verdict (an alias such as `gpt-4o-search-preview` with

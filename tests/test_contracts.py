@@ -1141,10 +1141,10 @@ def test_failed_fixture_reason_names_the_consumer_parser():
     assert result["reason"].startswith("consumer raw_json: invalid JSON; response ")
 
 
-@pytest.mark.parametrize("padding", [0, 70])
+@pytest.mark.parametrize("padding", [0, 70, 76])
 def test_failed_fixture_reason_redacts_key_shaped_text(padding):
     key = "sk-synthetic-secret-0123456789"
 
     reason = _failed({"exact": "a"}, "x" * padding + " " + key)["reason"]
 
-    assert "sk-synth" not in reason
+    assert "sk-" not in reason

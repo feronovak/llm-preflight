@@ -1,6 +1,6 @@
 # Product decisions
 
-**Last reviewed:** 2026-12-22 · **As of:** v2.32.5
+**Last reviewed:** 2026-12-22 · **As of:** v2.32.6
 
 This is a short record of durable product boundaries. It explains the choices
 that shape the public contract; implementation details belong with the code.
@@ -190,6 +190,20 @@ defect the build introduces still fails its gate.
 
 **Consequence:** Each 2.25.0 change that can change an exit code is marked `Breaking:` in `CHANGELOG.md`.
 
+## 2.32.6 hides unknown model names in a patch version
+
+**Decision:** Release 2.32.6 is a patch version although it removes output: the
+source scan no longer prints a model name the bundled tables do not hold, and
+the JSON and MCP `model` field can be `null`. The maintainer decided on
+2026-12-23 to hide unknown names and to keep this release.
+
+**Why:** A scanned file can hold a secret at a model key, and no list of key
+names covers every layout. Printing only bundled names closes that.
+
+**Scope:** This entry covers 2.32.6 only.
+
+**Consequence:** The change is marked `Breaking:` in `CHANGELOG.md`.
+
 ## The pypi environment has no required reviewers
 
 **Decision:** The `pypi` GitHub environment has no required reviewers, so no person approves the PyPI job after the tag. The owner's approval to publish is the `v*` tag for a manual release, and turning the repository variable `AUTO_RELEASE` on for an automatic data-only release, where the GitHub App creates the tag. The maintainer decided this on 2026-11-17.
@@ -214,7 +228,7 @@ defect the build introduces still fails its gate.
 
 ## A user's model rows do not reach the commands that judge or bind
 
-**Decision:** `.llm-preflight/models.json` and `--models-data` replace bundled rows in the main command (audit, doctor, dry run, pricing check, runs, interactive), `migrate`, the MCP tools `audit_source`, `validate_config`, `dry_run_plan`, `migrate_plan` and `run_preflight`, and the Action's `preflight` mode. `attest`, `verify`, `gate`, `retirement-pr`, `canary`, `report`, `pricing-refresh` and the `catalog` commands ignore them. MCP reads the workspace file only and takes no path argument.
+**Decision:** `.llm-preflight/models.json` and `--models-data` replace bundled rows in the main command (audit, doctor, dry run, pricing check, runs, interactive), `migrate`, the retired-model warning of `init` (default file only), the MCP tools `audit_source`, `validate_config`, `dry_run_plan`, `migrate_plan` and `run_preflight`, and the Action's `preflight` mode. `attest`, `verify`, `gate`, `retirement-pr`, `canary`, `report`, `pricing-refresh` and the `catalog` commands ignore them. MCP reads the workspace file only and takes no path argument.
 
 **Why:** `gate` must not be cleared by a file in the pull request it judges; its contract and route hashes hold no prices. `retirement-pr` and `canary` bind spend approvals, and an overlay price could understate the maximum cost. An agent must not pick the data that judges it.
 

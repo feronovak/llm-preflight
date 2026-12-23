@@ -1077,6 +1077,8 @@ def test_changelog_carries_open_known_issues_into_2_32_5():
     known = section("2.32.5").split("### Known issues")[1]
     for text in ("2027-01-02", "`snapshot_stale`", "`migrate`", "`retirement-pr`"):
         assert text in known
+    assert "Without `--run` its exit code does not change" in known
+    assert "`migrate --run` runs no smoke for these models and exits 1" in known
 
 
 def test_changelog_names_the_receipts_a_changed_plan_shape_invalidates():

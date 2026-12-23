@@ -377,3 +377,116 @@ def test_unclosed_lists_and_long_flow_lines_take_linear_time(tmp_path, name, pie
     audit_source_text(tmp_path / name, text, today=TODAY)
 
     assert time.perf_counter() - started < 2
+
+
+@pytest.mark.parametrize(
+    "model",
+    [
+        "azure/gpt-gone",
+        "vertex_ai/gpt-gone",
+        "my-org/gpt-gone",
+        "azure/openai/gpt-gone",
+    ],
+)
+@pytest.mark.usefixtures("table")
+def test_an_unknown_route_prefix_gets_no_verdict_and_is_not_edited(tmp_path, model):
+    source = f"default_model: {model}\n".encode()
+
+    done, failed, after = _apply(tmp_path, "c.yaml", source)
+    report = audit_source(tmp_path, today=TODAY)
+
+    assert [done, failed, after] == [[], [], source]
+    assert [item["provider"] for item in report["references"]] == [None]
+    assert report["decision"] == "none"
+
+
+def test_models_path_prefix_keeps_its_provider(tmp_path):
+    report = _found(tmp_path, "c.yaml", "model: models/gemini-2.5-pro\n")
+
+    assert report["references"][0]["provider"] == "gemini"
+
+
+@pytest.mark.parametrize(
+    "key",
+    [
+        "MODEL_DB_PASSWORD",
+        "model_passwd",
+        "MODEL_API_KEY_PROD",
+        "modelApiKey",
+        "MODEL_SECRETS_PROD",
+        "model_token_prod",
+        "MODEL_AUTH_HEADER",
+        "model_credentials_prod",
+        "MODEL_KEYS",
+        "MODEL_PRIVATE_KEY_PEM",
+        "MODEL_DBPASSWORD",
+    ],
+)
+@pytest.mark.parametrize(
+    ("name", "template"),
+    [
+        ("c.yaml", "{key}: hunter2-prod\n"),
+        ("c.json", '{{"{key}": "hunter2-prod"}}\n'),
+        ("c.toml", '{key} = "hunter2-prod"\n'),
+        ("app.py", '{key} = "hunter2-prod"\n'),
+        ("app.py", 'x = os.getenv("{key}", "hunter2-prod")\n'),
+        ("app.py", 'model = os.getenv("{key}", "hunter2-prod")\n'),
+        ("c.ts", 'x = {{ model: process.env.{key} || "hunter2-prod" }};\n'),
+    ],
+)
+def test_a_value_under_a_secret_key_is_never_reported(tmp_path, key, name, template):
+    report = _found(tmp_path, name, template.format(key=key))
+
+    assert "hunter2" not in json.dumps(report)
+    assert report["references"] == []
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        'parser.add_argument("--model", default="text-davinci-003")\n',
+        'parser.add_argument("-m", "--llm-model", default="text-davinci-003")\n',
+        'model_name: str = Field(default="text-davinci-003")\n',
+        'model: str = Field("text-davinci-003", description="x")\n',
+        'def f(model: str = typer.Option("text-davinci-003", "--model")): pass\n',
+        'model = models.CharField(default="text-davinci-003")\n',
+    ],
+)
+def test_a_default_declared_through_a_call_is_found(tmp_path, source):
+    assert _models(_found(tmp_path, "app.py", source)) == [(1, "text-davinci-003")]
+
+
+@pytest.mark.parametrize("key", ["modelname", "LLMMODEL", "chatmodels", "modelid"])
+def test_model_keys_written_as_one_word_are_read(tmp_path, key):
+    assert _models(_found(tmp_path, "c.yaml", f"{key}: zeta-1\n")) == [(1, "zeta-1")]
+
+
+@pytest.mark.parametrize(
+    ("name", "text"),
+    [
+        ("c.yaml", "models:\n  fast: zeta-1\n  # note\n  slow: 'zeta-2'\nx: a-1\n"),
+        ("c.yaml", "models: {fast: zeta-1, slow: 'zeta-2'}\n"),
+        ("c.json", '{"models": {"fast": "zeta-1", "slow": "zeta-2"}}\n'),
+        ("c.toml", 'models = { fast = "zeta-1", slow = "zeta-2" }\n'),
+        ("c.toml", '[models]\nfast = "zeta-1"\nslow = "zeta-2"\n[x]\na = "b-1"\n'),
+        ("app.py", 'MODELS = {"fast": "zeta-1", "slow": "zeta-2"}\n'),
+        ("c.ts", 'const models = { fast: "zeta-1", slow: `zeta-2` };\n'),
+    ],
+)
+def test_values_in_a_mapping_under_a_model_key_are_counted(tmp_path, name, text):
+    report = _found(tmp_path, name, text)
+
+    assert report["references"] == []
+    assert [item["kind"] for item in report["unresolved"]] == ["skipped"] * 2
+
+
+def test_a_mapping_counts_neither_descriptions_nor_reported_models_twice(tmp_path):
+    report = _found(
+        tmp_path,
+        "c.json",
+        '{"model": {"type": "string", "description": "a b", "name_model": "zeta-1",\n'
+        ' "fast": "gpt-5.4-mini"}}\n',
+    )
+
+    assert _models(report) == [(1, "zeta-1"), (2, "gpt-5.4-mini")]
+    assert report["unresolved"] == []

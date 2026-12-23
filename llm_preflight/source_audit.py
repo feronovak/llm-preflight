@@ -70,6 +70,9 @@ def _provider_for(model: str) -> str | None:
     }
     if separator and prefix.casefold() in explicit:
         return explicit[prefix.casefold()]
+    # Another route (`azure/`, `vertex_ai/`) follows dates of its own.
+    if separator and prefix.casefold() != "models":
+        return None
     lowered = model.rsplit("/", 1)[-1].casefold()
     if lowered.startswith("kimi-"):
         return "moonshot"

@@ -51,15 +51,18 @@ reference.
 A model is found by where it is, not only by its name:
 
 - YAML (including workflow files), TOML and JSON: the value of a key that has
-  `model` or `models` as a word (`default_model`, `MODEL`, `modelId`,
-  `fallback-models`), quoted or, in YAML, bare, and the text items of a list
-  under it.
+  `model` or `models` as a word, also written as one word with what precedes
+  or follows it (`default_model`, `MODEL`, `modelId`, `fallback-models`,
+  `llmmodel`, `modelname`), quoted or, in YAML, bare, and the text items of a
+  list under it. The direct text entries of a mapping or table under such a key
+  are counted as skipped.
 - JavaScript and TypeScript: the same keys, with a quoted or backtick value or
   a `process.env.X || "default"` default.
 - Python, read from its syntax tree without running it: keyword arguments,
   assignments, dict keys, parameter defaults, and `os.getenv`,
   `os.environ.get` and `.get` defaults under such a name, also inside `or` and
-  `if`/`else`. A file that does not parse is read line by line like
+  `if`/`else`; the `default` of a `--model` command line option
+  (`add_argument`, `option`) and of a `Field` or `Option` declaration. A file that does not parse is read line by line like
   JavaScript. Known SDK calls whose model is positional or has another name
   are read in files that import the SDK: `openai` `engine=`, Gemini and Vertex
   AI `GenerativeModel("...")` and LangChain `init_chat_model("...")`.
@@ -68,11 +71,16 @@ A model is found by where it is, not only by its name:
 
 A value at a model key is a reference when it is one word with a letter and
 either a digit or a hyphen, and is not a URL or a file name. A key that ends in
-a word such as `type`, `dir`, `path`, `url`, `version`, `provider`, `config`,
-`key` or `token` does not name a model, unless its value has a known family
-prefix. A reference with no snapshot row is `unknown (no data)`: it is counted,
+a word such as `type`, `dir`, `path`, `url`, `version`, `provider`, `config` or
+`key` does not name a model, unless its value has a known family prefix. A key
+with a word that marks a secret (`password`, `passwd`, `secret`, `token`,
+`auth`, `credential`, `api_key` and the like) is not read by position, whatever
+else it says: `MODEL_DB_PASSWORD` is never a model. A reference with no snapshot row is `unknown (no data)`: it is counted,
 never dropped. An ID that is exactly one bundled row's ID takes that row's
-provider, except Bedrock and Foundry IDs, which stay `unknown`.
+provider, except Bedrock and Foundry IDs, which stay `unknown`. An ID found
+only by its position with a route prefix such as `azure/` or `vertex_ai/` gets
+no provider and no verdict, and `retirement-pr` leaves it alone: another route
+follows dates of its own. `models/` is not such a prefix.
 
 The `Coverage:` line counts the rest. A model is runtime-built when it is a
 `${...}` or `{{...}}` template, a YAML alias, `process.env.X` without a
@@ -128,8 +136,10 @@ only in a comment counts. It does not see:
   family, or that has a prefix such as `azure/gpt-5`, `models/gemini-2.5-pro`,
   `openai:gpt-4o`, Bedrock `anthropic.claude-…` or an unquoted value outside
   YAML;
-- a mapping nested under a model key, such as `model:` with `name: …` below
-  it, unless the ID is quoted and starts like a known family;
+- the values of a mapping under a model key, such as `model:` with `name: …`
+  below it: they are counted as skipped and get no verdict, unless the ID is
+  quoted and starts like a known family. Deeper levels, and lists of mappings,
+  are read only at their own model keys;
 - shell text inside a workflow `run:` block, and JavaScript and TypeScript
   variables;
 - a Python name's value: a model passed by a name is counted as runtime-built

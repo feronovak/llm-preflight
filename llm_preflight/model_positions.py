@@ -1,7 +1,7 @@
 """Where a source file names a model, as exact text spans.
 
-A model is found by its position: a config key with `model` or `models` as a
-word, a Python model argument, assignment or default, or an SDK call shape.
+A model is found by its position: a config key with a word such as `model`,
+`models` or `modelname`, a Python model argument, assignment or default, or an SDK call shape.
 Elsewhere only a string with a known family prefix is reported. The audit and
 the retirement fix read the same spans, so what is edited is what is reported.
 Nothing here imports or runs the scanned code.
@@ -14,8 +14,9 @@ import re
 import warnings
 from bisect import bisect_left, bisect_right
 from collections.abc import Iterable, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import lru_cache
+from itertools import pairwise
 from typing import Any
 
 from .redaction import redact_secrets
@@ -84,16 +85,19 @@ _NOT_A_NAME = {
     "paths",
     "prompt",
     "provider",
-    "secret",
     "size",
-    "token",
-    "tokens",
     "type",
     "types",
     "uri",
     "url",
     "version",
 }
+# A key with one of these holds a credential: its value is never read.
+_SECRET_PARTS = ("apikey", "credential", "passwd", "password", "secret")
+_SECRET_WORDS = {"auth", "authorization", "keys", "oauth", "pwd"}
+_KEY_OWNERS = {"access", "api", "client", "private"}
+# `model`, `models` and one-word forms such as `llmmodel` or `modelname`.
+_MODEL_WORD = re.compile(r"[a-z0-9]*model(?:s|names?|ids?)?")
 _RUNTIME_ARGUMENTS = {"model", "model_id", "model_name"}
 _TOKEN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/@-]*")
 _MAX_ID_LENGTH = 128
@@ -125,6 +129,7 @@ class _Hit:
     value: str
     key: str
     runtime: bool = False
+    nested: bool = False  # a value in a mapping under a model key: counted only
 
 
 @lru_cache(maxsize=4096)  # a file repeats the same few keys
@@ -134,16 +139,39 @@ def _words(key: str) -> tuple[str, ...]:
 
 
 def _is_model_key(key: str) -> bool:
-    return bool({"model", "models"} & set(_words(key)))
+    return any(_MODEL_WORD.fullmatch(word) for word in _words(key))
+
+
+def _marks_secret(key: str) -> bool:
+    words = _words(key)
+    return any(
+        word in _SECRET_WORDS
+        or word.endswith(("token", "tokens"))
+        or any(part in word for part in _SECRET_PARTS)
+        for word in words
+    ) or any(
+        owner in _KEY_OWNERS and word in {"key", "keys"}
+        for owner, word in pairwise(words)
+    )
+
+
+def _names_model(key: str) -> bool:
+    return _is_model_key(key) and not _marks_secret(key)
 
 
 def _kind(hit: _Hit) -> str | None:
     """How a value at a model key is reported; None when it is not reported."""
-    if not _is_model_key(hit.key) and not hit.runtime:
+    if _marks_secret(hit.key):
+        return None
+    if not (_is_model_key(hit.key) or hit.runtime or hit.nested):
         return None
     value = hit.value
     if redact_secrets(value) != value:
         return None
+    if hit.nested:
+        described = _words(hit.key)[-1:] and _words(hit.key)[-1] in _NOT_A_NAME
+        text = any(character.isalpha() for character in value)
+        return "skipped" if text and not described else None
     family = bool(MODEL_PREFIX.match(value))
     if _words(hit.key)[-1] in _NOT_A_NAME and not family:
         return None
@@ -168,9 +196,10 @@ def scan_positions(text: str, suffix: str) -> list[Position]:
     covered: list[tuple[int, int]] = []
     family = list(_family_strings(text, suffix))
     ends = {start: end for start, end, _ in family}
-    for hit in _position_hits(text, suffix):
+    # Nested values come last: one already reported is not counted again.
+    for hit in sorted(_position_hits(text, suffix), key=lambda item: item.nested):
         kind = _kind(hit)
-        if kind is None:
+        if kind is None or (hit.nested and hit.start in ends):
             continue
         end = ends.get(hit.start, hit.end)
         if kind == "reference" and end < hit.end and text[end] == "@":
@@ -239,7 +268,7 @@ def _position_hits(text: str, suffix: str) -> Iterable[_Hit]:
     if suffix == ".json":
         return _token_hits(text, _JSON_TOKEN, ":")
     if suffix == ".toml":
-        return _token_hits(text, _TOML_TOKEN, "=")
+        return [*_token_hits(text, _TOML_TOKEN, "="), *_toml_table_hits(text)]
     return []
 
 
@@ -273,6 +302,50 @@ def _token_hits(text: str, pattern: re.Pattern[str], separator: str) -> Iterator
             yield _quoted_hit(value.start(), value.group(), key)
         elif value.group() == "[":
             yield from _listed_hits(tokens, index + 2, key, closers)
+        elif value.group() == "{" and _names_model(key):
+            yield from _mapped_hits(tokens, index + 2, separator, closers)
+
+
+def _mapped_hits(
+    tokens: list[re.Match[str]],
+    index: int,
+    separator: str,
+    closers: dict[int, int],
+) -> Iterator[_Hit]:
+    """The string values that are direct entries of the object at `index`."""
+    while index < len(tokens) and tokens[index].group() not in ("]", "}"):
+        token = tokens[index]
+        if token.group() in ("[", "{"):
+            index = closers.get(index, len(tokens))
+        elif token.group() == separator and index + 1 < len(tokens):
+            value = tokens[index + 1]
+            if value.lastgroup == "string":
+                key = tokens[index - 1].group().strip("\"'")
+                yield _nested(_quoted_hit(value.start(), value.group(), key))
+        index += 1
+
+
+def _nested(hit: _Hit) -> _Hit:
+    return replace(hit, nested=True)
+
+
+_TOML_HEADER = re.compile(r"\[+([\w.\-\"' ]+)\]+[ \t]*(?:#.*)?")
+_TOML_ENTRY = re.compile(
+    r"[ \t]*(?P<key>[\w.\-\"']+)[ \t]*=[ \t]*"
+    r"(?P<value>\"(?:[^\"\\]|\\.)*\"|'[^']*')"
+)
+
+
+def _toml_table_hits(text: str) -> Iterator[_Hit]:
+    """The strings of a table named for models, such as `[models]`."""
+    listed = False
+    for offset, line in _lines(text):
+        if header := _TOML_HEADER.fullmatch(line):
+            listed = _names_model(header[1].split(".")[-1].strip(" \"'"))
+        elif listed and (entry := _TOML_ENTRY.match(line)):
+            key = entry["key"].strip("\"'")
+            start = offset + entry.start("value")
+            yield _nested(_quoted_hit(start, entry["value"], key))
 
 
 def _closers(tokens: list[re.Match[str]]) -> dict[int, int]:
@@ -323,6 +396,16 @@ _FLOW_TOKEN = re.compile(
     r"|(?P<bare>[^\s\[\]{},'\"#][^\[\]{},#\r\n]*)"
 )
 _YAML_NOT_TEXT = {"", "~", "null", "true", "false"}
+_YAML_ENTRY = re.compile(
+    r"[ \t]*(?P<key>\"[^\"]*\"|'[^']*'|[^\s:#\"'\[\]{}-][^\s:#]*)[ \t]*:[ \t]+"
+    r"(?P<value>\S.*)"
+)
+# One `key: value` entry of an object written as `{...}`.
+_PAIR = re.compile(
+    r"\s*(?P<key>\"[^\"\n]*\"|'[^'\n]*'|[\w$.\-]+)\s*:\s*"
+    r"(?:(?P<string>" + _STRING + r"|`[^`]*`)|(?P<bare>[^\s,{}\[\]\"'`][^,{}\[\]\n]*))"
+    r"\s*(?:,|(?=\}))"
+)
 
 
 def _without_comment(line: str) -> str:
@@ -335,6 +418,7 @@ def _without_comment(line: str) -> str:
 def _yaml_hits(text: str) -> Iterator[_Hit]:
     block: int | None = None  # indent of the key that opened a block scalar
     listing: tuple[str, int, int | None] | None = None  # key, indent, item indent
+    child: int | None = None  # indent of the entries of a mapping under it
     for offset, line in _lines(text):
         indent = len(line) - len(line.lstrip())
         if block is not None:
@@ -355,6 +439,10 @@ def _yaml_hits(text: str) -> Iterator[_Hit]:
                     )
         elif listing and indent <= listing[1]:
             listing = None
+        elif listing and not item and listing[2] is None and _names_model(listing[0]):
+            child = indent if child is None else child
+            if indent == child and (entry := _YAML_ENTRY.fullmatch(code)):
+                yield from _entry_hits(offset, entry)
         quoted = [m.span() for m in re.finditer(_STRING, code)]
         opens = [start for start, _ in quoted]
         for match in _YAML_KEY.finditer(code):
@@ -370,7 +458,7 @@ def _yaml_hits(text: str) -> Iterator[_Hit]:
             elif not _is_model_key(key):
                 continue
             elif start == len(code):
-                listing = (key, column, None)
+                listing, child = (key, column, None), None
             else:
                 stop = None
                 if match.group().lstrip().startswith(("{", ",")) and not (
@@ -379,6 +467,31 @@ def _yaml_hits(text: str) -> Iterator[_Hit]:
                     stop = _FLOW_END.search(code, start)
                 rest = code[start : stop.start() if stop else None].rstrip()
                 yield from _yaml_value(text, offset + start, rest, key)
+
+
+def _entry_hits(offset: int, entry: re.Match[str]) -> Iterator[_Hit]:
+    value, key = entry["value"], entry["key"].strip("\"'")
+    start = offset + entry.start("value")
+    if value.startswith(("'", '"')):
+        if quoted := re.match(_STRING, value):
+            yield _nested(_quoted_hit(start, quoted[0], key))
+    elif value[0] not in "[{|>&*!$" and value.casefold() not in _YAML_NOT_TEXT:
+        yield _nested(_Hit(start, start + len(value), value, key))
+
+
+def _pair_hits(text: str, offset: int, bare: bool) -> Iterator[_Hit]:
+    """The entries of the `{...}` at `offset`, up to the first nested value."""
+    position = offset + 1
+    while pair := _PAIR.match(text, position):
+        key = pair["key"].strip("\"'")
+        if string := pair["string"]:
+            yield _nested(_quoted_hit(pair.start("string"), string, key))
+        elif bare and (value := (pair["bare"] or "").rstrip()).casefold() not in (
+            _YAML_NOT_TEXT
+        ):
+            start = pair.start("bare")
+            yield _nested(_Hit(start, start + len(value), value, key))
+        position = pair.end()
 
 
 def _yaml_value(text: str, offset: int, rest: str, key: str) -> Iterator[_Hit]:
@@ -391,7 +504,10 @@ def _yaml_value(text: str, offset: int, rest: str, key: str) -> Iterator[_Hit]:
             yield _quoted_hit(offset, quoted[0], key)
     elif rest.startswith("["):
         yield from _flow_hits(text, offset + 1, key)
-    elif not rest.startswith("{") and rest.casefold() not in _YAML_NOT_TEXT:
+    elif rest.startswith("{"):
+        if _names_model(key):
+            yield from _pair_hits(text, offset, bare=True)
+    elif rest.casefold() not in _YAML_NOT_TEXT:
         yield _Hit(offset, offset + len(rest), rest, key)
 
 
@@ -420,6 +536,7 @@ _SCRIPT_ENV = re.compile(
     r"(?:process|import\.meta)\.env(?:\.\w+|\[[^\]]*\])"
     rf"(?:[ \t]*(?:\|\||\?\?)[ \t]*(?P<default>{_SCRIPT_STRING}))?"
 )
+_SCRIPT_ENV_NAME = re.compile(r"env(?:\.|\[\s*['\"`])([\w\-]+)")
 _SCRIPT_ITEM = re.compile(
     rf"\s*(?:(?P<string>{_SCRIPT_STRING})|[\w$.]+)\s*(?:,|(?=\]))"
 )
@@ -446,12 +563,17 @@ def _script_value(text: str, offset: int, key: str) -> Iterator[_Hit]:
         return
     env = _SCRIPT_ENV.match(text, offset)
     if env:
-        if env["default"] and len(env["default"]) > 2:  # not just two quotes
+        name = _SCRIPT_ENV_NAME.search(env[0])
+        secret = name is not None and _marks_secret(name[1])
+        # `|| ""` is no default.
+        if env["default"] and len(env["default"]) > 2 and not secret:
             yield _quoted_hit(env.start("default"), env["default"], key)
         else:
             yield _Hit(offset, env.end(), env[0], key, runtime=True)
         return
-    if text.startswith("[", offset):
+    if text.startswith("{", offset) and _names_model(key):
+        yield from _pair_hits(text, offset, bare=False)
+    elif text.startswith("[", offset):
         position = offset + 1
         while item := _SCRIPT_ITEM.match(text, position):
             if item["string"]:
@@ -533,6 +655,7 @@ class _PythonSource:
         """The literals an expression can give; with none, whether it is built."""
         slot = runtime or _is_model_key(key)
         literals: list[_Hit] = []
+        entries: list[_Hit] = []
         built = False
         for node in _values(expression):
             if isinstance(node, ast.Constant):
@@ -542,10 +665,17 @@ class _PythonSource:
                 built = built or slot
             elif runtime and _name_of(node) not in bound:
                 built = True
+            elif isinstance(node, ast.Dict) and _names_model(key):
+                entries.extend(self.entries(node))
         if literals or not built:
-            return literals
+            return literals + entries
         start, end = self.span(expression)
         return [_Hit(start, end, "", key, runtime=True)]
+
+    def entries(self, node: ast.Dict) -> Iterator[_Hit]:
+        for name, value in zip(node.keys, node.values):
+            if name and (key := _text(name)) and (text := _text(value)):
+                yield _nested(self.literal(value, text, key))
 
     def bound_names(
         self, nodes: list[ast.AST], slots: list[tuple[ast.expr, str, bool]]
@@ -614,15 +744,47 @@ def _dotted(node: ast.expr) -> str:
     return ".".join(reversed(parts))
 
 
-def _lookup_default(node: ast.AST) -> ast.expr | None:
-    """The default of `os.getenv(...)` or `mapping.get(...)`."""
+def _called(node: ast.Call) -> str:
+    return _dotted(node.func).rsplit(".", 1)[-1]
+
+
+def _keyword(node: ast.Call, name: str) -> ast.expr | None:
+    return next((k.value for k in node.keywords if k.arg == name), None)
+
+
+def _call_default(node: ast.AST) -> ast.expr | None:
+    """The default of a lookup (`os.getenv`, `.get`) or a declared field."""
     if not isinstance(node, ast.Call):
         return None
-    if _dotted(node.func).rsplit(".", 1)[-1] not in {"get", "getenv"}:
+    called = _called(node)
+    if called in {"get", "getenv"}:
+        return node.args[1] if len(node.args) > 1 else _keyword(node, "default")
+    if not (called.endswith("Field") or called in {"field", "Option", "Argument"}):
         return None
-    if len(node.args) > 1:
-        return node.args[1]
-    return next((k.value for k in node.keywords if k.arg == "default"), None)
+    positional = called in {"Field", "Option", "Argument"} and bool(node.args)
+    if positional and not _text(node.args[0]).startswith("-"):
+        return node.args[0]
+    return _keyword(node, "default")
+
+
+def _option_slots(node: ast.Call) -> Iterator[tuple[ast.expr, str, bool]]:
+    """The default of a command line option such as `--model`."""
+    if _called(node) not in {"add_argument", "option"}:
+        return
+    default = _keyword(node, "default")
+    for argument in node.args:
+        flag = _text(argument)
+        if default and flag.startswith("-") and _is_model_key(flag.lstrip("-")):
+            yield default, flag.lstrip("-"), False
+
+
+def _reads_secret(node: ast.expr) -> bool:
+    """Whether this looks up a name that marks a secret."""
+    if isinstance(node, ast.Subscript):
+        return _marks_secret(_text(node.slice))
+    if not isinstance(node, ast.Call) or _called(node) not in {"get", "getenv"}:
+        return False
+    return bool(node.args) and _marks_secret(_text(node.args[0]))
 
 
 def _values(expression: ast.expr) -> Iterator[ast.expr]:
@@ -631,12 +793,18 @@ def _values(expression: ast.expr) -> Iterator[ast.expr]:
     while stack:
         node = stack.pop()
         if isinstance(node, ast.BoolOp):
-            stack.extend(node.values)
+            # A literal beside a secret lookup is that secret's fallback.
+            secret = any(_reads_secret(value) for value in node.values)
+            stack.extend(v for v in node.values if not (secret and _text(v)))
         elif isinstance(node, ast.IfExp):
             stack.extend((node.body, node.orelse))
         elif isinstance(node, ast.List | ast.Tuple | ast.Set):
             stack.extend(node.elts)
-        elif (default := _lookup_default(node)) and not _is_empty(default):
+        elif (
+            (default := _call_default(node))
+            and not _is_empty(default)
+            and not _reads_secret(node)
+        ):
             stack.append(default)
         else:
             yield node
@@ -695,9 +863,10 @@ def _model_slots(
                 yield keyword.value, keyword.arg, counted
         first = node.args[0] if node.args else None
         if isinstance(first, ast.Constant) and isinstance(first.value, str):
-            default = _lookup_default(node)
-            if default:
+            default = _call_default(node)
+            if default and _called(node) in {"get", "getenv"}:
                 yield default, first.value, False
+        yield from _option_slots(node)
         yield from _shape_slots(node, imported)
 
 

@@ -1,0 +1,368 @@
+"""Model facts as data: the bundled rows and the user's overlay.
+
+Both use one schema-versioned JSON format. The bundle is read once; an overlay
+is validated strictly before any of its rows is used.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import sys
+import urllib.parse
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
+from datetime import date, datetime, timezone
+from importlib import resources
+from pathlib import Path
+from typing import Any
+
+from .providers import PROVIDER_DEFAULTS, bedrock_base_model
+
+SCHEMA_VERSION = 1
+MAX_BYTES = 1024 * 1024
+DEFAULT_OVERLAY = Path(".llm-preflight") / "models.json"
+# `pricing_metadata.source` of a price an overlay row answered.
+OVERLAY_SOURCE = "models overlay"
+Rows = dict[tuple[str, str], dict[str, Any]]
+
+_MODEL_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/@-]*")
+_ISO_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
+_STATUSES = ("active", "deprecated", "retired")
+_RATE_KEYS = (
+    "input_cost_per_million",
+    "output_cost_per_million",
+    "cached_input_cost_per_million",
+    "cache_write_input_cost_per_million",
+)
+_REQUIRED_RATES = _RATE_KEYS[:2]
+
+
+def _require(condition: bool, message: str) -> None:
+    if not condition:
+        raise ValueError(message)
+
+
+def _object(value: Any, where: str, known: tuple[str, ...]) -> dict[str, Any]:
+    _require(isinstance(value, dict), f"{where} must be an object")
+    unknown = sorted(set(value) - set(known))
+    _require(not unknown, f"{where} has unknown keys: {', '.join(unknown)!r}")
+    return value
+
+
+def _model_id(value: Any, where: str) -> None:
+    _require(
+        isinstance(value, str) and _MODEL_ID.fullmatch(value) is not None,
+        f"{where} is not a valid model ID",
+    )
+
+
+def _date(value: Any, where: str) -> date:
+    if isinstance(value, str) and _ISO_DATE.fullmatch(value):
+        try:
+            return date.fromisoformat(value)
+        except ValueError:
+            pass
+    raise ValueError(f"{where} must be a date as YYYY-MM-DD")
+
+
+def _rate(value: Any, where: str) -> None:
+    _require(
+        isinstance(value, (int, float))
+        and not isinstance(value, bool)
+        and 0 <= value <= sys.float_info.max,
+        f"{where} must be a non-negative finite number",
+    )
+
+
+def _source_url(value: Any, where: str) -> None:
+    valid = (
+        isinstance(value, str)
+        and value.isprintable()
+        and not any(character.isspace() for character in value)
+    )
+    if valid:
+        parsed = urllib.parse.urlsplit(value)
+        valid = parsed.scheme == "https" and bool(parsed.netloc)
+    _require(valid, f"{where} must be an https URL without spaces")
+
+
+def _provenance(row: dict[str, Any], where: str, today: date) -> None:
+    for key in ("as_of", "source_url"):
+        _require(key in row, f"{where} needs {key}")
+    _require(
+        _date(row["as_of"], f"{where} as_of") <= today,
+        f"{where} as_of is in the future",
+    )
+    _source_url(row["source_url"], f"{where} source_url")
+    _require(isinstance(row.get("note", ""), str), f"{where} note must be a string")
+
+
+def _status(row: dict[str, Any], where: str) -> None:
+    _require(
+        row.get("status") in _STATUSES,
+        f"{where} status must be one of {', '.join(_STATUSES)}",
+    )
+    if "retirement_date" in row:
+        _date(row["retirement_date"], f"{where} retirement_date")
+
+
+def _region_group(group: Any, where: str) -> None:
+    keys = ("regions", "status", "retirement_date")
+    _object(group, where, keys)
+    _require(all(key in group for key in keys), f"{where} needs {', '.join(keys)}")
+    regions = group["regions"]
+    _require(
+        isinstance(regions, list)
+        and bool(regions)
+        and all(isinstance(r, str) and _MODEL_ID.fullmatch(r) for r in regions),
+        f"{where} regions must be a list of Region names",
+    )
+    _status(group, where)
+
+
+def _retirement_row(provider: str, row: Any, where: str, today: date) -> None:
+    keys = (
+        "status",
+        "as_of",
+        "source_url",
+        "retirement_date",
+        "replacement",
+        "redirected",
+        "routes_to",
+        "note",
+        *(("regions",) if provider == "bedrock" else ()),
+    )
+    _object(row, where, keys)
+    _provenance(row, where, today)
+    _status(row, where)
+    for key in ("replacement", "routes_to"):
+        if key in row:
+            _model_id(row[key], f"{where} {key}")
+    _require(
+        isinstance(row.get("redirected", False), bool),
+        f"{where} redirected must be true or false",
+    )
+    _require(
+        not row.get("redirected") or "routes_to" in row,
+        f"{where} is redirected and needs routes_to",
+    )
+    if "regions" in row:
+        groups = row["regions"]
+        _require(
+            isinstance(groups, list) and bool(groups),
+            f"{where} regions must be a non-empty list",
+        )
+        for group in groups:
+            _region_group(group, f"{where} region group")
+
+
+def _rates(row: dict[str, Any], where: str) -> None:
+    for key in _RATE_KEYS:
+        # A cached or write rate may be null: published as unknown.
+        if key in row and (row[key] is not None or key in _REQUIRED_RATES):
+            _rate(row[key], f"{where} {key}")
+
+
+def _tier(tier: Any, where: str) -> None:
+    _object(tier, where, ("up_to_input_tokens", *_RATE_KEYS))
+    _require(
+        all(key in tier for key in _REQUIRED_RATES),
+        f"{where} needs input and output rates",
+    )
+    _rates(tier, where)
+    maximum = tier.get("up_to_input_tokens")
+    if maximum is not None:
+        _rate(maximum, f"{where} up_to_input_tokens")
+
+
+def _price_row(provider: str, row: Any, where: str, today: date) -> None:
+    _require(
+        provider != "foundry",
+        f"{where}: Foundry prices depend on the deployment type; "
+        "set the price in the config instead",
+    )
+    _object(
+        row,
+        where,
+        ("as_of", "source_url", "pricing_tiers", "change", "note", *_RATE_KEYS),
+    )
+    _provenance(row, where, today)
+    _require(
+        all(key in row for key in _REQUIRED_RATES),
+        f"{where} needs input and output rates",
+    )
+    _rates(row, where)
+    if "pricing_tiers" in row:
+        tiers = row["pricing_tiers"]
+        _require(
+            isinstance(tiers, list) and bool(tiers),
+            f"{where} pricing_tiers must be a non-empty list",
+        )
+        for tier in tiers:
+            _tier(tier, f"{where} pricing tier")
+    if "change" in row:
+        change = _object(row["change"], f"{where} change", ("from", *_RATE_KEYS))
+        _date(change.get("from"), f"{where} change from")
+        _rates(change, f"{where} change")
+
+
+def lookup_id(provider: str, model: str) -> str:
+    """The ID a retirement row is looked up by."""
+    catalog_model = model.rsplit("/", 1)[-1].lower()
+    if provider == "bedrock":
+        return bedrock_base_model(catalog_model)
+    return catalog_model
+
+
+def _section(
+    document: dict[str, Any],
+    name: str,
+    check: Callable[[str, Any, str, date], None],
+    today: date,
+    key_of: Callable[[str, str], str],
+) -> Rows:
+    providers = document.get(name, {})
+    _require(isinstance(providers, dict), f"{name} must be an object")
+    rows: Rows = {}
+    for provider, models in providers.items():
+        _require(provider in PROVIDER_DEFAULTS, f"unknown provider {provider!r}")
+        _require(isinstance(models, dict), f"{name}.{provider} must be an object")
+        for model, row in models.items():
+            _model_id(model, f"{name}.{provider} key {model!r}")
+            where = f"{name}.{provider}.{model}"
+            check(provider, row, where, today)
+            key = (provider, key_of(provider, model))
+            _require(key not in rows, f"{where} names the same model as another row")
+            rows[key] = row
+    return rows
+
+
+def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        _require(key not in result, f"duplicate key {key!r}")
+        result[key] = value
+    return result
+
+
+def parse_document(text: str, today: date | None = None) -> tuple[Rows, Rows]:
+    """Validate one data document; return its retirement and price rows."""
+    try:
+        document = json.loads(text, object_pairs_hook=_unique_object)
+    except RecursionError:
+        raise ValueError("the JSON is nested too deeply") from None
+    _object(document, "the document", ("schema_version", "retirements", "prices"))
+    version = document.get("schema_version")
+    _require(
+        type(version) is int and version == SCHEMA_VERSION,
+        f"schema_version must be {SCHEMA_VERSION}",
+    )
+    current = today or datetime.now(timezone.utc).date()
+    retirements = _section(document, "retirements", _retirement_row, current, lookup_id)
+    prices = _section(document, "prices", _price_row, current, lambda _, model: model)
+    return (
+        {key: runtime_row(row) for key, row in retirements.items()},
+        {key: runtime_row(row) for key, row in prices.items()},
+    )
+
+
+def runtime_row(row: dict[str, Any]) -> dict[str, Any]:
+    """A row as the code reads it: without its note, Region groups as tuples."""
+    result = {key: value for key, value in row.items() if key != "note"}
+    if "regions" in result:
+        result["regions"] = tuple(
+            {**group, "regions": tuple(group["regions"])} for group in result["regions"]
+        )
+    return result
+
+
+def bundled_text() -> str:
+    """The bundled data file as shipped."""
+    return (
+        resources.files(__package__)
+        .joinpath("data/models.json")
+        .read_text(encoding="utf-8")
+    )
+
+
+def _bundled_rows(section: str) -> Rows:
+    # Not validated here: an import must not depend on the machine's clock.
+    # The test suite runs the validator over the shipped file.
+    return {
+        (provider, model): runtime_row(row)
+        for provider, models in json.loads(bundled_text())[section].items()
+        for model, row in models.items()
+    }
+
+
+class Overlay:
+    """One validated overlay file; its rows replace bundled rows of the same key."""
+
+    def __init__(self, label: str, path: Path, retirements: Rows, prices: Rows) -> None:
+        self.label = label
+        self.path = path
+        self.retirements = retirements
+        self.prices = prices
+        self._merged: tuple[Mapping[Any, Any], Rows] | None = None
+
+    def over(self, bundled: Rows) -> Rows:
+        """The retirement rows in effect, merged once per bundled table."""
+        if self._merged is None or self._merged[0] is not bundled:
+            self._merged = (bundled, {**bundled, **self.retirements})
+        return self._merged[1]
+
+
+# Process-wide because the runner prices results on worker threads; set only
+# through `applied`, which always restores it.
+_ACTIVE: Overlay | None = None
+
+
+def active() -> Overlay | None:
+    """The overlay in effect, if any."""
+    return _ACTIVE
+
+
+def active_label() -> str | None:
+    """The overlay file's name for output, or None when only the bundle answers."""
+    return _ACTIVE.label if _ACTIVE else None
+
+
+@contextmanager
+def applied(overlay: Overlay | None) -> Iterator[None]:
+    """Put an overlay in effect for the duration of one command or tool call."""
+    global _ACTIVE
+    previous, _ACTIVE = _ACTIVE, overlay
+    try:
+        yield
+    finally:
+        _ACTIVE = previous
+
+
+def load_overlay(path: Path, label: str) -> Overlay:
+    """Read and validate one overlay file; raise ValueError naming it."""
+    try:
+        if not path.is_file():
+            raise ValueError("not a readable file")
+        with path.open("rb") as handle:
+            data = handle.read(MAX_BYTES + 1)
+        _require(len(data) <= MAX_BYTES, "the file is larger than 1 MiB")
+        retirements, prices = parse_document(data.decode("utf-8"))
+    except (OSError, ValueError) as exc:
+        raise ValueError(f"models data {label}: {exc}") from None
+    return Overlay(label, path.resolve(), retirements, prices)
+
+
+def find_overlay(explicit: Path | None = None) -> Overlay | None:
+    """The `--models-data` file, else the project file in the current directory."""
+    if explicit is not None:
+        return load_overlay(explicit, str(explicit))
+    # lexists: a dangling link is an overlay that cannot be read, not no overlay.
+    if not os.path.lexists(DEFAULT_OVERLAY):
+        return None
+    return load_overlay(DEFAULT_OVERLAY, DEFAULT_OVERLAY.as_posix())
+
+
+BUNDLED_RETIREMENTS = _bundled_rows("retirements")
+BUNDLED_PRICES = _bundled_rows("prices")

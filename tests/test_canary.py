@@ -689,3 +689,16 @@ def test_moved_is_inclusive_at_the_exact_ratio_and_change_boundary(
     base, now, ratio, change, moved
 ):
     assert canary._moved(base, now, ratio, change) is moved
+
+
+def test_canary_ignores_the_overlay(canary_env, tmp_path, monkeypatch):
+    # An overlay price could understate the maximum cost an approval binds, so
+    # canary does not read the file at all: even a broken one changes nothing.
+    overlay = tmp_path / ".llm-preflight" / "models.json"
+    overlay.parent.mkdir()
+    overlay.write_text("{")
+    monkeypatch.chdir(tmp_path)
+
+    code, captured = canary_env.run()
+
+    assert code == 0, captured.err

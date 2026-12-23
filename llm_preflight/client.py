@@ -13,7 +13,7 @@ from typing import Any
 
 from .eligibility import IncompatibleCatalogTypeError, incompatible_text_smoke_reason
 from .images import input_image_parts
-from .pricing import PUBLIC_PRICING, valid_token_count
+from .pricing import has_public_price, valid_token_count
 from .providers import FOUNDRY_DEPLOYMENT_TYPES, PROVIDER_DEFAULTS, bedrock_region
 from .redaction import credential_from_env
 from .security import (
@@ -414,7 +414,7 @@ def validate_native_request_options(
     elif (
         provider == "openai"
         and not strict_openai
-        and (provider, model_id) in PUBLIC_PRICING
+        and has_public_price((provider, model_id))
     ):
         _validate_openai_service_tier(_provider_options(options, provider), model_id)
     checked = _NATIVE_TEXT_PROVIDERS | {"zai", "deepseek", "qwen"}

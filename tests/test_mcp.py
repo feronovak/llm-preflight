@@ -410,9 +410,15 @@ def test_dry_run_plan_carries_the_same_retirement_report_as_the_cli(
     content = plan["result"]["structuredContent"]
     assert plan["result"]["isError"] is False
     assert content["ok"] is True
-    assert content["retirements"] == retirement_report(
+    expected = retirement_report(
         [{"provider": "openai", "model": "gpt-gone"}], date(2026, 10, 9)
     )
+    expected["models"][0].update(
+        data_source="bundled",
+        data_age_days=8,
+        replacement_chain=[{"model": "gpt-new", "status": "active"}],
+    )
+    assert content["retirements"] == expected
     assert content["retirements"]["decision"] == "fail"
     assert content["retirements"]["next_commands"] == [
         'llm-preflight --quick "<your prompt>" --models openai:gpt-gone,openai:gpt-new --dry-run'

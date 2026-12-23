@@ -11,10 +11,12 @@ from typing import Any
 
 from . import retirements
 from .git import run_git
+from .model_data import DEFAULT_OVERLAY, active, active_label
 from .model_positions import Position, bundled_ids, scan_positions
-from .pricing import PUBLIC_PRICING
+from .pricing import PUBLIC_PRICING, has_public_price
 from .redaction import redact_secrets
 from .retirements import (
+    output_fields,
     retirement_verdict,
     snapshot_summary,
     today_utc,
@@ -25,7 +27,7 @@ from .retirements import (
 _RETIREMENT_FINDINGS = {"retired", "retiring", "stale", "alias_unmapped"}
 _CONFIDENCE = "limited_static_pricing_and_retirement"
 _NOTES = [
-    "Model IDs are read where code or config names a model: keys with model as a word, Python model arguments, assignments and defaults, and known SDK calls. Elsewhere only known family names are reported. Models built at run time and skipped values are counted, not verified; shell text and JavaScript variables are not followed. A model is named only when the bundled tables hold it; any other has `model: null`, with its file and line.",
+    "Model IDs are read where code or config names a model: keys with model as a word, Python model arguments, assignments and defaults, and known SDK calls. Elsewhere only known family names are reported. Models built at run time and skipped values are counted, not verified; shell text and JavaScript variables are not followed. A model is named only when the bundled tables or your overlay hold it; any other has `model: null`, with its file and line.",
     "Pricing unknown means the bundled static pricing table has no matching entry; it is advisory, not a catalog verdict.",
     "Retirement verdicts come from the bundled snapshot of the official Anthropic, OpenAI and selected Gemini deprecation and model pages, of Meta's Contributor-mode removals and of MiniMax's retired and Mistral's deprecated and retired models, for text-generation models; unknown means no row and is not a verdict. An alias takes a dated row's verdict only for Anthropic and only when every dated row it could mean agrees; any other alias of a dated row is reported as alias_unmapped.",
 ]
@@ -127,6 +129,7 @@ def _summary_fields(references: list[dict[str, Any]]) -> dict[str, Any]:
         "retirement_snapshot": snapshot_summary(),
         "confidence": _CONFIDENCE,
         "notes": list(_NOTES),
+        "models_data": active_label(),
     }
 
 
@@ -199,8 +202,17 @@ def _project_files(root: Path) -> tuple[list[Path], str, str | None]:
         and not any(part in _SKIP_PARTS for part in candidate.relative_to(root).parts)
         and candidate.is_file()
         and candidate.resolve().is_relative_to(root)
+        and not _is_models_data(candidate)
     )
     return files, file_selection, reason
+
+
+def _is_models_data(path: Path) -> bool:
+    """A models data file names the IDs it describes; they are not references."""
+    if path.parts[-len(DEFAULT_OVERLAY.parts) :] == DEFAULT_OVERLAY.parts:
+        return True
+    overlay = active()
+    return overlay is not None and path.resolve() == overlay.path
 
 
 def _git_files(root: Path) -> list[Path] | str:
@@ -273,38 +285,68 @@ def audit_source_text(
     }
 
 
-def _bundled_provider(model: str) -> str | None:
-    """The one provider with a bundled row for this whole ID, in any case.
-
-    Bedrock and Foundry are left out: their rows depend on a route the source
-    does not name, so such an ID stays unknown.
-    """
-    providers = {
+def _providers_holding(model: str, *tables: Any) -> set[str]:
+    return {
         provider
-        for table in (PUBLIC_PRICING, retirements.PUBLIC_RETIREMENTS)
+        for table in tables
         for provider, catalog_model in table
         if catalog_model.casefold() == model.casefold()
         and provider not in {"bedrock", "foundry"}
     }
+
+
+def _row_provider(model: str) -> str | None:
+    """The one provider with a row for this whole ID, in any case.
+
+    The bundled tables decide; overlay rows decide only for an ID they do not
+    hold, so another provider's overlay row cannot remove a bundled verdict.
+    Bedrock and Foundry are left out: their rows depend on a route the source
+    does not name, so such an ID stays unknown.
+    """
+    providers = _providers_holding(
+        model, PUBLIC_PRICING, retirements.PUBLIC_RETIREMENTS
+    )
+    overlay = active()
+    if not providers and overlay is not None:
+        providers = _providers_holding(model, overlay.prices, overlay.retirements)
     return providers.pop() if len(providers) == 1 else None
 
 
+def _overlay_ids() -> frozenset[str]:
+    """Every ID an overlay row has, case-folded."""
+    overlay = active()
+    if overlay is None:
+        return frozenset()
+    return frozenset(
+        model.casefold()
+        for table in (overlay.prices, overlay.retirements)
+        for _, model in table
+    )
+
+
 def _reference(
-    position: Position, display_path: str, today: date, bundled: frozenset[str]
+    position: Position, display_path: str, today: date, listed: frozenset[str]
 ) -> dict[str, Any]:
     model = position.value
     provider = _provider_for(model)
     if provider is None and position.by_position:
-        provider = _bundled_provider(model)
+        provider = _row_provider(model)
     *route, catalog_model = model.split("/")
     public_route = all(word.casefold() in _ROUTE_WORDS for word in route)
     looked_up = provider if public_route else None
-    priced = looked_up is not None and (looked_up, catalog_model) in PUBLIC_PRICING
+    key = (looked_up, catalog_model) if looked_up is not None else None
+    priced = key is not None and has_public_price(key)
+    overlay = active()
+    confidence = "unknown"
+    if priced:
+        overlaid = overlay is not None and key in overlay.prices
+        confidence = "user_overlay" if overlaid else "official_snapshot"
     verdict = retirement_verdict(looked_up, model, today)
+    verdict.update(output_fields(looked_up, model, verdict, today))
     # The one place where scanned text can reach a result: only a name the
-    # bundled tables hold passes, so nothing else in a file is ever printed.
+    # bundled tables or the overlay hold passes, so nothing else is ever printed.
     named = public_route and (
-        priced or verdict["status"] != "unknown" or catalog_model.casefold() in bundled
+        priced or verdict["status"] != "unknown" or catalog_model.casefold() in listed
     )
     return {
         "path": display_path,
@@ -312,7 +354,7 @@ def _reference(
         "provider": provider,
         "model": model if named else None,
         "status": "pricing_known" if priced else "pricing_unknown",
-        "confidence": "official_snapshot" if priced else "unknown",
+        "confidence": confidence,
         "retirement": verdict,
     }
 
@@ -335,9 +377,9 @@ def _scan_text(
                     "kind": position.kind,
                 }
             )
-    bundled = bundled_ids()
+    listed = bundled_ids() | _overlay_ids()
     references = [
-        _reference(item, display_path, today, bundled) for item in found.values()
+        _reference(item, display_path, today, listed) for item in found.values()
     ]
     return references, unresolved
 

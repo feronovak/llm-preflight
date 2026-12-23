@@ -663,7 +663,7 @@ def test_exported_selection_has_identical_cli_and_mcp_plan(tmp_path):
     assert response["result"]["isError"] is False
     remote = response["result"]["structuredContent"]
     local = cli.dry_run_plan(config, profiles)
-    for field, value in local.items():
+    for field, value in cli.dry_run_output(local).items():
         assert remote[field] == value, field
     assert local["tests"] == ["config prompt"]
     assert local["stop_on"] == "none"
@@ -1105,6 +1105,21 @@ def test_interactive_run_without_save_responses_keeps_only_the_preview(
     assert samples
     assert all("response" not in sample for sample in samples)
     assert any("PRIVATE-CUSTOMER-DATA" in s["response_preview"] for s in samples)
+
+
+def test_interactive_preview_reads_the_models_data_file(monkeypatch, tmp_path, capsys):
+    path = tmp_path / "config.json"
+    path.write_text(json.dumps(mock_config()))
+    data = tmp_path / "models.json"
+    data.write_text(json.dumps({"schema_version": 1}))
+    responses = iter(["all", "", "1", "4"])
+    monkeypatch.setattr("builtins.input", lambda _: next(responses))
+    argv = ["llm-preflight", str(path), "--interactive", "--dry-run", "--json"]
+    monkeypatch.setattr(sys, "argv", [*argv, "--models-data", str(data)])
+
+    cli.main()
+
+    assert json.loads(capsys.readouterr().out)["models_data"] == str(data)
 
 
 def test_interactive_end_of_input_without_a_terminal_exits_2(

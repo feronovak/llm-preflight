@@ -12,11 +12,11 @@ import tempfile
 from collections import Counter
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager, nullcontext, redirect_stdout
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, NoReturn
 
-from . import __version__, canary, contract_draft, retirement_pr
+from . import __version__, canary, contract_draft, model_data, retirement_pr
 from .approval import (
     create_approval_receipt,
     create_standing_approval,
@@ -92,8 +92,10 @@ from .interactive import InteractiveServices, select_interactively
 from .migrate import build_report as build_migrate_report
 from .migrate import exit_code as migrate_exit_code
 from .migrate import format_report as format_migrate_report
+from .migrate import models_data_flag
 from .presets import preset_warnings
 from .pricing import (
+    annotate_coverage,
     owner_price_warnings,
     pricing_coverage_report,
     pricing_freshness_report,
@@ -101,6 +103,7 @@ from .pricing import (
 )
 from .private_files import require_fcntl, write_private_text
 from .profiles import BUILTIN_PROFILES
+from .providers import bedrock_region
 from .redaction import (
     mask_base_url,
     mask_base_urls,
@@ -109,7 +112,13 @@ from .redaction import (
 )
 from .reporting import render_card_svg, render_job_summary, render_report_html
 from .retirements import (
+    DEFAULT_MAX_AGE_DAYS as ROW_MAX_AGE_DAYS,
+)
+from .retirements import (
+    chain_text,
+    cleared_retirement,
     expiry_notice,
+    output_fields,
     retirement_report,
     retirement_verdict,
     selected_snapshot,
@@ -428,8 +437,9 @@ def _retirement_phrase(verdict: dict[str, Any]) -> str:
     if status in {"retired", "retiring"}:
         when = verdict.get("retirement_date", "(date not recorded)")
         replacement = verdict.get("replacement")
+        chain = chain_text(verdict.get("replacement_chain"))
         tail = (
-            f"replacement {replacement}"
+            f"replacement {chain or replacement}"
             if replacement
             else "no single replacement recorded"
         )
@@ -460,6 +470,14 @@ def _next_block(payload: dict[str, Any], entries: list[dict[str, Any]]) -> list[
             and "replacement" not in entry["retirement"]
         )
     )
+    chains = list(
+        dict.fromkeys(
+            f"  {entry['model']}: replacement {text}"
+            for entry in entries
+            if entry["retirement"]["status"] in {"retired", "retiring"}
+            and (text := chain_text(entry["retirement"].get("replacement_chain")))
+        )
+    )
     if not commands and not missing:
         return []
     lines = ["Next:"]
@@ -468,6 +486,7 @@ def _next_block(payload: dict[str, Any], entries: list[dict[str, Any]]) -> list[
         f"  {model}: no single replacement recorded; see {url}"
         for model, url in missing
     )
+    lines.extend(chains)
     return lines
 
 
@@ -745,9 +764,19 @@ def _format_audit_source(
         )
     if show_all:
         lines.extend(_audit_unresolved_lines(audit["unresolved"]))
-    _append_expiry_notice(
-        lines, selected_snapshot([item["retirement"] for item in references])
+    verdicts = [item["retirement"] for item in references]
+    lines.extend(
+        dict.fromkeys(
+            f"Overlay: {message}"
+            for item in references
+            if (
+                message := cleared_retirement(
+                    f"{item['provider']}:{item['model']}", item["retirement"]
+                )
+            )
+        )
     )
+    _append_expiry_notice(lines, selected_snapshot(verdicts), verdicts)
     return "\n".join(lines) + "\n"
 
 
@@ -776,12 +805,36 @@ def _format_doctor(report: dict[str, Any]) -> str:
                 ],
             )
         )
-        _append_expiry_notice(lines, report["retirement"].get("snapshot", {}))
+        _append_expiry_notice(
+            lines,
+            report["retirement"].get("snapshot", {}),
+            report["retirement"]["models"],
+        )
     return "\n".join(lines) + "\n"
 
 
-def _append_expiry_notice(lines: list[str], snapshot: dict[str, Any]) -> None:
-    notice = expiry_notice(snapshot, today_utc())
+def _expiring_overlay(
+    snapshot: dict[str, Any], verdicts: list[dict[str, Any]]
+) -> str | None:
+    """The overlay file's label when its row sets the snapshot's last valid day."""
+    overlay = model_data.active()
+    if overlay is None or not snapshot.get("valid_until"):
+        return None
+    valid_until = date.fromisoformat(snapshot["valid_until"])
+    oldest = (valid_until - timedelta(days=ROW_MAX_AGE_DAYS)).isoformat()
+    answers = any(
+        verdict.get("data_source") == "overlay"
+        and verdict["status"] != "retired"
+        and verdict.get("as_of") == oldest
+        for verdict in verdicts
+    )
+    return overlay.label if answers else None
+
+
+def _append_expiry_notice(
+    lines: list[str], snapshot: dict[str, Any], verdicts: list[dict[str, Any]]
+) -> None:
+    notice = expiry_notice(snapshot, today_utc(), _expiring_overlay(snapshot, verdicts))
     if notice:
         lines.append(notice)
 
@@ -824,6 +877,7 @@ def _change_plan_commands(
 ) -> list[str]:
     command = f"{_display_command()} {shlex.quote(str(config_path))}"
     suffix = f" --env {shlex.quote(environment)}" if environment else ""
+    suffix += models_data_flag()
     commands = [f"{command} --doctor{suffix} --json"]
     if contract_fixtures_declared(config):
         commands.append(f"{command} --contract-check{suffix} --json")
@@ -981,9 +1035,36 @@ def dry_run_plan(
     return plan
 
 
-def dry_run_output(plan: dict[str, Any]) -> dict[str, Any]:
-    """Copy of a plan for stdout, with each row's `base_url` masked."""
-    output = dict(plan)
+def _output_retirements(plan: dict[str, Any], today: date) -> list[dict[str, Any]]:
+    """The plan's verdicts with the fields only printed output carries."""
+    # One verdict per plan model, in order.
+    return [
+        {
+            **entry,
+            **output_fields(
+                entry["provider"],
+                entry["model"],
+                entry,
+                today,
+                bedrock_region(model.get("base_url")),
+            ),
+        }
+        for model, entry in zip(plan["models"], plan["retirements"]["models"])
+    ]
+
+
+def dry_run_output(plan: dict[str, Any], today: date | None = None) -> dict[str, Any]:
+    """Copy of a plan for stdout: each row's `base_url` masked, and where each
+    model fact came from. Receipts hash the plan, never this copy."""
+    today = today or today_utc()
+    output = {**plan, "models_data": model_data.active_label()}
+    if "retirements" in plan:
+        output["retirements"] = {
+            **plan["retirements"],
+            "models": _output_retirements(plan, today),
+        }
+    if "pricing_coverage" in plan:
+        output["pricing_coverage"] = annotate_coverage(plan["pricing_coverage"], today)
     for key in ("models", "catalog_candidates"):
         if key in output:
             output[key] = [
@@ -1119,9 +1200,12 @@ def _format_dry_run_plan(plan: dict[str, Any]) -> str:
             )
     retirements = plan.get("retirements", {})
     summary_counts = retirements.get("summary", {})
+    verdicts = (
+        _output_retirements(plan, today_utc()) if retirements.get("models") else []
+    )
     flagged = [
         entry
-        for entry in retirements.get("models", [])
+        for entry in verdicts
         if entry["status"] in {"retired", "retiring", "stale", "alias_unmapped"}
     ]
     if flagged:
@@ -1143,7 +1227,18 @@ def _format_dry_run_plan(plan: dict[str, Any]) -> str:
                 retirements, [{"model": e["model"], "retirement": e} for e in flagged]
             )
         )
-    _append_expiry_notice(lines, retirements.get("snapshot", {}))
+    _append_expiry_notice(
+        lines, retirements.get("snapshot", {}), retirements.get("models", [])
+    )
+    lines.extend(
+        f"Overlay: {message}"
+        for entry in verdicts
+        if (
+            message := cleared_retirement(
+                f"{entry['provider']}:{entry['model']}", entry
+            )
+        )
+    )
     return "\n".join(lines) + "\n"
 
 
@@ -1160,7 +1255,7 @@ def _migrate_pointer(retirements: dict[str, Any], config_path: Path | None) -> s
     return (
         "Next: preview the provider-named replacements without a provider call: "
         f"{_display_command()} migrate {shlex.quote(str(config_path))} "
-        f"--output {target}\n"
+        f"--output {target}{models_data_flag()}\n"
     )
 
 
@@ -1339,8 +1434,24 @@ def _write_env_example(path: Path, api_key_env: str) -> None:
 
 def _warn_retired_model(provider: str, model: str) -> None:
     """Say on stderr that a new starter names a retired or retiring model."""
-    verdict = retirement_verdict(provider, model, today_utc())
+    today = today_utc()
+    verdict = retirement_verdict(provider, model, today)
     if verdict["status"] not in {"retired", "retiring"}:
+        name = f"{provider}:{model}"
+        entry = {**verdict, **output_fields(provider, model, verdict, today, None)}
+        message = cleared_retirement(name, entry)
+        overlay = model_data.active()
+        if (
+            overlay is not None
+            and entry.get("bundled_status") == "retired"
+            and entry["status"] == "stale"
+        ):
+            message = (
+                f"{name} is retired in the bundled snapshot; "
+                f"the row in {overlay.label} is stale"
+            )
+        if message:
+            print(redact_secrets(printable(f"Overlay: {message}")), file=sys.stderr)
         return
     line = f"Warning: {provider}:{model} is {_retirement_phrase(verdict)}"
     if verdict.get("replacement_status") in {"retired", "retiring"}:
@@ -1441,6 +1552,8 @@ def _init_main(argv: list[str]) -> None:
             )
         except ValueError as exc:
             parser.error(str(exc))
+        # Read before anything is written: an invalid file stops the command.
+        overlay = _load_models_data(parser, None)
         live = True
     if args.path.exists() and not args.force:
         parser.error(f"{args.path} already exists; refusing to overwrite it")
@@ -1466,7 +1579,8 @@ def _init_main(argv: list[str]) -> None:
         print(f"Next: {command} {args.path} --contract-check")
         print(f"Then: {command} {args.path} --doctor")
         print(f"Then: {command} {args.path} --smoke --dry-run")
-        _warn_retired_model(args.provider, args.model)
+        with model_data.applied(overlay):
+            _warn_retired_model(args.provider, args.model)
     else:
         print(f"Run the no-key demo: {command} {args.path} --no-save")
         print(f"Explore interactively: {command} {args.path} --interactive")
@@ -2850,9 +2964,35 @@ def _migrate_main(argv: list[str]) -> None:
         "--ci", action="store_true", help="exit 1 on fail and 3 on inconclusive"
     )
     parser.add_argument("--json", action="store_true", help="print the report as JSON")
+    _add_models_data_argument(parser)
     args = parser.parse_args(argv)
     _migrate_args(parser, args)
     args.output_dir = args.output_dir or Path("results")
+    with model_data.applied(_load_models_data(parser, args.models_data)):
+        _migrate_report(args)
+
+
+def _add_models_data_argument(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--models-data",
+        type=Path,
+        help=(
+            "model rows that replace bundled ones; defaults to "
+            f"{model_data.DEFAULT_OVERLAY.as_posix()} when present"
+        ),
+    )
+
+
+def _load_models_data(
+    parser: argparse.ArgumentParser, explicit: Path | None
+) -> model_data.Overlay | None:
+    try:
+        return model_data.find_overlay(explicit)
+    except ValueError as exc:
+        parser.error(str(redact_secrets(str(exc))))
+
+
+def _migrate_report(args: argparse.Namespace) -> None:
     report = build_migrate_report(
         args.config,
         today_utc(),
@@ -4074,7 +4214,16 @@ def main() -> None:
         type=Path,
         help="after an interactive saved run, offer passing models for approval here",
     )
+    _add_models_data_argument(parser)
     args = parser.parse_args()
+    # --init and --diff read no model facts, so a broken overlay cannot stop them.
+    reads_models = args.init is None and not args.diff
+    overlay = _load_models_data(parser, args.models_data) if reads_models else None
+    with model_data.applied(overlay):
+        _run_main(parser, args)
+
+
+def _run_main(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
     path: Path | None = None
     environment: dict[str, Any] | None = None
     deferred_env_path: Path | None = None
@@ -4319,9 +4468,12 @@ def main() -> None:
             _retirement_exit(report_data["retirement"]["decision"], args.ci)
             return
         if args.pricing_check:
-            report_data = pricing_coverage_report(
-                resolve_models(config),
-                require_current_pricing=bool(config.get("require_current_pricing")),
+            report_data = annotate_coverage(
+                pricing_coverage_report(
+                    resolve_models(config),
+                    require_current_pricing=bool(config.get("require_current_pricing")),
+                ),
+                today_utc(),
             )
             print(json.dumps(report_data, indent=2))
             if not report_data["enforcement_ok"]:

@@ -26,6 +26,10 @@ outputs, three contract failures and five Kimi rate-limit errors; after the GLM 
 from October 14 is retained separately. Unmeasured added providers keep fixture-only
 coverage; this pricing table does not establish access or model quality.
 
+The rows live in `llm_preflight/data/models.json`. You can replace or add rows
+for your own project with a
+[models data file](../reference/configuration.md#your-own-model-rows).
+
 ## Native routes
 
 | Provider | Default key | Role |
@@ -227,7 +231,7 @@ Grok's higher rate applies to the whole request once the prompt, cached
 tokens included, reaches 200,000 input tokens. GPT-6.1 Sol
 has a $0.10 cached-input rate for up to 272k input tokens and $0.20 above
 that threshold. See
-[`pricing.py`](../../llm_preflight/pricing.py) and
+[`data/models.json`](../../llm_preflight/data/models.json) and
 [pricing and safety](pricing-and-safety.md).
 
 ### GPT-6.1 Terra

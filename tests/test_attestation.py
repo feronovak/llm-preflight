@@ -787,6 +787,33 @@ def test_gate_blocks_a_record_whose_route_is_a_retired_alias(
     assert "anthropic:claude-opus-4-1 (retired on 2026-08-05)" in report["why"]
 
 
+def test_gate_ignores_an_overlay_that_clears_a_retired_route(
+    monkeypatch, capsys, tmp_path
+):
+    monkeypatch.setattr(cli, "today_utc", lambda: date(2026, 11, 10))
+    _alias_route_record(monkeypatch, capsys, tmp_path)
+    row = {
+        "status": "active",
+        "as_of": "2026-11-09",
+        "source_url": "https://example.com/models",
+    }
+    overlay = tmp_path / ".llm-preflight" / "models.json"
+    overlay.parent.mkdir(exist_ok=True)
+    overlay.write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "retirements": {"anthropic": {"claude-opus-4-1": row}},
+            }
+        )
+    )
+    monkeypatch.chdir(tmp_path)
+
+    code, report = _gate(monkeypatch, capsys, "--records", "results")
+
+    assert (code, report["reason_code"]) == (1, "superseded")
+
+
 def test_verify_rejects_unreadable_records_and_invalid_max_age(
     monkeypatch, capsys, tmp_path
 ):

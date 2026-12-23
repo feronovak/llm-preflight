@@ -135,8 +135,9 @@ exit `2` and write nothing: see
 ## Which model names are printed
 
 The scan prints a model name only if it is in the bundled price or retirement
-tables, or is an alias of a row there. Any other model is shown by file and
-line and counted. Nothing else from inside a scanned file is printed, except
+tables, or is an alias of a row there, or has a row in your
+[models data file](../reference/configuration.md#your-own-model-rows). Any
+other model is shown by file and line and counted. Nothing else from inside a scanned file is printed, except
 the matched field word in a change plan.
 
 A name is printed when the last part of the ID, in any letter case, has a
@@ -209,6 +210,14 @@ says so and why, for example:
 ```text
 Decision: inconclusive — nothing was audited: the path holds no source file outside skipped directories.
 ```
+
+When the provider names a replacement that is itself retired, or that has no
+retirement row, text output follows the chain, for example
+`replacement old-mid (retired) -> old-new (no retirement row, not verified)`.
+No row is not a fault: it means the replacement's status was not verified.
+
+A row can be corrected or added in your own
+[models data file](../reference/configuration.md#your-own-model-rows).
 
 ## Exit codes
 
@@ -366,13 +375,13 @@ model pages name, and name `gpt-6-luna` as the page does. No row names the
 retiring `gpt-4.1` or `gpt-4o` as a successor.
 
 Before a release, a maintainer reads the official sources against
-`llm_preflight/retirements.py`, updates changed rows, sets each reviewed row's
+`llm_preflight/data/models.json`, updates changed rows, sets each reviewed row's
 `as_of` to the review date, and updates the pinned rows and counts in
 `tests/test_retirements.py` in the same change. The 30-day window is shorter
 than Anthropic's 60-day minimum notice, so a fresh snapshot can vouch that no
 retirement was announced before its review date.
 
-To add a row, copy an existing `_anthropic(...)` or `_openai(...)` entry,
+To add a row, copy an existing one under `retirements` in that file,
 use the ID exactly as the page prints it, and record only a replacement the
 page names on its own.
 

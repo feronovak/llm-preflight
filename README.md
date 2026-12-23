@@ -58,7 +58,9 @@ Retired:
 
 Bundled rows go stale 30 days after review; doctor and dry-run JSON show the
 end of the selected models' window as `snapshot.valid_until` (scan JSON:
-`retirement_snapshot.valid_until`).
+`retirement_snapshot.valid_until`). To correct or add a row for your project,
+write a [models data file](https://github.com/feronovak/llm-preflight/blob/main/docs/reference/configuration.md#your-own-model-rows)
+(in source; not in a published release yet).
 
 Why not just a pytest assert? A pytest assert checks one reply inside your test
 suite. This adds a merge gate tied to a fresh CI record of the contract check;

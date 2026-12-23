@@ -18,6 +18,7 @@ setup(
     version=PACKAGE_VERSION,
     description="The pre-merge check for LLM model, prompt, schema, and provider changes",
     packages=find_packages(include=["llm_preflight", "llm_preflight.*"]),
+    package_data={"llm_preflight": ["py.typed", "data/models.json"]},
     python_requires=">=3.10",
     entry_points={
         "console_scripts": [

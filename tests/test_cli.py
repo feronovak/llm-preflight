@@ -4523,6 +4523,7 @@ def test_audit_source_json_keeps_its_contract_and_is_never_capped(
         "retirement_snapshot",
         "confidence",
         "notes",
+        "models_data",
     }
     assert report["file_selection"] == "filesystem"
     assert len(report["references"]) == models + cli._AUDIT_LOCATION_LIMIT + 4
@@ -5927,7 +5928,8 @@ def test_audit_source_ci_alias_of_retired_model_exits_1(
     assert any(
         line.startswith(
             "  claude-opus-4-1 (1 reference) — retired 2026-08-05, replacement "
-            "claude-opus-new (alias of claude-opus-4-1-20250805)"
+            "claude-opus-new (no retirement row, not verified) "
+            "(alias of claude-opus-4-1-20250805)"
         )
         for line in lines
     )

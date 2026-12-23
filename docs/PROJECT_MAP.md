@@ -7,6 +7,7 @@ Where code lives, and what each area is responsible for.
 | Path | Responsibility |
 |---|---|
 | `llm_preflight/` | the package: change planning, contract checks, providers, reporting, machine decisions, and the two console entry points |
+| `llm_preflight/data/models.json`, `llm_preflight/model_data.py` | the bundled price and retirement rows, and the loader, validator and user overlay that read them |
 | `llm_preflight/images.py` | validate and materialize bounded local or caller-supplied image inputs without retaining bytes in results |
 | `llm_preflight/env.py` | resolve and load one explicitly selected project env file without executing shell code or overwriting shell values |
 | `llm_preflight/approval.py` | expiring local approval receipts and canary standing approvals; they never authorize provider work by themselves |

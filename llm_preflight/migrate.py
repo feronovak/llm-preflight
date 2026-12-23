@@ -22,9 +22,17 @@ from typing import Any
 from . import retirements
 from .approval import load_approval_receipt, verify_approval_receipt
 from .features import apply_model_aliases, apply_smoke_mode
+from .model_data import DEFAULT_OVERLAY, active, active_label
 from .providers import PROVIDER_DEFAULTS, bedrock_region
 from .redaction import redact_secrets
-from .retirements import DEFAULT_MAX_AGE_DAYS, retirement_verdict, worst_decision
+from .retirements import (
+    DEFAULT_MAX_AGE_DAYS,
+    chain_text,
+    cleared_retirement,
+    output_fields,
+    retirement_verdict,
+    worst_decision,
+)
 
 SCHEMA_VERSION = 1
 EXIT_CODES = {"fail": 1, "inconclusive": 3}
@@ -144,7 +152,9 @@ _NEXT_CANDIDATE_KEY_ENV = (
 
 def _next_step(outcome: str, verdict: dict[str, Any], model: dict[str, Any]) -> str:
     if outcome == "snapshot_stale":
-        return f"update llm-preflight or review {verdict['source_url']}"
+        overlay = active() if verdict.get("data_source") == "overlay" else None
+        name = overlay.label if overlay else "llm-preflight"
+        return f"update {name} or review {verdict['source_url']}"
     template = _NEXT.get(outcome)
     if template is None:
         return verdict["next_step"]
@@ -180,6 +190,13 @@ def _entry(
         "replaced_by_existing_row": outcome == "replacement_in_config",
         "smoke": None,
         "next_step": _next_step(outcome, verdict, model),
+        **output_fields(
+            _provider(model),
+            model["model"],
+            verdict,
+            today,
+            bedrock_region(model.get("base_url")),
+        ),
     }
 
 
@@ -324,16 +341,28 @@ def _quoted(path: Path) -> str:
     return shlex.quote(_printable(str(path)))
 
 
+def models_data_flag() -> str:
+    """The `--models-data` a printed follow-up command needs to read the same rows.
+
+    Empty without an overlay, and for the default file, which is read anyway.
+    """
+    label = active_label()
+    if label is None or label == DEFAULT_OVERLAY.as_posix():
+        return ""
+    return f" --models-data {_quoted(Path(label))}"
+
+
 def _commands(config_path: Path, output: Path) -> tuple[str, str]:
     receipt = _quoted(output.parent / f"{output.stem}.approval.json")
     record = (
         f"llm-preflight {_quoted(output)} --dry-run --approval-receipt {receipt} "
         '--approval-note "<why you approve this spend>" '
         "--approval-expires-at <ISO-8601 time with timezone>"
+        f"{models_data_flag()}"
     )
     run = (
         f"llm-preflight migrate {_quoted(config_path)} --output {_quoted(output)} "
-        f"--run --verify-approval-receipt {receipt}"
+        f"--run --verify-approval-receipt {receipt}{models_data_flag()}"
     )
     return record, run
 
@@ -370,7 +399,7 @@ def _after_smoke(replacement: str, smoke: dict[str, Any]) -> str:
 def _rewrite_command(config_path: Path, output: Path) -> str:
     return (
         f"llm-preflight migrate {_quoted(config_path)} --output {_quoted(output)} "
-        "--replace"
+        f"--replace{models_data_flag()}"
     )
 
 
@@ -569,6 +598,7 @@ def build_report(
         "paid_requests_made": smoke["requests"] if smoke else 0,
         "warnings": warnings,
         "next_steps": next_steps,
+        "models_data": active_label(),
     }
     redacted: dict[str, Any] = redact_secrets(report)
     return redacted
@@ -666,7 +696,9 @@ def format_report(
     for entry in report["models"]:
         replacement = entry["replacement"]
         arrow = f" -> {replacement}" if replacement else ""
-        if entry["replacement_status"]:
+        if chain := chain_text(entry.get("replacement_chain")):
+            arrow = f" -> {chain}"
+        elif entry["replacement_status"]:
             arrow += f" ({entry['replacement_status']})"
         lines.append(
             f"  {entry['provider']}:{entry['model']} — {entry['status']} "
@@ -677,5 +709,8 @@ def format_report(
         if entry["source_url"]:
             lines.append(f"    Source: {entry['source_url']}")
         lines.append(f"    Next: {entry['next_step']}")
+        name = f"{entry['provider']}:{entry['model']}"
+        if message := cleared_retirement(name, entry):
+            lines.append(f"    Overlay: {message}")
     lines.extend(_candidate_lines(report))
     return "\n".join(lines) + "\n"

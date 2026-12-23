@@ -32,7 +32,7 @@ Issues = "https://github.com/feronovak/llm-preflight/issues"
 Changelog = "https://github.com/feronovak/llm-preflight/blob/main/CHANGELOG.md"
 
 [tool.setuptools.package-data]
-llm_preflight = ["py.typed"]
+llm_preflight = ["py.typed", "data/models.json"]
 
 [project.optional-dependencies]
 dev = ["coverage==7.15.2", "pytest==9.0.3", "ruff==0.16.1"]

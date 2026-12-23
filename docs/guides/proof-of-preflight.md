@@ -256,6 +256,13 @@ gate itself does not check signatures. On other
 private repositories GitHub does not offer artifact attestations, so the
 record stays unsigned and the CI artifact is the evidence.
 
+`attest`, `verify` and `gate` do not read a
+[models data file](../reference/configuration.md#your-own-model-rows), but
+`attest` seals results that were costed with one. A price row for an unpriced
+model can turn an inconclusive run into a pass, and the record does not say
+which price source the run used. Review changes to that file as you review
+changes to the config.
+
 ## Freshness
 
 A record stays fresh for 30 days after its run: `valid_until` is the check's

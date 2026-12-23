@@ -1147,6 +1147,20 @@ def test_audit_source_still_reports_submodule_reference(
     assert out["decision"] == "inconclusive"
 
 
+def test_retirement_pr_ignores_the_overlay(rows, spend, repo, monkeypatch, capsys):
+    overlay = repo / ".llm-preflight" / "models.json"
+    overlay.parent.mkdir()
+    row = {"status": "active", "as_of": "2026-11-19", "source_url": URL}
+    overlay.write_text(
+        json.dumps({"schema_version": 1, "retirements": {"openai": {"gpt-4o": row}}})
+    )
+    monkeypatch.chdir(repo)
+
+    _prepare(monkeypatch, capsys, repo)
+
+    assert 'MODEL = "gpt-5.6-luna"' in (repo / "app.py").read_text()
+
+
 def _commit_all(repo):
     if not (repo / ".git").exists():
         _git(repo, "init", "-q")

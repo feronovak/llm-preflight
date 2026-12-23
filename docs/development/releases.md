@@ -95,11 +95,10 @@ chooses between them.
 
 A release qualifies when every change since the previous `v*` tag is one of:
 
-- rows and review dates in the data tables of `llm_preflight/pricing.py`
-  (`PUBLIC_PRICING`, `_PROVIDER_PRICING_PAGES`, `_MODEL_PRICING_PAGES`,
-  `PUBLIC_PRICING_CHANGES`, `PUBLIC_PRICING_DETAILS`) and of
-  `llm_preflight/retirements.py` (`_ANTHROPIC`, `_OPENAI`, `_GEMINI`,
-  `_REVIEWED` and the three `*_DEPRECATIONS_URL` constants);
+- rows and review dates in `llm_preflight/data/models.json`, modified in place
+  (not added or renamed), as strict JSON with the same `schema_version` and only
+  known row keys and types. A change to `pricing.py`, `retirements.py` or
+  `model_data.py` needs a manual tag;
 - the version files, as a patch bump of the previous tag: `pyproject.toml`,
   `llm_preflight/__init__.py`, `server.json` and the Codex and Claude Code plugin manifests,
   all naming the same version, with a dated `CHANGELOG.md` heading for it;
@@ -135,16 +134,10 @@ without judgement. It prints JSON with `qualifies`, `base`, `head`, `version`
 and `reasons`, and exits 0 when the range qualifies, 1 when it does not and 2
 on an error such as an unreadable range or a file that does not parse.
 
-For the two Python data files it parses the base and head versions, blanks the
-value of each data table and requires the rest of the module to be identical,
-so a changed function, constant, import or annotation fails. Each table must be
-assigned exactly once, and its new value may contain only literals, other
-tables and calls to the row builders. A comprehension qualifies only when it
-has the same shape as one in the base and its source is unchanged or a literal
-tuple or list, so a model name can be added to an existing list. The shape
-must come from the same table in the base. Comments do not count as changes,
-but an encoding declaration or a byte-order mark does: the files are parsed as
-Python reads them, and any encoding other than UTF-8 does not qualify. A deleted or renamed data file does not qualify.
+It reads the base and head versions of the data file as strict JSON (no
+duplicate keys, no `NaN`) and checks every key and value type against the row
+shapes written in the script. A deleted, added or renamed data file does not
+qualify.
 
 The workflow runs the classifier from the base tag, never from the head, so a
 range cannot approve its own rules. The first release that contains the

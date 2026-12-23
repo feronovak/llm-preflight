@@ -56,6 +56,22 @@ the config. Masking does not change the approval receipt hash, which still
 covers the unmasked plan; a receipt still reports `mismatch` when the plan
 changes.
 
+### Where a model fact came from
+
+Printed JSON and MCP results add these fields. They are not part of the plan an
+approval receipt hashes, except `data_source: "overlay"` on a retirement verdict
+an [overlay row](configuration.md#your-own-model-rows) answered.
+
+| Field | Where | Meaning |
+|---|---|---|
+| `data_source` | retirement verdicts (audit, doctor, dry run, migrate) and `pricing_coverage.models[]` (dry run, `--pricing-check`) | `bundled`, `overlay`, or `null` when neither answered (no row, or a config or catalog price). |
+| `data_age_days` | the same | Days since the row's `as_of`, or `null`. |
+| `bundled_status` | retirement verdicts | What the bundled row says, when an overlay row replaces it. |
+| `replacement_chain` | retirement verdicts naming a replacement | `[{model, status}]`, following each row's replacement and stopping at a repeat. `unknown` means no retirement row, so it is not verified. |
+| `models_data` | top level of the same outputs | The overlay file in use, or `null`. |
+
+An overlay price has `pricing_metadata.source` `models overlay`.
+
 ## Canary fingerprint and baseline files
 
 `canary run --fingerprint-out` writes a `llm-preflight-canary-fingerprint`
@@ -317,9 +333,11 @@ changes `decision`. See
 [what the scan reads](../guides/retirements.md#what-the-scan-reads).
 Each `references[]` entry has `path`, `line`,
 `provider`, `model`, pricing `status` and `confidence`, and a `retirement`
-verdict. `model` is `null` when the bundled tables do not hold the name (see
+verdict. `model` is `null` when neither the bundled tables nor your overlay hold the name (see
 [which model names are printed](../guides/retirements.md#which-model-names-are-printed)).
-`findings` lists the references with unknown pricing or a retired,
+`confidence` is `official_snapshot`, `user_overlay` for a price from
+your [overlay file](configuration.md#your-own-model-rows), or `unknown`; that
+file itself is not audited. `findings` lists the references with unknown pricing or a retired,
 retiring, stale or `alias_unmapped` verdict (an alias such as `gpt-4o-search-preview` with
 dated snapshot rows but no safe single mapping, with its `alias_candidates`). `decision` (`fail`, `inconclusive`, `pass` or
 `none`) is the worst retirement decision across all references and drives

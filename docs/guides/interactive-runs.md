@@ -178,6 +178,10 @@ metadata requests before selection. Use `--no-env-file` to disable all env-file
 loading; it does not disable discovery. No generation occurs before the paid
 confirmation.
 
+The review uses your
+[models data file](../reference/configuration.md#your-own-model-rows) when the
+directory has one, or `--models-data FILE`. There is no prompt for it.
+
 ## Save and reuse a selection
 
 Exports never overwrite existing files, including symbolic links. The selected

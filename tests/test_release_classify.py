@@ -13,10 +13,11 @@ SCRIPT = ROOT / "scripts/release_classify.py"
 
 PRICING = "llm_preflight/pricing.py"
 RETIREMENTS = "llm_preflight/retirements.py"
+MODELS = "llm_preflight/data/models.json"
 CI_DOC = "docs/automation/ci.md"
+DATA_FILES = (PRICING, RETIREMENTS, MODELS)
 REAL_FILES = (
-    PRICING,
-    RETIREMENTS,
+    *DATA_FILES,
     "llm_preflight/__init__.py",
     "pyproject.toml",
     "server.json",
@@ -121,7 +122,7 @@ class Repo:
 
     def release_prep(self, version: str = NEXT_VERSION, dated: bool = True) -> None:
         """The version files and CHANGELOG a release-prep commit changes."""
-        for relative in REAL_FILES[2:]:
+        for relative in REAL_FILES[len(DATA_FILES) :]:
             self.edit(relative, lambda text: _bump(text, version))
         heading = f"## {version} - 2026-11-14" if dated else f"## {version}"
         self.edit(
@@ -156,28 +157,72 @@ def _assert_no(verdict: dict, fragment: str) -> None:
     assert any(fragment in reason for reason in verdict["reasons"]), verdict["reasons"]
 
 
-PRICING_HEADER = "PUBLIC_PRICING: dict[tuple[str, str], tuple[float, float, str]] = {\n"
-
-
-def _add_price_row(row: str = '    ("test", "new-model"): (1.0, 2.0, "2026-01-01"),\n'):
-    return lambda text: _replace(text, PRICING_HEADER, PRICING_HEADER + row)
-
-
-def _bump_as_of(model: str, new: str):
+def _edit_rows(change):
     def edit(text):
-        row = re.search(rf'"{model}"\): \([^)]*"(\d{{4}}-\d{{2}}-\d{{2}})"\)', text)
-        assert row, model
-        return _replace(text, row[0], row[0].replace(row[1], new))
+        document = json.loads(text)
+        change(document)
+        return json.dumps(document, indent=2)
 
     return edit
+
+
+def _price_row(**extra):
+    return {
+        "input_cost_per_million": 1.0,
+        "output_cost_per_million": 2,
+        "cached_input_cost_per_million": None,
+        "as_of": "2026-01-01",
+        "source_url": "https://example.com/pricing",
+        **extra,
+    }
+
+
+def _add_price_row(model="new-model", **extra):
+    return _edit_rows(
+        lambda d: d["prices"]["openai"].update({model: _price_row(**extra)})
+    )
 
 
 # --- qualifies -----------------------------------------------------------------
 
 
-def test_price_row_added_and_as_of_bumped_qualifies(repo):
-    repo.edit(PRICING, _add_price_row())
-    repo.edit(PRICING, _bump_as_of("claude-opus-4-8", "2099-01-01"))
+def test_classify_accepts_json_row_change(repo):
+    repo.edit(MODELS, _add_price_row(note="why"))
+    repo.edit(
+        MODELS,
+        _add_price_row(
+            "tiered",
+            pricing_tiers=[
+                {
+                    "up_to_input_tokens": 10,
+                    "input_cost_per_million": 1.0,
+                    "output_cost_per_million": 2.0,
+                }
+            ],
+            change={"from": "2027-01-01", "input_cost_per_million": 3.0},
+        ),
+    )
+    repo.edit(
+        MODELS,
+        _edit_rows(
+            lambda d: d["retirements"]["bedrock"].update(
+                {
+                    "new.model-v1:0": {
+                        "status": "deprecated",
+                        "as_of": "2026-01-01",
+                        "source_url": "https://example.com/lifecycle",
+                        "regions": [
+                            {
+                                "regions": ["us-east-1"],
+                                "status": "deprecated",
+                                "retirement_date": "2027-01-01",
+                            }
+                        ],
+                    }
+                }
+            )
+        ),
+    )
     repo.release_prep()
     verdict = repo.classify()
     assert verdict["reasons"] == []
@@ -185,42 +230,8 @@ def test_price_row_added_and_as_of_bumped_qualifies(repo):
     assert verdict["version"] == NEXT_VERSION
 
 
-def test_retirement_row_and_reviewed_bump_qualifies(repo):
-    repo.edit(
-        RETIREMENTS,
-        lambda t: _replace(
-            t,
-            "_ANTHROPIC: dict[str, dict[str, Any]] = {\n",
-            '_ANTHROPIC: dict[str, dict[str, Any]] = {\n    "claude-new": _anthropic("active"),\n',
-        ),
-    )
-    repo.edit(
-        RETIREMENTS,
-        lambda t: re.sub(r'_REVIEWED = "[^"]+"', '_REVIEWED = "2026-12-01"', t),
-    )
-    repo.release_prep()
-    verdict = repo.classify()
-    assert verdict["reasons"] == []
-
-
-def test_model_tuple_in_comprehension_qualifies(repo):
-    repo.edit(
-        PRICING,
-        lambda t: _replace(
-            t, "for model in (\n", 'for model in (\n            "gpt-new",\n'
-        ),
-    )
-    repo.edit(
-        RETIREMENTS,
-        lambda t: _replace(t, "for model in (", 'for model in ("gemini-new", '),
-    )
-    repo.release_prep()
-    assert repo.classify()["reasons"] == []
-
-
-def test_comment_only_edit_qualifies(repo):
-    repo.edit(PRICING, lambda t: "# a new note\n" + t)
-    repo.edit(RETIREMENTS, lambda t: t + "\n# trailing note\n")
+def test_unicode_in_data_strings_qualifies(repo):
+    repo.edit(MODELS, _add_price_row(note="m\u00f3del-\u00df"))
     repo.release_prep()
     assert repo.classify()["reasons"] == []
 
@@ -317,138 +328,114 @@ def test_real_action_guide_pin_is_a_pure_substitution(tmp_path):
     assert pinned.classify()["reasons"] == []
 
 
-# --- does not qualify: logic ---------------------------------------------------
+# --- does not qualify: data and logic -------------------------------------------
 
-BODY = "def estimate_sample_cost(sample: dict[str, Any], model: dict[str, Any]) -> float | None:\n"
-ROW_STATUS = "def _row_status(row: dict[str, Any] | None, today: date) -> str:\n"
-FIRST_NAME = "for model in (\n"
-
-LOGIC_EDITS = {
-    "function body": (PRICING, lambda t: _replace(t, BODY, BODY + "    sample = {}\n")),
-    "retirement function body": (
-        RETIREMENTS,
-        lambda t: _replace(t, ROW_STATUS, ROW_STATUS + "    today = today\n"),
+BAD_DOCUMENTS = {
+    "schema version": (
+        lambda d: d.update(schema_version=2),
+        "schema_version",
     ),
-    "multiplier": (
-        PRICING,
-        lambda t: re.sub(
-            r"ANTHROPIC_US_INFERENCE_MULTIPLIER = [\d.]+",
-            "ANTHROPIC_US_INFERENCE_MULTIPLIER = 9.9",
-            t,
+    "unknown top key": (lambda d: d.update(extra={}), "extra"),
+    "unknown price key": (
+        lambda d: d["prices"]["openai"].update(m=_price_row(extra=1)),
+        "extra",
+    ),
+    "unknown retirement key": (
+        lambda d: d["retirements"]["openai"]["gpt-4o"].update(extra=1),
+        "extra",
+    ),
+    "unknown tier key": (
+        lambda d: d["prices"]["openai"].update(
+            m=_price_row(pricing_tiers=[{"extra": 1}])
         ),
+        "extra",
     ),
-    "expiry days": (
-        RETIREMENTS,
-        lambda t: re.sub(r"EXPIRY_NOTICE_DAYS = \d+", "EXPIRY_NOTICE_DAYS = 99", t),
-    ),
-    "gemini redirects": (
-        RETIREMENTS,
-        lambda t: _replace(
-            t,
-            "GEMINI_MODEL_REDIRECTS = {\n",
-            'GEMINI_MODEL_REDIRECTS = {\n    "a": "b",\n',
+    "string rate": (
+        lambda d: d["prices"]["openai"].update(
+            m=_price_row(input_cost_per_million="1")
         ),
+        "input_cost_per_million",
     ),
-    "pricing sources": (
-        PRICING,
-        lambda t: t + '\nPUBLIC_PRICING_SOURCES[("a", "b")] = "c"\n',
-    ),
-    "row builder": (
-        RETIREMENTS,
-        lambda t: _replace(
-            t,
-            "    row: dict[str, Any] = {",
-            "    as_of = as_of\n    row: dict[str, Any] = {",
+    "boolean rate": (
+        lambda d: d["prices"]["openai"].update(
+            m=_price_row(output_cost_per_million=True)
         ),
+        "output_cost_per_million",
     ),
-    "table update call": (PRICING, lambda t: t + "\nPUBLIC_PRICING.update({})\n"),
-    "table item assignment": (
-        PRICING,
-        lambda t: t + '\nPUBLIC_PRICING[("a", "b")] = (1.0, 2.0, "2026-01-01")\n',
-    ),
-    "second table assignment": (
-        PRICING,
-        lambda t: t + "\nPUBLIC_PRICING_CHANGES = {}\n",
-    ),
-    "round in table": (
-        PRICING,
-        _add_price_row('    ("t", "m"): (round(1.0), 2.0, "2026-01-01"),\n'),
-    ),
-    "max in table": (
-        PRICING,
-        _add_price_row('    ("t", "m"): (max(1.0, 2.0), 2.0, "2026-01-01"),\n'),
-    ),
-    "lambda in table": (
-        PRICING,
-        _add_price_row('    ("t", "m"): ((lambda: 1.0)(), 2.0, "2026-01-01"),\n'),
-    ),
-    "arithmetic in table": (
-        PRICING,
-        _add_price_row('    ("t", "m"): (1.0 * 2, 2.0, "2026-01-01"),\n'),
-    ),
-    "annotation": (
-        PRICING,
-        lambda t: _replace(
-            t, PRICING_HEADER, "PUBLIC_PRICING: dict[tuple[str, str], Any] = {\n"
-        ),
-    ),
-    "comprehension element": (
-        PRICING,
-        lambda t: _replace(t, "api/docs/models/{model}", "api/docs/other/{model}"),
-    ),
-    "comprehension source": (
-        PRICING,
-        lambda t: _replace(t, FIRST_NAME, "for model in sorted(\n"),
-    ),
-    "new import": (
-        PRICING,
-        lambda t: _replace(t, "import json\n", "import json\nimport os\n"),
-    ),
+    "row not an object": (lambda d: d["prices"]["openai"].update(m=[1]), "openai.m"),
 }
 
 
-def test_non_utf8_encoding_declaration_is_rejected(repo):
-    # Under GBK the last byte of the euro sign swallows the backslash, so the
-    # string closes early and the print runs at import time.
-    smuggled = 'OPENAI_DEPRECATIONS_URL = "\u20ac\\"; print(\'SMUGGLED\') # "'
-    repo.edit(
-        RETIREMENTS,
-        lambda t: (
-            "# coding: gbk\n"
-            + re.sub(
-                r"^OPENAI_DEPRECATIONS_URL = .*$",
-                lambda _: smuggled,
-                t,
-                count=1,
-                flags=re.MULTILINE,
-            )
-        ),
-    )
+@pytest.mark.parametrize("name", sorted(BAD_DOCUMENTS))
+def test_classify_rejects_schema_version_unknown_key_duplicate_key_or_added_file(
+    repo, name
+):
+    change, fragment = BAD_DOCUMENTS[name]
+    repo.edit(MODELS, _edit_rows(change))
     repo.release_prep()
+    _assert_no(repo.classify(), fragment)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        lambda t: _replace(
+            t, '"schema_version": 1,', '"schema_version": 1, "schema_version": 1,'
+        ),
+        lambda t: _replace(t, '"schema_version": 1,', '"schema_version": NaN,'),
+        lambda t: t + "}",
+        lambda t: "\ufeff" + t,
+    ],
+    ids=["duplicate key", "NaN", "syntax", "BOM"],
+)
+def test_classify_rejects_json_that_is_not_strict(repo, change):
+    repo.edit(MODELS, change)
+    repo.release_prep()
+    with pytest.raises(rc.ClassifierError, match="models.json"):
+        repo.classify()
+
+
+def test_classify_rejects_an_added_data_file(tmp_path):
+    repo = Repo(tmp_path)
+    _git(repo.path, "rm", "-q", "--cached", MODELS)
+    _git(repo.path, "commit", "-q", "-m", "without data")
+    _git(repo.path, "tag", "-f", f"v{BASE_VERSION}")
+    repo.release_prep()
+    _assert_no(repo.classify(), "not a modification")
+
+
+@pytest.mark.parametrize("action", ["delete", "rename"])
+def test_deleted_or_renamed_data_file_does_not_qualify(repo, action):
+    repo.release_prep()
+    if action == "delete":
+        _git(repo.path, "rm", "-q", MODELS)
+    else:
+        _git(repo.path, "mv", MODELS, "llm_preflight/data/old.json")
+    _assert_no(repo.classify(), "models.json")
+
+
+@pytest.mark.parametrize("path", [PRICING, RETIREMENTS, "llm_preflight/model_data.py"])
+def test_classify_rejects_pricing_py_change(repo, path):
+    if (repo.path / path).exists():
+        repo.edit(path, lambda t: t + "\n# a comment\n")
+    else:
+        _write(repo.path, path, "VALUE = 1\n")
+    repo.release_prep()
+    _assert_no(repo.classify(), f"{path}: not an allowed path")
+
+
+def test_non_utf8_encoding_declaration_is_rejected(repo):
+    repo.release_prep()
+    repo.edit("llm_preflight/__init__.py", lambda t: "# coding: gbk\n" + t)
     with pytest.raises(rc.ClassifierError, match="declares encoding gbk"):
         repo.classify()
 
 
-def test_utf8_bom_is_rejected(repo):
-    repo.edit(PRICING, lambda t: "\ufeff" + t)
+def test_head_syntax_error_is_an_error(repo):
     repo.release_prep()
-    with pytest.raises(rc.ClassifierError, match="utf-8-sig"):
+    repo.edit("llm_preflight/__init__.py", lambda t: t + "\ndef (\n")
+    with pytest.raises(rc.ClassifierError):
         repo.classify()
-
-
-def test_comprehension_copied_from_outside_the_table_does_not_qualify(repo):
-    routing = (
-        "    **{key: _MODEL_PRICING_PAGES.get(key, _PROVIDER_PRICING_PAGES[key[0]])"
-        " for key in PUBLIC_PRICING},\n"
-    )
-    repo.edit(
-        PRICING,
-        lambda t: _replace(
-            t, "PUBLIC_PRICING_CHANGES = {\n", "PUBLIC_PRICING_CHANGES = {\n" + routing
-        ),
-    )
-    repo.release_prep()
-    _assert_no(repo.classify(), "PUBLIC_PRICING_CHANGES")
 
 
 def test_non_utf8_path_is_an_error(repo):
@@ -456,33 +443,6 @@ def test_non_utf8_path_is_an_error(repo):
     repo.release_prep()
     with pytest.raises(rc.ClassifierError, match="not UTF-8"):
         repo.classify()
-
-
-@pytest.mark.parametrize("name", sorted(LOGIC_EDITS))
-def test_logic_edit_does_not_qualify(repo, name):
-    path, change = LOGIC_EDITS[name]
-    repo.edit(path, change)
-    repo.release_prep()
-    verdict = repo.classify()
-    assert verdict["qualifies"] is False, name
-    assert any(path in reason for reason in verdict["reasons"]), verdict["reasons"]
-
-
-def test_head_syntax_error_is_an_error(repo):
-    repo.edit(PRICING, lambda t: t + "\ndef (\n")
-    repo.release_prep()
-    with pytest.raises(rc.ClassifierError):
-        repo.classify()
-
-
-@pytest.mark.parametrize("action", ["delete", "rename"])
-def test_deleted_or_renamed_data_file_does_not_qualify(repo, action):
-    repo.release_prep()
-    if action == "delete":
-        _git(repo.path, "rm", "-q", PRICING)
-    else:
-        _git(repo.path, "mv", PRICING, "llm_preflight/pricing_old.py")
-    _assert_no(repo.classify(), "pricing")
 
 
 # --- does not qualify: paths and versions --------------------------------------
@@ -559,14 +519,6 @@ def test_empty_diff_does_not_qualify(repo):
     assert "no changes" in verdict["reasons"][0]
 
 
-def test_unicode_in_data_strings_qualifies(repo):
-    repo.edit(
-        PRICING, _add_price_row('    ("test", "módel-ß"): (1.0, 2.0, "2026-01-01"),\n')
-    )
-    repo.release_prep()
-    assert repo.classify()["reasons"] == []
-
-
 def test_base_must_be_a_version_tag(repo):
     with pytest.raises(rc.ClassifierError):
         rc.classify("main", "HEAD")
@@ -586,7 +538,7 @@ def _run(repo: Path, *args: str) -> subprocess.CompletedProcess:
 
 
 def test_cli_exit_codes_and_json_keys(repo):
-    repo.edit(PRICING, _add_price_row())
+    repo.edit(MODELS, _add_price_row())
     repo.release_prep()
     head = repo.head()
     ok = _run(repo.path, "--base", f"v{BASE_VERSION}", "--head", head)
@@ -610,7 +562,7 @@ def test_cli_exit_codes_and_json_keys(repo):
 
 
 def test_git_range_end_to_end(repo):
-    repo.edit(PRICING, _add_price_row())
+    repo.edit(MODELS, _add_price_row())
     repo.release_prep()
     first = repo.head()
     _write(repo.path, "llm_preflight/client.py", "VALUE = 2\n")
@@ -621,34 +573,7 @@ def test_git_range_end_to_end(repo):
 
 
 def test_path_allowlist_is_pinned():
-    assert rc.DATA_TABLES == {
-        PRICING: (
-            "PUBLIC_PRICING",
-            "_PROVIDER_PRICING_PAGES",
-            "_MODEL_PRICING_PAGES",
-            "PUBLIC_PRICING_CHANGES",
-            "PUBLIC_PRICING_DETAILS",
-            "FOUNDRY_PRICED_DEPLOYMENT_TYPES",
-        ),
-        RETIREMENTS: (
-            "_ANTHROPIC",
-            "_OPENAI",
-            "_GEMINI",
-            "_FOUNDRY",
-            "_BEDROCK",
-            "_REVIEWED",
-            "ANTHROPIC_DEPRECATIONS_URL",
-            "OPENAI_DEPRECATIONS_URL",
-            "GEMINI_DEPRECATIONS_URL",
-            "FOUNDRY_RETIREMENTS_URL",
-            "BEDROCK_LIFECYCLE_URL",
-            "BEDROCK_ERGO_URL",
-        ),
-    }
-    assert rc.BUILDERS == {
-        PRICING: ("date",),
-        RETIREMENTS: ("_row", "_anthropic", "_openai", "_foundry", "_bedrock"),
-    }
+    assert rc.DATA_FILE == MODELS
     assert rc.VERSION_FILES == (
         "pyproject.toml",
         "llm_preflight/__init__.py",

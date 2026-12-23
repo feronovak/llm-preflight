@@ -698,17 +698,21 @@ def _audit_call_lines(audit: dict[str, Any], show_all: bool) -> list[str]:
     return lines
 
 
-def _call_site_exit_line(summary: dict[str, int], code: int) -> str:
-    """What `--fail-on-call-sites` did with the calls."""
+def _call_site_exit_line(
+    summary: dict[str, int], decision_line: str, decision_code: int
+) -> str:
+    """The one exit line under `--fail-on-call-sites`: its code and every cause."""
     breaking, review = summary["still_breaks"], summary["needs_review"]
-    found = (
-        f"{_counted(breaking, 'call')} still {_verb(breaking, 'break')}"
-        if breaking
-        else "no call is shown to break"
+    reviewed = (
+        f"; {_counted(review, 'call')} {_verb(review, 'need')} review" if review else ""
     )
-    if review:
-        found += f"; {_counted(review, 'call')} {_verb(review, 'need')} review"
-    return f"Exit {code} (--fail-on-call-sites): {found}."
+    if not breaking:
+        return f"{decision_line.removesuffix('.')}{reviewed}."
+    broken = f"{_counted(breaking, 'call')} still {_verb(breaking, 'break')}"
+    if not decision_code:
+        return f"Exit 1 (--fail-on-call-sites): {broken}{reviewed}."
+    reason = decision_line.partition(": ")[2].removesuffix(".")
+    return f"Exit 1 (--ci): {reason}; {broken} (--fail-on-call-sites){reviewed}."
 
 
 def _audit_exit_code(audit: dict[str, Any], fail_on_call_sites: bool) -> int:
@@ -785,8 +789,8 @@ def _format_audit_source(
         *_audit_call_lines(audit, show_all),
     ]
     if fail_on_call_sites:
-        code = _audit_exit_code(audit, True)
-        lines.insert(2, _call_site_exit_line(audit["call_summary"], code))
+        code = _audit_exit_code(audit, False)
+        lines[1] = _call_site_exit_line(audit["call_summary"], lines[1], code)
     retired_groups = _audit_groups(
         [item for item in references if item["retirement"]["status"] == "retired"]
     )

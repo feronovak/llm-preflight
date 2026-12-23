@@ -38,6 +38,7 @@ SDK_SHAPES: tuple[dict[str, Any], ...] = (
             "module": "anthropic",
             "callable": f"messages.{method}",
             "model_arg": "model",
+            "body_arg": "extra_body",  # merged into the request body
             "provider": "anthropic",
             "api": "messages",
         }
@@ -972,6 +973,24 @@ _MUTATORS = frozenset(
 )
 # Calls that only look at what they are given.
 _READERS = frozenset({"len", "print", "repr", "str", "isinstance"})
+# What a response or stream has that leaves its content blocks unread.
+_SAFE_ATTRIBUTES = frozenset(
+    {
+        "_request_id",
+        "close",
+        "get_final_text",
+        "id",
+        "model",
+        "role",
+        "stop_details",
+        "stop_reason",
+        "stop_sequence",
+        "text_stream",
+        "type",
+        "until_done",
+        "usage",
+    }
+)
 _SCOPES = (
     ast.Module,
     ast.ClassDef,
@@ -1003,6 +1022,7 @@ class Call:
     reads_first_block: bool = False
     response_leaves: bool = False
     path: str = ""
+    unread_fields: frozenset[str] = frozenset()
 
     def literal(self, name: str) -> str | None:
         """The string an argument is written as; None for anything else."""
@@ -1024,10 +1044,12 @@ class Call:
         entries = _entries(value.node)
         if entries is None:
             return UNKNOWN, value.changed
+        # An unread entry, such as a later `**spread`, can replace any key.
+        changed = value.changed or entries[1]
         if key not in entries[0]:
-            return (UNKNOWN if entries[1] else ABSENT), value.changed
+            return (UNKNOWN if entries[1] else ABSENT), changed
         inner = self.scope.resolve(entries[0][key])
-        return _scalar(inner.node), value.changed or inner.changed
+        return _scalar(inner.node), changed or inner.changed
 
     def last_role(self, name: str) -> tuple[Any, bool]:
         """The role of the last message of a list argument."""
@@ -1041,11 +1063,11 @@ class Call:
             return ABSENT, value.changed
         last = self.scope.resolve(node.elts[-1])
         entries = _entries(last.node)
-        role = entries[0].get("role") if entries else None
-        if role is None:
+        if entries is None or "role" not in entries[0]:
             return UNKNOWN, value.changed
+        role = entries[0]["role"]
         inner = self.scope.resolve(role)
-        changed = value.changed or last.changed or inner.changed
+        changed = value.changed or last.changed or inner.changed or entries[1]
         return _scalar(inner.node), changed
 
 
@@ -1055,18 +1077,20 @@ class _Scope:
 
     bindings: dict[str, list[ast.expr | None]] = field(default_factory=dict)
     mutated: set[str] = field(default_factory=set)
-    passed: set[str] = field(default_factory=set)
+    escaped: set[str] = field(default_factory=set)  # may be held elsewhere
     declared: set[str] = field(default_factory=set)  # `global` or `nonlocal`
 
     def resolve(self, node: ast.expr) -> _Value:
         """A name bound once to a literal as that literal; else the node itself."""
         if not isinstance(node, ast.Name):
             return _Value(node)
+        if "*" in self.bindings:  # `import *` can rebind any name
+            return _Value(node)
         values = self.bindings.get(node.id, [])
         value = values[0] if len(values) == 1 else None
         if value is None or not _is_literal(value):
             return _Value(node)
-        shared = not isinstance(value, ast.Constant) and node.id in self.passed
+        shared = not isinstance(value, ast.Constant) and node.id in self.escaped
         return _Value(value, node.id in self.mutated or shared)
 
 
@@ -1119,20 +1143,10 @@ class _Scopes:
 
     def _bind(self, node: ast.AST) -> None:
         own = self.scopes[self.scope_of[node]]
-        if isinstance(node, ast.arg):
-            own.bindings.setdefault(node.arg, []).append(None)
-        elif isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
-            parent = self.parents[node]
-            if isinstance(parent, ast.AugAssign):
-                self._change(node, node.id)
-                return
-            single = isinstance(parent, ast.AnnAssign) or (
-                isinstance(parent, ast.Assign) and parent.targets == [node]
-            )
-            value = getattr(parent, "value", None) if single else None
-            own.bindings.setdefault(node.id, []).append(value)
-        elif isinstance(node, ast.Name) and isinstance(node.ctx, ast.Del):
-            self._change(node, node.id)
+        for name in _declared_names(node):
+            own.bindings.setdefault(name, []).append(None)
+        if isinstance(node, ast.Name):
+            self._bind_name(node, own)
         elif isinstance(node, ast.Attribute | ast.Subscript) and not isinstance(
             node.ctx, ast.Load
         ):
@@ -1141,25 +1155,91 @@ class _Scopes:
             own.declared.update(node.names)
             for name in node.names:  # rebound from inside: not the one value
                 self._change(node, name)
-        elif isinstance(node, ast.Call):
-            self._bind_call(node)
+        elif (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr in _MUTATORS
+        ):
+            self._change(node, _root_name(node.func.value))
+
+    def _bind_name(self, node: ast.Name, own: _Scope) -> None:
+        parent = self.parents[node]
+        if isinstance(node.ctx, ast.Del) or isinstance(parent, ast.AugAssign):
+            self._change(node, node.id)
+        elif isinstance(node.ctx, ast.Store):
+            single = isinstance(parent, ast.AnnAssign) or (
+                isinstance(parent, ast.Assign) and parent.targets == [node]
+            )
+            value = getattr(parent, "value", None) if single else None
+            own.bindings.setdefault(node.id, []).append(value)
+        elif not self._keeps(node):
+            for scope in self._enclosing(node):
+                scope.escaped.add(node.id)
+
+    def _keeps(self, node: ast.expr) -> bool:
+        """Whether this use of a mutable value is known to leave it as it is."""
+        parent = self.parents[node]
+        if isinstance(parent, ast.keyword):
+            # `**name` hands over a copy.
+            return parent.arg is None or _only_reads(self.parents[parent])
+        if isinstance(parent, ast.Call):
+            return _only_reads(parent)
+        if isinstance(parent, ast.Starred):
+            return not isinstance(self.parents[parent], ast.Call)
+        if isinstance(parent, ast.Dict):
+            return any(
+                k is None and v is node for k, v in zip(parent.keys, parent.values)
+            )
+        if isinstance(parent, ast.Attribute):
+            return parent.attr in {"copy", "count", "index", "keys"}
+        if isinstance(parent, ast.Subscript) and node is parent.value:
+            outer = self.parents[parent]
+            if isinstance(outer, ast.Call):
+                return _only_reads(outer)
+            return _only_looks(parent, outer)
+        if isinstance(parent, ast.For | ast.AsyncFor | ast.comprehension):
+            return node is parent.iter or _only_looks(node, parent)
+        if isinstance(parent, ast.Return | ast.BinOp):
+            return True
+        return _only_looks(node, parent)
 
     def _change(self, node: ast.AST, name: str | None) -> None:
         if name:
             for scope in self._enclosing(node):
                 scope.mutated.add(name)
 
-    def _bind_call(self, node: ast.Call) -> None:
-        if isinstance(node.func, ast.Attribute) and node.func.attr in _MUTATORS:
-            self._change(node, _root_name(node.func.value))
-        if _sdk_shape(node) or _dotted(node.func) in _READERS:
-            return
-        # `**name` hands over a copy.
-        given = [*node.args, *(k.value for k in node.keywords if k.arg)]
-        for argument in given:
-            if isinstance(argument, ast.Name):
-                for scope in self._enclosing(node):
-                    scope.passed.add(argument.id)
+
+def _declared_names(node: ast.AST) -> list[str]:
+    """The names a node binds without an `ast.Name`."""
+    if isinstance(node, ast.arg):
+        return [node.arg]
+    if isinstance(node, ast.Import | ast.ImportFrom):
+        return [(a.asname or a.name).split(".")[0] for a in node.names]
+    if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
+        return [node.name]
+    if isinstance(node, ast.ExceptHandler | ast.MatchAs | ast.MatchStar):
+        return [node.name] if node.name else []
+    if isinstance(node, ast.MatchMapping):
+        return [node.rest] if node.rest else []
+    return []
+
+
+def _only_reads(call: ast.AST) -> bool:
+    """Whether a call is known not to change what it is given."""
+    return isinstance(call, ast.Call) and (
+        _sdk_shape(call) is not None or _dotted(call.func) in _READERS
+    )
+
+
+def _only_looks(node: ast.AST, parent: ast.AST) -> bool:
+    """Whether the value is only tested, compared, printed into text or dropped."""
+    if isinstance(parent, ast.Expr | ast.Compare | ast.FormattedValue):
+        return True
+    if isinstance(parent, ast.UnaryOp):
+        return isinstance(parent.op, ast.Not)
+    if isinstance(parent, ast.If | ast.While | ast.IfExp | ast.Assert):
+        return node is parent.test
+    return isinstance(parent, ast.comprehension) and node in parent.ifs
 
 
 def _entries(node: ast.expr) -> tuple[dict[str, ast.expr], bool] | None:
@@ -1190,92 +1270,154 @@ def _arguments(node: ast.Call, scope: _Scope) -> tuple[dict[str, _Value], bool]:
         if entries is None:
             unread = True
             continue
-        unread = unread or entries[1] or spread.changed
+        changed = spread.changed or entries[1]
+        unread = unread or changed
         for name, value in entries[0].items():
             inner = scope.resolve(value)
-            found[name] = _Value(inner.node, inner.changed or spread.changed)
+            found[name] = _Value(inner.node, inner.changed or changed)
     for keyword in node.keywords:
         if keyword.arg:
             found[keyword.arg] = scope.resolve(keyword.value)
     return found, unread
 
 
+def _merge_body(
+    arguments: dict[str, _Value], name: str | None, scope: _Scope
+) -> frozenset[str]:
+    """Put the entries of `extra_body` over the arguments, as the SDK sends them.
+
+    Returns the argument's name when it could not be read in full.
+    """
+    body = arguments.pop(name, None) if name else None
+    if body is None or (
+        isinstance(body.node, ast.Constant) and body.node.value is None
+    ):
+        return frozenset()
+    entries = _entries(body.node)
+    if entries is None:
+        return frozenset({str(name)})
+    changed = body.changed or entries[1]
+    for key, value in entries[0].items():
+        inner = scope.resolve(value)
+        arguments[key] = _Value(inner.node, inner.changed or changed)
+    return frozenset({str(name)}) if changed else frozenset()
+
+
 class _Response:
-    """Follows what a call returns through its function."""
+    """Follows what a call returns through its function.
+
+    Only uses known to be safe are silent; any other means the response leaves.
+    """
 
     def __init__(self, tree: _Scopes, call: ast.Call) -> None:
         self.parents = tree.parents
-        self.names: list[str] = []
         scope = tree.scope_of[call]
         self.declared = tree.scopes[scope].declared
+        self.in_class = isinstance(scope, ast.ClassDef)
+        # A name, and whether it holds the response's `content`.
+        self.names: list[tuple[str, bool]] = []
         self.reads_first_block = False
         self.leaves = False
-        self._use(call)
+        self._use(call, content=False)
         uses = tree.names.get(scope, [])
-        for name in self.names:  # grows with each alias
+        looped = self._in_loop(call, scope)
+        for name, content in self.names:  # grows with each alias
             for use in uses:
                 if (
                     use.id == name
                     and isinstance(use.ctx, ast.Load)
-                    # a nested function may be written above the call
-                    and (use.lineno >= call.lineno or tree.scope_of[use] != scope)
+                    # a loop or a nested function may read above the call
+                    and (
+                        looped
+                        or use.lineno >= call.lineno
+                        or tree.scope_of[use] != scope
+                    )
                 ):
-                    self._use(use)
+                    self._use(use, content)
 
-    def _alias(self, target: ast.AST) -> None:
-        if not isinstance(target, ast.Name) or target.id in self.declared:
+    def _in_loop(self, node: ast.AST, scope: ast.AST) -> bool:
+        while node is not scope:
+            node = self.parents[node]
+            if isinstance(node, ast.For | ast.AsyncFor | ast.While):
+                return True
+        return False
+
+    def _alias(self, target: ast.AST, content: bool) -> None:
+        if not isinstance(target, ast.Name):
             self.leaves = True
-        if isinstance(target, ast.Name) and target.id not in self.names:
-            self.names.append(target.id)
+            return
+        if self.in_class or target.id in self.declared:
+            self.leaves = True
+        if (target.id, content) not in self.names:
+            self.names.append((target.id, content))
 
-    def _use(self, node: ast.AST) -> None:
+    def _use(self, node: ast.AST, content: bool) -> None:
         parent = self.parents[node]
-        while isinstance(parent, ast.Await | ast.IfExp | ast.BoolOp):
+        while isinstance(parent, ast.Await | ast.BoolOp) or (
+            isinstance(parent, ast.IfExp) and node is not parent.test
+        ):
             node, parent = parent, self.parents[parent]
-        if isinstance(parent, ast.Attribute):
+        if isinstance(parent, ast.Attribute) and not content:
             self._attribute(parent)
-        elif isinstance(parent, ast.Assign | ast.AnnAssign | ast.NamedExpr):
+        elif isinstance(parent, ast.Subscript) and content and node is parent.value:
+            self._block(parent)
+        elif isinstance(parent, ast.NamedExpr):
+            self._alias(parent.target, content)
+            self._use(parent, content)
+        elif isinstance(parent, ast.Assign | ast.AnnAssign):
             targets = parent.targets if isinstance(parent, ast.Assign) else None
             for target in targets or [parent.target]:  # type: ignore[union-attr]
-                self._alias(target)
+                self._alias(target, content)
         elif isinstance(parent, ast.withitem):
             if parent.optional_vars:
-                self._alias(parent.optional_vars)
-        elif isinstance(parent, ast.Call):
-            self.leaves |= node is not parent.func and (
-                _dotted(parent.func) not in _READERS
-            )
-        elif isinstance(
-            parent,
-            ast.Return
-            | ast.Yield
-            | ast.YieldFrom
-            | ast.keyword
-            | ast.Starred
-            | ast.List
-            | ast.Tuple
-            | ast.Set
-            | ast.Dict
-            | ast.Lambda,
+                self._alias(parent.optional_vars, content)
+        elif isinstance(parent, ast.For | ast.AsyncFor | ast.comprehension) and (
+            node is parent.iter
         ):
+            self.leaves |= content and not self._selects_by_type(parent)
+        elif isinstance(parent, ast.Call) and node is not parent.func:
+            self.leaves |= _dotted(parent.func) not in _READERS
+        elif not _only_looks(node, parent):
             self.leaves = True
 
     def _attribute(self, node: ast.Attribute) -> None:
         parent = self.parents[node]
-        if node.attr == "get_final_message" and isinstance(parent, ast.Call):
-            self._use(parent)
-        elif node.attr != "content":
-            return
-        elif not (isinstance(parent, ast.Subscript) and _is_zero(parent.slice)):
-            self._use(node)
+        if node.attr == "content":
+            self._use(node, content=True)
+        elif node.attr == "get_final_message" and isinstance(parent, ast.Call):
+            self._use(parent, content=False)
+        elif node.attr not in _SAFE_ATTRIBUTES:
+            self.leaves = True
+
+    def _block(self, node: ast.Subscript) -> None:
+        """`content[...]`: the first block, the last, or one not followed."""
+        outer = self.parents[node]
+        if isinstance(node.slice, ast.Constant) and node.slice.value == 0:
+            typed = isinstance(outer, ast.Attribute) and outer.attr == "type"
+            self.reads_first_block |= not typed
+        elif _scalar(node.slice) != -1:
+            self.leaves = True
+
+    def _selects_by_type(self, loop: ast.AST) -> bool:
+        """Whether a loop over `content` looks at each block's type."""
+        if isinstance(loop, ast.comprehension):
+            target, body = loop.target, self.parents[loop]
         else:
-            outer = self.parents[parent]
-            if not (isinstance(outer, ast.Attribute) and outer.attr == "type"):
-                self.reads_first_block = True
-
-
-def _is_zero(node: ast.expr) -> bool:
-    return isinstance(node, ast.Constant) and node.value == 0
+            target, body = loop.target, loop  # type: ignore[attr-defined]
+        if not isinstance(target, ast.Name):
+            return False
+        for node in ast.walk(body):
+            if isinstance(node, ast.Attribute) and node.attr == "type":
+                checked: ast.expr = node.value
+            elif isinstance(node, ast.Call) and node.args:
+                if _dotted(node.func) not in {"isinstance", "hasattr", "getattr"}:
+                    continue
+                checked = node.args[0]
+            else:
+                continue
+            if isinstance(checked, ast.Name) and checked.id == target.id:
+                return True
+        return False
 
 
 def _scalar(node: ast.expr) -> Any:
@@ -1326,6 +1468,7 @@ def _call(
 ) -> Call:
     scope = scopes.scopes[scopes.scope_of[node]]
     arguments, unread = _arguments(node, scope)
+    unread_fields = _merge_body(arguments, shape.get("body_arg"), scope)
     response = _Response(scopes, node)
     return Call(
         node.lineno,
@@ -1337,4 +1480,5 @@ def _call(
         scope,
         response.reads_first_block,
         response.leaves,
+        unread_fields=unread_fields,
     )

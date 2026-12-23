@@ -215,10 +215,18 @@ Each call is judged against:
 
 A result is `still_breaks`, `needs_review`, `swap_only` or `ok`. A call that
 could not be read in full is never `ok`: its `not_checked` list names the value
-built at run time, the `**kwargs`, the response that leaves its function, or the
-model with no behaviour row. A name or `**kwargs` is read when the same function
-binds it once to a literal; if it may change afterwards, nothing from it is more
-than `may_break`.
+built at run time, the `**kwargs`, an `extra_body` that is not a literal, the
+response, or the model with no behaviour row. A literal `extra_body` is read as
+part of the request. A name or `**kwargs` is read when the same function binds it
+once to a literal; if it may change afterwards, is held under a second name or is
+handed to other code, nothing from it is more than `may_break`.
+
+`response` means the check could not see every use of the reply. It follows
+reading fields such as `usage` or `stop_reason`, `content[-1]`, a loop over
+`content` that checks each block's type, and a stream's `text_stream`. Returning
+the reply, passing it on, `model_dump()` and anything else it does not follow
+are reported as not checked, on models whose reply can start with a thinking
+block.
 
 A call counts when its file imports the SDK or its literal model is that
 provider's. The limits:
@@ -226,8 +234,14 @@ provider's. The limits:
 - Python only, one file at a time, and Anthropic Messages (`create`, `stream`,
   `parse`, also under `beta`) only.
 - Message batches are not read.
-- Effort combined with disabled thinking is not checked, and neither is forced
-  `tool_choice` combined with manual extended thinking.
+- `messages.with_raw_response.create` and `with_streaming_response` calls are
+  not read at all, and not counted.
+- Effort is not checked, so disabled thinking or `between_tools` at effort
+  `xhigh` or `max` is not reported.
+- Limits that apply only with thinking on are not checked: Opus 4.6, Sonnet 4.6,
+  Opus 4.5 and Haiku 4.5 then refuse any `temperature` but 1, any `top_p`
+  outside 0.95 to 1 and any `top_k`, which this reports only as `may_break`.
+  Forced `tool_choice` with manual extended thinking is not checked either.
 - A model's behaviour is data with its source and date. Add or replace a row in
   [your own model rows](../reference/configuration-schema.md#models-data-file).
 

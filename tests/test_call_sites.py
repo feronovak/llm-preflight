@@ -716,3 +716,209 @@ def test_a_response_used_in_another_scope_is_never_ok(tmp_path, source):
     site = _site(tmp_path, f"import anthropic\n{source}")
 
     assert site["result"] == "needs_review"
+
+
+# A call that is not read in full is never `ok`.
+
+MODEL = "'claude-sonnet-5-6'"
+CALL = f"client.messages.create(model={MODEL}, max_tokens=9, messages=[])"
+STREAM = f"client.messages.stream(model={MODEL}, max_tokens=9, messages=[])"
+
+
+def _judged(tmp_path, body):
+    """The one call of `body`, with CALL, STREAM and MODEL filled in."""
+    for name, code in (("CALL", CALL), ("STREAM", STREAM), ("MODEL", MODEL)):
+        body = body.replace(name, code)
+    return _site(tmp_path, f"import anthropic\n{body}\n")
+
+
+UNFOLLOWED = {
+    "list comprehension": "rs = [CALL for p in ps]\nprint(rs[0].content[0].text)",
+    "returned comprehension": "def f(ps):\n    return [CALL for p in ps]",
+    "gather": (
+        "async def f(ps):\n    rs = await asyncio.gather(*(CALL for p in ps))\n"
+        "    return [r.content[0].text for r in rs]"
+    ),
+    "dict comprehension": "d = {p: CALL for p in ps}",
+    "model_dump": "r = CALL\nprint(r.model_dump()['content'][0]['text'])",
+    "content pop": "r = CALL\nprint(r.content.pop(0).text)",
+    "content slice": "r = CALL\nprint(r.content[:1])",
+    "content alias passed on": "r = CALL\nblocks = r.content\nshow(blocks)",
+    "iteration without a type check": "r = CALL\nprint([b.text for b in r.content])",
+    "stream snapshot": (
+        "with STREAM as s:\n    print(s.current_message_snapshot.content[0].text)"
+    ),
+    "class attribute": "class A:\n    r = CALL",
+}
+
+
+@pytest.mark.parametrize("body", UNFOLLOWED.values(), ids=list(UNFOLLOWED))
+def test_a_response_the_reader_cannot_follow_is_not_checked(tmp_path, body):
+    site = _judged(tmp_path, body)
+
+    assert (site["result"], site["not_checked"]) == ("needs_review", ["response"])
+
+
+FIRST_BLOCK = {
+    "walrus": "print((r := CALL).content[0].text)",
+    "loop reads above the call": (
+        "r = None\nfor p in ps:\n    if r:\n        print(r.content[0].text)\n"
+        "    r = CALL"
+    ),
+    "content alias": "r = CALL\nblocks = r.content\nprint(blocks[0].text)",
+}
+
+
+@pytest.mark.parametrize("body", FIRST_BLOCK.values(), ids=list(FIRST_BLOCK))
+def test_a_first_block_read_is_found_however_it_is_written(tmp_path, body):
+    assert _effects(_judged(tmp_path, body)) == {"first_block_read": "may_break"}
+
+
+SAFE = {
+    "discarded": "CALL",
+    "other fields": "r = CALL\nif r.stop_reason == 'end_turn':\n    print(r.usage)",
+    "last block": "r = CALL\nprint(r.content[-1].text)",
+    "loop by type": (
+        "r = CALL\nfor b in r.content:\n    if b.type == 'text':\n        print(b.text)"
+    ),
+    "loop by class": (
+        "r = CALL\nprint([b.text for b in r.content if isinstance(b, TextBlock)])"
+    ),
+    "text stream": "with STREAM as s:\n    for t in s.text_stream:\n        print(t)",
+}
+
+
+@pytest.mark.parametrize("body", SAFE.values(), ids=list(SAFE))
+def test_a_safe_use_of_a_response_stays_ok(tmp_path, body):
+    assert _judged(tmp_path, body)["result"] == "ok"
+
+
+@pytest.mark.parametrize(
+    ("argument", "field"),
+    [
+        ("thinking={'type': 'adaptive', **extra}", "thinking"),
+        ("messages=[{'role': 'user', **m}]", "messages"),
+    ],
+)
+def test_a_spread_that_can_replace_a_key_is_not_checked(tmp_path, argument, field):
+    site = _judged(tmp_path, f"client.messages.create(model=MODEL, {argument})")
+
+    assert (site["result"], site["not_checked"]) == ("needs_review", [field])
+
+
+def test_a_spread_in_bound_kwargs_never_breaks(tmp_path):
+    body = (
+        "kw = {'model': MODEL, 'temperature': 0, **extra}\nclient.messages.create(**kw)"
+    )
+
+    assert "breaks" not in _effects(_judged(tmp_path, body)).values()
+
+
+SECOND_NAME = {
+    "removed through an alias": ("'temperature': 0", "a = kw\na.pop('temperature')"),
+    "added through an alias": ("", "a = kw\na['temperature'] = 0"),
+    "stored in a container": ("", "box = [kw]\nbox[0]['temperature'] = 0"),
+    "stored on an object": ("", "self.kw = kw"),
+}
+
+
+@pytest.mark.parametrize(
+    ("entry", "change"), SECOND_NAME.values(), ids=list(SECOND_NAME)
+)
+def test_a_change_through_a_second_name_is_seen(tmp_path, entry, change):
+    body = f"kw = {{'model': MODEL, {entry}}}\n{change}\nclient.messages.create(**kw)"
+    site = _judged(tmp_path, body)
+
+    assert site["result"] == "needs_review"
+    assert "**kwargs" in site["not_checked"]
+
+
+@pytest.mark.parametrize(
+    "rebinding",
+    [
+        "from cfg import t",
+        "import t",
+        "from cfg import *",
+        "def t():\n    pass",
+        "class t:\n    pass",
+        "try:\n    pass\nexcept Exception as t:\n    pass",
+        "match x:\n    case t:\n        pass",
+    ],
+)
+def test_every_binding_form_counts(tmp_path, rebinding):
+    body = f"t = 0\n{rebinding}\nclient.messages.create(model=MODEL, temperature=t)"
+    site = _judged(tmp_path, body)
+
+    assert (site["result"], site["not_checked"]) == ("needs_review", ["temperature"])
+
+
+@pytest.mark.parametrize(
+    "use", ["print(kw)", "if kw:\n    pass", "print(kw['model'])", "b = kw.copy()"]
+)
+def test_looking_at_bound_kwargs_keeps_them_read(tmp_path, use):
+    body = (
+        f"kw = {{'model': MODEL, 'temperature': 0}}\n{use}\n"
+        "client.messages.create(**kw)"
+    )
+
+    assert _judged(tmp_path, body)["result"] == "still_breaks"
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        "extra_body={'temperature': 0}",
+        "temperature=1, extra_body={'temperature': 0}",
+    ],
+)
+def test_a_literal_extra_body_is_read_as_the_request(tmp_path, arguments):
+    site = _judged(tmp_path, f"client.messages.create(model=MODEL, {arguments})")
+
+    assert _effects(site) == {"sampling_parameters": "breaks"}
+
+
+@pytest.mark.parametrize("body", ["extra_body=body", "extra_body={**body}"])
+def test_an_unread_extra_body_is_not_checked(tmp_path, body):
+    site = _judged(tmp_path, f"client.messages.create(model=MODEL, {body})")
+
+    assert (site["result"], site["not_checked"]) == ("needs_review", ["extra_body"])
+
+
+# The exit line states the code the process returns, and why.
+
+
+def _exit_lines(tmp_path, source):
+    project = _project(tmp_path, source)
+    result = _cli(tmp_path, "--audit-source", project, "--ci", "--fail-on-call-sites")
+    lines = [x for x in result.stdout.splitlines() if x.startswith("Exit ")]
+    return result.returncode, lines
+
+
+def test_a_breaking_call_gives_one_exit_line(tmp_path):
+    assert _exit_lines(tmp_path, _source("temperature=0")) == (
+        1,
+        ["Exit 1 (--fail-on-call-sites): 1 call still breaks."],
+    )
+
+
+def test_a_retired_model_is_the_stated_cause_of_its_exit(tmp_path):
+    source = _source(model="claude-sonnet-4-5-20250929")
+
+    assert _exit_lines(tmp_path, source) == (
+        1,
+        ["Exit 1 (--ci): a referenced model is retired."],
+    )
+
+
+def test_both_causes_share_the_exit_line(tmp_path):
+    source = _source("temperature=0", model="claude-sonnet-4-5-20250929")
+
+    assert _exit_lines(tmp_path, source) == (
+        1,
+        [
+            (
+                "Exit 1 (--ci): a referenced model is retired; "
+                "1 call still breaks (--fail-on-call-sites)."
+            )
+        ],
+    )

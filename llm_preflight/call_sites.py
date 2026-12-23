@@ -103,8 +103,8 @@ def _last_message_role(call: Call, rule: dict[str, Any], accepts: Any) -> _Outco
 
 def _reads_first_block(call: Call, rule: dict[str, Any], accepts: Any) -> _Outcome:
     """`accepts` says the reply starts with text when the call sets nothing."""
-    thinking, _ = call.read(rule["arguments"][0])
-    if thinking in rule.get("off_values", ()):
+    thinking, changed = call.read(rule["arguments"][0])
+    if not changed and thinking in rule.get("off_values", ()):
         return [], set()
     if accepts and thinking not in rule.get("on_values", ()):
         return [], set()
@@ -186,7 +186,8 @@ def _site(
     model_unread = model is None or call.changed("model")
     targets, reason = _targets(call, model, today, named)
     findings: dict[tuple[str, str], dict[str, Any]] = {}
-    unread = {_KWARGS} if call.unread else set()
+    unread = set(call.unread_fields)
+    unread |= {_KWARGS} if call.unread else set()
     unread |= {"model"} if model_unread or not targets else set()
     for target in targets:
         row = _row(call.provider, target, today)

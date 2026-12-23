@@ -285,34 +285,52 @@ def audit_source_text(
     }
 
 
-def _bundled_provider(model: str) -> str | None:
-    """The one provider with a row for this whole ID, in any case.
-
-    Bedrock and Foundry are left out: their rows depend on a route the source
-    does not name, so such an ID stays unknown.
-    """
-    overlay = active()
-    providers = {
+def _providers_holding(model: str, *tables: Any) -> set[str]:
+    return {
         provider
-        for table in (
-            PUBLIC_PRICING,
-            retirements.PUBLIC_RETIREMENTS,
-            *((overlay.prices, overlay.retirements) if overlay else ()),
-        )
+        for table in tables
         for provider, catalog_model in table
         if catalog_model.casefold() == model.casefold()
         and provider not in {"bedrock", "foundry"}
     }
+
+
+def _row_provider(model: str) -> str | None:
+    """The one provider with a row for this whole ID, in any case.
+
+    The bundled tables decide; overlay rows decide only for an ID they do not
+    hold, so another provider's overlay row cannot remove a bundled verdict.
+    Bedrock and Foundry are left out: their rows depend on a route the source
+    does not name, so such an ID stays unknown.
+    """
+    providers = _providers_holding(
+        model, PUBLIC_PRICING, retirements.PUBLIC_RETIREMENTS
+    )
+    overlay = active()
+    if not providers and overlay is not None:
+        providers = _providers_holding(model, overlay.prices, overlay.retirements)
     return providers.pop() if len(providers) == 1 else None
 
 
+def _overlay_ids() -> frozenset[str]:
+    """Every ID an overlay row has, case-folded."""
+    overlay = active()
+    if overlay is None:
+        return frozenset()
+    return frozenset(
+        model.casefold()
+        for table in (overlay.prices, overlay.retirements)
+        for _, model in table
+    )
+
+
 def _reference(
-    position: Position, display_path: str, today: date, bundled: frozenset[str]
+    position: Position, display_path: str, today: date, listed: frozenset[str]
 ) -> dict[str, Any]:
     model = position.value
     provider = _provider_for(model)
     if provider is None and position.by_position:
-        provider = _bundled_provider(model)
+        provider = _row_provider(model)
     *route, catalog_model = model.split("/")
     public_route = all(word.casefold() in _ROUTE_WORDS for word in route)
     looked_up = provider if public_route else None
@@ -328,7 +346,7 @@ def _reference(
     # The one place where scanned text can reach a result: only a name the
     # bundled tables or the overlay hold passes, so nothing else is ever printed.
     named = public_route and (
-        priced or verdict["status"] != "unknown" or catalog_model.casefold() in bundled
+        priced or verdict["status"] != "unknown" or catalog_model.casefold() in listed
     )
     return {
         "path": display_path,
@@ -359,9 +377,9 @@ def _scan_text(
                     "kind": position.kind,
                 }
             )
-    bundled = bundled_ids()
+    listed = bundled_ids() | _overlay_ids()
     references = [
-        _reference(item, display_path, today, bundled) for item in found.values()
+        _reference(item, display_path, today, listed) for item in found.values()
     ]
     return references, unresolved
 

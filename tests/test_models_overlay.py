@@ -981,3 +981,64 @@ def test_an_overlay_null_write_rate_states_none_like_a_bundled_one(project):
 
     assert pricing.sets_write_rate(overlaid) is pricing.sets_write_rate(bundled)
     assert pricing.sets_write_rate(overlaid) is False
+
+
+# --- the bundle decides which provider a bare ID belongs to ---------------------
+
+
+def _audit_one(project, monkeypatch, capsys, model):
+    (project / "app.py").write_text(f'MODEL = "{model}"\n')
+    code, out, err = _run(monkeypatch, capsys, "--audit-source", ".", "--json")
+    assert code == 0, err
+    report = json.loads(out)
+    (reference,) = report["references"]
+    return report, reference
+
+
+def test_another_providers_overlay_row_keeps_a_bundled_retirement(
+    project, monkeypatch, capsys
+):
+    _overlay(
+        project,
+        retirements={"openrouter": {"open-mistral-nemo": _retirement("active")}},
+        prices={"openrouter": {"open-mistral-nemo": _price()}},
+    )
+
+    report, reference = _audit_one(project, monkeypatch, capsys, "open-mistral-nemo")
+
+    assert report["decision"] == "fail"
+    assert reference["provider"] == "mistral"
+    assert reference["retirement"]["status"] == "retired"
+
+
+def test_a_same_provider_overlay_row_still_wins_in_the_audit(
+    project, monkeypatch, capsys
+):
+    _overlay(
+        project,
+        retirements={"mistral": {"open-mistral-nemo": _retirement("active")}},
+    )
+
+    _report, reference = _audit_one(project, monkeypatch, capsys, "open-mistral-nemo")
+
+    assert reference["retirement"]["status"] == "active"
+    assert reference["retirement"]["data_source"] == "overlay"
+
+
+@pytest.mark.parametrize(
+    "section,provider,key,written",
+    [
+        ("prices", "openai", "House-Model-1", "house-model-1"),
+        ("prices", "bedrock", "vendor.house-v1:0", "vendor.house-v1:0"),
+        ("retirements", "foundry", "house-model-1", "house-model-1"),
+    ],
+)
+def test_audit_names_every_id_the_overlay_holds(
+    project, monkeypatch, capsys, section, provider, key, written
+):
+    row = _price() if section == "prices" else _retirement()
+    _overlay(project, **{section: {provider: {key: row}}})
+
+    _report, reference = _audit_one(project, monkeypatch, capsys, written)
+
+    assert reference["model"] == written

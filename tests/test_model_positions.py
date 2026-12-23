@@ -155,7 +155,7 @@ def test_non_model_keys_are_not_references(tmp_path):
 
 
 def test_secret_under_a_model_key_is_never_printed(tmp_path):
-    secret = "sk-" + "a1b2" * 8
+    secret = "sk-" + "a1b2" * 8  # pragma: allowlist secret
     report = _found(tmp_path, "c.yaml", f"model: {secret}\n")
 
     assert secret not in json.dumps(report)

@@ -667,6 +667,35 @@ BELOW_A_SECRET_KEY = [
     ("c.ts", 'const secrets = { a: "}", model: "VALUE" };\n'),
     ("c.ts", 'x({ auth: {\n  // }\n  model: "VALUE",\n} });\n'),
     ("c.ts", 'const secrets: Config = { model: "VALUE" };\n'),
+    # More than one marked key on a line, or one that follows a closed collection.
+    ("c.yaml", "app: {token: {ttl: 5}, api_keys: {model1: VALUE}}\n"),
+    ("c.yaml", "- {auth: [basic], keys: {model1: VALUE}}\n"),
+    ("c.yaml", "app: {\n  auth: {type: basic}, api_keys: {model1: VALUE}\n}\n"),
+    (
+        "c.yaml",
+        "app: {\n  auth: {\n    type: basic }, api_keys: {model1: VALUE}\n}\n",
+    ),
+    ("c.yaml", '{"auth": {"type": "basic"}, "api_keys": {"model1": "VALUE"}}\n'),
+    # TOML quoted names in a header, and the whole dotted key before `=`.
+    (
+        "c.toml",
+        '[providers."https://api.example.com/v1".api_keys]\nmodel1 = "VALUE"\n',
+    ),
+    ("c.toml", '[projects."github.com/x/y".api_keys]\nmodel1 = "VALUE"\n'),
+    ("c.toml", '[hosts."localhost:8080".secrets]\nmodel1 = "VALUE"\n'),
+    ("c.toml", '[users."a@example.com".credentials]\nmodel1 = "VALUE"\n'),
+    ("c.toml", '"api_keys".model1 = "VALUE"\n'),
+    ("c.toml", 'api_keys."example.com".model1 = "VALUE"\n'),
+    ("c.toml", 'secrets . model = "VALUE"\n'),
+    # Overlapping blocks, and blocks that never close.
+    ("c.json", '{"secrets": {"token": {"a": 1}, "model1": "VALUE"}}\n'),
+    ("c.json", '{"secrets": {"model1": "VALUE"'),
+    ("c.json", '{"secrets": /* x */ {"model1": "VALUE"}}\n'),
+    ("c.yaml", "secrets: {\n  model1: VALUE\n"),
+    ("c.ts", 'const secrets = {\n model1: "VALUE",\n'),
+    ("c.yaml", "MODEL_COOKIES: VALUE\n"),
+    # A `/*` that never closes is no comment, so later blocks are still seen.
+    ("c.ts", 'const re = /[/*]/;\nconst secrets = { model: "VALUE" };\n'),
 ]
 
 
@@ -697,6 +726,18 @@ def test_a_bundled_id_below_a_secret_key_is_reported(tmp_path, name, template):
         ("app.py", 'token = create(model="zeta-1")\n'),
         ("c.ts", 'const secrets = { a: "{" };\nx({ model: "zeta-1" });\n'),
         ("c.ts", 'const token = await create({ model: "zeta-1" });\n'),
+        ("c.ts", 'switch (s) {\n case "auth": {\n  x({ model: "zeta-1" });\n }\n}\n'),
+        (
+            "c.ts",
+            'switch (s) {\n case Step.Token: {\n  x({ model: "zeta-1" });\n }\n}\n',
+        ),
+        (
+            "c.toml",
+            '[secrets]\na = "b"\n[p."https://api.example.com/v1"]\nmodel = "zeta-1"\n',
+        ),
+        # A marked key or a bracket that is only text opens no block.
+        ("c.yaml", 'note: "x, secrets: { y"\nmodel: zeta-1\n'),
+        ("c.ts", '// secrets = {\nconst model = "zeta-1";\n'),
     ],
 )
 def test_a_model_outside_a_secret_block_is_still_reported(tmp_path, name, text):
@@ -716,8 +757,11 @@ def test_a_quoted_family_string_below_a_secret_key_stays_reported(tmp_path):
     [
         ("c.ts", "model " + "a: b " * 20_000),
         ("c.yaml", "model: a\nx" + " " * 100_000 + "y\n"),
+        ("c.ts", "model\n" + "/* " * 40_000),
+        ("c.json", '{"model": 1}\n' + "/* " * 40_000),
+        ("c.toml", "model\n" + ".=" * 20_000),
     ],
-    ids=["script-colons", "yaml-spaces"],
+    ids=["script-colons", "yaml-spaces", "script-comments", "json-comments", "dots"],
 )
 def test_looking_for_secret_blocks_takes_linear_time(tmp_path, name, text):
     started = time.perf_counter()

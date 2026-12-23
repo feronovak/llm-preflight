@@ -337,7 +337,7 @@ def _below(hits: Iterable[_Hit], spans: Iterable[tuple[int, int]]) -> Iterable[_
 def _closing(text: str, offset: int, pattern: re.Pattern[str]) -> int:
     """Where the bracket at `offset` closes; the end of the text when it does not."""
     depth = 0
-    for token in pattern.finditer(text, offset):
+    for token in _tokens(pattern, text, offset):
         if token.group() in ("[", "{"):
             depth += 1
         elif token.group() in ("]", "}"):
@@ -351,13 +351,28 @@ def _token_secret_spans(
     text: str, pattern: re.Pattern[str], separator: str
 ) -> Iterator[tuple[int, int]]:
     """The JSON and TOML objects and arrays held by a secret-marked key."""
-    tokens = [m for m in pattern.finditer(text) if m.lastgroup != "comment"]
+    tokens = [m for m in _tokens(pattern, text) if m.lastgroup != "comment"]
     closers = _closers(tokens)
     for index in range(1, len(tokens) - 1):
         opener = tokens[index + 1]
-        if tokens[index].group() != separator or opener.group() not in ("[", "{"):
+        if tokens[index].group() != separator:
             continue
-        if _marks_secret(tokens[index - 1].group().strip("\"'")):
+        first = index - 1
+        # A dotted key holds names only: stopping at punctuation keeps this linear.
+        while (
+            first
+            and tokens[first - 1].lastgroup != "punct"
+            and (
+                tokens[first].group()[0] == "." or tokens[first - 1].group()[-1] == "."
+            )
+        ):
+            first -= 1
+        name = " ".join(t.group().strip("\"'") for t in tokens[first:index])
+        if not _marks_secret(name):
+            continue
+        if opener.group() not in ("[", "{"):
+            yield opener.span()
+        else:
             close = closers.get(index + 1)
             yield opener.start(), len(text) if close is None else tokens[close].end()
 
@@ -412,13 +427,13 @@ def _yaml_secret_spans(text: str) -> Iterator[tuple[int, int]]:
                 continue
             yield begin, offset
             block = None
-        if offset < end:
-            continue
         quoted = [m.span() for m in re.finditer(_STRING, code)]
         opens = [start for start, _ in quoted]
         spaced = _YAML_SPACED_KEY.match(code)
         for match in filter(None, (spaced, *_YAML_KEY.finditer(code))):
             column = match.start("key")
+            if offset + column < end:
+                continue
             inside = bisect_left(opens, column) - 1
             if inside >= 0 and column < quoted[inside][1]:
                 continue
@@ -432,9 +447,7 @@ def _yaml_secret_spans(text: str) -> Iterator[tuple[int, int]]:
                 yield offset + value, end
             elif value == len(code) or code.startswith(("|", ">"), value):
                 block = (column, value == len(code), offset + len(line))
-            else:
-                continue
-            break
+                break
     if block is not None:
         yield block[2], len(text)
 
@@ -443,7 +456,7 @@ def _script_secret_spans(text: str) -> Iterator[tuple[int, int]]:
     """The object and array literals held by a secret-marked key or name."""
     brackets = {
         token.start()
-        for token in _SCRIPT_TOKEN.finditer(text)
+        for token in _tokens(_SCRIPT_TOKEN, text)
         if token.lastgroup == "punct"
     }
     end = 0
@@ -457,8 +470,35 @@ def _script_secret_spans(text: str) -> Iterator[tuple[int, int]]:
 
 # JSON and TOML: a key is the token before the separator.
 
-_JSON_TOKEN = re.compile(
-    r'(?P<string>"(?:[^"\\\n]|\\.)*")|(?P<comment>//[^\n]*|/\*(?s:.*?)\*/)'
+# A block comment; `unclosed` matches when it never closes.
+_BLOCK_COMMENT = r"|/\*(?s:.*?)(?:\*/|(?P<unclosed>\Z))"
+_AFTER_UNCLOSED: dict[re.Pattern[str], re.Pattern[str]] = {}
+
+
+def _commented(source: str) -> re.Pattern[str]:
+    """The tokens of `source`, which says `<block>` where block comments go."""
+    pattern = re.compile(source.replace("<block>", _BLOCK_COMMENT))
+    _AFTER_UNCLOSED[pattern] = re.compile(source.replace("<block>", ""))
+    return pattern
+
+
+def _tokens(
+    pattern: re.Pattern[str], text: str, offset: int = 0
+) -> Iterator[re.Match[str]]:
+    """`pattern.finditer`, taking a `/*` that never closes as no comment.
+
+    Looking for its end again at every later `/*` would take quadratic time, and
+    one inside a regular expression must not hide the brackets after it.
+    """
+    for token in pattern.finditer(text, offset):
+        if "unclosed" in pattern.groupindex and token["unclosed"] is not None:
+            yield from _AFTER_UNCLOSED[pattern].finditer(text, token.start() + 1)
+            return
+        yield token
+
+
+_JSON_TOKEN = _commented(
+    r'(?P<string>"(?:[^"\\\n]|\\.)*")|(?P<comment>//[^\n]*<block>)'
     r"|(?P<punct>[\[\]{}:,])|(?P<bare>[^\s\[\]{}:,\"/]+)"
 )
 _TOML_TOKEN = re.compile(
@@ -469,7 +509,7 @@ _TOML_TOKEN = re.compile(
 
 
 def _token_hits(text: str, pattern: re.Pattern[str], separator: str) -> Iterator[_Hit]:
-    tokens = [m for m in pattern.finditer(text) if m.lastgroup != "comment"]
+    tokens = [m for m in _tokens(pattern, text) if m.lastgroup != "comment"]
     closers = _closers(tokens)
     for index in range(1, len(tokens) - 1):
         if tokens[index].group() != separator:
@@ -512,7 +552,9 @@ def _nested(hit: _Hit) -> _Hit:
     return replace(hit, nested=True)
 
 
-_TOML_HEADER = re.compile(r"\[+([\w.\-\"' ]+)\]+[ \t]*(?:#.*)?")
+_TOML_HEADER = re.compile(
+    r"\[+((?:[\w.\- \t]|\"(?:[^\"\\\n]|\\.)*\"|'[^'\n]*')+)\]+[ \t]*(?:#.*)?"
+)
 _TOML_ENTRY = re.compile(
     r"[ \t]*(?P<key>[\w.\-\"']+)[ \t]*=[ \t]*"
     r"(?P<value>\"(?:[^\"\\]|\\.)*\"|'[^']*')"
@@ -767,13 +809,13 @@ def _script_value(text: str, offset: int, key: str) -> Iterator[_Hit]:
 
 
 # A quoted string ends with its line, so a stray apostrophe hides no bracket.
-_SCRIPT_TOKEN = re.compile(
+_SCRIPT_TOKEN = _commented(
     r"(?P<string>\"(?:[^\"\\\n]|\\.)*\"|'(?:[^'\\\n]|\\.)*'|`(?:[^`\\]|\\.)*`)"
-    r"|(?P<comment>//[^\n]*|/\*(?s:.*?)\*/)|(?P<punct>[\[\]{}])"
+    r"|(?P<comment>//[^\n]*<block>)|(?P<punct>[\[\]{}])"
 )
 # `name = {`, `name: [` and `name: Type = {`.
 _SCRIPT_OPENER = re.compile(
-    r"(?<![\w$.\-])(?P<key>\"[\w$.\-]+\"|'[\w$.\-]+'|[A-Za-z_$][\w$.]*)"
+    r"(?<![\w$.\-])(?<!\bcase )(?P<key>\"[\w$.\-]+\"|'[\w$.\-]+'|[A-Za-z_$][\w$.]*)"
     r"\??\s*(?:(?::[^=\n{};]{0,200})?=|:)\s*(?P<open>[\[{])"
 )
 

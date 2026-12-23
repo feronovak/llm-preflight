@@ -79,7 +79,16 @@ word that marks a secret (`password`, `passwd`, `pw`, `pwd`, `psw`, `pin`,
 name a model, whatever else it says: `MODEL_DB_PASSWORD` and `DBPASS_MODEL` do
 not, and neither does `bypass_model`. The same holds for every key in a block,
 table, object or list under such a key or variable, such as `model` below
-`secrets:`. In source code this covers only two shapes: an object or list (also
+`secrets:`.
+
+YAML, JSON and TOML are read by pattern, not by a parser, so unusual layouts
+can still print: for example an object that starts on the line after a key
+inside a `{...}` collection, a quoted string that holds a form feed or a U+2028
+line separator, or quoted text that goes on with less indentation than its key.
+In JavaScript and TypeScript, a regular expression that holds a bracket can
+also end a block too early.
+
+In source code this covers only two shapes: an object or list (also
 Python's `dict()`) written directly as the value of a variable, key or Python
 keyword argument of that name, and an assignment to an attribute of such a
 variable (`secrets.prod = …`), in Python also to an item of it

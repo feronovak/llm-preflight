@@ -210,7 +210,10 @@ def test_value_with_surrounding_whitespace_is_masked_trimmed_and_untrimmed(
 @pytest.mark.parametrize(
     ("value", "hashed"),
     [
-        ({"api_key": "synthetic"}, {"api_key": "[REDACTED]"}),
+        (
+            {"api_key": "synthetic"},  # pragma: allowlist secret
+            {"api_key": "[REDACTED]"},
+        ),
         ({"Authorization": None}, {"Authorization": "[REDACTED]"}),
         ({"token_type": {"type": "string"}}, {"token_type": {"type": "string"}}),
         ({"password": ["user"]}, {"password": ["user"]}),
@@ -223,7 +226,11 @@ def test_value_with_surrounding_whitespace_is_masked_trimmed_and_untrimmed(
             {"secret": {"value": "kept", "token": "[REDACTED]"}},
         ),
         (
-            {"token": [{"api_key": "synthetic", "name": "a"}]},
+            {
+                "token": [
+                    {"api_key": "synthetic", "name": "a"}  # pragma: allowlist secret
+                ]
+            },
             {"token": [{"api_key": "[REDACTED]", "name": "a"}]},
         ),
         (

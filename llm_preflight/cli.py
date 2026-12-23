@@ -114,6 +114,7 @@ from .retirements import (
     DEFAULT_MAX_AGE_DAYS as ROW_MAX_AGE_DAYS,
 )
 from .retirements import (
+    chain_text,
     cleared_retirement,
     expiry_notice,
     output_fields,
@@ -434,8 +435,9 @@ def _retirement_phrase(verdict: dict[str, Any]) -> str:
     if status in {"retired", "retiring"}:
         when = verdict.get("retirement_date", "(date not recorded)")
         replacement = verdict.get("replacement")
+        chain = chain_text(verdict.get("replacement_chain"))
         tail = (
-            f"replacement {replacement}"
+            f"replacement {chain or replacement}"
             if replacement
             else "no single replacement recorded"
         )
@@ -466,6 +468,14 @@ def _next_block(payload: dict[str, Any], entries: list[dict[str, Any]]) -> list[
             and "replacement" not in entry["retirement"]
         )
     )
+    chains = list(
+        dict.fromkeys(
+            f"  {entry['model']}: replacement {text}"
+            for entry in entries
+            if entry["retirement"]["status"] in {"retired", "retiring"}
+            and (text := chain_text(entry["retirement"].get("replacement_chain")))
+        )
+    )
     if not commands and not missing:
         return []
     lines = ["Next:"]
@@ -474,6 +484,7 @@ def _next_block(payload: dict[str, Any], entries: list[dict[str, Any]]) -> list[
         f"  {model}: no single replacement recorded; see {url}"
         for model, url in missing
     )
+    lines.extend(chains)
     return lines
 
 
@@ -1118,9 +1129,12 @@ def _format_dry_run_plan(plan: dict[str, Any]) -> str:
             )
     retirements = plan.get("retirements", {})
     summary_counts = retirements.get("summary", {})
+    verdicts = (
+        _output_retirements(plan, today_utc()) if retirements.get("models") else []
+    )
     flagged = [
         entry
-        for entry in retirements.get("models", [])
+        for entry in verdicts
         if entry["status"] in {"retired", "retiring", "stale", "alias_unmapped"}
     ]
     if flagged:
@@ -1145,16 +1159,15 @@ def _format_dry_run_plan(plan: dict[str, Any]) -> str:
     _append_expiry_notice(
         lines, retirements.get("snapshot", {}), retirements.get("models", [])
     )
-    if retirements.get("models"):
-        lines.extend(
-            f"Overlay: {message}"
-            for entry in _output_retirements(plan, today_utc())
-            if (
-                message := cleared_retirement(
-                    f"{entry['provider']}:{entry['model']}", entry
-                )
+    lines.extend(
+        f"Overlay: {message}"
+        for entry in verdicts
+        if (
+            message := cleared_retirement(
+                f"{entry['provider']}:{entry['model']}", entry
             )
         )
+    )
     return "\n".join(lines) + "\n"
 
 

@@ -225,7 +225,9 @@ def _expected_block(entry):
     arrow = ""
     if entry["replacement"]:
         arrow = f" -> {entry['replacement']}"
-        if entry["replacement_status"]:
+        if entry["replacement_status"] == "unknown":
+            arrow += " (no retirement row, not verified)"
+        elif entry["replacement_status"]:
             arrow += f" ({entry['replacement_status']})"
     head = (
         f"  {entry['provider']}:{entry['model']} \u2014 {entry['status']} "

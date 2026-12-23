@@ -27,6 +27,7 @@ from .providers import PROVIDER_DEFAULTS, bedrock_region
 from .redaction import redact_secrets
 from .retirements import (
     DEFAULT_MAX_AGE_DAYS,
+    chain_text,
     cleared_retirement,
     output_fields,
     retirement_verdict,
@@ -683,7 +684,9 @@ def format_report(
     for entry in report["models"]:
         replacement = entry["replacement"]
         arrow = f" -> {replacement}" if replacement else ""
-        if entry["replacement_status"]:
+        if chain := chain_text(entry.get("replacement_chain")):
+            arrow = f" -> {chain}"
+        elif entry["replacement_status"]:
             arrow += f" ({entry['replacement_status']})"
         lines.append(
             f"  {entry['provider']}:{entry['model']} — {entry['status']} "

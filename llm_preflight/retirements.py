@@ -395,6 +395,17 @@ def replacement_chain(
     return chain
 
 
+def chain_text(chain: list[dict[str, str]] | None) -> str | None:
+    """A replacement chain worth printing: one that is retired or has no row."""
+    if not chain or not any(link["status"] in {"retired", "unknown"} for link in chain):
+        return None
+    no_row = "no retirement row, not verified"
+    return " -> ".join(
+        f"{link['model']} ({no_row if link['status'] == 'unknown' else link['status']})"
+        for link in chain
+    )
+
+
 def _bundled_status(
     provider: str, model: str, today: date, region: str | None
 ) -> str | None:

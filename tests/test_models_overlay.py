@@ -562,3 +562,62 @@ def test_unselected_overlay_row_keeps_the_hash(project):
 
     with model_data.applied(model_data.find_overlay()):
         assert _hash(config) == bundled
+
+
+# --- replacement chains ---------------------------------------------------------
+
+
+def _chain(project, monkeypatch, capsys, **rows):
+    """Text of every surface for `old`, retired in favour of the rows given."""
+    _overlay(project, retirements={"openai": rows})
+    config = _config(project, _model("gpt-old"))
+    (project / "app.py").write_text('MODEL = "gpt-old"\n')
+    commands = {
+        "audit": ["--audit-source", "."],
+        "dry run": [config, "--dry-run"],
+        "doctor": [config, "--doctor"],
+        "migrate": ["migrate", config],
+    }
+    return {
+        name: _run(monkeypatch, capsys, *arguments)[1]
+        for name, arguments in commands.items()
+    }
+
+
+def _replaced_by(model):
+    return _retirement("retired", replacement=model)
+
+
+def test_replacement_chain_names_a_retired_replacement(project, monkeypatch, capsys):
+    rows = {
+        "gpt-old": _replaced_by("gpt-mid"),
+        "gpt-mid": _replaced_by("gpt-new"),
+        "gpt-new": _retirement(),
+    }
+
+    texts = _chain(project, monkeypatch, capsys, **rows)
+
+    for name, text in texts.items():
+        assert "gpt-mid (retired) -> gpt-new (active)" in text, name
+
+
+def test_replacement_without_a_row_says_so(project, monkeypatch, capsys):
+    texts = _chain(project, monkeypatch, capsys, **{"gpt-old": _replaced_by("gpt-x")})
+
+    for name, text in texts.items():
+        assert "gpt-x (no retirement row, not verified)" in text, name
+        assert "gpt-x (unknown)" not in text, name
+
+
+def test_replacement_cycle_stops(project):
+    _overlay(
+        project,
+        retirements={
+            "openai": {"gpt-a": _replaced_by("gpt-b"), "gpt-b": _replaced_by("gpt-a")}
+        },
+    )
+
+    with model_data.applied(model_data.find_overlay()):
+        chain = retirements.replacement_chain("openai", "gpt-a", "gpt-b", TODAY)
+
+    assert chain == [{"model": "gpt-b", "status": "retired"}]

@@ -1,3 +1,4 @@
+import contextlib
 import json
 import os
 import re
@@ -230,6 +231,58 @@ def test_doctor_reports_redacted_credential_provenance_from_config_env_file(
     }
     assert report["checks"][0]["credential_source"] == "env_file"
     assert "not-for-output" not in json.dumps(report)
+
+
+def _staging_overlay_config(tmp_path, monkeypatch):
+    """A base and a `staging` env file naming the same key with different values."""
+    for name in ("base", "staging"):
+        (tmp_path / f"{name}.env").write_text(
+            f"TEST_OVERLAY_KEY={name}-key\nTEST_{name.upper()}_ONLY=1\n"
+        )
+    for key in ("TEST_OVERLAY_KEY", "TEST_BASE_ONLY", "TEST_STAGING_ONLY"):
+        monkeypatch.setenv(key, "unset")
+        monkeypatch.delenv(key)
+    config = tmp_path / "benchmark.json"
+    config.write_text(
+        '{"env_file":"base.env","prompt":"ok","repetitions":1,"warmups":0,'
+        '"environments":{"staging":{"env_file":"staging.env"}},'
+        '"models":[{"provider":"openai","model":"gpt-test",'
+        '"api_key_env":"TEST_OVERLAY_KEY"}]}'
+    )
+    return config
+
+
+def test_doctor_with_env_loads_the_overlay_env_file(monkeypatch, tmp_path, capsys):
+    config = _staging_overlay_config(tmp_path, monkeypatch)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["llm-preflight", str(config), "--env", "staging", "--doctor", "--json"],
+    )
+
+    cli.main()
+
+    report = json.loads(capsys.readouterr().out)
+    assert report["environment"]["path"] == str(tmp_path / "staging.env")
+    assert report["checks"][0]["credential_source"] == "env_file"
+    assert os.environ["TEST_OVERLAY_KEY"] == "staging-key"
+    assert "TEST_BASE_ONLY" not in os.environ
+
+
+def test_run_with_env_sends_the_overlay_credentials(monkeypatch, tmp_path):
+    sent = _capture_requests(monkeypatch, tmp_path)
+    config = _staging_overlay_config(tmp_path, monkeypatch)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["llm-preflight", str(config), "--env", "staging", "--no-save"],
+    )
+
+    with contextlib.suppress(SystemExit):
+        cli.main()
+
+    assert {authorization for _url, authorization in sent} == {"Bearer staging-key"}
+    assert "TEST_BASE_ONLY" not in os.environ
 
 
 def test_doctor_reports_an_explicitly_selected_missing_env_file(
@@ -7699,6 +7752,32 @@ def test_replay_loads_no_env_file_from_a_place_only_the_result_names(
     argv = ["--replay", str(result), *mode]
 
     assert _loaded_env_files(monkeypatch, tmp_path, capsys, *argv) == []
+
+
+def test_replay_with_env_loads_the_overlay_file_the_source_config_names(
+    tmp_path, monkeypatch, capsys
+):
+    model = {"provider": "openai", "model": "m"}
+    source = {
+        "prompt": "hi",
+        "models": [model],
+        "env_file": "base.env",
+        "environments": {"staging": {"env_file": "staging.env"}},
+    }
+    source_path = tmp_path / "benchmark.json"
+    source_path.write_text(json.dumps(source))
+    shipped = {**source, "environments": {"staging": {"env_file": "shipped.env"}}}
+    result = _crafted_result(
+        tmp_path,
+        source_config=shipped,
+        models=[model],
+        source_config_path=str(source_path),
+    )
+    argv = ["--replay", str(result), "--env", "staging", "--dry-run"]
+
+    loaded = _loaded_env_files(monkeypatch, tmp_path, capsys, *argv)
+
+    assert loaded == [tmp_path / "staging.env"]
 
 
 @pytest.mark.parametrize("recorded", ["none", "relative", "symlink", "moved"])

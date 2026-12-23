@@ -165,7 +165,9 @@ have their own separate subset described below.
 
 `aliases` maps a name to a model object; use its name in `models`. An
 `environments` item is a shallow overlay—its top-level keys replace the base
-config, including a complete `request` object when supplied.
+config, including a complete `request` object when supplied. The `--env`
+overlay applies before the env file is chosen, so its `env_file` replaces the
+base one; `--env-file` and `--no-env-file` still override both.
 
 See [configuration examples](configuration.md) and the checked-in example JSON
 files for complete runnable examples.

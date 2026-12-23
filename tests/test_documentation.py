@@ -1079,6 +1079,11 @@ def test_changelog_carries_open_known_issues_into_2_32_5():
         assert text in known
     assert "Without `--run` its exit code does not change" in known
     assert "`migrate --run` runs no smoke for these models and exits 1" in known
+    (stale_rows,) = [line for line in known.splitlines() if "2027-01-02" in line]
+    assert stale_rows.startswith(
+        "- Also in 2.27.1 to 2.32.4 (2.27.1 and 2.27.2 have only the two Gemini "
+        "rows, 2.27.3 to 2.27.5 all but the Amazon Bedrock row):"
+    )
 
 
 def test_changelog_names_the_receipts_a_changed_plan_shape_invalidates():

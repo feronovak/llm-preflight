@@ -190,6 +190,21 @@ defect the build introduces still fails its gate.
 
 **Consequence:** Each 2.25.0 change that can change an exit code is marked `Breaking:` in `CHANGELOG.md`.
 
+## 2.32.6 hides unknown model names in a patch version
+
+**Decision:** Release 2.32.6 is a patch version although it removes output: the
+source scan no longer prints a model name the bundled tables do not hold, the
+JSON and MCP `model` field can be `null`, and `unresolved[]` entries have no
+`key`. The maintainer decided on 2026-12-23 to hide unknown names and to keep
+this release.
+
+**Why:** A scanned file can hold a secret at a model key, and no list of key
+names covers every layout. Printing only bundled names closes that.
+
+**Scope:** This entry covers 2.32.6 only.
+
+**Consequence:** The change is marked `Breaking:` in `CHANGELOG.md`.
+
 ## The pypi environment has no required reviewers
 
 **Decision:** The `pypi` GitHub environment has no required reviewers, so no person approves the PyPI job after the tag. The owner's approval to publish is the `v*` tag for a manual release, and turning the repository variable `AUTO_RELEASE` on for an automatic data-only release, where the GitHub App creates the tag. The maintainer decided this on 2026-11-17.

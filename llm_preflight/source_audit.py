@@ -11,7 +11,7 @@ from typing import Any
 
 from . import retirements
 from .git import run_git
-from .model_positions import Position, scan_positions
+from .model_positions import Position, is_bundled_id, scan_positions
 from .pricing import PUBLIC_PRICING
 from .redaction import redact_secrets
 from .retirements import (
@@ -25,7 +25,7 @@ from .retirements import (
 _RETIREMENT_FINDINGS = {"retired", "retiring", "stale", "alias_unmapped"}
 _CONFIDENCE = "limited_static_pricing_and_retirement"
 _NOTES = [
-    "Model IDs are read where code or config names a model: keys with model as a word, Python model arguments, assignments and defaults, and known SDK calls. Elsewhere only known family names are reported. Models built at run time and skipped values are counted, not verified; shell text and JavaScript variables are not followed.",
+    "Model IDs are read where code or config names a model: keys with model as a word, Python model arguments, assignments and defaults, and known SDK calls. Elsewhere only known family names are reported. Models built at run time and skipped values are counted, not verified; shell text and JavaScript variables are not followed. A model is named only when the bundled tables hold it; any other has `model: null`, with its file and line.",
     "Pricing unknown means the bundled static pricing table has no matching entry; it is advisory, not a catalog verdict.",
     "Retirement verdicts come from the bundled snapshot of the official Anthropic, OpenAI and selected Gemini deprecation and model pages, of Meta's Contributor-mode removals and of MiniMax's retired and Mistral's deprecated and retired models, for text-generation models; unknown means no row and is not a verdict. An alias takes a dated row's verdict only for Anthropic and only when every dated row it could mean agrees; any other alias of a dated row is reported as alias_unmapped.",
 ]
@@ -46,30 +46,34 @@ _SKIP_PARTS = {".git", ".venv", "venv", "node_modules", "__pycache__", "results"
 _GIT_REASON_LIMIT = 120
 
 
+_PREFIX_PROVIDERS = {
+    "openai": "openai",
+    "anthropic": "anthropic",
+    "google": "gemini",
+    "xai": "xai",
+    "x-ai": "xai",
+    "deepseek": "deepseek",
+    "qwen": "qwen",
+    "alibaba": "qwen",
+    "typesafe": "typesafe",
+    "z-ai": "zai",
+    "zai": "zai",
+    "moonshot": "moonshot",
+    "minimax": "minimax",
+    "mistral": "mistral",
+    "meta": "meta",
+    "cohere": "cohere",
+}
+# The only text before a bundled ID that is printed with it.
+_ROUTE_WORDS = {"openrouter", "models", *_PREFIX_PROVIDERS}
+
+
 def _provider_for(model: str) -> str | None:
     if model.casefold().startswith("openrouter/"):
         return "openrouter"
     prefix, separator, _ = model.partition("/")
-    explicit = {
-        "openai": "openai",
-        "anthropic": "anthropic",
-        "google": "gemini",
-        "xai": "xai",
-        "x-ai": "xai",
-        "deepseek": "deepseek",
-        "qwen": "qwen",
-        "alibaba": "qwen",
-        "typesafe": "typesafe",
-        "z-ai": "zai",
-        "zai": "zai",
-        "moonshot": "moonshot",
-        "minimax": "minimax",
-        "mistral": "mistral",
-        "meta": "meta",
-        "cohere": "cohere",
-    }
-    if separator and prefix.casefold() in explicit:
-        return explicit[prefix.casefold()]
+    if separator and prefix.casefold() in _PREFIX_PROVIDERS:
+        return _PREFIX_PROVIDERS[prefix.casefold()]
     # Another route (`azure/`, `vertex_ai/`) follows dates of its own.
     if separator and prefix.casefold() != "models":
         return None
@@ -290,17 +294,24 @@ def _reference(position: Position, display_path: str, today: date) -> dict[str, 
     provider = _provider_for(model)
     if provider is None and position.by_position:
         provider = _bundled_provider(model)
-    catalog_model = model.rsplit("/", 1)[-1]
-    key = (provider, catalog_model) if provider else None
-    priced = key in PUBLIC_PRICING if key else False
+    *route, catalog_model = model.split("/")
+    public_route = all(word.casefold() in _ROUTE_WORDS for word in route)
+    looked_up = provider if public_route else None
+    priced = looked_up is not None and (looked_up, catalog_model) in PUBLIC_PRICING
+    verdict = retirement_verdict(looked_up, model, today)
+    # The one place where scanned text can reach a result: only a name the
+    # bundled tables hold passes, so nothing else in a file is ever printed.
+    named = public_route and (
+        priced or verdict["status"] != "unknown" or is_bundled_id(catalog_model)
+    )
     return {
         "path": display_path,
         "line": position.line,
         "provider": provider,
-        "model": model,
+        "model": model if named else None,
         "status": "pricing_known" if priced else "pricing_unknown",
         "confidence": "official_snapshot" if priced else "unknown",
-        "retirement": retirement_verdict(provider, model, today),
+        "retirement": verdict,
     }
 
 
@@ -319,7 +330,6 @@ def _scan_text(
                 {
                     "path": display_path,
                     "line": position.line,
-                    "key": position.key,
                     "kind": position.kind,
                 }
             )

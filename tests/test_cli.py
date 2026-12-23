@@ -4449,21 +4449,20 @@ def test_audit_source_collapses_references_without_a_retirement_finding(
     lines = _audit_text(monkeypatch, capsys, tmp_path)
 
     assert lines[-1] == (
-        "Unknown (no data): 3 references to 2 model IDs, 2 also without a "
-        "bundled price — use --all to list them."
+        "Unknown (no data): 3 references, 3 also without a bundled price "
+        "— use --all to list them."
     )
     assert not [line for line in lines if "gpt-mystery" in line]
 
     lines = _audit_text(monkeypatch, capsys, tmp_path, "--all")
 
-    head = "Unknown (no data): 3 references to 2 model IDs, 2 also without a bundled price:"
+    head = "Unknown (no data): 3 references, 3 also without a bundled price:"
     unknown = lines[lines.index(head) :]
     assert unknown == [
         head,
-        "  gpt-mystery (2 references) — unknown",
+        "  name not shown (3 references)",
         "    app.py:1",
         "    app.py:2",
-        "  gpt-other (1 reference) — unknown",
         "    app.py:3",
     ]
 
@@ -5943,7 +5942,7 @@ def test_audit_source_ci_unknown_ids_exit_line_says_no_snapshot_finding(
     assert code == 0
     assert lines[1] == (
         "Exit 0 (--ci): no referenced model has a retirement finding in the "
-        "snapshot; 1 model ID has no snapshot row and is not verified."
+        "snapshot; 1 reference has no snapshot row and is not verified."
     )
 
 
@@ -5957,7 +5956,7 @@ def test_audit_source_ci_failing_exit_line_still_counts_unknown_ids(
         'a = "claude-opus-4-1-20250805"\nb = "gpt-mystery"\n',
     )
     assert code == 1
-    assert "1 model ID has no snapshot row and is not verified." in lines[1]
+    assert "1 reference has no snapshot row and is not verified." in lines[1]
 
 
 def test_audit_source_ci_unmapped_alias_exits_3(
@@ -8704,21 +8703,21 @@ def test_audit_source_counts_agree_in_summary_footer_coverage_and_exit_line(
     assert "3 model references" in lines[0] and "3 unknown" in lines[0]
     assert lines[1] == (
         "Exit 0 (--ci): no referenced model has a retirement finding in the "
-        "snapshot; 3 model IDs have no snapshot row and are not verified; "
+        "snapshot; 3 references have no snapshot row and are not verified; "
         "1 runtime-built reference is not verified."
     )
     assert lines[3] == (
         "Coverage: 3 model references found, 3 unknown, 1 runtime-built, 1 skipped."
     )
     assert lines[-1] == (
-        "Unknown (no data): 3 references to 3 model IDs, 2 also without a "
-        "bundled price — use --all to list them."
+        "Unknown (no data): 3 references, 2 also without a bundled price "
+        "— use --all to list them."
     )
 
     lines = _audit_text(monkeypatch, capsys, tmp_path, "--all")
 
-    assert lines[lines.index("Runtime-built:") + 1] == "    c.yaml:4 (d_model)"
-    assert lines[lines.index("Skipped:") + 1] == "    c.yaml:5 (e_model)"
+    assert lines[lines.index("Runtime-built:") + 1] == "    c.yaml:4"
+    assert lines[lines.index("Skipped:") + 1] == "    c.yaml:5"
 
 
 def test_audit_source_lists_active_unpriced_ids_on_their_own_line(

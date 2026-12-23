@@ -118,7 +118,8 @@ shows the equivalent JSON exchange.
 `llm-preflight --audit-source PATH --json`, with secret-like strings redacted
 as in every MCP tool result, so a path segment such as `sk-demo` reads
 `[REDACTED]`. The object holds the literal model IDs in the workspace's
-source files with a pricing status and a retirement verdict (capped, see
+source files (`model` is `null` for one the bundled tables do not hold) with a
+pricing status and a retirement verdict (capped, see
 below), plus the
 `decision`, `next_commands`, and how the files were selected. Its optional
 `path` is workspace-relative and defaults to the workspace root; like every
@@ -158,6 +159,9 @@ only literal model IDs; a model chosen at run time needs review and is counted
 in `coverage.runtime_built`. Report `coverage.unknown`, `runtime_built` and
 `skipped` with the decision: those models got no verdict, so a `pass` says
 nothing about them. A Bedrock model ID gets no verdict.
+A model the bundled tables do not hold has `model: null` in `references` and
+`findings`; its `path` and `line` say where it is. See
+[which model names are printed](../guides/retirements.md#which-model-names-are-printed).
 `ok` stays `true` whatever the decision. See
 [source audit JSON](../reference/results.md#source-audit-json) for each field.
 

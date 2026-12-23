@@ -74,6 +74,7 @@ the CLI order), with totals in `counts`; pass `all: true` for every one. It
 covers only literal model IDs; a model chosen at run time needs
 review. Report `coverage.unknown`, `runtime_built` and `skipped` with the
 decision: those models got no verdict, so a `pass` says nothing about them.
+An unknown model has `model: null`: read its `path` at `line` to see it.
 
 Start a preflight with a benchmark config that reflects the application's
 prompt and response contract. The other MCP tools use an existing
@@ -527,7 +528,10 @@ def _tools() -> list[dict[str, Any]]:
             "path": {"type": "string"},
             "line": {"type": "integer", "minimum": 1},
             "provider": {"type": ["string", "null"]},
-            "model": {"type": "string"},
+            "model": {
+                "type": ["string", "null"],
+                "description": "The ID as written when the bundled tables hold it; null otherwise.",
+            },
             "status": {"enum": ["pricing_known", "pricing_unknown"]},
             "confidence": {"enum": ["official_snapshot", "unknown"]},
             "retirement": retirement_schema,
@@ -573,10 +577,9 @@ def _tools() -> list[dict[str, Any]]:
                     "properties": {
                         "path": {"type": "string"},
                         "line": {"type": "integer", "minimum": 1},
-                        "key": {"type": "string"},
                         "kind": {"enum": ["runtime_built", "skipped"]},
                     },
-                    "required": ["path", "line", "key", "kind"],
+                    "required": ["path", "line", "kind"],
                     "additionalProperties": False,
                 },
             },
@@ -1470,6 +1473,8 @@ def _response(message: dict[str, Any], workspace: Path) -> dict[str, Any] | None
                     "It covers only literal model IDs. "
                     "Report `coverage.unknown`, `runtime_built` and `skipped` "
                     "too: those models got no verdict. "
+                    "An unknown model has `model: null`; its `path` and `line` "
+                    "say where it is. "
                     "Use validate_config and dry_run_plan before a live run, and "
                     "report the dry_run_plan `retirements` decision: `fail` for a "
                     "retired model, `inconclusive` for a retiring model or a "

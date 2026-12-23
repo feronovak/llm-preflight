@@ -312,12 +312,14 @@ installed, Git could not list files (with Git's first error line, such as
 `coverage` holds the counts `found` (the length of `references`), `unknown`
 (references with no snapshot row), `runtime_built` and `skipped`;
 `unresolved[]` lists the runtime-built and skipped ones as `path`, `line`,
-`key` and `kind` (`runtime_built` or `skipped`), without their values. Neither
+and `kind` (`runtime_built` or `skipped`), without their keys or values. Neither
 changes `decision`. See
 [what the scan reads](../guides/retirements.md#what-the-scan-reads).
 Each `references[]` entry has `path`, `line`,
 `provider`, `model`, pricing `status` and `confidence`, and a `retirement`
-verdict. `findings` lists the references with unknown pricing or a retired,
+verdict. `model` is `null` when the bundled tables do not hold the name (see
+[which model names are printed](../guides/retirements.md#which-model-names-are-printed)).
+`findings` lists the references with unknown pricing or a retired,
 retiring, stale or `alias_unmapped` verdict (an alias such as `gpt-4o-search-preview` with
 dated snapshot rows but no safe single mapping, with its `alias_candidates`). `decision` (`fail`, `inconclusive`, `pass` or
 `none`) is the worst retirement decision across all references and drives

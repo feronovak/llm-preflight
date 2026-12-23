@@ -184,6 +184,16 @@ def test_stop_hook_does_not_print_a_secret_keyed_value(project):
     assert "Zx9qLw7" not in output
 
 
+def test_stop_hook_places_an_unknown_model_id_without_its_name(project):
+    project.commit()
+    project.write("c.yaml", "model: zzmark-1\n")
+
+    output = project.run()
+
+    assert "an unknown model ID at c.yaml:1" in output["systemMessage"]
+    assert "zzmark" not in json.dumps(output)
+
+
 @pytest.mark.parametrize("field", ["prompt", "json_schema", "tools"])
 def test_stop_hook_warns_when_a_change_touches_a_prompt_schema_or_tool(project, field):
     project.commit()

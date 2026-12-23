@@ -21,6 +21,7 @@ most severe, most severe first (a shorter list keeps the CLI order), with
 totals in `counts`; pass `all: true` for every one. It covers only literal model IDs; a model chosen at run time needs
 review. Report `coverage.unknown`, `runtime_built` and `skipped` with the
 decision: those models got no verdict, so a `pass` says nothing about them.
+An unknown model has `model: null`: read its `path` at `line` to see it.
 `ok` does not reflect it. Then follow the
 [project integration guide](https://github.com/feronovak/llm-preflight/blob/main/docs/getting-started/project-integration.md)
 to create a benchmark; the other MCP tools read an existing config and do not

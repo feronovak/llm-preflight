@@ -55,6 +55,10 @@ An inconclusive result is never a pass and never blocks: the command is not on
 `PATH`, it exits with an error, it takes longer than 25 seconds, its output is
 not a JSON report, or a changed file cannot be read.
 
+The warning names a model only when the bundled tables hold it. For any other
+model ID it says `an unknown model ID at <path>:<line>`. A plugin from before
+2.32.6 with a newer CLI says `model ID None` there; update the plugin.
+
 ## Repeated results
 
 A session hears about one result once. The hook keeps a digest of each reported

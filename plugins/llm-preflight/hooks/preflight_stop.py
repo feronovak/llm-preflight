@@ -175,6 +175,9 @@ def inspect(project: Path, config: str) -> Findings | None:
 
 def _signal(trigger: dict[str, Any]) -> str:
     if trigger.get("kind") == "model_id":
+        if trigger.get("model") is None:
+            place = f"{_clean(trigger.get('path'))}:{_clean(trigger.get('line'))}"
+            return f"an unknown model ID at {place}"
         what = f"model ID {_clean(trigger.get('model'))}"
     else:
         what = _clean(trigger.get("field"))

@@ -1948,7 +1948,12 @@ def test_agent_guidance_asks_for_the_audit_coverage_counts(tmp_path):
 
     for text in (mcp.SAFE_WORKFLOW, skill, instructions, guide):
         flat = " ".join(text.split())
-        for count in ("`coverage.unknown`", "`runtime_built`", "`skipped`"):
+        for count in (
+            "`coverage.unknown`",
+            "`runtime_built`",
+            "`skipped`",
+            "`model: null`",
+        ):
             assert count in flat
 
 

@@ -35,7 +35,7 @@ Retiring or stale:
     app/chat.py:21
     tests/test_chat.py:9
     Next: llm-preflight --quick "<your prompt>" --models openai:gpt-4o,openai:gpt-6-luna --dry-run
-Unknown (no data): 31 references to 12 model IDs, 5 also without a bundled price — use --all to list them.
+Unknown (no data): 31 references, 5 also without a bundled price — use --all to list them.
 ```
 
 The first line is the decision and the second the exit code it produces.
@@ -77,43 +77,16 @@ word that marks a secret (`password`, `passwd`, `pw`, `pwd`, `psw`, `pin`,
 `secret`, `token`, `key`, `cookie`, `auth`, `access`, `sas`, `signature`,
 `credential`, `jwt`, `bearer`, any word ending in `pass` and the like) does not
 name a model, whatever else it says: `MODEL_DB_PASSWORD` and `DBPASS_MODEL` do
-not, and neither does `bypass_model`. The same holds for every key in a block,
-table, object or list under such a key or variable, such as `model` below
-`secrets:`.
-
-YAML, JSON and TOML are read by pattern, not by a parser, so unusual layouts
-can still print: for example, inside a YAML `{...}` collection, a value after an
-unquoted word with an apostrophe (such as `it's`), after a tag or anchor in front
-of a quoted bracket, or in an object that starts on the line after its key; and a
-value after a quoted string that holds a form feed or a U+2028 line separator,
-or that goes on with less indentation than its key.
-In JavaScript and TypeScript, a regular expression that holds a bracket can
-also end a block too early.
-
-In source code this covers only two shapes: an object or list (also
-Python's `dict()`) written directly as the value of a variable, key or Python
-keyword argument of that name, and an assignment to an attribute of such a
-variable (`secrets.prod = …`), in Python also to an item of it
-(`secrets["prod"] = …`). Other shapes can still print, for example:
-
-- in JavaScript and TypeScript, bracket notation (`secrets["prod"] = …`,
-  `config["secrets"] = …`, `{ ["secrets"]: … }`) and a target after brackets or
-  a call (`all["a"].secrets = …`);
-- an operator assignment such as `|=` or `??=`;
-- an object inside another expression: after `or` or `||`, in a condition, as a
-  Python parameter default or a positional call argument;
-- after a TypeScript cast or a type annotation that contains braces;
-- the body of a class with such a name.
-
-By position, only an ID that has a bundled price or retirement row is read
-under such a key; any other value is neither reported nor counted. The word list
-cannot name every secret.
+not, and neither does `bypass_model`. By position, only an ID that has a
+bundled price or retirement row is read under such a key. This keeps
+credentials out of the counts; it does not decide which names are printed.
 A reference with no snapshot row is `unknown (no data)`: it is counted, never
 dropped. An ID that is exactly one bundled row's ID takes that row's
 provider, except Bedrock and Foundry IDs, which stay `unknown`. An ID found
 only by its position with a route prefix such as `azure/` or `vertex_ai/` gets
 no provider and no verdict, and `retirement-pr` leaves it alone: another route
-follows dates of its own. `models/` is not such a prefix.
+follows dates of its own. `models/` is not such a prefix. An ID behind a prefix
+that is not a known provider word is not named.
 
 The `Coverage:` line counts the rest. A model is runtime-built when it is a
 `${...}` or `{{...}}` template, a YAML alias, `process.env.X` without a
@@ -122,12 +95,7 @@ default, a Python f-string at a model key, or a `model`, `model_id` or
 an ID, such as `local`, is skipped. Neither changes the decision or the exit
 code. A known family ID quoted inside a runtime-built value, such as
 `${{ inputs.model || 'gpt-4o' }}`, is still a reference with its verdict. A
-value that the redaction rules recognize as a secret is not reported. Another
-secret can be, in `--audit-source`, `--change-plan --json`, the MCP
-`audit_source` result and the Claude Code plugin's Stop message: one that starts
-like a known model family, as a quoted string under any key or as an unquoted
-YAML value after `model:` or `model_id:`, and an ID-shaped one at a model key
-when neither its name nor a key above it has a listed secret word. Review the output before sharing it.
+value that the redaction rules recognize as a secret is not reported.
 
 Inside a Git work tree the scan reads the files Git considers part of the
 project: tracked files, including those of initialized submodules, plus
@@ -163,6 +131,24 @@ The replacements `claude-opus-5-6` and `claude-sonnet-5-6` refuse some request
 settings the older models took, so `retirement-pr` and `migrate --output` can
 exit `2` and write nothing: see
 [when the replacement refuses a setting](retirement-fix-pr.md#when-the-replacement-refuses-a-setting).
+
+## Which model names are printed
+
+The scan prints a model name only if it is in the bundled price or retirement
+tables, or is an alias of a row there. Any other model is shown by file and
+line and counted. Nothing else from inside a scanned file is printed, except
+the matched field word in a change plan.
+
+A name is printed when the last part of the ID, in any letter case, has a
+bundled price or retirement row, or is an alias the retirement table resolves
+(such as `claude-sonnet-4-latest`), and any text before it is only known
+provider words, `openrouter` or `models`. So `openrouter/openai/gpt-4o` is
+named, and `openai/<other text>/gpt-4o` gets no name and no verdict. A model
+without a name is listed as `path:line`, under `name not shown` with `--all`,
+and has `model: null` in JSON: open the file at that line to read it. This
+covers `--audit-source`, `--change-plan`, the MCP `audit_source` result,
+`retirement-pr` and the Claude Code plugin's Stop message. File paths are
+printed as they are.
 
 ## What the scan does not see
 

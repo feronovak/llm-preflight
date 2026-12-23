@@ -148,6 +148,9 @@ For benchmark runs, read the decision before acting:
   what was found and skipped; agents are told to report those counts. Breaking: retired and retiring IDs that were
   missed before are now found, so `--audit-source --ci` can exit 1 or 3 where
   it exited 0, and `--change-plan` and `retirement-pr` read IDs the same way.
+  Breaking: only a model in the bundled price or retirement tables is named.
+  Any other is shown by file and line, and JSON and MCP give `model: null`,
+  also for names that 2.32.5 printed.
   See [what the scan reads](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/retirements.md#what-the-scan-reads).
 - `retirement-pr` no longer edits over uncommitted work. Breaking: when it
   finds some, it exits 2 and writes nothing where it edited and exited 0.

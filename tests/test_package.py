@@ -195,7 +195,20 @@ def test_package_declares_the_pep_561_type_marker():
     assert Path("llm_preflight/py.typed").is_file()
     assert Path("llm_preflight/py.typed").read_bytes() == b""
     assert "[tool.setuptools.package-data]" in pyproject
-    assert 'llm_preflight = ["py.typed"]' in pyproject
+    assert 'llm_preflight = ["py.typed", "data/models.json"]' in pyproject
+
+
+def test_package_data_declared_in_pyproject_setup_and_manifest():
+    declared = '"llm_preflight": ["py.typed", "data/models.json"]'
+
+    assert Path("llm_preflight/data/models.json").is_file()
+    assert (
+        'llm_preflight = ["py.typed", "data/models.json"]'
+        in Path("pyproject.toml").read_text()
+    )
+    assert f"package_data={{{declared}}}" in Path("setup.py").read_text()
+    manifest = Path("MANIFEST.in").read_text().splitlines()
+    assert "include llm_preflight/data/models.json" in manifest
 
 
 def test_example_does_not_present_unknown_model_pricing_as_free():

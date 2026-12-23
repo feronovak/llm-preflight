@@ -7,8 +7,8 @@ Prints one JSON object ``{qualifies, base, head, version, reasons}`` and exits
 not, 2 on an error (unreadable range, unparsable source, bad arguments).
 
 The check is mechanical and conservative: every changed path must fall into a
-known class, and Python data files must be identical to the base once their
-data tables are blanked. A wrong "no" costs one manual tag; a wrong "yes" would
+known class, and the model data file must be strict JSON that holds only known
+row keys and types. A wrong "no" costs one manual tag; a wrong "yes" would
 publish unreviewed logic. Run this script from the base tag, never from the
 head, so a range cannot approve itself.
 """
@@ -26,42 +26,7 @@ import tokenize
 from datetime import date
 from typing import Any
 
-# Python files whose module-level data tables may change, and only those.
-DATA_TABLES: dict[str, tuple[str, ...]] = {
-    "llm_preflight/pricing.py": (
-        "PUBLIC_PRICING",
-        "_PROVIDER_PRICING_PAGES",
-        "_MODEL_PRICING_PAGES",
-        "PUBLIC_PRICING_CHANGES",
-        "PUBLIC_PRICING_DETAILS",
-        "FOUNDRY_PRICED_DEPLOYMENT_TYPES",
-    ),
-    "llm_preflight/retirements.py": (
-        "_ANTHROPIC",
-        "_OPENAI",
-        "_GEMINI",
-        "_FOUNDRY",
-        "_BEDROCK",
-        "_REVIEWED",
-        "ANTHROPIC_DEPRECATIONS_URL",
-        "OPENAI_DEPRECATIONS_URL",
-        "GEMINI_DEPRECATIONS_URL",
-        "FOUNDRY_RETIREMENTS_URL",
-        "BEDROCK_LIFECYCLE_URL",
-        "BEDROCK_ERGO_URL",
-    ),
-}
-# Functions a table value may call. Their definitions stay in the skeleton.
-BUILDERS: dict[str, tuple[str, ...]] = {
-    "llm_preflight/pricing.py": ("date",),
-    "llm_preflight/retirements.py": (
-        "_row",
-        "_anthropic",
-        "_openai",
-        "_foundry",
-        "_bedrock",
-    ),
-}
+DATA_FILE = "llm_preflight/data/models.json"
 
 PYPROJECT = "pyproject.toml"
 INIT = "llm_preflight/__init__.py"
@@ -103,8 +68,39 @@ _ACTION = "feronovak/llm-preflight@"
 _ACTION_PIN = re.compile(rf"{re.escape(_ACTION)}[0-9a-f]{{40}}\b")
 _TAG = re.compile(r"v(\d+)\.(\d+)\.(\d+)")
 _PYPROJECT_VERSION = re.compile(r'^version = "(\d+\.\d+\.\d+)"$', re.MULTILINE)
-_PLAIN_CONSTANTS = (str, int, float, bool, type(None))
-_COMPREHENSIONS = (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
+
+# The shape of the data file: a dict names its known keys, a list holds its item
+# shape, a tuple the allowed value types, and ``{"*": shape}`` any key.
+_TEXT = (str,)
+_NUMBER = (int, float)
+_OPTIONAL_NUMBER = (int, float, type(None))
+_RATES: dict[str, Any] = {
+    "input_cost_per_million": _NUMBER,
+    "output_cost_per_million": _NUMBER,
+    "cached_input_cost_per_million": _OPTIONAL_NUMBER,
+    "cache_write_input_cost_per_million": _OPTIONAL_NUMBER,
+}
+_PROVENANCE = {"as_of": _TEXT, "source_url": _TEXT, "note": _TEXT}
+_RETIREMENT_ROW: dict[str, Any] = {
+    **_PROVENANCE,
+    "status": _TEXT,
+    "retirement_date": _TEXT,
+    "replacement": _TEXT,
+    "redirected": (bool,),
+    "routes_to": _TEXT,
+    "regions": [{"regions": [_TEXT], "status": _TEXT, "retirement_date": _TEXT}],
+}
+_PRICE_ROW: dict[str, Any] = {
+    **_PROVENANCE,
+    **_RATES,
+    "pricing_tiers": [{**_RATES, "up_to_input_tokens": (int,)}],
+    "change": {**_RATES, "from": _TEXT},
+}
+_DOCUMENT: dict[str, Any] = {
+    "schema_version": (int,),
+    "retirements": {"*": {"*": _RETIREMENT_ROW}},
+    "prices": {"*": {"*": _PRICE_ROW}},
+}
 
 
 class ClassifierError(Exception):
@@ -165,147 +161,56 @@ def _changes(base: str, head: str) -> list[tuple[str, list[str]]]:
     return changes
 
 
-# --- Python data files ---------------------------------------------------------
+# --- Model data file -----------------------------------------------------------
 
 
-def _table_name(stmt: ast.stmt, tables: tuple[str, ...]) -> str | None:
-    if isinstance(stmt, ast.Assign) and len(stmt.targets) == 1:
-        target = stmt.targets[0]
-    elif isinstance(stmt, ast.AnnAssign):
-        target = stmt.target
-    else:
-        return None
-    if isinstance(target, ast.Name) and target.id in tables:
-        return target.id
-    return None
+def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise ValueError("duplicate key")
+    return result
 
 
-def _table_statements(
-    tree: ast.Module, tables: tuple[str, ...]
-) -> dict[str, list[ast.stmt]]:
-    found: dict[str, list[ast.stmt]] = {name: [] for name in tables}
-    for stmt in tree.body:
-        name = _table_name(stmt, tables)
-        if name:
-            found[name].append(stmt)
-    return found
+def _reject_constant(value: str) -> None:
+    raise ValueError(f"{value} is not JSON")
 
 
-def _skeleton(tree: ast.Module, tables: tuple[str, ...]) -> str:
-    body: list[ast.stmt] = []
-    for stmt in tree.body:
-        if _table_name(stmt, tables) is None:
-            body.append(stmt)
-        elif isinstance(stmt, ast.AnnAssign):
-            body.append(ast.AnnAssign(stmt.target, stmt.annotation, None, stmt.simple))
-        else:
-            assert isinstance(stmt, ast.Assign)
-            body.append(ast.Assign(stmt.targets, ast.Constant(None)))
-    return ast.dump(ast.Module(body, []))
-
-
-def _blank_iters(node: ast.AST) -> str:
-    clone = ast.parse(ast.unparse(node), mode="eval").body
-    for sub in ast.walk(clone):
-        if isinstance(sub, _COMPREHENSIONS):
-            for generator in sub.generators:
-                generator.iter = ast.Constant(None)
-    return ast.dump(clone)
-
-
-def _is_literal_sequence(node: ast.expr) -> bool:
-    return isinstance(node, (ast.Tuple, ast.List)) and all(
-        isinstance(item, ast.Constant) and isinstance(item.value, _PLAIN_CONSTANTS)
-        for item in node.elts
-    )
-
-
-class _ValueChecker:
-    """Allow only literal data in a table value (see module docstring)."""
-
-    def __init__(
-        self, tables: tuple[str, ...], builders: tuple[str, ...], base: ast.AST | None
-    ):
-        self.tables = tables
-        self.builders = builders
-        self.shapes: set[str] = set()
-        self.iters: set[str] = set()
-        for node in ast.walk(base) if base else ():
-            if isinstance(node, _COMPREHENSIONS):
-                self.shapes.add(_blank_iters(node))
-                self.iters.update(ast.dump(g.iter) for g in node.generators)
-
-    def problems(self, node: ast.AST | None) -> list[str]:
-        if node is None:  # the key of a "**" unpacking
-            return []
-        if isinstance(node, ast.Constant):
-            ok = isinstance(node.value, _PLAIN_CONSTANTS)
-            return [] if ok else [f"constant {node.value!r}"]
-        if isinstance(node, (ast.Tuple, ast.List, ast.Set)):
-            return self._all(node.elts)
-        if isinstance(node, ast.Dict):
-            return self._all([*node.keys, *node.values])
-        if isinstance(node, ast.UnaryOp):
-            numeric = isinstance(node.operand, ast.Constant) and isinstance(
-                node.operand.value, (int, float)
-            )
-            return [] if isinstance(node.op, ast.USub) and numeric else ["unary op"]
-        if isinstance(node, ast.Name):
-            return [] if node.id in self.tables else [f"name {node.id}"]
-        if isinstance(node, ast.Call):
-            return self._call(node)
-        if isinstance(node, _COMPREHENSIONS):
-            return self._comprehension(node)
-        return [type(node).__name__]
-
-    def _all(self, nodes: list[Any]) -> list[str]:
-        return [reason for node in nodes for reason in self.problems(node)]
-
-    def _call(self, node: ast.Call) -> list[str]:
-        if not (isinstance(node.func, ast.Name) and node.func.id in self.builders):
-            return ["call of a non-builder"]
-        keywords = [keyword.value for keyword in node.keywords]
-        if any(keyword.arg is None for keyword in node.keywords):
-            return ["** argument"]
-        return self._all([*node.args, *keywords])
-
-    def _comprehension(self, node: ast.AST) -> list[str]:
-        if _blank_iters(node) not in self.shapes:
-            return ["comprehension differs from the base"]
-        for sub in ast.walk(node):
-            if not isinstance(sub, _COMPREHENSIONS):
-                continue
-            for generator in sub.generators:
-                unchanged = ast.dump(generator.iter) in self.iters
-                if not (unchanged or _is_literal_sequence(generator.iter)):
-                    return ["comprehension source is not a literal"]
-        return []
-
-
-def _data_file_reasons(path: str, base: str, head: str) -> list[str]:
-    tables = DATA_TABLES[path]
-    base_tree = _parse(base, path)
-    head_tree = _parse(head, path)
-    reasons = [
-        f"{path}: {name} is assigned {len(stmts)} times, not once"
-        for name, stmts in _table_statements(head_tree, tables).items()
-        if len(stmts) != 1
-    ]
-    if reasons:
-        return reasons
-    if _skeleton(base_tree, tables) != _skeleton(head_tree, tables):
-        return [f"{path}: code outside the data tables changed"]
-    base_statements = _table_statements(base_tree, tables)
-    for name, (stmt,) in _table_statements(head_tree, tables).items():
-        assert isinstance(stmt, (ast.Assign, ast.AnnAssign))
-        # Shapes come from this table's own base value, not the whole module.
-        checker = _ValueChecker(
-            tables, BUILDERS[path], getattr(base_statements[name][0], "value", None)
+def _strict_json(rev: str, path: str) -> Any:
+    try:
+        return json.loads(
+            _show(rev, path),
+            object_pairs_hook=_unique_object,
+            parse_constant=_reject_constant,
         )
-        reasons += [
-            f"{path}: {name} contains {problem}"
-            for problem in checker.problems(stmt.value)
-        ]
+    except (ValueError, RecursionError) as error:
+        raise ClassifierError(f"{path} at {rev} is not strict JSON: {error}") from error
+
+
+def _shape_reasons(value: Any, shape: Any, where: str) -> list[str]:
+    if isinstance(shape, tuple):
+        return [] if type(value) in shape else [f"{where} has an unexpected type"]
+    if isinstance(shape, list):
+        if not isinstance(value, list):
+            return [f"{where} is not a list"]
+        return [r for item in value for r in _shape_reasons(item, shape[0], where)]
+    if not isinstance(value, dict):
+        return [f"{where} is not an object"]
+    reasons: list[str] = []
+    for key, item in value.items():
+        inner = shape.get(key, shape.get("*"))
+        if inner is None:
+            reasons.append(f"{where} has an unknown key {key!r}")
+        else:
+            reasons += _shape_reasons(item, inner, f"{where}.{key}")
+    return reasons
+
+
+def _data_file_reasons(base: str, head: str) -> list[str]:
+    before = _strict_json(base, DATA_FILE)
+    after = _strict_json(head, DATA_FILE)
+    reasons = _shape_reasons(after, _DOCUMENT, DATA_FILE)
+    if not reasons and before.get("schema_version") != after.get("schema_version"):
+        reasons = [f"{DATA_FILE}: schema_version changed"]
     return reasons
 
 
@@ -475,11 +380,11 @@ def _path_reasons(
 ) -> list[str]:
     reasons: list[str] = []
     for path in paths:
-        guarded = path in DATA_TABLES or path in VERSION_FILES or _is_pin(path)
+        guarded = path == DATA_FILE or path in VERSION_FILES or _is_pin(path)
         if guarded and status != "M":
             reasons.append(f"{path}: status {status[0]} is not a modification")
-        elif path in DATA_TABLES:
-            reasons += _data_file_reasons(path, base, head)
+        elif path == DATA_FILE:
+            reasons += _data_file_reasons(base, head)
         elif path in VERSION_FILES or path == CHANGELOG:
             continue  # checked once, together, in classify()
         elif _matches(path, DATA_DOC_PATTERNS):

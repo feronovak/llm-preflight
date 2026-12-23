@@ -5,6 +5,7 @@ include README.md
 include SECURITY.md
 include benchmark.auto.example.json
 include benchmark.example.json
+include llm_preflight/data/models.json
 recursive-include examples *.json
 recursive-include examples/vision *.png
 recursive-include examples *.yml

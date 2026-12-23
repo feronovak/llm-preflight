@@ -107,6 +107,8 @@ next-steps: local     # internal prioritisation; not published
 release-flow: local   # release runbook; not published
 prds: local           # PRD-*.md, gitignored
 critical-paths:       # a wrong verdict here ships a cost or trust figure users act on
+  - llm_preflight/data/models.json # every bundled price and retirement row
+  - llm_preflight/model_data.py # it validates and picks the rows a verdict or cost reads
   - llm_preflight/pricing.py
   - llm_preflight/features.py
   - llm_preflight/decision.py # a wrong pass/inconclusive verdict ships a trust or cost decision users act on

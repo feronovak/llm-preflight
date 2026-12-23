@@ -511,13 +511,14 @@ def test_readme_leads_with_a_safe_first_run_and_workflow_choices():
     assert "Version 2." not in readme
 
 
-def test_readme_provider_starter_has_runnable_local_contract_fixtures(tmp_path):
+def test_readme_commands_need_no_source_checkout():
     readme = (ROOT / "README.md").read_text()
-    section = readme.split("## First live run", 1)[1].split("\n## ", 1)[0]
-    fixture_block = re.search(r"```json\n(.*?)\n```", section, re.DOTALL)
-    assert fixture_block is not None, (
-        "Starter contract-check needs explicit local fixtures"
-    )
+    commands = "\n".join(re.findall(r"```bash\n(.*?)\n```", readme, re.DOTALL))
+    assert "python3 -m llm_preflight" not in commands
+    assert "examples/" not in commands
+
+
+def test_readme_provider_starter_has_runnable_local_contract_fixtures(tmp_path):
     config = tmp_path / "live.json"
     result = subprocess.run(
         [
@@ -542,8 +543,6 @@ def test_readme_provider_starter_has_runnable_local_contract_fixtures(tmp_path):
     )
     assert result.returncode == 0, result.stderr + result.stdout
     data = json.loads(config.read_text())
-    data.update(json.loads(fixture_block.group(1)))
-    config.write_text(json.dumps(data))
     result = subprocess.run(
         [
             sys.executable,

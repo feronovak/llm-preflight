@@ -76,6 +76,9 @@ llm-preflight catalog refresh benchmarks/watch.json
 include only the providers you have keys for
 (`llm-preflight catalog init --providers openai,anthropic`).
 
+In a script or CI, always pass `--providers` to `catalog init`: with no terminal
+and no piped answer it exits 2.
+
 This makes metadata requests only. It tells you what changed since the last
 refresh; `Added: 0` simply means the provider IDs did not change. It does not
 mean there are no models, and it never sends your benchmark prompt.

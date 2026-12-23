@@ -15,6 +15,7 @@ import warnings
 from bisect import bisect_right
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
+from functools import lru_cache
 from typing import Any
 
 from .redaction import redact_secrets
@@ -46,6 +47,13 @@ SDK_SHAPES: tuple[dict[str, Any], ...] = (
     {"module": "langchain.chat_models", "callable": "init_chat_model", "model_arg": 0},
 )
 
+# A file holding none of these words has no model position, so it is not parsed.
+_CLUES = {"model"} | {
+    str(
+        shape["model_arg"] if isinstance(shape["model_arg"], str) else shape["callable"]
+    ).casefold()
+    for shape in SDK_SHAPES
+}
 _JS_SUFFIXES = {".js", ".mjs", ".cjs", ".ts", ".tsx"}
 _YAML_SUFFIXES = {".yaml", ".yml"}
 _QUOTED = re.compile(
@@ -119,9 +127,10 @@ class _Hit:
     runtime: bool = False
 
 
-def _words(key: str) -> list[str]:
+@lru_cache(maxsize=4096)  # a file repeats the same few keys
+def _words(key: str) -> tuple[str, ...]:
     spaced = re.sub(r"([a-z0-9])([A-Z])|([A-Z])(?=[A-Z][a-z])", r"\1\3 \2", key)
-    return [word for word in re.split(r"[_\-.\s]+", spaced.casefold()) if word]
+    return tuple(word for word in re.split(r"[_\-.\s]+", spaced.casefold()) if word)
 
 
 def _is_model_key(key: str) -> bool:
@@ -212,6 +221,9 @@ def _family_strings(text: str, suffix: str) -> Iterator[tuple[int, int, str]]:
 
 
 def _position_hits(text: str, suffix: str) -> Iterable[_Hit]:
+    folded = text.casefold()
+    if not any(clue in folded for clue in _CLUES):
+        return []
     if suffix == ".py":
         hits = _python_hits(text)
         return _script_hits(text) if hits is None else hits
@@ -442,7 +454,7 @@ def _python_hits(text: str) -> list[_Hit] | None:
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
             tree = ast.parse(text[skip:])
-        nodes = list(ast.walk(tree))
+        nodes = _relevant_nodes(tree)
     except (SyntaxError, ValueError, RecursionError, MemoryError):
         return None
     source = _PythonSource(text, skip)
@@ -455,20 +467,47 @@ def _python_hits(text: str) -> list[_Hit] | None:
     return hits
 
 
+_SLOT_NODES = (ast.Assign, ast.AnnAssign, ast.arguments, ast.Dict, ast.Call)
+_IMPORT_NODES = (ast.Import, ast.ImportFrom)
+_LEAF_NODES = (ast.Constant, ast.Name, ast.expr_context)
+
+
+def _relevant_nodes(tree: ast.AST) -> list[ast.AST]:
+    """The imports and the nodes with a model slot, without recursion."""
+    found: list[ast.AST] = []
+    stack = [tree]
+    while stack:
+        node = stack.pop()
+        if isinstance(node, _SLOT_NODES + _IMPORT_NODES):
+            found.append(node)
+        for field in node._fields:
+            child = getattr(node, field, None)
+            for item in child if isinstance(child, list) else (child,):
+                if isinstance(item, ast.AST) and not isinstance(item, _LEAF_NODES):
+                    stack.append(item)
+    found.reverse()
+    return found
+
+
 class _PythonSource:
     """Maps `ast` positions (UTF-8 columns, `\\n`-style lines) to text offsets."""
 
     def __init__(self, text: str, skip: int) -> None:
         self.text = text
         self.starts = [skip, *(m.end() for m in re.finditer(r"\r\n|\r|\n", text))]
-        self.encoded: dict[int, bytes] = {}
+        self.encoded: dict[int, bytes | None] = {}
 
     def offset(self, line: int, column: int) -> int:
         start = self.starts[line - 1]
         if line not in self.encoded:
             end = self.starts[line] if line < len(self.starts) else len(self.text)
-            self.encoded[line] = self.text[start:end].encode("utf-8")
-        return start + len(self.encoded[line][:column].decode("utf-8", "ignore"))
+            code = self.text[start:end]
+            # In an ASCII line a byte column already is a character column.
+            self.encoded[line] = None if code.isascii() else code.encode("utf-8")
+        encoded = self.encoded[line]
+        if encoded is None:
+            return start + column
+        return start + len(encoded[:column].decode("utf-8", "ignore"))
 
     def span(self, node: ast.expr) -> tuple[int, int]:
         return (
@@ -567,17 +606,18 @@ def _assignments(node: ast.AST) -> Iterator[tuple[str, ast.expr]]:
 
 def _bound_names(nodes: list[ast.AST]) -> set[str]:
     """Names bound to a literal the scan reports: passing one on adds nothing."""
-    return {
-        name
-        for node in nodes
-        for name, value in _assignments(node)
-        if any(
-            isinstance(part, ast.Constant)
-            and isinstance(part.value, str)
-            and (_is_model_key(name) or MODEL_PREFIX.match(part.value))
-            for part in ast.walk(value)
-        )
-    }
+    bound = set()
+    for node in nodes:
+        for name, value in _assignments(node):
+            parts = (value,) if isinstance(value, ast.Constant) else ast.walk(value)
+            if any(
+                isinstance(part, ast.Constant)
+                and isinstance(part.value, str)
+                and (_is_model_key(name) or MODEL_PREFIX.match(part.value))
+                for part in parts
+            ):
+                bound.add(name)
+    return bound
 
 
 def _imported_names(nodes: list[ast.AST]) -> set[str]:

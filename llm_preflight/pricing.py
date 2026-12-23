@@ -356,12 +356,15 @@ def apply_public_pricing(model: dict[str, Any]) -> dict[str, Any]:
         input_price = changed.pop("input_cost_per_million", input_price)
         output_price = changed.pop("output_cost_per_million", output_price)
         details = {**details, **changed}
-    # An overlay row replaces the whole bundled row, so no rate persisted from
-    # an earlier snapshot may fill a gap in it.
-    persisted = (model.get("pricing_metadata") or {}).get("source") in _SNAPSHOT_SOURCES
+    # An overlay row and a bundled row replace each other whole, so no rate
+    # persisted from one may fill a gap in the other.
+    persisted = (model.get("pricing_metadata") or {}).get("source")
+    crosses_layers = persisted == OVERLAY_SOURCE or (
+        persisted in _SNAPSHOT_SOURCES and public.source == OVERLAY_SOURCE
+    )
     base = (
         _without_prices(model)
-        if public.source == OVERLAY_SOURCE and persisted
+        if crosses_layers
         else {key: value for key, value in model.items() if key != "pricing_tiers"}
     )
     return {

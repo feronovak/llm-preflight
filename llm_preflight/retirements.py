@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 from collections.abc import Iterable
 from datetime import date, datetime, timedelta, timezone
-from typing import Any
+from typing import Any, NamedTuple
 
 from .model_data import BUNDLED_RETIREMENTS, active, lookup_id
 from .providers import bedrock_region
@@ -154,10 +154,12 @@ def today_utc() -> date:
     return datetime.now(timezone.utc).date()
 
 
-_DATED_INDEX: tuple[Any, dict[tuple[str, str], list[str]]] | None = None
+_Table = dict[tuple[str, str], dict[str, Any]]
+# The two most recent tables: the bundle and the rows under an overlay.
+_DATED_INDEXES: list[tuple[_Table, dict[tuple[str, str], list[str]]]] = []
 
 
-def _rows() -> dict[tuple[str, str], dict[str, Any]]:
+def _rows() -> _Table:
     """The rows a verdict reads: the bundle, under the overlay when one applies."""
     overlay = active()
     if overlay is None or not overlay.retirements:
@@ -173,31 +175,55 @@ def overlay_answers(provider: str, row_ids: Iterable[str]) -> str | None:
     return None
 
 
-def _dated_index() -> dict[tuple[str, str], list[str]]:
-    """Dated rows by (provider, stem), built once per snapshot table."""
-    global _DATED_INDEX
-    table = _rows()
-    if _DATED_INDEX is None or _DATED_INDEX[0] is not table:
-        index: dict[tuple[str, str], list[str]] = {}
-        for provider, row_id in table:
-            suffix = _DATED_SUFFIX.get(provider)
-            match = suffix and suffix.search(row_id)
-            if match:
-                stem = row_id[: match.start()]
-                index.setdefault((provider, stem), []).append(row_id)
-        _DATED_INDEX = (table, index)
-    return _DATED_INDEX[1]
+def _dated_index(table: _Table) -> dict[tuple[str, str], list[str]]:
+    """Dated rows by (provider, stem), built once per table."""
+    for indexed, index in _DATED_INDEXES:
+        if indexed is table:
+            return index
+    index = {}
+    for provider, row_id in table:
+        suffix = _DATED_SUFFIX.get(provider)
+        match = suffix and suffix.search(row_id)
+        if match:
+            stem = row_id[: match.start()]
+            index.setdefault((provider, stem), []).append(row_id)
+    _DATED_INDEXES[:] = [(table, index), *_DATED_INDEXES[:1]]
+    return index
 
 
-def _alias_candidates(provider: str, model_id: str) -> list[str]:
-    """Dated snapshot rows that an alias without a row of its own may stand for."""
+def _alias_candidates(table: _Table, provider: str, model_id: str) -> list[str]:
+    """Dated rows that an alias without a row of its own may stand for."""
     if provider not in _DATED_SUFFIX:
         return []
     stems = {model_id}
     if provider == "anthropic":
         stems.add(_ANTHROPIC_ALIAS_TAIL.sub("", model_id))
-    index = _dated_index()
+    index = _dated_index(table)
     return sorted({row for stem in stems for row in index.get((provider, stem), [])})
+
+
+class _Match(NamedTuple):
+    """The row a model ID resolves to, and the rows that decided it."""
+
+    row: dict[str, Any] | None
+    matched_id: str | None
+    row_ids: list[str]
+
+
+def _match_row(table: _Table, provider: str, model_id: str) -> _Match:
+    """The model's own row, else the one its dated rows agree on (Anthropic).
+
+    No row and some `row_ids` means an alias without a safe mapping.
+    """
+    row = table.get((provider, model_id))
+    if row is not None:
+        return _Match(row, None, [model_id])
+    candidates = _alias_candidates(table, provider, model_id)
+    rows = [table[(provider, c)] for c in candidates]
+    if rows and provider == "anthropic" and _same_finding(rows):
+        matched = min(candidates, key=lambda c: table[(provider, c)]["as_of"])
+        return _Match(table[(provider, matched)], matched, candidates)
+    return _Match(None, None, candidates)
 
 
 def _same_finding(rows: list[dict[str, Any]]) -> bool:
@@ -266,20 +292,16 @@ def retirement_verdict(
     """
     catalog_model = lookup_id(provider or "", model)
     table = _rows()
-    row = table.get((provider, catalog_model)) if provider else None
-    matched_id = None
-    answering = [catalog_model]
-    if provider and row is None:
-        candidates = _alias_candidates(provider, catalog_model)
-        answering = candidates
-        rows = [table[(provider, c)] for c in candidates]
-        if rows and provider == "anthropic" and _same_finding(rows):
-            matched_id = min(candidates, key=lambda c: table[(provider, c)]["as_of"])
-            row = table[(provider, matched_id)]
-        elif candidates:
-            return _from_layer(
-                _unmapped_verdict(candidates), overlay_answers(provider, answering)
-            )
+    match = (
+        _match_row(table, provider, catalog_model)
+        if provider
+        else _Match(None, None, [])
+    )
+    row, matched_id, answering = match
+    if provider and row is None and answering:
+        return _from_layer(
+            _unmapped_verdict(answering), overlay_answers(provider, answering)
+        )
     if provider is None or row is None:
         covered = ", ".join(RETIREMENT_PROVIDERS)
         return {
@@ -316,7 +338,7 @@ def retirement_verdict(
     replacement = row.get("replacement")
     if replacement:
         verdict["replacement_status"] = _row_status(
-            table.get((provider, replacement)), today
+            table.get((provider, lookup_id(provider, replacement))), today
         )
         verdict["next_command"] = next_command(provider, catalog_model, replacement)
     base_status = _row_status(row, today)
@@ -409,8 +431,8 @@ def chain_text(chain: list[dict[str, str]] | None) -> str | None:
 def _bundled_status(
     provider: str, model: str, today: date, region: str | None
 ) -> str | None:
-    """What the bundled row says, for a verdict an overlay row answered."""
-    row = PUBLIC_RETIREMENTS.get((provider, lookup_id(provider, model)))
+    """What the bundle alone says, for a verdict an overlay row answered."""
+    row = _match_row(PUBLIC_RETIREMENTS, provider, lookup_id(provider, model)).row
     if row is not None and "regions" in row:
         row = _region_row(row, region)
     return None if row is None else _row_status(row, today)

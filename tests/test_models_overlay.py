@@ -5,7 +5,7 @@ from datetime import date, datetime, timedelta
 
 import pytest
 
-from llm_preflight import cli, mcp, model_data, pricing, retirements
+from llm_preflight import cli, features, mcp, model_data, pricing, retirements
 from llm_preflight.approval import create_approval_receipt
 
 TODAY = date(2026, 12, 23)
@@ -622,3 +622,73 @@ def test_replacement_cycle_stops(project):
         chain = retirements.replacement_chain("openai", "gpt-a", "gpt-b", TODAY)
 
     assert chain == [{"model": "gpt-b", "status": "retired"}]
+
+
+# --- aliases, profile IDs and persisted prices ----------------------------------
+
+
+@pytest.mark.parametrize(
+    "row_id", ["claude-opus-4-1-20250805", "claude-opus-4-1"], ids=["dated", "alias"]
+)
+def test_overlay_clearing_a_retired_alias_says_so(project, monkeypatch, capsys, row_id):
+    _overlay(project, retirements={"anthropic": {row_id: _retirement()}})
+    config = _config(project, _model("claude-opus-4-1", "anthropic"))
+
+    verdict = _verdict(_plan(monkeypatch, capsys, config))
+    _, text, _ = _run(monkeypatch, capsys, config, "--dry-run")
+    _, doctor, _ = _run(monkeypatch, capsys, config, "--doctor", "--json")
+
+    assert (verdict["status"], verdict["bundled_status"]) == ("active", "retired")
+    note = f"the row in {DEFAULT} overrides it"
+    assert note in text
+    assert any(note in c["message"] for c in json.loads(doctor)["checks"])
+
+
+@pytest.mark.parametrize(
+    "replacement", ["us.vendor.mid-v1:0", "Vendor.Mid-v1:0", "vendor.mid-v1:0"]
+)
+def test_migrate_does_not_offer_a_retired_replacement_under_another_spelling(
+    project, monkeypatch, capsys, replacement
+):
+    _overlay(
+        project,
+        retirements={
+            "bedrock": {
+                "vendor.old-v1:0": _replaced_by(replacement),
+                "vendor.mid-v1:0": _retirement("retired"),
+            }
+        },
+    )
+    route = "https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1"
+    config = _config(project, _model("vendor.old-v1:0", "bedrock", base_url=route))
+
+    _, out, err = _run(monkeypatch, capsys, "migrate", config, "--json")
+
+    entry = json.loads(out)["models"][0]
+    assert (entry["outcome"], entry["replacement_status"]) == (
+        "replacement_unusable",
+        "retired",
+    ), err
+
+
+def test_replay_does_not_keep_an_overlay_rate_under_the_bundled_label():
+    model = {"provider": "cohere", "model": "command-r-plus-08-2024"}
+    saved = {
+        **model,
+        "input_cost_per_million": 7.0,
+        "output_cost_per_million": 9.0,
+        "cached_input_cost_per_million": 0.001,
+        "pricing_metadata": {"source": model_data.OVERLAY_SOURCE},
+    }
+    result = {
+        "source_config": {"prompt": "hi", "models": [model]},
+        "models": [model],
+        "pricing_ledger": [saved],
+    }
+
+    config = features.replay_config(result)
+    priced = pricing.resolve_pricing(config["models"])["models"][0]
+
+    assert priced["pricing_metadata"]["source"] == "official snapshot"
+    assert priced["input_cost_per_million"] == 2.5
+    assert "cached_input_cost_per_million" not in priced

@@ -155,7 +155,9 @@ means one is retiring, its snapshot row is stale, it is an alias without a safe 
 means every referenced model the snapshot lists is active, and `none` means
 no reference is in the retirement snapshot, which is not a pass. It covers
 only literal model IDs; a model chosen at run time needs review and is counted
-in `coverage.runtime_built`. A Bedrock model ID gets no verdict.
+in `coverage.runtime_built`. Report `coverage.unknown`, `runtime_built` and
+`skipped` with the decision: those models got no verdict, so a `pass` says
+nothing about them. A Bedrock model ID gets no verdict.
 `ok` stays `true` whatever the decision. See
 [source audit JSON](../reference/results.md#source-audit-json) for each field.
 

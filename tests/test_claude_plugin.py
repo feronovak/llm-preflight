@@ -171,7 +171,12 @@ def test_stop_hook_warns_when_a_change_touches_a_model_id(project):
 
 def test_stop_hook_does_not_print_a_secret_keyed_value(project):
     project.commit()
-    project.write("c.yaml", "DB_PASS_MODEL: hunter2-Zx9q\nMODEL_PASSWORD: o1-Zx9qLw7\n")
+    project.write(
+        "c.yaml",
+        "DB_PASS_MODEL: hunter2-Zx9q\nMODEL_PASSWORD: o1-Zx9qLw7\n"  # pragma: allowlist secret
+        "MODEL_COOKIE: hunter2-a1\nMODEL_PSW: hunter2-b2\nDBPASS_MODEL: hunter2-c3\n"  # pragma: allowlist secret
+        "secrets:\n  model: hunter2-d4\n",  # pragma: allowlist secret
+    )
 
     output = json.dumps(project.run())
 

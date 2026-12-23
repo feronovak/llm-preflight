@@ -73,13 +73,16 @@ A value at a model key is a reference when it is one word with a letter and
 either a digit or a hyphen, and is not a URL or a file name. A key that ends in
 a word such as `type`, `dir`, `path`, `url`, `version`, `provider` or `config`
 does not name a model, unless its value has a known family prefix. A key with a
-word that marks a secret (`password`, `passwd`, `pass`, `pw`, `pwd`, `pin`,
-`secret`, `token`, `key`, `auth`, `access`, `sas`, `signature`, `credential`,
-`jwt`, `bearer` and the like) does not name a model, whatever else it says:
-`MODEL_DB_PASSWORD` and `DB_PASS_MODEL` do not. By position, only an ID that has
-a bundled price or retirement row is read there; any other value is neither
-reported nor counted. The word list cannot name every secret, and a key is
-judged by its own name, not by the keys above it. A reference with no snapshot row is `unknown (no data)`: it is counted,
+word that marks a secret (`password`, `passwd`, `pw`, `pwd`, `psw`, `pin`,
+`secret`, `token`, `key`, `cookie`, `auth`, `access`, `sas`, `signature`,
+`credential`, `jwt`, `bearer`, any word ending in `pass` and the like) does not
+name a model, whatever else it says: `MODEL_DB_PASSWORD` and `DBPASS_MODEL` do
+not, and neither does `bypass_model`. The same holds for every key in a block,
+table, object or list under such a key or variable, such as `model` below
+`secrets:`. A class body and the arguments of a function call other than
+Python's `dict` are not under a key in this sense. By position, only an ID that
+has a bundled price or retirement row is read there; any other value is neither
+reported nor counted. The word list cannot name every secret. A reference with no snapshot row is `unknown (no data)`: it is counted,
 never dropped. An ID that is exactly one bundled row's ID takes that row's
 provider, except Bedrock and Foundry IDs, which stay `unknown`. An ID found
 only by its position with a route prefix such as `azure/` or `vertex_ai/` gets
@@ -98,7 +101,7 @@ secret can be, in `--audit-source`, `--change-plan --json`, the MCP
 `audit_source` result and the Claude Code plugin's Stop message: one that starts
 like a known model family, as a quoted string under any key or as an unquoted
 YAML value after `model:` or `model_id:`, and an ID-shaped one at a model key
-with no listed secret word. Review the output before sharing it.
+when neither its name nor a key above it has a listed secret word. Review the output before sharing it.
 
 Inside a Git work tree the scan reads the files Git considers part of the
 project: tracked files, including those of initialized submodules, plus

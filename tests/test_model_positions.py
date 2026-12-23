@@ -461,6 +461,10 @@ def test_models_path_prefix_keeps_its_provider(tmp_path):
         "MODEL_SIGNATURE",
         "MODEL_ACCESS",
         "MODEL_SAS",
+        "MODEL_COOKIE",
+        "MODEL_PSW",
+        "DBPASS_MODEL",
+        "bypass_model",
     ],
 )
 @pytest.mark.parametrize(
@@ -536,7 +540,9 @@ def test_a_mapping_counts_neither_descriptions_nor_reported_models_twice(tmp_pat
 @pytest.mark.parametrize(
     "key", ["auth_model", "token_count_model", "MODEL_KEY_PROD", "secretModel"]
 )
-@pytest.mark.parametrize("value", ["gpt-4-0314", "codestral-2501", "CODESTRAL-2501"])
+@pytest.mark.parametrize(
+    "value", ["gpt-4-0314", "codestral-2501", "CODESTRAL-2501", "MiniMax-M4"]
+)
 def test_a_bare_bundled_id_under_a_secret_key_is_reported(tmp_path, key, value):
     report = _found(tmp_path, "c.yaml", f"{key}: {value}\n")
 
@@ -584,7 +590,11 @@ def test_what_2_32_5_reported_under_a_secret_key_stays_reported(tmp_path, name, 
     assert _models(_found(tmp_path, name, text)) == [(1, "o1-Zx9qLw7")]
 
 
-SECRET_YAML = "DB_PASS_MODEL: hunter2-Zx9q\nMODEL_PASSWORD: o1-Zx9qLw7\n"  # pragma: allowlist secret
+SECRET_YAML = (
+    "DB_PASS_MODEL: hunter2-Zx9q\nMODEL_PASSWORD: o1-Zx9qLw7\n"  # pragma: allowlist secret
+    "MODEL_COOKIE: hunter2-a1\nMODEL_PSW: hunter2-b2\nDBPASS_MODEL: hunter2-c3\n"  # pragma: allowlist secret
+    "secrets:\n  model: hunter2-d4\n"  # pragma: allowlist secret
+)
 
 
 @pytest.mark.parametrize(
@@ -631,3 +641,87 @@ def test_the_mcp_audit_does_not_print_a_secret_keyed_value(tmp_path):
     assert result["structuredContent"]["files_scanned"] == 1
     assert "hunter2" not in json.dumps(result)
     assert "Zx9qLw7" not in json.dumps(result)
+
+
+BELOW_A_SECRET_KEY = [
+    ("c.yaml", "client secrets:\n  model: VALUE\n"),
+    ("c.yaml", "secrets:\n  model: VALUE\n"),
+    ("c.yaml", "secrets:\n  prod:\n    # note\n\n    model: 'VALUE'\n"),
+    ("c.yaml", "- secrets:\n    model: VALUE\n"),
+    ("c.yaml", "credentials:\n- model: VALUE\n- model: VALUE\n"),
+    ("c.yaml", "secrets: {model: VALUE}\n"),
+    ("c.yaml", "secrets: {\n  model: VALUE\n}\n"),
+    ("c.yaml", "secrets: &shared\n  models:\n    - VALUE\n"),
+    ("c.json", '{"secrets": {"model": "VALUE"}}\n'),
+    ("c.json", '{"auth": [{"a": {}}, {"model": "VALUE"}]}\n'),
+    ("c.toml", '[secrets]\nx = [\n  [1]\n]\nmodel = "VALUE"\n'),
+    ("c.toml", '[app.secrets.prod]\nmodel = "VALUE"\n'),
+    ("c.toml", '[[credentials]]\nmodel = "VALUE"\n'),
+    ("c.toml", 'secrets = { model = "VALUE" }\n'),
+    ("c.toml", 'secrets.model = "VALUE"\n'),
+    ("app.py", 'SECRETS = {"model": "VALUE"}\n'),
+    ("app.py", 'x = {"auth": [{"model": "VALUE"}]}\n'),
+    ("app.py", 'connect(credentials=dict(model="VALUE"))\n'),
+    ("app.py", 'secrets.model = "VALUE"\n'),
+    ("app.py", 'config["secrets"]["model"] = "VALUE"\n'),
+    ("c.ts", 'const secrets = { a: "}", model: "VALUE" };\n'),
+    ("c.ts", 'x({ auth: {\n  // }\n  model: "VALUE",\n} });\n'),
+    ("c.ts", 'const secrets: Config = { model: "VALUE" };\n'),
+]
+
+
+@pytest.mark.parametrize(("name", "template"), BELOW_A_SECRET_KEY)
+def test_a_value_below_a_secret_key_is_not_reported(tmp_path, name, template):
+    report = _found(tmp_path, name, template.replace("VALUE", "hunter2-Zx9q"))
+
+    assert "hunter2" not in json.dumps(report)
+
+
+@pytest.mark.parametrize(("name", "template"), BELOW_A_SECRET_KEY)
+def test_a_bundled_id_below_a_secret_key_is_reported(tmp_path, name, template):
+    report = _found(tmp_path, name, template.replace("VALUE", "codestral-2501"))
+
+    assert {item["model"] for item in report["references"]} == {"codestral-2501"}
+
+
+@pytest.mark.parametrize(
+    ("name", "text"),
+    [
+        ("c.yaml", "secrets:\n  user: a\nmodel: zeta-1\n"),
+        ("c.yaml", "- secrets:\n    user: a\n  model: zeta-1\n"),
+        ("c.yaml", "secrets: inherit\njob:\n  model: zeta-1\n"),
+        ("c.yaml", "secrets: {a: '}'}\njob:\n  model: zeta-1\n"),
+        ("c.json", '{"secrets": {"a": "}"}, "model": "zeta-1"}\n'),
+        ("c.toml", '[secrets]\nuser = "a"\n[app]\nmodel = "zeta-1"\n'),
+        ("app.py", 'secrets = {"a": 1}\nmodel = "zeta-1"\n'),
+        ("app.py", 'token = create(model="zeta-1")\n'),
+        ("c.ts", 'const secrets = { a: "{" };\nx({ model: "zeta-1" });\n'),
+        ("c.ts", 'const token = await create({ model: "zeta-1" });\n'),
+    ],
+)
+def test_a_model_outside_a_secret_block_is_still_reported(tmp_path, name, text):
+    report = _found(tmp_path, name, text)
+
+    assert [item["model"] for item in report["references"]] == ["zeta-1"]
+
+
+def test_a_quoted_family_string_below_a_secret_key_stays_reported(tmp_path):
+    report = _found(tmp_path, "c.yaml", 'secrets:\n  model: "o1-Zx9qLw7"\n')
+
+    assert _models(report) == [(2, "o1-Zx9qLw7")]
+
+
+@pytest.mark.parametrize(
+    ("name", "text"),
+    [
+        ("c.ts", "model " + "a: b " * 20_000),
+        ("c.yaml", "model: a\nx" + " " * 100_000 + "y\n"),
+    ],
+    ids=["script-colons", "yaml-spaces"],
+)
+def test_looking_for_secret_blocks_takes_linear_time(tmp_path, name, text):
+    started = time.perf_counter()
+
+    _found(tmp_path, name, text)
+
+    assert time.perf_counter() - started < 5

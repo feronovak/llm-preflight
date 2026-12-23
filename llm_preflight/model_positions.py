@@ -100,13 +100,15 @@ _SECRET_WORDS = {
     "auth",
     "authorization",
     "bearer",
+    "cookie",
+    "cookies",
     "cred",
     "creds",
     "jwt",
     "oauth",
-    "pass",
     "passcode",
     "pin",
+    "psw",
     "pw",
     "pwd",
     "sas",
@@ -146,6 +148,7 @@ class _Hit:
     key: str
     runtime: bool = False
     nested: bool = False  # a value in a mapping under a model key: counted only
+    below: bool = False  # in a mapping, list or table under a secret-marked key
 
 
 @lru_cache(maxsize=4096)  # a file repeats the same few keys
@@ -163,7 +166,7 @@ def _marks_secret(key: str) -> bool:
     words = [w for word in _words(key) if (w := word.rstrip("0123456789"))]
     return any(
         word in _SECRET_WORDS
-        or word.endswith(("key", "keys", "token", "tokens"))
+        or word.endswith(("key", "keys", "token", "tokens", "pass"))
         or any(part in word for part in _SECRET_PARTS)
         for word in words
     )
@@ -185,7 +188,7 @@ def _is_bundled_id(value: str) -> bool:
 
 def _kind(hit: _Hit) -> str | None:
     """How a value at a model key is reported; None when it is not reported."""
-    secret = _marks_secret(hit.key)
+    secret = hit.below or _marks_secret(hit.key)
     if not (_is_model_key(hit.key) or hit.runtime or hit.nested):
         return None
     value = hit.value
@@ -287,17 +290,169 @@ def _position_hits(text: str, suffix: str) -> Iterable[_Hit]:
     if not any(clue in folded for clue in _CLUES):
         return []
     if suffix == ".py":
-        hits = _python_hits(text)
-        return _script_hits(text) if hits is None else hits
+        if (parsed := _python_hits(text)) is not None:
+            return parsed
+        return _below(_script_hits(text), _script_secret_spans(text))
     if suffix in _JS_SUFFIXES:
-        return _script_hits(text)
+        return _below(_script_hits(text), _script_secret_spans(text))
     if suffix in _YAML_SUFFIXES:
-        return _yaml_hits(text)
+        return _below(_yaml_hits(text), _yaml_secret_spans(text))
     if suffix == ".json":
-        return _token_hits(text, _JSON_TOKEN, ":")
+        hits = _token_hits(text, _JSON_TOKEN, ":")
+        return _below(hits, _token_secret_spans(text, _JSON_TOKEN, ":"))
     if suffix == ".toml":
-        return [*_token_hits(text, _TOML_TOKEN, "="), *_toml_table_hits(text)]
+        return _below(
+            [*_token_hits(text, _TOML_TOKEN, "="), *_toml_table_hits(text)],
+            [
+                *_token_secret_spans(text, _TOML_TOKEN, "="),
+                *_toml_secret_tables(text),
+            ],
+        )
     return []
+
+
+# What sits below a key that marks a secret, as spans of the text.
+
+
+def _below(hits: Iterable[_Hit], spans: Iterable[tuple[int, int]]) -> Iterable[_Hit]:
+    """The hits, with those inside one of the spans marked."""
+    merged: list[tuple[int, int]] = []
+    for start, end in sorted(spans):
+        if merged and start <= merged[-1][1]:
+            merged[-1] = (merged[-1][0], max(end, merged[-1][1]))
+        else:
+            merged.append((start, end))
+    if not merged:
+        return hits
+    starts = [start for start, _ in merged]
+    return [
+        replace(hit, below=True)
+        if (index := bisect_right(starts, hit.start) - 1) >= 0
+        and hit.start < merged[index][1]
+        else hit
+        for hit in hits
+    ]
+
+
+def _closing(text: str, offset: int, pattern: re.Pattern[str]) -> int:
+    """Where the bracket at `offset` closes; the end of the text when it does not."""
+    depth = 0
+    for token in pattern.finditer(text, offset):
+        if token.group() in ("[", "{"):
+            depth += 1
+        elif token.group() in ("]", "}"):
+            depth -= 1
+            if not depth:
+                return token.end()
+    return len(text)
+
+
+def _token_secret_spans(
+    text: str, pattern: re.Pattern[str], separator: str
+) -> Iterator[tuple[int, int]]:
+    """The JSON and TOML objects and arrays held by a secret-marked key."""
+    tokens = [m for m in pattern.finditer(text) if m.lastgroup != "comment"]
+    closers = _closers(tokens)
+    for index in range(1, len(tokens) - 1):
+        opener = tokens[index + 1]
+        if tokens[index].group() != separator or opener.group() not in ("[", "{"):
+            continue
+        if _marks_secret(tokens[index - 1].group().strip("\"'")):
+            close = closers.get(index + 1)
+            yield opener.start(), len(text) if close is None else tokens[close].end()
+
+
+def _toml_secret_tables(text: str) -> Iterator[tuple[int, int]]:
+    """The TOML tables whose header marks a secret, up to the next header."""
+    depth, begin = 0, None
+    for token in _TOML_TOKEN.finditer(text):
+        value = token.group()
+        if value == "[" and not depth:
+            line = text.rfind("\n", 0, token.start()) + 1
+            if not text[line : token.start()].strip():
+                stop = text.find("\n", token.start())
+                rest = text[token.start() : len(text) if stop < 0 else stop]
+                if header := _TOML_HEADER.fullmatch(rest.strip()):
+                    if begin is not None:
+                        yield begin, token.start()
+                    name = header[1].replace('"', "").replace("'", "")
+                    begin = token.start() if _marks_secret(name) else None
+        if value in ("[", "{"):
+            depth += 1
+        elif value in ("]", "}"):
+            depth = max(depth - 1, 0)
+    if begin is not None:
+        yield begin, len(text)
+
+
+# `client secrets:` names a block although `_YAML_KEY` reads no key with spaces.
+_YAML_SPACED_KEY = re.compile(
+    r"^[ \t]*(?:-[ \t]+)*(?P<key>[^\s#\-\[\]{}'\"&*!|>:][^\s:#\[\]{}'\"]*"
+    r"(?:[ \t]+[^\s:#\[\]{}'\"]+)*)"
+    r"[ \t]*:(?=\s|$)"
+)
+
+
+def _yaml_secret_spans(text: str) -> Iterator[tuple[int, int]]:
+    """The YAML blocks and flow collections held by a secret-marked key."""
+    block: tuple[int, bool, int] | None = None  # key column, takes items, start
+    end = 0  # of the last flow collection
+    for offset, line in _lines(text):
+        code = _without_comment(line).rstrip()
+        if block is not None:
+            column, takes_items, begin = block
+            stripped = code.lstrip()
+            indent = len(code) - len(stripped)
+            item = stripped == "-" or stripped.startswith("- ")
+            if (
+                not code
+                or indent > column
+                or (takes_items and item and indent == column)
+            ):
+                continue
+            yield begin, offset
+            block = None
+        if offset < end:
+            continue
+        quoted = [m.span() for m in re.finditer(_STRING, code)]
+        opens = [start for start, _ in quoted]
+        spaced = _YAML_SPACED_KEY.match(code)
+        for match in filter(None, (spaced, *_YAML_KEY.finditer(code))):
+            column = match.start("key")
+            inside = bisect_left(opens, column) - 1
+            if inside >= 0 and column < quoted[inside][1]:
+                continue
+            if not _marks_secret(match["key"].strip("\"'")):
+                continue
+            # Both patterns can match nothing, so `match` never returns None.
+            after = _SPACES.match(code, match.end()).end()  # type: ignore[union-attr]
+            value = _YAML_DECORATION.match(code, after).end()  # type: ignore[union-attr]
+            if code.startswith(("{", "["), value):
+                end = _closing(text, offset + value, _FLOW_TOKEN)
+                yield offset + value, end
+            elif value == len(code) or code.startswith(("|", ">"), value):
+                block = (column, value == len(code), offset + len(line))
+            else:
+                continue
+            break
+    if block is not None:
+        yield block[2], len(text)
+
+
+def _script_secret_spans(text: str) -> Iterator[tuple[int, int]]:
+    """The object and array literals held by a secret-marked key or name."""
+    brackets = {
+        token.start()
+        for token in _SCRIPT_TOKEN.finditer(text)
+        if token.lastgroup == "punct"
+    }
+    end = 0
+    for match in _SCRIPT_OPENER.finditer(text):
+        start = match.start("open")
+        secret = _marks_secret(match["key"].strip("\"'"))
+        if secret and start >= end and start in brackets:
+            end = _closing(text, start, _SCRIPT_TOKEN)
+            yield start, end
 
 
 # JSON and TOML: a key is the token before the separator.
@@ -611,6 +766,18 @@ def _script_value(text: str, offset: int, key: str) -> Iterator[_Hit]:
             position = item.end()
 
 
+# A quoted string ends with its line, so a stray apostrophe hides no bracket.
+_SCRIPT_TOKEN = re.compile(
+    r"(?P<string>\"(?:[^\"\\\n]|\\.)*\"|'(?:[^'\\\n]|\\.)*'|`(?:[^`\\]|\\.)*`)"
+    r"|(?P<comment>//[^\n]*|/\*(?s:.*?)\*/)|(?P<punct>[\[\]{}])"
+)
+# `name = {`, `name: [` and `name: Type = {`.
+_SCRIPT_OPENER = re.compile(
+    r"(?<![\w$.\-])(?P<key>\"[\w$.\-]+\"|'[\w$.\-]+'|[A-Za-z_$][\w$.]*)"
+    r"\??\s*(?:(?::[^=\n{};]{0,200})?=|:)\s*(?P<open>[\[{])"
+)
+
+
 # Python, by its syntax tree.
 
 
@@ -628,7 +795,48 @@ def _python_hits(text: str) -> list[_Hit] | None:
     imported = _imported_names(nodes)
     slots = [slot for node in nodes for slot in _model_slots(node, imported)]
     bound = source.bound_names(nodes, slots)
-    return [hit for slot in slots for hit in source.hits(*slot, bound)]
+    hits = [hit for slot in slots for hit in source.hits(*slot, bound)]
+    secret = [source.span(value) for node in nodes for value in _secret_values(node)]
+    return list(_below(hits, secret))
+
+
+def _chain(node: ast.expr) -> list[str]:
+    """The names of a target such as `a.b["c"]`, outermost first."""
+    names: list[str] = []
+    while isinstance(node, ast.Attribute | ast.Subscript):
+        names.append(
+            node.attr if isinstance(node, ast.Attribute) else _text(node.slice)
+        )
+        node = node.value
+    if isinstance(node, ast.Name):
+        names.append(node.id)
+    return names[::-1]
+
+
+def _is_container(node: ast.expr) -> bool:
+    if isinstance(node, ast.Call):
+        return _called(node) == "dict"
+    return isinstance(node, ast.Dict | ast.List | ast.Tuple | ast.Set)
+
+
+def _secret_values(node: ast.AST) -> Iterator[ast.expr]:
+    """The values this node puts below a name that marks a secret."""
+    if isinstance(node, ast.Assign | ast.AnnAssign) and node.value:
+        for target in node.targets if isinstance(node, ast.Assign) else [node.target]:
+            *above, name = _chain(target) or [""]
+            if any(map(_marks_secret, above)) or (
+                _marks_secret(name) and _is_container(node.value)
+            ):
+                yield node.value
+    elif isinstance(node, ast.Dict):
+        for key, value in zip(node.keys, node.values):
+            if key and _marks_secret(_text(key)) and _is_container(value):
+                yield value
+    elif isinstance(node, ast.Call):
+        for keyword in node.keywords:
+            secret = keyword.arg is not None and _marks_secret(keyword.arg)
+            if secret and _is_container(keyword.value):
+                yield keyword.value
 
 
 _SLOT_NODES = (ast.Assign, ast.AnnAssign, ast.arguments, ast.Dict, ast.Call)

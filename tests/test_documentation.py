@@ -1096,7 +1096,7 @@ def test_changelog_carries_open_known_issues_into_2_32_6():
         if "go stale on 2027-01-02" not in issue:
             assert issue.replace("to 2.32.4:", "to 2.32.5:") in current
     assert not any("2027-01-02" in issue for issue in current)
-    for named in ("`MODEL_PSW`", "`cache_creation_input_tokens`", "2027-01-15"):
+    for named in ("nor a key above it", "`cache_creation_input_tokens`", "2027-01-15"):
         assert any(
             named in issue.replace("prompt_tokens_details.", "") for issue in current
         )

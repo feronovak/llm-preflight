@@ -1944,7 +1944,9 @@ def test_agent_guidance_asks_for_the_audit_coverage_counts(tmp_path):
         {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}}, tmp_path
     )["result"]["instructions"]
 
-    for text in (mcp.SAFE_WORKFLOW, skill, instructions):
+    guide = (root / "docs/automation/mcp.md").read_text()
+
+    for text in (mcp.SAFE_WORKFLOW, skill, instructions, guide):
         flat = " ".join(text.split())
         for count in ("`coverage.unknown`", "`runtime_built`", "`skipped`"):
             assert count in flat

@@ -420,6 +420,9 @@ def test_models_path_prefix_keeps_its_provider(tmp_path):
         "MODEL_KEYS",
         "MODEL_PRIVATE_KEY_PEM",
         "MODEL_DBPASSWORD",
+        "MODEL_DB_PASS",
+        "model_passphrase",
+        "MODEL_DB_PASS_PROD",
     ],
 )
 @pytest.mark.parametrize(

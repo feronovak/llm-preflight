@@ -73,7 +73,7 @@ A value at a model key is a reference when it is one word with a letter and
 either a digit or a hyphen, and is not a URL or a file name. A key that ends in
 a word such as `type`, `dir`, `path`, `url`, `version`, `provider`, `config` or
 `key` does not name a model, unless its value has a known family prefix. A key
-with a word that marks a secret (`password`, `passwd`, `secret`, `token`,
+with a word that marks a secret (`password`, `passwd`, `pass`, `secret`, `token`,
 `auth`, `credential`, `api_key` and the like) is not read by position, whatever
 else it says: `MODEL_DB_PASSWORD` is never a model. A reference with no snapshot row is `unknown (no data)`: it is counted,
 never dropped. An ID that is exactly one bundled row's ID takes that row's

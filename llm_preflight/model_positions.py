@@ -93,7 +93,7 @@ _NOT_A_NAME = {
     "version",
 }
 # A key with one of these holds a credential: its value is never read.
-_SECRET_PARTS = ("apikey", "credential", "passwd", "password", "secret")
+_SECRET_PARTS = ("apikey", "credential", "passphrase", "passwd", "password", "secret")
 _SECRET_WORDS = {"auth", "authorization", "keys", "oauth", "pwd"}
 _KEY_OWNERS = {"access", "api", "client", "private"}
 # `model`, `models` and one-word forms such as `llmmodel` or `modelname`.
@@ -150,8 +150,10 @@ def _marks_secret(key: str) -> bool:
         or any(part in word for part in _SECRET_PARTS)
         for word in words
     ) or any(
-        owner in _KEY_OWNERS and word in {"key", "keys"}
-        for owner, word in pairwise(words)
+        (first in _KEY_OWNERS and second in {"key", "keys"})
+        # `DB_PASS`, but not the `pass` of `first_pass_model`.
+        or (first == "pass" and not _MODEL_WORD.fullmatch(second))
+        for first, second in pairwise((*words, ""))
     )
 
 

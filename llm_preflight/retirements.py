@@ -111,8 +111,9 @@ def expiry_notice(
     return (
         f"The {rows} for these models are valid until "
         f"{valid_until} ({days_left} {'day' if days_left == 1 else 'days'} left). After that, "
-        f"they are stale until you update {overlay_label or 'llm-preflight'}; "
-        "--require-fresh-data fails on them."
+        f"their review is out of date until you update {overlay_label or 'llm-preflight'}: "
+        "an active model's row turns stale, which --require-fresh-data fails on; "
+        "a retiring model's row stays retiring."
     )
 
 
@@ -327,6 +328,9 @@ def retirement_verdict(
     }
     if matched_id:
         verdict["matched_id"] = matched_id
+    # Its own field, so the plan hash keeps it when it drops `reason`.
+    if row.get("redirected"):
+        verdict["routes_to"] = row["routes_to"]
     source_url = row["source_url"]
     as_of = row["as_of"]
     age_days = (today - date.fromisoformat(as_of)).days

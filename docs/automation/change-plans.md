@@ -85,8 +85,8 @@ llm-preflight benchmark.json --dry-run --no-env-file \
 ### What the plan hash covers
 
 A receipt and a standing approval record a hash of the no-spend plan. It covers
-models, prices, price tiers and sources, retirement status, date and
-replacement, requests, costs, caps and tests. It leaves out what only a data
+models, prices, price tiers and sources, retirement status, date,
+replacement and redirect target, requests, costs, caps and tests. It leaves out what only a data
 review date changes: the dates themselves, price freshness reports and
 warnings, `smoke_eligibility`, and the text and summary of the retirement
 verdicts. A `stale` status counts as `active`. So a release that only re-dates

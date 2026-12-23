@@ -378,3 +378,38 @@ def test_release_freshness_still_blocks_stale_rows(project, monkeypatch):
     assert gate.pricing_reasons(_config(project, "gpt-priced"), TODAY)
     decision, _ = gate.retirement_reasons(_source(project, "gpt-old-row"), TODAY)
     assert decision == "inconclusive"
+
+
+def _redirect_hash(monkeypatch, as_of=FRESH, **change):
+    """The plan hash of a redirected model, its row changed as given."""
+    row = _row(as_of=as_of, redirected=True, routes_to="gemini-next")
+    row.update(change)
+    monkeypatch.setattr(
+        retirements, "PUBLIC_RETIREMENTS", {("gemini", "gemini-old"): row}
+    )
+    config = {
+        "prompt": "Reply with ok.",
+        "models": [{"provider": "gemini", "model": "gemini-old"}],
+    }
+    return _plan_hash(config)
+
+
+@pytest.mark.parametrize("as_of", [FRESH, STALE])
+@pytest.mark.parametrize(
+    "change", [{"routes_to": "gemini-other"}, {"redirected": False}]
+)
+def test_changed_or_removed_redirect_changes_the_hash(as_of, change, monkeypatch):
+    before = _redirect_hash(monkeypatch, as_of)
+
+    assert _redirect_hash(monkeypatch, as_of, **change) != before
+
+
+def test_redated_redirected_row_keeps_the_hash(monkeypatch):
+    assert _redirect_hash(monkeypatch, STALE) == _redirect_hash(monkeypatch, FRESH)
+
+
+def test_expiry_notice_does_not_call_a_retiring_row_stale():
+    notice = retirements.expiry_notice({"valid_until": "2026-12-25"}, TODAY)
+
+    assert "an active model's row turns stale" in notice
+    assert "a retiring model's row stays retiring" in notice

@@ -69,9 +69,8 @@ usage error or an unreadable file (the job fails without opening an issue).
   different contract, routes, prompts, selection or validator version, a missing
   or expired approval, or a used-up monthly ledger also gives `inconclusive`.
   Changing the contract, models or tests, or upgrading the pinned package when
-  the plan changes, voids the standing approval: record a new one. A new
-  approval starts a new ledger, which does not carry over spend already counted
-  this month, so lower the ceiling for the rest of the month.
+  the plan changes, voids the standing approval: record a new one. See
+  [record a new approval](#record-a-new-approval).
 - **Route verdict**: each route's pass/fail verdict is recorded in the
   fingerprint but not compared. The per-case valid-output rate carries it: a
   change of 0.25 or more is drift. With four or fewer successful requests in a
@@ -82,6 +81,27 @@ The report and the issue hold field names and numbers only, never response or
 prompt text, so an issue in a public repository leaks no content. The full
 tolerances and report format are in the
 [CLI reference](../reference/cli.md#canary-scheduled-drift-check).
+
+## Record a new approval
+
+A ledger belongs to one approval. With the old ledger in place, `canary run`
+refuses it (`ledger belongs to a different approval`), and `--start-ledger`
+refuses to overwrite it (`ledger already exists`).
+
+1. Record the approval with `llm-preflight canary approve ... --replace`. A new
+   ledger does not carry over spend already counted this month, so lower
+   `--period-ceiling-usd` and `--period-max-requests` for the rest of the month.
+2. Move the old ledger file away.
+3. Run once with `--start-ledger`.
+
+With the workflow above, the old ledger comes back from the artifact before
+each run. Commit the new approval, download any report or fingerprint you want
+to keep, then delete every `llm-preflight-canary` artifact of the repository
+(on each run's page, or `gh api -X DELETE
+repos/OWNER/REPO/actions/artifacts/ID`); deleting only the newest one restores
+an older one. Then **Run workflow** with `start_ledger` ticked, before the next
+scheduled run uploads an artifact again. To raise a lowered ceiling in a later
+month, record another approval the same way.
 
 ## Limits
 

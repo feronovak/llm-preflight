@@ -445,6 +445,12 @@ def test_models_path_prefix_keeps_its_provider(tmp_path):
         "MODEL_BEARER",
         "MODEL_PASSCODE",
         "MODEL_DB_CREDS",
+        "MODEL_TOKEN2",
+        "modelToken2",
+        "MODEL_TOKENS2",
+        "MODEL_PASS2",
+        "MODEL_ACCESSKEY",
+        "MODEL_AUTHKEY",
     ],
 )
 @pytest.mark.parametrize(

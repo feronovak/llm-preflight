@@ -93,7 +93,7 @@ _NOT_A_NAME = {
 }
 # A key with one of these holds a credential: its value is never read.
 _SECRET_PARTS = ("apikey", "credential", "passphrase", "passwd", "password", "secret")
-# Whole words, also with a trailing number such as `key2`.
+# Whole words.
 _SECRET_WORDS = {
     "auth",
     "authorization",
@@ -101,8 +101,6 @@ _SECRET_WORDS = {
     "cred",
     "creds",
     "jwt",
-    "key",
-    "keys",
     "oauth",
     "passcode",
     "pwd",
@@ -154,10 +152,11 @@ def _is_model_key(key: str) -> bool:
 
 
 def _marks_secret(key: str) -> bool:
-    words = _words(key)
+    # `token2` is `token`; a word that is only a number drops out.
+    words = [w for word in _words(key) if (w := word.rstrip("0123456789"))]
     return any(
-        word.rstrip("0123456789") in _SECRET_WORDS
-        or word.endswith(("token", "tokens"))
+        word in _SECRET_WORDS
+        or word.endswith(("key", "keys", "token", "tokens"))
         or any(part in word for part in _SECRET_PARTS)
         for word in words
     ) or any(

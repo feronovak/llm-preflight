@@ -1,12 +1,12 @@
 # Official pricing snapshots and native routes
 
-**Last reviewed:** 2026-12-22 · **As of:** v2.32.5
+**Last reviewed:** 2026-12-22 · **As of:** v2.32.6
 
 This is not a ranking or a complete list of callable models. The catalogue can
 discover IDs returned by supported metadata endpoints; configured native routes
 are described in [native provider checks](native-providers.md).
 
-Package version: **2.32.5**. The table records this version's reviewed
+Package version: **2.32.6**. The table records this version's reviewed
 public-route rates, not account access or model quality.
 The `gpt-5.6-sol`, `gpt-5.6-terra` rows were re-read on 2026-12-19 and
 become stale on 2027-01-19. The official pages list Sol at 5.00 input and
@@ -264,8 +264,10 @@ overrides. For these models, [cache prices](https://www.alibabacloud.com/help/en
 must come from the account console. The source defaults their cache-hit rate
 to `null`, so reported cache hits leave cost unknown until an explicit reviewed
 override is supplied. `qwen4-max` has no bundled cache-write rate either (it was
-1.875), so reported cache writes also leave cost unknown, and plan estimates
-price its input at the standard rate. QwenCloud cache prices are not
+1.875), so writes reported as `cache_write_tokens` also leave cost unknown, and
+plan estimates price its input at the standard rate. Alibaba's
+`prompt_tokens_details.cache_creation_input_tokens` is not read: writes reported
+only there are priced as ordinary input. QwenCloud cache prices are not
 substituted.
 
 2.22.0 also uses `max_completion_tokens` for native Qwen 3.8

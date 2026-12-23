@@ -1,10 +1,13 @@
 import json
+import subprocess
+import sys
 import time
 from datetime import date
 
 import pytest
 
-from llm_preflight import retirement_pr
+from llm_preflight import cli, mcp, retirement_pr
+from llm_preflight.model_positions import scan_positions
 from llm_preflight.source_audit import audit_source, audit_source_text
 
 TODAY = date(2026, 12, 23)
@@ -17,6 +20,25 @@ def _found(tmp_path, name, text):
 
 def _models(report):
     return [(item["line"], item["model"]) for item in report["references"]]
+
+
+def _read(tmp_path, name, text):
+    """What the reader takes from the file, before the audit withholds names.
+
+    The audit must report the same lines.
+    """
+    report = _found(tmp_path, name, text)
+    read = dict.fromkeys(
+        (position.line, position.value)
+        for position in scan_positions(text, f".{name.rpartition('.')[2]}")
+        if position.kind == "reference"
+    )
+    assert [item["line"] for item in report["references"]] == [n for n, _ in read]
+    return list(read)
+
+
+def _ids(tmp_path, name, text):
+    return [value for _, value in _read(tmp_path, name, text)]
 
 
 def test_unquoted_yaml_model_keys_are_found_in_any_case(tmp_path):
@@ -33,14 +55,13 @@ def test_unquoted_yaml_model_keys_are_found_in_any_case(tmp_path):
 
 
 def test_model_argument_of_an_unlisted_family_is_unknown_not_dropped(tmp_path):
-    report = _found(
-        tmp_path,
-        "app.py",
+    text = (
         'create(model="text-davinci-003")\ncreate(model="zeta-large-latest")\n'
-        'create(model="mistral-large-latest")\n',
+        'create(model="mistral-large-latest")\n'
     )
+    report = _found(tmp_path, "app.py", text)
 
-    assert _models(report) == [
+    assert _read(tmp_path, "app.py", text) == [
         (1, "text-davinci-003"),
         (2, "zeta-large-latest"),
         (3, "mistral-large-latest"),
@@ -63,7 +84,7 @@ def test_model_argument_of_an_unlisted_family_is_unknown_not_dropped(tmp_path):
     ],
 )
 def test_python_model_positions_are_references(tmp_path, source):
-    assert _models(_found(tmp_path, "app.py", source)) == [(1, "zeta-7b")]
+    assert _read(tmp_path, "app.py", source) == [(1, "zeta-7b")]
 
 
 def test_getenv_of_another_setting_is_not_a_reference(tmp_path):
@@ -91,31 +112,27 @@ def test_getenv_of_another_setting_is_not_a_reference(tmp_path):
     ],
 )
 def test_model_lists_and_keys_in_config_and_js_are_found(tmp_path, name, text, lines):
-    report = _found(tmp_path, name, text)
-
-    assert _models(report) == list(zip(lines, ["zeta-1", "zeta-2"]))
-    assert report["unresolved"] == []
+    assert _read(tmp_path, name, text) == list(zip(lines, ["zeta-1", "zeta-2"]))
+    assert _found(tmp_path, name, text)["unresolved"] == []
 
 
 @pytest.mark.parametrize(
-    ("name", "text", "key"),
+    ("name", "text"),
     [
-        ("app.py", "create(model=chosen)\n", "model"),
-        ("app.py", 'create(model=f"zeta-{size}")\n', "model"),
-        ("app.py", 'create(model_name=os.getenv("M"))\n', "model_name"),
-        ("c.yaml", "model: ${{ vars.MODEL }}\n", "model"),
-        ("c.yaml", "model: *default\n", "model"),
-        ("c.json", '{"model": "{{ name }}"}\n', "model"),
-        ("c.ts", "x({ model: process.env.MODEL })\n", "model"),
+        ("app.py", "create(model=chosen)\n"),
+        ("app.py", 'create(model=f"zeta-{size}")\n'),
+        ("app.py", 'create(model_name=os.getenv("M"))\n'),
+        ("c.yaml", "model: ${{ vars.MODEL }}\n"),
+        ("c.yaml", "model: *default\n"),
+        ("c.json", '{"model": "{{ name }}"}\n'),
+        ("c.ts", "x({ model: process.env.MODEL })\n"),
     ],
 )
-def test_runtime_built_model_is_counted_with_its_location(tmp_path, name, text, key):
+def test_runtime_built_model_is_counted_with_its_location(tmp_path, name, text):
     report = _found(tmp_path, name, text)
 
     assert report["references"] == []
-    assert report["unresolved"] == [
-        {"path": name, "line": 1, "key": key, "kind": "runtime_built"}
-    ]
+    assert report["unresolved"] == [{"path": name, "line": 1, "kind": "runtime_built"}]
     assert report["coverage"]["runtime_built"] == 1
 
 
@@ -134,10 +151,10 @@ def test_an_unreported_literal_behind_another_name_counts_as_runtime_built(tmp_p
 
 
 def test_a_name_bound_to_a_model_literal_is_found_once(tmp_path):
-    report = _found(tmp_path, "app.py", 'MODEL = "zeta-1"\ncreate(model=MODEL)\n')
+    text = 'MODEL = "zeta-1"\ncreate(model=MODEL)\n'
 
-    assert _models(report) == [(1, "zeta-1")]
-    assert report["unresolved"] == []
+    assert _read(tmp_path, "app.py", text) == [(1, "zeta-1")]
+    assert _found(tmp_path, "app.py", text)["unresolved"] == []
 
 
 def test_non_model_keys_are_not_references(tmp_path):
@@ -179,7 +196,7 @@ def test_secret_under_a_model_key_is_never_printed(tmp_path):
     ],
 )
 def test_sdk_shapes_find_a_positional_or_renamed_model_argument(tmp_path, call):
-    assert _models(_found(tmp_path, "app.py", call)) == [(2, "text-zeta-001")]
+    assert _read(tmp_path, "app.py", call) == [(2, "text-zeta-001")]
 
 
 def test_sdk_shape_needs_the_module_import(tmp_path):
@@ -203,11 +220,9 @@ def test_bedrock_id_at_a_model_position_stays_unknown(tmp_path):
 
 
 def test_unparsable_python_falls_back_to_the_line_rule(tmp_path):
-    report = _found(
-        tmp_path, "app.py", 'print "old"\ncreate(model="zeta-1")\nmodel = load()\n'
-    )
+    text = 'print "old"\ncreate(model="zeta-1")\nmodel = load()\n'
 
-    assert _models(report) == [(2, "zeta-1")]
+    assert _read(tmp_path, "app.py", text) == [(2, "zeta-1")]
 
 
 @pytest.mark.parametrize("newline", ["\n", "\r\n"])
@@ -216,7 +231,11 @@ def test_python_positions_survive_unicode_form_feed_and_crlf(tmp_path, newline):
 
     report = audit_source_text(tmp_path / "app.py", text, today=TODAY)
 
-    assert _models(report) == [(1, "zeta-1"), (4, "zeta-2")]
+    assert [item["line"] for item in report["references"]] == [1, 4]
+    assert [(p.line, p.value) for p in scan_positions(text, ".py")] == [
+        (1, "zeta-1"),
+        (4, "zeta-2"),
+    ]
 
 
 def test_unknown_counts_agree_in_coverage_and_references(tmp_path):
@@ -451,6 +470,18 @@ def test_models_path_prefix_keeps_its_provider(tmp_path):
         "MODEL_PASS2",
         "MODEL_ACCESSKEY",
         "MODEL_AUTHKEY",
+        "DB_PASS_MODEL",
+        "PASS_MODEL",
+        "first_pass_model",
+        "MODEL_PW",
+        "MODEL_PIN",
+        "MODEL_SIGNATURE",
+        "MODEL_ACCESS",
+        "MODEL_SAS",
+        "MODEL_COOKIE",
+        "MODEL_PSW",
+        "DBPASS_MODEL",
+        "bypass_model",
     ],
 )
 @pytest.mark.parametrize(
@@ -465,11 +496,10 @@ def test_models_path_prefix_keeps_its_provider(tmp_path):
         ("c.ts", 'x = {{ model: process.env.{key} || "hunter2-prod" }};\n'),
     ],
 )
-def test_a_value_under_a_secret_key_is_never_reported(tmp_path, key, name, template):
+def test_a_value_under_a_secret_key_is_never_printed(tmp_path, key, name, template):
     report = _found(tmp_path, name, template.format(key=key))
 
     assert "hunter2" not in json.dumps(report)
-    assert report["references"] == []
 
 
 @pytest.mark.parametrize(
@@ -484,12 +514,12 @@ def test_a_value_under_a_secret_key_is_never_reported(tmp_path, key, name, templ
     ],
 )
 def test_a_default_declared_through_a_call_is_found(tmp_path, source):
-    assert _models(_found(tmp_path, "app.py", source)) == [(1, "text-davinci-003")]
+    assert _read(tmp_path, "app.py", source) == [(1, "text-davinci-003")]
 
 
 @pytest.mark.parametrize("key", ["modelname", "LLMMODEL", "chatmodels", "modelid"])
 def test_model_keys_written_as_one_word_are_read(tmp_path, key):
-    assert _models(_found(tmp_path, "c.yaml", f"{key}: zeta-1\n")) == [(1, "zeta-1")]
+    assert _read(tmp_path, "c.yaml", f"{key}: zeta-1\n") == [(1, "zeta-1")]
 
 
 @pytest.mark.parametrize(
@@ -512,22 +542,22 @@ def test_values_in_a_mapping_under_a_model_key_are_counted(tmp_path, name, text)
 
 
 def test_a_mapping_counts_neither_descriptions_nor_reported_models_twice(tmp_path):
-    report = _found(
-        tmp_path,
-        "c.json",
+    text = (
         '{"model": {"type": "string", "description": "a b", "name_model": "zeta-1",\n'
-        ' "fast": "gpt-5.4-mini"}}\n',
+        ' "fast": "gpt-5.4-mini"}}\n'
     )
 
-    assert _models(report) == [(1, "zeta-1"), (2, "gpt-5.4-mini")]
-    assert report["unresolved"] == []
+    assert _read(tmp_path, "c.json", text) == [(1, "zeta-1"), (2, "gpt-5.4-mini")]
+    assert _found(tmp_path, "c.json", text)["unresolved"] == []
 
 
 @pytest.mark.parametrize(
     "key", ["auth_model", "token_count_model", "MODEL_KEY_PROD", "secretModel"]
 )
-@pytest.mark.parametrize("value", ["gpt-4-0314", "claude-3-haiku@20240307"])
-def test_a_bare_family_id_under_a_secret_key_is_reported(tmp_path, key, value):
+@pytest.mark.parametrize(
+    "value", ["gpt-4-0314", "codestral-2501", "CODESTRAL-2501", "MiniMax-M4"]
+)
+def test_a_bare_bundled_id_under_a_secret_key_is_reported(tmp_path, key, value):
     report = _found(tmp_path, "c.yaml", f"{key}: {value}\n")
 
     assert [item["model"] for item in report["references"]] == [value]
@@ -545,6 +575,217 @@ def test_a_bare_family_id_under_a_secret_key_is_reported(tmp_path, key, value):
     ],
 )
 def test_a_numbered_model_key_is_read(tmp_path, name, text):
-    report = _found(tmp_path, name, text)
+    assert _ids(tmp_path, name, text) == ["zeta-1"]
 
-    assert [item["model"] for item in report["references"]] == ["zeta-1"]
+
+@pytest.mark.parametrize(
+    "key", ["auth_model", "MODEL_PASSWORD", "DB_PASS_MODEL", "MODEL_PIN"]
+)
+@pytest.mark.parametrize("value", ["o1-Zx9qLw7", "claude-3-haiku@20240307"])
+def test_a_bare_unbundled_id_under_a_secret_key_is_not_reported(tmp_path, key, value):
+    report = _found(tmp_path, "c.yaml", f"{key}: {value}\n")
+
+    assert report["references"] == []
+
+
+@pytest.mark.parametrize(
+    ("name", "text"),
+    [
+        ("c.yaml", 'MODEL_PASSWORD: "o1-Zx9qLw7"\n'),  # pragma: allowlist secret
+        ("c.yaml", "secret-model: o1-Zx9qLw7\n"),
+        ("c.json", '{"DB_PASS_MODEL": "o1-Zx9qLw7"}\n'),  # pragma: allowlist secret
+        ("app.py", 'MODEL_PASSWORD = "o1-Zx9qLw7"\n'),  # pragma: allowlist secret
+        ("c.ts", "const API_KEY = `o1-Zx9qLw7`;\n"),  # pragma: allowlist secret
+    ],
+)
+def test_what_2_32_5_printed_under_a_secret_key_is_counted_without_its_name(
+    tmp_path, name, text
+):
+    assert _models(_found(tmp_path, name, text)) == [(1, None)]
+
+
+SECRET_YAML = (
+    "DB_PASS_MODEL: hunter2-Zx9q\nMODEL_PASSWORD: o1-Zx9qLw7\n"  # pragma: allowlist secret
+    "MODEL_COOKIE: hunter2-a1\nMODEL_PSW: hunter2-b2\nDBPASS_MODEL: hunter2-c3\n"  # pragma: allowlist secret
+    "secrets:\n  model: hunter2-d4\n"  # pragma: allowlist secret
+)
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        ["--audit-source", ".", "--all"],
+        ["--audit-source", ".", "--json"],
+        ["benchmark.json", "--change-plan", "HEAD", "--json"],
+    ],
+)
+def test_no_cli_output_prints_a_secret_keyed_value(
+    monkeypatch, tmp_path, capsys, arguments
+):
+    def git(*command):
+        identity = ["-c", "user.name=t", "-c", "user.email=t@example.invalid"]
+        subprocess.run(["git", *identity, *command], cwd=tmp_path, check=True)
+
+    config = {"prompt": "x", "models": [{"provider": "mock", "model": "local"}]}
+    (tmp_path / "benchmark.json").write_text(json.dumps(config))
+    git("init", "-q")
+    git("add", "-A")
+    git("commit", "-qm", "base")
+    (tmp_path / "c.yaml").write_text(SECRET_YAML)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(sys, "argv", ["llm-preflight", *arguments])
+
+    cli.main()
+
+    output = capsys.readouterr().out
+    assert any(mark in output for mark in ("c.yaml", "Decision", "files_scanned"))
+    assert "hunter2" not in output
+    assert "Zx9qLw7" not in output
+
+
+def test_the_mcp_audit_does_not_print_a_secret_keyed_value(tmp_path):
+    (tmp_path / "c.yaml").write_text(SECRET_YAML)
+    params = {"name": "audit_source", "arguments": {"all": True}}
+
+    result = mcp._response(
+        {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": params},
+        tmp_path,
+    )["result"]
+
+    assert result["structuredContent"]["files_scanned"] == 1
+    assert "hunter2" not in json.dumps(result)
+    assert "Zx9qLw7" not in json.dumps(result)
+
+
+BELOW_A_SECRET_KEY = [
+    ("c.yaml", "client secrets:\n  model: VALUE\n"),
+    ("c.yaml", "secrets:\n  model: VALUE\n"),
+    ("c.yaml", "secrets:\n  prod:\n    # note\n\n    model: 'VALUE'\n"),
+    ("c.yaml", "- secrets:\n    model: VALUE\n"),
+    ("c.yaml", "credentials:\n- model: VALUE\n- model: VALUE\n"),
+    ("c.yaml", "secrets: {model: VALUE}\n"),
+    ("c.yaml", "secrets: {\n  model: VALUE\n}\n"),
+    ("c.yaml", "secrets: &shared\n  models:\n    - VALUE\n"),
+    ("c.json", '{"secrets": {"model": "VALUE"}}\n'),
+    ("c.json", '{"auth": [{"a": {}}, {"model": "VALUE"}]}\n'),
+    ("c.toml", '[secrets]\nx = [\n  [1]\n]\nmodel = "VALUE"\n'),
+    ("c.toml", '[app.secrets.prod]\nmodel = "VALUE"\n'),
+    ("c.toml", '[[credentials]]\nmodel = "VALUE"\n'),
+    ("c.toml", 'secrets = { model = "VALUE" }\n'),
+    ("c.toml", 'secrets.model = "VALUE"\n'),
+    ("app.py", 'SECRETS = {"model": "VALUE"}\n'),
+    ("app.py", 'x = {"auth": [{"model": "VALUE"}]}\n'),
+    ("app.py", 'connect(credentials=dict(model="VALUE"))\n'),
+    ("app.py", 'secrets.model = "VALUE"\n'),
+    ("app.py", 'config["secrets"]["model"] = "VALUE"\n'),
+    ("c.ts", 'const secrets = { a: "}", model: "VALUE" };\n'),
+    ("c.ts", 'x({ auth: {\n  // }\n  model: "VALUE",\n} });\n'),
+    ("c.ts", 'const secrets: Config = { model: "VALUE" };\n'),
+    # More than one marked key on a line, or one that follows a closed collection.
+    ("c.yaml", "app: {token: {ttl: 5}, api_keys: {model1: VALUE}}\n"),
+    ("c.yaml", "- {auth: [basic], keys: {model1: VALUE}}\n"),
+    ("c.yaml", "app: {\n  auth: {type: basic}, api_keys: {model1: VALUE}\n}\n"),
+    (
+        "c.yaml",
+        "app: {\n  auth: {\n    type: basic }, api_keys: {model1: VALUE}\n}\n",
+    ),
+    ("c.yaml", '{"auth": {"type": "basic"}, "api_keys": {"model1": "VALUE"}}\n'),
+    # TOML quoted names in a header, and the whole dotted key before `=`.
+    (
+        "c.toml",
+        '[providers."https://api.example.com/v1".api_keys]\nmodel1 = "VALUE"\n',
+    ),
+    ("c.toml", '[projects."github.com/x/y".api_keys]\nmodel1 = "VALUE"\n'),
+    ("c.toml", '[hosts."localhost:8080".secrets]\nmodel1 = "VALUE"\n'),
+    ("c.toml", '[users."a@example.com".credentials]\nmodel1 = "VALUE"\n'),
+    ("c.toml", '"api_keys".model1 = "VALUE"\n'),
+    ("c.toml", 'api_keys."example.com".model1 = "VALUE"\n'),
+    ("c.toml", 'secrets . model = "VALUE"\n'),
+    # Overlapping blocks, and blocks that never close.
+    ("c.json", '{"secrets": {"token": {"a": 1}, "model1": "VALUE"}}\n'),
+    ("c.json", '{"secrets": {"model1": "VALUE"'),
+    ("c.json", '{"secrets": /* x */ {"model1": "VALUE"}}\n'),
+    ("c.yaml", "secrets: {\n  model1: VALUE\n"),
+    ("c.ts", 'const secrets = {\n model1: "VALUE",\n'),
+    ("c.yaml", "MODEL_COOKIES: VALUE\n"),
+    # A `/*` that never closes is no comment, so later blocks are still seen.
+    ("c.ts", 'const re = /[/*]/;\nconst secrets = { model: "VALUE" };\n'),
+    # Quoted and spaced key names, and brackets that are only text.
+    ("c.ts", 'x = { "client secrets": { model1: "VALUE" } };\n'),
+    ("c.js", "x = { 'vault/secrets': { model1: 'VALUE' } };\n"),
+    ("c.yaml", "app: {client secrets: {model1: VALUE}}\n"),
+    ("c.yaml", "app: {a: b, client secrets: {model1: VALUE}}\n"),
+    ("c.yaml", 'auth: {pattern: "x]}", model1: VALUE}\n'),
+    ("c.yaml", "secrets: {\n  a: b # see }\n  model1: VALUE\n}\n"),
+]
+
+
+@pytest.mark.parametrize(("name", "template"), BELOW_A_SECRET_KEY)
+def test_a_value_below_a_secret_key_is_not_printed(tmp_path, name, template):
+    report = _found(tmp_path, name, template.replace("VALUE", "hunter2-Zx9q"))
+
+    assert "hunter2" not in json.dumps(report)
+
+
+@pytest.mark.parametrize(("name", "template"), BELOW_A_SECRET_KEY)
+def test_a_bundled_id_below_a_secret_key_is_reported(tmp_path, name, template):
+    report = _found(tmp_path, name, template.replace("VALUE", "codestral-2501"))
+
+    assert {item["model"] for item in report["references"]} == {"codestral-2501"}
+
+
+@pytest.mark.parametrize(
+    ("name", "text"),
+    [
+        ("c.yaml", "secrets:\n  user: a\nmodel: zeta-1\n"),
+        ("c.yaml", "- secrets:\n    user: a\n  model: zeta-1\n"),
+        ("c.yaml", "secrets: inherit\njob:\n  model: zeta-1\n"),
+        ("c.yaml", "secrets: {a: '}'}\njob:\n  model: zeta-1\n"),
+        ("c.json", '{"secrets": {"a": "}"}, "model": "zeta-1"}\n'),
+        ("c.toml", '[secrets]\nuser = "a"\n[app]\nmodel = "zeta-1"\n'),
+        ("app.py", 'secrets = {"a": 1}\nmodel = "zeta-1"\n'),
+        ("app.py", 'token = create(model="zeta-1")\n'),
+        ("c.ts", 'const secrets = { a: "{" };\nx({ model: "zeta-1" });\n'),
+        ("c.ts", 'const token = await create({ model: "zeta-1" });\n'),
+        ("c.ts", 'switch (s) {\n case "auth": {\n  x({ model: "zeta-1" });\n }\n}\n'),
+        (
+            "c.ts",
+            'switch (s) {\n case Step.Token: {\n  x({ model: "zeta-1" });\n }\n}\n',
+        ),
+        (
+            "c.toml",
+            '[secrets]\na = "b"\n[p."https://api.example.com/v1"]\nmodel = "zeta-1"\n',
+        ),
+        # A marked key or a bracket that is only text opens no block.
+        ("c.yaml", 'note: "x, secrets: { y"\nmodel: zeta-1\n'),
+        ("c.ts", '// secrets = {\nconst model = "zeta-1";\n'),
+        ("c.yaml", "auth: {scope: 'read[all]'}\nname: 'app'\nmodel: zeta-1\n"),
+    ],
+)
+def test_a_model_outside_a_secret_block_is_still_reported(tmp_path, name, text):
+    assert _ids(tmp_path, name, text) == ["zeta-1"]
+
+
+def test_a_quoted_family_string_below_a_secret_key_has_no_name(tmp_path):
+    report = _found(tmp_path, "c.yaml", 'secrets:\n  model: "o1-Zx9qLw7"\n')
+
+    assert _models(report) == [(2, None)]
+
+
+@pytest.mark.parametrize(
+    ("name", "text"),
+    [
+        ("c.ts", "model " + "a: b " * 20_000),
+        ("c.yaml", "model: a\nx" + " " * 100_000 + "y\n"),
+        ("c.ts", "model\n" + "/* " * 40_000),
+        ("c.json", '{"model": 1}\n' + "/* " * 40_000),
+        ("c.toml", "model\n" + ".=" * 20_000),
+    ],
+    ids=["script-colons", "yaml-spaces", "script-comments", "json-comments", "dots"],
+)
+def test_hostile_input_takes_linear_time(tmp_path, name, text):
+    started = time.perf_counter()
+
+    _found(tmp_path, name, text)
+
+    assert time.perf_counter() - started < 5

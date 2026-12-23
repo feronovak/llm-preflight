@@ -169,6 +169,31 @@ def test_stop_hook_warns_when_a_change_touches_a_model_id(project):
     assert "--dry-run --json" in output["systemMessage"]
 
 
+def test_stop_hook_does_not_print_a_secret_keyed_value(project):
+    project.commit()
+    project.write(
+        "c.yaml",
+        "DB_PASS_MODEL: hunter2-Zx9q\nMODEL_PASSWORD: o1-Zx9qLw7\n"  # pragma: allowlist secret
+        "MODEL_COOKIE: hunter2-a1\nMODEL_PSW: hunter2-b2\nDBPASS_MODEL: hunter2-c3\n"  # pragma: allowlist secret
+        "secrets:\n  model: hunter2-d4\n",  # pragma: allowlist secret
+    )
+
+    output = json.dumps(project.run())
+
+    assert "hunter2" not in output
+    assert "Zx9qLw7" not in output
+
+
+def test_stop_hook_places_an_unknown_model_id_without_its_name(project):
+    project.commit()
+    project.write("c.yaml", "model: zzmark-1\n")
+
+    output = project.run()
+
+    assert "an unknown model ID at c.yaml:1" in output["systemMessage"]
+    assert "zzmark" not in json.dumps(output)
+
+
 @pytest.mark.parametrize("field", ["prompt", "json_schema", "tools"])
 def test_stop_hook_warns_when_a_change_touches_a_prompt_schema_or_tool(project, field):
     project.commit()

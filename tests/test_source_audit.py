@@ -142,13 +142,13 @@ def test_source_audit_attaches_retirement_verdicts_and_a_decision(
     assert by_model["gpt-gone"]["status"] == "retired"
     assert by_model["gpt-going"]["status"] == "retiring"
     assert by_model["claude-fine"]["status"] == "active"
-    assert by_model["gpt-mystery"]["status"] == "unknown"
+    assert by_model[None]["status"] == "unknown"
     assert report["decision"] == "fail"
     assert [(f["path"], f["model"]) for f in report["findings"]] == [
         ("app.py", "gpt-gone"),
         ("app.py", "gpt-going"),
         ("app.py", "claude-fine"),
-        ("app.py", "gpt-mystery"),
+        ("app.py", None),
         ("other.py", "gpt-gone"),
     ]
     assert report["next_commands"] == [
@@ -642,7 +642,7 @@ def test_source_audit_lists_each_model_once_per_line_in_source_order(tmp_path):
 
     assert [(item["line"], item["model"]) for item in report["references"]] == [
         (1, "gpt-5.5"),
-        (2, "claude-x"),
+        (2, None),
         (2, "gpt-5.5"),
     ]
 

@@ -1,6 +1,6 @@
 # Model retirements: the bundled snapshot and its verdict
 
-**Last reviewed:** 2026-12-22 · **As of:** v2.32.5
+**Last reviewed:** 2026-12-22 · **As of:** v2.32.6
 
 Providers retire models on published schedules. llm-preflight bundles a
 hand-reviewed snapshot of the official Anthropic, OpenAI, selected Gemini, Foundry
@@ -35,7 +35,7 @@ Retiring or stale:
     app/chat.py:21
     tests/test_chat.py:9
     Next: llm-preflight --quick "<your prompt>" --models openai:gpt-4o,openai:gpt-6-luna --dry-run
-Unknown (no data): 31 references to 12 model IDs, 5 also without a bundled price — use --all to list them.
+Unknown (no data): 31 references, 5 also without a bundled price — use --all to list them.
 ```
 
 The first line is the decision and the second the exit code it produces.
@@ -73,16 +73,20 @@ A value at a model key is a reference when it is one word with a letter and
 either a digit or a hyphen, and is not a URL or a file name. A key that ends in
 a word such as `type`, `dir`, `path`, `url`, `version`, `provider` or `config`
 does not name a model, unless its value has a known family prefix. A key with a
-word that marks a secret (`password`, `passwd`, `pass`, `secret`, `token`,
-`key`, `auth`, `credential`, `jwt`, `bearer` and the like) is not read by
-position, whatever else it says: `MODEL_DB_PASSWORD` does not name a model.
-Only a known family ID there is still reported. The word list cannot name every
-secret. A reference with no snapshot row is `unknown (no data)`: it is counted,
-never dropped. An ID that is exactly one bundled row's ID takes that row's
+word that marks a secret (`password`, `passwd`, `pw`, `pwd`, `psw`, `pin`,
+`secret`, `token`, `key`, `cookie`, `auth`, `access`, `sas`, `signature`,
+`credential`, `jwt`, `bearer`, any word ending in `pass` and the like) does not
+name a model, whatever else it says: `MODEL_DB_PASSWORD` and `DBPASS_MODEL` do
+not, and neither does `bypass_model`. By position, only an ID that has a
+bundled price or retirement row is read under such a key. This keeps
+credentials out of the counts; it does not decide which names are printed.
+A reference with no snapshot row is `unknown (no data)`: it is counted, never
+dropped. An ID that is exactly one bundled row's ID takes that row's
 provider, except Bedrock and Foundry IDs, which stay `unknown`. An ID found
 only by its position with a route prefix such as `azure/` or `vertex_ai/` gets
 no provider and no verdict, and `retirement-pr` leaves it alone: another route
-follows dates of its own. `models/` is not such a prefix.
+follows dates of its own. `models/` is not such a prefix. An ID behind a prefix
+that is not a known provider word is not named.
 
 The `Coverage:` line counts the rest. A model is runtime-built when it is a
 `${...}` or `{{...}}` template, a YAML alias, `process.env.X` without a
@@ -91,7 +95,7 @@ default, a Python f-string at a model key, or a `model`, `model_id` or
 an ID, such as `local`, is skipped. Neither changes the decision or the exit
 code. A known family ID quoted inside a runtime-built value, such as
 `${{ inputs.model || 'gpt-4o' }}`, is still a reference with its verdict. A
-value that looks like a secret is never reported.
+value that the redaction rules recognize as a secret is not reported.
 
 Inside a Git work tree the scan reads the files Git considers part of the
 project: tracked files, including those of initialized submodules, plus
@@ -127,6 +131,24 @@ The replacements `claude-opus-5-6` and `claude-sonnet-5-6` refuse some request
 settings the older models took, so `retirement-pr` and `migrate --output` can
 exit `2` and write nothing: see
 [when the replacement refuses a setting](retirement-fix-pr.md#when-the-replacement-refuses-a-setting).
+
+## Which model names are printed
+
+The scan prints a model name only if it is in the bundled price or retirement
+tables, or is an alias of a row there. Any other model is shown by file and
+line and counted. Nothing else from inside a scanned file is printed, except
+the matched field word in a change plan.
+
+A name is printed when the last part of the ID, in any letter case, has a
+bundled price or retirement row, or is an alias the retirement table resolves
+(such as `claude-sonnet-4-latest`), and any text before it is only known
+provider words, `openrouter` or `models`. So `openrouter/openai/gpt-4o` is
+named, and `openai/<other text>/gpt-4o` gets no name and no verdict. A model
+without a name is listed as `path:line`, under `name not shown` with `--all`,
+and has `model: null` in JSON: open the file at that line to read it. This
+covers `--audit-source`, `--change-plan`, the MCP `audit_source` result,
+`retirement-pr` and the Claude Code plugin's Stop message. File paths are
+printed as they are.
 
 ## What the scan does not see
 

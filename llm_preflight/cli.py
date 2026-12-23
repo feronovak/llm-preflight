@@ -515,7 +515,7 @@ def _audit_ci_reason(
         )
     if unknown_ids:
         notes.append(
-            f"{_counted(unknown_ids, 'model ID')} "
+            f"{_counted(unknown_ids, 'reference')} "
             f"{'has' if unknown_ids == 1 else 'have'} no snapshot row and "
             f"{'is' if unknown_ids == 1 else 'are'} not verified"
         )
@@ -593,19 +593,20 @@ def _audit_unknown_lines(references: list[dict[str, Any]], show_all: bool) -> li
     unknown = [i for i in references if i["retirement"]["status"] == "unknown"]
     if not unknown:
         return []
-    groups = _audit_groups(unknown)
-    unpriced = sum(group[0]["status"] == "pricing_unknown" for group in groups)
-    head = (
-        f"Unknown (no data): {_counted(len(unknown), 'reference')} to "
-        f"{_counted(len(groups), 'model ID')}"
-    )
+    named = [item for item in unknown if item["model"]]
+    nameless = [item for item in unknown if not item["model"]]
+    unpriced = sum(item["status"] == "pricing_unknown" for item in unknown)
+    head = f"Unknown (no data): {_counted(len(unknown), 'reference')}"
     if unpriced:
         head += f", {unpriced} also without a bundled price"
     if not show_all:
         return [f"{head} — use --all to list them."]
     lines = [f"{head}:"]
-    for group in groups:
+    for group in _audit_groups(named):
         lines.extend(_audit_group_lines(group, show_all, with_next=False))
+    if nameless:
+        lines.append(f"  name not shown ({_counted(len(nameless), 'reference')})")
+        lines.extend(f"    {item['path']}:{item['line']}" for item in nameless)
     return lines
 
 
@@ -615,9 +616,7 @@ def _audit_unresolved_lines(unresolved: list[dict[str, Any]]) -> list[str]:
         places = [item for item in unresolved if item["kind"] == kind]
         if places:
             lines.append(heading)
-            lines.extend(
-                f"    {item['path']}:{item['line']} ({item['key']})" for item in places
-            )
+            lines.extend(f"    {item['path']}:{item['line']}" for item in places)
     return lines
 
 
@@ -653,9 +652,6 @@ def _format_audit_source(
     retiring = statuses.count("retiring") + statuses.count("stale")
     unknown = statuses.count("unknown")
     unmapped = statuses.count("alias_unmapped")
-    unknown_ids = len(
-        {i["model"] for i in references if i["retirement"]["status"] == "unknown"}
-    )
     unmapped_ids = len(
         {
             i["model"]
@@ -679,7 +675,7 @@ def _format_audit_source(
             audit["decision"],
             ci,
             True,
-            unknown_ids,
+            unknown,
             unmapped_ids,
             retiring,
             audit["coverage"]["runtime_built"],

@@ -1,6 +1,6 @@
 # Product decisions
 
-**Last reviewed:** 2026-12-22 · **As of:** v2.32.5
+**Last reviewed:** 2026-12-22 · **As of:** v2.32.6
 
 This is a short record of durable product boundaries. It explains the choices
 that shape the public contract; implementation details belong with the code.
@@ -189,6 +189,20 @@ defect the build introduces still fails its gate.
 **Scope:** This entry covers 2.25.0 only.
 
 **Consequence:** Each 2.25.0 change that can change an exit code is marked `Breaking:` in `CHANGELOG.md`.
+
+## 2.32.6 hides unknown model names in a patch version
+
+**Decision:** Release 2.32.6 is a patch version although it removes output: the
+source scan no longer prints a model name the bundled tables do not hold, and
+the JSON and MCP `model` field can be `null`. The maintainer decided on
+2026-12-23 to hide unknown names and to keep this release.
+
+**Why:** A scanned file can hold a secret at a model key, and no list of key
+names covers every layout. Printing only bundled names closes that.
+
+**Scope:** This entry covers 2.32.6 only.
+
+**Consequence:** The change is marked `Breaking:` in `CHANGELOG.md`.
 
 ## The pypi environment has no required reviewers
 

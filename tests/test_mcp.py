@@ -1937,6 +1937,26 @@ def test_agent_guidance_never_presents_a_gate_pass_as_approval(tmp_path):
     assert "nine tools" in " ".join(readme.split())
 
 
+def test_agent_guidance_asks_for_the_audit_coverage_counts(tmp_path):
+    root = Path(__file__).parent.parent
+    skill = (root / "plugins/llm-preflight/skills/llm-preflight/SKILL.md").read_text()
+    instructions = mcp._response(
+        {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}}, tmp_path
+    )["result"]["instructions"]
+
+    guide = (root / "docs/automation/mcp.md").read_text()
+
+    for text in (mcp.SAFE_WORKFLOW, skill, instructions, guide):
+        flat = " ".join(text.split())
+        for count in (
+            "`coverage.unknown`",
+            "`runtime_built`",
+            "`skipped`",
+            "`model: null`",
+        ):
+            assert count in flat
+
+
 def test_gate_without_a_repository_cannot_decide(proof_workspace):
     result = _tool(proof_workspace, "gate", {"records": ["results"]})["result"]
 

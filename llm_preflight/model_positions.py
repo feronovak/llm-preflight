@@ -16,9 +16,9 @@ from bisect import bisect_left, bisect_right
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, replace
 from functools import lru_cache
-from itertools import pairwise
 from typing import Any
 
+from . import pricing, retirements
 from .redaction import redact_secrets
 
 MODEL_PREFIX = re.compile(
@@ -91,10 +91,13 @@ _NOT_A_NAME = {
     "url",
     "version",
 }
-# A key with one of these holds a credential: its value is never read.
+# A key with one of these names a credential and not a model, so only a bundled
+# ID is read from it by position. This keeps `MODEL_API_KEY` out of the counts.
+# It is not a safety measure: the audit names only bundled models anyway.
 _SECRET_PARTS = ("apikey", "credential", "passphrase", "passwd", "password", "secret")
 # Whole words.
 _SECRET_WORDS = {
+    "access",
     "auth",
     "authorization",
     "bearer",
@@ -102,8 +105,13 @@ _SECRET_WORDS = {
     "creds",
     "jwt",
     "oauth",
+    "pass",
     "passcode",
+    "pin",
+    "pw",
     "pwd",
+    "sas",
+    "signature",
 }
 # `model`, `models`, `model2` and one-word forms such as `llmmodel` or `modelname`.
 _MODEL_WORD = re.compile(r"[a-z0-9]*model(?:s|names?|ids?)?[0-9]*")
@@ -124,7 +132,6 @@ class Position:
     start: int
     end: int
     value: str
-    key: str
     kind: str  # reference, runtime_built or skipped
     by_position: bool = True
 
@@ -159,10 +166,6 @@ def _marks_secret(key: str) -> bool:
         or word.endswith(("key", "keys", "token", "tokens"))
         or any(part in word for part in _SECRET_PARTS)
         for word in words
-    ) or any(
-        # `DB_PASS`, but not the `pass` of `first_pass_model`.
-        first == "pass" and not _MODEL_WORD.fullmatch(second)
-        for first, second in pairwise((*words, ""))
     )
 
 
@@ -170,7 +173,19 @@ def _names_model(key: str) -> bool:
     return _is_model_key(key) and not _marks_secret(key)
 
 
-def _kind(hit: _Hit) -> str | None:
+def bundled_ids() -> frozenset[str]:
+    """Every ID a bundled price or retirement row has, case-folded.
+
+    Collect it once per file: walking the tables for each value is too slow.
+    """
+    return frozenset(
+        model.casefold()
+        for table in (pricing.PUBLIC_PRICING, retirements.PUBLIC_RETIREMENTS)
+        for _, model in table
+    )
+
+
+def _kind(hit: _Hit, bundled: frozenset[str]) -> str | None:
     """How a value at a model key is reported; None when it is not reported."""
     secret = _marks_secret(hit.key)
     if not (_is_model_key(hit.key) or hit.runtime or hit.nested):
@@ -178,11 +193,13 @@ def _kind(hit: _Hit) -> str | None:
     value = hit.value
     if redact_secrets(value) != value:
         return None
+    if secret:
+        # A family prefix is no proof here: `o1-…` can start a password. Quoted
+        # family strings are still reported by `_family_strings`.
+        named = _is_model_key(hit.key) and not hit.nested
+        return "reference" if named and value.casefold() in bundled else None
     family = bool(MODEL_PREFIX.match(value))
     token = bool(_TOKEN.fullmatch(value)) and len(value) <= _MAX_ID_LENGTH
-    if secret:  # only a known family ID is ever reported from such a key
-        named = _is_model_key(hit.key) and not hit.nested
-        return "reference" if named and family and token else None
     if hit.nested:
         described = _words(hit.key)[-1:] and _words(hit.key)[-1] in _NOT_A_NAME
         text = any(character.isalpha() for character in value)
@@ -209,9 +226,10 @@ def scan_positions(text: str, suffix: str) -> list[Position]:
     covered: list[tuple[int, int]] = []
     family = list(_family_strings(text, suffix))
     ends = {start: end for start, end, _ in family}
+    bundled = bundled_ids()
     # Nested values come last: one already reported is not counted again.
     for hit in sorted(_position_hits(text, suffix), key=lambda item: item.nested):
-        kind = _kind(hit)
+        kind = _kind(hit, bundled)
         if kind is None or (hit.nested and hit.start in ends):
             continue
         end = ends.get(hit.start, hit.end)
@@ -220,7 +238,7 @@ def scan_positions(text: str, suffix: str) -> list[Position]:
         line = bisect_right(starts, hit.start)
         found.setdefault(
             (hit.start, hit.end),
-            Position(line, hit.start, hit.end, hit.value, hit.key, kind),
+            Position(line, hit.start, hit.end, hit.value, kind),
         )
         if kind == "reference":
             covered.append((hit.start, hit.end))
@@ -232,7 +250,7 @@ def scan_positions(text: str, suffix: str) -> list[Position]:
             continue
         line = bisect_right(starts, start)
         found[(start, end)] = Position(
-            line, start, end, value, "", "reference", by_position=False
+            line, start, end, value, "reference", by_position=False
         )
     return sorted(found.values(), key=lambda item: (item.start, item.end))
 
@@ -288,7 +306,7 @@ def _position_hits(text: str, suffix: str) -> Iterable[_Hit]:
 # JSON and TOML: a key is the token before the separator.
 
 _JSON_TOKEN = re.compile(
-    r'(?P<string>"(?:[^"\\\n]|\\.)*")|(?P<comment>//[^\n]*|/\*(?s:.*?)\*/)'
+    r'(?P<string>"(?:[^"\\\n]|\\.)*")|(?P<comment>//[^\n]*|/\*(?s:.*?)(?:\*/|\Z))'
     r"|(?P<punct>[\[\]{}:,])|(?P<bare>[^\s\[\]{}:,\"/]+)"
 )
 _TOML_TOKEN = re.compile(
@@ -466,6 +484,8 @@ def _yaml_hits(text: str) -> Iterator[_Hit]:
             if inside >= 0 and column < quoted[inside][1]:
                 continue
             key = match["key"].strip("\"'")
+            # Both patterns can match nothing, so `match` never returns None;
+            # the type stubs cannot say so.
             after = _SPACES.match(code, match.end()).end()  # type: ignore[union-attr]
             start = _YAML_DECORATION.match(code, after).end()  # type: ignore[union-attr]
             if code.startswith(("|", ">"), start):
@@ -694,11 +714,13 @@ class _PythonSource:
         self, nodes: list[ast.AST], slots: list[tuple[ast.expr, str, bool]]
     ) -> set[str]:
         """Names bound to a literal the scan reports: passing one on adds nothing."""
+        bundled = bundled_ids()
         at_position = {
             id(part)
             for expression, key, _ in slots
             for part in _values(expression)
-            if (value := _text(part)) and _kind(_Hit(0, 0, value, key)) is not None
+            if (value := _text(part))
+            and _kind(_Hit(0, 0, value, key), bundled) is not None
         }
         return {
             name

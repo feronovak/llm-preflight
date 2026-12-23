@@ -1,6 +1,6 @@
 # Git-aware change plans
 
-**Last reviewed:** 2026-12-22 · **As of:** v2.32.5
+**Last reviewed:** 2026-12-22 · **As of:** v2.32.6
 
 Use a change plan after an agent or engineer edits an LLM integration and before
 the ordinary no-spend checks:
@@ -50,7 +50,9 @@ prompts require human review. Model IDs are read as
 [`--audit-source` reads them](../guides/retirements.md#what-the-scan-reads), so
 any changed file with an ID-shaped value at a model key is flagged, also one
 that names no provider's model, such as `data_model: user-v2`. It sets
-`requires_preflight_review: true`, and its `provider` can be `null`. A Bedrock
+`requires_preflight_review: true`, and its `provider` can be `null`. A trigger
+for a model the bundled tables do not hold has `model: null`, with its path and
+line: see [which model names are printed](../guides/retirements.md#which-model-names-are-printed). A Bedrock
 model ID gets no retirement verdict, so review a Bedrock model change by hand.
 Treat the recommended `--doctor`, optional
 `--contract-check`, and `--dry-run` commands as the next no-spend steps, not as

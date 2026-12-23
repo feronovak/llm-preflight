@@ -2,7 +2,7 @@
 
 <!-- mcp-name: io.github.feronovak/llm-preflight -->
 
-**Last reviewed:** 2026-12-22 · **As of:** v2.32.3
+**Last reviewed:** 2026-12-22 · **As of:** v2.32.4
 
 [![PyPI](https://img.shields.io/pypi/v/llm-preflight)](https://pypi.org/project/llm-preflight/)
 [![Tests](https://github.com/feronovak/llm-preflight/actions/workflows/tests.yml/badge.svg)](https://github.com/feronovak/llm-preflight/actions/workflows/tests.yml)
@@ -141,17 +141,16 @@ For benchmark runs, read the decision before acting:
 
 ## New
 
-- `request.provider_options` can no longer replace the model or prompt that
-  `--dry-run` planned and priced. `model`, `messages` and `prompt` are refused
-  on every route, and each route's own prompt, system, fallback-model and preset
-  keys are refused too, before any request. On the routes where such a run
-  exited 0, it now exits 2: set the model in `models`, the prompt in `prompt`
-  or your tests, and the system prompt in `request.system_prompt`. One exception
-  remains: an `openai_compatible` entry whose `base_url` is OpenRouter still
-  sends `models` and `preset`, so another model can answer. See
-  [configuration](https://github.com/feronovak/llm-preflight/blob/main/docs/reference/configuration.md).
+- A change under a key with a credential-like name, such as a JSON-schema
+  property named `token_type`, now changes the fingerprints, so `gate` no longer
+  answers `pass` for a changed contract. Only a string or `null` under such a key
+  is still masked before hashing. Configs without such a key are unchanged. A
+  config that holds an object, list, number or boolean under one has to have its
+  records, approvals or canary baselines made again; the CHANGELOG lists the
+  steps. See
+  [proof of preflight](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/proof-of-preflight.md).
 
-See the [CHANGELOG](https://github.com/feronovak/llm-preflight/blob/main/CHANGELOG.md) for the full 2.32.3 entries, including each
+See the [CHANGELOG](https://github.com/feronovak/llm-preflight/blob/main/CHANGELOG.md) for the full 2.32.4 entries, including each
 `Breaking:` change with the old and new behaviour and the known issues.
 
 Everything else is on the [releases page](https://github.com/feronovak/llm-preflight/releases).

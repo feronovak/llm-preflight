@@ -521,3 +521,30 @@ def test_a_mapping_counts_neither_descriptions_nor_reported_models_twice(tmp_pat
 
     assert _models(report) == [(1, "zeta-1"), (2, "gpt-5.4-mini")]
     assert report["unresolved"] == []
+
+
+@pytest.mark.parametrize(
+    "key", ["auth_model", "token_count_model", "MODEL_KEY_PROD", "secretModel"]
+)
+@pytest.mark.parametrize("value", ["gpt-4-0314", "claude-3-haiku@20240307"])
+def test_a_bare_family_id_under_a_secret_key_is_reported(tmp_path, key, value):
+    report = _found(tmp_path, "c.yaml", f"{key}: {value}\n")
+
+    assert [item["model"] for item in report["references"]] == [value]
+
+
+@pytest.mark.parametrize(
+    ("name", "text"),
+    [
+        ("c.yaml", "model2: zeta-1\n"),
+        ("c.yaml", "MODELS2:\n  - zeta-1\n"),
+        ("c.json", '{"llmModel2": "zeta-1"}\n'),
+        ("c.toml", 'model_name2 = "zeta-1"\n'),
+        ("app.py", 'model2 = "zeta-1"\n'),
+        ("c.ts", 'x({ model2: "zeta-1" });\n'),
+    ],
+)
+def test_a_numbered_model_key_is_read(tmp_path, name, text):
+    report = _found(tmp_path, name, text)
+
+    assert [item["model"] for item in report["references"]] == ["zeta-1"]

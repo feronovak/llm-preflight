@@ -53,7 +53,7 @@ A model is found by where it is, not only by its name:
 - YAML (including workflow files), TOML and JSON: the value of a key that has
   `model` or `models` as a word, also written as one word with what precedes
   or follows it (`default_model`, `MODEL`, `modelId`, `fallback-models`,
-  `llmmodel`, `modelname`), quoted or, in YAML, bare, and the text items of a
+  `llmmodel`, `modelname`, `model2`), quoted or, in YAML, bare, and the text items of a
   list under it. The direct text entries of a mapping or table under such a key
   are counted as skipped.
 - JavaScript and TypeScript: the same keys, with a quoted or backtick value or

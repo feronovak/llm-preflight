@@ -105,8 +105,8 @@ _SECRET_WORDS = {
     "passcode",
     "pwd",
 }
-# `model`, `models` and one-word forms such as `llmmodel` or `modelname`.
-_MODEL_WORD = re.compile(r"[a-z0-9]*model(?:s|names?|ids?)?")
+# `model`, `models`, `model2` and one-word forms such as `llmmodel` or `modelname`.
+_MODEL_WORD = re.compile(r"[a-z0-9]*model(?:s|names?|ids?)?[0-9]*")
 _RUNTIME_ARGUMENTS = {"model", "model_id", "model_name"}
 _TOKEN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/@-]*")
 _MAX_ID_LENGTH = 128
@@ -172,23 +172,25 @@ def _names_model(key: str) -> bool:
 
 def _kind(hit: _Hit) -> str | None:
     """How a value at a model key is reported; None when it is not reported."""
-    if _marks_secret(hit.key):
-        return None
+    secret = _marks_secret(hit.key)
     if not (_is_model_key(hit.key) or hit.runtime or hit.nested):
         return None
     value = hit.value
     if redact_secrets(value) != value:
         return None
+    family = bool(MODEL_PREFIX.match(value))
+    token = bool(_TOKEN.fullmatch(value)) and len(value) <= _MAX_ID_LENGTH
+    if secret:  # only a known family ID is ever reported from such a key
+        named = _is_model_key(hit.key) and not hit.nested
+        return "reference" if named and family and token else None
     if hit.nested:
         described = _words(hit.key)[-1:] and _words(hit.key)[-1] in _NOT_A_NAME
         text = any(character.isalpha() for character in value)
         return "skipped" if text and not described else None
-    family = bool(MODEL_PREFIX.match(value))
     if _words(hit.key)[-1] in _NOT_A_NAME and not family:
         return None
     if hit.runtime or _TEMPLATE.search(value):
         return "runtime_built"
-    token = bool(_TOKEN.fullmatch(value)) and len(value) <= _MAX_ID_LENGTH
     if family and token:
         return "reference"
     if not any(character.isalpha() for character in value):

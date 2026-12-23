@@ -1070,6 +1070,13 @@ def test_changelog_carries_open_known_issues_into_2_32_5():
         assert "`--interactive` was affected in 2.14.0 to 2.20.1" in words
         assert "has loaded the right file since 2.21.0" in words
         assert "already loaded the right file" not in words
+        breaking = words.split("Breaking:")[1]
+        assert "a key found only there is missing" in breaking
+        assert "exits 2" in breaking
+        assert "pass `--env-file`" in breaking
+    known = section("2.32.5").split("### Known issues")[1]
+    for text in ("2027-01-02", "`snapshot_stale`", "`migrate`", "`retirement-pr`"):
+        assert text in known
 
 
 def test_changelog_names_the_receipts_a_changed_plan_shape_invalidates():

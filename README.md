@@ -146,11 +146,14 @@ For benchmark runs, read the decision before acting:
   loaded the base `env_file` (or `.env.production`) without `--interactive`, so
   requests could be billed to the base account. `--interactive` was affected in
   2.14.0 to 2.20.1 and has loaded the right file since 2.21.0. `--env-file` and
-  `--no-env-file` still override both `env_file` settings. See
+  `--no-env-file` still override both `env_file` settings. Breaking: the base
+  file is no longer loaded when the overlay sets its own, so a key found only
+  there is missing, and an invalid overlay `env_file` now exits 2. Put every
+  needed key in the overlay's file, or pass `--env-file`. See
   [configuration](https://github.com/feronovak/llm-preflight/blob/main/docs/reference/configuration.md).
 
-See the [CHANGELOG](https://github.com/feronovak/llm-preflight/blob/main/CHANGELOG.md) for the full 2.32.5 entries and the
-known issues.
+See the [CHANGELOG](https://github.com/feronovak/llm-preflight/blob/main/CHANGELOG.md) for the full 2.32.5 entries, including
+the `Breaking:` change and the known issues.
 
 Everything else is on the [releases page](https://github.com/feronovak/llm-preflight/releases).
 

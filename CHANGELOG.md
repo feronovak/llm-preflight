@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented here.
 
+## Unreleased
+
+### Changed
+
+- The 51 retired rows last read on 2026-12-02 and 2026-12-09 (40 Mistral, 8 MiniMax, `gemini-2.5-pro`, `gemini-2.5-flash` and the Bedrock Claude Sonnet 4 row) were read again on 2026-12-23; no status, date or replacement changed. `migrate` and `retirement-pr` keep reporting their outcomes through 2027-01-22 instead of `snapshot_stale` from January 2027. Breaking: every plan hash changes, including plans that name none of these models, so approval receipts verify as `mismatch`, `canary run` refuses until `canary approve` is run again, and pending `retirement-pr` approval comments no longer match. `gate` and `verify` verdicts do not change. See [model retirements](docs/guides/retirements.md).
+
 ## 2.32.5 - 2026-12-23
 
 ### Fixed

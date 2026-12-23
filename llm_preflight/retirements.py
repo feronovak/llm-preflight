@@ -420,14 +420,14 @@ _GEMINI = {
         source_url=GEMINI_DEPRECATIONS_URL,
         retirement_date="2026-12-01",
         replacement="gemini-3.8-flash",
-        as_of="2026-12-02",
+        as_of="2026-12-23",
     ),
     "gemini-2.5-flash": _row(
         "retired",
         source_url=GEMINI_DEPRECATIONS_URL,
         retirement_date="2026-12-01",
         replacement="gemini-3.5-flash-lite",
-        as_of="2026-12-02",
+        as_of="2026-12-23",
     ),
 }
 
@@ -496,7 +496,7 @@ _BEDROCK: dict[str, dict[str, Any]] = {
                 "ap-southeast-5 ap-southeast-7 il-central-1"
             ),
         ),
-        as_of="2026-12-02",
+        as_of="2026-12-23",
     ),
     "anthropic.claude-3-7-sonnet-20250219-v1:0": _bedrock(
         ("deprecated", "2026-11-13", "ap-south-1 eu-west-2"),
@@ -544,7 +544,7 @@ _BEDROCK: dict[str, dict[str, Any]] = {
 # table gives M2.1, M2 and M2-her no date. Music models are not text models.
 _MINIMAX: dict[str, dict[str, Any]] = {
     **{
-        model: _minimax("retired", "2026-11-18", as_of="2026-12-02")
+        model: _minimax("retired", "2026-11-18", as_of="2026-12-23")
         for model in (
             "minimax-m2.5",
             "minimax-m2.5-highspeed",
@@ -553,7 +553,7 @@ _MINIMAX: dict[str, dict[str, Any]] = {
         )
     },
     **{
-        model: _minimax("retired", as_of="2026-12-02")
+        model: _minimax("retired", as_of="2026-12-23")
         for model in (
             "minimax-m2.1",
             "minimax-m2.1-highspeed",
@@ -597,7 +597,7 @@ _MISTRAL: dict[str, dict[str, Any]] = {
         "retired" if retires < "2026-12-02" else "deprecated",
         retires,
         replacement,
-        as_of="2026-12-02" if retires < "2026-12-02" else "2026-12-19",
+        as_of="2026-12-23" if retires < "2026-12-02" else "2026-12-19",
     )
     for models, retires, replacement in (
         (("codestral-2508",), "2026-12-31", None),
@@ -659,8 +659,8 @@ _MISTRAL: dict[str, dict[str, Any]] = {
     )
     for model in models
 }
-# The table gained this entry after the 2026-12-02 read, so it has its own date.
-_MISTRAL["codestral-2501"] = _mistral("retired", "2025-11-30", as_of="2026-12-09")
+# The table gained this entry after the other Mistral rows were first read.
+_MISTRAL["codestral-2501"] = _mistral("retired", "2025-11-30", as_of="2026-12-23")
 
 PUBLIC_RETIREMENTS: dict[tuple[str, str], dict[str, Any]] = {
     **{("anthropic", model): row for model, row in _ANTHROPIC.items()},

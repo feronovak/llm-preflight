@@ -1,4 +1,5 @@
 import json
+import time
 from datetime import date
 
 import pytest
@@ -275,3 +276,79 @@ def test_fix_pr_leaves_split_string_and_longer_id_alone(tmp_path):
     assert done == []
     assert [item["reason"] for item in failed] == ["token_not_found"]
     assert after == source
+
+
+@pytest.mark.usefixtures("table")
+@pytest.mark.parametrize(
+    ("name", "text"),
+    [
+        ("c.yaml", "model: ${{ inputs.model || 'gpt-gone' }}\n"),
+        ("c.yaml", "model: \"${{ inputs.model || 'gpt-gone' }}\"\n"),
+        ("app.py", 'create(model=resolve("gpt-gone"))\n'),
+        ("app.py", 'create(model=MODELS["gpt-gone"])\n'),
+        ("c.ts", "x({model: `${m || 'gpt-gone'}`})\n"),
+    ],
+)
+def test_family_id_inside_a_runtime_built_model_keeps_its_verdict(tmp_path, name, text):
+    report = _found(tmp_path, name, text)
+
+    assert _models(report) == [(1, "gpt-gone")]
+    assert report["decision"] == "fail"
+    assert report["coverage"]["runtime_built"] == 1
+
+
+@pytest.mark.usefixtures("table")
+def test_yaml_id_with_a_version_suffix_keeps_the_stem_and_is_not_edited(tmp_path):
+    source = b"model: gpt-gone@001\n"
+
+    done, failed, after = _apply(tmp_path, "c.yaml", source)
+
+    assert done == []
+    assert [item["model"] for item in failed] == ["gpt-gone"]
+    assert after == source
+
+
+def test_f_string_that_names_no_model_is_not_counted(tmp_path):
+    report = _found(
+        tmp_path,
+        "app.py",
+        '# picks a model\nlog(text=f"hi {name}")\nd = {"title": f"a {b}"}\n'
+        'why = f"no {x}"\n',
+    )
+
+    assert report["unresolved"] == []
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        'model = os.getenv("MODEL")\ncreate(model=model)\n',
+        'model = os.environ["MODEL"]\ncreate(model=model)\n',
+        'model = cfg["model"]\ncreate(model=model)\n',
+        'def f(model=""):\n    create(model=model)\n',
+    ],
+)
+def test_model_read_at_run_time_through_a_name_is_counted(tmp_path, source):
+    report = _found(tmp_path, "app.py", source)
+
+    assert report["references"] == []
+    assert [(item["line"], item["kind"]) for item in report["unresolved"]] == [
+        (2, "runtime_built")
+    ]
+
+
+@pytest.mark.parametrize(
+    ("name", "piece"),
+    [
+        ("c.json", '"model":['),
+        ("c.toml", "model=["),
+        ("c.yaml", '{model: "a-1"}, '),
+    ],
+)
+def test_unclosed_lists_and_long_flow_lines_take_linear_time(tmp_path, name, piece):
+    text = '{"model": 1}\n' + piece * 8_000
+
+    started = time.perf_counter()
+    audit_source_text(tmp_path / name, text, today=TODAY)
+
+    assert time.perf_counter() - started < 2

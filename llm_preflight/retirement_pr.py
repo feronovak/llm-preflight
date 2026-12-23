@@ -189,6 +189,7 @@ def _swap_text(
         if (
             position.kind == "reference"
             and text[position.start : position.end] == position.value
+            and text[position.end : position.end + 1] != "@"
         ):
             spans.setdefault((position.line, position.value), []).append(
                 (position.start, position.end)

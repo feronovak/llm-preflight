@@ -76,13 +76,12 @@ provider, except Bedrock and Foundry IDs, which stay `unknown`.
 
 The `Coverage:` line counts the rest. A model is runtime-built when it is a
 `${...}` or `{{...}}` template, a YAML alias, `process.env.X` without a
-default, or a `model`, `model_id` or `model_name` argument that is not a
-literal. A value at a model key that is not an ID, such as `local`, is
-skipped. Neither changes the decision or the exit code. A value that looks
-like a secret is never reported.
-
-The limits: shell text inside a workflow `run:` block and JavaScript variables
-are not followed, and a Python name is not traced to its value.
+default, a Python f-string at a model key, or a `model`, `model_id` or
+`model_name` argument that is not a literal. A value at a model key that is not
+an ID, such as `local`, is skipped. Neither changes the decision or the exit
+code. A known family ID quoted inside a runtime-built value, such as
+`${{ inputs.model || 'gpt-4o' }}`, is still a reference with its verdict. A
+value that looks like a secret is never reported.
 
 Inside a Git work tree the scan reads the files Git considers part of the
 project: tracked files, including those of initialized submodules, plus
@@ -122,24 +121,28 @@ exit `2` and write nothing: see
 
 ## What the scan does not see
 
-The scan reads quoted strings, backtick strings in JavaScript and TypeScript
-files, and unquoted `model:` or `model_id:` values in YAML. It reads comments
-and documentation strings too, so an ID named only in a comment counts. It
-reports a model ID only when the whole literal is the ID. It does not see:
+The scan reads what [What the scan reads](#what-the-scan-reads) lists. It reads
+comments and documentation strings for quoted family names too, so an ID named
+only in a comment counts. It does not see:
 
-- IDs with a prefix other than the ones it knows, such as `azure/gpt-5`,
-  `models/gemini-2.5-pro`, Bedrock `anthropic.claude-…` and Vertex
-  `claude-…@date` forms;
-- template strings with `${…}` interpolation, and IDs built by concatenation or
-  chosen at run time;
-- unquoted assignments outside YAML, such as `MODEL=gpt-5` in a `.env` file or
-  a TOML value without quotes, and unquoted YAML values under any key other
-  than `model:` or `model_id:` (`model_name:`, list items);
-- provider-prefixed forms such as `"openai:gpt-4o"`;
+- away from a model key or argument, an ID that does not start like a known
+  family, or that has a prefix such as `azure/gpt-5`, `models/gemini-2.5-pro`,
+  `openai:gpt-4o`, Bedrock `anthropic.claude-…` or an unquoted value outside
+  YAML;
+- a mapping nested under a model key, such as `model:` with `name: …` below
+  it, unless the ID is quoted and starts like a known family;
+- shell text inside a workflow `run:` block, and JavaScript and TypeScript
+  variables;
+- a Python name's value: a model passed by a name is counted as runtime-built
+  unless the literal bound to it is itself reported;
+- IDs built by concatenation or chosen at run time, which get no verdict;
 - files whose suffix is not in the list above (`.env`, `.go`, `.md` and so on).
 
-A model ID in one of these forms gets no retirement verdict from the scan, and
-an exit 0 is not evidence that none is in use.
+A YAML value such as `claude-3-haiku@20240307` is reported as
+`claude-3-haiku`, and `retirement-pr` does not edit it.
+
+A model ID in one of the unseen forms gets no retirement verdict from the scan,
+and an exit 0 is not evidence that none is in use.
 
 ## Verdicts
 

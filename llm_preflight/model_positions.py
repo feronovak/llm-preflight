@@ -12,7 +12,7 @@ from __future__ import annotations
 import ast
 import re
 import warnings
-from bisect import bisect_right
+from bisect import bisect_left, bisect_right
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from functools import lru_cache
@@ -166,20 +166,25 @@ def scan_positions(text: str, suffix: str) -> list[Position]:
     starts = _line_starts(text)
     found: dict[tuple[int, int], Position] = {}
     covered: list[tuple[int, int]] = []
+    family = list(_family_strings(text, suffix))
+    ends = {start: end for start, end, _ in family}
     for hit in _position_hits(text, suffix):
         kind = _kind(hit)
         if kind is None:
             continue
+        end = ends.get(hit.start, hit.end)
+        if kind == "reference" and end < hit.end and text[end] == "@":
+            continue  # `gpt-4@001` keeps the verdict of `gpt-4`
         line = bisect_right(starts, hit.start)
         found.setdefault(
             (hit.start, hit.end),
             Position(line, hit.start, hit.end, hit.value, hit.key, kind),
         )
-        if kind != "skipped":
+        if kind == "reference":
             covered.append((hit.start, hit.end))
     covered.sort()
     begins = [start for start, _ in covered]
-    for start, end, value in _family_strings(text, suffix):
+    for start, end, value in family:
         index = bisect_right(begins, start) - 1
         if (index >= 0 and start < covered[index][1]) or (start, end) in found:
             continue
@@ -253,6 +258,7 @@ _TOML_TOKEN = re.compile(
 
 def _token_hits(text: str, pattern: re.Pattern[str], separator: str) -> Iterator[_Hit]:
     tokens = [m for m in pattern.finditer(text) if m.lastgroup != "comment"]
+    closers = _closers(tokens)
     for index in range(1, len(tokens) - 1):
         if tokens[index].group() != separator:
             continue
@@ -266,24 +272,32 @@ def _token_hits(text: str, pattern: re.Pattern[str], separator: str) -> Iterator
         if value.lastgroup == "string":
             yield _quoted_hit(value.start(), value.group(), key)
         elif value.group() == "[":
-            yield from _listed_hits(tokens, index + 2, key, separator)
+            yield from _listed_hits(tokens, index + 2, key, closers)
+
+
+def _closers(tokens: list[re.Match[str]]) -> dict[int, int]:
+    """Where each bracket closes, by token index."""
+    closers: dict[int, int] = {}
+    opened: list[int] = []
+    for index, token in enumerate(tokens):
+        if token.group() in ("[", "{"):
+            opened.append(index)
+        elif token.group() in ("]", "}") and opened:
+            closers[opened.pop()] = index
+    return closers
 
 
 def _listed_hits(
-    tokens: list[re.Match[str]], index: int, key: str, separator: str
+    tokens: list[re.Match[str]], index: int, key: str, closers: dict[int, int]
 ) -> Iterator[_Hit]:
     """The strings that are direct items of the list starting at `index`."""
-    depth = 0
-    for position in range(index, len(tokens)):
-        token = tokens[position]
+    while index < len(tokens) and tokens[index].group() not in ("]", "}"):
+        token = tokens[index]
         if token.group() in ("[", "{"):
-            depth += 1
-        elif token.group() in ("]", "}"):
-            if not depth:
-                return
-            depth -= 1
-        elif not depth and token.lastgroup == "string":
+            index = closers.get(index, len(tokens))
+        elif token.lastgroup == "string":
             yield _quoted_hit(token.start(), token.group(), key)
+        index += 1
 
 
 def _quoted_hit(offset: int, quoted: str, key: str) -> _Hit:
@@ -299,6 +313,8 @@ _YAML_KEY = re.compile(
     r"(?P<key>\"[^\"]*\"|'[^']*'|[^\s:#{}\[\],'\"&*!|>-][^\s:#{}\[\],'\"]*)"
     r"[ \t]*:(?=\s|$|[\"'\[{])"
 )
+_SPACES = re.compile(r"\s*")
+_FLOW_END = re.compile(r"[,}\]]")
 _YAML_DECORATION = re.compile(r"(?:[&!][^\s\[\]{},]*[ \t]*)*")
 _YAML_ITEM = re.compile(r"(?P<indent>[ \t]*)-[ \t]+(?P<item>.*)")
 _YAML_MAPPING = re.compile(r"(?:[^'\"\[{]*?|" + _STRING + r")[ \t]*:(?:\s|$)")
@@ -340,30 +356,29 @@ def _yaml_hits(text: str) -> Iterator[_Hit]:
         elif listing and indent <= listing[1]:
             listing = None
         quoted = [m.span() for m in re.finditer(_STRING, code)]
+        opens = [start for start, _ in quoted]
         for match in _YAML_KEY.finditer(code):
-            if any(start < match.start("key") < end for start, end in quoted):
+            column = match.start("key")
+            inside = bisect_left(opens, column) - 1
+            if inside >= 0 and column < quoted[inside][1]:
                 continue
             key = match["key"].strip("\"'")
-            start = (
-                match.end()
-                + len(code[match.end() :])
-                - len(code[match.end() :].lstrip())
-            )
-            rest = code[start:]
-            rest_start = start + len(_YAML_DECORATION.match(rest)[0])  # type: ignore[index]
-            rest = code[rest_start:]
-            if rest.startswith(("|", ">")):
-                block = match.start("key")
+            after = _SPACES.match(code, match.end()).end()  # type: ignore[union-attr]
+            start = _YAML_DECORATION.match(code, after).end()  # type: ignore[union-attr]
+            if code.startswith(("|", ">"), start):
+                block = column
             elif not _is_model_key(key):
                 continue
-            elif not rest:
-                listing = (key, match.start("key"), None)
+            elif start == len(code):
+                listing = (key, column, None)
             else:
+                stop = None
                 if match.group().lstrip().startswith(("{", ",")) and not (
-                    rest.startswith(("'", '"', "[", "{", "$"))
+                    code.startswith(("'", '"', "[", "{", "$"), start)
                 ):
-                    rest = re.split(r"[,}\]]", rest, maxsplit=1)[0].rstrip()
-                yield from _yaml_value(text, offset + rest_start, rest, key)
+                    stop = _FLOW_END.search(code, start)
+                rest = code[start : stop.start() if stop else None].rstrip()
+                yield from _yaml_value(text, offset + start, rest, key)
 
 
 def _yaml_value(text: str, offset: int, rest: str, key: str) -> Iterator[_Hit]:
@@ -519,26 +534,17 @@ class _PythonSource:
         self, expression: ast.expr, key: str, runtime: bool, bound: set[str]
     ) -> list[_Hit]:
         """The literals an expression can give; with none, whether it is built."""
+        slot = runtime or _is_model_key(key)
         literals: list[_Hit] = []
-        built: list[ast.expr] = []
-        stack = [expression]
-        while stack:
-            node = stack.pop()
+        built = False
+        for node in _values(expression):
             if isinstance(node, ast.Constant):
                 if isinstance(node.value, str) and node.value:
                     literals.append(self.literal(node, node.value, key))
-            elif isinstance(node, ast.BoolOp):
-                stack.extend(node.values)
-            elif isinstance(node, ast.IfExp):
-                stack.extend((node.body, node.orelse))
-            elif isinstance(node, ast.List | ast.Tuple | ast.Set):
-                stack.extend(node.elts)
             elif isinstance(node, ast.JoinedStr):
-                built.append(node)
-            elif default := _lookup_default(node):
-                stack.append(default)
+                built = built or slot
             elif runtime and _name_of(node) not in bound:
-                built.append(node)
+                built = True
         if literals or not built:
             return literals
         start, end = self.span(expression)
@@ -587,6 +593,23 @@ def _lookup_default(node: ast.AST) -> ast.expr | None:
     return next((k.value for k in node.keywords if k.arg == "default"), None)
 
 
+def _values(expression: ast.expr) -> Iterator[ast.expr]:
+    """What a value can be: through `or`, `if`, lists and lookup defaults."""
+    stack = [expression]
+    while stack:
+        node = stack.pop()
+        if isinstance(node, ast.BoolOp):
+            stack.extend(node.values)
+        elif isinstance(node, ast.IfExp):
+            stack.extend((node.body, node.orelse))
+        elif isinstance(node, ast.List | ast.Tuple | ast.Set):
+            stack.extend(node.elts)
+        elif default := _lookup_default(node):
+            stack.append(default)
+        else:
+            yield node
+
+
 def _assignments(node: ast.AST) -> Iterator[tuple[str, ast.expr]]:
     """Each name an assignment or parameter default gives a value."""
     if isinstance(node, ast.Assign | ast.AnnAssign) and node.value:
@@ -606,18 +629,22 @@ def _assignments(node: ast.AST) -> Iterator[tuple[str, ast.expr]]:
 
 def _bound_names(nodes: list[ast.AST]) -> set[str]:
     """Names bound to a literal the scan reports: passing one on adds nothing."""
-    bound = set()
-    for node in nodes:
-        for name, value in _assignments(node):
-            parts = (value,) if isinstance(value, ast.Constant) else ast.walk(value)
-            if any(
-                isinstance(part, ast.Constant)
-                and isinstance(part.value, str)
-                and (_is_model_key(name) or MODEL_PREFIX.match(part.value))
-                for part in parts
-            ):
-                bound.add(name)
-    return bound
+    return {
+        name
+        for node in nodes
+        for name, value in _assignments(node)
+        if any(_is_reported(name, part) for part in _values(value))
+    }
+
+
+def _is_reported(name: str, node: ast.expr) -> bool:
+    """A literal at a model key, or one the family rule reports anywhere."""
+    if not isinstance(node, ast.Constant) or not isinstance(node.value, str):
+        return False
+    if not node.value:
+        return False
+    family = MODEL_PREFIX.match(node.value) and _TOKEN.fullmatch(node.value)
+    return bool(family) or _kind(_Hit(0, 0, node.value, name)) is not None
 
 
 def _imported_names(nodes: list[ast.AST]) -> set[str]:

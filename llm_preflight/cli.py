@@ -861,7 +861,7 @@ def dry_run_plan(
     plan = {
         "benchmark": config.get("name", "llm-benchmark"),
         # The receipt hashes this plan. Keep model id, base URL and mock
-        # response with only credential values masked. catalog_output is the
+        # response with only credential strings masked. catalog_output is the
         # redacted form printed by --catalog; do not use it here.
         "models": [
             without_credentials(

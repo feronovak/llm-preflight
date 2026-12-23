@@ -1020,3 +1020,54 @@ def test_custom_prompt_request_unchanged_by_mistral_top_p_rule():
     assert profile_request_options(
         _STARTER_REQUEST, profile, keep_mistral_top_p=True
     ) == profile_request_options(_STARTER_REQUEST, profile)
+
+
+# Pinned from llm-preflight 2.32.3.
+_CREDENTIAL_FREE_HASHES = {
+    "config_sha256": "83c1e668012c6738139e413a28dc5593d0ce909b9716f3c0b1f3a4464624b921",  # pragma: allowlist secret
+    "contract_sha256": "7533b5cfcc6a7b9fcfeff88c18fbf6e35a3dd39167b6b3cda9fd5d669d846fa6",  # pragma: allowlist secret
+    "routes_sha256": "31289938b07d4702f37834ffe73f1173a8b9218fc864d5019e70ddca7bb2bfc7",  # pragma: allowlist secret
+}
+_CREDENTIAL_FREE_REQUEST = "540262c53a98ab3addee4f09c2b67bee984e456f85d8743749b132187c784df3"  # pragma: allowlist secret
+
+
+def _credential_config(secret):
+    tool_headers = {"Authorization": f"Bearer {secret}", "x-api-key": secret}
+    provider_options = {"tools": [{"type": "mcp", "headers": tool_headers}]}
+    return {
+        "prompt": "Say ok",
+        "request": {"api_key": secret, "provider_options": provider_options},
+        "models": [
+            {
+                **ROUTE,
+                "api_key": secret,
+                "headers": {"Authorization": f"Bearer {secret}"},
+            }
+        ],
+    }
+
+
+def test_rotating_a_credential_string_keeps_every_fingerprint():
+    def fingerprints(secret):
+        config = _credential_config(secret)
+        return provenance(config, config["models"], "price")
+
+    assert fingerprints("synthetic-one") == fingerprints("synthetic-two")
+
+
+def test_fingerprints_without_credential_like_keys_are_unchanged():
+    config = {
+        "prompt": "Say ok",
+        "validation": {"json_object": True},
+        "request": {"temperature": 0, "max_output_tokens": 64},
+        "models": [
+            {**ROUTE, "headers": {"Authorization": "Bearer synthetic", "X-A": "b"}}
+        ],
+    }
+
+    observed = provenance(config, config["models"], "price")
+
+    assert {
+        key: observed[key] for key in _CREDENTIAL_FREE_HASHES
+    } == _CREDENTIAL_FREE_HASHES
+    assert observed["prompts"][0]["request_sha256"] == _CREDENTIAL_FREE_REQUEST

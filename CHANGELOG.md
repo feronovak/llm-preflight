@@ -4,6 +4,14 @@ All notable changes to this project are documented here.
 
 ## Unreleased
 
+### Fixed
+
+- A change under a key with a credential-like name, such as a JSON-schema property named `token_type`, `next_page_token` or `reset_password`, now changes the fingerprints. Before, the whole value under such a key was masked before hashing, so `gate` could answer `pass` for a changed contract. Only a string or `null` under such a key is masked now; objects and lists are read through, and numbers and booleans are hashed. Credential strings stay out of the hashes, and printed and saved output is redacted as before. Breaking: a hash changes only for a config with a credential-like key holding an object, list, number or boolean (or such a key inside a `headers` object other than a route's own headers). Under `validation`, `tools` or a prompt's `validation`, where `gate` answered `pass` for a record made before this change it now answers `blocked` / `contract_changed`, `canary run` refuses its standing approval and `compare` reports older results as `incompatible`. Under `request`, including `provider_options`, `gate` answers `blocked` / `prompt_changed`, an approval receipt verifies as `mismatch` (`--dry-run --verify-approval-receipt` exits 1 and `migrate --run` refuses), `canary run` refuses its standing approval and a pending `retirement-pr` approval comment no longer matches. Run the check and `attest` it again, record the receipt again with `--dry-run --approval-receipt --replace-approval-receipt`, approve the canary again with `canary approve`, and use the new `plan=<8 hex>` from the next `retirement-pr` run. Configs without such a key are unchanged. See [proof of preflight](docs/guides/proof-of-preflight.md).
+
+### Known issues
+
+- A string directly under a credential-like key is still masked even when it is not a credential, so changing `"enum": [{"token_type": "bearer"}]` to `"mac"` does not change a fingerprint.
+
 ## 2.32.3 - 2026-12-22
 
 ### Fixed

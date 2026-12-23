@@ -10,14 +10,17 @@ from pathlib import Path
 import pytest
 
 from llm_preflight import change_plan as change_plan_module
-from llm_preflight import cli
+from llm_preflight import cli, mcp
 from llm_preflight.approval import (
+    create_standing_approval,
+    verify_standing_approval,
     create_approval_receipt,
     verify_approval_receipt,
     write_approval_receipt,
 )
 from llm_preflight.change_plan import git_change_plan
 from llm_preflight.cli import dry_run_output, dry_run_plan
+from llm_preflight.contracts import provenance
 from llm_preflight.redaction import redact_secrets
 
 
@@ -1002,3 +1005,109 @@ def test_cli_receipt_mismatches_when_only_the_url_path_token_changes(
 
     assert (same_code, same["approval_verification"]["state"]) == (0, "recorded")
     assert (code, changed["approval_verification"]["state"]) == (1, "mismatch")
+
+
+def _schema_plan(kind):
+    schema = {"type": "object", "properties": {"token_type": {"type": kind}}}
+    return dry_run_plan(
+        {
+            "name": "checkout",
+            "prompt": "Reply with ok.",
+            "models": [{"provider": "mock", "model": "local", "response": "ok"}],
+            "request": {"provider_options": {"response_schema": schema}},
+            "repetitions": 1,
+            "warmups": 0,
+        }
+    )
+
+
+def test_approval_receipt_mismatches_when_a_credential_named_request_schema_field_changes():
+    now = datetime(2026, 10, 17, tzinfo=timezone.utc)
+    receipt = create_approval_receipt(
+        _schema_plan("string"),
+        note="Reviewed the bounded checkout.",
+        expires_at="2026-11-17T00:00:00+00:00",
+        now=now,
+    )
+
+    def state(kind):
+        return verify_approval_receipt(receipt, _schema_plan(kind), now=now)["state"]
+
+    assert state("string") == "recorded"
+    assert state("integer") == "mismatch"
+
+
+def test_standing_approval_mismatches_when_a_credential_named_validation_field_changes():
+    def evidence(kind):
+        schema = {"type": "object", "properties": {"token_type": {"type": kind}}}
+        config = {
+            "name": "checkout",
+            "prompt": "Reply with ok.",
+            "validation": {"json_schema": schema},
+            "models": [{"provider": "openai", "model": "gpt-4.1-mini"}],
+        }
+        fingerprints = provenance(config, config["models"], "price")
+        return dry_run_plan(config), {
+            "contract_sha256": fingerprints["contract_sha256"],
+            "routes_sha256": fingerprints["routes_sha256"],
+            "selection_sha256": "s" * 64,
+        }
+
+    now = datetime(2026, 10, 17, tzinfo=timezone.utc)
+    receipt = create_standing_approval(
+        *evidence("string"),
+        period_ceiling_usd=1.0,
+        period_max_requests=100,
+        note="Reviewed.",
+        expires_at="2027-06-01T00:00:00+00:00",
+        now=now,
+    )
+
+    def check(kind):
+        return verify_standing_approval(receipt, *evidence(kind), now=now)
+
+    assert check("string")["state"] == "recorded"
+    assert check("integer")["state"] == "mismatch"
+    assert "contract_sha256" in check("integer")["reason"]
+
+
+def test_dry_run_output_still_redacts_credential_named_schema_fields(
+    monkeypatch, tmp_path, capsys
+):
+    schema = {"type": "object", "properties": {"token_type": {"const": "marker-value"}}}
+    config = {
+        "prompt": "Reply with ok.",
+        "models": [{"provider": "mock", "model": "local", "response": "ok"}],
+        "request": {"provider_options": {"response_schema": schema}},
+    }
+    path = tmp_path / "benchmark.json"
+    path.write_text(json.dumps(config))
+    monkeypatch.chdir(tmp_path)
+
+    monkeypatch.setattr(
+        sys, "argv", ["llm-preflight", str(path), "--dry-run", "--json"]
+    )
+    cli.main()
+    printed = capsys.readouterr().out
+    served = mcp._response(
+        {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {"name": "dry_run_plan", "arguments": {"config": path.name}},
+        },
+        tmp_path,
+    )["result"]
+    exported = tmp_path / "plan.json"
+    answers = iter(["all", "", "1", "4", "x", str(exported), "p"])
+    cli.interactive_selection(
+        copy.deepcopy(config),
+        input_fn=lambda _: next(answers),
+        output_fn=lambda _: None,
+        workflow=True,
+    )
+
+    assert served["isError"] is False
+    for output in (printed, json.dumps(served), exported.read_text()):
+        assert "[REDACTED]" in output
+        assert "marker-value" not in output

@@ -406,6 +406,10 @@ _YAML_SPACED_KEY = re.compile(
     r"(?:[ \t]+[^\s:#\[\]{}'\"]+)*)"
     r"[ \t]*:(?=\s|$)"
 )
+_FLOW_SPACED_KEY = re.compile(
+    r"[{,][ \t]*(?P<key>[^\s#\-\[\]{}'\"&*!|>:,][^\s:#\[\]{}'\",]*"
+    r"(?:[ \t]+[^\s:#\[\]{}'\",]+)+)[ \t]*:(?=\s|$)"
+)
 
 
 def _yaml_secret_spans(text: str) -> Iterator[tuple[int, int]]:
@@ -430,7 +434,9 @@ def _yaml_secret_spans(text: str) -> Iterator[tuple[int, int]]:
         quoted = [m.span() for m in re.finditer(_STRING, code)]
         opens = [start for start, _ in quoted]
         spaced = _YAML_SPACED_KEY.match(code)
-        for match in filter(None, (spaced, *_YAML_KEY.finditer(code))):
+        keys = [*_YAML_KEY.finditer(code), *_FLOW_SPACED_KEY.finditer(code)]
+        keys.sort(key=lambda match: match.start("key"))
+        for match in filter(None, (spaced, *keys)):
             column = match.start("key")
             if offset + column < end:
                 continue
@@ -443,7 +449,7 @@ def _yaml_secret_spans(text: str) -> Iterator[tuple[int, int]]:
             after = _SPACES.match(code, match.end()).end()  # type: ignore[union-attr]
             value = _YAML_DECORATION.match(code, after).end()  # type: ignore[union-attr]
             if code.startswith(("{", "["), value):
-                end = _closing(text, offset + value, _FLOW_TOKEN)
+                end = _closing(text, offset + value, _FLOW_BRACKET)
                 yield offset + value, end
             elif value == len(code) or code.startswith(("|", ">"), value):
                 block = (column, value == len(code), offset + len(line))
@@ -619,6 +625,12 @@ _YAML_MAPPING = re.compile(r"(?:[^'\"\[{]*?|" + _STRING + r")[ \t]*:(?:\s|$)")
 _FLOW_TOKEN = re.compile(
     rf"(?P<string>{_STRING})|(?P<comment>(?<!\S)#[^\n]*)|(?P<punct>[\[\]{{}},])"
     r"|(?P<bare>[^\s\[\]{},'\"#][^\[\]{},#\r\n]*)"
+)
+# The same for finding where a collection closes: a bare word also ends at `: `,
+# so that a quote after it starts a string.
+_FLOW_BRACKET = re.compile(
+    rf"(?P<string>{_STRING})|(?P<comment>(?<!\S)#[^\n]*)|(?P<punct>[\[\]{{}},:])"
+    r"|(?P<bare>[^\s\[\]{},'\"#:](?:[^\[\]{},#\r\n:]|:(?!\s))*)"
 )
 _YAML_NOT_TEXT = {"", "~", "null", "true", "false"}
 _YAML_ENTRY = re.compile(
@@ -815,7 +827,7 @@ _SCRIPT_TOKEN = _commented(
 )
 # `name = {`, `name: [` and `name: Type = {`.
 _SCRIPT_OPENER = re.compile(
-    r"(?<![\w$.\-])(?<!\bcase )(?P<key>\"[\w$.\-]+\"|'[\w$.\-]+'|[A-Za-z_$][\w$.]*)"
+    r"(?<![\w$.\-])(?<!\bcase )(?P<key>\"[^\"\\\n]+\"|'[^'\\\n]+'|[A-Za-z_$][\w$.]*)"
     r"\??\s*(?:(?::[^=\n{};]{0,200})?=|:)\s*(?P<open>[\[{])"
 )
 

@@ -82,9 +82,11 @@ table, object or list under such a key or variable, such as `model` below
 `secrets:`.
 
 YAML, JSON and TOML are read by pattern, not by a parser, so unusual layouts
-can still print: for example an object that starts on the line after a key
-inside a `{...}` collection, a quoted string that holds a form feed or a U+2028
-line separator, or quoted text that goes on with less indentation than its key.
+can still print: for example, inside a YAML `{...}` collection, a value after an
+unquoted word with an apostrophe (such as `it's`), after a tag or anchor in front
+of a quoted bracket, or in an object that starts on the line after its key; and a
+value after a quoted string that holds a form feed or a U+2028 line separator,
+or that goes on with less indentation than its key.
 In JavaScript and TypeScript, a regular expression that holds a bracket can
 also end a block too early.
 

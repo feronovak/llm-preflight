@@ -696,6 +696,13 @@ BELOW_A_SECRET_KEY = [
     ("c.yaml", "MODEL_COOKIES: VALUE\n"),
     # A `/*` that never closes is no comment, so later blocks are still seen.
     ("c.ts", 'const re = /[/*]/;\nconst secrets = { model: "VALUE" };\n'),
+    # Quoted and spaced key names, and brackets that are only text.
+    ("c.ts", 'x = { "client secrets": { model1: "VALUE" } };\n'),
+    ("c.js", "x = { 'vault/secrets': { model1: 'VALUE' } };\n"),
+    ("c.yaml", "app: {client secrets: {model1: VALUE}}\n"),
+    ("c.yaml", "app: {a: b, client secrets: {model1: VALUE}}\n"),
+    ("c.yaml", 'auth: {pattern: "x]}", model1: VALUE}\n'),
+    ("c.yaml", "secrets: {\n  a: b # see }\n  model1: VALUE\n}\n"),
 ]
 
 
@@ -738,6 +745,7 @@ def test_a_bundled_id_below_a_secret_key_is_reported(tmp_path, name, template):
         # A marked key or a bracket that is only text opens no block.
         ("c.yaml", 'note: "x, secrets: { y"\nmodel: zeta-1\n'),
         ("c.ts", '// secrets = {\nconst model = "zeta-1";\n'),
+        ("c.yaml", "auth: {scope: 'read[all]'}\nname: 'app'\nmodel: zeta-1\n"),
     ],
 )
 def test_a_model_outside_a_secret_block_is_still_reported(tmp_path, name, text):

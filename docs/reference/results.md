@@ -1,6 +1,6 @@
 # Result JSON schema
 
-**Last reviewed:** 2026-12-22 · **As of:** v2.32.5
+**Last reviewed:** 2026-12-22 · **As of:** v2.32.6
 
 `llm-preflight CONFIG --json` writes one result object to standard output. Saved
 `results/*.json` files use the same schema. The current `schema_version` is

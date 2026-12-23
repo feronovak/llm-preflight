@@ -2,7 +2,7 @@
 
 <!-- mcp-name: io.github.feronovak/llm-preflight -->
 
-**Last reviewed:** 2026-12-22 · **As of:** v2.32.5
+**Last reviewed:** 2026-12-22 · **As of:** v2.32.6
 
 [![PyPI](https://img.shields.io/pypi/v/llm-preflight)](https://pypi.org/project/llm-preflight/)
 [![Tests](https://github.com/feronovak/llm-preflight/actions/workflows/tests.yml/badge.svg)](https://github.com/feronovak/llm-preflight/actions/workflows/tests.yml)
@@ -142,19 +142,34 @@ For benchmark runs, read the decision before acting:
 
 ## New
 
-- `--env NAME` now loads the `env_file` of that environment, so a run,
-  `--doctor` or `--replay` uses its credentials. In 2.14.0 to 2.32.4 they
-  loaded the base `env_file` (or `.env.production`) without `--interactive`, so
-  requests could be billed to the base account. `--interactive` was affected in
-  2.14.0 to 2.20.1 and has loaded the right file since 2.21.0. `--env-file` and
-  `--no-env-file` still override both `env_file` settings. Breaking: the base
-  file is no longer loaded when the overlay sets its own, so a key found only
-  there is missing, and an invalid overlay `env_file` now exits 2. Put every
-  needed key in the overlay's file, or pass `--env-file`. See
-  [configuration](https://github.com/feronovak/llm-preflight/blob/main/docs/reference/configuration.md).
+- `--audit-source` finds a model by where it is (config keys, Python model
+  arguments and defaults, known SDK calls), whatever its name. An ID without
+  data is reported as `unknown (no data)`, and a new `Coverage:` line counts
+  what was found and skipped. Breaking: retired and retiring IDs that were
+  missed before are now found, so `--audit-source --ci` can exit 1 or 3 where
+  it exited 0, and `--change-plan` and `retirement-pr` read IDs the same way.
+  See [what the scan reads](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/retirements.md#what-the-scan-reads).
+- `retirement-pr` no longer edits over uncommitted work. Breaking: when it
+  finds some, it exits 2 and writes nothing where it edited and exited 0.
+  Commit first, or pass `--allow-dirty`. See the
+  [retirement fix guide](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/retirement-fix-pr.md).
+- Price and retirement rows that would have gone stale from January 2027 were
+  re-read and re-dated. Breaking: every plan hash changes, so record approval
+  receipts again with
+  `--dry-run --approval-receipt --replace-approval-receipt`, and use the new
+  `plan=<8 hex>` for `retirement-pr`. For each paid canary, run
+  `canary approve --replace`, move the old ledger file away, then run
+  `canary run` once with `--start-ledger`.
+- `qwen4-max` no longer has a bundled cache-write rate. Breaking: a run that
+  reports cache writes ends `inconclusive` (exit 3).
+- New users: the provider starter passes `--contract-check` as written, a
+  failing check says why, and `init` warns when the chosen model is retired or
+  retiring.
+- A prompt that gets no input without a terminal says what to pass instead.
+  Breaking: these cases exit 2 where they exited 130.
 
-See the [CHANGELOG](https://github.com/feronovak/llm-preflight/blob/main/CHANGELOG.md) for the full 2.32.5 entries, including
-the `Breaking:` change and the known issues.
+See the [CHANGELOG](https://github.com/feronovak/llm-preflight/blob/main/CHANGELOG.md) for the full 2.32.6 entries, including
+the `Breaking:` changes and the known issues.
 
 Everything else is on the [releases page](https://github.com/feronovak/llm-preflight/releases).
 

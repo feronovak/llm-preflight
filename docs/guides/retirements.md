@@ -1,6 +1,6 @@
 # Model retirements: the bundled snapshot and its verdict
 
-**Last reviewed:** 2026-12-22 · **As of:** v2.32.5
+**Last reviewed:** 2026-12-22 · **As of:** v2.32.6
 
 Providers retire models on published schedules. llm-preflight bundles a
 hand-reviewed snapshot of the official Anthropic, OpenAI, selected Gemini, Foundry
@@ -91,7 +91,10 @@ default, a Python f-string at a model key, or a `model`, `model_id` or
 an ID, such as `local`, is skipped. Neither changes the decision or the exit
 code. A known family ID quoted inside a runtime-built value, such as
 `${{ inputs.model || 'gpt-4o' }}`, is still a reference with its verdict. A
-value that looks like a secret is never reported.
+value that looks like a secret is not reported, with two known exceptions: a bare YAML
+value that starts like a known family under a secret-marked key
+(`MODEL_PASSWORD: o1-…`), and an ID-shaped value under a key such as
+`DB_PASS_MODEL`. Review the output before sharing it.
 
 Inside a Git work tree the scan reads the files Git considers part of the
 project: tracked files, including those of initialized submodules, plus

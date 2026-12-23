@@ -2,7 +2,7 @@
 
 All notable changes to this project are documented here.
 
-## Unreleased
+## 2.32.6 - 2026-12-23
 
 ### Changed
 
@@ -18,7 +18,16 @@ All notable changes to this project are documented here.
 - `retirement-pr` no longer edits over uncommitted work. Breaking: with uncommitted changes to tracked files under `--source`, a file it would edit that the repository does not track (untracked, ignored or inside a nested repository), a file it would edit that is marked `skip-worktree` or `assume-unchanged` (changed or not), or a repository Git cannot compare with `HEAD`, it now exits 2 and writes nothing where it edited the files and exited 0. Commit first, or pass the new `--allow-dirty` flag for the old behaviour. See the [retirement fix guide](docs/guides/retirement-fix-pr.md).
 - `--change-plan` without a config now says that it needs one.
 - The README commands run from a `pip install`, without a source checkout.
-- `--audit-source` no longer skips model references while still printing a confident decision. A model is now found by where it is: config keys with `model` as a word (such as `default_model` or `MODEL`, quoted or not), Python model arguments, assignments and `os.getenv` defaults, and known SDK calls, whatever its name. An ID without data is reported as `unknown (no data)` and counted. A new `Coverage:` line (JSON and MCP `coverage` and `unresolved`) counts references, unknown, runtime-built and skipped, and the footer now counts the same unknown IDs as the decision line. `retirement-pr` edits exactly the text the audit read. Breaking: retired and retiring IDs that were missed before are now found, such as most bundled Mistral rows and `M2-her`, so `--audit-source --ci` can exit 1 or 3 where it exited 0; and a newly found ID that the `retirement-pr` contract does not cover makes its verdict `inconclusive`, with no approval line. `--change-plan` reads IDs the same way, so a changed file with an ID-shaped value at a model key (also `data_model: user-v2`) now sets `requires_preflight_review`, and a trigger's `provider` can be `null`. A value under a key that marks a secret is not read as a model unless it is a known family ID, and an ID behind an unknown route prefix such as `azure/` gets no verdict. See [retirements](docs/guides/retirements.md#what-the-scan-reads).
+- `--audit-source` no longer skips model references while still printing a confident decision. A model is now found by where it is: config keys with `model` as a word (such as `default_model` or `MODEL`, quoted or not), Python model arguments, assignments and `os.getenv` defaults, and known SDK calls, whatever its name. An ID without data is reported as `unknown (no data)` and counted. A new `Coverage:` line (JSON and MCP `coverage` and `unresolved`) counts references, unknown, runtime-built and skipped, and the footer now counts the same unknown IDs as the decision line. `retirement-pr` edits exactly the text the audit read. Breaking: retired and retiring IDs that were missed before are now found, such as most bundled Mistral rows and `M2-her`, so `--audit-source --ci` can exit 1 or 3 where it exited 0; and a newly found ID that the `retirement-pr` contract does not cover makes its verdict `inconclusive`, with no approval line. `--change-plan` reads IDs the same way, so a changed file with an ID-shaped value at a model key (also `data_model: user-v2`) now sets `requires_preflight_review`, and a trigger's `provider` can be `null`. A value under a key that marks a secret is not read as a model unless it is a known family ID (see the known issues for two exceptions), and an ID behind an unknown route prefix such as `azure/` gets no verdict. See [retirements](docs/guides/retirements.md#what-the-scan-reads).
+
+### Known issues
+
+- A string directly under a credential-like key is still masked even when it is not a credential, so changing `"enum": [{"token_type": "bearer"}]` to `"mac"` does not change a fingerprint.
+- Also in 2.32.0 to 2.32.5: an `openai_compatible` entry whose `base_url` is OpenRouter still sends `provider_options` `models` and `preset`, so the model that answers can differ from the planned one.
+- Also in 2.32.0 to 2.32.5: on some OpenAI-compatible, OpenRouter, xAI and non-strict Anthropic and Responses routes, `stream` and `stream_options` in `provider_options` are still sent, and can fail a sample after the request is sent or leave it without token counts.
+- Also in 2.32.0 to 2.32.5: `provider_options` can add input that the cost estimate does not count: tool definitions in `provider_options.tools`, OpenRouter `plugins`, Gemini `cachedContent` (except on Gemini 4) and, with `adapter: openai_responses` on a provider other than `openai`, `previous_response_id` and `conversation`.
+- Also in 2.32.0 to 2.32.5: an unknown top-level config key is ignored without a warning, so a misspelled `validation` falls back to the non-empty check.
+- `--audit-source` can print a secret as a model ID in two cases: a bare YAML value that starts like a known model family under a secret-marked key (`MODEL_PASSWORD: o1-…`), and any ID-shaped value under a key such as `DB_PASS_MODEL`. Review the output before sharing it. See [retirements](docs/guides/retirements.md#what-the-scan-reads).
 
 ## 2.32.5 - 2026-12-23
 

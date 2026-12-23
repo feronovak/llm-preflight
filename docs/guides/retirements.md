@@ -224,7 +224,7 @@ from the ID.
   [model lifecycle page](https://docs.aws.amazon.com/bedrock/latest/userguide/model-lifecycle-legacy.html)
   and the
   [Amazon Ergo model card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-ergo-1-0.html),
-  read on 2026-12-02, keyed by the base model ID the page prints. AWS dates each
+  last read on 2026-12-19 (the Sonnet 4 row on 2026-12-23), keyed by the base model ID the page prints. AWS dates each
   Region group separately and lists only the Regions an EOL date covers, so
   `--doctor`, `--dry-run` and `migrate` (also the MCP `migrate_plan` tool) read
   the Region of the `bedrock-runtime` `base_url`. The verdict strips an

@@ -349,6 +349,16 @@ selected file was unreadable, the decision is `inconclusive`: an audit that read
 `retirements.snapshot.valid_until` are the same calculation over the rows of
 the selected models, and are absent when none has a non-retired row.
 
+`call_sites` lists each [checked SDK call](../guides/retirements.md#calls-that-still-break-after-a-swap):
+`path`, `line`, `provider`, `model`, `target_model` (both `null` when not
+readable or not a listed model; `target_model` is also `null` when the call is
+judged against several), `target_reason`, `result` (`still_breaks`,
+`needs_review`, `swap_only` or `ok`), `findings` and `not_checked`. A finding
+has `rule`, `effect` (`breaks` or `may_break`), `field`, `message`, `fix`,
+`source_url`, `as_of` and `data_source`; it never holds the argument's value.
+`call_summary` counts `found`, the four results, which add up to `found`, and
+`files_not_parsed`. Neither changes `decision`.
+
 ## Preflight record
 
 `llm-preflight attest RESULT` writes a portable record of a saved

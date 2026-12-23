@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from . import retirements
+from .call_sites import Call, judge, read_calls
 from .git import run_git
 from .model_data import DEFAULT_OVERLAY, active, active_label
 from .model_positions import Position, bundled_ids, scan_positions
@@ -148,7 +149,9 @@ def audit_source(path: Path, today: date | None = None) -> dict[str, Any]:
     files, file_selection, file_selection_reason = _project_files(root)
     references: list[dict[str, Any]] = []
     unresolved: list[dict[str, Any]] = []
+    calls: list[Call] = []
     unreadable = 0
+    unparsed = 0
     for file_path in files:
         # One file that is not UTF-8 or may not be read leaves the rest audited.
         try:
@@ -162,6 +165,10 @@ def audit_source(path: Path, today: date | None = None) -> dict[str, Any]:
         found, built = _scan_text(text, file_path.suffix, shown, current)
         references.extend(found)
         unresolved.extend(built)
+        if file_path.suffix.casefold() == ".py":
+            made = read_calls(text, shown, _provider_for)
+            unparsed += made is None
+            calls.extend(made or ())
     scanned = len(files) - unreadable
     summary = _summary_fields(references)
     if not scanned:
@@ -177,6 +184,8 @@ def audit_source(path: Path, today: date | None = None) -> dict[str, Any]:
         "references": references,
         "coverage": _coverage(references, unresolved),
         "unresolved": unresolved,
+        # Advisory: call sites never change the decision.
+        **judge(calls, references, current, bundled_ids() | _overlay_ids(), unparsed),
         **summary,
     }
 

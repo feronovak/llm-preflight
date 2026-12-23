@@ -639,8 +639,89 @@ def _audit_unresolved_lines(unresolved: list[dict[str, Any]]) -> list[str]:
     return lines
 
 
+def _calls_line(summary: dict[str, int]) -> str:
+    breaking, review = summary["still_breaks"], summary["needs_review"]
+    line = (
+        f"Calls: {summary['found']} found; "
+        f"{breaking} still {_verb(breaking, 'break')}, "
+        f"{review} {_verb(review, 'need')} review, "
+        f"{summary['swap_only']} {_verb(summary['swap_only'], 'need')} only the new ID"
+    )
+    if summary["ok"]:
+        line += f", {summary['ok']} unchanged"
+    if summary["files_not_parsed"]:
+        files = _counted(summary["files_not_parsed"], "Python file")
+        line += f"; {files} not parsed, so not checked"
+    return f"{line}."
+
+
+def _verb(count: int, verb: str) -> str:
+    return f"{verb}s" if count == 1 else verb
+
+
+def _call_lines(site: dict[str, Any]) -> list[str]:
+    model = site["model"] or "model not shown"
+    target = site["target_model"]
+    if target and target != site["model"]:
+        model = f"{model} -> {target}"
+    lines = [f"  {site['path']}:{site['line']} ({model}) — {site['result']}"]
+    for item in site["findings"]:
+        lines.append(
+            f"    {item['effect']}: {item['rule']} ({item['field']}): "
+            f"{item['message']} {item['fix']}"
+        )
+        lines.append(f"      {item['source_url']} (checked {item['as_of']})")
+    if site["not_checked"]:
+        lines.append(
+            f"    Not checked: {', '.join(site['not_checked'])} "
+            f"({site['target_reason']})"
+        )
+    return lines
+
+
+def _audit_call_lines(audit: dict[str, Any], show_all: bool) -> list[str]:
+    summary = audit["call_summary"]
+    if not summary["found"] and not summary["files_not_parsed"]:
+        return []
+    lines = [_calls_line(summary)]
+    sites = audit["call_sites"]
+    if not show_all:
+        sites = [site for site in sites if site["result"] == "still_breaks"]
+    shown = sites if show_all else sites[:_AUDIT_MODEL_LIMIT]
+    if shown:
+        lines.append("Call sites:" if show_all else "Still breaks:")
+    for site in shown:
+        lines.extend(_call_lines(site))
+    hidden = audit["call_summary"]["found"] - len(shown)
+    if hidden and not show_all:
+        lines.append(f"{_counted(hidden, 'more call')} — use --all")
+    return lines
+
+
+def _call_site_exit_line(summary: dict[str, int], code: int) -> str:
+    """What `--fail-on-call-sites` did with the calls."""
+    breaking, review = summary["still_breaks"], summary["needs_review"]
+    found = (
+        f"{_counted(breaking, 'call')} still {_verb(breaking, 'break')}"
+        if breaking
+        else "no call is shown to break"
+    )
+    if review:
+        found += f"; {_counted(review, 'call')} {_verb(review, 'need')} review"
+    return f"Exit {code} (--fail-on-call-sites): {found}."
+
+
+def _audit_exit_code(audit: dict[str, Any], fail_on_call_sites: bool) -> int:
+    if fail_on_call_sites and audit["call_summary"]["still_breaks"]:
+        return 1
+    return _RETIREMENT_EXIT.get(audit["decision"], 0)
+
+
 def _format_audit_source(
-    audit: dict[str, Any], show_all: bool = False, ci: bool = False
+    audit: dict[str, Any],
+    show_all: bool = False,
+    ci: bool = False,
+    fail_on_call_sites: bool = False,
 ) -> str:
     files_lines = [
         _AUDIT_FILE_SELECTION[audit["file_selection"]].format(
@@ -701,7 +782,11 @@ def _format_audit_source(
         ),
         *files_lines,
         _audit_coverage_line(audit["coverage"]),
+        *_audit_call_lines(audit, show_all),
     ]
+    if fail_on_call_sites:
+        code = _audit_exit_code(audit, True)
+        lines.insert(2, _call_site_exit_line(audit["call_summary"], code))
     retired_groups = _audit_groups(
         [item for item in references if item["retirement"]["status"] == "retired"]
     )
@@ -4131,6 +4216,11 @@ def main() -> None:
         help="with --audit-source, print every model and location instead of the first ones",
     )
     parser.add_argument(
+        "--fail-on-call-sites",
+        action="store_true",
+        help="with --audit-source --ci, exit 1 when a call still breaks after the swap",
+    )
+    parser.add_argument(
         "--change-plan",
         nargs="?",
         const="HEAD",
@@ -4230,6 +4320,8 @@ def _run_main(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None
     try:
         if args.all and not args.audit_source:
             parser.error("--all requires --audit-source")
+        if args.fail_on_call_sites and not (args.audit_source and args.ci):
+            parser.error("--fail-on-call-sites requires --audit-source and --ci")
         if args.trust_result_routes and not args.replay:
             parser.error("--trust-result-routes requires --replay")
         if args.init is not None:
@@ -4288,10 +4380,16 @@ def _run_main(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None
             print(
                 json.dumps(audit, indent=2)
                 if args.json
-                else _format_audit_source(audit, show_all=args.all, ci=args.ci),
+                else _format_audit_source(
+                    audit,
+                    show_all=args.all,
+                    ci=args.ci,
+                    fail_on_call_sites=args.fail_on_call_sites,
+                ),
                 end="\n" if args.json else "",
             )
-            _retirement_exit(audit["decision"], args.ci)
+            if args.ci and (code := _audit_exit_code(audit, args.fail_on_call_sites)):
+                raise SystemExit(code)
             return
         if args.migration_check and args.quick:
             parser.error("--migration-check requires a benchmark configuration")

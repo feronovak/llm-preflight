@@ -41,7 +41,9 @@ The activation command is for POSIX shells; PowerShell uses
 `.\.venv\Scripts\Activate.ps1`.
 
 Already have LLM code? `llm-preflight --audit-source .` reports literal model
-IDs marked retired or retiring in the bundled snapshot. No config or key is
+IDs marked retired or retiring in the bundled snapshot. It also names the
+Python Claude calls that [still break after a model swap](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/retirements.md#calls-that-still-break-after-a-swap)
+(unreleased). No config or key is
 needed. Real output from a one-file fixture repo whose `app.py` names
 `claude-3-opus-20240229` (complete output):
 

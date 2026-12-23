@@ -115,6 +115,7 @@ critical-paths:       # a wrong verdict here ships a cost or trust figure users 
   - llm_preflight/retirements.py # a wrong retirement verdict fails or passes a user's CI gate
   - llm_preflight/source_audit.py # its decision drives the --audit-source --ci exit code
   - llm_preflight/model_positions.py # what it finds sets that exit code and what retirement_pr edits
+  - llm_preflight/call_sites.py # a wrong "nothing to change" ships a call that fails after the swap
   - llm_preflight/migrate.py # its report names the replacement a user adopts for a retired model
   - llm_preflight/retirement_pr.py # it edits a user repo to a replacement ID and gates the one paid check
   - llm_preflight/mcp.py # agents act on its verdicts and schemas without a human reading them

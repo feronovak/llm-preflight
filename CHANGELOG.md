@@ -6,6 +6,8 @@ All notable changes to this project are documented here.
 
 ### Added
 
+- Call-site check: `--audit-source` now reads Anthropic Messages calls in Python and says which still break after the swap, which need review and which need only the new model ID. `--fail-on-call-sites` (with `--ci`) makes a call that breaks exit 1; without it exit codes do not change. JSON and the MCP `audit_source` tool gain `call_sites` and `call_summary`. See [calls that still break after a swap](docs/guides/retirements.md#calls-that-still-break-after-a-swap). Thanks to [@thejaredchapman](https://github.com/thejaredchapman), whose [pull request #278](https://github.com/feronovak/llm-preflight/pull/278) this builds on.
+- The models data file takes `call_rules` and `behaviours`, so a new model is one data row, in the bundle or your overlay.
 - Your own model rows: `.llm-preflight/models.json` in the project, or `--models-data FILE`, replaces bundled price and retirement rows and adds models they do not list, so a correction no longer waits for a release. The main command, `migrate`, the retired-model warning of `init` (default file only), the workspace's MCP planning and run tools and the Action's `preflight` mode read it; `attest`, `verify`, `gate`, `retirement-pr` and `canary` do not. See [your own model rows](docs/reference/configuration.md#your-own-model-rows).
 - Output says where a model fact came from and how old it is: `data_source`, `data_age_days`, `bundled_status`, `replacement_chain` and `models_data` in JSON and MCP results. See [results](docs/reference/results.md#where-a-model-fact-came-from).
 - When a named replacement is itself retired, or has no retirement row, text output says so (`no retirement row, not verified`) instead of `unknown`.

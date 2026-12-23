@@ -1042,3 +1042,39 @@ def test_audit_names_every_id_the_overlay_holds(
     _report, reference = _audit_one(project, monkeypatch, capsys, written)
 
     assert reference["model"] == written
+
+
+def _behaviour(rule, entry):
+    row = {"as_of": "2026-12-20", rule: entry}
+    return {"behaviours": {"anthropic": {"claude-x": row}}}
+
+
+def _call_rule(name, match, argument):
+    rule = {"match": match, "arguments": [argument], "message": "m", "fix": "f"}
+    return {"call_rules": {"anthropic": {"messages": {name: rule}}}}
+
+
+@pytest.mark.parametrize(
+    ("sections", "message"),
+    [
+        (_behaviour("nope", {}), "unknown rule"),
+        (
+            _behaviour(
+                "sampling_parameters",
+                {"accepts": {"temperature": []}, "source_url": URL},
+            ),
+            "every argument",
+        ),
+        (_behaviour("assistant_prefill", {"accepts": False}), "source_url"),
+        (_call_rule("mine", "regex", "x"), "match must be one of"),
+        (
+            _call_rule("assistant_prefill", "arguments_together", "messages"),
+            "cannot change",
+        ),
+    ],
+)
+def test_invalid_call_sections_are_refused(project, sections, message):
+    path = _overlay(project, **sections)
+
+    with pytest.raises(ValueError, match=message):
+        model_data.load_overlay(path, DEFAULT)

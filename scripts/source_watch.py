@@ -30,6 +30,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from llm_preflight.catalog import _normalized_model_id
+from llm_preflight.model_data import BUNDLED_BEHAVIOURS
 from llm_preflight.pricing import PUBLIC_PRICING, PUBLIC_PRICING_SOURCES
 from llm_preflight.retirements import (
     ANTHROPIC_DEPRECATIONS_URL,
@@ -394,6 +395,13 @@ def cited_urls() -> dict[str, list[str]]:
         cites.setdefault(watched_url(row["source_url"]), []).append(
             f"retirement {provider}/{model}"
         )
+    for (provider, model), row in BUNDLED_BEHAVIOURS.items():
+        for url in {
+            entry["source_url"] for key, entry in row.items() if key != "as_of"
+        }:
+            cites.setdefault(watched_url(url.partition("#")[0]), []).append(
+                f"behaviour {provider}/{model}"
+            )
     for name, url in DEPRECATION_URLS.items():
         cites.setdefault(watched_url(url), []).append(f"retirements constant {name}")
     return {url: sorted(rows) for url, rows in sorted(cites.items())}

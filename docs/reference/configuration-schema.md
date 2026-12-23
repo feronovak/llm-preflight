@@ -195,8 +195,9 @@ A parameter `type` is one supported JSON Schema type string; a list such as
 
 The [overlay file](configuration.md#your-own-model-rows) is JSON of at most
 1 MiB with `schema_version` (`1`) and the optional objects `retirements` and
-`prices`, each `{provider: {model: row}}`. Unknown keys, unknown providers and
-duplicate keys are errors.
+`prices`, each `{provider: {model: row}}`, and `behaviours` and `call_rules` for
+the [call-site check](#call-rules-and-behaviours). Unknown keys, unknown
+providers and duplicate keys are errors.
 
 Every row needs `as_of` (`YYYY-MM-DD`, not in the future) and `source_url`
 (`https`, no spaces), and may carry `note`, a string the tool ignores. Model
@@ -223,3 +224,39 @@ same model are an error. A price key is matched as written.
 
 `foundry` price rows are refused, because a Foundry price depends on the
 deployment type; set the price in the config.
+
+### Call rules and behaviours
+
+A `behaviours` row says what one model accepts. It needs `as_of` and, per rule,
+`accepts` and `source_url` (`note` is optional). An overlay row replaces the
+whole bundled row. A rule the row leaves out is reported as not checked.
+
+```json
+{
+  "schema_version": 1,
+  "behaviours": {
+    "anthropic": {
+      "claude-example-9": {
+        "as_of": "2026-12-23",
+        "assistant_prefill": {
+          "accepts": false,
+          "source_url": "https://platform.claude.com/docs/en/build-with-claude/working-with-messages"
+        }
+      }
+    }
+  }
+}
+```
+
+`call_rules` is `{provider: {api: {rule: fields}}}`. An overlay may add a rule,
+but not change the `match` or `arguments` of a bundled one. Every rule needs
+`match`, `arguments` (names, or `name.key`), `message` and `fix`; `effect` is
+`breaks` (default) or `may_break`.
+
+| `match` | Reports | `accepts` in a row | Extra fields |
+|---|---|---|---|
+| `argument_values` | a value outside the accepted ones | `true`, or `{argument: [values]}` for every argument | `accepted_effect`, to report accepted values too |
+| `arguments_together` | all arguments passed | `true` or `false` | |
+| `last_message_role` | the last message has a listed role | `true` or `false` | `roles` (required) |
+| `reads_first_block` | `content[0]` is read | `true` when the reply starts with text by default | `on_values`, `off_values` of the first argument |
+

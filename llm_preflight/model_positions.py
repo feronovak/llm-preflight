@@ -14,7 +14,7 @@ import re
 import warnings
 from bisect import bisect_left, bisect_right
 from collections.abc import Iterable, Iterator
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from functools import lru_cache
 from typing import Any
 
@@ -32,7 +32,17 @@ MODEL_PREFIX = re.compile(
 # a position (from 0) or a keyword.
 SDK_SHAPES: tuple[dict[str, Any], ...] = (
     # https://platform.claude.com/docs/en/api/messages/create
-    {"module": "anthropic", "callable": "messages.create", "model_arg": "model"},
+    # A row with a `provider` and an `api` is also read by the call-site check.
+    *(
+        {
+            "module": "anthropic",
+            "callable": f"messages.{method}",
+            "model_arg": "model",
+            "provider": "anthropic",
+            "api": "messages",
+        }
+        for method in ("create", "stream", "parse")
+    ),
     # https://github.com/openai/openai-python/blob/v0.28.1/README.md
     {"module": "openai", "callable": "Completion.create", "model_arg": "engine"},
     {"module": "openai", "callable": "ChatCompletion.create", "model_arg": "engine"},
@@ -617,16 +627,24 @@ def _script_value(text: str, offset: int, key: str) -> Iterator[_Hit]:
 # Python, by its syntax tree.
 
 
-def _python_hits(text: str) -> list[_Hit] | None:
-    """The hits of a Python file, or None when it does not parse."""
-    skip = 1 if text.startswith("\ufeff") else 0
+@lru_cache(maxsize=1)  # the position and call-site readers share one parse
+def parse_python(text: str) -> ast.Module | None:
+    """The syntax tree of a Python source, or None when it does not parse."""
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
-            tree = ast.parse(text[skip:])
-        nodes = _relevant_nodes(tree)
+            return ast.parse(text.removeprefix("\ufeff"))
     except (SyntaxError, ValueError, RecursionError, MemoryError):
         return None
+
+
+def _python_hits(text: str) -> list[_Hit] | None:
+    """The hits of a Python file, or None when it does not parse."""
+    skip = 1 if text.startswith("\ufeff") else 0
+    tree = parse_python(text)
+    if tree is None:
+        return None
+    nodes = _relevant_nodes(tree)
     source = _PythonSource(text, skip)
     imported = _imported_names(nodes)
     slots = [slot for node in nodes for slot in _model_slots(node, imported)]
@@ -647,8 +665,8 @@ def _relevant_nodes(tree: ast.AST) -> list[ast.AST]:
         node = stack.pop()
         if isinstance(node, _SLOT_NODES + _IMPORT_NODES):
             found.append(node)
-        for field in node._fields:
-            child = getattr(node, field, None)
+        for name in node._fields:
+            child = getattr(node, name, None)
             for item in child if isinstance(child, list) else (child,):
                 if isinstance(item, ast.AST) and not isinstance(item, _LEAF_NODES):
                     stack.append(item)
@@ -905,15 +923,22 @@ def _model_slots(
         yield from _shape_slots(node, imported)
 
 
+def _called_shapes(node: ast.Call) -> Iterator[dict[str, Any]]:
+    """The SDK shapes whose callable ends the call's dotted name."""
+    called = f".{_dotted(node.func)}"
+    return (s for s in SDK_SHAPES if called.endswith(f".{s['callable']}"))
+
+
+def _imports(imported: set[str], module: str) -> bool:
+    return any(n == module or n.startswith(f"{module}.") for n in imported)
+
+
 def _shape_slots(
     node: ast.Call, imported: set[str]
 ) -> Iterator[tuple[ast.expr, str, bool]]:
-    called = f".{_dotted(node.func)}"
-    for shape in SDK_SHAPES:
-        module, argument = shape["module"], shape["model_arg"]
-        if not called.endswith(f".{shape['callable']}") or not any(
-            name == module or name.startswith(f"{module}.") for name in imported
-        ):
+    for shape in _called_shapes(node):
+        argument = shape["model_arg"]
+        if not _imports(imported, shape["module"]):
             continue
         if isinstance(argument, int):
             if len(node.args) > argument:
@@ -922,3 +947,394 @@ def _shape_slots(
             for keyword in node.keywords:
                 if keyword.arg == argument:
                     yield keyword.value, "model", True
+
+
+# Python SDK calls with what they pass and read back, for the call-site check.
+
+ABSENT = object()
+UNKNOWN = object()
+_MUTATORS = frozenset(
+    {
+        "append",
+        "extend",
+        "insert",
+        "pop",
+        "popitem",
+        "remove",
+        "clear",
+        "update",
+        "setdefault",
+        "reverse",
+        "sort",
+        "__setitem__",
+        "__delitem__",
+    }
+)
+# Calls that only look at what they are given.
+_READERS = frozenset({"len", "print", "repr", "str", "isinstance"})
+_SCOPES = (
+    ast.Module,
+    ast.ClassDef,
+    ast.FunctionDef,
+    ast.AsyncFunctionDef,
+    ast.Lambda,
+)
+
+
+@dataclass(frozen=True)
+class _Value:
+    """An expression, and whether it may differ from how it was written."""
+
+    node: ast.expr
+    changed: bool = False
+
+
+@dataclass
+class Call:
+    """One SDK call as its file writes it."""
+
+    line: int
+    provider: str
+    api: str
+    imported: bool  # the file imports the SDK
+    arguments: dict[str, _Value]
+    unread: bool  # an argument list that could not be read in full
+    scope: _Scope
+    reads_first_block: bool = False
+    response_leaves: bool = False
+    path: str = ""
+
+    def literal(self, name: str) -> str | None:
+        """The string an argument is written as; None for anything else."""
+        value = self.arguments.get(name)
+        return (_text(value.node) or None) if value else None
+
+    def changed(self, name: str) -> bool:
+        value = self.arguments.get(name)
+        return bool(value and value.changed)
+
+    def read(self, path: str) -> tuple[Any, bool]:
+        """The value at `argument` or `argument.key`, and whether it may differ."""
+        name, _, key = path.partition(".")
+        value = self.arguments.get(name)
+        if value is None:
+            return ABSENT, False
+        if not key:
+            return _scalar(value.node), value.changed
+        entries = _entries(value.node)
+        if entries is None:
+            return UNKNOWN, value.changed
+        if key not in entries[0]:
+            return (UNKNOWN if entries[1] else ABSENT), value.changed
+        inner = self.scope.resolve(entries[0][key])
+        return _scalar(inner.node), value.changed or inner.changed
+
+    def last_role(self, name: str) -> tuple[Any, bool]:
+        """The role of the last message of a list argument."""
+        value = self.arguments.get(name)
+        if value is None:
+            return ABSENT, False
+        node = value.node
+        if not isinstance(node, ast.List | ast.Tuple):
+            return UNKNOWN, value.changed
+        if not node.elts:
+            return ABSENT, value.changed
+        last = self.scope.resolve(node.elts[-1])
+        entries = _entries(last.node)
+        role = entries[0].get("role") if entries else None
+        if role is None:
+            return UNKNOWN, value.changed
+        inner = self.scope.resolve(role)
+        changed = value.changed or last.changed or inner.changed
+        return _scalar(inner.node), changed
+
+
+@dataclass
+class _Scope:
+    """The names a function or module binds, and which may have been changed."""
+
+    bindings: dict[str, list[ast.expr | None]] = field(default_factory=dict)
+    mutated: set[str] = field(default_factory=set)
+    passed: set[str] = field(default_factory=set)
+    declared: set[str] = field(default_factory=set)  # `global` or `nonlocal`
+
+    def resolve(self, node: ast.expr) -> _Value:
+        """A name bound once to a literal as that literal; else the node itself."""
+        if not isinstance(node, ast.Name):
+            return _Value(node)
+        values = self.bindings.get(node.id, [])
+        value = values[0] if len(values) == 1 else None
+        if value is None or not _is_literal(value):
+            return _Value(node)
+        shared = not isinstance(value, ast.Constant) and node.id in self.passed
+        return _Value(value, node.id in self.mutated or shared)
+
+
+def _is_literal(node: ast.expr) -> bool:
+    if isinstance(node, ast.Call):
+        return isinstance(node.func, ast.Name) and node.func.id == "dict"
+    return isinstance(node, ast.Constant | ast.Dict | ast.List | ast.Tuple)
+
+
+def _root_name(node: ast.AST) -> str | None:
+    while isinstance(node, ast.Attribute | ast.Subscript | ast.Call):
+        node = node.func if isinstance(node, ast.Call) else node.value
+    return node.id if isinstance(node, ast.Name) else None
+
+
+class _Scopes:
+    """Parents, scopes and name uses of a parsed file, without recursion."""
+
+    def __init__(self, tree: ast.Module) -> None:
+        self.parents: dict[ast.AST, ast.AST] = {}
+        self.scope_of: dict[ast.AST, ast.AST] = {tree: tree}
+        self.scopes: dict[ast.AST, _Scope] = {tree: _Scope()}
+        self.names: dict[ast.AST, list[ast.Name]] = {}
+        nodes: list[ast.AST] = [tree]
+        for node in nodes:  # grows while it is walked: parents come first
+            inner = node if isinstance(node, _SCOPES) else self.scope_of[node]
+            for child in ast.iter_child_nodes(node):
+                self.parents[child] = node
+                self.scope_of[child] = inner
+                nodes.append(child)
+            if isinstance(node, _SCOPES):
+                self.scopes.setdefault(node, _Scope())
+            if isinstance(node, ast.Name):
+                for scope in self._enclosing_nodes(node):  # closures read it too
+                    self.names.setdefault(scope, []).append(node)
+        for node in nodes:
+            self._bind(node)
+
+    def _enclosing_nodes(self, node: ast.AST) -> Iterator[ast.AST]:
+        """The scope of a node and every scope around it."""
+        scope = self.scope_of[node]
+        while True:
+            yield scope
+            if isinstance(scope, ast.Module):
+                return
+            scope = self.scope_of[scope]
+
+    def _enclosing(self, node: ast.AST) -> Iterator[_Scope]:
+        return (self.scopes[scope] for scope in self._enclosing_nodes(node))
+
+    def _bind(self, node: ast.AST) -> None:
+        own = self.scopes[self.scope_of[node]]
+        if isinstance(node, ast.arg):
+            own.bindings.setdefault(node.arg, []).append(None)
+        elif isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
+            parent = self.parents[node]
+            if isinstance(parent, ast.AugAssign):
+                self._change(node, node.id)
+                return
+            single = isinstance(parent, ast.AnnAssign) or (
+                isinstance(parent, ast.Assign) and parent.targets == [node]
+            )
+            value = getattr(parent, "value", None) if single else None
+            own.bindings.setdefault(node.id, []).append(value)
+        elif isinstance(node, ast.Name) and isinstance(node.ctx, ast.Del):
+            self._change(node, node.id)
+        elif isinstance(node, ast.Attribute | ast.Subscript) and not isinstance(
+            node.ctx, ast.Load
+        ):
+            self._change(node, _root_name(node))
+        elif isinstance(node, ast.Global | ast.Nonlocal):
+            own.declared.update(node.names)
+            for name in node.names:  # rebound from inside: not the one value
+                self._change(node, name)
+        elif isinstance(node, ast.Call):
+            self._bind_call(node)
+
+    def _change(self, node: ast.AST, name: str | None) -> None:
+        if name:
+            for scope in self._enclosing(node):
+                scope.mutated.add(name)
+
+    def _bind_call(self, node: ast.Call) -> None:
+        if isinstance(node.func, ast.Attribute) and node.func.attr in _MUTATORS:
+            self._change(node, _root_name(node.func.value))
+        if _sdk_shape(node) or _dotted(node.func) in _READERS:
+            return
+        # `**name` hands over a copy.
+        given = [*node.args, *(k.value for k in node.keywords if k.arg)]
+        for argument in given:
+            if isinstance(argument, ast.Name):
+                for scope in self._enclosing(node):
+                    scope.passed.add(argument.id)
+
+
+def _entries(node: ast.expr) -> tuple[dict[str, ast.expr], bool] | None:
+    """The literal keys of `{...}` or `dict(...)`, and whether any are unread."""
+    if isinstance(node, ast.Dict):
+        pairs: list[tuple[Any, ast.expr]] = [
+            (key.value if isinstance(key, ast.Constant) else None, value)
+            for key, value in zip(node.keys, node.values)
+        ]
+    elif isinstance(node, ast.Call) and _dotted(node.func) == "dict":
+        pairs = [(keyword.arg, keyword.value) for keyword in node.keywords]
+        pairs.extend((None, argument) for argument in node.args)
+    else:
+        return None
+    found = {key: value for key, value in pairs if isinstance(key, str)}
+    return found, len(found) != len(pairs)
+
+
+def _arguments(node: ast.Call, scope: _Scope) -> tuple[dict[str, _Value], bool]:
+    """What the call passes, through `**name` where that name can be read."""
+    found: dict[str, _Value] = {}
+    unread = any(isinstance(argument, ast.Starred) for argument in node.args)
+    for keyword in node.keywords:
+        if keyword.arg:
+            continue
+        spread = scope.resolve(keyword.value)
+        entries = _entries(spread.node)
+        if entries is None:
+            unread = True
+            continue
+        unread = unread or entries[1] or spread.changed
+        for name, value in entries[0].items():
+            inner = scope.resolve(value)
+            found[name] = _Value(inner.node, inner.changed or spread.changed)
+    for keyword in node.keywords:
+        if keyword.arg:
+            found[keyword.arg] = scope.resolve(keyword.value)
+    return found, unread
+
+
+class _Response:
+    """Follows what a call returns through its function."""
+
+    def __init__(self, tree: _Scopes, call: ast.Call) -> None:
+        self.parents = tree.parents
+        self.names: list[str] = []
+        scope = tree.scope_of[call]
+        self.declared = tree.scopes[scope].declared
+        self.reads_first_block = False
+        self.leaves = False
+        self._use(call)
+        uses = tree.names.get(scope, [])
+        for name in self.names:  # grows with each alias
+            for use in uses:
+                if (
+                    use.id == name
+                    and isinstance(use.ctx, ast.Load)
+                    # a nested function may be written above the call
+                    and (use.lineno >= call.lineno or tree.scope_of[use] != scope)
+                ):
+                    self._use(use)
+
+    def _alias(self, target: ast.AST) -> None:
+        if not isinstance(target, ast.Name) or target.id in self.declared:
+            self.leaves = True
+        if isinstance(target, ast.Name) and target.id not in self.names:
+            self.names.append(target.id)
+
+    def _use(self, node: ast.AST) -> None:
+        parent = self.parents[node]
+        while isinstance(parent, ast.Await | ast.IfExp | ast.BoolOp):
+            node, parent = parent, self.parents[parent]
+        if isinstance(parent, ast.Attribute):
+            self._attribute(parent)
+        elif isinstance(parent, ast.Assign | ast.AnnAssign | ast.NamedExpr):
+            targets = parent.targets if isinstance(parent, ast.Assign) else None
+            for target in targets or [parent.target]:  # type: ignore[union-attr]
+                self._alias(target)
+        elif isinstance(parent, ast.withitem):
+            if parent.optional_vars:
+                self._alias(parent.optional_vars)
+        elif isinstance(parent, ast.Call):
+            self.leaves |= node is not parent.func and (
+                _dotted(parent.func) not in _READERS
+            )
+        elif isinstance(
+            parent,
+            ast.Return
+            | ast.Yield
+            | ast.YieldFrom
+            | ast.keyword
+            | ast.Starred
+            | ast.List
+            | ast.Tuple
+            | ast.Set
+            | ast.Dict
+            | ast.Lambda,
+        ):
+            self.leaves = True
+
+    def _attribute(self, node: ast.Attribute) -> None:
+        parent = self.parents[node]
+        if node.attr == "get_final_message" and isinstance(parent, ast.Call):
+            self._use(parent)
+        elif node.attr != "content":
+            return
+        elif not (isinstance(parent, ast.Subscript) and _is_zero(parent.slice)):
+            self._use(node)
+        else:
+            outer = self.parents[parent]
+            if not (isinstance(outer, ast.Attribute) and outer.attr == "type"):
+                self.reads_first_block = True
+
+
+def _is_zero(node: ast.expr) -> bool:
+    return isinstance(node, ast.Constant) and node.value == 0
+
+
+def _scalar(node: ast.expr) -> Any:
+    """A literal string, number or flag; None and anything built is unknown."""
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub):
+        inner = _scalar(node.operand)
+        return -inner if isinstance(inner, int | float) else UNKNOWN
+    if isinstance(node, ast.Constant) and isinstance(node.value, str | int | float):
+        return node.value
+    return UNKNOWN
+
+
+def _sdk_shape(node: ast.Call) -> dict[str, Any] | None:
+    """The shape of a call whose rules can be checked."""
+    return next((s for s in _called_shapes(node) if "provider" in s), None)
+
+
+def python_calls(text: str) -> list[Call] | None:
+    """The calls of a Python file to an SDK whose rules can be checked.
+
+    None when a file that may hold one does not parse.
+    """
+    if not any(
+        shape["callable"].rsplit(".", 1)[-1] in text
+        for shape in SDK_SHAPES
+        if "provider" in shape
+    ):
+        return []
+    tree = parse_python(text)
+    if tree is None:
+        return None
+    nodes = _relevant_nodes(tree)
+    imported = _imported_names(nodes)
+    found = [
+        (node, shape)
+        for node in nodes
+        if isinstance(node, ast.Call) and (shape := _sdk_shape(node))
+    ]
+    if not found:
+        return []
+    scopes = _Scopes(tree)
+    calls = [_call(scopes, node, shape, imported) for node, shape in found]
+    return sorted(calls, key=lambda call: call.line)
+
+
+def _call(
+    scopes: _Scopes, node: ast.Call, shape: dict[str, Any], imported: set[str]
+) -> Call:
+    scope = scopes.scopes[scopes.scope_of[node]]
+    arguments, unread = _arguments(node, scope)
+    response = _Response(scopes, node)
+    return Call(
+        node.lineno,
+        shape["provider"],
+        shape["api"],
+        _imports(imported, shape["module"]),
+        arguments,
+        unread,
+        scope,
+        response.reads_first_block,
+        response.leaves,
+    )

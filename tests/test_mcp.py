@@ -1400,7 +1400,12 @@ def test_audit_source_caps_references_and_findings_at_the_limit(
     assert len(content["references"]) == 25
     assert len(content["findings"]) == 25
     assert content["limit"] == 25
-    assert content["omitted"] == {"references": 35, "findings": 35, "unresolved": 0}
+    assert content["omitted"] == {
+        "references": 35,
+        "findings": 35,
+        "unresolved": 0,
+        "call_sites": 0,
+    }
     assert content["counts"]["references"] == 60
     assert content["counts"]["findings"] == 60
     assert content["counts"]["by_status"] == {"retired": 30, "unknown": 30}
@@ -1428,12 +1433,22 @@ def test_audit_source_capped_result_lists_retired_before_unknown(
 def test_audit_source_at_the_limit_omits_nothing(tmp_path, audit_snapshot):
     _write_references(tmp_path, retired=0, unknown=25)
     at_limit = _audit(tmp_path, {})["result"]["structuredContent"]
-    assert at_limit["omitted"] == {"references": 0, "findings": 0, "unresolved": 0}
+    assert at_limit["omitted"] == {
+        "references": 0,
+        "findings": 0,
+        "unresolved": 0,
+        "call_sites": 0,
+    }
     assert len(at_limit["references"]) == 25
 
     (tmp_path / "empty").mkdir()
     nothing = _audit(tmp_path, {"path": "empty"})["result"]["structuredContent"]
-    assert nothing["omitted"] == {"references": 0, "findings": 0, "unresolved": 0}
+    assert nothing["omitted"] == {
+        "references": 0,
+        "findings": 0,
+        "unresolved": 0,
+        "call_sites": 0,
+    }
     assert nothing["counts"] == {"references": 0, "findings": 0, "by_status": {}}
 
 
@@ -1446,7 +1461,12 @@ def test_audit_source_all_returns_every_reference_and_finding(tmp_path, audit_sn
     assert len(content["references"]) == 60
     assert len(content["findings"]) == 60
     assert content["limit"] is None
-    assert content["omitted"] == {"references": 0, "findings": 0, "unresolved": 0}
+    assert content["omitted"] == {
+        "references": 0,
+        "findings": 0,
+        "unresolved": 0,
+        "call_sites": 0,
+    }
     assert content["counts"]["references"] == 60
     cli_json = json.loads(
         json.dumps(mcp.audit_source(tmp_path, today=date(2026, 10, 9)))
@@ -3273,3 +3293,20 @@ def test_audit_source_caps_unresolved(tmp_path, audit_snapshot):
     assert len(content["unresolved"]) == 25
     assert content["omitted"]["unresolved"] == 5
     assert content["coverage"]["runtime_built"] == 30
+
+
+def test_mcp_caps_call_sites_and_reports_omitted(tmp_path, monkeypatch):
+    monkeypatch.setattr(mcp, "today_utc", lambda: date(2026, 12, 23))
+    clean = "client.messages.create(model='claude-sonnet-5-6')\n" * 30
+    breaking = "client.messages.create(model='claude-sonnet-5-6', temperature=0)\n"
+    (tmp_path / "app.py").write_text(f"import anthropic\n{clean}{breaking}")
+
+    content = _audit(tmp_path, {})["result"]["structuredContent"]
+    everything = _audit(tmp_path, {"all": True})["result"]["structuredContent"]
+
+    assert len(content["call_sites"]) == 25
+    assert content["call_sites"][0]["result"] == "still_breaks"
+    assert content["omitted"]["call_sites"] == 6
+    assert content["call_summary"]["found"] == 31
+    assert len(everything["call_sites"]) == 31
+    assert everything["omitted"]["call_sites"] == 0

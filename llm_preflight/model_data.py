@@ -16,7 +16,7 @@ from contextlib import contextmanager
 from datetime import date, datetime, timezone
 from importlib import resources
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 from .providers import PROVIDER_DEFAULTS, bedrock_base_model
 
@@ -26,6 +26,17 @@ DEFAULT_OVERLAY = Path(".llm-preflight") / "models.json"
 # `pricing_metadata.source` of a price an overlay row answered.
 OVERLAY_SOURCE = "models overlay"
 Rows = dict[tuple[str, str], dict[str, Any]]
+# (provider, api, rule name) -> rule.
+CallRules = dict[tuple[str, str, str], dict[str, Any]]
+# The generic ways `call_sites` can test a call; a rule names one.
+MATCHERS = (
+    "argument_values",
+    "arguments_together",
+    "last_message_role",
+    "reads_first_block",
+)
+_EFFECTS = ("breaks", "may_break")
+_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_.]*")
 
 _MODEL_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/@-]*")
 _ISO_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
@@ -239,6 +250,106 @@ def _section(
     return rows
 
 
+def _text(value: Any, where: str) -> None:
+    _require(
+        isinstance(value, str) and bool(value) and value.isprintable(),
+        f"{where} must be a printable string",
+    )
+
+
+def _names(value: Any, where: str) -> None:
+    _require(
+        isinstance(value, list)
+        and bool(value)
+        and all(isinstance(v, str) and _NAME.fullmatch(v) for v in value),
+        f"{where} must be a list of names",
+    )
+
+
+def _call_rule(rule: Any, where: str) -> None:
+    keys = ("match", "arguments", "message", "fix", "effect", "accepted_effect")
+    _object(rule, where, (*keys, "roles", "off_values", "on_values"))
+    _require(
+        rule.get("match") in MATCHERS,
+        f"{where} match must be one of {', '.join(MATCHERS)}",
+    )
+    _names(rule.get("arguments"), f"{where} arguments")
+    for key in ("message", "fix"):
+        _text(rule.get(key), f"{where} {key}")
+    for key in ("effect", "accepted_effect"):
+        _require(
+            key not in rule or rule[key] in _EFFECTS,
+            f"{where} {key} must be one of {', '.join(_EFFECTS)}",
+        )
+    if rule["match"] == "last_message_role":
+        _names(rule.get("roles"), f"{where} roles")
+    for key in ("off_values", "on_values"):
+        if key in rule:
+            _names(rule[key], f"{where} {key}")
+
+
+def _call_rules(document: dict[str, Any], bundled: CallRules) -> CallRules:
+    providers = document.get("call_rules", {})
+    _require(isinstance(providers, dict), "call_rules must be an object")
+    rules: CallRules = {}
+    for provider, apis in providers.items():
+        _require(provider in PROVIDER_DEFAULTS, f"unknown provider {provider!r}")
+        _require(isinstance(apis, dict), f"call_rules.{provider} must be an object")
+        for api, named in apis.items():
+            _require(isinstance(named, dict), f"call_rules.{provider} needs objects")
+            for name, rule in named.items():
+                where = f"call_rules.{provider}.{api}.{name}"
+                _require(
+                    all(_NAME.fullmatch(part) for part in (api, name))
+                    and name != "as_of",
+                    f"{where!r} is not a valid rule name",
+                )
+                _call_rule(rule, where)
+                shipped = bundled.get((provider, api, name), rule)
+                _require(
+                    all(rule[k] == shipped[k] for k in ("match", "arguments")),
+                    f"{where} cannot change the bundled match or arguments",
+                )
+                rules[(provider, api, name)] = rule
+    return rules
+
+
+def _accepts(value: Any, rule: dict[str, Any], where: str) -> None:
+    if rule["match"] != "argument_values":
+        _require(isinstance(value, bool), f"{where} must be true or false")
+        return
+    if value is True:
+        return
+    _object(value, where, tuple(rule["arguments"]))
+    _require(
+        set(value) == set(rule["arguments"])
+        and all(
+            isinstance(accepted, list)
+            and all(isinstance(item, (str, int, float)) for item in accepted)
+            for accepted in value.values()
+        ),
+        f"{where} must be true or list the accepted values of every argument",
+    )
+
+
+def _behaviour_row(
+    provider: str, row: Any, where: str, today: date, rules: CallRules
+) -> None:
+    _require(isinstance(row, dict) and "as_of" in row, f"{where} needs as_of")
+    _require(
+        _date(row["as_of"], f"{where} as_of") <= today,
+        f"{where} as_of is in the future",
+    )
+    known = {name: rule for (p, _, name), rule in rules.items() if p == provider}
+    for name, entry in row.items():
+        if name == "as_of":
+            continue
+        _require(name in known, f"{where} names the unknown rule {name!r}")
+        _object(entry, f"{where}.{name}", ("accepts", "source_url", "note"))
+        _source_url(entry.get("source_url"), f"{where}.{name} source_url")
+        _accepts(entry.get("accepts"), known[name], f"{where}.{name} accepts")
+
+
 def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     result: dict[str, Any] = {}
     for key, value in pairs:
@@ -247,13 +358,30 @@ def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     return result
 
 
+class Document(NamedTuple):
+    retirements: Rows
+    prices: Rows
+    call_rules: CallRules
+    behaviours: Rows
+
+
 def parse_document(text: str, today: date | None = None) -> tuple[Rows, Rows]:
     """Validate one data document; return its retirement and price rows."""
+    document = _parse(text, today)
+    return document.retirements, document.prices
+
+
+def _parse(text: str, today: date | None = None) -> Document:
+    """Validate every section of one data document."""
     try:
         document = json.loads(text, object_pairs_hook=_unique_object)
     except RecursionError:
         raise ValueError("the JSON is nested too deeply") from None
-    _object(document, "the document", ("schema_version", "retirements", "prices"))
+    _object(
+        document,
+        "the document",
+        ("schema_version", "retirements", "prices", "call_rules", "behaviours"),
+    )
     version = document.get("schema_version")
     _require(
         type(version) is int and version == SCHEMA_VERSION,
@@ -262,9 +390,22 @@ def parse_document(text: str, today: date | None = None) -> tuple[Rows, Rows]:
     current = today or datetime.now(timezone.utc).date()
     retirements = _section(document, "retirements", _retirement_row, current, lookup_id)
     prices = _section(document, "prices", _price_row, current, lambda _, model: model)
-    return (
+    call_rules = _call_rules(document, BUNDLED_CALL_RULES)
+    in_effect = {**BUNDLED_CALL_RULES, **call_rules}
+    behaviours = _section(
+        document,
+        "behaviours",
+        lambda provider, row, where, today: _behaviour_row(
+            provider, row, where, today, in_effect
+        ),
+        current,
+        lookup_id,
+    )
+    return Document(
         {key: runtime_row(row) for key, row in retirements.items()},
         {key: runtime_row(row) for key, row in prices.items()},
+        call_rules,
+        behaviours,
     )
 
 
@@ -287,6 +428,15 @@ def bundled_text() -> str:
     )
 
 
+def _bundled_call_rules() -> CallRules:
+    return {
+        (provider, api, name): rule
+        for provider, apis in json.loads(bundled_text())["call_rules"].items()
+        for api, rules in apis.items()
+        for name, rule in rules.items()
+    }
+
+
 def _bundled_rows(section: str) -> Rows:
     # Not validated here: an import must not depend on the machine's clock.
     # The test suite runs the validator over the shipped file.
@@ -300,11 +450,13 @@ def _bundled_rows(section: str) -> Rows:
 class Overlay:
     """One validated overlay file; its rows replace bundled rows of the same key."""
 
-    def __init__(self, label: str, path: Path, retirements: Rows, prices: Rows) -> None:
+    def __init__(self, label: str, path: Path, document: Document) -> None:
         self.label = label
         self.path = path
-        self.retirements = retirements
-        self.prices = prices
+        self.retirements = document.retirements
+        self.prices = document.prices
+        self.call_rules = document.call_rules
+        self.behaviours = document.behaviours
         self._merged: tuple[Mapping[Any, Any], Rows] | None = None
 
     def over(self, bundled: Rows) -> Rows:
@@ -348,10 +500,10 @@ def load_overlay(path: Path, label: str) -> Overlay:
         with path.open("rb") as handle:
             data = handle.read(MAX_BYTES + 1)
         _require(len(data) <= MAX_BYTES, "the file is larger than 1 MiB")
-        retirements, prices = parse_document(data.decode("utf-8"))
+        document = _parse(data.decode("utf-8"))
     except (OSError, ValueError) as exc:
         raise ValueError(f"models data {label}: {exc}") from None
-    return Overlay(label, path.resolve(), retirements, prices)
+    return Overlay(label, path.resolve(), document)
 
 
 def find_overlay(explicit: Path | None = None) -> Overlay | None:
@@ -364,5 +516,22 @@ def find_overlay(explicit: Path | None = None) -> Overlay | None:
     return load_overlay(DEFAULT_OVERLAY, DEFAULT_OVERLAY.as_posix())
 
 
+def call_rules() -> CallRules:
+    """The call rules in effect: the bundled ones and those the overlay adds."""
+    added = _ACTIVE.call_rules if _ACTIVE else {}
+    return {**BUNDLED_CALL_RULES, **added}
+
+
+def behaviour(provider: str, model: str) -> tuple[dict[str, Any], str] | None:
+    """A model's behaviour row and the layer it came from; None without one."""
+    key = (provider, lookup_id(provider, model))
+    if _ACTIVE and key in _ACTIVE.behaviours:
+        return _ACTIVE.behaviours[key], "overlay"
+    row = BUNDLED_BEHAVIOURS.get(key)
+    return (row, "bundled") if row else None
+
+
+BUNDLED_CALL_RULES = _bundled_call_rules()
+BUNDLED_BEHAVIOURS = _bundled_rows("behaviours")
 BUNDLED_RETIREMENTS = _bundled_rows("retirements")
 BUNDLED_PRICES = _bundled_rows("prices")

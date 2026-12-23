@@ -1,11 +1,12 @@
 import json
 import os
 import sys
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 import pytest
 
 from llm_preflight import cli, mcp, model_data, pricing, retirements
+from llm_preflight.approval import create_approval_receipt
 
 TODAY = date(2026, 12, 23)
 URL = "https://example.com/models"
@@ -413,7 +414,8 @@ def test_mcp_overlay_does_not_leak_between_calls(tmp_path):
     result = _call(second, "dry_run_plan", config="benchmark.json")
 
     plan = result["structuredContent"]
-    assert "data_source" not in plan["retirements"]["models"][0]
+    assert plan["models_data"] is None
+    assert plan["retirements"]["models"][0]["data_source"] == "bundled"
     assert model_data.active() is None
 
 
@@ -439,3 +441,124 @@ def test_mcp_invalid_overlay_is_a_tool_error(project):
 
     assert result["isError"] is True
     assert DEFAULT in result["structuredContent"]["error"]
+
+
+# --- where the data came from, and how old it is --------------------------------
+
+
+def test_overlay_clearing_a_retired_row_reports_bundled_status(
+    project, monkeypatch, capsys
+):
+    _overlay(project, retirements={"openai": {"gpt-4-32k": _retirement()}})
+    config = _config(project, _model("gpt-4-32k"))
+
+    verdict = _verdict(_plan(monkeypatch, capsys, config))
+    _, text, _ = _run(monkeypatch, capsys, config, "--dry-run")
+    _, doctor, _ = _run(monkeypatch, capsys, config, "--doctor", "--json")
+
+    assert (verdict["status"], verdict["bundled_status"]) == ("active", "retired")
+    note = f"the row in {DEFAULT} overrides it"
+    assert note in text
+    assert any(note in c["message"] for c in json.loads(doctor)["checks"])
+
+
+def test_data_source_and_age_in_each_json_output(project, monkeypatch, capsys):
+    _overlay(
+        project,
+        retirements={"openai": {"my-model": _retirement()}},
+        prices={"openai": {"my-model": _price()}},
+    )
+    config = _config(project, _model("my-model"), _model("gpt-4.1"))
+    (project / "app.py").write_text('MODEL = "gpt-4.1"\n')
+    age = (TODAY - date(2026, 12, 20)).days
+
+    plan = _plan(monkeypatch, capsys, config)
+    outputs = {
+        "doctor": ["--doctor", "--json", config],
+        "pricing": ["--pricing-check", config],
+        "audit": ["--audit-source", ".", "--json"],
+        "migrate": ["migrate", config, "--json"],
+    }
+    reports = {}
+    for name, arguments in outputs.items():
+        _, out, _ = _run(monkeypatch, capsys, *arguments)
+        reports[name] = json.loads(out)
+
+    assert plan["models_data"] == DEFAULT
+    assert {r["models_data"] for r in reports.values()} == {DEFAULT}
+    first, second = plan["retirements"]["models"]
+    assert (first["data_source"], first["data_age_days"]) == ("overlay", age)
+    assert second["data_source"] == "bundled" and second["data_age_days"] >= 0
+    for coverage in (plan["pricing_coverage"], reports["pricing"]):
+        layers = {m["model"]: m["data_source"] for m in coverage["models"]}
+        assert layers == {"my-model": "overlay", "gpt-4.1": "bundled"}
+    for verdict in (
+        reports["doctor"]["retirement"]["models"][0],
+        reports["migrate"]["models"][0],
+    ):
+        assert (verdict["data_source"], verdict["data_age_days"]) == ("overlay", age)
+    assert reports["audit"]["references"][0]["retirement"]["data_source"] == "bundled"
+
+
+def test_without_an_overlay_models_data_is_null(project, monkeypatch, capsys):
+    plan = _plan(monkeypatch, capsys, _config(project, _model("not-a-model")))
+
+    assert plan["models_data"] is None
+    verdict = _verdict(plan)
+    assert (verdict["data_source"], verdict["data_age_days"]) == (None, None)
+
+
+# --- the plan hash --------------------------------------------------------------
+
+
+def _hash(config_path, day=TODAY):
+    config = json.loads(config_path.read_text())
+    plan = cli.dry_run_plan(config, today=day)
+    receipt = create_approval_receipt(
+        plan, note="test", expires_at="2999-01-01T00:00:00+00:00"
+    )
+    return receipt["plan_sha256"]
+
+
+def test_plan_hash_is_unchanged_without_an_overlay(project):
+    plan = cli.dry_run_plan(json.loads(_config(project, _model("gpt-4.1")).read_text()))
+
+    text = json.dumps(plan)
+    for field in ("data_source", "data_age_days", "models_data", "replacement_chain"):
+        assert field not in text
+
+
+def test_receipt_survives_a_day_change_in_data_age(project, monkeypatch, capsys):
+    _overlay(project, retirements={"openai": {"my-model": _retirement()}})
+    config = _config(project, _model("my-model"))
+
+    first = _plan(monkeypatch, capsys, config)
+    with model_data.applied(model_data.find_overlay()):
+        before = _hash(config, TODAY)
+        after = _hash(config, TODAY + timedelta(days=1))
+
+    assert _verdict(first)["data_age_days"] == 3
+    assert before == after
+
+
+def test_receipt_mismatches_when_an_overlay_row_answers(project):
+    config = _config(project, _model("gpt-4.1"))
+    bundled = _hash(config)
+    row = retirements.PUBLIC_RETIREMENTS[("openai", "gpt-4.1")]
+    _overlay(project, retirements={"openai": {"gpt-4.1": dict(row)}})
+
+    with model_data.applied(model_data.find_overlay()):
+        assert _hash(config) != bundled
+
+
+def test_unselected_overlay_row_keeps_the_hash(project):
+    config = _config(project, _model("gpt-4.1"))
+    bundled = _hash(config)
+    _overlay(
+        project,
+        retirements={"openai": {"other": _retirement("retired")}},
+        prices={"openai": {"other": _price()}},
+    )
+
+    with model_data.applied(model_data.find_overlay()):
+        assert _hash(config) == bundled

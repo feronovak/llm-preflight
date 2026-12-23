@@ -94,6 +94,7 @@ from .migrate import exit_code as migrate_exit_code
 from .migrate import format_report as format_migrate_report
 from .presets import preset_warnings
 from .pricing import (
+    annotate_coverage,
     owner_price_warnings,
     pricing_coverage_report,
     pricing_freshness_report,
@@ -101,6 +102,7 @@ from .pricing import (
 )
 from .private_files import require_fcntl, write_private_text
 from .profiles import BUILTIN_PROFILES
+from .providers import bedrock_region
 from .redaction import (
     mask_base_url,
     mask_base_urls,
@@ -112,7 +114,9 @@ from .retirements import (
     DEFAULT_MAX_AGE_DAYS as ROW_MAX_AGE_DAYS,
 )
 from .retirements import (
+    cleared_retirement,
     expiry_notice,
+    output_fields,
     retirement_report,
     selected_snapshot,
     today_utc,
@@ -689,6 +693,17 @@ def _format_audit_source(
             f"{_counted(len(unpriced_groups), 'model ID')} — use --all to list them."
         )
     verdicts = [item["retirement"] for item in references]
+    lines.extend(
+        dict.fromkeys(
+            f"Overlay: {message}"
+            for item in references
+            if (
+                message := cleared_retirement(
+                    f"{item['provider']}:{item['model']}", item["retirement"]
+                )
+            )
+        )
+    )
     _append_expiry_notice(lines, selected_snapshot(verdicts), verdicts)
     return "\n".join(lines) + "\n"
 
@@ -938,9 +953,36 @@ def dry_run_plan(
     return plan
 
 
-def dry_run_output(plan: dict[str, Any]) -> dict[str, Any]:
-    """Copy of a plan for stdout, with each row's `base_url` masked."""
-    output = dict(plan)
+def _output_retirements(plan: dict[str, Any], today: date) -> list[dict[str, Any]]:
+    """The plan's verdicts with the fields only printed output carries."""
+    # One verdict per plan model, in order.
+    return [
+        {
+            **entry,
+            **output_fields(
+                entry["provider"],
+                entry["model"],
+                entry,
+                today,
+                bedrock_region(model.get("base_url")),
+            ),
+        }
+        for model, entry in zip(plan["models"], plan["retirements"]["models"])
+    ]
+
+
+def dry_run_output(plan: dict[str, Any], today: date | None = None) -> dict[str, Any]:
+    """Copy of a plan for stdout: each row's `base_url` masked, and where each
+    model fact came from. Receipts hash the plan, never this copy."""
+    today = today or today_utc()
+    output = {**plan, "models_data": model_data.active_label()}
+    if "retirements" in plan:
+        output["retirements"] = {
+            **plan["retirements"],
+            "models": _output_retirements(plan, today),
+        }
+    if "pricing_coverage" in plan:
+        output["pricing_coverage"] = annotate_coverage(plan["pricing_coverage"], today)
     for key in ("models", "catalog_candidates"):
         if key in output:
             output[key] = [
@@ -1103,6 +1145,16 @@ def _format_dry_run_plan(plan: dict[str, Any]) -> str:
     _append_expiry_notice(
         lines, retirements.get("snapshot", {}), retirements.get("models", [])
     )
+    if retirements.get("models"):
+        lines.extend(
+            f"Overlay: {message}"
+            for entry in _output_retirements(plan, today_utc())
+            if (
+                message := cleared_retirement(
+                    f"{entry['provider']}:{entry['model']}", entry
+                )
+            )
+        )
     return "\n".join(lines) + "\n"
 
 
@@ -4241,9 +4293,12 @@ def _run_main(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None
             _retirement_exit(report_data["retirement"]["decision"], args.ci)
             return
         if args.pricing_check:
-            report_data = pricing_coverage_report(
-                resolve_models(config),
-                require_current_pricing=bool(config.get("require_current_pricing")),
+            report_data = annotate_coverage(
+                pricing_coverage_report(
+                    resolve_models(config),
+                    require_current_pricing=bool(config.get("require_current_pricing")),
+                ),
+                today_utc(),
             )
             print(json.dumps(report_data, indent=2))
             if not report_data["enforcement_ok"]:

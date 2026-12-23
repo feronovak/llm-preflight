@@ -324,6 +324,11 @@ def active() -> Overlay | None:
     return _ACTIVE
 
 
+def active_label() -> str | None:
+    """The overlay file's name for output, or None when only the bundle answers."""
+    return _ACTIVE.label if _ACTIVE else None
+
+
 @contextmanager
 def applied(overlay: Overlay | None) -> Iterator[None]:
     """Put an overlay in effect for the duration of one command or tool call."""

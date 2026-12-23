@@ -20,6 +20,7 @@ from .client import (
 from .contracts import DEFAULT_REQUEST, profile_request_options
 from .decision import legacy_cost_evidence
 from .eligibility import incompatible_text_smoke_reason
+from .model_data import active_label
 from .presets import SUPPORTED_PRESETS, expand_presets
 from .pricing import (
     estimate_sample_cost,
@@ -28,8 +29,14 @@ from .pricing import (
     resolve_pricing,
     sets_write_rate,
 )
+from .providers import bedrock_region
 from .redaction import mask_base_url, mask_unlisted_base_url
-from .retirements import retirement_report, today_utc
+from .retirements import (
+    cleared_retirement,
+    output_fields,
+    retirement_report,
+    today_utc,
+)
 from .runner import (
     profile_selector_text,
     run_counts,
@@ -459,6 +466,27 @@ def doctor_report(
             }
         )
     retirement = retirement_report(models, today or today_utc())
+    # One verdict per model, in order.
+    for model, entry in zip(models, retirement["models"]):
+        entry.update(
+            output_fields(
+                entry["provider"],
+                entry["model"],
+                entry,
+                today or today_utc(),
+                bedrock_region(model.get("base_url")),
+            )
+        )
+        name = f"{entry['provider']}:{entry['model']}"
+        if message := cleared_retirement(name, entry):
+            checks.append(
+                {
+                    "ok": True,
+                    "severity": "warning",
+                    "model": entry["model"],
+                    "message": message,
+                }
+            )
     for entry in retirement["models"]:
         if entry["status"] == "retired":
             checks.append(
@@ -483,6 +511,7 @@ def doctor_report(
         "checks": checks,
         "pricing_coverage": pricing_coverage,
         "retirement": retirement,
+        "models_data": active_label(),
     }
     if environment is not None:
         report["environment"] = {

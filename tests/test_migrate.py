@@ -247,6 +247,7 @@ def test_text_and_json_agree_on_every_outcome(rows, tmp_path, monkeypatch, capsy
     assert set(report) == {
         "schema_version", "kind", "decision", "models", "candidate_config",
         "plan", "approval", "smoke", "paid_requests_made", "warnings", "next_steps",
+        "models_data",
     }  # fmt: skip
     assert {m["outcome"] for m in report["models"]} == {
         "candidate", "replacement_in_config", "no_named_replacement",

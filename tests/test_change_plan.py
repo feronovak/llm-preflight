@@ -949,7 +949,7 @@ def test_dry_run_output_masks_without_changing_the_plan():
         "https://proxy.example:8443/[REDACTED]"
     )
     assert "base_url" not in output["catalog_candidates"][1]
-    assert set(output) == set(plan)
+    assert set(output) == set(plan) | {"models_data"}
 
 
 def test_cli_receipt_mismatches_when_only_the_url_path_token_changes(

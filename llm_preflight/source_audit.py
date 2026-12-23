@@ -10,10 +10,11 @@ from pathlib import Path
 from typing import Any
 
 from .git import run_git
-from .model_data import DEFAULT_OVERLAY, active
+from .model_data import DEFAULT_OVERLAY, active, active_label
 from .pricing import has_public_price
 from .redaction import redact_secrets
 from .retirements import (
+    output_fields,
     retirement_verdict,
     snapshot_summary,
     today_utc,
@@ -131,6 +132,7 @@ def _summary_fields(references: list[dict[str, Any]]) -> dict[str, Any]:
         "retirement_snapshot": snapshot_summary(),
         "confidence": _CONFIDENCE,
         "notes": list(_NOTES),
+        "models_data": active_label(),
     }
 
 
@@ -309,6 +311,8 @@ def _references_for_lines(
             if priced:
                 overlaid = overlay is not None and key in overlay.prices
                 confidence = "user_overlay" if overlaid else "official_snapshot"
+            verdict = retirement_verdict(provider, model, today)
+            verdict.update(output_fields(provider, model, verdict, today))
             references.append(
                 {
                     "path": display_path,
@@ -317,7 +321,7 @@ def _references_for_lines(
                     "model": model,
                     "status": "pricing_known" if priced else "pricing_unknown",
                     "confidence": confidence,
-                    "retirement": retirement_verdict(provider, model, today),
+                    "retirement": verdict,
                 }
             )
     return references

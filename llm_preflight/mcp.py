@@ -534,6 +534,22 @@ def _tools() -> list[dict[str, Any]]:
             "alias_candidates": strings_schema,
             "as_of": {"type": "string"},
             "source_url": {"type": "string"},
+            "data_source": {"enum": ["bundled", "overlay", None]},
+            "data_age_days": {"type": ["integer", "null"]},
+            "bundled_status": {"enum": ["active", "retiring", "retired"]},
+            "replacement_chain": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "model": {"type": "string"},
+                        "status": {
+                            "enum": ["active", "retiring", "retired", "unknown"]
+                        },
+                    },
+                    "required": ["model", "status"],
+                },
+            },
         },
         "required": ["status", "decision", "reason", "next_step"],
         "additionalProperties": True,
@@ -590,6 +606,7 @@ def _tools() -> list[dict[str, Any]]:
             },
             "confidence": {"type": "string"},
             "notes": strings_schema,
+            "models_data": {"type": ["string", "null"]},
             "limit": {
                 "type": ["integer", "null"],
                 "description": "Entries shown per list; null when all was requested.",
@@ -721,6 +738,7 @@ def _tools() -> list[dict[str, Any]]:
             "paid_requests_made": {"const": 0},
             "warnings": {"type": "array", "items": {"type": "string"}},
             "next_steps": {"type": "array", "items": {"type": "string"}},
+            "models_data": {"type": ["string", "null"]},
         },
         [
             "schema_version",
@@ -761,6 +779,7 @@ def _tools() -> list[dict[str, Any]]:
             "pricing_coverage": {"type": "object"},
             "smoke_eligibility": {"type": "object"},
             "retirements": {"type": "object"},
+            "models_data": {"type": ["string", "null"]},
             "benchmark": {"description": "Configured benchmark name."},
             "tests": {"type": "array", "items": {"type": "string"}},
             "test_breakdown": {"type": "array", "items": {"type": "object"}},
@@ -1298,9 +1317,13 @@ def _call(
     if name == "dry_run_plan":
         config = _readonly_config(_path(arguments["config"], workspace))
         validate_prompt_type(config)
-        plan = dry_run_plan(config, today=today_utc(), pricing_evidence=True)
+        today = today_utc()
+        plan = dry_run_plan(config, today=today, pricing_evidence=True)
         return _tool_result(
-            {"ok": not plan["budget_limits"]["violations"], **dry_run_output(plan)},
+            {
+                "ok": not plan["budget_limits"]["violations"],
+                **dry_run_output(plan, today),
+            },
             standard=standard,
         )
     if name == "migrate_plan":

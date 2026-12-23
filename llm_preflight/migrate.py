@@ -22,10 +22,16 @@ from typing import Any
 from . import retirements
 from .approval import load_approval_receipt, verify_approval_receipt
 from .features import apply_model_aliases, apply_smoke_mode
-from .model_data import active
+from .model_data import active, active_label
 from .providers import PROVIDER_DEFAULTS, bedrock_region
 from .redaction import redact_secrets
-from .retirements import DEFAULT_MAX_AGE_DAYS, retirement_verdict, worst_decision
+from .retirements import (
+    DEFAULT_MAX_AGE_DAYS,
+    cleared_retirement,
+    output_fields,
+    retirement_verdict,
+    worst_decision,
+)
 
 SCHEMA_VERSION = 1
 EXIT_CODES = {"fail": 1, "inconclusive": 3}
@@ -183,6 +189,13 @@ def _entry(
         "replaced_by_existing_row": outcome == "replacement_in_config",
         "smoke": None,
         "next_step": _next_step(outcome, verdict, model),
+        **output_fields(
+            _provider(model),
+            model["model"],
+            verdict,
+            today,
+            bedrock_region(model.get("base_url")),
+        ),
     }
 
 
@@ -572,6 +585,7 @@ def build_report(
         "paid_requests_made": smoke["requests"] if smoke else 0,
         "warnings": warnings,
         "next_steps": next_steps,
+        "models_data": active_label(),
     }
     redacted: dict[str, Any] = redact_secrets(report)
     return redacted
@@ -680,5 +694,8 @@ def format_report(
         if entry["source_url"]:
             lines.append(f"    Source: {entry['source_url']}")
         lines.append(f"    Next: {entry['next_step']}")
+        name = f"{entry['provider']}:{entry['model']}"
+        if message := cleared_retirement(name, entry):
+            lines.append(f"    Overlay: {message}")
     lines.extend(_candidate_lines(report))
     return "\n".join(lines) + "\n"

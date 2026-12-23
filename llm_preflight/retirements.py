@@ -379,6 +379,78 @@ def _from_layer(verdict: dict[str, Any], overlay_label: str | None) -> dict[str,
     return verdict
 
 
+def replacement_chain(
+    provider: str, model: str, replacement: str, today: date
+) -> list[dict[str, str]]:
+    """Each named replacement in turn with its row status, stopping at a repeat."""
+    table = _rows()
+    seen = {lookup_id(provider, model)}
+    chain: list[dict[str, str]] = []
+    named: str | None = replacement
+    while named and (row_id := lookup_id(provider, named)) not in seen:
+        seen.add(row_id)
+        row = table.get((provider, row_id))
+        chain.append({"model": named, "status": _row_status(row, today)})
+        named = row.get("replacement") if row else None
+    return chain
+
+
+def _bundled_status(
+    provider: str, model: str, today: date, region: str | None
+) -> str | None:
+    """What the bundled row says, for a verdict an overlay row answered."""
+    row = PUBLIC_RETIREMENTS.get((provider, lookup_id(provider, model)))
+    if row is not None and "regions" in row:
+        row = _region_row(row, region)
+    return None if row is None else _row_status(row, today)
+
+
+def output_fields(
+    provider: str | None,
+    model: str,
+    verdict: dict[str, Any],
+    today: date,
+    region: str | None = None,
+) -> dict[str, Any]:
+    """Where a verdict's row came from and how old it is, for printed output only.
+
+    These never enter the dry-run plan: the age changes daily and would void
+    every approval receipt.
+    """
+    as_of = verdict.get("as_of")
+    source = verdict.get("data_source") or ("bundled" if as_of else None)
+    fields: dict[str, Any] = {
+        "data_source": source,
+        "data_age_days": (today - date.fromisoformat(as_of)).days if as_of else None,
+    }
+    if provider is None:
+        return fields
+    if source == "overlay":
+        bundled = _bundled_status(provider, model, today, region)
+        if bundled:
+            fields["bundled_status"] = bundled
+    if verdict.get("replacement"):
+        fields["replacement_chain"] = replacement_chain(
+            provider, model, verdict["replacement"], today
+        )
+    return fields
+
+
+def cleared_retirement(name: str, verdict: dict[str, Any]) -> str | None:
+    """Text for an overlay row that turns a bundled retirement into a pass."""
+    overlay = active()
+    if (
+        overlay is None
+        or verdict.get("bundled_status") != "retired"
+        or verdict["status"] != "active"
+    ):
+        return None
+    return (
+        f"{name} is retired in the bundled snapshot; "
+        f"the row in {overlay.label} overrides it"
+    )
+
+
 # Bandit B105 misreads the "pass" key as a hard-coded password; without the
 # suppression, `make audit` fails.
 _DECISION_RANK = {"fail": 3, "inconclusive": 2, "pass": 1}  # nosec B105

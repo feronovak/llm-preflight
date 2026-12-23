@@ -663,7 +663,7 @@ def test_exported_selection_has_identical_cli_and_mcp_plan(tmp_path):
     assert response["result"]["isError"] is False
     remote = response["result"]["structuredContent"]
     local = cli.dry_run_plan(config, profiles)
-    for field, value in local.items():
+    for field, value in cli.dry_run_output(local).items():
         assert remote[field] == value, field
     assert local["tests"] == ["config prompt"]
     assert local["stop_on"] == "none"

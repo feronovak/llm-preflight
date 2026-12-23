@@ -7,7 +7,7 @@ import urllib.parse
 from datetime import date, datetime, timezone
 from typing import Any, NamedTuple, TypeGuard, cast
 
-from .model_data import BUNDLED_PRICES, OVERLAY_SOURCE, active
+from .model_data import BUNDLED_PRICES, OVERLAY_SOURCE, active, active_label
 from .providers import PROVIDER_DEFAULTS, bedrock_region
 from .retirements import GEMINI_MODEL_REDIRECTS
 
@@ -479,6 +479,22 @@ def pricing_freshness_report(
         if classification["warning"] is not None:
             warnings.append(classification["warning"])
     return {"ok": not warnings, "warnings": warnings}
+
+
+def annotate_coverage(report: dict[str, Any], today: date) -> dict[str, Any]:
+    """A copy of a coverage report that says where each price came from.
+
+    Printed output only: the age changes daily, so it never enters a plan.
+    """
+    layers = {"official snapshot": "bundled", OVERLAY_SOURCE: "overlay"}
+    entries = []
+    for entry in report["models"]:
+        layer = layers.get(entry["source"])
+        age = None
+        if layer and entry["as_of"]:
+            age = (today - date.fromisoformat(entry["as_of"])).days
+        entries.append({**entry, "data_source": layer, "data_age_days": age})
+    return {**report, "models": entries, "models_data": active_label()}
 
 
 def pricing_coverage_report(

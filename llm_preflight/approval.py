@@ -12,6 +12,7 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
 
+from .features import COVERAGE_REFUSAL
 from .private_files import require_fcntl, write_private_text
 from .redaction import without_credentials
 
@@ -32,14 +33,13 @@ def create_approval_receipt(
     expiry = _timestamp(expires_at, "approval expiry")
     if expiry <= current:
         raise ValueError("approval expiry must be in the future")
-    safe_plan = without_credentials(plan)
     return {
         "schema_version": 1,
         "kind": V1_KIND,
         "created_at": current.isoformat(),
         "expires_at": expiry.isoformat(),
         "note": note.strip(),
-        "plan_sha256": _fingerprint(safe_plan),
+        "plan_sha256": _plan_sha256(plan),
         "bounds": {
             "possible_requests": plan.get("possible_requests"),
             "maximum_estimated_cost_usd": plan.get("maximum_estimated_cost_usd"),
@@ -66,7 +66,7 @@ def verify_approval_receipt(
     current = now or datetime.now(timezone.utc)
     if expiry <= current:
         return _verification("expired", "receipt has expired")
-    if receipt.get("plan_sha256") != _fingerprint(without_credentials(plan)):
+    if receipt.get("plan_sha256") != _plan_sha256(plan):
         return _verification(
             "mismatch", "receipt does not match the current no-spend plan"
         )
@@ -143,6 +143,63 @@ def _fingerprint(value: Any) -> str:
         value, sort_keys=True, separators=(",", ":"), ensure_ascii=False
     )
     return hashlib.sha256(encoded.encode()).hexdigest()
+
+
+def _plan_sha256(plan: dict[str, Any]) -> str:
+    """The plan hash a receipt records and checks."""
+    return _fingerprint(_hashed_plan(without_credentials(plan)))
+
+
+def _without(value: dict[str, Any], *names: str) -> dict[str, Any]:
+    return {key: item for key, item in value.items() if key not in names}
+
+
+def _hashed_plan(plan: dict[str, Any]) -> dict[str, Any]:
+    """A copy of the plan without what a date-only data refresh changes.
+
+    Only the fields named here are removed, so a new plan field is bound by
+    default. Prices, tiers, sources, retirement dates, replacements, statuses,
+    requests, costs, caps and tests all stay.
+    """
+    hashed = _without(plan, "pricing_coverage", "smoke_eligibility")
+    if "models" in hashed:
+        hashed["models"] = [_hashed_model(model) for model in hashed["models"]]
+    if "pricing_warnings" in hashed:
+        hashed["pricing_warnings"] = [
+            _without(warning, "as_of")
+            for warning in hashed["pricing_warnings"]
+            if warning.get("code") == "owner_price_ignored"
+        ]
+    if "retirements" in hashed:
+        retirements = _without(hashed["retirements"], "decision", "summary", "snapshot")
+        retirements["models"] = [
+            _hashed_verdict(verdict) for verdict in retirements.get("models", [])
+        ]
+        hashed["retirements"] = retirements
+    if "budget_limits" in hashed:
+        limits = hashed["budget_limits"]
+        hashed["budget_limits"] = {
+            **limits,
+            "violations": [
+                v for v in limits.get("violations", []) if v != COVERAGE_REFUSAL
+            ],
+        }
+    return hashed
+
+
+def _hashed_model(model: dict[str, Any]) -> dict[str, Any]:
+    metadata = model.get("pricing_metadata")
+    if not isinstance(metadata, dict):
+        return model
+    return {**model, "pricing_metadata": _without(metadata, "as_of", "refreshed_at")}
+
+
+def _hashed_verdict(verdict: dict[str, Any]) -> dict[str, Any]:
+    """One retirement verdict; `matched_id` follows the oldest review date."""
+    hashed = _without(verdict, "as_of", "reason", "next_step", "decision", "matched_id")
+    if hashed.get("status") == "stale":
+        hashed["status"] = "active"
+    return hashed
 
 
 def _write_json_atomic(path: Path, payload: dict[str, Any], *, label: str) -> None:
@@ -242,7 +299,7 @@ def create_standing_approval(
     return {
         "schema_version": 1,
         "kind": STANDING_KIND,
-        "plan_sha256": _fingerprint(without_credentials(plan)),
+        "plan_sha256": _plan_sha256(plan),
         "contract_sha256": fingerprints["contract_sha256"],
         "routes_sha256": fingerprints["routes_sha256"],
         "selection_sha256": fingerprints["selection_sha256"],
@@ -300,7 +357,7 @@ def verify_standing_approval(
     if expiry <= current:
         return _verification("expired", "standing approval has expired")
     expected = {
-        "plan_sha256": _fingerprint(without_credentials(plan)),
+        "plan_sha256": _plan_sha256(plan),
         "contract_sha256": fingerprints["contract_sha256"],
         "routes_sha256": fingerprints["routes_sha256"],
         "selection_sha256": fingerprints["selection_sha256"],

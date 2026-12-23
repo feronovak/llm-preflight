@@ -4,6 +4,12 @@ All notable changes to this project are documented here.
 
 ## Unreleased
 
+### Changed
+
+- Breaking: stale data on an active model is a warning. `--ci` (`--audit-source`, `--doctor`, `--dry-run`, `migrate`) exited 3 for a `stale` row and now exits 0; `--pricing-check` exited 1 for a stale bundled or models data file price and now exits 0. Add the new `--require-fresh-data` to keep the old exit codes. Verdicts are unchanged, and `require_current_pricing` and paid-run results behave as before. See the [CLI reference](docs/reference/cli.md).
+- A row with an announced retirement that is older than 30 days now reports `retiring` with a stale note instead of `stale`, and still exits 3.
+- Breaking: review dates left the [plan hash](docs/automation/change-plans.md#what-the-plan-hash-covers), so a data-only release no longer voids approvals. Every plan hash changes once: record every approval receipt and standing approval again, and add a new approval line to an open retirement fix pull request. A canary ledger belongs to its approval, so it starts again too; spend already counted this month is not carried over, so lower the ceiling for the rest of the month.
+
 ### Added
 
 - Your own model rows: `.llm-preflight/models.json` in the project, or `--models-data FILE`, replaces bundled price and retirement rows and adds models they do not list, so a correction no longer waits for a release. The main command, `migrate`, the retired-model warning of `init` (default file only), the workspace's MCP planning and run tools and the Action's `preflight` mode read it; `attest`, `verify`, `gate`, `retirement-pr` and `canary` do not. See [your own model rows](docs/reference/configuration.md#your-own-model-rows).

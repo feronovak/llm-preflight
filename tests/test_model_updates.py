@@ -473,7 +473,8 @@ def test_october_dated_openai_ids_reach_their_announced_retirement_boundary(
 ):
     before = retirement_verdict("openai", model, date(2027, 3, 31))
     # Expired review evidence still carries the published retirement date.
-    assert before["status"] == "stale"
+    assert before["status"] == "retiring"
+    assert "older than 30 days" in before["reason"]
     assert before["retirement_date"] == "2027-04-01"
     assert before["replacement"] == replacement
     after = retirement_verdict("openai", model, date(2027, 4, 1))

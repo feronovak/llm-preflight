@@ -110,8 +110,9 @@ def expiry_notice(
     rows = f"rows in {overlay_label}" if overlay_label else "bundled retirement rows"
     return (
         f"The {rows} for these models are valid until "
-        f"{valid_until} ({days_left} {'day' if days_left == 1 else 'days'} left). After that, --ci returns "
-        f"inconclusive for them until you update {overlay_label or 'llm-preflight'}."
+        f"{valid_until} ({days_left} {'day' if days_left == 1 else 'days'} left). After that, "
+        f"they are stale until you update {overlay_label or 'llm-preflight'}; "
+        "--require-fresh-data fails on them."
     )
 
 
@@ -348,7 +349,7 @@ def retirement_verdict(
         reason = (
             f"retired on {retirement_date}" if retirement_date else "listed as retired"
         ) + (stale_note if stale else "")
-    elif stale:
+    elif stale and base_status == "active":
         status, decision = "stale", "inconclusive"
         reason = f"{row_name} reviewed {as_of} is older than {max_age_days} days"
     elif base_status == "retiring":
@@ -357,7 +358,7 @@ def retirement_verdict(
             f"retirement announced for {retirement_date}"
             if retirement_date
             else "deprecated; retirement date to be announced"
-        )
+        ) + (stale_note if stale else "")
     else:
         status, decision = "active", "pass"
         reason = (
@@ -467,6 +468,36 @@ def output_fields(
             provider, model, verdict["replacement"], today
         )
     return fields
+
+
+def is_stale_warning(verdict: dict[str, Any]) -> bool:
+    """A stale row that `--ci` only warns about by default.
+
+    A stale overlay row over a bundled retired or retiring one still blocks, so
+    an overlay cannot clear a shutdown for good. `verdict` carries
+    `output_fields`.
+    """
+    return verdict["status"] == "stale" and verdict.get("bundled_status") not in {
+        "retired",
+        "retiring",
+    }
+
+
+def ci_decision(
+    decision: str, verdicts: list[dict[str, Any]], require_fresh: bool = False
+) -> str:
+    """The decision `--ci` exits on; the reported decision does not change.
+
+    `inconclusive` turns into `pass` when warnings are its only cause.
+    """
+    if require_fresh or decision != "inconclusive":
+        return decision
+    warned = [is_stale_warning(verdict) for verdict in verdicts]
+    blocked = any(
+        verdict["status"] in {"retiring", "stale", "alias_unmapped"} and not warning
+        for verdict, warning in zip(verdicts, warned)
+    )
+    return "pass" if any(warned) and not blocked else decision
 
 
 def cleared_retirement(name: str, verdict: dict[str, Any]) -> str | None:

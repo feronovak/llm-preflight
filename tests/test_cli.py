@@ -4626,8 +4626,8 @@ def test_doctor_prints_a_stale_row_warning_and_ci_exits_three(
     out = capsys.readouterr().out
     assert "Doctor: ok" in out
     assert (
-        "- warning: gpt-old-row: snapshot row reviewed 2026-01-01 is older than "
-        "30 days" in out
+        "- warning: gpt-old-row: retirement announced for 2027-01-01; snapshot row "
+        "reviewed 2026-01-01 is older than 30 days" in out
     )
     monkeypatch.setattr(
         sys, "argv", ["llm-preflight", str(config), "--doctor", "--ci", "--no-env-file"]
@@ -4787,6 +4787,12 @@ def test_audit_source_prints_a_retiring_model_without_a_recorded_date(
 def test_audit_source_terminal_output_shows_a_stale_reference(
     monkeypatch, tmp_path, capsys, retirement_table
 ):
+    row = _RETIREMENT_TABLE[("openai", "gpt-old-row")]
+    monkeypatch.setitem(
+        _RETIREMENT_TABLE,
+        ("openai", "gpt-old-row"),
+        {**row, "status": "active", "retirement_date": None},
+    )
     (tmp_path / "app.py").write_text('a = "gpt-old-row"\n')
 
     lines = _audit_text(monkeypatch, capsys, tmp_path)
@@ -6704,9 +6710,13 @@ def test_dry_run_plan_today_drives_pricing_status():
 
 
 def test_standing_approval_survives_stale_snapshot_and_retirement_date():
+    """Staleness never changes the plan hash; a passed retirement date does."""
     from llm_preflight.approval import standing_approval_plan_date
 
-    for config in (_STALE_CONFIG, _RETIRING_CONFIG):
+    for config, on_a_later_plan_day in (
+        (_STALE_CONFIG, "recorded"),
+        (_RETIRING_CONFIG, "mismatch"),
+    ):
         receipt, fingerprints = _standing_for(config)
         plan_date = standing_approval_plan_date(receipt)
         for later in (
@@ -6716,7 +6726,7 @@ def test_standing_approval_survives_stale_snapshot_and_retirement_date():
             kept = _verify_on(receipt, fingerprints, config, plan_date, later)
             assert kept["state"] == "recorded"
             drifted = _verify_on(receipt, fingerprints, config, later.date(), later)
-            assert drifted["state"] == "mismatch"
+            assert drifted["state"] == on_a_later_plan_day
 
 
 def test_standing_approval_void_on_scheduled_price_change(monkeypatch):

@@ -272,7 +272,7 @@ def test_text_and_json_agree_on_every_outcome(rows, tmp_path, monkeypatch, capsy
         ("fine", 0, 0),
         ("cand", 0, 1),
         ("soon", 0, 3),
-        ("staleact", 0, 3),
+        ("staleact", 0, 0),
         ("stale-old", 0, 1),
     ],
 )

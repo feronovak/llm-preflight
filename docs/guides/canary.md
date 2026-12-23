@@ -69,7 +69,9 @@ usage error or an unreadable file (the job fails without opening an issue).
   different contract, routes, prompts, selection or validator version, a missing
   or expired approval, or a used-up monthly ledger also gives `inconclusive`.
   Changing the contract, models or tests, or upgrading the pinned package when
-  the plan changes, voids the standing approval: record a new one.
+  the plan changes, voids the standing approval: record a new one. A new
+  approval starts a new ledger, which does not carry over spend already counted
+  this month, so lower the ceiling for the rest of the month.
 - **Route verdict**: each route's pass/fail verdict is recorded in the
   fingerprint but not compared. The per-case valid-output rate carries it: a
   change of 0.25 or more is drift. With four or fewer successful requests in a

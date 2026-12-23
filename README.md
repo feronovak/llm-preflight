@@ -2,7 +2,7 @@
 
 <!-- mcp-name: io.github.feronovak/llm-preflight -->
 
-**Last reviewed:** 2026-12-22 · **As of:** v2.32.4
+**Last reviewed:** 2026-12-22 · **As of:** v2.32.5
 
 [![PyPI](https://img.shields.io/pypi/v/llm-preflight)](https://pypi.org/project/llm-preflight/)
 [![Tests](https://github.com/feronovak/llm-preflight/actions/workflows/tests.yml/badge.svg)](https://github.com/feronovak/llm-preflight/actions/workflows/tests.yml)
@@ -141,17 +141,19 @@ For benchmark runs, read the decision before acting:
 
 ## New
 
-- A change under a key with a credential-like name, such as a JSON-schema
-  property named `token_type`, now changes the fingerprints, so `gate` no longer
-  answers `pass` for a changed contract. Only a string or `null` under such a key
-  is still masked before hashing. Configs without such a key are unchanged. A
-  config that holds an object, list, number or boolean under one has to have its
-  records, approvals or canary baselines made again; the CHANGELOG lists the
-  steps. See
-  [proof of preflight](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/proof-of-preflight.md).
+- `--env NAME` now loads the `env_file` of that environment, so a run,
+  `--doctor` or `--replay` uses its credentials. In 2.14.0 to 2.32.4 they
+  loaded the base `env_file` (or `.env.production`) without `--interactive`, so
+  requests could be billed to the base account. `--interactive` was affected in
+  2.14.0 to 2.20.1 and has loaded the right file since 2.21.0. `--env-file` and
+  `--no-env-file` still override both `env_file` settings. Breaking: the base
+  file is no longer loaded when the overlay sets its own, so a key found only
+  there is missing, and an invalid overlay `env_file` now exits 2. Put every
+  needed key in the overlay's file, or pass `--env-file`. See
+  [configuration](https://github.com/feronovak/llm-preflight/blob/main/docs/reference/configuration.md).
 
-See the [CHANGELOG](https://github.com/feronovak/llm-preflight/blob/main/CHANGELOG.md) for the full 2.32.4 entries, including each
-`Breaking:` change with the old and new behaviour and the known issues.
+See the [CHANGELOG](https://github.com/feronovak/llm-preflight/blob/main/CHANGELOG.md) for the full 2.32.5 entries, including
+the `Breaking:` change and the known issues.
 
 Everything else is on the [releases page](https://github.com/feronovak/llm-preflight/releases).
 

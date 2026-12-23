@@ -1,6 +1,6 @@
 # CLI reference
 
-**Last reviewed:** 2026-12-22 · **As of:** v2.32.4
+**Last reviewed:** 2026-12-22 · **As of:** v2.32.5
 
 From **2.22.2**, the terminal/Markdown summary labels mocks, excludes them from provider
 rankings, withholds cost/value recommendations when evidence warnings block
@@ -54,7 +54,7 @@ claim savings. Strict pricing freshness checks every source description.
 | `--output-dir PATH` | `results` | Directory for saved result artifacts. |
 | `--no-save` | off | Do not create result artifacts. It creates no run lock in the result directory, but still exits 2 while another run holds one. Run locks need `fcntl`: where it is missing (Windows), a run exits 2 with a one-line message; use Linux, macOS or WSL. |
 | `--json` | off | Print the full result, plan, doctor report, or diff as JSON. |
-| `--env NAME` | — | Apply a named configuration overlay. |
+| `--env NAME` | — | Apply a named configuration overlay. An `env_file` it sets replaces the base one; `--env-file` and `--no-env-file` still override both. |
 | `--smoke` | off | Set one repetition, no warmups, and concurrency one. It still makes paid requests; use `--dry-run` first. |
 | `--migration-check` | off | Run the three-case `quick-migration-check` response-contract preflight once per selected model. |
 | `--audit-source PATH` | — | Statically find literal model IDs in a repository, with no provider request or application-code execution. Pricing findings are advisory. Each ID also gets a retirement verdict from the bundled snapshot of official deprecation pages, with date, provider-stated replacement and a ready `--quick --dry-run` command; `unknown` is not a verdict. An alias of a dated row takes that row's verdict (Anthropic, when all its dated rows agree) or is `alias_unmapped` (an OpenAI alias with dated rows and no row of its own, such as `gpt-4o-search-preview`). For a directory, it reads source files (`.py`, `.js`, `.mjs`, `.cjs`, `.ts`, `.tsx`, `.json`, `.yaml`, `.yml`, `.toml`) outside `.git`, `.venv`, `venv`, `node_modules`, `__pycache__` and `results`: in a Git work tree tracked and unignored ones only; elsewhere, or when the work tree ignores `PATH`, all of them. A file given as `PATH` is read even when Git ignores it. Git runs with repository-configured commands disabled. The text output starts with the decision and the exit code, then groups findings by model ID, retired first, capped at ten models and three locations each. An audit that reads no file is `inconclusive` and says why. Exit 0 unless `--ci`. |

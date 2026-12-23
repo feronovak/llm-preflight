@@ -1,6 +1,6 @@
 # Configuration
 
-**Last reviewed:** 2026-12-22 · **As of:** v2.32.4
+**Last reviewed:** 2026-12-22 · **As of:** v2.32.5
 
 ## Models and providers
 
@@ -302,7 +302,8 @@ profile.
 }
 ```
 
-Run an overlay with `llm-preflight benchmark.json --env ci`. See
+Run an overlay with `llm-preflight benchmark.json --env ci`. An overlay may set
+its own `env_file`, which then replaces the base one. See
 [tests, pricing, and safety](../guides/pricing-and-safety.md) for validation choices and
 data handling. See the [complete configuration reference](configuration-schema.md)
 for every supported key and default.

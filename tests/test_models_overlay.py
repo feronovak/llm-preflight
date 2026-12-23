@@ -692,3 +692,89 @@ def test_replay_does_not_keep_an_overlay_rate_under_the_bundled_label():
     assert priced["pricing_metadata"]["source"] == "official snapshot"
     assert priced["input_cost_per_million"] == 2.5
     assert "cached_input_cost_per_million" not in priced
+
+
+# --- pricing a priced row again -------------------------------------------------
+
+
+def _bundled_price(provider, model):
+    """An overlay row carrying exactly the bundled input and output rates."""
+    row = pricing.apply_public_pricing({"provider": provider, "model": model})
+    return _price(row["input_cost_per_million"], row["output_cost_per_million"])
+
+
+def test_overlay_keeps_an_owner_write_rate_in_the_plan_maximum(
+    project, monkeypatch, capsys
+):
+    price = _bundled_price("anthropic", "claude-opus-4-8")
+    config = _config(
+        project,
+        _model("claude-opus-4-8", "anthropic", cache_write_input_cost_per_million=6.25),
+    )
+    config.write_text(
+        json.dumps({**json.loads(config.read_text()), "prompt": "word " * 5000})
+    )
+    bundled = _plan(monkeypatch, capsys, config)
+
+    _overlay(project, prices={"anthropic": {"claude-opus-4-8": price}})
+    overlaid = _plan(monkeypatch, capsys, config)
+
+    assert overlaid["models"][0]["pricing_metadata"]["source"] == "models overlay"
+    assert (
+        overlaid["maximum_estimated_cost_usd"] == bundled["maximum_estimated_cost_usd"]
+    )
+
+
+def test_overlay_keeps_owner_cache_rates_in_the_run_rows(project, monkeypatch, capsys):
+    model = "mistral-small-2603"
+    _overlay(project, prices={"mistral": {model: _bundled_price("mistral", model)}})
+    rates = {
+        "cached_input_cost_per_million": 0.02,
+        "cache_write_input_cost_per_million": 0.2,
+    }
+
+    def refuse(request, timeout):
+        raise OSError("blocked by test")
+
+    monkeypatch.setenv("MISTRAL_API_KEY", "fake-key-for-test")
+    monkeypatch.setattr("llm_preflight.client.open_public_url", refuse)
+
+    _code, out, err = _run(
+        monkeypatch,
+        capsys,
+        _config(project, _model(model, "mistral", **rates)),
+        "--json",
+    )
+
+    result = json.loads(out)
+    row = result["pricing_ledger"][0]
+    assert row["source"] == "models overlay", err
+    assert {key: row.get(key) for key in rates} == rates
+
+
+def test_replay_takes_no_rate_saved_from_an_older_overlay(project):
+    model = {"provider": "cohere", "model": "command-r-plus-08-2024"}
+    owner = {**model, "cache_write_input_cost_per_million": 3.0}
+    saved = {
+        **owner,
+        "input_cost_per_million": 5.0,
+        "output_cost_per_million": 6.0,
+        "cached_input_cost_per_million": 0.001,
+        "pricing_metadata": {"source": model_data.OVERLAY_SOURCE},
+    }
+    result = {
+        "source_config": {"prompt": "hi", "models": [owner]},
+        "models": [model],
+        "pricing_ledger": [saved],
+    }
+    overlay = _overlay(
+        project, prices={model["provider"]: {model["model"]: _price(7.0, 9.0)}}
+    )
+
+    config = features.replay_config(result)
+    with model_data.applied(model_data.find_overlay(overlay)):
+        priced = pricing.resolve_pricing(config["models"])["models"][0]
+
+    assert priced["input_cost_per_million"] == 7.0
+    assert priced["cache_write_input_cost_per_million"] == 3.0
+    assert "cached_input_cost_per_million" not in priced

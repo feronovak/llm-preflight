@@ -1,10 +1,12 @@
 import json
+import subprocess
+import sys
 import time
 from datetime import date
 
 import pytest
 
-from llm_preflight import retirement_pr
+from llm_preflight import cli, mcp, retirement_pr
 from llm_preflight.source_audit import audit_source, audit_source_text
 
 TODAY = date(2026, 12, 23)
@@ -451,6 +453,14 @@ def test_models_path_prefix_keeps_its_provider(tmp_path):
         "MODEL_PASS2",
         "MODEL_ACCESSKEY",
         "MODEL_AUTHKEY",
+        "DB_PASS_MODEL",
+        "PASS_MODEL",
+        "first_pass_model",
+        "MODEL_PW",
+        "MODEL_PIN",
+        "MODEL_SIGNATURE",
+        "MODEL_ACCESS",
+        "MODEL_SAS",
     ],
 )
 @pytest.mark.parametrize(
@@ -526,8 +536,8 @@ def test_a_mapping_counts_neither_descriptions_nor_reported_models_twice(tmp_pat
 @pytest.mark.parametrize(
     "key", ["auth_model", "token_count_model", "MODEL_KEY_PROD", "secretModel"]
 )
-@pytest.mark.parametrize("value", ["gpt-4-0314", "claude-3-haiku@20240307"])
-def test_a_bare_family_id_under_a_secret_key_is_reported(tmp_path, key, value):
+@pytest.mark.parametrize("value", ["gpt-4-0314", "codestral-2501", "CODESTRAL-2501"])
+def test_a_bare_bundled_id_under_a_secret_key_is_reported(tmp_path, key, value):
     report = _found(tmp_path, "c.yaml", f"{key}: {value}\n")
 
     assert [item["model"] for item in report["references"]] == [value]
@@ -548,3 +558,76 @@ def test_a_numbered_model_key_is_read(tmp_path, name, text):
     report = _found(tmp_path, name, text)
 
     assert [item["model"] for item in report["references"]] == ["zeta-1"]
+
+
+@pytest.mark.parametrize(
+    "key", ["auth_model", "MODEL_PASSWORD", "DB_PASS_MODEL", "MODEL_PIN"]
+)
+@pytest.mark.parametrize("value", ["o1-Zx9qLw7", "claude-3-haiku@20240307"])
+def test_a_bare_unbundled_id_under_a_secret_key_is_not_reported(tmp_path, key, value):
+    report = _found(tmp_path, "c.yaml", f"{key}: {value}\n")
+
+    assert report["references"] == []
+
+
+@pytest.mark.parametrize(
+    ("name", "text"),
+    [
+        ("c.yaml", 'MODEL_PASSWORD: "o1-Zx9qLw7"\n'),
+        ("c.yaml", "secret-model: o1-Zx9qLw7\n"),
+        ("c.json", '{"DB_PASS_MODEL": "o1-Zx9qLw7"}\n'),
+        ("app.py", 'MODEL_PASSWORD = "o1-Zx9qLw7"\n'),
+        ("c.ts", "const API_KEY = `o1-Zx9qLw7`;\n"),
+    ],
+)
+def test_what_2_32_5_reported_under_a_secret_key_stays_reported(tmp_path, name, text):
+    assert _models(_found(tmp_path, name, text)) == [(1, "o1-Zx9qLw7")]
+
+
+SECRET_YAML = "DB_PASS_MODEL: hunter2-Zx9q\nMODEL_PASSWORD: o1-Zx9qLw7\n"
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        ["--audit-source", ".", "--all"],
+        ["--audit-source", ".", "--json"],
+        ["benchmark.json", "--change-plan", "HEAD", "--json"],
+    ],
+)
+def test_no_cli_output_prints_a_secret_keyed_value(
+    monkeypatch, tmp_path, capsys, arguments
+):
+    def git(*command):
+        identity = ["-c", "user.name=t", "-c", "user.email=t@example.invalid"]
+        subprocess.run(["git", *identity, *command], cwd=tmp_path, check=True)
+
+    config = {"prompt": "x", "models": [{"provider": "mock", "model": "local"}]}
+    (tmp_path / "benchmark.json").write_text(json.dumps(config))
+    git("init", "-q")
+    git("add", "-A")
+    git("commit", "-qm", "base")
+    (tmp_path / "c.yaml").write_text(SECRET_YAML)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(sys, "argv", ["llm-preflight", *arguments])
+
+    cli.main()
+
+    output = capsys.readouterr().out
+    assert any(mark in output for mark in ("c.yaml", "Decision", "files_scanned"))
+    assert "hunter2" not in output
+    assert "Zx9qLw7" not in output
+
+
+def test_the_mcp_audit_does_not_print_a_secret_keyed_value(tmp_path):
+    (tmp_path / "c.yaml").write_text(SECRET_YAML)
+    params = {"name": "audit_source", "arguments": {"all": True}}
+
+    result = mcp._response(
+        {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": params},
+        tmp_path,
+    )["result"]
+
+    assert result["structuredContent"]["files_scanned"] == 1
+    assert "hunter2" not in json.dumps(result)
+    assert "Zx9qLw7" not in json.dumps(result)

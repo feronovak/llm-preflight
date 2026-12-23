@@ -16,6 +16,7 @@ from llm_preflight.pricing import (
     pricing_freshness_report,
     resolve_pricing,
     sample_cost_evidence,
+    sets_write_rate,
 )
 
 
@@ -2501,3 +2502,14 @@ def test_refreshed_price_rows_stay_fresh_for_the_release_window():
 
     assert summary(date(2027, 1, 22)) == (25, 0)
     assert summary(date(2027, 1, 23)) == (0, 25)
+
+
+@pytest.mark.parametrize(
+    ("source", "stated"), [("official snapshot", False), (None, True)]
+)
+def test_only_a_bundled_null_write_rate_states_no_rate(source, stated):
+    model = {"cache_write_input_cost_per_million": None}
+    if source:
+        model["pricing_metadata"] = {"source": source}
+
+    assert sets_write_rate(model) is stated

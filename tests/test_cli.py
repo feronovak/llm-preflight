@@ -5947,6 +5947,19 @@ def test_audit_source_ci_unknown_ids_exit_line_says_no_snapshot_finding(
     )
 
 
+def test_audit_source_ci_failing_exit_line_still_counts_unknown_ids(
+    monkeypatch, tmp_path, capsys, alias_table
+):
+    code, lines = _audit_ci(
+        monkeypatch,
+        capsys,
+        tmp_path,
+        'a = "claude-opus-4-1-20250805"\nb = "gpt-mystery"\n',
+    )
+    assert code == 1
+    assert "1 model ID has no snapshot row and is not verified." in lines[1]
+
+
 def test_audit_source_ci_unmapped_alias_exits_3(
     monkeypatch, tmp_path, capsys, alias_table
 ):

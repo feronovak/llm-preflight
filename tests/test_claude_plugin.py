@@ -169,6 +169,16 @@ def test_stop_hook_warns_when_a_change_touches_a_model_id(project):
     assert "--dry-run --json" in output["systemMessage"]
 
 
+def test_stop_hook_does_not_print_a_secret_keyed_value(project):
+    project.commit()
+    project.write("c.yaml", "DB_PASS_MODEL: hunter2-Zx9q\nMODEL_PASSWORD: o1-Zx9qLw7\n")
+
+    output = json.dumps(project.run())
+
+    assert "hunter2" not in output
+    assert "Zx9qLw7" not in output
+
+
 @pytest.mark.parametrize("field", ["prompt", "json_schema", "tools"])
 def test_stop_hook_warns_when_a_change_touches_a_prompt_schema_or_tool(project, field):
     project.commit()

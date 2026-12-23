@@ -72,7 +72,8 @@ turns stale. A list of more than 25 references or
 findings is cut to its 25 most severe, most severe first (a shorter list keeps
 the CLI order), with totals in `counts`; pass `all: true` for every one. It
 covers only literal model IDs; a model chosen at run time needs
-review.
+review. Report `coverage.unknown`, `runtime_built` and `skipped` with the
+decision: those models got no verdict, so a `pass` says nothing about them.
 
 Start a preflight with a benchmark config that reflects the application's
 prompt and response contract. The other MCP tools use an existing
@@ -1467,6 +1468,8 @@ def _response(message: dict[str, Any], workspace: Path) -> dict[str, Any] | None
                     "Report its `retirement_snapshot.valid_until`, the last day "
                     "before the oldest bundled row turns stale. "
                     "It covers only literal model IDs. "
+                    "Report `coverage.unknown`, `runtime_built` and `skipped` "
+                    "too: those models got no verdict. "
                     "Use validate_config and dry_run_plan before a live run, and "
                     "report the dry_run_plan `retirements` decision: `fail` for a "
                     "retired model, `inconclusive` for a retiring model or a "

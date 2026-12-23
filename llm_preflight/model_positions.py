@@ -16,9 +16,9 @@ from bisect import bisect_left, bisect_right
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, replace
 from functools import lru_cache
-from itertools import pairwise
 from typing import Any
 
+from . import pricing, retirements
 from .redaction import redact_secrets
 
 MODEL_PREFIX = re.compile(
@@ -91,10 +91,12 @@ _NOT_A_NAME = {
     "url",
     "version",
 }
-# A key with one of these holds a credential: its value is never read.
+# A key with one of these holds a credential: by position, only a bundled
+# model ID is read from it.
 _SECRET_PARTS = ("apikey", "credential", "passphrase", "passwd", "password", "secret")
 # Whole words.
 _SECRET_WORDS = {
+    "access",
     "auth",
     "authorization",
     "bearer",
@@ -102,8 +104,13 @@ _SECRET_WORDS = {
     "creds",
     "jwt",
     "oauth",
+    "pass",
     "passcode",
+    "pin",
+    "pw",
     "pwd",
+    "sas",
+    "signature",
 }
 # `model`, `models`, `model2` and one-word forms such as `llmmodel` or `modelname`.
 _MODEL_WORD = re.compile(r"[a-z0-9]*model(?:s|names?|ids?)?[0-9]*")
@@ -159,15 +166,21 @@ def _marks_secret(key: str) -> bool:
         or word.endswith(("key", "keys", "token", "tokens"))
         or any(part in word for part in _SECRET_PARTS)
         for word in words
-    ) or any(
-        # `DB_PASS`, but not the `pass` of `first_pass_model`.
-        first == "pass" and not _MODEL_WORD.fullmatch(second)
-        for first, second in pairwise((*words, ""))
     )
 
 
 def _names_model(key: str) -> bool:
     return _is_model_key(key) and not _marks_secret(key)
+
+
+def _is_bundled_id(value: str) -> bool:
+    """Whether a bundled price or retirement row has exactly this ID, in any case."""
+    wanted = value.casefold()
+    return any(
+        model.casefold() == wanted
+        for table in (pricing.PUBLIC_PRICING, retirements.PUBLIC_RETIREMENTS)
+        for _, model in table
+    )
 
 
 def _kind(hit: _Hit) -> str | None:
@@ -178,11 +191,13 @@ def _kind(hit: _Hit) -> str | None:
     value = hit.value
     if redact_secrets(value) != value:
         return None
+    if secret:
+        # A family prefix is no proof here: `o1-…` can start a password. Quoted
+        # family strings are still reported by `_family_strings`.
+        named = _is_model_key(hit.key) and not hit.nested
+        return "reference" if named and _is_bundled_id(value) else None
     family = bool(MODEL_PREFIX.match(value))
     token = bool(_TOKEN.fullmatch(value)) and len(value) <= _MAX_ID_LENGTH
-    if secret:  # only a known family ID is ever reported from such a key
-        named = _is_model_key(hit.key) and not hit.nested
-        return "reference" if named and family and token else None
     if hit.nested:
         described = _words(hit.key)[-1:] and _words(hit.key)[-1] in _NOT_A_NAME
         text = any(character.isalpha() for character in value)
@@ -466,6 +481,8 @@ def _yaml_hits(text: str) -> Iterator[_Hit]:
             if inside >= 0 and column < quoted[inside][1]:
                 continue
             key = match["key"].strip("\"'")
+            # Both patterns can match nothing, so `match` never returns None;
+            # the type stubs cannot say so.
             after = _SPACES.match(code, match.end()).end()  # type: ignore[union-attr]
             start = _YAML_DECORATION.match(code, after).end()  # type: ignore[union-attr]
             if code.startswith(("|", ">"), start):

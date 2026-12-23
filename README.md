@@ -145,7 +145,7 @@ For benchmark runs, read the decision before acting:
 - `--audit-source` finds a model by where it is (config keys, Python model
   arguments and defaults, known SDK calls), whatever its name. An ID without
   data is reported as `unknown (no data)`, and a new `Coverage:` line counts
-  what was found and skipped. Breaking: retired and retiring IDs that were
+  what was found and skipped; agents are told to report those counts. Breaking: retired and retiring IDs that were
   missed before are now found, so `--audit-source --ci` can exit 1 or 3 where
   it exited 0, and `--change-plan` and `retirement-pr` read IDs the same way.
   See [what the scan reads](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/retirements.md#what-the-scan-reads).
@@ -161,7 +161,8 @@ For benchmark runs, read the decision before acting:
   `canary approve --replace`, move the old ledger file away, then run
   `canary run` once with `--start-ledger`.
 - `qwen4-max` no longer has a bundled cache-write rate. Breaking: a run that
-  reports cache writes ends `inconclusive` (exit 3).
+  reports cache writes as `cache_write_tokens` ends `inconclusive` (exit 3).
+  Alibaba's `cache_creation_input_tokens` field is not read.
 - New users: the provider starter passes `--contract-check` as written, a
   failing check says why, and `init` warns when the chosen model is retired or
   retiring.

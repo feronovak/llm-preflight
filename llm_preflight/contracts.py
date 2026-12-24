@@ -434,8 +434,6 @@ def _failure_reason(
     consumer_evaluation: dict[str, Any] | None,
 ) -> str:
     """The rule that rejected a fixture, its error and the start of the response."""
-    # attestation imports this module, so its helper is imported on use.
-
     if evaluation["valid"] and consumer_evaluation is not None:
         rule = f"consumer {evaluator['consumer_parser']}"
         error = consumer_evaluation["error"]

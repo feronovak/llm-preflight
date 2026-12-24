@@ -673,6 +673,8 @@ def render_card_svg(
 def _card_model_rows(
     model: Mapping[str, Any], today: date, complete_cost: bool
 ) -> list[tuple[str, str, str]]:
+    from . import client
+
     provider = model.get("provider", "openai_compatible")
     summary = model.get("summary", {})
     rows = [
@@ -684,8 +686,6 @@ def _card_model_rows(
     ]
     # Normalised as attest records it: a disagreeing set is shown as a set,
     # and no usable value means no row, never the configured model.
-    from . import client
-
     observed = client.observed_model([model.get("observed_model")])
     if isinstance(observed, list):
         rows.append(

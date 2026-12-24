@@ -45,8 +45,10 @@ make check-dist
 ## Code map
 
 - `llm_preflight/cli.py` owns commands, interactive prompts, and output boundaries.
-- `runner.py` owns benchmark orchestration, validation application, reports, and
-  saved artifacts; `metrics.py` summarizes samples.
+- `runner.py` owns benchmark orchestration, validation application, and saved
+  artifacts; `metrics.py` summarizes samples.
+- `reporting.py` owns result text: run reports, audit, dry-run, `verify` and
+  `gate` output, and saved-result renderers.
 - `client.py` owns provider adapters, request translation, retries, and timing.
 - `catalog.py`, `catalog_probe.py`, `catalog_watch.py`, and
   `capability_ledger.py` own discovery and compatibility evidence.

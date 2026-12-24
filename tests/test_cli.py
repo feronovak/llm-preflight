@@ -4906,7 +4906,7 @@ def test_audit_source_mentions_unreadable_files_after_the_file_selection(
 
     lines = _audit_text(monkeypatch, capsys, tmp_path)
 
-    assert lines[0].startswith("Decision: pass — 1 file audited; ")
+    assert lines[0].startswith("Decision: inconclusive — 1 file audited; ")
     assert lines[3] == "Not audited: 2 files that could not be read as UTF-8 text."
 
 

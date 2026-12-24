@@ -324,6 +324,19 @@ def _call_rules(document: dict[str, Any], bundled: CallRules) -> CallRules:
     return rules
 
 
+def _forced_by(rules: CallRules) -> None:
+    """A rule that `forced_by` names must test the values of one argument."""
+    for (provider, api, name), rule in rules.items():
+        if "forced_by" not in rule:
+            continue
+        named = rules.get((provider, api, rule["forced_by"]))
+        _require(
+            named is not None and named["match"] == "argument_values",
+            f"call_rules.{provider}.{api}.{name} forced_by must name an "
+            f"argument_values rule of {provider}.{api}",
+        )
+
+
 def _accepts(value: Any, rule: dict[str, Any], where: str) -> None:
     if rule["match"] != "argument_values":
         _require(isinstance(value, bool), f"{where} must be true or false")
@@ -419,6 +432,7 @@ def _parse(text: str, today: date | None = None) -> Document:
     prices = _section(document, "prices", _price_row, current, lambda _, model: model)
     call_rules = _call_rules(document, BUNDLED_CALL_RULES)
     in_effect = {**BUNDLED_CALL_RULES, **call_rules}
+    _forced_by(in_effect)
     behaviours = _section(
         document,
         "behaviours",

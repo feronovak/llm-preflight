@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import re
+import stat
 
 # Only CalledProcessError is used; run_git starts Git.
 import subprocess  # nosec B404
@@ -183,6 +184,9 @@ def scan_source(
     if not scanned:
         # A scan that read no file has no evidence; unknown is never a pass.
         summary["decision"] = "inconclusive"
+    elif unreadable:
+        # A file the scan could not read may name anything.
+        summary["decision"] = worst_decision([summary["decision"], "inconclusive"])
     audit = {
         "root": display_path(root),
         "network_accessed": False,
@@ -238,11 +242,21 @@ def _project_files(root: Path) -> tuple[list[Path], str, str | None]:
         for candidate in selected
         if candidate.suffix.casefold() in _SOURCE_SUFFIXES
         and not any(part in _SKIP_PARTS for part in candidate.relative_to(root).parts)
-        and candidate.is_file()
+        and _may_be_file(candidate)
         and candidate.resolve().is_relative_to(root)
         and not _is_models_data(candidate)
     )
     return files, file_selection, reason
+
+
+def _may_be_file(path: Path) -> bool:
+    """False only when path is known not to be a regular file."""
+    try:
+        return stat.S_ISREG(path.stat().st_mode)
+    except PermissionError:
+        return True  # selected, then counted as unreadable
+    except OSError:
+        return False
 
 
 def _is_models_data(path: Path) -> bool:

@@ -78,7 +78,9 @@ word that marks a secret (`password`, `passwd`, `pass`, `pw`, `pwd`, `pin`,
 `jwt`, `bearer` and the like) does not name a model, whatever else it says:
 `MODEL_DB_PASSWORD` does not. `pass` counts only as a whole word, so
 `DBPASS_MODEL` and `bypass_model` do name one. By position, only an ID that has a
-bundled price or retirement row is read under such a key. This keeps
+bundled price or retirement row is read under such a key. The same holds for a
+fallback beside a lookup of such a name, such as
+`os.getenv("API_KEY") or "..."` or `process.env.API_KEY || "..."`. This keeps
 credentials out of the counts; it does not decide which names are printed.
 A reference with no snapshot row is `unknown (no data)`: it is counted, never
 dropped. An ID that is exactly one bundled row's ID takes that row's
@@ -158,7 +160,7 @@ comments and documentation strings for quoted family names too, so an ID named
 only in a comment counts. It does not see:
 
 - away from a model key or argument, an ID that does not start like a known
-  family, or that has a prefix such as `azure/gpt-5`, `models/gemini-2.5-pro`,
+  family, or that has a prefix such as `azure/gpt-5`,
   `openai:gpt-4o`, Bedrock `anthropic.claude-…` or an unquoted value outside
   YAML;
 - the values of a mapping under a model key, such as `model:` with `name: …`
@@ -172,11 +174,13 @@ only in a comment counts. It does not see:
 - IDs built by concatenation or chosen at run time, which get no verdict;
 - files whose suffix is not in the list above (`.env`, `.go`, `.md` and so on).
 
-An unquoted YAML value after a `model:` or `model_id:` key, such as
-`claude-3-haiku@20240307`, is reported as `claude-3-haiku` with that verdict,
-and `retirement-pr` does not edit it. Quoted, or under another key such as
-`default_model`, the whole value counts as one `unknown` ID, shown by file and
-line without its name.
+An ID of a known family with a date suffix, such as `claude-3-haiku@20240307`,
+is reported as `claude-3-haiku` with that verdict, and `retirement-pr` does not
+edit it. This covers a quoted value and an unquoted YAML value after a `model:`
+or `model_id:` key. Unquoted under another key, such as `default_model`, the
+whole value counts as one `unknown` ID, shown by file and line without its name.
+The snapshot holds no Vertex AI rows: the verdict is the one of the ID before
+`@`.
 
 A model ID in one of the unseen forms gets no retirement verdict from the scan,
 and an exit 0 is not evidence that none is in use.
@@ -316,8 +320,10 @@ verified.
 When the scan reads no file at all, the decision is `inconclusive` and
 `--ci` exits 3: an audit that read nothing has no evidence. A selected file
 that is not UTF-8 text, or that the user may not read, is not audited; the
-output counts such files on a `Not audited:` line. The first line
-says so and why, for example:
+output counts such files on a `Not audited:` line. Such a file makes the
+decision `inconclusive`, unless a retired model already makes it `fail`, and
+`--ci` then exits 3, also when stale rows would only warn. When no file was
+read, the first line says so and why, for example:
 
 ```text
 Decision: inconclusive — nothing was audited: the path holds no source file outside skipped directories.

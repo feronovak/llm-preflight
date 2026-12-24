@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 from datetime import date
@@ -154,7 +155,7 @@ def test_only_newlines_count_as_lines(tmp_path, separator):
     audit, calls = scan_source(tmp_path, today=TODAY)
 
     assert [item["line"] for item in audit["references"]] == [3]
-    assert [call.model_line for call in calls] == [3]
+    assert [call.model_line() for call in calls] == [3]
 
 
 def _git(workspace, *args):
@@ -238,3 +239,32 @@ def test_forced_by_may_name_a_bundled_rule():
     model_data.parse_document(
         json.dumps({"schema_version": 1, "call_rules": rules}), TODAY
     )
+
+
+@requires_git
+def test_a_file_in_a_directory_it_may_not_search_is_unreadable(tmp_path):
+    repo = _repository(tmp_path / "repo")
+    locked = repo / "locked"
+    locked.mkdir()
+    (locked / "a.py").write_text('m = "gpt-5.5"\n', encoding="utf-8")
+    (repo / "b.py").write_text("x = 1\n", encoding="utf-8")
+    _git(repo, "add", ".")
+    locked.chmod(0o600)
+    try:
+        if os.access(locked / "a.py", os.R_OK):
+            pytest.skip("directory permissions do not block reads here, as for root")
+        report = audit_source(repo, today=TODAY)
+    finally:
+        locked.chmod(0o700)
+
+    assert report["files_unreadable"] == 1
+    assert report["decision"] == "inconclusive"
+
+
+def test_a_name_bound_to_a_dated_id_is_not_also_counted(tmp_path):
+    source = 'CLAUDE = "claude-3-haiku@20240307"\ncreate(model=CLAUDE)\n'
+
+    report = _found(tmp_path, "a.py", source)
+
+    assert _models(report) == ["claude-3-haiku"]
+    assert report["coverage"]["runtime_built"] == 0

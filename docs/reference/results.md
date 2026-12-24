@@ -363,7 +363,8 @@ the selected models, and are absent when none has a non-retired row.
 `call_sites` lists each [checked SDK call](../guides/retirements.md#calls-that-still-break-after-a-swap):
 `path`, `line`, `provider`, `model`, `target_model` (both `null` when not
 readable or not a listed model; `target_model` is also `null` when the call is
-judged against several), `target_reason`, `result` (`still_breaks`,
+judged against several; with `--to` or the MCP `to`, a call of that provider
+with an unreadable model has the chosen model as `target_model`), `target_reason`, `result` (`still_breaks`,
 `needs_review`, `swap_only` or `ok`), `findings` and `not_checked`. A behaviour
 row more than 30 days old adds `behaviour data` to `not_checked` and its review
 date to `target_reason`. A finding

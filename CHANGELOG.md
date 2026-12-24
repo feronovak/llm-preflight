@@ -4,6 +4,10 @@ All notable changes to this project are documented here.
 
 ## Unreleased
 
+### Added
+
+- `--audit-source` takes `--to MODEL`, and the MCP `audit_source` tool `to`: every checked call of that model's provider is then judged against it, not against its own model or the named replacement. MODEL needs a behaviour row, which today only Anthropic models have; any other is refused with exit 2 (a tool error over MCP). For a retired or retiring MODEL the report gives its status and date, and no call is `ok` or `swap_only`. Without it, output is unchanged. See [calls that still break after a swap](docs/guides/retirements.md#calls-that-still-break-after-a-swap).
+
 ### Fixed
 
 - Breaking: the source scan now finds a known model ID written as the fallback beside a secret-looking name, such as `os.getenv("API_KEY") or "codestral-2405"` or `process.env.API_KEY || "codestral-2405"`, so `--audit-source --ci` can exit 1 where it exited 0. Unknown text there is still not reported or printed. See [what the scan reads](docs/guides/retirements.md#what-the-scan-reads).

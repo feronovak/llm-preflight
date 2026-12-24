@@ -221,7 +221,7 @@ def _meta(params: dict[str, Any]) -> dict[str, Any]:
 
 def _arguments(name: str, arguments: Any) -> dict[str, Any]:
     allowed = {
-        "audit_source": {"path", "all"},
+        "audit_source": {"path", "all", "to"},
         "validate_config": {"config"},
         "dry_run_plan": {"config"},
         "migrate_plan": {"config"},
@@ -274,6 +274,10 @@ def _arguments(name: str, arguments: Any) -> dict[str, Any]:
         }
     ):
         raise ProtocolError(-32602, "path arguments must be non-empty strings")
+    if "to" in arguments and (
+        not isinstance(arguments["to"], str) or not arguments["to"]
+    ):
+        raise ProtocolError(-32602, "to must be a non-empty model ID")
     if "records" in arguments and (
         not isinstance(arguments["records"], list)
         or not arguments["records"]
@@ -1250,6 +1254,16 @@ def _tools() -> list[dict[str, Any]]:
                             "its 25 most severe, most severe first."
                         ),
                     },
+                    "to": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": (
+                            "A model ID to judge every call of its provider "
+                            "against, as the CLI --to does; without it each call "
+                            "is judged against its own model or the named "
+                            "replacement."
+                        ),
+                    },
                 },
                 "additionalProperties": False,
             },
@@ -1435,7 +1449,9 @@ def _call(
 ) -> dict[str, Any]:
     if name == "audit_source":
         audit = audit_source(
-            _path(arguments.get("path", "."), workspace), today=today_utc()
+            _path(arguments.get("path", "."), workspace),
+            today=today_utc(),
+            to=arguments.get("to"),
         )
         everything = arguments.get("all", False)
         return _tool_result(

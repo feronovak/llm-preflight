@@ -209,6 +209,15 @@ def test_standard_mcp_describes_safe_tools_and_exposes_the_safe_workflow(tmp_pat
                     "severe, most severe first."
                 ),
             },
+            "to": {
+                "type": "string",
+                "minLength": 1,
+                "description": (
+                    "A model ID to judge every call of its provider against, as "
+                    "the CLI --to does; without it each call is judged against its "
+                    "own model or the named replacement."
+                ),
+            },
         },
         "additionalProperties": False,
     }

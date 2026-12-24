@@ -474,6 +474,29 @@ def test_overlay_clearing_a_retired_row_reports_bundled_status(
     assert any(note in c["message"] for c in json.loads(doctor)["checks"])
 
 
+@pytest.mark.parametrize(
+    ("row", "expected"),
+    [
+        (_retirement("retired"), "retired"),
+        (_retirement(as_of="2026-01-01"), "stale"),
+    ],
+    ids=["still-retired", "stale"],
+)
+def test_overlay_row_that_still_reports_a_finding_has_no_override_notice(
+    project, monkeypatch, capsys, row, expected
+):
+    _overlay(project, retirements={"openai": {"gpt-4-32k": row}})
+    config = _config(project, _model("gpt-4-32k"))
+
+    verdict = _verdict(_plan(monkeypatch, capsys, config))
+    _, text, _ = _run(monkeypatch, capsys, config, "--dry-run")
+    _, doctor, _ = _run(monkeypatch, capsys, config, "--doctor", "--json")
+
+    assert (verdict["status"], verdict["bundled_status"]) == (expected, "retired")
+    assert "overrides it" not in text
+    assert "overrides it" not in doctor
+
+
 def test_data_source_and_age_in_each_json_output(project, monkeypatch, capsys):
     _overlay(
         project,

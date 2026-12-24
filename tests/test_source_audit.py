@@ -651,9 +651,10 @@ def test_source_audit_of_many_references_takes_linear_time():
     count = 10_000
     text = "".join(f'm = "gpt-{index}"\n' for index in range(count))
 
-    started = time.perf_counter()
+    # CPU time: a wall clock also counts the runs that share the machine.
+    started = time.process_time()
     report = audit_source_text(Path("app.py"), text)
-    elapsed = time.perf_counter() - started
+    elapsed = time.process_time() - started
 
     assert len(report["references"]) == count
     assert elapsed < 1

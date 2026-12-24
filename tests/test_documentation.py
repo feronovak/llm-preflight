@@ -5,6 +5,7 @@ import math
 import re
 import subprocess
 import sys
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -2880,3 +2881,27 @@ def test_retirements_guide_gives_unseen_changes_as_examples():
         "`getattr(app, ",
     ):
         assert text in guide
+
+
+def test_the_retirements_guide_states_what_the_scan_reads(tmp_path):
+    from llm_preflight.source_audit import audit_source_text
+
+    guide = " ".join((ROOT / "docs/guides/retirements.md").read_text().split())
+
+    def names(line):
+        report = audit_source_text(tmp_path / "c.yaml", f"{line}\n", date(2026, 12, 24))
+        return [item["model"] for item in report["references"]]
+
+    listed = re.search(r"word that marks a secret \((.*?) and the like\)", guide)
+    words = re.findall(r"`(\w+)`", listed.group(1))
+    assert words
+    for word in words:
+        assert names(f"model_{word}: zz-1") == [], word
+    assert "`DBPASS_MODEL` and `bypass_model` do name one" in guide
+    assert names("DBPASS_MODEL: zz-1") == names("bypass_model: zz-1") == [None]
+    for quoted in (
+        'model: "claude-3-haiku@20240307"',
+        "default_model: claude-3-haiku@20240307",
+    ):
+        assert names(quoted) == [None]
+    assert "reported whole" not in guide

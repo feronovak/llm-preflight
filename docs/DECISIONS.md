@@ -1,6 +1,6 @@
 # Product decisions
 
-**Last reviewed:** 2026-12-22 · **As of:** v2.34.1
+**Last reviewed:** 2026-12-22
 
 This is a short record of durable product boundaries. It explains the choices
 that shape the public contract; implementation details belong with the code.
@@ -50,7 +50,7 @@ the person responsible for the integration.
 
 **Consequence:** The tool previews retry-expanded requests and pricing before
 live work, and a passing preflight never authorizes deployment on its own. See
-[AI implementation testing](automation/agent-validation.md).
+the [LLM and coding-agent guide](automation/coding-agents.md#when-an-agent-should-run-it).
 
 ## Typed-decision models stay out of text preflight
 
@@ -252,3 +252,32 @@ price or exit code.
 
 **Consequence:** Read the `Breaking:` entries before upgrading. The release is
 tagged by hand.
+
+## Build rating revision 6
+
+**Decision:** On 2026-12-24, use `build-rating-6` from the next rating,
+retaining the eight dimensions, 40 checkpoints and weights. Every release
+candidate is compared with the previous release for size, interface, time,
+memory, scaling and duplicate logic. A crossed limit fails C4, or O5 for the
+version rule, unless the report names the reason and an owner decision recorded
+before the rating.
+
+**Why:** No checkpoint compared a release with the one before it, so a release
+could grow or slow down without the rating showing it. The size limits come from
+the releases 2.31.0 to 2.32.6. The time, memory, field and `Breaking:` limits
+have not been tested against older releases.
+
+**Consequence:** The report holds the comparison table. Earlier reports keep
+their identifier and verdict.
+
+## The version stamp is in the README only
+
+**Decision:** On 2026-12-24, only the README names the package version a page
+describes. Other pages carry the date of their last review.
+
+**Why:** Every release edited about 30 pages to change a stamp, so a changed
+page did not mean a changed statement.
+
+**Consequence:** Release prep updates the README stamp. A page's `Last reviewed`
+date moves when someone reads it against the source. Version pins that a reader
+copies, such as `package-version`, still move in the pin pull request.

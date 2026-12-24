@@ -1070,7 +1070,6 @@ def test_agent_guidance_reports_pricing_warnings_including_owner_price_ignored(
     skill = (root / "plugins/llm-preflight/skills/llm-preflight/SKILL.md").read_text()
     guide = (root / "docs/automation/mcp.md").read_text()
     coding_agents = (root / "docs/automation/coding-agents.md").read_text()
-    validation = (root / "docs/automation/agent-validation.md").read_text()
     instructions = mcp._response(
         {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}}, tmp_path
     )["result"]["instructions"]
@@ -1080,7 +1079,6 @@ def test_agent_guidance_reports_pricing_warnings_including_owner_price_ignored(
         skill,
         guide,
         coding_agents,
-        validation,
         instructions,
     ):
         step = " ".join(text.split())
@@ -2391,7 +2389,7 @@ def test_agent_guidance_reports_snapshot_valid_until(tmp_path):
     flat = " ".join(instructions.split())
     assert "`retirements.snapshot.valid_until`" in flat
     assert "`retirement_snapshot.valid_until`" in flat
-    for page in ("coding-agents.md", "agent-validation.md"):
+    for page in ("coding-agents.md",):
         flat = " ".join((root / "docs/automation" / page).read_text().split())
         assert "`retirement.snapshot.valid_until`" in flat
         assert "`retirements.snapshot.valid_until`" in flat
@@ -2399,7 +2397,7 @@ def test_agent_guidance_reports_snapshot_valid_until(tmp_path):
 
 def test_cli_agent_guides_name_alias_unmapped_and_limit_breach():
     root = Path(__file__).parent.parent
-    for page in ("coding-agents.md", "agent-validation.md"):
+    for page in ("coding-agents.md",):
         flat = " ".join((root / "docs/automation" / page).read_text().split())
         assert "`alias_unmapped`" in flat
         assert (
@@ -2421,15 +2419,12 @@ def test_valid_until_is_defined_as_the_last_valid_day_everywhere(tmp_path):
         ).read_text(),
         "mcp.md": (root / "docs/automation/mcp.md").read_text(),
         "coding-agents.md": (root / "docs/automation/coding-agents.md").read_text(),
-        "agent-validation.md": (
-            root / "docs/automation/agent-validation.md"
-        ).read_text(),
     }
     for name, text in texts.items():
         flat = " ".join(text.split())
         assert "the day the selected rows turn stale" not in flat, name
         assert "valid_until" in flat, name
-    for name in ("initialize", "coding-agents.md", "agent-validation.md"):
+    for name in ("initialize", "coding-agents.md"):
         flat = " ".join(texts[name].split())
         assert "the last day the selected rows are valid" in flat, name
     flat = " ".join(texts["initialize"].split())

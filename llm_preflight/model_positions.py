@@ -469,12 +469,13 @@ _FLOW_OPENS = re.compile(
 _BRACKET = re.compile(r"[\[\]{}]")
 # A whole string, or else a quote, which may open a string over several lines.
 _QUOTE = re.compile(
-    r"""(?P<string>"(?:[^"\\]|\\.)*"|'(?:[^']|'')*+'(?!'))|(?P<open>["'])"""
+    r"""(?P<string>"[^"\\]*(?:\\.[^"\\]*)*"|'[^']*(?:''[^']*)*'(?!'))"""
+    r"""|(?P<open>["'])"""
 )
 # What is left of a quoted string that began on an earlier line.
 _STRING_ENDS = {
-    '"': re.compile(r'(?:[^"\\]|\\.)*+"'),
-    "'": re.compile(r"(?:[^']|'')*+'(?!')"),
+    '"': re.compile(r'[^"\\]*(?:\\.[^"\\]*)*"'),
+    "'": re.compile(r"[^']*(?:''[^']*)*'(?!')"),
 }
 _YAML_BLANK = re.compile(r"(?:\s+|#[^\n]*)*")
 _YAML_NOT_TEXT = {"", "~", "null", "true", "false"}

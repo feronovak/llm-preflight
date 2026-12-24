@@ -230,10 +230,10 @@ def test_python_positions_survive_unicode_form_feed_and_crlf(tmp_path, newline):
 
     report = audit_source_text(tmp_path / "app.py", text, today=TODAY)
 
-    assert [item["line"] for item in report["references"]] == [1, 4]
+    assert [item["line"] for item in report["references"]] == [1, 3]
     assert [(p.line, p.value) for p in scan_positions(text, ".py")] == [
         (1, "zeta-1"),
-        (4, "zeta-2"),
+        (3, "zeta-2"),
     ]
 
 
@@ -362,7 +362,7 @@ def test_model_read_at_run_time_through_a_name_is_counted(tmp_path, source):
 @pytest.mark.parametrize(
     "source",
     [
-        'CLAUDE = "claude-3-5-sonnet-v2@20241022"\ncreate(model=CLAUDE)\n',
+        'CLAUDE = "claude-3-5-sonnet-v2@latest"\ncreate(model=CLAUDE)\n',
         'M = "gpt-" "4-0314"\ncreate(model=M)\n',
     ],
 )

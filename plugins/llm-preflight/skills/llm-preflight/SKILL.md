@@ -12,7 +12,8 @@ In a repository with no benchmark config, use `audit_source` first. It needs
 no config and makes no provider request. Report its `decision` before anything
 else: `fail` means a referenced model is retired, `inconclusive` means one is
 retiring, its snapshot row is stale, it is an alias without a safe mapping to
-one snapshot row (`alias_unmapped`), or no file was read, `pass` means every
+one snapshot row (`alias_unmapped`), a selected file could not be read, a folder
+could not be listed, or no file was read, `pass` means every
 referenced model the snapshot lists is active, and `none` means no reference
 is in the retirement snapshot; it is not a pass. Report
 `retirement_snapshot.valid_until`, the last day before the oldest bundled row

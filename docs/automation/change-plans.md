@@ -24,7 +24,7 @@ contains `=` cannot have that driver disabled, so the change plan refuses it.
 Before 2.24.0, a changed file the command may not read stopped the plan with an error.
 
 A changed file the command cannot read does not stop the plan. That covers no
-read permission, a directory it may not enter, a symlink loop, a symlink that resolves outside the repository (its target is never read), and a file that
+read permission, a directory it may not enter, a symlink loop, a symlink that resolves outside the repository (its target is never read), a removed submodule, and a file that
 is not UTF-8 text where `--audit-source` would read it (its source suffixes,
 for example a UTF-16 `.py` prompt). A non-UTF-8 file with any other suffix, an
 image or a UTF-16 `prompt.txt` for example, is not counted. A prompt in such a

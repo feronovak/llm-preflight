@@ -137,8 +137,7 @@ def test_catalog_prepare_includes_approved_models(
     }
     monkeypatch.setenv("OPENAI_API_KEY", "test-key")
     monkeypatch.setattr(
-        cli,
-        "resolve_models",
+        "llm_preflight.catalog.resolve_models",
         lambda _value, **_: [ready, {**ready, "model": "incumbent"}],
     )
     monkeypatch.setattr("builtins.input", lambda _prompt: "all")

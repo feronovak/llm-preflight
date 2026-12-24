@@ -2,6 +2,15 @@
 
 All notable changes to this project are documented here.
 
+## Unreleased
+
+### Fixed
+
+- Breaking: the block that `init --agent-instructions` writes now asks agents to report `models_data` and any `bundled_status`, so `init --agent-instructions PATH --check` exits 1 for a block saved by an earlier version. To refresh it, run `llm-preflight init unused-benchmark.json --agent-instructions PATH` with a config path that does not exist, then delete that file. Do not use `--force` on your own config: it overwrites it. See [coding agents](docs/automation/coding-agents.md#optional-repository-instruction-block).
+- `init` now warns when an old models data file row replaces a bundled model that is retiring, not only one that is retired, and says which.
+- Breaking: cache writes reported as `prompt_tokens_details.cache_creation_input_tokens` (Alibaba's field) are now read on every OpenAI-compatible chat route, including `openai_compatible` entries, not only native `qwen`. Before, they were priced as ordinary input. Now, where the model has no cache-write rate, a run that reports them has an unknown cost, ends `inconclusive` and exits 3 where it could exit 0. To price them, set `cache_write_input_cost_per_million` together with `input_cost_per_million` and `output_cost_per_million` from a reviewed owner price. See [native providers](docs/guides/native-providers.md).
+- The Claude Code plugin's Stop hook now reports again when one unknown model ID replaces another on the same line. Update the plugin to get this. See [repeated results](docs/automation/claude-code-plugin.md#repeated-results).
+
 ## 2.34.1 - 2026-12-24
 
 ### Fixed

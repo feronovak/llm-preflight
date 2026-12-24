@@ -3640,3 +3640,68 @@ def test_prompt_override_on_one_model_stops_the_run_before_any_request(
     assert exit_info.value.code == 2
     assert "use models" in capsys.readouterr().err
     assert sent == []
+
+
+def _qwen_summary(monkeypatch, model_id, details):
+    from llm_preflight.metrics import summarize
+    from llm_preflight.pricing import apply_public_pricing
+
+    class Response:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return None
+
+        def readline(self, size=-1):
+            self._lines = getattr(self, "_lines", None) or iter(self)
+            return next(self._lines, b"")
+
+        def __iter__(self):
+            event = {
+                "choices": [{"delta": {"content": "ok"}, "finish_reason": "stop"}],
+                "usage": {
+                    "prompt_tokens": 3000,
+                    "prompt_tokens_details": details,
+                    "completion_tokens": 20,
+                },
+            }
+            return iter([f"data: {json.dumps(event)}\n".encode()])
+
+    monkeypatch.setenv("DASHSCOPE_API_KEY", "fake-key")
+    monkeypatch.setattr("urllib.request.urlopen", lambda *_a, **_k: Response())
+    client = create_client({"provider": "qwen", "model": model_id}, 10)
+    sample = client.run("hi", {"retry": {"max_attempts": 1}})
+    assert sample["ok"] is True
+    return sample, summarize([sample], apply_public_pricing(client.model))
+
+
+def test_qwen_cache_creation_tokens_make_cost_unknown(monkeypatch):
+    sample, summary = _qwen_summary(
+        monkeypatch, "qwen3.7-plus", {"cache_creation_input_tokens": 2156}
+    )
+
+    assert sample["cache_write_input_tokens"] == 2156
+    assert summary["estimated_cost_usd"] is None
+
+
+def test_qwen4_cache_writes_are_not_counted_twice(monkeypatch):
+    sample, summary = _qwen_summary(
+        monkeypatch,
+        "qwen4-max",
+        {"cache_write_tokens": 2156, "cache_creation_input_tokens": 2156},
+    )
+
+    assert sample["cache_write_input_tokens"] == 2156
+    assert summary["cache_write_input_tokens"] == 2156
+
+
+def test_qwen_null_cache_write_field_does_not_hide_the_other(monkeypatch):
+    sample, summary = _qwen_summary(
+        monkeypatch,
+        "qwen3.7-plus",
+        {"cache_write_tokens": None, "cache_creation_input_tokens": 2156},
+    )
+
+    assert sample["cache_write_input_tokens"] == 2156
+    assert summary["estimated_cost_usd"] is None

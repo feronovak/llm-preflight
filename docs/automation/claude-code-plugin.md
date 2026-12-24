@@ -65,6 +65,11 @@ A session hears about one result once. The hook keeps a digest of each reported
 result for the last 100 sessions in `stop-hook-state.json` in the plugin's data
 directory. If that file cannot be written, the hook reports on every turn.
 
+For a model ID the bundled tables do not hold, the digest also covers a hash of
+its source line, so another unknown ID on the same line is a new result. The
+line itself is not stored or printed. A deleted or staged-only copy of a file,
+and a line that cannot be read, add no hash.
+
 ## Limits
 
 - The checks see uncommitted changes only. A change committed during the turn is

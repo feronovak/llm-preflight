@@ -61,6 +61,12 @@ target. Check committed instructions in CI without changing files:
 llm-preflight init --agent-instructions AGENTS.md --check
 ```
 
+`--check` exits 1 when the block is missing or differs from the one below, which
+a new version can change, and prints a command that rewrites it. `init` does not
+overwrite an existing config without `--force`, so that command names a config
+path that does not exist. Delete that file afterwards. Do not use `--force` on
+your own config: it overwrites it.
+
 The managed `v1` content is intentionally kept in sync with the CLI:
 
 ```markdown
@@ -75,6 +81,7 @@ Before changing a model ID, provider call, prompt, parser, or tool definition:
    When the config declares response fixtures or tools, also run
    `--contract-check` without provider access.
    Report the dry-run `retirements` decision with the plan.
+   Report `models_data` and any `bundled_status` from the `--json` output.
 3. Treat a validator failure as evidence, not a reason to weaken the validator.
    Inspect a saved response or make an explicitly approved contract change.
 4. Do not infer a provider for an unknown model ID; use `provider:model`.

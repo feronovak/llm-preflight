@@ -312,7 +312,10 @@ Bundled prices apply to the documented public base URL. A different deployment
 leaves official pricing unknown, including saved official rows. Explicit
 reviewed owner prices take precedence. Qwen cache prices and regional deployment
 differences retain their documented limitations; OpenRouter prices remain tied
-to the routed host. See [current snapshots](current-snapshots.md).
+to the routed host. Qwen cache writes are read from `cache_write_tokens` or
+Alibaba's `cache_creation_input_tokens` in `prompt_tokens_details`, and are
+counted once when both arrive. Where the model has no cache-write rate, a run
+that reports writes has an unknown cost. See [current snapshots](current-snapshots.md).
 
 ## Discovery and other entry points
 

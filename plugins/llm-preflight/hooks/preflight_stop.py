@@ -42,6 +42,7 @@ class Findings:
 
     def __init__(self) -> None:
         self.triggers: list[dict[str, Any]] = []
+        self.line_hashes: list[str] = []
         self.unreadable: list[str] = []
         self.fixtures: list[dict[str, Any]] = []
         self.failures: list[str] = []
@@ -51,6 +52,8 @@ class Findings:
     def digest(self) -> str:
         """Identify a result, so one session hears about it once."""
         content = [self.triggers, self.unreadable, self.fixtures, self.problems]
+        if self.line_hashes:
+            content.append(self.line_hashes)
         encoded = json.dumps(content, sort_keys=True).encode("ascii")
         return hashlib.sha256(encoded).hexdigest()
 
@@ -117,6 +120,7 @@ def _read_change_plan(project: Path, config: str, findings: Findings) -> None:
     if not isinstance(plan, dict) or not isinstance(commands, list):
         raise Inconclusive("--change-plan gave an unknown report")
     findings.triggers = _records(plan.get("triggers"))
+    findings.line_hashes = _line_hashes(project, findings.triggers)
     findings.commands = [_clean(command) for command in commands]
     if plan.get("plan_incomplete"):
         unreadable = plan.get("unreadable_files")
@@ -125,6 +129,39 @@ def _read_change_plan(project: Path, config: str, findings: Findings) -> None:
             "the change plan is incomplete; unreadable: "
             + _listed([_clean(path) for path in findings.unreadable])
         )
+
+
+def _repository_root(project: Path) -> Path:
+    """The directory the change plan's paths are relative to."""
+    start = project.resolve()
+    parents = (start, *start.parents)
+    return next((path for path in parents if (path / ".git").exists()), start)
+
+
+def _line_hashes(project: Path, triggers: list[dict[str, Any]]) -> list[str]:
+    """Tell unknown models apart by their line, which is never kept or printed.
+
+    A deleted or staged-only copy is not in the work tree, so it has no hash.
+    """
+    root = _repository_root(project)
+    hashes = []
+    for trigger in triggers:
+        if trigger.get("kind") != "model_id" or trigger.get("model") is not None:
+            continue
+        number = trigger.get("line")
+        if trigger.get("change") or not isinstance(number, int) or number < 1:
+            continue
+        try:
+            path = root / str(trigger.get("path"))
+            if not path.is_file():
+                continue
+            text = path.read_text(encoding="utf-8", errors="surrogateescape")
+            line = text.splitlines()[number - 1]
+        except (OSError, ValueError, IndexError):
+            continue
+        encoded = line.encode("utf-8", "surrogateescape")
+        hashes.append(hashlib.sha256(encoded).hexdigest())
+    return hashes
 
 
 def _fixture_results(report: dict[str, Any]) -> list[dict[str, Any]]:

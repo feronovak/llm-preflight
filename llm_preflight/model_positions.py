@@ -460,23 +460,17 @@ _FLOW_TOKEN = re.compile(
     rf"(?P<string>{_STRING})|(?P<comment>(?<!\S)#[^\n]*)|(?P<punct>[\[\]{{}},])"
     r"|(?P<bare>[^\s\[\]{},'\"#][^\[\]{},#\r\n]*)"
 )
-# Where a `{` or `[` of a block line opens a flow collection: at the start of a
-# node. Elsewhere it is text of a plain value.
-_FLOW_OPENS = re.compile(
-    r"(?:^(?:---(?=[ \t]))?[ \t]*(?:-[ \t]+)*|:[ \t]+)"
-    r"(?:[&!][^\s\[\]{},:]*[ \t]+)*(?=[\[{])"
-)
-_BRACKET = re.compile(r"[\[\]{}]")
-# A whole string, or else a quote, which may open a string over several lines.
-_QUOTE = re.compile(
-    r"""(?P<string>"[^"\\]*(?:\\.[^"\\]*)*"|'[^']*(?:''[^']*)*'(?!'))"""
-    r"""|(?P<open>["'])"""
-)
-# What is left of a quoted string that began on an earlier line.
+# What can open or close a flow collection or a string, or start a comment.
+_NODE_TOKEN = re.compile(r"[\[\]{},\"'#]")
+# A quoted string from its opening quote, and what is left of one that began on
+# an earlier line. Python 3.10 has no possessive quantifiers; each pattern can
+# end in one place only.
 _STRING_ENDS = {
     '"': re.compile(r'[^"\\]*(?:\\.[^"\\]*)*"'),
     "'": re.compile(r"[^']*(?:''[^']*)*'(?!')"),
 }
+# The `|` or `>` that opens a block string, where it ends the line.
+_BLOCK_HEADER = re.compile(r"(?:^[ \t]*|[:?-][ \t]+)(?:[&!]\S*[ \t]+)*[|>][-+0-9]*$")
 _YAML_BLANK = re.compile(r"(?:\s+|#[^\n]*)*")
 _YAML_NOT_TEXT = {"", "~", "null", "true", "false"}
 _YAML_ENTRY = re.compile(
@@ -508,15 +502,23 @@ def _yaml_hits(text: str) -> Iterator[_Hit]:
     child: int | None = None  # indent of the entries of a mapping under it
     awaiting = False  # the value of the listing key may be on the next line
     depth = 0  # flow collections still open from earlier lines
-    quote = ""  # of a string in a flow that is still open
+    quote = ""  # of a string that is still open
+    value_due = True  # whether a node may start on the next line
+    scalar: int | None = None  # indent that the rest of a scalar is beyond
     closing = _LastEnds(text)
     for offset, line in _lines(text):
+        rest = None  # of a line where a block string ends
         if quote:
             end = _STRING_ENDS[quote].match(line)
-            if not end:
-                continue
             # Blanked, so that every offset on the line stays where it is.
-            line, quote = " " * end.end() + line[end.end() :], ""
+            blanked = " " * end.end() + line[end.end() :] if end else ""
+            if depth:  # no key or value is in the text of a string in a flow
+                if not end:
+                    continue
+                line, quote = blanked, ""
+            else:  # a block string is still read for keys, but not for flows
+                rest = blanked
+                quote = "" if end else quote
         indent = len(line) - len(line.lstrip())
         if block is not None:
             if not line.strip() or indent > block:
@@ -525,6 +527,23 @@ def _yaml_hits(text: str) -> Iterator[_Hit]:
         code = _without_comment(line).rstrip()
         if not code:
             continue
+        structure = line if rest is None else rest
+        depth_after = depth
+        if scalar is not None and indent <= scalar:
+            scalar = None
+        if scalar is None and structure.strip() and not quote:
+            depth_after, opened, value_due = _follow_line(structure, depth, value_due)
+            # A line deeper than one that has its value only continues that value.
+            if rest is None and not depth and not depth_after and opened is None:
+                value = _without_comment(structure).rstrip()
+                if not value_due or _BLOCK_HEADER.search(value):
+                    scalar = _scalar_indent(value)
+            if opened is not None:
+                mark = structure[opened]
+                if closing.has(mark, offset + opened + 1):
+                    quote = mark
+                    if depth_after:
+                        code = code[:opened]
         item = _YAML_ITEM.fullmatch(code)
         next_line, awaiting = awaiting, False
         if listing and item and indent >= listing[1]:
@@ -542,8 +561,8 @@ def _yaml_hits(text: str) -> Iterator[_Hit]:
             and _is_next_line_value(code[indent:], in_flow=depth > 0)
         ):
             start = _YAML_DECORATION.match(code, indent).end()  # type: ignore[union-attr]
-            rest = _plain_value(code, start, in_flow=depth > 0)
-            yield from _yaml_value(text, offset + start, rest, listing[0])
+            value = _plain_value(code, start, in_flow=depth > 0)
+            yield from _yaml_value(text, offset + start, value, listing[0])
         elif listing and indent <= listing[1]:
             listing = None
         elif listing and not item and listing[2] is None and _names_model(listing[0]):
@@ -570,33 +589,78 @@ def _yaml_hits(text: str) -> Iterator[_Hit]:
                 listing, child, awaiting = (key, column, None), None, True
             else:
                 in_flow = depth > 0 or match.group().lstrip().startswith(("{", ","))
-                rest = _plain_value(code, start, in_flow)
-                yield from _yaml_value(text, offset + start, rest, key)
-        opened = _open_quote(code, depth)
-        if opened is not None and closing.has(code[opened], offset + opened + 1):
-            quote, code = code[opened], code[:opened]
-            quoted = [span for span in quoted if span[1] <= opened]
-        depth = _flow_depth(code, quoted, depth)
+                value = _plain_value(code, start, in_flow)
+                yield from _yaml_value(text, offset + start, value, key)
+        depth = depth_after
 
 
-def _open_quote(code: str, depth: int) -> int | None:
-    """Where a flow line opens a string it does not close.
+def _scalar_indent(code: str) -> int:
+    """What the further lines of the scalar on this line are indented beyond."""
+    content = code.lstrip(" \t-?")
+    indent = len(code) - len(code.lstrip())
+    if _YAML_ENTRY.fullmatch(content):  # beyond the column of the key
+        return len(code) - len(content)
+    # A value with no list marker before it belongs to an earlier line.
+    return indent if content != code.lstrip() else indent - 1
 
-    Only a quote that starts a node counts: elsewhere it is an apostrophe.
+
+def _follow_line(code: str, depth: int, node: bool) -> tuple[int, int | None, bool]:
+    """Walk the flows, strings and comment of a line.
+
+    A quote or a bracket counts where a node starts; in a plain value it is text.
+    Returns the flows open after the line, where it opens a string it does not
+    close, and whether a node may start on the next line.
     """
-    start = 0
-    if not depth:
-        opener = _FLOW_OPENS.search(code)
-        if not opener:
-            return None
-        start = opener.end()
-    for found in _QUOTE.finditer(code, start):
-        if found["open"] is None:
+    end = 0  # of the last token; `node` says whether a node may start there
+    closed = 0  # where the last quoted string ends
+    for token in _NODE_TOKEN.finditer(code):
+        position, character = token.start(), token[0]
+        if position < end:  # inside a string
             continue
-        before = code[: found.start()].rstrip()
-        if not before or before.endswith(("[", "{", ",", ":")):
-            return found.start()
-    return None
+        if character == "#":
+            if position and not code[position - 1].isspace():
+                continue
+            code = code[:position].rstrip()
+            break
+        gap = code[end:position]
+        starts = _starts_node(
+            gap, node, first=not end, in_flow=depth > 0, keyed=end == closed > 0
+        )
+        # A string that opens a block line may be a key, whatever came before.
+        key = not end and not gap.strip()
+        end, node = position + 1, False
+        if character in "\"'":
+            if starts or key:
+                if string := _STRING_ENDS[character].match(code, end):
+                    end = closed = string.end()
+                elif starts:
+                    return depth, position, False
+        elif character in "[{":
+            if depth or starts:
+                depth, node = depth + 1, True
+        elif character in "]}":
+            depth = max(depth - 1, 0)
+        else:
+            node = depth > 0
+    last = _starts_node(
+        code[end:] + " ", node, first=not end, in_flow=depth > 0, keyed=False
+    )
+    return depth, None, last
+
+
+def _starts_node(gap: str, node: bool, first: bool, in_flow: bool, keyed: bool) -> bool:
+    """Whether a node may start after `gap`, the text that follows a token."""
+    words = gap.split()
+    while words and words[-1].startswith(("&", "!")):  # anchors and tags
+        words.pop()
+    if not words:
+        return node
+    markers = ("?",) if in_flow else ("-", "---", "?")
+    # A document marker is one only at the start of its line.
+    if first and all(word in markers for word in words) and gap.rfind("---") <= 0:
+        return True
+    # In a flow, a value may touch the colon only after a quoted key.
+    return words[-1].endswith(":") and (gap[-1].isspace() or keyed and gap == ":")
 
 
 class _LastEnds:
@@ -626,24 +690,6 @@ def _plain_value(code: str, start: int, in_flow: bool) -> str:
     if in_flow and not code.startswith(("'", '"', "[", "{", "$"), start):
         stop = _FLOW_END.search(code, start)
     return code[start : stop.start() if stop else None].rstrip()
-
-
-def _flow_depth(code: str, quoted: list[tuple[int, int]], depth: int) -> int:
-    """How many flow collections are open after a line; strings are only text."""
-    parts, copied = [], 0
-    for start, end in quoted:
-        parts.append(code[copied:start])
-        copied = end
-    plain = '""'.join([*parts, code[copied:]])
-    position = 0
-    if not depth:
-        opener = _FLOW_OPENS.search(plain)
-        if not opener:
-            return 0
-        position = opener.end()
-    for bracket in _BRACKET.findall(plain, position):
-        depth = depth + 1 if bracket in "[{" else max(depth - 1, 0)
-    return depth
 
 
 def _entry_hits(offset: int, entry: re.Match[str]) -> Iterator[_Hit]:

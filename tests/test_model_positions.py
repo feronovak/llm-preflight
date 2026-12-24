@@ -1190,6 +1190,12 @@ def test_a_skipped_reading_does_not_hide_a_reference_to_the_same_value(tmp_path)
         "note:\n  'a: [\n  '\nmodel: codestral-2501\nstop: ']'\n",
         "r: {a: it's, b: 'x\n  }', model: codestral-2501, c: 1}\n",
         "r: {a: it's ': {', model: codestral-2501, c: 1}\n",
+        # A `#` in a string after a key with an apostrophe.
+        "it's: [w, '\" #: ']\nmodel: codestral-2501\n",
+        # The text of a block string and the further lines of a plain value.
+        "k:\n  - |\n    [\"a: [\nmodel: codestral-2501\nstop: '\"]'\n",
+        "k: see\n  - 'the {\nmodel: codestral-2501\n",
+        "k: {a: w|:'}\nmodel: codestral-2501\nb: \"'}\"\n",
     ],
 )
 def test_brackets_and_quotes_inside_a_yaml_string_hide_no_model(tmp_path, text):

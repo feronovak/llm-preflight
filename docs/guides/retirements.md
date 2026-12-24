@@ -190,8 +190,9 @@ prints, after `Coverage:`, a line such as:
 Calls: 6 found; 3 still break, 1 needs review, 2 need only the new ID.
 ```
 
-The breaking calls follow with the rule, what to change and the provider page it
-comes from; `--all` lists every call. When rules or model rows of a models data
+The calls with a finding follow, those that break first and at most ten, with the
+rule, what to change and the provider page it comes from. A call with nothing but
+unchecked values is only counted; `--all` lists every call. When rules or model rows of a models data
 file judged a call, an `Overlay:` line above them names the file. The check is
 offline and advisory: it runs no code and leaves the decision and exit code as
 they are. Add
@@ -202,25 +203,37 @@ Each call is judged against:
 1. the named replacement, when its model is retired or retiring;
 2. otherwise its own model, which catches an ID that was swapped while
    `temperature=0` stayed;
-3. when the model cannot be read (`settings.MODEL`), each replacement this scan
-   names for the provider. Nothing is then more than `may_break`, and the call
-   needs review.
+3. when the model cannot be read (`settings.MODEL`), the models this scan finds
+   for the provider anywhere else: the named replacement of a retired or retiring
+   one, and any other that has a behaviour row. Nothing is then more than
+   `may_break`, and the call needs review;
+4. when the model cannot be read and the scan names none, every model with a
+   behaviour row. Only what all of them report is shown, as `may_break`.
+
+A string, number, `{...}` or list that a module assigns to a name once is read
+where a function uses that name. A name that is bound anywhere else in the file
+(a second assignment, an import, a parameter, a local, `global`), or that is
+changed, is not read. A `{...}` or list is read only when every use of it
+passes it to an SDK call, or only tests or prints it: one that is returned,
+copied, stored or handed to other code is not. No name is read in a file that
+uses `globals`, `locals`, `vars` or `exec`, also as an attribute such as
+`builtins.globals`, or `sys.modules[__name__]`.
 
 | Rule | Reported when |
 |---|---|
 | `sampling_parameters` | `temperature`, `top_p` or `top_k` is set to a value the model refuses. An accepted value is `may_break`: API version `2026-10-21` removed all three |
 | `temperature_with_top_p` | both are sent |
-| `thinking_type` | `thinking.type` is one the model does not accept |
-| `forced_tool_choice` | `tool_choice` forces a tool and the model refuses that |
-| `assistant_prefill` | the last message is an assistant turn with its text written out and the model refuses prefill. A turn built at run time, such as a reply sent back to continue it, is not checked |
+| `thinking_type` | `thinking.type` is one the model does not accept, or effort is `xhigh` or `max` with `disabled` on Claude Haiku 5.5 or Opus 5, or with `between_tools` on Claude Sonnet 5.5 |
+| `forced_tool_choice` | `tool_choice` forces a tool and the model refuses that, or refuses it with thinking `enabled` |
+| `assistant_prefill` | the last message is an assistant turn with its text written out and the model refuses prefill. Content that is not written out, such as a variable or a reply sent back to continue it, is `may_break` |
 | `first_block_read` | `content[0]` is read and the reply can start with a thinking block (`may_break`). Not reported with thinking `disabled`, with `between_tools` and no `tools`, or with a forced `tool_choice` the model accepts and thinking `adaptive` or unset |
 
 A result is `still_breaks`, `needs_review`, `swap_only` or `ok`. A call that
 could not be read in full is never `ok`: its `not_checked` list names the value
 built at run time, the `**kwargs`, an `extra_body` that is not a literal, the
 response, or the model with no behaviour row. A literal `extra_body` is read as
-part of the request. A name or `**kwargs` is read when the same function binds it
-once to a literal; if it may change afterwards, is held under a second name or is
+part of the request. A name or `**kwargs` is read when the same function, or the
+module as above, binds it once to a literal; if it may change afterwards, is held under a second name or is
 handed to other code, nothing from it is more than `may_break`.
 
 `response` means the check could not see every use of the reply. It follows
@@ -231,8 +244,11 @@ the reply, passing it on, `model_dump()` and anything else it does not follow
 are reported as not checked, on models whose reply can start with a thinking
 block.
 
-A call counts when its file imports the SDK or its literal model is that
-provider's. The limits:
+A call counts when its file imports the SDK, its literal model is that
+provider's, or it passes `max_tokens` and a `model` that cannot be read. Without
+the import, a call whose `model` or `max_tokens` arrives only in a `**kwargs`
+that cannot be read, or whose literal model is not a recognized Claude ID, is not
+counted. The limits:
 
 - Python only, one file at a time, and Anthropic Messages (`create`, `stream`,
   `parse`, also under `beta`) only.
@@ -242,12 +258,13 @@ provider's. The limits:
 - A call made through a reference to the method, as with
   `asyncio.to_thread(client.messages.create, ...)`, `functools.partial` or
   `create = client.messages.create`, is not found and not counted.
-- Effort is not checked, so disabled thinking or `between_tools` at effort
-  `xhigh` or `max` is not reported.
+- Effort is read only in the three combinations of the `thinking_type` rule. A
+  level or a `thinking.type` that cannot be read there is listed as not checked.
+- A type check before `content[0]` changes nothing: a reply that thinks starts
+  with a thinking block, so code that expects text there finds none.
 - Limits that apply only with thinking on are not checked: Opus 4.6, Sonnet 4.6,
   Opus 4.5 and Haiku 4.5 then refuse any `temperature` but 1, any `top_p`
   outside 0.95 to 1 and any `top_k`, which this reports only as `may_break`.
-  Forced `tool_choice` with manual extended thinking is not checked either.
 - A model's behaviour is data with its source and date. Add or replace a row in
   [your own model rows](../reference/configuration-schema.md#models-data-file).
 

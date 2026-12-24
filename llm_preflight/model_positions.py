@@ -1078,21 +1078,31 @@ class Call:
         changed = value.changed or last.changed or inner.changed or entries[1]
         return _scalar(inner.node), changed
 
+    def _last_content(self, name: str) -> _Value | None:
+        """What the last message of a list argument sends as its content."""
+        messages = self.arguments[name].node
+        last = self.scope.resolve(messages.elts[-1])  # type: ignore[attr-defined]
+        entries = _entries(last.node)
+        if entries is None or "content" not in entries[0]:
+            return None
+        return self.scope.resolve(entries[0]["content"])
+
+    def builds_last_turn(self, name: str) -> bool:
+        """Whether the content of the last message is made at run time."""
+        written = self._last_content(name)
+        display = ast.Constant | ast.JoinedStr | ast.List | ast.Tuple | ast.Dict
+        return written is not None and not isinstance(written.node, display)
+
     def writes_last_turn(self, name: str) -> bool:
         """Whether the last message of a list argument has its text written out.
 
         Anything else, such as a reply sent back to continue it, may hold no
         text of the caller's own.
         """
-        messages = self.arguments[name].node
-        last = self.scope.resolve(messages.elts[-1])  # type: ignore[attr-defined]
-        entries = _entries(last.node)
-        if entries is None or "content" not in entries[0]:
+        written = self._last_content(name)
+        if written is None or written.changed:
             return False
-        written = self.scope.resolve(entries[0]["content"])
         content = written.node
-        if written.changed:
-            return False
         if _is_text(content):
             return True
         if not isinstance(content, ast.List | ast.Tuple):
@@ -1121,6 +1131,9 @@ class _Scope:
     mutated: set[str] = field(default_factory=set)
     escaped: set[str] = field(default_factory=set)  # may be held elsewhere
     declared: set[str] = field(default_factory=set)  # `global` or `nonlocal`
+    # In a function or class: the module scope and the constants read from it.
+    module: _Scope | None = None
+    constants: frozenset[str] = frozenset()
 
     def resolve(self, node: ast.expr) -> _Value:
         """A name bound once to a literal as that literal; else the node itself."""
@@ -1128,6 +1141,10 @@ class _Scope:
             return _Value(node)
         if "*" in self.bindings:  # `import *` can rebind any name
             return _Value(node)
+        if self.module is not None and node.id in self.constants:
+            found = self.module.resolve(node)
+            # A wrong value must never fail a build, so a changed one is unread.
+            return _Value(node) if found.changed else found
         values = self.bindings.get(node.id, [])
         value = values[0] if len(values) == 1 else None
         if value is None or not _is_literal(value):
@@ -1174,6 +1191,48 @@ class _Scopes:
                     self.names.setdefault((scope, node.id), []).append(node)
         for node in nodes:
             self._bind(node)
+        self._share_constants(tree, nodes)
+
+    def _share_constants(self, tree: ast.Module, nodes: list[ast.AST]) -> None:
+        """Let every other scope read the module's constants.
+
+        A name is one only when the module binds it once and nothing else binds
+        it, nor any name inside its value: then it means the same everywhere.
+        A dict or list also has to stay out of reach of code that could change it.
+        """
+        if any(_rebinds_by_text(node) for node in nodes):
+            return
+        module = self.scopes[tree]
+        inner = [scope for scope in self.scopes.values() if scope is not module]
+        local = {name for scope in inner for name in scope.bindings}
+        constants = frozenset(
+            name
+            for name, values in module.bindings.items()
+            if name not in local
+            and len(values) == 1
+            and values[0] is not None
+            and (
+                isinstance(values[0], ast.Constant)
+                or all(
+                    self._only_sends(use)
+                    for use in self.names.get((tree, name), [])
+                    if isinstance(use.ctx, ast.Load)
+                )
+            )
+            and not any(
+                isinstance(part, ast.Name) and part.id in local
+                for part in ast.walk(values[0])
+            )
+        )
+        for scope in inner:
+            scope.module, scope.constants = module, constants
+
+    def _only_sends(self, use: ast.Name) -> bool:
+        """Whether a use passes the value to an SDK call or only looks at it."""
+        parent = self.parents[use]
+        if isinstance(parent, ast.keyword):
+            return _only_reads(self.parents[parent])
+        return _only_reads(parent) or _only_looks(use, parent)
 
     def _enclosing_nodes(self, node: ast.AST) -> Iterator[ast.AST]:
         """The scope of a node and every scope around it."""
@@ -1276,6 +1335,23 @@ class _Scopes:
         if name:
             for scope in self._enclosing(node):
                 scope.mutated.add(name)
+
+
+_NAMESPACE_WRITERS = frozenset({"exec", "globals", "locals", "vars"})
+
+
+def _rebinds_by_text(node: ast.AST) -> bool:
+    """Whether a node can bind a module name the file does not spell as one."""
+    if isinstance(node, ast.Name):
+        return node.id in _NAMESPACE_WRITERS
+    if isinstance(node, ast.Attribute):  # `builtins.globals()`
+        return node.attr in _NAMESPACE_WRITERS
+    # `sys.modules[__name__]`, the module as an object.
+    return (
+        isinstance(node, ast.Subscript)
+        and isinstance(node.slice, ast.Name)
+        and node.slice.id == "__name__"
+    )
 
 
 def _declared_names(node: ast.AST) -> list[str]:

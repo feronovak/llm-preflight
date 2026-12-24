@@ -644,3 +644,23 @@ def test_a_new_behaviour_row_qualifies(repo):
     repo.edit(MODELS, _edit_rows(add))
     repo.release_prep()
     assert repo.classify()["reasons"] == []
+
+
+def test_classify_accepts_a_behaviour_with_refused_with(repo):
+    refusal = {
+        "accepted": ["any"],
+        "argument": "thinking.type",
+        "values": ["enabled"],
+        "source_url": "https://example.com/forced",
+    }
+    repo.edit(
+        MODELS,
+        _edit_rows(
+            lambda d: d["behaviours"]["anthropic"]["claude-sonnet-5"][
+                "forced_tool_choice"
+            ].update(refused_with=refusal)
+        ),
+    )
+    repo.release_prep()
+
+    assert repo.classify()["reasons"] == []

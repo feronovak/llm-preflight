@@ -13,7 +13,7 @@ from dataclasses import replace
 from datetime import date
 from typing import Any
 
-from .model_data import active, behaviour, call_rules
+from .model_data import active, behaviour, behaviour_models, call_rules
 from .model_positions import ABSENT, UNKNOWN, Call, python_calls
 from .retirements import retirement_verdict
 
@@ -26,8 +26,9 @@ def read_calls(
 ) -> list[Call] | None:
     """The calls of one Python file to judge; None when it does not parse.
 
-    A call counts when its file imports the SDK module, or when its literal
-    model belongs to the SDK's provider.
+    A call counts when its file imports the SDK module, when its literal model
+    belongs to the SDK's provider, or when it passes `max_tokens` and a model
+    that cannot be read.
     """
     calls = python_calls(text)
     if calls is None:
@@ -36,8 +37,17 @@ def read_calls(
         replace(call, path=path)
         for call in calls
         if ("model" in call.arguments or call.unread)
-        and (call.imported or provider_of(call.literal("model") or "") == call.provider)
+        and (call.imported or _may_be_providers(call, provider_of))
     ]
+
+
+def _may_be_providers(call: Call, provider_of: Callable[[str], str | None]) -> bool:
+    """Without the import: the provider's literal model, or an unreadable one
+    in a call that passes `max_tokens`, which the SDK requires."""
+    model = call.literal("model")
+    if model is None:
+        return "model" in call.arguments and "max_tokens" in call.arguments
+    return provider_of(model) == call.provider
 
 
 def _is_accepted(value: Any, accepted: list[Any]) -> bool:
@@ -101,7 +111,8 @@ def _last_message_role(
     if role is UNKNOWN or role not in rule["roles"]:
         return [], unread
     if not call.writes_last_turn(name):
-        return [], {name}
+        built = call.builds_last_turn(name)
+        return [(name, "may_break")] if built else [], {name}
     effect = "may_break" if changed else rule.get("effect", "breaks")
     return [(name, effect)], unread
 
@@ -164,6 +175,38 @@ _MATCH: dict[str, _Matcher] = {
 }
 
 
+def _refused_with(
+    call: Call, rule: dict[str, Any], refusal: dict[str, Any]
+) -> _Outcome:
+    """An accepted value the model refuses next to another argument's value."""
+    found: list[tuple[str, str]] = []
+    unread: set[str] = set()
+    other_path = refusal["argument"]
+    for path in rule["arguments"]:
+        value, changed = call.read(path)
+        if value not in refusal["accepted"]:
+            continue
+        other, other_changed = call.read(other_path)
+        if other is UNKNOWN or changed or other_changed:
+            unread |= {name.partition(".")[0] for name in (path, other_path)}
+        if other in refusal["values"]:
+            effect = "may_break" if changed or other_changed else "breaks"
+            found.append((path, effect))
+    return found, unread
+
+
+def _finding(
+    name: str, rule: dict[str, Any], effect: str, where: str
+) -> dict[str, Any]:
+    return {
+        "rule": name,
+        "effect": effect,
+        "field": where,
+        "message": rule["message"],
+        "fix": rule["fix"],
+    }
+
+
 def _findings(
     call: Call, row: dict[str, Any], source: str
 ) -> tuple[list[dict[str, Any]], set[str]]:
@@ -178,18 +221,25 @@ def _findings(
             continue
         found, missed = _MATCH[rule["match"]](call, rule, entry["accepts"], row)
         unread |= missed
-        findings.extend(
-            {
-                "rule": name,
-                "effect": effect,
-                "field": where,
-                "message": rule["message"],
-                "fix": rule["fix"],
-                "source_url": entry["source_url"],
-                "as_of": row["as_of"],
-                "data_source": source,
-            }
+        hits = [
+            (_finding(name, rule, effect, where), entry["source_url"])
             for where, effect in found
+        ]
+        if refusal := entry.get("refused_with"):
+            refused, missed = _refused_with(call, rule, refusal)
+            unread |= missed
+            argument, values = refusal["argument"], " or ".join(refusal["values"])
+            wording = {
+                "message": f"The model rejects this with {argument} {values}.",
+                "fix": f"Change {rule['arguments'][0]} or {argument}.",
+            }
+            hits += [
+                (_finding(name, wording, effect, where), refusal["source_url"])
+                for where, effect in refused
+            ]
+        findings.extend(
+            {**item, "source_url": url, "as_of": row["as_of"], "data_source": source}
+            for item, url in hits
         )
     return findings, unread
 
@@ -203,17 +253,23 @@ def _row(provider: str, model: str, today: date) -> tuple[dict[str, Any], str] |
     return row
 
 
+def _unread_targets(provider: str, named: dict[str, set[str]]) -> list[str]:
+    """What a call with an unreadable model is judged against."""
+    return sorted(named.get(provider) or behaviour_models(provider))
+
+
 def _targets(
     call: Call, model: str | None, today: date, named: dict[str, set[str]]
 ) -> tuple[list[str], str]:
     """The models the call is judged against, and why."""
     if model is None:
-        replacements = sorted(named.get(call.provider, ()))
-        if not replacements:
-            return [], "model not readable and the scan names no replacement"
-        return replacements, (
-            f"model not readable; judged against {', '.join(replacements)}"
-        )
+        targets = _unread_targets(call.provider, named)
+        if not named.get(call.provider):
+            return targets, (
+                "model not readable and the scan names no model; "
+                "judged against the rules every listed model shares"
+            )
+        return targets, f"model not readable; judged against {', '.join(targets)}"
     verdict = retirement_verdict(call.provider, model, today)
     if replacement := verdict.get("replacement"):
         return [replacement], "named replacement of a retired or retiring model"
@@ -229,6 +285,9 @@ def _site(
     model_unread = model is None or call.changed("model")
     targets, reason = _targets(call, model, today, named)
     findings: dict[tuple[str, str], dict[str, Any]] = {}
+    # With no model here or in the scan, only what every listed model shows holds.
+    shared_only = model is None and not named.get(call.provider)
+    shared: set[tuple[str, str]] | None = None
     unread = set(call.unread_fields)
     unread |= {_KWARGS} if call.unread else set()
     unread |= {"model"} if model_unread or not targets else set()
@@ -241,10 +300,14 @@ def _site(
             continue
         found, missed = _findings(call, *row)
         unread |= missed
+        keys = {(item["rule"], item["field"]) for item in found}
+        shared = keys if shared is None else shared & keys
         for item in found:
             if model_unread:
                 item["effect"] = "may_break"
             findings.setdefault((item["rule"], item["field"]), item)
+    if shared_only:
+        findings = {k: v for k, v in findings.items() if k in (shared or ())}
     target_model = targets[0] if model is not None and targets else None
     if any(item["effect"] == "breaks" for item in findings.values()):
         result = "still_breaks"
@@ -277,12 +340,21 @@ def _printable(
     return None if status == "unknown" else model
 
 
-def named_replacements(references: list[dict[str, Any]]) -> dict[str, set[str]]:
-    """The replacements a scan names, by provider."""
+def named_models(references: list[dict[str, Any]], today: date) -> dict[str, set[str]]:
+    """The models a scan names, by provider, to judge an unreadable one against.
+
+    A replaced model stands for its named replacement. Any other counts when it
+    is not leaving and has a behaviour row.
+    """
     named: dict[str, set[str]] = {}
     for item in references:
-        if replacement := item["retirement"].get("replacement"):
-            named.setdefault(item["provider"], set()).add(replacement)
+        verdict, provider = item["retirement"], item["provider"]
+        model = verdict.get("replacement")
+        if not model and verdict["status"] not in {"retired", "retiring"}:
+            own = item["model"]
+            model = own if own and _row(provider, own, today) else None
+        if model:
+            named.setdefault(provider, set()).add(model)
     return named
 
 
@@ -295,10 +367,10 @@ def judge(
 ) -> dict[str, Any]:
     """The `call_sites` and `call_summary` of one audit.
 
-    `references` supply the replacements a call with an unreadable model is
-    judged against.
+    `references` supply the models a call with an unreadable model is judged
+    against.
     """
-    named = named_replacements(references)
+    named = named_models(references, today)
     overlay = active()
     if overlay:
         listed |= {model.casefold() for _, model in overlay.behaviours}
@@ -415,12 +487,24 @@ def text_lines(site: dict[str, Any]) -> list[str]:
             f"{item['message']} {item['fix']}"
         )
         lines.append(f"      {item['source_url']} (checked {item['as_of']})")
+    if site["findings"] or site["not_checked"]:
+        lines.append(f"    {_judged_line(site)}")
     if site["not_checked"]:
-        lines.append(
-            f"    Not checked: {', '.join(site['not_checked'])} "
-            f"({site['target_reason']})"
-        )
+        lines.append(f"    Not checked: {', '.join(site['not_checked'])}")
     return lines
+
+
+def _judged_line(site: dict[str, Any]) -> str:
+    """What a call was judged against, and why."""
+    reason = site["target_reason"]
+    if reason.startswith("no behaviour row"):
+        return reason[0].upper() + reason[1:]
+    why, _, against = reason.partition("; judged against ")
+    if against:
+        return f"Judged against {against} ({why})"
+    if site["target_model"]:
+        return f"Judged against {site['target_model']} ({reason})"
+    return f"Not judged: {reason}"
 
 
 def overlay_line(
@@ -439,7 +523,7 @@ def overlay_line(
         provider, target = site["provider"], site["target_model"]
         targets = [target] if target else []
         if not target and (site["path"], site["line"]) in (unread or ()):
-            targets = sorted(named.get(provider, ()))
+            targets = _unread_targets(provider, named)
         rows = [_row(provider, name, today) for name in targets]
         judged += any(
             row and (row[1] == "overlay" or provider in ruled) for row in rows

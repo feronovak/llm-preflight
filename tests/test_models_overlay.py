@@ -1060,6 +1060,23 @@ def _behaviour(rule, entry):
     return {"behaviours": {"anthropic": {"claude-x": row}}}
 
 
+def _refused(rule="thinking_type", **change):
+    refusal = {
+        "accepted": ["disabled"],
+        "argument": "output_config.effort",
+        "values": ["max"],
+        "source_url": URL,
+        **change,
+    }
+    accepts = {"thinking.type": ["disabled"]} if rule == "thinking_type" else False
+    entry = {"accepts": accepts, "source_url": URL, "refused_with": refusal}
+    return _behaviour(rule, entry)
+
+
+def test_a_refused_with_condition_is_accepted(project):
+    model_data.load_overlay(_overlay(project, **_refused()), DEFAULT)
+
+
 def _call_rule(name, match, argument):
     rule = {"match": match, "arguments": [argument], "message": "m", "fix": "f"}
     return {"call_rules": {"anthropic": {"messages": {name: rule}}}}
@@ -1077,6 +1094,12 @@ def _call_rule(name, match, argument):
             "every argument",
         ),
         (_behaviour("assistant_prefill", {"accepts": False}), "source_url"),
+        (_refused("assistant_prefill"), "needs a rule that matches"),
+        (_refused(accepted="disabled"), "must be a list of names"),
+        (_refused(argument="a b"), "must be a list of names"),
+        (_refused(values=[]), "must be a list of names"),
+        (_refused(source_url="http://a.test"), "https URL"),
+        (_refused(extra=1), "unknown keys"),
         (_call_rule("mine", "regex", "x"), "match must be one of"),
         (
             _call_rule("assistant_prefill", "arguments_together", "messages"),

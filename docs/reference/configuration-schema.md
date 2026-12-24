@@ -231,6 +231,13 @@ A `behaviours` row says what one model accepts. It needs `as_of` and, per rule,
 `accepts` and `source_url` (`note` is optional). An overlay row replaces the
 whole bundled row. A rule the row leaves out is reported as not checked.
 
+An `argument_values` entry may also carry `refused_with`, for accepted values the
+model refuses next to another argument:
+`{"accepted": ["disabled"], "argument": "output_config.effort", "values":
+["xhigh", "max"], "source_url": "https://..."}`. All four keys are required. When
+the other argument cannot be read, the call is listed as not checked. An overlay
+row that replaces a bundled one without it drops that check.
+
 ```json
 {
   "schema_version": 1,

@@ -355,9 +355,26 @@ def _behaviour_row(
         if name == "as_of":
             continue
         _require(name in known, f"{where} names the unknown rule {name!r}")
-        _object(entry, f"{where}.{name}", ("accepts", "source_url", "note"))
+        keys = ("accepts", "source_url", "note", "refused_with")
+        _object(entry, f"{where}.{name}", keys)
         _source_url(entry.get("source_url"), f"{where}.{name} source_url")
         _accepts(entry.get("accepts"), known[name], f"{where}.{name} accepts")
+        if "refused_with" in entry:
+            _refused_with(entry, known[name], f"{where}.{name} refused_with")
+
+
+def _refused_with(entry: dict[str, Any], rule: dict[str, Any], where: str) -> None:
+    """Accepted values the model refuses next to another argument's values."""
+    _require(
+        rule["match"] == "argument_values",
+        f"{where} needs a rule that matches argument_values",
+    )
+    keys = ("accepted", "argument", "values", "source_url")
+    refusal = _object(entry["refused_with"], where, keys)
+    _names(refusal.get("accepted"), f"{where} accepted")
+    _names([refusal.get("argument")], f"{where} argument")
+    _names(refusal.get("values"), f"{where} values")
+    _source_url(refusal.get("source_url"), f"{where} source_url")
 
 
 def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -539,6 +556,13 @@ def behaviour(provider: str, model: str) -> tuple[dict[str, Any], str] | None:
         return _ACTIVE.behaviours[key], "overlay"
     row = BUNDLED_BEHAVIOURS.get(key)
     return (row, "bundled") if row else None
+
+
+def behaviour_models(provider: str) -> set[str]:
+    """Every model of a provider with a behaviour row, bundled or overlay."""
+    added = _ACTIVE.behaviours if _ACTIVE else {}
+    rows = {**BUNDLED_BEHAVIOURS, **added}
+    return {model for owner, model in rows if owner == provider}
 
 
 BUNDLED_CALL_RULES = _bundled_call_rules()

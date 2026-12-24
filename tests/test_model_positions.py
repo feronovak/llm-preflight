@@ -847,6 +847,9 @@ def _named(text, suffix):
         (".js", 'm.startsWith("gpt-4");'),
         (".js", 'm?.endsWith("gpt-4");'),
         (".js", 'm.indexOf("gpt-4");'),
+        (".js", 'x = (a + 1) / 2 + P["gpt-4"] / 3;'),
+        (".tsx", '<A x={y} /><B k={P["gpt-4"]} />'),
+        (".js", '<a>{x}</a><b>{P["gpt-4"]}</b>'),
         (".js", 'const p = {"gpt-4" /* price */ : 30};'),
         (".js", '// it\'s priced\nconst p = {\n  "gpt-4": 30,\n};'),
         (".json", '{"gpt-4": 30}'),
@@ -865,6 +868,12 @@ def _named(text, suffix):
         (".toml", '[prices."gpt-4"]\nin = 1'),
         (".toml", '[["gpt-4"]]\nin = 1'),
         (".toml", "x = \"${{ m == 'gpt-4' }}\""),
+        (".js", 'const s = `price: ${P["gpt-4"]}`;'),
+        (".js", 'const t = `${m === "gpt-4" ? 1 : 2}`;'),
+        (".js", 't = `a ${f({b: 1})} c ${`d ${P["gpt-4"]}`}`;'),
+        (".js", 'const re = /`/;\nconst p = {"gpt-4": 30};\nconst s = `x`;'),
+        (".js", 'x = s.split(/["\'`]/);\nif (m === "gpt-4") {}\ny = `z`;'),
+        (".js", 'function f() { return /`/.test(s) || P["gpt-4"]; }\n`z`;'),
     ],
 )
 def test_comparisons_and_lookups_are_kept(suffix, text):
@@ -905,6 +914,8 @@ def test_comparisons_and_lookups_are_kept(suffix, text):
         (".yaml", "model: gpt-4"),
         (".toml", 'default = "gpt-4"\nb = 1'),
         (".toml", 'list = [\n  ["gpt-4"]\n]'),
+        (".js", 'const s = `use ${"gpt-4"}`;'),
+        (".js", 'const s = `${a}`;\nrun("gpt-4");'),
     ],
 )
 def test_values_are_still_swapped(suffix, text):

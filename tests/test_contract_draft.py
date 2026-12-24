@@ -1,4 +1,5 @@
 import json
+import os
 import shutil
 import subprocess
 import textwrap
@@ -2016,4 +2017,21 @@ def test_a_file_that_cannot_be_opened_is_skipped(tmp_path, monkeypatch):
 
     assert report["files"]["skipped"] == [
         {"path": "loop.py", "reason": "could not be read"}
+    ]
+
+
+def test_a_file_without_read_permission_is_skipped(tmp_path, monkeypatch):
+    monkeypatch.setattr(shutil, "which", lambda name: None)
+    locked = tmp_path / "locked.py"
+    locked.write_text("x = 1\n")
+    locked.chmod(0)
+    try:
+        if os.access(locked, os.R_OK):
+            pytest.skip("this user can read a file without permission")
+        report = build_report(tmp_path)
+    finally:
+        locked.chmod(0o644)
+
+    assert report["files"]["skipped"] == [
+        {"path": "locked.py", "reason": "could not be read"}
     ]

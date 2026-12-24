@@ -646,6 +646,7 @@ def _follow_line(code: str, depth: int, node: bool) -> tuple[int, int | None, bo
     """
     end = 0  # of the last token; `node` says whether a node may start there
     closed = 0  # where the last quoted string ends
+    unclosed: set[str] = set()  # template ends the rest of the line does not have
     for token in _NODE_TOKEN.finditer(code):
         position, character = token.start(), token[0]
         if position < end:  # inside a string
@@ -655,6 +656,14 @@ def _follow_line(code: str, depth: int, node: bool) -> tuple[int, int | None, bo
                 continue
             code = code[:position].rstrip()
             break
+        # A `{{ }}` or `{% %}` template action on one line is plain text.
+        closer = {"{{": "}}", "{%": "%}"}.get(code[position : position + 2])
+        if closer and closer not in unclosed:
+            found = code.find(closer, position + 2)
+            if found >= 0:
+                end, node = found + 2, False
+                continue
+            unclosed.add(closer)
         gap = code[end:position]
         starts = _starts_node(
             gap, node, first=not end, in_flow=depth > 0, keyed=end == closed > 0

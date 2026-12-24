@@ -277,7 +277,9 @@ cancelled run. Use exit code `3` for inconclusive evidence.
 
 ## Automation pattern
 
-Keep a reviewed baseline and compare a separately saved current result:
+Keep a reviewed baseline and compare a separately saved current result. The
+first command below makes **paid requests** for live models; use it only in a
+trusted job after authorizing the same reviewed request and cost bounds:
 
 ```bash
 llm-preflight benchmark.json --tests agent-smoke --smoke --json --no-save > current.json

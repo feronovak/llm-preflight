@@ -1,7 +1,7 @@
 # Build quality rating
 
-Use this rubric for every reviewable build and for every tagged release. It
-serves maintainers and contributors; it rates this project's implementation
+Use this rubric for every release candidate and every tagged release. It
+serves maintainers; contributors are not asked to rate pull requests. It rates this project's implementation
 and evidence, not model performance or market popularity.
 
 Current rubric: `build-rating-6` (see [Rubric identifier](#rubric-identifier)).

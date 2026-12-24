@@ -39,6 +39,7 @@ All notable changes to this project are documented here.
 
 - Call-site check: reads only Anthropic Messages calls in Python; no batches, raw-response calls or methods passed by reference (since 2.34.0).
 - Call-site check: with thinking on, a refused `temperature`, `top_p` or `top_k` is at most `may_break` (since 2.34.0).
+- Call-site check: effort is read only with `disabled` or `between_tools` thinking; elsewhere it is not checked (since 2.34.0).
 - `retirement-pr`: a backtick or pipe in a file path breaks the swap table of the pull request body (since 2.33.0).
 - A value directly under a credential-like key is masked even if it is no credential, so changing it keeps the same fingerprint.
 - `openai_compatible` on an OpenRouter `base_url` still sends `models` and `preset`, so another model can answer (since 2.32.0).

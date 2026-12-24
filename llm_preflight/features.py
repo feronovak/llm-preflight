@@ -13,10 +13,12 @@ from unicodedata import east_asian_width
 from .catalog import resolve_models
 from .client import (
     PROVIDER_DEFAULTS,
-    adds_uncounted_input,
+    is_output_limit,
     needs_mistral_top_p,
     reply_limit,
     requested_inference_geo,
+    sent_provider_options,
+    unseen_cost_settings,
     validate_native_request_options,
 )
 from .contracts import DEFAULT_REQUEST, profile_request_options
@@ -198,15 +200,34 @@ def estimate_prompt_tokens(text: str) -> int:
     return wide + other // 4
 
 
-# Tokens a provider may add around a message, on top of the text itself.
-_MESSAGE_OVERHEAD_TOKENS = 32
+# Tokens a provider may add to a request beyond its text. A provider listed here
+# has recorded runs in `docs/data`; each figure leaves at least half again over
+# the most they show. Every other provider gets the default.
+_PROVIDER_ADDED_TOKENS = {
+    "anthropic": 64,
+    "gemini": 64,
+    "minimax": 300,
+    "moonshot": 100,
+    "qwen": 64,
+    "xai": 2000,
+}
+_DEFAULT_ADDED_TOKENS = 32
 
 
-def _max_prompt_tokens(*texts: str) -> int:
+def _max_input_tokens(model: dict[str, Any], *texts: str) -> int:
     """Upper bound on input: a text token covers at least one UTF-8 byte."""
-    return _MESSAGE_OVERHEAD_TOKENS + sum(
+    provider = str(model.get("provider", "openai_compatible"))
+    return _PROVIDER_ADDED_TOKENS.get(provider, _DEFAULT_ADDED_TOKENS) + sum(
         len(text.encode("utf-8", "surrogatepass")) for text in texts if text
     )
+
+
+def _options_text(model: dict[str, Any], options: dict[str, Any]) -> str:
+    """Sent ``provider_options``: tool definitions and schemas are billed input."""
+    sent = sent_provider_options(model, options)
+    if not sent:
+        return ""
+    return json.dumps(sent, ensure_ascii=False, separators=(",", ":"))
 
 
 def _system_text(system_prompt: Any, *, ensure_ascii: bool) -> str:
@@ -247,30 +268,55 @@ def _priced_tokens(
     return ordinary_cost
 
 
+def _unknown_cost_settings(model: dict[str, Any], options: dict[str, Any]) -> list[str]:
+    """The settings of one request that leave its cost unknown."""
+    settings = []
+    # Providers meter image inputs differently; do not turn file dimensions into
+    # a made-up token count for a spend gate.
+    if options.get("input_images"):
+        settings.append("request.input_images")
+    if not is_output_limit(reply_limit(options)):
+        legacy = "max_tokens" in options and "max_output_tokens" not in options
+        settings.append(f"request.{'max_tokens' if legacy else 'max_output_tokens'}")
+    return settings + unseen_cost_settings(model, options)
+
+
+def unknown_cost_reason(
+    config: dict[str, Any], models: list[dict[str, Any]] | None = None
+) -> str | None:
+    """Which settings leave the cost unknown; None when only a price is missing."""
+    models = models if models is not None else resolve_models(config)
+    work = _budget_work(config, models)
+    settings = {
+        setting
+        for model in models
+        for _, options in work
+        for setting in _unknown_cost_settings(model, options)
+    }
+    if not settings:
+        return None
+    return f"the cost is unknown because of {', '.join(sorted(settings))}"
+
+
 def _request_costs(
     model: dict[str, Any], prompt: str, options: dict[str, Any]
 ) -> tuple[float | None, float | None]:
     """One request's expected cost and the most one attempt can cost."""
     validate_native_request_options(model, options)
-    limit = reply_limit(options)
-    if (
-        # Providers meter image inputs differently; do not turn file dimensions
-        # into a made-up token count for a spend gate.
-        options.get("input_images")
-        or not isinstance(limit, int)
-        or isinstance(limit, bool)
-        or limit <= 0
-        or adds_uncounted_input(model, options)
-    ):
+    if _unknown_cost_settings(model, options):
         return None, None
+    limit = reply_limit(options)
     system_prompt = options.get("system_prompt", "")
     expected_tokens = max(
         1,
         estimate_prompt_tokens(prompt)
         + estimate_prompt_tokens(_system_text(system_prompt, ensure_ascii=True)),
     )
-    maximum_tokens = _max_prompt_tokens(
-        prompt, _system_text(system_prompt, ensure_ascii=False)
+    maximum_tokens = _max_input_tokens(
+        model,
+        prompt,
+        _system_text(system_prompt, ensure_ascii=False),
+        _options_text(model, options),
     )
     return (
         _priced_tokens(model, options, expected_tokens, limit),
@@ -374,9 +420,8 @@ def budget_limits(
     cost = budget["maximum_estimated_cost_usd"]
     if cost_cap is not None:
         if cost is None:
-            violations.append(
-                "pricing is unknown; cannot enforce max_estimated_cost_usd"
-            )
+            reason = unknown_cost_reason(config, models) or "pricing is unknown"
+            violations.append(f"{reason}; cannot enforce max_estimated_cost_usd")
         elif cost > cost_cap:
             violations.append(
                 f"estimated cost ${cost:.6f} exceeds max_estimated_cost_usd ${cost_cap:.6f}"

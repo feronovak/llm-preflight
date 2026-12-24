@@ -1752,7 +1752,7 @@ def test_gemini_4_plan_bills_input_at_write_rate_from_2027_01_12(monkeypatch):
     cost, maximum = _request_costs(model, prompt, {"max_output_tokens": 100})
 
     assert cost == pytest.approx(1000 * 5.0 / 1e6 + 100 * 20.0 / 1e6)
-    assert maximum == pytest.approx(4032 * 5.0 / 1e6 + 100 * 20.0 / 1e6)
+    assert maximum == pytest.approx(4064 * 5.0 / 1e6 + 100 * 20.0 / 1e6)
 
 
 def test_replay_keeps_each_named_entry_price():

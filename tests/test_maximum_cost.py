@@ -228,7 +228,10 @@ def test_mcp_dry_run_reports_a_null_limit_under_a_cost_limit(tmp_path):
     plan = response["result"]["structuredContent"]
     assert plan["maximum_estimated_cost_usd"] is None
     assert plan["budget_limits"]["violations"] == [
-        "pricing is unknown; cannot enforce max_estimated_cost_usd"
+        (
+            "the cost is unknown because of request.max_output_tokens; "
+            "cannot enforce max_estimated_cost_usd"
+        )
     ]
 
 

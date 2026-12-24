@@ -765,8 +765,8 @@ python3 -m llm_preflight examples/anthropic-5.5-checks.json --dry-run
 python3 -m llm_preflight examples/anthropic-5.5-checks.json --tests agent-smoke --smoke --dry-run
 ```
 
-The respective maximum planning estimates were $0.096642, $0.2827335 and
-$0.0262584, using the reviewed prices and token limits. Preview the plan and
+The respective maximum planning estimates were $0.0977172, $0.2862951 and
+$0.0266616, using the reviewed prices and token limits. Preview the plan and
 review it before removing `--dry-run` for paid requests.
 To reuse an env file outside `examples/`, add `--env-file PATH` to select it
 explicitly; the default env-file location is beside each configuration.
@@ -814,7 +814,7 @@ $0.0565 cache reads and $4.40 output per million tokens, which raises its
 maximum estimate to $0.0361131392; past measurements used the prices of their
 day. The current example was reviewed again on 2026-12-22: Relace's endpoint
 catalogue lists $0.0698 input, $0.0703 cache reads and $1.32 output per million
-tokens, giving a maximum estimate of $0.011166628. This configuration refresh
+tokens, giving a maximum estimate of $0.011261556. This configuration refresh
 does not change the historical observations or their recorded costs.
 
 All requests completed successfully; 14 outputs passed the configured
@@ -834,7 +834,7 @@ The separate [native comparison example](../../examples/glm-5.3-comparison.json)
 uses the same eight cases twice through Z.ai's standard Chat Completion API.
 It selects `low` reasoning, 512 output tokens, no retries or warmups,
 16 requests, and a $0.10 estimated-cost cap. The maximum estimate is
-$0.0431288 at the reviewed native rates. Its figures are planning estimates;
+$0.0437112 at the reviewed native rates. Its figures are planning estimates;
 the measured table row applies to OpenRouter / Relace. Run these from a
 **source checkout**:
 

@@ -375,7 +375,7 @@ def test_gemini_4_example_is_a_bounded_fixture_verified_plan(snapshot_review_day
     )
     budget = estimate_budget(config, models)
     assert budget["possible_requests"] == 1
-    assert budget["maximum_estimated_cost_usd"] == pytest.approx(0.655588)
+    assert budget["maximum_estimated_cost_usd"] == pytest.approx(0.655968)
     assert check_budget(config)["maximum_estimated_cost_usd"] <= 0.66
     assert create_client(models[0], 10).body(config["prompt"], config["request"])[
         "generationConfig"

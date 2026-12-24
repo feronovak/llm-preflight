@@ -362,7 +362,7 @@ def test_glm_5_3_examples_have_native_route_current_prices_and_bounded_compariso
             budget = check_budget(config)
             assert len(config["prompts"]) == 8
             assert budget["requests"] == budget["possible_requests"] == 16
-            assert budget["maximum_estimated_cost_usd"] == pytest.approx(0.0431288)
+            assert budget["maximum_estimated_cost_usd"] == pytest.approx(0.0437112)
             assert (
                 config["request"]["provider_options"]["zai"]["reasoning_effort"]
                 == "low"
@@ -382,7 +382,7 @@ def test_glm_routed_comparison_pins_the_observed_host_and_bounds_requests(
     assert options["reasoning"] == {"effort": "low"}
     budget = check_budget(config)
     assert budget["requests"] == budget["possible_requests"] == 16
-    assert budget["maximum_estimated_cost_usd"] == pytest.approx(0.011166628)
+    assert budget["maximum_estimated_cost_usd"] == pytest.approx(0.011261556)
     assert config["max_estimated_cost_usd"] == 0.1
     assert model["pricing_metadata"]["source_url"] == (
         "https://openrouter.ai/api/v1/models/z-ai/glm-5.3/endpoints"

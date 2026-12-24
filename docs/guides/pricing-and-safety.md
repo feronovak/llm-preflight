@@ -65,13 +65,18 @@ provider adds itself:
 | `anthropic`, `gemini`, `qwen` | 64 |
 | every other provider | 32 |
 
+An `openrouter` model gets the figure of its author, from the start of its model
+ID: `x-ai`, `minimax`, `moonshotai`, `anthropic`, `google` or `qwen`. Any other
+author gets 32. The recorded OpenRouter runs do not cover these six authors, so
+their figures there assume the model adds what it adds directly.
+
 The figures for `xai`, `minimax`, `moonshot`, `anthropic`, `gemini` and `qwen`,
 and the 32 for `deepseek`, `mistral`, `openai`, `openrouter` and `zai`, come from
 the [recorded runs](observed-model-comparison.md) and leave a margin over them.
 No recorded run covers any other provider, so its 32 is an assumption. The
 recorded runs used no tools: a provider may add instructions of its own when a
-request defines them. A gateway or an `openai_compatible` endpoint may add more
-than 32, depending on the model behind it.
+request defines them. Another gateway or an `openai_compatible` endpoint gets 32
+and may add more, depending on the model behind it.
 
 Some settings leave both figures unknown, and a run with
 `max_estimated_cost_usd` is then refused:
@@ -82,8 +87,9 @@ Some settings leave both figures unknown, and a run with
 - hosted search or other tools the provider runs, with fees or input that cannot
   be known: a `tools` entry that is not your own function, `web_search_options`,
   `search_parameters`, `enable_search`, `plugins`, `mcp_servers` or
-  `data_sources` in `request.provider_options`, or an OpenRouter model ending in
-  `:online`;
+  `data_sources` in `request.provider_options` (an empty or `false` value, or
+  `"mode": "off"`, counts as not set, except for `web_search_options`), or an
+  OpenRouter model ending in `:online`;
 - `request.input_images`.
 
 The refusal names the setting.

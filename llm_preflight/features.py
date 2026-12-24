@@ -212,12 +212,30 @@ _PROVIDER_ADDED_TOKENS = {
     "xai": 2000,
 }
 _DEFAULT_ADDED_TOKENS = 32
+# The author prefix of an OpenRouter model ID, for the providers listed above.
+_OPENROUTER_AUTHORS = {
+    "anthropic": "anthropic",
+    "google": "gemini",
+    "minimax": "minimax",
+    "moonshotai": "moonshot",
+    "qwen": "qwen",
+    "x-ai": "xai",
+}
+
+
+def _added_tokens(model: dict[str, Any]) -> int:
+    """The allowance for one request; a routed model gets its author's."""
+    provider = str(model.get("provider", "openai_compatible"))
+    if provider == "openrouter":
+        # "~author/name-latest" is OpenRouter's alias form.
+        author = str(model.get("model", "")).lstrip("~").partition("/")[0]
+        provider = _OPENROUTER_AUTHORS.get(author.lower(), provider)
+    return _PROVIDER_ADDED_TOKENS.get(provider, _DEFAULT_ADDED_TOKENS)
 
 
 def _max_input_tokens(model: dict[str, Any], *texts: str) -> int:
     """Upper bound on input: a text token covers at least one UTF-8 byte."""
-    provider = str(model.get("provider", "openai_compatible"))
-    return _PROVIDER_ADDED_TOKENS.get(provider, _DEFAULT_ADDED_TOKENS) + sum(
+    return _added_tokens(model) + sum(
         len(text.encode("utf-8", "surrogatepass")) for text in texts if text
     )
 

@@ -736,13 +736,20 @@ def _written_line(report: dict[str, Any], reading: bool) -> str:
     return "Source config unchanged; nothing was written and no provider was called."
 
 
-def _plan_line(plan: dict[str, Any]) -> str:
+def _unbounded_label(config: dict[str, Any]) -> str:
+    """A missing price, unless a setting is the cause; the next step names it."""
+    if unknown_cost_reason(config):
+        return "unbounded"
+    return "unbounded (a model has no price)"
+
+
+def _plan_line(plan: dict[str, Any], config: dict[str, Any]) -> str:
     maximum = plan["maximum_estimated_cost_usd"]
     estimated = plan["estimated_cost_usd"]
     return (
         f"Plan: {plan['requests']} requests, estimated "
         f"{'unknown' if estimated is None else f'${estimated}'}, maximum "
-        f"{'unbounded (a model has no price)' if maximum is None else f'${maximum}'}"
+        f"{_unbounded_label(config) if maximum is None else f'${maximum}'}"
     )
 
 
@@ -755,7 +762,7 @@ def _candidate_lines(report: dict[str, Any]) -> list[str]:
     approval = report["approval"]
     lines = [f"Candidate config: {_printable(candidate['path'])}"]
     if report["plan"]:
-        lines.append(_plan_line(report["plan"]))
+        lines.append(_plan_line(report["plan"], candidate["config"]))
         if report["plan"]["maximum_estimated_cost_usd"] is None:
             lines.append(f"Next: {_unbounded_step(candidate['config'])}")
     reason = approval.get("reason", "no receipt is recorded for this plan")

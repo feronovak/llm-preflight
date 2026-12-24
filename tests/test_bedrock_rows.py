@@ -6,7 +6,7 @@ from datetime import date
 
 import pytest
 
-from llm_preflight import cli, mcp, migrate, pricing
+from llm_preflight import cli, mcp, migrate, pricing, retirements
 from llm_preflight.retirements import (
     PUBLIC_RETIREMENTS,
     retirement_report,
@@ -291,7 +291,7 @@ def test_migrate_ci_exits_1_for_a_retired_bedrock_row(tmp_path, monkeypatch, cap
 
 
 def test_mcp_migrate_plan_fails_a_retired_bedrock_row(tmp_path, monkeypatch):
-    monkeypatch.setattr(mcp, "today_utc", lambda: MIGRATE_DAY)
+    monkeypatch.setattr(retirements, "today_utc", lambda: MIGRATE_DAY)
     _config(tmp_path, _model(SONNET_4_US))
     response = mcp._response(
         {

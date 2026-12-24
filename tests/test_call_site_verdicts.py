@@ -364,7 +364,7 @@ def test_the_new_limits_under_fail_on_call_sites(tmp_path, source, code):
 
 
 def test_mcp_reports_a_prefill_with_output_format(tmp_path, monkeypatch):
-    monkeypatch.setattr(mcp, "today_utc", lambda: REVIEWED)
+    monkeypatch.setattr(retirements, "today_utc", lambda: REVIEWED)
     _write(tmp_path, {"app.py": _source(FORMAT, HAIKU, PREFILL)})
     params = {"name": "audit_source", "arguments": {}}
 

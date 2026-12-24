@@ -704,11 +704,6 @@ def using(
     ]
 
 
-def unread_models(calls: list[Call]) -> set[tuple[str, int]]:
-    """Where a call's model cannot be read, as (path, line)."""
-    return {(call.path, call.line) for call in calls if call.literal("model") is None}
-
-
 # Where a file names a model: (path, line, `model_key` name).
 Place = tuple[str, int, str]
 
@@ -827,19 +822,24 @@ def overlay_line(
     sites: list[dict[str, Any]],
     named: dict[str, set[str]],
     today: date,
-    unread: set[tuple[str, int]] | None = None,
+    calls: list[Call] | None = None,
 ) -> str | None:
-    """Name the models data file whose rules or behaviour rows judged a call."""
+    """Name the models data file whose rules or behaviour rows judged a call.
+
+    `calls` are what `sites` were judged from, in that order; they give the
+    models of a call whose names are not printed.
+    """
     overlay = active()
     if overlay is None:
         return None
     ruled = {provider for provider, _, _ in overlay.call_rules}
     judged = 0
-    for site in sites:
+    for index, site in enumerate(sites):
         provider, target = site["provider"], site["target_model"]
         targets = [target] if target else []
-        if not target and (site["path"], site["line"]) in (unread or ()):
-            targets = _unread_targets(provider, named)
+        if not target and calls:
+            call = calls[index]
+            targets, _ = _targets(call, call.literal("model"), today, named)
         rows = [_row(provider, name, today) for name in targets]
         judged += any(
             row and (row[1] == "overlay" or provider in ruled) for row in rows

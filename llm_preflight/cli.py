@@ -42,11 +42,11 @@ from .attestation import (
     verify_record,
 )
 from .call_sites import (
+    Call,
     named_models,
     old_data_line,
     overlay_line,
     text_lines,
-    unread_models,
 )
 from .capability_ledger import apply_probe_evidence, load_ledger
 from .catalog import (
@@ -717,14 +717,14 @@ def _verb(count: int, verb: str) -> str:
 
 
 def _audit_call_lines(
-    audit: dict[str, Any], show_all: bool, unread: set[tuple[str, int]]
+    audit: dict[str, Any], show_all: bool, calls: list[Call] | None
 ) -> list[str]:
     summary = audit["call_summary"]
     if not summary["found"] and not summary["files_not_parsed"]:
         return []
     lines = [_calls_line(summary)]
     named = named_models(audit["references"], today_utc())
-    if note := overlay_line(audit["call_sites"], named, today_utc(), unread):
+    if note := overlay_line(audit["call_sites"], named, today_utc(), calls):
         lines.append(note)
     sites = audit["call_sites"]
     if note := old_data_line(sites):
@@ -780,9 +780,9 @@ def _format_audit_source(
     ci: bool = False,
     require_fresh: bool = False,
     fail_on_call_sites: bool = False,
-    unread: set[tuple[str, int]] | None = None,
+    calls: list[Call] | None = None,
 ) -> str:
-    """`unread` is where a call's model cannot be read (`unread_models`)."""
+    """`calls` are what the audit's `call_sites` were judged from."""
     files_lines = [
         _AUDIT_FILE_SELECTION[audit["file_selection"]].format(
             reason=audit["file_selection_reason"]
@@ -848,7 +848,7 @@ def _format_audit_source(
         ),
         *files_lines,
         _audit_coverage_line(audit["coverage"]),
-        *_audit_call_lines(audit, show_all, unread or set()),
+        *_audit_call_lines(audit, show_all, calls),
     ]
     if fail_on_call_sites:
         code = _audit_exit_code(audit, False, require_fresh)
@@ -4539,7 +4539,7 @@ def _run_main(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None
                     ci=args.ci,
                     require_fresh=args.require_fresh_data,
                     fail_on_call_sites=args.fail_on_call_sites,
-                    unread=unread_models(calls),
+                    calls=calls,
                 ),
                 end="\n" if args.json else "",
             )

@@ -553,3 +553,20 @@ def test_migrate_still_lists_a_replaced_call_whose_name_is_hidden(
 
     sites = json.loads(capsys.readouterr().out)["call_sites"]
     assert [(site["path"], site["model"]) for site in sites] == [("app.py", None)]
+
+
+@pytest.mark.parametrize("model", [NEW, f"vertex_ai/{NEW}"], ids=["shown", "hidden"])
+def test_the_overlay_line_counts_a_call_whose_model_name_is_hidden(tmp_path, model):
+    entry = {**BUNDLE[NEW]["sampling_parameters"], "accepts": True}
+    row = {**BUNDLE[NEW], "sampling_parameters": entry}
+    _overlay(tmp_path, behaviours={"anthropic": {NEW: row}})
+    source = _source("temperature=0", model=model)
+    project = _write(tmp_path / "project", {"app.py": source})
+
+    output = _cli(
+        tmp_path, "--audit-source", str(project), "--models-data", "overlay.json"
+    ).stdout
+
+    assert "Overlay: overlay.json" in output
+    assert "judged 1 call;" in output
+    assert "vertex_ai" not in output

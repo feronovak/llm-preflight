@@ -1790,7 +1790,11 @@ def test_a_constant_no_file_changes_still_breaks(tmp_path, other):
     files = {f"{kind}/app.py": _caller(ASKS[kind]) for kind in ASKS}
     files["other.py"] = other
 
-    assert set(_results(tmp_path, files).values()) == {"still_breaks"}
+    results = _results(tmp_path, files)
+
+    # A `**KW` call in the other file itself cannot be read, so it needs review.
+    assert results.pop("other.py", "needs_review") == "needs_review"
+    assert set(results.values()) == {"still_breaks"}
 
 
 def test_a_module_level_call_keeps_its_verdict(tmp_path):
@@ -2243,3 +2247,90 @@ def test_a_module_above_the_importer_can_be_meant_beside_its_sibling(tmp_path, t
     assert _two(
         tmp_path, change, first=f"{top}config.py", second=f"{top}a/config.py"
     ) == ("needs_review", "needs_review")
+
+
+# Cases that a one-line change to the reader could otherwise break unnoticed.
+
+
+def test_an_effort_that_may_change_is_not_checked_beside_disabled_thinking(tmp_path):
+    body = (
+        "oc = {'effort': 'high'}\ntune(oc)\n"
+        "client.messages.create(model='claude-opus-5', "
+        "thinking={'type': 'disabled'}, output_config=oc)"
+    )
+
+    site = _judged(tmp_path, body)
+
+    assert (site["result"], site["findings"]) == ("needs_review", [])
+    assert site["not_checked"] == ["output_config", "thinking"]
+
+
+def test_a_thinking_value_that_may_change_never_breaks(tmp_path):
+    body = (
+        "th = {'type': 'disabled'}\ntune(th)\n"
+        "client.messages.create(model='claude-opus-5', thinking=th, "
+        "output_config={'effort': 'max'})"
+    )
+
+    assert _effects(_judged(tmp_path, body)) == {"thinking_type": "may_break"}
+
+
+def test_a_constant_holding_a_name_that_is_local_elsewhere_is_not_read(tmp_path):
+    source = (
+        "import anthropic\n"
+        "client = anthropic.Anthropic()\n"
+        "KIND = 'enabled'\n"
+        "THINKING = {'type': KIND}\n"
+        "def ask():\n"
+        "    KIND = 'disabled'\n"
+        "    print(KIND)\n"
+        f"    client.messages.create(model={NEW!r}, thinking=THINKING)\n"
+    )
+
+    site = _site(tmp_path, source)
+
+    assert (site["findings"], site["not_checked"]) == ([], ["thinking"])
+
+
+def test_a_retiring_model_without_a_replacement_judges_no_unread_call(
+    tmp_path, monkeypatch
+):
+    row = {
+        "status": "deprecated",
+        "retirement_date": "2027-06-01",
+        "as_of": "2026-12-20",
+        "source_url": "https://example.test/deprecations",
+    }
+    monkeypatch.setattr(retirements, "PUBLIC_RETIREMENTS", {("anthropic", NEW): row})
+    (tmp_path / "config.py").write_text(f"MODEL = {NEW!r}\n")
+    source = (
+        "import anthropic\ndef ask(m):\n    client.messages.create(model=m, top_k=5)\n"
+    )
+
+    site = _site(tmp_path, source)
+
+    assert site["target_reason"].startswith("model not readable and the scan names no")
+
+
+def test_an_overlay_only_model_counts_among_the_rules_every_model_shares(tmp_path):
+    accepting = {
+        "as_of": "2026-12-23",
+        "temperature_with_top_p": {
+            "accepts": True,
+            "source_url": "https://example.com/params",
+        },
+    }
+    overlay = _overlay(
+        tmp_path, behaviours={"anthropic": {"claude-example-9": accepting}}
+    )
+    source = (
+        "import anthropic\ndef ask(m):\n"
+        "    client.messages.create(model=m, temperature=1, top_p=0.99)\n"
+    )
+
+    bundled = _site(tmp_path, source)
+    with model_data.applied(overlay):
+        overlaid = _site(tmp_path, source)
+
+    assert "temperature_with_top_p" in _effects(bundled)
+    assert "temperature_with_top_p" not in _effects(overlaid)

@@ -905,7 +905,7 @@ def test_a_later_yaml_line_is_not_read_as_the_value(tmp_path, text):
         ("c.yaml", "first_pass_model: zeta-hidden\n"),
         ("c.json", '{"first_pass_model": "zeta-hidden"}\n'),
         ("c.toml", 'auth_model = "zeta-hidden"\n'),
-        ("app.py", 'secretModel = "zeta-hidden"\n'),
+        ("app.py", 'secretModel = "zeta-hidden"\n'),  # pragma: allowlist secret
         ("c.ts", 'x({ first_pass_model: "zeta-hidden" });\n'),
         ("c.yaml", "models:\n  first_pass: zeta-hidden\n"),
         ("c.yaml", "models:\n  virtual_keys: zeta-hidden\n"),
@@ -1035,6 +1035,6 @@ def test_comment_and_flow_layouts_take_linear_time(tmp_path, name, text):
 
 
 def test_an_api_key_variable_name_in_a_model_list_is_not_counted(tmp_path):
-    text = 'MODELS = [{"api_key_env": "OPENAI_API_KEY", "key_file": "a b"}]\n'
+    text = 'MODELS = [{"api_key_env": "OPENAI_API_KEY", "key_file": "a b"}]\n'  # pragma: allowlist secret
 
     assert _found(tmp_path, "app.py", text)["unresolved"] == []

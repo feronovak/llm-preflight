@@ -45,10 +45,9 @@ cache-hit or cache-write rate either. Copy the reviewed rates into
 `cached_input_cost_per_million` and `cache_write_input_cost_per_million` in your
 local configuration, together with `input_cost_per_million` and
 `output_cost_per_million`, before relying on cached cost figures. Otherwise
-requests that report cache hits, or writes as `cache_write_tokens`, retain
-unknown cost; neither OpenRouter nor QwenCloud cache rates are substituted.
-Alibaba's `prompt_tokens_details.cache_creation_input_tokens` is not read:
-writes reported only there are priced as ordinary input.
+requests that report cache hits, or writes as `cache_write_tokens` or Alibaba's
+`prompt_tokens_details.cache_creation_input_tokens`, retain unknown cost;
+neither OpenRouter nor QwenCloud cache rates are substituted.
 
 ## Validate locally first
 

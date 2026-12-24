@@ -1047,7 +1047,7 @@ class OpenAICompatibleClient(ProviderClient):
         details = usage.get("prompt_tokens_details") or {}
         # Alibaba names the field differently; Qwen4 sends both, same value.
         for field in ("cache_write_tokens", "cache_creation_input_tokens"):
-            if field in details:
+            if details.get(field) is not None:
                 normalized["cache_write_input_tokens"] = details[field]
                 break
         choices = event.get("choices") or []

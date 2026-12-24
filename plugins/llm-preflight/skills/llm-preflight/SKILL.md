@@ -25,8 +25,8 @@ decision: those models got no verdict, so a `pass` says nothing about them.
 An unknown model has `model: null`: read its `path` at `line` to see it.
 `ok` does not reflect it. Then follow the
 [project integration guide](https://github.com/feronovak/llm-preflight/blob/main/docs/getting-started/project-integration.md)
-to create a benchmark; the other MCP tools read an existing config and do not
-create it.
+to create a benchmark. `draft_contract` needs no config and returns a draft of
+one (below); no other MCP tool creates it.
 
 Report `call_sites` with a result of `still_breaks` or `needs_review` too: an
 SDK call that needs more than the new model ID. The check is advisory and reads
@@ -40,6 +40,12 @@ from the list. Report every model whose `bundled_status` is `retired` or
 `retiring`, even when the decision is `pass`: the bundled snapshot says so and
 the file replaced that. Report also every model with `data_source: "overlay"`
 and no `bundled_status`: the bundle has no verdict to compare the file with.
+
+When a model in the config is retired or retiring, use `migrate_plan` for the
+provider-named replacement. It writes nothing and approves nothing; report its
+`call_sites` too. To start an output contract from the code's own types, use
+`draft_contract`; it writes no file, so save the config yourself and have a
+person review it.
 
 1. Use `validate_config` after the change.
 2. Use `dry_run_plan`; report the request bound, estimated cost, pricing
@@ -56,9 +62,12 @@ and no `bundled_status`: the bundle has no verdict to compare the file with.
    price the bundled snapshot replaced, so the cost figure is not the owner's.
 3. Stop before live provider traffic. You must not infer approval from a
    configuration, a dry-run, a tool call, or a previous result.
-4. Run a live preflight only after an explicit user instruction and only with
-   `confirm_paid_run: true`. Preserve the returned structured `decision` and
+4. Run a live preflight only after an explicit user instruction, with
+   `run_preflight` and `confirm_paid_run: true`. Preserve the returned structured `decision` and
    its blocking warnings.
+
+To compare two saved result files, use `diff_baseline` and report what it says
+regressed.
 
 To check proof of preflight, use `verify` on a record CI attested, or `gate`
 with the config, the downloaded records and the selection CI runs, `smoke`

@@ -179,12 +179,26 @@ runs:
           result_dir="$(mktemp -d)"
           trap 'rm -f "$result_file"; rm -rf "$result_dir"' EXIT
           result="$result_dir/llm-preflight-result.json"
-          cp "$result_file" "$result"
+          # attest reads the config the result records, not --config: the
+          # installed package made the result, and another version may
+          # fingerprint the same config differently. A result masks a path part
+          # that reads as a key, so restore the path then.
+          python -c '
+        import json, os, shutil, sys
+        source, config, target = sys.argv[1:]
+        with open(source) as handle:
+            result = json.load(handle)
+        if "[REDACTED]" in str(result.get("source_config_path")):
+            result["source_config_path"] = os.path.realpath(config)
+            with open(target, "w") as handle:
+                json.dump(result, handle)
+        else:
+            shutil.copy(source, target)' "$result_file" "$CONFIG" "$result"
           record_dir="$RUNNER_TEMP/llm-preflight-record"
           record="$record_dir/llm-preflight-result.preflight.json"
           mkdir -p "$record_dir"
           export PYTHONPATH="$GITHUB_ACTION_PATH"
-          python -m llm_preflight attest "$result" --config "$CONFIG" --output "$record"
+          python -m llm_preflight attest "$result" --output "$record"
           python -m llm_preflight report "$result" --format svg --record "$record" \
             --output "$record_dir/llm-preflight-card.svg"
           echo "record=$record" >> "$GITHUB_OUTPUT"

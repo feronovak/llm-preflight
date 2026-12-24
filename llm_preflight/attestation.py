@@ -25,6 +25,7 @@ import subprocess  # nosec B404
 from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from datetime import date, datetime, timedelta, timezone
+from itertools import product
 from pathlib import Path
 from typing import Any, TypeGuard
 
@@ -42,9 +43,11 @@ from .features import (
 from .git import run_git
 from .github_actions import ci_identity, valid_ci_field, valid_ci_identity
 from .pricing import resolve_pricing
-from .redaction import redact_secrets
+from .profiles import select_profiles
+from .redaction import REDACTED, redact_secrets
 from .retirements import retirement_verdict, snapshot_summary
 from .runner import (
+    canonical_test_selector,
     load_config,
     model_failed,
     run_repetitions,
@@ -204,12 +207,12 @@ def _require_config_that_ran(config_path: Path, record: Mapping[str, Any]) -> No
     descriptors = _descriptors(record["predicate"]["configuration"])
     evidence = descriptors["evidence"]["annotations"]
     ran = evidence["provenance"]
+    recorded = _routes_annotation(descriptors["routes"]) or []
     try:
-        current = current_fingerprints(
-            config_path,
-            evidence["selection"],
-            discovered=_routes_annotation(descriptors["routes"]),
+        selection = _selection_as_run(
+            config_path, evidence["selection"], evidence["selectionSha256"]
         )
+        current = current_fingerprints(config_path, selection, discovered=recorded)
     except (AttributeError, KeyError, TypeError) as exc:
         raise ValueError(
             f"{config_path} is not a benchmark configuration; cannot attest it"
@@ -222,10 +225,7 @@ def _require_config_that_ran(config_path: Path, record: Mapping[str, Any]) -> No
         for name, differs in (
             ("contract", current["contract_sha256"] != ran["contract_sha256"]),
             ("prompts", change is not None and not unrecorded),
-            (
-                "routes",
-                current["routes_sha256"] not in (None, ran["routes_sha256"]),
-            ),
+            ("routes", _routes_differ(current, ran["routes_sha256"], recorded)),
         )
         if differs
     ]
@@ -239,6 +239,73 @@ def _require_config_that_ran(config_path: Path, record: Mapping[str, Any]) -> No
             f"the result is too old to compare with {config_path}: it does not "
             "record the request options of its prompts; run the check again"
         )
+
+
+def _routes_differ(
+    current: Mapping[str, Any], ran: str, recorded: Sequence[Mapping[str, Any]]
+) -> bool:
+    """A config with discovery has no routes fingerprint offline; each model it
+    lists must still be among the recorded routes."""
+    if current["routes_sha256"] is not None:
+        return current["routes_sha256"] != ran
+
+    def names(routes: Sequence[Mapping[str, Any]]) -> set[tuple[str, str]]:
+        return {
+            (redact_secrets(route["provider"]), redact_secrets(route["model"]))
+            for route in routes
+        }
+
+    return not names(current["routes"]) <= names(recorded)
+
+
+def _selection_as_run(
+    config_path: Path, stored: Mapping[str, Any] | None, digest: str | None
+) -> Mapping[str, Any] | None:
+    """A result's selection with each redacted name read back from the config.
+
+    A result stores a name that reads as a key as [REDACTED], and hashes the
+    selection before that. The config's names with the same redacted form are
+    tried until one matches the hash.
+    """
+    keys = ("environment", "prompt", "tests")
+    if stored is None or not any(REDACTED in (stored[key] or "") for key in keys):
+        return stored
+    config = load_config(config_path)
+    builtins = [profile["name"] for profile in select_profiles("all")]
+    for environment in _names_stored_as(
+        stored["environment"], config.get("environments", {})
+    ):
+        overlaid = apply_environment(config, environment)
+        prompts = [prompt["name"] for prompt in overlaid.get("prompts", [])]
+        tests: list[str | None] = [None]
+        if stored["tests"] is not None:
+            choices = [
+                _names_stored_as(part, [*builtins, *prompts])
+                for part in stored["tests"].split(",")
+            ]
+            tests = [canonical_test_selector(",".join(c)) for c in product(*choices)]
+        for prompt, selector in product(
+            _names_stored_as(stored["prompt"], prompts), tests
+        ):
+            selection = {
+                **stored,
+                "environment": environment,
+                "prompt": prompt,
+                "tests": selector,
+            }
+            if selection_fingerprint(selection) == digest:
+                return selection
+    raise ValueError(
+        f"the result did not run {config_path}: no environment, prompt or test "
+        "in it matches the recorded selection"
+    )
+
+
+def _names_stored_as(stored: str | None, names: Iterable[str]) -> list[Any]:
+    """The `names` a result would store as `stored`; itself when not redacted."""
+    if stored is None or REDACTED not in stored:
+        return [stored]
+    return [name for name in names if redact_secrets(name) == stored]
 
 
 def _run_origin(
@@ -473,6 +540,10 @@ def integrity_problems(record: Any, today: date) -> list[str]:
         problems.append("the evidence carries no pass, inconclusive or fail decision")
     elif result in _RESULTS.values() and _RESULTS[state] != result:
         problems.append(f"{result} does not match the {state} decision")
+    warnings = decision.get("blocking_warnings") if isinstance(decision, dict) else None
+    # The gate counts them.
+    if warnings is not None and not isinstance(warnings, list):
+        problems.append("the decision's blocking_warnings is not a list")
     # Records attested before the verdict was sealed have no decision_state.
     # A checksum is not a signature: a writer who reseals the digest and the
     # descriptor can still substitute a verdict. This catches an edit that

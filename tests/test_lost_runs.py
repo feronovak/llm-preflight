@@ -201,9 +201,7 @@ def test_change_plan_handles_a_comma_in_a_prompt_name(
 # The `contract_sha256` that `main` at 31f3036 gave these configs, which ran
 # there. A changed value would invalidate records and baselines.
 ONE = {"name": "one", "prompt": "Reply ok."}
-CONTRACT_WITH_VALIDATION = (
-    "ec28a3034bb325884b5d3519a570dbb56159e40539d48ff9e6e85d30f6a3ac10"
-)
+CONTRACT_WITH_VALIDATION = "ec28a3034bb325884b5d3519a570dbb56159e40539d48ff9e6e85d30f6a3ac10"  # pragma: allowlist secret
 
 
 @pytest.mark.parametrize(
@@ -217,7 +215,7 @@ CONTRACT_WITH_VALIDATION = (
         (
             {"prompts": [{**ONE, "validation": None}]},
             [],
-            "c2ed6ac1ca81944ff7c7e7170b7f648258d05ee63ff06a6b008ecc3fd34a4f08",
+            "c2ed6ac1ca81944ff7c7e7170b7f648258d05ee63ff06a6b008ecc3fd34a4f08",  # pragma: allowlist secret
         ),
         (
             {
@@ -231,12 +229,12 @@ CONTRACT_WITH_VALIDATION = (
         (
             {"prompt": None, "prompts": [ONE]},
             ["--prompt", "one"],
-            "7c77c9f2312155404c8b217ffe37d8292a107e9bf0c97d6a330c455901fcd36e",
+            "7c77c9f2312155404c8b217ffe37d8292a107e9bf0c97d6a330c455901fcd36e",  # pragma: allowlist secret
         ),
         (
             {"models": [{**MOCK, "name": 5}]},
             [],
-            "42f0ab55e23d838d6f74e8991ebe353505d3a3efa32a821f0c34c48e62d36a61",
+            "42f0ab55e23d838d6f74e8991ebe353505d3a3efa32a821f0c34c48e62d36a61",  # pragma: allowlist secret
         ),
     ],
     ids=["validation", "prompt-validation", "environment", "prompt", "model-name"],

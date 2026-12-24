@@ -1105,3 +1105,70 @@ def test_a_flow_value_on_its_own_line_may_have_entries_behind_it(tmp_path, text)
 )
 def test_an_entry_on_the_line_after_a_key_is_not_its_value(tmp_path, text):
     assert "codestral-2501" not in _ids(tmp_path, "c.yaml", text)
+
+
+KEYS_IN_ONE_COMMENT = "model: /*\n" * 1_000
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        KEYS_IN_ONE_COMMENT + "*/ [" + '"a-1", ' * 1_000 + "]\n",
+        KEYS_IN_ONE_COMMENT + "*/ {" + 'a: "a-1", ' * 1_000 + "}\n",
+        'model: ["a-1", /*\n' * 1_000 + "*/ " + '"a-1", ' * 1_000 + "]\n",
+        "model = process.env.M /*\n" * 1_000 + '*/ || "a-' + "1" * 16_000 + '"\n',
+        KEYS_IN_ONE_COMMENT + "*/ " + "/* */ " * 4_000 + '"a-1"\n',
+        KEYS_IN_ONE_COMMENT + "*/\n" + "// c\n" * 4_000 + '"a-1"\n',
+    ],
+    ids=["list", "object", "open-lists", "env-default", "comments", "comment-lines"],
+)
+def test_keys_that_share_what_follows_a_comment_take_linear_time(tmp_path, text):
+    started = time.process_time()
+
+    _found(tmp_path, "c.ts", text)
+
+    assert time.process_time() - started < 3
+
+
+def test_a_value_shared_by_two_keys_takes_the_reading_key_verdict(tmp_path):
+    text = 'auth_model: /*\nmodel: /*\n*/ ["zeta-1"]\n'
+
+    assert _ids(tmp_path, "c.ts", text) == ["zeta-1"]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "--- {\n  model: codestral-2501,\n}\n",
+        "--- [\n  {model: codestral-2501}]\n",
+        "--- !t {\n  model: codestral-2501, x: 1}\n",
+        'r: {\n  note: "a\n  }",\n  model: codestral-2501, x: 1\n}\n',
+        "r: {note: 'it''s\n  ]} # not', model:\n  codestral-2501, x: 1}\n",
+        'r: {note: "a\n\n  b \\" }\n  c", model:\n  codestral-2501}\n',
+    ],
+)
+def test_a_flow_after_a_document_mark_or_a_long_string_is_read(tmp_path, text):
+    assert _ids(tmp_path, "c.yaml", text) == ["codestral-2501"]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        'r: {note: "a\n  model: codestral-2501\n  b"}\n',
+        "r: {note: 'a,\n  model: codestral-2501,\n  b'}\n",
+    ],
+)
+def test_text_inside_a_long_yaml_string_is_not_a_model_key(tmp_path, text):
+    assert "codestral-2501" not in _ids(tmp_path, "c.yaml", text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        'r: {note: "never closed,\n  model: codestral-2501}\n',
+        "note: it's\nmodel: codestral-2501\n",
+        "note: 'open in a block\nmodel: codestral-2501\n",
+    ],
+)
+def test_a_stray_quote_hides_no_later_model(tmp_path, text):
+    assert "codestral-2501" in _ids(tmp_path, "c.yaml", text)

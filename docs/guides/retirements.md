@@ -1,6 +1,6 @@
 # Model retirements: the bundled snapshot and its verdict
 
-**Last reviewed:** 2026-12-22 · **As of:** v2.34.1
+**Last reviewed:** 2026-12-22
 
 Providers retire models on published schedules. llm-preflight bundles a
 hand-reviewed snapshot of the official Anthropic, OpenAI, selected Gemini, Foundry
@@ -186,6 +186,10 @@ A model ID in one of the unseen forms gets no retirement verdict from the scan,
 and an exit 0 is not evidence that none is in use.
 
 ## Calls that still break after a swap
+
+The call check covers Anthropic Messages calls in Python, and no other provider
+or language. Code in another language, and calls to other providers, get the
+model ID audit only.
 
 Swapping the model ID is not always enough: the new model may refuse a setting
 the old one took. `--audit-source` reads the calls of your Python files and

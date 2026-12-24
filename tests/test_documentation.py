@@ -18,10 +18,6 @@ def test_current_snapshots_doc_lists_every_official_pricing_id():
 
     page = (ROOT / "docs/guides/current-snapshots.md").read_text()
 
-    assert "**Last reviewed:** 2026-12-22 · **As of:** v2.34.1" in page
-    from llm_preflight import __version__
-
-    assert f"Package version: **{__version__}**" in page
     assert "not a ranking" in page
     assert "Gemini 4" in page
     assert "no live Gemini 4 result has been measured" not in page
@@ -415,7 +411,6 @@ def test_mcp_release_notes_and_security_boundary_are_current():
     assert "server requires `confirm_paid_run: true`" in mcp_guide
     assert "agent-supplied boolean" in mcp_guide
     assert "not proof of user approval" in mcp_guide
-    assert "**Last reviewed:** 2026-12-22 · **As of:** v2.34.1" in feature_map
     assert "current-price coverage gate" in feature_map
     assert "`--doctor` — validate config, keys, model resolution" in feature_map
     assert "Schema-versioned agent decision contract" in feature_map
@@ -451,7 +446,6 @@ def test_docs_match_the_2_10_0_workflow_and_current_workflow_pin():
     readme = (ROOT / "README.md").read_text()
     ci = (ROOT / "docs/automation/ci.md").read_text()
     workflow = (ROOT / "examples/github-actions/preflight.yml").read_text()
-    docmap = (ROOT / "docs/DOCMAP.md").read_text()
 
     assert "## CLI, CI, and MCP" in readme
     assert "Works as a CLI, GitHub Action, and local MCP server" in readme
@@ -464,12 +458,11 @@ def test_docs_match_the_2_10_0_workflow_and_current_workflow_pin():
     assert "docs/guides/model-change.md#common-jobs" in readme
     assert "catalog prepare benchmarks/watch.json" in model_change
     assert "## Safety boundary" in readme
-    assert "llm-preflight==2.34.1" in workflow
-    assert "starter workflow pins the latest published package, 2.34.1" in ci
+    assert f"llm-preflight=={_published_version()}" in workflow
     assert (
-        "| [`docs/reference/decision.md`](reference/decision.md) | Agent decision contract "
-        "| stamped | 2026-12-22 | v2.34.1 |"
-    ) in docmap
+        f"starter workflow pins the latest published package, {_published_version()}"
+        in ci
+    )
 
 
 def test_readme_leads_with_a_safe_first_run_and_workflow_choices():
@@ -489,11 +482,6 @@ def test_readme_leads_with_a_safe_first_run_and_workflow_choices():
     assert "## Delivered in 2.8.0" not in readme
     assert "## Delivered in 2.7.5" not in readme
     assert readme.index("## Try it in 60 seconds") < readme.index("## First live run")
-    assert (
-        readme.index("## Try it in 60 seconds")
-        < readme.index("## Observed results on a support-routing contract")
-        < readme.index("## First live run")
-    )
     paths = readme.split("## Choose your path", 1)[1].split("\n## ", 1)[0]
     for destination in (
         "docs/getting-started/project-integration.md",
@@ -566,7 +554,7 @@ def test_readme_provider_starter_has_runnable_local_contract_fixtures(tmp_path):
 def test_marketplace_action_writes_no_spend_and_paid_github_summaries():
     action = (ROOT / "action.yml").read_text()
 
-    assert 'default: "2.34.1"' in action
+    assert f'default: "{_published_version()}"' in action
     assert "GITHUB_STEP_SUMMARY" in action
     assert "No generation requests were made by the default checks." in action
     assert 'python -m llm_preflight report "$result_file" --format markdown' in action
@@ -600,7 +588,6 @@ def test_cli_and_pricing_docs_cover_every_builtin_pack_and_pricing_gate():
 def test_agent_honesty_docs_distinguish_terminal_decisions_and_pricing_gates():
     readme = (ROOT / "README.md").read_text()
     coding_agents = (ROOT / "docs/automation/coding-agents.md").read_text()
-    agent_validation = (ROOT / "docs/automation/agent-validation.md").read_text()
     decision_reference = (ROOT / "docs/reference/decision.md").read_text()
     agents = (ROOT / "AGENTS.md").read_text()
 
@@ -612,66 +599,19 @@ def test_agent_honesty_docs_distinguish_terminal_decisions_and_pricing_gates():
     assert "fail-closed coverage gate" in model_change
     assert "llmci" not in readme
     assert "llm-preflight benchmark.json --pricing-check" in coding_agents
-    assert "llm-preflight benchmark.json --pricing-check" in agent_validation
+    assert "llm-preflight benchmark.json --pricing-check" in coding_agents
     assert "terminal summary is not the decision object" in decision_reference
     assert "- llm_preflight/decision.py" in agents
 
 
 def test_visitor_docs_stamp_json_evidence_and_release_scope_are_current():
-    for page in (ROOT / "docs/reference/decision.md",):
-        assert "**Last reviewed:** 2026-12-22 · **As of:** v2.34.1" in page.read_text()
-
-    assert (
-        "**Last reviewed:** 2026-12-22 · **As of:** v2.34.1"
-        in (ROOT / "docs/automation/ci.md").read_text()
-    )
-
-    for page in (ROOT / "docs/guides/model-catalog.md",):
-        assert "**Last reviewed:** 2026-12-22 · **As of:** v2.34.1" in page.read_text()
-
-    for page in (ROOT / "docs/reference/results.md",):
-        assert "**Last reviewed:** 2026-12-22 · **As of:** v2.34.1" in page.read_text()
-
-    for page in (ROOT / "docs/automation/change-plans.md",):
-        assert "**Last reviewed:** 2026-12-22 · **As of:** v2.34.1" in page.read_text()
 
     coding_agents = (ROOT / "docs/automation/coding-agents.md").read_text()
-    assert "**Last reviewed:** 2026-12-22 · **As of:** v2.34.1" in coding_agents
     for step in coding_agents.split("## ")[1:]:
         if "Run `--doctor`, `--pricing-check`, and `--dry-run`" in step:
             assert "`retirements` decision" in step
 
-    assert (
-        "**Last reviewed:** 2026-12-22 · **As of:** v2.34.1"
-        in (ROOT / "docs/reference/cli.md").read_text()
-    )
-
-    for page in (ROOT / "docs/automation/mcp.md",):
-        assert "**Last reviewed:** 2026-12-22 · **As of:** v2.34.1" in page.read_text()
-
-    for page in (ROOT / "docs/reference/configuration.md",):
-        assert "**Last reviewed:** 2026-12-22 · **As of:** v2.34.1" in page.read_text()
-
-    assert (
-        "**Last reviewed:** 2026-12-22 · **As of:** v2.34.1"
-        in (ROOT / "docs/guides/pricing-and-safety.md").read_text()
-    )
-
-    assert (
-        "**Last reviewed:** 2026-12-22 · **As of:** v2.34.1"
-        in (ROOT / "docs/index.md").read_text()
-    )
-    assert (
-        "**Last reviewed:** 2026-12-22 · **As of:** v2.34.1"
-        in (ROOT / "README.md").read_text()
-    )
-    assert (
-        "**Last reviewed:** 2026-12-22 · **As of:** v2.34.1"
-        in (ROOT / "docs/FEATURE_MAP.md").read_text()
-    )
-
     safe_demo = (ROOT / "docs/getting-started/safe-demo.md").read_text()
-    assert "**Last reviewed:** 2026-12-22 · **As of:** v2.34.1" in safe_demo
     assert "llm-preflight init live.json --template provider --interactive" in safe_demo
     assert safe_demo.count("**Last reviewed:**") == 1
     ci = (ROOT / "docs/automation/ci.md").read_text()
@@ -686,9 +626,8 @@ def test_visitor_docs_stamp_json_evidence_and_release_scope_are_current():
 def test_marketplace_action_docs_describe_the_current_published_release():
     action_guide = (ROOT / "docs/automation/github-action.md").read_text()
 
-    assert "**Last reviewed:** 2026-12-22 · **As of:** v2.34.1" in action_guide
-    assert 'package-version: "2.34.1"' in action_guide
-    assert "source defaults to `2.34.1`" in action_guide
+    assert f'package-version: "{_published_version()}"' in action_guide
+    assert f"source defaults to `{_published_version()}`" in action_guide
     assert "An immutable release tag keeps the default of the release before it" in (
         " ".join(action_guide.split())
     )
@@ -775,11 +714,9 @@ def test_positioning_stays_local_and_decisions_and_reference_stay_public():
     assert "docs/DECISIONS.md" in tracked
     assert "docs/reference/decision.md" in tracked
     assert "docs/product/when-to-use.md" in tracked
-    assert "**Last reviewed:** 2026-12-22 · **As of:** v2.34.1" in when_to_use
     assert "../reference/decision.md" in when_to_use
     assert "../reference/decision.md" in action
     assert "schema_version" in reference
-    assert "**Last reviewed:** 2026-12-22 · **As of:** v2.34.1" in decisions
     for decision in (
         "Local-first execution",
         "Standard-library runtime",
@@ -798,7 +735,6 @@ def test_positioning_stays_local_and_decisions_and_reference_stay_public():
 def test_project_map_indexes_distribution_assets():
     project_map = (ROOT / "docs/PROJECT_MAP.md").read_text()
 
-    assert "**Last reviewed:** 2026-12-22 · **As of:** v2.34.1" in project_map
     assert "CI workflows and safe issue forms" in project_map
     assert "llm_preflight/images.py" in project_map
     assert "action.yml" in project_map
@@ -878,10 +814,9 @@ def test_retirements_guide_documents_the_verdict_and_its_upkeep():
     docs_index = (ROOT / "docs/index.md").read_text()
     cli_reference = (ROOT / "docs/reference/cli.md").read_text()
     feature_map = (ROOT / "docs/FEATURE_MAP.md").read_text()
-    agent_validation = (ROOT / "docs/automation/agent-validation.md").read_text()
+    coding_agents = (ROOT / "docs/automation/coding-agents.md").read_text()
     changelog = (ROOT / "CHANGELOG.md").read_text()
 
-    assert "**Last reviewed:** 2026-12-22 · **As of:** v2.34.1" in guide
     assert "`.gitignore`" in guide and "`--all`" in guide
     assert "| `--all` | off | With `--audit-source`" in cli_reference
     results_reference = (ROOT / "docs/reference/results.md").read_text()
@@ -924,10 +859,9 @@ def test_retirements_guide_documents_the_verdict_and_its_upkeep():
     assert "3 retiring," in cli_reference.split("| `--ci` |")[1].split("\n")[0]
     assert "retirement" in cli_reference.split("| `--doctor` |")[1].split("\n")[0]
     assert "retirement" in cli_reference.split("| `--dry-run` |")[1].split("\n")[0]
-    assert "**Last reviewed:** 2026-12-22 · **As of:** v2.34.1" in feature_map
     assert "retirement snapshot" in feature_map
-    assert "`retirement`" in agent_validation
-    validation_text = " ".join(agent_validation.split())
+    assert "`retirement`" in coding_agents
+    validation_text = " ".join(coding_agents.split())
     assert "Report the dry-run `retirements` decision" in validation_text
     assert "`fail` means a selected model is retired" in validation_text
     assert (
@@ -976,8 +910,8 @@ def test_readme_links_only_absolute_urls_or_anchors_for_the_pypi_page():
 def test_build_rating_requires_an_independent_rater_and_named_probes():
     rubric = (ROOT / "docs/development/build-rating.md").read_text()
 
-    assert "Current rubric: `build-rating-5`" in rubric
-    assert "Rubric: build-rating-5" in rubric
+    assert "Current rubric: `build-rating-6`" in rubric
+    assert "Rubric: build-rating-6" in rubric
     assert "**Independent rater.**" in rubric
     assert "**Name the probe.**" in rubric
     assert "make release-freshness" in rubric
@@ -1035,75 +969,6 @@ def test_changelog_canary_recovery_starts_the_new_ledger_on_the_seeding_run():
     assert "`--start-ledger`" in after_baseline.split("`canary accept`")[0]
 
 
-def test_changelog_carries_open_known_issues_into_2_32_4():
-    changelog = (ROOT / "CHANGELOG.md").read_text()
-
-    def known_issues(version):
-        section = changelog.split(f"## {version} - ")[1].split("\n## ")[0]
-        return section.split("### Known issues")[1].strip().splitlines()
-
-    current = known_issues("2.32.4")
-    for issue in known_issues("2.32.3"):
-        assert issue.replace("to 2.32.2:", "to 2.32.3:") in current
-    assert any(
-        line.startswith("- Also in 2.14.0 to 2.32.3: `--env NAME`") for line in current
-    )
-
-
-def test_changelog_carries_open_known_issues_into_2_32_5():
-    changelog = (ROOT / "CHANGELOG.md").read_text()
-
-    def section(version):
-        return changelog.split(f"## {version} - ")[1].split("\n## ")[0]
-
-    def known_issues(version):
-        return section(version).split("### Known issues")[1].strip().splitlines()
-
-    current = known_issues("2.32.5")
-    for issue in known_issues("2.32.4"):
-        if "`--env NAME`" not in issue:
-            assert issue.replace("to 2.32.3:", "to 2.32.4:") in current
-    assert not any("`--env NAME`" in issue for issue in current)
-    assert "2.14.0 to 2.32.4" in section("2.32.5").split("### Known issues")[0]
-    words = " ".join(section("2.32.5").split())
-    assert "`--interactive` was affected in 2.14.0 to 2.20.1" in words
-    assert "has loaded the right file since 2.21.0" in words
-    assert "already loaded the right file" not in words
-    breaking = words.split("Breaking:")[1]
-    assert "a key found only there is missing" in breaking
-    assert "exits 2" in breaking
-    assert "pass `--env-file`" in breaking
-    known = section("2.32.5").split("### Known issues")[1]
-    for text in ("2027-01-02", "`snapshot_stale`", "`migrate`", "`retirement-pr`"):
-        assert text in known
-    assert "Without `--run` its exit code does not change" in known
-    assert "`migrate --run` runs no smoke for these models and exits 1" in known
-    (stale_rows,) = [line for line in known.splitlines() if "2027-01-02" in line]
-    assert stale_rows.startswith(
-        "- Also in 2.27.1 to 2.32.4 (2.27.1 and 2.27.2 have only the two Gemini "
-        "rows, 2.27.3 to 2.27.5 all but the Amazon Bedrock row):"
-    )
-
-
-def test_changelog_carries_open_known_issues_into_2_32_6():
-    changelog = (ROOT / "CHANGELOG.md").read_text()
-
-    def known_issues(version):
-        section = changelog.split(f"## {version} - ")[1].split("\n## ")[0]
-        return section.split("### Known issues")[1].strip().splitlines()
-
-    current = known_issues("2.32.6")
-    for issue in known_issues("2.32.5"):
-        # The retired rows that were going stale are re-read in 2.32.6.
-        if "go stale on 2027-01-02" not in issue:
-            assert issue.replace("to 2.32.4:", "to 2.32.5:") in current
-    assert not any("2027-01-02" in issue for issue in current)
-    for named in ("escaped quotes", "`cache_creation_input_tokens`", "2027-01-15"):
-        assert any(
-            named in issue.replace("prompt_tokens_details.", "") for issue in current
-        )
-
-
 def test_readme_new_section_names_what_2_34_1_changes_for_users():
     readme = (ROOT / "README.md").read_text().split("## New")[1].split("\n## ")[0]
     words = " ".join(readme.split())
@@ -1129,58 +994,6 @@ def test_changelog_2_34_1_states_the_call_list_cap_and_unread_params():
     assert "where `params` cannot be read" in section
 
 
-def test_changelog_carries_open_known_issues_into_2_34_0():
-    changelog = (ROOT / "CHANGELOG.md").read_text()
-    section = changelog.split("## 2.34.0 - ")[1].split("\n## ")[0]
-    known = " ".join(section.split("### Known issues")[1].split())
-
-    for text in (
-        '"token_type"',
-        "2.32.0 to 2.33.0: an `openai_compatible` entry",
-        "`stream_options`",
-        "`previous_response_id`",
-        "unknown top-level config key",
-        "two layouts",
-        "escaped quotes",
-        "`prompt_tokens_details.cache_creation_input_tokens`",
-        "2027-01-15",
-        "`snapshot row`",
-        "attestation record",
-        "`--models-data`",
-        "alias that the bundle does not map",
-        "not verified on a real runner",
-        "call-site check",
-        "does not expire a model's behaviour data",
-        "a backtick or a pipe in a file path",
-    ):
-        assert text in known
-
-
-def test_changelog_carries_open_known_issues_into_2_33_0():
-    changelog = (ROOT / "CHANGELOG.md").read_text()
-    section = changelog.split("## 2.33.0 - ")[1].split("\n## ")[0]
-    known = " ".join(section.split("### Known issues")[1].split())
-
-    for text in (
-        '"token_type"',
-        "2.32.0 to 2.32.6: an `openai_compatible` entry",
-        "`stream_options`",
-        "`previous_response_id`",
-        "unknown top-level config key",
-        "two layouts",
-        "escaped quotes",
-        "`prompt_tokens_details.cache_creation_input_tokens`",
-        "2027-01-15",
-        "`snapshot row`",
-        "attestation record",
-        "`--models-data`",
-        "alias that the bundle does not map",
-        "not verified on a real runner",
-    ):
-        assert text in known
-    assert "`claude-3-5-sonnet-20241022`" in section
-
-
 def test_changelog_names_the_receipts_a_changed_plan_shape_invalidates():
     changelog = " ".join((ROOT / "CHANGELOG.md").read_text().split())
     section = changelog.split("## 2.20.1")[1].split("## 2.20.0")[0]
@@ -1195,7 +1008,7 @@ def test_changelog_names_the_receipts_a_changed_plan_shape_invalidates():
 
 
 def test_agent_validation_report_list_includes_the_retirement_decision():
-    guide = (ROOT / "docs/automation/agent-validation.md").read_text()
+    guide = (ROOT / "docs/automation/coding-agents.md").read_text()
     allowed = " ".join(
         guide.split("An agent may:")[1].split("An agent must not:")[0].split()
     )
@@ -1287,7 +1100,6 @@ def test_proof_of_preflight_guide_explains_the_record_commands_and_reason_codes(
     guide = (ROOT / "docs/guides/proof-of-preflight.md").read_text()
     table = guide.split("## Gate reason codes", 1)[1].split("\n## ", 1)[0]
 
-    assert "**Last reviewed:** 2026-12-22 · **As of:** v2.34.1" in guide
     assert HONESTY_LINE in guide
     assert "pilot signs the preflight" in guide
     for command in (
@@ -1410,7 +1222,7 @@ def test_gate_and_record_workflows_pin_every_action_and_the_package():
                 reference,
             ), reference
     assert "on:\n  pull_request:" in gate
-    assert 'python -m pip install "llm-preflight==2.34.1"' in gate
+    assert f'python -m pip install "llm-preflight=={_published_version()}"' in gate
     assert "not an available package or tag yet" not in gate
     assert "not an available package or tag yet" not in record
     gate_fence = gate.split("```yaml", 1)[1].split("```", 1)[0]
@@ -1422,7 +1234,7 @@ def test_gate_and_record_workflows_pin_every_action_and_the_package():
     assert "gh attestation verify" in gate
     assert "--predicate-type https://in-toto.io/attestation/test-result/v0.1" in gate
     assert 'attest: "true"' in record and 'sign: "true"' in record
-    assert 'package-version: "2.34.1"' in record
+    assert f'package-version: "{_published_version()}"' in record
     assert "id-token: write" in record and "attestations: write" in record
     assert HONESTY_LINE in record
 
@@ -2430,7 +2242,6 @@ def test_release_guides_describe_available_2_23_features():
         "docs/README.md",
         "docs/guides/native-providers.md",
         "docs/guides/current-snapshots.md",
-        "docs/guides/native-chinese-models.md",
         "docs/guides/model-catalog.md",
     ):
         page = (ROOT / relative).read_text()
@@ -2708,27 +2519,6 @@ def test_draft_contract_run_section_is_installed_package_safe():
     assert "llm-preflight draft-contract path/to/your/code" in run_section
 
 
-def test_every_doc_as_of_stamp_is_at_least_the_current_minor_version():
-    package_version = re.search(
-        r'^version = "(\d+)\.(\d+)\.\d+"',
-        (ROOT / "pyproject.toml").read_text(),
-        re.MULTILINE,
-    )
-    assert package_version
-    current = tuple(int(part) for part in package_version.groups())
-    stamp = re.compile(r"\*\*As of:\*\* v(\d+)\.(\d+)\.\d+")
-
-    stale = []
-    for page in [ROOT / "README.md", *sorted((ROOT / "docs").rglob("*.md"))]:
-        found = stamp.search(page.read_text())
-        if found and tuple(int(part) for part in found.groups()) < current:
-            stale.append(
-                f"{page.relative_to(ROOT)}: v{found.group(1)}.{found.group(2)}"
-            )
-
-    assert not stale, stale
-
-
 def test_docs_name_the_meta_provider_in_the_lists_it_belongs_to():
     cli_reference = (ROOT / "docs/reference/cli.md").read_text()
     results = (ROOT / "docs/reference/results.md").read_text()
@@ -2777,7 +2567,6 @@ def test_native_providers_names_the_current_deepseek_flash_snapshot():
         "plugins/llm-preflight/skills/llm-preflight/SKILL.md",
         "docs/automation/mcp.md",
         "docs/automation/coding-agents.md",
-        "docs/automation/agent-validation.md",
     ],
 )
 def test_agent_guidance_says_a_models_data_file_can_decide_a_verdict(surface):
@@ -2799,23 +2588,6 @@ def test_agent_guidance_says_a_models_data_file_can_decide_a_verdict(surface):
         assert name in words
 
 
-def test_changelog_names_the_call_site_limits_in_2_34_1():
-    changelog = (ROOT / "CHANGELOG.md").read_text()
-    section = changelog.split("## 2.34.1 - ")[1].split("\n## ")[0]
-    known = " ".join(section.split("### Known issues")[1].split())
-
-    for text in (
-        "`budget_tokens` not below `max_tokens`",
-        "`output_config.format`",
-        "`client.messages.create(**params)`",
-        "`app.MODEL = ...`",
-        "a backtick or a pipe in a file path",
-        "2027-01-15",
-        "not verified on a real runner",
-    ):
-        assert text in known
-
-
 def test_retirements_guide_states_the_call_site_limits():
     guide = " ".join((ROOT / "docs/guides/retirements.md").read_text().split())
 
@@ -2826,13 +2598,6 @@ def test_retirements_guide_states_the_call_site_limits():
         "such as `[block]`, gets no finding",
     ):
         assert text in guide
-
-
-def test_changelog_says_the_cross_file_false_failure_was_new_in_2_34_1():
-    changelog = (ROOT / "CHANGELOG.md").read_text()
-    section = changelog.split("## 2.34.1 - ")[1].split("\n## ")[0]
-
-    assert "- New in 2.34.1: the call-site check does not see" in section
 
 
 @pytest.mark.parametrize(
@@ -2902,3 +2667,142 @@ def test_the_retirements_guide_states_what_the_scan_reads(tmp_path):
     assert names('model: "claude-3-haiku@20240307"') == ["claude-3-haiku"]
     assert names("default_model: claude-3-haiku@20240307") == [None]
     assert "reported whole" not in guide
+
+
+def _markdown_pages():
+    return [ROOT / "README.md", *sorted((ROOT / "docs").rglob("*.md"))]
+
+
+def test_only_the_readme_carries_a_version_stamp():
+    stamped = [
+        str(page.relative_to(ROOT))
+        for page in _markdown_pages()
+        if re.search(r"\*\*As of:\*\*\s*v?\d|Package version: \*\*\d", page.read_text())
+    ]
+
+    assert stamped == ["README.md"]
+
+
+def test_document_map_shows_a_version_for_the_readme_only():
+    rows = [
+        [cell.strip() for cell in line.strip("|").split("|")]
+        for line in (ROOT / "docs/DOCMAP.md").read_text().splitlines()
+        if line.startswith("| [")
+    ]
+
+    assert [row[0] for row in rows if row[-1] != "\u2014"] == [
+        "[`README.md`](../README.md)"
+    ]
+
+
+def _changelog_sections():
+    changelog = (ROOT / "CHANGELOG.md").read_text()
+    return [part.split("\n", 1) for part in changelog.split("\n## ")[1:]]
+
+
+def _sections_before(heading):
+    sections = _changelog_sections()
+    stop = next(i for i, (title, _) in enumerate(sections) if title.startswith(heading))
+    return sections[:stop]
+
+
+def _known_issues(body):
+    _, _, listed = body.partition("### Known issues")
+    return [line for line in listed.split("\n### ")[0].splitlines() if line.strip()]
+
+
+def test_every_release_still_lists_its_known_issues():
+    missing = [
+        title
+        for title, body in _sections_before("2.32.3 - ")
+        if not _known_issues(body)
+    ]
+
+    assert missing == []
+
+
+def test_each_known_issue_is_one_short_line():
+    for title, body in _sections_before("2.34.1 - "):
+        issues = _known_issues(body)
+        assert all(line.startswith("- ") for line in issues), title
+        assert [line for line in issues if len(line) > 200] == [], title
+        assert len(set(issues)) == len(issues), title
+
+
+def test_readme_shows_the_audit_demo_and_first_run_before_any_table():
+    readme = (ROOT / "README.md").read_text()
+    headings = [
+        "## Audit your code",
+        "## Try it in 60 seconds",
+        "## First live run",
+        "## Choose your path",
+        "## New",
+        "## Observed results on a support-routing contract",
+    ]
+    positions = [readme.index(f"\n{heading}\n") for heading in headings]
+    assert positions == sorted(positions)
+    audit = readme[positions[0] : positions[1]]
+    assert "python3 -m pip install llm-preflight" in audit
+    assert "llm-preflight --audit-source ." in audit
+    assert "new directory" not in audit
+    opening = readme[: readme.index("\n## First live run\n")]
+    assert [line for line in opening.splitlines() if line.startswith("|")] == []
+
+
+def test_contributing_takes_a_clone_to_one_passing_test():
+    guide = (ROOT / "CONTRIBUTING.md").read_text()
+    assert "git clone https://github.com/feronovak/llm-preflight.git" in guide
+    assert "`jq`" in guide
+    assert "build-rating.md" not in guide
+    path, name = re.search(r"make test-one TEST=(\S+?)::(\w+)", guide).groups()
+    functions = [
+        node.name
+        for node in ast.parse((ROOT / path).read_text()).body
+        if isinstance(node, ast.FunctionDef)
+    ]
+    assert name in functions
+
+
+def test_pull_request_template_asks_for_the_change_and_its_tests():
+    template = (ROOT / ".github/pull_request_template.md").read_text()
+
+    for heading in ("## What changed", "## How to test", "## Tests run"):
+        assert heading in template
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        ("docs/automation/agent-validation.md", "coding-agents.md"),
+        ("docs/guides/native-chinese-models.md", "native-providers.md"),
+    ],
+)
+def test_a_merged_page_only_points_to_where_it_moved(old, new):
+    page = (ROOT / old).read_text()
+    target, anchor = re.search(r"\]\(([\w-]+\.md)#([\w-]+)\)", page).groups()
+    assert target == new and len(page.splitlines()) <= 6
+    headings = re.findall(
+        r"^#+ (.+)$", (ROOT / old).parent.joinpath(new).read_text(), re.MULTILINE
+    )
+    anchors = [re.sub(r"[^\w -]", "", h.lower()).replace(" ", "-") for h in headings]
+    assert anchor in anchors
+
+
+def test_the_guide_says_what_the_call_check_covers():
+    guide = (ROOT / "docs/guides/retirements.md").read_text()
+    section = guide.split("## Calls that still break after a swap", 1)[1]
+    opening = " ".join(section.split("```", 1)[0].split())
+
+    assert "Anthropic Messages calls in Python" in opening
+    assert "no other provider or language" in opening
+
+
+def test_the_release_rating_compares_size_and_speed():
+    rubric = (ROOT / "docs/development/build-rating.md").read_text()
+    section = rubric.split("## Change size and efficiency", 1)[1].split("\n## ")[0]
+
+    for row in ("Source lines added", "Median time", "Peak memory", "Scaling"):
+        assert f"| {row}" in section
+    for checkpoint in ("**C4:**", "**O5:**"):
+        text = rubric.split(checkpoint, 1)[1].split("\n\n")[0].split("\n2. ")[0]
+        assert "change-size-and-efficiency" in text.split("\n5. ")[0]

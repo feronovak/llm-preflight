@@ -36,6 +36,16 @@ successful publish fails; the job does not retry on its own. If the rerun
 cannot succeed, run `mcp-publisher login github` and
 `mcp-publisher publish server.json` by hand from a checkout of the tag.
 
+## Version stamp
+
+Only the README names the version it describes, in its `As of` line. The release
+prep updates that line. Other pages carry `Last reviewed` alone, and its date
+moves when someone reads the page against the source.
+
+Every release candidate is rated with the
+[build quality rating](build-rating.md). Keep the report and its evidence
+locally; contributors are not asked to rate their pull requests.
+
 ## Where the pins live
 
 - `MCP_PUBLISHER_VERSION` and `MCP_PUBLISHER_SHA256` in the
@@ -63,10 +73,10 @@ cannot succeed, run `mcp-publisher login github` and
     the `# vX.Y.Z` comment, taking it from `git rev-parse vX.Y.Z^{commit}`
     after `published`;
   - `docs/getting-started/project-integration.md`;
-  - `docs/guides/canary.md`, `docs/guides/native-providers.md` and
-    `docs/guides/current-snapshots.md`;
-  - the pinned-version assertions in `tests/test_distribution.py`,
-    `tests/test_package.py` and `tests/test_documentation.py`.
+  - `docs/guides/canary.md` and `docs/guides/native-providers.md`;
+  - the pinned-version assertions in `tests/test_distribution.py` and
+    `tests/test_package.py`; `tests/test_documentation.py` reads the pin from
+    `action.yml`.
 
   `docs/guides/observed-model-comparison.md` names an older version on purpose
   (a past measured run); leave it. The release-tag history in

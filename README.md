@@ -25,26 +25,27 @@ Built for engineers maintaining an LLM feature. Runs locally as a CLI, GitHub
 Action, or MCP server. Python 3.10+ on Linux and macOS (on Windows, use WSL); no third-party
 runtime dependencies.
 
-[Try it](#try-it-in-60-seconds) · [Observed models](#observed-results-on-a-support-routing-contract) · [Use your own contract](#first-live-run) · [CI and agents](#cli-ci-and-mcp)
+[Audit your code](#audit-your-code) · [Try it](#try-it-in-60-seconds) · [Use your own contract](#first-live-run) · [Observed models](#observed-results-on-a-support-routing-contract) · [CI and agents](#cli-ci-and-mcp)
 
-## Try it in 60 seconds
+## Audit your code
 
-In a new directory, install the tool. No API key or provider request is needed:
+In the root of your project, install the tool and scan it. No config, API key
+or provider request is needed:
 
 ```bash
 python3 -m venv .venv
 . .venv/bin/activate
 python3 -m pip install llm-preflight
+llm-preflight --audit-source .
 ```
 
 The activation command is for POSIX shells; PowerShell uses
 `.\.venv\Scripts\Activate.ps1`.
 
-Already have LLM code? `llm-preflight --audit-source .` reports literal model
-IDs marked retired or retiring in the bundled snapshot. It also names the
-Python Claude calls that [still break after a model swap](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/retirements.md#calls-that-still-break-after-a-swap)
-(2.34.0 or later). No config or key is
-needed. Real output from a one-file fixture repo whose `app.py` names
+The scan reports literal model IDs marked retired or retiring in the bundled
+snapshot. It also names the Python Claude calls that
+[still break after a model swap](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/retirements.md#calls-that-still-break-after-a-swap)
+(2.34.0 or later). Real output from a one-file fixture repo whose `app.py` names
 `claude-3-opus-20240229` (complete output):
 
 ```text
@@ -65,9 +66,19 @@ end of the selected models' window as `snapshot.valid_until` (scan JSON:
 write a [models data file](https://github.com/feronovak/llm-preflight/blob/main/docs/reference/configuration.md#your-own-model-rows)
 (2.33.0 or later).
 
+## Try it in 60 seconds
+
 Why not just a pytest assert? A pytest assert checks one reply inside your test
 suite. This adds a merge gate tied to a fresh CI record of the contract check;
 see [How it compares](#how-it-compares).
+
+Check an output rule with the tool you just installed. Work in a new directory,
+so the demo files stay out of your project:
+
+```bash
+mkdir ../preflight-demo
+cd ../preflight-demo
+```
 
 ### 1. Catch an invalid response
 
@@ -144,6 +155,113 @@ For benchmark runs, read the decision before acting:
 - **`pass`, exit `0`:** the configured checks passed with the required evidence.
 - **`fail`, exit `1`:** a configured check failed; inspect the cause.
 - **`inconclusive`, exit `3`:** evidence is insufficient; read the blocking warnings.
+
+## First live run
+
+Start with one rule your application already enforces. The
+[project integration guide](https://github.com/feronovak/llm-preflight/blob/main/docs/getting-started/project-integration.md)
+provides a complete routing contract with accepted/rejected fixtures and a
+no-spend pull-request check. Match your deployed prompt and response parser;
+local fixture checks do not execute application code automatically.
+
+To try a minimal provider starter instead:
+
+```bash
+llm-preflight init live.json --template provider \
+  --provider openai --model gpt-6.1-sol --api-key-env OPENAI_API_KEY
+```
+
+The starter asks for exactly `ok` and has two response fixtures, `ok` (must
+pass) and `not ok` (must fail), so `--contract-check` checks the validator
+locally. Change both when you change the rule.
+
+Microsoft Foundry has no starter, because every resource has its own URL: copy
+[`foundry-mai-thinking-1.json`](https://github.com/feronovak/llm-preflight/blob/main/examples/foundry-mai-thinking-1.json)
+and set `base_url` to your resource's
+`/openai/v1` route (key in `FOUNDRY_API_KEY`). The `foundry` provider is not yet
+live-smoked: it is tested with mocked fixtures only.
+
+Amazon Bedrock has no starter either, because every Region has its own URL: copy
+[`bedrock-amazon-ergo-1.0.json`](https://github.com/feronovak/llm-preflight/blob/main/examples/bedrock-amazon-ergo-1.0.json)
+and set `base_url` to your Region's
+`bedrock-runtime` `/openai/v1` route (key in `AWS_BEARER_TOKEN_BEDROCK`). The
+`bedrock` provider is not yet live-smoked: it is tested with mocked fixtures only.
+
+Set `OPENAI_API_KEY` in your shell or in an uncommitted `.env.production`
+beside `live.json`. The config stores the variable name, never the key.
+Preview the check without making a generation request:
+
+```bash
+llm-preflight live.json --contract-check
+llm-preflight live.json --doctor
+llm-preflight live.json --pricing-check
+llm-preflight live.json --dry-run
+```
+
+The starter has a three-request limit and a $0.05 estimated-cost cap. Resolve
+warnings and review the route, retry-expanded request bound, pricing and
+retention settings. The starter saves failed responses by default; review
+artifacts before sharing them.
+
+**Paid request:** only after reviewing and authorizing that plan, run:
+
+```bash
+llm-preflight live.json
+```
+
+A direct CLI run has no separate approval prompt. Results are saved as JSON
+and Markdown under `results/` unless you use `--no-save`. The CLI reads the
+config-adjacent `.env.production` without replacing existing shell values;
+choose another file with `--env-file PATH` or skip it with `--no-env-file`.
+
+### Render a review report
+
+A review artifact retains the decision, contract validity, latency, usage,
+estimated cost and blocking warnings. Render saved schema-version-1 JSON as
+a standalone report without another provider request. Substitute the saved
+JSON path printed by your run for `results/run.json`:
+
+```bash
+llm-preflight report results/run.json --output report.html
+```
+
+The renderer omits prompts, responses, local paths and identifying run metadata.
+To try it without a key, save a run of the mock `benchmark.json` from
+[step 2](#2-now-a-mock-benchmark-run) in a new `demo/` directory and render it:
+
+```bash
+llm-preflight benchmark.json --output-dir demo --no-env-file
+llm-preflight report demo/*.json --format markdown
+```
+
+The mock run exits `3` (`inconclusive`), as above. After a second run, name one
+of the JSON paths instead of `demo/*.json`. The
+[report gallery](https://github.com/feronovak/llm-preflight/tree/main/examples/reports)
+shows a passing result, a contract failure and a gate blocked with `no_record`
+(exit `1`). Its fixtures make no provider calls and cannot supply attested CI
+evidence.
+
+## Choose your path
+
+- **Set up a real project.** Adapt one application rule with the
+  [project integration guide](https://github.com/feronovak/llm-preflight/blob/main/docs/getting-started/project-integration.md).
+- **Validate a change.** Compare approved and candidate configurations with the
+  [model-change guide](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/model-change.md).
+- **Automate an established contract.** Use
+  [CI and JSON output](https://github.com/feronovak/llm-preflight/blob/main/docs/automation/ci.md)
+  or the [GitHub Action](https://github.com/feronovak/llm-preflight/blob/main/docs/automation/github-action.md).
+- **Configure a coding agent.** Start with
+  `llm-preflight-mcp --workspace "$PWD"` in a trusted repository and follow
+  [MCP for coding agents](#mcp-for-coding-agents) and the
+  [MCP server guide](https://github.com/feronovak/llm-preflight/blob/main/docs/automation/mcp.md).
+- **Run everyday jobs.** Audit model IDs with `llm-preflight --audit-source .`
+  ([model retirements](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/retirements.md)),
+  replace a retired model, inspect pricing, review Git changes, discover a
+  candidate with the
+  [model catalog guide](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/model-catalog.md),
+  and change a model safely:
+  [common jobs](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/model-change.md#common-jobs)
+  and [change a model safely](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/model-change.md#change-a-model-safely).
 
 ## New
 
@@ -256,113 +374,6 @@ estimate $0.005456 for each.
 Your model is not here? Check it against your own contract:
 [use the result in your own project](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/observed-model-comparison.md#use-the-result-in-your-own-project)
 or start with the [first live run](#first-live-run).
-
-## First live run
-
-Start with one rule your application already enforces. The
-[project integration guide](https://github.com/feronovak/llm-preflight/blob/main/docs/getting-started/project-integration.md)
-provides a complete routing contract with accepted/rejected fixtures and a
-no-spend pull-request check. Match your deployed prompt and response parser;
-local fixture checks do not execute application code automatically.
-
-To try a minimal provider starter instead:
-
-```bash
-llm-preflight init live.json --template provider \
-  --provider openai --model gpt-6.1-sol --api-key-env OPENAI_API_KEY
-```
-
-The starter asks for exactly `ok` and has two response fixtures, `ok` (must
-pass) and `not ok` (must fail), so `--contract-check` checks the validator
-locally. Change both when you change the rule.
-
-Microsoft Foundry has no starter, because every resource has its own URL: copy
-[`foundry-mai-thinking-1.json`](https://github.com/feronovak/llm-preflight/blob/main/examples/foundry-mai-thinking-1.json)
-and set `base_url` to your resource's
-`/openai/v1` route (key in `FOUNDRY_API_KEY`). The `foundry` provider is not yet
-live-smoked: it is tested with mocked fixtures only.
-
-Amazon Bedrock has no starter either, because every Region has its own URL: copy
-[`bedrock-amazon-ergo-1.0.json`](https://github.com/feronovak/llm-preflight/blob/main/examples/bedrock-amazon-ergo-1.0.json)
-and set `base_url` to your Region's
-`bedrock-runtime` `/openai/v1` route (key in `AWS_BEARER_TOKEN_BEDROCK`). The
-`bedrock` provider is not yet live-smoked: it is tested with mocked fixtures only.
-
-Set `OPENAI_API_KEY` in your shell or in an uncommitted `.env.production`
-beside `live.json`. The config stores the variable name, never the key.
-Preview the check without making a generation request:
-
-```bash
-llm-preflight live.json --contract-check
-llm-preflight live.json --doctor
-llm-preflight live.json --pricing-check
-llm-preflight live.json --dry-run
-```
-
-The starter has a three-request limit and a $0.05 estimated-cost cap. Resolve
-warnings and review the route, retry-expanded request bound, pricing and
-retention settings. The starter saves failed responses by default; review
-artifacts before sharing them.
-
-**Paid request:** only after reviewing and authorizing that plan, run:
-
-```bash
-llm-preflight live.json
-```
-
-A direct CLI run has no separate approval prompt. Results are saved as JSON
-and Markdown under `results/` unless you use `--no-save`. The CLI reads the
-config-adjacent `.env.production` without replacing existing shell values;
-choose another file with `--env-file PATH` or skip it with `--no-env-file`.
-
-### Render a review report
-
-A review artifact retains the decision, contract validity, latency, usage,
-estimated cost and blocking warnings. Render saved schema-version-1 JSON as
-a standalone report without another provider request. Substitute the saved
-JSON path printed by your run for `results/run.json`:
-
-```bash
-llm-preflight report results/run.json --output report.html
-```
-
-The renderer omits prompts, responses, local paths and identifying run metadata.
-To try it without a key, save a run of the mock `benchmark.json` from
-[step 2](#2-now-a-mock-benchmark-run) in a new `demo/` directory and render it:
-
-```bash
-llm-preflight benchmark.json --output-dir demo --no-env-file
-llm-preflight report demo/*.json --format markdown
-```
-
-The mock run exits `3` (`inconclusive`), as above. After a second run, name one
-of the JSON paths instead of `demo/*.json`. The
-[report gallery](https://github.com/feronovak/llm-preflight/tree/main/examples/reports)
-shows a passing result, a contract failure and a gate blocked with `no_record`
-(exit `1`). Its fixtures make no provider calls and cannot supply attested CI
-evidence.
-
-## Choose your path
-
-- **Set up a real project.** Adapt one application rule with the
-  [project integration guide](https://github.com/feronovak/llm-preflight/blob/main/docs/getting-started/project-integration.md).
-- **Validate a change.** Compare approved and candidate configurations with the
-  [model-change guide](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/model-change.md).
-- **Automate an established contract.** Use
-  [CI and JSON output](https://github.com/feronovak/llm-preflight/blob/main/docs/automation/ci.md)
-  or the [GitHub Action](https://github.com/feronovak/llm-preflight/blob/main/docs/automation/github-action.md).
-- **Configure a coding agent.** Start with
-  `llm-preflight-mcp --workspace "$PWD"` in a trusted repository and follow
-  [MCP for coding agents](#mcp-for-coding-agents) and the
-  [MCP server guide](https://github.com/feronovak/llm-preflight/blob/main/docs/automation/mcp.md).
-- **Run everyday jobs.** Audit model IDs with `llm-preflight --audit-source .`
-  ([model retirements](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/retirements.md)),
-  replace a retired model, inspect pricing, review Git changes, discover a
-  candidate with the
-  [model catalog guide](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/model-catalog.md),
-  and change a model safely:
-  [common jobs](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/model-change.md#common-jobs)
-  and [change a model safely](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/model-change.md#change-a-model-safely).
 
 ## CLI, CI, and MCP
 
@@ -494,8 +505,8 @@ routes by task. Consult [CLI reference](https://github.com/feronovak/llm-preflig
 and [result JSON](https://github.com/feronovak/llm-preflight/blob/main/docs/reference/results.md)
 for exact behavior. Native routes and dated pricing coverage are listed in
 [current snapshots](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/current-snapshots.md).
-The [AI implementation testing guide](https://github.com/feronovak/llm-preflight/blob/main/docs/automation/agent-validation.md)
-explains the intended workflow and scope.
+The [coding-agent guide](https://github.com/feronovak/llm-preflight/blob/main/docs/automation/coding-agents.md#when-an-agent-should-run-it)
+says when an agent should run these checks.
 
 Release notes for every version are in the [changelog](https://github.com/feronovak/llm-preflight/blob/main/CHANGELOG.md).
 

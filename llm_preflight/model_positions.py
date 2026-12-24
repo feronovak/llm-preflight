@@ -983,6 +983,7 @@ _SAFE_ATTRIBUTES = frozenset(
         "get_final_text",
         "id",
         "model",
+        "parsed_output",
         "role",
         "stop_details",
         "stop_reason",
@@ -1071,6 +1072,40 @@ class Call:
         inner = self.scope.resolve(role)
         changed = value.changed or last.changed or inner.changed or entries[1]
         return _scalar(inner.node), changed
+
+    def writes_last_turn(self, name: str) -> bool:
+        """Whether the last message of a list argument has its text written out.
+
+        Anything else, such as a reply sent back to continue it, may hold no
+        text of the caller's own.
+        """
+        messages = self.arguments[name].node
+        last = self.scope.resolve(messages.elts[-1])  # type: ignore[attr-defined]
+        entries = _entries(last.node)
+        if entries is None or "content" not in entries[0]:
+            return False
+        written = self.scope.resolve(entries[0]["content"])
+        content = written.node
+        if written.changed:
+            return False
+        if _is_text(content):
+            return True
+        if not isinstance(content, ast.List | ast.Tuple):
+            return False
+        return bool(content.elts) and all(map(self._is_text_block, content.elts))
+
+    def _is_text_block(self, node: ast.expr) -> bool:
+        block = self.scope.resolve(node)
+        entries = None if block.changed else _entries(block.node)
+        if entries is None or "type" not in entries[0]:
+            return False
+        return _scalar(self.scope.resolve(entries[0]["type"]).node) == "text"
+
+
+def _is_text(node: ast.expr) -> bool:
+    if isinstance(node, ast.JoinedStr):
+        return True
+    return isinstance(node, ast.Constant) and isinstance(node.value, str)
 
 
 @dataclass
@@ -1224,8 +1259,10 @@ class _Scopes:
             self._depth += 1
             self._read_only[key] = all(
                 self._keeps(use)
-                for use in self.names.get(key, [])
                 if isinstance(use.ctx, ast.Load)
+                # `item |= ...` changes the item in place
+                else not isinstance(self.parents[use], ast.AugAssign)
+                for use in self.names.get(key, [])
             )
             self._depth -= 1
         return self._read_only[key]
@@ -1448,12 +1485,19 @@ class _Response:
 
 def _scalar(node: ast.expr) -> Any:
     """A literal string, number or flag; None and anything built is unknown."""
-    if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub):
-        inner = _scalar(node.operand)
-        return -inner if isinstance(inner, int | float) else UNKNOWN
-    if isinstance(node, ast.Constant) and isinstance(node.value, str | int | float):
-        return node.value
-    return UNKNOWN
+    signs = 0  # a loop: a file can nest more signs than the stack holds
+    while isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub):
+        node, signs = node.operand, signs + 1
+    if not isinstance(node, ast.Constant):
+        return UNKNOWN
+    value = node.value
+    if not isinstance(value, str | int | float):
+        return UNKNOWN
+    if not signs:
+        return value
+    if isinstance(value, str):
+        return UNKNOWN
+    return -value if signs % 2 else +value
 
 
 def _sdk_shape(node: ast.Call) -> dict[str, Any] | None:

@@ -105,6 +105,10 @@ _CALL_RULE: dict[str, Any] = {
     "accepted_effect": _TEXT,
     "roles": [_TEXT],
     "off_values": [_TEXT],
+    "off_only_without": {"*": _TEXT},
+    "forced_by": _TEXT,
+    "forced_values": [_TEXT],
+    "forced_with": [_TEXT],
     "on_values": [_TEXT],
 }
 # `accepts` is true, false or the accepted values of each argument.

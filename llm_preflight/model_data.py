@@ -268,7 +268,9 @@ def _names(value: Any, where: str) -> None:
 
 def _call_rule(rule: Any, where: str) -> None:
     keys = ("match", "arguments", "message", "fix", "effect", "accepted_effect")
-    _object(rule, where, (*keys, "roles", "off_values", "on_values"))
+    reading = ("off_values", "on_values", "off_only_without")
+    forcing = ("forced_by", "forced_values", "forced_with")
+    _object(rule, where, (*keys, "roles", *reading, *forcing))
     _require(
         rule.get("match") in MATCHERS,
         f"{where} match must be one of {', '.join(MATCHERS)}",
@@ -283,9 +285,17 @@ def _call_rule(rule: Any, where: str) -> None:
         )
     if rule["match"] == "last_message_role":
         _names(rule.get("roles"), f"{where} roles")
-    for key in ("off_values", "on_values"):
+    for key in ("off_values", "on_values", "forced_values", "forced_with"):
         if key in rule:
             _names(rule[key], f"{where} {key}")
+    if "forced_by" in rule:
+        _text(rule["forced_by"], f"{where} forced_by")
+    without = rule.get("off_only_without", {})
+    _require(
+        isinstance(without, dict)
+        and all(isinstance(v, str) and _NAME.fullmatch(v) for v in without.values()),
+        f"{where} off_only_without must map a value to an argument name",
+    )
 
 
 def _call_rules(document: dict[str, Any], bundled: CallRules) -> CallRules:

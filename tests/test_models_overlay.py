@@ -292,6 +292,12 @@ def _price_document(model="m", provider="openai", **row):
     return _document(prices={provider: {model: {**_price(), **row}}})
 
 
+def _rule_document(**fields):
+    rule = {"match": "reads_first_block", "arguments": ["thinking.type"]}
+    rule.update({"message": "m", "fix": "f", **fields})
+    return _document(call_rules={"openai": {"responses": {"r": rule}}})
+
+
 INVALID = {
     "not json": "{",
     "not an object": "[]",
@@ -326,6 +332,11 @@ INVALID = {
     ),
     "regions outside bedrock": _retirement_document(regions=[]),
     "empty tiers": _price_document(pricing_tiers=[]),
+    "off_only_without not an object": _rule_document(off_only_without=["a"]),
+    "off_only_without not a name": _rule_document(off_only_without={"a": 1}),
+    "forced_by not text": _rule_document(forced_by=1),
+    "forced_values not names": _rule_document(forced_values="any"),
+    "forced_with not names": _rule_document(forced_with=[]),
     "deep nesting": "[" * 100_000,
 }
 

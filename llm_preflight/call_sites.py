@@ -51,7 +51,9 @@ def _is_accepted(value: Any, accepted: list[Any]) -> bool:
 _Outcome = tuple[list[tuple[str, str]], set[str]]
 
 
-def _argument_values(call: Call, rule: dict[str, Any], accepts: Any) -> _Outcome:
+def _argument_values(
+    call: Call, rule: dict[str, Any], accepts: Any, row: dict[str, Any]
+) -> _Outcome:
     found, unread = [], set()
     for path in rule["arguments"]:
         value, changed = call.read(path)
@@ -68,7 +70,9 @@ def _argument_values(call: Call, rule: dict[str, Any], accepts: Any) -> _Outcome
     return found, unread
 
 
-def _arguments_together(call: Call, rule: dict[str, Any], accepts: Any) -> _Outcome:
+def _arguments_together(
+    call: Call, rule: dict[str, Any], accepts: Any, row: dict[str, Any]
+) -> _Outcome:
     names = rule["arguments"]
     if accepts:
         return [], set()
@@ -84,7 +88,9 @@ def _arguments_together(call: Call, rule: dict[str, Any], accepts: Any) -> _Outc
     return [(", ".join(names), effect)], unread
 
 
-def _last_message_role(call: Call, rule: dict[str, Any], accepts: Any) -> _Outcome:
+def _last_message_role(
+    call: Call, rule: dict[str, Any], accepts: Any, row: dict[str, Any]
+) -> _Outcome:
     if accepts:
         return [], set()
     name = rule["arguments"][0]
@@ -94,14 +100,53 @@ def _last_message_role(call: Call, rule: dict[str, Any], accepts: Any) -> _Outco
     unread = {name} if role is UNKNOWN or changed else set()
     if role is UNKNOWN or role not in rule["roles"]:
         return [], unread
+    if not call.writes_last_turn(name):
+        return [], {name}
     effect = "may_break" if changed else rule.get("effect", "breaks")
     return [(name, effect)], unread
 
 
-def _reads_first_block(call: Call, rule: dict[str, Any], accepts: Any) -> _Outcome:
+def _thinking_is_off(call: Call, rule: dict[str, Any], thinking: Any) -> bool:
+    if thinking not in rule.get("off_values", ()):
+        return False
+    argument = rule.get("off_only_without", {}).get(thinking)
+    if argument is None:
+        return True
+    # The argument may also arrive in an argument list or body read only in part.
+    value, _ = call.read(argument)
+    return value is ABSENT and not call.unread and not call.unread_fields
+
+
+def _starts_with_forced_call(
+    call: Call, rule: dict[str, Any], row: dict[str, Any], thinking: Any
+) -> bool:
+    """Whether the call forces a tool in a way the model accepts.
+
+    Such a reply starts with the tool call and has no thinking block.
+    """
+    name = rule.get("forced_by", "")
+    forced = call_rules().get((call.provider, call.api, name))
+    if forced is None or name not in row:
+        return False
+    if thinking is not ABSENT and thinking not in rule.get("forced_with", ()):
+        return False
+    path = forced["arguments"][0]
+    value, changed = call.read(path)
+    if changed or value not in rule.get("forced_values", ()):
+        return False
+    accepts = row[name]["accepts"]
+    return accepts is True or _is_accepted(value, accepts[path])
+
+
+def _reads_first_block(
+    call: Call, rule: dict[str, Any], accepts: Any, row: dict[str, Any]
+) -> _Outcome:
     """`accepts` says the reply starts with text when the call sets nothing."""
     thinking, changed = call.read(rule["arguments"][0])
-    if not changed and thinking in rule.get("off_values", ()):
+    if not changed and (
+        _thinking_is_off(call, rule, thinking)
+        or _starts_with_forced_call(call, rule, row, thinking)
+    ):
         return [], set()
     if accepts and not changed and thinking not in rule.get("on_values", ()):
         return [], set()
@@ -110,7 +155,8 @@ def _reads_first_block(call: Call, rule: dict[str, Any], accepts: Any) -> _Outco
     return [], {"response"} if call.response_leaves else set()
 
 
-_MATCH: dict[str, Callable[[Call, dict[str, Any], Any], _Outcome]] = {
+_Matcher = Callable[[Call, dict[str, Any], Any, dict[str, Any]], _Outcome]
+_MATCH: dict[str, _Matcher] = {
     "argument_values": _argument_values,
     "arguments_together": _arguments_together,
     "last_message_role": _last_message_role,
@@ -130,7 +176,7 @@ def _findings(
         if entry is None:
             unread.add(name)  # a rule the row does not name is not accepted
             continue
-        found, missed = _MATCH[rule["match"]](call, rule, entry["accepts"])
+        found, missed = _MATCH[rule["match"]](call, rule, entry["accepts"], row)
         unread |= missed
         findings.extend(
             {

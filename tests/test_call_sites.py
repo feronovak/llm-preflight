@@ -1044,3 +1044,161 @@ def test_a_long_chain_of_loops_does_not_crash_the_audit(tmp_path):
     chain = "".join(f"for a{i + 1} in a{i}:\n    pass\n" for i in range(3000))
 
     assert _judged(tmp_path, f"a0 = []\n{chain}CALL")["result"] == "ok"
+
+
+# The provider's own way of continuing a paused turn replays `response.content`.
+PAUSE_TURN = """
+response = client.messages.create(
+    model="claude-opus-5-6",
+    max_tokens=4096,
+    tools=[{"type": "web_search_20250305", "name": "web_search"}],
+    messages=[{"role": "user", "content": "Search for latest AI news"}],
+)
+
+if response.stop_reason == "pause_turn":
+    messages = [
+        {"role": "user", "content": "Search for latest AI news"},
+        {"role": "assistant", "content": response.content},
+    ]
+    continuation = client.messages.create(
+        model="claude-opus-5-6",
+        max_tokens=4096,
+        messages=messages,
+        tools=[{"type": "web_search_20250305", "name": "web_search"}],
+    )
+"""
+
+
+def test_continuing_a_paused_turn_is_not_a_prefill(tmp_path):
+    sites = _audit(tmp_path, f"import anthropic\n{PAUSE_TURN}")["call_sites"]
+
+    continuation = max(sites, key=lambda site: site["line"])
+    assert continuation["findings"] == []
+    assert continuation["not_checked"] == ["messages"]
+    assert continuation["result"] == "needs_review"
+
+
+def _last_turn(content, before=""):
+    messages = f"[{{'role': 'assistant', 'content': {content}}}]"
+    return before + _source(messages=messages)
+
+
+@pytest.mark.parametrize(
+    ("content", "before"),
+    [
+        ("'{'", ""),
+        ("f'id: {n}'", ""),
+        ("prefix", "prefix = '{'\n"),
+        ("[{'type': 'text', 'text': '{'}]", ""),
+        ("[dict(type='text', text=start)]", ""),
+    ],
+)
+def test_a_written_out_last_assistant_turn_breaks(tmp_path, content, before):
+    site = _site(tmp_path, _last_turn(content, before))
+
+    assert _effects(site) == {"assistant_prefill": "breaks"}
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        "r0.content",
+        "blocks",
+        "'{' + tail",
+        "[]",
+        "[block]",
+        "[{'type': 'tool_use', 'id': 'a', 'name': 'n', 'input': {}}]",
+        "[{'type': 'text', 'text': 'a'}, *rest]",
+    ],
+)
+def test_a_last_assistant_turn_that_may_be_a_replay_is_not_checked(tmp_path, content):
+    site = _site(tmp_path, _last_turn(content))
+
+    assert (_effects(site), site["not_checked"]) == ({}, ["messages"])
+
+
+@pytest.mark.parametrize(
+    ("content", "before"),
+    [
+        ("blocks", "blocks = [{'type': 'text', 'text': 'a'}]\nblocks.clear()\n"),
+        ("[block]", "block = {'type': 'text'}\nblock['type'] = other\n"),
+    ],
+)
+def test_a_last_assistant_turn_changed_later_is_not_checked(tmp_path, content, before):
+    site = _site(tmp_path, _last_turn(content, before))
+
+    assert (_effects(site), site["not_checked"]) == ({}, ["messages"])
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        "thinking={'type': 'between_tools'}, tools=tools",
+        "thinking={'type': 'between_tools'}, **options",
+        "thinking={'type': 'between_tools'}, extra_body=body",
+    ],
+)
+def test_between_tools_with_tools_can_still_start_with_thinking(tmp_path, extra):
+    source = _source(extra, "claude-sonnet-5-5", after="print(r.content[0].text)\n")
+
+    assert _effects(_site(tmp_path, source)) == {"first_block_read": "may_break"}
+
+
+TOOL_INPUT = "print(r.content[0].input)\n"
+
+
+@pytest.mark.parametrize("choice", ["{'type': 'any'}", "{'type': 'tool', 'name': 'n'}"])
+@pytest.mark.parametrize(
+    ("model", "thinking"),
+    [
+        ("claude-opus-5", ""),
+        ("claude-sonnet-5", ""),
+        ("claude-haiku-5-5", "thinking={'type': 'adaptive'}, "),
+        ("claude-fable-5", ""),
+    ],
+)
+def test_an_accepted_forced_tool_choice_starts_with_the_call(
+    tmp_path, model, thinking, choice
+):
+    source = _source(f"{thinking}tool_choice={choice}", model, after=TOOL_INPUT)
+
+    assert _effects(_site(tmp_path, source)) == {}
+
+
+@pytest.mark.parametrize(
+    ("extra", "model"),
+    [
+        ("tool_choice={'type': 'auto'}", "claude-opus-5"),
+        ("tool_choice=choice", "claude-opus-5"),
+        ("tool_choice={'type': 'any'}", NEW),
+        ("tool_choice={'type': 'any'}, thinking=cfg", "claude-opus-5"),
+        (
+            "tool_choice={'type': 'any'}, thinking={'type': 'enabled'}",
+            "claude-opus-4-6",
+        ),
+    ],
+)
+def test_other_tool_choices_leave_the_first_block_read_reported(tmp_path, extra, model):
+    source = _source(extra, model, after=TOOL_INPUT)
+
+    assert "first_block_read" in _effects(_site(tmp_path, source))
+
+
+def test_the_parsed_output_of_a_reply_reads_no_block(tmp_path):
+    body = "r = client.messages.parse(model=MODEL, messages=[])\nprint(r.parsed_output)"
+
+    assert _judged(tmp_path, body)["result"] == "ok"
+
+
+@pytest.mark.parametrize("signs", [1500, 1501])
+def test_a_deeply_negated_argument_does_not_crash_the_audit(tmp_path, signs):
+    body = f"client.messages.create(model=MODEL, temperature={'-' * signs}1)"
+
+    assert "sampling_parameters" in _effects(_judged(tmp_path, body))
+
+
+@pytest.mark.parametrize("role", ["assistant", "user"])
+def test_merging_into_a_loop_item_leaves_the_list_unread(tmp_path, role):
+    site = _judged(tmp_path, _looped(role, "m |= {'role': other}"))
+
+    assert (site["result"], site["not_checked"]) == ("needs_review", ["messages"])

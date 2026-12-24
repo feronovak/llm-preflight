@@ -357,7 +357,7 @@
         "thinking_type": {"match": "argument_values", "arguments": ["thinking.type"], "message": "The model does not accept this thinking type.", "fix": "Use a thinking type the model accepts (adaptive on current models), and set the depth with effort."},
         "forced_tool_choice": {"match": "argument_values", "arguments": ["tool_choice.type"], "message": "The model rejects a forced tool_choice.", "fix": "Use tool_choice auto with a strict tool, or structured outputs."},
         "assistant_prefill": {"match": "last_message_role", "arguments": ["messages"], "roles": ["assistant"], "message": "The model rejects a conversation that ends in an assistant turn (prefill).", "fix": "End with a user turn; use structured outputs or an instruction to fix the format."},
-        "first_block_read": {"match": "reads_first_block", "arguments": ["thinking.type"], "effect": "may_break", "off_values": ["disabled", "between_tools"], "on_values": ["adaptive", "enabled"], "message": "The reply can start with a thinking block, so content[0] is not the text.", "fix": "Select content blocks by type."}
+        "first_block_read": {"match": "reads_first_block", "arguments": ["thinking.type"], "effect": "may_break", "off_values": ["disabled", "between_tools"], "off_only_without": {"between_tools": "tools"}, "on_values": ["adaptive", "enabled"], "forced_by": "forced_tool_choice", "forced_values": ["any", "tool"], "forced_with": ["adaptive"], "message": "The reply can start with a thinking block, so content[0] is not the text.", "fix": "Select content blocks by type."}
       }
     }
   },

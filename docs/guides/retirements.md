@@ -210,8 +210,8 @@ Each call is judged against:
 | `temperature_with_top_p` | both are sent |
 | `thinking_type` | `thinking.type` is one the model does not accept |
 | `forced_tool_choice` | `tool_choice` forces a tool and the model refuses that |
-| `assistant_prefill` | the last message is an assistant turn and the model refuses prefill |
-| `first_block_read` | `content[0]` is read and the reply can start with a thinking block (`may_break`) |
+| `assistant_prefill` | the last message is an assistant turn with its text written out and the model refuses prefill. A turn built at run time, such as a reply sent back to continue it, is not checked |
+| `first_block_read` | `content[0]` is read and the reply can start with a thinking block (`may_break`). Not reported with thinking `disabled`, with `between_tools` and no `tools`, or with a forced `tool_choice` the model accepts and thinking `adaptive` or unset |
 
 A result is `still_breaks`, `needs_review`, `swap_only` or `ok`. A call that
 could not be read in full is never `ok`: its `not_checked` list names the value
@@ -222,7 +222,7 @@ once to a literal; if it may change afterwards, is held under a second name or i
 handed to other code, nothing from it is more than `may_break`.
 
 `response` means the check could not see every use of the reply. It follows
-reading fields such as `usage` or `stop_reason`, `content[-1]`, a loop over
+reading fields such as `usage`, `stop_reason` or `parsed_output`, `content[-1]`, a loop over
 `content` that checks each block's type, and a stream's `text_stream`. A loop
 over the stream's events, returning
 the reply, passing it on, `model_dump()` and anything else it does not follow
@@ -237,6 +237,9 @@ provider's. The limits:
 - Message batches are not read.
 - `messages.with_raw_response.create` and `with_streaming_response` calls are
   not read at all, and not counted.
+- A call made through a reference to the method, as with
+  `asyncio.to_thread(client.messages.create, ...)`, `functools.partial` or
+  `create = client.messages.create`, is not found and not counted.
 - Effort is not checked, so disabled thinking or `between_tools` at effort
   `xhigh` or `max` is not reported.
 - Limits that apply only with thinking on are not checked: Opus 4.6, Sonnet 4.6,

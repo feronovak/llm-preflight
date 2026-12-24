@@ -189,3 +189,36 @@ def test_probe_still_fails_a_length_stop_that_failed_before(
     probe = _probe(monkeypatch, tmp_path, "anthropic", model_id, events)
 
     assert probe["outcome"] == "indeterminate"
+
+
+@pytest.mark.parametrize(
+    "damaged",
+    [
+        "",
+        "{",
+        '{"schema_version": 2, "probes": {}}',
+        '{"schema_version": 1, "probes": []}',
+    ],
+)
+def test_probe_sends_no_request_with_a_damaged_ledger(monkeypatch, tmp_path, damaged):
+    sent = []
+
+    class Client:
+        def accept_length_stop(self):
+            pass
+
+        def run(self, *_args, **_kwargs):
+            sent.append(1)
+            return {"ok": True, "failure_category": None}
+
+    monkeypatch.setattr(
+        "llm_preflight.catalog_probe.create_client", lambda *_: Client()
+    )
+    ledger = tmp_path / "capabilities.json"
+    ledger.write_text(damaged)
+
+    with pytest.raises(ValueError):
+        probe_model({"provider": "openai", "model": "gpt-test"}, ledger)
+
+    assert sent == []
+    assert ledger.read_text() == damaged

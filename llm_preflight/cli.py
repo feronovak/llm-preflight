@@ -1500,14 +1500,13 @@ def _watch_new_main(
             else _format_catalog_watch(payload)
         )
         return
-    approved_config = load_json(args.against)
-    approved_models = approved_config.get("models", [])
-    if not isinstance(approved_models, list) or any(
-        not isinstance(model, dict) or not isinstance(model.get("model"), str)
-        for model in approved_models
+    approved_config = _load_approved_routes(args.against)
+    if any(
+        not isinstance(model["model"], str)
+        for model in approved_config.get("models", [])
     ):
-        raise ValueError("approved configuration requires models as objects with model")
-    approved_config["models"] = approved_models
+        raise ValueError(_APPROVED_NEEDS_MODEL)
+    approved_models = approved_config.setdefault("models", [])
     if args.write_config:
         if args.all_unapproved:
             approved_keys = {
@@ -1741,6 +1740,43 @@ def _configured_settings(model: dict[str, Any], source_config: Any) -> dict[str,
     return {key: value for key, value in entry.items() if key not in dropped}
 
 
+def _live_run_reads_id_as_text(model: dict[str, Any]) -> bool:
+    """Whether a live run on this route needs the model ID to be text.
+
+    OpenAI reads it to build the request. Foundry reads it to look up a bundled
+    price, which an entry with both of its own prices skips.
+    """
+    if model.get("provider") == "foundry":
+        prices = ("input_cost_per_million", "output_cost_per_million")
+        return any(model.get(key) is None for key in prices)
+    return model.get("provider") == "openai"
+
+
+def _load_model_file(path: Path) -> dict[str, Any]:
+    """Read an approved file or saved result whose `models` can be walked."""
+    data = load_json(path)
+    if not isinstance(data, dict):
+        raise ValueError(f"{path} must be a JSON object")  # noqa: TRY004
+    models = data.get("models", [])
+    if not isinstance(models, list) or not all(isinstance(m, dict) for m in models):
+        raise ValueError(f"{path}: 'models' must be a list of objects")
+    return data
+
+
+_APPROVED_NEEDS_MODEL = "approved configuration requires models as objects with model"
+
+
+def _load_approved_routes(path: Path) -> dict[str, Any]:
+    """Read an approved file whose entries become the models of a run."""
+    approved = _load_model_file(path)
+    for model in approved.get("models", []):
+        if isinstance(model.get("provider"), (list, dict)):
+            raise ValueError(f"{path}: 'provider' must be a string")  # noqa: TRY004
+        if "model" not in model or isinstance(model["model"], (list, dict)):
+            raise ValueError(_APPROVED_NEEDS_MODEL)
+    return approved
+
+
 def _approve_model_main(argv: list[str]) -> None:
     parser = _Parser(
         prog=f"{_display_command()} models approve",
@@ -1756,7 +1792,7 @@ def _approve_model_main(argv: list[str]) -> None:
     provider, separator, model_id = args.model.partition(":")
     if not separator or not provider or not model_id:
         parser.error("model must use provider:model")
-    result = load_json(args.result_path)
+    result = _load_model_file(args.result_path)
     if _result_exit_code(result) != 0:
         state = result.get("decision", {}).get("state", "failing")
         parser.error(f"refusing to approve a result with decision state {state}")
@@ -1777,7 +1813,9 @@ def _approve_model_main(argv: list[str]) -> None:
         parser.error("source result does not contain the requested model")
     if decisions.model_failed(match):
         parser.error("refusing to approve a model with API or validation failures")
-    approved = load_json(args.approved) if args.approved.exists() else {"models": []}
+    approved = (
+        _load_model_file(args.approved) if args.approved.exists() else {"models": []}
+    )
     models = approved.setdefault("models", [])
     if any(
         item.get("provider") == provider and item.get("model") == model_id
@@ -2032,7 +2070,7 @@ def _catalog_main(argv: list[str]) -> None:
         watch_config = apply_provider_presets(
             apply_model_aliases(load_config(args.config))
         )
-        approved_config = load_json(args.approved)
+        approved_config = _load_approved_routes(args.approved)
         if not approved_config.get("models"):
             raise ValueError(f"{args.approved} has no approved models yet")
         config = without_prompt_files(
@@ -2103,7 +2141,7 @@ def _remove_model_main(argv: list[str]) -> None:
     provider, separator, model_id = args.model.partition(":")
     if not separator or not provider or not model_id:
         parser.error("model must use provider:model")
-    approved = load_json(args.approved)
+    approved = _load_model_file(args.approved)
     models = approved.get("models", [])
     matching = [
         model
@@ -2144,7 +2182,11 @@ def interactive_promote_models(
 ) -> None:
     if _result_exit_code(result) != 0:
         return
-    approved = load_json(approved_path) if approved_path.exists() else {"models": []}
+    approved = (
+        _load_approved_routes(approved_path)
+        if approved_path.exists()
+        else {"models": []}
+    )
     approved_keys = {
         (item.get("provider", "openai_compatible"), item["model"])
         for item in approved.get("models", [])
@@ -3912,6 +3954,7 @@ def _run_main(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None
                 raise SystemExit(1)
             return
         if args.doctor:
+            planning.require_text_model_ids(config.get("models", []))
             if not args.prompt_name and not args.interactive:
                 validate_prompt_type(config)
             report_data = doctor.doctor_report(
@@ -4010,6 +4053,10 @@ def _run_main(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None
                 elif args.quick:
                     _load_quick_env_file(args)
         validate_prompt_type(config)
+        # Other live routes send a number as it is, so they keep running.
+        planning.require_text_model_ids(
+            [m for m in config.get("models", []) if _live_run_reads_id_as_text(m)]
+        )
         if args.dry_run:
             require_prompt_selection(config, profile_selector or config.get("profiles"))
             plan = planning.dry_run_plan(
@@ -4164,6 +4211,13 @@ def _run_main(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None
                 f"{_IN_A_TERMINAL}, or use models approve PROVIDER:MODEL --from "
                 f"RESULT ({saved})",
             )
+        except ValueError as exc:
+            print(
+                f"{_display_command()}: error: {redact_secrets(str(exc))}; "
+                f"the result was saved to {path}",
+                file=sys.stderr,
+            )
+            raise SystemExit(2) from None
 
 
 if __name__ == "__main__":

@@ -342,6 +342,8 @@ def apply_public_pricing(model: dict[str, Any]) -> dict[str, Any]:
         if metadata.get("source") not in _SNAPSHOT_SOURCES:
             return {**model, "pricing_metadata": {"source": "user override"}}
     provider = model.get("provider", "openai_compatible")
+    if provider == "foundry" and not isinstance(model["model"], str):
+        raise ValueError(f"'model' must be a string, got {model['model']!r}")
     # Foundry catalog IDs are written in mixed case; bundled rows are lower case.
     key = (
         provider,

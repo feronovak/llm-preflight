@@ -1205,3 +1205,58 @@ def test_approval_offer_interrupted_exits_130(monkeypatch, tmp_path, capsys):
     assert _approve_after_a_passing_run(monkeypatch, tmp_path, _interrupt) == 130
 
     assert "Approval cancelled; the result was saved" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        [],
+        {"models": 1},
+        {"models": [1]},
+        {"models": [{}]},
+        {"models": [{"provider": ["x"], "model": "m"}]},
+    ],
+)
+def test_approve_to_a_wrong_shaped_file_exits_2_and_names_the_result(
+    monkeypatch, tmp_path, capsys, content
+):
+    path = tmp_path / "config.json"
+    path.write_text(json.dumps(mock_config()))
+    target = tmp_path / "approved.json"
+    target.write_text(json.dumps(content))
+    answers = iter(["all", "", "1", "4", "r", "y"])
+    monkeypatch.setattr("builtins.input", lambda _prompt="": next(answers))
+    # A mock run is inconclusive; only a passing run reads the approved file.
+    monkeypatch.setattr(cli, "_result_exit_code", lambda result: 0)
+    argv = ["llm-preflight", str(path), "--interactive", "--no-env-file"]
+    argv += ["--output-dir", str(tmp_path / "results")]
+    monkeypatch.setattr(sys, "argv", [*argv, "--approve-to", str(target)])
+
+    with pytest.raises(SystemExit) as raised:
+        cli.main()
+
+    err = capsys.readouterr().err
+    assert raised.value.code == 2
+    assert err.count("error:") == 1
+    assert "the result was saved to" in err
+    assert json.loads(target.read_text()) == content
+
+
+@pytest.mark.parametrize("extra", [[], ["--dry-run"]])
+def test_interactive_refuses_a_numeric_model_id_in_the_run_plan(
+    monkeypatch, tmp_path, capsys, extra
+):
+    config = mock_config()
+    config["models"] = [{**config["models"][0], "model": 1}]
+    path = tmp_path / "config.json"
+    path.write_text(json.dumps(config))
+    answers = iter(["all", "", "1", "4"])
+    monkeypatch.setattr("builtins.input", lambda _prompt="": next(answers))
+    argv = ["llm-preflight", str(path), "--interactive", "--no-env-file", *extra]
+    monkeypatch.setattr(sys, "argv", argv)
+
+    with pytest.raises(SystemExit) as raised:
+        cli.main()
+
+    assert raised.value.code == 2
+    assert "'model' must be a string" in capsys.readouterr().err

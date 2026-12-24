@@ -82,6 +82,13 @@ def _test_breakdown(
     ]
 
 
+def require_text_model_ids(models: list[dict[str, Any]]) -> None:
+    """Refuse a number as a model ID where it would be read as text."""
+    for model in models:
+        if isinstance(model.get("model"), (int, float)):
+            raise ValueError(f"'model' must be a string, got {model['model']!r}")  # noqa: TRY004
+
+
 def dry_run_plan(
     config: dict[str, Any],
     profile_selector: str | None = None,
@@ -99,6 +106,7 @@ def dry_run_plan(
     printed plans go through `dry_run_output`. `owner_models` is the owner's
     original model rows when `config["models"]` already holds resolved rows.
     """
+    require_text_model_ids(config.get("models", []))
     budget_config = _budget_config(config, profile_selector)
     budget = estimate_budget(budget_config)
     configured_profiles = budget_config.get("profiles")

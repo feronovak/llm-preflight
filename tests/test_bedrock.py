@@ -15,7 +15,7 @@ from llm_preflight.client import (
     create_client,
     validate_native_request_options,
 )
-from llm_preflight.features import doctor_report
+from llm_preflight.doctor import doctor_report
 
 BASE_URL = "https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1"
 MODEL = {

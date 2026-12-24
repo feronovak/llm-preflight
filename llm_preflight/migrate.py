@@ -19,10 +19,10 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
-from . import retirements
+from . import constants, retirements
+from . import plan as planning
 from .approval import load_approval_receipt, verify_approval_receipt
 from .call_sites import (
-    RESULTS,
     model_key,
     old_data_line,
     overlay_line,
@@ -31,8 +31,8 @@ from .call_sites import (
     unplaced_note,
     using,
 )
-from .features import apply_model_aliases, apply_smoke_mode, unknown_cost_reason
-from .model_data import DEFAULT_OVERLAY, active, active_label
+from .features import apply_model_aliases, apply_smoke_mode
+from .model_data import active, active_label
 from .providers import PROVIDER_DEFAULTS, bedrock_region
 from .redaction import redact_secrets
 from .retirements import (
@@ -364,7 +364,7 @@ def models_data_flag() -> str:
     Empty without an overlay, and for the default file, which is read anyway.
     """
     label = active_label()
-    if label is None or label == DEFAULT_OVERLAY.as_posix():
+    if label is None or label == constants.DEFAULT_OVERLAY.as_posix():
         return ""
     return f" --models-data {_quoted(Path(label))}"
 
@@ -393,7 +393,7 @@ _UNBOUNDED_STEP = (
 
 def _unbounded_step(config: dict[str, Any]) -> str:
     """What to change so that the plan has a maximum cost."""
-    reason = unknown_cost_reason(config)
+    reason = planning.unknown_cost_reason(config)
     if reason is None:
         return _UNBOUNDED_STEP
     return (
@@ -738,7 +738,7 @@ def _written_line(report: dict[str, Any], reading: bool) -> str:
 
 def _unbounded_label(config: dict[str, Any]) -> str:
     """A missing price, unless a setting is the cause; the next step names it."""
-    if unknown_cost_reason(config):
+    if planning.unknown_cost_reason(config):
         return "unbounded"
     return "unbounded (a model has no price)"
 
@@ -817,7 +817,7 @@ def _call_site_lines(report: dict[str, Any], paid: bool) -> list[str]:
         lines.append(note)
     if note := old_data_line(sites):
         lines.append(note)
-    worst = sorted(sites, key=lambda site: RESULTS.index(site["result"]))
+    worst = sorted(sites, key=lambda site: constants.RESULTS.index(site["result"]))
     for site in worst[:_CALL_LIMIT]:
         lines.extend(text_lines(site))
     if (hidden := len(sites) - _CALL_LIMIT) > 0:

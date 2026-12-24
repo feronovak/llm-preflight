@@ -12,7 +12,7 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
 
-from .features import COVERAGE_REFUSAL
+from . import plan as planning
 from .private_files import require_fcntl, write_private_text
 from .redaction import without_credentials
 
@@ -181,7 +181,9 @@ def _hashed_plan(plan: dict[str, Any]) -> dict[str, Any]:
         hashed["budget_limits"] = {
             **limits,
             "violations": [
-                v for v in limits.get("violations", []) if v != COVERAGE_REFUSAL
+                v
+                for v in limits.get("violations", [])
+                if v != planning.COVERAGE_REFUSAL
             ],
         }
     return hashed

@@ -11,7 +11,7 @@ import pytest
 from llm_preflight.catalog import discover_models
 from llm_preflight.cli import main
 from llm_preflight.client import create_client, validate_native_request_options
-from llm_preflight.features import replay_config
+from llm_preflight.compare import replay_config
 from llm_preflight.pricing import (
     PUBLIC_PRICING,
     PUBLIC_PRICING_SOURCES,

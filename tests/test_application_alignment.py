@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from llm_preflight.contracts import check_contract
-from llm_preflight.features import estimate_budget
+from llm_preflight.plan import estimate_budget
 from llm_preflight.runner import run_benchmark, validate_config_validations
 
 EXAMPLE = Path("examples/application_alignment")

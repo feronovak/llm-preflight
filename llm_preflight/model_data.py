@@ -18,11 +18,11 @@ from importlib import resources
 from pathlib import Path
 from typing import Any, NamedTuple
 
+from . import constants
 from .providers import PROVIDER_DEFAULTS, bedrock_base_model
 
 SCHEMA_VERSION = 1
 MAX_BYTES = 1024 * 1024
-DEFAULT_OVERLAY = Path(".llm-preflight") / "models.json"
 # `pricing_metadata.source` of a price an overlay row answered.
 OVERLAY_SOURCE = "models overlay"
 Rows = dict[tuple[str, str], dict[str, Any]]
@@ -584,9 +584,9 @@ def find_overlay(explicit: Path | None = None) -> Overlay | None:
     if explicit is not None:
         return load_overlay(explicit, str(explicit))
     # lexists: a dangling link is an overlay that cannot be read, not no overlay.
-    if not os.path.lexists(DEFAULT_OVERLAY):
+    if not os.path.lexists(constants.DEFAULT_OVERLAY):
         return None
-    return load_overlay(DEFAULT_OVERLAY, DEFAULT_OVERLAY.as_posix())
+    return load_overlay(constants.DEFAULT_OVERLAY, constants.DEFAULT_OVERLAY.as_posix())
 
 
 def call_rules() -> CallRules:

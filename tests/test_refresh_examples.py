@@ -8,7 +8,7 @@ import pytest
 from llm_preflight.catalog import resolve_models
 from llm_preflight.client import create_client
 from llm_preflight.contracts import check_contract
-from llm_preflight.features import estimate_budget
+from llm_preflight.plan import estimate_budget
 from llm_preflight.pricing import PUBLIC_PRICING, pricing_coverage_report
 from llm_preflight.runner import load_config, validate_config_validations
 

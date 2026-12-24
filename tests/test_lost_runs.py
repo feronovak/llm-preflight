@@ -6,7 +6,9 @@ import sys
 
 import pytest
 
-from llm_preflight import cli, features, mcp
+from llm_preflight import cli, mcp
+from llm_preflight import compare as comparison
+from llm_preflight import plan as planning
 from llm_preflight.runner import load_config
 
 MOCK = {"provider": "mock", "model": "local", "response": "ok"}
@@ -274,7 +276,7 @@ def test_model_with_a_number_name_is_matched_to_its_config_entry():
     entries = [{**MOCK, "name": 5, "response": "a"}, {**MOCK, "name": 6}]
     result_model = {"provider": "mock", "model": "local", "name": "5"}
 
-    match = features._matching_source_model(result_model, {"models": entries})
+    match = comparison._matching_source_model(result_model, {"models": entries})
 
     assert match == entries[0]
 
@@ -308,7 +310,7 @@ def test_approval_receipt_for_a_null_name_still_verifies(tmp_path, monkeypatch, 
     record += ["--approval-expires-at", "2099-01-01T00:00:00+00:00"]
     _cli(monkeypatch, capsys, config, "--dry-run", *record)
 
-    plan = cli.dry_run_plan(load_config(config))
+    plan = planning.dry_run_plan(load_config(config))
 
     assert plan["benchmark"] is None  # the hashed plan is as before
     code, _, err = _cli(

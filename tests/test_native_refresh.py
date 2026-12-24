@@ -8,7 +8,10 @@ from pathlib import Path
 import pytest
 
 from llm_preflight.client import create_client, validate_native_request_options
-from llm_preflight.features import check_budget, estimate_budget
+from llm_preflight.plan import (
+    check_budget,
+    estimate_budget,
+)
 from llm_preflight.pricing import PUBLIC_PRICING, estimate_sample_cost
 
 NATIVE_CASES = [
@@ -619,7 +622,7 @@ def test_reviewed_native_prices_keep_cache_partitions_and_provenance(
 def test_minimax_m3_full_request_context_tier(
     total_input, input_rate, cache_rate, output_rate
 ):
-    from llm_preflight.features import estimate_budget
+    from llm_preflight.plan import estimate_budget
     from llm_preflight.pricing import apply_public_pricing
 
     model = apply_public_pricing({"provider": "minimax", "model": "MiniMax-M3"})
@@ -823,7 +826,7 @@ def test_mistral_request_omits_undocumented_stream_options():
 def test_unsupported_native_billing_and_reasoning_settings_are_refused_by_plan_and_transport(
     provider, model, settings
 ):
-    from llm_preflight.features import estimate_budget
+    from llm_preflight.plan import estimate_budget
     from llm_preflight.pricing import apply_public_pricing
 
     config = {"provider": provider, "model": model}
@@ -931,7 +934,7 @@ OPENAI_ADAPTERS = [None, "openai_responses"]
 @pytest.mark.parametrize("adapter", OPENAI_ADAPTERS)
 @pytest.mark.parametrize("tier", ["priority", "flex"])
 def test_priced_openai_models_refuse_a_non_standard_service_tier(model, adapter, tier):
-    from llm_preflight.features import estimate_budget
+    from llm_preflight.plan import estimate_budget
     from llm_preflight.pricing import apply_public_pricing
 
     config = {"provider": "openai", "model": model}
@@ -1112,7 +1115,7 @@ def test_deepseek_flash_alias_image_fixture_keeps_observed_identity_and_top_leve
 ):
     from pathlib import Path
 
-    from llm_preflight.features import estimate_budget
+    from llm_preflight.plan import estimate_budget
     from llm_preflight.pricing import apply_public_pricing
     from llm_preflight.runner import load_config
 
@@ -1491,7 +1494,7 @@ def test_terra_responses_preserves_reviewed_request_settings():
 def test_terra_responses_refuses_unsupported_options_before_plan_or_request(
     field, value
 ):
-    from llm_preflight.cli import dry_run_plan
+    from llm_preflight.plan import dry_run_plan
 
     model = {
         "provider": "openai",
@@ -1600,7 +1603,7 @@ def test_terra_responses_requires_complete_well_formed_evidence(
     ],
 )
 def test_minimax_disabled_reasoning_support_is_model_specific(model, allowed):
-    from llm_preflight.features import estimate_budget
+    from llm_preflight.plan import estimate_budget
 
     config = {"provider": "minimax", "model": model}
     request = {"provider_options": {"minimax": {"thinking": {"type": "disabled"}}}}
@@ -1754,7 +1757,7 @@ def _geo_run(monkeypatch, events, options=None):
 
 
 def _geo_budget(model_id, geo):
-    from llm_preflight.features import estimate_budget
+    from llm_preflight.plan import estimate_budget
 
     options = {"max_output_tokens": 100}
     if geo is not None:

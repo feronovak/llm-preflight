@@ -4,13 +4,13 @@ from pathlib import Path
 
 import pytest
 
+from llm_preflight.compare import compare_results
 from llm_preflight.contracts import (
     check_contract,
     contract_fixtures_declared,
     provenance,
     validate_contract_config,
 )
-from llm_preflight.features import compare_results
 from llm_preflight.runner import (
     load_config,
     run_benchmark,

@@ -2,8 +2,8 @@ import json
 
 import pytest
 
+from llm_preflight.compare import compare_results
 from llm_preflight.contracts import check_contract, provenance, validation_evaluator
-from llm_preflight.features import compare_results
 from llm_preflight.profiles import evaluate_response
 from llm_preflight.runner import validate_config_validations
 

@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from llm_preflight import cli, pricing, retirements
+from llm_preflight import plan as planning
 from llm_preflight.approval import create_approval_receipt
 
 TODAY = date(2026, 12, 23)
@@ -251,7 +252,7 @@ def test_pricing_check_still_fails_on_an_unknown_price(project, monkeypatch, cap
 
 
 def _plan_hash(config):
-    plan = cli.dry_run_plan(config, today=TODAY)
+    plan = planning.dry_run_plan(config, today=TODAY)
     receipt = create_approval_receipt(
         plan, note="ok", expires_at="2027-01-01T00:00:00+00:00", now=_NOW
     )
@@ -338,7 +339,7 @@ def test_price_replacement_or_retirement_date_change_changes_the_hash(
 
 def test_unlisted_plan_field_is_hashed(monkeypatch):
     _dated_tables(monkeypatch, price_day=FRESH, retirement_days=(FRESH, FRESH))
-    plan = cli.dry_run_plan(_many_models(), today=TODAY)
+    plan = planning.dry_run_plan(_many_models(), today=TODAY)
     receipt = create_approval_receipt(
         plan, note="ok", expires_at="2027-01-01T00:00:00+00:00", now=_NOW
     )
@@ -354,7 +355,7 @@ def test_unlisted_plan_field_is_hashed(monkeypatch):
 
 def test_hashing_leaves_the_printed_plan_unchanged(monkeypatch):
     _dated_tables(monkeypatch, price_day=STALE, retirement_days=(STALE, STALE))
-    plan = cli.dry_run_plan(_many_models(), today=TODAY)
+    plan = planning.dry_run_plan(_many_models(), today=TODAY)
     original = json.loads(json.dumps(plan))
 
     create_approval_receipt(
@@ -534,7 +535,7 @@ def test_pricing_check_fails_on_a_stale_catalog_price(project, monkeypatch, caps
 
 
 def test_a_limit_breach_stays_in_the_plan_hash(project):
-    plan = cli.dry_run_plan(_many_models(max_requests=1), today=TODAY)
+    plan = planning.dry_run_plan(_many_models(max_requests=1), today=TODAY)
     assert plan["budget_limits"]["violations"]
     cleared = {**plan, "budget_limits": {**plan["budget_limits"], "violations": []}}
 

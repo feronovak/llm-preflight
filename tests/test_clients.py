@@ -444,7 +444,7 @@ def test_native_qwen_3_8_caps_reasoning_and_answer_tokens_together(model, limit)
 
 
 def test_native_qwen_4_max_budget_bound_follows_the_combined_limit():
-    from llm_preflight.features import check_budget
+    from llm_preflight.plan import check_budget
 
     def estimate(limit):
         config = {
@@ -710,7 +710,8 @@ def test_native_qwen_preserves_an_explicit_model_token_parameter(parameter):
 def test_native_overrides_cannot_change_the_planned_request(
     monkeypatch, provider, model, key, scope, parameter, surface
 ):
-    from llm_preflight.features import check_budget, doctor_report
+    from llm_preflight.doctor import doctor_report
+    from llm_preflight.plan import check_budget
 
     raw = {parameter: 4096}
     overrides = (
@@ -749,7 +750,8 @@ def test_native_overrides_cannot_change_the_planned_request(
 def test_native_qwen_legacy_answer_limit_cannot_leave_reasoning_unbounded(
     monkeypatch, surface
 ):
-    from llm_preflight.features import check_budget, doctor_report
+    from llm_preflight.doctor import doctor_report
+    from llm_preflight.plan import check_budget
 
     model = {
         "provider": "qwen",
@@ -3342,7 +3344,8 @@ def _mistral_large_4_config(model, request):
 def test_native_mistral_large_4_refuses_greedy_sampling_without_top_p_one(
     monkeypatch, model, request_options, surface
 ):
-    from llm_preflight.features import check_budget, doctor_report
+    from llm_preflight.doctor import doctor_report
+    from llm_preflight.plan import check_budget
 
     config = _mistral_large_4_config(model, request_options)
     monkeypatch.setenv("MISTRAL_API_KEY", "test")
@@ -3363,7 +3366,7 @@ def test_native_mistral_large_4_refuses_greedy_sampling_without_top_p_one(
 def test_native_mistral_large_4_accepts_greedy_sampling_with_top_p_one(
     monkeypatch, scope, top_p
 ):
-    from llm_preflight.features import check_budget
+    from llm_preflight.plan import check_budget
 
     config = _mistral_large_4_config(
         "mistral-large-4-0",
@@ -3509,7 +3512,7 @@ def test_other_mistral_model_keeps_builtin_tests(monkeypatch, tmp_path, capsys, 
 def test_native_mistral_large_4_builtin_tests_refuse_non_object_provider_options(
     monkeypatch, tmp_path, capsys, provider_options
 ):
-    from llm_preflight.features import doctor_report
+    from llm_preflight.doctor import doctor_report
 
     config = _mistral_large_4_config(
         "mistral-large-4", {"provider_options": provider_options}
@@ -3577,7 +3580,8 @@ _PROMPT_OVERRIDE_ROUTES = [
 def test_provider_options_cannot_replace_the_planned_model_or_prompt(
     model, section, field, scope, surface
 ):
-    from llm_preflight.features import check_budget, doctor_report
+    from llm_preflight.doctor import doctor_report
+    from llm_preflight.plan import check_budget
 
     raw = {field: "other"}
     overrides = (

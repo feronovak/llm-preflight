@@ -15,6 +15,7 @@ from datetime import date
 from pathlib import PurePath
 from typing import Any
 
+from . import constants
 from .model_data import active, behaviour, behaviour_models, call_rules
 from .model_positions import (
     ABSENT,
@@ -29,7 +30,6 @@ from .model_positions import (
 )
 from .retirements import DEFAULT_MAX_AGE_DAYS, retirement_verdict
 
-RESULTS = ("still_breaks", "needs_review", "swap_only", "ok")
 _KWARGS = "**kwargs"
 _BEHAVIOUR_DATA = "behaviour data"
 # Reasons of a call judged against one model, which may not be printed.
@@ -739,7 +739,7 @@ def judge(
         "call_sites": sites,
         "call_summary": {
             "found": len(sites),
-            **{name: results.count(name) for name in RESULTS},
+            **{name: results.count(name) for name in constants.RESULTS},
             "files_not_parsed": files_not_parsed,
         },
     }

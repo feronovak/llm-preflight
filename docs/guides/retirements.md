@@ -259,12 +259,12 @@ counted. The limits:
   read only to see whether they change a module constant it uses
   (`app.MODEL = ...`, `setattr(app, "MODEL", ...)`); that constant is then not
   read.
-- An import is matched to scanned files by its dotted name, and a module beside
-  the importing file comes first; from inside a package it can also mean the
-  same name at the scan root or beside the top package, such as in `src/`. When
-  it can mean more than one scanned file, such as `import app` with `a/app.py`
-  and `b/app.py`, the constant is not read in any of them, so a call that breaks
-  there is `needs_review`.
+- An import is matched to scanned files by its dotted name. A module beside the
+  importing file comes before a same-named one elsewhere, except one in a
+  directory above it, such as at the scan root or in `src/`, which can be meant
+  too. When an import can mean more than one scanned file, such as `import app`
+  with `a/app.py` and `b/app.py`, the constant is not read in any of them, so a
+  call that breaks there is `needs_review`.
 - Not every change is seen, and a call that works can then be `still_breaks`.
   It is missed, for example, when it comes from a file outside the scan or one
   that does not parse, through `app.__dict__`, `vars(app)` or

@@ -79,7 +79,7 @@ def changed_outside(
         by_name.setdefault(module[-1], []).append(path)
     spelled = [_spells(path, modules[path], names) for path, names in wanted.items()]
     stems = {modules[path][-1] for path in wanted}
-    known = set(modules.values())
+    known = set(modules.values()) - {(root,)}  # the scanned directory itself
     found: dict[str, dict[str, set[str]]] = {}
     for path, text in sources.items():
         if not any(spells(text) for spells in spelled):
@@ -87,7 +87,7 @@ def changed_outside(
         init = ("__init__",) if _is_package(path) else ()
         changes = set(outside_changes(text, modules[path] + init, root, stems))
         for module, name, kind in changes:
-            for target in _named(module, path, modules, by_name, known - {(root,)}):
+            for target in _named(module, path, modules, by_name, known):
                 if target in wanted and name in wanted[target] | {"*"}:
                     found.setdefault(target, {}).setdefault(kind, set()).add(name)
     return {
@@ -135,22 +135,19 @@ def _named(
 ) -> list[str]:
     """The files an import in `importer` can mean.
 
-    A module beside the importer comes first; inside a package the same name at
-    the root, or beside the top package, can be meant too. Then every file whose path ends in the whole name.
-    Last, a file whose whole path ends the name, as with `app.py` scanned inside
-    `pkg`, unless the part before it is a scanned module, which then holds the
-    name itself.
+    A module beside the importer comes first, with any of the same name in a
+    directory above it: which one is meant depends on where Python is started.
+    Then every file whose path ends in the whole name. Last, a file whose whole
+    path ends the name, as with `app.py` scanned inside `pkg`, unless the part
+    before it is a scanned module, which then holds the name itself.
     """
     here: Module | None = PurePath(importer).parent.parts
     if not module[0]:  # relative to a package named at run time
         module, here = module[1:], None
     paths = by_name.get(module[-1], [])
-    if here is not None and (
-        beside := [p for p in paths if modules[p] == here + module]
-    ):
-        if (above := _above_packages(here, modules)) != here:
-            beside += [p for p in paths if modules[p] in (above + module, module)]
-        return beside
+    if here is not None and any(modules[p] == here + module for p in paths):
+        above = {here[:depth] + module for depth in range(len(here) + 1)}
+        return [p for p in paths if modules[p] in above]
     if fits := [p for p in paths if modules[p][-len(module) :] == module]:
         return fits
     for size in range(len(module) - 1, 0, -1):
@@ -159,14 +156,6 @@ def _named(
             holds = before in known or (here is not None and here + before in known)
             return [] if holds else fits
     return []
-
-
-def _above_packages(here: Module, modules: dict[str, Module]) -> Module:
-    """The directory that holds the top package around `here`, such as `src`;
-    `here` itself when it is no package."""
-    while here and str(PurePath(*here, "__init__.py")) in modules:
-        here = here[:-1]
-    return here
 
 
 def _may_be_providers(call: Call, provider_of: Callable[[str], str | None]) -> bool:

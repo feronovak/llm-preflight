@@ -2183,3 +2183,63 @@ def test_a_body_that_named_another_model_adds_no_failure(tmp_path, change):
     }
 
     assert _results(tmp_path, files) == {"app.py": "needs_review"}
+
+
+# A module looked up by name and then bound to a name.
+
+LOOKUPS = [
+    "cfg = importlib.import_module('.app', __package__)\n",
+    "cfg = importlib.import_module('.app', name)\n",
+    "cfg: object = importlib.import_module('.app', package=__package__)\n",
+    "if (cfg := importlib.import_module('.app', __package__)):\n    pass\n",
+    "cfg = importlib.import_module('.app', 'pkg')\n",
+    "cfg = importlib.import_module('pkg.app')\n",
+    "cfg = sys.modules['pkg.app']\n",
+]
+LOOKUP_IDS = ["run time", "variable", "annotated", "walrus", "literal", "full", "sys"]
+
+
+@pytest.mark.parametrize(
+    ("use", "result"),
+    [
+        ("cfg.TEMP = 1\n", "needs_review"),
+        ("setattr(cfg, 'TEMP', 1)\n", "needs_review"),
+        ("print(cfg.TEMP)\n", "still_breaks"),
+        ("tune(cfg)  # TEMP\n", "still_breaks"),
+    ],
+    ids=["changed", "setattr", "read", "passed on"],
+)
+@pytest.mark.parametrize("lookup", LOOKUPS, ids=LOOKUP_IDS)
+def test_a_looked_up_module_bound_to_a_name(tmp_path, lookup, use, result):
+    files = {
+        "pkg/app.py": _caller(ASKS["number"]),
+        "pkg/other.py": f"import importlib\nimport sys\n{lookup}{use}",
+    }
+
+    assert _results(tmp_path, files) == {"pkg/app.py": result}
+
+
+@pytest.mark.parametrize(
+    "lookup",
+    [
+        "cfg = importlib.import_module(name)\n",
+        "cfg = importlib.import_module('.', __package__)\n",
+        "cfg = importlib.import_module('..', 'pkg.sub')\n",
+        "cfg = sys.modules[__name__]\n",
+    ],
+    ids=["unknown", "package itself", "parent", "own module"],
+)
+def test_a_lookup_that_names_no_module_leaves_the_verdict(tmp_path, lookup):
+    other = f"import importlib\nimport sys\n{lookup}cfg.TEMP = 1\ntune(cfg)\n"
+    files = {"pkg/app.py": _caller(ASKS["number"]), "pkg/other.py": other}
+
+    assert _results(tmp_path, files) == {"pkg/app.py": "still_breaks"}
+
+
+@pytest.mark.parametrize("top", ["", "src/"], ids=["scan root", "between"])
+def test_a_module_above_the_importer_can_be_meant_beside_its_sibling(tmp_path, top):
+    change = {f"{top}a/main.py": "import config\nconfig.TEMP = 1\n"}
+
+    assert _two(
+        tmp_path, change, first=f"{top}config.py", second=f"{top}a/config.py"
+    ) == ("needs_review", "needs_review")

@@ -1877,5 +1877,6 @@ def outside_changes(
             if kind is None:
                 continue
             for dotted in imports.of(node):
-                if len(dotted) > 1:
+                # A module that is only the empty marker names nothing.
+                if any(dotted[:-1]):
                     yield dotted[:-1], dotted[-1], kind

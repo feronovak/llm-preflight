@@ -42,6 +42,7 @@ from .retirements import today_utc
 from .runner import (
     canonical_test_selector,
     load_config,
+    require_prompt_selection,
     run_benchmark,
     validate_config_validations,
     validate_prompt_type,
@@ -1462,6 +1463,7 @@ def _call(
     if name == "dry_run_plan":
         config = _readonly_config(_path(arguments["config"], workspace))
         validate_prompt_type(config)
+        require_prompt_selection(config, config.get("profiles"))
         today = today_utc()
         plan = dry_run_plan(config, today=today, pricing_evidence=True)
         return _tool_result(

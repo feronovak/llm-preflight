@@ -1441,10 +1441,10 @@ def test_prompts_only_config_says_to_select_a_prompt(
     receipt = tmp_path / "r.json"
     _, out = _migrate(monkeypatch, capsys, path, "--output", str(target))
     assert "select a custom prompt before running the benchmark" in out.out
-    _record(spend, monkeypatch, capsys, target, receipt)
-    code, out = _smoke(monkeypatch, capsys, tmp_path, path, target, receipt)
+    code, out = _main(monkeypatch, capsys, _record_args(target, receipt))
     assert code == 2 and "select a custom prompt" in out.err
-    assert _none_spent(spend)
+    assert not receipt.exists()
+    assert spend["benchmark"] == 0
 
 
 @pytest.mark.parametrize(

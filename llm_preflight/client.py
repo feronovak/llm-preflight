@@ -252,6 +252,82 @@ def _validate_openai_standard_pricing(
         raise ValueError(f"{family} preflight supports 30m cache-write pricing only")
 
 
+def reply_limit(options: dict[str, Any]) -> Any:
+    """The output limit a request sends and the cost estimate prices, as set."""
+    return options.get(
+        "max_output_tokens", options.get("max_tokens", DEFAULT_MAX_OUTPUT_TOKENS)
+    )
+
+
+def is_output_limit(limit: Any) -> bool:
+    """Whether a reply limit is a positive whole number, so it bounds a reply."""
+    return isinstance(limit, int) and not isinstance(limit, bool) and limit > 0
+
+
+def sent_provider_options(
+    model: dict[str, Any], options: dict[str, Any]
+) -> dict[str, Any]:
+    """The ``provider_options`` fields that go into this model's request body."""
+    return _provider_options(options, _merged_section(model))
+
+
+# Options that make the provider add input the prompt does not show: stored
+# content or earlier turns. `cached_content` is Google's other spelling.
+_UNCOUNTED_INPUT_KEYS = (
+    "cachedContent",
+    "cached_content",
+    "previous_response_id",
+    "conversation",
+)
+# Options that let the provider search or call a server, unless switched off.
+_HOSTED_KEYS = (
+    "search_parameters",
+    "enable_search",
+    "plugins",
+    "mcp_servers",
+    "data_sources",
+)
+_GEMINI_FUNCTION_KEYS = frozenset({"functionDeclarations", "function_declarations"})
+
+
+def _is_client_tool(tool: Any) -> bool:
+    """Whether the request holds the tool's whole definition and the caller runs it."""
+    if not isinstance(tool, dict):
+        return False
+    if _GEMINI_FUNCTION_KEYS & tool.keys():
+        return tool.keys() <= _GEMINI_FUNCTION_KEYS
+    if "type" in tool:
+        return tool["type"] in ("function", "custom")
+    return "name" in tool
+
+
+def _is_switched_off(key: str, value: Any) -> bool:
+    """Whether a hosted setting's value leaves the search or server unused."""
+    if key == "search_parameters":
+        # Its mode is "on" when left out, so an empty object searches.
+        return value is None or (isinstance(value, dict) and value.get("mode") == "off")
+    return not value
+
+
+def unseen_cost_settings(model: dict[str, Any], options: dict[str, Any]) -> list[str]:
+    """The settings that add input or fees whose size cannot be known."""
+    sent = sent_provider_options(model, options)
+    keys = [key for key in _UNCOUNTED_INPUT_KEYS if key in sent]
+    keys += [key for key in _HOSTED_KEYS if not _is_switched_off(key, sent.get(key))]
+    # An empty object already switches this search on.
+    if sent.get("web_search_options") is not None:
+        keys.append("web_search_options")
+    tools = sent.get("tools")
+    if tools and not (isinstance(tools, list) and all(map(_is_client_tool, tools))):
+        keys.append("tools")
+    settings = [f"request.provider_options.{key}" for key in keys]
+    if model.get("provider") == "openrouter" and str(model.get("model")).endswith(
+        ":online"
+    ):
+        settings.append("the :online model suffix")
+    return settings
+
+
 _OUTPUT_LIMIT_KEYS = frozenset(
     {"max_tokens", "max_completion_tokens", "max_output_tokens"}
 )
@@ -329,9 +405,7 @@ _GEMINI_SNAKE_CASE_FIELDS = {
 
 def _validate_gemini_generation_config(options: dict[str, Any]) -> None:
     """Refuse generation settings the cost estimate would not see."""
-    limit = options.get(
-        "max_output_tokens", options.get("max_tokens", DEFAULT_MAX_OUTPUT_TOKENS)
-    )
+    limit = reply_limit(options)
     provider_options = _provider_options(options, "gemini")
     if "generation_config" in provider_options:
         raise ValueError(
@@ -1020,9 +1094,7 @@ class OpenAICompatibleClient(ProviderClient):
         }
         if "temperature" in options and _supports_temperature(self.model):
             body["temperature"] = options["temperature"]
-        limit = options.get(
-            "max_output_tokens", options.get("max_tokens", DEFAULT_MAX_OUTPUT_TOKENS)
-        )
+        limit = reply_limit(options)
         parameter = self.model.get("max_tokens_parameter", "max_tokens")
         body[parameter] = limit
         body.update(
@@ -1287,9 +1359,7 @@ class OpenAIResponsesClient(OpenAICompatibleClient):
         }
         if options.get("system_prompt"):
             body["instructions"] = options["system_prompt"]
-        limit = options.get(
-            "max_output_tokens", options.get("max_tokens", DEFAULT_MAX_OUTPUT_TOKENS)
-        )
+        limit = reply_limit(options)
         body["max_output_tokens"] = limit
         body.update(_provider_options(options, "openai"))
         return body
@@ -1492,9 +1562,7 @@ class AnthropicClient(ProviderClient):
             "model": self.model["model"],
             "messages": [{"role": "user", "content": prompt}],
             "stream": True,
-            "max_tokens": options.get(
-                "max_output_tokens", options.get("max_tokens", 256)
-            ),
+            "max_tokens": reply_limit(options),
         }
         if "temperature" in options and _supports_temperature(self.model):
             body["temperature"] = options["temperature"]
@@ -1615,9 +1683,7 @@ class GeminiClient(ProviderClient):
         generation = body["generationConfig"]
         if "temperature" in options and _supports_temperature(self.model):
             generation["temperature"] = options["temperature"]
-        limit = options.get(
-            "max_output_tokens", options.get("max_tokens", DEFAULT_MAX_OUTPUT_TOKENS)
-        )
+        limit = reply_limit(options)
         generation["maxOutputTokens"] = limit
         validate_native_request_options(self.model, options)
         if options.get("system_prompt"):
@@ -1628,6 +1694,11 @@ class GeminiClient(ProviderClient):
         if self.model["model"] in GEMINI_4_MODELS:
             for parameter in ("temperature", "topP", "topK"):
                 generation.pop(parameter, None)
+            if not is_output_limit(limit):
+                raise ValueError(
+                    "Gemini 4 needs request.max_output_tokens to be a positive "
+                    "whole number"
+                )
             if limit > 65_536:
                 raise ValueError(
                     "Gemini 4 synchronous output is limited to 65536 tokens"

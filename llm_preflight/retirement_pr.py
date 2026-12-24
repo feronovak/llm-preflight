@@ -23,7 +23,7 @@ from typing import Any
 from .approval import create_approval_receipt, write_approval_receipt
 from .attestation import printable
 from .call_sites import model_key, uncovered, unplaced_note, using
-from .features import _file_model_entries
+from .features import _file_model_entries, unknown_cost_reason
 from .git import run_git
 from .migrate import (
     _COPIED,
@@ -318,7 +318,8 @@ def _contract_gap(
     if "prompt" not in settings and "profiles" not in settings:
         return "the contract has only prompts; add a prompt or profiles"
     if plan["maximum_estimated_cost_usd"] is None:
-        return "the plan is unbounded: a replacement has no bundled price"
+        reason = unknown_cost_reason(settings) or "a replacement has no bundled price"
+        return f"the plan is unbounded: {reason}"
     if any(not swap["covered"] for swap in swaps):
         return "some retiring IDs are not covered by the contract"
     return None

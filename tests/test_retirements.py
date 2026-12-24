@@ -191,7 +191,7 @@ def test_retired_row_without_replacement_says_so(table):
 
 
 def test_stale_row_is_inconclusive_and_points_at_the_page(table):
-    verdict = retirement_verdict("openai", "gpt-old-row", TODAY)
+    verdict = retirement_verdict("openai", "gpt-aged-31", TODAY)
     assert verdict["status"] == "stale"
     assert verdict["decision"] == "inconclusive"
     assert "older than 30 days" in verdict["reason"]
@@ -427,7 +427,9 @@ def test_gpt_5_5_cyber_preview_is_retiring_without_replacement():
     )
     last = retirement_verdict("openai", model, date(2027, 2, 1))
     assert (last["status"], last["decision"]) == ("retired", "fail")
-    assert retirement_verdict("openai", model, date(2027, 1, 22))["status"] == "stale"
+    aged = retirement_verdict("openai", model, date(2027, 1, 22))
+    assert aged["status"] == "retiring"
+    assert "older than 30 days" in aged["reason"]
     assert retirement_verdict("openai", "gpt-5.5", date(2026, 11, 18))["status"] == (
         "unknown"
     )
@@ -550,9 +552,10 @@ def test_snapshot_valid_until_is_oldest_row_plus_window(table):
     )
     # Last valid day: one day later the row is stale.
     on_limit = date.fromisoformat(summary["valid_until"])
-    assert retirement_verdict("openai", "gpt-old-row", on_limit)["status"] != "stale"
+    note = "older than 30 days"
+    assert note not in retirement_verdict("openai", "gpt-old-row", on_limit)["reason"]
     day_after = on_limit + timedelta(days=1)
-    assert retirement_verdict("openai", "gpt-old-row", day_after)["status"] == "stale"
+    assert note in retirement_verdict("openai", "gpt-old-row", day_after)["reason"]
 
 
 def test_report_valid_until_comes_from_the_selected_rows_only(table):
@@ -776,7 +779,7 @@ def alias_table(monkeypatch):
         ("claude-sonnet-4-0", "claude-sonnet-4-20250514", "claude-sonnet-new"),
         ("claude-3-7-sonnet-latest", "claude-3-7-sonnet-20250219", "claude-sonnet-new"),
         ("Claude-Opus-4-1", "claude-opus-4-1-20250805", "claude-opus-new"),
-        ("claude-twin", "claude-twin-20250101", None),
+        ("claude-twin", "claude-twin-20250201", None),
     ],
 )
 def test_anthropic_alias_resolves_to_dated_row_verdict(

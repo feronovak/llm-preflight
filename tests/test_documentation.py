@@ -920,7 +920,7 @@ def test_retirements_guide_documents_the_verdict_and_its_upkeep():
     assert (
         "retirement" in cli_reference.split("`--audit-source PATH`")[1].split("\n")[0]
     )
-    assert "3 retiring or stale" in cli_reference.split("| `--ci` |")[1].split("\n")[0]
+    assert "3 retiring," in cli_reference.split("| `--ci` |")[1].split("\n")[0]
     assert "retirement" in cli_reference.split("| `--doctor` |")[1].split("\n")[0]
     assert "retirement" in cli_reference.split("| `--dry-run` |")[1].split("\n")[0]
     assert "**Last reviewed:** 2026-12-22 · **As of:** v2.32.6" in feature_map
@@ -941,8 +941,9 @@ def test_stale_cliff_wording_spares_retired_models_and_names_the_date():
     guide = " ".join((ROOT / "docs/guides/retirements.md").read_text().split())
     changelog = " ".join((ROOT / "CHANGELOG.md").read_text().split())
 
-    assert "returns 3 for every non-retired model in the snapshot" in guide
-    assert "retired stays 1" in guide
+    assert "every active model in the snapshot reports `stale`" in guide
+    assert "exits 3 only with `--require-fresh-data`" in guide
+    assert "retired models `1`" in guide
     assert "stale from the 31st day after the 2026-12-22 review date" in guide
     assert "returns 3 for every non-retired model in the snapshot" in changelog
     assert "2026-11-09" in changelog

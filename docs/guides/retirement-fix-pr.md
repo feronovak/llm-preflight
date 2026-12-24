@@ -134,7 +134,7 @@ Merging stays a human decision.
   the `token` of the `prepare` checkout step.
 - `retirement-pr` cannot be combined with `run-paid`, `attest` or `sign`.
 - The snapshot is the one bundled in the package version you install: a row
-  stale for more than 30 days is skipped, so keep the
+  older than 30 days is skipped, so keep the
   [pin current](../automation/github-action.md#keep-the-pin-current).
 - The check proves your contract on the replacement for the models and
   prompts in `benchmark.json`; IDs outside it are listed as not covered.

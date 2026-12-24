@@ -228,7 +228,9 @@ def test_release_freshness_agrees_with_cli_at_snapshot_boundaries(
     for example in script.EXAMPLES:
         path = ROOT / "examples" / f"{example}.json"
         status, report = _cli_json(
-            monkeypatch, capsys, [str(path), "--pricing-check", "--no-env-file"]
+            monkeypatch,
+            capsys,
+            [str(path), "--pricing-check", "--require-fresh-data", "--no-env-file"],
         )
         reasons = script.pricing_reasons(path, today)
         assert bool(reasons) == (status != 0), (today, example, reasons, report)
@@ -241,7 +243,13 @@ def test_release_freshness_agrees_with_cli_at_snapshot_boundaries(
     status, report = _cli_json(
         monkeypatch,
         capsys,
-        ["--audit-source", str(ROOT / "examples"), "--ci", "--json"],
+        [
+            "--audit-source",
+            str(ROOT / "examples"),
+            "--ci",
+            "--require-fresh-data",
+            "--json",
+        ],
     )
     decision, reasons = script.retirement_reasons(ROOT / "examples", today)
     assert decision == report["decision"]

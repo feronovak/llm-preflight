@@ -155,8 +155,9 @@ selection or any bound changes, including a package upgrade that changes the
 plan. `approve` sends no request.
 
 The digest covers the plan as built on the approval's UTC creation date, so a
-price snapshot growing stale or a retirement date passing does not void it. A
-change to prices, including a scheduled price change taking effect, to models,
+retirement date passing does not void it. Review dates are not part of the
+[plan hash](../automation/change-plans.md#what-the-plan-hash-covers), so a data
+refresh that only moves them does not void it either. A change to prices, including a scheduled price change taking effect, to models,
 requests or tests does. Each run still applies its own pricing checks on the
 day it runs.
 
@@ -176,8 +177,10 @@ lists every selected direct model and OpenRouter route as `priced`, `undated`,
 date is `undated` and names the date correction required. Mock fixtures remain
 in the report as pricing-exempt because they cannot create paid provider usage.
 Treat unknown or stale prices as a reason not to compare cost rankings.
-`--pricing-check` exits nonzero for those two states; it also exits nonzero for
-an undated price when `"require_current_pricing": true` is set.
+`--pricing-check` exits nonzero for an unknown price and for a stale catalog
+price. A stale price from the bundled snapshot or your models data file is a
+warning and exits 0; add `--require-fresh-data` to fail on it. With
+`"require_current_pricing": true`, every stale or undated price fails.
 
 That setting prevents a paid run until every billable selected route has a
 current dated price. The freshness window applies to every billable source,

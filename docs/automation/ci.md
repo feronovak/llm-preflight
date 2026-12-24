@@ -104,7 +104,9 @@ expected inconclusive status:
 
 Set `max_requests` and `max_estimated_cost_usd` in the config to prevent
 unexpected spend. Unknown pricing prevents cost-ceiling enforcement, so treat a
-failed `--pricing-check` as a failed preflight.
+failed `--pricing-check` as a failed preflight. Stale bundled prices and
+retirement rows only warn; add `--require-fresh-data` to `--pricing-check` or
+`--ci` if your pipeline must fail on them.
 
 Refresh OpenRouter catalog prices locally, review the printed field-level diff,
 then write only when it is expected. The catalog lookup is public and does not

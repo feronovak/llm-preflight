@@ -28,6 +28,7 @@ from .redaction import redact_secrets
 from .retirements import (
     DEFAULT_MAX_AGE_DAYS,
     chain_text,
+    ci_decision,
     cleared_retirement,
     output_fields,
     retirement_verdict,
@@ -604,12 +605,26 @@ def build_report(
     return redacted
 
 
+def exit_decision(report: dict[str, Any], run: bool, require_fresh: bool) -> str:
+    """`--run` keeps the reported decision; `--ci` alone only warns on stale rows."""
+    if run:
+        return str(report["decision"])
+    return ci_decision(report["decision"], report["models"], require_fresh)
+
+
 def exit_code(decision: str, ci: bool, run: bool = False) -> int:
     return EXIT_CODES.get(decision, 0) if ci or run else 0
 
 
-def _exit_line(decision: str, ci: bool, run: bool) -> str:
+def _exit_line(report: dict[str, Any], ci: bool, run: bool, require_fresh: bool) -> str:
+    decision = exit_decision(report, run, require_fresh)
     code = EXIT_CODES.get(decision, 0)
+    if decision != report["decision"]:
+        flag = "(--ci)" if ci else "— --ci also exits 0 on this decision"
+        return (
+            f"Exit 0 {flag}: a stale snapshot row on an active model is a warning; "
+            "add --require-fresh-data to exit 3."
+        )
     if run:
         return f"Exit {code} (--run)."
     if ci:
@@ -684,12 +699,16 @@ def _candidate_lines(report: dict[str, Any]) -> list[str]:
 
 
 def format_report(
-    report: dict[str, Any], ci: bool = False, run: bool = False, reading: bool = False
+    report: dict[str, Any],
+    ci: bool = False,
+    run: bool = False,
+    reading: bool = False,
+    require_fresh: bool = False,
 ) -> str:
     """Text rendered from the report dict only."""
     lines = [
         f"Decision: {report['decision']}",
-        _exit_line(report["decision"], ci, run),
+        _exit_line(report, ci, run, require_fresh),
         _written_line(report, reading or run),
     ]
     lines.extend(f"Warning: {warning}" for warning in report["warnings"])

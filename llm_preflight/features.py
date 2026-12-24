@@ -292,7 +292,7 @@ def estimate_budget(
     }
 
 
-_COVERAGE_REFUSAL = (
+COVERAGE_REFUSAL = (
     "pricing coverage is incomplete; run --pricing-check and resolve "
     "unknown, undated, or stale model prices before a paid benchmark"
 )
@@ -329,7 +329,7 @@ def budget_limits(
             require_current_pricing=True,
         )
         if not coverage["enforcement_ok"]:
-            violations.append(_COVERAGE_REFUSAL)
+            violations.append(COVERAGE_REFUSAL)
     if request_cap is not None and budget["possible_requests"] > request_cap:
         violations.append(
             f"possible requests {budget['possible_requests']} exceed max_requests {max_requests}"

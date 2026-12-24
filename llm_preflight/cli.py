@@ -91,12 +91,14 @@ from .features import (
 from .interactive import InteractiveServices, select_interactively
 from .migrate import build_report as build_migrate_report
 from .migrate import exit_code as migrate_exit_code
+from .migrate import exit_decision as migrate_exit_decision
 from .migrate import format_report as format_migrate_report
 from .migrate import models_data_flag
 from .presets import preset_warnings
 from .pricing import (
     annotate_coverage,
     owner_price_warnings,
+    pricing_check_passes,
     pricing_coverage_report,
     pricing_freshness_report,
     resolve_pricing,
@@ -116,8 +118,10 @@ from .retirements import (
 )
 from .retirements import (
     chain_text,
+    ci_decision,
     cleared_retirement,
     expiry_notice,
+    is_stale_warning,
     output_fields,
     retirement_report,
     retirement_verdict,
@@ -427,9 +431,36 @@ def _check_quick_providers(models: list[dict[str, Any]]) -> None:
 _RETIREMENT_EXIT = {"fail": 1, "inconclusive": 3}
 
 
+_STALE_WARNING = (
+    "a stale snapshot row on an active model is a warning; "
+    "add --require-fresh-data to exit 3"
+)
+
+
 def _retirement_exit(decision: str, ci: bool) -> None:
     if ci and decision in _RETIREMENT_EXIT:
         raise SystemExit(_RETIREMENT_EXIT[decision])
+
+
+def _checked_retirement_exit(
+    decision: str, verdicts: list[dict[str, Any]], args: argparse.Namespace
+) -> None:
+    """The `--ci` exit of `--doctor` and `--dry-run`, saying why a stale row passed."""
+    exits_on = ci_decision(decision, verdicts, args.require_fresh_data)
+    if args.ci and exits_on != decision:
+        print(f"Warning: {_STALE_WARNING}.", file=sys.stderr)
+    _retirement_exit(exits_on, args.ci)
+
+
+def _old_row_note(verdict: dict[str, Any]) -> str:
+    """`retiring` does not say that its row is old, so text adds it."""
+    age = verdict.get("data_age_days") or 0
+    if verdict["status"] != "retiring" or age <= ROW_MAX_AGE_DAYS:
+        return ""
+    return (
+        f"; snapshot row reviewed {verdict['as_of']} is older than "
+        f"{ROW_MAX_AGE_DAYS} days"
+    )
 
 
 def _retirement_phrase(verdict: dict[str, Any]) -> str:
@@ -446,7 +477,7 @@ def _retirement_phrase(verdict: dict[str, Any]) -> str:
         alias = (
             f" (alias of {verdict['matched_id']})" if "matched_id" in verdict else ""
         )
-        return f"{status} {when}, {tail}{alias}"
+        return f"{status} {when}, {tail}{alias}{_old_row_note(verdict)}"
     if status == "alias_unmapped":
         return f"alias_unmapped (candidates: {', '.join(verdict['alias_candidates'])})"
     if status == "stale":
@@ -456,7 +487,8 @@ def _retirement_phrase(verdict: dict[str, Any]) -> str:
 
 def _retirement_brief(entry: dict[str, Any]) -> str:
     when = entry.get("retirement_date")
-    return f"{entry['status']} {when}" if when else entry["status"]
+    brief = f"{entry['status']} {when}" if when else entry["status"]
+    return brief + _old_row_note(entry)
 
 
 def _next_block(payload: dict[str, Any], entries: list[dict[str, Any]]) -> list[str]:
@@ -532,6 +564,13 @@ def _audit_ci_reason(
             f"{_counted(unmapped_ids, 'alias', 'aliases')} could not be mapped "
             "to a snapshot row"
         )
+    notes.extend(_unverified_notes(unknown_ids, runtime_built))
+    return "; ".join([part for part in [base, *notes] if part]) + "."
+
+
+def _unverified_notes(unknown_ids: int, runtime_built: int) -> list[str]:
+    """What an audit could not check, for the exit line."""
+    notes = []
     if unknown_ids:
         notes.append(
             f"{_counted(unknown_ids, 'reference')} "
@@ -543,7 +582,7 @@ def _audit_ci_reason(
             f"{_counted(runtime_built, 'runtime-built reference')} "
             f"{'is' if runtime_built == 1 else 'are'} not verified"
         )
-    return "; ".join([part for part in [base, *notes] if part]) + "."
+    return notes
 
 
 def _audit_exit_line(
@@ -554,8 +593,14 @@ def _audit_exit_line(
     unmapped_ids: int = 0,
     retiring_refs: int = 0,
     runtime_built: int = 0,
+    exits_on: str | None = None,
 ) -> str:
-    code = _RETIREMENT_EXIT.get(decision, 0)
+    """`exits_on` is the decision `--ci` exits on when stale rows only warn."""
+    code = _RETIREMENT_EXIT.get(exits_on or decision, 0)
+    if exits_on and exits_on != decision:
+        notes = [_STALE_WARNING, *_unverified_notes(unknown_ids, runtime_built)]
+        flag = "(--ci)" if ci else "— --ci also exits 0 on this decision"
+        return f"Exit 0 {flag}: {'; '.join(notes)}."
     if ci:
         reason = (
             _audit_ci_reason(
@@ -639,8 +684,15 @@ def _audit_unresolved_lines(unresolved: list[dict[str, Any]]) -> list[str]:
     return lines
 
 
+def _audit_verdicts(audit: dict[str, Any]) -> list[dict[str, Any]]:
+    return [item["retirement"] for item in audit["references"]]
+
+
 def _format_audit_source(
-    audit: dict[str, Any], show_all: bool = False, ci: bool = False
+    audit: dict[str, Any],
+    show_all: bool = False,
+    ci: bool = False,
+    require_fresh: bool = False,
 ) -> str:
     files_lines = [
         _AUDIT_FILE_SELECTION[audit["file_selection"]].format(
@@ -696,8 +748,14 @@ def _format_audit_source(
             True,
             unknown,
             unmapped_ids,
-            retiring,
+            retiring
+            - (
+                0
+                if require_fresh
+                else sum(map(is_stale_warning, _audit_verdicts(audit)))
+            ),
             audit["coverage"]["runtime_built"],
+            ci_decision(audit["decision"], _audit_verdicts(audit), require_fresh),
         ),
         *files_lines,
         _audit_coverage_line(audit["coverage"]),
@@ -2963,13 +3021,24 @@ def _migrate_main(argv: list[str]) -> None:
     parser.add_argument(
         "--ci", action="store_true", help="exit 1 on fail and 3 on inconclusive"
     )
+    _add_require_fresh_argument(parser, "with --ci and without --run")
     parser.add_argument("--json", action="store_true", help="print the report as JSON")
     _add_models_data_argument(parser)
     args = parser.parse_args(argv)
+    if args.require_fresh_data and (args.run or not args.ci):
+        parser.error("--require-fresh-data needs --ci without --run")
     _migrate_args(parser, args)
     args.output_dir = args.output_dir or Path("results")
     with model_data.applied(_load_models_data(parser, args.models_data)):
         _migrate_report(args)
+
+
+def _add_require_fresh_argument(parser: argparse.ArgumentParser, when: str) -> None:
+    parser.add_argument(
+        "--require-fresh-data",
+        action="store_true",
+        help=f"{when}, fail on stale data instead of warning",
+    )
 
 
 def _add_models_data_argument(parser: argparse.ArgumentParser) -> None:
@@ -3011,10 +3080,14 @@ def _migrate_report(args: argparse.Namespace) -> None:
             ci=args.ci,
             run=args.run,
             reading=bool(args.verify_approval_receipt),
+            require_fresh=args.require_fresh_data,
         ),
         end="\n" if args.json else "",
     )
-    code = migrate_exit_code(report["decision"], args.ci, args.run)
+    decision = migrate_exit_decision(report, args.run, args.require_fresh_data)
+    code = migrate_exit_code(decision, args.ci, args.run)
+    if args.ci and args.json and decision != report["decision"]:
+        print(f"Warning: {_STALE_WARNING}.", file=sys.stderr)
     if code:
         raise SystemExit(code)
 
@@ -4080,8 +4153,11 @@ def main() -> None:
         action="store_true",
         help=(
             "non-zero exit for baseline regressions and, with --audit-source, "
-            "--doctor or --dry-run, for retirement verdicts (1 retired, 3 retiring or stale)"
+            "--doctor or --dry-run, for retirement verdicts (1 retired, 3 retiring)"
         ),
+    )
+    _add_require_fresh_argument(
+        parser, "with --pricing-check, or --ci on an audit, doctor or dry run"
     )
     parser.add_argument(
         "--matrix", action="store_true", help="print model-by-profile quality matrix"
@@ -4223,11 +4299,34 @@ def main() -> None:
         _run_main(parser, args)
 
 
+def _require_fresh_has_effect(args: argparse.Namespace) -> bool:
+    """Whether the mode that will run reads `--require-fresh-data`.
+
+    The order follows `_run_main`: the first mode that matches is the one.
+    """
+    if args.init is not None or args.diff:
+        return False
+    if args.audit_source:
+        return bool(args.ci)
+    if args.contract_check or args.change_plan:
+        return False
+    if args.doctor:
+        return bool(args.ci)
+    if args.pricing_check:
+        return True
+    return bool(args.ci and args.dry_run and not args.catalog)
+
+
 def _run_main(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
     path: Path | None = None
     environment: dict[str, Any] | None = None
     deferred_env_path: Path | None = None
     try:
+        if args.require_fresh_data and not _require_fresh_has_effect(args):
+            parser.error(
+                "--require-fresh-data needs --pricing-check, or --ci with "
+                "--audit-source, --doctor or --dry-run"
+            )
         if args.all and not args.audit_source:
             parser.error("--all requires --audit-source")
         if args.trust_result_routes and not args.replay:
@@ -4288,10 +4387,22 @@ def _run_main(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None
             print(
                 json.dumps(audit, indent=2)
                 if args.json
-                else _format_audit_source(audit, show_all=args.all, ci=args.ci),
+                else _format_audit_source(
+                    audit,
+                    show_all=args.all,
+                    ci=args.ci,
+                    require_fresh=args.require_fresh_data,
+                ),
                 end="\n" if args.json else "",
             )
-            _retirement_exit(audit["decision"], args.ci)
+            exits_on = ci_decision(
+                audit["decision"],
+                _audit_verdicts(audit),
+                args.require_fresh_data,
+            )
+            if args.ci and args.json and exits_on != audit["decision"]:
+                print(f"Warning: {_STALE_WARNING}.", file=sys.stderr)
+            _retirement_exit(exits_on, args.ci)
             return
         if args.migration_check and args.quick:
             parser.error("--migration-check requires a benchmark configuration")
@@ -4465,7 +4576,11 @@ def _run_main(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None
             )
             if not report_data["ok"]:
                 raise SystemExit(1)
-            _retirement_exit(report_data["retirement"]["decision"], args.ci)
+            _checked_retirement_exit(
+                report_data["retirement"]["decision"],
+                report_data["retirement"]["models"],
+                args,
+            )
             return
         if args.pricing_check:
             report_data = annotate_coverage(
@@ -4476,8 +4591,17 @@ def _run_main(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None
                 today_utc(),
             )
             print(json.dumps(report_data, indent=2))
-            if not report_data["enforcement_ok"]:
+            strict = args.require_fresh_data or bool(
+                config.get("require_current_pricing")
+            )
+            if not pricing_check_passes(report_data, strict):
                 raise SystemExit(1)
+            if stale := report_data["summary"]["stale"]:
+                print(
+                    f"Warning: {_counted(stale, 'stale price')}; "
+                    "add --require-fresh-data to exit 1.",
+                    file=sys.stderr,
+                )
             return
         owner_models = list(config.get("models", []))
         if args.changed_since:
@@ -4588,7 +4712,11 @@ def _run_main(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None
                 raise SystemExit(1)
             if not args.interactive:
                 _raise_limit_breach(plan)
-            _retirement_exit(plan["retirements"]["decision"], args.ci)
+            _checked_retirement_exit(
+                plan["retirements"]["decision"],
+                _output_retirements(plan, today_utc()),
+                args,
+            )
             return
         check_budget(_budget_config(config, profile_selector))
         use_color = sys.stdout.isatty()

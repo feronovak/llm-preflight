@@ -122,7 +122,7 @@ Bundled retirement rows were rechecked on **2026-12-22**, except three OpenAI
 rows, the nine non-retired Bedrock rows and the three deprecated Mistral rows (**2026-12-19**), the two retired Gemini 2.5 rows, the retired Bedrock Sonnet 4 row and the MiniMax and other Mistral rows (**2026-12-23**; retired, so `--ci` keeps returning `1`, while `migrate` and `retirement-pr` report them `snapshot_stale` from day 31 after that review), the
 `gemini-4-argon` row (**2026-12-21**; retired since 2026-12-15, so `--ci` keeps returning `1` and the 2027-01-21 age limit never applies), the two Meta rows (**2026-12-15**; retired since 2026-12-16, so `--ci` keeps returning `1` and the 2027-01-15 age limit never applies), the twelve retired OpenAI gpt-5 and o3 rows (**2026-12-16**), the `MAI-Thinking-1` row (**2026-12-18**) and the `gemini-helium` row (**2026-12-19**).
 Non-retired rows become stale on **2027-01-22** (day 31; the three OpenAI rows, the non-retired Bedrock rows and the three deprecated Mistral rows on
-2027-01-19, the `MAI-Thinking-1` row on 2027-01-18, the `gemini-helium` row on 2027-01-19), and `--ci` then returns `3`; retired models still return `1`. Pricing snapshots have their own review dates and expiry.
+2027-01-19, the `MAI-Thinking-1` row on 2027-01-18, the `gemini-helium` row on 2027-01-19). `--ci` then warns for active models and exits 3 only with `--require-fresh-data`; retiring models still return `3` and retired models `1`. Pricing snapshots have their own review dates and expiry.
 
 To turn the findings into a draft pull request that swaps the IDs and checks
 the replacement, see the [retirement fix pull request](retirement-fix-pr.md).
@@ -185,13 +185,13 @@ and an exit 0 is not evidence that none is in use.
 | Status | Meaning | Decision |
 |---|---|---|
 | `retired` | The retirement date is today (UTC) or earlier, or the page lists the model as retired. | fail |
-| `retiring` | A future retirement or deprecation is announced. An alias redirected to another model with no shutdown date is `active`, not `retiring`. | inconclusive |
-| `stale` | The snapshot row was reviewed more than 30 days ago, counted in UTC days like the pricing snapshot. Update llm-preflight or read the official page. | inconclusive |
+| `retiring` | A future retirement or deprecation is announced. A row older than 30 days stays `retiring`, with a note in its reason. An alias redirected to another model with no shutdown date is `active`, not `retiring`. | inconclusive |
+| `stale` | The row lists the model as active and was reviewed more than 30 days ago, counted in UTC days like the pricing snapshot. Update llm-preflight or read the official page. | inconclusive |
 | `active` | The official page lists the model as active and the row is fresh. | pass |
 | `alias_unmapped` | An ID with no row of its own that could stand for one or more dated snapshot rows, and no safe single mapping: an OpenAI alias without a row of its own, such as `gpt-4o-search-preview` (OpenAI moves aliases to new snapshots), or an Anthropic alias whose candidate rows disagree. The verdict lists `alias_candidates`; name the dated snapshot ID your provider routes to. | inconclusive |
 | `unknown` | No snapshot row. Absence is not evidence. | none |
 
-An ID is first looked up in lower case. An Anthropic alias without a row of its own (`claude-opus-4-1`, `claude-sonnet-4-0`, `claude-3-7-sonnet-latest`) takes the verdict of the dated rows `<alias>-YYYYMMDD` when every one of them has the same status, retirement date and replacement; the verdict then carries `matched_id`. OpenAI aliases are never derived that way: an OpenAI alias has a verdict only through a row of its own, recorded when OpenAI's pages tie the alias to a retirement date. `gpt-5`, `gpt-5-mini`, `gpt-5-nano`, `gpt-5-pro`, `o3` and `o3-pro` have such rows because the deprecations page lists each with the shutdown date 2026-12-11. With `--audit-source --ci`, `alias_unmapped` exits 3 where such an alias used to be `unknown` and exit 0.
+An ID is first looked up in lower case. An Anthropic alias without a row of its own (`claude-opus-4-1`, `claude-sonnet-4-0`, `claude-3-7-sonnet-latest`) takes the verdict of the dated rows `<alias>-YYYYMMDD` when every one of them has the same status, retirement date and replacement; the verdict then carries `matched_id`, the newest of those rows, and is as old as the oldest of them. OpenAI aliases are never derived that way: an OpenAI alias has a verdict only through a row of its own, recorded when OpenAI's pages tie the alias to a retirement date. `gpt-5`, `gpt-5-mini`, `gpt-5-nano`, `gpt-5-pro`, `o3` and `o3-pro` have such rows because the deprecations page lists each with the shutdown date 2026-12-11. With `--audit-source --ci`, `alias_unmapped` exits 3 where such an alias used to be `unknown` and exit 0.
 
 A stale row with a past retirement date is still `retired`; a date does not
 age. Unknown is never a verdict: it covers every provider without a bundled
@@ -223,16 +223,20 @@ A row can be corrected or added in your own
 
 Without `--ci` the scan and the dry-run exit 0 whatever they find, and the
 doctor fails only on a `retired` model, as it does for any failed check. With
-`--ci`, a `retired` model exits 1 and a `retiring`, `stale` or `alias_unmapped`
-model exits 3 in all three commands, and a scan that read no file exits 3.
+`--ci`, a `retired` model exits 1 and a `retiring` or `alias_unmapped` model
+exits 3 in all three commands, and a scan that read no file exits 3. A `stale`
+model is a warning and exits 0; add `--require-fresh-data` to exit 3. One case
+exits 3 without it: a stale row in your models data file over a bundled
+`retired` or `retiring` row, so an old correction cannot clear a shutdown for
+good.
 
 The doctor fails a retired model without `--ci`, as it fails any configuration
 check; pipelines running `--doctor` turn red on the retirement date. Rows go
 stale 30 days after their review date (most bundled rows are
 stale from the 31st day after the 2026-12-22 review date, later-reviewed rows
-from the 31st day after their own), after which `--ci` returns 3 for
-every non-retired model in the snapshot (retired stays 1) until the package is
-updated; models with no row stay at 0.
+from the 31st day after their own), after which every active model in the
+snapshot reports `stale` until the package is updated. `--ci` warns about it
+and exits 3 only with `--require-fresh-data`.
 
 The doctor and the dry-run report the end of that window as
 `snapshot.valid_until`: the oldest review date among the rows of the models in
@@ -444,13 +448,14 @@ no provider is called yet.
 2. Record approval with the printed command (`--dry-run --approval-receipt ...`).
 3. `migrate CONFIG --output migrate.json --run --verify-approval-receipt R` runs the smoke.
 
-With `--run`, which needs `--output` pointing at the candidate already written, `migrate` runs the bounded smoke once per invocation, only if all hold: the candidate re-derived now equals the file on disk; the plan is rebuilt from that file the way `--dry-run` loads it; the receipt named by `--verify-approval-receipt` verifies as `recorded` with `bounds` equal to the plan's; `maximum_estimated_cost_usd` is not null; the budget check passes. Otherwise no env file is loaded and no provider is called. `--run` is the authorizing act: the receipt is a required precondition only and still has `authorizes_paid_run: false`. The receipt bounds each run, not their total: until it expires, every `--run` on the same candidate spends up to `maximum_estimated_cost_usd` again. For a single run, choose a short `--approval-expires-at` or delete the receipt afterwards. `--verify-approval-receipt` without `--run` only reports `approval.state` (`missing`, `recorded`, `expired`, `mismatch`, `invalid`, `candidate_changed` or `unbounded`); a missing or unreadable receipt is reported, not raised. After a smoke the report adds `smoke` and `paid_requests_made`, and the run's decision replaces the decision of each row whose replacement was written on the same route; a row that kept its own route (custom `base_url` or `headers`) keeps its decision. `--run` exits like `--ci`: 1 for `fail`, 3 for `inconclusive`. `--env-file`, `--no-env-file` and `--output-dir` apply to `--run` only; `--replace` cannot be combined with `--run`. Once the receipt verifies as `recorded`, a budget excess or a config with only `prompts` stops with exit 2 and no report (nothing is printed under `--json`); the latter says `select a custom prompt before running the benchmark`. Without a recorded receipt the report is printed as usual. A config value of the wrong type also exits 2 with no report; it can surface after a provider request was already sent, and the message says so. `paid_requests_made` counts provider attempts sent, retries included, including a request the provider rejected with 401 or 403, and not a request that stopped for a missing API key. After a smoke, `next_steps` no longer offer the record or run commands: a `pass` says that adopting the replacement is your step, while `fail` or `inconclusive` give the reason and the saved result and say not to adopt it. The smoke writes only its result files and a run lock in the output directory. A candidate file that is absent or differs from the derived one reports `candidate_changed` and `next_steps` give the rewrite command (`migrate CONFIG --output PATH --replace`) instead.
+With `--run`, which needs `--output` pointing at the candidate already written, `migrate` runs the bounded smoke once per invocation, only if all hold: the candidate re-derived now equals the file on disk; the plan is rebuilt from that file the way `--dry-run` loads it; the receipt named by `--verify-approval-receipt` verifies as `recorded` with `bounds` equal to the plan's; `maximum_estimated_cost_usd` is not null; the budget check passes. Otherwise no env file is loaded and no provider is called. `--run` is the authorizing act: the receipt is a required precondition only and still has `authorizes_paid_run: false`. The receipt bounds each run, not their total: until it expires, every `--run` on the same candidate spends up to `maximum_estimated_cost_usd` again. For a single run, choose a short `--approval-expires-at` or delete the receipt afterwards. `--verify-approval-receipt` without `--run` only reports `approval.state` (`missing`, `recorded`, `expired`, `mismatch`, `invalid`, `candidate_changed` or `unbounded`); a missing or unreadable receipt is reported, not raised. After a smoke the report adds `smoke` and `paid_requests_made`, and the run's decision replaces the decision of each row whose replacement was written on the same route; a row that kept its own route (custom `base_url` or `headers`) keeps its decision. `--run` exits 1 for `fail`, 3 for `inconclusive`, including one caused by a stale row. `--env-file`, `--no-env-file` and `--output-dir` apply to `--run` only; `--replace` cannot be combined with `--run`. Once the receipt verifies as `recorded`, a budget excess or a config with only `prompts` stops with exit 2 and no report (nothing is printed under `--json`); the latter says `select a custom prompt before running the benchmark`. Without a recorded receipt the report is printed as usual. A config value of the wrong type also exits 2 with no report; it can surface after a provider request was already sent, and the message says so. `paid_requests_made` counts provider attempts sent, retries included, including a request the provider rejected with 401 or 403, and not a request that stopped for a missing API key. After a smoke, `next_steps` no longer offer the record or run commands: a `pass` says that adopting the replacement is your step, while `fail` or `inconclusive` give the reason and the saved result and say not to adopt it. The smoke writes only its result files and a run lock in the output directory. A candidate file that is absent or differs from the derived one reports `candidate_changed` and `next_steps` give the rewrite command (`migrate CONFIG --output PATH --replace`) instead.
 
 `--doctor` and `--dry-run` print one `Next:` line pointing at `migrate` when they name a replacement to preview; it is text only and no JSON key changes.
 
 A replacement the snapshot has no row for is reported as `unknown`, never as
-active. With `--ci`, `migrate` exits 1 for a retired model and 3 for retiring,
-stale or `alias_unmapped`; without it, 0. A bad config exits 2.
+active. With `--ci`, `migrate` exits 1 for a retired model and 3 for retiring
+or `alias_unmapped`; a `stale` row on an active model only warns unless you add
+`--require-fresh-data`. Without `--ci` it exits 0. A bad config exits 2.
 
 Over MCP, the read-only `migrate_plan` tool returns the same report with the
 candidate config inline and redacted. It writes no file and runs no smoke, so an

@@ -131,9 +131,13 @@ STOP_ON_MODES = ("api-error", "test-fail", "any-fail")
 
 
 def require_prompt_selection(config: dict[str, Any], profiles: Any) -> None:
-    """Refuse a config with no top-level prompt when no test is selected."""
+    """Refuse a config with no top-level prompt when no test is selected, and
+    one whose `prompt` is a list or an object."""
     if "prompt" not in config and not profiles:
         raise ValueError("select a custom prompt before running the benchmark")
+    if isinstance(prompt := config.get("prompt"), (list, dict)):
+        kind = type(prompt).__name__
+        raise ValueError(f"'prompt' must be a string, got {kind}")  # noqa: TRY004
 
 
 def _should_stop(config: dict[str, Any], model_result: dict[str, Any]) -> bool:
@@ -172,11 +176,21 @@ def validate_prompt_type(config: dict[str, Any]) -> None:
     _reject_number_or_boolean(config, "prompt", "a string")
 
 
-def _drop_null_validations(config: dict[str, Any]) -> None:
+def _drop_null_settings(config: dict[str, Any]) -> None:
+    """Remove a null `validation`, and a null `prompt` beside `prompts`, so
+    each reads as not set. A null `prompt` alone still loads."""
     prompts = config.get("prompts")
-    for settings in (config, *(prompts if isinstance(prompts, list) else [])):
-        if isinstance(settings, dict) and settings.get("validation", ...) is None:
-            del settings["validation"]
+    nullable = [(config, "validation")]
+    if prompts:
+        nullable.append((config, "prompt"))
+    nullable += [
+        (prompt, "validation")
+        for prompt in (prompts if isinstance(prompts, list) else [])
+        if isinstance(prompt, dict)
+    ]
+    for settings, key in nullable:
+        if settings.get(key, ...) is None:
+            del settings[key]
 
 
 def benchmark_name(config: dict[str, Any]) -> str:
@@ -189,12 +203,12 @@ def validate_config_shape(config: Any) -> None:
     """Raise a config error naming the field when a config key has the wrong type.
 
     Only values that failed with a traceback are rejected; falsy and iterable
-    values that earlier versions accepted still load. A null `validation` is
-    removed, so it reads as not set.
+    values that earlier versions accepted still load. Some null settings are
+    removed, see `_drop_null_settings`.
     """
     if not isinstance(config, dict):
         raise ValueError(f"config must be a JSON object, got {type(config).__name__}")  # noqa: TRY004
-    _drop_null_validations(config)
+    _drop_null_settings(config)
     _reject_number_or_boolean(config, "models", "a list")
     profiles = config.get("profiles")
     if profiles and not (
@@ -1027,6 +1041,11 @@ def run_benchmark(
     profiles = selected_profiles(config, profile_selector)
     require_prompt_selection(config, profiles)
     prompt = config.get("prompt", "")
+    if prompt is None:
+        # Refused here, before any request: there is nothing to send or hash.
+        if not profiles:
+            raise ValueError("'prompt' must be a string, got null")
+        prompt = ""
     models_result = []
     discovery_notes: list[dict[str, str]] = []
     pricing_resolution = resolve_pricing(resolve_models(config, notes=discovery_notes))

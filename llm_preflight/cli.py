@@ -1028,6 +1028,15 @@ def _format_contract_check(report: dict[str, Any]) -> str:
     return "\n".join(lines) + "\n"
 
 
+def _prompt_selection_flag(names: list[str]) -> str:
+    """The flag that lets a plan price a config with only `prompts`. `--tests`
+    splits at commas, so it leaves out a name that holds one."""
+    listed = [name for name in names if "," not in name]
+    if len(names) == 1 or not listed:
+        return f"--prompt {shlex.quote(names[0])}"
+    return f"--tests {shlex.quote(','.join(listed))}"
+
+
 def _change_plan_commands(
     config: dict[str, Any], config_path: Path, environment: str | None = None
 ) -> list[str]:
@@ -1039,8 +1048,7 @@ def _change_plan_commands(
         commands.append(f"{command} --contract-check{suffix} --json")
     names = [prompt["name"] for prompt in config.get("prompts", [])]
     if "prompt" not in config and not config.get("profiles") and names:
-        # A plan needs a selection; naming every prompt as a test prices all.
-        suffix = f" --tests {shlex.quote(','.join(names))}{suffix}"
+        suffix = f" {_prompt_selection_flag(names)}{suffix}"
     commands.append(f"{command} --dry-run{suffix} --json")
     return commands
 

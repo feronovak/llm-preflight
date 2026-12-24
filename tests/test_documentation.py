@@ -2742,6 +2742,7 @@ def test_native_providers_names_the_current_deepseek_flash_snapshot():
         "plugins/llm-preflight/skills/llm-preflight/SKILL.md",
         "docs/automation/mcp.md",
         "docs/automation/coding-agents.md",
+        "docs/automation/agent-validation.md",
     ],
 )
 def test_agent_guidance_says_a_models_data_file_can_decide_a_verdict(surface):

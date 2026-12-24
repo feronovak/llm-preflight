@@ -37,6 +37,7 @@ All notable changes to this project are documented here.
 - For an old models data file row with an announced retirement, `--audit-source` and `--dry-run` text says `snapshot row` and does not name the file, and the `init` warning does not say that the row is old.
 - A models data file row for an alias that the bundle does not map (such as `gpt-4o-search-preview`) replaces that result with no `Overlay:` line, also when the bundled dated rows it could stand for are retired. Under `--ci` a fresh `active` row passes and a stale one only warns; without the file that alias exits 3.
 - The `Next:` command of a retirement verdict does not carry `--models-data`, so with a file other than the default it plans without your rows. Add the flag yourself.
+- The block that `init --agent-instructions` writes does not ask for `models_data` or `bundled_status`, so an agent that follows it and reads `--json` output can miss that a models data file replaced a bundled retirement. Text output prints an `Overlay:` line. See [agent validation](docs/automation/agent-validation.md) for what to report.
 - An attestation record does not say which price source costed a route, so a price from your models data file looks like a bundled one. See [proof of preflight](docs/guides/proof-of-preflight.md).
 - The GitHub Action's `preflight` mode with a models data file is not verified on a real runner.
 

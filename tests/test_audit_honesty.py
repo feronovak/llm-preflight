@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from llm_preflight import cli, model_data, retirement_pr
+from llm_preflight import cli, git, model_data, retirement_pr
 from llm_preflight.change_plan import git_change_plan
 from llm_preflight.source_audit import audit_source, scan_source
 
@@ -349,3 +349,42 @@ def test_a_skipped_folder_that_cannot_be_listed_is_not_counted(tmp_path, monkeyp
         locked.chmod(0o700)
 
     assert report["files_unreadable"] == 0
+
+
+@requires_git
+def test_a_git_warning_about_something_else_leaves_the_audit_alone(tmp_path):
+    repo = _repository(tmp_path / "repo")
+    (repo / "a.py").write_text('m = "gpt-5.5"\n', encoding="utf-8")
+    (repo / "b.py").write_text("x = 1\n", encoding="utf-8")
+    ignore = tmp_path / "ignore"
+    ignore.write_text("*.log\n", encoding="utf-8")
+    ignore.chmod(0)
+    if os.access(ignore, os.R_OK):
+        pytest.skip("file permissions do not block reads here, as for root")
+    _git(repo, "config", "core.excludesFile", str(ignore))
+
+    report = audit_source(repo, today=TODAY)
+
+    assert report["file_selection"] == "git"
+    assert report["files_scanned"] == 2
+    assert report["files_unreadable"] == 0
+    assert report["decision"] == "pass"
+
+
+@requires_git
+def test_the_listing_asks_git_for_untranslated_warnings(tmp_path, monkeypatch):
+    repo = _repository(tmp_path / "repo")
+    monkeypatch.setenv("LC_ALL", "de_DE.UTF-8")
+    asked = []
+    real = subprocess.run
+
+    def recording(command, **kwargs):
+        if "--others" in command:
+            asked.append(kwargs["env"]["LC_ALL"])
+        return real(command, **kwargs)
+
+    monkeypatch.setattr(git.subprocess, "run", recording)
+
+    audit_source(repo, today=TODAY)
+
+    assert asked == ["C"]

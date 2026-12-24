@@ -1963,7 +1963,7 @@ def test_agent_guidance_never_presents_a_gate_pass_as_approval(tmp_path):
     assert "nine tools" in " ".join(readme.split())
 
 
-def test_agent_guidance_names_both_file_causes_of_an_inconclusive_audit():
+def test_agent_guidance_names_the_unread_causes_of_an_inconclusive_audit():
     root = Path(__file__).parent.parent
     skill = (root / "plugins/llm-preflight/skills/llm-preflight/SKILL.md").read_text()
     guide = (root / "docs/automation/mcp.md").read_text()
@@ -1977,6 +1977,10 @@ def test_agent_guidance_names_both_file_causes_of_an_inconclusive_audit():
         flat = " ".join(text.split())
         assert "a selected file could not be read" in flat
         assert "no file was read" in flat
+        assert "a folder could not be listed" in flat
+    for page in ("reference/results.md", "automation/agent-validation.md"):
+        flat = " ".join((root / "docs" / page).read_text().split())
+        assert "a folder could not be listed" in flat, page
 
 
 def test_agent_guidance_asks_for_the_audit_coverage_counts(tmp_path):

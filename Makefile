@@ -9,6 +9,7 @@ test:
 coverage:
 	python3 -m coverage run -m pytest -q
 	python3 -m coverage report
+	python3 scripts/speed_budget.py
 
 package:
 	python3 -m build

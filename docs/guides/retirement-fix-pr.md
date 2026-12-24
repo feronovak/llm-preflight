@@ -87,7 +87,27 @@ is left alone too (in any file that holds JSON, whatever its name), because the 
 change that row by hand. The skip itself never makes the verdict `inconclusive`. The source scan gives no verdict for a Bedrock model ID, so it is neither
 edited nor listed. An ID written as several joined strings, or only with a
 date suffix such as `gpt-4o@20250414`, is reported but not edited
-(`reason: token_not_found`). It opens one pull request for the repository and updates it on later
+(`reason: token_not_found`).
+
+An ID that only names a model is left as it is and listed with
+`reason: not_used_as_model`: a dictionary or object key (also a TOML table
+header), a comparison (`==`, `!=`, `case`, `in`, JavaScript
+`["..."].includes(m)` and `.indexOf(m)`, and `==` or `!=` inside `${{ }}` in
+JSON, YAML and TOML), an index such as `PRICES["..."]`, or the key argument of a
+lookup such as `.get`, `.startswith`, `.hasOwnProperty`, `Object.hasOwn` or
+`.set` with two arguments. Add the new model there yourself if the code needs
+it. A key and a value on one line are decided separately. A price written beside
+the ID as a value, as in `("gpt-4o", 30)` or `Price("gpt-4o", 30)`, is still
+swapped, because it cannot be told from an ordinary call setting. When every ID
+found only names a model, the decision is `none` and no pull request is opened;
+`--json` lists them.
+
+JavaScript and TypeScript are classed from their tokens, not by a full parser,
+so read the diff before you merge it: an unusual construct can be classed the
+wrong way. A list compared through a variable or through `new Set(["..."])` is
+still swapped.
+
+It opens one pull request for the repository and updates it on later
 runs. The branch is one commit on the tip of the default branch, so do not add
 commits to it by hand. A run that finds the same replacements on the same tip
 changes nothing, so the verdict of an approved check stays. When the default

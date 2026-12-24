@@ -35,7 +35,7 @@ from .migrate import (
     exit_code,
 )
 from .migrate import _load as _load_config
-from .model_positions import scan_positions
+from .model_positions import naming_spans, scan_positions
 from .redaction import redact_secrets
 from .retirements import DEFAULT_MAX_AGE_DAYS
 from .source_audit import audit_source, display_path, scan_source
@@ -55,6 +55,7 @@ _AFFECTED = {"retired", "retiring"}
 _OVERRIDES = "contract_row_has_overrides"
 _NOT_COVERED = "contract_row_not_covered"
 _CONFIG_OVERRIDES = "config_row_has_overrides"
+_NOT_USED = "not_used_as_model"
 _BLOCKING = {_OVERRIDES, _NOT_COVERED}
 _REPORTED = _AFFECTED | {"stale", "alias_unmapped"}
 _WORKFLOWS = (".github", "workflows")
@@ -184,24 +185,38 @@ def collect_swaps(
     return swaps, skipped
 
 
+def _id_spans(
+    text: str, suffix: str
+) -> tuple[dict[tuple[int, str], list[tuple[int, int]]], set[tuple[int, str]]]:
+    """By line and ID, the spans to replace, and where the ID is only a name.
+
+    Only text that is exactly the old ID is replaced: a longer ID, or one
+    written as several strings, is left alone. So is a key, comparison or lookup.
+    """
+    positions = [
+        position
+        for position in scan_positions(text, suffix)
+        if position.kind == "reference"
+        and text[position.start : position.end] == position.value
+        and text[position.end : position.end + 1] != "@"
+    ]
+    names = naming_spans(text, suffix, [(p.start, p.end) for p in positions])
+    used: dict[tuple[int, str], list[tuple[int, int]]] = {}
+    named: set[tuple[int, str]] = set()
+    for position in positions:
+        place = (position.line, position.value)
+        if (position.start, position.end) in names:
+            named.add(place)
+        else:
+            used.setdefault(place, []).append((position.start, position.end))
+    return used, named
+
+
 def _swap_text(
     text: str, suffix: str, swaps: list[dict[str, Any]]
 ) -> tuple[str, list[bool]]:
-    """Replace each swap at the spans the audit read it from, and nowhere else.
-
-    Only text that is exactly the old ID is replaced: a longer ID, or one
-    written as several strings, is left alone.
-    """
-    spans: dict[tuple[int, str], list[tuple[int, int]]] = {}
-    for position in scan_positions(text, suffix):
-        if (
-            position.kind == "reference"
-            and text[position.start : position.end] == position.value
-            and text[position.end : position.end + 1] != "@"
-        ):
-            spans.setdefault((position.line, position.value), []).append(
-                (position.start, position.end)
-            )
+    """Replace each swap at the spans the audit read it from, and nowhere else."""
+    spans, _ = _id_spans(text, suffix)
     edits: dict[tuple[int, int], str] = {}
     applied = []
     for swap in swaps:
@@ -211,6 +226,35 @@ def _swap_text(
     for (start, end), new in sorted(edits.items(), reverse=True):
         text = text[:start] + new + text[end:]
     return text, applied
+
+
+def _names_kept(
+    swaps: list[dict[str, Any]], skipped: list[dict[str, Any]], root: Path
+) -> list[dict[str, Any]]:
+    """List an ID used as a key, comparison or lookup; keep the swaps of the rest.
+
+    One line can hold both. A file that cannot be read is left to `apply_swaps`.
+    """
+    read: dict[str, tuple[Any, set[tuple[int, str]]]] = {}
+    kept = []
+    for swap in swaps:
+        name = swap["path"]
+        if name not in read:
+            path = root / name
+            try:
+                text = path.read_bytes().decode("utf-8")
+            except (OSError, UnicodeDecodeError):
+                text = ""
+            read[name] = _id_spans(text, path.suffix)
+        used, named = read[name]
+        place = (swap["line"], swap["model"])
+        if place in named:
+            skipped.append(
+                {k: swap[k] for k in ("path", "line", "model")} | {"reason": _NOT_USED}
+            )
+        if place in used or place not in named:
+            kept.append(swap)
+    return kept
 
 
 def apply_swaps(
@@ -696,6 +740,15 @@ def build_body(result: dict[str, Any]) -> str:
             f"- `{item['path']}:{item['line']}` `{item['model']}`: {item['reason']}"
             for item in result["skipped"]
         ]
+        if any(item["reason"] == _NOT_USED for item in result["skipped"]):
+            lines += [
+                "",
+                (
+                    f"`{_NOT_USED}`: these places name the old model as a key, "
+                    "comparison or lookup; add the new model there if the code "
+                    "needs it."
+                ),
+            ]
     plan = result["plan"]
     if plan:
         cost = plan["maximum_estimated_cost_usd"]
@@ -750,6 +803,7 @@ def run(
     swaps, skipped = collect_swaps(root, today, protected, audit["references"])
     swaps = _suffixed_kept(swaps, skipped, root)
     swaps = _other_configs_kept(swaps, skipped, config, root)
+    swaps = _names_kept(swaps, skipped, root)
     # Before build_report, which already writes the candidate file.
     if swaps and not approval and not allow_dirty:
         _require_committed(root, swaps)

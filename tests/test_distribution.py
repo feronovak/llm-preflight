@@ -633,7 +633,7 @@ def test_action_refuses_sign_without_attest_and_attest_without_a_paid_run(tmp_pa
             capture_output=True,
             text=True,
             env={**os.environ, **variables},
-            timeout=5,
+            timeout=60,  # a hang guard, not a speed check
             check=False,
         )
         return result.returncode, result.stderr

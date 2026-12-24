@@ -18,6 +18,8 @@ All notable changes to this project are documented here.
 - Call-site check: a model string with unknown text before a known model name, such as `text/claude-sonnet-4-5`, is no longer printed, and control characters in a model name are escaped in text output.
 - A models data file takes `limits` on an `argument_values` entry and `refused_with` on a `last_message_role` entry. Both need llm-preflight 2.34.2 or later; 2.34.1 and older refuse a file that uses them. See [call rules and behaviours](docs/reference/configuration-schema.md#call-rules-and-behaviours).
 - The `refused_with` field of a models data file needs llm-preflight 2.34.1 or later; 2.34.0 refuses the file.
+- A malformed env file line no longer puts its text in the error. The error from the command line, `--doctor` and the MCP server now names only the file and line number, so a mistyped line cannot print an API key.
+- `models approve` keeps the settings from the config that ran: `adapter`, `api_key_env`, `api_version`, `supports_temperature`, `max_tokens_parameter` and your prices, including cached-input and tiered prices. They were silently left out of the approved entry. Entries approved earlier are not changed, so add the missing settings to them by hand. Also add `headers` by hand, and for a model that `discovery` found, any `api_key_env` or `api_version` set on the discovery source. See [subcommands](docs/reference/cli.md#subcommands).
 
 ## 2.34.1 - 2026-12-24
 

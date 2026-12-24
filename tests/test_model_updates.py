@@ -363,7 +363,7 @@ def test_gemini_4_example_is_a_bounded_fixture_verified_plan(snapshot_review_day
     assert config["repetitions"] == 1 and config["warmups"] == 0
     assert config["request"]["retry"]["max_attempts"] == 1
     assert config["request"]["max_output_tokens"] == 32768
-    assert config["max_estimated_cost_usd"] == 0.35
+    assert config["max_estimated_cost_usd"] == 0.66
     assert config["require_current_pricing"] is True
     validate_config_validations(config)
     assert check_contract(config)["ok"] is True
@@ -375,10 +375,8 @@ def test_gemini_4_example_is_a_bounded_fixture_verified_plan(snapshot_review_day
     )
     budget = estimate_budget(config, models)
     assert budget["possible_requests"] == 1
-    assert budget["maximum_estimated_cost_usd"] == pytest.approx(0.655384)
-    # The example's cap was sized for the ended introductory rate.
-    with pytest.raises(ValueError, match="0.35"):
-        check_budget(config)
+    assert budget["maximum_estimated_cost_usd"] == pytest.approx(0.655588)
+    assert check_budget(config)["maximum_estimated_cost_usd"] <= 0.66
     assert create_client(models[0], 10).body(config["prompt"], config["request"])[
         "generationConfig"
     ] == {"maxOutputTokens": 32768, "thinkingConfig": {"thinkingLevel": "LOW"}}
@@ -453,7 +451,8 @@ def test_published_openai_cache_write_budget_includes_premium_and_long_context(
 
     model = apply_public_pricing({"provider": "openai", "model": model_id})
     config = {
-        "prompt": "a" * 1088004,
+        # The maximum counts one token per byte, plus 32: one past the tier.
+        "prompt": "a" * (272001 - 32),
         "repetitions": 1,
         "warmups": 0,
         "request": {"max_output_tokens": 1000, "retry": {"max_attempts": 1}},

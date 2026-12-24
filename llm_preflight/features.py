@@ -13,7 +13,9 @@ from unicodedata import east_asian_width
 from .catalog import resolve_models
 from .client import (
     PROVIDER_DEFAULTS,
+    adds_uncounted_input,
     needs_mistral_top_p,
+    reply_limit,
     requested_inference_geo,
     validate_native_request_options,
 )
@@ -183,7 +185,7 @@ def _budget_work(
 
 
 def estimate_prompt_tokens(text: str) -> int:
-    """Conservative pre-run count: wide letters are one token; others are 4 chars."""
+    """Expected input count: wide letters are one token; others are 4 chars."""
     if not text:
         return 0
     wide = 0
@@ -196,29 +198,38 @@ def estimate_prompt_tokens(text: str) -> int:
     return wide + other // 4
 
 
-def _request_cost(
-    model: dict[str, Any], prompt: str, options: dict[str, Any]
+# Tokens a provider may add around a message, on top of the text itself.
+_MESSAGE_OVERHEAD_TOKENS = 32
+
+
+def _max_prompt_tokens(*texts: str) -> int:
+    """Upper bound on input: a text token covers at least one UTF-8 byte."""
+    return _MESSAGE_OVERHEAD_TOKENS + sum(
+        len(text.encode("utf-8", "surrogatepass")) for text in texts if text
+    )
+
+
+def _system_text(system_prompt: Any, *, ensure_ascii: bool) -> str:
+    if isinstance(system_prompt, str):
+        return system_prompt
+    return json.dumps(
+        system_prompt,
+        ensure_ascii=ensure_ascii,
+        separators=(",", ":"),
+        sort_keys=True,
+    )
+
+
+def _priced_tokens(
+    model: dict[str, Any],
+    options: dict[str, Any],
+    input_tokens: int,
+    output_tokens: int,
 ) -> float | None:
-    validate_native_request_options(model, options)
-    if options.get("input_images"):
-        # Providers meter image inputs differently; do not turn file dimensions
-        # into a made-up token count for a spend gate.
-        return None
-    system_prompt = options.get("system_prompt", "")
-    system_text = (
-        system_prompt
-        if isinstance(system_prompt, str)
-        else json.dumps(system_prompt, separators=(",", ":"), sort_keys=True)
-    )
-    input_tokens = max(
-        1, estimate_prompt_tokens(prompt) + estimate_prompt_tokens(system_text)
-    )
-    max_output_tokens = int(
-        options.get("max_output_tokens") or options.get("max_tokens") or 256
-    )
+    """One request's cost, at the dearer of the input and cache-write rates."""
     sample: dict[str, Any] = {
         "input_tokens": input_tokens,
-        "output_tokens": max_output_tokens,
+        "output_tokens": output_tokens,
         # Absent means unreported, which prices Gemini 4 as unknown.
         "cache_write_input_tokens": 0,
     }
@@ -234,6 +245,37 @@ def _request_cost(
             return None
         return max(ordinary_cost, write_cost)
     return ordinary_cost
+
+
+def _request_costs(
+    model: dict[str, Any], prompt: str, options: dict[str, Any]
+) -> tuple[float | None, float | None]:
+    """One request's expected cost and the most one attempt can cost."""
+    validate_native_request_options(model, options)
+    limit = reply_limit(options)
+    if (
+        # Providers meter image inputs differently; do not turn file dimensions
+        # into a made-up token count for a spend gate.
+        options.get("input_images")
+        or not isinstance(limit, int)
+        or isinstance(limit, bool)
+        or limit <= 0
+        or adds_uncounted_input(model, options)
+    ):
+        return None, None
+    system_prompt = options.get("system_prompt", "")
+    expected_tokens = max(
+        1,
+        estimate_prompt_tokens(prompt)
+        + estimate_prompt_tokens(_system_text(system_prompt, ensure_ascii=True)),
+    )
+    maximum_tokens = _max_prompt_tokens(
+        prompt, _system_text(system_prompt, ensure_ascii=False)
+    )
+    return (
+        _priced_tokens(model, options, expected_tokens, limit),
+        _priced_tokens(model, options, maximum_tokens, limit),
+    )
 
 
 def estimate_budget(
@@ -256,21 +298,16 @@ def estimate_budget(
     maximum_costs: list[float | None] = []
     for model in models:
         request_costs = [
-            _request_cost(model, prompt, options) for prompt, options in work
+            _request_costs(model, prompt, options) for prompt, options in work
         ]
-        if any(cost is None for cost in request_costs):
-            costs.append(None)
-            maximum_costs.append(None)
-            continue
-        known_costs = [cast(float, cost) for cost in request_costs if cost is not None]
-        costs.append(sum(known_costs))
-        maximum_costs.append(
-            sum(
-                cast(float, cost) * _retry_max_attempts(options)
-                for cost, (_, options) in zip(request_costs, work)
-                if cost is not None
-            )
-        )
+        expected = [cost for cost, _ in request_costs if cost is not None]
+        costs.append(sum(expected) if len(expected) == len(work) else None)
+        highest = [
+            cost * _retry_max_attempts(options)
+            for (_, cost), (_, options) in zip(request_costs, work)
+            if cost is not None
+        ]
+        maximum_costs.append(sum(highest) if len(highest) == len(work) else None)
     cost = (
         None
         if any(item is None for item in costs)

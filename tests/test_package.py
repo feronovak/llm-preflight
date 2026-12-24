@@ -263,7 +263,7 @@ def test_gpt_6_1_comparison_reproduces_eight_cases_with_bounded_spend(
     assert budget["maximum_estimated_cost_usd"] < 0.10
     # Budget every input token as a cache write, rather than assuming an
     # uncached input rate when the provider can charge a write premium.
-    assert budget["maximum_estimated_cost_usd"] == pytest.approx(0.08473)
+    assert budget["maximum_estimated_cost_usd"] == pytest.approx(0.09457)
 
 
 def test_anthropic_5_5_examples_preserve_cases_and_bound_full_and_smoke_runs(
@@ -362,7 +362,7 @@ def test_glm_5_3_examples_have_native_route_current_prices_and_bounded_compariso
             budget = check_budget(config)
             assert len(config["prompts"]) == 8
             assert budget["requests"] == budget["possible_requests"] == 16
-            assert budget["maximum_estimated_cost_usd"] == pytest.approx(0.0376184)
+            assert budget["maximum_estimated_cost_usd"] == pytest.approx(0.0431288)
             assert (
                 config["request"]["provider_options"]["zai"]["reasoning_effort"]
                 == "low"
@@ -382,7 +382,7 @@ def test_glm_routed_comparison_pins_the_observed_host_and_bounds_requests(
     assert options["reasoning"] == {"effort": "low"}
     budget = check_budget(config)
     assert budget["requests"] == budget["possible_requests"] == 16
-    assert budget["maximum_estimated_cost_usd"] == pytest.approx(0.0108918952)
+    assert budget["maximum_estimated_cost_usd"] == pytest.approx(0.011166628)
     assert config["max_estimated_cost_usd"] == 0.1
     assert model["pricing_metadata"]["source_url"] == (
         "https://openrouter.ai/api/v1/models/z-ai/glm-5.3/endpoints"

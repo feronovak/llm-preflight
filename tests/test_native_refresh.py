@@ -636,7 +636,7 @@ def test_minimax_m3_full_request_context_tier(
     )
     budget = estimate_budget(
         {
-            "prompt": "a" * (total_input * 4),
+            "prompt": "a" * (total_input - 32),
             "repetitions": 1,
             "warmups": 0,
             "request": {"max_output_tokens": 100, "retry": {"max_attempts": 1}},

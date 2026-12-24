@@ -46,6 +46,21 @@ Socket-level connection failures are retried according to `retry_on: network`;
 the classification uses the transport exception rather than provider-specific
 error wording.
 
+The maximum cost (`maximum_estimated_cost_usd`, the figure
+`max_estimated_cost_usd` is checked against) counts one input token for every
+UTF-8 byte of the prompt and system prompt, plus 32 tokens a request for what a
+provider adds around them. A text token covers at least one byte, so that text
+cannot count for more. The estimated cost is lower: it assumes four characters a
+token, and one for wide characters such as Chinese or Japanese.
+
+Some settings leave both figures unknown, and a run with
+`max_estimated_cost_usd` is then refused:
+
+- an output limit that is not a positive whole number, such as `null` or `0`;
+- `cachedContent`, `previous_response_id` or `conversation` in
+  `request.provider_options`, which add input the prompt does not show;
+- `request.input_images`.
+
 The cost ceiling counts output at `request.max_output_tokens`, and no
 output-limit key in `request.provider_options` can raise it: `max_tokens`,
 `max_completion_tokens` and `max_output_tokens` there are refused on every route

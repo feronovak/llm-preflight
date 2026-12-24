@@ -252,6 +252,26 @@ def _validate_openai_standard_pricing(
         raise ValueError(f"{family} preflight supports 30m cache-write pricing only")
 
 
+def reply_limit(options: dict[str, Any]) -> Any:
+    """The output limit a request sends and the cost estimate prices, as set."""
+    return options.get(
+        "max_output_tokens", options.get("max_tokens", DEFAULT_MAX_OUTPUT_TOKENS)
+    )
+
+
+# Options that make the provider add input the prompt does not show: stored
+# content or earlier turns. `cached_content` is Google's other spelling.
+_UNCOUNTED_INPUT_KEYS = frozenset(
+    {"cachedContent", "cached_content", "previous_response_id", "conversation"}
+)
+
+
+def adds_uncounted_input(model: dict[str, Any], options: dict[str, Any]) -> bool:
+    """Whether ``provider_options`` adds input whose size cannot be known."""
+    sent_options = _provider_options(options, _merged_section(model))
+    return bool(_UNCOUNTED_INPUT_KEYS & sent_options.keys())
+
+
 _OUTPUT_LIMIT_KEYS = frozenset(
     {"max_tokens", "max_completion_tokens", "max_output_tokens"}
 )
@@ -329,9 +349,7 @@ _GEMINI_SNAKE_CASE_FIELDS = {
 
 def _validate_gemini_generation_config(options: dict[str, Any]) -> None:
     """Refuse generation settings the cost estimate would not see."""
-    limit = options.get(
-        "max_output_tokens", options.get("max_tokens", DEFAULT_MAX_OUTPUT_TOKENS)
-    )
+    limit = reply_limit(options)
     provider_options = _provider_options(options, "gemini")
     if "generation_config" in provider_options:
         raise ValueError(
@@ -1020,9 +1038,7 @@ class OpenAICompatibleClient(ProviderClient):
         }
         if "temperature" in options and _supports_temperature(self.model):
             body["temperature"] = options["temperature"]
-        limit = options.get(
-            "max_output_tokens", options.get("max_tokens", DEFAULT_MAX_OUTPUT_TOKENS)
-        )
+        limit = reply_limit(options)
         parameter = self.model.get("max_tokens_parameter", "max_tokens")
         body[parameter] = limit
         body.update(
@@ -1287,9 +1303,7 @@ class OpenAIResponsesClient(OpenAICompatibleClient):
         }
         if options.get("system_prompt"):
             body["instructions"] = options["system_prompt"]
-        limit = options.get(
-            "max_output_tokens", options.get("max_tokens", DEFAULT_MAX_OUTPUT_TOKENS)
-        )
+        limit = reply_limit(options)
         body["max_output_tokens"] = limit
         body.update(_provider_options(options, "openai"))
         return body
@@ -1492,9 +1506,7 @@ class AnthropicClient(ProviderClient):
             "model": self.model["model"],
             "messages": [{"role": "user", "content": prompt}],
             "stream": True,
-            "max_tokens": options.get(
-                "max_output_tokens", options.get("max_tokens", 256)
-            ),
+            "max_tokens": reply_limit(options),
         }
         if "temperature" in options and _supports_temperature(self.model):
             body["temperature"] = options["temperature"]
@@ -1615,9 +1627,7 @@ class GeminiClient(ProviderClient):
         generation = body["generationConfig"]
         if "temperature" in options and _supports_temperature(self.model):
             generation["temperature"] = options["temperature"]
-        limit = options.get(
-            "max_output_tokens", options.get("max_tokens", DEFAULT_MAX_OUTPUT_TOKENS)
-        )
+        limit = reply_limit(options)
         generation["maxOutputTokens"] = limit
         validate_native_request_options(self.model, options)
         if options.get("system_prompt"):

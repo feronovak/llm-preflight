@@ -183,6 +183,9 @@ class _Reader:
     def _parse(self, path: Path, name: str) -> None:
         try:
             text = path.read_bytes().decode("utf-8")
+        except OSError:
+            self._skip(name, "could not be read")
+            return
         except UnicodeDecodeError:
             self._skip(name, "not valid UTF-8")
             return

@@ -191,8 +191,8 @@ under a git work tree, otherwise the filesystem, with `.git`, `.venv`, `venv`,
 inside `PATH`. Only `.py` and `.json` files are read. A file over 1 MiB is
 skipped, and reading stops at 5,000 files or 32 MiB, with
 `files.limit_reached: true`. A Python file with a syntax error, a JSON file
-that does not parse, and a file that is not UTF-8 are skipped and listed under
-`files.skipped`.
+that does not parse, a file that cannot be read and a file that is not UTF-8
+are skipped and listed under `files.skipped`.
 
 ## Exit status
 

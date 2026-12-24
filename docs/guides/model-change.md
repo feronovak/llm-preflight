@@ -84,7 +84,8 @@ llm-preflight benchmarks/candidates.json --interactive \
 
 Refresh is metadata-only. A probe is one confirmed, minimal request for a text
 candidate; it is optional and may be billable. `prepare` then offers only models
-known to be compatible with the generic text benchmark.
+known to be compatible with the generic text benchmark, and writes them into the
+plan after your approved models, which the run calls too.
 
 To run your permanent baseline later, create its runnable test plan with
 `catalog test WATCH --approved APPROVED --output CONFIG`, then run that config
@@ -93,7 +94,7 @@ interactively. To retire a permanent model, use `models remove PROVIDER:MODEL
 
 See [Model watch and approval](model-catalog.md) for the full first-run and
 re-review process. `watch-new` is retained only for compatibility with older
-scripts.
+scripts until [3.0.0](../reference/cli.md#removed-in-300).
 
 ## Discovery and interactive selection
 
@@ -141,7 +142,7 @@ inspect the dry run first.
 
 ## Select, stop, and retain
 
-Use `--tests` (or the compatibility alias `--profiles`) to select built-in and
+Use `--tests` to select built-in and
 custom tests together:
 
 ```bash
@@ -149,8 +150,7 @@ llm-preflight benchmark.json --tests exact-routing-check,source-to-quiz
 ```
 
 Choose `--stop-on api-error`, `test-fail`, or `any-fail`; omit `--stop-on` to
-run every selected model. `--fail-fast` remains an alias for
-`--stop-on any-fail`. Use `--no-save` when CI only needs stdout and an exit
+run every selected model. Use `--no-save` when CI only needs stdout and an exit
 status. See [CI and JSON output](../automation/ci.md) for automation recipes.
 
 ## Compare and automate

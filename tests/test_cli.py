@@ -2286,7 +2286,9 @@ def test_catalog_init_reuses_an_existing_parent_env_file(monkeypatch, tmp_path):
 
 def test_catalog_prepare_always_selects_unapproved_models(monkeypatch, tmp_path):
     forwarded = []
-    monkeypatch.setattr(cli, "_watch_new_main", forwarded.append)
+    monkeypatch.setattr(
+        cli, "_watch_new_main", lambda argv, **_: forwarded.append(argv)
+    )
     monkeypatch.setattr(
         sys,
         "argv",

@@ -50,6 +50,9 @@ def benchmark(config, **kwargs):
     with open(os.environ["CALLS_FILE"], "a") as handle:
         handle.write("request\\n")
     state = os.environ.get("SMOKE_STATE", "pass")
+    if state == "broken":
+        # The CLI exits 2 for this too, after its requests.
+        raise ValueError("a provider request may already have been sent")
     if state == "interrupted":
         raise KeyboardInterrupt
     if state == "killed":
@@ -141,6 +144,8 @@ elif command == ["pr", "create"]:
     put("title", option("--title"))
     shutil.copy(option("--body-file"), state / "body")
 elif command == ["pr", "edit"]:
+    if get("edit_error"):
+        sys.exit("gh: HTTP 502")
     if option("--title"):
         put("title", option("--title"))
     shutil.copy(option("--body-file"), state / "body")
@@ -944,3 +949,41 @@ def test_a_finished_approved_check_has_no_cancel_notice(prepared, state):
     prepared.approve(prepared.checkout(), prepared.approval_line(), smoke=state)
 
     assert PAID_NOTICE not in (prepared.root / "summary.md").read_text()
+
+
+def test_a_check_that_breaks_after_its_requests_keeps_the_billing_notice(prepared):
+    result = prepared.approve(
+        prepared.checkout(), prepared.approval_line(), smoke="broken"
+    )
+
+    assert result.returncode == 2
+    assert prepared.provider_requests() == 1
+    summary = (prepared.root / "summary.md").read_text()
+    assert PAID_NOTICE in summary
+    assert "no paid request was made" not in summary
+
+
+def test_a_refused_approval_says_no_request_was_made(prepared):
+    comment = prepared.approval_line() + "\nplease go ahead"
+
+    result = prepared.approve(prepared.checkout(), comment)
+
+    assert result.returncode == 2
+    summary = (prepared.root / "summary.md").read_text()
+    assert "no paid request was made" in summary
+    assert PAID_NOTICE not in summary
+
+
+@pytest.mark.parametrize("failure", ["broken", "edit_error"])
+def test_a_later_approval_undoes_ready_even_when_the_step_breaks(prepared, failure):
+    line = prepared.approval_line()
+    assert prepared.approve(prepared.checkout(), line).returncode == 0
+    if failure == "edit_error":
+        (prepared.gh_state / "edit_error").write_text("yes")
+
+    result = prepared.approve(
+        prepared.checkout(), line, smoke="broken" if failure == "broken" else "fail"
+    )
+
+    assert result.returncode != 0
+    assert prepared.pr("draft") == "true"

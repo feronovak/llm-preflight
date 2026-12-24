@@ -165,12 +165,12 @@ described above.
   [preflight record](../guides/proof-of-preflight.md) of the result and its
   SVG card, uploads both as the `llm-preflight-record` artifact, and links the
   artifact from the job summary. The result, which holds the prompts, is not
-  uploaded. An artifact name is taken once per workflow run, so a further job
-  uploads as `llm-preflight-record-<job>-<index>-<attempt>`, and the failed
-  first attempt shows as an error in its log. A gate workflow copied from an
-  earlier version downloads only `llm-preflight-record`;
-  [update its download step](ci.md#proof-of-preflight-gate) if more than one
-  job records. A second record in the same job is not uploaded. A failed or inconclusive run is recorded as such, and the step
+  uploaded. An artifact name is taken once per run attempt, so a further record
+  uploads as `llm-preflight-record-<job>-<index>-<attempt>-<digest>`, and the
+  failed first upload shows as an error in the log. A gate workflow copied from
+  an earlier version downloads only `llm-preflight-record`;
+  [update its download step](ci.md#proof-of-preflight-gate) if a run records
+  more than once or you re-run record jobs. A failed or inconclusive run is recorded as such, and the step
   keeps the run's exit code. The paid smoke is a default `--smoke` run, one
   repetition per prompt, so the record's selection is `--smoke` and a gate
   for it takes `--smoke`. The record names the GitHub Actions run that made

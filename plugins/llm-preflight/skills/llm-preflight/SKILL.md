@@ -24,8 +24,8 @@ decision: those models got no verdict, so a `pass` says nothing about them.
 An unknown model has `model: null`: read its `path` at `line` to see it.
 `ok` does not reflect it. Then follow the
 [project integration guide](https://github.com/feronovak/llm-preflight/blob/main/docs/getting-started/project-integration.md)
-to create a benchmark; the other MCP tools read an existing config and do not
-create it.
+to create a benchmark. `draft_contract` needs no config and returns a draft of
+one (below); no other MCP tool creates it.
 
 Report `call_sites` with a result of `still_breaks` or `needs_review` too: an
 SDK call that needs more than the new model ID. The check is advisory and reads

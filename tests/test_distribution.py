@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 import re
@@ -5,6 +6,7 @@ import shutil
 import subprocess
 import sys
 import textwrap
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -620,7 +622,9 @@ def test_action_attest_without_signing_writes_no_predicate(tmp_path):
 
     _, outputs, _ = _run_action_script(tmp_path, script, ATTEST="true", SIGN="false")
 
-    assert set(outputs) == {"record", "record-dir"}
+    assert set(outputs) == {"record", "record-dir", "record-digest"}
+    digest = hashlib.sha256(Path(outputs["record"]).read_bytes()).hexdigest()
+    assert outputs["record-digest"] == digest[:12]
 
 
 def test_action_refuses_sign_without_attest_and_attest_without_a_paid_run(tmp_path):
@@ -954,28 +958,44 @@ def test_action_artifact_name_is_one_per_job_and_keeps_the_first_name():
     assert "continue-on-error" not in second
     assert (
         "name: llm-preflight-record-${{ github.job }}-"
-        "${{ strategy.job-index }}-${{ github.run_attempt }}\n"
+        "${{ strategy.job-index }}-${{ github.run_attempt }}-"
+        "${{ steps.paid.outputs.record-digest }}\n"
     ) in second
     assert "steps.record-job.outputs.artifact-url" in link
 
 
 def test_documented_gate_downloads_every_jobs_record(tmp_path):
+    """A re-run job lists `llm-preflight-record` a second time in its run."""
     ci = (ROOT / "docs/automation/ci.md").read_text()
     gate = ci.split("## Proof-of-preflight gate", 1)[1].split("```yaml\n", 1)[1]
     step = gate.split("- name: Download the records", 1)[1]
     step = step.split("\n      # Optional", 1)[0]
     script = textwrap.dedent(step.split("run: |\n", 1)[1])
-    names = ["llm-preflight-record", "llm-preflight-record-b-0-1", "other"]
+    name = "llm-preflight-record"
+    listed = [
+        (11, name, False),
+        (12, name, False),
+        (13, f"{name}-b-0-1-abc", False),
+        (14, name, True),
+        (15, "other", False),
+    ]
     (tmp_path / "artifacts.json").write_text(
-        json.dumps({"artifacts": [{"name": n, "expired": False} for n in names]})
+        json.dumps(
+            {"artifacts": [{"id": i, "name": n, "expired": e} for i, n, e in listed]}
+        )
     )
+    (tmp_path / "served").mkdir()
+    for number, _, _ in listed:
+        with zipfile.ZipFile(tmp_path / f"served/{number}.zip", "w") as archive:
+            archive.writestr("llm-preflight-result.preflight.json", str(number))
     stub = tmp_path / "gh"
     stub.write_text(
         "#!/bin/bash\n"
         'case "$1 $2" in\n'
         '  "run list") case "$*" in *"--event push"*) echo 5 ;; esac ;;\n'
+        '  "api "*/zip) id="${2%/zip}"; cat "served/${id##*/}.zip" ;;\n'
         '  "api "*) jq -r "${@: -1}" artifacts.json ;;\n'
-        '  "run download") echo "$*" >> downloads ;;\n'
+        "  *) exit 1 ;;\n"
         "esac\n"
     )
     stub.chmod(0o755)
@@ -989,12 +1009,12 @@ def test_documented_gate_downloads_every_jobs_record(tmp_path):
             **os.environ,
             "PATH": f"{tmp_path}:{os.environ['PATH']}",
             "GITHUB_REPOSITORY": "acme/app",
+            "RUNNER_TEMP": str(tmp_path),
         },
         timeout=60,
         check=False,
     )
 
     assert result.returncode == 0, result.stderr
-    downloads = (tmp_path / "downloads").read_text().splitlines()
-    assert [line.split("--name ")[1].split()[0] for line in downloads] == names[:2]
-    assert len({line.split("--dir ")[1] for line in downloads}) == 2
+    records = tmp_path.glob("records/*/*.preflight.json")
+    assert sorted(record.read_text() for record in records) == ["11", "12", "13"]

@@ -35,7 +35,7 @@ inputs:
     required: false
     default: ""
   attest:
-    description: After the paid smoke, write a proof-of-preflight record of its result and an SVG card, and upload both as the llm-preflight-record artifact (llm-preflight-record-<job>-<index>-<attempt> when the run already has one). Requires run-paid "true". The result itself, which holds the prompts, is not uploaded.
+    description: After the paid smoke, write a proof-of-preflight record of its result and an SVG card, and upload both as the llm-preflight-record artifact (llm-preflight-record-<job>-<index>-<attempt>-<digest> when the run attempt already has one). Requires run-paid "true". The result itself, which holds the prompts, is not uploaded.
     required: false
     default: "false"
   sign:
@@ -195,6 +195,7 @@ runs:
           python -m llm_preflight report "$result" --format svg --record "$record" \
             --output "$record_dir/llm-preflight-card.svg"
           echo "record=$record" >> "$GITHUB_OUTPUT"
+          echo "record-digest=$(python -c 'import hashlib, sys; print(hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest()[:12])' "$record")" >> "$GITHUB_OUTPUT"
           echo "record-dir=$record_dir" >> "$GITHUB_OUTPUT"
           if [ "$SIGN" = "true" ]; then
             # actions/attest wraps the predicate in its own signed statement.
@@ -333,32 +334,49 @@ runs:
         fi
         echo "**The paid check started and did not finish:** provider requests may already have been billed." >> "$GITHUB_STEP_SUMMARY"
         set +e
-        llm-preflight retirement-pr "${args[@]}"
+        llm-preflight retirement-pr "${args[@]}" --json > "$work/result.json"
         status=$?
         set -e
+        cat "$work/result.json"
         if [ "$status" -ge 128 ]; then
           exit "$status"
         fi
-        : > "$GITHUB_STEP_SUMMARY"
-        if [ "$status" -eq 2 ] || [ ! -s "$work/body.md" ]; then
-          echo "The approval was refused or could not run; no paid request was made." >> "$GITHUB_STEP_SUMMARY"
+        # An earlier approval may have marked it ready.
+        undo_ready() {
+          if [ "$(gh pr view "$number" --repo "$REPOSITORY" --json isDraft --jq .isDraft)" = "false" ]; then
+            gh pr ready "$number" --repo "$REPOSITORY" --undo
+          fi
+        }
+        # Empty when the CLI broke before it could report, maybe after requests.
+        stage="$(python -c 'import json, sys; print(json.load(open(sys.argv[1]))["stage"])' "$work/result.json" 2>/dev/null || true)"
+        case "$stage" in
+          refused|prepared)
+            : > "$GITHUB_STEP_SUMMARY"
+            echo "The approval was refused or there was nothing to check; no paid request was made." >> "$GITHUB_STEP_SUMMARY"
+            exit "$status"
+            ;;
+        esac
+        if [ "$stage" != "run" ] || [ ! -s "$work/body.md" ]; then
+          undo_ready
+          echo "The approved check could not finish; see the log of this step." >> "$GITHUB_STEP_SUMMARY"
           exit "$status"
+        fi
+        : > "$GITHUB_STEP_SUMMARY"
+        # Before the body edit, which can fail.
+        if [ "$status" -ne 0 ]; then
+          undo_ready
         fi
         gh pr edit "$number" --repo "$REPOSITORY" --body-file "$work/body.md"
         if [ "$status" -eq 0 ]; then
           gh pr ready "$number" --repo "$REPOSITORY"
           echo "The approved check passed; the pull request is ready for review. It is never merged by this action." >> "$GITHUB_STEP_SUMMARY"
         else
-          # An earlier approval may have marked it ready.
-          if [ "$(gh pr view "$number" --repo "$REPOSITORY" --json isDraft --jq .isDraft)" = "false" ]; then
-            gh pr ready "$number" --repo "$REPOSITORY" --undo
-          fi
           echo "The approved check did not pass; the pull request stays a draft." >> "$GITHUB_STEP_SUMMARY"
         fi
         exit "$status"
     - name: Upload the preflight record
-      # An artifact name is taken once per workflow run. The first upload keeps
-      # the name gate workflows download; a later job adds its own.
+      # An artifact name is taken once per run attempt. The first upload keeps
+      # the name gate workflows download; a later one adds its own.
       id: record
       if: ${{ !cancelled() && steps.paid.outputs.record != '' }}
       continue-on-error: true
@@ -372,7 +390,7 @@ runs:
       if: ${{ !cancelled() && steps.record.outcome == 'failure' }}
       uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
       with:
-        name: llm-preflight-record-${{ github.job }}-${{ strategy.job-index }}-${{ github.run_attempt }}
+        name: llm-preflight-record-${{ github.job }}-${{ strategy.job-index }}-${{ github.run_attempt }}-${{ steps.paid.outputs.record-digest }}
         path: ${{ steps.paid.outputs.record-dir }}
         if-no-files-found: error
     - name: Link the preflight record in the job summary

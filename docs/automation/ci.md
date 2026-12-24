@@ -193,11 +193,12 @@ jobs:
               --workflow llm-preflight-record.yml --branch main --event "$event" \
               --status completed --limit 20 --json databaseId --jq '.[].databaseId'
           done | while read -r run_id; do
-            names="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id/artifacts" \
-              --jq '.artifacts[] | select((.name | startswith("llm-preflight-record")) and (.expired | not)) | .name')"
-            for name in $names; do
-              gh run download "$run_id" --repo "$GITHUB_REPOSITORY" \
-                --name "$name" --dir "records/$run_id-$name"
+            # By ID: a re-run job lists the same name a second time.
+            ids="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id/artifacts?per_page=100" \
+              --jq '.artifacts[] | select((.name | startswith("llm-preflight-record")) and (.expired | not)) | .id')"
+            for id in $ids; do
+              gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$RUNNER_TEMP/$id.zip"
+              unzip -q "$RUNNER_TEMP/$id.zip" -d "records/$id"
             done
           done
       # Optional, for signed records (public repositories, or GitHub Enterprise Cloud).

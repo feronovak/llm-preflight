@@ -560,3 +560,10 @@ def test_the_skill_names_every_mcp_tool():
     missing = [t["name"] for t in mcp._tools() if f"`{t['name']}`" not in skill]
 
     assert missing == []
+
+
+def test_the_skill_does_not_say_draft_contract_reads_a_config():
+    skill = " ".join((PLUGIN / "skills/llm-preflight/SKILL.md").read_text().split())
+
+    assert "the other MCP tools read an existing config" not in skill
+    assert "`draft_contract` needs no config" in skill

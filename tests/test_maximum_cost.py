@@ -427,3 +427,27 @@ def test_search_in_mode_off_leaves_the_cost_known():
     options = {"search_parameters": {"mode": "off"}}
 
     assert _maximum({"provider_options": options}) is not None
+
+
+@pytest.mark.parametrize(
+    "model,provider_options",
+    [
+        ({"provider": "xai"}, {"search_parameters": {}}),
+        ({}, {"search_parameters": {}}),
+        ({"adapter": "openai_responses"}, {"search_parameters": {}}),
+        ({"provider": "openrouter"}, {"all": {"search_parameters": {}}}),
+        ({"provider": "xai"}, {"xai": {"search_parameters": {}}}),
+        ({"provider": "xai"}, {"search_parameters": False}),
+        ({"provider": "xai"}, {"search_parameters": {"sources": []}}),
+    ],
+)
+def test_search_parameters_without_mode_off_make_cost_unknown(model, provider_options):
+    _assert_cost_unknown(
+        _config(
+            {"max_output_tokens": 10, "provider_options": provider_options}, **model
+        )
+    )
+
+
+def test_null_search_parameters_leave_the_cost_known():
+    assert _maximum({"provider_options": {"search_parameters": None}}) is not None

@@ -7,6 +7,10 @@ All notable changes to this project are documented here.
 ### Fixed
 
 - `retirement-pr` replaced a model ID used as a dictionary key, in a comparison or in a lookup, so a price map got two equal keys and the new model silently took the old price. Breaking: such IDs were replaced before and are now left as they are and listed under "Not changed" with reason `not_used_as_model`; check an open retirement pull request for changed keys. See [what the pull request shows](docs/guides/retirement-fix-pr.md#what-the-pull-request-shows).
+- Breaking: the block that `init --agent-instructions` writes now asks agents to report `models_data` and any `bundled_status`, so `init --agent-instructions PATH --check` exits 1 for a block saved by an earlier version. To refresh it, run `llm-preflight init unused-benchmark.json --agent-instructions PATH` with a config path that does not exist, then delete that file. Do not use `--force` on your own config: it overwrites it. See [coding agents](docs/automation/coding-agents.md#optional-repository-instruction-block).
+- `init` now warns when an old models data file row replaces a bundled model that is retiring, not only one that is retired, and says which.
+- Breaking: cache writes reported as `prompt_tokens_details.cache_creation_input_tokens` (Alibaba's field) are now read on every OpenAI-compatible chat route, including `openai_compatible` entries, not only native `qwen`. Before, they were priced as ordinary input. Now, where the model has no cache-write rate, a run that reports them has an unknown cost, ends `inconclusive` and exits 3 where it could exit 0. To price them, set `cache_write_input_cost_per_million` together with `input_cost_per_million` and `output_cost_per_million` from a reviewed owner price. See [native providers](docs/guides/native-providers.md).
+- The Claude Code plugin's Stop hook now reports again when one unknown model ID replaces another on the same line. Update the plugin to get this. See [repeated results](docs/automation/claude-code-plugin.md#repeated-results).
 
 ## 2.34.1 - 2026-12-24
 

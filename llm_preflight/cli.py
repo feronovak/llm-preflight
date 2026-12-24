@@ -573,7 +573,10 @@ def _audit_ci_reason(
     if code == 3 and (unmapped_ids or unreadable) and not retiring_refs:
         base = ""
     if code == 3 and unreadable:
-        notes.append(f"{_counted(unreadable, 'selected file')} could not be read")
+        what = _counted(
+            unreadable, "selected file or folder", "selected files or folders"
+        )
+        notes.append(f"{what} could not be read")
     if code == 3 and unmapped_ids:
         notes.append(
             f"{_counted(unmapped_ids, 'alias', 'aliases')} could not be mapped "
@@ -811,8 +814,8 @@ def _format_audit_source(
     unreadable = audit["files_unreadable"]
     if unreadable:
         files_lines.append(
-            f"Not audited: {_counted(unreadable, 'file')} that "
-            "could not be read as UTF-8 text."
+            f"Not audited: {_counted(unreadable, 'file or folder', 'files or folders')} "
+            "that could not be opened or read as UTF-8 text."
         )
     if not audit["files_scanned"]:
         why = (

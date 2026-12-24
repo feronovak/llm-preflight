@@ -144,7 +144,7 @@ class _Reader:
 
     def __init__(self, root: Path) -> None:
         self.root = root if root.is_dir() else root.parent
-        selected, selection, _reason = _project_files(root)
+        selected, _unlisted, selection, _reason = _project_files(root)
         self.selection = selection
         self.skipped: list[dict[str, str]] = []
         self.limit_reached = False
@@ -165,7 +165,11 @@ class _Reader:
             if path.suffix.casefold() not in _READ_SUFFIXES:
                 continue
             name = self._relative(path)
-            size = path.stat().st_size
+            try:
+                size = path.stat().st_size
+            except OSError:
+                self._skip(name, "could not be read")
+                continue
             if size > MAX_FILE_BYTES:
                 self._skip(name, "larger than the 1 MiB file cap")
                 continue

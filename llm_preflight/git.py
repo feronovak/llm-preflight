@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import os
+import re
 import shutil
 
 # run_git uses an absolute executable and argument arrays.
 import subprocess  # nosec B404
 from pathlib import Path
 
+_UNOPENED = re.compile(r"could not open directory '(?P<directory>.+?)'")
 # A hook or wrapper that exports these would point Git at another repository,
 # work tree or index than the path being inspected.
 _REDIRECTING_VARIABLES = (
@@ -146,3 +148,18 @@ def _filter_overrides(command: list[str], environment: dict[str, str]) -> list[s
             overrides.extend(["-c", f"filter.{driver}.{key}="])
         overrides.extend(["-c", f"filter.{driver}.required=false"])
     return overrides
+
+
+def unopened_directories(stderr: str) -> list[str]:
+    """Directories Git warned it could not open; any other warning is the root."""
+    found: list[str] = []
+    for line in stderr.splitlines():
+        match = _UNOPENED.search(line)
+        directory = Path(match["directory"]) if match else Path(".")
+        if directory.is_absolute() or ".." in directory.parts:
+            continue
+        shown = directory.as_posix()
+        entry = shown if shown == "." else shown + "/"
+        if entry not in found:
+            found.append(entry)
+    return found

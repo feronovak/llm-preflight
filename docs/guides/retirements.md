@@ -339,8 +339,9 @@ verified.
 
 When the scan reads no file at all, the decision is `inconclusive` and
 `--ci` exits 3: an audit that read nothing has no evidence. A selected file
-that is not UTF-8 text, or that the user may not read, is not audited; the
-output counts such files on a `Not audited:` line. Such a file makes the
+that is not UTF-8 text, or that the user may not read, is not audited, and
+neither is anything in a folder that cannot be listed; the output counts such
+files and folders on a `Not audited:` line. Either makes the
 decision `inconclusive`, unless a retired model already makes it `fail`, and
 `--ci` then exits 3, also when stale rows would only warn. When no file was
 read, the first line says so and why, for example:
@@ -363,7 +364,7 @@ Without `--ci` the scan and the dry-run exit 0 whatever they find, and the
 doctor fails only on a `retired` model, as it does for any failed check. With
 `--ci`, a `retired` model exits 1 and a `retiring` or `alias_unmapped` model
 exits 3 in all three commands, and a scan that read no file, or could not read
-a selected file, exits 3 unless a retired model makes it exit 1. A `stale`
+a selected file or list a folder, exits 3 unless a retired model makes it exit 1. A `stale`
 model is a warning and exits 0; add `--require-fresh-data` to exit 3. One case
 exits 3 without it: a stale row in your models data file over a bundled
 `retired` or `retiring` row, so an old correction cannot clear a shutdown for

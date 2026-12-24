@@ -2006,3 +2006,14 @@ def test_terminal_text_escapes_python_model_names(tmp_path):
     report["rules"][0]["path"] = "$.bad\x1b[0m"
 
     assert "\x1b" not in contract_draft.format_report(report)
+
+
+def test_a_file_that_cannot_be_opened_is_skipped(tmp_path, monkeypatch):
+    monkeypatch.setattr(shutil, "which", lambda name: None)
+    (tmp_path / "loop.py").symlink_to("loop.py")
+
+    report = build_report(tmp_path)
+
+    assert report["files"]["skipped"] == [
+        {"path": "loop.py", "reason": "could not be read"}
+    ]

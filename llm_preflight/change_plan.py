@@ -11,7 +11,7 @@ from bisect import bisect_right
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from .git import run_git
+from .git import run_git, unopened_directories
 from .model_positions import line_starts
 from .source_audit import (
     _SKIP_PARTS,
@@ -20,7 +20,6 @@ from .source_audit import (
     display_path,
 )
 
-_UNOPENED = re.compile(r"could not open directory '(?P<directory>.+?)'")
 _REFERENCE = re.compile(r"[A-Za-z0-9._/@^~-]+\Z")
 _CONTRACT_SURFACE = re.compile(
     r"\b(?P<field>prompt|system_prompt|validation|json_schema|tools?|tool_choice|"
@@ -293,24 +292,9 @@ def _changed_files(root: Path, reference: str) -> _Listing:
         sorted(set(safe)),
         safe_deleted,
         {item for item in staged_paths if item in safe},
-        _unopened_directories(untracked.stderr),
+        unopened_directories(untracked.stderr),
         submodules,
     )
-
-
-def _unopened_directories(stderr: str) -> list[str]:
-    """Directories Git warned it could not open; any other warning is the root."""
-    found: list[str] = []
-    for line in stderr.splitlines():
-        match = _UNOPENED.search(line)
-        directory = Path(match["directory"]) if match else Path(".")
-        if directory.is_absolute() or ".." in directory.parts:
-            continue
-        shown = directory.as_posix()
-        entry = shown if shown == "." else shown + "/"
-        if entry not in found:
-            found.append(entry)
-    return found
 
 
 def _contract_surface_trigger_text(

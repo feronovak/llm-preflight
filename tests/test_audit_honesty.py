@@ -90,7 +90,7 @@ def test_unreadable_file_makes_the_audit_inconclusive(
 
     assert audit_source(tmp_path, today=TODAY)["decision"] == "inconclusive"
     assert code == 3
-    assert "Exit 3 (--ci): 1 selected file could not be read" in text
+    assert "Exit 3 (--ci): 1 selected file or folder could not be read" in text
 
 
 def test_unreadable_file_leaves_a_retired_model_failing(tmp_path, monkeypatch):

@@ -453,7 +453,8 @@ def test_id_with_a_date_suffix_is_skipped_before_the_contract_check(
 
     result = _prepare(monkeypatch, capsys, repo)
 
-    assert ("dated.py", model, "token_not_found") in _reasons(result)
+    skipped = [(item["path"], item["reason"]) for item in result["skipped"]]
+    assert ("dated.py", "token_not_found") in skipped
     assert "dated.py" not in {swap["path"] for swap in result["swaps"]}
     assert result["approval_line"] is not None
     assert (repo / "dated.py").read_text(encoding="utf-8") == source
@@ -1383,3 +1384,18 @@ def test_unbounded_reason_names_the_setting(rows, spend, repo, monkeypatch, caps
     assert result["approval_line"] is None
     assert "request.max_output_tokens" in result["reason"]
     assert "bundled price" not in result["reason"]
+
+
+def test_an_approved_run_lists_no_swap_for_an_id_with_a_date_suffix(
+    rows, spend, repo, monkeypatch, capsys
+):
+    source = 'M = "gpt-4o@20250414"\n'
+    (repo / "dated.py").write_text(source, encoding="utf-8")
+    main = _main_checkout(repo)
+    (main / "dated.py").write_text(source, encoding="utf-8")
+    line = _line(monkeypatch, capsys, repo)
+
+    code, result, _ = _approve(monkeypatch, capsys, main, line)
+
+    assert code == 0 and result["stage"] == "run"
+    assert "dated.py" not in {swap["path"] for swap in result["swaps"]}

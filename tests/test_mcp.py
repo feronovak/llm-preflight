@@ -1091,7 +1091,9 @@ def test_dry_run_plan_returns_the_cli_dry_run_plan_for_the_same_config(
 ):
     from llm_preflight import cli
 
-    monkeypatch.setattr(cli, "today_utc", lambda: date(2026, 10, 9))
+    monkeypatch.setattr(
+        "llm_preflight.retirements.today_utc", lambda: date(2026, 10, 9)
+    )
     monkeypatch.setattr(mcp, "today_utc", lambda: date(2026, 10, 9))
     config = tmp_path / "benchmark.json"
     config.write_text(
@@ -1294,7 +1296,9 @@ def test_audit_source_matches_the_cli_json_and_first_text_line(
 ):
     from llm_preflight import cli
 
-    monkeypatch.setattr(cli, "today_utc", lambda: date(2026, 10, 9))
+    monkeypatch.setattr(
+        "llm_preflight.retirements.today_utc", lambda: date(2026, 10, 9)
+    )
     (tmp_path / "src").mkdir()
     (tmp_path / "src" / "app.py").write_text('a = "gpt-gone"\nb = "gpt-mystery"\n')
     (tmp_path / "models.yaml").write_text("model: gpt-new\n")
@@ -1567,7 +1571,9 @@ def test_audit_source_redacts_secret_like_paths_that_the_cli_json_keeps(
 ):
     from llm_preflight import cli
 
-    monkeypatch.setattr(cli, "today_utc", lambda: date(2026, 10, 9))
+    monkeypatch.setattr(
+        "llm_preflight.retirements.today_utc", lambda: date(2026, 10, 9)
+    )
     (tmp_path / "sk-demo").mkdir()
     (tmp_path / "sk-demo" / "app.py").write_text('a = "gpt-gone"\n')
     monkeypatch.setattr(
@@ -1625,7 +1631,6 @@ def _cli(monkeypatch, capsys, *arguments):
 def proof_workspace(tmp_path, monkeypatch, capsys):
     """A workspace with a config and the record of a mock run of it, run and
     attested in the same GitHub Actions run."""
-    from llm_preflight import cli
 
     for name in PROOF_GITHUB:
         monkeypatch.delenv(name, raising=False)
@@ -1648,7 +1653,7 @@ def proof_workspace(tmp_path, monkeypatch, capsys):
         # The verifier's clock is the run's own date, so freshness never
         # depends on when the suite runs.
         ran = date.fromisoformat(json.loads(result.read_text())["timestamp"][:10])
-        monkeypatch.setattr(cli, "today_utc", lambda: ran)
+        monkeypatch.setattr("llm_preflight.retirements.today_utc", lambda: ran)
         monkeypatch.setattr(mcp, "today_utc", lambda: ran)
         assert _cli(monkeypatch, capsys, "attest", result)[0] == 0
     return tmp_path
@@ -2177,7 +2182,9 @@ def test_migrate_plan_tool_is_read_only_and_matches_cli(tmp_path, monkeypatch, c
     from llm_preflight import cli
 
     _migrate_rows(monkeypatch)
-    monkeypatch.setattr(cli, "today_utc", lambda: date(2026, 11, 5))
+    monkeypatch.setattr(
+        "llm_preflight.retirements.today_utc", lambda: date(2026, 11, 5)
+    )
     config = tmp_path / "benchmark.json"
     config.write_text(
         json.dumps(
@@ -2540,9 +2547,10 @@ def _validate(tmp_path):
 def test_validate_config_matches_doctor_for_models_without_inference_geo(
     tmp_path, monkeypatch, capsys, model
 ):
-    from llm_preflight import cli
 
-    monkeypatch.setattr(cli, "today_utc", lambda: date(2026, 10, 9))
+    monkeypatch.setattr(
+        "llm_preflight.retirements.today_utc", lambda: date(2026, 10, 9)
+    )
     config = _geo_config(
         tmp_path, [{"provider": "anthropic", "model": model}], request=GEO
     )

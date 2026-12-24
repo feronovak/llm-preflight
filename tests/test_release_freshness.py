@@ -182,7 +182,7 @@ def _pin_cli_day(monkeypatch, today):
             return cls(today.year, today.month, today.day, tzinfo=tz)
 
     monkeypatch.setattr(pricing, "datetime", PinnedDatetime)
-    monkeypatch.setattr(cli, "today_utc", lambda: today)
+    monkeypatch.setattr("llm_preflight.retirements.today_utc", lambda: today)
 
 
 @pytest.mark.parametrize(

@@ -1274,7 +1274,7 @@ def exit_lines(tmp_path, monkeypatch, capsys):
         project = _project(tmp_path, source)
         argv = ["llm-preflight", "--no-env-file", "--audit-source", project]
         monkeypatch.setattr(sys, "argv", [*argv, "--ci", "--fail-on-call-sites"])
-        monkeypatch.setattr(cli, "today_utc", lambda: TODAY)
+        monkeypatch.setattr("llm_preflight.retirements.today_utc", lambda: TODAY)
         with pytest.raises(SystemExit) as stopped:
             cli.main()
         out = capsys.readouterr().out

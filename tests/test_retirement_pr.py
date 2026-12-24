@@ -32,7 +32,7 @@ def rows(monkeypatch):
         ("openai", "gpt-5.6-luna"): _row("active"),
     }
     monkeypatch.setattr(retirements, "PUBLIC_RETIREMENTS", table)
-    monkeypatch.setattr(cli, "today_utc", lambda: TODAY)
+    monkeypatch.setattr("llm_preflight.retirements.today_utc", lambda: TODAY)
     return table
 
 
@@ -57,10 +57,12 @@ def spend(monkeypatch):
         calls["env"] += 1
         return set()
 
-    monkeypatch.setattr(cli, "run_benchmark", benchmark)
-    monkeypatch.setattr(cli, "load_env_file", load_env)
-    monkeypatch.setattr(cli, "redact_result", lambda result: result)
-    monkeypatch.setattr(cli, "save_result", lambda result, out: out / "saved.json")
+    monkeypatch.setattr("llm_preflight.runner.run_benchmark", benchmark)
+    monkeypatch.setattr("llm_preflight.env.load_env_file", load_env)
+    monkeypatch.setattr("llm_preflight.runner.redact_result", lambda result: result)
+    monkeypatch.setattr(
+        "llm_preflight.runner.save_result", lambda result, out: out / "saved.json"
+    )
     return calls
 
 

@@ -104,7 +104,7 @@ def test_stale_row_warning_does_not_clear_an_unreadable_file(
     tmp_path, monkeypatch, capsys
 ):
     monkeypatch.setattr(shutil, "which", lambda name: None)
-    monkeypatch.setattr(cli, "today_utc", lambda: date(2027, 6, 1))
+    monkeypatch.setattr("llm_preflight.retirements.today_utc", lambda: date(2027, 6, 1))
     _locked_out(tmp_path, 'm = "gpt-5.5"\n')
 
     code, _ = _exit(monkeypatch, capsys, "--audit-source", str(tmp_path), "--ci")

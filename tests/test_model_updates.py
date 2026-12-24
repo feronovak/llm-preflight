@@ -62,7 +62,9 @@ def test_older_openai_retirements_keep_their_dates_and_drop_deprecated_replaceme
 
 def test_openai_retirement_reaches_source_audit_ci(monkeypatch, tmp_path, capsys):
     (tmp_path / "app.py").write_text('MODEL = "gpt-4.1-2025-04-14"\n')
-    monkeypatch.setattr(cli, "today_utc", lambda: date(2026, 10, 14))
+    monkeypatch.setattr(
+        "llm_preflight.retirements.today_utc", lambda: date(2026, 10, 14)
+    )
     monkeypatch.setattr(
         sys,
         "argv",
@@ -125,7 +127,9 @@ def test_gemini_rows_reach_source_audit_ci(
     monkeypatch, tmp_path, capsys, model, decision, exit_code
 ):
     (tmp_path / "app.py").write_text(f'MODEL = "{model}"\n')
-    monkeypatch.setattr(cli, "today_utc", lambda: date(2026, 11, 4))
+    monkeypatch.setattr(
+        "llm_preflight.retirements.today_utc", lambda: date(2026, 11, 4)
+    )
     monkeypatch.setattr(
         sys,
         "argv",
@@ -150,7 +154,7 @@ def test_gemini_4_argon_reaches_source_audit_ci_at_its_routing_date(
     monkeypatch, tmp_path, capsys, day, decision, exit_code
 ):
     (tmp_path / "app.py").write_text('MODEL = "gemini-4-argon"\n')
-    monkeypatch.setattr(cli, "today_utc", lambda: day)
+    monkeypatch.setattr("llm_preflight.retirements.today_utc", lambda: day)
     monkeypatch.setattr(
         sys,
         "argv",

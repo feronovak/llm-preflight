@@ -549,6 +549,22 @@ def test_head_that_moves_during_the_check_keeps_the_draft(prepared):
     assert prepared.pr("draft") == "true"
 
 
+def test_head_that_moves_turns_a_ready_pull_request_back_into_a_draft(prepared):
+    line = prepared.approval_line()
+    first = prepared.approve(prepared.checkout(), line)
+    assert first.returncode == 0, first.stderr
+    assert prepared.pr("draft") == "false"
+    # The stub moves the head at the body edit of the run that follows.
+    (prepared.gh_state / "edited").unlink()
+    (prepared.gh_state / "moved_head").write_text("0" * 40)
+
+    second = prepared.approve(prepared.checkout(), line)
+
+    assert second.returncode == EXIT_FAIL, second.stderr
+    assert "moved" in second.stdout
+    assert prepared.pr("draft") == "true"
+
+
 @pytest.mark.parametrize("association", ["OWNER", "MEMBER", "COLLABORATOR"])
 def test_action_gate_accepts_owner_member_collaborator(prepared, association):
     result = prepared.approve(

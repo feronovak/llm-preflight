@@ -3217,3 +3217,49 @@ def test_gate_cannot_decide_when_git_cannot_say_whether_a_record_is_tracked(
         "record_error",
     )
     assert "Git cannot tell whether it is tracked" in report["why"]
+
+
+def _key_like_run(monkeypatch, capsys, tmp_path, total, selected):
+    """Run `selected` of `total` custom tests whose names all read as keys."""
+    monkeypatch.chdir(tmp_path)
+    names = [f"sk-mail{number:02}" for number in range(total)]
+    config = _config(
+        tmp_path,
+        {
+            "prompts": [{"name": name, "prompt": f"Reply {name}."} for name in names],
+            "models": [MOCK_MODEL],
+        },
+    )
+    tests = ",".join(selected(names))
+    _run(monkeypatch, capsys, config, "--tests", tests, "--output-dir", "saved")
+    (result,) = (tmp_path / "saved").glob("*.json")
+    built = []
+    canonical = attestation.canonical_test_selector
+
+    def bounded(selector):
+        built.append(selector)
+        assert len(built) <= 20_000, "the search is not bounded"
+        return canonical(selector)
+
+    monkeypatch.setattr(attestation, "canonical_test_selector", bounded)
+    return _run(monkeypatch, capsys, "attest", result, "--config", config)
+
+
+def test_attest_finds_many_selected_tests_stored_redacted(
+    monkeypatch, capsys, tmp_path
+):
+    code, _, err = _key_like_run(monkeypatch, capsys, tmp_path, 10, lambda names: names)
+
+    assert code == 0, err
+
+
+def test_attest_refuses_when_too_many_names_stored_redacted_could_have_run(
+    monkeypatch, capsys, tmp_path
+):
+    # 12870 ways to pick 8 of 16, and the one that ran is tried last.
+    code, _, err = _key_like_run(
+        monkeypatch, capsys, tmp_path, 16, lambda names: names[8:]
+    )
+
+    assert code == 2
+    assert "too many" in err

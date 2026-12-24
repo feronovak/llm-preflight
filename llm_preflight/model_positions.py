@@ -573,8 +573,6 @@ def _yaml_hits(text: str) -> Iterator[_Hit]:
                 blanked = " " * end.end()
                 rest = blanked + shape[end.end() :]
                 also = blanked + line[end.end() :]
-                if depth:  # in a flow, the keys are behind the string
-                    line, also = also, line
         indent = len(line) - len(line.lstrip())
         if block is not None:
             if not line.strip() or indent > block:

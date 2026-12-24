@@ -1229,3 +1229,34 @@ FLOW_UNDER_LLM = "llm: {\n  model: codestral-2501,\n  x: 1\n}\n"
 )
 def test_a_line_that_is_no_plain_entry_hides_no_later_flow(tmp_path, text):
     assert _ids(tmp_path, "c.yaml", text) == ["codestral-2501"]
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        '  ALLOWED_HOSTS: {{ join "," .Values.hosts }}',
+        '  {{- range splitList "," .Values.hosts }}',
+        '  {{- if hasPrefix "[" .Values.hosts }}',
+        "  ALLOWED_HOSTS: {{ hosts | join(',') }}",
+        "  {% for h in hosts.split(',') %}",
+    ],
+    ids=["join", "range", "prefix", "jinja-filter", "jinja-statement"],
+)
+@pytest.mark.parametrize(
+    "model", ["gpt-4-32k", "codestral-2501", "claude-3-opus-20240229"]
+)
+def test_quotes_in_a_template_action_hide_no_later_model(tmp_path, line, model):
+    text = f"data:\n{line}\n  DEFAULT_MODEL: {model}\n  A: \"info\"\n  B: 'x'\n"
+
+    assert _ids(tmp_path, "c.yaml", text) == [model]
+
+
+@pytest.mark.parametrize("piece", ["{{ ", "{% "])
+def test_unclosed_template_actions_take_linear_time(
+    tmp_path, assert_linear_time, piece
+):
+    assert_linear_time(
+        lambda text: _found(tmp_path, "c.yaml", text),
+        lambda size: "model: x\nk: " + piece * size + "\n",
+        20_000,
+    )

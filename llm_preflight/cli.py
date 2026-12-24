@@ -13,7 +13,7 @@ import tempfile
 from collections import Counter
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager, nullcontext, redirect_stdout
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any, NoReturn
 
@@ -27,11 +27,14 @@ from . import (
     doctor,
     env,
     model_data,
+    redaction,
+    reporting,
     retirement_pr,
     runner,
 )
 from . import catalog as model_catalog
 from . import compare as comparison
+from . import decision as decisions
 from . import plan as planning
 from . import retirements as retirement_data
 from .approval import (
@@ -51,19 +54,9 @@ from .attestation import (
     attest_result,
     current_fingerprints,
     default_record_path,
-    describe_route,
     gate,
     load_record,
-    printable,
     verify_record,
-)
-from .call_sites import (
-    Call,
-    leaving_target_lines,
-    named_models,
-    old_data_line,
-    overlay_line,
-    text_lines,
 )
 from .capability_ledger import load_ledger
 from .catalog import (
@@ -87,7 +80,7 @@ from .contracts import (
     selection_fingerprint,
     without_prompt_files,
 )
-from .eligibility import eligibility_next_step, smoke_eligibility_report
+from .eligibility import smoke_eligibility_report
 from .env import resolve_config_env_file
 from .features import (
     apply_environment,
@@ -121,25 +114,16 @@ from .redaction import (
 )
 from .reporting import render_card_svg, render_job_summary, render_report_html
 from .retirements import (
-    DEFAULT_MAX_AGE_DAYS as ROW_MAX_AGE_DAYS,
-)
-from .retirements import (
-    chain_text,
     ci_decision,
     cleared_retirement,
-    expiry_notice,
-    is_stale_warning,
     output_fields,
     retirement_verdict,
-    selected_snapshot,
 )
 from .runner import (
     benchmark_run_lock,
     canonical_test_selector,
     load_config,
-    model_failed,
     require_prompt_selection,
-    result_failed,
     select_custom_prompt,
     selected_profiles,
     validate_config_shape,
@@ -425,16 +409,9 @@ def _check_quick_providers(models: list[dict[str, Any]]) -> None:
             )
 
 
-_RETIREMENT_EXIT = {"fail": 1, "inconclusive": 3}
-
-
-_STALE_NOTE = "a stale snapshot row on an active model is a warning"
-_STALE_WARNING = f"{_STALE_NOTE}; add --require-fresh-data to exit 3"
-
-
 def _retirement_exit(decision: str, ci: bool) -> None:
-    if ci and decision in _RETIREMENT_EXIT:
-        raise SystemExit(_RETIREMENT_EXIT[decision])
+    if ci and decision in reporting.RETIREMENT_EXIT:
+        raise SystemExit(reporting.RETIREMENT_EXIT[decision])
 
 
 def _checked_retirement_exit(
@@ -443,505 +420,8 @@ def _checked_retirement_exit(
     """The `--ci` exit of `--doctor` and `--dry-run`, saying why a stale row passed."""
     exits_on = ci_decision(decision, verdicts, args.require_fresh_data)
     if args.ci and exits_on != decision:
-        print(f"Warning: {_STALE_WARNING}.", file=sys.stderr)
+        print(f"Warning: {reporting.STALE_WARNING}.", file=sys.stderr)
     _retirement_exit(exits_on, args.ci)
-
-
-def _old_row_note(verdict: dict[str, Any]) -> str:
-    """`retiring` does not say that its row is old, so text adds it."""
-    age = verdict.get("data_age_days") or 0
-    if verdict["status"] != "retiring" or age <= ROW_MAX_AGE_DAYS:
-        return ""
-    return (
-        f"; snapshot row reviewed {verdict['as_of']} is older than "
-        f"{ROW_MAX_AGE_DAYS} days"
-    )
-
-
-def _retirement_phrase(verdict: dict[str, Any]) -> str:
-    status = verdict["status"]
-    if status in {"retired", "retiring"}:
-        when = verdict.get("retirement_date", "(date not recorded)")
-        replacement = verdict.get("replacement")
-        chain = chain_text(verdict.get("replacement_chain"))
-        tail = (
-            f"replacement {chain or replacement}"
-            if replacement
-            else "no single replacement recorded"
-        )
-        alias = (
-            f" (alias of {verdict['matched_id']})" if "matched_id" in verdict else ""
-        )
-        return f"{status} {when}, {tail}{alias}{_old_row_note(verdict)}"
-    if status == "alias_unmapped":
-        return f"alias_unmapped (candidates: {', '.join(verdict['alias_candidates'])})"
-    if status == "stale":
-        return f"snapshot stale ({verdict['reason']})"
-    return status
-
-
-def _retirement_brief(entry: dict[str, Any]) -> str:
-    when = entry.get("retirement_date")
-    brief = f"{entry['status']} {when}" if when else entry["status"]
-    return brief + _old_row_note(entry)
-
-
-def _next_block(payload: dict[str, Any], entries: list[dict[str, Any]]) -> list[str]:
-    """Commands plus one line per model that retires without a replacement."""
-    commands = payload.get("next_commands", [])
-    missing = list(
-        dict.fromkeys(
-            (entry["model"], entry["retirement"]["source_url"])
-            for entry in entries
-            if entry["retirement"]["status"] in {"retired", "retiring"}
-            and "replacement" not in entry["retirement"]
-        )
-    )
-    chains = list(
-        dict.fromkeys(
-            f"  {entry['model']}: replacement {text}"
-            for entry in entries
-            if entry["retirement"]["status"] in {"retired", "retiring"}
-            and (text := chain_text(entry["retirement"].get("replacement_chain")))
-        )
-    )
-    if not commands and not missing:
-        return []
-    lines = ["Next:"]
-    lines.extend(f"  {command}" for command in commands)
-    lines.extend(
-        f"  {model}: no single replacement recorded; see {url}"
-        for model, url in missing
-    )
-    lines.extend(chains)
-    return lines
-
-
-_AUDIT_MODEL_LIMIT = 10
-_AUDIT_LOCATION_LIMIT = 3
-_AUDIT_FILE_SELECTION = {
-    "git": "Files: tracked by git, plus untracked files .gitignore does not exclude.",
-    "filesystem": (
-        "Files: every file under the path; .gitignore is not applied because {reason}."
-    ),
-    "file": "Files: the named file.",
-}
-_AUDIT_NOTHING_READ = {
-    "git": "git lists no tracked or unignored source file under the path",
-    "filesystem": "the path holds no source file outside skipped directories",
-}
-_AUDIT_NOTHING_UTF8 = "no selected source file could be read as UTF-8 text"
-_AUDIT_CI_EXIT = {
-    0: "no referenced model has a retirement finding in the snapshot",
-    1: "a referenced model is retired",
-    3: "a referenced model is retiring or its snapshot row is stale",
-}
-_AUDIT_CI_NOTHING_READ = "no file was audited, so nothing is verified."
-
-
-def _counted(count: int, noun: str, plural: str | None = None) -> str:
-    return f"{count} {noun if count == 1 else plural or noun + 's'}"
-
-
-def _audit_ci_reason(
-    code: int,
-    unknown_ids: int,
-    unmapped_ids: int,
-    retiring_refs: int,
-    runtime_built: int,
-    unreadable: int = 0,
-) -> str:
-    notes = []
-    base = _AUDIT_CI_EXIT[code]
-    if code == 3 and (unmapped_ids or unreadable) and not retiring_refs:
-        base = ""
-    if code == 3 and unreadable:
-        what = _counted(
-            unreadable, "selected file or folder", "selected files or folders"
-        )
-        notes.append(f"{what} could not be read")
-    if code == 3 and unmapped_ids:
-        notes.append(
-            f"{_counted(unmapped_ids, 'alias', 'aliases')} could not be mapped "
-            "to a snapshot row"
-        )
-    notes.extend(_unverified_notes(unknown_ids, runtime_built))
-    return "; ".join([part for part in [base, *notes] if part]) + "."
-
-
-def _unverified_notes(unknown_ids: int, runtime_built: int) -> list[str]:
-    """What an audit could not check, for the exit line."""
-    notes = []
-    if unknown_ids:
-        notes.append(
-            f"{_counted(unknown_ids, 'reference')} "
-            f"{'has' if unknown_ids == 1 else 'have'} no snapshot row and "
-            f"{'is' if unknown_ids == 1 else 'are'} not verified"
-        )
-    if runtime_built:
-        notes.append(
-            f"{_counted(runtime_built, 'runtime-built reference')} "
-            f"{'is' if runtime_built == 1 else 'are'} not verified"
-        )
-    return notes
-
-
-def _audit_exit_line(
-    decision: str,
-    ci: bool,
-    audited: bool = True,
-    unknown_ids: int = 0,
-    unmapped_ids: int = 0,
-    retiring_refs: int = 0,
-    runtime_built: int = 0,
-    exits_on: str | None = None,
-    unreadable: int = 0,
-) -> str:
-    """`exits_on` is the decision `--ci` exits on when stale rows only warn."""
-    code = _RETIREMENT_EXIT.get(exits_on or decision, 0)
-    if exits_on and exits_on != decision:
-        notes = [_STALE_WARNING, *_unverified_notes(unknown_ids, runtime_built)]
-        flag = "(--ci)" if ci else "— --ci also exits 0 on this decision"
-        return f"Exit 0 {flag}: {'; '.join(notes)}."
-    if ci:
-        reason = (
-            _audit_ci_reason(
-                code,
-                unknown_ids,
-                unmapped_ids,
-                retiring_refs,
-                runtime_built,
-                unreadable,
-            )
-            if audited
-            else _AUDIT_CI_NOTHING_READ
-        )
-        return f"Exit {code} (--ci): {reason}"
-    if code:
-        return f"Exit 0 — add --ci to exit {code} on this decision."
-    return "Exit 0 — --ci also exits 0 on this decision."
-
-
-def _audit_groups(references: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
-    """References grouped by model ID, most-referenced first, then first seen."""
-    groups: dict[str, list[dict[str, Any]]] = {}
-    for item in references:
-        groups.setdefault(item["model"], []).append(item)
-    return sorted(groups.values(), key=len, reverse=True)
-
-
-def _audit_group_lines(
-    group: list[dict[str, Any]], show_all: bool, with_next: bool
-) -> list[str]:
-    verdict = group[0]["retirement"]
-    lines = [
-        (
-            f"  {group[0]['model']} ({_counted(len(group), 'reference')}) — "
-            f"{_retirement_phrase(verdict)}"
-        )
-    ]
-    shown = group if show_all else group[:_AUDIT_LOCATION_LIMIT]
-    lines.extend(f"    {item['path']}:{item['line']}" for item in shown)
-    if len(group) > len(shown):
-        lines.append(
-            f"    {_counted(len(group) - len(shown), 'more location')} — use --all"
-        )
-    if with_next:
-        lines.append(f"    Next: {verdict.get('next_command', verdict['next_step'])}")
-    return lines
-
-
-def _audit_coverage_line(coverage: dict[str, int]) -> str:
-    return (
-        f"Coverage: {_counted(coverage['found'], 'model reference')} found, "
-        f"{coverage['unknown']} unknown, {coverage['runtime_built']} runtime-built, "
-        f"{coverage['skipped']} skipped."
-    )
-
-
-def _audit_unknown_lines(references: list[dict[str, Any]], show_all: bool) -> list[str]:
-    """The references the Decision line counts as unknown."""
-    unknown = [i for i in references if i["retirement"]["status"] == "unknown"]
-    if not unknown:
-        return []
-    named = [item for item in unknown if item["model"]]
-    nameless = [item for item in unknown if not item["model"]]
-    unpriced = sum(item["status"] == "pricing_unknown" for item in unknown)
-    head = f"Unknown (no data): {_counted(len(unknown), 'reference')}"
-    if unpriced:
-        head += f", {unpriced} also without a bundled price"
-    if not show_all:
-        return [f"{head} — use --all to list them."]
-    lines = [f"{head}:"]
-    for group in _audit_groups(named):
-        lines.extend(_audit_group_lines(group, show_all, with_next=False))
-    if nameless:
-        lines.append(f"  name not shown ({_counted(len(nameless), 'reference')})")
-        lines.extend(f"    {item['path']}:{item['line']}" for item in nameless)
-    return lines
-
-
-def _audit_unresolved_lines(unresolved: list[dict[str, Any]]) -> list[str]:
-    lines = []
-    for heading, kind in (("Runtime-built:", "runtime_built"), ("Skipped:", "skipped")):
-        places = [item for item in unresolved if item["kind"] == kind]
-        if places:
-            lines.append(heading)
-            lines.extend(f"    {item['path']}:{item['line']}" for item in places)
-    return lines
-
-
-def _audit_verdicts(audit: dict[str, Any]) -> list[dict[str, Any]]:
-    return [item["retirement"] for item in audit["references"]]
-
-
-def _calls_line(summary: dict[str, int]) -> str:
-    breaking, review = summary["still_breaks"], summary["needs_review"]
-    line = (
-        f"Calls: {summary['found']} found; "
-        f"{breaking} still {_verb(breaking, 'break')}, "
-        f"{review} {_verb(review, 'need')} review, "
-        f"{summary['swap_only']} {_verb(summary['swap_only'], 'need')} only the new ID"
-    )
-    if summary["ok"]:
-        line += f", {summary['ok']} unchanged"
-    if summary["files_not_parsed"]:
-        files = _counted(summary["files_not_parsed"], "Python file")
-        line += f"; {files} not parsed, so not checked"
-    return f"{line}."
-
-
-def _verb(count: int, verb: str) -> str:
-    return f"{verb}s" if count == 1 else verb
-
-
-def _audit_call_lines(
-    audit: dict[str, Any], show_all: bool, calls: list[Call] | None
-) -> list[str]:
-    summary = audit["call_summary"]
-    if not summary["found"] and not summary["files_not_parsed"]:
-        return []
-    lines = [_calls_line(summary)]
-    named = named_models(audit["references"], retirement_data.today_utc())
-    if note := overlay_line(
-        audit["call_sites"], named, retirement_data.today_utc(), calls
-    ):
-        lines.append(note)
-    sites = audit["call_sites"]
-    if note := old_data_line(sites):
-        lines.append(note)
-    lines.extend(leaving_target_lines(sites))
-    if not show_all:  # what breaks first, then what a rule found may break
-        sites = sorted(
-            (site for site in sites if site["findings"]),
-            key=lambda site: site["result"] != "still_breaks",
-        )
-    shown = sites if show_all else sites[:_AUDIT_MODEL_LIMIT]
-    if shown:
-        lines.append("Call sites:" if show_all else "Calls with findings:")
-    for site in shown:
-        lines.extend(text_lines(site))
-    hidden = audit["call_summary"]["found"] - len(shown)
-    if hidden and not show_all:
-        lines.append(f"{_counted(hidden, 'more call')} — use --all")
-    return lines
-
-
-def _call_site_exit_line(
-    summary: dict[str, int], decision_line: str, decision_code: int, stale: bool
-) -> str:
-    """The one exit line under `--fail-on-call-sites`: its code and every cause."""
-    breaking, review = summary["still_breaks"], summary["needs_review"]
-    reviewed = (
-        f"; {_counted(review, 'call')} {_verb(review, 'need')} review" if review else ""
-    )
-    if not breaking:
-        return f"{decision_line.removesuffix('.')}{reviewed}."
-    broken = f"{_counted(breaking, 'call')} still {_verb(breaking, 'break')}"
-    if not decision_code:
-        # A breaking call outranks a stale row, so no flag changes this exit.
-        warned = f"; {_STALE_NOTE}" if stale else ""
-        return f"Exit 1 (--fail-on-call-sites): {broken}{reviewed}{warned}."
-    reason = decision_line.partition(": ")[2].removesuffix(".")
-    return f"Exit 1 (--ci): {reason}; {broken} (--fail-on-call-sites){reviewed}."
-
-
-def _audit_exits_on(audit: dict[str, Any], require_fresh: bool) -> str:
-    """The decision `--ci` exits on: stale rows only warn when all files were read."""
-    if audit["files_unreadable"]:
-        return str(audit["decision"])
-    return ci_decision(audit["decision"], _audit_verdicts(audit), require_fresh)
-
-
-def _audit_exit_code(
-    audit: dict[str, Any], fail_on_call_sites: bool, require_fresh: bool = False
-) -> int:
-    """The `--ci` exit code: a breaking call outranks the retirement decision."""
-    if fail_on_call_sites and audit["call_summary"]["still_breaks"]:
-        return 1
-    exits_on = _audit_exits_on(audit, require_fresh)
-    return _RETIREMENT_EXIT.get(exits_on, 0)
-
-
-def _format_audit_source(
-    audit: dict[str, Any],
-    show_all: bool = False,
-    ci: bool = False,
-    require_fresh: bool = False,
-    fail_on_call_sites: bool = False,
-    calls: list[Call] | None = None,
-) -> str:
-    """`calls` are what the audit's `call_sites` were judged from."""
-    files_lines = [
-        _AUDIT_FILE_SELECTION[audit["file_selection"]].format(
-            reason=audit["file_selection_reason"]
-        )
-    ]
-    unreadable = audit["files_unreadable"]
-    if unreadable:
-        files_lines.append(
-            f"Not audited: {_counted(unreadable, 'file or folder', 'files or folders')} "
-            "that could not be opened or read as UTF-8 text."
-        )
-    if not audit["files_scanned"]:
-        why = (
-            _AUDIT_NOTHING_UTF8
-            if unreadable
-            else _AUDIT_NOTHING_READ[audit["file_selection"]]
-        )
-        lines = [
-            f"Decision: inconclusive — nothing was audited: {why}.",
-            _audit_exit_line(audit["decision"], ci, audited=False),
-            *files_lines,
-        ]
-        return "\n".join(lines) + "\n"
-    references = audit["references"]
-    statuses = [item["retirement"]["status"] for item in references]
-    retired = statuses.count("retired")
-    retiring = statuses.count("retiring") + statuses.count("stale")
-    unknown = statuses.count("unknown")
-    unmapped = statuses.count("alias_unmapped")
-    unmapped_ids = len(
-        {
-            i["model"]
-            for i in references
-            if i["retirement"]["status"] == "alias_unmapped"
-        }
-    )
-    decision = (
-        "none (no reference is in the retirement snapshot)"
-        if audit["decision"] == "none"
-        else audit["decision"]
-    )
-    lines = [
-        (
-            f"Decision: {decision} — {_counted(audit['files_scanned'], 'file')} "
-            f"audited; {_counted(len(references), 'model reference')}: "
-            f"{retired} retired, {retiring} retiring or stale, {unknown} unknown"
-            f"{f', {unmapped} alias unmapped' if unmapped else ''}."
-        ),
-        _audit_exit_line(
-            audit["decision"],
-            ci,
-            True,
-            unknown,
-            unmapped_ids,
-            retiring
-            - (
-                0
-                if require_fresh
-                else sum(map(is_stale_warning, _audit_verdicts(audit)))
-            ),
-            audit["coverage"]["runtime_built"],
-            _audit_exits_on(audit, require_fresh),
-            unreadable,
-        ),
-        *files_lines,
-        _audit_coverage_line(audit["coverage"]),
-        *_audit_call_lines(audit, show_all, calls),
-    ]
-    if fail_on_call_sites:
-        code = _audit_exit_code(audit, False, require_fresh)
-        exits_on = _audit_exits_on(audit, require_fresh)
-        lines[1] = _call_site_exit_line(
-            audit["call_summary"], lines[1], code, exits_on != audit["decision"]
-        )
-    retired_groups = _audit_groups(
-        [item for item in references if item["retirement"]["status"] == "retired"]
-    )
-    retiring_groups = _audit_groups(
-        [
-            item
-            for item in references
-            if item["retirement"]["status"] in {"retiring", "stale"}
-        ]
-    )
-    limit = len(retired_groups) + len(retiring_groups)
-    if not show_all:
-        limit = min(limit, _AUDIT_MODEL_LIMIT)
-    retired_shown = retired_groups[:limit]
-    retiring_shown = retiring_groups[: limit - len(retired_shown)]
-    for heading, shown in (
-        ("Retired:", retired_shown),
-        ("Retiring or stale:", retiring_shown),
-    ):
-        if shown:
-            lines.append(heading)
-        for group in shown:
-            lines.extend(_audit_group_lines(group, show_all, with_next=True))
-    unmapped_groups = _audit_groups(
-        [
-            item
-            for item in references
-            if item["retirement"]["status"] == "alias_unmapped"
-        ]
-    )
-    if unmapped_groups:
-        lines.append("Alias not mapped:")
-        for group in unmapped_groups:
-            lines.extend(_audit_group_lines(group, show_all, with_next=True))
-    hidden_retired = len(retired_groups) - len(retired_shown)
-    hidden_retiring = len(retiring_groups) - len(retiring_shown)
-    if hidden_retired or hidden_retiring:
-        lines.append(
-            f"{_counted(hidden_retired + hidden_retiring, 'more model')} "
-            f"({hidden_retired} retired, {hidden_retiring} retiring or stale) "
-            "— use --all"
-        )
-    lines.extend(_audit_unknown_lines(references, show_all))
-    unpriced = [
-        item
-        for item in audit["findings"]
-        if item["retirement"]["status"]
-        not in {"retired", "retiring", "stale", "alias_unmapped", "unknown"}
-    ]
-    unpriced_groups = _audit_groups(unpriced)
-    if unpriced and show_all:
-        lines.append("Pricing unknown, no retirement finding:")
-        for group in unpriced_groups:
-            lines.extend(_audit_group_lines(group, show_all, with_next=False))
-    elif unpriced:
-        lines.append(
-            "Pricing unknown, no retirement finding: "
-            f"{_counted(len(unpriced), 'reference')} to "
-            f"{_counted(len(unpriced_groups), 'model ID')} — use --all to list them."
-        )
-    if show_all:
-        lines.extend(_audit_unresolved_lines(audit["unresolved"]))
-    verdicts = [item["retirement"] for item in references]
-    lines.extend(
-        dict.fromkeys(
-            f"Overlay: {message}"
-            for item in references
-            if (
-                message := cleared_retirement(
-                    f"{item['provider']}:{item['model']}", item["retirement"]
-                )
-            )
-        )
-    )
-    _append_expiry_notice(lines, selected_snapshot(verdicts), verdicts)
-    return "\n".join(lines) + "\n"
 
 
 def _format_doctor(report: dict[str, Any]) -> str:
@@ -960,7 +440,7 @@ def _format_doctor(report: dict[str, Any]) -> str:
         lines.append(f"- {status}: {model}{check['message']}")
     if "retirement" in report:
         lines.extend(
-            _next_block(
+            reporting.next_block(
                 report["retirement"],
                 [
                     {"model": e["model"], "retirement": e}
@@ -969,40 +449,12 @@ def _format_doctor(report: dict[str, Any]) -> str:
                 ],
             )
         )
-        _append_expiry_notice(
+        reporting.append_expiry_notice(
             lines,
             report["retirement"].get("snapshot", {}),
             report["retirement"]["models"],
         )
     return "\n".join(lines) + "\n"
-
-
-def _expiring_overlay(
-    snapshot: dict[str, Any], verdicts: list[dict[str, Any]]
-) -> str | None:
-    """The overlay file's label when its row sets the snapshot's last valid day."""
-    overlay = model_data.active()
-    if overlay is None or not snapshot.get("valid_until"):
-        return None
-    valid_until = date.fromisoformat(snapshot["valid_until"])
-    oldest = (valid_until - timedelta(days=ROW_MAX_AGE_DAYS)).isoformat()
-    answers = any(
-        verdict.get("data_source") == "overlay"
-        and verdict["status"] != "retired"
-        and verdict.get("as_of") == oldest
-        for verdict in verdicts
-    )
-    return overlay.label if answers else None
-
-
-def _append_expiry_notice(
-    lines: list[str], snapshot: dict[str, Any], verdicts: list[dict[str, Any]]
-) -> None:
-    notice = expiry_notice(
-        snapshot, retirement_data.today_utc(), _expiring_overlay(snapshot, verdicts)
-    )
-    if notice:
-        lines.append(notice)
 
 
 def _fixture_outcome(fixture: dict[str, str]) -> str:
@@ -1083,172 +535,11 @@ def _format_diff(diff: dict[str, Any]) -> str:
     return "\n".join(lines) + "\n"
 
 
-def _limit_lines(limits: dict[str, Any] | None) -> list[str]:
-    if limits is None:
-        return []
-    caps = []
-    if limits["max_requests"] is not None:
-        caps.append(f"max_requests {limits['max_requests']}")
-    if limits["max_estimated_cost_usd"] is not None:
-        caps.append(
-            f"max_estimated_cost_usd ${float(limits['max_estimated_cost_usd']):.6f}"
-        )
-    return [
-        *([f"Limits: {'; '.join(caps)}"] if caps else []),
-        *(f"Limit breach: {violation}" for violation in limits["violations"]),
-    ]
-
-
 def _raise_limit_breach(plan: dict[str, Any]) -> None:
     """Fail a non-interactive dry run the way the live run would."""
     violations = plan["budget_limits"]["violations"]
     if violations:
         raise ValueError(violations[0])
-
-
-def _format_dry_run_plan(plan: dict[str, Any]) -> str:
-    if len(plan["models"]) <= 10:
-        models = ", ".join(
-            model_label(model, plan["models"]) for model in plan["models"]
-        )
-    else:
-        providers = Counter(
-            model.get("provider", "openai_compatible") for model in plan["models"]
-        )
-        summary = ", ".join(
-            f"{provider}: {count}" for provider, count in providers.items()
-        )
-        models = f"{len(plan['models'])} selected ({summary})"
-    estimated_cost = plan["estimated_cost_usd"]
-    maximum_cost = plan["maximum_estimated_cost_usd"]
-    cost = (
-        "unavailable"
-        if estimated_cost is None
-        else f"${estimated_cost:.6f} nominal"
-        + ("" if maximum_cost is None else f"; up to ${maximum_cost:.6f}")
-    )
-    lines = [
-        "=== RUN PLAN ===",
-        f"Benchmark: {planning._plan_benchmark(plan)}",
-        f"Models: {models}",
-        f"Tests: {', '.join(plan['tests'])}",
-        (
-            f"Requests: {plan['requests']} nominal; up to "
-            f"{plan['possible_requests']} with {plan['retry_max_attempts']} attempts"
-        ),
-        f"Cost: {cost}",
-        *_limit_lines(plan.get("budget_limits")),
-        f"Stop on: {plan['stop_on'] if plan['stop_on'] not in (None, 'none') else 'never'}",
-        f"Saved responses: {plan['save_responses']}",
-    ]
-    coverage = plan.get("pricing_coverage", {})
-    ignored = [
-        w for w in plan["pricing_warnings"] if w.get("code") == "owner_price_ignored"
-    ]
-    if coverage and ignored:
-        lines.append("Pricing warnings:")
-        lines.extend(f"- {w['provider']}/{w['model']}: {w['message']}" for w in ignored)
-    if plan["pricing_warnings"] and not coverage:
-        warning_count = len(plan["pricing_warnings"])
-        lines.append(f"Pricing warnings: {warning_count} models need pricing review.")
-        lines.extend(
-            f"- {warning['model']}: {warning['message']}"
-            for warning in plan["pricing_warnings"][:10]
-        )
-        if warning_count > 10:
-            lines.append(f"- ... and {warning_count - 10} more (use --json for all)")
-    if plan["configuration_warnings"]:
-        lines.append("Configuration warnings:")
-        lines.extend(
-            f"- {warning['provider']}/{warning['model']}: {warning['message']}"
-            for warning in plan["configuration_warnings"]
-        )
-    summary = coverage.get("summary", {})
-    if any(summary.get(status, 0) for status in ("undated", "unknown", "stale")):
-        lines.append(
-            "Pricing coverage: "
-            f"{summary.get('priced', 0)}/{summary.get('billable', 0)} billable "
-            "selected models have dated current pricing."
-        )
-        if summary.get("exempt", 0):
-            lines.append(f"{summary['exempt']} mock fixture(s) are pricing-exempt.")
-        lines.extend(
-            f"- {entry['provider']}/{entry['model']}"
-            f"{model_name_suffix(entry, coverage['models'])} ({entry['status']}): "
-            f"{entry['remediation']}"
-            for entry in coverage.get("models", [])
-            if entry.get("status") != "priced"
-        )
-    eligibility_report = plan.get("smoke_eligibility", {})
-    eligibility = eligibility_report.get("summary", {})
-    if eligibility:
-        needs_review = eligibility.get("needs_review", 0)
-        review_verb = "needs" if needs_review == 1 else "need"
-        lines.append(
-            "Smoke eligibility: "
-            f"{eligibility.get('eligible', 0)} eligible; "
-            f"{needs_review} {review_verb} review."
-        )
-        for entry in eligibility_report.get("models", []):
-            if entry.get("eligible"):
-                continue
-            reason = entry.get("reason", "unknown")
-            next_step = eligibility_next_step(entry)
-            lines.append(
-                f"- {entry.get('provider', 'openai_compatible')}/{entry.get('model')}"
-                f"{model_name_suffix(entry, eligibility_report['models'])}: "
-                f"{reason} — {next_step}"
-            )
-        if needs_review:
-            lines.append(
-                "Eligibility gates `catalog prepare`. It does not block a reviewed "
-                "bounded run of text models; a live run refuses models it lists "
-                "as refused."
-            )
-    retirements = plan.get("retirements", {})
-    summary_counts = retirements.get("summary", {})
-    verdicts = (
-        planning._output_retirements(plan, retirement_data.today_utc())
-        if retirements.get("models")
-        else []
-    )
-    flagged = [
-        entry
-        for entry in verdicts
-        if entry["status"] in {"retired", "retiring", "stale", "alias_unmapped"}
-    ]
-    if flagged:
-        unmapped = summary_counts.get("alias_unmapped", 0)
-        lines.append(
-            "Retirements: "
-            f"{summary_counts.get('retired', 0)} retired; "
-            f"{summary_counts.get('retiring', 0) + summary_counts.get('stale', 0)} "
-            f"retiring or stale; {summary_counts.get('unknown', 0)} unknown"
-            f"{f'; {unmapped} alias unmapped' if unmapped else ''}."
-        )
-        for entry in flagged:
-            lines.append(
-                f"- {entry['provider']}/{entry['model']}: {_retirement_brief(entry)} — "
-                f"{entry['next_step']}"
-            )
-        lines.extend(
-            _next_block(
-                retirements, [{"model": e["model"], "retirement": e} for e in flagged]
-            )
-        )
-    _append_expiry_notice(
-        lines, retirements.get("snapshot", {}), retirements.get("models", [])
-    )
-    lines.extend(
-        f"Overlay: {message}"
-        for entry in verdicts
-        if (
-            message := cleared_retirement(
-                f"{entry['provider']}:{entry['model']}", entry
-            )
-        )
-    )
-    return "\n".join(lines) + "\n"
 
 
 def _migrate_pointer(retirements: dict[str, Any], config_path: Path | None) -> str:
@@ -1444,7 +735,7 @@ def _refresh_hint(instructions: Path) -> str:
         f"--agent-instructions {shlex.quote(str(instructions))}"
     )
     return (
-        f"To refresh it, run `{printable(command)}`, then delete {unused}. "
+        f"To refresh it, run `{redaction.printable(command)}`, then delete {unused}. "
         "Do not use --force on your own config: it overwrites it."
     )
 
@@ -1468,12 +759,15 @@ def _warn_retired_model(provider: str, model: str) -> None:
                 f"the row in {overlay.label} is stale"
             )
         if message:
-            print(redact_secrets(printable(f"Overlay: {message}")), file=sys.stderr)
+            print(
+                redact_secrets(redaction.printable(f"Overlay: {message}")),
+                file=sys.stderr,
+            )
         return
-    line = f"Warning: {provider}:{model} is {_retirement_phrase(verdict)}"
+    line = f"Warning: {provider}:{model} is {reporting.retirement_phrase(verdict)}"
     if verdict.get("replacement_status") in {"retired", "retiring"}:
         line += f"; {verdict['replacement']} is itself {verdict['replacement_status']}"
-    print(redact_secrets(printable(line)), file=sys.stderr)
+    print(redact_secrets(redaction.printable(line)), file=sys.stderr)
 
 
 def _init_main(argv: list[str]) -> None:
@@ -1725,7 +1019,7 @@ def _result_exit_code(result: dict[str, object]) -> int:
         if decision["state"] == "inconclusive":
             return 3
         return 0 if decision["state"] == "pass" else 1
-    return 1 if result_failed(result) else 0
+    return 1 if decisions.result_failed(result) else 0
 
 
 def _format_catalog_watch(payload: dict[str, Any]) -> str:
@@ -2350,7 +1644,7 @@ def _watch_new_main(
         if args.json:
             print(json.dumps(redact_secrets(planning.dry_run_output(plan)), indent=2))
         elif not args.interactive:  # an interactive session already printed the plan
-            print(redact_secrets(_format_dry_run_plan(plan)))
+            print(redact_secrets(reporting.format_dry_run_plan(plan)))
         if not args.interactive:
             _raise_limit_breach(plan)
         return
@@ -2370,7 +1664,9 @@ def _watch_new_main(
             )
         )
     path = None if args.no_save else runner.save_result(result, args.output_dir)
-    print(json.dumps(result, indent=2) if args.json else runner.console_report(result))
+    print(
+        json.dumps(result, indent=2) if args.json else reporting.console_report(result)
+    )
     if path is not None:
         print(f"Saved raw result to {path}", file=sys.stderr)
     save_snapshot(snapshot_path, models)
@@ -2385,7 +1681,7 @@ def _watch_new_main(
             if _result_exit_code(result) == 0
             and (model.get("provider", "openai_compatible"), model["model"])
             in candidate_keys
-            and not model_failed(model)
+            and not decisions.model_failed(model)
         ]
         if passing:
             ui_output("Passing candidates:")
@@ -2515,7 +1811,7 @@ def _approve_model_main(argv: list[str]) -> None:
     match = entries[0] if entries else None
     if match is None:
         parser.error("source result does not contain the requested model")
-    if model_failed(match):
+    if decisions.model_failed(match):
         parser.error("refusing to approve a model with API or validation failures")
     approved = (
         _load_model_file(args.approved) if args.approved.exists() else {"models": []}
@@ -2899,7 +2195,7 @@ def interactive_promote_models(
     candidates = [
         model
         for model in all_models
-        if not model_failed(model)
+        if not decisions.model_failed(model)
         and (model.get("provider", "openai_compatible"), model["model"])
         not in approved_keys
     ]
@@ -2979,7 +2275,7 @@ def interactive_selection(
     services = InteractiveServices(
         resolve_models=model_catalog.resolve_models,
         make_plan=planning.dry_run_plan,
-        format_plan=_format_dry_run_plan,
+        format_plan=reporting.format_dry_run_plan,
         format_contract=_format_contract_check,
         confirm_budget=confirm_interactive_budget,
         selected_numbers=_selected_numbers,
@@ -3176,7 +2472,7 @@ def _migrate_report(args: argparse.Namespace) -> None:
     decision = migrate_exit_decision(report, args.run, args.require_fresh_data)
     code = migrate_exit_code(decision, args.ci, args.run)
     if args.ci and args.json and decision != report["decision"]:
-        print(f"Warning: {_STALE_WARNING}.", file=sys.stderr)
+        print(f"Warning: {reporting.STALE_WARNING}.", file=sys.stderr)
     if code:
         raise SystemExit(code)
 
@@ -3424,7 +2720,7 @@ def _canary_approve(args: argparse.Namespace) -> None:
         plan = planning.dry_run_plan(config, args.tests, today=now.date())
     except (TypeError, AttributeError):
         raise ValueError("config has a value of the wrong type") from None
-    print(redact_secrets(_format_dry_run_plan(plan)), end="")
+    print(redact_secrets(reporting.format_dry_run_plan(plan)), end="")
     if plan["budget_limits"]["violations"]:
         raise ValueError(plan["budget_limits"]["violations"][0])
     receipt = create_standing_approval(
@@ -3666,7 +2962,7 @@ def _card_record(result_path: Path, record_path: Path, today: date) -> dict[str,
     report = verify_record(record, record_path, today)
     if not report["integrity"]["ok"]:
         raise ValueError(
-            printable(
+            redaction.printable(
                 f"{record_path} fails its integrity check: "
                 f"{report['integrity']['problems'][0]}; run "
                 f"{_display_command()} verify {shlex.quote(str(record_path))}"
@@ -3679,7 +2975,7 @@ def _card_record(result_path: Path, record_path: Path, today: date) -> dict[str,
     )
     if hashlib.sha256(result_path.read_bytes()).hexdigest() != attested:
         raise ValueError(
-            printable(
+            redaction.printable(
                 f"{record_path} does not attest {result_path}: "
                 "its result digest differs"
             )
@@ -3745,64 +3041,6 @@ def _attest_main(argv: list[str]) -> None:
     print(f"Result: {record['predicate']['result']} · origin: {origin}")
 
 
-def _format_verify(report: dict[str, Any], exit_code: int) -> str:
-    integrity = report["integrity"]
-    freshness = report["freshness"]
-    result = report["result"] or "unknown result"
-    state = "intact" if integrity["ok"] else "broken"
-    lines = [
-        f"Verify: integrity {state}; freshness {freshness['state']}.",
-        f"Record:    {report['record']} ({result})",
-    ]
-    lines.append(f"Integrity: {'intact' if integrity['ok'] else 'broken'}")
-    lines.extend(f"           - {problem}" for problem in integrity["problems"])
-    subject_states = {
-        "matches": "matches",
-        "differs": "changed since the check",
-        "absent": "not present, not checked",
-    }
-    for subject in integrity["subjects"]:
-        lines.append(
-            f"Subject:   {subject['role']} {subject['name']}: "
-            f"{subject_states[subject['state']]}"
-        )
-    lines.extend(f"Route:     {describe_route(route)}" for route in report["routes"])
-    if freshness["state"] == "unknown":
-        lines.append("Freshness: unknown — the record has no valid checkedAt")
-    else:
-        age = freshness["age_days"]
-        lines.append(
-            f"Freshness: {freshness['state']} — checked {freshness['checked_at'][:10]}, "
-            f"{age} day{'' if age == 1 else 's'} ago; fresh until "
-            f"{freshness['valid_until']} (limit {freshness['max_age_days']} days)"
-        )
-    for route in freshness["retired_routes"]:
-        retired = (
-            f"retired on {route['retirement_date']}"
-            if route["retirement_date"]
-            else "listed as retired"
-        )
-        lines.append(f"           - {route['provider']}:{route['model']} {retired}")
-    origin = (
-        f"GitHub Actions {report['url']}"
-        if report["origin"] == "github-actions"
-        else "local, no CI run identity"
-        if report["origin"] == "local"
-        else "unknown"
-    )
-    lines.append(f"Origin:    {origin}")
-    if report["origin"] == "local":
-        lines.append("Repository: none — a local record")
-    elif report["repository"] is not None:
-        lines.append(f"Repository: {report['repository']} on {report['server_url']}")
-    lines.append(
-        f"Snapshot:  retirement snapshot {report['retirement_snapshot']} (this verifier)"
-    )
-    lines.append(f"Signature: {report['signature']}")
-    lines.append(f"Exit {exit_code}.")
-    return "\n".join(printable(line) for line in lines) + "\n"
-
-
 def _verify_exit_code(report: dict[str, Any]) -> int:
     if not report["integrity"]["ok"]:
         return 1
@@ -3836,32 +3074,11 @@ def _verify_main(argv: list[str]) -> None:
     print(
         json.dumps(report, indent=2)
         if args.json
-        else _format_verify(report, exit_code),
+        else f"{reporting.format_verify(report)}Exit {exit_code}.\n",
         end="\n" if args.json else "",
     )
     if exit_code:
         raise SystemExit(exit_code)
-
-
-# Bandit B105 misreads the "pass" key as a hard-coded password; without the
-# suppression, `make audit` fails.
-_GATE_EXIT_CODES = {"pass": 0, "blocked": 1, "undecided": 3}  # nosec B105
-_GATE_HEADLINES = {
-    "pass": "pass — a fresh passing preflight matches this contract.",  # nosec B105
-    "blocked": "blocked — no fresh passing preflight for this contract.",
-    "undecided": "cannot decide — an input is missing or could not be read.",
-}
-
-
-def _format_gate(report: dict[str, Any]) -> str:
-    lines = [
-        f"Gate: {_GATE_HEADLINES[report['decision']]}",
-        f"Why:  {report['why']}",
-    ]
-    for number, step in enumerate(report["next"], 1):
-        lines.append(f"{'Next: ' if number == 1 else '      '}{number}. {step}")
-    lines.append(f"Exit {_GATE_EXIT_CODES[report['decision']]}.")
-    return "\n".join(printable(line) for line in lines) + "\n"
 
 
 def _gate_main(argv: list[str]) -> None:
@@ -3945,10 +3162,10 @@ def _gate_main(argv: list[str]) -> None:
         environ=os.environ,
     )
     print(
-        json.dumps(report, indent=2) if args.json else _format_gate(report),
+        json.dumps(report, indent=2) if args.json else reporting.format_gate(report),
         end="\n" if args.json else "",
     )
-    if exit_code := _GATE_EXIT_CODES[report["decision"]]:
+    if exit_code := reporting.GATE_EXIT_CODES[report["decision"]]:
         raise SystemExit(exit_code)
 
 
@@ -4550,7 +3767,7 @@ def _run_main(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None
             print(
                 json.dumps(audit, indent=2)
                 if args.json
-                else _format_audit_source(
+                else reporting.format_audit_source(
                     audit,
                     show_all=args.all,
                     ci=args.ci,
@@ -4560,13 +3777,13 @@ def _run_main(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None
                 ),
                 end="\n" if args.json else "",
             )
-            exits_on = _audit_exits_on(audit, args.require_fresh_data)
+            exits_on = reporting.audit_exits_on(audit, args.require_fresh_data)
             if args.ci and args.json and exits_on != audit["decision"]:
                 breaks = audit["call_summary"]["still_breaks"]
                 outranked = args.fail_on_call_sites and breaks
-                warning = _STALE_NOTE if outranked else _STALE_WARNING
+                warning = reporting.STALE_NOTE if outranked else reporting.STALE_WARNING
                 print(f"Warning: {warning}.", file=sys.stderr)
-            code = _audit_exit_code(
+            code = reporting.audit_exit_code(
                 audit, args.fail_on_call_sites, args.require_fresh_data
             )
             if args.ci and code:
@@ -4675,7 +3892,7 @@ def _run_main(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None
                 if change_plan["plan_incomplete"]:
                     print(unreadable_note(change_plan["files_unreadable"]))
                     for unreadable_path in change_plan["unreadable_files"]:
-                        print(f"    {printable(unreadable_path)}")
+                        print(f"    {redaction.printable(unreadable_path)}")
                 for command in change_payload["recommended_commands"]:
                     print(command)
             return
@@ -4775,7 +3992,7 @@ def _run_main(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None
                 raise SystemExit(1)
             if stale := report_data["summary"]["stale"]:
                 print(
-                    f"Warning: {_counted(stale, 'stale price')}; "
+                    f"Warning: {reporting.counted(stale, 'stale price')}; "
                     "add --require-fresh-data to exit 1.",
                     file=sys.stderr,
                 )
@@ -4883,7 +4100,7 @@ def _run_main(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None
                 if args.json
                 else redact_secrets(
                     # the interactive session already printed this plan
-                    ("" if args.interactive else _format_dry_run_plan(plan))
+                    ("" if args.interactive else reporting.format_dry_run_plan(plan))
                     + _migrate_pointer(plan["retirements"], args.config)
                 ),
                 end="" if not args.json else "\n",
@@ -4960,7 +4177,7 @@ def _run_main(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None
         if args.json
         else matrix_report(result)
         if args.matrix
-        else runner.console_report(result, color=sys.stdout.isatty())
+        else reporting.console_report(result, color=sys.stdout.isatty())
     )
     if baseline_diff is not None and not args.json:
         print(_format_diff(baseline_diff))

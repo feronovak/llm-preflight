@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from llm_preflight import cli, retirements
+from llm_preflight import cli, reporting, retirements
 from llm_preflight import plan as planning
 from llm_preflight.cli import (
     catalog_output,
@@ -562,7 +562,7 @@ def test_main_selects_named_custom_prompt_non_interactively(
         "llm_preflight.runner.save_result", lambda *args: tmp_path / "result.json"
     )
     monkeypatch.setattr(
-        "llm_preflight.runner.console_report", lambda *args, **kwargs: "rendered"
+        "llm_preflight.reporting.console_report", lambda *args, **kwargs: "rendered"
     )
     monkeypatch.setattr(
         sys, "argv", ["llm-preflight", str(config), "--prompt", "csv-review"]
@@ -596,7 +596,7 @@ def test_main_allows_profiles_to_mix_builtin_and_custom_prompts(
         "llm_preflight.runner.save_result", lambda *args: tmp_path / "result.json"
     )
     monkeypatch.setattr(
-        "llm_preflight.runner.console_report", lambda *args, **kwargs: "rendered"
+        "llm_preflight.reporting.console_report", lambda *args, **kwargs: "rendered"
     )
     monkeypatch.setattr(
         sys,
@@ -629,7 +629,7 @@ def test_main_allows_tests_alias_for_profiles(monkeypatch, tmp_path, capsys):
         "llm_preflight.runner.save_result", lambda *args: tmp_path / "result.json"
     )
     monkeypatch.setattr(
-        "llm_preflight.runner.console_report", lambda *args, **kwargs: "rendered"
+        "llm_preflight.reporting.console_report", lambda *args, **kwargs: "rendered"
     )
     monkeypatch.setattr(
         sys,
@@ -1894,7 +1894,9 @@ def test_first_watch_test_runs_discovered_models_and_bootstraps_snapshot(
         "llm_preflight.runner.run_benchmark",
         lambda config, **_kwargs: captured.append(config) or {"models": []},
     )
-    monkeypatch.setattr("llm_preflight.runner.console_report", lambda _result: "done")
+    monkeypatch.setattr(
+        "llm_preflight.reporting.console_report", lambda _result: "done"
+    )
     monkeypatch.setattr(
         sys,
         "argv",
@@ -3154,7 +3156,7 @@ def test_main_runs_benchmark_saves_and_prints_console_report(
         "llm_preflight.runner.save_result", lambda *args: tmp_path / "result.json"
     )
     monkeypatch.setattr(
-        "llm_preflight.runner.console_report", lambda *args, **kwargs: "rendered"
+        "llm_preflight.reporting.console_report", lambda *args, **kwargs: "rendered"
     )
     monkeypatch.setattr(sys, "argv", ["llm-preflight", str(config)])
     cli.main()
@@ -3205,7 +3207,7 @@ def test_main_smoke_defaults_to_failed_response_retention(monkeypatch, tmp_path)
         "llm_preflight.runner.save_result", lambda *args: tmp_path / "result.json"
     )
     monkeypatch.setattr(
-        "llm_preflight.runner.console_report", lambda *args, **kwargs: "rendered"
+        "llm_preflight.reporting.console_report", lambda *args, **kwargs: "rendered"
     )
     monkeypatch.setattr(sys, "argv", ["llm-preflight", str(config), "--smoke"])
 
@@ -3404,7 +3406,7 @@ def test_dry_run_summarizes_smoke_eligibility():
         "stop_on": "none",
     }
 
-    output = cli._format_dry_run_plan(plan)
+    output = reporting.format_dry_run_plan(plan)
 
     assert "Smoke eligibility: 1 eligible; 2 need review." in output
 
@@ -3448,7 +3450,7 @@ def test_dry_run_explains_each_non_eligible_model_and_that_it_does_not_block():
         "stop_on": "none",
     }
 
-    output = cli._format_dry_run_plan(plan)
+    output = reporting.format_dry_run_plan(plan)
 
     assert "Smoke eligibility: 0 eligible; 2 need review." in output
     assert (
@@ -3496,7 +3498,7 @@ def test_dry_run_distinguishes_text_and_refused_incompatible_entries():
         "stop_on": "none",
     }
 
-    lines = cli._format_dry_run_plan(plan).splitlines()
+    lines = reporting.format_dry_run_plan(plan).splitlines()
 
     def line_for(model):
         return next(line for line in lines if f"/{model}:" in line)
@@ -3526,7 +3528,7 @@ def test_dry_run_without_an_eligibility_block_prints_no_eligibility_lines():
         "stop_on": "none",
     }
 
-    output = cli._format_dry_run_plan(plan)
+    output = reporting.format_dry_run_plan(plan)
 
     assert "Smoke eligibility" not in output
     assert "Eligibility gates" not in output
@@ -3553,7 +3555,7 @@ def test_dry_run_summarizes_large_model_and_pricing_lists():
         "stop_on": "none",
     }
 
-    output = cli._format_dry_run_plan(plan)
+    output = reporting.format_dry_run_plan(plan)
 
     assert "Models: 12 selected (openai: 12)" in output
     assert "gpt-11" not in output
@@ -3595,7 +3597,7 @@ def test_dry_run_prints_pricing_coverage_remediation():
         "stop_on": "none",
     }
 
-    output = cli._format_dry_run_plan(plan)
+    output = reporting.format_dry_run_plan(plan)
 
     assert (
         "Pricing coverage: 0/1 billable selected models have dated current pricing."
@@ -3644,7 +3646,7 @@ def test_dry_run_uses_coverage_instead_of_repeating_pricing_warnings():
         "stop_on": "none",
     }
 
-    output = cli._format_dry_run_plan(plan)
+    output = reporting.format_dry_run_plan(plan)
 
     assert "Pricing warnings:" not in output
     assert output.count("(stale)") == 1
@@ -3889,7 +3891,7 @@ def test_main_stop_on_api_error_sets_config(monkeypatch, tmp_path, capsys):
         "llm_preflight.runner.save_result", lambda *args: tmp_path / "result.json"
     )
     monkeypatch.setattr(
-        "llm_preflight.runner.console_report", lambda *args, **kwargs: "rendered"
+        "llm_preflight.reporting.console_report", lambda *args, **kwargs: "rendered"
     )
     monkeypatch.setattr(
         sys, "argv", ["llm-preflight", str(config), "--stop-on", "api-error"]
@@ -3917,7 +3919,7 @@ def test_main_fail_fast_alias_sets_any_fail(monkeypatch, tmp_path):
         "llm_preflight.runner.save_result", lambda *args: tmp_path / "result.json"
     )
     monkeypatch.setattr(
-        "llm_preflight.runner.console_report", lambda *args, **kwargs: "rendered"
+        "llm_preflight.reporting.console_report", lambda *args, **kwargs: "rendered"
     )
     monkeypatch.setattr(sys, "argv", ["llm-preflight", str(config), "--fail-fast"])
 
@@ -4137,7 +4139,7 @@ def test_main_exits_one_for_profile_validation_failures(monkeypatch, tmp_path, c
         "llm_preflight.runner.save_result", lambda *args: tmp_path / "result.json"
     )
     monkeypatch.setattr(
-        "llm_preflight.runner.console_report", lambda *args, **kwargs: "rendered"
+        "llm_preflight.reporting.console_report", lambda *args, **kwargs: "rendered"
     )
     monkeypatch.setattr(sys, "argv", ["llm-preflight", str(config), "--tests", "all"])
 
@@ -4164,7 +4166,7 @@ def test_main_no_save_skips_artifact_writes(monkeypatch, tmp_path, capsys):
         lambda *args: (_ for _ in ()).throw(AssertionError("must not save")),
     )
     monkeypatch.setattr(
-        "llm_preflight.runner.console_report", lambda *args, **kwargs: "rendered"
+        "llm_preflight.reporting.console_report", lambda *args, **kwargs: "rendered"
     )
     monkeypatch.setattr(sys, "argv", ["llm-preflight", str(config), "--no-save"])
 
@@ -4658,14 +4660,14 @@ def _many_retired_models(monkeypatch, tmp_path, count, locations):
 def test_audit_source_caps_model_groups_and_locations_by_default(
     monkeypatch, tmp_path, capsys
 ):
-    models = cli._AUDIT_MODEL_LIMIT + 2
-    locations = cli._AUDIT_LOCATION_LIMIT + 4
+    models = reporting._AUDIT_MODEL_LIMIT + 2
+    locations = reporting._AUDIT_LOCATION_LIMIT + 4
     _many_retired_models(monkeypatch, tmp_path, models, locations)
 
     lines = _audit_text(monkeypatch, capsys, tmp_path)
 
     groups = [line for line in lines if line.startswith("  gpt-")]
-    assert len(groups) == cli._AUDIT_MODEL_LIMIT
+    assert len(groups) == reporting._AUDIT_MODEL_LIMIT
     assert groups[0] == (
         f"  gpt-r00 ({locations} references) — retired 2026-10-01, no single "
         "replacement recorded"
@@ -4674,7 +4676,7 @@ def test_audit_source_caps_model_groups_and_locations_by_default(
     assert "    4 more locations — use --all" in lines
     assert "3 more models (2 retired, 1 retiring or stale) — use --all" == lines[-1]
     first_group = lines[lines.index(groups[0]) + 1 :]
-    assert first_group[: cli._AUDIT_LOCATION_LIMIT + 1] == [
+    assert first_group[: reporting._AUDIT_LOCATION_LIMIT + 1] == [
         *(f"    app.py:{line}" for line in (1, models + 1, models + 2)),
         "    4 more locations — use --all",
     ]
@@ -4683,8 +4685,8 @@ def test_audit_source_caps_model_groups_and_locations_by_default(
 def test_audit_source_all_prints_every_group_and_location(
     monkeypatch, tmp_path, capsys
 ):
-    models = cli._AUDIT_MODEL_LIMIT + 2
-    locations = cli._AUDIT_LOCATION_LIMIT + 4
+    models = reporting._AUDIT_MODEL_LIMIT + 2
+    locations = reporting._AUDIT_LOCATION_LIMIT + 4
     _many_retired_models(monkeypatch, tmp_path, models, locations)
 
     lines = _audit_text(monkeypatch, capsys, tmp_path, "--all")
@@ -4748,8 +4750,10 @@ def test_init_rejects_all_without_audit_source(monkeypatch, tmp_path, capsys):
 def test_audit_source_json_keeps_its_contract_and_is_never_capped(
     monkeypatch, tmp_path, capsys
 ):
-    models = cli._AUDIT_MODEL_LIMIT + 2
-    _many_retired_models(monkeypatch, tmp_path, models, cli._AUDIT_LOCATION_LIMIT + 4)
+    models = reporting._AUDIT_MODEL_LIMIT + 2
+    _many_retired_models(
+        monkeypatch, tmp_path, models, reporting._AUDIT_LOCATION_LIMIT + 4
+    )
     monkeypatch.setattr(shutil, "which", lambda name: None)
 
     payloads = []
@@ -4786,7 +4790,7 @@ def test_audit_source_json_keeps_its_contract_and_is_never_capped(
         "call_summary",
     }
     assert report["file_selection"] == "filesystem"
-    assert len(report["references"]) == models + cli._AUDIT_LOCATION_LIMIT + 4
+    assert len(report["references"]) == models + reporting._AUDIT_LOCATION_LIMIT + 4
     assert report["findings"] == report["references"]
     assert report["decision"] == "fail"
 
@@ -5238,9 +5242,9 @@ def test_dry_run_text_prints_the_next_commands_the_plan_carries():
         },
     }
 
-    assert "Next:" not in cli._format_dry_run_plan(plan)
+    assert "Next:" not in reporting.format_dry_run_plan(plan)
     plan["retirements"]["next_commands"] = [command]
-    assert f"Next:\n  {command}" in cli._format_dry_run_plan(plan)
+    assert f"Next:\n  {command}" in reporting.format_dry_run_plan(plan)
 
 
 def test_dry_run_json_carries_the_retirement_report(
@@ -5377,7 +5381,7 @@ def test_dry_run_keeps_direct_replacement_command_for_providerless_proxy(
     assert retired["next_command"] == command
     assert plan["retirements"]["next_commands"] == [command]
     assert "already in this plan" not in retired["next_step"]
-    assert command in cli._format_dry_run_plan(plan)
+    assert command in reporting.format_dry_run_plan(plan)
 
 
 def test_dry_run_plan_keys_unchanged():
@@ -6362,7 +6366,7 @@ def test_dry_run_json_warns_on_ignored_owner_price():
 
 
 def test_dry_run_text_prints_ignored_owner_price():
-    text = cli._format_dry_run_plan(planning.dry_run_plan(_OWNER_CACHED_ONLY))
+    text = reporting.format_dry_run_plan(planning.dry_run_plan(_OWNER_CACHED_ONLY))
     assert "Pricing warnings:" in text
     assert "- openai/gpt-4.1: owner cached_input_cost_per_million 0.9 ignored" in text
 
@@ -7508,7 +7512,7 @@ def test_catalog_refresh_no_save_leaves_no_run_lock(monkeypatch, tmp_path):
         lambda *args, **kwargs: {"models": [{"summary": {}}]},
     )
     monkeypatch.setattr(
-        "llm_preflight.runner.console_report", lambda *args, **kwargs: "rendered"
+        "llm_preflight.reporting.console_report", lambda *args, **kwargs: "rendered"
     )
     monkeypatch.setattr(
         sys,
@@ -7586,7 +7590,7 @@ def test_quick_run_with_an_unknown_provider_keeps_its_run_exit_code(
         lambda *a, **kw: {"models": [{"summary": {}}]},
     )
     monkeypatch.setattr(
-        "llm_preflight.runner.console_report", lambda *a, **kw: "rendered"
+        "llm_preflight.reporting.console_report", lambda *a, **kw: "rendered"
     )
     monkeypatch.setattr(cli, "_result_exit_code", lambda result: 1)
     monkeypatch.setattr(

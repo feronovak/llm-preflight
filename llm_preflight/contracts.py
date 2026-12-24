@@ -9,6 +9,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
+from . import redaction
 from .client import _supports_temperature, needs_mistral_top_p
 from .presets import expand_presets
 from .profiles import (
@@ -433,9 +434,6 @@ def _failure_reason(
     consumer_evaluation: dict[str, Any] | None,
 ) -> str:
     """The rule that rejected a fixture, its error and the start of the response."""
-    # attestation imports this module, so its helper is imported on use.
-    from .attestation import printable
-
     if evaluation["valid"] and consumer_evaluation is not None:
         rule = f"consumer {evaluator['consumer_parser']}"
         error = consumer_evaluation["error"]
@@ -446,7 +444,9 @@ def _failure_reason(
     text = redact_secrets(response)
     quoted = json.dumps(text[:_REASON_RESPONSE_CHARS], ensure_ascii=False)
     cut = "…" if len(text) > _REASON_RESPONSE_CHARS else ""
-    return printable(redact_secrets(f"{rule}: {error}; response {quoted}{cut}"))
+    return redaction.printable(
+        redact_secrets(f"{rule}: {error}; response {quoted}{cut}")
+    )
 
 
 def _rejecting_rule(response: str, evaluator: dict[str, Any]) -> str:

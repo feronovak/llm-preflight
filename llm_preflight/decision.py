@@ -139,3 +139,36 @@ def _summaries(model: dict[str, Any]) -> list[dict[str, Any]]:
     if profiles:
         return [profile.get("summary", {}) for profile in profiles]
     return [model.get("summary", {})]
+
+
+def model_failed(model: dict[str, Any]) -> bool:
+    profiles = model.get("profiles", [])
+    if profiles and any(
+        profile["summary"].get("requests") == 0 for profile in profiles
+    ):
+        return True
+    if not profiles and model.get("summary", {}).get("requests") == 0:
+        return True
+    return model_has_api_error(model) or model_has_test_failure(model)
+
+
+def model_has_api_error(model: dict[str, Any]) -> bool:
+    profiles = model.get("profiles", [])
+    if profiles:
+        return any(profile["summary"].get("failed", 0) for profile in profiles)
+    return bool(model.get("summary", {}).get("failed", 0))
+
+
+def model_has_test_failure(model: dict[str, Any]) -> bool:
+    profiles = model.get("profiles", [])
+    if profiles:
+        return any(
+            profile["summary"].get("valid_output_rate", 1) < 1 for profile in profiles
+        )
+    return any(
+        sample.get("valid_output") is False for sample in model.get("samples", [])
+    )
+
+
+def result_failed(result: dict[str, Any]) -> bool:
+    return any(model_failed(model) for model in result["models"])

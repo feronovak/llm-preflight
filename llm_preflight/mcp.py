@@ -11,7 +11,15 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
-from . import __version__, constants, contract_draft, doctor, migrate, model_data
+from . import (
+    __version__,
+    constants,
+    contract_draft,
+    doctor,
+    migrate,
+    model_data,
+    reporting,
+)
 from . import compare as comparison
 from . import plan as planning
 from .attestation import (
@@ -21,12 +29,6 @@ from .attestation import (
     verify_record,
 )
 from .catalog import resolve_models
-from .cli import (
-    _format_audit_source,
-    _format_gate,
-    _format_verify,
-    _verify_exit_code,
-)
 from .env import load_env_file, resolve_config_env_file
 from .features import apply_model_aliases, apply_provider_presets
 from .redaction import redact_secrets
@@ -1451,7 +1453,7 @@ def _call(
         return _tool_result(
             _bounded_audit(audit, everything=everything),
             standard=standard,
-            summary=_format_audit_source(audit).splitlines()[0],
+            summary=reporting.format_audit_source(audit).splitlines()[0],
         )
     if name == "validate_config":
         config = _readonly_config(_path(arguments["config"], workspace))
@@ -1538,7 +1540,7 @@ def _call(
             arguments.get("max_age_days", DEFAULT_MAX_AGE_DAYS),
             root=workspace,
         )
-        summary = _format_verify(report, _verify_exit_code(report)).splitlines()[0]
+        summary = reporting.format_verify(report).splitlines()[0]
         return _tool_result(report, standard=standard, summary=summary)
     if name == "gate":
         selection = _gate_selection(arguments)
@@ -1552,7 +1554,7 @@ def _call(
             repository=arguments.get("repository"),
             environ=os.environ,
         )
-        summary = _format_gate(report).splitlines()[0]
+        summary = reporting.format_gate(report).splitlines()[0]
         return _tool_result(report, standard=standard, summary=summary)
     if name == "run_preflight":
         config_path = _path(arguments["config"], workspace)

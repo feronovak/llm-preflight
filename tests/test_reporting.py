@@ -1,4 +1,6 @@
 import json
+import subprocess
+import sys
 from datetime import date
 from pathlib import Path
 from xml.etree import ElementTree
@@ -593,3 +595,26 @@ def test_report_refuses_to_write_over_a_file_it_reads(
     assert exc_info.value.code == 2
     assert "refusing to overwrite" in capsys.readouterr().err
     assert kept.read_text() == before
+
+
+def _modules_loaded_by(module):
+    """The modules a fresh interpreter holds after importing `module`."""
+    script = f"import sys, {module}; print('\\n'.join(sys.modules))"
+    completed = subprocess.run(
+        [sys.executable, "-c", script],
+        cwd=Path(__file__).resolve().parents[1],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return set(completed.stdout.split())
+
+
+def test_reporting_loads_no_network_module():
+    loaded = _modules_loaded_by("llm_preflight.reporting")
+
+    assert not loaded & {"http.client", "socket", "ssl", "urllib.request"}
+
+
+def test_mcp_does_not_import_cli():
+    assert "llm_preflight.cli" not in _modules_loaded_by("llm_preflight.mcp")

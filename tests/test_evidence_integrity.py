@@ -222,7 +222,7 @@ def test_enum_boolean_identity_through_cli_and_mcp(
 
 @pytest.mark.parametrize("retry", [False, True])
 def test_protocol_cache_tier_cost_and_retry_completeness(monkeypatch, retry):
-    from llm_preflight.runner import console_report, report
+    from llm_preflight.reporting import console_report, report
 
     calls = []
     body = b'data: {"choices":[{"delta":{"content":"billing"},"finish_reason":"stop"}],"usage":{"prompt_tokens":201,"completion_tokens":10,"prompt_tokens_details":{"cached_tokens":80}}}\n\ndata: [DONE]\n'

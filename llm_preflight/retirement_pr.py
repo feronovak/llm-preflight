@@ -22,8 +22,8 @@ from typing import Any
 
 from . import compare as comparison
 from . import plan as planning
+from . import redaction
 from .approval import create_approval_receipt, write_approval_receipt
-from .attestation import printable
 from .call_sites import model_key, uncovered, unplaced_note, using
 from .git import run_git
 from .migrate import (
@@ -596,7 +596,7 @@ def _require_committed(root: Path, swaps: list[dict[str, Any]]) -> None:
         ) from exc
     if not names:
         return
-    shown = ", ".join(printable(display_path(name)) for name in names[:3])
+    shown = ", ".join(redaction.printable(display_path(name)) for name in names[:3])
     more = f" and {len(names) - 3} more" if len(names) > 3 else ""
     raise ValueError(
         f"--source has uncommitted changes, or files Git does not track or "
@@ -687,7 +687,7 @@ def _calls_note(
 
 def _cell(text: str) -> str:
     """Text from the scanned repository, kept inside one table cell."""
-    return str(printable(text)).replace("|", "\\|").replace("`", "'")
+    return str(redaction.printable(text)).replace("|", "\\|").replace("`", "'")
 
 
 def _call_table(sites: list[dict[str, Any]], note: str | None) -> list[str]:

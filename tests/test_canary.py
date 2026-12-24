@@ -777,6 +777,35 @@ def test_failing_fixture_uses_no_monthly_run(tmp_path, monkeypatch, capsys, prov
     assert provider.requests == 0
 
 
+def test_refused_run_with_a_failing_fixture_stays_inconclusive(
+    tmp_path, monkeypatch, capsys, provider
+):
+    wrong = dumps({"labels": ["c"]})
+    config = make_config(
+        tmp_path,
+        validation_fixtures=[
+            {"name": "good", "response": wrong, "expect": "pass"},
+            {"name": "bad", "response": wrong, "expect": "fail"},
+        ],
+    )
+    argv = [
+        "run",
+        str(config),
+        "--baseline",
+        str(tmp_path / "baseline.json"),
+        "--fingerprint-out",
+        str(tmp_path / "seed.json"),
+        "--no-env-file",
+        "--ci",
+    ]
+
+    code, captured = invoke(monkeypatch, capsys, *argv)
+
+    assert code == 3, captured.err
+    assert "no standing approval" in captured.out
+    assert provider.requests == 0
+
+
 @pytest.mark.parametrize(
     ("text", "kind", "fenced"),
     [

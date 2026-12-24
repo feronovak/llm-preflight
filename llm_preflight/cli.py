@@ -3575,10 +3575,6 @@ def _canary_run(args: argparse.Namespace) -> None:
     if "prompt" not in config and not selected_profiles(config, tests):
         raise ValueError("select a custom prompt before running the benchmark")
     check_budget(_budget_config(config, tests))
-    if contract_fixtures_declared(config) and not check_contract(config)["ok"]:
-        raise ValueError(
-            "validation fixtures failed; run --contract-check to inspect the contract"
-        )
     reason = _canary_refusal(config, args, fingerprints, approval) if paid else None
     different = canary.incomparable(baseline, contract) if baseline else []
     if reason is None and different:
@@ -3588,6 +3584,11 @@ def _canary_run(args: argparse.Namespace) -> None:
     if reason is not None:
         _canary_emit(canary.blocked_report(reason), args, args.ci)
         return
+    # After the refusals, so they stay inconclusive, and before a monthly run.
+    if contract_fixtures_declared(config) and not check_contract(config)["ok"]:
+        raise ValueError(
+            "validation fixtures failed; run --contract-check to inspect the contract"
+        )
     config["_source_config_path"] = str(args.config.resolve())
     observer = canary.Observer()
     selection = {

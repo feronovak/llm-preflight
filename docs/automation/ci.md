@@ -1,6 +1,6 @@
 # CI and JSON output
 
-**Last reviewed:** 2026-12-22 · **As of:** v2.34.1
+**Last reviewed:** 2026-12-22
 
 ## JSON output and exit status
 
@@ -277,7 +277,8 @@ every reason code and what to do when the gate blocks.
 For every release, bump the version in `pyproject.toml`,
 `llm_preflight/__init__.py`, `server.json` and the Codex and Claude Code plugin
 manifests, with
-a dated `CHANGELOG.md` heading, and run the package and documentation checks
+a dated `CHANGELOG.md` heading, update the README `As of` line (no other page
+has a version stamp), and run the package and documentation checks
 before tagging. After PyPI serves the new version, move the published-package
 pins, including `examples/github-actions/preflight.yml` and the expectations in
 `tests/test_package.py`, in a separate pin PR. The

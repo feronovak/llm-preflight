@@ -1,6 +1,6 @@
 # LLM Preflight documentation
 
-**Last reviewed:** 2026-12-22 · **As of:** v2.34.1
+**Last reviewed:** 2026-12-22
 
 Check a declared application output rule before changing an LLM integration.
 Choose a task below; each path explains the inputs, expected result and next step.
@@ -54,7 +54,7 @@ evidence and earlier measurements as history.
 These observations do not establish how a model performs on your application.
 For supported routes and dated price coverage, use
 [official snapshots](guides/current-snapshots.md); for native endpoint setup,
-see [direct GLM, DeepSeek and Qwen checks](guides/native-chinese-models.md).
+see [direct GLM, DeepSeek and Qwen checks](guides/native-providers.md#direct-glm-deepseek-and-qwen-checks).
 
 ## Run and maintain preflights
 

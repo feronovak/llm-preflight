@@ -1,10 +1,22 @@
 # LLM and coding-agent guide
 
-**Last reviewed:** 2026-12-22 · **As of:** v2.34.1
+**Last reviewed:** 2026-12-22
 
 Use this tool to collect evidence for a model change. It validates explicit
 output contracts, measures requests from the current host, and estimates cost.
 It does not judge semantic quality or authorize a production rollout.
+
+## When an agent should run it
+
+Run the no-spend checks after changes to:
+
+- a model ID, provider, endpoint, or request option;
+- a prompt, system prompt, schema, validator, or response parser;
+- a tool definition or structured output expected by the application; or
+- an LLM benchmark configuration or its environment overlay.
+
+Run the paid smoke check only after the repository's owner has authorized the
+reviewed request count and cost.
 
 ## Operating rules
 
@@ -16,9 +28,10 @@ It does not judge semantic quality or authorize a production rollout.
    `--contract-check` too; it is local and sends no provider request.
    They make no generation requests. For a candidate cohort, report every
    non-eligible `smoke_eligibility` reason before proposing paid work.
-   Report the dry-run `retirements` decision too: `fail` means a retired
-   model, `inconclusive` a retiring model, a stale snapshot row or an
-   `alias_unmapped`. Report the last day the selected rows are valid:
+   Report the dry-run `retirements` decision too: `fail` means a selected
+   model is retired, `inconclusive` means one is retiring or its snapshot row
+   is stale. An alias without a safe mapping to one snapshot row is
+   `alias_unmapped`, also `inconclusive`. Report the last day the selected rows are valid:
    `retirement.snapshot.valid_until` in the `--doctor` JSON and
    `retirements.snapshot.valid_until` in the `--dry-run` JSON (absent when no
    selected model has a non-retired row); a dry run that breaks a limit exits
@@ -43,6 +56,25 @@ It does not judge semantic quality or authorize a production rollout.
 
 In Claude Code, the [plugin](claude-code-plugin.md) runs the no-spend change
 plan and contract check when a turn ends.
+
+## Agent decision rules
+
+An agent may:
+
+- run `--audit-source` automatically to report literal model references;
+- run `--doctor`, `--pricing-check`, and `--dry-run` automatically;
+- report missing credentials, unknown pricing, invalid configuration, the
+  dry-run `retirements` decision, and failed validation with the command
+  output; and
+- prepare a proposed benchmark or CI change for review.
+
+An agent must not:
+
+- infer an unknown model provider or model ID;
+- weaken a validator, schema, or expected result merely to make a run pass;
+- start paid generation, increase a budget, or approve a model without an
+  explicit instruction; or
+- treat API success as application correctness when validation failed.
 
 ## Optional repository instruction block
 
@@ -124,6 +156,16 @@ llm-preflight benchmark.json --tests agent-smoke --smoke --json --no-save
 `--smoke` means one repetition, no warmups, and concurrency one. It is a
 low-cost compatibility check, not a performance ranking. Use task-specific
 tests and more repetitions before a consequential model switch.
+
+`llm-preflight --audit-source . --json` makes no generation request: it finds
+literal model IDs that need review.
+
+Each `--audit-source` reference carries a `retirement` object (status, date, provider-stated replacement, next step) and the payload a `decision` and `next_commands`. In a Git work tree the audit reads tracked and unignored files only; `file_selection` reports the mode, `file_selection_reason` why Git was not used, and the JSON is never capped. An audit that read no file is `inconclusive`, never a pass. See [source audit JSON](../reference/results.md#source-audit-json). An agent may run the printed `--dry-run` commands; it must not treat `unknown` as approval or choose a replacement the provider did not name.
+
+Use `--migration-check` for a small current-versus-candidate compatibility
+check, then run the task-specific contract tests that represent the affected
+feature. `--smoke` is a low-cost compatibility signal, not a stable performance
+ranking.
 
 Interactive mode provides the same safeguards in the terminal:
 
@@ -247,13 +289,10 @@ a current result whose own decision is `fail` fails the comparison. Keep catalog
 from a benchmark gate; discovery is not compatibility evidence, and a passing
 run is not approval unless a user explicitly records it.
 
-## Native providers in 2.23.0
+## Prompt an agent can follow
 
-Release 2.23.0 adds native model routes and reviewed prices;
-[native provider checks](../guides/native-providers.md) lists coverage and
-settings. Contract, pricing and plan tools use the same validation as the CLI.
-Report missing usage/prices, retirement unknowns and every blocking warning.
-Discovery membership and successful fixtures do not establish a live result,
-account access, tool execution or permission to spend. Read-only MCP tools use
-configured models and do not resolve provider discovery. Use package 2.23.0
-or newer for these additions.
+> If you change any LLM model ID, provider call, prompt, tool definition,
+> structured-output schema, validator, or parser, run LLM Preflight's no-spend
+> checks. Preserve the deployed contract. Do not make paid requests, change a
+> budget, weaken validation, or approve a model unless explicitly instructed.
+> Report the dry-run plan and any validation evidence with your change.

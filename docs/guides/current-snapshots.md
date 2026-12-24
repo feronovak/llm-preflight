@@ -1,12 +1,12 @@
 # Official pricing snapshots and native routes
 
-**Last reviewed:** 2026-12-22 · **As of:** v2.34.1
+**Last reviewed:** 2026-12-22
 
 This is not a ranking or a complete list of callable models. The catalogue can
 discover IDs returned by supported metadata endpoints; configured native routes
 are described in [native provider checks](native-providers.md).
 
-Package version: **2.34.1**. The table records this version's reviewed
+The table records the reviewed
 public-route rates, not account access or model quality.
 The `gpt-5.6-sol`, `gpt-5.6-terra` rows were re-read on 2026-12-19 and
 become stale on 2027-01-19. The official pages list Sol at 5.00 input and
@@ -278,7 +278,7 @@ Max, Max-0902 and Flash, covering reasoning plus answer; `qwen4-max` uses it
 too. Planner, doctor and
 transport reject token-limit fields in provider options. An explicit legacy
 `max_tokens` setting requires explicitly disabled thinking. The
-[native smoke guide](native-chinese-models.md) supplies an example usable with
+[native smoke guide](native-providers.md#direct-glm-deepseek-and-qwen-checks) supplies an example usable with
 installed 2.21.2 by setting the combined-limit parameter and pricing override
 explicitly. These fixes do not change OpenRouter requests or prior results.
 
@@ -537,9 +537,7 @@ first-party routes we can price honestly:
 | TypeSafe Jev as a chat model | Catalogue-visible typed-decision route only. |
 
 The [GitHub Marketplace Action guide](../automation/github-action.md) shows
-how to use a published package with its release-tag Action. Pages
-with an older **As of** stamp still describe their stated version; they were
-not all re-reviewed for 2.21.0.
+how to use a published package with its release-tag Action.
 
 See the [model catalogue](model-catalog.md) for discover → probe → smoke, and
 [`examples/frontier-candidates.json`](../../examples/frontier-candidates.json)

@@ -1,6 +1,6 @@
 # Configuration
 
-**Last reviewed:** 2026-12-22 · **As of:** v2.34.1
+**Last reviewed:** 2026-12-22
 
 ## Models and providers
 
@@ -51,7 +51,7 @@ prices do not apply to a different endpoint; supply reviewed deployment prices
 when a cost gate requires them. The existing
 `openai_compatible` plus `DASHSCOPE_API_KEY` form also remains valid.
 For account-specific Qwen endpoints, reasoning limits and a bounded native
-smoke, see [direct GLM, DeepSeek and Qwen checks](../guides/native-chinese-models.md).
+smoke, see [direct GLM, DeepSeek and Qwen checks](../guides/native-providers.md#direct-glm-deepseek-and-qwen-checks).
 
 Use `zai` for GLM-5.3 on the standard Z.ai Chat Completion endpoint,
 `https://api.z.ai/api/paas/v4`. Its native price snapshot does not apply to

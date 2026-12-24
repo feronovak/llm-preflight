@@ -23,13 +23,21 @@ from .model_positions import (
     Call,
     Module,
     Outside,
+    imports_sdk,
     outside_changes,
     python_calls,
 )
-from .retirements import retirement_verdict
+from .retirements import DEFAULT_MAX_AGE_DAYS, retirement_verdict
 
 RESULTS = ("still_breaks", "needs_review", "swap_only", "ok")
 _KWARGS = "**kwargs"
+_BEHAVIOUR_DATA = "behaviour data"
+# Reasons of a call judged against one model, which may not be printed.
+_OWN_MODEL = "the call's own model"
+_REPLACEMENT = "named replacement of a retired or retiring model"
+_REVIEWED = "; behaviour data reviewed "  # ends the reason of an old row
+# Arguments other SDKs' `messages.create` takes and Anthropic's does not.
+_OTHER_SDKS = frozenset({"body", "from_", "thread_id", "to"})
 
 
 def read_calls(
@@ -42,7 +50,8 @@ def read_calls(
 
     A call counts when its file imports the SDK module, when its literal model
     belongs to the SDK's provider, or when it passes `max_tokens` and a model
-    that cannot be read.
+    that cannot be read. A call with unreadable arguments that meets none of
+    these is marked `needs_evidence` (see `with_evidence`).
     """
     calls = python_calls(text)
     if calls is None:
@@ -52,12 +61,52 @@ def read_calls(
         # Paired by position: the file alone decides which calls count.
         reread = python_calls(text, outside) or calls
         again = [replace(new, first=old) for old, new in zip(calls, reread)]
-    return [
-        replace(new, path=path)
-        for old, new in zip(calls, again)
-        if ("model" in old.arguments or old.unread)
-        and (old.imported or _may_be_providers(old, provider_of))
-    ]
+    found = []
+    for old, new in zip(calls, again):
+        if _counts(old, provider_of):
+            found.append(replace(new, path=path))
+        elif _may_count(old):
+            found.append(replace(new, path=path, needs_evidence=True))
+    return found
+
+
+def _counts(call: Call, provider_of: Callable[[str], str | None]) -> bool:
+    """Whether a call counts on what its own file shows."""
+    if "model" not in call.arguments and not call.unread:
+        return False
+    return call.imported or _may_be_providers(call, provider_of)
+
+
+def _may_count(call: Call) -> bool:
+    """Whether unreadable arguments may hide a call to the provider."""
+    return (
+        call.unread
+        and not call.imported
+        and call.literal("model") is None
+        and not call.via_threads
+        and not _OTHER_SDKS & call.arguments.keys()
+    )
+
+
+def with_evidence(
+    calls: list[Call], references: list[dict[str, Any]], sources: Iterable[str]
+) -> list[Call]:
+    """The calls, without those marked `needs_evidence` for a provider that no
+    scanned file imports or names a model of.
+
+    `sources` are the texts of the scanned Python files.
+    """
+    pending = {call.provider for call in calls if call.needs_evidence}
+    if not pending:
+        return calls
+    used = {item["provider"] for item in references}
+    texts = list(sources)
+    used |= {
+        provider
+        for provider in pending - used
+        if any(imports_sdk(text, provider) for text in texts)
+    }
+    return [call for call in calls if not call.needs_evidence or call.provider in used]
 
 
 def changed_outside(
@@ -292,11 +341,16 @@ _MATCH: dict[str, _Matcher] = {
 }
 
 
-def _refused_with(
+# What a condition of a behaviour entry finds: (field, effect, message and fix),
+# and the fields it could not read.
+_Conditional = tuple[list[tuple[str, str, dict[str, str]]], set[str]]
+
+
+def _refused_value(
     call: Call, rule: dict[str, Any], refusal: dict[str, Any]
-) -> _Outcome:
+) -> _Conditional:
     """An accepted value the model refuses next to another argument's value."""
-    found: list[tuple[str, str]] = []
+    found = []
     unread: set[str] = set()
     other_path = refusal["argument"]
     for path in rule["arguments"]:
@@ -308,8 +362,100 @@ def _refused_with(
             unread |= {name.partition(".")[0] for name in (path, other_path)}
         if other in refusal["values"]:
             effect = "may_break" if changed or other_changed else "breaks"
-            found.append((path, effect))
+            wording = {
+                "message": f"The model rejects this with {other_path} "
+                f"{' or '.join(refusal['values'])}.",
+                "fix": f"Change {rule['arguments'][0]} or {other_path}.",
+            }
+            found.append((path, effect, wording))
     return found, unread
+
+
+def _refused_turn(
+    call: Call, rule: dict[str, Any], refusal: dict[str, Any]
+) -> _Conditional:
+    """A last turn the model takes, but not next to another argument.
+
+    `sdk_argument` is the SDK's own name for it, which is never certain.
+    """
+    turns, unread = _last_message_role(call, rule, False, {})
+    if not turns and not unread:
+        return [], set()
+    argument = refusal["argument"]
+    passed = {argument: call.written(argument)}
+    if sdk_argument := refusal.get("sdk_argument"):
+        passed[sdk_argument] = call.written(sdk_argument)
+    if set(passed.values()) == {"absent"}:
+        return [], set()
+    unread |= {
+        name.partition(".")[0] for name, how in passed.items() if how == "unread"
+    }
+    if not {"written", "built"} & set(passed.values()):
+        return [], unread
+    wording = {
+        "message": f"The model rejects a prefill sent with {argument}.",
+        "fix": f"End with a user turn, or remove {argument}.",
+    }
+    certain = passed[argument] == "written"
+    return [
+        (where, effect if certain else "may_break", wording) for where, effect in turns
+    ], unread
+
+
+def _number(value: Any) -> bool:
+    return isinstance(value, int | float) and not isinstance(value, bool)
+
+
+def _outside_limits(
+    call: Call, rule: dict[str, Any], limits: dict[str, Any]
+) -> _Conditional:
+    """A number under its minimum, which is refused, or not below another
+    argument. A beta header the scan cannot see may allow that, unless the
+    entry says `below_certain`."""
+    path, argument, below = rule["arguments"][0], limits["argument"], limits["below"]
+    value, changed = call.read(path)
+    if value not in limits["accepted"]:
+        return [], set()
+    number, number_changed = call.read(argument)
+    if number is ABSENT and not number_changed:
+        return [], set()
+    changed = changed or number_changed
+    root = argument.partition(".")[0]
+    if not _number(number):
+        return [], {root}
+    unread = {root} if changed else set()
+    if number < limits["minimum"]:
+        wording = {
+            "message": f"The model rejects {argument} under {limits['minimum']}.",
+            "fix": f"Set {argument} to {limits['minimum']} or more.",
+        }
+        return [(argument, "may_break" if changed else "breaks", wording)], unread
+    cap, cap_changed = call.read(below)
+    if cap is not ABSENT and (cap_changed or not _number(cap)):
+        unread.add(below)
+    if not _number(cap) or number < cap:
+        return [], unread
+    certain = limits.get("below_certain", False)
+    unless = "" if certain else ", unless interleaved thinking allows it"
+    wording = {
+        "message": f"The model rejects {argument} not below {below}{unless}.",
+        "fix": f"Set {argument} below {below}.",
+    }
+    effect = "breaks" if certain and not (changed or cap_changed) else "may_break"
+    return [(argument, effect, wording)], unread
+
+
+def _conditions(
+    call: Call, rule: dict[str, Any], entry: dict[str, Any]
+) -> Iterable[tuple[_Conditional, str]]:
+    """What each condition of an entry finds, with the page that states it."""
+    if refusal := entry.get("refused_with"):
+        refused = (
+            _refused_turn if rule["match"] == "last_message_role" else _refused_value
+        )
+        yield refused(call, rule, refusal), refusal["source_url"]
+    if limits := entry.get("limits"):
+        yield _outside_limits(call, rule, limits), limits["source_url"]
 
 
 def _finding(
@@ -342,17 +488,11 @@ def _findings(
             (_finding(name, rule, effect, where), entry["source_url"])
             for where, effect in found
         ]
-        if refusal := entry.get("refused_with"):
-            refused, missed = _refused_with(call, rule, refusal)
+        for (conditional, missed), url in _conditions(call, rule, entry):
             unread |= missed
-            argument, values = refusal["argument"], " or ".join(refusal["values"])
-            wording = {
-                "message": f"The model rejects this with {argument} {values}.",
-                "fix": f"Change {rule['arguments'][0]} or {argument}.",
-            }
             hits += [
-                (_finding(name, wording, effect, where), refusal["source_url"])
-                for where, effect in refused
+                (_finding(name, wording, effect, where), url)
+                for where, effect, wording in conditional
             ]
         findings.extend(
             {**item, "source_url": url, "as_of": row["as_of"], "data_source": source}
@@ -401,14 +541,18 @@ def _targets(
         return targets, f"model not readable; judged against {', '.join(targets)}"
     verdict = retirement_verdict(call.provider, model, today)
     if replacement := verdict.get("replacement"):
-        return [replacement], "named replacement of a retired or retiring model"
+        return [replacement], _REPLACEMENT
     if verdict["status"] in {"retired", "retiring"}:
         return [], "retired or retiring with no single replacement named"
-    return [model], "the call's own model"
+    return [model], _OWN_MODEL
 
 
 def _site(
-    call: Call, today: date, named: dict[str, set[str]], listed: frozenset[str]
+    call: Call,
+    today: date,
+    named: dict[str, set[str]],
+    listed: frozenset[str],
+    routes: frozenset[str],
 ) -> dict[str, Any]:
     model = call.literal("model")
     model_unread = model is None or call.changed("model")
@@ -420,26 +564,35 @@ def _site(
     unread = set(call.unread_fields)
     unread |= {_KWARGS} if call.unread else set()
     unread |= {"model"} if model_unread or not targets else set()
+    # An `extra_body` not read in full may replace any argument written out.
+    uncertain = model_unread or bool(call.unread_fields)
+    old_rows: list[str] = []  # review dates
     for target in targets:
         row = _row(call.provider, target, today)
         if row is None:
             unread.add("model")
-            shown = _printable(call.provider, target, today, listed)
+            shown = _printable(call.provider, target, today, listed, routes)
             reason = f"no behaviour row for {shown or 'this model'}"
             continue
+        reviewed = row[0]["as_of"]
+        if (today - date.fromisoformat(reviewed)).days > DEFAULT_MAX_AGE_DAYS:
+            old_rows.append(reviewed)
         found, missed = _findings(call, *row)
         unread |= missed
         keys = {(item["rule"], item["field"]) for item in found}
         shared = keys if shared is None else shared & keys
         for item in found:
-            if model_unread:
+            if uncertain:
                 item["effect"] = "may_break"
             findings.setdefault((item["rule"], item["field"]), item)
     if shared_only:
         findings = {k: v for k, v in findings.items() if k in (shared or ())}
     if call.first:  # judged whole: it may have named another model
-        alone = _site(call.first, today, named, listed)
+        alone = _site(call.first, today, named, listed, routes)
         _add_no_break(findings.values(), alone["findings"])
+    if old_rows:  # an old row may miss a break, so it never clears a call
+        unread.add(_BEHAVIOUR_DATA)
+        reason += f"{_REVIEWED}{min(old_rows)}"
     target_model = targets[0] if model is not None and targets else None
     if any(item["effect"] == "breaks" for item in findings.values()):
         result = "still_breaks"
@@ -451,8 +604,8 @@ def _site(
         "path": call.path,
         "line": call.line,
         "provider": call.provider,
-        "model": _printable(call.provider, model, today, listed),
-        "target_model": _printable(call.provider, target_model, today, listed),
+        "model": _printable(call.provider, model, today, listed, routes),
+        "target_model": _printable(call.provider, target_model, today, listed, routes),
         "target_reason": reason,
         "result": result,
         "findings": list(findings.values()),
@@ -461,12 +614,20 @@ def _site(
 
 
 def _printable(
-    provider: str, model: str | None, today: date, listed: frozenset[str]
+    provider: str,
+    model: str | None,
+    today: date,
+    listed: frozenset[str],
+    routes: frozenset[str],
 ) -> str | None:
-    """Only a model the tables or the overlay know is ever printed."""
+    """Only a model the tables or the overlay know is ever printed, with nothing
+    but known route words before it."""
     if model is None:
         return None
-    if model.rsplit("/", 1)[-1].casefold() in listed:
+    *route, name = model.split("/")
+    if not all(word.casefold() in routes for word in route):
+        return None
+    if name.casefold() in listed:
         return model
     status = retirement_verdict(provider, model, today)["status"]
     return None if status == "unknown" else model
@@ -496,6 +657,7 @@ def judge(
     today: date,
     listed: frozenset[str],
     files_not_parsed: int,
+    routes: frozenset[str],
 ) -> dict[str, Any]:
     """The `call_sites` and `call_summary` of one audit.
 
@@ -506,7 +668,7 @@ def judge(
     overlay = active()
     if overlay:
         listed |= {model.casefold() for _, model in overlay.behaviours}
-    sites = [_site(call, today, named, listed) for call in calls]
+    sites = [_site(call, today, named, listed, routes) for call in calls]
     results = [site["result"] for site in sites]
     return {
         "call_sites": sites,
@@ -524,20 +686,25 @@ def model_key(provider: str, model: str, today: date) -> tuple[str, str]:
     return provider, str(matched or model.rsplit("/", 1)[-1]).casefold()
 
 
+def _own_key(site: dict[str, Any], call: Call, today: date) -> tuple[str, str] | None:
+    """The `model_key` of the model a call writes, also one not printed."""
+    model = site["model"] or call.literal("model")
+    return model_key(site["provider"], model, today) if model else None
+
+
 def using(
-    sites: list[dict[str, Any]], models: set[tuple[str, str]], today: date
+    sites: list[dict[str, Any]],
+    calls: list[Call],
+    models: set[tuple[str, str]],
+    today: date,
 ) -> list[dict[str, Any]]:
-    """The call sites whose model is one of `models` (`model_key` pairs)."""
+    """The call sites whose model is one of `models` (`model_key` pairs);
+    `calls` are what `sites` were judged from, in that order."""
     return [
         site
-        for site in sites
-        if site["model"] and model_key(site["provider"], site["model"], today) in models
+        for site, call in zip(sites, calls)
+        if _own_key(site, call, today) in models
     ]
-
-
-def unread_models(calls: list[Call]) -> set[tuple[str, int]]:
-    """Where a call's model cannot be read, as (path, line)."""
-    return {(call.path, call.line) for call in calls if call.literal("model") is None}
 
 
 # Where a file names a model: (path, line, `model_key` name).
@@ -554,13 +721,9 @@ def uncovered(
     """How many places no listed call takes its model from."""
     shown = {id(site) for site in listed}
     covered = {
-        (
-            call.path,
-            call.model_line(),
-            model_key(site["provider"], site["model"], today)[1],
-        )
+        (call.path, call.model_line(), key[1])
         for site, call in zip(audit["call_sites"], calls)
-        if id(site) in shown
+        if id(site) in shown and (key := _own_key(site, call, today))
     }
     return sum(place not in covered for place in places)
 
@@ -607,12 +770,25 @@ def _escaped(text: str) -> str:
     )
 
 
+def old_data_line(sites: list[dict[str, Any]]) -> str | None:
+    """How many calls an old behaviour row kept from being cleared."""
+    count = sum(_BEHAVIOUR_DATA in site["not_checked"] for site in sites)
+    if not count:
+        return None
+    noun = "call" if count == 1 else "calls"
+    return (
+        f"Old behaviour data: {count} {noun} judged on a row reviewed more than "
+        f"{DEFAULT_MAX_AGE_DAYS} days ago, so never reported ok or swap_only."
+    )
+
+
 def text_lines(site: dict[str, Any]) -> list[str]:
     model = site["model"] or "model not shown"
     target = site["target_model"]
     if target and target != site["model"]:
         model = f"{model} -> {target}"
-    lines = [f"  {_escaped(site['path'])}:{site['line']} ({model}) — {site['result']}"]
+    where = f"{_escaped(site['path'])}:{site['line']}"
+    lines = [f"  {where} ({_escaped(model)}) — {site['result']}"]
     for item in site["findings"]:
         lines.append(
             f"    {item['effect']}: {item['rule']} ({item['field']}): "
@@ -620,7 +796,7 @@ def text_lines(site: dict[str, Any]) -> list[str]:
         )
         lines.append(f"      {item['source_url']} (checked {item['as_of']})")
     if site["findings"] or site["not_checked"]:
-        lines.append(f"    {_judged_line(site)}")
+        lines.append(f"    {_escaped(_judged_line(site))}")
     if site["not_checked"]:
         lines.append(f"    Not checked: {', '.join(site['not_checked'])}")
     return lines
@@ -628,14 +804,20 @@ def text_lines(site: dict[str, Any]) -> list[str]:
 
 def _judged_line(site: dict[str, Any]) -> str:
     """What a call was judged against, and why."""
-    reason = site["target_reason"]
+    reason, marker, reviewed = site["target_reason"].partition(_REVIEWED)
+    return _judged_against(reason, site["target_model"]) + marker + reviewed
+
+
+def _judged_against(reason: str, target: str | None) -> str:
     if reason.startswith("no behaviour row"):
         return reason[0].upper() + reason[1:]
     why, _, against = reason.partition("; judged against ")
     if against:
         return f"Judged against {against} ({why})"
-    if site["target_model"]:
-        return f"Judged against {site['target_model']} ({reason})"
+    if not target and reason in (_OWN_MODEL, _REPLACEMENT):
+        target = "a model not shown"
+    if target:
+        return f"Judged against {target} ({reason})"
     return f"Not judged: {reason}"
 
 
@@ -643,19 +825,24 @@ def overlay_line(
     sites: list[dict[str, Any]],
     named: dict[str, set[str]],
     today: date,
-    unread: set[tuple[str, int]] | None = None,
+    calls: list[Call] | None = None,
 ) -> str | None:
-    """Name the models data file whose rules or behaviour rows judged a call."""
+    """Name the models data file whose rules or behaviour rows judged a call.
+
+    `calls` are what `sites` were judged from, in that order; they give the
+    models of a call whose names are not printed.
+    """
     overlay = active()
     if overlay is None:
         return None
     ruled = {provider for provider, _, _ in overlay.call_rules}
     judged = 0
-    for site in sites:
+    for index, site in enumerate(sites):
         provider, target = site["provider"], site["target_model"]
         targets = [target] if target else []
-        if not target and (site["path"], site["line"]) in (unread or ()):
-            targets = _unread_targets(provider, named)
+        if not target and calls:
+            call = calls[index]
+            targets, _ = _targets(call, call.literal("model"), today, named)
         rows = [_row(provider, name, today) for name in targets]
         judged += any(
             row and (row[1] == "overlay" or provider in ruled) for row in rows

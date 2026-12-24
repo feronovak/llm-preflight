@@ -1567,8 +1567,15 @@ def test_naming_edges(suffix, text):
     [
         'stop: ["{{"]\nmodel: codestral-2501\nparams: {a: {b: 1}}\nname: "demo"\n',
         "stop: ['{{', '###']\nmodel: codestral-2501\nreply: 'Hi {{ name }}'\n",
+        'stop: ["{{"]\nparams: {a: {b: 1}}\nmodels:\n  - "codestral-2501"\n',
+        'stop: ["{{"]\nparams: {a: {b: 1}}\nmodel:\n  "codestral-2501"\n',
     ],
-    ids=["braces-in-a-string", "braces-in-a-list"],
+    ids=[
+        "braces-in-a-string",
+        "braces-in-a-list",
+        "list-below",
+        "value-on-the-next-line",
+    ],
 )
 def test_template_marks_in_a_flow_string_hide_no_later_model(tmp_path, text):
     assert _ids(tmp_path, "c.yaml", text) == ["codestral-2501"]

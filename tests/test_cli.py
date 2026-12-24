@@ -2002,6 +2002,36 @@ def test_catalog_probe_refuses_a_symlinked_ledger_before_any_request(
     assert real.read_text() == '{"schema_version": 1, "probes": {}}'
 
 
+def test_catalog_probe_with_a_damaged_ledger_sends_no_request(monkeypatch, tmp_path):
+    config = tmp_path / "watch.json"
+    config.write_text(
+        '{"prompt":"Reply with ok",'
+        '"models":[{"provider":"mock","model":"local","response":"ok"}]}'
+    )
+    ledger = tmp_path / "ledger.json"
+    ledger.write_text("{")
+    candidate = {"provider": "mock", "model": "local", "catalog_type": "text-candidate"}
+    monkeypatch.setattr(cli, "apply_probe_evidence", lambda *_args: [candidate])
+    monkeypatch.setattr(cli, "_interactive_input", lambda *_args: "y")
+
+    class Client:
+        def accept_length_stop(self):
+            pass
+
+        def run(self, *_args, **_kwargs):
+            pytest.fail("no probe may be sent")
+
+    monkeypatch.setattr(
+        "llm_preflight.catalog_probe.create_client", lambda *_: Client()
+    )
+    argv = ["probe", str(config), "--no-env-file", "--models", "all"]
+
+    with pytest.raises(ValueError):
+        cli._catalog_main([*argv, "--ledger", str(ledger)])
+
+    assert ledger.read_text() == "{"
+
+
 def test_catalog_init_refuses_a_symlinked_watch_file(monkeypatch, tmp_path, capsys):
     workspace = tmp_path / "ws"
     workspace.mkdir()

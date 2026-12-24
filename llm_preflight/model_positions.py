@@ -973,6 +973,8 @@ _MUTATORS = frozenset(
 )
 # Calls that only look at what they are given.
 _READERS = frozenset({"len", "print", "repr", "str", "isinstance"})
+# How many loops over loop variables are followed before giving up.
+_LOOP_DEPTH = 20
 # What a response or stream has that leaves its content blocks unread.
 _SAFE_ATTRIBUTES = frozenset(
     {
@@ -1113,7 +1115,11 @@ class _Scopes:
         self.parents: dict[ast.AST, ast.AST] = {}
         self.scope_of: dict[ast.AST, ast.AST] = {tree: tree}
         self.scopes: dict[ast.AST, _Scope] = {tree: _Scope()}
-        self.names: dict[ast.AST, list[ast.Name]] = {}
+        # By scope and identifier, nested scopes included.
+        self.names: dict[tuple[ast.AST, str], list[ast.Name]] = {}
+        # Whether a loop variable's uses only read; decided once per name.
+        self._read_only: dict[tuple[ast.AST, str], bool] = {}
+        self._depth = 0
         nodes: list[ast.AST] = [tree]
         for node in nodes:  # grows while it is walked: parents come first
             inner = node if isinstance(node, _SCOPES) else self.scope_of[node]
@@ -1125,7 +1131,7 @@ class _Scopes:
                 self.scopes.setdefault(node, _Scope())
             if isinstance(node, ast.Name):
                 for scope in self._enclosing_nodes(node):  # closures read it too
-                    self.names.setdefault(scope, []).append(node)
+                    self.names.setdefault((scope, node.id), []).append(node)
         for node in nodes:
             self._bind(node)
 
@@ -1198,10 +1204,31 @@ class _Scopes:
                 return _only_reads(outer)
             return _only_looks(parent, outer)
         if isinstance(parent, ast.For | ast.AsyncFor | ast.comprehension):
-            return node is parent.iter or _only_looks(node, parent)
+            if node is parent.iter:
+                return self._keeps_items(parent)
+            return _only_looks(node, parent)
         if isinstance(parent, ast.Return | ast.BinOp):
             return True
         return _only_looks(node, parent)
+
+    def _keeps_items(self, loop: ast.For | ast.AsyncFor | ast.comprehension) -> bool:
+        """Whether the items a loop hands out are only read."""
+        target = loop.target
+        if not isinstance(target, ast.Name):
+            return False
+        key = (self.scope_of[loop.iter], target.id)
+        if key not in self._read_only:
+            if self._depth >= _LOOP_DEPTH:
+                return False
+            self._read_only[key] = False  # until shown, and for a loop onto itself
+            self._depth += 1
+            self._read_only[key] = all(
+                self._keeps(use)
+                for use in self.names.get(key, [])
+                if isinstance(use.ctx, ast.Load)
+            )
+            self._depth -= 1
+        return self._read_only[key]
 
     def _change(self, node: ast.AST, name: str | None) -> None:
         if name:
@@ -1319,13 +1346,11 @@ class _Response:
         self.reads_first_block = False
         self.leaves = False
         self._use(call, content=False)
-        uses = tree.names.get(scope, [])
         looped = self._in_loop(call, scope)
         for name, content in self.names:  # grows with each alias
-            for use in uses:
+            for use in tree.names.get((scope, name), []):
                 if (
-                    use.id == name
-                    and isinstance(use.ctx, ast.Load)
+                    isinstance(use.ctx, ast.Load)
                     # a loop or a nested function may read above the call
                     and (
                         looped
@@ -1374,7 +1399,8 @@ class _Response:
         elif isinstance(parent, ast.For | ast.AsyncFor | ast.comprehension) and (
             node is parent.iter
         ):
-            self.leaves |= content and not self._selects_by_type(parent)
+            # A loop over the reply or stream itself reads events, not followed.
+            self.leaves |= not (content and self._selects_by_type(parent))
         elif isinstance(parent, ast.Call) and node is not parent.func:
             self.leaves |= _dotted(parent.func) not in _READERS
         elif not _only_looks(node, parent):

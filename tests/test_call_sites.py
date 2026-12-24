@@ -922,3 +922,125 @@ def test_both_causes_share_the_exit_line(tmp_path):
             )
         ],
     )
+
+
+DELTAS = "        if e.type == 'content_block_delta':\n            print(e.delta.text)"
+STREAMED_DIRECTLY = (
+    "def f():\n    for e in client.messages.create(model=MODEL, messages=[], "
+    f"stream=True):\n{DELTAS}"
+)
+STREAMED_BY_NAME = (
+    "def f():\n    st = client.messages.create(model=MODEL, messages=[], stream=True)\n"
+    f"    for e in st:\n{DELTAS}"
+)
+STREAMED_IN_WITH = f"def f():\n    with STREAM as s:\n     for e in s:\n{DELTAS}"
+
+
+@pytest.mark.parametrize(
+    "body",
+    [STREAMED_DIRECTLY, STREAMED_BY_NAME, STREAMED_IN_WITH],
+    ids=["create", "bound name", "stream manager"],
+)
+def test_iterating_a_stream_of_events_is_not_checked(tmp_path, body):
+    site = _judged(tmp_path, body)
+
+    assert (site["result"], site["not_checked"]) == ("needs_review", ["response"])
+
+
+ADDED_LATER = {
+    "item": (
+        "thinking",
+        (
+            "th = {}\nth['type'] = 'enabled'\n"
+            "client.messages.create(model=MODEL, thinking=th)"
+        ),
+    ),
+    "conditional item": (
+        "tool_choice",
+        (
+            "tc = dict()\nif x:\n    tc['type'] = 'any'\n"
+            "client.messages.create(model=MODEL, tool_choice=tc)"
+        ),
+    ),
+    "update": (
+        "thinking",
+        (
+            "th = {'budget_tokens': 2000}\nth.update(type='enabled')\n"
+            "client.messages.create(model=MODEL, thinking=th)"
+        ),
+    ),
+}
+
+
+@pytest.mark.parametrize(("field", "body"), ADDED_LATER.values(), ids=list(ADDED_LATER))
+def test_a_key_added_after_the_literal_is_not_checked(tmp_path, field, body):
+    site = _judged(tmp_path, body)
+
+    assert (site["result"], site["not_checked"]) == ("needs_review", [field])
+
+
+def test_a_key_added_later_is_seen_by_a_together_rule_too(tmp_path):
+    rule = {
+        "match": "arguments_together",
+        "arguments": ["options.a", "options.b"],
+        "message": "m",
+        "fix": "f",
+    }
+    row = {
+        "as_of": "2026-12-23",
+        "both": {"accepts": False, "source_url": "https://example.com/both"},
+    }
+    overlay = _overlay(
+        tmp_path,
+        call_rules={"anthropic": {"messages": {"both": rule}}},
+        behaviours={"anthropic": {NEW: row}},
+    )
+    body = (
+        "o = {}\no['a'] = 1\no['b'] = 2\nclient.messages.create(model=MODEL, options=o)"
+    )
+    with model_data.applied(overlay):
+        site = _judged(tmp_path, body)
+
+    assert "options" in site["not_checked"]
+
+
+def _looped(role, body):
+    return (
+        f"h = [{{'role': '{role}', 'content': 'x'}}]\nfor m in h:\n    {body}\n"
+        "client.messages.create(model=MODEL, messages=h)"
+    )
+
+
+@pytest.mark.parametrize("role", ["assistant", "user"])
+@pytest.mark.parametrize(
+    "body",
+    [
+        "m['role'] = other",
+        "m.update(role=other)",
+        "change(m)",
+        "keep.append(m)",
+        "m['content'].append(other)",
+    ],
+)
+def test_a_loop_that_can_change_the_items_leaves_the_list_unread(tmp_path, role, body):
+    site = _judged(tmp_path, _looped(role, body))
+
+    assert site["result"] == "needs_review"
+    assert site["not_checked"] == ["messages"]
+
+
+@pytest.mark.parametrize("body", ["print(m)", "if m['role'] == 'user':\n        pass"])
+def test_a_loop_that_only_looks_keeps_the_list_read(tmp_path, body):
+    assert _judged(tmp_path, _looped("assistant", body))["result"] == "still_breaks"
+
+
+def test_a_loop_over_its_own_name_ends(tmp_path):
+    body = "h = []\nfor h in h:\n    for m in h:\n        for h in m:\n            pass"
+
+    assert _judged(tmp_path, f"{body}\nCALL")["result"] == "ok"
+
+
+def test_a_long_chain_of_loops_does_not_crash_the_audit(tmp_path):
+    chain = "".join(f"for a{i + 1} in a{i}:\n    pass\n" for i in range(3000))
+
+    assert _judged(tmp_path, f"a0 = []\n{chain}CALL")["result"] == "ok"

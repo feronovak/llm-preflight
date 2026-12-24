@@ -223,7 +223,8 @@ handed to other code, nothing from it is more than `may_break`.
 
 `response` means the check could not see every use of the reply. It follows
 reading fields such as `usage` or `stop_reason`, `content[-1]`, a loop over
-`content` that checks each block's type, and a stream's `text_stream`. Returning
+`content` that checks each block's type, and a stream's `text_stream`. A loop
+over the stream's events, returning
 the reply, passing it on, `model_dump()` and anything else it does not follow
 are reported as not checked, on models whose reply can start with a thinking
 block.

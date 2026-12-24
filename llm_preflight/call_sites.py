@@ -55,12 +55,9 @@ def _argument_values(call: Call, rule: dict[str, Any], accepts: Any) -> _Outcome
     found, unread = [], set()
     for path in rule["arguments"]:
         value, changed = call.read(path)
-        if value is ABSENT:
-            continue
-        name = path.partition(".")[0]
-        if value is UNKNOWN or changed:
-            unread.add(name)
-        if value is UNKNOWN:
+        if value is UNKNOWN or changed:  # an absent key may have been added
+            unread.add(path.partition(".")[0])
+        if value is ABSENT or value is UNKNOWN:
             continue
         if accepts is True or _is_accepted(value, accepts[path]):
             effect = rule.get("accepted_effect")
@@ -73,15 +70,15 @@ def _argument_values(call: Call, rule: dict[str, Any], accepts: Any) -> _Outcome
 
 def _arguments_together(call: Call, rule: dict[str, Any], accepts: Any) -> _Outcome:
     names = rule["arguments"]
-    read = [call.read(name) for name in names]
-    if accepts or any(value is ABSENT for value, _ in read):
+    if accepts:
         return [], set()
+    read = [call.read(name) for name in names]
     unread = {
         name.partition(".")[0]
         for name, (value, changed) in zip(names, read)
         if value is UNKNOWN or changed
     }
-    if any(value is UNKNOWN for value, _ in read):
+    if any(value is ABSENT or value is UNKNOWN for value, _ in read):
         return [], unread
     effect = "may_break" if unread else rule.get("effect", "breaks")
     return [(", ".join(names), effect)], unread
@@ -106,7 +103,7 @@ def _reads_first_block(call: Call, rule: dict[str, Any], accepts: Any) -> _Outco
     thinking, changed = call.read(rule["arguments"][0])
     if not changed and thinking in rule.get("off_values", ()):
         return [], set()
-    if accepts and thinking not in rule.get("on_values", ()):
+    if accepts and not changed and thinking not in rule.get("on_values", ()):
         return [], set()
     if call.reads_first_block:
         return [("content", rule.get("effect", "breaks"))], set()

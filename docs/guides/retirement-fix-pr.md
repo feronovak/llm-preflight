@@ -86,7 +86,21 @@ does not copy (`config_row_has_overrides`) in a JSON file other than `--config`
 is left alone too (in any file that holds JSON, whatever its name), because the replacement would keep the old model's prices;
 change that row by hand. The skip itself never makes the verdict `inconclusive`. The source scan gives no verdict for a Bedrock model ID, so it is neither
 edited nor listed. An ID written as several joined strings is reported but not
-edited (`reason: token_not_found`). It opens one pull request for the repository and updates it on later
+edited (`reason: token_not_found`).
+
+An ID that only names a model is left as it is and listed with
+`reason: not_used_as_model`: a dictionary or object key (also a TOML table
+header), a comparison (`==`, `!=`, `case`, Python `in`, JavaScript
+`["..."].includes(m)`, and `==` or `!=` inside `${{ }}` in JSON, YAML and
+TOML), an index such as `PRICES["..."]`, or the first argument of a lookup such
+as `.get` or `.startswith`. Add the new model there yourself if the code needs
+it. A key and a value on one line are decided separately. A price written beside
+the ID as a value, as in `("gpt-4o", 30)` or `Price("gpt-4o", 30)`, is still
+swapped, because it cannot be told from an ordinary call setting. When every ID
+found only names a model, the decision is `none` and no pull request is opened;
+`--json` lists them.
+
+It opens one pull request for the repository and updates it on later
 runs. The branch is one commit on the tip of the default branch, so do not add
 commits to it by hand. A run that finds the same replacements on the same tip
 changes nothing, so the verdict of an approved check stays. When the default

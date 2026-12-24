@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented here.
 
+## Unreleased
+
+### Fixed
+
+- `retirement-pr` replaced a model ID used as a dictionary key, in a comparison or in a lookup, so a price map got two equal keys and the new model silently took the old price. Breaking: such IDs were replaced before and are now left as they are and listed under "Not changed" with reason `not_used_as_model`; check an open retirement pull request for changed keys. See [what the pull request shows](docs/guides/retirement-fix-pr.md#what-the-pull-request-shows).
+
 ## 2.34.1 - 2026-12-24
 
 ### Fixed

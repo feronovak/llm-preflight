@@ -16,6 +16,7 @@ from bisect import bisect_left, bisect_right
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field, replace
 from functools import lru_cache
+from itertools import pairwise
 from typing import Any
 
 from . import pricing, retirements
@@ -948,6 +949,286 @@ def _shape_slots(
             for keyword in node.keywords:
                 if keyword.arg == argument:
                     yield keyword.value, "model", True
+
+
+# Names: a key, comparison or lookup names a model without using it.
+
+_PYTHON_NAME_METHODS = {
+    "count",
+    "endswith",
+    "get",
+    "index",
+    "pop",
+    "setdefault",
+    "startswith",
+}
+_SCRIPT_NAME_METHODS = {
+    "delete",
+    "endsWith",
+    "get",
+    "has",
+    "includes",
+    "indexOf",
+    "set",
+    "startsWith",
+}
+_EQUALITY = {"==", "===", "!=", "!=="}
+# A `[` after one of these words opens a list or a type, not a lookup.
+_BEFORE_LIST = {
+    "as",
+    "await",
+    "case",
+    "default",
+    "delete",
+    "do",
+    "else",
+    "extends",
+    "in",
+    "keyof",
+    "new",
+    "of",
+    "return",
+    "satisfies",
+    "throw",
+    "typeof",
+    "void",
+    "yield",
+}
+_SCRIPT_TOKEN = re.compile(
+    r"(?P<string>\"(?:[^\"\\\n]|\\.)*\"|'(?:[^'\\\n]|\\.)*'|`(?:[^`\\]|\\.)*`)"
+    r"|(?P<comment>//[^\n]*|/\*(?s:.*?)(?:\*/|\Z))"
+    r"|(?P<word>[\w$]+)|(?P<punct>===|!==|==|!=|=>|\?\.|\|\||&&|\?\?|\S)"
+)
+_EXPRESSION = re.compile(r"\$\{\{(?s:.*?)\}\}")
+_COMPARED_BEFORE = re.compile(r"(?:==|!=)\s*['\"]$")
+_COMPARED_AFTER = re.compile(r"['\"]\s*(?:==|!=)")
+_YAML_EXPLICIT_KEY = re.compile(r"[ \t]*(?:-[ \t]+)*\?[ \t]+['\"]")
+
+
+def naming_spans(
+    text: str, suffix: str, spans: Iterable[tuple[int, int]]
+) -> set[tuple[int, int]]:
+    """The spans where an ID is a key, a comparison or a lookup, not a model used.
+
+    Python is read by its syntax tree, and by the JavaScript rules when it does
+    not parse.
+    """
+    suffix = suffix.casefold()
+    if suffix == ".py" and (tree := parse_python(text)) is not None:
+        return _within(spans, _python_names(text, tree))
+    if suffix == ".py" or suffix in _JS_SUFFIXES:
+        return _within(spans, _script_names(text))
+    if suffix in _YAML_SUFFIXES:
+        named = {span for span in spans if _is_yaml_key(text, *span)}
+    elif suffix == ".json":
+        named = _within(spans, _json_keys(text))
+    elif suffix == ".toml":
+        named = _within(spans, _toml_keys(text))
+    else:
+        return set()
+    return named | _compared_in_expression(text, spans)
+
+
+def _within(
+    spans: Iterable[tuple[int, int]], outer: Iterable[tuple[int, int]]
+) -> set[tuple[int, int]]:
+    """The spans that lie inside one of the `outer` ones, which do not overlap."""
+    ordered = sorted(outer)
+    starts = [start for start, _ in ordered]
+    return {
+        (start, end)
+        for start, end in spans
+        if (index := bisect_right(starts, start) - 1) >= 0 and end <= ordered[index][1]
+    }
+
+
+def _python_names(text: str, tree: ast.Module) -> Iterator[tuple[int, int]]:
+    source = _PythonSource(text, 1 if text.startswith("\ufeff") else 0)
+    for parent in ast.walk(tree):
+        stack = list(_named_expressions(parent))
+        while stack:
+            node = stack.pop()
+            if isinstance(node, ast.List | ast.Tuple | ast.Set):
+                stack.extend(node.elts)
+            elif _text(node):
+                yield source.span(node)
+
+
+def _named_expressions(node: ast.AST) -> Iterator[ast.expr]:
+    """What `node` uses as a key, compares or looks up."""
+    if isinstance(node, ast.Dict):
+        yield from (key for key in node.keys if key)
+    elif isinstance(node, ast.DictComp):
+        yield node.key
+    elif isinstance(node, ast.Compare):
+        left = node.left
+        for operator, right in zip(node.ops, node.comparators):
+            if isinstance(operator, ast.Eq | ast.NotEq | ast.In | ast.NotIn):
+                yield from (left, right)
+            left = right
+    elif isinstance(node, ast.MatchValue):
+        yield node.value
+    elif isinstance(node, ast.MatchMapping):
+        yield from node.keys
+    elif isinstance(node, ast.Subscript):
+        # `Literal["..."]` is a type, as a TypeScript union is.
+        if _dotted(node.value).rsplit(".", 1)[-1] != "Literal":
+            yield node.slice
+    elif (
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and node.func.attr in _PYTHON_NAME_METHODS
+    ):
+        yield from node.args[:1]
+
+
+class _Script:
+    """The tokens of JavaScript or TypeScript, comments left out."""
+
+    def __init__(self, text: str) -> None:
+        self.text = text
+        self.tokens = [
+            m for m in _SCRIPT_TOKEN.finditer(text) if m.lastgroup != "comment"
+        ]
+        self.closers = _closers(self.tokens)
+        self.openers: dict[int, int] = {}  # the bracket each token is directly in
+        opened: list[int] = []
+        for index, token in enumerate(self.tokens):
+            if token.group() in ("]", "}") and opened:
+                opened.pop()
+            if opened:
+                self.openers[index] = opened[-1]
+            if token.group() in ("[", "{"):
+                opened.append(index)
+
+    def at(self, index: int) -> str:
+        return self.tokens[index].group() if 0 <= index < len(self.tokens) else ""
+
+    def new_line(self, index: int) -> bool:
+        """Whether a line ends between the token at `index` and the one before."""
+        gap = self.text[self.tokens[index - 1].end() : self.tokens[index].start()]
+        return "\n" in gap
+
+    def is_name(self, index: int) -> bool:
+        return self.is_key(index) or self.is_compared(index) or self.is_looked_up(index)
+
+    def is_key(self, index: int) -> bool:
+        """`"a": 1` or `["a"]: 1`; a `? :` branch is not a key."""
+        if self.at(index - 1) == "[" and self.at(index + 1) == "]":
+            start, end = index - 1, index + 1
+        else:
+            start, end = index, index
+        after = end + 2 if self.at(end + 1) == "?" else end + 1
+        return self.at(after) == ":" and self.starts_entry(start)
+
+    def starts_entry(self, index: int) -> bool:
+        before = self.at(index - 1)
+        if index == 0 or before in ("{", ",", ";"):
+            return True
+        ends_value = before in (")", "]", "}") or (
+            self.tokens[index - 1].lastgroup in ("word", "string")
+        )
+        return ends_value and self.new_line(index)
+
+    def is_compared(self, index: int) -> bool:
+        before, after = self.at(index - 1), self.at(index + 1)
+        if before == "case" or before in _EQUALITY or after in _EQUALITY:
+            return True
+        # `["a", "b"].includes(m)`
+        opener = self.openers.get(index)
+        if opener is None or self.at(opener) != "[":
+            return False
+        if before not in ("[", ",") or after not in (",", "]"):
+            return False
+        close = self.closers.get(opener, len(self.tokens))
+        return self.at(close + 1) in (".", "?.") and self.at(close + 2) == "includes"
+
+    def is_looked_up(self, index: int) -> bool:
+        """`p["a"]`, or the first argument of a method such as `.get`."""
+        before, after = self.at(index - 1), self.at(index + 1)
+        if before == "(":
+            return (
+                self.at(index - 3) in (".", "?.")
+                and self.at(index - 2) in _SCRIPT_NAME_METHODS
+                and after in (",", ")")
+            )
+        return before == "[" and after == "]" and self.is_indexed(index - 1)
+
+    def is_indexed(self, bracket: int) -> bool:
+        """Whether the `[` at `bracket` indexes what is before it."""
+        before = bracket - 1
+        if self.at(before) == "!":  # TypeScript `p!["a"]`
+            before -= 1
+        if before < 0 or self.new_line(bracket):
+            return False
+        if self.at(before) in (")", "]", "}", "?."):
+            return True
+        kind = self.tokens[before].lastgroup
+        return kind in ("word", "string") and self.at(before) not in _BEFORE_LIST
+
+
+def _script_names(text: str) -> Iterator[tuple[int, int]]:
+    script = _Script(text)
+    for index, token in enumerate(script.tokens):
+        if token.lastgroup == "string" and script.is_name(index):
+            yield token.span()
+
+
+def _json_keys(text: str) -> Iterator[tuple[int, int]]:
+    tokens = [m for m in _JSON_TOKEN.finditer(text) if m.lastgroup != "comment"]
+    for token, after in pairwise(tokens):
+        if token.lastgroup == "string" and after.group() == ":":
+            yield token.span()
+
+
+def _toml_keys(text: str) -> Iterator[tuple[int, int]]:
+    """Strings that are part of a key or of a table header."""
+    tokens = [m for m in _TOML_TOKEN.finditer(text) if m.lastgroup != "comment"]
+    depth, header, end = 0, False, 0
+    for index, token in enumerate(tokens):
+        if index == 0 or "\n" in text[end : token.start()]:
+            header = depth == 0 and token.group() == "["
+        end = token.end()
+        if token.group() in ("[", "{"):
+            depth += 1
+        elif token.group() in ("]", "}"):
+            depth -= 1
+        elif token.lastgroup == "string" and (header or _assigned(tokens, index)):
+            yield token.span()
+
+
+def _assigned(tokens: list[re.Match[str]], index: int) -> bool:
+    """Whether `=` follows the key part at `index` and its dotted parts."""
+    index += 1
+    while index < len(tokens) and tokens[index].group().startswith("."):
+        index += 2 if tokens[index].group().endswith(".") else 1
+    return index < len(tokens) and tokens[index].group() == "="
+
+
+def _is_yaml_key(text: str, start: int, end: int) -> bool:
+    """A quoted key, written `"a":` or `? "a"`."""
+    quote = text[start - 1 : start]
+    if quote not in ("'", '"') or text[end : end + 1] != quote:
+        return False
+    line_start = text.rfind("\n", 0, start) + 1
+    # Up to the ID: a `#` before it makes it a comment, not a key.
+    if _without_comment(text[line_start:end]) != text[line_start:end]:
+        return False
+    if text[end + 1 :].lstrip(" \t").startswith(":"):
+        return True
+    return _YAML_EXPLICIT_KEY.fullmatch(text, line_start, start) is not None
+
+
+def _compared_in_expression(
+    text: str, spans: Iterable[tuple[int, int]]
+) -> set[tuple[int, int]]:
+    """The spans compared with `==` or `!=` inside a `${{ }}` expression."""
+    expressions = [m.span() for m in _EXPRESSION.finditer(text)]
+    return {
+        (start, end)
+        for start, end in _within(spans, expressions)
+        if _COMPARED_BEFORE.search(text, 0, start) or _COMPARED_AFTER.match(text, end)
+    }
 
 
 # Python SDK calls with what they pass and read back, for the call-site check.

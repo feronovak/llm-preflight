@@ -184,6 +184,9 @@ class _Reader:
         try:
             text = path.read_bytes().decode("utf-8")
         except OSError:
+            # A PATH that is this one file has nothing else to draft from.
+            if self.selection == "file":
+                raise
             self._skip(name, "could not be read")
             return
         except UnicodeDecodeError:

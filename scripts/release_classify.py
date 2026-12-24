@@ -130,6 +130,7 @@ _BEHAVIOUR_ROW: dict[str, Any] = {
             "argument": _TEXT,
             "minimum": (int,),
             "below": _TEXT,
+            "below_certain": (bool,),
             "source_url": _TEXT,
         },
     },

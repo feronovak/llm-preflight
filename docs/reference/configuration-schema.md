@@ -250,9 +250,10 @@ file that uses them. A row without them keeps working, without those checks.
 - `limits` on an `argument_values` entry, for a number that is bounded beside
   some accepted values:
   `{"accepted": ["enabled"], "argument": "thinking.budget_tokens", "minimum":
-  1024, "below": "max_tokens", "source_url": "https://..."}`. All five keys are
+  1024, "below": "max_tokens", "source_url": "https://..."}`. These five keys are
   required. Under `minimum` is `breaks`; not below the argument `below` names is
-  `may_break`.
+  `may_break`. The optional `below_certain` (`true` or `false`, default `false`)
+  says nothing can allow that, so it is `breaks`.
 
 A behaviour row whose `as_of` is more than 30 days old never reports a call as
 `ok` or `swap_only`.

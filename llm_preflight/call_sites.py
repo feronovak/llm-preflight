@@ -410,7 +410,8 @@ def _outside_limits(
     call: Call, rule: dict[str, Any], limits: dict[str, Any]
 ) -> _Conditional:
     """A number under its minimum, which is refused, or not below another
-    argument, which a beta header the scan cannot see may allow."""
+    argument. A beta header the scan cannot see may allow that, unless the
+    entry says `below_certain`."""
     path, argument, below = rule["arguments"][0], limits["argument"], limits["below"]
     value, changed = call.read(path)
     if value not in limits["accepted"]:
@@ -434,12 +435,14 @@ def _outside_limits(
         unread.add(below)
     if not _number(cap) or number < cap:
         return [], unread
+    certain = limits.get("below_certain", False)
+    unless = "" if certain else ", unless interleaved thinking allows it"
     wording = {
-        "message": f"The model rejects {argument} not below {below}, "
-        "unless interleaved thinking allows it.",
+        "message": f"The model rejects {argument} not below {below}{unless}.",
         "fix": f"Set {argument} below {below}.",
     }
-    return [(argument, "may_break", wording)], unread
+    effect = "breaks" if certain and not (changed or cap_changed) else "may_break"
+    return [(argument, effect, wording)], unread
 
 
 def _conditions(

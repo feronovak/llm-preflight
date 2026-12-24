@@ -228,7 +228,7 @@ uses `globals`, `locals`, `vars` or `exec`, also as an attribute such as
 |---|---|
 | `sampling_parameters` | `temperature`, `top_p` or `top_k` is set to a value the model refuses. An accepted value is `may_break`: API version `2026-10-21` removed all three |
 | `temperature_with_top_p` | both are sent |
-| `thinking_type` | `thinking.type` is one the model does not accept, or effort is `xhigh` or `max` with `disabled` on Claude Haiku 5.5 or Opus 5, or with `between_tools` on Claude Sonnet 5.5. With thinking `enabled` on Claude Haiku 4.5, Opus 4.5, Opus 4.6 or Sonnet 4.6, also a `budget_tokens` under 1024, or a `budget_tokens` not below `max_tokens`, which is `may_break`: interleaved thinking can allow it on some of these models, and the header that turns it on may be set where the scan cannot see it. An Opus 4.5 call is judged against its replacement, so these budget limits do not decide its result |
+| `thinking_type` | `thinking.type` is one the model does not accept, or effort is `xhigh` or `max` with `disabled` on Claude Haiku 5.5 or Opus 5, or with `between_tools` on Claude Sonnet 5.5. With thinking `enabled` on Claude Haiku 4.5, Opus 4.5, Opus 4.6 or Sonnet 4.6, also a `budget_tokens` under 1024, or a `budget_tokens` not below `max_tokens`. That is `still_breaks` on Opus 4.6, where nothing allows it, and `may_break` on the others: interleaved thinking allows it there, and the header that turns it on may be set where the scan cannot see it. An Opus 4.5 call is judged against its replacement, so these budget limits do not decide its result |
 | `forced_tool_choice` | `tool_choice` forces a tool and the model refuses that, or refuses it with thinking `enabled` |
 | `assistant_prefill` | the last message is an assistant turn with its text written out and the model refuses prefill. Content that is a value made at run time, such as a variable or a reply sent back to continue it, is `may_break`. A list written out that holds anything but text blocks, such as `[block]`, gets no finding: `messages` is listed as not checked. Claude Haiku 4.5 and Opus 4.5 take a prefill, but not with `output_config.format`: `still_breaks` when both are written out, else `may_break`, as with the SDK's `output_format`. An Opus 4.5 call is judged against its replacement, so this limit does not decide its result |
 | `first_block_read` | `content[0]` is read and the reply can start with a thinking block (`may_break`). Not reported with thinking `disabled`, with `between_tools` and no `tools`, or with a forced `tool_choice` the model accepts and thinking `adaptive` or unset |
@@ -301,6 +301,10 @@ The limits:
 - Limits that apply only with thinking on are not checked: Opus 4.6, Sonnet 4.6,
   Opus 4.5 and Haiku 4.5 then refuse any `temperature` but 1, any `top_p`
   outside 0.95 to 1 and any `top_k`, which this reports only as `may_break`.
+- A prefill that ends in whitespace, which the API rejects, is not checked: the
+  call can be `ok`.
+- `thinking` `enabled` without `budget_tokens`, which the provider lists as
+  required, is not checked either: the call can be `ok`.
 - A `**kwargs` that cannot be read may hold an `extra_body` that replaces a
   setting written beside it, so a call can be `still_breaks` although it works.
 - In a repository that uses Claude, another SDK's `messages.create(**kwargs)`

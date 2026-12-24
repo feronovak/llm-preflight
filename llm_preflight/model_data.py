@@ -397,8 +397,12 @@ def _limits(entry: dict[str, Any], rule: dict[str, Any], where: str) -> None:
         f"{where} needs a rule that matches argument_values",
     )
     keys = ("accepted", "argument", "minimum", "below", "source_url")
-    limits = _object(entry["limits"], where, keys)
+    limits = _object(entry["limits"], where, (*keys, "below_certain"))
     _require(all(key in limits for key in keys), f"{where} needs {', '.join(keys)}")
+    _require(
+        isinstance(limits.get("below_certain", False), bool),
+        f"{where} below_certain must be true or false",
+    )
     _names(limits["accepted"], f"{where} accepted")
     _names([limits["argument"], limits["below"]], f"{where} argument and below")
     _require(type(limits["minimum"]) is int, f"{where} minimum must be an integer")

@@ -217,8 +217,10 @@ judged against MODEL, whatever its own model or named replacement is. A call
 whose model cannot be read is still no more than `may_break` and needs review.
 MODEL needs a behaviour row, which today only Anthropic models have; any other is
 refused with exit 2, and the message lists the models that can be chosen. An
-alias or a known prefix such as `anthropic/` is accepted. Retirement verdicts and
-the decision do not change.
+alias or a known prefix such as `anthropic/` is accepted, and the new ID is
+reported without the prefix and in lower case. A call already on MODEL under
+another spelling, such as its alias, keeps its own ID and is `ok`. Retirement
+verdicts and the decision do not change.
 
 A string, number, `{...}` or list that a module assigns to a name once is read
 where a function uses that name. A name that is bound anywhere else in the file
@@ -237,9 +239,9 @@ uses `globals`, `locals`, `vars` or `exec`, also as an attribute such as
 |---|---|
 | `sampling_parameters` | `temperature`, `top_p` or `top_k` is set to a value the model refuses. An accepted value is `may_break`: API version `2026-10-21` removed all three |
 | `temperature_with_top_p` | both are sent |
-| `thinking_type` | `thinking.type` is one the model does not accept, or effort is `xhigh` or `max` with `disabled` on Claude Haiku 5.5 or Opus 5, or with `between_tools` on Claude Sonnet 5.5. With thinking `enabled` on Claude Haiku 4.5, Opus 4.5, Opus 4.6 or Sonnet 4.6, also a `budget_tokens` under 1024, or a `budget_tokens` not below `max_tokens`. That is `still_breaks` on Opus 4.6, where nothing allows it, and `may_break` on the others: interleaved thinking allows it there, and the header that turns it on may be set where the scan cannot see it. An Opus 4.5 call is judged against its replacement, so these budget limits do not decide its result |
+| `thinking_type` | `thinking.type` is one the model does not accept, or effort is `xhigh` or `max` with `disabled` on Claude Haiku 5.5 or Opus 5, or with `between_tools` on Claude Sonnet 5.5. With thinking `enabled` on Claude Haiku 4.5, Opus 4.5, Opus 4.6 or Sonnet 4.6, also a `budget_tokens` under 1024, or a `budget_tokens` not below `max_tokens`. That is `still_breaks` on Opus 4.6, where nothing allows it, and `may_break` on the others: interleaved thinking allows it there, and the header that turns it on may be set where the scan cannot see it. An Opus 4.5 call is judged against its replacement, so these budget limits do not decide its result unless `--to` names Opus 4.5 |
 | `forced_tool_choice` | `tool_choice` forces a tool and the model refuses that, or refuses it with thinking `enabled` |
-| `assistant_prefill` | the last message is an assistant turn with its text written out and the model refuses prefill. Content that is a value made at run time, such as a variable or a reply sent back to continue it, is `may_break`. A list written out that holds anything but text blocks, such as `[block]`, gets no finding: `messages` is listed as not checked. Claude Haiku 4.5 and Opus 4.5 take a prefill, but not with `output_config.format`: `still_breaks` when both are written out, else `may_break`, as with the SDK's `output_format`. An Opus 4.5 call is judged against its replacement, so this limit does not decide its result |
+| `assistant_prefill` | the last message is an assistant turn with its text written out and the model refuses prefill. Content that is a value made at run time, such as a variable or a reply sent back to continue it, is `may_break`. A list written out that holds anything but text blocks, such as `[block]`, gets no finding: `messages` is listed as not checked. Claude Haiku 4.5 and Opus 4.5 take a prefill, but not with `output_config.format`: `still_breaks` when both are written out, else `may_break`, as with the SDK's `output_format`. An Opus 4.5 call is judged against its replacement, so this limit does not decide its result unless `--to` names Opus 4.5 |
 | `first_block_read` | `content[0]` is read and the reply can start with a thinking block (`may_break`). Not reported with thinking `disabled`, with `between_tools` and no `tools`, or with a forced `tool_choice` the model accepts and thinking `adaptive` or unset |
 
 A result is `still_breaks`, `needs_review`, `swap_only` or `ok`. A call that

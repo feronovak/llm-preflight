@@ -95,6 +95,7 @@ def test_without_to_each_call_keeps_its_own_target(tmp_path):
         "claude-unheard-of",
         "gpt-5.5",
         f"openai/{NEW}",
+        f"openrouter/anthropic/{NEW}",
         f"sk-secret/anthropic/{NEW}",
         f"anthropic:{NEW}",
     ],
@@ -109,11 +110,45 @@ def test_to_refuses_a_model_without_a_behaviour_row(tmp_path, target):
     assert "sk-secret" not in str(raised.value)
 
 
-@pytest.mark.parametrize("target", [f"anthropic/{NEW}", "claude-haiku-4-5"])
-def test_to_takes_a_prefixed_id_or_an_alias(tmp_path, target):
-    _write(tmp_path)
+@pytest.mark.parametrize(
+    "written, target",
+    [
+        (NEW, f"anthropic/{NEW}"),
+        (NEW, f"models/{NEW}"),
+        (NEW, "Claude-Sonnet-5-6"),
+        (f"anthropic/{NEW}", NEW),
+        ("Claude-Sonnet-5-6", NEW),
+        (OLD, "claude-haiku-4-5"),
+        ("claude-haiku-4-5", OLD),
+    ],
+)
+def test_a_call_already_on_the_target_under_another_spelling_is_ok(
+    tmp_path, written, target
+):
+    (tmp_path / "app.py").write_text(
+        "import anthropic\n"
+        f"client.messages.create(model={written!r}, max_tokens=9, messages=[])\n"
+    )
 
-    assert {site["target_model"] for site in _sites(tmp_path, to=target)} == {target}
+    (site,) = _sites(tmp_path, to=target)
+
+    assert (site["result"], site["target_model"]) == ("ok", written)
+
+
+@pytest.mark.parametrize(
+    "target, named",
+    [
+        (f"anthropic/{NEW}", NEW),
+        ("Claude-Sonnet-5-6", NEW),
+        ("anthropic/claude-haiku-4-5", "claude-haiku-4-5"),
+    ],
+)
+def test_to_names_the_new_id_without_a_route(tmp_path, target, named):
+    _write(tmp_path, [repr("claude-sonnet-4-6"), "settings.MODEL"])
+
+    sites = _sites(tmp_path, to=target)
+
+    assert [site["target_model"] for site in sites] == [named, named]
 
 
 def test_cli_to_judges_against_the_model(tmp_path, monkeypatch, capsys):

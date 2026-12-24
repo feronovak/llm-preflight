@@ -538,15 +538,19 @@ def chosen_model(
     provider_of: Callable[[str], str | None],
     routes: frozenset[str],
 ) -> Chosen:
-    """The provider of a target model the user chose; ValueError when the check
-    holds no behaviour row for it. The message does not repeat `model`."""
+    """A target model the user chose, with its provider; ValueError when the
+    check holds no behaviour row for it. The message does not repeat `model`.
+
+    The ID is returned lower case and without a route, the form a report may
+    offer as a call's new ID.
+    """
     providers = sorted({provider for provider, _, _ in call_rules()})
     named = provider_of(model)
-    *route, _ = model.split("/")
+    *route, name = model.split("/")
     if all(word.casefold() in routes for word in route) and (named or not route):
         for provider in providers:
             if named in (None, provider) and _row(provider, model, today):
-                return provider, model
+                return provider, name.casefold()
     known = sorted(name for owner in providers for name in behaviour_models(owner))
     raise ValueError(
         "the target model has no behaviour row, so no call can be judged "
@@ -631,6 +635,15 @@ def _site(
     target_model = None
     if targets and (model is not None or is_chosen):
         target_model = targets[0]
+    # A chosen target may spell the call's own model another way: no new ID then.
+    if (
+        is_chosen
+        and model is not None
+        and model_key(call.provider, model, today)
+        == model_key(call.provider, targets[0], today)
+        and _printable(call.provider, model, today, listed, routes)
+    ):
+        target_model = model
     if any(item["effect"] == "breaks" for item in findings.values()):
         result = "still_breaks"
     elif findings or unread:

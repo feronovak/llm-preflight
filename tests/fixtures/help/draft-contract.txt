@@ -1,0 +1,19 @@
+usage: llm-preflight draft-contract [-h] [--target TARGET] [--responses RESPONSES] [--output OUTPUT] [--replace] [--json] path
+
+Read the Python models or a JSON Schema file a project already has and print a draft output
+contract with the source line of every rule. The code is read, never imported or run; no provider
+is called; nothing is written without --output
+
+positional arguments:
+ path project directory or Python file
+
+options:
+ -h, --help show this help message and exit
+ --target TARGET model to draft, as FILE or FILE:NAME relative to PATH, or a JSON Schema
+ file relative to PATH
+ --responses RESPONSES
+ a file or folder of recorded model responses to use as pass fixtures
+ (.jsonl is one response per line)
+ --output OUTPUT write the draft config here
+ --replace overwrite an existing --output file
+ --json print the report as JSON

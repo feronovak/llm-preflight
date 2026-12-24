@@ -1,0 +1,9 @@
+usage: llm-preflight canary accept [-h] --baseline BASELINE [--replace] fingerprint
+
+positional arguments:
+ fingerprint fingerprint from canary run
+
+options:
+ -h, --help show this help message and exit
+ --baseline BASELINE baseline file
+ --replace replace an existing baseline

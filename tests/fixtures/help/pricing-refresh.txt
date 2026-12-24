@@ -1,0 +1,12 @@
+usage: llm-preflight pricing-refresh [-h] [--write] [--json] [--offline] [--provider {openrouter}] [--max-age-days MAX_AGE_DAYS] config
+
+positional arguments:
+ config
+
+options:
+ -h, --help show this help message and exit
+ --write
+ --json
+ --offline
+ --provider {openrouter}
+ --max-age-days MAX_AGE_DAYS

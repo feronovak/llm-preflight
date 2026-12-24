@@ -1,0 +1,28 @@
+usage: llm-preflight migrate [-h] [--output OUTPUT] [--replace] [--run] [--verify-approval-receipt VERIFY_APPROVAL_RECEIPT] [--output-dir OUTPUT_DIR] [--env-file ENV_FILE] [--no-env-file] [--ci] [--source SOURCE] [--require-fresh-data] [--json] [--models-data MODELS_DATA] config
+
+Report which provider-named replacement applies to each retired model in a config; with --output,
+write a candidate config of the replacements; with --run and a recorded approval receipt, run the
+bounded smoke on it. Calls no provider without --run
+
+positional arguments:
+ config benchmark config JSON to inspect
+
+options:
+ -h, --help show this help message and exit
+ --output OUTPUT write the candidate config here, in the config's directory
+ --replace overwrite an existing --output file
+ --run run the smoke on the existing --output once a receipt verifies
+ --verify-approval-receipt VERIFY_APPROVAL_RECEIPT
+ check this receipt against the existing --output plan
+ --output-dir OUTPUT_DIR
+ result directory for --run
+ --env-file ENV_FILE env file for --run
+ --no-env-file load no env file for --run
+ --ci exit 1 on fail and 3 on inconclusive
+ --source SOURCE list the SDK calls under this path that use a replaced model; defaults to
+ the current directory inside a Git work tree
+ --require-fresh-data with --ci and without --run, fail on stale data instead of warning
+ --json print the report as JSON
+ --models-data MODELS_DATA
+ model rows that replace bundled ones; defaults to .llm-
+ preflight/models.json when present

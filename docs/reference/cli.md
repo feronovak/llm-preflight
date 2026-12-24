@@ -250,9 +250,9 @@ A route that is not `mock` sends requests only with a valid standing approval
 and a ledger with room: the approval is verified, against the plan built for
 its creation date, before a ledger slot is reserved, and the slot is written
 before the first request. A missing ledger is created only by `--start-ledger`.
-A locked result folder, or a failing contract fixture in a run that is otherwise
-allowed, stops it (exit 2) before a slot is reserved, so neither uses up one of
-the month's runs.
+A locked result folder or a failing contract fixture is reported (exit 2) before
+the ledger is read, so neither uses up one of the month's runs. Approval and
+baseline refusals still come first, as `inconclusive`.
 A config whose routes are all `mock` needs neither. When `--baseline` does not
 exist, the run is a seeding run: it needs `--fingerprint-out`, reports
 `inconclusive` and leaves you to review the fingerprint and `canary accept` it.

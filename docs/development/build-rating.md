@@ -1,10 +1,10 @@
 # Build quality rating
 
-Use this rubric for every reviewable build and for every tagged release. It
-serves maintainers and contributors; it rates this project's implementation
+Use this rubric for every release candidate and every tagged release. It
+serves maintainers; contributors are not asked to rate pull requests. It rates this project's implementation
 and evidence, not model performance or market popularity.
 
-Current rubric: `build-rating-5` (see [Rubric identifier](#rubric-identifier)).
+Current rubric: `build-rating-6` (see [Rubric identifier](#rubric-identifier)).
 
 ## Scope and identity
 
@@ -89,7 +89,9 @@ rubric identifier; do not change it merely to improve a score.
    is pinned to a full commit SHA.
 5. **O5:** Distribution contents, changelog and version semantics match the
    build. Private plans, study data, credentials, tests and GitHub workflows
-   are excluded; required user examples and documentation are retained.
+   are excluded; required user examples and documentation are retained. The
+   version and interface limits under
+   [Change size and efficiency](#change-size-and-efficiency) hold.
 
 ### C — Code quality
 
@@ -109,7 +111,8 @@ rubric identifier; do not change it merely to improve a score.
    in two places; data that ages (price or retirement snapshots) carries its
    review date and an expiry the code enforces. Following an existing pattern
    is not enough when that pattern is the weakness. Record inspected files and
-   conclusions.
+   conclusions. The size, speed, memory and duplication limits under
+   [Change size and efficiency](#change-size-and-efficiency) hold.
 5. **C5:** Changed branches include meaningful boundary/failure coverage. For
    every changed branch that produces a pass/fail/inconclusive verdict, an
    exit code or a cost figure (the declared critical paths and any other such
@@ -230,11 +233,34 @@ outputs in an existing LLM feature.
    release notes give for a snapshot expiry or behavior change matches the
    code's own computation. The README `As of` stamp names the rated version,
    and `## New` and the sections it affects cover every user-facing addition
-   since the baseline tag. Every guide whose feature changed is updated. A
+   since the baseline tag. No other page carries a version stamp. Every guide whose feature changed is updated. A
    stale stamp or a missing user-facing feature is `fail`.
 5. **D5:** Guidance explains failure/inconclusive cases, privacy, pricing
    completeness and application-alignment limits in plain language. Material
    claims have supporting evidence; redundant/stale instructions are corrected.
+
+## Change size and efficiency
+
+Compare every release candidate with the previous release and record the table
+in the report. A crossed limit fails C4, or O5 for the version rule, unless the
+report names the reason and an owner decision recorded before the rating.
+
+| Compare | Too much |
+|---|---|
+| Source lines added in `llm_preflight/` (data files excluded) | patch: over 300; minor: over 1,000 |
+| New modules | any in a patch |
+| Growth of one module | over 200 lines net, or over 100 net in a module above 2,500 lines, without a matching move out |
+| Flags, options, output and MCP fields | any added or removed in a patch |
+| `Breaking:` entries | each names the wrong result it corrects; otherwise the release is not a patch |
+| Median time of `--audit-source` on two fixed repositories, `--dry-run`, `gate`, `verify`, MCP start and `--version` | over 1.5 times the previous release and outside the measured spread |
+| Peak memory of the same commands | over 1.5 times |
+| Scaling: a changed parser on 10, 20 and 40 KB of hostile input | time grows more than 3 times per doubling, or over 1 s at 40 KB |
+| Duplicate logic | a rule or list that now lives in two places |
+
+Measure both versions from installed packages on one machine, interleaved, at
+least 11 runs each, and give the spread. Name the two repositories in the
+report and keep them from one release to the next. For each crossed limit, say
+what was removed, merged or split instead.
 
 ## Hard gates and verdict
 
@@ -333,7 +359,7 @@ introduces is not covered by this rule.
 ## Per-build report template
 
 ```text
-Rubric: build-rating-5
+Rubric: build-rating-6
 Build/version/date:
 Commit + dirty state + source SHA-256:
 Wheel SHA-256 / sdist SHA-256:
@@ -363,6 +389,7 @@ Build verdict: ready/needs improvement/blocked/unverified
 Publication readiness: not_assessed/ready/partial/blocked/unverified
 Unverified claims and known limitations:
 Known issues already in the previous release: [defect + next-version card]
+Change size and efficiency table, previous release against this one:
 Surviving mutants and decisions:
 Top three improvements: [action + evidence of completion required]
 Optional adoption observations: [known/unknown; no invented project counts]
@@ -370,7 +397,12 @@ Optional adoption observations: [known/unknown; no invented project counts]
 
 ## Rubric identifier
 
-The current identifier is `build-rating-5`. On December 14 it added the
+The current identifier is `build-rating-6`. On December 24 it added
+[Change size and efficiency](#change-size-and-efficiency), which extends C4 and
+O5. The weights and checkpoint set are unchanged. The revision is recorded in
+[Product decisions](../DECISIONS.md#build-rating-revision-6).
+
+`build-rating-5` revised `build-rating-4`. On December 14 it added the
 existing-defect rule to the hard gates and verdict: a defect already present in
 the previous release is recorded under `Known issues` with its next-version card
 and does not block the build. The weights and checkpoint set are unchanged. The
@@ -391,7 +423,7 @@ CLI command. That revision is recorded in
 [Product decisions](../DECISIONS.md#build-rating-revision-3).
 
 Historical reports retain their original identifier and verdict. Compare
-`build-rating-2`, `build-rating-3`, `build-rating-4` and `build-rating-5` checkpoint by checkpoint, accounting for
+`build-rating-2`, `build-rating-3`, `build-rating-4`, `build-rating-5` and `build-rating-6` checkpoint by checkpoint, accounting for
 the text of the rubric used by each report; do not silently relabel old scores.
 
 `build-rating-2` replaced `build-rating-1`,

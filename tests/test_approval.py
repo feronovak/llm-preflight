@@ -7,6 +7,7 @@ import pytest
 from llm_preflight.approval import (
     create_approval_receipt,
     create_standing_approval,
+    load_approval_receipt,
     period_max_runs,
     reserve_and_write,
     reserve_run,
@@ -354,3 +355,32 @@ def test_create_approval_refuses_an_unconvertible_expiry(value):
         create_approval_receipt(PLAN, note="Reviewed.", expires_at=value, now=NOW)
     with pytest.raises(ValueError, match="outside the supported date range"):
         standing(expires_at=value)
+
+
+def test_a_symlinked_approval_receipt_is_not_read(tmp_path):
+    real = tmp_path / "real.json"
+    real.write_text("{}")
+    link = tmp_path / "receipt.json"
+    link.symlink_to(real)
+
+    with pytest.raises(ValueError, match="must not be a symbolic link"):
+        load_approval_receipt(link)
+
+
+@pytest.mark.parametrize(
+    ("linked", "message"),
+    [
+        ("ledger.json", "ledger path must not be a symbolic link"),
+        (".ledger.json.lock", "ledger lock path must not be a symbolic link"),
+    ],
+)
+def test_a_symlinked_ledger_or_lock_stops_the_reservation(tmp_path, linked, message):
+    outside = tmp_path / "outside"
+    (tmp_path / linked).symlink_to(outside)
+
+    with pytest.raises(ValueError, match=message):
+        reserve_and_write(tmp_path / "ledger.json", standing(), start=True)
+
+    assert not outside.exists()
+    if linked == "ledger.json":
+        assert not (tmp_path / ".ledger.json.lock").exists()

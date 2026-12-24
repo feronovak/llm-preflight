@@ -896,3 +896,14 @@ def test_auto_example_selects_no_retired_or_soon_retiring_model():
         and row.get("retirement_date", "0000") < "2027-02-01"
     ]
     assert selected == []
+
+
+@pytest.mark.parametrize("limit", [0, -1])
+def test_discovery_refuses_a_limit_below_one_before_any_request(monkeypatch, limit):
+    monkeypatch.setattr(
+        "llm_preflight.catalog.open_public_url",
+        lambda *a, **k: pytest.fail("no request may be sent"),
+    )
+
+    with pytest.raises(ValueError, match="requires a positive 'limit'"):
+        discover_models({"provider": "openai", "limit": limit})

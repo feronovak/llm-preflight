@@ -2,7 +2,6 @@ import json
 import os
 import shutil
 import subprocess
-import time
 from datetime import date
 from pathlib import Path
 
@@ -647,17 +646,15 @@ def test_source_audit_lists_each_model_once_per_line_in_source_order(tmp_path):
     ]
 
 
-def test_source_audit_of_many_references_takes_linear_time():
-    count = 10_000
-    text = "".join(f'm = "gpt-{index}"\n' for index in range(count))
+def test_source_audit_of_many_references_takes_linear_time(assert_linear_time):
+    def lines(count):
+        return "".join(f'm = "gpt-{index}"\n' for index in range(count))
 
-    # CPU time: a wall clock also counts the runs that share the machine.
-    started = time.process_time()
-    report = audit_source_text(Path("app.py"), text)
-    elapsed = time.process_time() - started
-
-    assert len(report["references"]) == count
-    assert elapsed < 1
+    report = audit_source_text(Path("app.py"), lines(10_000))
+    assert len(report["references"]) == 10_000
+    assert_linear_time(
+        lambda text: audit_source_text(Path("app.py"), text), lines, 10_000
+    )
 
 
 def test_source_audit_counts_only_files_it_could_read(tmp_path, monkeypatch):

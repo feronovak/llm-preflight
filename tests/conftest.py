@@ -1,6 +1,8 @@
+import gc
 import ipaddress
 import os
 import socket
+import time
 from datetime import date, datetime
 
 import pytest
@@ -109,3 +111,33 @@ def non_utf8_file_names(tmp_path):
     probe.unlink(missing_ok=True)
     if not stored:
         pytest.skip("the filesystem rewrites file names that are not UTF-8")
+
+
+def _cpu_seconds(run, argument):
+    """The fastest of three runs, in CPU time: load on the machine only adds."""
+    timings = []
+    gc.disable()
+    try:
+        for _ in range(3):
+            started = time.process_time()
+            run(argument)
+            timings.append(time.process_time() - started)
+    finally:
+        gc.enable()
+    return min(timings)
+
+
+@pytest.fixture
+def assert_linear_time():
+    """`run(build(size))` grows with `size`, not with its square.
+
+    Four times the input takes 4 times the time when linear and 16 times when
+    quadratic. The 20 ms floor keeps timer noise on tiny runs out of the ratio.
+    """
+
+    def check(run, build, size):
+        small = _cpu_seconds(run, build(size // 4))
+        large = _cpu_seconds(run, build(size))
+        assert large < 8 * max(small, 0.02), f"{small:.3f} s grew to {large:.3f} s"
+
+    return check

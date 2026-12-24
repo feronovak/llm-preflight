@@ -1008,6 +1008,8 @@ _TEMPLATE_REST = re.compile(rf"(?P<template>\}}{_TEMPLATE_CHUNK}(?:`|\$\{{))")
 _REGEX_LITERAL = re.compile(
     r"(?P<regex>/(?:[^/\\\[\n]|\\.|\[(?:[^\]\\\n]|\\.)*\])+/[a-z]*)"
 )
+# How far back or ahead TypeScript type arguments and casts are followed.
+_TYPE_TOKENS = 50
 _EXPRESSION = re.compile(r"\$\{\{(?s:.*?)\}\}")
 _COMPARED_BEFORE = re.compile(r"(?:==|!=)\s*['\"]$")
 _COMPARED_AFTER = re.compile(r"['\"]\s*(?:==|!=)")
@@ -1094,11 +1096,12 @@ def _named_expressions(node: ast.AST) -> Iterator[ast.expr]:
 def _script_tokens(text: str) -> Iterator[re.Match[str]]:
     """Tokens, with the code inside `${}` read as code and each regex as one."""
     braces: list[bool] = []  # for each open brace, whether it is a `${`
+    before: re.Match[str] | None = None
     previous: re.Match[str] | None = None
     position = 0
     while token := _SCRIPT_TOKEN.search(text, position):
         value = token.group()
-        if value == "/" and _opens_regex(text, previous, token.start()):
+        if value == "/" and _opens_regex(text, before, previous, token.start()):
             token = _REGEX_LITERAL.match(text, token.start()) or token
         elif value == "{":
             braces.append(False)
@@ -1108,17 +1111,32 @@ def _script_tokens(text: str) -> Iterator[re.Match[str]]:
             braces.append(True)
         position = token.end()
         if token.lastgroup != "comment":
-            previous = token
+            before, previous = previous, token
             yield token
 
 
-def _opens_regex(text: str, previous: re.Match[str] | None, slash: int) -> bool:
+def _is_keyword(word: str, before: str) -> bool:
+    """Whether a word is one a list or a regex can follow; `a.default` is not."""
+    return word in _BEFORE_LIST and before not in (".", "?.")
+
+
+def _opens_regex(
+    text: str,
+    before: re.Match[str] | None,
+    previous: re.Match[str] | None,
+    slash: int,
+) -> bool:
     """Whether the `/` at `slash` starts a regex literal and does not divide."""
     if previous is None:
         return True
     value = previous.group()
+    # JSX `{}/>` or `default />` closes a tag.
+    if text.startswith(">", slash + 1) and (
+        value == "}" or previous.lastgroup == "word"
+    ):
+        return False
     if previous.lastgroup == "word":
-        return value in _BEFORE_LIST
+        return _is_keyword(value, before.group() if before else "")
     if previous.lastgroup == "template":
         return value.endswith("${")
     if previous.lastgroup in ("string", "regex") or value in (")", "]"):
@@ -1184,19 +1202,48 @@ class _Script:
             return False
         if before not in ("[", ",") or after not in (",", "]"):
             return False
-        close = self.closers.get(opener, len(self.tokens))
-        return self.at(close + 1) in (".", "?.") and self.at(close + 2) == "includes"
+        end = self.after_array(opener)
+        return self.at(end) in (".", "?.") and self.at(end + 1) == "includes"
+
+    def after_array(self, opener: int) -> int:
+        """Past the list at `opener`, with the parentheses and cast around it."""
+        end = self.closers.get(opener, len(self.tokens)) + 1
+        if not self.is_grouping(opener - 1):
+            return end
+        if self.at(end) in ("as", "satisfies"):
+            ahead = range(end, end + _TYPE_TOKENS)
+            end = next((i for i in ahead if self.at(i) == ")"), end)
+        return end + 1 if self.at(end) == ")" else end
+
+    def is_grouping(self, paren: int) -> bool:
+        """Whether the `(` at `paren` groups a value and does not call one."""
+        if self.at(paren) != "(":
+            return False
+        before = self.at(paren - 1)
+        if paren and self.tokens[paren - 1].lastgroup == "word":
+            return _is_keyword(before, self.at(paren - 2))
+        return before not in (")", "]", ">", "?.")
 
     def is_looked_up(self, index: int) -> bool:
         """`p["a"]`, or the first argument of a method such as `.get`."""
         before, after = self.at(index - 1), self.at(index + 1)
         if before == "(":
+            method = self.before_types(index - 2)
             return (
-                self.at(index - 3) in (".", "?.")
-                and self.at(index - 2) in _SCRIPT_NAME_METHODS
+                self.at(method - 1) in (".", "?.")
+                and self.at(method) in _SCRIPT_NAME_METHODS
                 and after in (",", ")")
             )
         return before == "[" and after == "]" and self.is_indexed(index - 1)
+
+    def before_types(self, end: int) -> int:
+        """The token before the `<...>` that ends at `end`, or `end` itself."""
+        depth = 0
+        for index in range(end, max(end - _TYPE_TOKENS, -1), -1):
+            depth += {">": 1, "<": -1}.get(self.at(index), 0)
+            if not depth:
+                return index if index == end else index - 1
+        return end
 
     def is_indexed(self, bracket: int) -> bool:
         """Whether the `[` at `bracket` indexes what is before it."""
@@ -1208,7 +1255,9 @@ class _Script:
         if self.at(before) in (")", "]", "}", "?."):
             return True
         kind = self.tokens[before].lastgroup
-        return kind in ("word", "string") and self.at(before) not in _BEFORE_LIST
+        if kind == "word":
+            return not _is_keyword(self.at(before), self.at(before - 1))
+        return kind == "string"
 
 
 def _script_names(text: str) -> Iterator[tuple[int, int]]:

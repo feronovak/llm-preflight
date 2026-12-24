@@ -3,8 +3,8 @@
 Usage: ``speed_budget.py [--runs N]``.
 
 Each probe is a fresh interpreter running this checkout. The figures are medians
-of wall-clock time, minus the median of an interpreter that does nothing. No
-figure fails the run; a probe that does not work does.
+of wall-clock time, minus the median of an interpreter that does nothing. A
+figure over its probe's limit fails the run, as does a probe that does not work.
 """
 
 from __future__ import annotations
@@ -27,6 +27,7 @@ class Probe(NamedTuple):
     args: tuple[str, ...]
     stdin: str = ""
     expects: str = ""  # text a working command prints
+    limit: float | None = None  # most ms it may add to bare Python
 
 
 def _messages(*messages: dict[str, object]) -> str:
@@ -55,6 +56,7 @@ PROBES = (
         ("-m", "llm_preflight.mcp", "--workspace", "."),
         stdin=MCP_SESSION,
         expects='"tools":[',
+        limit=60,
     ),
 )
 
@@ -111,11 +113,20 @@ def main(
     )
     runs = parser.parse_args(argv).runs
     bare, over = measure(PROBES, runs, run)
-    print(f"Start-up speed, median of {runs} (printed only, no limit fails yet)")
+    print(f"Start-up speed, median of {runs}")
     print(f"bare Python: {bare:.1f} ms")
-    for name, milliseconds in over.items():
-        print(f"{name}: {milliseconds:.1f} ms over bare Python")
-    return 0
+    failed = 0
+    for probe in PROBES:
+        milliseconds = over[probe.name]
+        print(f"{probe.name}: {milliseconds:.1f} ms over bare Python")
+        # Judged as printed, to 0.1 ms.
+        if probe.limit is not None and round(milliseconds, 1) > probe.limit:
+            print(
+                f"over its limit: {probe.name} may add {probe.limit:g} ms",
+                file=sys.stderr,
+            )
+            failed = 1
+    return failed
 
 
 if __name__ == "__main__":

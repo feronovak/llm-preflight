@@ -68,9 +68,13 @@ if the module is yours.
 | `extra="forbid"` | `additionalProperties: false`, only when every field was written |
 | `list[Model]` at a call site | an `array` schema |
 
-A field that a subclass declares again takes the subclass's rule. Pydantic
-settings are read from `model_config`, a `Config` class and class keywords such
-as `class Reply(BaseModel, extra="forbid")`.
+A field that a subclass declares again takes the subclass's rule. With several
+bases, fields and Pydantic config combine as Python and Pydantic combine them.
+A base that was not found in the files read is listed under `not_inferred`, and
+extra keys are then not rejected.
+
+Pydantic settings are read from `model_config`, a `Config` class and class
+keywords such as `class Reply(BaseModel, extra="forbid")`.
 
 The reply parser is read from the function around the call site (for a call at
 module level, from the module's code outside its functions):

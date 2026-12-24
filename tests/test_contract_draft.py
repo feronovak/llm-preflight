@@ -2062,20 +2062,54 @@ def test_an_override_appears_once_with_the_childs_type(tmp_path):
     assert [r["path"] for r in report["rules"]].count("$.score") == 1
 
 
-def test_the_nearest_class_in_resolution_order_wins_a_field(tmp_path):
+_DIAMOND = """
+class Root({root}):
+    score: float
+
+class Left(Root):
+    pass
+
+class Right(Root):
+    score: int
+
+class Reply(Left, Right):
+    pass
+"""
+
+
+@pytest.mark.parametrize(
+    ("header", "root", "expected"),
+    [
+        ("from pydantic import BaseModel", "BaseModel", "number"),
+        ("from typing import TypedDict", "TypedDict", "integer"),
+    ],
+)
+def test_a_field_two_bases_share_is_the_one_python_keeps(
+    tmp_path, header, root, expected
+):
+    # Pydantic takes the first base's whole field set, TypedDict the last's.
+    project = _app(tmp_path, header + "\n" + _DIAMOND.format(root=root))
+
+    report = build_report(project, "app.py:Reply")
+
+    assert _schema(report)["properties"]["score"] == {"type": expected}
+
+
+def test_a_later_bases_inherited_config_wins(tmp_path):
     root = _app(
         tmp_path,
         """
-        from pydantic import BaseModel
+        from pydantic import BaseModel, ConfigDict
 
-        class Root(BaseModel):
-            score: float
+        class A(BaseModel):
+            model_config = ConfigDict(extra="allow")
+            title: str
 
-        class Left(Root):
-            note: str
+        class Left(A):
+            model_config = ConfigDict(extra="forbid")
 
-        class Right(Root):
-            score: int
+        class Right(A):
+            pass
 
         class Reply(Left, Right):
             pass
@@ -2084,7 +2118,7 @@ def test_the_nearest_class_in_resolution_order_wins_a_field(tmp_path):
 
     report = build_report(root, "app.py:Reply")
 
-    assert _schema(report)["properties"]["score"] == {"type": "integer"}
+    assert "additionalProperties" not in _schema(report)
 
 
 _OWN_STATUS = """
@@ -2124,7 +2158,7 @@ def test_an_external_name_does_not_take_an_unrelated_class(
 
     assert list(_schema(report)["properties"]) == ["title"]
     assert _not_inferred(report) == [annotation]
-    assert "not in the files read" in report["not_inferred"][0]["reason"]
+    assert "no class of this name" in report["not_inferred"][0]["reason"]
 
 
 @pytest.mark.parametrize(
@@ -2372,3 +2406,117 @@ def test_a_parse_through_a_module_attribute_is_a_call_site(tmp_path):
     assert report["target"]["name"] == "Reply"
     assert report["target"]["selected_by"] == "call_site"
     assert report["consumer"]["value"] == "raw_json"
+
+
+_OUTER = """
+from enum import Enum
+
+class Outer:
+    class Status(str, Enum):
+        OPEN = "closed"
+"""
+
+
+@pytest.mark.parametrize(
+    ("imported", "annotation"),
+    [
+        ("from m import Outer", "Outer.Status"),
+        ("import m", "m.Outer.Status"),
+        ("from m import Child", "Child.Status"),
+    ],
+)
+def test_a_class_nested_in_an_imported_class_is_found(tmp_path, imported, annotation):
+    root = _files(
+        tmp_path,
+        {
+            "m.py": _OUTER + "\nclass Child(Outer):\n    pass\n",
+            "other.py": _OWN_STATUS,
+            "app.py": f"""
+            from pydantic import BaseModel
+            {imported}
+
+            class Reply(BaseModel):
+                status: {annotation}
+            """,
+        },
+    )
+
+    report = build_report(root, "app.py:Reply")
+
+    assert _schema(report)["properties"]["status"]["enum"] == ["closed"]
+
+
+def test_a_class_nested_in_a_local_class_is_found(tmp_path):
+    root = _files(
+        tmp_path,
+        {
+            "other.py": _OWN_STATUS,
+            "app.py": _OUTER
+            + """
+from pydantic import BaseModel
+
+class Reply(BaseModel):
+    status: Outer.Status
+""",
+        },
+    )
+
+    report = build_report(root, "app.py:Reply")
+
+    assert _schema(report)["properties"]["status"]["enum"] == ["closed"]
+
+
+def test_a_call_site_naming_a_nested_class_is_a_candidate(tmp_path):
+    root = _files(
+        tmp_path,
+        {
+            "m.py": """
+            from pydantic import BaseModel
+
+            class Outer:
+                class Reply(BaseModel):
+                    title: str
+            """,
+            "app.py": """
+            from m import Outer
+
+            client.parse(response_format=Outer.Reply)
+            """,
+        },
+    )
+
+    report = build_report(root)
+
+    assert report["target"]["name"] == "Reply"
+
+
+@pytest.mark.parametrize(
+    "header",
+    [
+        "from vendor import VendorBase",
+        "from vendor import *",
+        "from mixins import Mixin as VendorBase",
+    ],
+)
+@pytest.mark.parametrize(
+    ("keywords", "body"),
+    [
+        (', extra="forbid"', ""),
+        ("", '    model_config = ConfigDict(extra="forbid")\n'),
+    ],
+)
+def test_an_unread_base_leaves_extra_keys_allowed(tmp_path, header, keywords, body):
+    root = _files(
+        tmp_path,
+        {
+            "mixins.py": "from vendor import VendorBase\n\n"
+            "class Mixin(VendorBase):\n    pass\n",
+            "app.py": f"from pydantic import BaseModel, ConfigDict\n{header}\n\n"
+            f"class Reply(VendorBase, BaseModel{keywords}):\n{body}    x: str\n",
+        },
+    )
+
+    report = build_report(root, "app.py:Reply")
+
+    assert "additionalProperties" not in _schema(report)
+    assert _not_inferred(report) == ["VendorBase"]

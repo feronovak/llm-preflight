@@ -85,8 +85,19 @@ _TUPLES = {"tuple", "Tuple"}
 _DICTS = {"dict", "Dict", "Mapping"}
 _ENUM_BASES = {"Enum", "IntEnum", "StrEnum"}
 _WRONG_LABEL = "__not_a_label__"
-# Bases that come from a library, whatever a project class of that name declares.
-_LIBRARY_BASES = _ENUM_BASES | {"BaseModel", "TypedDict", "Generic", "ABC", "object"}
+# Library bases that declare no field, so not reading them hides nothing.
+_FIELDLESS_BASES = {
+    "ABC",
+    "BaseModel",
+    "BaseSettings",
+    "Generic",
+    "GenericModel",
+    "NamedTuple",
+    "Protocol",
+    "TypedDict",
+    "object",
+}
+_NOT_FOUND = "it is imported, and no class of this name was found where it comes from"
 
 
 @dataclass
@@ -95,6 +106,10 @@ class _Class:
     file: str
     node: ast.ClassDef
     kind: str
+
+
+_Options = dict[str, ast.expr]
+_Fields = dict[str, tuple[_Class, ast.AnnAssign]]
 
 
 @dataclass
@@ -344,18 +359,41 @@ def _module_file(index: _Index, level: int, module: list[str], file: str) -> str
     return nearest[0] if len(nearest) == 1 else None
 
 
-def _lookup(
-    index: _Index,
-    reference: str,
-    file: str,
-    seen: set[tuple[str, str]] | None = None,
+def _lookup(index: _Index, reference: str, file: str) -> _Class | None:
+    """The class `reference` means in `file`, `Outer.Inner` included."""
+    prefix, _, name = reference.rpartition(".")
+    if prefix:
+        outer = _lookup(index, prefix, file)
+        if outer is not None:
+            nested = _nested(index, outer, name, set())
+            if nested is not None:
+                return nested
+    return _follow(index, reference, file, set())
+
+
+def _nested(index: _Index, outer: _Class, name: str, seen: set[int]) -> _Class | None:
+    """The class `name` declared in `outer` or in one of its bases."""
+    for entry in index.classes.get(name, []):
+        if entry.file == outer.file and entry.node in outer.node.body:
+            return entry
+    seen.add(id(outer))
+    for base in outer.node.bases:
+        parent = _lookup(index, _dotted(base), outer.file)
+        if parent is not None and id(parent) not in seen:
+            found = _nested(index, parent, name, seen)
+            if found is not None:
+                return found
+    return None
+
+
+def _follow(
+    index: _Index, reference: str, file: str, seen: set[tuple[str, str]]
 ) -> _Class | None:
-    """The class `reference` means in `file`, following the file's imports.
+    """The class a module-level name means, following the file's imports.
 
     A name the file imports from somewhere that was not read is external: it
     never falls back to a class that only shares its name.
     """
-    seen = set() if seen is None else seen
     if not reference or (file, reference) in seen:
         return None
     seen.add((file, reference))
@@ -369,7 +407,7 @@ def _lookup(
     for level, target in imported.get(head, []):
         full = [*target, *rest]
         source = _module_file(index, level, full[:-1], file)
-        found = _lookup(index, full[-1], source, seen) if source else None
+        found = _follow(index, full[-1], source, seen) if source else None
         if found is not None:
             return found
     # A module reached through another import can only pass a name on by
@@ -792,7 +830,7 @@ def _named(
         return _class_schema(target, ctx, path)
     reason = ""
     if reference.partition(".")[0] in ctx.index.imports.get(file, {}):
-        reason = "it is imported, and its definition is not in the files read"
+        reason = _NOT_FOUND
     return _unmapped(ctx, file, node, reference or ast.unparse(node), reason)
 
 
@@ -891,41 +929,41 @@ def _enum_class(cls: _Class, ctx: _Context) -> _Mapped:
     return _Mapped(schema)
 
 
-def _class_chain(cls: _Class, ctx: _Context, *, mro: bool = False) -> list[_Class]:
-    """`cls` after its bases. With `mro`, a later class overrides as Python's does.
-
-    Without it the bases keep their written order, which is how Pydantic merges
-    config.
-    """
-    chain: list[_Class] = []
-    for base in reversed(cls.node.bases) if mro else cls.node.bases:
-        parent = _model(ctx.index, _dotted(base), cls.file)
-        if parent is not None and parent is not cls:
-            chain.extend(_class_chain(parent, ctx, mro=mro))
-    return list({id(entry): entry for entry in [*chain, cls]}.values())
+def _bases(cls: _Class, ctx: _Context) -> list[_Class]:
+    """The direct bases that are models and were read, as written."""
+    found = (_model(ctx.index, _dotted(base), cls.file) for base in cls.node.bases)
+    return [parent for parent in found if parent is not None and parent is not cls]
 
 
-def _skip_external_bases(cls: _Class, ctx: _Context) -> bool:
-    """Note each base that is imported from outside but named like a read class."""
-    imported = ctx.index.imports.get(cls.file, {})
-    skipped = False
+def _ancestors(cls: _Class, ctx: _Context, seen: set[int]) -> list[_Class]:
+    """`cls` after every model it inherits from, each once."""
+    seen.add(id(cls))
+    found: list[_Class] = []
+    for parent in _bases(cls, ctx):
+        if id(parent) not in seen:
+            found += _ancestors(parent, ctx, seen)
+    return [*found, cls]
+
+
+def _note_unread_bases(cls: _Class, ctx: _Context) -> bool:
+    """Note each base whose fields are unknown because it was not read."""
+    noted = False
     for base in cls.node.bases:
         reference = _dotted(base)
-        name = reference.rpartition(".")[2]
-        if (
-            name in ctx.index.classes
-            and name not in _LIBRARY_BASES
-            and reference.partition(".")[0] in imported
-            and _lookup(ctx.index, reference, cls.file) is None
-        ):
+        parent = _lookup(ctx.index, reference, cls.file)
+        if parent is not None:
+            # A plain mixin is not a model, but what it inherits still counts.
+            if not parent.kind:
+                noted = _note_unread_bases(parent, ctx) or noted
+        elif reference.rpartition(".")[2] not in _FIELDLESS_BASES:
             ctx.skip(
                 cls.file,
                 base,
-                reference,
-                "it is imported, and its definition is not in the files read",
+                (reference or ast.unparse(base))[:80],
+                "this base was not found in the files read, so its fields are unknown",
             )
-            skipped = True
-    return skipped
+            noted = True
+    return noted
 
 
 def _config_options(node: ast.ClassDef) -> dict[str, ast.expr]:
@@ -963,14 +1001,6 @@ def _config_options(node: ast.ClassDef) -> dict[str, ast.expr]:
                     )
     # `class Reply(BaseModel, extra="forbid")` overrides what the body says.
     options.update({kw.arg: kw.value for kw in node.keywords if kw.arg})
-    return options
-
-
-def _chain_config(chain: list[_Class]) -> dict[str, ast.expr]:
-    """Config options along the inheritance chain, a child overriding its base."""
-    options: dict[str, ast.expr] = {}
-    for entry in chain:
-        options.update(_config_options(entry.node))
     return options
 
 
@@ -1031,41 +1061,58 @@ def _field_has_default(item: ast.AnnAssign) -> bool:
     )
 
 
-def _final_fields(
-    cls: _Class, ctx: _Context
-) -> dict[str, tuple[_Class, ast.AnnAssign]]:
-    """The declaration each field name ends up with, and the class that has it."""
-    fields: dict[str, tuple[_Class, ast.AnnAssign]] = {}
-    for entry in _class_chain(cls, ctx, mro=True):
-        for item in entry.node.body:
-            if not isinstance(item, ast.AnnAssign) or not isinstance(
-                item.target, ast.Name
-            ):
-                continue
-            name = item.target.id
-            if name.startswith("_") or name == "model_config":
-                continue
-            if "ClassVar" in ast.dump(item.annotation):
-                fields.pop(name, None)
-            else:
-                fields[name] = (entry, item)
-    return fields
+def _own_fields(cls: _Class, fields: _Fields) -> None:
+    """Apply the fields the class declares itself over the inherited ones."""
+    for item in cls.node.body:
+        if not isinstance(item, ast.AnnAssign) or not isinstance(item.target, ast.Name):
+            continue
+        name = item.target.id
+        if name.startswith("_") or name == "model_config":
+            continue
+        if "ClassVar" in ast.dump(item.annotation):
+            fields.pop(name, None)
+        else:
+            fields[name] = (cls, item)
+
+
+def _inherited(
+    cls: _Class, ctx: _Context, done: dict[int, tuple[_Options, _Fields]]
+) -> tuple[_Options, _Fields]:
+    """The config and fields the class ends up with.
+
+    Both come from each direct base's own result, not from the resolution order:
+    a later base's config wins, and for fields the first base wins, except in a
+    TypedDict, where the last does.
+    """
+    if id(cls) in done:
+        return done[id(cls)]
+    done[id(cls)] = ({}, {})  # a base cycle adds nothing
+    bases = _bases(cls, ctx)
+    config: _Options = {}
+    for parent in bases:
+        config.update(_inherited(parent, ctx, done)[0])
+    config.update(_config_options(cls.node))
+    fields: _Fields = {}
+    for parent in bases if cls.kind == "typeddict" else reversed(bases):
+        fields.update(_inherited(parent, ctx, done)[1])
+    _own_fields(cls, fields)
+    done[id(cls)] = (config, fields)
+    return config, fields
 
 
 def _object_schema(cls: _Class, ctx: _Context, path: str) -> dict[str, Any]:
     properties: dict[str, Any] = {}
     required: list[str] = []
     complete = True
-    chain = _class_chain(cls, ctx)
-    config = _chain_config(chain)
+    config, fields = _inherited(cls, ctx, {})
     forbid = "extra" in config and _is_forbid(config["extra"])
     generated = "alias_generator" in config
     generator_noted = False
-    for entry in chain:
+    for entry in _ancestors(cls, ctx, set()):
         _note_validators(entry, ctx)
-        if _skip_external_bases(entry, ctx):
+        if _note_unread_bases(entry, ctx):
             complete = False
-    for name, (entry, item) in _final_fields(cls, ctx).items():
+    for name, (entry, item) in fields.items():
         key, hidden = _field_key(
             _field_options(item),
             name,

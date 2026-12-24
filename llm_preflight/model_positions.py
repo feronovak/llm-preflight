@@ -520,7 +520,7 @@ def _yaml_hits(text: str) -> Iterator[_Hit]:
             next_line
             and listing
             and (depth or indent > listing[1])
-            and _is_next_line_value(code[indent:])
+            and _is_next_line_value(code[indent:], in_flow=depth > 0)
         ):
             start = _YAML_DECORATION.match(code, indent).end()  # type: ignore[union-attr]
             rest = _plain_value(code, start, in_flow=depth > 0)
@@ -556,9 +556,12 @@ def _yaml_hits(text: str) -> Iterator[_Hit]:
         depth = _flow_depth(code, quoted, depth)
 
 
-def _is_next_line_value(body: str) -> bool:
+def _is_next_line_value(body: str, in_flow: bool) -> bool:
     """Whether a line under a key with nothing after it holds its value."""
-    return not (_YAML_MAPPING.match(body) or body.startswith(("|", ">", "?", "]", "}")))
+    if body.startswith(("|", ">", "?", "]", "}")):
+        return False
+    # In a flow, entries may follow the value: only its own text can be a key.
+    return not _YAML_MAPPING.match(_plain_value(body, 0, in_flow))
 
 
 def _plain_value(code: str, start: int, in_flow: bool) -> str:

@@ -110,7 +110,10 @@ def test_load_env_file_rejects_an_invalid_variable_name(tmp_path):
 
 @pytest.mark.parametrize(
     "line",
-    ["OPENAI_API_KEY: sk-test-not-a-real-key==", "c2stdGVzdC1ub3QtYS1yZWFs+a2V5=="],
+    [
+        "OPENAI_API_KEY: sk-test-not-a-real-key==",
+        "c2stdGVzdC1ub3QtYS1yZWFs+a2V5==",  # pragma: allowlist secret
+    ],
 )
 def test_load_env_file_error_does_not_repeat_the_line(tmp_path, line):
     path = tmp_path / ".env.production"

@@ -2799,7 +2799,7 @@ def test_models_approve_keeps_the_settings_of_the_config_that_ran(
     monkeypatch, tmp_path, capsys
 ):
     settings = {
-        "api_key_env": "TEAM_MOCK_KEY",
+        "api_key_env": "TEAM_MOCK_KEY",  # pragma: allowlist secret
         "api_version": "2024-01-01",
         "supports_temperature": False,
         "max_tokens_parameter": "max_completion_tokens",
@@ -2852,7 +2852,7 @@ def test_models_approve_leaves_models_data_prices_to_the_next_run(
                         {
                             "provider": "mock",
                             "model": "candidate",
-                            "api_key_env": "TEAM_MOCK_KEY",
+                            "api_key_env": "TEAM_MOCK_KEY",  # pragma: allowlist secret
                             "input_cost_per_million": 1.5,
                             "output_cost_per_million": 6.0,
                             "pricing_metadata": {"source": "models overlay"},
@@ -2873,7 +2873,11 @@ def test_models_approve_leaves_models_data_prices_to_the_next_run(
     entries = _approve_from(monkeypatch, tmp_path, result_path, "mock:candidate")
 
     assert entries == [
-        {"provider": "mock", "model": "candidate", "api_key_env": "TEAM_MOCK_KEY"}
+        {
+            "provider": "mock",
+            "model": "candidate",
+            "api_key_env": "TEAM_MOCK_KEY",  # pragma: allowlist secret
+        }
     ]
 
 

@@ -496,7 +496,7 @@ _KEY_LINE = re.compile(
     r":(?:\s|$)"
 )
 # The templates that open a span in a YAML file, and what closes each.
-_TEMPLATE_OPEN = re.compile(r"\{[{%#]")
+_TEMPLATE_OPEN = re.compile(r"\{[{%]|(?<!\$)\{#")  # `${#x}` is a shell length
 _TEMPLATE_ENDS = {"{{": "}}", "{%": "%}", "{#": "#}"}
 # Every character but the ones that end a line.
 _NO_LINE_END = re.compile("[^\r\n\x0b\x0c\x1c-\x1e\x85\u2028\u2029]")

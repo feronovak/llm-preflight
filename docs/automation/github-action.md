@@ -112,6 +112,9 @@ steps:
       OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
 ```
 
+If the run is cancelled or times out during the paid smoke, the job summary
+says that provider requests may already have been billed.
+
 The paid path is a one-repetition smoke with no saved result. The action
 temporarily captures its JSON result, appends the privacy-filtered report to
 the GitHub job summary, then removes the temporary file. The summary omits
@@ -147,8 +150,12 @@ file changed by an earlier step does not stop it. The paid
 check runs only on a comment `/llm-preflight approve requests=N max-usd=X
 plan=<8 hex>` from an owner, member or collaborator with write access to the
 repository, on the open `llm-preflight/retirement-fix` pull request of the same
-repository. If that pull request's head moves while the check runs, it stays a
-draft and the job exits 1. The Action never merges.
+repository; the Action never merges. A pull request from a fork is never taken
+for that one, even with the same branch name. If that pull request's head moves
+while the check runs, it stays a draft and the job exits 1. A later approved
+check that does not pass turns a ready pull request back into a draft, and a
+cancelled one says in the job summary that provider requests may already have
+been billed.
 
 ## Proof of preflight
 
@@ -160,7 +167,14 @@ described above.
   [preflight record](../guides/proof-of-preflight.md) of the result and its
   SVG card, uploads both as the `llm-preflight-record` artifact, and links the
   artifact from the job summary. The result, which holds the prompts, is not
-  uploaded. A failed or inconclusive run is recorded as such, and the step
+  uploaded. An artifact name is taken once per run attempt, so a further job's
+  record uploads as `llm-preflight-record-<job>-<index>-<attempt>-<digest>`,
+  and the failed first upload shows as an error in the log. A gate workflow
+  copied from an earlier version downloads only `llm-preflight-record`;
+  [update its download step](ci.md#proof-of-preflight-gate) if a run records
+  more than once or you re-run record jobs. A second `attest` step in the same
+  job fails after its paid smoke, and its record is not uploaded. A failed or
+  inconclusive run is recorded as such, and the step
   keeps the run's exit code. The paid smoke is a default `--smoke` run, one
   repetition per prompt, so the record's selection is `--smoke` and a gate
   for it takes `--smoke`. The record names the GitHub Actions run that made

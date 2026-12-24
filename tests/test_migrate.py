@@ -21,6 +21,12 @@ def _row(status, *, replacement=None, as_of="2026-11-01", date_=None):
     return row
 
 
+@pytest.fixture(autouse=True)
+def _outside_the_repository(tmp_path, monkeypatch):
+    """`migrate` lists calls from a work tree it runs in; not from this one."""
+    monkeypatch.chdir(tmp_path)
+
+
 @pytest.fixture
 def rows(monkeypatch):
     table = {
@@ -247,6 +253,7 @@ def test_text_and_json_agree_on_every_outcome(rows, tmp_path, monkeypatch, capsy
     _, out = _run(monkeypatch, capsys, [str(path), "--json"])
     report = json.loads(out.out)
     assert set(report) == {
+        "call_sites",
         "schema_version", "kind", "decision", "models", "candidate_config",
         "plan", "approval", "smoke", "paid_requests_made", "warnings", "next_steps",
         "models_data",

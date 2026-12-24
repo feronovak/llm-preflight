@@ -484,6 +484,16 @@ def _bounded_audit(audit: dict[str, Any], *, everything: bool) -> dict[str, Any]
     }
 
 
+def _cap_migrate_calls(report: dict[str, Any]) -> None:
+    """Keep the worst calls of a `migrate_plan` report, and say what was cut."""
+    sites = report["call_sites"]
+    report["call_sites"] = _worst_calls(sites, everything=False)
+    if cut := len(sites) - len(report["call_sites"]):
+        report["warnings"].append(
+            f"{cut} more calls are not listed; audit_source with all lists every one"
+        )
+
+
 def _tool_result(
     value: dict[str, Any],
     *,
@@ -836,6 +846,11 @@ def _tools() -> list[dict[str, Any]]:
             "kind": {"const": "migrate"},
             "decision": {"enum": ["fail", "inconclusive", "pass", "none"]},
             "models": {"type": "array", "items": {"type": "object"}},
+            "call_sites": {
+                "type": ["array", "null"],
+                "items": {"type": "object"},
+                "description": "SDK calls in the workspace that use a replaced model, worst first, at most 25; advisory.",
+            },
             "candidate_config": {"type": ["object", "null"]},
             "plan": {"type": "null"},
             "approval": {
@@ -854,6 +869,7 @@ def _tools() -> list[dict[str, Any]]:
             "kind",
             "decision",
             "models",
+            "call_sites",
             "candidate_config",
             "plan",
             "approval",
@@ -1330,7 +1346,8 @@ def _tools() -> list[dict[str, Any]]:
             "description": (
                 "Report which provider-named replacement applies to each retired "
                 "or retiring model in a config, with the candidate config inline "
-                "and redacted. Writes no file, runs no smoke and makes no "
+                "and redacted, and list in call_sites the workspace's SDK calls "
+                "that use a replaced model. Writes no file, runs no smoke and makes no "
                 "provider request; approval is always missing. " + _MIGRATE_FOLLOW_UP
             ),
             "inputSchema": {
@@ -1440,7 +1457,8 @@ def _call(
     if name == "migrate_plan":
         config_path = _path(arguments["config"], workspace)
         _readonly_config(config_path)
-        report = migrate.build_report(config_path, today_utc())
+        report = migrate.build_report(config_path, today_utc(), source=workspace)
+        _cap_migrate_calls(report)
         return _tool_result(
             report,
             standard=standard,

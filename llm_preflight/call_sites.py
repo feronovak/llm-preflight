@@ -19,6 +19,7 @@ from .retirements import retirement_verdict
 
 RESULTS = ("still_breaks", "needs_review", "swap_only", "ok")
 _KWARGS = "**kwargs"
+_UNREADABLE_MODEL = "model not readable"
 
 
 def read_calls(
@@ -210,9 +211,9 @@ def _targets(
     if model is None:
         replacements = sorted(named.get(call.provider, ()))
         if not replacements:
-            return [], "model not readable and the scan names no replacement"
+            return [], f"{_UNREADABLE_MODEL} and the scan names no replacement"
         return replacements, (
-            f"model not readable; judged against {', '.join(replacements)}"
+            f"{_UNREADABLE_MODEL}; judged against {', '.join(replacements)}"
         )
     verdict = retirement_verdict(call.provider, model, today)
     if replacement := verdict.get("replacement"):
@@ -277,6 +278,15 @@ def _printable(
     return None if status == "unknown" else model
 
 
+def named_replacements(references: list[dict[str, Any]]) -> dict[str, set[str]]:
+    """The replacements a scan names, by provider."""
+    named: dict[str, set[str]] = {}
+    for item in references:
+        if replacement := item["retirement"].get("replacement"):
+            named.setdefault(item["provider"], set()).add(replacement)
+    return named
+
+
 def judge(
     calls: list[Call],
     references: list[dict[str, Any]],
@@ -289,10 +299,7 @@ def judge(
     `references` supply the replacements a call with an unreadable model is
     judged against.
     """
-    named: dict[str, set[str]] = {}
-    for item in references:
-        if replacement := item["retirement"].get("replacement"):
-            named.setdefault(item["provider"], set()).add(replacement)
+    named = named_replacements(references)
     overlay = active()
     if overlay:
         listed |= {model.casefold() for _, model in overlay.behaviours}
@@ -306,3 +313,98 @@ def judge(
             "files_not_parsed": files_not_parsed,
         },
     }
+
+
+def model_key(provider: str, model: str, today: date) -> tuple[str, str]:
+    """A model under any of the spellings its retirement row answers to."""
+    matched = retirement_verdict(provider, model, today).get("matched_id")
+    return provider, str(matched or model.rsplit("/", 1)[-1]).casefold()
+
+
+def using(
+    sites: list[dict[str, Any]], models: set[tuple[str, str]], today: date
+) -> list[dict[str, Any]]:
+    """The call sites whose model is one of `models` (`model_key` pairs)."""
+    return [
+        site
+        for site in sites
+        if site["model"] and model_key(site["provider"], site["model"], today) in models
+    ]
+
+
+def unplaced_notes(audit: dict[str, Any], providers: set[str]) -> list[str]:
+    """What a list of calls by model cannot hold, so it is never read as clean."""
+    unreadable = sum(
+        site["provider"] in providers
+        and site["target_reason"].startswith(_UNREADABLE_MODEL)
+        for site in audit["call_sites"]
+    )
+    missed = []
+    if unreadable:
+        noun = "call" if unreadable == 1 else "calls"
+        missed.append(f"{unreadable} {noun} with a model that cannot be read")
+    if files := audit["call_summary"]["files_not_parsed"]:
+        noun = "file that does" if files == 1 else "files that do"
+        missed.append(f"{files} Python {noun} not parse")
+    if files := audit["files_unreadable"]:
+        noun = "file" if files == 1 else "files"
+        missed.append(f"{files} {noun} not readable as UTF-8 text")
+    if not missed:
+        return []
+    return [
+        f"call_sites leaves out {', '.join(missed)}; check them with --audit-source"
+    ]
+
+
+def _escaped(text: str) -> str:
+    """Escape control characters so a path cannot forge report lines."""
+    return "".join(
+        ch if ch.isprintable() else ch.encode("unicode_escape").decode() for ch in text
+    )
+
+
+def text_lines(site: dict[str, Any]) -> list[str]:
+    model = site["model"] or "model not shown"
+    target = site["target_model"]
+    if target and target != site["model"]:
+        model = f"{model} -> {target}"
+    lines = [f"  {_escaped(site['path'])}:{site['line']} ({model}) — {site['result']}"]
+    for item in site["findings"]:
+        lines.append(
+            f"    {item['effect']}: {item['rule']} ({item['field']}): "
+            f"{item['message']} {item['fix']}"
+        )
+        lines.append(f"      {item['source_url']} (checked {item['as_of']})")
+    if site["not_checked"]:
+        lines.append(
+            f"    Not checked: {', '.join(site['not_checked'])} "
+            f"({site['target_reason']})"
+        )
+    return lines
+
+
+def overlay_line(
+    sites: list[dict[str, Any]], named: dict[str, set[str]], today: date
+) -> str | None:
+    """Name the models data file whose rules or behaviour rows judged a call."""
+    overlay = active()
+    if overlay is None:
+        return None
+    ruled = {provider for provider, _, _ in overlay.call_rules}
+    judged = 0
+    for site in sites:
+        provider, target = site["provider"], site["target_model"]
+        targets = [target] if target else []
+        if not target and site["target_reason"].startswith(_UNREADABLE_MODEL):
+            targets = sorted(named.get(provider, ()))
+        rows = [_row(provider, name, today) for name in targets]
+        judged += any(
+            row and (row[1] == "overlay" or provider in ruled) for row in rows
+        )
+    if not judged:
+        return None
+    noun = "call" if judged == 1 else "calls"
+    return (
+        f"Overlay: {_escaped(overlay.label)} holds rules or model behaviour that "
+        f"judged {judged} {noun}; without it the result may differ."
+    )

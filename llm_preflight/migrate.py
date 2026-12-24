@@ -21,6 +21,14 @@ from typing import Any
 
 from . import retirements
 from .approval import load_approval_receipt, verify_approval_receipt
+from .call_sites import (
+    RESULTS,
+    model_key,
+    overlay_line,
+    text_lines,
+    unplaced_notes,
+    using,
+)
 from .features import apply_model_aliases, apply_smoke_mode
 from .model_data import DEFAULT_OVERLAY, active, active_label
 from .providers import PROVIDER_DEFAULTS, bedrock_region
@@ -32,8 +40,10 @@ from .retirements import (
     cleared_retirement,
     output_fields,
     retirement_verdict,
+    today_utc,
     worst_decision,
 )
+from .source_audit import audit_source
 
 SCHEMA_VERSION = 1
 EXIT_CODES = {"fail": 1, "inconclusive": 3}
@@ -41,6 +51,10 @@ _AFFECTED = {"retired", "retiring", "stale"}
 _UNUSABLE = {"retired", "retiring"}
 _COPIED = ("provider", "base_url", "api_key_env", "api_version")
 _DROPPED = ("aliases", "environments", "discovery", "base_url")
+# The outcomes whose replacement is written for the user.
+_REPLACED = {"candidate", "replacement_in_config"}
+_CALL_LIMIT = 25
+_SOURCE_HINT = "add --source DIR to list the SDK calls to change with the model ID"
 
 
 def _load(path: Path) -> dict[str, Any]:
@@ -483,6 +497,23 @@ def _smoke_summary(outcome: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _calls_to_change(
+    source: Path,
+    models: list[dict[str, Any]],
+    entries: list[dict[str, Any]],
+    today: date,
+) -> tuple[list[dict[str, Any]], list[str]]:
+    """The calls under `source` that use a replaced model, and what was missed."""
+    replaced = {
+        model_key(_provider(model), model["model"], today)
+        for model, entry in zip(models, entries)
+        if entry["outcome"] in _REPLACED
+    }
+    audit = audit_source(source, today)
+    notes = unplaced_notes(audit, {provider for provider, _ in replaced})
+    return using(audit["call_sites"], replaced, today), notes if replaced else []
+
+
 def build_report(
     path: Path,
     today: date,
@@ -492,6 +523,8 @@ def build_report(
     run: bool = False,
     receipt: Path | None = None,
     smoke_for: Callable[[Path], dict[str, Any]] | None = None,
+    source: Path | None = None,
+    source_hint: bool = False,
 ) -> dict[str, Any]:
     """The outcome table for one config; raises ValueError on a bad config.
 
@@ -499,6 +532,9 @@ def build_report(
     the dry-run plan from that file, the way `--dry-run` would load it. With
     `run` or `receipt` the file must already exist: it is compared, never
     written, and `smoke_for` runs only when the receipt gate passes.
+
+    `source` is scanned for the calls to change. It never is on the paid path,
+    and nothing it holds changes the decision.
     """
     reading = run or receipt is not None
     config = _load(path)
@@ -521,6 +557,10 @@ def build_report(
         warnings.append("discovery is ignored; only explicit models are read")
     rows, row_warnings = _unique_rows(models, entries)
     warnings.extend(row_warnings)
+    call_sites = None
+    if source is not None and not reading:
+        call_sites, notes = _calls_to_change(source, models, entries, today)
+        warnings.extend(notes)
     next_steps = list(dict.fromkeys(entry["next_step"] for entry in entries))
     candidate_config = plan = smoke = None
     approval: dict[str, Any] = {"state": "missing"}
@@ -592,6 +632,7 @@ def build_report(
         "kind": "migrate",
         "decision": worst_decision(decisions),
         "models": entries,
+        "call_sites": call_sites,
         "candidate_config": candidate_config,
         "plan": plan,
         "approval": approval,
@@ -601,6 +642,8 @@ def build_report(
         "next_steps": next_steps,
         "models_data": active_label(),
     }
+    if source_hint and call_sites is None and not reading:
+        next_steps.append(_SOURCE_HINT)
     redacted: dict[str, Any] = redact_secrets(report)
     return redacted
 
@@ -698,6 +741,32 @@ def _candidate_lines(report: dict[str, Any]) -> list[str]:
     return lines
 
 
+def _call_site_lines(report: dict[str, Any]) -> list[str]:
+    sites = report.get("call_sites")
+    if sites is None:
+        return []
+    if not sites:
+        return ["Calls to change: none found that use a replaced model."]
+    results = [site["result"] for site in sites]
+    breaking, review = results.count("still_breaks"), results.count("needs_review")
+    one = len(sites) == 1
+    lines = [
+        (
+            f"Calls to change: {len(sites)} {'uses' if one else 'use'} a replaced "
+            f"model; {breaking} still {'breaks' if breaking == 1 else 'break'}, "
+            f"{review} {'needs' if review == 1 else 'need'} review."
+        )
+    ]
+    if note := overlay_line(sites, {}, today_utc()):
+        lines.append(note)
+    worst = sorted(sites, key=lambda site: RESULTS.index(site["result"]))
+    for site in worst[:_CALL_LIMIT]:
+        lines.extend(text_lines(site))
+    if (hidden := len(sites) - _CALL_LIMIT) > 0:
+        lines.append(f"  {hidden} more — use --json")
+    return lines
+
+
 def format_report(
     report: dict[str, Any],
     ci: bool = False,
@@ -731,5 +800,6 @@ def format_report(
         name = f"{entry['provider']}:{entry['model']}"
         if message := cleared_retirement(name, entry):
             lines.append(f"    Overlay: {message}")
+    lines.extend(_call_site_lines(report))
     lines.extend(_candidate_lines(report))
     return "\n".join(lines) + "\n"

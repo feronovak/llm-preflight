@@ -1,0 +1,355 @@
+"""Calls to change, as `migrate`, `migrate_plan` and `retirement-pr` report them."""
+
+import json
+import subprocess
+import sys
+from datetime import date
+
+import pytest
+
+from llm_preflight import cli, mcp, migrate, retirements
+
+TODAY = date(2026, 12, 24)
+URL = "https://example.test/deprecations"
+OLD = "claude-old"
+NEW = "claude-sonnet-5-6"
+
+
+def _row(status, replacement=None, as_of="2026-12-20", **extra):
+    row = {"status": status, "as_of": as_of, "source_url": URL, **extra}
+    return {**row, "replacement": replacement} if replacement else row
+
+
+@pytest.fixture(autouse=True)
+def rows(monkeypatch):
+    table = {
+        ("anthropic", OLD): _row("retired", NEW, retirement_date="2026-10-01"),
+        ("anthropic", "claude-gone"): _row("retired", retirement_date="2026-10-01"),
+        ("anthropic", NEW): _row("active"),
+        ("anthropic", "claude-quiet"): _row("active", as_of="2026-01-01"),
+    }
+    monkeypatch.setattr(retirements, "PUBLIC_RETIREMENTS", table)
+    monkeypatch.setattr(cli, "today_utc", lambda: TODAY)
+    monkeypatch.setattr(mcp, "today_utc", lambda: TODAY)
+    return table
+
+
+def _call(model, extra="temperature=0"):
+    return f"client.messages.create(model={model!r}, messages=[], {extra})\n"
+
+
+def _project(root, *calls, models=(OLD,)):
+    root.mkdir(exist_ok=True)
+    (root / "app.py").write_text("import anthropic\n" + "".join(calls))
+    config = {
+        "name": "bench",
+        "prompt": "hi",
+        "models": [{"provider": "anthropic", "model": m} for m in models],
+    }
+    (root / "bench.json").write_text(json.dumps(config))
+    return root
+
+
+def _cli(monkeypatch, capsys, *arguments):
+    monkeypatch.setattr(sys, "argv", ["llm-preflight", *map(str, arguments)])
+    try:
+        cli.main()
+        code = 0
+    except SystemExit as exc:
+        code = exc.code
+    out = capsys.readouterr()
+    return code, out.out, out.err
+
+
+def _migrate(monkeypatch, capsys, root, *flags):
+    code, out, err = _cli(
+        monkeypatch, capsys, "migrate", root / "bench.json", "--json", *flags
+    )
+    assert code == 0, err
+    return json.loads(out)
+
+
+def _listed(report):
+    return [(site["line"], site["result"]) for site in report["call_sites"]]
+
+
+# migrate
+
+
+def test_migrate_lists_calls_for_replaced_models_only(tmp_path, monkeypatch, capsys):
+    root = _project(
+        tmp_path / "p",
+        _call(OLD),
+        _call(NEW),
+        _call("claude-gone"),
+        _call(OLD, "max_tokens=9"),
+        models=(OLD, "claude-gone"),
+    )
+
+    report = _migrate(monkeypatch, capsys, root, "--source", root)
+
+    assert _listed(report) == [(2, "still_breaks"), (5, "swap_only")]
+
+
+def test_migrate_decision_ignores_call_findings(tmp_path, monkeypatch, capsys):
+    broken = _project(tmp_path / "a", _call(OLD))
+    clean = _project(tmp_path / "b", _call(OLD, "max_tokens=9"))
+
+    reports = [
+        _migrate(monkeypatch, capsys, root, "--source", root)
+        for root in (broken, clean)
+    ]
+
+    assert reports[0]["decision"] == reports[1]["decision"] == "fail"
+
+
+def test_migrate_text_names_the_calls_to_change(tmp_path, monkeypatch, capsys):
+    root = _project(tmp_path / "p", _call(OLD))
+
+    _, out, _ = _cli(
+        monkeypatch, capsys, "migrate", root / "bench.json", "--source", root
+    )
+
+    assert "Calls to change: 1 uses a replaced model; 1 still breaks" in out
+    assert "app.py:2" in out
+    assert "sampling_parameters" in out
+
+
+def test_migrate_warns_about_calls_it_cannot_place(tmp_path, monkeypatch, capsys):
+    root = _project(tmp_path / "p", "client.messages.create(model=name)\n")
+    (root / "broken.py").write_text("client.messages.create(model='x'\n")
+
+    report = _migrate(monkeypatch, capsys, root, "--source", root)
+
+    warnings = " ".join(report["warnings"])
+    assert report["call_sites"] == []
+    assert "1 call with a model that cannot be read" in warnings
+    assert "1 Python file that does not parse" in warnings
+
+
+def test_migrate_scans_the_current_git_work_tree(tmp_path, monkeypatch, capsys):
+    root = _project(tmp_path / "p", _call(OLD))
+    subprocess.run(["git", "init", "-q", str(root)], check=True)
+    monkeypatch.chdir(root)
+
+    report = _migrate(monkeypatch, capsys, root)
+
+    assert _listed(report) == [(2, "still_breaks")]
+
+
+def test_migrate_outside_git_scans_nothing_and_says_how(tmp_path, monkeypatch, capsys):
+    root = _project(tmp_path / "p", _call(OLD))
+    monkeypatch.chdir(root)
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path))
+
+    report = _migrate(monkeypatch, capsys, root)
+
+    assert report["call_sites"] is None
+    assert any("--source" in step for step in report["next_steps"])
+
+
+def test_migrate_run_does_not_scan_source(tmp_path, monkeypatch, capsys):
+    root = _project(tmp_path / "p", _call(OLD))
+    subprocess.run(["git", "init", "-q", str(root)], check=True)
+    monkeypatch.chdir(root)
+
+    output = root / "candidate.json"
+    _cli(monkeypatch, capsys, "migrate", "bench.json", "--output", output)
+
+    def refuse(*args, **kwargs):
+        raise AssertionError("the paid path must not scan")
+
+    monkeypatch.setattr(migrate, "audit_source", refuse)
+
+    report = _migrate(
+        monkeypatch,
+        capsys,
+        root,
+        "--output",
+        output,
+        "--verify-approval-receipt",
+        root / "none.json",
+    )
+
+    assert report["call_sites"] is None
+    assert not any("--source" in step for step in report["next_steps"])
+
+
+@pytest.mark.parametrize(
+    "flags", [["--run"], ["--verify-approval-receipt", "receipt.json"]]
+)
+def test_migrate_refuses_source_with_the_paid_path(
+    tmp_path, monkeypatch, capsys, flags
+):
+    root = _project(tmp_path / "p", _call(OLD))
+
+    code, _, err = _cli(
+        monkeypatch,
+        capsys,
+        *("migrate", root / "bench.json", "--output", root / "c.json"),
+        *("--source", root, *flags),
+    )
+
+    assert code == 2
+    assert "--source" in err
+
+
+# MCP
+
+
+def _plan(root):
+    response = mcp._response(
+        {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {"name": "migrate_plan", "arguments": {"config": "bench.json"}},
+        },
+        root,
+    )
+    return response["result"]["structuredContent"]
+
+
+def test_migrate_plan_scans_the_workspace(tmp_path):
+    root = _project(tmp_path / "p", _call(OLD))
+
+    assert _listed(_plan(root)) == [(2, "still_breaks")]
+
+
+def test_migrate_plan_caps_the_calls_worst_first(tmp_path):
+    clean = [_call(OLD, "max_tokens=9")] * 30
+    root = _project(tmp_path / "p", *clean, _call(OLD))
+
+    content = _plan(root)
+
+    assert len(content["call_sites"]) == 25
+    assert content["call_sites"][0]["result"] == "still_breaks"
+    assert any("6 more calls" in warning for warning in content["warnings"])
+
+
+# retirement-pr
+
+
+def _fix(monkeypatch, capsys, root):
+    body = root.parent / "body.md"
+    code, out, err = _cli(
+        monkeypatch,
+        capsys,
+        *("retirement-pr", "--source", root, "--body", body, "--json"),
+    )
+    assert code == 0, err
+    return json.loads(out), body.read_text()
+
+
+def test_fix_pr_body_names_calls_that_still_break(tmp_path, monkeypatch, capsys):
+    root = _project(
+        tmp_path / "p",
+        _call(OLD),
+        _call(NEW),
+        _call(OLD, "thinking={'type': mode}"),
+    )
+
+    result, body = _fix(monkeypatch, capsys, root)
+
+    head = body.split("| Path | Old | New |")[0]
+    assert "Calls that still break after this swap" in head
+    assert "| `app.py:2` | sampling_parameters (temperature) |" in head
+    # A call already on the new model is not broken by this swap.
+    assert "app.py:3" not in body
+    assert "1 other call with a swapped model needs review" in head
+    assert [site["line"] for site in result["call_sites"]] == [2, 4]
+
+
+def test_fix_pr_lists_at_most_25_rows(tmp_path, monkeypatch, capsys):
+    root = _project(tmp_path / "p", *[_call(OLD)] * 30)
+
+    _, body = _fix(monkeypatch, capsys, root)
+
+    assert body.count("sampling_parameters (temperature)") == 25
+    assert "5 more" in body
+
+
+def test_fix_pr_verdict_and_approval_line_are_unchanged(tmp_path, monkeypatch, capsys):
+    broken = _project(tmp_path / "a", _call(OLD))
+    clean = _project(tmp_path / "b", _call(OLD, "max_tokens=9"))
+
+    results = [_fix(monkeypatch, capsys, root) for root in (broken, clean)]
+
+    first, second = (result for result, _ in results)
+    for key in ("decision", "reason", "stage", "approval_line", "pr"):
+        assert first[key] == second[key]
+    assert "still break" not in results[1][1]
+
+
+# PREFL-1177 and PREFL-1186
+
+
+def test_a_breaking_call_keeps_the_stale_row_warning(tmp_path, monkeypatch, capsys):
+    quiet = _call("claude-quiet", "max_tokens=9")
+    root = _project(tmp_path / "p", _call(NEW), quiet, models=(NEW,))
+
+    code, out, _ = _cli(
+        monkeypatch,
+        capsys,
+        *("--audit-source", root, "--ci", "--fail-on-call-sites"),
+    )
+
+    (line,) = [line for line in out.splitlines() if line.startswith("Exit ")]
+    assert code == 1
+    assert "still breaks" in line
+    assert "stale snapshot row" in line
+
+
+def _overlay(root, temperature):
+    entry = {
+        "accepts": {"temperature": temperature, "top_p": [], "top_k": []},
+        "source_url": URL,
+    }
+    document = {
+        "schema_version": 1,
+        "behaviours": {
+            "anthropic": {NEW: {"as_of": "2026-12-20", "sampling_parameters": entry}}
+        },
+    }
+    (root / "rows.json").write_text(json.dumps(document))
+    return root / "rows.json"
+
+
+@pytest.mark.parametrize("model", [NEW, OLD])
+def test_text_output_names_the_overlay_that_judged_a_call(
+    tmp_path, monkeypatch, capsys, model
+):
+    root = _project(tmp_path / "p", _call(model))
+    rows_file = _overlay(tmp_path, [0])
+
+    _, out, _ = _cli(
+        monkeypatch, capsys, "--audit-source", root, "--models-data", rows_file
+    )
+
+    assert "Overlay: " in out
+    assert "rows.json" in out.split("Calls: ")[1]
+
+
+def test_migrate_text_names_the_overlay_too(tmp_path, monkeypatch, capsys):
+    root = _project(tmp_path / "p", _call(OLD))
+    rows_file = _overlay(tmp_path, [0])
+
+    _, out, _ = _cli(
+        monkeypatch,
+        capsys,
+        *("migrate", root / "bench.json", "--source", root),
+        *("--models-data", rows_file),
+    )
+
+    assert "rows.json" in out.split("Calls to change: ")[1]
+
+
+def test_no_overlay_line_when_no_call_used_one(tmp_path, monkeypatch, capsys):
+    root = _project(tmp_path / "p", _call("claude-quiet"))
+    rows_file = _overlay(tmp_path, [0])
+
+    _, out, _ = _cli(
+        monkeypatch, capsys, "--audit-source", root, "--models-data", rows_file
+    )
+
+    assert "Overlay: " not in out

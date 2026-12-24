@@ -61,6 +61,16 @@ changes of the pull request.
 
 ## What the pull request shows
 
+When a Python call that uses a swapped model still breaks on the replacement, the
+body starts with a "Calls that still break after this swap" table: the call, the
+rule, what to change and the provider page, at most 25 rows. A line below counts
+the calls that need review. The pull request does not edit these calls, and they
+change neither the verdict nor the approval line. The check covers calls whose
+file has the swapped ID and whose model is written as a literal or bound once to
+one; run `llm-preflight --audit-source . --all` for
+[every call](retirements.md#calls-that-still-break-after-a-swap). It uses the
+bundled rows, not a models data file.
+
 `prepare` replaces the literal IDs that
 [`--audit-source`](retirements.md) reports as `retired` or `retiring` and
 leaves every ID with no named usable replacement, every stale row and every

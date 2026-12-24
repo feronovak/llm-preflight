@@ -444,6 +444,21 @@ def test_id_outside_contract_is_inconclusive(rows, spend, repo, monkeypatch, cap
     assert "not covered by the contract" in _body(repo)
 
 
+@pytest.mark.parametrize("model", ["gpt-4o", "gpt-4.1"], ids=["named", "unnamed"])
+def test_id_with_a_date_suffix_is_skipped_before_the_contract_check(
+    rows, spend, repo, monkeypatch, capsys, model
+):
+    source = f'M = "{model}@20250414"\n'
+    (repo / "dated.py").write_text(source, encoding="utf-8")
+
+    result = _prepare(monkeypatch, capsys, repo)
+
+    assert ("dated.py", model, "token_not_found") in _reasons(result)
+    assert "dated.py" not in {swap["path"] for swap in result["swaps"]}
+    assert result["approval_line"] is not None
+    assert (repo / "dated.py").read_text(encoding="utf-8") == source
+
+
 def test_stale_snapshot_or_unusable_replacement_is_skipped(
     rows, spend, repo, monkeypatch, capsys
 ):

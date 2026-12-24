@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import errno
 import json
 import os
 import shutil
 import subprocess
 from datetime import date
+from pathlib import Path
 
 import pytest
 
@@ -268,3 +270,82 @@ def test_a_name_bound_to_a_dated_id_is_not_also_counted(tmp_path):
 
     assert _models(report) == ["claude-3-haiku"]
     assert report["coverage"]["runtime_built"] == 0
+
+
+def test_a_file_whose_status_cannot_be_read_is_unreadable(tmp_path, monkeypatch):
+    monkeypatch.setattr(shutil, "which", lambda name: None)
+    (tmp_path / "bad.py").write_text('m = "gpt-5.5"\n', encoding="utf-8")
+    for method in ("stat", "read_text"):
+        real = getattr(Path, method)
+
+        def failing(self, *args, real=real, **kwargs):
+            if self.name == "bad.py":
+                raise OSError(errno.EIO, "I/O error")
+            return real(self, *args, **kwargs)
+
+        monkeypatch.setattr(Path, method, failing)
+
+    report = audit_source(tmp_path, today=TODAY)
+
+    assert report["files_unreadable"] == 1
+    assert report["decision"] == "inconclusive"
+
+
+def test_a_symlink_loop_is_unreadable(tmp_path, monkeypatch):
+    monkeypatch.setattr(shutil, "which", lambda name: None)
+    (tmp_path / "loop.py").symlink_to("loop.py")
+
+    report = audit_source(tmp_path, today=TODAY)
+
+    assert report["files_unreadable"] == 1
+    assert report["decision"] == "inconclusive"
+
+
+def _unlistable(folder):
+    folder.mkdir(parents=True)
+    (folder / "hidden.py").write_text('m = "gpt-5.5"\n', encoding="utf-8")
+    folder.chmod(0)
+    if os.access(folder, os.R_OK):
+        folder.chmod(0o700)
+        pytest.skip("directory permissions do not block reads here, as for root")
+    return folder
+
+
+@pytest.mark.parametrize(
+    "selection", ["filesystem", pytest.param("git", marks=requires_git)]
+)
+def test_a_folder_that_cannot_be_listed_is_unreadable(
+    tmp_path, monkeypatch, capsys, selection
+):
+    root = tmp_path / "project"
+    if selection == "git":
+        _repository(root)
+    else:
+        monkeypatch.setattr(shutil, "which", lambda name: None)
+        root.mkdir()
+    (root / "a.py").write_text("x = 1\n", encoding="utf-8")
+    locked = _unlistable(root / "locked")
+    try:
+        report = audit_source(root, today=TODAY)
+        code, text = _exit(monkeypatch, capsys, "--audit-source", str(root), "--ci")
+    finally:
+        locked.chmod(0o700)
+
+    assert report["file_selection"] == selection
+    assert report["files_scanned"] == 1
+    assert report["files_unreadable"] == 1
+    assert report["decision"] == "inconclusive"
+    assert code == 3
+    assert "Not audited: 1 file or folder that could not be" in text
+
+
+def test_a_skipped_folder_that_cannot_be_listed_is_not_counted(tmp_path, monkeypatch):
+    monkeypatch.setattr(shutil, "which", lambda name: None)
+    (tmp_path / "a.py").write_text("x = 1\n", encoding="utf-8")
+    locked = _unlistable(tmp_path / "node_modules")
+    try:
+        report = audit_source(tmp_path, today=TODAY)
+    finally:
+        locked.chmod(0o700)
+
+    assert report["files_unreadable"] == 0

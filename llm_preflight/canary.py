@@ -58,16 +58,20 @@ def contract_of(fingerprints: dict[str, Any], selection_sha256: str) -> dict[str
 
 def _parse(text: str) -> tuple[bool, Any, bool]:
     """Whether the text is JSON, its value, and whether it was fenced."""
-    fenced = "```" in text
-    candidates = [text.strip()]
-    if fenced:
-        candidates = [block.strip() for block in _FENCE.findall(text)[:1]]
-    for candidate in candidates:
+    # The whole reply first: a fence inside a JSON string is data, not a fence.
+    try:
+        return True, json.loads(text.strip()), False
+    except (ValueError, RecursionError):
+        pass
+    if "```" not in text:
+        return False, None, False
+    block = _FENCE.search(text)
+    if block:
         try:
-            return True, json.loads(candidate), fenced
+            return True, json.loads(block[1].strip()), True
         except (ValueError, RecursionError):
-            continue
-    return False, None, fenced
+            pass
+    return False, None, True
 
 
 def _paths(value: Any, prefix: str, depth: int) -> set[str]:

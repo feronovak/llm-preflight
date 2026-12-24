@@ -3581,14 +3581,14 @@ def _canary_run(args: argparse.Namespace) -> None:
         reason = "incomparable contract: " + ", ".join(different)
     if reason is None and paid:
         _load_config_env_file(args.config, args, config)
-    if reason is None and paid and approval is not None:
-        try:
-            reserve_and_write(args.ledger, approval, start=args.start_ledger)
-        except ValueError as exc:
-            reason = f"ledger: {exc}"
     if reason is not None:
         _canary_emit(canary.blocked_report(reason), args, args.ci)
         return
+    # After the refusals, so they stay inconclusive, and before a monthly run.
+    if contract_fixtures_declared(config) and not check_contract(config)["ok"]:
+        raise ValueError(
+            "validation fixtures failed; run --contract-check to inspect the contract"
+        )
     config["_source_config_path"] = str(args.config.resolve())
     observer = canary.Observer()
     selection = {
@@ -3599,6 +3599,14 @@ def _canary_run(args: argparse.Namespace) -> None:
         "smoke": False,
     }
     with benchmark_run_lock(args.output_dir):
+        # Only a run that holds the folder lock may use one of the month's runs.
+        if paid and approval is not None:
+            try:
+                reserve_and_write(args.ledger, approval, start=args.start_ledger)
+            except ValueError as exc:
+                blocked = canary.blocked_report(f"ledger: {exc}")
+                _canary_emit(blocked, args, args.ci)
+                return
         result = redact_result(
             run_benchmark(config, tests, selection=selection, observe_sample=observer)
         )
@@ -3693,6 +3701,13 @@ def _report_main(argv: list[str]) -> None:
     args = parser.parse_args(argv)
     if args.record and args.format != "svg":
         parser.error("--record needs --format svg")
+    if args.output and args.output.exists():
+        for source in (args.result, args.record):
+            # samefile also catches another spelling, a symlink or a hard link.
+            if source and source.exists() and args.output.samefile(source):
+                parser.error(
+                    f"{args.output} is an input file; refusing to overwrite it"
+                )
     payload = load_json(args.result)
     if args.format == "svg":
         today = today_utc()

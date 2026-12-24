@@ -134,7 +134,7 @@ def test_retirement_pr_prints_no_text_from_a_scanned_file(
     _git(tmp_path, "add", "-A")
     _git(tmp_path, "commit", "-qm", "files")
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(cli, "today_utc", lambda: TODAY)
+    monkeypatch.setattr("llm_preflight.retirements.today_utc", lambda: TODAY)
     body = tmp_path.parent / f"{tmp_path.name}-body.md"
 
     output = _cli(

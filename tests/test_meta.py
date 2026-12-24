@@ -381,7 +381,7 @@ def replayed_route(monkeypatch, path):
         seen.append(config)
         raise SystemExit(0)
 
-    monkeypatch.setattr("llm_preflight.cli.run_benchmark", stop)
+    monkeypatch.setattr("llm_preflight.runner.run_benchmark", stop)
     monkeypatch.setattr(
         sys, "argv", ["llm-preflight", "--replay", str(path), "--no-env-file"]
     )

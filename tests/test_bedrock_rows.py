@@ -281,7 +281,7 @@ def test_migrate_ignores_a_malformed_url_on_another_provider(tmp_path):
 
 
 def test_migrate_ci_exits_1_for_a_retired_bedrock_row(tmp_path, monkeypatch, capsys):
-    monkeypatch.setattr(cli, "today_utc", lambda: MIGRATE_DAY)
+    monkeypatch.setattr("llm_preflight.retirements.today_utc", lambda: MIGRATE_DAY)
     path = _config(tmp_path, _model(SONNET_4_US))
     monkeypatch.setattr(sys, "argv", ["llm-preflight", "migrate", str(path), "--ci"])
     with pytest.raises(SystemExit) as stopped:

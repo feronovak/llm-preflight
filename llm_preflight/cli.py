@@ -17,7 +17,20 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, NoReturn
 
-from . import __version__, canary, contract_draft, model_data, retirement_pr
+from . import (
+    __version__,
+    canary,
+    capability_ledger,
+    catalog_probe,
+    contract_draft,
+    env,
+    features,
+    model_data,
+    retirement_pr,
+    runner,
+)
+from . import catalog as model_catalog
+from . import retirements as retirement_data
 from .approval import (
     create_approval_receipt,
     create_standing_approval,
@@ -49,15 +62,12 @@ from .call_sites import (
     overlay_line,
     text_lines,
 )
-from .capability_ledger import apply_probe_evidence, load_ledger
+from .capability_ledger import load_ledger
 from .catalog import (
     classify_catalog_model,
-    discover_models,
     model_label,
     model_name_suffix,
-    resolve_models,
 )
-from .catalog_probe import probe_model
 from .catalog_watch import (
     build_candidate_config,
     catalog_diff,
@@ -75,7 +85,7 @@ from .contracts import (
     without_prompt_files,
 )
 from .eligibility import eligibility_next_step, smoke_eligibility_report
-from .env import load_env_file, resolve_config_env_file
+from .env import resolve_config_env_file
 from .features import (
     _matching_source_model,
     _priced_by_overlay,
@@ -86,7 +96,6 @@ from .features import (
     apply_smoke_mode,
     budget_limits,
     check_budget,
-    compare_results,
     doctor_report,
     estimate_budget,
     filter_changed_models,
@@ -138,24 +147,19 @@ from .retirements import (
     retirement_report,
     retirement_verdict,
     selected_snapshot,
-    today_utc,
     unique_next_commands,
 )
 from .runner import (
     STOP_ON_MODES,
     benchmark_run_lock,
     canonical_test_selector,
-    console_report,
     load_config,
     model_failed,
     profile_request_breakdown,
     profile_selector_text,
-    redact_result,
     require_prompt_selection,
     result_failed,
-    run_benchmark,
     run_counts,
-    save_result,
     select_custom_prompt,
     select_test_profiles,
     selected_profiles,
@@ -740,8 +744,10 @@ def _audit_call_lines(
     if not summary["found"] and not summary["files_not_parsed"]:
         return []
     lines = [_calls_line(summary)]
-    named = named_models(audit["references"], today_utc())
-    if note := overlay_line(audit["call_sites"], named, today_utc(), calls):
+    named = named_models(audit["references"], retirement_data.today_utc())
+    if note := overlay_line(
+        audit["call_sites"], named, retirement_data.today_utc(), calls
+    ):
         lines.append(note)
     sites = audit["call_sites"]
     if note := old_data_line(sites):
@@ -1014,7 +1020,9 @@ def _expiring_overlay(
 def _append_expiry_notice(
     lines: list[str], snapshot: dict[str, Any], verdicts: list[dict[str, Any]]
 ) -> None:
-    notice = expiry_notice(snapshot, today_utc(), _expiring_overlay(snapshot, verdicts))
+    notice = expiry_notice(
+        snapshot, retirement_data.today_utc(), _expiring_overlay(snapshot, verdicts)
+    )
     if notice:
         lines.append(notice)
 
@@ -1152,7 +1160,7 @@ def dry_run_plan(
         profile_selector_text(configured_profiles) if configured_profiles else None
     )
     discovery_notes: list[dict[str, str]] = []
-    models = resolve_models(config, notes=discovery_notes)
+    models = model_catalog.resolve_models(config, notes=discovery_notes)
     for model in models:
         route = {
             **PROVIDER_DEFAULTS.get(model.get("provider", "openai_compatible"), {}),
@@ -1163,7 +1171,7 @@ def dry_run_plan(
     selected = {
         (model.get("provider", "openai_compatible"), model["model"]) for model in models
     }
-    retirements = retirement_report(models, today or today_utc())
+    retirements = retirement_report(models, today or retirement_data.today_utc())
     for entry in retirements["models"]:
         replacement = entry.get("replacement")
         if replacement and (entry["provider"], replacement) in selected:
@@ -1254,7 +1262,7 @@ def _plan_benchmark(plan: dict[str, Any]) -> Any:
 def dry_run_output(plan: dict[str, Any], today: date | None = None) -> dict[str, Any]:
     """Copy of a plan for stdout: each row's `base_url` masked, and where each
     model fact came from. Receipts hash the plan, never this copy."""
-    today = today or today_utc()
+    today = today or retirement_data.today_utc()
     output = {**plan, "models_data": model_data.active_label()}
     if "benchmark" in plan:
         output["benchmark"] = _plan_benchmark(plan)
@@ -1401,7 +1409,9 @@ def _format_dry_run_plan(plan: dict[str, Any]) -> str:
     retirements = plan.get("retirements", {})
     summary_counts = retirements.get("summary", {})
     verdicts = (
-        _output_retirements(plan, today_utc()) if retirements.get("models") else []
+        _output_retirements(plan, retirement_data.today_utc())
+        if retirements.get("models")
+        else []
     )
     flagged = [
         entry
@@ -1481,7 +1491,7 @@ def _load_config_env_file(
     if env_file is None:
         return {"source": "disabled", "path": None, "loaded": set(), "before": set()}
     before = set(os.environ)
-    loaded = load_env_file(env_file) or set()
+    loaded = env.load_env_file(env_file) or set()
     return {
         "source": _source,
         "path": str(env_file),
@@ -1495,7 +1505,7 @@ def _load_quick_env_file(args: argparse.Namespace) -> None:
     if args.no_env_file:
         return
     env_file = args.env_file or Path.cwd() / ".env.production"
-    load_env_file(env_file)
+    env.load_env_file(env_file)
 
 
 def _starter_config() -> dict[str, Any]:
@@ -1651,7 +1661,7 @@ def _refresh_hint(instructions: Path) -> str:
 
 def _warn_retired_model(provider: str, model: str) -> None:
     """Say on stderr that a new starter names a retired or retiring model."""
-    today = today_utc()
+    today = retirement_data.today_utc()
     verdict = retirement_verdict(provider, model, today)
     if verdict["status"] not in {"retired", "retiring"}:
         name = f"{provider}:{model}"
@@ -1857,7 +1867,7 @@ def _pricing_refresh_main(argv: list[str]) -> None:
     catalog: list[dict[str, Any]] = []
     if not args.offline:
         for source in sources:
-            catalog.extend(discover_models(source))
+            catalog.extend(model_catalog.discover_models(source))
     resolution = resolve_pricing(
         resolved.get("models", []),
         {
@@ -2331,8 +2341,8 @@ def _watch_new_main(argv: list[str], prog: str | None = None) -> None:
             f"{args.config.parent / '.env.production'} and run refresh again"
         )
     ledger_path = args.config.parent / ".llm-preflight" / "capabilities.json"
-    models = apply_probe_evidence(
-        resolve_models(watch_config), load_ledger(ledger_path)
+    models = capability_ledger.apply_probe_evidence(
+        model_catalog.resolve_models(watch_config), load_ledger(ledger_path)
     )
     snapshot_path = args.snapshot or default_snapshot_path(args.config)
     previous = load_snapshot(snapshot_path)
@@ -2508,8 +2518,8 @@ def _watch_new_main(argv: list[str], prog: str | None = None) -> None:
     if not args.interactive:
         check_budget(_budget_config(config, args.tests))
     with _result_dir_lock(args.output_dir, enabled=not args.no_save):
-        result = redact_result(
-            run_benchmark(
+        result = runner.redact_result(
+            runner.run_benchmark(
                 config,
                 profile_selector=args.tests,
                 selection={
@@ -2520,8 +2530,8 @@ def _watch_new_main(argv: list[str], prog: str | None = None) -> None:
                 },
             )
         )
-    path = None if args.no_save else save_result(result, args.output_dir)
-    print(json.dumps(result, indent=2) if args.json else console_report(result))
+    path = None if args.no_save else runner.save_result(result, args.output_dir)
+    print(json.dumps(result, indent=2) if args.json else runner.console_report(result))
     if path is not None:
         print(f"Saved raw result to {path}", file=sys.stderr)
     save_snapshot(snapshot_path, models)
@@ -2824,8 +2834,8 @@ def _catalog_main(argv: list[str]) -> None:
             parser.error("--no-env-file cannot be combined with --env-file")
         _load_config_env_file(args.config, args)
         config = apply_provider_presets(apply_model_aliases(load_config(args.config)))
-        models = apply_probe_evidence(
-            resolve_models(config),
+        models = capability_ledger.apply_probe_evidence(
+            model_catalog.resolve_models(config),
             load_ledger(args.config.parent / ".llm-preflight" / "capabilities.json"),
         )
         ready = [model for model in models if model.get("catalog_type") == "text-ready"]
@@ -2864,7 +2874,7 @@ def _catalog_main(argv: list[str]) -> None:
             return
         with benchmark_run_lock(ledger.parent):
             for model in selected:
-                probe = probe_model(model, ledger)
+                probe = catalog_probe.probe_model(model, ledger)
                 print(f"{model['provider']}:{model['model']} → {probe['outcome']}")
         return
     if action == "test":
@@ -3080,7 +3090,7 @@ def interactive_selection(
     owner_models: list[dict[str, Any]] | None = None,
 ) -> tuple[dict[str, Any], str | None] | None:
     services = InteractiveServices(
-        resolve_models=resolve_models,
+        resolve_models=model_catalog.resolve_models,
         make_plan=dry_run_plan,
         format_plan=_format_dry_run_plan,
         format_contract=_format_contract_check,
@@ -3123,7 +3133,7 @@ def _migrate_plan(path: Path) -> dict[str, Any]:
     """The plan `--dry-run` would print for the candidate file at `path`."""
     config = _migrate_config(path)
     try:
-        return dry_run_plan(config, None, today=today_utc())
+        return dry_run_plan(config, None, today=retirement_data.today_utc())
     except (TypeError, AttributeError):
         raise ValueError("candidate config has a value of the wrong type") from None
 
@@ -3149,13 +3159,15 @@ def _migrate_smoke(path: Path, args: argparse.Namespace) -> dict[str, Any]:
     }
     try:
         with benchmark_run_lock(args.output_dir):
-            result = redact_result(run_benchmark(config, selection=selection))
+            result = runner.redact_result(
+                runner.run_benchmark(config, selection=selection)
+            )
     except (TypeError, AttributeError):
         raise ValueError(
             "candidate config has a value of the wrong type; a provider request "
             "may already have been sent"
         ) from None
-    return {"result": result, "path": str(save_result(result, args.output_dir))}
+    return {"result": result, "path": str(runner.save_result(result, args.output_dir))}
 
 
 def _migrate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
@@ -3274,7 +3286,7 @@ def _migrate_report(args: argparse.Namespace) -> None:
         source = Path(".")
     report = build_migrate_report(
         args.config,
-        today_utc(),
+        retirement_data.today_utc(),
         output=args.output,
         replace=args.replace,
         plan_for=_migrate_plan,
@@ -3424,7 +3436,7 @@ def _retirement_pr_main(argv: list[str]) -> None:
     result = retirement_pr.run(
         root=args.source,
         config=args.config,
-        today=today_utc(),
+        today=retirement_data.today_utc(),
         plan_for=_migrate_plan,
         smoke_for=lambda path: _migrate_smoke(path, args),
         approval=approval,
@@ -3654,10 +3666,12 @@ def _canary_run(args: argparse.Namespace) -> None:
                 blocked = canary.blocked_report(f"ledger: {exc}")
                 _canary_emit(blocked, args, args.ci)
                 return
-        result = redact_result(
-            run_benchmark(config, tests, selection=selection, observe_sample=observer)
+        result = runner.redact_result(
+            runner.run_benchmark(
+                config, tests, selection=selection, observe_sample=observer
+            )
         )
-    save_result(result, args.output_dir)
+    runner.save_result(result, args.output_dir)
     fingerprint = canary.build_fingerprint(result, observer, contract)
     if args.fingerprint_out:
         write_json_artifact(
@@ -3666,7 +3680,7 @@ def _canary_run(args: argparse.Namespace) -> None:
             label="fingerprint",
             replace=args.replace,
         )
-    today = dry_run_plan(config, args.tests, today=today_utc())
+    today = dry_run_plan(config, args.tests, today=retirement_data.today_utc())
     status = {key: today[key] for key in ("pricing_coverage", "retirements")}
     report = (
         canary.compare(baseline, fingerprint)
@@ -3757,7 +3771,7 @@ def _report_main(argv: list[str]) -> None:
                 )
     payload = load_json(args.result)
     if args.format == "svg":
-        today = today_utc()
+        today = retirement_data.today_utc()
         record = _card_record(args.result, args.record, today) if args.record else None
         rendered = render_card_svg(payload, today=today, record=record)
     elif args.format == "html":
@@ -3841,7 +3855,10 @@ def _attest_main(argv: list[str]) -> None:
     if output.exists() and not args.force:
         raise ValueError(f"{output} already exists; refusing to overwrite it")
     record, local_reason = attest_result(
-        args.result, config_path=args.config, environ=os.environ, today=today_utc()
+        args.result,
+        config_path=args.config,
+        environ=os.environ,
+        today=retirement_data.today_utc(),
     )
     _write_starter_config(output, record, force=args.force)
     if args.json:
@@ -3943,7 +3960,10 @@ def _verify_main(argv: list[str]) -> None:
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
     report = verify_record(
-        load_record(args.record), args.record, today_utc(), args.max_age_days
+        load_record(args.record),
+        args.record,
+        retirement_data.today_utc(),
+        args.max_age_days,
     )
     exit_code = _verify_exit_code(report)
     print(
@@ -4043,7 +4063,7 @@ def _gate_main(argv: list[str]) -> None:
     report = gate(
         args.config,
         args.records,
-        today_utc(),
+        retirement_data.today_utc(),
         args.max_age_days,
         selection={
             "prompt": args.prompt_name,
@@ -4635,7 +4655,7 @@ def _run_main(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None
             load_saved_result(args.baseline, "--baseline") if args.baseline else None
         )
         if args.diff:
-            diff = compare_results(
+            diff = features.compare_results(
                 load_saved_result(args.diff[0], "--diff BASELINE"),
                 load_saved_result(args.diff[1], "--diff CURRENT"),
             )
@@ -4644,7 +4664,9 @@ def _run_main(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None
                 raise SystemExit(1)
             return
         if args.audit_source:
-            audit, calls = scan_source(args.audit_source, today=today_utc(), to=args.to)
+            audit, calls = scan_source(
+                args.audit_source, today=retirement_data.today_utc(), to=args.to
+            )
             print(
                 json.dumps(audit, indent=2)
                 if args.json
@@ -4832,7 +4854,9 @@ def _run_main(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None
         if args.doctor:
             if not args.prompt_name and not args.interactive:
                 validate_prompt_type(config)
-            report_data = doctor_report(config, environment, today=today_utc())
+            report_data = doctor_report(
+                config, environment, today=retirement_data.today_utc()
+            )
             print(
                 json.dumps(report_data, indent=2)
                 if args.json
@@ -4852,10 +4876,10 @@ def _run_main(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None
         if args.pricing_check:
             report_data = annotate_coverage(
                 pricing_coverage_report(
-                    resolve_models(config),
+                    model_catalog.resolve_models(config),
                     require_current_pricing=bool(config.get("require_current_pricing")),
                 ),
-                today_utc(),
+                retirement_data.today_utc(),
             )
             print(json.dumps(report_data, indent=2))
             strict = args.require_fresh_data or bool(
@@ -4876,13 +4900,16 @@ def _run_main(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None
                 parser, load_json(args.changed_since)
             )
             config["models"] = filter_changed_models(
-                resolve_models(config), previous_models
+                model_catalog.resolve_models(config), previous_models
             )
             config["discovery"] = []
         if args.catalog:
             print(
                 json.dumps(
-                    mask_base_urls(catalog_output(resolve_models(config))), indent=2
+                    mask_base_urls(
+                        catalog_output(model_catalog.resolve_models(config))
+                    ),
+                    indent=2,
                 )
             )
             return
@@ -4928,7 +4955,7 @@ def _run_main(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None
             plan = dry_run_plan(
                 config,
                 profile_selector,
-                today=today_utc(),
+                today=retirement_data.today_utc(),
                 owner_models=owner_models,
             )
             payload: dict[str, Any] = dry_run_output(plan)
@@ -4982,14 +5009,14 @@ def _run_main(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None
                 _raise_limit_breach(plan)
             _checked_retirement_exit(
                 plan["retirements"]["decision"],
-                _output_retirements(plan, today_utc()),
+                _output_retirements(plan, retirement_data.today_utc()),
                 args,
             )
             return
         check_budget(_budget_config(config, profile_selector))
         use_color = sys.stdout.isatty()
         with _result_dir_lock(args.output_dir, enabled=not args.no_save):
-            result = run_benchmark(
+            result = runner.run_benchmark(
                 config,
                 profile_selector=profile_selector,
                 selection={
@@ -5017,9 +5044,9 @@ def _run_main(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None
                     else None
                 ),
             )
-        result = redact_result(result)
+        result = runner.redact_result(result)
         if not args.no_save:
-            path = save_result(result, args.output_dir)
+            path = runner.save_result(result, args.output_dir)
     except (KeyboardInterrupt, EOFError) as exc:
         if args.interactive:
             _prompt_unanswered(
@@ -5034,7 +5061,7 @@ def _run_main(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None
     baseline_diff: dict[str, Any] | None = None
     ci_failed = False
     if baseline_result is not None:
-        baseline_diff = compare_results(baseline_result, result)
+        baseline_diff = features.compare_results(baseline_result, result)
         ci_failed = args.ci and not baseline_diff["ok"]
         if args.json:
             result["baseline_diff"] = baseline_diff
@@ -5043,7 +5070,7 @@ def _run_main(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None
         if args.json
         else matrix_report(result)
         if args.matrix
-        else console_report(result, color=sys.stdout.isatty())
+        else runner.console_report(result, color=sys.stdout.isatty())
     )
     if baseline_diff is not None and not args.json:
         print(_format_diff(baseline_diff))

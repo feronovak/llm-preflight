@@ -23,7 +23,7 @@ def project(tmp_path, monkeypatch):
             return cls(TODAY.year, TODAY.month, TODAY.day, tzinfo=tz)
 
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(cli, "today_utc", lambda: TODAY)
+    monkeypatch.setattr("llm_preflight.retirements.today_utc", lambda: TODAY)
     monkeypatch.setattr(mcp, "today_utc", lambda: TODAY)
     monkeypatch.setattr(pricing, "datetime", Clock)
     return tmp_path

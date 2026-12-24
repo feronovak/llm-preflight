@@ -140,7 +140,9 @@ def test_catalog_stdout_masks_base_url_and_written_config_keeps_it(
     config = tmp_path / "benchmark.json"
     config.write_text('{"prompt":"hello","models":[{"model":"fake"}]}')
     row = {"model": "fake", "base_url": RAW_ROUTES["userinfo"]}
-    monkeypatch.setattr(cli, "resolve_models", lambda value, **_: [row])
+    monkeypatch.setattr(
+        "llm_preflight.catalog.resolve_models", lambda value, **_: [row]
+    )
     run_cli(monkeypatch, str(config), "--catalog")
 
     out = capsys.readouterr().out
@@ -247,7 +249,7 @@ def test_cli_replay_sends_the_raw_route_from_the_recorded_source_config(
         seen.append(config)
         raise SystemExit(0)
 
-    monkeypatch.setattr(cli, "run_benchmark", stop)
+    monkeypatch.setattr("llm_preflight.runner.run_benchmark", stop)
     run_cli(monkeypatch, "--replay", str(result_path), "--no-env-file")
 
     assert seen[0]["models"][0]["base_url"] == raw
@@ -276,7 +278,7 @@ def test_cli_replay_keeps_adapter_mock_keys_and_file_headers(monkeypatch, tmp_pa
         seen.append(config)
         raise SystemExit(0)
 
-    monkeypatch.setattr(cli, "run_benchmark", stop)
+    monkeypatch.setattr("llm_preflight.runner.run_benchmark", stop)
     run_cli(monkeypatch, "--replay", str(result_path), "--no-env-file")
 
     assert {k: seen[0]["models"][0][k] for k in keys} == keys
@@ -289,8 +291,7 @@ def test_cli_replay_refuses_a_masked_route_it_cannot_restore(
     result_path = tmp_path / "run.json"
     result_path.write_text(json.dumps(masked_result(RAW_ROUTES["userinfo"])))
     monkeypatch.setattr(
-        cli,
-        "run_benchmark",
+        "llm_preflight.runner.run_benchmark",
         lambda *args, **kwargs: pytest.fail("no run after a refused replay"),
     )
     monkeypatch.setattr(
@@ -511,7 +512,7 @@ def test_cli_replay_with_env_never_sends_redacted_headers(monkeypatch, tmp_path)
         seen.append(config)
         raise SystemExit(0)
 
-    monkeypatch.setattr(cli, "run_benchmark", stop)
+    monkeypatch.setattr("llm_preflight.runner.run_benchmark", stop)
     run_cli(monkeypatch, "--replay", str(result_path), "--env", "ci", "--no-env-file")
 
     assert seen[0]["models"][0]["headers"] == {"X-Token": "STAGING"}
@@ -562,7 +563,7 @@ def test_cli_replay_with_env_aliases_never_sends_redacted_headers(
         seen.append(config)
         raise SystemExit(0)
 
-    monkeypatch.setattr(cli, "run_benchmark", stop)
+    monkeypatch.setattr("llm_preflight.runner.run_benchmark", stop)
     run_cli(monkeypatch, "--replay", str(result_path), "--env", "ci", "--no-env-file")
 
     assert seen[0]["models"][0]["headers"] == {"X-Token": "REAL"}

@@ -7,7 +7,7 @@ from datetime import date
 
 import pytest
 
-from llm_preflight import cli, mcp, retirements
+from llm_preflight import cli, mcp, retirements, runner
 
 
 def mock_config(**overrides):
@@ -54,7 +54,7 @@ def test_never_stop_also_clears_the_legacy_fail_fast_alias():
     )
     selected, _output = select(original, ["all", "", "1", "4", "y"])
     config, profiles = selected
-    result = cli.run_benchmark(config, profile_selector=profiles)
+    result = runner.run_benchmark(config, profile_selector=profiles)
     assert [model["model"] for model in result["models"]] == ["bad", "good"]
     assert original["fail_fast"] is True
 
@@ -125,7 +125,9 @@ def test_preview_shows_limit_breach():
 
 
 def test_run_plan_prints_the_expiry_notice(monkeypatch):
-    monkeypatch.setattr(cli, "today_utc", lambda: date(2026, 11, 30))
+    monkeypatch.setattr(
+        "llm_preflight.retirements.today_utc", lambda: date(2026, 11, 30)
+    )
     monkeypatch.setattr(
         retirements,
         "PUBLIC_RETIREMENTS",
@@ -391,7 +393,8 @@ def test_main_interactive_dry_run_is_plain_and_never_executes(
     answers = iter(["all", "", "1", "4"])
     monkeypatch.setattr("builtins.input", lambda _: next(answers))
     monkeypatch.setattr(
-        cli, "run_benchmark", lambda *a, **kw: pytest.fail("unexpected benchmark")
+        "llm_preflight.runner.run_benchmark",
+        lambda *a, **kw: pytest.fail("unexpected benchmark"),
     )
     monkeypatch.setattr(
         sys,
@@ -546,7 +549,8 @@ def test_configured_mock_preview_cancel_and_run_do_not_read_env_files(
     responses = iter(answers)
     monkeypatch.setattr("builtins.input", lambda _: next(responses))
     monkeypatch.setattr(
-        cli, "load_env_file", lambda _: pytest.fail("unexpected env file read")
+        "llm_preflight.env.load_env_file",
+        lambda _: pytest.fail("unexpected env file read"),
     )
     argv = ["llm-preflight", str(path), "--interactive", "--no-save"]
     if dry_run:
@@ -740,8 +744,10 @@ def test_live_consent_precedes_environment_read_and_passes_exact_selection(
         raise ValueError("synthetic execution sentinel")
 
     monkeypatch.setattr("builtins.input", answer)
-    monkeypatch.setattr(cli, "load_env_file", lambda _: events.append(("env",)))
-    monkeypatch.setattr(cli, "run_benchmark", run)
+    monkeypatch.setattr(
+        "llm_preflight.env.load_env_file", lambda _: events.append(("env",))
+    )
+    monkeypatch.setattr("llm_preflight.runner.run_benchmark", run)
     monkeypatch.setattr(
         sys,
         "argv",
@@ -770,7 +776,8 @@ def test_main_preview_action_cannot_reach_the_benchmark(monkeypatch, tmp_path, c
     answers = iter(["all", "", "1", "4", "p"])
     monkeypatch.setattr("builtins.input", lambda _: next(answers))
     monkeypatch.setattr(
-        cli, "run_benchmark", lambda *a, **kw: pytest.fail("preview reached benchmark")
+        "llm_preflight.runner.run_benchmark",
+        lambda *a, **kw: pytest.fail("preview reached benchmark"),
     )
     monkeypatch.setattr(
         sys,
@@ -876,7 +883,8 @@ def test_watch_interactive_json_preview_is_one_document(
     responses = iter(answers)
     monkeypatch.setattr("builtins.input", lambda _: next(responses))
     monkeypatch.setattr(
-        cli, "run_benchmark", lambda *a, **kw: pytest.fail("preview executed")
+        "llm_preflight.runner.run_benchmark",
+        lambda *a, **kw: pytest.fail("preview executed"),
     )
     argv = [
         str(watch),
@@ -931,14 +939,14 @@ def test_watch_interactive_json_keeps_approval_prompts_off_stdout(
         "decision": {"state": "pass"},
         "models": [{"provider": "mock", "model": "local", "summary": {"failed": 0}}],
     }
-    monkeypatch.setattr(cli, "run_benchmark", lambda *a, **kw: result)
+    monkeypatch.setattr("llm_preflight.runner.run_benchmark", lambda *a, **kw: result)
     saved = tmp_path / "result.json"
 
     def save(payload, _directory):
         saved.write_text(json.dumps(payload))
         return saved
 
-    monkeypatch.setattr(cli, "save_result", save)
+    monkeypatch.setattr("llm_preflight.runner.save_result", save)
     approved_calls = []
 
     def approval(argv):

@@ -565,3 +565,40 @@ def test_migrate_that_reads_no_file_has_checked_nothing(tmp_path, monkeypatch, c
     assert not any("--source" in step for step in report["next_steps"])
     assert "Calls to change: not checked; no source file was read" in out
     assert "none found" not in out
+
+
+@pytest.mark.parametrize("layout", ["ignored by git", "in a skipped directory"])
+def test_migrate_plan_still_reports_when_no_source_file_is_read(tmp_path, layout):
+    root = tmp_path / "p"
+    root.mkdir()
+    config = {
+        "name": "bench",
+        "prompt": "hi",
+        "models": [{"provider": "anthropic", "model": OLD}],
+    }
+    if layout == "ignored by git":
+        subprocess.run(["git", "init", "-q", str(root)], check=True)
+        (root / ".gitignore").write_text("bench.json\n.gitignore\n")
+        (root / "main.go").write_text("package main\n")
+        name = "bench.json"
+    else:
+        (root / "results").mkdir()
+        name = "results/bench.json"
+    (root / name).write_text(json.dumps(config))
+
+    response = mcp._response(
+        {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {"name": "migrate_plan", "arguments": {"config": name}},
+        },
+        root,
+    )["result"]
+
+    assert not response.get("isError"), response["content"]
+    content = response["structuredContent"]
+    assert content["decision"] == "fail"
+    assert content["call_sites"] is None
+    assert content["call_sites_scan"]["files_scanned"] == 0
+    assert "calls were not checked" in " ".join(content["warnings"])

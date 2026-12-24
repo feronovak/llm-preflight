@@ -121,7 +121,7 @@ def test_catalog_prepare_includes_approved_models(
         "provider": "openai",
         "model": "incumbent",
         "name": "Incumbent",
-        "api_key_env": "MY_OPENAI_KEY",
+        "api_key_env": "MY_OPENAI_KEY",  # pragma: allowlist secret
     }
     approved = tmp_path / "approved.json"
     approved.write_text(json.dumps({"models": [incumbent]}))

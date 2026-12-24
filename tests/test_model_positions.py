@@ -1276,8 +1276,17 @@ def test_unclosed_template_actions_take_linear_time(
             "name: 'demo'\n"
         ),
         "{#\n don't, 'x\n#}\nllm: {\n  model: codestral-2501,\n  x: 'y'\n}\n",
+        # The length of a shell variable opens no Jinja comment.
+        "a: {b: '${#', c: d}\nmodel: codestral-2501\ne: 'x #}'\n",
     ],
-    ids=["action", "comment", "jinja-statement", "jinja-comment", "flow-below"],
+    ids=[
+        "action",
+        "comment",
+        "jinja-statement",
+        "jinja-comment",
+        "flow-below",
+        "shell-length",
+    ],
 )
 def test_a_template_span_hides_no_later_model(tmp_path, text):
     assert _ids(tmp_path, "c.yaml", text) == ["codestral-2501"]

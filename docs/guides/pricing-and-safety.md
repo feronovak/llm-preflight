@@ -46,6 +46,57 @@ Socket-level connection failures are retried according to `retry_on: network`;
 the classification uses the transport exception rather than provider-specific
 error wording.
 
+The maximum cost (`maximum_estimated_cost_usd`, the figure
+`max_estimated_cost_usd` is checked against) counts one input token for every
+UTF-8 byte of the prompt, the system prompt and the `request.provider_options`
+sent to the model, which hold any tool definitions and output schemas. A text
+token covers at least one byte, so that text cannot count for more. The estimated
+cost is lower: it assumes four characters a token, and one for wide characters
+such as Chinese or Japanese, and it leaves `provider_options` out.
+
+The maximum also adds a fixed number of input tokens a request for what a
+provider adds itself:
+
+| Provider | Tokens added a request |
+|---|---|
+| `xai` | 2000 |
+| `minimax` | 300 |
+| `moonshot` | 100 |
+| `anthropic`, `gemini`, `qwen` | 64 |
+| every other provider | 32 |
+
+An `openrouter` model gets the figure of its author, from the start of its model
+ID: `x-ai`, `minimax`, `moonshotai`, `anthropic`, `google` or `qwen`. Any other
+author gets 32. Of these six, the token counts in `docs/data` cover only `qwen`
+through OpenRouter. The figures for the other five there assume the model adds
+what it adds directly.
+
+The figures for `xai`, `minimax`, `moonshot`, `anthropic`, `gemini` and `qwen`,
+and the 32 for `deepseek`, `mistral`, `openai`, `openrouter` and `zai`, come from
+the [recorded runs](observed-model-comparison.md) and leave a margin over them.
+No recorded run covers any other provider, so its 32 is an assumption. The
+recorded runs used no tools: a provider may add instructions of its own when a
+request defines them. Another gateway or an `openai_compatible` endpoint gets 32
+and may add more, depending on the model behind it.
+
+Some settings leave both figures unknown, and a run with
+`max_estimated_cost_usd` is then refused:
+
+- an output limit that is not a positive whole number, such as `null` or `0`;
+- `cachedContent`, `previous_response_id` or `conversation` in
+  `request.provider_options`, which add input the prompt does not show;
+- hosted search or other tools the provider runs, with fees or input that cannot
+  be known: a `tools` entry that is not your own function, `web_search_options`,
+  `search_parameters`, `enable_search`, `plugins`, `mcp_servers` or
+  `data_sources` in `request.provider_options`, or an OpenRouter model ending in
+  `:online`. `search_parameters` counts as not set only when it is absent, `null`
+  or has `"mode": "off"`, since an empty object can search. `web_search_options`
+  counts whenever it is not `null`. The others count as not set when empty or
+  `false`;
+- `request.input_images`.
+
+The refusal names the setting.
+
 The cost ceiling counts output at `request.max_output_tokens`, and no
 output-limit key in `request.provider_options` can raise it: `max_tokens`,
 `max_completion_tokens` and `max_output_tokens` there are refused on every route

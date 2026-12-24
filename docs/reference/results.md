@@ -41,7 +41,7 @@ estimate. The plan's `budget_limits` object holds the configured `max_requests`
 and `max_estimated_cost_usd` (each `null` when unset) and `violations`, the
 refusals the paid-run budget gate would give for this config, in its order:
 incomplete pricing under `require_current_pricing`, possible requests above
-`max_requests`, unknown pricing under a cost cap, and a maximum estimated cost
+`max_requests`, an unknown cost under a cost cap, and a maximum estimated cost
 above the cap. A non-interactive `--dry-run` prints the plan, then exits 2 with
 the first violation's message, and writes no approval receipt; the MCP
 `dry_run_plan` tool returns the plan with `ok: false`. The interactive preview

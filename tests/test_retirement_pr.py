@@ -1376,3 +1376,17 @@ def test_edited_file_git_is_told_not_to_watch_is_refused(
 
     _assert_refused(repo, outcome, "app.py", flag.removeprefix("--"))
     assert _tree(repo) == before
+
+
+def test_unbounded_reason_names_the_setting(rows, spend, repo, monkeypatch, capsys):
+    path = repo / "benchmark.json"
+    config = json.loads(path.read_text())
+    config["request"] = {"max_output_tokens": None}
+    config.pop("max_estimated_cost_usd", None)
+    path.write_text(json.dumps(config))
+
+    result = _prepare(monkeypatch, capsys, repo)
+
+    assert result["approval_line"] is None
+    assert "request.max_output_tokens" in result["reason"]
+    assert "bundled price" not in result["reason"]

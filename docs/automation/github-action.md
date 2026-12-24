@@ -90,7 +90,9 @@ request to the same version.
 ## Paid smoke is opt-in
 
 The action's dry-run step fails when a configured limit is broken, as the
-CLI `--dry-run` exits 2 with the live run's error. Only set `run-paid: "true"`
+CLI `--dry-run` exits 2 with the live run's error. It also fails for a config with
+`prompts` but no `prompt` and no `profiles`, such as a `draft-contract` draft: the
+action takes no prompt name, so set `profiles` to the prompts to run. Only set `run-paid: "true"`
 after a person has reviewed the dry-run bounds and approved the spend. Supply credentials through GitHub Secrets or an approved
 environment; do not commit an environment file or put a key in action inputs.
 

@@ -104,8 +104,25 @@ def test_load_env_file_rejects_an_invalid_variable_name(tmp_path):
     path = tmp_path / ".env.production"
     path.write_text("1INVALID=value\n")
 
-    with pytest.raises(ValueError, match="invalid variable name '1INVALID'"):
+    with pytest.raises(ValueError, match=":1: invalid variable name$"):
         load_env_file(path)
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "OPENAI_API_KEY: sk-test-not-a-real-key==",
+        "c2stdGVzdC1ub3QtYS1yZWFs+a2V5==",  # pragma: allowlist secret
+    ],
+)
+def test_load_env_file_error_does_not_repeat_the_line(tmp_path, line):
+    path = tmp_path / ".env.production"
+    path.write_text(f"# keys\n{line}\n")
+
+    with pytest.raises(ValueError) as exc_info:
+        load_env_file(path)
+
+    assert str(exc_info.value) == f"{path}:2: invalid variable name"
 
 
 def test_load_env_file_strips_unquoted_inline_comments(tmp_path, monkeypatch):

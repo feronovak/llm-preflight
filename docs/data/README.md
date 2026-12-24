@@ -1,6 +1,6 @@
 # Data files
 
-**Last reviewed:** 2026-12-22 · **As of:** v2.33.0
+**Last reviewed:** 2026-12-22 · **As of:** v2.34.0
 
 Recorded observations and ratings kept as evidence for the documentation. Nothing here is read at runtime.
 

@@ -1,6 +1,6 @@
 # Check current native models
 
-**Last reviewed:** 2026-12-22 · **As of:** v2.33.0
+**Last reviewed:** 2026-12-22 · **As of:** v2.34.0
 
 Version 2.23.0 adds native Kimi, MiniMax, Mistral and
 Cohere text routes, GPT-6.1 Terra pricing, GLM Flash siblings and restricted

@@ -2,7 +2,7 @@
 
 <!-- mcp-name: io.github.feronovak/llm-preflight -->
 
-**Last reviewed:** 2026-12-22 · **As of:** v2.33.0
+**Last reviewed:** 2026-12-22 · **As of:** v2.34.0
 
 [![PyPI](https://img.shields.io/pypi/v/llm-preflight)](https://pypi.org/project/llm-preflight/)
 [![Tests](https://github.com/feronovak/llm-preflight/actions/workflows/tests.yml/badge.svg)](https://github.com/feronovak/llm-preflight/actions/workflows/tests.yml)
@@ -43,7 +43,7 @@ The activation command is for POSIX shells; PowerShell uses
 Already have LLM code? `llm-preflight --audit-source .` reports literal model
 IDs marked retired or retiring in the bundled snapshot. It also names the
 Python Claude calls that [still break after a model swap](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/retirements.md#calls-that-still-break-after-a-swap)
-(unreleased). No config or key is
+(2.34.0 or later). No config or key is
 needed. Real output from a one-file fixture repo whose `app.py` names
 `claude-3-opus-20240229` (complete output):
 
@@ -147,38 +147,25 @@ For benchmark runs, read the decision before acting:
 
 ## New
 
-- Your own model rows: put them in `.llm-preflight/models.json` in the project,
-  or pass `--models-data FILE`, to replace bundled price and retirement rows or
-  add models they do not list, without waiting for a release. The Action's
-  `preflight` mode reads the file when it installs this release (not yet
-  verified on a real runner); `attest`, `verify`, `gate`, `retirement-pr` and
-  `canary` do not read it. The MCP
-  server's guidance, the plugin skill and the agent guides now tell an agent to
-  report a bundled retirement that the file replaces. See
-  [your own model rows](https://github.com/feronovak/llm-preflight/blob/main/docs/reference/configuration.md#your-own-model-rows).
-- Stale data on an active model is now a warning. Breaking: `--ci` exits 0 where
-  it exited 3, and `--pricing-check` exits 0 for a stale bundled price where it
-  exited 1. Add `--require-fresh-data` to keep the old exit codes. See the
-  [CLI reference](https://github.com/feronovak/llm-preflight/blob/main/docs/reference/cli.md).
-- Breaking: an announced retirement on a row older than 30 days reports
-  `retiring`, not `stale`, and still exits 3.
-- Breaking: review dates left the plan hash, so a release that only re-dates
-  rows keeps your approvals. Every plan hash changes once: record each approval
-  receipt and standing approval again, add a new approval line to an open
-  retirement fix pull request, and
-  [start a new canary ledger](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/canary.md#record-a-new-approval).
-- JSON and MCP results say where a model fact came from and how old it is
-  (`data_source`, `data_age_days`, `bundled_status`, `replacement_chain`,
-  `routes_to`, `models_data`), and text says when a named replacement is not
-  verified. See
-  [results](https://github.com/feronovak/llm-preflight/blob/main/docs/reference/results.md#where-a-model-fact-came-from).
-- `claude-3-5-sonnet` and its `-latest` and `-0` forms report `matched_id`
-  `claude-3-5-sonnet-20241022`.
+- Call-site check: `--audit-source` reads the Anthropic Messages calls in your
+  Python files and says which still break after the model swap, which need
+  review and which need only the new model ID. It is advisory: add
+  `--fail-on-call-sites` to `--ci` to exit 1 on a call that breaks. JSON and the
+  MCP `audit_source` tool gain `call_sites` and `call_summary`. See
+  [calls that still break after a swap](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/retirements.md#calls-that-still-break-after-a-swap).
+- `migrate` and the MCP `migrate_plan` tool list the calls to change along with
+  a replaced model ID, and count the other references as not checked. `migrate`
+  reads `--source PATH`, or the current directory in a Git work tree.
+- A `retirement-pr` pull request body names the calls that still break after its
+  swaps. It does not edit them.
+- The models data file takes `call_rules` and `behaviours`, so you can add or
+  correct a model's behaviour yourself. See
+  [the models data file](https://github.com/feronovak/llm-preflight/blob/main/docs/reference/configuration-schema.md#call-rules-and-behaviours).
 
 No model is new in this release.
 
-See the [CHANGELOG](https://github.com/feronovak/llm-preflight/blob/main/CHANGELOG.md) for the full 2.33.0 entries, including
-the `Breaking:` changes and the known issues.
+See the [CHANGELOG](https://github.com/feronovak/llm-preflight/blob/main/CHANGELOG.md) for the full 2.34.0 entries, including
+the known issues.
 
 Everything else is on the [releases page](https://github.com/feronovak/llm-preflight/releases).
 
@@ -389,7 +376,7 @@ reports `stable`, `drift` or `inconclusive` against an accepted baseline; paid
 routes run only under a valid standing approval and ledger.
 [`retirement-pr`](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/retirement-fix-pr.md)
 replaces retiring model IDs with the provider-named replacement and writes a
-pull request body; the Action's `mode: retirement-pr` opens the draft pull
+pull request body, which names the calls that still break after the swaps; the Action's `mode: retirement-pr` opens the draft pull
 request. Neither merges.
 
 ### Claude Code plugin
@@ -431,14 +418,14 @@ The server has nine tools:
 
 | Tool | What it does | Can spend money |
 |---|---|---|
-| `audit_source` | Find literal model IDs in workspace files and report retirement and pricing verdicts | no |
+| `audit_source` | Find literal model IDs in workspace files, report retirement and pricing verdicts, and name the calls that still break after a swap | no |
 | `validate_config` | Validate a benchmark config locally | no |
 | `dry_run_plan` | Return a redacted run and cost plan | no |
 | `run_preflight` | Run a preflight; a live run needs `confirm_paid_run` | **yes** |
 | `diff_baseline` | Compare two saved result files | no |
 | `verify` | Report a proof-of-preflight record's integrity and freshness | no |
 | `gate` | Decide offline whether a fresh passing CI record covers the contract | no |
-| `migrate_plan` | Report the provider-named replacement for each retired model | no |
+| `migrate_plan` | Report the provider-named replacement for each retired model and the calls to change with it | no |
 | `draft_contract` | Draft an output contract from your Python models, with the source line of every rule | no |
 
 For an existing contract, begin with `validate_config` and `dry_run_plan`.

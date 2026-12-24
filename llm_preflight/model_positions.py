@@ -471,6 +471,13 @@ _STRING_ENDS = {
 }
 # The `|` or `>` that opens a block string.
 _BLOCK_MARK = re.compile(r"[|>][-+0-9]*")
+# A line's content that starts with a key, spaces and other characters included.
+_KEY_LINE = re.compile(
+    r"(?:(?:\"(?:[^\"\\]|\\.)*\"|'[^']*(?:''[^']*)*')[ \t]*"
+    # A plain key takes the spaces before its colon itself.
+    r"|[^\"'\[{%#\s](?:[^:#]|:(?!\s|$)|(?<!\s)#)*)"
+    r":(?:\s|$)"
+)
 _YAML_BLANK = re.compile(r"(?:\s+|#[^\n]*)*")
 _YAML_NOT_TEXT = {"", "~", "null", "true", "false"}
 _YAML_ENTRY = re.compile(
@@ -505,6 +512,7 @@ def _yaml_hits(text: str) -> Iterator[_Hit]:
     quote = ""  # of a string that is still open
     value_due = True  # whether a node may start on the next line
     scalar: int | None = None  # indent that the rest of a scalar is beyond
+    block_scalar = False  # whether that scalar is a block, which may hold `a: b`
     closing = _LastEnds(text)
     for offset, line in _lines(text):
         rest = None  # of a line where a block string ends
@@ -529,15 +537,18 @@ def _yaml_hits(text: str) -> Iterator[_Hit]:
             continue
         structure = line if rest is None else rest
         depth_after = depth
-        if scalar is not None and indent <= scalar:
+        if scalar is not None and (
+            indent <= scalar or not block_scalar and _key_column(code) is not None
+        ):
             scalar = None
         if scalar is None and structure.strip() and not quote:
             depth_after, opened, value_due = _follow_line(structure, depth, value_due)
             # A line deeper than one that has its value only continues that value.
             if rest is None and not depth and not depth_after and opened is None:
                 value = _without_comment(structure).rstrip()
-                if not value_due or _opens_block(value):
-                    scalar = _scalar_indent(value)
+                block_scalar = _opens_block(value)
+                if block_scalar or not value_due:
+                    scalar = _scalar_indent(value, block_scalar)
             if opened is not None:
                 mark = structure[opened]
                 if closing.has(mark, offset + opened + 1):
@@ -604,14 +615,26 @@ def _opens_block(code: str) -> bool:
     return not words or words[-1].endswith((":", "?", "-"))
 
 
-def _scalar_indent(code: str) -> int:
-    """What the further lines of the scalar on this line are indented beyond."""
+def _key_column(code: str) -> int | None:
+    """Where the key of a line starts, past its list markers."""
     content = code.lstrip(" \t-?")
+    return len(code) - len(content) if _KEY_LINE.match(content) else None
+
+
+def _scalar_indent(code: str, block: bool) -> int | None:
+    """What the further lines of the scalar on this line are indented beyond."""
+    column = _key_column(code)
+    if column is not None:
+        return column
+    content = code.lstrip(" \t-?")
+    # A quoted or bracketed value ends on its line, and so does no scalar at all.
+    if not block and content.startswith(('"', "'", "[", "{", "%", "<")):
+        return None
     indent = len(code) - len(code.lstrip())
-    if _YAML_ENTRY.fullmatch(content):  # beyond the column of the key
-        return len(code) - len(content)
-    # A value with no list marker before it belongs to an earlier line.
-    return indent if content != code.lstrip() else indent - 1
+    if content != code.lstrip():  # after a list marker
+        return indent
+    # The value of an earlier line. A line at indent 0 ends it in any case.
+    return max(indent - 1, 0)
 
 
 def _follow_line(code: str, depth: int, node: bool) -> tuple[int, int | None, bool]:

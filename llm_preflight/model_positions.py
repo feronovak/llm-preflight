@@ -561,26 +561,28 @@ def _yaml_hits(text: str) -> Iterator[_Hit]:
     shapes = _without_templates(text)
     closing = _LastEnds(shapes)
     for (offset, line), (_, shape) in zip(_lines(text), _lines(shapes), strict=True):
-        rest = None  # of a line where a block string ends
+        # A string that is open stops brackets being followed, not lines being read.
+        rest = None  # what to follow of a line that a string reaches into
+        also = ""  # the line where a string ends, read a second way
         if quote:
             end = _STRING_ENDS[quote].match(shape)
-            # Blanked, so that every offset on the line stays where it is.
-            blanked = " " * end.end() if end else ""
-            if depth:  # no key or value is in the text of a string in a flow
-                if not end:
-                    continue
-                line, shape = blanked + line[end.end() :], blanked + shape[end.end() :]
+            rest = ""
+            if end:
                 quote = ""
-            else:  # a block string is still read for keys, but not for flows
-                rest = blanked + shape[end.end() :] if end else ""
-                quote = "" if end else quote
+                # Blanked, so that every offset on the line stays where it is.
+                blanked = " " * end.end()
+                rest = blanked + shape[end.end() :]
+                also = blanked + line[end.end() :]
+                if depth:  # in a flow, the keys are behind the string
+                    line, also = also, line
         indent = len(line) - len(line.lstrip())
         if block is not None:
             if not line.strip() or indent > block:
                 continue
             block = None
         code = _without_comment(line).rstrip()
-        if not code:
+        also = _without_comment(also).rstrip()
+        if not code and not also:
             continue
         structure = shape if rest is None else rest
         depth_after = depth
@@ -602,8 +604,6 @@ def _yaml_hits(text: str) -> Iterator[_Hit]:
                 mark = structure[opened]
                 if closing.has(mark, offset + opened + 1):
                     quote = mark
-                    if depth_after:
-                        code = code[:opened]
         item = _YAML_ITEM.fullmatch(code)
         next_line, awaiting = awaiting, False
         if listing and item and indent >= listing[1]:
@@ -629,28 +629,30 @@ def _yaml_hits(text: str) -> Iterator[_Hit]:
             child = indent if child is None else child
             if indent == child and (entry := _YAML_ENTRY.fullmatch(code)):
                 yield from _entry_hits(offset, entry)
-        quoted = [m.span() for m in re.finditer(_STRING, code)]
-        opens = [start for start, _ in quoted]
-        for match in _YAML_KEY.finditer(code):
-            column = match.start("key")
-            inside = bisect_left(opens, column) - 1
-            if inside >= 0 and column < quoted[inside][1]:
-                continue
-            key = match["key"].strip("\"'")
-            # Both patterns can match nothing, so `match` never returns None;
-            # the type stubs cannot say so.
-            after = _SPACES.match(code, match.end()).end()  # type: ignore[union-attr]
-            start = _YAML_DECORATION.match(code, after).end()  # type: ignore[union-attr]
-            if code.startswith(("|", ">"), start):
-                block = column
-            elif not _is_model_key(key):
-                continue
-            elif start == len(code):
-                listing, child, awaiting = (key, column, None), None, True
-            else:
-                in_flow = depth > 0 or match.group().lstrip().startswith(("{", ","))
-                value = _plain_value(code, start, in_flow)
-                yield from _yaml_value(text, offset + start, value, key)
+        for read in (code, also):
+            quoted = [m.span() for m in re.finditer(_STRING, read)]
+            opens = [start for start, _ in quoted]
+            for match in _YAML_KEY.finditer(read):
+                column = match.start("key")
+                inside = bisect_left(opens, column) - 1
+                if inside >= 0 and column < quoted[inside][1]:
+                    continue
+                key = match["key"].strip("\"'")
+                # Both patterns can match nothing, so `match` never returns None;
+                # the type stubs cannot say so.
+                after = _SPACES.match(read, match.end()).end()  # type: ignore[union-attr]
+                start = _YAML_DECORATION.match(read, after).end()  # type: ignore[union-attr]
+                if read.startswith(("|", ">"), start):
+                    if not quote:  # in the text of a string, no block opens
+                        block = column
+                elif not _is_model_key(key):
+                    continue
+                elif start == len(read):
+                    listing, child, awaiting = (key, column, None), None, True
+                else:
+                    in_flow = depth > 0 or match.group().lstrip().startswith(("{", ","))
+                    value = _plain_value(read, start, in_flow)
+                    yield from _yaml_value(text, offset + start, value, key)
         depth = depth_after
 
 

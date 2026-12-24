@@ -90,7 +90,9 @@ request to the same version.
 ## Paid smoke is opt-in
 
 The action's dry-run step fails when a configured limit is broken, as the
-CLI `--dry-run` exits 2 with the live run's error. Only set `run-paid: "true"`
+CLI `--dry-run` exits 2 with the live run's error. It also fails for a config with
+`prompts` but no `prompt` and no `profiles`, such as a `draft-contract` draft: the
+action takes no prompt name, so set `profiles` to the prompts to run. Only set `run-paid: "true"`
 after a person has reviewed the dry-run bounds and approved the spend. Supply credentials through GitHub Secrets or an approved
 environment; do not commit an environment file or put a key in action inputs.
 
@@ -109,6 +111,9 @@ steps:
     env:
       OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
 ```
+
+If the run is cancelled or times out during the paid smoke, the job summary
+says that provider requests may already have been billed.
 
 The paid path is a one-repetition smoke with no saved result. The action
 temporarily captures its JSON result, appends the privacy-filtered report to
@@ -145,7 +150,10 @@ file changed by an earlier step does not stop it. The paid
 check runs only on a comment `/llm-preflight approve requests=N max-usd=X
 plan=<8 hex>` from an owner, member or collaborator on the open
 `llm-preflight/retirement-fix` pull request of the same repository; the Action
-never merges.
+never merges. A pull request from a fork is never taken for that one, even with
+the same branch name. A later approved check that does not pass turns a ready
+pull request back into a draft, and a cancelled one says in the job summary that
+provider requests may already have been billed.
 
 ## Proof of preflight
 
@@ -157,7 +165,14 @@ described above.
   [preflight record](../guides/proof-of-preflight.md) of the result and its
   SVG card, uploads both as the `llm-preflight-record` artifact, and links the
   artifact from the job summary. The result, which holds the prompts, is not
-  uploaded. A failed or inconclusive run is recorded as such, and the step
+  uploaded. An artifact name is taken once per run attempt, so a further job's
+  record uploads as `llm-preflight-record-<job>-<index>-<attempt>-<digest>`,
+  and the failed first upload shows as an error in the log. A gate workflow
+  copied from an earlier version downloads only `llm-preflight-record`;
+  [update its download step](ci.md#proof-of-preflight-gate) if a run records
+  more than once or you re-run record jobs. A second `attest` step in the same
+  job fails after its paid smoke, and its record is not uploaded. A failed or
+  inconclusive run is recorded as such, and the step
   keeps the run's exit code. The paid smoke is a default `--smoke` run, one
   repetition per prompt, so the record's selection is `--smoke` and a gate
   for it takes `--smoke`. The record names the GitHub Actions run that made

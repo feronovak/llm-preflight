@@ -141,6 +141,7 @@ from .retirements import (
     unique_next_commands,
 )
 from .runner import (
+    STOP_ON_MODES,
     benchmark_run_lock,
     canonical_test_selector,
     console_report,
@@ -149,6 +150,7 @@ from .runner import (
     profile_request_breakdown,
     profile_selector_text,
     redact_result,
+    require_prompt_selection,
     result_failed,
     run_benchmark,
     run_counts,
@@ -1029,6 +1031,15 @@ def _format_contract_check(report: dict[str, Any]) -> str:
     return "\n".join(lines) + "\n"
 
 
+def _prompt_selection_flag(names: list[str]) -> str:
+    """The flag that lets a plan price a config with only `prompts`. `--tests`
+    splits at commas, so it leaves out a name that holds one."""
+    listed = [name for name in names if "," not in name]
+    if len(names) == 1 or not listed:
+        return f"--prompt {shlex.quote(names[0])}"
+    return f"--tests {shlex.quote(','.join(listed))}"
+
+
 def _change_plan_commands(
     config: dict[str, Any], config_path: Path, environment: str | None = None
 ) -> list[str]:
@@ -1038,6 +1049,9 @@ def _change_plan_commands(
     commands = [f"{command} --doctor{suffix} --json"]
     if contract_fixtures_declared(config):
         commands.append(f"{command} --contract-check{suffix} --json")
+    names = [prompt["name"] for prompt in config.get("prompts", [])]
+    if "prompt" not in config and not config.get("profiles") and names:
+        suffix = f" {_prompt_selection_flag(names)}{suffix}"
     commands.append(f"{command} --dry-run{suffix} --json")
     return commands
 
@@ -1210,11 +1224,19 @@ def _output_retirements(plan: dict[str, Any], today: date) -> list[dict[str, Any
     ]
 
 
+def _plan_benchmark(plan: dict[str, Any]) -> Any:
+    """The plan's name as a result names it. The plan keeps a null `name`, so
+    receipts written for it still verify."""
+    return "llm-benchmark" if plan["benchmark"] is None else plan["benchmark"]
+
+
 def dry_run_output(plan: dict[str, Any], today: date | None = None) -> dict[str, Any]:
     """Copy of a plan for stdout: each row's `base_url` masked, and where each
     model fact came from. Receipts hash the plan, never this copy."""
     today = today or today_utc()
     output = {**plan, "models_data": model_data.active_label()}
+    if "benchmark" in plan:
+        output["benchmark"] = _plan_benchmark(plan)
     if "retirements" in plan:
         output["retirements"] = {
             **plan["retirements"],
@@ -1275,11 +1297,11 @@ def _format_dry_run_plan(plan: dict[str, Any]) -> str:
         "unavailable"
         if estimated_cost is None
         else f"${estimated_cost:.6f} nominal"
-        + ("" if maximum_cost is None else f"; up to ${maximum_cost:.6f} with retries")
+        + ("" if maximum_cost is None else f"; up to ${maximum_cost:.6f}")
     )
     lines = [
         "=== RUN PLAN ===",
-        f"Benchmark: {plan['benchmark']}",
+        f"Benchmark: {_plan_benchmark(plan)}",
         f"Models: {models}",
         f"Tests: {', '.join(plan['tests'])}",
         (
@@ -3498,6 +3520,7 @@ def _canary_fingerprints(
 def _canary_approve(args: argparse.Namespace) -> None:
     fingerprints, _tests = _canary_fingerprints(args.config, args.tests)
     config = _migrate_config(args.config)
+    require_prompt_selection(config, args.tests or config.get("profiles"))
     now = datetime.now(timezone.utc)
     try:
         plan = dry_run_plan(config, args.tests, today=now.date())
@@ -4456,7 +4479,7 @@ def main() -> None:
     )
     parser.add_argument(
         "--stop-on",
-        choices=("api-error", "test-fail", "any-fail"),
+        choices=STOP_ON_MODES,
         help="stop after the first model with this failure type",
     )
     parser.add_argument(
@@ -4486,6 +4509,25 @@ def main() -> None:
     overlay = _load_models_data(parser, args.models_data) if reads_models else None
     with model_data.applied(overlay):
         _run_main(parser, args)
+
+
+_LIMIT_KEYS = ("max_requests", "max_estimated_cost_usd", "require_current_pricing")
+
+
+def _quick_limits(path: Path) -> dict[str, Any]:
+    """The spend limits of a config given with `--quick`, and those its
+    environments set. Nothing else in the config applies to a quick run."""
+
+    def limits(settings: Any) -> Any:
+        if not isinstance(settings, dict):
+            return settings  # `apply_environment` refuses it
+        return {key: settings[key] for key in _LIMIT_KEYS if key in settings}
+
+    config = load_config(path)
+    environments = config.get("environments", {})
+    if isinstance(environments, dict):
+        environments = {name: limits(value) for name, value in environments.items()}
+    return {**limits(config), "environments": environments}
 
 
 def _require_fresh_has_effect(args: argparse.Namespace) -> bool:
@@ -4615,6 +4657,7 @@ def _run_main(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None
             if args.dry_run:
                 _check_quick_providers(quick_models)
             config = {
+                **(_quick_limits(args.config) if args.config else {}),
                 "name": "quick",
                 "prompt": args.quick,
                 "models": quick_models,
@@ -4857,6 +4900,7 @@ def _run_main(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None
                     _load_quick_env_file(args)
         validate_prompt_type(config)
         if args.dry_run:
+            require_prompt_selection(config, profile_selector or config.get("profiles"))
             plan = dry_run_plan(
                 config,
                 profile_selector,

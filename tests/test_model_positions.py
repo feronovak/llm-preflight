@@ -2,7 +2,6 @@ import json
 import re
 import subprocess
 import sys
-import time
 from datetime import date
 
 import pytest
@@ -390,23 +389,25 @@ def test_script_environment_model_with_an_empty_default_is_counted(tmp_path, fal
         ("c.yaml", '{model: "a-1"}, '),
     ],
 )
-def test_unclosed_lists_and_long_flow_lines_take_linear_time(tmp_path, name, piece):
-    text = '{"model": 1}\n' + piece * 8_000
-
-    started = time.perf_counter()
-    audit_source_text(tmp_path / name, text, today=TODAY)
-
-    assert time.perf_counter() - started < 2
+def test_unclosed_lists_and_long_flow_lines_take_linear_time(
+    tmp_path, assert_linear_time, name, piece
+):
+    assert_linear_time(
+        lambda text: audit_source_text(tmp_path / name, text, today=TODAY),
+        lambda size: '{"model": 1}\n' + piece * size,
+        8_000,
+    )
 
 
 @pytest.mark.parametrize("name", ["c.ts", "c.yaml"])
-def test_a_long_run_of_spaces_in_a_mapping_takes_linear_time(tmp_path, name):
-    text = "model: {a: b" + " " * 20_000 + "x\n"
-
-    started = time.perf_counter()
-    audit_source_text(tmp_path / name, text, today=TODAY)
-
-    assert time.perf_counter() - started < 1
+def test_a_long_run_of_spaces_in_a_mapping_takes_linear_time(
+    tmp_path, assert_linear_time, name
+):
+    assert_linear_time(
+        lambda text: audit_source_text(tmp_path / name, text, today=TODAY),
+        lambda size: "model: {a: b" + " " * size + "x\n",
+        80_000,
+    )
 
 
 @pytest.mark.parametrize(
@@ -774,43 +775,41 @@ def test_a_quoted_family_string_below_a_secret_key_has_no_name(tmp_path):
 
 
 @pytest.mark.parametrize(
-    ("name", "text"),
+    ("name", "build", "size"),
     [
-        ("c.ts", "model " + "a: b " * 20_000),
-        ("c.yaml", "model: a\nx" + " " * 100_000 + "y\n"),
-        ("c.ts", "model\n" + "/* " * 40_000),
-        ("c.json", '{"model": 1}\n' + "/* " * 40_000),
-        ("c.toml", "model\n" + ".=" * 20_000),
+        ("c.ts", lambda n: "model " + "a: b " * n, 20_000),
+        ("c.yaml", lambda n: "model: a\nx" + " " * n + "y\n", 100_000),
+        ("c.ts", lambda n: "model\n" + "/* " * n, 40_000),
+        ("c.json", lambda n: '{"model": 1}\n' + "/* " * n, 40_000),
+        ("c.toml", lambda n: "model\n" + ".=" * n, 20_000),
     ],
     ids=["script-colons", "yaml-spaces", "script-comments", "json-comments", "dots"],
 )
-def test_hostile_input_takes_linear_time(tmp_path, name, text):
-    started = time.perf_counter()
-
-    _found(tmp_path, name, text)
-
-    assert time.perf_counter() - started < 5
+def test_hostile_input_takes_linear_time(
+    tmp_path, assert_linear_time, name, build, size
+):
+    assert_linear_time(lambda text: _found(tmp_path, name, text), build, size)
 
 
 _BACKSLASH = "\\"
 
 
 @pytest.mark.parametrize(
-    ("suffix", "text"),
+    ("suffix", "build", "size"),
     [
-        (".js", "=/[" * 20_000),
-        (".js", (_BACKSLASH + "`") * 20_000),
-        (".js", (_BACKSLASH + '"') * 20_000),
-        (".js", (_BACKSLASH + "'") * 20_000),
-        (".js", "`${" * 20_000 + "}" * 20_000 + "x" * 100_000),
-        (".py", "p = {" + '"gpt-4": "é", ' * 30_000 + "}"),
-        (".py", "model (\n" + (_BACKSLASH + "`") * 20_000),
-        (".yaml", "p: {" + '"gpt-4": 1, ' * 20_000 + "}"),
-        (".yaml", " " * 100_000 + '"gpt-4" ' * 5_000),
-        (".yaml", "${{ " * 20_000 + '\na: "gpt-4"'),
-        (".json", (_BACKSLASH + '"') * 20_000),
-        (".toml", (_BACKSLASH + '"') * 20_000),
-        (".toml", '"gpt-4".' * 10_000 + "a = 1"),
+        (".js", lambda n: "=/[" * n, 20_000),
+        (".js", lambda n: (_BACKSLASH + "`") * n, 20_000),
+        (".js", lambda n: (_BACKSLASH + '"') * n, 20_000),
+        (".js", lambda n: (_BACKSLASH + "'") * n, 20_000),
+        (".js", lambda n: "`${" * n + "}" * n + "x" * (5 * n), 20_000),
+        (".py", lambda n: "p = {" + '"gpt-4": "é", ' * n + "}", 30_000),
+        (".py", lambda n: "model (\n" + (_BACKSLASH + "`") * n, 20_000),
+        (".yaml", lambda n: "p: {" + '"gpt-4": 1, ' * n + "}", 20_000),
+        (".yaml", lambda n: " " * (5 * n) + '"gpt-4" ' * (n // 4), 20_000),
+        (".yaml", lambda n: "${{ " * n + '\na: "gpt-4"', 20_000),
+        (".json", lambda n: (_BACKSLASH + '"') * n, 20_000),
+        (".toml", lambda n: (_BACKSLASH + '"') * n, 20_000),
+        (".toml", lambda n: '"gpt-4".' * n + "a = 1", 10_000),
     ],
     ids=[
         "script-regex-class",
@@ -828,13 +827,14 @@ _BACKSLASH = "\\"
         "toml-dotted",
     ],
 )
-def test_naming_hostile_input_takes_linear_time(suffix, text):
-    spans = [match.span() for match in re.finditer("gpt-4", text)]
-    started = time.perf_counter()
+def test_naming_hostile_input_takes_linear_time(
+    assert_linear_time, suffix, build, size
+):
+    def run(text):
+        spans = [match.span() for match in re.finditer("gpt-4", text)]
+        naming_spans(text, suffix, spans or [(0, 1)])
 
-    naming_spans(text, suffix, spans or [(0, 1)])
-
-    assert time.perf_counter() - started < 5
+    assert_linear_time(run, build, size)
 
 
 def _named(text, suffix):

@@ -13,8 +13,12 @@ from unicodedata import east_asian_width
 from .catalog import resolve_models
 from .client import (
     PROVIDER_DEFAULTS,
+    is_output_limit,
     needs_mistral_top_p,
+    reply_limit,
     requested_inference_geo,
+    sent_provider_options,
+    unseen_cost_settings,
     validate_native_request_options,
 )
 from .contracts import DEFAULT_REQUEST, profile_request_options
@@ -38,7 +42,10 @@ from .retirements import (
     today_utc,
 )
 from .runner import (
+    benchmark_name,
     profile_selector_text,
+    require_text_prompt,
+    result_model_name,
     run_counts,
     select_test_profiles,
     validate_config_shape,
@@ -51,7 +58,7 @@ def apply_smoke_mode(config: dict[str, Any]) -> dict[str, Any]:
     updated["suite_repetitions"] = 1
     updated["warmups"] = 0
     updated["concurrency"] = 1
-    name = updated.get("name", "llm-benchmark")
+    name = benchmark_name(updated)
     updated["name"] = name if name.endswith("-smoke") else f"{name}-smoke"
     return updated
 
@@ -63,7 +70,7 @@ def apply_migration_check(config: dict[str, Any]) -> dict[str, Any]:
     updated["suite_repetitions"] = 1
     updated["warmups"] = 0
     updated["concurrency"] = 1
-    name = updated.get("name", "llm-benchmark")
+    name = benchmark_name(updated)
     updated["name"] = (
         name if name.endswith("-migration-check") else f"{name}-migration-check"
     )
@@ -183,7 +190,7 @@ def _budget_work(
 
 
 def estimate_prompt_tokens(text: str) -> int:
-    """Conservative pre-run count: wide letters are one token; others are 4 chars."""
+    """Expected input count: wide letters are one token; others are 4 chars."""
     if not text:
         return 0
     wide = 0
@@ -196,29 +203,75 @@ def estimate_prompt_tokens(text: str) -> int:
     return wide + other // 4
 
 
-def _request_cost(
-    model: dict[str, Any], prompt: str, options: dict[str, Any]
+# Tokens a provider may add to a request beyond its text. A provider listed here
+# has recorded runs in `docs/data`; each figure leaves at least half again over
+# the most they show. Every other provider gets the default.
+_PROVIDER_ADDED_TOKENS = {
+    "anthropic": 64,
+    "gemini": 64,
+    "minimax": 300,
+    "moonshot": 100,
+    "qwen": 64,
+    "xai": 2000,
+}
+_DEFAULT_ADDED_TOKENS = 32
+# The author prefix of an OpenRouter model ID, for the providers listed above.
+_OPENROUTER_AUTHORS = {
+    "anthropic": "anthropic",
+    "google": "gemini",
+    "minimax": "minimax",
+    "moonshotai": "moonshot",
+    "qwen": "qwen",
+    "x-ai": "xai",
+}
+
+
+def _added_tokens(model: dict[str, Any]) -> int:
+    """The allowance for one request; a routed model gets its author's."""
+    provider = str(model.get("provider", "openai_compatible"))
+    if provider == "openrouter":
+        # "~author/name-latest" is OpenRouter's alias form.
+        author = str(model.get("model", "")).lstrip("~").partition("/")[0]
+        provider = _OPENROUTER_AUTHORS.get(author.lower(), provider)
+    return _PROVIDER_ADDED_TOKENS.get(provider, _DEFAULT_ADDED_TOKENS)
+
+
+def _max_input_tokens(model: dict[str, Any], *texts: str) -> int:
+    """Upper bound on input: a text token covers at least one UTF-8 byte."""
+    return _added_tokens(model) + sum(
+        len(text.encode("utf-8", "surrogatepass")) for text in texts if text
+    )
+
+
+def _options_text(model: dict[str, Any], options: dict[str, Any]) -> str:
+    """Sent ``provider_options``: tool definitions and schemas are billed input."""
+    sent = sent_provider_options(model, options)
+    if not sent:
+        return ""
+    return json.dumps(sent, ensure_ascii=False, separators=(",", ":"))
+
+
+def _system_text(system_prompt: Any, *, ensure_ascii: bool) -> str:
+    if isinstance(system_prompt, str):
+        return system_prompt
+    return json.dumps(
+        system_prompt,
+        ensure_ascii=ensure_ascii,
+        separators=(",", ":"),
+        sort_keys=True,
+    )
+
+
+def _priced_tokens(
+    model: dict[str, Any],
+    options: dict[str, Any],
+    input_tokens: int,
+    output_tokens: int,
 ) -> float | None:
-    validate_native_request_options(model, options)
-    if options.get("input_images"):
-        # Providers meter image inputs differently; do not turn file dimensions
-        # into a made-up token count for a spend gate.
-        return None
-    system_prompt = options.get("system_prompt", "")
-    system_text = (
-        system_prompt
-        if isinstance(system_prompt, str)
-        else json.dumps(system_prompt, separators=(",", ":"), sort_keys=True)
-    )
-    input_tokens = max(
-        1, estimate_prompt_tokens(prompt) + estimate_prompt_tokens(system_text)
-    )
-    max_output_tokens = int(
-        options.get("max_output_tokens") or options.get("max_tokens") or 256
-    )
+    """One request's cost, at the dearer of the input and cache-write rates."""
     sample: dict[str, Any] = {
         "input_tokens": input_tokens,
-        "output_tokens": max_output_tokens,
+        "output_tokens": output_tokens,
         # Absent means unreported, which prices Gemini 4 as unknown.
         "cache_write_input_tokens": 0,
     }
@@ -234,6 +287,64 @@ def _request_cost(
             return None
         return max(ordinary_cost, write_cost)
     return ordinary_cost
+
+
+def _unknown_cost_settings(model: dict[str, Any], options: dict[str, Any]) -> list[str]:
+    """The settings of one request that leave its cost unknown."""
+    settings = []
+    # Providers meter image inputs differently; do not turn file dimensions into
+    # a made-up token count for a spend gate.
+    if options.get("input_images"):
+        settings.append("request.input_images")
+    if not is_output_limit(reply_limit(options)):
+        legacy = "max_tokens" in options and "max_output_tokens" not in options
+        settings.append(f"request.{'max_tokens' if legacy else 'max_output_tokens'}")
+    return settings + unseen_cost_settings(model, options)
+
+
+def unknown_cost_reason(
+    config: dict[str, Any], models: list[dict[str, Any]] | None = None
+) -> str | None:
+    """Which settings leave the cost unknown; None when only a price is missing."""
+    models = models if models is not None else resolve_models(config)
+    work = _budget_work(config, models)
+    settings = {
+        setting
+        for model in models
+        for _, options in work
+        for setting in _unknown_cost_settings(model, options)
+    }
+    if not settings:
+        return None
+    return f"the cost is unknown because of {', '.join(sorted(settings))}"
+
+
+def _request_costs(
+    model: dict[str, Any], prompt: str, options: dict[str, Any]
+) -> tuple[float | None, float | None]:
+    """One request's expected cost and the most one attempt can cost."""
+    validate_native_request_options(model, options)
+    if _unknown_cost_settings(model, options):
+        return None, None
+    # The estimate runs before the run's own prompt check.
+    require_text_prompt(prompt)
+    limit = reply_limit(options)
+    system_prompt = options.get("system_prompt", "")
+    expected_tokens = max(
+        1,
+        estimate_prompt_tokens(prompt)
+        + estimate_prompt_tokens(_system_text(system_prompt, ensure_ascii=True)),
+    )
+    maximum_tokens = _max_input_tokens(
+        model,
+        prompt,
+        _system_text(system_prompt, ensure_ascii=False),
+        _options_text(model, options),
+    )
+    return (
+        _priced_tokens(model, options, expected_tokens, limit),
+        _priced_tokens(model, options, maximum_tokens, limit),
+    )
 
 
 def estimate_budget(
@@ -256,21 +367,16 @@ def estimate_budget(
     maximum_costs: list[float | None] = []
     for model in models:
         request_costs = [
-            _request_cost(model, prompt, options) for prompt, options in work
+            _request_costs(model, prompt, options) for prompt, options in work
         ]
-        if any(cost is None for cost in request_costs):
-            costs.append(None)
-            maximum_costs.append(None)
-            continue
-        known_costs = [cast(float, cost) for cost in request_costs if cost is not None]
-        costs.append(sum(known_costs))
-        maximum_costs.append(
-            sum(
-                cast(float, cost) * _retry_max_attempts(options)
-                for cost, (_, options) in zip(request_costs, work)
-                if cost is not None
-            )
-        )
+        expected = [cost for cost, _ in request_costs if cost is not None]
+        costs.append(sum(expected) if len(expected) == len(work) else None)
+        highest = [
+            cost * _retry_max_attempts(options)
+            for (_, cost), (_, options) in zip(request_costs, work)
+            if cost is not None
+        ]
+        maximum_costs.append(sum(highest) if len(highest) == len(work) else None)
     cost = (
         None
         if any(item is None for item in costs)
@@ -337,9 +443,8 @@ def budget_limits(
     cost = budget["maximum_estimated_cost_usd"]
     if cost_cap is not None:
         if cost is None:
-            violations.append(
-                "pricing is unknown; cannot enforce max_estimated_cost_usd"
-            )
+            reason = unknown_cost_reason(config, models) or "pricing is unknown"
+            violations.append(f"{reason}; cannot enforce max_estimated_cost_usd")
         elif cost > cost_cap:
             violations.append(
                 f"estimated cost ${cost:.6f} exceeds max_estimated_cost_usd ${cost_cap:.6f}"
@@ -542,6 +647,10 @@ def compare_results(
     }
     thresholds = {**defaults, **(thresholds or {})}
     comparability, warnings, incompatibility = _comparison_evidence(baseline, current)
+    decision = current.get("decision")
+    current_failed = isinstance(decision, dict) and decision.get("state") == "fail"
+    if current_failed:
+        warnings.append("the current result's own decision is fail")
     cost_evidence_unknown = any(
         legacy_cost_evidence(result)
         or (
@@ -647,7 +756,7 @@ def compare_results(
             }
         )
     return {
-        "ok": not any(row["regressions"] for row in rows),
+        "ok": not current_failed and not any(row["regressions"] for row in rows),
         "cost_comparability": "unknown" if cost_evidence_unknown else comparability,
         "comparability": comparability,
         "warnings": warnings,
@@ -873,7 +982,7 @@ _SOURCE_MODEL_KEYS = ("adapter", "response", "latency_seconds", "ttft_seconds")
 
 def _entry_name(entry: dict[str, Any]) -> Any:
     """The name a run gives a model: its `name`, else its model ID."""
-    return entry.get("name", entry.get("model"))
+    return result_model_name(entry)
 
 
 def _matching_source_model(

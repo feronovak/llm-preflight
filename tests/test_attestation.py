@@ -2887,6 +2887,51 @@ def test_verify_and_gate_report_a_record_with_a_non_text_value_as_invalid(
     assert (code, report["reason_code"]) == (1, "inconsistent_record")
 
 
+@pytest.mark.parametrize(
+    "value",
+    [None, 1, ["config"], {"config": True}],
+    ids=["null", "number", "list", "object"],
+)
+def test_verify_and_gate_report_a_record_with_a_non_text_subject_role_as_invalid(
+    monkeypatch, capsys, tmp_path, value
+):
+    monkeypatch.chdir(tmp_path)
+    record = _attest(monkeypatch, capsys, tmp_path)
+    _edit_record(
+        record, lambda body: body["subject"][0]["annotations"].update(role=value)
+    )
+
+    code, out, err = _run(monkeypatch, capsys, "verify", record, "--json")
+
+    assert code == 1, err
+    assert json.loads(out)["integrity"]["ok"] is False
+
+    code, report = _gate(monkeypatch, capsys, "benchmark.json", "--records", record)
+
+    assert (code, report["reason_code"]) == (1, "inconsistent_record")
+
+
+def test_attest_says_a_result_without_request_fingerprints_is_too_old_to_compare(
+    monkeypatch, capsys, tmp_path
+):
+    monkeypatch.chdir(tmp_path)
+    config = _config(tmp_path)
+    path = _result(tmp_path, config)
+    result = json.loads(path.read_text())
+    evidence = result["provenance"]
+    for prompt in evidence["prompts"]:
+        del prompt["request_sha256"]
+    del evidence["evidence_sha256"]
+    evidence["evidence_sha256"] = _fingerprint(evidence)
+    path.write_text(json.dumps(result))
+
+    code, _, err = _run(monkeypatch, capsys, "attest", path, "--config", config)
+
+    assert code == 2
+    assert "too old to compare" in err
+    assert "did not run" not in err
+
+
 def test_attest_refuses_a_result_with_a_non_text_decision_state(
     monkeypatch, capsys, tmp_path
 ):

@@ -266,13 +266,14 @@ class Sandbox:
         smoke="pass",
         env_file="",
         attempt="1",
+        login="maintainer",
     ):
         event = {
             "action": action,
             "comment": {
                 "body": comment,
                 "author_association": association,
-                "user": {"login": "maintainer"},
+                "user": {"login": login},
                 "html_url": "https://github.com/acme/app/pull/1#issuecomment-1",
             },
             "issue": {"number": 1},
@@ -494,6 +495,19 @@ def test_approval_spends_nothing_when_the_permission_cannot_be_read(prepared):
     assert result.returncode != 0
     assert prepared.provider_requests() == 0
     assert prepared.pr("draft") == "true"
+
+
+def test_login_with_an_underscore_may_approve(prepared):
+    result = prepared.approve(
+        prepared.checkout(), prepared.approval_line(), login="mona-cat_octo"
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert prepared.provider_requests() == 1
+    assert prepared.pr("draft") == "false"
+    assert any(
+        "/collaborators/mona-cat_octo/permission" in c for c in prepared.gh_log()
+    )
 
 
 def test_admin_may_approve(prepared):

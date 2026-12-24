@@ -53,7 +53,7 @@ All notable changes to this project are documented here.
 - `openai_compatible` on an OpenRouter `base_url` still sends `models` and `preset`, so another model can answer (since 2.32.0).
 - Some non-native routes still send `stream` and `stream_options`, which can fail a sample or lose its token counts (since 2.32.0).
 - An unknown top-level config key is ignored without a warning, so a misspelled `validation` is not applied (since 2.32.0).
-- The source scan misses a retired ID in some layouts, such as a multi-line YAML `{...}`, so `--ci` can exit 0 (since 2.32.5).
+- The source scan misses a retired ID in some layouts, such as a JavaScript or TypeScript list with a function call before the ID, so `--ci` can exit 0 (since 2.32.5).
 - A broken or hostile file can make the source scan take many seconds (since 2.32.6).
 - 14 retired-model rows go stale on 2027-01-15 and 2027-01-16; `migrate` and `retirement-pr` then skip them (since 2.32.6).
 - An old models data row for an announced retirement is called a `snapshot row`, without the file name (since 2.33.0).

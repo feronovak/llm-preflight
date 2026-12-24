@@ -1032,3 +1032,9 @@ def test_comment_and_flow_layouts_take_linear_time(tmp_path, name, text):
     _found(tmp_path, name, text)
 
     assert time.process_time() - started < 5
+
+
+def test_an_api_key_variable_name_in_a_model_list_is_not_counted(tmp_path):
+    text = 'MODELS = [{"api_key_env": "OPENAI_API_KEY", "key_file": "a b"}]\n'
+
+    assert _found(tmp_path, "app.py", text)["unresolved"] == []

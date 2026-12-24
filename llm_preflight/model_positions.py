@@ -135,6 +135,7 @@ _FILE_NAME = re.compile(
     r"toml|ts|txt|yaml|yml)$",
     re.IGNORECASE,
 )
+_VARIABLE_NAME = re.compile(r"[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+")
 _TEMPLATE = re.compile(r"\$\{|\{\{|\$\(|^\$[A-Za-z_]|^process\.env\b")
 
 
@@ -236,7 +237,13 @@ def _secret_kind(hit: _Hit, bundled: frozenset[str]) -> str | None:
     """
     if _is_model_key(hit.key) and not hit.nested and hit.value.casefold() in bundled:
         return "reference"
-    if not (hit.nested or _MODEL_WORD.fullmatch(_words(hit.key)[-1])):
+    if hit.nested:
+        # A description, or the name of the variable that holds a credential.
+        if _words(hit.key)[-1:] and _words(hit.key)[-1] in _NOT_A_NAME:
+            return None
+        if _VARIABLE_NAME.fullmatch(hit.value):
+            return None
+    elif not _MODEL_WORD.fullmatch(_words(hit.key)[-1]):
         return None
     if hit.runtime or _TEMPLATE.search(hit.value):
         return "runtime_built"

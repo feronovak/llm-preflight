@@ -9177,6 +9177,10 @@ _CONFIG_COMMANDS = {
 }
 
 
+_FOUNDRY_NUMERIC = {"provider": "foundry", "model": 1}
+_FOUNDRY_PRICE_COMMANDS = ("catalog refresh", "catalog probe", "pricing-refresh")
+
+
 def _wrong_shape_cases():
     for command, argv in _APPROVED_COMMANDS.items():
         for shape, bad in _WRONG_APPROVED.items():
@@ -9200,6 +9204,13 @@ def _wrong_shape_cases():
         files = {"config.json": {**_SHAPE_CONFIG, "models": [numeric]}}
         argv = _CONFIG_COMMANDS.get(command, ["config.json", "--doctor"])
         yield pytest.param(argv, files, id=f"{command}-{provider}-number model")
+    files = {"config.json": {**_SHAPE_CONFIG, "models": [_FOUNDRY_NUMERIC]}}
+    for command, argv in (
+        ("pricing-check", ["config.json", "--pricing-check"]),
+        ("catalog flag", ["config.json", "--catalog"]),
+        *((name, _CONFIG_COMMANDS[name]) for name in _FOUNDRY_PRICE_COMMANDS),
+    ):
+        yield pytest.param(argv, files, id=f"{command}-foundry-number model")
     for key in ("provider", "model"):
         approved = {"models": [{**_SHAPE_MODEL, key: ["x"]}]}
         files = {"config.json": _SHAPE_CONFIG, "bad.json": approved}

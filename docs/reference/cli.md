@@ -31,7 +31,9 @@ A JSON file with a value of the wrong shape is such an error, exit 2:
 - in `catalog test` and `catalog refresh`, an approved entry without a `model`, or with a list or object as `model` or `provider`
 - a number or boolean as `discovery`, also in commands that do not read it, such as `--contract-check`
 - a list or object as a model's or discovery source's `provider`, as `timeout_seconds` or as `retry.max_attempts`
-- a number or boolean as a `model` ID in a dry run or `--doctor`, and in a live run on `openai`, or on `foundry` unless the entry has both of your own prices
+- a number or boolean as a `model` ID in a dry run, `--interactive` or `--doctor`, and in a live run on `openai`; on `foundry`, unless the entry has both of your own prices, in every command that looks up its price, such as `--pricing-check`, `--catalog` and `pricing-refresh`
+
+With `--interactive --approve-to`, a wrong-shaped approved file exits 2 after the run; the `error:` line names the saved result.
 
 `gate` exits 3 (cannot decide) for a config nested too deeply to read.
 

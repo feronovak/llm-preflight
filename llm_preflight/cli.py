@@ -1153,6 +1153,7 @@ def dry_run_plan(
     printed plans go through `dry_run_output`. `owner_models` is the owner's
     original model rows when `config["models"]` already holds resolved rows.
     """
+    _require_text_model_ids(config.get("models", []))
     budget_config = _budget_config(config, profile_selector)
     budget = estimate_budget(budget_config)
     configured_profiles = budget_config.get("profiles")
@@ -3099,7 +3100,9 @@ def interactive_promote_models(
     if _result_exit_code(result) != 0:
         return
     approved = (
-        _load_model_file(approved_path) if approved_path.exists() else {"models": []}
+        _load_approved_routes(approved_path)
+        if approved_path.exists()
+        else {"models": []}
     )
     approved_keys = {
         (item.get("provider", "openai_compatible"), item["model"])
@@ -5061,11 +5064,7 @@ def _run_main(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None
         validate_prompt_type(config)
         # Other live routes send a number as it is, so they keep running.
         _require_text_model_ids(
-            [
-                model
-                for model in config.get("models", [])
-                if args.dry_run or _live_run_reads_id_as_text(model)
-            ]
+            [m for m in config.get("models", []) if _live_run_reads_id_as_text(m)]
         )
         if args.dry_run:
             require_prompt_selection(config, profile_selector or config.get("profiles"))
@@ -5221,6 +5220,13 @@ def _run_main(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None
                 f"{_IN_A_TERMINAL}, or use models approve PROVIDER:MODEL --from "
                 f"RESULT ({saved})",
             )
+        except ValueError as exc:
+            print(
+                f"{_display_command()}: error: {redact_secrets(str(exc))}; "
+                f"the result was saved to {path}",
+                file=sys.stderr,
+            )
+            raise SystemExit(2) from None
 
 
 if __name__ == "__main__":

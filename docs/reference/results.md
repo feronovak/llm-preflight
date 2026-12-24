@@ -310,7 +310,9 @@ object: `ok`, `comparability`, `cost_comparability`, `warnings` and `models[]`. 
 `latency_p95_delta_seconds`, `success_rate_delta`, `valid_output_rate_delta`,
 `cost_delta_usd`, and `regressions`. An added model has `status: "added"` and
 no regression by itself. A removed model has `status: "removed"` and counts as a
-regression; incompatible results mark every row `incompatible`. A non-empty `regressions` list makes `--ci` exit 1.
+regression; incompatible results mark every row `incompatible`. A non-empty `regressions` list makes `--ci` exit 1. So does
+a current result whose own decision is `fail`, for example because an added
+model failed: `ok` is then `false` and `warnings` says so.
 
 ## Source audit JSON
 

@@ -83,7 +83,8 @@ An agent must not:
 
 ## CI handoff
 
-Store a reviewed baseline and fail CI on configured regressions. The first
+Store a reviewed baseline and fail CI on configured regressions, or when the
+current result's own decision is `fail`. The first
 command below makes **paid requests** for live models; use it only in a trusted
 job after authorizing the same reviewed request/cost bounds:
 

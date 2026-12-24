@@ -4,6 +4,10 @@ All notable changes to this project are documented here.
 
 ## Unreleased
 
+### Added
+
+- `--audit-source` takes `--to MODEL`, and the MCP `audit_source` tool `to`: every checked call of that model's provider is then judged against it, not against its own model or the named replacement. MODEL needs a behaviour row, which today only Anthropic models have; any other is refused with exit 2 (a tool error over MCP). For a retired or retiring MODEL the report gives its status and date, and no call is `ok` or `swap_only`. Without it, output is unchanged. See [calls that still break after a swap](docs/guides/retirements.md#calls-that-still-break-after-a-swap).
+
 ### Fixed
 
 - Breaking: the maximum cost shown before a run could be too low. It now counts one input token for every UTF-8 byte of prompt and system text and of the sent `provider_options`, such as tool definitions and output schemas, plus a fixed number a request for what the provider adds (32 to 2000, the most for xAI models, also through OpenRouter), instead of one for every four characters, so it is higher and a run can now exceed `max_estimated_cost_usd`; for long prompts the input part is about four times higher in English, about eight times in Cyrillic and about twelve times in scripts such as Hindi or Thai. The estimated cost is unchanged. Record approval receipts and canary approvals again, and raise a cost limit the new maximum passes. See [the maximum cost](docs/guides/pricing-and-safety.md).

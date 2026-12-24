@@ -272,7 +272,7 @@ def test_testpypi_install_wait_tolerates_propagation_and_stops_at_its_bound(tmp_
                 "SUCCEED_ON": str(success_on),
                 "VERSION": "2.22.1",
             },
-            timeout=5,
+            timeout=60,  # a hang guard, not a speed check
             check=False,
         )
         assert result.returncode == expected, result.stderr

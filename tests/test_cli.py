@@ -2815,13 +2815,25 @@ def test_models_approve_keeps_the_settings_of_the_config_that_ran(
                 "prompt": "Reply OK",
                 "repetitions": 1,
                 "warmups": 0,
-                "models": [{"provider": "mock", "model": "candidate", **settings}],
+                "validation": {"regex": "^ok$"},
+                "models": [
+                    {
+                        "provider": "mock",
+                        "model": "candidate",
+                        "response": "ok",
+                        **settings,
+                    }
+                ],
             }
         )
     )
     monkeypatch.chdir(tmp_path)
     _main_output(monkeypatch, capsys, config, "--json")
     (result_path,) = (tmp_path / "results").glob("*.json")
+    result = json.loads(result_path.read_text())
+    # A mock-only run is inconclusive, and only a passing result can be approved.
+    result["decision"]["state"] = "pass"
+    result_path.write_text(json.dumps(result))
 
     (entry,) = _approve_from(monkeypatch, tmp_path, result_path, "mock:candidate")
 

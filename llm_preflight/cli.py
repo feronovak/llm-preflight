@@ -75,6 +75,8 @@ from .contracts import (
 from .eligibility import eligibility_next_step, smoke_eligibility_report
 from .env import load_env_file, resolve_config_env_file
 from .features import (
+    _matching_source_model,
+    _priced_by_overlay,
     apply_environment,
     apply_migration_check,
     apply_model_aliases,
@@ -2498,6 +2500,27 @@ def _watch_new_main(argv: list[str], prog: str | None = None) -> None:
         raise SystemExit(exit_code)
 
 
+_PRICE_KEYS = (
+    "input_cost_per_million",
+    "output_cost_per_million",
+    "cached_input_cost_per_million",
+    "cache_write_input_cost_per_million",
+    "pricing_tiers",
+    "pricing_metadata",
+)
+
+
+def _configured_settings(model: dict[str, Any], source_config: Any) -> dict[str, Any]:
+    """What the config that ran set for a result model, which its row may drop.
+
+    The route stays the row's, and prices from models data are left for the
+    next run to read again, as `--replay` does.
+    """
+    entry = _matching_source_model(model, source_config)
+    dropped = {"base_url", *(_PRICE_KEYS if _priced_by_overlay(entry) else ())}
+    return {key: value for key, value in entry.items() if key not in dropped}
+
+
 def _approve_model_main(argv: list[str]) -> None:
     parser = _Parser(
         prog=f"{_display_command()} models approve",
@@ -2553,10 +2576,10 @@ def _approve_model_main(argv: list[str]) -> None:
         "max_tokens_parameter",
         "capabilities",
         "supports_temperature",
-        "input_cost_per_million",
-        "output_cost_per_million",
+        *_PRICE_KEYS,
     )
-    approved_model = {key: match[key] for key in model_keys if key in match}
+    recorded = {**_configured_settings(match, result.get("source_config")), **match}
+    approved_model = {key: recorded[key] for key in model_keys if key in recorded}
     if "base_url" in approved_model:
         try:
             approved_model["base_url"] = restored_base_url(

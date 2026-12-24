@@ -2,6 +2,13 @@
 
 All notable changes to this project are documented here.
 
+## Unreleased
+
+### Fixed
+
+- A malformed env file line no longer puts its text in the error. The error from the command line, `--doctor` and the MCP server now names only the file and line number, so a mistyped line cannot print an API key.
+- `models approve` keeps the settings from the config that ran: `api_key_env`, `api_version`, `supports_temperature`, `max_tokens_parameter` and your prices, including cached-input and tiered prices. They were silently left out of the approved entry. Entries approved earlier are not changed, so add the missing settings to them by hand. See [subcommands](docs/reference/cli.md#subcommands).
+
 ## 2.34.1 - 2026-12-24
 
 ### Fixed

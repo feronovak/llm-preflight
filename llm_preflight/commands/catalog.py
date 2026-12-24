@@ -168,25 +168,7 @@ def _select_numbered_models(
         if item.isdigit():
             indexes.update(common.selected_numbers(item, len(models)))
             continue
-        provider, separator, family = item.partition("/")
-        provider_matches = {
-            index
-            for index, model in enumerate(models)
-            if model.get("provider", "openai_compatible").casefold()
-            == provider.casefold()
-        }
-        exact_matches = {
-            index
-            for index in provider_matches
-            if separator and models[index]["model"].casefold() == family.casefold()
-        }
-        matches = exact_matches or {
-            index
-            for index in provider_matches
-            if not separator
-            or models[index]["model"].casefold().startswith(family.casefold() + "/")
-            or models[index]["model"].casefold().startswith(family.casefold() + "-")
-        }
+        matches = model_catalog.matching_models(models, item)
         if not matches:
             raise ValueError(
                 "select model numbers, a provider, provider/family, or all"

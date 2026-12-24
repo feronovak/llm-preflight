@@ -6,7 +6,7 @@ All notable changes to this project are documented here.
 
 ### Fixed
 
-- Call-site check: a module constant that another scanned file changes (`app.MODEL = ...`, `setattr(app, "MODEL", ...)`) is no longer read, so its call is `needs_review`. Breaking: with `--ci --fail-on-call-sites`, such a call exited 1 on 2.34.1, a false failure that was new in that version, and now exits 0. The same applies to a `{...}` or list constant that another file copies, returns or passes on, such as `{**app.KW}`, also when its call does break. See [calls that still break after a swap](docs/guides/retirements.md#calls-that-still-break-after-a-swap).
+- Call-site check: a module constant that another scanned file changes (`app.MODEL = ...`, `setattr(app, "MODEL", ...)`) is no longer read, so its call is `needs_review`. Breaking: with `--ci --fail-on-call-sites`, such a call exited 1 on 2.34.1, a false failure that was new in that version, and now exits 0. The same applies to a `{...}` or list constant that another file copies, returns or passes on, such as `{**app.KW}`, also when its call does break. An import that can mean more than one scanned file, such as `import app` with `a/app.py` and `b/app.py`, drops the constant in each, also where the call does break. See [calls that still break after a swap](docs/guides/retirements.md#calls-that-still-break-after-a-swap).
 - The `refused_with` field of a models data file needs llm-preflight 2.34.1 or later; 2.34.0 refuses the file.
 
 ## 2.34.1 - 2026-12-24

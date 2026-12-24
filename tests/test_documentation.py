@@ -2850,6 +2850,7 @@ def test_retirements_guide_says_what_other_files_are_read_for():
         "Each call is read from its own file.",
         'setattr(app, "MODEL", ...)',
         "`app.__dict__`",
+        "`__import__`",
         "`monkeypatch.setattr` and `mock.patch` are not counted",
         "in any scanned file",
     ):
@@ -2860,4 +2861,22 @@ def test_retirements_guide_says_what_other_files_are_read_for():
 def test_retirements_guide_names_the_indirect_changes_that_are_not_seen():
     guide = " ".join((ROOT / "docs/guides/retirements.md").read_text().split())
 
-    assert "a module reached through a second alias, a loop or `__import__`" in guide
+    assert "a module reached through `__import__`, a loop, a second alias" in guide
+
+
+def test_the_guide_and_changelog_say_an_import_can_drop_more_than_one_file():
+    for page in ("docs/guides/retirements.md", "CHANGELOG.md"):
+        words = " ".join((ROOT / page).read_text().split())
+        assert "can mean more than one scanned file" in words, page
+
+
+def test_retirements_guide_gives_unseen_changes_as_examples():
+    guide = " ".join((ROOT / "docs/guides/retirements.md").read_text().split())
+
+    for text in (
+        "for example",
+        "`self.cfg = app`",
+        "`a, b = app, 1`",
+        "`getattr(app, ",
+    ):
+        assert text in guide

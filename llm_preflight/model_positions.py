@@ -1027,6 +1027,8 @@ class Call:
     response_leaves: bool = False
     path: str = ""
     unread_fields: frozenset[str] = frozenset()
+    # The call as its file alone writes it, when other files' changes were applied.
+    first: Call | None = None
 
     def literal(self, name: str) -> str | None:
         """The string an argument is written as; None for anything else."""
@@ -1172,6 +1174,8 @@ class Outside:
 
     rebound: frozenset[str] = frozenset()
     held: frozenset[str] = frozenset()  # matters for a dict or list only
+    # An item is read and kept: matters for a dict or list that nests another.
+    read: frozenset[str] = frozenset()
 
 
 NOTHING_OUTSIDE = Outside()
@@ -1228,6 +1232,7 @@ class _Scopes:
             and (
                 isinstance(values[0], ast.Constant)
                 or name not in self.outside.held
+                and (name not in self.outside.read or _is_flat(values[0], module))
                 and all(
                     _only_sends(self.parents, use)
                     for use in self.names.get((tree, name), [])
@@ -1390,6 +1395,70 @@ def _only_sends(parents: dict[ast.AST, ast.AST], use: ast.expr) -> bool:
     if isinstance(parent, ast.keyword):
         return _only_reads(parents[parent])
     return _only_reads(parent) or _only_looks(use, parent)
+
+
+def _is_flat(node: ast.expr, module: _Scope) -> bool:
+    """Whether a container holds only strings and numbers, so that nothing read
+    out of it can change it."""
+    if isinstance(node, ast.Dict) and None not in node.keys:
+        items = node.values
+    elif isinstance(node, ast.List | ast.Tuple):
+        items = node.elts
+    elif isinstance(node, ast.Call) and not node.args:
+        if any(keyword.arg is None for keyword in node.keywords):
+            return False
+        items = [keyword.value for keyword in node.keywords]
+    else:
+        return False
+    return all(_is_scalar(item, module) for item in items)
+
+
+def _is_scalar(node: ast.expr, module: _Scope) -> bool:
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub):
+        node = node.operand
+    if isinstance(node, ast.Name):
+        values = module.bindings.get(node.id, [])
+        return len(values) == 1 and isinstance(values[0], ast.Constant)
+    return isinstance(node, ast.Constant)
+
+
+# Methods of a dict or list that hand out what it holds and change nothing.
+_ITEM_READERS = frozenset({"count", "get", "index", "items", "keys", "values"})
+
+
+def _item_read(parents: dict[ast.AST, ast.AST], node: ast.expr) -> ast.expr | None:
+    """The expression that reads an item of `node`; None if it does anything else."""
+    parent = parents[node]
+    if isinstance(parent, ast.Subscript) and node is parent.value:
+        # A slice is a copy.
+        reads = isinstance(parent.ctx, ast.Load) and not isinstance(
+            parent.slice, ast.Slice
+        )
+        return parent if reads else None
+    if isinstance(parent, ast.Attribute) and parent.attr in _ITEM_READERS:
+        call = parents[parent]
+        return call if isinstance(call, ast.Call) and call.func is parent else None
+    return None
+
+
+def _use_of_imported(parents: dict[ast.AST, ast.AST], node: ast.expr) -> str | None:
+    """What another file's use of a value may do to it.
+
+    None when it cannot change it, `read` when it keeps an item of it, else
+    `held`.
+    """
+    if _only_sends(parents, node):
+        return None
+    parent = parents[node]
+    looped = isinstance(parent, ast.For | ast.AsyncFor | ast.comprehension)
+    if looped and node is parent.iter:  # type: ignore[attr-defined]
+        return "read"
+    item = _item_read(parents, node)
+    if item is None:
+        return "held"
+    while (inner := _item_read(parents, item)) is not None:
+        item = inner
+    return None if _only_sends(parents, item) else "read"
 
 
 def _only_looks(node: ast.AST, parent: ast.AST) -> bool:
@@ -1760,28 +1829,27 @@ def _module_named(name: str) -> set[Module]:
 
 def _imported_module(call: ast.Call) -> set[Module]:
     """What `import_module` is asked for. A relative name starts at its package
-    argument; without a literal one, only the rest of the name is known."""
+    argument; without a literal one, an empty first part marks the rest."""
     name = _text(call.args[0]) if call.args else ""
     rest = name.lstrip(".")
     above = len(name) - len(rest) - 1
     if above < 0:
         return _module_named(name)
     argument = call.args[1] if len(call.args) > 1 else _keyword(call, "package")
-    package = _module_named(_text(argument)) if argument else set()
-    base = next(iter(package), ())
-    return {
-        base[: max(len(base) - above, 0)] + module for module in _module_named(rest)
-    }
+    package = _text(argument) if argument else ""
+    base = tuple(package.split(".")) if package else ("",)
+    if package:
+        base = base[: max(len(base) - above, 0)]
+    return {base + module for module in _module_named(rest)}
 
 
 def outside_changes(
     text: str, file: Module, root: str, stems: AbstractSet[str]
-) -> Iterator[tuple[Module, str, bool]]:
+) -> Iterator[tuple[Module, str, str]]:
     """What a file may change in the modules whose last name is in `stems`.
 
-    Yields the module, the name (`*` for one built at run time) and whether the
-    file binds it anew; if not, it only holds the value, which can change a dict
-    or list.
+    Yields the module, the name (`*` for one built at run time) and the field of
+    `Outside` it belongs to.
     """
     tree = parse_python(text)
     if tree is None:
@@ -1796,15 +1864,18 @@ def outside_changes(
         if isinstance(node, ast.Call):
             if _dotted(node.func) in _ATTRIBUTE_WRITERS and len(node.args) > 1:
                 name = _text(node.args[1]) or "*"
-                yield from ((module, name, True) for module in imports.of(node.args[0]))
+                modules = imports.of(node.args[0])
+                yield from ((module, name, "rebound") for module in modules)
         elif isinstance(node, ast.Attribute | ast.Name):
-            binds = not isinstance(node.ctx, ast.Load)
-            if binds and isinstance(node, ast.Name):
+            kind: str | None = "rebound"
+            if isinstance(node.ctx, ast.Load):
+                kind = _use_of_imported(parents, node)
+            elif isinstance(node, ast.Name):
                 if not isinstance(parent, ast.AugAssign):
                     continue  # this file's own name
-                binds = False  # `+=` changes an imported list in place
-            elif not binds and _only_sends(parents, node):
+                kind = "held"  # `+=` changes an imported list in place
+            if kind is None:
                 continue
             for dotted in imports.of(node):
                 if len(dotted) > 1:
-                    yield dotted[:-1], dotted[-1], binds
+                    yield dotted[:-1], dotted[-1], kind

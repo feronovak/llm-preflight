@@ -44,14 +44,19 @@ def read_calls(
     belongs to the SDK's provider, or when it passes `max_tokens` and a model
     that cannot be read.
     """
-    calls = python_calls(text, outside)
+    calls = python_calls(text)
     if calls is None:
         return None
+    again = calls
+    if outside != NOTHING_OUTSIDE:
+        # Paired by position: the file alone decides which calls count.
+        reread = python_calls(text, outside) or calls
+        again = [replace(new, first=old) for old, new in zip(calls, reread)]
     return [
-        replace(call, path=path)
-        for call in calls
-        if ("model" in call.arguments or call.unread)
-        and (call.imported or _may_be_providers(call, provider_of))
+        replace(new, path=path)
+        for old, new in zip(calls, again)
+        if ("model" in old.arguments or old.unread)
+        and (old.imported or _may_be_providers(old, provider_of))
     ]
 
 
@@ -74,21 +79,20 @@ def changed_outside(
         by_name.setdefault(module[-1], []).append(path)
     spelled = [_spells(path, modules[path], names) for path, names in wanted.items()]
     stems = {modules[path][-1] for path in wanted}
-    rebound: dict[str, set[str]] = {}
-    held: dict[str, set[str]] = {}
+    known = set(modules.values())
+    found: dict[str, dict[str, set[str]]] = {}
     for path, text in sources.items():
         if not any(spells(text) for spells in spelled):
             continue
         init = ("__init__",) if _is_package(path) else ()
-        for module, name, binds in outside_changes(
-            text, modules[path] + init, root, stems
-        ):
-            for target in _named(module, modules, by_name.get(module[-1], [])):
+        changes = set(outside_changes(text, modules[path] + init, root, stems))
+        for module, name, kind in changes:
+            for target in _named(module, path, modules, by_name, known - {(root,)}):
                 if target in wanted and name in wanted[target] | {"*"}:
-                    (rebound if binds else held).setdefault(target, set()).add(name)
+                    found.setdefault(target, {}).setdefault(kind, set()).add(name)
     return {
-        path: Outside(frozenset(rebound.get(path, ())), frozenset(held.get(path, ())))
-        for path in rebound.keys() | held.keys()
+        path: Outside(**{kind: frozenset(names) for kind, names in kinds.items()})
+        for path, kinds in found.items()
     }
 
 
@@ -108,26 +112,52 @@ def _spells(path: str, module: Module, names: set[str]) -> Callable[[str], bool]
 
     A cheap test that spares parsing every file a second time.
     """
-    words = "|".join(map(re.escape, sorted(names)))
-    constant = re.compile(rf"\b(?:setattr|delattr|{words})\b")
+    words = sorted({*names, "setattr", "delattr"})
+    constant = re.compile(rf"\b(?:{'|'.join(map(re.escape, words))})\b")
+
+    def changes(text: str) -> bool:
+        return any(w in text for w in words) and bool(constant.search(text))
+
     if _is_package(path):  # `from . import NAME` does not spell the package
-        return lambda text: bool(constant.search(text))
-    stem = re.compile(rf"\b{re.escape(module[-1])}\b")
-    return lambda text: bool(stem.search(text) and constant.search(text))
+        return changes
+    last = module[-1]
+    stem = re.compile(rf"\b{re.escape(last)}\b")
+    # The plain search first: it is far cheaper over many files.
+    return lambda text: last in text and bool(stem.search(text)) and changes(text)
 
 
-def _named(module: Module, modules: dict[str, Module], paths: list[str]) -> list[str]:
-    """The files a dotted name fits best.
+def _named(
+    module: Module,
+    importer: str,
+    modules: dict[str, Module],
+    by_name: dict[str, list[str]],
+    known: set[Module],
+) -> list[str]:
+    """The files an import in `importer` can mean.
 
-    A file fits when its path ends in the whole name. Otherwise the whole path of
-    the file has to end the name, as with `app.py` scanned inside `pkg`; the
-    longest such path wins. A shared last name alone is another module.
+    A module beside the importer comes first; inside a package the same name at
+    the root can be meant too. Then every file whose path ends in the whole name.
+    Last, a file whose whole path ends the name, as with `app.py` scanned inside
+    `pkg`, unless the part before it is a scanned module, which then holds the
+    name itself.
     """
+    here: Module | None = PurePath(importer).parent.parts
+    if not module[0]:  # relative to a package named at run time
+        module, here = module[1:], None
+    paths = by_name.get(module[-1], [])
+    if here is not None and (
+        beside := [p for p in paths if modules[p] == here + module]
+    ):
+        if here and str(PurePath(importer).parent / "__init__.py") in modules:
+            beside += [p for p in paths if modules[p] == module]
+        return beside
     if fits := [p for p in paths if modules[p][-len(module) :] == module]:
         return fits
     for size in range(len(module) - 1, 0, -1):
         if fits := [p for p in paths if modules[p] == module[-size:]]:
-            return fits
+            before = module[:-size]
+            holds = before in known or (here is not None and here + before in known)
+            return [] if holds else fits
     return []
 
 
@@ -334,6 +364,16 @@ def _findings(
     return findings, unread
 
 
+def _add_no_break(findings: list[dict[str, Any]], alone: list[dict[str, Any]]) -> None:
+    """A value no longer read must not make a call fail: what breaks has to break
+    as the file alone reads it too. An unread `extra_body` would otherwise leave
+    the argument it replaces to be judged."""
+    broke = {(f["rule"], f["field"]) for f in alone if f["effect"] == "breaks"}
+    for item in findings:
+        if item["effect"] == "breaks" and (item["rule"], item["field"]) not in broke:
+            item["effect"] = "may_break"
+
+
 def _row(provider: str, model: str, today: date) -> tuple[dict[str, Any], str] | None:
     """The model's behaviour row; an alias reads the row its verdict matched."""
     row = behaviour(provider, model)
@@ -389,6 +429,8 @@ def _site(
             reason = f"no behaviour row for {shown or 'this model'}"
             continue
         found, missed = _findings(call, *row)
+        if call.first:
+            _add_no_break(found, _findings(call.first, *row)[0])
         unread |= missed
         keys = {(item["rule"], item["field"]) for item in found}
         shared = keys if shared is None else shared & keys

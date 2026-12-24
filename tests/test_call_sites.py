@@ -1912,3 +1912,240 @@ def test_a_file_with_an_odd_name_does_not_stop_the_audit(tmp_path):
     files = {"app.py": _caller(ASKS["number"]), "..py": "x = 1\n"}
 
     assert _results(tmp_path, files) == {"app.py": "still_breaks"}
+
+
+# Which scanned file an import means.
+
+
+def _two(tmp_path, change, *, first, second, extra=None):
+    files = {
+        first: _caller(ASKS["number"]),
+        second: _caller(ASKS["number"]),
+        **change,
+        **(extra or {}),
+    }
+    results = _results(tmp_path, files)
+    return results[first], results[second]
+
+
+def test_a_module_beside_the_importer_wins(tmp_path):
+    change = {"a/main.py": "import config\nconfig.TEMP = 1\n"}
+
+    assert _two(tmp_path, change, first="a/config.py", second="b/config.py") == (
+        "needs_review",
+        "still_breaks",
+    )
+
+
+def test_a_module_at_the_root_beside_the_importer_wins(tmp_path):
+    change = {"main.py": "import config\nconfig.TEMP = 1\n"}
+
+    assert _two(tmp_path, change, first="config.py", second="b/config.py") == (
+        "needs_review",
+        "still_breaks",
+    )
+
+
+def test_an_import_from_a_package_can_mean_its_sibling_or_the_root(tmp_path):
+    change = {"pkg/x.py": "import config\nconfig.TEMP = 1\n"}
+
+    assert _two(
+        tmp_path,
+        change,
+        first="config.py",
+        second="pkg/config.py",
+        extra={"pkg/__init__.py": ""},
+    ) == ("needs_review", "needs_review")
+
+
+def test_a_relative_name_of_an_unknown_package_drops_both(tmp_path):
+    change = {
+        "a/x.py": "import importlib\nimportlib.import_module('.app', name).TEMP = 1\n"
+    }
+
+    assert _two(tmp_path, change, first="a/app.py", second="b/app.py") == (
+        "needs_review",
+        "needs_review",
+    )
+
+
+@pytest.mark.parametrize(
+    ("importer", "change"),
+    [
+        ("main.py", "from main import app\napp.TEMP = 1\n"),
+        ("main.py", "import main\nmain.app.TEMP = 1\n"),
+        ("main/__init__.py", "from main import app\napp.TEMP = 1\n"),
+    ],
+    ids=["from", "attribute", "package"],
+)
+def test_a_name_in_a_scanned_module_is_not_a_root_file(tmp_path, importer, change):
+    files = {"app.py": _caller(ASKS["number"]), importer: "", "other.py": change}
+
+    assert _results(tmp_path, files) == {"app.py": "still_breaks"}
+
+
+def test_a_scan_inside_a_package_still_matches_its_name(tmp_path):
+    root = tmp_path / "project"
+    files = {
+        "app.py": _caller(ASKS["number"]),
+        "__init__.py": "",
+        "other.py": "from project import app\napp.TEMP = 1\n",
+    }
+
+    assert _results(root, files) == {"app.py": "needs_review"}
+
+
+def test_a_name_is_searched_only_in_texts_that_hold_the_module(monkeypatch):
+    searched = []
+    compile_ = call_sites.re.compile
+
+    class Spy:
+        def __init__(self, pattern):
+            self.real = compile_(pattern)
+
+        def search(self, text):
+            searched.append(text)
+            return self.real.search(text)
+
+    monkeypatch.setattr(call_sites.re, "compile", Spy)
+    spells = call_sites._spells("config.py", ("config",), {"TEMP"})
+
+    assert not spells("TEMP = 1\n")
+    assert spells("import config\nconfig.TEMP = 1\n")
+    assert "TEMP = 1\n" not in searched
+
+
+# Another file reads an item of a dict or list.
+
+NESTED = (
+    "import anthropic\n"
+    "KW = {'temperature': 0, 'metadata': {'user_id': 'a'}}\n"
+    "def ask():\n"
+    "    client.messages.create(model='claude-sonnet-5-6', **KW)\n"
+)
+
+
+@pytest.mark.parametrize(
+    "read",
+    [
+        "print(app.KW['temperature'])\n",
+        "app.KW.get('temperature')\n",
+        "t = app.KW['temperature']\n",
+        "tune(app.KW.get('temperature', 1))\n",
+        "for key in app.KW:\n    pass\n",
+        "for key, value in app.KW.items():\n    pass\n",
+        "names = list(app.KW.keys())\n",
+        "from app import KW\nt = KW['temperature']\n",
+    ],
+)
+def test_reading_an_item_of_a_flat_constant_keeps_the_verdict(tmp_path, read):
+    files = {"app.py": _caller(ASKS["dict"]), "other.py": f"import app\n{read}"}
+
+    assert _results(tmp_path, files) == {"app.py": "still_breaks"}
+
+
+@pytest.mark.parametrize(
+    "read",
+    [
+        "print(app.KW['metadata']['user_id'])\n",
+        "if app.KW.get('metadata'):\n    pass\n",
+    ],
+)
+def test_looking_at_a_nested_item_keeps_the_verdict(tmp_path, read):
+    files = {"app.py": NESTED, "other.py": f"import app\n{read}"}
+
+    assert _results(tmp_path, files) == {"app.py": "still_breaks"}
+
+
+@pytest.mark.parametrize(
+    "use",
+    [
+        "app.KW['metadata']['user_id'] = 'b'\n",
+        "meta = app.KW['metadata']\n",
+        "app.KW.get('metadata').clear()\n",
+        "for value in app.KW.values():\n    value.clear()\n",
+        "p = app.KW.copy()\n",
+        "app.KW.pop('temperature')\n",
+        "del app.KW['temperature']\n",
+        "app.KW['temperature'] += 1\n",
+    ],
+)
+def test_a_use_that_may_change_a_nested_constant_drops_it(tmp_path, use):
+    files = {"app.py": NESTED, "other.py": f"import app\n{use}"}
+
+    assert _results(tmp_path, files) == {"app.py": "needs_review"}
+
+
+@pytest.mark.parametrize(
+    ("constant", "use", "result"),
+    [
+        ("dict(temperature=0)", "x = app.KW['temperature']\n", "still_breaks"),
+        ("{'temperature': ZERO}", "x = app.KW['temperature']\n", "still_breaks"),
+        ("{'temperature': -0}", "x = app.KW['temperature']\n", "still_breaks"),
+        ("{'temperature': 0}", "x = app.KW[:]\n", "needs_review"),
+        ("{'temperature': 0, **more}", "x = app.KW['a']\n", "needs_review"),
+        ("{'temperature': 0, 'stop': ['a']}", "x = app.KW['stop']\n", "needs_review"),
+    ],
+    ids=["dict call", "named number", "signed", "slice", "spread", "nested list"],
+)
+def test_an_item_read_depends_on_what_the_constant_holds(
+    tmp_path, constant, use, result
+):
+    source = (
+        f"import anthropic\nZERO = 0\nKW = {constant}\ndef ask():\n"
+        "    client.messages.create(model='claude-sonnet-5-6', **KW)\n"
+    )
+    files = {"app.py": source, "other.py": f"import app\n{use}"}
+
+    assert _results(tmp_path, files) == {"app.py": result}
+
+
+# Reading a changed file again never adds a failure.
+
+
+def _body(body, extra="temperature=0"):
+    return (
+        f"import anthropic\nBODY = {body}\ndef ask():\n"
+        f"    client.messages.create(model={NEW!r}, {extra}, extra_body=BODY)\n"
+    )
+
+
+@pytest.mark.parametrize(
+    "change", ["p = {**app.BODY}\n", "app.BODY = {}\n"], ids=["held", "rebound"]
+)
+@pytest.mark.parametrize(
+    "source",
+    [
+        _body("{'temperature': 1}"),
+        (
+            "import anthropic\nKW = {'extra_body': {'temperature': 1}}\ndef ask():\n"
+            f"    client.messages.create(model={NEW!r}, temperature=0, **KW)\n"
+        ),
+    ],
+    ids=["extra_body", "spread"],
+)
+def test_an_unread_body_of_another_file_adds_no_failure(tmp_path, change, source):
+    change = change.replace("BODY", "KW") if "KW" in source else change
+    files = {"app.py": source, "other.py": f"import app\n{change}"}
+
+    assert _results(tmp_path, files) == {"app.py": "needs_review"}
+
+
+def test_a_literal_break_beside_a_changed_spread_stays(tmp_path):
+    source = (
+        "import anthropic\nKW = {'top_k': 5}\ndef ask():\n"
+        f"    client.messages.create(model={NEW!r}, temperature=0, **KW)\n"
+    )
+    files = {"app.py": source, "other.py": "import app\napp.KW = {}\n"}
+
+    assert _results(tmp_path, files) == {"app.py": "still_breaks"}
+
+
+def test_a_call_counted_by_its_model_stays_listed(tmp_path):
+    source = (
+        f"MODEL = {NEW!r}\ndef ask():\n"
+        "    client.messages.create(model=MODEL, temperature=0)\n"
+    )
+    files = {"app.py": source, "other.py": "import app\napp.MODEL = 'x'\n"}
+
+    assert _results(tmp_path, files) == {"app.py": "needs_review"}

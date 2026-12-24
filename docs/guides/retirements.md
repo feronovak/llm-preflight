@@ -217,7 +217,9 @@ changed, is not read. A `{...}` or list is read only when every use of it,
 in any scanned file, passes it to an SDK call, or only tests or prints it: one
 that is returned, copied, stored or handed to other code is not. In a function,
 a name that another scanned file binds or deletes (`app.MODEL = ...`) is not read
-either. No name is read in a file that
+either. Another file may
+read an item of a `{...}` or list (`app.KW["a"]`, `.get`, a loop) when it holds
+only strings and numbers, or when the item is only tested, printed or sent. No name is read in a file that
 uses `globals`, `locals`, `vars` or `exec`, also as an attribute such as
 `builtins.globals`, or `sys.modules[__name__]`.
 
@@ -256,11 +258,18 @@ counted. The limits:
   `beta`) only. Each call is read from its own file. Other scanned files are
   read only to see whether they change a module constant it uses
   (`app.MODEL = ...`, `setattr(app, "MODEL", ...)`); that constant is then not
-  read. A change is not seen when it comes from a file outside the scan or one
-  that does not parse, through `app.__dict__` or `vars(app)`, through a name
-  another module re-exports, from code that is handed the module, or in a
-  module reached through a second alias, a loop or `__import__`.
-  `monkeypatch.setattr` and `mock.patch` are not counted.
+  read.
+- An import is matched to scanned files by its dotted name, and a module beside
+  the importing file comes first. When it can mean more than one scanned file,
+  such as `import app` with `a/app.py` and `b/app.py`, the constant is not read
+  in any of them, so a call that breaks there is `needs_review`.
+- Not every change is seen, and a call that works can then be `still_breaks`.
+  It is missed, for example, when it comes from a file outside the scan or one
+  that does not parse, through `app.__dict__`, `vars(app)` or
+  `getattr(app, "KW")`, through a name another module re-exports, from code that
+  is handed the module, or in a module reached through `__import__`, a loop, a
+  second alias, an attribute (`self.cfg = app`) or a tuple assignment
+  (`a, b = app, 1`). `monkeypatch.setattr` and `mock.patch` are not counted.
 - Message batches are not read.
 - `messages.with_raw_response.create` and `with_streaming_response` calls are
   not read at all, and not counted.

@@ -2149,3 +2149,37 @@ def test_a_call_counted_by_its_model_stays_listed(tmp_path):
     files = {"app.py": source, "other.py": "import app\napp.MODEL = 'x'\n"}
 
     assert _results(tmp_path, files) == {"app.py": "needs_review"}
+
+
+@pytest.mark.parametrize(
+    ("importer", "packages"),
+    [
+        ("src/pkg/x.py", ["src/pkg/__init__.py"]),
+        ("src/pkg/sub/x.py", ["src/pkg/__init__.py", "src/pkg/sub/__init__.py"]),
+    ],
+    ids=["package", "nested package"],
+)
+def test_an_import_from_a_package_can_mean_a_module_above_it(
+    tmp_path, importer, packages
+):
+    beside = str(Path(importer).with_name("config.py"))
+    files = {
+        "src/config.py": _caller(ASKS["number"]),
+        beside: "X = 1\n",
+        **{name: "" for name in packages},
+        importer: "import config\nconfig.TEMP = 1\n",
+    }
+
+    assert _results(tmp_path, files) == {"src/config.py": "needs_review"}
+
+
+@pytest.mark.parametrize(
+    "change", ["p = {**app.BODY}\n", "app.BODY = {}\n"], ids=["held", "rebound"]
+)
+def test_a_body_that_named_another_model_adds_no_failure(tmp_path, change):
+    files = {
+        "app.py": _body("{'model': 'claude-haiku-4-5'}"),
+        "other.py": f"import app\n{change}",
+    }
+
+    assert _results(tmp_path, files) == {"app.py": "needs_review"}

@@ -9,7 +9,7 @@ checked, never as clean.
 from __future__ import annotations
 
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import replace
 from datetime import date
 from pathlib import PurePath
@@ -136,7 +136,7 @@ def _named(
     """The files an import in `importer` can mean.
 
     A module beside the importer comes first; inside a package the same name at
-    the root can be meant too. Then every file whose path ends in the whole name.
+    the root, or beside the top package, can be meant too. Then every file whose path ends in the whole name.
     Last, a file whose whole path ends the name, as with `app.py` scanned inside
     `pkg`, unless the part before it is a scanned module, which then holds the
     name itself.
@@ -148,8 +148,8 @@ def _named(
     if here is not None and (
         beside := [p for p in paths if modules[p] == here + module]
     ):
-        if here and str(PurePath(importer).parent / "__init__.py") in modules:
-            beside += [p for p in paths if modules[p] == module]
+        if (above := _above_packages(here, modules)) != here:
+            beside += [p for p in paths if modules[p] in (above + module, module)]
         return beside
     if fits := [p for p in paths if modules[p][-len(module) :] == module]:
         return fits
@@ -159,6 +159,14 @@ def _named(
             holds = before in known or (here is not None and here + before in known)
             return [] if holds else fits
     return []
+
+
+def _above_packages(here: Module, modules: dict[str, Module]) -> Module:
+    """The directory that holds the top package around `here`, such as `src`;
+    `here` itself when it is no package."""
+    while here and str(PurePath(*here, "__init__.py")) in modules:
+        here = here[:-1]
+    return here
 
 
 def _may_be_providers(call: Call, provider_of: Callable[[str], str | None]) -> bool:
@@ -364,7 +372,9 @@ def _findings(
     return findings, unread
 
 
-def _add_no_break(findings: list[dict[str, Any]], alone: list[dict[str, Any]]) -> None:
+def _add_no_break(
+    findings: Iterable[dict[str, Any]], alone: list[dict[str, Any]]
+) -> None:
     """A value no longer read must not make a call fail: what breaks has to break
     as the file alone reads it too. An unread `extra_body` would otherwise leave
     the argument it replaces to be judged."""
@@ -429,8 +439,6 @@ def _site(
             reason = f"no behaviour row for {shown or 'this model'}"
             continue
         found, missed = _findings(call, *row)
-        if call.first:
-            _add_no_break(found, _findings(call.first, *row)[0])
         unread |= missed
         keys = {(item["rule"], item["field"]) for item in found}
         shared = keys if shared is None else shared & keys
@@ -440,6 +448,9 @@ def _site(
             findings.setdefault((item["rule"], item["field"]), item)
     if shared_only:
         findings = {k: v for k, v in findings.items() if k in (shared or ())}
+    if call.first:  # judged whole: it may have named another model
+        alone = _site(call.first, today, named, listed)
+        _add_no_break(findings.values(), alone["findings"])
     target_model = targets[0] if model is not None and targets else None
     if any(item["effect"] == "breaks" for item in findings.values()):
         result = "still_breaks"

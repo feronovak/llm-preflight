@@ -130,6 +130,7 @@ elif command == ["pr", "edit"]:
     if option("--title"):
         put("title", option("--title"))
     shutil.copy(option("--body-file"), state / "body")
+    put("edited", "true")
 elif command == ["pr", "ready"]:
     put("draft", "true" if "--undo" in args else "false")
 elif command == ["pr", "view"]:
@@ -139,9 +140,14 @@ elif command == ["pr", "view"]:
         "headRefName": get("head", "{branch}"),
         "isCrossRepository": get("cross", "false") == "true",
         "state": get("pr_state", "OPEN"),
-        "headRefOid": git("rev-parse", "{branch}"),
+        "headRefOid": get("moved_head") if (state / "edited").exists()
+        and get("moved_head") else git("rev-parse", "{branch}"),
         "commits": [{"oid": str(n)} for n in range(int(count))],
     }, option("--jq"))
+elif command[0] == "api" and args[1].endswith("/permission"):
+    if get("permission_error"):
+        sys.exit("gh: Resource not accessible by integration (HTTP 403)")
+    answer("permission", {"permission": get("permission", "write")}, option("--jq"))
 elif command[0] == "api":
     sha = args[1].rsplit("/", 1)[1]
     parents = git("rev-list", "--parents", "-n1", sha).split()[1:]
@@ -466,6 +472,48 @@ def test_not_passing_check_updates_the_body_and_keeps_the_draft(
     assert result.returncode == exit_code, result.stderr
     assert prepared.pr("draft") == "true"
     assert f"**Verdict: {state}**" in prepared.pr("body")
+
+
+@pytest.mark.parametrize("permission", ["read", "none", ""])
+def test_approval_needs_write_permission_on_the_repository(prepared, permission):
+    (prepared.gh_state / "permission").write_text(permission)
+
+    result = prepared.approve(prepared.checkout(), prepared.approval_line())
+
+    assert result.returncode == 0, result.stderr
+    assert "does not have write access" in result.stdout
+    assert prepared.provider_requests() == 0
+    assert prepared.pr("draft") == "true"
+
+
+def test_approval_spends_nothing_when_the_permission_cannot_be_read(prepared):
+    (prepared.gh_state / "permission_error").write_text("yes")
+
+    result = prepared.approve(prepared.checkout(), prepared.approval_line())
+
+    assert result.returncode != 0
+    assert prepared.provider_requests() == 0
+    assert prepared.pr("draft") == "true"
+
+
+def test_admin_may_approve(prepared):
+    (prepared.gh_state / "permission").write_text("admin")
+
+    result = prepared.approve(prepared.checkout(), prepared.approval_line())
+
+    assert result.returncode == 0, result.stderr
+    assert prepared.pr("draft") == "false"
+
+
+def test_head_that_moves_during_the_check_keeps_the_draft(prepared):
+    (prepared.gh_state / "moved_head").write_text("0" * 40)
+
+    result = prepared.approve(prepared.checkout(), prepared.approval_line())
+
+    assert result.returncode == EXIT_FAIL, result.stderr
+    assert "moved" in result.stdout
+    assert prepared.provider_requests() == 1
+    assert prepared.pr("draft") == "true"
 
 
 @pytest.mark.parametrize("association", ["OWNER", "MEMBER", "COLLABORATOR"])

@@ -2803,3 +2803,100 @@ def test_gate_blocks_a_changed_schema_field_with_a_credential_like_name(
         "blocked",
         reason_code,
     )
+
+
+# attest --config
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"prompt": "Return another JSON object."},
+        {"validation": {"json_object": False}},
+        {"models": [{"provider": "openai", "model": "gpt-5.6-luna"}]},
+    ],
+    ids=["prompt", "contract", "routes"],
+)
+def test_attest_refuses_a_config_the_result_did_not_run(
+    monkeypatch, capsys, tmp_path, change
+):
+    monkeypatch.chdir(tmp_path)
+    _result(tmp_path, _config(tmp_path))
+    other = tmp_path / "other.json"
+    other.write_text(json.dumps({**CONFIG, **change}))
+
+    code, _, err = _run(
+        monkeypatch, capsys, "attest", "results/run.json", "--config", other
+    )
+
+    assert code == 2
+    assert "did not run" in err
+    assert not (tmp_path / "results/run.preflight.json").exists()
+
+
+def test_attest_checks_a_discovery_config_without_its_discovered_routes(
+    monkeypatch, capsys, tmp_path
+):
+    monkeypatch.chdir(tmp_path)
+    ran = _config(tmp_path)
+    _result(tmp_path, ran)
+    discovery = {key: value for key, value in CONFIG.items() if key != "models"}
+    discovery["discovery"] = [{"provider": "openai"}]
+    ran.write_text(json.dumps(discovery))
+
+    code, _, err = _run(
+        monkeypatch, capsys, "attest", "results/run.json", "--config", ran
+    )
+
+    assert code == 0, err
+
+    ran.write_text(json.dumps({**discovery, "prompt": "Another prompt."}))
+
+    code, _, err = _run(
+        monkeypatch, capsys, "attest", "results/run.json", "--config", ran, "--force"
+    )
+
+    assert code == 2
+    assert "did not run" in err
+
+
+# a decision state that is not text
+
+
+@pytest.mark.parametrize("value", [["pass"], {"pass": True}], ids=["list", "object"])
+@pytest.mark.parametrize("field", ["state", "origin"])
+def test_verify_and_gate_report_a_record_with_a_non_text_value_as_invalid(
+    monkeypatch, capsys, tmp_path, field, value
+):
+    monkeypatch.chdir(tmp_path)
+    record = _attest(monkeypatch, capsys, tmp_path)
+
+    def corrupt(body):
+        evidence = _descriptor(body, "evidence")["annotations"]
+        (evidence["decision"] if field == "state" else evidence)[field] = value
+
+    _edit_record(record, corrupt)
+
+    code, out, err = _run(monkeypatch, capsys, "verify", record, "--json")
+
+    assert code == 1, err
+    assert json.loads(out)["integrity"]["ok"] is False
+
+    code, report = _gate(monkeypatch, capsys, "benchmark.json", "--records", record)
+
+    assert (code, report["reason_code"]) == (1, "inconsistent_record")
+
+
+def test_attest_refuses_a_result_with_a_non_text_decision_state(
+    monkeypatch, capsys, tmp_path
+):
+    monkeypatch.chdir(tmp_path)
+    path = _result(tmp_path, _config(tmp_path))
+    result = json.loads(path.read_text())
+    result["decision"]["state"] = ["pass"]
+    path.write_text(json.dumps(result))
+
+    code, _, err = _run(monkeypatch, capsys, "attest", path)
+
+    assert code == 2
+    assert "no pass, inconclusive or fail decision" in err

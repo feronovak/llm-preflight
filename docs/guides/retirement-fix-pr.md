@@ -90,15 +90,21 @@ edited (`reason: token_not_found`).
 
 An ID that only names a model is left as it is and listed with
 `reason: not_used_as_model`: a dictionary or object key (also a TOML table
-header), a comparison (`==`, `!=`, `case`, Python `in`, JavaScript
-`["..."].includes(m)`, and `==` or `!=` inside `${{ }}` in JSON, YAML and
-TOML), an index such as `PRICES["..."]`, or the first argument of a lookup such
-as `.get` or `.startswith`. Add the new model there yourself if the code needs
+header), a comparison (`==`, `!=`, `case`, `in`, JavaScript
+`["..."].includes(m)` and `.indexOf(m)`, and `==` or `!=` inside `${{ }}` in
+JSON, YAML and TOML), an index such as `PRICES["..."]`, or the key argument of a
+lookup such as `.get`, `.startswith`, `.hasOwnProperty`, `Object.hasOwn` or
+`.set` with two arguments. Add the new model there yourself if the code needs
 it. A key and a value on one line are decided separately. A price written beside
 the ID as a value, as in `("gpt-4o", 30)` or `Price("gpt-4o", 30)`, is still
 swapped, because it cannot be told from an ordinary call setting. When every ID
 found only names a model, the decision is `none` and no pull request is opened;
 `--json` lists them.
+
+JavaScript and TypeScript are classed from their tokens, not by a full parser,
+so read the diff before you merge it: an unusual construct can be classed the
+wrong way. A list compared through a variable or through `new Set(["..."])` is
+still swapped.
 
 It opens one pull request for the repository and updates it on later
 runs. The branch is one commit on the tip of the default branch, so do not add

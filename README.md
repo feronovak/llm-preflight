@@ -2,7 +2,7 @@
 
 <!-- mcp-name: io.github.feronovak/llm-preflight -->
 
-**Last reviewed:** 2026-12-22 · **As of:** v2.34.0
+**Last reviewed:** 2026-12-22 · **As of:** v2.34.1
 
 [![PyPI](https://img.shields.io/pypi/v/llm-preflight)](https://pypi.org/project/llm-preflight/)
 [![Tests](https://github.com/feronovak/llm-preflight/actions/workflows/tests.yml/badge.svg)](https://github.com/feronovak/llm-preflight/actions/workflows/tests.yml)
@@ -147,24 +147,27 @@ For benchmark runs, read the decision before acting:
 
 ## New
 
-- Call-site check: `--audit-source` reads the Anthropic Messages calls in your
-  Python files and says which still break after the model swap, which need
-  review and which need only the new model ID. It is advisory: add
-  `--fail-on-call-sites` to `--ci` to exit 1 on a call that breaks. JSON and the
-  MCP `audit_source` tool gain `call_sites` and `call_summary`. See
-  [calls that still break after a swap](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/retirements.md#calls-that-still-break-after-a-swap).
-- `migrate` and the MCP `migrate_plan` tool list the calls to change along with
-  a replaced model ID, and count the other references as not checked. `migrate`
-  reads `--source PATH`, or the current directory in a Git work tree.
-- A `retirement-pr` pull request body names the calls that still break after its
-  swaps. It does not edit them.
-- The models data file takes `call_rules` and `behaviours`, so you can add or
-  correct a model's behaviour yourself. See
-  [the models data file](https://github.com/feronovak/llm-preflight/blob/main/docs/reference/configuration-schema.md#call-rules-and-behaviours).
+Fixes to the call-site check of `--audit-source`, which reads the Anthropic
+Messages calls in your Python files. The same results reach the MCP
+`audit_source` and `migrate_plan` tools, `migrate` and the `retirement-pr` body.
 
+- With `--ci --fail-on-call-sites`, some calls that break and passed before now
+  exit 1: a setting read from a module-level constant, forced `tool_choice` with
+  thinking `enabled`, and effort `xhigh` or `max` with `disabled` or
+  `between_tools` thinking on the models that refuse it. Without that flag no
+  exit code changes.
+- A call whose model cannot be read is judged against the models the scan finds
+  elsewhere, or by what every listed model shares, also in a file that does not
+  import `anthropic` when the call passes `max_tokens`.
+- A last assistant turn whose content is a value made at run time is `may_break`.
+- Text output lists every call with a finding, not only those that break.
+- A behaviour entry in your models data file takes `refused_with`, for a value
+  the model refuses next to another argument.
+
+See [calls that still break after a swap](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/retirements.md#calls-that-still-break-after-a-swap).
 No model is new in this release.
 
-See the [CHANGELOG](https://github.com/feronovak/llm-preflight/blob/main/CHANGELOG.md) for the full 2.34.0 entries, including
+See the [CHANGELOG](https://github.com/feronovak/llm-preflight/blob/main/CHANGELOG.md) for the full 2.34.1 entries, including
 the known issues.
 
 Everything else is on the [releases page](https://github.com/feronovak/llm-preflight/releases).

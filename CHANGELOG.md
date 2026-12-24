@@ -2,15 +2,39 @@
 
 All notable changes to this project are documented here.
 
-## Unreleased
+## 2.34.1 - 2026-12-24
 
 ### Fixed
 
 - Call-site check: calls that break and were reported as needing review, or not at all, are now `still_breaks`: a setting read from a module-level constant such as `MODEL = "..."` or `TEMP = 0`, forced `tool_choice` with thinking `enabled`, and effort `xhigh` or `max` with `disabled` thinking (Claude Haiku 5.5, Opus 5) or `between_tools` (Claude Sonnet 5.5). Breaking: with `--ci --fail-on-call-sites`, such calls passed and now exit 1. Without that flag no exit code changes. See [calls that still break after a swap](docs/guides/retirements.md#calls-that-still-break-after-a-swap).
 - Call-site check: a call whose model cannot be read is judged against the models the scan finds elsewhere for that provider, or by what every listed model shares, so a literal `temperature=0` is no longer passed over. It is also counted in a file that does not import `anthropic`, when it passes `max_tokens`.
-- Call-site check: a last assistant turn whose content is built at run time is now `may_break`.
+- Call-site check: a last assistant turn whose content is a value made at run time, such as a variable, is now `may_break`.
 - Call-site check: `--audit-source` text lists every call with a finding, not only those that break, and states what each was judged against apart from what was not checked.
 - A models data behaviour entry takes the optional [`refused_with`](docs/reference/configuration-schema.md#call-rules-and-behaviours) field.
+
+### Known issues
+
+- The call-site check reads Python only, one file at a time, and only Anthropic Messages calls. It reads effort only next to `disabled` or `between_tools` thinking on the models that refuse `xhigh` or `max` there, does not check the limits that apply only with thinking on, and does not find Message batches, raw-response calls or a method passed by reference. A report with no breaking call is not proof that nothing has to change. See [calls that still break after a swap](docs/guides/retirements.md#calls-that-still-break-after-a-swap).
+- Also in 2.34.0: on Claude Haiku 4.5, two requests the API rejects are reported `ok`: `thinking` `enabled` with `budget_tokens` not below `max_tokens`, and a prefill sent with `output_config.format`.
+- Also in 2.34.0: in a file that does not import `anthropic`, `client.messages.create(**params)` is not counted, so there is no `Calls:` line and `--ci --fail-on-call-sites` exits 0.
+- The call-site check does not see a module constant changed from another file (`app.MODEL = ...`), so a call that works can be `still_breaks` and fail `--fail-on-call-sites`.
+- Also in 2.34.0: the call-site check does not expire a model's behaviour data. A call can be reported as `swap_only` or `ok` from data reviewed long ago, and the report shows the review date only on a finding.
+- Also in 2.33.0 and 2.34.0: `retirement-pr` does not escape a backtick or a pipe in a file path, so such a path breaks the swap table in the pull request body.
+- A string directly under a credential-like key is still masked even when it is not a credential, so changing `"enum": [{"token_type": "bearer"}]` to `"mac"` does not change a fingerprint.
+- Also in 2.32.0 to 2.34.0: an `openai_compatible` entry whose `base_url` is OpenRouter still sends `provider_options` `models` and `preset`, so the model that answers can differ from the planned one.
+- Also in 2.32.0 to 2.34.0: on some OpenAI-compatible, OpenRouter, xAI and non-strict Anthropic and Responses routes, `stream` and `stream_options` in `provider_options` are still sent, and can fail a sample after the request is sent or leave it without token counts.
+- Also in 2.32.0 to 2.34.0: `provider_options` can add input that the cost estimate does not count: tool definitions in `provider_options.tools`, OpenRouter `plugins`, Gemini `cachedContent` (except on Gemini 4) and, with `adapter: openai_responses` on a provider other than `openai`, `previous_response_id` and `conversation`.
+- Also in 2.32.0 to 2.34.0: an unknown top-level config key is ignored without a warning, so a misspelled `validation` falls back to the non-empty check.
+- The source scan misses a retired ID in two layouts (also in 2.32.5 to 2.34.0), so `--audit-source --ci` can exit 0: an unquoted value inside a YAML `{...}` that spans several lines (counted as `skipped`), and a JavaScript or TypeScript list with a comment line in front of the ID (not counted).
+- Also in 2.32.6 to 2.34.0: a broken or hostile file can make the source scan take many seconds, for example one 40 KB line of escaped quotes.
+- On the native `qwen` route cache writes are read only from `prompt_tokens_details.cache_write_tokens`, not from Alibaba's `prompt_tokens_details.cache_creation_input_tokens` (also in 2.32.5 to 2.34.0). Writes reported there are priced as ordinary input, and the run can `pass`.
+- Also in 2.32.6 to 2.34.0: 14 rows of the retirement snapshot for retired models go stale soon: two Meta rows on 2027-01-15 and twelve OpenAI `gpt-5` and `o3` rows on 2027-01-16. From then `migrate` reports `snapshot_stale` for these models and writes no candidate row, `migrate --run` runs no smoke for them and exits 1, and `retirement-pr` skips their references. `--audit-source`, `--doctor` and `--dry-run` still report them as retired. See [retirements](docs/guides/retirements.md).
+- Also in 2.33.0 and 2.34.0: for an old models data file row with an announced retirement, `--audit-source` and `--dry-run` text says `snapshot row` and does not name the file, and the `init` warning does not say that the row is old.
+- Also in 2.33.0 and 2.34.0: a models data file row for an alias that the bundle does not map (such as `gpt-4o-search-preview`) replaces that result with no `Overlay:` line, also when the bundled dated rows it could stand for are retired. Under `--ci` a fresh `active` row passes and a stale one only warns; without the file that alias exits 3.
+- Also in 2.33.0 and 2.34.0: the `Next:` command of a retirement verdict does not carry `--models-data`, so with a file other than the default it plans without your rows. Add the flag yourself.
+- Also in 2.33.0 and 2.34.0: the block that `init --agent-instructions` writes does not ask for `models_data` or `bundled_status`, so an agent that follows it and reads `--json` output can miss that a models data file replaced a bundled retirement. Text output prints an `Overlay:` line. See [agent validation](docs/automation/agent-validation.md) for what to report.
+- Also in 2.33.0 and 2.34.0: an attestation record does not say which price source costed a route, so a price from your models data file looks like a bundled one. See [proof of preflight](docs/guides/proof-of-preflight.md).
+- The GitHub Action's `preflight` mode with a models data file is not verified on a real runner.
 
 ## 2.34.0 - 2026-12-24
 

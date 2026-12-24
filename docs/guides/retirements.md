@@ -1,6 +1,6 @@
 # Model retirements: the bundled snapshot and its verdict
 
-**Last reviewed:** 2026-12-22 · **As of:** v2.34.0
+**Last reviewed:** 2026-12-22 · **As of:** v2.34.1
 
 Providers retire models on published schedules. llm-preflight bundles a
 hand-reviewed snapshot of the official Anthropic, OpenAI, selected Gemini, Foundry
@@ -225,7 +225,7 @@ uses `globals`, `locals`, `vars` or `exec`, also as an attribute such as
 | `temperature_with_top_p` | both are sent |
 | `thinking_type` | `thinking.type` is one the model does not accept, or effort is `xhigh` or `max` with `disabled` on Claude Haiku 5.5 or Opus 5, or with `between_tools` on Claude Sonnet 5.5 |
 | `forced_tool_choice` | `tool_choice` forces a tool and the model refuses that, or refuses it with thinking `enabled` |
-| `assistant_prefill` | the last message is an assistant turn with its text written out and the model refuses prefill. Content that is not written out, such as a variable or a reply sent back to continue it, is `may_break` |
+| `assistant_prefill` | the last message is an assistant turn with its text written out and the model refuses prefill. Content that is a value made at run time, such as a variable or a reply sent back to continue it, is `may_break`. A list written out that holds anything but text blocks, such as `[block]`, gets no finding: `messages` is listed as not checked |
 | `first_block_read` | `content[0]` is read and the reply can start with a thinking block (`may_break`). Not reported with thinking `disabled`, with `between_tools` and no `tools`, or with a forced `tool_choice` the model accepts and thinking `adaptive` or unset |
 
 A result is `still_breaks`, `needs_review`, `swap_only` or `ok`. A call that
@@ -251,7 +251,8 @@ that cannot be read, or whose literal model is not a recognized Claude ID, is no
 counted. The limits:
 
 - Python only, one file at a time, and Anthropic Messages (`create`, `stream`,
-  `parse`, also under `beta`) only.
+  `parse`, also under `beta`) only. A module constant changed from another file
+  (`app.MODEL = ...`) is not seen, so a call that works can be `still_breaks`.
 - Message batches are not read.
 - `messages.with_raw_response.create` and `with_streaming_response` calls are
   not read at all, and not counted.
@@ -265,6 +266,9 @@ counted. The limits:
 - Limits that apply only with thinking on are not checked: Opus 4.6, Sonnet 4.6,
   Opus 4.5 and Haiku 4.5 then refuse any `temperature` but 1, any `top_p`
   outside 0.95 to 1 and any `top_k`, which this reports only as `may_break`.
+- On Claude Haiku 4.5, two requests the API rejects are reported `ok`:
+  `thinking` `enabled` with `budget_tokens` not below `max_tokens`, and a
+  prefill sent with `output_config.format`.
 - A model's behaviour is data with its source and date. Add or replace a row in
   [your own model rows](../reference/configuration-schema.md#models-data-file).
 

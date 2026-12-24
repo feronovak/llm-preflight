@@ -1,6 +1,6 @@
 # Proof of preflight: the record and the merge gate
 
-**Last reviewed:** 2026-12-22 · **As of:** v2.34.0
+**Last reviewed:** 2026-12-22 · **As of:** v2.34.1
 
 Proof of preflight lets a required check block a pull request that changes an
 LLM contract until a fresh, passing check of that contract ran in this

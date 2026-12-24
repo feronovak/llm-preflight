@@ -276,3 +276,11 @@ def test_open_public_url_does_not_follow_a_redirect(monkeypatch):
         open_public_url(request, timeout=1)
 
     assert requested == ["https://8.8.8.8/v1"]
+
+
+@pytest.mark.parametrize("reference", ["", "   ", 7, ["team.env"]])
+def test_config_env_file_reference_must_be_a_non_empty_path(tmp_path, reference):
+    config = tmp_path / "benchmark.json"
+
+    with pytest.raises(ValueError, match="must be a non-empty relative path"):
+        resolve_config_env_file(config, {"env_file": reference})

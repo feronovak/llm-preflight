@@ -9005,3 +9005,31 @@ def test_catalog_probe_sends_nothing_without_a_yes(
 
     assert "Cancelled." in capsys.readouterr().out
     assert not (tmp_path / "ledger.json").exists()
+
+
+def test_catalog_probe_with_nothing_selected_never_asks_to_run(
+    monkeypatch, tmp_path, capsys
+):
+    config = tmp_path / "watch.json"
+    config.write_text(
+        '{"prompt":"Reply with ok",'
+        '"models":[{"provider":"mock","model":"local","response":"ok"}]}'
+    )
+    candidate = {"provider": "mock", "model": "local", "catalog_type": "text-candidate"}
+    monkeypatch.setattr(cli, "apply_probe_evidence", lambda *_args: [candidate])
+    asked = []
+    monkeypatch.setattr(
+        cli, "_interactive_input", lambda prompt: asked.append(prompt) or ""
+    )
+    monkeypatch.setattr(
+        cli, "probe_model", lambda *_args: pytest.fail("no probe may be sent")
+    )
+    argv = ["probe", str(config), "--no-env-file"]
+
+    cli._catalog_main([*argv, "--ledger", str(tmp_path / "ledger.json")])
+
+    assert len(asked) == 1
+    assert asked[0].startswith("Select text models to probe")
+    out = capsys.readouterr().out
+    assert "Cancelled." in out
+    assert "paid compatibility request" not in out

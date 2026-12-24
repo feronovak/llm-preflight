@@ -2834,6 +2834,15 @@ def _set_evidence(**values):
     return lambda record: _evidence(record).update(values)
 
 
+def _set_provenance(**values):
+    return lambda record: _evidence(record)["provenance"].update(values)
+
+
+def _local_with_only_a_ci_identity(record):
+    _evidence(record).update(origin="local")
+    record["predicate"].pop("url")
+
+
 @pytest.mark.parametrize(
     ("edit", "problem"),
     [
@@ -2892,6 +2901,26 @@ def _set_evidence(**values):
         (
             _set_evidence(origin="local", ci=None),
             "a local record cannot carry a CI identity or run URL",
+        ),
+        (
+            _local_with_only_a_ci_identity,
+            "a local record cannot carry a CI identity or run URL",
+        ),
+        (
+            _set_evidence(origin="elsewhere"),
+            "origin is neither github-actions nor local",
+        ),
+        (
+            _set_provenance(contract_sha256="x"),
+            "provenance.contract_sha256 is not a SHA-256 digest",
+        ),
+        (
+            _set_provenance(prompts="all"),
+            "provenance.prompts is not a list of prompt fingerprints",
+        ),
+        (
+            _set_provenance(edited=True),
+            "provenance does not match its evidence_sha256",
         ),
     ],
 )

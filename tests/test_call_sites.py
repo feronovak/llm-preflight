@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from llm_preflight import model_data, model_positions
+from llm_preflight import cli, model_data, model_positions, retirements
 from llm_preflight.source_audit import audit_source
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -887,33 +887,45 @@ def test_an_unread_extra_body_is_not_checked(tmp_path, body):
 # The exit line states the code the process returns, and why.
 
 
-def _exit_lines(tmp_path, source):
-    project = _project(tmp_path, source)
-    result = _cli(tmp_path, "--audit-source", project, "--ci", "--fail-on-call-sites")
-    lines = [x for x in result.stdout.splitlines() if x.startswith("Exit ")]
-    return result.returncode, lines
+@pytest.fixture
+def exit_lines(tmp_path, monkeypatch, capsys):
+    """In process with a pinned day: a stale row would add to the exit line."""
+
+    def run(source):
+        project = _project(tmp_path, source)
+        argv = ["llm-preflight", "--no-env-file", "--audit-source", project]
+        monkeypatch.setattr(sys, "argv", [*argv, "--ci", "--fail-on-call-sites"])
+        monkeypatch.setattr(cli, "today_utc", lambda: TODAY)
+        with pytest.raises(SystemExit) as stopped:
+            cli.main()
+        out = capsys.readouterr().out
+        return stopped.value.code, [
+            x for x in out.splitlines() if x.startswith("Exit ")
+        ]
+
+    return run
 
 
-def test_a_breaking_call_gives_one_exit_line(tmp_path):
-    assert _exit_lines(tmp_path, _source("temperature=0")) == (
+def test_a_breaking_call_gives_one_exit_line(exit_lines):
+    assert exit_lines(_source("temperature=0")) == (
         1,
         ["Exit 1 (--fail-on-call-sites): 1 call still breaks."],
     )
 
 
-def test_a_retired_model_is_the_stated_cause_of_its_exit(tmp_path):
+def test_a_retired_model_is_the_stated_cause_of_its_exit(exit_lines):
     source = _source(model="claude-sonnet-4-5-20250929")
 
-    assert _exit_lines(tmp_path, source) == (
+    assert exit_lines(source) == (
         1,
         ["Exit 1 (--ci): a referenced model is retired."],
     )
 
 
-def test_both_causes_share_the_exit_line(tmp_path):
+def test_both_causes_share_the_exit_line(exit_lines):
     source = _source("temperature=0", model="claude-sonnet-4-5-20250929")
 
-    assert _exit_lines(tmp_path, source) == (
+    assert exit_lines(source) == (
         1,
         [
             (
@@ -1202,3 +1214,73 @@ def test_merging_into_a_loop_item_leaves_the_list_unread(tmp_path, role):
     site = _judged(tmp_path, _looped(role, "m |= {'role': other}"))
 
     assert (site["result"], site["not_checked"]) == ("needs_review", ["messages"])
+
+
+# Guards on what is printed and on when a finding may say `breaks`.
+
+
+def test_an_unlisted_model_name_is_never_printed(tmp_path):
+    name = "claude-internal-codename"
+
+    audit = _audit(tmp_path, _source(model=name))
+
+    (site,) = audit["call_sites"]
+    assert (site["model"], site["target_model"]) == (None, None)
+    assert site["target_reason"] == "no behaviour row for this model"
+    assert name not in json.dumps(audit["call_sites"])
+
+
+def test_a_changed_nested_value_never_breaks(tmp_path):
+    site = _judged(
+        tmp_path,
+        "thinking = {'type': 'enabled', 'budget_tokens': 2000}\n"
+        "thinking['budget_tokens'] = 3000\n"
+        "client.messages.create(model=MODEL, thinking=thinking)",
+    )
+
+    assert _effects(site) == {"thinking_type": "may_break"}
+
+
+def test_changed_arguments_sent_together_never_break(tmp_path):
+    site = _judged(
+        tmp_path,
+        "kw = {'temperature': 1, 'top_p': 0.99}\nclean(kw)\n"
+        f"client.messages.create(model={OLD!r}, **kw)",
+    )
+
+    assert _effects(site)["temperature_with_top_p"] == "may_break"
+
+
+def test_a_retiring_model_without_a_replacement_is_not_judged(tmp_path, monkeypatch):
+    row = {
+        "status": "deprecated",
+        "retirement_date": "2027-06-01",
+        "as_of": "2026-12-20",
+        "source_url": "https://example.test/deprecations",
+    }
+    monkeypatch.setattr(retirements, "PUBLIC_RETIREMENTS", {("anthropic", NEW): row})
+
+    site = _site(tmp_path, _source("temperature=0"))
+
+    assert (site["result"], site["findings"]) == ("needs_review", [])
+    assert site["target_model"] is None
+    assert site["target_reason"] == (
+        "retired or retiring with no single replacement named"
+    )
+
+
+def test_a_change_inside_a_function_reaches_the_outer_name(tmp_path):
+    site = _judged(
+        tmp_path,
+        "t = 0\n"
+        "def tune():\n    global t\n    t = 1\n"
+        "client.messages.create(model=MODEL, temperature=t)",
+    )
+
+    assert _effects(site) == {"sampling_parameters": "may_break"}
+
+
+def test_a_block_other_than_the_first_or_last_is_not_followed(tmp_path):
+    site = _judged(tmp_path, "r = CALL\nprint(r.content[1].text)")
+
+    assert (site["result"], site["not_checked"]) == ("needs_review", ["response"])

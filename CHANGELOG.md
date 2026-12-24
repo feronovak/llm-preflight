@@ -8,11 +8,14 @@ All notable changes to this project are documented here.
 
 - Call-site check: `--audit-source` now reads Anthropic Messages calls in Python and says which still break after the swap, which need review and which need only the new model ID. `--fail-on-call-sites` (with `--ci`) makes a call that breaks exit 1; without it exit codes do not change. JSON and the MCP `audit_source` tool gain `call_sites` and `call_summary`. See [calls that still break after a swap](docs/guides/retirements.md#calls-that-still-break-after-a-swap). Thanks to [@thejaredchapman](https://github.com/thejaredchapman), whose [pull request #278](https://github.com/feronovak/llm-preflight/pull/278) this builds on.
 - The models data file takes `call_rules` and `behaviours`, so a new model is one data row, in the bundle or your overlay.
+- The MCP server's guidance tells an agent to report the calls that still break or need review, also when the retirement decision is `pass`.
 - `migrate` (with `--source PATH`, or for the current directory in a Git work tree) and the MCP `migrate_plan` tool list the Anthropic Messages calls in Python to change along with a replaced model ID, and count the other places that name it as not checked. A `retirement-pr` body names the calls that still break after its swaps. Neither changes a decision, verdict or exit code. See [retired models](docs/guides/retirements.md#calls-that-still-break-after-a-swap).
 
 ### Known issues
 
 - The call-site check reads Python only, one file at a time, and only Anthropic Messages calls. It does not check effort or the limits that apply only with thinking on, and it does not find Message batches, raw-response calls or a method passed by reference. A report with no breaking call is not proof that nothing has to change. See [calls that still break after a swap](docs/guides/retirements.md#calls-that-still-break-after-a-swap).
+- The call-site check does not expire a model's behaviour data. A call can be reported as `swap_only` or `ok` from data reviewed long ago, and the report shows the review date only on a finding.
+- Also in 2.33.0: `retirement-pr` does not escape a backtick or a pipe in a file path, so such a path breaks the swap table in the pull request body.
 - A string directly under a credential-like key is still masked even when it is not a credential, so changing `"enum": [{"token_type": "bearer"}]` to `"mac"` does not change a fingerprint.
 - Also in 2.32.0 to 2.33.0: an `openai_compatible` entry whose `base_url` is OpenRouter still sends `provider_options` `models` and `preset`, so the model that answers can differ from the planned one.
 - Also in 2.32.0 to 2.33.0: on some OpenAI-compatible, OpenRouter, xAI and non-strict Anthropic and Responses routes, `stream` and `stream_options` in `provider_options` are still sent, and can fail a sample after the request is sent or leave it without token counts.

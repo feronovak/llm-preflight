@@ -1142,6 +1142,8 @@ def test_changelog_carries_open_known_issues_into_2_34_0():
         "alias that the bundle does not map",
         "not verified on a real runner",
         "call-site check",
+        "does not expire a model's behaviour data",
+        "a backtick or a pipe in a file path",
     ):
         assert text in known
 

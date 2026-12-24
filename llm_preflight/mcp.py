@@ -86,6 +86,10 @@ review. Report `coverage.unknown`, `runtime_built` and `skipped` with the
 decision: those models got no verdict, so a `pass` says nothing about them.
 An unknown model has `model: null`: read its `path` at `line` to see it.
 
+Report `call_sites` with a result of `still_breaks` or `needs_review` too: an
+SDK call that needs more than the new model ID. The check is advisory and reads
+only Anthropic Messages calls in Python.
+
 Verdicts can come from the workspace's models data file
 (`.llm-preflight/models.json`), which replaces bundled rows and which anyone who
 can write to the workspace can change, you included. When `models_data` is not
@@ -1630,6 +1634,10 @@ def _response(message: dict[str, Any], workspace: Path) -> dict[str, Any] | None
                     "too: those models got no verdict. "
                     "An unknown model has `model: null`; its `path` and `line` "
                     "say where it is. "
+                    "Report `call_sites` with a result of `still_breaks` or "
+                    "`needs_review` too: an SDK call that needs more than the new "
+                    "model ID. The check is advisory and reads only Anthropic "
+                    "Messages calls in Python. "
                     "Use validate_config and dry_run_plan before a live run, and "
                     "report the dry_run_plan `retirements` decision: `fail` for a "
                     "retired model, `inconclusive` for a retiring model or a "

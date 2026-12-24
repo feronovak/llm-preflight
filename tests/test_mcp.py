@@ -3312,3 +3312,19 @@ def test_mcp_caps_call_sites_and_reports_omitted(tmp_path, monkeypatch):
     assert content["call_summary"]["found"] == 31
     assert len(everything["call_sites"]) == 31
     assert everything["omitted"]["call_sites"] == 0
+
+
+def test_served_guidance_reports_the_calls_that_need_more_than_a_new_id(tmp_path):
+    root = Path(__file__).parent.parent
+    skill = (root / "plugins/llm-preflight/skills/llm-preflight/SKILL.md").read_text()
+    instructions = mcp._response(
+        {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}}, tmp_path
+    )["result"]["instructions"]
+
+    for text in (mcp.SAFE_WORKFLOW, skill, instructions):
+        step = " ".join(text.split())
+        assert (
+            "Report `call_sites` with a result of `still_breaks` or `needs_review` "
+            "too: an SDK call that needs more than the new model ID." in step
+        )
+        assert "reads only Anthropic Messages calls in Python." in step

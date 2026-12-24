@@ -556,3 +556,40 @@ def test_report_output_refuses_a_symbolic_link(monkeypatch, tmp_path, capsys, da
     assert "symbolic link" in err
     assert str(link) in err
     assert (target.read_text() == "keep\n") if not dangling else not target.exists()
+
+
+@pytest.mark.parametrize("alias", ["same", "hardlink", "linked_input", "record"])
+def test_report_refuses_to_write_over_a_file_it_reads(
+    monkeypatch, tmp_path, capsys, alias
+):
+    import sys
+
+    from llm_preflight import cli
+
+    source = tmp_path / "result.json"
+    source.write_text(json.dumps(sample_result()))
+    given, output, kept = source, source, source
+    extra = ["--format", "html"]
+    if alias == "hardlink":
+        output = tmp_path / "other.json"
+        output.hardlink_to(source)
+    elif alias == "linked_input":
+        given = tmp_path / "latest.json"
+        given.symlink_to(source)
+    elif alias == "record":
+        output = kept = tmp_path / "result.preflight.json"
+        kept.write_text("{}")
+        extra = ["--format", "svg", "--record", str(kept)]
+    before = kept.read_text()
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["llm-preflight", "report", str(given), *extra, "--output", str(output)],
+    )
+
+    with pytest.raises(SystemExit) as exc_info:
+        cli.main()
+
+    assert exc_info.value.code == 2
+    assert "refusing to overwrite" in capsys.readouterr().err
+    assert kept.read_text() == before

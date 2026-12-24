@@ -277,6 +277,15 @@ def _printable(
     return None if status == "unknown" else model
 
 
+def named_replacements(references: list[dict[str, Any]]) -> dict[str, set[str]]:
+    """The replacements a scan names, by provider."""
+    named: dict[str, set[str]] = {}
+    for item in references:
+        if replacement := item["retirement"].get("replacement"):
+            named.setdefault(item["provider"], set()).add(replacement)
+    return named
+
+
 def judge(
     calls: list[Call],
     references: list[dict[str, Any]],
@@ -289,10 +298,7 @@ def judge(
     `references` supply the replacements a call with an unreadable model is
     judged against.
     """
-    named: dict[str, set[str]] = {}
-    for item in references:
-        if replacement := item["retirement"].get("replacement"):
-            named.setdefault(item["provider"], set()).add(replacement)
+    named = named_replacements(references)
     overlay = active()
     if overlay:
         listed |= {model.casefold() for _, model in overlay.behaviours}
@@ -306,3 +312,142 @@ def judge(
             "files_not_parsed": files_not_parsed,
         },
     }
+
+
+def model_key(provider: str, model: str, today: date) -> tuple[str, str]:
+    """A model under any of the spellings its retirement row answers to."""
+    matched = retirement_verdict(provider, model, today).get("matched_id")
+    return provider, str(matched or model.rsplit("/", 1)[-1]).casefold()
+
+
+def using(
+    sites: list[dict[str, Any]], models: set[tuple[str, str]], today: date
+) -> list[dict[str, Any]]:
+    """The call sites whose model is one of `models` (`model_key` pairs)."""
+    return [
+        site
+        for site in sites
+        if site["model"] and model_key(site["provider"], site["model"], today) in models
+    ]
+
+
+def unread_models(calls: list[Call]) -> set[tuple[str, int]]:
+    """Where a call's model cannot be read, as (path, line)."""
+    return {(call.path, call.line) for call in calls if call.literal("model") is None}
+
+
+# Where a file names a model: (path, line, `model_key` name).
+Place = tuple[str, int, str]
+
+
+def uncovered(
+    places: list[Place],
+    audit: dict[str, Any],
+    calls: list[Call],
+    listed: list[dict[str, Any]],
+    today: date,
+) -> int:
+    """How many places no listed call takes its model from."""
+    shown = {id(site) for site in listed}
+    covered = {
+        (
+            call.path,
+            call.model_line(),
+            model_key(site["provider"], site["model"], today)[1],
+        )
+        for site, call in zip(audit["call_sites"], calls)
+        if id(site) in shown
+    }
+    return sum(place not in covered for place in places)
+
+
+def unplaced_note(
+    audit: dict[str, Any],
+    calls: list[Call],
+    providers: set[str],
+    unchecked: int = 0,
+) -> str | None:
+    """What a list of calls by model cannot hold, so it is never read as clean."""
+    unreadable = sum(
+        call.provider in providers and call.literal("model") is None for call in calls
+    )
+    missed = []
+    if unchecked:
+        noun = "reference" if unchecked == 1 else "references"
+        covers = "covers" if unchecked == 1 else "cover"
+        missed.append(
+            f"{unchecked} {noun} to a replaced model that no listed call {covers} "
+            "(only Anthropic Messages calls in Python are checked)"
+        )
+    if unreadable:
+        noun = "call" if unreadable == 1 else "calls"
+        missed.append(f"{unreadable} {noun} with a model that cannot be read")
+    if files := audit["call_summary"]["files_not_parsed"]:
+        noun = "file that does" if files == 1 else "files that do"
+        missed.append(f"{files} Python {noun} not parse")
+    if files := audit["files_unreadable"]:
+        noun = "file" if files == 1 else "files"
+        missed.append(f"{files} {noun} not readable as UTF-8 text")
+    if not missed:
+        return None
+    return (
+        f"The call list leaves out {', '.join(missed)}; "
+        "check by hand or with llm-preflight --audit-source."
+    )
+
+
+def _escaped(text: str) -> str:
+    """Escape control characters so a path cannot forge report lines."""
+    return "".join(
+        ch if ch.isprintable() else ch.encode("unicode_escape").decode() for ch in text
+    )
+
+
+def text_lines(site: dict[str, Any]) -> list[str]:
+    model = site["model"] or "model not shown"
+    target = site["target_model"]
+    if target and target != site["model"]:
+        model = f"{model} -> {target}"
+    lines = [f"  {_escaped(site['path'])}:{site['line']} ({model}) — {site['result']}"]
+    for item in site["findings"]:
+        lines.append(
+            f"    {item['effect']}: {item['rule']} ({item['field']}): "
+            f"{item['message']} {item['fix']}"
+        )
+        lines.append(f"      {item['source_url']} (checked {item['as_of']})")
+    if site["not_checked"]:
+        lines.append(
+            f"    Not checked: {', '.join(site['not_checked'])} "
+            f"({site['target_reason']})"
+        )
+    return lines
+
+
+def overlay_line(
+    sites: list[dict[str, Any]],
+    named: dict[str, set[str]],
+    today: date,
+    unread: set[tuple[str, int]] | None = None,
+) -> str | None:
+    """Name the models data file whose rules or behaviour rows judged a call."""
+    overlay = active()
+    if overlay is None:
+        return None
+    ruled = {provider for provider, _, _ in overlay.call_rules}
+    judged = 0
+    for site in sites:
+        provider, target = site["provider"], site["target_model"]
+        targets = [target] if target else []
+        if not target and (site["path"], site["line"]) in (unread or ()):
+            targets = sorted(named.get(provider, ()))
+        rows = [_row(provider, name, today) for name in targets]
+        judged += any(
+            row and (row[1] == "overlay" or provider in ruled) for row in rows
+        )
+    if not judged:
+        return None
+    noun = "call" if judged == 1 else "calls"
+    return (
+        f"Overlay: {_escaped(overlay.label)} holds rules or model behaviour that "
+        f"judged {judged} {noun}; without it the result may differ."
+    )

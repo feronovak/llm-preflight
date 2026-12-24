@@ -191,8 +191,10 @@ Calls: 6 found; 3 still break, 1 needs review, 2 need only the new ID.
 ```
 
 The breaking calls follow with the rule, what to change and the provider page it
-comes from; `--all` lists every call. The check is offline and advisory: it runs
-no code and leaves the decision and exit code as they are. Add
+comes from; `--all` lists every call. When rules or model rows of a models data
+file judged a call, an `Overlay:` line above them names the file. The check is
+offline and advisory: it runs no code and leaves the decision and exit code as
+they are. Add
 `--fail-on-call-sites` to `--ci` to exit 1 on a call that breaks.
 
 Each call is judged against:
@@ -525,6 +527,16 @@ A replacement the snapshot has no row for is reported as `unknown`, never as
 active. With `--ci`, `migrate` exits 1 for a retired model and 3 for retiring
 or `alias_unmapped`; a `stale` row on an active model only warns unless you add
 `--require-fresh-data`. Without `--ci` it exits 0. A bad config exits 2.
+
+`migrate` also lists the calls to change with the model ID, under `call_sites`
+(see [calls that still break after a swap](#calls-that-still-break-after-a-swap)):
+those under `--source PATH`, or else the current directory when it is in a Git
+work tree, whose literal model it replaces. Run from a subdirectory, it reads
+only that directory; the output names the path and the files read.
+Only Anthropic Messages calls in Python are checked. A list without a call is not proof that
+nothing has to change: `warnings` counts the references to a replaced model that
+no listed call covers, such as other SDKs and languages, and the calls whose
+model cannot be read.
 
 Over MCP, the read-only `migrate_plan` tool returns the same report with the
 candidate config inline and redacted. It writes no file and runs no smoke, so an

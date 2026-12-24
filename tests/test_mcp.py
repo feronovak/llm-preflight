@@ -2163,7 +2163,9 @@ def test_migrate_plan_tool_is_read_only_and_matches_cli(tmp_path, monkeypatch, c
     )
     before = {p.name: p.read_bytes() for p in tmp_path.iterdir()}
     monkeypatch.setattr(
-        sys, "argv", ["llm-preflight", "migrate", str(config), "--json"]
+        sys,
+        "argv",
+        ["llm-preflight", "migrate", str(config), "--source", str(tmp_path), "--json"],
     )
     cli.main()
     cli_report = json.loads(capsys.readouterr().out)

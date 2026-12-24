@@ -484,6 +484,18 @@ def _bounded_audit(audit: dict[str, Any], *, everything: bool) -> dict[str, Any]
     }
 
 
+def _cap_migrate_calls(report: dict[str, Any]) -> None:
+    """Keep the worst calls of a `migrate_plan` report, and say what was cut."""
+    if report["call_sites"] is None:  # no source file was read
+        return
+    sites = sorted(report["call_sites"], key=lambda s: RESULTS.index(s["result"]))
+    report["call_sites"] = sites[:_AUDIT_RESULT_LIMIT]
+    if cut := len(sites) - len(report["call_sites"]):
+        report["warnings"].append(
+            f"{cut} more calls are not listed; audit_source with all lists every one"
+        )
+
+
 def _tool_result(
     value: dict[str, Any],
     *,
@@ -836,6 +848,20 @@ def _tools() -> list[dict[str, Any]]:
             "kind": {"const": "migrate"},
             "decision": {"enum": ["fail", "inconclusive", "pass", "none"]},
             "models": {"type": "array", "items": {"type": "object"}},
+            "call_sites": {
+                "type": ["array", "null"],
+                "items": {"type": "object"},
+                "description": "Anthropic Messages calls in Python in the workspace that use a replaced model, worst first, at most 25; advisory. Other SDKs and languages are not checked: warnings count the references left out.",
+            },
+            "call_sites_scan": {
+                "type": ["object", "null"],
+                "properties": {
+                    "path": {"type": "string"},
+                    "files_scanned": {"type": "integer", "minimum": 0},
+                },
+                "required": ["path", "files_scanned"],
+                "additionalProperties": False,
+            },
             "candidate_config": {"type": ["object", "null"]},
             "plan": {"type": "null"},
             "approval": {
@@ -854,6 +880,8 @@ def _tools() -> list[dict[str, Any]]:
             "kind",
             "decision",
             "models",
+            "call_sites",
+            "call_sites_scan",
             "candidate_config",
             "plan",
             "approval",
@@ -1330,7 +1358,9 @@ def _tools() -> list[dict[str, Any]]:
             "description": (
                 "Report which provider-named replacement applies to each retired "
                 "or retiring model in a config, with the candidate config inline "
-                "and redacted. Writes no file, runs no smoke and makes no "
+                "and redacted, and list in call_sites the workspace's Anthropic "
+                "Messages calls in Python that use a replaced model (other SDKs and "
+                "languages are not checked). Writes no file, runs no smoke and makes no "
                 "provider request; approval is always missing. " + _MIGRATE_FOLLOW_UP
             ),
             "inputSchema": {
@@ -1440,7 +1470,8 @@ def _call(
     if name == "migrate_plan":
         config_path = _path(arguments["config"], workspace)
         _readonly_config(config_path)
-        report = migrate.build_report(config_path, today_utc())
+        report = migrate.build_report(config_path, today_utc(), source=workspace)
+        _cap_migrate_calls(report)
         return _tool_result(
             report,
             standard=standard,

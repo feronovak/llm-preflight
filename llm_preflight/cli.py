@@ -7,6 +7,7 @@ import json
 import os
 import re
 import shlex
+import subprocess  # nosec B404 - only CalledProcessError is used
 import sys
 import tempfile
 from collections import Counter
@@ -39,6 +40,12 @@ from .attestation import (
     load_record,
     printable,
     verify_record,
+)
+from .call_sites import (
+    named_replacements,
+    overlay_line,
+    text_lines,
+    unread_models,
 )
 from .capability_ledger import apply_probe_evidence, load_ledger
 from .catalog import (
@@ -88,6 +95,7 @@ from .features import (
     replay_config,
     restored_base_url,
 )
+from .git import run_git
 from .interactive import InteractiveServices, select_interactively
 from .migrate import build_report as build_migrate_report
 from .migrate import exit_code as migrate_exit_code
@@ -150,7 +158,7 @@ from .runner import (
     validate_prompt_type,
 )
 from .security import require_https_for_credentials
-from .source_audit import audit_source
+from .source_audit import scan_source
 
 _ENV_TEMPLATE = """# Copy this file to .env.production beside your benchmark configuration.
 # For an existing .env.production, add only missing lines; preserve populated keys.
@@ -431,10 +439,8 @@ def _check_quick_providers(models: list[dict[str, Any]]) -> None:
 _RETIREMENT_EXIT = {"fail": 1, "inconclusive": 3}
 
 
-_STALE_WARNING = (
-    "a stale snapshot row on an active model is a warning; "
-    "add --require-fresh-data to exit 3"
-)
+_STALE_NOTE = "a stale snapshot row on an active model is a warning"
+_STALE_WARNING = f"{_STALE_NOTE}; add --require-fresh-data to exit 3"
 
 
 def _retirement_exit(decision: str, ci: bool) -> None:
@@ -708,31 +714,16 @@ def _verb(count: int, verb: str) -> str:
     return f"{verb}s" if count == 1 else verb
 
 
-def _call_lines(site: dict[str, Any]) -> list[str]:
-    model = site["model"] or "model not shown"
-    target = site["target_model"]
-    if target and target != site["model"]:
-        model = f"{model} -> {target}"
-    lines = [f"  {site['path']}:{site['line']} ({model}) — {site['result']}"]
-    for item in site["findings"]:
-        lines.append(
-            f"    {item['effect']}: {item['rule']} ({item['field']}): "
-            f"{item['message']} {item['fix']}"
-        )
-        lines.append(f"      {item['source_url']} (checked {item['as_of']})")
-    if site["not_checked"]:
-        lines.append(
-            f"    Not checked: {', '.join(site['not_checked'])} "
-            f"({site['target_reason']})"
-        )
-    return lines
-
-
-def _audit_call_lines(audit: dict[str, Any], show_all: bool) -> list[str]:
+def _audit_call_lines(
+    audit: dict[str, Any], show_all: bool, unread: set[tuple[str, int]]
+) -> list[str]:
     summary = audit["call_summary"]
     if not summary["found"] and not summary["files_not_parsed"]:
         return []
     lines = [_calls_line(summary)]
+    named = named_replacements(audit["references"])
+    if note := overlay_line(audit["call_sites"], named, today_utc(), unread):
+        lines.append(note)
     sites = audit["call_sites"]
     if not show_all:
         sites = [site for site in sites if site["result"] == "still_breaks"]
@@ -740,7 +731,7 @@ def _audit_call_lines(audit: dict[str, Any], show_all: bool) -> list[str]:
     if shown:
         lines.append("Call sites:" if show_all else "Still breaks:")
     for site in shown:
-        lines.extend(_call_lines(site))
+        lines.extend(text_lines(site))
     hidden = audit["call_summary"]["found"] - len(shown)
     if hidden and not show_all:
         lines.append(f"{_counted(hidden, 'more call')} — use --all")
@@ -748,7 +739,7 @@ def _audit_call_lines(audit: dict[str, Any], show_all: bool) -> list[str]:
 
 
 def _call_site_exit_line(
-    summary: dict[str, int], decision_line: str, decision_code: int
+    summary: dict[str, int], decision_line: str, decision_code: int, stale: bool
 ) -> str:
     """The one exit line under `--fail-on-call-sites`: its code and every cause."""
     breaking, review = summary["still_breaks"], summary["needs_review"]
@@ -759,7 +750,9 @@ def _call_site_exit_line(
         return f"{decision_line.removesuffix('.')}{reviewed}."
     broken = f"{_counted(breaking, 'call')} still {_verb(breaking, 'break')}"
     if not decision_code:
-        return f"Exit 1 (--fail-on-call-sites): {broken}{reviewed}."
+        # A breaking call outranks a stale row, so no flag changes this exit.
+        warned = f"; {_STALE_NOTE}" if stale else ""
+        return f"Exit 1 (--fail-on-call-sites): {broken}{reviewed}{warned}."
     reason = decision_line.partition(": ")[2].removesuffix(".")
     return f"Exit 1 (--ci): {reason}; {broken} (--fail-on-call-sites){reviewed}."
 
@@ -780,7 +773,9 @@ def _format_audit_source(
     ci: bool = False,
     require_fresh: bool = False,
     fail_on_call_sites: bool = False,
+    unread: set[tuple[str, int]] | None = None,
 ) -> str:
+    """`unread` is where a call's model cannot be read (`unread_models`)."""
     files_lines = [
         _AUDIT_FILE_SELECTION[audit["file_selection"]].format(
             reason=audit["file_selection_reason"]
@@ -846,11 +841,15 @@ def _format_audit_source(
         ),
         *files_lines,
         _audit_coverage_line(audit["coverage"]),
-        *_audit_call_lines(audit, show_all),
+        *_audit_call_lines(audit, show_all, unread or set()),
     ]
     if fail_on_call_sites:
         code = _audit_exit_code(audit, False, require_fresh)
-        lines[1] = _call_site_exit_line(audit["call_summary"], lines[1], code)
+        verdicts = _audit_verdicts(audit)
+        exits_on = ci_decision(audit["decision"], verdicts, require_fresh)
+        lines[1] = _call_site_exit_line(
+            audit["call_summary"], lines[1], code, exits_on != audit["decision"]
+        )
     retired_groups = _audit_groups(
         [item for item in references if item["retirement"]["status"] == "retired"]
     )
@@ -3067,6 +3066,8 @@ def _migrate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
     reading = args.run or args.verify_approval_receipt
     if reading and not args.output:
         parser.error("--run and --verify-approval-receipt require --output")
+    if reading and args.source:
+        parser.error("--source cannot be combined with --run or the receipt check")
     if reading and args.replace:
         parser.error("--replace cannot be combined with --run or the receipt check")
     if args.no_env_file and args.env_file:
@@ -3112,6 +3113,14 @@ def _migrate_main(argv: list[str]) -> None:
     parser.add_argument(
         "--ci", action="store_true", help="exit 1 on fail and 3 on inconclusive"
     )
+    parser.add_argument(
+        "--source",
+        type=Path,
+        help=(
+            "list the SDK calls under this path that use a replaced model; "
+            "defaults to the current directory inside a Git work tree"
+        ),
+    )
     _add_require_fresh_argument(parser, "with --ci and without --run")
     parser.add_argument("--json", action="store_true", help="print the report as JSON")
     _add_models_data_argument(parser)
@@ -3152,7 +3161,19 @@ def _load_models_data(
         parser.error(str(redact_secrets(str(exc))))
 
 
+def _in_work_tree(path: Path) -> bool:
+    try:
+        answer = run_git(path, "rev-parse", "--is-inside-work-tree").stdout
+    except (OSError, ValueError, subprocess.CalledProcessError):
+        return False
+    return answer.strip() == "true"
+
+
 def _migrate_report(args: argparse.Namespace) -> None:
+    source = args.source
+    reading = args.run or args.verify_approval_receipt
+    if source is None and not reading and _in_work_tree(Path(".")):
+        source = Path(".")
     report = build_migrate_report(
         args.config,
         today_utc(),
@@ -3162,6 +3183,8 @@ def _migrate_report(args: argparse.Namespace) -> None:
         run=args.run,
         receipt=args.verify_approval_receipt,
         smoke_for=lambda path: _migrate_smoke(path, args),
+        source=source,
+        source_hint=True,
     )
     print(
         json.dumps(report, indent=2)
@@ -4481,7 +4504,7 @@ def _run_main(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None
                 raise SystemExit(1)
             return
         if args.audit_source:
-            audit = audit_source(args.audit_source, today=today_utc())
+            audit, calls = scan_source(args.audit_source, today=today_utc())
             print(
                 json.dumps(audit, indent=2)
                 if args.json
@@ -4491,6 +4514,7 @@ def _run_main(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None
                     ci=args.ci,
                     require_fresh=args.require_fresh_data,
                     fail_on_call_sites=args.fail_on_call_sites,
+                    unread=unread_models(calls),
                 ),
                 end="\n" if args.json else "",
             )
@@ -4500,7 +4524,10 @@ def _run_main(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None
                 args.require_fresh_data,
             )
             if args.ci and args.json and exits_on != audit["decision"]:
-                print(f"Warning: {_STALE_WARNING}.", file=sys.stderr)
+                breaks = audit["call_summary"]["still_breaks"]
+                outranked = args.fail_on_call_sites and breaks
+                warning = _STALE_NOTE if outranked else _STALE_WARNING
+                print(f"Warning: {warning}.", file=sys.stderr)
             code = _audit_exit_code(
                 audit, args.fail_on_call_sites, args.require_fresh_data
             )

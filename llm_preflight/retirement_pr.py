@@ -22,6 +22,7 @@ from typing import Any
 
 from .approval import create_approval_receipt, write_approval_receipt
 from .attestation import printable
+from .call_sites import model_key, uncovered, unplaced_note, using
 from .features import _file_model_entries
 from .git import run_git
 from .migrate import (
@@ -37,7 +38,7 @@ from .migrate import _load as _load_config
 from .model_positions import scan_positions
 from .redaction import redact_secrets
 from .retirements import DEFAULT_MAX_AGE_DAYS
-from .source_audit import audit_source, display_path
+from .source_audit import audit_source, display_path, scan_source
 
 SCHEMA_VERSION = 1
 BRANCH = "llm-preflight/retirement-fix"
@@ -57,6 +58,7 @@ _CONFIG_OVERRIDES = "config_row_has_overrides"
 _BLOCKING = {_OVERRIDES, _NOT_COVERED}
 _REPORTED = _AFFECTED | {"stale", "alias_unmapped"}
 _WORKFLOWS = (".github", "workflows")
+_CALL_ROWS = 25
 
 
 def _catalog(model: str) -> str:
@@ -144,13 +146,18 @@ def _skip_reason(
 
 
 def collect_swaps(
-    root: Path, today: date, protected: set[Path]
+    root: Path,
+    today: date,
+    protected: set[Path],
+    references: list[dict[str, Any]] | None = None,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Swappable references and the reported ones that are skipped, with why."""
     swaps: list[dict[str, Any]] = []
     skipped: list[dict[str, Any]] = []
     submodules = _submodule_dirs(root)
-    for reference in audit_source(root, today)["references"]:
+    if references is None:
+        references = audit_source(root, today)["references"]
+    for reference in references:
         verdict = reference["retirement"]
         if verdict["status"] not in _REPORTED:
             continue
@@ -543,9 +550,94 @@ def _decide(
     return "inconclusive", "paid check not approved"
 
 
+def _calls_after(
+    sites: list[dict[str, Any]], swaps: list[dict[str, Any]], today: date
+) -> list[dict[str, Any]]:
+    """The calls that use a model swapped in their own file."""
+    by_file: dict[str, set[tuple[str, str]]] = {}
+    for swap in swaps:
+        key = model_key(swap["provider"], swap["model"], today)
+        by_file.setdefault(swap["path"], set()).add(key)
+    return [
+        site for site in sites if using([site], by_file.get(site["path"], set()), today)
+    ]
+
+
+def _calls_note(
+    audit: dict[str, Any],
+    read: list[Any],
+    calls: list[dict[str, Any]],
+    swaps: list[dict[str, Any]],
+    contract: Path | None,
+    root: Path,
+    today: date,
+) -> str | None:
+    """What the call table cannot hold of the swaps made."""
+    if not swaps:
+        return None
+    places = [
+        (
+            swap["path"],
+            swap["line"],
+            model_key(swap["provider"], swap["model"], today)[1],
+        )
+        for swap in swaps
+        # The contract names its models without calling them.
+        if contract is None or (root / swap["path"]).resolve() != contract.resolve()
+    ]
+    return unplaced_note(
+        audit,
+        read,
+        {swap["provider"] for swap in swaps},
+        uncovered(places, audit, read, calls, today),
+    )
+
+
+def _cell(text: str) -> str:
+    """Text from the scanned repository, kept inside one table cell."""
+    return str(printable(text)).replace("|", "\\|").replace("`", "'")
+
+
+def _call_table(sites: list[dict[str, Any]], note: str | None) -> list[str]:
+    breaking = [
+        (site, finding)
+        for site in sites
+        for finding in site["findings"]
+        if finding["effect"] == "breaks"
+    ]
+    lines = []
+    if breaking:
+        lines += [
+            "**Calls that still break after this swap**",
+            "",
+            "| Call | Rule | Change | Source |",
+            "|---|---|---|---|",
+        ]
+        lines += [
+            f"| `{_cell(site['path'])}:{site['line']}` | {finding['rule']} "
+            f"({finding['field']}) | {finding['fix']} | {finding['source_url']} |"
+            for site, finding in breaking[:_CALL_ROWS]
+        ]
+        if (hidden := len(breaking) - _CALL_ROWS) > 0:
+            lines += ["", f"{hidden} more: run `llm-preflight --audit-source . --all`."]
+        lines.append("")
+    if review := sum(site["result"] == "needs_review" for site in sites):
+        calls = (
+            "call with a swapped model needs"
+            if review == 1
+            else ("calls with a swapped model need")
+        )
+        advice = "run `llm-preflight --audit-source . --all`."
+        lines += [f"{review} other {calls} review: {advice}", ""]
+    if note:
+        lines += [note, ""]
+    return lines
+
+
 def build_body(result: dict[str, Any]) -> str:
     """The pull request body, rendered from the result dict only."""
     lines = [f"**Verdict: {result['decision']}** ({result['reason']})", ""]
+    lines += _call_table(result["call_sites"], result["call_sites_note"])
     lines += ["| Path | Old | New | Retires | Source |", "|---|---|---|---|---|"]
     for swap in result["swaps"]:
         note = "" if swap["covered"] else " (not covered by the contract)"
@@ -609,7 +701,9 @@ def run(
         raise ValueError(f"--source must be a directory: {root}")
     candidate = config.parent / CANDIDATE_NAME if config else None
     protected = {candidate.resolve()} if candidate else set()
-    swaps, skipped = collect_swaps(root, today, protected)
+    # Read before any edit, so it describes the calls as they were found.
+    audit, read = scan_source(root, today)
+    swaps, skipped = collect_swaps(root, today, protected, audit["references"])
     swaps = _other_configs_kept(swaps, skipped, config, root)
     # Before build_report, which already writes the candidate file.
     if swaps and not approval and not allow_dirty:
@@ -650,9 +744,12 @@ def run(
         else ("none", "nothing to replace")
     )
     ref = _tested_ref(root) if ran else None
-    return _result(
+    result = _result(
         stage, decision, reason, swaps, skipped, plan, line, state, report, ref
     )
+    calls = _calls_after(audit["call_sites"], swaps, today)
+    note = _calls_note(audit, read, calls, swaps, config, root, today)
+    return {**result, "call_sites": redact_secrets(calls), "call_sites_note": note}
 
 
 def _paid_check(

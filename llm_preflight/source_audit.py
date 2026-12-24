@@ -143,6 +143,13 @@ def display_path(path: Path | str) -> str:
 
 def audit_source(path: Path, today: date | None = None) -> dict[str, Any]:
     """Find literal model IDs without importing project code or contacting providers."""
+    return scan_source(path, today)[0]
+
+
+def scan_source(
+    path: Path, today: date | None = None
+) -> tuple[dict[str, Any], list[Call]]:
+    """The audit, and the calls its `call_sites` were judged from, in that order."""
     current = today or today_utc()
     root = path.resolve()
     if not root.exists():
@@ -175,7 +182,7 @@ def audit_source(path: Path, today: date | None = None) -> dict[str, Any]:
     if not scanned:
         # A scan that read no file has no evidence; unknown is never a pass.
         summary["decision"] = "inconclusive"
-    return {
+    audit = {
         "root": display_path(root),
         "network_accessed": False,
         "files_scanned": scanned,
@@ -189,6 +196,7 @@ def audit_source(path: Path, today: date | None = None) -> dict[str, Any]:
         **judge(calls, references, current, bundled_ids() | _overlay_ids(), unparsed),
         **summary,
     }
+    return audit, calls
 
 
 def _project_files(root: Path) -> tuple[list[Path], str, str | None]:

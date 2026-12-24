@@ -7,7 +7,7 @@ from datetime import date
 import pytest
 
 from llm_preflight import cli, mcp, retirement_pr
-from llm_preflight.model_positions import scan_positions
+from llm_preflight.model_positions import naming_spans, scan_positions
 from llm_preflight.source_audit import audit_source, audit_source_text
 
 TODAY = date(2026, 12, 23)
@@ -789,3 +789,149 @@ def test_hostile_input_takes_linear_time(tmp_path, name, text):
     _found(tmp_path, name, text)
 
     assert time.perf_counter() - started < 5
+
+
+def _named(text, suffix):
+    """(all family references, those that only name a model), as (line, ID)."""
+    spans = [
+        (p.start, p.end) for p in scan_positions(text, suffix) if p.kind == "reference"
+    ]
+    named = naming_spans(text, suffix, spans)
+    place = lambda s: (text.count("\n", 0, s[0]) + 1, text[s[0] : s[1]])
+    return [place(s) for s in spans], [place(s) for s in spans if s in named]
+
+
+@pytest.mark.parametrize(
+    ("suffix", "text"),
+    [
+        (".py", 'PRICES = {"gpt-4": 30}'),
+        (".py", 'P = {("openai", "gpt-4"): 30}'),
+        (".py", 'P = {"gpt-4": n for n in range(2)}'),
+        (".py", 'if m == "gpt-4":\n    pass'),
+        (".py", 'x = "gpt-4" != m'),
+        (".py", 'x = m in ("gpt-4", other)'),
+        (".py", 'x = m not in ["gpt-4"]'),
+        (".py", 'x = "gpt-4" in m'),
+        (".py", 'match m:\n    case "gpt-4":\n        pass'),
+        (".py", 'match m:\n    case "x" | "gpt-4":\n        pass'),
+        (".py", 'match m:\n    case {"gpt-4": 1}:\n        pass'),
+        (".py", 'x = P["gpt-4"]'),
+        (".py", 'x = P["openai", "gpt-4"]'),
+        (".py", 'x = P.get("gpt-4")'),
+        (".py", 'x = P.pop("gpt-4", None)'),
+        (".py", 'x = P.setdefault("gpt-4", 1)'),
+        (".py", 'x = m.startswith("gpt-4")'),
+        (".py", 'x = m.endswith(("gpt-4", "x"))'),
+        (".py", 'x = m.index("gpt-4")'),
+        (".py", 'x = m.count("gpt-4")'),
+        (".py", '\ufeffx = P["gpt-4"]'),
+        (".py", 'é = {"ü": 1, "gpt-4": 2}'),
+        (".js", 'const p = {"gpt-4": 30};'),
+        (".js", "const p = {a: 1, 'gpt-4': 30};"),
+        (".ts", 'interface P {\n  a: number\n  "gpt-4"?: number\n}'),
+        (".js", 'const p = {["gpt-4"]: 30};'),
+        (".js", 'if (m == "gpt-4") {}'),
+        (".js", 'if (m === "gpt-4") {}'),
+        (".js", 'if ("gpt-4" != m) {}'),
+        (".js", "if (m !== `gpt-4`) {}"),
+        (".js", 'switch (m) {\n  case "gpt-4":\n}'),
+        (".js", 'if (["a", "gpt-4"].includes(m)) {}'),
+        (".js", 'const x = P["gpt-4"];'),
+        (".js", 'const x = P?.["gpt-4"];'),
+        (".js", 'const x = f()["gpt-4"];'),
+        (".js", 'P.get("gpt-4");'),
+        (".js", 'P.has("gpt-4");'),
+        (".js", 'P.set("gpt-4", 30);'),
+        (".js", 'P.delete("gpt-4");'),
+        (".js", 'm.includes("gpt-4");'),
+        (".js", 'm.startsWith("gpt-4");'),
+        (".js", 'm?.endsWith("gpt-4");'),
+        (".js", 'm.indexOf("gpt-4");'),
+        (".js", 'const p = {"gpt-4" /* price */ : 30};'),
+        (".js", '// it\'s priced\nconst p = {\n  "gpt-4": 30,\n};'),
+        (".json", '{"gpt-4": 30}'),
+        (".json", '{"if": "${{ inputs.m == \'gpt-4\' }}"}'),
+        (".yaml", '"gpt-4": 30'),
+        (".yaml", "'gpt-4' : 30"),
+        (".yaml", 'p: {"gpt-4":30}'),
+        (".yaml", '- "gpt-4": 30'),
+        (".yaml", '? "gpt-4"\n: 30'),
+        (".yaml", "if: ${{ matrix.m != 'gpt-4' }}"),
+        (".yml", "if: ${{ 'gpt-4' == matrix.m }}"),
+        (".toml", '"gpt-4" = 30'),
+        (".toml", 'prices."gpt-4" = 30'),
+        (".toml", '"gpt-4".input = 30'),
+        (".toml", 'p = { "gpt-4" = 30 }'),
+        (".toml", '[prices."gpt-4"]\nin = 1'),
+        (".toml", '[["gpt-4"]]\nin = 1'),
+        (".toml", "x = \"${{ m == 'gpt-4' }}\""),
+    ],
+)
+def test_comparisons_and_lookups_are_kept(suffix, text):
+    found, named = _named(text, suffix)
+    assert found and all(item in named for item in found if item[1] == "gpt-4")
+    assert any(item[1] == "gpt-4" for item in named)
+
+
+@pytest.mark.parametrize(
+    ("suffix", "text"),
+    [
+        (".py", 'MODEL = "gpt-4"'),
+        (".py", 'openai("gpt-4")'),
+        (".py", 'x = P.get("x", "gpt-4")'),
+        (".py", 'x = m or "gpt-4"'),
+        (".py", 'def f():\n    return ["gpt-4"]'),
+        (".py", 'for m in ["gpt-4"]:\n    pass'),
+        (".py", 'T = Literal["gpt-4", "x"]'),
+        (".py", 'T = typing.Literal["gpt-4"]'),
+        (".py", 'x = m == pick("gpt-4")'),
+        (".py", '{"default": "gpt-4"}'),
+        (".js", 'openai("gpt-4");'),
+        (".js", 'const m = cfg.model || "gpt-4";'),
+        (".js", 'const m = a ? "gpt-4" : "gpt-4";'),
+        (".js", 'const m = a\n  ? "gpt-4"\n  : b;'),
+        (".js", 'const m = a ? ["gpt-4"] : b;'),
+        (".js", 'x.get("k", "gpt-4");'),
+        (".js", 'function f() { return ["gpt-4"]; }'),
+        (".js", 'const l = ["gpt-4"];\nfor (const m of ["gpt-4"]) {}'),
+        (".ts", 'type M = "gpt-4" | "gpt-4";'),
+        (".js", '// use "gpt-4"'),
+        (".json", '{"default": "gpt-4", "list": ["gpt-4"]}'),
+        (".yaml", 'default: "gpt-4"\nlist:\n  - "gpt-4"'),
+        (".yaml", "model: gpt-4"),
+        (".toml", 'default = "gpt-4"\nb = 1'),
+        (".toml", 'list = [\n  ["gpt-4"]\n]'),
+    ],
+)
+def test_values_are_still_swapped(suffix, text):
+    found, named = _named(text, suffix)
+    assert found and not named
+
+
+@pytest.mark.parametrize(
+    ("suffix", "text"),
+    [
+        (".py", '{"gpt-4": "gpt-4"}'),
+        (".js", 'const p = {"gpt-4": "gpt-4"};'),
+        (".json", '{"gpt-4": "gpt-4"}'),
+        (".yaml", '"gpt-4": "gpt-4"'),
+        (".toml", '"gpt-4" = "gpt-4"'),
+    ],
+)
+def test_key_and_value_on_one_line_are_split(suffix, text):
+    spans = [(p.start, p.end) for p in scan_positions(text, suffix)]
+    assert len(spans) == 2
+    assert naming_spans(text, suffix, spans) == {spans[0]}
+
+
+@pytest.mark.parametrize(
+    ("suffix", "text"),
+    [
+        (".py", 'x = 1\r\nP = {\r\n    "gpt-4"  # price\r\n    : 30,\r\n}\r\n'),
+        (".js", 'const p = {\r\n  "gpt-4" // price\r\n  : 30,\r\n};\r\n'),
+        (".py", 'print "é"\nif m == "gpt-4": pass\n'),  # Python 2: does not parse
+    ],
+)
+def test_naming_edges(suffix, text):
+    found, named = _named(text, suffix)
+    assert found == named != []

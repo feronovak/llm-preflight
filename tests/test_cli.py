@@ -4887,7 +4887,10 @@ def test_audit_source_that_could_read_no_file_says_so_and_ci_is_inconclusive(
         "Decision: inconclusive — nothing was audited: no selected source file "
         "could be read as UTF-8 text."
     )
-    assert lines[-1] == "Not audited: 1 file that could not be read as UTF-8 text."
+    assert (
+        lines[-1]
+        == "Not audited: 1 file or folder that could not be opened or read as UTF-8 text."
+    )
     monkeypatch.setattr(
         sys, "argv", ["llm-preflight", "--audit-source", str(tmp_path), "--ci"]
     )
@@ -4906,8 +4909,11 @@ def test_audit_source_mentions_unreadable_files_after_the_file_selection(
 
     lines = _audit_text(monkeypatch, capsys, tmp_path)
 
-    assert lines[0].startswith("Decision: pass — 1 file audited; ")
-    assert lines[3] == "Not audited: 2 files that could not be read as UTF-8 text."
+    assert lines[0].startswith("Decision: inconclusive — 1 file audited; ")
+    assert (
+        lines[3]
+        == "Not audited: 2 files or folders that could not be opened or read as UTF-8 text."
+    )
 
 
 def test_audit_source_prints_a_name_that_is_not_utf8_as_utf8_text(

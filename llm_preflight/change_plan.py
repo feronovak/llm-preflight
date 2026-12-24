@@ -7,10 +7,12 @@ import stat
 
 # Only CalledProcessError is used; run_git starts Git.
 import subprocess  # nosec B404
+from bisect import bisect_right
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from .git import run_git
+from .git import run_git, unopened_directories
+from .model_positions import line_starts
 from .source_audit import (
     _SKIP_PARTS,
     _SOURCE_SUFFIXES,
@@ -18,7 +20,6 @@ from .source_audit import (
     display_path,
 )
 
-_UNOPENED = re.compile(r"could not open directory '(?P<directory>.+?)'")
 _REFERENCE = re.compile(r"[A-Za-z0-9._/@^~-]+\Z")
 _CONTRACT_SURFACE = re.compile(
     r"\b(?P<field>prompt|system_prompt|validation|json_schema|tools?|tool_choice|"
@@ -33,6 +34,8 @@ class _Listing(NamedTuple):
     staged: set[str]
     # Directories Git could not open: the files in them were not listed.
     unopened: list[str]
+    # Deleted paths that were submodules.
+    submodules: set[str]
 
 
 class _Findings:
@@ -97,8 +100,11 @@ def git_change_plan(repository: Path, reference: str = "HEAD") -> dict[str, Any]
             found.unreadable_path(display_path(relative))
             continue
         if relative in gone:
-            previous = _git(root, "show", f"{reference}:{relative}").stdout
-            found.add(previous, relative, Path(relative), "deleted")
+            if relative in listing.submodules:  # it has no text here
+                found.unreadable_path(display_path(relative))
+            else:
+                previous = _git(root, "show", f"{reference}:{relative}").stdout
+                found.add(previous, relative, Path(relative), "deleted")
             if not _lstat_succeeds(root / relative):
                 continue
         _scan_work_tree(root, relative, relative in listing.staged, found)
@@ -234,7 +240,7 @@ def _changed_files(root: Path, reference: str) -> _Listing:
     deleted = _git(
         root,
         "diff",
-        "--name-only",
+        "--raw",
         "--diff-filter=D",
         "--ignore-submodules=dirty",
         "-z",
@@ -268,7 +274,15 @@ def _changed_files(root: Path, reference: str) -> _Listing:
         if path.is_absolute() or ".." in path.parts:
             continue
         safe.append(path.as_posix())
-    deleted_paths = [Path(item) for item in deleted.stdout.split("\0") if item]
+    # Each entry is ":<old mode> <new mode> <hashes> D", then its path.
+    fields = deleted.stdout.split("\0")
+    modes, names = fields[:-1:2], fields[1::2]
+    deleted_paths = [Path(item) for item in names]
+    submodules = {
+        Path(name).as_posix()
+        for mode, name in zip(modes, names)
+        if mode.startswith(":160000 ")
+    }
     safe_deleted = sorted(
         path.as_posix()
         for path in deleted_paths
@@ -278,38 +292,23 @@ def _changed_files(root: Path, reference: str) -> _Listing:
         sorted(set(safe)),
         safe_deleted,
         {item for item in staged_paths if item in safe},
-        _unopened_directories(untracked.stderr),
+        unopened_directories(untracked.stderr),
+        submodules,
     )
-
-
-def _unopened_directories(stderr: str) -> list[str]:
-    """Directories Git warned it could not open; any other warning is the root."""
-    found: list[str] = []
-    for line in stderr.splitlines():
-        match = _UNOPENED.search(line)
-        directory = Path(match["directory"]) if match else Path(".")
-        if directory.is_absolute() or ".." in directory.parts:
-            continue
-        shown = directory.as_posix()
-        entry = shown if shown == "." else shown + "/"
-        if entry not in found:
-            found.append(entry)
-    return found
 
 
 def _contract_surface_trigger_text(
     text: str, relative_path: str
 ) -> dict[str, Any] | None:
-    for line_number, line in enumerate(text.splitlines(), 1):
-        match = _CONTRACT_SURFACE.search(line)
-        if match:
-            return {
-                "kind": "contract_surface",
-                "path": relative_path,
-                "line": line_number,
-                "field": match["field"].casefold(),
-            }
-    return None
+    match = _CONTRACT_SURFACE.search(text)
+    if match is None:
+        return None
+    return {
+        "kind": "contract_surface",
+        "path": relative_path,
+        "line": bisect_right(line_starts(text), match.start()),
+        "field": match["field"].casefold(),
+    }
 
 
 def _git(repository: Path, *arguments: str) -> subprocess.CompletedProcess[str]:

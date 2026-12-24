@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import os
+import re
 import shutil
 
 # run_git uses an absolute executable and argument arrays.
 import subprocess  # nosec B404
 from pathlib import Path
 
+_UNOPENED = re.compile(r"could not open directory '(?P<directory>.+?)'")
 # A hook or wrapper that exports these would point Git at another repository,
 # work tree or index than the path being inspected.
 _REDIRECTING_VARIABLES = (
@@ -57,9 +59,14 @@ _DRIVER_OPTIONS = ("--ext-diff", "--textconv")
 
 
 def run_git(
-    repository: Path, *arguments: str, check: bool = True
+    repository: Path,
+    *arguments: str,
+    check: bool = True,
+    untranslated: bool = False,
 ) -> subprocess.CompletedProcess[str]:
     """Run Git in repository with every command its configuration names disabled.
+
+    `untranslated` keeps Git's messages in English, for a caller that reads them.
 
     Raises FileNotFoundError when Git is not installed, CalledProcessError when
     Git fails and check is true, and ValueError when a configured filter driver
@@ -80,6 +87,8 @@ def run_git(
     ]
     environment = _environment()
     overrides = _filter_overrides(command, environment)
+    if untranslated:
+        environment["LC_ALL"] = "C"
     # No shell is used; callers pass fixed arguments or a validated reference.
     return subprocess.run(  # nosec B603
         [*command, *overrides, subcommand, *_SUBCOMMANDS[subcommand], *rest],
@@ -146,3 +155,23 @@ def _filter_overrides(command: list[str], environment: dict[str, str]) -> list[s
             overrides.extend(["-c", f"filter.{driver}.{key}="])
         overrides.extend(["-c", f"filter.{driver}.required=false"])
     return overrides
+
+
+def unopened_directories(stderr: str, *, other_is_root: bool = True) -> list[str]:
+    """Directories Git warned it could not open.
+
+    Any other warning counts as the root, unless `other_is_root` is false.
+    """
+    found: list[str] = []
+    for line in stderr.splitlines():
+        match = _UNOPENED.search(line)
+        if match is None and not other_is_root:
+            continue
+        directory = Path(match["directory"]) if match else Path(".")
+        if directory.is_absolute() or ".." in directory.parts:
+            continue
+        shown = directory.as_posix()
+        entry = shown if shown == "." else shown + "/"
+        if entry not in found:
+            found.append(entry)
+    return found

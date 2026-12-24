@@ -23,7 +23,7 @@ from . import pricing, retirements
 from .redaction import redact_secrets
 
 MODEL_PREFIX = re.compile(
-    r"^(?:openrouter/(?:[A-Za-z0-9_-]+/)?)?(?:(?:anthropic|openai|google|gemini|xai|x-ai|deepseek|qwen|alibaba|typesafe|z-ai|zai|moonshot|minimax|mistral|meta|cohere)/)?(?:kimi-[A-Za-z0-9]|muse-[A-Za-z0-9]|minimax-m[0-9]|mistral-large-[0-9]|command-a-plus-[0-9]|gpt-[A-Za-z0-9]|claude-[A-Za-z0-9]|gemini-[A-Za-z0-9]|grok-[A-Za-z0-9]|deepseek-[A-Za-z0-9]|qwen[A-Za-z0-9]|glm-[A-Za-z0-9]|jev-[A-Za-z0-9]|o[1-9](?:-|$))",
+    r"^(?:openrouter/(?:[A-Za-z0-9_-]+/)?)?(?:(?:anthropic|openai|google|gemini|xai|x-ai|deepseek|qwen|alibaba|typesafe|z-ai|zai|moonshot|minimax|mistral|meta|cohere)/|models/(?=gemini-))?(?:kimi-[A-Za-z0-9]|muse-[A-Za-z0-9]|minimax-m[0-9]|mistral-large-[0-9]|command-a-plus-[0-9]|gpt-[A-Za-z0-9]|claude-[A-Za-z0-9]|gemini-[A-Za-z0-9]|grok-[A-Za-z0-9]|deepseek-[A-Za-z0-9]|qwen[A-Za-z0-9]|glm-[A-Za-z0-9]|jev-[A-Za-z0-9]|o[1-9](?:-|$))",
     re.IGNORECASE,
 )
 
@@ -69,10 +69,16 @@ _CLUES = {"model"} | {
 }
 _JS_SUFFIXES = {".js", ".mjs", ".cjs", ".ts", ".tsx"}
 _YAML_SUFFIXES = {".yaml", ".yml"}
+# Vertex AI writes a model's date after `@`. The value is the ID before it.
+_DATE_SUFFIX = r"(?:@[0-9]{8})?"
 _QUOTED = re.compile(
-    r"(?P<quote>['\"])(?P<value>[A-Za-z0-9][A-Za-z0-9._:/-]*)(?P=quote)"
+    r"(?P<quote>['\"])(?P<value>[A-Za-z0-9][A-Za-z0-9._:/-]*)"
+    + _DATE_SUFFIX
+    + r"(?P=quote)"
 )
-_BACKTICKED = re.compile(r"`(?P<value>[A-Za-z0-9][A-Za-z0-9._:/-]*)`")
+_BACKTICKED = re.compile(
+    r"`(?P<value>[A-Za-z0-9][A-Za-z0-9._:/-]*)" + _DATE_SUFFIX + "`"
+)
 _YAML_MODEL = re.compile(
     r"\bmodel(?:_id)?\s*:\s*(?P<value>[A-Za-z0-9][A-Za-z0-9._:/-]*)"
 )
@@ -130,6 +136,7 @@ _MODEL_WORD = re.compile(r"[a-z0-9]*model(?:s|names?|ids?)?[0-9]*")
 _RUNTIME_ARGUMENTS = {"model", "model_id", "model_name"}
 _TOKEN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/@-]*")
 _MAX_ID_LENGTH = 128
+_NEWLINE = re.compile(r"\r\n|\r|\n")
 _FILE_NAME = re.compile(
     r"\.(?:bin|ckpt|csv|gguf|h5|joblib|js|json|md|onnx|pkl|pt|pth|py|safetensors|"
     r"toml|ts|txt|yaml|yml)$",
@@ -198,6 +205,16 @@ def bundled_ids() -> frozenset[str]:
     )
 
 
+def _is_bundled(value: str) -> bool:
+    return value.casefold() in bundled_ids()
+
+
+def _hidden_beside_secret(node: ast.expr) -> bool:
+    """Whether a literal beside a secret lookup may be that secret's fallback."""
+    text = _text(node)
+    return bool(text) and not _is_bundled(text)
+
+
 def _kind(hit: _Hit, bundled: frozenset[str]) -> str | None:
     """How a value at a model key is reported; None when it is not reported."""
     if not (_is_model_key(hit.key) or hit.runtime or hit.nested):
@@ -253,7 +270,7 @@ def _secret_kind(hit: _Hit, bundled: frozenset[str]) -> str | None:
 def scan_positions(text: str, suffix: str) -> list[Position]:
     """Every model reference, runtime-built model and skipped value in `text`."""
     suffix = suffix.casefold()
-    starts = _line_starts(text)
+    starts = line_starts(text)
     found: dict[tuple[int, int], Position] = {}
     covered: list[tuple[int, int]] = []
     family = list(_family_strings(text, suffix))
@@ -289,12 +306,12 @@ def scan_positions(text: str, suffix: str) -> list[Position]:
     return sorted(found.values(), key=lambda item: (item.start, item.end))
 
 
-def _line_starts(text: str) -> list[int]:
-    """Offsets where each line of `str.splitlines` begins."""
-    starts = [0]
-    for line in text.splitlines(keepends=True):
-        starts.append(starts[-1] + len(line))
-    return starts[:-1] or [0]
+def line_starts(text: str) -> list[int]:
+    """Offsets where each line begins, counted as Python counts lines.
+
+    A form feed or a Unicode separator ends no line.
+    """
+    return [0, *(match.end() for match in _NEWLINE.finditer(text))]
 
 
 def _lines(text: str) -> Iterator[tuple[int, str]]:
@@ -948,8 +965,12 @@ def _script_value(text: str, offset: int, key: str, read: _Read) -> Iterator[_Hi
         name = _SCRIPT_ENV_NAME.search(env[0])
         secret = name is not None and _marks_secret(name[1])
         default = _env_default(text, env.end(), read)
-        # `|| ""` is no default.
-        if default and len(default[0]) > 2 and not secret:
+        # `|| ""` is no default. Beside a secret, only a bundled ID is read.
+        if (
+            default
+            and len(default[0]) > 2
+            and (not secret or _is_bundled(default[0][1:-1]))
+        ):
             if not read.again(default.start(), key):
                 yield _quoted_hit(default.start(), default[0], key)
         else:
@@ -1030,7 +1051,7 @@ class _PythonSource:
 
     def __init__(self, text: str, skip: int) -> None:
         self.text = text
-        self.starts = [skip, *(m.end() for m in re.finditer(r"\r\n|\r|\n", text))]
+        self.starts = [skip, *line_starts(text)[1:]]
         self.encoded: dict[int, bytes | None] = {}
 
     def offset(self, line: int, column: int) -> int:
@@ -1107,7 +1128,8 @@ class _PythonSource:
         if not MODEL_PREFIX.match(value):
             return False
         written = self.text[slice(*self.span(node))]
-        return any(match["value"] == value for match in _QUOTED.finditer(written))
+        named = value.partition("@")[0]  # the family rule drops a date suffix
+        return any(match["value"] == named for match in _QUOTED.finditer(written))
 
     def literal(self, node: ast.expr, value: str, key: str) -> _Hit:
         """The span inside the quotes; the whole expression when they differ."""
@@ -1197,9 +1219,11 @@ def _values(expression: ast.expr) -> Iterator[ast.expr]:
     while stack:
         node = stack.pop()
         if isinstance(node, ast.BoolOp):
-            # A literal beside a secret lookup is that secret's fallback.
+            # An unknown literal beside a secret lookup is that secret's fallback.
             secret = any(_reads_secret(value) for value in node.values)
-            stack.extend(v for v in node.values if not (secret and _text(v)))
+            stack.extend(
+                v for v in node.values if not (secret and _hidden_beside_secret(v))
+            )
         elif isinstance(node, ast.IfExp):
             stack.extend((node.body, node.orelse))
         elif isinstance(node, ast.List | ast.Tuple | ast.Set):
@@ -1207,7 +1231,7 @@ def _values(expression: ast.expr) -> Iterator[ast.expr]:
         elif (
             (default := _call_default(node))
             and not _is_empty(default)
-            and not _reads_secret(node)
+            and not (_reads_secret(node) and not _is_bundled(_text(default)))
         ):
             stack.append(default)
         else:

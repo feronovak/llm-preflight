@@ -779,7 +779,7 @@ def alias_table(monkeypatch):
         ("claude-sonnet-4-0", "claude-sonnet-4-20250514", "claude-sonnet-new"),
         ("claude-3-7-sonnet-latest", "claude-3-7-sonnet-20250219", "claude-sonnet-new"),
         ("Claude-Opus-4-1", "claude-opus-4-1-20250805", "claude-opus-new"),
-        ("claude-twin", "claude-twin-20250101", None),
+        ("claude-twin", "claude-twin-20250201", None),
     ],
 )
 def test_anthropic_alias_resolves_to_dated_row_verdict(

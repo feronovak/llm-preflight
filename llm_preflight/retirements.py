@@ -223,8 +223,13 @@ def _match_row(table: _Table, provider: str, model_id: str) -> _Match:
     candidates = _alias_candidates(table, provider, model_id)
     rows = [table[(provider, c)] for c in candidates]
     if rows and provider == "anthropic" and _same_finding(rows):
-        matched = min(candidates, key=lambda c: table[(provider, c)]["as_of"])
-        return _Match(table[(provider, matched)], matched, candidates)
+        # The newest snapshot, so a re-date never changes which page is cited;
+        # the oldest review date decides staleness.
+        matched = candidates[-1]
+        oldest = min(row["as_of"] for row in rows)
+        return _Match(
+            {**table[(provider, matched)], "as_of": oldest}, matched, candidates
+        )
     return _Match(None, None, candidates)
 
 

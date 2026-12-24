@@ -452,6 +452,17 @@ def _checked_retirement_exit(
     _retirement_exit(exits_on, args.ci)
 
 
+def _old_row_note(verdict: dict[str, Any]) -> str:
+    """`retiring` does not say that its row is old, so text adds it."""
+    age = verdict.get("data_age_days") or 0
+    if verdict["status"] != "retiring" or age <= ROW_MAX_AGE_DAYS:
+        return ""
+    return (
+        f"; snapshot row reviewed {verdict['as_of']} is older than "
+        f"{ROW_MAX_AGE_DAYS} days"
+    )
+
+
 def _retirement_phrase(verdict: dict[str, Any]) -> str:
     status = verdict["status"]
     if status in {"retired", "retiring"}:
@@ -466,7 +477,7 @@ def _retirement_phrase(verdict: dict[str, Any]) -> str:
         alias = (
             f" (alias of {verdict['matched_id']})" if "matched_id" in verdict else ""
         )
-        return f"{status} {when}, {tail}{alias}"
+        return f"{status} {when}, {tail}{alias}{_old_row_note(verdict)}"
     if status == "alias_unmapped":
         return f"alias_unmapped (candidates: {', '.join(verdict['alias_candidates'])})"
     if status == "stale":
@@ -476,7 +487,8 @@ def _retirement_phrase(verdict: dict[str, Any]) -> str:
 
 def _retirement_brief(entry: dict[str, Any]) -> str:
     when = entry.get("retirement_date")
-    return f"{entry['status']} {when}" if when else entry["status"]
+    brief = f"{entry['status']} {when}" if when else entry["status"]
+    return brief + _old_row_note(entry)
 
 
 def _next_block(payload: dict[str, Any], entries: list[dict[str, Any]]) -> list[str]:
@@ -736,7 +748,12 @@ def _format_audit_source(
             True,
             unknown,
             unmapped_ids,
-            retiring - sum(map(is_stale_warning, _audit_verdicts(audit))),
+            retiring
+            - (
+                0
+                if require_fresh
+                else sum(map(is_stale_warning, _audit_verdicts(audit)))
+            ),
             audit["coverage"]["runtime_built"],
             ci_decision(audit["decision"], _audit_verdicts(audit), require_fresh),
         ),
@@ -3004,12 +3021,12 @@ def _migrate_main(argv: list[str]) -> None:
     parser.add_argument(
         "--ci", action="store_true", help="exit 1 on fail and 3 on inconclusive"
     )
-    _add_require_fresh_argument(parser, "with --ci")
+    _add_require_fresh_argument(parser, "with --ci and without --run")
     parser.add_argument("--json", action="store_true", help="print the report as JSON")
     _add_models_data_argument(parser)
     args = parser.parse_args(argv)
-    if args.require_fresh_data and not args.ci:
-        parser.error("--require-fresh-data needs --ci")
+    if args.require_fresh_data and (args.run or not args.ci):
+        parser.error("--require-fresh-data needs --ci without --run")
     _migrate_args(parser, args)
     args.output_dir = args.output_dir or Path("results")
     with model_data.applied(_load_models_data(parser, args.models_data)):
@@ -3069,6 +3086,8 @@ def _migrate_report(args: argparse.Namespace) -> None:
     )
     decision = migrate_exit_decision(report, args.run, args.require_fresh_data)
     code = migrate_exit_code(decision, args.ci, args.run)
+    if args.ci and args.json and decision != report["decision"]:
+        print(f"Warning: {_STALE_WARNING}.", file=sys.stderr)
     if code:
         raise SystemExit(code)
 
@@ -4137,7 +4156,9 @@ def main() -> None:
             "--doctor or --dry-run, for retirement verdicts (1 retired, 3 retiring)"
         ),
     )
-    _add_require_fresh_argument(parser, "with --ci or --pricing-check")
+    _add_require_fresh_argument(
+        parser, "with --pricing-check, or --ci on an audit, doctor or dry run"
+    )
     parser.add_argument(
         "--matrix", action="store_true", help="print model-by-profile quality matrix"
     )
@@ -4278,13 +4299,34 @@ def main() -> None:
         _run_main(parser, args)
 
 
+def _require_fresh_has_effect(args: argparse.Namespace) -> bool:
+    """Whether the mode that will run reads `--require-fresh-data`.
+
+    The order follows `_run_main`: the first mode that matches is the one.
+    """
+    if args.init is not None or args.diff:
+        return False
+    if args.audit_source:
+        return bool(args.ci)
+    if args.contract_check or args.change_plan:
+        return False
+    if args.doctor:
+        return bool(args.ci)
+    if args.pricing_check:
+        return True
+    return bool(args.ci and args.dry_run and not args.catalog)
+
+
 def _run_main(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
     path: Path | None = None
     environment: dict[str, Any] | None = None
     deferred_env_path: Path | None = None
     try:
-        if args.require_fresh_data and not (args.ci or args.pricing_check):
-            parser.error("--require-fresh-data needs --ci or --pricing-check")
+        if args.require_fresh_data and not _require_fresh_has_effect(args):
+            parser.error(
+                "--require-fresh-data needs --pricing-check, or --ci with "
+                "--audit-source, --doctor or --dry-run"
+            )
         if args.all and not args.audit_source:
             parser.error("--all requires --audit-source")
         if args.trust_result_routes and not args.replay:

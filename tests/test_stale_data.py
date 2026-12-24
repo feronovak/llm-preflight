@@ -408,6 +408,94 @@ def test_redated_redirected_row_keeps_the_hash(monkeypatch):
     assert _redirect_hash(monkeypatch, STALE) == _redirect_hash(monkeypatch, FRESH)
 
 
+def test_redated_alias_rows_citing_different_pages_keep_the_hash(monkeypatch):
+    """The alias row is chosen without dates, so its `source_url` stays put."""
+
+    def hashed(first, second):
+        monkeypatch.setattr(
+            retirements,
+            "PUBLIC_RETIREMENTS",
+            {
+                ("anthropic", "claude-x-20260101"): _row(as_of=first),
+                ("anthropic", "claude-x-20260201"): {
+                    **_row(as_of=second),
+                    "source_url": f"{URL}/newer",
+                },
+            },
+        )
+        return _plan_hash(
+            {
+                "prompt": "Reply with ok.",
+                "models": [{"provider": "anthropic", "model": "claude-x"}],
+            }
+        )
+
+    assert hashed("2026-12-10", "2026-12-02") == hashed("2026-12-01", FRESH)
+
+
+def test_migrate_json_says_why_a_stale_row_passed(project, table, monkeypatch, capsys):
+    code, out, err = _run(
+        monkeypatch, capsys, "migrate", _config(project), "--ci", "--json"
+    )
+
+    assert code == 0
+    assert json.loads(out)["decision"] == "inconclusive"
+    assert STALE_WARNING in err
+
+
+@pytest.mark.parametrize("command", ["audit", "dry-run"])
+def test_old_retiring_row_text_says_the_row_is_old(
+    command, project, table, monkeypatch, capsys
+):
+    arguments = _arguments(command, project, "gpt-going")
+
+    _, out, _ = _run(monkeypatch, capsys, *arguments)
+
+    assert f"snapshot row reviewed {STALE} is older than 30 days" in out
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        ["benchmark.json", "--ci"],
+        ["--diff", "a.json", "b.json", "--ci"],
+        ["benchmark.json", "--doctor", "--pricing-check"],
+        ["benchmark.json", "--dry-run", "--catalog", "--ci"],
+        ["benchmark.json", "--contract-check", "--ci"],
+        ["migrate", "benchmark.json", "--output", "c.json", "--run", "--ci"],
+    ],
+)
+def test_require_fresh_data_where_it_has_no_effect_is_a_usage_error(
+    arguments, project, table, monkeypatch, capsys
+):
+    _config(project)
+
+    code, _, err = _run(monkeypatch, capsys, *arguments, "--require-fresh-data")
+
+    assert code == 2
+    assert "--require-fresh-data needs" in err
+
+
+def test_require_fresh_exit_line_names_the_stale_row_beside_an_unmapped_alias(
+    project, table, monkeypatch, capsys
+):
+    table[("openai", "gpt-dated-2026-01-01")] = _row(as_of=FRESH)
+    source = _source(project, "gpt-old-row")
+    (source / "other.py").write_text('b = "gpt-dated"\n', encoding="utf-8")
+
+    code, out, _ = _run(
+        monkeypatch,
+        capsys,
+        "--audit-source",
+        source,
+        "--ci",
+        "--require-fresh-data",
+    )
+
+    assert code == 3
+    assert "its snapshot row is stale; 1 alias could not be mapped" in out
+
+
 def test_expiry_notice_does_not_call_a_retiring_row_stale():
     notice = retirements.expiry_notice({"valid_until": "2026-12-25"}, TODAY)
 

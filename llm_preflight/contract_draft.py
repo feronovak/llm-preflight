@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from .attestation import printable
+from . import redaction
 from .contracts import (
     _SCHEMA_TYPES,
     check_contract,
@@ -2501,7 +2501,7 @@ def format_report(report: dict[str, Any]) -> str:
     lines += [f"Next: {item}" for item in report["next_commands"]]
     # Names come from the project's files, so control characters are escaped;
     # the JSON block already escapes them.
-    shown = [printable(line) for line in lines]
+    shown = [redaction.printable(line) for line in lines]
     if report["config"] is not None:
         shown.insert(
             config_at, json.dumps(report["config"], indent=2, ensure_ascii=False)

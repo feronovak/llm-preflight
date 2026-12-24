@@ -1096,7 +1096,7 @@ def _assignments(node):
 
 
 def test_proof_of_preflight_guide_explains_the_record_commands_and_reason_codes():
-    from llm_preflight.cli import _GATE_EXIT_CODES
+    from llm_preflight.reporting import GATE_EXIT_CODES
 
     guide = (ROOT / "docs/guides/proof-of-preflight.md").read_text()
     table = guide.split("## Gate reason codes", 1)[1].split("\n## ", 1)[0]
@@ -1116,7 +1116,7 @@ def test_proof_of_preflight_guide_explains_the_record_commands_and_reason_codes(
     assert len(rows) == len(expected)
     for code, decision, exit_code in rows:
         assert decision == decisions[expected[code]], code
-        assert int(exit_code) == _GATE_EXIT_CODES[expected[code]], code
+        assert int(exit_code) == GATE_EXIT_CODES[expected[code]], code
     for heading in (
         "## What a record proves",
         "## Same selection, same repository",

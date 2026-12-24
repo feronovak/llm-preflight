@@ -29,7 +29,8 @@ from itertools import combinations
 from pathlib import Path
 from typing import Any, TypeGuard
 
-from . import __version__
+from . import __version__, reporting
+from . import decision as decisions
 from .catalog import resolve_models
 from .client import observed_model, reported_model
 from .contracts import _fingerprint, provenance, selection_fingerprint
@@ -49,7 +50,6 @@ from .retirements import retirement_verdict, snapshot_summary
 from .runner import (
     canonical_test_selector,
     load_config,
-    model_failed,
     run_repetitions,
     select_custom_prompt,
     selected_profiles,
@@ -676,28 +676,6 @@ def escaped(value: Any) -> Any:
     return value
 
 
-def printable(text: str) -> str:
-    """Text safe for a terminal or CI log: a record is untrusted input, so every
-    non-printable character, a newline or an escape sequence included, is
-    shown as its backslash escape instead of being emitted."""
-    return "".join(
-        char if char.isprintable() else char.encode("unicode_escape").decode("ascii")
-        for char in text
-    )
-
-
-def describe_route(route: Mapping[str, Any]) -> str:
-    """`provider:model` and the model its provider reported answering, if any."""
-    label = printable(f"{route['provider']}:{route['model']}")
-    observed = route["observed_model"]
-    if observed is None:
-        return f"{label} did not report the model that answered"
-    if isinstance(observed, list):
-        models = printable(", ".join(observed))
-        return f"{label} answered as {models} (responses disagreed)"
-    return f"{label} answered as {printable(observed)}"
-
-
 def current_fingerprints(
     config_path: Path,
     selection: Mapping[str, Any] | None = None,
@@ -1192,7 +1170,9 @@ def _explain(
                 f"contract, its prompts and its routes on {newest['checked_at'][:10]} "
                 f"({_age(newest['age_days'])}); it stays fresh until "
                 f"{newest['valid_until']}. "
-                + "".join(f"{describe_route(route)}. " for route in newest["routes"])
+                + "".join(
+                    f"{reporting.describe_route(route)}. " for route in newest["routes"]
+                )
                 + f"The signature is {SIGNATURE_NOTE}."
             ),
             [],
@@ -1826,7 +1806,7 @@ def _test_outcomes(
             else [(f"{label}/{prompt}", model)]
         )
         for name, unit in units:
-            if model_failed(unit):
+            if decisions.model_failed(unit):
                 failed.append(name)
             elif state == "inconclusive":
                 warned.append(name)

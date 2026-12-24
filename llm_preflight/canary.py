@@ -13,7 +13,7 @@ from collections import Counter
 from collections.abc import Callable
 from typing import Any
 
-from .runner import model_failed
+from . import decision as decisions
 
 FINGERPRINT_KIND = "llm-preflight-canary-fingerprint"
 UNDECLARED = "<undeclared>"
@@ -230,7 +230,7 @@ def build_fingerprint(
     for model in result["models"]:
         name = route_name(model)
         routes[name] = {
-            "verdict": "failed" if model_failed(model) else "passed",
+            "verdict": "failed" if decisions.model_failed(model) else "passed",
             "observed_model": model.get("observed_model"),
             "cases": {
                 case: _case(records)

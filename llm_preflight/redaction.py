@@ -203,3 +203,13 @@ def without_private_fields(value: Any) -> Any:
     if isinstance(value, list):
         return [without_private_fields(item) for item in value]
     return value
+
+
+def printable(text: str) -> str:
+    """Text safe for a terminal or CI log: a record is untrusted input, so every
+    non-printable character, a newline or an escape sequence included, is
+    shown as its backslash escape instead of being emitted."""
+    return "".join(
+        char if char.isprintable() else char.encode("unicode_escape").decode("ascii")
+        for char in text
+    )

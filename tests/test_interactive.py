@@ -7,7 +7,7 @@ from datetime import date
 
 import pytest
 
-from llm_preflight import cli, mcp, retirements, runner
+from llm_preflight import cli, mcp, reporting, retirements, runner
 from llm_preflight import plan as planning
 
 
@@ -92,7 +92,7 @@ def test_preview_uses_the_shared_plan_and_shows_retirement_evidence(monkeypatch)
     assert len(plans) == 1
     assert plans[0]["retirements"]["decision"] == "fail"
     text = "\n".join(output)
-    for line in cli._format_dry_run_plan(plans[0]).splitlines()[1:]:
+    for line in reporting.format_dry_run_plan(plans[0]).splitlines()[1:]:
         assert line in text
     assert "retired" in text
     assert "Smoke eligibility:" in text
@@ -191,7 +191,7 @@ def test_mock_confirmation_describes_a_local_run():
 
 def test_shared_plan_formats_disabled_stop_as_never():
     plan = planning.dry_run_plan(mock_config())
-    assert "Stop on: never" in cli._format_dry_run_plan(plan)
+    assert "Stop on: never" in reporting.format_dry_run_plan(plan)
 
 
 def test_prepare_only_never_asks_for_retry_acceptance_or_execution():

@@ -7,17 +7,14 @@ from typing import ClassVar
 import pytest
 
 from llm_preflight.contracts import check_contract
-from llm_preflight.decision import build_decision
+from llm_preflight.decision import build_decision, result_failed
 from llm_preflight.plan import estimate_budget
+from llm_preflight.reporting import _failed_tests, console_report, report
 from llm_preflight.runner import (
-    _failed_tests,
     _profile_progress_callback,
     benchmark_run_lock,
-    console_report,
     custom_prompt_profile,
     load_config,
-    report,
-    result_failed,
     run_benchmark,
     run_counts,
     save_result,

@@ -2,12 +2,13 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import textwrap
 from pathlib import Path
 
 import pytest
 
-from llm_preflight import contract_draft
+from llm_preflight import cli, contract_draft
 from llm_preflight.contract_draft import build_report
 from llm_preflight.contracts import check_contract
 from llm_preflight.runner import load_config
@@ -2035,3 +2036,25 @@ def test_a_file_without_read_permission_is_skipped(tmp_path, monkeypatch):
     assert report["files"]["skipped"] == [
         {"path": "locked.py", "reason": "could not be read"}
     ]
+
+
+@pytest.mark.parametrize(("named", "code"), [("locked.py", 2), (".", 1)])
+def test_exit_code_for_a_file_without_read_permission(
+    tmp_path, monkeypatch, capsys, named, code
+):
+    monkeypatch.setattr(shutil, "which", lambda name: None)
+    locked = tmp_path / "locked.py"
+    locked.write_text("x = 1\n")
+    argv = ["llm-preflight", "draft-contract", str(tmp_path / named)]
+    monkeypatch.setattr(sys, "argv", argv)
+    locked.chmod(0)
+    try:
+        if os.access(locked, os.R_OK):
+            pytest.skip("this user can read a file without permission")
+        with pytest.raises(SystemExit) as stopped:
+            cli.main()
+    finally:
+        locked.chmod(0o644)
+
+    assert stopped.value.code == code
+    assert ("Permission denied" in capsys.readouterr().err) is (code == 2)

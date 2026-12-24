@@ -1,0 +1,13 @@
+usage: llm-preflight canary [-h] {approve,run,accept,compare} ...
+
+Scheduled contract runs under a standing spend approval
+
+positional arguments:
+ {approve,run,accept,compare}
+ approve record a standing monthly spend approval; sends no request
+ run run the frozen config and compare its shape with the baseline
+ accept write a fingerprint as the accepted baseline; no request
+ compare compare two fingerprints offline; exit 0, 1 or 3
+
+options:
+ -h, --help show this help message and exit

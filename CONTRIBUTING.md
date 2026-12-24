@@ -44,7 +44,9 @@ make check-dist
 
 ## Code map
 
-- `llm_preflight/cli.py` owns commands, interactive prompts, and output boundaries.
+- `llm_preflight/cli.py` owns the command table, the error handling every
+  subcommand shares, and the commands themselves; `commands/common.py` holds the
+  helpers several commands use.
 - `runner.py` owns benchmark orchestration, validation application, and saved
   artifacts; `metrics.py` summarizes samples.
 - `reporting.py` owns result text: run reports, audit, dry-run, `verify` and

@@ -9,6 +9,7 @@ import pytest
 from llm_preflight import cli, mcp
 from llm_preflight import compare as comparison
 from llm_preflight import plan as planning
+from llm_preflight.commands import common
 from llm_preflight.runner import load_config
 
 MOCK = {"provider": "mock", "model": "local", "response": "ok"}
@@ -123,7 +124,7 @@ def test_change_plan_recommends_a_dry_run_that_runs(tmp_path, monkeypatch, capsy
     config = load_config(_config(tmp_path, prompt=..., prompts=prompts))
 
     command = cli._change_plan_commands(config, tmp_path / "benchmark.json")[-1]
-    args = shlex.split(command.removeprefix(cli._display_command()))
+    args = shlex.split(command.removeprefix(common.display_command()))
     code, out, err = _cli(monkeypatch, capsys, *args)
 
     assert code == 0, err
@@ -194,7 +195,7 @@ def test_change_plan_handles_a_comma_in_a_prompt_name(
     config = load_config(_config(tmp_path, prompt=..., prompts=prompts))
 
     command = cli._change_plan_commands(config, tmp_path / "benchmark.json")[-1]
-    args = shlex.split(command.removeprefix(cli._display_command()))
+    args = shlex.split(command.removeprefix(common.display_command()))
     code, _, err = _cli(monkeypatch, capsys, *args)
 
     assert code == 0, err

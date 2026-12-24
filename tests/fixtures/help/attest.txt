@@ -1,0 +1,14 @@
+usage: llm-preflight attest [-h] [--config CONFIG] [--output OUTPUT] [--force] [--json] result
+
+Write a portable in-toto record of a saved result; it proves the check ran and never upgrades its
+decision
+
+positional arguments:
+ result saved schema-version-1 result JSON
+
+options:
+ -h, --help show this help message and exit
+ --config CONFIG benchmark config the result ran (default: its recorded source_config_path)
+ --output OUTPUT record path (default: RESULT with the .preflight.json suffix)
+ --force replace an existing record
+ --json print path and record

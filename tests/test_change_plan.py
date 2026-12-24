@@ -19,6 +19,7 @@ from llm_preflight.approval import (
     write_approval_receipt,
 )
 from llm_preflight.change_plan import git_change_plan
+from llm_preflight.commands import common
 from llm_preflight.contracts import provenance
 from llm_preflight.plan import (
     dry_run_output,
@@ -1105,7 +1106,7 @@ def test_dry_run_output_still_redacts_credential_named_schema_fields(
     )["result"]
     exported = tmp_path / "plan.json"
     answers = iter(["all", "", "1", "4", "x", str(exported), "p"])
-    cli.interactive_selection(
+    common.interactive_selection(
         copy.deepcopy(config),
         input_fn=lambda _: next(answers),
         output_fn=lambda _: None,

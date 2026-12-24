@@ -1,0 +1,12 @@
+usage: llm-preflight models approve [-h] --from RESULT_PATH [--approved APPROVED] [--note NOTE] model
+
+Approve a tested model locally
+
+positional arguments:
+ model provider:model
+
+options:
+ -h, --help show this help message and exit
+ --from RESULT_PATH
+ --approved APPROVED
+ --note NOTE

@@ -1,0 +1,13 @@
+usage: llm-preflight verify [-h] [--max-age-days MAX_AGE_DAYS] [--json] record
+
+Report a preflight record's integrity and freshness separately; signatures are not checked here
+(use gh attestation verify)
+
+positional arguments:
+ record record written by attest
+
+options:
+ -h, --help show this help message and exit
+ --max-age-days MAX_AGE_DAYS
+ days a record stays fresh after its run
+ --json

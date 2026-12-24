@@ -35,7 +35,8 @@ A JSON file with a value of the wrong shape is such an error, exit 2:
 
 With `--interactive --approve-to`, a wrong-shaped approved file exits 2 after the run; the `error:` line names the saved result.
 
-`gate` exits 3 (cannot decide) for a config nested too deeply to read.
+`gate` exits 3 (cannot decide) for a config nested too deeply to read. In every
+other command, a JSON file nested too deeply to read is an error, exit 2.
 
 Render a saved result without running a benchmark:
 
@@ -169,7 +170,9 @@ unreadable or non-result file passed to `--baseline`, `--diff` or `--replay`, a
 `--replay` result that names an unlisted route, and `130` remains a
 cancelled operation (Ctrl-C, or Ctrl-D in a terminal). A prompt whose input
 ends while stdin is not a terminal (CI, a closed or exhausted pipe) exits `2`
-and says what to pass instead; piped answers still work. The decision is present in JSON artifacts and MCP
+and says what to pass instead; piped answers still work. Ctrl-C ends `attest`,
+`verify`, `gate`, `report` and `canary` with `Cancelled.` and `130`; `canary`
+adds that requests already sent may be billed. The decision is present in JSON artifacts and MCP
 `run_preflight` results; see [Agent decision contract](decision.md).
 
 ## Proof of preflight

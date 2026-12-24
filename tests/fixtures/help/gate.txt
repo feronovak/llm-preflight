@@ -1,0 +1,29 @@
+usage: llm-preflight gate [-h] --records PATH [PATH ...] [--max-age-days MAX_AGE_DAYS] [--repository OWNER/NAME] [--env ENVIRONMENT_NAME] [--smoke] [--prompt PROMPT_NAME] [--tests TESTS] [--profiles PROFILES] [--migration-check] [--json] [config]
+
+Decide offline whether this tree has a fresh passing preflight: exit 0 pass, 1 blocked, 3 cannot
+decide
+
+positional arguments:
+ config benchmark JSON configuration (default: benchmark.json)
+
+options:
+ -h, --help show this help message and exit
+ --records PATH [PATH ...]
+ record files or directories searched for *.preflight.json
+ --max-age-days MAX_AGE_DAYS
+ days a record stays fresh after its run
+ --repository OWNER/NAME
+ repository whose records count (default: GITHUB_REPOSITORY in CI); without
+ either, or when they differ, the gate cannot decide
+ --json
+
+selection:
+ the run flags CI passes; a record counts only if it ran the same ones (default: a default run)
+
+ --env ENVIRONMENT_NAME
+ named config environment
+ --smoke one repetition per prompt
+ --prompt PROMPT_NAME custom prompt
+ --tests TESTS comma-separated built-in or custom tests
+ --profiles PROFILES compatibility alias for --tests
+ --migration-check the quick migration check

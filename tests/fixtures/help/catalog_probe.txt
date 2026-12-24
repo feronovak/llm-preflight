@@ -1,0 +1,11 @@
+usage: llm-preflight catalog probe [-h] [--models MODELS] [--ledger LEDGER] [--no-env-file] [--env-file ENV_FILE] config
+
+positional arguments:
+ config
+
+options:
+ -h, --help show this help message and exit
+ --models MODELS numbers, provider/family, or all
+ --ledger LEDGER
+ --no-env-file do not load .env.production next to the config
+ --env-file ENV_FILE load environment variables from this file instead of .env.production

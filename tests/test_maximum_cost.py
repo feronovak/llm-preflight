@@ -172,6 +172,10 @@ def test_uncounted_options_make_cost_unknown(model, provider_options):
     )
 
 
+# Examples with no bundled price, whose cost is therefore unknown.
+UNPRICED_EXAMPLES = {"cohere-command-a-plus", "foundry-mai-thinking-1"}
+
+
 @pytest.mark.parametrize(
     "path",
     [
@@ -186,7 +190,11 @@ def test_example_configs_pass_their_own_limits(path, snapshot_review_day):
     budget = estimate_budget(config, resolve_models(config))
     cost = budget["maximum_estimated_cost_usd"]
 
-    assert cost is None or cost <= config["max_estimated_cost_usd"]
+    if path.stem in UNPRICED_EXAMPLES:
+        assert cost is None
+    else:
+        assert cost is not None
+        assert cost <= config["max_estimated_cost_usd"]
 
 
 def _write_null_limit_config(tmp_path):
@@ -222,3 +230,17 @@ def test_mcp_dry_run_reports_a_null_limit_under_a_cost_limit(tmp_path):
     assert plan["budget_limits"]["violations"] == [
         "pricing is unknown; cannot enforce max_estimated_cost_usd"
     ]
+
+
+def test_plan_does_not_put_the_maximum_down_to_retries(tmp_path, monkeypatch, capsys):
+    config = _config({"max_output_tokens": 1})
+    (tmp_path / "benchmark.json").write_text(json.dumps(config), encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(
+        "sys.argv", ["llm-preflight", "benchmark.json", "--dry-run", "--no-env-file"]
+    )
+
+    cli.main()
+
+    (line,) = [x for x in capsys.readouterr().out.splitlines() if x.startswith("Cost:")]
+    assert line == "Cost: $2.000000 nominal; up to $38.000000"

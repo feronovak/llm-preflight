@@ -1272,7 +1272,7 @@ def _format_dry_run_plan(plan: dict[str, Any]) -> str:
         "unavailable"
         if estimated_cost is None
         else f"${estimated_cost:.6f} nominal"
-        + ("" if maximum_cost is None else f"; up to ${maximum_cost:.6f} with retries")
+        + ("" if maximum_cost is None else f"; up to ${maximum_cost:.6f}")
     )
     lines = [
         "=== RUN PLAN ===",

@@ -49,6 +49,14 @@ NO_ARTIFACTS = "Benchmark cancelled; no artifacts saved."
 IN_A_TERMINAL = "run it in a terminal"
 
 
+# Mistral Large 4 rejects temperature 0 unless top_p is 1; only its section reads this.
+SMOKE_REQUEST: dict[str, Any] = {
+    "temperature": 0,
+    "max_output_tokens": 128,
+    "provider_options": {"mistral": {"top_p": 1}},
+}
+
+
 def prompt_unanswered(exc: BaseException, cancelled: str, hint: str) -> NoReturn:
     """End a command whose prompt got no answer.
 
@@ -208,6 +216,13 @@ def result_exit_code(result: dict[str, object]) -> int:
             return 3
         return 0 if verdict["state"] == "pass" else 1
     return 1 if decision.result_failed(result) else 0
+
+
+def raise_limit_breach(plan: dict[str, Any]) -> None:
+    """Fail a non-interactive dry run the way the live run would."""
+    violations = plan["budget_limits"]["violations"]
+    if violations:
+        raise ValueError(violations[0])
 
 
 def style(text: str, code: str, color: bool) -> str:

@@ -139,7 +139,8 @@ def test_candidate_config_combines_new_candidates_with_approved_models():
 def test_shipped_default_requests_pass_the_budget_check_for_mistral_large_4(
     monkeypatch,
 ):
-    from llm_preflight.cli import SMOKE_REQUEST, _provider_starter_config
+    from llm_preflight.cli import _provider_starter_config
+    from llm_preflight.commands.common import SMOKE_REQUEST
     from llm_preflight.plan import check_budget
 
     monkeypatch.setenv("MISTRAL_API_KEY", "test")

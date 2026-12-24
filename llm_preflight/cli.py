@@ -567,11 +567,17 @@ def _audit_ci_reason(
     unmapped_ids: int,
     retiring_refs: int,
     runtime_built: int,
+    unreadable: int = 0,
 ) -> str:
     notes = []
     base = _AUDIT_CI_EXIT[code]
-    if code == 3 and unmapped_ids and not retiring_refs:
+    if code == 3 and (unmapped_ids or unreadable) and not retiring_refs:
         base = ""
+    if code == 3 and unreadable:
+        what = _counted(
+            unreadable, "selected file or folder", "selected files or folders"
+        )
+        notes.append(f"{what} could not be read")
     if code == 3 and unmapped_ids:
         notes.append(
             f"{_counted(unmapped_ids, 'alias', 'aliases')} could not be mapped "
@@ -607,6 +613,7 @@ def _audit_exit_line(
     retiring_refs: int = 0,
     runtime_built: int = 0,
     exits_on: str | None = None,
+    unreadable: int = 0,
 ) -> str:
     """`exits_on` is the decision `--ci` exits on when stale rows only warn."""
     code = _RETIREMENT_EXIT.get(exits_on or decision, 0)
@@ -617,7 +624,12 @@ def _audit_exit_line(
     if ci:
         reason = (
             _audit_ci_reason(
-                code, unknown_ids, unmapped_ids, retiring_refs, runtime_built
+                code,
+                unknown_ids,
+                unmapped_ids,
+                retiring_refs,
+                runtime_built,
+                unreadable,
             )
             if audited
             else _AUDIT_CI_NOTHING_READ
@@ -770,13 +782,20 @@ def _call_site_exit_line(
     return f"Exit 1 (--ci): {reason}; {broken} (--fail-on-call-sites){reviewed}."
 
 
+def _audit_exits_on(audit: dict[str, Any], require_fresh: bool) -> str:
+    """The decision `--ci` exits on: stale rows only warn when all files were read."""
+    if audit["files_unreadable"]:
+        return str(audit["decision"])
+    return ci_decision(audit["decision"], _audit_verdicts(audit), require_fresh)
+
+
 def _audit_exit_code(
     audit: dict[str, Any], fail_on_call_sites: bool, require_fresh: bool = False
 ) -> int:
     """The `--ci` exit code: a breaking call outranks the retirement decision."""
     if fail_on_call_sites and audit["call_summary"]["still_breaks"]:
         return 1
-    exits_on = ci_decision(audit["decision"], _audit_verdicts(audit), require_fresh)
+    exits_on = _audit_exits_on(audit, require_fresh)
     return _RETIREMENT_EXIT.get(exits_on, 0)
 
 
@@ -797,8 +816,8 @@ def _format_audit_source(
     unreadable = audit["files_unreadable"]
     if unreadable:
         files_lines.append(
-            f"Not audited: {_counted(unreadable, 'file')} that "
-            "could not be read as UTF-8 text."
+            f"Not audited: {_counted(unreadable, 'file or folder', 'files or folders')} "
+            "that could not be opened or read as UTF-8 text."
         )
     if not audit["files_scanned"]:
         why = (
@@ -850,7 +869,8 @@ def _format_audit_source(
                 else sum(map(is_stale_warning, _audit_verdicts(audit)))
             ),
             audit["coverage"]["runtime_built"],
-            ci_decision(audit["decision"], _audit_verdicts(audit), require_fresh),
+            _audit_exits_on(audit, require_fresh),
+            unreadable,
         ),
         *files_lines,
         _audit_coverage_line(audit["coverage"]),
@@ -858,8 +878,7 @@ def _format_audit_source(
     ]
     if fail_on_call_sites:
         code = _audit_exit_code(audit, False, require_fresh)
-        verdicts = _audit_verdicts(audit)
-        exits_on = ci_decision(audit["decision"], verdicts, require_fresh)
+        exits_on = _audit_exits_on(audit, require_fresh)
         lines[1] = _call_site_exit_line(
             audit["call_summary"], lines[1], code, exits_on != audit["decision"]
         )
@@ -4639,11 +4658,7 @@ def _run_main(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None
                 ),
                 end="\n" if args.json else "",
             )
-            exits_on = ci_decision(
-                audit["decision"],
-                _audit_verdicts(audit),
-                args.require_fresh_data,
-            )
+            exits_on = _audit_exits_on(audit, args.require_fresh_data)
             if args.ci and args.json and exits_on != audit["decision"]:
                 breaks = audit["call_summary"]["still_breaks"]
                 outranked = args.fail_on_call_sites and breaks

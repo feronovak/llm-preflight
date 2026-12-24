@@ -285,5 +285,5 @@ but not change the `match` or `arguments` of a bundled one. Every rule needs
 | `argument_values` | a value outside the accepted ones | `true`, or `{argument: [values]}` for every argument | `accepted_effect`, to report accepted values too |
 | `arguments_together` | all arguments passed | `true` or `false` | |
 | `last_message_role` | the last message has a listed role | `true` or `false` | `roles` (required) |
-| `reads_first_block` | `content[0]` is read | `true` when the reply starts with text by default | `on_values`, `off_values` of the first argument; `off_only_without` (`{off value: argument}`: off only when the call does not pass it); `forced_by` (the rule of the forced choice), `forced_values` and `forced_with` (thinking values under which a forced reply starts with the call) |
+| `reads_first_block` | `content[0]` is read | `true` when the reply starts with text by default | `on_values`, `off_values` of the first argument; `off_only_without` (`{off value: argument}`: off only when the call does not pass it); `forced_by` (the name of the `argument_values` rule, of the same provider and API, that tests the forced choice; any other name is refused), `forced_values` and `forced_with` (thinking values under which a forced reply starts with the call) |
 

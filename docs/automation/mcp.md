@@ -158,7 +158,7 @@ Pass `"all": true` to get every reference and finding, in the order of the CLI
 `--json`; then the second text block and `structuredContent` both hold the
 complete object. `all` must be a boolean. Report
 the `decision`: `fail` means a referenced model is retired, `inconclusive`
-means one is retiring, its snapshot row is stale, it is an alias without a safe mapping to one snapshot row (`alias_unmapped`, with `alias_candidates`), or no file was read, `pass`
+means one is retiring, its snapshot row is stale, it is an alias without a safe mapping to one snapshot row (`alias_unmapped`, with `alias_candidates`), a selected file could not be read, a folder could not be listed, or no file was read, `pass`
 means every referenced model the snapshot lists is active, and `none` means
 no reference is in the retirement snapshot, which is not a pass. It covers
 only literal model IDs; a model chosen at run time needs review and is counted

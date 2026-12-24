@@ -85,8 +85,9 @@ submodule's repository, since the Action cannot stage it); the body lists those 
 does not copy (`config_row_has_overrides`) in a JSON file other than `--config`
 is left alone too (in any file that holds JSON, whatever its name), because the replacement would keep the old model's prices;
 change that row by hand. The skip itself never makes the verdict `inconclusive`. The source scan gives no verdict for a Bedrock model ID, so it is neither
-edited nor listed. An ID written as several joined strings is reported but not
-edited (`reason: token_not_found`). It opens one pull request for the repository and updates it on later
+edited nor listed. An ID written as several joined strings, or only with a
+date suffix such as `gpt-4o@20250414`, is reported but not edited
+(`reason: token_not_found`). It opens one pull request for the repository and updates it on later
 runs. The branch is one commit on the tip of the default branch, so do not add
 commits to it by hand. A run that finds the same replacements on the same tip
 changes nothing, so the verdict of an approved check stays. When the default

@@ -1017,6 +1017,10 @@ _CONDITION_WORDS = {"for", "if", "while", "with"}
 _OPENING = {")": "(", "]": "[", "}": "{"}
 # What ends a TypeScript type written after a value.
 _AFTER_TYPE = {"", ",", ";", ":", "=", "?", "&&", "||", "??", "in"} | _EQUALITY
+# A type runs on to the next line when that line starts with one of these, or
+# the line before ends with one.
+_TYPE_LEADS = {"|", "&", "."}
+_TYPE_TRAILS = _TYPE_LEADS | {"as", "keyof", "satisfies", "typeof"}
 # What a template literal holds up to its end or to the next `${`.
 _TEMPLATE_CHUNK = r"(?:[^`\\$]|\\[\s\S]|\$(?!\{))*"
 _SCRIPT_TOKEN = re.compile(
@@ -1280,9 +1284,21 @@ class _Script:
                 depth += 1
             elif depth and value in (")", "]", "}", ">"):
                 depth -= 1
-            elif not depth and (value in (")", "]", "}") or value in _AFTER_TYPE):
+            elif not depth and (
+                value in (")", "]", "}")
+                or value in _AFTER_TYPE
+                or self.ends_type(ahead)
+            ):
                 return ahead
         return index + 1
+
+    def ends_type(self, index: int) -> bool:
+        """Whether a line end before `index` ends the type, with no semicolon."""
+        return (
+            self.new_line(index)
+            and self.at(index) not in _TYPE_LEADS
+            and self.at(index - 1) not in _TYPE_TRAILS
+        )
 
     def is_key(self, index: int) -> bool:
         """`"a": 1` or `["a"]: 1`; a `? :` branch is not a key."""

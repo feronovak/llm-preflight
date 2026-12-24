@@ -988,8 +988,11 @@ def test_comparisons_and_lookups_are_kept(suffix, text):
         (".ts", 'run("gpt-4" as Model);'),
         (
             ".ts",
-            'export function pick(m: string) {\n  const fallback = "gpt-4" as Model\n'
-            '  return m === "x" ? fallback : m\n}',
+            (
+                "export function pick(m: string) {\n"
+                '  const fallback = "gpt-4" as Model\n'
+                '  return m === "x" ? fallback : m\n}'
+            ),
         ),
         (".ts", 'const d = "gpt-4" as const\nm !== d && run(d)'),
         (".ts", 'const d = "gpt-4" satisfies Model\r\nif (m === d) {}'),

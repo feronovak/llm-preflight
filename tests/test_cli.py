@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 
 from llm_preflight import cli, retirements
+from llm_preflight import plan as planning
 from llm_preflight.cli import (
     catalog_output,
     format_progress_event,
@@ -3350,8 +3351,10 @@ def test_dry_run_plans_configured_profiles_given_as_a_list():
         "warmups": 0,
     }
 
-    listed = cli.dry_run_plan({**config, "profiles": ["classification", "reasoning"]})
-    joined = cli.dry_run_plan({**config, "profiles": "classification,reasoning"})
+    listed = planning.dry_run_plan(
+        {**config, "profiles": ["classification", "reasoning"]}
+    )
+    joined = planning.dry_run_plan({**config, "profiles": "classification,reasoning"})
 
     assert listed["tests"] == joined["tests"]
     assert listed["requests"] == joined["requests"]
@@ -3374,7 +3377,7 @@ def test_owner_tiers_on_untiered_row_do_not_lower_the_dry_run_cap():
         "warmups": 0,
     }
 
-    plan = cli.dry_run_plan(config)
+    plan = planning.dry_run_plan(config)
 
     assert plan["maximum_estimated_cost_usd"] > 0
     assert plan["budget_limits"]["violations"]
@@ -3990,7 +3993,7 @@ def test_main_json_with_failing_baseline_emits_evidence_before_ci_exit(
     )
     baseline.write_text('{"models": []}')
     monkeypatch.setattr(
-        "llm_preflight.features.compare_results", lambda *_: {"ok": False, "models": []}
+        "llm_preflight.compare.compare_results", lambda *_: {"ok": False, "models": []}
     )
     monkeypatch.setattr(
         sys,
@@ -5121,12 +5124,12 @@ def test_dry_run_plan_breaks_down_the_profiles_the_config_selects():
         "models": [{"provider": "openai", "model": "gpt-5.4-mini"}],
         "profiles": "support-classification,strict-json-extraction",
     }
-    selected = cli.dry_run_plan(
+    selected = planning.dry_run_plan(
         {k: v for k, v in config.items() if k != "profiles"},
         "support-classification,strict-json-extraction",
     )
 
-    plan = cli.dry_run_plan(config)
+    plan = planning.dry_run_plan(config)
 
     assert (
         plan["tests"]
@@ -5364,7 +5367,7 @@ def test_dry_run_keeps_direct_replacement_command_for_providerless_proxy(
         ],
     }
 
-    plan = cli.dry_run_plan(config, today=_date(2026, 10, 9))
+    plan = planning.dry_run_plan(config, today=_date(2026, 10, 9))
 
     retired = plan["retirements"]["models"][0]
     command = (
@@ -5378,7 +5381,7 @@ def test_dry_run_keeps_direct_replacement_command_for_providerless_proxy(
 
 
 def test_dry_run_plan_keys_unchanged():
-    plan = cli.dry_run_plan(
+    plan = planning.dry_run_plan(
         {"prompt": "hi", "models": [{"provider": "mock", "model": "local"}]}
     )
     assert set(plan) == {
@@ -6352,14 +6355,14 @@ _OWNER_CACHED_ONLY = {
 
 
 def test_dry_run_json_warns_on_ignored_owner_price():
-    plan = cli.dry_run_plan(_OWNER_CACHED_ONLY, today=_date(2026, 11, 12))
+    plan = planning.dry_run_plan(_OWNER_CACHED_ONLY, today=_date(2026, 11, 12))
     codes = [w.get("code") for w in plan["pricing_warnings"]]
     assert codes.count("owner_price_ignored") == 1
     assert plan["models"][0]["input_cost_per_million"] == 2.0
 
 
 def test_dry_run_text_prints_ignored_owner_price():
-    text = cli._format_dry_run_plan(cli.dry_run_plan(_OWNER_CACHED_ONLY))
+    text = cli._format_dry_run_plan(planning.dry_run_plan(_OWNER_CACHED_ONLY))
     assert "Pricing warnings:" in text
     assert "- openai/gpt-4.1: owner cached_input_cost_per_million 0.9 ignored" in text
 
@@ -6446,7 +6449,7 @@ def test_owner_write_rate_is_ignored_where_the_snapshot_prices_cache_writes():
             }
         ],
     }
-    plan = cli.dry_run_plan(config, today=_date(2026, 11, 12))
+    plan = planning.dry_run_plan(config, today=_date(2026, 11, 12))
     (warning,) = [
         w for w in plan["pricing_warnings"] if w.get("code") == "owner_price_ignored"
     ]
@@ -6465,7 +6468,7 @@ def test_owner_write_rate_applies_where_the_snapshot_has_no_write_rate():
             }
         ],
     }
-    plan = cli.dry_run_plan(config, today=_date(2026, 11, 12))
+    plan = planning.dry_run_plan(config, today=_date(2026, 11, 12))
     assert "owner_price_ignored" not in [
         w.get("code") for w in plan["pricing_warnings"]
     ]
@@ -6888,7 +6891,9 @@ def test_canary_approve_refuses_a_ceiling_below_one_run_and_writes_nothing(
     monkeypatch, tmp_path, capsys
 ):
     approval = tmp_path / "canary.approval.json"
-    plan = cli.dry_run_plan(cli._migrate_config(_canary_config(tmp_path)), None)
+    plan = planning.dry_run_plan(
+        planning._migrate_config(_canary_config(tmp_path)), None
+    )
     too_small = str(plan["maximum_estimated_cost_usd"] / 2)
 
     with pytest.raises(SystemExit) as exc:
@@ -6943,7 +6948,7 @@ _PRICE_CHANGE_CONFIG = {
 
 
 def _plan_on(config, day):
-    return cli.dry_run_plan(dict(config), None, today=day)
+    return planning.dry_run_plan(dict(config), None, today=day)
 
 
 def _standing_for(config, created=_CREATED):
@@ -7039,14 +7044,14 @@ def test_canary_approve_plan_and_receipt_share_one_clock(monkeypatch, tmp_path):
             return cls(2026, 11, 30, 23, 59, 59, tzinfo=tz)
 
     seen = []
-    real = cli.dry_run_plan
+    real = planning.dry_run_plan
 
     def spy(config, selector, today=None, **kwargs):
         seen.append(today)
         return real(config, selector, today=today, **kwargs)
 
     monkeypatch.setattr(cli, "datetime", Late)
-    monkeypatch.setattr(cli, "dry_run_plan", spy)
+    monkeypatch.setattr(planning, "dry_run_plan", spy)
     approval = tmp_path / "a.json"
 
     _canary_approve(
@@ -8263,7 +8268,12 @@ def test_canary_run_refuses_a_tests_selection_over_the_request_cap(
     monkeypatch, tmp_path, capsys
 ):
     config = _canary_budget_config(tmp_path, 2)
-    assert cli.dry_run_plan(cli._migrate_config(config), None)["possible_requests"] == 2
+    assert (
+        planning.dry_run_plan(planning._migrate_config(config), None)[
+            "possible_requests"
+        ]
+        == 2
+    )
 
     code = _canary_run_exit(monkeypatch, config, tmp_path, "--tests", "all")
 
@@ -8275,9 +8285,11 @@ def test_canary_run_budgets_the_tests_selection_not_the_default(
     monkeypatch, tmp_path, capsys
 ):
     config = _canary_budget_config(tmp_path, 6, profiles="all")
-    migrated = cli._migrate_config(config)
-    assert cli.dry_run_plan(migrated, None)["possible_requests"] > 6
-    assert cli.dry_run_plan(migrated, "exact-routing-check")["possible_requests"] == 6
+    migrated = planning._migrate_config(config)
+    assert planning.dry_run_plan(migrated, None)["possible_requests"] > 6
+    assert (
+        planning.dry_run_plan(migrated, "exact-routing-check")["possible_requests"] == 6
+    )
 
     code = _canary_run_exit(
         monkeypatch, config, tmp_path, "--tests", "exact-routing-check"

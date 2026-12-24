@@ -22,14 +22,17 @@ from . import (
     canary,
     capability_ledger,
     catalog_probe,
+    constants,
     contract_draft,
+    doctor,
     env,
-    features,
     model_data,
     retirement_pr,
     runner,
 )
 from . import catalog as model_catalog
+from . import compare as comparison
+from . import plan as planning
 from . import retirements as retirement_data
 from .approval import (
     create_approval_receipt,
@@ -87,26 +90,14 @@ from .contracts import (
 from .eligibility import eligibility_next_step, smoke_eligibility_report
 from .env import resolve_config_env_file
 from .features import (
-    _matching_source_model,
-    _priced_by_overlay,
     apply_environment,
     apply_migration_check,
     apply_model_aliases,
     apply_provider_presets,
     apply_smoke_mode,
-    budget_limits,
-    check_budget,
-    doctor_report,
-    estimate_budget,
     filter_changed_models,
-    is_network_path,
     load_json,
-    load_replay_source,
-    load_saved_result,
-    load_source_config,
     matrix_report,
-    replay_config,
-    restored_base_url,
 )
 from .git import run_git
 from .interactive import InteractiveServices, select_interactively
@@ -115,10 +106,8 @@ from .migrate import exit_code as migrate_exit_code
 from .migrate import exit_decision as migrate_exit_decision
 from .migrate import format_report as format_migrate_report
 from .migrate import models_data_flag
-from .presets import preset_warnings
 from .pricing import (
     annotate_coverage,
-    owner_price_warnings,
     pricing_check_passes,
     pricing_coverage_report,
     pricing_freshness_report,
@@ -126,12 +115,9 @@ from .pricing import (
 )
 from .private_files import require_fcntl, write_private_text
 from .profiles import BUILTIN_PROFILES
-from .providers import bedrock_region
 from .redaction import (
-    mask_base_url,
     mask_base_urls,
     redact_secrets,
-    without_credentials,
 )
 from .reporting import render_card_svg, render_job_summary, render_report_html
 from .retirements import (
@@ -144,30 +130,22 @@ from .retirements import (
     expiry_notice,
     is_stale_warning,
     output_fields,
-    retirement_report,
     retirement_verdict,
     selected_snapshot,
-    unique_next_commands,
 )
 from .runner import (
-    STOP_ON_MODES,
     benchmark_run_lock,
     canonical_test_selector,
     load_config,
     model_failed,
-    profile_request_breakdown,
-    profile_selector_text,
     require_prompt_selection,
     result_failed,
-    run_counts,
     select_custom_prompt,
-    select_test_profiles,
     selected_profiles,
     validate_config_shape,
     validate_config_validations,
     validate_prompt_type,
 )
-from .security import require_https_for_credentials
 from .source_audit import scan_source
 
 _ENV_TEMPLATE = """# Copy this file to .env.production beside your benchmark configuration.
@@ -1105,186 +1083,6 @@ def _format_diff(diff: dict[str, Any]) -> str:
     return "\n".join(lines) + "\n"
 
 
-def _selected_test_names(
-    config: dict[str, Any], profile_selector: str | None
-) -> list[str]:
-    if profile_selector:
-        return [
-            profile["name"]
-            for profile in select_test_profiles(config, profile_selector)
-        ]
-    if config.get("prompt_name"):
-        return [config["prompt_name"]]
-    return ["config prompt"]
-
-
-def _test_breakdown(
-    config: dict[str, Any], profile_selector: str | None
-) -> list[dict[str, Any]]:
-    if profile_selector:
-        return profile_request_breakdown(
-            select_test_profiles(config, profile_selector),
-            run_counts(config)[2],
-        )
-    repetitions = run_counts(config)[1]
-    return [
-        {
-            "name": config.get("prompt_name", "config prompt"),
-            "requests_per_model": repetitions,
-            "details": f"{repetitions} repetitions",
-        }
-    ]
-
-
-def dry_run_plan(
-    config: dict[str, Any],
-    profile_selector: str | None = None,
-    today: date | None = None,
-    *,
-    pricing_evidence: bool = False,
-    owner_models: list[dict[str, Any]] | None = None,
-) -> dict[str, Any]:
-    """The no-spend plan shared by `--dry-run` and the MCP `dry_run_plan` tool.
-
-    `pricing_evidence` adds the resolved pricing ledger and its fingerprint.
-    The CLI leaves them out of the plan an approval receipt hashes. A receipt
-    hashes the whole plan, so a change to the plan's shape makes receipts
-    written for the old shape verify as `mismatch`. Never mask a value here;
-    printed plans go through `dry_run_output`. `owner_models` is the owner's
-    original model rows when `config["models"]` already holds resolved rows.
-    """
-    _require_text_model_ids(config.get("models", []))
-    budget_config = _budget_config(config, profile_selector)
-    budget = estimate_budget(budget_config)
-    configured_profiles = budget_config.get("profiles")
-    profile_selector = profile_selector or (
-        profile_selector_text(configured_profiles) if configured_profiles else None
-    )
-    discovery_notes: list[dict[str, str]] = []
-    models = model_catalog.resolve_models(config, notes=discovery_notes)
-    for model in models:
-        route = {
-            **PROVIDER_DEFAULTS.get(model.get("provider", "openai_compatible"), {}),
-            **model,
-        }
-        if "base_url" in route:
-            require_https_for_credentials(route, route["base_url"])
-    selected = {
-        (model.get("provider", "openai_compatible"), model["model"]) for model in models
-    }
-    retirements = retirement_report(models, today or retirement_data.today_utc())
-    for entry in retirements["models"]:
-        replacement = entry.get("replacement")
-        if replacement and (entry["provider"], replacement) in selected:
-            entry["next_step"] = (
-                f"provider names {replacement} as the replacement; it is already "
-                f"in this plan ({entry['source_url']})"
-            )
-            entry.pop("next_command", None)
-    retirements["next_commands"] = unique_next_commands(retirements["models"])
-    plan = {
-        "benchmark": config.get("name", "llm-benchmark"),
-        # The receipt hashes this plan. Keep model id, base URL and mock
-        # response with only credential strings masked. catalog_output is the
-        # redacted form printed by --catalog; do not use it here.
-        "models": [
-            without_credentials(
-                {key: value for key, value in model.items() if key != "headers"}
-            )
-            for model in models
-        ],
-        "tests": _selected_test_names(config, profile_selector),
-        "test_breakdown": _test_breakdown(config, profile_selector),
-        "requests": budget["requests"],
-        "possible_requests": budget["possible_requests"],
-        "retry_max_attempts": budget["retry_max_attempts"],
-        "estimated_cost_usd": budget["estimated_cost_usd"],
-        "maximum_estimated_cost_usd": budget["maximum_estimated_cost_usd"],
-        "budget_limits": budget_limits(budget_config, budget, models),
-        "pricing_warnings": [
-            *pricing_freshness_report(
-                models,
-                today,
-                enforce_override_freshness=bool(config.get("require_current_pricing")),
-            )["warnings"],
-            *owner_price_warnings(
-                config.get("models", []) if owner_models is None else owner_models,
-                models,
-            ),
-        ],
-        "pricing_coverage": pricing_coverage_report(
-            models,
-            today,
-            require_current_pricing=bool(config.get("require_current_pricing")),
-        ),
-        "smoke_eligibility": smoke_eligibility_report(models, config, today),
-        "retirements": retirements,
-        "configuration_warnings": [
-            *preset_warnings(config, models),
-            *discovery_notes,
-        ],
-        "presets": config.get("presets", []),
-        "request": without_credentials(
-            config.get("request", {"temperature": 0, "max_output_tokens": 256})
-        ),
-        "save_responses": config.get("save_responses", False),
-        "stop_on": config.get("stop_on", "none"),
-    }
-    if pricing_evidence:
-        plan["pricing_ledger"] = budget["pricing_ledger"]
-        plan["pricing_fingerprint"] = budget["pricing_fingerprint"]
-    return plan
-
-
-def _output_retirements(plan: dict[str, Any], today: date) -> list[dict[str, Any]]:
-    """The plan's verdicts with the fields only printed output carries."""
-    # One verdict per plan model, in order.
-    return [
-        {
-            **entry,
-            **output_fields(
-                entry["provider"],
-                entry["model"],
-                entry,
-                today,
-                bedrock_region(model.get("base_url")),
-            ),
-        }
-        for model, entry in zip(plan["models"], plan["retirements"]["models"])
-    ]
-
-
-def _plan_benchmark(plan: dict[str, Any]) -> Any:
-    """The plan's name as a result names it. The plan keeps a null `name`, so
-    receipts written for it still verify."""
-    return "llm-benchmark" if plan["benchmark"] is None else plan["benchmark"]
-
-
-def dry_run_output(plan: dict[str, Any], today: date | None = None) -> dict[str, Any]:
-    """Copy of a plan for stdout: each row's `base_url` masked, and where each
-    model fact came from. Receipts hash the plan, never this copy."""
-    today = today or retirement_data.today_utc()
-    output = {**plan, "models_data": model_data.active_label()}
-    if "benchmark" in plan:
-        output["benchmark"] = _plan_benchmark(plan)
-    if "retirements" in plan:
-        output["retirements"] = {
-            **plan["retirements"],
-            "models": _output_retirements(plan, today),
-        }
-    if "pricing_coverage" in plan:
-        output["pricing_coverage"] = annotate_coverage(plan["pricing_coverage"], today)
-    for key in ("models", "catalog_candidates"):
-        if key in output:
-            output[key] = [
-                {**row, "base_url": mask_base_url(row["base_url"])}
-                if "base_url" in row
-                else row
-                for row in output[key]
-            ]
-    return output
-
-
 def _limit_lines(limits: dict[str, Any] | None) -> list[str]:
     if limits is None:
         return []
@@ -1331,7 +1129,7 @@ def _format_dry_run_plan(plan: dict[str, Any]) -> str:
     )
     lines = [
         "=== RUN PLAN ===",
-        f"Benchmark: {_plan_benchmark(plan)}",
+        f"Benchmark: {planning._plan_benchmark(plan)}",
         f"Models: {models}",
         f"Tests: {', '.join(plan['tests'])}",
         (
@@ -1410,7 +1208,7 @@ def _format_dry_run_plan(plan: dict[str, Any]) -> str:
     retirements = plan.get("retirements", {})
     summary_counts = retirements.get("summary", {})
     verdicts = (
-        _output_retirements(plan, retirement_data.today_utc())
+        planning._output_retirements(plan, retirement_data.today_utc())
         if retirements.get("models")
         else []
     )
@@ -1468,15 +1266,6 @@ def _migrate_pointer(retirements: dict[str, Any], config_path: Path | None) -> s
         f"{_display_command()} migrate {shlex.quote(str(config_path))} "
         f"--output {target}{models_data_flag()}\n"
     )
-
-
-def _budget_config(
-    config: dict[str, Any], profile_selector: str | None
-) -> dict[str, Any]:
-    budget_config = dict(config)
-    if profile_selector:
-        budget_config["profiles"] = profile_selector
-    return budget_config
 
 
 def _load_config_env_file(
@@ -2166,12 +1955,12 @@ def confirm_interactive_budget(
     color: bool = False,
 ) -> bool:
     """Require explicit consent before exceeding only the retry-safe request cap."""
-    budget_config = _budget_config(config, profile_selector)
+    budget_config = planning._budget_config(config, profile_selector)
     try:
-        check_budget(budget_config)
+        planning.check_budget(budget_config)
         return True
     except ValueError as exc:
-        budget = estimate_budget(budget_config)
+        budget = planning.estimate_budget(budget_config)
         max_requests = budget_config.get("max_requests")
         request_limit_exceeded = max_requests is not None and budget[
             "possible_requests"
@@ -2183,7 +1972,7 @@ def confirm_interactive_budget(
         without_request_limit = dict(budget_config)
         without_request_limit.pop("max_requests", None)
         try:
-            check_budget(without_request_limit)
+            planning.check_budget(without_request_limit)
         except ValueError as remaining_error:
             output_fn(f"Cannot run this plan: {remaining_error}")
             return False
@@ -2556,17 +2345,17 @@ def _watch_new_main(
         config = apply_smoke_mode(config)
         config.setdefault("save_responses", "failures")
     if args.dry_run:
-        plan = dry_run_plan(config, args.tests)
+        plan = planning.dry_run_plan(config, args.tests)
         plan["catalog_candidates"] = catalog_output(candidates)
         if args.json:
-            print(json.dumps(redact_secrets(dry_run_output(plan)), indent=2))
+            print(json.dumps(redact_secrets(planning.dry_run_output(plan)), indent=2))
         elif not args.interactive:  # an interactive session already printed the plan
             print(redact_secrets(_format_dry_run_plan(plan)))
         if not args.interactive:
             _raise_limit_breach(plan)
         return
     if not args.interactive:
-        check_budget(_budget_config(config, args.tests))
+        planning.check_budget(planning._budget_config(config, args.tests))
     with _result_dir_lock(args.output_dir, enabled=not args.no_save):
         result = runner.redact_result(
             runner.run_benchmark(
@@ -2641,14 +2430,17 @@ def _configured_settings(model: dict[str, Any], source_config: Any) -> dict[str,
     The route stays the row's, and prices from models data are left for the
     next run to read again, as `--replay` does.
     """
-    entry = _matching_source_model(model, source_config)
+    entry = comparison._matching_source_model(model, source_config)
     # It also matches by name alone, which can be another provider's model.
     if (entry.get("provider") or "openai_compatible", entry.get("model")) != (
         model.get("provider"),
         model.get("model"),
     ):
         return {}
-    dropped = {"base_url", *(_PRICE_KEYS if _priced_by_overlay(entry) else ())}
+    dropped = {
+        "base_url",
+        *(_PRICE_KEYS if comparison._priced_by_overlay(entry) else ()),
+    }
     return {key: value for key, value in entry.items() if key not in dropped}
 
 
@@ -2662,13 +2454,6 @@ def _live_run_reads_id_as_text(model: dict[str, Any]) -> bool:
         prices = ("input_cost_per_million", "output_cost_per_million")
         return any(model.get(key) is None for key in prices)
     return model.get("provider") == "openai"
-
-
-def _require_text_model_ids(models: list[dict[str, Any]]) -> None:
-    """Refuse a number as a model ID where it would be read as text."""
-    for model in models:
-        if isinstance(model.get("model"), (int, float)):
-            raise ValueError(f"'model' must be a string, got {model['model']!r}")  # noqa: TRY004
 
 
 def _load_model_file(path: Path) -> dict[str, Any]:
@@ -2760,8 +2545,10 @@ def _approve_model_main(argv: list[str]) -> None:
     approved_model = {key: recorded[key] for key in model_keys if key in recorded}
     if "base_url" in approved_model:
         try:
-            approved_model["base_url"] = restored_base_url(
-                match, load_source_config(result.get("source_config_path")), "approving"
+            approved_model["base_url"] = comparison.restored_base_url(
+                match,
+                comparison.load_source_config(result.get("source_config_path")),
+                "approving",
             )
         except ValueError as exc:
             parser.error(str(exc))
@@ -3191,7 +2978,7 @@ def interactive_selection(
 ) -> tuple[dict[str, Any], str | None] | None:
     services = InteractiveServices(
         resolve_models=model_catalog.resolve_models,
-        make_plan=dry_run_plan,
+        make_plan=planning.dry_run_plan,
         format_plan=_format_dry_run_plan,
         format_contract=_format_contract_check,
         confirm_budget=confirm_interactive_budget,
@@ -3216,35 +3003,13 @@ def interactive_selection(
     )
 
 
-def _migrate_config(path: Path) -> dict[str, Any]:
-    """The candidate file loaded the way `--dry-run` loads it."""
-    try:
-        config = load_config(path)
-        config = apply_provider_presets(
-            apply_model_aliases(apply_environment(config, None))
-        )
-        validate_config_validations(config)
-    except (TypeError, AttributeError):
-        raise ValueError("candidate config has a value of the wrong type") from None
-    return config
-
-
-def _migrate_plan(path: Path) -> dict[str, Any]:
-    """The plan `--dry-run` would print for the candidate file at `path`."""
-    config = _migrate_config(path)
-    try:
-        return dry_run_plan(config, None, today=retirement_data.today_utc())
-    except (TypeError, AttributeError):
-        raise ValueError("candidate config has a value of the wrong type") from None
-
-
 def _migrate_smoke(path: Path, args: argparse.Namespace) -> dict[str, Any]:
     """The one paid run: budget, then env file, then the benchmark."""
-    config = _migrate_config(path)
+    config = planning._migrate_config(path)
     if "prompt" not in config and not selected_profiles(config, None):
         raise ValueError("select a custom prompt before running the benchmark")
     try:
-        check_budget(config)
+        planning.check_budget(config)
     except (TypeError, AttributeError):
         raise ValueError("candidate config has a value of the wrong type") from None
     if any(model.get("provider") != "mock" for model in config["models"]):
@@ -3357,7 +3122,7 @@ def _add_models_data_argument(parser: argparse.ArgumentParser) -> None:
         type=Path,
         help=(
             "model rows that replace bundled ones; defaults to "
-            f"{model_data.DEFAULT_OVERLAY.as_posix()} when present"
+            f"{constants.DEFAULT_OVERLAY.as_posix()} when present"
         ),
     )
 
@@ -3389,7 +3154,7 @@ def _migrate_report(args: argparse.Namespace) -> None:
         retirement_data.today_utc(),
         output=args.output,
         replace=args.replace,
-        plan_for=_migrate_plan,
+        plan_for=planning._migrate_plan,
         run=args.run,
         receipt=args.verify_approval_receipt,
         smoke_for=lambda path: _migrate_smoke(path, args),
@@ -3537,7 +3302,7 @@ def _retirement_pr_main(argv: list[str]) -> None:
         root=args.source,
         config=args.config,
         today=retirement_data.today_utc(),
-        plan_for=_migrate_plan,
+        plan_for=planning._migrate_plan,
         smoke_for=lambda path: _migrate_smoke(path, args),
         approval=approval,
         allow_dirty=args.allow_dirty,
@@ -3652,11 +3417,11 @@ def _canary_fingerprints(
 
 def _canary_approve(args: argparse.Namespace) -> None:
     fingerprints, _tests = _canary_fingerprints(args.config, args.tests)
-    config = _migrate_config(args.config)
+    config = planning._migrate_config(args.config)
     require_prompt_selection(config, args.tests or config.get("profiles"))
     now = datetime.now(timezone.utc)
     try:
-        plan = dry_run_plan(config, args.tests, today=now.date())
+        plan = planning.dry_run_plan(config, args.tests, today=now.date())
     except (TypeError, AttributeError):
         raise ValueError("config has a value of the wrong type") from None
     print(redact_secrets(_format_dry_run_plan(plan)), end="")
@@ -3708,7 +3473,9 @@ def _canary_refusal(
     """Why a paid run may not start, before any request or ledger slot."""
     if approval is None:
         return "no standing approval was given for a paid route"
-    plan = dry_run_plan(config, args.tests, today=standing_approval_plan_date(approval))
+    plan = planning.dry_run_plan(
+        config, args.tests, today=standing_approval_plan_date(approval)
+    )
     verification = verify_standing_approval(approval, plan, fingerprints)
     if not verification["ok"]:
         return f"standing approval {verification['state']}: {verification['reason']}"
@@ -3724,7 +3491,7 @@ def _canary_run(args: argparse.Namespace) -> None:
     fingerprints, tests = _canary_fingerprints(args.config, args.tests)
     contract = canary.contract_of(fingerprints, fingerprints["selection_sha256"])
     baseline = _canary_baseline(args)
-    config = _migrate_config(args.config)
+    config = planning._migrate_config(args.config)
     approval = _canary_load_optional(args.approval)
     paid = any(model.get("provider") != "mock" for model in config["models"])
     if args.fingerprint_out and args.fingerprint_out.exists() and not args.replace:
@@ -3733,7 +3500,7 @@ def _canary_run(args: argparse.Namespace) -> None:
         )
     if "prompt" not in config and not selected_profiles(config, tests):
         raise ValueError("select a custom prompt before running the benchmark")
-    check_budget(_budget_config(config, tests))
+    planning.check_budget(planning._budget_config(config, tests))
     reason = _canary_refusal(config, args, fingerprints, approval) if paid else None
     different = canary.incomparable(baseline, contract) if baseline else []
     if reason is None and different:
@@ -3780,7 +3547,7 @@ def _canary_run(args: argparse.Namespace) -> None:
             label="fingerprint",
             replace=args.replace,
         )
-    today = dry_run_plan(config, args.tests, today=retirement_data.today_utc())
+    today = planning.dry_run_plan(config, args.tests, today=retirement_data.today_utc())
     status = {key: today[key] for key in ("pricing_coverage", "retirements")}
     report = (
         canary.compare(baseline, fingerprint)
@@ -4629,7 +4396,7 @@ def main() -> None:
     )
     parser.add_argument(
         "--stop-on",
-        choices=STOP_ON_MODES,
+        choices=constants.STOP_ON_MODES,
         help="stop after the first model with this failure type",
     )
     parser.add_argument(
@@ -4763,12 +4530,14 @@ def _run_main(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None
         if args.replace_approval_receipt and not args.approval_receipt:
             parser.error("--replace-approval-receipt requires --approval-receipt")
         baseline_result = (
-            load_saved_result(args.baseline, "--baseline") if args.baseline else None
+            comparison.load_saved_result(args.baseline, "--baseline")
+            if args.baseline
+            else None
         )
         if args.diff:
-            diff = features.compare_results(
-                load_saved_result(args.diff[0], "--diff BASELINE"),
-                load_saved_result(args.diff[1], "--diff CURRENT"),
+            diff = comparison.compare_results(
+                comparison.load_saved_result(args.diff[0], "--diff BASELINE"),
+                comparison.load_saved_result(args.diff[1], "--diff CURRENT"),
             )
             print(json.dumps(diff, indent=2) if args.json else _format_diff(diff))
             if args.ci and not diff["ok"]:
@@ -4822,15 +4591,19 @@ def _run_main(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None
                 "warmups": 0,
             }
         elif args.replay:
-            replay_result = load_saved_result(args.replay, "--replay", replay=True)
+            replay_result = comparison.load_saved_result(
+                args.replay, "--replay", replay=True
+            )
             source_config_path = replay_result.get("source_config_path")
             load_source = (
-                load_source_config if args.trust_result_routes else load_replay_source
+                comparison.load_source_config
+                if args.trust_result_routes
+                else comparison.load_replay_source
             )
             try:
                 validate_config_shape(replay_result.get("source_config", {}))
                 source = load_source(source_config_path)
-                config = replay_config(
+                config = comparison.replay_config(
                     replay_result,
                     source,
                     trust_routes=args.trust_result_routes,
@@ -4839,7 +4612,8 @@ def _run_main(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None
                 parser.error(str(exc))
             if config.get("request", {}).get("input_images"):
                 if not source_config_path or (
-                    not args.trust_result_routes and is_network_path(source_config_path)
+                    not args.trust_result_routes
+                    and comparison.is_network_path(source_config_path)
                 ):
                     parser.error(
                         "--replay with input_images requires the recorded source config path"
@@ -4963,10 +4737,10 @@ def _run_main(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None
                 raise SystemExit(1)
             return
         if args.doctor:
-            _require_text_model_ids(config.get("models", []))
+            planning.require_text_model_ids(config.get("models", []))
             if not args.prompt_name and not args.interactive:
                 validate_prompt_type(config)
-            report_data = doctor_report(
+            report_data = doctor.doctor_report(
                 config, environment, today=retirement_data.today_utc()
             )
             print(
@@ -5063,18 +4837,18 @@ def _run_main(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None
                     _load_quick_env_file(args)
         validate_prompt_type(config)
         # Other live routes send a number as it is, so they keep running.
-        _require_text_model_ids(
+        planning.require_text_model_ids(
             [m for m in config.get("models", []) if _live_run_reads_id_as_text(m)]
         )
         if args.dry_run:
             require_prompt_selection(config, profile_selector or config.get("profiles"))
-            plan = dry_run_plan(
+            plan = planning.dry_run_plan(
                 config,
                 profile_selector,
                 today=retirement_data.today_utc(),
                 owner_models=owner_models,
             )
-            payload: dict[str, Any] = dry_run_output(plan)
+            payload: dict[str, Any] = planning.dry_run_output(plan)
             verification = None
             if args.approval_receipt and (
                 args.interactive or not plan["budget_limits"]["violations"]
@@ -5090,7 +4864,7 @@ def _run_main(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None
                     replace=args.replace_approval_receipt,
                 )
                 payload = {
-                    "plan": dry_run_output(plan),
+                    "plan": planning.dry_run_output(plan),
                     "approval_receipt": {
                         "path": str(args.approval_receipt),
                         "receipt": receipt,
@@ -5101,7 +4875,7 @@ def _run_main(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None
                     load_approval_receipt(args.verify_approval_receipt), plan
                 )
                 payload = {
-                    "plan": dry_run_output(plan),
+                    "plan": planning.dry_run_output(plan),
                     "approval_verification": verification,
                 }
             print(
@@ -5125,11 +4899,11 @@ def _run_main(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None
                 _raise_limit_breach(plan)
             _checked_retirement_exit(
                 plan["retirements"]["decision"],
-                _output_retirements(plan, retirement_data.today_utc()),
+                planning._output_retirements(plan, retirement_data.today_utc()),
                 args,
             )
             return
-        check_budget(_budget_config(config, profile_selector))
+        planning.check_budget(planning._budget_config(config, profile_selector))
         use_color = sys.stdout.isatty()
         with _result_dir_lock(args.output_dir, enabled=not args.no_save):
             result = runner.run_benchmark(
@@ -5177,7 +4951,7 @@ def _run_main(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None
     baseline_diff: dict[str, Any] | None = None
     ci_failed = False
     if baseline_result is not None:
-        baseline_diff = features.compare_results(baseline_result, result)
+        baseline_diff = comparison.compare_results(baseline_result, result)
         ci_failed = args.ci and not baseline_diff["ok"]
         if args.json:
             result["baseline_diff"] = baseline_diff

@@ -250,7 +250,7 @@ def test_current_comparison_examples_include_priced_gpt_6_1_sol(snapshot_review_
 def test_gpt_6_1_comparison_reproduces_eight_cases_with_bounded_spend(
     snapshot_review_day,
 ):
-    from llm_preflight.features import check_budget
+    from llm_preflight.plan import check_budget
 
     config = load_config(Path("examples/gpt-6.1-sol-comparison.json"))
     budget = check_budget(config)
@@ -269,7 +269,8 @@ def test_gpt_6_1_comparison_reproduces_eight_cases_with_bounded_spend(
 def test_anthropic_5_5_examples_preserve_cases_and_bound_full_and_smoke_runs(
     snapshot_review_day,
 ):
-    from llm_preflight.features import apply_smoke_mode, check_budget
+    from llm_preflight.features import apply_smoke_mode
+    from llm_preflight.plan import check_budget
 
     comparison = load_config(Path("examples/anthropic-5.5-comparison.json"))
     checks = load_config(Path("examples/anthropic-5.5-checks.json"))
@@ -342,7 +343,7 @@ def test_frontier_candidates_include_current_flagships_and_are_priced(
 def test_glm_5_3_examples_have_native_route_current_prices_and_bounded_comparison(
     snapshot_review_day,
 ):
-    from llm_preflight.features import check_budget
+    from llm_preflight.plan import check_budget
     from llm_preflight.pricing import pricing_coverage_report, resolve_pricing
 
     for name in (
@@ -372,7 +373,7 @@ def test_glm_5_3_examples_have_native_route_current_prices_and_bounded_compariso
 def test_glm_routed_comparison_pins_the_observed_host_and_bounds_requests(
     snapshot_review_day,
 ):
-    from llm_preflight.features import check_budget
+    from llm_preflight.plan import check_budget
 
     config = load_config(Path("examples/glm-5.3-openrouter-comparison.json"))
     model = config["models"][0]
@@ -702,7 +703,7 @@ def test_native_chinese_smoke_has_three_direct_routes_and_bounded_reasoning(
     snapshot_review_day,
 ):
     from llm_preflight.client import create_client
-    from llm_preflight.features import check_budget
+    from llm_preflight.plan import check_budget
     from llm_preflight.pricing import estimate_sample_cost, resolve_pricing
 
     config = load_config(Path("examples/native-chinese-smoke.json"))

@@ -5,7 +5,8 @@ import sys
 
 import pytest
 
-from llm_preflight import cli, client, features, mcp
+from llm_preflight import cli, client, mcp
+from llm_preflight import compare as comparison
 from llm_preflight.redaction import mask_base_url
 from llm_preflight.runner import redact_result
 
@@ -198,7 +199,7 @@ def test_replay_restores_masked_base_url_from_source_config():
     result = masked_result(raw)
     source = {"models": [{"model": "local", "base_url": raw}]}
 
-    config = features.replay_config(result, source)
+    config = comparison.replay_config(result, source)
 
     assert config["models"][0]["base_url"] == raw
 
@@ -207,7 +208,7 @@ def test_replay_refuses_masked_base_url_without_source_config():
     result = masked_result(RAW_ROUTES["userinfo"])
     for source in (None, {"models": []}):
         with pytest.raises(ValueError, match="needs the source config"):
-            features.replay_config(result, source)
+            comparison.replay_config(result, source)
 
 
 def test_replay_refuses_ambiguous_masked_base_url():
@@ -219,7 +220,7 @@ def test_replay_refuses_ambiguous_masked_base_url():
         ]
     }
     with pytest.raises(ValueError, match="several routes in the source config"):
-        features.replay_config(result, source)
+        comparison.replay_config(result, source)
 
 
 def test_replay_legacy_unmasked_result_is_unchanged():
@@ -228,7 +229,7 @@ def test_replay_legacy_unmasked_result_is_unchanged():
         "source_config": {"prompt": "hi", "models": []},
         "models": [{"provider": "mock", "model": "local", "base_url": raw}],
     }
-    config = features.replay_config(legacy, trust_routes=True)
+    config = comparison.replay_config(legacy, trust_routes=True)
     assert config["models"][0]["base_url"] == raw
 
 
@@ -468,7 +469,7 @@ def test_replayed_openai_responses_model_uses_the_responses_endpoint():
             {"provider": "openai", "model": "gpt-x", "base_url": source["base_url"]}
         ],
     }
-    model = features.replay_config(result)["models"][0]
+    model = comparison.replay_config(result)["models"][0]
     replayed = client.create_client(model, 1.0)
     assert replayed.endpoint() == "https://api.openai.com/v1/responses"
 

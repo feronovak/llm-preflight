@@ -5,7 +5,9 @@ from datetime import date, datetime, timedelta
 
 import pytest
 
-from llm_preflight import cli, features, mcp, model_data, pricing, retirements
+from llm_preflight import cli, mcp, model_data, pricing, retirements
+from llm_preflight import compare as comparison
+from llm_preflight import plan as planning
 from llm_preflight.approval import create_approval_receipt
 
 TODAY = date(2026, 12, 23)
@@ -548,7 +550,7 @@ def test_without_an_overlay_models_data_is_null(project, monkeypatch, capsys):
 
 def _hash(config_path, day=TODAY):
     config = json.loads(config_path.read_text())
-    plan = cli.dry_run_plan(config, today=day)
+    plan = planning.dry_run_plan(config, today=day)
     receipt = create_approval_receipt(
         plan, note="test", expires_at="2999-01-01T00:00:00+00:00"
     )
@@ -556,7 +558,9 @@ def _hash(config_path, day=TODAY):
 
 
 def test_plan_hash_is_unchanged_without_an_overlay(project):
-    plan = cli.dry_run_plan(json.loads(_config(project, _model("gpt-4.1")).read_text()))
+    plan = planning.dry_run_plan(
+        json.loads(_config(project, _model("gpt-4.1")).read_text())
+    )
 
     text = json.dumps(plan)
     for field in ("data_source", "data_age_days", "models_data", "replacement_chain"):
@@ -720,7 +724,7 @@ def test_replay_does_not_keep_an_overlay_rate_under_the_bundled_label():
         "pricing_ledger": [saved],
     }
 
-    config = features.replay_config(result)
+    config = comparison.replay_config(result)
     priced = pricing.resolve_pricing(config["models"])["models"][0]
 
     assert priced["pricing_metadata"]["source"] == "official snapshot"
@@ -805,7 +809,7 @@ def test_replay_takes_no_rate_saved_from_an_older_overlay(project):
         project, prices={model["provider"]: {model["model"]: _price(7.0, 9.0)}}
     )
 
-    config = features.replay_config(result)
+    config = comparison.replay_config(result)
     with model_data.applied(model_data.find_overlay(overlay)):
         priced = pricing.resolve_pricing(config["models"])["models"][0]
 

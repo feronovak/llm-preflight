@@ -19,8 +19,11 @@ from llm_preflight.approval import (
     write_approval_receipt,
 )
 from llm_preflight.change_plan import git_change_plan
-from llm_preflight.cli import dry_run_output, dry_run_plan
 from llm_preflight.contracts import provenance
+from llm_preflight.plan import (
+    dry_run_output,
+    dry_run_plan,
+)
 from llm_preflight.redaction import redact_secrets
 
 

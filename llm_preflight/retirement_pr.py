@@ -20,10 +20,11 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
 
+from . import compare as comparison
+from . import plan as planning
 from .approval import create_approval_receipt, write_approval_receipt
 from .attestation import printable
 from .call_sites import model_key, uncovered, unplaced_note, using
-from .features import _file_model_entries, unknown_cost_reason
 from .git import run_git
 from .migrate import (
     _COPIED,
@@ -362,7 +363,10 @@ def _contract_gap(
     if "prompt" not in settings and "profiles" not in settings:
         return "the contract has only prompts; add a prompt or profiles"
     if plan["maximum_estimated_cost_usd"] is None:
-        reason = unknown_cost_reason(settings) or "a replacement has no bundled price"
+        reason = (
+            planning.unknown_cost_reason(settings)
+            or "a replacement has no bundled price"
+        )
         return f"the plan is unbounded: {reason}"
     if any(not swap["covered"] for swap in swaps):
         return "some retiring IDs are not covered by the contract"
@@ -414,7 +418,7 @@ def _rows_naming(source: Any, model: str) -> list[dict[str, Any]]:
     """Every runnable row (models, aliases, environments) naming `model`."""
     return [
         row
-        for row in _file_model_entries(source)
+        for row in comparison._file_model_entries(source)
         if isinstance(row, dict)
         and isinstance(row.get("model"), str)
         and row["model"].casefold() == model.casefold()

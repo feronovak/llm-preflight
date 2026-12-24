@@ -5,22 +5,26 @@ from types import SimpleNamespace
 
 import pytest
 
-from llm_preflight import features
+from llm_preflight import compare as comparison
+from llm_preflight.compare import (
+    compare_results,
+    load_saved_result,
+    replay_config,
+)
+from llm_preflight.doctor import doctor_report
 from llm_preflight.features import (
     apply_environment,
     apply_migration_check,
     apply_model_aliases,
     apply_provider_presets,
     apply_smoke_mode,
+    filter_changed_models,
+    matrix_report,
+)
+from llm_preflight.plan import (
     budget_limits,
     check_budget,
-    compare_results,
-    doctor_report,
     estimate_budget,
-    filter_changed_models,
-    load_saved_result,
-    matrix_report,
-    replay_config,
 )
 from llm_preflight.presets import expand_presets, preset_warnings
 from llm_preflight.runner import run_benchmark
@@ -958,7 +962,7 @@ def test_compare_results_does_not_treat_missing_validation_evidence_as_success()
 
 def test_budget_uses_the_long_context_price_tier(monkeypatch):
     monkeypatch.setattr(
-        "llm_preflight.features.resolve_models",
+        "llm_preflight.plan.resolve_models",
         lambda _config, **_: [
             {
                 "provider": "gemini",
@@ -1712,10 +1716,10 @@ def test_replay_config_trust_routes_keeps_the_recorded_route():
 )
 def test_load_replay_source_never_reads_a_windows_network_path(monkeypatch, path):
     read = []
-    monkeypatch.setattr(features, "os", SimpleNamespace(path=ntpath))
-    monkeypatch.setattr(features, "load_source_config", read.append)
+    monkeypatch.setattr(comparison, "os", SimpleNamespace(path=ntpath))
+    monkeypatch.setattr(comparison, "load_source_config", read.append)
 
-    assert features.load_replay_source(path) is None
+    assert comparison.load_replay_source(path) is None
     assert read == []
 
 
@@ -1737,7 +1741,7 @@ def test_replay_config_takes_overlay_env_files_from_the_recorded_config():
 def test_gemini_4_plan_bills_input_at_write_rate_from_2027_01_12(monkeypatch):
     from datetime import datetime
 
-    from llm_preflight.features import _request_costs
+    from llm_preflight.plan import _request_costs
     from llm_preflight.pricing import apply_public_pricing
 
     class Clock(datetime):

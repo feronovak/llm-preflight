@@ -11,32 +11,24 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
-from . import __version__, contract_draft, migrate, model_data
+from . import __version__, constants, contract_draft, doctor, migrate, model_data
+from . import compare as comparison
+from . import plan as planning
 from .attestation import (
     DEFAULT_MAX_AGE_DAYS,
     gate,
     load_record,
     verify_record,
 )
-from .call_sites import RESULTS
 from .catalog import resolve_models
 from .cli import (
     _format_audit_source,
     _format_gate,
     _format_verify,
     _verify_exit_code,
-    dry_run_output,
-    dry_run_plan,
 )
 from .env import load_env_file, resolve_config_env_file
-from .features import (
-    apply_model_aliases,
-    apply_provider_presets,
-    check_budget,
-    compare_results,
-    load_saved_result,
-    native_request_error,
-)
+from .features import apply_model_aliases, apply_provider_presets
 from .redaction import redact_secrets
 from .retirements import today_utc
 from .runner import (
@@ -180,10 +172,10 @@ def _workspace_overlay(tool: str, workspace: Path) -> model_data.Overlay | None:
     `verify` and `gate` judge a change, so a file inside it must not clear it.
     No tool takes a path argument: an agent cannot pick the data that judges it.
     """
-    default = workspace / model_data.DEFAULT_OVERLAY
+    default = workspace / constants.DEFAULT_OVERLAY
     if tool not in _OVERLAY_TOOLS or not os.path.lexists(default):
         return None
-    label = model_data.DEFAULT_OVERLAY.as_posix()
+    label = constants.DEFAULT_OVERLAY.as_posix()
     return model_data.load_overlay(_path(label, workspace), label)
 
 
@@ -455,7 +447,7 @@ def _worst_calls(sites: list[dict[str, Any]], everything: bool) -> list[dict[str
     """Call sites as they are when they fit the limit; else the worst ones."""
     if everything or len(sites) <= _AUDIT_RESULT_LIMIT:
         return sites
-    worst = sorted(sites, key=lambda site: RESULTS.index(site["result"]))
+    worst = sorted(sites, key=lambda site: constants.RESULTS.index(site["result"]))
     return worst[:_AUDIT_RESULT_LIMIT]
 
 
@@ -498,7 +490,9 @@ def _cap_migrate_calls(report: dict[str, Any]) -> None:
     """Keep the worst calls of a `migrate_plan` report, and say what was cut."""
     if report["call_sites"] is None:  # no source file was read
         return
-    sites = sorted(report["call_sites"], key=lambda s: RESULTS.index(s["result"]))
+    sites = sorted(
+        report["call_sites"], key=lambda s: constants.RESULTS.index(s["result"])
+    )
     report["call_sites"] = sites[:_AUDIT_RESULT_LIMIT]
     if cut := len(sites) - len(report["call_sites"]):
         report["warnings"].append(
@@ -647,7 +641,7 @@ def _tools() -> list[dict[str, Any]]:
         "model": {"type": ["string", "null"]},
         "target_model": {"type": ["string", "null"]},
         "target_reason": text_schema,
-        "result": {"enum": list(RESULTS)},
+        "result": {"enum": list(constants.RESULTS)},
         "findings": {
             "type": "array",
             "items": {
@@ -659,7 +653,7 @@ def _tools() -> list[dict[str, Any]]:
         },
         "not_checked": strings_schema,
     }
-    call_summary = ("found", *RESULTS, "files_not_parsed")
+    call_summary = ("found", *constants.RESULTS, "files_not_parsed")
     error_or_audit = _output_schema(
         {
             "root": {"type": "string"},
@@ -1466,7 +1460,7 @@ def _call(
         checks = [
             {"ok": False, "model": str(model["model"]), "message": message}
             for model in models
-            if (message := native_request_error(config, models, model))
+            if (message := doctor.native_request_error(config, models, model))
         ]
         return _tool_result(
             {
@@ -1482,11 +1476,11 @@ def _call(
         validate_prompt_type(config)
         require_prompt_selection(config, config.get("profiles"))
         today = today_utc()
-        plan = dry_run_plan(config, today=today, pricing_evidence=True)
+        plan = planning.dry_run_plan(config, today=today, pricing_evidence=True)
         return _tool_result(
             {
                 "ok": not plan["budget_limits"]["violations"],
-                **dry_run_output(plan, today),
+                **planning.dry_run_output(plan, today),
             },
             standard=standard,
         )
@@ -1526,11 +1520,15 @@ def _call(
             redact_keys=False,
         )
     if name == "diff_baseline":
-        baseline = load_saved_result(
+        baseline = comparison.load_saved_result(
             _path(arguments["baseline"], workspace), "baseline"
         )
-        current = load_saved_result(_path(arguments["current"], workspace), "current")
-        return _tool_result(compare_results(baseline, current), standard=standard)
+        current = comparison.load_saved_result(
+            _path(arguments["current"], workspace), "current"
+        )
+        return _tool_result(
+            comparison.compare_results(baseline, current), standard=standard
+        )
     if name == "verify":
         record_path = _path(arguments["record"], workspace)
         report = verify_record(
@@ -1608,7 +1606,7 @@ def _call(
                 ),
             }
         if live:
-            check_budget(config)
+            planning.check_budget(config)
             env_path = _env_path(arguments, config_path, workspace, config)
             with _temporary_env(env_path):
                 return _tool_result(run_benchmark(config), standard=standard)

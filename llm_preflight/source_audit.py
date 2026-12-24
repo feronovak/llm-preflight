@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from . import retirements
-from .call_sites import Call, changed_outside, judge, read_calls
+from .call_sites import Call, changed_outside, judge, read_calls, with_evidence
 from .git import run_git
 from .model_data import DEFAULT_OVERLAY, active, active_label
 from .model_positions import Position, bundled_ids, scan_positions
@@ -178,7 +178,11 @@ def scan_source(
             made = read_calls(text, shown, _provider_for)
             unparsed += made is None
             python.append((shown, text, made or []))
-    calls = _calls_as_changed(python, root.name)
+    calls = with_evidence(
+        _calls_as_changed(python, root.name),
+        references,
+        (text for _, text, _ in python),
+    )
     scanned = len(files) - unreadable
     summary = _summary_fields(references)
     if not scanned:
@@ -195,7 +199,14 @@ def scan_source(
         "coverage": _coverage(references, unresolved),
         "unresolved": unresolved,
         # Advisory: call sites never change the decision.
-        **judge(calls, references, current, bundled_ids() | _overlay_ids(), unparsed),
+        **judge(
+            calls,
+            references,
+            current,
+            bundled_ids() | _overlay_ids(),
+            unparsed,
+            frozenset(_ROUTE_WORDS),
+        ),
         **summary,
     }
     return audit, calls

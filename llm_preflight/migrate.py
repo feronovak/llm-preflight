@@ -24,6 +24,7 @@ from .approval import load_approval_receipt, verify_approval_receipt
 from .call_sites import (
     RESULTS,
     model_key,
+    old_data_line,
     overlay_line,
     text_lines,
     uncovered,
@@ -517,7 +518,7 @@ def _calls_to_change(
     if not audit["files_scanned"]:
         unread = f"calls were not checked: no source file was read under {scan['path']}"
         return None, [unread], scan
-    sites = using(audit["call_sites"], replaced, today)
+    sites = using(audit["call_sites"], calls, replaced, today)
     if not replaced:
         return sites, [], scan
     names = {name for _, name in replaced}
@@ -793,6 +794,8 @@ def _call_site_lines(report: dict[str, Any], paid: bool) -> list[str]:
         )
     ]
     if note := overlay_line(sites, {}, today_utc()):
+        lines.append(note)
+    if note := old_data_line(sites):
         lines.append(note)
     worst = sorted(sites, key=lambda site: RESULTS.index(site["result"]))
     for site in worst[:_CALL_LIMIT]:

@@ -2476,11 +2476,14 @@ def _watch_new_main(
                 f"{args.write_config} already exists; use --replace to update it"
             )
         config = without_prompt_files(watch_config)
-        incumbents = approved_models if include_approved else []
-        config["models"] = incumbents + catalog_output(candidates)
+        config["models"] = catalog_output(candidates)
         config["discovery"] = []
+        plan = redact_secrets(config)
+        if include_approved:
+            # As written in APPROVED: a masked header value would be sent as is.
+            plan["models"] = approved_models + plan["models"]
         args.write_config.write_text(
-            json.dumps(redact_secrets(config), indent=2) + "\n", encoding="utf-8"
+            json.dumps(plan, indent=2) + "\n", encoding="utf-8"
         )
         print(f"Wrote candidate benchmark config to {args.write_config}")
         return

@@ -1297,3 +1297,14 @@ def test_cited_urls_watch_the_pages_behind_the_call_rules():
     page = "https://platform.claude.com/docs/en/build-with-claude/thinking/reference/configuration"
 
     assert "behaviour anthropic/claude-sonnet-5-6" in cites[page]
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [{"id": None}, {"pricing": None}, {"pricing": {"prompt": "free"}}],
+    ids=["no-id", "no-pricing", "unparseable-price"],
+)
+def test_openrouter_list_with_no_readable_item_is_fetch_failed(sw, changes):
+    # The architecture block is intact, so only the id and price check can object.
+    with pytest.raises(sw.FetchError, match="unexpected JSON shape"):
+        sw.openrouter_findings({"data": [_shape_item(**changes)]})

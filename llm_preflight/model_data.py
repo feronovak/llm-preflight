@@ -355,26 +355,54 @@ def _behaviour_row(
         if name == "as_of":
             continue
         _require(name in known, f"{where} names the unknown rule {name!r}")
-        keys = ("accepts", "source_url", "note", "refused_with")
+        keys = ("accepts", "source_url", "note", "refused_with", "limits")
         _object(entry, f"{where}.{name}", keys)
         _source_url(entry.get("source_url"), f"{where}.{name} source_url")
         _accepts(entry.get("accepts"), known[name], f"{where}.{name} accepts")
         if "refused_with" in entry:
             _refused_with(entry, known[name], f"{where}.{name} refused_with")
+        if "limits" in entry:
+            _limits(entry, known[name], f"{where}.{name} limits")
 
 
 def _refused_with(entry: dict[str, Any], rule: dict[str, Any], where: str) -> None:
-    """Accepted values the model refuses next to another argument's values."""
+    """What the model refuses next to another argument: accepted values beside
+    that argument's values, or a last turn beside the argument itself."""
+    given = entry["refused_with"]
+    by_value = isinstance(given, dict) and bool({"accepted", "values"} & given.keys())
+    if rule["match"] == "last_message_role" and not by_value:
+        keys: tuple[str, ...] = ("argument", "sdk_argument", "source_url")
+        refusal = _object(entry["refused_with"], where, keys)
+        _require("argument" in refusal, f"{where} needs argument")
+        for key in ("argument", "sdk_argument"):
+            if key in refusal:
+                _names([refusal[key]], f"{where} {key}")
+    else:
+        _require(
+            rule["match"] == "argument_values",
+            f"{where} needs a rule that matches argument_values",
+        )
+        keys = ("accepted", "argument", "values", "source_url")
+        refusal = _object(entry["refused_with"], where, keys)
+        _names(refusal.get("accepted"), f"{where} accepted")
+        _names([refusal.get("argument")], f"{where} argument")
+        _names(refusal.get("values"), f"{where} values")
+    _source_url(refusal.get("source_url"), f"{where} source_url")
+
+
+def _limits(entry: dict[str, Any], rule: dict[str, Any], where: str) -> None:
+    """Bounds on a number that apply beside some accepted values."""
     _require(
         rule["match"] == "argument_values",
         f"{where} needs a rule that matches argument_values",
     )
-    keys = ("accepted", "argument", "values", "source_url")
-    refusal = _object(entry["refused_with"], where, keys)
-    _names(refusal.get("accepted"), f"{where} accepted")
-    _names([refusal.get("argument")], f"{where} argument")
-    _names(refusal.get("values"), f"{where} values")
-    _source_url(refusal.get("source_url"), f"{where} source_url")
+    keys = ("accepted", "argument", "minimum", "below", "source_url")
+    limits = _object(entry["limits"], where, keys)
+    _require(all(key in limits for key in keys), f"{where} needs {', '.join(keys)}")
+    _names(limits["accepted"], f"{where} accepted")
+    _names([limits["argument"], limits["below"]], f"{where} argument and below")
+    _require(type(limits["minimum"]) is int, f"{where} minimum must be an integer")
+    _source_url(limits["source_url"], f"{where} source_url")
 
 
 def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:

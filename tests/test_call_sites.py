@@ -1790,7 +1790,11 @@ def test_a_constant_no_file_changes_still_breaks(tmp_path, other):
     files = {f"{kind}/app.py": _caller(ASKS[kind]) for kind in ASKS}
     files["other.py"] = other
 
-    assert set(_results(tmp_path, files).values()) == {"still_breaks"}
+    results = _results(tmp_path, files)
+
+    # A `**KW` call in the other file itself cannot be read, so it needs review.
+    assert results.pop("other.py", "needs_review") == "needs_review"
+    assert set(results.values()) == {"still_breaks"}
 
 
 def test_a_module_level_call_keeps_its_verdict(tmp_path):

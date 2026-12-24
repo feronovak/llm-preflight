@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from llm_preflight import call_sites, mcp, model_data
+from llm_preflight import call_sites, cli, mcp, model_data, retirements
 from llm_preflight.source_audit import audit_source
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -124,26 +124,25 @@ def test_text_states_why_a_call_judged_on_an_old_row_is_not_cleared(tmp_path):
     old = {**BUNDLE[NEW], "as_of": "2026-01-01"}
     _overlay(tmp_path, behaviours={"anthropic": {NEW: old}})
     project = _write(tmp_path / "project", {"app.py": _source() + _source()})
-
-    result = _cli(
-        tmp_path,
+    flags = [
         "--audit-source",
         str(project),
         "--all",
         "--ci",
         "--require-fresh-data",
         "--fail-on-call-sites",
-        "--models-data",
-        "overlay.json",
-    )
+    ]
+
+    bundled = _cli(tmp_path, *flags)
+    result = _cli(tmp_path, *flags, "--models-data", "overlay.json")
 
     lines = result.stdout.splitlines()
     notes = [line for line in lines if line.startswith("Old behaviour data: ")]
     assert len(notes) == 1 and notes[0].startswith("Old behaviour data: 2 calls ")
     assert "Judged against claude-sonnet-5-6 (the call's own model); " in result.stdout
     assert "behaviour data reviewed 2026-01-01" in result.stdout
-    # No exit code follows from the age of a row.
-    assert result.returncode == 0, result.stdout
+    # No exit code follows from the age of a behaviour row.
+    assert result.returncode == bundled.returncode, result.stdout
 
 
 def test_text_has_no_old_data_line_for_fresh_rows():
@@ -174,12 +173,20 @@ def test_release_freshness_fails_on_an_old_behaviour_row(capsys):
 LIMITED = [HAIKU, OPUS, "claude-opus-4-6", "claude-sonnet-4-6"]
 
 
+@pytest.fixture
+def unreplaced(monkeypatch):
+    """Judge each model's own row, also one whose model is being replaced."""
+    row = {"status": "active", "as_of": "2026-12-20", "source_url": "https://a.test"}
+    monkeypatch.setattr(retirements, "PUBLIC_RETIREMENTS", {("openai", "x"): row})
+
+
 def _budget(tokens):
     return f"thinking={{'type': 'enabled', 'budget_tokens': {tokens}}}"
 
 
 @pytest.mark.parametrize("model", LIMITED)
 @pytest.mark.parametrize("tokens", [4000, 5000])
+@pytest.mark.usefixtures("unreplaced")
 def test_budget_not_below_max_tokens_needs_review(tmp_path, model, tokens):
     site = _site(tmp_path, _source(_budget(tokens), model))
 
@@ -189,6 +196,7 @@ def test_budget_not_below_max_tokens_needs_review(tmp_path, model, tokens):
 
 
 @pytest.mark.parametrize("model", LIMITED)
+@pytest.mark.usefixtures("unreplaced")
 def test_budget_under_minimum_breaks(tmp_path, model):
     site = _site(tmp_path, _source(_budget(1023), model))
 
@@ -241,6 +249,7 @@ def test_the_budget_limits_apply_only_to_enabled_thinking(tmp_path, thinking):
 
 
 @pytest.mark.parametrize("model", [HAIKU, OPUS])
+@pytest.mark.usefixtures("unreplaced")
 def test_prefill_with_output_format_breaks(tmp_path, model):
     site = _site(tmp_path, _source(FORMAT, model, PREFILL))
 
@@ -398,7 +407,9 @@ def test_an_assumed_call_never_breaks(tmp_path):
 
 
 def test_an_assumed_call_keeps_the_exit_code(tmp_path):
-    project = _write(tmp_path / "project", {"send.py": SEND, "a.py": "import anthropic"})
+    project = _write(
+        tmp_path / "project", {"send.py": SEND, "a.py": "import anthropic"}
+    )
 
     result = _cli(
         tmp_path, "--audit-source", str(project), "--ci", "--fail-on-call-sites"
@@ -500,3 +511,45 @@ def test_a_readable_extra_body_still_breaks(tmp_path):
     source = _source("temperature=1, extra_body={'metadata': {}, 'temperature': 0}")
 
     assert _site(tmp_path, source)["result"] == "still_breaks"
+
+
+def test_text_says_a_call_with_a_hidden_model_name_was_judged(tmp_path):
+    source = _source("temperature=0", model=f"gateway/{NEW}")
+    project = _write(tmp_path / "project", {"app.py": source})
+
+    output = _cli(tmp_path, "--audit-source", str(project), "--all").stdout
+
+    assert "Not judged" not in output
+    assert "Judged against a model not shown (the call's own model)" in output
+
+
+def test_migrate_still_lists_a_replaced_call_whose_name_is_hidden(
+    tmp_path, monkeypatch, capsys
+):
+    row = {"as_of": REVIEWED.isoformat(), "source_url": "https://a.test"}
+    table = {
+        ("anthropic", "claude-old"): {**row, "status": "retired", "replacement": NEW},
+        ("anthropic", NEW): {**row, "status": "active"},
+    }
+    monkeypatch.setattr(retirements, "PUBLIC_RETIREMENTS", table)
+    monkeypatch.setattr(cli, "today_utc", lambda: REVIEWED)
+    model = {"provider": "anthropic", "model": "claude-old"}
+    project = _write(
+        tmp_path / "project",
+        {
+            "app.py": _source(model="gateway/claude-old"),
+            "bench.json": json.dumps(
+                {"name": "bench", "prompt": "hi", "models": [model]}
+            ),
+        },
+    )
+    argv = ["llm-preflight", "migrate", str(project / "bench.json"), "--json"]
+    monkeypatch.setattr(sys, "argv", [*argv, "--source", str(project)])
+
+    try:
+        cli.main()
+    except SystemExit as exc:
+        assert exc.code == 0
+
+    sites = json.loads(capsys.readouterr().out)["call_sites"]
+    assert [(site["path"], site["model"]) for site in sites] == [("app.py", None)]

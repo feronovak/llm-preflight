@@ -239,6 +239,24 @@ another argument:
 the other argument cannot be read, the call is listed as not checked. An overlay
 row that replaces a bundled one without it drops that check.
 
+Two more fields need llm-preflight 2.34.2 or later; 2.34.1 and older refuse a
+file that uses them. A row without them keeps working, without those checks.
+
+- `refused_with` on a `last_message_role` entry, for a last turn the model takes
+  but not beside another argument:
+  `{"argument": "output_config.format", "sdk_argument": "output_format",
+  "source_url": "https://..."}`. `sdk_argument` is optional and only ever
+  `may_break`.
+- `limits` on an `argument_values` entry, for a number that is bounded beside
+  some accepted values:
+  `{"accepted": ["enabled"], "argument": "thinking.budget_tokens", "minimum":
+  1024, "below": "max_tokens", "source_url": "https://..."}`. All five keys are
+  required. Under `minimum` is `breaks`; not below the argument `below` names is
+  `may_break`.
+
+A behaviour row whose `as_of` is more than 30 days old never reports a call as
+`ok` or `swap_only`.
+
 ```json
 {
   "schema_version": 1,

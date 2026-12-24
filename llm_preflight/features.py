@@ -44,6 +44,7 @@ from .retirements import (
 from .runner import (
     benchmark_name,
     profile_selector_text,
+    require_text_prompt,
     result_model_name,
     run_counts,
     select_test_profiles,
@@ -325,6 +326,8 @@ def _request_costs(
     validate_native_request_options(model, options)
     if _unknown_cost_settings(model, options):
         return None, None
+    # The estimate runs before the run's own prompt check.
+    require_text_prompt(prompt)
     limit = reply_limit(options)
     system_prompt = options.get("system_prompt", "")
     expected_tokens = max(

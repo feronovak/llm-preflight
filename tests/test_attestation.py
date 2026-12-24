@@ -2945,3 +2945,104 @@ def test_attest_refuses_a_result_with_a_non_text_decision_state(
 
     assert code == 2
     assert "no pass, inconclusive or fail decision" in err
+
+
+MOCK_MODEL = {"provider": "mock", "model": "local", "response": '{"ok": true}'}
+# `sk-SK` and `sk-CZ` read as keys, so a result stores either as [REDACTED].
+KEY_LIKE_CONFIGS = {
+    "--prompt": lambda name: {
+        "prompts": [{"name": name, "prompt": "Reply."}],
+        "models": [MOCK_MODEL],
+    },
+    "--tests": lambda name: {
+        "prompts": [{"name": name, "prompt": "Reply."}],
+        "models": [MOCK_MODEL],
+    },
+    "--env": lambda name: {
+        "prompt": "Reply.",
+        "models": [MOCK_MODEL],
+        "environments": {name: {"repetitions": 1}},
+    },
+}
+
+
+@pytest.mark.parametrize("flag", sorted(KEY_LIKE_CONFIGS))
+def test_attest_matches_a_selected_name_that_a_result_stores_redacted(
+    monkeypatch, capsys, tmp_path, flag
+):
+    monkeypatch.chdir(tmp_path)
+    config = _config(tmp_path, KEY_LIKE_CONFIGS[flag]("sk-SK"))
+    _run(monkeypatch, capsys, config, flag, "sk-SK", "--output-dir", "saved")
+    (result,) = (tmp_path / "saved").glob("*.json")
+    assert "sk-SK" not in json.dumps(json.loads(result.read_text())["selection"])
+
+    code, _, err = _run(monkeypatch, capsys, "attest", result, "--config", config)
+
+    assert code == 0, err
+
+    config.write_text(json.dumps(KEY_LIKE_CONFIGS[flag]("sk-CZ")))
+
+    code, _, err = _run(
+        monkeypatch, capsys, "attest", result, "--config", config, "--force"
+    )
+
+    assert code == 2
+    assert "did not run" in err
+
+
+def test_attest_refuses_a_discovery_config_with_a_listed_model_that_did_not_run(
+    monkeypatch, capsys, tmp_path
+):
+    monkeypatch.chdir(tmp_path)
+    config = _config(tmp_path)
+    _result(tmp_path, config)
+    config.write_text(
+        json.dumps(
+            {
+                **CONFIG,
+                "models": [{"provider": "openai", "model": "gpt-5.6-luna"}],
+                "discovery": [{"provider": "openai"}],
+            }
+        )
+    )
+
+    code, _, err = _run(
+        monkeypatch, capsys, "attest", "results/run.json", "--config", config
+    )
+
+    assert code == 2
+    assert "did not run" in err
+
+
+@pytest.mark.parametrize(
+    "value", [1, "one", {"a": 1}], ids=["number", "text", "object"]
+)
+def test_verify_and_gate_report_blocking_warnings_that_are_not_a_list(
+    monkeypatch, capsys, tmp_path, value
+):
+    monkeypatch.chdir(tmp_path)
+    record = _attest(monkeypatch, capsys, tmp_path, state="inconclusive")
+
+    def reseal(body):
+        descriptor = _descriptor(body, "evidence")
+        evidence = descriptor["annotations"]
+        sealed = evidence["provenance"]
+        evidence["decision"]["blocking_warnings"] = value
+        sealed["blocking_warnings"] = value
+        del sealed["evidence_sha256"]
+        sealed["evidence_sha256"] = _fingerprint(sealed)
+        descriptor["digest"]["sha256"] = sealed["evidence_sha256"]
+
+    _edit_record(record, reseal)
+
+    code, out, err = _run(monkeypatch, capsys, "verify", record, "--json")
+
+    assert code == 1, err
+    assert any(
+        "blocking_warnings" in problem
+        for problem in json.loads(out)["integrity"]["problems"]
+    )
+
+    code, report = _gate(monkeypatch, capsys, "benchmark.json", "--records", record)
+
+    assert (code, report["reason_code"]) == (1, "inconsistent_record")

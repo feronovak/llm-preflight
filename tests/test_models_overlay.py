@@ -1216,3 +1216,18 @@ def test_overlay_clearing_a_retiring_row_says_so(
         assert [c["severity"] for c in checks if c["message"] == note] == ["warning"]
     else:
         assert note in out + err
+
+
+def test_init_warns_when_stale_row_replaces_retiring_model(
+    project, retiring_row, monkeypatch, capsys
+):
+    row = _retirement("active", as_of="2026-11-01")
+    _overlay(project, retirements={"openai": {retiring_row: row}})
+
+    code, _out, err = _init(monkeypatch, capsys, "openai", retiring_row)
+
+    assert code == 0, err
+    assert (
+        f"openai:{retiring_row} is retiring in the bundled snapshot; "
+        f"the row in {DEFAULT} is stale" in err
+    )

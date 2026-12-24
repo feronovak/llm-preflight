@@ -17,8 +17,8 @@ from llm_preflight import plan as planning
 from llm_preflight.cli import (
     catalog_output,
     format_progress_event,
-    interactive_selection,
 )
+from llm_preflight.commands import common
 
 
 def test_interactive_selection_accepts_providers_families_profiles_and_repetitions(
@@ -35,7 +35,7 @@ def test_interactive_selection_accepts_providers_families_profiles_and_repetitio
     )
     answers = iter(["openai,openrouter/qwen", "1,4", "2", "", "y"])
 
-    selected = interactive_selection(
+    selected = common.interactive_selection(
         {"prompt": "test", "models": models, "repetitions": 5},
         input_fn=lambda prompt: next(answers),
         output_fn=lambda text: None,
@@ -115,8 +115,8 @@ def test_contract_check_does_not_load_an_environment_file(monkeypatch, tmp_path)
         '"models":[{"provider":"mock","model":"local","response":"ok"}]}'
     )
     monkeypatch.setattr(
-        cli,
-        "_load_config_env_file",
+        common,
+        "load_config_env_file",
         lambda *_args: pytest.fail("contract check must not load an environment file"),
     )
     monkeypatch.setattr(
@@ -151,8 +151,8 @@ def test_change_plan_is_git_aware_and_does_not_load_credentials(
     app.write_text('model = "gpt-5.5"\n')
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(
-        cli,
-        "_load_config_env_file",
+        common,
+        "load_config_env_file",
         lambda *_args: pytest.fail("change plan must not load an environment file"),
     )
     monkeypatch.setattr(
@@ -179,8 +179,8 @@ def test_catalog_probe_uses_the_main_cli_environment_file_switches(
     )
     loaded = []
     monkeypatch.setattr(
-        cli,
-        "_load_config_env_file",
+        common,
+        "load_config_env_file",
         lambda config_path, args: loaded.append((config_path, args.no_env_file)),
     )
 
@@ -200,7 +200,7 @@ def test_config_env_file_reference_is_loaded_when_no_cli_override(
     loaded = []
     monkeypatch.setattr("llm_preflight.env.load_env_file", loaded.append)
 
-    cli._load_config_env_file(
+    common.load_config_env_file(
         config, type("Args", (), {"no_env_file": False, "env_file": None})()
     )
 
@@ -376,7 +376,7 @@ def test_interactive_selection_can_cancel(monkeypatch):
     )
     answers = iter(["all", "", "", "", "n"])
 
-    selected = interactive_selection(
+    selected = common.interactive_selection(
         {"prompt": "test", "models": [{"model": "gpt-5.5"}]},
         input_fn=lambda prompt: next(answers),
         output_fn=lambda text: None,
@@ -393,7 +393,7 @@ def test_interactive_all_selects_functional_tests_but_not_load(monkeypatch):
     answers = iter(["all", "all", "", "4", "n"])
     output = []
 
-    selected = interactive_selection(
+    selected = common.interactive_selection(
         {"prompt": "test", "models": models},
         input_fn=lambda prompt: next(answers),
         output_fn=output.append,
@@ -416,7 +416,7 @@ def test_interactive_selection_recommends_agent_smoke(monkeypatch):
     prompts = []
     output = []
 
-    selected = interactive_selection(
+    selected = common.interactive_selection(
         {"prompt": "test", "models": models},
         input_fn=lambda prompt: (prompts.append(prompt), next(answers))[1],
         output_fn=output.append,
@@ -435,7 +435,7 @@ def test_interactive_selection_clears_screen_at_start(monkeypatch):
     answers = iter(["all", "", "", "", "n"])
     cleared = []
 
-    interactive_selection(
+    common.interactive_selection(
         {"prompt": "test", "models": [{"model": "gpt-5.5"}]},
         input_fn=lambda prompt: next(answers),
         output_fn=lambda text: None,
@@ -453,7 +453,7 @@ def test_interactive_selection_can_color_distinct_sections(monkeypatch):
     output = []
     answers = iter(["all", "", "", "", "n"])
 
-    interactive_selection(
+    common.interactive_selection(
         {"prompt": "test", "models": [{"model": "gpt-5.5"}]},
         input_fn=lambda prompt: next(answers),
         output_fn=output.append,
@@ -475,7 +475,7 @@ def test_interactive_selection_separates_repetitions_section(monkeypatch):
     output = []
     answers = iter(["all", "", "", "", "n"])
 
-    interactive_selection(
+    common.interactive_selection(
         {"prompt": "test", "models": [{"model": "gpt-5.5"}]},
         input_fn=lambda prompt: next(answers),
         output_fn=output.append,
@@ -493,7 +493,7 @@ def test_interactive_selection_lists_and_selects_named_custom_prompt(monkeypatch
     output = []
     answers = iter(["all", "csv-review", "", "", "y"])
 
-    selected = interactive_selection(
+    selected = common.interactive_selection(
         {
             "prompts": [
                 {"name": "csv-review", "prompt": "Review this CSV"},
@@ -522,7 +522,7 @@ def test_interactive_selection_numbers_custom_prompts_after_builtin_profiles(
     output = []
     answers = iter(["all", "1,11,12", "1", "", "y"])
 
-    selected = interactive_selection(
+    selected = common.interactive_selection(
         {
             "prompts": [
                 {"name": "csv-review", "prompt": "Review this CSV"},
@@ -1037,7 +1037,7 @@ def test_mock_only_shell_run_is_inconclusive_with_distinct_exit_code(tmp_path):
 
 
 def test_result_exit_code_fails_closed_for_an_unknown_decision_state():
-    assert cli._result_exit_code({"decision": {"state": "unexpected"}}) == 1
+    assert common.result_exit_code({"decision": {"state": "unexpected"}}) == 1
 
 
 def test_models_approve_refuses_an_inconclusive_result(monkeypatch, tmp_path, capsys):
@@ -1538,7 +1538,7 @@ def test_init_force_preserves_existing_config_when_rendering_fails(
     )
 
     with pytest.raises(OSError, match="write failed"):
-        cli._write_starter_config(config_path, {"prompt": "new"}, force=True)
+        common.write_json(config_path, {"prompt": "new"}, force=True)
 
     assert config_path.read_text() == '{"prompt":"keep"}\n'
 
@@ -1575,7 +1575,7 @@ def test_interactive_selection_shows_request_and_cost_estimate(monkeypatch):
     output = []
     answers = iter(["all", "", "2", "", "n"])
 
-    interactive_selection(
+    common.interactive_selection(
         {
             "prompt": "hello world",
             "models": models,
@@ -1600,7 +1600,7 @@ def test_interactive_selection_explains_functional_tests_request_breakdown(monke
     output = []
     answers = iter(["all", "all", "1", "", "n"])
 
-    interactive_selection(
+    common.interactive_selection(
         {"prompt": "test", "models": [{"model": "gpt-5.5"}], "warmups": 0},
         input_fn=lambda prompt: next(answers),
         output_fn=output.append,
@@ -1623,7 +1623,7 @@ def test_interactive_selection_shows_colored_run_plan_and_status_meaning(monkeyp
     output = []
     answers = iter(["all", "1", "1", "", "n"])
 
-    interactive_selection(
+    common.interactive_selection(
         {"prompt": "test", "models": [{"model": "gpt-5.5"}], "warmups": 0},
         input_fn=lambda prompt: next(answers),
         output_fn=output.append,
@@ -1650,7 +1650,7 @@ def test_interactive_selection_visually_separates_each_stage(monkeypatch):
     output = []
     answers = iter(["all", "", "", "", "n"])
 
-    interactive_selection(
+    common.interactive_selection(
         {"prompt": "test", "models": [{"model": "local"}]},
         input_fn=lambda prompt: next(answers),
         output_fn=output.append,
@@ -1673,7 +1673,7 @@ def test_interactive_selection_accepts_stop_mode(monkeypatch):
     )
     answers = iter(["all", "1", "1", "2", "y"])
 
-    selected = interactive_selection(
+    selected = common.interactive_selection(
         {"prompt": "test", "models": [{"model": "gpt-5.5"}], "warmups": 0},
         input_fn=lambda prompt: next(answers),
         output_fn=lambda text: None,
@@ -1690,7 +1690,7 @@ def test_interactive_selection_leaves_response_retention_to_the_config(monkeypat
     )
     answers = iter(["all", "", "", "", "y"])
 
-    selected = interactive_selection(
+    selected = common.interactive_selection(
         {"prompt": "test", "models": [{"model": "gpt-5.5"}]},
         input_fn=lambda prompt: next(answers),
         output_fn=lambda text: None,
@@ -2034,7 +2034,7 @@ def test_catalog_probe_with_a_damaged_ledger_sends_no_request(monkeypatch, tmp_p
         "llm_preflight.capability_ledger.apply_probe_evidence",
         lambda *_args: [candidate],
     )
-    monkeypatch.setattr(cli, "_interactive_input", lambda *_args: "y")
+    monkeypatch.setattr(common, "interactive_input", lambda *_args: "y")
 
     class Client:
         def accept_length_stop(self):
@@ -3084,7 +3084,7 @@ def test_interactive_watch_all_excludes_the_paid_concurrency_profile():
 
 def test_interactive_final_stage_keeps_head_to_head_models_and_requires_confirmation():
     answers = iter(["", "", "n"])
-    selected = cli.interactive_selection(
+    selected = common.interactive_selection(
         {"prompt": "hello", "models": [{"provider": "openai", "model": "old"}]},
         input_fn=lambda _prompt: next(answers),
         output_fn=lambda _text: None,
@@ -3107,7 +3107,7 @@ def test_interactive_budget_requires_explicit_retry_risk_confirmation():
         "warmups": 0,
         "max_requests": 1,
     }
-    accepted = cli.confirm_interactive_budget(
+    accepted = common.confirm_interactive_budget(
         config,
         None,
         input_fn=lambda prompt: "ACCEPT 2",
@@ -3125,7 +3125,7 @@ def test_interactive_budget_requires_explicit_retry_risk_confirmation():
 def test_interactive_budget_retries_after_an_invalid_acceptance_value():
     answers = iter(["ACCEPT 20", "ACCEPT 2"])
     output = []
-    accepted = cli.confirm_interactive_budget(
+    accepted = common.confirm_interactive_budget(
         {
             "prompt": "hello",
             "models": [{"provider": "mock", "model": "candidate"}],
@@ -6405,7 +6405,7 @@ def test_interactive_dry_run_json_keeps_the_ignored_owner_price_warning(
 ):
     answers = iter(["all", "", "1", "1", "y"])
     monkeypatch.setattr(
-        cli, "_interactive_input", lambda prompt, json_output: next(answers)
+        common, "interactive_input", lambda prompt, json_output: next(answers)
     )
     codes = _owner_dry_run_codes(monkeypatch, tmp_path, capsys, "--interactive")
     assert codes == ["owner_price_ignored"]
@@ -6488,7 +6488,7 @@ def test_interactive_changed_since_preview_shows_the_ignored_owner_price(
     previous.write_text('{"models": []}')
     answers = iter(["all", "", "1", "1", "y"])
     monkeypatch.setattr(
-        cli, "_interactive_input", lambda prompt, json_output: next(answers)
+        common, "interactive_input", lambda prompt, json_output: next(answers)
     )
     argv = ["llm-preflight", str(config), "--dry-run", "--json", "--interactive"]
     monkeypatch.setattr(sys, "argv", [*argv, "--changed-since", str(previous)])
@@ -7592,7 +7592,7 @@ def test_quick_run_with_an_unknown_provider_keeps_its_run_exit_code(
     monkeypatch.setattr(
         "llm_preflight.reporting.console_report", lambda *a, **kw: "rendered"
     )
-    monkeypatch.setattr(cli, "_result_exit_code", lambda result: 1)
+    monkeypatch.setattr(common, "result_exit_code", lambda result: 1)
     monkeypatch.setattr(
         sys,
         "argv",
@@ -8203,7 +8203,7 @@ def test_check_result_dir_lock_refuses_without_fcntl(
 
     with (
         pytest.raises(ValueError, match="Linux or macOS"),
-        cli._check_result_dir_lock(tmp_path),
+        common._check_result_dir_lock(tmp_path),
     ):
         pass
 
@@ -9099,7 +9099,7 @@ def test_catalog_probe_sends_nothing_without_a_yes(
         "llm_preflight.capability_ledger.apply_probe_evidence",
         lambda *_args: [candidate],
     )
-    monkeypatch.setattr(cli, "_interactive_input", lambda *_args: answer)
+    monkeypatch.setattr(common, "interactive_input", lambda *_args: answer)
     monkeypatch.setattr(
         "llm_preflight.catalog_probe.probe_model",
         lambda *_args: pytest.fail("no probe may be sent"),
@@ -9127,7 +9127,7 @@ def test_catalog_probe_with_nothing_selected_never_asks_to_run(
     )
     asked = []
     monkeypatch.setattr(
-        cli, "_interactive_input", lambda prompt: asked.append(prompt) or ""
+        common, "interactive_input", lambda prompt: asked.append(prompt) or ""
     )
     monkeypatch.setattr(
         "llm_preflight.catalog_probe.probe_model",

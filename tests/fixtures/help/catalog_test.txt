@@ -1,0 +1,10 @@
+usage: llm-preflight catalog test [-h] --approved APPROVED --output OUTPUT [--replace] config
+
+positional arguments:
+ config
+
+options:
+ -h, --help show this help message and exit
+ --approved APPROVED
+ --output OUTPUT
+ --replace

@@ -11,11 +11,11 @@ module names.
 | Feature | State | Verified against |
 |---|---|---|
 | Cross-provider preflight run against a set of models before a switch | live | `runner.py`, `client.py` |
-| CLI, as `llm-preflight` and `python -m llm_preflight` | live | `cli.py`, `__main__.py`; see `--help` for installed flags |
+| CLI, as `llm-preflight` and `python -m llm_preflight` | live | `cli.py`, `commands/common.py`, `__main__.py`; see `--help` for installed flags |
 | Local stdio MCP server, `llm-preflight-mcp` — standard/2026 handshakes, a zero-config `audit_source` tool, offline `verify` and `gate` tools for proof-of-preflight records (a gate pass is not approval), no-spend tool hints and workflow resource, honest structured-output schemas, symlink-safe workspace credentials, and a safe live-run gate; registry manifest and repository plugin skill | live | `mcp.py`, `reporting.py`, `server.json`, `plugins/llm-preflight/`, `docs/automation/mcp.md` |
 | Claude Code plugin — a `Stop` hook runs `--change-plan` and, when declared, `--contract-check` on the turn's changes; it warns, blocks once on a failing contract check, and never sends a provider request | live | `plugins/llm-preflight/hooks/`, `.claude-plugin/marketplace.json`, `docs/automation/claude-code-plugin.md` |
 | `--doctor` — validate config, keys, model resolution, redacted credential provenance, and pricing coverage without a run | live | `cli.py`, `doctor.py` |
-| Project configuration reuse — a config-relative env-file reference or explicit override loads existing credentials without copying values; MCP keeps the same workspace boundary | live | `env.py`, `cli.py`, `mcp.py` |
+| Project configuration reuse — a config-relative env-file reference or explicit override loads existing credentials without copying values; MCP keeps the same workspace boundary | live | `env.py`, `commands/common.py`, `cli.py`, `mcp.py` |
 | `--audit-source` — audit literal model IDs in a repository with pricing and retirement snapshot verdicts, no provider requests | live | `source_audit.py`, `model_positions.py`, `git.py`, `retirements.py`, `reporting.py`, `cli.py` |
 | Bundled model retirement snapshot of official Anthropic, OpenAI, selected Gemini, Meta (Contributor-mode removals), MiniMax (retired models), Mistral (deprecated and retired), Foundry (`MAI-Thinking-1`) and Amazon Bedrock (Region-dated EOL rows) sources, including Gemini aliases with no shutdown date that route to a newer model (recorded active), with a three-state verdict in the scan, doctor and dry-run | live | `retirements.py`, `doctor.py`, `plan.py`, `reporting.py`, `cli.py`, `docs/guides/retirements.md` |
 | Model rows as package data, a user overlay (`.llm-preflight/models.json`, `--models-data`), data source and age in output, and replacement chains | 2.33.0 | `data/models.json`, `model_data.py`, `retirements.py`, `pricing.py`, `docs/reference/configuration.md` |
@@ -24,7 +24,7 @@ module names.
 | `--contract-check` — local accepted/rejected validator fixtures, local image-fixture safety checks, and canonical tool-definition linting, without provider requests | live | `contracts.py`, `images.py`, `runner.py`, `cli.py` |
 | `--baseline` / `--ci` — compare against a previous result, fail when thresholds regress | live | `compare.py`, `cli.py` |
 | `--changed-since` — run only models absent from a catalog snapshot | live | `features.py`, `cli.py` |
-| `--interactive` with `--approve-to` — review a saved run, promote models only when the whole result decision passes | live | `cli.py` |
+| `--interactive` with `--approve-to` — review a saved run, promote models only when the whole result decision passes | live | `cli.py`, `commands/common.py` |
 | Capability ledger — what each model was observed to support | live | `capability_ledger.py` |
 | Catalog-to-smoke eligibility — classify each discovered model as eligible or requiring catalogue, probe, adapter, pricing, or bounds evidence, or as an incompatible type; `catalog prepare` writes the approved models, then adds only eligible candidates | live | `eligibility.py`, `catalog.py`, `catalog_watch.py`, `cli.py` |
 | GitHub Marketplace Action — doctor, pricing, and dry-run checks without provider generation by default; adds a privacy-filtered job summary; an explicitly set input is required for a paid smoke; opt-in `attest` and `sign` inputs upload and sign a preflight record of that smoke | live | `action.yml`, `.github/workflows/action-smoke.yml` |

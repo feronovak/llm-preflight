@@ -7,6 +7,7 @@ import pytest
 
 from llm_preflight import cli, client, mcp
 from llm_preflight import compare as comparison
+from llm_preflight.commands import common
 from llm_preflight.redaction import mask_base_url
 from llm_preflight.runner import redact_result
 
@@ -32,7 +33,7 @@ def mock_config():
 
 def select(config, answers, **kwargs):
     responses = iter(answers)
-    return cli.interactive_selection(
+    return common.interactive_selection(
         config,
         input_fn=lambda prompt: next(responses),
         output_fn=lambda line: None,

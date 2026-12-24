@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import copy
 import hashlib
+import importlib
 import json
 import os
 import re
@@ -11,11 +12,11 @@ import subprocess  # nosec B404 - only CalledProcessError is used
 import sys
 import tempfile
 from collections import Counter
-from collections.abc import Callable, Iterator
-from contextlib import contextmanager, nullcontext, redirect_stdout
+from collections.abc import Callable
+from contextlib import nullcontext, redirect_stdout
 from datetime import date, datetime, timezone
 from pathlib import Path
-from typing import Any, NoReturn
+from typing import Any, NamedTuple
 
 from . import (
     __version__,
@@ -74,6 +75,7 @@ from .catalog_watch import (
 )
 from .change_plan import git_change_plan, unreadable_note
 from .client import PROVIDER_DEFAULTS
+from .commands import common
 from .contracts import (
     check_contract,
     contract_fixtures_declared,
@@ -93,7 +95,6 @@ from .features import (
     matrix_report,
 )
 from .git import run_git
-from .interactive import InteractiveServices, select_interactively
 from .migrate import build_report as build_migrate_report
 from .migrate import exit_code as migrate_exit_code
 from .migrate import exit_decision as migrate_exit_decision
@@ -106,7 +107,7 @@ from .pricing import (
     pricing_freshness_report,
     resolve_pricing,
 )
-from .private_files import require_fcntl, write_private_text
+from .private_files import write_private_text
 from .profiles import BUILTIN_PROFILES
 from .redaction import (
     mask_base_urls,
@@ -280,7 +281,7 @@ def catalog_output(models: list[dict[str, Any]]) -> list[dict[str, Any]]:
 def format_progress_event(event: dict[str, Any], color: bool = False) -> str:
     if event["type"] == "model_start":
         return (
-            f"{_style('Model', '1;36', color)} "
+            f"{common.style('Model', '1;36', color)} "
             f"{event['model_index']}/{event['model_total']}: "
             f"{event['provider']} — {event['model']} "
             f"({event['request_total']} requests)"
@@ -302,7 +303,7 @@ def format_progress_event(event: dict[str, Any], color: bool = False) -> str:
         else:
             status_text = "API OK"
             status_color = "32"
-        status = _style(status_text, status_color, color)
+        status = common.style(status_text, status_color, color)
         input_tokens = event.get("input_tokens")
         output_tokens = event.get("output_tokens")
         tokens = (
@@ -325,7 +326,7 @@ def format_progress_event(event: dict[str, Any], color: bool = False) -> str:
         cost = event.get("estimated_cost_usd")
         invalid_outputs = int(event.get("invalid_outputs", 0))
         done_color = "1;32" if event["failed"] == 0 and invalid_outputs == 0 else "1;33"
-        done = _style("Done:", done_color, color)
+        done = common.style("Done:", done_color, color)
         return (
             f"  {done} {event['successful']}/{event['requests']} API ok, "
             f"{event['failed']} request errors, {invalid_outputs} invalid outputs | "
@@ -334,20 +335,6 @@ def format_progress_event(event: dict[str, Any], color: bool = False) -> str:
             f"cost {'n/a' if cost is None else f'${cost:.6f}'}"
         )
     raise ValueError(f"unknown progress event {event['type']!r}")
-
-
-def _selected_numbers(value: str, count: int) -> list[int]:
-    indexes = []
-    for item in value.split(","):
-        item = item.strip()
-        if not item:
-            continue
-        if not item.isdigit() or not 1 <= int(item) <= count:
-            raise ValueError(
-                f"invalid selection {item!r}; choose numbers from 1 to {count}"
-            )
-        indexes.append(int(item) - 1)
-    return indexes
 
 
 def _models_from_cli(value: str) -> list[dict[str, Any]]:
@@ -369,35 +356,6 @@ def _models_from_cli(value: str) -> list[dict[str, Any]]:
     if not models:
         raise ValueError("--models must name at least one model")
     return models
-
-
-@contextmanager
-def _check_result_dir_lock(output_dir: Path) -> Iterator[None]:
-    """Refuse a held run lock without creating any file (a --no-save run)."""
-    fcntl = require_fcntl()
-
-    try:
-        descriptor = os.open(output_dir / ".llm-preflight.run.lock", os.O_WRONLY)
-    except OSError:
-        yield  # no lock file, so no other run holds this directory
-        return
-    try:
-        try:
-            fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError as exc:
-            raise ValueError(
-                f"a benchmark is already running for {output_dir}; wait for it to finish"
-            ) from exc
-        yield
-    finally:
-        os.close(descriptor)
-
-
-def _result_dir_lock(output_dir: Path, *, enabled: bool) -> Any:
-    """Lock the result directory; a --no-save run only checks it, creating nothing."""
-    if enabled:
-        return benchmark_run_lock(output_dir)
-    return _check_result_dir_lock(output_dir)
 
 
 def _check_quick_providers(models: list[dict[str, Any]]) -> None:
@@ -457,39 +415,6 @@ def _format_doctor(report: dict[str, Any]) -> str:
     return "\n".join(lines) + "\n"
 
 
-def _fixture_outcome(fixture: dict[str, str]) -> str:
-    """The result of one fixture, with why it differs from the expectation."""
-    outcome = f"expected {fixture['expected']}, got {fixture['actual']}"
-    if "reason" in fixture:
-        return f"{outcome}: {fixture['reason']}"
-    if fixture["actual"] != fixture["expected"]:
-        return f"{outcome}: the validator accepted the response"
-    return outcome
-
-
-def _format_contract_check(report: dict[str, Any]) -> str:
-    lines = ["Contract check: " + ("ok" if report["ok"] else "failed")]
-    for fixture in report["fixtures"]:
-        status = "ok" if fixture["actual"] == fixture["expected"] else "fail"
-        lines.append(
-            f"- {status}: fixture {fixture['name']} {_fixture_outcome(fixture)}"
-        )
-    for entry in report.get("prompt_fixtures", []):
-        for fixture in entry["fixtures"]:
-            status = "ok" if fixture["actual"] == fixture["expected"] else "fail"
-            lines.append(
-                f"- {status}: prompt {entry['prompt']} fixture {fixture['name']} "
-                f"{_fixture_outcome(fixture)}"
-            )
-    lines.extend(
-        f"- note: prompt {name} declares no fixtures"
-        for name in report.get("unproven_prompts", [])
-    )
-    for tool in report["tools"]:
-        lines.append(f"- ok: tool {tool['name']} schema")
-    return "\n".join(lines) + "\n"
-
-
 def _prompt_selection_flag(names: list[str]) -> str:
     """The flag that lets a plan price a config with only `prompts`. `--tests`
     splits at commas, so it leaves out a name that holds one."""
@@ -502,7 +427,7 @@ def _prompt_selection_flag(names: list[str]) -> str:
 def _change_plan_commands(
     config: dict[str, Any], config_path: Path, environment: str | None = None
 ) -> list[str]:
-    command = f"{_display_command()} {shlex.quote(str(config_path))}"
+    command = f"{common.display_command()} {shlex.quote(str(config_path))}"
     suffix = f" --env {shlex.quote(environment)}" if environment else ""
     suffix += models_data_flag()
     commands = [f"{command} --doctor{suffix} --json"]
@@ -554,32 +479,9 @@ def _migrate_pointer(retirements: dict[str, Any], config_path: Path | None) -> s
     target = shlex.quote(str(config_path.with_name(name)))
     return (
         "Next: preview the provider-named replacements without a provider call: "
-        f"{_display_command()} migrate {shlex.quote(str(config_path))} "
+        f"{common.display_command()} migrate {shlex.quote(str(config_path))} "
         f"--output {target}{models_data_flag()}\n"
     )
-
-
-def _load_config_env_file(
-    config_path: Path, args: argparse.Namespace, config: dict[str, Any] | None = None
-) -> dict[str, Any]:
-    config = config if config is not None else load_config(config_path)
-    env_file, _source = resolve_config_env_file(
-        config_path,
-        config,
-        explicit=args.env_file,
-        no_env_file=args.no_env_file,
-    )
-    if env_file is None:
-        return {"source": "disabled", "path": None, "loaded": set(), "before": set()}
-    before = set(os.environ)
-    loaded = env.load_env_file(env_file) or set()
-    return {
-        "source": _source,
-        "path": str(env_file),
-        "status": "present" if env_file.exists() else "missing_file",
-        "loaded": loaded,
-        "before": before,
-    }
 
 
 def _load_quick_env_file(args: argparse.Namespace) -> None:
@@ -673,42 +575,6 @@ def _provider_starter_config(
     return config
 
 
-def _write_starter_config(
-    path: Path, config: dict[str, Any] | None = None, *, force: bool = False
-) -> None:
-    if force and path.is_symlink():
-        raise ValueError(f"{path} is a symbolic link; refusing to replace it")
-    if path.exists() and not force:
-        raise ValueError(f"{path} already exists; refusing to overwrite it")
-    mode = path.stat().st_mode & 0o777 if force and path.exists() else None
-    path.parent.mkdir(parents=True, exist_ok=True)
-    descriptor, temporary_name = tempfile.mkstemp(
-        dir=path.parent, prefix=f".{path.name}.", suffix=".tmp"
-    )
-    temporary_path = Path(temporary_name)
-    try:
-        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
-            if mode is not None:
-                os.fchmod(handle.fileno(), mode)
-            json.dump(config or _starter_config(), handle, indent=2)
-            handle.write("\n")
-            handle.flush()
-            os.fsync(handle.fileno())
-        if force:
-            os.replace(temporary_path, path)
-        else:
-            try:
-                os.link(temporary_path, path)
-            except FileExistsError as exc:
-                raise ValueError(
-                    f"{path} already exists; refusing to overwrite it"
-                ) from exc
-            temporary_path.unlink()
-    finally:
-        if temporary_path.exists():
-            temporary_path.unlink()
-
-
 def _write_env_example(path: Path, api_key_env: str) -> None:
     if path.is_symlink():
         raise ValueError(f"{path} is a symbolic link; refusing to write through it")
@@ -731,7 +597,7 @@ def _refresh_hint(instructions: Path) -> str:
         number += 1
         unused = Path(f"unused-benchmark-{number}.json")
     command = (
-        f"{_display_command()} init {unused} "
+        f"{common.display_command()} init {unused} "
         f"--agent-instructions {shlex.quote(str(instructions))}"
     )
     return (
@@ -771,7 +637,7 @@ def _warn_retired_model(provider: str, model: str) -> None:
 
 
 def _init_main(argv: list[str]) -> None:
-    parser = _Parser(prog=f"{_display_command()} init")
+    parser = common.Parser(prog=f"{common.display_command()} init")
     parser.add_argument("path", nargs="?", type=Path, default=Path("benchmark.json"))
     parser.add_argument("--template", choices=("mock", "provider"), default="mock")
     parser.add_argument("--provider")
@@ -803,7 +669,7 @@ def _init_main(argv: list[str]) -> None:
     if args.interactive:
         if args.template != "provider":
             parser.error("--interactive requires --template provider")
-        entered_path = _interactive_input(
+        entered_path = common.interactive_input(
             f"Benchmark config path [{args.path}]: "
         ).strip()
         if entered_path:
@@ -814,12 +680,12 @@ def _init_main(argv: list[str]) -> None:
             ("api_key_env", "API key environment variable"),
         ):
             if getattr(args, attribute) is None:
-                value = _interactive_input(f"{label}: ").strip()
+                value = common.interactive_input(f"{label}: ").strip()
                 if not value:
                     parser.error(f"{label.lower()} is required")
                 setattr(args, attribute, value)
         if args.env_file is None:
-            entered_env_file = _interactive_input(
+            entered_env_file = common.interactive_input(
                 "Existing env file relative to the config (blank for default): "
             ).strip()
             if entered_env_file:
@@ -865,7 +731,7 @@ def _init_main(argv: list[str]) -> None:
         except ValueError as exc:
             parser.error(str(exc))
         # Read before anything is written: an invalid file stops the command.
-        overlay = _load_models_data(parser, None)
+        overlay = common.load_models_data(parser, None)
         live = True
     if args.path.exists() and not args.force:
         parser.error(f"{args.path} already exists; refusing to overwrite it")
@@ -879,12 +745,12 @@ def _init_main(argv: list[str]) -> None:
     instruction_content: str | None = None
     if args.agent_instructions is not None:
         _, instruction_content = _prepare_instruction_block(args.agent_instructions)
-    _write_starter_config(args.path, config, force=args.force)
+    common.write_json(args.path, config, force=args.force)
     if args.write_env_example:
         _write_env_example(env_example, args.api_key_env)
     if instruction_content is not None:
         _write_instruction_block(args.agent_instructions, instruction_content)
-    command = _display_command()
+    command = common.display_command()
     print(f"Created {args.path}")
     if live:
         print("Live provider starter: review the plan before paid requests.")
@@ -925,7 +791,7 @@ def _with_priced_rows(
 
 
 def _pricing_refresh_main(argv: list[str]) -> None:
-    parser = _Parser(prog=f"{_display_command()} pricing-refresh")
+    parser = common.Parser(prog=f"{common.display_command()} pricing-refresh")
     parser.add_argument("config", type=Path)
     parser.add_argument("--write", action="store_true")
     parser.add_argument("--json", action="store_true")
@@ -980,9 +846,7 @@ def _pricing_refresh_main(argv: list[str]) -> None:
         ),
     }
     if args.write:
-        _write_starter_config(
-            args.config, _with_priced_rows(config, models), force=True
-        )
+        common.write_json(args.config, _with_priced_rows(config, models), force=True)
     print(
         json.dumps(payload, indent=2)
         if args.json
@@ -995,31 +859,6 @@ def _pricing_refresh_main(argv: list[str]) -> None:
             ]
         )
     )
-
-
-def _display_command() -> str:
-    if Path(sys.argv[0]).name in {"cli.py", "__main__.py"}:
-        return "python3 -m llm_preflight"
-    return "llm-preflight"
-
-
-class _Parser(argparse.ArgumentParser):
-    """Report a usage error as one line plus a pointer to `--help`."""
-
-    def error(self, message: str) -> NoReturn:
-        self.exit(
-            2,
-            f"{self.prog}: error: {message}\nrun {self.prog} --help for usage\n",
-        )
-
-
-def _result_exit_code(result: dict[str, object]) -> int:
-    decision = result.get("decision")
-    if isinstance(decision, dict) and isinstance(decision.get("state"), str):
-        if decision["state"] == "inconclusive":
-            return 3
-        return 0 if decision["state"] == "pass" else 1
-    return 1 if decisions.result_failed(result) else 0
 
 
 def _format_catalog_watch(payload: dict[str, Any]) -> str:
@@ -1073,7 +912,7 @@ def _select_numbered_models(
     indexes = set()
     for item in [part.strip() for part in answer.split(",") if part.strip()]:
         if item.isdigit():
-            indexes.update(_selected_numbers(item, len(models)))
+            indexes.update(common.selected_numbers(item, len(models)))
             continue
         provider, separator, family = item.partition("/")
         provider_matches = {
@@ -1224,7 +1063,8 @@ def interactive_watch_selection(
         for item in [part.strip() for part in answer.split(",") if part.strip()]:
             if item.isdigit():
                 selected_names.extend(
-                    tests[index][0] for index in _selected_numbers(item, len(tests))
+                    tests[index][0]
+                    for index in common.selected_numbers(item, len(tests))
                 )
             else:
                 selected_names.append(item)
@@ -1239,62 +1079,6 @@ def interactive_watch_selection(
         watch_config, selected_approved, selected_candidates
     )
     return config, selected_tests, smoke
-
-
-def confirm_interactive_budget(
-    config: dict[str, Any],
-    profile_selector: str | None,
-    input_fn: Callable[[str], str] = input,
-    output_fn: Callable[[str], None] = print,
-    color: bool = False,
-) -> bool:
-    """Require explicit consent before exceeding only the retry-safe request cap."""
-    budget_config = planning._budget_config(config, profile_selector)
-    try:
-        planning.check_budget(budget_config)
-        return True
-    except ValueError as exc:
-        budget = planning.estimate_budget(budget_config)
-        max_requests = budget_config.get("max_requests")
-        request_limit_exceeded = max_requests is not None and budget[
-            "possible_requests"
-        ] > int(max_requests)
-        if not request_limit_exceeded:
-            output_fn(f"Cannot run this plan: {exc}")
-            return False
-
-        without_request_limit = dict(budget_config)
-        without_request_limit.pop("max_requests", None)
-        try:
-            planning.check_budget(without_request_limit)
-        except ValueError as remaining_error:
-            output_fn(f"Cannot run this plan: {remaining_error}")
-            return False
-
-        output_fn(_style("=== RETRY RISK ===", "1;33", color))
-        output_fn(
-            f"This plan has {budget['requests']} normal request"
-            f"{'s' if budget['requests'] != 1 else ''} and may make up to "
-            f"{budget['possible_requests']} with retries."
-        )
-        output_fn(_style(f"Your max_requests limit is {max_requests}.", "1;31", color))
-        required = f"ACCEPT {budget['possible_requests']}"
-        while True:
-            answer = input_fn(
-                "Type "
-                + _style(required, "1;33", color)
-                + " to accept the retry risk, or Enter to cancel: "
-            ).strip()
-            if answer == required:
-                break
-            if not answer:
-                output_fn("Cancelled.")
-                return False
-            output_fn(
-                f"That does not match {required}. Try again or press Enter to cancel."
-            )
-        config.pop("max_requests", None)
-        return True
 
 
 def _missing_discovery_keys(config: dict[str, Any]) -> list[str]:
@@ -1366,11 +1150,6 @@ def _create_catalog_env_file(env_path: Path) -> None:
     write_private_text(env_path, _ENV_TEMPLATE, label=".env.production")
 
 
-def _removal_notice(old: str, use: str) -> None:
-    command = _display_command()
-    print(f"{command}: notice: 3.0.0 removes {old}; use {use}", file=sys.stderr)
-
-
 def _refresh_removal_notice(args: argparse.Namespace) -> None:
     """Name the paid flags of `catalog refresh` that were given, and the way on."""
     given = {
@@ -1385,7 +1164,7 @@ def _refresh_removal_notice(args: argparse.Namespace) -> None:
     removed = [flag for flag, used in given.items() if used]
     if not removed:
         return
-    command = _display_command()
+    command = common.display_command()
     run = [command, "CANDIDATES"]
     if args.interactive:
         run.append("--interactive")
@@ -1401,7 +1180,7 @@ def _refresh_removal_notice(args: argparse.Namespace) -> None:
         run.append("--no-save")
     if args.output_dir is not None:
         run += ["--output-dir", "DIR"]
-    _removal_notice(
+    common.removal_notice(
         f"{', '.join(removed)} from catalog refresh",
         f"{command} catalog prepare WATCH_CONFIG --against APPROVED "
         f"--output CANDIDATES, then {' '.join(run)}",
@@ -1411,7 +1190,9 @@ def _refresh_removal_notice(args: argparse.Namespace) -> None:
 def _watch_new_main(
     argv: list[str], prog: str | None = None, *, include_approved: bool = False
 ) -> None:
-    parser = _Parser(prog=prog, description="Watch provider catalogs for new models")
+    parser = common.Parser(
+        prog=prog, description="Watch provider catalogs for new models"
+    )
     parser.add_argument("config", type=Path, help="watch benchmark JSON configuration")
     parser.add_argument("--snapshot", type=Path, help="local catalog snapshot path")
     parser.add_argument(
@@ -1459,9 +1240,9 @@ def _watch_new_main(
         print(redact_secrets(message), file=sys.stderr if args.json else sys.stdout)
 
     def ui_input(prompt: str) -> str:
-        return _interactive_input(redact_secrets(prompt), json_output=args.json)
+        return common.interactive_input(redact_secrets(prompt), json_output=args.json)
 
-    _load_config_env_file(args.config, args)
+    common.load_config_env_file(args.config, args)
     watch_config = apply_provider_presets(apply_model_aliases(load_config(args.config)))
     missing_keys = _missing_discovery_keys(watch_config)
     if missing_keys:
@@ -1550,7 +1331,7 @@ def _watch_new_main(
             return
         if args.select_candidates:
             candidates = interactive_catalog_candidate_selection(
-                candidates, input_fn=_interactive_input
+                candidates, input_fn=common.interactive_input
             )
             if not candidates:
                 return
@@ -1604,12 +1385,14 @@ def _watch_new_main(
             args.smoke = True
             config = apply_smoke_mode(config)
             config.setdefault("save_responses", "failures")
-        final_selection = interactive_selection(
+        final_selection = common.interactive_selection(
             config,
             input_fn=ui_input,
             output_fn=ui_output,
             color=sys.stdout.isatty() and not args.json,
-            clear_fn=_clear_screen if sys.stdout.isatty() and not args.json else None,
+            clear_fn=common.clear_screen
+            if sys.stdout.isatty() and not args.json
+            else None,
             selected_models=config["models"],
             selected_profile_selector=args.tests if args.tests is not None else "",
             prepare_only=args.dry_run,
@@ -1650,7 +1433,7 @@ def _watch_new_main(
         return
     if not args.interactive:
         planning.check_budget(planning._budget_config(config, args.tests))
-    with _result_dir_lock(args.output_dir, enabled=not args.no_save):
+    with common.result_dir_lock(args.output_dir, enabled=not args.no_save):
         result = runner.redact_result(
             runner.run_benchmark(
                 config,
@@ -1670,7 +1453,7 @@ def _watch_new_main(
     if path is not None:
         print(f"Saved raw result to {path}", file=sys.stderr)
     save_snapshot(snapshot_path, models)
-    if args.interactive and path is not None and _result_exit_code(result) == 0:
+    if args.interactive and path is not None and common.result_exit_code(result) == 0:
         candidate_keys = {
             (model.get("provider", "openai_compatible"), model["model"])
             for model in candidates
@@ -1678,7 +1461,7 @@ def _watch_new_main(
         passing = [
             model
             for model in result["models"]
-            if _result_exit_code(result) == 0
+            if common.result_exit_code(result) == 0
             and (model.get("provider", "openai_compatible"), model["model"])
             in candidate_keys
             and not decisions.model_failed(model)
@@ -1706,7 +1489,7 @@ def _watch_new_main(
                                 str(args.against),
                             ]
                         )
-    if exit_code := _result_exit_code(result):
+    if exit_code := common.result_exit_code(result):
         raise SystemExit(exit_code)
 
 
@@ -1778,8 +1561,8 @@ def _load_approved_routes(path: Path) -> dict[str, Any]:
 
 
 def _approve_model_main(argv: list[str]) -> None:
-    parser = _Parser(
-        prog=f"{_display_command()} models approve",
+    parser = common.Parser(
+        prog=f"{common.display_command()} models approve",
         description="Approve a tested model locally",
     )
     parser.add_argument("model", help="provider:model")
@@ -1793,7 +1576,7 @@ def _approve_model_main(argv: list[str]) -> None:
     if not separator or not provider or not model_id:
         parser.error("model must use provider:model")
     result = _load_model_file(args.result_path)
-    if _result_exit_code(result) != 0:
+    if common.result_exit_code(result) != 0:
         state = result.get("decision", {}).get("state", "failing")
         parser.error(f"refusing to approve a result with decision state {state}")
     entries = [
@@ -1867,7 +1650,7 @@ def _approve_model_main(argv: list[str]) -> None:
 def _catalog_main(argv: list[str]) -> None:
     if not argv or argv[0] in {"-h", "--help"}:
         print(
-            f"usage: {_display_command()} catalog {{init,refresh,prepare,probe,test}} ...\n\n"
+            f"usage: {common.display_command()} catalog {{init,refresh,prepare,probe,test}} ...\n\n"
             "init [DIRECTORY] [--providers PROVIDERS] [--replace]\n"
             "refresh WATCH_CONFIG [watch options]\n"
             "prepare WATCH_CONFIG --against APPROVED --output CONFIG [--replace]\n"
@@ -1877,7 +1660,7 @@ def _catalog_main(argv: list[str]) -> None:
         return
     action, *rest = argv
     if action == "init":
-        parser = _Parser(prog=f"{_display_command()} catalog init")
+        parser = common.Parser(prog=f"{common.display_command()} catalog init")
         parser.add_argument(
             "directory", nargs="?", type=Path, default=Path("benchmarks")
         )
@@ -1932,7 +1715,7 @@ def _catalog_main(argv: list[str]) -> None:
                     "use --replace to rewrite its watch settings"
                 )
             answer = (
-                _interactive_input(
+                common.interactive_input(
                     "A catalog workspace already exists. Rewrite watch settings and keep "
                     "approved models, keys, and results? [y/N]: "
                 )
@@ -1947,7 +1730,7 @@ def _catalog_main(argv: list[str]) -> None:
         if provider_answer is None:
             print("=== Catalog setup ===")
             print("Choose provider catalogues now; this does not make paid requests.")
-            provider_answer = _interactive_input(
+            provider_answer = common.interactive_input(
                 f"Providers to include ({', '.join(sources)}, or all) [all]: "
             ).strip()
         if not provider_answer or provider_answer.casefold() == "all":
@@ -1988,13 +1771,13 @@ def _catalog_main(argv: list[str]) -> None:
         print(
             f"{'Updated' if existing_workspace else 'Created'} catalog workspace in {args.directory}"
         )
-        print(f"Next: {_display_command()} catalog refresh {watch_path}")
+        print(f"Next: {common.display_command()} catalog refresh {watch_path}")
         return
     if action == "refresh":
-        _watch_new_main(rest, prog=f"{_display_command()} catalog refresh")
+        _watch_new_main(rest, prog=f"{common.display_command()} catalog refresh")
         return
     if action == "probe":
-        parser = _Parser(prog=f"{_display_command()} catalog probe")
+        parser = common.Parser(prog=f"{common.display_command()} catalog probe")
         parser.add_argument("config", type=Path)
         parser.add_argument("--models", help="numbers, provider/family, or all")
         parser.add_argument("--ledger", type=Path)
@@ -2011,7 +1794,7 @@ def _catalog_main(argv: list[str]) -> None:
         args = parser.parse_args(rest)
         if args.no_env_file and args.env_file:
             parser.error("--no-env-file cannot be combined with --env-file")
-        _load_config_env_file(args.config, args)
+        common.load_config_env_file(args.config, args)
         config = apply_provider_presets(apply_model_aliases(load_config(args.config)))
         models = capability_ledger.apply_probe_evidence(
             model_catalog.resolve_models(config),
@@ -2037,7 +1820,7 @@ def _catalog_main(argv: list[str]) -> None:
             print(f"  {index}. {model['provider']}:{model['model']}")
         answer = args.models
         if answer is None:
-            answer = _interactive_input(
+            answer = common.interactive_input(
                 "Select text models to probe (numbers/provider/family/all), or Enter to cancel: "
             )
         selected = _select_numbered_models(candidates, answer, default_all=False)
@@ -2045,7 +1828,7 @@ def _catalog_main(argv: list[str]) -> None:
             print("Cancelled.")
             return
         print(f"This makes {len(selected)} minimal paid compatibility request(s).")
-        if _interactive_input("Run probes? [y/N]: ").strip().casefold() not in {
+        if common.interactive_input("Run probes? [y/N]: ").strip().casefold() not in {
             "y",
             "yes",
         }:
@@ -2057,7 +1840,7 @@ def _catalog_main(argv: list[str]) -> None:
                 print(f"{model['provider']}:{model['model']} → {probe['outcome']}")
         return
     if action == "test":
-        parser = _Parser(prog=f"{_display_command()} catalog test")
+        parser = common.Parser(prog=f"{common.display_command()} catalog test")
         parser.add_argument("config", type=Path)
         parser.add_argument("--approved", type=Path, required=True)
         parser.add_argument("--output", type=Path, required=True)
@@ -2079,7 +1862,7 @@ def _catalog_main(argv: list[str]) -> None:
         args.output.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
         print(f"Wrote approved-model benchmark config to {args.output}")
         return
-    parser = _Parser(prog=f"{_display_command()} catalog {action}")
+    parser = common.Parser(prog=f"{common.display_command()} catalog {action}")
     parser.add_argument("config", type=Path)
     parser.add_argument("--against", type=Path, required=True)
     if action == "prepare":
@@ -2113,7 +1896,7 @@ _MODELS_USAGE = (
 def _models_main(argv: list[str]) -> None:
     if argv and argv[0] in {"-h", "--help"}:
         print(
-            f"usage: {_display_command()} models {{approve,remove}} ...\n\n{_MODELS_USAGE}"
+            f"usage: {common.display_command()} models {{approve,remove}} ...\n\n{_MODELS_USAGE}"
         )
         return
     if argv and argv[0] == "approve":
@@ -2122,14 +1905,14 @@ def _models_main(argv: list[str]) -> None:
     if argv and argv[0] == "remove":
         _remove_model_main(argv[1:])
         return
-    _Parser(prog=f"{_display_command()} models").error(
+    common.Parser(prog=f"{common.display_command()} models").error(
         "models command requires: approve PROVIDER:MODEL --from RESULT, or remove PROVIDER:MODEL"
     )
 
 
 def _remove_model_main(argv: list[str]) -> None:
-    parser = _Parser(
-        prog=f"{_display_command()} models remove",
+    parser = common.Parser(
+        prog=f"{common.display_command()} models remove",
         description="Remove a permanent approved model",
     )
     parser.add_argument("model", help="provider:model")
@@ -2151,7 +1934,7 @@ def _remove_model_main(argv: list[str]) -> None:
     if not matching:
         parser.error("model is not approved")
     answer = (
-        _interactive_input(
+        common.interactive_input(
             f"Remove {provider}:{model_id} from {args.approved}? [y/N]: "
         )
         .strip()
@@ -2180,7 +1963,7 @@ def interactive_promote_models(
     input_fn: Callable[[str], str] = input,
     output_fn: Callable[[str], None] = print,
 ) -> None:
-    if _result_exit_code(result) != 0:
+    if common.result_exit_code(result) != 0:
         return
     approved = (
         _load_approved_routes(approved_path)
@@ -2238,67 +2021,6 @@ def interactive_promote_models(
         )
 
 
-def _style(text: str, code: str, color: bool) -> str:
-    return f"\x1b[{code}m{text}\x1b[0m" if color else text
-
-
-def _stage_heading(title: str, color_code: str, color: bool) -> str:
-    return _style(f"=== {title} ===", f"1;{color_code}", color)
-
-
-def _clear_screen() -> None:
-    print("\x1b[2J\x1b[H", end="")
-
-
-def _interactive_input(prompt: str, *, json_output: bool = False) -> str:
-    # With stdin closed, input() raises RuntimeError instead of ending input.
-    if sys.stdin is None:
-        raise EOFError
-    if json_output:
-        print(redact_secrets(prompt), end="", file=sys.stderr, flush=True)
-        return input("")
-    return input(prompt)
-
-
-def interactive_selection(
-    config: dict[str, Any],
-    input_fn: Callable[[str], str] = input,
-    output_fn: Callable[[str], None] = print,
-    color: bool = False,
-    clear_fn: Callable[[], None] | None = None,
-    selected_models: list[dict[str, Any]] | None = None,
-    selected_profile_selector: str | None = None,
-    prepare_only: bool = False,
-    workflow: bool = False,
-    owner_models: list[dict[str, Any]] | None = None,
-) -> tuple[dict[str, Any], str | None] | None:
-    services = InteractiveServices(
-        resolve_models=model_catalog.resolve_models,
-        make_plan=planning.dry_run_plan,
-        format_plan=reporting.format_dry_run_plan,
-        format_contract=_format_contract_check,
-        confirm_budget=confirm_interactive_budget,
-        selected_numbers=_selected_numbers,
-        heading=_stage_heading,
-        style=_style,
-        write_json=_write_starter_config,
-        command=_display_command(),
-    )
-    return select_interactively(
-        config,
-        services,
-        input_fn=input_fn,
-        output_fn=output_fn,
-        color=color,
-        clear_fn=clear_fn,
-        selected_models=selected_models,
-        selected_profile_selector=selected_profile_selector,
-        prepare_only=prepare_only,
-        workflow=workflow,
-        owner_models=owner_models,
-    )
-
-
 def _migrate_smoke(path: Path, args: argparse.Namespace) -> dict[str, Any]:
     """The one paid run: budget, then env file, then the benchmark."""
     config = planning._migrate_config(path)
@@ -2309,7 +2031,7 @@ def _migrate_smoke(path: Path, args: argparse.Namespace) -> dict[str, Any]:
     except (TypeError, AttributeError):
         raise ValueError("candidate config has a value of the wrong type") from None
     if any(model.get("provider") != "mock" for model in config["models"]):
-        _load_config_env_file(path, args, config)
+        common.load_config_env_file(path, args, config)
     config["_source_config_path"] = str(path.resolve())
     selection = {
         "prompt": None,
@@ -2348,7 +2070,7 @@ def _migrate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
 
 
 def _migrate_main(argv: list[str]) -> None:
-    parser = _Parser(
+    parser = common.Parser(
         prog="llm-preflight migrate",
         description=(
             "Report which provider-named replacement applies to each retired "
@@ -2392,44 +2114,16 @@ def _migrate_main(argv: list[str]) -> None:
             "defaults to the current directory inside a Git work tree"
         ),
     )
-    _add_require_fresh_argument(parser, "with --ci and without --run")
+    common.add_require_fresh_argument(parser, "with --ci and without --run")
     parser.add_argument("--json", action="store_true", help="print the report as JSON")
-    _add_models_data_argument(parser)
+    common.add_models_data_argument(parser)
     args = parser.parse_args(argv)
     if args.require_fresh_data and (args.run or not args.ci):
         parser.error("--require-fresh-data needs --ci without --run")
     _migrate_args(parser, args)
     args.output_dir = args.output_dir or Path("results")
-    with model_data.applied(_load_models_data(parser, args.models_data)):
+    with model_data.applied(common.load_models_data(parser, args.models_data)):
         _migrate_report(args)
-
-
-def _add_require_fresh_argument(parser: argparse.ArgumentParser, when: str) -> None:
-    parser.add_argument(
-        "--require-fresh-data",
-        action="store_true",
-        help=f"{when}, fail on stale data instead of warning",
-    )
-
-
-def _add_models_data_argument(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument(
-        "--models-data",
-        type=Path,
-        help=(
-            "model rows that replace bundled ones; defaults to "
-            f"{constants.DEFAULT_OVERLAY.as_posix()} when present"
-        ),
-    )
-
-
-def _load_models_data(
-    parser: argparse.ArgumentParser, explicit: Path | None
-) -> model_data.Overlay | None:
-    try:
-        return model_data.find_overlay(explicit)
-    except ValueError as exc:
-        parser.error(str(redact_secrets(str(exc))))
 
 
 def _in_work_tree(path: Path) -> bool:
@@ -2478,7 +2172,7 @@ def _migrate_report(args: argparse.Namespace) -> None:
 
 
 def _draft_contract_main(argv: list[str]) -> None:
-    parser = _Parser(
+    parser = common.Parser(
         prog="llm-preflight draft-contract",
         description=(
             "Read the Python models or a JSON Schema file a project already has "
@@ -2549,7 +2243,7 @@ def _retirement_pr_args(
 
 
 def _retirement_pr_main(argv: list[str]) -> None:
-    parser = _Parser(
+    parser = common.Parser(
         prog="llm-preflight retirement-pr",
         description=(
             "Replace retiring literal model IDs in a repository with the "
@@ -2620,8 +2314,8 @@ def _retirement_pr_main(argv: list[str]) -> None:
 
 
 def _canary_main(argv: list[str]) -> None:
-    parser = _Parser(
-        prog=f"{_display_command()} canary",
+    parser = common.Parser(
+        prog=f"{common.display_command()} canary",
         description="Scheduled contract runs under a standing spend approval",
     )
     commands = parser.add_subparsers(dest="command", required=True)
@@ -2802,7 +2496,7 @@ def _canary_run(args: argparse.Namespace) -> None:
     if reason is None and different:
         reason = "incomparable contract: " + ", ".join(different)
     if reason is None and paid:
-        _load_config_env_file(args.config, args, config)
+        common.load_config_env_file(args.config, args, config)
     if reason is not None:
         _canary_emit(canary.blocked_report(reason), args, args.ci)
         return
@@ -2898,8 +2592,8 @@ def _canary_compare(args: argparse.Namespace) -> None:
 
 
 def _report_main(argv: list[str]) -> None:
-    parser = _Parser(
-        prog=f"{_display_command()} report",
+    parser = common.Parser(
+        prog=f"{common.display_command()} report",
         description="Render a safe offline report from saved result JSON",
     )
     parser.add_argument("result", type=Path, help="saved schema-version-1 result JSON")
@@ -2965,7 +2659,7 @@ def _card_record(result_path: Path, record_path: Path, today: date) -> dict[str,
             redaction.printable(
                 f"{record_path} fails its integrity check: "
                 f"{report['integrity']['problems'][0]}; run "
-                f"{_display_command()} verify {shlex.quote(str(record_path))}"
+                f"{common.display_command()} verify {shlex.quote(str(record_path))}"
             )
         )
     attested = next(
@@ -2991,8 +2685,8 @@ def _max_age_days(value: str) -> int:
 
 
 def _attest_main(argv: list[str]) -> None:
-    parser = _Parser(
-        prog=f"{_display_command()} attest",
+    parser = common.Parser(
+        prog=f"{common.display_command()} attest",
         description=(
             "Write a portable in-toto record of a saved result; it proves the "
             "check ran and never upgrades its decision"
@@ -3023,7 +2717,7 @@ def _attest_main(argv: list[str]) -> None:
         environ=os.environ,
         today=retirement_data.today_utc(),
     )
-    _write_starter_config(output, record, force=args.force)
+    common.write_json(output, record, force=args.force)
     if args.json:
         print(
             json.dumps(
@@ -3048,8 +2742,8 @@ def _verify_exit_code(report: dict[str, Any]) -> int:
 
 
 def _verify_main(argv: list[str]) -> None:
-    parser = _Parser(
-        prog=f"{_display_command()} verify",
+    parser = common.Parser(
+        prog=f"{common.display_command()} verify",
         description=(
             "Report a preflight record's integrity and freshness separately; "
             "signatures are not checked here (use gh attestation verify)"
@@ -3082,8 +2776,8 @@ def _verify_main(argv: list[str]) -> None:
 
 
 def _gate_main(argv: list[str]) -> None:
-    parser = _Parser(
-        prog=f"{_display_command()} gate",
+    parser = common.Parser(
+        prog=f"{common.display_command()} gate",
         description=(
             "Decide offline whether this tree has a fresh passing preflight: "
             "exit 0 pass, 1 blocked, 3 cannot decide"
@@ -3138,7 +2832,7 @@ def _gate_main(argv: list[str]) -> None:
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
     if args.profiles is not None:
-        _removal_notice("--profiles", "--tests")
+        common.removal_notice("--profiles", "--tests")
     if args.profiles and args.tests:
         parser.error("--profiles cannot be combined with --tests")
     tests = args.tests or args.profiles
@@ -3226,216 +2920,108 @@ def _changed_since_models(parser: argparse.ArgumentParser, previous: Any) -> lis
     return models
 
 
-def _prompt_unanswered(exc: BaseException, cancelled: str, hint: str) -> NoReturn:
-    """End a command whose prompt got no answer.
+def _watch_new_alias(argv: list[str]) -> None:
+    _watch_new_main(argv, prog=f"{common.display_command()} watch-new")
 
-    Input that ends with no terminal attached is a usage error (exit 2) that
-    `hint` resolves; Ctrl-C, or Ctrl-D in a terminal, is a person cancelling.
-    """
-    terminal = sys.stdin is not None and not sys.stdin.closed and sys.stdin.isatty()
-    if isinstance(exc, EOFError) and not terminal:
+
+_ERRORS = (OSError, ValueError, RecursionError)
+# A record or approval is untrusted input, so these commands also turn a wrong
+# type into an error; elsewhere a `TypeError` is our bug and keeps its traceback.
+_RECORD_ERRORS = (*_ERRORS, TypeError)
+
+
+class _Command(NamedTuple):
+    """A subcommand: the function it runs and how its failures end."""
+
+    target: str  # "module:function", loaded only when the command runs
+    cancelled: str = common.NO_ARTIFACTS
+    hint: str | None = None  # how to answer a prompt without a terminal
+    errors: tuple[type[Exception], ...] = _ERRORS
+    replacement: str | None = None  # set on an alias that 3.0.0 removes
+
+
+_ATTEST = _Command(
+    "llm_preflight.cli:_attest_main", "Cancelled.", errors=_RECORD_ERRORS
+)
+
+# Keyed by the words that select the command; its function gets `sys.argv[2:]`.
+_COMMANDS: dict[tuple[str, ...], _Command] = {
+    ("attest",): _ATTEST,
+    ("verify",): _ATTEST._replace(target="llm_preflight.cli:_verify_main"),
+    ("gate",): _ATTEST._replace(target="llm_preflight.cli:_gate_main"),
+    ("report",): _ATTEST._replace(target="llm_preflight.cli:_report_main"),
+    ("canary",): _ATTEST._replace(
+        target="llm_preflight.cli:_canary_main",
+        cancelled="Cancelled. Requests already sent may be billed.",
+    ),
+    ("pricing-refresh",): _Command(
+        "llm_preflight.cli:_pricing_refresh_main",
+        "Pricing refresh cancelled; no files changed.",
+    ),
+    ("init",): _Command(
+        "llm_preflight.cli:_init_main",
+        "Setup cancelled; no artifacts saved.",
+        "pass --provider, --model and --api-key-env to "
+        "init --template provider without --interactive",
+    ),
+    ("catalog", "init"): _Command(
+        "llm_preflight.cli:_catalog_main",
+        "Catalog setup cancelled; no files changed.",
+        "pass --providers LIST (or all), adding --replace for an existing workspace",
+    ),
+    ("catalog",): _Command(
+        "llm_preflight.cli:_catalog_main", hint=common.IN_A_TERMINAL
+    ),
+    ("models",): _Command("llm_preflight.cli:_models_main", hint=common.IN_A_TERMINAL),
+    ("migrate",): _Command("llm_preflight.cli:_migrate_main"),
+    ("draft-contract",): _Command("llm_preflight.cli:_draft_contract_main"),
+    ("retirement-pr",): _Command("llm_preflight.cli:_retirement_pr_main"),
+    ("watch-new",): _Command(
+        "llm_preflight.cli:_watch_new_alias",
+        hint=common.IN_A_TERMINAL,
+        replacement="catalog refresh",
+    ),
+    ("approve-model",): _Command(
+        "llm_preflight.cli:_approve_model_main", replacement="models approve"
+    ),
+}
+
+
+def _run_command(name: str, command: _Command, argv: list[str]) -> None:
+    """Run a subcommand; every one reports its errors and interrupts here."""
+    if command.replacement:
+        common.removal_notice(name, f"{common.display_command()} {command.replacement}")
+    try:
+        module, _, function = command.target.partition(":")
+        getattr(importlib.import_module(module), function)(argv)
+    except (KeyboardInterrupt, EOFError) as exc:
+        if command.hint is not None:
+            common.prompt_unanswered(exc, command.cancelled, command.hint)
+        print(command.cancelled, file=sys.stderr)
+        raise SystemExit(130) from None
+    except command.errors as exc:
         print(
-            f"{_display_command()}: error: input ended and stdin is not a "
-            f"terminal; {hint}",
+            f"{common.display_command()}: error: {redact_secrets(str(exc))}",
             file=sys.stderr,
         )
         raise SystemExit(2) from None
-    print(cancelled, file=sys.stderr)
-    raise SystemExit(130) from None
-
-
-_NO_ARTIFACTS = "Benchmark cancelled; no artifacts saved."
-_IN_A_TERMINAL = "run it in a terminal"
 
 
 def main() -> None:
     if _starts_mcp_server(sys.argv):
         from llm_preflight import mcp
 
-        mcp.main(sys.argv[2:], prog=f"{_display_command()} mcp")
+        mcp.main(sys.argv[2:], prog=f"{common.display_command()} mcp")
         return
     if sys.argv[1:2] == ["mcp"] and {"-h", "--help"} & set(sys.argv[2:]):
         from llm_preflight import mcp
 
-        mcp.main(["--help"], prog=f"{_display_command()} mcp")
-    if len(sys.argv) > 1 and sys.argv[1] == "attest":
-        try:
-            _attest_main(sys.argv[2:])
-        except (OSError, TypeError, ValueError, json.JSONDecodeError) as exc:
-            print(
-                f"{_display_command()}: error: {redact_secrets(str(exc))}",
-                file=sys.stderr,
-            )
-            raise SystemExit(2) from None
-        return
-    if len(sys.argv) > 1 and sys.argv[1] == "verify":
-        try:
-            _verify_main(sys.argv[2:])
-        except (OSError, TypeError, ValueError, json.JSONDecodeError) as exc:
-            print(
-                f"{_display_command()}: error: {redact_secrets(str(exc))}",
-                file=sys.stderr,
-            )
-            raise SystemExit(2) from None
-        return
-    if len(sys.argv) > 1 and sys.argv[1] == "gate":
-        try:
-            _gate_main(sys.argv[2:])
-        except (OSError, TypeError, ValueError, json.JSONDecodeError) as exc:
-            print(
-                f"{_display_command()}: error: {redact_secrets(str(exc))}",
-                file=sys.stderr,
-            )
-            raise SystemExit(2) from None
-        return
-    if len(sys.argv) > 1 and sys.argv[1] == "canary":
-        try:
-            _canary_main(sys.argv[2:])
-        except (OSError, TypeError, ValueError, json.JSONDecodeError) as exc:
-            print(
-                f"{_display_command()}: error: {redact_secrets(str(exc))}",
-                file=sys.stderr,
-            )
-            raise SystemExit(2) from None
-        return
-    if len(sys.argv) > 1 and sys.argv[1] == "report":
-        try:
-            _report_main(sys.argv[2:])
-        except (OSError, TypeError, ValueError, json.JSONDecodeError) as exc:
-            print(
-                f"{_display_command()}: error: {redact_secrets(str(exc))}",
-                file=sys.stderr,
-            )
-            raise SystemExit(2) from None
-        return
-    if len(sys.argv) > 1 and sys.argv[1] == "pricing-refresh":
-        try:
-            _pricing_refresh_main(sys.argv[2:])
-        except (KeyboardInterrupt, EOFError):
-            print("Pricing refresh cancelled; no files changed.", file=sys.stderr)
-            raise SystemExit(130) from None
-        except (OSError, ValueError, json.JSONDecodeError) as exc:
-            print(
-                f"{_display_command()}: error: {redact_secrets(str(exc))}",
-                file=sys.stderr,
-            )
-            raise SystemExit(2) from None
-        return
-    if len(sys.argv) > 1 and sys.argv[1] == "init":
-        try:
-            _init_main(sys.argv[2:])
-        except (KeyboardInterrupt, EOFError) as exc:
-            _prompt_unanswered(
-                exc,
-                "Setup cancelled; no artifacts saved.",
-                "pass --provider, --model and --api-key-env to "
-                "init --template provider without --interactive",
-            )
-        except (OSError, ValueError, json.JSONDecodeError) as exc:
-            print(
-                f"{_display_command()}: error: {redact_secrets(str(exc))}",
-                file=sys.stderr,
-            )
-            raise SystemExit(2) from None
-        return
-    if len(sys.argv) > 1 and sys.argv[1] == "catalog":
-        try:
-            _catalog_main(sys.argv[2:])
-        except (KeyboardInterrupt, EOFError) as exc:
-            if sys.argv[2:3] == ["init"]:
-                _prompt_unanswered(
-                    exc,
-                    "Catalog setup cancelled; no files changed.",
-                    "pass --providers LIST (or all), adding --replace for an "
-                    "existing workspace",
-                )
-            _prompt_unanswered(exc, _NO_ARTIFACTS, _IN_A_TERMINAL)
-        except (OSError, ValueError, json.JSONDecodeError) as exc:
-            print(
-                f"{_display_command()}: error: {redact_secrets(str(exc))}",
-                file=sys.stderr,
-            )
-            raise SystemExit(2) from None
-        return
-    if len(sys.argv) > 1 and sys.argv[1] == "models":
-        try:
-            _models_main(sys.argv[2:])
-        except (KeyboardInterrupt, EOFError) as exc:
-            _prompt_unanswered(exc, _NO_ARTIFACTS, _IN_A_TERMINAL)
-        except (OSError, ValueError, json.JSONDecodeError) as exc:
-            print(
-                f"{_display_command()}: error: {redact_secrets(str(exc))}",
-                file=sys.stderr,
-            )
-            raise SystemExit(2) from None
-        return
-    if len(sys.argv) > 1 and sys.argv[1] == "migrate":
-        try:
-            _migrate_main(sys.argv[2:])
-        except (KeyboardInterrupt, EOFError):
-            print("Benchmark cancelled; no artifacts saved.", file=sys.stderr)
-            raise SystemExit(130) from None
-        except (OSError, ValueError, RecursionError) as exc:
-            print(
-                f"{_display_command()}: error: {redact_secrets(str(exc))}",
-                file=sys.stderr,
-            )
-            raise SystemExit(2) from None
-        return
-    if len(sys.argv) > 1 and sys.argv[1] == "draft-contract":
-        try:
-            _draft_contract_main(sys.argv[2:])
-        except (KeyboardInterrupt, EOFError):
-            print("Benchmark cancelled; no artifacts saved.", file=sys.stderr)
-            raise SystemExit(130) from None
-        except (OSError, ValueError, RecursionError) as exc:
-            print(
-                f"{_display_command()}: error: {redact_secrets(str(exc))}",
-                file=sys.stderr,
-            )
-            raise SystemExit(2) from None
-        return
-    if len(sys.argv) > 1 and sys.argv[1] == "retirement-pr":
-        try:
-            _retirement_pr_main(sys.argv[2:])
-        except (KeyboardInterrupt, EOFError):
-            print("Benchmark cancelled; no artifacts saved.", file=sys.stderr)
-            raise SystemExit(130) from None
-        except (OSError, ValueError, RecursionError) as exc:
-            print(
-                f"{_display_command()}: error: {redact_secrets(str(exc))}",
-                file=sys.stderr,
-            )
-            raise SystemExit(2) from None
-        return
-    if len(sys.argv) > 1 and sys.argv[1] == "watch-new":
-        _removal_notice("watch-new", f"{_display_command()} catalog refresh")
-        try:
-            _watch_new_main(sys.argv[2:], prog=f"{_display_command()} watch-new")
-        except (KeyboardInterrupt, EOFError) as exc:
-            _prompt_unanswered(exc, _NO_ARTIFACTS, _IN_A_TERMINAL)
-        except (OSError, ValueError, json.JSONDecodeError) as exc:
-            print(
-                f"{_display_command()}: error: {redact_secrets(str(exc))}",
-                file=sys.stderr,
-            )
-            raise SystemExit(2) from None
-        return
-    if len(sys.argv) > 1 and sys.argv[1] == "approve-model":
-        _removal_notice("approve-model", f"{_display_command()} models approve")
-        try:
-            _approve_model_main(sys.argv[2:])
-        except (KeyboardInterrupt, EOFError):
-            print("Benchmark cancelled; no artifacts saved.", file=sys.stderr)
-            raise SystemExit(130) from None
-        except (OSError, ValueError, json.JSONDecodeError) as exc:
-            print(
-                f"{_display_command()}: error: {redact_secrets(str(exc))}",
-                file=sys.stderr,
-            )
-            raise SystemExit(2) from None
-        return
-    parser = _Parser(
+        mcp.main(["--help"], prog=f"{common.display_command()} mcp")
+    for words in (tuple(sys.argv[1:3]), tuple(sys.argv[1:2])):
+        if command := _COMMANDS.get(words):
+            _run_command(words[0], command, sys.argv[2:])
+            return
+    parser = common.Parser(
         description=(
             "Local, cross-provider preflight for a model change: validate output, "
             "latency, usage, and estimated cost before production."
@@ -3492,7 +3078,7 @@ def main() -> None:
             "--doctor or --dry-run, for retirement verdicts (1 retired, 3 retiring)"
         ),
     )
-    _add_require_fresh_argument(
+    common.add_require_fresh_argument(
         parser, "with --pricing-check, or --ci on an audit, doctor or dry run"
     )
     parser.add_argument(
@@ -3636,18 +3222,20 @@ def main() -> None:
         type=Path,
         help="after an interactive saved run, offer passing models for approval here",
     )
-    _add_models_data_argument(parser)
+    common.add_models_data_argument(parser)
     args = parser.parse_args()
     for old, given, use in (
-        ("--init", args.init is not None, f"{_display_command()} init"),
+        ("--init", args.init is not None, f"{common.display_command()} init"),
         ("--fail-fast", args.fail_fast, "--stop-on any-fail"),
         ("--profiles", args.profiles is not None, "--tests"),
     ):
         if given:
-            _removal_notice(old, use)
+            common.removal_notice(old, use)
     # --init and --diff read no model facts, so a broken overlay cannot stop them.
     reads_models = args.init is None and not args.diff
-    overlay = _load_models_data(parser, args.models_data) if reads_models else None
+    overlay = (
+        common.load_models_data(parser, args.models_data) if reads_models else None
+    )
     with model_data.applied(overlay):
         _run_main(parser, args)
 
@@ -3712,8 +3300,8 @@ def _run_main(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None
                 parser.error("--init cannot be combined with --audit-source")
             if args.config is not None:
                 parser.error("--init cannot be combined with a benchmark configuration")
-            _write_starter_config(args.init)
-            command = _display_command()
+            common.write_json(args.init, _starter_config())
+            command = common.display_command()
             print(f"Created {args.init}")
             print(f"Run the no-key demo: {command} {args.init} --no-save")
             print(f"Explore interactively: {command} {args.init} --interactive")
@@ -3872,7 +3460,7 @@ def _run_main(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None
         if deferred_env_path is not None and (
             not args.interactive or config.get("discovery") or args.doctor
         ):
-            environment = _load_config_env_file(deferred_env_path, args, config)
+            environment = common.load_config_env_file(deferred_env_path, args, config)
             deferred_env_path = None
         if args.change_plan:
             change_plan = git_change_plan(Path.cwd(), args.change_plan)
@@ -3948,7 +3536,7 @@ def _run_main(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None
             print(
                 json.dumps(report_data, indent=2)
                 if args.json
-                else _format_contract_check(report_data)
+                else common.format_contract_check(report_data)
             )
             if not report_data["ok"]:
                 raise SystemExit(1)
@@ -4024,16 +3612,16 @@ def _run_main(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None
         if args.prompt_name:
             config = select_custom_prompt(config, args.prompt_name)
         if args.interactive:
-            selection = interactive_selection(
+            selection = common.interactive_selection(
                 config,
-                input_fn=lambda prompt: _interactive_input(
+                input_fn=lambda prompt: common.interactive_input(
                     prompt, json_output=args.json
                 ),
                 output_fn=lambda message: print(
                     message, file=sys.stderr if args.json else sys.stdout
                 ),
                 color=sys.stdout.isatty() and not args.json,
-                clear_fn=_clear_screen
+                clear_fn=common.clear_screen
                 if sys.stdout.isatty() and not args.json
                 else None,
                 prepare_only=args.dry_run,
@@ -4049,7 +3637,9 @@ def _run_main(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None
                 model.get("provider") != "mock" for model in config["models"]
             ):
                 if deferred_env_path is not None:
-                    environment = _load_config_env_file(deferred_env_path, args, config)
+                    environment = common.load_config_env_file(
+                        deferred_env_path, args, config
+                    )
                 elif args.quick:
                     _load_quick_env_file(args)
         validate_prompt_type(config)
@@ -4122,7 +3712,7 @@ def _run_main(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None
             return
         planning.check_budget(planning._budget_config(config, profile_selector))
         use_color = sys.stdout.isatty()
-        with _result_dir_lock(args.output_dir, enabled=not args.no_save):
+        with common.result_dir_lock(args.output_dir, enabled=not args.no_save):
             result = runner.run_benchmark(
                 config,
                 profile_selector=profile_selector,
@@ -4156,14 +3746,14 @@ def _run_main(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None
             path = runner.save_result(result, args.output_dir)
     except (KeyboardInterrupt, EOFError) as exc:
         if args.interactive:
-            _prompt_unanswered(
+            common.prompt_unanswered(
                 exc,
                 "Benchmark cancelled; saved exports were kept.",
-                f"{_IN_A_TERMINAL} (saved exports were kept)",
+                f"{common.IN_A_TERMINAL} (saved exports were kept)",
             )
-        print(_NO_ARTIFACTS, file=sys.stderr)
+        print(common.NO_ARTIFACTS, file=sys.stderr)
         raise SystemExit(130) from None
-    except (OSError, ValueError, json.JSONDecodeError) as exc:
+    except _ERRORS as exc:
         parser.error(str(redact_secrets(str(exc))))
     baseline_diff: dict[str, Any] | None = None
     ci_failed = False
@@ -4190,30 +3780,30 @@ def _run_main(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None
                 file=sys.stderr,
             )
             print(
-                f"Offline HTML: {_display_command()} report {shlex.quote(str(path))} "
+                f"Offline HTML: {common.display_command()} report {shlex.quote(str(path))} "
                 f"--output {shlex.quote(str(path.with_suffix('.html')))}",
                 file=sys.stderr,
             )
     if ci_failed:
         raise SystemExit(1)
-    if exit_code := _result_exit_code(result):
+    if exit_code := common.result_exit_code(result):
         raise SystemExit(exit_code)
     if args.approve_to and path is not None:
         try:
             interactive_promote_models(
-                result, path, args.approve_to, input_fn=_interactive_input
+                result, path, args.approve_to, input_fn=common.interactive_input
             )
         except (KeyboardInterrupt, EOFError) as exc:
             saved = f"the result was saved to {path}"
-            _prompt_unanswered(
+            common.prompt_unanswered(
                 exc,
                 f"Approval cancelled; {saved}.",
-                f"{_IN_A_TERMINAL}, or use models approve PROVIDER:MODEL --from "
+                f"{common.IN_A_TERMINAL}, or use models approve PROVIDER:MODEL --from "
                 f"RESULT ({saved})",
             )
-        except ValueError as exc:
+        except _ERRORS as exc:
             print(
-                f"{_display_command()}: error: {redact_secrets(str(exc))}; "
+                f"{common.display_command()}: error: {redact_secrets(str(exc))}; "
                 f"the result was saved to {path}",
                 file=sys.stderr,
             )

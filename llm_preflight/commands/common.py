@@ -1,0 +1,370 @@
+"""Helpers several commands share. Call them as `common.name`.
+
+Only light modules load with this one; each helper imports the rest it needs.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+import tempfile
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, NoReturn
+
+from .. import constants, decision
+from ..redaction import redact_secrets
+
+if TYPE_CHECKING:
+    from .. import model_data
+
+
+def display_command() -> str:
+    if Path(sys.argv[0]).name in {"cli.py", "__main__.py"}:
+        return "python3 -m llm_preflight"
+    return "llm-preflight"
+
+
+class Parser(argparse.ArgumentParser):
+    """Report a usage error as one line plus a pointer to `--help`."""
+
+    def error(self, message: str) -> NoReturn:
+        self.exit(
+            2,
+            f"{self.prog}: error: {message}\nrun {self.prog} --help for usage\n",
+        )
+
+
+def removal_notice(old: str, use: str) -> None:
+    command = display_command()
+    print(f"{command}: notice: 3.0.0 removes {old}; use {use}", file=sys.stderr)
+
+
+NO_ARTIFACTS = "Benchmark cancelled; no artifacts saved."
+
+
+IN_A_TERMINAL = "run it in a terminal"
+
+
+def prompt_unanswered(exc: BaseException, cancelled: str, hint: str) -> NoReturn:
+    """End a command whose prompt got no answer.
+
+    Input that ends with no terminal attached is a usage error (exit 2) that
+    `hint` resolves; Ctrl-C, or Ctrl-D in a terminal, is a person cancelling.
+    """
+    terminal = sys.stdin is not None and not sys.stdin.closed and sys.stdin.isatty()
+    if isinstance(exc, EOFError) and not terminal:
+        print(
+            f"{display_command()}: error: input ended and stdin is not a "
+            f"terminal; {hint}",
+            file=sys.stderr,
+        )
+        raise SystemExit(2) from None
+    print(cancelled, file=sys.stderr)
+    raise SystemExit(130) from None
+
+
+def interactive_input(prompt: str, *, json_output: bool = False) -> str:
+    # With stdin closed, input() raises RuntimeError instead of ending input.
+    if sys.stdin is None:
+        raise EOFError
+    if json_output:
+        print(redact_secrets(prompt), end="", file=sys.stderr, flush=True)
+        return input("")
+    return input(prompt)
+
+
+def add_require_fresh_argument(parser: argparse.ArgumentParser, when: str) -> None:
+    parser.add_argument(
+        "--require-fresh-data",
+        action="store_true",
+        help=f"{when}, fail on stale data instead of warning",
+    )
+
+
+def add_models_data_argument(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--models-data",
+        type=Path,
+        help=(
+            "model rows that replace bundled ones; defaults to "
+            f"{constants.DEFAULT_OVERLAY.as_posix()} when present"
+        ),
+    )
+
+
+def load_models_data(
+    parser: argparse.ArgumentParser, explicit: Path | None
+) -> model_data.Overlay | None:
+    from .. import model_data
+
+    try:
+        return model_data.find_overlay(explicit)
+    except (ValueError, RecursionError) as exc:
+        parser.error(str(redact_secrets(str(exc))))
+
+
+def load_config_env_file(
+    config_path: Path, args: argparse.Namespace, config: dict[str, Any] | None = None
+) -> dict[str, Any]:
+    from .. import env
+    from ..runner import load_config
+
+    config = config if config is not None else load_config(config_path)
+    env_file, _source = env.resolve_config_env_file(
+        config_path,
+        config,
+        explicit=args.env_file,
+        no_env_file=args.no_env_file,
+    )
+    if env_file is None:
+        return {"source": "disabled", "path": None, "loaded": set(), "before": set()}
+    before = set(os.environ)
+    loaded = env.load_env_file(env_file) or set()
+    return {
+        "source": _source,
+        "path": str(env_file),
+        "status": "present" if env_file.exists() else "missing_file",
+        "loaded": loaded,
+        "before": before,
+    }
+
+
+def write_json(path: Path, data: dict[str, Any], *, force: bool = False) -> None:
+    """Write a JSON file whole; replace an existing one only with `force`."""
+    if force and path.is_symlink():
+        raise ValueError(f"{path} is a symbolic link; refusing to replace it")
+    if path.exists() and not force:
+        raise ValueError(f"{path} already exists; refusing to overwrite it")
+    mode = path.stat().st_mode & 0o777 if force and path.exists() else None
+    path.parent.mkdir(parents=True, exist_ok=True)
+    descriptor, temporary_name = tempfile.mkstemp(
+        dir=path.parent, prefix=f".{path.name}.", suffix=".tmp"
+    )
+    temporary_path = Path(temporary_name)
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+            if mode is not None:
+                os.fchmod(handle.fileno(), mode)
+            json.dump(data, handle, indent=2)
+            handle.write("\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+        if force:
+            os.replace(temporary_path, path)
+        else:
+            try:
+                os.link(temporary_path, path)
+            except FileExistsError as exc:
+                raise ValueError(
+                    f"{path} already exists; refusing to overwrite it"
+                ) from exc
+            temporary_path.unlink()
+    finally:
+        if temporary_path.exists():
+            temporary_path.unlink()
+
+
+@contextmanager
+def _check_result_dir_lock(output_dir: Path) -> Iterator[None]:
+    """Refuse a held run lock without creating any file (a --no-save run)."""
+    from ..private_files import require_fcntl
+
+    fcntl = require_fcntl()
+
+    try:
+        descriptor = os.open(output_dir / ".llm-preflight.run.lock", os.O_WRONLY)
+    except OSError:
+        yield  # no lock file, so no other run holds this directory
+        return
+    try:
+        try:
+            fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            raise ValueError(
+                f"a benchmark is already running for {output_dir}; wait for it to finish"
+            ) from exc
+        yield
+    finally:
+        os.close(descriptor)
+
+
+def result_dir_lock(output_dir: Path, *, enabled: bool) -> Any:
+    """Lock the result directory; a --no-save run only checks it, creating nothing."""
+    if enabled:
+        from ..runner import benchmark_run_lock
+
+        return benchmark_run_lock(output_dir)
+    return _check_result_dir_lock(output_dir)
+
+
+def result_exit_code(result: dict[str, object]) -> int:
+    verdict = result.get("decision")
+    if isinstance(verdict, dict) and isinstance(verdict.get("state"), str):
+        if verdict["state"] == "inconclusive":
+            return 3
+        return 0 if verdict["state"] == "pass" else 1
+    return 1 if decision.result_failed(result) else 0
+
+
+def style(text: str, code: str, color: bool) -> str:
+    return f"\x1b[{code}m{text}\x1b[0m" if color else text
+
+
+def stage_heading(title: str, color_code: str, color: bool) -> str:
+    return style(f"=== {title} ===", f"1;{color_code}", color)
+
+
+def clear_screen() -> None:
+    print("\x1b[2J\x1b[H", end="")
+
+
+def selected_numbers(value: str, count: int) -> list[int]:
+    indexes = []
+    for item in value.split(","):
+        item = item.strip()
+        if not item:
+            continue
+        if not item.isdigit() or not 1 <= int(item) <= count:
+            raise ValueError(
+                f"invalid selection {item!r}; choose numbers from 1 to {count}"
+            )
+        indexes.append(int(item) - 1)
+    return indexes
+
+
+def _fixture_outcome(fixture: dict[str, str]) -> str:
+    """The result of one fixture, with why it differs from the expectation."""
+    outcome = f"expected {fixture['expected']}, got {fixture['actual']}"
+    if "reason" in fixture:
+        return f"{outcome}: {fixture['reason']}"
+    if fixture["actual"] != fixture["expected"]:
+        return f"{outcome}: the validator accepted the response"
+    return outcome
+
+
+def format_contract_check(report: dict[str, Any]) -> str:
+    lines = ["Contract check: " + ("ok" if report["ok"] else "failed")]
+    for fixture in report["fixtures"]:
+        status = "ok" if fixture["actual"] == fixture["expected"] else "fail"
+        lines.append(
+            f"- {status}: fixture {fixture['name']} {_fixture_outcome(fixture)}"
+        )
+    for entry in report.get("prompt_fixtures", []):
+        for fixture in entry["fixtures"]:
+            status = "ok" if fixture["actual"] == fixture["expected"] else "fail"
+            lines.append(
+                f"- {status}: prompt {entry['prompt']} fixture {fixture['name']} "
+                f"{_fixture_outcome(fixture)}"
+            )
+    lines.extend(
+        f"- note: prompt {name} declares no fixtures"
+        for name in report.get("unproven_prompts", [])
+    )
+    for tool in report["tools"]:
+        lines.append(f"- ok: tool {tool['name']} schema")
+    return "\n".join(lines) + "\n"
+
+
+def confirm_interactive_budget(
+    config: dict[str, Any],
+    profile_selector: str | None,
+    input_fn: Callable[[str], str] = input,
+    output_fn: Callable[[str], None] = print,
+    color: bool = False,
+) -> bool:
+    """Require explicit consent before exceeding only the retry-safe request cap."""
+    from .. import plan as planning
+
+    budget_config = planning._budget_config(config, profile_selector)
+    try:
+        planning.check_budget(budget_config)
+        return True
+    except ValueError as exc:
+        budget = planning.estimate_budget(budget_config)
+        max_requests = budget_config.get("max_requests")
+        request_limit_exceeded = max_requests is not None and budget[
+            "possible_requests"
+        ] > int(max_requests)
+        if not request_limit_exceeded:
+            output_fn(f"Cannot run this plan: {exc}")
+            return False
+
+        without_request_limit = dict(budget_config)
+        without_request_limit.pop("max_requests", None)
+        try:
+            planning.check_budget(without_request_limit)
+        except ValueError as remaining_error:
+            output_fn(f"Cannot run this plan: {remaining_error}")
+            return False
+
+        output_fn(style("=== RETRY RISK ===", "1;33", color))
+        output_fn(
+            f"This plan has {budget['requests']} normal request"
+            f"{'s' if budget['requests'] != 1 else ''} and may make up to "
+            f"{budget['possible_requests']} with retries."
+        )
+        output_fn(style(f"Your max_requests limit is {max_requests}.", "1;31", color))
+        required = f"ACCEPT {budget['possible_requests']}"
+        while True:
+            answer = input_fn(
+                "Type "
+                + style(required, "1;33", color)
+                + " to accept the retry risk, or Enter to cancel: "
+            ).strip()
+            if answer == required:
+                break
+            if not answer:
+                output_fn("Cancelled.")
+                return False
+            output_fn(
+                f"That does not match {required}. Try again or press Enter to cancel."
+            )
+        config.pop("max_requests", None)
+        return True
+
+
+def interactive_selection(
+    config: dict[str, Any],
+    input_fn: Callable[[str], str] = input,
+    output_fn: Callable[[str], None] = print,
+    color: bool = False,
+    clear_fn: Callable[[], None] | None = None,
+    selected_models: list[dict[str, Any]] | None = None,
+    selected_profile_selector: str | None = None,
+    prepare_only: bool = False,
+    workflow: bool = False,
+    owner_models: list[dict[str, Any]] | None = None,
+) -> tuple[dict[str, Any], str | None] | None:
+    from .. import catalog, reporting
+    from .. import plan as planning
+    from ..interactive import InteractiveServices, select_interactively
+
+    services = InteractiveServices(
+        resolve_models=catalog.resolve_models,
+        make_plan=planning.dry_run_plan,
+        format_plan=reporting.format_dry_run_plan,
+        format_contract=format_contract_check,
+        confirm_budget=confirm_interactive_budget,
+        selected_numbers=selected_numbers,
+        heading=stage_heading,
+        style=style,
+        write_json=write_json,
+        command=display_command(),
+    )
+    return select_interactively(
+        config,
+        services,
+        input_fn=input_fn,
+        output_fn=output_fn,
+        color=color,
+        clear_fn=clear_fn,
+        selected_models=selected_models,
+        selected_profile_selector=selected_profile_selector,
+        prepare_only=prepare_only,
+        workflow=workflow,
+        owner_models=owner_models,
+    )

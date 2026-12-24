@@ -1,0 +1,10 @@
+usage: llm-preflight catalog prepare [-h] --against AGAINST --output OUTPUT [--replace] config
+
+positional arguments:
+ config
+
+options:
+ -h, --help show this help message and exit
+ --against AGAINST
+ --output OUTPUT
+ --replace replace an existing candidate plan

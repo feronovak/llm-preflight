@@ -1,0 +1,23 @@
+usage: llm-preflight retirement-pr [-h] [--config CONFIG] [--source SOURCE] --body BODY [--approve-comment APPROVE_COMMENT] [--approver APPROVER] [--approval-url APPROVAL_URL] [--output-dir OUTPUT_DIR] [--env-file ENV_FILE] [--no-env-file] [--allow-dirty] [--json]
+
+Replace retiring literal model IDs in a repository with the provider-named replacement and write a
+pull request body with a pass, fail or inconclusive verdict. Calls no provider unless --approve-
+comment holds a valid approval whose bounds cover the plan
+
+options:
+ -h, --help show this help message and exit
+ --config CONFIG benchmark config JSON (the contract)
+ --source SOURCE repository to edit
+ --body BODY write the PR body here
+ --approve-comment APPROVE_COMMENT
+ file holding the '/llm-preflight approve ...' comment; runs the one paid
+ check
+ --approver APPROVER login of the commenter
+ --approval-url APPROVAL_URL
+ https URL of the comment
+ --output-dir OUTPUT_DIR
+ result directory for the paid check
+ --env-file ENV_FILE env file for the paid check
+ --no-env-file load no env file for the paid check
+ --allow-dirty edit a source directory that has uncommitted changes
+ --json print the result as JSON

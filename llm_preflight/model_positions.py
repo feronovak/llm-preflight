@@ -1029,6 +1029,9 @@ class Call:
     unread_fields: frozenset[str] = frozenset()
     # The call as its file alone writes it, when other files' changes were applied.
     first: Call | None = None
+    via_threads: bool = False  # `threads...create`, another API's shape
+    # Counts only if the scan shows the provider is used at all.
+    needs_evidence: bool = False
 
     def literal(self, name: str) -> str | None:
         """The string an argument is written as; None for anything else."""
@@ -1061,6 +1064,27 @@ class Call:
             return (UNKNOWN if entries[1] else ABSENT), changed
         inner = self.scope.resolve(entries[0][key])
         return _scalar(inner.node), changed or inner.changed
+
+    def written(self, path: str) -> str:
+        """How `argument` or `argument.key` is passed: `absent`, `written` out,
+        `built` at run time, or `unread` when it cannot be told."""
+        name, _, key = path.partition(".")
+        value = self.arguments.get(name)
+        if value is None:
+            return "absent"
+        node, changed = value.node, value.changed
+        if key and not _is_none(node):
+            entries = _entries(node)
+            if entries is None:
+                return "unread"
+            changed = changed or entries[1]
+            if key not in entries[0]:
+                return "unread" if changed else "absent"
+            inner = self.scope.resolve(entries[0][key])
+            node, changed = inner.node, changed or inner.changed
+        if _is_none(node):
+            return "unread" if changed else "absent"
+        return "written" if _is_literal(node) and not changed else "built"
 
     def last_role(self, name: str) -> tuple[Any, bool]:
         """The role of the last message of a list argument."""
@@ -1118,6 +1142,10 @@ class Call:
         if entries is None or "type" not in entries[0]:
             return False
         return _scalar(self.scope.resolve(entries[0]["type"]).node) == "text"
+
+
+def _is_none(node: ast.expr) -> bool:
+    return isinstance(node, ast.Constant) and node.value is None
 
 
 def _is_text(node: ast.expr) -> bool:
@@ -1699,6 +1727,18 @@ def python_calls(text: str, outside: Outside = NOTHING_OUTSIDE) -> list[Call] | 
     return sorted(calls, key=lambda call: call.line)
 
 
+def imports_sdk(text: str, provider: str) -> bool:
+    """Whether a Python file imports an SDK of `provider`."""
+    modules = {s["module"] for s in SDK_SHAPES if s.get("provider") == provider}
+    if not any(module in text for module in modules):
+        return False
+    tree = parse_python(text)
+    if tree is None:
+        return False
+    imported = _imported_names(_relevant_nodes(tree))
+    return any(_imports(imported, module) for module in modules)
+
+
 def _call(
     scopes: _Scopes, node: ast.Call, shape: dict[str, Any], imported: set[str]
 ) -> Call:
@@ -1717,6 +1757,7 @@ def _call(
         response.reads_first_block,
         response.leaves,
         unread_fields=unread_fields,
+        via_threads="threads" in _dotted(node.func).split("."),
     )
 
 

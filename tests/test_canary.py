@@ -702,3 +702,122 @@ def test_canary_ignores_the_overlay(canary_env, tmp_path, monkeypatch):
     code, captured = canary_env.run()
 
     assert code == 0, captured.err
+
+
+def _paid_run_argv(tmp_path, config):
+    return [
+        "run",
+        str(config),
+        "--baseline",
+        str(tmp_path / "baseline.json"),
+        "--approval",
+        str(tmp_path / "approval.json"),
+        "--ledger",
+        str(tmp_path / "ledger.json"),
+        "--no-env-file",
+        "--output-dir",
+        str(tmp_path / "results"),
+        "--ci",
+    ]
+
+
+def test_locked_result_folder_uses_no_monthly_run(canary_env, provider):
+    ledger = canary_env.ledger.read_text()
+    before = provider.requests
+
+    with runner.benchmark_run_lock(canary_env.out):
+        code, captured = canary_env.run()
+
+    assert code == 2
+    assert "already running" in captured.err
+    assert canary_env.ledger.read_text() == ledger
+    assert provider.requests == before
+
+
+def test_failing_fixture_uses_no_monthly_run(tmp_path, monkeypatch, capsys, provider):
+    wrong = dumps({"labels": ["c"]})
+    config = make_config(
+        tmp_path,
+        validation_fixtures=[
+            {"name": "good", "response": wrong, "expect": "pass"},
+            {"name": "bad", "response": wrong, "expect": "fail"},
+        ],
+    )
+    expiry = (datetime.now(timezone.utc) + timedelta(days=30)).isoformat()
+    code, captured = invoke(
+        monkeypatch,
+        capsys,
+        "approve",
+        str(config),
+        "--approval",
+        str(tmp_path / "approval.json"),
+        "--period-ceiling-usd",
+        "0.5",
+        "--period-max-requests",
+        "1000",
+        "--note",
+        "Reviewed.",
+        "--expires-at",
+        expiry,
+    )
+    assert code == 0, captured.err
+
+    code, captured = invoke(
+        monkeypatch,
+        capsys,
+        *_paid_run_argv(tmp_path, config),
+        "--start-ledger",
+        "--fingerprint-out",
+        str(tmp_path / "seed.json"),
+    )
+
+    assert code == 2
+    assert "validation fixtures failed" in captured.err
+    assert not (tmp_path / "ledger.json").exists()
+    assert provider.requests == 0
+
+
+def test_refused_run_with_a_failing_fixture_stays_inconclusive(
+    tmp_path, monkeypatch, capsys, provider
+):
+    wrong = dumps({"labels": ["c"]})
+    config = make_config(
+        tmp_path,
+        validation_fixtures=[
+            {"name": "good", "response": wrong, "expect": "pass"},
+            {"name": "bad", "response": wrong, "expect": "fail"},
+        ],
+    )
+    argv = [
+        "run",
+        str(config),
+        "--baseline",
+        str(tmp_path / "baseline.json"),
+        "--fingerprint-out",
+        str(tmp_path / "seed.json"),
+        "--no-env-file",
+        "--ci",
+    ]
+
+    code, captured = invoke(monkeypatch, capsys, *argv)
+
+    assert code == 3, captured.err
+    assert "no standing approval" in captured.out
+    assert provider.requests == 0
+
+
+@pytest.mark.parametrize(
+    ("text", "kind", "fenced"),
+    [
+        (dumps({"code": "```json\n[1]\n```"}), "json_object", False),
+        (dumps({"code": "use ``` to fence"}), "json_object", False),
+        (dumps(["```\nx\n```"]), "json_array", False),
+        ("```json\n" + dumps({"code": 1}) + "\n```", "json_object", True),
+        ("```json\nnot json\n```", "text", True),
+        ("``` never closed", "text", True),
+    ],
+)
+def test_shape_reads_the_whole_reply_as_json_first(text, kind, fenced):
+    shaped = canary.shape(text, {"type": "json_set", "key": "k", "expected": []})
+
+    assert (shaped["format"], shaped["fenced"]) == (kind, fenced)

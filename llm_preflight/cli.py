@@ -42,10 +42,11 @@ from .attestation import (
     verify_record,
 )
 from .call_sites import (
+    Call,
     named_models,
+    old_data_line,
     overlay_line,
     text_lines,
-    unread_models,
 )
 from .capability_ledger import apply_probe_evidence, load_ledger
 from .catalog import (
@@ -718,16 +719,18 @@ def _verb(count: int, verb: str) -> str:
 
 
 def _audit_call_lines(
-    audit: dict[str, Any], show_all: bool, unread: set[tuple[str, int]]
+    audit: dict[str, Any], show_all: bool, calls: list[Call] | None
 ) -> list[str]:
     summary = audit["call_summary"]
     if not summary["found"] and not summary["files_not_parsed"]:
         return []
     lines = [_calls_line(summary)]
     named = named_models(audit["references"], today_utc())
-    if note := overlay_line(audit["call_sites"], named, today_utc(), unread):
+    if note := overlay_line(audit["call_sites"], named, today_utc(), calls):
         lines.append(note)
     sites = audit["call_sites"]
+    if note := old_data_line(sites):
+        lines.append(note)
     if not show_all:  # what breaks first, then what a rule found may break
         sites = sorted(
             (site for site in sites if site["findings"]),
@@ -779,9 +782,9 @@ def _format_audit_source(
     ci: bool = False,
     require_fresh: bool = False,
     fail_on_call_sites: bool = False,
-    unread: set[tuple[str, int]] | None = None,
+    calls: list[Call] | None = None,
 ) -> str:
-    """`unread` is where a call's model cannot be read (`unread_models`)."""
+    """`calls` are what the audit's `call_sites` were judged from."""
     files_lines = [
         _AUDIT_FILE_SELECTION[audit["file_selection"]].format(
             reason=audit["file_selection_reason"]
@@ -847,7 +850,7 @@ def _format_audit_source(
         ),
         *files_lines,
         _audit_coverage_line(audit["coverage"]),
-        *_audit_call_lines(audit, show_all, unread or set()),
+        *_audit_call_lines(audit, show_all, calls),
     ]
     if fail_on_call_sites:
         code = _audit_exit_code(audit, False, require_fresh)
@@ -3581,14 +3584,14 @@ def _canary_run(args: argparse.Namespace) -> None:
         reason = "incomparable contract: " + ", ".join(different)
     if reason is None and paid:
         _load_config_env_file(args.config, args, config)
-    if reason is None and paid and approval is not None:
-        try:
-            reserve_and_write(args.ledger, approval, start=args.start_ledger)
-        except ValueError as exc:
-            reason = f"ledger: {exc}"
     if reason is not None:
         _canary_emit(canary.blocked_report(reason), args, args.ci)
         return
+    # After the refusals, so they stay inconclusive, and before a monthly run.
+    if contract_fixtures_declared(config) and not check_contract(config)["ok"]:
+        raise ValueError(
+            "validation fixtures failed; run --contract-check to inspect the contract"
+        )
     config["_source_config_path"] = str(args.config.resolve())
     observer = canary.Observer()
     selection = {
@@ -3599,6 +3602,14 @@ def _canary_run(args: argparse.Namespace) -> None:
         "smoke": False,
     }
     with benchmark_run_lock(args.output_dir):
+        # Only a run that holds the folder lock may use one of the month's runs.
+        if paid and approval is not None:
+            try:
+                reserve_and_write(args.ledger, approval, start=args.start_ledger)
+            except ValueError as exc:
+                blocked = canary.blocked_report(f"ledger: {exc}")
+                _canary_emit(blocked, args, args.ci)
+                return
         result = redact_result(
             run_benchmark(config, tests, selection=selection, observe_sample=observer)
         )
@@ -3693,6 +3704,13 @@ def _report_main(argv: list[str]) -> None:
     args = parser.parse_args(argv)
     if args.record and args.format != "svg":
         parser.error("--record needs --format svg")
+    if args.output and args.output.exists():
+        for source in (args.result, args.record):
+            # samefile also catches another spelling, a symlink or a hard link.
+            if source and source.exists() and args.output.samefile(source):
+                parser.error(
+                    f"{args.output} is an input file; refusing to overwrite it"
+                )
     payload = load_json(args.result)
     if args.format == "svg":
         today = today_utc()
@@ -4566,7 +4584,7 @@ def _run_main(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None
                     ci=args.ci,
                     require_fresh=args.require_fresh_data,
                     fail_on_call_sites=args.fail_on_call_sites,
-                    unread=unread_models(calls),
+                    calls=calls,
                 ),
                 end="\n" if args.json else "",
             )

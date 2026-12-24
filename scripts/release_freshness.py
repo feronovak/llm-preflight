@@ -21,8 +21,9 @@ from llm_preflight.features import (
     apply_model_aliases,
     apply_provider_presets,
 )
+from llm_preflight.model_data import BUNDLED_BEHAVIOURS
 from llm_preflight.pricing import pricing_check_passes, pricing_coverage_report
-from llm_preflight.retirements import today_utc
+from llm_preflight.retirements import DEFAULT_MAX_AGE_DAYS, today_utc
 from llm_preflight.runner import load_config, validate_config_validations
 from llm_preflight.source_audit import audit_source
 
@@ -98,6 +99,15 @@ def retirement_reasons(path: Path, today: date) -> tuple[str, list[str]]:
     ]
 
 
+def behaviour_reasons(today: date) -> list[str]:
+    """Bundled behaviour rows too old for the call-site check to clear a call."""
+    return [
+        f"{provider}/{model}: reviewed {row['as_of']}"
+        for (provider, model), row in BUNDLED_BEHAVIOURS.items()
+        if (today - date.fromisoformat(row["as_of"])).days > DEFAULT_MAX_AGE_DAYS
+    ]
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument(
@@ -119,6 +129,10 @@ def main(argv: list[str] | None = None) -> int:
     print(f"{'FAIL' if blocked else 'ok'} audit-source examples: {decision}")
     print("".join(f"  {reason}\n" for reason in reasons), end="")
     failed = failed or blocked
+    reasons = behaviour_reasons(today)
+    print(f"{'FAIL' if reasons else 'ok'} behaviour data")
+    print("".join(f"  {reason}\n" for reason in reasons), end="")
+    failed = failed or bool(reasons)
     print(f"Release freshness on {today.isoformat()}: {'fail' if failed else 'pass'}")
     return 1 if failed else 0
 

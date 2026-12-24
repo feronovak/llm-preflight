@@ -551,7 +551,10 @@ def _decide(
 
 
 def _calls_after(
-    sites: list[dict[str, Any]], swaps: list[dict[str, Any]], today: date
+    sites: list[dict[str, Any]],
+    read: list[Any],
+    swaps: list[dict[str, Any]],
+    today: date,
 ) -> list[dict[str, Any]]:
     """The calls that use a model swapped in their own file."""
     by_file: dict[str, set[tuple[str, str]]] = {}
@@ -559,7 +562,9 @@ def _calls_after(
         key = model_key(swap["provider"], swap["model"], today)
         by_file.setdefault(swap["path"], set()).add(key)
     return [
-        site for site in sites if using([site], by_file.get(site["path"], set()), today)
+        site
+        for site, call in zip(sites, read)
+        if using([site], [call], by_file.get(site["path"], set()), today)
     ]
 
 
@@ -747,7 +752,7 @@ def run(
     result = _result(
         stage, decision, reason, swaps, skipped, plan, line, state, report, ref
     )
-    calls = _calls_after(audit["call_sites"], swaps, today)
+    calls = _calls_after(audit["call_sites"], read, swaps, today)
     note = _calls_note(audit, read, calls, swaps, config, root, today)
     return {**result, "call_sites": redact_secrets(calls), "call_sites_note": note}
 

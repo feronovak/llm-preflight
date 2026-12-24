@@ -291,9 +291,13 @@ def _relative_text(text: str, workspace: Path) -> str:
     the workspace root and the root itself reads `.`; a sibling directory that
     only shares the prefix stays untouched. `OSError` shows a file name with
     `repr()`, so each root is matched plain and `repr`-escaped."""
-    from . import source_audit
+    plain: tuple[str, ...]
+    try:
+        from . import source_audit
 
-    plain = (str(workspace), source_audit.display_path(workspace))
+        plain = (str(workspace), source_audit.display_path(workspace))
+    except Exception:  # noqa: BLE001 - an error reply must still be built
+        plain = (str(workspace),)
     roots = {*plain, *(repr(root)[1:-1] for root in plain)}
     for root in sorted(roots, key=len, reverse=True):
         escaped = re.escape(root)

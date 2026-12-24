@@ -3468,3 +3468,30 @@ def test_tools_list_loads_no_network_module():
     assert '"tools":[' in completed.stdout
     assert not loaded & {"http.client", "socket", "ssl", "urllib.request"}
     assert not loaded & {"llm_preflight.client", "llm_preflight.runner"}
+
+
+def test_error_reply_keeps_its_id_when_a_late_import_fails(
+    monkeypatch, capsys, tmp_path
+):
+    """An install changed under a running server must still answer the request."""
+    import llm_preflight
+
+    monkeypatch.delattr(llm_preflight, "source_audit")
+    monkeypatch.setitem(sys.modules, "llm_preflight.source_audit", None)
+    request = {
+        "jsonrpc": "2.0",
+        "id": 7,
+        "method": "tools/call",
+        "params": {
+            "name": "diff_baseline",
+            "arguments": {"baseline": "missing.json", "current": "missing.json"},
+        },
+    }
+
+    [reply] = _serve(monkeypatch, capsys, tmp_path, [json.dumps(request)])
+
+    assert reply["id"] == 7
+    assert reply["result"]["isError"] is True
+    error = reply["result"]["structuredContent"]["error"]
+    assert "missing.json" in error
+    assert str(tmp_path) not in error

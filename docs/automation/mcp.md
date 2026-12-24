@@ -288,6 +288,8 @@ because a confirmed live configuration can contact a provider.
 Install the package in an environment whose `llm-preflight-mcp` command the
 agent can run, then choose the matching local MCP setup below. Keep the
 workspace path absolute. The server reads only paths below it.
+Restart the server after you upgrade the package: a running server loads tool
+code on first use, so it can otherwise mix the old and new versions.
 
 ### Codex
 

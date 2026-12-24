@@ -36,6 +36,8 @@ MAX_TOTAL_BYTES = 32 * 1024 * 1024
 MAX_REPO_FIXTURES = 3
 MAX_CONFLICTS = 20
 MAX_RESPONSES = 20
+# Reading a tree recurses a few frames per level, so deeper code is not read.
+MAX_DEPTH = 200
 
 _READ_SUFFIXES = {".py", ".json"}
 _CALL_KEYWORDS = {"response_format", "response_model", "text_format", "output_type"}
@@ -83,6 +85,8 @@ _TUPLES = {"tuple", "Tuple"}
 _DICTS = {"dict", "Dict", "Mapping"}
 _ENUM_BASES = {"Enum", "IntEnum", "StrEnum"}
 _WRONG_LABEL = "__not_a_label__"
+# Bases that come from a library, whatever a project class of that name declares.
+_LIBRARY_BASES = _ENUM_BASES | {"BaseModel", "TypedDict", "Generic", "ABC", "object"}
 
 
 @dataclass
@@ -110,8 +114,20 @@ class _Mapped:
 
 
 @dataclass
-class _Context:
+class _Index:
+    """Classes by name, and what each file imports, to follow a reference."""
+
     classes: dict[str, list[_Class]]
+    # file -> local name -> (relative level, dotted parts) of each import of it
+    imports: dict[str, dict[str, list[tuple[int, list[str]]]]]
+    files: set[str]
+    # last module part -> (module parts from the filesystem root, file)
+    modules: dict[str, list[tuple[tuple[str, ...], str]]]
+
+
+@dataclass
+class _Context:
+    index: _Index
     rules: list[dict[str, Any]] = field(default_factory=list)
     not_inferred: list[dict[str, str]] = field(default_factory=list)
     stack: list[int] = field(default_factory=list)
@@ -184,11 +200,37 @@ class _Reader:
             return
         try:
             if path.suffix.casefold() == ".py":
-                self.python[name] = ast.parse(text, filename=name)
+                tree = ast.parse(text, filename=name)
+                if _too_deep(tree):
+                    self._skip(name, "nested too deeply to read")
+                    return
+                self.python[name] = tree
             else:
                 self.json_files[name] = json.loads(text)
         except (SyntaxError, ValueError, RecursionError) as exc:
             self._skip(name, f"could not be parsed: {type(exc).__name__}")
+
+
+def _too_deep(tree: ast.AST) -> bool:
+    pending = [(tree, 1)]
+    while pending:
+        node, depth = pending.pop()
+        if depth > MAX_DEPTH:
+            return True
+        pending += [(child, depth + 1) for child in ast.iter_child_nodes(node)]
+    return False
+
+
+def _dotted(node: ast.expr) -> str:
+    """`a.b.C` as written, or "" for anything that is not a plain reference."""
+    if isinstance(node, ast.Subscript):
+        return _dotted(node.value)
+    if isinstance(node, ast.Name):
+        return node.id
+    if isinstance(node, ast.Attribute):
+        head = _dotted(node.value)
+        return f"{head}.{node.attr}" if head else ""
+    return ""
 
 
 def _base_name(node: ast.expr) -> str:
@@ -218,46 +260,127 @@ def _own_kind(node: ast.ClassDef) -> str:
     return ""
 
 
-def _index_classes(python: dict[str, ast.Module]) -> dict[str, list[_Class]]:
-    classes: dict[str, list[_Class]] = {}
+def _imports(tree: ast.Module) -> dict[str, list[tuple[int, list[str]]]]:
+    found: dict[str, list[tuple[int, list[str]]]] = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                parts = alias.name.split(".")
+                # `import a.b` binds `a`; `import a.b as m` binds the module.
+                local = alias.asname or parts[0]
+                target = parts if alias.asname else parts[:1]
+                found.setdefault(local, []).append((0, target))
+        elif isinstance(node, ast.ImportFrom):
+            module = node.module.split(".") if node.module else []
+            for alias in node.names:
+                found.setdefault(alias.asname or alias.name, []).append(
+                    (node.level, [*module, alias.name])
+                )
+    return found
+
+
+def _module_parts(path: Path) -> tuple[str, ...]:
+    parts = path.with_suffix("").parts
+    return parts[:-1] if parts[-1] == "__init__" else parts
+
+
+def _index_classes(python: dict[str, ast.Module], root: Path) -> _Index:
+    index = _Index({}, {}, set(python), {})
     for file, tree in python.items():
+        index.imports[file] = _imports(tree)
+        parts = _module_parts(root / file)
+        index.modules.setdefault(parts[-1], []).append((parts, file))
         for node in ast.walk(tree):
             if isinstance(node, ast.ClassDef):
-                classes.setdefault(node.name, []).append(
+                index.classes.setdefault(node.name, []).append(
                     _Class(node.name, file, node, "")
                 )
-    for entries in classes.values():
+    for entries in index.classes.values():
         for entry in entries:
-            entry.kind = _resolve_kind(entry, classes, set())
-    return classes
+            entry.kind = _resolve_kind(entry, index, set())
+    return index
 
 
-def _resolve_kind(
-    entry: _Class, classes: dict[str, list[_Class]], seen: set[int]
-) -> str:
+def _resolve_kind(entry: _Class, index: _Index, seen: set[int]) -> str:
     kind = _own_kind(entry.node)
     if kind or id(entry) in seen:
         return kind
     seen.add(id(entry))
     for base in entry.node.bases:
-        parent = _lookup(classes, _base_name(base), entry.file)
+        parent = _lookup(index, _dotted(base), entry.file)
         if parent is not None:
-            inherited = _resolve_kind(parent, classes, seen)
+            inherited = _resolve_kind(parent, index, seen)
             if inherited:
                 return inherited
     return ""
 
 
-def _lookup(classes: dict[str, list[_Class]], name: str, file: str) -> _Class | None:
-    entries = classes.get(name, [])
-    same = [item for item in entries if item.file == file]
-    if len(same) == 1:
-        return same[0]
+def _module_file(index: _Index, level: int, module: list[str], file: str) -> str | None:
+    """The read file an import of `module` from `file` means, if exactly one."""
+    if level:
+        folder = file.split("/")[:-1]
+        if level - 1 > len(folder):
+            return None
+        stem = "/".join([*folder[: len(folder) - level + 1], *module])
+        names = [f"{stem}.py", f"{stem}/__init__.py" if stem else "__init__.py"]
+        return next((name for name in names if name in index.files), None)
+    if not module:
+        return None
+    # The path read may be inside a source root or above it, so the module is
+    # matched on the end of each file's path; the nearest to the importer wins.
+    matches = [
+        name
+        for parts, name in index.modules.get(module[-1], [])
+        if list(parts[-len(module) :]) == module
+    ]
+    if not matches:
+        return None
+    here = file.split("/")[:-1]
+    near = {
+        name: len(os.path.commonprefix([name.split("/")[:-1], here]))
+        for name in matches
+    }
+    nearest = [name for name in matches if near[name] == max(near.values())]
+    return nearest[0] if len(nearest) == 1 else None
+
+
+def _lookup(
+    index: _Index,
+    reference: str,
+    file: str,
+    seen: set[tuple[str, str]] | None = None,
+) -> _Class | None:
+    """The class `reference` means in `file`, following the file's imports.
+
+    A name the file imports from somewhere that was not read is external: it
+    never falls back to a class that only shares its name.
+    """
+    seen = set() if seen is None else seen
+    if not reference or (file, reference) in seen:
+        return None
+    seen.add((file, reference))
+    head, *rest = reference.split(".")
+    name = rest[-1] if rest else head
+    entries = index.classes.get(name, [])
+    local = [item for item in entries if item.file == file]
+    if not rest and len(local) == 1:
+        return local[0]
+    imported = index.imports.get(file, {})
+    for level, target in imported.get(head, []):
+        full = [*target, *rest]
+        source = _module_file(index, level, full[:-1], file)
+        found = _lookup(index, full[-1], source, seen) if source else None
+        if found is not None:
+            return found
+    # A module reached through another import can only pass a name on by
+    # importing it; a star import is the one way it can do so unnamed.
+    if head in imported or (len(seen) > 1 and "*" not in imported):
+        return None
     return entries[0] if len(entries) == 1 else None
 
 
-def _model(classes: dict[str, list[_Class]], name: str, file: str) -> _Class | None:
-    found = _lookup(classes, name, file)
+def _model(index: _Index, reference: str, file: str) -> _Class | None:
+    found = _lookup(index, reference, file)
     return found if found is not None and found.kind else None
 
 
@@ -273,15 +396,15 @@ def _keywords(call: ast.Call) -> dict[str, ast.expr]:
 
 
 def _class_reference(node: ast.expr) -> tuple[str, str]:
-    """The class name and shape (object or list) a type expression points at."""
+    """The class reference and shape (object or list) of a type expression."""
     if isinstance(node, ast.Subscript) and _base_name(node.value) in _LISTS:
         inner = node.slice
         if isinstance(inner, ast.Tuple) and inner.elts:
             inner = inner.elts[0]
         if isinstance(inner, (ast.Name, ast.Attribute)):
-            return _base_name(inner), "list"
+            return _dotted(inner), "list"
     if isinstance(node, (ast.Name, ast.Attribute)):
-        return _base_name(node), "object"
+        return _dotted(node), "object"
     return "", ""
 
 
@@ -304,7 +427,7 @@ def _calls_in(tree: ast.Module) -> list[tuple[ast.Call, ast.AST]]:
     return found
 
 
-def _sites(reader: _Reader, classes: dict[str, list[_Class]]) -> list[_Site]:
+def _sites(reader: _Reader, index: _Index) -> list[_Site]:
     sites: list[_Site] = []
     for file, tree in reader.python.items():
         for call, scope in _calls_in(tree):
@@ -314,8 +437,8 @@ def _sites(reader: _Reader, classes: dict[str, list[_Class]]) -> list[_Site]:
                     references.append(_class_reference(value))
             func = call.func
             if isinstance(func, ast.Attribute):
-                if func.attr in _PARSE_METHODS and isinstance(func.value, ast.Name):
-                    references.append((func.value.id, "object"))
+                if func.attr in _PARSE_METHODS:
+                    references.append((_dotted(func.value), "object"))
                 if (
                     func.attr == "validate_json"
                     and isinstance(func.value, ast.Call)
@@ -324,7 +447,7 @@ def _sites(reader: _Reader, classes: dict[str, list[_Class]]) -> list[_Site]:
                 ):
                     references.append(_class_reference(func.value.args[0]))
             for name, shape in references:
-                if name and _model(classes, name, file) is not None:
+                if name and _model(index, name, file) is not None:
                     sites.append(_Site(file, call.lineno, name, shape, scope, tree))
     return sorted(sites, key=lambda site: (site.file, site.line, site.name))
 
@@ -430,6 +553,20 @@ def _flow(node: ast.expr, patterns: set[str]) -> set[str]:
     return set()
 
 
+def _scope_nodes(scope: ast.AST) -> list[ast.AST]:
+    """The nodes of a scope; at module level, a function's body is not part of it."""
+    if not isinstance(scope, ast.Module):
+        return list(ast.walk(scope))
+    nodes: list[ast.AST] = [scope]
+    for node in nodes:
+        nodes.extend(
+            child
+            for child in ast.iter_child_nodes(node)
+            if not isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef))
+        )
+    return nodes
+
+
 def _reply_names(
     parsers: list[ast.Call], scope: ast.AST, patterns: set[str]
 ) -> set[str]:
@@ -437,7 +574,7 @@ def _reply_names(
     names = {
         n for call in parsers for arg in call.args[:1] for n in _flow(arg, patterns)
     }
-    assigned = [pair for node in ast.walk(scope) for pair in _assignments(node)]
+    assigned = [pair for node in _scope_nodes(scope) for pair in _assignments(node)]
     changed = True
     while changed:
         changed = False
@@ -481,7 +618,7 @@ def _fence_handling(node: ast.Call, patterns: set[str], reply: set[str]) -> str 
 
 def _consumer(site: _Site) -> tuple[str | None, str | None]:
     """The parser the call site's function applies to the response text."""
-    calls = [n for n in ast.walk(site.scope) if isinstance(n, ast.Call)]
+    calls = [n for n in _scope_nodes(site.scope) if isinstance(n, ast.Call)]
     parsers = [call for call in calls if _is_parser_call(call)]
     if not parsers:
         return None, None
@@ -504,7 +641,7 @@ def _field_call(value: ast.expr | None) -> ast.Call | None:
 
 
 def _has_default(value: ast.expr | None) -> bool:
-    if value is None:
+    if value is None or _constant(value) is Ellipsis:
         return False
     call = _field_call(value)
     if call is None:
@@ -547,13 +684,21 @@ def _is_number(value: Any) -> bool:
     )
 
 
+def _bound(node: ast.expr | None) -> Any:
+    """A limit's value; `-5` is a minus applied to a constant, not a constant."""
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub):
+        value = _constant(node.operand)
+        return -value if _is_number(value) else None
+    return _constant(node)
+
+
 def _apply_bounds(
     schema: dict[str, Any], options: dict[str, ast.expr], notes: list[str]
 ) -> None:
     kind = schema.get("type")
     handled: set[str] = set()
     for key, target in (("ge", "minimum"), ("le", "maximum")):
-        bound = _constant(options.get(key))
+        bound = _bound(options.get(key))
         if key in options and _is_number(bound) and kind in {"integer", "number"}:
             round_ = (
                 (math.ceil if key == "ge" else math.floor)
@@ -563,14 +708,14 @@ def _apply_bounds(
             schema[target] = round_(bound) if round_ else bound
             handled.add(key)
     for key, target in (("gt", "minimum"), ("lt", "maximum")):
-        bound = _constant(options.get(key))
+        bound = _bound(options.get(key))
         if key in options and _is_number(bound) and kind == "integer":
             schema[target] = (
                 math.floor(bound) + 1 if key == "gt" else math.ceil(bound) - 1
             )
             handled.add(key)
     for key, target in (("min_length", "minItems"), ("max_length", "maxItems")):
-        bound = _constant(options.get(key))
+        bound = _bound(options.get(key))
         if key in options and kind == "array" and type(bound) is int:
             schema[target] = bound
             handled.add(key)
@@ -614,7 +759,7 @@ def _map(node: ast.expr, file: str, ctx: _Context, path: str) -> _Mapped:
     if isinstance(node, ast.BinOp) and isinstance(node.op, ast.BitOr):
         return _union([node.left, node.right], file, ctx, path, node)
     if isinstance(node, ast.Name | ast.Attribute):
-        return _named(_base_name(node), file, ctx, path, node)
+        return _named(_dotted(node), file, ctx, path, node)
     if isinstance(node, ast.Subscript):
         return _subscript(node, file, ctx, path)
     return _unmapped(ctx, file, node, ast.unparse(node))
@@ -632,17 +777,23 @@ def _unmapped(
     return _Mapped(None)
 
 
-def _named(name: str, file: str, ctx: _Context, path: str, node: ast.AST) -> _Mapped:
+def _named(
+    reference: str, file: str, ctx: _Context, path: str, node: ast.AST
+) -> _Mapped:
+    name = reference.rpartition(".")[2]
     if name in _SCALARS:
         return _Mapped({"type": _SCALARS[name]})
     if name in _LISTS | _TUPLES:
         return _Mapped({"type": "array"})
     if name in _DICTS:
         return _Mapped({"type": "object"}, notes=["dict values are not constrained"])
-    target = _model(ctx.classes, name, file)
-    if target is None:
-        return _unmapped(ctx, file, node, name)
-    return _class_schema(target, ctx, path)
+    target = _model(ctx.index, reference, file)
+    if target is not None:
+        return _class_schema(target, ctx, path)
+    reason = ""
+    if reference.partition(".")[0] in ctx.index.imports.get(file, {}):
+        reason = "it is imported, and its definition is not in the files read"
+    return _unmapped(ctx, file, node, reference or ast.unparse(node), reason)
 
 
 def _is_none(node: ast.expr) -> bool:
@@ -740,21 +891,54 @@ def _enum_class(cls: _Class, ctx: _Context) -> _Mapped:
     return _Mapped(schema)
 
 
-def _class_chain(cls: _Class, ctx: _Context) -> list[_Class]:
+def _class_chain(cls: _Class, ctx: _Context, *, mro: bool = False) -> list[_Class]:
+    """`cls` after its bases. With `mro`, a later class overrides as Python's does.
+
+    Without it the bases keep their written order, which is how Pydantic merges
+    config.
+    """
     chain: list[_Class] = []
-    for base in cls.node.bases:
-        parent = _model(ctx.classes, _base_name(base), cls.file)
+    for base in reversed(cls.node.bases) if mro else cls.node.bases:
+        parent = _model(ctx.index, _dotted(base), cls.file)
         if parent is not None and parent is not cls:
-            chain.extend(_class_chain(parent, ctx))
-    return [*chain, cls]
+            chain.extend(_class_chain(parent, ctx, mro=mro))
+    return list({id(entry): entry for entry in [*chain, cls]}.values())
+
+
+def _skip_external_bases(cls: _Class, ctx: _Context) -> bool:
+    """Note each base that is imported from outside but named like a read class."""
+    imported = ctx.index.imports.get(cls.file, {})
+    skipped = False
+    for base in cls.node.bases:
+        reference = _dotted(base)
+        name = reference.rpartition(".")[2]
+        if (
+            name in ctx.index.classes
+            and name not in _LIBRARY_BASES
+            and reference.partition(".")[0] in imported
+            and _lookup(ctx.index, reference, cls.file) is None
+        ):
+            ctx.skip(
+                cls.file,
+                base,
+                reference,
+                "it is imported, and its definition is not in the files read",
+            )
+            skipped = True
+    return skipped
 
 
 def _config_options(node: ast.ClassDef) -> dict[str, ast.expr]:
     """Options of `model_config = ConfigDict(...)`, a dict, or a `Config` class."""
     options: dict[str, ast.expr] = {}
     for item in node.body:
-        if isinstance(item, ast.Assign) and any(
-            isinstance(t, ast.Name) and t.id == "model_config" for t in item.targets
+        targets: list[ast.expr] = []
+        if isinstance(item, ast.Assign):
+            targets = item.targets
+        elif isinstance(item, ast.AnnAssign):
+            targets = [item.target]
+        if isinstance(item, (ast.Assign, ast.AnnAssign)) and any(
+            isinstance(t, ast.Name) and t.id == "model_config" for t in targets
         ):
             value = item.value
             if isinstance(value, ast.Call):
@@ -777,6 +961,8 @@ def _config_options(node: ast.ClassDef) -> dict[str, ast.expr]:
                             if isinstance(t, ast.Name)
                         }
                     )
+    # `class Reply(BaseModel, extra="forbid")` overrides what the body says.
+    options.update({kw.arg: kw.value for kw in node.keywords if kw.arg})
     return options
 
 
@@ -845,6 +1031,27 @@ def _field_has_default(item: ast.AnnAssign) -> bool:
     )
 
 
+def _final_fields(
+    cls: _Class, ctx: _Context
+) -> dict[str, tuple[_Class, ast.AnnAssign]]:
+    """The declaration each field name ends up with, and the class that has it."""
+    fields: dict[str, tuple[_Class, ast.AnnAssign]] = {}
+    for entry in _class_chain(cls, ctx, mro=True):
+        for item in entry.node.body:
+            if not isinstance(item, ast.AnnAssign) or not isinstance(
+                item.target, ast.Name
+            ):
+                continue
+            name = item.target.id
+            if name.startswith("_") or name == "model_config":
+                continue
+            if "ClassVar" in ast.dump(item.annotation):
+                fields.pop(name, None)
+            else:
+                fields[name] = (entry, item)
+    return fields
+
+
 def _object_schema(cls: _Class, ctx: _Context, path: str) -> dict[str, Any]:
     properties: dict[str, Any] = {}
     required: list[str] = []
@@ -853,69 +1060,55 @@ def _object_schema(cls: _Class, ctx: _Context, path: str) -> dict[str, Any]:
     config = _chain_config(chain)
     forbid = "extra" in config and _is_forbid(config["extra"])
     generated = "alias_generator" in config
-    total = True
     generator_noted = False
     for entry in chain:
         _note_validators(entry, ctx)
-        keywords = {kw.arg: kw.value for kw in entry.node.keywords}
-        total = _constant(keywords.get("total")) is not False
-        for item in entry.node.body:
-            if not isinstance(item, ast.AnnAssign) or not isinstance(
-                item.target, ast.Name
-            ):
-                continue
-            name = item.target.id
-            if (
-                name.startswith("_")
-                or name == "model_config"
-                or "ClassVar" in ast.dump(item.annotation)
-            ):
-                continue
-            call = _field_call(item.value)
-            key, hidden = _field_key(
-                _field_options(item),
-                name,
-                generated,
-                _by_name_option(config),
-            )
-            if key is None:
-                complete = False
-                if hidden != "alias_generator" or not generator_noted:
-                    ctx.skip(
-                        entry.file,
-                        item,
-                        hidden[:80],
-                        "the key this field is read from is not one name that can be stated",
-                    )
-                    generator_noted = generator_noted or hidden == "alias_generator"
-                continue
-            options = _keywords(call) if call is not None else {}
-            mapped = _annotation(
-                item.annotation, entry.file, ctx, f"{path}.{key}", options
-            )
-            if mapped.schema is None:
-                complete = False
-                continue
-            wrapper = _base_name(item.annotation)
-            if entry.kind == "typeddict":
-                is_required = wrapper != "NotRequired" and (
-                    total or wrapper == "Required"
+        if _skip_external_bases(entry, ctx):
+            complete = False
+    for name, (entry, item) in _final_fields(cls, ctx).items():
+        key, hidden = _field_key(
+            _field_options(item),
+            name,
+            generated,
+            _by_name_option(config),
+        )
+        if key is None:
+            complete = False
+            if hidden != "alias_generator" or not generator_noted:
+                ctx.skip(
+                    entry.file,
+                    item,
+                    hidden[:80],
+                    "the key this field is read from is not one name that can be stated",
                 )
-            else:
-                is_required = not _field_has_default(item)
-            properties[key] = mapped.schema
-            if is_required and key not in required:
-                required.append(key)
-            if not is_required and key in required:
-                required.remove(key)
-            ctx.rule(
-                f"{path}.{key}",
-                {"schema": mapped.schema, "required": is_required},
-                "partial" if mapped.notes else "inferred",
-                entry.file,
-                item,
-                "; ".join(dict.fromkeys(mapped.notes)),
-            )
+                generator_noted = generator_noted or hidden == "alias_generator"
+            continue
+        call = _field_call(item.value)
+        options = _keywords(call) if call is not None else {}
+        mapped = _annotation(item.annotation, entry.file, ctx, f"{path}.{key}", options)
+        if mapped.schema is None:
+            complete = False
+            continue
+        wrapper = _base_name(item.annotation)
+        if entry.kind == "typeddict":
+            keywords = {kw.arg: kw.value for kw in entry.node.keywords}
+            total = _constant(keywords.get("total")) is not False
+            is_required = wrapper != "NotRequired" and (total or wrapper == "Required")
+        else:
+            is_required = not _field_has_default(item)
+        properties[key] = mapped.schema
+        if is_required and key not in required:
+            required.append(key)
+        if not is_required and key in required:
+            required.remove(key)
+        ctx.rule(
+            f"{path}.{key}",
+            {"schema": mapped.schema, "required": is_required},
+            "partial" if mapped.notes else "inferred",
+            entry.file,
+            item,
+            "; ".join(dict.fromkeys(mapped.notes)),
+        )
     schema: dict[str, Any] = {"type": "object", "properties": properties}
     if required:
         schema["required"] = required
@@ -1552,9 +1745,10 @@ def _response_files(root: Path, skipped: list[dict[str, str]]) -> list[Path]:
 
 def _response_pieces(file: Path, text: str) -> list[tuple[int, str]]:
     if file.suffix.casefold() == ".jsonl":
+        # Only "\n" ends a line: U+2028 and the like are text inside a response.
         return [
-            (number, line)
-            for number, line in enumerate(text.splitlines(), 1)
+            (number, line.removesuffix("\r"))
+            for number, line in enumerate(text.split("\n"), 1)
             if line.strip()
         ]
     return [(1, text)] if text.strip() else []
@@ -1651,11 +1845,11 @@ def _candidate(cls: _Class, shape: str, sites: list[_Site]) -> dict[str, Any]:
 
 
 def _candidates(
-    classes: dict[str, list[_Class]], sites: list[_Site]
+    index: _Index, sites: list[_Site]
 ) -> dict[tuple[str, str, str], tuple[_Class, str, list[_Site]]]:
     found: dict[tuple[str, str, str], tuple[_Class, str, list[_Site]]] = {}
     for site in sites:
-        cls = _model(classes, site.name, site.file)
+        cls = _model(index, site.name, site.file)
         if cls is None:
             continue
         key = (cls.file, cls.name, site.shape)
@@ -1665,7 +1859,7 @@ def _candidates(
 
 def _explicit(
     target: str,
-    classes: dict[str, list[_Class]],
+    index: _Index,
     files: set[str],
     sites: list[_Site],
 ) -> list[tuple[_Class, str, list[_Site]]]:
@@ -1677,7 +1871,7 @@ def _explicit(
         raise ValueError(f"target file was not read: {target}")
     options = [
         item
-        for entries in classes.values()
+        for entries in index.classes.values()
         for item in entries
         if item.file == file and item.kind and (not name or item.name == name)
     ]
@@ -1685,11 +1879,7 @@ def _explicit(
         raise ValueError(f"target model {name} not found in {file}")
     chosen: list[tuple[_Class, str, list[_Site]]] = []
     for cls in sorted(options, key=lambda c: c.node.lineno):
-        own = [
-            site
-            for site in sites
-            if site.name == cls.name and _model(classes, site.name, site.file) is cls
-        ]
+        own = [site for site in sites if _model(index, site.name, site.file) is cls]
         for shape in sorted({site.shape for site in own}) or ["object"]:
             chosen.append((cls, shape, [s for s in own if s.shape == shape]))
     return chosen
@@ -1750,12 +1940,12 @@ def build_report(
     schema_file = _schema_target(target, reader) if target else None
     if schema_file is not None:
         return _draft_schema_file(reader, schema_file, recorded)
-    classes = _index_classes(reader.python)
-    sites = _sites(reader, classes)
+    index = _index_classes(reader.python, reader.root)
+    sites = _sites(reader, index)
     if target:
-        chosen = _explicit(target, classes, set(reader.python), sites)
+        chosen = _explicit(target, index, set(reader.python), sites)
     else:
-        chosen = list(_candidates(classes, sites).values())
+        chosen = list(_candidates(index, sites).values())
     listed = [_candidate(cls, shape, found) for cls, shape, found in chosen]
     report = _empty_report(reader, listed)
     if len(chosen) != 1:
@@ -1765,7 +1955,7 @@ def build_report(
     return _draft(
         report,
         reader,
-        classes,
+        index,
         cls,
         shape,
         found,
@@ -1777,7 +1967,7 @@ def build_report(
 def _draft(
     report: dict[str, Any],
     reader: _Reader,
-    classes: dict[str, list[_Class]],
+    index: _Index,
     cls: _Class,
     shape: str,
     found: list[_Site],
@@ -1785,7 +1975,7 @@ def _draft(
     *,
     selected_by: str,
 ) -> dict[str, Any]:
-    ctx = _Context(classes)
+    ctx = _Context(index)
     mapped = _class_schema(cls, ctx, "$")
     report["target"] = {
         "file": cls.file,

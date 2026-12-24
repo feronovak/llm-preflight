@@ -2006,3 +2006,369 @@ def test_terminal_text_escapes_python_model_names(tmp_path):
     report["rules"][0]["path"] = "$.bad\x1b[0m"
 
     assert "\x1b" not in contract_draft.format_report(report)
+
+
+def _files(tmp_path: Path, files: dict[str, str]) -> Path:
+    for name, source in files.items():
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        _app(tmp_path, source, name)
+    return tmp_path
+
+
+def _not_inferred(report):
+    return [item["construct"] for item in report["not_inferred"]]
+
+
+def test_an_overridden_field_takes_the_childs_rule(tmp_path):
+    root = _app(
+        tmp_path,
+        """
+        from typing import Optional
+        from pydantic import BaseModel
+
+        class Base(BaseModel):
+            title: str
+            score: int
+
+        class Reply(Base):
+            score: Optional[int] = None
+        """,
+    )
+
+    report = build_report(root, "app.py:Reply")
+
+    assert list(_schema(report)["properties"]) == ["title"]
+    assert _schema(report)["required"] == ["title"]
+    assert "$.score" not in _rules(report)
+
+
+def test_an_override_appears_once_with_the_childs_type(tmp_path):
+    root = _app(
+        tmp_path,
+        """
+        from pydantic import BaseModel
+
+        class Base(BaseModel):
+            score: int
+
+        class Reply(Base):
+            score: str
+        """,
+    )
+
+    report = build_report(root, "app.py:Reply")
+
+    assert _schema(report)["properties"] == {"score": {"type": "string"}}
+    assert [r["path"] for r in report["rules"]].count("$.score") == 1
+
+
+def test_the_nearest_class_in_resolution_order_wins_a_field(tmp_path):
+    root = _app(
+        tmp_path,
+        """
+        from pydantic import BaseModel
+
+        class Root(BaseModel):
+            score: float
+
+        class Left(Root):
+            note: str
+
+        class Right(Root):
+            score: int
+
+        class Reply(Left, Right):
+            pass
+        """,
+    )
+
+    report = build_report(root, "app.py:Reply")
+
+    assert _schema(report)["properties"]["score"] == {"type": "integer"}
+
+
+_OWN_STATUS = """
+from enum import Enum
+
+class Status(str, Enum):
+    OPEN = "open"
+"""
+
+
+@pytest.mark.parametrize(
+    ("imported", "annotation"),
+    [
+        ("from vendor_sdk import Status", "Status"),
+        ("import vendor_sdk", "vendor_sdk.Status"),
+    ],
+)
+def test_an_external_name_does_not_take_an_unrelated_class(
+    tmp_path, imported, annotation
+):
+    root = _files(
+        tmp_path,
+        {
+            "other.py": _OWN_STATUS,
+            "app.py": f"""
+            from pydantic import BaseModel
+            {imported}
+
+            class Reply(BaseModel):
+                title: str
+                status: {annotation}
+            """,
+        },
+    )
+
+    report = build_report(root, "app.py:Reply")
+
+    assert list(_schema(report)["properties"]) == ["title"]
+    assert _not_inferred(report) == [annotation]
+    assert "not in the files read" in report["not_inferred"][0]["reason"]
+
+
+@pytest.mark.parametrize(
+    ("imported", "annotation"),
+    [
+        ("from pkg.states import Status", "Status"),
+        ("from pkg.states import Status as State", "State"),
+        ("from .states import Status", "Status"),
+        ("from . import states", "states.Status"),
+        ("from pkg import states", "states.Status"),
+        ("import pkg.states", "pkg.states.Status"),
+        ("import pkg.states as s", "s.Status"),
+        ("from pkg import Status", "Status"),
+    ],
+)
+def test_an_import_picks_the_class_among_two_of_one_name(
+    tmp_path, imported, annotation
+):
+    root = _files(
+        tmp_path,
+        {
+            "other/states.py": _OWN_STATUS,
+            "pkg/__init__.py": "from .states import Status\n",
+            "pkg/states.py": _OWN_STATUS.replace("open", "closed"),
+            "pkg/app.py": f"""
+            from pydantic import BaseModel
+            {imported}
+
+            class Reply(BaseModel):
+                status: {annotation}
+            """,
+        },
+    )
+
+    report = build_report(root, "pkg/app.py:Reply")
+
+    assert _schema(report)["properties"]["status"]["enum"] == ["closed"]
+
+
+def test_an_absolute_import_resolves_when_the_path_is_inside_the_package(tmp_path):
+    root = _files(
+        tmp_path,
+        {
+            "app/states.py": _OWN_STATUS,
+            "app/reply.py": """
+            from pydantic import BaseModel
+            from app.states import Status
+
+            class Reply(BaseModel):
+                status: Status
+            """,
+        },
+    )
+
+    report = build_report(root / "app", "reply.py:Reply")
+
+    assert _schema(report)["properties"]["status"]["enum"] == ["open"]
+
+
+def test_an_external_base_does_not_lend_an_unrelated_classes_fields(tmp_path):
+    root = _files(
+        tmp_path,
+        {
+            "other.py": """
+            from pydantic import BaseModel
+
+            class Envelope(BaseModel):
+                trace: str
+            """,
+            "app.py": """
+            from pydantic import BaseModel, ConfigDict
+            from vendor_sdk import Envelope
+
+            class Reply(Envelope, BaseModel):
+                model_config = ConfigDict(extra="forbid")
+                title: str
+            """,
+        },
+    )
+
+    report = build_report(root, "app.py:Reply")
+
+    assert list(_schema(report)["properties"]) == ["title"]
+    assert "additionalProperties" not in _schema(report)
+    assert _not_inferred(report) == ["Envelope"]
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        """
+        class Reply(BaseModel, alias_generator=to_camel):
+            ticket_id: str
+            title: str = Field(alias="title")
+        """,
+        """
+        class Reply(BaseModel):
+            model_config: ClassVar[ConfigDict] = ConfigDict(alias_generator=to_camel)
+            ticket_id: str
+            title: str = Field(alias="title")
+        """,
+    ],
+)
+def test_an_alias_generator_is_read_from_keywords_and_annotated_config(
+    tmp_path, source
+):
+    header = "from pydantic import BaseModel, ConfigDict, Field\n"
+    root = _app(tmp_path, header + textwrap.dedent(source))
+
+    report = build_report(root, "app.py:Reply")
+
+    assert list(_schema(report)["properties"]) == ["title"]
+    assert _not_inferred(report) == ["alias_generator"]
+
+
+def test_extra_forbid_is_read_from_class_keywords(tmp_path):
+    root = _app(
+        tmp_path,
+        """
+        from pydantic import BaseModel
+
+        class Reply(BaseModel, extra="forbid"):
+            title: str
+        """,
+    )
+
+    report = build_report(root, "app.py:Reply")
+
+    assert _schema(report)["additionalProperties"] is False
+
+
+def test_a_deeply_nested_file_is_skipped_and_named(tmp_path):
+    root = _files(
+        tmp_path,
+        {
+            "deep.py": "TEXT = " + " + ".join(['"a"'] * 1500) + "\n",
+            "app.py": """
+            from pydantic import BaseModel
+
+            class Reply(BaseModel):
+                title: str
+            """,
+        },
+    )
+
+    report = build_report(root, "app.py:Reply")
+
+    assert report["ok"] is True
+    assert report["files"]["skipped"] == [
+        {"path": "deep.py", "reason": "nested too deeply to read"}
+    ]
+
+
+def test_a_module_level_call_ignores_fence_handling_inside_functions(tmp_path):
+    root = _app(
+        tmp_path,
+        """
+        import json
+        from pydantic import BaseModel
+
+        class Reply(BaseModel):
+            title: str
+
+        def load_settings(reply):
+            reply = reply.removeprefix("```")
+            return json.loads(reply)
+
+        reply = client.parse(response_format=Reply)
+        Reply.model_validate_json(reply)
+        """,
+    )
+
+    report = build_report(root)
+
+    assert report["consumer"]["value"] == "raw_json"
+
+
+def test_a_jsonl_line_holding_a_line_separator_is_one_response(tmp_path):
+    path = tmp_path / "replies.jsonl"
+    path.write_bytes('{"t": "a\u2028b"}\r\n{"t": "c"}\n'.encode())
+
+    recorded = contract_draft.read_responses(path)
+
+    assert [item["response"] for item in recorded.items] == [
+        '{"t": "a\u2028b"}',
+        '{"t": "c"}',
+    ]
+
+
+def test_negative_limits_are_kept(tmp_path):
+    root = _app(
+        tmp_path,
+        """
+        from pydantic import BaseModel, Field
+
+        class Reply(BaseModel):
+            low: int = Field(ge=-5, le=-1)
+            strict: int = Field(gt=-5, lt=-1)
+            ratio: float = Field(..., ge=-0.5)
+        """,
+    )
+
+    properties = _schema(build_report(root, "app.py:Reply"))["properties"]
+
+    assert properties["low"] == {"type": "integer", "minimum": -5, "maximum": -1}
+    assert properties["strict"] == {"type": "integer", "minimum": -4, "maximum": -2}
+    assert properties["ratio"] == {"type": "number", "minimum": -0.5}
+
+
+def test_an_ellipsis_default_is_required(tmp_path):
+    root = _app(
+        tmp_path,
+        """
+        from pydantic import BaseModel
+
+        class Reply(BaseModel):
+            title: str = ...
+        """,
+    )
+
+    assert _schema(build_report(root, "app.py:Reply"))["required"] == ["title"]
+
+
+def test_a_parse_through_a_module_attribute_is_a_call_site(tmp_path):
+    root = _files(
+        tmp_path,
+        {
+            "models.py": """
+            from pydantic import BaseModel
+
+            class Reply(BaseModel):
+                title: str
+            """,
+            "app.py": """
+            import models
+
+            def read(text):
+                return models.Reply.model_validate_json(text)
+            """,
+        },
+    )
+
+    report = build_report(root)
+
+    assert report["target"]["name"] == "Reply"
+    assert report["target"]["selected_by"] == "call_site"
+    assert report["consumer"]["value"] == "raw_json"

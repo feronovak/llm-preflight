@@ -50,6 +50,12 @@ the candidates and picks none. Name one with `--target FILE:NAME`, where
 llm-preflight draft-contract . --target app/models.py:Ticket
 ```
 
+A class name means what the file's imports say it means. When the file imports
+it from a module that was not read, such as an installed library, a class of the
+same name elsewhere in your project is not used: the field is left out and
+listed under `not_inferred`. Point `PATH` at a directory that holds both files
+if the module is yours.
+
 ## What it maps
 
 | Source | Draft rule |
@@ -62,7 +68,12 @@ llm-preflight draft-contract . --target app/models.py:Ticket
 | `extra="forbid"` | `additionalProperties: false`, only when every field was written |
 | `list[Model]` at a call site | an `array` schema |
 
-The reply parser is read from the function around the call site:
+A field that a subclass declares again takes the subclass's rule. Pydantic
+settings are read from `model_config`, a `Config` class and class keywords such
+as `class Reply(BaseModel, extra="forbid")`.
+
+The reply parser is read from the function around the call site (for a call at
+module level, from the module's code outside its functions):
 `json.loads`, `model_validate_json`, `parse_raw` and `validate_json` give
 `raw_json`. A call counts as fence handling only when it acts on the reply. The
 reply is what the parser call reads, followed back through assignments, but only
@@ -191,8 +202,9 @@ under a git work tree, otherwise the filesystem, with `.git`, `.venv`, `venv`,
 inside `PATH`. Only `.py` and `.json` files are read. A file over 1 MiB is
 skipped, and reading stops at 5,000 files or 32 MiB, with
 `files.limit_reached: true`. A Python file with a syntax error, a JSON file
-that does not parse, and a file that is not UTF-8 are skipped and listed under
-`files.skipped`.
+that does not parse, a Python file whose syntax tree is more than 200 levels
+deep (a very long chain of `+` or `elif`), and a file that is not UTF-8 are
+skipped and listed under `files.skipped`.
 
 ## Exit status
 

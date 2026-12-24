@@ -2785,7 +2785,7 @@ def test_a_merged_page_only_points_to_where_it_moved(old, new):
     target, anchor = re.search(r"\]\(([\w-]+\.md)#([\w-]+)\)", page).groups()
     assert target == new and len(page.splitlines()) <= 6
     headings = re.findall(
-        r"^#+ (.+)$", (ROOT / old).parent.joinpath(new).read_text(), re.M
+        r"^#+ (.+)$", (ROOT / old).parent.joinpath(new).read_text(), re.MULTILINE
     )
     anchors = [re.sub(r"[^\w -]", "", h.lower()).replace(" ", "-") for h in headings]
     assert anchor in anchors

@@ -1042,3 +1042,38 @@ def test_audit_names_every_id_the_overlay_holds(
     _report, reference = _audit_one(project, monkeypatch, capsys, written)
 
     assert reference["model"] == written
+
+
+@pytest.mark.parametrize("priced_from_bundle_first", [False, True])
+def test_overlay_price_takes_no_cached_rate_from_the_bundled_row(
+    priced_from_bundle_first, project
+):
+    model = _model("gpt-4.1")
+    if priced_from_bundle_first:
+        model = pricing.resolve_pricing([model])["models"][0]
+    bundled = pricing.resolve_pricing([_model("gpt-4.1")])["models"][0]
+    assert "cached_input_cost_per_million" in bundled
+    _overlay(project, prices={"openai": {"gpt-4.1": _price()}})
+
+    with model_data.applied(model_data.find_overlay()):
+        priced = pricing.resolve_pricing([model])["models"][0]
+
+    assert priced["input_cost_per_million"] == 7.0
+    assert "cached_input_cost_per_million" not in priced
+
+
+@pytest.mark.parametrize(
+    ("tool", "arguments"),
+    [
+        ("verify", {"record": "missing.preflight.json"}),
+        ("gate", {"records": ["missing.preflight.json"], "config": "benchmark.json"}),
+    ],
+)
+def test_mcp_judging_tools_do_not_read_the_workspace_overlay(tool, arguments, project):
+    (project / ".llm-preflight").mkdir()
+    (project / DEFAULT).write_text("{")
+    _config(project, _model("gpt-4.1"))
+
+    result = _call(project, tool, **arguments)
+
+    assert "models.json" not in json.dumps(result)

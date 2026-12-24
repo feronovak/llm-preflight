@@ -2731,3 +2731,33 @@ def test_native_providers_names_the_current_deepseek_flash_snapshot():
 
     assert "V4.1-Flash-1214" in page
     assert "Flash-1017" not in page
+
+
+@pytest.mark.parametrize(
+    "surface",
+    [
+        "safe-workflow",
+        "initialize",
+        "audit-notes",
+        "plugins/llm-preflight/skills/llm-preflight/SKILL.md",
+        "docs/automation/mcp.md",
+        "docs/automation/coding-agents.md",
+    ],
+)
+def test_agent_guidance_says_a_models_data_file_can_decide_a_verdict(surface):
+    from llm_preflight import mcp, source_audit
+
+    if surface == "safe-workflow":
+        text = mcp.SAFE_WORKFLOW
+    elif surface == "initialize":
+        request = {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}}
+        text = mcp._response(request, ROOT)["result"]["instructions"]
+    elif surface == "audit-notes":
+        text = " ".join(source_audit._NOTES)
+    else:
+        text = (ROOT / surface).read_text()
+    words = " ".join(text.split())
+
+    assert "models data file" in words
+    for name in ("`models_data`", "`bundled_status`", "`retired` or `retiring`"):
+        assert name in words

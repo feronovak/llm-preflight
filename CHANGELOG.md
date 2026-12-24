@@ -15,6 +15,7 @@ All notable changes to this project are documented here.
 ### Added
 
 - Your own model rows: `.llm-preflight/models.json` in the project, or `--models-data FILE`, replaces bundled price and retirement rows and adds models they do not list, so a correction no longer waits for a release. The main command, `migrate`, the retired-model warning of `init` (default file only), the workspace's MCP planning and run tools and the Action's `preflight` mode read it; `attest`, `verify`, `gate`, `retirement-pr` and `canary` do not. See [your own model rows](docs/reference/configuration.md#your-own-model-rows).
+- The MCP server's guidance, the plugin skill and the agent guides tell an agent to report the models data file and every bundled retirement it replaces. See [MCP](docs/automation/mcp.md).
 - Output says where a model fact came from and how old it is: `data_source`, `data_age_days`, `bundled_status`, `replacement_chain` and `models_data` in JSON and MCP results. See [results](docs/reference/results.md#where-a-model-fact-came-from).
 - When a named replacement is itself retired, or has no retirement row, text output says so (`no retirement row, not verified`) instead of `unknown`.
 
@@ -34,7 +35,7 @@ All notable changes to this project are documented here.
 - On the native `qwen` route cache writes are read only from `prompt_tokens_details.cache_write_tokens`, not from Alibaba's `prompt_tokens_details.cache_creation_input_tokens` (also in 2.32.5 and 2.32.6). Writes reported there are priced as ordinary input, and the run can `pass`.
 - Also in 2.32.6: 14 rows of the retirement snapshot for retired models go stale soon: two Meta rows on 2027-01-15 and twelve OpenAI `gpt-5` and `o3` rows on 2027-01-16. From then `migrate` reports `snapshot_stale` for these models and writes no candidate row, `migrate --run` runs no smoke for them and exits 1, and `retirement-pr` skips their references. `--audit-source`, `--doctor` and `--dry-run` still report them as retired. See [retirements](docs/guides/retirements.md).
 - For an old models data file row with an announced retirement, `--audit-source` and `--dry-run` text says `snapshot row` and does not name the file, and the `init` warning does not say that the row is old.
-- A stale models data file row for an alias that the bundle does not map (such as `gpt-4o-search-preview`) only warns under `--ci`, also when the bundled dated rows it could stand for are retired. Without the file that alias exits 3.
+- A models data file row for an alias that the bundle does not map (such as `gpt-4o-search-preview`) replaces that result with no `Overlay:` line, also when the bundled dated rows it could stand for are retired. Under `--ci` a fresh `active` row passes and a stale one only warns; without the file that alias exits 3.
 - The `Next:` command of a retirement verdict does not carry `--models-data`, so with a file other than the default it plans without your rows. Add the flag yourself.
 - An attestation record does not say which price source costed a route, so a price from your models data file looks like a bundled one. See [proof of preflight](docs/guides/proof-of-preflight.md).
 - The GitHub Action's `preflight` mode with a models data file is not verified on a real runner.

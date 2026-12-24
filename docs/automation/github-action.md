@@ -38,7 +38,7 @@ published package.
 `preflight` mode applies a committed `.llm-preflight/models.json` from the
 checkout ([your own model rows](../reference/configuration.md#your-own-model-rows));
 there is no input for it. Gate, canary and retirement-PR modes ignore it. This
-needs a `package-version` that includes the feature.
+needs `package-version` 2.33.0 or later.
 
 ## Scheduled canary
 

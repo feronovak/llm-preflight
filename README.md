@@ -149,8 +149,8 @@ For benchmark runs, read the decision before acting:
   or pass `--models-data FILE`, to replace bundled price and retirement rows or
   add models they do not list, without waiting for a release. The Action's
   `preflight` mode reads the file when it installs this release (not yet
-  verified on a real runner); `attest`, `gate`, `retirement-pr` and `canary` do
-  not read it. See
+  verified on a real runner); `attest`, `verify`, `gate`, `retirement-pr` and
+  `canary` do not read it. See
   [your own model rows](https://github.com/feronovak/llm-preflight/blob/main/docs/reference/configuration.md#your-own-model-rows).
 - Stale data on an active model is now a warning. Breaking: `--ci` exits 0 where
   it exited 3, and `--pricing-check` exits 0 for a stale bundled price where it

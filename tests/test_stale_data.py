@@ -501,3 +501,48 @@ def test_expiry_notice_does_not_call_a_retiring_row_stale():
 
     assert "an active model's row turns stale" in notice
     assert "a retiring model's row stays retiring" in notice
+
+
+@pytest.mark.parametrize("other", ["gpt-going", "gpt-dated"])
+def test_ci_still_blocks_a_finding_beside_a_stale_active_row(
+    other, project, table, monkeypatch, capsys
+):
+    table[("openai", "gpt-dated-2026-01-01")] = _row(as_of=FRESH)
+    source = _source(project, "gpt-old-row")
+    (source / "other.py").write_text(f'b = "{other}"\n', encoding="utf-8")
+
+    code, _, _ = _run(monkeypatch, capsys, "--audit-source", source, "--ci")
+
+    assert code == 3
+
+
+def test_pricing_check_fails_on_a_stale_catalog_price(project, monkeypatch, capsys):
+    model = {
+        "provider": "openrouter",
+        "model": "example/model",
+        "input_cost_per_million": 1.0,
+        "output_cost_per_million": 2.0,
+        "pricing_metadata": {"source": "live catalog", "as_of": STALE},
+    }
+    config = project / "benchmark.json"
+    config.write_text(json.dumps({"prompt": "Reply with ok.", "models": [model]}))
+
+    code, out, _ = _run(monkeypatch, capsys, config, "--pricing-check")
+
+    assert json.loads(out)["summary"]["stale"] == 1
+    assert code == 1
+
+
+def test_a_limit_breach_stays_in_the_plan_hash(project):
+    plan = cli.dry_run_plan(_many_models(max_requests=1), today=TODAY)
+    assert plan["budget_limits"]["violations"]
+    cleared = {**plan, "budget_limits": {**plan["budget_limits"], "violations": []}}
+
+    hashes = {
+        create_approval_receipt(
+            item, note="ok", expires_at="2027-01-01T00:00:00+00:00", now=_NOW
+        )["plan_sha256"]
+        for item in (plan, cleared)
+    }
+
+    assert len(hashes) == 2

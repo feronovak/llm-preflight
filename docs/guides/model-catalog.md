@@ -159,7 +159,10 @@ reason and next step for each model that needs review; eligibility gates
 `catalog prepare` and does not block a reviewed bounded run of text models.
 A live run refuses the models the dry run lists as refused.
 
-`catalog prepare` writes only rows that are already smoke-eligible; models
+The plan also holds every approved model, so one run compares the candidates
+with them; the approved models are called and count toward both caps.
+
+`catalog prepare` adds only candidates that are already smoke-eligible; models
 needing a probe, price review, catalogue/adapter evidence, or bounds remain in
 the refresh output rather than being smuggled into a runnable candidate file.
 Eligibility confirms that both caps are declared; immediately before any paid
@@ -276,5 +279,6 @@ pricing is complete, `max_estimated_cost_usd` in `watch.json` to limit risk.
 For the complete command forms, see the [CLI reference](../reference/cli.md). For
 common problems, see [Troubleshooting](../operations/troubleshooting.md).
 
-`watch-new` and `approve-model` remain compatibility aliases for older scripts.
+`watch-new` and `approve-model` remain compatibility aliases for older scripts
+until 3.0.0, which [removes them](../reference/cli.md#removed-in-300).
 Use the `catalog` and `models` commands in new work.

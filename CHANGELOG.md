@@ -4,6 +4,14 @@ All notable changes to this project are documented here.
 
 ## Unreleased
 
+### Deprecated
+
+- 3.0.0 removes `--test`, `--interactive`, `--smoke`, `--tests`, `--dry-run`, `--no-save` and `--output-dir` from `catalog refresh`, and the names `watch-new`, `approve-model`, `--init`, `--fail-fast` and `--profiles`. They still work, and now print a notice on standard error saying what to use instead. See [removed in 3.0.0](docs/reference/cli.md#removed-in-300).
+
+### Changed
+
+- `catalog prepare` now writes your approved models into the candidate plan, so one run compares new models with them. That run also calls the approved models, so it costs more and counts them toward the request and cost limits. See [model lifecycle commands](docs/reference/cli.md#model-lifecycle-commands).
+
 ### Added
 
 - `--audit-source` takes `--to MODEL`, and the MCP `audit_source` tool `to`: every checked call of that model's provider is then judged against it, not against its own model or the named replacement. MODEL needs a behaviour row, which today only Anthropic models have; any other is refused with exit 2 (a tool error over MCP). For a retired or retiring MODEL the report gives its status and date, and no call is `ok` or `swap_only`. Without it, output is unchanged. See [calls that still break after a swap](docs/guides/retirements.md#calls-that-still-break-after-a-swap).

@@ -6,7 +6,7 @@ from datetime import date
 
 import pytest
 
-from llm_preflight import cli, mcp
+from llm_preflight import cli, mcp, retirements
 from llm_preflight.source_audit import audit_source
 
 TODAY = date(2026, 12, 23)
@@ -191,7 +191,7 @@ def test_cli_to_usage_errors_exit_2(tmp_path, monkeypatch, capsys, arguments, me
 
 
 def test_mcp_to_judges_every_call_of_the_provider(tmp_path, monkeypatch):
-    monkeypatch.setattr(mcp, "today_utc", lambda: TODAY)
+    monkeypatch.setattr(retirements, "today_utc", lambda: TODAY)
     _write(tmp_path)
 
     content = _mcp(tmp_path, {"to": NEW})["result"]["structuredContent"]
@@ -258,7 +258,7 @@ def test_cli_says_the_target_is_leaving(tmp_path, monkeypatch, capsys, today, st
 @EACH_SIDE
 def test_mcp_says_the_target_is_leaving(tmp_path, monkeypatch, today, status):
     _plain_call(tmp_path)
-    monkeypatch.setattr(mcp, "today_utc", lambda: today)
+    monkeypatch.setattr(retirements, "today_utc", lambda: today)
 
     content = _mcp(tmp_path, {"to": LEAVING})["result"]["structuredContent"]
 

@@ -31,7 +31,7 @@ def rows(monkeypatch):
     }
     monkeypatch.setattr(retirements, "PUBLIC_RETIREMENTS", table)
     monkeypatch.setattr("llm_preflight.retirements.today_utc", lambda: TODAY)
-    monkeypatch.setattr(mcp, "today_utc", lambda: TODAY)
+    monkeypatch.setattr(retirements, "today_utc", lambda: TODAY)
     return table
 
 

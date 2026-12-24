@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from llm_preflight import cli, mcp
+from llm_preflight import cli, mcp, retirements
 
 NEW_EXAMPLES = [
     "gpt-6.1-terra",
@@ -49,7 +49,7 @@ def test_cli_mcp_native_plan_price_and_retirement_evidence_agree(
     monkeypatch.setattr(
         "llm_preflight.retirements.today_utc", lambda: date(2026, 10, 26)
     )
-    monkeypatch.setattr(mcp, "today_utc", lambda: date(2026, 10, 26))
+    monkeypatch.setattr(retirements, "today_utc", lambda: date(2026, 10, 26))
     monkeypatch.setattr(
         "llm_preflight.client.open_public_url",
         lambda *args, **kwargs: pytest.fail("no-spend plan contacted a provider"),

@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from llm_preflight import mcp, retirements
+from llm_preflight import env, mcp, mcp_schema, retirements, runner, source_audit
 from llm_preflight.retirements import retirement_report
 
 META = {"io.modelcontextprotocol/protocolVersion": "2026-07-28"}
@@ -396,7 +396,7 @@ def test_dry_run_plan_carries_the_same_retirement_report_as_the_cli(
             },
         },
     )
-    monkeypatch.setattr(mcp, "today_utc", lambda: date(2026, 10, 9))
+    monkeypatch.setattr(retirements, "today_utc", lambda: date(2026, 10, 9))
     (tmp_path / "benchmark.json").write_text(
         json.dumps(
             {"prompt": "hi", "models": [{"provider": "openai", "model": "gpt-gone"}]}
@@ -588,7 +588,7 @@ def test_dry_run_plan_breach_sets_ok_false(tmp_path, cap, ok):
 
 def test_mcp_retirement_report_carries_valid_until(tmp_path, monkeypatch):
     provider, model = next(iter(retirements.PUBLIC_RETIREMENTS))
-    monkeypatch.setattr(mcp, "today_utc", lambda: date(2026, 10, 9))
+    monkeypatch.setattr(retirements, "today_utc", lambda: date(2026, 10, 9))
     (tmp_path / "benchmark.json").write_text(
         json.dumps(
             {
@@ -638,7 +638,7 @@ def test_dry_run_plan_omits_a_next_command_whose_replacement_is_already_selected
             },
         },
     )
-    monkeypatch.setattr(mcp, "today_utc", lambda: date(2026, 10, 9))
+    monkeypatch.setattr(retirements, "today_utc", lambda: date(2026, 10, 9))
     (tmp_path / "benchmark.json").write_text(
         json.dumps(
             {
@@ -793,7 +793,7 @@ def test_unconfirmed_live_run_never_loads_the_env_file(monkeypatch, tmp_path):
     (tmp_path / ".env.production").write_text("TEST_MCP_SECRET=must-not-load\n")
     monkeypatch.delenv("TEST_MCP_SECRET", raising=False)
     loaded = []
-    monkeypatch.setattr(mcp, "load_env_file", lambda path: loaded.append(path))
+    monkeypatch.setattr(env, "load_env_file", lambda path: loaded.append(path))
 
     response = mcp._response(
         {
@@ -824,7 +824,7 @@ def test_default_live_env_symlink_must_stay_in_the_mcp_workspace(monkeypatch, tm
     outside.write_text("TEST_MCP_SECRET=must-not-load\n")
     (tmp_path / ".env.production").symlink_to(outside)
     monkeypatch.delenv("TEST_MCP_SECRET", raising=False)
-    monkeypatch.setattr(mcp, "run_benchmark", lambda config: {"unexpected": config})
+    monkeypatch.setattr(runner, "run_benchmark", lambda config: {"unexpected": config})
 
     response = mcp._response(
         {
@@ -860,7 +860,7 @@ def test_explicit_live_env_symlink_must_stay_in_the_mcp_workspace(
     outside.write_text("TEST_MCP_SECRET=must-not-load\n")
     (tmp_path / "credentials.env").symlink_to(outside)
     monkeypatch.delenv("TEST_MCP_SECRET", raising=False)
-    monkeypatch.setattr(mcp, "run_benchmark", lambda config: {"unexpected": config})
+    monkeypatch.setattr(runner, "run_benchmark", lambda config: {"unexpected": config})
 
     response = mcp._response(
         {
@@ -895,7 +895,7 @@ def test_mock_run_never_loads_the_env_file(monkeypatch, tmp_path):
     (tmp_path / ".env.production").write_text("TEST_MCP_SECRET=must-not-load\n")
     monkeypatch.delenv("TEST_MCP_SECRET", raising=False)
     loaded = []
-    monkeypatch.setattr(mcp, "load_env_file", lambda path: loaded.append(path))
+    monkeypatch.setattr(env, "load_env_file", lambda path: loaded.append(path))
 
     response = mcp._response(
         {
@@ -955,7 +955,7 @@ def test_confirmed_live_run_enforces_request_and_cost_caps(monkeypatch, tmp_path
         '{"provider":"openai","model":"b"}]}'
     )
     monkeypatch.setattr(
-        mcp,
+        runner,
         "run_benchmark",
         lambda config: (_ for _ in ()).throw(AssertionError("budget gate skipped")),
     )
@@ -1094,7 +1094,7 @@ def test_dry_run_plan_returns_the_cli_dry_run_plan_for_the_same_config(
     monkeypatch.setattr(
         "llm_preflight.retirements.today_utc", lambda: date(2026, 10, 9)
     )
-    monkeypatch.setattr(mcp, "today_utc", lambda: date(2026, 10, 9))
+    monkeypatch.setattr(retirements, "today_utc", lambda: date(2026, 10, 9))
     config = tmp_path / "benchmark.json"
     config.write_text(
         json.dumps(
@@ -1227,7 +1227,7 @@ def _audit(workspace, arguments, meta=None):
 @pytest.fixture
 def audit_snapshot(monkeypatch):
     monkeypatch.setattr(retirements, "PUBLIC_RETIREMENTS", AUDIT_TABLE)
-    monkeypatch.setattr(mcp, "today_utc", lambda: date(2026, 10, 9))
+    monkeypatch.setattr(retirements, "today_utc", lambda: date(2026, 10, 9))
 
 
 def test_audit_source_reports_a_retired_model_in_a_workspace_without_a_config(
@@ -1274,7 +1274,7 @@ def test_audit_source_tool_resolves_alias(tmp_path, monkeypatch):
         },
     }
     monkeypatch.setattr(retirements, "PUBLIC_RETIREMENTS", table)
-    monkeypatch.setattr(mcp, "today_utc", lambda: date(2026, 10, 9))
+    monkeypatch.setattr(retirements, "today_utc", lambda: date(2026, 10, 9))
     (tmp_path / "app.py").write_text('a = "claude-opus-4-1"\nb = "gpt-5"\n')
 
     result = _audit(tmp_path, {})["result"]
@@ -1480,7 +1480,7 @@ def test_audit_source_all_returns_every_reference_and_finding(tmp_path, audit_sn
     }
     assert content["counts"]["references"] == 60
     cli_json = json.loads(
-        json.dumps(mcp.audit_source(tmp_path, today=date(2026, 10, 9)))
+        json.dumps(source_audit.audit_source(tmp_path, today=date(2026, 10, 9)))
     )
     extra = {"limit", "omitted", "counts"}
     assert {k: v for k, v in content.items() if k not in extra} == cli_json
@@ -1654,7 +1654,7 @@ def proof_workspace(tmp_path, monkeypatch, capsys):
         # depends on when the suite runs.
         ran = date.fromisoformat(json.loads(result.read_text())["timestamp"][:10])
         monkeypatch.setattr("llm_preflight.retirements.today_utc", lambda: ran)
-        monkeypatch.setattr(mcp, "today_utc", lambda: ran)
+        monkeypatch.setattr(retirements, "today_utc", lambda: ran)
         assert _cli(monkeypatch, capsys, "attest", result)[0] == 0
     return tmp_path
 
@@ -1981,7 +1981,7 @@ def test_agent_guidance_names_the_unread_causes_of_an_inconclusive_audit():
     guide = (root / "docs/automation/mcp.md").read_text()
     schema = next(
         tool["outputSchema"]["oneOf"][1]["description"]
-        for tool in mcp._tools()
+        for tool in mcp_schema.tools()
         if tool["name"] == "audit_source"
     )
 
@@ -2163,7 +2163,7 @@ def _migrate_rows(monkeypatch):
             ("openai", "new"): {**row, "status": "active"},
         },
     )
-    monkeypatch.setattr(mcp, "today_utc", lambda: date(2026, 11, 5))
+    monkeypatch.setattr(retirements, "today_utc", lambda: date(2026, 11, 5))
 
 
 def _migrate_call(tmp_path, arguments):
@@ -2207,8 +2207,8 @@ def test_migrate_plan_tool_is_read_only_and_matches_cli(tmp_path, monkeypatch, c
     def refuse(*args, **kwargs):
         raise AssertionError("migrate_plan must not run, load env or open a socket")
 
-    monkeypatch.setattr(mcp, "run_benchmark", refuse)
-    monkeypatch.setattr(mcp, "load_env_file", refuse)
+    monkeypatch.setattr(runner, "run_benchmark", refuse)
+    monkeypatch.setattr(env, "load_env_file", refuse)
     monkeypatch.setattr("socket.socket.connect", refuse)
     result = _migrate_call(tmp_path, {"config": "benchmark.json"})
 
@@ -2294,7 +2294,7 @@ def test_migrate_plan_declares_a_read_only_closed_world_schema(tmp_path):
 
 
 def test_migrate_plan_output_schema_pins_decision_and_missing_approval(tmp_path):
-    schema = {t["name"]: t for t in mcp._tools()}["migrate_plan"]["outputSchema"]
+    schema = {t["name"]: t for t in mcp_schema.tools()}["migrate_plan"]["outputSchema"]
     properties = schema["oneOf"][1]["properties"]
 
     assert properties["decision"] == {"enum": ["fail", "inconclusive", "pass", "none"]}
@@ -2624,8 +2624,8 @@ def test_draft_contract_tool_readonly_writes_nothing(tmp_path, monkeypatch):
     def refuse(*args, **kwargs):
         raise AssertionError("draft_contract must not run, load env or open a socket")
 
-    monkeypatch.setattr(mcp, "run_benchmark", refuse)
-    monkeypatch.setattr(mcp, "load_env_file", refuse)
+    monkeypatch.setattr(runner, "run_benchmark", refuse)
+    monkeypatch.setattr(env, "load_env_file", refuse)
     monkeypatch.setattr("socket.socket.connect", refuse)
     result = _draft_call(tmp_path, {"path": "app"})["result"]
 
@@ -2746,7 +2746,7 @@ def test_draft_contract_rejects_bad_arguments(tmp_path):
 
 
 def test_draft_contract_declares_a_read_only_closed_world_schema():
-    tool = {t["name"]: t for t in mcp._tools()}["draft_contract"]
+    tool = {t["name"]: t for t in mcp_schema.tools()}["draft_contract"]
 
     assert tool["annotations"] == {
         "readOnlyHint": True,
@@ -3241,7 +3241,7 @@ def _refused_paid_run(result, ran):
 
 def test_model_without_provider_needs_paid_run_confirmation(monkeypatch, tmp_path):
     ran = []
-    monkeypatch.setattr(mcp, "run_benchmark", lambda config: ran.append(config))
+    monkeypatch.setattr(runner, "run_benchmark", lambda config: ran.append(config))
 
     result = _paid_gate_call(
         tmp_path, {"prompt": "ok", "models": [{"model": "gpt-test"}]}
@@ -3252,7 +3252,7 @@ def test_model_without_provider_needs_paid_run_confirmation(monkeypatch, tmp_pat
 
 def test_mock_config_with_discovery_needs_paid_run_confirmation(monkeypatch, tmp_path):
     ran = []
-    monkeypatch.setattr(mcp, "run_benchmark", lambda config: ran.append(config))
+    monkeypatch.setattr(runner, "run_benchmark", lambda config: ran.append(config))
 
     result = _paid_gate_call(
         tmp_path,
@@ -3268,7 +3268,7 @@ def test_mock_config_with_discovery_needs_paid_run_confirmation(monkeypatch, tmp
 
 def test_explicit_false_confirmation_never_starts_a_paid_run(monkeypatch, tmp_path):
     ran = []
-    monkeypatch.setattr(mcp, "run_benchmark", lambda config: ran.append(config))
+    monkeypatch.setattr(runner, "run_benchmark", lambda config: ran.append(config))
 
     result = _paid_gate_call(
         tmp_path,
@@ -3290,7 +3290,7 @@ def test_confirmed_live_run_leaves_no_env_file_key_in_the_process(
         seen.append(os.environ.get("TEST_MCP_SECRET"))
         return {"ok": True}
 
-    monkeypatch.setattr(mcp, "run_benchmark", fake_run)
+    monkeypatch.setattr(runner, "run_benchmark", fake_run)
 
     result = _paid_gate_call(
         tmp_path,
@@ -3305,7 +3305,7 @@ def test_confirmed_live_run_leaves_no_env_file_key_in_the_process(
 
 def test_unconfirmed_live_and_mock_runs_never_call_load_env_file(monkeypatch, tmp_path):
     loaded = []
-    monkeypatch.setattr(mcp, "load_env_file", lambda path: loaded.append(path))
+    monkeypatch.setattr(env, "load_env_file", lambda path: loaded.append(path))
     (tmp_path / ".env.production").write_text("TEST_MCP_SECRET=must-not-load\n")
     live = {"prompt": "ok", "models": [{"provider": "openai", "model": "gpt-test"}]}
     mock = {
@@ -3330,7 +3330,7 @@ def test_audit_source_caps_unresolved(tmp_path, audit_snapshot):
 
 
 def test_mcp_caps_call_sites_and_reports_omitted(tmp_path, monkeypatch):
-    monkeypatch.setattr(mcp, "today_utc", lambda: date(2026, 12, 23))
+    monkeypatch.setattr(retirements, "today_utc", lambda: date(2026, 12, 23))
     clean = "client.messages.create(model='claude-sonnet-5-6')\n" * 30
     breaking = "client.messages.create(model='claude-sonnet-5-6', temperature=0)\n"
     (tmp_path / "app.py").write_text(f"import anthropic\n{clean}{breaking}")
@@ -3365,7 +3365,7 @@ def test_served_guidance_reports_the_calls_that_need_more_than_a_new_id(tmp_path
 @pytest.mark.parametrize("value", ["false", "true", 1, None])
 def test_a_non_boolean_paid_run_confirmation_is_refused(monkeypatch, tmp_path, value):
     ran = []
-    monkeypatch.setattr(mcp, "run_benchmark", lambda config: ran.append(config))
+    monkeypatch.setattr(runner, "run_benchmark", lambda config: ran.append(config))
     config = {"prompt": "ok", "models": [{"provider": "openai", "model": "gpt-test"}]}
     (tmp_path / "benchmark.json").write_text(json.dumps(config))
 
@@ -3443,3 +3443,55 @@ def test_gate_with_nested_config_is_undecided(proof_workspace, monkeypatch, caps
     assert json.loads(cli_json)["decision"] == "undecided"
     assert content["decision"] == "undecided"
     assert "nested too deeply" in content["why"]
+
+
+def test_tools_list_loads_no_network_module():
+    """A fresh server answers the handshake and tool list without the code a
+    live run needs."""
+    script = (
+        "import sys\n"
+        "from llm_preflight import mcp\n"
+        "mcp.main(['--workspace', '.'])\n"
+        "print('\\n'.join(sys.modules), file=sys.stderr)\n"
+    )
+    completed = subprocess.run(
+        [sys.executable, "-c", script],
+        input='{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}\n'
+        '{"jsonrpc":"2.0","id":2,"method":"tools/list"}\n',
+        cwd=Path(__file__).resolve().parents[1],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    loaded = set(completed.stderr.split())
+
+    assert '"tools":[' in completed.stdout
+    assert not loaded & {"http.client", "socket", "ssl", "urllib.request"}
+    assert not loaded & {"llm_preflight.client", "llm_preflight.runner"}
+
+
+def test_error_reply_keeps_its_id_when_a_late_import_fails(
+    monkeypatch, capsys, tmp_path
+):
+    """An install changed under a running server must still answer the request."""
+    import llm_preflight
+
+    monkeypatch.delattr(llm_preflight, "source_audit")
+    monkeypatch.setitem(sys.modules, "llm_preflight.source_audit", None)
+    request = {
+        "jsonrpc": "2.0",
+        "id": 7,
+        "method": "tools/call",
+        "params": {
+            "name": "diff_baseline",
+            "arguments": {"baseline": "missing.json", "current": "missing.json"},
+        },
+    }
+
+    [reply] = _serve(monkeypatch, capsys, tmp_path, [json.dumps(request)])
+
+    assert reply["id"] == 7
+    assert reply["result"]["isError"] is True
+    error = reply["result"]["structuredContent"]["error"]
+    assert "missing.json" in error
+    assert str(tmp_path) not in error

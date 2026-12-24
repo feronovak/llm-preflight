@@ -26,7 +26,7 @@ def project(tmp_path, monkeypatch):
 
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr("llm_preflight.retirements.today_utc", lambda: TODAY)
-    monkeypatch.setattr(mcp, "today_utc", lambda: TODAY)
+    monkeypatch.setattr(retirements, "today_utc", lambda: TODAY)
     monkeypatch.setattr(pricing, "datetime", Clock)
     return tmp_path
 

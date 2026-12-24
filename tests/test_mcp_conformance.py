@@ -13,7 +13,7 @@ from typing import Any
 
 import pytest
 
-from llm_preflight import mcp
+from llm_preflight import mcp, mcp_schema
 from llm_preflight.attestation import attest_result
 
 SUPPORTED_KEYWORDS = {
@@ -128,7 +128,7 @@ def schema_keywords(schema: dict[str, Any]) -> set[str]:
 
 
 def _tools() -> dict[str, dict[str, Any]]:
-    return {tool["name"]: tool for tool in mcp._tools()}
+    return {tool["name"]: tool for tool in mcp_schema.tools()}
 
 
 def _call(workspace, name: str, arguments: dict[str, Any]) -> dict[str, Any]:

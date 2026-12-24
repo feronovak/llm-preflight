@@ -35,7 +35,7 @@ jobs:
           package-version: "2.34.1"
 
   approved-check:
-    # The paid check runs only for a repository owner, member or collaborator
+    # The paid check runs only for an owner, member or collaborator with write access
     # who comments `/llm-preflight approve requests=N max-usd=X plan=<8 hex>`
     # on the pull request. The Action also checks that the pull request is
     # the bot branch of this repository.

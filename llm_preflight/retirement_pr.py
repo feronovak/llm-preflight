@@ -50,7 +50,7 @@ MAX_COMMENT_BYTES = 4096
 _APPROVAL = re.compile(
     r"/llm-preflight approve requests=(\d+) max-usd=(\d+(?:\.\d+)?) plan=([0-9a-f]{8})"
 )
-_LOGIN = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})")
+_LOGIN = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9_-]{0,38})")
 _AFFECTED = {"retired", "retiring"}
 _OVERRIDES = "contract_row_has_overrides"
 _NOT_COVERED = "contract_row_not_covered"

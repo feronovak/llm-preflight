@@ -149,6 +149,7 @@ elif command == ["pr", "edit"]:
     if option("--title"):
         put("title", option("--title"))
     shutil.copy(option("--body-file"), state / "body")
+    put("edited", "true")
 elif command == ["pr", "ready"]:
     put("draft", "true" if "--undo" in args else "false")
 elif command == ["pr", "view"]:
@@ -158,9 +159,14 @@ elif command == ["pr", "view"]:
         "headRefName": get("head", "{branch}"),
         "isCrossRepository": get("cross", "false") == "true",
         "state": get("pr_state", "OPEN"),
-        "headRefOid": git("rev-parse", "{branch}"),
+        "headRefOid": get("moved_head") if (state / "edited").exists()
+        and get("moved_head") else git("rev-parse", "{branch}"),
         "commits": [{"oid": str(n)} for n in range(int(count))],
     }, option("--jq"))
+elif command[0] == "api" and args[1].endswith("/permission"):
+    if get("permission_error"):
+        sys.exit("gh: Resource not accessible by integration (HTTP 403)")
+    answer("permission", {"permission": get("permission", "write")}, option("--jq"))
 elif command[0] == "api":
     sha = args[1].rsplit("/", 1)[1]
     parents = git("rev-list", "--parents", "-n1", sha).split()[1:]
@@ -279,13 +285,14 @@ class Sandbox:
         smoke="pass",
         env_file="",
         attempt="1",
+        login="maintainer",
     ):
         event = {
             "action": action,
             "comment": {
                 "body": comment,
                 "author_association": association,
-                "user": {"login": "maintainer"},
+                "user": {"login": login},
                 "html_url": "https://github.com/acme/app/pull/1#issuecomment-1",
             },
             "issue": {"number": 1},
@@ -485,6 +492,77 @@ def test_not_passing_check_updates_the_body_and_keeps_the_draft(
     assert result.returncode == exit_code, result.stderr
     assert prepared.pr("draft") == "true"
     assert f"**Verdict: {state}**" in prepared.pr("body")
+
+
+@pytest.mark.parametrize("permission", ["read", "none", ""])
+def test_approval_needs_write_permission_on_the_repository(prepared, permission):
+    (prepared.gh_state / "permission").write_text(permission)
+
+    result = prepared.approve(prepared.checkout(), prepared.approval_line())
+
+    assert result.returncode == 0, result.stderr
+    assert "does not have write access" in result.stdout
+    assert prepared.provider_requests() == 0
+    assert prepared.pr("draft") == "true"
+
+
+def test_approval_spends_nothing_when_the_permission_cannot_be_read(prepared):
+    (prepared.gh_state / "permission_error").write_text("yes")
+
+    result = prepared.approve(prepared.checkout(), prepared.approval_line())
+
+    assert result.returncode != 0
+    assert prepared.provider_requests() == 0
+    assert prepared.pr("draft") == "true"
+
+
+def test_login_with_an_underscore_may_approve(prepared):
+    result = prepared.approve(
+        prepared.checkout(), prepared.approval_line(), login="mona-cat_octo"
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert prepared.provider_requests() == 1
+    assert prepared.pr("draft") == "false"
+    assert any(
+        "/collaborators/mona-cat_octo/permission" in c for c in prepared.gh_log()
+    )
+
+
+def test_admin_may_approve(prepared):
+    (prepared.gh_state / "permission").write_text("admin")
+
+    result = prepared.approve(prepared.checkout(), prepared.approval_line())
+
+    assert result.returncode == 0, result.stderr
+    assert prepared.pr("draft") == "false"
+
+
+def test_head_that_moves_during_the_check_keeps_the_draft(prepared):
+    (prepared.gh_state / "moved_head").write_text("0" * 40)
+
+    result = prepared.approve(prepared.checkout(), prepared.approval_line())
+
+    assert result.returncode == EXIT_FAIL, result.stderr
+    assert "moved" in result.stdout
+    assert prepared.provider_requests() == 1
+    assert prepared.pr("draft") == "true"
+
+
+def test_head_that_moves_turns_a_ready_pull_request_back_into_a_draft(prepared):
+    line = prepared.approval_line()
+    first = prepared.approve(prepared.checkout(), line)
+    assert first.returncode == 0, first.stderr
+    assert prepared.pr("draft") == "false"
+    # The stub moves the head at the body edit of the run that follows.
+    (prepared.gh_state / "edited").unlink()
+    (prepared.gh_state / "moved_head").write_text("0" * 40)
+
+    second = prepared.approve(prepared.checkout(), line)
+
+    assert second.returncode == EXIT_FAIL, second.stderr
+    assert "moved" in second.stdout
+    assert prepared.pr("draft") == "true"
 
 
 @pytest.mark.parametrize("association", ["OWNER", "MEMBER", "COLLABORATOR"])

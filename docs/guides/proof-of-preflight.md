@@ -66,6 +66,19 @@ copies it only when it runs in that same run (same repository, server, run
 and commit). Anywhere else, including a later job or a laptop, the record
 says `local` and `attest` prints why.
 
+With `--config`, `attest` also refuses (exit 2) a config the result did not
+run: its contract, prompts and routes, under the result's own selection, must
+be the ones the result fingerprinted. So a config edited since the run, or a
+run of only some of its models (`--changed-since` or an interactive
+selection), is refused. A selected name that reads as a key is stored as
+`[REDACTED]` and matched against the config's names; with too many such names
+to tell which ran, the config is refused too. The routes of a config with catalogue `discovery`
+cannot be listed offline, so its contract and prompts are compared, and each
+model it lists must be among the recorded routes.
+A result that does not record the request options of its prompts, made by an
+earlier version, is too old to compare and is refused too: run the check again.
+Without `--config`, the recorded config file is read and not compared.
+
 `verify` reports integrity (the record's shape, its fingerprints, its
 internal consistency, and whether the result file it names still matches its
 digest) and freshness (its age and the retirement status of its routes)

@@ -127,6 +127,27 @@ def _invalid_output_count(samples: list[dict[str, Any]]) -> int:
     return sum(sample.get("valid_output") is False for sample in samples)
 
 
+STOP_ON_MODES = ("api-error", "test-fail", "any-fail")
+
+
+def require_prompt_selection(config: dict[str, Any], profiles: Any) -> None:
+    """Refuse a config with no top-level prompt when no test is selected, and
+    one whose `prompt` is a list or an object."""
+    if "prompt" not in config and not profiles:
+        raise ValueError(
+            "select a custom prompt before running the benchmark: use "
+            "--prompt NAME or --tests NAME,..., or set 'profiles' in the config"
+        )
+    require_text_prompt(config.get("prompt"))
+
+
+def require_text_prompt(prompt: Any) -> None:
+    """Refuse a prompt that is a list or an object."""
+    if isinstance(prompt, (list, dict)):
+        kind = type(prompt).__name__
+        raise ValueError(f"'prompt' must be a string, got {kind}")  # noqa: TRY004
+
+
 def _should_stop(config: dict[str, Any], model_result: dict[str, Any]) -> bool:
     stop_on = config.get("stop_on")
     if config.get("fail_fast") and stop_on is None:
@@ -163,14 +184,35 @@ def validate_prompt_type(config: dict[str, Any]) -> None:
     _reject_number_or_boolean(config, "prompt", "a string")
 
 
+def _drop_null_prompt(config: dict[str, Any]) -> None:
+    """Remove a null `prompt` beside `prompts`, so it reads as not set. A null
+    `prompt` alone still loads."""
+    if config.get("prompts") and config.get("prompt", ...) is None:
+        del config["prompt"]
+
+
+def benchmark_name(config: dict[str, Any]) -> str:
+    """The config's `name` as text. Any JSON value loads, so a result can hold it."""
+    name = config.get("name")
+    return "llm-benchmark" if name is None else str(redact_secrets(name))
+
+
+def result_model_name(model: dict[str, Any]) -> str:
+    """The name a result gives a model: its `name` as text, else its model ID."""
+    name = model.get("name")
+    return str(model.get("model") if name is None else redact_secrets(name))
+
+
 def validate_config_shape(config: Any) -> None:
     """Raise a config error naming the field when a config key has the wrong type.
 
     Only values that failed with a traceback are rejected; falsy and iterable
-    values that earlier versions accepted still load.
+    values that earlier versions accepted still load. A null `prompt` beside
+    `prompts` is removed.
     """
     if not isinstance(config, dict):
         raise ValueError(f"config must be a JSON object, got {type(config).__name__}")  # noqa: TRY004
+    _drop_null_prompt(config)
     _reject_number_or_boolean(config, "models", "a list")
     profiles = config.get("profiles")
     if profiles and not (
@@ -299,7 +341,7 @@ def select_custom_prompt(config: dict[str, Any], name: str) -> dict[str, Any]:
             },
             selected.get("presets"),
         )
-    if "validation" in prompt:
+    if prompt.get("validation") is not None:
         selected["validation"] = dict(prompt["validation"])
         selected.pop("validation_fixtures", None)
     if "validation_fixtures" in prompt:
@@ -485,11 +527,22 @@ def _validate_regex(pattern: Any, location: str) -> None:
         raise ValueError(f"{location} is not a valid regex: nested too deeply") from exc
 
 
+def _validate_stop_on(config: dict[str, Any]) -> None:
+    """Refuse a stop rule the run would silently never apply."""
+    stop_on = config.get("stop_on")
+    if stop_on and stop_on not in ("none", *STOP_ON_MODES):
+        raise ValueError(
+            f"'stop_on' must be one of {', '.join(STOP_ON_MODES)}, "
+            f"got {json.dumps(stop_on)}"
+        )
+
+
 def validate_config_validations(config: dict[str, Any]) -> None:
     """Reject unsupported validation keys and negative run counts before
     planning or spending requests."""
     run_counts(config)
     run_concurrency(config)
+    _validate_stop_on(config)
     _prepare_config_image_inputs(config)
     duplicate = duplicate_model_entry_error(config.get("models", []))
     if duplicate:
@@ -990,9 +1043,13 @@ def run_benchmark(
         request_options["_image_base_dir"] = config.get("_config_dir")
     validation = config.get("validation", {})
     profiles = selected_profiles(config, profile_selector)
-    if "prompt" not in config and not profiles:
-        raise ValueError("select a custom prompt before running the benchmark")
+    require_prompt_selection(config, profiles)
     prompt = config.get("prompt", "")
+    if prompt is None:
+        # Refused here, before any request: there is nothing to send or hash.
+        if not profiles:
+            raise ValueError("'prompt' must be a string, got null")
+        prompt = ""
     models_result = []
     discovery_notes: list[dict[str, str]] = []
     pricing_resolution = resolve_pricing(resolve_models(config, notes=discovery_notes))
@@ -1112,7 +1169,7 @@ def run_benchmark(
                         sample.pop("response", None)
                     samples.append(sample)
         model_result = {
-            "name": model.get("name", model["model"]),
+            "name": result_model_name(model),
             "model": model["model"],
             "provider": model.get("provider", "openai_compatible"),
             # What the provider said answered, warmups included; never inferred.
@@ -1198,7 +1255,7 @@ def run_benchmark(
         "schema_version": 1,
         "run_id": str(uuid.uuid4()),
         "timestamp": datetime.now(timezone.utc).isoformat(),
-        "benchmark": config.get("name", "llm-benchmark"),
+        "benchmark": benchmark_name(config),
         "prompt_name": config.get("prompt_name"),
         "prompt_sha256": hashlib.sha256(prompt.encode()).hexdigest(),
         "prompt_chars": len(prompt),
@@ -1295,12 +1352,18 @@ def redact_result(result: dict[str, Any]) -> dict[str, Any]:
     return redacted
 
 
+# The longest config name in a result file name. With the timestamp, run ID and
+# suffix it stays under the 255 bytes a file system allows.
+_FILE_NAME_CHARS = 100
+
+
 def save_result(result: dict[str, Any], output_dir: Path) -> Path:
     result = redact_result(result)
     output_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
     output_dir.chmod(0o700)
     stamp = result["timestamp"].replace(":", "").replace("+00:00", "Z")
     name = re.sub(r"[^a-zA-Z0-9_.-]+", "-", result["benchmark"]).strip("-")
+    name = name[:_FILE_NAME_CHARS]
     path = output_dir / f"{stamp}-{name}-{result['run_id'][:8]}.json"
     _write_private(path, json.dumps(result, indent=2) + "\n")
     _write_private(path.with_suffix(".md"), report(result))

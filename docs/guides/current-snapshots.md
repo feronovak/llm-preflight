@@ -353,7 +353,7 @@ The tool keeps its existing 256-token default and any explicit output cap.
 Google recommends at least 32,768 for existing applications with smaller caps;
 review that increase against your own budget. The bounded
 [`gemini-4-carbon.json`](../../examples/gemini-4-carbon.json) example explicitly
-chooses 32,768 tokens, `LOW` thinking, one request, no retries and a $0.35
+chooses 32,768 tokens, `LOW` thinking, one request, no retries and a $0.66
 estimated-cost ceiling. Preview and check its local fixtures without spending, from a **source
 checkout** (the wheel does not ship `examples/`):
 

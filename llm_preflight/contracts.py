@@ -29,8 +29,13 @@ _SCHEMA_TYPES = {"object", "array", "string", "number", "integer", "boolean"}
 _REASON_RESPONSE_CHARS = 80
 
 
-def validation_evaluator(validation: dict[str, Any]) -> dict[str, Any]:
-    """Translate the public validation configuration to the profile evaluator."""
+def validation_evaluator(validation: dict[str, Any] | None) -> dict[str, Any]:
+    """Translate the public validation configuration to the profile evaluator.
+
+    A null `validation` is not set. It stays in the config, so the contract
+    fingerprint of a config that holds one does not change.
+    """
+    validation = validation or {}
     evaluators: list[dict[str, Any]] = []
     if "json_schema" in validation:
         evaluator = {"type": "json_schema", "schema": validation["json_schema"]}
@@ -93,7 +98,7 @@ def validate_contract_config(config: dict[str, Any]) -> None:
     """Validate optional response fixtures and canonical tool definitions."""
     _validate_output_contract(config.get("validation"), "validation")
     _validate_fixtures(config.get("validation_fixtures"), "validation_fixtures")
-    if config.get("validation_fixtures") and "validation" not in config:
+    if config.get("validation_fixtures") and config.get("validation") is None:
         raise ValueError(
             "validation_fixtures require a validation at the same level; "
             "place fixtures for a custom prompt inside that prompt"
@@ -108,7 +113,7 @@ def validate_contract_config(config: dict[str, Any]) -> None:
                 prompt.get("validation_fixtures"),
                 f"prompt {name}.validation_fixtures",
             )
-            if prompt.get("validation_fixtures") and "validation" not in prompt:
+            if prompt.get("validation_fixtures") and prompt.get("validation") is None:
                 raise ValueError(
                     f"prompt {name}.validation_fixtures require prompt {name}.validation"
                 )
@@ -395,7 +400,7 @@ def check_contract(config: dict[str, Any]) -> dict[str, Any]:
             prompt["name"]
             for prompt in config.get("prompts", [])
             if isinstance(prompt, dict)
-            and "validation" in prompt
+            and prompt.get("validation") is not None
             and not prompt.get("validation_fixtures")
         ],
         "tools": tool_results,

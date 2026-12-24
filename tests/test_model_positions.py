@@ -1,4 +1,5 @@
 import json
+import re
 import subprocess
 import sys
 import time
@@ -791,6 +792,51 @@ def test_hostile_input_takes_linear_time(tmp_path, name, text):
     assert time.perf_counter() - started < 5
 
 
+_BACKSLASH = "\\"
+
+
+@pytest.mark.parametrize(
+    ("suffix", "text"),
+    [
+        (".js", "=/[" * 20_000),
+        (".js", (_BACKSLASH + "`") * 20_000),
+        (".js", (_BACKSLASH + '"') * 20_000),
+        (".js", (_BACKSLASH + "'") * 20_000),
+        (".js", "`${" * 20_000 + "}" * 20_000 + "x" * 100_000),
+        (".py", "p = {" + '"gpt-4": "é", ' * 30_000 + "}"),
+        (".py", "model (\n" + (_BACKSLASH + "`") * 20_000),
+        (".yaml", "p: {" + '"gpt-4": 1, ' * 20_000 + "}"),
+        (".yaml", " " * 100_000 + '"gpt-4" ' * 5_000),
+        (".yaml", "${{ " * 20_000 + '\na: "gpt-4"'),
+        (".json", (_BACKSLASH + '"') * 20_000),
+        (".toml", (_BACKSLASH + '"') * 20_000),
+        (".toml", '"gpt-4".' * 10_000 + "a = 1"),
+    ],
+    ids=[
+        "script-regex-class",
+        "script-backticks",
+        "script-quotes",
+        "script-single-quotes",
+        "script-templates",
+        "python-one-line",
+        "python-unparsed",
+        "yaml-one-line",
+        "yaml-indent",
+        "yaml-expressions",
+        "json-quotes",
+        "toml-quotes",
+        "toml-dotted",
+    ],
+)
+def test_naming_hostile_input_takes_linear_time(suffix, text):
+    spans = [match.span() for match in re.finditer("gpt-4", text)]
+    started = time.perf_counter()
+
+    naming_spans(text, suffix, spans or [(0, 1)])
+
+    assert time.perf_counter() - started < 5
+
+
 def _named(text, suffix):
     """(all family references, those that only name a model), as (line, ID)."""
     spans = [
@@ -847,6 +893,28 @@ def _named(text, suffix):
         (".js", 'm.startsWith("gpt-4");'),
         (".js", 'm?.endsWith("gpt-4");'),
         (".js", 'm.indexOf("gpt-4");'),
+        (".js", 'if ("gpt-4" in PRICES) {}'),
+        (".js", 'PRICES.hasOwnProperty("gpt-4");'),
+        (".js", 'Object.hasOwn(PRICES, "gpt-4");'),
+        (".js", 'Object.prototype.hasOwnProperty.call(f(a, b), "gpt-4");'),
+        (".js", 'x = ["a", "gpt-4"].indexOf(m);'),
+        (".ts", 'x = PRICES["gpt-4" as Model];'),
+        (".ts", 'x = PRICES["gpt-4" satisfies keyof typeof P];'),
+        (".ts", 'PRICES.get("gpt-4" as Model);'),
+        (".ts", 'PRICES.get("gpt-4" as Map<A, B>, 1);'),
+        (".ts", 'PRICES.set("gpt-4" as const, 1);'),
+        (".ts", 'if ("gpt-4" as string in PRICES) {}'),
+        (".ts", 'const p = {["gpt-4" as const]: 30};'),
+        (".py", 'x = m in frozenset({"gpt-4"})'),
+        (".py", 'x = m not in set(["gpt-4"])'),
+        (".py", 'x = m in tuple(["gpt-4"])'),
+        (".js", 'return />/.test(s) || P["gpt-4"] / 2;'),
+        (".js", 'if (x) /`/.test(s);\nconst p = {"gpt-4": 30};\n`q`;'),
+        (".js", 'while (f(x)) /"/.test(s), P["gpt-4"];'),
+        (".js", 'y = i++ / 2; const p = {"gpt-4": 30}; z = w / 2;'),
+        (".js", 'y = i-- / 2; const p = {"gpt-4": 30}; z = w / 2;'),
+        (".ts", 'y = n! / 2; const p = {"gpt-4": 30}; z = w / 2;'),
+        (".ts", 'y = a.default! / 2 + P["gpt-4"] / 2;'),
         (".js", 'const x = require("./prices").default["gpt-4"];'),
         (".js", 'const x = (await import("./p.js")).default["gpt-4"];'),
         (".js", 'const x = P?.new["gpt-4"];'),
@@ -907,6 +975,14 @@ def test_comparisons_and_lookups_are_kept(suffix, text):
         (".py", 'x = m == pick("gpt-4")'),
         (".py", '{"default": "gpt-4"}'),
         (".js", 'openai("gpt-4");'),
+        (".js", 'selectedModel.set("gpt-4");'),
+        (".ts", 'signal.set("gpt-4" as Model,);'),
+        (".js", 'Object.assign(target, "gpt-4");'),
+        (".js", 'Object.hasOwn("gpt-4", key);'),
+        (".js", 'for (const k in PRICES) run("gpt-4");'),
+        (".ts", 'run("gpt-4" as Model);'),
+        (".py", 'x = m in pick(["gpt-4"])'),
+        (".py", 'x = set(["gpt-4"])'),
         (".js", 'f(["gpt-4"]).includes(m);'),
         (".ts", 'f(["gpt-4"] as string[]).includes(m);'),
         (".ts", 'run<Price>("gpt-4");'),

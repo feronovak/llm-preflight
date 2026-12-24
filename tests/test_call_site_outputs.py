@@ -602,3 +602,38 @@ def test_migrate_plan_still_reports_when_no_source_file_is_read(tmp_path, layout
     assert content["call_sites"] is None
     assert content["call_sites_scan"]["files_scanned"] == 0
     assert "calls were not checked" in " ".join(content["warnings"])
+
+
+def test_migrate_lists_calls_when_the_replacement_is_in_the_config(
+    tmp_path, monkeypatch, capsys
+):
+    root = _project(tmp_path / "p", _call(OLD), models=(OLD, NEW))
+
+    report = _migrate(monkeypatch, capsys, root, "--source", root)
+
+    assert report["models"][0]["outcome"] == "replacement_in_config"
+    assert _listed(report) == [(2, "still_breaks")]
+
+
+def test_fix_pr_leaves_out_a_call_in_a_file_without_the_swap(
+    tmp_path, monkeypatch, capsys
+):
+    root = _project(tmp_path / "p", _call(OLD))
+    joined = "client.messages.create(model='claude-' 'old', temperature=0)\n"
+    (root / "other.py").write_text("import anthropic\n" + joined)
+
+    result, body = _fix(monkeypatch, capsys, root)
+
+    assert [site["path"] for site in result["call_sites"]] == ["app.py"]
+    assert "| `other.py:2` |" not in body
+
+
+def test_fix_pr_table_leaves_out_a_call_that_only_may_break(
+    tmp_path, monkeypatch, capsys
+):
+    root = _project(tmp_path / "p", _call(OLD, "temperature=1"))
+
+    result, body = _fix(monkeypatch, capsys, root)
+
+    assert [site["result"] for site in result["call_sites"]] == ["needs_review"]
+    assert "Calls that still break after this swap" not in body

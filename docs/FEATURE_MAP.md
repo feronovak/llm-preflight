@@ -1,6 +1,6 @@
 # Product map
 
-**Last reviewed:** 2026-12-22 · **As of:** v2.33.0
+**Last reviewed:** 2026-12-22 · **As of:** v2.34.0
 
 What this tool does today. Present tense only — what is open belongs in the
 maintainer's private planning, what shipped belongs in [`CHANGELOG.md`](../CHANGELOG.md).
@@ -19,7 +19,7 @@ module names.
 | `--audit-source` — audit literal model IDs in a repository with pricing and retirement snapshot verdicts, no provider requests | live | `source_audit.py`, `model_positions.py`, `git.py`, `retirements.py`, `cli.py` |
 | Bundled model retirement snapshot of official Anthropic, OpenAI, selected Gemini, Meta (Contributor-mode removals), MiniMax (retired models), Mistral (deprecated and retired), Foundry (`MAI-Thinking-1`) and Amazon Bedrock (Region-dated EOL rows) sources, including Gemini aliases with no shutdown date that route to a newer model (recorded active), with a three-state verdict in the scan, doctor and dry-run | live | `retirements.py`, `features.py`, `cli.py`, `docs/guides/retirements.md` |
 | Model rows as package data, a user overlay (`.llm-preflight/models.json`, `--models-data`), data source and age in output, and replacement chains | 2.33.0 | `data/models.json`, `model_data.py`, `retirements.py`, `pricing.py`, `docs/reference/configuration.md` |
-| Call-site check in `--audit-source` and MCP `audit_source`: which Anthropic Messages calls in Python still break after a model swap, by rules and per-model behaviour held as data; `--fail-on-call-sites` is opt-in; `migrate`, `migrate_plan` and the `retirement-pr` body list the calls to change with the ID | unreleased | `call_sites.py`, `migrate.py`, `retirement_pr.py`, `model_positions.py`, `data/models.json`, `docs/guides/retirements.md` |
+| Call-site check in `--audit-source` and MCP `audit_source`: which Anthropic Messages calls in Python still break after a model swap, by rules and per-model behaviour held as data; `--fail-on-call-sites` is opt-in; `migrate`, `migrate_plan` and the `retirement-pr` body list the calls to change with the ID | 2.34.0 | `call_sites.py`, `migrate.py`, `retirement_pr.py`, `model_positions.py`, `data/models.json`, `docs/guides/retirements.md` |
 | `--change-plan [REF]` — inspect tracked, staged, and untracked Git changes for static LLM contract signals and recommend no-spend checks | live | `change_plan.py`, `git.py`, `source_audit.py`, `cli.py` |
 | `--contract-check` — local accepted/rejected validator fixtures, local image-fixture safety checks, and canonical tool-definition linting, without provider requests | live | `contracts.py`, `images.py`, `runner.py`, `cli.py` |
 | `--baseline` / `--ci` — compare against a previous result, fail when thresholds regress | live | `cli.py` |

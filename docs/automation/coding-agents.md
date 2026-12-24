@@ -1,6 +1,6 @@
 # LLM and coding-agent guide
 
-**Last reviewed:** 2026-12-22 · **As of:** v2.33.0
+**Last reviewed:** 2026-12-22 · **As of:** v2.34.0
 
 Use this tool to collect evidence for a model change. It validates explicit
 output contracts, measures requests from the current host, and estimates cost.
@@ -30,6 +30,10 @@ It does not judge semantic quality or authorize a production rollout.
    `pass`, and every model with `data_source: "overlay"` and no
    `bundled_status`. `--audit-source --json` lists every reference; the MCP
    `audit_source` tool needs `all: true` for that.
+   From 2.34.0 the source audit also returns `call_sites` and `call_summary`:
+   report the [calls that still break after a swap](../guides/retirements.md#calls-that-still-break-after-a-swap)
+   and those that need review. No breaking call is not proof that nothing has to
+   change.
 3. Treat a validator failure as evidence, not a reason to weaken the validator.
    Inspect a saved response or add an explicitly approved contract change.
 4. Do not infer a provider for an unknown model ID. Use explicit

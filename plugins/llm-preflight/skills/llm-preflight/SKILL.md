@@ -27,6 +27,10 @@ An unknown model has `model: null`: read its `path` at `line` to see it.
 to create a benchmark; the other MCP tools read an existing config and do not
 create it.
 
+Report `call_sites` with a result of `still_breaks` or `needs_review` too: an
+SDK call that needs more than the new model ID. The check is advisory and reads
+only Anthropic Messages calls in Python.
+
 Verdicts can come from the workspace's models data file
 (`.llm-preflight/models.json`), which replaces bundled rows and which anyone who
 can write to the workspace can change, you included. When `models_data` is not

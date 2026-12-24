@@ -461,3 +461,18 @@ def test_json_schema_reports_nested_array_paths_and_enum():
 
     assert result["valid"] is False
     assert result["error"] == "questions[0].options must contain at most 4 items"
+
+
+@pytest.mark.parametrize("policy", ["prose_tolerant", "first_json_value"])
+@pytest.mark.parametrize(
+    "response",
+    ['Draft {oops] then {"a": 1}', 'Draft [oops} then {"a": 1}'],
+    ids=["brace-closed-by-bracket", "bracket-closed-by-brace"],
+)
+def test_nothing_after_a_mismatched_bracket_is_read_as_the_answer(policy, response):
+    result = evaluate_response(
+        response, {"type": "json_object", "parsing_policy": policy}
+    )
+
+    assert result["valid"] is False
+    assert result["error"].startswith("invalid JSON")

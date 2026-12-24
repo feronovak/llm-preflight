@@ -176,3 +176,26 @@ def test_record_probe_tightens_nothing_when_the_ledger_is_a_symbolic_link(tmp_pa
         record_probe(directory / "capabilities.json", _probe())
 
     assert stat.S_IMODE(directory.stat().st_mode) == 0o755
+
+
+def test_a_probe_expires_when_the_provider_fingerprint_changes():
+    ledger = {
+        "probes": {
+            "openai:gpt-test": {
+                "outcome": "text-ready",
+                "fingerprint": "version-1",
+                "observed_at": "2026-10-01T00:00:00+00:00",
+            }
+        }
+    }
+    model = {
+        "provider": "openai",
+        "model": "gpt-test",
+        "catalog_type": "text-candidate",
+        "capabilities": {"fingerprint": "version-2"},
+    }
+
+    [enriched] = apply_probe_evidence([model], ledger)
+
+    assert enriched["catalog_type"] == "text-candidate"
+    assert "catalog_confidence" not in enriched

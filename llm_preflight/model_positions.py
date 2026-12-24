@@ -495,6 +495,11 @@ _KEY_LINE = re.compile(
     r"|[^\"'\[{%#\s](?:[^:#]|:(?!\s|$)|(?<!\s)#)*)"
     r":(?:\s|$)"
 )
+# The templates that open a span in a YAML file, and what closes each.
+_TEMPLATE_OPEN = re.compile(r"\{[{%#]")
+_TEMPLATE_ENDS = {"{{": "}}", "{%": "%}", "{#": "#}"}
+# Every character but the ones that end a line.
+_NO_LINE_END = re.compile("[^\r\n\x0b\x0c\x1c-\x1e\x85\u2028\u2029]")
 _YAML_BLANK = re.compile(r"(?:\s+|#[^\n]*)*")
 _YAML_NOT_TEXT = {"", "~", "null", "true", "false"}
 _YAML_ENTRY = re.compile(
@@ -520,6 +525,27 @@ def _without_comment(line: str) -> str:
     return line
 
 
+def _without_templates(text: str) -> str:
+    """The text with each template span as plain letters, at the same offsets.
+
+    An opener whose closer never comes is left as it is.
+    """
+    parts: list[str] = []
+    copied = position = 0
+    missing: set[str] = set()
+    while opener := _TEMPLATE_OPEN.search(text, position):
+        start, closer = opener.start(), _TEMPLATE_ENDS[opener[0]]
+        found = -1 if closer in missing else text.find(closer, start + 2)
+        if found < 0:
+            missing.add(closer)
+            position = start + 1
+            continue
+        position = found + 2
+        parts += [text[copied:start], _NO_LINE_END.sub("x", text[start:position])]
+        copied = position
+    return "".join(parts) + text[copied:]
+
+
 def _yaml_hits(text: str) -> Iterator[_Hit]:
     block: int | None = None  # indent of the key that opened a block scalar
     listing: tuple[str, int, int | None] | None = None  # key, indent, item indent
@@ -530,19 +556,22 @@ def _yaml_hits(text: str) -> Iterator[_Hit]:
     value_due = True  # whether a node may start on the next line
     scalar: int | None = None  # indent that the rest of a scalar is beyond
     block_scalar = False  # whether that scalar is a block, which may hold `a: b`
-    closing = _LastEnds(text)
-    for offset, line in _lines(text):
+    # Flows and strings are followed without templates; keys are read with them.
+    shapes = _without_templates(text)
+    closing = _LastEnds(shapes)
+    for (offset, line), (_, shape) in zip(_lines(text), _lines(shapes), strict=True):
         rest = None  # of a line where a block string ends
         if quote:
-            end = _STRING_ENDS[quote].match(line)
+            end = _STRING_ENDS[quote].match(shape)
             # Blanked, so that every offset on the line stays where it is.
-            blanked = " " * end.end() + line[end.end() :] if end else ""
+            blanked = " " * end.end() if end else ""
             if depth:  # no key or value is in the text of a string in a flow
                 if not end:
                     continue
-                line, quote = blanked, ""
+                line, shape = blanked + line[end.end() :], blanked + shape[end.end() :]
+                quote = ""
             else:  # a block string is still read for keys, but not for flows
-                rest = blanked
+                rest = blanked + shape[end.end() :] if end else ""
                 quote = "" if end else quote
         indent = len(line) - len(line.lstrip())
         if block is not None:
@@ -552,7 +581,7 @@ def _yaml_hits(text: str) -> Iterator[_Hit]:
         code = _without_comment(line).rstrip()
         if not code:
             continue
-        structure = line if rest is None else rest
+        structure = shape if rest is None else rest
         depth_after = depth
         if scalar is not None and (
             indent <= scalar or not block_scalar and _key_column(code) is not None
@@ -564,7 +593,9 @@ def _yaml_hits(text: str) -> Iterator[_Hit]:
             if rest is None and not depth and not depth_after and opened is None:
                 value = _without_comment(structure).rstrip()
                 block_scalar = _opens_block(value)
-                if block_scalar or not value_due:
+                # A line that starts in a template is no value of its own.
+                templated = shape[indent : indent + 1] != line[indent : indent + 1]
+                if block_scalar or not value_due and not templated:
                     scalar = _scalar_indent(value, block_scalar)
             if opened is not None:
                 mark = structure[opened]
@@ -663,7 +694,6 @@ def _follow_line(code: str, depth: int, node: bool) -> tuple[int, int | None, bo
     """
     end = 0  # of the last token; `node` says whether a node may start there
     closed = 0  # where the last quoted string ends
-    unclosed: set[str] = set()  # template ends the rest of the line does not have
     for token in _NODE_TOKEN.finditer(code):
         position, character = token.start(), token[0]
         if position < end:  # inside a string
@@ -673,14 +703,6 @@ def _follow_line(code: str, depth: int, node: bool) -> tuple[int, int | None, bo
                 continue
             code = code[:position].rstrip()
             break
-        # A `{{ }}` or `{% %}` template action on one line is plain text.
-        closer = {"{{": "}}", "{%": "%}"}.get(code[position : position + 2])
-        if closer and closer not in unclosed:
-            found = code.find(closer, position + 2)
-            if found >= 0:
-                end, node = found + 2, False
-                continue
-            unclosed.add(closer)
         gap = code[end:position]
         starts = _starts_node(
             gap, node, first=not end, in_flow=depth > 0, keyed=end == closed > 0

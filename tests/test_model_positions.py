@@ -1038,3 +1038,46 @@ def test_an_api_key_variable_name_in_a_model_list_is_not_counted(tmp_path):
     text = 'MODELS = [{"api_key_env": "OPENAI_API_KEY", "key_file": "a b"}]\n'  # pragma: allowlist secret
 
     assert _found(tmp_path, "app.py", text)["unresolved"] == []
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "r: {a: b, model:\n  codestral-2501}\n",
+        "r: {\n  model:\n  codestral-2501\n}\n",
+        "r: {\n  models:\n  [\n   codestral-2501, a-1],\n}\n",
+        'r: {\n  "model":\n# note\n"codestral-2501"}\n',
+    ],
+)
+def test_a_flow_value_on_a_line_not_indented_past_its_key_is_found(tmp_path, text):
+    assert "codestral-2501" in _ids(tmp_path, "c.yaml", text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        'const model = process.env.MODEL ||\n  "codestral-2501";\n',
+        'const model = process.env.MODEL\n  ?? "codestral-2501";\n',
+        'const model = process.env.MODEL || /* d */ "codestral-2501";\n',
+        'const model = process.env.MODEL /* e */ || // d\n  "codestral-2501";\n',
+    ],
+)
+def test_an_environment_default_after_a_break_or_comment_is_found(tmp_path, text):
+    assert _ids(tmp_path, "c.ts", text) == ["codestral-2501"]
+
+
+@pytest.mark.parametrize(
+    ("name", "text"),
+    [
+        ("c.ts", "model: /*\n" * 40_000),
+        ("c.ts", "model: /*\n" * 40_000 + "*/\n"),
+        ("c.yaml", "model:\n  a" + " " * 60_000 + "x\n"),
+    ],
+    ids=["unclosed-comments", "far-close", "spaces-on-the-next-line"],
+)
+def test_long_comments_and_next_lines_take_linear_time(tmp_path, name, text):
+    started = time.process_time()
+
+    _found(tmp_path, name, text)
+
+    assert time.process_time() - started < 2

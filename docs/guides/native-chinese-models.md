@@ -1,6 +1,6 @@
 # Direct GLM, DeepSeek and Qwen checks
 
-**Last reviewed:** 2026-12-22 · **As of:** v2.34.0
+**Last reviewed:** 2026-12-22 · **As of:** v2.34.1
 
 These direct routes bypass OpenRouter. Their deterministic protocol fixtures
 pass. The [dated comparison](observed-model-comparison.md) distinguishes native

@@ -1153,8 +1153,9 @@ def test_a_flow_after_a_document_mark_or_a_long_string_is_read(tmp_path, text):
         "r: {note: 'a,\n  model: codestral-2501,\n  b'}\n",
     ],
 )
-def test_text_inside_a_long_yaml_string_is_not_a_model_key(tmp_path, text):
-    assert "codestral-2501" not in _ids(tmp_path, "c.yaml", text)
+def test_a_key_in_the_text_of_a_long_yaml_string_is_named(tmp_path, text):
+    # No line is left unread because a string looks open.
+    assert _ids(tmp_path, "c.yaml", text) == ["codestral-2501"]
 
 
 @pytest.mark.parametrize(
@@ -1559,3 +1560,15 @@ def test_key_and_value_on_one_line_are_split(suffix, text):
 def test_naming_edges(suffix, text):
     found, named = _named(text, suffix)
     assert found == named != []
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        'stop: ["{{"]\nmodel: codestral-2501\nparams: {a: {b: 1}}\nname: "demo"\n',
+        "stop: ['{{', '###']\nmodel: codestral-2501\nreply: 'Hi {{ name }}'\n",
+    ],
+    ids=["braces-in-a-string", "braces-in-a-list"],
+)
+def test_template_marks_in_a_flow_string_hide_no_later_model(tmp_path, text):
+    assert _ids(tmp_path, "c.yaml", text) == ["codestral-2501"]

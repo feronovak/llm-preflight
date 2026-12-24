@@ -1078,21 +1078,31 @@ class Call:
         changed = value.changed or last.changed or inner.changed or entries[1]
         return _scalar(inner.node), changed
 
+    def _last_content(self, name: str) -> _Value | None:
+        """What the last message of a list argument sends as its content."""
+        messages = self.arguments[name].node
+        last = self.scope.resolve(messages.elts[-1])  # type: ignore[attr-defined]
+        entries = _entries(last.node)
+        if entries is None or "content" not in entries[0]:
+            return None
+        return self.scope.resolve(entries[0]["content"])
+
+    def builds_last_turn(self, name: str) -> bool:
+        """Whether the content of the last message is made at run time."""
+        written = self._last_content(name)
+        display = ast.Constant | ast.JoinedStr | ast.List | ast.Tuple | ast.Dict
+        return written is not None and not isinstance(written.node, display)
+
     def writes_last_turn(self, name: str) -> bool:
         """Whether the last message of a list argument has its text written out.
 
         Anything else, such as a reply sent back to continue it, may hold no
         text of the caller's own.
         """
-        messages = self.arguments[name].node
-        last = self.scope.resolve(messages.elts[-1])  # type: ignore[attr-defined]
-        entries = _entries(last.node)
-        if entries is None or "content" not in entries[0]:
+        written = self._last_content(name)
+        if written is None or written.changed:
             return False
-        written = self.scope.resolve(entries[0]["content"])
         content = written.node
-        if written.changed:
-            return False
         if _is_text(content):
             return True
         if not isinstance(content, ast.List | ast.Tuple):
@@ -1121,6 +1131,9 @@ class _Scope:
     mutated: set[str] = field(default_factory=set)
     escaped: set[str] = field(default_factory=set)  # may be held elsewhere
     declared: set[str] = field(default_factory=set)  # `global` or `nonlocal`
+    # In a function or class: the module scope and the constants read from it.
+    module: _Scope | None = None
+    constants: frozenset[str] = frozenset()
 
     def resolve(self, node: ast.expr) -> _Value:
         """A name bound once to a literal as that literal; else the node itself."""
@@ -1128,6 +1141,10 @@ class _Scope:
             return _Value(node)
         if "*" in self.bindings:  # `import *` can rebind any name
             return _Value(node)
+        if self.module is not None and node.id in self.constants:
+            found = self.module.resolve(node)
+            # A wrong value must never fail a build, so a changed one is unread.
+            return _Value(node) if found.changed else found
         values = self.bindings.get(node.id, [])
         value = values[0] if len(values) == 1 else None
         if value is None or not _is_literal(value):
@@ -1174,6 +1191,32 @@ class _Scopes:
                     self.names.setdefault((scope, node.id), []).append(node)
         for node in nodes:
             self._bind(node)
+        self._share_constants(tree, nodes)
+
+    def _share_constants(self, tree: ast.Module, nodes: list[ast.AST]) -> None:
+        """Let every other scope read the module's constants.
+
+        A name is one only when the module binds it once and nothing else binds
+        it, nor any name inside its value: then it means the same everywhere.
+        """
+        if any(_rebinds_by_text(node) for node in nodes):
+            return
+        module = self.scopes[tree]
+        inner = [scope for scope in self.scopes.values() if scope is not module]
+        local = {name for scope in inner for name in scope.bindings}
+        constants = frozenset(
+            name
+            for name, values in module.bindings.items()
+            if name not in local
+            and len(values) == 1
+            and values[0] is not None
+            and not any(
+                isinstance(part, ast.Name) and part.id in local
+                for part in ast.walk(values[0])
+            )
+        )
+        for scope in inner:
+            scope.module, scope.constants = module, constants
 
     def _enclosing_nodes(self, node: ast.AST) -> Iterator[ast.AST]:
         """The scope of a node and every scope around it."""
@@ -1278,6 +1321,18 @@ class _Scopes:
                 scope.mutated.add(name)
 
 
+def _rebinds_by_text(node: ast.AST) -> bool:
+    """Whether a node can bind a module name the file does not spell as one."""
+    if isinstance(node, ast.Name):
+        return node.id in {"exec", "globals"}
+    # `sys.modules[__name__]`, the module as an object.
+    return (
+        isinstance(node, ast.Subscript)
+        and isinstance(node.slice, ast.Name)
+        and node.slice.id == "__name__"
+    )
+
+
 def _declared_names(node: ast.AST) -> list[str]:
     """The names a node binds without an `ast.Name`."""
     if isinstance(node, ast.arg):
@@ -1380,9 +1435,6 @@ class _Response:
 
     def __init__(self, tree: _Scopes, call: ast.Call) -> None:
         self.parents = tree.parents
-        self.call = call
-        # Per test and block: where in the test the block's type is checked.
-        self.checks: dict[tuple[ast.expr, str], int | None] = {}
         scope = tree.scope_of[call]
         self.declared = tree.scopes[scope].declared
         self.in_class = isinstance(scope, ast.ClassDef)
@@ -1465,59 +1517,9 @@ class _Response:
         outer = self.parents[node]
         if isinstance(node.slice, ast.Constant) and node.slice.value == 0:
             typed = isinstance(outer, ast.Attribute) and outer.attr == "type"
-            self.reads_first_block |= not (typed or self._is_guarded(node))
+            self.reads_first_block |= not typed
         elif _scalar(node.slice) != -1:
             self.leaves = True
-
-    def _is_guarded(self, block: ast.Subscript) -> bool:
-        """Whether `block` is read only where its own type was just checked."""
-        name = _first_block(block)
-        if name is None:
-            return False
-        node: ast.AST = block
-        while not isinstance(node, _SCOPES):
-            parent = self.parents[node]
-            if self._guards(parent, node, name):
-                return not self._holds_call(parent)
-            node = parent
-        return False
-
-    def _guards(self, parent: ast.AST, node: ast.AST, name: str) -> bool:
-        """Whether `node` runs only after `parent` found the type of `name[0]`."""
-        if isinstance(parent, ast.IfExp):
-            return (
-                node is parent.body and self._checked_at(parent.test, name) is not None
-            )
-        if isinstance(parent, ast.If):
-            return (
-                node is not parent.test
-                and node not in parent.orelse
-                and self._checked_at(parent.test, name) is not None
-            )
-        if isinstance(parent, ast.BoolOp):
-            at = self._checked_at(parent, name)
-            return at is not None and node not in parent.values[: at + 1]
-        return False
-
-    def _checked_at(self, test: ast.expr, name: str) -> int | None:
-        """Which operand of an `and`, or the lone test (0), checks the type."""
-        key = (test, name)
-        if key not in self.checks:
-            values = [test]
-            if isinstance(test, ast.BoolOp):
-                values = test.values if isinstance(test.op, ast.And) else []
-            self.checks[key] = next(
-                (i for i, value in enumerate(values) if _checks_type(value, name)),
-                None,
-            )
-        return self.checks[key]
-
-    def _holds_call(self, node: ast.AST) -> bool:
-        """Whether the call is made again inside `node`, after its test."""
-        inner: ast.AST | None = self.call
-        while inner is not None and inner is not node:
-            inner = self.parents.get(inner)
-        return inner is node
 
     def _selects_by_type(self, loop: ast.AST) -> bool:
         """Whether a loop over `content` looks at each block's type."""
@@ -1539,33 +1541,6 @@ class _Response:
             if isinstance(checked, ast.Name) and checked.id == target.id:
                 return True
         return False
-
-
-def _first_block(node: ast.expr) -> str | None:
-    """The dotted name `x` of `x[0]`; None for anything else."""
-    if not (
-        isinstance(node, ast.Subscript)
-        and isinstance(node.slice, ast.Constant)
-        and node.slice.value == 0
-    ):
-        return None
-    root = node.value
-    while isinstance(root, ast.Attribute):
-        root = root.value
-    return _dotted(node.value) if isinstance(root, ast.Name) else None
-
-
-def _checks_type(test: ast.expr, name: str) -> bool:
-    """Whether `test` is `<name>[0].type == "<literal>"`."""
-    return (
-        isinstance(test, ast.Compare)
-        and len(test.ops) == 1
-        and isinstance(test.ops[0], ast.Eq)
-        and isinstance(test.left, ast.Attribute)
-        and test.left.attr == "type"
-        and _first_block(test.left.value) == name
-        and bool(_text(test.comparators[0]))
-    )
 
 
 def _scalar(node: ast.expr) -> Any:

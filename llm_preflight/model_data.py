@@ -270,7 +270,7 @@ def _call_rule(rule: Any, where: str) -> None:
     keys = ("match", "arguments", "message", "fix", "effect", "accepted_effect")
     reading = ("off_values", "on_values", "off_only_without")
     forcing = ("forced_by", "forced_values", "forced_with")
-    _object(rule, where, (*keys, "roles", *reading, *forcing, "unchecked_with"))
+    _object(rule, where, (*keys, "roles", *reading, *forcing))
     _require(
         rule.get("match") in MATCHERS,
         f"{where} match must be one of {', '.join(MATCHERS)}",
@@ -296,23 +296,6 @@ def _call_rule(rule: Any, where: str) -> None:
         and all(isinstance(v, str) and _NAME.fullmatch(v) for v in without.values()),
         f"{where} off_only_without must map a value to an argument name",
     )
-    if "unchecked_with" in rule:
-        _unchecked_with(rule, f"{where} unchecked_with")
-
-
-def _unchecked_with(rule: dict[str, Any], where: str) -> None:
-    """`{accepted value: {argument: [values]}}`, read by `argument_values` only."""
-    _require(rule["match"] == "argument_values", f"{where} needs argument_values")
-    entries = rule["unchecked_with"]
-    _require(
-        isinstance(entries, dict)
-        and all(isinstance(other, dict) and other for other in entries.values()),
-        f"{where} must map a value to the values of other arguments",
-    )
-    for value, others in entries.items():
-        for argument, values in others.items():
-            _names([argument], f"{where}.{value} arguments")
-            _names(values, f"{where}.{value}.{argument}")
 
 
 def _call_rules(document: dict[str, Any], bundled: CallRules) -> CallRules:
@@ -372,9 +355,26 @@ def _behaviour_row(
         if name == "as_of":
             continue
         _require(name in known, f"{where} names the unknown rule {name!r}")
-        _object(entry, f"{where}.{name}", ("accepts", "source_url", "note"))
+        keys = ("accepts", "source_url", "note", "refused_with")
+        _object(entry, f"{where}.{name}", keys)
         _source_url(entry.get("source_url"), f"{where}.{name} source_url")
         _accepts(entry.get("accepts"), known[name], f"{where}.{name} accepts")
+        if "refused_with" in entry:
+            _refused_with(entry, known[name], f"{where}.{name} refused_with")
+
+
+def _refused_with(entry: dict[str, Any], rule: dict[str, Any], where: str) -> None:
+    """Accepted values the model refuses next to another argument's values."""
+    _require(
+        rule["match"] == "argument_values",
+        f"{where} needs a rule that matches argument_values",
+    )
+    keys = ("accepted", "argument", "values", "source_url")
+    refusal = _object(entry["refused_with"], where, keys)
+    _names(refusal.get("accepted"), f"{where} accepted")
+    _names([refusal.get("argument")], f"{where} argument")
+    _names(refusal.get("values"), f"{where} values")
+    _source_url(refusal.get("source_url"), f"{where} source_url")
 
 
 def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:

@@ -6,10 +6,11 @@ All notable changes to this project are documented here.
 
 ### Fixed
 
-- Call-site check: a call whose model cannot be read is now counted and shown as needing review also in a file that does not import `anthropic`. The number of calls found and needing review can rise. See [calls that still break after a swap](docs/guides/retirements.md#calls-that-still-break-after-a-swap).
-- Call-site check: when the model cannot be read and the scan names no replacement, what every listed model refuses or may refuse, such as `temperature=0`, is now reported as `may_break`.
-- Call-site check: forced `tool_choice` with thinking `enabled`, and disabled thinking or `between_tools` at effort `xhigh` or `max`, are no longer reported as `ok` or `swap_only`; they need review. Models data rules gain the optional [`unchecked_with`](docs/reference/configuration-schema.md#call-rules-and-behaviours) field.
-- Call-site check: `content[0]` read only after a check of its type, such as `if r.content[0].type == "text":`, is no longer reported.
+- Call-site check: calls that break and were reported as needing review, or not at all, are now `still_breaks`: a setting read from a module-level constant such as `MODEL = "..."` or `TEMP = 0`, forced `tool_choice` with thinking `enabled`, and effort `xhigh` or `max` with `disabled` thinking (Claude Haiku 5.5, Opus 5) or `between_tools` (Claude Sonnet 5.5). Breaking: with `--ci --fail-on-call-sites`, such calls passed and now exit 1. Without that flag no exit code changes. See [calls that still break after a swap](docs/guides/retirements.md#calls-that-still-break-after-a-swap).
+- Call-site check: a call whose model cannot be read is judged against the models the scan finds elsewhere for that provider, or by what every listed model shares, so a literal `temperature=0` is no longer passed over. It is also counted in a file that does not import `anthropic`, when it passes `max_tokens`.
+- Call-site check: a last assistant turn whose content is built at run time is now `may_break`.
+- Call-site check: `--audit-source` text lists every call with a finding, not only those that break, and states what each was judged against apart from what was not checked.
+- A models data behaviour entry takes the optional [`refused_with`](docs/reference/configuration-schema.md#call-rules-and-behaviours) field.
 
 ## 2.34.0 - 2026-12-24
 

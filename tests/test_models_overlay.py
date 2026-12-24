@@ -298,12 +298,6 @@ def _rule_document(**fields):
     return _document(call_rules={"openai": {"responses": {"r": rule}}})
 
 
-def _checked_document(unchecked_with):
-    rule = {"match": "argument_values", "arguments": ["a.b"]}
-    rule.update({"message": "m", "fix": "f", "unchecked_with": unchecked_with})
-    return _document(call_rules={"openai": {"responses": {"r": rule}}})
-
-
 INVALID = {
     "not json": "{",
     "not an object": "[]",
@@ -343,13 +337,6 @@ INVALID = {
     "forced_by not text": _rule_document(forced_by=1),
     "forced_values not names": _rule_document(forced_values="any"),
     "forced_with not names": _rule_document(forced_with=[]),
-    "unchecked_with not an object": _checked_document(["a"]),
-    "unchecked_with value without arguments": _checked_document({"any": {}}),
-    "unchecked_with values not names": _checked_document({"any": {"a.b": "x"}}),
-    "unchecked_with argument not a name": _checked_document({"any": {"a b": ["x"]}}),
-    "unchecked_with on another matcher": _rule_document(
-        unchecked_with={"any": {"a": ["x"]}}
-    ),
     "deep nesting": "[" * 100_000,
 }
 
@@ -1073,6 +1060,23 @@ def _behaviour(rule, entry):
     return {"behaviours": {"anthropic": {"claude-x": row}}}
 
 
+def _refused(rule="thinking_type", **change):
+    refusal = {
+        "accepted": ["disabled"],
+        "argument": "output_config.effort",
+        "values": ["max"],
+        "source_url": URL,
+        **change,
+    }
+    accepts = {"thinking.type": ["disabled"]} if rule == "thinking_type" else False
+    entry = {"accepts": accepts, "source_url": URL, "refused_with": refusal}
+    return _behaviour(rule, entry)
+
+
+def test_a_refused_with_condition_is_accepted(project):
+    model_data.load_overlay(_overlay(project, **_refused()), DEFAULT)
+
+
 def _call_rule(name, match, argument):
     rule = {"match": match, "arguments": [argument], "message": "m", "fix": "f"}
     return {"call_rules": {"anthropic": {"messages": {name: rule}}}}
@@ -1090,6 +1094,12 @@ def _call_rule(name, match, argument):
             "every argument",
         ),
         (_behaviour("assistant_prefill", {"accepts": False}), "source_url"),
+        (_refused("assistant_prefill"), "needs a rule that matches"),
+        (_refused(accepted="disabled"), "must be a list of names"),
+        (_refused(argument="a b"), "must be a list of names"),
+        (_refused(values=[]), "must be a list of names"),
+        (_refused(source_url="http://a.test"), "https URL"),
+        (_refused(extra=1), "unknown keys"),
         (_call_rule("mine", "regex", "x"), "match must be one of"),
         (
             _call_rule("assistant_prefill", "arguments_together", "messages"),

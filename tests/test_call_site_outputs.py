@@ -372,6 +372,21 @@ def test_no_overlay_line_when_no_call_used_one(tmp_path, monkeypatch, capsys):
     assert "Overlay: " not in out
 
 
+def test_text_lists_every_call_with_a_finding_breaking_first(
+    tmp_path, monkeypatch, capsys
+):
+    unread = "client.messages.create(model=s.M, messages=[], temperature=0)\n"
+    quiet = "client.messages.create(model=s.M, messages=[])\n"
+    root = _project(tmp_path / "p", unread, quiet, _call(NEW), models=(NEW,))
+
+    _, out, _ = _cli(monkeypatch, capsys, "--audit-source", root)
+
+    listed = out.split("Calls with findings:")[1]
+    assert listed.index("app.py:4") < listed.index("app.py:2")
+    assert "app.py:3" not in listed
+    assert "1 more call — use --all" in listed
+
+
 # Calls the check cannot place are counted, never dropped.
 
 MODULE_CONSTANT = (
@@ -381,7 +396,8 @@ MODULE_CONSTANT = (
 
 
 def test_fix_pr_says_how_many_calls_it_could_not_place(tmp_path, monkeypatch, capsys):
-    root = _project(tmp_path / "p", MODULE_CONSTANT)
+    unplaced = MODULE_CONSTANT.replace("model=MODEL", "model=settings.MODEL")
+    root = _project(tmp_path / "p", unplaced)
     (root / "broken.py").write_text("client.messages.create(model='x'\n")
 
     result, body = _fix(monkeypatch, capsys, root)

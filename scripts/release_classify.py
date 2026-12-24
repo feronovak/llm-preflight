@@ -110,12 +110,21 @@ _CALL_RULE: dict[str, Any] = {
     "forced_values": [_TEXT],
     "forced_with": [_TEXT],
     "on_values": [_TEXT],
-    "unchecked_with": {"*": {"*": [_TEXT]}},
 }
 # `accepts` is true, false or the accepted values of each argument.
 _BEHAVIOUR_ROW: dict[str, Any] = {
     "as_of": _TEXT,
-    "*": {"accepts": (bool, dict), "source_url": _TEXT, "note": _TEXT},
+    "*": {
+        "accepts": (bool, dict),
+        "source_url": _TEXT,
+        "note": _TEXT,
+        "refused_with": {
+            "accepted": [_TEXT],
+            "argument": _TEXT,
+            "values": [_TEXT],
+            "source_url": _TEXT,
+        },
+    },
 }
 _DOCUMENT: dict[str, Any] = {
     "schema_version": (int,),

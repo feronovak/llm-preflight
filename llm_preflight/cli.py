@@ -42,7 +42,7 @@ from .attestation import (
     verify_record,
 )
 from .call_sites import (
-    named_replacements,
+    named_models,
     overlay_line,
     text_lines,
     unread_models,
@@ -721,15 +721,18 @@ def _audit_call_lines(
     if not summary["found"] and not summary["files_not_parsed"]:
         return []
     lines = [_calls_line(summary)]
-    named = named_replacements(audit["references"])
+    named = named_models(audit["references"], today_utc())
     if note := overlay_line(audit["call_sites"], named, today_utc(), unread):
         lines.append(note)
     sites = audit["call_sites"]
-    if not show_all:
-        sites = [site for site in sites if site["result"] == "still_breaks"]
+    if not show_all:  # what breaks first, then what a rule found may break
+        sites = sorted(
+            (site for site in sites if site["findings"]),
+            key=lambda site: site["result"] != "still_breaks",
+        )
     shown = sites if show_all else sites[:_AUDIT_MODEL_LIMIT]
     if shown:
-        lines.append("Call sites:" if show_all else "Still breaks:")
+        lines.append("Call sites:" if show_all else "Calls with findings:")
     for site in shown:
         lines.extend(text_lines(site))
     hidden = audit["call_summary"]["found"] - len(shown)

@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from llm_preflight import cli, model_data, model_positions, retirements
+from llm_preflight import call_sites, cli, model_data, model_positions, retirements
 from llm_preflight.source_audit import audit_source
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -308,11 +308,10 @@ def test_unreadable_model_without_a_named_replacement_is_not_checked(tmp_path):
 @pytest.mark.parametrize(
     "source",
     [
-        "MODEL = 'claude-sonnet-5-6'\ndef ask():\n    CALL(model=MODEL, EXTRA)\n",
         "class A:\n    model = 'x'\n    def ask(self):\n        CALL(model=self.model, EXTRA)\n",
         "def ask():\n    CALL(model=settings.MODEL, EXTRA)\n",
     ],
-    ids=["module constant", "class attribute", "settings"],
+    ids=["class attribute", "settings"],
 )
 def test_an_unreadable_model_reports_what_every_model_refuses(tmp_path, source):
     source = source.replace("CALL", "client.messages.create")
@@ -325,7 +324,7 @@ def test_an_unreadable_model_reports_what_every_model_refuses(tmp_path, source):
     }
     assert site["result"] == "needs_review"
     assert site["target_model"] is None
-    assert "only rules that hold for every listed model" in site["target_reason"]
+    assert "the rules every listed model shares" in site["target_reason"]
 
 
 def test_an_unreadable_model_hides_what_only_some_models_refuse(tmp_path):
@@ -338,7 +337,9 @@ def test_an_unreadable_model_hides_what_only_some_models_refuse(tmp_path):
 
 @pytest.mark.parametrize("model", ["MODEL", "self.model"])
 def test_a_call_with_an_unreadable_model_counts_without_the_import(tmp_path, model):
-    source = f"from app import client\nclient.messages.create(model={model})\n"
+    source = (
+        f"from app import client\nclient.messages.create(model={model}, max_tokens=9)\n"
+    )
 
     assert _site(tmp_path, source)["result"] == "needs_review"
 
@@ -350,67 +351,265 @@ def test_another_providers_literal_model_is_ignored_without_the_import(tmp_path,
     assert _audit(tmp_path, source)["call_sites"] == []
 
 
+ENABLED = "thinking={'type': 'enabled', 'budget_tokens': 2000}"
+ANY = "tool_choice={'type': 'any'}"
+TOOL = "tool_choice={'type': 'tool', 'name': 't'}"
+
+
+def _effort(thinking, level):
+    return f"thinking={{'type': '{thinking}'}}, output_config={{'effort': '{level}'}}"
+
+
 @pytest.mark.parametrize(
-    ("extra", "model", "unread"),
+    ("model", "extra", "rule"),
     [
-        (
-            "thinking={'type': 'enabled'}, tool_choice={'type': 'any'}",
-            OLD,
-            ["thinking", "tool_choice"],
+        *(
+            (model, f"{ENABLED}, {choice}", "forced_tool_choice")
+            for model in (
+                OLD,
+                "claude-opus-4-5-20251101",
+                "claude-opus-4-6",
+                "claude-sonnet-4-6",
+            )
+            for choice in (ANY, TOOL)
         ),
-        (
-            "thinking={'type': 'enabled'}, tool_choice={'type': 'tool', 'name': 't'}",
-            OLD,
-            ["thinking", "tool_choice"],
+        *(
+            (model, _effort("disabled", level), "thinking_type")
+            for model in ("claude-haiku-5-5", "claude-opus-5")
+            for level in ("xhigh", "max")
         ),
-        (
-            "thinking=cfg, tool_choice={'type': 'any'}",
-            OLD,
-            ["thinking", "tool_choice"],
-        ),
-        (
-            "thinking={'type': 'disabled'}, output_config={'effort': 'xhigh'}",
-            "claude-opus-5",
-            ["output_config", "thinking"],
-        ),
-        (
-            "thinking={'type': 'between_tools'}, output_config={'effort': 'max'}",
-            "claude-sonnet-5-5",
-            ["output_config", "thinking"],
-        ),
-        (
-            "thinking={'type': 'disabled'}, output_config={'effort': level}",
-            "claude-opus-5",
-            ["output_config", "thinking"],
-        ),
+        ("claude-sonnet-5-5", _effort("between_tools", "xhigh"), "thinking_type"),
+        ("claude-sonnet-5-5", _effort("between_tools", "max"), "thinking_type"),
     ],
 )
-def test_a_combination_the_data_does_not_model_is_never_ok(
-    tmp_path, extra, model, unread
-):
+def test_a_documented_400_combination_breaks(tmp_path, monkeypatch, model, extra, rule):
+    # Each row is judged itself, also one whose model is being replaced.
+    row = {"status": "active", "as_of": "2026-12-20", "source_url": "https://a.test"}
+    monkeypatch.setattr(retirements, "PUBLIC_RETIREMENTS", {("openai", "x"): row})
+
     site = _site(tmp_path, _source(extra, model=model))
 
-    assert site["result"] == "needs_review"
-    assert set(unread) <= set(site["not_checked"])
+    assert _effects(site) == {rule: "breaks"}
+    assert site["result"] == "still_breaks"
+    assert site["findings"][0]["source_url"].startswith("https://platform.claude.com/")
 
 
 @pytest.mark.parametrize(
-    ("extra", "model", "messages"),
+    ("model", "extra"),
     [
-        ("thinking={'type': 'enabled'}, tool_choice={'type': 'auto'}", OLD, USER),
-        (
-            "thinking={'type': 'disabled'}, output_config={'effort': 'low'}",
-            "claude-opus-5",
-            USER,
-        ),
-        ("thinking={'type': 'enabled'}", OLD, "PREFILL"),
+        ("claude-opus-4-8", _effort("disabled", "max")),
+        ("claude-opus-4-7", _effort("disabled", "xhigh")),
+        ("claude-opus-4-6", _effort("disabled", "max")),
+        ("claude-sonnet-4-6", _effort("disabled", "max")),
+        ("claude-sonnet-5", _effort("disabled", "max")),
+        ("claude-sonnet-5", "thinking={'type': 'disabled'}, output_config=cfg"),
+        ("claude-opus-5", _effort("disabled", "high")),
+        ("claude-sonnet-5-5", _effort("between_tools", "high")),
+        ("claude-opus-4-6", f"thinking={{'type': 'adaptive'}}, {ANY}"),
+        (OLD, f"thinking={{'type': 'disabled'}}, {ANY}"),
+        (OLD, f"{ENABLED}, tool_choice={{'type': 'auto'}}"),
     ],
 )
-def test_a_modelled_combination_stays_ok(tmp_path, extra, model, messages):
-    messages = PREFILL if messages == "PREFILL" else messages
-    site = _site(tmp_path, _source(extra, model=model, messages=messages))
+def test_a_documented_working_combination_is_ok(tmp_path, model, extra):
+    site = _site(tmp_path, _source(extra, model=model))
 
-    assert (site["result"], site["not_checked"]) == ("ok", [])
+    assert (site["result"], site["findings"], site["not_checked"]) == ("ok", [], [])
+
+
+@pytest.mark.parametrize(
+    ("model", "extra", "unread"),
+    [
+        (OLD, f"thinking=cfg, {ANY}", ["thinking", "tool_choice"]),
+        (
+            "claude-opus-5",
+            "thinking={'type': 'disabled'}, output_config={'effort': level}",
+            ["output_config", "thinking"],
+        ),
+        (
+            "claude-haiku-5-5",
+            "thinking={'type': 'disabled'}, output_config=cfg",
+            ["output_config", "thinking"],
+        ),
+    ],
+)
+def test_a_combination_that_cannot_be_read_is_never_ok(tmp_path, model, extra, unread):
+    site = _site(tmp_path, _source(extra, model=model))
+
+    assert (site["result"], site["findings"]) == ("needs_review", [])
+    assert site["not_checked"] == unread
+
+
+def test_a_changed_combination_never_breaks(tmp_path):
+    body = (
+        "th = {'type': 'disabled'}\noc = {'effort': 'max'}\ntune(oc)\n"
+        "client.messages.create(model='claude-opus-5', thinking=th, output_config=oc)"
+    )
+
+    assert _effects(_judged(tmp_path, body)) == {"thinking_type": "may_break"}
+
+
+# A module-level constant is read like a literal.
+
+
+@pytest.mark.parametrize(
+    ("constants", "arguments"),
+    [
+        (f"MODEL = {NEW!r}", "model=MODEL, temperature=0"),
+        ("TEMP = 0", f"model={NEW!r}, temperature=TEMP"),
+        (f"MODEL = {NEW!r}", "**{'model': MODEL, 'temperature': 0}"),
+        (f"MODEL = {NEW!r}\nKW = {{'model': MODEL}}", "**KW, temperature=0"),
+    ],
+    ids=["model", "value", "spread literal", "spread constant"],
+)
+@pytest.mark.parametrize(
+    "shell",
+    [
+        "def ask():\n    CALL\n",
+        "class A:\n    def ask(self):\n        def inner():\n            CALL\n",
+    ],
+    ids=["function", "nested"],
+)
+def test_a_module_constant_is_read_in_a_function(tmp_path, constants, arguments, shell):
+    call = f"client.messages.create({arguments})"
+    site = _site(
+        tmp_path, f"import anthropic\n{constants}\n{shell.replace('CALL', call)}"
+    )
+
+    assert (site["target_model"], site["result"]) == (NEW, "still_breaks")
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        "def other(MODEL):\n    pass\n",
+        "def other():\n    MODEL = 'x'\n",
+        "class B:\n    MODEL = 'x'\n",
+        "def other():\n    global MODEL\n    MODEL = 'x'\n",
+        "def other():\n    global MODEL\n",
+        "MODEL = 'x'\n",
+        "from settings import MODEL\n",
+        "from settings import *\n",
+        "for MODEL in models:\n    pass\n",
+        "MODEL += '-x'\n",
+        "globals()['MODEL'] = 'x'\n",
+        "globals().update(env)\n",
+        "exec(code)\n",
+        "setattr(sys.modules[__name__], 'MODEL', 'x')\n",
+    ],
+)
+def test_a_rebound_or_shadowed_name_is_not_read(tmp_path, extra):
+    source = (
+        f"import anthropic\nMODEL = {NEW!r}\n{extra}"
+        "def ask():\n    client.messages.create(model=MODEL, temperature=0)\n"
+    )
+
+    site = _site(tmp_path, source)
+
+    assert (site["model"], site["result"]) == (None, "needs_review")
+
+
+@pytest.mark.parametrize(
+    "constants",
+    [
+        "T = 0\nKW = {'temperature': T}\ndef other(T):\n    pass\n",
+        "KW = {'temperature': 0}\ndef other():\n    KW['temperature'] = 1\n",
+        "KW = {'temperature': 0}\nchange(KW)\n",
+    ],
+    ids=["shadowed inside", "changed", "handed out"],
+)
+def test_a_constant_that_may_differ_never_breaks(tmp_path, constants):
+    source = (
+        f"import anthropic\n{constants}def ask():\n    T = 1\n"
+        f"    client.messages.create(model={NEW!r}, **KW)\n"
+    )
+
+    assert _site(tmp_path, source)["result"] == "needs_review"
+
+
+# A call whose model cannot be read is judged against the models the scan names.
+
+UNREAD = (
+    "import anthropic\ndef ask(cfg):\n"
+    "    client.messages.create(model=cfg.model, temperature=0, messages=[])\n"
+)
+
+
+@pytest.mark.parametrize("as_of", ["2026-12-20", "2026-01-01"], ids=["active", "stale"])
+def test_an_unreadable_model_is_judged_against_a_model_named_elsewhere(
+    tmp_path, monkeypatch, as_of
+):
+    row = {"status": "active", "as_of": as_of, "source_url": "https://a.test/x"}
+    monkeypatch.setattr(retirements, "PUBLIC_RETIREMENTS", {("anthropic", NEW): row})
+    (tmp_path / "config.yaml").write_text(f"model: {NEW}\n")
+
+    site = _site(tmp_path, UNREAD)
+
+    assert site["target_reason"] == f"model not readable; judged against {NEW}"
+    assert _effects(site) == {"sampling_parameters": "may_break"}
+
+
+def test_a_named_model_without_a_behaviour_row_keeps_the_shared_rules(tmp_path):
+    (tmp_path / "config.yaml").write_text("model: claude-unheard-of-9\n")
+
+    site = _site(tmp_path, UNREAD)
+
+    assert "the rules every listed model shares" in site["target_reason"]
+    assert _effects(site) == {"sampling_parameters": "may_break"}
+
+
+def test_another_wrapper_without_max_tokens_is_not_counted(tmp_path):
+    source = "from mylib import llm\nllm.messages.create(model=name, temperature=0)\n"
+
+    assert _audit(tmp_path, source)["call_sites"] == []
+
+
+# A first block read is reported whatever its type check says.
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "r = CALL\nif r.content[0].type == 'text':\n    print(r.content[0].text)",
+        "r = CALL\nif r.content[0].type == 'thinking':\n    print(r.content[0].text)",
+        "r = CALL\nprint(r.content[0].text if r.content[0].type == 'text' else '')",
+    ],
+    ids=["text check", "thinking check", "conditional"],
+)
+def test_a_first_block_read_behind_a_type_check_is_reported(tmp_path, body):
+    assert _effects(_judged(tmp_path, body)) == {"first_block_read": "may_break"}
+
+
+# A last assistant turn built at run time may be a prefill.
+
+
+@pytest.mark.parametrize(
+    "content",
+    ["start", "cfg.start", "build()", "parts[0]", "'{' + tail", "r0.content"],
+)
+def test_an_assistant_turn_with_runtime_content_may_break(tmp_path, content):
+    site = _site(tmp_path, _last_turn(content))
+
+    assert _effects(site) == {"assistant_prefill": "may_break"}
+    assert site["not_checked"] == ["messages"]
+
+
+# Text.
+
+
+def test_the_text_states_what_judged_a_call_apart_from_what_was_not_checked(tmp_path):
+    lines = call_sites.text_lines(_site(tmp_path, UNREAD))
+
+    assert lines[-1] == "    Not checked: model"
+    assert lines[-2] == (
+        "    Judged against the rules every listed model shares "
+        "(model not readable and the scan names no model)"
+    )
+
+
+def test_the_text_names_the_model_that_judged_a_call(tmp_path):
+    lines = call_sites.text_lines(_site(tmp_path, _source("temperature=0")))
+
+    assert lines[-1] == f"    Judged against {NEW} (the call's own model)"
 
 
 def test_model_without_a_behaviour_row_is_not_checked(tmp_path):
@@ -723,11 +922,14 @@ def _project(tmp_path, source):
 @pytest.mark.parametrize(
     "source",
     [
-        "from app import client\nclient.messages.create(model=m, temperature=0)\n",
+        (
+            "from app import client\n"
+            "client.messages.create(model=m, max_tokens=9, temperature=0)\n"
+        ),
         "import anthropic\nclient.messages.create(model=m, temperature=0)\n",
-        _source("thinking={'type': 'enabled'}, tool_choice={'type': 'any'}", model=OLD),
+        _source("thinking=cfg, tool_choice={'type': 'any'}", model=OLD),
     ],
-    ids=["no import", "unreadable model", "unmodelled combination"],
+    ids=["no import", "unreadable model", "unreadable combination"],
 )
 def test_fail_on_call_sites_ignores_unreadable_and_unchecked_calls(tmp_path, source):
     project = _project(tmp_path, source)
@@ -1208,11 +1410,11 @@ if response.stop_reason == "pause_turn":
 """
 
 
-def test_continuing_a_paused_turn_is_not_a_prefill(tmp_path):
+def test_continuing_a_paused_turn_never_breaks(tmp_path):
     sites = _audit(tmp_path, f"import anthropic\n{PAUSE_TURN}")["call_sites"]
 
     continuation = max(sites, key=lambda site: site["line"])
-    assert continuation["findings"] == []
+    assert _effects(continuation) == {"assistant_prefill": "may_break"}
     assert continuation["not_checked"] == ["messages"]
     assert continuation["result"] == "needs_review"
 
@@ -1241,9 +1443,6 @@ def test_a_written_out_last_assistant_turn_breaks(tmp_path, content, before):
 @pytest.mark.parametrize(
     "content",
     [
-        "r0.content",
-        "blocks",
-        "'{' + tail",
         "[]",
         "[block]",
         "[{'type': 'tool_use', 'id': 'a', 'name': 'n', 'input': {}}]",
@@ -1411,69 +1610,3 @@ def test_a_block_other_than_the_first_or_last_is_not_followed(tmp_path):
     site = _judged(tmp_path, "r = CALL\nprint(r.content[1].text)")
 
     assert (site["result"], site["not_checked"]) == ("needs_review", ["response"])
-
-
-GUARDED = {
-    "if": "r = CALL\nif r.content[0].type == 'text':\n    print(r.content[0].text)",
-    "elif": (
-        "r = CALL\nif x:\n    pass\nelif r.content[0].type == 'text':\n"
-        "    print(r.content[0].text)"
-    ),
-    "conditional": (
-        "r = CALL\nprint(r.content[0].text if r.content[0].type == 'text' else '')"
-    ),
-    "and": "r = CALL\nok = r.content[0].type == 'text' and r.content[0].text",
-    "and in if": (
-        "r = CALL\nif r.content and r.content[0].type == 'text':\n"
-        "    print(r.content[0].text)"
-    ),
-    "alias": ("r = CALL\nc = r.content\nif c[0].type == 'text':\n    print(c[0].text)"),
-    "nested": (
-        "r = CALL\nif r.content[0].type == 'text':\n    for x in y:\n"
-        "        print(r.content[0].text)"
-    ),
-}
-UNGUARDED = {
-    "else": (
-        "r = CALL\nif r.content[0].type == 'text':\n    pass\n"
-        "else:\n    print(r.content[0].text)"
-    ),
-    "not equal": (
-        "r = CALL\nif r.content[0].type != 'text':\n    print(r.content[0].text)"
-    ),
-    "or": "r = CALL\nok = r.content[0].type == 'text' or r.content[0].text",
-    "other index": (
-        "r = CALL\nif r.content[-1].type == 'text':\n    print(r.content[0].text)"
-    ),
-    "other reply": (
-        "r = CALL\nif s.content[0].type == 'text':\n    print(r.content[0].text)"
-    ),
-    "new call": (
-        "r = x\nif r.content[0].type == 'text':\n    r = CALL\n"
-        "    print(r.content[0].text)"
-    ),
-    "after the if": (
-        "r = CALL\nif r.content[0].type == 'text':\n    pass\nprint(r.content[0].text)"
-    ),
-    "before the test": "r = CALL\nok = r.content[0].text and r.content[0].type == 'a'",
-}
-
-
-@pytest.mark.parametrize("body", GUARDED.values(), ids=GUARDED)
-def test_a_first_block_read_behind_its_type_check_is_not_reported(tmp_path, body):
-    site = _judged(tmp_path, body)
-
-    assert (site["result"], site["findings"]) == ("ok", [])
-
-
-@pytest.mark.parametrize("body", UNGUARDED.values(), ids=UNGUARDED)
-def test_a_type_check_that_does_not_cover_the_read_is_still_reported(tmp_path, body):
-    assert "first_block_read" in _effects(_judged(tmp_path, body))
-
-
-def test_many_reads_behind_one_long_condition_end_quickly(tmp_path):
-    reads = " and ".join(["r.content[0].text"] * 20_000)
-
-    site = _judged(tmp_path, f"r = CALL\nok = r.content[0].type == 'text' and {reads}")
-
-    assert site["findings"] == []

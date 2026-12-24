@@ -455,7 +455,7 @@ _SPACES = re.compile(r"\s*")
 _FLOW_END = re.compile(r"[,}\]]")
 _YAML_DECORATION = re.compile(r"(?:[&!][^\s\[\]{},]*[ \t]*)*")
 _YAML_ITEM = re.compile(r"(?P<indent>[ \t]*)-[ \t]+(?P<item>.*)")
-_YAML_MAPPING = re.compile(r"(?:[^'\"\[{]*?|" + _STRING + r")[ \t]*:(?:\s|$)")
+_YAML_MAPPING = re.compile(r"(?:[^'\"\[{]*?|(?:" + _STRING + r")[ \t]*):(?:\s|$)")
 _FLOW_TOKEN = re.compile(
     rf"(?P<string>{_STRING})|(?P<comment>(?<!\S)#[^\n]*)|(?P<punct>[\[\]{{}},])"
     r"|(?P<bare>[^\s\[\]{},'\"#][^\[\]{},#\r\n]*)"
@@ -516,12 +516,17 @@ def _yaml_hits(text: str) -> Iterator[_Hit]:
                     yield from _yaml_value(
                         text, offset + item.start("item"), item["item"], key
                     )
-        elif listing and indent <= listing[1]:
-            listing = None
-        elif next_line and listing and _is_next_line_value(code[indent:]):
+        elif (
+            next_line
+            and listing
+            and (depth or indent > listing[1])
+            and _is_next_line_value(code[indent:])
+        ):
             start = _YAML_DECORATION.match(code, indent).end()  # type: ignore[union-attr]
             rest = _plain_value(code, start, in_flow=depth > 0)
             yield from _yaml_value(text, offset + start, rest, listing[0])
+        elif listing and indent <= listing[1]:
+            listing = None
         elif listing and not item and listing[2] is None and _names_model(listing[0]):
             child = indent if child is None else child
             if indent == child and (entry := _YAML_ENTRY.fullmatch(code)):
@@ -665,13 +670,17 @@ _SCRIPT_KEY = re.compile(
     r"\??[ \t]*(?::[ \t]*string[ \t]*(?==))?(?:=(?![=>])|:)[ \t]*"
 )
 _SCRIPT_COMMENT = re.compile(rf"(?P<string>{_SCRIPT_STRING})|//|/\*")
-_SCRIPT_ENV = re.compile(
-    r"(?:process|import\.meta)\.env(?:\.\w+|\[[^\]]*\])"
-    rf"(?:[ \t]*(?:\|\||\?\?)[ \t]*(?P<default>{_SCRIPT_STRING}))?"
-)
+_SCRIPT_ENV = re.compile(r"(?:process|import\.meta)\.env(?:\.\w+|\[[^\]]*\])")
+_SCRIPT_OR = re.compile(r"\|\||\?\?")
 _SCRIPT_ENV_NAME = re.compile(r"env(?:\.|\[\s*['\"`])([\w\-]+)")
 _SCRIPT_ITEM = re.compile(rf"(?P<string>{_SCRIPT_STRING})|[\w$.]+")
 _SCRIPT_BLANK = re.compile(r"(?:\s+|//[^\n]*)*")
+
+
+@lru_cache(maxsize=1)  # asked at every comment of one file
+def _comment_closes(text: str) -> list[int]:
+    """Where each `*/` is. Searching from every `/*` again is too slow."""
+    return [match.start() for match in re.finditer(r"\*/", text)]
 
 
 def _past_script_blank(text: str, position: int) -> int:
@@ -684,10 +693,11 @@ def _past_script_blank(text: str, position: int) -> int:
         position = _SCRIPT_BLANK.match(text, position).end()  # type: ignore[union-attr]
         if not text.startswith("/*", position):
             return position
-        end = text.find("*/", position + 2)
-        if end < 0:
+        closes = _comment_closes(text)
+        index = bisect_left(closes, position + 2)
+        if index == len(closes):
             return position
-        position = end + 2
+        position = closes[index] + 2
 
 
 def _script_code(line: str) -> str:
@@ -727,6 +737,15 @@ def _script_hits(text: str) -> Iterator[_Hit]:
                 yield from _script_value(text, value, key)
 
 
+def _env_default(text: str, position: int) -> re.Match[str] | None:
+    """The string after `||` or `??`, past line breaks and comments."""
+    operator = _SCRIPT_OR.match(text, _past_script_blank(text, position))
+    if not operator:
+        return None
+    value = _past_script_blank(text, operator.end())
+    return re.compile(_SCRIPT_STRING).match(text, value)
+
+
 def _script_value(text: str, offset: int, key: str) -> Iterator[_Hit]:
     quoted = re.compile(_SCRIPT_STRING).match(text, offset)
     if quoted:
@@ -736,11 +755,13 @@ def _script_value(text: str, offset: int, key: str) -> Iterator[_Hit]:
     if env:
         name = _SCRIPT_ENV_NAME.search(env[0])
         secret = name is not None and _marks_secret(name[1])
+        default = _env_default(text, env.end())
         # `|| ""` is no default.
-        if env["default"] and len(env["default"]) > 2 and not secret:
-            yield _quoted_hit(env.start("default"), env["default"], key)
+        if default and len(default[0]) > 2 and not secret:
+            yield _quoted_hit(default.start(), default[0], key)
         else:
-            yield _Hit(offset, env.end(), env[0], key, runtime=True)
+            end = default.end() if default else env.end()
+            yield _Hit(offset, end, text[offset:end], key, runtime=True)
         return
     if text.startswith("{", offset) and _names_model(key):
         yield from _pair_hits(text, offset, yaml=False)

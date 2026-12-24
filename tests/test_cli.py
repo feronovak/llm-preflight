@@ -2864,11 +2864,14 @@ def test_models_approve_keeps_the_settings_of_the_config_that_ran(
     result = json.loads(result_path.read_text())
     # A mock-only run is inconclusive, and only a passing result can be approved.
     result["decision"]["state"] = "pass"
+    # Added after the run: an adapter would make the mock model send a request.
+    result["source_config"]["models"][0]["adapter"] = "openai_responses"
     result_path.write_text(json.dumps(result))
 
     (entry,) = _approve_from(monkeypatch, tmp_path, result_path, "mock:candidate")
 
-    assert {key: entry.get(key) for key in settings} == settings
+    expected = {**settings, "adapter": "openai_responses"}
+    assert {key: entry.get(key) for key in expected} == expected
 
 
 def test_models_approve_leaves_models_data_prices_to_the_next_run(
@@ -2910,6 +2913,42 @@ def test_models_approve_leaves_models_data_prices_to_the_next_run(
             "api_key_env": "TEAM_MOCK_KEY",  # pragma: allowlist secret
         }
     ]
+
+
+def test_models_approve_copies_nothing_from_another_model_with_the_same_name(
+    monkeypatch, tmp_path
+):
+    result_path = tmp_path / "result.json"
+    result_path.write_text(
+        json.dumps(
+            {
+                "source_config": {
+                    "models": [
+                        {
+                            "provider": "openrouter",
+                            "model": "google/gemini-x",
+                            "name": "Gemini X",
+                            "api_key_env": "TEAM_OPENROUTER_VAR",
+                            "input_cost_per_million": 9,
+                            "output_cost_per_million": 99,
+                        }
+                    ]
+                },
+                "models": [
+                    {
+                        "provider": "gemini",
+                        "model": "gemini-x",
+                        "name": "Gemini X",
+                        "summary": {"failed": 0},
+                    }
+                ],
+            }
+        )
+    )
+
+    entries = _approve_from(monkeypatch, tmp_path, result_path, "gemini:gemini-x")
+
+    assert entries == [{"provider": "gemini", "model": "gemini-x", "name": "Gemini X"}]
 
 
 def test_models_remove_deletes_a_permanent_model_and_records_when(

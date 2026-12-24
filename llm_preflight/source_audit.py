@@ -62,6 +62,7 @@ _PREFIX_PROVIDERS = {
     "openai": "openai",
     "anthropic": "anthropic",
     "google": "gemini",
+    "gemini": "gemini",
     "xai": "xai",
     "x-ai": "xai",
     "deepseek": "deepseek",

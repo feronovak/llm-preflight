@@ -24,7 +24,7 @@ from . import pricing, retirements
 from .redaction import redact_secrets
 
 MODEL_PREFIX = re.compile(
-    r"^(?:openrouter/(?:[A-Za-z0-9_-]+/)?)?(?:(?:anthropic|openai|google|xai|x-ai|deepseek|qwen|alibaba|typesafe|z-ai|zai|moonshot|minimax|mistral|meta|cohere)/|models/(?=gemini-))?(?:kimi-[A-Za-z0-9]|muse-[A-Za-z0-9]|minimax-m[0-9]|mistral-large-[0-9]|command-a-plus-[0-9]|gpt-[A-Za-z0-9]|claude-[A-Za-z0-9]|gemini-[A-Za-z0-9]|grok-[A-Za-z0-9]|deepseek-[A-Za-z0-9]|qwen[A-Za-z0-9]|glm-[A-Za-z0-9]|jev-[A-Za-z0-9]|o[1-9](?:-|$))",
+    r"^(?:openrouter/(?:[A-Za-z0-9_-]+/)?)?(?:(?:anthropic|openai|google|gemini|xai|x-ai|deepseek|qwen|alibaba|typesafe|z-ai|zai|moonshot|minimax|mistral|meta|cohere)/|models/(?=gemini-))?(?:kimi-[A-Za-z0-9]|muse-[A-Za-z0-9]|minimax-m[0-9]|mistral-large-[0-9]|command-a-plus-[0-9]|gpt-[A-Za-z0-9]|claude-[A-Za-z0-9]|gemini-[A-Za-z0-9]|grok-[A-Za-z0-9]|deepseek-[A-Za-z0-9]|qwen[A-Za-z0-9]|glm-[A-Za-z0-9]|jev-[A-Za-z0-9]|o[1-9](?:-|$))",
     re.IGNORECASE,
 )
 
@@ -143,6 +143,7 @@ _FILE_NAME = re.compile(
     r"toml|ts|txt|yaml|yml)$",
     re.IGNORECASE,
 )
+_VARIABLE_NAME = re.compile(r"[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+")
 _TEMPLATE = re.compile(r"\$\{|\{\{|\$\(|^\$[A-Za-z_]|^process\.env\b")
 
 
@@ -217,17 +218,13 @@ def _hidden_beside_secret(node: ast.expr) -> bool:
 
 def _kind(hit: _Hit, bundled: frozenset[str]) -> str | None:
     """How a value at a model key is reported; None when it is not reported."""
-    secret = _marks_secret(hit.key)
     if not (_is_model_key(hit.key) or hit.runtime or hit.nested):
         return None
     value = hit.value
     if redact_secrets(value) != value:
         return None
-    if secret:
-        # A family prefix is no proof here: `o1-…` can start a password. Quoted
-        # family strings are still reported by `_family_strings`.
-        named = _is_model_key(hit.key) and not hit.nested
-        return "reference" if named and value.casefold() in bundled else None
+    if _marks_secret(hit.key):
+        return _secret_kind(hit, bundled)
     family = bool(MODEL_PREFIX.match(value))
     token = bool(_TOKEN.fullmatch(value)) and len(value) <= _MAX_ID_LENGTH
     if hit.nested:
@@ -248,6 +245,29 @@ def _kind(hit: _Hit, bundled: frozenset[str]) -> str | None:
     return "skipped"
 
 
+def _secret_kind(hit: _Hit, bundled: frozenset[str]) -> str | None:
+    """The kind of a value under a secret-marked key, whose name is withheld.
+
+    A family prefix is no proof here: `o1-…` can start a password. Quoted
+    family strings are still reported by `_family_strings`. A value that is not
+    reported is counted where the key holds a model: `first_pass_model`, or an
+    entry below a model key.
+    """
+    if _is_model_key(hit.key) and not hit.nested and hit.value.casefold() in bundled:
+        return "reference"
+    if hit.nested:
+        # A description, or the name of the variable that holds a credential.
+        if _words(hit.key)[-1:] and _words(hit.key)[-1] in _NOT_A_NAME:
+            return None
+        if _VARIABLE_NAME.fullmatch(hit.value):
+            return None
+    elif not _MODEL_WORD.fullmatch(_words(hit.key)[-1]):
+        return None
+    if hit.runtime or _TEMPLATE.search(hit.value):
+        return "runtime_built"
+    return "skipped" if any(character.isalpha() for character in hit.value) else None
+
+
 def scan_positions(text: str, suffix: str) -> list[Position]:
     """Every model reference, runtime-built model and skipped value in `text`."""
     suffix = suffix.casefold()
@@ -260,18 +280,20 @@ def scan_positions(text: str, suffix: str) -> list[Position]:
     # Nested values come last: one already reported is not counted again.
     for hit in sorted(_position_hits(text, suffix), key=lambda item: item.nested):
         kind = _kind(hit, bundled)
-        if kind is None or (hit.nested and hit.start in ends):
+        # A value counted without its name is one the family rule may report.
+        unnamed = hit.nested or (kind != "reference" and _marks_secret(hit.key))
+        if kind is None or (unnamed and hit.start in ends):
             continue
         end = ends.get(hit.start, hit.end)
         if kind == "reference" and end < hit.end and text[end] == "@":
             continue  # `gpt-4@001` keeps the verdict of `gpt-4`
         line = bisect_right(starts, hit.start)
-        found.setdefault(
-            (hit.start, hit.end),
-            Position(line, hit.start, hit.end, hit.value, kind),
-        )
+        span = (hit.start, hit.end)
+        # Two keys can read one value: a reference is not hidden by a count.
+        if span not in found or (kind == "reference" != found[span].kind):
+            found[span] = Position(line, hit.start, hit.end, hit.value, kind)
         if kind == "reference":
-            covered.append((hit.start, hit.end))
+            covered.append(span)
     covered.sort()
     begins = [start for start, _ in covered]
     for start, end, value in family:
@@ -451,23 +473,49 @@ _SPACES = re.compile(r"\s*")
 _FLOW_END = re.compile(r"[,}\]]")
 _YAML_DECORATION = re.compile(r"(?:[&!][^\s\[\]{},]*[ \t]*)*")
 _YAML_ITEM = re.compile(r"(?P<indent>[ \t]*)-[ \t]+(?P<item>.*)")
-_YAML_MAPPING = re.compile(r"(?:[^'\"\[{]*?|" + _STRING + r")[ \t]*:(?:\s|$)")
+_YAML_MAPPING = re.compile(r"(?:[^'\"\[{]*?|(?:" + _STRING + r")[ \t]*):(?:\s|$)")
 _FLOW_TOKEN = re.compile(
     rf"(?P<string>{_STRING})|(?P<comment>(?<!\S)#[^\n]*)|(?P<punct>[\[\]{{}},])"
     r"|(?P<bare>[^\s\[\]{},'\"#][^\[\]{},#\r\n]*)"
 )
+# What can open or close a flow collection or a string, or start a comment.
+_NODE_TOKEN = re.compile(r"[\[\]{},\"'#]")
+# A quoted string from its opening quote, and what is left of one that began on
+# an earlier line. Python 3.10 has no possessive quantifiers; each pattern can
+# end in one place only.
+_STRING_ENDS = {
+    '"': re.compile(r'[^"\\]*(?:\\.[^"\\]*)*"'),
+    "'": re.compile(r"[^']*(?:''[^']*)*'(?!')"),
+}
+# The `|` or `>` that opens a block string.
+_BLOCK_MARK = re.compile(r"[|>][-+0-9]*")
+# A line's content that starts with a key, spaces and other characters included.
+_KEY_LINE = re.compile(
+    r"(?:(?:\"(?:[^\"\\]|\\.)*\"|'[^']*(?:''[^']*)*')[ \t]*"
+    # A plain key takes the spaces before its colon itself.
+    r"|[^\"'\[{%#\s](?:[^:#]|:(?!\s|$)|(?<!\s)#)*)"
+    r":(?:\s|$)"
+)
+# The templates that open a span in a YAML file, and what closes each.
+_TEMPLATE_OPEN = re.compile(r"\{[{%]|(?<!\$)\{#")  # `${#x}` is a shell length
+_TEMPLATE_ENDS = {"{{": "}}", "{%": "%}", "{#": "#}"}
+# Every character but the ones that end a line.
+_NO_LINE_END = re.compile("[^\r\n\x0b\x0c\x1c-\x1e\x85\u2028\u2029]")
+_YAML_BLANK = re.compile(r"(?:\s+|#[^\n]*)*")
 _YAML_NOT_TEXT = {"", "~", "null", "true", "false"}
 _YAML_ENTRY = re.compile(
     r"[ \t]*(?P<key>\"[^\"]*\"|'[^']*'|[^\s:#\"'\[\]{}-][^\s:#]*)[ \t]*:[ \t]+"
     r"(?P<value>\S.*)"
 )
-# One `key: value` entry of an object written as `{...}`.
-_PAIR = re.compile(
-    r"\s*(?P<key>\"[^\"\n]*\"|'[^'\n]*'|[\w$.\-]+)\s*:\s*"
-    r"(?:(?P<string>"
-    + _STRING
-    + r"|`[^`]*`)|(?P<bare>[^\s,{}\[\]\"'`](?:[^,{}\[\]\n]*[^\s,{}\[\]])?))"
-    r"\s*(?:,|(?=\}))"
+# The key and the value of one entry of an object written as `{...}`. A bare
+# value ends where a comment starts.
+_PAIR_KEY = re.compile(r"\"[^\"\n]*\"|'[^'\n]*'|[\w$.\-]+")
+_PAIR_STRING = r"(?P<string>" + _STRING + r"|`[^`]*`)"
+_YAML_PAIR_VALUE = re.compile(
+    _PAIR_STRING + r"|(?P<bare>[^\s,{}\[\]\"'`#](?:(?![ \t]#)[^,{}\[\]\n])*)"
+)
+_SCRIPT_PAIR_VALUE = re.compile(
+    _PAIR_STRING + r"|(?P<bare>[^\s,{}\[\]\"'`](?:(?!//|/\*)[^,{}\[\]\n])*)"
 )
 
 
@@ -478,20 +526,84 @@ def _without_comment(line: str) -> str:
     return line
 
 
+def _without_templates(text: str) -> str:
+    """The text with each template span as plain letters, at the same offsets.
+
+    An opener whose closer never comes is left as it is.
+    """
+    parts: list[str] = []
+    copied = position = 0
+    missing: set[str] = set()
+    while opener := _TEMPLATE_OPEN.search(text, position):
+        start, closer = opener.start(), _TEMPLATE_ENDS[opener[0]]
+        found = -1 if closer in missing else text.find(closer, start + 2)
+        if found < 0:
+            missing.add(closer)
+            position = start + 1
+            continue
+        position = found + 2
+        parts += [text[copied:start], _NO_LINE_END.sub("x", text[start:position])]
+        copied = position
+    return "".join(parts) + text[copied:]
+
+
 def _yaml_hits(text: str) -> Iterator[_Hit]:
     block: int | None = None  # indent of the key that opened a block scalar
     listing: tuple[str, int, int | None] | None = None  # key, indent, item indent
     child: int | None = None  # indent of the entries of a mapping under it
-    for offset, line in _lines(text):
+    awaiting = False  # the value of the listing key may be on the next line
+    depth = 0  # flow collections still open from earlier lines
+    quote = ""  # of a string that is still open
+    value_due = True  # whether a node may start on the next line
+    scalar: int | None = None  # indent that the rest of a scalar is beyond
+    block_scalar = False  # whether that scalar is a block, which may hold `a: b`
+    # Flows and strings are followed without templates; keys are read with them.
+    shapes = _without_templates(text)
+    closing = _LastEnds(shapes)
+    for (offset, line), (_, shape) in zip(_lines(text), _lines(shapes), strict=True):
+        # A string that is open stops brackets being followed, not lines being read.
+        rest = None  # what to follow of a line that a string reaches into
+        also = ""  # the line where a string ends, read a second way
+        if quote:
+            end = _STRING_ENDS[quote].match(shape)
+            rest = ""
+            if end:
+                quote = ""
+                # Blanked, so that every offset on the line stays where it is.
+                blanked = " " * end.end()
+                rest = blanked + shape[end.end() :]
+                also = blanked + line[end.end() :]
         indent = len(line) - len(line.lstrip())
         if block is not None:
             if not line.strip() or indent > block:
                 continue
             block = None
         code = _without_comment(line).rstrip()
-        if not code:
+        also = _without_comment(also).rstrip()
+        if not code and not also:
             continue
+        structure = shape if rest is None else rest
+        depth_after = depth
+        if scalar is not None and (
+            indent <= scalar or not block_scalar and _key_column(code) is not None
+        ):
+            scalar = None
+        if scalar is None and structure.strip() and not quote:
+            depth_after, opened, value_due = _follow_line(structure, depth, value_due)
+            # A line deeper than one that has its value only continues that value.
+            if rest is None and not depth and not depth_after and opened is None:
+                value = _without_comment(structure).rstrip()
+                block_scalar = _opens_block(value)
+                # A line that starts in a template is no value of its own.
+                templated = shape[indent : indent + 1] != line[indent : indent + 1]
+                if block_scalar or not value_due and not templated:
+                    scalar = _scalar_indent(value, block_scalar)
+            if opened is not None:
+                mark = structure[opened]
+                if closing.has(mark, offset + opened + 1):
+                    quote = mark
         item = _YAML_ITEM.fullmatch(code)
+        next_line, awaiting = awaiting, False
         if listing and item and indent >= listing[1]:
             key, key_indent, item_indent = listing
             if item_indent in (None, indent):
@@ -500,38 +612,166 @@ def _yaml_hits(text: str) -> Iterator[_Hit]:
                     yield from _yaml_value(
                         text, offset + item.start("item"), item["item"], key
                     )
+        elif (
+            next_line
+            and listing
+            and (depth or indent > listing[1])
+            and _is_next_line_value(code[indent:], in_flow=depth > 0)
+        ):
+            start = _YAML_DECORATION.match(code, indent).end()  # type: ignore[union-attr]
+            value = _plain_value(code, start, in_flow=depth > 0)
+            yield from _yaml_value(text, offset + start, value, listing[0])
         elif listing and indent <= listing[1]:
             listing = None
         elif listing and not item and listing[2] is None and _names_model(listing[0]):
             child = indent if child is None else child
             if indent == child and (entry := _YAML_ENTRY.fullmatch(code)):
                 yield from _entry_hits(offset, entry)
-        quoted = [m.span() for m in re.finditer(_STRING, code)]
-        opens = [start for start, _ in quoted]
-        for match in _YAML_KEY.finditer(code):
-            column = match.start("key")
-            inside = bisect_left(opens, column) - 1
-            if inside >= 0 and column < quoted[inside][1]:
+        for read in (code, also):
+            quoted = [m.span() for m in re.finditer(_STRING, read)]
+            opens = [start for start, _ in quoted]
+            for match in _YAML_KEY.finditer(read):
+                column = match.start("key")
+                inside = bisect_left(opens, column) - 1
+                if inside >= 0 and column < quoted[inside][1]:
+                    continue
+                key = match["key"].strip("\"'")
+                # Both patterns can match nothing, so `match` never returns None;
+                # the type stubs cannot say so.
+                after = _SPACES.match(read, match.end()).end()  # type: ignore[union-attr]
+                start = _YAML_DECORATION.match(read, after).end()  # type: ignore[union-attr]
+                if read.startswith(("|", ">"), start):
+                    if not quote:  # in the text of a string, no block opens
+                        block = column
+                elif not _is_model_key(key):
+                    continue
+                elif start == len(read):
+                    listing, child, awaiting = (key, column, None), None, True
+                else:
+                    in_flow = depth > 0 or match.group().lstrip().startswith(("{", ","))
+                    value = _plain_value(read, start, in_flow)
+                    yield from _yaml_value(text, offset + start, value, key)
+        depth = depth_after
+
+
+def _opens_block(code: str) -> bool:
+    """Whether the line ends where a block string opens."""
+    words = code.split()
+    if not words or not _BLOCK_MARK.fullmatch(words.pop()):
+        return False
+    while words and words[-1].startswith(("&", "!")):
+        words.pop()
+    return not words or words[-1].endswith((":", "?", "-"))
+
+
+def _key_column(code: str) -> int | None:
+    """Where the key of a line starts, past its list markers."""
+    content = code.lstrip(" \t-?")
+    return len(code) - len(content) if _KEY_LINE.match(content) else None
+
+
+def _scalar_indent(code: str, block: bool) -> int | None:
+    """What the further lines of the scalar on this line are indented beyond."""
+    column = _key_column(code)
+    if column is not None:
+        return column
+    content = code.lstrip(" \t-?")
+    # A quoted or bracketed value ends on its line, and so does no scalar at all.
+    if not block and content.startswith(('"', "'", "[", "{", "%", "<")):
+        return None
+    indent = len(code) - len(code.lstrip())
+    if content != code.lstrip():  # after a list marker
+        return indent
+    # The value of an earlier line. A line at indent 0 ends it in any case.
+    return max(indent - 1, 0)
+
+
+def _follow_line(code: str, depth: int, node: bool) -> tuple[int, int | None, bool]:
+    """Walk the flows, strings and comment of a line.
+
+    A quote or a bracket counts where a node starts; in a plain value it is text.
+    Returns the flows open after the line, where it opens a string it does not
+    close, and whether a node may start on the next line.
+    """
+    end = 0  # of the last token; `node` says whether a node may start there
+    closed = 0  # where the last quoted string ends
+    for token in _NODE_TOKEN.finditer(code):
+        position, character = token.start(), token[0]
+        if position < end:  # inside a string
+            continue
+        if character == "#":
+            if position and not code[position - 1].isspace():
                 continue
-            key = match["key"].strip("\"'")
-            # Both patterns can match nothing, so `match` never returns None;
-            # the type stubs cannot say so.
-            after = _SPACES.match(code, match.end()).end()  # type: ignore[union-attr]
-            start = _YAML_DECORATION.match(code, after).end()  # type: ignore[union-attr]
-            if code.startswith(("|", ">"), start):
-                block = column
-            elif not _is_model_key(key):
-                continue
-            elif start == len(code):
-                listing, child = (key, column, None), None
-            else:
-                stop = None
-                if match.group().lstrip().startswith(("{", ",")) and not (
-                    code.startswith(("'", '"', "[", "{", "$"), start)
-                ):
-                    stop = _FLOW_END.search(code, start)
-                rest = code[start : stop.start() if stop else None].rstrip()
-                yield from _yaml_value(text, offset + start, rest, key)
+            code = code[:position].rstrip()
+            break
+        gap = code[end:position]
+        starts = _starts_node(
+            gap, node, first=not end, in_flow=depth > 0, keyed=end == closed > 0
+        )
+        # A string that opens a block line may be a key, whatever came before.
+        key = not end and not gap.strip()
+        end, node = position + 1, False
+        if character in "\"'":
+            if starts or key:
+                if string := _STRING_ENDS[character].match(code, end):
+                    end = closed = string.end()
+                elif starts:
+                    return depth, position, False
+        elif character in "[{":
+            if depth or starts:
+                depth, node = depth + 1, True
+        elif character in "]}":
+            depth = max(depth - 1, 0)
+        else:
+            node = depth > 0
+    last = _starts_node(
+        code[end:] + " ", node, first=not end, in_flow=depth > 0, keyed=False
+    )
+    return depth, None, last
+
+
+def _starts_node(gap: str, node: bool, first: bool, in_flow: bool, keyed: bool) -> bool:
+    """Whether a node may start after `gap`, the text that follows a token."""
+    words = gap.split()
+    while words and words[-1].startswith(("&", "!")):  # anchors and tags
+        words.pop()
+    if not words:
+        return node
+    markers = ("?",) if in_flow else ("-", "---", "?")
+    # A document marker is one only at the start of its line.
+    if first and all(word in markers for word in words) and gap.rfind("---") <= 0:
+        return True
+    # In a flow, a value may touch the colon only after a quoted key.
+    return words[-1].endswith(":") and (gap[-1].isspace() or keyed and gap == ":")
+
+
+class _LastEnds:
+    """Whether a quote is closed later, so a stray one does not hide a file."""
+
+    def __init__(self, text: str) -> None:
+        self.text = text
+        self.last: dict[str, int] = {}
+
+    def has(self, quote: str, position: int) -> bool:
+        if quote not in self.last:
+            self.last[quote] = self.text.rfind(quote)
+        return self.last[quote] >= position
+
+
+def _is_next_line_value(body: str, in_flow: bool) -> bool:
+    """Whether a line under a key with nothing after it holds its value."""
+    if body.startswith(("|", ">", "?", "]", "}")):
+        return False
+    # In a flow, entries may follow the value: only its own text can be a key.
+    return not _YAML_MAPPING.match(_plain_value(body, 0, in_flow))
+
+
+def _plain_value(code: str, start: int, in_flow: bool) -> str:
+    """What a line holds of the value at `start`: in a flow, up to its end."""
+    stop = None
+    if in_flow and not code.startswith(("'", '"', "[", "{", "$"), start):
+        stop = _FLOW_END.search(code, start)
+    return code[start : stop.start() if stop else None].rstrip()
 
 
 def _entry_hits(offset: int, entry: re.Match[str]) -> Iterator[_Hit]:
@@ -544,17 +784,44 @@ def _entry_hits(offset: int, entry: re.Match[str]) -> Iterator[_Hit]:
         yield _nested(_Hit(start, start + len(value), value, key))
 
 
-def _pair_hits(text: str, offset: int, bare: bool) -> Iterator[_Hit]:
-    """The entries of the `{...}` at `offset`, up to the first nested value."""
-    position = offset + 1
-    while pair := _PAIR.match(text, position):
-        key = pair["key"].strip("\"'")
-        if string := pair["string"]:
-            yield _nested(_quoted_hit(pair.start("string"), string, key))
-        elif bare and (value := pair["bare"] or "").casefold() not in (_YAML_NOT_TEXT):
-            start = pair.start("bare")
-            yield _nested(_Hit(start, start + len(value), value, key))
-        position = pair.end()
+def _past_yaml_blank(text: str, position: int) -> int:
+    """The first offset from `position` that is no space and no YAML comment."""
+    # The pattern can match nothing, so `match` never returns None.
+    return _YAML_BLANK.match(text, position).end()  # type: ignore[union-attr]
+
+
+def _pair_hits(
+    text: str, offset: int, yaml: bool, read: _Read | None = None
+) -> Iterator[_Hit]:
+    """The entries of the `{...}` at `offset`, up to the first nested value.
+
+    A bare value is text in YAML only; in a script it is a name.
+    """
+    past = _past_yaml_blank if yaml else _past_script_blank
+    pattern = _YAML_PAIR_VALUE if yaml else _SCRIPT_PAIR_VALUE
+    position = past(text, offset + 1)
+    while entry := _PAIR_KEY.match(text, position):
+        # The key of the mapping does not change how its entries are read.
+        if read and read.again(position, "model"):
+            return
+        colon = past(text, entry.end())
+        found = pattern.match(text, past(text, colon + 1))
+        if not (text.startswith(":", colon) and found):
+            return
+        position = past(text, found.end())
+        if not text.startswith((",", "}"), position):
+            return
+        key = entry[0].strip("\"'")
+        if string := found["string"]:
+            yield _nested(_quoted_hit(found.start("string"), string, key))
+        elif yaml:
+            value = found["bare"].rstrip()
+            if value.casefold() not in _YAML_NOT_TEXT:
+                start = found.start("bare")
+                yield _nested(_Hit(start, start + len(value), value, key))
+        if text.startswith("}", position):
+            return
+        position = past(text, position + 1)
 
 
 def _yaml_value(text: str, offset: int, rest: str, key: str) -> Iterator[_Hit]:
@@ -569,7 +836,7 @@ def _yaml_value(text: str, offset: int, rest: str, key: str) -> Iterator[_Hit]:
         yield from _flow_hits(text, offset + 1, key)
     elif rest.startswith("{"):
         if _names_model(key):
-            yield from _pair_hits(text, offset, bare=True)
+            yield from _pair_hits(text, offset, yaml=True)
     elif rest.casefold() not in _YAML_NOT_TEXT:
         yield _Hit(offset, offset + len(rest), rest, key)
 
@@ -595,54 +862,161 @@ _SCRIPT_KEY = re.compile(
     r"\??[ \t]*(?::[ \t]*string[ \t]*(?==))?(?:=(?![=>])|:)[ \t]*"
 )
 _SCRIPT_COMMENT = re.compile(rf"(?P<string>{_SCRIPT_STRING})|//|/\*")
-_SCRIPT_ENV = re.compile(
-    r"(?:process|import\.meta)\.env(?:\.\w+|\[[^\]]*\])"
-    rf"(?:[ \t]*(?:\|\||\?\?)[ \t]*(?P<default>{_SCRIPT_STRING}))?"
-)
+_SCRIPT_ENV = re.compile(r"(?:process|import\.meta)\.env(?:\.\w+|\[[^\]]*\])")
+_SCRIPT_OR = re.compile(r"\|\||\?\?")
 _SCRIPT_ENV_NAME = re.compile(r"env(?:\.|\[\s*['\"`])([\w\-]+)")
-_SCRIPT_ITEM = re.compile(
-    rf"\s*(?:(?P<string>{_SCRIPT_STRING})|[\w$.]+)\s*(?:,|(?=\]))"
-)
+_SCRIPT_ITEM = re.compile(rf"(?P<string>{_SCRIPT_STRING})|[\w$.]+")
+_SCRIPT_BLANK = re.compile(r"(?:\s+|//[^\n]*)*")
+
+
+@lru_cache(maxsize=1)  # asked at every comment of one file
+def _comments(text: str) -> tuple[list[int], dict[int, int]]:
+    """Where each `*/` is, and where reading goes on after those passed so far.
+
+    Searching and passing over the same comments for every key is too slow.
+    """
+    return [match.start() for match in re.finditer(r"\*/", text)], {}
+
+
+def _past_script_blank(text: str, position: int) -> int:
+    """The first offset from `position` that is no space and no comment.
+
+    A `/*` that never closes is no comment.
+    """
+    closes, landed = _comments(text)
+    passed = []
+    while True:
+        # The pattern can match nothing, so `match` never returns None.
+        position = _SCRIPT_BLANK.match(text, position).end()  # type: ignore[union-attr]
+        if not text.startswith("/*", position):
+            break
+        index = bisect_left(closes, position + 2)
+        if index == len(closes):
+            break
+        position = closes[index] + 2
+        if position in landed:
+            position = landed[position]
+            break
+        passed.append(position)
+    for after in passed:
+        landed[after] = position
+    return position
+
+
+def _script_code(line: str) -> str:
+    """The line with its comments blanked, so that offsets stay where they are."""
+    if line.lstrip().startswith("#"):
+        return ""
+    parts: list[str] = []
+    copied = position = 0
+    if line.lstrip().startswith("*"):  # inside a block comment until it closes
+        end = line.find("*/")
+        if end < 0:
+            return ""
+        position = end + 2
+        parts.append(" " * position)
+        copied = position
+    while found := _SCRIPT_COMMENT.search(line, position):
+        position = found.end()
+        if found["string"]:
+            continue
+        end = line.find("*/", position) if found[0] == "/*" else -1
+        if end < 0:
+            line = line[: found.start()]
+            break
+        position = end + 2
+        parts += [line[copied : found.start()], " " * (position - found.start())]
+        copied = position
+    return "".join(parts) + line[copied:]
+
+
+def _reads_like(key: str) -> tuple[bool, bool, bool]:
+    """What of a model key decides how its value is reported."""
+    last = _words(key)[-1]
+    return _marks_secret(key), last in _NOT_A_NAME, bool(_MODEL_WORD.fullmatch(last))
+
+
+class _Read:
+    """The places values were read from.
+
+    Keys inside one comment go on at the same place, and reading it again for
+    each takes time with the square of the file, for the same result.
+    """
+
+    def __init__(self) -> None:
+        self.places: set[tuple[int, tuple[bool, bool, bool]]] = set()
+        self.defaults: dict[int, re.Match[str] | None] = {}
+
+    def again(self, position: int, key: str) -> bool:
+        place = (position, _reads_like(key))
+        if place in self.places:
+            return True
+        self.places.add(place)
+        return False
 
 
 def _script_hits(text: str) -> Iterator[_Hit]:
+    read = _Read()
     for offset, line in _lines(text):
-        if line.lstrip().startswith(("//", "*", "/*", "#")):
-            continue
-        for comment in _SCRIPT_COMMENT.finditer(line):
-            if not comment.group("string"):
-                line = line[: comment.start()]
-                break
-        for match in _SCRIPT_KEY.finditer(line):
+        for match in _SCRIPT_KEY.finditer(_script_code(line)):
             key = match["key"].strip("\"'")
             if _is_model_key(key):
-                yield from _script_value(text, offset + match.end(), key)
+                # The value may follow a comment, or be on a later line.
+                value = _past_script_blank(text, offset + match.end())
+                yield from _script_value(text, value, key, read)
 
 
-def _script_value(text: str, offset: int, key: str) -> Iterator[_Hit]:
-    quoted = re.compile(_SCRIPT_STRING).match(text, offset)
-    if quoted:
-        yield _quoted_hit(offset, quoted[0], key)
+def _env_default(text: str, position: int, read: _Read) -> re.Match[str] | None:
+    """The string after `||` or `??`, past line breaks and comments."""
+    operator = _SCRIPT_OR.match(text, _past_script_blank(text, position))
+    if not operator:
+        return None
+    value = _past_script_blank(text, operator.end())
+    if value not in read.defaults:  # a long string is matched once
+        read.defaults[value] = re.compile(_SCRIPT_STRING).match(text, value)
+    return read.defaults[value]
+
+
+def _script_value(text: str, offset: int, key: str, read: _Read) -> Iterator[_Hit]:
+    if text.startswith(('"', "'", "`"), offset):
+        quoted = re.compile(_SCRIPT_STRING)
+        if not read.again(offset, key) and (found := quoted.match(text, offset)):
+            yield _quoted_hit(offset, found[0], key)
         return
     env = _SCRIPT_ENV.match(text, offset)
     if env:
         name = _SCRIPT_ENV_NAME.search(env[0])
         secret = name is not None and _marks_secret(name[1])
+        default = _env_default(text, env.end(), read)
         # `|| ""` is no default. Beside a secret, only a bundled ID is read.
-        default = env["default"]
-        if default and len(default) > 2 and (not secret or _is_bundled(default[1:-1])):
-            yield _quoted_hit(env.start("default"), env["default"], key)
+        if (
+            default
+            and len(default[0]) > 2
+            and (not secret or _is_bundled(default[0][1:-1]))
+        ):
+            if not read.again(default.start(), key):
+                yield _quoted_hit(default.start(), default[0], key)
         else:
-            yield _Hit(offset, env.end(), env[0], key, runtime=True)
+            end = default.end() if default else env.end()
+            # Not the text up to `end`: comments can make that the whole file.
+            yield _Hit(offset, end, env[0], key, runtime=True)
         return
     if text.startswith("{", offset) and _names_model(key):
-        yield from _pair_hits(text, offset, bare=False)
+        yield from _pair_hits(text, offset, yaml=False, read=read)
     elif text.startswith("[", offset):
-        position = offset + 1
-        while item := _SCRIPT_ITEM.match(text, position):
+        position = _past_script_blank(text, offset + 1)
+        while not read.again(position, key):
+            item = _SCRIPT_ITEM.match(text, position)
+            if not item:
+                return
+            position = _past_script_blank(text, item.end())
+            if not text.startswith((",", "]"), position):
+                return
             if item["string"]:
                 yield _quoted_hit(item.start("string"), item["string"], key)
-            position = item.end()
+            if text.startswith("]", position):
+                return
+            position = _past_script_blank(text, position + 1)
 
 
 # Python, by its syntax tree.

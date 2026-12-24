@@ -7408,10 +7408,14 @@ def test_matrix_on_a_config_without_profiles_prints_a_filled_table(
         sys, "argv", ["llm-preflight", str(config), "--matrix", "--no-save"]
     )
 
-    with pytest.raises(SystemExit):  # a mock-only run exits 3 (inconclusive)
+    monkeypatch.chdir(tmp_path)  # reads no .env or models data file of the run
+
+    with pytest.raises(SystemExit) as stopped:
         cli.main()
 
-    out = capsys.readouterr().out
+    out, err = capsys.readouterr()
+    # A mock-only run exits 3 (inconclusive); any other code explains itself.
+    assert stopped.value.code == 3, err
     assert "| Model | prompt |" in out
     assert "| Model | |" not in out
 

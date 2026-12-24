@@ -55,9 +55,11 @@ A model is found by where it is, not only by its name:
   or follows it (`default_model`, `MODEL`, `modelId`, `fallback-models`,
   `llmmodel`, `modelname`, `model2`), quoted or, in YAML, bare, and the text items of a
   list under it. The direct text entries of a mapping or table under such a key
-  are counted as skipped.
+  are counted as skipped. In YAML the value may be on the line after its key,
+  and a `{...}` or `[...]` may span lines.
 - JavaScript and TypeScript: the same keys, with a quoted or backtick value or
-  a `process.env.X || "default"` default.
+  a `process.env.X || "default"` default. The value may be on a later line, and
+  comments before it or inside a list or object are passed over.
 - Python, read from its syntax tree without running it: keyword arguments,
   assignments, dict keys, parameter defaults, and `os.getenv`,
   `os.environ.get` and `.get` defaults under such a name, also inside `or` and
@@ -78,17 +80,20 @@ word that marks a secret (`password`, `passwd`, `pass`, `pw`, `pwd`, `pin`,
 `jwt`, `bearer` and the like) does not name a model, whatever else it says:
 `MODEL_DB_PASSWORD` does not. `pass` counts only as a whole word, so
 `DBPASS_MODEL` and `bypass_model` do name one. By position, only an ID that has a
-bundled price or retirement row is read under such a key. The same holds for a
-fallback beside a lookup of such a name, such as
-`os.getenv("API_KEY") or "..."` or `process.env.API_KEY || "..."`. This keeps
-credentials out of the counts; it does not decide which names are printed.
+bundled price or retirement row is reported under such a key. The same holds for
+a fallback beside a lookup of such a name, such as
+`os.getenv("API_KEY") or "..."` or `process.env.API_KEY || "..."`. Another value
+under such a key is counted as skipped, without its name, when the key ends in a
+model word (`first_pass_model`) or is an entry of a mapping below a model key;
+`MODEL_API_KEY` is not counted. None of this decides which names are printed.
 A reference with no snapshot row is `unknown (no data)`: it is counted, never
 dropped. An ID that is exactly one bundled row's ID takes that row's
 provider, except Bedrock and Foundry IDs, which stay `unknown`. An ID found
 only by its position with a route prefix such as `azure/` or `vertex_ai/` gets
 no provider and no verdict, and `retirement-pr` leaves it alone: another route
-follows dates of its own. `models/` is not such a prefix. An ID behind a prefix
-that is not a known provider word is not named.
+follows dates of its own. `models/` is not such a prefix, and neither is a
+provider word such as `gemini/` (the LiteLLM route): it gets that provider's
+verdict. An ID behind a prefix that is not a known provider word is not named.
 
 The `Coverage:` line counts the rest. A model is runtime-built when it is a
 `${...}` or `{{...}}` template, a YAML alias, `process.env.X` without a

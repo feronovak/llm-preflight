@@ -791,6 +791,509 @@ def test_hostile_input_takes_linear_time(
     assert_linear_time(lambda text: _found(tmp_path, name, text), build, size)
 
 
+@pytest.mark.parametrize(
+    "text",
+    [
+        "r: {\n  default_model: codestral-2501,\n  x: 1\n}\n",
+        "r: {\n  default_model: codestral-2501}\n",
+        "r: [\n  {name: a,\n   model: codestral-2501}]\n",
+        "r: {a: b,\n\n  # note\n  default_model: codestral-2501, x: 1}\n",
+        "r: {\n  model:\n    codestral-2501}\n",
+        "models: {\n  # note\n  fast: a-1, # note\n  other: codestral-2501 # x\n  ,x: 1}\n",
+    ],
+)
+def test_yaml_flow_mapping_over_lines_finds_retired_id(tmp_path, text):
+    report = _found(tmp_path, "c.yaml", text)
+
+    if "other:" in text:  # an entry below a model key is counted, not named
+        assert [item["line"] for item in report["unresolved"]] == [3, 4]
+    else:
+        assert [item["model"] for item in report["references"]] == ["codestral-2501"]
+        assert report["decision"] == "fail"
+
+
+def test_a_comma_after_a_closed_yaml_flow_stays_in_a_block_value(tmp_path):
+    text = "a: {\n  b: 1\n}\nnote: it's [1\nmodel: zeta-1,zeta-2\n"
+
+    report = _found(tmp_path, "c.yaml", text)
+
+    assert [item["kind"] for item in report["unresolved"]] == ["skipped"]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        'const models = [\n  // primary\n  "codestral-2501",\n];\n',
+        'const models = [\n  "a-1", // old\n  /* next */ "codestral-2501"\n];\n',
+        'const models = ["codestral-2501" /* keep */];\n',
+        'const models = [ // list\n  "codestral-2501" // last\n];\n',
+        '/* keep */ model: "codestral-2501",\n',
+        '  /* a */ /* b */ model: "codestral-2501",\n',
+        'x({ model: /* prod */ "codestral-2501" });\n',
+        '/* note\n * more\n */ const model = "codestral-2501";\n',
+        'x({\n  model:\n    "codestral-2501",\n});\n',
+        'const model = // why\n  "codestral-2501";\n',
+    ],
+)
+def test_script_list_and_object_skip_comments(tmp_path, text):
+    assert "codestral-2501" in [
+        item["model"] for item in _found(tmp_path, "c.ts", text)["references"]
+    ]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        'const models = {\n  // primary\n  fast: "zeta-1",\n  slow: "zeta-2",\n};\n',
+        'const models = { fast: "zeta-1", // old\n  slow: /* n */ "zeta-2" };\n',
+        'const models = { fast /* x */: "zeta-1" /* y */, slow: "zeta-2" };\n',
+    ],
+)
+def test_entries_of_a_commented_script_object_are_counted(tmp_path, text):
+    report = _found(tmp_path, "c.ts", text)
+
+    assert [item["kind"] for item in report["unresolved"]] == ["skipped"] * 2
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        '// model: "codestral-2501-x1"\n',
+        '/* model: "codestral-2501-x1" */\n',
+        ' * model: "codestral-2501-x1"\n',
+        'const models = [\n  // "codestral-2501-x1",\n  "a-1",\n];\n',
+        'const models = [\n  /* "codestral-2501-x1", */\n  "a-1",\n];\n',
+    ],
+)
+def test_a_commented_out_script_model_is_not_reported(tmp_path, text):
+    lines = [p.value for p in scan_positions(text, ".ts")]
+
+    assert "codestral-2501-x1" not in lines
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "model:\n  codestral-2501\n",
+        "- model:\n    # note\n\n    codestral-2501\n",
+        'model:\n  "codestral-2501"\n',
+        "model: &m\n  codestral-2501\n",
+        "models:\n  [codestral-2501]\n",
+    ],
+)
+def test_a_yaml_value_on_the_line_after_its_key_is_found(tmp_path, text):
+    assert _ids(tmp_path, "c.yaml", text) == ["codestral-2501"]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "models:\n  codestral-2501:\n    x: 1\n",
+        "model:\n  name: a-1\n  codestral-2501\n",
+        "model:\ncodestral-2501\n",
+    ],
+)
+def test_a_later_yaml_line_is_not_read_as_the_value(tmp_path, text):
+    report = _found(tmp_path, "c.yaml", text)
+
+    assert "codestral-2501" not in [item["model"] for item in report["references"]]
+
+
+@pytest.mark.parametrize(
+    ("name", "text"),
+    [
+        ("c.yaml", "first_pass_model: zeta-hidden\n"),
+        ("c.json", '{"first_pass_model": "zeta-hidden"}\n'),
+        ("c.toml", 'auth_model = "zeta-hidden"\n'),
+        ("app.py", 'secretModel = "zeta-hidden"\n'),  # pragma: allowlist secret
+        ("c.ts", 'x({ first_pass_model: "zeta-hidden" });\n'),
+        ("c.yaml", "models:\n  first_pass: zeta-hidden\n"),
+        ("c.yaml", "models:\n  virtual_keys: zeta-hidden\n"),
+        ("c.yaml", "models: {cache_key: zeta-hidden}\n"),
+        ("c.json", '{"models": {"cache_key": "zeta-hidden"}}\n'),
+    ],
+)
+def test_unknown_model_under_secret_key_is_skipped(tmp_path, name, text):
+    report = _found(tmp_path, name, text)
+
+    assert report["references"] == []
+    assert [item["kind"] for item in report["unresolved"]] == ["skipped"]
+    assert "zeta-hidden" not in json.dumps(report)
+
+
+def test_a_model_built_at_run_time_under_a_secret_key_is_counted(tmp_path):
+    report = _found(tmp_path, "c.yaml", "auth_model: ${NAME}\n")
+
+    assert report["coverage"]["runtime_built"] == 1
+
+
+@pytest.fixture
+def gemini_table(monkeypatch):
+    rows = {
+        ("gemini", "gemini-gone"): {
+            "status": "deprecated",
+            "retirement_date": "2026-10-01",
+            "replacement": "gemini-new",
+            "as_of": "2026-12-20",
+            "source_url": "https://example.test/d",
+        }
+    }
+    monkeypatch.setattr("llm_preflight.retirements.PUBLIC_RETIREMENTS", rows)
+
+
+@pytest.mark.parametrize(
+    ("name", "text"),
+    [
+        ("c.json", '{"model": "gemini/gemini-gone"}\n'),
+        ("app.py", 'completion("gemini/gemini-gone")\n'),
+        ("c.yaml", "model: gemini/gemini-gone\n"),
+    ],
+    ids=["key", "plain-argument", "yaml"],
+)
+@pytest.mark.usefixtures("gemini_table")
+def test_gemini_route_gets_the_gemini_verdict(tmp_path, name, text):
+    report = _found(tmp_path, name, text)
+
+    assert [
+        (item["model"], item["provider"], item["retirement"]["status"])
+        for item in report["references"]
+    ] == [("gemini/gemini-gone", "gemini", "retired")]
+
+
+@pytest.mark.usefixtures("gemini_table")
+def test_gemini_route_swap_keeps_prefix(tmp_path):
+    done, failed, after = _apply(tmp_path, "c.yaml", b"model: gemini/gemini-gone\n")
+
+    assert [len(done), failed] == [1, []]
+    assert after == b"model: gemini/gemini-new\n"
+
+
+@pytest.mark.usefixtures("gemini_table")
+def test_vertex_route_stays_unknown(tmp_path):
+    report = _found(tmp_path, "c.yaml", "model: vertex_ai/gemini-gone\n")
+
+    assert [item["provider"] for item in report["references"]] == [None]
+    assert report["decision"] == "none"
+
+
+FLOW_LAYOUT = "r: {\n  default_model: codestral-2501,\n}\n"
+
+
+def test_cli_ci_fails_on_a_retired_id_in_a_multi_line_flow(
+    monkeypatch, tmp_path, capsys
+):
+    (tmp_path / "c.yaml").write_text(FLOW_LAYOUT)
+    argv = ["llm-preflight", "--audit-source", str(tmp_path), "--ci"]
+    monkeypatch.setattr(sys, "argv", argv)
+
+    with pytest.raises(SystemExit) as stopped:
+        cli.main()
+
+    assert stopped.value.code == 1
+    assert "codestral-2501" in capsys.readouterr().out
+
+
+def test_mcp_audit_finds_a_retired_id_in_a_multi_line_flow(tmp_path):
+    (tmp_path / "c.yaml").write_text(FLOW_LAYOUT)
+    params = {"name": "audit_source", "arguments": {"all": True}}
+
+    result = mcp._response(
+        {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": params},
+        tmp_path,
+    )["result"]
+
+    assert "codestral-2501" in json.dumps(result["structuredContent"])
+
+
+@pytest.mark.parametrize(
+    ("name", "build", "size"),
+    [
+        ("c.yaml", lambda n: "a: {\n" + "  model: zeta-1, x: [\n" * n, 4_000),
+        ("c.yaml", lambda n: "model:\n" * n, 20_000),
+        ("c.ts", lambda n: "model: [ /* c */ " * n, 4_000),
+        ("c.ts", lambda n: "model: [ /*\n" * n, 4_000),
+        ("c.ts", lambda n: "model: //\n" * n, 10_000),
+        ("c.ts", lambda n: "/* c */ " * n + 'model: "a-1"\n', 20_000),
+        ("c.ts", lambda n: "model: {a: b" + " /* c */" * n, 20_000),
+    ],
+    ids=[
+        "open-flows",
+        "empty-keys",
+        "list-comments",
+        "open-comments",
+        "line-comments",
+        "one-line-comments",
+        "object-comments",
+    ],
+)
+def test_comment_and_flow_layouts_take_linear_time(
+    tmp_path, assert_linear_time, name, build, size
+):
+    assert_linear_time(lambda text: _found(tmp_path, name, text), build, size)
+
+
+def test_an_api_key_variable_name_in_a_model_list_is_not_counted(tmp_path):
+    text = 'MODELS = [{"api_key_env": "OPENAI_API_KEY", "key_file": "a b"}]\n'  # pragma: allowlist secret
+
+    assert _found(tmp_path, "app.py", text)["unresolved"] == []
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "r: {a: b, model:\n  codestral-2501}\n",
+        "r: {\n  model:\n  codestral-2501\n}\n",
+        "r: {\n  models:\n  [\n   codestral-2501, a-1],\n}\n",
+        'r: {\n  "model":\n# note\n"codestral-2501"}\n',
+    ],
+)
+def test_a_flow_value_on_a_line_not_indented_past_its_key_is_found(tmp_path, text):
+    assert "codestral-2501" in _ids(tmp_path, "c.yaml", text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        'const model = process.env.MODEL ||\n  "codestral-2501";\n',
+        'const model = process.env.MODEL\n  ?? "codestral-2501";\n',
+        'const model = process.env.MODEL || /* d */ "codestral-2501";\n',
+        'const model = process.env.MODEL /* e */ || // d\n  "codestral-2501";\n',
+    ],
+)
+def test_an_environment_default_after_a_break_or_comment_is_found(tmp_path, text):
+    assert _ids(tmp_path, "c.ts", text) == ["codestral-2501"]
+
+
+@pytest.mark.parametrize(
+    ("name", "build", "size"),
+    [
+        ("c.ts", lambda n: "model: /*\n" * n, 40_000),
+        ("c.ts", lambda n: "model: /*\n" * n + "*/\n", 40_000),
+        ("c.yaml", lambda n: "model:\n  a" + " " * n + "x\n", 60_000),
+    ],
+    ids=["unclosed-comments", "far-close", "spaces-on-the-next-line"],
+)
+def test_long_comments_and_next_lines_take_linear_time(
+    tmp_path, assert_linear_time, name, build, size
+):
+    assert_linear_time(lambda text: _found(tmp_path, name, text), build, size)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "r: {\n  model:\n    codestral-2501, x: 1\n}\n",
+        "r: {model:\n    codestral-2501, x: 1}\n",
+        "r: {model:\n  codestral-2501}\n",
+        "r: {model:\n    &m codestral-2501, x: 1}\n",
+    ],
+)
+def test_a_flow_value_on_its_own_line_may_have_entries_behind_it(tmp_path, text):
+    assert _ids(tmp_path, "c.yaml", text) == ["codestral-2501"]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        'r: {model:\n    "a,b": codestral-2501}\n',
+        "r: {model:\n    name: a-1, x: codestral-2501}\n",
+    ],
+)
+def test_an_entry_on_the_line_after_a_key_is_not_its_value(tmp_path, text):
+    assert "codestral-2501" not in _ids(tmp_path, "c.yaml", text)
+
+
+def _keys_in_one_comment(size):
+    return "model: /*\n" * size
+
+
+@pytest.mark.parametrize(
+    "build",
+    [
+        lambda n: _keys_in_one_comment(n) + "*/ [" + '"a-1", ' * n + "]\n",
+        lambda n: _keys_in_one_comment(n) + "*/ {" + 'a: "a-1", ' * n + "}\n",
+        lambda n: 'model: ["a-1", /*\n' * n + "*/ " + '"a-1", ' * n + "]\n",
+        lambda n: "model = process.env.M /*\n" * n + '*/ || "a-' + "1" * 16 * n + '"\n',
+        lambda n: _keys_in_one_comment(n) + "*/ " + "/* */ " * 4 * n + '"a-1"\n',
+        lambda n: _keys_in_one_comment(n) + "*/\n" + "// c\n" * 4 * n + '"a-1"\n',
+    ],
+    ids=["list", "object", "open-lists", "env-default", "comments", "comment-lines"],
+)
+def test_keys_that_share_what_follows_a_comment_take_linear_time(
+    tmp_path, assert_linear_time, build
+):
+    assert_linear_time(lambda text: _found(tmp_path, "c.ts", text), build, 1_000)
+
+
+def test_a_value_shared_by_two_keys_takes_the_reading_key_verdict(tmp_path):
+    text = 'auth_model: /*\nmodel: /*\n*/ ["zeta-1"]\n'
+
+    assert _ids(tmp_path, "c.ts", text) == ["zeta-1"]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "--- {\n  model: codestral-2501,\n}\n",
+        "--- [\n  {model: codestral-2501}]\n",
+        "--- !t {\n  model: codestral-2501, x: 1}\n",
+        'r: {\n  note: "a\n  }",\n  model: codestral-2501, x: 1\n}\n',
+        "r: {note: 'it''s\n  ]} # not', model:\n  codestral-2501, x: 1}\n",
+        'r: {note: "a\n\n  b \\" }\n  c", model:\n  codestral-2501}\n',
+    ],
+)
+def test_a_flow_after_a_document_mark_or_a_long_string_is_read(tmp_path, text):
+    assert _ids(tmp_path, "c.yaml", text) == ["codestral-2501"]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        'r: {note: "a\n  model: codestral-2501\n  b"}\n',
+        "r: {note: 'a,\n  model: codestral-2501,\n  b'}\n",
+    ],
+)
+def test_a_key_in_the_text_of_a_long_yaml_string_is_named(tmp_path, text):
+    # No line is left unread because a string looks open.
+    assert _ids(tmp_path, "c.yaml", text) == ["codestral-2501"]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        'r: {note: "never closed,\n  model: codestral-2501}\n',
+        "note: it's\nmodel: codestral-2501\n",
+        "note: 'open in a block\nmodel: codestral-2501\n",
+    ],
+)
+def test_a_stray_quote_hides_no_later_model(tmp_path, text):
+    assert "codestral-2501" in _ids(tmp_path, "c.yaml", text)
+
+
+def test_a_skipped_reading_does_not_hide_a_reference_to_the_same_value(tmp_path):
+    assert _ids(tmp_path, "app.py", 'auth_model = model = "zeta-1"\n') == ["zeta-1"]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        'prompt: "Answer as JSON: {"\nmodel: codestral-2501\nstop: "}"\n',
+        "prefix: 'Error: ['\nmodel: codestral-2501\nsuffix: ']'\n",
+        '- "a: [,"\n- model: codestral-2501\n- "]"\n',
+        '"a: {": 1\nmodel: codestral-2501\nb: "}"\n',
+        'note: "use: [,\n  "\nmodel: codestral-2501\nstop: "]"\n',
+        'note: "a\n  b: {,\n  "\nmodel: codestral-2501\nstop: "}"\n',
+        "note:\n  'a: [\n  '\nmodel: codestral-2501\nstop: ']'\n",
+        "r: {a: it's, b: 'x\n  }', model: codestral-2501, c: 1}\n",
+        "r: {a: it's ': {', model: codestral-2501, c: 1}\n",
+        # A `#` in a string after a key with an apostrophe.
+        "it's: [w, '\" #: ']\nmodel: codestral-2501\n",
+        # The text of a block string and the further lines of a plain value.
+        "k:\n  - |\n    [\"a: [\nmodel: codestral-2501\nstop: '\"]'\n",
+        "k: see\n  - 'the {\nmodel: codestral-2501\n",
+        "k: {a: w|:'}\nmodel: codestral-2501\nb: \"'}\"\n",
+    ],
+)
+def test_brackets_and_quotes_inside_a_yaml_string_hide_no_model(tmp_path, text):
+    assert _ids(tmp_path, "c.yaml", text) == ["codestral-2501"]
+
+
+FLOW_UNDER_LLM = "llm: {\n  model: codestral-2501,\n  x: 1\n}\n"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "display name: demo\n" + FLOW_UNDER_LLM,
+        (
+            "steps:\n  - step name: a\n    llm: {\n      model: codestral-2501,\n"
+            "      x: 1\n    }\n"
+        ),
+        "%YAML 1.2\n---\n" + FLOW_UNDER_LLM,
+        "{{- if .Values.on }}\n" + FLOW_UNDER_LLM + "{{- end }}\n",
+        (
+            "spec:\n  {{- if .Values.on }}\n  llm: {\n    model: codestral-2501,\n"
+            "    x: 1\n  }\n  {{- end }}\n"
+        ),
+        (
+            "spec:\n  <% if on %>\n  llm: {\n    model: codestral-2501,\n"
+            "    x: 1\n  }\n  <% end %>\n"
+        ),
+    ],
+    ids=[
+        "spaced-key",
+        "spaced-key-in-an-item",
+        "directive",
+        "template",
+        "indented-template",
+        "other-template",
+    ],
+)
+def test_a_line_that_is_no_plain_entry_hides_no_later_flow(tmp_path, text):
+    assert _ids(tmp_path, "c.yaml", text) == ["codestral-2501"]
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        '  ALLOWED_HOSTS: {{ join "," .Values.hosts }}',
+        '  {{- range splitList "," .Values.hosts }}',
+        '  {{- if hasPrefix "[" .Values.hosts }}',
+        "  ALLOWED_HOSTS: {{ hosts | join(',') }}",
+        "  {% for h in hosts.split(',') %}",
+    ],
+    ids=["join", "range", "prefix", "jinja-filter", "jinja-statement"],
+)
+@pytest.mark.parametrize(
+    "model", ["gpt-4-32k", "codestral-2501", "claude-3-opus-20240229"]
+)
+def test_quotes_in_a_template_action_hide_no_later_model(tmp_path, line, model):
+    text = f"data:\n{line}\n  DEFAULT_MODEL: {model}\n  A: \"info\"\n  B: 'x'\n"
+
+    assert _ids(tmp_path, "c.yaml", text) == [model]
+
+
+@pytest.mark.parametrize("piece", ["{{ ", "{% ", "{# "])
+def test_unclosed_template_actions_take_linear_time(
+    tmp_path, assert_linear_time, piece
+):
+    assert_linear_time(
+        lambda text: _found(tmp_path, "c.yaml", text),
+        lambda size: "model: x\nk: " + piece * size + "\n",
+        20_000,
+    )
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        (
+            'data:\n  HOSTS: {{ join ","\n    .Values.hosts }}\n'
+            '  DEFAULT_MODEL: codestral-2501\n  A: "info"\n'
+        ),
+        '{{- /*\n it is, "x\n*/}}\nmodel: "codestral-2501"\n',
+        "{% set a = join(',',\n  b) %}\nmodel: codestral-2501\nname: 'demo'\n",
+        (
+            "{# don't change, 'main' or 'dev', 'x #}\nmodel: codestral-2501\n"
+            "name: 'demo'\n"
+        ),
+        "{#\n don't, 'x\n#}\nllm: {\n  model: codestral-2501,\n  x: 'y'\n}\n",
+        # The length of a shell variable opens no Jinja comment.
+        "a: {b: '${#', c: d}\nmodel: codestral-2501\ne: 'x #}'\n",
+    ],
+    ids=[
+        "action",
+        "comment",
+        "jinja-statement",
+        "jinja-comment",
+        "flow-below",
+        "shell-length",
+    ],
+)
+def test_a_template_span_hides_no_later_model(tmp_path, text):
+    assert _ids(tmp_path, "c.yaml", text) == ["codestral-2501"]
+
+
 _BACKSLASH = "\\"
 
 
@@ -1057,3 +1560,22 @@ def test_key_and_value_on_one_line_are_split(suffix, text):
 def test_naming_edges(suffix, text):
     found, named = _named(text, suffix)
     assert found == named != []
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        'stop: ["{{"]\nmodel: codestral-2501\nparams: {a: {b: 1}}\nname: "demo"\n',
+        "stop: ['{{', '###']\nmodel: codestral-2501\nreply: 'Hi {{ name }}'\n",
+        'stop: ["{{"]\nparams: {a: {b: 1}}\nmodels:\n  - "codestral-2501"\n',
+        'stop: ["{{"]\nparams: {a: {b: 1}}\nmodel:\n  "codestral-2501"\n',
+    ],
+    ids=[
+        "braces-in-a-string",
+        "braces-in-a-list",
+        "list-below",
+        "value-on-the-next-line",
+    ],
+)
+def test_template_marks_in_a_flow_string_hide_no_later_model(tmp_path, text):
+    assert _ids(tmp_path, "c.yaml", text) == ["codestral-2501"]

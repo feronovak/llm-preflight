@@ -55,6 +55,9 @@ All notable changes to this project are documented here.
 - Call-site check: a model string with unknown text before a known model name, such as `text/claude-sonnet-4-5`, is no longer printed, and control characters in a model name are escaped in text output.
 - A models data file takes `limits` on an `argument_values` entry and `refused_with` on a `last_message_role` entry. Both need llm-preflight 2.34.2 or later; 2.34.1 and older refuse a file that uses them. See [call rules and behaviours](docs/reference/configuration-schema.md#call-rules-and-behaviours).
 - The `refused_with` field of a models data file needs llm-preflight 2.34.1 or later; 2.34.0 refuses the file.
+- Breaking: the source scan now finds a retired model ID in layouts it missed: an unquoted value inside a YAML `{...}` or `[...]` over several lines, a value on the line after its YAML, JavaScript or TypeScript key, and JavaScript or TypeScript with comments inside a list or object, before a value, or at the start of a line. Before, `--audit-source --ci` could exit 0 on such a file; now it exits 1. See [what the scan reads](docs/guides/retirements.md#what-the-scan-reads).
+- Breaking: a `gemini/` ID, such as `gemini/gemini-2.5-flash` (the LiteLLM route), now gets the Gemini verdict, and `retirement-pr` swaps it and keeps the prefix. Before, it was `unknown` or not found, so `--audit-source --ci` could exit 0; now a retired one exits 1.
+- The source scan now counts as `skipped`, without its name, an unknown model under a key that marks a secret and ends in a model word, such as `first_pass_model`, or under such a key in a mapping below a model key. Before, it was neither reported nor counted.
 - A malformed env file line no longer puts its text in the error. The error from the command line, `--doctor` and the MCP server now names only the file and line number, so a mistyped line cannot print an API key.
 - `models approve` keeps the settings from the config that ran: `adapter`, `api_key_env`, `api_version`, `supports_temperature`, `max_tokens_parameter` and your prices, including cached-input and tiered prices. They were silently left out of the approved entry. Entries approved earlier are not changed, so add the missing settings to them by hand. Also add `headers` by hand, and for a model that `discovery` found, any `api_key_env` or `api_version` set on the discovery source. See [subcommands](docs/reference/cli.md#subcommands).
 
@@ -68,7 +71,7 @@ All notable changes to this project are documented here.
 - `openai_compatible` on an OpenRouter `base_url` still sends `models` and `preset`, so another model can answer (since 2.32.0).
 - Some non-native routes still send `stream` and `stream_options`, which can fail a sample or lose its token counts (since 2.32.0).
 - An unknown top-level config key is ignored without a warning, so a misspelled `validation` is not applied (since 2.32.0).
-- The source scan misses a retired ID in some layouts, such as a multi-line YAML `{...}`, so `--ci` can exit 0 (since 2.32.5).
+- The source scan misses a retired ID in some layouts, such as a JavaScript or TypeScript list with a function call before the ID, so `--ci` can exit 0 (since 2.32.5).
 - A broken or hostile file can make the source scan take many seconds (since 2.32.6).
 - 14 retired-model rows go stale on 2027-01-15 and 2027-01-16; `migrate` and `retirement-pr` then skip them (since 2.32.6).
 - An old models data row for an announced retirement is called a `snapshot row`, without the file name (since 2.33.0).

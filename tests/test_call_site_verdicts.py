@@ -587,7 +587,7 @@ def test_migrate_still_lists_a_replaced_call_whose_name_is_hidden(
         ("anthropic", NEW): {**row, "status": "active"},
     }
     monkeypatch.setattr(retirements, "PUBLIC_RETIREMENTS", table)
-    monkeypatch.setattr(cli, "today_utc", lambda: REVIEWED)
+    monkeypatch.setattr("llm_preflight.retirements.today_utc", lambda: REVIEWED)
     model = {"provider": "anthropic", "model": "claude-old"}
     project = _write(
         tmp_path / "project",

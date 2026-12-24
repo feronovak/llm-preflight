@@ -46,7 +46,9 @@ def test_cli_mcp_native_plan_price_and_retirement_evidence_agree(
     config = json.loads((Path("examples") / f"{name}.json").read_text())
     path = tmp_path / "benchmark.json"
     path.write_text(json.dumps(config))
-    monkeypatch.setattr(cli, "today_utc", lambda: date(2026, 10, 26))
+    monkeypatch.setattr(
+        "llm_preflight.retirements.today_utc", lambda: date(2026, 10, 26)
+    )
     monkeypatch.setattr(mcp, "today_utc", lambda: date(2026, 10, 26))
     monkeypatch.setattr(
         "llm_preflight.client.open_public_url",

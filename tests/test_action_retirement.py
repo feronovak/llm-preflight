@@ -31,7 +31,7 @@ import os
 import signal
 from datetime import date
 
-from llm_preflight import cli, retirements
+from llm_preflight import env, retirements, runner
 
 row = {"as_of": "2026-11-19", "source_url": "https://example.test/deprecations"}
 retirements.PUBLIC_RETIREMENTS = {
@@ -43,7 +43,7 @@ retirements.PUBLIC_RETIREMENTS = {
     },
     ("openai", "gpt-5.6-luna"): {**row, "status": "active"},
 }
-cli.today_utc = lambda: date(2026, 11, 20)
+retirements.today_utc = lambda: date(2026, 11, 20)
 
 
 def benchmark(config, **kwargs):
@@ -65,10 +65,10 @@ def benchmark(config, **kwargs):
     }
 
 
-cli.run_benchmark = benchmark
-cli.load_env_file = lambda path: set()
-cli.redact_result = lambda result: result
-cli.save_result = lambda result, out: out / "saved.json"
+runner.run_benchmark = benchmark
+env.load_env_file = lambda path: set()
+runner.redact_result = lambda result: result
+runner.save_result = lambda result, out: out / "saved.json"
 """
 
 GH_SHIM = """#!{python}

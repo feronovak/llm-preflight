@@ -35,7 +35,7 @@ def _sites(tmp_path, **options):
 
 
 def _run(monkeypatch, *arguments):
-    monkeypatch.setattr(cli, "today_utc", lambda: TODAY)
+    monkeypatch.setattr("llm_preflight.retirements.today_utc", lambda: TODAY)
     monkeypatch.setattr(sys, "argv", ["llm-preflight", *map(str, arguments)])
     cli.main()
 
@@ -242,7 +242,7 @@ def test_a_leaving_target_never_clears_a_call(tmp_path, written, today, status):
 @EACH_SIDE
 def test_cli_says_the_target_is_leaving(tmp_path, monkeypatch, capsys, today, status):
     _plain_call(tmp_path)
-    monkeypatch.setattr(cli, "today_utc", lambda: today)
+    monkeypatch.setattr("llm_preflight.retirements.today_utc", lambda: today)
     argv = ["llm-preflight", "--audit-source", str(tmp_path), "--to", LEAVING]
     monkeypatch.setattr(sys, "argv", argv)
 

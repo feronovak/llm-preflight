@@ -183,7 +183,7 @@ def test_unicode_config_name_and_empty_models_error(rows, tmp_path):
 
 def _run(monkeypatch, capsys, argv):
     monkeypatch.setattr(sys, "argv", ["llm-preflight", "migrate", *argv])
-    monkeypatch.setattr(cli, "today_utc", lambda: TODAY)
+    monkeypatch.setattr("llm_preflight.retirements.today_utc", lambda: TODAY)
     try:
         cli.main()
         code = 0
@@ -1168,10 +1168,12 @@ def spend(monkeypatch):
         calls["env"] += 1
         return set()
 
-    monkeypatch.setattr(cli, "run_benchmark", benchmark)
-    monkeypatch.setattr(cli, "load_env_file", load_env)
-    monkeypatch.setattr(cli, "redact_result", lambda result: result)
-    monkeypatch.setattr(cli, "save_result", lambda result, out: out / "saved.json")
+    monkeypatch.setattr("llm_preflight.runner.run_benchmark", benchmark)
+    monkeypatch.setattr("llm_preflight.env.load_env_file", load_env)
+    monkeypatch.setattr("llm_preflight.runner.redact_result", lambda result: result)
+    monkeypatch.setattr(
+        "llm_preflight.runner.save_result", lambda result, out: out / "saved.json"
+    )
     return calls
 
 
@@ -1632,7 +1634,7 @@ def test_keyboard_interrupt_during_smoke_exits_130(
     def interrupted(config, **kwargs):
         raise KeyboardInterrupt
 
-    monkeypatch.setattr(cli, "run_benchmark", interrupted)
+    monkeypatch.setattr("llm_preflight.runner.run_benchmark", interrupted)
     code, out = _smoke(monkeypatch, capsys, tmp_path, path, target, receipt)
     assert code == 130 and "Benchmark cancelled" in out.err
 
@@ -1722,7 +1724,7 @@ def test_wrong_typed_setting_inside_the_run_is_a_config_error(
     def broken(config, **kwargs):
         raise TypeError("bad")
 
-    monkeypatch.setattr(cli, "run_benchmark", broken)
+    monkeypatch.setattr("llm_preflight.runner.run_benchmark", broken)
     code, out = _smoke(monkeypatch, capsys, tmp_path, path, target, receipt)
     assert code == 2 and "Traceback" not in out.err
 
@@ -1753,7 +1755,9 @@ def test_smoke_loads_the_env_file_once_and_honours_env_flags(
     assert spend["env"] == 1 and spend["benchmark"] == 2
     other = tmp_path / "other.env"
     loaded = []
-    monkeypatch.setattr(cli, "load_env_file", lambda p: loaded.append(p) or set())
+    monkeypatch.setattr(
+        "llm_preflight.env.load_env_file", lambda p: loaded.append(p) or set()
+    )
     _smoke(
         monkeypatch, capsys, tmp_path, path, target, receipt, "--env-file", str(other)
     )

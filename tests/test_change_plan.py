@@ -977,7 +977,9 @@ def test_cli_receipt_mismatches_when_only_the_url_path_token_changes(
         monkeypatch.setattr(
             sys, "argv", ["llm-preflight", *args, "--dry-run", "--json"]
         )
-        monkeypatch.setattr(cli, "today_utc", lambda: date(2026, 11, 6))
+        monkeypatch.setattr(
+            "llm_preflight.retirements.today_utc", lambda: date(2026, 11, 6)
+        )
         try:
             cli.main()
             code = 0

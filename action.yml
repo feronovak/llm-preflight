@@ -308,12 +308,23 @@ runs:
         esac
         number="$(event issue.number)"
         [ -n "$(event issue.pull_request.url)" ] || skip "the comment is not on a pull request"
+        # The association does not say what the commenter may write. A login that
+        # is not a plain user name never reaches the API path.
+        login="$(event comment.user.login)"
+        case "$login" in
+          ""|*[!A-Za-z0-9-]*) skip "the commenter does not have write access to the repository" ;;
+        esac
+        permission="$(gh api "repos/$REPOSITORY/collaborators/$login/permission" --jq .permission)"
+        case "$permission" in
+          admin|write) ;;
+          *) skip "the commenter does not have write access to the repository" ;;
+        esac
         IFS=$'\t' read -r name cross state oid count < <(gh pr view "$number" --repo "$REPOSITORY" --json headRefName,isCrossRepository,state,headRefOid,commits --jq '[.headRefName, .isCrossRepository, .state, .headRefOid, (.commits | length)] | @tsv')
         [ "$name:$cross:$state" = "$branch:false:OPEN" ] || skip "the pull request is not the open $branch branch of this repository"
         parents="$(gh api "repos/$REPOSITORY/commits/$oid" --jq '[.parents[].sha] | join(" ")')"
         [ "$count" = "1" ] && [ "$parents" = "$(git rev-parse HEAD)" ] || skip "the pull request was built from an older default-branch commit; run prepare again"
         args=(--source "$SOURCE" --body "$work/body.md" --approve-comment "$work/comment.txt"
-          --approver "$(event comment.user.login)" --approval-url "$(event comment.html_url)"
+          --approver "$login" --approval-url "$(event comment.html_url)"
           --output-dir "$work/results")
         if [ -f "$CONFIG" ]; then
           args+=(--config "$CONFIG")
@@ -333,6 +344,13 @@ runs:
         fi
         gh pr edit "$number" --repo "$REPOSITORY" --body-file "$work/body.md"
         if [ "$status" -eq 0 ]; then
+          head="$(gh pr view "$number" --repo "$REPOSITORY" --json headRefOid --jq .headRefOid)"
+          if [ "$head" != "$oid" ]; then
+            note="The approved check passed, but the pull request head moved while it ran; it stays a draft. Run prepare again."
+            echo "::error::$note"
+            echo "$note" >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
           gh pr ready "$number" --repo "$REPOSITORY"
           echo "The approved check passed; the pull request is ready for review. It is never merged by this action." >> "$GITHUB_STEP_SUMMARY"
         else

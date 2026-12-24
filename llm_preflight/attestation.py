@@ -26,7 +26,7 @@ from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeGuard
 
 from . import __version__
 from .catalog import resolve_models
@@ -174,6 +174,7 @@ def attest_result(
     result = json.loads(result_bytes.decode("utf-8"))
     if not isinstance(result, dict):
         raise ValueError("result must be a JSON object")  # noqa: TRY004
+    named = config_path is not None
     if config_path is None:
         source = result.get("source_config_path")
         if not isinstance(source, str) or not source:
@@ -191,7 +192,45 @@ def attest_result(
         ci=ci,
         today=today,
     )
+    # After build_record, which refuses a malformed result.
+    if named:
+        _require_config_that_ran(config_path, record)
     return record, local_reason
+
+
+def _require_config_that_ran(config_path: Path, record: Mapping[str, Any]) -> None:
+    """Refuse a named config whose contract, prompts or routes, under the
+    result's own selection, are not the ones the result fingerprinted."""
+    descriptors = _descriptors(record["predicate"]["configuration"])
+    evidence = descriptors["evidence"]["annotations"]
+    ran = evidence["provenance"]
+    try:
+        current = current_fingerprints(
+            config_path,
+            evidence["selection"],
+            discovered=_routes_annotation(descriptors["routes"]),
+        )
+    except (AttributeError, KeyError, TypeError) as exc:
+        raise ValueError(
+            f"{config_path} is not a benchmark configuration; cannot attest it"
+        ) from exc
+    differing = [
+        name
+        for name, differs in (
+            ("contract", current["contract_sha256"] != ran["contract_sha256"]),
+            ("prompts", _prompt_change(ran["prompts"], current["prompts"])),
+            (
+                "routes",
+                current["routes_sha256"] not in (None, ran["routes_sha256"]),
+            ),
+        )
+        if differs
+    ]
+    if differing:
+        raise ValueError(
+            f"the result did not run {config_path}: its {', '.join(differing)} "
+            "differ; pass the config that the result ran, as it was then"
+        )
 
 
 def _run_origin(
@@ -248,7 +287,7 @@ def build_record(
     if problems:
         raise ValueError(f"result cannot be attested: {'; '.join(problems)}")
     decision = result.get("decision")
-    if not isinstance(decision, dict) or decision.get("state") not in _RESULTS:
+    if not isinstance(decision, dict) or not _is_state(decision.get("state")):
         raise ValueError(
             "result has no pass, inconclusive or fail decision; "
             "run the check with a current llm-preflight and attest that result"
@@ -422,7 +461,7 @@ def integrity_problems(record: Any, today: date) -> list[str]:
         problems.append(f"checkedAt is after today's date ({today.isoformat()})")
     decision = evidence.get("decision")
     state = decision.get("state") if isinstance(decision, dict) else None
-    if state not in _RESULTS:
+    if not _is_state(state):
         problems.append("the evidence carries no pass, inconclusive or fail decision")
     elif result in _RESULTS.values() and _RESULTS[state] != result:
         problems.append(f"{result} does not match the {state} decision")
@@ -498,7 +537,7 @@ def verify_record(
                 _timestamp(evidence.get("checkedAt")), routes, today, max_age_days
             ),
             "retirement_snapshot": snapshot_summary()["newest_as_of"],
-            "origin": origin if origin in {"github-actions", "local"} else None,
+            "origin": origin if origin in ("github-actions", "local") else None,
             "repository": ci.get("repository") if isinstance(ci, dict) else None,
             "server_url": ci.get("serverUrl") if isinstance(ci, dict) else None,
             "url": url if isinstance(url, str) else None,
@@ -544,7 +583,10 @@ def describe_route(route: Mapping[str, Any]) -> str:
 
 
 def current_fingerprints(
-    config_path: Path, selection: Mapping[str, Any] | None = None
+    config_path: Path,
+    selection: Mapping[str, Any] | None = None,
+    *,
+    discovered: Sequence[Mapping[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """The fingerprints a run of this config records: its contract, routes and
     prompts, each with the request sent with it, and how many times it sends
@@ -554,6 +596,10 @@ def current_fingerprints(
     `selection` (`--env`, `--smoke`, `--migration-check`, `--prompt`,
     `--tests`; default: none) does before `provenance`, without loading
     credentials or contacting a provider.
+
+    A config with catalogue discovery is refused, unless `discovered` gives
+    the routes a run of it recorded. Its routes cannot be checked offline, so
+    `routes_sha256` is then None.
     """
     selection = {**DEFAULT_SELECTION, **(selection or {})}
     config = load_config(config_path)
@@ -561,7 +607,8 @@ def current_fingerprints(
     config = apply_environment(config, selection["environment"])
     config = apply_provider_presets(apply_model_aliases(config))
     validate_config_validations(config)
-    if config.get("discovery"):
+    unlisted = bool(config.get("discovery"))
+    if unlisted and discovered is None:
         raise ValueError(
             "its routes come from provider catalogue discovery, which needs the "
             "network; list them under models so the offline gate can fingerprint them"
@@ -576,11 +623,14 @@ def current_fingerprints(
         config,
         "quick-migration-check" if selection["migrationCheck"] else selection["tests"],
     )
-    models = resolve_pricing(resolve_models(config))["models"]
-    fingerprints = provenance(config, models, "", profiles)
+    listed = {**config, "discovery": []}
+    models = resolve_pricing(resolve_models(listed))["models"]
+    # The recorded routes decide only how a profile's request is built.
+    sent_to = [*models, *discovered] if unlisted and discovered else models
+    fingerprints = provenance(config, sent_to, "", profiles)
     return {
         "contract_sha256": fingerprints["contract_sha256"],
-        "routes_sha256": fingerprints["routes_sha256"],
+        "routes_sha256": None if unlisted else fingerprints["routes_sha256"],
         "prompts": fingerprints["prompts"],
         "repetitions": run_repetitions(config, profiles),
         "routes": [
@@ -1529,6 +1579,11 @@ def _valid_selection(value: Any) -> bool:
         return False
     exclusive = (value["migrationCheck"], value["prompt"], value["tests"])
     return sum(bool(item) for item in exclusive) <= 1
+
+
+def _is_state(value: Any) -> TypeGuard[str]:
+    """A decision state; a record or result may hold any JSON value there."""
+    return isinstance(value, str) and value in _RESULTS
 
 
 def _valid_route_name(value: str) -> bool:

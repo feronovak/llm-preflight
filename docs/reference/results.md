@@ -389,6 +389,8 @@ a contract and its routes; it does not certify production behaviour.
 `attest` refuses a result without schema-version-1 provenance, provenance that
 does not match its `evidence_sha256`, and a result it could not attest
 consistently, such as a `pass` decision without complete cost confidence.
+With `--config`, it also refuses a config
+[the result did not run](../guides/proof-of-preflight.md).
 `attest --json` prints `path`, `record` and `origin_reason`, which says why
 a record is local and is `null` for a GitHub Actions record.
 

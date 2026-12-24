@@ -499,6 +499,28 @@ def test_invalid_approver_login_is_refused(rows, spend, repo, monkeypatch, capsy
     assert code == 2 and result["stage"] == "refused" and spend["benchmark"] == 0
 
 
+def test_approver_login_with_an_underscore_is_accepted(
+    rows, spend, repo, monkeypatch, capsys
+):
+    line = _line(monkeypatch, capsys, repo)
+    path = repo.parent / "comment.txt"
+    path.write_text(line, encoding="utf-8")
+    code, result, _ = _run(
+        monkeypatch,
+        capsys,
+        _main_checkout(repo),
+        "--approve-comment",
+        str(path),
+        "--approver",
+        "mona-cat_octo",
+        "--approval-url",
+        "https://example.test/c/1",
+        "--output-dir",
+        str(repo.parent / "res"),
+    )
+    assert code == 0 and result["stage"] == "run" and spend["benchmark"] == 1
+
+
 @pytest.mark.parametrize(
     "flags",
     [

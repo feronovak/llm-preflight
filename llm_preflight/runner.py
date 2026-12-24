@@ -179,6 +179,41 @@ def _reject_number_or_boolean(config: dict[str, Any], key: str, expected: str) -
         raise ValueError(f"'{key}' must be {expected}, got {type(value).__name__}")  # noqa: TRY004
 
 
+_CONTAINER = (list, dict)
+
+
+def _reject_unusable_values(config: dict[str, Any]) -> None:
+    """Name a discovery, provider, timeout or retry value that no run can read."""
+    _reject_number_or_boolean(config, "discovery", "a list")
+    for label, entry in _config_routes(config):
+        if isinstance(entry.get("provider"), _CONTAINER):
+            raise ValueError(f"'{label}.provider' must be a string")  # noqa: TRY004
+    if isinstance(config.get("timeout_seconds"), _CONTAINER):
+        raise ValueError("'timeout_seconds' must be a number")  # noqa: TRY004
+    prompts = config.get("prompts")
+    for owner in [config, *(prompts if isinstance(prompts, list) else [])]:
+        request = owner.get("request") if isinstance(owner, dict) else None
+        retry = request.get("retry") if isinstance(request, dict) else None
+        if isinstance(retry, dict) and isinstance(
+            retry.get("max_attempts"), _CONTAINER
+        ):
+            raise ValueError("'retry.max_attempts' must be a number")  # noqa: TRY004
+
+
+def _config_routes(config: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
+    """Each model entry, referenced alias and discovery source that is an object."""
+    aliases = config.get("aliases")
+    routes: list[tuple[str, Any]] = []
+    for index, entry in enumerate(config.get("models") or []):
+        if isinstance(entry, str) and isinstance(aliases, dict):
+            routes.append((f"aliases.{entry}", aliases.get(entry)))
+        else:
+            routes.append((f"models[{index}]", entry))
+    for index, source in enumerate(config.get("discovery") or []):
+        routes.append((f"discovery[{index}]", source))
+    return [(label, entry) for label, entry in routes if isinstance(entry, dict)]
+
+
 def validate_prompt_type(config: dict[str, Any]) -> None:
     """Raise a config error when the prompt that runs is a number or boolean."""
     _reject_number_or_boolean(config, "prompt", "a string")
@@ -214,6 +249,7 @@ def validate_config_shape(config: Any) -> None:
         raise ValueError(f"config must be a JSON object, got {type(config).__name__}")  # noqa: TRY004
     _drop_null_prompt(config)
     _reject_number_or_boolean(config, "models", "a list")
+    _reject_unusable_values(config)
     profiles = config.get("profiles")
     if profiles and not (
         isinstance(profiles, str) or (_is_string_list(profiles) and all(profiles))

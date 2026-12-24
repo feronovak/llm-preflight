@@ -9124,3 +9124,98 @@ def test_catalog_probe_with_nothing_selected_never_asks_to_run(
     out = capsys.readouterr().out
     assert "Cancelled." in out
     assert "paid compatibility request" not in out
+
+
+_SHAPE_MODEL = {"provider": "mock", "model": "m"}
+_SHAPE_CONFIG = {"prompt": "hi", "models": [_SHAPE_MODEL]}
+_SHAPE_RETRY = {"retry": {"max_attempts": []}}
+_WRONG_APPROVED = {
+    "a list": [],
+    "models: 1": {"models": 1},
+    "models: [1]": {"models": [1]},
+}
+_WRONG_CONFIG = {
+    "discovery: 1": {**_SHAPE_CONFIG, "discovery": 1},
+    "provider list": {**_SHAPE_CONFIG, "models": [{**_SHAPE_MODEL, "provider": []}]},
+    "alias provider list": {
+        "prompt": "hi",
+        "models": ["a"],
+        "aliases": {"a": {**_SHAPE_MODEL, "provider": ["x"]}},
+    },
+    "discovery provider list": {
+        "prompt": "hi",
+        "discovery": [{"provider": ["openai"], "limit": 1}],
+    },
+    "timeout_seconds list": {**_SHAPE_CONFIG, "timeout_seconds": [1]},
+    "max_attempts list": {**_SHAPE_CONFIG, "request": _SHAPE_RETRY},
+    "prompt max_attempts list": {
+        "models": [_SHAPE_MODEL],
+        "prompts": [{"name": "p", "prompt": "hi", "request": _SHAPE_RETRY}],
+    },
+}
+_APPROVE = ["models", "approve", "mock:m", "--from", "result.json"]
+_APPROVED_COMMANDS = {
+    "models approve": [*_APPROVE, "--approved", "bad.json"],
+    "models remove": ["models", "remove", "mock:m", "--approved", "bad.json"],
+    "catalog test": [
+        *["catalog", "test", "config.json", "--approved", "bad.json"],
+        *["--output", "out.json"],
+    ],
+    "catalog refresh --against": [
+        *["catalog", "refresh", "config.json", "--against", "bad.json"],
+        "--test",
+    ],
+}
+_CONFIG_COMMANDS = {
+    "run": ["config.json", "--no-save"],
+    "dry run": ["config.json", "--dry-run"],
+    "catalog refresh": ["catalog", "refresh", "config.json"],
+    "catalog probe": ["catalog", "probe", "config.json"],
+    "pricing-refresh": ["pricing-refresh", "config.json", "--offline"],
+}
+
+
+def _wrong_shape_cases():
+    for command, argv in _APPROVED_COMMANDS.items():
+        for shape, bad in _WRONG_APPROVED.items():
+            files = {"config.json": _SHAPE_CONFIG, "bad.json": bad}
+            files["result.json"] = {"models": [_SHAPE_MODEL]}
+            yield pytest.param(argv, files, id=f"{command}-{shape}")
+    for shape, bad in _WRONG_APPROVED.items():
+        files = {"result.json": bad}
+        yield pytest.param(_APPROVE, files, id=f"models approve --from-{shape}")
+    for shape, config in _WRONG_CONFIG.items():
+        for command, argv in _CONFIG_COMMANDS.items():
+            files = {"config.json": config}
+            yield pytest.param(argv, files, id=f"{command}-{shape}")
+    for command, provider in (
+        ("run", "openai"),
+        ("dry run", "mock"),
+        ("doctor", "mock"),
+    ):
+        numeric = {"provider": provider, "model": 1}
+        files = {"config.json": {**_SHAPE_CONFIG, "models": [numeric]}}
+        argv = _CONFIG_COMMANDS.get(command, ["config.json", "--doctor"])
+        yield pytest.param(argv, files, id=f"{command}-number model")
+    for key in ("provider", "model"):
+        approved = {"models": [{**_SHAPE_MODEL, key: ["x"]}]}
+        files = {"config.json": _SHAPE_CONFIG, "bad.json": approved}
+        for command in ("catalog test", "catalog refresh --against"):
+            argv = _APPROVED_COMMANDS[command]
+            yield pytest.param(argv, files, id=f"{command}-{key} list")
+
+
+@pytest.mark.parametrize(("argv", "files"), _wrong_shape_cases())
+def test_wrong_shape_exits_2(monkeypatch, tmp_path, capsys, argv, files):
+    monkeypatch.chdir(tmp_path)
+    for name, content in files.items():
+        (tmp_path / name).write_text(json.dumps(content), encoding="utf-8")
+    monkeypatch.setattr(sys, "argv", ["llm-preflight", *argv])
+    monkeypatch.setattr("builtins.input", lambda *_: "n")
+
+    with pytest.raises(SystemExit) as raised:
+        cli.main()
+
+    assert raised.value.code == 2
+    assert "error:" in capsys.readouterr().err
+    assert not (tmp_path / "out.json").exists()

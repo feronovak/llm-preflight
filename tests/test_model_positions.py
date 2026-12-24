@@ -1,4 +1,5 @@
 import json
+import re
 import subprocess
 import sys
 from datetime import date
@@ -6,7 +7,7 @@ from datetime import date
 import pytest
 
 from llm_preflight import cli, mcp, retirement_pr
-from llm_preflight.model_positions import scan_positions
+from llm_preflight.model_positions import naming_spans, scan_positions
 from llm_preflight.source_audit import audit_source, audit_source_text
 
 TODAY = date(2026, 12, 23)
@@ -1290,3 +1291,271 @@ def test_unclosed_template_actions_take_linear_time(
 )
 def test_a_template_span_hides_no_later_model(tmp_path, text):
     assert _ids(tmp_path, "c.yaml", text) == ["codestral-2501"]
+
+
+_BACKSLASH = "\\"
+
+
+@pytest.mark.parametrize(
+    ("suffix", "build", "size"),
+    [
+        (".js", lambda n: "=/[" * n, 20_000),
+        (".js", lambda n: (_BACKSLASH + "`") * n, 20_000),
+        (".js", lambda n: (_BACKSLASH + '"') * n, 20_000),
+        (".js", lambda n: (_BACKSLASH + "'") * n, 20_000),
+        (".js", lambda n: "`${" * n + "}" * n + "x" * (5 * n), 20_000),
+        (".py", lambda n: "p = {" + '"gpt-4": "é", ' * n + "}", 30_000),
+        (".py", lambda n: "model (\n" + (_BACKSLASH + "`") * n, 20_000),
+        (".yaml", lambda n: "p: {" + '"gpt-4": 1, ' * n + "}", 20_000),
+        (".yaml", lambda n: " " * (5 * n) + '"gpt-4" ' * (n // 4), 20_000),
+        (".yaml", lambda n: "${{ " * n + '\na: "gpt-4"', 20_000),
+        (".json", lambda n: (_BACKSLASH + '"') * n, 20_000),
+        (".toml", lambda n: (_BACKSLASH + '"') * n, 20_000),
+        (".toml", lambda n: '"gpt-4".' * n + "a = 1", 10_000),
+    ],
+    ids=[
+        "script-regex-class",
+        "script-backticks",
+        "script-quotes",
+        "script-single-quotes",
+        "script-templates",
+        "python-one-line",
+        "python-unparsed",
+        "yaml-one-line",
+        "yaml-indent",
+        "yaml-expressions",
+        "json-quotes",
+        "toml-quotes",
+        "toml-dotted",
+    ],
+)
+def test_naming_hostile_input_takes_linear_time(
+    assert_linear_time, suffix, build, size
+):
+    def run(text):
+        spans = [match.span() for match in re.finditer("gpt-4", text)]
+        naming_spans(text, suffix, spans or [(0, 1)])
+
+    assert_linear_time(run, build, size)
+
+
+def _named(text, suffix):
+    """(all family references, those that only name a model), as (line, ID)."""
+    spans = [
+        (p.start, p.end) for p in scan_positions(text, suffix) if p.kind == "reference"
+    ]
+    named = naming_spans(text, suffix, spans)
+    place = lambda s: (text.count("\n", 0, s[0]) + 1, text[s[0] : s[1]])
+    return [place(s) for s in spans], [place(s) for s in spans if s in named]
+
+
+@pytest.mark.parametrize(
+    ("suffix", "text"),
+    [
+        (".py", 'PRICES = {"gpt-4": 30}'),
+        (".py", 'P = {("openai", "gpt-4"): 30}'),
+        (".py", 'P = {"gpt-4": n for n in range(2)}'),
+        (".py", 'if m == "gpt-4":\n    pass'),
+        (".py", 'x = "gpt-4" != m'),
+        (".py", 'x = m in ("gpt-4", other)'),
+        (".py", 'x = m not in ["gpt-4"]'),
+        (".py", 'x = "gpt-4" in m'),
+        (".py", 'match m:\n    case "gpt-4":\n        pass'),
+        (".py", 'match m:\n    case "x" | "gpt-4":\n        pass'),
+        (".py", 'match m:\n    case {"gpt-4": 1}:\n        pass'),
+        (".py", 'x = P["gpt-4"]'),
+        (".py", 'x = P["openai", "gpt-4"]'),
+        (".py", 'x = P.get("gpt-4")'),
+        (".py", 'x = P.pop("gpt-4", None)'),
+        (".py", 'x = P.setdefault("gpt-4", 1)'),
+        (".py", 'x = m.startswith("gpt-4")'),
+        (".py", 'x = m.endswith(("gpt-4", "x"))'),
+        (".py", 'x = m.index("gpt-4")'),
+        (".py", 'x = m.count("gpt-4")'),
+        (".py", '\ufeffx = P["gpt-4"]'),
+        (".py", 'é = {"ü": 1, "gpt-4": 2}'),
+        (".js", 'const p = {"gpt-4": 30};'),
+        (".js", "const p = {a: 1, 'gpt-4': 30};"),
+        (".ts", 'interface P {\n  a: number\n  "gpt-4"?: number\n}'),
+        (".js", 'const p = {["gpt-4"]: 30};'),
+        (".js", 'if (m == "gpt-4") {}'),
+        (".js", 'if (m === "gpt-4") {}'),
+        (".js", 'if ("gpt-4" != m) {}'),
+        (".js", "if (m !== `gpt-4`) {}"),
+        (".js", 'switch (m) {\n  case "gpt-4":\n}'),
+        (".js", 'if (["a", "gpt-4"].includes(m)) {}'),
+        (".js", 'const x = P["gpt-4"];'),
+        (".js", 'const x = P?.["gpt-4"];'),
+        (".js", 'const x = f()["gpt-4"];'),
+        (".js", 'P.get("gpt-4");'),
+        (".js", 'P.has("gpt-4");'),
+        (".js", 'P.set("gpt-4", 30);'),
+        (".js", 'P.delete("gpt-4");'),
+        (".js", 'm.includes("gpt-4");'),
+        (".js", 'm.startsWith("gpt-4");'),
+        (".js", 'm?.endsWith("gpt-4");'),
+        (".js", 'm.indexOf("gpt-4");'),
+        (".js", 'if ("gpt-4" in PRICES) {}'),
+        (".js", 'PRICES.hasOwnProperty("gpt-4");'),
+        (".js", 'Object.hasOwn(PRICES, "gpt-4");'),
+        (".js", 'Object.prototype.hasOwnProperty.call(f(a, b), "gpt-4");'),
+        (".js", 'x = ["a", "gpt-4"].indexOf(m);'),
+        (".ts", 'x = PRICES["gpt-4" as Model];'),
+        (".ts", 'x = PRICES["gpt-4" satisfies keyof typeof P];'),
+        (".ts", 'PRICES.get("gpt-4" as Model);'),
+        (".ts", 'x = "gpt-4" as A\n  | B\n  === m;'),
+        (".ts", 'x = "gpt-4" as A |\n  B === m;'),
+        (".ts", 'x = "gpt-4" as A &\n  B\n  in PRICES;'),
+        (".ts", 'x = "gpt-4" as Map<\n  A,\n  B\n> === m;'),
+        (".ts", 'x = "gpt-4" as const\n  === m;'),
+        (".ts", 'PRICES.get("gpt-4" as Map<A, B>, 1);'),
+        (".ts", 'PRICES.set("gpt-4" as const, 1);'),
+        (".ts", 'if ("gpt-4" as string in PRICES) {}'),
+        (".ts", 'const p = {["gpt-4" as const]: 30};'),
+        (".py", 'x = m in frozenset({"gpt-4"})'),
+        (".py", 'x = m not in set(["gpt-4"])'),
+        (".py", 'x = m in tuple(["gpt-4"])'),
+        (".js", 'return />/.test(s) || P["gpt-4"] / 2;'),
+        (".js", 'if (x) /`/.test(s);\nconst p = {"gpt-4": 30};\n`q`;'),
+        (".js", 'while (f(x)) /"/.test(s), P["gpt-4"];'),
+        (".js", 'y = i++ / 2; const p = {"gpt-4": 30}; z = w / 2;'),
+        (".js", 'y = i-- / 2; const p = {"gpt-4": 30}; z = w / 2;'),
+        (".ts", 'y = n! / 2; const p = {"gpt-4": 30}; z = w / 2;'),
+        (".ts", 'y = a.default! / 2 + P["gpt-4"] / 2;'),
+        (".js", 'const x = require("./prices").default["gpt-4"];'),
+        (".js", 'const x = (await import("./p.js")).default["gpt-4"];'),
+        (".js", 'const x = P?.new["gpt-4"];'),
+        (".js", 'x = P.default / 2 + Q["gpt-4"] / 3;'),
+        (".ts", 'P.get<Price>("gpt-4");'),
+        (".ts", 'P.get<Map<string, number[]>>("gpt-4");'),
+        (".ts", 'if ((["x", "gpt-4"] as string[]).includes(m)) {}'),
+        (".ts", 'x = (["gpt-4"] as const).includes(m);'),
+        (".ts", 'return (["gpt-4"] satisfies Array<M>)?.includes(m);'),
+        (".tsx", '<A\n  a={b}\n/>{P["gpt-4"]}</div>'),
+        (".tsx", '<Route default />{P["gpt-4"]}</div>'),
+        (".js", 'x = (a + 1) / 2 + P["gpt-4"] / 3;'),
+        (".tsx", '<A x={y} /><B k={P["gpt-4"]} />'),
+        (".js", '<a>{x}</a><b>{P["gpt-4"]}</b>'),
+        (".js", 'const p = {"gpt-4" /* price */ : 30};'),
+        (".js", '// it\'s priced\nconst p = {\n  "gpt-4": 30,\n};'),
+        (".json", '{"gpt-4": 30}'),
+        (".json", '{"if": "${{ inputs.m == \'gpt-4\' }}"}'),
+        (".yaml", '"gpt-4": 30'),
+        (".yaml", '# note\u2028"gpt-4": 30'),
+        (".yaml", "'gpt-4' : 30"),
+        (".yaml", 'p: {"gpt-4":30}'),
+        (".yaml", '- "gpt-4": 30'),
+        (".yaml", '? "gpt-4"\n: 30'),
+        (".yaml", "if: ${{ matrix.m != 'gpt-4' }}"),
+        (".yml", "if: ${{ 'gpt-4' == matrix.m }}"),
+        (".toml", '"gpt-4" = 30'),
+        (".toml", 'prices."gpt-4" = 30'),
+        (".toml", '"gpt-4".input = 30'),
+        (".toml", 'p = { "gpt-4" = 30 }'),
+        (".toml", '[prices."gpt-4"]\nin = 1'),
+        (".toml", '[["gpt-4"]]\nin = 1'),
+        (".toml", "x = \"${{ m == 'gpt-4' }}\""),
+        (".js", 'const s = `price: ${P["gpt-4"]}`;'),
+        (".js", 'const t = `${m === "gpt-4" ? 1 : 2}`;'),
+        (".js", 't = `a ${f({b: 1})} c ${`d ${P["gpt-4"]}`}`;'),
+        (".js", 'const re = /`/;\nconst p = {"gpt-4": 30};\nconst s = `x`;'),
+        (".js", 'x = s.split(/["\'`]/);\nif (m === "gpt-4") {}\ny = `z`;'),
+        (".js", 'function f() { return /`/.test(s) || P["gpt-4"]; }\n`z`;'),
+    ],
+)
+def test_comparisons_and_lookups_are_kept(suffix, text):
+    found, named = _named(text, suffix)
+    assert found and all(item in named for item in found if item[1] == "gpt-4")
+    assert any(item[1] == "gpt-4" for item in named)
+
+
+@pytest.mark.parametrize(
+    ("suffix", "text"),
+    [
+        (".py", 'MODEL = "gpt-4"'),
+        (".py", 'openai("gpt-4")'),
+        (".py", 'x = P.get("x", "gpt-4")'),
+        (".py", 'x = m or "gpt-4"'),
+        (".py", 'def f():\n    return ["gpt-4"]'),
+        (".py", 'for m in ["gpt-4"]:\n    pass'),
+        (".py", 'T = Literal["gpt-4", "x"]'),
+        (".py", 'T = typing.Literal["gpt-4"]'),
+        (".py", 'x = m == pick("gpt-4")'),
+        (".py", '{"default": "gpt-4"}'),
+        (".js", 'openai("gpt-4");'),
+        (".js", 'selectedModel.set("gpt-4");'),
+        (".ts", 'signal.set("gpt-4" as Model,);'),
+        (".js", 'Object.assign(target, "gpt-4");'),
+        (".js", 'Object.hasOwn("gpt-4", key);'),
+        (".js", 'for (const k in PRICES) run("gpt-4");'),
+        (".ts", 'run("gpt-4" as Model);'),
+        (
+            ".ts",
+            (
+                "export function pick(m: string) {\n"
+                '  const fallback = "gpt-4" as Model\n'
+                '  return m === "x" ? fallback : m\n}'
+            ),
+        ),
+        (".ts", 'const d = "gpt-4" as const\nm !== d && run(d)'),
+        (".ts", 'const d = "gpt-4" satisfies Model\r\nif (m === d) {}'),
+        (".py", 'x = m in pick(["gpt-4"])'),
+        (".py", 'x = set(["gpt-4"])'),
+        (".js", 'f(["gpt-4"]).includes(m);'),
+        (".ts", 'f(["gpt-4"] as string[]).includes(m);'),
+        (".ts", 'run<Price>("gpt-4");'),
+        (".js", 'x = a > ("gpt-4");'),
+        (".js", 'const m = cfg.model || "gpt-4";'),
+        (".js", 'const m = a ? "gpt-4" : "gpt-4";'),
+        (".js", 'const m = a\n  ? "gpt-4"\n  : b;'),
+        (".js", 'const m = a ? ["gpt-4"] : b;'),
+        (".js", 'x.get("k", "gpt-4");'),
+        (".js", 'function f() { return ["gpt-4"]; }'),
+        (".js", 'const l = ["gpt-4"];\nfor (const m of ["gpt-4"]) {}'),
+        (".ts", 'type M = "gpt-4" | "gpt-4";'),
+        (".js", '// use "gpt-4"'),
+        (".js", '// P["gpt-4"]'),
+        (".py", '# P["gpt-4"]'),
+        (".yaml", '# was "gpt-4": cheap'),
+        (".js", 'f(x)\n["gpt-4"].forEach(run);'),
+        (".json", '{"default": "gpt-4", "list": ["gpt-4"]}'),
+        (".yaml", 'default: "gpt-4"\nlist:\n  - "gpt-4"'),
+        (".yaml", "model: gpt-4"),
+        (".toml", 'default = "gpt-4"\nb = 1'),
+        (".toml", 'list = [\n  ["gpt-4"]\n]'),
+        (".js", 'const s = `use ${"gpt-4"}`;'),
+        (".js", 'const s = `${a}`;\nrun("gpt-4");'),
+    ],
+)
+def test_values_are_still_swapped(suffix, text):
+    found, named = _named(text, suffix)
+    assert found and not named
+
+
+@pytest.mark.parametrize(
+    ("suffix", "text"),
+    [
+        (".py", '{"gpt-4": "gpt-4"}'),
+        (".js", 'const p = {"gpt-4": "gpt-4"};'),
+        (".json", '{"gpt-4": "gpt-4"}'),
+        (".yaml", '"gpt-4": "gpt-4"'),
+        (".toml", '"gpt-4" = "gpt-4"'),
+    ],
+)
+def test_key_and_value_on_one_line_are_split(suffix, text):
+    spans = [(p.start, p.end) for p in scan_positions(text, suffix)]
+    assert len(spans) == 2
+    assert naming_spans(text, suffix, spans) == {spans[0]}
+
+
+@pytest.mark.parametrize(
+    ("suffix", "text"),
+    [
+        (".py", 'x = 1\r\nP = {\r\n    "gpt-4"  # price\r\n    : 30,\r\n}\r\n'),
+        (".js", 'const p = {\r\n  "gpt-4" // price\r\n  : 30,\r\n};\r\n'),
+        (".py", 'print "é"\nif m == "gpt-4": pass\n'),  # Python 2: does not parse
+    ],
+)
+def test_naming_edges(suffix, text):
+    found, named = _named(text, suffix)
+    assert found == named != []

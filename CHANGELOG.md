@@ -10,6 +10,7 @@ All notable changes to this project are documented here.
 
 ### Fixed
 
+- `retirement-pr` replaced a model ID used as a dictionary key, in a comparison or in a lookup, so a price map got two equal keys and the new model silently took the old price. Breaking: such IDs were replaced before and are now left as they are and listed under "Not changed" with reason `not_used_as_model`; check an open retirement pull request for changed keys. See [what the pull request shows](docs/guides/retirement-fix-pr.md#what-the-pull-request-shows).
 - Breaking: the source scan now finds a known model ID written as the fallback beside a secret-looking name, such as `os.getenv("API_KEY") or "codestral-2405"` or `process.env.API_KEY || "codestral-2405"`, so `--audit-source --ci` can exit 1 where it exited 0. Unknown text there is still not reported or printed. See [what the scan reads](docs/guides/retirements.md#what-the-scan-reads).
 - Breaking: the source scan now reads a quoted `models/gemini-...` ID anywhere, and a quoted ID with a date suffix such as `claude-3-haiku@20240307` as the ID before `@`, so `--audit-source --ci` can exit 1 where it exited 0. `retirement-pr` does not edit an ID with a date suffix. See [what the scan does not see](docs/guides/retirements.md#what-the-scan-does-not-see).
 - Breaking: a selected file that cannot be read now makes `--audit-source` `inconclusive` unless a retired model makes it `fail`. Before, the files that were read decided, so `--audit-source --ci` could exit 0; now it exits 3. See [subcommands](docs/reference/cli.md#subcommands).

@@ -1394,6 +1394,71 @@ def test_edited_file_git_is_told_not_to_watch_is_refused(
     assert _tree(repo) == before
 
 
+_PRICE_MAPS = {
+    "p.py": 'P = {"gpt-4o": 30}\n',
+    "p.js": 'const p = {"gpt-4o": 30};\n',
+    "p.json": '{"gpt-4o": 30}\n',
+    "p.yaml": '"gpt-4o": 30\n',
+    "p.toml": '"gpt-4o" = 30\n',
+}
+
+
+def _clean(tmp_path, files):
+    clean = tmp_path / "clean"
+    clean.mkdir()
+    for name, text in files.items():
+        (clean / name).write_bytes(text.encode("utf-8"))
+    return clean
+
+
+def _why(result, path):
+    return [s["reason"] for s in result["skipped"] if s["path"] == path]
+
+
+def test_price_map_keys_are_kept_and_listed(rows, spend, repo, monkeypatch, capsys):
+    for name, text in _PRICE_MAPS.items():
+        (repo / name).write_text(text, encoding="utf-8")
+    result = _prepare(monkeypatch, capsys, repo)
+    for name, text in _PRICE_MAPS.items():
+        assert (repo / name).read_text() == text
+        assert _why(result, name) == ["not_used_as_model"]
+    body = _body(repo)
+    assert "- `p.py:1` `gpt-4o`: not_used_as_model" in body
+    assert "add the new model there if the code needs it" in body
+
+
+def test_key_and_value_on_one_line_are_listed_and_swapped(
+    rows, spend, tmp_path, monkeypatch, capsys
+):
+    clean = _clean(tmp_path, {"m.py": 'M = {"gpt-4o": "gpt-4o"}\r\n'})
+    result = _prepare(monkeypatch, capsys, clean, config=None)
+    assert (clean / "m.py").read_bytes() == b'M = {"gpt-4o": "gpt-5.6-luna"}\r\n'
+    assert [s["line"] for s in result["swaps"]] == [1]
+    assert _why(result, "m.py") == ["not_used_as_model"]
+
+
+def test_only_keys_opens_no_pull_request(rows, spend, tmp_path, monkeypatch, capsys):
+    clean = _clean(tmp_path, _PRICE_MAPS)
+    code, result, _ = _run(monkeypatch, capsys, clean, config=None)
+    assert code == 0 and result["decision"] == "none" and result["pr"] is None
+    assert not result["swaps"] and len(result["skipped"]) == len(_PRICE_MAPS)
+    assert not (tmp_path / "body.md").exists()
+
+
+def test_kept_key_does_not_block_the_contract(rows, spend, repo, monkeypatch, capsys):
+    (repo / "p.py").write_text('P = {"gpt-4.1": 30}\n', encoding="utf-8")
+    result = _prepare(monkeypatch, capsys, repo)
+    assert result["approval_line"] and all(s["covered"] for s in result["swaps"])
+    assert _why(result, "p.py") == ["not_used_as_model"]
+
+
+def test_body_without_a_kept_name_omits_the_advice(
+    rows, spend, repo, monkeypatch, capsys
+):
+    _prepare(monkeypatch, capsys, repo)
+    assert "if the code needs it" not in _body(repo)
+
+
 def test_a_plan_without_a_maximum_cost_is_never_approved(monkeypatch):
     monkeypatch.setattr(retirement_pr, "_plan_prefix", lambda plan: "0" * 8)
     plan = {"possible_requests": 1, "maximum_estimated_cost_usd": None}

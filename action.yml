@@ -395,7 +395,8 @@ runs:
         if [ "$status" -eq 0 ]; then
           head="$(gh pr view "$number" --repo "$REPOSITORY" --json headRefOid --jq .headRefOid)"
           if [ "$head" != "$oid" ]; then
-            note="The approved check passed, but the pull request head moved while it ran; it stays a draft. Run prepare again."
+            undo_ready
+            note="The approved check passed, but the pull request head moved while it ran; the pull request is left as a draft. Run prepare again."
             echo "::error::$note"
             echo "$note" >> "$GITHUB_STEP_SUMMARY"
             exit 1

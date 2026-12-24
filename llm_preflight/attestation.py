@@ -23,9 +23,9 @@ import shlex
 # Only CalledProcessError is used; run_git starts Git.
 import subprocess  # nosec B404
 from collections import Counter
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from datetime import date, datetime, timedelta, timezone
-from itertools import product
+from itertools import combinations
 from pathlib import Path
 from typing import Any, TypeGuard
 
@@ -94,6 +94,8 @@ _SELECTION_KEYS = {*DEFAULT_SELECTION, "repetitions"}
 _MAX_SELECTION_LENGTH = 200
 _MAX_REPETITIONS = 1_000_000
 _MAX_ROUTE_NAME_LENGTH = 256
+# Selections tried to read redacted names back from a config.
+_MAX_SELECTIONS_TRIED = 10_000
 # A gate decides on the newest of these; every other verdict cannot count.
 _CANDIDATE_VERDICTS = {
     "pass",
@@ -270,35 +272,70 @@ def _selection_as_run(
     keys = ("environment", "prompt", "tests")
     if stored is None or not any(REDACTED in (stored[key] or "") for key in keys):
         return stored
-    config = load_config(config_path)
+    candidates = _selections_stored_as(load_config(config_path), stored)
+    for tried, selection in enumerate(candidates):
+        if tried == _MAX_SELECTIONS_TRIED:
+            raise ValueError(
+                f"cannot tell what the result ran of {config_path}: too many of "
+                f"its names read as {REDACTED}; rename them so they do not read "
+                "as keys, and run the check again"
+            )
+        if selection_fingerprint(selection) == digest:
+            return selection
+    raise ValueError(
+        f"the result did not run {config_path}: no environment, prompt or test "
+        "in it matches the recorded selection"
+    )
+
+
+def _selections_stored_as(
+    config: dict[str, Any], stored: Mapping[str, Any]
+) -> Iterator[dict[str, Any]]:
+    """Each selection of the config's names that a result would store as `stored`."""
     builtins = [profile["name"] for profile in select_profiles("all")]
     for environment in _names_stored_as(
         stored["environment"], config.get("environments", {})
     ):
         overlaid = apply_environment(config, environment)
         prompts = [prompt["name"] for prompt in overlaid.get("prompts", [])]
-        tests: list[str | None] = [None]
-        if stored["tests"] is not None:
-            choices = [
-                _names_stored_as(part, [*builtins, *prompts])
-                for part in stored["tests"].split(",")
-            ]
-            tests = [canonical_test_selector(",".join(c)) for c in product(*choices)]
-        for prompt, selector in product(
-            _names_stored_as(stored["prompt"], prompts), tests
-        ):
-            selection = {
-                **stored,
-                "environment": environment,
-                "prompt": prompt,
-                "tests": selector,
-            }
-            if selection_fingerprint(selection) == digest:
-                return selection
-    raise ValueError(
-        f"the result did not run {config_path}: no environment, prompt or test "
-        "in it matches the recorded selection"
-    )
+        for prompt in _names_stored_as(stored["prompt"], prompts):
+            for tests in _selectors_stored_as(stored["tests"], [*builtins, *prompts]):
+                yield {
+                    **stored,
+                    "environment": environment,
+                    "prompt": prompt,
+                    "tests": tests,
+                }
+
+
+def _selectors_stored_as(
+    stored: str | None, names: Sequence[str]
+) -> Iterator[str | None]:
+    """Each test selector a result would store as `stored`, built one at a time.
+
+    A selector holds distinct names, so parts that read alike stand for that
+    many different names.
+    """
+    if stored is None or REDACTED not in stored:
+        yield stored
+        return
+    groups = [
+        (list(dict.fromkeys(_names_stored_as(part, names))), count)
+        for part, count in Counter(stored.split(",")).items()
+    ]
+    # A part with too few names would make the search try the others for nothing.
+    if any(len(candidates) < count for candidates, count in groups):
+        return
+
+    def choose(index: int, chosen: tuple[str, ...]) -> Iterator[str]:
+        if index == len(groups):
+            yield canonical_test_selector(",".join(chosen))
+            return
+        candidates, count = groups[index]
+        for picked in combinations(candidates, count):
+            yield from choose(index + 1, (*chosen, *picked))
+
+    yield from choose(0, ())
 
 
 def _names_stored_as(stored: str | None, names: Iterable[str]) -> list[Any]:

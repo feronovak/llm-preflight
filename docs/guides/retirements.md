@@ -577,11 +577,13 @@ different `api_key_env` values, the first row's key is used and a warning says
 so. An existing `PATH` needs `--replace`, and `PATH` cannot be the source
 config.
 
-The report then adds the dry-run plan for the candidate (an `unbounded` plan
-means a replacement has no bundled price: add it to your config with your own
-rates and run `migrate` again), `approval` with state `missing`, and the
-commands to record an approval receipt and to run the smoke. Nothing is run and
-no provider is called yet.
+The report then adds the dry-run plan for the candidate, `approval` with state
+`missing`, and the commands to record an approval receipt and to run the smoke.
+Nothing is run and no provider is called yet. An `unbounded` plan has no maximum
+cost, and the report says why: either a replacement has no bundled price (add it
+to your config with your own rates), or a setting leaves the cost unknown (change
+the setting it names). See
+[the maximum cost](pricing-and-safety.md). Then run `migrate` again.
 
 ### Run the smoke
 

@@ -469,8 +469,8 @@ _STRING_ENDS = {
     '"': re.compile(r'[^"\\]*(?:\\.[^"\\]*)*"'),
     "'": re.compile(r"[^']*(?:''[^']*)*'(?!')"),
 }
-# The `|` or `>` that opens a block string, where it ends the line.
-_BLOCK_HEADER = re.compile(r"(?:^[ \t]*|[:?-][ \t]+)(?:[&!]\S*[ \t]+)*[|>][-+0-9]*$")
+# The `|` or `>` that opens a block string.
+_BLOCK_MARK = re.compile(r"[|>][-+0-9]*")
 _YAML_BLANK = re.compile(r"(?:\s+|#[^\n]*)*")
 _YAML_NOT_TEXT = {"", "~", "null", "true", "false"}
 _YAML_ENTRY = re.compile(
@@ -536,7 +536,7 @@ def _yaml_hits(text: str) -> Iterator[_Hit]:
             # A line deeper than one that has its value only continues that value.
             if rest is None and not depth and not depth_after and opened is None:
                 value = _without_comment(structure).rstrip()
-                if not value_due or _BLOCK_HEADER.search(value):
+                if not value_due or _opens_block(value):
                     scalar = _scalar_indent(value)
             if opened is not None:
                 mark = structure[opened]
@@ -592,6 +592,16 @@ def _yaml_hits(text: str) -> Iterator[_Hit]:
                 value = _plain_value(code, start, in_flow)
                 yield from _yaml_value(text, offset + start, value, key)
         depth = depth_after
+
+
+def _opens_block(code: str) -> bool:
+    """Whether the line ends where a block string opens."""
+    words = code.split()
+    if not words or not _BLOCK_MARK.fullmatch(words.pop()):
+        return False
+    while words and words[-1].startswith(("&", "!")):
+        words.pop()
+    return not words or words[-1].endswith((":", "?", "-"))
 
 
 def _scalar_indent(code: str) -> int:
@@ -863,6 +873,7 @@ class _Read:
 
     def __init__(self) -> None:
         self.places: set[tuple[int, tuple[bool, bool, bool]]] = set()
+        self.defaults: dict[int, re.Match[str] | None] = {}
 
     def again(self, position: int, key: str) -> bool:
         place = (position, _reads_like(key))
@@ -883,13 +894,15 @@ def _script_hits(text: str) -> Iterator[_Hit]:
                 yield from _script_value(text, value, key, read)
 
 
-def _env_default(text: str, position: int) -> re.Match[str] | None:
+def _env_default(text: str, position: int, read: _Read) -> re.Match[str] | None:
     """The string after `||` or `??`, past line breaks and comments."""
     operator = _SCRIPT_OR.match(text, _past_script_blank(text, position))
     if not operator:
         return None
     value = _past_script_blank(text, operator.end())
-    return re.compile(_SCRIPT_STRING).match(text, value)
+    if value not in read.defaults:  # a long string is matched once
+        read.defaults[value] = re.compile(_SCRIPT_STRING).match(text, value)
+    return read.defaults[value]
 
 
 def _script_value(text: str, offset: int, key: str, read: _Read) -> Iterator[_Hit]:
@@ -902,7 +915,7 @@ def _script_value(text: str, offset: int, key: str, read: _Read) -> Iterator[_Hi
     if env:
         name = _SCRIPT_ENV_NAME.search(env[0])
         secret = name is not None and _marks_secret(name[1])
-        default = _env_default(text, env.end())
+        default = _env_default(text, env.end(), read)
         # `|| ""` is no default.
         if default and len(default[0]) > 2 and not secret:
             if not read.again(default.start(), key):

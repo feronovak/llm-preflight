@@ -1,7 +1,6 @@
 import json
 import subprocess
 import sys
-import time
 from datetime import date
 
 import pytest
@@ -389,23 +388,25 @@ def test_script_environment_model_with_an_empty_default_is_counted(tmp_path, fal
         ("c.yaml", '{model: "a-1"}, '),
     ],
 )
-def test_unclosed_lists_and_long_flow_lines_take_linear_time(tmp_path, name, piece):
-    text = '{"model": 1}\n' + piece * 8_000
-
-    started = time.process_time()
-    audit_source_text(tmp_path / name, text, today=TODAY)
-
-    assert time.process_time() - started < 2
+def test_unclosed_lists_and_long_flow_lines_take_linear_time(
+    tmp_path, assert_linear_time, name, piece
+):
+    assert_linear_time(
+        lambda text: audit_source_text(tmp_path / name, text, today=TODAY),
+        lambda size: '{"model": 1}\n' + piece * size,
+        8_000,
+    )
 
 
 @pytest.mark.parametrize("name", ["c.ts", "c.yaml"])
-def test_a_long_run_of_spaces_in_a_mapping_takes_linear_time(tmp_path, name):
-    text = "model: {a: b" + " " * 20_000 + "x\n"
-
-    started = time.process_time()
-    audit_source_text(tmp_path / name, text, today=TODAY)
-
-    assert time.process_time() - started < 1
+def test_a_long_run_of_spaces_in_a_mapping_takes_linear_time(
+    tmp_path, assert_linear_time, name
+):
+    assert_linear_time(
+        lambda text: audit_source_text(tmp_path / name, text, today=TODAY),
+        lambda size: "model: {a: b" + " " * size + "x\n",
+        80_000,
+    )
 
 
 @pytest.mark.parametrize(
@@ -773,22 +774,20 @@ def test_a_quoted_family_string_below_a_secret_key_has_no_name(tmp_path):
 
 
 @pytest.mark.parametrize(
-    ("name", "text"),
+    ("name", "build", "size"),
     [
-        ("c.ts", "model " + "a: b " * 20_000),
-        ("c.yaml", "model: a\nx" + " " * 100_000 + "y\n"),
-        ("c.ts", "model\n" + "/* " * 40_000),
-        ("c.json", '{"model": 1}\n' + "/* " * 40_000),
-        ("c.toml", "model\n" + ".=" * 20_000),
+        ("c.ts", lambda n: "model " + "a: b " * n, 20_000),
+        ("c.yaml", lambda n: "model: a\nx" + " " * n + "y\n", 100_000),
+        ("c.ts", lambda n: "model\n" + "/* " * n, 40_000),
+        ("c.json", lambda n: '{"model": 1}\n' + "/* " * n, 40_000),
+        ("c.toml", lambda n: "model\n" + ".=" * n, 20_000),
     ],
     ids=["script-colons", "yaml-spaces", "script-comments", "json-comments", "dots"],
 )
-def test_hostile_input_takes_linear_time(tmp_path, name, text):
-    started = time.process_time()
-
-    _found(tmp_path, name, text)
-
-    assert time.process_time() - started < 5
+def test_hostile_input_takes_linear_time(
+    tmp_path, assert_linear_time, name, build, size
+):
+    assert_linear_time(lambda text: _found(tmp_path, name, text), build, size)
 
 
 @pytest.mark.parametrize(
@@ -1006,15 +1005,15 @@ def test_mcp_audit_finds_a_retired_id_in_a_multi_line_flow(tmp_path):
 
 
 @pytest.mark.parametrize(
-    ("name", "text"),
+    ("name", "build", "size"),
     [
-        ("c.yaml", "a: {\n" + "  model: zeta-1, x: [\n" * 4_000),
-        ("c.yaml", "model:\n" * 20_000),
-        ("c.ts", "model: [ /* c */ " * 4_000),
-        ("c.ts", "model: [ /*\n" * 4_000),
-        ("c.ts", "model: //\n" * 10_000),
-        ("c.ts", "/* c */ " * 20_000 + 'model: "a-1"\n'),
-        ("c.ts", "model: {a: b" + " /* c */" * 20_000),
+        ("c.yaml", lambda n: "a: {\n" + "  model: zeta-1, x: [\n" * n, 4_000),
+        ("c.yaml", lambda n: "model:\n" * n, 20_000),
+        ("c.ts", lambda n: "model: [ /* c */ " * n, 4_000),
+        ("c.ts", lambda n: "model: [ /*\n" * n, 4_000),
+        ("c.ts", lambda n: "model: //\n" * n, 10_000),
+        ("c.ts", lambda n: "/* c */ " * n + 'model: "a-1"\n', 20_000),
+        ("c.ts", lambda n: "model: {a: b" + " /* c */" * n, 20_000),
     ],
     ids=[
         "open-flows",
@@ -1026,12 +1025,10 @@ def test_mcp_audit_finds_a_retired_id_in_a_multi_line_flow(tmp_path):
         "object-comments",
     ],
 )
-def test_comment_and_flow_layouts_take_linear_time(tmp_path, name, text):
-    started = time.process_time()
-
-    _found(tmp_path, name, text)
-
-    assert time.process_time() - started < 5
+def test_comment_and_flow_layouts_take_linear_time(
+    tmp_path, assert_linear_time, name, build, size
+):
+    assert_linear_time(lambda text: _found(tmp_path, name, text), build, size)
 
 
 def test_an_api_key_variable_name_in_a_model_list_is_not_counted(tmp_path):
@@ -1067,20 +1064,18 @@ def test_an_environment_default_after_a_break_or_comment_is_found(tmp_path, text
 
 
 @pytest.mark.parametrize(
-    ("name", "text"),
+    ("name", "build", "size"),
     [
-        ("c.ts", "model: /*\n" * 40_000),
-        ("c.ts", "model: /*\n" * 40_000 + "*/\n"),
-        ("c.yaml", "model:\n  a" + " " * 60_000 + "x\n"),
+        ("c.ts", lambda n: "model: /*\n" * n, 40_000),
+        ("c.ts", lambda n: "model: /*\n" * n + "*/\n", 40_000),
+        ("c.yaml", lambda n: "model:\n  a" + " " * n + "x\n", 60_000),
     ],
     ids=["unclosed-comments", "far-close", "spaces-on-the-next-line"],
 )
-def test_long_comments_and_next_lines_take_linear_time(tmp_path, name, text):
-    started = time.process_time()
-
-    _found(tmp_path, name, text)
-
-    assert time.process_time() - started < 2
+def test_long_comments_and_next_lines_take_linear_time(
+    tmp_path, assert_linear_time, name, build, size
+):
+    assert_linear_time(lambda text: _found(tmp_path, name, text), build, size)
 
 
 @pytest.mark.parametrize(
@@ -1107,27 +1102,26 @@ def test_an_entry_on_the_line_after_a_key_is_not_its_value(tmp_path, text):
     assert "codestral-2501" not in _ids(tmp_path, "c.yaml", text)
 
 
-KEYS_IN_ONE_COMMENT = "model: /*\n" * 1_000
+def _keys_in_one_comment(size):
+    return "model: /*\n" * size
 
 
 @pytest.mark.parametrize(
-    "text",
+    "build",
     [
-        KEYS_IN_ONE_COMMENT + "*/ [" + '"a-1", ' * 1_000 + "]\n",
-        KEYS_IN_ONE_COMMENT + "*/ {" + 'a: "a-1", ' * 1_000 + "}\n",
-        'model: ["a-1", /*\n' * 1_000 + "*/ " + '"a-1", ' * 1_000 + "]\n",
-        "model = process.env.M /*\n" * 1_000 + '*/ || "a-' + "1" * 16_000 + '"\n',
-        KEYS_IN_ONE_COMMENT + "*/ " + "/* */ " * 4_000 + '"a-1"\n',
-        KEYS_IN_ONE_COMMENT + "*/\n" + "// c\n" * 4_000 + '"a-1"\n',
+        lambda n: _keys_in_one_comment(n) + "*/ [" + '"a-1", ' * n + "]\n",
+        lambda n: _keys_in_one_comment(n) + "*/ {" + 'a: "a-1", ' * n + "}\n",
+        lambda n: 'model: ["a-1", /*\n' * n + "*/ " + '"a-1", ' * n + "]\n",
+        lambda n: "model = process.env.M /*\n" * n + '*/ || "a-' + "1" * 16 * n + '"\n',
+        lambda n: _keys_in_one_comment(n) + "*/ " + "/* */ " * 4 * n + '"a-1"\n',
+        lambda n: _keys_in_one_comment(n) + "*/\n" + "// c\n" * 4 * n + '"a-1"\n',
     ],
     ids=["list", "object", "open-lists", "env-default", "comments", "comment-lines"],
 )
-def test_keys_that_share_what_follows_a_comment_take_linear_time(tmp_path, text):
-    started = time.process_time()
-
-    _found(tmp_path, "c.ts", text)
-
-    assert time.process_time() - started < 3
+def test_keys_that_share_what_follows_a_comment_take_linear_time(
+    tmp_path, assert_linear_time, build
+):
+    assert_linear_time(lambda text: _found(tmp_path, "c.ts", text), build, 1_000)
 
 
 def test_a_value_shared_by_two_keys_takes_the_reading_key_verdict(tmp_path):

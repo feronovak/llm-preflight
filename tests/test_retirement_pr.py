@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from llm_preflight import cli, retirements
+from llm_preflight import cli, retirement_pr, retirements
 
 TODAY = date(2026, 11, 20)
 URL = "https://example.test/deprecations"
@@ -1354,6 +1354,34 @@ def test_edited_file_git_is_told_not_to_watch_is_refused(
 
     _assert_refused(repo, outcome, "app.py", flag.removeprefix("--"))
     assert _tree(repo) == before
+
+
+def test_a_plan_without_a_maximum_cost_is_never_approved(monkeypatch):
+    monkeypatch.setattr(retirement_pr, "_plan_prefix", lambda plan: "0" * 8)
+    plan = {"possible_requests": 1, "maximum_estimated_cost_usd": None}
+    comment = "/llm-preflight approve requests=1 max-usd=1 plan=00000000"
+
+    outcome = retirement_pr.check_approval(
+        comment, "maintainer", "https://example.test/c/1", plan
+    )
+
+    assert outcome == {"state": "refused", "reason": "the plan has no maximum cost"}
+
+
+def test_a_candidate_file_that_names_a_retiring_model_is_not_swapped(
+    rows, spend, repo, monkeypatch, capsys
+):
+    (repo / "retirement-candidate.json").write_text('{"model": "gpt-4o"}\n')
+
+    result = _prepare(monkeypatch, capsys, repo)
+
+    assert all(s["path"] != "retirement-candidate.json" for s in result["swaps"])
+    assert [
+        s["reason"]
+        for s in result["skipped"]
+        if s["path"] == "retirement-candidate.json"
+    ] == ["candidate_file"]
+    assert spend["benchmark"] == 0
 
 
 def test_unbounded_reason_names_the_setting(rows, spend, repo, monkeypatch, capsys):

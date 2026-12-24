@@ -5,7 +5,7 @@ import shutil
 import socket
 import subprocess
 import sys
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -1543,21 +1543,25 @@ def test_gate_refuses_the_selections_a_run_refuses(
     assert "cannot be combined" in err
 
 
+ONE_RUN = {**DEFAULT_SELECTION, "repetitions": 1}
+
+
 @pytest.mark.parametrize(
     "selection",
     [
         "json",
         {"prompt": "json"},
-        {**DEFAULT_SELECTION, "prompt": 7},
-        {**DEFAULT_SELECTION, "prompt": ""},
-        {**DEFAULT_SELECTION, "tests": ["json"]},
-        {**DEFAULT_SELECTION, "migrationCheck": "yes"},
-        {**DEFAULT_SELECTION, "prompt": "json", "migrationCheck": True},
-        {**DEFAULT_SELECTION, "prompt": "json", "tests": "json"},
-        {**DEFAULT_SELECTION, "prompt": "a\x1b[31m"},
-        {**DEFAULT_SELECTION, "environment": "staging\n"},
-        {**DEFAULT_SELECTION, "extra": None},
-        {**DEFAULT_SELECTION, "smoke": True, "repetitions": 5},
+        {**ONE_RUN, "prompt": 7},
+        {**ONE_RUN, "prompt": ""},
+        {**ONE_RUN, "tests": ["json"]},
+        {**ONE_RUN, "migrationCheck": "yes"},
+        {**ONE_RUN, "prompt": "json", "migrationCheck": True},
+        {**ONE_RUN, "prompt": "json", "tests": "json"},
+        {**ONE_RUN, "tests": "json", "migrationCheck": True},
+        {**ONE_RUN, "prompt": "a\x1b[31m"},
+        {**ONE_RUN, "environment": "staging\n"},
+        {**ONE_RUN, "extra": None},
+        {**ONE_RUN, "smoke": True, "repetitions": 5},
     ],
 )
 def test_verify_rejects_a_malformed_selection(monkeypatch, capsys, tmp_path, selection):
@@ -1571,6 +1575,17 @@ def test_verify_rejects_a_malformed_selection(monkeypatch, capsys, tmp_path, sel
         "llm-preflight/evidence carries a malformed selection"
         in (json.loads(out)["integrity"]["problems"])
     )
+
+
+def test_verify_accepts_each_selection_flag_on_its_own(monkeypatch, capsys, tmp_path):
+    record = json.loads(_attest(monkeypatch, capsys, tmp_path).read_text())
+    for flag in ({}, {"prompt": "json"}, {"tests": "json"}, {"migrationCheck": True}):
+        _evidence(record)["selection"] = {**ONE_RUN, **flag}
+
+        assert (
+            "llm-preflight/evidence carries a malformed selection"
+            not in attestation.integrity_problems(record, TODAY)
+        )
 
 
 @pytest.mark.parametrize(
@@ -2044,6 +2059,11 @@ def test_gate_judges_a_record_by_its_own_consistency_never_by_files_in_the_tree(
             )
             for value in EDGE_TIMESTAMPS
         ),
+        (
+            CHECKED,
+            lambda data: data.update(_type="x"),
+            (3, "undecided", "record_error"),
+        ),
     ],
     ids=[
         "broken-and-newer",
@@ -2051,6 +2071,7 @@ def test_gate_judges_a_record_by_its_own_consistency_never_by_files_in_the_tree(
         "broken-and-older",
         "unconvertible-date-max",
         "unconvertible-date-min",
+        "broken-at-the-same-time",
     ],
 )
 def test_gate_cannot_decide_while_a_broken_record_might_be_the_newest(
@@ -2803,3 +2824,153 @@ def test_gate_blocks_a_changed_schema_field_with_a_credential_like_name(
         "blocked",
         reason_code,
     )
+
+
+def _set_predicate(**values):
+    return lambda record: record["predicate"].update(values)
+
+
+def _set_evidence(**values):
+    return lambda record: _evidence(record).update(values)
+
+
+def _set_provenance(**values):
+    return lambda record: _evidence(record)["provenance"].update(values)
+
+
+def _local_with_only_a_ci_identity(record):
+    _evidence(record).update(origin="local")
+    record["predicate"].pop("url")
+
+
+@pytest.mark.parametrize(
+    ("edit", "problem"),
+    [
+        (
+            lambda record: record.update(_type="x"),
+            "_type is not an in-toto Statement v1",
+        ),
+        (lambda record: record.pop("predicate"), "predicate is not an object"),
+        (
+            _set_predicate(result="OK"),
+            "predicate.result is not PASSED, WARNED or FAILED",
+        ),
+        (
+            _set_predicate(passedTests="all"),
+            "predicate.passedTests is not a list of test names",
+        ),
+        (
+            _set_predicate(configuration=[]),
+            (
+                "predicate.configuration lacks llm-preflight/contract, "
+                "llm-preflight/routes, llm-preflight/pricing, llm-preflight/evidence"
+            ),
+        ),
+        (
+            lambda record: _descriptor(record, "contract").update(digest={}),
+            "llm-preflight/contract has no SHA-256 digest",
+        ),
+        (
+            lambda record: _descriptor(record, "evidence").pop("annotations"),
+            "llm-preflight/evidence has no annotations",
+        ),
+        (
+            lambda record: _descriptor(record, "routes").pop("annotations"),
+            "llm-preflight/routes does not list provider and model",
+        ),
+        (
+            _set_evidence(provenance={"schema_version": 2}),
+            "the evidence carries no schema-version-1 provenance",
+        ),
+        (
+            _set_evidence(decision={"state": "maybe"}),
+            "the evidence carries no pass, inconclusive or fail decision",
+        ),
+        (
+            _set_predicate(failedTests=["openai:gpt-4.1-mini"]),
+            "a PASSED record cannot list failed or warned tests",
+        ),
+        (
+            _set_predicate(passedTests=[]),
+            "a PASSED record must list the tests that passed",
+        ),
+        (
+            _set_evidence(origin="local"),
+            "a local record cannot carry a CI identity or run URL",
+        ),
+        (
+            _set_evidence(origin="local", ci=None),
+            "a local record cannot carry a CI identity or run URL",
+        ),
+        (
+            _local_with_only_a_ci_identity,
+            "a local record cannot carry a CI identity or run URL",
+        ),
+        (
+            _set_evidence(origin="elsewhere"),
+            "origin is neither github-actions nor local",
+        ),
+        (
+            _set_provenance(contract_sha256="x"),
+            "provenance.contract_sha256 is not a SHA-256 digest",
+        ),
+        (
+            _set_provenance(prompts="all"),
+            "provenance.prompts is not a list of prompt fingerprints",
+        ),
+        (
+            _set_provenance(edited=True),
+            "provenance does not match its evidence_sha256",
+        ),
+    ],
+)
+def test_integrity_names_each_malformed_part_of_a_record(
+    monkeypatch, capsys, tmp_path, edit, problem
+):
+    path = _attest(monkeypatch, capsys, tmp_path)
+    record = json.loads(path.read_text())
+    edit(record)
+
+    assert problem in attestation.integrity_problems(record, TODAY)
+
+
+def test_integrity_refuses_a_record_that_is_not_an_object():
+    assert attestation.integrity_problems([], TODAY) == [
+        "the record is not a JSON object"
+    ]
+
+
+def test_integrity_accepts_today_and_refuses_tomorrow(monkeypatch, capsys, tmp_path):
+    record = json.loads(_attest(monkeypatch, capsys, tmp_path).read_text())
+    problem = f"checkedAt is after today's date ({TODAY.isoformat()})"
+
+    _evidence(record)["checkedAt"] = f"{TODAY.isoformat()}T23:59:59+00:00"
+    assert problem not in attestation.integrity_problems(record, TODAY)
+    _evidence(record)["checkedAt"] = f"{TODAY + timedelta(days=1)}T00:00:00+00:00"
+    assert problem in attestation.integrity_problems(record, TODAY)
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [subprocess.CalledProcessError(128, "git"), FileNotFoundError("git")],
+    ids=["status-error", "not-installed"],
+)
+def test_gate_cannot_decide_when_git_cannot_say_whether_a_record_is_tracked(
+    monkeypatch, capsys, tmp_path, failure
+):
+    _attest(monkeypatch, capsys, tmp_path)
+    (tmp_path / ".git").mkdir()
+
+    def broken_git(*_args, **_kwargs):
+        raise failure
+
+    monkeypatch.setattr(attestation, "run_git", broken_git)
+
+    code, report = _gate(monkeypatch, capsys, "--records", "results")
+
+    assert (code, report["decision"], report["reason_code"]) == (
+        3,
+        "undecided",
+        "record_error",
+    )
+    assert "Git cannot tell whether it is tracked" in report["why"]

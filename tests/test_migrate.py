@@ -875,6 +875,7 @@ def test_unbounded_step_and_no_none_in_text(rows, tmp_path, monkeypatch, capsys)
     _, out = _out(monkeypatch, capsys, path, target)
     assert "None" not in out.out
     assert migrate._UNBOUNDED_STEP in out.out
+    assert "maximum unbounded (a model has no price)" in out.out
 
 
 def test_invalid_candidate_leaves_no_file_and_keeps_the_old_one(
@@ -1901,3 +1902,17 @@ def test_minimax_m2_5_stops_with_no_named_replacement(tmp_path):
     assert entry["outcome"] == "no_named_replacement"
     assert entry["replacement"] is None
     assert report["decision"] == "fail"
+
+
+def test_unbounded_step_names_the_setting(priced, tmp_path, monkeypatch, capsys):
+    path = _write(tmp_path, [_m("oldp")], request={"max_output_tokens": None})
+    target = tmp_path / "migrate.json"
+    _, out = _out(monkeypatch, capsys, path, target, "--json")
+
+    (step,) = [s for s in json.loads(out.out)["next_steps"] if "plan is unbounded" in s]
+    assert "request.max_output_tokens" in step
+    assert "bundled price" not in step
+    _, text = _out(monkeypatch, capsys, path, target, "--replace")
+    assert f"Next: {step}" in text.out
+    assert "maximum unbounded\n" in text.out
+    assert "a model has no price" not in text.out

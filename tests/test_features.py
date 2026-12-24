@@ -346,7 +346,7 @@ def test_pre_run_cost_estimate_counts_cjk_characters_as_whole_tokens():
             "models": [priced],
             "repetitions": 1,
             "warmups": 0,
-            "request": {"max_output_tokens": 0},
+            "request": {"max_output_tokens": 1},
         }
     )
     cjk = estimate_budget(
@@ -355,7 +355,7 @@ def test_pre_run_cost_estimate_counts_cjk_characters_as_whole_tokens():
             "models": [priced],
             "repetitions": 1,
             "warmups": 0,
-            "request": {"max_output_tokens": 0},
+            "request": {"max_output_tokens": 1},
         }
     )
 
@@ -407,7 +407,8 @@ def test_budget_counts_owner_write_rate_on_tiered_bundled_row():
 
     config, budget = _owner_write_budget("gpt-5.5", 100)
     assert budget["estimated_cost_usd"] == pytest.approx(0.50048)
-    assert budget["maximum_estimated_cost_usd"] == pytest.approx(1.00096)
+    # 20,000 bytes plus the overhead at the write rate, two attempts.
+    assert budget["maximum_estimated_cost_usd"] == pytest.approx(4.00736)
     billed = estimate_sample_cost(
         {
             "input_tokens": 5000,
@@ -457,7 +458,8 @@ def test_budget_counts_owner_write_rate_on_owner_priced_tiers():
     }
     budget = estimate_budget(config)
     assert budget["estimated_cost_usd"] == pytest.approx(0.50048)
-    assert budget["maximum_estimated_cost_usd"] == pytest.approx(1.00096)
+    # 20,000 bytes plus the overhead at the write rate, two attempts.
+    assert budget["maximum_estimated_cost_usd"] == pytest.approx(4.00736)
     with pytest.raises(ValueError, match="max_estimated_cost_usd"):
         check_budget(config)
 
@@ -756,7 +758,9 @@ def test_estimated_budget_reports_retry_expanded_upper_bound():
 
     assert budget["requests"] == 2
     assert budget["possible_requests"] == 6
-    assert budget["maximum_estimated_cost_usd"] == budget["estimated_cost_usd"] * 3
+    # Two requests of three attempts; the maximum counts 2 bytes plus 32.
+    assert budget["estimated_cost_usd"] == pytest.approx(2 * (1 + 200) / 1e6)
+    assert budget["maximum_estimated_cost_usd"] == pytest.approx(6 * (34 + 200) / 1e6)
 
 
 def test_budget_uses_profile_case_prompts_and_profile_request_limits():
@@ -1733,7 +1737,7 @@ def test_replay_config_takes_overlay_env_files_from_the_recorded_config():
 def test_gemini_4_plan_bills_input_at_write_rate_from_2027_01_12(monkeypatch):
     from datetime import datetime
 
-    from llm_preflight.features import _request_cost
+    from llm_preflight.features import _request_costs
     from llm_preflight.pricing import apply_public_pricing
 
     class Clock(datetime):
@@ -1745,9 +1749,10 @@ def test_gemini_4_plan_bills_input_at_write_rate_from_2027_01_12(monkeypatch):
     model = apply_public_pricing({"provider": "gemini", "model": "gemini-4-carbon"})
     prompt = "x" * 4000
 
-    cost = _request_cost(model, prompt, {"max_output_tokens": 100})
+    cost, maximum = _request_costs(model, prompt, {"max_output_tokens": 100})
 
     assert cost == pytest.approx(1000 * 5.0 / 1e6 + 100 * 20.0 / 1e6)
+    assert maximum == pytest.approx(4064 * 5.0 / 1e6 + 100 * 20.0 / 1e6)
 
 
 def test_replay_keeps_each_named_entry_price():

@@ -23,10 +23,11 @@ import shlex
 # Only CalledProcessError is used; run_git starts Git.
 import subprocess  # nosec B404
 from collections import Counter
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from datetime import date, datetime, timedelta, timezone
+from itertools import combinations
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeGuard
 
 from . import __version__
 from .catalog import resolve_models
@@ -42,9 +43,11 @@ from .features import (
 from .git import run_git
 from .github_actions import ci_identity, valid_ci_field, valid_ci_identity
 from .pricing import resolve_pricing
-from .redaction import redact_secrets
+from .profiles import select_profiles
+from .redaction import REDACTED, redact_secrets
 from .retirements import retirement_verdict, snapshot_summary
 from .runner import (
+    canonical_test_selector,
     load_config,
     model_failed,
     run_repetitions,
@@ -91,6 +94,8 @@ _SELECTION_KEYS = {*DEFAULT_SELECTION, "repetitions"}
 _MAX_SELECTION_LENGTH = 200
 _MAX_REPETITIONS = 1_000_000
 _MAX_ROUTE_NAME_LENGTH = 256
+# Selections tried to read redacted names back from a config.
+_MAX_SELECTIONS_TRIED = 10_000
 # A gate decides on the newest of these; every other verdict cannot count.
 _CANDIDATE_VERDICTS = {
     "pass",
@@ -174,6 +179,7 @@ def attest_result(
     result = json.loads(result_bytes.decode("utf-8"))
     if not isinstance(result, dict):
         raise ValueError("result must be a JSON object")  # noqa: TRY004
+    named = config_path is not None
     if config_path is None:
         source = result.get("source_config_path")
         if not isinstance(source, str) or not source:
@@ -191,7 +197,152 @@ def attest_result(
         ci=ci,
         today=today,
     )
+    # After build_record, which refuses a malformed result.
+    if named:
+        _require_config_that_ran(config_path, record)
     return record, local_reason
+
+
+def _require_config_that_ran(config_path: Path, record: Mapping[str, Any]) -> None:
+    """Refuse a named config whose contract, prompts or routes, under the
+    result's own selection, are not the ones the result fingerprinted."""
+    descriptors = _descriptors(record["predicate"]["configuration"])
+    evidence = descriptors["evidence"]["annotations"]
+    ran = evidence["provenance"]
+    recorded = _routes_annotation(descriptors["routes"]) or []
+    try:
+        selection = _selection_as_run(
+            config_path, evidence["selection"], evidence["selectionSha256"]
+        )
+        current = current_fingerprints(config_path, selection, discovered=recorded)
+    except (AttributeError, KeyError, TypeError) as exc:
+        raise ValueError(
+            f"{config_path} is not a benchmark configuration; cannot attest it"
+        ) from exc
+    change = _prompt_change(ran["prompts"], current["prompts"])
+    # Unrecorded request options leave the prompts unknown, not different.
+    unrecorded = change is not None and change[0] == "unrecorded"
+    differing = [
+        name
+        for name, differs in (
+            ("contract", current["contract_sha256"] != ran["contract_sha256"]),
+            ("prompts", change is not None and not unrecorded),
+            ("routes", _routes_differ(current, ran["routes_sha256"], recorded)),
+        )
+        if differs
+    ]
+    if differing:
+        raise ValueError(
+            f"the result did not run {config_path}: its {', '.join(differing)} "
+            "differ; pass the config that the result ran, as it was then"
+        )
+    if unrecorded:
+        raise ValueError(
+            f"the result is too old to compare with {config_path}: it does not "
+            "record the request options of its prompts; run the check again"
+        )
+
+
+def _routes_differ(
+    current: Mapping[str, Any], ran: str, recorded: Sequence[Mapping[str, Any]]
+) -> bool:
+    """A config with discovery has no routes fingerprint offline; each model it
+    lists must still be among the recorded routes."""
+    if current["routes_sha256"] is not None:
+        return current["routes_sha256"] != ran
+
+    def names(routes: Sequence[Mapping[str, Any]]) -> set[tuple[str, str]]:
+        return {
+            (redact_secrets(route["provider"]), redact_secrets(route["model"]))
+            for route in routes
+        }
+
+    return not names(current["routes"]) <= names(recorded)
+
+
+def _selection_as_run(
+    config_path: Path, stored: Mapping[str, Any] | None, digest: str | None
+) -> Mapping[str, Any] | None:
+    """A result's selection with each redacted name read back from the config.
+
+    A result stores a name that reads as a key as [REDACTED], and hashes the
+    selection before that. The config's names with the same redacted form are
+    tried until one matches the hash.
+    """
+    keys = ("environment", "prompt", "tests")
+    if stored is None or not any(REDACTED in (stored[key] or "") for key in keys):
+        return stored
+    candidates = _selections_stored_as(load_config(config_path), stored)
+    for tried, selection in enumerate(candidates):
+        if tried == _MAX_SELECTIONS_TRIED:
+            raise ValueError(
+                f"cannot tell what the result ran of {config_path}: too many of "
+                f"its names read as {REDACTED}; rename them so they do not read "
+                "as keys, and run the check again"
+            )
+        if selection_fingerprint(selection) == digest:
+            return selection
+    raise ValueError(
+        f"the result did not run {config_path}: no environment, prompt or test "
+        "in it matches the recorded selection"
+    )
+
+
+def _selections_stored_as(
+    config: dict[str, Any], stored: Mapping[str, Any]
+) -> Iterator[dict[str, Any]]:
+    """Each selection of the config's names that a result would store as `stored`."""
+    builtins = [profile["name"] for profile in select_profiles("all")]
+    for environment in _names_stored_as(
+        stored["environment"], config.get("environments", {})
+    ):
+        overlaid = apply_environment(config, environment)
+        prompts = [prompt["name"] for prompt in overlaid.get("prompts", [])]
+        for prompt in _names_stored_as(stored["prompt"], prompts):
+            for tests in _selectors_stored_as(stored["tests"], [*builtins, *prompts]):
+                yield {
+                    **stored,
+                    "environment": environment,
+                    "prompt": prompt,
+                    "tests": tests,
+                }
+
+
+def _selectors_stored_as(
+    stored: str | None, names: Sequence[str]
+) -> Iterator[str | None]:
+    """Each test selector a result would store as `stored`, built one at a time.
+
+    A selector holds distinct names, so parts that read alike stand for that
+    many different names.
+    """
+    if stored is None or REDACTED not in stored:
+        yield stored
+        return
+    groups = [
+        (list(dict.fromkeys(_names_stored_as(part, names))), count)
+        for part, count in Counter(stored.split(",")).items()
+    ]
+    # A part with too few names would make the search try the others for nothing.
+    if any(len(candidates) < count for candidates, count in groups):
+        return
+
+    def choose(index: int, chosen: tuple[str, ...]) -> Iterator[str]:
+        if index == len(groups):
+            yield canonical_test_selector(",".join(chosen))
+            return
+        candidates, count = groups[index]
+        for picked in combinations(candidates, count):
+            yield from choose(index + 1, (*chosen, *picked))
+
+    yield from choose(0, ())
+
+
+def _names_stored_as(stored: str | None, names: Iterable[str]) -> list[Any]:
+    """The `names` a result would store as `stored`; itself when not redacted."""
+    if stored is None or REDACTED not in stored:
+        return [stored]
+    return [name for name in names if redact_secrets(name) == stored]
 
 
 def _run_origin(
@@ -248,7 +399,7 @@ def build_record(
     if problems:
         raise ValueError(f"result cannot be attested: {'; '.join(problems)}")
     decision = result.get("decision")
-    if not isinstance(decision, dict) or decision.get("state") not in _RESULTS:
+    if not isinstance(decision, dict) or not _is_state(decision.get("state")):
         raise ValueError(
             "result has no pass, inconclusive or fail decision; "
             "run the check with a current llm-preflight and attest that result"
@@ -422,10 +573,14 @@ def integrity_problems(record: Any, today: date) -> list[str]:
         problems.append(f"checkedAt is after today's date ({today.isoformat()})")
     decision = evidence.get("decision")
     state = decision.get("state") if isinstance(decision, dict) else None
-    if state not in _RESULTS:
+    if not _is_state(state):
         problems.append("the evidence carries no pass, inconclusive or fail decision")
     elif result in _RESULTS.values() and _RESULTS[state] != result:
         problems.append(f"{result} does not match the {state} decision")
+    warnings = decision.get("blocking_warnings") if isinstance(decision, dict) else None
+    # The gate counts them.
+    if warnings is not None and not isinstance(warnings, list):
+        problems.append("the decision's blocking_warnings is not a list")
     # Records attested before the verdict was sealed have no decision_state.
     # A checksum is not a signature: a writer who reseals the digest and the
     # descriptor can still substitute a verdict. This catches an edit that
@@ -498,7 +653,7 @@ def verify_record(
                 _timestamp(evidence.get("checkedAt")), routes, today, max_age_days
             ),
             "retirement_snapshot": snapshot_summary()["newest_as_of"],
-            "origin": origin if origin in {"github-actions", "local"} else None,
+            "origin": origin if origin in ("github-actions", "local") else None,
             "repository": ci.get("repository") if isinstance(ci, dict) else None,
             "server_url": ci.get("serverUrl") if isinstance(ci, dict) else None,
             "url": url if isinstance(url, str) else None,
@@ -544,7 +699,10 @@ def describe_route(route: Mapping[str, Any]) -> str:
 
 
 def current_fingerprints(
-    config_path: Path, selection: Mapping[str, Any] | None = None
+    config_path: Path,
+    selection: Mapping[str, Any] | None = None,
+    *,
+    discovered: Sequence[Mapping[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """The fingerprints a run of this config records: its contract, routes and
     prompts, each with the request sent with it, and how many times it sends
@@ -554,6 +712,10 @@ def current_fingerprints(
     `selection` (`--env`, `--smoke`, `--migration-check`, `--prompt`,
     `--tests`; default: none) does before `provenance`, without loading
     credentials or contacting a provider.
+
+    A config with catalogue discovery is refused, unless `discovered` gives
+    the routes a run of it recorded. Its routes cannot be checked offline, so
+    `routes_sha256` is then None.
     """
     selection = {**DEFAULT_SELECTION, **(selection or {})}
     config = load_config(config_path)
@@ -561,7 +723,8 @@ def current_fingerprints(
     config = apply_environment(config, selection["environment"])
     config = apply_provider_presets(apply_model_aliases(config))
     validate_config_validations(config)
-    if config.get("discovery"):
+    unlisted = bool(config.get("discovery"))
+    if unlisted and discovered is None:
         raise ValueError(
             "its routes come from provider catalogue discovery, which needs the "
             "network; list them under models so the offline gate can fingerprint them"
@@ -576,11 +739,14 @@ def current_fingerprints(
         config,
         "quick-migration-check" if selection["migrationCheck"] else selection["tests"],
     )
-    models = resolve_pricing(resolve_models(config))["models"]
-    fingerprints = provenance(config, models, "", profiles)
+    listed = {**config, "discovery": []}
+    models = resolve_pricing(resolve_models(listed))["models"]
+    # The recorded routes decide only how a profile's request is built.
+    sent_to = [*models, *discovered] if unlisted and discovered else models
+    fingerprints = provenance(config, sent_to, "", profiles)
     return {
         "contract_sha256": fingerprints["contract_sha256"],
-        "routes_sha256": fingerprints["routes_sha256"],
+        "routes_sha256": None if unlisted else fingerprints["routes_sha256"],
         "prompts": fingerprints["prompts"],
         "repetitions": run_repetitions(config, profiles),
         "routes": [
@@ -1454,7 +1620,11 @@ def _subject_problems(subjects: Any) -> list[str]:
         ):
             return ["a subject name must be a relative path inside the project"]
         roles.append(subject["annotations"].get("role"))
-    if sorted(roles) != ["config", "result"]:
+    # Only text sorts: a record may hold any JSON value as a role.
+    if not all(isinstance(role, str) for role in roles) or sorted(roles) != [
+        "config",
+        "result",
+    ]:
         return ["subject must name exactly one config and one result"]
     return []
 
@@ -1529,6 +1699,11 @@ def _valid_selection(value: Any) -> bool:
         return False
     exclusive = (value["migrationCheck"], value["prompt"], value["tests"])
     return sum(bool(item) for item in exclusive) <= 1
+
+
+def _is_state(value: Any) -> TypeGuard[str]:
+    """A decision state; a record or result may hold any JSON value there."""
+    return isinstance(value, str) and value in _RESULTS
 
 
 def _valid_route_name(value: str) -> bool:

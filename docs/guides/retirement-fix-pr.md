@@ -4,7 +4,7 @@
 
 A model ID your repository names can be retired. This workflow opens a draft
 pull request that replaces it with the replacement the provider names, runs
-the no-spend checks, and, only after a repository member approves one bounded
+the no-spend checks, and, only after a repository member with write access approves one bounded
 paid check, runs your contract against the replacement and reports `pass`,
 `fail` or `inconclusive`. It never merges anything. It runs in your own GitHub
 Actions with your own keys; llm-preflight hosts no service and collects no
@@ -53,7 +53,7 @@ The template has two jobs.
 | Job | Runs on | Can | Cannot |
 |---|---|---|---|
 | `prepare` | `schedule`, `workflow_dispatch` | push the `llm-preflight/retirement-fix` branch, open or update the draft pull request (`contents: write`, `pull-requests: write`) | read a secret, call a provider |
-| `approved-check` | `issue_comment`, from an owner, member or collaborator | run the one paid check, edit the pull request body, mark it ready (`contents: read`, `pull-requests: write`) | push, merge |
+| `approved-check` | `issue_comment`, from an owner, member or collaborator with write access | run the one paid check, edit the pull request body, mark it ready (`contents: read`, `pull-requests: write`) | push, merge |
 
 `approved-check` checks out the default branch and never the pull request
 head, so the contract it runs and the key it holds are never exposed to the
@@ -87,7 +87,27 @@ is left alone too (in any file that holds JSON, whatever its name), because the 
 change that row by hand. The skip itself never makes the verdict `inconclusive`. The source scan gives no verdict for a Bedrock model ID, so it is neither
 edited nor listed. An ID written as several joined strings, or only with a
 date suffix such as `gpt-4o@20250414`, is reported but not edited
-(`reason: token_not_found`). It opens one pull request for the repository and updates it on later
+(`reason: token_not_found`).
+
+An ID that only names a model is left as it is and listed with
+`reason: not_used_as_model`: a dictionary or object key (also a TOML table
+header), a comparison (`==`, `!=`, `case`, `in`, JavaScript
+`["..."].includes(m)` and `.indexOf(m)`, and `==` or `!=` inside `${{ }}` in
+JSON, YAML and TOML), an index such as `PRICES["..."]`, or the key argument of a
+lookup such as `.get`, `.startswith`, `.hasOwnProperty`, `Object.hasOwn` or
+`.set` with two arguments. Add the new model there yourself if the code needs
+it. A key and a value on one line are decided separately. A price written beside
+the ID as a value, as in `("gpt-4o", 30)` or `Price("gpt-4o", 30)`, is still
+swapped, because it cannot be told from an ordinary call setting. When every ID
+found only names a model, the decision is `none` and no pull request is opened;
+`--json` lists them.
+
+JavaScript and TypeScript are classed from their tokens, not by a full parser,
+so read the diff before you merge it: an unusual construct can be classed the
+wrong way. A list compared through a variable or through `new Set(["..."])` is
+still swapped.
+
+It opens one pull request for the repository and updates it on later
 runs. The branch is one commit on the tip of the default branch, so do not add
 commits to it by hand. A run that finds the same replacements on the same tip
 changes nothing, so the verdict of an approved check stays. When the default
@@ -113,21 +133,25 @@ The body prints one line with the request count and cost ceiling of the plan:
 /llm-preflight approve requests=8 max-usd=0.0040 plan=1a2b3c4d
 ```
 
-A repository owner, member or collaborator copies it into a comment on the pull
-request. The comment must hold exactly that line. The check runs only when the
+A repository owner, member or collaborator with write access copies it into a
+comment on the pull request. The comment must hold exactly that line. The check runs only when the
 plan rebuilt from the default branch now has the same 8-hex prefix and its
 possible requests and maximum cost fit inside the numbers in the comment; one
 comment gives at most one run, and re-running the job does not run it again
 (comment again to approve). The workflow `if:` checks the
 commenter's association; the Action step checks it again, and also that the pull
 request is the open `llm-preflight/retirement-fix` branch of this repository, so
-a copied workflow that drops the `if:` still refuses a stranger. It also skips when the pull
+a copied workflow that drops the `if:` still refuses a stranger. The step also
+asks GitHub for the commenter's permission on the repository and skips unless
+it is `write` or `admin` (`maintain` counts as `write`); if GitHub does not
+answer, the job fails before any request. It also skips when the pull
 request is not a single commit on the tip of the default branch that the check
 tests; run `prepare` again, then comment.
 
 | Result | The pull request |
 |---|---|
 | `pass` | the body shows the verdict, the requests made and the tested default-branch commit; it is marked ready for review |
+| `pass`, but the pull request head moved during the check | the body shows the verdict; it stays a draft, or goes back to one if an earlier check had marked it ready; the job ends with exit 1 |
 | `fail` or `inconclusive` | the body shows the reason; it stays a draft, or goes back to one if an earlier check had marked it ready; the job ends with exit 1 or 3 |
 | refused (other text, another plan, lower bounds) | nothing changes and no request is made; the job ends with exit 2 and a reason in the log |
 

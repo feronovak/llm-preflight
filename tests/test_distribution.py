@@ -782,6 +782,55 @@ def test_documented_gate_passes_for_a_repository_whose_name_looks_like_a_key(
     assert gate.stdout.startswith("Gate: pass")
 
 
+# What an older installed package's result looks like to a newer attest: its
+# routes hash differently, and before 2.22.0 it recorded no selection or run.
+OLDER_PACKAGE = """
+import json, sys
+from llm_preflight.contracts import _fingerprint
+
+result = json.load(sys.stdin)
+evidence = result["provenance"]
+del evidence["evidence_sha256"]
+evidence["routes_sha256"] = "0" * 64
+evidence["evidence_sha256"] = _fingerprint(evidence)
+for key in ("selection", "selection_sha256", "ci"):
+    result.pop(key, None)
+print(json.dumps(result))
+"""
+
+
+def test_action_attests_the_result_of_an_older_package(tmp_path):
+    action = (ROOT / "action.yml").read_text()
+    older = tmp_path / "older.py"
+    older.write_text(OLDER_PACKAGE)
+    script = (
+        'llm-preflight() { command llm-preflight "$@" | '
+        f'PYTHONPATH="{ROOT}" "{sys.executable}" "{older}"; }}\n'
+    ) + _action_script(action, "Run explicitly authorized paid smoke")
+
+    result, outputs, _ = _run_action_script(
+        tmp_path, script, ATTEST="true", SIGN="false", **ACTIONS_RUN
+    )
+
+    assert "record" in outputs, result.stderr
+    record = json.loads(Path(outputs["record"]).read_text())
+    assert "url" not in record["predicate"]
+
+
+def test_action_attests_under_a_path_that_looks_like_a_key(tmp_path):
+    """A result stores `.../aktuality-sk-web/...` with the key-like part masked."""
+    root = tmp_path / "aktuality-sk-web"
+    root.mkdir()
+    action = (ROOT / "action.yml").read_text()
+    script = _action_script(action, "Run explicitly authorized paid smoke")
+
+    result, outputs, _ = _run_action_script(root, script, ATTEST="true", SIGN="false")
+
+    assert "record" in outputs, result.stderr
+    record = json.loads(Path(outputs["record"]).read_text())
+    assert record["subject"][0]["name"] == "benchmark.json"
+
+
 def test_documented_gate_decides_on_the_mock_record_the_action_wrote(tmp_path):
     action = (ROOT / "action.yml").read_text()
     script = _action_script(action, "Run explicitly authorized paid smoke")

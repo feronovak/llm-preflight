@@ -119,7 +119,8 @@ shows the equivalent JSON exchange.
 `call_sites` is cut to the 25 worst, counted in `omitted.call_sites`. Pass `to`
 with a model ID to judge every checked call of its provider against that model,
 as the CLI `--to` does; a model without a behaviour row is a tool error that
-lists the choices. It returns the object of
+lists the choices, and for a retired or retiring one each `target_reason` gives
+its status and date and no call is `ok` or `swap_only`. It returns the object of
 `llm-preflight --audit-source PATH --json`, with secret-like strings redacted
 as in every MCP tool result, so a path segment such as `sk-demo` reads
 `[REDACTED]`. The object holds the literal model IDs in the workspace's

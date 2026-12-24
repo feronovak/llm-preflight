@@ -36,6 +36,7 @@ _BEHAVIOUR_DATA = "behaviour data"
 _OWN_MODEL = "the call's own model"
 _REPLACEMENT = "named replacement of a retired or retiring model"
 _CHOSEN = "model chosen as the target"
+_LEAVING = ", which is "  # before the status of a chosen target that is leaving
 _REVIEWED = "; behaviour data reviewed "  # ends the reason of an old row
 # Arguments other SDKs' `messages.create` takes and Anthropic's does not.
 _OTHER_SDKS = frozenset({"body", "from_", "thread_id", "to"})
@@ -584,6 +585,17 @@ def _targets(
     return [model], _OWN_MODEL
 
 
+def _leaving(provider: str, model: str, today: date) -> str:
+    """What a reason adds for a chosen target that is retired or retiring: its
+    status and date. Empty for any other. Such a target never clears a call."""
+    verdict = retirement_verdict(provider, model, today)
+    if verdict["status"] not in {"retired", "retiring"}:
+        return ""
+    day = verdict.get("retirement_date")
+    dated = f"retirement date {day}" if day else "no retirement date listed"
+    return f"{_LEAVING}{verdict['status']}, {dated}"
+
+
 def _site(
     call: Call,
     today: date,
@@ -596,6 +608,8 @@ def _site(
     model_unread = model is None or call.changed("model")
     targets, reason = _targets(call, model, today, named, chosen)
     is_chosen = reason == _CHOSEN
+    leaving = _leaving(call.provider, targets[0], today) if is_chosen else ""
+    reason += leaving
     findings: dict[tuple[str, str], dict[str, Any]] = {}
     # With no model here or in the scan, only what every listed model shows holds.
     shared_only = model is None and not is_chosen and not named.get(call.provider)
@@ -646,7 +660,7 @@ def _site(
         target_model = model
     if any(item["effect"] == "breaks" for item in findings.values()):
         result = "still_breaks"
-    elif findings or unread:
+    elif findings or unread or leaving:
         result = "needs_review"
     else:
         result = "swap_only" if target_model != model else "ok"
@@ -833,6 +847,23 @@ def old_data_line(sites: list[dict[str, Any]]) -> str | None:
     )
 
 
+def leaving_target_lines(sites: list[dict[str, Any]]) -> list[str]:
+    """One line per chosen target that is retired or retiring, so it shows also
+    when none of its calls is listed."""
+    calls: dict[str, list[str]] = {}  # status and date to target of each call
+    for site in sites:
+        reason = site["target_reason"].partition(_REVIEWED)[0]
+        chosen, marker, status = reason.partition(_LEAVING)
+        if marker and chosen == _CHOSEN:
+            calls.setdefault(status, []).append(site["target_model"])
+    return [
+        f"Target {targets[0]} is {status}: {len(targets)} "
+        f"{'call' if len(targets) == 1 else 'calls'} judged against it, "
+        "never reported ok or swap_only."
+        for status, targets in calls.items()
+    ]
+
+
 def text_lines(site: dict[str, Any]) -> list[str]:
     model = site["model"] or "model not shown"
     target = site["target_model"]
@@ -846,7 +877,7 @@ def text_lines(site: dict[str, Any]) -> list[str]:
             f"{item['message']} {item['fix']}"
         )
         lines.append(f"      {item['source_url']} (checked {item['as_of']})")
-    if site["findings"] or site["not_checked"]:
+    if site["result"] == "needs_review" or site["findings"] or site["not_checked"]:
         lines.append(f"    {_escaped(_judged_line(site))}")
     if site["not_checked"]:
         lines.append(f"    Not checked: {', '.join(site['not_checked'])}")

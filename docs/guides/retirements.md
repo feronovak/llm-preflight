@@ -219,8 +219,11 @@ MODEL needs a behaviour row, which today only Anthropic models have; any other i
 refused with exit 2, and the message lists the models that can be chosen. An
 alias or a known prefix such as `anthropic/` is accepted, and the new ID is
 reported without the prefix and in lower case. A call already on MODEL under
-another spelling, such as its alias, keeps its own ID and is `ok`. Retirement
-verdicts and the decision do not change.
+another spelling, such as its alias, keeps its own ID and is never `swap_only`;
+it is `ok` when nothing else is found. A MODEL that is retired or retiring is
+accepted, but no call judged against it is `ok` or `swap_only`: it is at least
+`needs_review`, and its `target_reason` and the text output give the status and
+date. Retirement verdicts and the decision do not change.
 
 A string, number, `{...}` or list that a module assigns to a name once is read
 where a function uses that name. A name that is bound anywhere else in the file

@@ -43,6 +43,7 @@ from .attestation import (
 )
 from .call_sites import (
     Call,
+    leaving_target_lines,
     named_models,
     old_data_line,
     overlay_line,
@@ -733,6 +734,7 @@ def _audit_call_lines(
     sites = audit["call_sites"]
     if note := old_data_line(sites):
         lines.append(note)
+    lines.extend(leaving_target_lines(sites))
     if not show_all:  # what breaks first, then what a rule found may break
         sites = sorted(
             (site for site in sites if site["findings"]),

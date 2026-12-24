@@ -209,3 +209,73 @@ def test_mcp_to_without_a_behaviour_row_is_a_tool_error(tmp_path):
 @pytest.mark.parametrize("value", ["", 5, None])
 def test_mcp_to_must_be_a_non_empty_string(tmp_path, value):
     assert _mcp(tmp_path, {"to": value})["error"]["code"] == -32602
+
+
+# Retires on 2027-01-22: announced the day before, retired from that day.
+LEAVING = "claude-opus-4-5-20251101"
+EACH_SIDE = pytest.mark.parametrize(
+    "today, status",
+    [(date(2027, 1, 21), "retiring"), (date(2027, 1, 22), "retired")],
+)
+
+
+def _plain_call(tmp_path, model="claude-sonnet-4-6"):
+    (tmp_path / "app.py").write_text(
+        "import anthropic\n"
+        f"client.messages.create(model={model!r}, max_tokens=9, messages=[])\n"
+    )
+
+
+@EACH_SIDE
+@pytest.mark.parametrize("written", ["claude-sonnet-4-6", LEAVING])
+def test_a_leaving_target_never_clears_a_call(tmp_path, written, today, status):
+    _plain_call(tmp_path, written)
+
+    (site,) = audit_source(tmp_path, today=today, to=LEAVING)["call_sites"]
+
+    assert site["result"] == "needs_review"
+    assert site["target_reason"] == (
+        f"model chosen as the target, which is {status}, retirement date 2027-01-22"
+    )
+
+
+@EACH_SIDE
+def test_cli_says_the_target_is_leaving(tmp_path, monkeypatch, capsys, today, status):
+    _plain_call(tmp_path)
+    monkeypatch.setattr(cli, "today_utc", lambda: today)
+    argv = ["llm-preflight", "--audit-source", str(tmp_path), "--to", LEAVING]
+    monkeypatch.setattr(sys, "argv", argv)
+
+    cli.main()
+
+    # Without --all: a call with no finding is not listed, the warning still is.
+    assert (
+        f"Target {LEAVING} is {status}, retirement date 2027-01-22: "
+        "1 call judged against it, never reported ok or swap_only."
+    ) in capsys.readouterr().out
+
+
+@EACH_SIDE
+def test_mcp_says_the_target_is_leaving(tmp_path, monkeypatch, today, status):
+    _plain_call(tmp_path)
+    monkeypatch.setattr(mcp, "today_utc", lambda: today)
+
+    content = _mcp(tmp_path, {"to": LEAVING})["result"]["structuredContent"]
+
+    (site,) = content["call_sites"]
+    assert site["result"] == "needs_review"
+    assert f"which is {status}, retirement date 2027-01-22" in site["target_reason"]
+
+
+@EACH_SIDE
+def test_a_leaving_target_keeps_what_breaks(tmp_path, today, status):
+    (tmp_path / "app.py").write_text(
+        "import anthropic\n"
+        "client.messages.create(model='claude-sonnet-4-6', max_tokens=9, "
+        "messages=[], temperature=0.5, top_p=0.5)\n"
+    )
+
+    (site,) = audit_source(tmp_path, today=today, to=LEAVING)["call_sites"]
+
+    assert site["result"] == "still_breaks"
+    assert status in site["target_reason"]

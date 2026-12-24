@@ -40,6 +40,12 @@ from the list. Report every model whose `bundled_status` is `retired` or
 the file replaced that. Report also every model with `data_source: "overlay"`
 and no `bundled_status`: the bundle has no verdict to compare the file with.
 
+When a model in the config is retired or retiring, use `migrate_plan` for the
+provider-named replacement. It writes nothing and approves nothing; report its
+`call_sites` too. To start an output contract from the code's own types, use
+`draft_contract`; it writes no file, so save the config yourself and have a
+person review it.
+
 1. Use `validate_config` after the change.
 2. Use `dry_run_plan`; report the request bound, estimated cost, pricing
    coverage, every non-eligible smoke reason, and the `retirements` decision:
@@ -55,9 +61,12 @@ and no `bundled_status`: the bundle has no verdict to compare the file with.
    price the bundled snapshot replaced, so the cost figure is not the owner's.
 3. Stop before live provider traffic. You must not infer approval from a
    configuration, a dry-run, a tool call, or a previous result.
-4. Run a live preflight only after an explicit user instruction and only with
-   `confirm_paid_run: true`. Preserve the returned structured `decision` and
+4. Run a live preflight only after an explicit user instruction, with
+   `run_preflight` and `confirm_paid_run: true`. Preserve the returned structured `decision` and
    its blocking warnings.
+
+To compare two saved result files, use `diff_baseline` and report what it says
+regressed.
 
 To check proof of preflight, use `verify` on a record CI attested, or `gate`
 with the config, the downloaded records and the selection CI runs, `smoke`

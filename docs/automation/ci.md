@@ -156,7 +156,8 @@ provider requests are independently idempotent and cancellation-safe.
 From 2.22.0, a required check can block a pull request unless a fresh,
 passing CI record matches its contract, routes and prompts. The
 [record workflow](github-action.md#proof-of-preflight) attests each approved
-paid smoke and uploads the record as the `llm-preflight-record` artifact. This
+paid smoke and uploads the record as the `llm-preflight-record` artifact
+([one per job](github-action.md#proof-of-preflight)). This
 workflow downloads the records of that workflow's recent runs on `main`, and
 only those, then runs the gate offline.
 
@@ -192,12 +193,12 @@ jobs:
               --workflow llm-preflight-record.yml --branch main --event "$event" \
               --status completed --limit 20 --json databaseId --jq '.[].databaseId'
           done | while read -r run_id; do
-            artifacts="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id/artifacts" \
-              --jq '[.artifacts[] | select(.name == "llm-preflight-record" and (.expired | not))] | length')"
-            if [ "$artifacts" != 0 ]; then
+            names="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id/artifacts" \
+              --jq '.artifacts[] | select((.name | startswith("llm-preflight-record")) and (.expired | not)) | .name')"
+            for name in $names; do
               gh run download "$run_id" --repo "$GITHUB_REPOSITORY" \
-                --name llm-preflight-record --dir "records/$run_id"
-            fi
+                --name "$name" --dir "records/$run_id-$name"
+            done
           done
       # Optional, for signed records (public repositories, or GitHub Enterprise Cloud).
       # Only the record workflow, run from main, signs a record this accepts.

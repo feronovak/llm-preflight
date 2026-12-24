@@ -329,7 +329,7 @@ def test_action_pins_the_upload_and_signing_actions_and_the_predicate_type():
         "uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4"
         in upload
     )
-    assert "name: llm-preflight-record" in upload
+    assert "name: llm-preflight-record\n" in upload
     assert "path: ${{ steps.paid.outputs.record-dir }}" in upload
     assert "uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4" in sign
     assert "subject-path: ${{ steps.paid.outputs.record }}" in sign
@@ -876,3 +876,125 @@ def test_releases_page_names_every_pin_site():
     assert sites
     missing = [s for s in sites if f"`{s}`" not in page]
     assert missing == []
+
+
+PAID_NOTICE = "provider requests may already have been billed"
+
+
+def _paid_step_with_command(tmp_path, body):
+    """Run the paid smoke step against a stand-in `llm-preflight`."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    command = bin_dir / "llm-preflight"
+    command.write_text(f"#!/bin/bash\n{body}\n")
+    command.chmod(0o755)
+    summary = tmp_path / "summary.md"
+    script = _action_script(
+        (ROOT / "action.yml").read_text(), "Run explicitly authorized paid smoke"
+    )
+    result = subprocess.run(
+        ["bash", "-c", script],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        env={
+            **os.environ,
+            "PATH": f"{bin_dir}:{os.environ['PATH']}",
+            "CONFIG": "benchmark.json",
+            "ENV_FILE": "",
+            "ATTEST": "false",
+            "SIGN": "false",
+            "GITHUB_ACTION_PATH": str(ROOT),
+            "GITHUB_STEP_SUMMARY": str(summary),
+        },
+        timeout=60,
+        check=False,
+    )
+    return result, summary.read_text() if summary.exists() else ""
+
+
+@pytest.mark.parametrize(
+    "body",
+    ["kill -9 $PPID", "exit 130", "kill -TERM $$"],
+    ids=["shell-killed", "interrupted", "terminated"],
+)
+def test_action_cancelled_paid_smoke_says_money_was_spent(tmp_path, body):
+    result, summary = _paid_step_with_command(tmp_path, body)
+
+    assert result.returncode != 0
+    assert PAID_NOTICE in summary
+
+
+def test_action_finished_paid_smoke_has_no_cancel_notice(tmp_path):
+    action = (ROOT / "action.yml").read_text()
+    script = _action_script(action, "Run explicitly authorized paid smoke")
+
+    _run_action_script(tmp_path, script, ATTEST="false", SIGN="false")
+
+    assert PAID_NOTICE not in (tmp_path / "summary.md").read_text()
+
+
+def test_action_refused_paid_smoke_has_no_cancel_notice(tmp_path):
+    _, summary = _paid_step_with_command(tmp_path, "exit 2")
+
+    assert PAID_NOTICE not in summary
+
+
+def test_action_artifact_name_is_one_per_job_and_keeps_the_first_name():
+    """Gate workflows download `llm-preflight-record`, so the first upload of a
+    run keeps it; a job that finds it taken uploads under its own name."""
+    action = (ROOT / "action.yml").read_text()
+    first = _action_step(action, "Upload the preflight record")
+    second = _action_step(action, "Upload the preflight record under the job's name")
+    link = _action_step(action, "Link the preflight record in the job summary")
+
+    assert "name: llm-preflight-record\n" in first
+    assert "continue-on-error: true" in first
+    assert "steps.record.outcome == 'failure'" in second
+    assert "continue-on-error" not in second
+    assert (
+        "name: llm-preflight-record-${{ github.job }}-"
+        "${{ strategy.job-index }}-${{ github.run_attempt }}\n"
+    ) in second
+    assert "steps.record-job.outputs.artifact-url" in link
+
+
+def test_documented_gate_downloads_every_jobs_record(tmp_path):
+    ci = (ROOT / "docs/automation/ci.md").read_text()
+    gate = ci.split("## Proof-of-preflight gate", 1)[1].split("```yaml\n", 1)[1]
+    step = gate.split("- name: Download the records", 1)[1]
+    step = step.split("\n      # Optional", 1)[0]
+    script = textwrap.dedent(step.split("run: |\n", 1)[1])
+    names = ["llm-preflight-record", "llm-preflight-record-b-0-1", "other"]
+    (tmp_path / "artifacts.json").write_text(
+        json.dumps({"artifacts": [{"name": n, "expired": False} for n in names]})
+    )
+    stub = tmp_path / "gh"
+    stub.write_text(
+        "#!/bin/bash\n"
+        'case "$1 $2" in\n'
+        '  "run list") case "$*" in *"--event push"*) echo 5 ;; esac ;;\n'
+        '  "api "*) jq -r "${@: -1}" artifacts.json ;;\n'
+        '  "run download") echo "$*" >> downloads ;;\n'
+        "esac\n"
+    )
+    stub.chmod(0o755)
+
+    result = subprocess.run(
+        ["bash", "-e", "-c", script],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        env={
+            **os.environ,
+            "PATH": f"{tmp_path}:{os.environ['PATH']}",
+            "GITHUB_REPOSITORY": "acme/app",
+        },
+        timeout=60,
+        check=False,
+    )
+
+    assert result.returncode == 0, result.stderr
+    downloads = (tmp_path / "downloads").read_text().splitlines()
+    assert [line.split("--name ")[1].split()[0] for line in downloads] == names[:2]
+    assert len({line.split("--dir ")[1] for line in downloads}) == 2

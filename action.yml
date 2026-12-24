@@ -35,7 +35,7 @@ inputs:
     required: false
     default: ""
   attest:
-    description: After the paid smoke, write a proof-of-preflight record of its result and an SVG card, and upload both as the llm-preflight-record artifact. Requires run-paid "true". The result itself, which holds the prompts, is not uploaded.
+    description: After the paid smoke, write a proof-of-preflight record of its result and an SVG card, and upload both as the llm-preflight-record artifact (llm-preflight-record-<job>-<index>-<attempt> when the run already has one). Requires run-paid "true". The result itself, which holds the prompts, is not uploaded.
     required: false
     default: "false"
   sign:
@@ -166,10 +166,17 @@ runs:
         fi
         result_file="$(mktemp)"
         trap 'rm -f "$result_file"' EXIT
+        # A cancelled or timed-out step cannot report afterwards, so the notice
+        # is written first and removed once the run ends by itself.
+        echo "**The paid smoke started and did not finish:** provider requests may already have been billed." >> "$GITHUB_STEP_SUMMARY"
         set +e
         llm-preflight "${args[@]}" > "$result_file"
         status=$?
         set -e
+        # 128 and above: interrupted or killed, so the notice stays.
+        if [ "$status" -lt 128 ]; then
+          : > "$GITHUB_STEP_SUMMARY"
+        fi
         PYTHONPATH="$GITHUB_ACTION_PATH" \
           python -m llm_preflight report "$result_file" --format markdown \
           >> "$GITHUB_STEP_SUMMARY"
@@ -246,7 +253,8 @@ runs:
         git checkout -B "$branch"
         git -C "$SOURCE" add -- "${paths[@]}"
         git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -m "$title"
-        number="$(gh pr list --repo "$REPOSITORY" --head "$branch" --state open --json number --jq '.[0].number // empty')"
+        # --head compares only the branch name, which a fork can use too.
+        number="$(gh pr list --repo "$REPOSITORY" --head "$branch" --state open --limit 100 --json number,isCrossRepository --jq '[.[] | select(.isCrossRepository | not)][0].number // empty')"
         expected="$(git ls-remote --heads origin "$branch" | cut -f1)"
         current=false
         if [ -n "$expected" ]; then
@@ -323,10 +331,15 @@ runs:
         else
           args+=(--no-env-file)
         fi
+        echo "**The paid check started and did not finish:** provider requests may already have been billed." >> "$GITHUB_STEP_SUMMARY"
         set +e
         llm-preflight retirement-pr "${args[@]}"
         status=$?
         set -e
+        if [ "$status" -ge 128 ]; then
+          exit "$status"
+        fi
+        : > "$GITHUB_STEP_SUMMARY"
         if [ "$status" -eq 2 ] || [ ! -s "$work/body.md" ]; then
           echo "The approval was refused or could not run; no paid request was made." >> "$GITHUB_STEP_SUMMARY"
           exit "$status"
@@ -336,22 +349,37 @@ runs:
           gh pr ready "$number" --repo "$REPOSITORY"
           echo "The approved check passed; the pull request is ready for review. It is never merged by this action." >> "$GITHUB_STEP_SUMMARY"
         else
+          # An earlier approval may have marked it ready.
+          if [ "$(gh pr view "$number" --repo "$REPOSITORY" --json isDraft --jq .isDraft)" = "false" ]; then
+            gh pr ready "$number" --repo "$REPOSITORY" --undo
+          fi
           echo "The approved check did not pass; the pull request stays a draft." >> "$GITHUB_STEP_SUMMARY"
         fi
         exit "$status"
     - name: Upload the preflight record
+      # An artifact name is taken once per workflow run. The first upload keeps
+      # the name gate workflows download; a later job adds its own.
       id: record
       if: ${{ !cancelled() && steps.paid.outputs.record != '' }}
+      continue-on-error: true
       uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
       with:
         name: llm-preflight-record
         path: ${{ steps.paid.outputs.record-dir }}
         if-no-files-found: error
+    - name: Upload the preflight record under the job's name
+      id: record-job
+      if: ${{ !cancelled() && steps.record.outcome == 'failure' }}
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      with:
+        name: llm-preflight-record-${{ github.job }}-${{ strategy.job-index }}-${{ github.run_attempt }}
+        path: ${{ steps.paid.outputs.record-dir }}
+        if-no-files-found: error
     - name: Link the preflight record in the job summary
-      if: ${{ !cancelled() && steps.record.outputs.artifact-url != '' }}
+      if: ${{ !cancelled() && (steps.record.outputs.artifact-url != '' || steps.record-job.outputs.artifact-url != '') }}
       shell: bash
       env:
-        ARTIFACT_URL: ${{ steps.record.outputs.artifact-url }}
+        ARTIFACT_URL: ${{ steps.record.outputs.artifact-url || steps.record-job.outputs.artifact-url }}
       run: |
         set -euo pipefail
         {

@@ -3418,3 +3418,28 @@ def test_audit_source_capped_result_lists_retired_before_retiring(
 
     statuses = [item["retirement"]["status"] for item in content["references"]]
     assert statuses == ["retired"] * 3 + ["retiring"] * 22
+
+
+def test_gate_with_nested_config_is_undecided(proof_workspace, monkeypatch, capsys):
+    config = proof_workspace / "benchmark.json"
+    config.write_text("[" * 100_000 + "]" * 100_000, encoding="utf-8")
+
+    code, cli_json = _cli(
+        monkeypatch,
+        capsys,
+        "gate",
+        config,
+        "--repository",
+        "acme/app",
+        "--records",
+        proof_workspace / "results",
+        "--json",
+    )
+    content = _tool(
+        proof_workspace, "gate", {"repository": "acme/app", "records": ["results"]}
+    )["result"]["structuredContent"]
+
+    assert code == 3
+    assert json.loads(cli_json)["decision"] == "undecided"
+    assert content["decision"] == "undecided"
+    assert "nested too deeply" in content["why"]

@@ -830,6 +830,8 @@ def _decide(
     except (OSError, ValueError) as exc:
         reason = exc.strerror if isinstance(exc, OSError) and exc.strerror else exc
         return _undecided_config(report, config, reason)
+    except RecursionError:
+        return _undecided_config(report, config, "it is nested too deeply")
     except (AttributeError, KeyError, TypeError):
         return _undecided_config(report, config, "it is not a benchmark configuration")
     # A record must have sent each prompt as many times as the config asks now.

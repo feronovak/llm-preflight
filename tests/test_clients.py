@@ -3694,3 +3694,14 @@ def test_qwen4_cache_writes_are_not_counted_twice(monkeypatch):
 
     assert sample["cache_write_input_tokens"] == 2156
     assert summary["cache_write_input_tokens"] == 2156
+
+
+def test_qwen_null_cache_write_field_does_not_hide_the_other(monkeypatch):
+    sample, summary = _qwen_summary(
+        monkeypatch,
+        "qwen3.7-plus",
+        {"cache_write_tokens": None, "cache_creation_input_tokens": 2156},
+    )
+
+    assert sample["cache_write_input_tokens"] == 2156
+    assert summary["estimated_cost_usd"] is None

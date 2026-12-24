@@ -110,8 +110,10 @@ def expiry_notice(
     rows = f"rows in {overlay_label}" if overlay_label else "bundled retirement rows"
     return (
         f"The {rows} for these models are valid until "
-        f"{valid_until} ({days_left} {'day' if days_left == 1 else 'days'} left). After that, --ci returns "
-        f"inconclusive for them until you update {overlay_label or 'llm-preflight'}."
+        f"{valid_until} ({days_left} {'day' if days_left == 1 else 'days'} left). After that, "
+        f"their review is out of date until you update {overlay_label or 'llm-preflight'}: "
+        "an active model's row turns stale, which --require-fresh-data fails on; "
+        "a retiring model's row stays retiring."
     )
 
 
@@ -221,8 +223,13 @@ def _match_row(table: _Table, provider: str, model_id: str) -> _Match:
     candidates = _alias_candidates(table, provider, model_id)
     rows = [table[(provider, c)] for c in candidates]
     if rows and provider == "anthropic" and _same_finding(rows):
-        matched = min(candidates, key=lambda c: table[(provider, c)]["as_of"])
-        return _Match(table[(provider, matched)], matched, candidates)
+        # The newest snapshot, so a re-date never changes which page is cited;
+        # the oldest review date decides staleness.
+        matched = candidates[-1]
+        oldest = min(row["as_of"] for row in rows)
+        return _Match(
+            {**table[(provider, matched)], "as_of": oldest}, matched, candidates
+        )
     return _Match(None, None, candidates)
 
 
@@ -326,6 +333,9 @@ def retirement_verdict(
     }
     if matched_id:
         verdict["matched_id"] = matched_id
+    # Its own field, so the plan hash keeps it when it drops `reason`.
+    if row.get("redirected"):
+        verdict["routes_to"] = row["routes_to"]
     source_url = row["source_url"]
     as_of = row["as_of"]
     age_days = (today - date.fromisoformat(as_of)).days
@@ -348,7 +358,7 @@ def retirement_verdict(
         reason = (
             f"retired on {retirement_date}" if retirement_date else "listed as retired"
         ) + (stale_note if stale else "")
-    elif stale:
+    elif stale and base_status == "active":
         status, decision = "stale", "inconclusive"
         reason = f"{row_name} reviewed {as_of} is older than {max_age_days} days"
     elif base_status == "retiring":
@@ -357,7 +367,7 @@ def retirement_verdict(
             f"retirement announced for {retirement_date}"
             if retirement_date
             else "deprecated; retirement date to be announced"
-        )
+        ) + (stale_note if stale else "")
     else:
         status, decision = "active", "pass"
         reason = (
@@ -467,6 +477,36 @@ def output_fields(
             provider, model, verdict["replacement"], today
         )
     return fields
+
+
+def is_stale_warning(verdict: dict[str, Any]) -> bool:
+    """A stale row that `--ci` only warns about by default.
+
+    A stale overlay row over a bundled retired or retiring one still blocks, so
+    an overlay cannot clear a shutdown for good. `verdict` carries
+    `output_fields`.
+    """
+    return verdict["status"] == "stale" and verdict.get("bundled_status") not in {
+        "retired",
+        "retiring",
+    }
+
+
+def ci_decision(
+    decision: str, verdicts: list[dict[str, Any]], require_fresh: bool = False
+) -> str:
+    """The decision `--ci` exits on; the reported decision does not change.
+
+    `inconclusive` turns into `pass` when warnings are its only cause.
+    """
+    if require_fresh or decision != "inconclusive":
+        return decision
+    warned = [is_stale_warning(verdict) for verdict in verdicts]
+    blocked = any(
+        verdict["status"] in {"retiring", "stale", "alias_unmapped"} and not warning
+        for verdict, warning in zip(verdicts, warned)
+    )
+    return "pass" if any(warned) and not blocked else decision
 
 
 def cleared_retirement(name: str, verdict: dict[str, Any]) -> str | None:

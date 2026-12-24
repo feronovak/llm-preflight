@@ -58,7 +58,8 @@ Retired:
     Next: llm-preflight --quick "<your prompt>" --models anthropic:claude-3-opus-20240229,anthropic:claude-opus-4-8 --dry-run
 ```
 
-Bundled rows go stale 30 days after review; doctor and dry-run JSON show the
+Bundled rows go stale 30 days after review. A stale row on an active model is a
+warning; add `--require-fresh-data` to fail on it. Doctor and dry-run JSON show the
 end of the selected models' window as `snapshot.valid_until` (scan JSON:
 `retirement_snapshot.valid_until`). To correct or add a row for your project,
 write a [models data file](https://github.com/feronovak/llm-preflight/blob/main/docs/reference/configuration.md#your-own-model-rows)

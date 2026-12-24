@@ -21,7 +21,7 @@ from llm_preflight.features import (
     apply_model_aliases,
     apply_provider_presets,
 )
-from llm_preflight.pricing import pricing_coverage_report
+from llm_preflight.pricing import pricing_check_passes, pricing_coverage_report
 from llm_preflight.retirements import today_utc
 from llm_preflight.runner import load_config, validate_config_validations
 from llm_preflight.source_audit import audit_source
@@ -60,7 +60,7 @@ _UNKNOWN_PRICE = ": pricing is unknown"
 
 
 def pricing_reasons(path: Path, today: date) -> list[str]:
-    """The `--pricing-check` verdict for one example: empty when it passes."""
+    """The `--pricing-check --require-fresh-data` verdict: empty when it passes."""
     config = apply_provider_presets(apply_model_aliases(load_config(path)))
     validate_config_validations(config)
     report = pricing_coverage_report(
@@ -68,7 +68,7 @@ def pricing_reasons(path: Path, today: date) -> list[str]:
         today=today,
         require_current_pricing=bool(config.get("require_current_pricing")),
     )
-    if report["enforcement_ok"]:
+    if pricing_check_passes(report, strict=True):
         return []
     return [
         f"{warning['provider']}/{warning['model']}: {warning['message']}"

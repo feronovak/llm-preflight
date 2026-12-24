@@ -548,6 +548,21 @@ def pricing_coverage_report(
     }
 
 
+def pricing_check_passes(report: dict[str, Any], strict: bool) -> bool:
+    """The `--pricing-check` exit: a stale bundled or overlay price only warns.
+
+    `strict` is `--require-fresh-data` or `require_current_pricing`.
+    """
+    if strict:
+        return bool(report["enforcement_ok"])
+    return not any(
+        entry["status"] == "unknown"
+        or (entry["status"] == "stale" and entry["source"] not in _SNAPSHOT_SOURCES)
+        for entry in report["models"]
+        if not entry.get("pricing_exempt")
+    )
+
+
 def _classify_pricing(
     model: dict[str, Any],
     current: date,

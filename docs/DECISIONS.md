@@ -233,3 +233,11 @@ names covers every layout. Printing only bundled names closes that.
 **Why:** `gate` must not be cleared by a file in the pull request it judges; its contract and route hashes hold no prices. `retirement-pr` and `canary` bind spend approvals, and an overlay price could understate the maximum cost. An agent must not pick the data that judges it.
 
 **Consequence:** This can be widened later without a break. A verdict an overlay row answers is part of the dry-run plan; the age of a row is not.
+
+## Stale data warns, and review dates are not part of the plan hash
+
+**Decision:** A stale row on an active model, and a stale bundled or models data file price, are warnings. `--ci` exits 3 and `--pricing-check` exits 1 for them only with `--require-fresh-data`. A row with an announced retirement, and a stale models data file row over a bundled retired or retiring one, still block. The verdict stays `stale` / `inconclusive`: unknown is never a pass. The plan hash leaves out review dates and what derives from them. The maintainer decided this on 2026-12-23.
+
+**Why:** The age of a review says nothing about the model, so it should not fail a pipeline by default or void an approval of an unchanged plan.
+
+**Consequence:** Paid-run results and `require_current_pricing` are unchanged: stale pricing still prevents a cost conclusion. It ships as a patch marked `Breaking:`, and every receipt and standing approval is recorded again once.

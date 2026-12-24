@@ -1634,7 +1634,7 @@ def test_terra_published_pricing_reaches_estimates_budget_and_freshness(
     )
     budget = estimate_budget(
         {
-            "prompt": "a" * (total_input * 4),
+            "prompt": "a" * (total_input - 32),
             "repetitions": 1,
             "warmups": 0,
             "request": {"max_output_tokens": 100, "retry": {"max_attempts": 1}},
@@ -1844,9 +1844,9 @@ def test_anthropic_4_x_rows_report_a_dry_run_cost(model_id, inp, out, cached):
     budget = budget_for({"provider": "anthropic", "model": model_id})
     at_these_rates = budget_for(
         {
-            "provider": "openai_compatible",
+            # The same provider, so the maximum gets the same input allowance.
+            "provider": "anthropic",
             "model": "priced-by-the-owner",
-            "base_url": "https://llm.example.test/v1",
             "input_cost_per_million": inp,
             "output_cost_per_million": out,
         }

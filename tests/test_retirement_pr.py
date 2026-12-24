@@ -1382,3 +1382,17 @@ def test_a_candidate_file_that_names_a_retiring_model_is_not_swapped(
         if s["path"] == "retirement-candidate.json"
     ] == ["candidate_file"]
     assert spend["benchmark"] == 0
+
+
+def test_unbounded_reason_names_the_setting(rows, spend, repo, monkeypatch, capsys):
+    path = repo / "benchmark.json"
+    config = json.loads(path.read_text())
+    config["request"] = {"max_output_tokens": None}
+    config.pop("max_estimated_cost_usd", None)
+    path.write_text(json.dumps(config))
+
+    result = _prepare(monkeypatch, capsys, repo)
+
+    assert result["approval_line"] is None
+    assert "request.max_output_tokens" in result["reason"]
+    assert "bundled price" not in result["reason"]

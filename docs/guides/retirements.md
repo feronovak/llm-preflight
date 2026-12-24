@@ -73,11 +73,11 @@ A value at a model key is a reference when it is one word with a letter and
 either a digit or a hyphen, and is not a URL or a file name. A key that ends in
 a word such as `type`, `dir`, `path`, `url`, `version`, `provider` or `config`
 does not name a model, unless its value has a known family prefix. A key with a
-word that marks a secret (`password`, `passwd`, `pw`, `pwd`, `psw`, `pin`,
-`secret`, `token`, `key`, `cookie`, `auth`, `access`, `sas`, `signature`,
-`credential`, `jwt`, `bearer`, any word ending in `pass` and the like) does not
-name a model, whatever else it says: `MODEL_DB_PASSWORD` and `DBPASS_MODEL` do
-not, and neither does `bypass_model`. By position, only an ID that has a
+word that marks a secret (`password`, `passwd`, `pass`, `pw`, `pwd`, `pin`,
+`secret`, `token`, `key`, `auth`, `access`, `sas`, `signature`, `credential`,
+`jwt`, `bearer` and the like) does not name a model, whatever else it says:
+`MODEL_DB_PASSWORD` does not. `pass` counts only as a whole word, so
+`DBPASS_MODEL` and `bypass_model` do name one. By position, only an ID that has a
 bundled price or retirement row is read under such a key. This keeps
 credentials out of the counts; it does not decide which names are printed.
 A reference with no snapshot row is `unknown (no data)`: it is counted, never
@@ -175,7 +175,8 @@ only in a comment counts. It does not see:
 An unquoted YAML value after a `model:` or `model_id:` key, such as
 `claude-3-haiku@20240307`, is reported as `claude-3-haiku` with that verdict,
 and `retirement-pr` does not edit it. Quoted, or under another key such as
-`default_model`, it is reported whole, with the `@` part, as `unknown`.
+`default_model`, the whole value counts as one `unknown` ID, shown by file and
+line without its name.
 
 A model ID in one of the unseen forms gets no retirement verdict from the scan,
 and an exit 0 is not evidence that none is in use.

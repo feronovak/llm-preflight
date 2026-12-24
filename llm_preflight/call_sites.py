@@ -98,7 +98,8 @@ def _is_package(path: str) -> bool:
 
 def _module(path: str, root: str) -> Module:
     """A file's dotted name below the scanned root; a package is its directory."""
-    parts = PurePath(path).with_suffix("").parts
+    file = PurePath(path)
+    parts = (*file.parent.parts, file.stem)  # `with_suffix` rejects `..py`
     return (parts[:-1] if _is_package(path) else parts) or (root,)
 
 
@@ -116,9 +117,16 @@ def _spells(path: str, module: Module, names: set[str]) -> Callable[[str], bool]
 
 
 def _named(module: Module, modules: dict[str, Module], paths: list[str]) -> list[str]:
-    """The files a dotted name fits best, by its longest tail."""
-    for size in range(len(module), 0, -1):
-        if fits := [p for p in paths if modules[p][-size:] == module[-size:]]:
+    """The files a dotted name fits best.
+
+    A file fits when its path ends in the whole name. Otherwise the whole path of
+    the file has to end the name, as with `app.py` scanned inside `pkg`; the
+    longest such path wins. A shared last name alone is another module.
+    """
+    if fits := [p for p in paths if modules[p][-len(module) :] == module]:
+        return fits
+    for size in range(len(module) - 1, 0, -1):
+        if fits := [p for p in paths if modules[p] == module[-size:]]:
             return fits
     return []
 

@@ -258,7 +258,8 @@ counted. The limits:
   (`app.MODEL = ...`, `setattr(app, "MODEL", ...)`); that constant is then not
   read. A change is not seen when it comes from a file outside the scan or one
   that does not parse, through `app.__dict__` or `vars(app)`, through a name
-  another module re-exports, or from code that is handed the module.
+  another module re-exports, from code that is handed the module, or in a
+  module reached through a second alias, a loop or `__import__`.
   `monkeypatch.setattr` and `mock.patch` are not counted.
 - Message batches are not read.
 - `messages.with_raw_response.create` and `with_streaming_response` calls are

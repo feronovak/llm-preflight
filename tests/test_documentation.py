@@ -2855,3 +2855,9 @@ def test_retirements_guide_says_what_other_files_are_read_for():
     ):
         assert text in guide
     assert "one file at a time" not in guide
+
+
+def test_retirements_guide_names_the_indirect_changes_that_are_not_seen():
+    guide = " ".join((ROOT / "docs/guides/retirements.md").read_text().split())
+
+    assert "a module reached through a second alias, a loop or `__import__`" in guide

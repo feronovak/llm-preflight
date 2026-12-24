@@ -1737,9 +1737,9 @@ class _Imports:
         if isinstance(node, ast.Name):
             roots = self.names.get(node.id) or {(*m, node.id) for m in self.stars}
         elif isinstance(node, ast.Call) and _called(node) == "import_module":
-            roots = _module_named(node.args[0]) if node.args else set()
+            roots = _imported_module(node)
         elif isinstance(node, ast.Subscript) and _dotted(node.value) == "sys.modules":
-            roots = _module_named(node.slice)
+            roots = _module_named(_text(node.slice))
         return {(*root, *reversed(after)) for root in roots}
 
 
@@ -1754,8 +1754,24 @@ def _looks_up_a_module(node: ast.AST) -> bool:
     )
 
 
-def _module_named(node: ast.expr) -> set[Module]:
-    return {tuple(name.split("."))} if (name := _text(node)) else set()
+def _module_named(name: str) -> set[Module]:
+    return {tuple(name.split("."))} if name else set()
+
+
+def _imported_module(call: ast.Call) -> set[Module]:
+    """What `import_module` is asked for. A relative name starts at its package
+    argument; without a literal one, only the rest of the name is known."""
+    name = _text(call.args[0]) if call.args else ""
+    rest = name.lstrip(".")
+    above = len(name) - len(rest) - 1
+    if above < 0:
+        return _module_named(name)
+    argument = call.args[1] if len(call.args) > 1 else _keyword(call, "package")
+    package = _module_named(_text(argument)) if argument else set()
+    base = next(iter(package), ())
+    return {
+        base[: max(len(base) - above, 0)] + module for module in _module_named(rest)
+    }
 
 
 def outside_changes(

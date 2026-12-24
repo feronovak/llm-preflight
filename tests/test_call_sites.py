@@ -1870,3 +1870,45 @@ def test_fail_on_call_sites_passes_a_constant_another_file_changes(tmp_path):
 
     assert result.returncode == 0
     assert "1 needs review" in result.stdout
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        "from elsewhere import app\napp.TEMP = 1\n",
+        "from elsewhere import app\nfor k, v in items:\n    setattr(app, k, v)\n",
+        "import elsewhere.app\nelsewhere.app.TEMP = 1\n",
+        (
+            "from importlib import import_module\n"
+            "import_module('.app', 'elsewhere').TEMP = 1\n"
+        ),
+    ],
+    ids=["from", "setattr", "plain", "relative name"],
+)
+def test_a_module_of_another_package_leaves_the_verdict(tmp_path, change):
+    files = {"b/app.py": _caller(ASKS["number"]), "other.py": change}
+
+    assert _results(tmp_path, files) == {"b/app.py": "still_breaks"}
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        "'.app', 'pkg'",
+        "'.app', package='pkg'",
+        "'..app', 'pkg.sub'",
+        "'.app', __package__",
+    ],
+    ids=["positional", "keyword", "two levels", "package built at run time"],
+)
+def test_a_module_looked_up_by_a_relative_name_can_be_changed(tmp_path, arguments):
+    change = f"import importlib\nimportlib.import_module({arguments}).TEMP = 1\n"
+    files = {"pkg/app.py": _caller(ASKS["number"]), "other.py": change}
+
+    assert _results(tmp_path, files) == {"pkg/app.py": "needs_review"}
+
+
+def test_a_file_with_an_odd_name_does_not_stop_the_audit(tmp_path):
+    files = {"app.py": _caller(ASKS["number"]), "..py": "x = 1\n"}
+
+    assert _results(tmp_path, files) == {"app.py": "still_breaks"}

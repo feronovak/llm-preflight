@@ -1113,10 +1113,19 @@ def test_readme_new_section_names_what_2_34_1_changes_for_users():
         "module-level constant",
         "`may_break`",
         "`refused_with`",
+        "at most ten",
         "No model is new",
         "full 2.34.1 entries",
     ):
         assert text in words
+
+
+def test_changelog_2_34_1_states_the_call_list_cap_and_unread_params():
+    changelog = (ROOT / "CHANGELOG.md").read_text()
+    section = " ".join(changelog.split("## 2.34.1 - ")[1].split("\n## ")[0].split())
+
+    assert "at most ten" in section
+    assert "where `params` cannot be read" in section
 
 
 def test_changelog_carries_open_known_issues_into_2_34_0():

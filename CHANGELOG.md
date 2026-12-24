@@ -9,14 +9,14 @@ All notable changes to this project are documented here.
 - Call-site check: calls that break and were reported as needing review, or not at all, are now `still_breaks`: a setting read from a module-level constant such as `MODEL = "..."` or `TEMP = 0`, forced `tool_choice` with thinking `enabled`, and effort `xhigh` or `max` with `disabled` thinking (Claude Haiku 5.5, Opus 5) or `between_tools` (Claude Sonnet 5.5). Breaking: with `--ci --fail-on-call-sites`, such calls passed and now exit 1. Without that flag no exit code changes. See [calls that still break after a swap](docs/guides/retirements.md#calls-that-still-break-after-a-swap).
 - Call-site check: a call whose model cannot be read is judged against the models the scan finds elsewhere for that provider, or by what every listed model shares, so a literal `temperature=0` is no longer passed over. It is also counted in a file that does not import `anthropic`, when it passes `max_tokens`.
 - Call-site check: a last assistant turn whose content is a value made at run time, such as a variable, is now `may_break`.
-- Call-site check: `--audit-source` text lists every call with a finding, not only those that break, and states what each was judged against apart from what was not checked.
+- Call-site check: `--audit-source` text lists calls with a finding, at most ten, not only those that break (`--all` lists every call), and states what each was judged against apart from what was not checked.
 - A models data behaviour entry takes the optional [`refused_with`](docs/reference/configuration-schema.md#call-rules-and-behaviours) field.
 
 ### Known issues
 
 - The call-site check reads Python only, one file at a time, and only Anthropic Messages calls. It reads effort only next to `disabled` or `between_tools` thinking on the models that refuse `xhigh` or `max` there, does not check the limits that apply only with thinking on, and does not find Message batches, raw-response calls or a method passed by reference. A report with no breaking call is not proof that nothing has to change. See [calls that still break after a swap](docs/guides/retirements.md#calls-that-still-break-after-a-swap).
 - Also in 2.34.0: on Claude Haiku 4.5, two requests the API rejects are reported `ok`: `thinking` `enabled` with `budget_tokens` not below `max_tokens`, and a prefill sent with `output_config.format`.
-- Also in 2.34.0: in a file that does not import `anthropic`, `client.messages.create(**params)` is not counted, so there is no `Calls:` line and `--ci --fail-on-call-sites` exits 0.
+- Also in 2.34.0: in a file that does not import `anthropic`, a call such as `client.messages.create(**params)`, where `params` cannot be read, is not counted, so it cannot fail `--ci --fail-on-call-sites`.
 - The call-site check does not see a module constant changed from another file (`app.MODEL = ...`), so a call that works can be `still_breaks` and fail `--fail-on-call-sites`.
 - Also in 2.34.0: the call-site check does not expire a model's behaviour data. A call can be reported as `swap_only` or `ok` from data reviewed long ago, and the report shows the review date only on a finding.
 - Also in 2.33.0 and 2.34.0: `retirement-pr` does not escape a backtick or a pipe in a file path, so such a path breaks the swap table in the pull request body.

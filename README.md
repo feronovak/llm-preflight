@@ -160,7 +160,8 @@ Messages calls in your Python files. The same results reach the MCP
   elsewhere, or by what every listed model shares, also in a file that does not
   import `anthropic` when the call passes `max_tokens`.
 - A last assistant turn whose content is a value made at run time is `may_break`.
-- Text output lists every call with a finding, not only those that break.
+- Text output lists calls with a finding, at most ten, not only those that
+  break. `--all` lists every call.
 - A behaviour entry in your models data file takes `refused_with`, for a value
   the model refuses next to another argument.
 

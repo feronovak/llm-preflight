@@ -28,9 +28,10 @@ it is read as the `REF`; put the config first or write `--change-plan=REF`.
 A JSON file with a value of the wrong shape is such an error, exit 2:
 
 - an approved file or a `--from` result that is not an object, or whose `models` is not a list of objects
-- a `discovery` that is a number
+- in `catalog test` and `catalog refresh`, an approved entry without a `model`, or with a list or object as `model` or `provider`
+- a number or boolean as `discovery`, also in commands that do not read it, such as `--contract-check`
 - a list or object as a model's or discovery source's `provider`, as `timeout_seconds` or as `retry.max_attempts`
-- a number as a `model` ID in a dry run, `--doctor` or a live run
+- a number or boolean as a `model` ID in a dry run or `--doctor`, and in a live run on `openai`, or on `foundry` unless the entry has both of your own prices
 
 `gate` exits 3 (cannot decide) for a config nested too deeply to read.
 

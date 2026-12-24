@@ -2417,6 +2417,12 @@ def _watch_new_main(
         )
         return
     approved_config = _load_approved_routes(args.against)
+    if any(
+        not isinstance(model["model"], str)
+        for model in approved_config.get("models", [])
+    ):
+        raise ValueError(_APPROVED_NEEDS_MODEL)
+    approved_models = approved_config.setdefault("models", [])
     if args.write_config:
         if args.all_unapproved:
             approved_keys = {
@@ -2645,6 +2651,18 @@ def _configured_settings(model: dict[str, Any], source_config: Any) -> dict[str,
     return {key: value for key, value in entry.items() if key not in dropped}
 
 
+def _live_run_reads_id_as_text(model: dict[str, Any]) -> bool:
+    """Whether a live run on this route needs the model ID to be text.
+
+    OpenAI reads it to build the request. Foundry reads it to look up a bundled
+    price, which an entry with both of its own prices skips.
+    """
+    if model.get("provider") == "foundry":
+        prices = ("input_cost_per_million", "output_cost_per_million")
+        return any(model.get(key) is None for key in prices)
+    return model.get("provider") == "openai"
+
+
 def _require_text_model_ids(models: list[dict[str, Any]]) -> None:
     """Refuse a number as a model ID where it would be read as text."""
     for model in models:
@@ -2663,15 +2681,17 @@ def _load_model_file(path: Path) -> dict[str, Any]:
     return data
 
 
+_APPROVED_NEEDS_MODEL = "approved configuration requires models as objects with model"
+
+
 def _load_approved_routes(path: Path) -> dict[str, Any]:
     """Read an approved file whose entries become the models of a run."""
     approved = _load_model_file(path)
-    if any(
-        not isinstance(model.get("model"), str)
-        or isinstance(model.get("provider"), (list, dict))
-        for model in approved.get("models", [])
-    ):
-        raise ValueError("approved configuration requires models as objects with model")
+    for model in approved.get("models", []):
+        if isinstance(model.get("provider"), (list, dict)):
+            raise ValueError(f"{path}: 'provider' must be a string")  # noqa: TRY004
+        if "model" not in model or isinstance(model["model"], (list, dict)):
+            raise ValueError(_APPROVED_NEEDS_MODEL)
     return approved
 
 
@@ -5039,12 +5059,12 @@ def _run_main(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None
                 elif args.quick:
                     _load_quick_env_file(args)
         validate_prompt_type(config)
-        # A mock run never reads the ID as text, so it keeps running.
+        # Other live routes send a number as it is, so they keep running.
         _require_text_model_ids(
             [
                 model
                 for model in config.get("models", [])
-                if args.dry_run or model.get("provider") != "mock"
+                if args.dry_run or _live_run_reads_id_as_text(model)
             ]
         )
         if args.dry_run:

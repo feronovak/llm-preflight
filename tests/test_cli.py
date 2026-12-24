@@ -9192,13 +9192,14 @@ def _wrong_shape_cases():
             yield pytest.param(argv, files, id=f"{command}-{shape}")
     for command, provider in (
         ("run", "openai"),
+        ("run", "foundry"),
         ("dry run", "mock"),
         ("doctor", "mock"),
     ):
         numeric = {"provider": provider, "model": 1}
         files = {"config.json": {**_SHAPE_CONFIG, "models": [numeric]}}
         argv = _CONFIG_COMMANDS.get(command, ["config.json", "--doctor"])
-        yield pytest.param(argv, files, id=f"{command}-number model")
+        yield pytest.param(argv, files, id=f"{command}-{provider}-number model")
     for key in ("provider", "model"):
         approved = {"models": [{**_SHAPE_MODEL, key: ["x"]}]}
         files = {"config.json": _SHAPE_CONFIG, "bad.json": approved}
@@ -9221,3 +9222,93 @@ def test_wrong_shape_exits_2(monkeypatch, tmp_path, capsys, argv, files):
     assert raised.value.code == 2
     assert "error:" in capsys.readouterr().err
     assert not (tmp_path / "out.json").exists()
+
+
+def _run_numeric_model(monkeypatch, tmp_path, entry):
+    """A live run of model ID 1, answered in process; returns exit code and bodies."""
+    sent = []
+    chunk = {"choices": [{"delta": {"content": "ok"}, "finish_reason": "stop"}]}
+    usage = {"choices": [], "usage": {"prompt_tokens": 1, "completion_tokens": 1}}
+    reply = f"data: {json.dumps(chunk)}\n\ndata: {json.dumps(usage)}\n\n"
+
+    def fake_open(request, timeout):
+        sent.append(json.loads(request.data))
+        return io.BytesIO((reply + "data: [DONE]\n\n").encode())
+
+    monkeypatch.setattr("llm_preflight.client.open_public_url", fake_open)
+    monkeypatch.setattr(
+        "llm_preflight.security.socket.getaddrinfo",
+        lambda *_a, **_k: [(2, 1, 6, "", ("93.184.216.34", 443))],
+    )
+    monkeypatch.chdir(tmp_path)
+    config = {"prompt": "hi", "models": [{**entry, "model": 1}]}
+    (tmp_path / "config.json").write_text(json.dumps(config), encoding="utf-8")
+    monkeypatch.setattr(sys, "argv", ["llm-preflight", "config.json", "--no-save"])
+    try:
+        cli.main()
+    except SystemExit as exc:
+        return exc.code, sent
+    return 0, sent
+
+
+def test_numeric_model_id_still_runs_on_a_compatible_route(monkeypatch, tmp_path):
+    entry = {
+        "provider": "openai_compatible",
+        "base_url": "https://example.com/v1",
+        "input_cost_per_million": 1,
+        "output_cost_per_million": 1,
+    }
+
+    code, sent = _run_numeric_model(monkeypatch, tmp_path, entry)
+
+    assert code == 0
+    assert sent[0]["model"] == 1
+
+
+def test_numeric_model_id_on_an_owner_priced_foundry_route_is_not_refused(
+    monkeypatch, tmp_path, capsys
+):
+    monkeypatch.setenv("FOUNDRY_API_KEY", "fake-key")
+    entry = {
+        "provider": "foundry",
+        "base_url": "https://r.services.ai.azure.com/openai/v1",
+        "deployment": "d",
+        "deployment_type": "global",
+        "input_cost_per_million": 1,
+        "output_cost_per_million": 1,
+    }
+
+    _run_numeric_model(monkeypatch, tmp_path, entry)
+
+    assert "must be a string" not in capsys.readouterr().err
+
+
+def _run_catalog_test(monkeypatch, tmp_path, approved):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "config.json").write_text(json.dumps(_SHAPE_CONFIG), encoding="utf-8")
+    (tmp_path / "ok.json").write_text(json.dumps(approved), encoding="utf-8")
+    argv = ["llm-preflight", "catalog", "test", "config.json"]
+    argv += ["--approved", "ok.json", "--output", "out.json"]
+    monkeypatch.setattr(sys, "argv", argv)
+    cli.main()
+
+
+def test_catalog_test_keeps_a_numeric_approved_model_id(monkeypatch, tmp_path):
+    approved = {"models": [{"provider": "mock", "model": 5}]}
+
+    _run_catalog_test(monkeypatch, tmp_path, approved)
+
+    written = json.loads((tmp_path / "out.json").read_text(encoding="utf-8"))
+    assert written["models"] == approved["models"]
+
+
+def test_catalog_test_names_an_unusable_approved_provider(
+    monkeypatch, tmp_path, capsys
+):
+    approved = {"models": [{"provider": ["x"], "model": "m"}]}
+
+    with pytest.raises(SystemExit) as raised:
+        _run_catalog_test(monkeypatch, tmp_path, approved)
+
+    assert raised.value.code == 2
+    assert "'provider' must be a string" in capsys.readouterr().err

@@ -1,9 +1,11 @@
 """The maximum cost shown before a run must hold."""
 
+import json
 from pathlib import Path
 
 import pytest
 
+from llm_preflight import cli, mcp
 from llm_preflight.catalog import resolve_models
 from llm_preflight.client import PROVIDER_DEFAULTS, create_client
 from llm_preflight.features import check_budget, estimate_budget
@@ -185,3 +187,38 @@ def test_example_configs_pass_their_own_limits(path, snapshot_review_day):
     cost = budget["maximum_estimated_cost_usd"]
 
     assert cost is None or cost <= config["max_estimated_cost_usd"]
+
+
+def _write_null_limit_config(tmp_path):
+    config = _config({"max_output_tokens": None})
+    (tmp_path / "benchmark.json").write_text(json.dumps(config), encoding="utf-8")
+
+
+def test_cli_refuses_a_null_limit_under_a_cost_limit(tmp_path, monkeypatch, capsys):
+    _write_null_limit_config(tmp_path)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(
+        "sys.argv", ["llm-preflight", "benchmark.json", "--dry-run", "--no-env-file"]
+    )
+
+    with pytest.raises(SystemExit) as exit_:
+        cli.main()
+
+    assert exit_.value.code == 2
+    assert "cannot enforce max_estimated_cost_usd" in capsys.readouterr().err
+
+
+def test_mcp_dry_run_reports_a_null_limit_under_a_cost_limit(tmp_path):
+    _write_null_limit_config(tmp_path)
+    params = {"name": "dry_run_plan", "arguments": {"config": "benchmark.json"}}
+
+    response = mcp._response(
+        {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": params},
+        tmp_path,
+    )
+
+    plan = response["result"]["structuredContent"]
+    assert plan["maximum_estimated_cost_usd"] is None
+    assert plan["budget_limits"]["violations"] == [
+        "pricing is unknown; cannot enforce max_estimated_cost_usd"
+    ]

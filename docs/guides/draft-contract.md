@@ -54,7 +54,8 @@ A class name means what the file's imports say it means. When the file imports
 it from a module that was not read, such as an installed library, a class of the
 same name elsewhere in your project is not used: the field is left out and
 listed under `not_inferred`. Point `PATH` at a directory that holds both files
-if the module is yours.
+if the module is yours. Scope counts too: a class nested in another is meant
+only inside it, or written as `Outer.Inner`.
 
 ## What it maps
 
@@ -68,7 +69,8 @@ if the module is yours.
 | `extra="forbid"` | `additionalProperties: false`, only when every field was written |
 | `list[Model]` at a call site | an `array` schema |
 
-A field that a subclass declares again takes the subclass's rule. With several
+A field that a subclass declares again takes the subclass's rule; a dataclass
+field keeps a base's default, as in Python. With several
 bases, fields and Pydantic config combine as Python and Pydantic combine them.
 A base that was not found in the files read is listed under `not_inferred`, and
 extra keys are then not rejected.

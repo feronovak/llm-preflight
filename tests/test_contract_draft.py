@@ -2753,3 +2753,182 @@ def test_a_field_a_mixin_types_the_same_way_is_kept(tmp_path):
     report = build_report(root, "app.py:Reply")
 
     assert list(_schema(report)["properties"]) == ["trace"]
+
+
+_NESTED_NAMESAKE = """
+class Chat(BaseModel):
+    class Message(BaseModel):
+        text: str
+    last: str
+"""
+
+
+def test_a_nested_class_is_not_a_module_level_base(tmp_path):
+    root = _app(
+        tmp_path,
+        "from pydantic import BaseModel\n\n"
+        "class Message(BaseModel):\n    role: str\n"
+        + _NESTED_NAMESAKE
+        + "\nclass Reply(Message):\n    x: str\n",
+    )
+
+    report = build_report(root, "app.py:Reply")
+
+    assert list(_schema(report)["properties"]) == ["role", "x"]
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "class Reply(Message):\n    x: str\n",
+        "class Reply(BaseModel):\n    message: Message\n",
+    ],
+)
+def test_a_nested_class_does_not_hide_an_imported_name(tmp_path, reply):
+    root = _files(
+        tmp_path,
+        {
+            "lib.py": "from pydantic import BaseModel\n\n"
+            "class Message(BaseModel):\n    role: str\n",
+            "app.py": "from pydantic import BaseModel\nfrom lib import Message\n"
+            + _NESTED_NAMESAKE
+            + "\n"
+            + reply,
+        },
+    )
+
+    schema = _schema(build_report(root, "app.py:Reply"))
+
+    found = schema["properties"].get("message", schema)["properties"]
+    assert "role" in found and "text" not in found
+
+
+def test_a_call_site_takes_the_class_in_its_scope(tmp_path):
+    root = _app(
+        tmp_path,
+        "from pydantic import BaseModel\n\n"
+        "class Message(BaseModel):\n    role: str\n"
+        + _NESTED_NAMESAKE
+        + "\nclient.parse(response_format=Message)\n",
+    )
+
+    report = build_report(root)
+
+    assert list(_schema(report)["properties"]) == ["role"]
+
+
+def test_a_class_declared_in_the_function_shadows_the_modules(tmp_path):
+    root = _app(
+        tmp_path,
+        """
+        from pydantic import BaseModel
+
+        class Message(BaseModel):
+            role: str
+
+        def ask(client):
+            class Message(BaseModel):
+                text: str
+
+            client.parse(response_format=Message)
+        """,
+    )
+
+    report = build_report(root)
+
+    assert list(_schema(report)["properties"]) == ["text"]
+    assert len(report["candidates"]) == 1
+
+
+@pytest.mark.parametrize(
+    ("base", "required"),
+    [
+        ("score: int = 0", ["x"]),
+        ("score: int = field(default=0)", ["x"]),
+        ("score: int = field(default_factory=int)", ["score", "x"]),
+    ],
+)
+def test_a_redeclared_dataclass_field_keeps_the_bases_default(tmp_path, base, required):
+    # Python reads the base's class attribute as the default.
+    root = _app(
+        tmp_path,
+        "from dataclasses import dataclass, field\n\n"
+        f"@dataclass\nclass A:\n    {base}\n\n"
+        "@dataclass\nclass Reply(A):\n    score: int\n    x: int = field()\n",
+    )
+
+    report = build_report(root, "app.py:Reply")
+
+    assert _schema(report)["required"] == required
+
+
+def test_a_class_body_reads_the_earlier_binding_of_its_own_name(tmp_path):
+    # The class is not bound while its body runs.
+    root = _files(
+        tmp_path,
+        {
+            "lib.py": "from pydantic import BaseModel\n\n"
+            "class Message(BaseModel):\n    role: str\n",
+            "app.py": """
+            from pydantic import BaseModel
+            from lib import Message
+
+            class Message(BaseModel):
+                original: Message
+                note: str
+            """,
+        },
+    )
+
+    report = build_report(root, "app.py:Message")
+
+    original = _schema(report)["properties"]["original"]
+    assert list(original["properties"]) == ["role"]
+
+
+def test_an_enclosing_class_is_not_bound_for_a_nested_base(tmp_path):
+    root = _files(
+        tmp_path,
+        {
+            "lib.py": "from pydantic import BaseModel\n\n"
+            "class Message(BaseModel):\n    role: str\n",
+            "app.py": """
+            from pydantic import BaseModel
+            from lib import Message
+
+            class Message(Message):
+                extra: str
+
+                class Part(Message):
+                    text: str
+
+            class Reply(BaseModel):
+                part: Message.Part
+            """,
+        },
+    )
+
+    report = build_report(root, "app.py:Reply")
+
+    part = _schema(report)["properties"]["part"]
+    assert list(part["properties"]) == ["role", "text"]
+
+
+def test_an_undecorated_subclass_adds_no_dataclass_field(tmp_path):
+    root = _app(
+        tmp_path,
+        """
+        from dataclasses import dataclass
+
+        @dataclass
+        class Base:
+            title: str
+
+        class Reply(Base):
+            cached: int
+        """,
+    )
+
+    report = build_report(root, "app.py:Reply")
+
+    assert list(_schema(report)["properties"]) == ["title"]

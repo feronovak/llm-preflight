@@ -106,6 +106,17 @@ class _Class:
     file: str
     node: ast.ClassDef
     kind: str
+    # The classes and functions the class is declared inside, outermost first.
+    outer: tuple[ast.AST, ...] = ()
+
+
+@dataclass(frozen=True)
+class _At:
+    """Where a name is read from, which decides the bindings it can see."""
+
+    outer: tuple[ast.AST, ...] = ()
+    line: int | None = None  # None: whatever the module ends up binding
+    base_of: ast.ClassDef | None = None  # set for a name in a base list
 
 
 _Options = dict[str, ast.expr]
@@ -120,6 +131,7 @@ class _Site:
     shape: str
     scope: ast.AST
     module: ast.Module
+    at: _At
 
 
 @dataclass
@@ -146,6 +158,7 @@ class _Context:
     rules: list[dict[str, Any]] = field(default_factory=list)
     not_inferred: list[dict[str, str]] = field(default_factory=list)
     stack: list[int] = field(default_factory=list)
+    at: _At = _At()  # where the annotation being mapped is written
 
     def skip(self, file: str, node: ast.AST, construct: str, reason: str) -> None:
         self.not_inferred.append(
@@ -299,17 +312,31 @@ def _module_parts(path: Path) -> tuple[str, ...]:
     return parts[:-1] if parts[-1] == "__init__" else parts
 
 
+def _declared_classes(
+    node: ast.AST, outer: tuple[ast.AST, ...] = ()
+) -> list[tuple[ast.ClassDef, tuple[ast.AST, ...]]]:
+    """Every class under `node`, with the classes and functions around it."""
+    found: list[tuple[ast.ClassDef, tuple[ast.AST, ...]]] = []
+    for child in ast.iter_child_nodes(node):
+        inside = outer
+        if isinstance(child, ast.ClassDef):
+            found.append((child, outer))
+        if isinstance(child, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+            inside = (*outer, child)
+        found += _declared_classes(child, inside)
+    return found
+
+
 def _index_classes(python: dict[str, ast.Module], root: Path) -> _Index:
     index = _Index({}, {}, set(python), {})
     for file, tree in python.items():
         index.imports[file] = _imports(tree)
         parts = _module_parts(root / file)
         index.modules.setdefault(parts[-1], []).append((parts, file))
-        for node in ast.walk(tree):
-            if isinstance(node, ast.ClassDef):
-                index.classes.setdefault(node.name, []).append(
-                    _Class(node.name, file, node, "")
-                )
+        for node, outer in _declared_classes(tree):
+            index.classes.setdefault(node.name, []).append(
+                _Class(node.name, file, node, "", outer)
+            )
     for entries in index.classes.values():
         for entry in entries:
             entry.kind = _resolve_kind(entry, index, set())
@@ -363,25 +390,22 @@ def _lookup(
     index: _Index,
     reference: str,
     file: str,
-    own: ast.ClassDef | None = None,
+    at: _At | None = None,
     seen: set[tuple[str, str, int]] | None = None,
 ) -> _Class | None:
-    """The class `reference` means in `file`, `Outer.Inner` included.
-
-    `own` is the class whose base list holds the reference. Its name is not
-    bound yet there, so `class Mixin(Mixin)` means the earlier `Mixin`.
-    """
+    """The class `reference` means when read `at` a place in `file`."""
+    at = at or _At()
     seen = set() if seen is None else seen
-    key = (file, reference, id(own))
+    key = (file, reference, id(at.base_of))
     if key in seen:  # classes that name each other as bases
         return None
     seen.add(key)
     prefix, _, name = reference.rpartition(".")
     if prefix:
-        outer = _lookup(index, prefix, file, own, seen)
+        outer = _lookup(index, prefix, file, at, seen)
         if outer is not None:
             return _nested(index, outer, name, seen)
-    return _follow(index, reference, file, set(), own)
+    return _follow(index, reference, file, set(), at)
 
 
 def _base(
@@ -391,7 +415,8 @@ def _base(
     seen: set[tuple[str, str, int]] | None = None,
 ) -> _Class | None:
     """The class that a base of `cls` means."""
-    return _lookup(index, _dotted(node), cls.file, cls.node, seen)
+    at = _At(cls.outer, cls.node.lineno, cls.node)
+    return _lookup(index, _dotted(node), cls.file, at, seen)
 
 
 def _nested(
@@ -410,14 +435,45 @@ def _nested(
     return None
 
 
+def _visible(cls: _Class, at: _At) -> bool:
+    """Whether the bare name of `cls` is in scope `at` that place.
+
+    A class body's names are seen in that body only; a function's also in
+    what it contains.
+    """
+    if not cls.outer:
+        return True
+    holder = cls.outer[-1]
+    if isinstance(holder, ast.ClassDef):
+        return bool(at.outer) and holder is at.outer[-1]
+    return holder in at.outer
+
+
+def _binding(entries: list[_Class], at: _At, imported: bool) -> _Class | None:
+    """The binding among same-file classes that the place reads."""
+    visible = [item for item in entries if _visible(item, at)]
+    above = [item for item in visible if at.line is None or item.node.lineno < at.line]
+    # A class is not bound while its body runs, so an earlier binding of an
+    # enclosing class's name wins. With none, an annotation refers to the class.
+    others = [item for item in above if item.node not in at.outer]
+    if others or imported or at.base_of is not None:
+        above = others
+    # An annotation may name a class declared later; a base list cannot.
+    if not above and at.base_of is None and not imported:
+        above = visible
+    return max(
+        above, key=lambda item: (len(item.outer), item.node.lineno), default=None
+    )
+
+
 def _follow(
     index: _Index,
     reference: str,
     file: str,
     seen: set[tuple[str, str]],
-    own: ast.ClassDef | None = None,
+    at: _At,
 ) -> _Class | None:
-    """The class a module-level name means, following the file's imports.
+    """The class a name means, following the file's imports.
 
     A name the file imports from somewhere that was not read is external: it
     never falls back to a class that only shares its name.
@@ -427,19 +483,21 @@ def _follow(
     seen.add((file, reference))
     head, *rest = reference.split(".")
     name = rest[-1] if rest else head
-    entries = [item for item in index.classes.get(name, []) if item.node is not own]
-    local = [item for item in entries if item.file == file]
-    if own is not None:
-        # A base sees what is bound above its class, the latest binding first.
-        above = [item for item in local if item.node.lineno < own.lineno]
-        local = sorted(above, key=lambda item: item.node.lineno)[-1:]
-    if not rest and len(local) == 1:
-        return local[0]
+    entries = [
+        item for item in index.classes.get(name, []) if item.node is not at.base_of
+    ]
+    if not rest:
+        local = [item for item in entries if item.file == file]
+        bound = _binding(local, at, head in index.imports.get(file, {}))
+        if bound is not None:
+            return bound
+        # Elsewhere, only a module's own names can be meant.
+        entries = [item for item in entries if not item.outer]
     imported = index.imports.get(file, {})
     for level, target in imported.get(head, []):
         full = [*target, *rest]
         source = _module_file(index, level, full[:-1], file)
-        found = _follow(index, full[-1], source, seen) if source else None
+        found = _follow(index, full[-1], source, seen, _At()) if source else None
         if found is not None:
             return found
     # A module reached through another import can only pass a name on by
@@ -449,8 +507,10 @@ def _follow(
     return entries[0] if len(entries) == 1 else None
 
 
-def _model(index: _Index, reference: str, file: str) -> _Class | None:
-    found = _lookup(index, reference, file)
+def _model(
+    index: _Index, reference: str, file: str, at: _At | None = None
+) -> _Class | None:
+    found = _lookup(index, reference, file, at)
     return found if found is not None and found.kind else None
 
 
@@ -478,29 +538,35 @@ def _class_reference(node: ast.expr) -> tuple[str, str]:
     return "", ""
 
 
-def _calls_in(tree: ast.Module) -> list[tuple[ast.Call, ast.AST]]:
-    """Every call with its enclosing function (or the module)."""
-    found: list[tuple[ast.Call, ast.AST]] = []
+def _calls_in(
+    tree: ast.Module,
+) -> list[tuple[ast.Call, ast.AST, tuple[ast.AST, ...]]]:
+    """Every call with its enclosing function (or the module) and its scopes."""
+    found: list[tuple[ast.Call, ast.AST, tuple[ast.AST, ...]]] = []
 
-    def visit(node: ast.AST, scope: ast.AST) -> None:
+    def visit(node: ast.AST, scope: ast.AST, outer: tuple[ast.AST, ...]) -> None:
         for child in ast.iter_child_nodes(node):
             if isinstance(child, ast.Call):
-                found.append((child, scope))
+                found.append((child, scope, outer))
+            function = isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef))
+            holds = function or isinstance(child, ast.ClassDef)
             visit(
                 child,
-                child
-                if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef))
-                else scope,
+                child if function else scope,
+                (*outer, child) if holds else outer,
             )
 
-    visit(tree, tree)
+    visit(tree, tree, ())
     return found
 
 
 def _sites(reader: _Reader, index: _Index) -> list[_Site]:
     sites: list[_Site] = []
     for file, tree in reader.python.items():
-        for call, scope in _calls_in(tree):
+        for call, scope, outer in _calls_in(tree):
+            # A function reads the module's names as they end up.
+            line = call.lineno if scope is tree else None
+            at = _At(outer, line)
             references: list[tuple[str, str]] = []
             for key, value in _keywords(call).items():
                 if key in _CALL_KEYWORDS:
@@ -517,8 +583,8 @@ def _sites(reader: _Reader, index: _Index) -> list[_Site]:
                 ):
                     references.append(_class_reference(func.value.args[0]))
             for name, shape in references:
-                if name and _model(index, name, file) is not None:
-                    sites.append(_Site(file, call.lineno, name, shape, scope, tree))
+                if name and _model(index, name, file, at) is not None:
+                    sites.append(_Site(file, call.lineno, name, shape, scope, tree, at))
     return sorted(sites, key=lambda site: (site.file, site.line, site.name))
 
 
@@ -857,14 +923,14 @@ def _named(
         return _Mapped({"type": "array"})
     if name in _DICTS:
         return _Mapped({"type": "object"}, notes=["dict values are not constrained"])
-    target = _model(ctx.index, reference, file)
+    target = _model(ctx.index, reference, file, ctx.at)
     if target is not None:
         return _class_schema(target, ctx, path)
     reason = ""
     prefix = reference.rpartition(".")[0]
     if reference.partition(".")[0] in ctx.index.imports.get(file, {}):
         reason = _NOT_FOUND
-    elif prefix and _lookup(ctx.index, prefix, file) is not None:
+    elif prefix and _lookup(ctx.index, prefix, file, ctx.at) is not None:
         reason = "no class of this name was found in its outer class"
     return _unmapped(ctx, file, node, reference or ast.unparse(node), reason)
 
@@ -999,13 +1065,19 @@ def _annotated_types(cls: _Class) -> dict[str, str]:
 
 
 def _class_attributes(cls: _Class) -> set[str]:
-    """Names the class body gives a value to."""
+    """Names the class body gives a value to, `field()` without one aside."""
     found: set[str] = set()
     for item in cls.node.body:
         if isinstance(item, ast.Assign):
             found.update(t.id for t in item.targets if isinstance(t, ast.Name))
         elif isinstance(item, ast.AnnAssign) and item.value is not None:
-            found |= _names(item.target)
+            value = item.value
+            if not (
+                isinstance(value, ast.Call)
+                and _base_name(value.func) == "field"
+                and "default" not in _keywords(value)
+            ):
+                found |= _names(item.target)
         elif isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)):
             found.add(item.name)
     return found
@@ -1152,6 +1224,8 @@ def _field_has_default(item: ast.AnnAssign) -> bool:
 
 def _own_fields(cls: _Class, fields: _Fields) -> None:
     """Apply the fields the class declares itself over the inherited ones."""
+    if cls.kind == "dataclass" and _own_kind(cls.node) != "dataclass":
+        return  # without the decorator, Python makes no field of them
     for item in cls.node.body:
         if not isinstance(item, ast.AnnAssign) or not isinstance(item.target, ast.Name):
             continue
@@ -1203,6 +1277,10 @@ def _object_schema(cls: _Class, ctx: _Context, path: str) -> dict[str, Any]:
     defaulted: set[str] = set()
     if _note_unknown_bases(cls, ctx, fields, defaulted):
         complete = False
+    if cls.kind == "dataclass":
+        # A field declared again without a default still finds the base's.
+        for base in _lineage(cls, ctx, set())[1:]:
+            defaulted |= _class_attributes(base)
     for name, (entry, item) in fields.items():
         key, hidden = _field_key(
             _field_options(item),
@@ -1223,6 +1301,7 @@ def _object_schema(cls: _Class, ctx: _Context, path: str) -> dict[str, Any]:
             continue
         call = _field_call(item.value)
         options = _keywords(call) if call is not None else {}
+        ctx.at = _At((*entry.outer, entry.node), item.lineno)
         mapped = _annotation(item.annotation, entry.file, ctx, f"{path}.{key}", options)
         if mapped.schema is None:
             complete = False
@@ -1236,7 +1315,7 @@ def _object_schema(cls: _Class, ctx: _Context, path: str) -> dict[str, Any]:
             is_required = not _field_has_default(item)
         if is_required and name in defaulted:
             is_required = False
-            mapped.notes.append("a base that is not a model may give it a default")
+            mapped.notes.append("a base may give it a default")
         properties[key] = mapped.schema
         if is_required and key not in required:
             required.append(key)
@@ -1987,13 +2066,13 @@ def _candidate(cls: _Class, shape: str, sites: list[_Site]) -> dict[str, Any]:
 
 def _candidates(
     index: _Index, sites: list[_Site]
-) -> dict[tuple[str, str, str], tuple[_Class, str, list[_Site]]]:
-    found: dict[tuple[str, str, str], tuple[_Class, str, list[_Site]]] = {}
+) -> dict[tuple[str, int, str], tuple[_Class, str, list[_Site]]]:
+    found: dict[tuple[str, int, str], tuple[_Class, str, list[_Site]]] = {}
     for site in sites:
-        cls = _model(index, site.name, site.file)
+        cls = _model(index, site.name, site.file, site.at)
         if cls is None:
             continue
-        key = (cls.file, cls.name, site.shape)
+        key = (cls.file, cls.node.lineno, site.shape)
         found.setdefault(key, (cls, site.shape, []))[2].append(site)
     return found
 
@@ -2020,7 +2099,11 @@ def _explicit(
         raise ValueError(f"target model {name} not found in {file}")
     chosen: list[tuple[_Class, str, list[_Site]]] = []
     for cls in sorted(options, key=lambda c: c.node.lineno):
-        own = [site for site in sites if _model(index, site.name, site.file) is cls]
+        own = [
+            site
+            for site in sites
+            if _model(index, site.name, site.file, site.at) is cls
+        ]
         for shape in sorted({site.shape for site in own}) or ["object"]:
             chosen.append((cls, shape, [s for s in own if s.shape == shape]))
     return chosen

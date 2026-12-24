@@ -67,8 +67,9 @@ provider adds itself:
 
 An `openrouter` model gets the figure of its author, from the start of its model
 ID: `x-ai`, `minimax`, `moonshotai`, `anthropic`, `google` or `qwen`. Any other
-author gets 32. The recorded OpenRouter runs do not cover these six authors, so
-their figures there assume the model adds what it adds directly.
+author gets 32. Of these six, the token counts in `docs/data` cover only `qwen`
+through OpenRouter. The figures for the other five there assume the model adds
+what it adds directly.
 
 The figures for `xai`, `minimax`, `moonshot`, `anthropic`, `gemini` and `qwen`,
 and the 32 for `deepseek`, `mistral`, `openai`, `openrouter` and `zai`, come from
@@ -87,9 +88,11 @@ Some settings leave both figures unknown, and a run with
 - hosted search or other tools the provider runs, with fees or input that cannot
   be known: a `tools` entry that is not your own function, `web_search_options`,
   `search_parameters`, `enable_search`, `plugins`, `mcp_servers` or
-  `data_sources` in `request.provider_options` (an empty or `false` value, or
-  `"mode": "off"`, counts as not set, except for `web_search_options`), or an
-  OpenRouter model ending in `:online`;
+  `data_sources` in `request.provider_options`, or an OpenRouter model ending in
+  `:online`. `search_parameters` counts as not set only when it is absent, `null`
+  or has `"mode": "off"`, since an empty object can search. `web_search_options`
+  counts whenever it is not `null`. The others count as not set when empty or
+  `false`;
 - `request.input_images`.
 
 The refusal names the setting.

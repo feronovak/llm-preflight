@@ -301,16 +301,19 @@ def _is_client_tool(tool: Any) -> bool:
     return "name" in tool
 
 
-def _is_switched_off(value: Any) -> bool:
+def _is_switched_off(key: str, value: Any) -> bool:
     """Whether a hosted setting's value leaves the search or server unused."""
-    return not value or (isinstance(value, dict) and value.get("mode") == "off")
+    if key == "search_parameters":
+        # Its mode is "on" when left out, so an empty object searches.
+        return value is None or (isinstance(value, dict) and value.get("mode") == "off")
+    return not value
 
 
 def unseen_cost_settings(model: dict[str, Any], options: dict[str, Any]) -> list[str]:
     """The settings that add input or fees whose size cannot be known."""
     sent = sent_provider_options(model, options)
     keys = [key for key in _UNCOUNTED_INPUT_KEYS if key in sent]
-    keys += [key for key in _HOSTED_KEYS if not _is_switched_off(sent.get(key))]
+    keys += [key for key in _HOSTED_KEYS if not _is_switched_off(key, sent.get(key))]
     # An empty object already switches this search on.
     if sent.get("web_search_options") is not None:
         keys.append("web_search_options")

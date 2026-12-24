@@ -40,6 +40,25 @@ All notable changes to this project are documented here.
 - A malformed env file line no longer puts its text in the error. The error from the command line, `--doctor` and the MCP server now names only the file and line number, so a mistyped line cannot print an API key.
 - `models approve` keeps the settings from the config that ran: `adapter`, `api_key_env`, `api_version`, `supports_temperature`, `max_tokens_parameter` and your prices, including cached-input and tiered prices. They were silently left out of the approved entry. Entries approved earlier are not changed, so add the missing settings to them by hand. Also add `headers` by hand, and for a model that `discovery` found, any `api_key_env` or `api_version` set on the discovery source. See [subcommands](docs/reference/cli.md#subcommands).
 
+### Known issues
+
+- Call-site check: reads only Anthropic Messages calls in Python; no batches, raw-response calls or methods passed by reference (since 2.34.0).
+- Call-site check: with thinking on, a refused `temperature`, `top_p` or `top_k` is at most `may_break` (since 2.34.0).
+- Call-site check: effort is read only with `disabled` or `between_tools` thinking; elsewhere it is not checked (since 2.34.0).
+- `retirement-pr`: a backtick or pipe in a file path breaks the swap table of the pull request body (since 2.33.0).
+- A value directly under a credential-like key is masked even if it is no credential, so changing it keeps the same fingerprint.
+- `openai_compatible` on an OpenRouter `base_url` still sends `models` and `preset`, so another model can answer (since 2.32.0).
+- Some non-native routes still send `stream` and `stream_options`, which can fail a sample or lose its token counts (since 2.32.0).
+- An unknown top-level config key is ignored without a warning, so a misspelled `validation` is not applied (since 2.32.0).
+- The source scan misses a retired ID in some layouts, such as a multi-line YAML `{...}`, so `--ci` can exit 0 (since 2.32.5).
+- A broken or hostile file can make the source scan take many seconds (since 2.32.6).
+- 14 retired-model rows go stale on 2027-01-15 and 2027-01-16; `migrate` and `retirement-pr` then skip them (since 2.32.6).
+- An old models data row for an announced retirement is called a `snapshot row`, without the file name (since 2.33.0).
+- A models data row for an alias the bundle does not map replaces its result with no `Overlay:` line (since 2.33.0).
+- The `Next:` command of a retirement verdict does not carry `--models-data` (since 2.33.0).
+- An attestation record does not say which price source costed a route (since 2.33.0).
+- The Action's `preflight` mode with a models data file is not verified on a real runner.
+
 ## 2.34.1 - 2026-12-24
 
 ### Fixed

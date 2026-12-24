@@ -86,6 +86,15 @@ review. Report `coverage.unknown`, `runtime_built` and `skipped` with the
 decision: those models got no verdict, so a `pass` says nothing about them.
 An unknown model has `model: null`: read its `path` at `line` to see it.
 
+Verdicts can come from the workspace's models data file
+(`.llm-preflight/models.json`), which replaces bundled rows and which anyone who
+can write to the workspace can change, you included. When `models_data` is not
+null, report it and pass `all: true` to `audit_source`, so no replaced row is cut
+from the list. Report every model whose `bundled_status` is `retired` or
+`retiring`, even when the decision is `pass`: the bundled snapshot says so and
+the file replaced that. Report also every model with `data_source: "overlay"`
+and no `bundled_status`: the bundle has no verdict to compare the file with.
+
 Start a preflight with a benchmark config that reflects the application's
 prompt and response contract. The other MCP tools use an existing
 workspace-relative config; they do not create or approve one. To start a
@@ -1578,6 +1587,11 @@ def _response(message: dict[str, Any], workspace: Path) -> dict[str, Any] | None
                     "In a repository with no benchmark config, call audit_source "
                     "first and report its decision; `pass` means every "
                     "referenced model the retirement snapshot lists is active. "
+                    "Rows of the workspace's models data file replace bundled "
+                    "ones: when `models_data` is not null, report it, pass "
+                    "`all: true` to audit_source, and report every model whose "
+                    "`bundled_status` is `retired` or `retiring`, or whose "
+                    "`data_source` is `overlay` without a `bundled_status`. "
                     "Report its `retirement_snapshot.valid_until`, the last day "
                     "before the oldest bundled row turns stale. "
                     "It covers only literal model IDs. "

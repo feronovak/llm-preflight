@@ -1,6 +1,6 @@
 # MCP server for coding agents
 
-**Last reviewed:** 2026-12-22 · **As of:** v2.32.6
+**Last reviewed:** 2026-12-22 · **As of:** v2.33.0
 
 Connect a coding agent to an existing project contract, validate it without
 provider access, then review a bounded plan. The local stdio server exposes
@@ -166,6 +166,15 @@ A model the bundled tables do not hold has `model: null` in `references` and
 [which model names are printed](../guides/retirements.md#which-model-names-are-printed).
 `ok` stays `true` whatever the decision. See
 [source audit JSON](../reference/results.md#source-audit-json) for each field.
+
+Verdicts can come from the workspace's models data file
+(`.llm-preflight/models.json`), which replaces bundled rows and which anyone who
+can write to the workspace can change, you included. When `models_data` is not
+null, report it and pass `all: true` to `audit_source`, so no replaced row is cut
+from the list. Report every model whose `bundled_status` is `retired` or
+`retiring`, even when the decision is `pass`: the bundled snapshot says so and
+the file replaced that. Report also every model with `data_source: "overlay"`
+and no `bundled_status`: the bundle has no verdict to compare the file with.
 
 ## Start with a project contract
 

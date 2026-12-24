@@ -1089,3 +1089,84 @@ def test_invalid_call_sections_are_refused(project, sections, message):
 
     with pytest.raises(ValueError, match=message):
         model_data.load_overlay(path, DEFAULT)
+
+
+@pytest.mark.parametrize("priced_from_bundle_first", [False, True])
+def test_overlay_price_takes_no_cached_rate_from_the_bundled_row(
+    priced_from_bundle_first, project
+):
+    model = _model("gpt-4.1")
+    if priced_from_bundle_first:
+        model = pricing.resolve_pricing([model])["models"][0]
+    bundled = pricing.resolve_pricing([_model("gpt-4.1")])["models"][0]
+    assert "cached_input_cost_per_million" in bundled
+    _overlay(project, prices={"openai": {"gpt-4.1": _price()}})
+
+    with model_data.applied(model_data.find_overlay()):
+        priced = pricing.resolve_pricing([model])["models"][0]
+
+    assert priced["input_cost_per_million"] == 7.0
+    assert "cached_input_cost_per_million" not in priced
+
+
+@pytest.mark.parametrize(
+    ("tool", "arguments"),
+    [
+        ("verify", {"record": "missing.preflight.json"}),
+        ("gate", {"records": ["missing.preflight.json"], "config": "benchmark.json"}),
+    ],
+)
+def test_mcp_judging_tools_do_not_read_the_workspace_overlay(tool, arguments, project):
+    (project / ".llm-preflight").mkdir()
+    (project / DEFAULT).write_text("{")
+    _config(project, _model("gpt-4.1"))
+
+    result = _call(project, tool, **arguments)
+
+    assert "models.json" not in json.dumps(result)
+
+
+@pytest.fixture
+def retiring_row(monkeypatch):
+    """A bundled row with an announced retirement that stays ahead of any clock."""
+    row = _retirement("deprecated", retirement_date="2999-01-01")
+    monkeypatch.setitem(
+        retirements.PUBLIC_RETIREMENTS, ("openai", "gpt-going-test"), row
+    )
+    return "gpt-going-test"
+
+
+@pytest.mark.parametrize(
+    "command", ["audit", "dry-run", "doctor", "doctor-json", "migrate", "init"]
+)
+def test_overlay_clearing_a_retiring_row_says_so(
+    command, project, retiring_row, monkeypatch, capsys
+):
+    _overlay(project, retirements={"openai": {retiring_row: _retirement()}})
+    config = _config(project, _model(retiring_row))
+    source = project / "src"
+    source.mkdir()
+    (source / "app.py").write_text(f'MODEL = "{retiring_row}"\n')
+    arguments = {
+        "audit": ["--audit-source", source],
+        "dry-run": [config, "--dry-run"],
+        "doctor": [config, "--doctor"],
+        "doctor-json": [config, "--doctor", "--json"],
+        "migrate": ["migrate", config],
+        "init": [
+            *("init", "new.json", "--template", "provider", "--provider", "openai"),
+            *("--model", retiring_row, "--api-key-env", "SOME_VAR"),
+        ],
+    }[command]
+
+    _, out, err = _run(monkeypatch, capsys, *arguments)
+
+    note = (
+        f"openai:{retiring_row} is retiring in the bundled snapshot; "
+        f"the row in {DEFAULT} overrides it"
+    )
+    if command == "doctor-json":
+        checks = json.loads(out)["checks"]
+        assert [c["severity"] for c in checks if c["message"] == note] == ["warning"]
+    else:
+        assert note in out + err

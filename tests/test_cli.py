@@ -2928,7 +2928,7 @@ def test_models_approve_copies_nothing_from_another_model_with_the_same_name(
                             "provider": "openrouter",
                             "model": "google/gemini-x",
                             "name": "Gemini X",
-                            "api_key_env": "TEAM_OPENROUTER_VAR",
+                            "api_key_env": "TEAM_OPENROUTER_VAR",  # pragma: allowlist secret
                             "input_cost_per_million": 9,
                             "output_cost_per_million": 99,
                         }

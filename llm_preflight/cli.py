@@ -2536,6 +2536,12 @@ def _configured_settings(model: dict[str, Any], source_config: Any) -> dict[str,
     next run to read again, as `--replay` does.
     """
     entry = _matching_source_model(model, source_config)
+    # It also matches by name alone, which can be another provider's model.
+    if (entry.get("provider") or "openai_compatible", entry.get("model")) != (
+        model.get("provider"),
+        model.get("model"),
+    ):
+        return {}
     dropped = {"base_url", *(_PRICE_KEYS if _priced_by_overlay(entry) else ())}
     return {key: value for key, value in entry.items() if key not in dropped}
 
@@ -2587,6 +2593,7 @@ def _approve_model_main(argv: list[str]) -> None:
         "provider",
         "model",
         "name",
+        "adapter",
         "base_url",
         "api_key_env",
         "api_version",

@@ -38,7 +38,9 @@ from .retirements import (
     today_utc,
 )
 from .runner import (
+    benchmark_name,
     profile_selector_text,
+    result_model_name,
     run_counts,
     select_test_profiles,
     validate_config_shape,
@@ -51,7 +53,7 @@ def apply_smoke_mode(config: dict[str, Any]) -> dict[str, Any]:
     updated["suite_repetitions"] = 1
     updated["warmups"] = 0
     updated["concurrency"] = 1
-    name = updated.get("name", "llm-benchmark")
+    name = benchmark_name(updated)
     updated["name"] = name if name.endswith("-smoke") else f"{name}-smoke"
     return updated
 
@@ -63,7 +65,7 @@ def apply_migration_check(config: dict[str, Any]) -> dict[str, Any]:
     updated["suite_repetitions"] = 1
     updated["warmups"] = 0
     updated["concurrency"] = 1
-    name = updated.get("name", "llm-benchmark")
+    name = benchmark_name(updated)
     updated["name"] = (
         name if name.endswith("-migration-check") else f"{name}-migration-check"
     )
@@ -542,6 +544,10 @@ def compare_results(
     }
     thresholds = {**defaults, **(thresholds or {})}
     comparability, warnings, incompatibility = _comparison_evidence(baseline, current)
+    decision = current.get("decision")
+    current_failed = isinstance(decision, dict) and decision.get("state") == "fail"
+    if current_failed:
+        warnings.append("the current result's own decision is fail")
     cost_evidence_unknown = any(
         legacy_cost_evidence(result)
         or (
@@ -647,7 +653,7 @@ def compare_results(
             }
         )
     return {
-        "ok": not any(row["regressions"] for row in rows),
+        "ok": not current_failed and not any(row["regressions"] for row in rows),
         "cost_comparability": "unknown" if cost_evidence_unknown else comparability,
         "comparability": comparability,
         "warnings": warnings,
@@ -873,7 +879,7 @@ _SOURCE_MODEL_KEYS = ("adapter", "response", "latency_seconds", "ttft_seconds")
 
 def _entry_name(entry: dict[str, Any]) -> Any:
     """The name a run gives a model: its `name`, else its model ID."""
-    return entry.get("name", entry.get("model"))
+    return result_model_name(entry)
 
 
 def _matching_source_model(

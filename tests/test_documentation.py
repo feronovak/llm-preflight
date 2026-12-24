@@ -2828,6 +2828,61 @@ def test_retirements_guide_states_the_call_site_limits():
         assert text in guide
 
 
+def test_changelog_says_the_cross_file_false_failure_was_new_in_2_34_1():
+    changelog = (ROOT / "CHANGELOG.md").read_text()
+    section = changelog.split("## 2.34.1 - ")[1].split("\n## ")[0]
+
+    assert "- New in 2.34.1: the call-site check does not see" in section
+
+
+@pytest.mark.parametrize(
+    "page", ["CHANGELOG.md", "README.md", "docs/reference/configuration-schema.md"]
+)
+def test_refused_with_names_the_version_that_reads_it(page):
+    words = " ".join((ROOT / page).read_text().split())
+
+    assert "2.34.1 or later; 2.34.0 refuses the file" in words
+
+
+def test_retirements_guide_says_what_other_files_are_read_for():
+    guide = " ".join((ROOT / "docs/guides/retirements.md").read_text().split())
+
+    for text in (
+        "Each call is read from its own file.",
+        'setattr(app, "MODEL", ...)',
+        "`app.__dict__`",
+        "`__import__`",
+        "`monkeypatch.setattr` and `mock.patch` are not counted",
+        "in any scanned file",
+    ):
+        assert text in guide
+    assert "one file at a time" not in guide
+
+
+def test_retirements_guide_names_the_indirect_changes_that_are_not_seen():
+    guide = " ".join((ROOT / "docs/guides/retirements.md").read_text().split())
+
+    assert "a module reached through `__import__`, a loop, a second alias" in guide
+
+
+def test_the_guide_and_changelog_say_an_import_can_drop_more_than_one_file():
+    for page in ("docs/guides/retirements.md", "CHANGELOG.md"):
+        words = " ".join((ROOT / page).read_text().split())
+        assert "can mean more than one scanned file" in words, page
+
+
+def test_retirements_guide_gives_unseen_changes_as_examples():
+    guide = " ".join((ROOT / "docs/guides/retirements.md").read_text().split())
+
+    for text in (
+        "for example",
+        "`self.cfg = app`",
+        "`a, b = app, 1`",
+        "`getattr(app, ",
+    ):
+        assert text in guide
+
+
 def test_the_retirements_guide_states_what_the_scan_reads(tmp_path):
     from llm_preflight.source_audit import audit_source_text
 

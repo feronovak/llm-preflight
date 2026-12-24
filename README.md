@@ -163,7 +163,8 @@ Messages calls in your Python files. The same results reach the MCP
 - Text output lists calls with a finding, at most ten, not only those that
   break. `--all` lists every call.
 - A behaviour entry in your models data file takes `refused_with`, for a value
-  the model refuses next to another argument.
+  the model refuses next to another argument (2.34.1 or later; 2.34.0 refuses
+  the file).
 
 Since 2.34.0 the MCP server's guidance also tells an agent to report the calls
 that still break or need review, also when the retirement decision is `pass`.

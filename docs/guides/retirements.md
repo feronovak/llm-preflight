@@ -362,7 +362,8 @@ A row can be corrected or added in your own
 Without `--ci` the scan and the dry-run exit 0 whatever they find, and the
 doctor fails only on a `retired` model, as it does for any failed check. With
 `--ci`, a `retired` model exits 1 and a `retiring` or `alias_unmapped` model
-exits 3 in all three commands, and a scan that read no file exits 3. A `stale`
+exits 3 in all three commands, and a scan that read no file, or could not read
+a selected file, exits 3 unless a retired model makes it exit 1. A `stale`
 model is a warning and exits 0; add `--require-fresh-data` to exit 3. One case
 exits 3 without it: a stale row in your models data file over a bundled
 `retired` or `retiring` row, so an old correction cannot clear a shutdown for

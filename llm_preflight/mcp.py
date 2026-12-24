@@ -74,7 +74,8 @@ reports the literal model IDs in workspace source files with retirement and
 pricing verdicts, without a config, credentials, or provider requests. Report
 its `decision`: `fail` means a referenced model is retired, `inconclusive`
 means one is retiring, its snapshot row is stale, it is an alias without a
-safe mapping to one snapshot row (`alias_unmapped`), or no file was read, `pass`
+safe mapping to one snapshot row (`alias_unmapped`), a selected file could not be
+read, or no file was read, `pass`
 means every referenced model the snapshot lists is active, and `none` means
 no reference is in the retirement snapshot. Report
 `retirement_snapshot.valid_until`, the last day before the oldest bundled row
@@ -779,7 +780,7 @@ def _tools() -> list[dict[str, Any]]:
             "omitted",
             "counts",
         ],
-        "The CLI --audit-source --json object. decision is the worst retirement decision across references; none means no reference is in the retirement snapshot, and an audit that read no file is inconclusive. ok does not reflect it.",
+        "The CLI --audit-source --json object. decision is the worst retirement decision across references; none means no reference is in the retirement snapshot. The decision is inconclusive when a selected file could not be read, unless a retired model makes it fail, and when no file was read. ok does not reflect it.",
     )
     error_or_validate = _output_schema(
         {

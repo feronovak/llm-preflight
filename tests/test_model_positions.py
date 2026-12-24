@@ -392,20 +392,20 @@ def test_script_environment_model_with_an_empty_default_is_counted(tmp_path, fal
 def test_unclosed_lists_and_long_flow_lines_take_linear_time(tmp_path, name, piece):
     text = '{"model": 1}\n' + piece * 8_000
 
-    started = time.perf_counter()
+    started = time.process_time()
     audit_source_text(tmp_path / name, text, today=TODAY)
 
-    assert time.perf_counter() - started < 2
+    assert time.process_time() - started < 2
 
 
 @pytest.mark.parametrize("name", ["c.ts", "c.yaml"])
 def test_a_long_run_of_spaces_in_a_mapping_takes_linear_time(tmp_path, name):
     text = "model: {a: b" + " " * 20_000 + "x\n"
 
-    started = time.perf_counter()
+    started = time.process_time()
     audit_source_text(tmp_path / name, text, today=TODAY)
 
-    assert time.perf_counter() - started < 1
+    assert time.process_time() - started < 1
 
 
 @pytest.mark.parametrize(
@@ -784,11 +784,11 @@ def test_a_quoted_family_string_below_a_secret_key_has_no_name(tmp_path):
     ids=["script-colons", "yaml-spaces", "script-comments", "json-comments", "dots"],
 )
 def test_hostile_input_takes_linear_time(tmp_path, name, text):
-    started = time.perf_counter()
+    started = time.process_time()
 
     _found(tmp_path, name, text)
 
-    assert time.perf_counter() - started < 5
+    assert time.process_time() - started < 5
 
 
 @pytest.mark.parametrize(

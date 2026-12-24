@@ -312,7 +312,7 @@ runs:
         # is not a plain user name never reaches the API path.
         login="$(event comment.user.login)"
         case "$login" in
-          ""|*[!A-Za-z0-9-]*) skip "the commenter does not have write access to the repository" ;;
+          ""|*[!A-Za-z0-9_-]*) skip "the commenter does not have write access to the repository" ;;
         esac
         permission="$(gh api "repos/$REPOSITORY/collaborators/$login/permission" --jq .permission)"
         case "$permission" in

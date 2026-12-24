@@ -143,9 +143,10 @@ pull request opened with `GITHUB_TOKEN` starts no other workflow. The
 `prepare` job passes `--allow-dirty` when the installed package has it, so a
 file changed by an earlier step does not stop it. The paid
 check runs only on a comment `/llm-preflight approve requests=N max-usd=X
-plan=<8 hex>` from an owner, member or collaborator on the open
-`llm-preflight/retirement-fix` pull request of the same repository; the Action
-never merges.
+plan=<8 hex>` from an owner, member or collaborator with write access to the
+repository, on the open `llm-preflight/retirement-fix` pull request of the same
+repository. If that pull request's head moves while the check runs, it stays a
+draft and the job exits 1. The Action never merges.
 
 ## Proof of preflight
 

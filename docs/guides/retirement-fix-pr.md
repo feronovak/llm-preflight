@@ -4,7 +4,7 @@
 
 A model ID your repository names can be retired. This workflow opens a draft
 pull request that replaces it with the replacement the provider names, runs
-the no-spend checks, and, only after a repository member approves one bounded
+the no-spend checks, and, only after a repository member with write access approves one bounded
 paid check, runs your contract against the replacement and reports `pass`,
 `fail` or `inconclusive`. It never merges anything. It runs in your own GitHub
 Actions with your own keys; llm-preflight hosts no service and collects no
@@ -53,7 +53,7 @@ The template has two jobs.
 | Job | Runs on | Can | Cannot |
 |---|---|---|---|
 | `prepare` | `schedule`, `workflow_dispatch` | push the `llm-preflight/retirement-fix` branch, open or update the draft pull request (`contents: write`, `pull-requests: write`) | read a secret, call a provider |
-| `approved-check` | `issue_comment`, from an owner, member or collaborator | run the one paid check, edit the pull request body, mark it ready (`contents: read`, `pull-requests: write`) | push, merge |
+| `approved-check` | `issue_comment`, from an owner, member or collaborator with write access | run the one paid check, edit the pull request body, mark it ready (`contents: read`, `pull-requests: write`) | push, merge |
 
 `approved-check` checks out the default branch and never the pull request
 head, so the contract it runs and the key it holds are never exposed to the

@@ -214,11 +214,14 @@ def _require_config_that_ran(config_path: Path, record: Mapping[str, Any]) -> No
         raise ValueError(
             f"{config_path} is not a benchmark configuration; cannot attest it"
         ) from exc
+    change = _prompt_change(ran["prompts"], current["prompts"])
+    # Unrecorded request options leave the prompts unknown, not different.
+    unrecorded = change is not None and change[0] == "unrecorded"
     differing = [
         name
         for name, differs in (
             ("contract", current["contract_sha256"] != ran["contract_sha256"]),
-            ("prompts", _prompt_change(ran["prompts"], current["prompts"])),
+            ("prompts", change is not None and not unrecorded),
             (
                 "routes",
                 current["routes_sha256"] not in (None, ran["routes_sha256"]),
@@ -230,6 +233,11 @@ def _require_config_that_ran(config_path: Path, record: Mapping[str, Any]) -> No
         raise ValueError(
             f"the result did not run {config_path}: its {', '.join(differing)} "
             "differ; pass the config that the result ran, as it was then"
+        )
+    if unrecorded:
+        raise ValueError(
+            f"the result is too old to compare with {config_path}: it does not "
+            "record the request options of its prompts; run the check again"
         )
 
 
@@ -1504,7 +1512,11 @@ def _subject_problems(subjects: Any) -> list[str]:
         ):
             return ["a subject name must be a relative path inside the project"]
         roles.append(subject["annotations"].get("role"))
-    if sorted(roles) != ["config", "result"]:
+    # Only text sorts: a record may hold any JSON value as a role.
+    if not all(isinstance(role, str) for role in roles) or sorted(roles) != [
+        "config",
+        "result",
+    ]:
         return ["subject must name exactly one config and one result"]
     return []
 

@@ -72,6 +72,8 @@ be the ones the result fingerprinted. So a config edited since the run, or a
 run of only some of its models (`--changed-since` or an interactive
 selection), is refused. The routes of a config with catalogue `discovery`
 cannot be listed offline, so only its contract and prompts are compared.
+A result that does not record the request options of its prompts, made by an
+earlier version, is too old to compare and is refused too: run the check again.
 Without `--config`, the recorded config file is read and not compared.
 
 `verify` reports integrity (the record's shape, its fingerprints, its

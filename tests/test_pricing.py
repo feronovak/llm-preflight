@@ -1836,19 +1836,24 @@ def test_claude_4_x_official_snapshot_pricing(model_id, inp, out, cached):
 
 @pytest.mark.parametrize(("model_id", "inp", "out", "cached"), CLAUDE_4_X_ROWS)
 def test_anthropic_4_x_rows_report_a_dry_run_cost(model_id, inp, out, cached):
-    from llm_preflight.features import estimate_budget
+    def budget_for(model):
+        return estimate_budget(
+            {"prompt": "hello", "models": [model], "repetitions": 1, "warmups": 0}
+        )
 
-    budget = estimate_budget(
+    budget = budget_for({"provider": "anthropic", "model": model_id})
+    at_these_rates = budget_for(
         {
-            "prompt": "hello",
-            "models": [{"provider": "anthropic", "model": model_id}],
-            "repetitions": 1,
-            "warmups": 0,
+            "provider": "openai_compatible",
+            "model": "priced-by-the-owner",
+            "base_url": "https://llm.example.test/v1",
+            "input_cost_per_million": inp,
+            "output_cost_per_million": out,
         }
     )
 
-    assert budget["estimated_cost_usd"]
-    assert budget["maximum_estimated_cost_usd"] is not None
+    for key in ("estimated_cost_usd", "maximum_estimated_cost_usd"):
+        assert budget[key] == pytest.approx(at_these_rates[key])
 
 
 def test_cached_plus_written_tokens_above_input_stay_unpriced():
@@ -2513,3 +2518,24 @@ def test_only_a_bundled_null_write_rate_states_no_rate(source, stated):
         model["pricing_metadata"] = {"source": source}
 
     assert sets_write_rate(model) is stated
+
+
+@pytest.mark.parametrize(
+    ("provider", "model_id", "cached_rate"),
+    [
+        ("anthropic", "claude-opus-5-6", 0.2),
+        ("anthropic", "claude-sonnet-5-6", 0.1),
+        ("openai", "gpt-6.2-cyber", 4.0),  # the rate above 272,000 input tokens
+    ],
+)
+def test_a_cached_prompt_is_charged_at_the_cached_rate(provider, model_id, cached_rate):
+    from llm_preflight.pricing import apply_public_pricing, estimate_sample_cost
+
+    model = apply_public_pricing({"provider": provider, "model": model_id})
+    sample = {
+        "input_tokens": 1_000_000,
+        "cached_input_tokens": 1_000_000,
+        "output_tokens": 0,
+    }
+
+    assert estimate_sample_cost(sample, model) == pytest.approx(cached_rate)

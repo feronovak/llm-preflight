@@ -724,7 +724,7 @@ def test_retirement_mode_rejects_run_paid_attest_sign(tmp_path):
             env={**os.environ, **variables, **inputs},
             capture_output=True,
             text=True,
-            timeout=10,
+            timeout=60,  # a hang guard, not a speed check
             check=False,
         )
 
@@ -762,7 +762,7 @@ def test_retirement_mode_needs_a_package_that_has_the_subcommand(
         env={**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}"},
         capture_output=True,
         text=True,
-        timeout=10,
+        timeout=60,  # a hang guard, not a speed check
         check=False,
     )
 

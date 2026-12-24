@@ -1,12 +1,19 @@
+import io
 import os
 import socket
 import urllib.error
 import urllib.request
+import urllib.response
+from email.message import Message
 
 import pytest
 
 from llm_preflight.env import load_env_file, resolve_config_env_file
-from llm_preflight.security import NoRedirectHandler, require_http_url
+from llm_preflight.security import (
+    NoRedirectHandler,
+    open_public_url,
+    require_http_url,
+)
 
 
 def test_loads_production_env_without_overwriting_existing_value(tmp_path, monkeypatch):
@@ -240,3 +247,32 @@ def test_provider_requests_refuse_redirects_instead_of_following_to_another_host
 
     with pytest.raises(urllib.error.HTTPError, match="redirects are not allowed"):
         handler.redirect_request(request, None, 302, "Found", {}, "http://127.0.0.1/")
+
+
+def test_config_env_file_reference_refuses_an_absolute_path(tmp_path):
+    config = tmp_path / "benchmark.json"
+
+    with pytest.raises(ValueError, match="must be relative to the config directory"):
+        resolve_config_env_file(config, {"env_file": str(tmp_path / "team.env")})
+
+
+def test_open_public_url_does_not_follow_a_redirect(monkeypatch):
+    requested = []
+
+    def redirect(_handler, request):
+        requested.append(request.full_url)
+        headers = Message()
+        headers["Location"] = "https://9.9.9.9/elsewhere"
+        response = urllib.response.addinfourl(
+            io.BytesIO(), headers, request.full_url, code=302
+        )
+        response.msg = "Found"
+        return response
+
+    monkeypatch.setattr(urllib.request.HTTPSHandler, "https_open", redirect)
+    request = urllib.request.Request("https://8.8.8.8/v1")
+
+    with pytest.raises(urllib.error.HTTPError, match="redirects are not allowed"):
+        open_public_url(request, timeout=1)
+
+    assert requested == ["https://8.8.8.8/v1"]

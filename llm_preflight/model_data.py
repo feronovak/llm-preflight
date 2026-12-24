@@ -270,7 +270,7 @@ def _call_rule(rule: Any, where: str) -> None:
     keys = ("match", "arguments", "message", "fix", "effect", "accepted_effect")
     reading = ("off_values", "on_values", "off_only_without")
     forcing = ("forced_by", "forced_values", "forced_with")
-    _object(rule, where, (*keys, "roles", *reading, *forcing))
+    _object(rule, where, (*keys, "roles", *reading, *forcing, "unchecked_with"))
     _require(
         rule.get("match") in MATCHERS,
         f"{where} match must be one of {', '.join(MATCHERS)}",
@@ -296,6 +296,23 @@ def _call_rule(rule: Any, where: str) -> None:
         and all(isinstance(v, str) and _NAME.fullmatch(v) for v in without.values()),
         f"{where} off_only_without must map a value to an argument name",
     )
+    if "unchecked_with" in rule:
+        _unchecked_with(rule, f"{where} unchecked_with")
+
+
+def _unchecked_with(rule: dict[str, Any], where: str) -> None:
+    """`{accepted value: {argument: [values]}}`, read by `argument_values` only."""
+    _require(rule["match"] == "argument_values", f"{where} needs argument_values")
+    entries = rule["unchecked_with"]
+    _require(
+        isinstance(entries, dict)
+        and all(isinstance(other, dict) and other for other in entries.values()),
+        f"{where} must map a value to the values of other arguments",
+    )
+    for value, others in entries.items():
+        for argument, values in others.items():
+            _names([argument], f"{where}.{value} arguments")
+            _names(values, f"{where}.{value}.{argument}")
 
 
 def _call_rules(document: dict[str, Any], bundled: CallRules) -> CallRules:
@@ -539,6 +556,13 @@ def behaviour(provider: str, model: str) -> tuple[dict[str, Any], str] | None:
         return _ACTIVE.behaviours[key], "overlay"
     row = BUNDLED_BEHAVIOURS.get(key)
     return (row, "bundled") if row else None
+
+
+def behaviour_models(provider: str) -> set[str]:
+    """Every model of a provider with a behaviour row, bundled or overlay."""
+    added = _ACTIVE.behaviours if _ACTIVE else {}
+    rows = {**BUNDLED_BEHAVIOURS, **added}
+    return {model for owner, model in rows if owner == provider}
 
 
 BUNDLED_CALL_RULES = _bundled_call_rules()

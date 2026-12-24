@@ -332,6 +332,21 @@ def test_text_output_names_the_overlay_that_judged_a_call(
     assert "rows.json" in out.split("Calls: ")[1]
 
 
+def test_overlay_line_names_rows_used_for_an_unreadable_model(
+    tmp_path, monkeypatch, capsys
+):
+    call = "client.messages.create(model=m, messages=[], temperature=0)\n"
+    root = _project(tmp_path / "p", call, models=("claude-quiet",))
+    rows_file = _overlay(tmp_path, [0])
+
+    _, out, _ = _cli(
+        monkeypatch, capsys, "--audit-source", root, "--models-data", rows_file
+    )
+
+    assert "Overlay: " in out
+    assert "judged 1 call" in out
+
+
 def test_migrate_text_names_the_overlay_too(tmp_path, monkeypatch, capsys):
     root = _project(tmp_path / "p", _call(OLD))
     rows_file = _overlay(tmp_path, [0])

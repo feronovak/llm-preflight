@@ -204,16 +204,19 @@ Each call is judged against:
    `temperature=0` stayed;
 3. when the model cannot be read (`settings.MODEL`), each replacement this scan
    names for the provider. Nothing is then more than `may_break`, and the call
-   needs review.
+   needs review;
+4. when the model cannot be read and the scan names no replacement, every model
+   with a behaviour row. Only what all of them report is shown, as `may_break`
+   (today the sampling parameters, and `temperature` with `top_p`).
 
 | Rule | Reported when |
 |---|---|
 | `sampling_parameters` | `temperature`, `top_p` or `top_k` is set to a value the model refuses. An accepted value is `may_break`: API version `2026-10-21` removed all three |
 | `temperature_with_top_p` | both are sent |
-| `thinking_type` | `thinking.type` is one the model does not accept |
-| `forced_tool_choice` | `tool_choice` forces a tool and the model refuses that |
+| `thinking_type` | `thinking.type` is one the model does not accept. An accepted `disabled` or `between_tools` at effort `xhigh` or `max`, or at an effort that cannot be read, is not checked |
+| `forced_tool_choice` | `tool_choice` forces a tool and the model refuses that. An accepted forced choice with thinking `enabled`, or with thinking that cannot be read, is not checked |
 | `assistant_prefill` | the last message is an assistant turn with its text written out and the model refuses prefill. A turn built at run time, such as a reply sent back to continue it, is not checked |
-| `first_block_read` | `content[0]` is read and the reply can start with a thinking block (`may_break`). Not reported with thinking `disabled`, with `between_tools` and no `tools`, or with a forced `tool_choice` the model accepts and thinking `adaptive` or unset |
+| `first_block_read` | `content[0]` is read and the reply can start with a thinking block (`may_break`). Not reported with thinking `disabled`, with `between_tools` and no `tools`, or with a forced `tool_choice` the model accepts and thinking `adaptive` or unset. A read behind a check of that block's type, as in `if r.content[0].type == "text":`, is not reported |
 
 A result is `still_breaks`, `needs_review`, `swap_only` or `ok`. A call that
 could not be read in full is never `ok`: its `not_checked` list names the value
@@ -231,8 +234,11 @@ the reply, passing it on, `model_dump()` and anything else it does not follow
 are reported as not checked, on models whose reply can start with a thinking
 block.
 
-A call counts when its file imports the SDK or its literal model is that
-provider's. The limits:
+A call counts when its file imports the SDK, its literal model is that
+provider's, or it passes a `model` that cannot be read. Without the import, two
+kinds of call are not counted: one whose `model` arrives only in a `**kwargs`
+that cannot be read, and one whose literal model is not a recognized Claude ID.
+The limits:
 
 - Python only, one file at a time, and Anthropic Messages (`create`, `stream`,
   `parse`, also under `beta`) only.
@@ -242,12 +248,14 @@ provider's. The limits:
 - A call made through a reference to the method, as with
   `asyncio.to_thread(client.messages.create, ...)`, `functools.partial` or
   `create = client.messages.create`, is not found and not counted.
-- Effort is not checked, so disabled thinking or `between_tools` at effort
-  `xhigh` or `max` is not reported.
+- Effort is read only next to disabled thinking or `between_tools`, where
+  `xhigh` or `max` makes the call need review, never break.
+- A type check covers a read only in the body of an `if` or conditional
+  expression, or later in the same `and`. A block stored first, as in
+  `b = r.content[0]` followed by a check of `b.type`, is still `may_break`.
 - Limits that apply only with thinking on are not checked: Opus 4.6, Sonnet 4.6,
   Opus 4.5 and Haiku 4.5 then refuse any `temperature` but 1, any `top_p`
   outside 0.95 to 1 and any `top_k`, which this reports only as `may_break`.
-  Forced `tool_choice` with manual extended thinking is not checked either.
 - A model's behaviour is data with its source and date. Add or replace a row in
   [your own model rows](../reference/configuration-schema.md#models-data-file).
 

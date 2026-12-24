@@ -2,6 +2,15 @@
 
 All notable changes to this project are documented here.
 
+## Unreleased
+
+### Fixed
+
+- Call-site check: a call whose model cannot be read is now counted and shown as needing review also in a file that does not import `anthropic`. The number of calls found and needing review can rise. See [calls that still break after a swap](docs/guides/retirements.md#calls-that-still-break-after-a-swap).
+- Call-site check: when the model cannot be read and the scan names no replacement, what every listed model refuses or may refuse, such as `temperature=0`, is now reported as `may_break`.
+- Call-site check: forced `tool_choice` with thinking `enabled`, and disabled thinking or `between_tools` at effort `xhigh` or `max`, are no longer reported as `ok` or `swap_only`; they need review. Models data rules gain the optional [`unchecked_with`](docs/reference/configuration-schema.md#call-rules-and-behaviours) field.
+- Call-site check: `content[0]` read only after a check of its type, such as `if r.content[0].type == "text":`, is no longer reported.
+
 ## 2.34.0 - 2026-12-24
 
 ### Added

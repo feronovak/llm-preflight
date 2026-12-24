@@ -252,10 +252,12 @@ whole bundled row. A rule the row leaves out is reported as not checked.
 but not change the `match` or `arguments` of a bundled one. Every rule needs
 `match`, `arguments` (names, or `name.key`), `message` and `fix`; `effect` is
 `breaks` (default) or `may_break`.
+An overlay rule replaces the whole bundled one, so replacing `thinking_type` or
+`forced_tool_choice` without `unchecked_with` drops that check.
 
 | `match` | Reports | `accepts` in a row | Extra fields |
 |---|---|---|---|
-| `argument_values` | a value outside the accepted ones | `true`, or `{argument: [values]}` for every argument | `accepted_effect`, to report accepted values too |
+| `argument_values` | a value outside the accepted ones | `true`, or `{argument: [values]}` for every argument | `accepted_effect`, to report accepted values too; `unchecked_with` (`{accepted value: {argument: [values]}}`: sent with one of these values, or with one that cannot be read, the combination is not checked) |
 | `arguments_together` | all arguments passed | `true` or `false` | |
 | `last_message_role` | the last message has a listed role | `true` or `false` | `roles` (required) |
 | `reads_first_block` | `content[0]` is read | `true` when the reply starts with text by default | `on_values`, `off_values` of the first argument; `off_only_without` (`{off value: argument}`: off only when the call does not pass it); `forced_by` (the rule of the forced choice), `forced_values` and `forced_with` (thinking values under which a forced reply starts with the call) |

@@ -1380,6 +1380,9 @@ class _Response:
 
     def __init__(self, tree: _Scopes, call: ast.Call) -> None:
         self.parents = tree.parents
+        self.call = call
+        # Per test and block: where in the test the block's type is checked.
+        self.checks: dict[tuple[ast.expr, str], int | None] = {}
         scope = tree.scope_of[call]
         self.declared = tree.scopes[scope].declared
         self.in_class = isinstance(scope, ast.ClassDef)
@@ -1462,9 +1465,59 @@ class _Response:
         outer = self.parents[node]
         if isinstance(node.slice, ast.Constant) and node.slice.value == 0:
             typed = isinstance(outer, ast.Attribute) and outer.attr == "type"
-            self.reads_first_block |= not typed
+            self.reads_first_block |= not (typed or self._is_guarded(node))
         elif _scalar(node.slice) != -1:
             self.leaves = True
+
+    def _is_guarded(self, block: ast.Subscript) -> bool:
+        """Whether `block` is read only where its own type was just checked."""
+        name = _first_block(block)
+        if name is None:
+            return False
+        node: ast.AST = block
+        while not isinstance(node, _SCOPES):
+            parent = self.parents[node]
+            if self._guards(parent, node, name):
+                return not self._holds_call(parent)
+            node = parent
+        return False
+
+    def _guards(self, parent: ast.AST, node: ast.AST, name: str) -> bool:
+        """Whether `node` runs only after `parent` found the type of `name[0]`."""
+        if isinstance(parent, ast.IfExp):
+            return (
+                node is parent.body and self._checked_at(parent.test, name) is not None
+            )
+        if isinstance(parent, ast.If):
+            return (
+                node is not parent.test
+                and node not in parent.orelse
+                and self._checked_at(parent.test, name) is not None
+            )
+        if isinstance(parent, ast.BoolOp):
+            at = self._checked_at(parent, name)
+            return at is not None and node not in parent.values[: at + 1]
+        return False
+
+    def _checked_at(self, test: ast.expr, name: str) -> int | None:
+        """Which operand of an `and`, or the lone test (0), checks the type."""
+        key = (test, name)
+        if key not in self.checks:
+            values = [test]
+            if isinstance(test, ast.BoolOp):
+                values = test.values if isinstance(test.op, ast.And) else []
+            self.checks[key] = next(
+                (i for i, value in enumerate(values) if _checks_type(value, name)),
+                None,
+            )
+        return self.checks[key]
+
+    def _holds_call(self, node: ast.AST) -> bool:
+        """Whether the call is made again inside `node`, after its test."""
+        inner: ast.AST | None = self.call
+        while inner is not None and inner is not node:
+            inner = self.parents.get(inner)
+        return inner is node
 
     def _selects_by_type(self, loop: ast.AST) -> bool:
         """Whether a loop over `content` looks at each block's type."""
@@ -1486,6 +1539,33 @@ class _Response:
             if isinstance(checked, ast.Name) and checked.id == target.id:
                 return True
         return False
+
+
+def _first_block(node: ast.expr) -> str | None:
+    """The dotted name `x` of `x[0]`; None for anything else."""
+    if not (
+        isinstance(node, ast.Subscript)
+        and isinstance(node.slice, ast.Constant)
+        and node.slice.value == 0
+    ):
+        return None
+    root = node.value
+    while isinstance(root, ast.Attribute):
+        root = root.value
+    return _dotted(node.value) if isinstance(root, ast.Name) else None
+
+
+def _checks_type(test: ast.expr, name: str) -> bool:
+    """Whether `test` is `<name>[0].type == "<literal>"`."""
+    return (
+        isinstance(test, ast.Compare)
+        and len(test.ops) == 1
+        and isinstance(test.ops[0], ast.Eq)
+        and isinstance(test.left, ast.Attribute)
+        and test.left.attr == "type"
+        and _first_block(test.left.value) == name
+        and bool(_text(test.comparators[0]))
+    )
 
 
 def _scalar(node: ast.expr) -> Any:

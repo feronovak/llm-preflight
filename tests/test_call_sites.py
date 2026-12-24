@@ -300,8 +300,117 @@ def test_unreadable_model_without_a_named_replacement_is_not_checked(tmp_path):
     source = "import anthropic\nclient.messages.create(model=m, temperature=0)\n"
     site = _site(tmp_path, source)
 
-    assert site["findings"] == []
+    assert _effects(site) == {"sampling_parameters": "may_break"}
     assert site["result"] == "needs_review"
+    assert "model" in site["not_checked"]
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "MODEL = 'claude-sonnet-5-6'\ndef ask():\n    CALL(model=MODEL, EXTRA)\n",
+        "class A:\n    model = 'x'\n    def ask(self):\n        CALL(model=self.model, EXTRA)\n",
+        "def ask():\n    CALL(model=settings.MODEL, EXTRA)\n",
+    ],
+    ids=["module constant", "class attribute", "settings"],
+)
+def test_an_unreadable_model_reports_what_every_model_refuses(tmp_path, source):
+    source = source.replace("CALL", "client.messages.create")
+    source = source.replace("EXTRA", "temperature=0, top_p=0.5")
+    site = _site(tmp_path, "import anthropic\n" + source)
+
+    assert _effects(site) == {
+        "sampling_parameters": "may_break",
+        "temperature_with_top_p": "may_break",
+    }
+    assert site["result"] == "needs_review"
+    assert site["target_model"] is None
+    assert "only rules that hold for every listed model" in site["target_reason"]
+
+
+def test_an_unreadable_model_hides_what_only_some_models_refuse(tmp_path):
+    source = f"import anthropic\nclient.messages.create(model=m, messages={PREFILL})\n"
+    site = _site(tmp_path, source)
+
+    assert site["findings"] == []
+    assert "model" in site["not_checked"]
+
+
+@pytest.mark.parametrize("model", ["MODEL", "self.model"])
+def test_a_call_with_an_unreadable_model_counts_without_the_import(tmp_path, model):
+    source = f"from app import client\nclient.messages.create(model={model})\n"
+
+    assert _site(tmp_path, source)["result"] == "needs_review"
+
+
+@pytest.mark.parametrize("model", ["gpt-4o", "my-model"])
+def test_another_providers_literal_model_is_ignored_without_the_import(tmp_path, model):
+    source = f"from app import client\nclient.messages.create(model={model!r})\n"
+
+    assert _audit(tmp_path, source)["call_sites"] == []
+
+
+@pytest.mark.parametrize(
+    ("extra", "model", "unread"),
+    [
+        (
+            "thinking={'type': 'enabled'}, tool_choice={'type': 'any'}",
+            OLD,
+            ["thinking", "tool_choice"],
+        ),
+        (
+            "thinking={'type': 'enabled'}, tool_choice={'type': 'tool', 'name': 't'}",
+            OLD,
+            ["thinking", "tool_choice"],
+        ),
+        (
+            "thinking=cfg, tool_choice={'type': 'any'}",
+            OLD,
+            ["thinking", "tool_choice"],
+        ),
+        (
+            "thinking={'type': 'disabled'}, output_config={'effort': 'xhigh'}",
+            "claude-opus-5",
+            ["output_config", "thinking"],
+        ),
+        (
+            "thinking={'type': 'between_tools'}, output_config={'effort': 'max'}",
+            "claude-sonnet-5-5",
+            ["output_config", "thinking"],
+        ),
+        (
+            "thinking={'type': 'disabled'}, output_config={'effort': level}",
+            "claude-opus-5",
+            ["output_config", "thinking"],
+        ),
+    ],
+)
+def test_a_combination_the_data_does_not_model_is_never_ok(
+    tmp_path, extra, model, unread
+):
+    site = _site(tmp_path, _source(extra, model=model))
+
+    assert site["result"] == "needs_review"
+    assert set(unread) <= set(site["not_checked"])
+
+
+@pytest.mark.parametrize(
+    ("extra", "model", "messages"),
+    [
+        ("thinking={'type': 'enabled'}, tool_choice={'type': 'auto'}", OLD, USER),
+        (
+            "thinking={'type': 'disabled'}, output_config={'effort': 'low'}",
+            "claude-opus-5",
+            USER,
+        ),
+        ("thinking={'type': 'enabled'}", OLD, "PREFILL"),
+    ],
+)
+def test_a_modelled_combination_stays_ok(tmp_path, extra, model, messages):
+    messages = PREFILL if messages == "PREFILL" else messages
+    site = _site(tmp_path, _source(extra, model=model, messages=messages))
+
+    assert (site["result"], site["not_checked"]) == ("ok", [])
 
 
 def test_model_without_a_behaviour_row_is_not_checked(tmp_path):
@@ -609,6 +718,24 @@ def _project(tmp_path, source):
     project.mkdir()
     (project / "app.py").write_text(source)
     return str(project)
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "from app import client\nclient.messages.create(model=m, temperature=0)\n",
+        "import anthropic\nclient.messages.create(model=m, temperature=0)\n",
+        _source("thinking={'type': 'enabled'}, tool_choice={'type': 'any'}", model=OLD),
+    ],
+    ids=["no import", "unreadable model", "unmodelled combination"],
+)
+def test_fail_on_call_sites_ignores_unreadable_and_unchecked_calls(tmp_path, source):
+    project = _project(tmp_path, source)
+
+    result = _cli(tmp_path, "--audit-source", project, "--ci", "--fail-on-call-sites")
+
+    assert result.returncode == 0
+    assert "1 needs review" in result.stdout
 
 
 def test_call_findings_keep_the_exit_code(tmp_path):
@@ -1284,3 +1411,69 @@ def test_a_block_other_than_the_first_or_last_is_not_followed(tmp_path):
     site = _judged(tmp_path, "r = CALL\nprint(r.content[1].text)")
 
     assert (site["result"], site["not_checked"]) == ("needs_review", ["response"])
+
+
+GUARDED = {
+    "if": "r = CALL\nif r.content[0].type == 'text':\n    print(r.content[0].text)",
+    "elif": (
+        "r = CALL\nif x:\n    pass\nelif r.content[0].type == 'text':\n"
+        "    print(r.content[0].text)"
+    ),
+    "conditional": (
+        "r = CALL\nprint(r.content[0].text if r.content[0].type == 'text' else '')"
+    ),
+    "and": "r = CALL\nok = r.content[0].type == 'text' and r.content[0].text",
+    "and in if": (
+        "r = CALL\nif r.content and r.content[0].type == 'text':\n"
+        "    print(r.content[0].text)"
+    ),
+    "alias": ("r = CALL\nc = r.content\nif c[0].type == 'text':\n    print(c[0].text)"),
+    "nested": (
+        "r = CALL\nif r.content[0].type == 'text':\n    for x in y:\n"
+        "        print(r.content[0].text)"
+    ),
+}
+UNGUARDED = {
+    "else": (
+        "r = CALL\nif r.content[0].type == 'text':\n    pass\n"
+        "else:\n    print(r.content[0].text)"
+    ),
+    "not equal": (
+        "r = CALL\nif r.content[0].type != 'text':\n    print(r.content[0].text)"
+    ),
+    "or": "r = CALL\nok = r.content[0].type == 'text' or r.content[0].text",
+    "other index": (
+        "r = CALL\nif r.content[-1].type == 'text':\n    print(r.content[0].text)"
+    ),
+    "other reply": (
+        "r = CALL\nif s.content[0].type == 'text':\n    print(r.content[0].text)"
+    ),
+    "new call": (
+        "r = x\nif r.content[0].type == 'text':\n    r = CALL\n"
+        "    print(r.content[0].text)"
+    ),
+    "after the if": (
+        "r = CALL\nif r.content[0].type == 'text':\n    pass\nprint(r.content[0].text)"
+    ),
+    "before the test": "r = CALL\nok = r.content[0].text and r.content[0].type == 'a'",
+}
+
+
+@pytest.mark.parametrize("body", GUARDED.values(), ids=GUARDED)
+def test_a_first_block_read_behind_its_type_check_is_not_reported(tmp_path, body):
+    site = _judged(tmp_path, body)
+
+    assert (site["result"], site["findings"]) == ("ok", [])
+
+
+@pytest.mark.parametrize("body", UNGUARDED.values(), ids=UNGUARDED)
+def test_a_type_check_that_does_not_cover_the_read_is_still_reported(tmp_path, body):
+    assert "first_block_read" in _effects(_judged(tmp_path, body))
+
+
+def test_many_reads_behind_one_long_condition_end_quickly(tmp_path):
+    reads = " and ".join(["r.content[0].text"] * 20_000)
+
+    site = _judged(tmp_path, f"r = CALL\nok = r.content[0].type == 'text' and {reads}")
+
+    assert site["findings"] == []

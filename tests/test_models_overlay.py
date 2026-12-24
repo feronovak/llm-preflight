@@ -298,6 +298,12 @@ def _rule_document(**fields):
     return _document(call_rules={"openai": {"responses": {"r": rule}}})
 
 
+def _checked_document(unchecked_with):
+    rule = {"match": "argument_values", "arguments": ["a.b"]}
+    rule.update({"message": "m", "fix": "f", "unchecked_with": unchecked_with})
+    return _document(call_rules={"openai": {"responses": {"r": rule}}})
+
+
 INVALID = {
     "not json": "{",
     "not an object": "[]",
@@ -337,6 +343,13 @@ INVALID = {
     "forced_by not text": _rule_document(forced_by=1),
     "forced_values not names": _rule_document(forced_values="any"),
     "forced_with not names": _rule_document(forced_with=[]),
+    "unchecked_with not an object": _checked_document(["a"]),
+    "unchecked_with value without arguments": _checked_document({"any": {}}),
+    "unchecked_with values not names": _checked_document({"any": {"a.b": "x"}}),
+    "unchecked_with argument not a name": _checked_document({"any": {"a b": ["x"]}}),
+    "unchecked_with on another matcher": _rule_document(
+        unchecked_with={"any": {"a": ["x"]}}
+    ),
     "deep nesting": "[" * 100_000,
 }
 

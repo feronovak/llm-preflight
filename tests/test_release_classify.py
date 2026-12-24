@@ -644,3 +644,17 @@ def test_a_new_behaviour_row_qualifies(repo):
     repo.edit(MODELS, _edit_rows(add))
     repo.release_prep()
     assert repo.classify()["reasons"] == []
+
+
+def test_classify_accepts_a_call_rule_with_unchecked_with(repo):
+    repo.edit(
+        MODELS,
+        _edit_rows(
+            lambda d: d["call_rules"]["anthropic"]["messages"][
+                "sampling_parameters"
+            ].update(unchecked_with={"0": {"output_config.effort": ["max"]}})
+        ),
+    )
+    repo.release_prep()
+
+    assert repo.classify()["reasons"] == []

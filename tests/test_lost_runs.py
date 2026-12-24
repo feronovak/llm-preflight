@@ -6,7 +6,7 @@ import sys
 
 import pytest
 
-from llm_preflight import cli, mcp
+from llm_preflight import cli, features, mcp
 from llm_preflight.runner import load_config
 
 MOCK = {"provider": "mock", "model": "local", "response": "ok"}
@@ -195,6 +195,129 @@ def test_change_plan_handles_a_comma_in_a_prompt_name(
     args = shlex.split(command.removeprefix(cli._display_command()))
     code, _, err = _cli(monkeypatch, capsys, *args)
 
+    assert code == 0, err
+
+
+# The `contract_sha256` that `main` at 31f3036 gave these configs, which ran
+# there. A changed value would invalidate records and baselines.
+ONE = {"name": "one", "prompt": "Reply ok."}
+CONTRACT_WITH_VALIDATION = (
+    "ec28a3034bb325884b5d3519a570dbb56159e40539d48ff9e6e85d30f6a3ac10"
+)
+
+
+@pytest.mark.parametrize(
+    ("settings", "flags", "contract"),
+    [
+        (
+            {"validation": None, "prompts": [ONE], "profiles": "one"},
+            [],
+            CONTRACT_WITH_VALIDATION,
+        ),
+        (
+            {"prompts": [{**ONE, "validation": None}]},
+            [],
+            "c2ed6ac1ca81944ff7c7e7170b7f648258d05ee63ff06a6b008ecc3fd34a4f08",
+        ),
+        (
+            {
+                "prompts": [ONE],
+                "profiles": "one",
+                "environments": {"ci": {"validation": None}},
+            },
+            ["--env", "ci"],
+            CONTRACT_WITH_VALIDATION,
+        ),
+        (
+            {"prompt": None, "prompts": [ONE]},
+            ["--prompt", "one"],
+            "7c77c9f2312155404c8b217ffe37d8292a107e9bf0c97d6a330c455901fcd36e",
+        ),
+        (
+            {"models": [{**MOCK, "name": 5}]},
+            [],
+            "42f0ab55e23d838d6f74e8991ebe353505d3a3efa32a821f0c34c48e62d36a61",
+        ),
+    ],
+    ids=["validation", "prompt-validation", "environment", "prompt", "model-name"],
+)
+def test_config_that_ran_before_keeps_its_contract_hash(
+    tmp_path, monkeypatch, capsys, settings, flags, contract
+):
+    config = _config(tmp_path, **settings)
+
+    code, out, err = _cli(monkeypatch, capsys, config, *flags, "--json", "--no-save")
+
+    assert code == 3, err
+    assert json.loads(out)["provenance"]["contract_sha256"] == contract
+
+
+@pytest.mark.parametrize(
+    ("name", "shown"),
+    [(5, "5"), (None, "local"), (["a"], "['a']")],
+    ids=["number", "null", "list"],
+)
+@pytest.mark.parametrize("flags", [[], ["--matrix"]], ids=["console", "matrix"])
+def test_finished_run_is_saved_with_any_model_name(
+    tmp_path, monkeypatch, capsys, name, shown, flags
+):
+    config = _config(tmp_path, models=[{**MOCK, "name": name}])
+    results = tmp_path / "results"
+
+    code, _, err = _cli(monkeypatch, capsys, config, *flags, "--output-dir", results)
+
+    assert code == 3, err
+    assert len(list(results.glob("*.summary.md"))) == 1
+    saved = next(results.glob("*.json"))
+    assert json.loads(saved.read_text())["models"][0]["name"] == shown
+
+
+def test_model_with_a_number_name_is_matched_to_its_config_entry():
+    entries = [{**MOCK, "name": 5, "response": "a"}, {**MOCK, "name": 6}]
+    result_model = {"provider": "mock", "model": "local", "name": "5"}
+
+    match = features._matching_source_model(result_model, {"models": entries})
+
+    assert match == entries[0]
+
+
+def test_refusal_says_how_to_select_a_prompt(tmp_path):
+    _config(tmp_path, prompt=..., prompts=[ONE])
+
+    response = json.dumps(_mcp(tmp_path, "dry_run_plan", config="benchmark.json"))
+
+    for way in ("--prompt", "--tests", "'profiles'"):
+        assert way in response
+
+
+@pytest.mark.parametrize("flags", [[], ["--json"]], ids=["text", "json"])
+def test_plan_names_a_null_name_as_the_result_does(
+    tmp_path, monkeypatch, capsys, flags
+):
+    config = _config(tmp_path, name=None)
+
+    code, out, err = _cli(monkeypatch, capsys, config, "--dry-run", *flags)
+
+    assert code == 0, err
+    name = json.loads(out)["benchmark"] if flags else out
+    assert "llm-benchmark" in name
+
+
+def test_approval_receipt_for_a_null_name_still_verifies(tmp_path, monkeypatch, capsys):
+    config = _config(tmp_path, name=None)
+    receipt = tmp_path / "receipt.json"
+    record = ["--approval-receipt", receipt, "--approval-note", "reviewed"]
+    record += ["--approval-expires-at", "2099-01-01T00:00:00+00:00"]
+    _cli(monkeypatch, capsys, config, "--dry-run", *record)
+
+    plan = cli.dry_run_plan(load_config(config))
+
+    assert plan["benchmark"] is None  # the hashed plan is as before
+    code, _, err = _cli(
+        monkeypatch,
+        capsys,
+        *(config, "--dry-run", "--verify-approval-receipt", receipt),
+    )
     assert code == 0, err
 
 

@@ -1,37 +1,37 @@
 # Contributing
 
-## Development setup
+## From clone to one passing test
 
-Python 3.10 or newer is required.
+You need Python 3.10 or newer, Git and `make`. Some tests of the GitHub Action
+also need `jq` on your `PATH`. Fork the repository if you plan to open a pull
+request.
 
 ```bash
+git clone https://github.com/feronovak/llm-preflight.git
+cd llm-preflight
 python3 -m venv .venv
 . .venv/bin/activate
 python3 -m pip install -e ".[dev]"
-make test
-make coverage
+make test-one TEST=tests/test_catalog.py::test_openrouter_normalization_and_limit
 ```
 
-Unit tests use deterministic mocked provider responses and must not require API
-keys or network access.
+The last command ends with `1 passed`. Unit tests use deterministic mocked
+provider responses and must not require API keys or network access.
 
 ## Development workflow
 
 This project follows a strict red/green/refactor loop:
 
 1. Add the smallest test describing the externally observable change.
-2. Run the focused test and confirm it fails for the expected reason.
+2. Run it with `make test-one TEST=path::test_name` and confirm it fails for the
+   expected reason.
 3. Implement the smallest production change that makes it pass.
-4. Run `make test`.
-5. Refactor only while the complete suite remains green.
+4. Run the tests near your change, then `make test`. CI runs the full suite and
+   must be green before a merge.
+5. Refactor only while the tests stay green.
 
 Provider changes must include mocked protocol fixtures. Live requests may be
 used as optional verification, but never as part of the unit suite.
-
-For every reviewable build, record the evidence and rating defined in
-[Build quality rating](docs/development/build-rating.md). It covers OSS and
-code quality, integrity, product direction and documentation; a high score
-cannot override a failed correctness or artifact gate.
 
 Install the additional tools before audit or package checks:
 
@@ -60,6 +60,7 @@ make check-dist
 
 ## Pull requests
 
+- The pull request template asks what changed, how to test it and what you ran.
 - Keep changes focused and explain user-visible behavior.
 - Include tests for bug fixes and behavior changes.
 - Do not commit credentials, `.env.production`, benchmark results, prompts

@@ -1,6 +1,6 @@
 # Git-aware change plans
 
-**Last reviewed:** 2026-12-22 · **As of:** v2.34.1
+**Last reviewed:** 2026-12-22
 
 Use a change plan after an agent or engineer edits an LLM integration and before
 the ordinary no-spend checks:

@@ -688,11 +688,98 @@ def _audit_verdicts(audit: dict[str, Any]) -> list[dict[str, Any]]:
     return [item["retirement"] for item in audit["references"]]
 
 
+def _calls_line(summary: dict[str, int]) -> str:
+    breaking, review = summary["still_breaks"], summary["needs_review"]
+    line = (
+        f"Calls: {summary['found']} found; "
+        f"{breaking} still {_verb(breaking, 'break')}, "
+        f"{review} {_verb(review, 'need')} review, "
+        f"{summary['swap_only']} {_verb(summary['swap_only'], 'need')} only the new ID"
+    )
+    if summary["ok"]:
+        line += f", {summary['ok']} unchanged"
+    if summary["files_not_parsed"]:
+        files = _counted(summary["files_not_parsed"], "Python file")
+        line += f"; {files} not parsed, so not checked"
+    return f"{line}."
+
+
+def _verb(count: int, verb: str) -> str:
+    return f"{verb}s" if count == 1 else verb
+
+
+def _call_lines(site: dict[str, Any]) -> list[str]:
+    model = site["model"] or "model not shown"
+    target = site["target_model"]
+    if target and target != site["model"]:
+        model = f"{model} -> {target}"
+    lines = [f"  {site['path']}:{site['line']} ({model}) — {site['result']}"]
+    for item in site["findings"]:
+        lines.append(
+            f"    {item['effect']}: {item['rule']} ({item['field']}): "
+            f"{item['message']} {item['fix']}"
+        )
+        lines.append(f"      {item['source_url']} (checked {item['as_of']})")
+    if site["not_checked"]:
+        lines.append(
+            f"    Not checked: {', '.join(site['not_checked'])} "
+            f"({site['target_reason']})"
+        )
+    return lines
+
+
+def _audit_call_lines(audit: dict[str, Any], show_all: bool) -> list[str]:
+    summary = audit["call_summary"]
+    if not summary["found"] and not summary["files_not_parsed"]:
+        return []
+    lines = [_calls_line(summary)]
+    sites = audit["call_sites"]
+    if not show_all:
+        sites = [site for site in sites if site["result"] == "still_breaks"]
+    shown = sites if show_all else sites[:_AUDIT_MODEL_LIMIT]
+    if shown:
+        lines.append("Call sites:" if show_all else "Still breaks:")
+    for site in shown:
+        lines.extend(_call_lines(site))
+    hidden = audit["call_summary"]["found"] - len(shown)
+    if hidden and not show_all:
+        lines.append(f"{_counted(hidden, 'more call')} — use --all")
+    return lines
+
+
+def _call_site_exit_line(
+    summary: dict[str, int], decision_line: str, decision_code: int
+) -> str:
+    """The one exit line under `--fail-on-call-sites`: its code and every cause."""
+    breaking, review = summary["still_breaks"], summary["needs_review"]
+    reviewed = (
+        f"; {_counted(review, 'call')} {_verb(review, 'need')} review" if review else ""
+    )
+    if not breaking:
+        return f"{decision_line.removesuffix('.')}{reviewed}."
+    broken = f"{_counted(breaking, 'call')} still {_verb(breaking, 'break')}"
+    if not decision_code:
+        return f"Exit 1 (--fail-on-call-sites): {broken}{reviewed}."
+    reason = decision_line.partition(": ")[2].removesuffix(".")
+    return f"Exit 1 (--ci): {reason}; {broken} (--fail-on-call-sites){reviewed}."
+
+
+def _audit_exit_code(
+    audit: dict[str, Any], fail_on_call_sites: bool, require_fresh: bool = False
+) -> int:
+    """The `--ci` exit code: a breaking call outranks the retirement decision."""
+    if fail_on_call_sites and audit["call_summary"]["still_breaks"]:
+        return 1
+    exits_on = ci_decision(audit["decision"], _audit_verdicts(audit), require_fresh)
+    return _RETIREMENT_EXIT.get(exits_on, 0)
+
+
 def _format_audit_source(
     audit: dict[str, Any],
     show_all: bool = False,
     ci: bool = False,
     require_fresh: bool = False,
+    fail_on_call_sites: bool = False,
 ) -> str:
     files_lines = [
         _AUDIT_FILE_SELECTION[audit["file_selection"]].format(
@@ -759,7 +846,11 @@ def _format_audit_source(
         ),
         *files_lines,
         _audit_coverage_line(audit["coverage"]),
+        *_audit_call_lines(audit, show_all),
     ]
+    if fail_on_call_sites:
+        code = _audit_exit_code(audit, False, require_fresh)
+        lines[1] = _call_site_exit_line(audit["call_summary"], lines[1], code)
     retired_groups = _audit_groups(
         [item for item in references if item["retirement"]["status"] == "retired"]
     )
@@ -4207,6 +4298,11 @@ def main() -> None:
         help="with --audit-source, print every model and location instead of the first ones",
     )
     parser.add_argument(
+        "--fail-on-call-sites",
+        action="store_true",
+        help="with --audit-source --ci, exit 1 when a call still breaks after the swap",
+    )
+    parser.add_argument(
         "--change-plan",
         nargs="?",
         const="HEAD",
@@ -4329,6 +4425,8 @@ def _run_main(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None
             )
         if args.all and not args.audit_source:
             parser.error("--all requires --audit-source")
+        if args.fail_on_call_sites and not (args.audit_source and args.ci):
+            parser.error("--fail-on-call-sites requires --audit-source and --ci")
         if args.trust_result_routes and not args.replay:
             parser.error("--trust-result-routes requires --replay")
         if args.init is not None:
@@ -4392,6 +4490,7 @@ def _run_main(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None
                     show_all=args.all,
                     ci=args.ci,
                     require_fresh=args.require_fresh_data,
+                    fail_on_call_sites=args.fail_on_call_sites,
                 ),
                 end="\n" if args.json else "",
             )
@@ -4402,7 +4501,11 @@ def _run_main(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None
             )
             if args.ci and args.json and exits_on != audit["decision"]:
                 print(f"Warning: {_STALE_WARNING}.", file=sys.stderr)
-            _retirement_exit(exits_on, args.ci)
+            code = _audit_exit_code(
+                audit, args.fail_on_call_sites, args.require_fresh_data
+            )
+            if args.ci and code:
+                raise SystemExit(code)
             return
         if args.migration_check and args.quick:
             parser.error("--migration-check requires a benchmark configuration")

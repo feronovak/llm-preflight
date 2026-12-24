@@ -96,10 +96,32 @@ _PRICE_ROW: dict[str, Any] = {
     "pricing_tiers": [{**_RATES, "up_to_input_tokens": (int,)}],
     "change": {**_RATES, "from": _TEXT},
 }
+_CALL_RULE: dict[str, Any] = {
+    "match": _TEXT,
+    "arguments": [_TEXT],
+    "message": _TEXT,
+    "fix": _TEXT,
+    "effect": _TEXT,
+    "accepted_effect": _TEXT,
+    "roles": [_TEXT],
+    "off_values": [_TEXT],
+    "off_only_without": {"*": _TEXT},
+    "forced_by": _TEXT,
+    "forced_values": [_TEXT],
+    "forced_with": [_TEXT],
+    "on_values": [_TEXT],
+}
+# `accepts` is true, false or the accepted values of each argument.
+_BEHAVIOUR_ROW: dict[str, Any] = {
+    "as_of": _TEXT,
+    "*": {"accepts": (bool, dict), "source_url": _TEXT, "note": _TEXT},
+}
 _DOCUMENT: dict[str, Any] = {
     "schema_version": (int,),
     "retirements": {"*": {"*": _RETIREMENT_ROW}},
     "prices": {"*": {"*": _PRICE_ROW}},
+    "call_rules": {"*": {"*": {"*": _CALL_RULE}}},
+    "behaviours": {"*": {"*": _BEHAVIOUR_ROW}},
 }
 
 

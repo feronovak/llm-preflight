@@ -18,6 +18,7 @@ from .attestation import (
     load_record,
     verify_record,
 )
+from .call_sites import RESULTS
 from .catalog import resolve_models
 from .cli import (
     _format_audit_source,
@@ -440,6 +441,14 @@ def _most_severe(items: list[dict[str, Any]], everything: bool) -> list[dict[str
     return sorted(items, key=_severity)[:_AUDIT_RESULT_LIMIT]
 
 
+def _worst_calls(sites: list[dict[str, Any]], everything: bool) -> list[dict[str, Any]]:
+    """Call sites as they are when they fit the limit; else the worst ones."""
+    if everything or len(sites) <= _AUDIT_RESULT_LIMIT:
+        return sites
+    worst = sorted(sites, key=lambda site: RESULTS.index(site["result"]))
+    return worst[:_AUDIT_RESULT_LIMIT]
+
+
 def _bounded_audit(audit: dict[str, Any], *, everything: bool) -> dict[str, Any]:
     """The audit with its totals and, unless `everything`, the most severe
     references and findings up to the limit (file and line order within a status)."""
@@ -455,6 +464,7 @@ def _bounded_audit(audit: dict[str, Any], *, everything: bool) -> dict[str, Any]
     }
     shown_references = _most_severe(references, everything)
     shown_findings = _most_severe(findings, everything)
+    shown_calls = _worst_calls(audit["call_sites"], everything)
     unresolved = audit["unresolved"]
     shown_unresolved = unresolved if everything else unresolved[:_AUDIT_RESULT_LIMIT]
     return {
@@ -462,11 +472,13 @@ def _bounded_audit(audit: dict[str, Any], *, everything: bool) -> dict[str, Any]
         "unresolved": shown_unresolved,
         "references": shown_references,
         "findings": shown_findings,
+        "call_sites": shown_calls,
         "limit": None if everything else _AUDIT_RESULT_LIMIT,
         "omitted": {
             "references": len(references) - len(shown_references),
             "findings": len(findings) - len(shown_findings),
             "unresolved": len(unresolved) - len(shown_unresolved),
+            "call_sites": len(audit["call_sites"]) - len(shown_calls),
         },
         "counts": counts,
     }
@@ -594,6 +606,38 @@ def _tools() -> list[dict[str, Any]]:
         ],
         "additionalProperties": True,
     }
+    count_schema = {"type": "integer", "minimum": 0}
+    text_schema = {"type": "string"}
+    call_finding = {
+        "rule": text_schema,
+        "effect": {"enum": ["breaks", "may_break"]},
+        "field": text_schema,
+        "message": text_schema,
+        "fix": text_schema,
+        "source_url": text_schema,
+        "as_of": text_schema,
+        "data_source": {"enum": ["bundled", "overlay"]},
+    }
+    call_site = {
+        "path": text_schema,
+        "line": {"type": "integer", "minimum": 1},
+        "provider": text_schema,
+        "model": {"type": ["string", "null"]},
+        "target_model": {"type": ["string", "null"]},
+        "target_reason": text_schema,
+        "result": {"enum": list(RESULTS)},
+        "findings": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": call_finding,
+                "required": list(call_finding),
+                "additionalProperties": False,
+            },
+        },
+        "not_checked": strings_schema,
+    }
+    call_summary = ("found", *RESULTS, "files_not_parsed")
     error_or_audit = _output_schema(
         {
             "root": {"type": "string"},
@@ -631,6 +675,23 @@ def _tools() -> list[dict[str, Any]]:
                 },
             },
             "findings": {"type": "array", "items": reference_schema},
+            "call_sites": {
+                "type": "array",
+                "description": "SDK calls checked against the model they move to; advisory.",
+                "items": {
+                    "type": "object",
+                    "properties": call_site,
+                    "required": list(call_site),
+                    "additionalProperties": False,
+                },
+            },
+            "call_summary": {
+                "type": "object",
+                "description": "Totals over every call; the four results add up to found.",
+                "properties": {key: count_schema for key in call_summary},
+                "required": list(call_summary),
+                "additionalProperties": False,
+            },
             "ok": {"const": True},
             "decision": {"enum": ["fail", "inconclusive", "pass", "none"]},
             "next_commands": strings_schema,
@@ -659,8 +720,9 @@ def _tools() -> list[dict[str, Any]]:
                     "references": {"type": "integer", "minimum": 0},
                     "findings": {"type": "integer", "minimum": 0},
                     "unresolved": {"type": "integer", "minimum": 0},
+                    "call_sites": {"type": "integer", "minimum": 0},
                 },
-                "required": ["references", "findings", "unresolved"],
+                "required": ["references", "findings", "unresolved", "call_sites"],
                 "additionalProperties": False,
             },
             "counts": {
@@ -689,6 +751,8 @@ def _tools() -> list[dict[str, Any]]:
             "coverage",
             "unresolved",
             "findings",
+            "call_sites",
+            "call_summary",
             "ok",
             "decision",
             "next_commands",
@@ -1134,10 +1198,11 @@ def _tools() -> list[dict[str, Any]]:
             "name": "audit_source",
             "description": (
                 "Audit literal model IDs in workspace source files for retirement "
-                "and pricing verdicts. Needs no benchmark config; makes no "
-                "provider request. Cuts more than 25 references or findings to "
-                "the 25 most severe, most severe first; unresolved is cut to 25; pass "
-                "all for every one."
+                "and pricing verdicts, and check which SDK calls still break after "
+                "the swap. Needs no benchmark config; makes no "
+                "provider request. Cuts more than 25 references, findings or "
+                "call_sites to the 25 most severe, most severe first; unresolved is "
+                "cut to 25; pass all for every one."
             ),
             "inputSchema": {
                 "type": "object",

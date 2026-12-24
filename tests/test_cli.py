@@ -4524,6 +4524,8 @@ def test_audit_source_json_keeps_its_contract_and_is_never_capped(
         "confidence",
         "notes",
         "models_data",
+        "call_sites",
+        "call_summary",
     }
     assert report["file_selection"] == "filesystem"
     assert len(report["references"]) == models + cli._AUDIT_LOCATION_LIMIT + 4

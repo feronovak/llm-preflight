@@ -2,6 +2,13 @@
 
 All notable changes to this project are documented here.
 
+## Unreleased
+
+### Added
+
+- Call-site check: `--audit-source` now reads Anthropic Messages calls in Python and says which still break after the swap, which need review and which need only the new model ID. `--fail-on-call-sites` (with `--ci`) makes a call that breaks exit 1; without it exit codes do not change. JSON and the MCP `audit_source` tool gain `call_sites` and `call_summary`. See [calls that still break after a swap](docs/guides/retirements.md#calls-that-still-break-after-a-swap). Thanks to [@thejaredchapman](https://github.com/thejaredchapman), whose [pull request #278](https://github.com/feronovak/llm-preflight/pull/278) this builds on.
+- The models data file takes `call_rules` and `behaviours`, so a new model is one data row, in the bundle or your overlay.
+
 ## 2.33.0 - 2026-12-24
 
 ### Changed

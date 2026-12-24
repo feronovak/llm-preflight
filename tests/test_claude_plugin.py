@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from llm_preflight import __version__, mcp
+from llm_preflight import __version__, mcp_schema
 
 ROOT = Path(__file__).parent.parent
 PLUGIN = ROOT / "plugins/llm-preflight"
@@ -557,7 +557,7 @@ def test_codex_discovers_no_hook_in_the_shared_plugin():
 def test_the_skill_names_every_mcp_tool():
     skill = (PLUGIN / "skills/llm-preflight/SKILL.md").read_text()
 
-    missing = [t["name"] for t in mcp._tools() if f"`{t['name']}`" not in skill]
+    missing = [t["name"] for t in mcp_schema.tools() if f"`{t['name']}`" not in skill]
 
     assert missing == []
 

@@ -31,16 +31,34 @@ def test_figures_are_the_median_over_bare_python_after_a_warm_up_run():
     assert over == {"--version": pytest.approx(40.0)}
 
 
-def test_slow_figures_are_printed_and_do_not_fail(capsys):
+def mcp_taking(seconds):
+    """A runner on which bare Python takes 10 ms, the MCP probe `seconds` and
+    every other probe five seconds."""
+
     def run(probe):
-        return 0.010 if probe is speed_budget.BARE else 5.010
+        if probe is speed_budget.BARE:
+            return 0.010
+        return seconds if probe.name == "MCP start and tool list" else 5.010
 
-    assert speed_budget.main(["--runs", "1"], run=run) == 0
+    return run
 
-    out = capsys.readouterr().out
-    assert "bare Python: 10.0 ms" in out
-    for name in ("--version", "--help", "MCP start and tool list"):
-        assert f"{name}: 5000.0 ms over bare Python" in out
+
+def test_a_figure_over_its_limit_fails(capsys):
+    assert speed_budget.main(["--runs", "1"], run=mcp_taking(0.071)) == 1
+
+    out = capsys.readouterr()
+    assert "bare Python: 10.0 ms" in out.out
+    assert "MCP start and tool list: 61.0 ms over bare Python" in out.out
+    assert "over its limit: MCP start and tool list" in out.err
+
+
+def test_a_figure_at_its_limit_passes_and_other_figures_have_none(capsys):
+    assert speed_budget.main(["--runs", "1"], run=mcp_taking(0.070)) == 0
+
+    out = capsys.readouterr()
+    for name in ("--version", "--help"):
+        assert f"{name}: 5000.0 ms over bare Python" in out.out
+    assert out.err == ""
 
 
 def test_the_mcp_probe_asks_for_the_tool_list():
@@ -73,7 +91,7 @@ def test_runs_must_be_a_positive_whole_number(runs, capsys):
     assert "--runs" in capsys.readouterr().err
 
 
-def test_the_coverage_target_ci_runs_prints_the_figures():
+def test_the_coverage_target_ci_runs_checks_the_figures():
     workflow = Path(".github/workflows/tests.yml").read_text(encoding="utf-8")
     makefile = Path("Makefile").read_text(encoding="utf-8")
     recipe = makefile.split("\ncoverage:\n")[1].split("\n\n")[0]

@@ -27,7 +27,7 @@ one top-level `prompt` or one or more named `prompts`.
 | `tools` | `[]` | Optional canonical tool definitions checked locally for portable names, descriptions, and parameter schemas. They are not sent to providers by this release. |
 | `presets` | `[]` | Shared provider-aware presets (list of strings). |
 | `save_responses` | `false` | `true`, `false`, or `failures`. |
-| `stop_on` | none | `api-error`, `test-fail`, or `any-fail`. |
+| `stop_on` | none | `api-error`, `test-fail`, or `any-fail`. `none`, `null`, `false`, `0` and `""` mean never stop. Any other value is refused (`gate` reports `config_error` and exits 3). |
 | `fail_fast` | `false` | Legacy boolean equivalent to `stop_on: any-fail`. |
 | `max_requests` | — | Reject a run whose retry-expanded request maximum exceeds this. |
 | `max_estimated_cost_usd` | — | Reject a run whose retry-expanded cost exceeds this. |

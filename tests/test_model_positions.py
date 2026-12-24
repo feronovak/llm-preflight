@@ -1194,3 +1194,38 @@ def test_a_skipped_reading_does_not_hide_a_reference_to_the_same_value(tmp_path)
 )
 def test_brackets_and_quotes_inside_a_yaml_string_hide_no_model(tmp_path, text):
     assert _ids(tmp_path, "c.yaml", text) == ["codestral-2501"]
+
+
+FLOW_UNDER_LLM = "llm: {\n  model: codestral-2501,\n  x: 1\n}\n"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "display name: demo\n" + FLOW_UNDER_LLM,
+        (
+            "steps:\n  - step name: a\n    llm: {\n      model: codestral-2501,\n"
+            "      x: 1\n    }\n"
+        ),
+        "%YAML 1.2\n---\n" + FLOW_UNDER_LLM,
+        "{{- if .Values.on }}\n" + FLOW_UNDER_LLM + "{{- end }}\n",
+        (
+            "spec:\n  {{- if .Values.on }}\n  llm: {\n    model: codestral-2501,\n"
+            "    x: 1\n  }\n  {{- end }}\n"
+        ),
+        (
+            "spec:\n  <% if on %>\n  llm: {\n    model: codestral-2501,\n"
+            "    x: 1\n  }\n  <% end %>\n"
+        ),
+    ],
+    ids=[
+        "spaced-key",
+        "spaced-key-in-an-item",
+        "directive",
+        "template",
+        "indented-template",
+        "other-template",
+    ],
+)
+def test_a_line_that_is_no_plain_entry_hides_no_later_flow(tmp_path, text):
+    assert _ids(tmp_path, "c.yaml", text) == ["codestral-2501"]

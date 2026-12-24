@@ -2825,3 +2825,33 @@ def test_retirements_guide_states_the_call_site_limits():
         "such as `[block]`, gets no finding",
     ):
         assert text in guide
+
+
+def test_changelog_says_the_cross_file_false_failure_was_new_in_2_34_1():
+    changelog = (ROOT / "CHANGELOG.md").read_text()
+    section = changelog.split("## 2.34.1 - ")[1].split("\n## ")[0]
+
+    assert "- New in 2.34.1: the call-site check does not see" in section
+
+
+@pytest.mark.parametrize(
+    "page", ["CHANGELOG.md", "README.md", "docs/reference/configuration-schema.md"]
+)
+def test_refused_with_names_the_version_that_reads_it(page):
+    words = " ".join((ROOT / page).read_text().split())
+
+    assert "2.34.1 or later; 2.34.0 refuses the file" in words
+
+
+def test_retirements_guide_says_what_other_files_are_read_for():
+    guide = " ".join((ROOT / "docs/guides/retirements.md").read_text().split())
+
+    for text in (
+        "Each call is read from its own file.",
+        'setattr(app, "MODEL", ...)',
+        "`app.__dict__`",
+        "`monkeypatch.setattr` and `mock.patch` are not counted",
+        "in any scanned file",
+    ):
+        assert text in guide
+    assert "one file at a time" not in guide

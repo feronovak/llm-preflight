@@ -213,9 +213,11 @@ Each call is judged against:
 A string, number, `{...}` or list that a module assigns to a name once is read
 where a function uses that name. A name that is bound anywhere else in the file
 (a second assignment, an import, a parameter, a local, `global`), or that is
-changed, is not read. A `{...}` or list is read only when every use of it
-passes it to an SDK call, or only tests or prints it: one that is returned,
-copied, stored or handed to other code is not. No name is read in a file that
+changed, is not read. A `{...}` or list is read only when every use of it,
+in any scanned file, passes it to an SDK call, or only tests or prints it: one
+that is returned, copied, stored or handed to other code is not. In a function,
+a name that another scanned file binds or deletes (`app.MODEL = ...`) is not read
+either. No name is read in a file that
 uses `globals`, `locals`, `vars` or `exec`, also as an attribute such as
 `builtins.globals`, or `sys.modules[__name__]`.
 
@@ -250,9 +252,14 @@ the import, a call whose `model` or `max_tokens` arrives only in a `**kwargs`
 that cannot be read, or whose literal model is not a recognized Claude ID, is not
 counted. The limits:
 
-- Python only, one file at a time, and Anthropic Messages (`create`, `stream`,
-  `parse`, also under `beta`) only. A module constant changed from another file
-  (`app.MODEL = ...`) is not seen, so a call that works can be `still_breaks`.
+- Python only, and Anthropic Messages (`create`, `stream`, `parse`, also under
+  `beta`) only. Each call is read from its own file. Other scanned files are
+  read only to see whether they change a module constant it uses
+  (`app.MODEL = ...`, `setattr(app, "MODEL", ...)`); that constant is then not
+  read. A change is not seen when it comes from a file outside the scan or one
+  that does not parse, through `app.__dict__` or `vars(app)`, through a name
+  another module re-exports, or from code that is handed the module.
+  `monkeypatch.setattr` and `mock.patch` are not counted.
 - Message batches are not read.
 - `messages.with_raw_response.create` and `with_streaming_response` calls are
   not read at all, and not counted.

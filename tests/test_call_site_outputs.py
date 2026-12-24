@@ -668,3 +668,33 @@ def test_fix_pr_table_leaves_out_a_call_that_only_may_break(
 
     assert [site["result"] for site in result["call_sites"]] == ["needs_review"]
     assert "Calls that still break after this swap" not in body
+
+
+# A module constant that another file changes.
+
+
+def _changed_constant(root):
+    ask = (
+        "MODEL = 'claude-old'\ndef ask():\n"
+        "    client.messages.create(model=MODEL, messages=[], temperature=0)\n"
+    )
+    project = _project(root, ask)
+    (project / "other.py").write_text("import app\napp.MODEL = 'x'\n")
+    return project
+
+
+def test_migrate_counts_a_constant_another_file_changes_as_unread(
+    tmp_path, monkeypatch, capsys
+):
+    root = _changed_constant(tmp_path / "p")
+
+    report = _migrate(monkeypatch, capsys, root, "--source", root)
+
+    assert report["call_sites"] == []
+    assert "1 call with a model that cannot be read" in " ".join(report["warnings"])
+
+
+def test_migrate_plan_does_not_list_a_constant_another_file_changes(tmp_path):
+    content = _plan(_changed_constant(tmp_path / "p"))
+
+    assert content["call_sites"] == []

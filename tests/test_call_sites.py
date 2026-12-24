@@ -1660,3 +1660,213 @@ def test_a_block_other_than_the_first_or_last_is_not_followed(tmp_path):
     site = _judged(tmp_path, "r = CALL\nprint(r.content[1].text)")
 
     assert (site["result"], site["not_checked"]) == ("needs_review", ["response"])
+
+
+# A module constant that another scanned file changes.
+
+CALLER = (
+    "import anthropic\nMODEL = 'claude-sonnet-5-6'\nTEMP = 0\nKW = {'temperature': 0}\n"
+)
+ASKS = {
+    "model": "model=MODEL, temperature=0",
+    "number": "model='claude-sonnet-5-6', temperature=TEMP",
+    "dict": "model='claude-sonnet-5-6', **KW",
+}
+
+
+def _caller(arguments):
+    return f"{CALLER}def ask():\n    client.messages.create({arguments})\n"
+
+
+def _results(tmp_path, files):
+    """Each call's result, by path, after writing the files."""
+    for name, text in files.items():
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_text(text)
+    audit = audit_source(tmp_path, today=TODAY)
+    return {site["path"]: site["result"] for site in audit["call_sites"]}
+
+
+@pytest.mark.parametrize(
+    ("kind", "change"),
+    [
+        ("model", "import app\napp.MODEL = 'x'\n"),
+        ("number", "import app\napp.TEMP = 1\n"),
+        ("dict", "import app\napp.KW = {}\n"),
+        ("number", "import app\napp.TEMP += 1\n"),
+        ("number", "import app\ndel app.TEMP\n"),
+        ("number", "import app\napp.TEMP: int = 1\n"),
+        ("number", "import app\nfor app.TEMP in values:\n    pass\n"),
+        ("number", "import app\nsetattr(app, 'TEMP', 1)\n"),
+        ("number", "import app\ndelattr(app, 'TEMP')\n"),
+        ("number", "import app\nsetattr(app, name, 1)\n"),
+        ("number", "import app\nbuiltins.setattr(app, 'TEMP', 1)\n"),
+        ("number", "import app as settings\nsettings.TEMP = 1\n"),
+        ("number", "from . import app\napp.TEMP = 1\n"),
+        ("number", "from pkg import app\napp.TEMP = 1\n"),
+        ("number", "from app import *\nimport app\napp.TEMP = 1\n"),
+        (
+            "number",
+            "import importlib\nimportlib.import_module('app').TEMP = 1\n",
+        ),
+        (
+            "number",
+            (
+                "from importlib import import_module\n"
+                "settings = import_module('app')\nsettings.TEMP = 1\n"
+            ),
+        ),
+        ("number", "import sys\nsys.modules['app'].TEMP = 1\n"),
+        ("number", "import app\nsettings = app\nsettings.TEMP = 1\n"),
+        ("number", "import app\nsettings: object = app\nsettings.TEMP = 1\n"),
+        ("number", "import app\nif (settings := app):\n    settings.TEMP = 1\n"),
+        ("number", "def patch():\n    import app\n    app.TEMP = 1\n"),
+        ("dict", "import app\napp.KW['temperature'] = 1\n"),
+        ("dict", "import app\napp.KW.update(temperature=1)\n"),
+        ("dict", "import app\ntune(app.KW)\n"),
+        ("dict", "import app\np = {**app.KW}\n"),
+        ("dict", "from app import KW\nKW['temperature'] = 1\n"),
+        ("dict", "from app import KW as options\ntune(options)\n"),
+        ("dict", "from app import *\nKW['temperature'] = 1\n"),
+        ("dict", "from app import KW\nKW |= {'temperature': 1}\n"),
+    ],
+)
+def test_a_constant_another_file_changes_never_breaks(tmp_path, kind, change):
+    files = {"app.py": _caller(ASKS[kind]), "other.py": change}
+
+    assert _results(tmp_path, files) == {"app.py": "needs_review"}
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        "import a.app\na.app.TEMP = 1\n",
+        "import a.app as settings\nsettings.TEMP = 1\n",
+        "from a import app\napp.TEMP = 1\n",
+        "from a.app import *\nimport a\na.app.TEMP = 1\n",
+    ],
+    ids=["plain", "as", "from", "star"],
+)
+def test_a_change_drops_only_the_module_it_names(tmp_path, change):
+    files = {
+        "a/app.py": _caller(ASKS["number"]),
+        "b/app.py": _caller(ASKS["number"]),
+        "other.py": change,
+    }
+
+    assert _results(tmp_path, files) == {
+        "a/app.py": "needs_review",
+        "b/app.py": "still_breaks",
+    }
+
+
+def test_a_name_two_files_share_drops_both(tmp_path):
+    files = {
+        "a/app.py": _caller(ASKS["number"]),
+        "b/app.py": _caller(ASKS["number"]),
+        "other.py": "import app\napp.TEMP = 1\n",
+    }
+
+    assert set(_results(tmp_path, files).values()) == {"needs_review"}
+
+
+@pytest.mark.parametrize(
+    "other",
+    [
+        "import app\nprint(app.MODEL, app.TEMP, app.KW)\n",
+        "import app\nnames = [app.MODEL, app.TEMP]\nsend(app.MODEL, app.TEMP)\n",
+        "from app import MODEL, TEMP\nMODEL = 'x'\nTEMP += 1\n",
+        "from app import KW\nKW = {}\n",
+        "import app\nargs.MODEL = args.TEMP = args.KW = 1\n",
+        "import app\nself.TEMP = 1\nother.KW = {}\n",
+        "import app\nsetattr(other, 'TEMP', 1)\n",
+        "import app\nsetattr(app, 'OTHER', 1)\n",
+        "import app\nmonkeypatch.setattr(app, 'TEMP', 1)\n",
+        "from elsewhere import app\nTEMP = 1\n",
+        "from app import KW\nprint(KW)\nclient.messages.create(**KW)\n",
+    ],
+)
+def test_a_constant_no_file_changes_still_breaks(tmp_path, other):
+    files = {f"{kind}/app.py": _caller(ASKS[kind]) for kind in ASKS}
+    files["other.py"] = other
+
+    assert set(_results(tmp_path, files).values()) == {"still_breaks"}
+
+
+def test_a_module_level_call_keeps_its_verdict(tmp_path):
+    files = {
+        "app.py": f"{CALLER}client.messages.create({ASKS['number']})\n",
+        "other.py": "import app\napp.TEMP = 1\n",
+    }
+
+    assert _results(tmp_path, files) == {"app.py": "still_breaks"}
+
+
+@pytest.mark.parametrize(
+    ("package", "change"),
+    [
+        ("pkg", "import pkg\npkg.TEMP = 1\n"),
+        ("pkg", "from pkg import sub\nimport pkg\npkg.TEMP = 1\n"),
+        ("pkg", "from . import TEMP, pkg\npkg.TEMP = 1\n"),
+        ("", "import project\nproject.TEMP = 1\n"),
+    ],
+    ids=["import", "beside a submodule", "relative", "scan root"],
+)
+def test_a_constant_of_a_package_init_can_be_changed(tmp_path, package, change):
+    root = tmp_path / "project"
+    name = f"{package}/__init__.py".lstrip("/")
+    files = {name: _caller(ASKS["number"]), "other.py": change}
+
+    assert _results(root, files) == {name: "needs_review"}
+
+
+def test_a_dict_of_the_scan_root_package_can_be_held(tmp_path):
+    files = {
+        "__init__.py": _caller(ASKS["dict"]),
+        "other.py": "from . import KW\ntune(KW)\n",
+    }
+
+    assert _results(tmp_path, files) == {"__init__.py": "needs_review"}
+
+
+def test_a_package_can_change_its_own_submodule(tmp_path):
+    files = {
+        "pkg/app.py": _caller(ASKS["number"]),
+        "pkg/__init__.py": "from . import app\napp.TEMP = 1\n",
+    }
+
+    assert _results(tmp_path, files) == {"pkg/app.py": "needs_review"}
+
+
+def test_a_changing_file_that_does_not_parse_is_only_counted(tmp_path):
+    (tmp_path / "app.py").write_text(_caller(ASKS["number"]))
+    (tmp_path / "other.py").write_text("import app\napp.TEMP = 1\nif\n")
+
+    audit = audit_source(tmp_path, today=TODAY)
+
+    assert audit["call_summary"]["still_breaks"] == 1
+
+
+def test_calls_keep_their_order_when_a_file_is_read_again(tmp_path):
+    files = {
+        "app.py": _caller(ASKS["number"]),
+        "a.py": _caller(ASKS["model"]),
+        "z.py": _caller(ASKS["dict"]),
+        "other.py": "import app\napp.TEMP = 1\n",
+    }
+
+    assert list(_results(tmp_path, files).items()) == [
+        ("a.py", "still_breaks"),
+        ("app.py", "needs_review"),
+        ("z.py", "still_breaks"),
+    ]
+
+
+def test_fail_on_call_sites_passes_a_constant_another_file_changes(tmp_path):
+    project = _project(tmp_path, _caller(ASKS["model"]))
+    (tmp_path / "project" / "other.py").write_text("import app\napp.MODEL = 'x'\n")
+
+    result = _cli(tmp_path, "--audit-source", project, "--ci", "--fail-on-call-sites")
+
+    assert result.returncode == 0
+    assert "1 needs review" in result.stdout

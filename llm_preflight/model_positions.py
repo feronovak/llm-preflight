@@ -14,6 +14,7 @@ import re
 import warnings
 from bisect import bisect_left, bisect_right
 from collections.abc import Iterable, Iterator
+from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, field, replace
 from functools import lru_cache
 from typing import Any
@@ -1165,10 +1166,22 @@ def _root_name(node: ast.AST) -> str | None:
     return node.id if isinstance(node, ast.Name) else None
 
 
+@dataclass(frozen=True)
+class Outside:
+    """The names of a module that other files change; `*` is any name."""
+
+    rebound: frozenset[str] = frozenset()
+    held: frozenset[str] = frozenset()  # matters for a dict or list only
+
+
+NOTHING_OUTSIDE = Outside()
+
+
 class _Scopes:
     """Parents, scopes and name uses of a parsed file, without recursion."""
 
-    def __init__(self, tree: ast.Module) -> None:
+    def __init__(self, tree: ast.Module, outside: Outside = NOTHING_OUTSIDE) -> None:
+        self.outside = outside
         self.parents: dict[ast.AST, ast.AST] = {}
         self.scope_of: dict[ast.AST, ast.AST] = {tree: tree}
         self.scopes: dict[ast.AST, _Scope] = {tree: _Scope()}
@@ -1209,12 +1222,14 @@ class _Scopes:
             name
             for name, values in module.bindings.items()
             if name not in local
+            and not self.outside.rebound & {name, "*"}
             and len(values) == 1
             and values[0] is not None
             and (
                 isinstance(values[0], ast.Constant)
-                or all(
-                    self._only_sends(use)
+                or name not in self.outside.held
+                and all(
+                    _only_sends(self.parents, use)
                     for use in self.names.get((tree, name), [])
                     if isinstance(use.ctx, ast.Load)
                 )
@@ -1226,13 +1241,6 @@ class _Scopes:
         )
         for scope in inner:
             scope.module, scope.constants = module, constants
-
-    def _only_sends(self, use: ast.Name) -> bool:
-        """Whether a use passes the value to an SDK call or only looks at it."""
-        parent = self.parents[use]
-        if isinstance(parent, ast.keyword):
-            return _only_reads(self.parents[parent])
-        return _only_reads(parent) or _only_looks(use, parent)
 
     def _enclosing_nodes(self, node: ast.AST) -> Iterator[ast.AST]:
         """The scope of a node and every scope around it."""
@@ -1374,6 +1382,14 @@ def _only_reads(call: ast.AST) -> bool:
     return isinstance(call, ast.Call) and (
         _sdk_shape(call) is not None or _dotted(call.func) in _READERS
     )
+
+
+def _only_sends(parents: dict[ast.AST, ast.AST], use: ast.expr) -> bool:
+    """Whether a use passes the value to an SDK call or only looks at it."""
+    parent = parents[use]
+    if isinstance(parent, ast.keyword):
+        return _only_reads(parents[parent])
+    return _only_reads(parent) or _only_looks(use, parent)
 
 
 def _only_looks(node: ast.AST, parent: ast.AST) -> bool:
@@ -1586,7 +1602,7 @@ def _sdk_shape(node: ast.Call) -> dict[str, Any] | None:
     return next((s for s in _called_shapes(node) if "provider" in s), None)
 
 
-def python_calls(text: str) -> list[Call] | None:
+def python_calls(text: str, outside: Outside = NOTHING_OUTSIDE) -> list[Call] | None:
     """The calls of a Python file to an SDK whose rules can be checked.
 
     None when a file that may hold one does not parse.
@@ -1609,7 +1625,7 @@ def python_calls(text: str) -> list[Call] | None:
     ]
     if not found:
         return []
-    scopes = _Scopes(tree)
+    scopes = _Scopes(tree, outside)
     calls = [_call(scopes, node, shape, imported) for node, shape in found]
     return sorted(calls, key=lambda call: call.line)
 
@@ -1633,3 +1649,146 @@ def _call(
         response.leaves,
         unread_fields=unread_fields,
     )
+
+
+# A module's dotted name, in parts.
+Module = tuple[str, ...]
+# No module path is this deep, and reading every level of a longer chain would
+# take time with the square of its length.
+_DEEPEST = 32
+
+_ATTRIBUTE_WRITERS = frozenset(
+    {"delattr", "setattr", "builtins.delattr", "builtins.setattr"}
+)
+
+
+class _Imports:
+    """Which dotted names the expressions of a file can stand for.
+
+    `file` is the file's own dotted name, `root` that of the scanned directory.
+    """
+
+    def __init__(self, tree: ast.Module, file: Module, root: str) -> None:
+        self.names: dict[str, set[Module]] = {}
+        self.stars: set[Module] = set()
+        self.looks_up = False  # a module is looked up by its name
+        self.spelled: set[str] = set(file[:-1])  # a relative import's package
+        assigned: list[ast.Assign | ast.AnnAssign | ast.NamedExpr] = []
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                self._import(node)
+            elif isinstance(node, ast.ImportFrom):
+                package = (file[: -node.level] or (root,)) if node.level else ()
+                self._import_from(node, package)
+            elif isinstance(node, ast.Assign | ast.AnnAssign | ast.NamedExpr):
+                assigned.append(node)
+            elif _looks_up_a_module(node):
+                self.looks_up = True
+        self._follow(assigned)
+
+    def _add(self, name: str, module: Module) -> None:
+        self.names.setdefault(name, set()).add(module)
+
+    def _import(self, node: ast.Import) -> None:
+        for item in node.names:
+            parts = tuple(item.name.split("."))
+            self.spelled.update(parts)
+            # `import a.b` binds `a` only.
+            self._add(item.asname or parts[0], parts if item.asname else parts[:1])
+
+    def _import_from(self, node: ast.ImportFrom, package: Module) -> None:
+        base = package + (tuple(node.module.split(".")) if node.module else ())
+        self.spelled.update(base)
+        for item in node.names:
+            if item.name == "*":
+                self.stars.add(base)
+            else:
+                self.spelled.add(item.name)
+                self._add(item.asname or item.name, (*base, item.name))
+
+    def _follow(
+        self, assigned: list[ast.Assign | ast.AnnAssign | ast.NamedExpr]
+    ) -> None:
+        """A second name for a module: one hop, from the imports alone, so a
+        chain of names cannot grow the sets."""
+        found = [
+            (node, self.of(node.value)) for node in assigned if node.value is not None
+        ]
+        for node, modules in found:
+            for target in (
+                node.targets if isinstance(node, ast.Assign) else [node.target]
+            ):
+                if isinstance(target, ast.Name):
+                    for module in modules:
+                        self._add(target.id, module)
+
+    def reach(self, stems: AbstractSet[str]) -> bool:
+        """Whether an import, or a module looked up by name, can be one of these."""
+        return self.looks_up or not stems.isdisjoint(self.spelled)
+
+    def of(self, node: ast.expr) -> set[Module]:
+        after: list[str] = []
+        while isinstance(node, ast.Attribute):
+            if len(after) == _DEEPEST:
+                return set()
+            after.append(node.attr)
+            node = node.value
+        roots: set[Module] = set()
+        if isinstance(node, ast.Name):
+            roots = self.names.get(node.id) or {(*m, node.id) for m in self.stars}
+        elif isinstance(node, ast.Call) and _called(node) == "import_module":
+            roots = _module_named(node.args[0]) if node.args else set()
+        elif isinstance(node, ast.Subscript) and _dotted(node.value) == "sys.modules":
+            roots = _module_named(node.slice)
+        return {(*root, *reversed(after)) for root in roots}
+
+
+def _looks_up_a_module(node: ast.AST) -> bool:
+    if isinstance(node, ast.Call):
+        return _called(node) == "import_module"
+    return (
+        isinstance(node, ast.Attribute)
+        and node.attr == "modules"
+        and isinstance(node.value, ast.Name)
+        and node.value.id == "sys"
+    )
+
+
+def _module_named(node: ast.expr) -> set[Module]:
+    return {tuple(name.split("."))} if (name := _text(node)) else set()
+
+
+def outside_changes(
+    text: str, file: Module, root: str, stems: AbstractSet[str]
+) -> Iterator[tuple[Module, str, bool]]:
+    """What a file may change in the modules whose last name is in `stems`.
+
+    Yields the module, the name (`*` for one built at run time) and whether the
+    file binds it anew; if not, it only holds the value, which can change a dict
+    or list.
+    """
+    tree = parse_python(text)
+    if tree is None:
+        return
+    imports = _Imports(tree, file, root)
+    if not imports.reach(stems):
+        return
+    parents = {
+        child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)
+    }
+    for node, parent in parents.items():
+        if isinstance(node, ast.Call):
+            if _dotted(node.func) in _ATTRIBUTE_WRITERS and len(node.args) > 1:
+                name = _text(node.args[1]) or "*"
+                yield from ((module, name, True) for module in imports.of(node.args[0]))
+        elif isinstance(node, ast.Attribute | ast.Name):
+            binds = not isinstance(node.ctx, ast.Load)
+            if binds and isinstance(node, ast.Name):
+                if not isinstance(parent, ast.AugAssign):
+                    continue  # this file's own name
+                binds = False  # `+=` changes an imported list in place
+            elif not binds and _only_sends(parents, node):
+                continue
+            for dotted in imports.of(node):
+                if len(dotted) > 1:
+                    yield dotted[:-1], dotted[-1], binds

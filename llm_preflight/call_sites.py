@@ -8,13 +8,24 @@ checked, never as clean.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 from dataclasses import replace
 from datetime import date
+from pathlib import PurePath
 from typing import Any
 
 from .model_data import active, behaviour, behaviour_models, call_rules
-from .model_positions import ABSENT, UNKNOWN, Call, python_calls
+from .model_positions import (
+    ABSENT,
+    NOTHING_OUTSIDE,
+    UNKNOWN,
+    Call,
+    Module,
+    Outside,
+    outside_changes,
+    python_calls,
+)
 from .retirements import retirement_verdict
 
 RESULTS = ("still_breaks", "needs_review", "swap_only", "ok")
@@ -22,7 +33,10 @@ _KWARGS = "**kwargs"
 
 
 def read_calls(
-    text: str, path: str, provider_of: Callable[[str], str | None]
+    text: str,
+    path: str,
+    provider_of: Callable[[str], str | None],
+    outside: Outside = NOTHING_OUTSIDE,
 ) -> list[Call] | None:
     """The calls of one Python file to judge; None when it does not parse.
 
@@ -30,7 +44,7 @@ def read_calls(
     belongs to the SDK's provider, or when it passes `max_tokens` and a model
     that cannot be read.
     """
-    calls = python_calls(text)
+    calls = python_calls(text, outside)
     if calls is None:
         return None
     return [
@@ -39,6 +53,74 @@ def read_calls(
         if ("model" in call.arguments or call.unread)
         and (call.imported or _may_be_providers(call, provider_of))
     ]
+
+
+def changed_outside(
+    calls: list[Call], sources: dict[str, str], root: str
+) -> dict[str, Outside]:
+    """By path, the module constants of `calls` that a scanned file changes.
+
+    `sources` are the scanned Python files, and `root` the scanned directory's name.
+    """
+    wanted: dict[str, set[str]] = {}
+    for call in calls:
+        if call.scope.constants:
+            wanted.setdefault(call.path, set()).update(call.scope.constants)
+    if not wanted:
+        return {}
+    modules = {path: _module(path, root) for path in sources}
+    by_name: dict[str, list[str]] = {}
+    for path, module in modules.items():
+        by_name.setdefault(module[-1], []).append(path)
+    spelled = [_spells(path, modules[path], names) for path, names in wanted.items()]
+    stems = {modules[path][-1] for path in wanted}
+    rebound: dict[str, set[str]] = {}
+    held: dict[str, set[str]] = {}
+    for path, text in sources.items():
+        if not any(spells(text) for spells in spelled):
+            continue
+        init = ("__init__",) if _is_package(path) else ()
+        for module, name, binds in outside_changes(
+            text, modules[path] + init, root, stems
+        ):
+            for target in _named(module, modules, by_name.get(module[-1], [])):
+                if target in wanted and name in wanted[target] | {"*"}:
+                    (rebound if binds else held).setdefault(target, set()).add(name)
+    return {
+        path: Outside(frozenset(rebound.get(path, ())), frozenset(held.get(path, ())))
+        for path in rebound.keys() | held.keys()
+    }
+
+
+def _is_package(path: str) -> bool:
+    return PurePath(path).stem == "__init__"
+
+
+def _module(path: str, root: str) -> Module:
+    """A file's dotted name below the scanned root; a package is its directory."""
+    parts = PurePath(path).with_suffix("").parts
+    return (parts[:-1] if _is_package(path) else parts) or (root,)
+
+
+def _spells(path: str, module: Module, names: set[str]) -> Callable[[str], bool]:
+    """Whether a text can name the module and one of its constants at all.
+
+    A cheap test that spares parsing every file a second time.
+    """
+    words = "|".join(map(re.escape, sorted(names)))
+    constant = re.compile(rf"\b(?:setattr|delattr|{words})\b")
+    if _is_package(path):  # `from . import NAME` does not spell the package
+        return lambda text: bool(constant.search(text))
+    stem = re.compile(rf"\b{re.escape(module[-1])}\b")
+    return lambda text: bool(stem.search(text) and constant.search(text))
+
+
+def _named(module: Module, modules: dict[str, Module], paths: list[str]) -> list[str]:
+    """The files a dotted name fits best, by its longest tail."""
+    for size in range(len(module), 0, -1):
+        if fits := [p for p in paths if modules[p][-size:] == module[-size:]]:
+            return fits
+    return []
 
 
 def _may_be_providers(call: Call, provider_of: Callable[[str], str | None]) -> bool:

@@ -141,7 +141,7 @@ The [schema](configuration-schema.md#models-data-file) lists every key.
   not: for an old row with an announced retirement, audit and dry-run text calls
   it a `snapshot row`, and the `init` warning does not say that the row is old.
 - Output says which layer answered (`data_source`). Where a row turns a bundled
-  `retired` into a pass, text output says so and `--doctor` warns. An alias
+  `retired` or `retiring` into a pass, text output says so and `--doctor` warns. An alias
   that the bundle does not map (such as `gpt-4o-search-preview`) is the
   exception: a row for it replaces that result with no `Overlay:` line, also
   when the dated rows it could stand for are retired. A fresh `active` row turns

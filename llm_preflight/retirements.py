@@ -512,14 +512,15 @@ def ci_decision(
 def cleared_retirement(name: str, verdict: dict[str, Any]) -> str | None:
     """Text for an overlay row that leaves a bundled retirement not reported."""
     overlay = active()
+    bundled = verdict.get("bundled_status")
     if (
         overlay is None
-        or verdict.get("bundled_status") != "retired"
+        or bundled not in {"retired", "retiring"}
         or verdict["status"] not in {"active", "unknown"}
     ):
         return None
     return (
-        f"{name} is retired in the bundled snapshot; "
+        f"{name} is {bundled} in the bundled snapshot; "
         f"the row in {overlay.label} overrides it"
     )
 

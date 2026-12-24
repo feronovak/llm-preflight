@@ -1077,3 +1077,49 @@ def test_mcp_judging_tools_do_not_read_the_workspace_overlay(tool, arguments, pr
     result = _call(project, tool, **arguments)
 
     assert "models.json" not in json.dumps(result)
+
+
+@pytest.fixture
+def retiring_row(monkeypatch):
+    """A bundled row with an announced retirement that stays ahead of any clock."""
+    row = _retirement("deprecated", retirement_date="2999-01-01")
+    monkeypatch.setitem(
+        retirements.PUBLIC_RETIREMENTS, ("openai", "gpt-going-test"), row
+    )
+    return "gpt-going-test"
+
+
+@pytest.mark.parametrize(
+    "command", ["audit", "dry-run", "doctor", "doctor-json", "migrate", "init"]
+)
+def test_overlay_clearing_a_retiring_row_says_so(
+    command, project, retiring_row, monkeypatch, capsys
+):
+    _overlay(project, retirements={"openai": {retiring_row: _retirement()}})
+    config = _config(project, _model(retiring_row))
+    source = project / "src"
+    source.mkdir()
+    (source / "app.py").write_text(f'MODEL = "{retiring_row}"\n')
+    arguments = {
+        "audit": ["--audit-source", source],
+        "dry-run": [config, "--dry-run"],
+        "doctor": [config, "--doctor"],
+        "doctor-json": [config, "--doctor", "--json"],
+        "migrate": ["migrate", config],
+        "init": [
+            *("init", "new.json", "--template", "provider", "--provider", "openai"),
+            *("--model", retiring_row, "--api-key-env", "SOME_VAR"),
+        ],
+    }[command]
+
+    _, out, err = _run(monkeypatch, capsys, *arguments)
+
+    note = (
+        f"openai:{retiring_row} is retiring in the bundled snapshot; "
+        f"the row in {DEFAULT} overrides it"
+    )
+    if command == "doctor-json":
+        checks = json.loads(out)["checks"]
+        assert [c["severity"] for c in checks if c["message"] == note] == ["warning"]
+    else:
+        assert note in out + err

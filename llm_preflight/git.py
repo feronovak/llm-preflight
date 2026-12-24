@@ -59,9 +59,14 @@ _DRIVER_OPTIONS = ("--ext-diff", "--textconv")
 
 
 def run_git(
-    repository: Path, *arguments: str, check: bool = True
+    repository: Path,
+    *arguments: str,
+    check: bool = True,
+    untranslated: bool = False,
 ) -> subprocess.CompletedProcess[str]:
     """Run Git in repository with every command its configuration names disabled.
+
+    `untranslated` keeps Git's messages in English, for a caller that reads them.
 
     Raises FileNotFoundError when Git is not installed, CalledProcessError when
     Git fails and check is true, and ValueError when a configured filter driver
@@ -82,6 +87,8 @@ def run_git(
     ]
     environment = _environment()
     overrides = _filter_overrides(command, environment)
+    if untranslated:
+        environment["LC_ALL"] = "C"
     # No shell is used; callers pass fixed arguments or a validated reference.
     return subprocess.run(  # nosec B603
         [*command, *overrides, subcommand, *_SUBCOMMANDS[subcommand], *rest],
@@ -150,11 +157,16 @@ def _filter_overrides(command: list[str], environment: dict[str, str]) -> list[s
     return overrides
 
 
-def unopened_directories(stderr: str) -> list[str]:
-    """Directories Git warned it could not open; any other warning is the root."""
+def unopened_directories(stderr: str, *, other_is_root: bool = True) -> list[str]:
+    """Directories Git warned it could not open.
+
+    Any other warning counts as the root, unless `other_is_root` is false.
+    """
     found: list[str] = []
     for line in stderr.splitlines():
         match = _UNOPENED.search(line)
+        if match is None and not other_is_root:
+            continue
         directory = Path(match["directory"]) if match else Path(".")
         if directory.is_absolute() or ".." in directory.parts:
             continue

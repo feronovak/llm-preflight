@@ -368,7 +368,7 @@ def test_a_git_warning_about_something_else_leaves_the_audit_alone(tmp_path):
     assert report["file_selection"] == "git"
     assert report["files_scanned"] == 2
     assert report["files_unreadable"] == 0
-    assert report["decision"] == "pass"
+    assert report["decision"] == "none"
 
 
 @requires_git

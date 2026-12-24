@@ -329,7 +329,7 @@ def _git_files(root: Path) -> tuple[list[Path], list[Path]] | str:
             ["--cached", "--recurse-submodules"],
             ["--others", "--exclude-standard"],
         ):
-            listed = run_git(root, "ls-files", "-z", *arguments)
+            listed = run_git(root, "ls-files", "-z", *arguments, untranslated=True)
             paths.extend(item for item in listed.stdout.split("\0") if item)
             warnings += listed.stderr
     except FileNotFoundError:
@@ -341,9 +341,11 @@ def _git_files(root: Path) -> tuple[list[Path], list[Path]] | str:
     except ValueError as exc:
         return f"git could not list files: {exc}"
     files: list[Path] = []
-    # Git names these from the top of the work tree, not from root.
+    # Git also warns about settings files it cannot open, which hide no source.
+    # It names folders from the top of the work tree, not from root.
     unlisted = [
-        root / folder.removeprefix(prefix) for folder in unopened_directories(warnings)
+        root / folder.removeprefix(prefix)
+        for folder in unopened_directories(warnings, other_is_root=False)
     ]
     for item in dict.fromkeys(paths):
         relative = Path(item)

@@ -2272,7 +2272,51 @@ def _create_catalog_env_file(env_path: Path) -> None:
     write_private_text(env_path, _ENV_TEMPLATE, label=".env.production")
 
 
-def _watch_new_main(argv: list[str], prog: str | None = None) -> None:
+def _removal_notice(old: str, use: str) -> None:
+    command = _display_command()
+    print(f"{command}: notice: 3.0.0 removes {old}; use {use}", file=sys.stderr)
+
+
+def _refresh_removal_notice(args: argparse.Namespace) -> None:
+    """Name the paid flags of `catalog refresh` that were given, and the way on."""
+    given = {
+        "--test": args.test,
+        "--interactive": args.interactive,
+        "--smoke": args.smoke,
+        "--tests": args.tests is not None,
+        "--dry-run": args.dry_run,
+        "--no-save": args.no_save,
+        "--output-dir": args.output_dir is not None,
+    }
+    removed = [flag for flag, used in given.items() if used]
+    if not removed:
+        return
+    command = _display_command()
+    run = [command, "CANDIDATES"]
+    if args.interactive:
+        run.append("--interactive")
+        if not args.no_save:  # a run refuses --approve-to without a saved result
+            run += ["--approve-to", "APPROVED"]
+    if args.smoke:
+        run.append("--smoke")
+    if args.tests is not None and not args.interactive:  # the session asks
+        run += ["--tests", "LIST"]
+    if args.dry_run:
+        run.append("--dry-run")
+    if args.no_save:
+        run.append("--no-save")
+    if args.output_dir is not None:
+        run += ["--output-dir", "DIR"]
+    _removal_notice(
+        f"{', '.join(removed)} from catalog refresh",
+        f"{command} catalog prepare WATCH_CONFIG --against APPROVED "
+        f"--output CANDIDATES, then {' '.join(run)}",
+    )
+
+
+def _watch_new_main(
+    argv: list[str], prog: str | None = None, *, include_approved: bool = False
+) -> None:
     parser = _Parser(prog=prog, description="Watch provider catalogs for new models")
     parser.add_argument("config", type=Path, help="watch benchmark JSON configuration")
     parser.add_argument("--snapshot", type=Path, help="local catalog snapshot path")
@@ -2306,10 +2350,12 @@ def _watch_new_main(argv: list[str], prog: str | None = None) -> None:
     parser.add_argument("--interactive", action="store_true")
     parser.add_argument("--json", action="store_true")
     parser.add_argument("--no-save", action="store_true")
-    parser.add_argument("--output-dir", type=Path, default=Path("results"))
+    parser.add_argument("--output-dir", type=Path)
     parser.add_argument("--no-env-file", action="store_true")
     parser.add_argument("--env-file", type=Path)
     args = parser.parse_args(argv)
+    _refresh_removal_notice(args)
+    args.output_dir = args.output_dir or Path("results")
     if args.no_env_file and args.env_file:
         parser.error("--no-env-file cannot be combined with --env-file")
     if (args.test or args.interactive or args.write_config) and not args.against:
@@ -2420,7 +2466,8 @@ def _watch_new_main(argv: list[str], prog: str | None = None) -> None:
                 f"{args.write_config} already exists; use --replace to update it"
             )
         config = without_prompt_files(watch_config)
-        config["models"] = catalog_output(candidates)
+        incumbents = approved_models if include_approved else []
+        config["models"] = incumbents + catalog_output(candidates)
         config["discovery"] = []
         args.write_config.write_text(
             json.dumps(redact_secrets(config), indent=2) + "\n", encoding="utf-8"
@@ -2910,7 +2957,7 @@ def _catalog_main(argv: list[str]) -> None:
         ]
         if args.replace:
             forwarded.append("--replace")
-        _watch_new_main(forwarded)
+        _watch_new_main(forwarded, include_approved=True)
         return
     parser.error("choose refresh or prepare")
 
@@ -4033,6 +4080,8 @@ def _gate_main(argv: list[str]) -> None:
     )
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
+    if args.profiles is not None:
+        _removal_notice("--profiles", "--tests")
     if args.profiles and args.tests:
         parser.error("--profiles cannot be combined with --tests")
     tests = args.tests or args.profiles
@@ -4303,6 +4352,7 @@ def main() -> None:
             raise SystemExit(2) from None
         return
     if len(sys.argv) > 1 and sys.argv[1] == "watch-new":
+        _removal_notice("watch-new", f"{_display_command()} catalog refresh")
         try:
             _watch_new_main(sys.argv[2:], prog=f"{_display_command()} watch-new")
         except (KeyboardInterrupt, EOFError) as exc:
@@ -4315,6 +4365,7 @@ def main() -> None:
             raise SystemExit(2) from None
         return
     if len(sys.argv) > 1 and sys.argv[1] == "approve-model":
+        _removal_notice("approve-model", f"{_display_command()} models approve")
         try:
             _approve_model_main(sys.argv[2:])
         except (KeyboardInterrupt, EOFError):
@@ -4530,6 +4581,13 @@ def main() -> None:
     )
     _add_models_data_argument(parser)
     args = parser.parse_args()
+    for old, given, use in (
+        ("--init", args.init is not None, f"{_display_command()} init"),
+        ("--fail-fast", args.fail_fast, "--stop-on any-fail"),
+        ("--profiles", args.profiles is not None, "--tests"),
+    ):
+        if given:
+            _removal_notice(old, use)
     # --init and --diff read no model facts, so a broken overlay cannot stop them.
     reads_models = args.init is None and not args.diff
     overlay = _load_models_data(parser, args.models_data) if reads_models else None

@@ -134,7 +134,10 @@ def require_prompt_selection(config: dict[str, Any], profiles: Any) -> None:
     """Refuse a config with no top-level prompt when no test is selected, and
     one whose `prompt` is a list or an object."""
     if "prompt" not in config and not profiles:
-        raise ValueError("select a custom prompt before running the benchmark")
+        raise ValueError(
+            "select a custom prompt before running the benchmark: use "
+            "--prompt NAME or --tests NAME,..., or set 'profiles' in the config"
+        )
     if isinstance(prompt := config.get("prompt"), (list, dict)):
         kind = type(prompt).__name__
         raise ValueError(f"'prompt' must be a string, got {kind}")  # noqa: TRY004
@@ -176,21 +179,11 @@ def validate_prompt_type(config: dict[str, Any]) -> None:
     _reject_number_or_boolean(config, "prompt", "a string")
 
 
-def _drop_null_settings(config: dict[str, Any]) -> None:
-    """Remove a null `validation`, and a null `prompt` beside `prompts`, so
-    each reads as not set. A null `prompt` alone still loads."""
-    prompts = config.get("prompts")
-    nullable = [(config, "validation")]
-    if prompts:
-        nullable.append((config, "prompt"))
-    nullable += [
-        (prompt, "validation")
-        for prompt in (prompts if isinstance(prompts, list) else [])
-        if isinstance(prompt, dict)
-    ]
-    for settings, key in nullable:
-        if settings.get(key, ...) is None:
-            del settings[key]
+def _drop_null_prompt(config: dict[str, Any]) -> None:
+    """Remove a null `prompt` beside `prompts`, so it reads as not set. A null
+    `prompt` alone still loads."""
+    if config.get("prompts") and config.get("prompt", ...) is None:
+        del config["prompt"]
 
 
 def benchmark_name(config: dict[str, Any]) -> str:
@@ -199,16 +192,22 @@ def benchmark_name(config: dict[str, Any]) -> str:
     return "llm-benchmark" if name is None else str(redact_secrets(name))
 
 
+def result_model_name(model: dict[str, Any]) -> str:
+    """The name a result gives a model: its `name` as text, else its model ID."""
+    name = model.get("name")
+    return str(model.get("model") if name is None else redact_secrets(name))
+
+
 def validate_config_shape(config: Any) -> None:
     """Raise a config error naming the field when a config key has the wrong type.
 
     Only values that failed with a traceback are rejected; falsy and iterable
-    values that earlier versions accepted still load. Some null settings are
-    removed, see `_drop_null_settings`.
+    values that earlier versions accepted still load. A null `prompt` beside
+    `prompts` is removed.
     """
     if not isinstance(config, dict):
         raise ValueError(f"config must be a JSON object, got {type(config).__name__}")  # noqa: TRY004
-    _drop_null_settings(config)
+    _drop_null_prompt(config)
     _reject_number_or_boolean(config, "models", "a list")
     profiles = config.get("profiles")
     if profiles and not (
@@ -337,7 +336,7 @@ def select_custom_prompt(config: dict[str, Any], name: str) -> dict[str, Any]:
             },
             selected.get("presets"),
         )
-    if "validation" in prompt:
+    if prompt.get("validation") is not None:
         selected["validation"] = dict(prompt["validation"])
         selected.pop("validation_fixtures", None)
     if "validation_fixtures" in prompt:
@@ -1165,7 +1164,7 @@ def run_benchmark(
                         sample.pop("response", None)
                     samples.append(sample)
         model_result = {
-            "name": model.get("name", model["model"]),
+            "name": result_model_name(model),
             "model": model["model"],
             "provider": model.get("provider", "openai_compatible"),
             # What the provider said answered, warmups included; never inferred.

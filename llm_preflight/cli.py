@@ -1224,11 +1224,19 @@ def _output_retirements(plan: dict[str, Any], today: date) -> list[dict[str, Any
     ]
 
 
+def _plan_benchmark(plan: dict[str, Any]) -> Any:
+    """The plan's name as a result names it. The plan keeps a null `name`, so
+    receipts written for it still verify."""
+    return "llm-benchmark" if plan["benchmark"] is None else plan["benchmark"]
+
+
 def dry_run_output(plan: dict[str, Any], today: date | None = None) -> dict[str, Any]:
     """Copy of a plan for stdout: each row's `base_url` masked, and where each
     model fact came from. Receipts hash the plan, never this copy."""
     today = today or today_utc()
     output = {**plan, "models_data": model_data.active_label()}
+    if "benchmark" in plan:
+        output["benchmark"] = _plan_benchmark(plan)
     if "retirements" in plan:
         output["retirements"] = {
             **plan["retirements"],
@@ -1293,7 +1301,7 @@ def _format_dry_run_plan(plan: dict[str, Any]) -> str:
     )
     lines = [
         "=== RUN PLAN ===",
-        f"Benchmark: {plan['benchmark']}",
+        f"Benchmark: {_plan_benchmark(plan)}",
         f"Models: {models}",
         f"Tests: {', '.join(plan['tests'])}",
         (

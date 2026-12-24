@@ -40,6 +40,7 @@ from .retirements import (
 from .runner import (
     benchmark_name,
     profile_selector_text,
+    result_model_name,
     run_counts,
     select_test_profiles,
     validate_config_shape,
@@ -878,7 +879,7 @@ _SOURCE_MODEL_KEYS = ("adapter", "response", "latency_seconds", "ttft_seconds")
 
 def _entry_name(entry: dict[str, Any]) -> Any:
     """The name a run gives a model: its `name`, else its model ID."""
-    return entry.get("name", entry.get("model"))
+    return result_model_name(entry)
 
 
 def _matching_source_model(

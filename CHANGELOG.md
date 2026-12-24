@@ -6,7 +6,7 @@ All notable changes to this project are documented here.
 
 ### Fixed
 
-- A finished run is no longer lost when the config has `"validation": null`, a `name` that is `null` or not text, or a very long `name`. A null `validation` or `name` now counts as not set, as does a null `prompt` beside `prompts`, and the result file name is shortened.
+- A finished run is no longer lost when the config has `"validation": null`, a config or model `name` that is `null` or not text, or a very long config `name`. A null `validation` or `name` now counts as not set, as does a null `prompt` beside `prompts`; a model without a name is shown by its model ID, and the result file name is shortened.
 - Breaking: a `prompt` that is a list or an object, or a `null` with nothing else to send, was accepted and the run failed after its requests with nothing saved. The run now exits 2 before any request, and `--dry-run` also refuses a list or an object.
 - Breaking: a config with `prompts` but no `prompt` was planned as if the prompt were empty, so `--dry-run` and the MCP `dry_run_plan` tool showed too low a cost. With no prompt selected they now refuse it, as a run does: `--dry-run` and `canary approve` exit 2 where they could exit 0. Select with `--prompt NAME` or `--tests NAME,...`, or set `profiles`. See [the CLI reference](docs/reference/cli.md).
 - Breaking: `--quick` ignored a config given with it, spend limits included. Its `max_requests`, `max_estimated_cost_usd` and `require_current_pricing` now apply, so a quick run over a limit exits 2, as does a config file that does not load.

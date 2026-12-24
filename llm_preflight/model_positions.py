@@ -1471,15 +1471,14 @@ def _assigned(tokens: list[re.Match[str]], index: int) -> bool:
 
 def _yaml_keys(text: str, spans: Iterable[tuple[int, int]]) -> set[tuple[int, int]]:
     """The quoted keys, written `"a":` or `? "a"`."""
-    starts = line_starts(text)
+    split = list(_lines(text))  # as the YAML reader splits them
+    starts = [offset for offset, _ in split]
     lines: dict[int, tuple[int, int]] = {}  # where code ends, and a `? "` key starts
     keys = set()
     for start, end in spans:
         number = bisect_right(starts, start) - 1
         if number not in lines:
-            begin = starts[number]
-            stop = starts[number + 1] if number + 1 < len(starts) else len(text)
-            line = text[begin:stop].rstrip("\r\n")
+            begin, line = split[number]
             explicit = _YAML_EXPLICIT_KEY.match(line)
             lines[number] = (
                 begin + len(_without_comment(line)),

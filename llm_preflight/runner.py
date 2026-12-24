@@ -138,7 +138,12 @@ def require_prompt_selection(config: dict[str, Any], profiles: Any) -> None:
             "select a custom prompt before running the benchmark: use "
             "--prompt NAME or --tests NAME,..., or set 'profiles' in the config"
         )
-    if isinstance(prompt := config.get("prompt"), (list, dict)):
+    require_text_prompt(config.get("prompt"))
+
+
+def require_text_prompt(prompt: Any) -> None:
+    """Refuse a prompt that is a list or an object."""
+    if isinstance(prompt, (list, dict)):
         kind = type(prompt).__name__
         raise ValueError(f"'prompt' must be a string, got {kind}")  # noqa: TRY004
 

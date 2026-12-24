@@ -138,29 +138,37 @@ def _repository_root(project: Path) -> Path:
     return next((path for path in parents if (path / ".git").exists()), start)
 
 
+def _source_lines(path: Path) -> list[str]:
+    """The file's lines; none when it cannot be read."""
+    try:
+        if not path.is_file():
+            return []
+        text = path.read_text(encoding="utf-8", errors="surrogateescape")
+    except (OSError, ValueError):
+        return []
+    return text.splitlines()
+
+
 def _line_hashes(project: Path, triggers: list[dict[str, Any]]) -> list[str]:
     """Tell unknown models apart by their line, which is never kept or printed.
 
     A deleted or staged-only copy is not in the work tree, so it has no hash.
     """
     root = _repository_root(project)
+    files: dict[str, list[str]] = {}
     hashes = []
     for trigger in triggers:
         if trigger.get("kind") != "model_id" or trigger.get("model") is not None:
             continue
         number = trigger.get("line")
-        if trigger.get("change") or not isinstance(number, int) or number < 1:
+        if trigger.get("change") or not isinstance(number, int):
             continue
-        try:
-            path = root / str(trigger.get("path"))
-            if not path.is_file():
-                continue
-            text = path.read_text(encoding="utf-8", errors="surrogateescape")
-            line = text.splitlines()[number - 1]
-        except (OSError, ValueError, IndexError):
-            continue
-        encoded = line.encode("utf-8", "surrogateescape")
-        hashes.append(hashlib.sha256(encoded).hexdigest())
+        name = str(trigger.get("path"))
+        if name not in files:
+            files[name] = _source_lines(root / name)
+        if 0 < number <= len(files[name]):
+            encoded = files[name][number - 1].encode("utf-8", "surrogateescape")
+            hashes.append(hashlib.sha256(encoded).hexdigest())
     return hashes
 
 

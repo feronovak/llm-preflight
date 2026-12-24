@@ -165,6 +165,9 @@ Messages calls in your Python files. The same results reach the MCP
 - A behaviour entry in your models data file takes `refused_with`, for a value
   the model refuses next to another argument.
 
+Since 2.34.0 the MCP server's guidance also tells an agent to report the calls
+that still break or need review, also when the retirement decision is `pass`.
+
 See [calls that still break after a swap](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/retirements.md#calls-that-still-break-after-a-swap).
 No model is new in this release.
 

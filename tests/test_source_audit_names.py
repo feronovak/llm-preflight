@@ -243,6 +243,26 @@ def test_an_id_behind_unknown_text_gets_no_verdict_and_no_name(tmp_path, written
     ]
 
 
+@pytest.mark.parametrize("written", ["OpenAI/gpt-4-0314", "models/gemini-2.5-pro"])
+def test_a_known_prefix_in_any_case_keeps_the_verdict(tmp_path, written):
+    references = audit_source_text(tmp_path / "c.yaml", f"model: {written}\n", TODAY)[
+        "references"
+    ]
+
+    assert [(r["model"], r["retirement"]["status"]) for r in references] == [
+        (written, "retired")
+    ]
+
+
+def test_all_lists_a_priced_model_without_a_retirement_row(
+    monkeypatch, tmp_path, capsys
+):
+    (tmp_path / "c.yaml").write_text("model: gpt-6.1-sol\n")
+    monkeypatch.chdir(tmp_path)
+
+    assert "gpt-6.1-sol" in _cli(monkeypatch, capsys, "--audit-source", ".", "--all")
+
+
 def test_an_id_with_a_version_suffix_keeps_only_the_bundled_stem(tmp_path):
     references = audit_source_text(
         tmp_path / "c.yaml", "model: gpt-4o@zzmark\n", TODAY
@@ -255,6 +275,7 @@ def test_an_id_with_a_version_suffix_keeps_only_the_bundled_stem(tmp_path):
     "written",
     [
         "GPT-4O",
+        "GPT-6.1-SOL",
         "openai/gpt-4o",
         "openrouter/openai/gpt-4o",
         "claude-sonnet-4-latest",

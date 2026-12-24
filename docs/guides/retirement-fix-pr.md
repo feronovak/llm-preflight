@@ -4,7 +4,7 @@
 
 A model ID your repository names can be retired. This workflow opens a draft
 pull request that replaces it with the replacement the provider names, runs
-the no-spend checks, and, only after a repository member approves one bounded
+the no-spend checks, and, only after a repository member with write access approves one bounded
 paid check, runs your contract against the replacement and reports `pass`,
 `fail` or `inconclusive`. It never merges anything. It runs in your own GitHub
 Actions with your own keys; llm-preflight hosts no service and collects no
@@ -53,7 +53,7 @@ The template has two jobs.
 | Job | Runs on | Can | Cannot |
 |---|---|---|---|
 | `prepare` | `schedule`, `workflow_dispatch` | push the `llm-preflight/retirement-fix` branch, open or update the draft pull request (`contents: write`, `pull-requests: write`) | read a secret, call a provider |
-| `approved-check` | `issue_comment`, from an owner, member or collaborator | run the one paid check, edit the pull request body, mark it ready (`contents: read`, `pull-requests: write`) | push, merge |
+| `approved-check` | `issue_comment`, from an owner, member or collaborator with write access | run the one paid check, edit the pull request body, mark it ready (`contents: read`, `pull-requests: write`) | push, merge |
 
 `approved-check` checks out the default branch and never the pull request
 head, so the contract it runs and the key it holds are never exposed to the
@@ -113,21 +113,25 @@ The body prints one line with the request count and cost ceiling of the plan:
 /llm-preflight approve requests=8 max-usd=0.0040 plan=1a2b3c4d
 ```
 
-A repository owner, member or collaborator copies it into a comment on the pull
-request. The comment must hold exactly that line. The check runs only when the
+A repository owner, member or collaborator with write access copies it into a
+comment on the pull request. The comment must hold exactly that line. The check runs only when the
 plan rebuilt from the default branch now has the same 8-hex prefix and its
 possible requests and maximum cost fit inside the numbers in the comment; one
 comment gives at most one run, and re-running the job does not run it again
 (comment again to approve). The workflow `if:` checks the
 commenter's association; the Action step checks it again, and also that the pull
 request is the open `llm-preflight/retirement-fix` branch of this repository, so
-a copied workflow that drops the `if:` still refuses a stranger. It also skips when the pull
+a copied workflow that drops the `if:` still refuses a stranger. The step also
+asks GitHub for the commenter's permission on the repository and skips unless
+it is `write` or `admin` (`maintain` counts as `write`); if GitHub does not
+answer, the job fails before any request. It also skips when the pull
 request is not a single commit on the tip of the default branch that the check
 tests; run `prepare` again, then comment.
 
 | Result | The pull request |
 |---|---|
 | `pass` | the body shows the verdict, the requests made and the tested default-branch commit; it is marked ready for review |
+| `pass`, but the pull request head moved during the check | the body shows the verdict; it stays a draft, or goes back to one if an earlier check had marked it ready; the job ends with exit 1 |
 | `fail` or `inconclusive` | the body shows the reason; it stays a draft, or goes back to one if an earlier check had marked it ready; the job ends with exit 1 or 3 |
 | refused (other text, another plan, lower bounds) | nothing changes and no request is made; the job ends with exit 2 and a reason in the log |
 

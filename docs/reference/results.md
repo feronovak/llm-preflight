@@ -322,7 +322,8 @@ byte of a name that is not UTF-8 is written as a backslash escape such as
 `\xff`. `network_accessed` is always `false`,
 `files_scanned` counts the selected files that were read as UTF-8 text,
 `files_unreadable` the selected files that were not (such as UTF-16 files or
-files the user may not read), and `file_selection` names how
+files the user may not read) plus the folders that could not be listed, outside
+the skipped ones, and `file_selection` names how
 they were selected: `git` (tracked files, including initialized submodules,
 plus untracked files `.gitignore` does not exclude, including those of an
 untracked nested repository), `filesystem` (every file under the path) or
@@ -346,7 +347,9 @@ file itself is not audited. `findings` lists the references with unknown pricing
 retiring, stale or `alias_unmapped` verdict (an alias such as `gpt-4o-search-preview` with
 dated snapshot rows but no safe single mapping, with its `alias_candidates`). `decision` (`fail`, `inconclusive`, `pass` or
 `none`) is the worst retirement decision across all references and drives
-the `--ci` exit code, with one exception: an `inconclusive` caused only by
+the `--ci` exit code. When a selected file could not be read or a folder could not be listed, it is
+`inconclusive`, unless a retired model makes it `fail`. One exception applies
+to the exit code when `files_unreadable` is 0: an `inconclusive` caused only by
 `stale` rows on active models exits 0 unless you add `--require-fresh-data`
 (a stale models data file row over a bundled retired or retiring one still
 exits 3). When `files_scanned` is 0, including when every

@@ -1,6 +1,6 @@
 # Set up a real project
 
-**Last reviewed:** 2026-12-22 · **As of:** v2.34.1
+**Last reviewed:** 2026-12-22
 
 Use one representative request from your application and a rule its consumer
 actually enforces. This example routes a known billing ticket and rejects the

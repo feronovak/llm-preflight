@@ -128,6 +128,76 @@ def test_change_plan_recommends_a_dry_run_that_runs(tmp_path, monkeypatch, capsy
     assert json.loads(out)["tests"] == ["one", "two"]
 
 
+@pytest.mark.parametrize(
+    "settings",
+    [{"prompt": None}, {"prompt": "Hi.", "environments": {"ci": {"prompt": None}}}],
+    ids=["config", "environment"],
+)
+@pytest.mark.parametrize("mode", [["--dry-run"], ["--no-save"]], ids=["plan", "run"])
+def test_null_prompt_counts_as_not_set(tmp_path, monkeypatch, capsys, settings, mode):
+    config = _config(
+        tmp_path, **settings, prompts=[{"name": "one", "prompt": "Reply ok."}]
+    )
+    environment = ["--env", "ci"] if "environments" in settings else []
+
+    code, _, err = _cli(monkeypatch, capsys, config, *environment, *mode)
+
+    assert code == 2, err
+    assert SELECT_PROMPT in err
+
+
+def test_null_prompt_alone_is_refused_before_any_request(tmp_path, monkeypatch, capsys):
+    config = _config(tmp_path, prompt=None)
+
+    code, _, err = _cli(monkeypatch, capsys, config, "--no-save")
+
+    assert code == 2, err
+    assert "'prompt' must be a string, got null" in err
+
+
+def test_null_prompt_does_not_stop_a_built_in_test(tmp_path, monkeypatch, capsys):
+    config = _config(tmp_path, prompt=None)
+    results = tmp_path / "results"
+
+    code, _, err = _cli(
+        monkeypatch,
+        capsys,
+        *(config, "--tests", "quick-migration-check", "--output-dir", results),
+    )
+
+    assert code == 1, err  # the mock reply fails the built-in test
+    assert len(list(results.glob("*.summary.md"))) == 1
+
+
+@pytest.mark.parametrize("prompt", [["a"], {"a": 1}], ids=["list", "object"])
+@pytest.mark.parametrize("mode", [["--dry-run"], ["--no-save"]], ids=["plan", "run"])
+def test_prompt_that_is_not_text_is_refused(
+    tmp_path, monkeypatch, capsys, prompt, mode
+):
+    config = _config(tmp_path, prompt=prompt)
+
+    code, _, err = _cli(monkeypatch, capsys, config, *mode)
+
+    assert code == 2, err
+    assert "'prompt' must be a string" in err
+
+
+@pytest.mark.parametrize(
+    "names", [["a,b"], ["a,b", "c"], ["a,b", "c,d"]], ids=["one", "mixed", "all"]
+)
+def test_change_plan_handles_a_comma_in_a_prompt_name(
+    tmp_path, monkeypatch, capsys, names
+):
+    prompts = [{"name": name, "prompt": "Reply ok."} for name in names]
+    config = load_config(_config(tmp_path, prompt=..., prompts=prompts))
+
+    command = cli._change_plan_commands(config, tmp_path / "benchmark.json")[-1]
+    args = shlex.split(command.removeprefix(cli._display_command()))
+    code, _, err = _cli(monkeypatch, capsys, *args)
+
+    assert code == 0, err
+
+
 def test_canary_does_not_approve_prompts_without_a_selection(
     tmp_path, monkeypatch, capsys
 ):

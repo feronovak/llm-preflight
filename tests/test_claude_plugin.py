@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from llm_preflight import __version__
+from llm_preflight import __version__, mcp
 
 ROOT = Path(__file__).parent.parent
 PLUGIN = ROOT / "plugins/llm-preflight"
@@ -552,3 +552,18 @@ def test_codex_discovers_no_hook_in_the_shared_plugin():
     assert not (PLUGIN / "hooks/hooks.json").exists()
     codex = json.loads((PLUGIN / ".codex-plugin/plugin.json").read_text())
     assert "hooks" not in codex
+
+
+def test_the_skill_names_every_mcp_tool():
+    skill = (PLUGIN / "skills/llm-preflight/SKILL.md").read_text()
+
+    missing = [t["name"] for t in mcp._tools() if f"`{t['name']}`" not in skill]
+
+    assert missing == []
+
+
+def test_the_skill_does_not_say_draft_contract_reads_a_config():
+    skill = " ".join((PLUGIN / "skills/llm-preflight/SKILL.md").read_text().split())
+
+    assert "the other MCP tools read an existing config" not in skill
+    assert "`draft_contract` needs no config" in skill

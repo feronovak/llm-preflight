@@ -28,6 +28,7 @@ PREPARE_STEP = "Open or update the retirement fix pull request"
 
 SITECUSTOMIZE = """
 import os
+import signal
 from datetime import date
 
 from llm_preflight import cli, retirements
@@ -49,6 +50,15 @@ def benchmark(config, **kwargs):
     with open(os.environ["CALLS_FILE"], "a") as handle:
         handle.write("request\\n")
     state = os.environ.get("SMOKE_STATE", "pass")
+    if state == "broken":
+        # The CLI exits 2 for this too, after its requests.
+        raise ValueError("a provider request may already have been sent")
+    if state == "interrupted":
+        raise KeyboardInterrupt
+    if state == "killed":
+        # The runner kills a cancelled step's shell while the request runs.
+        os.kill(os.getppid(), signal.SIGKILL)
+        os._exit(137)
     return {
         "decision": {"state": state, "reason": "canned " + state},
         "models": [{"samples": [{"ok": True, "attempts": 1}, {"ok": True}]}],
@@ -115,10 +125,17 @@ command = args[:2]
 if command == ["repo", "view"]:
     answer(option("--json"), {"defaultBranchRef": {"name": "main"}}, option("--jq"))
 elif command == ["pr", "list"]:
-    numbers = [{"number": 1}] if (state / "number").exists() else []
-    if option("--json") != "number":
-        sys.exit("gh: unknown JSON field: " + str(option("--json")))
-    done = subprocess.run(["jq", "-r", option("--jq")], input=json.dumps(numbers),
+    # A fork's pull request with the same branch name matches --head too, and
+    # the newest comes first.
+    pulls = [{"number": int(n), "isCrossRepository": True}
+             for n in get("fork_prs").split()]
+    if (state / "number").exists():
+        pulls.append({"number": 1, "isCrossRepository": False})
+    fields = option("--json").split(",")
+    if set(fields) - {"number", "isCrossRepository"}:
+        sys.exit("gh: unknown JSON field: " + option("--json"))
+    listed = [{f: pull[f] for f in fields} for pull in pulls]
+    done = subprocess.run(["jq", "-r", option("--jq")], input=json.dumps(listed),
                           capture_output=True, text=True, check=True)
     sys.stdout.write(done.stdout)
 elif command == ["pr", "create"]:
@@ -127,6 +144,8 @@ elif command == ["pr", "create"]:
     put("title", option("--title"))
     shutil.copy(option("--body-file"), state / "body")
 elif command == ["pr", "edit"]:
+    if get("edit_error"):
+        sys.exit("gh: HTTP 502")
     if option("--title"):
         put("title", option("--title"))
     shutil.copy(option("--body-file"), state / "body")
@@ -879,3 +898,92 @@ def test_prepare_omits_allow_dirty_for_an_older_package(sandbox):
 
     assert result.returncode == 0, result.stderr
     assert "gpt-5.6-luna" in sandbox.remote_file(BRANCH, "app.py")
+
+
+@pytest.mark.parametrize("own", [False, True], ids=["none-open", "one-open"])
+def test_fork_pull_request_with_the_branch_name_is_never_taken(sandbox, own):
+    if own:
+        assert sandbox.prepare(sandbox.checkout()).returncode == 0
+        sandbox.push_to_main("late.py", 'MODEL = "gpt-4o"\n')
+    (sandbox.gh_state / "fork_prs").write_text("7")
+    before = len(sandbox.gh_log()) if own else 0
+
+    result = sandbox.prepare(sandbox.checkout())
+
+    assert result.returncode == 0, result.stderr
+    calls = sandbox.gh_log()[before:]
+    assert not any(c.startswith(("pr edit 7", "pr ready 7")) for c in calls)
+    expected = "pr edit 1" if own else "pr create"
+    assert any(c.startswith(expected) for c in calls)
+
+
+@pytest.mark.parametrize("state", ["fail", "inconclusive"])
+def test_a_later_approval_that_does_not_pass_undoes_ready(prepared, state):
+    line = prepared.approval_line()
+    assert prepared.approve(prepared.checkout(), line).returncode == 0
+    assert prepared.pr("draft") == "false"
+
+    result = prepared.approve(prepared.checkout(), line, smoke=state)
+
+    assert result.returncode != 0, result.stderr
+    assert prepared.pr("draft") == "true"
+
+
+PAID_NOTICE = "provider requests may already have been billed"
+
+
+@pytest.mark.parametrize("state", ["interrupted", "killed"])
+def test_a_cancelled_approved_check_says_money_was_spent(prepared, state):
+    result = prepared.approve(
+        prepared.checkout(), prepared.approval_line(), smoke=state
+    )
+
+    assert result.returncode != 0
+    summary = (prepared.root / "summary.md").read_text()
+    assert PAID_NOTICE in summary
+    assert "no paid request was made" not in summary
+
+
+@pytest.mark.parametrize("state", ["pass", "fail"])
+def test_a_finished_approved_check_has_no_cancel_notice(prepared, state):
+    prepared.approve(prepared.checkout(), prepared.approval_line(), smoke=state)
+
+    assert PAID_NOTICE not in (prepared.root / "summary.md").read_text()
+
+
+def test_a_check_that_breaks_after_its_requests_keeps_the_billing_notice(prepared):
+    result = prepared.approve(
+        prepared.checkout(), prepared.approval_line(), smoke="broken"
+    )
+
+    assert result.returncode == 2
+    assert prepared.provider_requests() == 1
+    summary = (prepared.root / "summary.md").read_text()
+    assert PAID_NOTICE in summary
+    assert "no paid request was made" not in summary
+
+
+def test_a_refused_approval_says_no_request_was_made(prepared):
+    comment = prepared.approval_line() + "\nplease go ahead"
+
+    result = prepared.approve(prepared.checkout(), comment)
+
+    assert result.returncode == 2
+    summary = (prepared.root / "summary.md").read_text()
+    assert "no paid request was made" in summary
+    assert PAID_NOTICE not in summary
+
+
+@pytest.mark.parametrize("failure", ["broken", "edit_error"])
+def test_a_later_approval_undoes_ready_even_when_the_step_breaks(prepared, failure):
+    line = prepared.approval_line()
+    assert prepared.approve(prepared.checkout(), line).returncode == 0
+    if failure == "edit_error":
+        (prepared.gh_state / "edit_error").write_text("yes")
+
+    result = prepared.approve(
+        prepared.checkout(), line, smoke="broken" if failure == "broken" else "fail"
+    )
+
+    assert result.returncode != 0
+    assert prepared.pr("draft") == "true"

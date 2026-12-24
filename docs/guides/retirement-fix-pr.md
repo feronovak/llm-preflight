@@ -127,7 +127,7 @@ tests; run `prepare` again, then comment.
 | Result | The pull request |
 |---|---|
 | `pass` | the body shows the verdict, the requests made and the tested default-branch commit; it is marked ready for review |
-| `fail` or `inconclusive` | the body shows the reason; it stays a draft; the job ends with exit 1 or 3 |
+| `fail` or `inconclusive` | the body shows the reason; it stays a draft, or goes back to one if an earlier check had marked it ready; the job ends with exit 1 or 3 |
 | refused (other text, another plan, lower bounds) | nothing changes and no request is made; the job ends with exit 2 and a reason in the log |
 
 A comment from anyone else, on another pull request, or one that does not start

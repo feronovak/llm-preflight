@@ -238,7 +238,8 @@ out on purpose:
 Every repository can use the unsigned flow. The
 [Marketplace Action](../automation/github-action.md#proof-of-preflight) with
 `attest: "true"` writes the record after an approved paid smoke and uploads it,
-with its card, as the `llm-preflight-record` artifact. The result itself,
+with its card, as the `llm-preflight-record` artifact
+([one per job](../automation/github-action.md#proof-of-preflight)). The result itself,
 which holds the prompts, is not uploaded. The pull-request workflow in
 [CI and JSON output](../automation/ci.md#proof-of-preflight-gate) downloads
 the records of that workflow's recent runs on `main` and runs the gate. The

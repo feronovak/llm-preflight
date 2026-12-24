@@ -159,7 +159,7 @@ def test_migrate_run_does_not_scan_source(tmp_path, monkeypatch, capsys):
     def refuse(*args, **kwargs):
         raise AssertionError("the paid path must not scan")
 
-    monkeypatch.setattr(migrate, "audit_source", refuse)
+    monkeypatch.setattr(migrate, "scan_source", refuse)
 
     report = _migrate(
         monkeypatch,
@@ -353,3 +353,98 @@ def test_no_overlay_line_when_no_call_used_one(tmp_path, monkeypatch, capsys):
     )
 
     assert "Overlay: " not in out
+
+
+# Calls the check cannot place are counted, never dropped.
+
+MODULE_CONSTANT = (
+    f"MODEL = {OLD!r}\n\n\ndef ask():\n"
+    "    return client.messages.create(model=MODEL, messages=[], temperature=0)\n"
+)
+
+
+def test_fix_pr_says_how_many_calls_it_could_not_place(tmp_path, monkeypatch, capsys):
+    root = _project(tmp_path / "p", MODULE_CONSTANT)
+    (root / "broken.py").write_text("client.messages.create(model='x'\n")
+
+    result, body = _fix(monkeypatch, capsys, root)
+
+    head = body.split("| Path | Old | New |")[0]
+    for text in (head, result["call_sites_note"]):
+        assert "1 call with a model that cannot be read" in text
+        assert "1 Python file that does not parse" in text
+
+
+def test_fix_pr_has_no_note_when_every_call_is_placed(tmp_path, monkeypatch, capsys):
+    result, body = _fix(monkeypatch, capsys, _project(tmp_path / "p", _call(OLD)))
+
+    assert result["call_sites_note"] is None
+    assert "cannot be read" not in body
+
+
+def test_migrate_counts_an_unreadable_call_without_a_behaviour_row(
+    tmp_path, monkeypatch, capsys
+):
+    root = _project(
+        tmp_path / "p",
+        "client.messages.create(model=s.MODEL, messages=[])\n",
+        models=("claude-house-1",),
+    )
+    retired = _row("retired", "claude-house-2", retirement_date="2026-10-01")
+    document = {
+        "schema_version": 1,
+        "retirements": {
+            "anthropic": {
+                "claude-house-1": retired,
+                "claude-house-2": _row("active"),
+            }
+        },
+    }
+    (tmp_path / "house.json").write_text(json.dumps(document))
+    # The scan has to name the replacement, which takes a reference to the ID.
+    (root / "settings.py").write_text('MODEL = "claude-house-1"\n')
+
+    report = _migrate(
+        monkeypatch,
+        capsys,
+        root,
+        *("--source", root, "--models-data", tmp_path / "house.json"),
+    )
+
+    assert report["call_sites"] == []
+    assert "1 call with a model that cannot be read" in " ".join(report["warnings"])
+
+
+def test_migrate_text_says_that_no_source_was_scanned(tmp_path, monkeypatch, capsys):
+    root = _project(tmp_path / "p", _call(OLD))
+    monkeypatch.chdir(root)
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path))
+
+    _, out, _ = _cli(monkeypatch, capsys, "migrate", "bench.json")
+
+    assert "Calls to change: not checked" in out
+    assert "--source" in out
+
+
+@pytest.mark.parametrize("flags", [[], ["--json"]])
+def test_the_stale_warning_offers_no_flag_that_cannot_change_the_exit(
+    tmp_path, monkeypatch, capsys, flags
+):
+    quiet = _call("claude-quiet", "max_tokens=9")
+    root = _project(tmp_path / "p", _call(NEW), quiet, models=(NEW,))
+
+    code, out, err = _cli(
+        monkeypatch,
+        capsys,
+        *("--audit-source", root, "--ci", "--fail-on-call-sites", *flags),
+    )
+
+    assert code == 1
+    assert "stale snapshot row" in out + err
+    assert "--require-fresh-data" not in out + err
+
+
+def test_migrate_plan_orders_a_short_list_worst_first(tmp_path):
+    root = _project(tmp_path / "p", _call(OLD, "max_tokens=9"), _call(OLD))
+
+    assert _listed(_plan(root)) == [(3, "still_breaks"), (2, "swap_only")]

@@ -22,7 +22,7 @@ from typing import Any
 
 from .approval import create_approval_receipt, write_approval_receipt
 from .attestation import printable
-from .call_sites import model_key, using
+from .call_sites import model_key, unplaced_note, using
 from .features import _file_model_entries
 from .git import run_git
 from .migrate import (
@@ -38,7 +38,7 @@ from .migrate import _load as _load_config
 from .model_positions import scan_positions
 from .redaction import redact_secrets
 from .retirements import DEFAULT_MAX_AGE_DAYS
-from .source_audit import audit_source, display_path
+from .source_audit import audit_source, display_path, scan_source
 
 SCHEMA_VERSION = 1
 BRANCH = "llm-preflight/retirement-fix"
@@ -568,7 +568,7 @@ def _cell(text: str) -> str:
     return str(printable(text)).replace("|", "\\|").replace("`", "'")
 
 
-def _call_table(sites: list[dict[str, Any]]) -> list[str]:
+def _call_table(sites: list[dict[str, Any]], note: str | None) -> list[str]:
     breaking = [
         (site, finding)
         for site in sites
@@ -599,13 +599,15 @@ def _call_table(sites: list[dict[str, Any]]) -> list[str]:
         )
         advice = "run `llm-preflight --audit-source . --all`."
         lines += [f"{review} other {calls} review: {advice}", ""]
+    if note:
+        lines += [note, ""]
     return lines
 
 
 def build_body(result: dict[str, Any]) -> str:
     """The pull request body, rendered from the result dict only."""
     lines = [f"**Verdict: {result['decision']}** ({result['reason']})", ""]
-    lines += _call_table(result["call_sites"])
+    lines += _call_table(result["call_sites"], result["call_sites_note"])
     lines += ["| Path | Old | New | Retires | Source |", "|---|---|---|---|---|"]
     for swap in result["swaps"]:
         note = "" if swap["covered"] else " (not covered by the contract)"
@@ -670,7 +672,7 @@ def run(
     candidate = config.parent / CANDIDATE_NAME if config else None
     protected = {candidate.resolve()} if candidate else set()
     # Read before any edit, so it describes the calls as they were found.
-    audit = audit_source(root, today)
+    audit, read = scan_source(root, today)
     swaps, skipped = collect_swaps(root, today, protected, audit["references"])
     swaps = _other_configs_kept(swaps, skipped, config, root)
     # Before build_report, which already writes the candidate file.
@@ -716,7 +718,9 @@ def run(
         stage, decision, reason, swaps, skipped, plan, line, state, report, ref
     )
     calls = _calls_after(audit["call_sites"], swaps, today)
-    return {**result, "call_sites": redact_secrets(calls)}
+    providers = {swap["provider"] for swap in swaps}
+    note = unplaced_note(audit, read, providers) if swaps else None
+    return {**result, "call_sites": redact_secrets(calls), "call_sites_note": note}
 
 
 def _paid_check(

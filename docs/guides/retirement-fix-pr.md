@@ -64,10 +64,11 @@ changes of the pull request.
 When a Python call that uses a swapped model still breaks on the replacement, the
 body starts with a "Calls that still break after this swap" table: the call, the
 rule, what to change and the provider page, at most 25 rows. A line below counts
-the calls that need review. The pull request does not edit these calls, and they
-change neither the verdict nor the approval line. The check covers calls whose
-file has the swapped ID and whose model is written as a literal or bound once to
-one; run `llm-preflight --audit-source . --all` for
+the calls that need review, and another says how many calls have a model that
+cannot be read (such as a module constant used inside a function) and how many
+files were not read. The pull request does not edit these calls, and they change
+neither the verdict nor the approval line. The table covers calls whose file has
+the swapped ID and whose model is written as a literal or bound once to one; run `llm-preflight --audit-source . --all` for
 [every call](retirements.md#calls-that-still-break-after-a-swap). It uses the
 bundled rows, not a models data file.
 

@@ -486,8 +486,8 @@ def _bounded_audit(audit: dict[str, Any], *, everything: bool) -> dict[str, Any]
 
 def _cap_migrate_calls(report: dict[str, Any]) -> None:
     """Keep the worst calls of a `migrate_plan` report, and say what was cut."""
-    sites = report["call_sites"]
-    report["call_sites"] = _worst_calls(sites, everything=False)
+    sites = sorted(report["call_sites"], key=lambda s: RESULTS.index(s["result"]))
+    report["call_sites"] = sites[:_AUDIT_RESULT_LIMIT]
     if cut := len(sites) - len(report["call_sites"]):
         report["warnings"].append(
             f"{cut} more calls are not listed; audit_source with all lists every one"

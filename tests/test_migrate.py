@@ -269,6 +269,8 @@ def test_text_and_json_agree_on_every_outcome(rows, tmp_path, monkeypatch, capsy
     body = text.out.split("\n  ", 1)[1]
     assert ("  " + body).startswith(blocks)
     assert ("  " + body).removeprefix(blocks) == (
+        "Calls to change: not checked; add --source DIR to list the SDK calls to "
+        "change with the model ID.\n"
         "Candidate config: not written (add --output PATH)\n"
     )
 

@@ -19,7 +19,6 @@ from .retirements import retirement_verdict
 
 RESULTS = ("still_breaks", "needs_review", "swap_only", "ok")
 _KWARGS = "**kwargs"
-_UNREADABLE_MODEL = "model not readable"
 
 
 def read_calls(
@@ -211,9 +210,9 @@ def _targets(
     if model is None:
         replacements = sorted(named.get(call.provider, ()))
         if not replacements:
-            return [], f"{_UNREADABLE_MODEL} and the scan names no replacement"
+            return [], "model not readable and the scan names no replacement"
         return replacements, (
-            f"{_UNREADABLE_MODEL}; judged against {', '.join(replacements)}"
+            f"model not readable; judged against {', '.join(replacements)}"
         )
     verdict = retirement_verdict(call.provider, model, today)
     if replacement := verdict.get("replacement"):
@@ -332,12 +331,17 @@ def using(
     ]
 
 
-def unplaced_notes(audit: dict[str, Any], providers: set[str]) -> list[str]:
+def unread_models(calls: list[Call]) -> set[tuple[str, int]]:
+    """Where a call's model cannot be read, as (path, line)."""
+    return {(call.path, call.line) for call in calls if call.literal("model") is None}
+
+
+def unplaced_note(
+    audit: dict[str, Any], calls: list[Call], providers: set[str]
+) -> str | None:
     """What a list of calls by model cannot hold, so it is never read as clean."""
     unreadable = sum(
-        site["provider"] in providers
-        and site["target_reason"].startswith(_UNREADABLE_MODEL)
-        for site in audit["call_sites"]
+        call.provider in providers and call.literal("model") is None for call in calls
     )
     missed = []
     if unreadable:
@@ -350,10 +354,11 @@ def unplaced_notes(audit: dict[str, Any], providers: set[str]) -> list[str]:
         noun = "file" if files == 1 else "files"
         missed.append(f"{files} {noun} not readable as UTF-8 text")
     if not missed:
-        return []
-    return [
-        f"call_sites leaves out {', '.join(missed)}; check them with --audit-source"
-    ]
+        return None
+    return (
+        f"The call list leaves out {', '.join(missed)}; "
+        "check with llm-preflight --audit-source."
+    )
 
 
 def _escaped(text: str) -> str:
@@ -384,7 +389,10 @@ def text_lines(site: dict[str, Any]) -> list[str]:
 
 
 def overlay_line(
-    sites: list[dict[str, Any]], named: dict[str, set[str]], today: date
+    sites: list[dict[str, Any]],
+    named: dict[str, set[str]],
+    today: date,
+    unread: set[tuple[str, int]] | None = None,
 ) -> str | None:
     """Name the models data file whose rules or behaviour rows judged a call."""
     overlay = active()
@@ -395,7 +403,7 @@ def overlay_line(
     for site in sites:
         provider, target = site["provider"], site["target_model"]
         targets = [target] if target else []
-        if not target and site["target_reason"].startswith(_UNREADABLE_MODEL):
+        if not target and (site["path"], site["line"]) in (unread or ()):
             targets = sorted(named.get(provider, ()))
         rows = [_row(provider, name, today) for name in targets]
         judged += any(

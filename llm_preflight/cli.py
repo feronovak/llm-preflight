@@ -41,7 +41,12 @@ from .attestation import (
     printable,
     verify_record,
 )
-from .call_sites import named_replacements, overlay_line, text_lines
+from .call_sites import (
+    named_replacements,
+    overlay_line,
+    text_lines,
+    unread_models,
+)
 from .capability_ledger import apply_probe_evidence, load_ledger
 from .catalog import (
     classify_catalog_model,
@@ -153,7 +158,7 @@ from .runner import (
     validate_prompt_type,
 )
 from .security import require_https_for_credentials
-from .source_audit import audit_source
+from .source_audit import scan_source
 
 _ENV_TEMPLATE = """# Copy this file to .env.production beside your benchmark configuration.
 # For an existing .env.production, add only missing lines; preserve populated keys.
@@ -434,10 +439,8 @@ def _check_quick_providers(models: list[dict[str, Any]]) -> None:
 _RETIREMENT_EXIT = {"fail": 1, "inconclusive": 3}
 
 
-_STALE_WARNING = (
-    "a stale snapshot row on an active model is a warning; "
-    "add --require-fresh-data to exit 3"
-)
+_STALE_NOTE = "a stale snapshot row on an active model is a warning"
+_STALE_WARNING = f"{_STALE_NOTE}; add --require-fresh-data to exit 3"
 
 
 def _retirement_exit(decision: str, ci: bool) -> None:
@@ -711,13 +714,15 @@ def _verb(count: int, verb: str) -> str:
     return f"{verb}s" if count == 1 else verb
 
 
-def _audit_call_lines(audit: dict[str, Any], show_all: bool) -> list[str]:
+def _audit_call_lines(
+    audit: dict[str, Any], show_all: bool, unread: set[tuple[str, int]]
+) -> list[str]:
     summary = audit["call_summary"]
     if not summary["found"] and not summary["files_not_parsed"]:
         return []
     lines = [_calls_line(summary)]
     named = named_replacements(audit["references"])
-    if note := overlay_line(audit["call_sites"], named, today_utc()):
+    if note := overlay_line(audit["call_sites"], named, today_utc(), unread):
         lines.append(note)
     sites = audit["call_sites"]
     if not show_all:
@@ -745,7 +750,8 @@ def _call_site_exit_line(
         return f"{decision_line.removesuffix('.')}{reviewed}."
     broken = f"{_counted(breaking, 'call')} still {_verb(breaking, 'break')}"
     if not decision_code:
-        warned = f"; {_STALE_WARNING}" if stale else ""
+        # A breaking call outranks a stale row, so no flag changes this exit.
+        warned = f"; {_STALE_NOTE}" if stale else ""
         return f"Exit 1 (--fail-on-call-sites): {broken}{reviewed}{warned}."
     reason = decision_line.partition(": ")[2].removesuffix(".")
     return f"Exit 1 (--ci): {reason}; {broken} (--fail-on-call-sites){reviewed}."
@@ -767,7 +773,9 @@ def _format_audit_source(
     ci: bool = False,
     require_fresh: bool = False,
     fail_on_call_sites: bool = False,
+    unread: set[tuple[str, int]] | None = None,
 ) -> str:
+    """`unread` is where a call's model cannot be read (`unread_models`)."""
     files_lines = [
         _AUDIT_FILE_SELECTION[audit["file_selection"]].format(
             reason=audit["file_selection_reason"]
@@ -833,7 +841,7 @@ def _format_audit_source(
         ),
         *files_lines,
         _audit_coverage_line(audit["coverage"]),
-        *_audit_call_lines(audit, show_all),
+        *_audit_call_lines(audit, show_all, unread or set()),
     ]
     if fail_on_call_sites:
         code = _audit_exit_code(audit, False, require_fresh)
@@ -4496,7 +4504,7 @@ def _run_main(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None
                 raise SystemExit(1)
             return
         if args.audit_source:
-            audit = audit_source(args.audit_source, today=today_utc())
+            audit, calls = scan_source(args.audit_source, today=today_utc())
             print(
                 json.dumps(audit, indent=2)
                 if args.json
@@ -4506,6 +4514,7 @@ def _run_main(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None
                     ci=args.ci,
                     require_fresh=args.require_fresh_data,
                     fail_on_call_sites=args.fail_on_call_sites,
+                    unread=unread_models(calls),
                 ),
                 end="\n" if args.json else "",
             )
@@ -4515,7 +4524,10 @@ def _run_main(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None
                 args.require_fresh_data,
             )
             if args.ci and args.json and exits_on != audit["decision"]:
-                print(f"Warning: {_STALE_WARNING}.", file=sys.stderr)
+                breaks = audit["call_summary"]["still_breaks"]
+                outranked = args.fail_on_call_sites and breaks
+                warning = _STALE_NOTE if outranked else _STALE_WARNING
+                print(f"Warning: {warning}.", file=sys.stderr)
             code = _audit_exit_code(
                 audit, args.fail_on_call_sites, args.require_fresh_data
             )

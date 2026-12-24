@@ -26,7 +26,7 @@ from .call_sites import (
     model_key,
     overlay_line,
     text_lines,
-    unplaced_notes,
+    unplaced_note,
     using,
 )
 from .features import apply_model_aliases, apply_smoke_mode
@@ -43,7 +43,7 @@ from .retirements import (
     today_utc,
     worst_decision,
 )
-from .source_audit import audit_source
+from .source_audit import scan_source
 
 SCHEMA_VERSION = 1
 EXIT_CODES = {"fail": 1, "inconclusive": 3}
@@ -509,9 +509,10 @@ def _calls_to_change(
         for model, entry in zip(models, entries)
         if entry["outcome"] in _REPLACED
     }
-    audit = audit_source(source, today)
-    notes = unplaced_notes(audit, {provider for provider, _ in replaced})
-    return using(audit["call_sites"], replaced, today), notes if replaced else []
+    audit, calls = scan_source(source, today)
+    note = unplaced_note(audit, calls, {provider for provider, _ in replaced})
+    notes = [note] if note and replaced else []
+    return using(audit["call_sites"], replaced, today), notes
 
 
 def build_report(
@@ -741,10 +742,11 @@ def _candidate_lines(report: dict[str, Any]) -> list[str]:
     return lines
 
 
-def _call_site_lines(report: dict[str, Any]) -> list[str]:
+def _call_site_lines(report: dict[str, Any], paid: bool) -> list[str]:
     sites = report.get("call_sites")
     if sites is None:
-        return []
+        # The paid path never scans, so there is nothing to point at.
+        return [] if paid else [f"Calls to change: not checked; {_SOURCE_HINT}."]
     if not sites:
         return ["Calls to change: none found that use a replaced model."]
     results = [site["result"] for site in sites]
@@ -800,6 +802,6 @@ def format_report(
         name = f"{entry['provider']}:{entry['model']}"
         if message := cleared_retirement(name, entry):
             lines.append(f"    Overlay: {message}")
-    lines.extend(_call_site_lines(report))
+    lines.extend(_call_site_lines(report, run or reading))
     lines.extend(_candidate_lines(report))
     return "\n".join(lines) + "\n"

@@ -1176,3 +1176,21 @@ def test_a_stray_quote_hides_no_later_model(tmp_path, text):
 
 def test_a_skipped_reading_does_not_hide_a_reference_to_the_same_value(tmp_path):
     assert _ids(tmp_path, "app.py", 'auth_model = model = "zeta-1"\n') == ["zeta-1"]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        'prompt: "Answer as JSON: {"\nmodel: codestral-2501\nstop: "}"\n',
+        "prefix: 'Error: ['\nmodel: codestral-2501\nsuffix: ']'\n",
+        '- "a: [,"\n- model: codestral-2501\n- "]"\n',
+        '"a: {": 1\nmodel: codestral-2501\nb: "}"\n',
+        'note: "use: [,\n  "\nmodel: codestral-2501\nstop: "]"\n',
+        'note: "a\n  b: {,\n  "\nmodel: codestral-2501\nstop: "}"\n',
+        "note:\n  'a: [\n  '\nmodel: codestral-2501\nstop: ']'\n",
+        "r: {a: it's, b: 'x\n  }', model: codestral-2501, c: 1}\n",
+        "r: {a: it's ': {', model: codestral-2501, c: 1}\n",
+    ],
+)
+def test_brackets_and_quotes_inside_a_yaml_string_hide_no_model(tmp_path, text):
+    assert _ids(tmp_path, "c.yaml", text) == ["codestral-2501"]

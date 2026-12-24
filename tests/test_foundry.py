@@ -15,8 +15,9 @@ from llm_preflight.client import (
     create_client,
     validate_native_request_options,
 )
+from llm_preflight.compare import replay_config
 from llm_preflight.contracts import provenance
-from llm_preflight.features import doctor_report, replay_config
+from llm_preflight.doctor import doctor_report
 from llm_preflight.retirements import retirement_report
 
 BASE_URL = "https://res.services.ai.azure.com/openai/v1"

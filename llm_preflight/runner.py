@@ -15,6 +15,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, TypeGuard
 
+from . import constants
 from .catalog import (
     duplicate_model_entry_error,
     model_name_suffix,
@@ -125,9 +126,6 @@ def result_failed(result: dict[str, Any]) -> bool:
 
 def _invalid_output_count(samples: list[dict[str, Any]]) -> int:
     return sum(sample.get("valid_output") is False for sample in samples)
-
-
-STOP_ON_MODES = ("api-error", "test-fail", "any-fail")
 
 
 def require_prompt_selection(config: dict[str, Any], profiles: Any) -> None:
@@ -530,9 +528,9 @@ def _validate_regex(pattern: Any, location: str) -> None:
 def _validate_stop_on(config: dict[str, Any]) -> None:
     """Refuse a stop rule the run would silently never apply."""
     stop_on = config.get("stop_on")
-    if stop_on and stop_on not in ("none", *STOP_ON_MODES):
+    if stop_on and stop_on not in ("none", *constants.STOP_ON_MODES):
         raise ValueError(
-            f"'stop_on' must be one of {', '.join(STOP_ON_MODES)}, "
+            f"'stop_on' must be one of {', '.join(constants.STOP_ON_MODES)}, "
             f"got {json.dumps(stop_on)}"
         )
 

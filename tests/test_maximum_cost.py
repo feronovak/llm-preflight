@@ -8,7 +8,10 @@ import pytest
 from llm_preflight import cli, mcp
 from llm_preflight.catalog import resolve_models
 from llm_preflight.client import PROVIDER_DEFAULTS, create_client
-from llm_preflight.features import check_budget, estimate_budget
+from llm_preflight.plan import (
+    check_budget,
+    estimate_budget,
+)
 from llm_preflight.runner import load_config
 
 # One dollar per input or output token, so a cost reads as a token count.

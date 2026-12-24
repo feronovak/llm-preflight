@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from llm_preflight import cli, retirement_pr, retirements
+from llm_preflight import plan as planning
 
 TODAY = date(2026, 11, 20)
 URL = "https://example.test/deprecations"
@@ -252,7 +253,7 @@ def test_prompts_only_config_offers_no_approval_line(
 
 
 def test_unbounded_plan_offers_no_approval_line(rows, spend, repo, monkeypatch, capsys):
-    monkeypatch.setattr(cli, "dry_run_plan", _unbounded(cli.dry_run_plan))
+    monkeypatch.setattr(planning, "dry_run_plan", _unbounded(planning.dry_run_plan))
     result = _prepare(monkeypatch, capsys, repo)
     assert result["approval_line"] is None and "unbounded" in result["reason"]
     assert result["decision"] == "inconclusive"
@@ -368,7 +369,7 @@ def test_plan_change_between_check_and_receipt_runs_nothing(
     rows, spend, repo, monkeypatch, capsys
 ):
     line = _line(monkeypatch, capsys, repo)
-    real = cli._migrate_plan
+    real = planning._migrate_plan
     calls = []
 
     def changing(path):
@@ -378,7 +379,7 @@ def test_plan_change_between_check_and_receipt_runs_nothing(
             plan = {**plan, "possible_requests": plan["possible_requests"] + 1}
         return plan
 
-    monkeypatch.setattr(cli, "_migrate_plan", changing)
+    monkeypatch.setattr(planning, "_migrate_plan", changing)
     code, result, _ = _approve(monkeypatch, capsys, _main_checkout(repo), line)
     assert code == 2 and result["stage"] == "refused"
     assert spend["benchmark"] == 0 and spend["env"] == 0

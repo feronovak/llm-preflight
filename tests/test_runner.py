@@ -8,7 +8,7 @@ import pytest
 
 from llm_preflight.contracts import check_contract
 from llm_preflight.decision import build_decision
-from llm_preflight.features import estimate_budget
+from llm_preflight.plan import estimate_budget
 from llm_preflight.runner import (
     _failed_tests,
     _profile_progress_callback,
@@ -770,7 +770,8 @@ def test_a_builtin_test_applies_its_own_presets_over_the_parent_request(
     path.write_text(json.dumps(config))
     from llm_preflight.attestation import current_fingerprints
     from llm_preflight.contracts import _request_fingerprint
-    from llm_preflight.features import _budget_work, apply_provider_presets
+    from llm_preflight.features import apply_provider_presets
+    from llm_preflight.plan import _budget_work
     from llm_preflight.presets import expand_presets
 
     selector = "strict-json-extraction,review"

@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from llm_preflight.features import estimate_budget
+from llm_preflight.plan import estimate_budget
 from llm_preflight.pricing import (
     PUBLIC_PRICING,
     PUBLIC_PRICING_SOURCES,
@@ -1605,7 +1605,7 @@ def test_native_model_studio_cache_price_needs_reviewed_account_evidence(model_i
 def test_terra_published_pricing_reaches_estimates_budget_and_freshness(
     total_input, multiplier, output_rate
 ):
-    from llm_preflight.features import estimate_budget
+    from llm_preflight.plan import estimate_budget
 
     model = apply_public_pricing({"provider": "openai", "model": "gpt-6.1-terra"})
     assert model["input_cost_per_million"] == 1
@@ -2030,7 +2030,7 @@ def test_owner_price_with_tiers_on_untiered_snapshot_row_is_kept():
 
 def test_owner_cached_only_warning_leaves_the_pricing_fingerprint_unchanged():
     from llm_preflight.catalog import resolve_models
-    from llm_preflight.features import estimate_budget
+    from llm_preflight.plan import estimate_budget
 
     def fingerprint(model):
         config = {"prompt": "hi", "models": [model]}

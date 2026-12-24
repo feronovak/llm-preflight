@@ -8,6 +8,7 @@ from datetime import date
 import pytest
 
 from llm_preflight import cli, mcp, retirements, runner
+from llm_preflight import plan as planning
 
 
 def mock_config(**overrides):
@@ -65,21 +66,21 @@ def test_config_prompt_selection_removes_saved_profiles():
     config, profiles = result
 
     assert profiles is None
-    assert cli.dry_run_plan(config, profiles)["tests"] == ["config prompt"]
+    assert planning.dry_run_plan(config, profiles)["tests"] == ["config prompt"]
     assert "profiles" not in config
     assert original["profiles"] == "quick-migration-check"
 
 
 def test_preview_uses_the_shared_plan_and_shows_retirement_evidence(monkeypatch):
     plans = []
-    original_plan = cli.dry_run_plan
+    original_plan = planning.dry_run_plan
 
     def plan(config, profiles, **kwargs):
         result = original_plan(config, profiles, today=date(2026, 10, 12), **kwargs)
         plans.append(result)
         return result
 
-    monkeypatch.setattr(cli, "dry_run_plan", plan)
+    monkeypatch.setattr(planning, "dry_run_plan", plan)
     result, output = select(
         mock_config(
             models=[{"provider": "anthropic", "model": "claude-3-haiku-20240307"}]
@@ -189,7 +190,7 @@ def test_mock_confirmation_describes_a_local_run():
 
 
 def test_shared_plan_formats_disabled_stop_as_never():
-    plan = cli.dry_run_plan(mock_config())
+    plan = planning.dry_run_plan(mock_config())
     assert "Stop on: never" in cli._format_dry_run_plan(plan)
 
 
@@ -202,7 +203,7 @@ def test_prepare_only_never_asks_for_retry_acceptance_or_execution():
     config, profiles = result
     assert config["_interactive_action"] == "preview"
     assert config["max_requests"] == 1
-    assert cli.dry_run_plan(config, profiles)["possible_requests"] == 3
+    assert planning.dry_run_plan(config, profiles)["possible_requests"] == 3
 
 
 def test_workflow_defaults_to_preview():
@@ -262,7 +263,7 @@ def test_save_config_redacts_secrets_preserves_references_and_prints_command(
     assert saved["models"][0]["api_key_env"] == "MY_KEY"
     assert saved["env_file"] == ".env.private"
     assert not any(key.startswith("_") for key in saved)
-    assert cli.dry_run_plan(saved)["tests"] == ["config prompt"]
+    assert planning.dry_run_plan(saved)["tests"] == ["config prompt"]
     assert f"llm-preflight '{target}' --dry-run --no-env-file" in "\n".join(output)
     assert result[0]["models"][0]["api_key"] == "private-credential"
 
@@ -666,8 +667,8 @@ def test_exported_selection_has_identical_cli_and_mcp_plan(tmp_path):
     )
     assert response["result"]["isError"] is False
     remote = response["result"]["structuredContent"]
-    local = cli.dry_run_plan(config, profiles)
-    for field, value in cli.dry_run_output(local).items():
+    local = planning.dry_run_plan(config, profiles)
+    for field, value in planning.dry_run_output(local).items():
         assert remote[field] == value, field
     assert local["tests"] == ["config prompt"]
     assert local["stop_on"] == "none"

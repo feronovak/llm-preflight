@@ -1003,7 +1003,8 @@ def test_changelog_names_the_receipts_a_changed_plan_shape_invalidates():
     assert "`profiles` key" in section
     assert "give it no `next_command`" in section
     assert (
-        "keeps hashing the same plan" not in (ROOT / "llm_preflight/cli.py").read_text()
+        "keeps hashing the same plan"
+        not in (ROOT / "llm_preflight/plan.py").read_text()
     )
 
 

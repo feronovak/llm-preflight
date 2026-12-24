@@ -10,7 +10,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
-from . import retirements
+from . import constants, retirements
 from .call_sites import (
     Call,
     changed_outside,
@@ -20,7 +20,7 @@ from .call_sites import (
     with_evidence,
 )
 from .git import run_git, unopened_directories
-from .model_data import DEFAULT_OVERLAY, active, active_label
+from .model_data import active, active_label
 from .model_positions import Position, bundled_ids, scan_positions
 from .pricing import PUBLIC_PRICING, has_public_price
 from .redaction import redact_secrets
@@ -320,7 +320,10 @@ def _is_audited(path: Path, root: Path) -> bool:
 
 def _is_models_data(path: Path) -> bool:
     """A models data file names the IDs it describes; they are not references."""
-    if path.parts[-len(DEFAULT_OVERLAY.parts) :] == DEFAULT_OVERLAY.parts:
+    if (
+        path.parts[-len(constants.DEFAULT_OVERLAY.parts) :]
+        == constants.DEFAULT_OVERLAY.parts
+    ):
         return True
     overlay = active()
     return overlay is not None and path.resolve() == overlay.path

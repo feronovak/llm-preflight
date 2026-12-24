@@ -1,12 +1,14 @@
 import json
+import os
 import shutil
 import subprocess
+import sys
 import textwrap
 from pathlib import Path
 
 import pytest
 
-from llm_preflight import contract_draft
+from llm_preflight import cli, contract_draft
 from llm_preflight.contract_draft import build_report
 from llm_preflight.contracts import check_contract
 from llm_preflight.runner import load_config
@@ -2932,3 +2934,53 @@ def test_an_undecorated_subclass_adds_no_dataclass_field(tmp_path):
     report = build_report(root, "app.py:Reply")
 
     assert list(_schema(report)["properties"]) == ["title"]
+
+
+def test_a_file_that_cannot_be_opened_is_skipped(tmp_path, monkeypatch):
+    monkeypatch.setattr(shutil, "which", lambda name: None)
+    (tmp_path / "loop.py").symlink_to("loop.py")
+
+    report = build_report(tmp_path)
+
+    assert report["files"]["skipped"] == [
+        {"path": "loop.py", "reason": "could not be read"}
+    ]
+
+
+def test_a_file_without_read_permission_is_skipped(tmp_path, monkeypatch):
+    monkeypatch.setattr(shutil, "which", lambda name: None)
+    locked = tmp_path / "locked.py"
+    locked.write_text("x = 1\n")
+    locked.chmod(0)
+    try:
+        if os.access(locked, os.R_OK):
+            pytest.skip("this user can read a file without permission")
+        report = build_report(tmp_path)
+    finally:
+        locked.chmod(0o644)
+
+    assert report["files"]["skipped"] == [
+        {"path": "locked.py", "reason": "could not be read"}
+    ]
+
+
+@pytest.mark.parametrize(("named", "code"), [("locked.py", 2), (".", 1)])
+def test_exit_code_for_a_file_without_read_permission(
+    tmp_path, monkeypatch, capsys, named, code
+):
+    monkeypatch.setattr(shutil, "which", lambda name: None)
+    locked = tmp_path / "locked.py"
+    locked.write_text("x = 1\n")
+    argv = ["llm-preflight", "draft-contract", str(tmp_path / named)]
+    monkeypatch.setattr(sys, "argv", argv)
+    locked.chmod(0)
+    try:
+        if os.access(locked, os.R_OK):
+            pytest.skip("this user can read a file without permission")
+        with pytest.raises(SystemExit) as stopped:
+            cli.main()
+    finally:
+        locked.chmod(0o644)
+
+    assert stopped.value.code == code
+    assert ("Permission denied" in capsys.readouterr().err) is (code == 2)

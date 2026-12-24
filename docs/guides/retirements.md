@@ -78,7 +78,9 @@ word that marks a secret (`password`, `passwd`, `pass`, `pw`, `pwd`, `pin`,
 `jwt`, `bearer` and the like) does not name a model, whatever else it says:
 `MODEL_DB_PASSWORD` does not. `pass` counts only as a whole word, so
 `DBPASS_MODEL` and `bypass_model` do name one. By position, only an ID that has a
-bundled price or retirement row is read under such a key. This keeps
+bundled price or retirement row is read under such a key. The same holds for a
+fallback beside a lookup of such a name, such as
+`os.getenv("API_KEY") or "..."` or `process.env.API_KEY || "..."`. This keeps
 credentials out of the counts; it does not decide which names are printed.
 A reference with no snapshot row is `unknown (no data)`: it is counted, never
 dropped. An ID that is exactly one bundled row's ID takes that row's
@@ -158,7 +160,7 @@ comments and documentation strings for quoted family names too, so an ID named
 only in a comment counts. It does not see:
 
 - away from a model key or argument, an ID that does not start like a known
-  family, or that has a prefix such as `azure/gpt-5`, `models/gemini-2.5-pro`,
+  family, or that has a prefix such as `azure/gpt-5`,
   `openai:gpt-4o`, Bedrock `anthropic.claude-…` or an unquoted value outside
   YAML;
 - the values of a mapping under a model key, such as `model:` with `name: …`
@@ -172,11 +174,13 @@ only in a comment counts. It does not see:
 - IDs built by concatenation or chosen at run time, which get no verdict;
 - files whose suffix is not in the list above (`.env`, `.go`, `.md` and so on).
 
-An unquoted YAML value after a `model:` or `model_id:` key, such as
-`claude-3-haiku@20240307`, is reported as `claude-3-haiku` with that verdict,
-and `retirement-pr` does not edit it. Quoted, or under another key such as
-`default_model`, the whole value counts as one `unknown` ID, shown by file and
-line without its name.
+An ID of a known family with a date suffix, such as `claude-3-haiku@20240307`,
+is reported as `claude-3-haiku` with that verdict, and `retirement-pr` does not
+edit it. This covers a quoted value and an unquoted YAML value after a `model:`
+or `model_id:` key. Unquoted under another key, such as `default_model`, the
+whole value counts as one `unknown` ID, shown by file and line without its name.
+The snapshot holds no Vertex AI rows: the verdict is the one of the ID before
+`@`.
 
 A model ID in one of the unseen forms gets no retirement verdict from the scan,
 and an exit 0 is not evidence that none is in use.
@@ -215,6 +219,20 @@ Each call is judged against:
 4. when the model cannot be read and the scan names none, every model with a
    behaviour row. Only what all of them report is shown, as `may_break`.
 
+To ask about one model instead, pass `--to MODEL` with `--audit-source` (`to`
+for the MCP `audit_source` tool). Every checked call of MODEL's provider is then
+judged against MODEL, whatever its own model or named replacement is. A call
+whose model cannot be read is still no more than `may_break` and needs review.
+MODEL needs a behaviour row, which today only Anthropic models have; any other is
+refused with exit 2, and the message lists the models that can be chosen. An
+alias or a known prefix such as `anthropic/` is accepted, and the new ID is
+reported without the prefix and in lower case. A call already on MODEL under
+another spelling, such as its alias, keeps its own ID and is never `swap_only`;
+it is `ok` when nothing else is found. A MODEL that is retired or retiring is
+accepted, but no call judged against it is `ok` or `swap_only`: it is at least
+`needs_review`, and its `target_reason` and the text output give the status and
+date. Retirement verdicts and the decision do not change.
+
 A string, number, `{...}` or list that a module assigns to a name once is read
 where a function uses that name. A name that is bound anywhere else in the file
 (a second assignment, an import, a parameter, a local, `global`), or that is
@@ -232,9 +250,9 @@ uses `globals`, `locals`, `vars` or `exec`, also as an attribute such as
 |---|---|
 | `sampling_parameters` | `temperature`, `top_p` or `top_k` is set to a value the model refuses. An accepted value is `may_break`: API version `2026-10-21` removed all three |
 | `temperature_with_top_p` | both are sent |
-| `thinking_type` | `thinking.type` is one the model does not accept, or effort is `xhigh` or `max` with `disabled` on Claude Haiku 5.5 or Opus 5, or with `between_tools` on Claude Sonnet 5.5. With thinking `enabled` on Claude Haiku 4.5, Opus 4.5, Opus 4.6 or Sonnet 4.6, also a `budget_tokens` under 1024, or a `budget_tokens` not below `max_tokens`. That is `still_breaks` on Opus 4.6, where nothing allows it, and `may_break` on the others: interleaved thinking allows it there, and the header that turns it on may be set where the scan cannot see it. An Opus 4.5 call is judged against its replacement, so these budget limits do not decide its result |
+| `thinking_type` | `thinking.type` is one the model does not accept, or effort is `xhigh` or `max` with `disabled` on Claude Haiku 5.5 or Opus 5, or with `between_tools` on Claude Sonnet 5.5. With thinking `enabled` on Claude Haiku 4.5, Opus 4.5, Opus 4.6 or Sonnet 4.6, also a `budget_tokens` under 1024, or a `budget_tokens` not below `max_tokens`. That is `still_breaks` on Opus 4.6, where nothing allows it, and `may_break` on the others: interleaved thinking allows it there, and the header that turns it on may be set where the scan cannot see it. An Opus 4.5 call is judged against its replacement, so these budget limits do not decide its result unless `--to` names Opus 4.5 |
 | `forced_tool_choice` | `tool_choice` forces a tool and the model refuses that, or refuses it with thinking `enabled` |
-| `assistant_prefill` | the last message is an assistant turn with its text written out and the model refuses prefill. Content that is a value made at run time, such as a variable or a reply sent back to continue it, is `may_break`. A list written out that holds anything but text blocks, such as `[block]`, gets no finding: `messages` is listed as not checked. Claude Haiku 4.5 and Opus 4.5 take a prefill, but not with `output_config.format`: `still_breaks` when both are written out, else `may_break`, as with the SDK's `output_format`. An Opus 4.5 call is judged against its replacement, so this limit does not decide its result |
+| `assistant_prefill` | the last message is an assistant turn with its text written out and the model refuses prefill. Content that is a value made at run time, such as a variable or a reply sent back to continue it, is `may_break`. A list written out that holds anything but text blocks, such as `[block]`, gets no finding: `messages` is listed as not checked. Claude Haiku 4.5 and Opus 4.5 take a prefill, but not with `output_config.format`: `still_breaks` when both are written out, else `may_break`, as with the SDK's `output_format`. An Opus 4.5 call is judged against its replacement, so this limit does not decide its result unless `--to` names Opus 4.5 |
 | `first_block_read` | `content[0]` is read and the reply can start with a thinking block (`may_break`). Not reported with thinking `disabled`, with `between_tools` and no `tools`, or with a forced `tool_choice` the model accepts and thinking `adaptive` or unset |
 
 A result is `still_breaks`, `needs_review`, `swap_only` or `ok`. A call that
@@ -339,9 +357,12 @@ verified.
 
 When the scan reads no file at all, the decision is `inconclusive` and
 `--ci` exits 3: an audit that read nothing has no evidence. A selected file
-that is not UTF-8 text, or that the user may not read, is not audited; the
-output counts such files on a `Not audited:` line. The first line
-says so and why, for example:
+that is not UTF-8 text, or that the user may not read, is not audited, and
+neither is anything in a folder that cannot be listed; the output counts such
+files and folders on a `Not audited:` line. Either makes the
+decision `inconclusive`, unless a retired model already makes it `fail`, and
+`--ci` then exits 3, also when stale rows would only warn. When no file was
+read, the first line says so and why, for example:
 
 ```text
 Decision: inconclusive — nothing was audited: the path holds no source file outside skipped directories.
@@ -360,7 +381,8 @@ A row can be corrected or added in your own
 Without `--ci` the scan and the dry-run exit 0 whatever they find, and the
 doctor fails only on a `retired` model, as it does for any failed check. With
 `--ci`, a `retired` model exits 1 and a `retiring` or `alias_unmapped` model
-exits 3 in all three commands, and a scan that read no file exits 3. A `stale`
+exits 3 in all three commands, and a scan that read no file, or could not read
+a selected file or list a folder, exits 3 unless a retired model makes it exit 1. A `stale`
 model is a warning and exits 0; add `--require-fresh-data` to exit 3. One case
 exits 3 without it: a stale row in your models data file over a bundled
 `retired` or `retiring` row, so an old correction cannot clear a shutdown for

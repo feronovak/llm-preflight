@@ -215,8 +215,8 @@ inside `PATH`. Only `.py` and `.json` files are read. A file over 1 MiB is
 skipped, and reading stops at 5,000 files or 32 MiB, with
 `files.limit_reached: true`. A Python file with a syntax error, a JSON file
 that does not parse, a Python file whose syntax tree is more than 200 levels
-deep (a very long chain of `+` or `elif`), and a file that is not UTF-8 are
-skipped and listed under `files.skipped`.
+deep (a very long chain of `+` or `elif`), a file that cannot be read and a
+file that is not UTF-8 are skipped and listed under `files.skipped`.
 
 ## Exit status
 

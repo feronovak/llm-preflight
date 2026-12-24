@@ -116,7 +116,11 @@ shows the equivalent JSON exchange.
 
 `audit_source` is the zero-config first step. Its `call_sites` and
 `call_summary` say [which SDK calls still break after the swap](../guides/retirements.md#calls-that-still-break-after-a-swap);
-`call_sites` is cut to the 25 worst, counted in `omitted.call_sites`. It returns the object of
+`call_sites` is cut to the 25 worst, counted in `omitted.call_sites`. Pass `to`
+with a model ID to judge every checked call of its provider against that model,
+as the CLI `--to` does; a model without a behaviour row is a tool error that
+lists the choices, and for a retired or retiring one each `target_reason` gives
+its status and date and no call is `ok` or `swap_only`. It returns the object of
 `llm-preflight --audit-source PATH --json`, with secret-like strings redacted
 as in every MCP tool result, so a path segment such as `sk-demo` reads
 `[REDACTED]`. The object holds the literal model IDs in the workspace's
@@ -154,7 +158,7 @@ Pass `"all": true` to get every reference and finding, in the order of the CLI
 `--json`; then the second text block and `structuredContent` both hold the
 complete object. `all` must be a boolean. Report
 the `decision`: `fail` means a referenced model is retired, `inconclusive`
-means one is retiring, its snapshot row is stale, it is an alias without a safe mapping to one snapshot row (`alias_unmapped`, with `alias_candidates`), or no file was read, `pass`
+means one is retiring, its snapshot row is stale, it is an alias without a safe mapping to one snapshot row (`alias_unmapped`, with `alias_candidates`), a selected file could not be read, a folder could not be listed, or no file was read, `pass`
 means every referenced model the snapshot lists is active, and `none` means
 no reference is in the retirement snapshot, which is not a pass. It covers
 only literal model IDs; a model chosen at run time needs review and is counted
@@ -366,7 +370,7 @@ The server exposes nine tools.
 
 | Tool | What it does | Provider access |
 |---|---|---|
-| `audit_source` | Audits literal model IDs under an optional workspace-relative `path` (default: the workspace) and returns the CLI `--audit-source --json` object with secret-like strings redacted, the decision as the first text line, `references`, `findings` and `call_sites` each cut to the 25 most severe and `unresolved` to 25 when longer than 25; `all: true` returns every one. See [Start in a repository with no benchmark config](#start-in-a-repository-with-no-benchmark-config). Needs no benchmark config. | Never contacts a provider or loads credentials. |
+| `audit_source` | Audits literal model IDs under an optional workspace-relative `path` (default: the workspace) and returns the CLI `--audit-source --json` object with secret-like strings redacted, the decision as the first text line, `references`, `findings` and `call_sites` each cut to the 25 most severe and `unresolved` to 25 when longer than 25; `all: true` returns every one; an optional `to` model ID judges every checked call of its provider against that model. See [Start in a repository with no benchmark config](#start-in-a-repository-with-no-benchmark-config). Needs no benchmark config. | Never contacts a provider or loads credentials. |
 | `validate_config` | Validates one benchmark configuration's structure and runs the same native request checks as the CLI `--doctor`. It returns `ok: false` and a `checks` entry (`ok`, `model`, `message`) for each model whose planned request a native check refuses, such as `claude-opus-4-5-20251101` with `inference_geo`. A profile selection or request plan error (such as an unknown `profiles` name) is also reported in `checks`, as `--doctor` reports it; `checks` is empty when `ok` is true. A refused config is a normal result, not a tool error. A `warmups`, `repetitions` or `suite_repetitions` that is negative, `null` or not a number is a tool error that names the field. Like `--doctor`, it does not evaluate `validation_fixtures`; prove them with the CLI `--contract-check`. `run_preflight` refuses a config whose fixtures fail. | Never contacts a provider or loads credentials. |
 | `dry_run_plan` | Returns the same plan as the CLI `--dry-run --json` (models, tests, redacted request, cost plan, `models[].base_url` masked to scheme and host[:port] with any path, query or userinfo shown as `/[REDACTED]` and an exact public provider route kept (a base URL that is not http(s) with a plain host prints as `[REDACTED]`), per-model `smoke_eligibility`, `retirements`, configuration warnings, `pricing_warnings` including `owner_price_ignored` for an owner price the snapshot replaced) plus `ok`, `pricing_ledger`, and `pricing_fingerprint`. A config with `prompts` but no `prompt` and no `profiles` is a tool error (`select a custom prompt before running the benchmark`): no tool takes a prompt name, so set `profiles` to the prompts to run. | Never contacts a provider or loads credentials. |
 | `run_preflight` | Runs the configured benchmark. The result masks each `base_url` as `--dry-run --json` does. | A live-provider run requires explicit paid-run confirmation. |

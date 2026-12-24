@@ -322,7 +322,8 @@ byte of a name that is not UTF-8 is written as a backslash escape such as
 `\xff`. `network_accessed` is always `false`,
 `files_scanned` counts the selected files that were read as UTF-8 text,
 `files_unreadable` the selected files that were not (such as UTF-16 files or
-files the user may not read), and `file_selection` names how
+files the user may not read) plus the folders that could not be listed, outside
+the skipped ones, and `file_selection` names how
 they were selected: `git` (tracked files, including initialized submodules,
 plus untracked files `.gitignore` does not exclude, including those of an
 untracked nested repository), `filesystem` (every file under the path) or
@@ -346,7 +347,9 @@ file itself is not audited. `findings` lists the references with unknown pricing
 retiring, stale or `alias_unmapped` verdict (an alias such as `gpt-4o-search-preview` with
 dated snapshot rows but no safe single mapping, with its `alias_candidates`). `decision` (`fail`, `inconclusive`, `pass` or
 `none`) is the worst retirement decision across all references and drives
-the `--ci` exit code, with one exception: an `inconclusive` caused only by
+the `--ci` exit code. When a selected file could not be read or a folder could not be listed, it is
+`inconclusive`, unless a retired model makes it `fail`. One exception applies
+to the exit code when `files_unreadable` is 0: an `inconclusive` caused only by
 `stale` rows on active models exits 0 unless you add `--require-fresh-data`
 (a stale models data file row over a bundled retired or retiring one still
 exits 3). When `files_scanned` is 0, including when every
@@ -360,7 +363,8 @@ the selected models, and are absent when none has a non-retired row.
 `call_sites` lists each [checked SDK call](../guides/retirements.md#calls-that-still-break-after-a-swap):
 `path`, `line`, `provider`, `model`, `target_model` (both `null` when not
 readable or not a listed model; `target_model` is also `null` when the call is
-judged against several), `target_reason`, `result` (`still_breaks`,
+judged against several; with `--to` or the MCP `to`, a call of that provider
+with an unreadable model has the chosen model as `target_model`), `target_reason`, `result` (`still_breaks`,
 `needs_review`, `swap_only` or `ok`), `findings` and `not_checked`. A behaviour
 row more than 30 days old adds `behaviour data` to `not_checked` and its review
 date to `target_reason`. A finding

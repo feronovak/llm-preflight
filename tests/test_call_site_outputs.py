@@ -1,6 +1,7 @@
 """Calls to change, as `migrate`, `migrate_plan` and `retirement-pr` report them."""
 
 import json
+import os
 import subprocess
 import sys
 from datetime import date
@@ -416,6 +417,24 @@ def test_fix_pr_has_no_note_when_every_call_is_placed(tmp_path, monkeypatch, cap
 
     assert result["call_sites_note"] is None
     assert "cannot be read" not in body
+
+
+def test_fix_pr_note_names_a_folder_it_could_not_open(tmp_path, monkeypatch, capsys):
+    root = _project(tmp_path / "p", _call(OLD))
+    closed = root / "closed"
+    closed.mkdir()
+    closed.chmod(0)
+    try:
+        if os.access(closed, os.R_OK):
+            pytest.skip("this user can read a folder without permission")
+        result, _body = _fix(monkeypatch, capsys, root)
+    finally:
+        closed.chmod(0o755)
+
+    assert (
+        "1 file or folder that could not be opened or read as UTF-8 text"
+        in result["call_sites_note"]
+    )
 
 
 def test_migrate_counts_an_unreadable_call_without_a_behaviour_row(

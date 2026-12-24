@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import re
+import stat
 
 # Only CalledProcessError is used; run_git starts Git.
 import subprocess  # nosec B404
@@ -10,8 +11,15 @@ from pathlib import Path
 from typing import Any
 
 from . import retirements
-from .call_sites import Call, changed_outside, judge, read_calls, with_evidence
-from .git import run_git
+from .call_sites import (
+    Call,
+    changed_outside,
+    chosen_model,
+    judge,
+    read_calls,
+    with_evidence,
+)
+from .git import run_git, unopened_directories
 from .model_data import DEFAULT_OVERLAY, active, active_label
 from .model_positions import Position, bundled_ids, scan_positions
 from .pricing import PUBLIC_PRICING, has_public_price
@@ -141,20 +149,27 @@ def display_path(path: Path | str) -> str:
     return os.fsencode(path).decode("utf-8", "backslashreplace")
 
 
-def audit_source(path: Path, today: date | None = None) -> dict[str, Any]:
-    """Find literal model IDs without importing project code or contacting providers."""
-    return scan_source(path, today)[0]
+def audit_source(
+    path: Path, today: date | None = None, to: str | None = None
+) -> dict[str, Any]:
+    """Find literal model IDs without importing project code or contacting providers.
+
+    `to` is a model to judge every call of its provider against.
+    """
+    return scan_source(path, today, to)[0]
 
 
 def scan_source(
-    path: Path, today: date | None = None
+    path: Path, today: date | None = None, to: str | None = None
 ) -> tuple[dict[str, Any], list[Call]]:
     """The audit, and the calls its `call_sites` were judged from, in that order."""
     current = today or today_utc()
+    routes = frozenset(_ROUTE_WORDS)
+    chosen = None if to is None else chosen_model(to, current, _provider_for, routes)
     root = path.resolve()
     if not root.exists():
         raise ValueError(f"audit source path does not exist: {path}")
-    files, file_selection, file_selection_reason = _project_files(root)
+    files, unlisted, file_selection, file_selection_reason = _project_files(root)
     references: list[dict[str, Any]] = []
     unresolved: list[dict[str, Any]] = []
     python: list[tuple[str, str, list[Call]]] = []  # path, text, calls
@@ -183,10 +198,14 @@ def scan_source(
         (text for _, text, _ in python),
     )
     scanned = len(files) - unreadable
+    unreadable += unlisted  # a folder that cannot be listed may hold anything
     summary = _summary_fields(references)
     if not scanned:
         # A scan that read no file has no evidence; unknown is never a pass.
         summary["decision"] = "inconclusive"
+    elif unreadable:
+        # A file the scan could not read may name anything.
+        summary["decision"] = worst_decision([summary["decision"], "inconclusive"])
     audit = {
         "root": display_path(root),
         "network_accessed": False,
@@ -204,7 +223,8 @@ def scan_source(
             current,
             bundled_ids() | _overlay_ids(),
             unparsed,
-            frozenset(_ROUTE_WORDS),
+            routes,
+            chosen,
         ),
         **summary,
     }
@@ -230,16 +250,19 @@ def _calls_as_changed(
     ]
 
 
-def _project_files(root: Path) -> tuple[list[Path], str, str | None]:
-    """Source files under root, how they were selected, and why Git was not used."""
+def _project_files(root: Path) -> tuple[list[Path], int, str, str | None]:
+    """Source files under root, the number of folders that could not be listed,
+    how the files were selected, and why Git was not used."""
     if root.is_file():
-        return [root], "file", None
+        return [root], 0, "file", None
     listed = _git_files(root)
     reason: str | None = None
     if isinstance(listed, str):
-        selected, file_selection, reason = list(root.rglob("*")), "filesystem", listed
+        file_selection, reason = "filesystem", listed
+        selected, unlisted = _walk(root)
     else:
-        selected, file_selection = listed, "git"
+        file_selection = "git"
+        selected, unlisted = listed
     # The skip list applies to tracked files too, so Git selection removes only
     # ignored files. It matches below root only: a project inside a directory
     # named results is still read. A symlink may point anywhere; only files
@@ -249,11 +272,49 @@ def _project_files(root: Path) -> tuple[list[Path], str, str | None]:
         for candidate in selected
         if candidate.suffix.casefold() in _SOURCE_SUFFIXES
         and not any(part in _SKIP_PARTS for part in candidate.relative_to(root).parts)
-        and candidate.is_file()
-        and candidate.resolve().is_relative_to(root)
-        and not _is_models_data(candidate)
+        and _may_be_file(candidate)
+        and _is_audited(candidate, root)
     )
-    return files, file_selection, reason
+    closed = {
+        folder
+        for folder in unlisted
+        if not any(part in _SKIP_PARTS for part in folder.relative_to(root).parts)
+    }
+    return files, len(closed), file_selection, reason
+
+
+def _walk(root: Path) -> tuple[list[Path], list[Path]]:
+    """The files under root outside skipped folders, and the folders that could
+    not be listed."""
+    files: list[Path] = []
+    unlisted: list[Path] = []
+
+    def failed(error: OSError) -> None:
+        if not isinstance(error, FileNotFoundError):  # removed during the walk
+            unlisted.append(Path(error.filename))
+
+    for folder, folders, names in os.walk(root, onerror=failed):
+        folders[:] = [name for name in folders if name not in _SKIP_PARTS]
+        files.extend(Path(folder, name) for name in names)
+    return files, unlisted
+
+
+def _may_be_file(path: Path) -> bool:
+    """False only when path is known not to be a regular file."""
+    try:
+        return stat.S_ISREG(path.stat().st_mode)
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+    except OSError:
+        return True  # selected, then counted as unreadable
+
+
+def _is_audited(path: Path, root: Path) -> bool:
+    """Whether a selected file is inside root and is not models data."""
+    try:
+        return path.resolve().is_relative_to(root) and not _is_models_data(path)
+    except RuntimeError:  # a symlink loop, before Python 3.13
+        return True  # selected, then counted as unreadable
 
 
 def _is_models_data(path: Path) -> bool:
@@ -264,8 +325,9 @@ def _is_models_data(path: Path) -> bool:
     return overlay is not None and path.resolve() == overlay.path
 
 
-def _git_files(root: Path) -> list[Path] | str:
-    """Tracked and unignored files under root, or why Git cannot select them."""
+def _git_files(root: Path) -> tuple[list[Path], list[Path]] | str:
+    """Tracked and unignored files under root with the folders that could not be
+    listed, or why Git cannot select them."""
     try:
         prefix = run_git(root, "rev-parse", "--show-prefix").stdout.strip()
         # Below the top of a work tree an ignored root lists no file at all, as
@@ -275,14 +337,16 @@ def _git_files(root: Path) -> list[Path] | str:
             if ignored.returncode == 0:
                 return "the path is ignored by its enclosing git repository"
         paths: list[str] = []
+        warnings = ""
         # Submodule files are tracked by their own repository; --others cannot
         # recurse, so untracked files are listed by a second call.
         for arguments in (
             ["--cached", "--recurse-submodules"],
             ["--others", "--exclude-standard"],
         ):
-            listed = run_git(root, "ls-files", "-z", *arguments).stdout
-            paths.extend(item for item in listed.split("\0") if item)
+            listed = run_git(root, "ls-files", "-z", *arguments, untranslated=True)
+            paths.extend(item for item in listed.stdout.split("\0") if item)
+            warnings += listed.stderr
     except FileNotFoundError:
         return "git is not installed"
     except OSError:
@@ -292,16 +356,25 @@ def _git_files(root: Path) -> list[Path] | str:
     except ValueError as exc:
         return f"git could not list files: {exc}"
     files: list[Path] = []
+    # Git also warns about settings files it cannot open, which hide no source.
+    # It names folders from the top of the work tree, not from root.
+    unlisted = [
+        root / folder.removeprefix(prefix)
+        for folder in unopened_directories(warnings, other_is_root=False)
+    ]
     for item in dict.fromkeys(paths):
         relative = Path(item)
         if relative.is_absolute() or ".." in relative.parts:
             continue
         # --others reports an untracked nested repository as "dir/" without
         # its files; those are selected as the filesystem walk selects them.
-        files.extend(
-            (root / relative).rglob("*") if item.endswith("/") else [root / relative]
-        )
-    return files
+        if item.endswith("/"):
+            nested, closed = _walk(root / relative)
+            files.extend(nested)
+            unlisted.extend(closed)
+        else:
+            files.append(root / relative)
+    return files, unlisted
 
 
 def _git_failure(stderr: str | None, returncode: int) -> str:

@@ -160,7 +160,7 @@ tests and more repetitions before a consequential model switch.
 `llm-preflight --audit-source . --json` makes no generation request: it finds
 literal model IDs that need review.
 
-Each `--audit-source` reference carries a `retirement` object (status, date, provider-stated replacement, next step) and the payload a `decision` and `next_commands`. In a Git work tree the audit reads tracked and unignored files only; `file_selection` reports the mode, `file_selection_reason` why Git was not used, and the JSON is never capped. An audit that read no file is `inconclusive`, never a pass. See [source audit JSON](../reference/results.md#source-audit-json). An agent may run the printed `--dry-run` commands; it must not treat `unknown` as approval or choose a replacement the provider did not name.
+Each `--audit-source` reference carries a `retirement` object (status, date, provider-stated replacement, next step) and the payload a `decision` and `next_commands`. In a Git work tree the audit reads tracked and unignored files only; `file_selection` reports the mode, `file_selection_reason` why Git was not used, and the JSON is never capped. An audit that read no file, or in which a selected file could not be read or a folder could not be listed, is never a pass: it is `inconclusive`, or `fail` when a retired model was found. See [source audit JSON](../reference/results.md#source-audit-json). An agent may run the printed `--dry-run` commands; it must not treat `unknown` as approval or choose a replacement the provider did not name.
 
 Use `--migration-check` for a small current-versus-candidate compatibility
 check, then run the task-specific contract tests that represent the affected

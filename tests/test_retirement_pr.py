@@ -444,6 +444,22 @@ def test_id_outside_contract_is_inconclusive(rows, spend, repo, monkeypatch, cap
     assert "not covered by the contract" in _body(repo)
 
 
+@pytest.mark.parametrize("model", ["gpt-4o", "gpt-4.1"], ids=["named", "unnamed"])
+def test_id_with_a_date_suffix_is_skipped_before_the_contract_check(
+    rows, spend, repo, monkeypatch, capsys, model
+):
+    source = f'M = "{model}@20250414"\n'
+    (repo / "dated.py").write_text(source, encoding="utf-8")
+
+    result = _prepare(monkeypatch, capsys, repo)
+
+    skipped = [(item["path"], item["reason"]) for item in result["skipped"]]
+    assert ("dated.py", "token_not_found") in skipped
+    assert "dated.py" not in {swap["path"] for swap in result["swaps"]}
+    assert result["approval_line"] is not None
+    assert (repo / "dated.py").read_text(encoding="utf-8") == source
+
+
 def test_stale_snapshot_or_unusable_replacement_is_skipped(
     rows, spend, repo, monkeypatch, capsys
 ):
@@ -1396,3 +1412,18 @@ def test_unbounded_reason_names_the_setting(rows, spend, repo, monkeypatch, caps
     assert result["approval_line"] is None
     assert "request.max_output_tokens" in result["reason"]
     assert "bundled price" not in result["reason"]
+
+
+def test_an_approved_run_lists_no_swap_for_an_id_with_a_date_suffix(
+    rows, spend, repo, monkeypatch, capsys
+):
+    source = 'M = "gpt-4o@20250414"\n'
+    (repo / "dated.py").write_text(source, encoding="utf-8")
+    main = _main_checkout(repo)
+    (main / "dated.py").write_text(source, encoding="utf-8")
+    line = _line(monkeypatch, capsys, repo)
+
+    code, result, _ = _approve(monkeypatch, capsys, main, line)
+
+    assert code == 0 and result["stage"] == "run"
+    assert "dated.py" not in {swap["path"] for swap in result["swaps"]}

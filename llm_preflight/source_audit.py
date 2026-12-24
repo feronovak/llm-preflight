@@ -10,7 +10,14 @@ from pathlib import Path
 from typing import Any
 
 from . import retirements
-from .call_sites import Call, changed_outside, judge, read_calls, with_evidence
+from .call_sites import (
+    Call,
+    changed_outside,
+    chosen_model,
+    judge,
+    read_calls,
+    with_evidence,
+)
 from .git import run_git
 from .model_data import DEFAULT_OVERLAY, active, active_label
 from .model_positions import Position, bundled_ids, scan_positions
@@ -141,16 +148,23 @@ def display_path(path: Path | str) -> str:
     return os.fsencode(path).decode("utf-8", "backslashreplace")
 
 
-def audit_source(path: Path, today: date | None = None) -> dict[str, Any]:
-    """Find literal model IDs without importing project code or contacting providers."""
-    return scan_source(path, today)[0]
+def audit_source(
+    path: Path, today: date | None = None, to: str | None = None
+) -> dict[str, Any]:
+    """Find literal model IDs without importing project code or contacting providers.
+
+    `to` is a model to judge every call of its provider against.
+    """
+    return scan_source(path, today, to)[0]
 
 
 def scan_source(
-    path: Path, today: date | None = None
+    path: Path, today: date | None = None, to: str | None = None
 ) -> tuple[dict[str, Any], list[Call]]:
     """The audit, and the calls its `call_sites` were judged from, in that order."""
     current = today or today_utc()
+    routes = frozenset(_ROUTE_WORDS)
+    chosen = None if to is None else chosen_model(to, current, _provider_for, routes)
     root = path.resolve()
     if not root.exists():
         raise ValueError(f"audit source path does not exist: {path}")
@@ -204,7 +218,8 @@ def scan_source(
             current,
             bundled_ids() | _overlay_ids(),
             unparsed,
-            frozenset(_ROUTE_WORDS),
+            routes,
+            chosen,
         ),
         **summary,
     }

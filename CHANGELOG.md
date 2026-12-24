@@ -4,6 +4,10 @@ All notable changes to this project are documented here.
 
 ## Unreleased
 
+### Added
+
+- `--audit-source` takes `--to MODEL`, and the MCP `audit_source` tool `to`: every checked call of that model's provider is then judged against it, not against its own model or the named replacement. MODEL needs a behaviour row, which today only Anthropic models have; any other is refused with exit 2 (a tool error over MCP). Without it, output is unchanged. See [calls that still break after a swap](docs/guides/retirements.md#calls-that-still-break-after-a-swap).
+
 ### Fixed
 
 - A finished run is no longer lost when the config has `"validation": null`, a config or model `name` that is `null` or not text, or a very long config `name`. A null `validation` or `name` now counts as not set, as does a null `prompt` beside `prompts`; a model without a name is shown by its model ID, and the result file name is shortened.

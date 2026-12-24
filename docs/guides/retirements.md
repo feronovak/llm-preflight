@@ -211,6 +211,15 @@ Each call is judged against:
 4. when the model cannot be read and the scan names none, every model with a
    behaviour row. Only what all of them report is shown, as `may_break`.
 
+To ask about one model instead, pass `--to MODEL` with `--audit-source` (`to`
+for the MCP `audit_source` tool). Every checked call of MODEL's provider is then
+judged against MODEL, whatever its own model or named replacement is. A call
+whose model cannot be read is still no more than `may_break` and needs review.
+MODEL needs a behaviour row, which today only Anthropic models have; any other is
+refused with exit 2, and the message lists the models that can be chosen. An
+alias or a known prefix such as `anthropic/` is accepted. Retirement verdicts and
+the decision do not change.
+
 A string, number, `{...}` or list that a module assigns to a name once is read
 where a function uses that name. A name that is bound anywhere else in the file
 (a second assignment, an import, a parameter, a local, `global`), or that is

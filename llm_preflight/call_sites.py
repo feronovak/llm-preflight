@@ -35,6 +35,7 @@ _BEHAVIOUR_DATA = "behaviour data"
 # Reasons of a call judged against one model, which may not be printed.
 _OWN_MODEL = "the call's own model"
 _REPLACEMENT = "named replacement of a retired or retiring model"
+_CHOSEN = "model chosen as the target"
 _REVIEWED = "; behaviour data reviewed "  # ends the reason of an old row
 # Arguments other SDKs' `messages.create` takes and Anthropic's does not.
 _OTHER_SDKS = frozenset({"body", "from_", "thread_id", "to"})
@@ -527,10 +528,42 @@ def _unread_targets(provider: str, named: dict[str, set[str]]) -> list[str]:
     return sorted(named.get(provider) or behaviour_models(provider))
 
 
+# A provider, and the model every call of that provider is judged against.
+Chosen = tuple[str, str]
+
+
+def chosen_model(
+    model: str,
+    today: date,
+    provider_of: Callable[[str], str | None],
+    routes: frozenset[str],
+) -> Chosen:
+    """The provider of a target model the user chose; ValueError when the check
+    holds no behaviour row for it. The message does not repeat `model`."""
+    providers = sorted({provider for provider, _, _ in call_rules()})
+    named = provider_of(model)
+    *route, _ = model.split("/")
+    if all(word.casefold() in routes for word in route) and (named or not route):
+        for provider in providers:
+            if named in (None, provider) and _row(provider, model, today):
+                return provider, model
+    known = sorted(name for owner in providers for name in behaviour_models(owner))
+    raise ValueError(
+        "the target model has no behaviour row, so no call can be judged "
+        f"against it; choose one of: {', '.join(known)}"
+    )
+
+
 def _targets(
-    call: Call, model: str | None, today: date, named: dict[str, set[str]]
+    call: Call,
+    model: str | None,
+    today: date,
+    named: dict[str, set[str]],
+    chosen: Chosen | None = None,
 ) -> tuple[list[str], str]:
     """The models the call is judged against, and why."""
+    if chosen and chosen[0] == call.provider:
+        return [chosen[1]], _CHOSEN
     if model is None:
         targets = _unread_targets(call.provider, named)
         if not named.get(call.provider):
@@ -553,13 +586,15 @@ def _site(
     named: dict[str, set[str]],
     listed: frozenset[str],
     routes: frozenset[str],
+    chosen: Chosen | None,
 ) -> dict[str, Any]:
     model = call.literal("model")
     model_unread = model is None or call.changed("model")
-    targets, reason = _targets(call, model, today, named)
+    targets, reason = _targets(call, model, today, named, chosen)
+    is_chosen = reason == _CHOSEN
     findings: dict[tuple[str, str], dict[str, Any]] = {}
     # With no model here or in the scan, only what every listed model shows holds.
-    shared_only = model is None and not named.get(call.provider)
+    shared_only = model is None and not is_chosen and not named.get(call.provider)
     shared: set[tuple[str, str]] | None = None
     unread = set(call.unread_fields)
     unread |= {_KWARGS} if call.unread else set()
@@ -588,12 +623,14 @@ def _site(
     if shared_only:
         findings = {k: v for k, v in findings.items() if k in (shared or ())}
     if call.first:  # judged whole: it may have named another model
-        alone = _site(call.first, today, named, listed, routes)
+        alone = _site(call.first, today, named, listed, routes, chosen)
         _add_no_break(findings.values(), alone["findings"])
     if old_rows:  # an old row may miss a break, so it never clears a call
         unread.add(_BEHAVIOUR_DATA)
         reason += f"{_REVIEWED}{min(old_rows)}"
-    target_model = targets[0] if model is not None and targets else None
+    target_model = None
+    if targets and (model is not None or is_chosen):
+        target_model = targets[0]
     if any(item["effect"] == "breaks" for item in findings.values()):
         result = "still_breaks"
     elif findings or unread:
@@ -658,17 +695,18 @@ def judge(
     listed: frozenset[str],
     files_not_parsed: int,
     routes: frozenset[str],
+    chosen: Chosen | None = None,
 ) -> dict[str, Any]:
     """The `call_sites` and `call_summary` of one audit.
 
     `references` supply the models a call with an unreadable model is judged
-    against.
+    against. `chosen` replaces every other target of its provider's calls.
     """
     named = named_models(references, today)
     overlay = active()
     if overlay:
         listed |= {model.casefold() for _, model in overlay.behaviours}
-    sites = [_site(call, today, named, listed, routes) for call in calls]
+    sites = [_site(call, today, named, listed, routes, chosen) for call in calls]
     results = [site["result"] for site in sites]
     return {
         "call_sites": sites,

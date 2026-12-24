@@ -4409,6 +4409,11 @@ def main() -> None:
         help="statically audit literal model IDs in a repository without provider requests",
     )
     parser.add_argument(
+        "--to",
+        metavar="MODEL",
+        help="with --audit-source, judge every call of MODEL's provider against MODEL",
+    )
+    parser.add_argument(
         "--all",
         action="store_true",
         help="with --audit-source, print every model and location instead of the first ones",
@@ -4558,6 +4563,8 @@ def _run_main(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None
                 "--require-fresh-data needs --pricing-check, or --ci with "
                 "--audit-source, --doctor or --dry-run"
             )
+        if args.to is not None and not args.audit_source:
+            parser.error("--to requires --audit-source")
         if args.all and not args.audit_source:
             parser.error("--all requires --audit-source")
         if args.fail_on_call_sites and not (args.audit_source and args.ci):
@@ -4616,7 +4623,7 @@ def _run_main(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None
                 raise SystemExit(1)
             return
         if args.audit_source:
-            audit, calls = scan_source(args.audit_source, today=today_utc())
+            audit, calls = scan_source(args.audit_source, today=today_utc(), to=args.to)
             print(
                 json.dumps(audit, indent=2)
                 if args.json

@@ -194,6 +194,23 @@ def test_stop_hook_places_an_unknown_model_id_without_its_name(project):
     assert "zzmark" not in json.dumps(output)
 
 
+def test_stop_hook_reports_a_second_unknown_model_on_one_line(project):
+    project.commit()
+    project.write("sub/c.yaml", "model: zzmark-1\n")
+    env = project.env(CLAUDE_PROJECT_DIR=str(project.root / "sub"))
+    project.write("sub/benchmark.json", json.dumps(CONFIG))
+    assert project.run(env=env) is not None
+    assert project.run(env=env) is None
+
+    project.write("sub/c.yaml", "model: zzmark-2\n")
+    output = project.run(env=env)
+
+    assert "an unknown model ID at sub/c.yaml:1" in output["systemMessage"]
+    assert "zzmark" not in json.dumps(output)
+    state = (project.data / "stop-hook-state.json").read_text()
+    assert "zzmark" not in state
+
+
 @pytest.mark.parametrize("field", ["prompt", "json_schema", "tools"])
 def test_stop_hook_warns_when_a_change_touches_a_prompt_schema_or_tool(project, field):
     project.commit()

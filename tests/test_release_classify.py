@@ -634,3 +634,13 @@ def test_breaking_entry_in_older_section_still_qualifies(repo):
     repo.release_prep()
     verdict = repo.classify()
     assert verdict["qualifies"] is True, verdict["reasons"]
+
+
+def test_a_new_behaviour_row_qualifies(repo):
+    def add(document):
+        rows = document["behaviours"]["anthropic"]
+        rows["claude-next-9"] = rows["claude-sonnet-5-6"]
+
+    repo.edit(MODELS, _edit_rows(add))
+    repo.release_prep()
+    assert repo.classify()["reasons"] == []

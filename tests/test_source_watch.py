@@ -46,6 +46,7 @@ def sw(monkeypatch):
     )
     monkeypatch.setattr(module, "DEPRECATION_URLS", {})
     monkeypatch.setattr(module, "MODEL_PAGES", {})
+    monkeypatch.setattr(module, "BUNDLED_BEHAVIOURS", {})
     monkeypatch.setattr(
         module,
         "PUBLIC_RETIREMENTS",
@@ -1289,3 +1290,10 @@ def test_malformed_items_next_to_valid_ones_are_tolerated(sw):
         _shape_item(),
     ]
     assert _by_type(sw.openrouter_findings({"data": items}), "new-provider")
+
+
+def test_cited_urls_watch_the_pages_behind_the_call_rules():
+    cites = _load().cited_urls()
+    page = "https://platform.claude.com/docs/en/build-with-claude/thinking/reference/configuration"
+
+    assert "behaviour anthropic/claude-sonnet-5-6" in cites[page]

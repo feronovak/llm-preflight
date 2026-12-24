@@ -8610,8 +8610,12 @@ def test_write_env_example_refuses_links_and_keeps_an_existing_file(tmp_path):
     regular = tmp_path / ".env.example"
     regular.write_text("EXISTING=1\n")
 
-    for path in (live, dangling, regular):
-        with pytest.raises(ValueError, match=re.escape(str(path))):
+    for path, reason in (
+        (live, "is a symbolic link"),
+        (dangling, "is a symbolic link"),
+        (regular, "already exists"),
+    ):
+        with pytest.raises(ValueError, match=f"{re.escape(str(path))} {reason}"):
             cli._write_env_example(path, "OPENAI_API_KEY")
 
     assert live_target.read_text() == "keep\n"
@@ -8978,3 +8982,54 @@ def test_audit_source_runtime_built_and_skipped_keep_exit_0(
     cli.main()
 
     assert "Decision: none" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("answer", ["", "n", "no", "maybe"])
+def test_catalog_probe_sends_nothing_without_a_yes(
+    monkeypatch, tmp_path, capsys, answer
+):
+    config = tmp_path / "watch.json"
+    config.write_text(
+        '{"prompt":"Reply with ok",'
+        '"models":[{"provider":"mock","model":"local","response":"ok"}]}'
+    )
+    candidate = {"provider": "mock", "model": "local", "catalog_type": "text-candidate"}
+    monkeypatch.setattr(cli, "apply_probe_evidence", lambda *_args: [candidate])
+    monkeypatch.setattr(cli, "_interactive_input", lambda *_args: answer)
+    monkeypatch.setattr(
+        cli, "probe_model", lambda *_args: pytest.fail("no probe may be sent")
+    )
+    argv = ["probe", str(config), "--no-env-file", "--models", "all"]
+
+    cli._catalog_main([*argv, "--ledger", str(tmp_path / "ledger.json")])
+
+    assert "Cancelled." in capsys.readouterr().out
+    assert not (tmp_path / "ledger.json").exists()
+
+
+def test_catalog_probe_with_nothing_selected_never_asks_to_run(
+    monkeypatch, tmp_path, capsys
+):
+    config = tmp_path / "watch.json"
+    config.write_text(
+        '{"prompt":"Reply with ok",'
+        '"models":[{"provider":"mock","model":"local","response":"ok"}]}'
+    )
+    candidate = {"provider": "mock", "model": "local", "catalog_type": "text-candidate"}
+    monkeypatch.setattr(cli, "apply_probe_evidence", lambda *_args: [candidate])
+    asked = []
+    monkeypatch.setattr(
+        cli, "_interactive_input", lambda prompt: asked.append(prompt) or ""
+    )
+    monkeypatch.setattr(
+        cli, "probe_model", lambda *_args: pytest.fail("no probe may be sent")
+    )
+    argv = ["probe", str(config), "--no-env-file"]
+
+    cli._catalog_main([*argv, "--ledger", str(tmp_path / "ledger.json")])
+
+    assert len(asked) == 1
+    assert asked[0].startswith("Select text models to probe")
+    out = capsys.readouterr().out
+    assert "Cancelled." in out
+    assert "paid compatibility request" not in out

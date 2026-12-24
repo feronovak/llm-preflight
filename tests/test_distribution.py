@@ -194,7 +194,7 @@ def test_registry_derived_command_starts_the_mcp_server(
         capture_output=True,
         text=True,
         check=False,
-        timeout=10,
+        timeout=60,  # a hang guard, not a speed check
         encoding="utf-8",
     )
 

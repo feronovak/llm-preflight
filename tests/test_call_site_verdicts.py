@@ -184,7 +184,56 @@ def _budget(tokens):
     return f"thinking={{'type': 'enabled', 'budget_tokens': {tokens}}}"
 
 
-@pytest.mark.parametrize("model", LIMITED)
+# Interleaved thinking lifts the cap on these; on Opus 4.6 it has no effect.
+INTERLEAVED = [HAIKU, OPUS, "claude-sonnet-4-6"]
+
+
+@pytest.mark.usefixtures("unreplaced")
+@pytest.mark.parametrize("tokens", [4000, 5000])
+def test_budget_not_below_max_tokens_breaks_where_nothing_can_allow_it(
+    tmp_path, tokens
+):
+    site = _site(tmp_path, _source(_budget(tokens), "claude-opus-4-6"))
+
+    assert _findings(site) == {("thinking.budget_tokens", "breaks")}
+    assert site["result"] == "still_breaks"
+    assert "interleaved" not in site["findings"][0]["message"]
+
+
+@pytest.mark.parametrize(
+    "setup",
+    [
+        "th = {'type': 'enabled', 'budget_tokens': 5000}\ntune(th)\nn = 4000\n",
+        "th = {'type': 'enabled', 'budget_tokens': 5000}\nkw = {'n': 4000}\n",
+    ],
+    ids=["budget may change", "max_tokens not read"],
+)
+def test_a_certain_cap_never_breaks_on_a_value_that_is_not_certain(tmp_path, setup):
+    cap = "n" if "tune" in setup else "kw['n']"
+    source = (
+        f"import anthropic\n{setup}"
+        f"client.messages.create(model='claude-opus-4-6', max_tokens={cap}, "
+        "thinking=th)\n"
+    )
+
+    site = _site(tmp_path, source)
+
+    assert "breaks" not in {effect for _, effect in _findings(site)}
+    assert site["result"] == "needs_review"
+
+
+@pytest.mark.parametrize("value", ["yes", 1, None])
+def test_below_certain_must_be_true_or_false(tmp_path, value):
+    bundled = BUNDLE["claude-opus-4-6"]
+    entry = bundled["thinking_type"]
+    limits = {**entry["limits"], "below_certain": value}
+    row = {**bundled, "thinking_type": {**entry, "limits": limits}}
+
+    with pytest.raises(ValueError, match="below_certain must be true or false"):
+        _overlay(tmp_path, behaviours={"anthropic": {"claude-opus-4-6": row}})
+
+
+@pytest.mark.parametrize("model", INTERLEAVED)
 @pytest.mark.parametrize("tokens", [4000, 5000])
 @pytest.mark.usefixtures("unreplaced")
 def test_budget_not_below_max_tokens_needs_review(tmp_path, model, tokens):
@@ -301,8 +350,14 @@ def test_a_format_without_a_prefill_is_ok(tmp_path):
         (_source(FORMAT, HAIKU, PREFILL), 1),
         (_source(_budget(100), HAIKU), 1),
         (_source(_budget(5000), HAIKU), 0),
+        (_source(_budget(5000), "claude-opus-4-6"), 1),
     ],
-    ids=["prefill and format", "budget under minimum", "budget above max_tokens"],
+    ids=[
+        "prefill and format",
+        "budget under minimum",
+        "budget above max_tokens",
+        "budget above a certain cap",
+    ],
 )
 def test_the_new_limits_under_fail_on_call_sites(tmp_path, source, code):
     assert _gate(tmp_path, source) == code

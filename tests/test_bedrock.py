@@ -15,6 +15,7 @@ from llm_preflight.client import (
     create_client,
     validate_native_request_options,
 )
+from llm_preflight.commands import common
 from llm_preflight.doctor import doctor_report
 
 BASE_URL = "https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1"
@@ -328,7 +329,7 @@ def test_mcp_contract_pricing_plan_accept_bedrock_config(tmp_path):
 def test_interactive_run_lists_bedrock_model():
     responses = iter(["all", "", "1", "1", "n"])
     output = []
-    cli.interactive_selection(
+    common.interactive_selection(
         _config(),
         input_fn=lambda prompt: next(responses),
         output_fn=output.append,

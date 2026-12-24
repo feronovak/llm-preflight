@@ -4,11 +4,13 @@ import io
 import json
 import sys
 from datetime import date
+from pathlib import Path
 
 import pytest
 
 from llm_preflight import cli, mcp, reporting, retirements, runner
 from llm_preflight import plan as planning
+from llm_preflight.commands import common
 
 
 def mock_config(**overrides):
@@ -25,7 +27,7 @@ def mock_config(**overrides):
 def select(config, answers, **kwargs):
     responses = iter(answers)
     output = []
-    result = cli.interactive_selection(
+    result = common.interactive_selection(
         config,
         input_fn=lambda prompt: next(responses),
         output_fn=output.append,
@@ -167,7 +169,7 @@ def test_failed_fixtures_stop_before_execution_confirmation():
         ],
     )
     with pytest.raises(ValueError, match="validation fixtures failed"):
-        cli.interactive_selection(config, input_fn=answer, output_fn=output.append)
+        common.interactive_selection(config, input_fn=answer, output_fn=output.append)
     assert any("wrong" in line and "FAIL" in line for line in output)
     assert not any("Run " in prompt for prompt in prompts)
 
@@ -181,7 +183,7 @@ def test_mock_confirmation_describes_a_local_run():
         return next(answers)
 
     assert (
-        cli.interactive_selection(
+        common.interactive_selection(
             mock_config(), input_fn=answer, output_fn=lambda _: None
         )
         is None
@@ -215,7 +217,7 @@ def test_workflow_defaults_to_preview():
 def test_paid_work_requires_action_and_separate_confirmation():
     prompts = []
     answers = iter(["all", "", "1", "1", "r", "n"])
-    result = cli.interactive_selection(
+    result = common.interactive_selection(
         mock_config(models=[{"provider": "openai", "model": "gpt-5.5"}]),
         input_fn=lambda prompt: (prompts.append(prompt), next(answers))[1],
         output_fn=lambda _: None,
@@ -244,7 +246,7 @@ def test_export_plan_preserves_retry_bounds_without_authorizing_a_run(tmp_path):
 def test_save_config_redacts_secrets_preserves_references_and_prints_command(
     monkeypatch, tmp_path
 ):
-    monkeypatch.setattr(cli, "_display_command", lambda: "llm-preflight")
+    monkeypatch.setattr(common, "display_command", lambda: "llm-preflight")
     target = tmp_path / "selected config.json"
     config = mock_config(
         env_file=".env.private", _source_config_path=str(tmp_path / "source.json")
@@ -280,7 +282,7 @@ def test_export_refuses_overwrite_and_recovers_at_the_action_menu(tmp_path):
 
 
 def test_saved_config_with_prompt_file_reloads(monkeypatch, tmp_path):
-    monkeypatch.setattr(cli, "_display_command", lambda: "llm-preflight")
+    monkeypatch.setattr(common, "display_command", lambda: "llm-preflight")
     (tmp_path / "ask.txt").write_text("hello from file", encoding="utf-8")
     source = tmp_path / "source.json"
     source.write_text(
@@ -653,7 +655,7 @@ def test_exported_selection_has_identical_cli_and_mcp_plan(tmp_path):
     )
     config, profiles = selected
     target = tmp_path / "selected.json"
-    cli._write_starter_config(
+    common.write_json(
         target, {key: value for key, value in config.items() if not key.startswith("_")}
     )
     response = mcp._response(
@@ -1164,7 +1166,7 @@ def _approve_after_a_passing_run(monkeypatch, tmp_path, at_the_offer):
     monkeypatch.setattr(sys, "stdin", io.StringIO())
     monkeypatch.setattr("builtins.input", answer)
     # A mock run is inconclusive; only a passing run makes the offer.
-    monkeypatch.setattr(cli, "_result_exit_code", lambda result: 0)
+    monkeypatch.setattr(common, "result_exit_code", lambda result: 0)
     argv = ["llm-preflight", str(path), "--interactive", "--no-env-file"]
     argv += ["--output-dir", str(tmp_path / "results")]
     monkeypatch.setattr(sys, "argv", [*argv, "--approve-to", str(approved)])
@@ -1227,7 +1229,7 @@ def test_approve_to_a_wrong_shaped_file_exits_2_and_names_the_result(
     answers = iter(["all", "", "1", "4", "r", "y"])
     monkeypatch.setattr("builtins.input", lambda _prompt="": next(answers))
     # A mock run is inconclusive; only a passing run reads the approved file.
-    monkeypatch.setattr(cli, "_result_exit_code", lambda result: 0)
+    monkeypatch.setattr(common, "result_exit_code", lambda result: 0)
     argv = ["llm-preflight", str(path), "--interactive", "--no-env-file"]
     argv += ["--output-dir", str(tmp_path / "results")]
     monkeypatch.setattr(sys, "argv", [*argv, "--approve-to", str(target)])
@@ -1240,6 +1242,32 @@ def test_approve_to_a_wrong_shaped_file_exits_2_and_names_the_result(
     assert err.count("error:") == 1
     assert "the result was saved to" in err
     assert json.loads(target.read_text()) == content
+
+
+@pytest.mark.parametrize(
+    "make_unreadable",
+    [lambda path: path.write_text("[" * 100_000), Path.mkdir],
+    ids=["nested", "directory"],
+)
+def test_approve_to_an_unreadable_file_exits_2_and_names_the_result(
+    monkeypatch, tmp_path, capsys, make_unreadable
+):
+    path = tmp_path / "config.json"
+    path.write_text(json.dumps(mock_config()))
+    target = tmp_path / "approved.json"
+    make_unreadable(target)
+    answers = iter(["all", "", "1", "4", "r", "y"])
+    monkeypatch.setattr("builtins.input", lambda _prompt="": next(answers))
+    monkeypatch.setattr(common, "result_exit_code", lambda result: 0)
+    argv = ["llm-preflight", str(path), "--interactive", "--no-env-file"]
+    argv += ["--output-dir", str(tmp_path / "results")]
+    monkeypatch.setattr(sys, "argv", [*argv, "--approve-to", str(target)])
+
+    with pytest.raises(SystemExit) as raised:
+        cli.main()
+
+    assert raised.value.code == 2
+    assert "the result was saved to" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("extra", [[], ["--dry-run"]])

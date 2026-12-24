@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 from llm_preflight import __version__, cli
+from llm_preflight.commands import common
 from llm_preflight.runner import load_config, run_benchmark
 
 
@@ -58,7 +59,7 @@ def test_source_distribution_includes_image_to_text_fixture():
 
 def test_llm_preflight_is_the_only_console_command(monkeypatch):
     monkeypatch.setattr("sys.argv", ["llm-preflight"])
-    assert cli._display_command() == "llm-preflight"
+    assert common.display_command() == "llm-preflight"
 
     pyproject = Path("pyproject.toml").read_text()
     assert 'name = "llm-preflight"' in pyproject

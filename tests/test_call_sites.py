@@ -494,6 +494,12 @@ def test_a_module_constant_is_read_in_a_function(tmp_path, constants, arguments,
         "globals()['MODEL'] = 'x'\n",
         "globals().update(env)\n",
         "exec(code)\n",
+        "locals()['MODEL'] = 'x'\n",
+        "vars()['MODEL'] = 'x'\n",
+        "builtins.globals()['MODEL'] = 'x'\n",
+        "builtins.locals()['MODEL'] = 'x'\n",
+        "builtins.vars()['MODEL'] = 'x'\n",
+        "builtins.exec(code)\n",
         "setattr(sys.modules[__name__], 'MODEL', 'x')\n",
     ],
 )
@@ -524,6 +530,50 @@ def test_a_constant_that_may_differ_never_breaks(tmp_path, constants):
     )
 
     assert _site(tmp_path, source)["result"] == "needs_review"
+
+
+@pytest.mark.parametrize(
+    "use",
+    [
+        "def base():\n    return KW\n",
+        "def base():\n    p = KW.copy()\n    p['thinking']['type'] = 'adaptive'\n",
+        "p = {**KW}\np['thinking']['type'] = 'adaptive'\n",
+        "tune(**KW)\n",
+        "p = KW or other\n",
+    ],
+    ids=["returned", "copied", "spread into a dict", "spread into a call", "aliased"],
+)
+def test_a_container_constant_other_code_can_hold_is_not_read(tmp_path, use):
+    source = (
+        "import anthropic\n"
+        f"KW = {{'model': {NEW!r}, 'temperature': 0, 'thinking': {{'type': 'x'}}}}\n"
+        f"{use}"
+        "def ask():\n    client.messages.create(max_tokens=9, messages=[], **KW)\n"
+    )
+
+    site = _site(tmp_path, source)
+
+    assert (site["model"], site["result"]) == (None, "needs_review")
+
+
+def test_a_container_constant_that_is_only_sent_or_looked_at_is_read(tmp_path):
+    source = (
+        "import anthropic\n"
+        f"KW = {{'model': {NEW!r}, 'temperature': 0}}\n"
+        "print(KW)\nif KW:\n    pass\n"
+        "def ask():\n    client.messages.create(max_tokens=9, messages=[], **KW)\n"
+    )
+
+    assert _site(tmp_path, source)["result"] == "still_breaks"
+
+
+def test_a_returned_string_constant_is_still_read(tmp_path):
+    source = (
+        f"import anthropic\nMODEL = {NEW!r}\ndef name():\n    return MODEL\n"
+        "def ask():\n    client.messages.create(model=MODEL, temperature=0)\n"
+    )
+
+    assert _site(tmp_path, source)["result"] == "still_breaks"
 
 
 # A call whose model cannot be read is judged against the models the scan names.

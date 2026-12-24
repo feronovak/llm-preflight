@@ -1198,6 +1198,7 @@ class _Scopes:
 
         A name is one only when the module binds it once and nothing else binds
         it, nor any name inside its value: then it means the same everywhere.
+        A dict or list also has to stay out of reach of code that could change it.
         """
         if any(_rebinds_by_text(node) for node in nodes):
             return
@@ -1210,6 +1211,14 @@ class _Scopes:
             if name not in local
             and len(values) == 1
             and values[0] is not None
+            and (
+                isinstance(values[0], ast.Constant)
+                or all(
+                    self._only_sends(use)
+                    for use in self.names.get((tree, name), [])
+                    if isinstance(use.ctx, ast.Load)
+                )
+            )
             and not any(
                 isinstance(part, ast.Name) and part.id in local
                 for part in ast.walk(values[0])
@@ -1217,6 +1226,13 @@ class _Scopes:
         )
         for scope in inner:
             scope.module, scope.constants = module, constants
+
+    def _only_sends(self, use: ast.Name) -> bool:
+        """Whether a use passes the value to an SDK call or only looks at it."""
+        parent = self.parents[use]
+        if isinstance(parent, ast.keyword):
+            return _only_reads(self.parents[parent])
+        return _only_reads(parent) or _only_looks(use, parent)
 
     def _enclosing_nodes(self, node: ast.AST) -> Iterator[ast.AST]:
         """The scope of a node and every scope around it."""
@@ -1321,10 +1337,15 @@ class _Scopes:
                 scope.mutated.add(name)
 
 
+_NAMESPACE_WRITERS = frozenset({"exec", "globals", "locals", "vars"})
+
+
 def _rebinds_by_text(node: ast.AST) -> bool:
     """Whether a node can bind a module name the file does not spell as one."""
     if isinstance(node, ast.Name):
-        return node.id in {"exec", "globals"}
+        return node.id in _NAMESPACE_WRITERS
+    if isinstance(node, ast.Attribute):  # `builtins.globals()`
+        return node.attr in _NAMESPACE_WRITERS
     # `sys.modules[__name__]`, the module as an object.
     return (
         isinstance(node, ast.Subscript)

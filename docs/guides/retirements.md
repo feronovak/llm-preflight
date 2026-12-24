@@ -213,8 +213,11 @@ Each call is judged against:
 A string, number, `{...}` or list that a module assigns to a name once is read
 where a function uses that name. A name that is bound anywhere else in the file
 (a second assignment, an import, a parameter, a local, `global`), or that is
-changed, is not read; nor is any name in a file that uses `globals`, `exec` or
-`sys.modules[__name__]`.
+changed, is not read. A `{...}` or list is read only when every use of it
+passes it to an SDK call, or only tests or prints it: one that is returned,
+copied, stored or handed to other code is not. No name is read in a file that
+uses `globals`, `locals`, `vars` or `exec`, also as an attribute such as
+`builtins.globals`, or `sys.modules[__name__]`.
 
 | Rule | Reported when |
 |---|---|

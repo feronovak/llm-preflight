@@ -1251,7 +1251,7 @@ def test_quotes_in_a_template_action_hide_no_later_model(tmp_path, line, model):
     assert _ids(tmp_path, "c.yaml", text) == [model]
 
 
-@pytest.mark.parametrize("piece", ["{{ ", "{% "])
+@pytest.mark.parametrize("piece", ["{{ ", "{% ", "{# "])
 def test_unclosed_template_actions_take_linear_time(
     tmp_path, assert_linear_time, piece
 ):
@@ -1260,3 +1260,24 @@ def test_unclosed_template_actions_take_linear_time(
         lambda size: "model: x\nk: " + piece * size + "\n",
         20_000,
     )
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        (
+            'data:\n  HOSTS: {{ join ","\n    .Values.hosts }}\n'
+            '  DEFAULT_MODEL: codestral-2501\n  A: "info"\n'
+        ),
+        '{{- /*\n it is, "x\n*/}}\nmodel: "codestral-2501"\n',
+        "{% set a = join(',',\n  b) %}\nmodel: codestral-2501\nname: 'demo'\n",
+        (
+            "{# don't change, 'main' or 'dev', 'x #}\nmodel: codestral-2501\n"
+            "name: 'demo'\n"
+        ),
+        "{#\n don't, 'x\n#}\nllm: {\n  model: codestral-2501,\n  x: 'y'\n}\n",
+    ],
+    ids=["action", "comment", "jinja-statement", "jinja-comment", "flow-below"],
+)
+def test_a_template_span_hides_no_later_model(tmp_path, text):
+    assert _ids(tmp_path, "c.yaml", text) == ["codestral-2501"]

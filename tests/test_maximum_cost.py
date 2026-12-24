@@ -394,3 +394,36 @@ def test_gemini_4_says_what_the_limit_must_be(limit):
 
     with pytest.raises(ValueError, match="request.max_output_tokens"):
         client.body("hi", {"max_output_tokens": limit})
+
+
+@pytest.mark.parametrize(
+    "model_id,author",
+    [
+        ("x-ai/grok-4.7", "xai"),
+        ("minimax/minimax-m4", "minimax"),
+        ("moonshotai/kimi-k3.1-pro", "moonshot"),
+        ("anthropic/claude-sonnet-5.6", "anthropic"),
+        ("google/gemini-4-carbon", "gemini"),
+        ("qwen/qwen3.8-max", "qwen"),
+        ("~x-ai/grok-latest", "xai"),
+    ],
+)
+def test_openrouter_allows_for_what_the_models_author_adds(model_id, author):
+    def allowance(**model):
+        config = _config({"max_output_tokens": 1}, "", output_rate=0, **model)
+        return estimate_budget(config)["maximum_estimated_cost_usd"]
+
+    routed = allowance(
+        provider="openrouter",
+        model=model_id,
+        base_url=PROVIDER_DEFAULTS["openrouter"]["base_url"],
+    )
+    direct = allowance(provider=author, base_url=PROVIDER_DEFAULTS[author]["base_url"])
+
+    assert routed == direct
+
+
+def test_search_in_mode_off_leaves_the_cost_known():
+    options = {"search_parameters": {"mode": "off"}}
+
+    assert _maximum({"provider_options": options}) is not None

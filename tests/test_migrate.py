@@ -875,6 +875,7 @@ def test_unbounded_step_and_no_none_in_text(rows, tmp_path, monkeypatch, capsys)
     _, out = _out(monkeypatch, capsys, path, target)
     assert "None" not in out.out
     assert migrate._UNBOUNDED_STEP in out.out
+    assert "maximum unbounded (a model has no price)" in out.out
 
 
 def test_invalid_candidate_leaves_no_file_and_keeps_the_old_one(
@@ -1913,3 +1914,5 @@ def test_unbounded_step_names_the_setting(priced, tmp_path, monkeypatch, capsys)
     assert "bundled price" not in step
     _, text = _out(monkeypatch, capsys, path, target, "--replace")
     assert f"Next: {step}" in text.out
+    assert "maximum unbounded\n" in text.out
+    assert "a model has no price" not in text.out

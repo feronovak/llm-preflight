@@ -904,6 +904,37 @@ def test_init_instruction_check_detects_drift_without_mutating_files(
     assert "drifted" in capsys.readouterr().err
 
 
+def test_instruction_check_names_a_safe_refresh(monkeypatch, tmp_path, capsys):
+    monkeypatch.chdir(tmp_path)
+    config = tmp_path / "benchmark.json"
+    config.write_text("{}")
+    instructions = tmp_path / "my AGENTS.md"
+    instructions.write_text(
+        f"{cli.INSTRUCTION_BLOCK_START}\nsaved by 2.34.1\n{cli.INSTRUCTION_BLOCK_END}\n"
+    )
+    check = ["llm-preflight", "init", "--agent-instructions", str(instructions)]
+    monkeypatch.setattr(sys, "argv", [*check, "--check"])
+
+    with pytest.raises(SystemExit) as exc_info:
+        cli.main()
+
+    assert exc_info.value.code == 1
+    message = capsys.readouterr().err
+    assert "Do not use --force" in message
+    command = message.split("`")[1]
+    arguments = shlex.split(command)
+    refresh = arguments[arguments.index("init") :]
+    monkeypatch.setattr(sys, "argv", ["llm-preflight", *refresh])
+    cli.main()
+    assert config.read_text() == "{}"
+    assert "`models_data`" in instructions.read_text()
+    assert "`bundled_status`" in instructions.read_text()
+    (tmp_path / refresh[1]).unlink()
+    monkeypatch.setattr(sys, "argv", [*check, "--check"])
+    cli.main()
+    assert "is current" in capsys.readouterr().out
+
+
 def test_init_rewrites_only_its_managed_instruction_markers(monkeypatch, tmp_path):
     config_path = tmp_path / "benchmark.json"
     instructions = tmp_path / "AGENTS.md"

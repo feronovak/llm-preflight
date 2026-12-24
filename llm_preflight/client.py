@@ -1045,8 +1045,11 @@ class OpenAICompatibleClient(ProviderClient):
         ):
             normalized["cached_input_tokens"] = usage.get("prompt_cache_hit_tokens")
         details = usage.get("prompt_tokens_details") or {}
-        if "cache_write_tokens" in details:
-            normalized["cache_write_input_tokens"] = details["cache_write_tokens"]
+        # Alibaba names the field differently; Qwen4 sends both, same value.
+        for field in ("cache_write_tokens", "cache_creation_input_tokens"):
+            if details.get(field) is not None:
+                normalized["cache_write_input_tokens"] = details[field]
+                break
         choices = event.get("choices") or []
         if _chat_has_tool_call(choices):
             raise ValueError(TOOL_CALL_ERROR)

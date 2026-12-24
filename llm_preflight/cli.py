@@ -236,6 +236,7 @@ Before changing a model ID, provider call, prompt, parser, or tool definition:
    When the config declares response fixtures or tools, also run
    `--contract-check` without provider access.
    Report the dry-run `retirements` decision with the plan.
+   Report `models_data` and any `bundled_status` from the `--json` output.
 3. Treat a validator failure as evidence, not a reason to weaken the validator.
    Inspect a saved response or make an explicitly approved contract change.
 4. Do not infer a provider for an unknown model ID; use `provider:model`.
@@ -1585,6 +1586,23 @@ def _write_env_example(path: Path, api_key_env: str) -> None:
         raise ValueError(f"{path} already exists; refusing to overwrite it") from exc
 
 
+def _refresh_hint(instructions: Path) -> str:
+    """How to rewrite the managed block without overwriting a benchmark config."""
+    unused = Path("unused-benchmark.json")
+    number = 1
+    while unused.exists() or unused.is_symlink():
+        number += 1
+        unused = Path(f"unused-benchmark-{number}.json")
+    command = (
+        f"{_display_command()} init {unused} "
+        f"--agent-instructions {shlex.quote(str(instructions))}"
+    )
+    return (
+        f"To refresh it, run `{printable(command)}`, then delete {unused}. "
+        "Do not use --force on your own config: it overwrites it."
+    )
+
+
 def _warn_retired_model(provider: str, model: str) -> None:
     """Say on stderr that a new starter names a retired or retiring model."""
     today = today_utc()
@@ -1596,11 +1614,11 @@ def _warn_retired_model(provider: str, model: str) -> None:
         overlay = model_data.active()
         if (
             overlay is not None
-            and entry.get("bundled_status") == "retired"
+            and entry.get("bundled_status") in {"retired", "retiring"}
             and entry["status"] == "stale"
         ):
             message = (
-                f"{name} is retired in the bundled snapshot; "
+                f"{name} is {entry['bundled_status']} in the bundled snapshot; "
                 f"the row in {overlay.label} is stale"
             )
         if message:
@@ -1672,6 +1690,7 @@ def _init_main(argv: list[str]) -> None:
         current, expected = _prepare_instruction_block(args.agent_instructions)
         if current != expected:
             print("Managed agent instruction block has drifted.", file=sys.stderr)
+            print(_refresh_hint(args.agent_instructions), file=sys.stderr)
             raise SystemExit(1)
         print("Managed agent instruction block is current.")
         return

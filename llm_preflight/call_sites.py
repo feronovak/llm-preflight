@@ -336,14 +336,49 @@ def unread_models(calls: list[Call]) -> set[tuple[str, int]]:
     return {(call.path, call.line) for call in calls if call.literal("model") is None}
 
 
+# Where a file names a model: (path, line, `model_key` name).
+Place = tuple[str, int, str]
+
+
+def uncovered(
+    places: list[Place],
+    audit: dict[str, Any],
+    calls: list[Call],
+    listed: list[dict[str, Any]],
+    today: date,
+) -> int:
+    """How many places no listed call takes its model from."""
+    shown = {id(site) for site in listed}
+    covered = {
+        (
+            call.path,
+            call.model_line(),
+            model_key(site["provider"], site["model"], today)[1],
+        )
+        for site, call in zip(audit["call_sites"], calls)
+        if id(site) in shown
+    }
+    return sum(place not in covered for place in places)
+
+
 def unplaced_note(
-    audit: dict[str, Any], calls: list[Call], providers: set[str]
+    audit: dict[str, Any],
+    calls: list[Call],
+    providers: set[str],
+    unchecked: int = 0,
 ) -> str | None:
     """What a list of calls by model cannot hold, so it is never read as clean."""
     unreadable = sum(
         call.provider in providers and call.literal("model") is None for call in calls
     )
     missed = []
+    if unchecked:
+        noun = "reference" if unchecked == 1 else "references"
+        covers = "covers" if unchecked == 1 else "cover"
+        missed.append(
+            f"{unchecked} {noun} to a replaced model that no listed call {covers} "
+            "(only Anthropic Messages calls in Python are checked)"
+        )
     if unreadable:
         noun = "call" if unreadable == 1 else "calls"
         missed.append(f"{unreadable} {noun} with a model that cannot be read")
@@ -357,7 +392,7 @@ def unplaced_note(
         return None
     return (
         f"The call list leaves out {', '.join(missed)}; "
-        "check with llm-preflight --audit-source."
+        "check by hand or with llm-preflight --audit-source."
     )
 
 

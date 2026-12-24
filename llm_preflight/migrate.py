@@ -26,6 +26,7 @@ from .call_sites import (
     model_key,
     overlay_line,
     text_lines,
+    uncovered,
     unplaced_note,
     using,
 )
@@ -499,20 +500,43 @@ def _smoke_summary(outcome: dict[str, Any]) -> dict[str, Any]:
 
 def _calls_to_change(
     source: Path,
+    config: Path,
     models: list[dict[str, Any]],
     entries: list[dict[str, Any]],
     today: date,
-) -> tuple[list[dict[str, Any]], list[str]]:
-    """The calls under `source` that use a replaced model, and what was missed."""
+) -> tuple[list[dict[str, Any]] | None, list[str], dict[str, Any]]:
+    """The calls under `source` that use a replaced model, what was missed, and
+    what was scanned. No list at all when no file could be read."""
     replaced = {
         model_key(_provider(model), model["model"], today)
         for model, entry in zip(models, entries)
         if entry["outcome"] in _REPLACED
     }
     audit, calls = scan_source(source, today)
-    note = unplaced_note(audit, calls, {provider for provider, _ in replaced})
-    notes = [note] if note and replaced else []
-    return using(audit["call_sites"], replaced, today), notes
+    scan = {"path": audit["root"], "files_scanned": audit["files_scanned"]}
+    if not audit["files_scanned"]:
+        unread = f"calls were not checked: no source file was read under {scan['path']}"
+        return None, [unread], scan
+    sites = using(audit["call_sites"], replaced, today)
+    if not replaced:
+        return sites, [], scan
+    names = {name for _, name in replaced}
+    root = Path(audit["root"])
+    places = [
+        (item["path"], item["line"], name)
+        for item in audit["references"]
+        if item["model"]
+        # The config being migrated names its models without calling them.
+        and (root / item["path"]).resolve() != config.resolve()
+        and (name := model_key(item["provider"], item["model"], today)[1]) in names
+    ]
+    note = unplaced_note(
+        audit,
+        calls,
+        {provider for provider, _ in replaced},
+        uncovered(places, audit, calls, sites, today),
+    )
+    return sites, [note] if note else [], scan
 
 
 def build_report(
@@ -558,9 +582,9 @@ def build_report(
         warnings.append("discovery is ignored; only explicit models are read")
     rows, row_warnings = _unique_rows(models, entries)
     warnings.extend(row_warnings)
-    call_sites = None
+    call_sites = scan = None
     if source is not None and not reading:
-        call_sites, notes = _calls_to_change(source, models, entries, today)
+        call_sites, notes, scan = _calls_to_change(source, path, models, entries, today)
         warnings.extend(notes)
     next_steps = list(dict.fromkeys(entry["next_step"] for entry in entries))
     candidate_config = plan = smoke = None
@@ -634,6 +658,7 @@ def build_report(
         "decision": worst_decision(decisions),
         "models": entries,
         "call_sites": call_sites,
+        "call_sites_scan": scan,
         "candidate_config": candidate_config,
         "plan": plan,
         "approval": approval,
@@ -643,7 +668,7 @@ def build_report(
         "next_steps": next_steps,
         "models_data": active_label(),
     }
-    if source_hint and call_sites is None and not reading:
+    if source_hint and source is None and not reading:
         next_steps.append(_SOURCE_HINT)
     redacted: dict[str, Any] = redact_secrets(report)
     return redacted
@@ -743,12 +768,20 @@ def _candidate_lines(report: dict[str, Any]) -> list[str]:
 
 
 def _call_site_lines(report: dict[str, Any], paid: bool) -> list[str]:
-    sites = report.get("call_sites")
-    if sites is None:
+    sites, scan = report.get("call_sites"), report.get("call_sites_scan")
+    if scan is None:
         # The paid path never scans, so there is nothing to point at.
         return [] if paid else [f"Calls to change: not checked; {_SOURCE_HINT}."]
+    where = _printable(scan["path"])
+    if sites is None:
+        return [f"Calls to change: not checked; no source file was read under {where}."]
+    read = scan["files_scanned"]
+    checked = (
+        f"Checked: Anthropic Messages calls in Python under {where} "
+        f"({read} {'file' if read == 1 else 'files'} read)."
+    )
     if not sites:
-        return ["Calls to change: none found that use a replaced model."]
+        return [f"Calls to change: none found that use a replaced model. {checked}"]
     results = [site["result"] for site in sites]
     breaking, review = results.count("still_breaks"), results.count("needs_review")
     one = len(sites) == 1
@@ -756,7 +789,7 @@ def _call_site_lines(report: dict[str, Any], paid: bool) -> list[str]:
         (
             f"Calls to change: {len(sites)} {'uses' if one else 'use'} a replaced "
             f"model; {breaking} still {'breaks' if breaking == 1 else 'break'}, "
-            f"{review} {'needs' if review == 1 else 'need'} review."
+            f"{review} {'needs' if review == 1 else 'need'} review. {checked}"
         )
     ]
     if note := overlay_line(sites, {}, today_utc()):

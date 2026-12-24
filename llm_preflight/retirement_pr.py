@@ -22,7 +22,7 @@ from typing import Any
 
 from .approval import create_approval_receipt, write_approval_receipt
 from .attestation import printable
-from .call_sites import model_key, unplaced_note, using
+from .call_sites import model_key, uncovered, unplaced_note, using
 from .features import _file_model_entries
 from .git import run_git
 from .migrate import (
@@ -563,6 +563,36 @@ def _calls_after(
     ]
 
 
+def _calls_note(
+    audit: dict[str, Any],
+    read: list[Any],
+    calls: list[dict[str, Any]],
+    swaps: list[dict[str, Any]],
+    contract: Path | None,
+    root: Path,
+    today: date,
+) -> str | None:
+    """What the call table cannot hold of the swaps made."""
+    if not swaps:
+        return None
+    places = [
+        (
+            swap["path"],
+            swap["line"],
+            model_key(swap["provider"], swap["model"], today)[1],
+        )
+        for swap in swaps
+        # The contract names its models without calling them.
+        if contract is None or (root / swap["path"]).resolve() != contract.resolve()
+    ]
+    return unplaced_note(
+        audit,
+        read,
+        {swap["provider"] for swap in swaps},
+        uncovered(places, audit, read, calls, today),
+    )
+
+
 def _cell(text: str) -> str:
     """Text from the scanned repository, kept inside one table cell."""
     return str(printable(text)).replace("|", "\\|").replace("`", "'")
@@ -718,8 +748,7 @@ def run(
         stage, decision, reason, swaps, skipped, plan, line, state, report, ref
     )
     calls = _calls_after(audit["call_sites"], swaps, today)
-    providers = {swap["provider"] for swap in swaps}
-    note = unplaced_note(audit, read, providers) if swaps else None
+    note = _calls_note(audit, read, calls, swaps, config, root, today)
     return {**result, "call_sites": redact_secrets(calls), "call_sites_note": note}
 
 

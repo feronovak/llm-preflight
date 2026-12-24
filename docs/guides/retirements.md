@@ -530,9 +530,13 @@ or `alias_unmapped`; a `stale` row on an active model only warns unless you add
 
 `migrate` also lists the calls to change with the model ID, under `call_sites`
 (see [calls that still break after a swap](#calls-that-still-break-after-a-swap)):
-those under `--source PATH`, or the current Git work tree, whose literal model
-it replaces. A list without a call is not proof that nothing has to change: a
-call whose model cannot be read is only counted in `warnings`.
+those under `--source PATH`, or else the current directory when it is in a Git
+work tree, whose literal model it replaces. Run from a subdirectory, it reads
+only that directory; the output names the path and the files read.
+Only Anthropic Messages calls in Python are checked. A list without a call is not proof that
+nothing has to change: `warnings` counts the references to a replaced model that
+no listed call covers, such as other SDKs and languages, and the calls whose
+model cannot be read.
 
 Over MCP, the read-only `migrate_plan` tool returns the same report with the
 candidate config inline and redacted. It writes no file and runs no smoke, so an

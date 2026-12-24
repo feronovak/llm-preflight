@@ -230,12 +230,14 @@ def test_migrate_plan_caps_the_calls_worst_first(tmp_path):
 # retirement-pr
 
 
-def _fix(monkeypatch, capsys, root):
+def _fix(monkeypatch, capsys, root, config=False):
     body = root.parent / "body.md"
+    contract = ("--config", root / "bench.json") if config else ()
     code, out, err = _cli(
         monkeypatch,
         capsys,
-        *("retirement-pr", "--source", root, "--body", body, "--json"),
+        *("retirement-pr", "--source", root, "--body", body, "--json", *contract),
+        "--allow-dirty",
     )
     assert code == 0, err
     return json.loads(out), body.read_text()
@@ -376,7 +378,10 @@ def test_fix_pr_says_how_many_calls_it_could_not_place(tmp_path, monkeypatch, ca
 
 
 def test_fix_pr_has_no_note_when_every_call_is_placed(tmp_path, monkeypatch, capsys):
-    result, body = _fix(monkeypatch, capsys, _project(tmp_path / "p", _call(OLD)))
+    root = _project(tmp_path / "p", _call(OLD))
+
+    # The contract itself is the one reference that needs no call.
+    result, body = _fix(monkeypatch, capsys, root, config=True)
 
     assert result["call_sites_note"] is None
     assert "cannot be read" not in body
@@ -448,3 +453,115 @@ def test_migrate_plan_orders_a_short_list_worst_first(tmp_path):
     root = _project(tmp_path / "p", _call(OLD, "max_tokens=9"), _call(OLD))
 
     assert _listed(_plan(root)) == [(3, "still_breaks"), (2, "swap_only")]
+
+
+# The check reads one SDK in one language; every other use must say so.
+
+OTHER_USES = {
+    "openai in python": (
+        "openai",
+        "gpt-old",
+        "app.py",
+        "client.chat.completions.create(model='gpt-old', temperature=0)\n",
+    ),
+    "anthropic in typescript": (
+        "anthropic",
+        OLD,
+        "app.ts",
+        f"client.messages.create({{model: '{OLD}', temperature: 0}});\n",
+    ),
+}
+
+
+def _other_project(root, rows, use):
+    provider, model, name, source = OTHER_USES[use]
+    rows[("openai", "gpt-old")] = _row(
+        "retired", "gpt-new", retirement_date="2026-10-01"
+    )
+    rows[("openai", "gpt-new")] = _row("active")
+    root.mkdir()
+    (root / name).write_text(source)
+    config = {
+        "name": "bench",
+        "prompt": "hi",
+        "models": [{"provider": provider, "model": model}],
+    }
+    (root / "bench.json").write_text(json.dumps(config))
+    return root
+
+
+NOT_CHECKED = "1 reference to a replaced model that no listed call covers"
+
+
+@pytest.mark.parametrize("use", OTHER_USES)
+def test_migrate_counts_a_use_it_cannot_check(tmp_path, monkeypatch, capsys, rows, use):
+    root = _other_project(tmp_path / "p", rows, use)
+
+    report = _migrate(monkeypatch, capsys, root, "--source", root)
+    _, out, _ = _cli(
+        monkeypatch, capsys, "migrate", root / "bench.json", "--source", root
+    )
+
+    assert report["call_sites"] == []
+    assert NOT_CHECKED in " ".join(report["warnings"])
+    assert NOT_CHECKED in out
+    assert "Anthropic Messages calls in Python" in out.split("Calls to change: ")[1]
+    assert NOT_CHECKED in " ".join(_plan(root)["warnings"])
+
+
+@pytest.mark.parametrize("use", OTHER_USES)
+def test_fix_pr_counts_a_swap_it_cannot_check(tmp_path, monkeypatch, capsys, rows, use):
+    root = _other_project(tmp_path / "p", rows, use)
+
+    result, body = _fix(monkeypatch, capsys, root, config=True)
+
+    assert result["call_sites"] == []
+    assert NOT_CHECKED in result["call_sites_note"]
+    assert NOT_CHECKED in body.split("| Path | Old | New |")[0]
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        f"def ask():\n    model = {OLD!r}\n    client.messages.create(model=model)\n",
+        f"client.messages.create(\n    messages=[],\n    model={OLD!r},\n)\n",
+        f"client.messages.create(**{{'model': {OLD!r}}})\n",
+    ],
+)
+def test_a_listed_call_covers_the_line_that_names_its_model(
+    tmp_path, monkeypatch, capsys, extra
+):
+    root = _project(tmp_path / "p", extra)
+
+    report = _migrate(monkeypatch, capsys, root, "--source", root)
+
+    assert len(report["call_sites"]) == 1
+    assert report["warnings"] == []
+
+
+def test_migrate_names_what_it_scanned(tmp_path, monkeypatch, capsys):
+    root = _project(tmp_path / "p", _call(NEW))
+
+    report = _migrate(monkeypatch, capsys, root, "--source", root)
+    _, out, _ = _cli(
+        monkeypatch, capsys, "migrate", root / "bench.json", "--source", root
+    )
+
+    assert report["call_sites_scan"] == {"path": str(root), "files_scanned": 2}
+    assert f"under {root} (2 files read)" in out
+
+
+def test_migrate_that_reads_no_file_has_checked_nothing(tmp_path, monkeypatch, capsys):
+    root = _project(tmp_path / "p", _call(OLD))
+    empty = tmp_path / "empty"
+    empty.mkdir()
+
+    report = _migrate(monkeypatch, capsys, root, "--source", empty)
+    _, out, _ = _cli(
+        monkeypatch, capsys, "migrate", root / "bench.json", "--source", empty
+    )
+
+    assert report["call_sites"] is None
+    assert not any("--source" in step for step in report["next_steps"])
+    assert "Calls to change: not checked; no source file was read" in out
+    assert "none found" not in out

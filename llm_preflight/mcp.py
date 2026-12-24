@@ -849,7 +849,16 @@ def _tools() -> list[dict[str, Any]]:
             "call_sites": {
                 "type": ["array", "null"],
                 "items": {"type": "object"},
-                "description": "SDK calls in the workspace that use a replaced model, worst first, at most 25; advisory.",
+                "description": "Anthropic Messages calls in Python in the workspace that use a replaced model, worst first, at most 25; advisory. Other SDKs and languages are not checked: warnings count the references left out.",
+            },
+            "call_sites_scan": {
+                "type": ["object", "null"],
+                "properties": {
+                    "path": {"type": "string"},
+                    "files_scanned": {"type": "integer", "minimum": 0},
+                },
+                "required": ["path", "files_scanned"],
+                "additionalProperties": False,
             },
             "candidate_config": {"type": ["object", "null"]},
             "plan": {"type": "null"},
@@ -870,6 +879,7 @@ def _tools() -> list[dict[str, Any]]:
             "decision",
             "models",
             "call_sites",
+            "call_sites_scan",
             "candidate_config",
             "plan",
             "approval",
@@ -1346,8 +1356,9 @@ def _tools() -> list[dict[str, Any]]:
             "description": (
                 "Report which provider-named replacement applies to each retired "
                 "or retiring model in a config, with the candidate config inline "
-                "and redacted, and list in call_sites the workspace's SDK calls "
-                "that use a replaced model. Writes no file, runs no smoke and makes no "
+                "and redacted, and list in call_sites the workspace's Anthropic "
+                "Messages calls in Python that use a replaced model (other SDKs and "
+                "languages are not checked). Writes no file, runs no smoke and makes no "
                 "provider request; approval is always missing. " + _MIGRATE_FOLLOW_UP
             ),
             "inputSchema": {

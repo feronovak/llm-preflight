@@ -1032,6 +1032,11 @@ class Call:
         value = self.arguments.get(name)
         return (_text(value.node) or None) if value else None
 
+    def model_line(self) -> int | None:
+        """The line that writes the model, which a name may be bound on."""
+        value = self.arguments.get("model")
+        return value.node.lineno if value else None
+
     def changed(self, name: str) -> bool:
         value = self.arguments.get(name)
         return bool(value and value.changed)

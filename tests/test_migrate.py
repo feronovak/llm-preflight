@@ -253,7 +253,7 @@ def test_text_and_json_agree_on_every_outcome(rows, tmp_path, monkeypatch, capsy
     _, out = _run(monkeypatch, capsys, [str(path), "--json"])
     report = json.loads(out.out)
     assert set(report) == {
-        "call_sites",
+        "call_sites", "call_sites_scan",
         "schema_version", "kind", "decision", "models", "candidate_config",
         "plan", "approval", "smoke", "paid_requests_made", "warnings", "next_steps",
         "models_data",

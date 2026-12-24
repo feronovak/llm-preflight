@@ -2520,3 +2520,236 @@ def test_an_unread_base_leaves_extra_keys_allowed(tmp_path, header, keywords, bo
 
     assert "additionalProperties" not in _schema(report)
     assert _not_inferred(report) == ["VendorBase"]
+
+
+@pytest.mark.parametrize(
+    ("name", "listed"),
+    [("Mixin", "Mixin"), ("Reply", "Reply")],
+)
+def test_a_class_that_reuses_its_imports_name_inherits_the_import(
+    tmp_path, name, listed
+):
+    wrapper = "" if name == "Reply" else "class Mixin(Mixin):\n    pass\n\n"
+    bases = f"{name}, BaseModel"
+    root = _app(
+        tmp_path,
+        f"from pydantic import BaseModel\nfrom vendor import {name}\n\n{wrapper}"
+        f'class Reply({bases}, extra="forbid"):\n    x: str\n',
+    )
+
+    report = build_report(root, "app.py:Reply")
+
+    assert list(_schema(report)["properties"]) == ["x"]
+    assert "additionalProperties" not in _schema(report)
+    assert _not_inferred(report) == [listed]
+
+
+@pytest.mark.parametrize(
+    "files",
+    [
+        {
+            "lib.py": "class Task:\n    class Base:\n        pass\n",
+            "extra.py": "from lib import Task\n\nclass Task(Task.Base):\n    pass\n",
+        },
+        {
+            "a.py": "from b import B\n\nclass A(B.Base):\n    pass\n",
+            "b.py": "from a import A\n\nclass B(A.Base):\n    pass\n",
+        },
+        {
+            "a.py": "from b import B\n\nclass A(B):\n    pass\n",
+            "b.py": "from a import A\n\nclass B(A):\n    pass\n",
+        },
+    ],
+)
+def test_a_cycle_of_bases_in_an_unused_file_does_not_stop_the_draft(tmp_path, files):
+    reply = "from pydantic import BaseModel\n\nclass Reply(BaseModel):\n    x: str\n"
+    root = _files(tmp_path, {**files, "app.py": reply})
+
+    assert build_report(root, "app.py:Reply")["ok"] is True
+
+
+@pytest.mark.parametrize(
+    ("keywords", "body"),
+    [
+        (', extra="forbid"', ""),
+        ("", '    model_config = ConfigDict(extra="forbid")\n'),
+    ],
+)
+def test_a_plain_mixins_fields_keep_extra_keys_allowed(tmp_path, keywords, body):
+    root = _app(
+        tmp_path,
+        "from pydantic import BaseModel, ConfigDict\n\n"
+        "class Traced:\n    trace: str\n\n"
+        f"class Reply(Traced, BaseModel{keywords}):\n{body}    x: str\n",
+    )
+
+    report = build_report(root, "app.py:Reply")
+
+    assert list(_schema(report)["properties"]) == ["x"]
+    assert "additionalProperties" not in _schema(report)
+    assert _not_inferred(report) == ["Traced"]
+
+
+def test_a_field_a_plain_mixin_may_retype_is_left_out(tmp_path):
+    root = _app(
+        tmp_path,
+        """
+        from pydantic import BaseModel
+
+        class Traced:
+            trace: str
+            note: str
+
+        class Base(BaseModel):
+            trace: int
+            title: str
+
+        class Reply(Traced, Base):
+            note: int
+        """,
+    )
+
+    report = build_report(root, "app.py:Reply")
+
+    assert _schema(report)["properties"] == {
+        "title": {"type": "string"},
+        "note": {"type": "integer"},
+    }
+
+
+def test_a_mixin_without_fields_leaves_extra_keys_rejected(tmp_path):
+    root = _app(
+        tmp_path,
+        """
+        from typing import ClassVar
+        from pydantic import BaseModel
+
+        class Printable:
+            width: ClassVar[int] = 80
+
+            def show(self):
+                return ""
+
+        class Reply(Printable, BaseModel, extra="forbid"):
+            x: str
+        """,
+    )
+
+    report = build_report(root, "app.py:Reply")
+
+    assert _schema(report)["additionalProperties"] is False
+
+
+def test_a_missing_nested_class_is_not_taken_from_elsewhere(tmp_path):
+    root = _files(
+        tmp_path,
+        {
+            "other.py": _OWN_STATUS,
+            "app.py": """
+            from pydantic import BaseModel
+            from vendor import V
+
+            class Outer(V):
+                pass
+
+            class Reply(BaseModel):
+                title: str
+                status: Outer.Status
+            """,
+        },
+    )
+
+    report = build_report(root, "app.py:Reply")
+
+    assert list(_schema(report)["properties"]) == ["title"]
+    assert _not_inferred(report) == ["Outer.Status"]
+
+
+@pytest.mark.parametrize("attribute", ["trace: str = 'x'", "trace = None"])
+def test_a_plain_mixins_class_attribute_makes_a_field_optional(tmp_path, attribute):
+    # Pydantic reads the mixin's attribute as the field's default.
+    root = _app(
+        tmp_path,
+        "from pydantic import BaseModel\n\n"
+        f"class Traced:\n    {attribute}\n\n"
+        "class Reply(Traced, BaseModel):\n    trace: str\n    x: str\n",
+    )
+
+    report = build_report(root, "app.py:Reply")
+
+    assert _schema(report)["required"] == ["x"]
+    assert _rules(report)["$.trace"]["status"] == "partial"
+
+
+def test_a_base_name_means_what_is_bound_above_the_class(tmp_path):
+    root = _files(
+        tmp_path,
+        {
+            "lib.py": "from pydantic import BaseModel\n\n"
+            "class Item(BaseModel):\n    a: int\n",
+            "app.py": """
+            from lib import Item
+
+            class Reply(Item):
+                pass
+
+            class Item(Item):
+                a: str
+            """,
+        },
+    )
+
+    report = build_report(root, "app.py:Reply")
+
+    assert _schema(report)["properties"] == {"a": {"type": "integer"}}
+
+
+def test_another_base_cannot_settle_a_type_a_mixin_may_change(tmp_path):
+    # Pydantic gives `b` the mixin's float here, though Middle declares a str.
+    root = _app(
+        tmp_path,
+        """
+        from pydantic import BaseModel
+
+        class Mixin:
+            b: float
+
+        class Model(Mixin, BaseModel):
+            x: str
+
+        class Other(Model, Mixin):
+            pass
+
+        class Middle(Model, Mixin):
+            b: str
+
+        class Reply(Other, Middle):
+            pass
+        """,
+    )
+
+    report = build_report(root, "app.py:Reply")
+
+    assert list(_schema(report)["properties"]) == ["x"]
+
+
+def test_a_field_a_mixin_types_the_same_way_is_kept(tmp_path):
+    root = _app(
+        tmp_path,
+        """
+        from pydantic import BaseModel
+
+        class Traced:
+            trace: str
+
+        class Base(Traced, BaseModel):
+            trace: str
+
+        class Reply(Base):
+            pass
+        """,
+    )
+
+    report = build_report(root, "app.py:Reply")
+
+    assert list(_schema(report)["properties"]) == ["trace"]

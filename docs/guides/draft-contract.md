@@ -73,6 +73,12 @@ bases, fields and Pydantic config combine as Python and Pydantic combine them.
 A base that was not found in the files read is listed under `not_inferred`, and
 extra keys are then not rejected.
 
+A base of a Pydantic model that is not a model itself, but annotates fields, is
+listed there too: its fields are not read, extra keys are not rejected, and a
+field it types differently is left out unless the drafted class declares it. A
+value such a base gives a name makes that field optional, as Pydantic reads it
+as the default.
+
 Pydantic settings are read from `model_config`, a `Config` class and class
 keywords such as `class Reply(BaseModel, extra="forbid")`.
 

@@ -322,7 +322,7 @@ def _resolve_kind(entry: _Class, index: _Index, seen: set[int]) -> str:
         return kind
     seen.add(id(entry))
     for base in entry.node.bases:
-        parent = _lookup(index, _dotted(base), entry.file)
+        parent = _base(index, entry, base)
         if parent is not None:
             inherited = _resolve_kind(parent, index, seen)
             if inherited:
@@ -359,27 +359,51 @@ def _module_file(index: _Index, level: int, module: list[str], file: str) -> str
     return nearest[0] if len(nearest) == 1 else None
 
 
-def _lookup(index: _Index, reference: str, file: str) -> _Class | None:
-    """The class `reference` means in `file`, `Outer.Inner` included."""
+def _lookup(
+    index: _Index,
+    reference: str,
+    file: str,
+    own: ast.ClassDef | None = None,
+    seen: set[tuple[str, str, int]] | None = None,
+) -> _Class | None:
+    """The class `reference` means in `file`, `Outer.Inner` included.
+
+    `own` is the class whose base list holds the reference. Its name is not
+    bound yet there, so `class Mixin(Mixin)` means the earlier `Mixin`.
+    """
+    seen = set() if seen is None else seen
+    key = (file, reference, id(own))
+    if key in seen:  # classes that name each other as bases
+        return None
+    seen.add(key)
     prefix, _, name = reference.rpartition(".")
     if prefix:
-        outer = _lookup(index, prefix, file)
+        outer = _lookup(index, prefix, file, own, seen)
         if outer is not None:
-            nested = _nested(index, outer, name, set())
-            if nested is not None:
-                return nested
-    return _follow(index, reference, file, set())
+            return _nested(index, outer, name, seen)
+    return _follow(index, reference, file, set(), own)
 
 
-def _nested(index: _Index, outer: _Class, name: str, seen: set[int]) -> _Class | None:
+def _base(
+    index: _Index,
+    cls: _Class,
+    node: ast.expr,
+    seen: set[tuple[str, str, int]] | None = None,
+) -> _Class | None:
+    """The class that a base of `cls` means."""
+    return _lookup(index, _dotted(node), cls.file, cls.node, seen)
+
+
+def _nested(
+    index: _Index, outer: _Class, name: str, seen: set[tuple[str, str, int]]
+) -> _Class | None:
     """The class `name` declared in `outer` or in one of its bases."""
     for entry in index.classes.get(name, []):
         if entry.file == outer.file and entry.node in outer.node.body:
             return entry
-    seen.add(id(outer))
     for base in outer.node.bases:
-        parent = _lookup(index, _dotted(base), outer.file)
-        if parent is not None and id(parent) not in seen:
+        parent = _base(index, outer, base, seen)
+        if parent is not None:
             found = _nested(index, parent, name, seen)
             if found is not None:
                 return found
@@ -387,7 +411,11 @@ def _nested(index: _Index, outer: _Class, name: str, seen: set[int]) -> _Class |
 
 
 def _follow(
-    index: _Index, reference: str, file: str, seen: set[tuple[str, str]]
+    index: _Index,
+    reference: str,
+    file: str,
+    seen: set[tuple[str, str]],
+    own: ast.ClassDef | None = None,
 ) -> _Class | None:
     """The class a module-level name means, following the file's imports.
 
@@ -399,8 +427,12 @@ def _follow(
     seen.add((file, reference))
     head, *rest = reference.split(".")
     name = rest[-1] if rest else head
-    entries = index.classes.get(name, [])
+    entries = [item for item in index.classes.get(name, []) if item.node is not own]
     local = [item for item in entries if item.file == file]
+    if own is not None:
+        # A base sees what is bound above its class, the latest binding first.
+        above = [item for item in local if item.node.lineno < own.lineno]
+        local = sorted(above, key=lambda item: item.node.lineno)[-1:]
     if not rest and len(local) == 1:
         return local[0]
     imported = index.imports.get(file, {})
@@ -829,8 +861,11 @@ def _named(
     if target is not None:
         return _class_schema(target, ctx, path)
     reason = ""
+    prefix = reference.rpartition(".")[0]
     if reference.partition(".")[0] in ctx.index.imports.get(file, {}):
         reason = _NOT_FOUND
+    elif prefix and _lookup(ctx.index, prefix, file) is not None:
+        reason = "no class of this name was found in its outer class"
     return _unmapped(ctx, file, node, reference or ast.unparse(node), reason)
 
 
@@ -931,8 +966,8 @@ def _enum_class(cls: _Class, ctx: _Context) -> _Mapped:
 
 def _bases(cls: _Class, ctx: _Context) -> list[_Class]:
     """The direct bases that are models and were read, as written."""
-    found = (_model(ctx.index, _dotted(base), cls.file) for base in cls.node.bases)
-    return [parent for parent in found if parent is not None and parent is not cls]
+    found = (_base(ctx.index, cls, base) for base in cls.node.bases)
+    return [parent for parent in found if parent is not None and parent.kind]
 
 
 def _ancestors(cls: _Class, ctx: _Context, seen: set[int]) -> list[_Class]:
@@ -945,22 +980,76 @@ def _ancestors(cls: _Class, ctx: _Context, seen: set[int]) -> list[_Class]:
     return [*found, cls]
 
 
-def _note_unread_bases(cls: _Class, ctx: _Context) -> bool:
-    """Note each base whose fields are unknown because it was not read."""
-    noted = False
+def _lineage(cls: _Class, ctx: _Context, seen: set[int]) -> list[_Class]:
+    """`cls` and every class it inherits from that was read, plain ones too."""
+    seen.add(id(cls))
+    found = [cls]
     for base in cls.node.bases:
-        reference = _dotted(base)
-        parent = _lookup(ctx.index, reference, cls.file)
-        if parent is not None:
-            # A plain mixin is not a model, but what it inherits still counts.
-            if not parent.kind:
-                noted = _note_unread_bases(parent, ctx) or noted
-        elif reference.rpartition(".")[2] not in _FIELDLESS_BASES:
+        parent = _base(ctx.index, cls, base)
+        if parent is not None and id(parent) not in seen:
+            found += _lineage(parent, ctx, seen)
+    return found
+
+
+def _annotated_types(cls: _Class) -> dict[str, str]:
+    """The fields the class body annotates, each with its type as written."""
+    fields: _Fields = {}
+    _own_fields(cls, fields)
+    return {name: ast.dump(item.annotation) for name, (_, item) in fields.items()}
+
+
+def _class_attributes(cls: _Class) -> set[str]:
+    """Names the class body gives a value to."""
+    found: set[str] = set()
+    for item in cls.node.body:
+        if isinstance(item, ast.Assign):
+            found.update(t.id for t in item.targets if isinstance(t, ast.Name))
+        elif isinstance(item, ast.AnnAssign) and item.value is not None:
+            found |= _names(item.target)
+        elif isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            found.add(item.name)
+    return found
+
+
+def _note_unknown_bases(
+    cls: _Class, ctx: _Context, fields: _Fields, defaulted: set[str]
+) -> bool:
+    """Note each base whose part in the fields is unknown, and say if any is.
+
+    Pydantic takes a plain class's attribute as the default of a field of that
+    name, so those names go into `defaulted`.
+
+    That is a base that was not read, and for Pydantic a plain class with
+    annotations: it adds fields, and where it stands in the resolution order can
+    change the type of one. A field it types differently is taken out of
+    `fields`, unless the drafted class declares that field itself.
+    """
+    noted = False
+    for entry in _lineage(cls, ctx, set()):
+        for base in entry.node.bases:
+            reference = _dotted(base)
+            parent = _base(ctx.index, entry, base)
+            if parent is None:
+                if reference.rpartition(".")[2] in _FIELDLESS_BASES:
+                    continue
+                reason = "this base was not found in the files read, so its fields are unknown"
+            elif cls.kind == "pydantic" and not parent.kind:
+                defaulted |= _class_attributes(parent)
+                types = _annotated_types(parent)
+                if not types:
+                    continue
+                for name in types.keys() & fields.keys():
+                    owner, item = fields[name]
+                    if owner is not cls and types[name] != ast.dump(item.annotation):
+                        del fields[name]
+                reason = "the fields of a base that is not a model are not read"
+            else:
+                continue
             ctx.skip(
-                cls.file,
+                entry.file,
                 base,
                 (reference or ast.unparse(base))[:80],
-                "this base was not found in the files read, so its fields are unknown",
+                reason,
             )
             noted = True
     return noted
@@ -1110,8 +1199,10 @@ def _object_schema(cls: _Class, ctx: _Context, path: str) -> dict[str, Any]:
     generator_noted = False
     for entry in _ancestors(cls, ctx, set()):
         _note_validators(entry, ctx)
-        if _note_unread_bases(entry, ctx):
-            complete = False
+    fields = dict(fields)
+    defaulted: set[str] = set()
+    if _note_unknown_bases(cls, ctx, fields, defaulted):
+        complete = False
     for name, (entry, item) in fields.items():
         key, hidden = _field_key(
             _field_options(item),
@@ -1143,6 +1234,9 @@ def _object_schema(cls: _Class, ctx: _Context, path: str) -> dict[str, Any]:
             is_required = wrapper != "NotRequired" and (total or wrapper == "Required")
         else:
             is_required = not _field_has_default(item)
+        if is_required and name in defaulted:
+            is_required = False
+            mapped.notes.append("a base that is not a model may give it a default")
         properties[key] = mapped.schema
         if is_required and key not in required:
             required.append(key)

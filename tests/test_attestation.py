@@ -2826,6 +2826,249 @@ def test_gate_blocks_a_changed_schema_field_with_a_credential_like_name(
     )
 
 
+# attest --config
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"prompt": "Return another JSON object."},
+        {"validation": {"json_object": False}},
+        {"models": [{"provider": "openai", "model": "gpt-5.6-luna"}]},
+    ],
+    ids=["prompt", "contract", "routes"],
+)
+def test_attest_refuses_a_config_the_result_did_not_run(
+    monkeypatch, capsys, tmp_path, change
+):
+    monkeypatch.chdir(tmp_path)
+    _result(tmp_path, _config(tmp_path))
+    other = tmp_path / "other.json"
+    other.write_text(json.dumps({**CONFIG, **change}))
+
+    code, _, err = _run(
+        monkeypatch, capsys, "attest", "results/run.json", "--config", other
+    )
+
+    assert code == 2
+    assert "did not run" in err
+    assert not (tmp_path / "results/run.preflight.json").exists()
+
+
+def test_attest_checks_a_discovery_config_without_its_discovered_routes(
+    monkeypatch, capsys, tmp_path
+):
+    monkeypatch.chdir(tmp_path)
+    ran = _config(tmp_path)
+    _result(tmp_path, ran)
+    discovery = {key: value for key, value in CONFIG.items() if key != "models"}
+    discovery["discovery"] = [{"provider": "openai"}]
+    ran.write_text(json.dumps(discovery))
+
+    code, _, err = _run(
+        monkeypatch, capsys, "attest", "results/run.json", "--config", ran
+    )
+
+    assert code == 0, err
+
+    ran.write_text(json.dumps({**discovery, "prompt": "Another prompt."}))
+
+    code, _, err = _run(
+        monkeypatch, capsys, "attest", "results/run.json", "--config", ran, "--force"
+    )
+
+    assert code == 2
+    assert "did not run" in err
+
+
+# a decision state that is not text
+
+
+@pytest.mark.parametrize("value", [["pass"], {"pass": True}], ids=["list", "object"])
+@pytest.mark.parametrize("field", ["state", "origin"])
+def test_verify_and_gate_report_a_record_with_a_non_text_value_as_invalid(
+    monkeypatch, capsys, tmp_path, field, value
+):
+    monkeypatch.chdir(tmp_path)
+    record = _attest(monkeypatch, capsys, tmp_path)
+
+    def corrupt(body):
+        evidence = _descriptor(body, "evidence")["annotations"]
+        (evidence["decision"] if field == "state" else evidence)[field] = value
+
+    _edit_record(record, corrupt)
+
+    code, out, err = _run(monkeypatch, capsys, "verify", record, "--json")
+
+    assert code == 1, err
+    assert json.loads(out)["integrity"]["ok"] is False
+
+    code, report = _gate(monkeypatch, capsys, "benchmark.json", "--records", record)
+
+    assert (code, report["reason_code"]) == (1, "inconsistent_record")
+
+
+@pytest.mark.parametrize(
+    "value",
+    [None, 1, ["config"], {"config": True}],
+    ids=["null", "number", "list", "object"],
+)
+def test_verify_and_gate_report_a_record_with_a_non_text_subject_role_as_invalid(
+    monkeypatch, capsys, tmp_path, value
+):
+    monkeypatch.chdir(tmp_path)
+    record = _attest(monkeypatch, capsys, tmp_path)
+    _edit_record(
+        record, lambda body: body["subject"][0]["annotations"].update(role=value)
+    )
+
+    code, out, err = _run(monkeypatch, capsys, "verify", record, "--json")
+
+    assert code == 1, err
+    assert json.loads(out)["integrity"]["ok"] is False
+
+    code, report = _gate(monkeypatch, capsys, "benchmark.json", "--records", record)
+
+    assert (code, report["reason_code"]) == (1, "inconsistent_record")
+
+
+def test_attest_says_a_result_without_request_fingerprints_is_too_old_to_compare(
+    monkeypatch, capsys, tmp_path
+):
+    monkeypatch.chdir(tmp_path)
+    config = _config(tmp_path)
+    path = _result(tmp_path, config)
+    result = json.loads(path.read_text())
+    evidence = result["provenance"]
+    for prompt in evidence["prompts"]:
+        del prompt["request_sha256"]
+    del evidence["evidence_sha256"]
+    evidence["evidence_sha256"] = _fingerprint(evidence)
+    path.write_text(json.dumps(result))
+
+    code, _, err = _run(monkeypatch, capsys, "attest", path, "--config", config)
+
+    assert code == 2
+    assert "too old to compare" in err
+    assert "did not run" not in err
+
+
+def test_attest_refuses_a_result_with_a_non_text_decision_state(
+    monkeypatch, capsys, tmp_path
+):
+    monkeypatch.chdir(tmp_path)
+    path = _result(tmp_path, _config(tmp_path))
+    result = json.loads(path.read_text())
+    result["decision"]["state"] = ["pass"]
+    path.write_text(json.dumps(result))
+
+    code, _, err = _run(monkeypatch, capsys, "attest", path)
+
+    assert code == 2
+    assert "no pass, inconclusive or fail decision" in err
+
+
+MOCK_MODEL = {"provider": "mock", "model": "local", "response": '{"ok": true}'}
+# `sk-SK` and `sk-CZ` read as keys, so a result stores either as [REDACTED].
+KEY_LIKE_CONFIGS = {
+    "--prompt": lambda name: {
+        "prompts": [{"name": name, "prompt": "Reply."}],
+        "models": [MOCK_MODEL],
+    },
+    "--tests": lambda name: {
+        "prompts": [{"name": name, "prompt": "Reply."}],
+        "models": [MOCK_MODEL],
+    },
+    "--env": lambda name: {
+        "prompt": "Reply.",
+        "models": [MOCK_MODEL],
+        "environments": {name: {"repetitions": 1}},
+    },
+}
+
+
+@pytest.mark.parametrize("flag", sorted(KEY_LIKE_CONFIGS))
+def test_attest_matches_a_selected_name_that_a_result_stores_redacted(
+    monkeypatch, capsys, tmp_path, flag
+):
+    monkeypatch.chdir(tmp_path)
+    config = _config(tmp_path, KEY_LIKE_CONFIGS[flag]("sk-SK"))
+    _run(monkeypatch, capsys, config, flag, "sk-SK", "--output-dir", "saved")
+    (result,) = (tmp_path / "saved").glob("*.json")
+    assert "sk-SK" not in json.dumps(json.loads(result.read_text())["selection"])
+
+    code, _, err = _run(monkeypatch, capsys, "attest", result, "--config", config)
+
+    assert code == 0, err
+
+    config.write_text(json.dumps(KEY_LIKE_CONFIGS[flag]("sk-CZ")))
+
+    code, _, err = _run(
+        monkeypatch, capsys, "attest", result, "--config", config, "--force"
+    )
+
+    assert code == 2
+    assert "did not run" in err
+
+
+def test_attest_refuses_a_discovery_config_with_a_listed_model_that_did_not_run(
+    monkeypatch, capsys, tmp_path
+):
+    monkeypatch.chdir(tmp_path)
+    config = _config(tmp_path)
+    _result(tmp_path, config)
+    config.write_text(
+        json.dumps(
+            {
+                **CONFIG,
+                "models": [{"provider": "openai", "model": "gpt-5.6-luna"}],
+                "discovery": [{"provider": "openai"}],
+            }
+        )
+    )
+
+    code, _, err = _run(
+        monkeypatch, capsys, "attest", "results/run.json", "--config", config
+    )
+
+    assert code == 2
+    assert "did not run" in err
+
+
+@pytest.mark.parametrize(
+    "value", [1, "one", {"a": 1}], ids=["number", "text", "object"]
+)
+def test_verify_and_gate_report_blocking_warnings_that_are_not_a_list(
+    monkeypatch, capsys, tmp_path, value
+):
+    monkeypatch.chdir(tmp_path)
+    record = _attest(monkeypatch, capsys, tmp_path, state="inconclusive")
+
+    def reseal(body):
+        descriptor = _descriptor(body, "evidence")
+        evidence = descriptor["annotations"]
+        sealed = evidence["provenance"]
+        evidence["decision"]["blocking_warnings"] = value
+        sealed["blocking_warnings"] = value
+        del sealed["evidence_sha256"]
+        sealed["evidence_sha256"] = _fingerprint(sealed)
+        descriptor["digest"]["sha256"] = sealed["evidence_sha256"]
+
+    _edit_record(record, reseal)
+
+    code, out, err = _run(monkeypatch, capsys, "verify", record, "--json")
+
+    assert code == 1, err
+    assert any(
+        "blocking_warnings" in problem
+        for problem in json.loads(out)["integrity"]["problems"]
+    )
+
+    code, report = _gate(monkeypatch, capsys, "benchmark.json", "--records", record)
+
+    assert (code, report["reason_code"]) == (1, "inconsistent_record")
+
+
 def _set_predicate(**values):
     return lambda record: record["predicate"].update(values)
 
@@ -2974,3 +3217,49 @@ def test_gate_cannot_decide_when_git_cannot_say_whether_a_record_is_tracked(
         "record_error",
     )
     assert "Git cannot tell whether it is tracked" in report["why"]
+
+
+def _key_like_run(monkeypatch, capsys, tmp_path, total, selected):
+    """Run `selected` of `total` custom tests whose names all read as keys."""
+    monkeypatch.chdir(tmp_path)
+    names = [f"sk-mail{number:02}" for number in range(total)]
+    config = _config(
+        tmp_path,
+        {
+            "prompts": [{"name": name, "prompt": f"Reply {name}."} for name in names],
+            "models": [MOCK_MODEL],
+        },
+    )
+    tests = ",".join(selected(names))
+    _run(monkeypatch, capsys, config, "--tests", tests, "--output-dir", "saved")
+    (result,) = (tmp_path / "saved").glob("*.json")
+    built = []
+    canonical = attestation.canonical_test_selector
+
+    def bounded(selector):
+        built.append(selector)
+        assert len(built) <= 20_000, "the search is not bounded"
+        return canonical(selector)
+
+    monkeypatch.setattr(attestation, "canonical_test_selector", bounded)
+    return _run(monkeypatch, capsys, "attest", result, "--config", config)
+
+
+def test_attest_finds_many_selected_tests_stored_redacted(
+    monkeypatch, capsys, tmp_path
+):
+    code, _, err = _key_like_run(monkeypatch, capsys, tmp_path, 10, lambda names: names)
+
+    assert code == 0, err
+
+
+def test_attest_refuses_when_too_many_names_stored_redacted_could_have_run(
+    monkeypatch, capsys, tmp_path
+):
+    # 12870 ways to pick 8 of 16, and the one that ran is tried last.
+    code, _, err = _key_like_run(
+        monkeypatch, capsys, tmp_path, 16, lambda names: names[8:]
+    )
+
+    assert code == 2
+    assert "too many" in err

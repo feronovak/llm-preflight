@@ -1901,3 +1901,15 @@ def test_minimax_m2_5_stops_with_no_named_replacement(tmp_path):
     assert entry["outcome"] == "no_named_replacement"
     assert entry["replacement"] is None
     assert report["decision"] == "fail"
+
+
+def test_unbounded_step_names_the_setting(priced, tmp_path, monkeypatch, capsys):
+    path = _write(tmp_path, [_m("oldp")], request={"max_output_tokens": None})
+    target = tmp_path / "migrate.json"
+    _, out = _out(monkeypatch, capsys, path, target, "--json")
+
+    (step,) = [s for s in json.loads(out.out)["next_steps"] if "plan is unbounded" in s]
+    assert "request.max_output_tokens" in step
+    assert "bundled price" not in step
+    _, text = _out(monkeypatch, capsys, path, target, "--replace")
+    assert f"Next: {step}" in text.out

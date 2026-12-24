@@ -244,3 +244,150 @@ def test_plan_does_not_put_the_maximum_down_to_retries(tmp_path, monkeypatch, ca
 
     (line,) = [x for x in capsys.readouterr().out.splitlines() if x.startswith("Cost:")]
     assert line == "Cost: $2.000000 nominal; up to $38.000000"
+
+
+def _recorded_input():
+    """Each provider's largest mean input a request in the recorded runs."""
+    largest = {}
+    for path in sorted(Path("docs/data").glob("model-comparison-*.json")):
+        for row in json.loads(path.read_text(encoding="utf-8"))["rows"]:
+            if row["api_successful"] and row["input_tokens"]:
+                mean = row["input_tokens"] / row["api_successful"]
+                provider = row["provider"]
+                largest[provider] = max(mean, largest.get(provider, 0))
+    return largest
+
+
+def _case_text_tokens():
+    """Expected input a request for the text of the recorded runs' cases."""
+    config = load_config(Path("examples/current-model-comparison.json"))
+    config["models"] = _config({})["models"]
+    config["models"][0]["output_cost_per_million"] = 0
+    config["request"] = {"max_output_tokens": 1}
+    budget = estimate_budget(config)
+    return budget["estimated_cost_usd"] / budget["requests"]
+
+
+@pytest.mark.parametrize("provider", sorted(_recorded_input()))
+def test_maximum_covers_recorded_provider_input(provider):
+    added = _recorded_input()[provider] - _case_text_tokens()
+    config = _config(
+        {"max_output_tokens": 1},
+        "",
+        output_rate=0,
+        provider=provider,
+        base_url=PROVIDER_DEFAULTS[provider]["base_url"],
+    )
+
+    allowance = estimate_budget(config)["maximum_estimated_cost_usd"]
+
+    # With no text, the maximum is the allowance. Half again is the margin.
+    assert allowance >= 1.5 * added
+
+
+def _maximum(request_options, **model):
+    config = _config(
+        {"max_output_tokens": 1, **request_options}, output_rate=0, **model
+    )
+    return estimate_budget(config)["maximum_estimated_cost_usd"]
+
+
+SCHEMA = {"type": "object", "properties": {"ответ": {"description": "х" * 5000}}}
+
+
+@pytest.mark.parametrize(
+    "model,provider_options",
+    [
+        ({}, {"tools": [{"type": "function", "function": {"parameters": SCHEMA}}]}),
+        ({}, {"functions": [{"name": "f", "parameters": SCHEMA}]}),
+        ({}, {"response_format": {"json_schema": {"schema": SCHEMA}}}),
+        ({"adapter": "openai_responses"}, {"text": {"format": {"schema": SCHEMA}}}),
+        ({"provider": "anthropic"}, {"tools": [{"name": "f", "input_schema": SCHEMA}]}),
+        ({"provider": "anthropic"}, {"output_config": {"schema": SCHEMA}}),
+        ({"provider": "gemini"}, {"generationConfig": {"responseSchema": SCHEMA}}),
+        ({"provider": "gemini"}, {"tools": [{"functionDeclarations": [SCHEMA]}]}),
+    ],
+)
+def test_maximum_counts_tool_definitions_and_schemas(model, provider_options):
+    added = _maximum({"provider_options": provider_options}, **model) - _maximum(
+        {}, **model
+    )
+
+    size = len(json.dumps(SCHEMA, ensure_ascii=False).replace(" ", "").encode())
+    assert added >= size
+
+
+@pytest.mark.parametrize(
+    "model,provider_options",
+    [
+        ({"provider": "gemini"}, {"tools": [{"google_search": {}}]}),
+        ({"provider": "gemini"}, {"tools": [{"urlContext": {}}]}),
+        (
+            {"provider": "gemini"},
+            {"tools": [{"functionDeclarations": [], "codeExecution": {}}]},
+        ),
+        ({"provider": "anthropic"}, {"tools": [{"type": "web_search_20260209"}]}),
+        ({"provider": "anthropic"}, {"mcp_servers": [{"url": "https://m.test"}]}),
+        ({"adapter": "openai_responses"}, {"tools": [{"type": "file_search"}]}),
+        ({}, {"tools": [{"type": "builtin_function"}]}),
+        ({}, {"tools": "web_search"}),
+        ({}, {"web_search_options": {}}),
+        ({}, {"search_parameters": {"mode": "auto"}}),
+        ({}, {"enable_search": True}),
+        ({}, {"data_sources": [{"type": "azure_search"}]}),
+        ({"provider": "openrouter"}, {"plugins": [{"id": "web"}]}),
+        ({"provider": "openrouter", "model": "vendor/model:online"}, {}),
+    ],
+)
+def test_hosted_search_makes_cost_unknown(model, provider_options):
+    _assert_cost_unknown(
+        _config(
+            {"max_output_tokens": 10, "provider_options": provider_options}, **model
+        )
+    )
+
+
+def test_a_switched_off_search_leaves_the_cost_known():
+    options = {"enable_search": False, "tools": [], "plugins": []}
+
+    assert _maximum({"provider_options": options}) is not None
+
+
+@pytest.mark.parametrize(
+    "request_options,setting",
+    [
+        ({"max_output_tokens": None}, "request.max_output_tokens"),
+        ({"max_tokens": 0}, "request.max_tokens"),
+        (
+            {"provider_options": {"cachedContent": "c"}},
+            "request.provider_options.cachedContent",
+        ),
+        (
+            {"provider_options": {"web_search_options": {}}},
+            "request.provider_options.web_search_options",
+        ),
+    ],
+)
+def test_refusal_names_the_setting(request_options, setting):
+    with pytest.raises(ValueError) as refusal:
+        check_budget(_config(request_options))
+
+    message = str(refusal.value)
+    assert setting in message
+    assert "cannot enforce max_estimated_cost_usd" in message
+    assert "pricing is unknown" not in message
+
+
+@pytest.mark.parametrize("limit", [None, "100", 1.5, 0])
+def test_gemini_4_says_what_the_limit_must_be(limit):
+    client = create_client(
+        {
+            **PROVIDER_DEFAULTS["gemini"],
+            "provider": "gemini",
+            "model": "gemini-4-carbon",
+        },
+        10,
+    )
+
+    with pytest.raises(ValueError, match="request.max_output_tokens"):
+        client.body("hi", {"max_output_tokens": limit})

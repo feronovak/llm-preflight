@@ -1,6 +1,6 @@
 # Product decisions
 
-**Last reviewed:** 2026-12-22 · **As of:** v2.32.6
+**Last reviewed:** 2026-12-22 · **As of:** v2.33.0
 
 This is a short record of durable product boundaries. It explains the choices
 that shape the public contract; implementation details belong with the code.
@@ -240,4 +240,15 @@ names covers every layout. Printing only bundled names closes that.
 
 **Why:** The age of a review says nothing about the model, so it should not fail a pipeline by default or void an approval of an unchanged plan.
 
-**Consequence:** Paid-run results and `require_current_pricing` are unchanged: stale pricing still prevents a cost conclusion. It ships as a patch marked `Breaking:`, and every receipt and standing approval is recorded again once.
+**Consequence:** Paid-run results and `require_current_pricing` are unchanged: stale pricing still prevents a cost conclusion. It ships in 2.33.0 marked `Breaking:`, and every receipt and standing approval is recorded again once.
+
+## 2.33.0 is a minor version with breaking changes
+
+**Decision:** Release 2.33.0 is a minor version although its changelog entries
+include `Breaking:` changes that are not only corrections of a wrong verdict,
+price or exit code.
+
+**Scope:** This entry covers 2.33.0 only.
+
+**Consequence:** Read the `Breaking:` entries before upgrading. The release is
+tagged by hand.

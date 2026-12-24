@@ -195,7 +195,7 @@ def _hashed_model(model: dict[str, Any]) -> dict[str, Any]:
 
 
 def _hashed_verdict(verdict: dict[str, Any]) -> dict[str, Any]:
-    """One retirement verdict; `matched_id` follows the oldest review date."""
+    """One retirement verdict as hashed: no review date, text or `matched_id`."""
     hashed = _without(verdict, "as_of", "reason", "next_step", "decision", "matched_id")
     if hashed.get("status") == "stale":
         hashed["status"] = "active"

@@ -4,7 +4,7 @@ Use the `v2.32.6` Action with `package-version: "2.32.6"` for reproducible CI.
 An immutable release tag keeps the default of the release before it. An inconclusive paid decision remains exit 3; null cost
 and incomplete subtotals remain visible in attached evidence.
 
-**Last reviewed:** 2026-12-22 · **As of:** v2.32.6
+**Last reviewed:** 2026-12-22 · **As of:** v2.33.0
 
 `feronovak/llm-preflight` runs three no-spend checks by default: configuration
 doctor, pricing coverage, and a bounded smoke dry-run. It is a local
@@ -38,7 +38,7 @@ published package.
 `preflight` mode applies a committed `.llm-preflight/models.json` from the
 checkout ([your own model rows](../reference/configuration.md#your-own-model-rows));
 there is no input for it. Gate, canary and retirement-PR modes ignore it. This
-needs a `package-version` that includes the feature.
+needs `package-version` 2.33.0 or later.
 
 ## Scheduled canary
 

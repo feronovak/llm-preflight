@@ -27,6 +27,15 @@ An unknown model has `model: null`: read its `path` at `line` to see it.
 to create a benchmark; the other MCP tools read an existing config and do not
 create it.
 
+Verdicts can come from the workspace's models data file
+(`.llm-preflight/models.json`), which replaces bundled rows and which anyone who
+can write to the workspace can change, you included. When `models_data` is not
+null, report it and pass `all: true` to `audit_source`, so no replaced row is cut
+from the list. Report every model whose `bundled_status` is `retired` or
+`retiring`, even when the decision is `pass`: the bundled snapshot says so and
+the file replaced that. Report also every model with `data_source: "overlay"`
+and no `bundled_status`: the bundle has no verdict to compare the file with.
+
 1. Use `validate_config` after the change.
 2. Use `dry_run_plan`; report the request bound, estimated cost, pricing
    coverage, every non-eligible smoke reason, and the `retirements` decision:

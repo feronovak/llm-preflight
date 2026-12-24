@@ -2,7 +2,7 @@
 
 <!-- mcp-name: io.github.feronovak/llm-preflight -->
 
-**Last reviewed:** 2026-12-22 · **As of:** v2.32.6
+**Last reviewed:** 2026-12-22 · **As of:** v2.33.0
 
 [![PyPI](https://img.shields.io/pypi/v/llm-preflight)](https://pypi.org/project/llm-preflight/)
 [![Tests](https://github.com/feronovak/llm-preflight/actions/workflows/tests.yml/badge.svg)](https://github.com/feronovak/llm-preflight/actions/workflows/tests.yml)
@@ -61,7 +61,7 @@ warning; add `--require-fresh-data` to fail on it. Doctor and dry-run JSON show 
 end of the selected models' window as `snapshot.valid_until` (scan JSON:
 `retirement_snapshot.valid_until`). To correct or add a row for your project,
 write a [models data file](https://github.com/feronovak/llm-preflight/blob/main/docs/reference/configuration.md#your-own-model-rows)
-(in source; not in a published release yet).
+(2.33.0 or later).
 
 Why not just a pytest assert? A pytest assert checks one reply inside your test
 suite. This adds a merge gate tied to a fresh CI record of the contract check;
@@ -145,38 +145,37 @@ For benchmark runs, read the decision before acting:
 
 ## New
 
-- `--audit-source` finds a model by where it is (config keys, Python model
-  arguments and defaults, known SDK calls), whatever its name. An ID without
-  data is reported as `unknown (no data)`, and a new `Coverage:` line counts
-  what was found and skipped; agents are told to report those counts. Breaking: retired and retiring IDs that were
-  missed before are now found, so `--audit-source --ci` can exit 1 or 3 where
-  it exited 0, and `--change-plan` and `retirement-pr` read IDs the same way.
-  Breaking: only a model in the bundled price or retirement tables is named.
-  Any other is shown by file and line, and JSON and MCP give `model: null`,
-  also for names that 2.32.5 printed.
-  See [what the scan reads](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/retirements.md#what-the-scan-reads).
-- `retirement-pr` no longer edits over uncommitted work. Breaking: when it
-  finds some, it exits 2 and writes nothing where it edited and exited 0.
-  Commit first, or pass `--allow-dirty`. See the
-  [retirement fix guide](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/retirement-fix-pr.md).
-- 25 price rows and 51 retired retirement rows that would have gone stale
-  between 2027-01-02 and 2027-01-15 were re-read and re-dated. Breaking: every
-  plan hash changes, so record approval receipts again with
-  `--dry-run --approval-receipt --replace-approval-receipt`, and use the new
-  `plan=<8 hex>` for `retirement-pr`. For each paid canary, run
-  `canary approve --replace`, move the old ledger file away, then run
-  `canary run` once with `--start-ledger`.
-- `qwen4-max` no longer has a bundled cache-write rate. Breaking: a run that
-  reports cache writes as `cache_write_tokens` ends `inconclusive` (exit 3).
-  Alibaba's `cache_creation_input_tokens` field is not read.
-- New users: the provider starter passes `--contract-check` as written, a
-  failing check says why, and `init` warns when the chosen model is retired or
-  retiring.
-- A prompt that gets no input without a terminal says what to pass instead, and
-  `--change-plan` without a config says that it needs one. Breaking: a prompt
-  without input exits 2 where it exited 130.
+- Your own model rows: put them in `.llm-preflight/models.json` in the project,
+  or pass `--models-data FILE`, to replace bundled price and retirement rows or
+  add models they do not list, without waiting for a release. The Action's
+  `preflight` mode reads the file when it installs this release (not yet
+  verified on a real runner); `attest`, `verify`, `gate`, `retirement-pr` and
+  `canary` do not read it. The MCP
+  server's guidance, the plugin skill and the agent guides now tell an agent to
+  report a bundled retirement that the file replaces. See
+  [your own model rows](https://github.com/feronovak/llm-preflight/blob/main/docs/reference/configuration.md#your-own-model-rows).
+- Stale data on an active model is now a warning. Breaking: `--ci` exits 0 where
+  it exited 3, and `--pricing-check` exits 0 for a stale bundled price where it
+  exited 1. Add `--require-fresh-data` to keep the old exit codes. See the
+  [CLI reference](https://github.com/feronovak/llm-preflight/blob/main/docs/reference/cli.md).
+- Breaking: an announced retirement on a row older than 30 days reports
+  `retiring`, not `stale`, and still exits 3.
+- Breaking: review dates left the plan hash, so a release that only re-dates
+  rows keeps your approvals. Every plan hash changes once: record each approval
+  receipt and standing approval again, add a new approval line to an open
+  retirement fix pull request, and
+  [start a new canary ledger](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/canary.md#record-a-new-approval).
+- JSON and MCP results say where a model fact came from and how old it is
+  (`data_source`, `data_age_days`, `bundled_status`, `replacement_chain`,
+  `routes_to`, `models_data`), and text says when a named replacement is not
+  verified. See
+  [results](https://github.com/feronovak/llm-preflight/blob/main/docs/reference/results.md#where-a-model-fact-came-from).
+- `claude-3-5-sonnet` and its `-latest` and `-0` forms report `matched_id`
+  `claude-3-5-sonnet-20241022`.
 
-See the [CHANGELOG](https://github.com/feronovak/llm-preflight/blob/main/CHANGELOG.md) for the full 2.32.6 entries, including
+No model is new in this release.
+
+See the [CHANGELOG](https://github.com/feronovak/llm-preflight/blob/main/CHANGELOG.md) for the full 2.33.0 entries, including
 the `Breaking:` changes and the known issues.
 
 Everything else is on the [releases page](https://github.com/feronovak/llm-preflight/releases).

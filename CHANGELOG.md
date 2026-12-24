@@ -2,24 +2,44 @@
 
 All notable changes to this project are documented here.
 
-## Unreleased
+## 2.33.0 - 2026-12-24
 
 ### Changed
 
-- Breaking: stale data on an active model is a warning. `--ci` (`--audit-source`, `--doctor`, `--dry-run`, `migrate`) exited 3 for a `stale` row and now exits 0; `--pricing-check` exited 1 for a stale bundled or models data file price and now exits 0. Add the new `--require-fresh-data` to keep the old exit codes; where it could have no effect (a live run, `--diff`, `migrate --run`) it is refused with exit 2. A `stale` row's verdict is still `inconclusive`, and `require_current_pricing` and paid-run results behave as before. See the [CLI reference](docs/reference/cli.md).
+- Breaking: stale data on an active model is a warning. `--ci` (`--audit-source`, `--doctor`, `--dry-run`, `migrate`) exited 3 for a `stale` row and now exits 0; `--pricing-check` exited 1 for a stale bundled price and now exits 0; a stale price from a models data file is also a warning. Add the new `--require-fresh-data` to keep the old exit codes; where it could have no effect (a live run, `--diff`, `migrate --run`) it is refused with exit 2. A `stale` row's verdict is still `inconclusive`, and `require_current_pricing` and paid-run results behave as before. See the [CLI reference](docs/reference/cli.md).
 - Breaking: a row with an announced retirement that is older than 30 days reported `status: stale` and now reports `retiring`, in text, JSON and MCP results, with a note that the row is old. It is counted in `retirements.summary.retiring`, not `summary.stale`, so a job that reads `stale` to know when to upgrade must read the note in `reason` or `data_age_days` too. It still exits 3.
+- An Anthropic alias that stands for several dated rows now reports the newest of them as `matched_id`: `claude-3-5-sonnet`, `claude-3-5-sonnet-latest` and `claude-3-5-sonnet-0` report `claude-3-5-sonnet-20241022` (was `claude-3-5-sonnet-20240620`). The verdict is still as old as the oldest of those rows. See [retirements](docs/guides/retirements.md).
 - The retirement verdict of a redirected model carries `routes_to`, so a changed redirect target still voids an approval.
 - Breaking: review dates left the [plan hash](docs/automation/change-plans.md#what-the-plan-hash-covers), so a data-only release no longer voids approvals. Every plan hash changes once: record every approval receipt and standing approval again, and add a new approval line to an open retirement fix pull request. A canary ledger belongs to its approval and the old one is refused, so move it away and start a new one: see [record a new approval](docs/guides/canary.md#record-a-new-approval).
 
 ### Added
 
-- Your own model rows: `.llm-preflight/models.json` in the project, or `--models-data FILE`, replaces bundled price and retirement rows and adds models they do not list, so a correction no longer waits for a release. The main command, `migrate`, the retired-model warning of `init` (default file only), the workspace's MCP planning and run tools and the Action's `preflight` mode read it; `attest`, `verify`, `gate`, `retirement-pr` and `canary` do not. See [your own model rows](docs/reference/configuration.md#your-own-model-rows).
+- Your own model rows: `.llm-preflight/models.json` in the project, or `--models-data FILE`, replaces bundled price and retirement rows and adds models they do not list, so a correction no longer waits for a release. Where a row turns a bundled `retired` or `retiring` model into a pass, text output says so and `--doctor` warns. The main command, `migrate`, the retired-model warning of `init` (default file only), the workspace's MCP planning and run tools and the Action's `preflight` mode read it; `attest`, `verify`, `gate`, `retirement-pr` and `canary` do not. See [your own model rows](docs/reference/configuration.md#your-own-model-rows).
+- The MCP server's guidance, the plugin skill and the agent guides tell an agent to report the models data file and every bundled retirement it replaces. See [MCP](docs/automation/mcp.md).
 - Output says where a model fact came from and how old it is: `data_source`, `data_age_days`, `bundled_status`, `replacement_chain` and `models_data` in JSON and MCP results. See [results](docs/reference/results.md#where-a-model-fact-came-from).
 - When a named replacement is itself retired, or has no retirement row, text output says so (`no retirement row, not verified`) instead of `unknown`.
 
 ### Internal
 
 - The bundled price and retirement rows moved to `llm_preflight/data/models.json` with unchanged values. A data-only release is now recognised from that file.
+
+### Known issues
+
+- A string directly under a credential-like key is still masked even when it is not a credential, so changing `"enum": [{"token_type": "bearer"}]` to `"mac"` does not change a fingerprint.
+- Also in 2.32.0 to 2.32.6: an `openai_compatible` entry whose `base_url` is OpenRouter still sends `provider_options` `models` and `preset`, so the model that answers can differ from the planned one.
+- Also in 2.32.0 to 2.32.6: on some OpenAI-compatible, OpenRouter, xAI and non-strict Anthropic and Responses routes, `stream` and `stream_options` in `provider_options` are still sent, and can fail a sample after the request is sent or leave it without token counts.
+- Also in 2.32.0 to 2.32.6: `provider_options` can add input that the cost estimate does not count: tool definitions in `provider_options.tools`, OpenRouter `plugins`, Gemini `cachedContent` (except on Gemini 4) and, with `adapter: openai_responses` on a provider other than `openai`, `previous_response_id` and `conversation`.
+- Also in 2.32.0 to 2.32.6: an unknown top-level config key is ignored without a warning, so a misspelled `validation` falls back to the non-empty check.
+- The source scan misses a retired ID in two layouts (also in 2.32.5 and 2.32.6), so `--audit-source --ci` can exit 0: an unquoted value inside a YAML `{...}` that spans several lines (counted as `skipped`), and a JavaScript or TypeScript list with a comment line in front of the ID (not counted).
+- Also in 2.32.6: a broken or hostile file can make the source scan take many seconds, for example one 40 KB line of escaped quotes.
+- On the native `qwen` route cache writes are read only from `prompt_tokens_details.cache_write_tokens`, not from Alibaba's `prompt_tokens_details.cache_creation_input_tokens` (also in 2.32.5 and 2.32.6). Writes reported there are priced as ordinary input, and the run can `pass`.
+- Also in 2.32.6: 14 rows of the retirement snapshot for retired models go stale soon: two Meta rows on 2027-01-15 and twelve OpenAI `gpt-5` and `o3` rows on 2027-01-16. From then `migrate` reports `snapshot_stale` for these models and writes no candidate row, `migrate --run` runs no smoke for them and exits 1, and `retirement-pr` skips their references. `--audit-source`, `--doctor` and `--dry-run` still report them as retired. See [retirements](docs/guides/retirements.md).
+- For an old models data file row with an announced retirement, `--audit-source` and `--dry-run` text says `snapshot row` and does not name the file, and the `init` warning does not say that the row is old.
+- A models data file row for an alias that the bundle does not map (such as `gpt-4o-search-preview`) replaces that result with no `Overlay:` line, also when the bundled dated rows it could stand for are retired. Under `--ci` a fresh `active` row passes and a stale one only warns; without the file that alias exits 3.
+- The `Next:` command of a retirement verdict does not carry `--models-data`, so with a file other than the default it plans without your rows. Add the flag yourself.
+- The block that `init --agent-instructions` writes does not ask for `models_data` or `bundled_status`, so an agent that follows it and reads `--json` output can miss that a models data file replaced a bundled retirement. Text output prints an `Overlay:` line. See [agent validation](docs/automation/agent-validation.md) for what to report.
+- An attestation record does not say which price source costed a route, so a price from your models data file looks like a bundled one. See [proof of preflight](docs/guides/proof-of-preflight.md).
+- The GitHub Action's `preflight` mode with a models data file is not verified on a real runner.
 
 ## 2.32.6 - 2026-12-23
 

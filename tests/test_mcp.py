@@ -1030,7 +1030,7 @@ def test_stdio_server_negotiates_any_version_then_handles_discovery(tmp_path):
     process.stdin.close()
     first = json.loads(process.stdout.readline())
     second = json.loads(process.stdout.readline())
-    process.wait(timeout=5)
+    process.wait(timeout=60)  # a hang guard, not a speed check
     assert first["result"]["protocolVersion"] == "2025-06-18"
     assert second["result"]["supportedVersions"] == ["2026-07-28"]
 
@@ -3323,3 +3323,61 @@ def test_served_guidance_reports_the_calls_that_need_more_than_a_new_id(tmp_path
             "too: an SDK call that needs more than the new model ID." in step
         )
         assert "reads only Anthropic Messages calls in Python." in step
+
+
+@pytest.mark.parametrize("value", ["false", "true", 1, None])
+def test_a_non_boolean_paid_run_confirmation_is_refused(monkeypatch, tmp_path, value):
+    ran = []
+    monkeypatch.setattr(mcp, "run_benchmark", lambda config: ran.append(config))
+    config = {"prompt": "ok", "models": [{"provider": "openai", "model": "gpt-test"}]}
+    (tmp_path / "benchmark.json").write_text(json.dumps(config))
+
+    response = _tool_call(
+        tmp_path,
+        "run_preflight",
+        {"config": "benchmark.json", "confirm_paid_run": value},
+    )
+
+    assert response["error"] == {
+        "code": -32602,
+        "message": "confirm_paid_run must be a boolean",
+    }
+    assert ran == []
+
+
+def test_audit_source_keeps_file_order_for_a_mixed_list_at_the_limit(
+    tmp_path, audit_snapshot
+):
+    lines = [f'u{i} = "gpt-mystery-{i}"' for i in range(20)]
+    lines += [f'r{i} = "gpt-gone"' for i in range(5)]
+    (tmp_path / "app.py").write_text("\n".join(lines) + "\n")
+
+    content = _audit(tmp_path, {})["result"]["structuredContent"]
+
+    assert [item["line"] for item in content["references"]] == list(range(1, 26))
+    assert [item["line"] for item in content["findings"]] == list(range(1, 26))
+
+
+def test_audit_source_capped_result_lists_retired_before_retiring(
+    tmp_path, audit_snapshot, monkeypatch
+):
+    retiring = {
+        "status": "deprecated",
+        "retirement_date": "2027-01-14",
+        "replacement": "gpt-new",
+        "as_of": "2026-10-01",
+        "source_url": AUDIT_URL,
+    }
+    monkeypatch.setattr(
+        retirements,
+        "PUBLIC_RETIREMENTS",
+        {**AUDIT_TABLE, ("openai", "gpt-going"): retiring},
+    )
+    lines = [f'g{i} = "gpt-going"' for i in range(30)]
+    lines += [f'r{i} = "gpt-gone"' for i in range(3)]
+    (tmp_path / "app.py").write_text("\n".join(lines) + "\n")
+
+    content = _audit(tmp_path, {})["result"]["structuredContent"]
+
+    statuses = [item["retirement"]["status"] for item in content["references"]]
+    assert statuses == ["retired"] * 3 + ["retiring"] * 22

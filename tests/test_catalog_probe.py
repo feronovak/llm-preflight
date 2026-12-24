@@ -222,3 +222,28 @@ def test_probe_sends_no_request_with_a_damaged_ledger(monkeypatch, tmp_path, dam
 
     assert sent == []
     assert ledger.read_text() == damaged
+
+
+@pytest.mark.parametrize(
+    ("category", "outcome"),
+    [("not_found", "unavailable"), ("unsupported_parameter", "text-special")],
+)
+def test_probe_writes_what_a_refusal_means_to_the_ledger(
+    monkeypatch, tmp_path, category, outcome
+):
+    class Client:
+        def accept_length_stop(self):
+            pass
+
+        def run(self, *_args, **_kwargs):
+            return {"ok": False, "failure_category": category}
+
+    monkeypatch.setattr(
+        "llm_preflight.catalog_probe.create_client", lambda *_: Client()
+    )
+    path = tmp_path / "capabilities.json"
+
+    probe_model({"provider": "openai", "model": "gpt-test"}, path)
+
+    saved = json.loads(path.read_text())["probes"]["openai:gpt-test"]
+    assert (saved["outcome"], saved["error_category"]) == (outcome, category)

@@ -994,10 +994,19 @@ _BEFORE_LIST = {
     "void",
     "yield",
 }
+# What a template literal holds up to its end or to the next `${`.
+_TEMPLATE_CHUNK = r"(?:[^`\\$]|\\[\s\S]|\$(?!\{))*"
 _SCRIPT_TOKEN = re.compile(
-    r"(?P<string>\"(?:[^\"\\\n]|\\.)*\"|'(?:[^'\\\n]|\\.)*'|`(?:[^`\\]|\\.)*`)"
+    r"(?P<string>\"(?:[^\"\\\n]|\\.)*\"|'(?:[^'\\\n]|\\.)*'"
+    rf"|`{_TEMPLATE_CHUNK}`)"
+    rf"|(?P<template>`{_TEMPLATE_CHUNK}\$\{{)"
     r"|(?P<comment>//[^\n]*|/\*(?s:.*?)(?:\*/|\Z))"
     r"|(?P<word>[\w$]+)|(?P<punct>===|!==|==|!=|=>|\?\.|\|\||&&|\?\?|\S)"
+)
+# The rest of a template literal, from the `}` that closes a substitution.
+_TEMPLATE_REST = re.compile(rf"(?P<template>\}}{_TEMPLATE_CHUNK}(?:`|\$\{{))")
+_REGEX_LITERAL = re.compile(
+    r"(?P<regex>/(?:[^/\\\[\n]|\\.|\[(?:[^\]\\\n]|\\.)*\])+/[a-z]*)"
 )
 _EXPRESSION = re.compile(r"\$\{\{(?s:.*?)\}\}")
 _COMPARED_BEFORE = re.compile(r"(?:==|!=)\s*['\"]$")
@@ -1082,14 +1091,49 @@ def _named_expressions(node: ast.AST) -> Iterator[ast.expr]:
         yield from node.args[:1]
 
 
+def _script_tokens(text: str) -> Iterator[re.Match[str]]:
+    """Tokens, with the code inside `${}` read as code and each regex as one."""
+    braces: list[bool] = []  # for each open brace, whether it is a `${`
+    previous: re.Match[str] | None = None
+    position = 0
+    while token := _SCRIPT_TOKEN.search(text, position):
+        value = token.group()
+        if value == "/" and _opens_regex(text, previous, token.start()):
+            token = _REGEX_LITERAL.match(text, token.start()) or token
+        elif value == "{":
+            braces.append(False)
+        elif value == "}" and braces and braces.pop():
+            token = _TEMPLATE_REST.match(text, token.start()) or token
+        if token.lastgroup == "template" and token.group().endswith("${"):
+            braces.append(True)
+        position = token.end()
+        if token.lastgroup != "comment":
+            previous = token
+            yield token
+
+
+def _opens_regex(text: str, previous: re.Match[str] | None, slash: int) -> bool:
+    """Whether the `/` at `slash` starts a regex literal and does not divide."""
+    if previous is None:
+        return True
+    value = previous.group()
+    if previous.lastgroup == "word":
+        return value in _BEFORE_LIST
+    if previous.lastgroup == "template":
+        return value.endswith("${")
+    if previous.lastgroup in ("string", "regex") or value in (")", "]"):
+        return False
+    if value == "}":  # a block that ended its line, not an object or a JSX `{}`
+        return "\n" in text[previous.end() : slash]
+    return value != "<"  # a JSX closing tag
+
+
 class _Script:
     """The tokens of JavaScript or TypeScript, comments left out."""
 
     def __init__(self, text: str) -> None:
         self.text = text
-        self.tokens = [
-            m for m in _SCRIPT_TOKEN.finditer(text) if m.lastgroup != "comment"
-        ]
+        self.tokens = list(_script_tokens(text))
         self.closers = _closers(self.tokens)
         self.openers: dict[int, int] = {}  # the bracket each token is directly in
         opened: list[int] = []

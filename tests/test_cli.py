@@ -2775,6 +2775,96 @@ def test_approve_model_records_a_passing_result(monkeypatch, tmp_path):
     assert saved["approvals"][0]["source_result"] == str(result)
 
 
+def _approve_from(monkeypatch, tmp_path, result_path, model):
+    approved = tmp_path / "approved.json"
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "llm-preflight",
+            "models",
+            "approve",
+            model,
+            "--from",
+            str(result_path),
+            "--approved",
+            str(approved),
+        ],
+    )
+    cli.main()
+    return json.loads(approved.read_text())["models"]
+
+
+def test_models_approve_keeps_the_settings_of_the_config_that_ran(
+    monkeypatch, tmp_path, capsys
+):
+    settings = {
+        "api_key_env": "TEAM_MOCK_KEY",
+        "api_version": "2024-01-01",
+        "supports_temperature": False,
+        "max_tokens_parameter": "max_completion_tokens",
+        "input_cost_per_million": 1.5,
+        "output_cost_per_million": 6.0,
+        "cached_input_cost_per_million": 0.15,
+        "cache_write_input_cost_per_million": 1.875,
+    }
+    config = tmp_path / "benchmark.json"
+    config.write_text(
+        json.dumps(
+            {
+                "prompt": "Reply OK",
+                "repetitions": 1,
+                "warmups": 0,
+                "models": [{"provider": "mock", "model": "candidate", **settings}],
+            }
+        )
+    )
+    monkeypatch.chdir(tmp_path)
+    _main_output(monkeypatch, capsys, config, "--json")
+    (result_path,) = (tmp_path / "results").glob("*.json")
+
+    (entry,) = _approve_from(monkeypatch, tmp_path, result_path, "mock:candidate")
+
+    assert {key: entry.get(key) for key in settings} == settings
+
+
+def test_models_approve_leaves_models_data_prices_to_the_next_run(
+    monkeypatch, tmp_path
+):
+    result_path = tmp_path / "result.json"
+    result_path.write_text(
+        json.dumps(
+            {
+                "source_config": {
+                    "models": [
+                        {
+                            "provider": "mock",
+                            "model": "candidate",
+                            "api_key_env": "TEAM_MOCK_KEY",
+                            "input_cost_per_million": 1.5,
+                            "output_cost_per_million": 6.0,
+                            "pricing_metadata": {"source": "models overlay"},
+                        }
+                    ]
+                },
+                "models": [
+                    {
+                        "provider": "mock",
+                        "model": "candidate",
+                        "summary": {"failed": 0},
+                    }
+                ],
+            }
+        )
+    )
+
+    entries = _approve_from(monkeypatch, tmp_path, result_path, "mock:candidate")
+
+    assert entries == [
+        {"provider": "mock", "model": "candidate", "api_key_env": "TEAM_MOCK_KEY"}
+    ]
+
+
 def test_models_remove_deletes_a_permanent_model_and_records_when(
     monkeypatch, tmp_path
 ):

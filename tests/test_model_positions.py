@@ -939,6 +939,7 @@ def _named(text, suffix):
         (".json", '{"gpt-4": 30}'),
         (".json", '{"if": "${{ inputs.m == \'gpt-4\' }}"}'),
         (".yaml", '"gpt-4": 30'),
+        (".yaml", '# note\u2028"gpt-4": 30'),
         (".yaml", "'gpt-4' : 30"),
         (".yaml", 'p: {"gpt-4":30}'),
         (".yaml", '- "gpt-4": 30'),

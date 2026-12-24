@@ -1,6 +1,6 @@
 # Configuration
 
-**Last reviewed:** 2026-12-22 · **As of:** v2.32.6
+**Last reviewed:** 2026-12-22 · **As of:** v2.33.0
 
 ## Models and providers
 
@@ -137,7 +137,9 @@ The [schema](configuration-schema.md#models-data-file) lists every key.
 - A price in the config, or from a live catalog, still wins over a price row. A
   custom `base_url` voids a price row as it voids a bundled price.
 - A row goes stale 30 days after its `as_of`, like a bundled row, so an override
-  cannot last silently. The text then names this file.
+  cannot last silently. The text about a stale row names this file. One case does
+  not: for an old row with an announced retirement, audit and dry-run text calls
+  it a `snapshot row`, and the `init` warning does not say that the row is old.
 - Output says which layer answered (`data_source`). Where a row turns a bundled
   `retired` into a pass, text output says so and `--doctor` warns.
 - An invalid file exits 2 (an MCP tool returns an error). It is never ignored.

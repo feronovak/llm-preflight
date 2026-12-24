@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from . import retirements
-from .call_sites import Call, judge, read_calls
+from .call_sites import Call, changed_outside, judge, read_calls
 from .git import run_git
 from .model_data import DEFAULT_OVERLAY, active, active_label
 from .model_positions import Position, bundled_ids, scan_positions
@@ -157,7 +157,7 @@ def scan_source(
     files, file_selection, file_selection_reason = _project_files(root)
     references: list[dict[str, Any]] = []
     unresolved: list[dict[str, Any]] = []
-    calls: list[Call] = []
+    python: list[tuple[str, str, list[Call]]] = []  # path, text, calls
     unreadable = 0
     unparsed = 0
     for file_path in files:
@@ -176,7 +176,8 @@ def scan_source(
         if file_path.suffix.casefold() == ".py":
             made = read_calls(text, shown, _provider_for)
             unparsed += made is None
-            calls.extend(made or ())
+            python.append((shown, text, made or []))
+    calls = _calls_as_changed(python, root.name)
     scanned = len(files) - unreadable
     summary = _summary_fields(references)
     if not scanned:
@@ -197,6 +198,25 @@ def scan_source(
         **summary,
     }
     return audit, calls
+
+
+def _calls_as_changed(
+    python: list[tuple[str, str, list[Call]]], root: str
+) -> list[Call]:
+    """The calls of every file, read again where another file changes a constant."""
+    calls = [call for _, _, made in python for call in made]
+    changed = changed_outside(calls, {path: text for path, text, _ in python}, root)
+    if not changed:
+        return calls
+    return [
+        call
+        for path, text, made in python
+        for call in (
+            read_calls(text, path, _provider_for, changed[path]) or []
+            if path in changed
+            else made
+        )
+    ]
 
 
 def _project_files(root: Path) -> tuple[list[Path], str, str | None]:

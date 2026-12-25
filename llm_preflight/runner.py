@@ -342,12 +342,27 @@ def select_custom_prompt(config: dict[str, Any], name: str) -> dict[str, Any]:
             },
             selected.get("presets"),
         )
-    if prompt.get("validation") is not None:
-        selected["validation"] = dict(prompt["validation"])
-        selected.pop("validation_fixtures", None)
-    if "validation_fixtures" in prompt:
-        selected["validation_fixtures"] = list(prompt["validation_fixtures"])
+    # Configured `profiles` run instead of this prompt. While one of them takes
+    # the top-level rule, this prompt's rule and fixtures must not replace it.
+    if not _profiles_take_top_level_validation(config):
+        if prompt.get("validation") is not None:
+            selected["validation"] = dict(prompt["validation"])
+            selected.pop("validation_fixtures", None)
+        if "validation_fixtures" in prompt:
+            selected["validation_fixtures"] = list(prompt["validation_fixtures"])
     return selected
+
+
+def _profiles_take_top_level_validation(config: dict[str, Any]) -> bool:
+    """Whether a custom prompt in the configured `profiles` has no rule of its own."""
+    configured = config.get("profiles")
+    if not configured:
+        return False
+    selector = normalize_profile_selector(profile_selector_text(configured))
+    return any(
+        prompt["name"] in selector.split(",") and prompt.get("validation") is None
+        for prompt in config.get("prompts", [])
+    )
 
 
 def custom_prompt_profile(

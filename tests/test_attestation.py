@@ -3392,3 +3392,60 @@ def test_gate_blocks_a_tests_record_made_before_the_inherited_rule(
     code, report = _gate(monkeypatch, capsys, "--records", "results", "--tests", "p")
 
     assert (code, report["reason_code"]) == (1, "contract_changed")
+
+
+def test_gate_under_prompt_judges_profiles_by_the_top_level_rule(
+    monkeypatch, capsys, tmp_path
+):
+    class Client:
+        model = {"base_url": "https://example.test/v1"}  # noqa: RUF012
+
+        def run(self, prompt, options):
+            return {
+                "ok": True,
+                "latency_seconds": 1,
+                "input_tokens": 10,
+                "output_tokens": 2,
+                "response_chars": 4,
+                "response": "beta",
+                "error": None,
+                "observed_model": OBSERVED,
+            }
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(runner, "create_client", lambda model, timeout: Client())
+    config = {
+        "validation": {"exact": "beta"},
+        "profiles": ["b"],
+        "prompts": [
+            {"name": "a", "prompt": "A.", "validation": {"exact": "alpha"}},
+            {"name": "b", "prompt": "B."},
+        ],
+        "models": [
+            {
+                "provider": "openai_compatible",
+                "model": "m",
+                "base_url": "https://example.test/v1",
+                "input_cost_per_million": 1,
+                "output_cost_per_million": 1,
+            }
+        ],
+    }
+    _config(tmp_path, config)
+    with monkeypatch.context() as ci:
+        for variable, value in GITHUB.items():
+            ci.setenv(variable, value)
+        code, _, err = _run(
+            ci, capsys, "benchmark.json", "--prompt", "a", "--no-env-file"
+        )
+        assert code == 0, err
+        (result,) = (tmp_path / "results").glob("*.json")
+        code, _, err = _run(ci, capsys, "attest", result)
+        assert code == 0, err
+    gate = ("--records", "results", "--prompt", "a")
+    assert _gate(monkeypatch, capsys, *gate)[1]["reason_code"] == "fresh_pass"
+
+    _config(tmp_path, {**config, "validation": {"exact": "gamma"}})
+    code, report = _gate(monkeypatch, capsys, *gate)
+
+    assert (code, report["reason_code"]) == (1, "contract_changed")

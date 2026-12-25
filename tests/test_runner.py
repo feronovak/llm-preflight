@@ -3760,3 +3760,61 @@ def test_text_price_sends_no_request(required, monkeypatch):
     with pytest.raises(ValueError, match="input_cost_per_million must be"):
         run_benchmark(config)
     assert sent == []
+
+
+def _prompt_a_with_profiles(top):
+    """`--prompt a` on a config whose `profiles` send only the rule-less `b`."""
+    config = _inheriting_config({})
+    config["prompts"] = [
+        {"name": "a", "prompt": "A.", "validation": {"exact": "alpha"}},
+        {"name": "b", "prompt": "B."},
+    ]
+    config["profiles"] = ["b"]
+    config["validation"] = top
+    return config
+
+
+@pytest.mark.parametrize(
+    ("top", "a_rule", "exit_code"),
+    [
+        ({"exact": "beta"}, {"exact": "alpha"}, 0),
+        ({"exact": "alpha"}, {"exact": "beta"}, 1),
+        (None, {"exact": "alpha"}, 0),
+    ],
+    ids=["top-level-reply-passes", "reply-of-a-fails", "no-top-level-rule"],
+)
+def test_profiles_under_prompt_never_inherit_that_prompts_rule(
+    tmp_path, monkeypatch, top, a_rule, exit_code
+):
+    _answer_beta(monkeypatch)
+    config = _prompt_a_with_profiles(top)
+    config["prompts"][0]["validation"] = a_rule
+    path = _write_config(tmp_path, config)
+    argv = ["llm-preflight", str(path), "--prompt", "a"]
+    monkeypatch.setattr(sys, "argv", [*argv, "--ci", "--no-save", "--no-env-file"])
+
+    try:
+        cli.main()
+    except SystemExit as exc:
+        code = exc.code
+    else:
+        code = 0
+
+    assert code == exit_code
+
+
+def test_fixtures_of_the_selected_prompt_stay_with_its_rule_beside_profiles():
+    config = _prompt_a_with_profiles({"exact": "beta"})
+    config["validation_fixtures"] = [
+        {"name": "top", "response": "beta", "expect": "pass"},
+        {"name": "top-bad", "response": "no", "expect": "fail"},
+    ]
+    config["prompts"][0]["validation_fixtures"] = [
+        {"name": "own", "response": "alpha", "expect": "pass"},
+        {"name": "own-bad", "response": "no", "expect": "fail"},
+    ]
+
+    report = check_contract(select_custom_prompt(config, "a"))
+
+    assert report["ok"] is True
+    assert [entry["prompt"] for entry in report["prompt_fixtures"]] == ["a"]

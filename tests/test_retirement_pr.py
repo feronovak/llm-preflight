@@ -1626,9 +1626,6 @@ def test_a_locale_folder_that_reads_like_a_key_keeps_its_name(
         "sk-AB.abcdefghijklmnop123",
         "sk-SK-abcdefghijklmnop123",
         "sk-abcdefghijklmnop123-sk-SK",
-        # Each needs the locale's length to reach its pattern's minimum.
-        "AIzaabcdefghijklmno-sk-AB",
-        "xai-abcdefghijkl-sk-AB",
     ],
 )
 def test_a_path_that_holds_a_key_is_still_redacted(
@@ -1640,6 +1637,22 @@ def test_a_path_that_holds_a_key_is_still_redacted(
 
     printed = json.dumps(result) + _body(repo)
     assert "abcdefghijk" not in printed
+    assert "[REDACTED]" in printed
+
+
+@pytest.mark.parametrize(
+    "where", ["AIzaabcdefghijklmno-sk-AB", "xai-abcdefghijkl-sk-AB"]
+)
+def test_a_locale_that_completes_a_key_pattern_stays_masked(
+    rows, spend, repo, monkeypatch, capsys, where
+):
+    # Only with the locale's length does the text reach the pattern's minimum.
+    _copy_app(repo, where)
+
+    result = _prepare(monkeypatch, capsys, repo)
+
+    printed = json.dumps(result) + _body(repo)
+    assert "sk-AB" not in printed
     assert "[REDACTED]" in printed
 
 

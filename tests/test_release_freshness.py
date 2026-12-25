@@ -91,9 +91,8 @@ def test_official_snapshots_stay_fresh_through_january_18(capsys):
     assert "official pricing snapshot is stale by 32 days" not in output
     assert "FAIL pricing-check examples/glm-5.3-flash.json" in output
     for example in ("kimi-k3.1-pro", "kimi-k3.1-pro-highspeed"):
-        assert any(
-            line.startswith("ok ") and example in line for line in output.splitlines()
-        ), example
+        line = f"ok pricing-check examples/{example}.json"
+        assert line in output.splitlines()
 
 
 def test_restamped_official_snapshots_stay_fresh_through_january_18(capsys):

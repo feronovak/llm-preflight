@@ -60,9 +60,9 @@ make check-dist
   replay runs; `commands/run.py` applies `--baseline`, `--diff`, `--ci` and
   `--replay`.
 - `features.py` applies config modes: smoke, migration check, environments,
-  model aliases, provider presets, changed-model filtering and the prompt
-  matrix.
-- `doctor.py` checks a config without a provider request; `constants.py` holds
+  model aliases, provider presets and changed-model filtering. It also renders
+  the `--matrix` report.
+- `doctor.py` checks a config without a generation request; `constants.py` holds
   values several modules share.
 - `profiles.py` defines built-in tests and deterministic evaluators;
   `pricing.py`, `presets.py`, `env.py`, `redaction.py`, and `security.py` are

@@ -18,6 +18,8 @@ inputs; see their `--help`.
 `python3 -m llm_preflight`. Use `--help` for the installed command surface and
 `--version` to print the installed release.
 
+## Subcommands
+
 `llm-preflight --help` lists the subcommands, and each subcommand answers `--help`
 with its own usage, including `models`, `models approve`, `catalog refresh` and
 `mcp`. A usage or config error prints one `error:` line to stderr, not the full usage

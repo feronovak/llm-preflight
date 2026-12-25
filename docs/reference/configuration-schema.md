@@ -300,7 +300,9 @@ file that uses them. A row without them keeps working, without those checks.
   1024, "below": "max_tokens", "source_url": "https://..."}`. These five keys are
   required. Under `minimum` is `breaks`; not below the argument `below` names is
   `may_break`. The optional `below_certain` (`true` or `false`, default `false`)
-  says nothing can allow that, so it is `breaks`.
+  says nothing can allow that, so it is `breaks`. When `argument` is
+  `thinking.budget_tokens`, leaving it out beside an accepted value is
+  `breaks`, or `may_break` when that value may change.
 
 A behaviour row whose `as_of` is more than 30 days old never reports a call as
 `ok` or `swap_only`.

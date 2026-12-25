@@ -408,32 +408,30 @@ def _refused_turn(
     ], unread
 
 
-def _item(call: Call, node: ast.expr, key: str) -> ast.expr | None:
-    """What `{...}` or `dict(...)`, or a name bound to it, writes under `key`."""
-    node = call.scope.resolve(node).node
-    if isinstance(node, ast.Dict):
-        pairs = zip(node.keys, node.values)
-        found = {k.value: v for k, v in pairs if isinstance(k, ast.Constant)}
-    else:
-        found = {k.arg: k.value for k in getattr(node, "keywords", ())}
-    return found.get(key)
+def _item(call: Call, node: ast.expr, key: str) -> tuple[ast.expr | None, bool]:
+    """The value `{...}` or `dict(...)` writes under `key`; may it differ?"""
+    outer = call.scope.resolve(node)
+    keywords = getattr(outer.node, "keywords", ())
+    found: dict[Any, ast.expr] = {k.arg: k.value for k in keywords}  # `**` is None
+    if isinstance(outer.node, ast.Dict):
+        keys = [k.value if type(k) is ast.Constant else None for k in outer.node.keys]
+        found = dict(zip(keys, outer.node.values))
+    if key not in found:
+        return None, outer.changed
+    inner = call.scope.resolve(found[key])
+    return inner.node, outer.changed or inner.changed or None in found
 
 
-def _last_text(call: Call, name: str) -> str | None:
-    """The written text the last message ends with; None when it is not written.
-
-    For a list argument that `writes_last_turn`.
-    """
+def _last_text(call: Call, name: str) -> tuple[str, bool]:
+    """What the last written turn ends with, and whether that may differ."""
     messages = call.arguments[name].node
-    node = _item(call, messages.elts[-1], "content")  # type: ignore[attr-defined]
-    node = call.scope.resolve(node).node if node else None
+    node, changed = _item(call, messages.elts[-1], "content")  # type: ignore[attr-defined]
     if isinstance(node, ast.List | ast.Tuple):
-        node = _item(call, node.elts[-1], "text")
-        node = call.scope.resolve(node).node if node else None
+        node, changed = _item(call, node.elts[-1], "text")
     if isinstance(node, ast.JoinedStr) and node.values:
         node = node.values[-1]
     value = node.value if isinstance(node, ast.Constant) else None
-    return value if isinstance(value, str) else None
+    return value if isinstance(value, str) else "", changed
 
 
 def _blank_turn(call: Call, rule: dict[str, Any]) -> _Conditional:
@@ -442,13 +440,16 @@ def _blank_turn(call: Call, rule: dict[str, Any]) -> _Conditional:
     role, changed = call.last_role(name)
     if role not in rule["roles"] or not call.writes_last_turn(name):
         return [], set()
-    if not (_last_text(call, name) or "").endswith(_BLANKS):
+    text, text_changed = _last_text(call, name)
+    if not text.endswith(_BLANKS):
         return [], set()
     wording = {
         "message": "The API rejects a prefill that ends in whitespace.",
         "fix": "Remove the whitespace at the end of the last message.",
     }
-    return [(name, "may_break" if changed else "breaks", wording)], set()
+    unsure = changed or text_changed
+    effect = "may_break" if unsure else "breaks"
+    return [(name, effect, wording)], {name} if unsure else set()
 
 
 def _number(value: Any) -> bool:
@@ -466,6 +467,7 @@ def _outside_limits(
     if value not in limits["accepted"]:
         return [], set()
     number, number_changed = call.read(argument)
+    root = argument.partition(".")[0]
     if number is ABSENT and not number_changed:
         if argument != _REQUIRED_NUMBER:
             return [], set()
@@ -473,9 +475,9 @@ def _outside_limits(
             "message": f"The API requires {argument} here.",
             "fix": f"Set {argument} to {limits['minimum']} or more.",
         }
-        return [(argument, "breaks", wording)], set()
+        effect = "may_break" if changed else "breaks"
+        return [(argument, effect, wording)], {root} if changed else set()
     changed = changed or number_changed
-    root = argument.partition(".")[0]
     if not _number(number):
         return [], {root}
     unread = {root} if changed else set()

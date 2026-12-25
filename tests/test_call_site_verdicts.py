@@ -772,3 +772,50 @@ def test_a_readable_argument_list_still_breaks(tmp_path):
     )
 
     assert _site(tmp_path, source)["result"] == "still_breaks"
+
+
+# A value that may change is never more than `may_break`.
+
+
+@pytest.mark.parametrize(
+    "block",
+    [
+        "{'type': 'text', 'text': t}",
+        "{'type': 'text', 'text': 'a ', **w}",
+        "dict(type='text', text='a ', **w)",
+    ],
+    ids=["text grows", "spread in a block", "spread in a dict call"],
+)
+def test_whitespace_in_a_block_that_may_change_needs_review(tmp_path, block):
+    source = (
+        "import anthropic\n"
+        "def ask(client, w):\n"
+        "    t = 'Answer: '\n"
+        "    t += w\n"
+        f"    client.messages.create(model={HAIKU!r}, max_tokens=9, messages=["
+        "{'role': 'user', 'content': 'a'}, "
+        f"{{'role': 'assistant', 'content': [{block}]}}])\n"
+    )
+
+    site = _site(tmp_path, source)
+
+    assert _findings(site) == {("messages", "may_break")}
+    assert (site["result"], site["not_checked"]) == ("needs_review", ["messages"])
+
+
+def test_a_missing_budget_for_a_type_that_may_change_needs_review(tmp_path):
+    source = (
+        "import anthropic\n"
+        "def ask(client, w):\n"
+        "    t = 'enabled'\n"
+        "    t += w\n"
+        f"    client.messages.create(model={HAIKU!r}, max_tokens=9, "
+        "thinking={'type': t})\n"
+    )
+
+    site = _site(tmp_path, source)
+
+    assert ("thinking.budget_tokens", "may_break") in _findings(site)
+    assert ("thinking.budget_tokens", "breaks") not in _findings(site)
+    assert site["result"] == "needs_review"
+    assert "thinking" in site["not_checked"]

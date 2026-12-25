@@ -118,10 +118,17 @@ class RunStopped(KeyboardInterrupt):
 class SaveFailed(Exception):
     """The requests were sent, but the result could not be saved."""
 
-    def __init__(self, result: dict[str, Any], partial: Path | None, error: Exception):
+    def __init__(
+        self,
+        result: dict[str, Any],
+        partial: Path | None,
+        error: Exception,
+        signum: int | None,
+    ):
         super().__init__(str(error))
         self.result = result
         self.partial = partial
+        self.signum = signum  # a signal that also asked the run to stop
 
 
 class RunControl:
@@ -669,6 +676,15 @@ def profile_request_breakdown(
     return breakdown
 
 
+def require_passing_contract(config: dict[str, Any]) -> None:
+    """Refuse a config whose validations or their fixtures do not hold up."""
+    validate_config_validations(config)
+    if contract_fixtures_declared(config) and not check_contract(config)["ok"]:
+        raise ValueError(
+            "validation fixtures failed; run --contract-check to inspect the contract"
+        )
+
+
 def run_benchmark(
     config: dict[str, Any],
     profile_selector: str | None = None,
@@ -694,11 +710,7 @@ def run_benchmark(
     `control` is `paid_run`'s; with it, a stop request ends the run early.
     """
     identity = _run_identity()
-    validate_config_validations(config)
-    if contract_fixtures_declared(config) and not check_contract(config)["ok"]:
-        raise ValueError(
-            "validation fixtures failed; run --contract-check to inspect the contract"
-        )
+    require_passing_contract(config)
     warmups, repetitions, suite_repetitions = run_counts(config)
     concurrency = run_concurrency(config)
     timeout = float(config.get("timeout_seconds", 120))
@@ -1085,7 +1097,9 @@ _FILE_NAME_CHARS = 100
 def _file_stem(timestamp: str, benchmark: str, run_id: str) -> str:
     stamp = timestamp.replace(":", "").replace("+00:00", "Z")
     name = re.sub(r"[^a-zA-Z0-9_.-]+", "-", benchmark).strip("-")
-    return f"{stamp}-{name[:_FILE_NAME_CHARS]}-{run_id[:8]}"
+    stem = f"{stamp}-{name[:_FILE_NAME_CHARS]}-{run_id[:8]}"
+    # Replies are redacted: a name that reads like a key would name no file.
+    return stem if redact_secrets(stem) == stem else f"{stamp}-{run_id[:8]}"
 
 
 def save_result(result: dict[str, Any], output_dir: Path) -> Path:
@@ -1121,6 +1135,7 @@ def paid_run(
     profile_selector: str | None = None,
     selection: Mapping[str, Any] | None = None,
     progress: Callable[[dict[str, Any]], None] | None = None,
+    resolved: tuple[list[dict[str, Any]], list[dict[str, str]]] | None = None,
 ) -> tuple[dict[str, Any], Path | None]:
     """The one way to a paid run: check the budget, lock, run and save.
 
@@ -1130,12 +1145,13 @@ def paid_run(
     """
     from . import plan as planning
 
-    notes: list[dict[str, str]] = []
-    models = resolve_models(config, notes=notes)
+    if resolved is None:
+        notes: list[dict[str, str]] = []
+        resolved = (resolve_models(config, notes=notes), notes)
     planning.check_budget(
-        planning.config_with_profiles(config, profile_selector), models
+        planning.config_with_profiles(config, profile_selector), resolved[0]
     )
-    control = RunControl(resolved=(models, notes))
+    control = RunControl(resolved=resolved)
     path = None
     with benchmark_run_lock(output_dir, create=save):
         partial = None
@@ -1166,7 +1182,10 @@ def paid_run(
                         # A partial file that stopped early is no copy to point to.
                         whole = control.partial and control.finished
                         raise SaveFailed(
-                            result, partial.path if whole else None, exc
+                            result,
+                            partial.path if whole else None,
+                            exc,
+                            control.signum,
                         ) from exc
         except SaveFailed:
             raise  # it names the partial file itself

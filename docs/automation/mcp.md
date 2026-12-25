@@ -53,7 +53,8 @@ select the MCP executable explicitly from the published package:
 }
 ```
 
-Replace the workspace path with the repository the server may read. The PyPI
+Replace the workspace path with the repository the server may read; a live paid
+run also writes its result to `results/` inside it. The PyPI
 package and MCP executable have different names, so this form selects the
 executable explicitly. The same server also starts as
 `uvx llm-preflight==VERSION mcp --workspace /absolute/path/to/repository` with a
@@ -239,11 +240,15 @@ Tool errors name files relative to the workspace root, and the root itself
 reads `.`; success results keep their absolute paths. A config file that is
 not JSON returns `config <path>: not valid JSON: <decoder message> (line L
 column C)`, with no position when the file is not UTF-8 text; a `prompt_file`
-that is not UTF-8 text is named as `prompts[i].prompt_file`. A line the server cannot parse gets
-JSON-RPC error `-32700`; a JSON array (batching is not supported) or any other
-non-object message gets `-32600`.
+that is not UTF-8 text is named as `prompts[i].prompt_file`. A line the server cannot parse, or that
+is not UTF-8, gets JSON-RPC error `-32700`; a JSON array (batching is not
+supported), any other non-object message and a message with an `id` but no
+string `method` get `-32600`. A wrong argument value, such as an empty path or
+`max_age_days: 0`, is a tool error (`isError: true`) that names the argument.
+An unknown tool, or a missing or undeclared argument, is JSON-RPC error
+`-32602`.
 
-For a confirmed live run, a benchmark's relative `env_file` reference is
+For a live run, a benchmark's relative `env_file` reference is
 accepted only when its resolved path remains within that workspace. An explicit
 MCP `env_file` argument has the same boundary. The server never returns a key
 or env-file contents.
@@ -375,11 +380,11 @@ The server exposes nine tools.
 | `audit_source` | Audits literal model IDs under an optional workspace-relative `path` (default: the workspace) and returns the CLI `--audit-source --json` object with secret-like strings redacted, the decision as the first text line, `references`, `findings` and `call_sites` each cut to the 25 most severe and `unresolved` to 25 when longer than 25; `all: true` returns every one; an optional `to` model ID judges every checked call of its provider against that model. See [Start in a repository with no benchmark config](#start-in-a-repository-with-no-benchmark-config). Needs no benchmark config. | Never contacts a provider or loads credentials. |
 | `validate_config` | Validates one benchmark configuration's structure and runs the same native request checks as the CLI `--doctor`. It returns `ok: false` and a `checks` entry (`ok`, `model`, `message`) for each model whose planned request a native check refuses, such as `claude-opus-4-5-20251101` with `inference_geo`. A profile selection or request plan error (such as an unknown `profiles` name) is also reported in `checks`, as `--doctor` reports it; `checks` is empty when `ok` is true. A refused config is a normal result, not a tool error. A `warmups`, `repetitions` or `suite_repetitions` that is negative, `null` or not a number is a tool error that names the field. Like `--doctor`, it does not evaluate `validation_fixtures`; prove them with the CLI `--contract-check`. `run_preflight` refuses a config whose fixtures fail. | Never contacts a provider or loads credentials. |
 | `dry_run_plan` | Returns the same plan as the CLI `--dry-run --json` (models, tests, redacted request, cost plan, `models[].base_url` masked to scheme and host[:port] with any path, query or userinfo shown as `/[REDACTED]` and an exact public provider route kept (a base URL that is not http(s) with a plain host prints as `[REDACTED]`), per-model `smoke_eligibility`, `retirements`, configuration warnings, `pricing_warnings` including `owner_price_ignored` for an owner price the snapshot replaced) plus `ok`, `pricing_ledger`, and `pricing_fingerprint`. A config with `prompts` but no `prompt` and no `profiles` is a tool error (`select a custom prompt before running the benchmark`): no tool takes a prompt name, so set `profiles` to the prompts to run. | Never contacts a provider or loads credentials. |
-| `run_preflight` | Runs the configured benchmark. The result masks each `base_url` as `--dry-run --json` does. | A live-provider run requires explicit paid-run confirmation. |
+| `run_preflight` | Runs the configured benchmark. The result masks each `base_url` as `--dry-run --json` does. A live run is saved in the workspace and `result_path` names the file. | A live-provider run requires explicit paid-run confirmation. |
 | `diff_baseline` | Compares two saved result artifacts. `ok` is `false` on a regression or when the current result's own decision is `fail`. | Never contacts a provider. |
 | `verify` | Reports a record's integrity and freshness separately and returns the CLI `verify --json` object, with its first text line. | Never contacts a provider or loads credentials. |
 | `gate` | Decides whether the workspace has a fresh passing CI record for its contract under the given selection and returns the CLI `gate --json` object, with its first text line. A gate `pass` is not approval. | Never contacts a provider or loads credentials. |
-| `migrate_plan` | Takes `config` and returns the CLI `migrate --json` report: the provider-named replacement for each retired or retiring model, an inline redacted `candidate_config` (`path: null`; the whole object is `null` when there is nothing safe to write), `smoke: null` and `approval.state: missing`, with the decision as the first text line. `call_sites` lists the workspace's Anthropic Messages calls in Python that use a replaced model, worst first and at most 25 (a warning counts the rest), and `call_sites_scan` names the path and files read. Other SDKs and languages are not checked: references to a replaced model that no listed call covers, and calls whose model cannot be read, are only counted in `warnings`. Writes no file and runs no smoke. A config with `discovery` is rejected. The candidate is inline only and `next_steps` uses CLI wording (`--output PATH`), which this tool has no argument for: save `candidate_config.config` as a workspace file beside the source config, then run `validate_config`, `dry_run_plan` and, after explicit approval, `run_preflight` with `confirm_paid_run`. | Never contacts a provider or loads credentials. |
+| `migrate_plan` | Takes `config` and returns the CLI `migrate --json` report: the provider-named replacement for each retired or retiring model, an inline redacted `candidate_config` (`path: null`; the whole object is `null` when there is nothing safe to write), `smoke: null` and `approval.state: missing`, with the decision as the first text line. `call_sites` lists the workspace's Anthropic Messages calls in Python that use a replaced model, worst first and at most 25 (a warning counts the rest), and `call_sites_scan` names the path and files read. Other SDKs and languages are not checked: references to a replaced model that no listed call covers, and calls whose model cannot be read, are only counted in `warnings`. Writes no file and runs no smoke. A config with `discovery` is rejected. The candidate is inline only and `next_steps` uses CLI wording (`--output PATH`), which this tool has no argument for: save `candidate_config.config` as a workspace file beside the source config, then run `validate_config`, `dry_run_plan` and, after explicit approval, `run_preflight` ([how a paid run is approved](#discover-the-safe-workflow)). | Never contacts a provider or loads credentials. |
 | `draft_contract` | Takes a workspace-relative `path`, an optional `target` (`FILE` or `FILE:NAME` relative to `path`, or a JSON Schema file relative to `path`) and an optional workspace-relative `responses` (a file or folder of recorded responses, added as pass fixtures) and returns the CLI `draft-contract --json` report: the Python model it drafted a contract for, every inferred rule with its `file:line`, what was `not_inferred`, the fixtures and the draft `config` inline, with the target as the first text line. It reads the project's `.py` and `.json` files statically (and the `responses` files, of any suffix) and never imports or runs them, writes no file (`written` is `null`, `next_commands` is empty) and reports `ok: false` with the candidates when no single model is found. Property names such as `password` are kept as written; only text values are redacted, and a draft whose `config` holds a value that looks like a secret returns an error naming its path instead of an altered draft. `review_required` is always `true`: save `config` as a workspace file yourself, have a person review it, then run `validate_config`. | Never contacts a provider or loads credentials. |
 
 `audit_source`, `validate_config`, `dry_run_plan`, `migrate_plan` and
@@ -394,20 +399,65 @@ can create or change that file.
 Clients that support MCP resources can read
 `llm-preflight://guides/safe-workflow`. It is a short, static checklist:
 run `audit_source` when there is no config, validate, inspect the dry-run plan, stop for explicit user approval, then use
-`run_preflight` only with `confirm_paid_run: true`. It also says how to
+`run_preflight`: a client with `elicitation` calls it without
+`confirm_paid_run` and the server asks the user; other clients set
+`confirm_paid_run: true` once the user approved. It also says how to
 use `verify` and `gate`, and that a gate `pass` is not approval. Reading this
 resource never accesses the workspace, loads credentials, or contacts a
 provider.
 
-`run_preflight` can run a mock benchmark without credentials. Before a live
-run, the server requires `confirm_paid_run: true`. For standard clients, this
-is an agent-supplied boolean, not proof of user approval. Keep client-side tool
-approval enabled and require an explicit user instruction in the agent's
-operating rules. Only a confirmed live run may read the
-config-adjacent `.env.production` or an explicit workspace-relative environment
-file, and both resolved paths must remain inside the workspace (including after
-symlink resolution). Keys already supplied to the MCP client process remain
-available. Mock and unconfirmed runs do not load environment files.
+`run_preflight` can run a mock benchmark without credentials; it writes no
+file. A live run needs approval in one of two ways:
+
+- **The server asks.** A `2026-07-28` client that declares `elicitation` and
+  calls without `confirm_paid_run` gets `resultType: "input_required"`. The
+  question names the models, the most requests the run can send (retries
+  included) and the maximum estimated cost, or `unknown`. The client repeats
+  the call with `requestState` and `inputResponses.paid_run` set to
+  `{"action": "accept", "content": {"confirm": true}}`. One answer starts at
+  most one run. The server asks again when 15 minutes have passed, when the
+  config, env-file path, models or maximum cost changed, and after a restart.
+  Any other answer sends no model request and is a tool error; with
+  `discovery`, the question itself has already sent catalog requests with the
+  provider key. A `discovery` source whose `base_url` is not its provider's
+  own, which for `openai_compatible` is any `base_url`, gets no question:
+  listing its models would send the key to that host, so the reply is a tool
+  error that names the masked host and nothing is sent. Only
+  `confirm_paid_run: true`, after the user approved that host, runs such a
+  config. A model whose `base_url` is not its provider's own is named
+  with its masked host. A config that a run would refuse for its validation
+  fixtures or a missing prompt selection is refused without a question.
+- **`confirm_paid_run: true`.** It starts the run without a question. On
+  standard `2025-06-18` clients it is the only way. It is an
+  agent-supplied boolean, not proof of user approval. Keep client-side tool
+  approval enabled and require an explicit user instruction in the agent's
+  operating rules.
+
+A live run reads the config-adjacent `.env.production` or an explicit
+workspace-relative environment file, and both resolved paths must remain
+inside the workspace (including after symlink resolution). With the server's
+own question, the file is also read before the question, because listing a
+config's `discovery` models needs the provider key. It is not read, and no
+model is listed, when a `discovery` source has a custom `base_url`. Keys already supplied to
+the MCP client process remain available. Mock runs, and standard-protocol
+calls without `confirm_paid_run`, do not load environment files.
+
+A live run's result is saved to `results/` in the workspace, in the same
+files a command-line run writes, and `result_path` in the reply names the JSON
+file relative to the workspace; pass it to `diff_baseline`. `results/` must
+resolve inside the workspace and no other run may be using it. If the result
+cannot be saved, the reply is a tool error that still holds the result.
+
+To cancel a running paid run, stop the server with Ctrl-C (`SIGINT`) or
+`SIGTERM`. The server handles one message at a time, so it does not read
+`notifications/cancelled` while a run is in progress, and closing its input
+does not stop the run. On the first signal it sends no further request, waits
+up to 5 seconds for open ones, saves what finished to `results/`, names the
+file on standard error and exits 130 or 143; see
+[stopped runs](../reference/results.md#stopped-and-unsaved-runs). A second
+signal exits at once and leaves the `*.partial.jsonl` file. If the stopped
+result cannot be saved, the server first sends the tool error that holds it,
+then exits with the same code.
 
 For a completed run, `run_preflight` returns the same `decision` object as the
 saved JSON artifact. Agents must consume that structured object instead of

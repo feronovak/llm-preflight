@@ -7,6 +7,7 @@ import json
 import os
 import re
 import sys
+import time
 from contextlib import contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -89,17 +90,19 @@ before a live run.
    `inconclusive`; it is absent when no selected model has a non-retired row.
    Report `pricing_warnings` too, including `owner_price_ignored`: an owner
    price the bundled snapshot replaced, so the cost figure is not the owner's.
-3. Stop for explicit user approval before any live provider request. Do not
+3. Get explicit user approval before any live provider request. Do not
    infer approval from a plan, tool call, or configuration file.
-4. Only then call `run_preflight` with `confirm_paid_run: true`; retain the
-   returned decision evidence or compare it with `diff_baseline`.
+4. Call `run_preflight`. A client with `elicitation` (protocol `2026-07-28`)
+   calls it without `confirm_paid_run`: the server asks the user, and only the
+   user answers. Any other client sets `confirm_paid_run: true`, after the user
+   approved. Retain the returned decision evidence, saved in the file
+   `result_path` names, or compare it with `diff_baseline`.
 
 For a retired or retiring model, `migrate_plan` returns the provider-named
 replacement as an inline candidate and writes nothing. To check the candidate,
 save `candidate_config.config` beside the source config, then run
-`validate_config`, `dry_run_plan`, explicit approval and `run_preflight` with
-`confirm_paid_run`. `next_steps` uses CLI wording and `output` is not an
-accepted argument.
+`validate_config`, `dry_run_plan` and `run_preflight` as in step 4 above.
+`next_steps` uses CLI wording and `output` is not an accepted argument.
 
 Source audit, mock and dry-run tools never load credentials or contact
 providers. A live run does not approve a model, increase a budget, or replace
@@ -117,7 +120,52 @@ A gate `pass` is not approval: it shows that a fresh passing record matches
 this contract, never that a model, a budget, a merge or paid work is
 approved. Never attest a record; that stays a CI step.
 """
-_SELECTION_ARGUMENTS = {"prompt", "tests", "environment", "migration_check", "smoke"}
+_INSTRUCTIONS = (
+    "In a repository with no benchmark config, call audit_source "
+    "first and report its decision; `pass` means every "
+    "referenced model the retirement snapshot lists is active. "
+    "Rows of the workspace's models data file replace bundled "
+    "ones: when `models_data` is not null, report it, pass "
+    "`all: true` to audit_source, and report every model whose "
+    "`bundled_status` is `retired` or `retiring`, or whose "
+    "`data_source` is `overlay` without a `bundled_status`. "
+    "Report its `retirement_snapshot.valid_until`, the last day "
+    "before the oldest bundled row turns stale. "
+    "It covers only literal model IDs. "
+    "Report `coverage.unknown`, `runtime_built` and `skipped` "
+    "too: those models got no verdict. "
+    "An unknown model has `model: null`; its `path` and `line` "
+    "say where it is. "
+    "Report `call_sites` with a result of `still_breaks` or "
+    "`needs_review` too: an SDK call that needs more than the new "
+    "model ID. The check is advisory and reads only Anthropic "
+    "Messages calls in Python. "
+    "Use validate_config and dry_run_plan before a live run, and "
+    "report the dry_run_plan `retirements` decision: `fail` for a "
+    "retired model, `inconclusive` for a retiring model or a "
+    "stale snapshot row, or an `alias_unmapped`, and its "
+    "`retirements.snapshot.valid_until`, the last day the "
+    "selected rows are valid. "
+    "Report `pricing_warnings` too, including "
+    "`owner_price_ignored`: an owner price the bundled "
+    "snapshot replaced, so the cost figure is not the owner's. "
+    "For a retired model, migrate_plan reads the named "
+    "replacement without writing a file: " + mcp_schema.MIGRATE_FOLLOW_UP + " "
+    "Run a paid config only with the user's explicit approval. A client "
+    "with elicitation (protocol 2026-07-28) calls run_preflight without "
+    "confirm_paid_run and the server asks the user; only the user answers. "
+    "Any other client sets confirm_paid_run to true, after the user approved. "
+    "verify and gate check proof-of-preflight records offline; "
+    "a gate `pass` is not approval of a model, a budget, a "
+    "merge or paid work."
+)
+_APPROVAL_SECONDS = 15 * 60
+# requestState token -> (expiry, digest of what was asked about). Held in memory
+# only, so a restarted server asks again.
+_APPROVALS: dict[str, tuple[float, str]] = {}
+# Exit codes owed once the current reply is sent: a signal stopped a paid run
+# whose result only that reply still holds.
+_EXIT_AFTER_REPLY: list[int] = []
 
 
 class ProtocolError(ValueError):
@@ -186,86 +234,49 @@ def _meta(params: dict[str, Any]) -> dict[str, Any]:
     return metadata
 
 
+def _valid(value: Any, schema: dict[str, Any]) -> bool:
+    kind = schema["type"]
+    if kind == "boolean":
+        return isinstance(value, bool)
+    if kind == "integer":
+        return type(value) is int and schema["minimum"] <= value <= schema["maximum"]
+    if kind == "array":
+        return (
+            isinstance(value, list)
+            and len(value) >= schema["minItems"]
+            and all(_valid(item, schema["items"]) for item in value)
+        )
+    return isinstance(value, str) and len(value) >= schema["minLength"]
+
+
+def _expected(schema: dict[str, Any]) -> str:
+    if schema["type"] == "integer":
+        return f"a whole number, {schema['minimum']} to {schema['maximum']}"
+    return {
+        "boolean": "a boolean",
+        "array": "a non-empty list of non-empty strings",
+        "string": "a non-empty string",
+    }[schema["type"]]
+
+
 def _arguments(name: str, arguments: Any) -> dict[str, Any]:
-    allowed = {
-        "audit_source": {"path", "all", "to"},
-        "validate_config": {"config"},
-        "dry_run_plan": {"config"},
-        "migrate_plan": {"config"},
-        "draft_contract": {"path", "target", "responses"},
-        "run_preflight": {"config", "env_file", "confirm_paid_run"},
-        "diff_baseline": {"baseline", "current"},
-        "verify": {"record", "max_age_days"},
-        "gate": {
-            "config",
-            "records",
-            "max_age_days",
-            "repository",
-            *_SELECTION_ARGUMENTS,
-        },
-    }
-    required: dict[str, set[str]] = {
-        "audit_source": set(),
-        "validate_config": {"config"},
-        "dry_run_plan": {"config"},
-        "migrate_plan": {"config"},
-        "draft_contract": {"path"},
-        "run_preflight": {"config"},
-        "diff_baseline": {"baseline", "current"},
-        "verify": {"record"},
-        "gate": {"records"},
-    }
-    if name not in allowed:
+    """`arguments` checked against the tool's declared input schema. An unknown
+    tool or a call of the wrong shape is a protocol error; a wrong value is a
+    tool error the caller can correct."""
+    tool = next((item for item in mcp_schema.tools() if item["name"] == name), None)
+    if tool is None:
         raise ProtocolError(-32602, f"unknown tool: {name}")
     if not isinstance(arguments, dict):
         raise ProtocolError(-32602, "tool arguments must be an object")
-    if set(arguments) - allowed[name] or required[name] - set(arguments):
+    schema = tool["inputSchema"]
+    declared = schema["properties"]
+    if set(arguments) - set(declared) or set(schema.get("required", ())) - set(
+        arguments
+    ):
         raise ProtocolError(-32602, "tool arguments do not match the declared schema")
-    if any(
-        not isinstance(arguments[key], str) or not arguments[key]
-        for key in arguments
-        if key
-        in {
-            "path",
-            "target",
-            "responses",
-            "config",
-            "env_file",
-            "baseline",
-            "current",
-            "record",
-            "prompt",
-            "tests",
-            "environment",
-            "repository",
-        }
-    ):
-        raise ProtocolError(-32602, "path arguments must be non-empty strings")
-    if "to" in arguments and (
-        not isinstance(arguments["to"], str) or not arguments["to"]
-    ):
-        raise ProtocolError(-32602, "to must be a non-empty model ID")
-    if "records" in arguments and (
-        not isinstance(arguments["records"], list)
-        or not arguments["records"]
-        or not all(isinstance(item, str) and item for item in arguments["records"])
-    ):
-        raise ProtocolError(-32602, "records must be a non-empty list of paths")
-    if "max_age_days" in arguments and (
-        not isinstance(arguments["max_age_days"], int)
-        or isinstance(arguments["max_age_days"], bool)
-        or not 1 <= arguments["max_age_days"] <= mcp_schema.MAX_AGE_DAYS
-    ):
-        raise ProtocolError(-32602, "max_age_days must be a whole number, 1 to 3650")
-    for flag in ("migration_check", "smoke"):
-        if flag in arguments and not isinstance(arguments[flag], bool):
-            raise ProtocolError(-32602, f"{flag} must be a boolean")
-    if "all" in arguments and not isinstance(arguments["all"], bool):
-        raise ProtocolError(-32602, "all must be a boolean")
-    if "confirm_paid_run" in arguments and not isinstance(
-        arguments["confirm_paid_run"], bool
-    ):
-        raise ProtocolError(-32602, "confirm_paid_run must be a boolean")
+    for key, value in arguments.items():
+        if not _valid(value, declared[key]):
+            raise ValueError(f"{key} must be {_expected(declared[key])}")
     return arguments
 
 
@@ -521,11 +532,184 @@ def _resources() -> list[dict[str, Any]]:
     ]
 
 
+def _answer(params: dict[str, Any]) -> bool | None:
+    """The reply to the paid-run question: accepted, not, or none given."""
+    answers = params.get("inputResponses")
+    if not isinstance(answers, dict) or "paid_run" not in answers:
+        return None
+    try:
+        answer = answers["paid_run"]
+        return answer["action"] == "accept" and answer["content"]["confirm"] is True
+    except (KeyError, TypeError):
+        return False
+
+
+def _take_approval(params: dict[str, Any], digest: str) -> bool:
+    """Whether the call answers the question asked about `digest`, in time.
+    The token is used up either way, so one answer starts at most one run."""
+    expiry, asked = _APPROVALS.pop(str(params.get("requestState")), (0.0, ""))
+    return expiry > time.monotonic() and asked == digest
+
+
+def _custom_host(entry: dict[str, Any]) -> str | None:
+    """The masked `base_url` of a model or discovery source, when it is not the
+    provider's own."""
+    from .providers import PROVIDER_DEFAULTS
+    from .redaction import mask_base_url
+
+    provider = entry.get("provider", "openai_compatible")
+    base_url = entry.get("base_url")
+    own = PROVIDER_DEFAULTS.get(provider, {}).get("base_url", "")
+    if base_url is None or str(base_url).rstrip("/") == own.rstrip("/"):
+        return None
+    return mask_base_url(base_url)
+
+
+def _route(model: dict[str, Any]) -> str:
+    """A model as the question names it, with its host when not the provider's."""
+    name = f"{model.get('provider', 'openai_compatible')}/{model['model']}"
+    host = _custom_host(model)
+    return f"{name} at {host}" if host else name
+
+
+def _question(
+    models: list[dict[str, Any]], budget: dict[str, Any], digest: str
+) -> dict[str, Any]:
+    import secrets
+
+    token = secrets.token_hex(16)
+    _APPROVALS[token] = (time.monotonic() + _APPROVAL_SECONDS, digest)
+    names = ", ".join(_route(model) for model in models)
+    cost = budget["maximum_estimated_cost_usd"]
+    message = (
+        f"This preflight can make paid provider requests: up to "
+        f"{budget['possible_requests']} requests to {names}, maximum estimated cost "
+        f"{'unknown' if cost is None else f'${cost:.6f}'}. Continue?"
+    )
+    return {
+        "resultType": "input_required",
+        "inputRequests": {
+            "paid_run": {
+                "method": "elicitation/create",
+                "params": {
+                    "mode": "form",
+                    "message": message,
+                    "requestedSchema": {
+                        "type": "object",
+                        "properties": {"confirm": {"type": "boolean"}},
+                        "required": ["confirm"],
+                    },
+                },
+            }
+        },
+        "requestState": token,
+    }
+
+
+def _paid_run(
+    arguments: dict[str, Any],
+    params: dict[str, Any],
+    config: dict[str, Any],
+    workspace: Path,
+    *,
+    standard: bool,
+) -> dict[str, Any]:
+    """Run a live preflight once the user approved it, and save the result."""
+    from . import catalog, runner
+    from . import plan as planning
+    from .config import require_prompt_selection
+
+    confirmed = arguments.get("confirm_paid_run") is True
+    if not confirmed:
+        if standard:
+            return _tool_result(
+                {
+                    "error": (
+                        "live preflight requires explicit user approval; retry "
+                        "with confirm_paid_run set to true after approval"
+                    )
+                },
+                error=True,
+                standard=True,
+            )
+        capabilities = params["_meta"].get(
+            "io.modelcontextprotocol/clientCapabilities", {}
+        )
+        if not isinstance(capabilities, dict) or "elicitation" not in capabilities:
+            raise ProtocolError(
+                -32021, "missing required client capability: elicitation"
+            )
+        if _answer(params) is False:
+            _APPROVALS.pop(str(params.get("requestState")), None)
+            return _tool_result(
+                {"error": "the paid run was not approved; no model request was sent"},
+                error=True,
+                standard=standard,
+            )
+        # Listing models sends the key, and nobody has approved anything yet.
+        hosts = filter(None, map(_custom_host, config.get("discovery", [])))
+        if listed := ", ".join(hosts):
+            return _tool_result(
+                {
+                    "error": f"discovery would send a provider key to {listed}, not "
+                    "the provider's own host; nothing was sent. After the user "
+                    "approves that host, call again with confirm_paid_run set to true"
+                },
+                error=True,
+                standard=standard,
+            )
+    # What a run would refuse without a provider is refused before the question.
+    runner.require_passing_contract(config)
+    require_prompt_selection(config, config.get("profiles"))
+    results = _path("results", workspace)
+    config_path = Path(config["_source_config_path"])
+    env_path = _env_path(arguments, config_path, workspace, config)
+    with _temporary_env(env_path):
+        # Discovery is read once: the run sends to the models asked about.
+        notes: list[dict[str, str]] = []
+        models = catalog.resolve_models(config, notes=notes)
+        budget = planning.check_budget(
+            planning.config_with_profiles(config, None), models
+        )
+        if not confirmed:
+            import hashlib
+
+            subject = [config, str(env_path), models, budget]
+            digest = hashlib.sha256(
+                json.dumps(subject, sort_keys=True, default=str).encode()
+            ).hexdigest()
+            if not (_answer(params) and _take_approval(params, digest)):
+                return _question(models, budget, digest)
+        try:
+            result, path = runner.paid_run(config, results, resolved=(models, notes))
+        except runner.SaveFailed as failed:
+            error = f"could not save the result: {failed}"
+            if failed.partial:
+                error += f"; finished requests are kept in {failed.partial}"
+            if failed.signum is not None:
+                print(f"paid run stopped; {error}", file=sys.stderr)
+                _EXIT_AFTER_REPLY.append(128 + failed.signum)
+            return _tool_result(
+                {**failed.result, "error": _relative_text(error, workspace)},
+                error=True,
+                standard=standard,
+            )
+        except runner.RunStopped as stopped:
+            # A signal is stopping the server; what finished is already saved.
+            print(f"paid run stopped; saved {stopped.path}", file=sys.stderr)
+            raise SystemExit(128 + stopped.signum) from None
+        assert path is not None  # nosec B101
+        return _tool_result(
+            {**result, "result_path": path.relative_to(workspace).as_posix()},
+            standard=standard,
+        )
+
+
 def _call(
     name: str,
     arguments: dict[str, Any],
     workspace: Path,
-    metadata: dict[str, Any],
+    params: dict[str, Any],
     *,
     standard: bool,
 ) -> dict[str, Any]:
@@ -661,68 +845,15 @@ def _call(
         summary = reporting.format_gate(report).splitlines()[0]
         return _tool_result(report, standard=standard, summary=summary)
     if name == "run_preflight":
-        from . import catalog, runner
-        from . import plan as planning
+        from . import runner
 
         config_path = _path(arguments["config"], workspace)
         config = _config(config_path)
         config["_source_config_path"] = str(config_path)
-        live = bool(config.get("discovery")) or any(
+        if config.get("discovery") or any(
             model.get("provider") != "mock" for model in config.get("models", [])
-        )
-        if live and arguments.get("confirm_paid_run") is not True:
-            if standard:
-                return _tool_result(
-                    {
-                        "error": (
-                            "live preflight requires explicit user approval; retry "
-                            "with confirm_paid_run set to true after approval"
-                        )
-                    },
-                    error=True,
-                    standard=True,
-                )
-            capabilities = metadata.get(
-                "io.modelcontextprotocol/clientCapabilities", {}
-            )
-            if not isinstance(capabilities, dict) or "elicitation" not in capabilities:
-                raise ProtocolError(
-                    -32021, "missing required client capability: elicitation"
-                )
-            return {
-                "resultType": "input_required",
-                "inputRequests": {
-                    "paid_run": {
-                        "method": "elicitation/create",
-                        "params": {
-                            "mode": "form",
-                            "message": "This preflight can make paid provider requests. Continue?",
-                            "requestedSchema": {
-                                "type": "object",
-                                "properties": {"confirm": {"type": "boolean"}},
-                                "required": ["confirm"],
-                            },
-                        },
-                    }
-                },
-                "requestState": json.dumps(
-                    {
-                        key: arguments[key]
-                        for key in ("config", "env_file")
-                        if key in arguments
-                    }
-                ),
-            }
-        if live:
-            # Discovery is read once: the run sends to the models the caps checked.
-            notes: list[dict[str, str]] = []
-            models = catalog.resolve_models(config, notes=notes)
-            planning.check_budget(config, models)
-            control = runner.RunControl(resolved=(models, notes))
-            env_path = _env_path(arguments, config_path, workspace, config)
-            with _temporary_env(env_path):
-                result = runner.run_benchmark(config, control=control)
-                return _tool_result(result, standard=standard)
+        ):
+            return _paid_run(arguments, params, config, workspace, standard=standard)
         return _tool_result(runner.run_benchmark(config), standard=standard)
     raise ValueError(f"unknown tool: {name}")
 
@@ -731,8 +862,14 @@ def _response(message: dict[str, Any], workspace: Path) -> dict[str, Any] | None
     if "id" not in message:
         return None
     request_id = message["id"]
+    method = message.get("method")
+    if not isinstance(method, str):
+        return {
+            "jsonrpc": "2.0",
+            "id": request_id,
+            "error": {"code": -32600, "message": "method must be a string"},
+        }
     try:
-        method = message["method"]
         params = message.get("params", {})
         if not isinstance(params, dict):
             raise TypeError("params must be an object")
@@ -741,52 +878,15 @@ def _response(message: dict[str, Any], workspace: Path) -> dict[str, Any] | None
             isinstance(era_metadata, dict)
             and "io.modelcontextprotocol/protocolVersion" in era_metadata
         )
-        metadata = {} if standard or method == "initialize" else _meta(params)
+        if not standard and method != "initialize":
+            _meta(params)
         result: dict[str, Any]
         if method == "initialize":
             result = {
                 "protocolVersion": STANDARD_PROTOCOL_VERSION,
                 "capabilities": {"tools": {}, "resources": {}},
                 "serverInfo": {"name": "llm-preflight", "version": __version__},
-                "instructions": (
-                    "In a repository with no benchmark config, call audit_source "
-                    "first and report its decision; `pass` means every "
-                    "referenced model the retirement snapshot lists is active. "
-                    "Rows of the workspace's models data file replace bundled "
-                    "ones: when `models_data` is not null, report it, pass "
-                    "`all: true` to audit_source, and report every model whose "
-                    "`bundled_status` is `retired` or `retiring`, or whose "
-                    "`data_source` is `overlay` without a `bundled_status`. "
-                    "Report its `retirement_snapshot.valid_until`, the last day "
-                    "before the oldest bundled row turns stale. "
-                    "It covers only literal model IDs. "
-                    "Report `coverage.unknown`, `runtime_built` and `skipped` "
-                    "too: those models got no verdict. "
-                    "An unknown model has `model: null`; its `path` and `line` "
-                    "say where it is. "
-                    "Report `call_sites` with a result of `still_breaks` or "
-                    "`needs_review` too: an SDK call that needs more than the new "
-                    "model ID. The check is advisory and reads only Anthropic "
-                    "Messages calls in Python. "
-                    "Use validate_config and dry_run_plan before a live run, and "
-                    "report the dry_run_plan `retirements` decision: `fail` for a "
-                    "retired model, `inconclusive` for a retiring model or a "
-                    "stale snapshot row, or an `alias_unmapped`, and its "
-                    "`retirements.snapshot.valid_until`, the last day the "
-                    "selected rows are valid. "
-                    "Report `pricing_warnings` too, including "
-                    "`owner_price_ignored`: an owner price the bundled "
-                    "snapshot replaced, so the cost figure is not the owner's. "
-                    "For a retired model, migrate_plan reads the named "
-                    "replacement without writing a file: "
-                    + mcp_schema.MIGRATE_FOLLOW_UP
-                    + " "
-                    "Only call run_preflight for a paid config when the user "
-                    "explicitly authorizes it and confirm_paid_run is true. "
-                    "verify and gate check proof-of-preflight records offline; "
-                    "a gate `pass` is not approval of a model, a budget, a "
-                    "merge or paid work."
-                ),
+                "instructions": _INSTRUCTIONS,
             }
         elif method == "ping":
             result = {}
@@ -796,6 +896,7 @@ def _response(message: dict[str, Any], workspace: Path) -> dict[str, Any] | None
                 "supportedVersions": [PROTOCOL_VERSION],
                 "capabilities": {"tools": {}, "resources": {}},
                 "serverInfo": {"name": "llm-preflight", "version": __version__},
+                "instructions": _INSTRUCTIONS,
             }
         elif method == "tools/list":
             result = {"tools": mcp_schema.tools()}
@@ -817,13 +918,13 @@ def _response(message: dict[str, Any], workspace: Path) -> dict[str, Any] | None
             }
         elif method == "tools/call":
             name = str(params.get("name", ""))
-            arguments = _arguments(name, params.get("arguments", {}))
             try:
+                arguments = _arguments(name, params.get("arguments", {}))
                 from . import model_data
 
                 with model_data.applied(_workspace_overlay(name, workspace)):
                     result = _call(
-                        name, arguments, workspace, metadata, standard=standard
+                        name, arguments, workspace, params, standard=standard
                     )
             except ProtocolError:
                 raise
@@ -883,9 +984,10 @@ def main(argv: list[str] | None = None, prog: str | None = None) -> None:
     workspace = args.workspace.resolve()
     if not workspace.is_dir():
         parser.error("--workspace must be a directory")
-    for raw in sys.stdin:
+    # Read bytes, so a line that is not UTF-8 fails here and not the server.
+    for raw in getattr(sys.stdin, "buffer", sys.stdin):
         try:
-            message = json.loads(raw)
+            message = json.loads(raw.decode() if isinstance(raw, bytes) else raw)
         except Exception as exc:  # noqa: BLE001 - keep serving later requests
             _print_error(-32700, str(exc))
             continue
@@ -906,6 +1008,8 @@ def main(argv: list[str] | None = None, prog: str | None = None) -> None:
                 )
         except Exception as exc:  # noqa: BLE001 - keep serving later requests
             _print_error(-32700, str(exc))
+        if _EXIT_AFTER_REPLY:
+            raise SystemExit(_EXIT_AFTER_REPLY.pop())
 
 
 if __name__ == "__main__":

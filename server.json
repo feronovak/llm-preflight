@@ -26,12 +26,12 @@
           "type": "named",
           "name": "--workspace",
           "value": "{workspace_path}",
-          "description": "Absolute path to the repository that the server may read.",
+          "description": "Absolute path to the repository that the server may read; a live paid run also writes its result to results/ inside it.",
           "isRequired": true,
           "format": "filepath",
           "variables": {
             "workspace_path": {
-              "description": "Absolute path to the repository that the server may read.",
+              "description": "Absolute path to the repository that the server may read; a live paid run also writes its result to results/ inside it.",
               "isRequired": true,
               "format": "filepath",
               "placeholder": "/absolute/path/to/repository"

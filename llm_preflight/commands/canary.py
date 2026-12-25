@@ -35,7 +35,7 @@ from ..runner import (
 from . import common
 
 
-def _canary_main(argv: list[str]) -> None:
+def canary_main(argv: list[str]) -> None:
     parser = common.Parser(
         prog=f"{common.display_command()} canary",
         description="Scheduled contract runs under a standing spend approval",
@@ -129,7 +129,7 @@ def _canary_fingerprints(
 
 def _canary_approve(args: argparse.Namespace) -> None:
     fingerprints, _tests = _canary_fingerprints(args.config, args.tests)
-    config = planning._migrate_config(args.config)
+    config = planning.load_candidate_config(args.config)
     require_prompt_selection(config, args.tests or config.get("profiles"))
     now = datetime.now(timezone.utc)
     try:
@@ -203,7 +203,7 @@ def _canary_run(args: argparse.Namespace) -> None:
     fingerprints, tests = _canary_fingerprints(args.config, args.tests)
     contract = canary.contract_of(fingerprints, fingerprints["selection_sha256"])
     baseline = _canary_baseline(args)
-    config = planning._migrate_config(args.config)
+    config = planning.load_candidate_config(args.config)
     approval = _canary_load_optional(args.approval)
     paid = any(model.get("provider") != "mock" for model in config["models"])
     if args.fingerprint_out and args.fingerprint_out.exists() and not args.replace:
@@ -212,7 +212,7 @@ def _canary_run(args: argparse.Namespace) -> None:
         )
     if "prompt" not in config and not selected_profiles(config, tests):
         raise ValueError("select a custom prompt before running the benchmark")
-    planning.check_budget(planning._budget_config(config, tests))
+    planning.check_budget(planning.config_with_profiles(config, tests))
     reason = _canary_refusal(config, args, fingerprints, approval) if paid else None
     different = canary.incomparable(baseline, contract) if baseline else []
     if reason is None and different:

@@ -16,50 +16,50 @@ from llm_preflight.commands import catalog as catalog_commands
 
 ROOT = Path(__file__).parents[1]
 ARTIFACTS = "Benchmark cancelled; no artifacts saved."
-CATALOG = {"_catalog_main", "_models_main", "_watch_new_main", "_approve_model_main"}
+CATALOG = {"catalog_main", "models_main", "_watch_new_main", "approve_model_main"}
 
 # The arguments that reach a command, the function they run, and what Ctrl-C prints.
 INTERRUPTS = (
     (["config.json"], "llm_preflight.commands.run.load_config", ARTIFACTS),
     (
         ["init"],
-        "llm_preflight.commands.init._init_main",
+        "llm_preflight.commands.init.init_main",
         "Setup cancelled; no artifacts saved.",
     ),
     (
         ["catalog", "init"],
-        "_catalog_main",
+        "catalog_main",
         "Catalog setup cancelled; no files changed.",
     ),
-    (["catalog", "refresh"], "_catalog_main", ARTIFACTS),
-    (["models"], "_models_main", ARTIFACTS),
-    (["migrate"], "llm_preflight.commands.migrate._migrate_main", ARTIFACTS),
-    (["report"], "llm_preflight.commands.report._report_main", "Cancelled."),
-    (["attest"], "llm_preflight.commands.attest._attest_main", "Cancelled."),
-    (["verify"], "llm_preflight.commands.verify._verify_main", "Cancelled."),
-    (["gate"], "llm_preflight.commands.gate._gate_main", "Cancelled."),
+    (["catalog", "refresh"], "catalog_main", ARTIFACTS),
+    (["models"], "models_main", ARTIFACTS),
+    (["migrate"], "llm_preflight.commands.migrate.migrate_main", ARTIFACTS),
+    (["report"], "llm_preflight.commands.report.report_main", "Cancelled."),
+    (["attest"], "llm_preflight.commands.attest.attest_main", "Cancelled."),
+    (["verify"], "llm_preflight.commands.verify.verify_main", "Cancelled."),
+    (["gate"], "llm_preflight.commands.gate.gate_main", "Cancelled."),
     (
         ["canary"],
-        "llm_preflight.commands.canary._canary_main",
+        "llm_preflight.commands.canary.canary_main",
         "Cancelled. Requests already sent may be billed.",
     ),
     (
         ["draft-contract"],
-        "llm_preflight.commands.draft_contract._draft_contract_main",
+        "llm_preflight.commands.draft_contract.draft_contract_main",
         ARTIFACTS,
     ),
     (
         ["retirement-pr"],
-        "llm_preflight.commands.retirement_pr._retirement_pr_main",
+        "llm_preflight.commands.retirement_pr.retirement_pr_main",
         ARTIFACTS,
     ),
     (
         ["pricing-refresh"],
-        "llm_preflight.commands.pricing_refresh._pricing_refresh_main",
+        "llm_preflight.commands.pricing_refresh.pricing_refresh_main",
         "Pricing refresh cancelled; no files changed.",
     ),
     (["watch-new"], "_watch_new_main", ARTIFACTS),
-    (["approve-model"], "_approve_model_main", ARTIFACTS),
+    (["approve-model"], "approve_model_main", ARTIFACTS),
 )
 
 

@@ -44,7 +44,7 @@ def _with_priced_rows(
     return updated
 
 
-def _pricing_refresh_main(argv: list[str]) -> None:
+def pricing_refresh_main(argv: list[str]) -> None:
     parser = common.Parser(prog=f"{common.display_command()} pricing-refresh")
     parser.add_argument("config", type=Path)
     parser.add_argument("--write", action="store_true")

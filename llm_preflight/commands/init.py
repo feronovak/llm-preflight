@@ -92,7 +92,7 @@ def _write_instruction_block(path: Path, content: str) -> None:
             temporary_path.unlink()
 
 
-def _starter_config() -> dict[str, Any]:
+def starter_config() -> dict[str, Any]:
     return {
         "name": "first-run",
         "prompt": "Reply with ok.",
@@ -229,7 +229,7 @@ def _warn_retired_model(provider: str, model: str) -> None:
     print(redact_secrets(redaction.printable(line)), file=sys.stderr)
 
 
-def _init_main(argv: list[str]) -> None:
+def init_main(argv: list[str]) -> None:
     parser = common.Parser(prog=f"{common.display_command()} init")
     parser.add_argument("path", nargs="?", type=Path, default=Path("benchmark.json"))
     parser.add_argument("--template", choices=("mock", "provider"), default="mock")
@@ -305,7 +305,7 @@ def _init_main(argv: list[str]) -> None:
             parser.error("--write-env-example requires --template provider")
         if any((args.provider, args.model, args.api_key_env, args.env_file)):
             parser.error("provider options require --template provider")
-        config = _starter_config()
+        config = starter_config()
         live = False
     else:
         if not all((args.provider, args.model, args.api_key_env)):

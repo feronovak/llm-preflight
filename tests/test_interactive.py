@@ -958,7 +958,7 @@ def test_watch_interactive_json_keeps_approval_prompts_off_stdout(
         approved_calls.append(argv)
         print("Synthetic approval completed")
 
-    monkeypatch.setattr(catalog_commands, "_approve_model_main", approval)
+    monkeypatch.setattr(catalog_commands, "approve_model_main", approval)
     answers = ["all", "", "", "n", "1", "4", "r", "y"]
     answers.extend(["1", "y"] if approve else [""])
     responses = iter(answers)

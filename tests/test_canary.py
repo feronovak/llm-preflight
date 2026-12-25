@@ -444,7 +444,7 @@ def test_json_report_keeps_run_day_status_unchanged(canary_env):
     status = report_of(canary_env.run("--format", "json")[1])["status"]
 
     plan = planning.dry_run_plan(
-        planning._migrate_config(canary_env.config), None, today=today_utc()
+        planning.load_candidate_config(canary_env.config), None, today=today_utc()
     )
     assert status == {key: plan[key] for key in ("pricing_coverage", "retirements")}
 

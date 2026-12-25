@@ -42,7 +42,7 @@ _NOTES = [
     "A models data file replaces rows of that snapshot. When `models_data` is not null, report it, every model whose `bundled_status` is `retired` or `retiring` (the bundled row says so and the file replaced it) and every model with `data_source` `overlay` and no `bundled_status`.",
 ]
 
-_SOURCE_SUFFIXES = {
+SOURCE_SUFFIXES = {
     ".py",
     ".js",
     ".mjs",
@@ -54,7 +54,7 @@ _SOURCE_SUFFIXES = {
     ".yml",
     ".toml",
 }
-_SKIP_PARTS = {".git", ".venv", "venv", "node_modules", "__pycache__", "results"}
+SKIP_PARTS = {".git", ".venv", "venv", "node_modules", "__pycache__", "results"}
 _GIT_REASON_LIMIT = 120
 
 
@@ -170,7 +170,7 @@ def scan_source(
     root = path.resolve()
     if not root.exists():
         raise ValueError(f"audit source path does not exist: {path}")
-    files, unlisted, file_selection, file_selection_reason = _project_files(root)
+    files, unlisted, file_selection, file_selection_reason = project_files(root)
     references: list[dict[str, Any]] = []
     unresolved: list[dict[str, Any]] = []
     python: list[tuple[str, str, list[Call]]] = []  # path, text, calls
@@ -251,7 +251,7 @@ def _calls_as_changed(
     ]
 
 
-def _project_files(root: Path) -> tuple[list[Path], int, str, str | None]:
+def project_files(root: Path) -> tuple[list[Path], int, str, str | None]:
     """Source files under root, the number of folders that could not be listed,
     how the files were selected, and why Git was not used."""
     if root.is_file():
@@ -271,15 +271,15 @@ def _project_files(root: Path) -> tuple[list[Path], int, str, str | None]:
     files = sorted(
         candidate
         for candidate in selected
-        if candidate.suffix.casefold() in _SOURCE_SUFFIXES
-        and not any(part in _SKIP_PARTS for part in candidate.relative_to(root).parts)
+        if candidate.suffix.casefold() in SOURCE_SUFFIXES
+        and not any(part in SKIP_PARTS for part in candidate.relative_to(root).parts)
         and _may_be_file(candidate)
         and _is_audited(candidate, root)
     )
     closed = {
         folder
         for folder in unlisted
-        if not any(part in _SKIP_PARTS for part in folder.relative_to(root).parts)
+        if not any(part in SKIP_PARTS for part in folder.relative_to(root).parts)
     }
     return files, len(closed), file_selection, reason
 
@@ -295,7 +295,7 @@ def _walk(root: Path) -> tuple[list[Path], list[Path]]:
             unlisted.append(Path(error.filename))
 
     for folder, folders, names in os.walk(root, onerror=failed):
-        folders[:] = [name for name in folders if name not in _SKIP_PARTS]
+        folders[:] = [name for name in folders if name not in SKIP_PARTS]
         files.extend(Path(folder, name) for name in names)
     return files, unlisted
 

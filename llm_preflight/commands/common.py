@@ -305,7 +305,7 @@ def confirm_interactive_budget(
     """Require explicit consent before exceeding only the retry-safe request cap."""
     from .. import plan as planning
 
-    budget_config = planning._budget_config(config, profile_selector)
+    budget_config = planning.config_with_profiles(config, profile_selector)
     try:
         planning.check_budget(budget_config)
         return True

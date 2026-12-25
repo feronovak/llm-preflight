@@ -150,9 +150,13 @@ PRICE_SIGNAL = re.compile(
     re.IGNORECASE,
 )
 # A price per second, image, video or generation. No bundled row is billed that
-# way (rows are per token), so it is no price signal by itself.
+# way (rows are per token), so it is no price signal by itself. "token" or "text"
+# later in the same price phrase makes it a token price, such as "$8 / image input
+# tokens"; the phrase ends at punctuation or the next price.
 MEDIA_PRICE = re.compile(
-    r"[$€£¥]\s?\d+(?:\.\d+)?\s*(?:/|\bper\s)\s*(?:s|sec|second|image|video|times)\b",
+    r"[$€£¥]\s?\d+(?:\.\d+)?\s*(?:/|\bper\s)\s*(?:\d+\s*)?(?:generated\s+)?"
+    r"(?:s|sec|seconds?|images?|videos?|generations?|times)\b"
+    r"(?!(?:[^$€£¥,;.]|\.(?!\s))*?\b(?:tokens?|text)\b)",
     re.IGNORECASE,
 )
 _NUMBER = re.compile(r"\d+(?:\.\d+)?")

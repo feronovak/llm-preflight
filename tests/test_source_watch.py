@@ -700,6 +700,10 @@ def _cells(*texts):
         ((), ("$0.05 per image", "€ 1.20 / video", "¥0.2 per sec")),
         (("$0.31/s",), ("$0.35/s",)),
         (("720p: $0.10 per second",), ("720p: $0.12 per second",)),
+        (("$0.04 per generated image",), ("$0.05 per generated image",)),
+        (("$0.04 / generation",), ("$0.05 / generation",)),
+        (("$0.04/images",), ("$0.05/images",)),
+        (("$0.04 per 5 seconds",), ("$0.05 per 5 seconds",)),
     ],
 )
 def test_image_and_video_price_change_is_not_a_finding(sw, monkeypatch, old, new):
@@ -719,6 +723,8 @@ def test_image_and_video_price_change_is_not_a_finding(sw, monkeypatch, old, new
         ((), ("$0.31/s", "The video models retire on 2027-03-01")),
         (("$0.31/s", "$2.00"), ("$0.35/s", "$3.00")),
         (("$0.31/s", "0.3"), ("$0.35/s", "0.5")),
+        (("$8 / image input tokens (1M)",), ("$9 / image input tokens (1M)",)),
+        (("$0.30 / image / video / text",), ("$0.40 / image / video / text",)),
     ],
 )
 def test_text_price_or_cited_model_beside_media_prices_is_a_finding(

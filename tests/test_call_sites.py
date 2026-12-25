@@ -2462,7 +2462,7 @@ def test_a_copy_that_leaves_the_messages_alone_keeps_the_break(tmp_path, change)
 @pytest.mark.parametrize(
     "change",
     [
-        "t = h + [q]" + " + [q]" * 3000,
+        "t = h + [q]" + " + [q]" * 1000,  # 3.11 cannot parse 3000
         "t = q + h\nfor m in h:\n    print(m)\nm = h + []\nm[0] = q",
     ],
     ids=["long-concatenation", "name-reused"],

@@ -7,7 +7,6 @@ rates and medians. The report built from two of them carries the same.
 from __future__ import annotations
 
 import json
-import re
 import statistics
 from collections import Counter
 from collections.abc import Callable
@@ -15,6 +14,7 @@ from typing import Any
 
 from . import decision as decisions
 from . import redaction
+from .profiles import OUTPUT_VALIDATOR_VERSION, fenced_blocks
 from .runner import result_model_name
 
 FINGERPRINT_KIND = "llm-preflight-canary-fingerprint"
@@ -41,13 +41,10 @@ DEFAULT_TOLERANCE: dict[str, float] = {
     "input_tokens_relative": 0.02,
     "input_tokens_min_change": 4,
 }
-_FENCE = re.compile(r"```(?:json)?\s*(.*?)```", re.IGNORECASE | re.DOTALL)
 
 
 def contract_of(fingerprints: dict[str, Any], selection_sha256: str) -> dict[str, Any]:
     """What a baseline and a run must share before their shapes can be compared."""
-    from .profiles import OUTPUT_VALIDATOR_VERSION
-
     return {
         "validator_version": OUTPUT_VALIDATOR_VERSION,
         "contract_sha256": fingerprints["contract_sha256"],
@@ -67,10 +64,10 @@ def _parse(text: str) -> tuple[bool, Any, bool]:
         pass
     if "```" not in text:
         return False, None, False
-    block = _FENCE.search(text)
-    if block:
+    blocks = fenced_blocks(text)
+    if blocks:
         try:
-            return True, json.loads(block[1].strip()), True
+            return True, json.loads(blocks[0]), True
         except (ValueError, RecursionError):
             pass
     return False, None, True

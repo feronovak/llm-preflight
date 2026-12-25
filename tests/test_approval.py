@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 
 import pytest
 
+from llm_preflight import retirement_pr
 from llm_preflight.approval import (
     create_approval_receipt,
     create_standing_approval,
@@ -384,3 +385,21 @@ def test_a_symlinked_ledger_or_lock_stops_the_reservation(tmp_path, linked, mess
     assert not outside.exists()
     if linked == "ledger.json":
         assert not (tmp_path / ".ledger.json.lock").exists()
+
+
+def test_a_plan_with_a_nan_maximum_cost_is_never_approved():
+    plan = {**PLAN, "maximum_estimated_cost_usd": float("nan")}
+    # The line the plan itself prints, so only the cost bound can refuse it.
+    line = retirement_pr._approval_line(plan)
+
+    outcome = retirement_pr.check_approval(
+        line.replace("max-usd=NaN", "max-usd=1000000"),
+        "maintainer",
+        "https://example.test/c/1",
+        plan,
+    )
+
+    assert outcome == {
+        "state": "refused",
+        "reason": "the approved bounds do not cover the plan",
+    }

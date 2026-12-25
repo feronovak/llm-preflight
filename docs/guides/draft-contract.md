@@ -1,6 +1,6 @@
 # Draft an output contract from your own Python models
 
-**Last reviewed:** 2026-12-22
+**Last reviewed:** 2026-12-25
 
 You have a Pydantic model, dataclass or TypedDict that your application parses
 a model reply into. `draft-contract` reads that code and drafts the output
@@ -53,9 +53,14 @@ llm-preflight draft-contract . --target app/models.py:Ticket
 A class name means what the file's imports say it means. When the file imports
 it from a module that was not read, such as an installed library, a class of the
 same name elsewhere in your project is not used: the field is left out and
-listed under `not_inferred`. Point `PATH` at a directory that holds both files
-if the module is yours. Scope counts too: a class nested in another is meant
-only inside it, or written as `Outer.Inner`.
+listed under `not_inferred`. The same holds for a name the file assigns, such as
+`Status = Literal["open", "closed"]`: the alias is not followed, also when `import *` brings it in. In a file with
+`import *`, a class it does not declare or import by name is looked for only
+through those imports, and one that they could take from two different places
+is listed under `not_inferred`. Point `PATH` at
+a directory that holds both files if the module is yours. Scope counts too: a class nested in another is meant
+only inside it, or written as `Outer.Inner`. Of a name declared more than 20
+times in one scope, only the last 20 declarations are read.
 
 ## What it maps
 
@@ -82,7 +87,12 @@ value such a base gives a name makes that field optional, as Pydantic reads it
 as the default.
 
 Pydantic settings are read from `model_config`, a `Config` class and class
-keywords such as `class Reply(BaseModel, extra="forbid")`.
+keywords such as `class Reply(BaseModel, extra="forbid")`. A config that
+cannot be read may rename any key, so the model's fields are then listed under
+`not_inferred` and left out: `**` unpacking, a `model_config` that is a variable
+or a call other than `ConfigDict`, `SettingsConfigDict` or `dict`, a `Config`
+class with a base, or a `Config` that is assigned or imported. A field with unpacked options, such as `Field(**OPTS)`, and a
+dataclass `field(init=False)` are left out the same way.
 
 The reply parser is read from the function around the call site (for a call at
 module level, from the module's code outside its functions):
@@ -100,6 +110,18 @@ method that strips a fence (`strip`, `removeprefix`, `replace`, a regex `sub`, o
 mentioned in a prompt, a fence strip on another variable, a `startswith` check,
 and fence handling inside a helper function are not counted. With no parser call
 in the function, `consumer` is left out.
+
+## Where a draft can reject a valid reply
+
+The draft reads types as written, so check these before you rely on it:
+
+- Pydantic converts values by default, such as `"5"` for an `int` field. The
+  drafted type rejects the unconverted reply.
+- A `mode="before"` or `mode="wrap"` validator can accept a reply of another
+  shape, such as a comma-separated string for a list. The validator is listed
+  under `not_inferred`, but the field's type rule is still drafted.
+- `Field` is recognised by that name. Imported as something else, its alias,
+  bounds and options are not read.
 
 ## From a JSON Schema file
 

@@ -141,6 +141,13 @@ def _run_command(name: str, command: _Command, argv: list[str]) -> None:
         raise SystemExit(2) from None
 
 
+def _escape_unprintable_output() -> None:
+    """Escape what the terminal's encoding cannot print, rather than failing."""
+    for stream in (sys.stdout, sys.stderr):
+        if reconfigure := getattr(stream, "reconfigure", None):
+            reconfigure(errors="backslashreplace")
+
+
 def main() -> None:
     if _starts_mcp_server(sys.argv):
         from llm_preflight import mcp
@@ -151,6 +158,7 @@ def main() -> None:
         from llm_preflight import mcp
 
         mcp.main(["--help"], prog=f"{common.display_command()} mcp")
+    _escape_unprintable_output()
     for words in (tuple(sys.argv[1:3]), tuple(sys.argv[1:2])):
         if command := _COMMANDS.get(words):
             _run_command(words[0], command, sys.argv[2:])

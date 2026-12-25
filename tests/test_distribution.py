@@ -566,6 +566,11 @@ def test_action_steps_never_run_python_from_the_checkout(tmp_path, name):
     sleep = tmp_path / "bin/sleep"
     sleep.write_text("#!/bin/bash\n")
     sleep.chmod(0o755)
+    # One install attempt proves the point; the step's 30 pip runs can outlast
+    # the hang guard on a busy machine.
+    seq = tmp_path / "bin/seq"
+    seq.write_text("#!/bin/bash\necho 1\n")
+    seq.chmod(0o755)
     (tmp_path / "workspace").mkdir()
     marker = _plant(tmp_path / "workspace")
 
@@ -626,6 +631,37 @@ def test_action_paid_smoke_with_attest_writes_the_record_card_and_predicate(tmp_
     card = (record_dir / "llm-preflight-card.svg").read_text()
     assert ">INCONCLUSIVE<" in card
     assert "llm-preflight verify llm-preflight-result.preflight.json" in card
+
+
+@pytest.mark.parametrize("blocked", ["record-already-there", "record-dir-is-a-file"])
+def test_action_attest_that_cannot_write_its_record_spends_nothing(tmp_path, blocked):
+    action = (ROOT / "action.yml").read_text()
+    script = _action_script(action, "Run explicitly authorized paid smoke")
+    calls = tmp_path / "calls"
+    counted = (
+        f'llm-preflight() {{ echo "$*" >> "{calls}"; command llm-preflight "$@"; }}\n'
+        + script
+    )
+    record_dir = tmp_path / "runner/llm-preflight-record"
+    if blocked == "record-already-there":
+        _run_action_script(tmp_path, script, ATTEST="true", SIGN="false")
+        record = record_dir / "llm-preflight-result.preflight.json"
+        first = record.read_bytes()
+        (tmp_path / "output.txt").unlink()
+    else:
+        record_dir.parent.mkdir()
+        record_dir.write_text("")
+
+    result, outputs, _ = _run_action_script(
+        tmp_path, counted, ATTEST="true", SIGN="false"
+    )
+
+    assert result.returncode != 0
+    assert not calls.exists(), calls.read_text()
+    assert outputs == {}
+    assert "no paid request was made" in (tmp_path / "summary.md").read_text()
+    if blocked == "record-already-there":
+        assert record.read_bytes() == first
 
 
 def test_action_attest_without_signing_writes_no_predicate(tmp_path):

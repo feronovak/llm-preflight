@@ -153,6 +153,10 @@ elif command == ["pr", "edit"]:
 elif command == ["pr", "ready"]:
     put("draft", "true" if "--undo" in args else "false")
 elif command == ["pr", "view"]:
+    if get("head_error") and option("--json") == "headRefOid":
+        sys.exit("gh: HTTP 502")
+    if get("view_error") and (state / "edited").exists():
+        sys.exit("gh: HTTP 502")
     count = get("commits") or git("rev-list", "--count", "main..{branch}")
     answer(option("--json"), {
         "isDraft": get("draft", "true") == "true",
@@ -1064,4 +1068,24 @@ def test_a_later_approval_undoes_ready_even_when_the_step_breaks(prepared, failu
     )
 
     assert result.returncode != 0
+    assert prepared.pr("draft") == "true"
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [["edit_error"], ["head_error"], ["view_error"]],
+    ids=["body-edit", "head-read", "every-read-after-the-edit"],
+)
+def test_a_github_call_that_fails_after_a_pass_undoes_ready(prepared, failure):
+    line = prepared.approval_line()
+    assert prepared.approve(prepared.checkout(), line).returncode == 0
+    assert prepared.pr("draft") == "false"
+    (prepared.gh_state / "edited").unlink()
+    for name in failure:
+        (prepared.gh_state / name).write_text("yes")
+
+    result = prepared.approve(prepared.checkout(), line)
+
+    assert result.returncode == EXIT_FAIL, result.stderr
+    assert prepared.provider_requests() == 2
     assert prepared.pr("draft") == "true"

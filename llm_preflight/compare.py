@@ -13,6 +13,7 @@ from .client import PROVIDER_DEFAULTS
 from .config import LIMIT_KEYS, validate_config_shape
 from .decision import legacy_cost_evidence
 from .model_data import OVERLAY_SOURCE
+from .pricing import PRICE_FIELDS
 from .redaction import mask_base_url, mask_unlisted_base_url
 from .runner import result_model_name
 
@@ -531,14 +532,6 @@ def replay_config(
         "capabilities",
         "supports_temperature",
     )
-    pricing_model_keys = (
-        "input_cost_per_million",
-        "output_cost_per_million",
-        "cached_input_cost_per_million",
-        "cache_write_input_cost_per_million",
-        "pricing_tiers",
-        "pricing_metadata",
-    )
     pricing_ledger: dict[tuple[str, Any], list[dict[str, Any]]] = {}
     for entry in result.get("pricing_ledger", []):
         if isinstance(entry, dict) and entry.get("model"):
@@ -569,7 +562,7 @@ def replay_config(
                 if "base_url" in model
                 else {}
             ),
-            **{key: pricing[key] for key in pricing_model_keys if key in pricing},
+            **{key: pricing[key] for key in PRICE_FIELDS if key in pricing},
             **_source_model_extras(model, result["source_config"]),
         }
         for model in result["models"]

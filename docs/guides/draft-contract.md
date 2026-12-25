@@ -60,7 +60,10 @@ through those imports, and one that they could take from two different places
 is listed under `not_inferred`. Point `PATH` at
 a directory that holds both files if the module is yours. Scope counts too: a class nested in another is meant
 only inside it, or written as `Outer.Inner`. Of a name declared more than 20
-times in one scope, only the last 20 declarations are read.
+times in one scope, only the last 20 declarations are read. A base class taken with
+`from module import Base` is listed under `not_inferred` when `module` declares
+or imports `Base` more than once and an import cycle can run your file between
+those lines: which `Base` you get then depends on which file is imported first.
 
 ## What it maps
 

@@ -18,6 +18,7 @@ All notable changes to this project are documented here.
 - Breaking: an explicit `request.max_tokens` now wins over a preset. Before, `low-latency` and `structured` sent 256 output tokens. The planned maximum cost of such a config can rise; record its approvals again. See [presets, aliases, and environments](docs/reference/configuration.md#presets-aliases-and-environments).
 - A model selection that matches nothing in `catalog prepare`, `catalog probe` or the list of models to approve now reads `model selector '...' matched no models`, as in `--interactive`.
 - `catalog prepare` now writes your approved models into the candidate plan, so one run compares new models with them. That run also calls the approved models, so it costs more and counts them toward the request and cost limits. See [model lifecycle commands](docs/reference/cli.md#model-lifecycle-commands).
+- A failed request in a prompt run now records `json_parsing_policy` in its saved sample when the validation reads JSON, as a test run already did. See [output contracts](docs/guides/output-contracts.md).
 
 ### Added
 

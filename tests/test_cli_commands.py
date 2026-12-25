@@ -17,7 +17,6 @@ from llm_preflight.commands import catalog as catalog_commands
 
 ROOT = Path(__file__).parents[1]
 ARTIFACTS = "Benchmark cancelled; no artifacts saved."
-CATALOG = {"catalog_main", "models_main", "_watch_new_main", "approve_model_main"}
 
 # The arguments that reach a command, the function they run, and what Ctrl-C prints.
 INTERRUPTS = (
@@ -83,10 +82,7 @@ def test_every_command_exits_130_on_interrupt(
         raise KeyboardInterrupt
 
     module, _, name = function.rpartition(".")
-    if module:
-        owner = importlib.import_module(module)
-    else:
-        owner = catalog_commands if name in CATALOG else cli
+    owner = importlib.import_module(module) if module else catalog_commands
     monkeypatch.setattr(owner, name, interrupt)
 
     assert _exit_code(argv, monkeypatch) == 130

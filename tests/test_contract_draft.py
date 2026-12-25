@@ -3457,7 +3457,10 @@ def test_a_class_under_a_redeclared_base_of_a_cycle_is_still_a_model(tmp_path):
 
 @pytest.mark.parametrize(
     ("header", "required"),
-    [("class Reply(B, BaseModel):", ["y"]), ("@dataclass\nclass Reply(B):", ["x", "y"])],
+    [
+        ("class Reply(B, BaseModel):", ["y"]),
+        ("@dataclass\nclass Reply(B):", ["x", "y"]),
+    ],
 )
 def test_only_a_drafted_dataclass_hides_a_plain_bases_value(tmp_path, header, required):
     # The decorator deletes a bare field(), so Pydantic finds the value of P.

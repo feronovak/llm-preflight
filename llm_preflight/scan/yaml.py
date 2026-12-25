@@ -105,8 +105,9 @@ def _without_templates(text: str) -> str:
     parts: list[str] = []
     copied = position = 0
     ends: dict[str, int] = {}  # the next closer of each kind; -1 when none is left
-    spans = list(_text_spans(text))
+    spans: list[tuple[int, int, int]] | None = None  # read at the first opener
     while opener := _TEMPLATE_OPEN.search(text, position):
+        spans = list(_text_spans(text)) if spans is None else spans
         start, closer = opener.start(), _TEMPLATE_ENDS[opener[0]]
         found = ends.get(closer, 0)
         if 0 <= found < start + 2:

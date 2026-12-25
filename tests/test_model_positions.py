@@ -2010,3 +2010,27 @@ def test_a_swap_keeps_the_anchor_and_tag_of_a_yaml_value():
         "&a ",
         "t '",
     ]
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        '"{{ include "chart.name" . }}"',
+        "'{{ default 'x' .y }}'",
+        '"{% if a == "b" %}x{% endif %}"',
+        "'${{ a == 'b' }}'",
+        '"{{ include "chart.name" .\n  }}"',
+        '"{{ join " " .x\n  }}"',
+    ],
+    ids=["include", "default", "statement", "expression", "two-lines", "space"],
+)
+def test_a_template_with_its_own_quotes_stays_a_template(tmp_path, value):
+    text = f"agent: {{\n  name: {value},\n  model: codestral-2501,\n  n: 2\n}}\n"
+
+    assert _ids(tmp_path, "c.yaml", text) == ["codestral-2501"]
+
+
+def test_a_block_mark_after_two_spaces_is_still_counted(tmp_path):
+    text = "models:\n  - &a  >-\n    codestral-2501\n"
+
+    assert _found(tmp_path, "c.yaml", text)["coverage"]["skipped"] == 1

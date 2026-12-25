@@ -35,7 +35,7 @@ _FLOW_END = re.compile(r"[,}\]]")
 _YAML_DECORATION = re.compile(r"(?:[&!][^\s\[\]{},]*[ \t]*)*")
 # An anchor or tag with a value after it.
 _DECORATION = r"(?:[&!][^\s\[\]{},]*\s+)"
-_DECORATED = re.compile(rf"^{_DECORATION}+(?![|>])")
+_DECORATED = re.compile(rf"^{_DECORATION}+(?![|>\s])")
 _YAML_ITEM = re.compile(r"(?P<indent>[ \t]*)-[ \t]+(?P<item>.*)")
 _YAML_MAPPING = re.compile(r"(?:[^'\"\[{]*?|(?:" + STRING + r")[ \t]*):(?:\s|$)")
 _FLOW_TOKEN = re.compile(
@@ -66,6 +66,9 @@ _TEMPLATE_OPEN = re.compile(r"\{[{%]|(?<!\$)\{#")  # `${#x}` is a shell length
 _TEMPLATE_ENDS = {"{{": "}}", "{%": "%}", "{#": "#}"}
 # Every character but the ones that end a line.
 _NO_LINE_END = re.compile("[^\r\n\x0b\x0c\x1c-\x1e\x85\u2028\u2029]")
+# What may follow a quoted scalar on its line. A quote inside a template ends
+# no scalar, as in `"{{ include "name" . }}"`.
+_SCALAR_END = re.compile(r"\s*(?:[,\]}:#]|$)")
 _YAML_ENTRY = re.compile(
     r"[ \t]*(?P<key>\"[^\"]*\"|'[^']*'|[^\s:#\"'\[\]{}-][^\s:#]*)[ \t]*:[ \t]+"
     r"(?P<value>\S.*)"
@@ -81,21 +84,23 @@ def _without_comment(line: str) -> str:
     return line
 
 
-def _text_spans(text: str) -> Iterator[tuple[int, int]]:
-    """Where strings and comments are, on the lines that may open a template."""
+def _text_spans(text: str) -> Iterator[tuple[int, int, int]]:
+    """Where strings and comments start and end, and where their lines end."""
     for offset, line in split_lines(text):
         if "{" in line and ("'" in line or '"' in line or "#" in line):
             comment = len(_without_comment(line))
+            end = offset + len(line)
             for quoted in _YAML_QUOTED.finditer(line, 0, comment):
-                yield offset + quoted.start(), offset + quoted.end()
-            yield offset + comment, offset + len(line)
+                if _SCALAR_END.match(line, quoted.end()):
+                    yield offset + quoted.start(), offset + quoted.end(), end
+            yield offset + comment, end, end
 
 
 def _without_templates(text: str) -> str:
     """The text with each template span as plain letters, at the same offsets.
 
     An opener whose closer never comes is left as it is, and so is one in a
-    string or comment that ends before its closer: it is text.
+    string or comment whose closer is on a later line: it is text.
     """
     parts: list[str] = []
     copied = position = 0
@@ -107,7 +112,8 @@ def _without_templates(text: str) -> str:
         if 0 <= found < start + 2:
             found = ends[closer] = text.find(closer, start + 2)
         index = bisect_right(spans, (start, len(text))) - 1
-        if found < 0 or index >= 0 and start < spans[index][1] < found + 2:
+        _, end, line_end = spans[index] if index >= 0 else (0, 0, 0)
+        if found < 0 or start < end and line_end <= found:
             position = start + 1
             continue
         position = found + 2

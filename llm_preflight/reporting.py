@@ -12,8 +12,8 @@ from datetime import date, datetime, timedelta
 from pathlib import PurePath
 from typing import Any
 
+from . import constants, model_data, redaction
 from . import decision as decisions
-from . import model_data, redaction
 from . import retirements as retirement_data
 from .call_sites import (
     Call,
@@ -1550,9 +1550,6 @@ def console_report(result: dict[str, Any], color: bool = False) -> str:
     return "\n".join(lines) + "\n"
 
 
-RETIREMENT_EXIT = {"fail": 1, "inconclusive": 3}
-
-
 STALE_NOTE = "a stale snapshot row on an active model is a warning"
 
 
@@ -1722,7 +1719,7 @@ def _audit_exit_line(
     unreadable: int = 0,
 ) -> str:
     """`exits_on` is the decision `--ci` exits on when stale rows only warn."""
-    code = RETIREMENT_EXIT.get(exits_on or decision, 0)
+    code = constants.EXIT_CODES.get(exits_on or decision, 0)
     if exits_on and exits_on != decision:
         notes = [STALE_WARNING, *_unverified_notes(unknown_ids, runtime_built)]
         flag = "(--ci)" if ci else "— --ci also exits 0 on this decision"
@@ -1904,7 +1901,7 @@ def audit_exit_code(
     if fail_on_call_sites and audit["call_summary"]["still_breaks"]:
         return 1
     exits_on = audit_exits_on(audit, require_fresh)
-    return RETIREMENT_EXIT.get(exits_on, 0)
+    return constants.EXIT_CODES.get(exits_on, 0)
 
 
 def format_audit_source(

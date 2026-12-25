@@ -53,7 +53,6 @@ from .retirements import (
 from .source_audit import scan_source
 
 SCHEMA_VERSION = 1
-EXIT_CODES = {"fail": 1, "inconclusive": 3}
 _AFFECTED = {"retired", "retiring", "stale"}
 _UNUSABLE = {"retired", "retiring"}
 COPIED = ("provider", "base_url", "api_key_env", "api_version")
@@ -704,12 +703,12 @@ def exit_decision(report: dict[str, Any], run: bool, require_fresh: bool) -> str
 
 
 def exit_code(decision: str, ci: bool, run: bool = False) -> int:
-    return EXIT_CODES.get(decision, 0) if ci or run else 0
+    return constants.EXIT_CODES.get(decision, 0) if ci or run else 0
 
 
 def _exit_line(report: dict[str, Any], ci: bool, run: bool, require_fresh: bool) -> str:
     decision = exit_decision(report, run, require_fresh)
-    code = EXIT_CODES.get(decision, 0)
+    code = constants.EXIT_CODES.get(decision, 0)
     if decision != report["decision"]:
         flag = "(--ci)" if ci else "— --ci also exits 0 on this decision"
         return (

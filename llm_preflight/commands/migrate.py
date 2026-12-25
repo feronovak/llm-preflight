@@ -18,7 +18,6 @@ from ..migrate import build_report as build_migrate_report
 from ..migrate import exit_code as migrate_exit_code
 from ..migrate import exit_decision as migrate_exit_decision
 from ..migrate import format_report as format_migrate_report
-from ..runner import benchmark_run_lock
 from . import common
 
 
@@ -39,16 +38,12 @@ def migrate_smoke(path: Path, args: argparse.Namespace) -> dict[str, Any]:
         "smoke": False,
     }
     try:
-        with benchmark_run_lock(args.output_dir):
-            result = runner.redact_result(
-                runner.run_benchmark(config, selection=selection)
-            )
-    except (TypeError, AttributeError):
-        raise ValueError(
-            "candidate config has a value of the wrong type; a provider request "
-            "may already have been sent"
-        ) from None
-    return {"result": result, "path": str(runner.save_result(result, args.output_dir))}
+        result, saved = runner.paid_run(config, args.output_dir, selection=selection)
+    except runner.RunStopped as stopped:
+        common.end_stopped(stopped)
+    except runner.SaveFailed as failed:
+        common.end_unsaved(failed)
+    return {"result": result, "path": str(saved)}
 
 
 def _migrate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:

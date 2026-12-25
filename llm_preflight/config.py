@@ -314,6 +314,10 @@ def benchmark_name(config: dict[str, Any]) -> str:
     return str(redact_secrets(name)).encode("utf-8", "backslashreplace").decode()
 
 
+# The settings that bound what a run may spend.
+LIMIT_KEYS = ("max_requests", "max_estimated_cost_usd", "require_current_pricing")
+
+
 def validate_config_shape(config: Any) -> None:
     """Refuse an unknown setting or a value of the wrong type, naming it.
 

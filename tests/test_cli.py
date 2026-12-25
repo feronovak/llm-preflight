@@ -1951,7 +1951,7 @@ def test_catalog_probe_refuses_a_symlinked_ledger_before_any_request(
         lambda *_args: [candidate],
     )
     monkeypatch.setattr(
-        "llm_preflight.catalog_probe.probe_model",
+        "llm_preflight.catalog_probe.probe_models",
         lambda *_args: pytest.fail("no probe may be sent"),
     )
     monkeypatch.setattr(
@@ -1989,9 +1989,7 @@ def test_catalog_probe_with_a_damaged_ledger_sends_no_request(monkeypatch, tmp_p
         def run(self, *_args, **_kwargs):
             pytest.fail("no probe may be sent")
 
-    monkeypatch.setattr(
-        "llm_preflight.catalog_probe.create_client", lambda *_: Client()
-    )
+    monkeypatch.setattr("llm_preflight.runner.create_client", lambda *_: Client())
     argv = ["probe", str(config), "--no-env-file", "--models", "all"]
 
     with pytest.raises(ValueError):
@@ -8564,7 +8562,7 @@ def test_catalog_probe_sends_nothing_without_a_yes(
     )
     monkeypatch.setattr(common, "interactive_input", lambda *_args: answer)
     monkeypatch.setattr(
-        "llm_preflight.catalog_probe.probe_model",
+        "llm_preflight.catalog_probe.probe_models",
         lambda *_args: pytest.fail("no probe may be sent"),
     )
     argv = ["probe", str(config), "--no-env-file", "--models", "all"]
@@ -8593,7 +8591,7 @@ def test_catalog_probe_with_nothing_selected_never_asks_to_run(
         common, "interactive_input", lambda prompt: asked.append(prompt) or ""
     )
     monkeypatch.setattr(
-        "llm_preflight.catalog_probe.probe_model",
+        "llm_preflight.catalog_probe.probe_models",
         lambda *_args: pytest.fail("no probe may be sent"),
     )
     argv = ["probe", str(config), "--no-env-file"]

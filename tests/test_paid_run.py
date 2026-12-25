@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import json
 import os
 import signal
@@ -191,6 +192,12 @@ def _partial_lines(output_dir):
 
 def test_killed_run_leaves_finished_samples(tmp_path):
     process = _child(tmp_path, "")
+    # The third request can start before the second reply is written.
+    deadline = time.monotonic() + 20
+    results = tmp_path / "results"
+    while sum(p.read_bytes().count(b"\n") for p in results.glob("*.partial.jsonl")) < 2:
+        assert time.monotonic() < deadline
+        time.sleep(0.02)
     process.kill()
     process.communicate(timeout=20)
 
@@ -509,3 +516,117 @@ def test_surrogate_in_the_config_name_keeps_the_result(monkeypatch, tmp_path, ca
     assert ended.value.code == 3  # mock evidence only
     assert "a\\ud800b" in capsys.readouterr().out
     assert len(list((tmp_path / "results").glob("*a*ud800b*.json"))) == 1
+
+
+def _replayable(tmp_path, monkeypatch, capsys, **limits):
+    """A saved result of a run of six requests, and the config that ran it."""
+    path = tmp_path / "benchmark.json"
+    path.write_text(json.dumps(_config(**limits)))
+    monkeypatch.chdir(tmp_path)
+    assert _cli(monkeypatch, str(path)) == 3  # an unpriced model is inconclusive
+    (saved,) = (tmp_path / "results").glob("*.json")
+    capsys.readouterr()
+    return path, saved
+
+
+@pytest.mark.parametrize(
+    ("saved", "current"),
+    [
+        ({}, {"max_requests": 1}),
+        ({"max_requests": 100}, {"max_requests": 1}),
+        ({"max_requests": 30}, {"max_requests": 1000}),
+        ({}, {"environments": {"tight": {"max_requests": 1}}}),
+    ],
+    ids=["new-limit", "current", "saved", "environment"],
+)
+def test_replay_uses_the_stricter_limit(monkeypatch, tmp_path, capsys, saved, current):
+    path, result = _replayable(tmp_path, monkeypatch, capsys, **saved)
+    path.write_text(json.dumps(_config(**current)))
+    data = json.loads(result.read_text())
+    flags = []
+    if saved.get("max_requests") == 30:
+        data["settings"]["repetitions"] = 31  # more than the saved limit allows
+    if "environments" in current:
+        flags = ["--env", "tight"]
+        data["source_config"]["environments"] = {"tight": {"max_requests": 100}}
+    result.write_text(json.dumps(data))
+
+    assert _cli(monkeypatch, "--replay", str(result), *flags) == 2
+
+    assert "exceed max_requests" in capsys.readouterr().err
+    assert len(list((tmp_path / "results").glob("*.json"))) == 1
+
+
+@pytest.mark.parametrize(
+    ("current", "named"),
+    [
+        ({"max_requests": None}, "max_requests"),
+        ({"environments": {"tight": {"max_requests": None}}}, "max_requests"),
+        ({"environments": {"tight": []}}, "environments.tight"),
+        ({"environments": {"tight": ["x"]}}, "environments.tight"),
+    ],
+    ids=["null", "null-in-environment", "empty-list", "list"],
+)
+def test_replay_uses_the_stricter_limit_or_refuses_it(
+    monkeypatch, tmp_path, capsys, current, named
+):
+    path, result = _replayable(tmp_path, monkeypatch, capsys)
+    path.write_text(json.dumps(_config(**{"max_requests": 100, **current})))
+    flags = []
+    if "environments" in current:
+        flags = ["--env", "tight"]
+        data = json.loads(result.read_text())
+        data["source_config"]["environments"] = {"tight": {}}
+        result.write_text(json.dumps(data))
+
+    assert _cli(monkeypatch, "--replay", str(result), *flags) == 2
+
+    assert named in capsys.readouterr().err
+    assert len(list((tmp_path / "results").glob("*.json"))) == 1
+
+
+def test_replay_refuses_a_wrong_current_limit(monkeypatch, tmp_path, capsys):
+    path, result = _replayable(tmp_path, monkeypatch, capsys)
+    path.write_text(json.dumps(_config(max_requests="many")))
+
+    assert _cli(monkeypatch, "--replay", str(result)) == 2
+    assert "max_requests" in capsys.readouterr().err
+
+
+def test_every_paid_command_uses_one_entry():
+    """Only `runner.paid_run` sends and saves; the MCP server has its own tests."""
+    direct = {"run_benchmark", "benchmark_run_lock", "save_result", "create_client"}
+    sources = [
+        *sorted((ROOT / "llm_preflight" / "commands").glob("*.py")),
+        ROOT / "llm_preflight" / "catalog_probe.py",
+        ROOT / "llm_preflight" / "migrate.py",
+        ROOT / "llm_preflight" / "retirement_pr.py",
+    ]
+    entry = []
+    for source in sources:
+        nodes = list(ast.walk(ast.parse(source.read_text(encoding="utf-8"))))
+        names = {node.attr for node in nodes if isinstance(node, ast.Attribute)}
+        names |= {node.id for node in nodes if isinstance(node, ast.Name)}
+        assert not direct & names, source.name
+        if "paid_run" in names:
+            entry.append(source.name)
+
+    assert entry == ["canary.py", "migrate.py", "run.py", "catalog_probe.py"]
+
+
+def test_quick_ignores_replay(monkeypatch, tmp_path, capsys):
+    monkeypatch.chdir(tmp_path)
+
+    code = _cli(
+        monkeypatch,
+        "--quick",
+        "hi",
+        "--models",
+        "mock:m",
+        "--replay",
+        "missing.json",
+        "--json",
+    )
+
+    assert code == 3
+    assert json.loads(capsys.readouterr().out)["benchmark"] == "quick"

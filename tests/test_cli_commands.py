@@ -51,7 +51,7 @@ INTERRUPTS = (
     (
         ["retirement-pr"],
         "llm_preflight.commands.retirement_pr.retirement_pr_main",
-        ARTIFACTS,
+        "Cancelled; files under --source may already be edited.",
     ),
     (
         ["pricing-refresh"],

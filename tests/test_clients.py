@@ -3833,8 +3833,8 @@ def test_malformed_chunk_is_a_failed_request(monkeypatch, adapter, body):
     assert sample["error"]
 
 
-_HEADER_SECRET = "hdr-7f3a9c1e5b2d4a68"
-_PATH_SECRET = "pathtok-91c4e7a2b8f05d36"
+_HEADER_SECRET = "hdr-7f3a9c1e5b2d4a68"  # pragma: allowlist secret
+_PATH_SECRET = "pathtok-91c4e7a2b8f05d36"  # pragma: allowlist secret
 _KEY = "test-key-0123456789"
 
 

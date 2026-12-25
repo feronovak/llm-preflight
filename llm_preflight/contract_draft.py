@@ -179,7 +179,7 @@ class _Index:
     starred: dict[tuple[str, str], _Meanings] = field(default_factory=dict)
     stars: _Stars | None = None  # built on the first `import *` lookup
     trees: dict[str, ast.Module] = field(default_factory=dict)
-    bound: dict[str, _Bound] = field(default_factory=dict)
+    bindings: dict[str, _Bound] = field(default_factory=dict)
     reached: dict[str, dict[str, int]] = field(default_factory=dict)
 
 
@@ -715,11 +715,11 @@ def _starred(index: _Index, name: str, file: str, at: _At) -> _Class | None:
     return classes[0] if len(classes) == 1 else None
 
 
-def _bound(index: _Index, file: str) -> _Bound:
+def _bindings(index: _Index, file: str) -> _Bound:
     """What `file` binds as it is imported, blocks and functions aside."""
-    if file in index.bound:
-        return index.bound[file]
-    bound = index.bound[file] = {}
+    if file in index.bindings:
+        return index.bindings[file]
+    bound = index.bindings[file] = {}
     for node in index.trees[file].body:
         if isinstance(node, ast.ClassDef):
             bound.setdefault(node.name, []).append((node.lineno, "", None))
@@ -740,23 +740,27 @@ def _reached(index: _Index, source: str) -> dict[str, int]:
     """Each file that importing `source` runs, at the line of `source` that does."""
     if source not in index.reached:
         reached = index.reached[source] = {}
-        found = (item for items in _bound(index, source).values() for item in items)
-        for line, _, first in sorted(item for item in found if item[2]):
-            pending = [first]
-            for file in pending:  # grows while it is read
-                if file and file not in reached:
-                    reached[file] = line
-                    pending += [f for v in _bound(index, file).values() for *_, f in v]
+        pending = sorted(_runs(index, source), reverse=True)  # first line on top
+        while pending:
+            line, file = pending.pop()
+            if file not in reached:
+                reached[file] = line
+                pending += [(line, other) for _, other in _runs(index, file)]
     return index.reached[source]
+
+
+def _runs(index: _Index, file: str) -> list[tuple[int, str]]:
+    found = (item for items in _bindings(index, file).values() for item in items)
+    return [(line, other) for line, _, other in found if other]
 
 
 def _order_decides(index: _Index, file: str, name: str) -> bool:
     """Whether what `file` imports as `name` turns on which file runs first."""
-    found = _bound(index, file).get(name, [])
-    if len(found) != 1 or not found[0][2]:
+    found = _bindings(index, file).get(name, [])
+    _, there, source = found[0] if len(found) == 1 else (0, "", None)
+    if not source:
         return False
-    _, there, source = found[0]
-    lines = [line for line, _, _ in _bound(index, source).get(there, [])]
+    lines = [line for line, _, _ in _bindings(index, source).get(there, [])]
     line = _reached(index, source).get(file) if len(lines) > 1 else None
     return line is not None and min(lines) < line < max(lines)
 

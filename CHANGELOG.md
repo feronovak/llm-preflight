@@ -6,7 +6,7 @@ All notable changes to this project are documented here.
 
 ### Removed
 
-- Breaking: `catalog refresh` (and `watch-new`) no longer takes `--test`, `--interactive`, `--smoke`, `--tests`, `--dry-run`, `--no-save` or `--output-dir`, so it only reads provider metadata. Each flag now exits 2 and names what to use: `catalog prepare`, then a run of the plan it writes, and `models approve` or `--approve-to`. See [removed in 3.0.0](docs/reference/cli.md#removed-in-300).
+- Breaking: `catalog refresh` (and `watch-new`) no longer takes `--test`, `--interactive`, `--smoke`, `--tests`, `--dry-run`, `--no-save` or `--output-dir`, so it only reads provider metadata. Each flag now exits 2 and names what to use: `catalog prepare`, then a run of the plan it writes; for `--interactive` that run also takes `--approve-to`, unless `--no-save` was given. To approve a model from a saved result later, use `models approve`. See [removed in 3.0.0](docs/reference/cli.md#removed-in-300).
 
 ### Deprecated
 

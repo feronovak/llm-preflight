@@ -375,6 +375,10 @@ printf 'all\nall\n' | llm-preflight catalog prepare WATCH_CONFIG \
   --against APPROVED --output CANDIDATES
 ```
 
+`catalog prepare` takes no `--env-file` or `--no-env-file`. To give it another
+key file, set `env_file` in the watch config (a path inside that config's
+directory) or export the variables. The run of the plan still takes both flags.
+
 | Removed | Use instead |
 |---|---|
 | `catalog refresh --test`, `--smoke`, `--tests`, `--dry-run`, `--no-save`, `--output-dir` | `catalog prepare WATCH_CONFIG --against APPROVED --output CANDIDATES`, then `llm-preflight CANDIDATES` with the same flag |

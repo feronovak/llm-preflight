@@ -342,14 +342,14 @@ def test_every_tool_result_validates_against_its_output_schema(tmp_path):
         "validate_config": [
             ({"config": "mock.json"}, False),
             ({"config": "geo.json"}, False),
-            ({"config": "numeric_model.json"}, False),
+            ({"config": "numeric_model.json"}, True),
             ({"config": "missing.json"}, True),
         ],
         "dry_run_plan": [
             ({"config": "mock.json"}, False),
             ({"config": "retired.json"}, False),
             ({"config": "presets.json"}, False),
-            ({"config": "quoted.json"}, False),
+            ({"config": "quoted.json"}, True),
             ({"config": "discovery.json"}, True),
         ],
         "run_preflight": [
@@ -417,11 +417,6 @@ def test_every_tool_result_validates_against_its_output_schema(tmp_path):
             assert not errors, (name, arguments, errors)
     geo = _call(tmp_path, "validate_config", {"config": "geo.json"})
     assert geo["structuredContent"]["ok"] is False
-    numeric = _call(tmp_path, "validate_config", {"config": "numeric_model.json"})
-    assert numeric["structuredContent"]["checks"][0]["model"] == "123"
-    assert (
-        "unknown profiles: nope" in numeric["structuredContent"]["checks"][0]["message"]
-    )
     retired = _call(tmp_path, "dry_run_plan", {"config": "retired.json"})
     assert retired["structuredContent"]["retirements"]["decision"] == "fail"
     assert retired["structuredContent"]["pricing_warnings"]
@@ -439,7 +434,7 @@ def test_every_tool_result_validates_against_its_output_schema(tmp_path):
     assert audits["empty"]["decision"] == "inconclusive"
 
 
-def test_dry_run_plan_reports_coerced_caps_for_quoted_config_values(tmp_path):
+def test_dry_run_plan_refuses_quoted_caps(tmp_path):
     (tmp_path / "quoted.json").write_text(
         json.dumps(
             {
@@ -458,13 +453,7 @@ def test_dry_run_plan_reports_coerced_caps_for_quoted_config_values(tmp_path):
             }
         )
     )
-    limits = _call(tmp_path, "dry_run_plan", {"config": "quoted.json"})[
-        "structuredContent"
-    ]["budget_limits"]
-    assert limits == {
-        "max_requests": 50,
-        "max_estimated_cost_usd": 0.5,
-        "violations": [],
-    }
-    assert type(limits["max_requests"]) is int
-    assert type(limits["max_estimated_cost_usd"]) is float
+    result = _call(tmp_path, "dry_run_plan", {"config": "quoted.json"})
+
+    assert result["isError"] is True
+    assert "'max_requests' must be an integer" in result["content"][0]["text"]

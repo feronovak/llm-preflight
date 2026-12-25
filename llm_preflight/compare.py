@@ -584,6 +584,13 @@ def replay_config(
             config[setting] = settings[setting]
     if settings.get("request"):
         config["request"] = settings["request"]
+        if settings.get("preset_output_limit"):
+            # The presets fill it again; kept, it would read as the owner's own.
+            config["request"] = {
+                key: value
+                for key, value in settings["request"].items()
+                if key != "max_output_tokens"
+            }
     if not trust_routes:
         _check_replay_routes(config, source)
         _use_recorded_env_files(config, source)

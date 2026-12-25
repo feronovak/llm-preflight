@@ -44,9 +44,10 @@ def classify_catalog_model(model: dict[str, Any]) -> dict[str, Any]:
         return classified
     capabilities = classified.get("capabilities") or {}
     name = str(classified.get("model", "")).casefold()
-    output = {
-        str(item).casefold() for item in capabilities.get("output_modalities") or []
-    }
+    modalities = capabilities.get("output_modalities")
+    if not isinstance(modalities, list):
+        modalities = []
+    output = {str(item).casefold() for item in modalities}
     if "jev-" in name:
         classified["catalog_type"] = "decision"
         classified["catalog_confidence"] = "heuristic"

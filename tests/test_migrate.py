@@ -162,7 +162,7 @@ def test_discovery_ignored_without_network(rows, tmp_path, monkeypatch):
         raise AssertionError("network")
 
     monkeypatch.setattr("socket.socket", boom)
-    path = _write(tmp_path, [_m("fine")], discovery={"providers": ["openai"]})
+    path = _write(tmp_path, [_m("fine")], discovery=[{"provider": "openai"}])
     report = migrate.build_report(path, TODAY)
     assert any("discovery" in w for w in report["warnings"])
     assert report["decision"] == "pass"
@@ -447,11 +447,10 @@ def test_public_base_url_with_trailing_slash_is_not_custom(rows, tmp_path):
     assert _entry(migrate.build_report(path, TODAY), "cand")["outcome"] == "candidate"
 
 
-def test_null_base_url_is_custom_without_crash(rows, tmp_path):
+def test_null_base_url_is_a_config_error(rows, tmp_path):
     path = _write(tmp_path, [_m("cand", base_url=None)])
-    assert _entry(migrate.build_report(path, TODAY), "cand")["outcome"] == (
-        "route_base_url"
-    )
+    with pytest.raises(ValueError, match=r"'models\[0\]\.base_url' must be a string"):
+        migrate.build_report(path, TODAY)
 
 
 def test_custom_api_key_env_only_stays_candidate(rows, tmp_path):
@@ -684,7 +683,7 @@ def test_headers_row_stops_and_no_secret_written(rows, tmp_path, monkeypatch, ca
     path = _write(
         tmp_path,
         [_m("hdr", headers={"Authorization": f"Bearer {secret}"}), _m("cand")],
-        note=f"key {secret}",
+        _note=f"key {secret}",
     )
     target = tmp_path / "migrate.json"
     code, out = _migrate(monkeypatch, capsys, path, "--output", str(target), "--json")
@@ -825,13 +824,13 @@ def test_second_replacement_already_in_config_reaches_plan(
     )
     path = _write(
         tmp_path,
-        [_m("oldp"), _m("oldq"), _m("gpt-5.6-terra", api_key_env="OWN", extra_x=1)],
+        [_m("oldp"), _m("oldq"), _m("gpt-5.6-terra", api_key_env="OWN", _extra_x=1)],
     )
     target = tmp_path / "migrate.json"
     _, out = _out(monkeypatch, capsys, path, target, "--json")
     written = json.loads(target.read_text(encoding="utf-8"))["models"]
     assert [m["model"] for m in written] == ["gpt-5.6-luna", "gpt-5.6-terra"]
-    assert written[1] == _m("gpt-5.6-terra", api_key_env="OWN", extra_x=1)
+    assert written[1] == _m("gpt-5.6-terra", api_key_env="OWN", _extra_x=1)
     assert [m["model"] for m in json.loads(out.out)["plan"]["models"]] == [
         "gpt-5.6-luna",
         "gpt-5.6-terra",
@@ -909,8 +908,6 @@ def test_key_warning_names_provider_default(priced, tmp_path, monkeypatch, capsy
         ("https://gw.internal.example/tenant-PATHTOK/v1", "PATHTOK"),
         ("https://gw.example/v1;k=SEMIK", "SEMIK"),
         ("gw.example/PLAINTOK/v1", "PLAINTOK"),
-        (None, "None"),
-        (5, "5"),
     ],
 )
 def test_own_row_with_custom_url_is_not_written_or_printed(
@@ -922,8 +919,7 @@ def test_own_row_with_custom_url_is_not_written_or_printed(
         _, out = _migrate(monkeypatch, capsys, path, "--json", *flags)
         report = json.loads(out.out)
         assert secret not in json.dumps(report["warnings"] + report["next_steps"])
-        if isinstance(url, str):
-            assert secret not in out.out
+        assert secret not in out.out
         assert any("custom base_url" in w for w in report["warnings"])
         assert report["candidate_config"] is None and report["plan"] is None
     assert not target.exists()
@@ -1017,12 +1013,13 @@ def test_only_custom_own_row_writes_nothing(priced, tmp_path, monkeypatch, capsy
     assert target.read_bytes() == b"keep"
 
 
-def test_top_level_base_url_not_copied(priced, tmp_path, monkeypatch, capsys):
+def test_top_level_base_url_is_refused_unprinted(priced, tmp_path, monkeypatch, capsys):
     path = _write(tmp_path, [_m("oldp")], base_url="https://gw.example/TOPTOK")
     target = tmp_path / "migrate.json"
-    _, out = _migrate(monkeypatch, capsys, path, "--output", str(target), "--json")
-    assert "TOPTOK" not in target.read_text(encoding="utf-8")
-    assert "TOPTOK" not in out.out
+    code, out = _migrate(monkeypatch, capsys, path, "--output", str(target), "--json")
+    assert code == 2 and "unknown setting 'base_url'" in out.err
+    assert "TOPTOK" not in out.out + out.err
+    assert not target.exists()
 
 
 def test_row_warning_appears_once(priced, tmp_path, monkeypatch, capsys):
@@ -1043,14 +1040,22 @@ def test_row_warning_appears_once(priced, tmp_path, monkeypatch, capsys):
     assert len(warnings) == len(set(warnings)) == 1
 
 
+def _response_format(properties):
+    options = {"response_format": {"properties": properties}}
+    return {"provider_options": {"openai": options}}
+
+
 def test_redacted_structure_stops_with_output(priced, tmp_path, monkeypatch, capsys):
     target = tmp_path / "migrate.json"
     target.write_text("keep", encoding="utf-8")
     for extra in (
-        {"request": {"response_format": {"properties": {"token": {"type": "string"}}}}},
+        {"request": _response_format({"token": {"type": "string"}})},
         {
             "validation": {
-                "json_schema": {"properties": {"password": {"type": "string"}}}
+                "json_schema": {
+                    "type": "object",
+                    "properties": {"password": {"type": "string"}},
+                }
             }
         },
     ):
@@ -1067,19 +1072,20 @@ def test_redacted_structure_stops_with_output(priced, tmp_path, monkeypatch, cap
 def test_redacted_structure_keeps_verdict_without_output(
     priced, tmp_path, monkeypatch, capsys
 ):
-    extra = {"request": {"response_format": {"properties": {"token": {"type": "x"}}}}}
+    extra = {"request": _response_format({"token": {"type": "x"}})}
     path = _write(tmp_path, [_m("oldp")], **extra)
     code, out = _migrate(monkeypatch, capsys, path, "--ci", "--json")
     report = json.loads(out.out)
     assert code == 1 and report["decision"] == "fail"
     assert report["candidate_config"] is None
     assert any(
-        "request.response_format.properties.token" in w for w in report["warnings"]
+        "request.provider_options.openai.response_format.properties.token" in w
+        for w in report["warnings"]
     )
 
 
 def test_redacted_string_still_warns(rows, tmp_path, monkeypatch, capsys):
-    path = _write(tmp_path, [_m("cand")], note="key sk-ABCDEF123456")
+    path = _write(tmp_path, [_m("cand")], _note="key sk-ABCDEF123456")
     target = tmp_path / "migrate.json"
     code, out = _migrate(monkeypatch, capsys, path, "--output", str(target), "--json")
     assert code == 0 and target.exists()
@@ -1620,10 +1626,10 @@ def test_wrong_typed_budget_setting_is_a_config_error(
     code, out = _migrate(
         monkeypatch, capsys, path, "--output", str(target), "--replace"
     )
-    assert code == 2 and f"{key} must be a number" in out.err
+    assert code == 2 and f"'{key}' must be" in out.err
     assert "Traceback" not in out.err
     code, out = _smoke(monkeypatch, capsys, tmp_path, path, target, receipt)
-    assert code == 1 and "Traceback" not in out.err and _none_spent(spend)
+    assert code == 2 and "Traceback" not in out.err and _none_spent(spend)
 
 
 def test_keyboard_interrupt_during_smoke_exits_130(
@@ -1909,7 +1915,7 @@ def test_minimax_m2_5_stops_with_no_named_replacement(tmp_path):
 
 
 def test_unbounded_step_names_the_setting(priced, tmp_path, monkeypatch, capsys):
-    path = _write(tmp_path, [_m("oldp")], request={"max_output_tokens": None})
+    path = _write(tmp_path, [_m("oldp")], request={"max_output_tokens": 0})
     target = tmp_path / "migrate.json"
     _, out = _out(monkeypatch, capsys, path, target, "--json")
 

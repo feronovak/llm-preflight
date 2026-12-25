@@ -751,7 +751,7 @@ def test_priced_alias_in_environment_is_not_edited(
         {"prod": {"models": [{"provider": {"a": 1}, "model": "gpt-4o"}]}},
     ],
 )
-def test_malformed_environments_do_not_crash(
+def test_malformed_environments_are_a_config_error(
     environments, rows, spend, repo, monkeypatch, capsys
 ):
     _contract(
@@ -759,12 +759,12 @@ def test_malformed_environments_do_not_crash(
         {"provider": "openai", "model": "gpt-4o"},
         environments=environments,
     )
-    code, result, err = _run(monkeypatch, capsys, repo)
-    assert code == 0 and "Traceback" not in err
-    assert result["decision"] == "inconclusive" and spend["benchmark"] == 0
+    code, _, err = _run(monkeypatch, capsys, repo)
+    assert code == 2 and "Traceback" not in err
+    assert "environments" in err and spend["benchmark"] == 0
 
 
-def test_unused_alias_with_non_string_provider_does_not_crash(
+def test_unused_alias_with_non_string_provider_is_a_config_error(
     rows, spend, repo, monkeypatch, capsys
 ):
     _contract(
@@ -772,9 +772,60 @@ def test_unused_alias_with_non_string_provider_does_not_crash(
         {"provider": "openai", "model": "gpt-4o"},
         aliases={"u": {"provider": ["x"], "model": "gpt-4o"}},
     )
-    code, result, err = _run(monkeypatch, capsys, repo)
-    assert code == 0 and "Traceback" not in err
-    assert result["decision"] == "inconclusive" and spend["benchmark"] == 0
+    code, _, err = _run(monkeypatch, capsys, repo)
+    assert code == 2 and "Traceback" not in err
+    assert "'aliases.u.provider' must be" in err and spend["benchmark"] == 0
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        {"prompts": [{"name": "p", "prompt_file": "gone.txt"}]},
+        {"prompts": [{"name": "p", "prompt": "a"}] * 2},
+    ],
+    ids=["missing-prompt-file", "repeated-prompt-name"],
+)
+def test_contract_prompts_do_not_stop_a_read_without_a_candidate(
+    extra, rows, spend, repo, monkeypatch, capsys
+):
+    # The contract names no model to replace, so no candidate is planned.
+    _contract(repo, {"provider": "openai", "model": "gpt-5.6-luna"}, **extra)
+    code, _, err = _run(monkeypatch, capsys, repo)
+    assert code == 0, err
+    assert spend["benchmark"] == 0
+
+
+@pytest.mark.parametrize(
+    ("prompts", "message"),
+    [
+        ([{"name": "p", "prompt_file": "gone.txt"}], "prompt_file does not exist"),
+        ([{"name": "p", "prompt": "a"}] * 2, "custom prompt names must be unique"),
+    ],
+    ids=["missing-prompt-file", "repeated-prompt-name"],
+)
+def test_contract_prompts_stop_a_candidate_plan(
+    prompts, message, rows, spend, repo, monkeypatch, capsys
+):
+    _contract(repo, {"provider": "openai", "model": "gpt-4o"}, prompts=prompts)
+    code, _, err = _run(monkeypatch, capsys, repo)
+    assert code == 2
+    assert message in err
+    assert spend["benchmark"] == 0
+
+
+@pytest.mark.parametrize(
+    ("extra", "named"),
+    [({"stop_on": "nope"}, "stop_on"), ({"warmups": -1}, "warmups")],
+    ids=["stop-on", "warmups"],
+)
+def test_retirement_pr_refuses_what_a_run_refuses(
+    extra, named, rows, spend, repo, monkeypatch, capsys
+):
+    _contract(repo, {"provider": "openai", "model": "gpt-4o"}, **extra)
+    code, _, err = _run(monkeypatch, capsys, repo)
+    assert code == 2
+    assert named in err
+    assert spend["benchmark"] == 0
 
 
 @pytest.mark.parametrize("extra", [{"provider": "openrouter"}, {}])
@@ -1493,7 +1544,7 @@ def test_a_candidate_file_that_names_a_retiring_model_is_not_swapped(
 def test_unbounded_reason_names_the_setting(rows, spend, repo, monkeypatch, capsys):
     path = repo / "benchmark.json"
     config = json.loads(path.read_text())
-    config["request"] = {"max_output_tokens": None}
+    config["request"] = {"max_output_tokens": 0}
     config.pop("max_estimated_cost_usd", None)
     path.write_text(json.dumps(config))
 

@@ -27,9 +27,10 @@ from ..catalog_watch import (
     snapshot_catalog,
 )
 from ..client import PROVIDER_DEFAULTS
-from ..config import apply_model_aliases, apply_provider_presets, load_config, load_json
+from ..config import check_config, load_json, load_prepared_config
 from ..contracts import without_prompt_files
 from ..eligibility import smoke_eligibility_report
+from ..presets import saved_config
 from ..private_files import write_private_text
 from ..redaction import redact_secrets
 from ..runner import benchmark_run_lock
@@ -353,7 +354,7 @@ def _watch_new_main(
         parser.error("--write-config requires --against")
 
     common.load_config_env_file(args.config, args)
-    watch_config = apply_provider_presets(apply_model_aliases(load_config(args.config)))
+    watch_config = load_prepared_config(args.config)
     missing_keys = _missing_discovery_keys(watch_config)
     if missing_keys:
         keys = ", ".join(missing_keys)
@@ -447,13 +448,14 @@ def _watch_new_main(
         raise ValueError(
             f"{args.write_config} already exists; use --replace to update it"
         )
-    config = without_prompt_files(watch_config)
+    config = saved_config(without_prompt_files(watch_config))
     config["models"] = catalog_output(candidates)
     config["discovery"] = []
     plan = redact_secrets(config)
     if include_approved:
         # As written in APPROVED: a masked header value would be sent as is.
         plan["models"] = approved_models + plan["models"]
+    check_config(plan)
     args.write_config.write_text(json.dumps(plan, indent=2) + "\n", encoding="utf-8")
     print(f"Wrote candidate benchmark config to {args.write_config}")
 
@@ -496,6 +498,9 @@ def _load_model_file(path: Path) -> dict[str, Any]:
     models = data.get("models", [])
     if not isinstance(models, list) or not all(isinstance(m, dict) for m in models):
         raise ValueError(f"{path}: 'models' must be a list of objects")
+    for key in ("approvals", "removals"):
+        if not isinstance(data.get(key, []), list):
+            raise ValueError(f"{path}: '{key}' must be a list")  # noqa: TRY004
     return data
 
 
@@ -748,7 +753,7 @@ def catalog_main(argv: list[str]) -> None:
         if args.no_env_file and args.env_file:
             parser.error("--no-env-file cannot be combined with --env-file")
         common.load_config_env_file(args.config, args)
-        config = apply_provider_presets(apply_model_aliases(load_config(args.config)))
+        config = load_prepared_config(args.config)
         models = capability_ledger.apply_probe_evidence(
             model_catalog.resolve_models(config),
             load_ledger(args.config.parent / ".llm-preflight" / "capabilities.json"),
@@ -805,15 +810,14 @@ def catalog_main(argv: list[str]) -> None:
             raise ValueError(
                 f"{args.output} already exists; use --replace to update it"
             )
-        watch_config = apply_provider_presets(
-            apply_model_aliases(load_config(args.config))
-        )
+        watch_config = load_prepared_config(args.config)
         approved_config = _load_approved_routes(args.approved)
         if not approved_config.get("models"):
             raise ValueError(f"{args.approved} has no approved models yet")
-        config = without_prompt_files(
-            build_approved_config(watch_config, approved_config)
+        config = saved_config(
+            without_prompt_files(build_approved_config(watch_config, approved_config))
         )
+        check_config(config)
         args.output.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
         print(f"Wrote approved-model benchmark config to {args.output}")
         return

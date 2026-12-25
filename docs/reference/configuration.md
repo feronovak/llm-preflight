@@ -65,7 +65,8 @@ and `headers`. Use `provider_options` inside `request` only when normalized
 settings such as temperature and system prompt are insufficient.
 
 Set the output limit with `request.max_output_tokens` only, as a positive whole
-number; any other value, `null` included, makes the cost unknown. On Chat Completions
+number; zero or a negative number makes the cost unknown, and anything that is not
+a whole number, `null` included, is [refused](configuration-schema.md#strict-settings). On Chat Completions
 routes, a model's `max_tokens_parameter` chooses the field name it is sent as. `max_tokens`,
 `max_completion_tokens` and `max_output_tokens` in `provider_options` are
 refused on every route before any request, because the cost estimate would not
@@ -337,8 +338,7 @@ disagrees with its validator.
 ## Presets, aliases, and environments
 
 Presets translate intent into provider-aware options. Available presets are
-`json`, `no-reasoning`, `low-latency`, and `structured`. Explicit request
-values win over top-level and prompt preset defaults. A config with neither `request` nor `presets` sends temperature 0 and 256 output tokens; with presets and no `request`, presets expand onto an empty request, so temperature is the provider default unless a preset such as `low-latency` sets it. A prompt preset fills only keys left unset, under both `--prompt` and `--tests`. A prompt `provider_options` object replaces that dict; top-level presets then fill only the defaults that object left unset. A built-in test runs the same every time: its own presets expand into its own request, which replaces those keys of the run request, a `provider_options` object as a whole. So `strict-json-extraction` sends temperature 0 and 256 output tokens, turns reasoning off on OpenRouter and hides returned thoughts on Gemini, whatever the run request sets; it leaves other providers' reasoning settings as they are. One exception: when the run has a Mistral Large 4 route, a built-in test that sets `provider_options` also keeps the run request's `provider_options.mistral.top_p` (its own preset value wins), because that model refuses temperature 0 without `top_p` 1. Nothing else carries over, and runs without that route are unchanged.
+`json`, `no-reasoning`, `low-latency`, and `structured`. Explicit request values, `max_tokens` included, win over top-level and prompt preset defaults. A config with neither `request` nor `presets` sends temperature 0 and 256 output tokens; with presets and no `request`, presets expand onto an empty request, so temperature is the provider default unless a preset such as `low-latency` sets it. A prompt preset fills only keys left unset, under both `--prompt` and `--tests`. A prompt `provider_options` object replaces that dict; top-level presets then fill only the defaults that object left unset. A built-in test runs the same every time: its own presets expand into its own request, which replaces those keys of the run request, a `provider_options` object as a whole. So `strict-json-extraction` sends temperature 0 and 256 output tokens, turns reasoning off on OpenRouter and hides returned thoughts on Gemini, whatever the run request sets; it leaves other providers' reasoning settings as they are. One exception: when the run has a Mistral Large 4 route, a built-in test that sets `provider_options` also keeps the run request's `provider_options.mistral.top_p` (its own preset value wins), because that model refuses temperature 0 without `top_p` 1. Nothing else carries over, and runs without that route are unchanged.
 
 All native providers use a safe default output limit of 256 tokens when neither
 `max_output_tokens` nor `max_tokens` is set. Set an explicit limit for tasks

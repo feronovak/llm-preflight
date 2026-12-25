@@ -19,20 +19,16 @@ from .client import (
     needs_mistral_top_p,
     reply_limit,
     requested_inference_geo,
+    retry_config,
     sent_provider_options,
     unseen_cost_settings,
     validate_native_request_options,
 )
 from .config import (
-    apply_environment,
-    apply_model_aliases,
-    apply_provider_presets,
-    load_config,
+    load_prepared_config,
     profile_selector_text,
-    require_text_prompt,
     run_counts,
     select_test_profiles,
-    validate_config_validations,
 )
 from .contracts import DEFAULT_REQUEST, profile_request_options
 from .eligibility import smoke_eligibility_report
@@ -85,13 +81,6 @@ def _test_breakdown(
     ]
 
 
-def require_text_model_ids(models: list[dict[str, Any]]) -> None:
-    """Refuse a number as a model ID where it would be read as text."""
-    for model in models:
-        if isinstance(model.get("model"), (int, float)):
-            raise ValueError(f"'model' must be a string, got {model['model']!r}")  # noqa: TRY004
-
-
 def dry_run_plan(
     config: dict[str, Any],
     profile_selector: str | None = None,
@@ -109,7 +98,6 @@ def dry_run_plan(
     printed plans go through `dry_run_output`. `owner_models` is the owner's
     original model rows when `config["models"]` already holds resolved rows.
     """
-    require_text_model_ids(config.get("models", []))
     budget_config = config_with_profiles(config, profile_selector)
     budget = estimate_budget(budget_config)
     configured_profiles = budget_config.get("profiles")
@@ -249,35 +237,11 @@ def config_with_profiles(
     return budget_config
 
 
-def load_candidate_config(path: Path) -> dict[str, Any]:
-    """The candidate file loaded the way `--dry-run` loads it."""
-    try:
-        config = load_config(path)
-        config = apply_provider_presets(
-            apply_model_aliases(apply_environment(config, None))
-        )
-        validate_config_validations(config)
-    except (TypeError, AttributeError):
-        raise ValueError("candidate config has a value of the wrong type") from None
-    return config
-
-
 def candidate_plan(path: Path) -> dict[str, Any]:
     """The plan `--dry-run` would print for the candidate file at `path`."""
-    config = load_candidate_config(path)
-    try:
-        return dry_run_plan(config, None, today=retirement_data.today_utc())
-    except (TypeError, AttributeError):
-        raise ValueError("candidate config has a value of the wrong type") from None
-
-
-def _retry_max_attempts(request: dict[str, Any]) -> int:
-    retry = request.get("retry", {})
-    if retry is True:
-        retry = {}
-    if not isinstance(retry, dict):
-        return 2
-    return max(1, int(retry.get("max_attempts", 2)))
+    return dry_run_plan(
+        load_prepared_config(path), None, today=retirement_data.today_utc()
+    )
 
 
 def budget_work(
@@ -463,8 +427,6 @@ def _request_costs(
     validate_native_request_options(model, options)
     if _unknown_cost_settings(model, options):
         return None, None
-    # The estimate runs before the run's own prompt check.
-    require_text_prompt(prompt)
     limit = reply_limit(options)
     system_prompt = options.get("system_prompt", "")
     expected_tokens = max(
@@ -503,10 +465,10 @@ def estimate_budget(
     work = budget_work(config, models)
     requests = len(work) * len(models)
     possible_requests = len(models) * sum(
-        _retry_max_attempts(options) for _, options in work
+        retry_config(options)["max_attempts"] for _, options in work
     )
     retry_max_attempts = max(
-        (_retry_max_attempts(options) for _, options in work), default=1
+        (retry_config(options)["max_attempts"] for _, options in work), default=1
     )
     costs: list[float | None] = []
     maximum_costs: list[float | None] = []
@@ -517,7 +479,7 @@ def estimate_budget(
         expected = [cost for cost, _ in request_costs if cost is not None]
         costs.append(sum(expected) if len(expected) == len(work) else None)
         highest = [
-            cost * _retry_max_attempts(options)
+            cost * retry_config(options)["max_attempts"]
             for (_, cost), (_, options) in zip(request_costs, work)
             if cost is not None
         ]

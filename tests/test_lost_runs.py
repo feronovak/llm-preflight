@@ -59,8 +59,6 @@ def _mcp(workspace, tool, **arguments):
     [
         {"validation": None},
         {"name": None},
-        {"name": 2026},
-        {"name": ["a"]},
         {"name": "n" * 300},
         {
             "prompt": ...,
@@ -72,8 +70,6 @@ def _mcp(workspace, tool, **arguments):
     ids=[
         "validation",
         "null-name",
-        "number-name",
-        "list-name",
         "long-name",
         "prompt-validation",
         "environment",
@@ -90,19 +86,6 @@ def test_finished_run_is_saved(tmp_path, monkeypatch, capsys, settings):
 
     assert code == 3, err  # a mock-only run is inconclusive
     assert len(list(results.glob("*.summary.md"))) == 1
-
-
-@pytest.mark.parametrize("mode", ["--smoke", "--migration-check"])
-def test_run_with_a_number_name_is_saved_in_a_named_mode(
-    tmp_path, monkeypatch, capsys, mode
-):
-    config = _config(tmp_path, name=2026)
-    results = tmp_path / "results"
-
-    code, _, err = _cli(monkeypatch, capsys, config, mode, "--output-dir", results)
-
-    assert code in (1, 3), err
-    assert len(list(results.glob("*-2026-*.summary.md"))) == 1
 
 
 def test_prompts_without_a_selection_are_not_priced(tmp_path, monkeypatch, capsys):
@@ -238,13 +221,8 @@ CONTRACT_WITH_VALIDATION = "ec28a3034bb325884b5d3519a570dbb56159e40539d48ff9e6e8
             ["--prompt", "one"],
             "7c77c9f2312155404c8b217ffe37d8292a107e9bf0c97d6a330c455901fcd36e",  # pragma: allowlist secret
         ),
-        (
-            {"models": [{**MOCK, "name": 5}]},
-            [],
-            "42f0ab55e23d838d6f74e8991ebe353505d3a3efa32a821f0c34c48e62d36a61",  # pragma: allowlist secret
-        ),
     ],
-    ids=["validation", "prompt-validation", "environment", "prompt", "model-name"],
+    ids=["validation", "prompt-validation", "environment", "prompt"],
 )
 @pytest.mark.usefixtures("own_results")
 def test_config_that_ran_before_keeps_its_contract_hash(
@@ -260,8 +238,8 @@ def test_config_that_ran_before_keeps_its_contract_hash(
 
 @pytest.mark.parametrize(
     ("name", "shown"),
-    [(5, "5"), (None, "local"), (["a"], "['a']")],
-    ids=["number", "null", "list"],
+    [(None, "local")],
+    ids=["null"],
 )
 @pytest.mark.parametrize("flags", [[], ["--matrix"]], ids=["console", "matrix"])
 def test_finished_run_is_saved_with_any_model_name(

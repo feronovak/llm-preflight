@@ -44,7 +44,7 @@ from .decision import build_decision
 from .eligibility import IncompatibleCatalogTypeError, assert_text_smoke_models
 from .github_actions import ci_identity, valid_ci_identity
 from .metrics import summarize
-from .presets import expand_presets, preset_warnings
+from .presets import expand_presets, is_preset_limit, preset_warnings
 from .pricing import (
     estimate_sample_cost,
     pricing_coverage_report,
@@ -690,6 +690,8 @@ def run_benchmark(
         "profiles": [profile["name"] for profile in profiles],
         "suite_repetitions": suite_repetitions,
     }
+    if is_preset_limit(request_options, config.get("presets")):
+        settings["preset_output_limit"] = True
     return _build_result(
         config,
         provenance_config,

@@ -82,13 +82,17 @@ def _kind(
     return check
 
 
-def _at_most(check: _Check, largest: float) -> _Check:
+def _at_most(check: _Check, largest: float, *, smallest: float = -math.inf) -> _Check:
     """Also refuse a whole number too large for a run to finish. It is not repeated."""
 
     def bounded(value: Any, path: str) -> None:
         check(value, path)
-        if _is_integer(value) and value > largest:
+        if not _is_integer(value):
+            return
+        if value > largest:
             raise ValueError(f"'{path}' must be at most {largest:g}")
+        if value < smallest:
+            raise ValueError(f"'{path}' must be at least {smallest:g}")
 
     return bounded
 
@@ -297,7 +301,8 @@ _MODEL = _settings(
                 "cached_input_cost_per_million",
                 "cache_write_input_cost_per_million",
             ),
-            _at_most(_anything, sys.float_info.max),
+            # The lookup cannot convert a huge negative number either.
+            _at_most(_anything, sys.float_info.max, smallest=-sys.float_info.max),
         ),
         # What a catalogue reports.
         **dict.fromkeys(

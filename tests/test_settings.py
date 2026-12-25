@@ -261,26 +261,30 @@ _WRONG = [
         "prompts[0].request.max_output_tokens",
     ),
     *(
-        ({"models": [{"model": "m", key: 10**400}]}, f"models[0].{key}")
+        ({"models": [{"model": "m", key: price}]}, f"models[0].{key}")
         for key in (
             "input_cost_per_million",
             "output_cost_per_million",
             "cached_input_cost_per_million",
             "cache_write_input_cost_per_million",
         )
+        for price in (10**400, -(10**400))
     ),
     # A bundled price is looked up beside the owner's lone input price.
-    (
-        {
-            "models": [
-                {
-                    "provider": "openai",
-                    "model": "gpt-5.4-mini",
-                    "input_cost_per_million": 10**400,
-                }
-            ]
-        },
-        "models[0].input_cost_per_million",
+    *(
+        (
+            {
+                "models": [
+                    {
+                        "provider": "openai",
+                        "model": "gpt-5.4-mini",
+                        "input_cost_per_million": price,
+                    }
+                ]
+            },
+            "models[0].input_cost_per_million",
+        )
+        for price in (10**400, -(10**400))
     ),
     *(({"timeout_seconds": value}, "timeout_seconds") for value in (1e10, 9223372037)),
 ]

@@ -569,6 +569,13 @@ def test_the_skill_does_not_say_draft_contract_reads_a_config():
     assert "`draft_contract` needs no config" in skill
 
 
+def test_the_skill_passes_to_only_when_the_server_lists_it():
+    skill = " ".join((PLUGIN / "skills/llm-preflight/SKILL.md").read_text().split())
+
+    assert "`audit_source` input schema lists `to` (3.0.0 and later)" in skill
+    assert "otherwise leave `to` out" in skill
+
+
 @pytest.mark.parametrize(
     "source,signal",
     [

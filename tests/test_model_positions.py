@@ -2,6 +2,7 @@ import json
 import re
 import subprocess
 import sys
+import tracemalloc
 from datetime import date
 
 import pytest
@@ -1758,3 +1759,83 @@ def test_an_ordinary_large_yaml_file_takes_linear_time(tmp_path, assert_linear_t
         lambda blocks: "model_list:\n" + block * blocks,
         2_400,
     )
+
+
+@pytest.mark.parametrize(
+    ("name", "text"),
+    [
+        ("a.json", '{"model": {"name": "My Great Model", "tag": "local"}}'),
+        ("a.toml", '[model]\nname = "My Great Model"\ntag = "local"\n'),
+        ("a.toml", 'model = {name = "My Great Model", tag = "local"}\n'),
+        ("a.yaml", "model:\n  name: My Great Model\n  tag: local\n"),
+        ("a.ts", 'const c = {model: {name: "My Great Model", tag: "local"}};'),
+    ],
+    ids=["json", "toml-table", "toml-inline", "yaml", "ts"],
+)
+def test_a_label_of_several_words_in_a_model_mapping_is_not_skipped(
+    tmp_path, name, text
+):
+    report = _found(tmp_path, name, text)
+
+    assert report["coverage"]["skipped"] == 1
+
+
+@pytest.mark.parametrize(
+    ("suffix", "text"),
+    [
+        (".json", '{"model": "gpt-4o", "temperature": 0},\n'),
+        (".toml", '[[agents]]\nmodel = "gpt-4o"\ntemperature = 0\n'),
+    ],
+    ids=["json", "toml"],
+)
+def test_a_large_data_file_is_read_without_holding_its_tokens(suffix, text):
+    rows = text * 4_000
+    tracemalloc.start()
+    try:
+        before = tracemalloc.get_traced_memory()[0]
+        found = scan_positions(rows, suffix)
+        peak = tracemalloc.get_traced_memory()[1] - before
+    finally:
+        tracemalloc.stop()
+
+    assert len(found) == 4_000
+    assert peak < 30 * len(rows), f"{peak / len(rows):.0f} bytes per character"
+
+
+_EDITED_JSON = """{
+  // gpt-4 in a comment
+  "gpt-4": {"model": "gpt-4", "models": ["gpt-4", {"gpt-4": "x"}]},
+  "prices": {"gpt-4": 30},
+  "if": "${{ inputs.model == 'gpt-4' }}",
+  "modelMap": {"fast": "gpt-4"}
+}
+"""
+_EDITED_TOML = """# model = "gpt-4"
+"gpt-4" = "cheap"
+[prices."gpt-4"]
+model = "gpt-4"
+models = ["gpt-4", ["gpt-4"]]
+when = "${{ model != 'gpt-4' }}"
+[models]
+fast = "gpt-4"
+routes = {"gpt-4" = "gpt-4", "gpt-4".input = 1}
+"""
+
+
+@pytest.mark.parametrize(
+    ("suffix", "text", "edited"),
+    [
+        (".json", _EDITED_JSON, [(3, 22), (3, 42), (6, 24)]),
+        (".toml", _EDITED_TOML, [(1, 11), (4, 9), (5, 11), (5, 21), (8, 8), (9, 21)]),
+    ],
+    ids=["json", "toml"],
+)
+def test_edit_positions_are_unchanged(suffix, text, edited):
+    """Where `retirement-pr` may swap: never a key or a comparison."""
+    spans, _ = retirement_pr._id_spans(text, suffix)
+    places = sorted(start for found in spans.values() for start, _ in found)
+
+    assert [
+        (text.count("\n", 0, start) + 1, start - text.rfind("\n", 0, start) - 1)
+        for start in places
+    ] == edited

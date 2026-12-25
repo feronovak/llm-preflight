@@ -161,6 +161,8 @@ def hit_kind(hit: Hit, bundled: frozenset[str]) -> str | None:
     if not (is_model_key(hit.key) or hit.runtime or hit.nested):
         return None
     value = hit.value
+    if hit.nested and len(value.split()) > 1:  # a label, not an ID
+        return None
     if redact_secrets(value) != value:
         return None
     if marks_secret(hit.key):

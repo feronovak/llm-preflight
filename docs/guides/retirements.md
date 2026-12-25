@@ -54,8 +54,8 @@ A model is found by where it is, not only by its name:
   `model` or `models` as a word, also written as one word with what precedes
   or follows it (`default_model`, `MODEL`, `modelId`, `fallback-models`,
   `llmmodel`, `modelname`, `model2`), quoted or, in YAML, bare, and the text items of a
-  list under it. The direct text entries of a mapping or table under such a key
-  are counted as skipped. In YAML the value may be on the line after its key,
+  list under it. A direct text entry of one word in a mapping or table under
+  such a key is counted as skipped. In YAML the value may be on the line after its key,
   also as a `>` or `|` block of one line, and a `{...}` or `[...]` may span
   lines. A block of several lines is not read, also one that lists an ID on
   each line under `models: |`.
@@ -171,8 +171,9 @@ only in a comment counts. It does not see:
   `openai:gpt-4o`, Bedrock `anthropic.claude-…` or an unquoted value outside
   YAML;
 - the values of a mapping under a model key, such as `model:` with `name: …`
-  below it: they are counted as skipped and get no verdict, unless the ID is
-  quoted and starts like a known family. Deeper levels, and lists of mappings,
+  below it: they get no verdict, unless the ID is quoted and starts like a
+  known family. A value of one word is counted as skipped; a label of several
+  words is not counted. Deeper levels, and lists of mappings,
   are read only at their own model keys;
 - shell text inside a workflow `run:` block, and JavaScript and TypeScript
   variables;

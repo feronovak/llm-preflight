@@ -39,7 +39,7 @@ All notable changes to this project are documented here.
 - A JavaScript or TypeScript line with many escaped quotes or backticks no longer takes seconds to scan.
 - `draft-contract` and the MCP tool `draft_contract` read a long chain of classes, each based on the one before, much faster.
 - `draft-contract` and the MCP tool `draft_contract` no longer end in a `RecursionError` traceback on a chain of over a thousand such classes.
-- `--audit-source` and the MCP `audit_source` tool scan large YAML files faster.
+- `--audit-source` and the MCP `audit_source` tool scan some large YAML files faster.
 - The maintainer source-watch script now treats price wordings such as "$0.04 per generated image", "/ generation", "/images" and "per 5 seconds" as image or video prices, and reports a token price that starts with a media word, such as "$8 / image input tokens", again.
 - The maintainer source-watch script now reports a token price written as a list, such as "$8 / image, audio and video tokens", and no longer reports an image or video price only because "text" follows a "|" or a 3 or 4 digit token count follows in brackets, as in "$0.039 per image (1290 tokens)"; a count of 1000 is still reported.
 - Breaking: `--change-plan` reported no signal for a model built at run time, such as `model=f"gpt-{tier}"`, or a value the scan skips, such as `model: local`. A file with no other signal gave `requires_preflight_review: false` and now gives `true`, so a CI step that gates on it stops passing, and the Claude Code plugin can now run the contract check and block the turn on a failing fixture. Each such line is a trigger of the new kind `runtime_built` or `skipped`, which carries only `path`, `line` and, for a deleted or staged copy, `change`. See [change plans](docs/automation/change-plans.md).
@@ -129,7 +129,6 @@ All notable changes to this project are documented here.
 - A value directly under a credential-like key is masked even if it is no credential, so changing it keeps the same fingerprint.
 - `openai_compatible` on an OpenRouter `base_url` still sends `models` and `preset`, so another model can answer (since 2.32.0).
 - Some non-native routes still send `stream` and `stream_options`, which can fail a sample or lose its token counts (since 2.32.0).
-- An unknown top-level config key is ignored without a warning, so a misspelled `validation` is not applied (since 2.32.0).
 - The source scan misses a retired ID in some layouts, such as a JavaScript or TypeScript list with a function call before the ID, so `--ci` can exit 0 (since 2.32.5).
 - A broken or hostile file can make the source scan take many seconds (since 2.32.6).
 - 14 retired-model rows go stale on 2027-01-15 and 2027-01-16; `migrate` and `retirement-pr` then skip them (since 2.32.6).

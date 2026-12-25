@@ -155,6 +155,7 @@ tests; run `prepare` again, then comment.
 | `pass`, but the pull request head moved during the check | the body shows the verdict; it stays a draft, or goes back to one if an earlier check had marked it ready; the job ends with exit 1 |
 | `fail` or `inconclusive` | the body shows the reason; it stays a draft, or goes back to one if an earlier check had marked it ready; the job ends with exit 1 or 3 |
 | GitHub refuses the body edit or the head read after the check | the step tries to leave the pull request as a draft, also one an earlier check had marked ready, and says in the log and job summary when the pull request may still be marked ready; the job ends with exit 1 |
+| the paid check is interrupted (exit status 128 or higher) | the step does not touch it, so one that an earlier check had marked ready stays ready; check its state by hand. The job summary says provider requests may already have been billed; the step ends with that status |
 | refused (other text, another plan, lower bounds) | nothing changes and no request is made; the job ends with exit 2 and a reason in the log |
 
 A comment from anyone else, on another pull request, or one that does not start

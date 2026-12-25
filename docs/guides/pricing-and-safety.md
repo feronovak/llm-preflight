@@ -162,6 +162,13 @@ is refused before any model request: a dry run, a run or `--pricing-check` exits
 `--doctor` reports it and exits 1, and `gate` exits 3. `null` means not set. An
 owner price that the bundled row replaces only warns.
 
+A misspelt or unknown key in a `pricing_tiers` entry or in `pricing_metadata`,
+and a wrong type for `up_to_input_tokens` or a metadata value, are also refused
+before any model request. These are config errors: a dry run, a run,
+`--pricing-check` and `--doctor` exit 2, `gate` exits 3 and an MCP tool returns
+an error. The [configuration schema](../reference/configuration-schema.md#models-and-discovery)
+lists the keys.
+
 A `null` input or output rate in a tier leaves the model unpriced, also when the
 model has its own input and output prices. `--pricing-check` reports `unknown`
 and exits 1, and `require_current_pricing` refuses the run. Before, such a model

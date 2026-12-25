@@ -3539,12 +3539,12 @@ _MODEL = "class Base(BaseModel):\n    {}: int\n\n"
 _MID = "class Mid(Base):\n    z: int\n"
 
 
-def _redeclared(tmp_path, between, b=None, first=None):
+def _redeclared(tmp_path, between, b=None, first=None, after=""):
     first = first or _MODEL.format("x")
     _files(
         tmp_path,
         {
-            "a.py": f"{_HEADER}{first}{between}\n\n" + _MODEL.format("y"),
+            "a.py": f"{_HEADER}{first}{between}\n\n" + _MODEL.format("y") + after,
             "b.py": b or f"from a import Base\n\n{_MID}",
             "c.py": "import b\n",
             "d.py": "import a\n",
@@ -3591,6 +3591,29 @@ def test_a_base_that_depends_on_when_the_import_ran_is_not_inferred(
 )
 def test_a_base_imported_after_its_file_has_run_is_the_last_one(tmp_path, between, b):
     report = _redeclared(tmp_path, between, b)
+
+    assert list(_schema(report)["properties"]) == ["y", "z"]
+    assert report["not_inferred"] == []
+
+
+@pytest.mark.parametrize(
+    "b",
+    [
+        f"from a import *\n\n{_MID}",
+        # The name is bound again, below the class that takes it.
+        f"from a import Base\n\n{_MID}\n\nclass Base(Base):\n    w: int\n",
+    ],
+)
+def test_a_base_taken_before_the_class_depends_on_the_import_order(tmp_path, b):
+    report = _redeclared(tmp_path, "from b import Mid", b)
+
+    assert list(_schema(report)["properties"]) == ["z"]
+    assert _not_inferred(report) == ["Base"]
+
+
+def test_a_cycle_that_does_not_run_the_class_keeps_the_last_base(tmp_path):
+    # d.py imports only a.py, so b.py first runs after both declarations.
+    report = _redeclared(tmp_path, "import d", after="import b\n")
 
     assert list(_schema(report)["properties"]) == ["y", "z"]
     assert report["not_inferred"] == []

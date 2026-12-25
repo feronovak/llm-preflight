@@ -63,13 +63,14 @@ only inside it, or written as `Outer.Inner`. Of a name declared more than 20
 times in one scope, only the last 20 declarations are read.
 
 One import-cycle case is checked for base classes. Your file takes the base with
-`from module import Base`, `module` declares or imports `Base` more than once,
-and between those lines `module` imports a file that is in an import cycle with
-both. Which `Base` you get then depends on which file is imported first, so it
-is listed under `not_inferred`. This applies to statements written directly at
-the top level of a file. Imports inside `if`, `try` or another block, the
-`__init__.py` files that an import runs, and a base passed on through a third
-file are not followed: there the last declaration can be drafted.
+`from module import Base` or `from module import *`, `module` declares or imports
+`Base` more than once, and between those lines `module` imports a file whose
+imports lead to yours without going back through `module`. Which `Base` you get
+then depends on which file is imported first, so it is listed under
+`not_inferred`. This applies to statements written directly at the top level of a
+file. A base written as `a.Base` after `import a`, imports inside `if`, `try` or
+another block, the `__init__.py` files that an import runs, and a base passed on
+through a third file are not followed: there the last declaration can be drafted.
 
 ## What it maps
 

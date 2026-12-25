@@ -8,6 +8,7 @@ checked, never as clean.
 
 from __future__ import annotations
 
+import ast
 import re
 from collections.abc import Callable, Iterable
 from dataclasses import replace
@@ -31,6 +32,9 @@ from .model_positions import (
 from .retirements import DEFAULT_MAX_AGE_DAYS, retirement_verdict
 
 _KWARGS = "**kwargs"
+# A number the API requires beside the values its limits apply to.
+_REQUIRED_NUMBER = "thinking.budget_tokens"
+_BLANKS = (" ", "\t", "\n", "\r")  # what a prefill may not end with
 _BEHAVIOUR_DATA = "behaviour data"
 # Reasons of a call judged against one model, which may not be printed.
 _OWN_MODEL = "the call's own model"
@@ -404,6 +408,49 @@ def _refused_turn(
     ], unread
 
 
+def _item(call: Call, node: ast.expr, key: str) -> ast.expr | None:
+    """What `{...}` or `dict(...)`, or a name bound to it, writes under `key`."""
+    node = call.scope.resolve(node).node
+    if isinstance(node, ast.Dict):
+        pairs = zip(node.keys, node.values)
+        found = {k.value: v for k, v in pairs if isinstance(k, ast.Constant)}
+    else:
+        found = {k.arg: k.value for k in getattr(node, "keywords", ())}
+    return found.get(key)
+
+
+def _last_text(call: Call, name: str) -> str | None:
+    """The written text the last message ends with; None when it is not written.
+
+    For a list argument that `writes_last_turn`.
+    """
+    messages = call.arguments[name].node
+    node = _item(call, messages.elts[-1], "content")  # type: ignore[attr-defined]
+    node = call.scope.resolve(node).node if node else None
+    if isinstance(node, ast.List | ast.Tuple):
+        node = _item(call, node.elts[-1], "text")
+        node = call.scope.resolve(node).node if node else None
+    if isinstance(node, ast.JoinedStr) and node.values:
+        node = node.values[-1]
+    value = node.value if isinstance(node, ast.Constant) else None
+    return value if isinstance(value, str) else None
+
+
+def _blank_turn(call: Call, rule: dict[str, Any]) -> _Conditional:
+    """A prefill the model takes whose written text ends in whitespace."""
+    name = rule["arguments"][0]
+    role, changed = call.last_role(name)
+    if role not in rule["roles"] or not call.writes_last_turn(name):
+        return [], set()
+    if not (_last_text(call, name) or "").endswith(_BLANKS):
+        return [], set()
+    wording = {
+        "message": "The API rejects a prefill that ends in whitespace.",
+        "fix": "Remove the whitespace at the end of the last message.",
+    }
+    return [(name, "may_break" if changed else "breaks", wording)], set()
+
+
 def _number(value: Any) -> bool:
     return isinstance(value, int | float) and not isinstance(value, bool)
 
@@ -420,7 +467,13 @@ def _outside_limits(
         return [], set()
     number, number_changed = call.read(argument)
     if number is ABSENT and not number_changed:
-        return [], set()
+        if argument != _REQUIRED_NUMBER:
+            return [], set()
+        wording = {
+            "message": f"The API requires {argument} here.",
+            "fix": f"Set {argument} to {limits['minimum']} or more.",
+        }
+        return [(argument, "breaks", wording)], set()
     changed = changed or number_changed
     root = argument.partition(".")[0]
     if not _number(number):
@@ -451,6 +504,9 @@ def _conditions(
     call: Call, rule: dict[str, Any], entry: dict[str, Any]
 ) -> Iterable[tuple[_Conditional, str]]:
     """What each condition of an entry finds, with the page that states it."""
+    # First: a finding it shares with `refused_with` is kept from the first.
+    if rule["match"] == "last_message_role" and entry["accepts"]:
+        yield _blank_turn(call, rule), entry["source_url"]
     if refusal := entry.get("refused_with"):
         refused = (
             _refused_turn if rule["match"] == "last_message_role" else _refused_value
@@ -617,8 +673,9 @@ def _site(
     unread = set(call.unread_fields)
     unread |= {_KWARGS} if call.unread else set()
     unread |= {"model"} if model_unread or not targets else set()
-    # An `extra_body` not read in full may replace any argument written out.
-    uncertain = model_unread or bool(call.unread_fields)
+    # An `extra_body` not read in full, which unreadable arguments may also
+    # hold, can replace any argument written out.
+    uncertain = model_unread or call.unread or bool(call.unread_fields)
     old_rows: list[str] = []  # review dates
     for target in targets:
         row = _row(call.provider, target, today)

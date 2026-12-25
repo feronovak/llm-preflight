@@ -625,3 +625,150 @@ def test_the_overlay_line_counts_a_call_whose_model_name_is_hidden(tmp_path, mod
     assert "Overlay: overlay.json" in output
     assert "judged 1 call;" in output
     assert "vertex_ai" not in output
+
+
+# A prefill the model takes, but not ending in whitespace (PREFL-1256).
+
+
+def _prefill(content):
+    return (
+        "[{'role': 'user', 'content': 'a'}, "
+        f"{{'role': 'assistant', 'content': {content}}}]"
+    )
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        "'{ '",
+        "'{\\n'",
+        "'{\\t'",
+        "f'{x} '",
+        "[{'type': 'text', 'text': 'a'}, {'type': 'text', 'text': 'b '}]",
+    ],
+    ids=["space", "newline", "tab", "f-string", "last text block"],
+)
+def test_a_prefill_ending_in_whitespace_breaks(tmp_path, content):
+    site = _site(tmp_path, _source("", HAIKU, _prefill(content)))
+
+    assert _findings(site) == {("messages", "breaks")}
+    assert site["result"] == "still_breaks"
+    assert "whitespace" in site["findings"][0]["message"]
+
+
+@pytest.mark.parametrize(
+    "messages",
+    [
+        _prefill("'a b'"),
+        _prefill("''"),
+        _prefill("f'a {x}'"),
+        _prefill("[{'type': 'text', 'text': 'a '}, {'type': 'text', 'text': 'b'}]"),
+        _prefill("[{'type': 'text', 'text': word}]"),
+        "[{'role': 'user', 'content': 'a '}]",
+    ],
+    ids=["inner", "empty", "value last", "earlier block", "value block", "user turn"],
+)
+def test_a_prefill_not_written_ending_in_whitespace_is_ok(tmp_path, messages):
+    assert _site(tmp_path, _source("", HAIKU, messages))["result"] == "ok"
+
+
+def test_whitespace_in_a_list_that_may_change_needs_review(tmp_path):
+    source = (
+        "import anthropic\n"
+        "client = anthropic.Anthropic()\n"
+        f"msgs = {_prefill(repr('{ '))}\n"
+        "tune(msgs)\n"
+        f"client.messages.create(model={HAIKU!r}, max_tokens=9, messages=msgs)\n"
+    )
+
+    assert _findings(_site(tmp_path, source)) == {("messages", "may_break")}
+
+
+def test_whitespace_breaks_beside_a_format_that_is_not_certain(tmp_path):
+    source = _source("output_format=fmt", HAIKU, _prefill("'{ '"))
+
+    assert _findings(_site(tmp_path, source)) == {("messages", "breaks")}
+
+
+def test_a_refused_prefill_is_reported_once_whatever_it_ends_with(tmp_path):
+    site = _site(tmp_path, _source("", NEW, _prefill("'{ '")))
+
+    (finding,) = site["findings"]
+    assert "whitespace" not in finding["message"]
+
+
+# `thinking` `enabled` needs `budget_tokens` (PREFL-1256).
+
+
+@pytest.mark.parametrize("model", [HAIKU, "claude-opus-4-6", "claude-sonnet-4-6"])
+def test_enabled_thinking_without_a_budget_breaks(tmp_path, model):
+    site = _site(tmp_path, _source("thinking={'type': 'enabled'}", model))
+
+    assert ("thinking.budget_tokens", "breaks") in _findings(site)
+    assert site["result"] == "still_breaks"
+
+
+@pytest.mark.parametrize(
+    "setup",
+    ["th = {'type': 'enabled'}\ntune(th)\n", "th = {'type': 'enabled', **more}\n"],
+    ids=["changed", "spread"],
+)
+def test_a_budget_that_may_be_added_is_not_a_break(tmp_path, setup):
+    source = (
+        "import anthropic\n"
+        "client = anthropic.Anthropic()\n"
+        f"{setup}client.messages.create(model={HAIKU!r}, max_tokens=9, thinking=th)\n"
+    )
+
+    site = _site(tmp_path, source)
+
+    assert ("thinking.budget_tokens", "breaks") not in _findings(site)
+    assert "thinking" in site["not_checked"]
+
+
+def test_disabled_thinking_needs_no_budget(tmp_path):
+    source = _source("thinking={'type': 'disabled'}", HAIKU)
+
+    assert _site(tmp_path, source)["result"] == "ok"
+
+
+# An unreadable `**kwargs` can hold an `extra_body` too (PREFL-1247).
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        "def ask(kw):\n    CALL(temperature=0, **kw)\n",
+        "def ask(more):\n    kw = {'temperature': 0, **more}\n    CALL(**kw)\n",
+        "kw = {}\ntune(kw)\nCALL(temperature=0, **kw)\n",
+    ],
+    ids=["parameter", "spread", "changed"],
+)
+def test_an_unread_argument_list_never_leaves_still_breaks(tmp_path, call):
+    call = call.replace("CALL(", f"client.messages.create(model={NEW!r}, ")
+
+    site = _site(tmp_path, f"import anthropic\n{call}")
+
+    assert _findings(site) == {("temperature", "may_break")}
+    assert site["result"] == "needs_review"
+    assert "**kwargs" in site["not_checked"]
+
+
+def test_an_unread_argument_list_keeps_the_exit_code(tmp_path):
+    source = (
+        "import anthropic\n"
+        "def ask(client, kw):\n"
+        f"    client.messages.create(model={NEW!r}, temperature=0, **kw)\n"
+    )
+
+    assert _gate(tmp_path, source) == 0
+
+
+def test_a_readable_argument_list_still_breaks(tmp_path):
+    source = (
+        "import anthropic\n"
+        "kw = {'temperature': 0}\n"
+        f"client.messages.create(model={NEW!r}, **kw)\n"
+    )
+
+    assert _site(tmp_path, source)["result"] == "still_breaks"

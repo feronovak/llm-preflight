@@ -31,7 +31,12 @@ from .call_sites import (
     unplaced_note,
     using,
 )
-from .config import apply_model_aliases, apply_smoke_mode, check_config
+from .config import (
+    apply_model_aliases,
+    apply_smoke_mode,
+    check_config,
+    load_config,
+)
 from .model_data import active, active_label
 from .providers import PROVIDER_DEFAULTS, bedrock_region
 from .redaction import redact_secrets
@@ -71,7 +76,8 @@ def load_json_object(path: Path) -> dict[str, Any]:
     models = config.get("models")
     if not isinstance(models, list) or not models:
         raise ValueError("config must list at least one entry under 'models'")
-    check_config(path)
+    # `migrate` takes rows that repeat a model one by one.
+    check_config(load_config(path), distinct_models=False)
     return apply_model_aliases(config)
 
 

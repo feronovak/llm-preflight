@@ -27,7 +27,7 @@ from ..catalog_watch import (
     snapshot_catalog,
 )
 from ..client import PROVIDER_DEFAULTS
-from ..config import load_json, load_prepared_config, validate_config_shape
+from ..config import check_config, load_json, load_prepared_config
 from ..contracts import without_prompt_files
 from ..eligibility import smoke_eligibility_report
 from ..presets import saved_config
@@ -455,7 +455,7 @@ def _watch_new_main(
     if include_approved:
         # As written in APPROVED: a masked header value would be sent as is.
         plan["models"] = approved_models + plan["models"]
-    validate_config_shape(plan)
+    check_config(plan)
     args.write_config.write_text(json.dumps(plan, indent=2) + "\n", encoding="utf-8")
     print(f"Wrote candidate benchmark config to {args.write_config}")
 
@@ -817,7 +817,7 @@ def catalog_main(argv: list[str]) -> None:
         config = saved_config(
             without_prompt_files(build_approved_config(watch_config, approved_config))
         )
-        validate_config_shape(config)
+        check_config(config)
         args.output.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
         print(f"Wrote approved-model benchmark config to {args.output}")
         return

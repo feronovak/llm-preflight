@@ -20,6 +20,7 @@ from .contracts import (
 )
 from .images import prepare_image_inputs
 from .presets import SUPPORTED_PRESETS, expand_presets
+from .pricing import require_valid_prices, resolve_pricing
 from .profiles import PROFILE_ALIASES, normalize_profile_selector, select_profiles
 from .redaction import redact_secrets
 
@@ -590,11 +591,18 @@ def _validate_stop_on(config: dict[str, Any]) -> None:
         )
 
 
-def check_config(path: Path) -> None:
-    """Refuse a config for any setting a run would refuse. Rows that repeat a
-    model pass: `migrate` and `pricing-refresh` take them row by row."""
-    config = apply_provider_presets(apply_model_aliases(load_config(path)))
-    validate_config_validations(config, distinct_models=False)
+def check_config(config: dict[str, Any], *, distinct_models: bool = True) -> None:
+    """Refuse unknown settings, wrong types, validation rules, presets, run
+    counts, prices, profile names and, unless `distinct_models` is off, rows
+    that repeat a model. Provider options and route rules are not checked
+    here; planning a run checks them."""
+    config = copy.deepcopy(config)
+    validate_config_shape(config)
+    _require_settings(config)
+    config = apply_provider_presets(apply_model_aliases(config))
+    validate_config_validations(config, distinct_models=distinct_models)
+    require_valid_prices(resolve_pricing(config.get("models", []))["models"])
+    selected_profiles(config, None)
 
 
 def validate_config_validations(

@@ -742,15 +742,20 @@ def test_pricing_refresh_keeps_a_prompt_file_config_loadable(tmp_path: Path) -> 
 
 @pytest.mark.parametrize("writer", ["prepare", "test"])
 @pytest.mark.parametrize(
-    ("row", "setting"),
-    [({"note": "x"}, "models[0].note"), ({"model": 5}, "model")],
+    ("rows", "setting"),
+    [
+        ([{"note": "x"}], "models[0].note"),
+        ([{"model": 5}], "model"),
+        ([{"input_cost_per_million": -1}], "input_cost_per_million"),
+        ([{}, {}], "distinct name"),
+    ],
 )
 def test_catalog_does_not_write_a_config_it_would_refuse(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     writer: str,
-    row: dict[str, Any],
+    rows: list[dict[str, Any]],
     setting: str,
 ) -> None:
     monkeypatch.setattr(
@@ -763,8 +768,8 @@ def test_catalog_does_not_write_a_config_it_would_refuse(
     config.update(max_requests=10, max_estimated_cost_usd=1)
     watch = _write(tmp_path, config)
     approved = tmp_path / "approved.json"
-    entry = {"provider": "mock", "model": "n", **row}
-    approved.write_text(json.dumps({"models": [entry], "approvals": []}))
+    entries = [{"provider": "mock", "model": "n", **row} for row in rows]
+    approved.write_text(json.dumps({"models": entries, "approvals": []}))
     written = tmp_path / "written.json"
     flag = "--against" if writer == "prepare" else "--approved"
 
@@ -778,7 +783,17 @@ def test_catalog_does_not_write_a_config_it_would_refuse(
     assert not written.exists()
 
 
-# Wrong values the settings table does not hold; loading refuses them too.
+def _priced_at(price: object) -> dict[str, Any]:
+    return {
+        "provider": "openai_compatible",
+        "model": "local",
+        "base_url": "https://example.com/v1",
+        "input_cost_per_million": price,
+        "output_cost_per_million": 1,
+    }
+
+
+# Wrong values the settings table does not hold; a run refuses them too.
 _REFUSED_ON_LOAD = [
     (
         {"validation": {"json_object": True, "allow_fenced_json": "yes"}},
@@ -790,6 +805,9 @@ _REFUSED_ON_LOAD = [
     ({"warmups": -1}, "warmups"),
     ({"concurrency": 0}, "concurrency"),
     ({"stop_on": "nope"}, "stop_on"),
+    ({"models": [_OLD_MODEL, _priced_at("1")]}, "input_cost_per_million"),
+    ({"models": [_OLD_MODEL, _priced_at(-1)]}, "input_cost_per_million"),
+    ({"profiles": "nope"}, "nope"),
 ]
 
 

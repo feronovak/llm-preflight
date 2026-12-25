@@ -4118,3 +4118,11 @@ def test_the_providers_own_host_is_listed_before_the_question(
     _paid_config(tmp_path, discovery=[source])
 
     assert _paid_call(tmp_path)["resultType"] == "input_required"
+
+
+def test_safe_workflow_names_the_swap_target():
+    flat = " ".join(mcp.SAFE_WORKFLOW.split())
+
+    assert "pass `to`" in flat
+    assert "`--audit-source . --to MODEL`" in flat
+    assert "`to` changes only `call_sites` and `call_summary`, never `decision`" in flat

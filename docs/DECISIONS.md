@@ -309,3 +309,16 @@ copies, such as `package-version`, still move in the pin pull request.
 
 **Consequence:** `docs/automation/github-action.md` states the limitation. Adding
 a source audit to the Action needs its own decision.
+
+## MCP saves the results of paid runs
+
+**Decision:** A live `run_preflight` writes its result to `results/` in the
+workspace, as a command-line run does, and names the file in `result_path`.
+Mock runs write nothing.
+
+**Why:** A paid result that only exists in one tool reply is lost when the
+client drops it, and a stopped run would lose everything that was paid for.
+
+**Consequence:** `run_preflight` is the one MCP tool that writes files. The
+folder must resolve inside the workspace; no tool argument picks it.
+

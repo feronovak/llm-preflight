@@ -31,9 +31,10 @@ A JSON file with a value of the wrong shape is such an error, exit 2:
 
 - an approved file or a `--from` result that is not an object, or whose `models` is not a list of objects
 - in `catalog test` and `catalog refresh`, an approved entry without a `model`, or with a list or object as `model` or `provider`
-- a number or boolean as `discovery`, also in commands that do not read it, such as `--contract-check`
-- a list or object as a model's or discovery source's `provider`, as `timeout_seconds` or as `retry.max_attempts`
-- a number or boolean as a `model` ID in a dry run, `--interactive` or `--doctor`, and in a live run on `openai`; on `foundry`, unless the entry has both of your own prices, in every command that looks up its price, such as `--pricing-check`, `--catalog` and `pricing-refresh`
+- in an approved file, `approvals` or `removals` that is not a list
+
+An unknown or wrong-typed setting in a config is an error of the same kind and
+names the setting; see [strict settings](configuration-schema.md#strict-settings).
 
 With `--interactive --approve-to`, a wrong-shaped approved file exits 2 after the run; the `error:` line names the saved result.
 

@@ -31,7 +31,12 @@ from .call_sites import (
     unplaced_note,
     using,
 )
-from .config import apply_model_aliases, apply_smoke_mode
+from .config import (
+    apply_model_aliases,
+    apply_smoke_mode,
+    check_config,
+    validate_config_shape,
+)
 from .model_data import active, active_label
 from .providers import PROVIDER_DEFAULTS, bedrock_region
 from .redaction import redact_secrets
@@ -73,15 +78,16 @@ def load_json_object(path: Path) -> dict[str, Any]:
         raise ValueError("config must list at least one entry under 'models'")
     if not isinstance(config.get("aliases", {}), dict):
         raise ValueError("'aliases' must be an object")  # noqa: TRY004
+    # Before the rows below, so a wrong type is reported by its setting.
+    validate_config_shape(copy.deepcopy(config))
+    config_as_read = config
     config = apply_model_aliases(config)
-    models = config["models"]
-    for model in models:
+    for model in config["models"]:
         if not isinstance(model, dict) or not isinstance(model.get("model"), str):
             raise ValueError(  # noqa: TRY004
                 "every 'models' entry must be an object with a 'model'"
             )
-        if not isinstance(model.get("provider", ""), str):
-            raise ValueError("'provider' must be a string")  # noqa: TRY004
+    check_config(config_as_read, runnable=False)
     return config
 
 

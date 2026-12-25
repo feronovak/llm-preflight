@@ -1,0 +1,961 @@
+"""Strict settings and the one loader every command uses."""
+
+from __future__ import annotations
+
+import json
+import sys
+import urllib.request
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from llm_preflight import (
+    attestation,
+    catalog,
+    client,
+    contract_draft,
+    interactive,
+    migrate,
+    plan,
+    runner,
+)
+from llm_preflight.cli import main
+from llm_preflight.commands import catalog as catalog_commands
+from llm_preflight.commands import init as init_command
+from llm_preflight.commands.catalog import catalog_output
+from llm_preflight.config import (
+    load_config,
+    load_prepared_config,
+    select_custom_prompt,
+    validate_config_shape,
+)
+from llm_preflight.contracts import profile_request_options
+from llm_preflight.mcp import _response
+
+pytestmark = pytest.mark.usefixtures("own_results")
+
+
+def _base() -> dict[str, Any]:
+    return {
+        "prompt": "hi",
+        "models": [
+            {
+                "provider": "mock",
+                "model": "m",
+                "response": "ok",
+                "input_cost_per_million": 0,
+                "output_cost_per_million": 0,
+            }
+        ],
+        "repetitions": 1,
+        "warmups": 0,
+    }
+
+
+def _write(tmp_path: Path, config: dict[str, Any]) -> Path:
+    path = tmp_path / "benchmark.json"
+    path.write_text(json.dumps(config), encoding="utf-8")
+    return path
+
+
+def cli(*argv: str) -> None:
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(sys, "argv", ["llm-preflight", *argv])
+        main()
+
+
+def mock_run(*argv: str) -> None:
+    """A mock run is never live evidence, so it exits 3."""
+    with pytest.raises(SystemExit) as caught:
+        cli(*argv)
+    assert caught.value.code == 3
+
+
+def _exit_and_error(
+    argv: list[str], capsys: pytest.CaptureFixture[str]
+) -> tuple[object, str]:
+    with pytest.raises(SystemExit) as caught:
+        cli(*argv)
+    return caught.value.code, capsys.readouterr().err
+
+
+_UNKNOWN = [
+    ({"repetition": 1}, "repetition"),
+    ({"request": {"max_token": 9}}, "request.max_token"),
+    ({"request": {"retry": {"attempts": 1}}}, "request.retry.attempts"),
+    ({"prompts": [{"name": "a", "prompt": "b", "sytem": "c"}]}, "prompts[0].sytem"),
+    ({"api_key": "x"}, "api_key"),
+    ({"models": [{"model": "m", "apikey_env": "X"}]}, "models[0].apikey_env"),
+    ({"aliases": {"a": {"model": "m", "urls": "x"}}}, "aliases.a.urls"),
+    ({"discovery": [{"provider": "openai", "max": 1}]}, "discovery[0].max"),
+    ({"environments": {"ci": {"warmup": 0}}}, "environments.ci.warmup"),
+]
+
+
+@pytest.mark.parametrize(("extra", "setting"), _UNKNOWN)
+def test_unknown_setting_is_refused(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    extra: dict[str, Any],
+    setting: str,
+) -> None:
+    path = _write(tmp_path, {**_base(), **extra})
+
+    code, error = _exit_and_error([str(path), "--dry-run"], capsys)
+
+    assert code == 2
+    assert f"unknown setting '{setting}'" in error
+
+
+def test_underscore_names_and_provider_owned_objects_are_not_checked(
+    tmp_path: Path,
+) -> None:
+    config = _base()
+    config["_note"] = 1
+    config["aliases"] = {"_comment": "why"}
+    config["request"] = {"provider_options": {"openai": {"anything": True}}}
+    config["models"][0].update(
+        _why="x", headers={"x-any": "1"}, capabilities={"new": 1}
+    )
+
+    load_prepared_config(_write(tmp_path, config))
+
+
+_WRONG = [
+    ({"repetitions": "5"}, "repetitions"),
+    ({"warmups": True}, "warmups"),
+    ({"concurrency": None}, "concurrency"),
+    ({"timeout_seconds": "30"}, "timeout_seconds"),
+    ({"max_requests": "50"}, "max_requests"),
+    ({"max_estimated_cost_usd": None}, "max_estimated_cost_usd"),
+    ({"require_current_pricing": "false"}, "require_current_pricing"),
+    ({"save_responses": "false"}, "save_responses"),
+    ({"presets": "json"}, "presets"),
+    ({"request": None}, "request"),
+    ({"request": {"temperature": "0"}}, "request.temperature"),
+    ({"request": {"max_output_tokens": None}}, "request.max_output_tokens"),
+    ({"request": {"retry": False}}, "request.retry"),
+    ({"request": {"retry": {"max_attempts": None}}}, "request.retry.max_attempts"),
+    ({"models": [{"provider": "mock", "model": 5}]}, "models[0].model"),
+    ({"models": [{"model": "m", "name": ["a"]}]}, "models[0].name"),
+    ({"discovery": {"provider": "openai"}}, "discovery"),
+    ({"discovery": ["openai"]}, "discovery[0]"),
+    ({"discovery": [{"provider": "openai", "limit": [1]}]}, "discovery[0].limit"),
+    ({"name": 7}, "name"),
+    ({"aliases": []}, "aliases"),
+    ({"aliases": {"old": "x"}}, "aliases.old"),
+    ({"environments": {"ci": {"warmups": "0"}}}, "environments.ci.warmups"),
+    (
+        {"models": [{"model": "m", "pricing_metadata": "https://example.com"}]},
+        "models[0].pricing_metadata",
+    ),
+    (
+        {"request": {"retry": {"jitter_seconds": 10**400}}},
+        "request.retry.jitter_seconds",
+    ),
+]
+
+
+@pytest.mark.parametrize(("extra", "setting"), _WRONG)
+def test_wrong_type_names_the_setting(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    extra: dict[str, Any],
+    setting: str,
+) -> None:
+    path = _write(tmp_path, {**_base(), **extra})
+
+    code, error = _exit_and_error([str(path), "--dry-run"], capsys)
+
+    assert code == 2
+    assert f"'{setting}' must be" in error
+
+    reply = _response(
+        {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {
+                "name": "validate_config",
+                "arguments": {"config": path.name},
+            },
+        },
+        tmp_path,
+    )
+    assert f"'{setting}' must be" in json.dumps(reply)
+
+    code, _ = _exit_and_error(["gate", str(path), "--records", str(tmp_path)], capsys)
+    assert code == 3
+
+
+@pytest.mark.parametrize("flags", [["--dry-run"], ["--no-save"]], ids=["plan", "run"])
+def test_a_null_prompt_is_not_a_prompt(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], flags: list[str]
+) -> None:
+    path = _write(tmp_path, {**_base(), "prompt": None})
+
+    code, error = _exit_and_error([str(path), *flags], capsys)
+
+    assert code == 2
+    assert "'prompt' must be a string, got null" in error
+
+
+def test_a_wrong_value_is_not_echoed(tmp_path: Path) -> None:
+    config = {**_base(), "request": "sk-secret-value"}
+
+    with pytest.raises(ValueError, match="'request' must be an object") as caught:
+        load_config(_write(tmp_path, config))
+
+    assert "sk-secret-value" not in str(caught.value)
+
+
+def test_no_request_before_config_is_checked(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    sent: list[object] = []
+
+    def record(*args: object, **kwargs: object) -> None:
+        sent.append(args)
+        raise AssertionError("no request may be sent")
+
+    monkeypatch.setattr(urllib.request.OpenerDirector, "open", record)
+    monkeypatch.setattr(client, "open_public_url", record)
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+    config = {
+        "prompt": "hi",
+        "models": [{"provider": "openai", "model": "gpt-5.4-mini"}],
+        "discovery": [{"provider": "openai", "limit": 1}],
+        "request": {"max_output_token": 1},
+    }
+    path = _write(tmp_path, config)
+
+    code, error = _exit_and_error([str(path), "--no-save"], capsys)
+
+    assert code == 2
+    assert "request.max_output_token" in error
+    assert sent == []
+
+
+def test_gate_and_run_prepare_the_same_config(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    config = {
+        "prompt": "hi",
+        "aliases": {"local": {"provider": "mock", "model": "m", "response": "ok"}},
+        "models": ["local"],
+        "presets": ["low-latency"],
+        "environments": {"ci": {"repetitions": 1, "warmups": 0}},
+    }
+    path = _write(tmp_path, config)
+    seen: dict[str, dict[str, Any]] = {}
+    provenance = attestation.provenance
+
+    def gate_reads(config: dict[str, Any], *args: Any) -> Any:
+        seen["gate"] = config
+        return provenance(config, *args)
+
+    def run_reads(config: dict[str, Any], *args: Any, **kwargs: Any) -> Any:
+        seen["run"] = config
+        raise ValueError("stop here")
+
+    monkeypatch.setattr(attestation, "provenance", gate_reads)
+    monkeypatch.setattr(runner, "run_benchmark", run_reads)
+
+    attestation.current_fingerprints(path, {"environment": "ci"})
+    _exit_and_error([str(path), "--env", "ci", "--no-save"], capsys)
+
+    def settings(prepared: dict[str, Any]) -> dict[str, Any]:
+        return {k: v for k, v in prepared.items() if not k.startswith("_")}
+
+    assert settings(seen["gate"]) == settings(seen["run"])
+    assert settings(seen["run"]) == settings(load_prepared_config(path, "ci"))
+
+
+@pytest.mark.parametrize("retry", [None, True, {}, {"max_attempts": 3}])
+def test_planned_attempts_equal_sent_attempts(
+    monkeypatch: pytest.MonkeyPatch, retry: object
+) -> None:
+    attempts: list[int] = []
+    request: dict[str, Any] = {"max_output_tokens": 8}
+    if retry is not None:
+        request["retry"] = retry
+    if isinstance(retry, dict):
+        retry.update(initial_delay_seconds=0, jitter_seconds=0)
+    model = {
+        "provider": "openai_compatible",
+        "model": "m",
+        "base_url": "https://example.com/v1",
+    }
+    adapter = client.create_client(model, 1)
+
+    def time_out(*args: object) -> None:
+        attempts.append(1)
+        raise TimeoutError("timed out")
+
+    monkeypatch.setattr(adapter, "_send", time_out)
+    monkeypatch.setattr(client.time, "sleep", lambda seconds: None)
+    adapter.run("hi", request)
+
+    config = {"prompt": "hi", "request": request, "repetitions": 1, "warmups": 0}
+    budget = plan.estimate_budget(config, [model])
+
+    assert budget["possible_requests"] == len(attempts)
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        {"presets": ["structured"], "request": {"max_tokens": 900}},
+        {"presets": ["low-latency"], "request": {"max_tokens": 900}},
+    ],
+)
+def test_explicit_max_tokens_beats_a_preset(
+    tmp_path: Path, extra: dict[str, Any]
+) -> None:
+    prepared = load_prepared_config(_write(tmp_path, {**_base(), **extra}))
+
+    assert client.reply_limit(prepared["request"]) == 900
+
+
+@pytest.mark.parametrize("consumer", [["raw_json"], {"a": 1}, 5])
+def test_a_consumer_that_is_not_a_string_is_a_config_error(
+    tmp_path: Path, consumer: object
+) -> None:
+    validation = {"json_object": True, "consumer": consumer}
+    path = _write(tmp_path, {**_base(), "validation": validation})
+
+    with pytest.raises(ValueError, match=r"validation\.consumer is not supported"):
+        plan.candidate_plan(path)
+
+
+@pytest.mark.parametrize("modalities", [5, True, 1.5])
+def test_output_modalities_that_are_not_a_list_read_as_not_set(
+    tmp_path: Path, modalities: object
+) -> None:
+    config = _base()
+    config["models"][0]["capabilities"] = {"output_modalities": modalities}
+
+    assert plan.candidate_plan(_write(tmp_path, config))["models"]
+
+
+def _prompt_limit(tmp_path: Path, extra: dict[str, Any]) -> int:
+    """The reply limit of a prompt that sets `max_tokens` 900."""
+    config = _base()
+    del config["prompt"]
+    config["prompts"] = [{"name": "p", "prompt": "hi", "request": {"max_tokens": 900}}]
+    prepared = load_prepared_config(_write(tmp_path, {**config, **extra}))
+    selected = select_custom_prompt(prepared, "p")
+    return client.reply_limit(selected["request"])
+
+
+@pytest.mark.parametrize("preset", ["low-latency", "structured"])
+def test_explicit_max_tokens_of_a_prompt_beats_a_preset(
+    tmp_path: Path, preset: str
+) -> None:
+    assert _prompt_limit(tmp_path, {"presets": [preset]}) == 900
+
+
+@pytest.mark.parametrize("limit", [256, 500])
+@pytest.mark.parametrize("presets", [[], ["json"], ["low-latency"]])
+def test_a_preset_does_not_decide_whether_the_run_limit_applies(
+    tmp_path: Path, limit: int, presets: list[str]
+) -> None:
+    extra = {"presets": presets, "request": {"max_output_tokens": limit}}
+
+    assert _prompt_limit(tmp_path, extra) == limit
+
+
+def test_explicit_max_tokens_of_a_prompt_beats_its_own_preset() -> None:
+    profile = {
+        "_custom_prompt": True,
+        "request": {"max_tokens": 900},
+        "presets": ["structured"],
+    }
+
+    assert client.reply_limit(profile_request_options({}, profile)) == 900
+
+
+def _two_prompts(preset: str) -> dict[str, Any]:
+    """Prompt `own` sets `max_tokens`; prompt `filled` leaves it to the preset."""
+    config = _base()
+    del config["prompt"]
+    config["presets"] = [preset]
+    config["prompts"] = [
+        {"name": "own", "prompt": "hi", "request": {"max_tokens": 900}},
+        {"name": "filled", "prompt": "hi"},
+    ]
+    return config
+
+
+@pytest.mark.parametrize("preset", ["low-latency", "structured"])
+def test_a_replay_sends_the_limits_of_the_saved_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, preset: str
+) -> None:
+    sent: list[int] = []
+    run = client.MockClient.run
+
+    def record(self: Any, prompt: str, options: dict[str, Any]) -> dict[str, Any]:
+        sent.append(client.reply_limit(options))
+        return run(self, prompt, options)
+
+    monkeypatch.setattr(client.MockClient, "run", record)
+    path = _write(tmp_path, _two_prompts(preset))
+    mock_run(str(path), "--tests", "own,filled", "--output-dir", str(tmp_path / "out"))
+    result = next((tmp_path / "out").glob("*[0-9a-f].json"))
+
+    mock_run(
+        "--replay",
+        str(result),
+        "--tests",
+        "own,filled",
+        "--no-save",
+        "--trust-result-routes",
+    )
+
+    assert sent == [900, 256, 900, 256]
+
+
+@pytest.mark.parametrize("writer", ["export", "prepare", "test"])
+def test_a_written_config_keeps_the_limits(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, writer: str
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    config = _two_prompts("low-latency")
+    # `catalog prepare` writes only a capped plan of models it can smoke test.
+    config["models"][0].update(catalog_type="text-ready", capabilities={"adapter": "x"})
+    config.update(max_requests=10, max_estimated_cost_usd=1)
+    watch = _write(tmp_path, config)
+    approved = tmp_path / "approved.json"
+    row = {**_base()["models"][0], "model": "n"}
+    approved.write_text(json.dumps({"models": [row], "approvals": []}))
+    written = tmp_path / "written.json"
+    monkeypatch.setattr(
+        catalog_commands,
+        "interactive_catalog_candidate_selection",
+        lambda candidates, **_: candidates,
+    )
+    if writer == "export":
+        config = interactive._export_config(load_prepared_config(watch))
+        written.write_text(json.dumps(config))
+    else:
+        flag = "--against" if writer == "prepare" else "--approved"
+        cli(
+            "catalog",
+            writer,
+            str(watch),
+            flag,
+            str(approved),
+            "--output",
+            str(written),
+        )
+
+    prepared = load_prepared_config(written)
+
+    limits = {
+        name: client.reply_limit(select_custom_prompt(prepared, name)["request"])
+        for name in ("own", "filled")
+    }
+    assert limits == {"own": 900, "filled": 256}
+
+
+def test_preset_on_a_non_object_provider_option_is_a_config_error(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    config = {
+        **_base(),
+        "presets": ["json"],
+        "request": {"provider_options": {"gemini": {"generationConfig": []}}},
+    }
+
+    code, error = _exit_and_error([str(_write(tmp_path, config)), "--dry-run"], capsys)
+
+    assert code == 2
+    assert "request.provider_options.gemini.generationConfig" in error
+
+
+@pytest.mark.parametrize("key", ["approvals", "removals"])
+def test_approved_file_history_must_be_a_list(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], key: str
+) -> None:
+    approved = tmp_path / "approved.json"
+    approved.write_text(
+        json.dumps({"models": [{"provider": "mock", "model": "m"}], key: 1}),
+        encoding="utf-8",
+    )
+
+    code, error = _exit_and_error(
+        ["models", "remove", "mock:m", "--approved", str(approved)], capsys
+    )
+
+    assert code == 2
+    assert f"'{key}' must be a list" in error
+
+
+def test_every_config_the_tool_writes_loads(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    written: list[Path] = []
+
+    def write(name: str, config: dict[str, Any]) -> Path:
+        path = tmp_path / name
+        path.write_text(json.dumps(config), encoding="utf-8")
+        written.append(path)
+        return path
+
+    write("starter.json", init_command.starter_config())
+    for provider, defaults in client.PROVIDER_DEFAULTS.items():
+        if provider in {"mock", "openai_compatible", "foundry", "bedrock"}:
+            continue
+        write(
+            f"{provider}.json",
+            init_command._provider_starter_config(
+                provider, "model-id", defaults["api_key_env"], ".env.local"
+            ),
+        )
+    cli("catalog", "init", "watch", "--providers", "all")
+    written.append(tmp_path / "watch" / "watch.json")
+    watch = write("local-watch.json", _base())
+    approved = tmp_path / "approved.json"
+    approved.write_text(
+        json.dumps(
+            {
+                "models": [
+                    {
+                        "provider": "mock",
+                        "model": "n",
+                        "input_cost_per_million": 0,
+                        "output_cost_per_million": 0,
+                    }
+                ],
+                "approvals": [],
+            }
+        ),
+        encoding="utf-8",
+    )
+    cli(
+        "catalog",
+        "test",
+        str(watch),
+        "--approved",
+        str(approved),
+        "--output",
+        "approved-run.json",
+    )
+    written.append(tmp_path / "approved-run.json")
+    mock_run(str(watch), "--json", "--output-dir", "results")
+    capsys.readouterr()
+    result = next((tmp_path / "results").glob("*[0-9a-f].json"))
+    write("source.json", json.loads(result.read_text())["source_config"])
+    mock_run(str(watch), "--changed-since", str(approved), "--output-dir", "changed")
+    changed = next((tmp_path / "changed").glob("*[0-9a-f].json"))
+    write("changed.json", json.loads(changed.read_text())["source_config"])
+
+    prepared = load_prepared_config(watch)
+    write("exported.json", interactive._export_config(prepared))
+    rows = [{"provider": "mock", "model": "next"}]
+    write("candidate.json", migrate._candidate_config(prepared, rows))
+    draft = contract_draft.build_report(
+        Path(__file__).parent.parent / "examples" / "contract-draft"
+    )
+    write("draft.json", draft["config"])
+
+    for path in written:
+        load_prepared_config(path)
+    mock_run("--replay", str(result), "--no-save", "--trust-result-routes")
+
+
+@pytest.mark.parametrize(
+    "path",
+    sorted(
+        path
+        for path in Path(__file__).parent.parent.glob("examples/**/*.json")
+        if '"models"' in path.read_text(encoding="utf-8")
+        and '"prompt' in path.read_text(encoding="utf-8")
+        and "reports" not in path.parts
+    ),
+    ids=lambda path: path.name,
+)
+def test_every_example_config_loads(path: Path) -> None:
+    load_prepared_config(path)
+
+
+_LISTED = {
+    "id": "gpt-x",
+    "name": "models/gemini-x",
+    "created": 1,
+    "owned_by": "x",
+    "display_name": "X",
+    "created_at": "2026-01-01",
+    "supportedGenerationMethods": ["generateContent"],
+    "endpoints": ["chat"],
+    "pricing": {"prompt": "0.000001", "completion": "0.000002"},
+    "architecture": {"output_modalities": ["text"]},
+    "context_length": 1000,
+}
+
+
+@pytest.mark.parametrize("provider", sorted(catalog.DISCOVERERS))
+def test_every_discovered_row_loads(
+    monkeypatch: pytest.MonkeyPatch, provider: str
+) -> None:
+    """`catalog prepare` and `--changed-since` write these rows into configs."""
+    payload = {"data": [_LISTED], "models": [_LISTED]}
+    monkeypatch.setattr(catalog, "_get_json", lambda *args, **kwargs: payload)
+    for defaults in client.PROVIDER_DEFAULTS.values():
+        if key := defaults.get("api_key_env"):
+            monkeypatch.setenv(key, "test-key")
+    source = {"provider": provider, "limit": 1}
+    if provider == "openai_compatible":
+        source["base_url"] = "https://example.com/v1"
+
+    rows = catalog_output(catalog.resolve_models({"discovery": [source]}))
+
+    assert rows
+    validate_config_shape({"prompt": "hi", "models": rows, "discovery": []})
+
+
+_OLD_MODEL = {"provider": "openai", "model": "gpt-4"}
+
+
+@pytest.mark.parametrize("flags", [[], ["--ci"], ["--output", "candidate.json"]])
+@pytest.mark.parametrize(
+    ("extra", "setting"),
+    [
+        ({"repetition": 1}, "repetition"),
+        ({"concurrency": "x"}, "concurrency"),
+        ({"models": [{**_OLD_MODEL, "apikey_env": "X"}]}, "models[0].apikey_env"),
+        ({"environments": {"ci": {"warmup": 1}}}, "environments.ci.warmup"),
+    ],
+)
+def test_migrate_refuses_a_loose_source_config(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    flags: list[str],
+    extra: dict[str, Any],
+    setting: str,
+) -> None:
+    path = _write(tmp_path, {"prompt": "hi", "models": [_OLD_MODEL], **extra})
+
+    code, error = _exit_and_error(["migrate", str(path), *flags], capsys)
+
+    assert code == 2
+    assert f"'{setting}'" in error
+    assert not (tmp_path / "candidate.json").exists()
+
+
+@pytest.mark.parametrize(
+    ("model_id", "provider", "options"),
+    [
+        ("command-light", "cohere", {"service_tier": ["x"]}),
+        ("mistral-large-4", "mistral", {"service_tier": ["x"]}),
+        ("claude-fable-5-1", "anthropic", {"tool_choice": {"type": ["x"]}}),
+        ("kimi-k3.1-pro", "moonshot", {"reasoning_effort": []}),
+        ("MiniMax-M3", "minimax", {"thinking": {"type": ["x"]}}),
+        ("MiniMax-M3", "minimax", {"reasoning_effort": []}),
+    ],
+)
+def test_a_list_where_a_provider_option_is_a_word_is_a_config_error(
+    tmp_path: Path, model_id: str, provider: str, options: dict[str, Any]
+) -> None:
+    config = {
+        "prompt": "hi",
+        "models": [{"provider": provider, "model": model_id}],
+        "request": {"provider_options": {provider: options}},
+    }
+
+    with pytest.raises(ValueError):
+        plan.candidate_plan(_write(tmp_path, config))
+
+
+def test_a_list_as_glm_reasoning_effort_is_a_config_error() -> None:
+    adapter = client.create_client({"provider": "zai", "model": "glm-5.3"}, 1)
+
+    with pytest.raises(ValueError, match="reasoning effort"):
+        adapter.body("hi", {"provider_options": {"zai": {"reasoning_effort": []}}})
+
+
+_MOCK = {"provider": "mock", "model": "m", "response": "ok"}
+
+
+@pytest.mark.parametrize(
+    ("extra", "environment", "message"),
+    [
+        ({"environments": {"_note": "why"}}, "_note", "environments._note"),
+        (
+            {"aliases": {"_note": "why"}, "models": ["_note"]},
+            None,
+            "unknown alias '_note'",
+        ),
+        ({"environments": {"ci": {"models": ["gone"]}}}, "ci", "unknown alias 'gone'"),
+        (
+            {"environments": {"ci": {"models": [{"provider": "mock"}]}}},
+            "ci",
+            "models[0] requires 'model'",
+        ),
+        (
+            {"aliases": {"a": {"provider": "mock"}}, "models": ["a"]},
+            None,
+            "aliases.a requires 'model'",
+        ),
+        (
+            {"environments": {"ci": {"prompts": [{"prompt": "hi"}]}}},
+            "ci",
+            "prompts[0] requires 'name'",
+        ),
+        (
+            {"environments": {"ci": {"prompts": [{"name": "p"}]}}},
+            "ci",
+            "prompts[0] requires a non-empty 'prompt'",
+        ),
+    ],
+)
+def test_an_overlay_or_alias_that_leaves_a_key_out_is_a_config_error(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    extra: dict[str, Any],
+    environment: str | None,
+    message: str,
+) -> None:
+    path = _write(tmp_path, {"prompt": "hi", "models": [_MOCK], **extra})
+    flags = ["--env", environment] if environment else []
+
+    code, error = _exit_and_error([str(path), *flags, "--dry-run"], capsys)
+
+    assert code == 2
+    assert message in error
+
+
+def test_pricing_refresh_keeps_a_prompt_file_config_loadable(tmp_path: Path) -> None:
+    (tmp_path / "p.txt").write_text("hi", encoding="utf-8")
+    config = _base()
+    del config["prompt"]
+    config["prompts"] = [{"name": "p", "prompt_file": "p.txt"}]
+    path = _write(tmp_path, config)
+
+    cli("pricing-refresh", str(path), "--write", "--offline")
+
+    assert json.loads(path.read_text())["prompts"] == config["prompts"]
+    load_config(path)
+
+
+@pytest.mark.parametrize("writer", ["prepare", "test"])
+@pytest.mark.parametrize(
+    ("rows", "setting"),
+    [
+        ([{"note": "x"}], "models[0].note"),
+        ([{"model": 5}], "model"),
+        ([{"input_cost_per_million": -1}], "input_cost_per_million"),
+        ([{}, {}], "distinct name"),
+    ],
+)
+def test_catalog_does_not_write_a_config_it_would_refuse(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    writer: str,
+    rows: list[dict[str, Any]],
+    setting: str,
+) -> None:
+    monkeypatch.setattr(
+        catalog_commands,
+        "interactive_catalog_candidate_selection",
+        lambda candidates, **_: candidates,
+    )
+    config = _base()
+    config["models"][0].update(catalog_type="text-ready", capabilities={"adapter": "x"})
+    config.update(max_requests=10, max_estimated_cost_usd=1)
+    watch = _write(tmp_path, config)
+    approved = tmp_path / "approved.json"
+    entries = [{"provider": "mock", "model": "n", **row} for row in rows]
+    approved.write_text(json.dumps({"models": entries, "approvals": []}))
+    written = tmp_path / "written.json"
+    flag = "--against" if writer == "prepare" else "--approved"
+
+    code, error = _exit_and_error(
+        ["catalog", writer, str(watch), flag, str(approved), "--output", str(written)],
+        capsys,
+    )
+
+    assert code == 2
+    assert setting in error
+    assert not written.exists()
+
+
+def _priced_at(price: object) -> dict[str, Any]:
+    return {
+        "provider": "openai_compatible",
+        "model": "local",
+        "base_url": "https://example.com/v1",
+        "input_cost_per_million": price,
+        "output_cost_per_million": 1,
+    }
+
+
+_PROMPT = {"name": "p", "prompt": "a"}
+_PASSING = {"name": "a", "response": "{}", "expect": "pass"}
+_FAILING = {"name": "b", "response": "x", "expect": "fail"}
+
+# Wrong values the settings table does not hold; a run refuses them too.
+_REFUSED_ON_LOAD = [
+    (
+        {"validation": {"json_object": True, "allow_fenced_json": "yes"}},
+        "allow_fenced_json",
+    ),
+    ({"validation": {"json_object": True, "consumer": ["raw_json"]}}, "consumer"),
+    ({"validation": {"nope": 1}}, "nope"),
+    ({"presets": ["nope"]}, "nope"),
+    ({"warmups": -1}, "warmups"),
+    ({"concurrency": 0}, "concurrency"),
+    ({"stop_on": "nope"}, "stop_on"),
+    ({"models": [_OLD_MODEL, _priced_at("1")]}, "input_cost_per_million"),
+    ({"models": [_OLD_MODEL, _priced_at(-1)]}, "input_cost_per_million"),
+    ({"profiles": "nope"}, "nope"),
+    (
+        {"validation": {"json_object": True}, "validation_fixtures": []},
+        "validation_fixtures",
+    ),
+    (
+        {"validation": {"json_object": True}, "validation_fixtures": [_PASSING]},
+        "validation_fixtures",
+    ),
+    ({"validation_fixtures": [_PASSING, _FAILING]}, "validation_fixtures"),
+    ({"tools": [{"name": "t", "description": "d"}]}, "tools[0]"),
+    ({"prompts": [{**_PROMPT, "validation": {"nope": 1}}]}, "nope"),
+    (
+        {
+            "prompts": [
+                {
+                    **_PROMPT,
+                    "validation": {"json_object": True},
+                    "validation_fixtures": [],
+                }
+            ]
+        },
+        "validation_fixtures",
+    ),
+    ({"repetitions": -1}, "repetitions"),
+    ({"suite_repetitions": -1}, "suite_repetitions"),
+    (
+        {"presets": ["json"], "request": {"provider_options": {"openai": "x"}}},
+        "openai",
+    ),
+]
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        ["migrate"],
+        ["migrate", "--ci"],
+        ["pricing-refresh", "--offline"],
+    ],
+    ids=" ".join,
+)
+@pytest.mark.parametrize(("extra", "named"), _REFUSED_ON_LOAD)
+def test_a_command_refuses_what_a_run_refuses(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    command: list[str],
+    extra: dict[str, Any],
+    named: str,
+) -> None:
+    path = _write(tmp_path, {"prompt": "hi", "models": [_OLD_MODEL], **extra})
+
+    run_code, run_error = _exit_and_error([str(path), "--dry-run"], capsys)
+    code, error = _exit_and_error([command[0], str(path), *command[1:]], capsys)
+
+    assert run_code == code == 2
+    assert named in run_error and named in error
+
+
+_RETIRED = {"provider": "openai", "model": "gpt-4"}
+
+
+@pytest.mark.parametrize(
+    ("command", "expected"),
+    [
+        (["migrate"], 0),
+        (["migrate", "--ci"], 1),
+        (["pricing-refresh", "--offline"], 0),
+    ],
+    ids=["migrate", "migrate --ci", "pricing-refresh"],
+)
+@pytest.mark.parametrize(
+    "extra",
+    [
+        {"prompts": [{"name": "p", "prompt": "a", "presets": ["nope"]}]},
+        {"request": {"provider_options": {"openai": {"n": 2}}}},
+        {"models": [_RETIRED, _RETIRED]},
+        {"max_requests": 0},
+        {"max_estimated_cost_usd": -1},
+        {"discovery": [{"provider": "nope"}]},
+    ],
+    ids=[
+        "preset-in-a-prompt",
+        "provider-option",
+        "repeated-model",
+        "max-requests",
+        "cost-limit",
+        "discovery",
+    ],
+)
+def test_migrate_and_pricing_refresh_leave_the_rest_to_a_run(
+    tmp_path: Path,
+    command: list[str],
+    expected: int,
+    extra: dict[str, Any],
+) -> None:
+    path = _write(tmp_path, {"prompt": "hi", "models": [_RETIRED], **extra})
+
+    try:
+        cli(command[0], str(path), *command[1:])
+        code: object = 0
+    except SystemExit as exc:
+        code = exc.code
+
+    assert code == expected
+
+
+@pytest.mark.parametrize(("flags", "expected"), [([], 0), (["--ci"], 1)])
+@pytest.mark.parametrize(
+    "extra",
+    [
+        {},
+        {"approvals": []},
+        {"prompts": [{"name": "p", "prompt_file": "gone.txt"}]},
+        {"prompts": [{"name": "p", "prompt_file": "gone.txt"}], "profiles": "p"},
+        {"prompts": [{"name": "p", "prompt": "a"}] * 2},
+        {"prompts": [{"prompt": "a"}]},
+        {"prompts": [{"name": "strict-json-extraction", "prompt": "a"}]},
+        {"prompt": "a", "request": {"input_images": [{"path": "gone.png"}]}},
+    ],
+    ids=[
+        "models-only",
+        "approved-file",
+        "missing-prompt-file",
+        "profile-of-a-prompt-file",
+        "repeated-prompt-name",
+        "prompt-without-name",
+        "prompt-named-like-a-test",
+        "missing-image",
+    ],
+)
+def test_migrate_needs_no_prompt_to_give_its_verdict(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    extra: dict[str, Any],
+    flags: list[str],
+    expected: int,
+) -> None:
+    path = _write(tmp_path, {"models": [_RETIRED], **extra})
+    code: object = 0
+
+    try:
+        cli("migrate", str(path), *flags)
+    except SystemExit as caught:
+        code = caught.code
+
+    assert code == expected
+    assert "gpt-4" in capsys.readouterr().out

@@ -27,19 +27,15 @@ from ..catalog_watch import filter_changed_models
 from ..change_plan import git_change_plan, unreadable_note
 from ..client import PROVIDER_DEFAULTS
 from ..config import (
-    apply_environment,
     apply_migration_check,
-    apply_model_aliases,
-    apply_provider_presets,
     apply_smoke_mode,
     canonical_test_selector,
     load_config,
     load_json,
+    prepare_config,
     require_prompt_selection,
     select_custom_prompt,
     validate_config_shape,
-    validate_config_validations,
-    validate_prompt_type,
 )
 from ..contracts import (
     check_contract,
@@ -270,18 +266,6 @@ def _load_quick_env_file(args: argparse.Namespace) -> None:
     env.load_env_file(env_file)
 
 
-def _live_run_reads_id_as_text(model: dict[str, Any]) -> bool:
-    """Whether a live run on this route needs the model ID to be text.
-
-    OpenAI reads it to build the request. Foundry reads it to look up a bundled
-    price, which an entry with both of its own prices skips.
-    """
-    if model.get("provider") == "foundry":
-        prices = ("input_cost_per_million", "output_cost_per_million")
-        return any(model.get(key) is None for key in prices)
-    return model.get("provider") == "openai"
-
-
 def _changed_since_models(parser: argparse.ArgumentParser, previous: Any) -> list:
     """Return the models of a prior catalog: a list or ``{"models": [...]}``."""
     models = previous.get("models") if isinstance(previous, dict) else previous
@@ -421,10 +405,7 @@ def execute(
             deferred_env_path = args.config
         config = load_config(args.config)
         config["_source_config_path"] = str(args.config.resolve())
-    config = apply_environment(config, args.environment_name)
-    config = apply_model_aliases(config)
-    config = apply_provider_presets(config)
-    validate_config_validations(config)
+    config = prepare_config(config, args.environment_name)
     # After the `--env` overlay, which may name its own `env_file`. Interactive
     # runs wait for the selection unless discovery or the doctor needs keys.
     if deferred_env_path is not None and (
@@ -511,9 +492,6 @@ def execute(
             raise SystemExit(1)
         return None
     if args.doctor:
-        planning.require_text_model_ids(config.get("models", []))
-        if not args.prompt_name and not args.interactive:
-            validate_prompt_type(config)
         report_data = doctor.doctor_report(
             config, environment, today=retirement_data.today_utc()
         )
@@ -607,11 +585,6 @@ def execute(
                 )
             elif args.quick:
                 _load_quick_env_file(args)
-    validate_prompt_type(config)
-    # Other live routes send a number as it is, so they keep running.
-    planning.require_text_model_ids(
-        [m for m in config.get("models", []) if _live_run_reads_id_as_text(m)]
-    )
     if args.dry_run:
         require_prompt_selection(config, profile_selector or config.get("profiles"))
         plan = planning.dry_run_plan(

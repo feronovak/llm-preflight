@@ -16,6 +16,7 @@ from .contracts import (
     contract_fixtures_declared,
     without_prompt_files,
 )
+from .presets import saved_config
 from .profiles import BUILTIN_PROFILES
 from .redaction import mask_base_urls, redact_secrets, without_private_fields
 
@@ -250,7 +251,7 @@ def _choose_stop(
 
 
 def _export_config(config: dict[str, Any]) -> dict[str, Any]:
-    config = without_prompt_files(config)
+    config = saved_config(without_prompt_files(config))
     payload = redact_secrets(without_private_fields(config))
     scopes = [(config, payload)]
     scopes.extend(zip(config.get("prompts", []), payload.get("prompts", [])))

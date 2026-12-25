@@ -114,6 +114,7 @@ critical-paths:       # a wrong verdict here ships a cost or trust figure users 
   - llm_preflight/plan.py # its budget and plan bound what a paid run may spend and what a receipt hashes
   - llm_preflight/compare.py # a wrong comparison passes a regression through --ci; replay picks where keys are sent
   - llm_preflight/runner.py # it sends the paid requests, applies the stop rules and validations, and saves the result
+  - llm_preflight/catalog_watch.py # it picks which models a --changed-since run tests and writes the approved run config
   - llm_preflight/canary.py # a wrong drift comparison lets a changed model or contract pass the canary
   - llm_preflight/contract_draft.py # it writes the contract later runs validate against and sets an exit code
   - llm_preflight/decision.py # a wrong pass/inconclusive verdict ships a trust or cost decision users act on

@@ -22,6 +22,7 @@ from ..approval import (
 from ..attestation import DEFAULT_SELECTION, current_fingerprints
 from ..config import (
     canonical_test_selector,
+    load_prepared_config,
     require_prompt_selection,
     selected_profiles,
 )
@@ -129,13 +130,10 @@ def _canary_fingerprints(
 
 def _canary_approve(args: argparse.Namespace) -> None:
     fingerprints, _tests = _canary_fingerprints(args.config, args.tests)
-    config = planning.load_candidate_config(args.config)
+    config = load_prepared_config(args.config)
     require_prompt_selection(config, args.tests or config.get("profiles"))
     now = datetime.now(timezone.utc)
-    try:
-        plan = planning.dry_run_plan(config, args.tests, today=now.date())
-    except (TypeError, AttributeError):
-        raise ValueError("config has a value of the wrong type") from None
+    plan = planning.dry_run_plan(config, args.tests, today=now.date())
     print(redact_secrets(reporting.format_dry_run_plan(plan)), end="")
     if plan["budget_limits"]["violations"]:
         raise ValueError(plan["budget_limits"]["violations"][0])
@@ -203,7 +201,7 @@ def _canary_run(args: argparse.Namespace) -> None:
     fingerprints, tests = _canary_fingerprints(args.config, args.tests)
     contract = canary.contract_of(fingerprints, fingerprints["selection_sha256"])
     baseline = _canary_baseline(args)
-    config = planning.load_candidate_config(args.config)
+    config = load_prepared_config(args.config)
     approval = _canary_load_optional(args.approval)
     paid = any(model.get("provider") != "mock" for model in config["models"])
     if args.fingerprint_out and args.fingerprint_out.exists() and not args.replace:

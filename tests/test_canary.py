@@ -7,7 +7,7 @@ import pytest
 
 from llm_preflight import canary, cli, runner
 from llm_preflight import plan as planning
-from llm_preflight.config import load_config
+from llm_preflight.config import load_config, load_prepared_config
 from llm_preflight.retirements import retirement_report, today_utc
 
 MARKER = "ÜBER-ß-secret-marker"
@@ -446,7 +446,7 @@ def test_json_report_keeps_run_day_status_unchanged(canary_env):
     status = report_of(canary_env.run("--format", "json")[1])["status"]
 
     plan = planning.dry_run_plan(
-        planning.load_candidate_config(canary_env.config), None, today=today_utc()
+        load_prepared_config(canary_env.config), None, today=today_utc()
     )
     assert status == {key: plan[key] for key in ("pricing_coverage", "retirements")}
 

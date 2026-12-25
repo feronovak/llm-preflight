@@ -11,7 +11,7 @@ from urllib.parse import urlsplit, urlunsplit
 
 from . import redaction
 from .client import needs_mistral_top_p, supports_temperature
-from .presets import expand_presets
+from .presets import PresetLimit, expand_presets
 from .profiles import (
     OUTPUT_VALIDATOR_VERSION,
     evaluate_consumer_response,
@@ -579,6 +579,13 @@ def profile_request_options(
     profile_presets = [str(item) for item in profile.get("presets") or []]
     if profile.get("_custom_prompt"):
         options.update(profile_request)
+        # A limit a preset filled is not the run's choice; the prompt's own wins.
+        if (
+            "max_tokens" in profile_request
+            and "max_output_tokens" not in profile_request
+            and isinstance(options.get("max_output_tokens"), PresetLimit)
+        ):
+            del options["max_output_tokens"]
         if profile_presets:
             options = expand_presets(options, profile_presets)
         if presets:

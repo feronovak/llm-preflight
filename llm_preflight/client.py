@@ -526,7 +526,7 @@ def validate_native_request_options(
                 "require adaptive reasoning"
             )
         choice = provider_options.get("tool_choice", {"type": "auto"})
-        if not isinstance(choice, dict) or choice.get("type") not in {"auto", "none"}:
+        if not isinstance(choice, dict) or choice.get("type") not in ("auto", "none"):
             raise ValueError(
                 "Fable/Mythos 5.1, Fable/Mythos 5.2, Opus 5.6 and Sonnet 5.6 "
                 "do not support forced tool choice"
@@ -573,7 +573,7 @@ def validate_native_request_options(
             raise ValueError(
                 f"the native {provider} adapter currently supports text only"
             )
-        if provider_options.get("service_tier", "standard") not in {"standard", "auto"}:
+        if provider_options.get("service_tier", "standard") not in ("standard", "auto"):
             raise ValueError("native provider service_tier requires standard pricing")
         hosted = {"tools", "documents", "connectors", "web_search"}
         if provider == "foundry":
@@ -598,7 +598,7 @@ def validate_native_request_options(
             )
         if "thinking" in provider_options or provider_options.get(
             "reasoning_effort", "max"
-        ) not in {"low", "high", "max"}:
+        ) not in ("low", "high", "max"):
             raise ValueError(
                 "Kimi K3.1 requires reasoning_effort low, high, or max; remove thinking"
             )
@@ -617,19 +617,19 @@ def validate_native_request_options(
             raise ValueError("MiniMax text preflight requires reasoning_split=true")
         thinking = provider_options.get("thinking", {"type": "adaptive"})
         allowed = (
-            {"adaptive"}
+            ("adaptive",)
             if model["model"] in _MINIMAX_ADAPTIVE_ONLY_MODELS
-            else {"adaptive", "disabled"}
+            else ("adaptive", "disabled")
         )
         if not isinstance(thinking, dict) or thinking.get("type") not in allowed:
             raise ValueError("MiniMax reasoning requires a supported thinking type")
-        if provider_options.get("reasoning_effort", "max") not in {
+        if provider_options.get("reasoning_effort", "max") not in (
             "low",
             "medium",
             "high",
             "xhigh",
             "max",
-        }:
+        ):
             raise ValueError("MiniMax reasoning effort is unsupported")
     if provider == "zai" and model.get("model") in {
         "glm-5.3",
@@ -686,10 +686,8 @@ def observed_model(values: Iterable[Any]) -> str | list[str] | None:
     return distinct.pop() if len(distinct) == 1 else sorted(distinct)
 
 
-def _retry_config(options: dict[str, Any]) -> dict[str, Any]:
+def retry_config(options: dict[str, Any]) -> dict[str, Any]:
     configured = options.get("retry", {})
-    if configured is True:
-        configured = {}
     if not isinstance(configured, dict):
         configured = {}
     return {
@@ -982,7 +980,7 @@ class ProviderClient(ABC):
                 failure_category="credentials",
             )
 
-        retry = _retry_config(request_options)
+        retry = retry_config(request_options)
         retry_reasons: list[str] = []
         for attempt in itertools.count(1):
             attempt_started = time.perf_counter()
@@ -1438,7 +1436,7 @@ class ZaiClient(NativeTextClient):
                 or thinking.get("type", "enabled") != "enabled"
             ):
                 raise ValueError("GLM-5.3 requires enabled reasoning")
-            if body.get("reasoning_effort", "max") not in {"low", "high", "max"}:
+            if body.get("reasoning_effort", "max") not in ("low", "high", "max"):
                 raise ValueError("GLM-5.3 reasoning effort must be low, high, or max")
         return body
 

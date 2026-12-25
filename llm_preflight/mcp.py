@@ -335,21 +335,13 @@ def _prompt_file_error(path: Path, parsed: Any) -> ValueError | None:
 
 
 def _config(path: Path) -> dict[str, Any]:
-    from .config import (
-        apply_model_aliases,
-        apply_provider_presets,
-        load_config,
-        validate_config_validations,
-    )
+    from .config import load_prepared_config
 
     parsed = _config_json(path)
     try:
-        loaded = load_config(path)
+        return load_prepared_config(path)
     except UnicodeDecodeError as exc:
         raise _prompt_file_error(path, parsed) or exc from exc
-    config = apply_provider_presets(apply_model_aliases(loaded))
-    validate_config_validations(config)
-    return config
 
 
 def _readonly_config(path: Path) -> dict[str, Any]:
@@ -553,10 +545,8 @@ def _call(
         )
     if name == "validate_config":
         from . import catalog, doctor
-        from .config import validate_prompt_type
 
         config = _readonly_config(_path(arguments["config"], workspace))
-        validate_prompt_type(config)
         models = catalog.resolve_models(config)
         checks = [
             {"ok": False, "model": str(model["model"]), "message": message}
@@ -575,10 +565,9 @@ def _call(
     if name == "dry_run_plan":
         from . import plan as planning
         from . import retirements
-        from .config import require_prompt_selection, validate_prompt_type
+        from .config import require_prompt_selection
 
         config = _readonly_config(_path(arguments["config"], workspace))
-        validate_prompt_type(config)
         require_prompt_selection(config, config.get("profiles"))
         today = retirements.today_utc()
         plan = planning.dry_run_plan(config, today=today, pricing_evidence=True)
@@ -674,11 +663,9 @@ def _call(
     if name == "run_preflight":
         from . import plan as planning
         from . import runner
-        from .config import validate_prompt_type
 
         config_path = _path(arguments["config"], workspace)
         config = _config(config_path)
-        validate_prompt_type(config)
         config["_source_config_path"] = str(config_path)
         live = bool(config.get("discovery")) or any(
             model.get("provider") != "mock" for model in config.get("models", [])

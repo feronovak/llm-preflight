@@ -12,7 +12,7 @@ from typing import Any
 from .. import model_data, reporting, runner
 from .. import plan as planning
 from .. import retirements as retirement_data
-from ..config import selected_profiles
+from ..config import load_prepared_config, selected_profiles
 from ..git import run_git
 from ..migrate import build_report as build_migrate_report
 from ..migrate import exit_code as migrate_exit_code
@@ -24,13 +24,10 @@ from . import common
 
 def migrate_smoke(path: Path, args: argparse.Namespace) -> dict[str, Any]:
     """The one paid run: budget, then env file, then the benchmark."""
-    config = planning.load_candidate_config(path)
+    config = load_prepared_config(path)
     if "prompt" not in config and not selected_profiles(config, None):
         raise ValueError("select a custom prompt before running the benchmark")
-    try:
-        planning.check_budget(config)
-    except (TypeError, AttributeError):
-        raise ValueError("candidate config has a value of the wrong type") from None
+    planning.check_budget(config)
     if any(model.get("provider") != "mock" for model in config["models"]):
         common.load_config_env_file(path, args, config)
     config["_source_config_path"] = str(path.resolve())

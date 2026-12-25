@@ -202,13 +202,13 @@ def test_example_configs_pass_their_own_limits(path, snapshot_review_day):
         assert cost <= config["max_estimated_cost_usd"]
 
 
-def _write_null_limit_config(tmp_path):
-    config = _config({"max_output_tokens": None})
+def _write_zero_limit_config(tmp_path):
+    config = _config({"max_output_tokens": 0})
     (tmp_path / "benchmark.json").write_text(json.dumps(config), encoding="utf-8")
 
 
-def test_cli_refuses_a_null_limit_under_a_cost_limit(tmp_path, monkeypatch, capsys):
-    _write_null_limit_config(tmp_path)
+def test_cli_refuses_a_zero_limit_under_a_cost_limit(tmp_path, monkeypatch, capsys):
+    _write_zero_limit_config(tmp_path)
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(
         "sys.argv", ["llm-preflight", "benchmark.json", "--dry-run", "--no-env-file"]
@@ -221,8 +221,8 @@ def test_cli_refuses_a_null_limit_under_a_cost_limit(tmp_path, monkeypatch, caps
     assert "cannot enforce max_estimated_cost_usd" in capsys.readouterr().err
 
 
-def test_mcp_dry_run_reports_a_null_limit_under_a_cost_limit(tmp_path):
-    _write_null_limit_config(tmp_path)
+def test_mcp_dry_run_reports_a_zero_limit_under_a_cost_limit(tmp_path):
+    _write_zero_limit_config(tmp_path)
     params = {"name": "dry_run_plan", "arguments": {"config": "benchmark.json"}}
 
     response = mcp._response(

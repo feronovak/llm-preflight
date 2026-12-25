@@ -403,7 +403,7 @@ def _priced_tokens(
     input_tokens: int,
     output_tokens: int,
 ) -> float | None:
-    """One request's cost, at the dearer of the input and cache-write rates."""
+    """One request's cost, at the dearest of its input and cache rates."""
     sample: dict[str, Any] = {
         "input_tokens": input_tokens,
         "output_tokens": output_tokens,
@@ -417,7 +417,12 @@ def _priced_tokens(
     if sets_write_rate(model):
         written = {**sample, "cache_write_input_tokens": input_tokens}
         costs.append(estimate_sample_cost(written, model))
-    return None if None in costs else max(cast(list[float], costs))
+    if None in costs:
+        return None
+    # A cache-read rate can be the dearest; an unknown one is left out.
+    read = {**sample, "cached_input_tokens": input_tokens}
+    costs.append(estimate_sample_cost(read, model) or 0)
+    return max(cast(list[float], costs))
 
 
 def _unknown_cost_settings(model: dict[str, Any], options: dict[str, Any]) -> list[str]:

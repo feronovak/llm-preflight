@@ -498,6 +498,9 @@ def test_maximum_is_never_below_the_estimate_for_random_tiers():
             }
             for limit in limits
         ]
+        for tier in tiers:
+            if rng.random() < 0.5:
+                tier["cached_input_cost_per_million"] = rng.randint(0, 80) * PER_TOKEN
         if rng.random() < 0.5:
             del tiers[rng.randrange(len(tiers))]["up_to_input_tokens"]
         config = _config(
@@ -511,15 +514,33 @@ def test_maximum_is_never_below_the_estimate_for_random_tiers():
         model = resolve_models(config)[0]
         # The same prompt's token maximum: bytes plus the provider allowance.
         for tokens in range(len(config["prompt"]) + 33):
-            sample = {"input_tokens": tokens, "output_tokens": 3}
-            assert maximum >= estimate_sample_cost(sample, model) - 1e-6, tiers
+            for cached in (0, tokens):
+                sample = {
+                    "input_tokens": tokens,
+                    "output_tokens": 3,
+                    "cached_input_tokens": cached,
+                }
+                assert maximum >= estimate_sample_cost(sample, model) - 1e-6, tiers
+
+
+def test_maximum_covers_a_cache_read_rate_above_the_input_rate():
+    config = _config(
+        {"max_output_tokens": 1},
+        output_rate=0,
+        cached_input_cost_per_million=PER_TOKEN * 10,
+    )
+
+    budget = estimate_budget(config)
+
+    # 5 bytes plus 32 tokens, all read from the cache.
+    assert budget["maximum_estimated_cost_usd"] == pytest.approx(370)
 
 
 def test_maximum_is_not_below_an_escaped_system_prompt():
     config = _config(
         {
             "max_output_tokens": 1,
-            "system_prompt": [{"type": "text", "text": "\x01" * 400}],
+            "system_prompt": [{"type": "text", "text": "\x7f" * 400}],
         },
         output_rate=0,
     )

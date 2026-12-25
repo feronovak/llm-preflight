@@ -56,9 +56,12 @@ such as Chinese or Japanese, and it leaves `provider_options` out.
 
 The maximum is the highest cost at any input size up to that count, which is never
 below the estimate's count. With `pricing_tiers`, a larger tier can be cheaper, so
-each tier the count passes is also priced at its largest size. A tier in reach
-with no price makes the maximum unknown, and a run with a cost limit is then
-refused.
+each tier the count passes is also priced at its largest size. Each size is priced
+at the dearest of the input, cache-write and cache-read rates. An unknown
+(`null`) cache-read rate is not covered: the maximum leaves it out. A tier in
+reach with no price makes the maximum unknown, and a run with a cost limit is then
+refused. The estimated cost also uses the cache-read rate where it is the
+dearest.
 
 The maximum also adds a fixed number of input tokens a request for what a
 provider adds itself:

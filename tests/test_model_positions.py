@@ -1682,3 +1682,79 @@ def test_a_block_that_opens_on_its_own_line_is_read(tmp_path, text):
 )
 def test_a_block_on_its_own_line_that_is_no_model_is_not_read(tmp_path, text):
     assert _ids(tmp_path, "c.yaml", text) == []
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        (
+            "models:\n\u00a0- codestral-2501\n",
+            [(2, "- codestral-2501", "skipped")],
+        ),
+        (
+            "models:\n  - codestral-2501\n  -\u00a0codestral-2502\n",
+            [(2, "codestral-2501", "reference")],
+        ),
+        ("a: 1\x0cmodel: gpt-4o\n", [(1, "gpt-4o", "reference")]),
+        ("a: 1\x85model: gpt-4o\n", [(1, "gpt-4o", "reference")]),
+        ("a: 1\u2028model: gpt-4o\n", [(1, "gpt-4o", "reference")]),
+        (
+            "a: 1\rmodel: gpt-4o\rmodels:\r- gpt-4\r",
+            [(2, "gpt-4o", "reference"), (4, "gpt-4", "reference")],
+        ),
+        (
+            "r: {a: 'x\n  y', model: codestral-2501}\n",
+            [(2, "codestral-2501", "reference")],
+        ),
+        (
+            "{% if x %}\nmodel: gpt-4o\n{% endif %}\nmodel: {{ m }}\n",
+            [(2, "gpt-4o", "reference"), (4, "{{ m }}", "runtime_built")],
+        ),
+        (
+            "a: 'x # y'\nmodel: \"gpt-4o # z\"\nmodel: gpt-4 # c\n",
+            [(2, "gpt-4o # z", "skipped"), (3, "gpt-4", "reference")],
+        ),
+        (
+            "args:\n- --\n- --model\nmodels:\n- --\n- gpt-4o\n",
+            [(6, "gpt-4o", "reference")],
+        ),
+        (
+            "api_key_model: codestral-2501\nmodel_token: abc-1\nmodel: a-1\n",
+            [(1, "codestral-2501", "reference"), (3, "a-1", "reference")],
+        ),
+    ],
+    ids=[
+        "no-break-space-before-item",
+        "no-break-space-after-dash",
+        "form-feed",
+        "next-line",
+        "line-separator",
+        "carriage-return",
+        "key-after-a-string-ends",
+        "template-lines",
+        "hash-in-a-string",
+        "dash-only-items",
+        "secret-marked-key",
+    ],
+)
+def test_line_shortcuts_change_no_position(text, expected):
+    found = scan_positions(text, ".yaml")
+
+    assert [(p.line, p.value, p.kind) for p in found] == expected
+    assert [text[p.start : p.end] for p in found] == [value for _, value, _ in expected]
+
+
+def test_an_ordinary_large_yaml_file_takes_linear_time(tmp_path, assert_linear_time):
+    block = (
+        "  - model_name: route-a\n"
+        "    litellm_params:\n"
+        "      model: openai/gpt-5.5\n"
+        "      timeout: 30  # seconds\n"
+        "      description: 'Route for team'\n"
+    )
+
+    assert_linear_time(
+        lambda text: _found(tmp_path, "c.yaml", text),
+        lambda blocks: "model_list:\n" + block * blocks,
+        2_400,
+    )

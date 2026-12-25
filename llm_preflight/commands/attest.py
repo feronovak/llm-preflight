@@ -36,6 +36,8 @@ def attest_main(argv: list[str]) -> None:
     parser.add_argument("--json", action="store_true", help="print path and record")
     args = parser.parse_args(argv)
     output = args.output or default_record_path(args.result)
+    if output.exists() and args.result.exists() and output.samefile(args.result):
+        raise ValueError(f"{output} is the result itself; refusing to replace it")
     if output.exists() and not args.force:
         raise ValueError(f"{output} already exists; refusing to overwrite it")
     record, local_reason = attest_result(

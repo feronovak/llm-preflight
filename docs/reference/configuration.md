@@ -67,7 +67,10 @@ settings such as temperature and system prompt are insufficient.
 Set the output limit with `request.max_output_tokens` only, as a positive whole
 number; zero or a negative number makes the cost unknown, and anything that is not
 a whole number, `null` included, is [refused](configuration-schema.md#strict-settings). On Chat Completions
-routes, a model's `max_tokens_parameter` chooses the field name it is sent as. `max_tokens`,
+routes, a model's `max_tokens_parameter` chooses the field name it is sent as:
+`max_tokens` or `max_completion_tokens`. Any other value is refused before any
+request. With `adapter: openai_responses` the limit is always sent as
+`max_output_tokens`, so leave the setting out. `max_tokens`,
 `max_completion_tokens` and `max_output_tokens` in `provider_options` are
 refused on every route before any request, because the cost estimate would not
 count them. On `gemini`, `generationConfig.maxOutputTokens` is refused unless it

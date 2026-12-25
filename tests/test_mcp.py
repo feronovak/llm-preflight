@@ -3283,7 +3283,7 @@ def test_confirmed_live_run_leaves_no_env_file_key_in_the_process(
     monkeypatch.delenv("TEST_MCP_SECRET", raising=False)
     seen = []
 
-    def fake_run(config):
+    def fake_run(config, **kwargs):
         seen.append(os.environ.get("TEST_MCP_SECRET"))
         return {"ok": True}
 

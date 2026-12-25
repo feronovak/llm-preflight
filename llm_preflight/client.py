@@ -5,6 +5,7 @@ import itertools
 import json
 import random
 import re
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -889,6 +890,8 @@ class ProviderClient(ABC):
     def __init__(self, model: dict[str, Any], timeout: float):
         self.model = model
         self.timeout = timeout
+        # Set by a paid run: no further attempt is sent once it is set.
+        self.stop: threading.Event | None = None
 
     @abstractmethod
     def endpoint(self) -> str:
@@ -1029,10 +1032,13 @@ class ProviderClient(ABC):
 
             if category not in retry["retry_on"] or attempt >= retry["max_attempts"]:
                 break
-            retry_reasons.append(category)
             delay = _retry_delay(retry, attempt)
-            if delay:
+            if self.stop is not None:
+                if self.stop.wait(delay):
+                    break
+            elif delay:
                 time.sleep(delay)
+            retry_reasons.append(category)
 
         return self._failure(
             started,

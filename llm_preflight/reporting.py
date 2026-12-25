@@ -75,6 +75,7 @@ _CARD_BANDS = {
 # The step that clears each blocking warning decision.py raises, matched on
 # the warning's opening words; a new warning falls back to a generic step.
 _CARD_REMEDIATIONS = (
+    ("The run was stopped", "run the check again and let it finish"),
     ("Mock-only runs", "run the bounded check against a live provider route"),
     ("Pricing is ", "price every route (--pricing-check), then rerun the check"),
     ("Legacy artifact", "rerun the check with a current llm-preflight"),
@@ -999,7 +1000,23 @@ def _mock_evidence_note(result: dict[str, Any]) -> str:
     return ""
 
 
+def _stopped_summary(cancelled: dict[str, Any]) -> list[str]:
+    return [
+        "",
+        "## Executive summary",
+        "",
+        "- Decision: **inconclusive**.",
+        (
+            f"- The run was stopped: {cancelled.get('finished')} of "
+            f"{cancelled.get('planned')} requests finished. No model is ranked or "
+            "recommended, and the cost is incomplete."
+        ),
+    ]
+
+
 def executive_summary(result: dict[str, Any]) -> list[str]:
+    if cancelled := result.get("cancelled"):
+        return _stopped_summary(cancelled)
     decision = build_decision(result)
     warnings = decision["blocking_warnings"]
     metrics = [_ranking_metrics(model) for model in result["models"]]
@@ -1204,12 +1221,23 @@ def _model_passed(model: dict[str, Any]) -> bool:
 def _pass_fail_rows(result: dict[str, Any]) -> list[list[str]]:
     rows = []
     for model in result["models"]:
-        passed = _model_passed(model)
+        if result.get("cancelled"):
+            # Unsent requests are not failures, and no stopped model passes.
+            if profiles := model.get("profiles"):
+                sent = [p for p in profiles if p["summary"].get("requests")]
+                model = {**model, "profiles": sent}
+            failed = decisions.model_has_api_error(
+                model
+            ) or decisions.model_has_test_failure(model)
+            outcome = "FAIL" if failed else "STOPPED"
+        else:
+            failed = not _model_passed(model)
+            outcome = "FAIL" if failed else "PASS"
         rows.append(
             [
                 model.get("name", model.get("model", "unknown")),
-                "PASS" if passed else "FAIL",
-                "-" if passed else _failed_tests(model),
+                outcome,
+                _failed_tests(model) if failed else "-",
             ]
         )
     return rows

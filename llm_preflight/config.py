@@ -168,9 +168,18 @@ _REQUEST = _settings(
     }
 )
 
+
+def _output_limit_name(value: Any, path: str) -> None:
+    """The field a chat route sends the output limit as; another one sets no limit."""
+    if value not in ("max_tokens", "max_completion_tokens"):
+        names = '"max_tokens" or "max_completion_tokens"'
+        raise ValueError(f"'{path}' must be {names}")
+
+
 _MODEL = _settings(
     {
         "name": _TEXT_OR_NULL,
+        "max_tokens_parameter": _output_limit_name,
         **dict.fromkeys(
             (
                 "provider",
@@ -180,7 +189,6 @@ _MODEL = _settings(
                 "api_version",
                 "deployment",
                 "deployment_type",
-                "max_tokens_parameter",
                 "catalog_type",
                 "catalog_confidence",
                 "response",
@@ -300,7 +308,10 @@ def _drop_null_prompt(config: dict[str, Any]) -> None:
 def benchmark_name(config: dict[str, Any]) -> str:
     """The config's `name`, or the default when it is unset or null."""
     name = config.get("name")
-    return "llm-benchmark" if name is None else str(redact_secrets(name))
+    if name is None:
+        return "llm-benchmark"
+    # A lone surrogate is kept as text, so the result can be printed and saved.
+    return str(redact_secrets(name)).encode("utf-8", "backslashreplace").decode()
 
 
 def validate_config_shape(config: Any) -> None:

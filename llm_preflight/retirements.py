@@ -156,6 +156,13 @@ def today_utc() -> date:
     return datetime.now(timezone.utc).date()
 
 
+def is_old_row(
+    as_of: str, today: date, max_age_days: int = DEFAULT_MAX_AGE_DAYS
+) -> bool:
+    """Whether a data row's review date is past the limit; the last day is not."""
+    return (today - date.fromisoformat(as_of)).days > max_age_days
+
+
 _Table = dict[tuple[str, str], dict[str, Any]]
 # The two most recent tables: the bundle and the rows under an overlay.
 _DATED_INDEXES: list[tuple[_Table, dict[tuple[str, str], list[str]]]] = []
@@ -343,8 +350,7 @@ def retirement_verdict(
         verdict["routes_to"] = row["routes_to"]
     source_url = row["source_url"]
     as_of = row["as_of"]
-    age_days = (today - date.fromisoformat(as_of)).days
-    stale = age_days > max_age_days
+    stale = is_old_row(as_of, today, max_age_days)
     row_name = f"row in {overlay_label}" if overlay_label else "snapshot row"
     stale_note = (
         f"; {row_name} reviewed {as_of} is older than {max_age_days} days, "

@@ -651,3 +651,27 @@ def test_owner_price_for_the_tier_leaves_the_cost_known():
 
     assert estimate_budget(same)["maximum_estimated_cost_usd"] is not None
     _assert_cost_unknown(other)
+
+
+@pytest.mark.parametrize(
+    "provider_options",
+    [
+        {},
+        {"service_tier": "default"},
+        {"service_tier": "flex", "speed": "standard"},
+        {"gemini": {"service_tier": "flex"}},
+    ],
+)
+def test_a_cheaper_tier_price_needs_that_tier_sent(provider_options):
+    config = _tier_config(provider_options, pricing_metadata={"service_tier": "flex"})
+
+    _assert_cost_unknown(config)
+    with pytest.raises(ValueError, match=r"pricing_metadata\.service_tier"):
+        check_budget(config)
+
+
+def test_the_sent_tier_the_owner_priced_is_known():
+    metadata = {"service_tier": "flex"}
+    config = _tier_config({"service_tier": "flex"}, pricing_metadata=metadata)
+
+    assert estimate_budget(config)["maximum_estimated_cost_usd"] is not None

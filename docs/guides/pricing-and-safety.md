@@ -114,7 +114,9 @@ Some settings leave both figures unknown, and a run with
   as `flex` counts too. The results of such a run report no cost either. If the
   model's own prices are those of that tier, name it in
   `pricing_metadata.service_tier`, for example `"priority"`, and the cost is
-  known.
+  known;
+- a model whose `pricing_metadata.service_tier` names a tier other than
+  standard, when the request does not send that tier.
 
 The refusal names the setting.
 

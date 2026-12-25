@@ -3988,8 +3988,11 @@ def test_fallback_models_are_refused_before_a_request(
     assert "(fallbacks)" in capsys.readouterr().err
 
 
+@pytest.mark.parametrize(
+    "host", ["OpenRouter.ai", "eu.openrouter.ai", "us.openrouter.ai."]
+)
 @pytest.mark.parametrize("key", ["models", "preset"])
-def test_openrouter_base_url_refuses_models_and_preset(monkeypatch, key):
+def test_openrouter_base_url_refuses_models_and_preset(monkeypatch, key, host):
     request = {"provider_options": {key: ["other"]}}
     config = {
         "prompt": "hi",
@@ -3998,7 +4001,7 @@ def test_openrouter_base_url_refuses_models_and_preset(monkeypatch, key):
             {
                 "provider": "openai_compatible",
                 "model": "vendor/model",
-                "base_url": "https://OpenRouter.ai/api/v1",
+                "base_url": f"https://{host}/api/v1",
             }
         ],
     }
@@ -4006,5 +4009,26 @@ def test_openrouter_base_url_refuses_models_and_preset(monkeypatch, key):
     with pytest.raises(ValueError, match=rf"cannot override .*\({key}\)"):
         check_budget(config)
 
-    _, sent = _run_over_stubbed_transport(monkeypatch, request=request)
+    other = {"base_url": "https://notopenrouter.ai/api/v1"}
+    _, sent = _run_over_stubbed_transport(monkeypatch, model=other, request=request)
     assert sent[0][key] == ["other"]
+
+
+@pytest.mark.parametrize(
+    "provider_options,priced",
+    [
+        ({}, False),
+        ({"service_tier": "default"}, False),
+        ({"service_tier": "flex"}, True),
+    ],
+)
+def test_result_uses_a_cheaper_tier_price_only_when_sent(
+    monkeypatch, provider_options, priced
+):
+    result, _ = _run_over_stubbed_transport(
+        monkeypatch,
+        model={"pricing_metadata": {"service_tier": "flex"}},
+        request={"provider_options": provider_options},
+    )
+
+    assert (result["cost_confidence"] == "complete") is priced

@@ -17,12 +17,28 @@ from functools import lru_cache
 from itertools import accumulate
 
 from .. import pricing, retirements
+from ..model_data import BUNDLED_MODEL_FAMILIES, ROUTE_PROVIDERS
 from ..redaction import redact_secrets
 
-MODEL_PREFIX = re.compile(
-    r"^(?:openrouter/(?:[A-Za-z0-9_-]+/)?)?(?:(?:anthropic|openai|google|gemini|xai|x-ai|deepseek|qwen|alibaba|typesafe|z-ai|zai|moonshot|minimax|mistral|meta|cohere)/|models/(?=gemini-))?(?:kimi-[A-Za-z0-9]|muse-[A-Za-z0-9]|minimax-m[0-9]|mistral-large-[0-9]|command-a-plus-[0-9]|gpt-[A-Za-z0-9]|claude-[A-Za-z0-9]|gemini-[A-Za-z0-9]|grok-[A-Za-z0-9]|deepseek-[A-Za-z0-9]|qwen[A-Za-z0-9]|glm-[A-Za-z0-9]|jev-[A-Za-z0-9]|o[1-9](?:-|$))",
-    re.IGNORECASE,
-)
+
+def _model_prefix() -> re.Pattern[str]:
+    """How a string that names a known family starts, on any known route."""
+    routes = "|".join(map(re.escape, ROUTE_PROVIDERS))
+    families = BUNDLED_MODEL_FAMILIES.values()
+    under_models = "|".join(
+        start for row in families if row.get("models_path") for start in row["names"]
+    )
+    names = "|".join(
+        start + then for row in families for start, then in row["names"].items()
+    )
+    return re.compile(
+        r"^(?:openrouter/(?:[A-Za-z0-9_-]+/)?)?"
+        rf"(?:(?:{routes})/|models/(?={under_models}))?(?:{names})",
+        re.IGNORECASE,
+    )
+
+
+MODEL_PREFIX = _model_prefix()
 # Vertex AI writes a model's date after `@`. The value is the ID before it.
 DATE_SUFFIX = r"(?:@[0-9]{8})?"
 QUOTED_ID = re.compile(

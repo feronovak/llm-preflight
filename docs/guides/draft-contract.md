@@ -54,7 +54,7 @@ A class name means what the file's imports say it means. When the file imports
 it from a module that was not read, such as an installed library, a class of the
 same name elsewhere in your project is not used: the field is left out and
 listed under `not_inferred`. The same holds for a name the file assigns, such as
-`Status = Literal["open", "closed"]`: the alias is not followed. Point `PATH` at
+`Status = Literal["open", "closed"]`: the alias is not followed, also when `import *` brings it in. Point `PATH` at
 a directory that holds both files if the module is yours. Scope counts too: a class nested in another is meant
 only inside it, or written as `Outer.Inner`. Of a name declared more than 20
 times in one scope, only the last 20 declarations are read.

@@ -3136,3 +3136,26 @@ def test_the_last_of_many_redeclarations_is_the_one_meant(tmp_path):
     report = build_report(_app(tmp_path, source, "m.py"), target="m.py:Reply")
 
     assert list(_schema(report)["properties"]["item"]["properties"]) == ["new"]
+
+
+def test_a_star_imported_alias_is_not_taken_for_another_files_class(tmp_path):
+    _app(tmp_path, "Status = Literal['open']\n", "aliases.py")
+    other = """
+        from dataclasses import dataclass
+
+        @dataclass
+        class Status:
+            code: int
+    """
+    _app(tmp_path, other, "other.py")
+    source = """
+        from pydantic import BaseModel
+        from aliases import *
+
+        class Reply(BaseModel):
+            status: Status
+    """
+    report = _draft_reply(tmp_path, source, {"status": "open"})
+
+    assert report["conflicts"] == []
+    assert _constructs(report) == ["Status"]

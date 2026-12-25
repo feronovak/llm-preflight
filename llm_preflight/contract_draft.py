@@ -510,6 +510,17 @@ def _binding(entries: list[_Class], at: _At, imported: bool) -> _Class | None:
     )
 
 
+def _assigns(index: _Index, name: str, file: str) -> bool:
+    """Whether the file, or one it takes every name from, assigns `name`."""
+    starred = (
+        _module_file(index, level, target[:-1], file)
+        for level, target in index.imports.get(file, {}).get("*", [])
+    )
+    return any(
+        name in index.assigned.get(source, ()) for source in (file, *starred) if source
+    )
+
+
 def _follow(
     index: _Index,
     reference: str,
@@ -535,9 +546,7 @@ def _follow(
         bound = _binding(local, at, head in index.imports.get(file, {}))
         if bound is not None:
             return bound
-        if head in index.assigned.get(file, ()) and head not in index.imports.get(
-            file, {}
-        ):
+        if head not in index.imports.get(file, {}) and _assigns(index, head, file):
             return None  # an alias or a variable, whatever else shares its name
         # Elsewhere, only a module's own names can be meant.
         entries = [item for item in entries if not item.outer]
@@ -1209,14 +1218,12 @@ def _config_class(node: ast.ClassDef) -> dict[str, ast.expr]:
     options: dict[str, ast.expr] = {}
     for line in node.body:
         if isinstance(line, ast.Assign):
-            targets = line.targets
+            targets, value = line.targets, line.value
         elif isinstance(line, ast.AnnAssign) and line.value is not None:
-            targets = [line.target]
+            targets, value = [line.target], line.value
         else:
             continue
-        options.update(
-            {t.id: line.value for t in targets if isinstance(t, ast.Name)}
-        )
+        options.update({t.id: value for t in targets if isinstance(t, ast.Name)})
     for base in node.bases:
         if _base_name(base) != "object":
             options["?"] = base
@@ -1390,7 +1397,9 @@ def _object_schema(cls: _Class, ctx: _Context, path: str) -> dict[str, Any]:
         hidden, reason = _unreadable(cls.kind, config, declared)
         if not hidden:
             key, hidden = _field_key(declared, name, generated, _by_name_option(config))
-            reason = "the key this field is read from is not one name that can be stated"
+            reason = (
+                "the key this field is read from is not one name that can be stated"
+            )
         if key is None:
             complete = False
             if hidden not in noted:

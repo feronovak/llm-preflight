@@ -42,6 +42,7 @@ All notable changes to this project are documented here.
 
 ### Fixed
 
+- A reply with an unclosed code fence followed by a lot of white space no longer takes seconds to check.
 - Breaking: `--ci` no longer passes on a stale row in your models data file for an alias the bundled snapshot reports as `alias_unmapped`. It now exits 3, as it does without the file, and the `stale` verdict lists the `alias_candidates`. This covers `--audit-source`, `--doctor`, `--dry-run` and `migrate`. See [exit codes](docs/guides/retirements.md#exit-codes).
 - Breaking: a service tier other than standard (`service_tier`, `serviceTier` or `speed`, also a cheaper one such as `flex`) is no longer priced as a standard request. The cost is unknown, so a run with a cost limit is refused and a result never says `cost_confidence: complete`. Before, the standard price was used and a dearer tier could pass the limit. If your own prices are for that tier, name it in `pricing_metadata.service_tier`; they then count only for requests that send it. Without a cost limit, such a run also changes: its cost is unknown, so it ends `inconclusive` and exits 3 where it could exit 0. See [pricing and safety](docs/guides/pricing-and-safety.md).
 - Breaking: `provider_options.fallbacks` is now refused on every route, and `models` and `preset` on a `base_url` on `openrouter.ai` or one of its subdomains too, with exit 2 before any request. Before, they were sent, so another model could answer and be priced as the planned one.

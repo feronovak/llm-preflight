@@ -1075,3 +1075,11 @@ def test_unwritable_fingerprint_sends_no_request(
     assert "cannot write --fingerprint-out" in captured.err
     assert provider.requests == before
     assert canary_env.ledger.read_text() == ledger
+
+
+def test_shape_reads_an_unclosed_fence_in_linear_time(assert_linear_time):
+    assert_linear_time(
+        lambda text: canary.shape(text, {"type": "json_object"}),
+        lambda size: "```" + " " * size,
+        40_000,
+    )

@@ -45,9 +45,9 @@ make check-dist
 ## Code map
 
 - `llm_preflight/cli.py` owns the command table, the error handling every
-  subcommand shares, and the commands not yet in `commands/`;
-  `commands/catalog.py` holds `catalog` and `models`, and `commands/common.py`
-  the helpers several commands use.
+  subcommand shares, and the main command's arguments; `commands/` holds the
+  commands, with the main one in `commands/run.py`, `--audit-source` in
+  `commands/audit.py`, and the helpers several use in `commands/common.py`.
 - `runner.py` owns benchmark orchestration, validation application, and saved
   artifacts; `metrics.py` summarizes samples.
 - `reporting.py` owns result text: run reports, audit, dry-run, `verify` and
@@ -55,7 +55,15 @@ make check-dist
 - `client.py` owns provider adapters, request translation, retries, and timing.
 - `catalog.py`, `catalog_probe.py`, `catalog_watch.py`, and
   `capability_ledger.py` own discovery and compatibility evidence.
-- `features.py` owns planning, budgets, baselines, CI comparison, and replay.
+- `plan.py` owns the no-spend run plan, cost estimates and budget limits.
+- `compare.py` compares a result with a baseline and rebuilds the config a
+  replay runs; `commands/run.py` applies `--baseline`, `--diff`, `--ci` and
+  `--replay`.
+- `features.py` applies config modes: smoke, migration check, environments,
+  model aliases, provider presets, changed-model filtering and the prompt
+  matrix.
+- `doctor.py` checks a config without a provider request; `constants.py` holds
+  values several modules share.
 - `profiles.py` defines built-in tests and deterministic evaluators;
   `pricing.py`, `presets.py`, `env.py`, `redaction.py`, and `security.py` are
   focused supporting modules.

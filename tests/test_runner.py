@@ -3869,3 +3869,58 @@ def test_contract_check_under_prompt_ignores_top_level_fixtures_beside_profiles(
     assert code == 0
     assert [item["name"] for item in report["fixtures"]] == ["alpha-ok", "alpha-other"]
     assert report["prompt_fixtures"] == []
+
+
+@pytest.mark.parametrize("request_fails", [False, True])
+def test_prompt_and_test_runs_judge_a_reply_the_same_way(monkeypatch, request_fails):
+    """One reply, or one failed request, gets one verdict in both kinds of run."""
+
+    class FakeClient:
+        model: ClassVar = {"base_url": "https://example.test"}
+
+        def run(self, prompt, options):
+            response = "" if request_fails else 'Sure:\n```json\n{"route":"a"}\n```'
+            return {
+                "ok": not request_fails,
+                "latency_seconds": 1,
+                "ttft_seconds": 0.1,
+                "output_tokens_per_second": 2,
+                "input_tokens": 10,
+                "output_tokens": 2,
+                "response_chars": len(response),
+                "response": response,
+                "error": "boom" if request_fails else None,
+            }
+
+    monkeypatch.setattr(
+        "llm_preflight.runner.create_client", lambda model, timeout: FakeClient()
+    )
+    validation = {"consumer": "fenced_ok", "json_schema": {"type": "object"}}
+    base = {
+        "models": [{"provider": "openai", "model": "fake"}],
+        "warmups": 0,
+        "save_responses": True,
+    }
+
+    prompt_run = run_benchmark(
+        {**base, "prompt": "Route.", "validation": validation, "repetitions": 1}
+    )
+    test_run = run_benchmark(
+        {
+            **base,
+            "suite_repetitions": 1,
+            "prompts": [
+                {"name": "routing", "prompt": "Route.", "validation": validation}
+            ],
+        },
+        profile_selector="routing",
+    )
+
+    prompt_sample = prompt_run["models"][0]["samples"][0]
+    test_sample = test_run["models"][0]["samples"][0]
+    only_test_runs_record = {"case_id", "quality_score"}
+    assert prompt_sample == {
+        key: value
+        for key, value in test_sample.items()
+        if key not in only_test_runs_record
+    }

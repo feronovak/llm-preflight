@@ -12,11 +12,12 @@ from pathlib import Path
 
 import pytest
 
-from llm_preflight import cli, reporting, retirements
+from llm_preflight import cli, reporting, retirements, runner
 from llm_preflight import plan as planning
 from llm_preflight.cli import (
     format_progress_event,
 )
+from llm_preflight.commands import canary as canary_commands
 from llm_preflight.commands import common
 from llm_preflight.commands import init as init_command
 
@@ -7056,7 +7057,7 @@ def test_canary_approve_plan_and_receipt_share_one_clock(monkeypatch, tmp_path):
         seen.append(today)
         return real(config, selector, today=today, **kwargs)
 
-    monkeypatch.setattr(cli, "datetime", Late)
+    monkeypatch.setattr(canary_commands, "datetime", Late)
     monkeypatch.setattr(planning, "dry_run_plan", spy)
     approval = tmp_path / "a.json"
 
@@ -7617,7 +7618,7 @@ def test_no_save_run_still_refuses_a_held_result_directory_lock(
         ["llm-preflight", str(config), "--no-save", "--output-dir", str(output_dir)],
     )
 
-    with cli.benchmark_run_lock(output_dir):
+    with runner.benchmark_run_lock(output_dir):
         with pytest.raises(SystemExit) as exc_info:
             cli.main()
         assert sorted(path.name for path in output_dir.iterdir()) == [
@@ -7653,7 +7654,7 @@ def test_catalog_refresh_no_save_still_refuses_a_held_result_directory_lock(
         ],
     )
 
-    with cli.benchmark_run_lock(tmp_path / "results"):
+    with runner.benchmark_run_lock(tmp_path / "results"):
         with pytest.raises(SystemExit) as exc_info:
             cli.main()
         assert sorted(path.name for path in (tmp_path / "results").iterdir()) == [

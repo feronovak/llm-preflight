@@ -1,6 +1,7 @@
 """What every command does the same way: interrupts, unreadable JSON, packaging."""
 
 import ast
+import importlib
 import json
 import re
 import sys
@@ -11,14 +12,6 @@ import pytest
 
 from llm_preflight import cli
 from llm_preflight.commands import catalog as catalog_commands
-from llm_preflight.commands import (
-    draft_contract,
-    init,
-    migrate,
-    pricing_refresh,
-    report,
-    retirement_pr,
-)
 
 ROOT = Path(__file__).parents[1]
 ARTIFACTS = "Benchmark cancelled; no artifacts saved."
@@ -27,7 +20,11 @@ CATALOG = {"_catalog_main", "_models_main", "_watch_new_main", "_approve_model_m
 # The arguments that reach a command, the function they run, and what Ctrl-C prints.
 INTERRUPTS = (
     (["config.json"], "load_config", ARTIFACTS),
-    (["init"], "_init_main", "Setup cancelled; no artifacts saved."),
+    (
+        ["init"],
+        "llm_preflight.commands.init._init_main",
+        "Setup cancelled; no artifacts saved.",
+    ),
     (
         ["catalog", "init"],
         "_catalog_main",
@@ -35,31 +32,34 @@ INTERRUPTS = (
     ),
     (["catalog", "refresh"], "_catalog_main", ARTIFACTS),
     (["models"], "_models_main", ARTIFACTS),
-    (["migrate"], "_migrate_main", ARTIFACTS),
-    (["report"], "_report_main", "Cancelled."),
-    (["attest"], "_attest_main", "Cancelled."),
-    (["verify"], "_verify_main", "Cancelled."),
-    (["gate"], "_gate_main", "Cancelled."),
-    (["canary"], "_canary_main", "Cancelled. Requests already sent may be billed."),
-    (["draft-contract"], "_draft_contract_main", ARTIFACTS),
-    (["retirement-pr"], "_retirement_pr_main", ARTIFACTS),
+    (["migrate"], "llm_preflight.commands.migrate._migrate_main", ARTIFACTS),
+    (["report"], "llm_preflight.commands.report._report_main", "Cancelled."),
+    (["attest"], "llm_preflight.commands.attest._attest_main", "Cancelled."),
+    (["verify"], "llm_preflight.commands.verify._verify_main", "Cancelled."),
+    (["gate"], "llm_preflight.commands.gate._gate_main", "Cancelled."),
+    (
+        ["canary"],
+        "llm_preflight.commands.canary._canary_main",
+        "Cancelled. Requests already sent may be billed.",
+    ),
+    (
+        ["draft-contract"],
+        "llm_preflight.commands.draft_contract._draft_contract_main",
+        ARTIFACTS,
+    ),
+    (
+        ["retirement-pr"],
+        "llm_preflight.commands.retirement_pr._retirement_pr_main",
+        ARTIFACTS,
+    ),
     (
         ["pricing-refresh"],
-        "_pricing_refresh_main",
+        "llm_preflight.commands.pricing_refresh._pricing_refresh_main",
         "Pricing refresh cancelled; no files changed.",
     ),
     (["watch-new"], "_watch_new_main", ARTIFACTS),
     (["approve-model"], "_approve_model_main", ARTIFACTS),
 )
-
-MOVED = {
-    "_init_main": init,
-    "_migrate_main": migrate,
-    "_report_main": report,
-    "_draft_contract_main": draft_contract,
-    "_retirement_pr_main": retirement_pr,
-    "_pricing_refresh_main": pricing_refresh,
-}
 
 
 def _exit_code(argv, monkeypatch):
@@ -80,8 +80,12 @@ def test_every_command_exits_130_on_interrupt(
     def interrupt(*_args, **_kwargs):
         raise KeyboardInterrupt
 
-    owner = catalog_commands if function in CATALOG else MOVED.get(function, cli)
-    monkeypatch.setattr(owner, function, interrupt)
+    module, _, name = function.rpartition(".")
+    if module:
+        owner = importlib.import_module(module)
+    else:
+        owner = catalog_commands if name in CATALOG else cli
+    monkeypatch.setattr(owner, name, interrupt)
 
     assert _exit_code(argv, monkeypatch) == 130
     assert capsys.readouterr().err.splitlines()[-1] == message

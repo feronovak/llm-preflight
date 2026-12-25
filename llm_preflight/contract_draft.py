@@ -13,6 +13,7 @@ import math
 import os
 import shlex
 from bisect import bisect_right
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -175,6 +176,7 @@ class _Index:
     meanings: dict[_Place, _Meanings] = field(default_factory=dict)
     starred: dict[tuple[str, str], _Meanings] = field(default_factory=dict)
     stars: _Stars | None = None  # built on the first `import *` lookup
+    trees: dict[str, ast.Module] = field(default_factory=dict)
 
 
 @dataclass
@@ -372,7 +374,7 @@ def _assigned_names(tree: ast.Module) -> set[str]:
         elif isinstance(node, ast.AnnAssign) and node.value is not None:
             targets.append(node.target)
         elif isinstance(node, alias):
-            targets.append(node.name)  # type: ignore[attr-defined]
+            targets.append(node.name)
     return {item.id for item in targets if isinstance(item, ast.Name)}
 
 
@@ -390,7 +392,7 @@ def _kept_classes(
 
 
 def _index_classes(python: dict[str, ast.Module], root: Path) -> _Index:
-    index = _Index({}, {}, set(python), {}, {})
+    index = _Index({}, {}, set(python), {}, {}, trees=python)
     for file, tree in python.items():
         index.imports[file] = _imports(tree)
         index.assigned[file] = _assigned_names(tree)
@@ -414,20 +416,32 @@ def _resolve_kind(
     index: _Index,
     resolved: set[int],
     takers: dict[int, list[_Class]],
-) -> str:
-    """Set and return the kind of `entry`, working each class out once."""
+) -> None:
+    """Set the kind of `entry`, working each class out once."""
     if id(entry) in resolved:  # also ends a cycle of bases
-        return entry.kind
+        return
     resolved.add(id(entry))
     entry.kind = _own_kind(entry.node)
-    for base in entry.node.bases:
-        if entry.kind:
-            break
-        parent = _base(index, entry, base)
-        if parent is not None:
-            takers.setdefault(id(parent), []).append(entry)
-            entry.kind = _resolve_kind(parent, index, resolved, takers)
-    return entry.kind
+    # A stack, not recursion: a chain of bases can be longer than Python's.
+    pending = [(entry, iter(entry.node.bases))]
+    while pending:
+        child, bases = pending[-1]
+        base = None if child.kind else next(bases, None)
+        if base is None:
+            pending.pop()
+            if pending:
+                pending[-1][0].kind = child.kind
+            continue
+        parent = _base(index, child, base)
+        if parent is None:
+            continue
+        takers.setdefault(id(parent), []).append(child)
+        if id(parent) in resolved:
+            child.kind = parent.kind
+        else:
+            resolved.add(id(parent))
+            parent.kind = _own_kind(parent.node)
+            pending.append((parent, iter(parent.node.bases)))
 
 
 def _close_kinds(index: _Index, takers: dict[int, list[_Class]]) -> None:
@@ -697,6 +711,42 @@ def _starred(index: _Index, name: str, file: str, at: _At) -> _Class | None:
     return classes[0] if len(classes) == 1 else None
 
 
+def _run_imports(index: _Index, file: str) -> list[tuple[int, str]]:
+    """The line and file of each import that runs as `file` is imported."""
+    found: list[tuple[int, str]] = []
+    for node in index.trees[file].body:
+        if isinstance(node, ast.Import):
+            modules = [(0, alias.name.split(".")) for alias in node.names]
+        elif isinstance(node, ast.ImportFrom):
+            module = node.module.split(".") if node.module else []
+            modules = [(node.level, [*module, a.name]) for a in node.names]
+            modules.append((node.level, module))
+        else:
+            continue
+        files = (_module_file(index, level, parts, file) for level, parts in modules)
+        found += [(node.lineno, source) for source in files if source]
+    return found
+
+
+def _ran_back(index: _Index, source: str, file: str, name: str) -> int | None:
+    """The line of `source` that runs `file`, which then sees `name` as of there."""
+    declared = [i for i in index.classes.get(name, []) if i.file == source]
+    if sum(not i.outer for i in declared) < 2:
+        return None
+    if source not in (other for _, other in _run_imports(index, file)):
+        return None
+    seen = {source}
+    for line, first in _run_imports(index, source):
+        pending = [first]
+        for other in pending:  # grows while it is read
+            if other == file:
+                return line
+            if other not in seen:
+                seen.add(other)
+                pending += [found for _, found in _run_imports(index, other)]
+    return None
+
+
 def _follow(
     index: _Index,
     reference: str,
@@ -732,7 +782,10 @@ def _follow(
     for level, target in imported.get(head, []):
         full = [*target, *rest]
         source = _module_file(index, level, full[:-1], file)
-        found = _follow(index, full[-1], source, seen, _At()) if source else None
+        if not source:
+            continue
+        ran = None if rest else _ran_back(index, source, file, full[-1])
+        found = _follow(index, full[-1], source, seen, _At(line=ran))
         if found is not None:
             return found
     # With a star import, the name comes through it or is not known.
@@ -1280,25 +1333,32 @@ def _bases(cls: _Class, ctx: _Context) -> list[_Class]:
     return [parent for parent in found if parent is not None and parent.kind]
 
 
-def _ancestors(cls: _Class, ctx: _Context, seen: set[int]) -> list[_Class]:
+def _walk(
+    cls: _Class, parents: Callable[[_Class], Iterable[_Class | None]]
+) -> tuple[list[_Class], list[_Class]]:
+    """`cls` and all `parents` leads to, each once: as met, and as left. No recursion."""
+    seen, met, left = {id(cls)}, [cls], []
+    pending = [(cls, iter(parents(cls)))]
+    while pending:
+        rest = pending[-1][1]
+        parent = next((p for p in rest if p is not None and id(p) not in seen), None)
+        if parent is None:
+            left.append(pending.pop()[0])
+        else:
+            seen.add(id(parent))
+            met.append(parent)
+            pending.append((parent, iter(parents(parent))))
+    return met, left
+
+
+def _ancestors(cls: _Class, ctx: _Context) -> list[_Class]:
     """`cls` after every model it inherits from, each once."""
-    seen.add(id(cls))
-    found: list[_Class] = []
-    for parent in _bases(cls, ctx):
-        if id(parent) not in seen:
-            found += _ancestors(parent, ctx, seen)
-    return [*found, cls]
+    return _walk(cls, lambda item: _bases(item, ctx))[1]
 
 
-def _lineage(cls: _Class, ctx: _Context, seen: set[int]) -> list[_Class]:
+def _lineage(cls: _Class, ctx: _Context) -> list[_Class]:
     """`cls` and every class it inherits from that was read, plain ones too."""
-    seen.add(id(cls))
-    found = [cls]
-    for base in cls.node.bases:
-        parent = _base(ctx.index, cls, base)
-        if parent is not None and id(parent) not in seen:
-            found += _lineage(parent, ctx, seen)
-    return found
+    return _walk(cls, lambda i: (_base(ctx.index, i, b) for b in i.node.bases))[0]
 
 
 def _annotated_types(cls: _Class) -> dict[str, str]:
@@ -1341,7 +1401,7 @@ def _note_unknown_bases(
     `fields`, unless the drafted class declares that field itself.
     """
     noted = False
-    for entry in _lineage(cls, ctx, set()):
+    for entry in _lineage(cls, ctx):
         for base in entry.node.bases:
             reference = _dotted(base)
             parent = _base(ctx.index, entry, base)
@@ -1533,40 +1593,37 @@ def _own_fields(cls: _Class, fields: _Fields) -> None:
             fields[name] = (cls, item)
 
 
-def _inherited(
-    cls: _Class, ctx: _Context, done: dict[int, tuple[_Options, _Fields]]
-) -> tuple[_Options, _Fields]:
+def _inherited(cls: _Class, ctx: _Context) -> tuple[_Options, _Fields]:
     """The config and fields the class ends up with.
 
     Both come from each direct base's own result, not from the resolution order:
     a later base's config wins, and for fields the first base wins, except in a
     TypedDict, where the last does.
     """
-    if id(cls) in done:
-        return done[id(cls)]
-    done[id(cls)] = ({}, {})  # a base cycle adds nothing
-    bases = _bases(cls, ctx)
-    config: _Options = {}
-    for parent in bases:
-        config.update(_inherited(parent, ctx, done)[0])
-    config.update(_config_options(cls.node))
-    fields: _Fields = {}
-    for parent in bases if cls.kind == "typeddict" else reversed(bases):
-        fields.update(_inherited(parent, ctx, done)[1])
-    _own_fields(cls, fields)
-    done[id(cls)] = (config, fields)
-    return config, fields
+    done: dict[int, tuple[_Options, _Fields]] = {}
+    for item in _ancestors(cls, ctx):  # bases first; one in a cycle adds nothing
+        bases = _bases(item, ctx)
+        config: _Options = {}
+        for parent in bases:
+            config.update(done.get(id(parent), ({}, {}))[0])
+        config.update(_config_options(item.node))
+        fields: _Fields = {}
+        for parent in bases if item.kind == "typeddict" else reversed(bases):
+            fields.update(done.get(id(parent), ({}, {}))[1])
+        _own_fields(item, fields)
+        done[id(item)] = (config, fields)
+    return done[id(cls)]
 
 
 def _object_schema(cls: _Class, ctx: _Context, path: str) -> dict[str, Any]:
     properties: dict[str, Any] = {}
     required: list[str] = []
     complete = True
-    config, fields = _inherited(cls, ctx, {})
+    config, fields = _inherited(cls, ctx)
     forbid = "extra" in config and _is_forbid(config["extra"])
     generated = "alias_generator" in config
     noted: set[str] = set()  # reasons that hold for every field, listed once
-    for entry in _ancestors(cls, ctx, set()):
+    for entry in _ancestors(cls, ctx):
         _note_validators(entry, ctx)
     fields = dict(fields)
     defaulted: set[str] = set()
@@ -1574,7 +1631,7 @@ def _object_schema(cls: _Class, ctx: _Context, path: str) -> dict[str, Any]:
         complete = False
     if cls.kind == "dataclass":
         # A field declared again without a default still finds the base's.
-        for base in _lineage(cls, ctx, set())[1:]:
+        for base in _lineage(cls, ctx)[1:]:
             defaulted |= _class_attributes(base)
     for name, (entry, item) in fields.items():
         declared = _field_options(item)

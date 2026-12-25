@@ -3475,3 +3475,70 @@ def test_only_a_drafted_dataclass_hides_a_plain_bases_value(tmp_path, header, re
     report = build_report(root, "app.py:Reply")
 
     assert sorted(_schema(report)["required"]) == required
+
+
+def _one_file_chain(length):
+    classes = "".join(
+        f"class C{n}(C{n - 1}):\n    f{n}: int\n\n" for n in range(1, length)
+    )
+    head = "from pydantic import BaseModel\n\nclass C0(BaseModel):\n    f0: int\n\n"
+    return {"m.py": head + classes}
+
+
+def _one_file_per_class_chain(length):
+    # The last class is in the file read first, so no base is worked out before it.
+    name = [f"m{length - 1 - n:04}" for n in range(length)]
+    files = {
+        f"{name[n]}.py": f"from {name[n - 1]} import C{n - 1}\n\n"
+        f"class C{n}(C{n - 1}):\n    f{n}: int\n"
+        for n in range(1, length)
+    }
+    files[f"{name[0]}.py"] = (
+        "from pydantic import BaseModel\n\nclass C0(BaseModel):\n    f0: int\n"
+    )
+    return files
+
+
+@pytest.mark.parametrize(
+    ("files", "target"),
+    [
+        (_one_file_chain, "m.py:C1199"),
+        (_one_file_per_class_chain, "m0000.py:C1199"),
+    ],
+)
+def test_the_last_class_of_a_very_long_chain_is_drafted(tmp_path, files, target):
+    report = build_report(_files(tmp_path, files(1200)), target=target)
+
+    assert list(_schema(report)["properties"]) == [f"f{n}" for n in range(1200)]
+
+
+@pytest.mark.parametrize(
+    ("between", "fields"),
+    [
+        ("from b import Mid", ["x", "z"]),
+        ("from c import Mid", ["x", "z"]),
+        ("import b", ["x", "z"]),
+        # Nothing here runs b.py, so b.py finds the whole of a.py.
+        ("import json", ["y", "z"]),
+        ("def later():\n    import b", ["y", "z"]),
+    ],
+)
+def test_an_import_takes_the_declaration_that_was_there_when_it_ran(
+    tmp_path, between, fields
+):
+    model = "class Base(BaseModel):\n    {}: int\n\n"
+    _files(
+        tmp_path,
+        {
+            "a.py": "from pydantic import BaseModel\n\n"
+            + model.format("x")
+            + f"{between}\n\n"
+            + model.format("y"),
+            "b.py": "from a import Base\n\nclass Mid(Base):\n    z: int\n",
+            "c.py": "from b import Mid\n",
+        },
+    )
+
+    report = build_report(tmp_path, "b.py:Mid")
+
+    assert list(_schema(report)["properties"]) == fields

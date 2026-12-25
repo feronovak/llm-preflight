@@ -29,6 +29,8 @@ All notable changes to this project are documented here.
 
 ### Fixed
 
+- Breaking: call-site check: two requests the API rejects were `ok` and are now `still_breaks`: a prefill whose written text ends in a space, tab or line break, on a model that takes a prefill, and `thinking` `enabled` without `budget_tokens`. With `--ci --fail-on-call-sites` such a call now exits 1. See [calls that still break after a swap](docs/guides/retirements.md#calls-that-still-break-after-a-swap).
+- Breaking: call-site check: a call with a `**kwargs` that cannot be read is no longer `still_breaks` on a setting written beside it, which an `extra_body` in the `**kwargs` may replace; it is `needs_review`. With `--ci --fail-on-call-sites`, such a call exited 1 and now exits 0.
 - `retirement-pr` no longer prints a locale such as `sk-SK` as `[REDACTED]` where it is a folder name or ends a file name with at most one short extension (`locales/sk-SK/`, `sk-SK.json`), so the Action can commit such files. Other forms, such as `sk-SK.messages.json`, and any other text that reads like a key are still masked.
 - `retirement-pr` no longer reports an unchanged Git LFS file as an uncommitted change. Git filters stay off: the file is compared with the hash and size in its committed pointer.
 - Breaking: `attest` refuses an `--output` that names the result itself, also with `--force`. Before, it replaced the result with the record and exited 0; now it exits 2 and writes nothing.

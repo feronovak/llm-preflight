@@ -192,6 +192,12 @@ def _partial_lines(output_dir):
 
 def test_killed_run_leaves_finished_samples(tmp_path):
     process = _child(tmp_path, "")
+    # The third request can start before the second reply is written.
+    deadline = time.monotonic() + 20
+    results = tmp_path / "results"
+    while sum(p.read_bytes().count(b"\n") for p in results.glob("*.partial.jsonl")) < 2:
+        assert time.monotonic() < deadline
+        time.sleep(0.02)
     process.kill()
     process.communicate(timeout=20)
 

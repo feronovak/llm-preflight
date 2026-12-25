@@ -402,7 +402,7 @@ def test_replay_and_approve_keep_deployment(monkeypatch, tmp_path, capsys):
     result_path = tmp_path / "result.json"
     result_path.write_text(json.dumps(result))
     approved = tmp_path / "approved.json"
-    catalog_commands._approve_model_main(
+    catalog_commands.approve_model_main(
         [
             "foundry:MAI-Thinking-1",
             "--from",

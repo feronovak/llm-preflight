@@ -11,7 +11,7 @@ module names.
 | Feature | State | Verified against |
 |---|---|---|
 | Cross-provider preflight run against a set of models before a switch | live | `runner.py`, `client.py` |
-| CLI, as `llm-preflight` and `python -m llm_preflight` | live | `cli.py`, `commands/`, `__main__.py`; see `--help` for installed flags |
+| CLI, as `llm-preflight` and `python -m llm_preflight` | live | `cli.py`, `commands/`, `__main__.py`, `tests/test_module_rules.py` (which modules may import which, and no private names between them); see `--help` for installed flags |
 | Local stdio MCP server, `llm-preflight-mcp` — standard/2026 handshakes, a zero-config `audit_source` tool, offline `verify` and `gate` tools for proof-of-preflight records (a gate pass is not approval), no-spend tool hints and workflow resource, honest structured-output schemas, symlink-safe workspace credentials, and a safe live-run gate; registry manifest and repository plugin skill | live | `mcp.py`, `mcp_schema.py`, `reporting.py`, `server.json`, `plugins/llm-preflight/`, `docs/automation/mcp.md` |
 | Claude Code plugin — a `Stop` hook runs `--change-plan` and, when declared, `--contract-check` on the turn's changes; it warns, blocks once on a failing contract check, and never sends a provider request | live | `plugins/llm-preflight/hooks/`, `.claude-plugin/marketplace.json`, `docs/automation/claude-code-plugin.md` |
 | `--doctor` — validate config, keys, model resolution, redacted credential provenance, and pricing coverage without a run | live | `cli.py`, `commands/run.py`, `doctor.py` |

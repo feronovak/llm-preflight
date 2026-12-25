@@ -9,7 +9,7 @@ from .. import contract_draft
 from . import common
 
 
-def _draft_contract_main(argv: list[str]) -> None:
+def draft_contract_main(argv: list[str]) -> None:
     parser = common.Parser(
         prog="llm-preflight draft-contract",
         description=(

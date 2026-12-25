@@ -21,9 +21,9 @@ from ..runner import benchmark_run_lock, selected_profiles
 from . import common
 
 
-def _migrate_smoke(path: Path, args: argparse.Namespace) -> dict[str, Any]:
+def migrate_smoke(path: Path, args: argparse.Namespace) -> dict[str, Any]:
     """The one paid run: budget, then env file, then the benchmark."""
-    config = planning._migrate_config(path)
+    config = planning.load_candidate_config(path)
     if "prompt" not in config and not selected_profiles(config, None):
         raise ValueError("select a custom prompt before running the benchmark")
     try:
@@ -69,7 +69,7 @@ def _migrate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
         parser.error("--env-file, --no-env-file and --output-dir require --run")
 
 
-def _migrate_main(argv: list[str]) -> None:
+def migrate_main(argv: list[str]) -> None:
     parser = common.Parser(
         prog="llm-preflight migrate",
         description=(
@@ -144,10 +144,10 @@ def _migrate_report(args: argparse.Namespace) -> None:
         retirement_data.today_utc(),
         output=args.output,
         replace=args.replace,
-        plan_for=planning._migrate_plan,
+        plan_for=planning.candidate_plan,
         run=args.run,
         receipt=args.verify_approval_receipt,
-        smoke_for=lambda path: _migrate_smoke(path, args),
+        smoke_for=lambda path: migrate_smoke(path, args),
         source=source,
         source_hint=True,
     )

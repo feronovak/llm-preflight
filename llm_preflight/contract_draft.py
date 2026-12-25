@@ -19,7 +19,7 @@ from typing import Any
 
 from . import redaction
 from .contracts import (
-    _SCHEMA_TYPES,
+    SCHEMA_TYPES,
     check_contract,
     validate_output_schema,
     validation_evaluator,
@@ -27,7 +27,7 @@ from .contracts import (
 from .profiles import evaluate_consumer_response, evaluate_response
 from .redaction import redact_secrets
 from .runner import validate_config_validations
-from .source_audit import _project_files
+from .source_audit import project_files
 
 SCHEMA_VERSION = 1
 MAX_FILE_BYTES = 1024 * 1024
@@ -194,7 +194,7 @@ class _Reader:
 
     def __init__(self, root: Path) -> None:
         self.root = root if root.is_dir() else root.parent
-        selected, _unlisted, selection, _reason = _project_files(root)
+        selected, _unlisted, selection, _reason = project_files(root)
         self.selection = selection
         self.skipped: list[dict[str, str]] = []
         self.limit_reached = False
@@ -1834,7 +1834,7 @@ class _SchemaMapper:
             if inferred is None:
                 self._skip(path, shown, "has no type the subset can state; not written")
             return inferred
-        if isinstance(declared, str) and declared in _SCHEMA_TYPES:
+        if isinstance(declared, str) and declared in SCHEMA_TYPES:
             return declared
         self._skip(
             (*path, "type"), "type", f"{shown} has a type the subset cannot state"

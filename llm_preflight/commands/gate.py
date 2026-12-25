@@ -13,7 +13,7 @@ from ..runner import canonical_test_selector
 from . import common
 
 
-def _gate_main(argv: list[str]) -> None:
+def gate_main(argv: list[str]) -> None:
     parser = common.Parser(
         prog=f"{common.display_command()} gate",
         description=(

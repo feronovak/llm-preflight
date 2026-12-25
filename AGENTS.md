@@ -125,4 +125,16 @@ critical-paths:       # a wrong verdict here ships a cost or trust figure users 
   - llm_preflight/mcp_schema.py # agents read its schemas and tool descriptions without a human reading them
   - llm_preflight/attestation.py # a wrong gate verdict lets a stale, borrowed or forged pass reach main
   - llm_preflight/github_actions.py # the CI identity it records decides whether the gate accepts a record
+  - llm_preflight/doctor.py # it sets the --doctor exit code and the MCP validate_config verdict
+  - llm_preflight/constants.py # where the model overlay is read from and the order migrate results rank in
+  - llm_preflight/commands/canary.py # it approves and starts paid runs and sets the canary exit code
+  - llm_preflight/commands/catalog.py # it starts paid runs and probes and sets their exit code
+  - llm_preflight/commands/common.py # it maps a decision to an exit code and takes consent to exceed the request cap
+  - llm_preflight/commands/draft_contract.py # it sets the draft-contract exit code
+  - llm_preflight/commands/gate.py # it sets the gate exit code
+  - llm_preflight/commands/init.py # the request and cost caps it writes bound later paid runs; --check sets an exit code
+  - llm_preflight/commands/migrate.py # it starts the paid candidate run and sets the migrate exit code
+  - llm_preflight/commands/pricing_refresh.py # it writes the prices later cost figures read
+  - llm_preflight/commands/retirement_pr.py # it wires the one paid check and sets the exit code
+  - llm_preflight/commands/verify.py # it sets the verify exit code
 ```

@@ -58,7 +58,8 @@ A model is found by where it is, not only by its name:
   such a key is counted as skipped. In YAML the value may be on the line after its key,
   also as a `>` or `|` block of one line, and a `{...}` or `[...]` may span
   lines. A block of several lines is not read, also one that lists an ID on
-  each line under `models: |`.
+  each line under `models: |`. An anchor or tag before a value (`&a`, `!!str`) is
+  not part of it.
 - JavaScript and TypeScript: the same keys, with a quoted or backtick value or
   a `process.env.X || "default"` default. The value may be on a later line, and
   comments before it or inside a list or object are passed over. A list is read

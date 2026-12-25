@@ -161,8 +161,6 @@ def hit_kind(hit: Hit, bundled: frozenset[str]) -> str | None:
     if not (is_model_key(hit.key) or hit.runtime or hit.nested):
         return None
     value = hit.value
-    if hit.nested and len(value.split()) > 1:  # a label, not an ID
-        return None
     if redact_secrets(value) != value:
         return None
     if marks_secret(hit.key):
@@ -172,7 +170,8 @@ def hit_kind(hit: Hit, bundled: frozenset[str]) -> str | None:
     if hit.nested:
         described = key_words(hit.key)[-1:] and key_words(hit.key)[-1] in NOT_A_NAME
         text = any(character.isalpha() for character in value)
-        return "skipped" if text and not described else None
+        counted = text and not described and not _is_label(hit)
+        return "skipped" if counted else None
     if key_words(hit.key)[-1] in NOT_A_NAME and not family:
         return None
     if hit.runtime or _TEMPLATE.search(value):
@@ -207,7 +206,14 @@ def _secret_kind(hit: Hit, bundled: frozenset[str]) -> str | None:
         return None
     if hit.runtime or _TEMPLATE.search(hit.value):
         return "runtime_built"
+    if _is_label(hit):
+        return None
     return "skipped" if any(character.isalpha() for character in hit.value) else None
+
+
+def _is_label(hit: Hit) -> bool:
+    """Several words inside a mapping describe a model; they are no ID."""
+    return hit.nested and len(hit.value.split()) > 1
 
 
 def line_starts(text: str) -> list[int]:

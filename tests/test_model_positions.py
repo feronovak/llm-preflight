@@ -1839,3 +1839,11 @@ def test_edit_positions_are_unchanged(suffix, text, edited):
         (text.count("\n", 0, start) + 1, start - text.rfind("\n", 0, start) - 1)
         for start in places
     ] == edited
+
+
+def test_a_templated_label_under_a_secret_key_is_still_runtime_built(tmp_path):
+    text = '{"model": {"tokens": "{{count}} tokens", "secret": "my own words"}}'
+
+    coverage = _found(tmp_path, "a.json", text)["coverage"]
+
+    assert (coverage["runtime_built"], coverage["skipped"]) == (1, 0)

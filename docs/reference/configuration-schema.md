@@ -28,9 +28,10 @@ With `--env`, the config with that environment over it needs the same required
 settings as the file, and each of its prompts needs `name` and `prompt`;
 `prompt_file` is not read inside an environment.
 
-`migrate`, `retirement-pr` and `pricing-refresh` send no prompt and need none, so
-a file with only `models` is valid for them. They refuse unknown settings, wrong
-types and the values in this list, and nothing else that only a run refuses:
+`migrate` needs no prompt to report, so a file with only `models` is valid for it.
+`pricing-refresh`, and planning a replacement in `migrate --output` or
+`retirement-pr`, need a config that loads for a run. When they read the config,
+all three refuse unknown settings, wrong types and the values in this list:
 
 - `validation`, also in a prompt: an unknown rule or a wrong value
 - `validation_fixtures`, also in a prompt: empty or malformed, without both a

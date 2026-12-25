@@ -605,7 +605,8 @@ def check_config(config: dict[str, Any], *, runnable: bool = True) -> None:
 
     With `runnable`, also require what a run needs: a prompt, readable prompt
     and image files, distinct prompt names and distinct model rows. `migrate`,
-    `retirement-pr` and `pricing-refresh` send no prompt, so they turn it off.
+    `retirement-pr` and `pricing-refresh` turn it off for this check; loading
+    or planning a run may still require them.
     """
     config = copy.deepcopy(config)
     validate_config_shape(config)

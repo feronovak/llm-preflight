@@ -2022,3 +2022,14 @@ def test_a_comment_in_cr_only_python_that_does_not_parse_ends_at_its_line():
     text = '# a\rmodel = "release-2"\rdef (\r'
 
     assert [place.value for place in scan_positions(text, ".py")] == ["release-2"]
+
+
+def test_a_copy_of_a_script_already_scanned_takes_linear_time(assert_linear_time):
+    def scan(text):
+        scan_positions(text, ".ts")
+        scan_positions((text + " ")[:-1], ".ts")  # equal, but another string
+
+    def build(count):
+        return "const models = [f(), " * count + "]" * count
+
+    assert_linear_time(scan, build, 24_000)

@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from .catalog import model_name_suffix
+from .catalog import matching_models, model_name_suffix
 from .contracts import (
     check_contract,
     contract_fixtures_declared,
@@ -123,24 +123,7 @@ def _choose_models(
                 if selector.isdigit():
                     selected_indexes.update(_selected_numbers(selector, len(models)))
                     continue
-                provider, separator, family = selector.casefold().partition("/")
-                provider_matches = {
-                    index
-                    for index, model in enumerate(models)
-                    if model.get("provider", "openai_compatible").casefold() == provider
-                }
-                exact_matches = {
-                    index
-                    for index in provider_matches
-                    if separator and models[index]["model"].casefold() == family
-                }
-                matches = exact_matches or {
-                    index
-                    for index in provider_matches
-                    if not separator
-                    or models[index]["model"].casefold().startswith(family + "/")
-                    or models[index]["model"].casefold().startswith(family + "-")
-                }
+                matches = matching_models(models, selector)
                 if not matches:
                     raise ValueError(f"model selector {selector!r} matched no models")
                 selected_indexes.update(matches)

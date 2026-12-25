@@ -15,6 +15,7 @@ from llm_preflight.client import (
     create_client,
     validate_native_request_options,
 )
+from llm_preflight.commands import catalog as catalog_commands
 from llm_preflight.commands import common
 from llm_preflight.compare import replay_config
 from llm_preflight.contracts import provenance
@@ -401,7 +402,7 @@ def test_replay_and_approve_keep_deployment(monkeypatch, tmp_path, capsys):
     result_path = tmp_path / "result.json"
     result_path.write_text(json.dumps(result))
     approved = tmp_path / "approved.json"
-    cli._approve_model_main(
+    catalog_commands._approve_model_main(
         [
             "foundry:MAI-Thinking-1",
             "--from",

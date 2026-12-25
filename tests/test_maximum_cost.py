@@ -8,13 +8,13 @@ import pytest
 
 from llm_preflight import cli, mcp
 from llm_preflight.catalog import resolve_models
-from llm_preflight.client import PROVIDER_DEFAULTS, create_client
+from llm_preflight.client import PROVIDER_DEFAULTS, MockClient, create_client
 from llm_preflight.config import load_config
 from llm_preflight.plan import (
     check_budget,
     estimate_budget,
 )
-from llm_preflight.pricing import estimate_sample_cost
+from llm_preflight.pricing import estimate_sample_cost, tier_ends
 
 # One dollar per input or output token, so a cost reads as a token count.
 PER_TOKEN = 1_000_000
@@ -489,7 +489,7 @@ def test_maximum_covers_a_dearer_smaller_tier(tmp_path, monkeypatch, capsys):
 def test_maximum_is_never_below_the_estimate_for_random_tiers():
     rng = random.Random(1327)
     for _ in range(300):
-        limits = rng.sample(range(1, 250), rng.randint(1, 4))
+        limits = sorted(rng.sample(range(1, 250), rng.randint(1, 4)))
         tiers = [
             {
                 "up_to_input_tokens": limit,
@@ -502,7 +502,7 @@ def test_maximum_is_never_below_the_estimate_for_random_tiers():
             if rng.random() < 0.5:
                 tier["cached_input_cost_per_million"] = rng.randint(0, 80) * PER_TOKEN
         if rng.random() < 0.5:
-            del tiers[rng.randrange(len(tiers))]["up_to_input_tokens"]
+            del tiers[-1]["up_to_input_tokens"]
         config = _config(
             {"max_output_tokens": 3}, "x" * rng.randint(0, 200), pricing_tiers=tiers
         )
@@ -579,14 +579,36 @@ def test_one_unknown_prompt_makes_the_whole_maximum_unknown():
     "limit", [float("inf"), [200], "200k"], ids=["infinity", "list", "text"]
 )
 def test_a_limit_out_of_reach_is_not_read(limit):
+    model = {"pricing_tiers": [_tier(PER_TOKEN, 1000), _tier(PER_TOKEN, limit)]}
+
+    assert tier_ends(model, 37) == []
+
+
+def test_unread_dearer_tier_is_refused_under_a_cost_limit(
+    tmp_path, monkeypatch, capsys, own_results
+):
+    def no_request(*_):
+        raise AssertionError("no request may be sent")
+
+    monkeypatch.setattr(MockClient, "run", no_request)
     config = _config(
         {"max_output_tokens": 1},
-        output_rate=0,
-        pricing_tiers=[_tier(PER_TOKEN, 1000), _tier(PER_TOKEN, limit)],
+        "word " * 2000,
+        pricing_tiers=[_tier(1), _tier(PER_TOKEN, 100)],
+    )
+    config["max_estimated_cost_usd"] = 1
+    config["models"] = [{**config["models"][0], "provider": "mock"}]
+    path = tmp_path / "benchmark.json"
+    path.write_text(json.dumps(config), encoding="utf-8")
+    monkeypatch.setattr(
+        "sys.argv", ["llm-preflight", str(path), "--no-save", "--no-env-file"]
     )
 
-    # 5 bytes plus 32 tokens, all inside the first tier.
-    assert estimate_budget(config)["maximum_estimated_cost_usd"] == pytest.approx(37)
+    with pytest.raises(SystemExit) as exit_:
+        cli.main()
+
+    assert exit_.value.code == 2
+    assert "pricing_tiers[0].up_to_input_tokens" in capsys.readouterr().err
 
 
 def _tier_config(provider_options, **model):

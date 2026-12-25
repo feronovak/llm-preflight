@@ -32,7 +32,7 @@ def test_figures_are_the_median_over_bare_python_after_a_warm_up_run():
 
 
 SCAN = "source scan of the fixed files"
-LIMITS = {"--version": 40, "--help": 40, "MCP start and tool list": 60, SCAN: 657}
+LIMITS = {"--version": 40, "--help": 40, "MCP start and tool list": 60, SCAN: 757}
 
 
 def taking(slow=None, over=0):

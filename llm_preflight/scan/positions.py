@@ -212,8 +212,9 @@ def _secret_kind(hit: Hit, bundled: frozenset[str]) -> str | None:
 
 
 def _is_label(hit: Hit) -> bool:
-    """Several words inside a mapping describe a model; they are no ID."""
-    return hit.nested and len(hit.value.split()) > 1
+    """Several words inside a mapping describe a model, unless they are a template."""
+    words = len(hit.value.split())
+    return hit.nested and words > 1 and not _TEMPLATE.search(hit.value)
 
 
 def line_starts(text: str) -> list[int]:

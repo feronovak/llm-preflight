@@ -173,7 +173,7 @@ only in a comment counts. It does not see:
 - the values of a mapping under a model key, such as `model:` with `name: …`
   below it: they get no verdict, unless the ID is quoted and starts like a
   known family. A value of one word is counted as skipped; a label of several
-  words is not counted. Deeper levels, and lists of mappings,
+  words is not counted, unless it is a template such as `{{ .Values.model }}`. Deeper levels, and lists of mappings,
   are read only at their own model keys;
 - shell text inside a workflow `run:` block, and JavaScript and TypeScript
   variables;

@@ -84,8 +84,8 @@ def write_scan_files(folder: Path) -> None:
 def scan_probe(folder: Path) -> Probe:
     """The audit of `folder`."""
     args = ("-m", "llm_preflight", "--audit-source", str(folder))
-    # 30% over the 505 ms of the slowest Python version on GitHub's runner.
-    return Probe("source scan of the fixed files", args, expects="50 files", limit=657)
+    # 30% over the slowest figure seen on main on GitHub's runner, 582.7 ms.
+    return Probe("source scan of the fixed files", args, expects="50 files", limit=757)
 
 
 def run_probe(probe: Probe) -> float:

@@ -1847,3 +1847,45 @@ def test_a_templated_label_under_a_secret_key_is_still_runtime_built(tmp_path):
     coverage = _found(tmp_path, "a.json", text)["coverage"]
 
     assert (coverage["runtime_built"], coverage["skipped"]) == (1, 0)
+
+
+@pytest.mark.parametrize(
+    "prompt",
+    [
+        '"""Say "hi""""',
+        '"""Say ""hi"""""',
+        "'''Say 'hi''''",
+        "'''Say ''hi'''''",
+        r'"""a \""" b"""',
+    ],
+    ids=["one-quote", "two-quotes", "one-literal", "two-literal", "escaped"],
+)
+def test_a_toml_block_that_holds_quotes_hides_no_model_after_it(tmp_path, prompt):
+    text = f"agent = {{prompt = {prompt}, model = 'codestral-2501'}}\n"
+
+    assert _models(_found(tmp_path, "a.toml", text)) == [(1, "codestral-2501")]
+
+
+def test_a_toml_block_that_ends_in_a_quote_leaves_its_list_closed(tmp_path):
+    text = 'models = ["""say "hi""""]\n[other]\nname = "release-2"\n'
+
+    assert _models(_found(tmp_path, "a.toml", text)) == []
+
+
+@pytest.mark.parametrize(
+    ("name", "text"),
+    [
+        ("a.yaml", 'model:\n  name: "{{ .Values.model }}"\n'),
+        ("a.json", '{"model": {"name": "{{ .Values.model }}"}}'),
+        ("a.toml", '[model]\nname = "${{ vars.MODEL }}"\n'),
+        ("a.ts", 'const c = {model: {name: "{{ .Values.model }}"}};'),
+        ("a.py", 'c = {"model": {"name": "{{ .Values.model }}"}}\n'),
+    ],
+    ids=["yaml", "json", "toml", "ts", "py"],
+)
+def test_a_template_with_spaces_in_a_model_mapping_is_still_counted(
+    tmp_path, name, text
+):
+    report = _found(tmp_path, name, text)
+
+    assert [item["kind"] for item in report["unresolved"]] == ["skipped"]

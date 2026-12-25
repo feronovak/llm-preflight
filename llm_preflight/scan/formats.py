@@ -121,14 +121,17 @@ def _position_hits(text: str, suffix: str) -> Iterable[Hit]:
 
 # JSON and TOML: one token reader, for the models and for the keys.
 
-# An unclosed string runs to the end of its line, or of the file for a block,\n# so that it is read once.
+# An unclosed string runs to the end of its line, or of the file for a block,
+# so that it is read once.
 _JSON_TOKEN = re.compile(
     r'(?P<string>"[^"\\\n]*(?:\\.[^"\\\n]*)*")|(?P<unclosed>"[^"\\\n]*(?:\\.[^"\\\n]*)*)'
     r"|(?P<comment>//[^\n]*|/\*(?s:.*?)(?:\*/|\Z))"
     r"|(?P<punct>[\[\]{}:,])|(?P<bare>[^\s\[\]{}:,\"/]+)"
 )
 _TOML_TOKEN = re.compile(
-    r'(?P<block>"""(?s:.*?)(?:"""|\Z)|' + r"'''(?s:.*?)(?:'''|\Z))"
+    # A block may end in one or two quotes of its own, before the closing three.
+    r'(?P<block>"""[^"\\]*(?:(?:\\(?s:.)|"(?!""))[^"\\]*)*(?:"{3,5}|\\?\Z)'
+    r"|'''(?s:.*?)(?:'{3,5}|\Z))"
     r"|(?P<string>\"[^\"\\\n]*(?:\\.[^\"\\\n]*)*\"|'[^'\n]*')"
     r"|(?P<unclosed>\"[^\"\\\n]*(?:\\.[^\"\\\n]*)*|'[^'\n]*)"
     r"|(?P<comment>#[^\n]*)"

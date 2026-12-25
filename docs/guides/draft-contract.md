@@ -75,7 +75,8 @@ times in one scope, only the last 20 declarations are read.
 | `list[Model]` at a call site | an `array` schema |
 
 A field that a subclass declares again takes the subclass's rule; a dataclass
-field keeps a base's default, as in Python. With several
+field declared again without a value keeps a base's default, and one declared
+with a `field()` that states no default is required, as in Python. With several
 bases, fields and Pydantic config combine as Python and Pydantic combine them.
 A base that was not found in the files read is listed under `not_inferred`, and
 extra keys are then not rejected.

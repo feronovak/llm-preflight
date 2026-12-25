@@ -8,6 +8,7 @@ checked, never as clean.
 
 from __future__ import annotations
 
+import ast
 import re
 from collections.abc import Callable, Iterable
 from dataclasses import replace
@@ -31,6 +32,9 @@ from .model_positions import (
 from .retirements import DEFAULT_MAX_AGE_DAYS, retirement_verdict
 
 _KWARGS = "**kwargs"
+# A number the API requires beside the values its limits apply to.
+_REQUIRED_NUMBER = "thinking.budget_tokens"
+_BLANKS = (" ", "\t", "\n", "\r")  # what a prefill may not end with
 _BEHAVIOUR_DATA = "behaviour data"
 # Reasons of a call judged against one model, which may not be printed.
 _OWN_MODEL = "the call's own model"
@@ -404,6 +408,50 @@ def _refused_turn(
     ], unread
 
 
+def _item(call: Call, node: ast.expr, key: str) -> tuple[ast.expr | None, bool]:
+    """The value `{...}` or `dict(...)` writes under `key`; may it differ?"""
+    outer = call.scope.resolve(node)
+    keywords = getattr(outer.node, "keywords", ())
+    found: dict[Any, ast.expr] = {k.arg: k.value for k in keywords}  # `**` is None
+    if isinstance(outer.node, ast.Dict):
+        keys = [k.value if type(k) is ast.Constant else None for k in outer.node.keys]
+        found = dict(zip(keys, outer.node.values))
+    if key not in found:
+        return None, outer.changed
+    inner = call.scope.resolve(found[key])
+    return inner.node, outer.changed or inner.changed or None in found
+
+
+def _last_text(call: Call, name: str) -> tuple[str, bool]:
+    """What the last written turn ends with, and whether that may differ."""
+    messages = call.arguments[name].node
+    node, changed = _item(call, messages.elts[-1], "content")  # type: ignore[attr-defined]
+    if isinstance(node, ast.List | ast.Tuple):
+        node, changed = _item(call, node.elts[-1], "text")
+    if isinstance(node, ast.JoinedStr) and node.values:
+        node = node.values[-1]
+    value = node.value if isinstance(node, ast.Constant) else None
+    return value if isinstance(value, str) else "", changed
+
+
+def _blank_turn(call: Call, rule: dict[str, Any]) -> _Conditional:
+    """A prefill the model takes whose written text ends in whitespace."""
+    name = rule["arguments"][0]
+    role, changed = call.last_role(name)
+    if role not in rule["roles"] or not call.writes_last_turn(name):
+        return [], set()
+    text, text_changed = _last_text(call, name)
+    if not text.endswith(_BLANKS):
+        return [], set()
+    wording = {
+        "message": "The API rejects a prefill that ends in whitespace.",
+        "fix": "Remove the whitespace at the end of the last message.",
+    }
+    unsure = changed or text_changed
+    effect = "may_break" if unsure else "breaks"
+    return [(name, effect, wording)], {name} if unsure else set()
+
+
 def _number(value: Any) -> bool:
     return isinstance(value, int | float) and not isinstance(value, bool)
 
@@ -419,10 +467,17 @@ def _outside_limits(
     if value not in limits["accepted"]:
         return [], set()
     number, number_changed = call.read(argument)
-    if number is ABSENT and not number_changed:
-        return [], set()
-    changed = changed or number_changed
     root = argument.partition(".")[0]
+    if number is ABSENT and not number_changed:
+        if argument != _REQUIRED_NUMBER:
+            return [], set()
+        wording = {
+            "message": f"The API requires {argument} here.",
+            "fix": f"Set {argument} to {limits['minimum']} or more.",
+        }
+        effect = "may_break" if changed else "breaks"
+        return [(argument, effect, wording)], {root} if changed else set()
+    changed = changed or number_changed
     if not _number(number):
         return [], {root}
     unread = {root} if changed else set()
@@ -451,13 +506,18 @@ def _conditions(
     call: Call, rule: dict[str, Any], entry: dict[str, Any]
 ) -> Iterable[tuple[_Conditional, str]]:
     """What each condition of an entry finds, with the page that states it."""
+    if rule["match"] == "last_message_role" and entry["accepts"]:
+        yield _blank_turn(call, rule), entry["source_url"]
     if refusal := entry.get("refused_with"):
         refused = (
             _refused_turn if rule["match"] == "last_message_role" else _refused_value
         )
         yield refused(call, rule, refusal), refusal["source_url"]
     if limits := entry.get("limits"):
-        yield _outside_limits(call, rule, limits), limits["source_url"]
+        # The entry's page states that the number is required, the limits' its bounds.
+        missing = call.read(limits["argument"]) == (ABSENT, False)
+        url = entry["source_url"] if missing else limits["source_url"]
+        yield _outside_limits(call, rule, limits), url
 
 
 def _finding(
@@ -617,8 +677,9 @@ def _site(
     unread = set(call.unread_fields)
     unread |= {_KWARGS} if call.unread else set()
     unread |= {"model"} if model_unread or not targets else set()
-    # An `extra_body` not read in full may replace any argument written out.
-    uncertain = model_unread or bool(call.unread_fields)
+    # An `extra_body` not read in full, which unreadable arguments may also
+    # hold, can replace any argument written out.
+    uncertain = model_unread or call.unread or bool(call.unread_fields)
     old_rows: list[str] = []  # review dates
     for target in targets:
         row = _row(call.provider, target, today)
@@ -637,7 +698,10 @@ def _site(
         for item in found:
             if uncertain:
                 item["effect"] = "may_break"
-            findings.setdefault((item["rule"], item["field"]), item)
+            key = (item["rule"], item["field"])
+            kept = findings.setdefault(key, item)
+            if item["effect"] == "breaks" != kept["effect"]:  # the certain one
+                findings[key] = item
     if shared_only:
         findings = {k: v for k, v in findings.items() if k in (shared or ())}
     if call.first:  # judged whole: it may have named another model

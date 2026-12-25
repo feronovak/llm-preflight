@@ -142,11 +142,9 @@ def names_model(key: str) -> bool:
     return is_model_key(key) and not marks_secret(key)
 
 
+@lru_cache(maxsize=1)  # the bundled tables never change while running
 def bundled_ids() -> frozenset[str]:
-    """Every ID a bundled price or retirement row has, case-folded.
-
-    Collect it once per file: walking the tables for each value is too slow.
-    """
+    """Every ID a bundled price or retirement row has, case-folded."""
     return frozenset(
         model.casefold()
         for table in (pricing.PUBLIC_PRICING, retirements.PUBLIC_RETIREMENTS)

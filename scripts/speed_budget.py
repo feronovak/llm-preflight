@@ -5,6 +5,7 @@ Usage: ``speed_budget.py [--runs N]``.
 Each probe is a fresh interpreter running this checkout. The figures are medians
 of wall-clock time, minus the median of an interpreter that does nothing. A
 figure over its probe's limit fails the run, as does a probe that does not work.
+The source scan reads the same generated files every time.
 """
 
 from __future__ import annotations
@@ -14,6 +15,7 @@ import json
 import statistics
 import subprocess  # nosec B404
 import sys
+import tempfile
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -59,6 +61,30 @@ PROBES = (
         limit=60,
     ),
 )
+
+
+_SCAN_FILES = {
+    ".py": "import anthropic\n"
+    + 'def ask(client):\n    return client.messages.create(model="claude-sonnet-4-5")\n'
+    * 100,
+    ".json": json.dumps([{"model": "gpt-4o", "temperature": 0}] * 200, indent=1),
+    ".toml": '[[agents]]\nmodel = "gpt-4o"\n' * 200,
+    ".ts": 'export const config = { model: "gpt-4o", temperature: 0 };\n' * 200,
+    ".yaml": "- model: gpt-4o\n  temperature: 0\n" * 200,
+}
+
+
+def write_scan_files(folder: Path) -> None:
+    """The fixed file set of the scan figure: ten of each format."""
+    for suffix, text in _SCAN_FILES.items():
+        for index in range(10):
+            (folder / f"file{index}{suffix}").write_text(text, encoding="utf-8")
+
+
+def scan_probe(folder: Path) -> Probe:
+    """The audit of `folder`. It has no limit yet."""
+    args = ("-m", "llm_preflight", "--audit-source", str(folder))
+    return Probe("source scan of the fixed files", args, expects="50 files")
 
 
 def run_probe(probe: Probe) -> float:
@@ -112,11 +138,14 @@ def main(
         "--runs", type=_positive, default=10, help="timed runs of each command"
     )
     runs = parser.parse_args(argv).runs
-    bare, over = measure(PROBES, runs, run)
-    print(f"Start-up speed, median of {runs}")
+    with tempfile.TemporaryDirectory() as folder:
+        write_scan_files(Path(folder))
+        probes = (*PROBES, scan_probe(Path(folder)))
+        bare, over = measure(probes, runs, run)
+    print(f"Speed, median of {runs}")
     print(f"bare Python: {bare:.1f} ms")
     failed = 0
-    for probe in PROBES:
+    for probe in probes:
         milliseconds = over[probe.name]
         print(f"{probe.name}: {milliseconds:.1f} ms over bare Python")
         # Judged as printed, to 0.1 ms.

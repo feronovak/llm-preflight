@@ -8,6 +8,8 @@ from pathlib import Path
 
 import pytest
 
+from llm_preflight.scan import positions
+
 # Deterministic clock at or after every bundled snapshot review date.
 # Bump it when a newly reviewed row would otherwise be in the future.
 SNAPSHOT_REVIEW_DAY = date(2026, 12, 23)
@@ -44,6 +46,12 @@ def own_results(tmp_path, monkeypatch):
 def empty_credential_registry(monkeypatch):
     """Credential values recorded for redaction never leak between tests."""
     monkeypatch.setattr("llm_preflight.redaction._REGISTERED_CREDENTIALS", set())
+
+
+@pytest.fixture(autouse=True)
+def fresh_bundled_ids():
+    """A test's replaced tables never leave their IDs cached for a later test."""
+    positions.bundled_ids.cache_clear()
 
 
 def _is_loopback_host(host):
@@ -163,9 +171,9 @@ def assert_linear_time():
     quadratic. The 20 ms floor keeps timer noise on tiny runs out of the ratio.
     """
 
-    def check(run, build, size):
+    def check(run, build, size, times=8):
         small = _cpu_seconds(run, build(size // 4))
         large = _cpu_seconds(run, build(size))
-        assert large < 8 * max(small, 0.02), f"{small:.3f} s grew to {large:.3f} s"
+        assert large < times * max(small, 0.02), f"{small:.3f} s grew to {large:.3f} s"
 
     return check

@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import gc
 import re
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import date
 from functools import lru_cache
 from pathlib import Path
@@ -130,6 +133,19 @@ def audit_source(
     return scan_source(path, today, to)[0]
 
 
+@contextmanager
+def _collector_paused() -> Iterator[None]:
+    """A scan makes millions of nodes and no cycles: collecting is wasted CPU."""
+    enabled = gc.isenabled()
+    gc.disable()
+    try:
+        yield
+    finally:
+        if enabled:
+            gc.enable()
+
+
+@_collector_paused()
 def scan_source(
     path: Path, today: date | None = None, to: str | None = None
 ) -> tuple[dict[str, Any], list[Call]]:

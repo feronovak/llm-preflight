@@ -287,7 +287,7 @@ def main() -> None:
     parser.add_argument(
         "--tests",
         dest="tests",
-        help="alias for --profiles; comma-separated built-in/custom tests; agent-smoke is the recommended suite",
+        help="comma-separated built-in/custom tests; agent-smoke is the recommended suite",
     )
     parser.add_argument(
         "--profiles",

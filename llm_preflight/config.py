@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import json
+import math
 import re
 import sys
 from collections.abc import Callable
@@ -20,7 +21,7 @@ from .contracts import (
 )
 from .images import prepare_image_inputs
 from .presets import SUPPORTED_PRESETS, expand_presets
-from .pricing import require_valid_prices, resolve_pricing
+from .pricing import require_valid_prices, resolve_pricing, valid_token_count
 from .profiles import PROFILE_ALIASES, normalize_profile_selector, select_profiles
 from .redaction import redact_secrets
 
@@ -49,6 +50,10 @@ def _is_number(value: Any) -> bool:
     if _is_integer(value):
         return abs(value) <= sys.float_info.max
     return isinstance(value, float)
+
+
+def _is_finite(value: Any) -> bool:
+    return _is_number(value) and math.isfinite(value)
 
 
 def _is_integer(value: Any) -> bool:
@@ -169,6 +174,45 @@ _REQUEST = _settings(
 )
 
 
+def _or_null(check: _Check) -> _Check:
+    def unless_null(value: Any, path: str) -> None:
+        if value is not None:
+            check(value, path)
+
+    return unless_null
+
+
+_TOKEN_LIMIT = _kind(
+    "a whole number of zero or more",
+    # `_is_number` first: a huge integer overflows `valid_token_count`.
+    lambda v: _is_number(v) and valid_token_count(v),
+)
+_TIER = _settings(
+    {
+        "up_to_input_tokens": _or_null(_TOKEN_LIMIT),
+        # Rates are checked once resolved, as the model's own are.
+        "input_cost_per_million": _anything,
+        "output_cost_per_million": _anything,
+        "cached_input_cost_per_million": _anything,
+        "cache_write_input_cost_per_million": _anything,
+    }
+)
+_PRICING_METADATA = _settings(
+    dict.fromkeys(
+        (
+            "source",
+            "source_url",
+            "as_of",
+            "refreshed_at",
+            "confidence",
+            "service_tier",
+            "scope",
+        ),
+        _TEXT_OR_NULL,
+    )
+)
+
+
 def _output_limit_name(value: Any, path: str) -> None:
     """The field a chat route sends the output limit as; another one sets no limit."""
     if value not in ("max_tokens", "max_completion_tokens"):
@@ -203,14 +247,14 @@ _MODEL = _settings(
                 "output_cost_per_million",
                 "cached_input_cost_per_million",
                 "cache_write_input_cost_per_million",
-                "pricing_tiers",
                 "catalog_metadata",
                 "created",
                 "owned_by",
             ),
             _anything,
         ),
-        "pricing_metadata": _OBJECT_OR_NULL,
+        "pricing_tiers": _or_null(_each(_TIER)),
+        "pricing_metadata": _or_null(_PRICING_METADATA),
         # null turns the provider's default key variable off.
         "api_key_env": _TEXT_OR_NULL,
         "headers": _OBJECT,
@@ -699,6 +743,10 @@ def validate_config_validations(
             not isinstance(validation["contains"], str) or not validation["contains"]
         ):
             raise ValueError(f"{location}.contains must be a non-empty string")
+        if "exact" in validation and (
+            not isinstance(validation["exact"], str) or not validation["exact"].strip()
+        ):
+            raise ValueError(f"{location}.exact must be a non-empty string")
         if "regex" in validation:
             _validate_regex(validation["regex"], f"{location}.regex")
         if "golden" in validation and (
@@ -734,23 +782,20 @@ def validate_config_validations(
             raise ValueError(
                 f"{location}.allowed_values must be a non-empty list of strings"
             )
-        if "numeric_answer" in validation and (
-            isinstance(validation["numeric_answer"], bool)
-            or not isinstance(validation["numeric_answer"], int | float)
+        if "numeric_answer" in validation and not _is_finite(
+            validation["numeric_answer"]
         ):
-            raise ValueError(f"{location}.numeric_answer must be a number")
+            raise ValueError(f"{location}.numeric_answer must be a finite number")
         if "numeric_tolerance" in validation:
             if "numeric_answer" not in validation:
                 raise ValueError(
                     f"{location}.numeric_tolerance requires numeric_answer"
                 )
-            if (
-                isinstance(validation["numeric_tolerance"], bool)
-                or not isinstance(validation["numeric_tolerance"], int | float)
-                or validation["numeric_tolerance"] < 0
-            ):
+            tolerance = validation["numeric_tolerance"]
+            if not _is_finite(tolerance) or tolerance < 0:
                 raise ValueError(
-                    f"{location}.numeric_tolerance must be a non-negative number"
+                    f"{location}.numeric_tolerance must be a finite number of zero "
+                    "or more"
                 )
         if "max_chars" in validation and (
             isinstance(validation["max_chars"], bool)

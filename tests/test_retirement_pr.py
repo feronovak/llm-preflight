@@ -1626,6 +1626,9 @@ def test_a_locale_folder_that_reads_like_a_key_keeps_its_name(
         "sk-AB.abcdefghijklmnop123",
         "sk-SK-abcdefghijklmnop123",
         "sk-abcdefghijklmnop123-sk-SK",
+        # Each needs the locale's length to reach its pattern's minimum.
+        "AIzaabcdefghijklmno-sk-AB",
+        "xai-abcdefghijkl-sk-AB",
     ],
 )
 def test_a_path_that_holds_a_key_is_still_redacted(
@@ -1636,7 +1639,22 @@ def test_a_path_that_holds_a_key_is_still_redacted(
     result = _prepare(monkeypatch, capsys, repo)
 
     printed = json.dumps(result) + _body(repo)
-    assert "abcdefghijklmnop123" not in printed
+    assert "abcdefghijk" not in printed
+    assert "[REDACTED]" in printed
+
+
+def test_a_short_bearer_value_behind_a_locale_is_still_redacted(
+    rows, spend, repo, monkeypatch, capsys
+):
+    # Without the locale's length, the value is under the pattern's minimum.
+    folder = repo / "Bearer sk-AB"
+    folder.mkdir()
+    shutil.copy(repo / "app.py", folder / "abcdefghij.py")
+
+    result = _prepare(monkeypatch, capsys, repo)
+
+    printed = json.dumps(result) + _body(repo)
+    assert "abcdefghij" not in printed
     assert "[REDACTED]" in printed
 
 

@@ -72,7 +72,8 @@ _LFS_POINTER = re.compile(
 
 def _redact_except_locales(text: str) -> str:
     """`redact_secrets`, unless locale names are all that it would mask."""
-    rest = _LOCALE.sub("", text)
+    # Same length, so a pattern's minimum still counts what follows the locale.
+    rest = _LOCALE.sub("local", text)
     return text if redact_secrets(rest) == rest else str(redact_secrets(text))
 
 

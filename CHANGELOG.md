@@ -26,7 +26,7 @@ All notable changes to this project are documented here.
 
 ### Fixed
 
-- `retirement-pr` no longer prints a locale name such as `sk-SK` in a file path as `[REDACTED]`, so the Action can commit a file under `locales/sk-SK/`. Any other text that reads like a key is still masked.
+- `retirement-pr` no longer prints a locale such as `sk-SK` as `[REDACTED]` where it is a folder name or ends a file name with at most one short extension (`locales/sk-SK/`, `sk-SK.json`), so the Action can commit such files. Other forms, such as `sk-SK.messages.json`, and any other text that reads like a key are still masked.
 - `retirement-pr` no longer reports an unchanged Git LFS file as an uncommitted change. Git filters stay off: the file is compared with the hash and size in its committed pointer.
 - `attest RESULT --output RESULT --force` now exits 2 instead of replacing the saved result with its record.
 - Breaking: `--audit-source`, in the CLI and MCP, now reads a model in three YAML layouts it missed, so `--ci` can exit non-zero where it exited 0: after a word with an apostrophe (`don't`) inside `{...}`, as a `>` or `|` block of one line, and in a `{...}` over several lines below a nested list item (`- - run`). A model ID that is exactly one bundled row's ID now takes that row's provider, also when its prefix suggests another: `glm-5-2` is Mistral's retired model, not Z.ai's unknown one. `retirement-pr` can now edit these. `--change-plan` uses the same reader: a changed file whose only model is in one of these layouts now gives `requires_preflight_review: true` where it gave `false`, which a CI step or the Claude Code plugin hook may act on. See [the retirements guide](docs/guides/retirements.md).

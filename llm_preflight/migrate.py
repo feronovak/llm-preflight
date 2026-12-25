@@ -31,7 +31,7 @@ from .call_sites import (
     unplaced_note,
     using,
 )
-from .features import apply_model_aliases, apply_smoke_mode
+from .config import apply_model_aliases, apply_smoke_mode
 from .model_data import active, active_label
 from .providers import PROVIDER_DEFAULTS, bedrock_region
 from .redaction import redact_secrets

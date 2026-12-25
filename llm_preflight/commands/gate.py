@@ -9,7 +9,7 @@ from pathlib import Path
 from .. import reporting
 from .. import retirements as retirement_data
 from ..attestation import DEFAULT_MAX_AGE_DAYS, gate
-from ..runner import canonical_test_selector
+from ..config import canonical_test_selector
 from . import common
 
 

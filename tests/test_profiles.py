@@ -1,7 +1,7 @@
 import pytest
 
+from llm_preflight.config import validate_config_validations
 from llm_preflight.profiles import evaluate_response, select_profiles
-from llm_preflight.runner import validate_config_validations
 
 
 def test_all_selects_every_supported_profile_except_coding():

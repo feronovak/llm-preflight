@@ -7,6 +7,15 @@ from typing import ClassVar
 import pytest
 
 from llm_preflight import cli
+from llm_preflight.config import (
+    custom_prompt_profile,
+    load_config,
+    run_counts,
+    select_custom_prompt,
+    select_test_profiles,
+    validate_config_validations,
+    validate_prompt_type,
+)
 from llm_preflight.contracts import check_contract, provenance
 from llm_preflight.decision import build_decision, result_failed
 from llm_preflight.plan import estimate_budget
@@ -14,15 +23,8 @@ from llm_preflight.reporting import _failed_tests, console_report, report
 from llm_preflight.runner import (
     _profile_progress_callback,
     benchmark_run_lock,
-    custom_prompt_profile,
-    load_config,
     run_benchmark,
-    run_counts,
     save_result,
-    select_custom_prompt,
-    select_test_profiles,
-    validate_config_validations,
-    validate_prompt_type,
 )
 
 
@@ -476,7 +478,7 @@ def test_mock_provider_reads_verified_image_inputs(tmp_path):
 
 
 def test_select_custom_prompt_keeps_top_level_temperature_and_both_preset_sets():
-    from llm_preflight.features import apply_provider_presets
+    from llm_preflight.config import apply_provider_presets
 
     config = apply_provider_presets(
         {
@@ -554,8 +556,8 @@ def test_prompt_provider_options_keep_top_level_preset_defaults_for_the_gate(
     path = tmp_path / "benchmark.json"
     path.write_text(json.dumps(config))
     from llm_preflight.attestation import current_fingerprints
+    from llm_preflight.config import apply_provider_presets
     from llm_preflight.contracts import _request_fingerprint
-    from llm_preflight.features import apply_provider_presets
 
     prepared = select_custom_prompt(apply_provider_presets(load_config(path)), "review")
     result = run_benchmark(prepared)
@@ -622,8 +624,8 @@ def test_test_provider_options_keep_top_level_preset_defaults_for_the_gate(
     path = tmp_path / "benchmark.json"
     path.write_text(json.dumps(config))
     from llm_preflight.attestation import current_fingerprints
+    from llm_preflight.config import apply_provider_presets
     from llm_preflight.contracts import _request_fingerprint
-    from llm_preflight.features import apply_provider_presets
 
     prepared = apply_provider_presets(load_config(path))
     result = run_benchmark(prepared, "review")
@@ -688,8 +690,8 @@ def test_a_prompt_preset_does_not_overwrite_an_explicit_parent_temperature(
     path = tmp_path / "benchmark.json"
     path.write_text(json.dumps(config))
     from llm_preflight.attestation import current_fingerprints
+    from llm_preflight.config import apply_provider_presets
     from llm_preflight.contracts import _request_fingerprint
-    from llm_preflight.features import apply_provider_presets
 
     loaded = load_config(path)
     prompt_run = run_benchmark(
@@ -767,8 +769,8 @@ def test_a_builtin_test_applies_its_own_presets_over_the_parent_request(
     path = tmp_path / "benchmark.json"
     path.write_text(json.dumps(config))
     from llm_preflight.attestation import current_fingerprints
+    from llm_preflight.config import apply_provider_presets
     from llm_preflight.contracts import _request_fingerprint
-    from llm_preflight.features import apply_provider_presets
     from llm_preflight.plan import budget_work
     from llm_preflight.presets import expand_presets
 
@@ -845,8 +847,8 @@ def test_a_library_run_with_presets_and_no_request_sends_what_the_cli_sends(
     path = tmp_path / "benchmark.json"
     path.write_text(json.dumps(config))
     from llm_preflight.attestation import current_fingerprints
+    from llm_preflight.config import apply_provider_presets
     from llm_preflight.contracts import _request_fingerprint
-    from llm_preflight.features import apply_provider_presets
 
     direct = run_benchmark(load_config(path))
     direct_sent = captured[0]

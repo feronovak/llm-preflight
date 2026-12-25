@@ -20,18 +20,18 @@ from ..approval import (
     write_json_artifact,
 )
 from ..attestation import DEFAULT_SELECTION, current_fingerprints
+from ..config import (
+    canonical_test_selector,
+    require_prompt_selection,
+    selected_profiles,
+)
 from ..contracts import (
     check_contract,
     contract_fixtures_declared,
     selection_fingerprint,
 )
 from ..redaction import redact_secrets
-from ..runner import (
-    benchmark_run_lock,
-    canonical_test_selector,
-    require_prompt_selection,
-    selected_profiles,
-)
+from ..runner import benchmark_run_lock
 from . import common
 
 

@@ -6,27 +6,27 @@ from types import SimpleNamespace
 import pytest
 
 from llm_preflight import compare as comparison
+from llm_preflight.catalog_watch import filter_changed_models
 from llm_preflight.compare import (
     compare_results,
     load_saved_result,
     replay_config,
 )
-from llm_preflight.doctor import doctor_report
-from llm_preflight.features import (
+from llm_preflight.config import (
     apply_environment,
     apply_migration_check,
     apply_model_aliases,
     apply_provider_presets,
     apply_smoke_mode,
-    filter_changed_models,
-    matrix_report,
 )
+from llm_preflight.doctor import doctor_report
 from llm_preflight.plan import (
     budget_limits,
     check_budget,
     estimate_budget,
 )
 from llm_preflight.presets import expand_presets, preset_warnings
+from llm_preflight.reporting import matrix_report
 from llm_preflight.runner import run_benchmark
 
 

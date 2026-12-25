@@ -335,15 +335,20 @@ def _prompt_file_error(path: Path, parsed: Any) -> ValueError | None:
 
 
 def _config(path: Path) -> dict[str, Any]:
-    from . import features, runner
+    from .config import (
+        apply_model_aliases,
+        apply_provider_presets,
+        load_config,
+        validate_config_validations,
+    )
 
     parsed = _config_json(path)
     try:
-        loaded = runner.load_config(path)
+        loaded = load_config(path)
     except UnicodeDecodeError as exc:
         raise _prompt_file_error(path, parsed) or exc from exc
-    config = features.apply_provider_presets(features.apply_model_aliases(loaded))
-    runner.validate_config_validations(config)
+    config = apply_provider_presets(apply_model_aliases(loaded))
+    validate_config_validations(config)
     return config
 
 
@@ -356,7 +361,7 @@ def _readonly_config(path: Path) -> dict[str, Any]:
 
 def _gate_selection(arguments: dict[str, Any]) -> dict[str, Any]:
     """The gate's selection, refusing the combinations a run refuses."""
-    from . import runner
+    from .config import canonical_test_selector
 
     if arguments.get("migration_check") and (
         "tests" in arguments or "prompt" in arguments
@@ -366,7 +371,7 @@ def _gate_selection(arguments: dict[str, Any]) -> dict[str, Any]:
         raise ValueError("tests cannot be combined with prompt")
     return {
         "prompt": arguments.get("prompt"),
-        "tests": runner.canonical_test_selector(arguments["tests"])
+        "tests": canonical_test_selector(arguments["tests"])
         if "tests" in arguments
         else None,
         "environment": arguments.get("environment"),
@@ -547,10 +552,11 @@ def _call(
             summary=reporting.format_audit_source(audit).splitlines()[0],
         )
     if name == "validate_config":
-        from . import catalog, doctor, runner
+        from . import catalog, doctor
+        from .config import validate_prompt_type
 
         config = _readonly_config(_path(arguments["config"], workspace))
-        runner.validate_prompt_type(config)
+        validate_prompt_type(config)
         models = catalog.resolve_models(config)
         checks = [
             {"ok": False, "model": str(model["model"]), "message": message}
@@ -568,11 +574,12 @@ def _call(
         )
     if name == "dry_run_plan":
         from . import plan as planning
-        from . import retirements, runner
+        from . import retirements
+        from .config import require_prompt_selection, validate_prompt_type
 
         config = _readonly_config(_path(arguments["config"], workspace))
-        runner.validate_prompt_type(config)
-        runner.require_prompt_selection(config, config.get("profiles"))
+        validate_prompt_type(config)
+        require_prompt_selection(config, config.get("profiles"))
         today = retirements.today_utc()
         plan = planning.dry_run_plan(config, today=today, pricing_evidence=True)
         return _tool_result(
@@ -667,10 +674,11 @@ def _call(
     if name == "run_preflight":
         from . import plan as planning
         from . import runner
+        from .config import validate_prompt_type
 
         config_path = _path(arguments["config"], workspace)
         config = _config(config_path)
-        runner.validate_prompt_type(config)
+        validate_prompt_type(config)
         config["_source_config_path"] = str(config_path)
         live = bool(config.get("discovery")) or any(
             model.get("provider") != "mock" for model in config.get("models", [])

@@ -5,18 +5,18 @@ from pathlib import Path
 import pytest
 
 from llm_preflight.compare import compare_results
+from llm_preflight.config import (
+    load_config,
+    select_custom_prompt,
+    validate_config_validations,
+)
 from llm_preflight.contracts import (
     check_contract,
     contract_fixtures_declared,
     provenance,
     validate_contract_config,
 )
-from llm_preflight.runner import (
-    load_config,
-    run_benchmark,
-    select_custom_prompt,
-    validate_config_validations,
-)
+from llm_preflight.runner import run_benchmark
 
 
 @pytest.mark.parametrize(
@@ -719,7 +719,7 @@ def test_a_request_fingerprint_hashes_what_is_sent_never_a_secret_or_runtime_key
 
 
 def test_profile_prompt_fingerprints_merge_profile_request_presets_and_system_prompt():
-    from llm_preflight.runner import select_test_profiles
+    from llm_preflight.config import select_test_profiles
 
     config = {
         **REQUEST_BASE,
@@ -933,7 +933,8 @@ _PINNED_AGENT_SMOKE_REQUESTS = [
 
 
 def _agent_smoke_provenance(models, request=None):
-    from llm_preflight.runner import resolve_models, selected_profiles
+    from llm_preflight.config import selected_profiles
+    from llm_preflight.runner import resolve_models
 
     config = {
         "models": models,
@@ -971,8 +972,8 @@ def test_builtin_test_request_sha256_unchanged_without_mistral_large_4_route(
 
 
 def _builtin_options(request, keep, presets=None):
+    from llm_preflight.config import selected_profiles
     from llm_preflight.contracts import profile_request_options
-    from llm_preflight.runner import selected_profiles
 
     profile = selected_profiles({"profiles": "agent-smoke"}, "agent-smoke")[0]
     return profile_request_options(request, profile, presets, keep_mistral_top_p=keep)

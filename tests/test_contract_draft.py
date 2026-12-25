@@ -10,9 +10,9 @@ from pathlib import Path
 import pytest
 
 from llm_preflight import cli, contract_draft
+from llm_preflight.config import load_config
 from llm_preflight.contract_draft import build_report
 from llm_preflight.contracts import check_contract
-from llm_preflight.runner import load_config
 
 FIXTURES = Path(__file__).parent / "fixtures" / "contract_draft"
 ROOT = Path(__file__).resolve().parent.parent

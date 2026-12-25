@@ -8,13 +8,12 @@ from pathlib import Path
 from typing import Any
 
 from .. import catalog as model_catalog
-from ..features import apply_model_aliases
+from ..config import apply_model_aliases, load_config
 from ..pricing import (
     pricing_coverage_report,
     pricing_freshness_report,
     resolve_pricing,
 )
-from ..runner import load_config
 from . import common
 
 

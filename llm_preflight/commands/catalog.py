@@ -27,16 +27,12 @@ from ..catalog_watch import (
     snapshot_catalog,
 )
 from ..client import PROVIDER_DEFAULTS
+from ..config import apply_model_aliases, apply_provider_presets, load_config, load_json
 from ..contracts import without_prompt_files
 from ..eligibility import smoke_eligibility_report
-from ..features import (
-    apply_model_aliases,
-    apply_provider_presets,
-    load_json,
-)
 from ..private_files import write_private_text
 from ..redaction import redact_secrets
-from ..runner import benchmark_run_lock, load_config
+from ..runner import benchmark_run_lock
 from . import common
 
 _ENV_TEMPLATE = """# Copy this file to .env.production beside your benchmark configuration.

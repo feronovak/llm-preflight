@@ -648,7 +648,7 @@ def test_candidate_reloads_with_prompt_file_and_alias(
     written = json.loads(target.read_text(encoding="utf-8"))
     assert not {"aliases", "environments", "discovery"} & set(written)
     assert written["prompts"] == [{"name": "one", "prompt_file": "p.txt"}]
-    from llm_preflight.runner import load_config
+    from llm_preflight.config import load_config
 
     assert load_config(target)["models"][0]["model"] == "gpt-5.6-luna"
 

@@ -34,21 +34,12 @@ from . import __version__, reporting
 from . import decision as decisions
 from .catalog import resolve_models
 from .client import observed_model, reported_model
-from .contracts import provenance, selection_fingerprint, value_fingerprint
-from .features import (
+from .config import (
     apply_environment,
     apply_migration_check,
     apply_model_aliases,
     apply_provider_presets,
     apply_smoke_mode,
-)
-from .git import run_git
-from .github_actions import ci_identity, valid_ci_field, valid_ci_identity
-from .pricing import resolve_pricing
-from .profiles import select_profiles
-from .redaction import REDACTED, redact_secrets
-from .retirements import retirement_verdict, snapshot_summary
-from .runner import (
     canonical_test_selector,
     load_config,
     run_repetitions,
@@ -56,6 +47,13 @@ from .runner import (
     selected_profiles,
     validate_config_validations,
 )
+from .contracts import provenance, selection_fingerprint, value_fingerprint
+from .git import run_git
+from .github_actions import ci_identity, valid_ci_field, valid_ci_identity
+from .pricing import resolve_pricing
+from .profiles import select_profiles
+from .redaction import REDACTED, redact_secrets
+from .retirements import retirement_verdict, snapshot_summary
 from .source_audit import display_path
 
 STATEMENT_TYPE = "https://in-toto.io/Statement/v1"

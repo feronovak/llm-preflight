@@ -10,7 +10,7 @@ module names.
 
 | Feature | State | Verified against |
 |---|---|---|
-| Cross-provider preflight run against a set of models before a switch | live | `runner.py`, `client.py` |
+| Cross-provider preflight run against a set of models before a switch | live | `config.py`, `runner.py`, `client.py` |
 | CLI, as `llm-preflight` and `python -m llm_preflight` | live | `cli.py`, `commands/`, `__main__.py`, `tests/test_module_rules.py` (which modules may import which, and no private names between them); see `--help` for installed flags |
 | Local stdio MCP server, `llm-preflight-mcp` — standard/2026 handshakes, a zero-config `audit_source` tool, offline `verify` and `gate` tools for proof-of-preflight records (a gate pass is not approval), no-spend tool hints and workflow resource, honest structured-output schemas, symlink-safe workspace credentials, and a safe live-run gate; registry manifest and repository plugin skill | live | `mcp.py`, `mcp_schema.py`, `reporting.py`, `server.json`, `plugins/llm-preflight/`, `docs/automation/mcp.md` |
 | Claude Code plugin — a `Stop` hook runs `--change-plan` and, when declared, `--contract-check` on the turn's changes; it warns, blocks once on a failing contract check, and never sends a provider request | live | `plugins/llm-preflight/hooks/`, `.claude-plugin/marketplace.json`, `docs/automation/claude-code-plugin.md` |
@@ -21,9 +21,9 @@ module names.
 | Model rows as package data, a user overlay (`.llm-preflight/models.json`, `--models-data`), data source and age in output, and replacement chains | 2.33.0 | `data/models.json`, `model_data.py`, `retirements.py`, `pricing.py`, `docs/reference/configuration.md` |
 | Call-site check in `--audit-source` and MCP `audit_source`: which Anthropic Messages calls in Python still break after a model swap, by rules and per-model behaviour held as data; `--to MODEL` (MCP `to`) judges them against a model you choose; `--fail-on-call-sites` is opt-in; `migrate`, `migrate_plan` and the `retirement-pr` body list the calls to change with the ID | 2.34.0 | `call_sites.py`, `migrate.py`, `retirement_pr.py`, `model_positions.py`, `data/models.json`, `docs/guides/retirements.md` |
 | `--change-plan [REF]` — inspect tracked, staged, and untracked Git changes for static LLM contract signals and recommend no-spend checks | live | `change_plan.py`, `git.py`, `source_audit.py`, `commands/run.py` |
-| `--contract-check` — local accepted/rejected validator fixtures, local image-fixture safety checks, and canonical tool-definition linting, without provider requests | live | `contracts.py`, `images.py`, `runner.py`, `commands/run.py` |
+| `--contract-check` — local accepted/rejected validator fixtures, local image-fixture safety checks, and canonical tool-definition linting, without provider requests | live | `contracts.py`, `images.py`, `config.py`, `commands/run.py` |
 | `--baseline` / `--ci` — compare against a previous result, fail when thresholds regress | live | `compare.py`, `cli.py`, `commands/run.py` |
-| `--changed-since` — run only models absent from a catalog snapshot | live | `features.py`, `commands/run.py` |
+| `--changed-since` — run only models absent from a catalog snapshot | live | `catalog_watch.py`, `commands/run.py` |
 | `--interactive` with `--approve-to` — review a saved run, promote models only when the whole result decision passes | live | `commands/run.py`, `commands/catalog.py`, `commands/common.py` |
 | Model catalog — `catalog init`, `refresh` (provider metadata only, no generation request), `prepare`, `probe` (a confirmed paid request) and `test`; their model lists and `--interactive` read a selection the same way | live | `commands/catalog.py`, `catalog.py`, `catalog_watch.py`, `interactive.py` |
 | Capability ledger — what each model was observed to support | live | `capability_ledger.py` |
@@ -36,8 +36,8 @@ module names.
 | Native Meta Model API route (`meta`, Muse text models) on its default public URL, with bundled prices and request checks; tested with mocked fixtures only, not live-smoked | live | `providers.py`, `client.py`, `pricing.py`, `docs/guides/native-providers.md` |
 | Official pricing snapshots for named public model IDs, listed for the installed package version | live | `pricing.py`, `docs/guides/current-snapshots.md` |
 | Gemini 4 Argon and Carbon synchronous GenerateContent requests, thinking/cache accounting, explicit output bounds; deterministic protocol evidence | live | `client.py`, `pricing.py`, `tests/test_clients.py`, `examples/gemini-4-carbon.json` |
-| Named profiles, presets, and strict JSON/consumer contracts for repeatable runs | live | `profiles.py`, `presets.py`, `runner.py` |
-| Image-to-text contract inputs — verified local paths or caller data URLs become OpenAI-compatible multipart content or Gemini inline data; image generation remains catalog-only | live | `images.py`, `client.py`, `runner.py` |
+| Named profiles, presets, and strict JSON/consumer contracts for repeatable runs | live | `profiles.py`, `presets.py`, `config.py`, `runner.py` |
+| Image-to-text contract inputs — verified local paths or caller data URLs become OpenAI-compatible multipart content or Gemini inline data; image generation remains catalog-only | live | `images.py`, `client.py`, `config.py`, `runner.py` |
 | JSON-preset comparability warnings for Anthropic results | live | `presets.py`, `commands/run.py`, `runner.py` |
 | Secret redaction in output | live | `redaction.py`, `security.py` |
 | `--json` output contract, consumed by CI and the MCP server | live | `commands/run.py`, `commands/audit.py`, `docs/reference/results.md` |

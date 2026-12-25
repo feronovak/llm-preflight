@@ -1115,9 +1115,9 @@ def test_deepseek_flash_alias_image_fixture_keeps_observed_identity_and_top_leve
 ):
     from pathlib import Path
 
+    from llm_preflight.config import load_config
     from llm_preflight.plan import estimate_budget
     from llm_preflight.pricing import apply_public_pricing
-    from llm_preflight.runner import load_config
 
     config = load_config(Path("examples/vision/gemini-image-to-text.json"))
     options = {

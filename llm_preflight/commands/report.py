@@ -12,7 +12,7 @@ from typing import Any
 from .. import redaction
 from .. import retirements as retirement_data
 from ..attestation import load_record, verify_record
-from ..features import load_json
+from ..config import load_json
 from ..reporting import render_card_svg, render_job_summary, render_report_html
 from . import common
 

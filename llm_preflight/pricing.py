@@ -7,7 +7,7 @@ import urllib.parse
 from datetime import date, datetime, timezone
 from typing import Any, NamedTuple, TypeGuard, cast
 
-from .model_data import BUNDLED_PRICES, OVERLAY_SOURCE, active, active_label
+from .model_data import BUNDLED_PRICES, OVERLAY_SOURCE, active, active_label, is_rate
 from .providers import PROVIDER_DEFAULTS, bedrock_region
 from .retirements import GEMINI_MODEL_REDIRECTS
 
@@ -136,6 +136,17 @@ def _pricing_tier(model: dict[str, Any], input_tokens: int) -> dict[str, Any]:
     return model
 
 
+def tier_ends(model: dict[str, Any], input_tokens: int) -> list[int]:
+    """The largest count of each pricing tier that ends below `input_tokens`."""
+    tiers = model.get("pricing_tiers")
+    ends = [
+        int(tier["up_to_input_tokens"])
+        for tier in (tiers if isinstance(tiers, list) else [])
+        if isinstance(tier, dict) and tier.get("up_to_input_tokens") is not None
+    ]
+    return [end for end in ends if 0 < end < input_tokens]
+
+
 def valid_token_count(value: Any) -> TypeGuard[int | float]:
     """Usage evidence must be a nonnegative, finite, integral number."""
     return (
@@ -257,13 +268,7 @@ def sample_cost_evidence(
         multiplier is None
         or unpriced_one_hour_writes(sample, model)
         or unreported_cache_writes(sample, model)
-        or any(
-            not isinstance(value, (int, float))
-            or isinstance(value, bool)
-            or not math.isfinite(value)
-            or value < 0
-            for value in required_prices
-        )
+        or any(not is_rate(value) for value in required_prices)
     )
     if missing_usage or missing_price:
         return None, missing_usage, missing_price
@@ -665,22 +670,36 @@ def _classify_pricing(
 
 def _has_usable_pricing(model: dict[str, Any]) -> bool:
     """Return whether direct prices or every configured tier can price a call."""
-    if (
-        model.get("input_cost_per_million") is not None
-        and model.get("output_cost_per_million") is not None
-    ):
-        return True
     tiers = model.get("pricing_tiers")
-    return (
-        isinstance(tiers, list)
-        and bool(tiers)
-        and all(
-            isinstance(tier, dict)
-            and tier.get("input_cost_per_million") is not None
-            and tier.get("output_cost_per_million") is not None
-            for tier in tiers
-        )
+    rows = [
+        {**model, **tier}
+        for tier in (tiers if isinstance(tiers, list) else [])
+        if isinstance(tier, dict)
+    ]
+    return all(
+        is_rate(row.get(key))
+        for row in rows or [model]
+        for key in ("input_cost_per_million", "output_cost_per_million")
     )
+
+
+def require_valid_prices(models: list[dict[str, Any]]) -> None:
+    """Refuse a price in use that is not a finite number of zero or more."""
+    for model in models:
+        tiers = model.get("pricing_tiers")
+        rows = [("", model)] + [
+            (f"pricing_tiers[{index}].", tier)
+            for index, tier in enumerate(tiers if isinstance(tiers, list) else [])
+            if isinstance(tier, dict)
+        ]
+        for where, row in rows:
+            for key in _OWNER_PRICE_FIELDS[:4]:
+                # The value is not shown: a key may have been pasted there.
+                if row.get(key) is not None and not is_rate(row[key]):
+                    raise ValueError(
+                        f"model {model['model']!r}: {where}{key} must be a "
+                        "finite number of zero or more"
+                    )
 
 
 def _pricing_problem(

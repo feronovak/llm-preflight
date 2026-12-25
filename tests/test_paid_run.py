@@ -197,14 +197,20 @@ def _partial_lines(output_dir):
     return partial, [json.loads(line) for line in partial.read_text().splitlines()]
 
 
-def test_killed_run_leaves_finished_samples(tmp_path):
-    process = _child(tmp_path, "")
-    # The third request can start before the second reply is written.
+def _wait_for_partial_lines(output_dir, count):
+    """The third request can start before the second reply is written."""
     deadline = time.monotonic() + 20
-    results = tmp_path / "results"
-    while sum(p.read_bytes().count(b"\n") for p in results.glob("*.partial.jsonl")) < 2:
+    while (
+        sum(p.read_bytes().count(b"\n") for p in output_dir.glob("*.partial.jsonl"))
+        < count
+    ):
         assert time.monotonic() < deadline
         time.sleep(0.02)
+
+
+def test_killed_run_leaves_finished_samples(tmp_path):
+    process = _child(tmp_path, "")
+    _wait_for_partial_lines(tmp_path / "results", 2)
     process.kill()
     process.communicate(timeout=20)
 
@@ -219,6 +225,7 @@ def test_killed_run_leaves_finished_samples(tmp_path):
 
 def test_second_interrupt_exits_at_once(tmp_path):
     process = _child(tmp_path, "runner.STOP_GRACE_SECONDS = 60")
+    _wait_for_partial_lines(tmp_path / "results", 2)
     process.send_signal(signal.SIGINT)
     assert process.stderr.readline().startswith(b"Stopping")
     started = time.monotonic()

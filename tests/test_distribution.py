@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from llm_preflight import __version__
+from llm_preflight import __version__, mcp_schema
 
 ROOT = Path(__file__).parent.parent
 
@@ -236,6 +236,18 @@ def test_testpypi_clean_install_exercises_the_mcp_no_spend_handshake():
     assert '"method":"resources/read"' in workflow
     assert "safe-workflow" in workflow
     assert "confirm_paid_run" not in workflow
+
+
+def test_testpypi_compares_the_names_of_the_mcp_tools_the_server_has():
+    workflow = (ROOT / ".github/workflows/testpypi.yml").read_text()
+
+    expected = re.search(r'expected = set\("([a-z_ ]+)"\.split\(\)\)', workflow)
+
+    assert expected is not None
+    assert set(expected.group(1).split()) == {
+        tool["name"] for tool in mcp_schema.tools()
+    }
+    assert '{tool["name"] for tool in rows[1]["result"]["tools"]}' in workflow
 
 
 def test_testpypi_install_wait_tolerates_propagation_and_stops_at_its_bound(tmp_path):

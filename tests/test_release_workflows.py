@@ -1,6 +1,9 @@
+import os
 import re
 import subprocess
 from pathlib import Path
+
+import pytest
 
 ROOT = Path(__file__).parent.parent
 WORKFLOWS = ROOT / ".github/workflows"
@@ -241,3 +244,34 @@ def test_secret_scan_covers_every_tracked_file_but_its_exclusions():
     script = (ROOT / "scripts/secret_scan.sh").read_text(encoding="utf-8")
     assert "git ls-files ':!:.secrets.baseline' ':!:requirements/*.lock'" in script
     assert "llm_preflight tests" not in script
+
+
+@pytest.mark.parametrize("hook_status, scan_status", [(3, 0), (1, 1)])
+def test_secret_scan_never_rewrites_the_tracked_baseline(
+    tmp_path, hook_status, scan_status
+):
+    # Stands in for detect-secrets, which rewrites the baseline it is given
+    # when line numbers move (exit 3) and exits 1 on a new secret.
+    hook = tmp_path / "bin" / "detect-secrets-hook"
+    hook.parent.mkdir()
+    hook.write_text(
+        f'#!/bin/sh\necho moved >> "$2"\necho hook report\nexit {hook_status}\n'
+    )
+    hook.chmod(0o755)
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / ".secrets.baseline").write_text("{}\n")
+    subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+
+    result = subprocess.run(
+        ["sh", str(ROOT / "scripts/secret_scan.sh")],
+        cwd=repo,
+        env={**os.environ, "PATH": f"{hook.parent}{os.pathsep}{os.environ['PATH']}"},
+        capture_output=True,
+        check=False,
+        text=True,
+    )
+
+    assert result.returncode == scan_status
+    assert (repo / ".secrets.baseline").read_text() == "{}\n"
+    assert ("hook report" in result.stdout) == (scan_status != 0)

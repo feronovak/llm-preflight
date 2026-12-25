@@ -1,10 +1,10 @@
-"""Which files of a project are read."""
+"""Which files of a project are read. Git is started by `run_git` only."""
 
 from __future__ import annotations
 
 import os
 import stat
-import subprocess
+import subprocess  # nosec B404
 from pathlib import Path
 
 from .. import constants

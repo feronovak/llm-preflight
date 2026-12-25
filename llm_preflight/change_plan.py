@@ -63,24 +63,23 @@ class _Findings:
             if change != "deleted":
                 return
         marker = {"change": change} if change else {}
-        findings = audit_source_text(source, text)["references"]
-        if findings:
-            self.triggers.extend(
-                {
-                    "kind": "model_id",
-                    "path": shown,
-                    "line": finding["line"],
-                    "provider": finding["provider"],
-                    "model": finding["model"],
-                    "pricing_status": finding["status"],
-                    **marker,
-                }
-                for finding in findings
-            )
-            return
-        trigger = _contract_surface_trigger_text(text, shown)
-        if trigger:
-            self.triggers.append({**trigger, **marker})
+        audit = audit_source_text(source, text)
+        triggers = [
+            {
+                "kind": "model_id",
+                "path": shown,
+                "line": finding["line"],
+                "provider": finding["provider"],
+                "model": finding["model"],
+                "pricing_status": finding["status"],
+            }
+            for finding in audit["references"]
+        ]
+        if not triggers:
+            surface = _contract_surface_trigger_text(text, shown)
+            triggers = [surface] if surface else []
+        triggers.extend(_unverified_model_triggers(audit["unresolved"], shown))
+        self.triggers.extend({**trigger, **marker} for trigger in triggers)
 
 
 def git_change_plan(repository: Path, reference: str = "HEAD") -> dict[str, Any]:
@@ -124,7 +123,7 @@ def git_change_plan(repository: Path, reference: str = "HEAD") -> dict[str, Any]
         "requires_preflight_review": bool(found.triggers or found.unreadable),
         "notes": [
             *([unreadable_note(len(found.unreadable))] if found.unreadable else []),
-            "Static findings cannot identify dynamic model selection; review application changes.",
+            "Static findings can miss dynamic model selection; review application changes.",
             "This change plan is no-spend evidence and never authorizes paid work.",
         ],
     }
@@ -295,6 +294,14 @@ def _changed_files(root: Path, reference: str) -> _Listing:
         unopened_directories(untracked.stderr),
         submodules,
     )
+
+
+def _unverified_model_triggers(
+    unresolved: list[dict[str, Any]], shown: str
+) -> list[dict[str, Any]]:
+    """One trigger per line and kind for models built at run time or skipped."""
+    places = sorted({(item["line"], item["kind"]) for item in unresolved})
+    return [{"kind": kind, "path": shown, "line": line} for line, kind in places]
 
 
 def _contract_surface_trigger_text(

@@ -184,9 +184,12 @@ plan without asking for execution consent.
 ## Change plans and approval receipts
 
 `--change-plan` is a local static Git review. It includes modified, staged, and
-untracked files, then reports literal model IDs and likely prompt/schema/tool
-surface changes. It gives Bedrock model IDs no verdict. It cannot see dynamic selection, imports no application code,
-loads no credentials, and never authorizes paid work. Check `plan_incomplete`:
+untracked files, then reports literal model IDs, models built at run time or
+skipped (by path and line), and likely prompt/schema/tool surface changes. It
+gives Bedrock model IDs no verdict. It does not identify a model chosen at run
+time, and misses some forms altogether, such as `model = choose_model(tier)`.
+It imports no application code, loads no credentials, and never authorizes paid
+work. Check `plan_incomplete`:
 when it is `true`, some changed files could not be read and need human review.
 
 ```bash

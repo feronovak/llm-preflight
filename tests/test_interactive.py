@@ -547,6 +547,7 @@ def test_interactive_json_preview_keeps_stdout_machine_readable(
         (["all", "", "1", "4", "r", "y"], False),
     ],
 )
+@pytest.mark.usefixtures("own_results")
 def test_configured_mock_preview_cancel_and_run_do_not_read_env_files(
     monkeypatch, tmp_path, answers, dry_run
 ):

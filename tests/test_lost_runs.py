@@ -122,6 +122,7 @@ def test_change_plan_recommends_a_dry_run_that_runs(tmp_path, monkeypatch, capsy
     ids=["config", "environment"],
 )
 @pytest.mark.parametrize("mode", [["--dry-run"], ["--no-save"]], ids=["plan", "run"])
+@pytest.mark.usefixtures("own_results")
 def test_null_prompt_counts_as_not_set(tmp_path, monkeypatch, capsys, settings, mode):
     config = _config(
         tmp_path, **settings, prompts=[{"name": "one", "prompt": "Reply ok."}]
@@ -134,6 +135,7 @@ def test_null_prompt_counts_as_not_set(tmp_path, monkeypatch, capsys, settings, 
     assert SELECT_PROMPT in err
 
 
+@pytest.mark.usefixtures("own_results")
 def test_null_prompt_alone_is_refused_before_any_request(tmp_path, monkeypatch, capsys):
     config = _config(tmp_path, prompt=None)
 
@@ -222,6 +224,7 @@ CONTRACT_WITH_VALIDATION = "ec28a3034bb325884b5d3519a570dbb56159e40539d48ff9e6e8
     ],
     ids=["validation", "prompt-validation", "environment", "prompt"],
 )
+@pytest.mark.usefixtures("own_results")
 def test_config_that_ran_before_keeps_its_contract_hash(
     tmp_path, monkeypatch, capsys, settings, flags, contract
 ):
@@ -400,6 +403,7 @@ def _partly_valid_profile_run(tmp_path, monkeypatch, capsys, *args):
     return _cli(monkeypatch, capsys, *run, *args)
 
 
+@pytest.mark.usefixtures("own_results")
 def test_partly_valid_profile_fails_the_decision(tmp_path, monkeypatch, capsys):
     code, out, err = _partly_valid_profile_run(
         tmp_path, monkeypatch, capsys, "--ci", "--json"
@@ -411,6 +415,7 @@ def test_partly_valid_profile_fails_the_decision(tmp_path, monkeypatch, capsys):
     assert code == 1, err
 
 
+@pytest.mark.usefixtures("own_results")
 def test_partly_valid_profile_is_reported_as_failed(tmp_path, monkeypatch, capsys):
     _, out, err = _partly_valid_profile_run(tmp_path, monkeypatch, capsys)
 

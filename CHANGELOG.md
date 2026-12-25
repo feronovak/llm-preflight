@@ -26,6 +26,7 @@ All notable changes to this project are documented here.
 
 ### Fixed
 
+- Breaking: `--change-plan` reported no signal for a model built at run time, such as `model=f"gpt-{tier}"`, or a value the scan skips, such as `model: local`. A file with no other signal gave `requires_preflight_review: false` and now gives `true`, so a CI step that gates on it stops passing, and the Claude Code plugin can now run the contract check and block the turn on a failing fixture. Each such line is a trigger of the new kind `runtime_built` or `skipped`, which carries only `path`, `line` and, for a deleted or staged copy, `change`. See [change plans](docs/automation/change-plans.md).
 - A provider's error reply could leave a custom header value, a token in the `base_url` path or query, or part of a cut API key in the saved `samples[].error`. Such values of eight characters or more are now written as `[REDACTED]` or cut off, also when the reply escapes them with backslashes, `\uXXXX` or `%XX`. Shorter values, and other encodings such as base64 or HTML entities, are not masked. See [sensitive data](docs/guides/pricing-and-safety.md#sensitive-data).
 - A preset on a `provider_options` value that is not an object, or a `validation.consumer` that is not a string, now ends in a config error instead of a traceback. A `capabilities.output_modalities` that is not a list now reads as not set.
 - A reply of an unexpected shape, or one the HTTP client could not read, could end a run or `catalog probe` with a traceback. It is now a failed request.

@@ -3712,6 +3712,7 @@ def test_main_dry_run_explains_all_tests_load_expansion(monkeypatch, tmp_path, c
     assert output["requests"] == 34
 
 
+@pytest.mark.usefixtures("own_results")
 def test_main_json_with_baseline_emits_one_parseable_document(
     tmp_path, monkeypatch, capsys
 ):
@@ -3742,6 +3743,7 @@ def test_main_json_with_baseline_emits_one_parseable_document(
     assert output["baseline_diff"]["ok"] is True
 
 
+@pytest.mark.usefixtures("own_results")
 def test_main_json_with_failing_baseline_emits_evidence_before_ci_exit(
     tmp_path, monkeypatch, capsys
 ):
@@ -3910,6 +3912,7 @@ def test_main_exits_one_for_profile_validation_failures(monkeypatch, tmp_path, c
     assert capsys.readouterr().out.strip() == "rendered"
 
 
+@pytest.mark.usefixtures("own_results")
 def test_main_no_save_skips_artifact_writes(monkeypatch, tmp_path, capsys):
     config = tmp_path / "benchmark.json"
     config.write_text('{"prompt":"hello","models":[{"model":"fake"}]}')

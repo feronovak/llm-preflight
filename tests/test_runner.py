@@ -3645,6 +3645,7 @@ def _inheriting_config(rule):
     ],
     ids=["no-rule", "null-rule", "own-rule", "own-empty-rule"],
 )
+@pytest.mark.usefixtures("own_results")
 def test_tests_applies_the_top_level_validation(
     tmp_path, monkeypatch, selected_by, rule, exit_code
 ):
@@ -3760,6 +3761,7 @@ def _prompt_a_with_profiles(top):
     ],
     ids=["top-level-reply-passes", "reply-of-a-fails", "no-top-level-rule"],
 )
+@pytest.mark.usefixtures("own_results")
 def test_profiles_under_prompt_never_inherit_that_prompts_rule(
     tmp_path, monkeypatch, top, a_rule, exit_code
 ):

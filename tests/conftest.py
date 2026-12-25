@@ -4,12 +4,40 @@ import os
 import socket
 import time
 from datetime import date, datetime
+from pathlib import Path
 
 import pytest
 
 # Deterministic clock at or after every bundled snapshot review date.
 # Bump it when a newly reviewed row would otherwise be in the future.
 SNAPSHOT_REVIEW_DAY = date(2026, 12, 23)
+
+
+@pytest.fixture(autouse=True)
+def shared_results_guard(monkeypatch):
+    """Fail a test that locks the repository's `results`: parallel tests collide.
+
+    Such a test asks for `own_results`.
+    """
+    shared = Path(__file__).resolve().parent.parent / "results"
+    real_open = os.open
+    locked = []
+
+    def guarded(path, *args, **kwargs):
+        lock = str(path).endswith(".llm-preflight.run.lock")
+        if lock and Path(os.fsdecode(path)).resolve().parent == shared:
+            locked.append(path)
+        return real_open(path, *args, **kwargs)
+
+    monkeypatch.setattr(os, "open", guarded)
+    yield
+    assert not locked, "the test locked the repository's results directory"
+
+
+@pytest.fixture
+def own_results(tmp_path, monkeypatch):
+    """Run in tmp_path, so the default `results` directory is the test's own."""
+    monkeypatch.chdir(tmp_path)
 
 
 @pytest.fixture(autouse=True)

@@ -82,9 +82,9 @@ and a line that cannot be read, add no hash.
 - The signals are static. Where the scan counts a model built at run time, the
   warning gives its place and does not identify the model. Some forms give no
   such signal: a variable or mapping key set from a function call, such as
-  `model = choose_model(tier)`, from a concatenation or from an environment
-  read without a default, and a model chosen by a JavaScript or TypeScript
-  call.
+  `model = choose_model(tier)`, from a concatenation or from a Python
+  environment read without a default, and a model chosen by a JavaScript or
+  TypeScript call.
 - A passing contract check tests the validator against your fixtures. It does
   not execute your application or prove how a live model behaves.
 - The hook is for Claude Code. The Codex plugin has the skill only.

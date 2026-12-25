@@ -13,7 +13,6 @@ import urllib.parse
 import urllib.request
 from abc import ABC, abstractmethod
 from collections.abc import Iterable, Sequence
-from datetime import datetime, timezone
 from typing import Any
 
 from .eligibility import IncompatibleCatalogTypeError, incompatible_text_smoke_reason
@@ -27,7 +26,7 @@ from .model_data import (
 from .pricing import has_public_price, valid_token_count
 from .providers import FOUNDRY_DEPLOYMENT_TYPES, PROVIDER_DEFAULTS, bedrock_region
 from .redaction import REDACTED, credential_from_env, mask_base_url
-from .retirements import retirement_verdict
+from .retirements import bundled_alias
 from .security import (
     open_public_url,
     require_http_url,
@@ -50,9 +49,8 @@ _NO_SAMPLING_API_VERSION = "2026-10-21"
 
 def claude_behaviour(model_id: str) -> dict[str, Any] | None:
     """The bundled behaviour row of a Claude model; an alias reads its model's."""
-    today = datetime.now(timezone.utc).date()
-    matched = retirement_verdict("anthropic", model_id, today).get("matched_id")
-    key = lookup_id("anthropic", matched or model_id)
+    key = lookup_id("anthropic", model_id)
+    key = bundled_alias("anthropic", key) or key
     return BUNDLED_BEHAVIOURS.get(("anthropic", key))
 
 

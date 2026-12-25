@@ -13,8 +13,8 @@ from llm_preflight.client import (
     supports_temperature,
     validate_native_request_options,
 )
-from llm_preflight.model_positions import python_calls
 from llm_preflight.providers import PROVIDER_DEFAULTS
+from llm_preflight.scan.calls import python_calls
 
 CLAUDE_MODELS = sorted(
     model
@@ -88,6 +88,25 @@ def test_client_and_call_check_use_the_same_rows(model):
     assert [_refused(model, probe) for probe in PROBES] == [
         _call_breaks(model, probe) for probe in PROBES
     ]
+
+
+@pytest.mark.parametrize("alias", ["claude-opus-4-5", "claude-haiku-4-5"])
+def test_user_retirement_row_keeps_the_alias_refusals(alias, tmp_path):
+    row = {
+        "status": "active",
+        "as_of": "2026-01-01",
+        "source_url": "https://example.com/models",
+    }
+    path = tmp_path / "models.json"
+    path.write_text(
+        json.dumps({"schema_version": 1, "retirements": {"anthropic": {alias: row}}}),
+        encoding="utf-8",
+    )
+    expected = [_refused(alias, probe) for probe in PROBES]
+    assert any(expected)
+
+    with model_data.applied(model_data.load_overlay(path, "models.json")):
+        assert [_refused(alias, probe) for probe in PROBES] == expected
 
 
 @pytest.mark.parametrize("model", CLAUDE_MODELS)

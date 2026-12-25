@@ -6,12 +6,13 @@ import json
 import re
 import subprocess
 import sys
+from datetime import date
 from fnmatch import fnmatch
 from pathlib import Path
 
 import pytest
 
-from llm_preflight import __version__, cli
+from llm_preflight import __version__, cli, retirements
 from llm_preflight.commands import catalog as catalog_commands
 
 ROOT = Path(__file__).parents[1]
@@ -127,8 +128,13 @@ def test_every_command_reports_bad_json_without_traceback(
 ):
     monkeypatch.chdir(tmp_path)
     Path("bad.json").write_text(text)
-    # `retirement-pr` reads its config only when the source has a retired model.
-    Path("app.py").write_text('model = "claude-3-opus-20240229"\n')
+    # `retirement-pr` reads its config only when the source has a retired model,
+    # so the day is pinned to that row's review date: a stale row swaps nothing.
+    model_id = "claude-3-opus-20240229"
+    row = retirements.PUBLIC_RETIREMENTS["anthropic", model_id]
+    reviewed = date.fromisoformat(row["as_of"])
+    monkeypatch.setattr(retirements, "today_utc", lambda: reviewed)
+    Path("app.py").write_text(f'model = "{model_id}"\n')
     model = {"provider": "mock", "model": "local", "response": "ok"}
     Path("ok.json").write_text(json.dumps({"prompt": "ok", "models": [model]}))
 
@@ -204,3 +210,25 @@ def test_commands_do_not_import_cli():
             else:
                 continue
             assert not {"cli", "llm_preflight.cli"} & set(names), path.name
+
+
+@pytest.mark.parametrize(
+    ("command", "function"),
+    [
+        ("attest", "attest.attest_main"),
+        ("verify", "verify.verify_main"),
+        ("gate", "gate.gate_main"),
+        ("report", "report.report_main"),
+        ("canary", "canary.canary_main"),
+    ],
+)
+def test_a_record_command_turns_a_wrong_type_into_an_error(
+    command, function, monkeypatch, capsys
+):
+    def wrong_type(_argv):
+        raise TypeError("a value of the wrong type")
+
+    monkeypatch.setattr(f"llm_preflight.commands.{function}", wrong_type)
+
+    assert _exit_code([command], monkeypatch) == 2
+    assert "a value of the wrong type" in capsys.readouterr().err

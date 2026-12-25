@@ -2984,3 +2984,65 @@ def test_exit_code_for_a_file_without_read_permission(
 
     assert stopped.value.code == code
     assert ("Permission denied" in capsys.readouterr().err) is (code == 2)
+
+
+ITEM = """
+    from pydantic import BaseModel
+
+    class Item(BaseModel):
+        label: str
+    """
+
+
+def _reply_item(tmp_path, files, target="app.py"):
+    """Whether `Reply.item`, typed `Item` in `target`, was inferred."""
+    for name, source in files.items():
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        _app(tmp_path, source, name)
+    report = build_report(tmp_path, f"{target}:Reply")
+    return "properties" in _schema(report)["properties"].get("item", {})
+
+
+def _reply(import_line):
+    return f"""
+    from pydantic import BaseModel
+    {import_line}
+
+    class Reply(BaseModel):
+        ok: str
+        item: Item
+    """
+
+
+def test_an_import_above_the_read_root_names_no_file(tmp_path):
+    files = {
+        "a/b/app.py": _reply("from ....models import Item"),
+        "a/models.py": ITEM,
+    }
+
+    assert not _reply_item(tmp_path, files, "a/b/app.py")
+
+
+def test_an_import_two_modules_could_answer_is_not_followed(tmp_path):
+    files = {
+        "app.py": _reply("from models import Item"),
+        "x/models.py": ITEM,
+        "y/models.py": ITEM,
+    }
+
+    assert not _reply_item(tmp_path, files)
+
+
+@pytest.mark.parametrize(
+    ("models", "inferred"),
+    [("", False), ("from vendor import *\n", True)],
+    ids=["no-import", "star-import"],
+)
+def test_only_a_star_import_passes_a_name_on_unnamed(tmp_path, models, inferred):
+    files = {
+        "app.py": _reply("from models import Item"),
+        "models.py": models,
+        "other.py": ITEM,
+    }
+
+    assert _reply_item(tmp_path, files) is inferred

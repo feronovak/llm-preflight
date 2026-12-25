@@ -3287,3 +3287,27 @@ def test_attest_refuses_when_too_many_names_stored_redacted_could_have_run(
 
     assert code == 2
     assert "too many" in err
+
+
+def test_discovered_routes_decide_how_a_profile_request_is_built(tmp_path):
+    base = {
+        "prompt": "hi",
+        "request": {
+            "temperature": 0,
+            "max_output_tokens": 128,
+            "provider_options": {"mistral": {"top_p": 1}},
+        },
+    }
+    route = {"provider": "mistral", "model": "mistral-large-4"}
+    selection = {"tests": "agent-smoke"}
+    listed = attestation.current_fingerprints(
+        _config(tmp_path, {**base, "models": [route]}), selection
+    )
+
+    found = attestation.current_fingerprints(
+        _config(tmp_path, {**base, "discovery": [{"provider": "mistral"}]}),
+        selection,
+        discovered=[route],
+    )
+
+    assert found["prompts"] == listed["prompts"]

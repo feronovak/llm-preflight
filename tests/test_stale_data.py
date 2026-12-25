@@ -547,3 +547,14 @@ def test_a_limit_breach_stays_in_the_plan_hash(project):
     }
 
     assert len(hashes) == 2
+
+
+def test_a_stale_row_beside_an_unreadable_file_exits_3(
+    project, table, monkeypatch, capsys
+):
+    source = _source(project, "gpt-old-row")
+    (source / "bad.py").write_bytes(b"\xff\xfe\x00 = 1\n")
+
+    code, out, err = _run(monkeypatch, capsys, "--audit-source", source, "--ci")
+
+    assert code == 3, out + err

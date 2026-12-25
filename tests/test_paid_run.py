@@ -30,14 +30,21 @@ def _config(**settings):
 
 
 def _stop_after(monkeypatch, count, signum=signal.SIGINT, adapter=MockClient):
-    """Send `signum` to this process during the `count`th attempt."""
+    """Send `signum` to this process during the `count`th attempt.
+
+    That attempt and every later one are answered only once the stop is set.
+    """
     sent = []
     reply = MockClient.run
+    lock = threading.Lock()
 
     def run(self, prompt, options):
-        sent.append(1)
-        if len(sent) == count:
+        with lock:
+            sent.append(1)
+            number = len(sent)
+        if number == count:
             os.kill(os.getpid(), signum)
+        if number >= count:
             assert self.stop.wait(5)
         return reply(self, prompt, options)
 

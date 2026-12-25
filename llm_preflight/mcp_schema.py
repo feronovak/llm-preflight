@@ -453,6 +453,7 @@ def tools() -> list[dict[str, Any]]:
     )
     error_or_run = _output_schema(
         {
+            "result_path": {"type": "string"},
             "models": {"type": "array", "items": {"type": "object"}},
             "decision": {
                 "type": "object",
@@ -785,7 +786,7 @@ def tools() -> list[dict[str, Any]]:
         },
         {
             "name": "run_preflight",
-            "description": "Run a local preflight. Live provider requests require explicit paid-run confirmation.",
+            "description": "Run a local preflight. Live provider requests require explicit paid-run confirmation; their result is saved in results/ (result_path).",
             "inputSchema": {
                 "type": "object",
                 "properties": {

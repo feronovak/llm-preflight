@@ -1121,6 +1121,7 @@ def paid_run(
     profile_selector: str | None = None,
     selection: Mapping[str, Any] | None = None,
     progress: Callable[[dict[str, Any]], None] | None = None,
+    resolved: tuple[list[dict[str, Any]], list[dict[str, str]]] | None = None,
 ) -> tuple[dict[str, Any], Path | None]:
     """The one way to a paid run: check the budget, lock, run and save.
 
@@ -1130,12 +1131,13 @@ def paid_run(
     """
     from . import plan as planning
 
-    notes: list[dict[str, str]] = []
-    models = resolve_models(config, notes=notes)
+    if resolved is None:
+        notes: list[dict[str, str]] = []
+        resolved = (resolve_models(config, notes=notes), notes)
     planning.check_budget(
-        planning.config_with_profiles(config, profile_selector), models
+        planning.config_with_profiles(config, profile_selector), resolved[0]
     )
-    control = RunControl(resolved=(models, notes))
+    control = RunControl(resolved=resolved)
     path = None
     with benchmark_run_lock(output_dir, create=save):
         partial = None

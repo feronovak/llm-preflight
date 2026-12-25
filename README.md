@@ -440,7 +440,7 @@ The server has nine tools:
 | `audit_source` | Find literal model IDs in workspace files, report retirement and pricing verdicts, and name the calls that still break after a swap | no |
 | `validate_config` | Validate a benchmark config locally | no |
 | `dry_run_plan` | Return a redacted run and cost plan | no |
-| `run_preflight` | Run a preflight; a live run needs `confirm_paid_run` | **yes** |
+| `run_preflight` | Run a preflight; a live run needs your approval or `confirm_paid_run`, and saves its result in `results/` | **yes** |
 | `diff_baseline` | Compare two saved result files | no |
 | `verify` | Report a proof-of-preflight record's integrity and freshness | no |
 | `gate` | Decide offline whether a fresh passing CI record covers the contract | no |

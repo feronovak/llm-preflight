@@ -18,6 +18,7 @@ from llm_preflight import (
     interactive,
     migrate,
     plan,
+    pricing,
     runner,
 )
 from llm_preflight.cli import main
@@ -90,6 +91,26 @@ _UNKNOWN = [
     ({"aliases": {"a": {"model": "m", "urls": "x"}}}, "aliases.a.urls"),
     ({"discovery": [{"provider": "openai", "max": 1}]}, "discovery[0].max"),
     ({"environments": {"ci": {"warmup": 0}}}, "environments.ci.warmup"),
+    (
+        {"models": [{"model": "m", "pricing_tiers": [{"up_to_input_token": 1}]}]},
+        "models[0].pricing_tiers[0].up_to_input_token",
+    ),
+    (
+        {"models": [{"model": "m", "pricing_metadata": {"sorce": "x"}}]},
+        "models[0].pricing_metadata.sorce",
+    ),
+    (
+        {"aliases": {"a": {"model": "m", "pricing_tiers": [{"input": 1}]}}},
+        "aliases.a.pricing_tiers[0].input",
+    ),
+    (
+        {
+            "environments": {
+                "ci": {"models": [{"model": "m", "pricing_metadata": {"asof": "x"}}]}
+            }
+        },
+        "environments.ci.models[0].pricing_metadata.asof",
+    ),
 ]
 
 
@@ -120,6 +141,10 @@ def test_underscore_names_and_provider_owned_objects_are_not_checked(
     )
 
     load_prepared_config(_write(tmp_path, config))
+
+
+def _tiers(tiers: object, setting: str) -> tuple[dict[str, Any], str]:
+    return {"models": [{"model": "m", "pricing_tiers": tiers}]}, setting
 
 
 _WRONG = [
@@ -153,6 +178,26 @@ _WRONG = [
     (
         {"request": {"retry": {"jitter_seconds": 10**400}}},
         "request.retry.jitter_seconds",
+    ),
+    _tiers({}, "models[0].pricing_tiers"),
+    _tiers(["x"], "models[0].pricing_tiers[0]"),
+    *(
+        _tiers(
+            [{"up_to_input_tokens": limit}],
+            "models[0].pricing_tiers[0].up_to_input_tokens",
+        )
+        for limit in ("10", True, -1, 0.5, float("nan"), float("inf"), 10**400)
+    ),
+    *(
+        (
+            {"models": [{"model": "m", "pricing_metadata": {key: value}}]},
+            f"models[0].pricing_metadata.{key}",
+        )
+        for key, value in (
+            ("source", 1),
+            ("as_of", 20261220),
+            ("service_tier", ["priority"]),
+        )
     ),
 ]
 
@@ -252,6 +297,170 @@ def test_both_output_limit_names_load(tmp_path: Path, name: str) -> None:
     loaded = load_prepared_config(_write(tmp_path, config))
 
     assert loaded["models"][0]["max_tokens_parameter"] == name
+
+
+def _priced_under_a_limit(limit_name: str) -> dict[str, Any]:
+    """$1 per million up to 10 input tokens, then $1000, under a $0.10 limit."""
+    config = _base()
+    config["prompt"] = "word " * 2000
+    config["max_estimated_cost_usd"] = 0.1
+    config["models"][0].update(
+        input_cost_per_million=1,
+        output_cost_per_million=1,
+        pricing_tiers=[
+            {limit_name: 10, "input_cost_per_million": 1, "output_cost_per_million": 1},
+            {"input_cost_per_million": 1000, "output_cost_per_million": 1000},
+        ],
+    )
+    return config
+
+
+@pytest.mark.parametrize(
+    ("limit_name", "message"),
+    [
+        ("up_to_input_tokens", "max_estimated_cost_usd"),
+        (
+            "up_to_input_token",
+            "unknown setting 'models[0].pricing_tiers[0].up_to_input_token'",
+        ),
+    ],
+    ids=["spelt", "misspelt"],
+)
+def test_misspelt_tier_limit_is_refused_under_a_cost_limit(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    limit_name: str,
+    message: str,
+) -> None:
+    def no_request(*_: object) -> None:
+        raise AssertionError("no request may be sent")
+
+    monkeypatch.setattr(client.MockClient, "run", no_request)
+    path = _write(tmp_path, _priced_under_a_limit(limit_name))
+
+    code, error = _exit_and_error([str(path), "--no-save"], capsys)
+
+    assert code == 2
+    assert message in error
+
+
+def test_valid_price_settings_load(tmp_path: Path) -> None:
+    metadata = dict.fromkeys(
+        (
+            "source",
+            "source_url",
+            "as_of",
+            "refreshed_at",
+            "confidence",
+            "service_tier",
+            "scope",
+        ),
+        "x",
+    )
+    rate = {"input_cost_per_million": 1, "output_cost_per_million": 1}
+    tiers: list[Any] = [
+        {"up_to_input_tokens": 10, "_note": 1, **rate},
+        {"up_to_input_tokens": 100000.0, "cached_input_cost_per_million": None},
+        {"up_to_input_tokens": None, "cache_write_input_cost_per_million": 1},
+    ]
+    config = _base()
+    model = config["models"][0]
+    config["models"] = [
+        {**model, "pricing_tiers": tiers, "pricing_metadata": {**metadata, "_n": 1}},
+        {**model, "name": "b", "pricing_tiers": None, "pricing_metadata": None},
+        {**model, "name": "c", "pricing_tiers": [], "pricing_metadata": {}},
+        {**model, "name": "d", "pricing_metadata": dict.fromkeys(metadata)},
+    ]
+
+    assert load_prepared_config(_write(tmp_path, config))
+
+
+def test_every_bundled_price_row_loads() -> None:
+    rows = [{"provider": p, "model": m} for p, m in pricing.PUBLIC_PRICING]
+
+    priced = pricing.resolve_pricing(rows)["models"]
+
+    assert any(row.get("pricing_tiers") for row in priced)
+    validate_config_shape({"prompt": "hi", "models": priced})
+
+
+def _assert_refused_before_a_request(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    extra: dict[str, Any],
+    message: str,
+) -> None:
+    def no_request(*_: object) -> None:
+        raise AssertionError("no request may be sent")
+
+    monkeypatch.setattr(client.MockClient, "run", no_request)
+    path = _write(tmp_path, {**_base(), **extra})
+
+    code, error = _exit_and_error([str(path), "--no-save"], capsys)
+
+    assert code == 2
+    assert message in error
+    reply = _response(
+        {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {"name": "validate_config", "arguments": {"config": path.name}},
+        },
+        tmp_path,
+    )
+    assert message in json.dumps(reply)
+    code, _ = _exit_and_error(["gate", str(path), "--records", str(tmp_path)], capsys)
+    assert code == 3
+
+
+def _rule_in(place: str, validation: dict[str, Any]) -> dict[str, Any]:
+    if place == "top":
+        return {"validation": validation}
+    return {"prompts": [{"name": "p", "prompt": "hi", "validation": validation}]}
+
+
+@pytest.mark.parametrize("place", ["top", "prompt"])
+@pytest.mark.parametrize("exact", [1, None, "", "  ", [], True])
+def test_exact_must_be_text(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    place: str,
+    exact: object,
+) -> None:
+    _assert_refused_before_a_request(
+        tmp_path,
+        capsys,
+        monkeypatch,
+        _rule_in(place, {"exact": exact}),
+        ".exact must be a non-empty string",
+    )
+
+
+@pytest.mark.parametrize("number", [float("nan"), float("inf"), float("-inf"), 10**400])
+@pytest.mark.parametrize(
+    ("key", "message"),
+    [
+        ("numeric_answer", ".numeric_answer must be a finite number"),
+        ("numeric_tolerance", ".numeric_tolerance must be a finite number of zero"),
+    ],
+)
+def test_numeric_rules_must_be_finite(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    key: str,
+    message: str,
+    number: float,
+) -> None:
+    rule = {"numeric_answer": 1, key: number}
+
+    _assert_refused_before_a_request(
+        tmp_path, capsys, monkeypatch, _rule_in("top", rule), message
+    )
 
 
 @pytest.mark.parametrize("flags", [["--dry-run"], ["--no-save"]], ids=["plan", "run"])
@@ -870,6 +1079,8 @@ _REFUSED_ON_LOAD = [
     ),
     ({"validation": {"json_object": True, "consumer": ["raw_json"]}}, "consumer"),
     ({"validation": {"nope": 1}}, "nope"),
+    ({"validation": {"exact": 1}}, "exact"),
+    ({"validation": {"numeric_answer": float("nan")}}, "numeric_answer"),
     ({"presets": ["nope"]}, "nope"),
     ({"warmups": -1}, "warmups"),
     ({"concurrency": 0}, "concurrency"),

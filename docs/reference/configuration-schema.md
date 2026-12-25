@@ -14,7 +14,9 @@ setting, such as `unknown setting 'request.max_token'` or
 `gate` exits 3 with `config_error`, and an MCP tool returns an error. A number or
 boolean written as text is the wrong type. `null` is accepted only for `name`,
 `prompt`, `validation`, a model's `name`, `api_key_env`, `context_length` and
-`max_output_tokens`, a price, `pricing_metadata`, and the values `stop_on` lists.
+`max_output_tokens`, a price, `pricing_tiers` and a tier's
+`up_to_input_tokens`, `pricing_metadata` and its keys, and the values `stop_on`
+lists.
 
 The settings in the tables below, and the model, discovery and prompt fields
 named further down, are the whole list, together with the fields a catalog
@@ -122,6 +124,10 @@ optional model fields are `name`, `adapter`, `base_url`, `api_key_env`, `api_ver
 `pricing_metadata` with at least `source` and ISO-8601 `as_of`; otherwise
 `--pricing-check` reports the price as undated. `pricing_metadata.service_tier` names the service tier your prices are for, such as `priority`; without it, a request for a tier other than standard has no known cost. With a tier other than standard named there, the cost is known only for requests that send that tier. `pricing_tiers` is an ordered per-request price list;
 each tier may set `up_to_input_tokens` before the next tier applies.
+A tier takes only `up_to_input_tokens` (a whole number of zero or more) and the
+four `*_cost_per_million` rates. `pricing_metadata` takes only `source`,
+`source_url`, `as_of`, `refreshed_at`, `confidence`, `service_tier` and `scope`,
+each a string or `null`.
 `official snapshot` is reserved tool-owned provenance: use another source label
 for a user-supplied price, because a matching bundled snapshot is refreshed on
 package upgrade.
@@ -171,7 +177,9 @@ name, and either non-empty `prompt` or a relative
 
 Validation supports non-empty `contains`, `regex`, `exact`, `golden`, `json_schema`,
 `json_set`, `json_object`, `json_array`, `exact_count`, `allowed_values`, `numeric_answer`,
-`numeric_tolerance`, `max_chars`, and `no_markdown`. A prompt whose own
+`numeric_tolerance`, `max_chars`, and `no_markdown`. `exact` is a string that is
+not empty or only spaces, so write `"1"`, not `1`. `numeric_answer` is a finite
+number, and `numeric_tolerance` a finite number of zero or more. A prompt whose own
 `validation` is absent or `null` takes the top-level `validation`, under
 `--prompt`, `--tests` and `profiles` alike; with no top-level one, or with `{}`
 on the prompt, it means non-empty output. Every validation rejects an empty or

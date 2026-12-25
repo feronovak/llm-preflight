@@ -47,8 +47,8 @@ options:
  checks
  --contract-check run response fixtures and canonical tool-schema checks without provider
  requests
- --tests TESTS alias for --profiles; comma-separated built-in/custom tests; agent-smoke
- is the recommended suite
+ --tests TESTS comma-separated built-in/custom tests; agent-smoke is the recommended
+ suite
  --profiles PROFILES compatibility alias for --tests
  --dry-run safe preview: print resolved models, tests, request count, and cost
  without generation

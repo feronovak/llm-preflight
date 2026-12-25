@@ -13,12 +13,18 @@ from typing import Any
 
 from .. import retirements
 from ..call_sites import chosen_model, judge
-from ..model_data import active, active_label
+from ..model_data import (
+    ROUTE_PROVIDERS,
+    active,
+    active_label,
+    provider_for,
+)
 from ..pricing import PUBLIC_PRICING, has_public_price
 from ..retirements import (
     output_fields,
     retirement_verdict,
     snapshot_summary,
+    strictness,
     today_utc,
     unique_next_commands,
     worst_decision,
@@ -37,66 +43,10 @@ _NOTES = [
     "Retirement verdicts come from the bundled snapshot of the official Anthropic, OpenAI and selected Gemini deprecation and model pages, of Meta's Contributor-mode removals and of MiniMax's retired and Mistral's deprecated and retired models, for text-generation models; unknown means no row and is not a verdict. An alias takes a dated row's verdict only for Anthropic and only when every dated row it could mean agrees; any other alias of a dated row is reported as alias_unmapped.",
     "A models data file replaces rows of that snapshot. When `models_data` is not null, report it, every model whose `bundled_status` is `retired` or `retiring` (the bundled row says so and the file replaced it) and every model with `data_source` `overlay` and no `bundled_status`.",
 ]
-_PREFIX_PROVIDERS = {
-    "openai": "openai",
-    "anthropic": "anthropic",
-    "google": "gemini",
-    "gemini": "gemini",
-    "xai": "xai",
-    "x-ai": "xai",
-    "deepseek": "deepseek",
-    "qwen": "qwen",
-    "alibaba": "qwen",
-    "typesafe": "typesafe",
-    "z-ai": "zai",
-    "zai": "zai",
-    "moonshot": "moonshot",
-    "minimax": "minimax",
-    "mistral": "mistral",
-    "meta": "meta",
-    "cohere": "cohere",
-}
 # The only text before a bundled ID that is printed with it.
-_ROUTE_WORDS = {"openrouter", "models", *_PREFIX_PROVIDERS}
-
-
-def _provider_for(model: str) -> str | None:
-    if model.casefold().startswith("openrouter/"):
-        return "openrouter"
-    prefix, separator, _ = model.partition("/")
-    if separator and prefix.casefold() in _PREFIX_PROVIDERS:
-        return _PREFIX_PROVIDERS[prefix.casefold()]
-    # Another route (`azure/`, `vertex_ai/`) follows dates of its own.
-    if separator and prefix.casefold() != "models":
-        return None
-    lowered = model.rsplit("/", 1)[-1].casefold()
-    if lowered.startswith("kimi-"):
-        return "moonshot"
-    if lowered.startswith("minimax-m"):
-        return "minimax"
-    if lowered.startswith("muse-"):
-        return "meta"
-    if lowered.startswith("mistral-large-"):
-        return "mistral"
-    if lowered.startswith("command-a-plus-"):
-        return "cohere"
-    if lowered.startswith("gpt-") or re.match(r"^o[1-9](?:-|$)", lowered):
-        return "openai"
-    if lowered.startswith("claude-"):
-        return "anthropic"
-    if lowered.startswith("gemini-"):
-        return "gemini"
-    if lowered.startswith("grok-"):
-        return "xai"
-    if lowered.startswith("deepseek-"):
-        return "deepseek"
-    if lowered.startswith("qwen"):
-        return "qwen"
-    if lowered.startswith("glm-"):
-        return "zai"
-    if lowered.startswith("jev-"):
-        return "typesafe"
-    return None
+_ROUTE_WORDS = {"openrouter", "models", *ROUTE_PROVIDERS}
+# What follows an ID that Vertex AI dates itself.
+_VERTEX_DATE = re.compile(r"@[0-9]{8}(?![0-9])")
 
 
 def _is_finding(item: dict[str, Any]) -> bool:
@@ -152,7 +102,7 @@ def scan_source(
     """The audit, and the calls its `call_sites` were judged from, in that order."""
     current = today or today_utc()
     routes = frozenset(_ROUTE_WORDS)
-    chosen = None if to is None else chosen_model(to, current, _provider_for, routes)
+    chosen = None if to is None else chosen_model(to, current, routes)
     root = path.resolve()
     if not root.exists():
         raise ValueError(f"audit source path does not exist: {path}")
@@ -176,7 +126,7 @@ def scan_source(
         references.extend(found)
         unresolved.extend(built)
         if file_path.suffix.casefold() == ".py":
-            made = read_calls(text, shown, _provider_for)
+            made = read_calls(text, shown)
             unparsed += made is None
             python.append((shown, text, made or []))
     calls = with_evidence(
@@ -230,9 +180,7 @@ def _calls_as_changed(
         call
         for path, text, made in python
         for call in (
-            read_calls(text, path, _provider_for, changed[path]) or []
-            if path in changed
-            else made
+            read_calls(text, path, changed[path]) or [] if path in changed else made
         )
     ]
 
@@ -266,13 +214,16 @@ def _providers_holding(model: str, *tables: Any) -> set[str]:
 
 
 @lru_cache(maxsize=1024)  # it reads every table: once per ID and file
-def _row_provider(model: str) -> str | None:
-    """The one provider with a row for this whole ID, in any case.
+def _row_provider(model: str, today: date, prefixed: str | None) -> str | None:
+    """The provider with a row for this whole ID, in any case.
 
-    The bundled tables decide; overlay rows decide only for an ID they do not
-    hold, so another provider's overlay row cannot remove a bundled verdict.
-    Bedrock and Foundry are left out: their rows depend on a route the source
-    does not name, so such an ID stays unknown.
+    Of those and `prefixed`, the one the ID's prefix names, the one with the
+    strictest verdict, `prefixed` among equals: its verdict may come from a
+    dated row. With no verdict, the only provider with a row, else None.
+    The bundled tables decide; overlay
+    rows decide only for an ID they do not hold, so another provider's overlay
+    row cannot remove a bundled verdict. Bedrock and Foundry are left out: their
+    rows depend on a route the source does not name, so such an ID stays unknown.
     """
     providers = _providers_holding(
         model, PUBLIC_PRICING, retirements.PUBLIC_RETIREMENTS
@@ -280,7 +231,16 @@ def _row_provider(model: str) -> str | None:
     overlay = active()
     if not providers and overlay is not None:
         providers = _providers_holding(model, overlay.prices, overlay.retirements)
-    return providers.pop() if len(providers) == 1 else None
+    verdicts = {
+        provider: retirement_verdict(provider, model, today)
+        for provider in sorted(providers | ({prefixed} if prefixed else set()))
+    }
+    strictest = max(
+        (name for name, verdict in verdicts.items() if verdict["decision"] != "none"),
+        key=lambda name: (strictness(verdicts[name]), name == prefixed),
+        default=None,
+    )
+    return strictest or (providers.pop() if len(providers) == 1 else None)
 
 
 def _overlay_ids() -> frozenset[str]:
@@ -295,15 +255,33 @@ def _overlay_ids() -> frozenset[str]:
     )
 
 
+def _vertex_verdict(verdict: dict[str, Any], model: str) -> dict[str, Any]:
+    """For an ID leaving its provider but dated by Vertex AI: no safe row."""
+    return {
+        "status": "alias_unmapped",
+        "decision": "inconclusive",
+        "reason": "Vertex AI dated ID; the snapshot holds no Vertex AI dates",
+        "next_step": (
+            "check the date on Vertex AI; the provider lists the ID before `@` as "
+            f"{verdict['status']}"
+        ),
+        "alias_candidates": [verdict.get("matched_id", model.lower())],
+    }
+
+
 def _reference(
-    position: Position, display_path: str, today: date, listed: frozenset[str]
+    position: Position,
+    display_path: str,
+    today: date,
+    listed: frozenset[str],
+    dated: bool,
 ) -> dict[str, Any]:
     model = position.value
-    provider = _provider_for(model)
+    provider = provider_for(model)
     # A row for the whole ID outweighs what its prefix suggests.
     by_row = "/" not in model if provider else position.by_position
     if by_row and model.casefold() in listed:
-        provider = _row_provider(model) or provider
+        provider = _row_provider(model, today, provider) or provider
     *route, catalog_model = model.split("/")
     public_route = all(word.casefold() in _ROUTE_WORDS for word in route)
     looked_up = provider if public_route else None
@@ -315,6 +293,8 @@ def _reference(
         overlaid = overlay is not None and key in overlay.prices
         confidence = "user_overlay" if overlaid else "official_snapshot"
     verdict = retirement_verdict(looked_up, model, today)
+    if dated and verdict["status"] in {"retired", "retiring"}:
+        verdict = _vertex_verdict(verdict, catalog_model)
     verdict.update(output_fields(looked_up, model, verdict, today))
     # The one place where scanned text can reach a result: only a name the
     # bundled tables or the overlay hold passes, so nothing else is ever printed.
@@ -336,12 +316,16 @@ def _scan_text(
     text: str, suffix: str, display_path: str, today: date
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """The references of one file, and the models it names that are not literal."""
-    found: dict[tuple[int, str], Position] = {}
+    found: dict[tuple[int, str], tuple[Position, bool]] = {}
     unresolved = []
     for position in scan_positions(text, suffix):
         if position.kind == "reference":
-            # A model ID found twice on one line is one reference.
-            found.setdefault((position.line, position.value), position)
+            # A model ID found twice on one line is one reference, and an
+            # undated use of it counts over a dated one.
+            key = (position.line, position.value)
+            dated = _VERTEX_DATE.match(text, position.end) is not None
+            if key not in found or found[key][1] > dated:
+                found[key] = (position, dated)
         else:
             unresolved.append(
                 {
@@ -353,7 +337,8 @@ def _scan_text(
     listed = bundled_ids() | _overlay_ids()
     _row_provider.cache_clear()  # the tables and overlay may have changed
     references = [
-        _reference(item, display_path, today, listed) for item in found.values()
+        _reference(item, display_path, today, listed, dated)
+        for item, dated in found.values()
     ]
     return references, unresolved
 

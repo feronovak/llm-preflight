@@ -384,6 +384,21 @@
       "claude-haiku-4-5-20251001": {"as_of": "2026-12-23", "sampling_parameters": {"accepts": true, "source_url": "https://platform.claude.com/docs/en/build-with-claude/thinking/reference/configuration#sampling-parameters"}, "temperature_with_top_p": {"accepts": false, "source_url": "https://platform.claude.com/docs/en/build-with-claude/thinking/reference/configuration#sampling-parameters"}, "thinking_type": {"accepts": {"thinking.type": ["enabled", "disabled"]}, "source_url": "https://platform.claude.com/docs/en/build-with-claude/thinking/reference/configuration#thinking-types-by-model", "limits": {"accepted": ["enabled"], "argument": "thinking.budget_tokens", "minimum": 1024, "below": "max_tokens", "source_url": "https://platform.claude.com/docs/en/build-with-claude/extended-thinking/reference#budget-limits"}}, "forced_tool_choice": {"accepts": {"tool_choice.type": ["auto", "none", "any", "tool"]}, "source_url": "https://platform.claude.com/docs/en/agents-and-tools/tool-use/define-tools#forcing-tool-use", "refused_with": {"accepted": ["any", "tool"], "argument": "thinking.type", "values": ["enabled"], "source_url": "https://platform.claude.com/docs/en/agents-and-tools/tool-use/define-tools#forcing-tool-use"}}, "assistant_prefill": {"accepts": true, "source_url": "https://platform.claude.com/docs/en/build-with-claude/working-with-messages#putting-words-in-claudes-mouth", "refused_with": {"argument": "output_config.format", "sdk_argument": "output_format", "source_url": "https://platform.claude.com/docs/en/build-with-claude/working-with-messages#putting-words-in-claudes-mouth"}}, "first_block_read": {"accepts": true, "source_url": "https://platform.claude.com/docs/en/build-with-claude/thinking-troubleshooting#code-fails-on-the-first-content-block"}}
     }
   },
+  "model_families": {
+    "openai": {"routes": ["openai"], "names": {"gpt-": "[A-Za-z0-9]", "o[1-9](?:-|$)": ""}, "page_ids": "(?:gpt-|o\\d)"},
+    "anthropic": {"routes": ["anthropic"], "names": {"claude-": "[A-Za-z0-9]"}, "page_ids": "claude-"},
+    "gemini": {"routes": ["google", "gemini"], "names": {"gemini-": "[A-Za-z0-9]"}, "page_ids": "gemini-", "models_path": true},
+    "xai": {"routes": ["xai", "x-ai"], "names": {"grok-": "[A-Za-z0-9]"}, "page_ids": "grok-"},
+    "deepseek": {"routes": ["deepseek"], "names": {"deepseek-": "[A-Za-z0-9]"}, "page_ids": "deepseek-"},
+    "qwen": {"routes": ["qwen", "alibaba"], "names": {"qwen": "[A-Za-z0-9]"}, "page_ids": "qwen"},
+    "typesafe": {"routes": ["typesafe"], "names": {"jev-": "[A-Za-z0-9]"}},
+    "zai": {"routes": ["z-ai", "zai"], "names": {"glm-": "[A-Za-z0-9]"}, "page_ids": "glm-"},
+    "moonshot": {"routes": ["moonshot"], "names": {"kimi-": "[A-Za-z0-9]"}, "page_ids": "kimi-"},
+    "minimax": {"routes": ["minimax"], "names": {"minimax-m": "[0-9]"}, "page_ids": "(?i:minimax)-"},
+    "mistral": {"routes": ["mistral"], "names": {"mistral-large-": "[0-9]"}, "page_ids": "(?:mistral|ministral|codestral|magistral|devstral|pixtral|voxtral)-"},
+    "meta": {"routes": ["meta"], "names": {"muse-": "[A-Za-z0-9]"}},
+    "cohere": {"routes": ["cohere"], "names": {"command-a-plus-": "[0-9]"}, "page_ids": "command-"}
+  },
   "request_lists": {
     "anthropic_no_inference_geo": ["claude-haiku-4-5-20251001", "claude-opus-4-5-20251101"],
     "anthropic_no_length_stop": ["claude-fable-5-1", "claude-fable-5-2", "claude-mythos-5-1", "claude-mythos-5-2"],

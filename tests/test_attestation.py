@@ -3472,3 +3472,18 @@ def test_discovered_routes_decide_how_a_profile_request_is_built(tmp_path):
     )
 
     assert found["prompts"] == listed["prompts"]
+
+
+def test_attest_accepts_a_discovery_config_whose_listed_models_all_ran(
+    monkeypatch, capsys, tmp_path
+):
+    monkeypatch.chdir(tmp_path)
+    config = _config(tmp_path)
+    _result(tmp_path, config)
+    config.write_text(json.dumps({**CONFIG, "discovery": [{"provider": "openai"}]}))
+
+    code, _, err = _run(
+        monkeypatch, capsys, "attest", "results/run.json", "--config", config
+    )
+
+    assert code == 0, err

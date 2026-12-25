@@ -4059,3 +4059,20 @@ def test_an_unreadable_error_body_keeps_the_status_and_retries(monkeypatch, faul
     assert sample["error"] == "HTTP 503: "
     assert sample["failure_category"] == "transient_provider"
     assert sample["retry_reasons"] == ["transient_provider"]
+
+
+def test_saved_error_masks_an_eight_character_header_value(monkeypatch):
+    error = _refused_error(
+        monkeypatch, "bad hdr-4c2e end", headers={"X-Pass": "hdr-4c2e"}
+    )
+
+    assert error == "HTTP 400: bad [REDACTED] end"
+
+
+def test_saved_error_cut_without_a_secret_keeps_its_whole_text(monkeypatch):
+    # 2,000 bytes is all that is read, and "h" is how the header value begins.
+    echo = "the header is wrong " + "x" * 1980
+
+    error = _refused_error(monkeypatch, echo, headers={"X-Pass": "hdr-4c2e8a1f"})
+
+    assert error == f"HTTP 400: {echo}"

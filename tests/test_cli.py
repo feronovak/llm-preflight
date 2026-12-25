@@ -8765,3 +8765,61 @@ def test_catalog_test_names_an_unusable_approved_provider(
 
     assert raised.value.code == 2
     assert "'provider' must be a string" in capsys.readouterr().err
+
+
+def test_replay_obeys_the_limits_of_the_recorded_environment(
+    tmp_path, monkeypatch, capsys
+):
+    sent = _capture_requests(monkeypatch, tmp_path)
+    model = {"provider": "openai", "model": "gpt-4.1"}
+    recorded = {"prompt": "hi", "models": [model]}
+    source_path = tmp_path / "benchmark.json"
+    source_path.write_text(
+        json.dumps({**recorded, "environments": {"ci": {"max_requests": 1}}})
+    )
+    result = _crafted_result(
+        tmp_path,
+        source_config=recorded,
+        models=[model],
+        selection={"environment": "ci"},
+        source_config_path=str(source_path),
+    )
+    argv = ["--replay", str(result), "--no-env-file", "--no-save"]
+
+    code, captured = _run_main(monkeypatch, capsys, *argv)
+
+    assert code == 2
+    assert "max_requests 1" in captured.err
+    assert sent == []
+
+
+def test_contract_check_refuses_a_migration_check(tmp_path, monkeypatch, capsys):
+    config = tmp_path / "benchmark.json"
+    config.write_text(_BENCH)
+
+    code, captured = _run_main(
+        monkeypatch, capsys, str(config), "--contract-check", "--migration-check"
+    )
+
+    assert code == 2
+    assert "--contract-check cannot be combined with" in captured.err
+
+
+def test_dry_run_takes_the_tests_from_the_config_profiles(
+    tmp_path, monkeypatch, capsys
+):
+    config = tmp_path / "benchmark.json"
+    config.write_text(
+        json.dumps(
+            {
+                "models": [{"provider": "mock", "model": "local"}],
+                "prompts": [{"name": "ask", "prompt": "Reply ok."}],
+                "profiles": ["ask"],
+            }
+        )
+    )
+    monkeypatch.setattr(sys, "argv", ["llm-preflight", str(config), "--dry-run"])
+
+    cli.main()
+
+    assert "Tests: ask" in capsys.readouterr().out

@@ -646,3 +646,13 @@ def test_quick_ignores_replay(monkeypatch, tmp_path, capsys):
 
     assert code == 3
     assert json.loads(capsys.readouterr().out)["benchmark"] == "quick"
+
+
+def test_error_before_any_request_names_no_partial_file(tmp_path, capsys):
+    def fail():
+        raise ValueError("not approved")
+
+    with pytest.raises(ValueError, match="not approved"):
+        runner.paid_run(_config(), tmp_path / "results", before_requests=fail)
+
+    assert "Finished requests are kept" not in capsys.readouterr().err

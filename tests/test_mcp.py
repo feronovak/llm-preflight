@@ -4126,3 +4126,23 @@ def test_safe_workflow_names_the_swap_target():
     assert "pass `to`" in flat
     assert "`--audit-source . --to MODEL`" in flat
     assert "`to` changes only `call_sites` and `call_summary`, never `decision`" in flat
+
+
+def test_dry_run_plan_refuses_tier_limits_that_fall(tmp_path):
+    rates = {"input_cost_per_million": 1, "output_cost_per_million": 1}
+    model = {
+        "provider": "mock",
+        "model": "m",
+        "pricing_tiers": [
+            {"up_to_input_tokens": 200, **rates},
+            {"up_to_input_tokens": 100, **rates},
+        ],
+    }
+    (tmp_path / "benchmark.json").write_text(
+        json.dumps({"prompt": "hi", "models": [model]})
+    )
+
+    response = _tool_call(tmp_path, "dry_run_plan", {"config": "benchmark.json"})
+
+    assert response["result"]["isError"] is True
+    assert "pricing_tiers[1].up_to_input_tokens" in json.dumps(response["result"])

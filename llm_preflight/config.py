@@ -20,8 +20,9 @@ from .contracts import (
     validation_evaluator,
 )
 from .images import prepare_image_inputs
+from .model_data import is_token_limit
 from .presets import SUPPORTED_PRESETS, expand_presets
-from .pricing import require_valid_prices, resolve_pricing, valid_token_count
+from .pricing import require_valid_prices, resolve_pricing
 from .profiles import PROFILE_ALIASES, normalize_profile_selector, select_profiles
 from .redaction import redact_secrets
 
@@ -214,11 +215,7 @@ def _or_null(check: _Check) -> _Check:
     return unless_null
 
 
-_TOKEN_LIMIT = _kind(
-    "a whole number of zero or more",
-    # `_is_number` first: a huge integer overflows `valid_token_count`.
-    lambda v: _is_number(v) and valid_token_count(v),
-)
+_TOKEN_LIMIT = _kind("a whole number of one or more", is_token_limit)
 _TIER = _settings(
     {
         "up_to_input_tokens": _or_null(_TOKEN_LIMIT),

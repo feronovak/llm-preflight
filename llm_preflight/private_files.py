@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import json
 import os
 import tempfile
 from pathlib import Path
 from types import ModuleType
+from typing import Any
 
 FCNTL_MISSING_MESSAGE = (
     "file locking needs Linux or macOS (fcntl is unavailable); "
@@ -18,6 +20,26 @@ def require_fcntl() -> ModuleType:
     except ImportError as exc:
         raise ValueError(FCNTL_MISSING_MESSAGE) from exc
     return fcntl
+
+
+class PrivateLines:
+    """A new owner-only file that takes one JSON value per line, flushed."""
+
+    def __init__(self, path: Path):
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+        self.path = path
+        self._file = os.fdopen(os.open(path, flags, 0o600), "w", encoding="utf-8")
+
+    def add(self, value: Any) -> None:
+        self._file.write(json.dumps(value) + "\n")
+        self._file.flush()
+
+    def close(self, *, keep: bool) -> None:
+        try:
+            self._file.close()
+        finally:
+            if not keep:
+                self.path.unlink(missing_ok=True)
 
 
 def write_private_text(path: Path, content: str, *, label: str) -> None:

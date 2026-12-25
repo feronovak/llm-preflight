@@ -1,0 +1,383 @@
+"""A paid run that is stopped or cannot be saved keeps its finished results."""
+
+from __future__ import annotations
+
+import json
+import os
+import signal
+import stat
+import subprocess
+import sys
+import textwrap
+import threading
+import time
+from datetime import date
+from pathlib import Path
+
+import pytest
+
+from llm_preflight import cli, client, compare, decision, reporting, runner
+from llm_preflight.client import MockClient
+
+ROOT = Path(__file__).resolve().parent.parent
+MODEL = {"provider": "mock", "model": "m", "base_url": "https://mock.invalid"}
+
+
+def _config(**settings):
+    base = {"prompt": "hi", "models": [MODEL], "repetitions": 6, "warmups": 0}
+    return {**base, **settings}
+
+
+def _stop_after(monkeypatch, count, signum=signal.SIGINT):
+    """Send `signum` to this process during the `count`th attempt."""
+    sent = []
+    reply = MockClient.run
+
+    def run(self, prompt, options):
+        sent.append(1)
+        if len(sent) == count:
+            os.kill(os.getpid(), signum)
+            assert self.stop.wait(5)
+        return reply(self, prompt, options)
+
+    monkeypatch.setattr(MockClient, "run", run)
+    return sent
+
+
+def _stopped(config, output_dir, **kwargs):
+    with pytest.raises(runner.RunStopped) as stopped:
+        runner.paid_run(config, output_dir, **kwargs)
+    return stopped.value
+
+
+@pytest.mark.parametrize("state", ["queued", "running"])
+def test_no_attempt_after_stop(monkeypatch, tmp_path, state):
+    sent = _stop_after(monkeypatch, 2)
+    config = _config(concurrency=1 if state == "queued" else 3, warmups=0)
+
+    stopped = _stopped(config, tmp_path)
+
+    in_flight = 1 if state == "queued" else 3
+    assert len(sent) <= 1 + in_flight
+    cancelled = stopped.result["cancelled"]
+    assert cancelled == {
+        "signal": "SIGINT",
+        "planned": 6,
+        "finished": len(sent),
+        "unanswered": 0,
+    }
+    assert json.loads(stopped.path.read_text())["cancelled"] == cancelled
+    assert not list(tmp_path.glob("*.partial.jsonl"))
+
+
+def test_no_attempt_after_stop_in_a_retry_wait(monkeypatch, tmp_path):
+    attempts = []
+
+    def fail(self, prompt, options, api_key):
+        attempts.append(1)
+        threading.Timer(0.2, os.kill, (os.getpid(), signal.SIGTERM)).start()
+        raise TimeoutError("timed out")
+
+    monkeypatch.setattr(MockClient, "run", client.ProviderClient.run)
+    monkeypatch.setattr(MockClient, "_send", fail)
+    config = _config(
+        repetitions=1,
+        request={"retry": {"max_attempts": 3, "backoff_seconds": 30}},
+    )
+    started = time.monotonic()
+
+    stopped = _stopped(config, tmp_path)
+
+    assert time.monotonic() - started < 10
+    assert len(attempts) == 1
+    assert stopped.signum == signal.SIGTERM
+    sample = stopped.result["models"][0]["samples"][0]
+    assert sample["attempts"] == 1 and sample["retry_reasons"] == []
+
+
+def test_a_stop_before_the_next_model_sends_it_nothing(monkeypatch, tmp_path):
+    sent = _stop_after(monkeypatch, 1)
+    config = _config(models=[MODEL, {**MODEL, "model": "second"}], repetitions=1)
+
+    stopped = _stopped(config, tmp_path)
+
+    assert len(sent) == 1
+    assert [model["model"] for model in stopped.result["models"]] == ["m"]
+    assert stopped.result["cancelled"]["planned"] == 2
+
+
+def test_stopped_profile_run_saves_its_report(monkeypatch, tmp_path):
+    sent = _stop_after(monkeypatch, 1)
+    profiles = ["quick-migration-check", "concurrency-health-check"]
+    config = {"models": [MODEL], "profiles": profiles, "warmups": 1}
+
+    stopped = _stopped(config, tmp_path)
+
+    assert len(sent) == 1
+    report = stopped.path.with_suffix(".md").read_text()
+    assert "The run was stopped: 1 of " in report
+    # Tests that were never sent are not failures.
+    assert "| m | STOPPED | - |" in report
+
+
+def test_stopped_run_does_not_hang_on_an_open_request(monkeypatch, tmp_path):
+    release = threading.Event()
+    reply = MockClient.run
+
+    def hang(self, prompt, options):
+        os.kill(os.getpid(), signal.SIGINT)
+        release.wait(30)
+        return reply(self, prompt, options)
+
+    monkeypatch.setattr(MockClient, "run", hang)
+    monkeypatch.setattr(runner, "STOP_GRACE_SECONDS", 0.3)
+    started = time.monotonic()
+    try:
+        stopped = _stopped(_config(warmups=1), tmp_path)
+    finally:
+        release.set()
+
+    assert time.monotonic() - started < 10
+    assert stopped.result["cancelled"]["unanswered"] == 1
+    assert stopped.result["cancelled"]["finished"] == 0
+
+
+def _child(tmp_path, body):
+    """Start a run whose third request hangs, in a process of its own."""
+    script = tmp_path / "child.py"
+    script.write_text(
+        textwrap.dedent(
+            f"""
+            import pathlib, sys, time
+            from llm_preflight import runner
+            from llm_preflight.client import MockClient
+
+            sent = []
+            reply = MockClient.run
+
+            def run(self, prompt, options):
+                sent.append(1)
+                if len(sent) == 3:
+                    pathlib.Path({str(tmp_path / "hung")!r}).touch()
+                    time.sleep(60)
+                return reply(self, prompt, options)
+
+            MockClient.run = run
+            {body}
+            runner.paid_run(
+                {_config(warmups=1, concurrency=1)!r},
+                pathlib.Path({str(tmp_path / "results")!r}),
+            )
+            """
+        )
+    )
+    process = subprocess.Popen(
+        [sys.executable, str(script)],
+        env={**os.environ, "PYTHONPATH": str(ROOT)},
+        stderr=subprocess.PIPE,
+    )
+    deadline = time.monotonic() + 20
+    while not (tmp_path / "hung").exists():
+        assert process.poll() is None and time.monotonic() < deadline
+        time.sleep(0.02)
+    return process
+
+
+def _partial_lines(output_dir):
+    (partial,) = output_dir.glob("*.partial.jsonl")
+    assert stat.S_IMODE(partial.stat().st_mode) == 0o600
+    return partial, [json.loads(line) for line in partial.read_text().splitlines()]
+
+
+def test_killed_run_leaves_finished_samples(tmp_path):
+    process = _child(tmp_path, "")
+    process.kill()
+    process.communicate(timeout=20)
+
+    partial, lines = _partial_lines(tmp_path / "results")
+
+    assert [line["phase"] for line in lines] == ["warmup", "measured"]
+    assert all(line["model"] == "m" and line["sample"]["ok"] for line in lines)
+    assert not list((tmp_path / "results").glob("*.json"))
+    with pytest.raises(ValueError, match="not"):
+        compare.load_saved_result(partial, "--baseline")
+
+
+def test_second_interrupt_exits_at_once(tmp_path):
+    process = _child(tmp_path, "runner.STOP_GRACE_SECONDS = 60")
+    process.send_signal(signal.SIGINT)
+    assert process.stderr.readline().startswith(b"Stopping")
+    started = time.monotonic()
+    process.send_signal(signal.SIGINT)
+    process.communicate(timeout=20)
+
+    assert time.monotonic() - started < 10
+    assert process.returncode == 130
+    assert len(_partial_lines(tmp_path / "results")[1]) == 2
+
+
+@pytest.mark.parametrize(
+    ("save_responses", "kept"), [(False, False), (True, True), ("failures", False)]
+)
+def test_partial_file_is_redacted(monkeypatch, tmp_path, save_responses, kept):
+    secret = "sk-proj-" + "a1B2c3D4" * 4
+    seen = []
+
+    def save(result, output_dir):
+        seen.append(_partial_lines(output_dir)[0].read_text())
+        return output_dir / "result.json"
+
+    monkeypatch.setattr(runner, "save_result", save)
+    model = {**MODEL, "response": f"reply {secret}"}
+    config = _config(
+        models=[model], repetitions=1, warmups=1, save_responses=save_responses
+    )
+
+    runner.paid_run(config, tmp_path)
+
+    assert secret not in seen[0]
+    assert seen[0].count('"response"') == (2 if kept else 0)
+
+
+def test_cancelled_result_is_never_pass(monkeypatch, tmp_path):
+    # Every planned request answered: only the stop keeps this from a pass.
+    _stop_after(monkeypatch, 1)
+    stopped = _stopped(_config(repetitions=1), tmp_path)
+    result = json.loads(stopped.path.read_text())
+
+    assert result["decision"]["state"] == "inconclusive"
+    assert result["decision"]["reason_code"] == "run_cancelled"
+    assert decision.build_decision(result)["reason_code"] == "run_cancelled"
+    assert result["cost_confidence"] != "complete"
+    assert result["total_estimated_cost_usd"] is None
+    assert compare.compare_results(result, result)["ok"] is False
+    assert "**Decision:** inconclusive" in reporting.render_job_summary(result)
+    card = reporting.render_card_svg(result, today=date(2026, 12, 25))
+    assert "The run was stopped" in card
+    for text in (reporting.console_report(result), reporting.report(result)):
+        assert "inconclusive" in text
+        assert "STOPPED" in text
+        assert "PASS" not in text
+        assert "Recommended: **" not in text
+
+
+@pytest.mark.parametrize("command", ["attest", "gate", "approve"])
+def test_cancelled_result_is_never_pass_downstream(
+    monkeypatch, tmp_path, capsys, command
+):
+    _stop_after(monkeypatch, 1)
+    monkeypatch.chdir(tmp_path)
+    path = tmp_path / "benchmark.json"
+    path.write_text(json.dumps(_config(repetitions=1)))
+    monkeypatch.setattr(sys, "argv", ["llm-preflight", str(path)])
+    with pytest.raises(SystemExit) as ended:
+        cli.main()
+    assert ended.value.code == 130
+    (saved,) = (
+        item
+        for item in (tmp_path / "results").glob("*.json")
+        if not item.name.endswith(".preflight.json")
+    )
+    record = tmp_path / "record.json"
+    arguments = {
+        "attest": ["attest", str(saved), "--output", str(record)],
+        "gate": ["gate", str(path), "--records", str(saved.parent)],
+        "approve": ["models", "approve", "mock:m", "--from", str(saved)],
+    }[command]
+    capsys.readouterr()
+    monkeypatch.setattr(sys, "argv", ["llm-preflight", *arguments])
+
+    if command == "attest":
+        cli.main()
+        assert json.loads(record.read_text())["predicate"]["result"] != "PASSED"
+    else:
+        with pytest.raises(SystemExit) as ended:
+            cli.main()
+        assert ended.value.code != 0
+    assert not (tmp_path / "benchmark.approved.json").exists()
+
+
+@pytest.mark.parametrize("save", [True, False])
+def test_stopped_command_says_where_the_result_is(monkeypatch, tmp_path, capsys, save):
+    _stop_after(monkeypatch, 1, signal.SIGTERM)
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "benchmark.json").write_text(json.dumps(_config()))
+    argv = ["llm-preflight", "benchmark.json", *([] if save else ["--no-save"])]
+    monkeypatch.setattr(sys, "argv", argv)
+
+    with pytest.raises(SystemExit) as ended:
+        cli.main()
+
+    assert ended.value.code == 143
+    out, err = capsys.readouterr()
+    assert "stopped (SIGTERM): 1 of 6 requests finished" in err
+    if save:
+        assert "Saved the partial result to results" in err
+        assert out == ""
+    else:
+        assert json.loads(out)["cancelled"]["finished"] == 1
+        assert not (tmp_path / "results").exists()
+
+
+def test_failed_save_prints_result(monkeypatch, tmp_path, capsys):
+    def refuse(result, output_dir):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(runner, "save_result", refuse)
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "benchmark.json").write_text(json.dumps(_config()))
+    monkeypatch.setattr(sys, "argv", ["llm-preflight", "benchmark.json"])
+
+    with pytest.raises(SystemExit) as ended:
+        cli.main()
+
+    assert ended.value.code == 2
+    out, err = capsys.readouterr()
+    assert len(json.loads(out)["models"][0]["samples"]) == 6
+    assert "disk full" in err and ".partial.jsonl" in err
+    assert len(_partial_lines(tmp_path / "results")[1]) == 6
+
+
+def test_no_save_writes_nothing(tmp_path):
+    result, path = runner.paid_run(_config(), tmp_path / "results", save=False)
+
+    assert path is None and result["decision"]
+    assert not (tmp_path / "results").exists()
+
+
+def test_a_run_that_sends_nothing_leaves_no_partial_file(tmp_path):
+    with pytest.raises(ValueError, match="max_requests"):
+        runner.paid_run(_config(max_requests=1), tmp_path / "results")
+    with pytest.raises(ValueError, match="base_url|null|prompt"):
+        runner.paid_run(_config(prompt=None), tmp_path / "results")
+
+    assert not list(tmp_path.glob("results/*.jsonl"))
+
+
+def test_discovery_is_read_once(monkeypatch, tmp_path):
+    reads = []
+
+    def discover(source):
+        reads.append(source)
+        return [{**MODEL, "model": f"found-{len(reads)}"}]
+
+    monkeypatch.setattr("llm_preflight.catalog.discover_models", discover)
+    config = _config(models=[], discovery=[{"provider": "mock"}], max_requests=12)
+
+    result, _path = runner.paid_run(config, tmp_path)
+
+    assert len(reads) == 1
+    assert [model["model"] for model in result["models"]] == ["found-1"]
+
+
+def test_surrogate_in_the_config_name_keeps_the_result(monkeypatch, tmp_path, capsys):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "benchmark.json").write_text(json.dumps(_config(name="a\ud800b")))
+    monkeypatch.setattr(sys, "argv", ["llm-preflight", "benchmark.json"])
+
+    with pytest.raises(SystemExit) as ended:
+        cli.main()
+
+    assert ended.value.code == 3  # mock evidence only
+    assert "a\\ud800b" in capsys.readouterr().out
+    assert len(list((tmp_path / "results").glob("*a*ud800b*.json"))) == 1

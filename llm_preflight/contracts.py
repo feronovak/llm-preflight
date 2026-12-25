@@ -701,7 +701,8 @@ def value_fingerprint(value: Any) -> str:
     encoded = json.dumps(
         value, sort_keys=True, separators=(",", ":"), ensure_ascii=False
     )
-    return hashlib.sha256(encoded.encode()).hexdigest()
+    # Unchanged for valid text; a lone surrogate must not fail after payment.
+    return hashlib.sha256(encoded.encode("utf-8", "surrogatepass")).hexdigest()
 
 
 def selection_fingerprint(selection: Mapping[str, Any]) -> str:

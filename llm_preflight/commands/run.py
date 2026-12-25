@@ -8,9 +8,10 @@ from __future__ import annotations
 import argparse
 import json
 import shlex
+import signal
 import sys
 from pathlib import Path
-from typing import Any, NamedTuple
+from typing import Any, NamedTuple, NoReturn
 
 from .. import catalog as model_catalog
 from .. import compare as comparison
@@ -647,11 +648,12 @@ def execute(
             args,
         )
         return None
-    planning.check_budget(planning.config_with_profiles(config, profile_selector))
     use_color = sys.stdout.isatty()
-    with common.result_dir_lock(args.output_dir, enabled=not args.no_save):
-        result = runner.run_benchmark(
+    try:
+        result, path = runner.paid_run(
             config,
+            args.output_dir,
+            save=not args.no_save,
             profile_selector=profile_selector,
             selection={
                 "prompt": args.prompt_name,
@@ -678,10 +680,44 @@ def execute(
                 else None
             ),
         )
-    result = runner.redact_result(result)
-    if not args.no_save:
-        path = runner.save_result(result, args.output_dir)
+    except runner.RunStopped as stopped:
+        _end_stopped(stopped)
+    except runner.SaveFailed as failed:
+        _end_unsaved(failed)
     return Outcome(result, path)
+
+
+def _end_stopped(stopped: runner.RunStopped) -> NoReturn:
+    """Say where a stopped run's result is, and exit 130 or 143."""
+    cancelled = stopped.result.get("cancelled")
+    finished = (
+        f"{cancelled['finished']} of {cancelled['planned']} requests finished, "
+        f"{cancelled['unanswered']} unanswered"
+        if cancelled
+        else "every request had finished"
+    )
+    if stopped.path is None:
+        print(json.dumps(stopped.result, indent=2))
+        where = "No result file was written; the result is printed to stdout."
+    elif cancelled:
+        where = f"Saved the partial result to {stopped.path}"
+    else:
+        where = f"Saved the result to {stopped.path}"
+    name = signal.Signals(stopped.signum).name
+    print(f"Benchmark stopped ({name}): {finished}. {where}", file=sys.stderr)
+    raise SystemExit(128 + stopped.signum)
+
+
+def _end_unsaved(failed: runner.SaveFailed) -> NoReturn:
+    """Print a paid result that could not be saved, and exit 2."""
+    print(json.dumps(failed.result, indent=2))
+    print(
+        f"{common.display_command()}: error: could not save the result: "
+        f"{redact_secrets(str(failed))}; it is printed to stdout, and finished "
+        f"requests are kept in {failed.partial}",
+        file=sys.stderr,
+    )
+    raise SystemExit(2)
 
 
 def report(

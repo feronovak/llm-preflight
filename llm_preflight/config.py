@@ -300,7 +300,10 @@ def _drop_null_prompt(config: dict[str, Any]) -> None:
 def benchmark_name(config: dict[str, Any]) -> str:
     """The config's `name`, or the default when it is unset or null."""
     name = config.get("name")
-    return "llm-benchmark" if name is None else str(redact_secrets(name))
+    if name is None:
+        return "llm-benchmark"
+    # A lone surrogate is kept as text, so the result can be printed and saved.
+    return str(redact_secrets(name)).encode("utf-8", "backslashreplace").decode()
 
 
 def validate_config_shape(config: Any) -> None:

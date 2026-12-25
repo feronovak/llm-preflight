@@ -6,11 +6,16 @@ import hashlib
 import json
 import os
 import platform
+import queue
 import re
+import signal
+import sys
+import threading
+import time
 import uuid
-from collections.abc import Callable, Mapping
-from concurrent.futures import ThreadPoolExecutor, as_completed
-from contextlib import contextmanager
+from collections import deque
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager, suppress
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -51,7 +56,7 @@ from .pricing import (
     pricing_freshness_report,
     resolve_pricing,
 )
-from .private_files import require_fcntl
+from .private_files import PrivateLines, require_fcntl
 from .profiles import (
     evaluate_consumer_response,
     evaluate_response,
@@ -63,13 +68,27 @@ from .redaction import mask_base_urls, redact_secrets, without_private_fields
 
 
 @contextmanager
-def benchmark_run_lock(output_dir: Path):
-    """Prevent two processes spending money on the same result directory."""
+def benchmark_run_lock(output_dir: Path, *, create: bool = True):
+    """Prevent two processes spending money on the same result directory.
+
+    A --no-save run passes `create=False`: it only checks the lock, and
+    creates nothing.
+    """
     fcntl = require_fcntl()
 
-    output_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
-    lock_path = output_dir / ".llm-preflight.run.lock"
-    descriptor = os.open(lock_path, os.O_WRONLY | os.O_CREAT, 0o600)
+    if create:
+        output_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+    try:
+        descriptor = os.open(
+            output_dir / ".llm-preflight.run.lock",
+            os.O_WRONLY | (os.O_CREAT if create else 0),
+            0o600,
+        )
+    except OSError:
+        if create:
+            raise
+        yield  # no lock file, so no other run holds this directory
+        return
     try:
         try:
             fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -80,6 +99,105 @@ def benchmark_run_lock(output_dir: Path):
         yield
     finally:
         os.close(descriptor)
+
+
+# How long a stopped run waits for the requests that are already open.
+STOP_GRACE_SECONDS = 5.0
+
+
+class RunStopped(KeyboardInterrupt):
+    """A signal stopped a paid run. `result` holds what finished; never a pass."""
+
+    def __init__(self, signum: int, result: dict[str, Any], path: Path | None):
+        super().__init__(signum)
+        self.signum = signum
+        self.result = result
+        self.path = path
+
+
+class SaveFailed(Exception):
+    """The requests were sent, but the result could not be saved."""
+
+    def __init__(self, result: dict[str, Any], partial: Path, error: Exception):
+        super().__init__(str(error))
+        self.result = result
+        self.partial = partial
+
+
+class RunControl:
+    """One run's stop request, progress and partial file."""
+
+    def __init__(
+        self,
+        run_id: str | None = None,
+        resolved: tuple[list[dict[str, Any]], list[dict[str, str]]] | None = None,
+    ):
+        self.run_id = run_id or str(uuid.uuid4())
+        # Models and discovery notes the budget was checked against.
+        self.resolved = resolved
+        self.stop = threading.Event()
+        self.signum: int | None = None
+        self.deadline = float("inf")
+        self.planned = self.finished = self.unanswered = 0
+        self.partial: PrivateLines | None = None
+        # What the next samples belong to, for the partial file.
+        self.context: dict[str, Any] = {}
+        self.keep_response: Callable[[dict[str, Any]], bool] = lambda _: True
+
+    def request_stop(self, signum: int, _frame: Any = None) -> None:
+        """The first signal stops new attempts; a second one exits at once."""
+        if self.signum is not None:
+            os._exit(128 + signum)
+        self.signum = signum
+        self.deadline = time.monotonic() + STOP_GRACE_SECONDS
+        self.stop.set()
+        with suppress(OSError):
+            os.write(
+                2,
+                b"Stopping: waiting for open requests; "
+                b"interrupt again to exit at once.\n",
+            )
+
+    def keep(self, sample: dict[str, Any]) -> None:
+        """Count a finished request and append it to the partial file."""
+        self.finished += 1
+        if self.partial is None:
+            return
+        # Measured samples already follow `save_responses`; warmups do not.
+        if self.context.get("phase") == "warmup" and not self.keep_response(sample):
+            sample = {key: value for key, value in sample.items() if key != "response"}
+        try:
+            self.partial.add(
+                mask_base_urls(redact_secrets({**self.context, "sample": sample}))
+            )
+        except OSError as exc:
+            path, self.partial = self.partial.path, None
+            print(f"warning: stopped writing {path}: {exc}", file=sys.stderr)
+
+    def cancelled(self) -> dict[str, Any] | None:
+        if self.signum is None:
+            return None
+        return {
+            "signal": signal.Signals(self.signum).name,
+            "planned": self.planned,
+            "finished": self.finished,
+            "unanswered": self.unanswered,
+        }
+
+
+@contextmanager
+def _stop_on_signals(control: RunControl) -> Iterator[None]:
+    """Turn Ctrl-C and terminate into a stop request while requests are sent."""
+    previous = {}
+    if threading.current_thread() is threading.main_thread():
+        for signum in (signal.SIGINT, signal.SIGTERM):
+            if signal.getsignal(signum) != signal.SIG_IGN:
+                previous[signum] = signal.signal(signum, control.request_stop)
+    try:
+        yield
+    finally:
+        for signum, handler in previous.items():
+            signal.signal(signum, handler or signal.SIG_DFL)
 
 
 def _should_keep_response(config: dict[str, Any], sample: dict[str, Any]) -> bool:
@@ -228,21 +346,64 @@ def _run_pool(
     jobs: list[tuple[str, dict[str, Any], Any]],
     concurrency: int,
     on_sample: Callable[[dict[str, Any], Any], None],
+    control: RunControl,
 ) -> None:
-    """Send each `(prompt, options, tag)` job; hand each sample on as it finishes."""
-    with ThreadPoolExecutor(max_workers=concurrency) as pool:
-        futures = {
-            pool.submit(_safe_client_run, client, prompt, options): tag
-            for prompt, options, tag in jobs
-        }
-        for future in as_completed(futures):
-            on_sample(future.result(), futures[future])
+    """Send each `(prompt, options, tag)` job; hand each sample on as it finishes.
+
+    Workers are daemon threads, so a stopped run does not wait for a hung one.
+    """
+    pending = deque(jobs)
+    replies: queue.SimpleQueue[Any] = queue.SimpleQueue()
+
+    def work() -> None:
+        try:
+            while not control.stop.is_set():
+                try:
+                    prompt, options, tag = pending.popleft()
+                except IndexError:
+                    break
+                replies.put((_safe_client_run(client, prompt, options), tag))
+        except BaseException as exc:  # noqa: BLE001 - raised again by the caller
+            replies.put(exc)
+        finally:
+            replies.put(None)
+
+    workers = min(concurrency, len(jobs))
+    for _ in range(workers):
+        threading.Thread(target=work, daemon=True).start()
+    received = 0
+    try:
+        while workers:
+            try:
+                reply = replies.get(timeout=0.1)
+            except queue.Empty:
+                if time.monotonic() >= control.deadline:
+                    break
+                continue
+            if reply is None:
+                workers -= 1
+            elif isinstance(reply, BaseException):
+                raise reply
+            else:
+                received += 1
+                on_sample(*reply)
+                control.keep(reply[0])
+    finally:
+        # Nothing queued is sent once this returns, however it returns.
+        unsent = 0
+        with suppress(IndexError):
+            while True:
+                pending.popleft()
+                unsent += 1
+        if control.stop.is_set():
+            control.unanswered += len(jobs) - unsent - received
 
 
 def _execute(
     client: Any,
     jobs: list[tuple[dict[str, Any], dict[str, Any], int | None]],
     concurrency: int,
+    control: RunControl,
     save_responses: bool | str,
     on_complete: Callable[[dict[str, Any], dict[str, Any]], None] | None = None,
     observe: Callable[[str, dict[str, Any], dict[str, Any]], None] | None = None,
@@ -271,8 +432,28 @@ def _execute(
         [(case["prompt"], options, (case, level)) for case, options, level in jobs],
         concurrency,
         record,
+        control,
     )
     return samples
+
+
+def _run_warmups(
+    client: Any,
+    prompt: str,
+    options: dict[str, Any],
+    count: int,
+    samples: list[dict[str, Any]],
+    control: RunControl,
+) -> None:
+    control.context["phase"] = "warmup"
+    _run_pool(
+        client,
+        [(prompt, options, None)] * count,
+        1,
+        lambda sample, _tag: samples.append(sample),
+        control,
+    )
+    control.context["phase"] = "measured"
 
 
 def _run_prompt(
@@ -286,6 +467,7 @@ def _run_prompt(
         [dict[str, Any], str, dict[str, Any], dict[str, Any]], None
     ]
     | None,
+    control: RunControl,
 ) -> list[dict[str, Any]]:
     """The measured samples of a prompt run for one model."""
     evaluator = validation_evaluator(config.get("validation", {}))
@@ -311,6 +493,7 @@ def _run_prompt(
         [(prompt, options, None)] * repetitions,
         run_concurrency(config),
         record,
+        control,
     )
     return samples
 
@@ -358,6 +541,7 @@ def _run_profiles(
     request_options: dict[str, Any],
     warmups: int,
     warmup_samples: list[dict[str, Any]],
+    control: RunControl,
     on_complete: Callable[[dict[str, Any], str], None] | None = None,
     keep_mistral_top_p: bool = False,
     observe: Callable[[str, dict[str, Any], dict[str, Any]], None] | None = None,
@@ -375,10 +559,15 @@ def _run_profiles(
         )
         if options.get("input_images"):
             options["_image_base_dir"] = config.get("_config_dir")
-        for _ in range(warmups):
-            warmup_samples.append(
-                _safe_client_run(client, profile["cases"][0]["prompt"], options)
-            )
+        control.context["profile"] = profile["name"]
+        _run_warmups(
+            client,
+            profile["cases"][0]["prompt"],
+            options,
+            warmups,
+            warmup_samples,
+            control,
+        )
 
         if "concurrency_levels" in profile:
             samples = []
@@ -393,6 +582,7 @@ def _run_profiles(
                     client,
                     jobs,
                     level,
+                    control,
                     save_responses=save_responses,
                     on_complete=progress_callback,
                     observe=observe,
@@ -414,6 +604,7 @@ def _run_profiles(
                 client,
                 jobs,
                 1,
+                control,
                 save_responses=save_responses,
                 on_complete=progress_callback,
                 observe=observe,
@@ -487,6 +678,7 @@ def run_benchmark(
         [dict[str, Any], str, dict[str, Any], dict[str, Any]], None
     ]
     | None = None,
+    control: RunControl | None = None,
 ) -> dict[str, Any]:
     """Run the benchmark and return its result.
 
@@ -499,6 +691,7 @@ def run_benchmark(
     `observe_sample(model, case_id, evaluator, sample)` is an internal hook for
     the canary. It sees a copy of each measured sample, response included,
     before the runner drops the response; it cannot change the result.
+    `control` is `paid_run`'s; with it, a stop request ends the run early.
     """
     identity = _run_identity()
     validate_config_validations(config)
@@ -531,9 +724,16 @@ def run_benchmark(
         if not profiles:
             raise ValueError("'prompt' must be a string, got null")
         prompt = ""
-    models_result = []
-    discovery_notes: list[dict[str, str]] = []
-    pricing_resolution = resolve_pricing(resolve_models(config, notes=discovery_notes))
+    models_result: list[dict[str, Any]] = []
+    stoppable = control is not None
+    control = control or RunControl()
+    control.keep_response = functools.partial(_should_keep_response, config)
+    if control.resolved:
+        resolved, discovery_notes = control.resolved
+    else:
+        discovery_notes = []
+        resolved = resolve_models(config, notes=discovery_notes)
+    pricing_resolution = resolve_pricing(resolved)
     models = pricing_resolution["models"]
     if not models:
         raise ValueError("model discovery returned no models")
@@ -546,12 +746,19 @@ def run_benchmark(
             )
     assert_text_smoke_models(models)
 
+    request_total = (
+        _profile_request_count(profiles, suite_repetitions) if profiles else repetitions
+    )
+    control.planned = len(models) * (request_total + warmups * max(len(profiles), 1))
+
     for model_index, model in enumerate(models, 1):
-        request_total = (
-            _profile_request_count(profiles, suite_repetitions)
-            if profiles
-            else repetitions
-        )
+        if control.stop.is_set() and models_result:
+            break
+        control.context = {
+            "model": model["model"],
+            "provider": model.get("provider", "openai_compatible"),
+            "phase": "measured",
+        }
         if progress:
             progress(
                 {
@@ -568,6 +775,8 @@ def run_benchmark(
             client = create_client(model, timeout)
         except (OSError, ValueError) as exc:
             client = _UnavailableClient(model, exc)
+        if stoppable:
+            client.stop = control.stop
         warmup_samples: list[dict[str, Any]] = []
         completed_requests = 0
 
@@ -611,6 +820,7 @@ def run_benchmark(
                 request_options,
                 warmups,
                 warmup_samples,
+                control,
                 on_complete=report_sample,
                 keep_mistral_top_p=needs_mistral_top_p(models),
                 observe=(
@@ -627,8 +837,9 @@ def run_benchmark(
                 for sample in profile_result["samples"]
             ]
         else:
-            for _ in range(warmups):
-                warmup_samples.append(_safe_client_run(client, prompt, request_options))
+            _run_warmups(
+                client, prompt, request_options, warmups, warmup_samples, control
+            )
             samples = _run_prompt(
                 client,
                 model,
@@ -637,6 +848,7 @@ def run_benchmark(
                 request_options,
                 report_sample,
                 observe_sample,
+                control,
             )
         model_result = {
             "name": result_model_name(model),
@@ -704,6 +916,7 @@ def run_benchmark(
         models_result,
         pricing_resolution,
         discovery_notes,
+        control,
     )
 
 
@@ -719,8 +932,9 @@ def _build_result(
     models_result: list[dict[str, Any]],
     pricing_resolution: dict[str, Any],
     discovery_notes: list[dict[str, str]],
+    control: RunControl,
 ) -> dict[str, Any]:
-    """The redacted result of a finished run: totals, evidence and decision."""
+    """The redacted result of a finished or stopped run: totals, evidence and decision."""
     summaries = [
         model[summary]
         for model in models_result
@@ -761,9 +975,12 @@ def _build_result(
         if known_costs
         else "unknown"
     )
+    cancelled = control.cancelled()
+    if cancelled and cost_confidence == "complete":
+        cost_confidence = "partial"  # an unanswered request may still be billed
     result = {
         "schema_version": 1,
-        "run_id": str(uuid.uuid4()),
+        "run_id": control.run_id,
         "timestamp": datetime.now(timezone.utc).isoformat(),
         "benchmark": benchmark_name(config),
         "prompt_name": config.get("prompt_name"),
@@ -824,6 +1041,8 @@ def _build_result(
         },
         "unpriced_models": unpriced_models,
     }
+    if cancelled:
+        result["cancelled"] = cancelled
     if config.get("_source_config_path"):
         result["source_config_path"] = config["_source_config_path"]
     result["decision"] = build_decision(result)
@@ -861,14 +1080,18 @@ def redact_result(result: dict[str, Any]) -> dict[str, Any]:
 _FILE_NAME_CHARS = 100
 
 
+def _file_stem(timestamp: str, benchmark: str, run_id: str) -> str:
+    stamp = timestamp.replace(":", "").replace("+00:00", "Z")
+    name = re.sub(r"[^a-zA-Z0-9_.-]+", "-", benchmark).strip("-")
+    return f"{stamp}-{name[:_FILE_NAME_CHARS]}-{run_id[:8]}"
+
+
 def save_result(result: dict[str, Any], output_dir: Path) -> Path:
     result = redact_result(result)
     output_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
     output_dir.chmod(0o700)
-    stamp = result["timestamp"].replace(":", "").replace("+00:00", "Z")
-    name = re.sub(r"[^a-zA-Z0-9_.-]+", "-", result["benchmark"]).strip("-")
-    name = name[:_FILE_NAME_CHARS]
-    path = output_dir / f"{stamp}-{name}-{result['run_id'][:8]}.json"
+    stem = _file_stem(result["timestamp"], result["benchmark"], result["run_id"])
+    path = output_dir / f"{stem}.json"
     _write_private(path, json.dumps(result, indent=2) + "\n")
     _write_private(path.with_suffix(".md"), reporting.report(result))
     _write_private(
@@ -883,5 +1106,65 @@ def _write_private(path: Path, content: str) -> None:
     if hasattr(os, "O_NOFOLLOW"):
         flags |= os.O_NOFOLLOW
     descriptor = os.open(path, flags, 0o600)
-    with os.fdopen(descriptor, "w") as file:
+    # A lone surrogate in a name must not lose a paid result.
+    with os.fdopen(descriptor, "w", errors="backslashreplace") as file:
         file.write(content)
+
+
+def paid_run(
+    config: dict[str, Any],
+    output_dir: Path,
+    *,
+    save: bool = True,
+    profile_selector: str | None = None,
+    selection: Mapping[str, Any] | None = None,
+    progress: Callable[[dict[str, Any]], None] | None = None,
+) -> tuple[dict[str, Any], Path | None]:
+    """The one way to a paid run: check the budget, lock, run and save.
+
+    Each finished request is appended to a partial file, deleted once the
+    result is saved. Raises `RunStopped` after a signal and `SaveFailed` when
+    the result cannot be written; both carry the redacted result.
+    """
+    from . import plan as planning
+
+    notes: list[dict[str, str]] = []
+    models = resolve_models(config, notes=notes)
+    planning.check_budget(
+        planning.config_with_profiles(config, profile_selector), models
+    )
+    control = RunControl(resolved=(models, notes))
+    path = None
+    with benchmark_run_lock(output_dir, create=save):
+        partial = None
+        if save:
+            stem = _file_stem(
+                datetime.now(timezone.utc).isoformat(),
+                benchmark_name(config),
+                control.run_id,
+            )
+            # Opened before any request, so it also proves the folder is writable.
+            partial = PrivateLines(output_dir / f"{stem}.partial.jsonl")
+            control.partial = partial
+        try:
+            with _stop_on_signals(control):
+                result = redact_result(
+                    run_benchmark(
+                        config,
+                        profile_selector=profile_selector,
+                        selection=selection,
+                        progress=progress,
+                        control=control,
+                    )
+                )
+                if partial:
+                    try:
+                        path = save_result(result, output_dir)
+                    except Exception as exc:
+                        raise SaveFailed(result, partial.path, exc) from exc
+        finally:
+            if partial:
+                partial.close(keep=path is None and control.finished > 0)
+    if control.signum is not None:
+        raise RunStopped(control.signum, result, path)
+    return result, path

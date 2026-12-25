@@ -38,7 +38,7 @@ from .migrate import (
 )
 from .migrate import load_json_object as _load_config
 from .redaction import redact_secrets
-from .retirements import DEFAULT_MAX_AGE_DAYS
+from .retirements import is_old_row
 from .scan.audit import audit_source, scan_source
 from .scan.files import display_path
 from .scan.formats import naming_spans, scan_positions
@@ -94,13 +94,6 @@ def _replacement_id(model: str, replacement: str) -> str:
     return model[: len(model) - len(_catalog(model))] + replacement
 
 
-def _is_stale(verdict: dict[str, Any], today: date) -> bool:
-    as_of = verdict.get("as_of")
-    if not as_of:
-        return False
-    return (today - date.fromisoformat(as_of)).days > DEFAULT_MAX_AGE_DAYS
-
-
 def _in_workflows(target: Path) -> bool:
     """Whether the file written is under a `.github/workflows` directory.
 
@@ -149,7 +142,7 @@ def _skip_reason(
     status = verdict["status"]
     if status not in _AFFECTED and status != "stale":
         return status
-    if status == "stale" or _is_stale(verdict, today):
+    if status == "stale" or is_old_row(verdict["as_of"], today):
         return "snapshot_stale"
     if not verdict.get("replacement"):
         return "no_named_replacement"

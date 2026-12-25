@@ -11,7 +11,7 @@ module names.
 | Feature | State | Verified against |
 |---|---|---|
 | Cross-provider preflight run against a set of models before a switch | live | `runner.py`, `client.py` |
-| CLI, as `llm-preflight` and `python -m llm_preflight` | live | `cli.py`, `commands/common.py`, `__main__.py`; see `--help` for installed flags |
+| CLI, as `llm-preflight` and `python -m llm_preflight` | live | `cli.py`, `commands/`, `__main__.py`; see `--help` for installed flags |
 | Local stdio MCP server, `llm-preflight-mcp` — standard/2026 handshakes, a zero-config `audit_source` tool, offline `verify` and `gate` tools for proof-of-preflight records (a gate pass is not approval), no-spend tool hints and workflow resource, honest structured-output schemas, symlink-safe workspace credentials, and a safe live-run gate; registry manifest and repository plugin skill | live | `mcp.py`, `mcp_schema.py`, `reporting.py`, `server.json`, `plugins/llm-preflight/`, `docs/automation/mcp.md` |
 | Claude Code plugin — a `Stop` hook runs `--change-plan` and, when declared, `--contract-check` on the turn's changes; it warns, blocks once on a failing contract check, and never sends a provider request | live | `plugins/llm-preflight/hooks/`, `.claude-plugin/marketplace.json`, `docs/automation/claude-code-plugin.md` |
 | `--doctor` — validate config, keys, model resolution, redacted credential provenance, and pricing coverage without a run | live | `cli.py`, `doctor.py` |
@@ -24,9 +24,9 @@ module names.
 | `--contract-check` — local accepted/rejected validator fixtures, local image-fixture safety checks, and canonical tool-definition linting, without provider requests | live | `contracts.py`, `images.py`, `runner.py`, `cli.py` |
 | `--baseline` / `--ci` — compare against a previous result, fail when thresholds regress | live | `compare.py`, `cli.py` |
 | `--changed-since` — run only models absent from a catalog snapshot | live | `features.py`, `cli.py` |
-| `--interactive` with `--approve-to` — review a saved run, promote models only when the whole result decision passes | live | `cli.py`, `commands/common.py` |
+| `--interactive` with `--approve-to` — review a saved run, promote models only when the whole result decision passes | live | `cli.py`, `commands/catalog.py`, `commands/common.py` |
 | Capability ledger — what each model was observed to support | live | `capability_ledger.py` |
-| Catalog-to-smoke eligibility — classify each discovered model as eligible or requiring catalogue, probe, adapter, pricing, or bounds evidence, or as an incompatible type; `catalog prepare` writes the approved models, then adds only eligible candidates | live | `eligibility.py`, `catalog.py`, `catalog_watch.py`, `cli.py` |
+| Catalog-to-smoke eligibility — classify each discovered model as eligible or requiring catalogue, probe, adapter, pricing, or bounds evidence, or as an incompatible type; `catalog prepare` writes the approved models, then adds only eligible candidates | live | `eligibility.py`, `catalog.py`, `catalog_watch.py`, `cli.py`, `commands/catalog.py` |
 | GitHub Marketplace Action — doctor, pricing, and dry-run checks without provider generation by default; adds a privacy-filtered job summary; an explicitly set input is required for a paid smoke; opt-in `attest` and `sign` inputs upload and sign a preflight record of that smoke | live | `action.yml`, `.github/workflows/action-smoke.yml` |
 | Safe provider-breakage and pricing-drift issue intake | live | `.github/ISSUE_TEMPLATE/` |
 | Product comparison guide — local contract preflight versus evaluation, observability, and provider administration | live | `docs/product/when-to-use.md` |

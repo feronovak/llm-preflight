@@ -10,9 +10,11 @@ from pathlib import Path
 import pytest
 
 from llm_preflight import cli
+from llm_preflight.commands import catalog as catalog_commands
 
 ROOT = Path(__file__).parents[1]
 ARTIFACTS = "Benchmark cancelled; no artifacts saved."
+CATALOG = {"_catalog_main", "_models_main", "_watch_new_main", "_approve_model_main"}
 
 # The arguments that reach a command, the function they run, and what Ctrl-C prints.
 INTERRUPTS = (
@@ -61,7 +63,8 @@ def test_every_command_exits_130_on_interrupt(
     def interrupt(*_args, **_kwargs):
         raise KeyboardInterrupt
 
-    monkeypatch.setattr(cli, function, interrupt)
+    owner = catalog_commands if function in CATALOG else cli
+    monkeypatch.setattr(owner, function, interrupt)
 
     assert _exit_code(argv, monkeypatch) == 130
     assert capsys.readouterr().err.splitlines()[-1] == message

@@ -15,7 +15,6 @@ import pytest
 from llm_preflight import cli, reporting, retirements
 from llm_preflight import plan as planning
 from llm_preflight.cli import (
-    catalog_output,
     format_progress_event,
 )
 from llm_preflight.commands import common
@@ -184,7 +183,7 @@ def test_catalog_probe_uses_the_main_cli_environment_file_switches(
         lambda config_path, args: loaded.append((config_path, args.no_env_file)),
     )
 
-    cli._catalog_main(["probe", str(config), "--no-env-file"])
+    catalog_commands._catalog_main(["probe", str(config), "--no-env-file"])
 
     assert loaded == [(config, True)]
 
@@ -1801,7 +1800,7 @@ def test_interactive_progress_model_complete_separates_api_and_test_failures():
 
 
 def test_catalog_output_does_not_expose_custom_headers():
-    output = catalog_output(
+    output = catalog_commands.catalog_output(
         [
             {
                 "provider": "openai_compatible",
@@ -1942,7 +1941,7 @@ def test_catalog_refresh_uses_the_catalog_command_family(monkeypatch, tmp_path, 
 
 
 def test_catalog_refresh_terminal_summary_includes_smoke_eligibility():
-    output = cli._format_catalog_watch(
+    output = catalog_commands._format_catalog_watch(
         {
             "snapshot": "catalog.json",
             "models": 2,
@@ -2013,7 +2012,7 @@ def test_catalog_probe_refuses_a_symlinked_ledger_before_any_request(
     )
 
     with pytest.raises(ValueError, match="must not be a symbolic link"):
-        cli._catalog_main(
+        catalog_commands._catalog_main(
             ["probe", str(config), "--no-env-file", "--ledger", str(link)]
         )
 
@@ -2049,7 +2048,7 @@ def test_catalog_probe_with_a_damaged_ledger_sends_no_request(monkeypatch, tmp_p
     argv = ["probe", str(config), "--no-env-file", "--models", "all"]
 
     with pytest.raises(ValueError):
-        cli._catalog_main([*argv, "--ledger", str(ledger)])
+        catalog_commands._catalog_main([*argv, "--ledger", str(ledger)])
 
     assert ledger.read_text() == "{"
 
@@ -2290,7 +2289,7 @@ def test_catalog_init_reuses_an_existing_parent_env_file(monkeypatch, tmp_path):
 def test_catalog_prepare_always_selects_unapproved_models(monkeypatch, tmp_path):
     forwarded = []
     monkeypatch.setattr(
-        cli, "_watch_new_main", lambda argv, **_: forwarded.append(argv)
+        catalog_commands, "_watch_new_main", lambda argv, **_: forwarded.append(argv)
     )
     monkeypatch.setattr(
         sys,
@@ -2412,7 +2411,7 @@ def test_catalog_candidate_selection_groups_before_listing_models():
     answers = iter(["1", "1"])
     output = []
 
-    selected = cli.interactive_catalog_candidate_selection(
+    selected = catalog_commands.interactive_catalog_candidate_selection(
         [
             {
                 "provider": "openai",
@@ -2708,7 +2707,7 @@ def test_watch_new_reports_existing_output_as_a_cli_error(
     output = tmp_path / "candidates.json"
     output.write_text("{}")
     monkeypatch.setattr(
-        cli,
+        catalog_commands,
         "_watch_new_main",
         lambda argv, prog=None: (_ for _ in ()).throw(
             ValueError(f"{output} already exists; refusing to overwrite it")
@@ -2742,7 +2741,7 @@ def test_interactive_watch_reviews_unapproved_models_on_first_snapshot(
     )
     selected = []
     monkeypatch.setattr(
-        cli,
+        catalog_commands,
         "interactive_watch_selection",
         lambda watch, approved, candidates, **kwargs: (
             selected.append((watch, approved, candidates)) or None
@@ -2788,7 +2787,7 @@ def test_watch_new_interrupt_exits_cleanly(monkeypatch, tmp_path, capsys):
         lambda value, **_: [{"provider": "openai", "model": "candidate"}],
     )
     monkeypatch.setattr(
-        cli,
+        catalog_commands,
         "interactive_watch_selection",
         lambda *args, **kwargs: (_ for _ in ()).throw(KeyboardInterrupt),
     )
@@ -3035,7 +3034,7 @@ def test_models_remove_deletes_a_permanent_model_and_records_when(
 def test_interactive_watch_selection_keeps_explicit_candidate_and_incumbent_choices():
     answers = iter(["2", "1", "2", "y"])
     output = []
-    selected = cli.interactive_watch_selection(
+    selected = catalog_commands.interactive_watch_selection(
         {"prompt": "hello"},
         {
             "models": [
@@ -3066,7 +3065,7 @@ def test_interactive_watch_selection_keeps_explicit_candidate_and_incumbent_choi
 
 def test_interactive_watch_all_excludes_the_paid_concurrency_profile():
     answers = iter(["1", "", "all", "y"])
-    selected = cli.interactive_watch_selection(
+    selected = catalog_commands.interactive_watch_selection(
         {"prompt": "hello"},
         {"models": []},
         [{"provider": "openai", "model": "candidate"}],
@@ -4477,6 +4476,7 @@ def test_contract_check_prints_a_note_for_a_prompt_without_fixtures(
 from datetime import date as _date
 
 from llm_preflight import retirements as _retirements
+from llm_preflight.commands import catalog as catalog_commands
 
 _RETIREMENT_URL = "https://example.test/deprecations"
 _RETIREMENT_TABLE = {
@@ -7550,7 +7550,7 @@ def test_catalog_refresh_interactive_dry_run_prints_the_plan_once(
         "models": [{"provider": "mock", "model": "local", "response": "ok"}],
     }
     monkeypatch.setattr(
-        cli,
+        catalog_commands,
         "interactive_watch_selection",
         lambda *args, **kwargs: (config, None, False),
     )
@@ -7672,7 +7672,7 @@ def test_catalog_refresh_interactive_smoke_dry_run_shows_the_smoke_plan(
         "models": [{"provider": "mock", "model": "local", "response": "ok"}],
     }
     monkeypatch.setattr(
-        cli,
+        catalog_commands,
         "interactive_watch_selection",
         lambda *args, **kwargs: (config, None, False),
     )
@@ -7717,7 +7717,7 @@ def test_missing_discovery_keys_lists_a_shared_key_once(monkeypatch):
         ]
     }
 
-    assert cli._missing_discovery_keys(config) == ["SHARED_DISCOVERY_KEY"]
+    assert catalog_commands._missing_discovery_keys(config) == ["SHARED_DISCOVERY_KEY"]
 
 
 def _write_mock_config(tmp_path, **settings):
@@ -9106,7 +9106,7 @@ def test_catalog_probe_sends_nothing_without_a_yes(
     )
     argv = ["probe", str(config), "--no-env-file", "--models", "all"]
 
-    cli._catalog_main([*argv, "--ledger", str(tmp_path / "ledger.json")])
+    catalog_commands._catalog_main([*argv, "--ledger", str(tmp_path / "ledger.json")])
 
     assert "Cancelled." in capsys.readouterr().out
     assert not (tmp_path / "ledger.json").exists()
@@ -9135,7 +9135,7 @@ def test_catalog_probe_with_nothing_selected_never_asks_to_run(
     )
     argv = ["probe", str(config), "--no-env-file"]
 
-    cli._catalog_main([*argv, "--ledger", str(tmp_path / "ledger.json")])
+    catalog_commands._catalog_main([*argv, "--ledger", str(tmp_path / "ledger.json")])
 
     assert len(asked) == 1
     assert asked[0].startswith("Select text models to probe")

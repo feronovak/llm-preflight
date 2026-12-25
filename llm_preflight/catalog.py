@@ -556,6 +556,30 @@ def duplicate_model_entry_error(models: list[Any]) -> str | None:
     return None
 
 
+def matching_models(models: list[dict[str, Any]], selector: str) -> set[int]:
+    """Positions a `provider`, `provider/model` or `provider/family` selector names.
+
+    An exact model ID wins over the family it would also start.
+    """
+    provider, separator, family = selector.casefold().partition("/")
+    provider_matches = {
+        index
+        for index, model in enumerate(models)
+        if model.get("provider", "openai_compatible").casefold() == provider
+    }
+    exact_matches = {
+        index
+        for index in provider_matches
+        if separator and models[index]["model"].casefold() == family
+    }
+    return exact_matches or {
+        index
+        for index in provider_matches
+        if not separator
+        or models[index]["model"].casefold().startswith((family + "/", family + "-"))
+    }
+
+
 def model_name_suffix(model: dict[str, Any], models: list[dict[str, Any]]) -> str:
     """` (name)` when another entry of `models` shares this provider and model."""
     identity = (_provider_of(model), model["model"])

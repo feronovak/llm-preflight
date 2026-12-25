@@ -7,6 +7,7 @@ import pytest
 
 from llm_preflight import cli, client, mcp
 from llm_preflight import compare as comparison
+from llm_preflight.commands import catalog as catalog_commands
 from llm_preflight.commands import common
 from llm_preflight.redaction import mask_base_url
 from llm_preflight.runner import redact_result
@@ -150,7 +151,9 @@ def test_catalog_stdout_masks_base_url_and_written_config_keeps_it(
     out = capsys.readouterr().out
     assert "TOK123" not in out
     assert json.loads(out)[0]["base_url"] == mask_base_url(RAW_ROUTES["userinfo"])
-    assert cli.catalog_output([row])[0]["base_url"] == RAW_ROUTES["userinfo"]
+    assert (
+        catalog_commands.catalog_output([row])[0]["base_url"] == RAW_ROUTES["userinfo"]
+    )
 
 
 def test_interactive_plan_export_masks_base_url_and_config_save_keeps_it(tmp_path):

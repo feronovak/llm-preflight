@@ -10,6 +10,7 @@ import pytest
 
 from llm_preflight import cli, mcp, reporting, retirements, runner
 from llm_preflight import plan as planning
+from llm_preflight.commands import catalog as catalog_commands
 from llm_preflight.commands import common
 
 
@@ -899,7 +900,7 @@ def test_watch_interactive_json_preview_is_one_document(
     ]
     if dry_run:
         argv.append("--dry-run")
-    cli._watch_new_main(argv)
+    catalog_commands._watch_new_main(argv)
     captured = capsys.readouterr()
     plan = json.loads(captured.out)
     assert plan["tests"] == ["config prompt"]
@@ -921,7 +922,7 @@ def test_watch_interactive_config_export_keeps_relative_file_directory(
     target = elsewhere / "saved.json"
     responses = iter(["all", "", "", "n", "1", "4", "s", str(target), "q"])
     monkeypatch.setattr("builtins.input", lambda _: next(responses))
-    cli._watch_new_main(
+    catalog_commands._watch_new_main(
         [str(watch), "--against", str(approved), "--interactive", "--no-env-file"]
     )
     assert not target.exists()
@@ -956,12 +957,12 @@ def test_watch_interactive_json_keeps_approval_prompts_off_stdout(
         approved_calls.append(argv)
         print("Synthetic approval completed")
 
-    monkeypatch.setattr(cli, "_approve_model_main", approval)
+    monkeypatch.setattr(catalog_commands, "_approve_model_main", approval)
     answers = ["all", "", "", "n", "1", "4", "r", "y"]
     answers.extend(["1", "y"] if approve else [""])
     responses = iter(answers)
     monkeypatch.setattr("builtins.input", lambda _: next(responses))
-    cli._watch_new_main(
+    catalog_commands._watch_new_main(
         [
             str(watch),
             "--against",
@@ -1037,7 +1038,7 @@ def test_approve_offer_leaves_out_entries_sharing_a_model(tmp_path):
     approved = tmp_path / "approved.json"
     output = []
 
-    cli.interactive_promote_models(
+    catalog_commands.interactive_promote_models(
         result,
         tmp_path / "result.json",
         approved,

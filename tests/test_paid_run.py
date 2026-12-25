@@ -551,6 +551,34 @@ def test_replay_uses_the_stricter_limit(monkeypatch, tmp_path, capsys, saved, cu
     assert len(list((tmp_path / "results").glob("*.json"))) == 1
 
 
+@pytest.mark.parametrize(
+    ("current", "named"),
+    [
+        ({"max_requests": None}, "max_requests"),
+        ({"environments": {"tight": {"max_requests": None}}}, "max_requests"),
+        ({"environments": {"tight": []}}, "environments.tight"),
+        ({"environments": {"tight": ["x"]}}, "environments.tight"),
+    ],
+    ids=["null", "null-in-environment", "empty-list", "list"],
+)
+def test_replay_uses_the_stricter_limit_or_refuses_it(
+    monkeypatch, tmp_path, capsys, current, named
+):
+    path, result = _replayable(tmp_path, monkeypatch, capsys)
+    path.write_text(json.dumps(_config(**{"max_requests": 100, **current})))
+    flags = []
+    if "environments" in current:
+        flags = ["--env", "tight"]
+        data = json.loads(result.read_text())
+        data["source_config"]["environments"] = {"tight": {}}
+        result.write_text(json.dumps(data))
+
+    assert _cli(monkeypatch, "--replay", str(result), *flags) == 2
+
+    assert named in capsys.readouterr().err
+    assert len(list((tmp_path / "results").glob("*.json"))) == 1
+
+
 def test_replay_refuses_a_wrong_current_limit(monkeypatch, tmp_path, capsys):
     path, result = _replayable(tmp_path, monkeypatch, capsys)
     path.write_text(json.dumps(_config(max_requests="many")))

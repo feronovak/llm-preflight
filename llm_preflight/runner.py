@@ -1131,8 +1131,9 @@ def paid_run(
 
     `before_requests` runs under the folder lock; what it raises sends nothing.
     `run_options` are `run_benchmark`'s own. Each finished request is appended
-    to a partial file, deleted once the result is saved. Raises `RunStopped` after a signal and `SaveFailed` when
-    the result cannot be written; both carry the redacted result.
+    to a partial file, deleted once the result is saved. Raises `RunStopped`
+    after a signal and `SaveFailed` when the result cannot be written; both
+    carry the redacted result.
     """
     from . import plan as planning
 

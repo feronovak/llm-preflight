@@ -1,0 +1,276 @@
+"""Request refusals that are read from the models data."""
+
+import json
+import sys
+from datetime import datetime, timezone
+
+import pytest
+
+from llm_preflight import call_sites, cli, model_data
+from llm_preflight.client import (
+    claude_behaviour,
+    create_client,
+    supports_temperature,
+    validate_native_request_options,
+)
+from llm_preflight.model_positions import python_calls
+from llm_preflight.providers import PROVIDER_DEFAULTS
+
+CLAUDE_MODELS = sorted(
+    model
+    for provider, model in model_data.BUNDLED_BEHAVIOURS
+    if provider == "anthropic"
+)
+_ENABLED = {"type": "enabled", "budget_tokens": 2048}
+# Each is one request setting, written the same way in a config and in SDK code.
+PROBES = [
+    {"temperature": 1},
+    {"temperature": 0.5},
+    {"top_p": 0.99},
+    {"top_p": 0.9},
+    {"top_k": 5},
+    {"temperature": 1, "top_p": 0.99},
+    {"thinking": {"type": "adaptive"}},
+    {"thinking": {"type": "disabled"}},
+    {"thinking": {"type": "between_tools"}},
+    {"thinking": _ENABLED},
+    {"thinking": {"type": "enabled", "budget_tokens": 100}},
+    {"thinking": {"type": "enabled"}},
+    {"thinking": {"type": "disabled"}, "output_config": {"effort": "max"}},
+    {"thinking": {"type": "between_tools"}, "output_config": {"effort": "xhigh"}},
+    {"tool_choice": {"type": "auto"}},
+    {"tool_choice": {"type": "any"}},
+    {"thinking": _ENABLED, "tool_choice": {"type": "tool", "name": "a"}},
+]
+
+
+def _today():
+    return datetime.now(timezone.utc).date()
+
+
+def _claude(model, **extra):
+    return {"provider": "anthropic", "model": model, **extra}
+
+
+def _refused(model, settings):
+    options = {
+        "max_output_tokens": 4096,
+        "provider_options": {"anthropic": settings},
+    }
+    try:
+        validate_native_request_options(_claude(model), options)
+    except ValueError:
+        return True
+    return False
+
+
+def _call_breaks(model, settings):
+    arguments = "".join(f", {key}={value!r}" for key, value in settings.items())
+    source = (
+        "import anthropic\n"
+        "client = anthropic.Anthropic()\n"
+        f"client.messages.create(model={model!r}, max_tokens=4096, "
+        f"messages=[]{arguments})\n"
+    )
+    (call,) = python_calls(source)
+    row, layer = call_sites._row("anthropic", model, _today())
+    findings, _ = call_sites._findings(call, row, layer)
+    return any(item["effect"] == "breaks" for item in findings)
+
+
+@pytest.mark.parametrize(
+    "model", [*CLAUDE_MODELS, "claude-opus-4-5", "claude-haiku-4-5"]
+)
+def test_client_and_call_check_use_the_same_rows(model):
+    row, _ = call_sites._row("anthropic", model, _today())
+
+    assert claude_behaviour(model) is row
+    assert [_refused(model, probe) for probe in PROBES] == [
+        _call_breaks(model, probe) for probe in PROBES
+    ]
+
+
+@pytest.mark.parametrize("model", CLAUDE_MODELS)
+def test_temperature_is_sent_only_where_the_row_accepts_every_value(model):
+    accepts = model_data.BUNDLED_BEHAVIOURS["anthropic", model]["sampling_parameters"][
+        "accepts"
+    ]
+
+    assert supports_temperature(_claude(model)) is (accepts is True)
+
+
+@pytest.mark.parametrize("model", CLAUDE_MODELS)
+@pytest.mark.parametrize("settings", [{"temperature": 1}, {"top_p": 0.99}])
+def test_default_sampling_value_alone_is_sent(model, settings):
+    options = {"provider_options": {"anthropic": settings}}
+    body = create_client(_claude(model), 10).body("hi", options)
+
+    assert settings.items() <= body.items()
+
+
+@pytest.mark.parametrize("budget", [4096, 9000])
+def test_thinking_budget_not_below_the_reply_limit_is_refused(budget):
+    # The request sends no beta header that would allow it.
+    thinking = {"type": "enabled", "budget_tokens": budget}
+
+    assert _refused("claude-haiku-4-5-20251001", {"thinking": thinking})
+
+
+@pytest.mark.parametrize("settings", [{"thinking": {}}, {"tool_choice": {}}])
+def test_setting_without_its_type_is_refused(settings):
+    assert _refused("claude-sonnet-5-6", settings)
+
+
+@pytest.mark.parametrize(
+    "settings", [{"temperature": 1}, {"top_p": 0.99}, {"top_k": 5}]
+)
+@pytest.mark.parametrize("model", ["claude-haiku-4-5-20251001", "claude-unlisted-1"])
+def test_api_version_without_sampling_parameters_refuses_them(model, settings):
+    config = _claude(model, api_version="2026-10-21")
+
+    assert supports_temperature(config) is False
+    with pytest.raises(ValueError, match=next(iter(settings))):
+        validate_native_request_options(
+            config, {"provider_options": {"anthropic": settings}}
+        )
+
+
+def test_request_temperature_the_row_refuses_names_that_setting():
+    config = _claude("claude-opus-5-6", supports_temperature=True)
+
+    with pytest.raises(ValueError, match=r"request\.temperature"):
+        validate_native_request_options(config, {"temperature": 0.2})
+
+
+@pytest.mark.parametrize(
+    "model,settings,refused",
+    [
+        ({"provider": "openai", "model": "gpt-5.6-sol"}, {"temperature": 1}, None),
+        (
+            {"provider": "openai", "model": "gpt-5.6-sol"},
+            {"provider_options": {"service_tier": "priority"}},
+            "GPT-5.6",
+        ),
+        (
+            {"provider": "openai", "model": "gpt-6.2-astra"},
+            {"provider_options": {"service_tier": "priority"}},
+            "GPT-6",
+        ),
+        (
+            {"provider": "minimax", "model": "MiniMax-M4"},
+            {"provider_options": {"thinking": {"type": "disabled"}}},
+            "thinking type",
+        ),
+        (
+            {"provider": "zai", "model": "glm-5.3-flash"},
+            {"provider_options": {"thinking": {"type": "disabled"}}},
+            "enabled reasoning",
+        ),
+        (
+            {"provider": "mistral", "model": "mistral-large-4"},
+            {"temperature": 0},
+            "top_p",
+        ),
+        (
+            {"provider": "qwen", "model": "qwen4-max", "max_tokens_parameter": "x"},
+            {},
+            "max_completion_tokens",
+        ),
+    ],
+)
+def test_same_verdict_from_data(model, settings, refused):
+    if refused is None:
+        assert supports_temperature(model) is False
+        return
+    with pytest.raises(ValueError, match=refused):
+        validate_native_request_options(model, settings)
+
+
+def test_request_lists_are_bundled_data_a_user_file_cannot_set(tmp_path):
+    text = model_data.bundled_text()
+    model_data.parse_document(text)
+    path = tmp_path / "models.json"
+    path.write_text(
+        json.dumps({"schema_version": 1, "request_lists": {}}), encoding="utf-8"
+    )
+
+    with pytest.raises(ValueError, match="request_lists"):
+        model_data.load_overlay(path, "models.json")
+
+
+def _cli(monkeypatch, *arguments):
+    monkeypatch.setattr(sys, "argv", ["llm-preflight", *map(str, arguments)])
+    try:
+        return cli.main()
+    except SystemExit as stop:
+        return stop.code
+
+
+_ROUTES = [
+    *({"provider": name, "model": "m"} for name in PROVIDER_DEFAULTS),
+    {"provider": "openai_compatible", "model": "m"},
+    {"provider": "openai", "model": "gpt-5.5", "adapter": "openai_responses"},
+    {"provider": "xai", "model": "m", "adapter": "openai_responses"},
+    _claude("claude-sonnet-4-6"),
+]
+
+
+@pytest.mark.parametrize("model", _ROUTES)
+@pytest.mark.parametrize("field", ["stream", "stream_options"])
+def test_stream_options_are_refused_on_every_route(model, field):
+    options = {"provider_options": {field: False}}
+
+    with pytest.raises(ValueError, match=field):
+        validate_native_request_options(model, options)
+
+
+def _config(tmp_path, model, provider_options):
+    path = tmp_path / "bench.json"
+    path.write_text(
+        json.dumps(
+            {
+                "prompt": "hi",
+                "models": [_claude(model)],
+                "max_requests": 9,
+                "max_estimated_cost_usd": 1,
+                "request": {
+                    "max_output_tokens": 4096,
+                    "provider_options": provider_options,
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    return path
+
+
+def test_stream_option_stops_a_dry_run_with_exit_2(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    path = _config(tmp_path, "claude-sonnet-4-6", {"stream": False})
+
+    assert _cli(monkeypatch, path, "--dry-run") == 2
+    assert "stream" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "provider_options,setting",
+    [
+        ({"anthropic": {"thinking": _ENABLED}}, "provider_options.anthropic.thinking"),
+        ({"all": {"top_p": 0.9}}, "provider_options.all.top_p"),
+        ({"top_k": 5}, "provider_options.top_k"),
+    ],
+)
+def test_refusal_names_model_replacement_and_setting(
+    tmp_path, monkeypatch, capsys, provider_options, setting
+):
+    monkeypatch.chdir(tmp_path)
+    path = _config(tmp_path, "claude-opus-4-5-20251101", provider_options)
+
+    code = _cli(monkeypatch, "migrate", path, "--output", tmp_path / "new.json")
+
+    error = capsys.readouterr().err
+    assert code == 2
+    assert "claude-opus-4-5-20251101" in error
+    assert "claude-opus-5-6" in error
+    assert f"request.{setting}" in error
+    assert not (tmp_path / "new.json").exists()

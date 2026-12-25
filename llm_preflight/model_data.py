@@ -442,12 +442,14 @@ class Document(NamedTuple):
 
 
 def parse_document(text: str, today: date | None = None) -> tuple[Rows, Rows]:
-    """Validate one data document; return its retirement and price rows."""
-    document = _parse(text, today)
+    """Validate the bundled document; return its retirement and price rows."""
+    document = _parse(text, today, bundled_only=("request_lists",))
     return document.retirements, document.prices
 
 
-def _parse(text: str, today: date | None = None) -> Document:
+def _parse(
+    text: str, today: date | None = None, bundled_only: tuple[str, ...] = ()
+) -> Document:
     """Validate every section of one data document."""
     try:
         document = json.loads(text, object_pairs_hook=_unique_object)
@@ -456,7 +458,14 @@ def _parse(text: str, today: date | None = None) -> Document:
     _object(
         document,
         "the document",
-        ("schema_version", "retirements", "prices", "call_rules", "behaviours"),
+        (
+            "schema_version",
+            "retirements",
+            "prices",
+            "call_rules",
+            "behaviours",
+            *bundled_only,
+        ),
     )
     version = document.get("schema_version")
     _require(
@@ -616,6 +625,8 @@ def behaviour_models(provider: str) -> set[str]:
 
 
 BUNDLED_CALL_RULES = _bundled_call_rules()
+# The model lists of the request checks; bundled only, so no file can set them.
+BUNDLED_REQUEST_LISTS = json.loads(bundled_text())["request_lists"]
 BUNDLED_BEHAVIOURS = _bundled_rows("behaviours")
 BUNDLED_RETIREMENTS = _bundled_rows("retirements")
 BUNDLED_PRICES = _bundled_rows("prices")

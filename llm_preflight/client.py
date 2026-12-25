@@ -12,13 +12,21 @@ import urllib.parse
 import urllib.request
 from abc import ABC, abstractmethod
 from collections.abc import Iterable, Sequence
+from datetime import datetime, timezone
 from typing import Any
 
 from .eligibility import IncompatibleCatalogTypeError, incompatible_text_smoke_reason
 from .images import input_image_parts
+from .model_data import (
+    BUNDLED_BEHAVIOURS,
+    BUNDLED_CALL_RULES,
+    BUNDLED_REQUEST_LISTS,
+    lookup_id,
+)
 from .pricing import has_public_price, valid_token_count
 from .providers import FOUNDRY_DEPLOYMENT_TYPES, PROVIDER_DEFAULTS, bedrock_region
 from .redaction import REDACTED, credential_from_env, mask_base_url
+from .retirements import retirement_verdict
 from .security import (
     open_public_url,
     require_http_url,
@@ -30,35 +38,27 @@ MAX_RESPONSE_BYTES = 8 * 1024 * 1024
 MIN_GENERATION_WINDOW_SECONDS = 0.1
 DEFAULT_MAX_OUTPUT_TOKENS = 256
 MAX_OBSERVED_MODEL_CHARS = 256
-_GEMINI_4_THINKING_LEVELS = ("LOW", "MEDIUM", "HIGH")
-# Model-specific thinking levels; Hydrogen and Neon add XHIGH and reject MINIMAL,
-# Helium accepts all five.
-GEMINI_4_THINKING_LEVELS = {
-    "gemini-4-argon": _GEMINI_4_THINKING_LEVELS,
-    "gemini-4-carbon": _GEMINI_4_THINKING_LEVELS,
-    "gemini-4-hydrogen": (*_GEMINI_4_THINKING_LEVELS, "XHIGH"),
-    "gemini-4-neon": (*_GEMINI_4_THINKING_LEVELS, "XHIGH"),
-    "gemini-helium": ("MINIMAL", *_GEMINI_4_THINKING_LEVELS, "XHIGH"),
-}
+# Model lists of the request checks. Claude's rules are its `behaviours` rows.
+_LISTS = BUNDLED_REQUEST_LISTS
+GEMINI_4_THINKING_LEVELS = _LISTS["gemini_thinking_levels"]
 GEMINI_4_MODELS = frozenset(GEMINI_4_THINKING_LEVELS)
-_GPT_6_PREFIXES = ("gpt-6-", "gpt-6.1-", "gpt-6.2-", "gpt-6.3-")
-# Exact IDs: only these GPT-5.6 models are held to the bundled standard rates.
-_GPT_56_STANDARD_PRICED_MODELS = frozenset(
-    {"gpt-5.6-luna", "gpt-5.6-terra", "gpt-5.6-sol", "gpt-5.6-cyber"}
-)
-_NO_INFERENCE_GEO_MODELS = {"claude-haiku-4-5-20251001", "claude-opus-4-5-20251101"}
-_MINIMAX_ADAPTIVE_ONLY_MODELS = {
-    "MiniMax-M3.1-Flash",
-    "MiniMax-M4",
-    "MiniMax-M4-Highspeed",
-}
+_GPT_6_PREFIXES = tuple(_LISTS["openai_gpt6_prefixes"])
+# The first API version that rejects sampling parameters on every Claude model.
+_NO_SAMPLING_API_VERSION = "2026-10-21"
 
-_QWEN_COMBINED_OUTPUT_MODELS = {
-    "qwen4-max",
-    "qwen3.8-max",
-    "qwen3.8-max-0902",
-    "qwen3.8-flash",
-}
+
+def claude_behaviour(model_id: str) -> dict[str, Any] | None:
+    """The bundled behaviour row of a Claude model; an alias reads its model's."""
+    row = BUNDLED_BEHAVIOURS.get(("anthropic", lookup_id("anthropic", model_id)))
+    if row is None:
+        today = datetime.now(timezone.utc).date()
+        matched = retirement_verdict("anthropic", model_id, today).get("matched_id")
+        row = BUNDLED_BEHAVIOURS.get(("anthropic", matched)) if matched else None
+    return row
+
+
+def _without_sampling(model: dict[str, Any]) -> bool:
+    return str(model.get("api_version") or "") >= _NO_SAMPLING_API_VERSION
 
 
 def supports_temperature(model: dict[str, Any]) -> bool:
@@ -72,28 +72,18 @@ def supports_temperature(model: dict[str, Any]) -> bool:
     model_id = model["model"]
     if provider == "openai":
         return not (
-            model_id == "gpt-5.5"
-            or model_id.startswith(("gpt-5.5-", "gpt-5.6-", *_GPT_6_PREFIXES))
+            model_id in _LISTS["openai_no_temperature"]
+            or model_id.startswith(
+                (*_LISTS["openai_no_temperature_prefixes"], *_GPT_6_PREFIXES)
+            )
         )
     if provider in {"moonshot", "minimax"}:
         return False
     if provider == "anthropic":
-        return model_id not in {
-            "claude-sonnet-5",
-            "claude-sonnet-5-5",
-            "claude-sonnet-5-6",
-            "claude-haiku-5-5",
-            "claude-fable-5",
-            "claude-fable-5-1",
-            "claude-fable-5-2",
-            "claude-mythos-5-1",
-            "claude-mythos-5-2",
-            "claude-opus-4-7",
-            "claude-opus-4-8",
-            "claude-opus-5",
-            "claude-opus-5-5",
-            "claude-opus-5-6",
-        }
+        entry = (claude_behaviour(model_id) or {}).get("sampling_parameters")
+        return not _without_sampling(model) and (
+            entry is None or entry["accepts"] is True
+        )
     return True
 
 
@@ -121,7 +111,7 @@ def _is_number(value: Any, expected: int) -> bool:
     )
 
 
-MISTRAL_GREEDY_TOP_P_MODELS = frozenset({"mistral-large-4", "mistral-large-4-0"})
+MISTRAL_GREEDY_TOP_P_MODELS = frozenset(_LISTS["mistral_greedy_top_p"])
 
 
 def needs_mistral_top_p(models: Sequence[dict[str, Any]]) -> bool:
@@ -461,6 +451,99 @@ def _validate_gemini_generation_config(options: dict[str, Any]) -> None:
         )
 
 
+_ABSENT = object()
+# The rows' rules a request can break, with what each refusal says.
+_CLAUDE_REFUSALS = {
+    "sampling_parameters": "does not accept this sampling parameter value",
+    "temperature_with_top_p": "does not accept temperature with top_p",
+    "thinking_type": "does not accept this thinking type",
+    "forced_tool_choice": "does not support forced tool choice",
+}
+
+
+def _read(body: Any, path: str) -> Any:
+    """The value at a dotted path; `_ABSENT` when its first name is not set."""
+    for depth, part in enumerate(path.split(".")):
+        if not isinstance(body, dict) or part not in body:
+            # A setting given without this part is a value no rule accepts.
+            return None if depth else _ABSENT
+        body = body[part]
+    return body
+
+
+def _listed(value: Any, accepted: Sequence[Any]) -> bool:
+    return not isinstance(value, bool) and value in accepted
+
+
+def _claude_refusal(
+    row: dict[str, Any], body: dict[str, Any], limit: Any
+) -> tuple[str, str] | None:
+    """The first rule of the row that the request breaks: (argument, reason)."""
+    for name, reason in _CLAUDE_REFUSALS.items():
+        if (entry := row.get(name)) is None:
+            continue
+        arguments = BUNDLED_CALL_RULES["anthropic", "messages", name]["arguments"]
+        accepts = entry["accepts"]
+        sent = {
+            path: value
+            for path in arguments
+            if (value := _read(body, path)) is not _ABSENT
+        }
+        if name == "temperature_with_top_p":
+            if not accepts and len(sent) == len(arguments):
+                return arguments[-1], reason
+            continue
+        other, limits = entry.get("refused_with"), entry.get("limits")
+        for path, value in sent.items():
+            if accepts is not True and not _listed(value, accepts[path]):
+                return path, reason
+            if (
+                other
+                and _listed(value, other["accepted"])
+                and _listed(_read(body, other["argument"]), other["values"])
+            ):
+                return path, f"{reason} with this {other['argument']}"
+            if limits and _listed(value, limits["accepted"]):
+                number = _read(body, limits["argument"])
+                if type(number) is not int or number < limits["minimum"]:
+                    return limits["argument"], f"needs {limits['minimum']} or more"
+                # No beta header is sent, so no budget may reach the reply limit.
+                if is_output_limit(limit) and number >= limit:
+                    return limits["argument"], "needs a budget below max_output_tokens"
+    return None
+
+
+def _setting(options: dict[str, Any], argument: str) -> str:
+    """Where a config sets one argument of a Claude request."""
+    key = argument.partition(".")[0]
+    configured = options.get("provider_options") or {}
+    for section in ("anthropic", "all"):
+        if key in (configured.get(section) or {}):
+            return f"request.provider_options.{section}.{argument}"
+    if key in configured:
+        return f"request.provider_options.{argument}"
+    return f"request.{argument}"
+
+
+def _validate_claude_options(model: dict[str, Any], options: dict[str, Any]) -> None:
+    """Refuse the settings the API rejects for this Claude model or API version."""
+    model_id = model.get("model", "")
+    body = dict(_provider_options(options, "anthropic"))
+    if "temperature" in options and supports_temperature(model):
+        body.setdefault("temperature", options["temperature"])
+    refusal: tuple[str, str] | None = None
+    if _without_sampling(model):
+        for key in ("temperature", "top_p", "top_k"):
+            if key in body:
+                refusal = key, f"takes no {key} on this api_version"
+                break
+    if refusal is None and (row := claude_behaviour(model_id)):
+        refusal = _claude_refusal(row, body, reply_limit(options))
+    if refusal:
+        argument, reason = refusal
+        raise ValueError(f"{model_id} {reason}; change {_setting(options, argument)}")
+
+
 def validate_native_request_options(
     model: dict[str, Any], options: dict[str, Any]
 ) -> None:
@@ -468,14 +551,6 @@ def validate_native_request_options(
     provider = str(model.get("provider") or "")
     model_id = model.get("model", "")
     strict_openai = provider == "openai" and model_id.startswith(_GPT_6_PREFIXES)
-    strict_claude = provider == "anthropic" and model_id in {
-        "claude-fable-5-1",
-        "claude-fable-5-2",
-        "claude-mythos-5-1",
-        "claude-mythos-5-2",
-        "claude-opus-5-6",
-        "claude-sonnet-5-6",
-    }
     if provider == "openai" and model.get("adapter") == "openai_responses":
         supported = {
             "reasoning",
@@ -493,6 +568,18 @@ def validate_native_request_options(
             )
     sent_options = _provider_options(options, _merged_section(model))
     _reject_output_limit_override(sent_options)
+    planned = {"stream", "stream_options"}
+    if strict_openai or provider in _NATIVE_TEXT_PROVIDERS | {
+        "zai",
+        "deepseek",
+        "qwen",
+    }:
+        planned |= {"model", "messages"}
+    if overridden := sorted(planned & sent_options.keys()):
+        raise ValueError(
+            f"provider_options cannot override {', '.join(overridden)}; use models "
+            "and request.max_output_tokens, and leave streaming to llm-preflight"
+        )
     _reject_completion_count(model, sent_options)
     if _merged_section(model) == "gemini":
         _validate_gemini_generation_config(options)
@@ -506,11 +593,12 @@ def validate_native_request_options(
         )
     if (
         provider == "anthropic"
-        and model_id in _NO_INFERENCE_GEO_MODELS
+        and model_id in _LISTS["anthropic_no_inference_geo"]
         and "inference_geo" in _provider_options(options, provider)
     ):
         raise ValueError(f"{model_id} does not support inference_geo")
-    if provider == "openai" and model_id in _GPT_56_STANDARD_PRICED_MODELS:
+    # Exact IDs: only these GPT-5.6 models are held to the bundled standard rates.
+    if provider == "openai" and model_id in _LISTS["openai_gpt56_standard_priced"]:
         _validate_openai_standard_pricing(
             _provider_options(options, provider), "GPT-5.6"
         )
@@ -520,54 +608,12 @@ def validate_native_request_options(
         and has_public_price((provider, model_id))
     ):
         _validate_openai_service_tier(_provider_options(options, provider), model_id)
-    checked = _NATIVE_TEXT_PROVIDERS | {"zai", "deepseek", "qwen"}
-    strict = provider in checked or strict_openai or strict_claude
-    provider_options = _provider_options(options, provider)
-    if (
-        strict
-        and {
-            "model",
-            "messages",
-            "stream",
-            "stream_options",
-            "max_tokens",
-            "max_completion_tokens",
-            "max_output_tokens",
-        }
-        & provider_options.keys()
-    ):
-        raise ValueError(
-            "native provider_options cannot override model, messages, streaming or "
-            "token limits; use models and request.max_output_tokens"
-        )
     _reject_prompt_override(model, sent_options)
-    if not strict:
-        return
+    if provider == "anthropic":
+        _validate_claude_options(model, options)
+    provider_options = _provider_options(options, provider)
     if strict_openai:
         _validate_openai_standard_pricing(provider_options, "GPT-6")
-    if strict_claude:
-        thinking = provider_options.get("thinking", {"type": "adaptive"})
-        if not isinstance(thinking, dict) or thinking.get("type") != "adaptive":
-            raise ValueError(
-                "Fable/Mythos 5.1, Fable/Mythos 5.2, Opus 5.6 and Sonnet 5.6 "
-                "require adaptive reasoning"
-            )
-        choice = provider_options.get("tool_choice", {"type": "auto"})
-        if not isinstance(choice, dict) or choice.get("type") not in ("auto", "none"):
-            raise ValueError(
-                "Fable/Mythos 5.1, Fable/Mythos 5.2, Opus 5.6 and Sonnet 5.6 "
-                "do not support forced tool choice"
-            )
-    new_generation = provider == "anthropic" and model_id in {
-        "claude-fable-5-2",
-        "claude-mythos-5-2",
-        "claude-opus-5-6",
-        "claude-sonnet-5-6",
-    }
-    if new_generation and {"temperature", "top_p", "top_k"} & provider_options.keys():
-        raise ValueError(
-            "Fable/Mythos 5.2, Opus 5.6 and Sonnet 5.6 do not accept sampling parameters"
-        )
     if provider == "foundry":
         validate_foundry_route(model)
     if provider == "bedrock":
@@ -645,7 +691,7 @@ def validate_native_request_options(
         thinking = provider_options.get("thinking", {"type": "adaptive"})
         allowed = (
             ("adaptive",)
-            if model["model"] in _MINIMAX_ADAPTIVE_ONLY_MODELS
+            if model["model"] in _LISTS["minimax_adaptive_only"]
             else ("adaptive", "disabled")
         )
         if not isinstance(thinking, dict) or thinking.get("type") not in allowed:
@@ -658,15 +704,11 @@ def validate_native_request_options(
             "max",
         ):
             raise ValueError("MiniMax reasoning effort is unsupported")
-    if provider == "zai" and model.get("model") in {
-        "glm-5.3",
-        "glm-5.3-flash",
-        "glm-5.3-flashx",
-    }:
+    if provider == "zai" and model.get("model") in _LISTS["zai_reasoning_required"]:
         thinking = provider_options.get("thinking", {"type": "enabled"})
         if not isinstance(thinking, dict) or thinking.get("type") != "enabled":
             raise ValueError("GLM-5.3 models require enabled reasoning")
-    if provider != "qwen" or model.get("model") not in _QWEN_COMBINED_OUTPUT_MODELS:
+    if provider != "qwen" or model.get("model") not in _LISTS["qwen_combined_output"]:
         return
     parameter = model.get("max_tokens_parameter", "max_completion_tokens")
     thinking_disabled = provider_options.get(
@@ -1640,12 +1682,7 @@ class AnthropicClient(ProviderClient):
     def __init__(self, model: dict[str, Any], timeout: float):
         super().__init__(model, timeout)
         # A probe of these models never counted a cut reply as complete.
-        if model["model"] not in {
-            "claude-fable-5-1",
-            "claude-fable-5-2",
-            "claude-mythos-5-1",
-            "claude-mythos-5-2",
-        }:
+        if model["model"] not in _LISTS["anthropic_no_length_stop"]:
             self.length_stop_reason = "max_tokens"
 
     def stop_reasons(self, event: dict[str, Any]) -> set[str]:
@@ -1913,7 +1950,7 @@ def create_client(model: dict[str, Any], timeout: float) -> ProviderClient:
     provider = model.get("provider", "openai_compatible")
     defaults = PROVIDER_DEFAULTS.get(provider, {})
     resolved = {**defaults, **model}
-    if provider == "qwen" and resolved.get("model") in _QWEN_COMBINED_OUTPUT_MODELS:
+    if provider == "qwen" and resolved.get("model") in _LISTS["qwen_combined_output"]:
         # Model Studio's max_tokens excludes reasoning on these models.
         resolved.setdefault("max_tokens_parameter", "max_completion_tokens")
     if "base_url" not in resolved:

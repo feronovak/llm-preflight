@@ -8,6 +8,8 @@ from pathlib import Path
 
 import pytest
 
+from llm_preflight.scan import positions
+
 # Deterministic clock at or after every bundled snapshot review date.
 # Bump it when a newly reviewed row would otherwise be in the future.
 SNAPSHOT_REVIEW_DAY = date(2026, 12, 23)
@@ -44,6 +46,12 @@ def own_results(tmp_path, monkeypatch):
 def empty_credential_registry(monkeypatch):
     """Credential values recorded for redaction never leak between tests."""
     monkeypatch.setattr("llm_preflight.redaction._REGISTERED_CREDENTIALS", set())
+
+
+@pytest.fixture(autouse=True)
+def fresh_bundled_ids():
+    """A test's replaced tables never leave their IDs cached for a later test."""
+    positions.bundled_ids.cache_clear()
 
 
 def _is_loopback_host(host):

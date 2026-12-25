@@ -587,3 +587,67 @@ def test_a_limit_out_of_reach_is_not_read(limit):
 
     # 5 bytes plus 32 tokens, all inside the first tier.
     assert estimate_budget(config)["maximum_estimated_cost_usd"] == pytest.approx(37)
+
+
+def _tier_config(provider_options, **model):
+    return _config(
+        {"max_output_tokens": 10, "provider_options": provider_options}, **model
+    )
+
+
+@pytest.mark.parametrize(
+    "model,provider_options,key",
+    [
+        ({"provider": "gemini"}, {"service_tier": "priority"}, "service_tier"),
+        ({"provider": "gemini"}, {"serviceTier": "priority"}, "serviceTier"),
+        ({"provider": "openrouter"}, {"service_tier": "flex"}, "service_tier"),
+        ({"provider": "xai"}, {"service_tier": "priority"}, "service_tier"),
+        ({}, {"service_tier": ["default"]}, "service_tier"),
+        ({}, {"all": {"speed": "fast"}}, "speed"),
+        ({"provider": "openai"}, {"service_tier": "priority"}, "service_tier"),
+        (
+            {"provider": "openai", "adapter": "openai_responses"},
+            {"openai": {"service_tier": "flex"}},
+            "service_tier",
+        ),
+    ],
+)
+def test_dearer_tier_makes_cost_unknown(model, provider_options, key):
+    config = _tier_config(provider_options, **model)
+
+    _assert_cost_unknown(config)
+    with pytest.raises(ValueError, match=rf"request\.provider_options\.{key}"):
+        check_budget(config)
+
+
+@pytest.mark.parametrize(
+    "model,provider_options",
+    [
+        *[
+            ({}, {"service_tier": value})
+            for value in (
+                None,
+                "auto",
+                "default",
+                "standard",
+                "standard_only",
+                "unspecified",
+            )
+        ],
+        ({"provider": "anthropic"}, {"service_tier": "auto"}),
+        ({"provider": "anthropic"}, {"service_tier": "standard_only"}),
+    ],
+)
+def test_standard_tier_values_leave_the_cost_known(model, provider_options):
+    config = _tier_config(provider_options, **model)
+
+    assert estimate_budget(config)["maximum_estimated_cost_usd"] is not None
+
+
+def test_owner_price_for_the_tier_leaves_the_cost_known():
+    metadata = {"service_tier": "priority"}
+    same = _tier_config({"service_tier": "priority"}, pricing_metadata=metadata)
+    other = _tier_config({"service_tier": "flex"}, pricing_metadata=metadata)
+
+    assert estimate_budget(same)["maximum_estimated_cost_usd"] is not None
+    _assert_cost_unknown(other)

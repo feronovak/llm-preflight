@@ -1,3 +1,4 @@
+import io
 import json
 import stat
 import sys
@@ -17,7 +18,7 @@ from llm_preflight.config import (
 )
 from llm_preflight.contracts import check_contract, provenance
 from llm_preflight.decision import build_decision, result_failed
-from llm_preflight.plan import estimate_budget
+from llm_preflight.plan import check_budget, estimate_budget
 from llm_preflight.reporting import _failed_tests, console_report, report
 from llm_preflight.runner import (
     _profile_progress_callback,
@@ -3901,3 +3902,109 @@ def test_prompt_and_test_runs_judge_a_reply_the_same_way(monkeypatch, request_fa
         for key, value in test_sample.items()
         if key not in only_test_runs_record
     }
+
+
+def _run_over_stubbed_transport(monkeypatch, finish_reason="stop", **config):
+    event = {
+        "choices": [{"delta": {"content": "ok"}, "finish_reason": finish_reason}],
+        "usage": {"prompt_tokens": 100, "completion_tokens": 20},
+    }
+    body = ("data: " + json.dumps(event) + "\n\ndata: [DONE]\n").encode()
+    sent = []
+
+    def transport(request, timeout):
+        sent.append(json.loads(request.data))
+        return io.BytesIO(body)
+
+    monkeypatch.setattr("llm_preflight.client.open_public_url", transport)
+    monkeypatch.setattr(
+        "llm_preflight.security.socket.getaddrinfo",
+        lambda *args: [(2, 1, 6, "", ("8.8.8.8", 443))],
+    )
+    model = {
+        "provider": "openai_compatible",
+        "model": "priced-model",
+        "base_url": "https://llm.example.test/v1",
+        "api_key_env": None,
+        "input_cost_per_million": 1,
+        "output_cost_per_million": 2,
+        **config.pop("model", {}),
+    }
+    config = {"prompt": "hi", "repetitions": 1, "warmups": 0, **config}
+    return run_benchmark({**config, "models": [model]}), sent
+
+
+@pytest.mark.parametrize(
+    "finish_reason,warmups", [("stop", 0), ("length", 0), ("stop", 1)]
+)
+def test_dearer_tier_result_is_never_complete(monkeypatch, finish_reason, warmups):
+    result, _ = _run_over_stubbed_transport(
+        monkeypatch,
+        finish_reason,
+        warmups=warmups,
+        request={"provider_options": {"service_tier": "priority"}},
+    )
+
+    model = result["models"][0]
+    assert result["cost_confidence"] == "unknown"
+    assert model["summary"]["estimated_cost_usd"] is None
+    assert model["summary"]["cost_coverage"]["missing_price_requests"] == 1
+    assert all(sample["unpriced_tier"] for sample in model["samples"])
+    if warmups:
+        assert model["warmup_summary"]["cost_coverage"]["missing_price_requests"] == 1
+
+
+@pytest.mark.parametrize(
+    "model,provider_options",
+    [
+        ({"provider": "anthropic"}, {"fallbacks": [{"model": "other"}]}),
+        ({"provider": "anthropic"}, {"fallbacks": "default"}),
+        ({"provider": "openrouter"}, {"fallbacks": ["other"]}),
+        ({}, {"fallbacks": ["other"]}),
+    ],
+)
+def test_fallback_models_are_refused_before_a_request(
+    monkeypatch, tmp_path, capsys, model, provider_options
+):
+    monkeypatch.setattr(
+        "llm_preflight.client.open_public_url",
+        lambda *args: pytest.fail("no request may be sent"),
+    )
+    config = {
+        "prompt": "hi",
+        "request": {"provider_options": provider_options},
+        "models": [{"model": "some-model", **model}],
+    }
+    path = tmp_path / "benchmark.json"
+    path.write_text(json.dumps(config), encoding="utf-8")
+    monkeypatch.setattr(
+        sys, "argv", ["llm-preflight", str(path), "--no-save", "--no-env-file"]
+    )
+
+    with pytest.raises(SystemExit) as exit_:
+        cli.main()
+
+    assert exit_.value.code == 2
+    assert "(fallbacks)" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("key", ["models", "preset"])
+def test_openrouter_base_url_refuses_models_and_preset(monkeypatch, key):
+    request = {"provider_options": {key: ["other"]}}
+    config = {
+        "prompt": "hi",
+        "request": request,
+        "models": [
+            {
+                "provider": "openai_compatible",
+                "model": "vendor/model",
+                "base_url": "https://OpenRouter.ai/api/v1",
+            }
+        ],
+    }
+
+    with pytest.raises(ValueError, match=rf"cannot override .*\({key}\)"):
+        check_budget(config)
+
+    _, sent = _run_over_stubbed_transport(monkeypatch, request=request)
+    assert sent[0][key] == ["other"]

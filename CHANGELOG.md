@@ -29,6 +29,9 @@ All notable changes to this project are documented here.
 
 ### Fixed
 
+- Breaking: a service tier other than standard (`service_tier`, `serviceTier` or `speed`, also a cheaper one such as `flex`) is no longer priced as a standard request. The cost is unknown, so a run with a cost limit is refused and a result never says `cost_confidence: complete`. Before, the standard price was used and a dearer tier could pass the limit. If your own prices are for that tier, name it in `pricing_metadata.service_tier`. See [pricing and safety](docs/guides/pricing-and-safety.md).
+- Breaking: `provider_options.fallbacks` is now refused on every route, and `models` and `preset` on an `openrouter.ai` `base_url` too, with exit 2 before any request. Before, they were sent, so another model could answer and be priced as the planned one.
+- Breaking: an OpenRouter model that charges a fee per request now has no known price from the catalog. Before, only its token prices counted, so such a model could show a cost of $0.
 - `retirement-pr` no longer prints a locale such as `sk-SK` as `[REDACTED]` where it is a folder name or ends a file name with at most one short extension (`locales/sk-SK/`, `sk-SK.json`), so the Action can commit such files. Other forms, such as `sk-SK.messages.json`, and any other text that reads like a key are still masked.
 - `retirement-pr` no longer reports an unchanged Git LFS file as an uncommitted change. Git filters stay off: the file is compared with the hash and size in its committed pointer.
 - Breaking: `attest` refuses an `--output` that names the result itself, also with `--force`. Before, it replaced the result with the record and exited 0; now it exits 2 and writes nothing.
@@ -124,7 +127,6 @@ All notable changes to this project are documented here.
 - Call-site check: effort is read only with `disabled` or `between_tools` thinking; elsewhere it is not checked (since 2.34.0).
 - `retirement-pr`: a backtick or pipe in a file path breaks the swap table of the pull request body (since 2.33.0).
 - A value directly under a credential-like key is masked even if it is no credential, so changing it keeps the same fingerprint.
-- `openai_compatible` on an OpenRouter `base_url` still sends `models` and `preset`, so another model can answer (since 2.32.0).
 - Some non-native routes still send `stream` and `stream_options`, which can fail a sample or lose its token counts (since 2.32.0).
 - An unknown top-level config key is ignored without a warning, so a misspelled `validation` is not applied (since 2.32.0).
 - The source scan misses a retired ID in some layouts, such as a JavaScript or TypeScript list with a function call before the ID, so `--ci` can exit 0 (since 2.32.5).

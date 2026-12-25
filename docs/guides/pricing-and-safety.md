@@ -107,7 +107,14 @@ Some settings leave both figures unknown, and a run with
   or has `"mode": "off"`, since an empty object can search. `web_search_options`
   counts whenever it is not `null`. The others count as not set when empty or
   `false`;
-- `request.input_images`.
+- `request.input_images`;
+- a service tier other than standard: `service_tier`, `serviceTier` or `speed`
+  in `request.provider_options` with a value other than `null`, `auto`,
+  `default`, `standard`, `standard_only` or `unspecified`. A cheaper tier such
+  as `flex` counts too. The results of such a run report no cost either. If the
+  model's own prices are those of that tier, name it in
+  `pricing_metadata.service_tier`, for example `"priority"`, and the cost is
+  known.
 
 The refusal names the setting.
 
@@ -132,7 +139,8 @@ fingerprint expires the prior probe result.
 
 OpenRouter pricing comes from its live catalog and is labelled `openrouter
 routed` with authoritative confidence: it applies when the benchmark is routed
-through OpenRouter. Selected direct OpenAI, Gemini, Anthropic, xAI, DeepSeek, Qwen, Z.ai, Moonshot,
+through OpenRouter. A model that also charges a fee per request gets no price
+from the catalog. Selected direct OpenAI, Gemini, Anthropic, xAI, DeepSeek, Qwen, Z.ai, Moonshot,
 MiniMax, Mistral, Cohere, Meta (Muse), TypeSafe and Amazon Bedrock (Ergo) prices are maintained as timestamped `official snapshot`
 records. The IDs and headline rates in this package are listed in
 [current snapshots](current-snapshots.md). DeepSeek snapshots use peak
@@ -194,7 +202,7 @@ configure `cache_write_input_cost_per_million`.
 Estimates still exclude taxes, cache-storage fees, tool
 fees, and account-specific discounts not reported in usage.
 
-Estimates also do not price OpenAI service tiers. GPT-6, GPT-6.1 and GPT-6.2
+Bundled and catalogue prices are standard-tier prices. GPT-6, GPT-6.1 and GPT-6.2
 models and every OpenAI model with a bundled price refuse a non-standard
 `service_tier` before any request
 ([configuration reference](../reference/configuration.md)).

@@ -270,6 +270,7 @@ def sample_cost_evidence(
     multiplier = _inference_geo_multiplier(sample, model)
     missing_price = (
         multiplier is None
+        or sample.get("unpriced_tier") is True
         or unpriced_one_hour_writes(sample, model)
         or unreported_cache_writes(sample, model)
         or any(not is_rate(value) for value in required_prices)

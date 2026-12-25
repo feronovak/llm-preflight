@@ -931,3 +931,24 @@ def test_an_exact_model_id_wins_over_the_family_it_starts():
     ]
 
     assert matching_models(models, "openai/gpt-5") == {0}
+
+
+@pytest.mark.parametrize(
+    "fee,priced",
+    [("0.1", False), ("-1", False), ("0", True), (0, True), (None, True)],
+)
+def test_openrouter_request_fee_leaves_the_price_unknown(fee, priced, monkeypatch):
+    pricing = {"prompt": "0", "completion": "0"}
+    if fee is not None:
+        pricing["request"] = fee
+    monkeypatch.setattr(
+        "llm_preflight.catalog._get_json",
+        lambda *args, **kwargs: {"data": [{"id": "vendor/song", "pricing": pricing}]},
+    )
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test")
+
+    (model,) = discover_models({"provider": "openrouter", "limit": 1})
+
+    assert (model.get("input_cost_per_million") is not None) is priced
+    assert (model.get("output_cost_per_million") is not None) is priced
+    assert ("pricing_metadata" in model) is priced

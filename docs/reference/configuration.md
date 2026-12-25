@@ -79,10 +79,12 @@ snake_case `generation_config`, `generationConfig.max_output_tokens` and
 `generationConfig.candidate_count` are refused.
 
 Some `provider_options` keys would replace the planned model or prompt, so they
-are refused before any request: `model`, `messages` and `prompt` on every route,
+are refused before any request: `model`, `messages`, `prompt` and `fallbacks`
+(fallback models) on every route,
 `input` and `instructions` with `adapter: openai_responses`, `system` on
 `anthropic`, `models` (fallback models) and `preset` (which can set a model or
-system prompt) on `openrouter`, and `contents`, `systemInstruction` and
+system prompt) on `openrouter` or a `base_url` on `openrouter.ai` or one of its
+subdomains, and `contents`, `systemInstruction` and
 `system_instruction` on `gemini`. Set the model in
 `models`, the prompt in `prompt` or your tests, and the system prompt in
 `request.system_prompt`.
@@ -405,3 +407,8 @@ other value of these settings, including `null`, is refused before any request.
 The checks read the `all` and `openai` sections or flat keys, apply to a model
 with its own prices or a custom `base_url` too, and one refused entry stops the
 whole run. Remove the setting or use an allowed value.
+
+On routes that do not refuse it, a `service_tier`, `serviceTier` or `speed` that
+is not standard is sent, but the cost is unknown unless
+`pricing_metadata.service_tier` names it. A price declared for such a tier is
+used only for requests that send that tier. See [pricing and safety](../guides/pricing-and-safety.md).

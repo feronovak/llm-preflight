@@ -2600,3 +2600,57 @@ def test_null_tier_price_counts_as_unknown():
     report = pricing_coverage_report(models)
 
     assert report["ok"] is False
+
+
+@pytest.mark.parametrize("source", ["live catalog", "openrouter routed"])
+def test_refresh_drops_a_catalog_price_the_catalog_no_longer_states(source):
+    saved = {
+        "provider": "openrouter",
+        "model": "vendor/song",
+        "input_cost_per_million": 0,
+        "output_cost_per_million": 0,
+        "cached_input_cost_per_million": 0,
+        "pricing_metadata": {"source": source},
+    }
+    listed = {"provider": "openrouter", "model": "vendor/song"}
+
+    (model,), changes = apply_live_catalog_pricing([saved], [listed])
+
+    assert "input_cost_per_million" not in model
+    assert "output_cost_per_million" not in model
+    assert "cached_input_cost_per_million" not in model
+    assert model["pricing_metadata"] == {"source": "unknown"}
+    assert changes == [
+        {
+            "provider": "openrouter",
+            "model": "vendor/song",
+            "before": (0, 0),
+            "after": (None, None),
+        }
+    ]
+
+
+@pytest.mark.parametrize(
+    "metadata,catalog_model",
+    [
+        ({"source": "user override"}, "vendor/song"),
+        ({"source": "contract"}, "vendor/song"),
+        (None, "vendor/song"),
+        ({"source": "openrouter routed"}, "vendor/other"),
+    ],
+)
+def test_refresh_keeps_owner_prices_and_unlisted_models(metadata, catalog_model):
+    saved = {
+        "provider": "openrouter",
+        "model": "vendor/song",
+        "input_cost_per_million": 1,
+        "output_cost_per_million": 2,
+        **({"pricing_metadata": metadata} if metadata else {}),
+    }
+    listed = {"provider": "openrouter", "model": catalog_model}
+
+    (model,), changes = apply_live_catalog_pricing([saved], [listed])
+
+    assert model["input_cost_per_million"] == 1
+    assert model["output_cost_per_million"] == 2
+    assert changes == []

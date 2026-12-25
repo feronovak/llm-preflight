@@ -41,6 +41,9 @@ All notable changes to this project are documented here.
 
 ### Fixed
 
+- Breaking: a service tier other than standard (`service_tier`, `serviceTier` or `speed`, also a cheaper one such as `flex`) is no longer priced as a standard request. The cost is unknown, so a run with a cost limit is refused and a result never says `cost_confidence: complete`. Before, the standard price was used and a dearer tier could pass the limit. If your own prices are for that tier, name it in `pricing_metadata.service_tier`; they then count only for requests that send it. Without a cost limit, such a run also changes: its cost is unknown, so it ends `inconclusive` and exits 3 where it could exit 0. See [pricing and safety](docs/guides/pricing-and-safety.md).
+- Breaking: `provider_options.fallbacks` is now refused on every route, and `models` and `preset` on a `base_url` on `openrouter.ai` or one of its subdomains too, with exit 2 before any request. Before, they were sent, so another model could answer and be priced as the planned one.
+- Breaking: an OpenRouter model that charges a fee per request now has no known price from the catalog. Before, only its token prices counted, so such a model could show a cost of $0. Without a cost limit, a run of such a model now ends `inconclusive` and exits 3 where it could exit 0, and `--pricing-check` exits 1 where it exited 0. `pricing-refresh --write` removes a price that a catalog saved earlier (`live catalog` or `openrouter routed`) when the catalog now lists the model without one; prices you set stay.
 - A run whose name reads like an API key once in a file name, such as `xai-smoke-test` or `summary-sk`, now saves its files without the name, so the MCP reply names a file that exists.
 - Breaking: call-site check: two requests the API rejects were `ok` and are now `still_breaks`: a prefill whose written text ends in a space, tab or line break, on a model that takes a prefill, and `thinking` `enabled` without `budget_tokens`. With `--ci --fail-on-call-sites` such a call now exits 1. See [calls that still break after a swap](docs/guides/retirements.md#calls-that-still-break-after-a-swap).
 - Breaking: call-site check: a call with a `**kwargs` that cannot be read is no longer `still_breaks` on a setting written beside it, which an `extra_body` in the `**kwargs` may replace; it is `needs_review`. With `--ci --fail-on-call-sites`, such a call exited 1 and now exits 0.
@@ -140,7 +143,6 @@ All notable changes to this project are documented here.
 - Call-site check: effort is read only with `disabled` or `between_tools` thinking; elsewhere it is not checked (since 2.34.0).
 - `retirement-pr`: a backtick or pipe in a file path breaks the swap table of the pull request body (since 2.33.0).
 - A value directly under a credential-like key is masked even if it is no credential, so changing it keeps the same fingerprint.
-- `openai_compatible` on an OpenRouter `base_url` still sends `models` and `preset`, so another model can answer (since 2.32.0).
 - Some non-native routes still send `stream` and `stream_options`, which can fail a sample or lose its token counts (since 2.32.0).
 - The source scan misses a retired ID in some layouts, such as a JavaScript or TypeScript list with a function call before the ID, so `--ci` can exit 0 (since 2.32.5).
 - A broken or hostile file can make the source scan take many seconds (since 2.32.6).

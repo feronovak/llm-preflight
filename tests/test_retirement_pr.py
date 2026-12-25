@@ -369,7 +369,7 @@ def test_plan_change_between_check_and_receipt_runs_nothing(
     rows, spend, repo, monkeypatch, capsys
 ):
     line = _line(monkeypatch, capsys, repo)
-    real = planning._migrate_plan
+    real = planning.candidate_plan
     calls = []
 
     def changing(path):
@@ -379,7 +379,7 @@ def test_plan_change_between_check_and_receipt_runs_nothing(
             plan = {**plan, "possible_requests": plan["possible_requests"] + 1}
         return plan
 
-    monkeypatch.setattr(planning, "_migrate_plan", changing)
+    monkeypatch.setattr(planning, "candidate_plan", changing)
     code, result, _ = _approve(monkeypatch, capsys, _main_checkout(repo), line)
     assert code == 2 and result["stage"] == "refused"
     assert spend["benchmark"] == 0 and spend["env"] == 0

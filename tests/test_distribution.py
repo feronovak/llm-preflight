@@ -834,13 +834,13 @@ def test_documented_gate_passes_for_a_repository_whose_name_looks_like_a_key(
 # routes hash differently, and before 2.22.0 it recorded no selection or run.
 OLDER_PACKAGE = """
 import json, sys
-from llm_preflight.contracts import _fingerprint
+from llm_preflight.contracts import value_fingerprint
 
 result = json.load(sys.stdin)
 evidence = result["provenance"]
 del evidence["evidence_sha256"]
 evidence["routes_sha256"] = "0" * 64
-evidence["evidence_sha256"] = _fingerprint(evidence)
+evidence["evidence_sha256"] = value_fingerprint(evidence)
 for key in ("selection", "selection_sha256", "ci"):
     result.pop(key, None)
 print(json.dumps(result))

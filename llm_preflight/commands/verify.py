@@ -18,7 +18,7 @@ def _verify_exit_code(report: dict[str, Any]) -> int:
     return 0 if report["freshness"]["state"] == "fresh" else 3
 
 
-def _verify_main(argv: list[str]) -> None:
+def verify_main(argv: list[str]) -> None:
     parser = common.Parser(
         prog=f"{common.display_command()} verify",
         description=(

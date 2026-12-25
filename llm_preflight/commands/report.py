@@ -17,7 +17,7 @@ from ..reporting import render_card_svg, render_job_summary, render_report_html
 from . import common
 
 
-def _report_main(argv: list[str]) -> None:
+def report_main(argv: list[str]) -> None:
     parser = common.Parser(
         prog=f"{common.display_command()} report",
         description="Render a safe offline report from saved result JSON",

@@ -12,7 +12,7 @@ import pytest
 
 from llm_preflight import attestation, cli, runner
 from llm_preflight.catalog import resolve_models
-from llm_preflight.contracts import _fingerprint, provenance, selection_fingerprint
+from llm_preflight.contracts import provenance, selection_fingerprint, value_fingerprint
 from llm_preflight.decision import build_decision
 from llm_preflight.pricing import resolve_pricing
 from llm_preflight.runner import load_config
@@ -280,7 +280,7 @@ def test_attest_maps_the_saved_decision_onto_the_test_result_predicate(
     assert sealed["decision_state"] == saved["decision"]["state"]
     assert sealed["blocking_warnings"] == saved["decision"]["blocking_warnings"]
     assert sealed["cost_confidence"] == saved["cost_confidence"]
-    assert sealed["evidence_sha256"] == _fingerprint(
+    assert sealed["evidence_sha256"] == value_fingerprint(
         {key: value for key, value in sealed.items() if key != "evidence_sha256"}
     )
     assert sealed["evidence_sha256"] != saved["provenance"]["evidence_sha256"]
@@ -1929,7 +1929,7 @@ def reseal(record):
     def seal(data):
         evidence = _evidence(data)["provenance"]
         unsealed = {k: v for k, v in evidence.items() if k != "evidence_sha256"}
-        evidence["evidence_sha256"] = _fingerprint(unsealed)
+        evidence["evidence_sha256"] = value_fingerprint(unsealed)
         _descriptor(data, "evidence")["digest"]["sha256"] = evidence["evidence_sha256"]
 
     _edit_record(record, seal)
@@ -2967,7 +2967,7 @@ def test_attest_says_a_result_without_request_fingerprints_is_too_old_to_compare
     for prompt in evidence["prompts"]:
         del prompt["request_sha256"]
     del evidence["evidence_sha256"]
-    evidence["evidence_sha256"] = _fingerprint(evidence)
+    evidence["evidence_sha256"] = value_fingerprint(evidence)
     path.write_text(json.dumps(result))
 
     code, _, err = _run(monkeypatch, capsys, "attest", path, "--config", config)
@@ -3075,7 +3075,7 @@ def test_verify_and_gate_report_blocking_warnings_that_are_not_a_list(
         evidence["decision"]["blocking_warnings"] = value
         sealed["blocking_warnings"] = value
         del sealed["evidence_sha256"]
-        sealed["evidence_sha256"] = _fingerprint(sealed)
+        sealed["evidence_sha256"] = value_fingerprint(sealed)
         descriptor["digest"]["sha256"] = sealed["evidence_sha256"]
 
     _edit_record(record, reseal)

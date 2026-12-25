@@ -2107,7 +2107,7 @@ def format_dry_run_plan(plan: dict[str, Any]) -> str:
     )
     lines = [
         "=== RUN PLAN ===",
-        f"Benchmark: {planning._plan_benchmark(plan)}",
+        f"Benchmark: {planning.plan_benchmark(plan)}",
         f"Models: {models}",
         f"Tests: {', '.join(plan['tests'])}",
         (
@@ -2186,7 +2186,7 @@ def format_dry_run_plan(plan: dict[str, Any]) -> str:
     retirements = plan.get("retirements", {})
     summary_counts = retirements.get("summary", {})
     verdicts = (
-        planning._output_retirements(plan, retirement_data.today_utc())
+        planning.output_retirements(plan, retirement_data.today_utc())
         if retirements.get("models")
         else []
     )

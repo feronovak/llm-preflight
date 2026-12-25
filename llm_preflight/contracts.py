@@ -10,7 +10,7 @@ from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
 from . import redaction
-from .client import _supports_temperature, needs_mistral_top_p
+from .client import needs_mistral_top_p, supports_temperature
 from .presets import expand_presets
 from .profiles import (
     OUTPUT_VALIDATOR_VERSION,
@@ -26,7 +26,7 @@ DEFAULT_REQUEST: dict[str, Any] = {"temperature": 0, "max_output_tokens": 256}
 _BEHAVIOUR_HEADERS = frozenset({"anthropic-beta", "anthropic-version"})
 
 _TOOL_NAME = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-"
-_SCHEMA_TYPES = {"object", "array", "string", "number", "integer", "boolean"}
+SCHEMA_TYPES = {"object", "array", "string", "number", "integer", "boolean"}
 _REASON_RESPONSE_CHARS = 80
 
 
@@ -159,9 +159,9 @@ def validate_output_schema(schema: Any, location: str) -> None:
             "use the documented subset or a validator that enforces these constraints"
         )
     schema_type = schema.get("type")
-    if not isinstance(schema_type, str) or schema_type not in _SCHEMA_TYPES:
+    if not isinstance(schema_type, str) or schema_type not in SCHEMA_TYPES:
         raise ValueError(
-            f"{location}.type must be one of: {', '.join(sorted(_SCHEMA_TYPES))}"
+            f"{location}.type must be one of: {', '.join(sorted(SCHEMA_TYPES))}"
         )
     for key in ("properties", "required", "additionalProperties"):
         if key in schema and schema_type != "object":
@@ -308,7 +308,7 @@ def _validate_tool_schema(schema: Any, location: str, *, root: bool = False) -> 
             f"{location} must be an object"
         )
     schema_type = schema.get("type")
-    if not isinstance(schema_type, str) or schema_type not in _SCHEMA_TYPES:
+    if not isinstance(schema_type, str) or schema_type not in SCHEMA_TYPES:
         raise ValueError(f"{location}.type must be a supported JSON Schema type")
     if root and schema["type"] != "object":
         raise ValueError(f"{location}.type must be object")
@@ -498,7 +498,7 @@ def provenance(
             "base_url": _safe_base_url(model.get("base_url")),
             "api_version": model.get("api_version"),
             "max_tokens_parameter": model.get("max_tokens_parameter"),
-            "supports_temperature": _supports_temperature(model),
+            "supports_temperature": supports_temperature(model),
             "headers": _route_headers(model.get("headers") or {}),
             # The mock provider answers with its configured response.
             "response": model.get("response"),
@@ -513,14 +513,14 @@ def provenance(
     result = {
         "schema_version": 1,
         "validator_version": OUTPUT_VALIDATOR_VERSION,
-        "config_sha256": _fingerprint(without_credentials(clean_config)),
-        "contract_sha256": _fingerprint(without_credentials(contract)),
-        "routes_sha256": _fingerprint(without_credentials(routes)),
+        "config_sha256": value_fingerprint(without_credentials(clean_config)),
+        "contract_sha256": value_fingerprint(without_credentials(contract)),
+        "routes_sha256": value_fingerprint(without_credentials(routes)),
         "pricing_sha256": pricing_fingerprint,
         "prompts": prompts,
         "limits": limits,
     }
-    result["evidence_sha256"] = _fingerprint(result)
+    result["evidence_sha256"] = value_fingerprint(result)
     return result
 
 
@@ -649,7 +649,7 @@ def _request_fingerprint(options: dict[str, Any]) -> str:
             else image
             for image in images
         ]
-    return _fingerprint(without_credentials(request))
+    return value_fingerprint(without_credentials(request))
 
 
 def foundry_route_keys(model: Mapping[str, Any]) -> dict[str, Any]:
@@ -685,7 +685,7 @@ def _route_headers(headers: Any) -> dict[Any, Any]:
     }
 
 
-def _fingerprint(value: Any) -> str:
+def value_fingerprint(value: Any) -> str:
     encoded = json.dumps(
         value, sort_keys=True, separators=(",", ":"), ensure_ascii=False
     )
@@ -698,7 +698,7 @@ def selection_fingerprint(selection: Mapping[str, Any]) -> str:
     Text is kept, so two names that differ only after an ``sk-`` token do not
     share a digest. A saved result may still store the selection redacted.
     """
-    return _fingerprint(without_credentials(dict(selection)))
+    return value_fingerprint(without_credentials(dict(selection)))
 
 
 def without_prompt_files(config: dict[str, Any]) -> dict[str, Any]:

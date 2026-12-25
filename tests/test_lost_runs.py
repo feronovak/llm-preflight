@@ -278,7 +278,7 @@ def test_model_with_a_number_name_is_matched_to_its_config_entry():
     entries = [{**MOCK, "name": 5, "response": "a"}, {**MOCK, "name": 6}]
     result_model = {"provider": "mock", "model": "local", "name": "5"}
 
-    match = comparison._matching_source_model(result_model, {"models": entries})
+    match = comparison.matching_source_model(result_model, {"models": entries})
 
     assert match == entries[0]
 

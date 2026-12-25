@@ -1586,7 +1586,7 @@ def test_measured_image_refuses_a_misleading_common_cost_denominator(tmp_path):
 
 def test_mcp_first_plan_example_matches_the_server(tmp_path):
     from llm_preflight import mcp
-    from llm_preflight.commands.init import _starter_config
+    from llm_preflight.commands.init import starter_config
 
     page = (ROOT / "docs/automation/mcp.md").read_text()
     section = page.split("## Try a local planning request", 1)[1].split("\n## ", 1)[0]
@@ -1594,7 +1594,7 @@ def test_mcp_first_plan_example_matches_the_server(tmp_path):
         json.loads(block)
         for block in re.findall(r"```json\n(.*?)\n```", section, re.DOTALL)
     ]
-    (tmp_path / "benchmark.json").write_text(json.dumps(_starter_config()))
+    (tmp_path / "benchmark.json").write_text(json.dumps(starter_config()))
     response = mcp._response(request, tmp_path)["result"]["structuredContent"]
     assert {key: response[key] for key in excerpt} == excerpt
     assert response["ok"] is True

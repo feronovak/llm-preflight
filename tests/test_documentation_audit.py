@@ -24,9 +24,9 @@ def test_output_contract_json_examples_parse_without_manual_repair():
     ["docs/automation/change-plans.md", "docs/automation/coding-agents.md"],
 )
 def test_documented_receipt_can_be_written_and_verified_today(page, tmp_path):
-    from llm_preflight.commands.init import _starter_config
+    from llm_preflight.commands.init import starter_config
 
-    (tmp_path / "benchmark.json").write_text(json.dumps(_starter_config()))
+    (tmp_path / "benchmark.json").write_text(json.dumps(starter_config()))
     blocks = re.findall(r"```bash\n(.*?)\n```", (ROOT / page).read_text(), re.DOTALL)
     selected = [
         block

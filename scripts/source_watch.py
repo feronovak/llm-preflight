@@ -29,7 +29,7 @@ from typing import Any
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from llm_preflight.catalog import _normalized_model_id
+from llm_preflight.catalog import normalized_model_id
 from llm_preflight.model_data import BUNDLED_BEHAVIOURS
 from llm_preflight.pricing import PUBLIC_PRICING, PUBLIC_PRICING_SOURCES
 from llm_preflight.retirements import (
@@ -408,7 +408,7 @@ def cited_urls() -> dict[str, list[str]]:
 
 
 def _comparable_id(model_id: str) -> str:
-    return _normalized_model_id(_DATED_SUFFIX.sub("", model_id))
+    return normalized_model_id(_DATED_SUFFIX.sub("", model_id))
 
 
 def _sibling_id(text: str) -> str:
@@ -598,7 +598,7 @@ def changed_excerpt(old: list[str], new: list[str]) -> list[str]:
 
 
 def _names_cited_model(text: str, rows: list[str]) -> bool:
-    slug = _normalized_model_id("-".join(text.casefold().split()))
+    slug = normalized_model_id("-".join(text.casefold().split()))
     cited = {_comparable_id(_row_model(row)) for row in rows} - {""}
     return any(model in slug for model in cited)
 

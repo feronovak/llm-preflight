@@ -27,15 +27,15 @@ from .approval import create_approval_receipt, write_approval_receipt
 from .call_sites import model_key, uncovered, unplaced_note, using
 from .git import run_git
 from .migrate import (
-    _COPIED,
-    _provider,
-    _route,
-    _smoked_rows,
-    _unique_rows,
+    COPIED,
     build_report,
     exit_code,
+    model_provider,
+    model_route,
+    smoked_rows,
+    unique_rows,
 )
-from .migrate import _load as _load_config
+from .migrate import load_json_object as _load_config
 from .model_positions import naming_spans, scan_positions
 from .redaction import redact_secrets
 from .retirements import DEFAULT_MAX_AGE_DAYS
@@ -375,9 +375,9 @@ def _contract_gap(
 
 def _row_key(row: dict[str, Any]) -> tuple[str, str, str] | None:
     """A row's own provider, catalog ID and effective route; none if malformed."""
-    if not isinstance(_provider(row), str):
+    if not isinstance(model_provider(row), str):
         return None
-    return (_provider(row), _catalog(row["model"]).lower(), _route(row))
+    return (model_provider(row), _catalog(row["model"]).lower(), model_route(row))
 
 
 def _smoked_keys(
@@ -388,8 +388,8 @@ def _smoked_keys(
         return set()
     models = _load_config(config)["models"]
     entries = report["models"]
-    rows, _ = _unique_rows(models, entries)
-    keys = (_row_key(models[i]) for i in _smoked_rows(models, entries, rows))
+    rows, _ = unique_rows(models, entries)
+    keys = (_row_key(models[i]) for i in smoked_rows(models, entries, rows))
     return {key for key in keys if key}
 
 
@@ -418,7 +418,7 @@ def _rows_naming(source: Any, model: str) -> list[dict[str, Any]]:
     """Every runnable row (models, aliases, environments) naming `model`."""
     return [
         row
-        for row in comparison._file_model_entries(source)
+        for row in comparison.file_model_entries(source)
         if isinstance(row, dict)
         and isinstance(row.get("model"), str)
         and row["model"].casefold() == model.casefold()
@@ -432,7 +432,7 @@ def _rows_by_literal(config: Path, model: str) -> list[dict[str, Any]]:
 
 def _has_overrides(row: dict[str, Any]) -> bool:
     """A row with a key the candidate does not copy, such as a price."""
-    return bool(set(row) - {"model", *_COPIED})
+    return bool(set(row) - {"model", *COPIED})
 
 
 def _contract_reason(

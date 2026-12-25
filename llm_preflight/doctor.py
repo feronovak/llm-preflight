@@ -21,7 +21,7 @@ def native_request_error(
 ) -> str | None:
     """The first native request check that refuses a planned request, if any."""
     try:
-        for _, options in planning._budget_work(config, models):
+        for _, options in planning.budget_work(config, models):
             validate_native_request_options(model, options)
     except ValueError as exc:
         return str(exc)

@@ -1240,7 +1240,7 @@ def test_init_warns_when_stale_row_replaces_retiring_model(
     )
 
 
-@pytest.mark.parametrize("command", ["audit", "dry-run", "migrate"])
+@pytest.mark.parametrize("command", ["audit", "doctor", "dry-run", "migrate"])
 def test_stale_overlay_row_keeps_an_unmapped_alias_blocking(
     command, project, monkeypatch, capsys
 ):
@@ -1253,12 +1253,15 @@ def test_stale_overlay_row_keeps_an_unmapped_alias_blocking(
             ("anthropic", candidates[1]): _retirement(),
         },
     )
-    config = _config(project, _model("claude-x-1", "anthropic"))
+    monkeypatch.setenv("SOME_VAR", "dummy")
+    model = _model("claude-x-1", "anthropic", api_key_env="SOME_VAR")
+    config = _config(project, model)
     source = project / "src"
     source.mkdir()
     (source / "app.py").write_text('MODEL = "claude-x-1"\n')
     arguments = {
         "audit": ["--audit-source", source],
+        "doctor": [config, "--doctor"],
         "dry-run": [config, "--dry-run"],
         "migrate": ["migrate", config],
     }[command]
@@ -1276,6 +1279,7 @@ def test_stale_overlay_row_keeps_an_unmapped_alias_blocking(
     report = json.loads(out)
     verdict = {
         "audit": lambda: report["references"][0]["retirement"],
+        "doctor": lambda: report["retirement"]["models"][0],
         "dry-run": lambda: report["retirements"]["models"][0],
         "migrate": lambda: report["models"][0],
     }[command]()

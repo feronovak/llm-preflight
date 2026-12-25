@@ -398,8 +398,8 @@ the `--ci` exit code. When a selected file could not be read or a folder could n
 `inconclusive`, unless a retired model makes it `fail`. One exception applies
 to the exit code when `files_unreadable` is 0: an `inconclusive` caused only by
 `stale` rows on active models exits 0 unless you add `--require-fresh-data`
-(a stale models data file row over a bundled retired or retiring one still
-exits 3). When `files_scanned` is 0, including when every
+(a stale models data file row over a bundled retired or retiring one, or over
+an ID the bundle reports as `alias_unmapped`, still exits 3). When `files_scanned` is 0, including when every
 selected file was unreadable, the decision is `inconclusive`: an audit that read nothing has no evidence. `ok`, `next_commands`,
 `retirement_snapshot`, `confidence` and `notes` complete the object.
 `retirement_snapshot.valid_until` is the oldest bundled row's review date plus

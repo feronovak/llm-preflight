@@ -36,7 +36,7 @@ All notable changes to this project are documented here.
 
 ### Fixed
 
-- Breaking: `--ci` no longer passes on a stale row in your models data file for an alias the bundled snapshot reports as `alias_unmapped`. It now exits 3, as it does without the file, and the `stale` verdict lists the `alias_candidates`. This covers `--audit-source`, `--dry-run` and `migrate`. See [exit codes](docs/guides/retirements.md#exit-codes).
+- Breaking: `--ci` no longer passes on a stale row in your models data file for an alias the bundled snapshot reports as `alias_unmapped`. It now exits 3, as it does without the file, and the `stale` verdict lists the `alias_candidates`. This covers `--audit-source`, `--doctor`, `--dry-run` and `migrate`. See [exit codes](docs/guides/retirements.md#exit-codes).
 - A run whose name reads like an API key once in a file name, such as `xai-smoke-test` or `summary-sk`, now saves its files without the name, so the MCP reply names a file that exists.
 - Breaking: call-site check: two requests the API rejects were `ok` and are now `still_breaks`: a prefill whose written text ends in a space, tab or line break, on a model that takes a prefill, and `thinking` `enabled` without `budget_tokens`. With `--ci --fail-on-call-sites` such a call now exits 1. See [calls that still break after a swap](docs/guides/retirements.md#calls-that-still-break-after-a-swap).
 - Breaking: call-site check: a call with a `**kwargs` that cannot be read is no longer `still_breaks` on a setting written beside it, which an `extra_body` in the `**kwargs` may replace; it is `needs_review`. With `--ci --fail-on-call-sites`, such a call exited 1 and now exits 0.

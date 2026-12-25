@@ -954,6 +954,26 @@ def test_instruction_check_names_a_safe_refresh(monkeypatch, tmp_path, capsys):
     assert "is current" in capsys.readouterr().out
 
 
+def test_init_instruction_block_names_the_swap_target(monkeypatch, tmp_path):
+    instructions = tmp_path / "AGENTS.md"
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "llm-preflight",
+            "init",
+            str(tmp_path / "benchmark.json"),
+            "--agent-instructions",
+            str(instructions),
+        ],
+    )
+
+    cli.main()
+
+    words = " ".join(instructions.read_text().split())
+    assert "`llm-preflight --audit-source . --to MODEL`" in words
+
+
 def test_init_rewrites_only_its_managed_instruction_markers(monkeypatch, tmp_path):
     config_path = tmp_path / "benchmark.json"
     instructions = tmp_path / "AGENTS.md"

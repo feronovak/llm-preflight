@@ -656,7 +656,7 @@ def test_action_attest_that_cannot_write_its_record_spends_nothing(tmp_path, blo
         tmp_path, counted, ATTEST="true", SIGN="false"
     )
 
-    assert result.returncode != 0
+    assert result.returncode == 2, result.stderr
     assert not calls.exists(), calls.read_text()
     assert outputs == {}
     assert "no paid request was made" in (tmp_path / "summary.md").read_text()

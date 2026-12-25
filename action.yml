@@ -378,7 +378,12 @@ runs:
         # be read is undone too.
         undo_ready() {
           if [ "$(gh pr view "$number" --repo "$REPOSITORY" --json isDraft --jq .isDraft)" != "true" ]; then
-            gh pr ready "$number" --repo "$REPOSITORY" --undo
+            gh pr ready "$number" --repo "$REPOSITORY" --undo || {
+              note="GitHub could not turn the pull request back into a draft; it may still be marked ready."
+              echo "::error::$note"
+              echo "$note" >> "$GITHUB_STEP_SUMMARY"
+              exit 1
+            }
           fi
         }
         # Empty when the CLI broke before it could report, maybe after requests.

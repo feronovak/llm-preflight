@@ -837,8 +837,9 @@ def _escaped_quotes(head):
         ("app.py", _python_calls),
         ("data.json", _escaped_quotes("model: ")),
         ("data.toml", _escaped_quotes("model = ")),
+        ("data.yaml", _escaped_quotes("model: ")),
     ],
-    ids=["python", "json", "toml"],
+    ids=["python", "json", "toml", "yaml"],
 )
 def test_scan_time_grows_linearly(tmp_path, assert_linear_time, name, build):
     def scan(text):

@@ -1889,3 +1889,109 @@ def test_a_template_with_spaces_in_a_model_mapping_is_still_counted(
     report = _found(tmp_path, name, text)
 
     assert [item["kind"] for item in report["unresolved"]] == ["skipped"]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "models:\n  - &a codestral-2501\n",
+        "models:\n  - !!str codestral-2501\n",
+        'models:\n  - &a "codestral-2501"\n',
+        "models: [&a codestral-2501]\n",
+        "models: [!t &a 'codestral-2501', b-1]\n",
+        "models: [a-1,\n  &a codestral-2501]\n",
+    ],
+)
+def test_a_yaml_value_behind_an_anchor_or_tag_is_found(tmp_path, text):
+    names = [name for name in _ids(tmp_path, "c.yaml", text) if name]
+
+    assert "codestral-2501" in names
+    assert not [name for name in names if name[0] in "&!\"'"]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "models: {{a: {}codestral-2501}}\n",
+        "models: {{a: {}'codestral-2501'}}\n",
+        "models:\n  a: {}codestral-2501\n",
+    ],
+    ids=["flow-bare", "flow-quoted", "block"],
+)
+@pytest.mark.parametrize("decoration", ["&a ", "!t ", "!t &a "])
+def test_a_yaml_entry_behind_an_anchor_or_tag_counts_as_without(
+    tmp_path, text, decoration
+):
+    plain = _found(tmp_path, "c.yaml", text.format(""))
+    decorated = _found(tmp_path, "c.yaml", text.format(decoration))
+
+    assert plain["coverage"]["skipped"] == 1
+    assert decorated["coverage"] == plain["coverage"]
+
+
+@pytest.mark.parametrize(
+    "flow",
+    ["r: {model:\n codestral-2501}", "r: {a: b,\n  model: codestral-2501}"],
+    ids=["next-line", "closing-brace"],
+)
+@pytest.mark.parametrize(
+    "opening",
+    ["a: '{{'", 'a: "{%"', "a: '{#'", "a: b  # {{"],
+    ids=["expression", "statement", "template-comment", "yaml-comment"],
+)
+def test_a_double_brace_that_is_text_opens_no_template(tmp_path, opening, flow):
+    text = f"{opening}\n{flow}\nb: '}}}} %}} #}}'\n"
+
+    assert _ids(tmp_path, "c.yaml", text) == ["codestral-2501"]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "r: {note: it's, model: 'codestral-2501'}\n",
+        "[it's, {model: 'codestral-2501'}]\n",
+    ],
+    ids=["mapping", "list"],
+)
+def test_an_apostrophe_in_a_yaml_flow_hides_no_quoted_model(tmp_path, text):
+    assert _ids(tmp_path, "c.yaml", text) == ["codestral-2501"]
+
+
+def test_a_list_of_strings_over_two_lines_takes_linear_time(
+    tmp_path, assert_linear_time
+):
+    assert_linear_time(
+        lambda text: _found(tmp_path, "c.yaml", text),
+        lambda count: "models: [\n" + ' "a\n b",\n' * count + "]\n",
+        8_000,
+    )
+
+
+@pytest.mark.parametrize(
+    "build",
+    [
+        lambda pairs: "model: {a: " + '"\\' * pairs + "\n",
+        lambda pairs: "model: " + '\\"' * pairs + "\n",
+        lambda pairs: "a: b # " + '\\"' * pairs + "\n",
+    ],
+    ids=["flow", "value", "comment"],
+)
+def test_a_yaml_line_of_escaped_quotes_takes_linear_time(
+    tmp_path, assert_linear_time, build
+):
+    assert_linear_time(
+        lambda text: _found(tmp_path, "c.yaml", text), build, 12_000, times=5.5
+    )
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ('a: "x # y" # model: gpt-4\n', []),
+        ('a: "it\\"s # x" # c\nmodel: gpt-4\n', ["gpt-4"]),
+        ("a: \\\"x\nmodel: 'gpt-4' # \"\n", ["gpt-4"]),
+    ],
+    ids=["hash-in-a-string", "escaped-quote", "stray-quote"],
+)
+def test_a_yaml_quote_still_hides_what_is_in_its_string(tmp_path, text, expected):
+    assert _ids(tmp_path, "c.yaml", text) == expected

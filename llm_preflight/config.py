@@ -168,9 +168,18 @@ _REQUEST = _settings(
     }
 )
 
+
+def _output_limit_name(value: Any, path: str) -> None:
+    """The field a chat route sends the output limit as; another one sets no limit."""
+    if value not in ("max_tokens", "max_completion_tokens"):
+        names = '"max_tokens" or "max_completion_tokens"'
+        raise ValueError(f"'{path}' must be {names}")
+
+
 _MODEL = _settings(
     {
         "name": _TEXT_OR_NULL,
+        "max_tokens_parameter": _output_limit_name,
         **dict.fromkeys(
             (
                 "provider",
@@ -180,7 +189,6 @@ _MODEL = _settings(
                 "api_version",
                 "deployment",
                 "deployment_type",
-                "max_tokens_parameter",
                 "catalog_type",
                 "catalog_confidence",
                 "response",

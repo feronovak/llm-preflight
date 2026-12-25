@@ -457,10 +457,26 @@ def test_id_with_a_date_suffix_is_skipped_before_the_contract_check(
     result = _prepare(monkeypatch, capsys, repo)
 
     skipped = [(item["path"], item["reason"]) for item in result["skipped"]]
-    assert ("dated.py", "token_not_found") in skipped
+    assert ("dated.py", "alias_unmapped") in skipped
     assert "dated.py" not in {swap["path"] for swap in result["swaps"]}
     assert result["approval_line"] is not None
     assert (repo / "dated.py").read_text(encoding="utf-8") == source
+
+
+@pytest.mark.parametrize("suffix", ["001", "latest"])
+def test_id_with_another_suffix_is_skipped_before_the_contract_check(
+    rows, spend, repo, monkeypatch, capsys, suffix
+):
+    source = f"model: gpt-4.1@{suffix}\n"  # outside the contract
+    (repo / "extra.yaml").write_text(source, encoding="utf-8")
+
+    result = _prepare(monkeypatch, capsys, repo)
+
+    skipped = [(item["path"], item["reason"]) for item in result["skipped"]]
+    assert ("extra.yaml", "token_not_found") in skipped
+    assert "extra.yaml" not in {swap["path"] for swap in result["swaps"]}
+    assert result["approval_line"] is not None
+    assert (repo / "extra.yaml").read_text(encoding="utf-8") == source
 
 
 def test_stale_snapshot_or_unusable_replacement_is_skipped(

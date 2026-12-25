@@ -545,6 +545,12 @@ def cleared_retirement(name: str, verdict: dict[str, Any]) -> str | None:
 _DECISION_RANK = {"fail": 3, "inconclusive": 2, "pass": 1}  # nosec B105
 
 
+def strictness(verdict: dict[str, Any]) -> tuple[int, bool]:
+    """Sorts verdicts: fail, inconclusive, a stale warning, pass, then none."""
+    rank = _DECISION_RANK.get(verdict["decision"], 0)
+    return rank, not is_stale_warning(verdict)
+
+
 def worst_decision(decisions: Iterable[str]) -> str:
     """Worst of fail > inconclusive > pass; "none" when nothing was verified."""
     ranked = [decision for decision in decisions if decision in _DECISION_RANK]

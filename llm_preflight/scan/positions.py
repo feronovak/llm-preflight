@@ -186,7 +186,8 @@ def hit_kind(hit: Hit, bundled: frozenset[str]) -> str | None:
     if hit.nested:
         described = key_words(hit.key)[-1:] and key_words(hit.key)[-1] in NOT_A_NAME
         text = any(character.isalpha() for character in value)
-        return "skipped" if text and not described else None
+        counted = text and not described and not _is_label(hit)
+        return "skipped" if counted else None
     if key_words(hit.key)[-1] in NOT_A_NAME and not family:
         return None
     if hit.runtime or _TEMPLATE.search(value):
@@ -221,7 +222,15 @@ def _secret_kind(hit: Hit, bundled: frozenset[str]) -> str | None:
         return None
     if hit.runtime or _TEMPLATE.search(hit.value):
         return "runtime_built"
+    if _is_label(hit):
+        return None
     return "skipped" if any(character.isalpha() for character in hit.value) else None
+
+
+def _is_label(hit: Hit) -> bool:
+    """Several words inside a mapping describe a model, unless they are a template."""
+    words = len(hit.value.split())
+    return hit.nested and words > 1 and not _TEMPLATE.search(hit.value)
 
 
 def line_starts(text: str) -> list[int]:

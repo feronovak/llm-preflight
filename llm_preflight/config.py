@@ -140,6 +140,38 @@ def _named(item: _Check) -> _Check:
     return check
 
 
+def _one_of(names: tuple[str, ...]) -> _Check:
+    return _kind(f"one of {', '.join(names)}", lambda v: v in names)
+
+
+# The names the catalogue reports; only `openai_responses` picks another client.
+_ADAPTER = _one_of(
+    (
+        "openai_responses",
+        "openai_compatible_chat",
+        "openrouter_chat",
+        "xai_chat",
+        "cohere_chat",
+        "anthropic_messages",
+        "gemini_generate_content",
+    )
+)
+# Every failure category the client gives a request.
+_RETRY_WORDS = (
+    "rate_limit",
+    "timeout",
+    "transient_provider",
+    "network",
+    "provider_error",
+    "credentials",
+    "not_found",
+    "unsupported_parameter",
+)
+_RETRY_ON = _kind(
+    f"a list of {', '.join(_RETRY_WORDS)}",
+    lambda v: _is_strings(v) and set(v) <= set(_RETRY_WORDS),
+)
+_TIMEOUT = _kind("a finite number above zero", lambda v: _is_finite(v) and v > 0)
 _RETRY_OBJECT = _settings(
     {
         "max_attempts": _INTEGER,
@@ -147,7 +179,7 @@ _RETRY_OBJECT = _settings(
         "max_delay_seconds": _NUMBER,
         "backoff_multiplier": _NUMBER,
         "jitter_seconds": _NUMBER,
-        "retry_on": _STRINGS,
+        "retry_on": _RETRY_ON,
     }
 )
 _TRUE_OR_OBJECT = _kind("true or an object", lambda v: isinstance(v, dict))
@@ -224,11 +256,11 @@ _MODEL = _settings(
     {
         "name": _TEXT_OR_NULL,
         "max_tokens_parameter": _output_limit_name,
+        "adapter": _ADAPTER,
         **dict.fromkeys(
             (
                 "provider",
                 "model",
-                "adapter",
                 "base_url",
                 "api_version",
                 "deployment",
@@ -319,7 +351,7 @@ _TOP_LEVEL: dict[str, _Check] = {
     "suite_repetitions": _COUNT,
     "warmups": _COUNT,
     "concurrency": _WORKERS,
-    "timeout_seconds": _NUMBER,
+    "timeout_seconds": _TIMEOUT,
     "request": _REQUEST,
     "validation": _OBJECT_OR_NULL,
     "validation_fixtures": _LIST,

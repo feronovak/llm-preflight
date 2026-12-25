@@ -19,7 +19,9 @@ from llm_preflight.config import (
     apply_model_aliases,
     apply_provider_presets,
     apply_smoke_mode,
+    prepare_config,
 )
+from llm_preflight.contracts import profile_request_options
 from llm_preflight.doctor import doctor_report
 from llm_preflight.plan import (
     budget_limits,
@@ -1798,3 +1800,32 @@ def test_a_preset_without_provider_options_leaves_direct_ones_as_written():
     request = expand_presets({"provider_options": {"seed": 7}}, ["low-latency"])
 
     assert request["provider_options"] == {"seed": 7}
+
+
+@pytest.mark.parametrize(
+    "top, prompt",
+    [("no-reasoning", "json"), ("json", "no-reasoning"), ("low-latency", "json")],
+)
+def test_a_direct_option_wins_when_the_prompt_names_another_preset(top, prompt):
+    schema = {"type": "json_schema"}
+    config = prepare_config(
+        {
+            "models": [{"provider": "openai", "model": "m"}],
+            "presets": [top],
+            "request": {"provider_options": {"seed": 7, "response_format": schema}},
+            "prompts": [{"name": "p", "prompt": "x", "presets": [prompt]}],
+        }
+    )
+    # A config written to a file and read again must keep the same precedence.
+    config = json.loads(json.dumps(config))
+    profile = {**config["prompts"][0], "_custom_prompt": True}
+
+    options = profile_request_options(config["request"], profile, config["presets"])
+
+    sent = sent_provider_options({"provider": "openai", "model": "m"}, options)
+    assert sent == {"seed": 7, "response_format": schema}
+
+
+def test_a_preset_error_names_a_direct_option_as_written():
+    with pytest.raises(ValueError, match=r"'request\.provider_options\.generationConfig'"):
+        expand_presets({"provider_options": {"generationConfig": None}}, ["json"])

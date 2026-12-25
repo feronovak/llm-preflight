@@ -102,18 +102,29 @@ def _apply_defaults(
     """Fill the preset paths that the request leaves unset.
 
     A preset writes provider sections, and then only ``all`` and the provider's
-    section are sent. So options written directly move to ``all``, and each new
-    section starts from them, which also keeps them ahead of the preset.
+    section are sent. So options written directly move to ``all`` and into every
+    section a preset can fill. That keeps them ahead of the preset, also of one
+    a prompt names later.
     """
-    direct: dict[str, Any] = {}
     if defaults and not provider_options.keys() & PROVIDER_OPTION_SECTIONS:
-        direct = dict(provider_options)
-        if direct:
-            provider_options.clear()
-            provider_options["all"] = direct
+        _move_to_sections(provider_options, defaults)
     for path, value in defaults:
-        provider_options.setdefault(path[0], copy.deepcopy(direct))
         _setdefault_nested(provider_options, path, value)
+
+
+def _move_to_sections(
+    provider_options: dict[str, Any], defaults: list[tuple[tuple[str, ...], Any]]
+) -> None:
+    direct = dict(provider_options)
+    if not direct:
+        return
+    # An error here names the option as written, without a section.
+    for path, value in defaults:
+        _setdefault_nested(copy.deepcopy(direct), path[1:], value)
+    provider_options.clear()
+    provider_options["all"] = direct
+    for path, _ in _option_defaults(["json", "no-reasoning"]):
+        provider_options.setdefault(path[0], copy.deepcopy(direct))
 
 
 def expand_presets(request: dict[str, Any], presets: list[str]) -> dict[str, Any]:

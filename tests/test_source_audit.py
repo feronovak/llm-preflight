@@ -647,11 +647,14 @@ def test_source_audit_lists_each_model_once_per_line_in_source_order(tmp_path):
 
 
 def test_source_audit_of_many_references_takes_linear_time(assert_linear_time):
+    # The position scan needs a clue word such as `model` in the file; the family rule
+    # alone does not report `acme-1`.
     def lines(count):
-        return "".join(f'm = "gpt-{index}"\n' for index in range(count))
+        rows = (f'model = "gpt-{index}"\n' for index in range(count))
+        return "".join(rows) + 'backup_model = "acme-1"\n'
 
     report = audit_source_text(Path("app.py"), lines(10_000))
-    assert len(report["references"]) == 10_000
+    assert len(report["references"]) == 10_001
     assert_linear_time(
         lambda text: audit_source_text(Path("app.py"), text), lines, 10_000
     )

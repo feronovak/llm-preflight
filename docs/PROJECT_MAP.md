@@ -7,7 +7,7 @@ Where code lives, and what each area is responsible for.
 | Path | Responsibility |
 |---|---|
 | `llm_preflight/` | the package: change planning, contract checks, providers, reporting, machine decisions, and the two console entry points |
-| `llm_preflight/commands/` | the subcommands and the main command, one module each, with shared helpers in `common.py` |
+| `llm_preflight/commands/` | the subcommands and the main command, with shared helpers in `common.py` |
 | `llm_preflight/plan.py` | the no-spend run plan, cost estimates and budget limits |
 | `llm_preflight/compare.py` | compare a result with a baseline and rebuild the config a replay runs |
 | `llm_preflight/reporting.py` | result text: run, audit, dry-run, `verify` and `gate` output, and saved-result renderers |

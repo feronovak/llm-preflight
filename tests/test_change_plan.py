@@ -1168,3 +1168,17 @@ def test_change_plan_marks_a_deleted_runtime_built_model(tmp_path):
     assert plan["triggers"] == [
         {"kind": "runtime_built", "path": "app.py", "line": 1, "change": "deleted"}
     ]
+
+
+def test_git_change_plan_does_not_count_a_non_utf8_file_in_a_skipped_folder(
+    tmp_path,
+):
+    _commit_initial(tmp_path)
+    (tmp_path / "node_modules").mkdir()
+    (tmp_path / "node_modules" / "lib.py").write_bytes(b"# caf\xe9\n")
+
+    plan = git_change_plan(tmp_path, "HEAD")
+
+    assert plan["changed_files"] == ["node_modules/lib.py"]
+    assert plan["files_unreadable"] == 0
+    assert plan["plan_incomplete"] is False

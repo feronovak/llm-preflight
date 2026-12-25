@@ -1083,3 +1083,38 @@ def test_shape_reads_an_unclosed_fence_in_linear_time(assert_linear_time):
         lambda size: "```" + " " * size,
         40_000,
     )
+
+
+def test_approve_takes_the_tests_from_the_config_profiles(
+    tmp_path, monkeypatch, capsys
+):
+    monkeypatch.chdir(tmp_path)
+    config = make_config(
+        tmp_path,
+        prompts=[{"name": "ask", "prompt": "Reply with JSON"}],
+        profiles=["ask"],
+    )
+    settings = json.loads(config.read_text())
+    del settings["prompt"]
+    config.write_text(json.dumps(settings))
+    expiry = (datetime.now(timezone.utc) + timedelta(days=30)).isoformat()
+
+    code, captured = invoke(
+        monkeypatch,
+        capsys,
+        "approve",
+        str(config),
+        "--approval",
+        str(tmp_path / "approval.json"),
+        "--period-ceiling-usd",
+        "0.5",
+        "--period-max-requests",
+        "10",
+        "--note",
+        "Reviewed.",
+        "--expires-at",
+        expiry,
+    )
+
+    assert code == 0, captured.err
+    assert "Tests: ask" in captured.out

@@ -1184,3 +1184,31 @@ def test_interactive_refuses_a_numeric_model_id_in_the_run_plan(
 
     assert raised.value.code == 2
     assert ".model' must be a string" in capsys.readouterr().err
+
+
+def test_approve_offer_leaves_out_an_approved_model(tmp_path):
+    def entry(model):
+        return {
+            "provider": "mock",
+            "model": model,
+            "name": model,
+            "summary": {"requests": 1, "failed": 0},
+            "samples": [{"valid_output": True}],
+        }
+
+    approved = tmp_path / "approved.json"
+    approved.write_text(json.dumps({"models": [{"provider": "mock", "model": "kept"}]}))
+    output = []
+
+    catalog_commands.interactive_promote_models(
+        {"decision": {"state": "pass"}, "models": [entry("kept"), entry("new")]},
+        tmp_path / "result.json",
+        approved,
+        input_fn=lambda prompt: "",
+        output_fn=output.append,
+    )
+
+    assert output == [
+        "Passing models available to add to permanent approved tests:",
+        "  1. mock:new",
+    ]

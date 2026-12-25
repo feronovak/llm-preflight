@@ -1787,3 +1787,11 @@ def test_a_deleted_lfs_file_is_still_an_uncommitted_change(
     (repo / "weights.bin").unlink()
 
     _assert_refused(repo, _run(monkeypatch, capsys, repo), "weights.bin")
+
+
+def test_a_staged_new_file_is_refused_by_name(rows, spend, repo, monkeypatch, capsys):
+    _commit_all(repo)
+    (repo / "new.txt").write_text("not committed yet\n")
+    _git(repo, "add", "new.txt")
+
+    _assert_refused(repo, _run(monkeypatch, capsys, repo), "new.txt")

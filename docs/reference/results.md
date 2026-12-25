@@ -54,12 +54,14 @@ Its `decision` is `inconclusive` with `reason_code` `run_cancelled`, and
 `cost_confidence` is never `complete`. Finished samples are recorded as usual. A
 model that no request was sent to can be missing from `models`. `--diff` and
 `--baseline` answer `ok: false` for a stopped result, and `models approve`
-refuses it. A signal that arrives after the last reply but before the result is
-written is not recorded in it; the command still exits 130 or 143.
+refuses it. A signal that arrives after the last reply is still recorded when it
+comes before the result is built. A later one is not recorded; the command still
+exits 130 or 143.
 
 With `--no-save`, a stopped run prints the result JSON to stdout. When the result
-cannot be saved, the run prints it to stdout too, keeps the partial file and exits
-2.
+cannot be saved, the run prints it to stdout too and exits 2. It keeps the
+partial file, and names it in the error only when every finished request was
+written to it.
 
 ## Dry-run plan fields
 

@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 import tempfile
+from contextlib import suppress
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -35,11 +36,12 @@ class PrivateLines:
         self._file.flush()
 
     def close(self, *, keep: bool) -> None:
-        try:
+        # Closing raises again after a failed write, and would hide the result.
+        with suppress(OSError):
             self._file.close()
-        finally:
-            if not keep:
-                self.path.unlink(missing_ok=True)
+        if not keep:
+            with suppress(OSError):
+                self.path.unlink()
 
 
 def write_private_text(path: Path, content: str, *, label: str) -> None:

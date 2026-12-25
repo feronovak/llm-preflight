@@ -11,7 +11,7 @@ import sys
 import textwrap
 import threading
 import time
-from datetime import date
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 import pytest
@@ -28,7 +28,7 @@ def _config(**settings):
     return {**base, **settings}
 
 
-def _stop_after(monkeypatch, count, signum=signal.SIGINT):
+def _stop_after(monkeypatch, count, signum=signal.SIGINT, adapter=MockClient):
     """Send `signum` to this process during the `count`th attempt."""
     sent = []
     reply = MockClient.run
@@ -40,7 +40,7 @@ def _stop_after(monkeypatch, count, signum=signal.SIGINT):
             assert self.stop.wait(5)
         return reply(self, prompt, options)
 
-    monkeypatch.setattr(MockClient, "run", run)
+    monkeypatch.setattr(adapter, "run", run)
     return sent
 
 
@@ -261,40 +261,63 @@ def test_cancelled_result_is_never_pass(monkeypatch, tmp_path):
         assert "Recommended: **" not in text
 
 
-@pytest.mark.parametrize("command", ["attest", "gate", "approve"])
-def test_cancelled_result_is_never_pass_downstream(
-    monkeypatch, tmp_path, capsys, command
-):
-    _stop_after(monkeypatch, 1)
+# A live route with a price, answered in-process: unlike a mock run, it can pass.
+PRICED = {
+    "provider": "openai_compatible",
+    "model": "m",
+    "base_url": "https://example.com/v1",
+    "input_cost_per_million": 1,
+    "output_cost_per_million": 1,
+    "pricing_metadata": {
+        "source": "test",
+        "as_of": datetime.now(timezone.utc).date().isoformat(),
+    },
+}
+
+
+def _cli(monkeypatch, *argv):
+    """Run the command line and return its exit code."""
+    monkeypatch.setattr(sys, "argv", ["llm-preflight", *argv])
+    try:
+        cli.main()
+    except SystemExit as ended:
+        return ended.code
+    return 0
+
+
+@pytest.mark.parametrize("stopped", [False, True], ids=["finished", "stopped"])
+def test_cancelled_result_is_never_pass_downstream(monkeypatch, tmp_path, stopped):
+    # Every request is answered either way, so only the stop can refuse the result.
+    adapter = client.OpenAICompatibleClient
+    if stopped:
+        _stop_after(monkeypatch, 1, adapter=adapter)
+    else:
+        monkeypatch.setattr(adapter, "run", MockClient.run)
+    # The gate only accepts a record made by a CI run of its repository.
+    for name, value in (
+        ("REPOSITORY", "acme/app"),
+        ("WORKFLOW", "preflight"),
+        ("RUN_ID", "1"),
+        ("RUN_ATTEMPT", "1"),
+        ("SHA", "a" * 40),
+        ("SERVER_URL", "https://github.com"),
+    ):
+        monkeypatch.setenv(f"GITHUB_{name}", value)
     monkeypatch.chdir(tmp_path)
     path = tmp_path / "benchmark.json"
-    path.write_text(json.dumps(_config(repetitions=1)))
-    monkeypatch.setattr(sys, "argv", ["llm-preflight", str(path)])
-    with pytest.raises(SystemExit) as ended:
-        cli.main()
-    assert ended.value.code == 130
-    (saved,) = (
-        item
-        for item in (tmp_path / "results").glob("*.json")
-        if not item.name.endswith(".preflight.json")
-    )
-    record = tmp_path / "record.json"
-    arguments = {
-        "attest": ["attest", str(saved), "--output", str(record)],
-        "gate": ["gate", str(path), "--records", str(saved.parent)],
-        "approve": ["models", "approve", "mock:m", "--from", str(saved)],
-    }[command]
-    capsys.readouterr()
-    monkeypatch.setattr(sys, "argv", ["llm-preflight", *arguments])
+    path.write_text(json.dumps(_config(models=[PRICED], repetitions=1)))
+    assert _cli(monkeypatch, str(path)) == (130 if stopped else 0)
+    (saved,) = (tmp_path / "results").glob("*.json")
+    record = tmp_path / "records" / "run.preflight.json"
 
-    if command == "attest":
-        cli.main()
-        assert json.loads(record.read_text())["predicate"]["result"] != "PASSED"
-    else:
-        with pytest.raises(SystemExit) as ended:
-            cli.main()
-        assert ended.value.code != 0
-    assert not (tmp_path / "benchmark.approved.json").exists()
+    assert _cli(monkeypatch, "attest", str(saved), "--output", str(record)) == 0
+    predicate = json.loads(record.read_text())["predicate"]
+    assert (predicate["result"] == "PASSED") is not stopped
+    gate = _cli(monkeypatch, "gate", str(path), "--records", str(record.parent))
+    assert (gate == 0) is not stopped
+    approve = ["models", "approve", "openai_compatible:m", "--from", str(saved)]
+    assert (_cli(monkeypatch, *approve) == 0) is not stopped
+    assert (tmp_path / "benchmark.approved.json").exists() is not stopped
 
 
 @pytest.mark.parametrize("save", [True, False])
@@ -336,6 +359,33 @@ def test_failed_save_prints_result(monkeypatch, tmp_path, capsys):
     assert len(json.loads(out)["models"][0]["samples"]) == 6
     assert "disk full" in err and ".partial.jsonl" in err
     assert len(_partial_lines(tmp_path / "results")[1]) == 6
+
+
+def test_full_disk_prints_the_result(tmp_path):
+    """The partial write and the save both fail, as on a full disk."""
+    resource = pytest.importorskip("resource")
+    (tmp_path / "benchmark.json").write_text(json.dumps(_config()))
+
+    def limit_file_size():
+        resource.setrlimit(resource.RLIMIT_FSIZE, (1000, 1000))
+
+    done = subprocess.run(
+        [sys.executable, "-m", "llm_preflight", "benchmark.json"],
+        cwd=tmp_path,
+        env={**os.environ, "PYTHONPATH": str(ROOT), "PYTHONDONTWRITEBYTECODE": "1"},
+        preexec_fn=limit_file_size,
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+
+    assert done.returncode == 2
+    assert len(json.loads(done.stdout)["models"][0]["samples"]) == 6
+    assert "could not save the result" in done.stderr
+    # The partial file stopped early, so it is not offered as a copy.
+    assert "stopped writing" in done.stderr
+    assert "are kept in" not in done.stderr
 
 
 def test_no_save_writes_nothing(tmp_path):

@@ -711,10 +711,11 @@ def _end_stopped(stopped: runner.RunStopped) -> NoReturn:
 def _end_unsaved(failed: runner.SaveFailed) -> NoReturn:
     """Print a paid result that could not be saved, and exit 2."""
     print(json.dumps(failed.result, indent=2))
+    kept = f", and finished requests are kept in {failed.partial}"
     print(
         f"{common.display_command()}: error: could not save the result: "
-        f"{redact_secrets(str(failed))}; it is printed to stdout, and finished "
-        f"requests are kept in {failed.partial}",
+        f"{redact_secrets(str(failed))}; it is printed to stdout"
+        f"{kept if failed.partial else ''}",
         file=sys.stderr,
     )
     raise SystemExit(2)

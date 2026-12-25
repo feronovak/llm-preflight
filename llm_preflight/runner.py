@@ -118,7 +118,7 @@ class RunStopped(KeyboardInterrupt):
 class SaveFailed(Exception):
     """The requests were sent, but the result could not be saved."""
 
-    def __init__(self, result: dict[str, Any], partial: Path, error: Exception):
+    def __init__(self, result: dict[str, Any], partial: Path | None, error: Exception):
         super().__init__(str(error))
         self.result = result
         self.partial = partial
@@ -1161,7 +1161,11 @@ def paid_run(
                     try:
                         path = save_result(result, output_dir)
                     except Exception as exc:
-                        raise SaveFailed(result, partial.path, exc) from exc
+                        # A partial file that stopped early is no copy to point to.
+                        whole = control.partial and control.finished
+                        raise SaveFailed(
+                            result, partial.path if whole else None, exc
+                        ) from exc
         finally:
             if partial:
                 partial.close(keep=path is None and control.finished > 0)

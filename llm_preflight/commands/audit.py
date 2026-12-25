@@ -8,7 +8,7 @@ import sys
 
 from .. import reporting
 from .. import retirements as retirement_data
-from ..source_audit import scan_source
+from ..scan.audit import scan_source
 
 
 def run(args: argparse.Namespace) -> None:

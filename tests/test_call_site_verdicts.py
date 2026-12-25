@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from llm_preflight import call_sites, cli, mcp, model_data, retirements
-from llm_preflight.source_audit import audit_source
+from llm_preflight.scan.audit import audit_source
 
 ROOT = Path(__file__).resolve().parent.parent
 BUNDLE = json.loads(model_data.bundled_text())["behaviours"]["anthropic"]

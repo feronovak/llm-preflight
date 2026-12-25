@@ -37,10 +37,11 @@ from .migrate import (
     unique_rows,
 )
 from .migrate import load_json_object as _load_config
-from .model_positions import naming_spans, scan_positions
 from .redaction import redact_secrets
 from .retirements import DEFAULT_MAX_AGE_DAYS
-from .source_audit import audit_source, display_path, scan_source
+from .scan.audit import audit_source, scan_source
+from .scan.files import display_path
+from .scan.formats import naming_spans, scan_positions
 
 SCHEMA_VERSION = 1
 BRANCH = "llm-preflight/retirement-fix"

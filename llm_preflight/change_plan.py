@@ -12,13 +12,9 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 from .git import run_git, unopened_directories
-from .model_positions import line_starts
-from .source_audit import (
-    SKIP_PARTS,
-    SOURCE_SUFFIXES,
-    audit_source_text,
-    display_path,
-)
+from .scan.audit import audit_source_text
+from .scan.files import SKIP_PARTS, SOURCE_SUFFIXES, display_path
+from .scan.positions import line_starts
 
 _REFERENCE = re.compile(r"[A-Za-z0-9._/@^~-]+\Z")
 _CONTRACT_SURFACE = re.compile(

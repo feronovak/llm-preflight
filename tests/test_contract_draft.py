@@ -5,6 +5,7 @@ import subprocess
 import sys
 import textwrap
 import time
+import warnings
 from pathlib import Path
 
 import pytest
@@ -3510,3 +3511,24 @@ def test_the_last_class_of_a_very_long_chain_is_drafted(tmp_path, files, target)
     report = build_report(_files(tmp_path, files(1200)), target=target)
 
     assert list(_schema(report)["properties"]) == [f"f{n}" for n in range(1200)]
+
+
+def test_draft_contract_prints_no_warning_for_an_invalid_escape(tmp_path):
+    root = _app(
+        tmp_path,
+        """
+        from pydantic import BaseModel
+
+        PATTERN = "\\d"
+
+        class M(BaseModel):
+            answer: str
+        """,
+    )
+
+    with warnings.catch_warnings(record=True) as shown:
+        warnings.simplefilter("always")
+        report = build_report(root, target="app.py:M")
+
+    assert list(_schema(report)["properties"]) == ["answer"]
+    assert [str(warning.message) for warning in shown] == []

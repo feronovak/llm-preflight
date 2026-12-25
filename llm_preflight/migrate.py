@@ -50,7 +50,7 @@ from .retirements import (
     today_utc,
     worst_decision,
 )
-from .source_audit import scan_source
+from .scan.audit import scan_source
 
 SCHEMA_VERSION = 1
 _AFFECTED = {"retired", "retiring", "stale"}

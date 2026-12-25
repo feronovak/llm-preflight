@@ -28,7 +28,8 @@ from .contracts import (
 )
 from .profiles import evaluate_consumer_response, evaluate_response
 from .redaction import redact_secrets
-from .source_audit import project_files
+from .scan.files import project_files
+from .scan.python import dotted_name, is_none, parse_source
 
 SCHEMA_VERSION = 1
 MAX_FILE_BYTES = 1024 * 1024
@@ -264,7 +265,7 @@ class _Reader:
             return
         try:
             if path.suffix.casefold() == ".py":
-                tree = ast.parse(text, filename=name)
+                tree = parse_source(text, name)
                 if _too_deep(tree):
                     self._skip(name, "nested too deeply to read")
                     return
@@ -283,18 +284,6 @@ def _too_deep(tree: ast.AST) -> bool:
             return True
         pending += [(child, depth + 1) for child in ast.iter_child_nodes(node)]
     return False
-
-
-def _dotted(node: ast.expr) -> str:
-    """`a.b.C` as written, or "" for anything that is not a plain reference."""
-    if isinstance(node, ast.Subscript):
-        return _dotted(node.value)
-    if isinstance(node, ast.Name):
-        return node.id
-    if isinstance(node, ast.Attribute):
-        head = _dotted(node.value)
-        return f"{head}.{node.attr}" if head else ""
-    return ""
 
 
 def _base_name(node: ast.expr) -> str:
@@ -512,7 +501,7 @@ def _base(
 ) -> _Class | None:
     """The class that a base of `cls` means."""
     at = _At(cls.outer, cls.node.lineno, cls.node)
-    return _lookup(index, _dotted(node), cls.file, at, seen)
+    return _lookup(index, dotted_name(node, plain=True), cls.file, at, seen)
 
 
 def _nested(
@@ -784,9 +773,9 @@ def _class_reference(node: ast.expr) -> tuple[str, str]:
         if isinstance(inner, ast.Tuple) and inner.elts:
             inner = inner.elts[0]
         if isinstance(inner, (ast.Name, ast.Attribute)):
-            return _dotted(inner), "list"
+            return dotted_name(inner, plain=True), "list"
     if isinstance(node, (ast.Name, ast.Attribute)):
-        return _dotted(node), "object"
+        return dotted_name(node, plain=True), "object"
     return "", ""
 
 
@@ -826,7 +815,7 @@ def _sites(reader: _Reader, index: _Index) -> list[_Site]:
             func = call.func
             if isinstance(func, ast.Attribute):
                 if func.attr in _PARSE_METHODS:
-                    references.append((_dotted(func.value), "object"))
+                    references.append((dotted_name(func.value, plain=True), "object"))
                 if (
                     func.attr == "validate_json"
                     and isinstance(func.value, ast.Call)
@@ -1148,7 +1137,7 @@ def _map(node: ast.expr, file: str, ctx: _Context, path: str) -> _Mapped:
     if isinstance(node, ast.BinOp) and isinstance(node.op, ast.BitOr):
         return _union([node.left, node.right], file, ctx, path, node)
     if isinstance(node, ast.Name | ast.Attribute):
-        return _named(_dotted(node), file, ctx, path, node)
+        return _named(dotted_name(node, plain=True), file, ctx, path, node)
     if isinstance(node, ast.Subscript):
         return _subscript(node, file, ctx, path)
     return _unmapped(ctx, file, node, ast.unparse(node))
@@ -1188,10 +1177,6 @@ def _named(
     return _unmapped(ctx, file, node, reference or ast.unparse(node), reason)
 
 
-def _is_none(node: ast.expr) -> bool:
-    return isinstance(node, ast.Constant) and node.value is None
-
-
 def _union(
     parts: list[ast.expr], file: str, ctx: _Context, path: str, node: ast.AST
 ) -> _Mapped:
@@ -1201,8 +1186,8 @@ def _union(
         node,
         ast.unparse(node),
         "null is accepted here and the subset has no null type"
-        if any(_is_none(item) for item in parts)
-        and len([i for i in parts if not _is_none(i)]) == 1
+        if any(is_none(item) for item in parts)
+        and len([i for i in parts if not is_none(i)]) == 1
         else "a Union has no equivalent in the subset",
     )
 
@@ -1363,7 +1348,7 @@ def _note_unknown_bases(
     noted = False
     for entry in _lineage(cls, ctx):
         for base in entry.node.bases:
-            reference = _dotted(base)
+            reference = dotted_name(base, plain=True)
             parent = _base(ctx.index, entry, base)
             if parent is None:
                 if reference.rpartition(".")[2] in _FIELDLESS_BASES:

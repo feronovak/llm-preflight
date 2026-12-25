@@ -20,7 +20,7 @@ from llm_preflight.pricing import (
 )
 from llm_preflight.redaction import redact_secrets
 from llm_preflight.retirements import retirement_verdict
-from llm_preflight.source_audit import audit_source, audit_source_text
+from llm_preflight.scan.audit import audit_source, audit_source_text
 
 PRICING_PAGE = "https://dev.meta.ai/docs/pricing-rate-limits"
 STANDARD_IDS = (

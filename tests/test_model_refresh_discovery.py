@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from llm_preflight.catalog import discover_models
-from llm_preflight.source_audit import audit_source_text
+from llm_preflight.scan.audit import audit_source_text
 
 
 @pytest.mark.parametrize(

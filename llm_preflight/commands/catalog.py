@@ -822,29 +822,30 @@ def catalog_main(argv: list[str]) -> None:
         args.output.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
         print(f"Wrote approved-model benchmark config to {args.output}")
         return
-    parser = common.Parser(prog=f"{common.display_command()} catalog {action}")
+    if action != "prepare":
+        common.Parser(prog=f"{common.display_command()} catalog").error(
+            "choose init, refresh, prepare, probe or test"
+        )
+    parser = common.Parser(prog=f"{common.display_command()} catalog prepare")
     parser.add_argument("config", type=Path)
     parser.add_argument("--against", type=Path, required=True)
-    if action == "prepare":
-        parser.add_argument("--output", type=Path, required=True)
-        parser.add_argument(
-            "--replace", action="store_true", help="replace an existing candidate plan"
-        )
-        args = parser.parse_args(rest)
-        forwarded = [
-            str(args.config),
-            "--against",
-            str(args.against),
-            "--write-config",
-            str(args.output),
-            "--all-unapproved",
-            "--select-candidates",
-        ]
-        if args.replace:
-            forwarded.append("--replace")
-        _watch_new_main(forwarded, include_approved=True)
-        return
-    parser.error("choose refresh or prepare")
+    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument(
+        "--replace", action="store_true", help="replace an existing candidate plan"
+    )
+    args = parser.parse_args(rest)
+    forwarded = [
+        str(args.config),
+        "--against",
+        str(args.against),
+        "--write-config",
+        str(args.output),
+        "--all-unapproved",
+        "--select-candidates",
+    ]
+    if args.replace:
+        forwarded.append("--replace")
+    _watch_new_main(forwarded, include_approved=True)
 
 
 _MODELS_USAGE = (

@@ -90,7 +90,10 @@ def interactive_input(prompt: str, *, json_output: bool = False) -> str:
 
 
 def max_age_days(value: str) -> int:
-    days = int(value)
+    try:
+        days = int(value)
+    except ValueError:
+        days = 0
     if not 1 <= days <= 3650:
         raise argparse.ArgumentTypeError("must be a whole number of days, 1 to 3650")
     return days

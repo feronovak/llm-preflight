@@ -6,6 +6,7 @@ import sys
 import urllib.error
 import urllib.request
 from datetime import date
+from pathlib import Path
 
 import pytest
 
@@ -438,7 +439,14 @@ def test_init_provider_foundry_refuses_with_example_hint(
     with pytest.raises(SystemExit) as caught:
         cli.main()
     assert caught.value.code == 2
-    assert "examples/foundry-mai-thinking-1.json" in capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert (
+        "https://github.com/feronovak/llm-preflight/blob/main/docs/guides/native-providers.md"
+        "#microsoft-foundry"
+    ) in err
+    assert "examples/" not in err
+    guide = Path("docs/guides/native-providers.md").read_text(encoding="utf-8")
+    assert "\n## Microsoft Foundry\n" in guide
     assert not target.exists()
 
 

@@ -221,7 +221,8 @@ route, which must be `https` and end `/openai/v1`, for example
 - The `foundry` provider is not yet live-smoked: it is tested with mocked
   fixtures only, so a real Foundry resource may still reveal differences.
 - `init --template provider --provider foundry` and `init --interactive` refuse,
-  because a starter cannot know your resource URL; copy the example and set
+  because a starter cannot know your resource URL; copy
+  [the example](../../examples/foundry-mai-thinking-1.json) and set
   `base_url`. `catalog init --providers foundry` refuses as for `zai`.
 - `deployment` and `deployment_type`, when set, are part of the route
   fingerprint, `--replay` and `models approve`; configs without it hash as before.
@@ -266,7 +267,8 @@ and no model listing, so the model ID is entered explicitly.
 - The `bedrock` provider is not yet live-smoked: it is tested with mocked
   fixtures only, so a real Bedrock endpoint may still reveal differences.
 - `init --template provider --provider bedrock` and `init --interactive` refuse,
-  because a starter cannot know your Region; copy the example and set
+  because a starter cannot know your Region; copy
+  [the example](../../examples/bedrock-amazon-ergo-1.0.json) and set
   `base_url`. `catalog init --providers bedrock` refuses as for `foundry`.
 
 ## Amazon Ergo

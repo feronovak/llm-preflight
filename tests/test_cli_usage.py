@@ -135,3 +135,14 @@ def test_change_plan_without_a_config_names_the_argument(monkeypatch, capsys):
         "--change-plan needs a benchmark config: llm-preflight CONFIG --change-plan [REF]"
         in err
     )
+
+
+@pytest.mark.parametrize("words", [("bogus",), ("bogus", "--help"), ("--bogus",)])
+def test_catalog_unknown_word_names_every_subcommand(monkeypatch, capsys, words):
+    code, _, err = _run_cli(monkeypatch, capsys, "catalog", *words)
+
+    assert code == 2
+    assert err == (
+        "llm-preflight catalog: error: choose init, refresh, prepare, probe or test\n"
+        "run llm-preflight catalog --help for usage\n"
+    )

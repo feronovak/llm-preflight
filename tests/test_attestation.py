@@ -1120,6 +1120,16 @@ def test_gate_freshness_boundary_under_a_shifted_clock(
     assert (code, report["reason_code"]) == (exit_code, reason_code)
 
 
+@pytest.mark.parametrize("value", ["abc", "1.5", ""])
+@pytest.mark.parametrize("argv", [("verify", "record.json"), ("gate",)])
+def test_max_age_days_error_names_the_accepted_value(monkeypatch, capsys, argv, value):
+    code, _, err = _run(monkeypatch, capsys, *argv, "--max-age-days", value)
+
+    assert code == 2
+    assert "must be a whole number of days, 1 to 3650" in err
+    assert "max_age_days value" not in err
+
+
 def test_gate_max_age_days_shortens_freshness(monkeypatch, capsys, tmp_path):
     _attest(monkeypatch, capsys, tmp_path)
 

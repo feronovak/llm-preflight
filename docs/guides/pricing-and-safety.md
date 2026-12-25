@@ -321,6 +321,13 @@ provider route stays. A token in a host name stays visible. A base URL that is n
 `https://host;tok=1`) prints as `[REDACTED]`. Prompts, model metadata, and retained failed responses can
 still contain business data: review result artifacts before sharing them.
 
+In the error saved for a failed request, custom header values, the API key,
+and the path segments and query values of a `base_url` that is not a public
+provider route are masked only when they are eight characters or longer, as
+written or escaped with backslashes, `\uXXXX` or `%XX`. A provider that echoes
+a shorter value, or encodes one another way (base64, HTML entities), leaves it
+in the error.
+
 Never commit `.env.production`, raw results, private prompts, or provider
 responses. See [SECURITY.md](../../SECURITY.md) to report a vulnerability.
 

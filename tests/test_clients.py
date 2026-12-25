@@ -1,4 +1,5 @@
 import hashlib
+import http.client
 import io
 import json
 import urllib.error
@@ -3918,3 +3919,114 @@ def test_saved_error_keeps_no_query_token(monkeypatch, query, echo):
 
     assert error.startswith("HTTP 400: ")
     assert "5e1d8c2a9b" not in error  # pragma: allowlist secret
+
+
+_ESCAPED_HEADER = "Basic aW52ZW50ZWQ6cGFzcw=="  # pragma: allowlist secret
+_SLASH_HEADER = "hdrtok/5e1d+8c2a9b"  # pragma: allowlist secret
+
+
+def _refused_error(monkeypatch, echo, **model):
+    def refuse(request, timeout):
+        raise urllib.error.HTTPError(
+            request.full_url, 400, "bad", {}, io.BytesIO(echo.encode())
+        )
+
+    monkeypatch.setattr("urllib.request.urlopen", refuse)
+    client = _adapter_client(monkeypatch, "compatible", **model)
+    error = client.run("Charged twice", {"retry": {"max_attempts": 1}})["error"]
+    assert error.startswith("HTTP 400: ")
+    return error
+
+
+@pytest.mark.parametrize(
+    ("header", "echo"),
+    [
+        (_ESCAPED_HEADER, r"Basic aW52ZW50ZWQ6cGFzcw\u003d\u003d"),
+        (_ESCAPED_HEADER, "aW52ZW50ZWQ6cGFzcw%3d%3D"),
+        (_SLASH_HEADER, r"hdrtok\/5e1d+8c2a9b"),
+        (_SLASH_HEADER, r"hdrtok/5e1d\u002B8c2a9b"),
+        (_SLASH_HEADER, r"hdrtok\\/5e1d\\u002b8c2a9b"),
+        (_SLASH_HEADER, "hdrtok%2f5e1d%2B8c2a9b"),
+        ('hdr"tok\\5e1d8c2a9b', r"hdr\"tok\\5e1d8c2a9b"),
+        ("hdr\ttok 5e1d8c2a9b", r"hdr\ttok+5e1d8c2a9b"),
+        ("hdrtök-5e1d8c2a9b", r"hdrt\u00f6k-5e1d8c2a9b"),
+        ("hdrtök-5e1d8c2a9b", "hdrt%C3%B6k-5e1d8c2a9b"),
+        ("hdrtök-5e1d8c2a9b", r"hdrt\xc3\xb6k-5e1d8c2a9b"),
+        ("hdrtök-5e1d8c2a9b", r"hdrt\xf6k-5e1d8c2a9b"),
+        ("hdr\U0001f511tok-5e1d8c2a9b", r"hdr\ud83d\udd11tok-5e1d8c2a9b"),
+    ],
+)
+def test_saved_error_keeps_no_escaped_secret(monkeypatch, header, echo):
+    error = _refused_error(monkeypatch, f"bad {echo} end", headers={"X-Pass": header})
+
+    assert error == "HTTP 400: bad [REDACTED] end"
+
+
+@pytest.mark.parametrize(
+    ("query", "echo"),
+    [
+        ("sig=qrytok/5e1d8c2a9b", "qrytok%2F5e1d8c2a9b"),
+        ("sig=qrytok%2F5e1d8c2a9b", "qrytok%2f5e1d8c2a9b"),
+    ],
+)
+def test_saved_error_keeps_no_re_encoded_query_token(monkeypatch, query, echo):
+    error = _refused_error(
+        monkeypatch,
+        f"bad {echo} end",
+        base_url=f"https://gateway.example.test/v1?{query}",
+    )
+
+    assert error == "HTTP 400: bad [REDACTED] end"
+
+
+@pytest.mark.parametrize(
+    ("header", "seen"),
+    [
+        (_SLASH_HEADER, "hdrtok\\"),
+        (_SLASH_HEADER, r"hdrtok\/5e1d\u00"),
+        (_SLASH_HEADER, "hdrtok%2F5e1d%2"),
+        (_SLASH_HEADER, r"hdrtok/5e1d\u002B8c2a"),
+        ("hdrtök-5e1d8c2a9b", "hdrt%C3"),
+        ("hdrtök-5e1d8c2a9b", r"hdrt\xc3"),
+        ("hdr\U0001f511tok-5e1d8c2a9b", r"hdr\ud83d"),
+    ],
+)
+def test_saved_error_keeps_no_part_of_a_cut_escaped_secret(monkeypatch, header, seen):
+    # The provider's reply is read up to 2,000 bytes, which `seen` ends.
+    echo = "x" * (2000 - len(seen)) + seen + "rest of the reply"
+
+    error = _refused_error(monkeypatch, echo, headers={"X-Pass": header})
+
+    assert "hdr" not in error
+
+
+def test_headers_that_are_not_an_object_are_a_failed_request(monkeypatch):
+    client = _adapter_client(monkeypatch, "compatible", headers=["X-Pass: value"])
+
+    sample = client.run("Charged twice", {"retry": {"max_attempts": 1}})
+
+    assert sample["ok"] is False
+    assert sample["failure_category"] == "provider_error"
+
+
+@pytest.mark.parametrize(
+    "fault",
+    [
+        http.client.InvalidURL(f"URL can't contain spaces '/{_PATH_SECRET} x/chat'"),
+        http.client.IncompleteRead(b""),
+    ],
+    ids=["invalid-url", "cut-body"],
+)
+def test_an_http_client_fault_is_a_failed_request(monkeypatch, fault):
+    def refuse(request, timeout):
+        raise fault
+
+    monkeypatch.setattr("urllib.request.urlopen", refuse)
+
+    sample = _secret_client(monkeypatch, "compatible").run(
+        "Charged twice", {"retry": {"max_attempts": 1}}
+    )
+
+    assert sample["ok"] is False
+    assert sample["failure_category"] == "provider_error"
+    assert _PATH_SECRET not in sample["error"]

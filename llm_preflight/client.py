@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import http.client
 import itertools
 import json
 import random
@@ -754,6 +755,17 @@ _ERROR_BODY_BYTES = 2000
 _MIN_SECRET_CHARS = 8
 # What reading a reply of an unexpected shape or depth raises.
 _MALFORMED_REPLY = (AttributeError, KeyError, IndexError, RecursionError)
+# Characters with a one-letter backslash escape that is not the character.
+_LETTER_ESCAPES = {"\b": "b", "\f": "f", "\n": "n", "\r": "r", "\t": "t"}
+# An escape, or the bytes of one non-ASCII character, that a cut left unfinished.
+_UNFINISHED_ESCAPE = re.compile(
+    r"(?:"
+    r"(?:(?:%|\\+x)[c-f][0-9a-f](?:(?:%|\\+x)[89ab][0-9a-f]){0,2})?"
+    r"(?:\\+(?:u[0-9a-f]{0,3}|x[0-9a-f]?)?|%[0-9a-f]?)?"
+    r"|\\+ud[89ab][0-9a-f]{2}"
+    r")\Z",
+    re.IGNORECASE,
+)
 
 
 def _request_secrets(model: dict[str, Any], api_key: str | None) -> list[str]:
@@ -762,53 +774,98 @@ def _request_secrets(model: dict[str, Any], api_key: str | None) -> list[str]:
     Longest first, so a whole value is masked before any part of it.
     """
     values = [api_key or ""]
-    for header in (model.get("headers") or {}).values():
+    headers = model.get("headers")
+    # Any other shape fails the request, and that error must still be saved.
+    for header in headers.values() if isinstance(headers, dict) else ():
         # A server may echo only the token of a "Scheme token" value.
         values += [str(header), *str(header).split()]
     base_url = model["base_url"]
     if mask_base_url(base_url) != base_url:
         parts = urllib.parse.urlsplit(base_url)
         values += parts.path.split("/")
-        # As sent and decoded: a server may echo either. A part without `=` is
-        # masked whole.
+        # A query part without `=` is masked whole.
         for part in parts.query.split("&"):
             name, equals, value = part.partition("=")
             raw = value if equals else name
             values += [raw, urllib.parse.unquote_plus(raw)]
-    forms = {
+    secrets = {
         form
         for value in values
-        for form in (
-            value,
-            value.strip(),
-            urllib.parse.unquote(value),
-            # As JSON and as the bytes repr of an `http.client` message.
-            json.dumps(value)[1:-1],
-            repr(value.encode())[2:-1],
-        )
+        for form in (value, value.strip(), urllib.parse.unquote(value))
         if len(form) >= _MIN_SECRET_CHARS
     }
-    return sorted(forms, key=len, reverse=True)
+    return sorted(secrets, key=len, reverse=True)
+
+
+def _spellings(token: str) -> str:
+    """A pattern for one character, as it is or as a server may escape it.
+
+    A run of backslashes is one token: matched one by one, escaped runs would
+    backtrack without bound.
+    """
+    char, count = token[0], len(token)
+    utf8 = char.encode("utf-8", "surrogatepass")
+    utf16 = char.encode("utf-16-be", "surrogatepass")
+    # One to four backslashes: an escape may itself be escaped again.
+    slashes = r"\\{1,4}"
+    forms = [
+        "".join(
+            f"{slashes}u(?i:{utf16[at : at + 2].hex()})"
+            for at in range(0, len(utf16), 2)
+        ),
+        "".join(f"%(?i:{byte:02x})" for byte in utf8),
+        "".join(f"{slashes}x(?i:{byte:02x})" for byte in utf8),
+    ]
+    if ord(char) < 256:
+        # `http.client` shows a header value as Latin-1 bytes.
+        forms.append(f"{slashes}x(?i:{ord(char):02x})")
+    if char in _LETTER_ESCAPES:
+        forms.append(slashes + _LETTER_ESCAPES[char])
+    if char == " ":
+        forms.append(r"\+")
+    if char == "\\":
+        forms = [f"(?:{form}){{{count}}}" for form in forms]
+        forms.append(rf"\\{{{count},{4 * count}}}")
+    else:
+        forms.append(r"\\{0,4}" + re.escape(char))
+    return f"(?:{'|'.join(forms)})"
+
+
+def _cut_start(text: str, units: list[re.Pattern[str]]) -> int:
+    """Where `text` ends in the first part of a secret, else its length."""
+    for start in range(len(text)):
+        end = start
+        for unit in units:
+            match = unit.match(text, end)
+            if not match:
+                break
+            end = match.end()
+            if end == len(text):
+                return start
+    return len(text)
 
 
 def _without_secrets(text: str, secrets: list[str], cut: bool = False) -> str:
     """`text` with each secret masked; `cut` says the text was truncated."""
-    for secret in secrets:
-        text = text.replace(secret, REDACTED)
+    spelled = [
+        [_spellings(token) for token in re.findall(r"\\+|.", secret, re.DOTALL)]
+        for secret in secrets
+    ]
+    for units in spelled:
+        text = re.sub("".join(units), REDACTED, text)
     if not cut:
         return text
     # The cut may have left the start of a secret at the end.
-    text = text.rstrip("\ufffd")
-    partial = max(
-        (
-            size
-            for secret in secrets
-            for size in range(1, len(secret))
-            if text.endswith(secret[:size])
-        ),
-        default=0,
-    )
-    return text[: len(text) - partial]
+    text = _UNFINISHED_ESCAPE.sub("", text.rstrip("\ufffd"))
+    return text[
+        : min(
+            (
+                _cut_start(text, [re.compile(unit) for unit in units])
+                for units in spelled
+            ),
+            default=len(text),
+        )
+    ]
 
 
 class _StoppedEarly(ValueError):
@@ -956,7 +1013,7 @@ class ProviderClient(ABC):
                     cut=len(body) == _ERROR_BODY_BYTES,
                 )
                 error = f"HTTP {exc.code}: {detail}"
-            except (OSError, ValueError, TypeError) as exc:
+            except (OSError, ValueError, TypeError, http.client.HTTPException) as exc:
                 category = _classify_exception(exc)
                 error = _without_secrets(
                     str(exc), _request_secrets(self.model, api_key)

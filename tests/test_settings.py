@@ -21,6 +21,7 @@ from llm_preflight import (
     runner,
 )
 from llm_preflight.cli import main
+from llm_preflight.commands import catalog as catalog_commands
 from llm_preflight.commands import init as init_command
 from llm_preflight.commands.catalog import catalog_output
 from llm_preflight.config import (
@@ -371,6 +372,89 @@ def test_explicit_max_tokens_of_a_prompt_beats_its_own_preset() -> None:
     }
 
     assert client.reply_limit(profile_request_options({}, profile)) == 900
+
+
+def _two_prompts(preset: str) -> dict[str, Any]:
+    """Prompt `own` sets `max_tokens`; prompt `filled` leaves it to the preset."""
+    config = _base()
+    del config["prompt"]
+    config["presets"] = [preset]
+    config["prompts"] = [
+        {"name": "own", "prompt": "hi", "request": {"max_tokens": 900}},
+        {"name": "filled", "prompt": "hi"},
+    ]
+    return config
+
+
+@pytest.mark.parametrize("preset", ["low-latency", "structured"])
+def test_a_replay_sends_the_limits_of_the_saved_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, preset: str
+) -> None:
+    sent: list[int] = []
+    run = client.MockClient.run
+
+    def record(self: Any, prompt: str, options: dict[str, Any]) -> dict[str, Any]:
+        sent.append(client.reply_limit(options))
+        return run(self, prompt, options)
+
+    monkeypatch.setattr(client.MockClient, "run", record)
+    path = _write(tmp_path, _two_prompts(preset))
+    mock_run(str(path), "--tests", "own,filled", "--output-dir", str(tmp_path / "out"))
+    result = next((tmp_path / "out").glob("*[0-9a-f].json"))
+
+    mock_run(
+        "--replay",
+        str(result),
+        "--tests",
+        "own,filled",
+        "--no-save",
+        "--trust-result-routes",
+    )
+
+    assert sent == [900, 256, 900, 256]
+
+
+@pytest.mark.parametrize("writer", ["export", "prepare", "test"])
+def test_a_written_config_keeps_the_limits(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, writer: str
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    config = _two_prompts("low-latency")
+    # `catalog prepare` writes only a capped plan of models it can smoke test.
+    config["models"][0].update(catalog_type="text-ready", capabilities={"adapter": "x"})
+    config.update(max_requests=10, max_estimated_cost_usd=1)
+    watch = _write(tmp_path, config)
+    approved = tmp_path / "approved.json"
+    row = {**_base()["models"][0], "model": "n"}
+    approved.write_text(json.dumps({"models": [row], "approvals": []}))
+    written = tmp_path / "written.json"
+    monkeypatch.setattr(
+        catalog_commands,
+        "interactive_catalog_candidate_selection",
+        lambda candidates, **_: candidates,
+    )
+    if writer == "export":
+        config = interactive._export_config(load_prepared_config(watch))
+        written.write_text(json.dumps(config))
+    else:
+        flag = "--against" if writer == "prepare" else "--approved"
+        cli(
+            "catalog",
+            writer,
+            str(watch),
+            flag,
+            str(approved),
+            "--output",
+            str(written),
+        )
+
+    prepared = load_prepared_config(written)
+
+    limits = {
+        name: client.reply_limit(select_custom_prompt(prepared, name)["request"])
+        for name in ("own", "filled")
+    }
+    assert limits == {"own": 900, "filled": 256}
 
 
 def test_preset_on_a_non_object_provider_option_is_a_config_error(

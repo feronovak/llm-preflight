@@ -30,6 +30,7 @@ from ..client import PROVIDER_DEFAULTS
 from ..config import load_json, load_prepared_config
 from ..contracts import without_prompt_files
 from ..eligibility import smoke_eligibility_report
+from ..presets import saved_config
 from ..private_files import write_private_text
 from ..redaction import redact_secrets
 from ..runner import benchmark_run_lock
@@ -447,7 +448,7 @@ def _watch_new_main(
         raise ValueError(
             f"{args.write_config} already exists; use --replace to update it"
         )
-    config = without_prompt_files(watch_config)
+    config = saved_config(without_prompt_files(watch_config))
     config["models"] = catalog_output(candidates)
     config["discovery"] = []
     plan = redact_secrets(config)
@@ -812,8 +813,8 @@ def catalog_main(argv: list[str]) -> None:
         approved_config = _load_approved_routes(args.approved)
         if not approved_config.get("models"):
             raise ValueError(f"{args.approved} has no approved models yet")
-        config = without_prompt_files(
-            build_approved_config(watch_config, approved_config)
+        config = saved_config(
+            without_prompt_files(build_approved_config(watch_config, approved_config))
         )
         args.output.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
         print(f"Wrote approved-model benchmark config to {args.output}")

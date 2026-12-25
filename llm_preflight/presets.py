@@ -10,6 +10,22 @@ class PresetLimit(int):
     """An output limit a preset filled, so it can give way to an explicit one."""
 
 
+def is_preset_limit(request: dict[str, Any], presets: Any) -> bool:
+    """Whether `request` holds a limit that `presets` fill again on load. Read
+    back as a plain number, it would pass for the owner's own."""
+    filled = isinstance(request.get("max_output_tokens"), PresetLimit)
+    return filled and bool({"low-latency", "structured"} & set(presets or []))
+
+
+def saved_config(config: dict[str, Any]) -> dict[str, Any]:
+    """A prepared config to write as a config file, without such a limit."""
+    request = config.get("request")
+    if request is None or not is_preset_limit(request, config.get("presets")):
+        return config
+    kept = {key: value for key, value in request.items() if key != "max_output_tokens"}
+    return {**config, "request": kept}
+
+
 def preset_warnings(
     config: dict[str, Any], models: list[dict[str, Any]]
 ) -> list[dict[str, str]]:

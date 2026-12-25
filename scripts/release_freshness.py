@@ -26,7 +26,7 @@ from llm_preflight.config import (
 from llm_preflight.model_data import BUNDLED_BEHAVIOURS
 from llm_preflight.pricing import pricing_check_passes, pricing_coverage_report
 from llm_preflight.retirements import DEFAULT_MAX_AGE_DAYS, today_utc
-from llm_preflight.source_audit import audit_source
+from llm_preflight.scan.audit import audit_source
 
 EXAMPLES = (
     "current-model-comparison",

@@ -7,8 +7,8 @@ from datetime import date
 import pytest
 
 from llm_preflight import cli, mcp, retirement_pr
-from llm_preflight.model_positions import naming_spans, scan_positions
-from llm_preflight.source_audit import audit_source, audit_source_text
+from llm_preflight.scan.audit import audit_source, audit_source_text
+from llm_preflight.scan.formats import naming_spans, scan_positions
 
 TODAY = date(2026, 12, 23)
 

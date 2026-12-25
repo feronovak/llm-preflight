@@ -9,8 +9,9 @@ from pathlib import Path
 
 import pytest
 
-from llm_preflight import call_sites, cli, model_data, model_positions, retirements
-from llm_preflight.source_audit import audit_source
+from llm_preflight import call_sites, cli, model_data, retirements
+from llm_preflight.scan import changes, python
+from llm_preflight.scan.audit import audit_source
 
 ROOT = Path(__file__).resolve().parent.parent
 TODAY = date(2026, 12, 23)
@@ -849,9 +850,7 @@ def test_second_sdk_needs_only_a_shape_and_rows(tmp_path, monkeypatch):
         "provider": "openai",
         "api": "chat",
     }
-    monkeypatch.setattr(
-        model_positions, "SDK_SHAPES", (*model_positions.SDK_SHAPES, shape)
-    )
+    monkeypatch.setattr(python, "SDK_SHAPES", (*python.SDK_SHAPES, shape))
     overlay = _overlay(
         tmp_path,
         call_rules={
@@ -2001,7 +2000,7 @@ def test_a_scan_inside_a_package_still_matches_its_name(tmp_path):
 
 def test_a_name_is_searched_only_in_texts_that_hold_the_module(monkeypatch):
     searched = []
-    compile_ = call_sites.re.compile
+    compile_ = changes.re.compile
 
     class Spy:
         def __init__(self, pattern):
@@ -2011,8 +2010,8 @@ def test_a_name_is_searched_only_in_texts_that_hold_the_module(monkeypatch):
             searched.append(text)
             return self.real.search(text)
 
-    monkeypatch.setattr(call_sites.re, "compile", Spy)
-    spells = call_sites._spells("config.py", ("config",), {"TEMP"})
+    monkeypatch.setattr(changes.re, "compile", Spy)
+    spells = changes._spells("config.py", ("config",), {"TEMP"})
 
     assert not spells("TEMP = 1\n")
     assert spells("import config\nconfig.TEMP = 1\n")

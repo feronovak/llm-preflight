@@ -8,10 +8,11 @@ from pathlib import Path
 
 import pytest
 
-from llm_preflight import cli, mcp, model_positions, retirement_pr, source_audit
+from llm_preflight import cli, mcp, retirement_pr
 from llm_preflight.pricing import PUBLIC_PRICING
 from llm_preflight.retirements import PUBLIC_RETIREMENTS
-from llm_preflight.source_audit import audit_source, audit_source_text
+from llm_preflight.scan import audit, formats
+from llm_preflight.scan.audit import audit_source, audit_source_text
 
 TODAY = date(2026, 12, 23)
 MARK = "zzmark"
@@ -337,8 +338,8 @@ def test_the_bundled_ids_are_collected_once_per_file(monkeypatch):
         collected.append(None)
         return frozenset()
 
-    monkeypatch.setattr(model_positions, "bundled_ids", counted)
-    monkeypatch.setattr(source_audit, "bundled_ids", counted)
+    monkeypatch.setattr(formats, "bundled_ids", counted)
+    monkeypatch.setattr(audit, "bundled_ids", counted)
     text = "".join(f"model_key: zz-{index}\nmodel: zz-{index}\n" for index in range(50))
 
     audit_source_text(Path("c.yaml"), text)

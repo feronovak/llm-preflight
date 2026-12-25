@@ -120,8 +120,14 @@ critical-paths:       # a wrong verdict here ships a cost or trust figure users 
   - llm_preflight/decision.py # a wrong pass/inconclusive verdict ships a trust or cost decision users act on
   - llm_preflight/reporting.py # its --audit-source exit code and the gate and dry-run text are what a user acts on
   - llm_preflight/retirements.py # a wrong retirement verdict fails or passes a user's CI gate
-  - llm_preflight/source_audit.py # its decision drives the --audit-source --ci exit code
-  - llm_preflight/model_positions.py # what it finds sets that exit code and what retirement_pr edits
+  - llm_preflight/scan/audit.py # its decision drives the --audit-source --ci exit code
+  - llm_preflight/scan/files.py # a file it leaves out is never checked
+  - llm_preflight/scan/positions.py # what counts as a model sets that exit code and what retirement_pr edits
+  - llm_preflight/scan/formats.py # what it finds in JSON, TOML and scripts is reported and edited
+  - llm_preflight/scan/yaml.py # what it finds in YAML is reported and edited
+  - llm_preflight/scan/python.py # what it finds in Python is reported and edited
+  - llm_preflight/scan/calls.py # a wrong "nothing to change" ships a call that fails after the swap
+  - llm_preflight/scan/changes.py # a missed change to a constant judges a call by the wrong value
   - llm_preflight/call_sites.py # a wrong "nothing to change" ships a call that fails after the swap
   - llm_preflight/migrate.py # its report names the replacement a user adopts for a retired model
   - llm_preflight/retirement_pr.py # it edits a user repo to a replacement ID and gates the one paid check

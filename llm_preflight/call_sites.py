@@ -1,6 +1,6 @@
 """Advisory check of SDK calls: what still breaks after a model swap.
 
-`model_positions` reads the calls; `judge` tests them against the rules and
+`scan.calls` reads the calls; `judge` tests them against the rules and
 per-model behaviour of the models data. No model ID is named here, and nothing
 imports or runs the scanned code. Anything that cannot be read is listed as not
 checked, never as clean.
@@ -9,27 +9,14 @@ checked, never as clean.
 from __future__ import annotations
 
 import ast
-import re
 from collections.abc import Callable, Iterable
-from dataclasses import replace
 from datetime import date
-from pathlib import PurePath
 from typing import Any
 
 from . import constants
 from .model_data import active, behaviour, behaviour_models, call_rules
-from .model_positions import (
-    ABSENT,
-    NOTHING_OUTSIDE,
-    UNKNOWN,
-    Call,
-    Module,
-    Outside,
-    imports_sdk,
-    outside_changes,
-    python_calls,
-)
 from .retirements import DEFAULT_MAX_AGE_DAYS, retirement_verdict
+from .scan.calls import ABSENT, UNKNOWN, Call
 
 _KWARGS = "**kwargs"
 # A number the API requires beside the values its limits apply to.
@@ -42,184 +29,6 @@ _REPLACEMENT = "named replacement of a retired or retiring model"
 _CHOSEN = "model chosen as the target"
 _LEAVING = ", which is "  # before the status of a chosen target that is leaving
 _REVIEWED = "; behaviour data reviewed "  # ends the reason of an old row
-# Arguments other SDKs' `messages.create` takes and Anthropic's does not.
-_OTHER_SDKS = frozenset({"body", "from_", "thread_id", "to"})
-
-
-def read_calls(
-    text: str,
-    path: str,
-    provider_of: Callable[[str], str | None],
-    outside: Outside = NOTHING_OUTSIDE,
-) -> list[Call] | None:
-    """The calls of one Python file to judge; None when it does not parse.
-
-    A call counts when its file imports the SDK module, when its literal model
-    belongs to the SDK's provider, or when it passes `max_tokens` and a model
-    that cannot be read. A call with unreadable arguments that meets none of
-    these is marked `needs_evidence` (see `with_evidence`).
-    """
-    calls = python_calls(text)
-    if calls is None:
-        return None
-    again = calls
-    if outside != NOTHING_OUTSIDE:
-        # Paired by position: the file alone decides which calls count.
-        reread = python_calls(text, outside) or calls
-        again = [replace(new, first=old) for old, new in zip(calls, reread)]
-    found = []
-    for old, new in zip(calls, again):
-        if _counts(old, provider_of):
-            found.append(replace(new, path=path))
-        elif _may_count(old):
-            found.append(replace(new, path=path, needs_evidence=True))
-    return found
-
-
-def _counts(call: Call, provider_of: Callable[[str], str | None]) -> bool:
-    """Whether a call counts on what its own file shows."""
-    if "model" not in call.arguments and not call.unread:
-        return False
-    return call.imported or _may_be_providers(call, provider_of)
-
-
-def _may_count(call: Call) -> bool:
-    """Whether unreadable arguments may hide a call to the provider."""
-    return (
-        call.unread
-        and not call.imported
-        and call.literal("model") is None
-        and not call.via_threads
-        and not _OTHER_SDKS & call.arguments.keys()
-    )
-
-
-def with_evidence(
-    calls: list[Call], references: list[dict[str, Any]], sources: Iterable[str]
-) -> list[Call]:
-    """The calls, without those marked `needs_evidence` for a provider that no
-    scanned file imports or names a model of.
-
-    `sources` are the texts of the scanned Python files.
-    """
-    pending = {call.provider for call in calls if call.needs_evidence}
-    if not pending:
-        return calls
-    used = {item["provider"] for item in references}
-    texts = list(sources)
-    used |= {
-        provider
-        for provider in pending - used
-        if any(imports_sdk(text, provider) for text in texts)
-    }
-    return [call for call in calls if not call.needs_evidence or call.provider in used]
-
-
-def changed_outside(
-    calls: list[Call], sources: dict[str, str], root: str
-) -> dict[str, Outside]:
-    """By path, the module constants of `calls` that a scanned file changes.
-
-    `sources` are the scanned Python files, and `root` the scanned directory's name.
-    """
-    wanted: dict[str, set[str]] = {}
-    for call in calls:
-        if call.scope.constants:
-            wanted.setdefault(call.path, set()).update(call.scope.constants)
-    if not wanted:
-        return {}
-    modules = {path: _module(path, root) for path in sources}
-    by_name: dict[str, list[str]] = {}
-    for path, module in modules.items():
-        by_name.setdefault(module[-1], []).append(path)
-    spelled = [_spells(path, modules[path], names) for path, names in wanted.items()]
-    stems = {modules[path][-1] for path in wanted}
-    known = set(modules.values()) - {(root,)}  # the scanned directory itself
-    found: dict[str, dict[str, set[str]]] = {}
-    for path, text in sources.items():
-        if not any(spells(text) for spells in spelled):
-            continue
-        init = ("__init__",) if _is_package(path) else ()
-        changes = set(outside_changes(text, modules[path] + init, root, stems))
-        for module, name, kind in changes:
-            for target in _named(module, path, modules, by_name, known):
-                if target in wanted and name in wanted[target] | {"*"}:
-                    found.setdefault(target, {}).setdefault(kind, set()).add(name)
-    return {
-        path: Outside(**{kind: frozenset(names) for kind, names in kinds.items()})
-        for path, kinds in found.items()
-    }
-
-
-def _is_package(path: str) -> bool:
-    return PurePath(path).stem == "__init__"
-
-
-def _module(path: str, root: str) -> Module:
-    """A file's dotted name below the scanned root; a package is its directory."""
-    file = PurePath(path)
-    parts = (*file.parent.parts, file.stem)  # `with_suffix` rejects `..py`
-    return (parts[:-1] if _is_package(path) else parts) or (root,)
-
-
-def _spells(path: str, module: Module, names: set[str]) -> Callable[[str], bool]:
-    """Whether a text can name the module and one of its constants at all.
-
-    A cheap test that spares parsing every file a second time.
-    """
-    words = sorted({*names, "setattr", "delattr"})
-    constant = re.compile(rf"\b(?:{'|'.join(map(re.escape, words))})\b")
-
-    def changes(text: str) -> bool:
-        return any(w in text for w in words) and bool(constant.search(text))
-
-    if _is_package(path):  # `from . import NAME` does not spell the package
-        return changes
-    last = module[-1]
-    stem = re.compile(rf"\b{re.escape(last)}\b")
-    # The plain search first: it is far cheaper over many files.
-    return lambda text: last in text and bool(stem.search(text)) and changes(text)
-
-
-def _named(
-    module: Module,
-    importer: str,
-    modules: dict[str, Module],
-    by_name: dict[str, list[str]],
-    known: set[Module],
-) -> list[str]:
-    """The files an import in `importer` can mean.
-
-    A module beside the importer comes first, with any of the same name in a
-    directory above it: which one is meant depends on where Python is started.
-    Then every file whose path ends in the whole name. Last, a file whose whole
-    path ends the name, as with `app.py` scanned inside `pkg`, unless the part
-    before it is a scanned module, which then holds the name itself.
-    """
-    here: Module | None = PurePath(importer).parent.parts
-    if not module[0]:  # relative to a package named at run time
-        module, here = module[1:], None
-    paths = by_name.get(module[-1], [])
-    if here is not None and any(modules[p] == here + module for p in paths):
-        above = {here[:depth] + module for depth in range(len(here) + 1)}
-        return [p for p in paths if modules[p] in above]
-    if fits := [p for p in paths if modules[p][-len(module) :] == module]:
-        return fits
-    for size in range(len(module) - 1, 0, -1):
-        if fits := [p for p in paths if modules[p] == module[-size:]]:
-            before = module[:-size]
-            holds = before in known or (here is not None and here + before in known)
-            return [] if holds else fits
-    return []
-
-
-def _may_be_providers(call: Call, provider_of: Callable[[str], str | None]) -> bool:
-    """Without the import: the provider's literal model, or an unreadable one
-    in a call that passes `max_tokens`, which the SDK requires."""
-    model = call.literal("model")
-    if model is None:
-        return "model" in call.arguments and "max_tokens" in call.arguments
-    return provider_of(model) == call.provider
 
 
 def _is_accepted(value: Any, accepted: list[Any]) -> bool:
@@ -345,8 +154,6 @@ _MATCH: dict[str, _Matcher] = {
     "last_message_role": _last_message_role,
     "reads_first_block": _reads_first_block,
 }
-
-
 # What a condition of a behaviour entry finds: (field, effect, message and fix),
 # and the fields it could not read.
 _Conditional = tuple[list[tuple[str, str, dict[str, str]]], set[str]]

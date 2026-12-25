@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from llm_preflight import retirements
-from llm_preflight.source_audit import audit_source, audit_source_text
+from llm_preflight.scan.audit import audit_source, audit_source_text
 
 TODAY = date(2026, 10, 9)
 

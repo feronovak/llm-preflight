@@ -3512,33 +3512,74 @@ def test_the_last_class_of_a_very_long_chain_is_drafted(tmp_path, files, target)
     assert list(_schema(report)["properties"]) == [f"f{n}" for n in range(1200)]
 
 
-@pytest.mark.parametrize(
-    ("between", "fields"),
-    [
-        ("from b import Mid", ["x", "z"]),
-        ("from c import Mid", ["x", "z"]),
-        ("import b", ["x", "z"]),
-        # Nothing here runs b.py, so b.py finds the whole of a.py.
-        ("import json", ["y", "z"]),
-        ("def later():\n    import b", ["y", "z"]),
-    ],
-)
-def test_an_import_takes_the_declaration_that_was_there_when_it_ran(
-    tmp_path, between, fields
-):
-    model = "class Base(BaseModel):\n    {}: int\n\n"
+_HEADER = "from pydantic import BaseModel\n\n"
+_MODEL = "class Base(BaseModel):\n    {}: int\n\n"
+_MID = "class Mid(Base):\n    z: int\n"
+
+
+def _redeclared(tmp_path, between, b=None, first=None):
+    first = first or _MODEL.format("x")
     _files(
         tmp_path,
         {
-            "a.py": "from pydantic import BaseModel\n\n"
-            + model.format("x")
-            + f"{between}\n\n"
-            + model.format("y"),
-            "b.py": "from a import Base\n\nclass Mid(Base):\n    z: int\n",
-            "c.py": "from b import Mid\n",
+            "a.py": f"{_HEADER}{first}{between}\n\n" + _MODEL.format("y"),
+            "b.py": b or f"from a import Base\n\n{_MID}",
+            "c.py": "import b\n",
+            "base.py": _HEADER + _MODEL.format("x"),
         },
     )
+    return build_report(tmp_path, "b.py:Mid")
 
-    report = build_report(tmp_path, "b.py:Mid")
 
-    assert list(_schema(report)["properties"]) == fields
+@pytest.mark.parametrize(
+    ("between", "first"),
+    [
+        ("from b import Mid", None),
+        ("import b", None),
+        ("import c", None),
+        ("from b import Mid", "from base import Base\n\n"),
+    ],
+)
+def test_a_base_that_depends_on_when_the_import_ran_is_not_inferred(
+    tmp_path, between, first
+):
+    # The last case takes the first declaration from an import, not from a class.
+    report = _redeclared(tmp_path, between, first=first)
+
+    assert list(_schema(report)["properties"]) == ["z"]
+    assert _not_inferred(report) == ["Base"]
+
+
+@pytest.mark.parametrize(
+    ("between", "b"),
+    [
+        # Nothing here runs b.py, so b.py finds the whole of a.py.
+        ("import json", None),
+        ("def later():\n    import b", None),
+        # This import runs after both files, so it finds the last declaration.
+        (
+            "import b",
+            "import a\n\ndef build():\n    from a import Base\n\n"
+            + textwrap.indent(_MID, "    "),
+        ),
+    ],
+)
+def test_a_base_imported_after_its_file_has_run_is_the_last_one(tmp_path, between, b):
+    report = _redeclared(tmp_path, between, b)
+
+    assert list(_schema(report)["properties"]) == ["y", "z"]
+    assert report["not_inferred"] == []
+
+
+def test_a_large_import_cycle_with_a_redeclared_base_is_read_quickly(tmp_path):
+    between = _MODEL.format("x") + "import m0\n\n" + _MODEL.format("y")
+    files = {"a.py": _HEADER + between}
+    for n in range(800):
+        classes = "".join(f"class K{k}(Base):\n    f: int\n\n" for k in range(5))
+        files[f"m{n}.py"] = f"import m{(n + 1) % 800}\nfrom a import Base\n\n{classes}"
+    _files(tmp_path, files)
+    started = time.monotonic()
+
+    build_report(tmp_path, "m0.py:K0")
+
+    assert time.monotonic() - started < 5

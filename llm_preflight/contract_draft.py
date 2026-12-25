@@ -131,6 +131,8 @@ _Meanings = dict[int, "_Class | None"]
 # A name in a file, or in what a group of files hands on through `import *`.
 _Place = tuple[str | int, str]
 _Fields = dict[str, tuple[_Class, ast.AnnAssign]]
+# name -> line, name where taken from, and the file an import there runs
+_Bound = dict[str, list[tuple[int, str, str | None]]]
 
 
 @dataclass
@@ -177,6 +179,8 @@ class _Index:
     starred: dict[tuple[str, str], _Meanings] = field(default_factory=dict)
     stars: _Stars | None = None  # built on the first `import *` lookup
     trees: dict[str, ast.Module] = field(default_factory=dict)
+    bound: dict[str, _Bound] = field(default_factory=dict)
+    reached: dict[str, dict[str, int]] = field(default_factory=dict)
 
 
 @dataclass
@@ -711,40 +715,50 @@ def _starred(index: _Index, name: str, file: str, at: _At) -> _Class | None:
     return classes[0] if len(classes) == 1 else None
 
 
-def _run_imports(index: _Index, file: str) -> list[tuple[int, str]]:
-    """The line and file of each import that runs as `file` is imported."""
-    found: list[tuple[int, str]] = []
+def _bound(index: _Index, file: str) -> _Bound:
+    """What `file` binds as it is imported, blocks and functions aside."""
+    if file in index.bound:
+        return index.bound[file]
+    bound = index.bound[file] = {}
     for node in index.trees[file].body:
-        if isinstance(node, ast.Import):
-            modules = [(0, alias.name.split(".")) for alias in node.names]
-        elif isinstance(node, ast.ImportFrom):
-            module = node.module.split(".") if node.module else []
-            modules = [(node.level, [*module, a.name]) for a in node.names]
-            modules.append((node.level, module))
-        else:
+        if isinstance(node, ast.ClassDef):
+            bound.setdefault(node.name, []).append((node.lineno, "", None))
+        if not isinstance(node, ast.Import | ast.ImportFrom):
             continue
-        files = (_module_file(index, level, parts, file) for level, parts in modules)
-        found += [(node.lineno, source) for source in files if source]
-    return found
+        level = getattr(node, "level", 0)
+        module = getattr(node, "module", None)
+        head = module.split(".") if module else []
+        for alias in node.names:
+            other = _module_file(index, level, [*head, *alias.name.split(".")], file)
+            other = other or _module_file(index, level, head, file)
+            name = alias.asname or alias.name
+            bound.setdefault(name, []).append((node.lineno, alias.name, other))
+    return bound
 
 
-def _ran_back(index: _Index, source: str, file: str, name: str) -> int | None:
-    """The line of `source` that runs `file`, which then sees `name` as of there."""
-    declared = [i for i in index.classes.get(name, []) if i.file == source]
-    if sum(not i.outer for i in declared) < 2:
-        return None
-    if source not in (other for _, other in _run_imports(index, file)):
-        return None
-    seen = {source}
-    for line, first in _run_imports(index, source):
-        pending = [first]
-        for other in pending:  # grows while it is read
-            if other == file:
-                return line
-            if other not in seen:
-                seen.add(other)
-                pending += [found for _, found in _run_imports(index, other)]
-    return None
+def _reached(index: _Index, source: str) -> dict[str, int]:
+    """Each file that importing `source` runs, at the line of `source` that does."""
+    if source not in index.reached:
+        reached = index.reached[source] = {}
+        found = (item for items in _bound(index, source).values() for item in items)
+        for line, _, first in sorted(item for item in found if item[2]):
+            pending = [first]
+            for file in pending:  # grows while it is read
+                if file and file not in reached:
+                    reached[file] = line
+                    pending += [f for v in _bound(index, file).values() for *_, f in v]
+    return index.reached[source]
+
+
+def _order_decides(index: _Index, file: str, name: str) -> bool:
+    """Whether what `file` imports as `name` turns on which file runs first."""
+    found = _bound(index, file).get(name, [])
+    if len(found) != 1 or not found[0][2]:
+        return False
+    _, there, source = found[0]
+    lines = [line for line, _, _ in _bound(index, source).get(there, [])]
+    line = _reached(index, source).get(file) if len(lines) > 1 else None
+    return line is not None and min(lines) < line < max(lines)
 
 
 def _follow(
@@ -782,10 +796,7 @@ def _follow(
     for level, target in imported.get(head, []):
         full = [*target, *rest]
         source = _module_file(index, level, full[:-1], file)
-        if not source:
-            continue
-        ran = None if rest else _ran_back(index, source, file, full[-1])
-        found = _follow(index, full[-1], source, seen, _At(line=ran))
+        found = _follow(index, full[-1], source, seen, _At()) if source else None
         if found is not None:
             return found
     # With a star import, the name comes through it or is not known.
@@ -1329,7 +1340,11 @@ def _enum_class(cls: _Class, ctx: _Context) -> _Mapped:
 
 def _bases(cls: _Class, ctx: _Context) -> list[_Class]:
     """The direct bases that are models and were read, as written."""
-    found = (_base(ctx.index, cls, base) for base in cls.node.bases)
+    found = (
+        _base(ctx.index, cls, base)
+        for base in cls.node.bases
+        if not _order_decides(ctx.index, cls.file, _dotted(base))
+    )
     return [parent for parent in found if parent is not None and parent.kind]
 
 
@@ -1405,7 +1420,11 @@ def _note_unknown_bases(
         for base in entry.node.bases:
             reference = _dotted(base)
             parent = _base(ctx.index, entry, base)
-            if parent is None:
+            if _order_decides(ctx.index, entry.file, reference):
+                reason = (
+                    "which declaration is imported depends on which file runs first"
+                )
+            elif parent is None:
                 if reference.rpartition(".")[2] in _FIELDLESS_BASES:
                     continue
                 reason = "this base was not found in the files read, so its fields are unknown"

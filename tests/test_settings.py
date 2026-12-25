@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import io
 import json
 import sys
+import urllib.error
 import urllib.request
+from email.message import Message
 from pathlib import Path
 from typing import Any
 
@@ -198,6 +201,35 @@ _WRONG = [
             ("as_of", 20261220),
             ("service_tier", ["priority"]),
         )
+    ),
+    *(
+        ({"models": [{"model": "m", "adapter": name}]}, "models[0].adapter")
+        for name in ("openai_response", "", None)
+    ),
+    ({"aliases": {"a": {"model": "m", "adapter": "x"}}}, "aliases.a.adapter"),
+    *(
+        ({"request": {"retry": {"retry_on": words}}}, "request.retry.retry_on")
+        for words in (["time_out"], ["timeout", "x"])
+    ),
+    (
+        {
+            "prompts": [
+                {
+                    "name": "p",
+                    "prompt": "a",
+                    "request": {"retry": {"retry_on": ["x"]}},
+                }
+            ]
+        },
+        "prompts[0].request.retry.retry_on",
+    ),
+    *(
+        ({"timeout_seconds": value}, "timeout_seconds")
+        for value in (0, -1, float("nan"), float("inf"), 10**400)
+    ),
+    (
+        {"environments": {"ci": {"timeout_seconds": 0}}},
+        "environments.ci.timeout_seconds",
     ),
 ]
 
@@ -891,6 +923,136 @@ def test_every_discovered_row_loads(
     validate_config_shape({"prompt": "hi", "models": rows, "discovery": []})
 
 
+_RETRY_WORDS = [
+    "rate_limit",
+    "timeout",
+    "transient_provider",
+    "network",
+    "provider_error",
+    "credentials",
+    "not_found",
+    "unsupported_parameter",
+]
+_ADAPTERS = [
+    "openai_responses",
+    "openai_compatible_chat",
+    "openrouter_chat",
+    "xai_chat",
+    "cohere_chat",
+    "anthropic_messages",
+    "gemini_generate_content",
+]
+
+
+@pytest.mark.parametrize(
+    ("extra", "setting"),
+    [
+        (
+            {"models": [{**_base()["models"][0], "adapter": "do-not-print"}]},
+            "models[0].adapter",
+        ),
+        (
+            {"request": {"retry": {"retry_on": ["do-not-print"]}}},
+            "request.retry.retry_on",
+        ),
+        ({"timeout_seconds": 0}, "timeout_seconds"),
+    ],
+    ids=["adapter", "retry_on", "timeout_seconds"],
+)
+def test_bad_run_settings_send_no_request(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    extra: dict[str, Any],
+    setting: str,
+) -> None:
+    def no_request(*_: object) -> None:
+        raise AssertionError("no request may be sent")
+
+    monkeypatch.setattr(client.MockClient, "run", no_request)
+    path = _write(tmp_path, {**_base(), **extra})
+
+    code, error = _exit_and_error([str(path), "--no-save"], capsys)
+
+    assert code == 2
+    assert f"'{setting}' must be" in error
+    assert "do-not-print" not in error
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        *({"models": [{**_base()["models"][0], "adapter": a}]} for a in _ADAPTERS),
+        *({"request": {"retry": {"retry_on": [word]}}} for word in _RETRY_WORDS),
+        {"request": {"retry": {"retry_on": _RETRY_WORDS}}},
+        {"request": {"retry": {"retry_on": []}}},
+        {"timeout_seconds": 0.5},
+        {"timeout_seconds": 120},
+    ],
+    ids=json.dumps,
+)
+def test_valid_run_settings_load(tmp_path: Path, extra: dict[str, Any]) -> None:
+    load_prepared_config(_write(tmp_path, {**_base(), **extra}))
+
+
+def test_every_catalog_adapter_name_loads(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A new adapter name in the catalog must not be refused in a config."""
+    ids = ("gpt-x", "deepseek-x", "qwen-x", "kimi-k3.1-pro", "grok-x", "claude-x")
+    rows = [{**_LISTED, "id": model_id} for model_id in ids]
+    payload = {"data": rows, "models": rows}
+    monkeypatch.setattr(catalog, "_get_json", lambda *args, **kwargs: payload)
+    for defaults in client.PROVIDER_DEFAULTS.values():
+        if key := defaults.get("api_key_env"):
+            monkeypatch.setenv(key, "test-key")
+    reported = set()
+    for provider, discover in catalog.DISCOVERERS.items():
+        source = {"provider": provider, "limit": len(ids)}
+        if provider == "openai_compatible":
+            source["base_url"] = "https://example.com/v1"
+        for row in discover(source):
+            if adapter := (row.get("capabilities") or {}).get("adapter"):
+                reported.add(adapter)
+
+    assert reported == set(_ADAPTERS)
+    for adapter in reported:
+        validate_config_shape({"models": [{"model": "m", "adapter": adapter}]})
+
+
+@pytest.mark.parametrize(
+    ("failure", "word"),
+    [
+        (429, "rate_limit"),
+        (408, "timeout"),
+        (500, "transient_provider"),
+        (OSError("connection reset"), "network"),
+        (400, "provider_error"),
+        (401, "credentials"),
+        (404, "not_found"),
+        (ValueError("unsupported parameter"), "unsupported_parameter"),
+    ],
+    ids=_RETRY_WORDS,
+)
+def test_each_retry_word_retries_its_failure(
+    monkeypatch: pytest.MonkeyPatch, failure: int | Exception, word: str
+) -> None:
+    def fail(*_: object) -> None:
+        if isinstance(failure, Exception):
+            raise failure
+        url = "https://example.com"
+        raise urllib.error.HTTPError(url, failure, "no", Message(), io.BytesIO())
+
+    monkeypatch.setattr(client.MockClient, "_send", fail)
+    monkeypatch.setattr(client.MockClient, "run", client.ProviderClient.run)
+    retry = {"retry_on": [word], "initial_delay_seconds": 0, "jitter_seconds": 0}
+
+    result = client.MockClient(
+        {"model": "m", "base_url": "https://example.com"}, 1
+    ).run("hi", {"retry": retry})
+
+    assert result["retry_reasons"] == [word]
+    assert result["failure_category"] == word
+
+
 _OLD_MODEL = {"provider": "openai", "model": "gpt-4"}
 
 
@@ -1084,6 +1246,9 @@ _REFUSED_ON_LOAD = [
     ({"validation": {"numeric_answer": float("nan")}}, "numeric_answer"),
     ({"presets": ["nope"]}, "nope"),
     ({"warmups": -1}, "warmups"),
+    ({"timeout_seconds": 0}, "timeout_seconds"),
+    ({"models": [{**_OLD_MODEL, "adapter": "x"}]}, "adapter"),
+    ({"request": {"retry": {"retry_on": ["x"]}}}, "retry_on"),
     ({"concurrency": 0}, "concurrency"),
     ({"stop_on": "nope"}, "stop_on"),
     ({"models": [_OLD_MODEL, _priced_at("1")]}, "input_cost_per_million"),

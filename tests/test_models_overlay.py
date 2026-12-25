@@ -1126,6 +1126,19 @@ def test_a_refused_with_condition_is_accepted(project):
     model_data.load_overlay(_overlay(project, **_refused()), DEFAULT)
 
 
+def test_a_wrong_sdk_argument_is_refused(project):
+    refusal = {
+        "argument": "output_config.format",
+        "sdk_argument": "output format",
+        "source_url": URL,
+    }
+    entry = {"accepts": True, "source_url": URL, "refused_with": refusal}
+    path = _overlay(project, **_behaviour("assistant_prefill", entry))
+
+    with pytest.raises(ValueError, match="sdk_argument must be a list of names"):
+        model_data.load_overlay(path, DEFAULT)
+
+
 def _call_rule(name, match, argument):
     rule = {"match": match, "arguments": [argument], "message": "m", "fix": "f"}
     return {"call_rules": {"anthropic": {"messages": {name: rule}}}}

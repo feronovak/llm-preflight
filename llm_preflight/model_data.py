@@ -78,13 +78,17 @@ def _date(value: Any, where: str) -> date:
     raise ValueError(f"{where} must be a date as YYYY-MM-DD")
 
 
-def _rate(value: Any, where: str) -> None:
-    _require(
+def is_rate(value: Any) -> bool:
+    """Whether a price is a finite number of zero or more."""
+    return (
         isinstance(value, (int, float))
         and not isinstance(value, bool)
-        and 0 <= value <= sys.float_info.max,
-        f"{where} must be a non-negative finite number",
+        and 0 <= value <= sys.float_info.max
     )
+
+
+def _rate(value: Any, where: str) -> None:
+    _require(is_rate(value), f"{where} must be a non-negative finite number")
 
 
 def _source_url(value: Any, where: str) -> None:

@@ -270,6 +270,7 @@ def sample_cost_evidence(
     multiplier = _inference_geo_multiplier(sample, model)
     missing_price = (
         multiplier is None
+        or sample.get("unpriced_tier") is True
         or unpriced_one_hour_writes(sample, model)
         or unreported_cache_writes(sample, model)
         or any(not is_rate(value) for value in required_prices)
@@ -725,6 +726,10 @@ def _pricing_problem(
     }
 
 
+# Price sources a catalog wrote, so a later catalog may take the price back.
+_CATALOG_SOURCES = ("live catalog", "openrouter routed")
+
+
 def apply_live_catalog_pricing(
     models: list[dict[str, Any]],
     catalog: list[dict[str, Any]],
@@ -750,6 +755,7 @@ def resolve_pricing(
     refreshed_at = policy.get("refreshed_at") or datetime.now(timezone.utc).isoformat()
     source_url = policy.get("source_url")
     catalog = policy.get("catalog", [])
+    listed = {(item.get("provider"), item.get("model")) for item in catalog}
     prices = {
         (item.get("provider"), item.get("model")): item
         for item in catalog
@@ -788,6 +794,24 @@ def resolve_pricing(
                         "after": after,
                     }
                 )
+        elif (
+            live is None
+            and key in listed
+            and metadata.get("source") in _CATALOG_SOURCES
+        ):
+            before = (
+                item.get("input_cost_per_million"),
+                item.get("output_cost_per_million"),
+            )
+            item = {**_without_prices(item), "pricing_metadata": {"source": "unknown"}}
+            changes.append(
+                {
+                    "provider": key[0],
+                    "model": key[1],
+                    "before": before,
+                    "after": (None, None),
+                }
+            )
         updated.append(apply_public_pricing(item))
     ledger = [
         {

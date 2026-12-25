@@ -94,4 +94,4 @@ jobs:
             '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{}}}' \
             '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' \
             | .testpypi-venv/bin/llm-preflight mcp --workspace "$PWD/mcp-workspace" > mcp-registry-output.jsonl
-          python -c 'import json; rows = [json.loads(line) for line in open("mcp-registry-output.jsonl")]; assert len(rows[1]["result"]["tools"]) == 8'
+          python -c 'import json; rows = [json.loads(line) for line in open("mcp-registry-output.jsonl")]; expected = set("audit_source validate_config dry_run_plan run_preflight diff_baseline verify gate migrate_plan draft_contract".split()); assert {tool["name"] for tool in rows[1]["result"]["tools"]} == expected'

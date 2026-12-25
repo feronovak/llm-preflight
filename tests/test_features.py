@@ -1827,5 +1827,7 @@ def test_a_direct_option_wins_when_the_prompt_names_another_preset(top, prompt):
 
 
 def test_a_preset_error_names_a_direct_option_as_written():
-    with pytest.raises(ValueError, match=r"'request\.provider_options\.generationConfig'"):
+    with pytest.raises(
+        ValueError, match=r"'request\.provider_options\.generationConfig'"
+    ):
         expand_presets({"provider_options": {"generationConfig": None}}, ["json"])

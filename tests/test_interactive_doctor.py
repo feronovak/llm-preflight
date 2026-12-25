@@ -10,7 +10,7 @@ def test_interactive_doctor_loads_the_env_file(monkeypatch, tmp_path, capsys):
     config.write_text(
         '{"env_file":"team.env","prompt":"ok",'
         '"models":[{"provider":"openai","model":"gpt-test",'
-        '"api_key_env":"TEST_OPENAI_KEY"}]}'
+        '"api_key_env":"TEST_OPENAI_KEY"}]}'  # pragma: allowlist secret
     )
     monkeypatch.delenv("TEST_OPENAI_KEY", raising=False)
     monkeypatch.setattr(

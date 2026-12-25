@@ -4,13 +4,14 @@ import ast
 import importlib
 import json
 import re
+import subprocess
 import sys
 from fnmatch import fnmatch
 from pathlib import Path
 
 import pytest
 
-from llm_preflight import cli
+from llm_preflight import __version__, cli
 from llm_preflight.commands import catalog as catalog_commands
 
 ROOT = Path(__file__).parents[1]
@@ -19,7 +20,7 @@ CATALOG = {"_catalog_main", "_models_main", "_watch_new_main", "_approve_model_m
 
 # The arguments that reach a command, the function they run, and what Ctrl-C prints.
 INTERRUPTS = (
-    (["config.json"], "load_config", ARTIFACTS),
+    (["config.json"], "llm_preflight.commands.run.load_config", ARTIFACTS),
     (
         ["init"],
         "llm_preflight.commands.init._init_main",
@@ -137,6 +138,47 @@ def test_every_command_reports_bad_json_without_traceback(
     assert code == (3 if command.startswith("gate") else 2)
     output = capsys.readouterr()
     assert "Traceback" not in output.out + output.err
+
+
+NETWORK_MODULES = {"http.client", "socket", "ssl", "urllib.request"}
+
+
+def _modules_after_running(*argv):
+    """The modules a fresh interpreter holds after the command `argv` ends."""
+    script = (
+        "import sys\n"
+        "from llm_preflight.cli import main\n"
+        "sys.argv = ['llm-preflight', *sys.argv[1:]]\n"
+        "try:\n"
+        "    main()\n"
+        "except SystemExit as exit_:\n"
+        "    assert not exit_.code, exit_.code\n"
+        "print('\\n'.join(sys.modules), file=sys.stderr)\n"
+    )
+    completed = subprocess.run(
+        [sys.executable, "-c", script, *argv],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return completed.stdout, set(completed.stderr.split())
+
+
+def test_version_loads_no_network_module():
+    output, loaded = _modules_after_running("--version")
+
+    assert __version__ in output
+    assert not loaded & NETWORK_MODULES
+
+
+def test_audit_source_loads_no_network_module(tmp_path):
+    (tmp_path / "app.py").write_text('model = "gpt-5.4-mini"\n')
+
+    output, loaded = _modules_after_running("--audit-source", str(tmp_path))
+
+    assert "1 model reference" in output
+    assert not loaded & NETWORK_MODULES
 
 
 def test_commands_package_is_shipped():

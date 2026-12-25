@@ -49,6 +49,10 @@ NO_ARTIFACTS = "Benchmark cancelled; no artifacts saved."
 IN_A_TERMINAL = "run it in a terminal"
 
 
+# What every command reports as one `error:` line rather than a traceback.
+ERRORS = (OSError, ValueError, RecursionError)
+
+
 # Mistral Large 4 rejects temperature 0 unless top_p is 1; only its section reads this.
 SMOKE_REQUEST: dict[str, Any] = {
     "temperature": 0,

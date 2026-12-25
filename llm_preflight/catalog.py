@@ -642,7 +642,7 @@ def _enrich_from_openrouter(models: list[dict[str, Any]]) -> list[dict[str, Any]
         if item.get("provider") == "openrouter" and "/" in str(item["model"])
     }
     normalized_router_models = {
-        (author, _normalized_model_id(model_id)): item
+        (author, normalized_model_id(model_id)): item
         for (author, model_id), item in router_models.items()
     }
     enriched = []
@@ -653,7 +653,7 @@ def _enrich_from_openrouter(models: list[dict[str, Any]]) -> list[dict[str, Any]
         match_source = "openrouter-exact"
         if candidate is None:
             candidate = normalized_router_models.get(
-                (author, _normalized_model_id(str(model["model"])))
+                (author, normalized_model_id(str(model["model"])))
             )
             match_source = "openrouter-normalized"
         if provider == "openrouter" or candidate is None:
@@ -719,6 +719,6 @@ def _enrich_from_openrouter(models: list[dict[str, Any]]) -> list[dict[str, Any]
     return enriched
 
 
-def _normalized_model_id(model_id: str) -> str:
+def normalized_model_id(model_id: str) -> str:
     """Normalize provider spelling variants without fuzzy family matching."""
     return re.sub(r"(?<=\d)[.-](?=\d)", "", model_id.casefold())

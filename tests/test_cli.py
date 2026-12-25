@@ -183,7 +183,7 @@ def test_catalog_probe_uses_the_main_cli_environment_file_switches(
         lambda config_path, args: loaded.append((config_path, args.no_env_file)),
     )
 
-    catalog_commands._catalog_main(["probe", str(config), "--no-env-file"])
+    catalog_commands.catalog_main(["probe", str(config), "--no-env-file"])
 
     assert loaded == [(config, True)]
 
@@ -2013,7 +2013,7 @@ def test_catalog_probe_refuses_a_symlinked_ledger_before_any_request(
     )
 
     with pytest.raises(ValueError, match="must not be a symbolic link"):
-        catalog_commands._catalog_main(
+        catalog_commands.catalog_main(
             ["probe", str(config), "--no-env-file", "--ledger", str(link)]
         )
 
@@ -2049,7 +2049,7 @@ def test_catalog_probe_with_a_damaged_ledger_sends_no_request(monkeypatch, tmp_p
     argv = ["probe", str(config), "--no-env-file", "--models", "all"]
 
     with pytest.raises(ValueError):
-        catalog_commands._catalog_main([*argv, "--ledger", str(ledger)])
+        catalog_commands.catalog_main([*argv, "--ledger", str(ledger)])
 
     assert ledger.read_text() == "{"
 
@@ -6897,7 +6897,7 @@ def test_canary_approve_refuses_a_ceiling_below_one_run_and_writes_nothing(
 ):
     approval = tmp_path / "canary.approval.json"
     plan = planning.dry_run_plan(
-        planning._migrate_config(_canary_config(tmp_path)), None
+        planning.load_candidate_config(_canary_config(tmp_path)), None
     )
     too_small = str(plan["maximum_estimated_cost_usd"] / 2)
 
@@ -7444,7 +7444,7 @@ def test_quick_dry_run_rejects_an_unknown_provider_with_exit_2(
 
 def test_no_save_run_leaves_no_run_lock_behind(monkeypatch, tmp_path):
     config = tmp_path / "benchmark.json"
-    config.write_text(json.dumps(init_command._starter_config()))
+    config.write_text(json.dumps(init_command.starter_config()))
     output_dir = tmp_path / "out"
     monkeypatch.setattr(
         sys,
@@ -7476,7 +7476,7 @@ def test_matrix_on_a_config_without_profiles_prints_a_filled_table(
     monkeypatch, tmp_path, capsys
 ):
     config = tmp_path / "benchmark.json"
-    config.write_text(json.dumps(init_command._starter_config()))
+    config.write_text(json.dumps(init_command.starter_config()))
     monkeypatch.setattr(
         sys, "argv", ["llm-preflight", str(config), "--matrix", "--no-save"]
     )
@@ -7608,7 +7608,7 @@ def test_no_save_run_still_refuses_a_held_result_directory_lock(
     monkeypatch, tmp_path, capsys
 ):
     config = tmp_path / "benchmark.json"
-    config.write_text(json.dumps(init_command._starter_config()))
+    config.write_text(json.dumps(init_command.starter_config()))
     output_dir = tmp_path / "out"
     monkeypatch.setattr(
         sys,
@@ -8215,7 +8215,7 @@ def test_live_run_without_fcntl_exits_2_without_traceback(
 ):
     monkeypatch.setitem(sys.modules, "fcntl", None)
     config = tmp_path / "benchmark.json"
-    config.write_text(json.dumps(init_command._starter_config()))
+    config.write_text(json.dumps(init_command.starter_config()))
     output_dir = tmp_path / "out"
     argv = ["llm-preflight", str(config), "--output-dir", str(output_dir)]
     monkeypatch.setattr(sys, "argv", argv + ([] if save else ["--no-save"]))
@@ -8274,7 +8274,7 @@ def test_canary_run_refuses_a_tests_selection_over_the_request_cap(
 ):
     config = _canary_budget_config(tmp_path, 2)
     assert (
-        planning.dry_run_plan(planning._migrate_config(config), None)[
+        planning.dry_run_plan(planning.load_candidate_config(config), None)[
             "possible_requests"
         ]
         == 2
@@ -8290,7 +8290,7 @@ def test_canary_run_budgets_the_tests_selection_not_the_default(
     monkeypatch, tmp_path, capsys
 ):
     config = _canary_budget_config(tmp_path, 6, profiles="all")
-    migrated = planning._migrate_config(config)
+    migrated = planning.load_candidate_config(config)
     assert planning.dry_run_plan(migrated, None)["possible_requests"] > 6
     assert (
         planning.dry_run_plan(migrated, "exact-routing-check")["possible_requests"] == 6
@@ -9107,7 +9107,7 @@ def test_catalog_probe_sends_nothing_without_a_yes(
     )
     argv = ["probe", str(config), "--no-env-file", "--models", "all"]
 
-    catalog_commands._catalog_main([*argv, "--ledger", str(tmp_path / "ledger.json")])
+    catalog_commands.catalog_main([*argv, "--ledger", str(tmp_path / "ledger.json")])
 
     assert "Cancelled." in capsys.readouterr().out
     assert not (tmp_path / "ledger.json").exists()
@@ -9136,7 +9136,7 @@ def test_catalog_probe_with_nothing_selected_never_asks_to_run(
     )
     argv = ["probe", str(config), "--no-env-file"]
 
-    catalog_commands._catalog_main([*argv, "--ledger", str(tmp_path / "ledger.json")])
+    catalog_commands.catalog_main([*argv, "--ledger", str(tmp_path / "ledger.json")])
 
     assert len(asked) == 1
     assert asked[0].startswith("Select text models to probe")

@@ -4,7 +4,7 @@ import copy
 
 import pytest
 
-from llm_preflight.commands.init import _starter_config
+from llm_preflight.commands.init import starter_config
 from llm_preflight.decision import build_decision
 from llm_preflight.reporting import console_report, report
 from llm_preflight.runner import run_benchmark, save_result
@@ -12,7 +12,7 @@ from llm_preflight.runner import run_benchmark, save_result
 
 @pytest.fixture
 def mock_result():
-    return run_benchmark(_starter_config())
+    return run_benchmark(starter_config())
 
 
 def live_fixture(mock_result):

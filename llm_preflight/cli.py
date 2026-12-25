@@ -67,54 +67,54 @@ class _Command(NamedTuple):
 
 
 _ATTEST = _Command(
-    "llm_preflight.commands.attest:_attest_main", "Cancelled.", errors=_RECORD_ERRORS
+    "llm_preflight.commands.attest:attest_main", "Cancelled.", errors=_RECORD_ERRORS
 )
 
 # Keyed by the words that select the command; its function gets `sys.argv[2:]`.
 _COMMANDS: dict[tuple[str, ...], _Command] = {
     ("attest",): _ATTEST,
-    ("verify",): _ATTEST._replace(target="llm_preflight.commands.verify:_verify_main"),
-    ("gate",): _ATTEST._replace(target="llm_preflight.commands.gate:_gate_main"),
-    ("report",): _ATTEST._replace(target="llm_preflight.commands.report:_report_main"),
+    ("verify",): _ATTEST._replace(target="llm_preflight.commands.verify:verify_main"),
+    ("gate",): _ATTEST._replace(target="llm_preflight.commands.gate:gate_main"),
+    ("report",): _ATTEST._replace(target="llm_preflight.commands.report:report_main"),
     ("canary",): _ATTEST._replace(
-        target="llm_preflight.commands.canary:_canary_main",
+        target="llm_preflight.commands.canary:canary_main",
         cancelled="Cancelled. Requests already sent may be billed.",
     ),
     ("pricing-refresh",): _Command(
-        "llm_preflight.commands.pricing_refresh:_pricing_refresh_main",
+        "llm_preflight.commands.pricing_refresh:pricing_refresh_main",
         "Pricing refresh cancelled; no files changed.",
     ),
     ("init",): _Command(
-        "llm_preflight.commands.init:_init_main",
+        "llm_preflight.commands.init:init_main",
         "Setup cancelled; no artifacts saved.",
         "pass --provider, --model and --api-key-env to "
         "init --template provider without --interactive",
     ),
     ("catalog", "init"): _Command(
-        "llm_preflight.commands.catalog:_catalog_main",
+        "llm_preflight.commands.catalog:catalog_main",
         "Catalog setup cancelled; no files changed.",
         "pass --providers LIST (or all), adding --replace for an existing workspace",
     ),
     ("catalog",): _Command(
-        "llm_preflight.commands.catalog:_catalog_main", hint=common.IN_A_TERMINAL
+        "llm_preflight.commands.catalog:catalog_main", hint=common.IN_A_TERMINAL
     ),
     ("models",): _Command(
-        "llm_preflight.commands.catalog:_models_main", hint=common.IN_A_TERMINAL
+        "llm_preflight.commands.catalog:models_main", hint=common.IN_A_TERMINAL
     ),
-    ("migrate",): _Command("llm_preflight.commands.migrate:_migrate_main"),
+    ("migrate",): _Command("llm_preflight.commands.migrate:migrate_main"),
     ("draft-contract",): _Command(
-        "llm_preflight.commands.draft_contract:_draft_contract_main"
+        "llm_preflight.commands.draft_contract:draft_contract_main"
     ),
     ("retirement-pr",): _Command(
-        "llm_preflight.commands.retirement_pr:_retirement_pr_main"
+        "llm_preflight.commands.retirement_pr:retirement_pr_main"
     ),
     ("watch-new",): _Command(
-        "llm_preflight.commands.catalog:_watch_new_alias",
+        "llm_preflight.commands.catalog:watch_new_alias",
         hint=common.IN_A_TERMINAL,
         replacement="catalog refresh",
     ),
     ("approve-model",): _Command(
-        "llm_preflight.commands.catalog:_approve_model_main",
+        "llm_preflight.commands.catalog:approve_model_main",
         replacement="models approve",
     ),
 }

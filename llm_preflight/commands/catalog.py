@@ -668,7 +668,7 @@ def _watch_new_main(
             common.raise_limit_breach(plan)
         return
     if not args.interactive:
-        planning.check_budget(planning._budget_config(config, args.tests))
+        planning.check_budget(planning.config_with_profiles(config, args.tests))
     with common.result_dir_lock(args.output_dir, enabled=not args.no_save):
         result = runner.redact_result(
             runner.run_benchmark(
@@ -716,7 +716,7 @@ def _watch_new_main(
                 )
                 if answer in {"y", "yes"}:
                     with redirect_stdout(sys.stderr) if args.json else nullcontext():
-                        _approve_model_main(
+                        approve_model_main(
                             [
                                 f"{model['provider']}:{model['model']}",
                                 "--from",
@@ -745,7 +745,7 @@ def _configured_settings(model: dict[str, Any], source_config: Any) -> dict[str,
     The route stays the row's, and prices from models data are left for the
     next run to read again, as `--replay` does.
     """
-    entry = comparison._matching_source_model(model, source_config)
+    entry = comparison.matching_source_model(model, source_config)
     # It also matches by name alone, which can be another provider's model.
     if (entry.get("provider") or "openai_compatible", entry.get("model")) != (
         model.get("provider"),
@@ -754,7 +754,7 @@ def _configured_settings(model: dict[str, Any], source_config: Any) -> dict[str,
         return {}
     dropped = {
         "base_url",
-        *(_PRICE_KEYS if comparison._priced_by_overlay(entry) else ()),
+        *(_PRICE_KEYS if comparison.priced_by_overlay(entry) else ()),
     }
     return {key: value for key, value in entry.items() if key not in dropped}
 
@@ -784,7 +784,7 @@ def _load_approved_routes(path: Path) -> dict[str, Any]:
     return approved
 
 
-def _approve_model_main(argv: list[str]) -> None:
+def approve_model_main(argv: list[str]) -> None:
     parser = common.Parser(
         prog=f"{common.display_command()} models approve",
         description="Approve a tested model locally",
@@ -871,7 +871,7 @@ def _approve_model_main(argv: list[str]) -> None:
     print(f"Approved {provider}:{model_id} in {args.approved}")
 
 
-def _catalog_main(argv: list[str]) -> None:
+def catalog_main(argv: list[str]) -> None:
     if not argv or argv[0] in {"-h", "--help"}:
         print(
             f"usage: {common.display_command()} catalog {{init,refresh,prepare,probe,test}} ...\n\n"
@@ -1117,14 +1117,14 @@ _MODELS_USAGE = (
 )
 
 
-def _models_main(argv: list[str]) -> None:
+def models_main(argv: list[str]) -> None:
     if argv and argv[0] in {"-h", "--help"}:
         print(
             f"usage: {common.display_command()} models {{approve,remove}} ...\n\n{_MODELS_USAGE}"
         )
         return
     if argv and argv[0] == "approve":
-        _approve_model_main(argv[1:])
+        approve_model_main(argv[1:])
         return
     if argv and argv[0] == "remove":
         _remove_model_main(argv[1:])
@@ -1234,7 +1234,7 @@ def interactive_promote_models(
         output_fn("Cancelled.")
         return
     for model in selected:
-        _approve_model_main(
+        approve_model_main(
             [
                 f"{model['provider']}:{model['model']}",
                 "--from",
@@ -1245,5 +1245,5 @@ def interactive_promote_models(
         )
 
 
-def _watch_new_alias(argv: list[str]) -> None:
+def watch_new_alias(argv: list[str]) -> None:
     _watch_new_main(argv, prog=f"{common.display_command()} watch-new")

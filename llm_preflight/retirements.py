@@ -117,7 +117,7 @@ def expiry_notice(
     )
 
 
-def _catalog_id(model: str) -> str:
+def catalog_id(model: str) -> str:
     return model.rsplit("/", 1)[-1]
 
 

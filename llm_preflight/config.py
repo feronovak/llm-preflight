@@ -82,6 +82,17 @@ def _kind(
     return check
 
 
+def _at_most(check: _Check, largest: float) -> _Check:
+    """Also refuse a whole number too large for a run to finish. It is not repeated."""
+
+    def bounded(value: Any, path: str) -> None:
+        check(value, path)
+        if _is_integer(value) and value > largest:
+            raise ValueError(f"'{path}' must be at most {largest:g}")
+
+    return bounded
+
+
 def _anything(value: Any, path: str) -> None:
     """A setting that is checked elsewhere, or holds what a provider reported."""
 
@@ -94,6 +105,10 @@ _INTEGER = _kind("an integer", _is_integer)
 _INTEGER_OR_NULL = _kind("an integer", lambda v: v is None or _is_integer(v))
 _COUNT = _kind("a non-negative integer", _is_integer, show=True)
 _WORKERS = _kind("an integer of at least 1", _is_integer, show=True)
+# A plan lists every request, so this many could not be held in memory.
+_RUNS = _at_most(_COUNT, 10**12)
+# Past a float's range a run cannot compute with the number.
+_BOUNDED_INTEGER = _at_most(_INTEGER, sys.float_info.max)
 _LIST = _kind("a list", lambda value: isinstance(value, list))
 _STRINGS = _kind("a list of strings", _is_strings)
 _OBJECT = _kind("an object", lambda value: isinstance(value, dict))
@@ -172,10 +187,14 @@ _RETRY_ON = _kind(
     f"a list of {', '.join(_RETRY_WORDS)}",
     lambda v: _is_strings(v) and set(v) <= set(_RETRY_WORDS),
 )
-_TIMEOUT = _kind("a finite number above zero", lambda v: _is_finite(v) and v > 0)
+# A socket takes its timeout as nanoseconds in a signed 64-bit number.
+_TIMEOUT = _kind(
+    "a finite number above zero and at most 9223372036",
+    lambda v: _is_finite(v) and v > 0 and v * 10**9 < 2**63,
+)
 _RETRY_OBJECT = _settings(
     {
-        "max_attempts": _INTEGER,
+        "max_attempts": _BOUNDED_INTEGER,
         "initial_delay_seconds": _NUMBER,
         "max_delay_seconds": _NUMBER,
         "backoff_multiplier": _NUMBER,
@@ -196,8 +215,8 @@ _SYSTEM_PROMPT = _kind("a string or a list", lambda v: isinstance(v, (str, list)
 _REQUEST = _settings(
     {
         "temperature": _NUMBER,
-        "max_output_tokens": _INTEGER,
-        "max_tokens": _INTEGER,
+        "max_output_tokens": _BOUNDED_INTEGER,
+        "max_tokens": _BOUNDED_INTEGER,
         "system_prompt": _SYSTEM_PROMPT,
         "input_images": _LIST,
         "provider_options": _OBJECT,
@@ -269,13 +288,20 @@ _MODEL = _settings(
             _TEXT,
         ),
         # Prices are checked once resolved, because a bundled price can replace
-        # an owner's. The rest is what a catalogue reports.
+        # an owner's. Only their size is checked here: the lookup computes with
+        # them.
         **dict.fromkeys(
             (
                 "input_cost_per_million",
                 "output_cost_per_million",
                 "cached_input_cost_per_million",
                 "cache_write_input_cost_per_million",
+            ),
+            _at_most(_anything, sys.float_info.max),
+        ),
+        # What a catalogue reports.
+        **dict.fromkeys(
+            (
                 "catalog_metadata",
                 "created",
                 "owned_by",
@@ -344,9 +370,9 @@ _TOP_LEVEL: dict[str, _Check] = {
     "discovery": _each(_DISCOVERY),
     "prompts": _each(_PROMPT),
     "profiles": _SELECTOR,
-    "repetitions": _COUNT,
-    "suite_repetitions": _COUNT,
-    "warmups": _COUNT,
+    "repetitions": _RUNS,
+    "suite_repetitions": _RUNS,
+    "warmups": _RUNS,
     "concurrency": _WORKERS,
     "timeout_seconds": _TIMEOUT,
     "request": _REQUEST,
@@ -360,7 +386,7 @@ _TOP_LEVEL: dict[str, _Check] = {
     ),
     "stop_on": _anything,  # `_validate_stop_on` names the values
     "fail_fast": _FLAG,
-    "max_requests": _INTEGER,
+    "max_requests": _BOUNDED_INTEGER,
     "max_estimated_cost_usd": _NUMBER,
     "require_current_pricing": _FLAG,
     "aliases": _named(_MODEL),

@@ -231,6 +231,58 @@ _WRONG = [
         {"environments": {"ci": {"timeout_seconds": 0}}},
         "environments.ci.timeout_seconds",
     ),
+    # Too large for any run to finish.
+    *(
+        ({key: value}, key)
+        for key in ("repetitions", "warmups", "suite_repetitions")
+        for value in (10**400, 10**30, 10**12 + 1)
+    ),
+    (
+        {"environments": {"ci": {"repetitions": 10**30}}},
+        "environments.ci.repetitions",
+    ),
+    ({"request": {"max_output_tokens": 10**400}}, "request.max_output_tokens"),
+    ({"request": {"max_tokens": 10**400}}, "request.max_tokens"),
+    (
+        {"request": {"retry": {"max_attempts": 10**400}}},
+        "request.retry.max_attempts",
+    ),
+    ({"max_requests": 10**400}, "max_requests"),
+    (
+        {
+            "prompts": [
+                {
+                    "name": "p",
+                    "prompt": "a",
+                    "request": {"max_output_tokens": 10**400},
+                }
+            ]
+        },
+        "prompts[0].request.max_output_tokens",
+    ),
+    *(
+        ({"models": [{"model": "m", key: 10**400}]}, f"models[0].{key}")
+        for key in (
+            "input_cost_per_million",
+            "output_cost_per_million",
+            "cached_input_cost_per_million",
+            "cache_write_input_cost_per_million",
+        )
+    ),
+    # A bundled price is looked up beside the owner's lone input price.
+    (
+        {
+            "models": [
+                {
+                    "provider": "openai",
+                    "model": "gpt-5.4-mini",
+                    "input_cost_per_million": 10**400,
+                }
+            ]
+        },
+        "models[0].input_cost_per_million",
+    ),
+    *(({"timeout_seconds": value}, "timeout_seconds") for value in (1e10, 9223372037)),
 ]
 
 
@@ -515,6 +567,20 @@ def test_a_wrong_value_is_not_echoed(tmp_path: Path) -> None:
         load_config(_write(tmp_path, config))
 
     assert "sk-secret-value" not in str(caught.value)
+
+
+def test_huge_suite_repetitions_are_refused_with_tests_selected(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Without the limit this dry run lists requests until memory runs out."""
+    path = _write(tmp_path, {**_base(), "suite_repetitions": 10**30})
+
+    code, error = _exit_and_error(
+        [str(path), "--dry-run", "--tests", "quick-migration-check"], capsys
+    )
+
+    assert code == 2
+    assert "'suite_repetitions' must be at most 1e+12" in error
 
 
 def test_no_request_before_config_is_checked(
@@ -956,8 +1022,9 @@ _ADAPTERS = [
             "request.retry.retry_on",
         ),
         ({"timeout_seconds": 0}, "timeout_seconds"),
+        ({"timeout_seconds": 1e10}, "timeout_seconds"),
     ],
-    ids=["adapter", "retry_on", "timeout_seconds"],
+    ids=["adapter", "retry_on", "timeout_seconds", "huge_timeout"],
 )
 def test_bad_run_settings_send_no_request(
     tmp_path: Path,
@@ -988,8 +1055,14 @@ def test_bad_run_settings_send_no_request(
         {"request": {"retry": {"retry_on": []}}},
         {"timeout_seconds": 0.5},
         {"timeout_seconds": 120},
+        {"timeout_seconds": 9223372036},
+        # Loaded only: a plan this long does not fit in memory.
+        {"repetitions": 10**12},
+        {"request": {"max_output_tokens": 10**308}},
+        {"request": {"retry": {"max_attempts": 10**308}}},
+        {"concurrency": 10**30},
     ],
-    ids=json.dumps,
+    ids=lambda extra: json.dumps(extra)[:60],
 )
 def test_valid_run_settings_load(tmp_path: Path, extra: dict[str, Any]) -> None:
     load_prepared_config(_write(tmp_path, {**_base(), **extra}))
@@ -1247,6 +1320,9 @@ _REFUSED_ON_LOAD = [
     ({"presets": ["nope"]}, "nope"),
     ({"warmups": -1}, "warmups"),
     ({"timeout_seconds": 0}, "timeout_seconds"),
+    ({"timeout_seconds": 1e10}, "timeout_seconds"),
+    ({"repetitions": 10**30}, "repetitions"),
+    ({"models": [_OLD_MODEL, _priced_at(10**400)]}, "input_cost_per_million"),
     ({"models": [{**_OLD_MODEL, "adapter": "x"}]}, "adapter"),
     ({"request": {"retry": {"retry_on": ["x"]}}}, "retry_on"),
     ({"concurrency": 0}, "concurrency"),

@@ -390,6 +390,16 @@ def _skip_invalid_json_candidate(response: str, start: int) -> int:
     return len(response)
 
 
+# No `\s*` after the label: on an unclosed fence followed by white space it takes
+# quadratic time, and the block is stripped anyway.
+_FENCED_BLOCK = re.compile(r"```(?:json)?(.*?)```", re.IGNORECASE | re.DOTALL)
+
+
+def fenced_blocks(text: str) -> list[str]:
+    """The stripped text inside each closed Markdown fence, in order."""
+    return [block.strip() for block in _FENCED_BLOCK.findall(text)]
+
+
 def _load_json_response(
     response: str, parsing_policy: str
 ) -> tuple[Any | None, str | None]:
@@ -407,26 +417,20 @@ def _load_json_response(
     except ValueError:
         pass
     if parsing_policy == "single_fenced_block":
-        blocks = re.findall(
-            r"```(?:json)?\s*(.*?)```",
-            response,
-            flags=re.IGNORECASE | re.DOTALL,
-        )
+        blocks = fenced_blocks(response)
         if len(blocks) == 1:
             try:
-                return decoder.decode(blocks[0].strip()), None
+                return decoder.decode(blocks[0]), None
             except RecursionError:
                 return None, "invalid JSON"
             except ValueError:
                 pass
         return None, "invalid JSON (expected raw JSON or exactly one fenced JSON block)"
     if parsing_policy == "first_fenced_block":
-        match = re.search(
-            r"```(?:json)?\s*(.*?)```", response, re.IGNORECASE | re.DOTALL
-        )
-        if match:
+        blocks = fenced_blocks(response)
+        if blocks:
             try:
-                return decoder.decode(match.group(1).strip()), None
+                return decoder.decode(blocks[0]), None
             except (RecursionError, ValueError):
                 pass
         return None, "invalid JSON (expected raw JSON or a fenced JSON block)"

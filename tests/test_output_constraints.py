@@ -3,9 +3,9 @@ import json
 import pytest
 
 from llm_preflight.compare import compare_results
+from llm_preflight.config import validate_config_validations
 from llm_preflight.contracts import check_contract, provenance, validation_evaluator
 from llm_preflight.profiles import evaluate_response
-from llm_preflight.runner import validate_config_validations
 
 
 def routing_schema():

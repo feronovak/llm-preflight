@@ -11,7 +11,7 @@ from llm_preflight import compare as comparison
 from llm_preflight import plan as planning
 from llm_preflight.commands import common
 from llm_preflight.commands import run as run_command
-from llm_preflight.runner import load_config
+from llm_preflight.config import load_config
 
 MOCK = {"provider": "mock", "model": "local", "response": "ok"}
 SELECT_PROMPT = "select a custom prompt"

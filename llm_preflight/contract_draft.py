@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from . import redaction
+from .config import validate_config_validations
 from .contracts import (
     SCHEMA_TYPES,
     check_contract,
@@ -26,7 +27,6 @@ from .contracts import (
 )
 from .profiles import evaluate_consumer_response, evaluate_response
 from .redaction import redact_secrets
-from .runner import validate_config_validations
 from .source_audit import project_files
 
 SCHEMA_VERSION = 1

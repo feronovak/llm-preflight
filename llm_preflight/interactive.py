@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from .catalog import model_name_suffix, pick_models
+from .config import select_test_profiles
 from .contracts import (
     check_contract,
     contract_fixtures_declared,
@@ -17,7 +18,6 @@ from .contracts import (
 )
 from .profiles import BUILTIN_PROFILES
 from .redaction import mask_base_urls, redact_secrets, without_private_fields
-from .runner import select_test_profiles
 
 
 @dataclass(frozen=True)

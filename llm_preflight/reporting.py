@@ -2307,3 +2307,43 @@ def format_gate(report: dict[str, Any]) -> str:
         lines.append(f"{'Next: ' if number == 1 else '      '}{number}. {step}")
     lines.append(f"Exit {GATE_EXIT_CODES[report['decision']]}.")
     return "\n".join(redaction.printable(line) for line in lines) + "\n"
+
+
+def _prompt_matrix(result: dict[str, Any]) -> str:
+    """One column from the model summary, for a run without test profiles."""
+    lines = ["| Model | prompt |", "|---|---:|"]
+    for model in result["models"]:
+        summary = model.get("summary", {})
+        rate = summary.get("valid_output_rate", summary.get("success_rate"))
+        lines.append(
+            f"| {model['name']} | {'n/a' if rate is None else f'{rate:.0%}'} |"
+        )
+    return "\n".join(lines) + "\n"
+
+
+def matrix_report(result: dict[str, Any]) -> str:
+    profile_names = []
+    for model in result["models"]:
+        for profile in model.get("profiles", []):
+            if profile["name"] not in profile_names:
+                profile_names.append(profile["name"])
+    if not profile_names:
+        return _prompt_matrix(result)
+    lines = [
+        "| Model | " + " | ".join(profile_names) + " |",
+        "|---|" + "|".join("---:" for _ in profile_names) + "|",
+    ]
+    for model in result["models"]:
+        by_name = {profile["name"]: profile for profile in model.get("profiles", [])}
+        values = []
+        for name in profile_names:
+            profile = by_name.get(name)
+            if not profile:
+                values.append("n/a")
+            else:
+                rate = profile["summary"].get(
+                    "valid_output_rate", profile["summary"].get("success_rate", 0)
+                )
+                values.append(f"{rate:.0%}")
+        lines.append(f"| {model['name']} | " + " | ".join(values) + " |")
+    return "\n".join(lines) + "\n"

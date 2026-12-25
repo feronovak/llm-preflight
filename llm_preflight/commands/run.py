@@ -23,21 +23,27 @@ from ..approval import (
     verify_approval_receipt,
     write_approval_receipt,
 )
+from ..catalog_watch import filter_changed_models
 from ..change_plan import git_change_plan, unreadable_note
 from ..client import PROVIDER_DEFAULTS
-from ..contracts import (
-    check_contract,
-    contract_fixtures_declared,
-)
-from ..features import (
+from ..config import (
     apply_environment,
     apply_migration_check,
     apply_model_aliases,
     apply_provider_presets,
     apply_smoke_mode,
-    filter_changed_models,
+    canonical_test_selector,
+    load_config,
     load_json,
-    matrix_report,
+    require_prompt_selection,
+    select_custom_prompt,
+    validate_config_shape,
+    validate_config_validations,
+    validate_prompt_type,
+)
+from ..contracts import (
+    check_contract,
+    contract_fixtures_declared,
 )
 from ..migrate import models_data_flag
 from ..pricing import (
@@ -49,17 +55,9 @@ from ..redaction import (
     mask_base_urls,
     redact_secrets,
 )
+from ..reporting import matrix_report
 from ..retirements import (
     ci_decision,
-)
-from ..runner import (
-    canonical_test_selector,
-    load_config,
-    require_prompt_selection,
-    select_custom_prompt,
-    validate_config_shape,
-    validate_config_validations,
-    validate_prompt_type,
 )
 from . import catalog as catalog_commands
 from . import common

@@ -7,6 +7,7 @@ import pytest
 
 from llm_preflight import canary, cli, runner
 from llm_preflight import plan as planning
+from llm_preflight.config import load_config
 from llm_preflight.retirements import retirement_report, today_utc
 
 MARKER = "ÜBER-ß-secret-marker"
@@ -351,7 +352,7 @@ def test_report_contains_no_response_or_prompt_text(canary_env, provider):
 
 
 def test_observer_leaves_result_identical(tmp_path, provider):
-    config = runner.load_config(make_config(tmp_path))
+    config = load_config(make_config(tmp_path))
     seen = []
 
     def observer(model, case_id, evaluator, sample):
@@ -372,7 +373,7 @@ def test_observer_leaves_result_identical(tmp_path, provider):
 
 
 def test_observer_sees_profile_cases(tmp_path, provider):
-    config = runner.load_config(make_config(tmp_path))
+    config = load_config(make_config(tmp_path))
     config.pop("prompt")
     config["validation"] = {}
     config["profiles"] = []

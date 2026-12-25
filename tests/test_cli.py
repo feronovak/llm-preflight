@@ -2327,7 +2327,7 @@ def test_catalog_test_output_reloads_with_prompt_file(monkeypatch, tmp_path, cap
         str(output),
     )
 
-    reloaded = runner.load_config(output)
+    reloaded = load_config(output)
     assert reloaded["prompts"] == [{"name": "ask", "prompt": "hello from file"}]
 
 
@@ -4247,6 +4247,7 @@ from datetime import date as _date
 
 from llm_preflight import retirements as _retirements
 from llm_preflight.commands import catalog as catalog_commands
+from llm_preflight.config import load_config
 
 _RETIREMENT_URL = "https://example.test/deprecations"
 _RETIREMENT_TABLE = {
@@ -5401,7 +5402,7 @@ def test_catalog_write_config_reloads_with_prompt_file(
         str(output),
     )
 
-    reloaded = runner.load_config(output)
+    reloaded = load_config(output)
     assert reloaded["prompts"] == [{"name": "ask", "prompt": "hello from file"}]
 
 

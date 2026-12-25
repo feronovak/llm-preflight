@@ -130,7 +130,7 @@ def load_config_env_file(
     config_path: Path, args: argparse.Namespace, config: dict[str, Any] | None = None
 ) -> dict[str, Any]:
     from .. import env
-    from ..runner import load_config
+    from ..config import load_config
 
     config = config if config is not None else load_config(config_path)
     env_file, _source = env.resolve_config_env_file(

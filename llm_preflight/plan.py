@@ -23,9 +23,19 @@ from .client import (
     unseen_cost_settings,
     validate_native_request_options,
 )
+from .config import (
+    apply_environment,
+    apply_model_aliases,
+    apply_provider_presets,
+    load_config,
+    profile_selector_text,
+    require_text_prompt,
+    run_counts,
+    select_test_profiles,
+    validate_config_validations,
+)
 from .contracts import DEFAULT_REQUEST, profile_request_options
 from .eligibility import smoke_eligibility_report
-from .features import apply_environment, apply_model_aliases, apply_provider_presets
 from .presets import preset_warnings
 from .pricing import (
     annotate_coverage,
@@ -40,15 +50,7 @@ from .pricing import (
 from .providers import bedrock_region
 from .redaction import mask_base_url, without_credentials
 from .retirements import output_fields, retirement_report, unique_next_commands
-from .runner import (
-    load_config,
-    profile_request_breakdown,
-    profile_selector_text,
-    require_text_prompt,
-    run_counts,
-    select_test_profiles,
-    validate_config_validations,
-)
+from .runner import profile_request_breakdown
 from .security import require_https_for_credentials
 
 

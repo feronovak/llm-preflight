@@ -356,12 +356,12 @@ def test_explicit_reviewed_price_override_for_redirected_gemini_is_preserved():
 def test_gemini_4_example_is_a_bounded_fixture_verified_plan(snapshot_review_day):
     from llm_preflight.catalog import resolve_models
     from llm_preflight.client import create_client
+    from llm_preflight.config import load_config, validate_config_validations
     from llm_preflight.contracts import check_contract
     from llm_preflight.plan import (
         check_budget,
         estimate_budget,
     )
-    from llm_preflight.runner import load_config, validate_config_validations
 
     config = load_config(Path("examples/gemini-4-carbon.json"))
     models = resolve_models(config)

@@ -12,12 +12,13 @@ from typing import Any
 from .. import model_data, reporting, runner
 from .. import plan as planning
 from .. import retirements as retirement_data
+from ..config import selected_profiles
 from ..git import run_git
 from ..migrate import build_report as build_migrate_report
 from ..migrate import exit_code as migrate_exit_code
 from ..migrate import exit_decision as migrate_exit_decision
 from ..migrate import format_report as format_migrate_report
-from ..runner import benchmark_run_lock, selected_profiles
+from ..runner import benchmark_run_lock
 from . import common
 
 

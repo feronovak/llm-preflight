@@ -17,14 +17,15 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from llm_preflight.catalog import resolve_models
-from llm_preflight.features import (
+from llm_preflight.config import (
     apply_model_aliases,
     apply_provider_presets,
+    load_config,
+    validate_config_validations,
 )
 from llm_preflight.model_data import BUNDLED_BEHAVIOURS
 from llm_preflight.pricing import pricing_check_passes, pricing_coverage_report
 from llm_preflight.retirements import DEFAULT_MAX_AGE_DAYS, today_utc
-from llm_preflight.runner import load_config, validate_config_validations
 from llm_preflight.source_audit import audit_source
 
 EXAMPLES = (

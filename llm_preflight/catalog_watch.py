@@ -123,3 +123,17 @@ def save_snapshot(path: Path, models: list[dict[str, Any]]) -> None:
         "models": snapshot_catalog(models),
     }
     path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+
+
+def filter_changed_models(
+    models: list[dict[str, Any]], previous: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    seen = {
+        (model.get("provider", "openai_compatible"), model["model"])
+        for model in previous
+    }
+    return [
+        model
+        for model in models
+        if (model.get("provider", "openai_compatible"), model["model"]) not in seen
+    ]

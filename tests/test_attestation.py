@@ -12,10 +12,10 @@ import pytest
 
 from llm_preflight import attestation, cli, runner
 from llm_preflight.catalog import resolve_models
+from llm_preflight.config import load_config
 from llm_preflight.contracts import provenance, selection_fingerprint, value_fingerprint
 from llm_preflight.decision import build_decision
 from llm_preflight.pricing import resolve_pricing
-from llm_preflight.runner import load_config
 
 STATEMENT = "https://in-toto.io/Statement/v1"
 TEST_RESULT = "https://in-toto.io/attestation/test-result/v0.1"
@@ -2716,7 +2716,7 @@ def test_current_fingerprints_with_a_numeric_base_prompt_and_selected_prompt(tmp
 def test_current_fingerprints_match_run_provenance_for_mistral_large_4_builtin_tests(
     tmp_path,
 ):
-    from llm_preflight.runner import selected_profiles
+    from llm_preflight.config import selected_profiles
 
     config = {
         "prompt": "hi",

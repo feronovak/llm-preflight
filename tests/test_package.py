@@ -6,7 +6,8 @@ import pytest
 
 from llm_preflight import __version__, cli
 from llm_preflight.commands import common
-from llm_preflight.runner import load_config, run_benchmark
+from llm_preflight.config import load_config
+from llm_preflight.runner import run_benchmark
 
 
 def test_package_version_is_consistent():
@@ -270,7 +271,7 @@ def test_gpt_6_1_comparison_reproduces_eight_cases_with_bounded_spend(
 def test_anthropic_5_5_examples_preserve_cases_and_bound_full_and_smoke_runs(
     snapshot_review_day,
 ):
-    from llm_preflight.features import apply_smoke_mode
+    from llm_preflight.config import apply_smoke_mode
     from llm_preflight.plan import check_budget
 
     comparison = load_config(Path("examples/anthropic-5.5-comparison.json"))

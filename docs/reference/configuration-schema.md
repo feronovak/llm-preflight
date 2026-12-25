@@ -285,7 +285,9 @@ deployment type; set the price in the config.
 
 A `behaviours` row says what one model accepts. It needs `as_of` and, per rule,
 `accepts` and `source_url` (`note` is optional). An overlay row replaces the
-whole bundled row. A rule the row leaves out is reported as not checked.
+whole bundled row. A rule the row leaves out is reported as not checked. An
+overlay row changes the call-site check only: a paid run refuses settings by the
+[bundled rows](../guides/native-providers.md#claude-request-checks).
 
 An `argument_values` entry may also carry `refused_with` (llm-preflight 2.34.1 or
 later; 2.34.0 refuses the file), for accepted values the model refuses next to

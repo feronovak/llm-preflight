@@ -641,7 +641,15 @@ def build_report(
                 elif reading:
                     plan = plan_for(output) if plan_for else None
                 else:
-                    plan = _write_checked(output, safe, replace, plan_for)
+                    try:
+                        plan = _write_checked(output, safe, replace, plan_for)
+                    except ValueError as refusal:
+                        swaps = ", ".join(
+                            f"{entry['model']} with {_printable(entry['replacement'])}"
+                            for entry in entries
+                            if (entry["provider"], entry["replacement"]) in rows
+                        )
+                        raise ValueError(f"replacing {swaps}: {refusal}") from None
                 candidate_config["path"] = str(output)
                 record, run_command = _commands(path, output)
                 if plan and receipt is not None:

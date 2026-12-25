@@ -1832,7 +1832,7 @@ routes = {"gpt-4" = "gpt-4", "gpt-4".input = 1}
 )
 def test_edit_positions_are_unchanged(suffix, text, edited):
     """Where `retirement-pr` may swap: never a key or a comparison."""
-    spans, _ = retirement_pr._id_spans(text, suffix)
+    spans, *_ = retirement_pr._id_spans(text, suffix)
     places = sorted(start for found in spans.values() for start, _ in found)
 
     assert [

@@ -3818,3 +3818,52 @@ def test_fixtures_of_the_selected_prompt_stay_with_its_rule_beside_profiles():
 
     assert report["ok"] is True
     assert [entry["prompt"] for entry in report["prompt_fixtures"]] == ["a"]
+
+
+def _contract_check_a(tmp_path, monkeypatch, capsys, config):
+    """Run `--contract-check --prompt a`; the exit code and captured output."""
+    path = _write_config(tmp_path, config)
+    argv = ["llm-preflight", str(path), "--prompt", "a", "--contract-check"]
+    monkeypatch.setattr(sys, "argv", [*argv, "--json", "--no-env-file"])
+    try:
+        cli.main()
+    except SystemExit as exc:
+        code = exc.code
+    else:
+        code = 0
+    return code, capsys.readouterr()
+
+
+def _fixtures(accepted):
+    return [
+        {"name": f"{accepted}-ok", "response": accepted, "expect": "pass"},
+        {"name": f"{accepted}-other", "response": "no", "expect": "fail"},
+    ]
+
+
+def test_contract_check_under_prompt_needs_its_own_fixtures_beside_profiles(
+    tmp_path, monkeypatch, capsys
+):
+    config = _prompt_a_with_profiles({"exact": "beta"})
+    config["validation_fixtures"] = _fixtures("beta")
+
+    code, output = _contract_check_a(tmp_path, monkeypatch, capsys, config)
+
+    assert code == 2
+    assert "--contract-check requires validation_fixtures" in output.err
+
+
+def test_contract_check_under_prompt_ignores_top_level_fixtures_beside_profiles(
+    tmp_path, monkeypatch, capsys
+):
+    config = _prompt_a_with_profiles({"exact": "beta"})
+    wrong = {"name": "wrong", "response": "no", "expect": "pass"}
+    config["validation_fixtures"] = [*_fixtures("beta"), wrong]
+    config["prompts"][0]["validation_fixtures"] = _fixtures("alpha")
+
+    code, output = _contract_check_a(tmp_path, monkeypatch, capsys, config)
+
+    report = json.loads(output.out)
+    assert code == 0
+    assert [item["name"] for item in report["fixtures"]] == ["alpha-ok", "alpha-other"]
+    assert report["prompt_fixtures"] == []

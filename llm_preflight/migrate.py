@@ -41,10 +41,10 @@ from .model_data import active, active_label
 from .providers import PROVIDER_DEFAULTS, bedrock_region
 from .redaction import redact_secrets
 from .retirements import (
+    DEFAULT_MAX_AGE_DAYS,
     chain_text,
     ci_decision,
     cleared_retirement,
-    is_old_row,
     output_fields,
     retirement_verdict,
     today_utc,
@@ -90,6 +90,13 @@ def load_json_object(path: Path) -> dict[str, Any]:
     return config
 
 
+def _is_stale(verdict: dict[str, Any], today: date) -> bool:
+    as_of = verdict.get("as_of")
+    if as_of is None:
+        return False
+    return (today - date.fromisoformat(as_of)).days > DEFAULT_MAX_AGE_DAYS
+
+
 def model_provider(model: dict[str, Any]) -> str:
     return model.get("provider", "openai_compatible")
 
@@ -131,7 +138,7 @@ def _outcome(
         return "alias_unmapped"
     if verdict["status"] not in _AFFECTED:
         return "not_affected"
-    if is_old_row(verdict["as_of"], today):
+    if _is_stale(verdict, today):
         return "snapshot_stale"
     if not replacement:
         return "no_named_replacement"

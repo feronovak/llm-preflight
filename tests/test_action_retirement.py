@@ -151,8 +151,14 @@ elif command == ["pr", "edit"]:
     shutil.copy(option("--body-file"), state / "body")
     put("edited", "true")
 elif command == ["pr", "ready"]:
+    if get("undo_error") and "--undo" in args:
+        sys.exit("gh: HTTP 502")
     put("draft", "true" if "--undo" in args else "false")
 elif command == ["pr", "view"]:
+    if get("head_error") and option("--json") == "headRefOid":
+        sys.exit("gh: HTTP 502")
+    if get("view_error") and (state / "edited").exists():
+        sys.exit("gh: HTTP 502")
     count = get("commits") or git("rev-list", "--count", "main..{branch}")
     answer(option("--json"), {
         "isDraft": get("draft", "true") == "true",
@@ -1065,3 +1071,46 @@ def test_a_later_approval_undoes_ready_even_when_the_step_breaks(prepared, failu
 
     assert result.returncode != 0
     assert prepared.pr("draft") == "true"
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [["edit_error"], ["head_error"], ["view_error"]],
+    ids=["body-edit", "head-read", "every-read-after-the-edit"],
+)
+def test_a_github_call_that_fails_after_a_pass_undoes_ready(prepared, failure):
+    line = prepared.approval_line()
+    assert prepared.approve(prepared.checkout(), line).returncode == 0
+    assert prepared.pr("draft") == "false"
+    (prepared.gh_state / "edited").unlink()
+    for name in failure:
+        (prepared.gh_state / name).write_text("yes")
+
+    result = prepared.approve(prepared.checkout(), line)
+
+    assert result.returncode == EXIT_FAIL, result.stderr
+    assert prepared.provider_requests() == 2
+    assert prepared.pr("draft") == "true"
+
+
+@pytest.mark.parametrize(
+    ("smoke", "edit_fails"),
+    [("pass", True), ("fail", False)],
+    ids=["edit-and-undo-after-a-pass", "undo-after-a-fail"],
+)
+def test_a_refused_undo_says_the_pull_request_may_still_be_ready(
+    prepared, smoke, edit_fails
+):
+    line = prepared.approval_line()
+    assert prepared.approve(prepared.checkout(), line).returncode == 0
+    (prepared.gh_state / "undo_error").write_text("yes")
+    if edit_fails:
+        (prepared.gh_state / "edit_error").write_text("yes")
+
+    result = prepared.approve(prepared.checkout(), line, smoke=smoke)
+
+    assert result.returncode == EXIT_FAIL, result.stderr
+    assert prepared.pr("draft") == "false"
+    assert "::error::" in result.stdout
+    summary = (prepared.root / "summary.md").read_text()
+    assert "may still be marked ready" in summary

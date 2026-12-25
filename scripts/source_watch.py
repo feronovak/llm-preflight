@@ -149,6 +149,12 @@ PRICE_SIGNAL = re.compile(
     r"|\bper\s+(?:million|thousand|1m|1k|token)|/\s?[mk]tok",
     re.IGNORECASE,
 )
+# A price per second, image, video or generation. No bundled row is billed that
+# way (rows are per token), so it is no price signal by itself.
+MEDIA_PRICE = re.compile(
+    r"[$€£¥]\s?\d+(?:\.\d+)?\s*(?:/|\bper\s)\s*(?:s|sec|second|image|video|times)\b",
+    re.IGNORECASE,
+)
 _NUMBER = re.compile(r"\d+(?:\.\d+)?")
 _MONTHS = "jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec"
 DATE_SIGNAL = re.compile(
@@ -616,13 +622,16 @@ def _number_edit(changed: list[str]) -> bool:
 
 
 def is_relevant_change(changed: list[str], rows: list[str]) -> bool:
-    """True when a changed line names a cited model or has a price, date or
-    retirement word, or a number was edited in place. Anything else (layout,
-    promo, navigation) is not data."""
-    return _number_edit(changed) or any(
-        _names_cited_model(line[2:], rows)
-        or any(s.search(line) for s in (PRICE_SIGNAL, DATE_SIGNAL, RETIREMENT_SIGNAL))
-        for line in changed
+    """True when a changed line names a cited model or has a text price, date
+    or retirement word, or a number was edited in place. Anything else (layout,
+    promo, navigation, image or video prices) is not data."""
+    if any(_names_cited_model(line[2:], rows) for line in changed):
+        return True
+    text = [MEDIA_PRICE.sub("", line) for line in changed]
+    return _number_edit(text) or any(
+        s.search(line)
+        for line in text
+        for s in (PRICE_SIGNAL, DATE_SIGNAL, RETIREMENT_SIGNAL)
     )
 
 
@@ -656,7 +665,7 @@ def watch_pages(
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """Fetch every cited page; return findings and the next `pages` snapshot.
 
-    A change with no cited model, price, date or retirement word is no finding;
+    A change with no cited model, text price, date or retirement word is no finding;
     it is appended to `ignored`, and the snapshot still records the new page.
     """
     old_pages = (previous or {}).get("pages", {})
@@ -785,7 +794,7 @@ def render_text(
     ] or ["source watch: no findings"]
     for item in ignored or []:
         lines.append(
-            f"ignored page change (no cited model, price, date or retirement word): {item['url']}"
+            f"ignored page change (no cited model, text price, date or retirement word): {item['url']}"
         )
         lines += [f"  {line}" for line in item["changed_lines"]]
     for item in acknowledged or []:

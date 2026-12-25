@@ -687,6 +687,47 @@ def test_bare_number_edit_under_a_unit_header_is_a_finding(sw, monkeypatch, old,
     assert len(changes) == 1 and ignored == []
 
 
+def _cells(*texts):
+    return "".join(f"<p>{text}</p>" for text in texts)
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        ((), ("4K", "$0.31/s", "$0.51/s", "4K HDR", "$0.31/s", "$0.59/s")),
+        ((), ("wan2.7-image", "$0.027504/image")),
+        ((), ("World creation", "$0.0077/Times", "$0.0308/second")),
+        ((), ("$0.05 per image", "€ 1.20 / video", "¥0.2 per sec")),
+        (("$0.31/s",), ("$0.35/s",)),
+        (("720p: $0.10 per second",), ("720p: $0.12 per second",)),
+    ],
+)
+def test_image_and_video_price_change_is_not_a_finding(sw, monkeypatch, old, new):
+    changes, ignored, _ = _change(sw, monkeypatch, _cells(*old), _cells(*new))
+    assert changes == []
+    assert len(ignored) == 1
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        ((), ("gpt-5.6-terra", "$0.31/s")),
+        ((), ("$0.31/s", "$2.00 per million tokens")),
+        ((), ("$0.04/image, text input $2 / MTok",)),
+        ((), ("$0.31/s", "$0.31")),
+        ((), ("$5/seat",)),
+        ((), ("$0.31/s", "The video models retire on 2027-03-01")),
+        (("$0.31/s", "$2.00"), ("$0.35/s", "$3.00")),
+        (("$0.31/s", "0.3"), ("$0.35/s", "0.5")),
+    ],
+)
+def test_text_price_or_cited_model_beside_media_prices_is_a_finding(
+    sw, monkeypatch, old, new
+):
+    changes, ignored, _ = _change(sw, monkeypatch, _cells(*old), _cells(*new))
+    assert len(changes) == 1 and ignored == []
+
+
 def test_relevant_line_past_the_excerpt_cap_still_makes_a_finding(sw, monkeypatch):
     promo = "".join(f"<p>Promo {i}</p>" for i in range(30))
     changes, _, _ = _change(

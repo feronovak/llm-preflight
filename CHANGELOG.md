@@ -37,7 +37,6 @@ All notable changes to this project are documented here.
 - A JavaScript or TypeScript line with many escaped quotes or backticks no longer takes seconds to scan.
 - `draft-contract` and the MCP tool `draft_contract` read a long chain of classes, each based on the one before, much faster.
 - `draft-contract` and the MCP tool `draft_contract` no longer end in a `RecursionError` traceback on a chain of over a thousand such classes.
-- `draft-contract` and the MCP tool `draft_contract` now list a base class under `not_inferred` when two files import each other and which declaration of the class is imported depends on the order they run in. Before, the draft took the last one. See [Draft an output contract](docs/guides/draft-contract.md).
 - `--audit-source` and the MCP `audit_source` tool scan large YAML files faster.
 - The maintainer source-watch script now treats price wordings such as "$0.04 per generated image", "/ generation", "/images" and "per 5 seconds" as image or video prices, and reports a token price that starts with a media word, such as "$8 / image input tokens", again.
 - The maintainer source-watch script now reports a token price written as a list, such as "$8 / image, audio and video tokens", and no longer reports an image or video price only because "text" follows a "|" or a 3 or 4 digit token count follows in brackets, as in "$0.039 per image (1290 tokens)"; a count of 1000 is still reported.

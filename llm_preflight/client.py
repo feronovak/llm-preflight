@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import itertools
 import json
 import random
 import re
@@ -15,7 +16,7 @@ from .eligibility import IncompatibleCatalogTypeError, incompatible_text_smoke_r
 from .images import input_image_parts
 from .pricing import has_public_price, valid_token_count
 from .providers import FOUNDRY_DEPLOYMENT_TYPES, PROVIDER_DEFAULTS, bedrock_region
-from .redaction import credential_from_env
+from .redaction import REDACTED, credential_from_env, mask_base_url
 from .security import (
     open_public_url,
     require_http_url,
@@ -747,8 +748,69 @@ def _retry_delay(config: dict[str, Any], retry_index: int) -> float:
 _PRINTABLE_REASON = re.compile(r"[A-Za-z0-9_]{1,40}")
 
 
+# How much of a provider's error reply a saved error keeps.
+_ERROR_BODY_BYTES = 2000
+# Shorter strings are not masked: they would mangle ordinary text.
+_MIN_SECRET_CHARS = 8
+# What reading a reply of an unexpected shape or depth raises.
+_MALFORMED_REPLY = (AttributeError, KeyError, IndexError, RecursionError)
+
+
+def _request_secrets(model: dict[str, Any], api_key: str | None) -> list[str]:
+    """What a saved error must not repeat: the key, header values and URL tokens.
+
+    Longest first, so a whole value is masked before any part of it.
+    """
+    values = [api_key or ""]
+    for header in (model.get("headers") or {}).values():
+        # A server may echo only the token of a "Scheme token" value.
+        values += [str(header), *str(header).split()]
+    base_url = model["base_url"]
+    if mask_base_url(base_url) != base_url:
+        parts = urllib.parse.urlsplit(base_url)
+        values += parts.path.split("/")
+        values += [value for _, value in urllib.parse.parse_qsl(parts.query)]
+    forms = {
+        form
+        for value in values
+        for form in (
+            value,
+            value.strip(),
+            urllib.parse.unquote(value),
+            # As JSON and as the bytes repr of an `http.client` message.
+            json.dumps(value)[1:-1],
+            repr(value.encode())[2:-1],
+        )
+        if len(form) >= _MIN_SECRET_CHARS
+    }
+    return sorted(forms, key=len, reverse=True)
+
+
+def _without_secrets(text: str, secrets: list[str], cut: bool = False) -> str:
+    """`text` with each secret masked; `cut` says the text was truncated."""
+    for secret in secrets:
+        text = text.replace(secret, REDACTED)
+    if not cut:
+        return text
+    # The cut may have left the start of a secret at the end.
+    text = text.rstrip("\ufffd")
+    partial = max(
+        (
+            size
+            for secret in secrets
+            for size in range(1, len(secret))
+            if text.endswith(secret[:size])
+        ),
+        default=0,
+    )
+    return text[: len(text) - partial]
+
+
 class _StoppedEarly(ValueError):
     """The provider reported that the reply is not a complete text response."""
+
+    # The reply was billed, so its token counts travel with the error.
+    usage: dict[str, Any]
 
     def __init__(self, field: str, reason: str):
         shown = reason if _PRINTABLE_REASON.fullmatch(reason) else "unrecognized"
@@ -847,6 +909,7 @@ class ProviderClient(ABC):
         }
 
     def run(self, prompt: str, request_options: dict[str, Any]) -> dict[str, Any]:
+        """Send one request with its retries. Every adapter uses this loop."""
         started = time.perf_counter()
         key_env = self.model.get("api_key_env")
         api_key = credential_from_env(key_env)
@@ -854,166 +917,177 @@ class ProviderClient(ABC):
             return self._failure(
                 started,
                 f"environment variable {key_env!r} is not set",
-                attempts=1,
-                retry_reasons=[],
                 failure_category="credentials",
             )
 
         retry = _retry_config(request_options)
         retry_reasons: list[str] = []
-        last_error = ""
-        last_category = "provider_error"
-        for attempt in range(1, retry["max_attempts"] + 1):
+        for attempt in itertools.count(1):
             attempt_started = time.perf_counter()
-            first_token_at: float | None = None
-            content: list[str] = []
-            usage: dict[str, Any] = {}
-            models: list[Any] = []
-            evidence: set[str] = set()
-            stop_reasons: set[str] = set()
             try:
-                endpoint = self.endpoint()
-                require_http_url(endpoint)
-                request = urllib.request.Request(
-                    endpoint,
-                    data=json.dumps(self.body(prompt, request_options)).encode(),
-                    headers={
-                        "Content-Type": "application/json",
-                        **self.headers(api_key),
-                        **self.model.get("headers", {}),
-                    },
-                    method="POST",
-                )
-                with open_public_url(request, timeout=self.timeout) as response:
-                    response_bytes = 0
-                    while raw_line := response.readline(
-                        MAX_RESPONSE_BYTES - response_bytes + 1
-                    ):
-                        response_bytes += len(raw_line)
-                        if response_bytes > MAX_RESPONSE_BYTES:
-                            raise ValueError(
-                                "provider response exceeded the 8 MiB safety limit"
-                            )
-                        line = raw_line.decode("utf-8", errors="replace").strip()
-                        if not line.startswith("data:"):
-                            continue
-                        payload = line[5:].strip()
-                        if not payload or payload == "[DONE]":
-                            continue
-                        event = json.loads(payload)
-                        if not isinstance(event, dict):
-                            raise TypeError("provider stream event must be an object")
-                        text, event_usage = self.parse_event(event)
-                        evidence |= self.event_evidence(event)
-                        stop_reasons |= self.stop_reasons(event)
-                        models.append(self.event_model(event))
-                        usage.update(
-                            {
-                                key: value
-                                for key, value in event_usage.items()
-                                if value is not None
-                            }
-                        )
-                        if text is not None and not isinstance(text, str):
-                            raise ValueError("provider text delta must be a string")
-                        if text:
-                            if first_token_at is None:
-                                first_token_at = time.perf_counter()
-                            content.append(text)
-                    if (
-                        self.requires_complete_stream
-                        and not self.completion_evidence <= evidence
-                    ):
-                        raise ValueError(
-                            "provider stream ended before a complete response"
-                        )
-                    self._check_stop_reasons(stop_reasons)
+                reply = self._send(prompt, request_options, api_key)
             except _StoppedEarly as exc:
-                # The reply was billed, so the sample keeps its usage. The
-                # category is fixed: the provider's value must not pick one.
+                # The sample keeps the billed usage. The category is fixed:
+                # the provider's value must not pick one.
                 return {
                     **self._failure(
                         started,
-                        str(exc),
+                        _without_secrets(
+                            str(exc), _request_secrets(self.model, api_key)
+                        ),
                         attempts=attempt,
                         retry_reasons=retry_reasons,
                         failure_category="provider_error",
                     ),
-                    **self._usage_fields(usage, request_options),
+                    **self._usage_fields(exc.usage, request_options),
                 }
             except urllib.error.HTTPError as exc:
-                detail = exc.read(2000).decode("utf-8", errors="replace")
-                last_error = f"HTTP {exc.code}: {detail}"
-                last_category = _classify_failure(last_error, exc.code)
-            except (
-                OSError,
-                TimeoutError,
-                json.JSONDecodeError,
-                ValueError,
-                TypeError,
-            ) as exc:
-                last_error = str(exc)
-                last_category = _classify_exception(exc)
+                body = exc.read(_ERROR_BODY_BYTES)
+                detail = body.decode("utf-8", errors="replace")
+                category = _classify_failure(f"HTTP {exc.code}: {detail}", exc.code)
+                detail = _without_secrets(
+                    detail,
+                    _request_secrets(self.model, api_key),
+                    cut=len(body) == _ERROR_BODY_BYTES,
+                )
+                error = f"HTTP {exc.code}: {detail}"
+            except (OSError, ValueError, TypeError) as exc:
+                category = _classify_exception(exc)
+                error = _without_secrets(
+                    str(exc), _request_secrets(self.model, api_key)
+                )
             else:
-                finished = time.perf_counter()
-                output_tokens = usage.get("output_tokens")
-                generation_seconds = (
-                    finished - first_token_at if first_token_at else None
-                )
-                # Some providers buffer the whole body server-side and burst
-                # it in one or a few chunks at the end. The post-TTFT window
-                # is then transport time, not generation speed, and would
-                # inflate throughput by orders of magnitude. Report a rate
-                # only when the stream was observably incremental.
-                throughput = (
-                    output_tokens / generation_seconds
-                    if valid_token_count(output_tokens)
-                    and generation_seconds is not None
-                    and generation_seconds >= MIN_GENERATION_WINDOW_SECONDS
-                    and len(content) >= 2
-                    else None
-                )
                 return {
-                    "ok": True,
-                    "latency_seconds": finished - attempt_started,
-                    "ttft_seconds": first_token_at - attempt_started
-                    if first_token_at
-                    else None,
-                    "output_tokens_per_second": throughput,
-                    **self._usage_fields(usage, request_options),
-                    "response_chars": sum(map(len, content)),
-                    "response": "".join(content),
-                    "observed_model": observed_model(models),
-                    "error": None,
+                    **self._reply_result(reply, attempt_started, request_options),
                     "attempts": attempt,
                     "retry_count": attempt - 1,
                     "retry_reasons": retry_reasons,
-                    "failure_category": None,
                 }
 
-            if (
-                last_category not in retry["retry_on"]
-                or attempt == retry["max_attempts"]
-            ):
-                return self._failure(
-                    started,
-                    last_error,
-                    attempts=attempt,
-                    retry_reasons=retry_reasons,
-                    failure_category=last_category,
-                )
-            retry_reasons.append(last_category)
+            if category not in retry["retry_on"] or attempt >= retry["max_attempts"]:
+                break
+            retry_reasons.append(category)
             delay = _retry_delay(retry, attempt)
             if delay:
                 time.sleep(delay)
 
         return self._failure(
             started,
-            last_error,
-            attempts=retry["max_attempts"],
+            error,
+            attempts=attempt,
             retry_reasons=retry_reasons,
-            failure_category=last_category,
+            failure_category=category,
         )
+
+    def _send(
+        self, prompt: str, request_options: dict[str, Any], api_key: str | None
+    ) -> dict[str, Any]:
+        """One attempt: the reply as `_reply_result` takes it."""
+        endpoint = self.endpoint()
+        require_http_url(endpoint)
+        request = urllib.request.Request(
+            endpoint,
+            data=json.dumps(self.body(prompt, request_options)).encode(),
+            headers={
+                "Content-Type": "application/json",
+                **self.headers(api_key),
+                **self.model.get("headers", {}),
+            },
+            method="POST",
+        )
+        with open_public_url(request, timeout=self.timeout) as response:
+            try:
+                return self._read_reply(response)
+            except _MALFORMED_REPLY as exc:
+                raise ValueError("provider sent a malformed reply") from exc
+
+    def _read_reply(self, response: Any) -> dict[str, Any]:
+        """Read a server-sent event stream to its end."""
+        first_token_at: float | None = None
+        content: list[str] = []
+        usage: dict[str, Any] = {}
+        models: list[Any] = []
+        evidence: set[str] = set()
+        stop_reasons: set[str] = set()
+        response_bytes = 0
+        while raw_line := response.readline(MAX_RESPONSE_BYTES - response_bytes + 1):
+            response_bytes += len(raw_line)
+            if response_bytes > MAX_RESPONSE_BYTES:
+                raise ValueError("provider response exceeded the 8 MiB safety limit")
+            line = raw_line.decode("utf-8", errors="replace").strip()
+            if not line.startswith("data:"):
+                continue
+            payload = line[5:].strip()
+            if not payload or payload == "[DONE]":
+                continue
+            event = json.loads(payload)
+            if not isinstance(event, dict):
+                raise TypeError("provider stream event must be an object")
+            text, event_usage = self.parse_event(event)
+            evidence |= self.event_evidence(event)
+            stop_reasons |= self.stop_reasons(event)
+            models.append(self.event_model(event))
+            usage.update(
+                {key: value for key, value in event_usage.items() if value is not None}
+            )
+            if text is not None and not isinstance(text, str):
+                raise ValueError("provider text delta must be a string")
+            if text:
+                if first_token_at is None:
+                    first_token_at = time.perf_counter()
+                content.append(text)
+        if self.requires_complete_stream and not self.completion_evidence <= evidence:
+            raise ValueError("provider stream ended before a complete response")
+        try:
+            self._check_stop_reasons(stop_reasons)
+        except _StoppedEarly as exc:
+            exc.usage = usage
+            raise
+        return {
+            "first_token_at": first_token_at,
+            "content": content,
+            "usage": usage,
+            "models": models,
+        }
+
+    def _reply_result(
+        self,
+        reply: dict[str, Any],
+        attempt_started: float,
+        request_options: dict[str, Any],
+    ) -> dict[str, Any]:
+        """The sample of a complete reply, without its attempt counts."""
+        finished = time.perf_counter()
+        first_token_at, content = reply["first_token_at"], reply["content"]
+        output_tokens = reply["usage"].get("output_tokens")
+        generation_seconds = finished - first_token_at if first_token_at else None
+        # Some providers buffer the whole body server-side and burst it in one
+        # or a few chunks at the end. The post-TTFT window is then transport
+        # time, not generation speed, and would inflate throughput by orders
+        # of magnitude. Report a rate only when the stream was observably
+        # incremental.
+        throughput = (
+            output_tokens / generation_seconds
+            if valid_token_count(output_tokens)
+            and generation_seconds is not None
+            and generation_seconds >= MIN_GENERATION_WINDOW_SECONDS
+            and len(content) >= 2
+            else None
+        )
+        return {
+            "ok": True,
+            "latency_seconds": finished - attempt_started,
+            "ttft_seconds": first_token_at - attempt_started
+            if first_token_at
+            else None,
+            "output_tokens_per_second": throughput,
+            **self._usage_fields(reply["usage"], request_options),
+            "response_chars": sum(map(len, content)),
+            "response": "".join(content),
+            "observed_model": observed_model(reply["models"]),
+            "error": None,
+            "failure_category": None,
+        }
 
     @staticmethod
     def _failure(
@@ -1364,130 +1438,78 @@ class OpenAIResponsesClient(OpenAICompatibleClient):
         body.update(_provider_options(options, "openai"))
         return body
 
-    def run(self, prompt: str, request_options: dict[str, Any]) -> dict[str, Any]:
-        started = time.perf_counter()
-        key_env = self.model.get("api_key_env")
-        api_key = credential_from_env(key_env)
-        if key_env and not api_key:
-            return self._failure(
-                started, f"environment variable {key_env!r} is not set"
-            )
-        retry = _retry_config(request_options)
-        retry_reasons: list[str] = []
-        last_error = ""
-        last_category = "provider_error"
-        for attempt in range(1, retry["max_attempts"] + 1):
-            attempt_started = time.perf_counter()
-            try:
-                endpoint = self.endpoint()
-                require_http_url(endpoint)
-                request = urllib.request.Request(
-                    endpoint,
-                    data=json.dumps(self.body(prompt, request_options)).encode(),
-                    headers={
-                        "Content-Type": "application/json",
-                        **self.headers(api_key),
-                        **self.model.get("headers", {}),
-                    },
-                    method="POST",
-                )
-                with open_public_url(request, timeout=self.timeout) as response:
-                    body = response.read(MAX_RESPONSE_BYTES + 1)
-                if len(body) > MAX_RESPONSE_BYTES:
-                    raise ValueError(
-                        "provider response exceeded the 8 MiB safety limit"
-                    )
-                payload = _stream_object(json.loads(body))
-                status = payload.get("status")
-                requires_status = self.model.get("provider") == "openai" and self.model[
-                    "model"
-                ].startswith(_GPT_6_PREFIXES)
-                if payload.get("error") or (
-                    status != "completed" and (status is not None or requires_status)
-                ):
-                    raise ValueError(
-                        "Responses API did not finish a complete text response"
-                    )
-                usage = _stream_object(payload.get("usage"))
-                input_details = _stream_object(usage.get("input_tokens_details"))
-                _reject_responses_tool_call(payload)
-                text = payload.get("output_text")
-                if text is not None and not isinstance(text, str):
-                    raise TypeError("Responses API returned malformed output text")
-                text = text or ""
-                if not text:
-                    output_items = payload.get("output", [])
-                    if not isinstance(output_items, list):
-                        raise TypeError("Responses API returned malformed output items")
-                    for output in output_items:
-                        output = _stream_object(output)
-                        content_items = output.get("content", [])
-                        if not isinstance(content_items, list):
-                            raise TypeError("Responses API returned malformed content")
-                        for content in content_items:
-                            content = _stream_object(content)
-                            if content.get("type") in {"output_text", "text"}:
-                                chunk = content.get("text")
-                                if not isinstance(chunk, str):
-                                    raise TypeError(
-                                        "Responses API returned malformed text"
-                                    )
-                                text += chunk
-            except urllib.error.HTTPError as exc:
-                detail = exc.read(2000).decode("utf-8", errors="replace")
-                last_error = f"HTTP {exc.code}: {detail}"
-                last_category = _classify_failure(last_error, exc.code)
-            except (
-                OSError,
-                TimeoutError,
-                json.JSONDecodeError,
-                ValueError,
-                TypeError,
-            ) as exc:
-                last_error = str(exc)
-                last_category = _classify_exception(exc)
-            else:
-                finished = time.perf_counter()
-                return {
-                    "ok": bool(text),
-                    "latency_seconds": finished - attempt_started,
-                    "ttft_seconds": None,
-                    "output_tokens_per_second": None,
-                    "input_tokens": usage.get("input_tokens"),
-                    "cached_input_tokens": input_details.get("cached_tokens"),
-                    **(
-                        {
-                            "cache_write_input_tokens": input_details[
-                                "cache_write_tokens"
-                            ]
-                        }
-                        if "cache_write_tokens" in input_details
-                        else {}
-                    ),
-                    "output_tokens": usage.get("output_tokens"),
-                    "response_chars": len(text),
-                    "response": text,
-                    "observed_model": observed_model([payload.get("model")]),
-                    "error": None if text else "Responses API returned no text output",
-                    "attempts": attempt,
-                    "retry_count": attempt - 1,
-                    "retry_reasons": retry_reasons,
-                    "failure_category": None if text else "provider_error",
-                }
-            if (
-                last_category not in retry["retry_on"]
-                or attempt == retry["max_attempts"]
-            ):
-                return self._failure(
-                    started, last_error, attempt, retry_reasons, last_category
-                )
-            retry_reasons.append(last_category)
-            delay = _retry_delay(retry, attempt)
-            if delay:
-                time.sleep(delay)
-        return self._failure(
-            started, last_error, retry["max_attempts"], retry_reasons, last_category
-        )
+    def _read_reply(self, response: Any) -> dict[str, Any]:
+        """Read the one JSON object the Responses API answers with."""
+        body = response.read(MAX_RESPONSE_BYTES + 1)
+        if len(body) > MAX_RESPONSE_BYTES:
+            raise ValueError("provider response exceeded the 8 MiB safety limit")
+        payload = _stream_object(json.loads(body))
+        status = payload.get("status")
+        requires_status = self.model.get("provider") == "openai" and self.model[
+            "model"
+        ].startswith(_GPT_6_PREFIXES)
+        if payload.get("error") or (
+            status != "completed" and (status is not None or requires_status)
+        ):
+            raise ValueError("Responses API did not finish a complete text response")
+        usage = _stream_object(payload.get("usage"))
+        input_details = _stream_object(usage.get("input_tokens_details"))
+        _reject_responses_tool_call(payload)
+        text = payload.get("output_text")
+        if text is not None and not isinstance(text, str):
+            raise TypeError("Responses API returned malformed output text")
+        text = text or ""
+        if not text:
+            output_items = payload.get("output", [])
+            if not isinstance(output_items, list):
+                raise TypeError("Responses API returned malformed output items")
+            for output in output_items:
+                output = _stream_object(output)
+                content_items = output.get("content", [])
+                if not isinstance(content_items, list):
+                    raise TypeError("Responses API returned malformed content")
+                for content in content_items:
+                    content = _stream_object(content)
+                    if content.get("type") in {"output_text", "text"}:
+                        chunk = content.get("text")
+                        if not isinstance(chunk, str):
+                            raise TypeError("Responses API returned malformed text")
+                        text += chunk
+        return {
+            "text": text,
+            "usage": usage,
+            "input_details": input_details,
+            "model": payload.get("model"),
+        }
+
+    def _reply_result(
+        self,
+        reply: dict[str, Any],
+        attempt_started: float,
+        request_options: dict[str, Any],
+    ) -> dict[str, Any]:
+        finished = time.perf_counter()
+        text, usage = reply["text"], reply["usage"]
+        input_details = reply["input_details"]
+        return {
+            "ok": bool(text),
+            "latency_seconds": finished - attempt_started,
+            "ttft_seconds": None,
+            "output_tokens_per_second": None,
+            "input_tokens": usage.get("input_tokens"),
+            "cached_input_tokens": input_details.get("cached_tokens"),
+            **(
+                {"cache_write_input_tokens": input_details["cache_write_tokens"]}
+                if "cache_write_tokens" in input_details
+                else {}
+            ),
+            "output_tokens": usage.get("output_tokens"),
+            "response_chars": len(text),
+            "response": text,
+            "observed_model": observed_model([reply["model"]]),
+            "error": None if text else "Responses API returned no text output",
+            "failure_category": None if text else "provider_error",
+        }
 
 
 def requested_inference_geo(

@@ -1,6 +1,6 @@
 # Product decisions
 
-**Last reviewed:** 2026-12-22
+**Last reviewed:** 2026-12-25
 
 This is a short record of durable product boundaries. It explains the choices
 that shape the public contract; implementation details belong with the code.
@@ -297,3 +297,15 @@ page did not mean a changed statement.
 **Consequence:** Release prep updates the README stamp. A page's `Last reviewed`
 date moves when someone reads it against the source. Version pins that a reader
 copies, such as `package-version`, still move in the pin pull request.
+
+## The Action has no source audit and no `to` in 3.0.0
+
+**Decision:** In 3.0.0 the GitHub Action does not run `--audit-source` and has no
+`to` input. The source audit and its target model are on the CLI and, as
+`audit_source` with `to`, on the MCP server. The maintainer decided this on
+2026-12-25.
+
+**Scope:** This entry covers 3.0.0.
+
+**Consequence:** `docs/automation/github-action.md` states the limitation. Adding
+a source audit to the Action needs its own decision.

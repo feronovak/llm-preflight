@@ -40,6 +40,16 @@ checkout ([your own model rows](../reference/configuration.md#your-own-model-row
 there is no input for it. Gate, canary and retirement-PR modes ignore it. This
 needs `package-version` 2.33.0 or later.
 
+## No source audit
+
+The Action has no source audit: it does not run `--audit-source`, and it has no
+`to` input. Its [retirement fix mode](#retirement-fix-pull-request) replaces
+retiring model IDs and does not judge calls against a model you choose. To check
+your calls against one, run
+[`llm-preflight --audit-source . --to MODEL`](../reference/cli.md) in a step of
+your own with a package that has `--to` (3.0.0 or later), or use the
+[MCP server](mcp.md)'s `audit_source` tool with `to`.
+
 ## Scheduled canary
 
 To watch a frozen contract for silent provider changes, copy
@@ -157,7 +167,10 @@ a draft; a moved head ends the job with exit 1. So does a failed pull request
 edit or head read after the check: the step tries to turn the pull request back
 into a draft, and says in the log and job summary when the pull request may
 still be marked ready. A cancelled check says in the
-job summary that provider requests may already have been billed.
+job summary that provider requests may already have been billed. An interrupted
+paid check (exit status 128 or higher) ends the step with that status before it
+touches the pull request, so a pull request that an earlier approval marked
+ready is not turned back into a draft. Check its state by hand.
 
 ## Proof of preflight
 

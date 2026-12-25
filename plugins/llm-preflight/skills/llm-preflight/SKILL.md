@@ -30,7 +30,10 @@ one (below); no other MCP tool creates it.
 
 Report `call_sites` with a result of `still_breaks` or `needs_review` too: an
 SDK call that needs more than the new model ID. The check is advisory and reads
-only Anthropic Messages calls in Python.
+only Anthropic Messages calls in Python. When the user names the model they
+are switching to, pass it as `to`: each checked call of that model's provider is
+judged against it. Only a model with a behaviour row, today Anthropic models,
+is accepted. `to` changes only `call_sites` and `call_summary`.
 
 Verdicts can come from the workspace's models data file
 (`.llm-preflight/models.json`), which replaces bundled rows and which anyone who

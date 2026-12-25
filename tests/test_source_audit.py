@@ -1,3 +1,4 @@
+import gc
 import json
 import os
 import shutil
@@ -815,3 +816,34 @@ def test_source_audit_reads_the_m2_her_id_at_a_model_position():
     assert [item["retirement"]["status"] for item in report["references"]] == [
         "retired"
     ]
+
+
+def _python_calls(blocks):
+    block = (
+        "def ask_{n}(client, prompt):\n"
+        '    params = {{"max_tokens": 10, "temperature": 0, "tag": "t-{n}"}}\n'
+        '    return client.messages.create(model="claude-sonnet-4-5", **params)\n'
+    )
+    return "import anthropic\n" + "".join(block.format(n=n) for n in range(blocks))
+
+
+def test_scan_time_grows_linearly(tmp_path, assert_linear_time):
+    def scan(text):
+        (tmp_path / "app.py").write_text(text, encoding="utf-8")
+        audit_source(tmp_path, date(2026, 12, 25))
+
+    assert_linear_time(scan, _python_calls, 2_000, times=5.5)
+
+
+@pytest.mark.parametrize("enabled", [True, False])
+def test_a_scan_leaves_the_garbage_collector_as_it_was(tmp_path, enabled):
+    was = gc.isenabled()
+    (gc.enable if enabled else gc.disable)()
+    try:
+        with pytest.raises(ValueError):
+            audit_source(tmp_path / "missing")
+        audit_source(tmp_path)
+
+        assert gc.isenabled() is enabled
+    finally:
+        (gc.enable if was else gc.disable)()

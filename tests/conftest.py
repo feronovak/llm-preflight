@@ -163,9 +163,9 @@ def assert_linear_time():
     quadratic. The 20 ms floor keeps timer noise on tiny runs out of the ratio.
     """
 
-    def check(run, build, size):
+    def check(run, build, size, times=8):
         small = _cpu_seconds(run, build(size // 4))
         large = _cpu_seconds(run, build(size))
-        assert large < 8 * max(small, 0.02), f"{small:.3f} s grew to {large:.3f} s"
+        assert large < times * max(small, 0.02), f"{small:.3f} s grew to {large:.3f} s"
 
     return check

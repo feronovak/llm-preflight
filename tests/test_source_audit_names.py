@@ -347,6 +347,27 @@ def test_the_bundled_ids_are_collected_once_per_file(monkeypatch):
     assert len(collected) == 2  # once to read the file, once to name its models
 
 
+def test_the_bundled_id_set_is_built_once(tmp_path):
+    for name in ("a.py", "b.py"):
+        (tmp_path / name).write_text('model = get("MODEL") or "gpt-4o"\n' * 20)
+    positions.bundled_ids.cache_clear()
+
+    audit_source(tmp_path, today=TODAY)
+
+    assert positions.bundled_ids.cache_info().misses == 1
+
+
+def test_a_python_file_is_walked_once_for_models_and_calls(tmp_path):
+    source = 'import anthropic\nclient.messages.create(model="claude-zz-1")\n'
+    (tmp_path / "a.py").write_text(source)
+    python.relevant_nodes.cache_clear()
+
+    audit = audit_source(tmp_path, today=TODAY)
+
+    assert [call["line"] for call in audit["call_sites"]] == [2]
+    assert python.relevant_nodes.cache_info().misses == 1
+
+
 @pytest.mark.parametrize(
     "text", ['model: "glm-5-2"\n', "model: glm-5-2\n"], ids=["quoted", "plain"]
 )

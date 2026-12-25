@@ -1517,3 +1517,29 @@ def test_an_approved_run_lists_no_swap_for_an_id_with_a_date_suffix(
 
     assert code == 0 and result["stage"] == "run"
     assert "dated.py" not in {swap["path"] for swap in result["swaps"]}
+
+
+def test_a_refused_approval_writes_no_pull_request_body(
+    rows, spend, repo, monkeypatch, capsys
+):
+    line = _line(monkeypatch, capsys, repo)
+    body = repo.parent / "body.md"
+    body.unlink()
+
+    code, result, _ = _approve(monkeypatch, capsys, _main_checkout(repo), f"ok {line}")
+
+    assert (code, result["stage"]) == (2, "refused")
+    assert result["pr"]
+    assert not body.exists()
+
+
+def test_an_id_that_cannot_be_replaced_in_the_text_is_reported_skipped(
+    rows, spend, repo, monkeypatch, capsys
+):
+    (repo / "app.py").write_text('model = "gpt-4" "o"\n', encoding="utf-8")
+
+    result = _prepare(monkeypatch, capsys, repo)
+
+    assert ("app.py", "gpt-4o") in [
+        (item["path"], item["model"]) for item in result["skipped"]
+    ]

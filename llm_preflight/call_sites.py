@@ -506,7 +506,6 @@ def _conditions(
     call: Call, rule: dict[str, Any], entry: dict[str, Any]
 ) -> Iterable[tuple[_Conditional, str]]:
     """What each condition of an entry finds, with the page that states it."""
-    # First: a finding it shares with `refused_with` is kept from the first.
     if rule["match"] == "last_message_role" and entry["accepts"]:
         yield _blank_turn(call, rule), entry["source_url"]
     if refusal := entry.get("refused_with"):
@@ -515,7 +514,10 @@ def _conditions(
         )
         yield refused(call, rule, refusal), refusal["source_url"]
     if limits := entry.get("limits"):
-        yield _outside_limits(call, rule, limits), limits["source_url"]
+        # The entry's page states that the number is required, the limits' its bounds.
+        missing = call.read(limits["argument"]) == (ABSENT, False)
+        url = entry["source_url"] if missing else limits["source_url"]
+        yield _outside_limits(call, rule, limits), url
 
 
 def _finding(
@@ -696,7 +698,10 @@ def _site(
         for item in found:
             if uncertain:
                 item["effect"] = "may_break"
-            findings.setdefault((item["rule"], item["field"]), item)
+            key = (item["rule"], item["field"])
+            kept = findings.setdefault(key, item)
+            if item["effect"] == "breaks" != kept["effect"]:  # the certain one
+                findings[key] = item
     if shared_only:
         findings = {k: v for k, v in findings.items() if k in (shared or ())}
     if call.first:  # judged whole: it may have named another model

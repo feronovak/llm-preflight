@@ -819,3 +819,36 @@ def test_a_missing_budget_for_a_type_that_may_change_needs_review(tmp_path):
     assert ("thinking.budget_tokens", "breaks") not in _findings(site)
     assert site["result"] == "needs_review"
     assert "thinking" in site["not_checked"]
+
+
+# Two findings on one field: the certain break is the one reported.
+
+
+@pytest.mark.parametrize(
+    "block",
+    ["{'type': 'text', 'text': t}", "{'type': 'text', 'text': 'a ', **w}"],
+    ids=["text grows", "spread in a block"],
+)
+def test_an_unsure_whitespace_finding_hides_no_refused_prefill(tmp_path, block):
+    source = (
+        "import anthropic\n"
+        "def ask(client, w):\n"
+        "    t = 'Answer: '\n"
+        "    t += w\n"
+        f"    client.messages.create(model={HAIKU!r}, max_tokens=9, {FORMAT}, "
+        "messages=[{'role': 'user', 'content': 'a'}, "
+        f"{{'role': 'assistant', 'content': [{block}]}}])\n"
+    )
+
+    site = _site(tmp_path, source)
+
+    assert _findings(site) == {("messages", "breaks")}
+    assert site["result"] == "still_breaks"
+    assert "output_config.format" in site["findings"][0]["message"]
+
+
+def test_a_missing_budget_links_the_page_that_requires_it(tmp_path):
+    site = _site(tmp_path, _source("thinking={'type': 'enabled'}", HAIKU))
+
+    (finding,) = site["findings"]
+    assert finding["source_url"] == BUNDLE[HAIKU]["thinking_type"]["source_url"]

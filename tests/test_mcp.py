@@ -4049,3 +4049,46 @@ def test_a_run_that_cannot_start_is_refused_before_the_question(
 
     assert reply.get("resultType") != "input_required"
     assert message in reply["structuredContent"]["error"]
+
+
+@pytest.mark.parametrize(
+    "provider", ["openai", "openai_compatible"], ids=["override", "no-own-host"]
+)
+def test_no_key_leaves_for_a_custom_host_before_the_question(
+    tmp_path, monkeypatch, provider
+):
+    sent = []
+    monkeypatch.setattr(catalog, "require_https_for_credentials", lambda *_: None)
+    monkeypatch.setattr(catalog, "require_http_url", lambda *_: None)
+    monkeypatch.setattr(
+        catalog, "open_public_url", lambda request, **_: sent.append(request)
+    )
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    (tmp_path / ".env.production").write_text("OPENAI_API_KEY=dummy\n")
+    source = {
+        "provider": provider,
+        "base_url": "https://other.example.com/v1",
+        "api_key_env": "OPENAI_API_KEY",
+        "limit": 1,
+    }
+    _paid_config(tmp_path, discovery=[source])
+
+    reply = _paid_call(tmp_path)
+
+    assert sent == []
+    assert reply["isError"] is True
+    error = reply["structuredContent"]["error"]
+    assert "https://other.example.com/[REDACTED]" in error
+    assert "confirm_paid_run" in error
+
+
+@pytest.mark.parametrize("base_url", [None, "https://api.openai.com/v1/"])
+def test_the_providers_own_host_is_listed_before_the_question(
+    tmp_path, discovery, base_url
+):
+    source = {"provider": "openai", "limit": 1}
+    if base_url:
+        source["base_url"] = base_url
+    _paid_config(tmp_path, discovery=[source])
+
+    assert _paid_call(tmp_path)["resultType"] == "input_required"

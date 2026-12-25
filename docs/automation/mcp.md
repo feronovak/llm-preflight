@@ -419,7 +419,12 @@ file. A live run needs approval in one of two ways:
   config, env-file path, models or maximum cost changed, and after a restart.
   Any other answer sends no model request and is a tool error; with
   `discovery`, the question itself has already sent catalog requests with the
-  provider key. A model whose `base_url` is not its provider's own is named
+  provider key. A `discovery` source whose `base_url` is not its provider's
+  own, which for `openai_compatible` is any `base_url`, gets no question:
+  listing its models would send the key to that host, so the reply is a tool
+  error that names the masked host and nothing is sent. Only
+  `confirm_paid_run: true`, after the user approved that host, runs such a
+  config. A model whose `base_url` is not its provider's own is named
   with its masked host. A config that a run would refuse for its validation
   fixtures or a missing prompt selection is refused without a question.
 - **`confirm_paid_run: true`.** It starts the run without a question. On
@@ -432,7 +437,8 @@ A live run reads the config-adjacent `.env.production` or an explicit
 workspace-relative environment file, and both resolved paths must remain
 inside the workspace (including after symlink resolution). With the server's
 own question, the file is also read before the question, because listing a
-config's `discovery` models needs the provider key. Keys already supplied to
+config's `discovery` models needs the provider key. It is not read, and no
+model is listed, when a `discovery` source has a custom `base_url`. Keys already supplied to
 the MCP client process remain available. Mock runs, and standard-protocol
 calls without `confirm_paid_run`, do not load environment files.
 

@@ -551,18 +551,25 @@ def _take_approval(params: dict[str, Any], digest: str) -> bool:
     return expiry > time.monotonic() and asked == digest
 
 
-def _route(model: dict[str, Any]) -> str:
-    """A model as the question names it, with its host when not the provider's."""
+def _custom_host(entry: dict[str, Any]) -> str | None:
+    """The masked `base_url` of a model or discovery source, when it is not the
+    provider's own."""
     from .providers import PROVIDER_DEFAULTS
     from .redaction import mask_base_url
 
-    provider = model.get("provider", "openai_compatible")
-    name = f"{provider}/{model['model']}"
-    base_url = model.get("base_url")
+    provider = entry.get("provider", "openai_compatible")
+    base_url = entry.get("base_url")
     own = PROVIDER_DEFAULTS.get(provider, {}).get("base_url", "")
     if base_url is None or str(base_url).rstrip("/") == own.rstrip("/"):
-        return name
-    return f"{name} at {mask_base_url(base_url)}"
+        return None
+    return mask_base_url(base_url)
+
+
+def _route(model: dict[str, Any]) -> str:
+    """A model as the question names it, with its host when not the provider's."""
+    name = f"{model.get('provider', 'openai_compatible')}/{model['model']}"
+    host = _custom_host(model)
+    return f"{name} at {host}" if host else name
 
 
 def _question(
@@ -636,6 +643,18 @@ def _paid_run(
             _APPROVALS.pop(str(params.get("requestState")), None)
             return _tool_result(
                 {"error": "the paid run was not approved; no model request was sent"},
+                error=True,
+                standard=standard,
+            )
+        # Listing models sends the key, and nobody has approved anything yet.
+        hosts = filter(None, map(_custom_host, config.get("discovery", [])))
+        if listed := ", ".join(hosts):
+            return _tool_result(
+                {
+                    "error": f"discovery would send a provider key to {listed}, not "
+                    "the provider's own host; nothing was sent. After the user "
+                    "approves that host, call again with confirm_paid_run set to true"
+                },
                 error=True,
                 standard=standard,
             )

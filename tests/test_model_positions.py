@@ -1889,3 +1889,159 @@ def test_a_template_with_spaces_in_a_model_mapping_is_still_counted(
     report = _found(tmp_path, name, text)
 
     assert [item["kind"] for item in report["unresolved"]] == ["skipped"]
+
+
+@pytest.mark.parametrize(
+    "item",
+    [
+        "pick()",
+        'pick("a", [1])',
+        '{id: "x", tags: ["y"]}',
+        '["nested"]',
+        '"mistral-tiny" as const',
+        '"mistral-tiny" satisfies Model',
+        "first ?? second",
+        "pick(/* ] */)",
+    ],
+)
+def test_a_script_list_is_read_past_an_item_that_is_not_a_plain_string(tmp_path, item):
+    text = f'const models = [{item}, "codestral-2501"];\n'
+
+    assert (1, "codestral-2501") in _models(_found(tmp_path, "a.ts", text))
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        'const models = [pick(); "release-2"];\n',
+        'const models = [pick(\nconst other = "release-2";\n',
+    ],
+    ids=["statement", "unclosed"],
+)
+def test_a_script_list_that_does_not_close_is_left(tmp_path, text):
+    assert _models(_found(tmp_path, "a.js", text)) == []
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        'models = [  # first ]\n    "codestral-2501",\n]\ndef (\n',
+        'models = [\n    "a",  # it\'s ]\n    "codestral-2501",\n]\ndef (\n',
+        'models = [\n    pick(),  # )\n    "codestral-2501",\n]\ndef (\n',
+    ],
+    ids=["first", "between", "after-a-call"],
+)
+def test_a_comment_in_a_python_list_that_does_not_parse_hides_nothing(tmp_path, text):
+    report = _found(tmp_path, "a.py", text)
+
+    assert "codestral-2501" in [item["model"] for item in report["references"]]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        'if (m === ("gpt-4")) {}',
+        'if (("gpt-4") === m) {}',
+        'if (("gpt-4" as M) === m) {}',
+        'x = m !== (("gpt-4"));',
+        'x = m === ("gpt-4" satisfies M);',
+        'x = ("gpt-4") in prices;',
+        'switch (m) { case ("gpt-4"): break; }',
+    ],
+)
+def test_a_parenthesized_id_in_a_comparison_is_not_swapped(text):
+    spans, *_ = retirement_pr._id_spans(text, ".ts")
+
+    assert not any(spans.values())
+
+
+def test_a_parenthesized_id_that_is_passed_on_is_still_swapped():
+    spans, *_ = retirement_pr._id_spans('x = m === pick("gpt-4");', ".ts")
+
+    assert any(spans.values())
+
+
+def test_a_key_in_a_script_file_with_cr_line_endings_is_not_swapped():
+    text = '// a\rconst P = {"gpt-4": 1};\rconst model = "gpt-4";\r'
+
+    spans, *_ = retirement_pr._id_spans(text, ".js")
+
+    assert [start for found in spans.values() for start, _ in found] == [
+        text.rindex("gpt-4")
+    ]
+
+
+def test_a_comment_ends_at_a_cr_before_a_script_value():
+    text = 'const c = {model: // pick\r"codestral-2501"};\r'
+
+    assert [place.value for place in scan_positions(text, ".js")] == ["codestral-2501"]
+    assert any(place.by_position for place in scan_positions(text, ".js"))
+
+
+@pytest.mark.parametrize(
+    ("depth", "found"),
+    [(4, ["release-2"]), (5, [])],
+    ids=["four", "five"],
+)
+def test_brackets_in_a_script_list_item_are_followed_four_deep(depth, found):
+    item = "(" * depth + "a" + ")" * depth
+    text = f'const models = [{item}, "release-2"];\n'
+
+    assert [place.value for place in scan_positions(text, ".js")] == found
+
+
+def test_a_long_comment_before_a_comma_does_not_end_a_script_list():
+    note = "/* " + "x" * 2_000 + " */"
+    text = f'const models = ["release-2" {note}, "release-3"];\n'
+
+    values = [place.value for place in scan_positions(text, ".js")]
+
+    assert values == ["release-2", "release-3"]
+
+
+def test_a_comment_at_a_line_end_of_python_that_does_not_parse_names_nothing(tmp_path):
+    text = 'x = 1  # model: "release-2"\ndef (\n'
+
+    assert _models(_found(tmp_path, "a.py", text)) == []
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        'x = "#", {"model": "release-2"}\ndef (\n',
+        'x = """\nissue #1""", {"model": "release-2"}\ndef (\n',
+        "x = '''\nissue #1''', {'model': 'release-2'}\ndef (\n",
+    ],
+    ids=["string", "block", "literal-block"],
+)
+def test_a_hash_in_a_string_of_python_that_does_not_parse_hides_nothing(text):
+    assert [place.value for place in scan_positions(text, ".py")] == ["release-2"]
+
+
+def test_a_comment_in_cr_only_python_that_does_not_parse_ends_at_its_line():
+    text = '# a\rmodel = "release-2"\rdef (\r'
+
+    assert [place.value for place in scan_positions(text, ".py")] == ["release-2"]
+
+
+def test_a_copy_of_a_script_already_scanned_takes_linear_time(assert_linear_time):
+    def scan(text):
+        scan_positions(text, ".ts")
+        scan_positions((text + " ")[:-1], ".ts")  # equal, but another string
+
+    def build(count):
+        return "const models = [f(), " * count + "]" * count
+
+    assert_linear_time(scan, build, 24_000)
+
+
+@pytest.mark.parametrize(
+    "line",
+    ["a: { b: { c: { d: [1] } } },", 'match: /"/,'],
+    ids=["five-deep", "regex-quote"],
+)
+def test_comment_lines_in_an_unmatched_list_item_are_read_once(line):
+    notes = "".join(f"      // option {n}: note\n" for n in range(25))
+    text = f'const models = [\n  pick({{\n{notes}      {line}\n  }}),\n  "gpt-4-32k",\n];\n'
+
+    assert "gpt-4-32k" in [place.value for place in scan_positions(text, ".ts")]

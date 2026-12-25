@@ -38,6 +38,9 @@ MAX_CONFLICTS = 20
 MAX_RESPONSES = 20
 # Reading a tree recurses a few frames per level, so deeper code is not read.
 MAX_DEPTH = 200
+# Declarations of one class name kept per scope; the last ones are what the name
+# means, and reading every one on every lookup does not finish.
+_MAX_REDECLARED = 20
 
 _READ_SUFFIXES = {".py", ".json"}
 _CALL_KEYWORDS = {"response_format", "response_model", "text_format", "output_type"}
@@ -84,6 +87,7 @@ _LISTS = {"list", "List", "Sequence", "Set", "set", "FrozenSet", "frozenset"}
 _TUPLES = {"tuple", "Tuple"}
 _DICTS = {"dict", "Dict", "Mapping"}
 _ENUM_BASES = {"Enum", "IntEnum", "StrEnum"}
+_CONFIG_CALLS = {"ConfigDict", "SettingsConfigDict", "dict"}
 _WRONG_LABEL = "__not_a_label__"
 # Library bases that declare no field, so not reading them hides nothing.
 _FIELDLESS_BASES = {
@@ -120,6 +124,11 @@ class _At:
 
 
 _Options = dict[str, ast.expr]
+# What a name can stand for, by id: classes, and None under 0 for anything else.
+# Two entries are enough to know that the name is ambiguous.
+_Meanings = dict[int, "_Class | None"]
+# A name in a file, or in what a group of files hands on through `import *`.
+_Place = tuple[str | int, str]
 _Fields = dict[str, tuple[_Class, ast.AnnAssign]]
 
 
@@ -141,6 +150,16 @@ class _Mapped:
 
 
 @dataclass
+class _Stars:
+    """The `import *` graph, with files that import each other as one group."""
+
+    group: dict[str, int]  # file -> its group
+    reach: list[int]  # group -> a bit for every group its names can come from
+    taken: dict[str, list[int]]  # file -> the groups it star-imports
+    binders: dict[str, set[str]]  # name -> the files that bind it themselves
+
+
+@dataclass
 class _Index:
     """Classes by name, and what each file imports, to follow a reference."""
 
@@ -150,6 +169,12 @@ class _Index:
     files: set[str]
     # last module part -> (module parts from the filesystem root, file)
     modules: dict[str, list[tuple[tuple[str, ...], str]]]
+    # file -> names it binds other than by a class or an import
+    assigned: dict[str, set[str]]
+    # What each place stands for, and each file's `import *` lookups, once known
+    meanings: dict[_Place, _Meanings] = field(default_factory=dict)
+    starred: dict[tuple[str, str], _Meanings] = field(default_factory=dict)
+    stars: _Stars | None = None  # built on the first `import *` lookup
 
 
 @dataclass
@@ -337,13 +362,41 @@ def _declared_classes(
     return found
 
 
+def _assigned_names(tree: ast.Module) -> set[str]:
+    """Names the file binds with an assignment or a `type` statement."""
+    alias = getattr(ast, "TypeAlias", ())  # Python 3.12 and later
+    targets: list[ast.expr] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Assign):
+            targets += node.targets
+        elif isinstance(node, ast.AnnAssign) and node.value is not None:
+            targets.append(node.target)
+        elif isinstance(node, alias):
+            targets.append(node.name)  # type: ignore[attr-defined]
+    return {item.id for item in targets if isinstance(item, ast.Name)}
+
+
+def _kept_classes(
+    tree: ast.Module,
+) -> list[tuple[ast.ClassDef, tuple[ast.AST, ...]]]:
+    """The declared classes, without all but the last redeclarations of a name."""
+    scopes: dict[
+        tuple[str, tuple[ast.AST, ...]],
+        list[tuple[ast.ClassDef, tuple[ast.AST, ...]]],
+    ] = {}
+    for node, outer in _declared_classes(tree):
+        scopes.setdefault((node.name, outer), []).append((node, outer))
+    return [item for found in scopes.values() for item in found[-_MAX_REDECLARED:]]
+
+
 def _index_classes(python: dict[str, ast.Module], root: Path) -> _Index:
-    index = _Index({}, {}, set(python), {})
+    index = _Index({}, {}, set(python), {}, {})
     for file, tree in python.items():
         index.imports[file] = _imports(tree)
+        index.assigned[file] = _assigned_names(tree)
         parts = _module_parts(root / file)
         index.modules.setdefault(parts[-1], []).append((parts, file))
-        for node, outer in _declared_classes(tree):
+        for node, outer in _kept_classes(tree):
             index.classes.setdefault(node.name, []).append(
                 _Class(node.name, file, node, "", outer)
             )
@@ -476,6 +529,154 @@ def _binding(entries: list[_Class], at: _At, imported: bool) -> _Class | None:
     )
 
 
+def _star_sources(index: _Index, file: str) -> list[str]:
+    """The read files that `file` takes every name from."""
+    found = (
+        _module_file(index, level, target[:-1], file)
+        for level, target in index.imports.get(file, {}).get("*", [])
+    )
+    return [source for source in found if source]
+
+
+def _star_groups(edges: dict[str, list[str]]) -> list[list[str]]:
+    """The files that import each other, each group ahead of what it imports."""
+    finished: list[str] = []
+    seen: set[str] = set()
+    for root in sorted(edges):
+        pending = [(root, False)]
+        while pending:
+            file, done = pending.pop()
+            if done:
+                finished.append(file)
+            elif file not in seen:
+                seen.add(file)
+                pending.append((file, True))
+                pending += [(source, False) for source in edges[file]]
+    takers: dict[str, list[str]] = {file: [] for file in edges}
+    for file, sources in edges.items():
+        for source in sources:
+            takers[source].append(file)
+    groups: list[list[str]] = []
+    placed: set[str] = set()
+    for root in reversed(finished):
+        if root in placed:
+            continue
+        placed.add(root)
+        members = [root]
+        for file in members:  # grows while it is read
+            for taker in takers[file]:
+                if taker not in placed:
+                    placed.add(taker)
+                    members.append(taker)
+        groups.append(members)
+    return groups
+
+
+def _build_stars(index: _Index) -> _Stars:
+    edges = {file: _star_sources(index, file) for file in sorted(index.files)}
+    groups = _star_groups(edges)
+    group = {file: number for number, members in enumerate(groups) for file in members}
+    reach = [0] * len(groups)
+    for number in reversed(range(len(groups))):
+        mask = 1 << number
+        for file in groups[number]:
+            for source in edges[file]:
+                mask |= reach[group[source]]
+        reach[number] = mask
+    taken = {
+        file: sorted({group[source] for source in sources})
+        for file, sources in edges.items()
+    }
+    binders: dict[str, set[str]] = {}
+    for name, entries in index.classes.items():
+        binders[name] = {item.file for item in entries if not item.outer}
+    for file in index.files:
+        for name in [*index.imports.get(file, {}), *index.assigned.get(file, ())]:
+            binders.setdefault(name, set()).add(file)
+    return _Stars(group, reach, taken, binders)
+
+
+def _binds(index: _Index, place: _Place) -> tuple[_Meanings, list[_Place]]:
+    """What a place itself makes of its name, or else where it takes it from."""
+    stars = index.stars = index.stars or _build_stars(index)
+    file, name = place
+    if isinstance(file, int):
+        return {}, [
+            (binder, name)
+            for binder in sorted(stars.binders.get(name, ()))
+            if stars.reach[file] >> stars.group[binder] & 1
+        ]
+    declared = [
+        item
+        for item in index.classes.get(name, [])
+        if item.file == file and not item.outer
+    ]
+    if declared:
+        last = max(declared, key=lambda item: item.node.lineno)
+        return {id(last): last}, []
+    imports = index.imports.get(file, {})
+    if name in imports:
+        sources: list[_Place] = [
+            (source, target[-1])
+            for level, target in imports[name]
+            if (source := _module_file(index, level, target[:-1], file))
+        ]
+        return ({} if sources else {0: None}), sources
+    if name in index.assigned.get(file, ()):
+        return {0: None}, []
+    return {}, [(group, name) for group in stars.taken[file]]
+
+
+def _meanings(index: _Index, start: _Place) -> _Meanings:
+    """What a name stands for at a place, following imports of every kind.
+
+    Each place reached is worked out once for the whole read, so import cycles
+    end and a package that imports itself is not walked over and over.
+    """
+    if start in index.meanings:
+        return index.meanings[start]
+    found: dict[_Place, _Meanings] = {}
+    takers: dict[_Place, list[_Place]] = {}
+    pending, seen = [start], {start}
+    while pending:
+        place = pending.pop()
+        if place in index.meanings:
+            found[place] = index.meanings[place]
+            continue
+        found[place], sources = _binds(index, place)
+        for source in sources:
+            takers.setdefault(source, []).append(place)
+            if source not in seen:
+                seen.add(source)
+                pending.append(source)
+    changed = [place for place in found if found[place]]
+    while changed:
+        place = changed.pop()
+        for taker in takers.get(place, []):
+            merged = {**found[taker], **found[place]}
+            if len(found[taker]) < 2 and len(merged) > len(found[taker]):
+                found[taker] = dict(list(merged.items())[:2])
+                changed.append(taker)
+    index.meanings.update(found)
+    return found[start]
+
+
+def _starred(index: _Index, name: str, file: str, at: _At) -> _Class | None:
+    """The one class that the star imports of `file` can mean by `name`."""
+    if (file, name) not in index.starred:
+        stars = index.stars = index.stars or _build_stars(index)
+        found: _Meanings = {}
+        for group in stars.taken[file]:
+            found.update(_meanings(index, (group, name)))
+        index.starred[(file, name)] = found
+    classes = [
+        item
+        for item in index.starred[(file, name)].values()
+        if item is None or item.node is not at.base_of
+    ]
+    return classes[0] if len(classes) == 1 else None
+
+
 def _follow(
     index: _Index,
     reference: str,
@@ -501,6 +702,10 @@ def _follow(
         bound = _binding(local, at, head in index.imports.get(file, {}))
         if bound is not None:
             return bound
+        if head in index.assigned.get(file, ()) and head not in index.imports.get(
+            file, {}
+        ):
+            return None  # an alias or a variable, whatever else shares its name
         # Elsewhere, only a module's own names can be meant.
         entries = [item for item in entries if not item.outer]
     imported = index.imports.get(file, {})
@@ -510,9 +715,12 @@ def _follow(
         found = _follow(index, full[-1], source, seen, _At()) if source else None
         if found is not None:
             return found
+    # With a star import, the name comes through it or is not known.
+    if not rest and head not in imported and "*" in imported:
+        return _starred(index, head, file, at)
     # A module reached through another import can only pass a name on by
-    # importing it; a star import is the one way it can do so unnamed.
-    if head in imported or (len(seen) > 1 and "*" not in imported):
+    # importing it.
+    if head in imported or len(seen) > 1:
         return None
     return entries[0] if len(entries) == 1 else None
 
@@ -529,7 +737,8 @@ def _constant(node: ast.expr | None) -> Any:
 
 
 def _keywords(call: ast.Call) -> dict[str, ast.expr]:
-    return {item.arg: item.value for item in call.keywords if item.arg}
+    # `**options` is kept under "**": it may set anything.
+    return {item.arg or "**": item.value for item in call.keywords}
 
 
 # --- call sites -----------------------------------------------------------
@@ -867,7 +1076,8 @@ def _apply_bounds(
             handled.add(key)
     for key in options:
         if key not in handled and key not in _HARMLESS_OPTIONS:
-            notes.append(f"{key} is not enforced; the rule is weaker than the code")
+            name = "an unpacked option" if key == "**" else key
+            notes.append(f"{name} is not enforced; the rule is weaker than the code")
 
 
 def _literal_values(node: ast.expr) -> list[Any] | None:
@@ -967,6 +1177,10 @@ def _union(
 def _subscript(node: ast.Subscript, file: str, ctx: _Context, path: str) -> _Mapped:
     head = _base_name(node.value)
     inner = node.slice.elts if isinstance(node.slice, ast.Tuple) else [node.slice]
+    if not inner:
+        return _unmapped(
+            ctx, file, node, ast.unparse(node), "an empty subscript names no type"
+        )
     if head == "Literal":
         values = _literal_values(node)
         schema = _enum_schema(values) if values is not None else None
@@ -1137,6 +1351,46 @@ def _note_unknown_bases(
     return noted
 
 
+def _config_value(value: ast.expr) -> dict[str, ast.expr]:
+    """The options a `model_config` value states.
+
+    What hides other options is kept: unpacked under "**", the rest under "?".
+    """
+    if isinstance(value, ast.Call) and _base_name(value.func) in _CONFIG_CALLS:
+        options = _keywords(value)
+        if value.args:
+            options["?"] = value.args[0]
+        return options
+    if not isinstance(value, ast.Dict):
+        return {"?": value}
+    options = {}
+    for key, child in zip(value.keys, value.values, strict=True):
+        if key is None:
+            options["**"] = child
+        elif isinstance(key, ast.Constant) and isinstance(key.value, str):
+            options[key.value] = child
+        else:
+            options["?"] = key
+    return options
+
+
+def _config_class(node: ast.ClassDef) -> dict[str, ast.expr]:
+    """The options of a `class Config`; a base of it may set others."""
+    options: dict[str, ast.expr] = {}
+    for line in node.body:
+        if isinstance(line, ast.Assign):
+            targets, value = line.targets, line.value
+        elif isinstance(line, ast.AnnAssign) and line.value is not None:
+            targets, value = [line.target], line.value
+        else:
+            continue
+        options.update({t.id: value for t in targets if isinstance(t, ast.Name)})
+    for base in node.bases:
+        if _base_name(base) != "object":
+            options["?"] = base
+    return options
+
+
 def _config_options(node: ast.ClassDef) -> dict[str, ast.expr]:
     """Options of `model_config = ConfigDict(...)`, a dict, or a `Config` class."""
     options: dict[str, ast.expr] = {}
@@ -1146,32 +1400,21 @@ def _config_options(node: ast.ClassDef) -> dict[str, ast.expr]:
             targets = item.targets
         elif isinstance(item, ast.AnnAssign):
             targets = [item.target]
-        if isinstance(item, (ast.Assign, ast.AnnAssign)) and any(
-            isinstance(t, ast.Name) and t.id == "model_config" for t in targets
-        ):
-            value = item.value
-            if isinstance(value, ast.Call):
-                options.update(_keywords(value))
-            elif isinstance(value, ast.Dict):
-                options.update(
-                    {
-                        key.value: child
-                        for key, child in zip(value.keys, value.values, strict=True)
-                        if isinstance(key, ast.Constant) and isinstance(key.value, str)
-                    }
-                )
+        if isinstance(item, (ast.Assign, ast.AnnAssign)) and item.value is not None:
+            names = {t.id for t in targets if isinstance(t, ast.Name)}
+            if "model_config" in names:
+                options.update(_config_value(item.value))
+            if "Config" in names:
+                options["?"] = item.value
+        if isinstance(item, (ast.Import, ast.ImportFrom)):
+            for alias in item.names:
+                if (alias.asname or alias.name) == "Config":
+                    options["?"] = ast.Name(alias.name)
         if isinstance(item, ast.ClassDef) and item.name == "Config":
-            for line in item.body:
-                if isinstance(line, ast.Assign):
-                    options.update(
-                        {
-                            t.id: line.value
-                            for t in line.targets
-                            if isinstance(t, ast.Name)
-                        }
-                    )
+            options.update(_config_class(item))
     # `class Reply(BaseModel, extra="forbid")` overrides what the body says.
-    options.update({kw.arg: kw.value for kw in node.keywords if kw.arg})
+    keywords = {kw.arg or "**": kw.value for kw in node.keywords}
+    options.update(keywords)
     return options
 
 
@@ -1224,6 +1467,28 @@ def _by_name_option(config: dict[str, ast.expr]) -> str:
         if option in config and _constant(config[option]) is not False:
             return option
     return ""
+
+
+def _unreadable(
+    kind: str, config: dict[str, ast.expr], options: dict[str, ast.expr]
+) -> tuple[str, str]:
+    """What keeps a field's key or presence unknown, and why; "" when nothing does."""
+    if kind == "pydantic":
+        for mark, prefix in (("**", "**"), ("?", "")):
+            if mark in config:
+                return (
+                    prefix + ast.unparse(config[mark]),
+                    "the model config cannot be read, so the keys of its fields are unknown",
+                )
+    if "**" in options:
+        return (
+            f"**{ast.unparse(options['**'])}",
+            "unpacked field options cannot be read, so the key and default are unknown",
+        )
+    init = options.get("init")
+    if kind == "dataclass" and init is not None and _constant(init) is not True:
+        return f"init={ast.unparse(init)}", "the constructor does not take this field"
+    return "", ""
 
 
 def _field_has_default(item: ast.AnnAssign) -> bool:
@@ -1280,7 +1545,7 @@ def _object_schema(cls: _Class, ctx: _Context, path: str) -> dict[str, Any]:
     config, fields = _inherited(cls, ctx, {})
     forbid = "extra" in config and _is_forbid(config["extra"])
     generated = "alias_generator" in config
-    generator_noted = False
+    noted: set[str] = set()  # reasons that hold for every field, listed once
     for entry in _ancestors(cls, ctx, set()):
         _note_validators(entry, ctx)
     fields = dict(fields)
@@ -1292,22 +1557,20 @@ def _object_schema(cls: _Class, ctx: _Context, path: str) -> dict[str, Any]:
         for base in _lineage(cls, ctx, set())[1:]:
             defaulted |= _class_attributes(base)
     for name, (entry, item) in fields.items():
-        key, hidden = _field_key(
-            _field_options(item),
-            name,
-            generated,
-            _by_name_option(config),
-        )
+        declared = _field_options(item)
+        key = None
+        hidden, reason = _unreadable(cls.kind, config, declared)
+        if not hidden:
+            key, hidden = _field_key(declared, name, generated, _by_name_option(config))
+            reason = (
+                "the key this field is read from is not one name that can be stated"
+            )
         if key is None:
             complete = False
-            if hidden != "alias_generator" or not generator_noted:
-                ctx.skip(
-                    entry.file,
-                    item,
-                    hidden[:80],
-                    "the key this field is read from is not one name that can be stated",
-                )
-                generator_noted = generator_noted or hidden == "alias_generator"
+            if hidden not in noted:
+                ctx.skip(entry.file, item, hidden[:80], reason)
+                if hidden == "alias_generator" or reason.startswith("the model config"):
+                    noted.add(hidden)
             continue
         call = _field_call(item.value)
         options = _keywords(call) if call is not None else {}

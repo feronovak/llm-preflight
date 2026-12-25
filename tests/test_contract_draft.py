@@ -4,6 +4,7 @@ import shutil
 import subprocess
 import sys
 import textwrap
+import time
 from pathlib import Path
 
 import pytest
@@ -2986,6 +2987,314 @@ def test_exit_code_for_a_file_without_read_permission(
     assert ("Permission denied" in capsys.readouterr().err) is (code == 2)
 
 
+def _draft_reply(tmp_path: Path, source: str, reply: dict) -> dict:
+    root = _app(tmp_path, source, "m.py")
+    recorded = tmp_path / "reply.json"
+    recorded.write_text(json.dumps(reply), encoding="utf-8")
+    return build_report(root, target="m.py:Reply", responses=recorded)
+
+
+def _constructs(report: dict) -> list[str]:
+    return [item["construct"] for item in report["not_inferred"]]
+
+
+@pytest.mark.parametrize(
+    ("config", "construct"),
+    [
+        ("model_config = ConfigDict(**COMMON)", "**COMMON"),
+        ("model_config = ConfigDict(COMMON)", "COMMON"),
+        ("model_config = {**COMMON}", "**COMMON"),
+        ("model_config = COMMON", "COMMON"),
+        ("model_config = build()", "build()"),
+        ("class Config(Shared):\n        pass", "Shared"),
+    ],
+)
+def test_config_that_cannot_be_read_leaves_the_fields_out(tmp_path, config, construct):
+    source = (
+        "from pydantic import BaseModel, ConfigDict\n\n"
+        "class Reply(BaseModel):\n"
+        f"    {config}\n"
+        "    first_name: str\n"
+        "    last_name: str = ''\n"
+    )
+    report = _draft_reply(tmp_path, source, {"firstName": "a"})
+
+    assert report["conflicts"] == []
+    assert _constructs(report) == [construct]
+
+
+def test_class_keywords_that_cannot_be_read_leave_the_fields_out(tmp_path):
+    source = """
+        from pydantic import BaseModel
+
+        class Base(BaseModel, **COMMON):
+            pass
+
+        class Reply(Base):
+            first_name: str
+    """
+    report = _draft_reply(tmp_path, source, {"firstName": "a"})
+
+    assert report["conflicts"] == []
+    assert _constructs(report) == ["**COMMON"]
+
+
+def test_dataclass_field_the_constructor_does_not_take_is_left_out(tmp_path):
+    source = """
+        from dataclasses import dataclass, field
+
+        @dataclass
+        class Reply:
+            a: float
+            total: float = field(init=False)
+    """
+    report = _draft_reply(tmp_path, source, {"a": 1.0})
+
+    assert report["conflicts"] == []
+    assert list(_schema(report)["properties"]) == ["a"]
+    assert _constructs(report) == ["init=False"]
+
+
+@pytest.mark.parametrize(
+    "line",
+    ["b: str = Field(**OPTS)", "b: Annotated[str, Field(**OPTS)]"],
+)
+def test_field_with_unpacked_options_is_left_out(tmp_path, line):
+    source = (
+        "from typing import Annotated\n"
+        "from pydantic import BaseModel, Field\n\n"
+        "class Reply(BaseModel):\n"
+        "    a: str\n"
+        f"    {line}\n"
+    )
+    report = _draft_reply(tmp_path, source, {"a": "q"})
+
+    assert report["conflicts"] == []
+    assert list(_schema(report)["properties"]) == ["a"]
+    assert _constructs(report) == ["**OPTS"]
+
+
+@pytest.mark.parametrize(
+    "alias",
+    [
+        'Status = Literal["open", "closed"]',
+        'Status: TypeAlias = Literal["open", "closed"]',
+    ],
+)
+def test_name_the_file_assigns_is_not_taken_for_another_files_class(tmp_path, alias):
+    other = """
+        from dataclasses import dataclass
+
+        @dataclass
+        class Status:
+            code: int
+    """
+    _app(tmp_path, other, "other.py")
+    source = (
+        "from typing import Literal, TypeAlias\n"
+        "from pydantic import BaseModel\n\n"
+        f"{alias}\n\n"
+        "class Reply(BaseModel):\n"
+        "    status: Status\n"
+    )
+    report = _draft_reply(tmp_path, source, {"status": "open"})
+
+    assert report["conflicts"] == []
+    assert _constructs(report) == ["Status"]
+
+
+@pytest.mark.parametrize("annotation", ["list[()]", "dict[()]", "Annotated[()]"])
+def test_empty_subscript_is_not_inferred(tmp_path, annotation):
+    source = f"""
+        from pydantic import BaseModel
+
+        class Reply(BaseModel):
+            x: {annotation}
+    """
+    report = build_report(_app(tmp_path, source, "m.py"), target="m.py:Reply")
+
+    assert _constructs(report) == [annotation]
+
+
+def test_a_file_repeating_a_self_based_class_is_read_quickly(tmp_path):
+    header = "from pydantic import BaseModel\n"
+    (tmp_path / "m.py").write_text(header + "class R(R): pass\n" * 2400)
+    started = time.monotonic()
+
+    build_report(tmp_path)
+    with pytest.raises(ValueError, match="target model R not found"):
+        build_report(tmp_path, target="m.py:R")
+
+    assert time.monotonic() - started < 5
+
+
+def test_the_last_of_many_redeclarations_is_the_one_meant(tmp_path):
+    earlier = "class Item(BaseModel):\n    old: str\n" * 30
+    last = "class Item(BaseModel):\n    new: str\n"
+    reply = "class Reply(BaseModel):\n    item: Item\n"
+    source = f"from pydantic import BaseModel\n{earlier}{last}{reply}"
+    report = build_report(_app(tmp_path, source, "m.py"), target="m.py:Reply")
+
+    assert list(_schema(report)["properties"]["item"]["properties"]) == ["new"]
+
+
+def test_a_star_imported_alias_is_not_taken_for_another_files_class(tmp_path):
+    _app(tmp_path, "Status = Literal['open']\n", "aliases.py")
+    other = """
+        from dataclasses import dataclass
+
+        @dataclass
+        class Status:
+            code: int
+    """
+    _app(tmp_path, other, "other.py")
+    source = """
+        from pydantic import BaseModel
+        from aliases import *
+
+        class Reply(BaseModel):
+            status: Status
+    """
+    report = _draft_reply(tmp_path, source, {"status": "open"})
+
+    assert report["conflicts"] == []
+    assert _constructs(report) == ["Status"]
+
+
+def test_an_annotated_option_of_a_config_class_is_read(tmp_path):
+    source = """
+        from pydantic import BaseModel
+
+        class Reply(BaseModel):
+            first_name: str
+
+            class Config:
+                alias_generator: object = to_camel
+    """
+    report = _draft_reply(tmp_path, source, {"firstName": "a"})
+
+    assert report["conflicts"] == []
+    assert _constructs(report) == ["alias_generator"]
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "Config = Shared",
+        "Config: ClassVar = Shared",
+        "from settings import Shared as Config",
+    ],
+)
+def test_a_config_bound_by_name_in_the_class_body_is_not_read(tmp_path, line):
+    source = f"""
+        from typing import ClassVar
+        from pydantic import BaseModel
+
+        class Shared:
+            alias_generator = to_camel
+
+        class Reply(BaseModel):
+            {line}
+            first_name: str
+    """
+    report = _draft_reply(tmp_path, source, {"firstName": "a"})
+
+    assert report["conflicts"] == []
+    assert _constructs(report) == ["Shared"]
+
+
+@pytest.mark.parametrize(
+    "types",
+    [
+        "from pkg import *\nStatus = Literal['open']\n",
+        "from .values import Status\n",
+    ],
+)
+def test_an_alias_behind_several_star_imports_is_followed(tmp_path, types):
+    (tmp_path / "pkg").mkdir()
+    _app(tmp_path, "from .types import *\n", "pkg/__init__.py")
+    _app(tmp_path, types, "pkg/types.py")
+    _app(tmp_path, "Status = Literal['open']\n", "pkg/values.py")
+    other = """
+        from dataclasses import dataclass
+
+        @dataclass
+        class Status:
+            code: int
+    """
+    _app(tmp_path, other, "other.py")
+    source = """
+        from pydantic import BaseModel
+        from pkg import *
+
+        class Reply(BaseModel):
+            status: Status
+    """
+    report = _draft_reply(tmp_path, source, {"status": "open"})
+
+    assert report["conflicts"] == []
+    assert _constructs(report) == ["Status"]
+
+
+def test_a_class_behind_several_star_imports_is_drafted(tmp_path):
+    (tmp_path / "pkg").mkdir()
+    _app(tmp_path, "from .types import *\n", "pkg/__init__.py")
+    declared = "from pydantic import BaseModel\nclass Item(BaseModel):\n    a: int\n"
+    _app(tmp_path, declared, "pkg/types.py")
+    _app(tmp_path, declared.replace("a: int", "b: int"), "other.py")
+    source = """
+        from pydantic import BaseModel
+        from pkg import *
+
+        class Reply(BaseModel):
+            item: Item
+    """
+    report = build_report(_app(tmp_path, source, "m.py"), target="m.py:Reply")
+
+    assert list(_schema(report)["properties"]["item"]["properties"]) == ["a"]
+
+
+@pytest.mark.parametrize("taken", ["*", "AppModel"])
+def test_a_package_of_modules_that_star_import_each_other_is_read_quickly(
+    tmp_path, taken
+):
+    package = tmp_path / "pkg"
+    package.mkdir()
+    model = "from pydantic import BaseModel\nclass AppModel(BaseModel):\n    id: int\n"
+    (package / "base.py").write_text(model)
+    names = [f"m{number}" for number in range(600)]
+    (package / "__init__.py").write_text(
+        "".join(f"from .{name} import *\n" for name in ["base", *names])
+    )
+    for name in names:
+        (package / f"{name}.py").write_text(
+            f"from . import {taken}\nclass {name.upper()}(AppModel):\n    x: int\n"
+        )
+    started = time.monotonic()
+
+    report = build_report(package, target="m0.py:M0")
+
+    assert time.monotonic() - started < 5
+    assert list(_schema(report)["properties"]) == ["id", "x"]
+
+
+def test_a_class_two_star_imports_both_declare_is_not_inferred(tmp_path):
+    declared = "from pydantic import BaseModel\nclass Item(BaseModel):\n    a: int\n"
+    _app(tmp_path, declared, "first.py")
+    _app(tmp_path, declared.replace("a: int", "b: int"), "second.py")
+    source = """
+        from pydantic import BaseModel
+        from first import *
+        from second import *
+
+        class Reply(BaseModel):
+            item: Item
+    """
+    report = build_report(_app(tmp_path, source, "m.py"), target="m.py:Reply")
+
+    assert _constructs(report) == ["Item"]
+
+
 ITEM = """
     from pydantic import BaseModel
 
@@ -3035,10 +3344,10 @@ def test_an_import_two_modules_could_answer_is_not_followed(tmp_path):
 
 @pytest.mark.parametrize(
     ("models", "inferred"),
-    [("", False), ("from vendor import *\n", True)],
-    ids=["no-import", "star-import"],
+    [("", False), ("from vendor import *\n", False), ("from other import *\n", True)],
+    ids=["no-import", "unread-star-import", "read-star-import"],
 )
-def test_only_a_star_import_passes_a_name_on_unnamed(tmp_path, models, inferred):
+def test_only_a_read_star_import_passes_a_name_on_unnamed(tmp_path, models, inferred):
     files = {
         "app.py": _reply("from models import Item"),
         "models.py": models,

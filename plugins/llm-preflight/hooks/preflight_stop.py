@@ -219,9 +219,13 @@ def inspect(project: Path, config: str) -> Findings | None:
 
 
 def _signal(trigger: dict[str, Any]) -> str:
+    place = f"{_clean(trigger.get('path'))}:{_clean(trigger.get('line'))}"
+    if trigger.get("kind") == "runtime_built":
+        return f"a model built at run time at {place}"
+    if trigger.get("kind") == "skipped":
+        return f"a model value the scan skipped at {place}"
     if trigger.get("kind") == "model_id":
         if trigger.get("model") is None:
-            place = f"{_clean(trigger.get('path'))}:{_clean(trigger.get('line'))}"
             return f"an unknown model ID at {place}"
         what = f"model ID {_clean(trigger.get('model'))}"
     else:

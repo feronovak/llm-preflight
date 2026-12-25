@@ -45,6 +45,13 @@ prints the same sentence and the paths. A deleted file is read from the Git
 reference, and a staged file is read from the index as well as the work tree;
 triggers from either carry `change` set to `deleted` or `staged`.
 
+A changed file also asks for a review where it names a model that cannot be
+verified: a trigger of kind `runtime_built` (a model built at run time, such as
+`model=f"gpt-{tier}"`) or `skipped` (a value at a model key that is not an ID).
+Both are [as the source audit counts them](../guides/retirements.md#what-the-scan-reads),
+carry only `path` and `line`, one per line and kind, and apply to the whole
+changed file, not only its changed lines.
+
 Its findings are deliberately incomplete: dynamic model selection and generated
 prompts require human review. Model IDs are read as
 [`--audit-source` reads them](../guides/retirements.md#what-the-scan-reads), so

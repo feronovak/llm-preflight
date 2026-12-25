@@ -88,7 +88,10 @@ def _option_defaults(presets: list[str]) -> list[tuple[tuple[str, ...], Any]]:
         defaults += [
             (("openrouter", "include_reasoning"), False),
             (("openrouter", "reasoning"), {"enabled": False}),
-            (("gemini", "generationConfig", "thinkingConfig", "includeThoughts"), False),
+            (
+                ("gemini", "generationConfig", "thinkingConfig", "includeThoughts"),
+                False,
+            ),
         ]
     return defaults
 

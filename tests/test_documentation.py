@@ -408,7 +408,8 @@ def test_mcp_release_notes_and_security_boundary_are_current():
         "`confirm_paid_run`",
     ):
         assert change in changelog
-    assert "server requires `confirm_paid_run: true`" in mcp_guide
+    assert "A live run needs approval in one of two ways" in mcp_guide
+    assert "**`confirm_paid_run: true`.** It starts the run" in mcp_guide
     assert "agent-supplied boolean" in mcp_guide
     assert "not proof of user approval" in mcp_guide
     assert "current-price coverage gate" in feature_map

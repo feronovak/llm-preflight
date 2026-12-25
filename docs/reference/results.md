@@ -28,11 +28,16 @@ directional and do not establish a universal model ranking.
 ## Stopped and unsaved runs
 
 This applies to the benchmark command (`llm-preflight CONFIG`, also with
-`--quick`, `--replay` and `--interactive`), not yet to `canary`, `migrate`,
-`catalog` or the MCP server.
+`--quick`, `--replay` and `--interactive`) and to a live MCP `run_preflight`,
+not yet to `canary`, `migrate` or `catalog`. Over MCP the output directory is
+`results/` in the workspace, and a result that cannot be saved comes back in a
+tool error, not on standard output with exit 2; see
+[MCP paid runs](../automation/mcp.md#discover-the-safe-workflow).
 
 While requests are sent, each finished one, warmups included, is appended to
-`<time>-<name>-<id>.partial.jsonl` in the output directory: one JSON object per
+`<time>-<name>-<id>.partial.jsonl` in the output directory (`<name>` is left out
+of the result and partial file names when it would read like a key): one JSON
+object per
 line with `model`, `provider`, `phase` (`warmup` or `measured`), `profile` for a
 test profile, and `sample`. The file is readable by you only, is redacted like a
 result and keeps a response only where `save_responses` would. It is deleted once

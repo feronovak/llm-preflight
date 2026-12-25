@@ -1,5 +1,6 @@
 import json
 import os
+import signal
 import subprocess
 import sys
 from datetime import date, timedelta
@@ -7,7 +8,15 @@ from pathlib import Path
 
 import pytest
 
-from llm_preflight import env, mcp, mcp_schema, retirements, runner, source_audit
+from llm_preflight import (
+    catalog,
+    env,
+    mcp,
+    mcp_schema,
+    retirements,
+    runner,
+    source_audit,
+)
 from llm_preflight.retirements import retirement_report
 
 META = {"io.modelcontextprotocol/protocolVersion": "2026-07-28"}
@@ -700,7 +709,7 @@ def test_live_run_requires_paid_confirmation(tmp_path):
     assert response["result"]["resultType"] == "input_required"
 
 
-def test_elicitation_request_state_preserves_env_file_for_paid_retry(tmp_path):
+def test_elicitation_request_state_is_an_opaque_token(tmp_path):
     (tmp_path / "benchmark.json").write_text(
         '{"prompt":"ok","models":[{"provider":"openai","model":"gpt-test"}]}'
     )
@@ -725,26 +734,15 @@ def test_elicitation_request_state_preserves_env_file_for_paid_retry(tmp_path):
         tmp_path,
     )
 
-    assert response["result"] == {
-        "resultType": "input_required",
-        "inputRequests": {
-            "paid_run": {
-                "method": "elicitation/create",
-                "params": {
-                    "mode": "form",
-                    "message": "This preflight can make paid provider requests. Continue?",
-                    "requestedSchema": {
-                        "type": "object",
-                        "properties": {"confirm": {"type": "boolean"}},
-                        "required": ["confirm"],
-                    },
-                },
-            }
-        },
-        "requestState": (
-            '{"config": "benchmark.json", "env_file": "credentials/approved.env"}'
-        ),
+    result = response["result"]
+    assert result["resultType"] == "input_required"
+    assert result["inputRequests"]["paid_run"]["params"]["requestedSchema"] == {
+        "type": "object",
+        "properties": {"confirm": {"type": "boolean"}},
+        "required": ["confirm"],
     }
+    # An opaque token: nothing about the run is read back from the client.
+    assert "approved.env" not in result["requestState"]
 
 
 def test_live_run_without_elicitation_returns_a_protocol_capability_error(tmp_path):
@@ -788,7 +786,9 @@ def test_standard_live_run_without_confirmation_returns_a_remedy(tmp_path):
     assert "confirm_paid_run" in response["result"]["content"][0]["text"]
 
 
-def test_unconfirmed_live_run_never_loads_the_env_file(monkeypatch, tmp_path):
+def test_unconfirmed_live_run_loads_the_env_file_for_the_question(
+    monkeypatch, tmp_path
+):
     (tmp_path / "benchmark.json").write_text(
         '{"prompt":"ok","models":[{"provider":"openai","model":"gpt-test"}]}'
     )
@@ -815,7 +815,7 @@ def test_unconfirmed_live_run_never_loads_the_env_file(monkeypatch, tmp_path):
     )
 
     assert response["result"]["resultType"] == "input_required"
-    assert loaded == []
+    assert loaded == [tmp_path / ".env.production"]
 
 
 def test_default_live_env_symlink_must_stay_in_the_mcp_workspace(monkeypatch, tmp_path):
@@ -1488,14 +1488,12 @@ def test_audit_source_all_returns_every_reference_and_finding(tmp_path, audit_sn
 
 @pytest.mark.parametrize("value", ["yes", 1, None])
 def test_audit_source_rejects_a_non_boolean_all(tmp_path, value):
-    error = _audit(tmp_path, {"all": value})["error"]
-    assert error["code"] == -32602
-    assert "all must be a boolean" in error["message"]
+    result = _audit(tmp_path, {"all": value})["result"]
+    assert result["isError"] is True
+    assert "all must be a boolean" in result["structuredContent"]["error"]
 
 
-@pytest.mark.parametrize(
-    "arguments", [{"path": ""}, {"path": 7}, {"ci": True}, {"path": ".", "ci": True}]
-)
+@pytest.mark.parametrize("arguments", [{"ci": True}, {"path": ".", "ci": True}])
 def test_audit_source_rejects_arguments_outside_its_schema(tmp_path, arguments):
     assert _audit(tmp_path, arguments)["error"]["code"] == -32602
 
@@ -1908,7 +1906,7 @@ def test_proof_tools_open_no_network_connection(proof_workspace, monkeypatch):
     ],
 )
 def test_proof_tools_reject_arguments_outside_their_schema(tmp_path, name, arguments):
-    assert _tool(tmp_path, name, arguments)["error"]["code"] == -32602
+    _assert_refused_arguments(_tool(tmp_path, name, arguments), name, arguments)
 
 
 @pytest.mark.parametrize(
@@ -2030,7 +2028,8 @@ def test_gate_rejects_a_malformed_repository(proof_workspace, repository):
         assert response["error"]["code"] == -32602
     else:
         assert response["result"]["isError"] is True
-        assert "OWNER/NAME" in response["result"]["structuredContent"]["error"]
+        expected = "OWNER/NAME" if repository else "repository must be"
+        assert expected in response["result"]["structuredContent"]["error"]
 
 
 def _strict_utf8(response):
@@ -2739,7 +2738,7 @@ def test_draft_contract_rejects_bad_arguments(tmp_path):
         {"path": "a", "responses": 1},
     ):
         response = _draft_call(tmp_path, arguments)
-        assert response["error"]["code"] == -32602
+        _assert_refused_arguments(response, "draft_contract", arguments)
 
 
 def test_draft_contract_declares_a_read_only_closed_world_schema():
@@ -2782,6 +2781,18 @@ def test_diff_baseline_tool_refuses_non_result_json(tmp_path):
 
     assert result["isError"] is True
     assert "is not a saved result" in result["content"][0]["text"]
+
+
+def _assert_refused_arguments(response, name, arguments):
+    """A missing or undeclared argument is a protocol error; a wrong value of a
+    declared one is a tool error."""
+    schema = {t["name"]: t for t in mcp_schema.tools()}[name]["inputSchema"]
+    missing = set(schema.get("required", [])) - set(arguments)
+    if missing or set(arguments) - set(schema["properties"]):
+        assert response["error"]["code"] == -32602
+    else:
+        assert response["result"]["isError"] is True
+        assert " must be " in response["result"]["structuredContent"]["error"]
 
 
 def _serve(monkeypatch, capsys, workspace, lines):
@@ -3288,6 +3299,7 @@ def test_confirmed_live_run_leaves_no_env_file_key_in_the_process(
         return {"ok": True}
 
     monkeypatch.setattr(runner, "run_benchmark", fake_run)
+    monkeypatch.setattr(runner, "save_result", lambda result, out: out / "r.json")
 
     result = _paid_gate_call(
         tmp_path,
@@ -3372,9 +3384,9 @@ def test_a_non_boolean_paid_run_confirmation_is_refused(monkeypatch, tmp_path, v
         {"config": "benchmark.json", "confirm_paid_run": value},
     )
 
-    assert response["error"] == {
-        "code": -32602,
-        "message": "confirm_paid_run must be a boolean",
+    assert response["result"]["isError"] is True
+    assert response["result"]["structuredContent"] == {
+        "error": "confirm_paid_run must be a boolean"
     }
     assert ran == []
 
@@ -3560,3 +3572,551 @@ def test_mcp_dry_run_names_the_tier_setting(tmp_path):
     )["result"]
 
     assert "request.provider_options.service_tier" in json.dumps(result)
+
+
+# Paid approval on the newer protocol. Mock discovery makes the run count as
+# live, so these tests send no request to a provider.
+_ELICITING = {**META, "io.modelcontextprotocol/clientCapabilities": {"elicitation": {}}}
+_ACCEPT = {"paid_run": {"action": "accept", "content": {"confirm": True}}}
+
+
+def _paid_config(workspace, **settings):
+    config = {
+        "prompt": "ok",
+        "models": [],
+        "discovery": [{"provider": "openai", "limit": 1}],
+        **settings,
+    }
+    (workspace / "benchmark.json").write_text(json.dumps(config))
+
+
+def _paid_call(workspace, state=None, answers=None, arguments=None):
+    params = {
+        "_meta": _ELICITING,
+        "name": "run_preflight",
+        "arguments": {"config": "benchmark.json", **(arguments or {})},
+    }
+    if state is not None:
+        params.update(requestState=state, inputResponses=answers or _ACCEPT)
+    return mcp._response(
+        {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": params},
+        workspace,
+    )["result"]
+
+
+@pytest.fixture
+def discovery(monkeypatch):
+    found = {"provider": "mock", "model": "local", "response": "ok"}
+    monkeypatch.setattr(catalog, "discover_models", lambda source: [dict(found)])
+
+
+@pytest.fixture
+def runs(monkeypatch, discovery):
+    """Every run that starts, by the models it sends to."""
+    started = []
+    real = runner.run_benchmark
+
+    def spy(config, **kwargs):
+        started.append([m["model"] for m in kwargs["control"].resolved[0]])
+        return real(config, **kwargs)
+
+    monkeypatch.setattr(runner, "run_benchmark", spy)
+    return started
+
+
+def test_answered_question_starts_one_run(tmp_path, runs):
+    _paid_config(tmp_path)
+    question = _paid_call(tmp_path)
+
+    answered = _paid_call(tmp_path, question["requestState"])
+    replayed = _paid_call(tmp_path, question["requestState"])
+
+    assert answered["isError"] is False
+    assert len(runs) == 1
+    assert replayed["resultType"] == "input_required"
+    assert replayed["requestState"] != question["requestState"]
+
+
+def test_approval_is_void_after_config_edit(tmp_path, runs):
+    _paid_config(tmp_path)
+    question = _paid_call(tmp_path)
+    _paid_config(tmp_path, prompt="something else")
+
+    reply = _paid_call(tmp_path, question["requestState"])
+
+    assert reply["resultType"] == "input_required"
+    assert runs == []
+
+
+def test_approval_is_void_after_server_restart(tmp_path, runs):
+    _paid_config(tmp_path)
+    question = _paid_call(tmp_path)
+    mcp._APPROVALS.clear()
+
+    reply = _paid_call(tmp_path, question["requestState"])
+
+    assert reply["resultType"] == "input_required"
+    assert runs == []
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        {"action": "decline"},
+        {"action": "cancel"},
+        {"action": "accept", "content": {"confirm": False}},
+        {"action": "accept", "content": {"confirm": "true"}},
+        "yes",
+    ],
+)
+def test_declined_or_expired_answer_sends_nothing(tmp_path, runs, answer):
+    _paid_config(tmp_path)
+    question = _paid_call(tmp_path)
+
+    declined = _paid_call(tmp_path, question["requestState"], {"paid_run": answer})
+    later = _paid_call(tmp_path, question["requestState"])
+
+    assert declined["isError"] is True
+    assert "not approved" in declined["structuredContent"]["error"]
+    assert later["resultType"] == "input_required"
+    assert runs == []
+
+
+def test_declined_or_expired_answer_sends_nothing_after_the_limit(
+    tmp_path, runs, monkeypatch
+):
+    now = [1000.0]
+    monkeypatch.setattr("time.monotonic", lambda: now[0])
+    _paid_config(tmp_path)
+    question = _paid_call(tmp_path)
+    now[0] += 15 * 60 + 1
+
+    reply = _paid_call(tmp_path, question["requestState"])
+
+    assert reply["resultType"] == "input_required"
+    assert runs == []
+
+
+def test_approval_question_names_cost(tmp_path):
+    (tmp_path / "benchmark.json").write_text(
+        json.dumps(
+            {
+                "prompt": "ok",
+                "models": [
+                    {
+                        "provider": "openai_compatible",
+                        "model": name,
+                        "base_url": "https://llm.example.com/v1",
+                        "input_cost_per_million": 1000,
+                        "output_cost_per_million": 1000,
+                    }
+                    for name in ("first-model", "second-model")
+                ],
+            }
+        )
+    )
+    plan = _tool_call(tmp_path, "dry_run_plan", {"config": "benchmark.json"})
+    plan = plan["result"]["structuredContent"]
+
+    message = _paid_call(tmp_path)["inputRequests"]["paid_run"]["params"]["message"]
+
+    assert "openai_compatible/first-model" in message
+    assert "openai_compatible/second-model" in message
+    assert f"{plan['possible_requests']} requests" in message
+    assert f"${plan['maximum_estimated_cost_usd']:.6f}" in message
+
+
+def test_approval_question_says_when_the_cost_is_unknown(tmp_path):
+    (tmp_path / "benchmark.json").write_text(
+        '{"prompt":"ok","models":[{"provider":"openai","model":"gpt-test"}]}'
+    )
+
+    message = _paid_call(tmp_path)["inputRequests"]["paid_run"]["params"]["message"]
+
+    assert "maximum estimated cost unknown" in message
+
+
+@pytest.mark.usefixtures("discovery")
+def test_env_file_loads_before_discovery_and_the_question(tmp_path, monkeypatch):
+    seen = []
+    real = catalog.resolve_models
+
+    def resolve(config, **kwargs):
+        seen.append(os.environ.get("TEST_MCP_SECRET"))
+        return real(config, **kwargs)
+
+    monkeypatch.setattr(catalog, "resolve_models", resolve)
+    monkeypatch.delenv("TEST_MCP_SECRET", raising=False)
+    (tmp_path / ".env.production").write_text("TEST_MCP_SECRET=from-file\n")
+    _paid_config(tmp_path)
+
+    reply = _paid_call(tmp_path)
+
+    assert reply["resultType"] == "input_required"
+    assert seen and seen[0] == "from-file"
+    assert "TEST_MCP_SECRET" not in os.environ
+
+
+def test_paid_result_is_saved(tmp_path, runs):
+    _paid_config(tmp_path)
+
+    reply = _paid_call(tmp_path, arguments={"confirm_paid_run": True})
+
+    content = reply["structuredContent"]
+    assert content["result_path"].startswith("results/")
+    saved = json.loads((tmp_path / content["result_path"]).read_text())
+    assert saved["run_id"] == content["run_id"]
+    assert not list((tmp_path / "results").glob("*.partial.jsonl"))
+
+
+def test_mock_run_writes_nothing(tmp_path):
+    _paid_config(
+        tmp_path,
+        discovery=[],
+        models=[{"provider": "mock", "model": "local", "response": "ok"}],
+    )
+
+    reply = _paid_call(tmp_path)
+
+    assert "result_path" not in reply["structuredContent"]
+    assert not (tmp_path / "results").exists()
+
+
+@pytest.mark.usefixtures("discovery")
+def test_paid_result_that_cannot_be_saved_is_returned(tmp_path, monkeypatch):
+    def full_disk(result, output_dir):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(runner, "save_result", full_disk)
+    _paid_config(tmp_path)
+
+    reply = _paid_call(tmp_path, arguments={"confirm_paid_run": True})
+
+    content = reply["structuredContent"]
+    assert reply["isError"] is True
+    assert "disk full" in content["error"]
+    assert ".partial.jsonl" in content["error"]
+    assert content["models"]
+    assert str(tmp_path) not in content["error"]
+
+
+def test_paid_result_is_never_saved_outside_the_workspace(tmp_path, runs):
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    (tmp_path / "elsewhere").mkdir()
+    (workspace / "results").symlink_to(tmp_path / "elsewhere")
+    _paid_config(workspace)
+
+    reply = _paid_call(workspace, arguments={"confirm_paid_run": True})
+
+    assert reply["isError"] is True
+    assert runs == []
+    assert not list((tmp_path / "elsewhere").iterdir())
+
+
+@pytest.mark.usefixtures("discovery")
+def test_stopped_paid_run_ends_the_server_and_names_the_file(
+    tmp_path, monkeypatch, capsys
+):
+    def stopped(config, output_dir):
+        raise runner.RunStopped(15, {}, output_dir / "kept.json")
+
+    monkeypatch.setattr(runner, "paid_run", lambda c, d, **_: stopped(c, d))
+    _paid_config(tmp_path)
+    request = {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "tools/call",
+        "params": {
+            "name": "run_preflight",
+            "arguments": {"config": "benchmark.json", "confirm_paid_run": True},
+        },
+    }
+
+    with pytest.raises(SystemExit) as exit_info:
+        _serve(monkeypatch, capsys, tmp_path, [json.dumps(request)])
+
+    assert exit_info.value.code == 143
+    assert "results/kept.json" in capsys.readouterr().err
+
+
+def test_discover_returns_the_initialize_instructions(tmp_path):
+    def ask(method, params):
+        request = {"jsonrpc": "2.0", "id": 1, "method": method, "params": params}
+        return mcp._response(request, tmp_path)["result"]
+
+    discovered = ask("server/discover", {"_meta": META})
+
+    assert discovered["instructions"] == ask("initialize", {})["instructions"]
+
+
+@pytest.mark.parametrize(
+    ("name", "arguments", "message"),
+    [
+        ("audit_source", {"path": ""}, "path must be a non-empty string"),
+        ("audit_source", {"all": "yes"}, "all must be a boolean"),
+        ("verify", {"record": "r", "max_age_days": 0}, "whole number, 1 to 3650"),
+        ("verify", {"record": "r", "max_age_days": True}, "whole number"),
+        ("gate", {"records": []}, "records must be a non-empty list"),
+        ("gate", {"records": [""]}, "records must be a non-empty list"),
+        ("gate", {"records": ["r"], "smoke": 1}, "smoke must be a boolean"),
+        ("run_preflight", {"config": 7}, "config must be a non-empty string"),
+    ],
+)
+def test_wrong_argument_value_is_a_tool_error(tmp_path, name, arguments, message):
+    response = _tool_call(tmp_path, name, arguments)
+
+    assert response["result"]["isError"] is True
+    assert message in response["result"]["structuredContent"]["error"]
+
+
+@pytest.mark.parametrize(
+    ("name", "arguments"), [("no_such_tool", {}), ("verify", []), ("verify", {})]
+)
+def test_unknown_tool_or_malformed_call_is_a_protocol_error(tmp_path, name, arguments):
+    assert _tool_call(tmp_path, name, arguments)["error"]["code"] == -32602
+
+
+def test_bad_byte_gets_error_reply(tmp_path, monkeypatch, capsys):
+    import io
+
+    ping = b'{"jsonrpc":"2.0","id":2,"method":"ping"}\n'
+    stdin = io.TextIOWrapper(io.BytesIO(b'{"id":1,"x":"\xff"}\n' + ping), "utf-8")
+    monkeypatch.setattr("sys.stdin", stdin)
+
+    mcp.main(["--workspace", str(tmp_path)])
+
+    bad, good = [json.loads(x) for x in capsys.readouterr().out.splitlines()]
+    assert bad["error"]["code"] == -32700
+    assert good == {"jsonrpc": "2.0", "id": 2, "result": {}}
+
+
+@pytest.mark.parametrize(
+    "message",
+    [{"id": 4}, {"id": 5, "params": {}}, {"id": 6, "method": 7}],
+)
+def test_message_without_method_is_invalid(tmp_path, message):
+    response = mcp._response({"jsonrpc": "2.0", **message}, tmp_path)
+
+    assert response["id"] == message["id"]
+    assert response["error"]["code"] == -32600
+    assert "method" in response["error"]["message"]
+
+
+@pytest.mark.usefixtures("discovery")
+def test_signal_with_failed_save_ends_the_server(tmp_path, monkeypatch, capsys):
+    real = runner.run_benchmark
+
+    def signalled(config, **kwargs):
+        result = real(config, **kwargs)
+        kwargs["control"].request_stop(signal.SIGTERM)
+        return result
+
+    def full_disk(result, output_dir):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(runner, "run_benchmark", signalled)
+    monkeypatch.setattr(runner, "save_result", full_disk)
+    _paid_config(tmp_path)
+    call = {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "tools/call",
+        "params": {
+            "name": "run_preflight",
+            "arguments": {"config": "benchmark.json", "confirm_paid_run": True},
+        },
+    }
+    ping = {"jsonrpc": "2.0", "id": 2, "method": "ping"}
+    lines = [json.dumps(call), json.dumps(ping)]
+
+    with pytest.raises(SystemExit) as exit_info:
+        _serve(monkeypatch, capsys, tmp_path, lines)
+
+    assert exit_info.value.code == 143
+    [reply] = [json.loads(x) for x in capsys.readouterr().out.splitlines()]
+    assert reply["id"] == 1
+    assert reply["result"]["isError"] is True
+    assert reply["result"]["structuredContent"]["models"]
+
+
+def test_agent_guidance_lets_the_server_ask_the_user(tmp_path):
+    request = {"jsonrpc": "2.0", "id": 1, "method": "server/discover"}
+    discovered = mcp._response({**request, "params": {"_meta": META}}, tmp_path)
+
+    for text in (
+        discovered["result"]["instructions"],
+        mcp.SAFE_WORKFLOW,
+        mcp_schema.MIGRATE_FOLLOW_UP,
+    ):
+        flat = " ".join(text.split())
+        assert "without `confirm_paid_run`" in flat or (
+            "without confirm_paid_run" in flat
+        )
+        assert "elicitation" in flat
+
+
+def _served_paid_run(monkeypatch, capsys, workspace, name):
+    """A confirmed paid run of a config called `name`, through the server."""
+    _paid_config(workspace, name=name)
+    call = {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "tools/call",
+        "params": {
+            "name": "run_preflight",
+            "arguments": {"config": "benchmark.json", "confirm_paid_run": True},
+        },
+    }
+    [reply] = _serve(monkeypatch, capsys, workspace, [json.dumps(call)])
+    return reply["result"]["structuredContent"]
+
+
+# Names whose file name reads like a key once the run id follows them.
+_KEY_LIKE_NAMES = ["xai-smoke-test", "xai grok check", "summary-sk", "sk support"]
+
+
+@pytest.mark.usefixtures("discovery")
+@pytest.mark.parametrize("name", _KEY_LIKE_NAMES)
+def test_reply_names_the_saved_file(tmp_path, monkeypatch, capsys, name):
+    content = _served_paid_run(monkeypatch, capsys, tmp_path, name)
+
+    assert (tmp_path / content["result_path"]).is_file()
+
+
+@pytest.mark.usefixtures("discovery")
+@pytest.mark.parametrize("name", _KEY_LIKE_NAMES)
+def test_save_error_names_the_partial_file(tmp_path, monkeypatch, capsys, name):
+    def full_disk(result, output_dir):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(runner, "save_result", full_disk)
+
+    error = _served_paid_run(monkeypatch, capsys, tmp_path, name)["error"]
+
+    assert (tmp_path / error.rsplit("kept in ", 1)[1]).is_file()
+
+
+def test_result_file_name_never_holds_a_key(tmp_path):
+    stem = runner._file_stem(
+        "2026-01-01T00:00:00+00:00", "sk-" + "a" * 20, "0123456789"
+    )
+
+    assert "sk-" not in stem
+    assert stem.endswith("-01234567")
+
+
+@pytest.mark.parametrize(
+    ("provider", "base_url", "shown"),
+    [
+        ("openai", "https://proxy.example.com/v1", "https://proxy.example.com/"),
+        ("openai_compatible", "https://llm.example.com/v1", "llm.example.com"),
+        ("openai", "https://api.openai.com/v1", None),
+        ("openai", None, None),
+    ],
+)
+def test_approval_question_names_a_custom_host(tmp_path, provider, base_url, shown):
+    model = {"provider": provider, "model": "gpt-test"}
+    if base_url:
+        model["base_url"] = base_url
+    (tmp_path / "benchmark.json").write_text(
+        json.dumps({"prompt": "ok", "models": [model]})
+    )
+
+    message = _paid_call(tmp_path)["inputRequests"]["paid_run"]["params"]["message"]
+
+    if shown:
+        assert f"{provider}/gpt-test at " in message
+        assert shown in message
+        assert "/v1" not in message
+    else:
+        assert f"{provider}/gpt-test," in message
+
+
+def test_declined_answer_claims_no_model_request_only(tmp_path, runs):
+    _paid_config(tmp_path)
+    question = _paid_call(tmp_path)
+
+    declined = _paid_call(
+        tmp_path, question["requestState"], {"paid_run": {"action": "decline"}}
+    )
+
+    assert "no model request was sent" in declined["structuredContent"]["error"]
+
+
+@pytest.mark.parametrize(
+    ("settings", "message"),
+    [
+        ({"prompt": None, "prompts": [{"name": "a", "prompt": "x"}]}, "prompt"),
+        (
+            {
+                "validation": {"exact": "ok"},
+                "validation_fixtures": [
+                    {"name": "wrong", "response": "no", "expect": "pass"},
+                    {"name": "right", "response": "no", "expect": "fail"},
+                ],
+            },
+            "validation fixtures failed",
+        ),
+    ],
+)
+def test_a_run_that_cannot_start_is_refused_before_the_question(
+    tmp_path, discovery, settings, message
+):
+    config = {
+        "prompt": "ok",
+        "models": [],
+        "discovery": [{"provider": "openai", "limit": 1}],
+        **settings,
+    }
+    if config["prompt"] is None:
+        del config["prompt"]
+    (tmp_path / "benchmark.json").write_text(json.dumps(config))
+
+    reply = _paid_call(tmp_path)
+
+    assert reply.get("resultType") != "input_required"
+    assert message in reply["structuredContent"]["error"]
+
+
+@pytest.mark.parametrize(
+    "provider", ["openai", "openai_compatible"], ids=["override", "no-own-host"]
+)
+def test_no_key_leaves_for_a_custom_host_before_the_question(
+    tmp_path, monkeypatch, provider
+):
+    sent = []
+    monkeypatch.setattr(catalog, "require_https_for_credentials", lambda *_: None)
+    monkeypatch.setattr(catalog, "require_http_url", lambda *_: None)
+    monkeypatch.setattr(
+        catalog, "open_public_url", lambda request, **_: sent.append(request)
+    )
+    monkeypatch.delenv("TEST_MCP_SECRET", raising=False)
+    (tmp_path / ".env.production").write_text("TEST_MCP_SECRET=dummy\n")
+    source = {
+        "provider": provider,
+        "base_url": "https://other.example.com/v1",
+        "api_key_env": "TEST_MCP_SECRET",  # pragma: allowlist secret
+        "limit": 1,
+    }
+    _paid_config(tmp_path, discovery=[source])
+
+    reply = _paid_call(tmp_path)
+
+    assert sent == []
+    assert reply["isError"] is True
+    error = reply["structuredContent"]["error"]
+    assert "https://other.example.com/[REDACTED]" in error
+    assert "confirm_paid_run" in error
+
+
+@pytest.mark.parametrize("base_url", [None, "https://api.openai.com/v1/"])
+def test_the_providers_own_host_is_listed_before_the_question(
+    tmp_path, discovery, base_url
+):
+    source = {"provider": "openai", "limit": 1}
+    if base_url:
+        source["base_url"] = base_url
+    _paid_config(tmp_path, discovery=[source])
+
+    assert _paid_call(tmp_path)["resultType"] == "input_required"

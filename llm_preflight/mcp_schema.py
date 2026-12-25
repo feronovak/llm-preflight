@@ -12,8 +12,10 @@ from . import constants
 MAX_AGE_DAYS = 3650
 MIGRATE_FOLLOW_UP = (
     "To check the candidate, save `candidate_config.config` beside the source "
-    "config, then call `validate_config` and `dry_run_plan` on it, get explicit "
-    "user approval, and only then call `run_preflight` with `confirm_paid_run`. "
+    "config, then call `validate_config` and `dry_run_plan` on it, and run it "
+    "only with explicit user approval: with `elicitation`, call `run_preflight` "
+    "without `confirm_paid_run` and the server asks the user; other clients set "
+    "`confirm_paid_run` once the user approved. "
     "`next_steps` uses CLI wording and `output` is not an accepted argument."
 )
 
@@ -453,6 +455,7 @@ def tools() -> list[dict[str, Any]]:
     )
     error_or_run = _output_schema(
         {
+            "result_path": {"type": "string"},
             "models": {"type": "array", "items": {"type": "object"}},
             "decision": {
                 "type": "object",
@@ -785,7 +788,7 @@ def tools() -> list[dict[str, Any]]:
         },
         {
             "name": "run_preflight",
-            "description": "Run a local preflight. Live provider requests require explicit paid-run confirmation.",
+            "description": "Run a local preflight. Live provider requests require explicit paid-run confirmation; their result is saved in results/ (result_path).",
             "inputSchema": {
                 "type": "object",
                 "properties": {

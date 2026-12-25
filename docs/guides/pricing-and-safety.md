@@ -142,7 +142,8 @@ fingerprint expires the prior probe result.
 OpenRouter pricing comes from its live catalog and is labelled `openrouter
 routed` with authoritative confidence: it applies when the benchmark is routed
 through OpenRouter. A model that also charges a fee per request gets no price
-from the catalog. Selected direct OpenAI, Gemini, Anthropic, xAI, DeepSeek, Qwen, Z.ai, Moonshot,
+from the catalog. `pricing-refresh --write` removes a price that a catalog saved
+earlier when the catalog now lists the model without one; your own prices stay. Selected direct OpenAI, Gemini, Anthropic, xAI, DeepSeek, Qwen, Z.ai, Moonshot,
 MiniMax, Mistral, Cohere, Meta (Muse), TypeSafe and Amazon Bedrock (Ergo) prices are maintained as timestamped `official snapshot`
 records. The IDs and headline rates in this package are listed in
 [current snapshots](current-snapshots.md). DeepSeek snapshots use peak

@@ -4032,3 +4032,19 @@ def test_result_uses_a_cheaper_tier_price_only_when_sent(
     )
 
     assert (result["cost_confidence"] == "complete") is priced
+
+
+@pytest.mark.parametrize("warmups", [0, 1])
+def test_cost_reason_names_the_unpriced_service_tier(monkeypatch, warmups):
+    result, _ = _run_over_stubbed_transport(
+        monkeypatch,
+        warmups=warmups,
+        request={"provider_options": {"service_tier": "priority"}},
+    )
+
+    text = report(result)
+
+    assert result["decision"]["state"] == "inconclusive"
+    assert "no price is known for the service tier" in text
+    assert "`service_tier`, `serviceTier` or `speed`" in text
+    assert "`pricing_metadata.service_tier`" in text

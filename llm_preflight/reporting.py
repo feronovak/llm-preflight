@@ -1131,6 +1131,12 @@ def executive_summary(result: dict[str, Any]) -> list[str]:
         model.get("name", model.get("model", "unknown"))
         for model in result.get("unpriced_models", [])
     )
+    coverage_keys = {
+        key
+        for item in result.get("models", [])
+        for summary in ("summary", "warmup_summary")
+        for key in item.get(summary, {}).get("cost_coverage", {})
+    }
     unavailable_reason = (
         "legacy cost completeness is unverified"
         if legacy_cost_evidence(result)
@@ -1138,14 +1144,11 @@ def executive_summary(result: dict[str, Any]) -> list[str]:
         if result.get("cost_coverage", {}).get("missing_usage_requests", 0)
         else "unobserved retry usage prevents complete cost evidence"
         if result.get("cost_coverage", {}).get("unobserved_retry_requests", 0)
+        else "no price is known for the service tier; check `service_tier`, "
+        "`serviceTier` or `speed` against `pricing_metadata.service_tier`"
+        if "unpriced_tier_requests" in coverage_keys
         else "1h cache writes cannot be priced at the bundled 5-minute write rate"
-        if any(
-            item.get(key, {})
-            .get("cost_coverage", {})
-            .get("unpriced_one_hour_requests", 0)
-            for item in result.get("models", [])
-            for key in ("summary", "warmup_summary")
-        )
+        if "unpriced_one_hour_requests" in coverage_keys
         else "one or more models lack pricing"
     )
     lines.append(

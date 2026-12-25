@@ -136,37 +136,45 @@ def _run_identity() -> dict[str, str] | None:
         return None
 
 
-def _validate(sample: dict[str, Any], validation: dict[str, Any]) -> None:
-    if not sample["ok"]:
-        sample["valid_output"] = False
-        sample["evaluation_error"] = "request failed"
-        return
-    evaluator = validation_evaluator(validation)
-    evaluation = evaluate_response(sample["response"], evaluator)
+def _judge(sample: dict[str, Any], evaluator: dict[str, Any]) -> float:
+    """Record on `sample` whether its reply passes `evaluator`; return the score.
+
+    Prompt runs and test runs both judge a reply here.
+    """
+    response = sample.get("response", "")
+    evaluation: dict[str, Any] = (
+        evaluate_response(response, evaluator)
+        if sample["ok"]
+        else {"score": 0.0, "valid": False, "error": "request failed"}
+    )
+    score = evaluation["score"]
     sample["valid_output"] = evaluation["valid"]
     sample["evaluation_error"] = evaluation["error"]
-    consumer_evaluation = evaluate_consumer_response(sample["response"], evaluator)
-    if consumer_evaluation is not None:
-        sample["consumer_valid_output"] = consumer_evaluation["valid"]
-        sample["contract_only_failure"] = (
-            not evaluation["valid"] and consumer_evaluation["valid"]
-        )
-        sample["consumer_rejection"] = (
-            evaluation["valid"] and not consumer_evaluation["valid"]
-        )
-        if sample["consumer_rejection"]:
-            sample["valid_output"] = False
-            sample["evaluation_error"] = "declared consumer rejected response"
-    if sample["ok"] and (expected := golden_expected(evaluator)) is not None:
-        sample["golden_expected"] = normalize_golden(expected)
-        sample["golden_observed"] = normalize_golden(sample["response"])
-        sample["golden_valid"] = evaluate_response(
-            sample["response"], {"type": "golden", "expected": expected}
-        )["valid"]
+    if sample["ok"]:
+        consumer_evaluation = evaluate_consumer_response(response, evaluator)
+        if consumer_evaluation is not None:
+            sample["consumer_valid_output"] = consumer_evaluation["valid"]
+            sample["contract_only_failure"] = (
+                not evaluation["valid"] and consumer_evaluation["valid"]
+            )
+            sample["consumer_rejection"] = (
+                evaluation["valid"] and not consumer_evaluation["valid"]
+            )
+            if sample["consumer_rejection"]:
+                score = 0.0
+                sample["valid_output"] = False
+                sample["evaluation_error"] = "declared consumer rejected response"
+        if (expected := golden_expected(evaluator)) is not None:
+            sample["golden_expected"] = normalize_golden(expected)
+            sample["golden_observed"] = normalize_golden(response)
+            sample["golden_valid"] = evaluate_response(
+                response, {"type": "golden", "expected": expected}
+            )["valid"]
     parsing_policy = json_parsing_policy(evaluator)
     if parsing_policy:
         sample["json_parsing_policy"] = parsing_policy
     _add_response_preview(sample)
+    return score
 
 
 def _request_exception_sample(exc: Exception) -> dict[str, Any]:
@@ -215,6 +223,22 @@ class _UnavailableClient:
         return _request_exception_sample(self.error)
 
 
+def _run_pool(
+    client: Any,
+    jobs: list[tuple[str, dict[str, Any], Any]],
+    concurrency: int,
+    on_sample: Callable[[dict[str, Any], Any], None],
+) -> None:
+    """Send each `(prompt, options, tag)` job; hand each sample on as it finishes."""
+    with ThreadPoolExecutor(max_workers=concurrency) as pool:
+        futures = {
+            pool.submit(_safe_client_run, client, prompt, options): tag
+            for prompt, options, tag in jobs
+        }
+        for future in as_completed(futures):
+            on_sample(future.result(), futures[future])
+
+
 def _execute(
     client: Any,
     jobs: list[tuple[dict[str, Any], dict[str, Any], int | None]],
@@ -224,73 +248,70 @@ def _execute(
     observe: Callable[[str, dict[str, Any], dict[str, Any]], None] | None = None,
 ) -> list[dict[str, Any]]:
     samples: list[dict[str, Any]] = []
-    with ThreadPoolExecutor(max_workers=concurrency) as pool:
-        futures = {
-            pool.submit(_safe_client_run, client, case["prompt"], options): (
-                case,
-                level,
+
+    def record(sample: dict[str, Any], tag: tuple[dict[str, Any], int | None]) -> None:
+        case, level = tag
+        sample["case_id"] = case["id"]
+        sample["quality_score"] = _judge(sample, case["evaluator"])
+        if level is not None:
+            sample["concurrency"] = level
+        if observe:
+            observe(case["id"], case["evaluator"], dict(sample))
+        failed_output = not sample["ok"] or not sample.get("valid_output", True)
+        if (save_responses != "failures" and not save_responses) or (
+            save_responses == "failures" and not failed_output
+        ):
+            sample.pop("response", None)
+        samples.append(sample)
+        if on_complete:
+            on_complete(sample, case)
+
+    _run_pool(
+        client,
+        [(case["prompt"], options, (case, level)) for case, options, level in jobs],
+        concurrency,
+        record,
+    )
+    return samples
+
+
+def _run_prompt(
+    client: Any,
+    model: dict[str, Any],
+    config: dict[str, Any],
+    prompt: str,
+    options: dict[str, Any],
+    report_sample: Callable[[dict[str, Any], str], None],
+    observe_sample: Callable[
+        [dict[str, Any], str, dict[str, Any], dict[str, Any]], None
+    ]
+    | None,
+) -> list[dict[str, Any]]:
+    """The measured samples of a prompt run for one model."""
+    evaluator = validation_evaluator(config.get("validation", {}))
+    samples: list[dict[str, Any]] = []
+
+    def record(sample: dict[str, Any], _tag: None) -> None:
+        _judge(sample, evaluator)
+        if observe_sample:
+            observe_sample(
+                model,
+                str(config.get("prompt_name") or "prompt"),
+                evaluator,
+                dict(sample),
             )
-            for case, options, level in jobs
-        }
-        for future in as_completed(futures):
-            case, level = futures[future]
-            sample = future.result()
-            response = sample.get("response", "")
-            evaluation = (
-                evaluate_response(response, case["evaluator"])
-                if sample["ok"]
-                else {"score": 0.0, "valid": False, "error": "request failed"}
-            )
-            sample.update(
-                {
-                    "case_id": case["id"],
-                    "quality_score": evaluation["score"],
-                    "valid_output": evaluation["valid"],
-                    "evaluation_error": evaluation["error"],
-                }
-            )
-            if (
-                sample["ok"]
-                and (expected := golden_expected(case["evaluator"])) is not None
-            ):
-                sample["golden_expected"] = normalize_golden(expected)
-                sample["golden_observed"] = normalize_golden(response)
-                sample["golden_valid"] = evaluate_response(
-                    response, {"type": "golden", "expected": expected}
-                )["valid"]
-            consumer_evaluation = (
-                evaluate_consumer_response(response, case["evaluator"])
-                if sample["ok"]
-                else None
-            )
-            if consumer_evaluation is not None:
-                sample["consumer_valid_output"] = consumer_evaluation["valid"]
-                sample["contract_only_failure"] = (
-                    not evaluation["valid"] and consumer_evaluation["valid"]
-                )
-                sample["consumer_rejection"] = (
-                    evaluation["valid"] and not consumer_evaluation["valid"]
-                )
-                if sample["consumer_rejection"]:
-                    sample["quality_score"] = 0.0
-                    sample["valid_output"] = False
-                    sample["evaluation_error"] = "declared consumer rejected response"
-            parsing_policy = json_parsing_policy(case["evaluator"])
-            if parsing_policy:
-                sample["json_parsing_policy"] = parsing_policy
-            _add_response_preview(sample)
-            if level is not None:
-                sample["concurrency"] = level
-            if observe:
-                observe(case["id"], case["evaluator"], dict(sample))
-            failed_output = not sample["ok"] or not sample.get("valid_output", True)
-            if (save_responses != "failures" and not save_responses) or (
-                save_responses == "failures" and not failed_output
-            ):
-                sample.pop("response", None)
-            samples.append(sample)
-            if on_complete:
-                on_complete(sample, case)
+        report_sample(sample, config.get("prompt_name", "config-prompt"))
+        if not _should_keep_response(config, sample):
+            sample.pop("response", None)
+        samples.append(sample)
+
+    repetitions = run_counts(config)[1]
+    _run_pool(
+        client,
+        [(prompt, options, None)] * repetitions,
+        run_concurrency(config),
+        record,
+    )
     return samples
 
 
@@ -502,7 +523,6 @@ def run_benchmark(
     if request_options.get("input_images"):
         request_options = dict(request_options)
         request_options["_image_base_dir"] = config.get("_config_dir")
-    validation = config.get("validation", {})
     profiles = selected_profiles(config, profile_selector)
     require_prompt_selection(config, profiles)
     prompt = config.get("prompt", "")
@@ -609,26 +629,15 @@ def run_benchmark(
         else:
             for _ in range(warmups):
                 warmup_samples.append(_safe_client_run(client, prompt, request_options))
-            samples = []
-            with ThreadPoolExecutor(max_workers=concurrency) as pool:
-                futures = [
-                    pool.submit(_safe_client_run, client, prompt, request_options)
-                    for _ in range(repetitions)
-                ]
-                for future in as_completed(futures):
-                    sample = future.result()
-                    _validate(sample, validation)
-                    if observe_sample:
-                        observe_sample(
-                            model,
-                            str(config.get("prompt_name") or "prompt"),
-                            validation_evaluator(validation),
-                            dict(sample),
-                        )
-                    report_sample(sample, config.get("prompt_name", "config-prompt"))
-                    if not _should_keep_response(config, sample):
-                        sample.pop("response", None)
-                    samples.append(sample)
+            samples = _run_prompt(
+                client,
+                model,
+                config,
+                prompt,
+                request_options,
+                report_sample,
+                observe_sample,
+            )
         model_result = {
             "name": result_model_name(model),
             "model": model["model"],
@@ -672,6 +681,44 @@ def run_benchmark(
         if _should_stop(config, model_result):
             break
 
+    settings = {
+        "repetitions": repetitions,
+        "warmups": warmups,
+        "concurrency": concurrency,
+        "timeout_seconds": timeout,
+        "request": without_private_fields(request_options),
+        "profiles": [profile["name"] for profile in profiles],
+        "suite_repetitions": suite_repetitions,
+    }
+    return _build_result(
+        config,
+        provenance_config,
+        profiles,
+        prompt,
+        settings,
+        selection,
+        identity,
+        models,
+        models_result,
+        pricing_resolution,
+        discovery_notes,
+    )
+
+
+def _build_result(
+    config: dict[str, Any],
+    provenance_config: dict[str, Any],
+    profiles: list[dict[str, Any]],
+    prompt: str,
+    settings: dict[str, Any],
+    selection: Mapping[str, Any] | None,
+    identity: dict[str, str] | None,
+    models: list[dict[str, Any]],
+    models_result: list[dict[str, Any]],
+    pricing_resolution: dict[str, Any],
+    discovery_notes: list[dict[str, str]],
+) -> dict[str, Any]:
+    """The redacted result of a finished run: totals, evidence and decision."""
     summaries = [
         model[summary]
         for model in models_result
@@ -720,15 +767,7 @@ def run_benchmark(
         "prompt_name": config.get("prompt_name"),
         "prompt_sha256": hashlib.sha256(prompt.encode()).hexdigest(),
         "prompt_chars": len(prompt),
-        "settings": {
-            "repetitions": repetitions,
-            "warmups": warmups,
-            "concurrency": concurrency,
-            "timeout_seconds": timeout,
-            "request": without_private_fields(request_options),
-            "profiles": [profile["name"] for profile in profiles],
-            "suite_repetitions": suite_repetitions,
-        },
+        "settings": settings,
         "selection": {
             "prompt": None,
             "tests": None,

@@ -41,7 +41,7 @@ against `HEAD`, including staged and untracked files.
 
 | Result | What you see |
 |---|---|
-| No changed file touches a model ID, prompt, schema or tool definition | nothing |
+| No changed file touches a model ID, a model built at run time or skipped, a prompt, schema or tool definition | nothing |
 | A signal, with the contract check passing or not declared | a warning to you with the signals and the recommended no-spend commands |
 | The contract check fails | the turn is blocked once, and Claude reads the failing fixtures |
 | A check cannot run or cannot be read | a warning that starts `llm-preflight hook: inconclusive:` |
@@ -79,7 +79,12 @@ and a line that cannot be read, add no hash.
 
 - The checks see uncommitted changes only. A change committed during the turn is
   not in scope.
-- The signals are static: a model chosen at run time is not detected.
+- The signals are static. Where the scan counts a model built at run time, the
+  warning gives its place and does not identify the model. Some forms give no
+  such signal: a variable or mapping key set from a function call, such as
+  `model = choose_model(tier)`, from a concatenation or from an environment
+  read without a default, and a model chosen by a JavaScript or TypeScript
+  call.
 - A passing contract check tests the validator against your fixtures. It does
   not execute your application or prove how a live model behaves.
 - The hook is for Claude Code. The Codex plugin has the skill only.

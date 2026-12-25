@@ -123,7 +123,7 @@ def git_change_plan(repository: Path, reference: str = "HEAD") -> dict[str, Any]
         "requires_preflight_review": bool(found.triggers or found.unreadable),
         "notes": [
             *([unreadable_note(len(found.unreadable))] if found.unreadable else []),
-            "Static findings cannot identify dynamic model selection; review application changes.",
+            "Static findings can miss dynamic model selection; review application changes.",
             "This change plan is no-spend evidence and never authorizes paid work.",
         ],
     }

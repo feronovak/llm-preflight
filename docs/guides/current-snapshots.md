@@ -452,7 +452,7 @@ rates. GPT-5.6 Terra's rates were re-read and are unchanged.
 ### Cache-read rates for older OpenAI and Claude rows
 
 Checked 2026-11-12 against each model's official pricing page; the rows in the table above were reviewed again on 2026-12-22, when
-`gpt-4.1-nano` gained its published cache-read rate of 0.025. These seven
+`gpt-4.1-nano` gained its published cache-read rate of 0.025. These eight
 rows now price cache reads at the published rate instead of the full input
 rate. Standard USD rates per million tokens:
 
@@ -460,6 +460,7 @@ rate. Standard USD rates per million tokens:
 |---|---:|---:|
 | [`gpt-4.1`](https://developers.openai.com/api/docs/models/gpt-4.1) | 2.00 | 0.50 |
 | [`gpt-4.1-mini`](https://developers.openai.com/api/docs/models/gpt-4.1-mini) | 0.40 | 0.10 |
+| [`gpt-4.1-nano`](https://developers.openai.com/api/docs/models/gpt-4.1-nano) | 0.10 | 0.025 |
 | [`gpt-5.4-mini`](https://developers.openai.com/api/docs/models/gpt-5.4-mini) | 0.75 | 0.075 |
 | [`gpt-5.4-nano`](https://developers.openai.com/api/docs/models/gpt-5.4-nano) | 0.20 | 0.02 |
 | [`claude-fable-5`](https://platform.claude.com/docs/en/about-claude/pricing) | 10.00 | 1.00 |

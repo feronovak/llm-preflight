@@ -376,10 +376,8 @@ the three commands above do not need a key or contact the provider.
   this adapter validates image contracts.
 - Mythos 5.1 requires verified access and the provider's applicable retention
   arrangement. It shares Fable 5.1's published rates. Fable 5.2 is priced at
-  $8 / $40, and Mythos 5.2 at the same rates. All four, and Opus 5.6 and
-  Sonnet 5.6, require adaptive thinking and reject forced tool choice. Fable 5.2,
-  Mythos 5.2, Opus 5.6 and Sonnet 5.6 also refuse `temperature`, `top_p` or
-  `top_k` in `provider_options.anthropic`. Every
+  $8 / $40, and Mythos 5.2 at the same rates. Each takes only the settings of
+  its row in [Claude request checks](#claude-request-checks). Every
   Anthropic row refuses `speed` other than `standard`, because fast mode has its
   own rates that preflight does not price. On bundled Anthropic rows
   except `claude-haiku-4-5-20251001` and `claude-opus-4-5-20251101` (which refuse
@@ -391,7 +389,30 @@ the three commands above do not need a key or contact the provider.
 The new native text adapters reject truncated streams, output-limit stops,
 provider error events and malformed text. Missing usage remains unavailable
 cost even when text arrives. Provider options cannot replace the model,
-messages, stream settings or output cap that the planner reviewed.
+messages or output cap that the planner reviewed. On every route they also
+cannot set `stream` or `stream_options`.
+
+### Claude request checks
+
+On the `anthropic` provider, a setting the Anthropic documentation says the API
+rejects stops the command with exit 2 before any request. The bundled
+`behaviours` rows of the model data say what each model takes; a model without a
+row is not checked. A [models data file](../reference/configuration-schema.md#call-rules-and-behaviours)
+does not change these refusals.
+
+- A sampling parameter: newer models take only `temperature: 1` or
+  `top_p: 0.99`, and no `top_k`. No model takes `temperature` and `top_p`
+  together. `api_version` `2026-10-21` or later takes none of the three.
+- `request.temperature` is sent only to a model that takes every value.
+- A `thinking` type the model does not take, or one it rejects at effort `xhigh`
+  or `max`.
+- A `thinking.budget_tokens` that is missing, under the minimum or not below
+  `request.max_output_tokens`.
+- A forced `tool_choice` on a model that does not take it, or with thinking
+  `enabled`.
+
+`migrate` and `retirement-pr` name the old model, the replacement and the setting
+to change when the replacement refuses one.
 
 Bundled prices apply to the documented public base URL. A different deployment
 leaves official pricing unknown, including saved official rows. Explicit

@@ -43,6 +43,9 @@ All notable changes to this project are documented here.
 ### Fixed
 
 - A reply with an unclosed code fence followed by a lot of white space no longer takes seconds to check.
+- Breaking: a Claude request that the Anthropic documentation says the API rejects is now refused before any request, with exit 2: a sampling value other than the accepted default, `temperature` with `top_p`, a `thinking` type or budget, or a forced `tool_choice` that the model does not take, and any sampling parameter with `api_version` `2026-10-21` or later. Before, many were sent and failed after approval. `temperature: 1` or `top_p: 0.99` alone is now sent where the model accepts it, also on models that refused every sampling parameter before. `request.temperature` is no longer sent to Claude Mythos 5. See [native providers](docs/guides/native-providers.md#claude-request-checks).
+- Breaking: `provider_options.stream` and `stream_options` are now refused on every route, with exit 2 before any request. Before, some routes sent them, which could fail a sample or leave it without token counts.
+- When `migrate` or `retirement-pr` refuses a setting that the replacement does not take, the message now names the old model, the replacement and the setting to change.
 - Breaking: `--ci` no longer passes on a stale row in your models data file for an alias the bundled snapshot reports as `alias_unmapped`. It now exits 3, as it does without the file, and the `stale` verdict lists the `alias_candidates`. This covers `--audit-source`, `--doctor`, `--dry-run` and `migrate`. See [exit codes](docs/guides/retirements.md#exit-codes).
 - Breaking: a service tier other than standard (`service_tier`, `serviceTier` or `speed`, also a cheaper one such as `flex`) is no longer priced as a standard request. The cost is unknown, so a run with a cost limit is refused and a result never says `cost_confidence: complete`. Before, the standard price was used and a dearer tier could pass the limit. If your own prices are for that tier, name it in `pricing_metadata.service_tier`; they then count only for requests that send it. Without a cost limit, such a run also changes: its cost is unknown, so it ends `inconclusive` and exits 3 where it could exit 0. See [pricing and safety](docs/guides/pricing-and-safety.md).
 - Breaking: `provider_options.fallbacks` is now refused on every route, and `models` and `preset` on a `base_url` on `openrouter.ai` or one of its subdomains too, with exit 2 before any request. Before, they were sent, so another model could answer and be priced as the planned one.
@@ -146,7 +149,6 @@ All notable changes to this project are documented here.
 - Call-site check: effort is read only with `disabled` or `between_tools` thinking; elsewhere it is not checked (since 2.34.0).
 - `retirement-pr`: a backtick or pipe in a file path breaks the swap table of the pull request body (since 2.33.0).
 - A value directly under a credential-like key is masked even if it is no credential, so changing it keeps the same fingerprint.
-- Some non-native routes still send `stream` and `stream_options`, which can fail a sample or lose its token counts (since 2.32.0).
 - The source scan misses a retired ID in some layouts, such as a JavaScript or TypeScript list with a function call before the ID, so `--ci` can exit 0 (since 2.32.5).
 - A broken or hostile file can make the source scan take many seconds (since 2.32.6).
 - 14 retired-model rows go stale on 2027-01-15 and 2027-01-16; `migrate` and `retirement-pr` then skip them (since 2.32.6).

@@ -233,6 +233,11 @@ def _match_row(table: _Table, provider: str, model_id: str) -> _Match:
     return _Match(None, None, candidates)
 
 
+def bundled_alias(provider: str, model_id: str) -> str | None:
+    """The bundled row an alias stands for, whatever a user file says."""
+    return _match_row(PUBLIC_RETIREMENTS, provider, model_id).matched_id
+
+
 def _same_finding(rows: list[dict[str, Any]]) -> bool:
     return (
         len(

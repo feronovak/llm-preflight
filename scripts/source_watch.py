@@ -30,7 +30,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from llm_preflight.catalog import normalized_model_id
-from llm_preflight.model_data import BUNDLED_BEHAVIOURS
+from llm_preflight.model_data import BUNDLED_BEHAVIOURS, BUNDLED_MODEL_FAMILIES
 from llm_preflight.pricing import PUBLIC_PRICING, PUBLIC_PRICING_SOURCES
 from llm_preflight.retirements import (
     ANTHROPIC_DEPRECATIONS_URL,
@@ -74,17 +74,9 @@ MODEL_PAGES = {
     "cohere": "https://docs.cohere.com/docs/models",
 }
 MODEL_ID_PREFIXES = {
-    "anthropic": "claude-",
-    "openai": r"(?:gpt-|o\d)",
-    "gemini": "gemini-",
-    "xai": "grok-",
-    "mistral": r"(?:mistral|ministral|codestral|magistral|devstral|pixtral|voxtral)-",
-    "deepseek": "deepseek-",
-    "qwen": "qwen",
-    "moonshot": "kimi-",
-    "zai": "glm-",
-    "minimax": "(?i:minimax)-",
-    "cohere": "command-",
+    provider: family["page_ids"]
+    for provider, family in BUNDLED_MODEL_FAMILIES.items()
+    if "page_ids" in family
 }
 # Where a provider's page puts an ID besides a cell, bold text or `/models/` link.
 MODEL_ID_ANCHORS = {"zai": r"/v?llm/"}

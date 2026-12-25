@@ -14,7 +14,13 @@ from datetime import date
 from typing import Any
 
 from . import constants
-from .model_data import active, behaviour, behaviour_models, call_rules
+from .model_data import (
+    active,
+    behaviour,
+    behaviour_models,
+    call_rules,
+    provider_for,
+)
 from .retirements import DEFAULT_MAX_AGE_DAYS, is_old_row, retirement_verdict
 from .scan.calls import ABSENT, UNKNOWN, Call
 
@@ -400,12 +406,7 @@ def _unread_targets(provider: str, named: dict[str, set[str]]) -> list[str]:
 Chosen = tuple[str, str]
 
 
-def chosen_model(
-    model: str,
-    today: date,
-    provider_of: Callable[[str], str | None],
-    routes: frozenset[str],
-) -> Chosen:
+def chosen_model(model: str, today: date, routes: frozenset[str]) -> Chosen:
     """A target model the user chose, with its provider; ValueError when the
     check holds no behaviour row for it. The message does not repeat `model`.
 
@@ -413,7 +414,7 @@ def chosen_model(
     offer as a call's new ID.
     """
     providers = sorted({provider for provider, _, _ in call_rules()})
-    named = provider_of(model)
+    named = provider_for(model)
     *route, name = model.split("/")
     if all(word.casefold() in routes for word in route) and (named or not route):
         for provider in providers:

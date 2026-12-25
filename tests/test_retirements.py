@@ -7,6 +7,7 @@ import pytest
 
 from llm_preflight import retirements
 from llm_preflight.migrate import build_report
+from llm_preflight.model_data import provider_for
 from llm_preflight.pricing import PUBLIC_PRICING
 from llm_preflight.retirement_pr import collect_swaps
 from llm_preflight.retirements import (
@@ -29,7 +30,6 @@ from llm_preflight.retirements import (
     unique_next_commands,
     worst_decision,
 )
-from llm_preflight.scan.audit import _provider_for
 from llm_preflight.scan.positions import MODEL_PREFIX as _MODEL_PREFIX
 
 URL = "https://example.test/deprecations"
@@ -273,7 +273,7 @@ def test_every_snapshot_row_is_well_formed():
         # Mistral IDs only as mistral-large-*, so those rows are checked for
         # their own source only.
         if provider not in {"foundry", "bedrock", "mistral"} and model != "m2-her":
-            assert _provider_for(model) == provider, model
+            assert provider_for(model) == provider, model
             assert _MODEL_PREFIX.match(model), model
         assert row["status"] in {"active", "deprecated", "retired"}, model
         date.fromisoformat(row["as_of"])
@@ -317,7 +317,7 @@ def test_every_snapshot_row_is_well_formed():
         if "replacement" in row and provider not in {"foundry", "mistral"}:
             replacement = row["replacement"]
             assert _MODEL_PREFIX.match(replacement), model
-            assert _provider_for(replacement) == provider, model
+            assert provider_for(replacement) == provider, model
             assert replacement != model, model
 
 

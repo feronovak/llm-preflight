@@ -114,6 +114,7 @@ an [overlay row](configuration.md#your-own-model-rows) answered.
 | `data_source` | retirement verdicts (audit, doctor, dry run, migrate) and `pricing_coverage.models[]` (dry run, `--pricing-check`) | `bundled`, `overlay`, or `null` when neither answered (no row, or a config or catalog price). |
 | `data_age_days` | the same | Days since the row's `as_of`, or `null`. |
 | `bundled_status` | retirement verdicts | What the bundled row says, when an overlay row replaces it. |
+| `alias_candidates` | `alias_unmapped` verdicts, and `stale` ones from an overlay row on an alias the bundle cannot map | The dated snapshot rows the alias may stand for. |
 | `replacement_chain` | retirement verdicts naming a replacement | `[{model, status}]`, following each row's replacement and stopping at a repeat. `unknown` means no retirement row, so it is not verified. |
 | `models_data` | top level of the same outputs | The overlay file in use, or `null`. |
 
@@ -401,8 +402,8 @@ the `--ci` exit code. When a selected file could not be read or a folder could n
 `inconclusive`, unless a retired model makes it `fail`. One exception applies
 to the exit code when `files_unreadable` is 0: an `inconclusive` caused only by
 `stale` rows on active models exits 0 unless you add `--require-fresh-data`
-(a stale models data file row over a bundled retired or retiring one still
-exits 3). When `files_scanned` is 0, including when every
+(a stale models data file row over a bundled retired or retiring one, or over
+an ID the bundle reports as `alias_unmapped`, still exits 3). When `files_scanned` is 0, including when every
 selected file was unreadable, the decision is `inconclusive`: an audit that read nothing has no evidence. `ok`, `next_commands`,
 `retirement_snapshot`, `confidence` and `notes` complete the object.
 `retirement_snapshot.valid_until` is the oldest bundled row's review date plus

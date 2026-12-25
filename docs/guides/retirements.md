@@ -392,8 +392,9 @@ exits 3 in all three commands, and a scan that read no file, or could not read
 a selected file or list a folder, exits 3 unless a retired model makes it exit 1. A `stale`
 model is a warning and exits 0; add `--require-fresh-data` to exit 3. One case
 exits 3 without it: a stale row in your models data file over a bundled
-`retired` or `retiring` row, so an old correction cannot clear a shutdown for
-good.
+`retired` or `retiring` row, or over an ID the bundle reports as
+`alias_unmapped`, so an old correction cannot clear a shutdown for good. In the
+second case the `stale` verdict lists the bundle's `alias_candidates`.
 
 The doctor fails a retired model without `--ci`, as it fails any configuration
 check; pipelines running `--doctor` turn red on the retirement date. Rows go
@@ -622,7 +623,7 @@ With `--run`, which needs `--output` pointing at the candidate already written, 
 A replacement the snapshot has no row for is reported as `unknown`, never as
 active. With `--ci`, `migrate` exits 1 for a retired model and 3 for retiring
 or `alias_unmapped`; a `stale` row on an active model only warns unless you add
-`--require-fresh-data`. Without `--ci` it exits 0. A bad config exits 2.
+`--require-fresh-data`, with the [models data file exceptions](#exit-codes). Without `--ci` it exits 0. A bad config exits 2.
 
 `migrate` also lists the calls to change with the model ID, under `call_sites`
 (see [calls that still break after a swap](#calls-that-still-break-after-a-swap)):

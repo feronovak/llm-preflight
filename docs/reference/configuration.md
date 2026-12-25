@@ -152,7 +152,7 @@ The [schema](configuration-schema.md#models-data-file) lists every key.
   that the bundle does not map (such as `gpt-4o-search-preview`) is the
   exception: a row for it replaces that result with no `Overlay:` line, also
   when the dated rows it could stand for are retired. A fresh `active` row turns
-  the `--ci` exit 3 into 0, and a stale one only warns.
+  the `--ci` exit 3 into 0; a stale one still exits 3.
 - An invalid file exits 2 (an MCP tool returns an error). It is never ignored.
 - An approval receipt stops matching when a row starts or stops answering for a
   selected model. Rows for other models do not change the receipt, with two

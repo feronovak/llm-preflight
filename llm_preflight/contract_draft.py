@@ -401,13 +401,20 @@ def _index_classes(python: dict[str, ast.Module], root: Path) -> _Index:
                 _Class(node.name, file, node, "", outer)
             )
     resolved: set[int] = set()
+    takers: dict[int, list[_Class]] = {}  # base -> the classes based on it
     for entries in index.classes.values():
         for entry in entries:
-            _resolve_kind(entry, index, resolved)
+            _resolve_kind(entry, index, resolved, takers)
+    _close_kinds(index, takers)
     return index
 
 
-def _resolve_kind(entry: _Class, index: _Index, resolved: set[int]) -> str:
+def _resolve_kind(
+    entry: _Class,
+    index: _Index,
+    resolved: set[int],
+    takers: dict[int, list[_Class]],
+) -> str:
     """Set and return the kind of `entry`, working each class out once."""
     if id(entry) in resolved:  # also ends a cycle of bases
         return entry.kind
@@ -418,8 +425,19 @@ def _resolve_kind(entry: _Class, index: _Index, resolved: set[int]) -> str:
             break
         parent = _base(index, entry, base)
         if parent is not None:
-            entry.kind = _resolve_kind(parent, index, resolved)
+            takers.setdefault(id(parent), []).append(entry)
+            entry.kind = _resolve_kind(parent, index, resolved, takers)
     return entry.kind
+
+
+def _close_kinds(index: _Index, takers: dict[int, list[_Class]]) -> None:
+    """Give a kind to each class that was reached while its base was still open."""
+    known = [item for found in index.classes.values() for item in found if item.kind]
+    for parent in known:  # grows while it is read
+        for child in takers.get(id(parent), []):
+            if not child.kind:
+                child.kind = parent.kind
+                known.append(child)
 
 
 def _module_file(index: _Index, level: int, module: list[str], file: str) -> str | None:
@@ -1589,7 +1607,7 @@ def _object_schema(cls: _Class, ctx: _Context, path: str) -> dict[str, Any]:
         else:
             is_required = not _field_has_default(item)
         # A dataclass's own field() hides the class attribute of a base.
-        hides = entry.kind == "dataclass" and call is not None
+        hides = cls.kind == "dataclass" and call is not None
         if is_required and name in defaulted and not hides:
             is_required = False
             mapped.notes.append("a base may give it a default")

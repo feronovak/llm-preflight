@@ -3414,3 +3414,61 @@ def test_the_class_being_defined_does_not_settle_a_star_imported_base(tmp_path):
 
     assert list(_schema(report)["properties"]) == ["y"]
     assert _constructs(report) == ["Item"]
+
+
+@pytest.mark.parametrize("name", ["b.py:Node", "z.py:Tree"])
+def test_a_cycle_of_bases_leaves_no_class_without_its_kind(tmp_path, name):
+    # Valid Python: the import that closes the cycle is inside a function.
+    _app(
+        tmp_path,
+        "from vendor.base import Node\n\nclass Tree(Node):\n    t: int\n\n"
+        "def load():\n    from b import Node\n",
+        "z.py",
+    )
+    _app(
+        tmp_path,
+        "from pydantic import BaseModel\nfrom z import Tree\n\n"
+        "class Mixin(BaseModel):\n    m: int\n\n"
+        "class Node(Tree, Mixin):\n    n: int\n",
+        "b.py",
+    )
+
+    report = build_report(tmp_path, name)
+
+    assert "t" in _schema(report)["properties"]
+
+
+def test_a_class_under_a_redeclared_base_of_a_cycle_is_still_a_model(tmp_path):
+    header = "from pydantic import BaseModel\n"
+    _app(
+        tmp_path,
+        header + "class Extra(BaseModel):\n    e: int\n\n"
+        "class Base(BaseModel):\n    x: int\n\n"
+        "from b import Mid\n\n"
+        "class Base(Mid, Extra):\n    y: int\n",
+        "a.py",
+    )
+    _app(tmp_path, "from a import Base\n\nclass Mid(Base):\n    z: int\n", "b.py")
+
+    report = build_report(tmp_path, "b.py:Mid")
+
+    assert "z" in _schema(report)["properties"]
+
+
+@pytest.mark.parametrize(
+    ("header", "required"),
+    [("class Reply(B, BaseModel):", ["y"]), ("@dataclass\nclass Reply(B):", ["x", "y"])],
+)
+def test_only_a_drafted_dataclass_hides_a_plain_bases_value(tmp_path, header, required):
+    # The decorator deletes a bare field(), so Pydantic finds the value of P.
+    root = _app(
+        tmp_path,
+        "from dataclasses import dataclass, field\nfrom pydantic import BaseModel\n\n"
+        "class P:\n    x = 1\n\n"
+        "@dataclass\nclass B(P):\n    x: int = field()\n\n"
+        f"{header}\n    y: int\n",
+    )
+
+    report = build_report(root, "app.py:Reply")
+
+    assert sorted(_schema(report)["required"]) == required

@@ -71,12 +71,12 @@ PUBLIC_PRICING_DETAILS: dict[tuple[str, str], dict[str, Any]] = {
 
 # Sources of a price the package or an overlay file supplied, not the owner's config.
 _SNAPSHOT_SOURCES = ("official snapshot", OVERLAY_SOURCE)
-_PRICE_FIELDS = (
+_OWNER_PRICE_FIELDS = (
     "input_cost_per_million",
     "output_cost_per_million",
     *_DETAIL_FIELDS,
-    "pricing_metadata",
 )
+PRICE_FIELDS = (*_OWNER_PRICE_FIELDS, "pricing_metadata")
 
 
 class _Price(NamedTuple):
@@ -121,7 +121,7 @@ def has_public_price(key: tuple[str, str]) -> bool:
 
 
 def _without_prices(model: dict[str, Any]) -> dict[str, Any]:
-    return {key: value for key, value in model.items() if key not in _PRICE_FIELDS}
+    return {key: value for key, value in model.items() if key not in PRICE_FIELDS}
 
 
 def _pricing_tier(model: dict[str, Any], input_tokens: int) -> dict[str, Any]:
@@ -396,15 +396,6 @@ def apply_public_pricing(model: dict[str, Any]) -> dict[str, Any]:
             "source_url": public.source_url,
         },
     }
-
-
-_OWNER_PRICE_FIELDS = (
-    "input_cost_per_million",
-    "output_cost_per_million",
-    "cached_input_cost_per_million",
-    "cache_write_input_cost_per_million",
-    "pricing_tiers",
-)
 
 
 def _ignored_owner_field(field: str, owner: Any, applied: Any) -> str:

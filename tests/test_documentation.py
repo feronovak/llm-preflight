@@ -910,8 +910,8 @@ def test_readme_links_only_absolute_urls_or_anchors_for_the_pypi_page():
 def test_build_rating_requires_an_independent_rater_and_named_probes():
     rubric = (ROOT / "docs/development/build-rating.md").read_text()
 
-    assert "Current rubric: `build-rating-6`" in rubric
-    assert "Rubric: build-rating-6" in rubric
+    assert "Current rubric: `build-rating-7`" in rubric
+    assert "Rubric: build-rating-7" in rubric
     assert "**Independent rater.**" in rubric
     assert "**Name the probe.**" in rubric
     assert "make release-freshness" in rubric
@@ -1029,6 +1029,18 @@ def test_build_rating_revision_is_recorded_with_its_reason():
     assert "publication readiness" in decisions
     assert "build-rating-2" in rubric
     assert "weights and checkpoint set are unchanged" in rubric
+
+
+def test_build_rating_c1_has_the_rater_make_the_red_green_pair():
+    rubric = " ".join((ROOT / "docs/development/build-rating.md").read_text().split())
+    decisions = (ROOT / "docs/DECISIONS.md").read_text()
+
+    assert "to the merge commit's parent, where they must fail" in rubric
+    assert "at the merge commit, where they must pass" in rubric
+    assert "a failure only because a name is missing proves nothing" in rubric
+    assert "A behavior-preserving move is not a behavior change." in rubric
+    assert "#build-rating-revision-7" in rubric
+    assert "## Build rating revision 7" in decisions
 
 
 PROOF_OF_PREFLIGHT_PAGES = (

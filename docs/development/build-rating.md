@@ -4,7 +4,7 @@ Use this rubric for every release candidate and every tagged release. It
 serves maintainers; contributors are not asked to rate pull requests. It rates this project's implementation
 and evidence, not model performance or market popularity.
 
-Current rubric: `build-rating-6` (see [Rubric identifier](#rubric-identifier)).
+Current rubric: `build-rating-7` (see [Rubric identifier](#rubric-identifier)).
 
 ## Scope and identity
 
@@ -95,11 +95,15 @@ rubric identifier; do not change it merely to improve a score.
 
 ### C — Code quality
 
-1. **C1:** Each behavior change has retained focused red/green evidence (the
-   failing run before the change and the passing run after it) and meaningful
-   assertions; fixes reproduce the defect before implementation. Tests and
-   code landing in one commit do not count as red/green evidence by
-   themselves.
+1. **C1:** Each behavior change has meaningful assertions and retained focused
+   red/green evidence that the rater makes. The rater applies the merged
+   change's new or changed tests to the merge commit's parent, where they must
+   fail, then runs the same tests at the merge commit, where they must pass,
+   and retains both runs. Tests and code landing in one commit count once the
+   rater has made both runs; build comments are not needed. For a fix, a test
+   must fail on the parent on the wrong behavior: a failure only because a name
+   is missing proves nothing. A behavior-preserving move is not a behavior
+   change.
 2. **C2:** The complete test suite passes for this source state. Provider
    changes use deterministic mocked protocol fixtures, including failures.
 3. **C3:** Formatting, lint, type, security and secret checks pass. Findings
@@ -333,7 +337,8 @@ introduces is not covered by this rule.
 
 1. Identify the source/artifacts and compare the diff with the baseline. Read
    the direction documents and affected user workflows before rating them.
-2. Record and retain focused red/green results during implementation. Run
+2. Make and retain the focused red and green runs for each behavior change
+   (C1). Run
    `make test`, `make coverage` and `make audit` for the completed source
    state; for a release candidate also run `make release-freshness` on the
    real clock. Run the suite again with the clock shifted (O2) and run boundary
@@ -359,7 +364,7 @@ introduces is not covered by this rule.
 ## Per-build report template
 
 ```text
-Rubric: build-rating-6
+Rubric: build-rating-7
 Build/version/date:
 Commit + dirty state + source SHA-256:
 Wheel SHA-256 / sdist SHA-256:
@@ -397,7 +402,14 @@ Optional adoption observations: [known/unknown; no invented project counts]
 
 ## Rubric identifier
 
-The current identifier is `build-rating-6`. On December 24 it added
+The current identifier is `build-rating-7`. On December 25 it changed who
+produces the C1 evidence: the rater makes the red and green runs from the merge
+commit and its parent. A squash-merged change keeps no commit where the test
+fails without the code, so C1 could not be scored from the history. The weights
+and checkpoint set are unchanged. The revision is recorded in
+[Product decisions](../DECISIONS.md#build-rating-revision-7).
+
+`build-rating-6` revised `build-rating-5`. On December 24 it added
 [Change size and efficiency](#change-size-and-efficiency), which extends C4 and
 O5. The weights and checkpoint set are unchanged. The revision is recorded in
 [Product decisions](../DECISIONS.md#build-rating-revision-6).
@@ -423,7 +435,7 @@ CLI command. That revision is recorded in
 [Product decisions](../DECISIONS.md#build-rating-revision-3).
 
 Historical reports retain their original identifier and verdict. Compare
-`build-rating-2`, `build-rating-3`, `build-rating-4`, `build-rating-5` and `build-rating-6` checkpoint by checkpoint, accounting for
+`build-rating-2`, `build-rating-3`, `build-rating-4`, `build-rating-5`, `build-rating-6` and `build-rating-7` checkpoint by checkpoint, accounting for
 the text of the rubric used by each report; do not silently relabel old scores.
 
 `build-rating-2` replaced `build-rating-1`,

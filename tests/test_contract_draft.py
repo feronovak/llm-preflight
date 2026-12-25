@@ -3159,3 +3159,19 @@ def test_a_star_imported_alias_is_not_taken_for_another_files_class(tmp_path):
 
     assert report["conflicts"] == []
     assert _constructs(report) == ["Status"]
+
+
+def test_an_annotated_option_of_a_config_class_is_read(tmp_path):
+    source = """
+        from pydantic import BaseModel
+
+        class Reply(BaseModel):
+            first_name: str
+
+            class Config:
+                alias_generator: object = to_camel
+    """
+    report = _draft_reply(tmp_path, source, {"firstName": "a"})
+
+    assert report["conflicts"] == []
+    assert _constructs(report) == ["alias_generator"]

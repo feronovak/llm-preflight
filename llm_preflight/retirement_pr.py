@@ -203,19 +203,27 @@ def collect_swaps(
 
 def _id_spans(
     text: str, suffix: str
-) -> tuple[dict[tuple[int, str], list[tuple[int, int]]], set[tuple[int, str]]]:
-    """By line and ID, the spans to replace, and where the ID is only a name.
+) -> tuple[
+    dict[tuple[int, str], list[tuple[int, int]]],
+    set[tuple[int, str]],
+    set[tuple[int, str]],
+]:
+    """By line and ID, the spans to replace, where the ID is only a name, and
+    where it is written with an `@` suffix.
 
-    Only text that is exactly the old ID is replaced: a longer ID, or one
-    written as several strings, is left alone. So is a key, comparison or lookup.
+    Only text that is exactly the old ID is replaced: a longer ID, one with a
+    suffix, or one written as several strings, is left alone. So is a key,
+    comparison or lookup.
     """
-    positions = [
-        position
-        for position in scan_positions(text, suffix)
-        if position.kind == "reference"
-        and text[position.start : position.end] == position.value
-        and text[position.end : position.end + 1] != "@"
-    ]
+    positions = []
+    suffixed = set()
+    for position in scan_positions(text, suffix):
+        if position.kind != "reference":
+            continue
+        if text[position.end : position.end + 1] == "@":
+            suffixed.add((position.line, position.value))
+        elif text[position.start : position.end] == position.value:
+            positions.append(position)
     names = naming_spans(text, suffix, [(p.start, p.end) for p in positions])
     used: dict[tuple[int, str], list[tuple[int, int]]] = {}
     named: set[tuple[int, str]] = set()
@@ -225,14 +233,14 @@ def _id_spans(
             named.add(place)
         else:
             used.setdefault(place, []).append((position.start, position.end))
-    return used, named
+    return used, named, suffixed
 
 
 def _swap_text(
     text: str, suffix: str, swaps: list[dict[str, Any]]
 ) -> tuple[str, list[bool]]:
     """Replace each swap at the spans the audit read it from, and nowhere else."""
-    spans, _ = _id_spans(text, suffix)
+    spans, *_ = _id_spans(text, suffix)
     edits: dict[tuple[int, int], str] = {}
     applied = []
     for swap in swaps:
@@ -247,11 +255,12 @@ def _swap_text(
 def _names_kept(
     swaps: list[dict[str, Any]], skipped: list[dict[str, Any]], root: Path
 ) -> list[dict[str, Any]]:
-    """List an ID used as a key, comparison or lookup; keep the swaps of the rest.
+    """List an ID no swap edits: a key, comparison or lookup, or one written only
+    with a suffix. Keep the swaps of the rest, before the contract check.
 
-    One line can hold both. A file that cannot be read is left to `apply_swaps`.
+    One line can hold both a name and a use. A file that cannot be read is left to `apply_swaps`.
     """
-    read: dict[str, tuple[Any, set[tuple[int, str]]]] = {}
+    read: dict[str, tuple[Any, set[tuple[int, str]], set[tuple[int, str]]]] = {}
     kept = []
     for swap in swaps:
         name = swap["path"]
@@ -262,8 +271,14 @@ def _names_kept(
             except (OSError, UnicodeDecodeError):
                 text = ""
             read[name] = _id_spans(text, path.suffix)
-        used, named = read[name]
+        used, named, suffixed = read[name]
         place = (swap["line"], swap["model"])
+        if place in suffixed and place not in used and place not in named:
+            skipped.append(
+                {k: swap[k] for k in ("path", "line", "model")}
+                | {"reason": "token_not_found"}
+            )
+            continue
         if place in named:
             skipped.append(
                 {k: swap[k] for k in ("path", "line", "model")} | {"reason": _NOT_USED}

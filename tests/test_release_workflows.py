@@ -268,6 +268,7 @@ def test_secret_scan_never_rewrites_the_tracked_baseline(
         cwd=repo,
         env={**os.environ, "PATH": f"{hook.parent}{os.pathsep}{os.environ['PATH']}"},
         capture_output=True,
+        check=False,
         text=True,
     )
 

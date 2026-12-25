@@ -8,6 +8,7 @@ from datetime import date
 import pytest
 
 from llm_preflight import cli, mcp, retirement_pr
+from llm_preflight.scan import yaml as yaml_reader
 from llm_preflight.scan.audit import audit_source, audit_source_text
 from llm_preflight.scan.formats import naming_spans, scan_positions
 
@@ -2034,3 +2035,13 @@ def test_a_block_mark_after_two_spaces_is_still_counted(tmp_path):
     text = "models:\n  - &a  >-\n    codestral-2501\n"
 
     assert _found(tmp_path, "c.yaml", text)["coverage"]["skipped"] == 1
+
+
+def test_templates_closed_on_their_line_read_no_string_spans(tmp_path, monkeypatch):
+    def read(text):
+        raise AssertionError("string spans were read")
+
+    monkeypatch.setattr(yaml_reader, "_text_spans", read)
+    text = 'name: "{{ .Values.name }}"\n{% if x %} # {# c #}\nmodel: codestral-2501\n'
+
+    assert _ids(tmp_path, "c.yaml", text) == ["codestral-2501"]

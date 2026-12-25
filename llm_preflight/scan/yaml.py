@@ -105,15 +105,16 @@ def _without_templates(text: str) -> str:
     parts: list[str] = []
     copied = position = 0
     ends: dict[str, int] = {}  # the next closer of each kind; -1 when none is left
-    spans: list[tuple[int, int, int]] | None = None  # read at the first opener
+    spans: list[tuple[int, int, int]] | None = None  # for a closer on a later line
     while opener := _TEMPLATE_OPEN.search(text, position):
-        spans = list(_text_spans(text)) if spans is None else spans
         start, closer = opener.start(), _TEMPLATE_ENDS[opener[0]]
         found = ends.get(closer, 0)
         if 0 <= found < start + 2:
             found = ends[closer] = text.find(closer, start + 2)
-        index = bisect_right(spans, (start, len(text))) - 1
-        _, end, line_end = spans[index] if index >= 0 else (0, 0, 0)
+        if spans is None and len(text[start : found + 1].splitlines()) > 1:
+            spans = list(_text_spans(text))
+        index = bisect_right(spans or [], (start, len(text))) - 1
+        _, end, line_end = spans[index] if spans and index >= 0 else (0, 0, 0)
         if found < 0 or start < end and line_end <= found:
             position = start + 1
             continue

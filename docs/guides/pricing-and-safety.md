@@ -54,6 +54,20 @@ token covers at least one byte, so that text cannot count for more. The estimate
 cost is lower: it assumes four characters a token, and one for wide characters
 such as Chinese or Japanese, and it leaves `provider_options` out.
 
+The maximum is the highest cost at any input size up to that count, which is never
+below the estimate's count. With `pricing_tiers`, a larger tier can be cheaper, so
+each tier the count passes is also priced at its largest size. Each size is priced
+at the dearest of the input, cache-write and cache-read rates. An unknown
+(`null`) cache-read rate is not covered: the maximum leaves it out. A tier in
+reach with no price makes the maximum unknown, and a run with a cost limit is then
+refused. The estimated cost also uses the cache-read rate where it is the
+dearest.
+
+A tier has no price when its input or output rate is `null`. It also has none
+when it lacks a cache-write rate that another tier states and the model itself
+states none: the run is refused with `pricing is unknown`, although the tier has
+input and output rates.
+
 The maximum also adds a fixed number of input tokens a request for what a
 provider adds itself:
 
@@ -131,6 +145,17 @@ while explicit owner overrides are preserved.
 Unknown prices stay
 unknown; the tool never silently treats an OpenRouter route as a direct-provider
 price.
+A price in use must be a finite number of zero or more, on the model and in
+`pricing_tiers`. Text (also `"5"`), a negative number, `NaN`, infinity or `true`
+is refused before any model request: a dry run, a run or `--pricing-check` exits 2,
+`--doctor` reports it and exits 1, and `gate` exits 3. `null` means not set. An
+owner price that the bundled row replaces only warns.
+
+A `null` input or output rate in a tier leaves the model unpriced, also when the
+model has its own input and output prices. `--pricing-check` reports `unknown`
+and exits 1, and `require_current_pricing` refuses the run. Before, such a model
+was reported `priced` and `--pricing-check` exited 0.
+
 Explicit per-model prices override the registry; an owner price needs input and output together, and a cached-only rate is replaced where the bundled row states a cache rate (for example `gpt-4.1`, `claude-sonnet-5`, `claude-mythos-5` or `muse-spark-1.3`), and becomes unknown where the row marks it unknown (`qwen4-max`, `qwen4-35b-a3b`). Owner `pricing_tiers` without both prices are replaced by the bundled row's tiers, or dropped where the row has none (for example `gpt-4.1`). Dry run and doctor warn when this happens. An owner `cache_write_input_cost_per_million` still applies for a model whose bundled row has no cache-write rate. The exception is `qwen4-max`, whose row marks the write rate unknown: there an owner write rate needs `input_cost_per_million` and `output_cost_per_million` with it. When a provider reports cache-hit
 tokens, the estimate applies the model's cached-input rate. Gemini 3.1 Pro
 Preview also uses its published per-request 200k-input tier, including thinking

@@ -17,7 +17,6 @@ from ..model_data import (
     ROUTE_PROVIDERS,
     active,
     active_label,
-    lookup_id,
     provider_for,
 )
 from ..pricing import PUBLIC_PRICING, has_public_price
@@ -218,8 +217,10 @@ def _providers_holding(model: str, *tables: Any) -> set[str]:
 def _row_provider(model: str, today: date, prefixed: str | None) -> str | None:
     """The provider with a row for this whole ID, in any case.
 
-    Of several, the one whose verdict is strictest, the prefix's among equals;
-    None when none of them has a verdict. The bundled tables decide; overlay
+    Of those and `prefixed`, the one the ID's prefix names, the one with the
+    strictest verdict, `prefixed` among equals: its verdict may come from a
+    dated row. With no verdict, the only provider with a row, else None.
+    The bundled tables decide; overlay
     rows decide only for an ID they do not hold, so another provider's overlay
     row cannot remove a bundled verdict. Bedrock and Foundry are left out: their
     rows depend on a route the source does not name, so such an ID stays unknown.
@@ -230,19 +231,16 @@ def _row_provider(model: str, today: date, prefixed: str | None) -> str | None:
     overlay = active()
     if not providers and overlay is not None:
         providers = _providers_holding(model, overlay.prices, overlay.retirements)
-    if len(providers) < 2:
-        return next(iter(providers), None)
-    ranks = {
-        provider: strictness(retirement_verdict(provider, model, today))
-        for provider in providers
+    verdicts = {
+        provider: retirement_verdict(provider, model, today)
+        for provider in sorted(providers | ({prefixed} if prefixed else set()))
     }
-    strictest = max(ranks.values())
-    if not strictest[0]:
-        return None
-    return min(
-        (provider for provider in providers if ranks[provider] == strictest),
-        key=lambda provider: (provider != prefixed, provider),
+    strictest = max(
+        (name for name, verdict in verdicts.items() if verdict["decision"] != "none"),
+        key=lambda name: (strictness(verdicts[name]), name == prefixed),
+        default=None,
     )
+    return strictest or (providers.pop() if len(providers) == 1 else None)
 
 
 def _overlay_ids() -> frozenset[str]:
@@ -257,16 +255,17 @@ def _overlay_ids() -> frozenset[str]:
     )
 
 
-def _vertex_verdict(provider: str, model: str) -> dict[str, Any]:
-    """For an ID retired at its provider but dated by Vertex AI: no safe row."""
+def _vertex_verdict(verdict: dict[str, Any], model: str) -> dict[str, Any]:
+    """For an ID leaving its provider but dated by Vertex AI: no safe row."""
     return {
         "status": "alias_unmapped",
         "decision": "inconclusive",
         "reason": "Vertex AI dated ID; the snapshot holds no Vertex AI dates",
         "next_step": (
-            f"check the date on Vertex AI; {provider} has retired the ID before `@`"
+            "check the date on Vertex AI; the provider lists the ID before `@` as "
+            f"{verdict['status']}"
         ),
-        "alias_candidates": [lookup_id(provider, model)],
+        "alias_candidates": [verdict.get("matched_id", model.lower())],
     }
 
 
@@ -294,8 +293,8 @@ def _reference(
         overlaid = overlay is not None and key in overlay.prices
         confidence = "user_overlay" if overlaid else "official_snapshot"
     verdict = retirement_verdict(looked_up, model, today)
-    if dated and looked_up and verdict["status"] == "retired":
-        verdict = _vertex_verdict(looked_up, model)
+    if dated and verdict["status"] in {"retired", "retiring"}:
+        verdict = _vertex_verdict(verdict, catalog_model)
     verdict.update(output_fields(looked_up, model, verdict, today))
     # The one place where scanned text can reach a result: only a name the
     # bundled tables or the overlay hold passes, so nothing else is ever printed.

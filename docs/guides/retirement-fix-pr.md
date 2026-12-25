@@ -88,9 +88,10 @@ does not copy (`config_row_has_overrides`) in a JSON file other than `--config`
 is left alone too (in any file that holds JSON, whatever its name), because the replacement would keep the old model's prices;
 change that row by hand. The skip itself never makes the verdict `inconclusive`. The source scan gives no verdict for a Bedrock model ID, so it is neither
 edited nor listed. An ID written as several joined strings, or only with a
-date suffix such as `gpt-4o@20250414`, is reported but not edited
-(`reason: token_not_found`; `reason: alias_unmapped` when the ID before `@` is
-retired, since Vertex AI sets its own dates).
+suffix such as `gpt-4o@001`, is reported but not edited
+(`reason: token_not_found`). With a date suffix, such as `gpt-4o@20250414`, and
+a retired or retiring ID before `@`, the reason is `alias_unmapped`, since
+Vertex AI sets its own dates.
 
 An ID that only names a model is left as it is and listed with
 `reason: not_used_as_model`: a dictionary or object key (also a TOML table

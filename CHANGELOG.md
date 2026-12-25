@@ -140,7 +140,7 @@ All notable changes to this project are documented here.
 - A run that ends in an error after sending requests now names the partial file that keeps them.
 - `attest` now lists the tests a stopped run never sent as `warnedTests`, not `failedTests`.
 - A run, also the MCP tool `run_preflight`, now reads its `discovery` sources once, so the request and cost limits are checked against the models that are run.
-- Breaking: `--audit-source` now reports a Vertex AI dated ID of a retired model, such as `claude-3-haiku@20240307`, as `alias_unmapped` and `inconclusive`, with no replacement, because Vertex AI sets its own dates. Before, it was `retired` and `--ci` exited 1; now it exits 3, and `retirement-pr` lists it under "Not changed" with reason `alias_unmapped`. See [what the scan does not see](docs/guides/retirements.md#what-the-scan-does-not-see).
+- Breaking: `--audit-source` now reports a Vertex AI dated ID of a retired or retiring model, such as `claude-3-haiku@20240307`, as `alias_unmapped` and `inconclusive`, with no replacement or retirement date, because Vertex AI sets its own dates. Before, a retired one was `retired` and `--ci` exited 1; now it exits 3. A retiring one still exits 3. `retirement-pr` lists both under "Not changed" with reason `alias_unmapped`. See [what the scan does not see](docs/guides/retirements.md#what-the-scan-does-not-see).
 - Breaking: when two providers have a row for one model ID, `--audit-source` now takes the stricter verdict. Before, it could report no verdict for a retired model, so `--ci` can now exit 1 or 3 where it exited 0. See [what the scan reads](docs/guides/retirements.md#what-the-scan-reads).
 
 ### Internal

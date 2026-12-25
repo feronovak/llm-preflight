@@ -188,10 +188,10 @@ edit it. This covers a quoted value and an unquoted YAML value after a `model:`
 or `model_id:` key. Unquoted under another key, such as `default_model`, the
 whole value counts as one `unknown` ID, shown by file and line without its name.
 The snapshot holds no Vertex AI rows. The verdict is the one of the ID before
-`@`, except when that ID is retired and `@` is followed by eight digits: Vertex AI
+`@`, except when that ID is retired or retiring and `@` is followed by eight digits: Vertex AI
 sets its own dates, so the result is then `alias_unmapped` and `inconclusive`
-(`--ci` exits 3), with no replacement. A use of the same ID without the suffix on
-the same line still counts as retired.
+(`--ci` exits 3), with no replacement or retirement date. A use of the same ID
+without the suffix on the same line keeps its own verdict.
 
 A model ID in one of the unseen forms gets no retirement verdict from the scan,
 and an exit 0 is not evidence that none is in use.
@@ -353,7 +353,7 @@ The limits:
 | `retiring` | A future retirement or deprecation is announced. A row older than 30 days stays `retiring`, with a note in its reason. An alias redirected to another model with no shutdown date is `active`, not `retiring`. | inconclusive |
 | `stale` | The row lists the model as active and was reviewed more than 30 days ago, counted in UTC days like the pricing snapshot. Update llm-preflight or read the official page. | inconclusive |
 | `active` | The official page lists the model as active and the row is fresh. | pass |
-| `alias_unmapped` | An ID with no row of its own that could stand for one or more dated snapshot rows, and no safe single mapping: an OpenAI alias without a row of its own, such as `gpt-4o-search-preview` (OpenAI moves aliases to new snapshots), or an Anthropic alias whose candidate rows disagree, or a Vertex AI dated ID such as `claude-3-haiku@20240307` whose ID before `@` is retired. The verdict lists `alias_candidates`; name the dated snapshot ID your provider routes to (for a Vertex AI ID, check its date there). | inconclusive |
+| `alias_unmapped` | An ID with no row of its own that could stand for one or more dated snapshot rows, and no safe single mapping: an OpenAI alias without a row of its own, such as `gpt-4o-search-preview` (OpenAI moves aliases to new snapshots), or an Anthropic alias whose candidate rows disagree, or a Vertex AI dated ID such as `claude-3-haiku@20240307` whose ID before `@` is retired or retiring. The verdict lists `alias_candidates`; name the dated snapshot ID your provider routes to (for a Vertex AI ID, check its date there). | inconclusive |
 | `unknown` | No snapshot row. Absence is not evidence. | none |
 
 An ID is first looked up in lower case. An Anthropic alias without a row of its own (`claude-opus-4-1`, `claude-sonnet-4-0`, `claude-3-7-sonnet-latest`) takes the verdict of the dated rows `<alias>-YYYYMMDD` when every one of them has the same status, retirement date and replacement; the verdict then carries `matched_id`, the newest of those rows, and is as old as the oldest of them. OpenAI aliases are never derived that way: an OpenAI alias has a verdict only through a row of its own, recorded when OpenAI's pages tie the alias to a retirement date. `gpt-5`, `gpt-5-mini`, `gpt-5-nano`, `gpt-5-pro`, `o3` and `o3-pro` have such rows because the deprecations page lists each with the shutdown date 2026-12-11. With `--audit-source --ci`, `alias_unmapped` exits 3 where such an alias used to be `unknown` and exit 0.

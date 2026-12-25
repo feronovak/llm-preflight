@@ -6,7 +6,7 @@ from datetime import date
 
 import pytest
 
-from llm_preflight import cli, mcp, model_data, retirements
+from llm_preflight import cli, mcp, model_data, retirement_pr, retirements
 from llm_preflight.scan.audit import audit_source
 from llm_preflight.scan.positions import MODEL_PREFIX, bundled_ids
 
@@ -81,6 +81,7 @@ def test_user_data_cannot_set_rules(tmp_path, section):
         ("c.json", '{"model": "claude-3-haiku@20240307"}\n'),
         ("app.py", 'create(model="claude-3-haiku@20240307")\n'),
         ("c.ts", 'x({model: "claude-3-haiku@20240307"})\n'),
+        ("c.yaml", 'note: "claude-opus-4-5@20251101"\n'),  # retiring, not retired
     ],
 )
 def test_vertex_dated_id_is_inconclusive(tmp_path, monkeypatch, capsys, name, text):
@@ -98,6 +99,8 @@ def test_vertex_dated_id_is_inconclusive(tmp_path, monkeypatch, capsys, name, te
     )
     assert "Vertex" in verdict["reason"]
     assert "replacement" not in verdict and "next_command" not in verdict
+    assert "retirement_date" not in verdict
+    assert verdict["alias_candidates"][0][-8:].isdigit()  # the row, not the alias
     assert report["decision"] == "inconclusive"
     assert stopped.value.code == 3
     assert "alias_unmapped" in capsys.readouterr().out
@@ -146,6 +149,22 @@ def test_two_providers_give_the_stricter_verdict(
     assert report["decision"] == decision
 
 
+def test_a_second_provider_with_only_a_price_keeps_an_alias_retirement(
+    tmp_path, monkeypatch
+):
+    """The retirement comes from Anthropic's dated row, not a row for this ID."""
+    listed = bundled_ids() | {"claude-3-haiku"}
+    monkeypatch.setattr("llm_preflight.scan.audit.bundled_ids", lambda: listed)
+    monkeypatch.setattr(
+        "llm_preflight.scan.audit.PUBLIC_PRICING", {("openai", "claude-3-haiku"): {}}
+    )
+
+    report = _audit(tmp_path, "c.yaml", "model: claude-3-haiku\n")
+
+    assert [item["provider"] for item in report["references"]] == ["anthropic"]
+    assert report["decision"] == "fail"
+
+
 def test_a_second_provider_with_only_a_price_keeps_the_retirement(
     tmp_path, monkeypatch
 ):
@@ -170,3 +189,16 @@ def test_mcp_audit_reports_a_vertex_dated_id_as_inconclusive(tmp_path):
     )["result"]
 
     assert result["structuredContent"]["decision"] == "inconclusive"
+
+
+def test_retirement_pr_swaps_the_undated_id_beside_a_dated_one(tmp_path):
+    source = 'a = ["claude-3-haiku-20240307@20240307", "claude-3-haiku-20240307"]\n'
+    (tmp_path / "a.py").write_text(source, encoding="utf-8")
+
+    swaps, _ = retirement_pr.collect_swaps(tmp_path.resolve(), TODAY, set())
+    done, failed = retirement_pr.apply_swaps(tmp_path.resolve(), swaps)
+
+    assert [len(done), failed] == [1, []]
+    after = (tmp_path / "a.py").read_text(encoding="utf-8")
+    assert '"claude-3-haiku-20240307@20240307"' in after
+    assert '"claude-3-haiku-20240307"]' not in after

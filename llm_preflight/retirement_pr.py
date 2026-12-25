@@ -513,44 +513,6 @@ def _priced_rows(target: Path, model: str) -> bool:
         return False
 
 
-def _suffixed_kept(
-    swaps: list[dict[str, Any]], skipped: list[dict[str, Any]], root: Path
-) -> list[dict[str, Any]]:
-    """Leave an ID written only with an `@` suffix, which no swap edits.
-
-    Skipped before the contract check, which covers only what can be edited.
-    """
-    # Each file is scanned once, however many swaps it has.
-    suffixed = {
-        name: _only_suffixed(root / name) for name in {swap["path"] for swap in swaps}
-    }
-    kept = []
-    for swap in swaps:
-        if (swap["line"], swap["model"]) in suffixed[swap["path"]]:
-            skipped.append(
-                {k: swap[k] for k in ("path", "line", "model")}
-                | {"reason": "token_not_found"}
-            )
-        else:
-            kept.append(swap)
-    return kept
-
-
-def _only_suffixed(path: Path) -> frozenset[tuple[int, str]]:
-    """The line and ID of each reference the file writes only with a suffix."""
-    try:
-        text = path.read_bytes().decode("utf-8")
-    except (OSError, UnicodeDecodeError):
-        return frozenset()  # reported when the swap is applied
-    found: dict[tuple[int, str], bool] = {}
-    for position in scan_positions(text, path.suffix):
-        if position.kind == "reference":
-            key = (position.line, position.value)
-            suffix = text[position.end : position.end + 1] == "@"
-            found[key] = found.get(key, True) and suffix
-    return frozenset(key for key, only in found.items() if only)
-
-
 def _other_configs_kept(
     swaps: list[dict[str, Any]],
     skipped: list[dict[str, Any]],
@@ -848,7 +810,6 @@ def run(
     # Read before any edit, so it describes the calls as they were found.
     audit, read = scan_source(root, today)
     swaps, skipped = collect_swaps(root, today, protected, audit["references"])
-    swaps = _suffixed_kept(swaps, skipped, root)
     swaps = _other_configs_kept(swaps, skipped, config, root)
     swaps = _names_kept(swaps, skipped, root)
     # Before build_report, which already writes the candidate file.

@@ -457,7 +457,7 @@ def test_id_with_a_date_suffix_is_skipped_before_the_contract_check(
     result = _prepare(monkeypatch, capsys, repo)
 
     skipped = [(item["path"], item["reason"]) for item in result["skipped"]]
-    assert ("dated.py", "token_not_found") in skipped
+    assert ("dated.py", "alias_unmapped") in skipped
     assert "dated.py" not in {swap["path"] for swap in result["swaps"]}
     assert result["approval_line"] is not None
     assert (repo / "dated.py").read_text(encoding="utf-8") == source

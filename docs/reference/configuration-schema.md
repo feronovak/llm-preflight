@@ -123,9 +123,11 @@ optional model fields are `name`, `adapter`, `base_url`, `api_key_env`, `api_ver
 `supports_temperature`. A price in use must be a finite number of zero or more (`null` means not set); anything else is [refused before any model request](../guides/pricing-and-safety.md). An owner price needs `input_cost_per_million` and `output_cost_per_million` together; a cached-only rate is replaced where the bundled row states a cache rate (for example `gpt-4.1`, `claude-sonnet-5`, `claude-mythos-5` or `muse-spark-1.3`), and becomes unknown where the row marks it unknown (`qwen4-max`, `qwen4-35b-a3b`). Owner `pricing_tiers` without both prices are replaced by the bundled row's tiers, or dropped where the row has none (for example `gpt-4.1`). Dry run and doctor warn when this happens. An owner `cache_write_input_cost_per_million` still applies for a model whose bundled row has no cache-write rate. The exception is `qwen4-max`, whose row marks the write rate unknown: there an owner write rate needs `input_cost_per_million` and `output_cost_per_million` with it. When setting explicit prices, also set
 `pricing_metadata` with at least `source` and ISO-8601 `as_of`; otherwise
 `--pricing-check` reports the price as undated. `pricing_metadata.service_tier` names the service tier your prices are for, such as `priority`; without it, a request for a tier other than standard has no known cost. With a tier other than standard named there, the cost is known only for requests that send that tier. `pricing_tiers` is an ordered per-request price list;
-each tier may set `up_to_input_tokens` before the next tier applies.
-A tier takes only `up_to_input_tokens` (a whole number of zero or more) and the
-four `*_cost_per_million` rates. `pricing_metadata` takes only `source`,
+a tier applies up to its `up_to_input_tokens`, and the next tier above that.
+A tier takes only `up_to_input_tokens` (a whole number of one or more) and the
+four `*_cost_per_million` rates. Only the last tier may leave out the limit or
+set it to `null`, and each limit must be higher than the one before it. Above a
+last tier's limit, the model's own rates apply. `pricing_metadata` takes only `source`,
 `source_url`, `as_of`, `refreshed_at`, `confidence`, `service_tier` and `scope`,
 each a string or `null`.
 `official snapshot` is reserved tool-owned provenance: use another source label
@@ -275,7 +277,7 @@ same model are an error. A price key is matched as written.
 |---|---|
 | `input_cost_per_million`, `output_cost_per_million` | Required, USD per million tokens, zero or more. |
 | `cached_input_cost_per_million`, `cache_write_input_cost_per_million` | A rate, or `null` for published as unknown. An absent cached rate bills cached tokens at the input rate. |
-| `pricing_tiers` | A list of rate objects, each with input and output rates and optionally `up_to_input_tokens`. |
+| `pricing_tiers` | A list of rate objects, each with input and output rates and `up_to_input_tokens`, a whole number of one or more that rises from tier to tier. Only the last may leave it out. |
 | `change` | Rates that apply from the date in `from`. |
 
 `foundry` price rows are refused, because a Foundry price depends on the

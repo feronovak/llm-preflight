@@ -186,7 +186,7 @@ _WRONG = [
             [{"up_to_input_tokens": limit}],
             "models[0].pricing_tiers[0].up_to_input_tokens",
         )
-        for limit in ("10", True, -1, 0.5, float("nan"), float("inf"), 10**400)
+        for limit in ("10", True, 0, -1, 0.5, float("nan"), float("inf"), 10**400)
     ),
     *(
         (
@@ -381,6 +381,7 @@ def test_every_bundled_price_row_loads() -> None:
 
     priced = pricing.resolve_pricing(rows)["models"]
 
+    pricing.require_valid_prices(priced)
     assert any(row.get("pricing_tiers") for row in priced)
     validate_config_shape({"prompt": "hi", "models": priced})
 

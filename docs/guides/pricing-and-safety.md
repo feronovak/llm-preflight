@@ -169,6 +169,12 @@ before any model request. These are config errors: a dry run, a run,
 an error. The [configuration schema](../reference/configuration-schema.md#models-and-discovery)
 lists the keys.
 
+In a tier list in use, only the last tier may leave out `up_to_input_tokens` or
+set it to `null`, and each limit must be a whole number of one or more, higher
+than the one before it. Otherwise a later tier would never be read and the cost
+limit could pass, so the list is refused like a wrong price. Above a last tier's
+limit, the model's own rates apply.
+
 A `null` input or output rate in a tier leaves the model unpriced, also when the
 model has its own input and output prices. `--pricing-check` reports `unknown`
 and exits 1, and `require_current_pricing` refuses the run. Before, such a model

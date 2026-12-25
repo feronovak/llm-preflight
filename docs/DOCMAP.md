@@ -36,7 +36,7 @@ A `scaffolded` document is a skeleton the tool wrote; it asserts nothing.
 | [`docs/getting-started/safe-demo.md`](getting-started/safe-demo.md) | Getting started | stamped | 2026-12-22 | — |
 | [`docs/guides/canary.md`](guides/canary.md) | Scheduled canary: catch silent provider changes | stamped | 2026-12-22 | — |
 | [`docs/guides/current-snapshots.md`](guides/current-snapshots.md) | Official pricing snapshots and native routes | stamped | 2026-12-22 | — |
-| [`docs/guides/draft-contract.md`](guides/draft-contract.md) | Draft an output contract from your own Python models | stamped | 2026-12-22 | — |
+| [`docs/guides/draft-contract.md`](guides/draft-contract.md) | Draft an output contract from your own Python models | stamped | 2026-12-25 | — |
 | [`docs/guides/interactive-runs.md`](guides/interactive-runs.md) | Interactive benchmark mode | stamped | 2026-12-22 | — |
 | [`docs/guides/model-catalog.md`](guides/model-catalog.md) | Model catalogue: discover, test, and keep models | stamped | 2026-12-22 | — |
 | [`docs/guides/model-change.md`](guides/model-change.md) | Workflows | unstamped | — | — |

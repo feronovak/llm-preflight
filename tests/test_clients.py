@@ -1,4 +1,5 @@
 import hashlib
+import http.client
 import io
 import json
 import urllib.error
@@ -3126,7 +3127,7 @@ def test_http_error_body_echoing_unprefixed_key_is_redacted(monkeypatch, extra):
     sample = client.run("hello", {})
 
     assert sample["ok"] is False
-    assert key in sample["error"]
+    assert key not in sample["error"]
     assert redact_secrets(sample["error"]) == (
         "HTTP 401: Incorrect API key provided: [REDACTED]"
     )
@@ -3709,3 +3710,348 @@ def test_qwen_null_cache_write_field_does_not_hide_the_other(monkeypatch):
 
     assert sample["cache_write_input_tokens"] == 2156
     assert summary["estimated_cost_usd"] is None
+
+
+_ADAPTERS = {
+    "compatible": {"provider": "openai", "model": "gpt-4.1-mini"},
+    "native": {"provider": "mistral", "model": "mistral-small-latest"},
+    "foundry": {
+        "provider": "foundry",
+        "model": "my-deployment",
+        "base_url": "https://r.services.ai.azure.com/openai/v1",
+    },
+    "cohere": {"provider": "cohere", "model": "command-a"},
+    "zai": {"provider": "zai", "model": "glm-5.3"},
+    "anthropic": {"provider": "anthropic", "model": "claude-sonnet-5-5"},
+    "gemini": {"provider": "gemini", "model": "gemini-4-argon"},
+    "responses": {
+        "provider": "openai",
+        "model": "gpt-4.1-mini",
+        "adapter": "openai_responses",
+    },
+}
+
+
+def _adapter_client(monkeypatch, adapter, **model):
+    client = create_client({**_ADAPTERS[adapter], **model}, 10)
+    monkeypatch.setenv(client.model["api_key_env"], "test-key-0123456789")
+    return client
+
+
+@pytest.mark.parametrize("adapter", _ADAPTERS)
+def test_every_adapter_retries_the_same_way(monkeypatch, adapter):
+    def overloaded(request, timeout):
+        raise urllib.error.HTTPError(
+            request.full_url, 503, "busy", {}, io.BytesIO(b"overloaded")
+        )
+
+    delays = []
+    monkeypatch.setattr("urllib.request.urlopen", overloaded)
+    monkeypatch.setattr("llm_preflight.client.time.sleep", delays.append)
+
+    sample = _adapter_client(monkeypatch, adapter).run(
+        "Charged twice",
+        {
+            "retry": {
+                "max_attempts": 3,
+                "initial_delay_seconds": 1,
+                "backoff_multiplier": 3,
+                "jitter_seconds": 0,
+            }
+        },
+    )
+
+    assert sample["ok"] is False
+    assert sample["error"] == "HTTP 503: overloaded"
+    assert sample["attempts"] == 3
+    assert sample["retry_count"] == 2
+    assert sample["retry_reasons"] == ["transient_provider"] * 2
+    assert sample["failure_category"] == "transient_provider"
+    assert delays == [1, 3]
+
+
+_CHAT_MALFORMED = [
+    {"choices": ["not-an-object"]},
+    {"choices": {"first": {}}},
+    {"choices": [{"delta": "text"}]},
+    {"choices": [], "usage": "many"},
+]
+_MALFORMED_CHUNKS = {
+    "compatible": [*_CHAT_MALFORMED, {"usage": {"prompt_tokens_details": "x"}}],
+    "native": _CHAT_MALFORMED,
+    "foundry": _CHAT_MALFORMED,
+    "zai": _CHAT_MALFORMED,
+    "cohere": [{"type": "content-delta", "delta": "text"}, "text"],
+    "anthropic": [
+        {"type": "message_delta", "delta": "text"},
+        {"type": "message_start", "message": "text"},
+        {"type": "content_block_delta", "delta": ["text"]},
+        {"type": "message_delta", "usage": "many"},
+    ],
+    "gemini": [
+        {"candidates": ["not-an-object"]},
+        {"candidates": {"first": {}}},
+        {"candidates": [{"content": "text"}]},
+        {"candidates": [{"content": {"parts": ["text"]}}]},
+        {"usageMetadata": "many"},
+    ],
+}
+
+
+class _RawResponse(_StreamResponse):
+    """One stream line or whole reply body, sent as written."""
+
+    def __init__(self, body):
+        self.body = body
+
+    def read(self, size=-1):
+        return self.body
+
+    def __iter__(self):
+        return iter([b"data: " + self.body + b"\n"])
+
+
+@pytest.mark.parametrize(
+    ("adapter", "body"),
+    [
+        (adapter, json.dumps(chunk).encode())
+        for adapter, chunks in _MALFORMED_CHUNKS.items()
+        for chunk in chunks
+    ]
+    + [(adapter, b"[" * 100_000) for adapter in _ADAPTERS],
+)
+def test_malformed_chunk_is_a_failed_request(monkeypatch, adapter, body):
+    monkeypatch.setattr(
+        "urllib.request.urlopen", lambda request, timeout: _RawResponse(body)
+    )
+
+    sample = _adapter_client(monkeypatch, adapter).run(
+        "Charged twice", {"retry": {"max_attempts": 1}}
+    )
+
+    assert sample["ok"] is False
+    assert sample["failure_category"] == "provider_error"
+    assert sample["error"]
+
+
+_HEADER_SECRET = "hdr-7f3a9c1e5b2d4a68"  # pragma: allowlist secret
+_PATH_SECRET = "pathtok-91c4e7a2b8f05d36"  # pragma: allowlist secret
+_KEY = "test-key-0123456789"
+
+
+def _secret_client(monkeypatch, adapter):
+    base_url = f"https://gateway.example.test/{_PATH_SECRET}/openai/v1"
+    return _adapter_client(
+        monkeypatch,
+        adapter,
+        base_url=base_url,
+        headers={"X-Gateway-Pass": f"Token {_HEADER_SECRET}"},
+    )
+
+
+@pytest.mark.parametrize("adapter", ["compatible", "responses"])
+@pytest.mark.parametrize(
+    "echo",
+    [
+        f"bad header Token {_HEADER_SECRET}",
+        f"unknown pass {_HEADER_SECRET}",
+        f"no route /{_PATH_SECRET}/openai/v1/chat/completions",
+        "x" * 1990 + _KEY,
+        "x" * 1990 + _HEADER_SECRET,
+    ],
+    ids=["header", "header-token", "path", "cut-key", "cut-header"],
+)
+def test_saved_error_keeps_no_secret(monkeypatch, adapter, echo):
+    def refuse(request, timeout):
+        raise urllib.error.HTTPError(
+            request.full_url, 400, "bad", {}, io.BytesIO(echo.encode())
+        )
+
+    monkeypatch.setattr("urllib.request.urlopen", refuse)
+
+    error = _secret_client(monkeypatch, adapter).run(
+        "Charged twice", {"retry": {"max_attempts": 1}}
+    )["error"]
+
+    assert error.startswith("HTTP 400: ")
+    for secret in (_KEY, _HEADER_SECRET, _PATH_SECRET):
+        assert secret[:8] not in error
+
+
+def test_saved_transport_error_keeps_no_secret(monkeypatch):
+    def refuse(request, timeout):
+        raise ValueError(f"Invalid header value b'Token {_HEADER_SECRET}'")
+
+    monkeypatch.setattr("urllib.request.urlopen", refuse)
+
+    error = _secret_client(monkeypatch, "compatible").run(
+        "Charged twice", {"retry": {"max_attempts": 1}}
+    )["error"]
+
+    assert error == "Invalid header value b'[REDACTED]'"
+
+
+@pytest.mark.parametrize(
+    ("query", "echo"),
+    [
+        ("sig=qrytok%2F5e1d8c2a9b%3D", "sig=qrytok%2F5e1d8c2a9b%3D"),
+        ("sig=qrytok%2F5e1d8c2a9b%3D", "bad sig qrytok/5e1d8c2a9b="),
+        ("sig=qrytok+5e1d8c2a9b", "sig=qrytok+5e1d8c2a9b"),
+        ("sig=qrytok+5e1d8c2a9b", "bad sig qrytok 5e1d8c2a9b"),
+        ("qrytok%2F5e1d8c2a9b", "no route ?qrytok%2F5e1d8c2a9b"),
+    ],
+    ids=["encoded", "decoded", "plus", "plus-decoded", "no-name"],
+)
+def test_saved_error_keeps_no_query_token(monkeypatch, query, echo):
+    def refuse(request, timeout):
+        raise urllib.error.HTTPError(
+            request.full_url, 400, "bad", {}, io.BytesIO(echo.encode())
+        )
+
+    monkeypatch.setattr("urllib.request.urlopen", refuse)
+    client = _adapter_client(
+        monkeypatch,
+        "compatible",
+        base_url=f"https://gateway.example.test/v1?{query}",
+    )
+
+    error = client.run("Charged twice", {"retry": {"max_attempts": 1}})["error"]
+
+    assert error.startswith("HTTP 400: ")
+    assert "5e1d8c2a9b" not in error  # pragma: allowlist secret
+
+
+_ESCAPED_HEADER = "Basic aW52ZW50ZWQ6cGFzcw=="  # pragma: allowlist secret
+_SLASH_HEADER = "hdrtok/5e1d+8c2a9b"  # pragma: allowlist secret
+
+
+def _refused_error(monkeypatch, echo, **model):
+    def refuse(request, timeout):
+        raise urllib.error.HTTPError(
+            request.full_url, 400, "bad", {}, io.BytesIO(echo.encode())
+        )
+
+    monkeypatch.setattr("urllib.request.urlopen", refuse)
+    client = _adapter_client(monkeypatch, "compatible", **model)
+    error = client.run("Charged twice", {"retry": {"max_attempts": 1}})["error"]
+    assert error.startswith("HTTP 400: ")
+    return error
+
+
+@pytest.mark.parametrize(
+    ("header", "echo"),
+    [
+        (_ESCAPED_HEADER, r"Basic aW52ZW50ZWQ6cGFzcw\u003d\u003d"),
+        (_ESCAPED_HEADER, "aW52ZW50ZWQ6cGFzcw%3d%3D"),
+        (_SLASH_HEADER, r"hdrtok\/5e1d+8c2a9b"),
+        (_SLASH_HEADER, r"hdrtok/5e1d\u002B8c2a9b"),
+        (_SLASH_HEADER, r"hdrtok\\/5e1d\\u002b8c2a9b"),
+        (_SLASH_HEADER, "hdrtok%2f5e1d%2B8c2a9b"),
+        ('hdr"tok\\5e1d8c2a9b', r"hdr\"tok\\5e1d8c2a9b"),
+        ("hdr\ttok 5e1d8c2a9b", r"hdr\ttok+5e1d8c2a9b"),
+        ("hdrtök-5e1d8c2a9b", r"hdrt\u00f6k-5e1d8c2a9b"),
+        ("hdrtök-5e1d8c2a9b", "hdrt%C3%B6k-5e1d8c2a9b"),
+        ("hdrtök-5e1d8c2a9b", r"hdrt\xc3\xb6k-5e1d8c2a9b"),
+        ("hdrtök-5e1d8c2a9b", r"hdrt\xf6k-5e1d8c2a9b"),
+        ("hdr\U0001f511tok-5e1d8c2a9b", r"hdr\ud83d\udd11tok-5e1d8c2a9b"),
+    ],
+)
+def test_saved_error_keeps_no_escaped_secret(monkeypatch, header, echo):
+    error = _refused_error(monkeypatch, f"bad {echo} end", headers={"X-Pass": header})
+
+    assert error == "HTTP 400: bad [REDACTED] end"
+
+
+@pytest.mark.parametrize(
+    ("query", "echo"),
+    [
+        ("sig=qrytok/5e1d8c2a9b", "qrytok%2F5e1d8c2a9b"),
+        ("sig=qrytok%2F5e1d8c2a9b", "qrytok%2f5e1d8c2a9b"),
+    ],
+)
+def test_saved_error_keeps_no_re_encoded_query_token(monkeypatch, query, echo):
+    error = _refused_error(
+        monkeypatch,
+        f"bad {echo} end",
+        base_url=f"https://gateway.example.test/v1?{query}",
+    )
+
+    assert error == "HTTP 400: bad [REDACTED] end"
+
+
+@pytest.mark.parametrize(
+    ("header", "seen"),
+    [
+        (_SLASH_HEADER, "hdrtok\\"),
+        (_SLASH_HEADER, r"hdrtok\/5e1d\u00"),
+        (_SLASH_HEADER, "hdrtok%2F5e1d%2"),
+        (_SLASH_HEADER, r"hdrtok/5e1d\u002B8c2a"),
+        ("hdrtök-5e1d8c2a9b", "hdrt%C3"),
+        ("hdrtök-5e1d8c2a9b", r"hdrt\xc3"),
+        ("hdr\U0001f511tok-5e1d8c2a9b", r"hdr\ud83d"),
+    ],
+)
+def test_saved_error_keeps_no_part_of_a_cut_escaped_secret(monkeypatch, header, seen):
+    # The provider's reply is read up to 2,000 bytes, which `seen` ends.
+    echo = "x" * (2000 - len(seen)) + seen + "rest of the reply"
+
+    error = _refused_error(monkeypatch, echo, headers={"X-Pass": header})
+
+    assert "hdr" not in error
+
+
+def test_headers_that_are_not_an_object_are_a_failed_request(monkeypatch):
+    client = _adapter_client(monkeypatch, "compatible", headers=["X-Pass: value"])
+
+    sample = client.run("Charged twice", {"retry": {"max_attempts": 1}})
+
+    assert sample["ok"] is False
+    assert sample["failure_category"] == "provider_error"
+
+
+@pytest.mark.parametrize(
+    "fault",
+    [
+        http.client.InvalidURL(f"URL can't contain spaces '/{_PATH_SECRET} x/chat'"),
+        http.client.IncompleteRead(b""),
+    ],
+    ids=["invalid-url", "cut-body"],
+)
+def test_an_http_client_fault_is_a_failed_request(monkeypatch, fault):
+    def refuse(request, timeout):
+        raise fault
+
+    monkeypatch.setattr("urllib.request.urlopen", refuse)
+
+    sample = _secret_client(monkeypatch, "compatible").run(
+        "Charged twice", {"retry": {"max_attempts": 1}}
+    )
+
+    assert sample["ok"] is False
+    assert sample["failure_category"] == "provider_error"
+    assert _PATH_SECRET not in sample["error"]
+
+
+@pytest.mark.parametrize(
+    "fault",
+    [http.client.IncompleteRead(b"over"), TimeoutError(), ConnectionResetError()],
+    ids=["cut", "timeout", "reset"],
+)
+def test_an_unreadable_error_body_keeps_the_status_and_retries(monkeypatch, fault):
+    class Body(io.BytesIO):
+        def read(self, *args):
+            raise fault
+
+    def overloaded(request, timeout):
+        raise urllib.error.HTTPError(request.full_url, 503, "busy", {}, Body())
+
+    monkeypatch.setattr("urllib.request.urlopen", overloaded)
+    monkeypatch.setattr("llm_preflight.client.time.sleep", lambda seconds: None)
+
+    sample = _adapter_client(monkeypatch, "compatible").run(
+        "Charged twice", {"retry": {"max_attempts": 2}}
+    )
+
+    assert sample["error"] == "HTTP 503: "
+    assert sample["failure_category"] == "transient_provider"
+    assert sample["retry_reasons"] == ["transient_provider"]

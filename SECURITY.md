@@ -19,7 +19,12 @@ mitigation. Do not include active API keys.
 - The local catalogue capability ledger records model compatibility outcomes and
   safe request options, not probe response text or credentials; it is created
   with owner-only permissions where the platform supports them.
-- Result artifacts redact every custom request-header value.
+- Result artifacts redact every custom request-header value in the saved
+  configuration. In the error saved for a failed request, header values, the
+  API key, and the path segments and query values of a non-public `base_url`
+  are masked only when they are eight characters or longer, as written or
+  escaped with backslashes, `\uXXXX` or `%XX`. Shorter values and other
+  encodings, such as base64 or HTML entities, are not masked.
 - Provider error text, saved results, reports and MCP output mask the exact value
   of each `api_key_env` variable read for a request or catalog discovery (eight
   characters or more), and a bare `Bearer` token of 16 or more characters, so a

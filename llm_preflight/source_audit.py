@@ -455,8 +455,10 @@ def _reference(
 ) -> dict[str, Any]:
     model = position.value
     provider = _provider_for(model)
-    if provider is None and position.by_position:
-        provider = _row_provider(model)
+    # A row for the whole ID outweighs what its prefix suggests.
+    by_row = "/" not in model if provider else position.by_position
+    if by_row and model.casefold() in listed:
+        provider = _row_provider(model) or provider
     *route, catalog_model = model.split("/")
     public_route = all(word.casefold() in _ROUTE_WORDS for word in route)
     looked_up = provider if public_route else None

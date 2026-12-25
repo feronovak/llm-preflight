@@ -344,3 +344,17 @@ def test_the_bundled_ids_are_collected_once_per_file(monkeypatch):
     audit_source_text(Path("c.yaml"), text)
 
     assert len(collected) == 2  # once to read the file, once to name its models
+
+
+@pytest.mark.parametrize(
+    "text", ['model: "glm-5-2"\n', "model: glm-5-2\n"], ids=["quoted", "plain"]
+)
+def test_an_exact_bundled_id_takes_its_own_provider_not_its_prefixes(tmp_path, text):
+    (tmp_path / "c.yaml").write_text(text, encoding="utf-8")
+
+    (reference,) = audit_source(tmp_path, today=TODAY)["references"]
+
+    assert (reference["provider"], reference["retirement"]["status"]) == (
+        "mistral",
+        "retired",
+    )

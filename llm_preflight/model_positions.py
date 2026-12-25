@@ -463,6 +463,10 @@ def _quoted_hit(offset: int, quoted: str, key: str) -> _Hit:
 # YAML: line by line, since a bare value ends with its line.
 
 _STRING = r"\"(?:[^\"\\]|\\.)*\"|'[^']*'"
+# An apostrophe inside a word, as in `don't`, opens no string.
+_YAML_QUOTED = re.compile(rf"(?<!\w)(?:{_STRING})")
+# The first text of each line that has any.
+_CONTENT_LINE = re.compile(r"^([ \t]*)(\S[^\r\n]*)", re.MULTILINE)
 _YAML_COMMENT = re.compile(rf"(?P<string>{_STRING})|(?<!\S)#")
 _YAML_KEY = re.compile(
     r"(?:^[ \t]*(?:-[ \t]+)*|[{,][ \t]*)"
@@ -628,7 +632,7 @@ def _yaml_hits(text: str) -> Iterator[_Hit]:
             if indent == child and (entry := _YAML_ENTRY.fullmatch(code)):
                 yield from _entry_hits(offset, entry)
         for read in (code, also):
-            quoted = [m.span() for m in re.finditer(_STRING, read)]
+            quoted = [m.span() for m in _YAML_QUOTED.finditer(read)]
             opens = [start for start, _ in quoted]
             for match in _YAML_KEY.finditer(read):
                 column = match.start("key")
@@ -643,6 +647,9 @@ def _yaml_hits(text: str) -> Iterator[_Hit]:
                 if read.startswith(("|", ">"), start):
                     if not quote:  # in the text of a string, no block opens
                         block = column
+                        if _is_model_key(key) and _opens_block(read):
+                            below = offset + len(line)
+                            yield from _block_value(text, below, column, key)
                 elif not _is_model_key(key):
                     continue
                 elif start == len(read):
@@ -652,6 +659,15 @@ def _yaml_hits(text: str) -> Iterator[_Hit]:
                     value = _plain_value(read, start, in_flow)
                     yield from _yaml_value(text, offset + start, value, key)
         depth = depth_after
+
+
+def _block_value(text: str, end: int, column: int, key: str) -> Iterator[_Hit]:
+    """The value of the block string below `end`, if it is a single line."""
+    lines = _CONTENT_LINE.finditer(text, end)
+    first, second = next(lines, None), next(lines, None)
+    lone = not second or len(second[1]) <= column
+    if first and len(first[1]) > column and lone:
+        yield from _yaml_value(text, first.start(2), first[2].rstrip(), key)
 
 
 def _opens_block(code: str) -> bool:
@@ -680,8 +696,8 @@ def _scalar_indent(code: str, block: bool) -> int | None:
     if not block and content.startswith(('"', "'", "[", "{", "%", "<")):
         return None
     indent = len(code) - len(code.lstrip())
-    if content != code.lstrip():  # after a list marker
-        return indent
+    if content != code.lstrip():  # after list markers: the last one counts
+        return len(code[: -len(content)].rstrip()) - 1
     # The value of an earlier line. A line at indent 0 ends it in any case.
     return max(indent - 1, 0)
 
@@ -861,7 +877,8 @@ _SCRIPT_KEY = re.compile(
     r"(?<![\w$.\-])(?P<key>\"[\w$.\-]+\"|'[\w$.\-]+'|[A-Za-z_$][\w$.]*)"
     r"\??[ \t]*(?::[ \t]*string[ \t]*(?==))?(?:=(?![=>])|:)[ \t]*"
 )
-_SCRIPT_COMMENT = re.compile(rf"(?P<string>{_SCRIPT_STRING})|//|/\*")
+_SCRIPT_COMMENT = re.compile(r"[\"'`]|//|/\*")
+_SCRIPT_QUOTED = re.compile(_SCRIPT_STRING)
 _SCRIPT_ENV = re.compile(r"(?:process|import\.meta)\.env(?:\.\w+|\[[^\]]*\])")
 _SCRIPT_OR = re.compile(r"\|\||\?\?")
 _SCRIPT_ENV_NAME = re.compile(r"env(?:\.|\[\s*['\"`])([\w\-]+)")
@@ -916,9 +933,15 @@ def _script_code(line: str) -> str:
         position = end + 2
         parts.append(" " * position)
         copied = position
+    unclosed: set[str] = set()  # no later quote of that kind can close either
     while found := _SCRIPT_COMMENT.search(line, position):
         position = found.end()
-        if found["string"]:
+        if found[0] in "\"'`":
+            if found[0] not in unclosed:
+                if string := _SCRIPT_QUOTED.match(line, found.start()):
+                    position = string.end()
+                else:
+                    unclosed.add(found[0])
             continue
         end = line.find("*/", position) if found[0] == "/*" else -1
         if end < 0:
@@ -2150,8 +2173,8 @@ class _Scopes:
         self.scopes: dict[ast.AST, _Scope] = {tree: _Scope()}
         # By scope and identifier, nested scopes included.
         self.names: dict[tuple[ast.AST, str], list[ast.Name]] = {}
-        # Whether a loop variable's uses only read; decided once per name.
-        self._read_only: dict[tuple[ast.AST, str], bool] = {}
+        # Whether a loop variable or copy only reads items; decided once per name.
+        self._read_only: dict[tuple[ast.AST, str, bool], bool] = {}
         self._depth = 0
         nodes: list[ast.AST] = [tree]
         for node in nodes:  # grows while it is walked: parents come first
@@ -2253,7 +2276,7 @@ class _Scopes:
             for scope in self._enclosing(node):
                 scope.escaped.add(node.id)
 
-    def _keeps(self, node: ast.expr) -> bool:
+    def _keeps(self, node: ast.AST) -> bool:
         """Whether this use of a mutable value is known to leave it as it is."""
         parent = self.parents[node]
         if isinstance(parent, ast.keyword):
@@ -2262,13 +2285,18 @@ class _Scopes:
         if isinstance(parent, ast.Call):
             return _only_reads(parent)
         if isinstance(parent, ast.Starred):
-            return not isinstance(self.parents[parent], ast.Call)
+            outer = self.parents[parent]
+            if isinstance(outer, ast.List | ast.Tuple | ast.Set):
+                return self._keeps_copy(outer)
+            return not isinstance(outer, ast.Call)
         if isinstance(parent, ast.Dict):
             return any(
                 k is None and v is node for k, v in zip(parent.keys, parent.values)
             )
         if isinstance(parent, ast.Attribute):
-            return parent.attr in {"copy", "count", "index", "keys"}
+            if parent.attr == "copy":
+                return self._keeps_copy(self.parents[parent])
+            return parent.attr in {"count", "index", "keys"}
         if isinstance(parent, ast.Subscript) and node is parent.value:
             outer = self.parents[parent]
             if isinstance(outer, ast.Call):
@@ -2278,30 +2306,57 @@ class _Scopes:
             if node is parent.iter:
                 return self._keeps_items(parent)
             return _only_looks(node, parent)
-        if isinstance(parent, ast.Return | ast.BinOp):
+        if isinstance(parent, ast.BinOp):
+            return not isinstance(parent.op, ast.Add) or self._keeps_copy(parent)
+        if isinstance(parent, ast.Return):
             return True
         return _only_looks(node, parent)
 
     def _keeps_items(self, loop: ast.For | ast.AsyncFor | ast.comprehension) -> bool:
         """Whether the items a loop hands out are only read."""
-        target = loop.target
+        return self._keeps_name(loop.target, loop.iter, copy=False)
+
+    def _keeps_copy(self, copy: ast.AST) -> bool:
+        """Whether the items a shallow copy shares are left as they are."""
+        parent = self.parents[copy]
+        if isinstance(parent, ast.Assign) and len(parent.targets) == 1:
+            return self._keeps_name(parent.targets[0], copy, copy=True)
+        if self._depth >= _LOOP_DEPTH:  # as in `a + [b] + [c] + ...`
+            return False
+        self._depth += 1
+        kept = self._keeps(copy)
+        self._depth -= 1
+        return kept
+
+    def _keeps_name(self, target: ast.expr, source: ast.AST, copy: bool) -> bool:
+        """Whether no use of `target` changes the items it got from `source`."""
         if not isinstance(target, ast.Name):
             return False
-        key = (self.scope_of[loop.iter], target.id)
-        if key not in self._read_only:
+        key = (self.scope_of[source], target.id)
+        found = (*key, copy)
+        if found not in self._read_only:
             if self._depth >= _LOOP_DEPTH:
                 return False
-            self._read_only[key] = False  # until shown, and for a loop onto itself
+            # Until shown, and for a loop onto itself; a copy of itself is fine.
+            self._read_only[found] = copy
             self._depth += 1
-            self._read_only[key] = all(
-                self._keeps(use)
-                if isinstance(use.ctx, ast.Load)
-                # `item |= ...` changes the item in place
-                else not isinstance(self.parents[use], ast.AugAssign)
-                for use in self.names.get(key, [])
-            )
+            uses = self.names.get(key, [])
+            self._read_only[found] = all(self._keeps_use(use, copy) for use in uses)
             self._depth -= 1
-        return self._read_only[key]
+        return self._read_only[found]
+
+    def _keeps_use(self, use: ast.Name, copy: bool) -> bool:
+        parent = self.parents[use]
+        if not isinstance(use.ctx, ast.Load):
+            # `item |= ...` changes the item in place; a copy only itself.
+            return copy or not isinstance(parent, ast.AugAssign)
+        if copy and isinstance(parent, ast.Attribute):
+            added = parent.attr in {"append", "extend", "insert"}
+            return added or self._keeps(use)
+        if copy and isinstance(parent, ast.Subscript):
+            stored = not isinstance(parent.ctx, ast.Load)  # replaces an entry
+            return stored or self._keeps(use)
+        return self._keeps(use)
 
     def _change(self, node: ast.AST, name: str | None) -> None:
         if name:

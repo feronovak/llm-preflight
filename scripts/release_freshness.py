@@ -25,7 +25,7 @@ from llm_preflight.config import (
 )
 from llm_preflight.model_data import BUNDLED_BEHAVIOURS
 from llm_preflight.pricing import pricing_check_passes, pricing_coverage_report
-from llm_preflight.retirements import DEFAULT_MAX_AGE_DAYS, today_utc
+from llm_preflight.retirements import is_old_row, today_utc
 from llm_preflight.scan.audit import audit_source
 
 EXAMPLES = (
@@ -105,7 +105,7 @@ def behaviour_reasons(today: date) -> list[str]:
     return [
         f"{provider}/{model}: reviewed {row['as_of']}"
         for (provider, model), row in BUNDLED_BEHAVIOURS.items()
-        if (today - date.fromisoformat(row["as_of"])).days > DEFAULT_MAX_AGE_DAYS
+        if is_old_row(row["as_of"], today)
     ]
 
 

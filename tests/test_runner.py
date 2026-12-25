@@ -4219,3 +4219,29 @@ def test_cost_reason_names_the_unpriced_service_tier(monkeypatch, warmups):
     assert "no price is known for the service tier" in text
     assert "`service_tier`, `serviceTier` or `speed`" in text
     assert "`pricing_metadata.service_tier`" in text
+
+
+def test_a_sample_the_consumer_rejects_scores_zero():
+    result = run_benchmark(
+        {
+            "prompts": [
+                {
+                    "name": "ask",
+                    "prompt": "Return JSON.",
+                    "validation": {
+                        "consumer": "raw_json",
+                        "json_object": True,
+                        "allow_fenced_json": True,
+                    },
+                }
+            ],
+            "models": [
+                {"provider": "mock", "model": "local", "response": "```json\n{}\n```"}
+            ],
+            "warmups": 0,
+            "suite_repetitions": 1,
+        },
+        profile_selector="ask",
+    )
+
+    assert result["models"][0]["samples"][0]["quality_score"] == 0.0

@@ -1,4 +1,4 @@
-"""Names that 3.0.0 removes say what to use instead, and keep working until then."""
+"""Names 3.0.0 removes say what to use instead."""
 
 import json
 import sys
@@ -58,14 +58,11 @@ def test_old_name_prints_notice(monkeypatch, tmp_path, capsys, argv, old, use):
             ["--interactive"],
             "llm-preflight CANDIDATES --interactive --approve-to APPROVED",
         ),
-        (["--test", "--smoke"], "llm-preflight CANDIDATES --smoke"),
-        (["--test", "--tests", "json"], "llm-preflight CANDIDATES --tests LIST"),
-        (["--test", "--dry-run"], "llm-preflight CANDIDATES --dry-run"),
-        (["--test", "--no-save"], "llm-preflight CANDIDATES --no-save"),
-        (
-            ["--test", "--output-dir", "results"],
-            "llm-preflight CANDIDATES --output-dir DIR",
-        ),
+        (["--smoke"], "llm-preflight CANDIDATES --smoke"),
+        (["--tests", "json"], "llm-preflight CANDIDATES --tests LIST"),
+        (["--dry-run"], "llm-preflight CANDIDATES --dry-run"),
+        (["--no-save"], "llm-preflight CANDIDATES --no-save"),
+        (["--output-dir", "results"], "llm-preflight CANDIDATES --output-dir DIR"),
         # A run refuses these together, so the advice must not combine them.
         (
             ["--interactive", "--tests", "json"],
@@ -77,17 +74,25 @@ def test_old_name_prints_notice(monkeypatch, tmp_path, capsys, argv, old, use):
         ),
     ],
 )
-def test_old_refresh_flag_prints_notice(
+def test_removed_name_says_what_to_use(
     monkeypatch, tmp_path, capsys, command, flags, then
 ):
     monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(
+        "llm_preflight.catalog.resolve_models",
+        lambda *_a, **_k: pytest.fail("a removed flag reached discovery"),
+    )
+    monkeypatch.setattr(sys, "argv", ["llm-preflight", *command, "w.json", *flags])
 
-    _run(monkeypatch, *command, "missing.json", "--against", "a.json", *flags)
+    with pytest.raises(SystemExit) as raised:
+        cli.main()
 
-    err = capsys.readouterr().err
+    assert raised.value.code == 2
     removed = ", ".join(flag for flag in flags if flag.startswith("--"))
-    assert f"notice: 3.0.0 removes {removed} from catalog refresh; " in err
+    err = capsys.readouterr().err
+    assert f"error: 3.0.0 removed {removed} from catalog refresh; " in err
     assert f"use {_PREPARE}, then {then}\n" in err
+    assert list(tmp_path.iterdir()) == []
 
 
 @pytest.mark.parametrize(

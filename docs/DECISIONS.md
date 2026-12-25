@@ -270,6 +270,22 @@ have not been tested against older releases.
 **Consequence:** The report holds the comparison table. Earlier reports keep
 their identifier and verdict.
 
+## Build rating revision 7
+
+**Decision:** On 2026-12-25, use `build-rating-7` from the next rating,
+retaining the eight dimensions, 40 checkpoints and weights. For C1 the rater
+runs each behavior change's new or changed tests at the merge commit's parent,
+where they must fail, and at the merge commit, where they must pass. A fix's
+test must fail on the wrong behavior, and a behavior-preserving move is not a
+behavior change.
+
+**Why:** Pull requests are squash-merged, so the history holds no commit where a
+new test fails without its code, and C1 could not be scored. The bar is the
+same; only who produces the evidence changes.
+
+**Consequence:** Build comments are not needed as evidence. Earlier reports keep
+their identifier and verdict.
+
 ## The version stamp is in the README only
 
 **Decision:** On 2026-12-24, only the README names the package version a page

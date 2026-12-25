@@ -208,7 +208,10 @@ def test_mcp_to_without_a_behaviour_row_is_a_tool_error(tmp_path):
 
 @pytest.mark.parametrize("value", ["", 5, None])
 def test_mcp_to_must_be_a_non_empty_string(tmp_path, value):
-    assert _mcp(tmp_path, {"to": value})["error"]["code"] == -32602
+    result = _mcp(tmp_path, {"to": value})["result"]
+
+    assert result["isError"] is True
+    assert "to must be a non-empty string" in json.dumps(result)
 
 
 # Retires on 2027-01-22: announced the day before, retired from that day.

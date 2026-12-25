@@ -107,12 +107,18 @@ def test_mcp_registry_manifest_and_plugin_keep_discovery_local_and_safe():
                     "type": "named",
                     "name": "--workspace",
                     "value": "{workspace_path}",
-                    "description": "Absolute path to the repository that the server may read.",
+                    "description": (
+                        "Absolute path to the repository that the server may read; "
+                        "a live paid run also writes its result to results/ inside it."
+                    ),
                     "isRequired": True,
                     "format": "filepath",
                     "variables": {
                         "workspace_path": {
-                            "description": "Absolute path to the repository that the server may read.",
+                            "description": (
+                                "Absolute path to the repository that the server may read; "
+                                "a live paid run also writes its result to results/ inside it."
+                            ),
                             "isRequired": True,
                             "format": "filepath",
                             "placeholder": "/absolute/path/to/repository",

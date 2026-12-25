@@ -588,7 +588,7 @@ def test_replay_refuses_a_wrong_current_limit(monkeypatch, tmp_path, capsys):
 
 
 def test_every_paid_command_uses_one_entry():
-    """Only `runner.paid_run` sends and saves; the MCP server follows later."""
+    """Only `runner.paid_run` sends and saves; the MCP server has its own tests."""
     direct = {"run_benchmark", "benchmark_run_lock", "save_result", "create_client"}
     sources = [
         *sorted((ROOT / "llm_preflight" / "commands").glob("*.py")),

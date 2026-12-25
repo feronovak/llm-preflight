@@ -336,9 +336,7 @@ _TIER_KEYS = ("service_tier", "serviceTier", "speed")
 _STANDARD_TIERS = (None, "auto", "default", "standard", "standard_only", "unspecified")
 
 
-def unpriced_tier_settings(
-    model: dict[str, Any], options: dict[str, Any]
-) -> list[str]:
+def unpriced_tier_settings(model: dict[str, Any], options: dict[str, Any]) -> list[str]:
     """The settings that ask for a tier the model's price was not read for."""
     sent = sent_provider_options(model, options)
     # An owner names the tier their own price was read for.

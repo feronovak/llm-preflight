@@ -108,69 +108,75 @@ def _position_hits(text: str, suffix: str) -> Iterable[Hit]:
         return []
     if suffix == ".py":
         hits = python_hits(text)
-        return _script_hits(text) if hits is None else hits
+        return _script_hits(_PYTHON_NOTE.sub(_blanked, text)) if hits is None else hits
     if suffix in _JS_SUFFIXES:
         return _script_hits(text)
     if suffix in _YAML_SUFFIXES:
         return yaml_hits(text)
-    if suffix == ".json":
-        return _token_hits(text, _JSON_TOKEN, ":")
-    if suffix == ".toml":
-        return [*_token_hits(text, _TOML_TOKEN, "="), *_toml_table_hits(text)]
+    if suffix in _TOKEN_FORMATS:
+        hits = list(_token_hits(text, suffix))
+        return [*hits, *_toml_table_hits(text)] if suffix == ".toml" else hits
     return []
 
 
-# JSON and TOML: a key is the token before the separator.
+# JSON and TOML: one token reader, for the models and for the keys.
 
+# An unclosed string runs to the end of its line, or of the file for a block,
+# so that it is read once.
 _JSON_TOKEN = re.compile(
-    r'(?P<string>"(?:[^"\\\n]|\\.)*")|(?P<comment>//[^\n]*|/\*(?s:.*?)(?:\*/|\Z))'
+    r'(?P<string>"[^"\\\n]*(?:\\.[^"\\\n]*)*")|(?P<unclosed>"[^"\\\n]*(?:\\.[^"\\\n]*)*)'
+    r"|(?P<comment>//[^\n]*|/\*(?s:.*?)(?:\*/|\Z))"
     r"|(?P<punct>[\[\]{}:,])|(?P<bare>[^\s\[\]{}:,\"/]+)"
 )
 _TOML_TOKEN = re.compile(
-    r'(?P<block>"""(?s:.*?)"""|' + r"'''(?s:.*?)''')"
-    r"|(?P<string>\"(?:[^\"\\\n]|\\.)*\"|'[^'\n]*')|(?P<comment>#[^\n]*)"
+    # A block may end in one or two quotes of its own, before the closing three.
+    r'(?P<block>"""[^"\\]*(?:(?:\\(?s:.)|"(?!""))[^"\\]*)*(?:"{3,5}|\\?\Z)'
+    r"|'''(?s:.*?)(?:'{3,5}|\Z))"
+    r"|(?P<string>\"[^\"\\\n]*(?:\\.[^\"\\\n]*)*\"|'[^'\n]*')"
+    r"|(?P<unclosed>\"[^\"\\\n]*(?:\\.[^\"\\\n]*)*|'[^'\n]*)"
+    r"|(?P<comment>#[^\n]*)"
     r"|(?P<punct>[\[\]{}=,])|(?P<bare>[^\s\[\]{}=,\"'#]+)"
 )
+# Each format's tokens and the sign between a key and its value.
+_TOKEN_FORMATS = {".json": (_JSON_TOKEN, ":"), ".toml": (_TOML_TOKEN, "=")}
 
 
-def _token_hits(text: str, pattern: re.Pattern[str], separator: str) -> Iterator[Hit]:
-    tokens = [m for m in pattern.finditer(text) if m.lastgroup != "comment"]
-    closers = _closers(tokens)
-    for index in range(1, len(tokens) - 1):
-        if tokens[index].group() != separator:
-            continue
-        name = tokens[index - 1]
-        if name.lastgroup not in {"string", "bare"}:
-            continue
-        key = name.group().strip("\"'")
-        if not is_model_key(key):
-            continue
-        value = tokens[index + 1]
-        if value.lastgroup == "string":
-            yield quoted_hit(value.start(), value.group(), key)
-        elif value.group() == "[":
-            yield from _listed_hits(tokens, index + 2, key, closers)
-        elif value.group() == "{" and names_model(key):
-            yield from _mapped_hits(tokens, index + 2, separator, closers)
+def _tokens(text: str, suffix: str) -> Iterator[re.Match[str]]:
+    """The tokens of JSON or TOML, comments left out."""
+    pattern = _TOKEN_FORMATS[suffix][0]
+    return (m for m in pattern.finditer(text) if m.lastgroup != "comment")
 
 
-def _mapped_hits(
-    tokens: list[re.Match[str]],
-    index: int,
-    separator: str,
-    closers: dict[int, int],
-) -> Iterator[Hit]:
-    """The string values that are direct entries of the object at `index`."""
-    while index < len(tokens) and tokens[index].group() not in ("]", "}"):
-        token = tokens[index]
-        if token.group() in ("[", "{"):
-            index = closers.get(index, len(tokens))
-        elif token.group() == separator and index + 1 < len(tokens):
-            value = tokens[index + 1]
-            if value.lastgroup == "string":
-                key = tokens[index - 1].group().strip("\"'")
-                yield nested_hit(quoted_hit(value.start(), value.group(), key))
-        index += 1
+def _token_hits(text: str, suffix: str) -> Iterator[Hit]:
+    """The values at model keys: the key is the token before the separator.
+
+    The tokens are read once and not kept, so a large file costs little memory.
+    """
+    separator = _TOKEN_FORMATS[suffix][1]
+    # For each open bracket, the model key whose list or mapping it opens.
+    opened: list[tuple[str, str | None]] = []
+    name = previous = None
+    for token in _tokens(text, suffix):
+        value = token.group()
+        entry = key = None  # `entry` is what this value is assigned to
+        if name and previous and previous.group() == separator:
+            entry = name.group().strip("\"'")
+            if name.lastgroup in ("string", "bare") and is_model_key(entry):
+                key = entry
+        if token.lastgroup == "string":
+            bracket, above = opened[-1] if opened else ("", None)
+            if above is not None and bracket == "[":
+                yield quoted_hit(token.start(), value, above)
+            elif above is not None and entry is not None:  # an entry of a mapping
+                yield nested_hit(quoted_hit(token.start(), value, entry))
+            if key is not None:
+                yield quoted_hit(token.start(), value, key)
+        elif value in ("[", "{"):
+            read = key is not None and (value == "[" or names_model(key))
+            opened.append((value, key if read else None))
+        elif value in ("]", "}") and opened:
+            opened.pop()
+        name, previous = previous, token
 
 
 _TOML_HEADER = re.compile(r"\[+([\w.\-\"' ]+)\]+[ \t]*(?:#.*)?")
@@ -192,31 +198,6 @@ def _toml_table_hits(text: str) -> Iterator[Hit]:
             yield nested_hit(quoted_hit(start, entry["value"], key))
 
 
-def _closers(tokens: list[re.Match[str]]) -> dict[int, int]:
-    """Where each bracket closes, by token index."""
-    closers: dict[int, int] = {}
-    opened: list[int] = []
-    for index, token in enumerate(tokens):
-        if token.group() in ("[", "{"):
-            opened.append(index)
-        elif token.group() in ("]", "}") and opened:
-            closers[opened.pop()] = index
-    return closers
-
-
-def _listed_hits(
-    tokens: list[re.Match[str]], index: int, key: str, closers: dict[int, int]
-) -> Iterator[Hit]:
-    """The strings that are direct items of the list starting at `index`."""
-    while index < len(tokens) and tokens[index].group() not in ("]", "}"):
-        token = tokens[index]
-        if token.group() in ("[", "{"):
-            index = closers.get(index, len(tokens))
-        elif token.lastgroup == "string":
-            yield quoted_hit(token.start(), token.group(), key)
-        index += 1
-
-
 # JavaScript and TypeScript, and Python that does not parse.
 
 _SCRIPT_STRING = STRING + r"|`(?:[^`\\]|\\.)*`"
@@ -229,7 +210,23 @@ _SCRIPT_QUOTED = re.compile(_SCRIPT_STRING)
 _SCRIPT_ENV = re.compile(r"(?:process|import\.meta)\.env(?:\.\w+|\[[^\]]*\])")
 _SCRIPT_OR = re.compile(r"\|\||\?\?")
 _SCRIPT_ENV_NAME = re.compile(r"env(?:\.|\[\s*['\"`])([\w\-]+)")
-_SCRIPT_ITEM = re.compile(rf"(?P<string>{_SCRIPT_STRING})|[\w$.]+")
+# One item of a list, with the brackets in it followed four deep. Each character
+# is read one way only, so an item that does not end is given up in linear time;
+# a `//` comment therefore always runs to the end of its line.
+_ITEM_PART = (
+    rf"\\.|{_SCRIPT_STRING}|//[^\n]*(?![^\n])|/\*(?:[^*]|\*(?!/)){{0,1000}}\*/|/(?![/*])"
+    r"|[^()\[\]{},;\"'`/\\]"
+)
+_ITEM_REST = rf"(?:{_ITEM_PART})*"
+for _ in range(4):
+    _ITEM_REST = rf"(?:{_ITEM_PART}|[(\[{{](?:[,;]|{_ITEM_REST[3:-2]})*[)\]}}])*"
+_SCRIPT_ITEM = re.compile(rf"(?P<string>{_SCRIPT_STRING})?{_ITEM_REST}")
+_SCRIPT_CAST = re.compile(r"(?:as|satisfies)\b")
+# A `#` in a string, also one over several lines, starts no comment.
+_PYTHON_NOTE = re.compile(
+    r"\\.|\"\"\"(?:\\[\s\S]|[^\\])*?\"\"\"|'{3}(?:\\[\s\S]|[^\\])*?'{3}"
+    r"|\"(?:[^\"\\\r\n]|\\.)*\"|'(?:[^'\\\r\n]|\\.)*'|(?P<note>#[^\r\n]*)"
+)
 
 
 def _script_code(line: str) -> str:
@@ -265,7 +262,12 @@ def _script_code(line: str) -> str:
     return "".join(parts) + line[copied:]
 
 
+def _blanked(part: re.Match[str]) -> str:
+    return " " * len(part[0]) if part["note"] else part[0]
+
+
 def _script_hits(text: str) -> Iterator[Hit]:
+    text = text.replace("\r", "\n")  # a CR alone ends a line too
     read = ReadPlaces()
     for offset, line in split_lines(text):
         for match in _SCRIPT_KEY.finditer(_script_code(line)):
@@ -317,16 +319,17 @@ def _script_value(text: str, offset: int, key: str, read: ReadPlaces) -> Iterato
         position = past_script_blank(text, offset + 1)
         while not read.again(position, key):
             item = _SCRIPT_ITEM.match(text, position)
-            if not item:
-                return
-            position = past_script_blank(text, item.end())
-            if not text.startswith((",", "]"), position):
+            # A comment too long for the item may stand before the `,` or `]`.
+            end = past_script_blank(text, item.end()) if item else position
+            if not item or not text.startswith((",", "]"), end):
                 return
             if item["string"]:
-                yield quoted_hit(item.start("string"), item["string"], key)
-            if text.startswith("]", position):
+                after = past_script_blank(text, item.end("string"))
+                if after == end or _SCRIPT_CAST.match(text, after):
+                    yield quoted_hit(position, item["string"], key)
+            if text.startswith("]", end):
                 return
-            position = past_script_blank(text, position + 1)
+            position = past_script_blank(text, end + 1)
 
 
 _SCRIPT_NAME_METHODS = {
@@ -403,17 +406,6 @@ _REGEX_LITERAL = re.compile(
 )
 # How far back or ahead TypeScript type arguments and casts are followed.
 _TYPE_TOKENS = 50
-# The JSON and TOML patterns of the scan, but an unclosed string runs to the end
-# of its line, or of the file for a block, so that it is read once.
-_NAME_JSON_TOKEN = re.compile(
-    r'(?P<string>"(?:[^"\\\n]|\\.)*"?)|(?P<comment>//[^\n]*|/\*(?s:.*?)(?:\*/|\Z))'
-    r"|(?P<punct>[\[\]{}:,])|(?P<bare>[^\s\[\]{}:,\"/]+)"
-)
-_NAME_TOML_TOKEN = re.compile(
-    r'(?P<block>"""(?s:.*?)(?:"""|\Z)|' + r"'''(?s:.*?)(?:'''|\Z))"
-    r"|(?P<string>\"(?:[^\"\\\n]|\\.)*\"?|'[^'\n]*'?)|(?P<comment>#[^\n]*)"
-    r"|(?P<punct>[\[\]{}=,])|(?P<bare>[^\s\[\]{}=,\"'#]+)"
-)
 # How many dotted parts of a TOML key are followed to its `=`.
 _KEY_PARTS = 32
 _EXPRESSION = re.compile(r"\$\{\{(?s:.*?)(?:\}\}|\Z)")
@@ -636,7 +628,10 @@ class _Script:
         return ends_value and self.new_line(index)
 
     def is_compared(self, index: int) -> bool:
-        before, after = self.at(index - 1), self.at(self.after_cast(index))
+        start, end = index, self.after_cast(index)
+        while self.at(end) == ")" and self.is_grouping(start - 1):
+            start, end = start - 1, self.after_cast(end)
+        before, after = self.at(start - 1), self.at(end)
         if before == "case" or before in _EQUALITY or after in _EQUALITY | {"in"}:
             return True
         # `["a", "b"].includes(m)`
@@ -725,22 +720,21 @@ class _Script:
 
 
 def _script_names(text: str) -> Iterator[tuple[int, int]]:
-    script = _Script(text)
+    script = _Script(text.replace("\r", "\n"))
     for index, token in enumerate(script.tokens):
         if token.lastgroup == "string" and script.is_name(index):
             yield token.span()
 
 
 def _json_keys(text: str) -> Iterator[tuple[int, int]]:
-    tokens = [m for m in _NAME_JSON_TOKEN.finditer(text) if m.lastgroup != "comment"]
-    for token, after in pairwise(tokens):
-        if token.lastgroup == "string" and after.group() == ":":
+    for token, after in pairwise(_tokens(text, ".json")):
+        if token.lastgroup in ("string", "unclosed") and after.group() == ":":
             yield token.span()
 
 
 def _toml_keys(text: str) -> Iterator[tuple[int, int]]:
     """Strings that are part of a key or of a table header."""
-    tokens = [m for m in _NAME_TOML_TOKEN.finditer(text) if m.lastgroup != "comment"]
+    tokens = list(_tokens(text, ".toml"))
     depth, header, end = 0, False, 0
     for index, token in enumerate(tokens):
         if index == 0 or "\n" in text[end : token.start()]:
@@ -750,7 +744,9 @@ def _toml_keys(text: str) -> Iterator[tuple[int, int]]:
             depth += 1
         elif token.group() in ("]", "}"):
             depth -= 1
-        elif token.lastgroup == "string" and (header or _assigned(tokens, index)):
+        elif token.lastgroup in ("string", "unclosed") and (
+            header or _assigned(tokens, index)
+        ):
             yield token.span()
 
 

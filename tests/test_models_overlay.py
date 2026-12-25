@@ -295,6 +295,10 @@ def _price_document(model="m", provider="openai", **row):
     return _document(prices={provider: {model: {**_price(), **row}}})
 
 
+def _price_tier(**more):
+    return {"input_cost_per_million": 1, "output_cost_per_million": 2, **more}
+
+
 def _rule_document(**fields):
     rule = {"match": "reads_first_block", "arguments": ["thinking.type"]}
     rule.update({"message": "m", "fix": "f", **fields})
@@ -335,6 +339,21 @@ INVALID = {
     ),
     "regions outside bedrock": _retirement_document(regions=[]),
     "empty tiers": _price_document(pricing_tiers=[]),
+    "tier without a limit before the last": _price_document(
+        pricing_tiers=[_price_tier(), _price_tier(up_to_input_tokens=100)]
+    ),
+    "falling tier limits": _price_document(
+        pricing_tiers=[
+            _price_tier(up_to_input_tokens=200),
+            _price_tier(up_to_input_tokens=100),
+        ]
+    ),
+    "zero tier limit": _price_document(
+        pricing_tiers=[_price_tier(up_to_input_tokens=0)]
+    ),
+    "fractional tier limit": _price_document(
+        pricing_tiers=[_price_tier(up_to_input_tokens=1.5)]
+    ),
     "off_only_without not an object": _rule_document(off_only_without=["a"]),
     "off_only_without not a name": _rule_document(off_only_without={"a": 1}),
     "forced_by not text": _rule_document(forced_by=1),
@@ -1105,6 +1124,19 @@ def _refused(rule="thinking_type", **change):
 
 def test_a_refused_with_condition_is_accepted(project):
     model_data.load_overlay(_overlay(project, **_refused()), DEFAULT)
+
+
+def test_a_wrong_sdk_argument_is_refused(project):
+    refusal = {
+        "argument": "output_config.format",
+        "sdk_argument": "output format",
+        "source_url": URL,
+    }
+    entry = {"accepts": True, "source_url": URL, "refused_with": refusal}
+    path = _overlay(project, **_behaviour("assistant_prefill", entry))
+
+    with pytest.raises(ValueError, match="sdk_argument must be a list of names"):
+        model_data.load_overlay(path, DEFAULT)
 
 
 def _call_rule(name, match, argument):

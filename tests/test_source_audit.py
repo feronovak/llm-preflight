@@ -827,12 +827,41 @@ def _python_calls(blocks):
     return "import anthropic\n" + "".join(block.format(n=n) for n in range(blocks))
 
 
-def test_scan_time_grows_linearly(tmp_path, assert_linear_time):
+def _escaped_quotes(head):
+    return lambda pairs: head + '\\"' * pairs
+
+
+@pytest.mark.parametrize(
+    ("name", "build"),
+    [
+        ("app.py", _python_calls),
+        ("data.json", _escaped_quotes("model: ")),
+        ("data.toml", _escaped_quotes("model = ")),
+        ("app.js", lambda count: "model: [(" * count),
+        ("app.ts", lambda count: "const models = [f(), " * count + "]" * count),
+        ("open.js", lambda count: "models = [f /*\n" * count),
+        ("deep.js", lambda count: "models = [f((a)(a)(a)(a)(a)\n" * count),
+        ("slashes.js", lambda count: "models = [f(" + "// " * count),
+        ("notes.js", lambda count: "models = [f(\n" + "// a\n" * count),
+    ],
+    ids=[
+        "python",
+        "json",
+        "toml",
+        "javascript",
+        "typescript",
+        "comments",
+        "deep",
+        "slashes-on-a-line",
+        "comment-lines",
+    ],
+)
+def test_scan_time_grows_linearly(tmp_path, assert_linear_time, name, build):
     def scan(text):
-        (tmp_path / "app.py").write_text(text, encoding="utf-8")
+        (tmp_path / name).write_text(text, encoding="utf-8")
         audit_source(tmp_path, date(2026, 12, 25))
 
-    assert_linear_time(scan, _python_calls, 2_000, times=5.5)
+    assert_linear_time(scan, build, 2_000 if name == "app.py" else 12_000, times=5.5)
 
 
 @pytest.mark.parametrize("enabled", [True, False])

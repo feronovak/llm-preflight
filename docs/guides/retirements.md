@@ -54,20 +54,22 @@ A model is found by where it is, not only by its name:
   `model` or `models` as a word, also written as one word with what precedes
   or follows it (`default_model`, `MODEL`, `modelId`, `fallback-models`,
   `llmmodel`, `modelname`, `model2`), quoted or, in YAML, bare, and the text items of a
-  list under it. The direct text entries of a mapping or table under such a key
-  are counted as skipped. In YAML the value may be on the line after its key,
+  list under it. A direct text entry of one word in a mapping or table under
+  such a key is counted as skipped. In YAML the value may be on the line after its key,
   also as a `>` or `|` block of one line, and a `{...}` or `[...]` may span
   lines. A block of several lines is not read, also one that lists an ID on
   each line under `models: |`.
 - JavaScript and TypeScript: the same keys, with a quoted or backtick value or
   a `process.env.X || "default"` default. The value may be on a later line, and
-  comments before it or inside a list or object are passed over.
+  comments before it or inside a list or object are passed over. A list is read
+  past an item that is not a plain string, such as a call, an object or a list,
+  with brackets followed four deep; an item nested deeper ends the list.
 - Python, read from its syntax tree without running it: keyword arguments,
   assignments, dict keys, parameter defaults, and `os.getenv`,
   `os.environ.get` and `.get` defaults under such a name, also inside `or` and
   `if`/`else`; the `default` of a `--model` command line option
   (`add_argument`, `option`) and of a `Field` or `Option` declaration. A file that does not parse is read line by line like
-  JavaScript. Known SDK calls whose model is positional or has another name
+  JavaScript, without its `#` comments. Known SDK calls whose model is positional or has another name
   are read in files that import the SDK: `openai` `engine=`, Gemini and Vertex
   AI `GenerativeModel("...")` and LangChain `init_chat_model("...")`.
 - Anywhere else, only a quoted string (or a YAML `model:` value) that starts
@@ -172,8 +174,9 @@ only in a comment counts. It does not see:
   `openai:gpt-4o`, Bedrock `anthropic.claude-…` or an unquoted value outside
   YAML;
 - the values of a mapping under a model key, such as `model:` with `name: …`
-  below it: they are counted as skipped and get no verdict, unless the ID is
-  quoted and starts like a known family. Deeper levels, and lists of mappings,
+  below it: they get no verdict, unless the ID is quoted and starts like a
+  known family. A value of one word is counted as skipped; a label of several
+  words is not counted, unless it is a template such as `{{ .Values.model }}`. Deeper levels, and lists of mappings,
   are read only at their own model keys;
 - shell text inside a workflow `run:` block, and JavaScript and TypeScript
   variables;

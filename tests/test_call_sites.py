@@ -2534,3 +2534,44 @@ def test_a_returned_copy_is_never_a_certain_break(tmp_path, copy):
     site = _judged(tmp_path, _trimmed(change))
 
     assert _effects(site) == {"assistant_prefill": "may_break"}
+
+
+def test_a_name_means_the_modules_beside_and_above_the_importer(tmp_path):
+    files = {
+        "a/b/config.py": _caller(ASKS["number"]),
+        "a/config.py": _caller(ASKS["number"]),
+        "c/config.py": _caller(ASKS["number"]),
+        "a/b/main.py": "import config\nconfig.TEMP = 1\n",
+    }
+
+    assert _results(tmp_path, files) == {
+        "a/b/config.py": "needs_review",
+        "a/config.py": "needs_review",
+        "c/config.py": "still_breaks",
+    }
+
+
+@pytest.mark.parametrize(
+    "module", ["main.py", "sub/main.py"], ids=["at-the-root", "beside-the-importer"]
+)
+def test_a_name_in_either_scanned_module_is_not_a_root_file(tmp_path, module):
+    files = {
+        "app.py": _caller(ASKS["number"]),
+        module: "",
+        "sub/other.py": "from main import app\napp.TEMP = 1\n",
+    }
+
+    assert _results(tmp_path, files) == {"app.py": "still_breaks"}
+
+
+def test_the_text_states_what_judged_a_call_only_when_review_is_all_it_needs(
+    tmp_path,
+):
+    site = _site(tmp_path, _source("temperature=0"))
+    clean = {**site, "findings": [], "not_checked": []}
+
+    review = call_sites.text_lines({**clean, "result": "needs_review"})
+    passed = call_sites.text_lines({**clean, "result": "ok"})
+
+    assert review[1:] == [f"    Judged against {NEW} (the call's own model)"]
+    assert passed[1:] == []

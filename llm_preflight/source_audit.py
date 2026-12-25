@@ -7,6 +7,7 @@ import stat
 # Only CalledProcessError is used; run_git starts Git.
 import subprocess  # nosec B404
 from datetime import date
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -421,6 +422,7 @@ def _providers_holding(model: str, *tables: Any) -> set[str]:
     }
 
 
+@lru_cache(maxsize=1024)  # it reads every table: once per ID and file
 def _row_provider(model: str) -> str | None:
     """The one provider with a row for this whole ID, in any case.
 
@@ -506,6 +508,7 @@ def _scan_text(
                 }
             )
     listed = bundled_ids() | _overlay_ids()
+    _row_provider.cache_clear()  # the tables and overlay may have changed
     references = [
         _reference(item, display_path, today, listed) for item in found.values()
     ]

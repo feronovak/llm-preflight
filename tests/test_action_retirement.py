@@ -1114,3 +1114,19 @@ def test_a_refused_undo_says_the_pull_request_may_still_be_ready(
     assert "::error::" in result.stdout
     summary = (prepared.root / "summary.md").read_text()
     assert "may still be marked ready" in summary
+
+
+def test_prepare_commits_a_file_under_a_locale_folder(sandbox):
+    checkout = sandbox.checkout()
+    folder = checkout / "locales" / "sk-SK"
+    folder.mkdir(parents=True)
+    shutil.copy(checkout / "app.py", folder / "prompts.py")
+    sandbox.git("add", "-A", cwd=checkout)
+    sandbox.git("commit", "-m", "locale", cwd=checkout)
+    sandbox.git("push", "origin", "main", cwd=checkout)
+
+    result = sandbox.prepare(checkout)
+
+    assert result.returncode == 0, result.stderr
+    swapped = sandbox.remote_file(BRANCH, "locales/sk-SK/prompts.py")
+    assert "gpt-5.6-luna" in swapped

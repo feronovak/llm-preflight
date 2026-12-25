@@ -18,7 +18,8 @@ provider. It refuses (exit 2) a checkout with uncommitted changes to tracked
 files, or a file it would edit that the repository does not track (untracked,
 ignored or inside a nested repository) or that is marked `skip-worktree` or
 `assume-unchanged`, changed or not; commit them first, or pass
-`--allow-dirty`. The Action passes the flag when the installed package has it,
+`--allow-dirty`. A Git LFS file that still matches its committed pointer is not
+a change. The Action passes the flag when the installed package has it,
 so a job whose earlier step changed a tracked file still works.
 
 ## When the replacement refuses a setting

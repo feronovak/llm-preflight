@@ -425,6 +425,23 @@ def test_attest_refuses_an_incomplete_github_actions_identity(
     assert not (tmp_path / "results/run.preflight.json").exists()
 
 
+@pytest.mark.parametrize("output", ["results/run.json", "results/../results/run.json"])
+def test_attest_force_never_replaces_the_result_with_its_record(
+    monkeypatch, capsys, tmp_path, output
+):
+    monkeypatch.chdir(tmp_path)
+    _result(tmp_path, _config(tmp_path))
+    before = (tmp_path / "results/run.json").read_bytes()
+
+    code, _, err = _run(
+        monkeypatch, capsys, "attest", "results/run.json", "--output", output, "--force"
+    )
+
+    assert code == 2
+    assert "is the result itself" in err
+    assert (tmp_path / "results/run.json").read_bytes() == before
+
+
 def test_attest_never_overwrites_without_force_and_honours_output(
     monkeypatch, capsys, tmp_path
 ):

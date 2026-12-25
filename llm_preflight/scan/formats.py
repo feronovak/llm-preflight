@@ -108,7 +108,7 @@ def _position_hits(text: str, suffix: str) -> Iterable[Hit]:
         return []
     if suffix == ".py":
         hits = python_hits(text)
-        return _script_hits(text) if hits is None else hits
+        return _script_hits(text, python=True) if hits is None else hits
     if suffix in _JS_SUFFIXES:
         return _script_hits(text)
     if suffix in _YAML_SUFFIXES:
@@ -211,6 +211,19 @@ _SCRIPT_ENV = re.compile(r"(?:process|import\.meta)\.env(?:\.\w+|\[[^\]]*\])")
 _SCRIPT_OR = re.compile(r"\|\||\?\?")
 _SCRIPT_ENV_NAME = re.compile(r"env(?:\.|\[\s*['\"`])([\w\-]+)")
 _SCRIPT_ITEM = re.compile(rf"(?P<string>{_SCRIPT_STRING})|[\w$.]+")
+# What may follow a string that is a whole item of a list.
+_AFTER_ITEM = re.compile(r"[,\]]|(?:as|satisfies)\b")
+# What changes where an item ends; a bracket in a string or a comment does not.
+# A string ends with its line, and an escape opens none, so each is tried once.
+_PART = (
+    r"\\.|\"(?:[^\"\\\r\n]|\\.)*\"|'(?:[^'\\\r\n]|\\.)*'|`(?:[^`\\]|\\.)*`"
+    r"|(?P<punct>[()\[\]{},;])|"
+)
+_SCRIPT_PART = re.compile(_PART + r"(?P<block>/\*)|//[^\r\n]*")
+# The same for Python, whose comments start with `#`.
+_PYTHON_PART = re.compile(_PART + r"#[^\r\n]*")
+_PYTHON_COMMENT = re.compile(r"#[^\r\n]*")
+_BRACKETS = {"(": ")", "[": "]", "{": "}"}
 
 
 def _script_code(line: str) -> str:
@@ -246,7 +259,7 @@ def _script_code(line: str) -> str:
     return "".join(parts) + line[copied:]
 
 
-def _script_hits(text: str) -> Iterator[Hit]:
+def _script_hits(text: str, python: bool = False) -> Iterator[Hit]:
     read = ReadPlaces()
     for offset, line in split_lines(text):
         for match in _SCRIPT_KEY.finditer(_script_code(line)):
@@ -254,7 +267,7 @@ def _script_hits(text: str) -> Iterator[Hit]:
             if is_model_key(key):
                 # The value may follow a comment, or be on a later line.
                 value = past_script_blank(text, offset + match.end())
-                yield from _script_value(text, value, key, read)
+                yield from _script_value(text, value, key, read, python)
 
 
 def _env_default(text: str, position: int, read: ReadPlaces) -> re.Match[str] | None:
@@ -268,7 +281,93 @@ def _env_default(text: str, position: int, read: ReadPlaces) -> re.Match[str] | 
     return read.defaults[value]
 
 
-def _script_value(text: str, offset: int, key: str, read: ReadPlaces) -> Iterator[Hit]:
+def _past_item_blank(text: str, position: int, python: bool) -> int:
+    """The first offset from `position` in a list that is no space and no comment."""
+    position = past_script_blank(text, position)
+    while python and (comment := _PYTHON_COMMENT.match(text, position)):
+        position = past_script_blank(text, comment.end())
+    return position
+
+
+def _next_part(
+    text: str, position: int, part: re.Pattern[str]
+) -> tuple[re.Match[str], int] | None:
+    """The next punctuation or other part, and where to read on after it."""
+    while found := part.search(text, position):
+        if found.lastgroup != "block":
+            return found, found.end()
+        # A `/*` that never closes is no comment.
+        position = max(past_script_blank(text, found.start()), found.end())
+    return None
+
+
+def _past_bracket(
+    text: str, opener: int, part: re.Pattern[str], closed: dict[int, int | None]
+) -> int | None:
+    """The offset after the bracket that closes the one at `opener`, if any does.
+
+    `closed` keeps the answer for every bracket passed, so each is read once.
+    """
+    opened = [] if opener in closed else [opener]
+    position = opener + 1
+    while opened and (step := _next_part(text, position, part)):
+        found, position = step
+        value = found["punct"]
+        if value in _BRACKETS:
+            if found.start() not in closed:
+                opened.append(found.start())
+                continue
+            end = closed[found.start()]
+            if end is None:
+                break
+            position = end
+        elif value in _BRACKETS.values():
+            if value != _BRACKETS[text[opened[-1]]]:
+                break
+            closed[opened.pop()] = position
+    closed.update(dict.fromkeys(opened))
+    return closed[opener]
+
+
+def _item_end(
+    text: str, position: int, python: bool, closed: dict[int, int | None]
+) -> int | None:
+    """Where the `,` or `]` is that ends the list item at `position`, if one does."""
+    part = _PYTHON_PART if python else _SCRIPT_PART
+    while step := _next_part(text, position, part):
+        found, position = step
+        value = found["punct"]
+        if value in (",", "]"):
+            return found.start()
+        if value in _BRACKETS:
+            end = _past_bracket(text, found.start(), part, closed)
+            if end is None:
+                return None
+            position = end
+        elif value:
+            return None
+    return None
+
+
+def _script_list(
+    text: str, opener: int, key: str, read: ReadPlaces, python: bool
+) -> Iterator[Hit]:
+    """The items of the list at `opener` that are a string."""
+    position = _past_item_blank(text, opener + 1, python)
+    while not read.again(position, key):
+        item = _SCRIPT_ITEM.match(text, position)
+        after = _past_item_blank(text, item.end(), python) if item else position
+        if item and item["string"] and _AFTER_ITEM.match(text, after):
+            yield quoted_hit(position, item["string"], key)
+        end = _item_end(text, after, python, read.closed)
+        if end is None or text[end] == "]":
+            return
+        position = _past_item_blank(text, end + 1, python)
+
+
+def _script_value(
+    text: str, offset: int, key: str, read: ReadPlaces, python: bool
+) -> Iterator[Hit]:
     if text.startswith(('"', "'", "`"), offset):
         quoted = re.compile(_SCRIPT_STRING)
         if not read.again(offset, key) and (found := quoted.match(text, offset)):
@@ -295,19 +394,7 @@ def _script_value(text: str, offset: int, key: str, read: ReadPlaces) -> Iterato
     if text.startswith("{", offset) and names_model(key):
         yield from pair_hits(text, offset, yaml=False, read=read)
     elif text.startswith("[", offset):
-        position = past_script_blank(text, offset + 1)
-        while not read.again(position, key):
-            item = _SCRIPT_ITEM.match(text, position)
-            if not item:
-                return
-            position = past_script_blank(text, item.end())
-            if not text.startswith((",", "]"), position):
-                return
-            if item["string"]:
-                yield quoted_hit(item.start("string"), item["string"], key)
-            if text.startswith("]", position):
-                return
-            position = past_script_blank(text, position + 1)
+        yield from _script_list(text, offset, key, read, python)
 
 
 _SCRIPT_NAME_METHODS = {
@@ -367,10 +454,10 @@ _TYPE_TRAILS = _TYPE_LEADS | {"as", "keyof", "satisfies", "typeof"}
 # What a template literal holds up to its end or to the next `${`.
 _TEMPLATE_CHUNK = r"(?:[^`\\$]|\\[\s\S]|\$(?!\{))*"
 _SCRIPT_TOKEN = re.compile(
-    r"(?P<string>\"(?:[^\"\\\n]|\\.)*\"|'(?:[^'\\\n]|\\.)*'"
+    r"(?P<string>\"(?:[^\"\\\r\n]|\\.)*\"|'(?:[^'\\\r\n]|\\.)*'"
     rf"|`{_TEMPLATE_CHUNK}`)"
     rf"|(?P<template>`{_TEMPLATE_CHUNK}\$\{{)"
-    r"|(?P<comment>//[^\n]*|/\*(?s:.*?)(?:\*/|\Z))"
+    r"|(?P<comment>//[^\r\n]*|/\*(?s:.*?)(?:\*/|\Z))"
     # A backslash outside a string escapes, so a quote after it opens nothing.
     r"|(?P<word>[\w$]+)"
     r"|(?P<punct>\\.|===|!==|==|!=|=>|\?\.|\|\||&&|\?\?|\+\+|--|\S)"
@@ -380,7 +467,7 @@ _TEMPLATE_REST = re.compile(rf"(?P<template>\}}{_TEMPLATE_CHUNK}(?:`|\$\{{))")
 # A longer regex literal is not read as one, so that each `/` costs a bounded time.
 _REGEX_LIMIT = 1000
 _REGEX_LITERAL = re.compile(
-    r"(?P<regex>/(?:[^/\\\[\n]|\\.|\[(?:[^\]\\\n]|\\.)*\])+/[a-z]*)"
+    r"(?P<regex>/(?:[^/\\\[\r\n]|\\.|\[(?:[^\]\\\r\n]|\\.)*\])+/[a-z]*)"
 )
 # How far back or ahead TypeScript type arguments and casts are followed.
 _TYPE_TOKENS = 50
@@ -428,6 +515,11 @@ def _within(
         for start, end in spans
         if (index := bisect_right(starts, start) - 1) >= 0 and end <= ordered[index][1]
     }
+
+
+def _ends_line(text: str, start: int, end: int) -> bool:
+    """Whether a line of a script ends between two offsets."""
+    return text.find("\n", start, end) >= 0 or text.find("\r", start, end) >= 0
 
 
 def _script_tokens(text: str) -> Iterator[re.Match[str]]:
@@ -488,7 +580,7 @@ def _ends_value(
         return not _is_keyword(value, previous.group() if previous else "")
     if value == "!":  # TypeScript `n!` on the line of its value, not `!x`
         return divides and (
-            previous is not None and "\n" not in text[previous.end() : token.start()]
+            previous is not None and not _ends_line(text, previous.end(), token.start())
         )
     # `<` starts a JSX closing tag, whose `/` opens nothing.
     return value in (")", "]", "}", "++", "--", "<")
@@ -508,7 +600,7 @@ def _opens_regex(
     value = previous.group()
     closes_tag = text.startswith(">", slash + 1)
     if value == "}":  # a JSX `{}`, an object, or a block that ended its line
-        return not closes_tag and "\n" in text[previous.end() : slash]
+        return not closes_tag and _ends_line(text, previous.end(), slash)
     if divides:
         return False
     # `<Route default />` closes a tag; `return />/` does not.
@@ -553,8 +645,9 @@ class _Script:
 
     def new_line(self, index: int) -> bool:
         """Whether a line ends between the token at `index` and the one before."""
-        gap = self.text[self.tokens[index - 1].end() : self.tokens[index].start()]
-        return "\n" in gap
+        return _ends_line(
+            self.text, self.tokens[index - 1].end(), self.tokens[index].start()
+        )
 
     def is_name(self, index: int) -> bool:
         return self.is_key(index) or self.is_compared(index) or self.is_looked_up(index)
@@ -606,7 +699,10 @@ class _Script:
         return ends_value and self.new_line(index)
 
     def is_compared(self, index: int) -> bool:
-        before, after = self.at(index - 1), self.at(self.after_cast(index))
+        start, end = index, self.after_cast(index)
+        while self.at(end) == ")" and self.is_grouping(start - 1):
+            start, end = start - 1, self.after_cast(end)
+        before, after = self.at(start - 1), self.at(end)
         if before == "case" or before in _EQUALITY or after in _EQUALITY | {"in"}:
             return True
         # `["a", "b"].includes(m)`

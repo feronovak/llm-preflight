@@ -61,7 +61,8 @@ A model is found by where it is, not only by its name:
   each line under `models: |`.
 - JavaScript and TypeScript: the same keys, with a quoted or backtick value or
   a `process.env.X || "default"` default. The value may be on a later line, and
-  comments before it or inside a list or object are passed over.
+  comments before it or inside a list or object are passed over. A list is read
+  past an item that is not a plain string, such as a call, an object or a list.
 - Python, read from its syntax tree without running it: keyword arguments,
   assignments, dict keys, parameter defaults, and `os.getenv`,
   `os.environ.get` and `.get` defaults under such a name, also inside `or` and

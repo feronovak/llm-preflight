@@ -312,7 +312,7 @@ def pair_hits(
         position = past(text, position + 1)
 
 
-_SCRIPT_BLANK = re.compile(r"(?:\s+|//[^\n]*)*")
+_SCRIPT_BLANK = re.compile(r"(?:\s+|//[^\r\n]*)*")
 
 
 @lru_cache(maxsize=1)  # asked at every comment of one file
@@ -365,6 +365,8 @@ class ReadPlaces:
     def __init__(self) -> None:
         self.places: set[tuple[int, tuple[bool, bool, bool]]] = set()
         self.defaults: dict[int, re.Match[str] | None] = {}
+        # Where each bracket of a script list closes.
+        self.closed: dict[int, int | None] = {}
 
     def again(self, position: int, key: str) -> bool:
         place = (position, _reads_like(key))

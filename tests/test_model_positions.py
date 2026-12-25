@@ -1889,3 +1889,91 @@ def test_a_template_with_spaces_in_a_model_mapping_is_still_counted(
     report = _found(tmp_path, name, text)
 
     assert [item["kind"] for item in report["unresolved"]] == ["skipped"]
+
+
+@pytest.mark.parametrize(
+    "item",
+    [
+        "pick()",
+        'pick("a", [1])',
+        '{id: "x", tags: ["y"]}',
+        '["nested"]',
+        '"mistral-tiny" as const',
+        '"mistral-tiny" satisfies Model',
+        "first ?? second",
+        "pick(/* ] */)",
+    ],
+)
+def test_a_script_list_is_read_past_an_item_that_is_not_a_plain_string(tmp_path, item):
+    text = f'const models = [{item}, "codestral-2501"];\n'
+
+    assert (1, "codestral-2501") in _models(_found(tmp_path, "a.ts", text))
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        'const models = [pick(a], "release-2"];\n',
+        'const models = [pick(); "release-2"];\n',
+        'const models = [pick(\nconst other = "release-2";\n',
+    ],
+    ids=["mismatched", "statement", "unclosed"],
+)
+def test_a_script_list_that_does_not_close_is_left(tmp_path, text):
+    assert _models(_found(tmp_path, "a.js", text)) == []
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        'models = [  # first ]\n    "codestral-2501",\n]\ndef (\n',
+        'models = [\n    "a",  # it\'s ]\n    "codestral-2501",\n]\ndef (\n',
+        'models = [\n    pick(),  # )\n    "codestral-2501",\n]\ndef (\n',
+    ],
+    ids=["first", "between", "after-a-call"],
+)
+def test_a_comment_in_a_python_list_that_does_not_parse_hides_nothing(tmp_path, text):
+    report = _found(tmp_path, "a.py", text)
+
+    assert "codestral-2501" in [item["model"] for item in report["references"]]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        'if (m === ("gpt-4")) {}',
+        'if (("gpt-4") === m) {}',
+        'if (("gpt-4" as M) === m) {}',
+        'x = m !== (("gpt-4"));',
+        'x = m === ("gpt-4" satisfies M);',
+        'x = ("gpt-4") in prices;',
+        'switch (m) { case ("gpt-4"): break; }',
+    ],
+)
+def test_a_parenthesized_id_in_a_comparison_is_not_swapped(text):
+    spans, *_ = retirement_pr._id_spans(text, ".ts")
+
+    assert not any(spans.values())
+
+
+def test_a_parenthesized_id_that_is_passed_on_is_still_swapped():
+    spans, *_ = retirement_pr._id_spans('x = m === pick("gpt-4");', ".ts")
+
+    assert any(spans.values())
+
+
+def test_a_key_in_a_script_file_with_cr_line_endings_is_not_swapped():
+    text = '// a\rconst P = {"gpt-4": 1};\rconst model = "gpt-4";\r'
+
+    spans, *_ = retirement_pr._id_spans(text, ".js")
+
+    assert [start for found in spans.values() for start, _ in found] == [
+        text.rindex("gpt-4")
+    ]
+
+
+def test_a_comment_ends_at_a_cr_before_a_script_value():
+    text = 'const c = {model: // pick\r"codestral-2501"};\r'
+
+    assert [place.value for place in scan_positions(text, ".js")] == ["codestral-2501"]
+    assert any(place.by_position for place in scan_positions(text, ".js"))

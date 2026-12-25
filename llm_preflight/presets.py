@@ -31,8 +31,11 @@ def _setdefault_nested(
     target: dict[str, Any], path: tuple[str, ...], value: Any
 ) -> None:
     current = target
-    for key in path[:-1]:
+    for depth, key in enumerate(path[:-1], 1):
         current = current.setdefault(key, {})
+        if not isinstance(current, dict):
+            name = ".".join(("request.provider_options", *path[:depth]))
+            raise ValueError(f"'{name}' must be an object to take a preset")  # noqa: TRY004
     current.setdefault(path[-1], copy.deepcopy(value))
 
 
@@ -93,6 +96,7 @@ def expand_presets(request: dict[str, Any], presets: list[str]) -> dict[str, Any
 
     if "low-latency" in expanded:
         updated.setdefault("temperature", 0)
-        updated.setdefault("max_output_tokens", 256)
+        if "max_tokens" not in updated:
+            updated.setdefault("max_output_tokens", 256)
 
     return updated

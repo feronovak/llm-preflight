@@ -686,10 +686,8 @@ def observed_model(values: Iterable[Any]) -> str | list[str] | None:
     return distinct.pop() if len(distinct) == 1 else sorted(distinct)
 
 
-def _retry_config(options: dict[str, Any]) -> dict[str, Any]:
+def retry_config(options: dict[str, Any]) -> dict[str, Any]:
     configured = options.get("retry", {})
-    if configured is True:
-        configured = {}
     if not isinstance(configured, dict):
         configured = {}
     return {
@@ -982,7 +980,7 @@ class ProviderClient(ABC):
                 failure_category="credentials",
             )
 
-        retry = _retry_config(request_options)
+        retry = retry_config(request_options)
         retry_reasons: list[str] = []
         for attempt in itertools.count(1):
             attempt_started = time.perf_counter()

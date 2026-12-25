@@ -1,0 +1,480 @@
+"""Strict settings and the one loader every command uses."""
+
+from __future__ import annotations
+
+import json
+import sys
+import urllib.request
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from llm_preflight import (
+    attestation,
+    catalog,
+    client,
+    contract_draft,
+    interactive,
+    migrate,
+    plan,
+    runner,
+)
+from llm_preflight.cli import main
+from llm_preflight.commands import init as init_command
+from llm_preflight.commands.catalog import catalog_output
+from llm_preflight.config import (
+    load_config,
+    load_prepared_config,
+    validate_config_shape,
+)
+from llm_preflight.contracts import profile_request_options
+from llm_preflight.mcp import _response
+
+
+def _base() -> dict[str, Any]:
+    return {
+        "prompt": "hi",
+        "models": [
+            {
+                "provider": "mock",
+                "model": "m",
+                "response": "ok",
+                "input_cost_per_million": 0,
+                "output_cost_per_million": 0,
+            }
+        ],
+        "repetitions": 1,
+        "warmups": 0,
+    }
+
+
+def _write(tmp_path: Path, config: dict[str, Any]) -> Path:
+    path = tmp_path / "benchmark.json"
+    path.write_text(json.dumps(config), encoding="utf-8")
+    return path
+
+
+def cli(*argv: str) -> None:
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(sys, "argv", ["llm-preflight", *argv])
+        main()
+
+
+def mock_run(*argv: str) -> None:
+    """A mock run is never live evidence, so it exits 3."""
+    with pytest.raises(SystemExit) as caught:
+        cli(*argv)
+    assert caught.value.code == 3
+
+
+def _exit_and_error(
+    argv: list[str], capsys: pytest.CaptureFixture[str]
+) -> tuple[object, str]:
+    with pytest.raises(SystemExit) as caught:
+        cli(*argv)
+    return caught.value.code, capsys.readouterr().err
+
+
+_UNKNOWN = [
+    ({"repetition": 1}, "repetition"),
+    ({"request": {"max_token": 9}}, "request.max_token"),
+    ({"request": {"retry": {"attempts": 1}}}, "request.retry.attempts"),
+    ({"prompts": [{"name": "a", "prompt": "b", "sytem": "c"}]}, "prompts[0].sytem"),
+    ({"api_key": "x"}, "api_key"),
+    ({"models": [{"model": "m", "apikey_env": "X"}]}, "models[0].apikey_env"),
+    ({"aliases": {"a": {"model": "m", "urls": "x"}}}, "aliases.a.urls"),
+    ({"discovery": [{"provider": "openai", "max": 1}]}, "discovery[0].max"),
+    ({"environments": {"ci": {"warmup": 0}}}, "environments.ci.warmup"),
+]
+
+
+@pytest.mark.parametrize(("extra", "setting"), _UNKNOWN)
+def test_unknown_setting_is_refused(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    extra: dict[str, Any],
+    setting: str,
+) -> None:
+    path = _write(tmp_path, {**_base(), **extra})
+
+    code, error = _exit_and_error([str(path), "--dry-run"], capsys)
+
+    assert code == 2
+    assert f"unknown setting '{setting}'" in error
+
+
+def test_underscore_names_and_provider_owned_objects_are_not_checked(
+    tmp_path: Path,
+) -> None:
+    config = _base()
+    config["_note"] = 1
+    config["aliases"] = {"_comment": "why"}
+    config["request"] = {"provider_options": {"openai": {"anything": True}}}
+    config["models"][0].update(
+        _why="x", headers={"x-any": "1"}, capabilities={"new": 1}
+    )
+
+    load_prepared_config(_write(tmp_path, config))
+
+
+_WRONG = [
+    ({"repetitions": "5"}, "repetitions"),
+    ({"warmups": True}, "warmups"),
+    ({"concurrency": None}, "concurrency"),
+    ({"timeout_seconds": "30"}, "timeout_seconds"),
+    ({"max_requests": "50"}, "max_requests"),
+    ({"max_estimated_cost_usd": None}, "max_estimated_cost_usd"),
+    ({"require_current_pricing": "false"}, "require_current_pricing"),
+    ({"save_responses": "false"}, "save_responses"),
+    ({"presets": "json"}, "presets"),
+    ({"request": None}, "request"),
+    ({"request": {"temperature": "0"}}, "request.temperature"),
+    ({"request": {"max_output_tokens": None}}, "request.max_output_tokens"),
+    ({"request": {"retry": False}}, "request.retry"),
+    ({"request": {"retry": {"max_attempts": None}}}, "request.retry.max_attempts"),
+    ({"models": [{"provider": "mock", "model": 5}]}, "models[0].model"),
+    ({"models": [{"model": "m", "name": ["a"]}]}, "models[0].name"),
+    ({"discovery": {"provider": "openai"}}, "discovery"),
+    ({"discovery": ["openai"]}, "discovery[0]"),
+    ({"discovery": [{"provider": "openai", "limit": [1]}]}, "discovery[0].limit"),
+    ({"name": 7}, "name"),
+    ({"aliases": []}, "aliases"),
+    ({"aliases": {"old": "x"}}, "aliases.old"),
+    ({"environments": {"ci": {"warmups": "0"}}}, "environments.ci.warmups"),
+]
+
+
+@pytest.mark.parametrize(("extra", "setting"), _WRONG)
+def test_wrong_type_names_the_setting(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    extra: dict[str, Any],
+    setting: str,
+) -> None:
+    path = _write(tmp_path, {**_base(), **extra})
+
+    code, error = _exit_and_error([str(path), "--dry-run"], capsys)
+
+    assert code == 2
+    assert f"'{setting}' must be" in error
+
+    reply = _response(
+        {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {
+                "name": "validate_config",
+                "arguments": {"config": path.name},
+            },
+        },
+        tmp_path,
+    )
+    assert f"'{setting}' must be" in json.dumps(reply)
+
+    code, _ = _exit_and_error(["gate", str(path), "--records", str(tmp_path)], capsys)
+    assert code == 3
+
+
+@pytest.mark.parametrize("flags", [["--dry-run"], ["--no-save"]], ids=["plan", "run"])
+def test_a_null_prompt_is_not_a_prompt(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], flags: list[str]
+) -> None:
+    path = _write(tmp_path, {**_base(), "prompt": None})
+
+    code, error = _exit_and_error([str(path), *flags], capsys)
+
+    assert code == 2
+    assert "'prompt' must be a string, got null" in error
+
+
+def test_a_wrong_value_is_not_echoed(tmp_path: Path) -> None:
+    config = {**_base(), "request": "sk-secret-value"}
+
+    with pytest.raises(ValueError, match="'request' must be an object") as caught:
+        load_config(_write(tmp_path, config))
+
+    assert "sk-secret-value" not in str(caught.value)
+
+
+def test_no_request_before_config_is_checked(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    sent: list[object] = []
+
+    def record(*args: object, **kwargs: object) -> None:
+        sent.append(args)
+        raise AssertionError("no request may be sent")
+
+    monkeypatch.setattr(urllib.request.OpenerDirector, "open", record)
+    monkeypatch.setattr(client, "open_public_url", record)
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+    config = {
+        "prompt": "hi",
+        "models": [{"provider": "openai", "model": "gpt-5.4-mini"}],
+        "discovery": [{"provider": "openai", "limit": 1}],
+        "request": {"max_output_token": 1},
+    }
+    path = _write(tmp_path, config)
+
+    code, error = _exit_and_error([str(path), "--no-save"], capsys)
+
+    assert code == 2
+    assert "request.max_output_token" in error
+    assert sent == []
+
+
+def test_gate_and_run_prepare_the_same_config(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    config = {
+        "prompt": "hi",
+        "aliases": {"local": {"provider": "mock", "model": "m", "response": "ok"}},
+        "models": ["local"],
+        "presets": ["low-latency"],
+        "environments": {"ci": {"repetitions": 1, "warmups": 0}},
+    }
+    path = _write(tmp_path, config)
+    seen: dict[str, dict[str, Any]] = {}
+    provenance = attestation.provenance
+
+    def gate_reads(config: dict[str, Any], *args: Any) -> Any:
+        seen["gate"] = config
+        return provenance(config, *args)
+
+    def run_reads(config: dict[str, Any], *args: Any, **kwargs: Any) -> Any:
+        seen["run"] = config
+        raise ValueError("stop here")
+
+    monkeypatch.setattr(attestation, "provenance", gate_reads)
+    monkeypatch.setattr(runner, "run_benchmark", run_reads)
+
+    attestation.current_fingerprints(path, {"environment": "ci"})
+    _exit_and_error([str(path), "--env", "ci", "--no-save"], capsys)
+
+    def settings(prepared: dict[str, Any]) -> dict[str, Any]:
+        return {k: v for k, v in prepared.items() if not k.startswith("_")}
+
+    assert settings(seen["gate"]) == settings(seen["run"])
+    assert settings(seen["run"]) == settings(load_prepared_config(path, "ci"))
+
+
+@pytest.mark.parametrize("retry", [None, True, {}, {"max_attempts": 3}])
+def test_planned_attempts_equal_sent_attempts(
+    monkeypatch: pytest.MonkeyPatch, retry: object
+) -> None:
+    attempts: list[int] = []
+    request: dict[str, Any] = {"max_output_tokens": 8}
+    if retry is not None:
+        request["retry"] = retry
+    if isinstance(retry, dict):
+        retry.update(initial_delay_seconds=0, jitter_seconds=0)
+    model = {
+        "provider": "openai_compatible",
+        "model": "m",
+        "base_url": "https://example.com/v1",
+    }
+    adapter = client.create_client(model, 1)
+
+    def time_out(*args: object) -> None:
+        attempts.append(1)
+        raise TimeoutError("timed out")
+
+    monkeypatch.setattr(adapter, "_send", time_out)
+    monkeypatch.setattr(client.time, "sleep", lambda seconds: None)
+    adapter.run("hi", request)
+
+    config = {"prompt": "hi", "request": request, "repetitions": 1, "warmups": 0}
+    budget = plan.estimate_budget(config, [model])
+
+    assert budget["possible_requests"] == len(attempts)
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        {"presets": ["structured"], "request": {"max_tokens": 900}},
+        {"presets": ["low-latency"], "request": {"max_tokens": 900}},
+    ],
+)
+def test_explicit_max_tokens_beats_a_preset(
+    tmp_path: Path, extra: dict[str, Any]
+) -> None:
+    prepared = load_prepared_config(_write(tmp_path, {**_base(), **extra}))
+
+    assert client.reply_limit(prepared["request"]) == 900
+
+
+@pytest.mark.parametrize(
+    ("request_options", "profile"),
+    [
+        ({}, {"request": {"max_tokens": 900}, "presets": ["structured"]}),
+        ({"max_output_tokens": 256}, {"request": {"max_tokens": 900}}),
+    ],
+)
+def test_explicit_max_tokens_of_a_prompt_beats_a_preset(
+    request_options: dict[str, Any], profile: dict[str, Any]
+) -> None:
+    options = profile_request_options(
+        request_options, {"_custom_prompt": True, **profile}, ["low-latency"]
+    )
+
+    assert client.reply_limit(options) == 900
+
+
+def test_preset_on_a_non_object_provider_option_is_a_config_error(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    config = {
+        **_base(),
+        "presets": ["json"],
+        "request": {"provider_options": {"gemini": {"generationConfig": []}}},
+    }
+
+    code, error = _exit_and_error([str(_write(tmp_path, config)), "--dry-run"], capsys)
+
+    assert code == 2
+    assert "request.provider_options.gemini.generationConfig" in error
+
+
+@pytest.mark.parametrize("key", ["approvals", "removals"])
+def test_approved_file_history_must_be_a_list(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], key: str
+) -> None:
+    approved = tmp_path / "approved.json"
+    approved.write_text(
+        json.dumps({"models": [{"provider": "mock", "model": "m"}], key: 1}),
+        encoding="utf-8",
+    )
+
+    code, error = _exit_and_error(
+        ["models", "remove", "mock:m", "--approved", str(approved)], capsys
+    )
+
+    assert code == 2
+    assert f"'{key}' must be a list" in error
+
+
+def test_every_config_the_tool_writes_loads(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    written: list[Path] = []
+
+    def write(name: str, config: dict[str, Any]) -> Path:
+        path = tmp_path / name
+        path.write_text(json.dumps(config), encoding="utf-8")
+        written.append(path)
+        return path
+
+    write("starter.json", init_command.starter_config())
+    for provider, defaults in client.PROVIDER_DEFAULTS.items():
+        if provider in {"mock", "openai_compatible", "foundry", "bedrock"}:
+            continue
+        write(
+            f"{provider}.json",
+            init_command._provider_starter_config(
+                provider, "model-id", defaults["api_key_env"], ".env.local"
+            ),
+        )
+    cli("catalog", "init", "watch", "--providers", "all")
+    written.append(tmp_path / "watch" / "watch.json")
+    watch = write("local-watch.json", _base())
+    approved = tmp_path / "approved.json"
+    approved.write_text(
+        json.dumps(
+            {
+                "models": [
+                    {
+                        "provider": "mock",
+                        "model": "n",
+                        "input_cost_per_million": 0,
+                        "output_cost_per_million": 0,
+                    }
+                ],
+                "approvals": [],
+            }
+        ),
+        encoding="utf-8",
+    )
+    cli(
+        "catalog",
+        "test",
+        str(watch),
+        "--approved",
+        str(approved),
+        "--output",
+        "approved-run.json",
+    )
+    written.append(tmp_path / "approved-run.json")
+    mock_run(str(watch), "--json", "--output-dir", "results")
+    capsys.readouterr()
+    result = next((tmp_path / "results").glob("*[0-9a-f].json"))
+    write("source.json", json.loads(result.read_text())["source_config"])
+    mock_run(str(watch), "--changed-since", str(approved), "--output-dir", "changed")
+    changed = next((tmp_path / "changed").glob("*[0-9a-f].json"))
+    write("changed.json", json.loads(changed.read_text())["source_config"])
+
+    prepared = load_prepared_config(watch)
+    write("exported.json", interactive._export_config(prepared))
+    rows = [{"provider": "mock", "model": "next"}]
+    write("candidate.json", migrate._candidate_config(prepared, rows))
+    draft = contract_draft.build_report(
+        Path(__file__).parent.parent / "examples" / "contract-draft"
+    )
+    write("draft.json", draft["config"])
+
+    for path in written:
+        load_prepared_config(path)
+    mock_run("--replay", str(result), "--no-save", "--trust-result-routes")
+
+
+@pytest.mark.parametrize(
+    "path",
+    sorted(
+        path
+        for path in Path(__file__).parent.parent.glob("examples/**/*.json")
+        if '"models"' in path.read_text(encoding="utf-8")
+        and '"prompt' in path.read_text(encoding="utf-8")
+        and "reports" not in path.parts
+    ),
+    ids=lambda path: path.name,
+)
+def test_every_example_config_loads(path: Path) -> None:
+    load_prepared_config(path)
+
+
+_LISTED = {
+    "id": "gpt-x",
+    "name": "models/gemini-x",
+    "created": 1,
+    "owned_by": "x",
+    "display_name": "X",
+    "created_at": "2026-01-01",
+    "supportedGenerationMethods": ["generateContent"],
+    "endpoints": ["chat"],
+    "pricing": {"prompt": "0.000001", "completion": "0.000002"},
+    "architecture": {"output_modalities": ["text"]},
+    "context_length": 1000,
+}
+
+
+@pytest.mark.parametrize("provider", sorted(catalog.DISCOVERERS))
+def test_every_discovered_row_loads(
+    monkeypatch: pytest.MonkeyPatch, provider: str
+) -> None:
+    """`catalog prepare` and `--changed-since` write these rows into configs."""
+    payload = {"data": [_LISTED], "models": [_LISTED]}
+    monkeypatch.setattr(catalog, "_get_json", lambda *args, **kwargs: payload)
+    for defaults in client.PROVIDER_DEFAULTS.values():
+        if key := defaults.get("api_key_env"):
+            monkeypatch.setenv(key, "test-key")
+    source = {"provider": provider, "limit": 1}
+    if provider == "openai_compatible":
+        source["base_url"] = "https://example.com/v1"
+
+    rows = catalog_output(catalog.resolve_models({"discovery": [source]}))
+
+    assert rows
+    validate_config_shape({"prompt": "hi", "models": rows, "discovery": []})

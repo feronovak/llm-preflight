@@ -3522,7 +3522,7 @@ def test_native_mistral_large_4_builtin_tests_refuse_non_object_provider_options
         monkeypatch, tmp_path, capsys, config, "--tests", "agent-smoke"
     )
     assert code == 2
-    assert "top_p" in err
+    assert "'request.provider_options' must be an object" in err
     report = doctor_report({**config, "profiles": "agent-smoke"})
     assert report["ok"] is False
     assert any("top_p" in check["message"] for check in report["checks"])

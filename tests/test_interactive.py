@@ -1182,4 +1182,4 @@ def test_interactive_refuses_a_numeric_model_id_in_the_run_plan(
         cli.main()
 
     assert raised.value.code == 2
-    assert "'model' must be a string" in capsys.readouterr().err
+    assert ".model' must be a string" in capsys.readouterr().err

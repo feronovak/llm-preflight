@@ -14,7 +14,6 @@ from llm_preflight.config import (
     select_custom_prompt,
     select_test_profiles,
     validate_config_validations,
-    validate_prompt_type,
 )
 from llm_preflight.contracts import check_contract, provenance
 from llm_preflight.decision import build_decision, result_failed
@@ -2974,7 +2973,7 @@ def test_fail_fast_stops_on_first_failed_model_without_explicit_stop_on(monkeypa
         ),
         (
             '{"prompts":["not-an-object"],"models":[{"model":"fake"}]}',
-            r"prompts\[0\] must be an object",
+            r"prompts\[0\]' must be an object",
         ),
         (
             '{"prompts":[{"prompt":"hi"}],"models":[{"model":"fake"}]}',
@@ -3383,23 +3382,6 @@ def test_load_config_rejects_numeric_models(tmp_path, models):
         load_config(_write_config(tmp_path, config))
 
 
-@pytest.mark.parametrize("prompt", [5, True, 1.5, 0, False])
-def test_load_config_keeps_a_numeric_or_boolean_prompt(tmp_path, prompt):
-    config = {"prompt": prompt, "models": MODELS}
-    assert load_config(_write_config(tmp_path, config))["prompt"] == prompt
-
-
-@pytest.mark.parametrize("prompt", [5, True, 1.5, 0, False])
-def test_validate_prompt_type_rejects_numbers_and_booleans(prompt):
-    with pytest.raises(ValueError, match="'prompt' must be a string, got"):
-        validate_prompt_type({"prompt": prompt})
-
-
-@pytest.mark.parametrize("prompt", ["hi", "", None, ["a"], {"a": 1}])
-def test_validate_prompt_type_keeps_other_prompt_shapes(prompt):
-    validate_prompt_type({"prompt": prompt})
-
-
 @pytest.mark.parametrize("presets", [5, None, False, [5], [["a"]]])
 def test_load_config_rejects_malformed_presets(tmp_path, presets):
     config = {"prompt": "hi", "models": MODELS, "presets": presets}
@@ -3409,45 +3391,38 @@ def test_load_config_rejects_malformed_presets(tmp_path, presets):
 
 @pytest.mark.parametrize(
     "extra",
-    [
-        {"profiles": ""},
-        {"profiles": []},
-        {"profiles": {}},
-        {"profiles": None},
-        {"profiles": False},
-        {"profiles": 0},
-        {"presets": []},
-        {"presets": ""},
-        {"presets": {}},
-        {"presets": {"structured": True}},
-        {"presets": "fast"},
-    ],
+    [{"profiles": ""}, {"profiles": []}, {"presets": []}],
 )
 def test_load_config_keeps_values_that_loaded_before(tmp_path, extra):
     config = {"prompt": "hi", "models": MODELS, **extra}
     assert load_config(_write_config(tmp_path, config))["prompt"] == "hi"
 
 
-@pytest.mark.parametrize("presets", [5, None, False, 0, "", {}, "fast", ["a"]])
-def test_load_config_keeps_any_prompt_presets(tmp_path, presets):
+@pytest.mark.parametrize(
+    ("extra", "setting"),
+    [
+        ({"profiles": {}}, "profiles"),
+        ({"profiles": None}, "profiles"),
+        ({"profiles": 0}, "profiles"),
+        ({"presets": ""}, "presets"),
+        ({"presets": {"structured": True}}, "presets"),
+        ({"presets": "fast"}, "presets"),
+    ],
+)
+def test_load_config_refuses_a_loosely_written_value(tmp_path, extra, setting):
+    config = {"prompt": "hi", "models": MODELS, **extra}
+    with pytest.raises(ValueError, match=f"'{setting}' must be"):
+        load_config(_write_config(tmp_path, config))
+
+
+@pytest.mark.parametrize("presets", [5, None, False, 0, "", {}, "fast"])
+def test_load_config_refuses_prompt_presets_that_are_not_a_list(tmp_path, presets):
     config = {
         "models": MODELS,
         "prompts": [{"name": "a", "prompt": "x", "presets": presets}],
     }
-    assert load_config(_write_config(tmp_path, config))["prompts"][0]["name"] == "a"
-
-
-@pytest.mark.parametrize("presets", [None, False, 0, "", {}])
-def test_custom_prompt_profile_treats_falsy_presets_as_none(presets):
-    prompt = {"name": "a", "prompt": "x", "presets": presets}
-    assert custom_prompt_profile(prompt)["presets"] == []
-
-
-@pytest.mark.parametrize("presets", [5, 1.5, True])
-def test_custom_prompt_profile_rejects_numeric_presets(presets):
-    prompt = {"name": "a", "prompt": "x", "presets": presets}
-    with pytest.raises(ValueError, match="'presets' of prompt 'a' must be a list"):
-        custom_prompt_profile(prompt)
+    with pytest.raises(ValueError, match=r"'prompts\[0\].presets' must be"):
+        load_config(_write_config(tmp_path, config))
 
 
 def _mistral_agent_smoke_config(models):

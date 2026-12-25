@@ -579,6 +579,10 @@ def profile_request_options(
     profile_presets = [str(item) for item in profile.get("presets") or []]
     if profile.get("_custom_prompt"):
         options.update(profile_request)
+        # A preset may have filled the run's limit; the prompt's own wins.
+        legacy_only = "max_output_tokens" not in profile_request
+        if presets and legacy_only and "max_tokens" in profile_request:
+            options.pop("max_output_tokens", None)
         if profile_presets:
             options = expand_presets(options, profile_presets)
         if presets:

@@ -684,7 +684,7 @@ def test_headers_row_stops_and_no_secret_written(rows, tmp_path, monkeypatch, ca
     path = _write(
         tmp_path,
         [_m("hdr", headers={"Authorization": f"Bearer {secret}"}), _m("cand")],
-        note=f"key {secret}",
+        _note=f"key {secret}",
     )
     target = tmp_path / "migrate.json"
     code, out = _migrate(monkeypatch, capsys, path, "--output", str(target), "--json")
@@ -825,13 +825,13 @@ def test_second_replacement_already_in_config_reaches_plan(
     )
     path = _write(
         tmp_path,
-        [_m("oldp"), _m("oldq"), _m("gpt-5.6-terra", api_key_env="OWN", extra_x=1)],
+        [_m("oldp"), _m("oldq"), _m("gpt-5.6-terra", api_key_env="OWN", _extra_x=1)],
     )
     target = tmp_path / "migrate.json"
     _, out = _out(monkeypatch, capsys, path, target, "--json")
     written = json.loads(target.read_text(encoding="utf-8"))["models"]
     assert [m["model"] for m in written] == ["gpt-5.6-luna", "gpt-5.6-terra"]
-    assert written[1] == _m("gpt-5.6-terra", api_key_env="OWN", extra_x=1)
+    assert written[1] == _m("gpt-5.6-terra", api_key_env="OWN", _extra_x=1)
     assert [m["model"] for m in json.loads(out.out)["plan"]["models"]] == [
         "gpt-5.6-luna",
         "gpt-5.6-terra",
@@ -1079,7 +1079,7 @@ def test_redacted_structure_keeps_verdict_without_output(
 
 
 def test_redacted_string_still_warns(rows, tmp_path, monkeypatch, capsys):
-    path = _write(tmp_path, [_m("cand")], note="key sk-ABCDEF123456")
+    path = _write(tmp_path, [_m("cand")], _note="key sk-ABCDEF123456")
     target = tmp_path / "migrate.json"
     code, out = _migrate(monkeypatch, capsys, path, "--output", str(target), "--json")
     assert code == 0 and target.exists()
@@ -1620,7 +1620,7 @@ def test_wrong_typed_budget_setting_is_a_config_error(
     code, out = _migrate(
         monkeypatch, capsys, path, "--output", str(target), "--replace"
     )
-    assert code == 2 and f"{key} must be a number" in out.err
+    assert code == 2 and f"'{key}' must be" in out.err
     assert "Traceback" not in out.err
     code, out = _smoke(monkeypatch, capsys, tmp_path, path, target, receipt)
     assert code == 1 and "Traceback" not in out.err and _none_spent(spend)
@@ -1909,7 +1909,7 @@ def test_minimax_m2_5_stops_with_no_named_replacement(tmp_path):
 
 
 def test_unbounded_step_names_the_setting(priced, tmp_path, monkeypatch, capsys):
-    path = _write(tmp_path, [_m("oldp")], request={"max_output_tokens": None})
+    path = _write(tmp_path, [_m("oldp")], request={"max_output_tokens": 0})
     target = tmp_path / "migrate.json"
     _, out = _out(monkeypatch, capsys, path, target, "--json")
 

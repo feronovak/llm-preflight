@@ -5,6 +5,23 @@
 Configurations are JSON. A config requires `models` or `discovery`, and either
 one top-level `prompt` or one or more named `prompts`.
 
+## Strict settings
+
+Every command that reads a config checks it before any request. An unknown
+setting name, or a value of the wrong type, is a config error that names the
+setting, such as `unknown setting 'request.max_token'` or
+`'environments.ci.warmups' must be a non-negative integer, got "0"`: exit 2,
+`gate` exits 3 with `config_error`, and an MCP tool returns an error. A number or
+boolean written as text is the wrong type. `null` is accepted only for `name`,
+`prompt`, `validation`, a model's `name`, `api_key_env`, `context_length` and
+`max_output_tokens`, a price, and the values `stop_on` lists.
+
+The settings in the tables below, and the model, discovery and prompt fields
+named further down, are the whole list. All `environments` and `aliases` are
+checked, not only the selected ones. Names starting with `_` are yours, for notes,
+and are not checked. Nor is what is inside `provider_options`, `headers`,
+`capabilities` and `catalog_metadata`.
+
 ## Top-level keys
 
 | Key | Default | Meaning |
@@ -26,7 +43,7 @@ one top-level `prompt` or one or more named `prompts`.
 | `validation_fixtures` | — | Optional local accepted/rejected responses used by `--contract-check`; when set, include at least one `pass` and one `fail` expectation. |
 | `tools` | `[]` | Optional canonical tool definitions checked locally for portable names, descriptions, and parameter schemas. They are not sent to providers by this release. |
 | `presets` | `[]` | Shared provider-aware presets (list of strings). |
-| `save_responses` | `false` | `true`, `false`, or `failures`. |
+| `save_responses` | `false` | `true`, `false`, or `"failures"`. |
 | `stop_on` | none | `api-error`, `test-fail`, or `any-fail`. `none`, `null`, `false`, `0` and `""` mean never stop. Any other value is refused (`gate` reports `config_error` and exits 3). |
 | `fail_fast` | `false` | Legacy boolean equivalent to `stop_on: any-fail`. |
 | `max_requests` | — | Reject a run whose retry-expanded request maximum exceeds this. |
@@ -34,18 +51,19 @@ one top-level `prompt` or one or more named `prompts`.
 | `require_current_pricing` | `false` | Reject a paid run when any selected direct model or OpenRouter route has unknown, undated, or stale pricing. Mock fixtures are exempt. Use `--pricing-check` for remediation before running. |
 | `aliases` | `{}` | Named model definitions. |
 | `environments` | `{}` | Named shallow config overlays selected with `--env`. |
-| `approvals` | `[]` | Local `models approve` audit entries; ignored by benchmark runs. |
+| `approvals`, `removals` | `[]` | Local `models approve` and `models remove` audit entries; ignored by benchmark runs. |
+| `prompt_name` | — | Written by the tool into saved results and exported configs after `--prompt`. |
 
 ## `request`
 
 | Key | Default | Meaning |
 |---|---:|---|
 | `temperature` | `0` without `request` and `presets`; otherwise provider default | Sampling temperature, unless the model disables it. Without `request` and `presets` a run sends temperature 0 with `max_output_tokens` 256; otherwise it is sent only when set, by the request or a preset such as `low-latency`. |
-| `max_output_tokens` | `256` | Maximum generated tokens for native providers. `max_tokens` is accepted for compatibility. A value that is not a positive whole number makes the cost unknown. |
+| `max_output_tokens` | `256` | Maximum generated tokens for native providers. A whole number; zero or less makes the cost unknown. `max_tokens` is accepted for compatibility, and an explicit one wins over a preset's default. |
 | `system_prompt` | — | Shared system instructions. |
 | `input_images` | — | Explicit local PNG, JPEG, WEBP, or GIF fixtures for supported image-to-text routes. |
 | `provider_options` | `{}` | Provider request body fields; one object or `{all, provider}` maps (`openai_compatible` is valid for a custom OpenAI-style endpoint). On `anthropic` rows `speed` other than `standard` is refused. On `openai` rows with a bundled price, and on GPT-6, `service_tier` other than `default`, `standard` or `auto` is refused; GPT-6 and the bundled GPT-5.6 models also refuse `prompt_cache_retention` other than `30m`. On every route `max_tokens`, `max_completion_tokens` and `max_output_tokens` are refused; set `request.max_output_tokens`. On every route `model`, `messages` and `prompt` are refused, as are `input` and `instructions` with `adapter: openai_responses`, `system` on `anthropic`, `models` and `preset` on `openrouter`, and `contents`, `systemInstruction` and `system_instruction` on `gemini`: set the model in `models`, the prompt in `prompt` or your tests, and `request.system_prompt`. On every route `n` and `best_of` other than 1 are refused. On `gemini`, a `generationConfig.maxOutputTokens` that differs from it, a `generationConfig.candidateCount` other than 1, `generation_config`, `generationConfig.max_output_tokens` and `generationConfig.candidate_count` are refused too ([details](configuration.md)). |
-| `retry` | two attempts | `true` or an object described below. |
+| `retry` | two attempts | `true` (the defaults) or an object described below. |
 
 For the `mock` provider only, `response` supplies the returned text when it is
 not set on the model.

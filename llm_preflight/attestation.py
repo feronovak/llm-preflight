@@ -37,15 +37,13 @@ from .client import observed_model, reported_model
 from .config import (
     apply_environment,
     apply_migration_check,
-    apply_model_aliases,
-    apply_provider_presets,
     apply_smoke_mode,
     canonical_test_selector,
     load_config,
+    load_prepared_config,
     run_repetitions,
     select_custom_prompt,
     selected_profiles,
-    validate_config_validations,
 )
 from .contracts import provenance, selection_fingerprint, value_fingerprint
 from .git import run_git
@@ -695,11 +693,8 @@ def current_fingerprints(
     `routes_sha256` is then None.
     """
     selection = {**DEFAULT_SELECTION, **(selection or {})}
-    config = load_config(config_path)
+    config = load_prepared_config(config_path, selection["environment"])
     config["_source_config_path"] = str(config_path.resolve())
-    config = apply_environment(config, selection["environment"])
-    config = apply_provider_presets(apply_model_aliases(config))
-    validate_config_validations(config)
     unlisted = bool(config.get("discovery"))
     if unlisted and discovered is None:
         raise ValueError(

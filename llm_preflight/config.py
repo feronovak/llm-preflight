@@ -5,8 +5,9 @@ from __future__ import annotations
 import copy
 import json
 import re
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any, TypeGuard
+from typing import Any
 
 from . import constants
 from .catalog import duplicate_model_entry_error
@@ -23,71 +24,264 @@ from .redaction import redact_secrets
 
 
 def require_prompt_selection(config: dict[str, Any], profiles: Any) -> None:
-    """Refuse a config with no top-level prompt when no test is selected, and
-    one whose `prompt` is a list or an object."""
-    if "prompt" not in config and not profiles:
+    """Refuse a config with no top-level prompt when no test is selected."""
+    if profiles:
+        return
+    if "prompt" not in config:
         raise ValueError(
             "select a custom prompt before running the benchmark: use "
             "--prompt NAME or --tests NAME,..., or set 'profiles' in the config"
         )
-    require_text_prompt(config.get("prompt"))
+    if config["prompt"] is None:
+        raise ValueError("'prompt' must be a string, got null")
 
 
-def require_text_prompt(prompt: Any) -> None:
-    """Refuse a prompt that is a list or an object."""
-    if isinstance(prompt, (list, dict)):
-        kind = type(prompt).__name__
-        raise ValueError(f"'prompt' must be a string, got {kind}")  # noqa: TRY004
+# The settings table. A check refuses a value that is not what the setting
+# takes and names the setting; it never repeats a text value, which can be a
+# secret. Names starting with `_` are the user's own notes.
+_Check = Callable[[Any, str], None]
 
 
-def _is_string_list(value: Any) -> TypeGuard[list[str]]:
+def _is_number(value: Any) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def _is_integer(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _is_strings(value: Any) -> bool:
     return isinstance(value, list) and all(isinstance(item, str) for item in value)
 
 
-def _reject_number_or_boolean(config: dict[str, Any], key: str, expected: str) -> None:
-    value = config.get(key)
-    if isinstance(value, (bool, int, float)):
-        raise ValueError(f"'{key}' must be {expected}, got {type(value).__name__}")  # noqa: TRY004
+def _kind(
+    expected: str, accepts: Callable[[Any], bool], *, show: bool = False
+) -> _Check:
+    """`show` repeats a wrong scalar, for the counts that always did."""
 
-
-_CONTAINER = (list, dict)
-
-
-def _reject_unusable_values(config: dict[str, Any]) -> None:
-    """Name a discovery, provider, timeout or retry value that no run can read."""
-    _reject_number_or_boolean(config, "discovery", "a list")
-    for label, entry in _config_routes(config):
-        if isinstance(entry.get("provider"), _CONTAINER):
-            raise ValueError(f"'{label}.provider' must be a string")  # noqa: TRY004
-    if isinstance(config.get("timeout_seconds"), _CONTAINER):
-        raise ValueError("'timeout_seconds' must be a number")  # noqa: TRY004
-    prompts = config.get("prompts")
-    for owner in [config, *(prompts if isinstance(prompts, list) else [])]:
-        request = owner.get("request") if isinstance(owner, dict) else None
-        retry = request.get("retry") if isinstance(request, dict) else None
-        if isinstance(retry, dict) and isinstance(
-            retry.get("max_attempts"), _CONTAINER
-        ):
-            raise ValueError("'retry.max_attempts' must be a number")  # noqa: TRY004
-
-
-def _config_routes(config: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
-    """Each model entry, referenced alias and discovery source that is an object."""
-    aliases = config.get("aliases")
-    routes: list[tuple[str, Any]] = []
-    for index, entry in enumerate(config.get("models") or []):
-        if isinstance(entry, str) and isinstance(aliases, dict):
-            routes.append((f"aliases.{entry}", aliases.get(entry)))
+    def check(value: Any, path: str) -> None:
+        if accepts(value):
+            return
+        if show and not isinstance(value, (list, dict)):
+            got = json.dumps(value)
         else:
-            routes.append((f"models[{index}]", entry))
-    for index, source in enumerate(config.get("discovery") or []):
-        routes.append((f"discovery[{index}]", source))
-    return [(label, entry) for label, entry in routes if isinstance(entry, dict)]
+            got = "null" if value is None else type(value).__name__
+        raise ValueError(f"'{path}' must be {expected}, got {got}")
+
+    return check
 
 
-def validate_prompt_type(config: dict[str, Any]) -> None:
-    """Raise a config error when the prompt that runs is a number or boolean."""
-    _reject_number_or_boolean(config, "prompt", "a string")
+def _anything(value: Any, path: str) -> None:
+    """A setting that is checked elsewhere, or holds what a provider reported."""
+
+
+_TEXT = _kind("a string", lambda value: isinstance(value, str))
+_TEXT_OR_NULL = _kind("a string", lambda v: v is None or isinstance(v, str))
+_FLAG = _kind("true or false", lambda value: isinstance(value, bool))
+_NUMBER = _kind("a number", _is_number)
+_INTEGER = _kind("an integer", _is_integer)
+_INTEGER_OR_NULL = _kind("an integer", lambda v: v is None or _is_integer(v))
+_COUNT = _kind("a non-negative integer", _is_integer, show=True)
+_WORKERS = _kind("an integer of at least 1", _is_integer, show=True)
+_LIST = _kind("a list", lambda value: isinstance(value, list))
+_STRINGS = _kind("a list of strings", _is_strings)
+_OBJECT = _kind("an object", lambda value: isinstance(value, dict))
+_SELECTOR = _kind(
+    "a string or a list of strings",
+    lambda v: isinstance(v, str) or (_is_strings(v) and all(v)),
+)
+
+
+def _settings(table: dict[str, _Check]) -> _Check:
+    """An object that holds only the settings in `table`."""
+
+    def check(value: Any, path: str) -> None:
+        _OBJECT(value, path)
+        for name, setting in value.items():
+            if name.startswith("_"):
+                continue
+            where = f"{path}.{name}" if path else name
+            if name not in table:
+                raise ValueError(f"unknown setting '{where}'")
+            table[name](setting, where)
+
+    return check
+
+
+def _each(item: _Check) -> _Check:
+    def check(value: Any, path: str) -> None:
+        _LIST(value, path)
+        for index, entry in enumerate(value):
+            item(entry, f"{path}[{index}]")
+
+    return check
+
+
+def _named(item: _Check) -> _Check:
+    """An object whose keys are the user's names, such as aliases."""
+
+    def check(value: Any, path: str) -> None:
+        _OBJECT(value, path)
+        for name, entry in value.items():
+            if not name.startswith("_") or isinstance(entry, dict):
+                item(entry, f"{path}.{name}")
+
+    return check
+
+
+_RETRY_OBJECT = _settings(
+    {
+        "max_attempts": _INTEGER,
+        "initial_delay_seconds": _NUMBER,
+        "max_delay_seconds": _NUMBER,
+        "backoff_multiplier": _NUMBER,
+        "jitter_seconds": _NUMBER,
+        "retry_on": _STRINGS,
+    }
+)
+_TRUE_OR_OBJECT = _kind("true or an object", lambda v: isinstance(v, dict))
+
+
+def _retry(value: Any, path: str) -> None:
+    if value is not True:
+        _TRUE_OR_OBJECT(value, path)
+        _RETRY_OBJECT(value, path)
+
+
+_SYSTEM_PROMPT = _kind("a string or a list", lambda v: isinstance(v, (str, list)))
+_REQUEST = _settings(
+    {
+        "temperature": _NUMBER,
+        "max_output_tokens": _INTEGER,
+        "max_tokens": _INTEGER,
+        "system_prompt": _SYSTEM_PROMPT,
+        "input_images": _LIST,
+        "provider_options": _OBJECT,
+        "retry": _retry,
+        "response": _TEXT,
+    }
+)
+
+_MODEL = _settings(
+    {
+        "name": _TEXT_OR_NULL,
+        **dict.fromkeys(
+            (
+                "provider",
+                "model",
+                "adapter",
+                "base_url",
+                "api_version",
+                "deployment",
+                "deployment_type",
+                "max_tokens_parameter",
+                "catalog_type",
+                "catalog_confidence",
+                "response",
+            ),
+            _TEXT,
+        ),
+        # Prices are checked once resolved, because a bundled price can replace
+        # an owner's. The rest is what a catalogue reports.
+        **dict.fromkeys(
+            (
+                "input_cost_per_million",
+                "output_cost_per_million",
+                "cached_input_cost_per_million",
+                "cache_write_input_cost_per_million",
+                "pricing_tiers",
+                "pricing_metadata",
+                "catalog_metadata",
+                "created",
+                "owned_by",
+            ),
+            _anything,
+        ),
+        # null turns the provider's default key variable off.
+        "api_key_env": _TEXT_OR_NULL,
+        "headers": _OBJECT,
+        "capabilities": _OBJECT,
+        "capability_evidence": _LIST,
+        "context_length": _INTEGER_OR_NULL,
+        "max_output_tokens": _INTEGER_OR_NULL,
+        "supports_temperature": _FLAG,
+        "latency_seconds": _NUMBER,
+        "ttft_seconds": _NUMBER,
+    }
+)
+
+
+def _model_or_alias(value: Any, path: str) -> None:
+    if not isinstance(value, str):
+        _MODEL(value, path)
+
+
+_DISCOVERY = _settings(
+    {
+        "provider": _TEXT,
+        "limit": _INTEGER,
+        "include": _TEXT,
+        "exclude": _TEXT,
+        "sort": _TEXT,
+        "output_modalities": _SELECTOR,
+        "require_parameters": _STRINGS,
+        "base_url": _TEXT,
+        "api_key_env": _TEXT_OR_NULL,
+        "api_version": _TEXT,
+        "headers": _OBJECT,
+    }
+)
+
+_PROMPT = _settings(
+    {
+        "name": _TEXT,
+        "prompt": _TEXT,
+        "prompt_file": _TEXT,
+        "description": _TEXT,
+        "system_prompt": _SYSTEM_PROMPT,
+        "request": _REQUEST,
+        # null takes the top-level rule.
+        "validation": _kind("an object", lambda v: v is None or isinstance(v, dict)),
+        "validation_fixtures": _LIST,
+        "presets": _STRINGS,
+    }
+)
+
+_TOP_LEVEL: dict[str, _Check] = {
+    "name": _TEXT_OR_NULL,
+    "env_file": _TEXT,
+    # null reads as not set; a run that needs it is refused.
+    "prompt": _TEXT_OR_NULL,
+    "prompt_name": _TEXT,
+    "models": _each(_model_or_alias),
+    "discovery": _each(_DISCOVERY),
+    "prompts": _each(_PROMPT),
+    "profiles": _SELECTOR,
+    "repetitions": _COUNT,
+    "suite_repetitions": _COUNT,
+    "warmups": _COUNT,
+    "concurrency": _WORKERS,
+    "timeout_seconds": _NUMBER,
+    "request": _REQUEST,
+    "validation": _kind("an object", lambda v: v is None or isinstance(v, dict)),
+    "validation_fixtures": _LIST,
+    "tools": _LIST,
+    "presets": _STRINGS,
+    "save_responses": _kind(
+        'true, false or "failures"',
+        lambda v: isinstance(v, bool) or v == "failures",
+    ),
+    "stop_on": _anything,  # `_validate_stop_on` names the values
+    "fail_fast": _FLAG,
+    "max_requests": _INTEGER,
+    "max_estimated_cost_usd": _NUMBER,
+    "require_current_pricing": _FLAG,
+    "aliases": _named(_MODEL),
+    "approvals": _LIST,
+    "removals": _LIST,
+}
+_CONFIG = _settings(_TOP_LEVEL)
+_TOP_LEVEL["environments"] = _named(_CONFIG)
 
 
 def _drop_null_prompt(config: dict[str, Any]) -> None:
@@ -98,33 +292,20 @@ def _drop_null_prompt(config: dict[str, Any]) -> None:
 
 
 def benchmark_name(config: dict[str, Any]) -> str:
-    """The config's `name` as text. Any JSON value loads, so a result can hold it."""
+    """The config's `name`, or the default when it is unset or null."""
     name = config.get("name")
     return "llm-benchmark" if name is None else str(redact_secrets(name))
 
 
 def validate_config_shape(config: Any) -> None:
-    """Raise a config error naming the field when a config key has the wrong type.
+    """Refuse an unknown setting or a value of the wrong type, naming it.
 
-    Only values that failed with a traceback are rejected; falsy and iterable
-    values that earlier versions accepted still load. A null `prompt` beside
-    `prompts` is removed.
+    A null `prompt` beside `prompts` is removed first.
     """
     if not isinstance(config, dict):
         raise ValueError(f"config must be a JSON object, got {type(config).__name__}")  # noqa: TRY004
     _drop_null_prompt(config)
-    _reject_number_or_boolean(config, "models", "a list")
-    _reject_unusable_values(config)
-    profiles = config.get("profiles")
-    if profiles and not (
-        isinstance(profiles, str) or (_is_string_list(profiles) and all(profiles))
-    ):
-        raise ValueError("'profiles' must be a string or a list of strings")
-    presets = config.get("presets", [])
-    if not (isinstance(presets, (str, dict)) or _is_string_list(presets)):
-        raise ValueError(
-            f"'presets' must be a list of strings, got {type(presets).__name__}"
-        )
+    _CONFIG(config, "")
 
 
 def load_config(path: Path) -> dict[str, Any]:
@@ -134,13 +315,9 @@ def load_config(path: Path) -> dict[str, Any]:
     prompts = config.get("prompts", [])
     if "prompt" not in config and not prompts:
         raise ValueError("config requires 'prompt' or 'prompts'")
-    if not isinstance(prompts, list):
-        raise ValueError("'prompts' must be a list")  # noqa: TRY004
     prompt_names = []
     for index, prompt in enumerate(prompts):
-        if not isinstance(prompt, dict):
-            raise ValueError(f"prompts[{index}] must be an object")  # noqa: TRY004
-        if not isinstance(prompt.get("name"), str) or not prompt["name"]:
+        if not prompt.get("name"):
             raise ValueError(f"prompts[{index}] requires 'name'")
         if "prompt_file" in prompt:
             if "prompt" in prompt:
@@ -148,7 +325,7 @@ def load_config(path: Path) -> dict[str, Any]:
                     f"prompts[{index}] must use either 'prompt' or 'prompt_file'"
                 )
             prompt_file = prompt["prompt_file"]
-            if not isinstance(prompt_file, str) or not prompt_file:
+            if not prompt_file:
                 raise ValueError(f"prompts[{index}] requires a non-empty 'prompt_file'")
             prompt_path = Path(prompt_file)
             if prompt_path.is_absolute():
@@ -165,7 +342,7 @@ def load_config(path: Path) -> dict[str, Any]:
                     f"prompts[{index}].prompt_file does not exist or is not a file"
                 )
             prompt["prompt"] = resolved_prompt_path.read_text(encoding="utf-8")
-        if not isinstance(prompt.get("prompt"), str) or not prompt["prompt"]:
+        if not prompt.get("prompt"):
             raise ValueError(f"prompts[{index}] requires a non-empty 'prompt'")
         prompt_names.append(prompt["name"])
     if len(prompt_names) != len(set(prompt_names)):
@@ -178,7 +355,7 @@ def load_config(path: Path) -> dict[str, Any]:
             if model not in aliases:
                 raise ValueError(f"models[{index}] references unknown alias {model!r}")
             continue
-        if not isinstance(model, dict) or "model" not in model:
+        if "model" not in model:
             raise ValueError(f"models[{index}] requires 'model'")
     _prepare_config_image_inputs(config, config_dir)
     return config
@@ -189,33 +366,17 @@ def _prepare_config_image_inputs(
 ) -> None:
     if base_dir is None and isinstance(config.get("_config_dir"), str):
         base_dir = Path(config["_config_dir"])
-    request = config.get("request")
-    if request is not None:
-        if not isinstance(request, dict):
-            raise ValueError("request must be an object")
+    scopes = [("request", config.get("request"))]
+    scopes += [
+        (f"prompts[{index}].request", prompt.get("request"))
+        for index, prompt in enumerate(config.get("prompts", []))
+    ]
+    for location, request in scopes:
+        if request is None:
+            continue
         if request.get("input_images") and base_dir is not None:
             config["_config_dir"] = str(base_dir)
-        prepare_image_inputs(request, base_dir, "request")
-    for index, prompt in enumerate(config.get("prompts", [])):
-        if isinstance(prompt, dict) and "request" in prompt:
-            if not isinstance(prompt["request"], dict):
-                raise ValueError(f"prompts[{index}].request must be an object")
-            if prompt["request"].get("input_images") and base_dir is not None:
-                config["_config_dir"] = str(base_dir)
-            prepare_image_inputs(
-                prompt["request"], base_dir, f"prompts[{index}].request"
-            )
-
-
-def _prompt_presets(prompt: dict[str, Any]) -> list[str]:
-    """A prompt's `presets` as a list; falsy is unset, a number is a config error."""
-    presets = prompt.get("presets") or []
-    if isinstance(presets, (int, float)):
-        raise ValueError(  # noqa: TRY004
-            f"'presets' of prompt {prompt['name']!r} must be a list of strings, "
-            f"got {type(presets).__name__}"
-        )
-    return list(presets)
+        prepare_image_inputs(request, base_dir, location)
 
 
 def select_custom_prompt(config: dict[str, Any], name: str) -> dict[str, Any]:
@@ -230,7 +391,7 @@ def select_custom_prompt(config: dict[str, Any], name: str) -> dict[str, Any]:
     selected["prompt"] = prompt["prompt"]
     # Same merge as the prompt under --tests: prompt fields replace the parent
     # request, then prompt presets and top-level presets fill only keys left unset.
-    presets = _prompt_presets(prompt)
+    presets = list(prompt.get("presets", []))
     if "request" in prompt or presets or prompt.get("system_prompt"):
         selected["request"] = profile_request_options(
             dict(selected.get("request") or {}),
@@ -291,9 +452,8 @@ def custom_prompt_profile(
         profile["_inherits_validation"] = True
     if "request" in prompt:
         profile["request"] = dict(prompt["request"])
-    presets = _prompt_presets(prompt)
     if "presets" in prompt:
-        profile["presets"] = presets
+        profile["presets"] = list(prompt["presets"])
     if prompt.get("system_prompt"):
         profile["system_prompt"] = prompt["system_prompt"]
     return profile
@@ -410,7 +570,7 @@ def _validate_regex(pattern: Any, location: str) -> None:
 def _validate_stop_on(config: dict[str, Any]) -> None:
     """Refuse a stop rule the run would silently never apply."""
     stop_on = config.get("stop_on")
-    if stop_on and stop_on not in ("none", *constants.STOP_ON_MODES):
+    if stop_on not in (None, False, "", "none", *constants.STOP_ON_MODES):
         raise ValueError(
             f"'stop_on' must be one of {', '.join(constants.STOP_ON_MODES)}, "
             f"got {json.dumps(stop_on)}"
@@ -617,17 +777,12 @@ def apply_environment(config: dict[str, Any], name: str | None) -> dict[str, Any
     if not name:
         return config
     environments = config.get("environments", {})
-    if not isinstance(environments, dict):
-        raise ValueError("'environments' must be an object")  # noqa: TRY004
     if name not in environments:
         raise ValueError(f"unknown environment {name!r}")
     updated = copy.deepcopy(config)
-    overlay = environments[name]
-    if not isinstance(overlay, dict):
-        raise ValueError(f"environments.{name} must be an object")  # noqa: TRY004
-    for key, value in overlay.items():
+    for key, value in environments[name].items():
         updated[key] = copy.deepcopy(value)
-    validate_config_shape(updated)
+    _drop_null_prompt(updated)
     return updated
 
 
@@ -649,7 +804,7 @@ def apply_model_aliases(config: dict[str, Any]) -> dict[str, Any]:
 
 
 def apply_provider_presets(config: dict[str, Any]) -> dict[str, Any]:
-    presets = [str(preset) for preset in config.get("presets", [])]
+    presets = config.get("presets", [])
     if not presets:
         return config
     unknown = sorted(set(presets) - SUPPORTED_PRESETS)
@@ -659,6 +814,22 @@ def apply_provider_presets(config: dict[str, Any]) -> dict[str, Any]:
     updated = copy.deepcopy(config)
     updated["request"] = expand_presets(updated.get("request", {}), presets)
     return updated
+
+
+def prepare_config(
+    config: dict[str, Any], environment: str | None = None
+) -> dict[str, Any]:
+    """The config a command acts on: checked, with its environment, aliases and
+    presets applied. `gate` and the run must not differ here."""
+    validate_config_shape(config)
+    config = apply_environment(config, environment)
+    config = apply_provider_presets(apply_model_aliases(config))
+    validate_config_validations(config)
+    return config
+
+
+def load_prepared_config(path: Path, environment: str | None = None) -> dict[str, Any]:
+    return prepare_config(load_config(path), environment)
 
 
 def load_json(path: Path) -> dict[str, Any]:

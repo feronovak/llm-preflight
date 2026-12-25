@@ -18,6 +18,7 @@ from llm_preflight.commands import canary as canary_commands
 from llm_preflight.commands import common
 from llm_preflight.commands import init as init_command
 from llm_preflight.commands import run as run_command
+from llm_preflight.config import load_prepared_config
 
 
 def test_interactive_selection_accepts_providers_families_profiles_and_repetitions(
@@ -1446,19 +1447,6 @@ def test_pricing_refresh_rejects_bad_alias_as_config_error(
     assert "aliases.fast" in err
     assert "Traceback" not in err
     assert config.read_text() == text
-
-
-@pytest.mark.parametrize("aliases", ["[]", '{"old":"x"}'], ids=["list", "unused-bad"])
-def test_pricing_refresh_ignores_unused_or_odd_aliases_for_inline_rows(
-    monkeypatch, tmp_path, capsys, aliases
-):
-    rows = '"models":[{"provider":"openai_compatible","model":"m"}]'
-    config = tmp_path / "inline.json"
-    config.write_text(f'{{"prompt":"ok","aliases":{aliases},{rows}}}')
-
-    _run_pricing_refresh(monkeypatch, str(config), "--offline")
-
-    assert capsys.readouterr().out.strip() == "Pricing changes: 0"
 
 
 def test_pricing_refresh_unknown_alias_string_stays_config_error(
@@ -3544,8 +3532,8 @@ def test_main_dry_run_redacts_secrets(monkeypatch, tmp_path, capsys):
         '{"prompt":"hello","models":[{"provider":"openai_compatible",'
         '"model":"fake","base_url":"https://example.test",'
         '"headers":{"Authorization":"Bearer dry-run-redaction-secret"},'
-        '"api_token":"dry-run-redaction-secret"}],'
-        '"request":{"temperature":0,"metadata_token":"dry-run-redaction-secret",'
+        '"_api_token":"dry-run-redaction-secret"}],'
+        '"request":{"temperature":0,"_metadata_token":"dry-run-redaction-secret",'
         '"system_prompt":"obey sk-alpha"}}'
     )
 
@@ -3559,8 +3547,8 @@ def test_main_dry_run_redacts_secrets(monkeypatch, tmp_path, capsys):
     assert "dry-run-redaction-secret" not in output
     assert "sk-alpha" not in output
     parsed = json.loads(output)
-    assert parsed["models"][0]["api_token"] == "[REDACTED]"
-    assert parsed["request"]["metadata_token"] == "[REDACTED]"
+    assert parsed["models"][0]["_api_token"] == "[REDACTED]"
+    assert parsed["request"]["_metadata_token"] == "[REDACTED]"
 
 
 def test_main_can_skip_default_env_file(monkeypatch, tmp_path):
@@ -5498,7 +5486,7 @@ def test_environment_overlay_with_malformed_presets_is_a_config_error(
 
     err = capsys.readouterr().err
     assert exc.value.code == 2
-    assert "'presets' must be a list of strings" in err
+    assert "'environments.ci.presets' must be a list of strings" in err
 
 
 @pytest.mark.parametrize(
@@ -5526,7 +5514,7 @@ def test_environment_overlay_with_numeric_models_or_prompt_is_a_config_error(
 
     err = capsys.readouterr().err
     assert exc.value.code == 2
-    assert f"'{next(iter(overlay))}' must be" in err
+    assert f"'environments.ci.{next(iter(overlay))}' must be" in err
     assert "Traceback" not in err
 
 
@@ -5571,84 +5559,13 @@ def test_numeric_prompt_with_selected_tests_is_a_config_error(
     assert code == 2
 
 
-_REPLACEMENT_CONFIGS = {
-    "prompt-flag": (
-        {"prompts": [{"name": "a", "prompt": "hi"}]},
-        ["--prompt", "a"],
-    ),
-    "env": ({"environments": {"ci": {"prompt": "hi"}}}, ["--env", "ci"]),
-}
-
-
-@pytest.mark.parametrize("mode", [["--dry-run"], ["--doctor"], ["--no-save"]])
-@pytest.mark.parametrize("replacement", sorted(_REPLACEMENT_CONFIGS))
-@pytest.mark.parametrize("prompt", [5, False, 0])
-def test_replaced_numeric_prompt_keeps_its_exit_codes(
-    monkeypatch, tmp_path, capsys, prompt, replacement, mode
-):
-    extra, flags = _REPLACEMENT_CONFIGS[replacement]
-    codes = []
-    for base in ("hi", prompt):
-        config = tmp_path / f"{len(codes)}.json"
-        config.write_text(json.dumps({"prompt": base, "models": _MOCK_MODELS, **extra}))
-        codes.append(_exit_code(monkeypatch, capsys, [str(config), *flags, *mode]))
-
-    assert codes[1] == codes[0]
-
-
-@pytest.mark.parametrize(
-    "extra", [{"prompt": "hi"}, {"prompt": None}, {"prompt": ""}], ids=str
-)
-def test_string_null_and_empty_prompt_still_dry_run(
-    monkeypatch, tmp_path, capsys, extra
-):
+@pytest.mark.parametrize("extra", [{"prompt": "hi"}, {"prompt": ""}], ids=str)
+def test_string_and_empty_prompt_still_dry_run(monkeypatch, tmp_path, capsys, extra):
     config = tmp_path / "benchmark.json"
     config.write_text(json.dumps({"models": _MOCK_MODELS, **extra}))
     monkeypatch.setattr(sys, "argv", ["llm-preflight", str(config), "--dry-run"])
 
     cli.main()
-
-    assert "Traceback" not in capsys.readouterr().err
-
-
-@pytest.mark.parametrize("flag", ["--dry-run", "--doctor"])
-@pytest.mark.parametrize("presets", [None, False, 0, "", {}])
-def test_selected_prompt_with_unset_presets_is_not_a_traceback(
-    monkeypatch, tmp_path, capsys, presets, flag
-):
-    config = tmp_path / "benchmark.json"
-    config.write_text(
-        json.dumps(
-            {
-                "models": _MOCK_MODELS,
-                "profiles": "a",
-                "prompts": [{"name": "a", "prompt": "x", "presets": presets}],
-            }
-        )
-    )
-    monkeypatch.setattr(sys, "argv", ["llm-preflight", str(config), flag])
-
-    try:
-        cli.main()
-    except SystemExit as exc:
-        assert not exc.code
-
-    assert "Traceback" not in capsys.readouterr().err
-
-
-@pytest.mark.parametrize("flag", ["--dry-run", "--doctor"])
-@pytest.mark.parametrize(
-    "extra", [{"presets": ""}, {"presets": {}}, {"presets": {"structured": True}}]
-)
-def test_top_level_empty_presets_still_load(monkeypatch, tmp_path, capsys, extra, flag):
-    config = tmp_path / "benchmark.json"
-    config.write_text(json.dumps({"prompt": "hi", "models": _MOCK_MODELS, **extra}))
-    monkeypatch.setattr(sys, "argv", ["llm-preflight", str(config), flag])
-
-    try:
-        cli.main()
-    except SystemExit as exc:
-        assert not exc.code
 
     assert "Traceback" not in capsys.readouterr().err
 
@@ -5676,7 +5593,7 @@ def test_prompt_selected_with_numeric_presets_is_a_config_error(
 
     err = capsys.readouterr().err
     assert exc.value.code == 2
-    assert "prompt 'a'" in err
+    assert "'prompts[0].presets' must be" in err
     assert "Traceback" not in err
 
 
@@ -5802,7 +5719,9 @@ def test_shipped_request_cap_examples_dry_run_exit_0(monkeypatch, capsys, exampl
 
 
 @pytest.mark.parametrize("key", ["max_requests", "max_estimated_cost_usd"])
-@pytest.mark.parametrize("value", ["nan", "inf", pytest.param(10**400, id="huge-int")])
+@pytest.mark.parametrize(
+    "value", [float("nan"), float("inf"), pytest.param(10**400, id="huge-int")]
+)
 def test_dry_run_rejects_a_non_finite_cap_like_the_live_run(
     monkeypatch, tmp_path, capsys, key, value
 ):
@@ -5814,7 +5733,7 @@ def test_dry_run_rejects_a_non_finite_cap_like_the_live_run(
         monkeypatch, capsys, str(config), "--dry-run", "--json", "--no-env-file"
     )
     assert live[0] == dry[0] == 2
-    assert f"{key} must be a number" in dry[2]
+    assert key in dry[2] and "must be" in dry[2]
     assert dry[2] == live[2]
     assert dry[1] == ""
 
@@ -6605,9 +6524,7 @@ def test_canary_approve_refuses_a_ceiling_below_one_run_and_writes_nothing(
     monkeypatch, tmp_path, capsys
 ):
     approval = tmp_path / "canary.approval.json"
-    plan = planning.dry_run_plan(
-        planning.load_candidate_config(_canary_config(tmp_path)), None
-    )
+    plan = planning.dry_run_plan(load_prepared_config(_canary_config(tmp_path)), None)
     too_small = str(plan["maximum_estimated_cost_usd"] / 2)
 
     with pytest.raises(SystemExit) as exc:
@@ -7818,9 +7735,7 @@ def test_canary_run_refuses_a_tests_selection_over_the_request_cap(
 ):
     config = _canary_budget_config(tmp_path, 2)
     assert (
-        planning.dry_run_plan(planning.load_candidate_config(config), None)[
-            "possible_requests"
-        ]
+        planning.dry_run_plan(load_prepared_config(config), None)["possible_requests"]
         == 2
     )
 
@@ -7834,7 +7749,7 @@ def test_canary_run_budgets_the_tests_selection_not_the_default(
     monkeypatch, tmp_path, capsys
 ):
     config = _canary_budget_config(tmp_path, 6, profiles="all")
-    migrated = planning.load_candidate_config(config)
+    migrated = load_prepared_config(config)
     assert planning.dry_run_plan(migrated, None)["possible_requests"] > 6
     assert (
         planning.dry_run_plan(migrated, "exact-routing-check")["possible_requests"] == 6
@@ -8794,65 +8709,6 @@ def test_wrong_shape_exits_2(monkeypatch, tmp_path, capsys, argv, files):
     assert raised.value.code == 2
     assert "error:" in capsys.readouterr().err
     assert not (tmp_path / "out.json").exists()
-
-
-def _run_numeric_model(monkeypatch, tmp_path, entry):
-    """A live run of model ID 1, answered in process; returns exit code and bodies."""
-    sent = []
-    chunk = {"choices": [{"delta": {"content": "ok"}, "finish_reason": "stop"}]}
-    usage = {"choices": [], "usage": {"prompt_tokens": 1, "completion_tokens": 1}}
-    reply = f"data: {json.dumps(chunk)}\n\ndata: {json.dumps(usage)}\n\n"
-
-    def fake_open(request, timeout):
-        sent.append(json.loads(request.data))
-        return io.BytesIO((reply + "data: [DONE]\n\n").encode())
-
-    monkeypatch.setattr("llm_preflight.client.open_public_url", fake_open)
-    monkeypatch.setattr(
-        "llm_preflight.security.socket.getaddrinfo",
-        lambda *_a, **_k: [(2, 1, 6, "", ("93.184.216.34", 443))],
-    )
-    monkeypatch.chdir(tmp_path)
-    config = {"prompt": "hi", "models": [{**entry, "model": 1}]}
-    (tmp_path / "config.json").write_text(json.dumps(config), encoding="utf-8")
-    monkeypatch.setattr(sys, "argv", ["llm-preflight", "config.json", "--no-save"])
-    try:
-        cli.main()
-    except SystemExit as exc:
-        return exc.code, sent
-    return 0, sent
-
-
-def test_numeric_model_id_still_runs_on_a_compatible_route(monkeypatch, tmp_path):
-    entry = {
-        "provider": "openai_compatible",
-        "base_url": "https://example.com/v1",
-        "input_cost_per_million": 1,
-        "output_cost_per_million": 1,
-    }
-
-    code, sent = _run_numeric_model(monkeypatch, tmp_path, entry)
-
-    assert code == 0
-    assert sent[0]["model"] == 1
-
-
-def test_numeric_model_id_on_an_owner_priced_foundry_route_is_not_refused(
-    monkeypatch, tmp_path, capsys
-):
-    monkeypatch.setenv("FOUNDRY_API_KEY", "fake-key")
-    entry = {
-        "provider": "foundry",
-        "base_url": "https://r.services.ai.azure.com/openai/v1",
-        "deployment": "d",
-        "deployment_type": "global",
-        "input_cost_per_million": 1,
-        "output_cost_per_million": 1,
-    }
-
-    _run_numeric_model(monkeypatch, tmp_path, entry)
-
-    assert "must be a string" not in capsys.readouterr().err
 
 
 def _run_catalog_test(monkeypatch, tmp_path, approved):

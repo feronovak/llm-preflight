@@ -4,12 +4,17 @@ All notable changes to this project are documented here.
 
 ## Unreleased
 
+### Removed
+
+- Breaking: `catalog refresh` (and `watch-new`) no longer takes `--test`, `--interactive`, `--smoke`, `--tests`, `--dry-run`, `--no-save` or `--output-dir`, so it only reads provider metadata. Each flag now exits 2 and names what to use: `catalog prepare`, then a run of the plan it writes, and `models approve` or `--approve-to`. See [removed in 3.0.0](docs/reference/cli.md#removed-in-300).
+
 ### Deprecated
 
-- 3.0.0 removes `--test`, `--interactive`, `--smoke`, `--tests`, `--dry-run`, `--no-save` and `--output-dir` from `catalog refresh`, and the names `watch-new`, `approve-model`, `--init`, `--fail-fast` and `--profiles`. They still work, and now print a notice on standard error saying what to use instead. See [removed in 3.0.0](docs/reference/cli.md#removed-in-300).
+- 3.0.0 removes the names `watch-new`, `approve-model`, `--init`, `--fail-fast` and `--profiles`. They still work, and now print a notice on standard error saying what to use instead. See [removed in 3.0.0](docs/reference/cli.md#removed-in-300).
 
 ### Changed
 
+- A model selection that matches nothing in `catalog prepare`, `catalog probe` or the list of models to approve now reads `model selector '...' matched no models`, as in `--interactive`.
 - `catalog prepare` now writes your approved models into the candidate plan, so one run compares new models with them. That run also calls the approved models, so it costs more and counts them toward the request and cost limits. See [model lifecycle commands](docs/reference/cli.md#model-lifecycle-commands).
 
 ### Added

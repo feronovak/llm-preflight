@@ -133,7 +133,7 @@ critical-paths:       # a wrong verdict here ships a cost or trust figure users 
   - llm_preflight/commands/run.py # it starts the main paid run and sets the --ci, --doctor, --dry-run and comparison exit codes
   - llm_preflight/commands/audit.py # it sets the --audit-source --ci exit code
   - llm_preflight/commands/canary.py # it approves and starts paid runs and sets the canary exit code
-  - llm_preflight/commands/catalog.py # it starts paid runs and probes and sets their exit code
+  - llm_preflight/commands/catalog.py # it starts paid probes and writes the configs paid runs use
   - llm_preflight/commands/common.py # it maps a decision to an exit code and takes consent to exceed the request cap
   - llm_preflight/commands/draft_contract.py # it sets the draft-contract exit code
   - llm_preflight/commands/gate.py # it sets the gate exit code

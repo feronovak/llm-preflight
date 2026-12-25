@@ -580,6 +580,33 @@ def matching_models(models: list[dict[str, Any]], selector: str) -> set[int]:
     }
 
 
+def pick_models(
+    models: list[dict[str, Any]],
+    answer: str,
+    selected_numbers: Callable[[str, int], list[int]],
+    on_empty: list[dict[str, Any]] | None = None,
+) -> list[dict[str, Any]]:
+    """The models an answer names by number, provider, family or `all`.
+
+    An empty answer gives `on_empty`, or no model.
+    """
+    answer = answer.strip()
+    if not answer:
+        return list(on_empty or [])
+    if answer.casefold() == "all":
+        return list(models)
+    indexes: set[int] = set()
+    for selector in (part.strip() for part in answer.split(",") if part.strip()):
+        if selector.isdigit():
+            indexes.update(selected_numbers(selector, len(models)))
+            continue
+        matches = matching_models(models, selector)
+        if not matches:
+            raise ValueError(f"model selector {selector!r} matched no models")
+        indexes.update(matches)
+    return [model for index, model in enumerate(models) if index in indexes]
+
+
 def model_name_suffix(model: dict[str, Any], models: list[dict[str, Any]]) -> str:
     """` (name)` when another entry of `models` shares this provider and model."""
     identity = (_provider_of(model), model["model"])

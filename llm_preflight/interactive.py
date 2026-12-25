@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from .catalog import matching_models, model_name_suffix
+from .catalog import model_name_suffix, pick_models
 from .contracts import (
     check_contract,
     contract_fixtures_declared,
@@ -107,29 +107,15 @@ def _choose_models(
         ):
             show(model_answer[6:].strip())
             raise _Repeat
-        _selected_numbers = services.selected_numbers
-        if not model_answer and previous is not None:
-            return previous
-        if not model_answer or model_answer.casefold() == "all":
-            return models
-        else:
-            selected_indexes: set[int] = set()
-            selectors = [
-                item.strip() for item in model_answer.split(",") if item.strip()
-            ]
-            if not selectors:
-                raise ValueError("choose at least one model")
-            for selector in selectors:
-                if selector.isdigit():
-                    selected_indexes.update(_selected_numbers(selector, len(models)))
-                    continue
-                matches = matching_models(models, selector)
-                if not matches:
-                    raise ValueError(f"model selector {selector!r} matched no models")
-                selected_indexes.update(matches)
-            return [
-                model for index, model in enumerate(models) if index in selected_indexes
-            ]
+        picked = pick_models(
+            models,
+            model_answer,
+            services.selected_numbers,
+            on_empty=models if previous is None else previous,
+        )
+        if not picked:
+            raise ValueError("choose at least one model")
+        return picked
 
     chosen = _choice(
         "Select models (numbers, provider, provider/family, or all): ",
@@ -292,8 +278,6 @@ def select_interactively(
     output_fn: Callable[[str], None] = print,
     color: bool = False,
     clear_fn: Callable[[], None] | None = None,
-    selected_models: list[dict[str, Any]] | None = None,
-    selected_profile_selector: str | None = None,
     prepare_only: bool = False,
     workflow: bool = False,
     owner_models: list[dict[str, Any]] | None = None,
@@ -318,8 +302,6 @@ def select_interactively(
                 output_fn=output_fn,
                 color=color,
                 clear_fn=clear_fn,
-                selected_models=selected_models,
-                selected_profile_selector=selected_profile_selector,
                 prepare_only=prepare_only,
                 workflow=workflow,
                 owner_models=owner_models,
@@ -341,8 +323,6 @@ def _select_once(
     output_fn: Callable[[str], None] = print,
     color: bool = False,
     clear_fn: Callable[[], None] | None = None,
-    selected_models: list[dict[str, Any]] | None = None,
-    selected_profile_selector: str | None = None,
     prepare_only: bool = False,
     workflow: bool = False,
     previous_choices: dict[int, Any] | None = None,
@@ -359,11 +339,7 @@ def _select_once(
     if clear_fn:
         clear_fn()
     models = (
-        available_models
-        if available_models is not None
-        else selected_models
-        if selected_models is not None
-        else resolve_models(config)
+        available_models if available_models is not None else resolve_models(config)
     )
     if not models:
         raise ValueError("model discovery returned no models")
@@ -372,20 +348,12 @@ def _select_once(
     while stage < 4:
         try:
             if stage == 0:
-                choices[0] = (
-                    selected_models
-                    if selected_models is not None
-                    else _choose_models(
-                        models, services, input_fn, output_fn, color, choices.get(0)
-                    )
+                choices[0] = _choose_models(
+                    models, services, input_fn, output_fn, color, choices.get(0)
                 )
             elif stage == 1:
-                choices[1] = (
-                    selected_profile_selector
-                    if selected_profile_selector is not None
-                    else _choose_tests(
-                        config, services, input_fn, output_fn, color, choices.get(1)
-                    )
+                choices[1] = _choose_tests(
+                    config, services, input_fn, output_fn, color, choices.get(1)
                 )
             elif stage == 2:
                 selector = choices[1]
@@ -406,13 +374,7 @@ def _select_once(
                     services, input_fn, output_fn, color, choices.get(3, "any-fail")
                 )
         except _Back:
-            available = [
-                index
-                for index in range(stage)
-                if not (index == 0 and selected_models is not None)
-                and not (index == 1 and selected_profile_selector is not None)
-            ]
-            stage = available[-1] if available else stage
+            stage = max(stage - 1, 0)
             continue
         stage += 1
     selected_models, profile_selector, repetitions, stop_on = (

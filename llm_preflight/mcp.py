@@ -59,7 +59,8 @@ only Anthropic Messages calls in Python.
 To check a planned swap, pass `to` with the new model ID to `audit_source`, as
 the CLI's `--audit-source . --to MODEL` does: every checked call of that
 model's provider is judged against it. A model the check has no rules for is a
-tool error that lists the choices.
+tool error that lists the choices. `to` changes only `call_sites` and
+`call_summary`, never `decision`.
 
 Verdicts can come from the workspace's models data file
 (`.llm-preflight/models.json`), which replaces bundled rows and which anyone who

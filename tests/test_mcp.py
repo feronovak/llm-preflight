@@ -4125,3 +4125,4 @@ def test_safe_workflow_names_the_swap_target():
 
     assert "pass `to`" in flat
     assert "`--audit-source . --to MODEL`" in flat
+    assert "`to` changes only `call_sites` and `call_summary`, never `decision`" in flat

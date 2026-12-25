@@ -29,6 +29,7 @@ All notable changes to this project are documented here.
 
 ### Fixed
 
+- Breaking: `--ci` no longer passes on a stale row in your models data file for an alias the bundled snapshot reports as `alias_unmapped`. It now exits 3, as it does without the file, and the `stale` verdict lists the `alias_candidates`. This covers `--audit-source`, `--dry-run` and `migrate`. See [exit codes](docs/guides/retirements.md#exit-codes).
 - Breaking: call-site check: two requests the API rejects were `ok` and are now `still_breaks`: a prefill whose written text ends in a space, tab or line break, on a model that takes a prefill, and `thinking` `enabled` without `budget_tokens`. With `--ci --fail-on-call-sites` such a call now exits 1. See [calls that still break after a swap](docs/guides/retirements.md#calls-that-still-break-after-a-swap).
 - Breaking: call-site check: a call with a `**kwargs` that cannot be read is no longer `still_breaks` on a setting written beside it, which an `extra_body` in the `**kwargs` may replace; it is `needs_review`. With `--ci --fail-on-call-sites`, such a call exited 1 and now exits 0.
 - `retirement-pr` no longer prints a locale such as `sk-SK` as `[REDACTED]` where it is a folder name or ends a file name with at most one short extension (`locales/sk-SK/`, `sk-SK.json`), so the Action can commit such files. Other forms, such as `sk-SK.messages.json`, and any other text that reads like a key are still masked.

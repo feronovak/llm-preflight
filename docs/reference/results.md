@@ -106,6 +106,7 @@ an [overlay row](configuration.md#your-own-model-rows) answered.
 | `data_source` | retirement verdicts (audit, doctor, dry run, migrate) and `pricing_coverage.models[]` (dry run, `--pricing-check`) | `bundled`, `overlay`, or `null` when neither answered (no row, or a config or catalog price). |
 | `data_age_days` | the same | Days since the row's `as_of`, or `null`. |
 | `bundled_status` | retirement verdicts | What the bundled row says, when an overlay row replaces it. |
+| `alias_candidates` | `alias_unmapped` verdicts, and `stale` ones from an overlay row on an alias the bundle cannot map | The dated snapshot rows the alias may stand for. |
 | `replacement_chain` | retirement verdicts naming a replacement | `[{model, status}]`, following each row's replacement and stopping at a repeat. `unknown` means no retirement row, so it is not verified. |
 | `models_data` | top level of the same outputs | The overlay file in use, or `null`. |
 

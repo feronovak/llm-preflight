@@ -53,7 +53,8 @@ select the MCP executable explicitly from the published package:
 }
 ```
 
-Replace the workspace path with the repository the server may read. The PyPI
+Replace the workspace path with the repository the server may read; a live paid
+run also writes its result to `results/` inside it. The PyPI
 package and MCP executable have different names, so this form selects the
 executable explicitly. The same server also starts as
 `uvx llm-preflight==VERSION mcp --workspace /absolute/path/to/repository` with a
@@ -416,7 +417,11 @@ file. A live run needs approval in one of two ways:
   `{"action": "accept", "content": {"confirm": true}}`. One answer starts at
   most one run. The server asks again when 15 minutes have passed, when the
   config, env-file path, models or maximum cost changed, and after a restart.
-  Any other answer sends nothing and is a tool error.
+  Any other answer sends no model request and is a tool error; with
+  `discovery`, the question itself has already sent catalog requests with the
+  provider key. A model whose `base_url` is not its provider's own is named
+  with its masked host. A config that a run would refuse for its validation
+  fixtures or a missing prompt selection is refused without a question.
 - **`confirm_paid_run: true`.** It starts the run without a question. On
   standard `2025-06-18` clients it is the only way. It is an
   agent-supplied boolean, not proof of user approval. Keep client-side tool

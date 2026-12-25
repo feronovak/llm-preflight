@@ -551,6 +551,20 @@ def _take_approval(params: dict[str, Any], digest: str) -> bool:
     return expiry > time.monotonic() and asked == digest
 
 
+def _route(model: dict[str, Any]) -> str:
+    """A model as the question names it, with its host when not the provider's."""
+    from .providers import PROVIDER_DEFAULTS
+    from .redaction import mask_base_url
+
+    provider = model.get("provider", "openai_compatible")
+    name = f"{provider}/{model['model']}"
+    base_url = model.get("base_url")
+    own = PROVIDER_DEFAULTS.get(provider, {}).get("base_url", "")
+    if base_url is None or str(base_url).rstrip("/") == own.rstrip("/"):
+        return name
+    return f"{name} at {mask_base_url(base_url)}"
+
+
 def _question(
     models: list[dict[str, Any]], budget: dict[str, Any], digest: str
 ) -> dict[str, Any]:
@@ -558,10 +572,7 @@ def _question(
 
     token = secrets.token_hex(16)
     _APPROVALS[token] = (time.monotonic() + _APPROVAL_SECONDS, digest)
-    names = ", ".join(
-        f"{model.get('provider', 'openai_compatible')}/{model['model']}"
-        for model in models
-    )
+    names = ", ".join(_route(model) for model in models)
     cost = budget["maximum_estimated_cost_usd"]
     message = (
         f"This preflight can make paid provider requests: up to "
@@ -599,6 +610,7 @@ def _paid_run(
     """Run a live preflight once the user approved it, and save the result."""
     from . import catalog, runner
     from . import plan as planning
+    from .config import require_prompt_selection
 
     confirmed = arguments.get("confirm_paid_run") is True
     if not confirmed:
@@ -623,10 +635,13 @@ def _paid_run(
         if _answer(params) is False:
             _APPROVALS.pop(str(params.get("requestState")), None)
             return _tool_result(
-                {"error": "the paid run was not approved; nothing was sent"},
+                {"error": "the paid run was not approved; no model request was sent"},
                 error=True,
                 standard=standard,
             )
+    # What a run would refuse without a provider is refused before the question.
+    runner.require_passing_contract(config)
+    require_prompt_selection(config, config.get("profiles"))
     results = _path("results", workspace)
     config_path = Path(config["_source_config_path"])
     env_path = _env_path(arguments, config_path, workspace, config)

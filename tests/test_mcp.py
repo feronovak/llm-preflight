@@ -3926,3 +3926,126 @@ def test_agent_guidance_lets_the_server_ask_the_user(tmp_path):
             "without confirm_paid_run" in flat
         )
         assert "elicitation" in flat
+
+
+def _served_paid_run(monkeypatch, capsys, workspace, name):
+    """A confirmed paid run of a config called `name`, through the server."""
+    _paid_config(workspace, name=name)
+    call = {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "tools/call",
+        "params": {
+            "name": "run_preflight",
+            "arguments": {"config": "benchmark.json", "confirm_paid_run": True},
+        },
+    }
+    [reply] = _serve(monkeypatch, capsys, workspace, [json.dumps(call)])
+    return reply["result"]["structuredContent"]
+
+
+# Names whose file name reads like a key once the run id follows them.
+_KEY_LIKE_NAMES = ["xai-smoke-test", "xai grok check", "summary-sk", "sk support"]
+
+
+@pytest.mark.usefixtures("discovery")
+@pytest.mark.parametrize("name", _KEY_LIKE_NAMES)
+def test_reply_names_the_saved_file(tmp_path, monkeypatch, capsys, name):
+    content = _served_paid_run(monkeypatch, capsys, tmp_path, name)
+
+    assert (tmp_path / content["result_path"]).is_file()
+
+
+@pytest.mark.usefixtures("discovery")
+@pytest.mark.parametrize("name", _KEY_LIKE_NAMES)
+def test_save_error_names_the_partial_file(tmp_path, monkeypatch, capsys, name):
+    def full_disk(result, output_dir):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(runner, "save_result", full_disk)
+
+    error = _served_paid_run(monkeypatch, capsys, tmp_path, name)["error"]
+
+    assert (tmp_path / error.rsplit("kept in ", 1)[1]).is_file()
+
+
+def test_result_file_name_never_holds_a_key(tmp_path):
+    stem = runner._file_stem(
+        "2026-01-01T00:00:00+00:00", "sk-" + "a" * 20, "0123456789"
+    )
+
+    assert "sk-" not in stem
+    assert stem.endswith("-01234567")
+
+
+@pytest.mark.parametrize(
+    ("provider", "base_url", "shown"),
+    [
+        ("openai", "https://proxy.example.com/v1", "https://proxy.example.com/"),
+        ("openai_compatible", "https://llm.example.com/v1", "llm.example.com"),
+        ("openai", "https://api.openai.com/v1", None),
+        ("openai", None, None),
+    ],
+)
+def test_approval_question_names_a_custom_host(tmp_path, provider, base_url, shown):
+    model = {"provider": provider, "model": "gpt-test"}
+    if base_url:
+        model["base_url"] = base_url
+    (tmp_path / "benchmark.json").write_text(
+        json.dumps({"prompt": "ok", "models": [model]})
+    )
+
+    message = _paid_call(tmp_path)["inputRequests"]["paid_run"]["params"]["message"]
+
+    if shown:
+        assert f"{provider}/gpt-test at " in message
+        assert shown in message
+        assert "/v1" not in message
+    else:
+        assert f"{provider}/gpt-test," in message
+
+
+def test_declined_answer_claims_no_model_request_only(tmp_path, runs):
+    _paid_config(tmp_path)
+    question = _paid_call(tmp_path)
+
+    declined = _paid_call(
+        tmp_path, question["requestState"], {"paid_run": {"action": "decline"}}
+    )
+
+    assert "no model request was sent" in declined["structuredContent"]["error"]
+
+
+@pytest.mark.parametrize(
+    ("settings", "message"),
+    [
+        ({"prompt": None, "prompts": [{"name": "a", "prompt": "x"}]}, "prompt"),
+        (
+            {
+                "validation": {"exact": "ok"},
+                "validation_fixtures": [
+                    {"name": "wrong", "response": "no", "expect": "pass"},
+                    {"name": "right", "response": "no", "expect": "fail"},
+                ],
+            },
+            "validation fixtures failed",
+        ),
+    ],
+)
+def test_a_run_that_cannot_start_is_refused_before_the_question(
+    tmp_path, discovery, settings, message
+):
+    config = {
+        "prompt": "ok",
+        "models": [],
+        "discovery": [{"provider": "openai", "limit": 1}],
+        **settings,
+    }
+    if config["prompt"] is None:
+        del config["prompt"]
+    (tmp_path / "benchmark.json").write_text(json.dumps(config))
+
+    reply = _paid_call(tmp_path)
+
+    assert reply.get("resultType") != "input_required"
+    assert message in reply["structuredContent"]["error"]

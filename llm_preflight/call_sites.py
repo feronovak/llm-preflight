@@ -21,7 +21,7 @@ from .model_data import (
     call_rules,
     provider_for,
 )
-from .retirements import DEFAULT_MAX_AGE_DAYS, is_old_row, retirement_verdict
+from .retirements import DEFAULT_MAX_AGE_DAYS, retirement_verdict
 from .scan.calls import ABSENT, UNKNOWN, Call
 
 _KWARGS = "**kwargs"
@@ -497,7 +497,7 @@ def _site(
             reason = f"no behaviour row for {shown or 'this model'}"
             continue
         reviewed = row[0]["as_of"]
-        if is_old_row(reviewed, today):
+        if (today - date.fromisoformat(reviewed)).days > DEFAULT_MAX_AGE_DAYS:
             old_rows.append(reviewed)
         found, missed = _findings(call, *row)
         unread |= missed

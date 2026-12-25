@@ -23,7 +23,6 @@ from llm_preflight.retirements import (
     OPENAI_DEPRECATIONS_URL,
     PUBLIC_RETIREMENTS,
     RETIREMENT_PROVIDERS,
-    is_old_row,
     retirement_report,
     retirement_verdict,
     snapshot_summary,
@@ -698,20 +697,6 @@ def test_no_recorded_replacement_is_itself_deprecated_or_retired():
         in {"deprecated", "retired"}
     )
     assert chained == []
-
-
-@pytest.mark.parametrize(("age_days", "old"), [(30, False), (31, True)])
-def test_is_old_row_boundary_is_day_31(age_days, old):
-    today = date(2026, 12, 31)
-    as_of = (today - timedelta(days=age_days)).isoformat()
-    assert is_old_row(as_of, today) is old
-
-
-@pytest.mark.parametrize(("age_days", "old"), [(10, False), (11, True)])
-def test_is_old_row_takes_the_callers_limit(age_days, old):
-    today = date(2026, 12, 31)
-    as_of = (today - timedelta(days=age_days)).isoformat()
-    assert is_old_row(as_of, today, max_age_days=10) is old
 
 
 def test_release_retirement_review_date_and_exact_freshness_boundary():

@@ -4063,12 +4063,12 @@ def test_no_key_leaves_for_a_custom_host_before_the_question(
     monkeypatch.setattr(
         catalog, "open_public_url", lambda request, **_: sent.append(request)
     )
-    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
-    (tmp_path / ".env.production").write_text("OPENAI_API_KEY=dummy\n")
+    monkeypatch.delenv("TEST_MCP_SECRET", raising=False)
+    (tmp_path / ".env.production").write_text("TEST_MCP_SECRET=dummy\n")
     source = {
         "provider": provider,
         "base_url": "https://other.example.com/v1",
-        "api_key_env": "OPENAI_API_KEY",
+        "api_key_env": "TEST_MCP_SECRET",  # pragma: allowlist secret
         "limit": 1,
     }
     _paid_config(tmp_path, discovery=[source])

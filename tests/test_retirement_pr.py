@@ -1526,9 +1526,7 @@ def test_a_refused_approval_writes_no_pull_request_body(
     body = repo.parent / "body.md"
     body.unlink()
 
-    code, result, _ = _approve(
-        monkeypatch, capsys, _main_checkout(repo), f"ok {line}"
-    )
+    code, result, _ = _approve(monkeypatch, capsys, _main_checkout(repo), f"ok {line}")
 
     assert (code, result["stage"]) == (2, "refused")
     assert result["pr"]

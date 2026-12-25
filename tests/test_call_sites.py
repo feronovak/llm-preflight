@@ -2398,7 +2398,10 @@ def test_an_output_format_that_may_change_never_breaks(tmp_path):
 
 @pytest.mark.parametrize(
     ("value", "result"),
-    [("{'temperature': 0}", "still_breaks"), ("{'a': {'temperature': 0}}", "needs_review")],
+    [
+        ("{'temperature': 0}", "still_breaks"),
+        ("{'a': {'temperature': 0}}", "needs_review"),
+    ],
     ids=["flat", "nested"],
 )
 def test_a_loop_over_an_imported_dict_only_reads_its_items(tmp_path, value, result):

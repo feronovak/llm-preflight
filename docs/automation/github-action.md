@@ -153,7 +153,10 @@ repository, on the open `llm-preflight/retirement-fix` pull request of the same
 repository; the Action never merges. A pull request from a fork is never taken
 for that one, even with the same branch name. A later approved check that does
 not pass, or during which that head moves, turns a ready pull request back into
-a draft; a moved head ends the job with exit 1. A cancelled check says in the
+a draft; a moved head ends the job with exit 1. So does a failed pull request
+edit or head read after the check: the step tries to turn the pull request back
+into a draft, and says in the log and job summary when the pull request may
+still be marked ready. A cancelled check says in the
 job summary that provider requests may already have been billed.
 
 ## Proof of preflight
@@ -171,8 +174,9 @@ described above.
   and the failed first upload shows as an error in the log. A gate workflow
   copied from an earlier version downloads only `llm-preflight-record`;
   [update its download step](ci.md#proof-of-preflight-gate) if a run records
-  more than once or you re-run record jobs. A second `attest` step in the same
-  job fails after its paid smoke, and its record is not uploaded. A failed or
+  more than once or you re-run record jobs. A job holds one `attest` step: a
+  second one stops with exit 2 before any paid request, as does a step whose
+  record already exists or whose record directory cannot be created or written. A failed or
   inconclusive run is recorded as such, and the step
   keeps the run's exit code. The paid smoke is a default `--smoke` run, one
   repetition per prompt, so the record's selection is `--smoke` and a gate

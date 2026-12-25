@@ -160,6 +160,17 @@ runs:
         SIGN: ${{ inputs.sign }}
       run: |
         set -euo pipefail
+        record_dir="${RUNNER_TEMP:-}/llm-preflight-record"
+        record="$record_dir/llm-preflight-result.preflight.json"
+        # Before the smoke: a record that cannot be written must cost nothing.
+        if [ "$ATTEST" = "true" ]; then
+          if [ -e "$record" ] || ! mkdir -p "$record_dir" || [ ! -w "$record_dir" ]; then
+            note="Cannot write the preflight record at $record (a job holds one attest step); no paid request was made."
+            echo "::error::$note"
+            echo "$note" >> "$GITHUB_STEP_SUMMARY"
+            exit 2
+          fi
+        fi
         args=("$CONFIG" --smoke --json --no-save)
         if [ -n "$ENV_FILE" ]; then
           args+=(--env-file "$ENV_FILE")
@@ -201,9 +212,6 @@ runs:
                 json.dump(result, handle)
         else:
             shutil.copy(source, target)' "$result_file" "$CONFIG" "$result"
-          record_dir="$RUNNER_TEMP/llm-preflight-record"
-          record="$record_dir/llm-preflight-result.preflight.json"
-          mkdir -p "$record_dir"
           export PYTHONPATH="$GITHUB_ACTION_PATH"
           python -m llm_preflight attest "$result" --output "$record"
           python -m llm_preflight report "$result" --format svg --record "$record" \
@@ -366,10 +374,16 @@ runs:
         if [ "$status" -ge 128 ]; then
           exit "$status"
         fi
-        # An earlier approval may have marked it ready.
+        # An earlier approval may have marked it ready. A draft state that cannot
+        # be read is undone too.
         undo_ready() {
-          if [ "$(gh pr view "$number" --repo "$REPOSITORY" --json isDraft --jq .isDraft)" = "false" ]; then
-            gh pr ready "$number" --repo "$REPOSITORY" --undo
+          if [ "$(gh pr view "$number" --repo "$REPOSITORY" --json isDraft --jq .isDraft)" != "true" ]; then
+            gh pr ready "$number" --repo "$REPOSITORY" --undo || {
+              note="GitHub could not turn the pull request back into a draft; it may still be marked ready."
+              echo "::error::$note"
+              echo "$note" >> "$GITHUB_STEP_SUMMARY"
+              exit 1
+            }
           fi
         }
         # Empty when the CLI broke before it could report, maybe after requests.
@@ -391,9 +405,17 @@ runs:
         if [ "$status" -ne 0 ]; then
           undo_ready
         fi
-        gh pr edit "$number" --repo "$REPOSITORY" --body-file "$work/body.md"
+        # A call that fails here leaves a pass unshown or its head unchecked.
+        stop_as_draft() {
+          undo_ready
+          note="GitHub could not be updated or read after the check; the pull request is left as a draft."
+          echo "::error::$note"
+          echo "$note" >> "$GITHUB_STEP_SUMMARY"
+          exit 1
+        }
+        gh pr edit "$number" --repo "$REPOSITORY" --body-file "$work/body.md" || stop_as_draft
         if [ "$status" -eq 0 ]; then
-          head="$(gh pr view "$number" --repo "$REPOSITORY" --json headRefOid --jq .headRefOid)"
+          head="$(gh pr view "$number" --repo "$REPOSITORY" --json headRefOid --jq .headRefOid)" || stop_as_draft
           if [ "$head" != "$oid" ]; then
             undo_ready
             note="The approved check passed, but the pull request head moved while it ran; the pull request is left as a draft. Run prepare again."

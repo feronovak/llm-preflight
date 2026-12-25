@@ -400,6 +400,8 @@ def test_full_disk_prints_the_result(tmp_path):
     # The partial file stopped early, so it is not offered as a copy.
     assert "stopped writing" in done.stderr
     assert "are kept in" not in done.stderr
+    left = [path.name for path in (tmp_path / "results").iterdir()]
+    assert not [name for name in left if name.endswith((".json", ".md"))]
 
 
 def test_no_save_writes_nothing(tmp_path):

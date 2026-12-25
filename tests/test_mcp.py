@@ -3546,6 +3546,34 @@ def test_mcp_dry_run_refuses_a_text_price(tmp_path):
     assert "input_cost_per_million must be a finite number" in text
 
 
+def test_mcp_dry_run_names_the_tier_setting(tmp_path):
+    (tmp_path / "benchmark.json").write_text(
+        json.dumps(
+            {
+                "prompt": "hi",
+                "max_estimated_cost_usd": 1,
+                "request": {"provider_options": {"service_tier": "priority"}},
+                "models": [{"provider": "gemini", "model": "gemini-2.5-flash"}],
+            }
+        )
+    )
+
+    result = mcp._response(
+        {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {
+                "name": "dry_run_plan",
+                "arguments": {"config": "benchmark.json"},
+            },
+        },
+        tmp_path,
+    )["result"]
+
+    assert "request.provider_options.service_tier" in json.dumps(result)
+
+
 # Paid approval on the newer protocol. Mock discovery makes the run count as
 # live, so these tests send no request to a provider.
 _ELICITING = {**META, "io.modelcontextprotocol/clientCapabilities": {"elicitation": {}}}

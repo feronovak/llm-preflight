@@ -28,10 +28,13 @@ directional and do not establish a universal model ranking.
 ## Stopped and unsaved runs
 
 This applies to the benchmark command (`llm-preflight CONFIG`, also with
-`--quick`, `--replay` and `--interactive`) and to a live MCP `run_preflight`,
-not yet to `canary`, `migrate` or `catalog`. Over MCP the output directory is
-`results/` in the workspace, and a result that cannot be saved comes back in a
-tool error, not on standard output with exit 2; see
+`--quick`, `--replay` and `--interactive`), `canary run`, `migrate --run`, the
+paid check of `retirement-pr`, `catalog probe` and a live MCP `run_preflight`. A
+stopped or unsaved `canary run` writes no fingerprint, and a stopped or unsaved
+paid check writes no pull request body. `catalog probe` keeps each finished
+answer in its capability ledger. Over MCP the output directory is `results/` in
+the workspace, and a result that cannot be saved comes back in a tool error, not
+on standard output with exit 2; see
 [MCP paid runs](../automation/mcp.md#discover-the-safe-workflow).
 
 While requests are sent, each finished one, warmups included, is appended to
@@ -193,7 +196,7 @@ like a config.
 | `models` | One result object per attempted model, in run order. |
 | `total_input_tokens`, `total_output_tokens`, `total_estimated_cost_usd` | Reported token subtotals including warmups. Total cost is `null` whenever any represented request lacks usable usage or pricing. |
 | `priced_cost_usd`, `cost_confidence`, `unpriced_models` | Known cost subtotal (`null` if none is known), coverage (`complete`, `partial`, or `unknown`), and models with missing usable prices. Missing usage alone does not make a model unpriced. |
-| `cost_coverage` | Additive counts across measured and warmup samples: `known_requests`, `missing_usage_requests`, `missing_price_requests`, and `unobserved_retry_requests`. Missing usage includes malformed counts. The two missing-evidence counts can overlap on one request. Retry attempts have no retained usage and prevent a complete total; known final-response cost remains in the subtotal. |
+| `cost_coverage` | Additive counts across measured and warmup samples: `known_requests`, `missing_usage_requests`, `missing_price_requests`, and `unobserved_retry_requests`. Missing usage includes malformed counts. A request for a service tier that is not priced has `unpriced_tier: true` on its sample and counts in `missing_price_requests`; a summary with such requests also counts them in `unpriced_tier_requests`. The two missing-evidence counts can overlap on one request. Retry attempts have no retained usage and prevent a complete total; known final-response cost remains in the subtotal. |
 | `usage_coverage` | Counts of requests reporting usable `input_tokens` and `output_tokens`, separately. Compare each with the sum of measured and warmup request counts before treating its token subtotal as complete. |
 | `pricing_warnings` | Pricing freshness or availability warnings. |
 | `pricing_coverage` | Coverage for every selected direct model and OpenRouter route, including `priced`, `undated`, `stale`, or `unknown` status, source, source URL, as-of date, stable warning code, remediation, and whether a mock fixture is pricing-exempt. The summary separates all `selected` rows from `billable` rows and `exempt` mock fixtures, so `priced` never counts a mock. `ok` is false for stale or unknown pricing; `enforcement_ok` additionally becomes false for undated pricing when `require_current_pricing` is enabled. It is the paid-run gate under that setting. `--pricing-check` exits on it only with `require_current_pricing` or `--require-fresh-data`; otherwise a stale bundled or models data file price leaves `enforcement_ok` false and exits 0. |
@@ -202,6 +205,7 @@ like a config.
 | `provenance` | Secret-safe evidence identity. It includes versioned hashes of the effective configuration, contract, and resolved routes; reuses the pricing fingerprint; records per-prompt hashes and declared request/cost caps; and combines these in `evidence_sha256`. It never exposes routes, headers, prompts, or secrets through this field. `provenance.prompts` lists the prompts the run sent, each once, and nothing else. A profile run lists every case of the selected profiles (a custom prompt is one case under its own name) and not the top-level prompt. Any other run lists only its top-level prompt, or under `--prompt` only the selected prompt; the configured `prompts` list is not listed when it did not run. Each entry has `name`, `sha256` and `chars` of the prompt text, and `request_sha256`, a canonical hash of the request options sent with it: the run's `request` (or the default `temperature` 0 and `max_output_tokens` 256), merged with a test's own `request` and expanded `presets`. A built-in test's presets expand into its own request, which replaces those keys of the run request, a `provider_options` object as a whole, except that a run with a Mistral Large 4 route keeps the run request's `provider_options.mistral.top_p` in it. A custom prompt's request replaces those keys, then its presets fill only keys left unset. A custom prompt's `provider_options` object replaces that dict, and top-level presets fill only the defaults the prompt left unset. The hash also includes its `system_prompt`. Runtime-only keys are left out, strings (and `null`) under credential key names such as `api_key` or `Authorization` are masked, everything else, including an object, list, number or boolean under such a name, is hashed as written, and each input image counts by its content digest and MIME type, never its path. A `name` that looks like a key, such as `sk-greeting`, is stored redacted and hashed as stored. |
 | `decision` | Additive agent decision object with its own `decision.schema_version`. It exposes `pass`, `fail`, or `inconclusive`, an exact safe next command, and verbatim blocking warnings. See [Agent decision contract](decision.md). |
 | `source_config` | Redacted input configuration, retained for replay and audit. |
+| `capability_probe` | `true` on a `catalog probe` result, absent otherwise. Its `decision` is never `pass` or `fail`. |
 | `source_config_path` | Absolute source configuration path when available; `--replay` uses its adjacent `.env.production` by default when the config there can be read (see above). |
 
 ## Model result

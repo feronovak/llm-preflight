@@ -143,6 +143,7 @@ class RunControl:
         # Models and discovery notes the budget was checked against.
         self.resolved = resolved
         self.stop = threading.Event()
+        self.capability_probe = False
         self.signum: int | None = None
         self.deadline = float("inf")
         self.planned = self.finished = self.unanswered = 0
@@ -695,6 +696,7 @@ def run_benchmark(
     ]
     | None = None,
     control: RunControl | None = None,
+    capability_probe: bool = False,
 ) -> dict[str, Any]:
     """Run the benchmark and return its result.
 
@@ -739,6 +741,7 @@ def run_benchmark(
     models_result: list[dict[str, Any]] = []
     stoppable = control is not None
     control = control or RunControl()
+    control.capability_probe = capability_probe
     control.keep_response = functools.partial(_should_keep_response, config)
     if control.resolved:
         resolved, discovery_notes = control.resolved
@@ -785,7 +788,13 @@ def run_benchmark(
         client: Any
         try:
             client = create_client(model, timeout)
+            if capability_probe:
+                # The probe asks whether the model answers text, and its few
+                # tokens can run out.
+                client.accept_length_stop()
         except (OSError, ValueError) as exc:
+            if capability_probe:
+                raise  # a model that cannot be called ends the probe
             client = _UnavailableClient(model, exc)
         if stoppable:
             client.stop = control.stop
@@ -1057,6 +1066,8 @@ def _build_result(
     }
     if cancelled:
         result["cancelled"] = cancelled
+    if control.capability_probe:
+        result["capability_probe"] = True
     if config.get("_source_config_path"):
         result["source_config_path"] = config["_source_config_path"]
     result["decision"] = build_decision(result)
@@ -1136,12 +1147,16 @@ def paid_run(
     selection: Mapping[str, Any] | None = None,
     progress: Callable[[dict[str, Any]], None] | None = None,
     resolved: tuple[list[dict[str, Any]], list[dict[str, str]]] | None = None,
+    before_requests: Callable[[], None] | None = None,
+    **run_options: Any,
 ) -> tuple[dict[str, Any], Path | None]:
     """The one way to a paid run: check the budget, lock, run and save.
 
-    Each finished request is appended to a partial file, deleted once the
-    result is saved. Raises `RunStopped` after a signal and `SaveFailed` when
-    the result cannot be written; both carry the redacted result.
+    `before_requests` runs under the folder lock; what it raises sends nothing.
+    `run_options` are `run_benchmark`'s own. Each finished request is appended
+    to a partial file, deleted once the result is saved. Raises `RunStopped`
+    after a signal and `SaveFailed` when the result cannot be written; both
+    carry the redacted result.
     """
     from . import plan as planning
 
@@ -1165,6 +1180,8 @@ def paid_run(
             partial = PrivateLines(output_dir / f"{stem}.partial.jsonl")
             control.partial = partial
         try:
+            if before_requests:
+                before_requests()
             with _stop_on_signals(control):
                 result = redact_result(
                     run_benchmark(
@@ -1173,6 +1190,7 @@ def paid_run(
                         selection=selection,
                         progress=progress,
                         control=control,
+                        **run_options,
                     )
                 )
                 if partial:

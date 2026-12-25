@@ -106,7 +106,8 @@ _COMMANDS: dict[tuple[str, ...], _Command] = {
         "llm_preflight.commands.draft_contract:draft_contract_main"
     ),
     ("retirement-pr",): _Command(
-        "llm_preflight.commands.retirement_pr:retirement_pr_main"
+        "llm_preflight.commands.retirement_pr:retirement_pr_main",
+        "Cancelled; files under --source may already be edited.",
     ),
     ("watch-new",): _Command(
         "llm_preflight.commands.catalog:watch_new_alias",

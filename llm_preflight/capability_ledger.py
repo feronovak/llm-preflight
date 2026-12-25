@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from .approval import ledger_lock
 from .private_files import write_private_text
 
 
@@ -36,9 +37,17 @@ def record_probe(path: Path, probe: dict[str, Any]) -> None:
     entry["observed_at"] = (
         entry.get("observed_at") or datetime.now(timezone.utc).isoformat()
     )
-    ledger = load_ledger(path)
-    ledger["probes"][f"{provider}:{model}"] = entry
-    _write_private_json(path, ledger)
+    # Probes that share the ledger must not overwrite each other's outcomes.
+    with ledger_lock(path):
+        ledger = load_ledger(path)
+        ledger["probes"][f"{provider}:{model}"] = entry
+        _write_private_json(path, ledger)
+
+
+def require_writable_ledger(path: Path) -> None:
+    """Rewrite the ledger as it is: proof, before paying, that it takes outcomes."""
+    with ledger_lock(path):
+        _write_private_json(path, load_ledger(path))
 
 
 def _write_private_json(path: Path, payload: dict[str, Any]) -> None:

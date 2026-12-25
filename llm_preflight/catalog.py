@@ -378,6 +378,9 @@ def _openrouter(source: dict[str, Any]) -> list[dict[str, Any]]:
         pricing = item.get("pricing") or {}
         prompt_price = _number(pricing.get("prompt"))
         completion_price = _number(pricing.get("completion"))
+        # With a fee per request, token prices alone would understate the cost.
+        if _number(pricing.get("request") or 0) != 0:
+            prompt_price = completion_price = None
         architecture = item.get("architecture") or {}
         model = {
             "name": item.get("name", item["id"]),

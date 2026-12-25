@@ -32,7 +32,6 @@ from ..contracts import (
     selection_fingerprint,
 )
 from ..redaction import redact_secrets
-from ..runner import benchmark_run_lock
 from . import common
 
 
@@ -194,6 +193,10 @@ def _canary_refusal(
     return None
 
 
+class _LedgerRefused(Exception):
+    """The ledger allows no further run this month."""
+
+
 def _canary_run(args: argparse.Namespace) -> None:
     args.output_dir = args.output_dir or Path("results")
     if args.no_env_file and args.env_file:
@@ -207,6 +210,10 @@ def _canary_run(args: argparse.Namespace) -> None:
     if args.fingerprint_out and args.fingerprint_out.exists() and not args.replace:
         raise ValueError(
             f"fingerprint already exists: {args.fingerprint_out}; use --replace"
+        )
+    if args.fingerprint_out:
+        common.require_writable_file(
+            args.fingerprint_out, "--fingerprint-out", replaced=True
         )
     if "prompt" not in config and not selected_profiles(config, tests):
         raise ValueError("select a custom prompt before running the benchmark")
@@ -234,21 +241,31 @@ def _canary_run(args: argparse.Namespace) -> None:
         "migration_check": False,
         "smoke": False,
     }
-    with benchmark_run_lock(args.output_dir):
+
+    def reserve_run() -> None:
         # Only a run that holds the folder lock may use one of the month's runs.
         if paid and approval is not None:
             try:
                 reserve_and_write(args.ledger, approval, start=args.start_ledger)
             except ValueError as exc:
-                blocked = canary.blocked_report(f"ledger: {exc}")
-                _canary_emit(blocked, args, args.ci)
-                return
-        result = runner.redact_result(
-            runner.run_benchmark(
-                config, tests, selection=selection, observe_sample=observer
-            )
+                raise _LedgerRefused(f"ledger: {exc}") from exc
+
+    try:
+        result, _path = runner.paid_run(
+            config,
+            args.output_dir,
+            profile_selector=tests,
+            selection=selection,
+            observe_sample=observer,
+            before_requests=reserve_run,
         )
-    runner.save_result(result, args.output_dir)
+    except _LedgerRefused as refused:
+        _canary_emit(canary.blocked_report(str(refused)), args, args.ci)
+        return
+    except runner.RunStopped as stopped:
+        common.end_stopped(stopped)
+    except runner.SaveFailed as failed:
+        common.end_unsaved(failed)
     fingerprint = canary.build_fingerprint(result, observer, contract)
     if args.fingerprint_out:
         write_json_artifact(

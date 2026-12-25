@@ -1,8 +1,10 @@
 import stat
+import threading
 from pathlib import Path
 
 import pytest
 
+from llm_preflight import capability_ledger
 from llm_preflight.capability_ledger import (
     apply_probe_evidence,
     load_ledger,
@@ -199,3 +201,29 @@ def test_a_probe_expires_when_the_provider_fingerprint_changes():
 
     assert enriched["catalog_type"] == "text-candidate"
     assert "catalog_confidence" not in enriched
+
+
+def test_two_probes_sharing_a_ledger_keep_every_outcome(monkeypatch, tmp_path):
+    ledger = tmp_path / "capabilities.json"
+
+    def record(model):
+        capability_ledger.record_probe(
+            ledger, {"provider": "openai", "model": model, "outcome": "text-ready"}
+        )
+
+    real = capability_ledger.load_ledger
+    second = threading.Thread(target=record, args=("two",))
+
+    def load(path):
+        loaded = real(path)
+        if not second.ident:  # the first probe has read, and not yet written
+            second.start()
+            second.join(0.5)
+        return loaded
+
+    monkeypatch.setattr(capability_ledger, "load_ledger", load)
+
+    record("one")
+    second.join(5)
+
+    assert set(real(ledger)["probes"]) == {"openai:one", "openai:two"}

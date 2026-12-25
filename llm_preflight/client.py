@@ -328,7 +328,30 @@ def unseen_cost_settings(model: dict[str, Any], options: dict[str, Any]) -> list
         ":online"
     ):
         settings.append("the :online model suffix")
-    return settings
+    return settings + unpriced_tier_settings(model, options)
+
+
+# Fields that pick a service tier, and the values that keep the standard price.
+_TIER_KEYS = ("service_tier", "serviceTier", "speed")
+_STANDARD_TIERS = (None, "auto", "default", "standard", "standard_only", "unspecified")
+
+
+def unpriced_tier_settings(model: dict[str, Any], options: dict[str, Any]) -> list[str]:
+    """The settings that ask for a tier the model's price was not read for."""
+    sent = sent_provider_options(model, options)
+    # An owner names the tier their own price was read for.
+    priced = (model.get("pricing_metadata") or {}).get("service_tier")
+    # A tuple compares by equality, so a list or object is unpriced, not hashed.
+    if priced in _STANDARD_TIERS:
+        return [
+            f"request.provider_options.{key}"
+            for key in _TIER_KEYS
+            if sent.get(key) not in _STANDARD_TIERS
+        ]
+    # A price for one tier holds only for a request that asks for exactly it.
+    asked = [sent[key] for key in _TIER_KEYS if sent.get(key) is not None]
+    exact = asked and all(tier == priced for tier in asked)
+    return [] if exact else ["pricing_metadata.service_tier"]
 
 
 _OUTPUT_LIMIT_KEYS = frozenset(
@@ -354,7 +377,7 @@ def _merged_section(model: dict[str, Any]) -> str:
 
 
 # Body fields that would replace the planned model or prompt, per request shape.
-_IDENTITY_KEYS = frozenset({"model", "messages", "prompt"})
+_IDENTITY_KEYS = frozenset({"model", "messages", "prompt", "fallbacks"})
 _ROUTE_PROMPT_KEYS = {
     "openai_responses": frozenset({"input", "instructions"}),
     "anthropic": frozenset({"system"}),
@@ -374,7 +397,10 @@ def _reject_prompt_override(
         else _merged_section(model)
     )
     forbidden = _IDENTITY_KEYS | _ROUTE_PROMPT_KEYS.get(shape, frozenset())
-    if model.get("provider") == "openrouter":
+    host = urllib.parse.urlsplit(str(model.get("base_url") or "")).hostname
+    # The leading dot takes in regional hosts such as eu.openrouter.ai.
+    on_openrouter = f".{(host or '').rstrip('.')}".endswith(".openrouter.ai")
+    if model.get("provider") == "openrouter" or on_openrouter:
         forbidden |= _OPENROUTER_KEYS
     rejected = sorted(forbidden & provider_options.keys())
     if rejected:
@@ -968,6 +994,11 @@ class ProviderClient(ABC):
             ),
             **({"cache_write_1h": True} if usage.get("cache_write_1h") else {}),
             **self._geo_fields(usage, request_options),
+            **(
+                {"unpriced_tier": True}
+                if unpriced_tier_settings(self.model, request_options)
+                else {}
+            ),
             "output_tokens": usage.get("output_tokens"),
         }
 

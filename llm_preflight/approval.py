@@ -474,7 +474,7 @@ def reserve_and_write(
     existing file.
     """
     sha = standing_approval_sha256(receipt)
-    with _ledger_lock(path):
+    with ledger_lock(path):
         if start:
             if path.exists():
                 raise ValueError(
@@ -489,7 +489,7 @@ def reserve_and_write(
 
 
 @contextmanager
-def _ledger_lock(path: Path) -> Iterator[None]:
+def ledger_lock(path: Path) -> Iterator[None]:
     """Hold an exclusive lock so two runs cannot both take the last slot."""
     fcntl = require_fcntl()
 

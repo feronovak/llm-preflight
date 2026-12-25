@@ -72,6 +72,7 @@ def retirement_pr_main(argv: list[str]) -> None:
     parser.add_argument("--json", action="store_true", help="print the result as JSON")
     args = parser.parse_args(argv)
     _retirement_pr_args(parser, args)
+    common.require_writable_file(args.body, "--body")
     args.output_dir = args.output_dir or Path("results")
     approval = None
     if args.approve_comment:

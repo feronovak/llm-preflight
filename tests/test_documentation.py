@@ -751,6 +751,27 @@ def test_local_markdown_links_resolve_after_docs_reorganization():
             assert (page.parent / target).is_file(), f"{page}: {target}"
 
 
+def test_changelog_links_reach_their_page_and_heading():
+    links = re.findall(r"\]\(([^)\s]+)\)", (ROOT / "CHANGELOG.md").read_text())
+    broken = []
+    for link in links:
+        if "://" in link:
+            continue
+        target, _, fragment = link.partition("#")
+        page = ROOT / (target or "CHANGELOG.md")
+        if not page.is_file():
+            broken.append(link)
+            continue
+        headings = re.findall(r"^#{1,6} +(.+)$", page.read_text(), re.MULTILINE)
+        anchors = {
+            re.sub(r"[^\w\- ]", "", heading.lower()).replace(" ", "-")
+            for heading in headings
+        }
+        if fragment and fragment not in anchors:
+            broken.append(link)
+    assert not broken
+
+
 def test_configuration_reference_documents_fixtures_at_both_levels():
     configuration = (ROOT / "docs/reference/configuration.md").read_text()
     contracts_guide = (ROOT / "docs/guides/output-contracts.md").read_text()

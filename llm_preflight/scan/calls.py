@@ -769,15 +769,19 @@ def python_calls(text: str, outside: Outside = NOTHING_OUTSIDE) -> list[Call] | 
 
     None when a file that may hold one does not parse.
     """
-    if not any(
-        shape["callable"].rsplit(".", 1)[-1] in text
+    callables = [
+        shape["callable"].split(".")
         for shape in python.SDK_SHAPES
         if "provider" in shape
-    ):
+    ]
+    if not any(words[-1] in text for words in callables):
         return []
     tree = parse_python(text)
     if tree is None:
         return None
+    # A call is written with every word of its callable: else nothing to walk for.
+    if not any(all(word in text for word in words) for words in callables):
+        return []
     nodes = relevant_nodes(tree)
     imported = imported_names(nodes)
     found = [

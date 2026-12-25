@@ -91,28 +91,38 @@ def python_hits(text: str) -> list[Hit] | None:
     nodes = relevant_nodes(tree)
     source = _PythonSource(text, skip)
     imported = imported_names(nodes)
-    slots = [slot for node in nodes for slot in _model_slots(node, imported)]
-    bound = source.bound_names(nodes, slots)
+    slots = [
+        (expression, key, runtime)
+        for node in nodes
+        for expression, key, runtime in _model_slots(node, imported)
+        if runtime or is_model_key(key)  # no other slot gives a hit
+    ]
+    # Only a value counted when not literal asks for the bound names.
+    counted = any(runtime for _, _, runtime in slots)
+    bound = source.bound_names(nodes, slots) if counted else set()
     return [hit for slot in slots for hit in source.hits(*slot, bound)]
 
 
 _SLOT_NODES = (ast.Assign, ast.AnnAssign, ast.arguments, ast.Dict, ast.Call)
 _IMPORT_NODES = (ast.Import, ast.ImportFrom)
-_LEAF_NODES = (ast.Constant, ast.Name, ast.expr_context)
+_WANTED = frozenset(_SLOT_NODES + _IMPORT_NODES)
+# Exact classes, which `ast.parse` builds: these hold nothing that is wanted.
+_LEAVES = frozenset({ast.Constant, ast.Name, ast.Load, ast.Store, ast.Del})
 
 
+@lru_cache(maxsize=1)  # the position and call-site readers share one walk
 def relevant_nodes(tree: ast.AST) -> list[ast.AST]:
     """The imports and the nodes with a model slot, without recursion."""
     found: list[ast.AST] = []
     stack = [tree]
     while stack:
         node = stack.pop()
-        if isinstance(node, _SLOT_NODES + _IMPORT_NODES):
+        if node.__class__ in _WANTED:
             found.append(node)
-        for name in node._fields:
-            child = getattr(node, name, None)
-            for item in child if isinstance(child, list) else (child,):
-                if isinstance(item, ast.AST) and not isinstance(item, _LEAF_NODES):
+        # The fields in their order; the positions beside them are no nodes.
+        for child in node.__dict__.values():
+            for item in child if child.__class__ is list else (child,):
+                if item.__class__ not in _LEAVES and isinstance(item, ast.AST):
                     stack.append(item)
     found.reverse()
     return found
@@ -252,7 +262,11 @@ def dotted_name(node: ast.expr, plain: bool = False) -> str:
 
 
 def called_name(node: ast.Call) -> str:
-    return dotted_name(node.func).rsplit(".", 1)[-1]
+    """The last part of `dotted_name(node.func)`, without building the rest."""
+    func = node.func
+    if isinstance(func, ast.Attribute):
+        return func.attr
+    return func.id if isinstance(func, ast.Name) else ""
 
 
 def keyword_value(node: ast.Call, name: str) -> ast.expr | None:
@@ -381,8 +395,11 @@ def _model_slots(
 
 def called_shapes(node: ast.Call) -> Iterator[dict[str, Any]]:
     """The SDK shapes whose callable ends the call's dotted name."""
-    called = f".{dotted_name(node.func)}"
-    return (s for s in SDK_SHAPES if called.endswith(f".{s['callable']}"))
+    last = called_name(node)
+    # Most calls end like no callable, and their dotted name is not needed.
+    shapes = [s for s in SDK_SHAPES if s["callable"].endswith(last)]
+    called = f".{dotted_name(node.func)}" if shapes else ""
+    return (s for s in shapes if called.endswith(f".{s['callable']}"))
 
 
 def imports_module(imported: set[str], module: str) -> bool:

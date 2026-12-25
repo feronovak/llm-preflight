@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import json
 import re
+import sys
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -43,7 +44,10 @@ _Check = Callable[[Any, str], None]
 
 
 def _is_number(value: Any) -> bool:
-    return isinstance(value, (int, float)) and not isinstance(value, bool)
+    # An integer past a float's range fails where it is converted.
+    if _is_integer(value):
+        return abs(value) <= sys.float_info.max
+    return isinstance(value, float)
 
 
 def _is_integer(value: Any) -> bool:
@@ -78,7 +82,7 @@ def _anything(value: Any, path: str) -> None:
 _TEXT = _kind("a string", lambda value: isinstance(value, str))
 _TEXT_OR_NULL = _kind("a string", lambda v: v is None or isinstance(v, str))
 _FLAG = _kind("true or false", lambda value: isinstance(value, bool))
-_NUMBER = _kind("a number", _is_number)
+_NUMBER = _kind("a number in range", _is_number)
 _INTEGER = _kind("an integer", _is_integer)
 _INTEGER_OR_NULL = _kind("an integer", lambda v: v is None or _is_integer(v))
 _COUNT = _kind("a non-negative integer", _is_integer, show=True)
@@ -86,6 +90,7 @@ _WORKERS = _kind("an integer of at least 1", _is_integer, show=True)
 _LIST = _kind("a list", lambda value: isinstance(value, list))
 _STRINGS = _kind("a list of strings", _is_strings)
 _OBJECT = _kind("an object", lambda value: isinstance(value, dict))
+_OBJECT_OR_NULL = _kind("an object", lambda v: v is None or isinstance(v, dict))
 _SELECTOR = _kind(
     "a string or a list of strings",
     lambda v: isinstance(v, str) or (_is_strings(v) and all(v)),
@@ -190,13 +195,13 @@ _MODEL = _settings(
                 "cached_input_cost_per_million",
                 "cache_write_input_cost_per_million",
                 "pricing_tiers",
-                "pricing_metadata",
                 "catalog_metadata",
                 "created",
                 "owned_by",
             ),
             _anything,
         ),
+        "pricing_metadata": _OBJECT_OR_NULL,
         # null turns the provider's default key variable off.
         "api_key_env": _TEXT_OR_NULL,
         "headers": _OBJECT,
@@ -241,7 +246,7 @@ _PROMPT = _settings(
         "system_prompt": _SYSTEM_PROMPT,
         "request": _REQUEST,
         # null takes the top-level rule.
-        "validation": _kind("an object", lambda v: v is None or isinstance(v, dict)),
+        "validation": _OBJECT_OR_NULL,
         "validation_fixtures": _LIST,
         "presets": _STRINGS,
     }
@@ -263,7 +268,7 @@ _TOP_LEVEL: dict[str, _Check] = {
     "concurrency": _WORKERS,
     "timeout_seconds": _NUMBER,
     "request": _REQUEST,
-    "validation": _kind("an object", lambda v: v is None or isinstance(v, dict)),
+    "validation": _OBJECT_OR_NULL,
     "validation_fixtures": _LIST,
     "tools": _LIST,
     "presets": _STRINGS,
@@ -707,7 +712,8 @@ def validate_config_validations(config: dict[str, Any]) -> None:
             if not isinstance(validation["allow_fenced_json"], bool):
                 raise ValueError(f"{location}.allow_fenced_json must be a boolean")
         if "consumer" in validation:
-            if validation["consumer"] not in {
+            consumer = validation["consumer"]
+            if not isinstance(consumer, str) or consumer not in {
                 "raw_json",
                 "fenced_ok",
                 "prose_tolerant",

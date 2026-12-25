@@ -26,6 +26,7 @@ from llm_preflight.commands.catalog import catalog_output
 from llm_preflight.config import (
     load_config,
     load_prepared_config,
+    select_custom_prompt,
     validate_config_shape,
 )
 from llm_preflight.contracts import profile_request_options
@@ -142,6 +143,14 @@ _WRONG = [
     ({"aliases": []}, "aliases"),
     ({"aliases": {"old": "x"}}, "aliases.old"),
     ({"environments": {"ci": {"warmups": "0"}}}, "environments.ci.warmups"),
+    (
+        {"models": [{"model": "m", "pricing_metadata": "https://example.com"}]},
+        "models[0].pricing_metadata",
+    ),
+    (
+        {"request": {"retry": {"jitter_seconds": 10**400}}},
+        "request.retry.jitter_seconds",
+    ),
 ]
 
 
@@ -306,21 +315,62 @@ def test_explicit_max_tokens_beats_a_preset(
     assert client.reply_limit(prepared["request"]) == 900
 
 
-@pytest.mark.parametrize(
-    ("request_options", "profile"),
-    [
-        ({}, {"request": {"max_tokens": 900}, "presets": ["structured"]}),
-        ({"max_output_tokens": 256}, {"request": {"max_tokens": 900}}),
-    ],
-)
-def test_explicit_max_tokens_of_a_prompt_beats_a_preset(
-    request_options: dict[str, Any], profile: dict[str, Any]
+@pytest.mark.parametrize("consumer", [["raw_json"], {"a": 1}, 5])
+def test_a_consumer_that_is_not_a_string_is_a_config_error(
+    tmp_path: Path, consumer: object
 ) -> None:
-    options = profile_request_options(
-        request_options, {"_custom_prompt": True, **profile}, ["low-latency"]
-    )
+    validation = {"json_object": True, "consumer": consumer}
+    path = _write(tmp_path, {**_base(), "validation": validation})
 
-    assert client.reply_limit(options) == 900
+    with pytest.raises(ValueError, match=r"validation\.consumer is not supported"):
+        plan.candidate_plan(path)
+
+
+@pytest.mark.parametrize("modalities", [5, True, 1.5])
+def test_output_modalities_that_are_not_a_list_read_as_not_set(
+    tmp_path: Path, modalities: object
+) -> None:
+    config = _base()
+    config["models"][0]["capabilities"] = {"output_modalities": modalities}
+
+    assert plan.candidate_plan(_write(tmp_path, config))["models"]
+
+
+def _prompt_limit(tmp_path: Path, extra: dict[str, Any]) -> int:
+    """The reply limit of a prompt that sets `max_tokens` 900."""
+    config = _base()
+    del config["prompt"]
+    config["prompts"] = [{"name": "p", "prompt": "hi", "request": {"max_tokens": 900}}]
+    prepared = load_prepared_config(_write(tmp_path, {**config, **extra}))
+    selected = select_custom_prompt(prepared, "p")
+    return client.reply_limit(selected["request"])
+
+
+@pytest.mark.parametrize("preset", ["low-latency", "structured"])
+def test_explicit_max_tokens_of_a_prompt_beats_a_preset(
+    tmp_path: Path, preset: str
+) -> None:
+    assert _prompt_limit(tmp_path, {"presets": [preset]}) == 900
+
+
+@pytest.mark.parametrize("limit", [256, 500])
+@pytest.mark.parametrize("presets", [[], ["json"], ["low-latency"]])
+def test_a_preset_does_not_decide_whether_the_run_limit_applies(
+    tmp_path: Path, limit: int, presets: list[str]
+) -> None:
+    extra = {"presets": presets, "request": {"max_output_tokens": limit}}
+
+    assert _prompt_limit(tmp_path, extra) == limit
+
+
+def test_explicit_max_tokens_of_a_prompt_beats_its_own_preset() -> None:
+    profile = {
+        "_custom_prompt": True,
+        "request": {"max_tokens": 900},
+        "presets": ["structured"],
+    }
+
+    assert client.reply_limit(profile_request_options({}, profile)) == 900
 
 
 def test_preset_on_a_non_object_provider_option_is_a_config_error(

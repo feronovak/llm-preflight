@@ -14,10 +14,12 @@ setting, such as `unknown setting 'request.max_token'` or
 `gate` exits 3 with `config_error`, and an MCP tool returns an error. A number or
 boolean written as text is the wrong type. `null` is accepted only for `name`,
 `prompt`, `validation`, a model's `name`, `api_key_env`, `context_length` and
-`max_output_tokens`, a price, and the values `stop_on` lists.
+`max_output_tokens`, a price, `pricing_metadata`, and the values `stop_on` lists.
 
 The settings in the tables below, and the model, discovery and prompt fields
-named further down, are the whole list. All `environments` and `aliases` are
+named further down, are the whole list, together with the fields a catalog
+writes on a model: `catalog_type`, `catalog_confidence`, `capability_evidence`,
+`created` and `owned_by`. All `environments` and `aliases` are
 checked, not only the selected ones. Names starting with `_` are yours, for notes,
 and are not checked. Nor is what is inside `provider_options`, `headers`,
 `capabilities` and `catalog_metadata`.

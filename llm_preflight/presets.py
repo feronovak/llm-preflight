@@ -6,6 +6,10 @@ from typing import Any
 SUPPORTED_PRESETS = {"json", "no-reasoning", "low-latency", "structured"}
 
 
+class PresetLimit(int):
+    """An output limit a preset filled, so it can give way to an explicit one."""
+
+
 def preset_warnings(
     config: dict[str, Any], models: list[dict[str, Any]]
 ) -> list[dict[str, str]]:
@@ -97,6 +101,6 @@ def expand_presets(request: dict[str, Any], presets: list[str]) -> dict[str, Any
     if "low-latency" in expanded:
         updated.setdefault("temperature", 0)
         if "max_tokens" not in updated:
-            updated.setdefault("max_output_tokens", 256)
+            updated.setdefault("max_output_tokens", PresetLimit(256))
 
     return updated

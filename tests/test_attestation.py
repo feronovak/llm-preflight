@@ -3449,3 +3449,27 @@ def test_gate_under_prompt_judges_profiles_by_the_top_level_rule(
     code, report = _gate(monkeypatch, capsys, *gate)
 
     assert (code, report["reason_code"]) == (1, "contract_changed")
+
+
+def test_discovered_routes_decide_how_a_profile_request_is_built(tmp_path):
+    base = {
+        "prompt": "hi",
+        "request": {
+            "temperature": 0,
+            "max_output_tokens": 128,
+            "provider_options": {"mistral": {"top_p": 1}},
+        },
+    }
+    route = {"provider": "mistral", "model": "mistral-large-4"}
+    selection = {"tests": "agent-smoke"}
+    listed = attestation.current_fingerprints(
+        _config(tmp_path, {**base, "models": [route]}), selection
+    )
+
+    found = attestation.current_fingerprints(
+        _config(tmp_path, {**base, "discovery": [{"provider": "mistral"}]}),
+        selection,
+        discovered=[route],
+    )
+
+    assert found["prompts"] == listed["prompts"]

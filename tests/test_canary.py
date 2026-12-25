@@ -930,3 +930,30 @@ def test_names_equal_after_redaction_stop_before_any_request(
     assert "sk-proj" not in captured.err
     assert provider.requests == 0
     assert not (tmp_path / "ledger.json").exists()
+
+
+def test_approve_refuses_a_plan_over_the_request_limit(tmp_path, monkeypatch, capsys):
+    config = make_config(tmp_path, max_requests=1)
+    approval = tmp_path / "approval.json"
+    expiry = (datetime.now(timezone.utc) + timedelta(days=30)).isoformat()
+
+    code, captured = invoke(
+        monkeypatch,
+        capsys,
+        "approve",
+        str(config),
+        "--approval",
+        str(approval),
+        "--period-ceiling-usd",
+        "0.5",
+        "--period-max-requests",
+        "1000",
+        "--note",
+        "Reviewed.",
+        "--expires-at",
+        expiry,
+    )
+
+    assert code == 2
+    assert "exceed max_requests 1" in captured.err
+    assert not approval.exists()

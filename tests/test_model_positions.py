@@ -1995,3 +1995,18 @@ def test_a_yaml_line_of_escaped_quotes_takes_linear_time(
 )
 def test_a_yaml_quote_still_hides_what_is_in_its_string(tmp_path, text, expected):
     assert _ids(tmp_path, "c.yaml", text) == expected
+
+
+def test_a_swap_keeps_the_anchor_and_tag_of_a_yaml_value():
+    text = "models:\n  - &a codestral-2501\n  - !t 'codestral-2501'\n"
+
+    spans, *_ = retirement_pr._id_spans(text, ".yaml")
+
+    assert [text[a:b] for found in spans.values() for a, b in found] == [
+        "codestral-2501",
+        "codestral-2501",
+    ]
+    assert [text[a - 3 : a] for found in spans.values() for a, _ in found] == [
+        "&a ",
+        "t '",
+    ]

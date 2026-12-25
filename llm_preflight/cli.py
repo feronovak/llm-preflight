@@ -20,7 +20,6 @@ from typing import Any, NamedTuple
 
 from . import (
     __version__,
-    canary,
     capability_ledger,
     catalog_probe,
     constants,
@@ -40,22 +39,11 @@ from . import plan as planning
 from . import retirements as retirement_data
 from .approval import (
     create_approval_receipt,
-    create_standing_approval,
     load_approval_receipt,
-    reserve_and_write,
-    standing_approval_plan_date,
     verify_approval_receipt,
-    verify_standing_approval,
     write_approval_receipt,
-    write_json_artifact,
 )
 from .attestation import (
-    DEFAULT_MAX_AGE_DAYS,
-    DEFAULT_SELECTION,
-    attest_result,
-    current_fingerprints,
-    default_record_path,
-    gate,
     load_record,
     verify_record,
 )
@@ -79,7 +67,6 @@ from .commands import common
 from .contracts import (
     check_contract,
     contract_fixtures_declared,
-    selection_fingerprint,
     without_prompt_files,
 )
 from .eligibility import smoke_eligibility_report
@@ -2313,284 +2300,6 @@ def _retirement_pr_main(argv: list[str]) -> None:
         raise SystemExit(code)
 
 
-def _canary_main(argv: list[str]) -> None:
-    parser = common.Parser(
-        prog=f"{common.display_command()} canary",
-        description="Scheduled contract runs under a standing spend approval",
-    )
-    commands = parser.add_subparsers(dest="command", required=True)
-    approve = commands.add_parser(
-        "approve",
-        help="record a standing monthly spend approval; sends no request",
-    )
-    approve.add_argument("config", type=Path, help="the frozen benchmark config")
-    approve.add_argument("--approval", type=Path, required=True, help="approval file")
-    approve.add_argument(
-        "--period-ceiling-usd", type=float, required=True, help="USD per UTC month"
-    )
-    approve.add_argument(
-        "--period-max-requests", type=int, required=True, help="requests per UTC month"
-    )
-    approve.add_argument("--note", required=True, help="human review note")
-    approve.add_argument(
-        "--expires-at",
-        required=True,
-        help="timezone-qualified ISO-8601 expiry, at most 12 months away",
-    )
-    approve.add_argument("--tests", help="test profiles the scheduled run selects")
-    approve.add_argument(
-        "--replace", action="store_true", help="replace an existing approval file"
-    )
-    run = commands.add_parser(
-        "run",
-        help="run the frozen config and compare its shape with the baseline",
-    )
-    run.add_argument("config", type=Path, help="the frozen benchmark config")
-    run.add_argument("--baseline", type=Path, required=True, help="accepted baseline")
-    run.add_argument("--approval", type=Path, help="standing approval (paid routes)")
-    run.add_argument("--ledger", type=Path, help="monthly ledger (paid routes)")
-    run.add_argument(
-        "--start-ledger",
-        action="store_true",
-        help="create the ledger for this approval; never over an existing file",
-    )
-    run.add_argument("--tests", help="test profiles to run, as approved")
-    run.add_argument("--env-file", type=Path, help="env file with provider keys")
-    run.add_argument("--no-env-file", action="store_true", help="load no env file")
-    run.add_argument("--output-dir", type=Path, help="result directory")
-    run.add_argument(
-        "--fingerprint-out", type=Path, help="write this run's fingerprint here"
-    )
-    run.add_argument("--replace", action="store_true", help="replace the fingerprint")
-    run.add_argument("--format", choices=_CANARY_FORMATS, default="text")
-    run.add_argument("--ci", action="store_true", help="exit 1 on drift, 3 if unclear")
-    accept = commands.add_parser(
-        "accept", help="write a fingerprint as the accepted baseline; no request"
-    )
-    accept.add_argument("fingerprint", type=Path, help="fingerprint from canary run")
-    accept.add_argument("--baseline", type=Path, required=True, help="baseline file")
-    accept.add_argument(
-        "--replace", action="store_true", help="replace an existing baseline"
-    )
-    compare = commands.add_parser(
-        "compare", help="compare two fingerprints offline; exit 0, 1 or 3"
-    )
-    compare.add_argument("baseline", type=Path)
-    compare.add_argument("current", type=Path)
-    compare.add_argument("--format", choices=_CANARY_FORMATS, default="text")
-    args = parser.parse_args(argv)
-    {
-        "approve": _canary_approve,
-        "run": _canary_run,
-        "accept": _canary_accept,
-        "compare": _canary_compare,
-    }[args.command](args)
-
-
-_CANARY_FORMATS = ("text", "json", "markdown")
-
-
-def _canary_fingerprints(
-    path: Path, tests_arg: str | None
-) -> tuple[dict[str, Any], str | None]:
-    """The run's fingerprints and the canonical test selector they were built for."""
-    tests = canonical_test_selector(tests_arg) if tests_arg else None
-    fingerprints = current_fingerprints(path, {"tests": tests})
-    selection = {
-        **DEFAULT_SELECTION,
-        "tests": tests,
-        "repetitions": fingerprints["repetitions"],
-    }
-    fingerprints["selection_sha256"] = selection_fingerprint(selection)
-    return fingerprints, tests
-
-
-def _canary_approve(args: argparse.Namespace) -> None:
-    fingerprints, _tests = _canary_fingerprints(args.config, args.tests)
-    config = planning._migrate_config(args.config)
-    require_prompt_selection(config, args.tests or config.get("profiles"))
-    now = datetime.now(timezone.utc)
-    try:
-        plan = planning.dry_run_plan(config, args.tests, today=now.date())
-    except (TypeError, AttributeError):
-        raise ValueError("config has a value of the wrong type") from None
-    print(redact_secrets(reporting.format_dry_run_plan(plan)), end="")
-    if plan["budget_limits"]["violations"]:
-        raise ValueError(plan["budget_limits"]["violations"][0])
-    receipt = create_standing_approval(
-        plan,
-        fingerprints,
-        period_ceiling_usd=args.period_ceiling_usd,
-        period_max_requests=args.period_max_requests,
-        note=args.note,
-        expires_at=args.expires_at,
-        now=now,
-    )
-    write_approval_receipt(
-        args.approval, receipt, replace=args.replace, replace_flag="--replace"
-    )
-    bounds = receipt["bounds"]
-    print(
-        f"Wrote standing approval {args.approval}: up to "
-        f"{bounds['period_max_runs']} run(s) per UTC month, each "
-        f"{bounds['possible_requests_per_run']} request(s) and up to "
-        f"${bounds['maximum_estimated_cost_usd_per_run']} at worst, until "
-        f"{receipt['expires_at']}. No request was sent."
-    )
-
-
-def _canary_load(path: Path, label: str) -> dict[str, Any]:
-    if path.is_symlink():
-        raise ValueError(f"{label} path must not be a symbolic link")
-    value = json.loads(path.read_text(encoding="utf-8"))
-    if not isinstance(value, dict):
-        raise ValueError(f"{label} must be a JSON object")  # noqa: TRY004
-    return value
-
-
-def _canary_emit(report: dict[str, Any], args: argparse.Namespace, ci: bool) -> None:
-    print(redact_secrets(canary.format_report(report, args.format)), end="")
-    if ci and canary.EXIT_CODES[report["verdict"]]:
-        raise SystemExit(canary.EXIT_CODES[report["verdict"]])
-
-
-def _canary_refusal(
-    config: dict[str, Any],
-    args: argparse.Namespace,
-    fingerprints: dict[str, Any],
-    approval: dict[str, Any] | None,
-) -> str | None:
-    """Why a paid run may not start, before any request or ledger slot."""
-    if approval is None:
-        return "no standing approval was given for a paid route"
-    plan = planning.dry_run_plan(
-        config, args.tests, today=standing_approval_plan_date(approval)
-    )
-    verification = verify_standing_approval(approval, plan, fingerprints)
-    if not verification["ok"]:
-        return f"standing approval {verification['state']}: {verification['reason']}"
-    if args.ledger is None:
-        return "no ledger was given for a paid route"
-    return None
-
-
-def _canary_run(args: argparse.Namespace) -> None:
-    args.output_dir = args.output_dir or Path("results")
-    if args.no_env_file and args.env_file:
-        raise ValueError("--no-env-file cannot be combined with --env-file")
-    fingerprints, tests = _canary_fingerprints(args.config, args.tests)
-    contract = canary.contract_of(fingerprints, fingerprints["selection_sha256"])
-    baseline = _canary_baseline(args)
-    config = planning._migrate_config(args.config)
-    approval = _canary_load_optional(args.approval)
-    paid = any(model.get("provider") != "mock" for model in config["models"])
-    if args.fingerprint_out and args.fingerprint_out.exists() and not args.replace:
-        raise ValueError(
-            f"fingerprint already exists: {args.fingerprint_out}; use --replace"
-        )
-    if "prompt" not in config and not selected_profiles(config, tests):
-        raise ValueError("select a custom prompt before running the benchmark")
-    planning.check_budget(planning._budget_config(config, tests))
-    reason = _canary_refusal(config, args, fingerprints, approval) if paid else None
-    different = canary.incomparable(baseline, contract) if baseline else []
-    if reason is None and different:
-        reason = "incomparable contract: " + ", ".join(different)
-    if reason is None and paid:
-        common.load_config_env_file(args.config, args, config)
-    if reason is not None:
-        _canary_emit(canary.blocked_report(reason), args, args.ci)
-        return
-    # After the refusals, so they stay inconclusive, and before a monthly run.
-    if contract_fixtures_declared(config) and not check_contract(config)["ok"]:
-        raise ValueError(
-            "validation fixtures failed; run --contract-check to inspect the contract"
-        )
-    config["_source_config_path"] = str(args.config.resolve())
-    observer = canary.Observer()
-    selection = {
-        "prompt": None,
-        "tests": tests,
-        "environment": None,
-        "migration_check": False,
-        "smoke": False,
-    }
-    with benchmark_run_lock(args.output_dir):
-        # Only a run that holds the folder lock may use one of the month's runs.
-        if paid and approval is not None:
-            try:
-                reserve_and_write(args.ledger, approval, start=args.start_ledger)
-            except ValueError as exc:
-                blocked = canary.blocked_report(f"ledger: {exc}")
-                _canary_emit(blocked, args, args.ci)
-                return
-        result = runner.redact_result(
-            runner.run_benchmark(
-                config, tests, selection=selection, observe_sample=observer
-            )
-        )
-    runner.save_result(result, args.output_dir)
-    fingerprint = canary.build_fingerprint(result, observer, contract)
-    if args.fingerprint_out:
-        write_json_artifact(
-            args.fingerprint_out,
-            fingerprint,
-            label="fingerprint",
-            replace=args.replace,
-        )
-    today = planning.dry_run_plan(config, args.tests, today=retirement_data.today_utc())
-    status = {key: today[key] for key in ("pricing_coverage", "retirements")}
-    report = (
-        canary.compare(baseline, fingerprint)
-        if baseline
-        else canary.blocked_report(
-            "no baseline yet; review the fingerprint, then run `canary accept`"
-        )
-    )
-    report = canary.with_status(report, status)
-    _canary_emit(report, args, args.ci)
-
-
-def _canary_baseline(args: argparse.Namespace) -> dict[str, Any] | None:
-    """The accepted baseline, or None for a seeding run that writes a fingerprint."""
-    if not args.baseline.exists():
-        if not args.fingerprint_out:
-            raise ValueError(
-                f"baseline not found: {args.baseline}; a seeding run needs "
-                "--fingerprint-out"
-            )
-        return None
-    baseline = canary.validate_fingerprint(
-        _canary_load(args.baseline, "baseline"), "baseline"
-    )
-    canary.tolerance_of(baseline)
-    return baseline
-
-
-def _canary_load_optional(path: Path | None) -> dict[str, Any] | None:
-    return _canary_load(path, "standing approval") if path else None
-
-
-def _canary_accept(args: argparse.Namespace) -> None:
-    fingerprint = canary.validate_fingerprint(
-        _canary_load(args.fingerprint, "fingerprint"), "fingerprint"
-    )
-    write_json_artifact(
-        args.baseline,
-        canary.accepted_baseline(fingerprint),
-        label="baseline",
-        replace=args.replace,
-    )
-    print(f"Wrote baseline {args.baseline}. No request was sent.")
-
-
-def _canary_compare(args: argparse.Namespace) -> None:
-    report = canary.compare(
-        _canary_load(args.baseline, "baseline"),
-        _canary_load(args.current, "current fingerprint"),
-    )
-    _canary_emit(report, args, True)
-
-
 def _report_main(argv: list[str]) -> None:
     parser = common.Parser(
         prog=f"{common.display_command()} report",
@@ -2677,192 +2386,6 @@ def _card_record(result_path: Path, record_path: Path, today: date) -> dict[str,
     return report
 
 
-def _max_age_days(value: str) -> int:
-    days = int(value)
-    if not 1 <= days <= 3650:
-        raise argparse.ArgumentTypeError("must be a whole number of days, 1 to 3650")
-    return days
-
-
-def _attest_main(argv: list[str]) -> None:
-    parser = common.Parser(
-        prog=f"{common.display_command()} attest",
-        description=(
-            "Write a portable in-toto record of a saved result; it proves the "
-            "check ran and never upgrades its decision"
-        ),
-    )
-    parser.add_argument("result", type=Path, help="saved schema-version-1 result JSON")
-    parser.add_argument(
-        "--config",
-        type=Path,
-        help="benchmark config the result ran (default: its recorded source_config_path)",
-    )
-    parser.add_argument(
-        "--output",
-        type=Path,
-        help="record path (default: RESULT with the .preflight.json suffix)",
-    )
-    parser.add_argument(
-        "--force", action="store_true", help="replace an existing record"
-    )
-    parser.add_argument("--json", action="store_true", help="print path and record")
-    args = parser.parse_args(argv)
-    output = args.output or default_record_path(args.result)
-    if output.exists() and not args.force:
-        raise ValueError(f"{output} already exists; refusing to overwrite it")
-    record, local_reason = attest_result(
-        args.result,
-        config_path=args.config,
-        environ=os.environ,
-        today=retirement_data.today_utc(),
-    )
-    common.write_json(output, record, force=args.force)
-    if args.json:
-        print(
-            json.dumps(
-                {"path": str(output), "record": record, "origin_reason": local_reason},
-                indent=2,
-            )
-        )
-        return
-    origin = (
-        f"local — {local_reason}; the gate does not accept it"
-        if local_reason
-        else f"GitHub Actions {record['predicate']['url']}"
-    )
-    print(f"Saved preflight record to {output}")
-    print(f"Result: {record['predicate']['result']} · origin: {origin}")
-
-
-def _verify_exit_code(report: dict[str, Any]) -> int:
-    if not report["integrity"]["ok"]:
-        return 1
-    return 0 if report["freshness"]["state"] == "fresh" else 3
-
-
-def _verify_main(argv: list[str]) -> None:
-    parser = common.Parser(
-        prog=f"{common.display_command()} verify",
-        description=(
-            "Report a preflight record's integrity and freshness separately; "
-            "signatures are not checked here (use gh attestation verify)"
-        ),
-    )
-    parser.add_argument("record", type=Path, help="record written by attest")
-    parser.add_argument(
-        "--max-age-days",
-        type=_max_age_days,
-        default=DEFAULT_MAX_AGE_DAYS,
-        help="days a record stays fresh after its run",
-    )
-    parser.add_argument("--json", action="store_true")
-    args = parser.parse_args(argv)
-    report = verify_record(
-        load_record(args.record),
-        args.record,
-        retirement_data.today_utc(),
-        args.max_age_days,
-    )
-    exit_code = _verify_exit_code(report)
-    print(
-        json.dumps(report, indent=2)
-        if args.json
-        else f"{reporting.format_verify(report)}Exit {exit_code}.\n",
-        end="\n" if args.json else "",
-    )
-    if exit_code:
-        raise SystemExit(exit_code)
-
-
-def _gate_main(argv: list[str]) -> None:
-    parser = common.Parser(
-        prog=f"{common.display_command()} gate",
-        description=(
-            "Decide offline whether this tree has a fresh passing preflight: "
-            "exit 0 pass, 1 blocked, 3 cannot decide"
-        ),
-    )
-    parser.add_argument(
-        "config",
-        type=Path,
-        nargs="?",
-        default=Path("benchmark.json"),
-        help="benchmark JSON configuration (default: benchmark.json)",
-    )
-    parser.add_argument(
-        "--records",
-        type=Path,
-        nargs="+",
-        required=True,
-        metavar="PATH",
-        help="record files or directories searched for *.preflight.json",
-    )
-    parser.add_argument(
-        "--max-age-days",
-        type=_max_age_days,
-        default=DEFAULT_MAX_AGE_DAYS,
-        help="days a record stays fresh after its run",
-    )
-    parser.add_argument(
-        "--repository",
-        metavar="OWNER/NAME",
-        help=(
-            "repository whose records count (default: GITHUB_REPOSITORY in CI); "
-            "without either, or when they differ, the gate cannot decide"
-        ),
-    )
-    selection = parser.add_argument_group(
-        "selection",
-        "the run flags CI passes; a record counts only if it ran the same ones "
-        "(default: a default run)",
-    )
-    selection.add_argument(
-        "--env", dest="environment_name", help="named config environment"
-    )
-    selection.add_argument(
-        "--smoke", action="store_true", help="one repetition per prompt"
-    )
-    selection.add_argument("--prompt", dest="prompt_name", help="custom prompt")
-    selection.add_argument("--tests", help="comma-separated built-in or custom tests")
-    selection.add_argument("--profiles", help="compatibility alias for --tests")
-    selection.add_argument(
-        "--migration-check", action="store_true", help="the quick migration check"
-    )
-    parser.add_argument("--json", action="store_true")
-    args = parser.parse_args(argv)
-    if args.profiles is not None:
-        common.removal_notice("--profiles", "--tests")
-    if args.profiles and args.tests:
-        parser.error("--profiles cannot be combined with --tests")
-    tests = args.tests or args.profiles
-    if args.migration_check and (tests or args.prompt_name):
-        parser.error("--migration-check cannot be combined with --tests or --prompt")
-    if tests and args.prompt_name:
-        parser.error("--tests cannot be combined with --prompt")
-    report = gate(
-        args.config,
-        args.records,
-        retirement_data.today_utc(),
-        args.max_age_days,
-        selection={
-            "prompt": args.prompt_name,
-            "tests": canonical_test_selector(tests) if tests else None,
-            "environment": args.environment_name,
-            "migrationCheck": args.migration_check,
-            "smoke": args.smoke,
-        },
-        repository=args.repository,
-        environ=os.environ,
-    )
-    print(
-        json.dumps(report, indent=2) if args.json else reporting.format_gate(report),
-        end="\n" if args.json else "",
-    )
-    if exit_code := reporting.GATE_EXIT_CODES[report["decision"]]:
-        raise SystemExit(exit_code)
-
-
 _SUBCOMMANDS_EPILOG = """subcommands (run `<subcommand> --help` for its options):
   init            write a starter benchmark config
   catalog         watch provider catalogs, prepare and test candidate plans
@@ -2941,17 +2464,17 @@ class _Command(NamedTuple):
 
 
 _ATTEST = _Command(
-    "llm_preflight.cli:_attest_main", "Cancelled.", errors=_RECORD_ERRORS
+    "llm_preflight.commands.attest:_attest_main", "Cancelled.", errors=_RECORD_ERRORS
 )
 
 # Keyed by the words that select the command; its function gets `sys.argv[2:]`.
 _COMMANDS: dict[tuple[str, ...], _Command] = {
     ("attest",): _ATTEST,
-    ("verify",): _ATTEST._replace(target="llm_preflight.cli:_verify_main"),
-    ("gate",): _ATTEST._replace(target="llm_preflight.cli:_gate_main"),
+    ("verify",): _ATTEST._replace(target="llm_preflight.commands.verify:_verify_main"),
+    ("gate",): _ATTEST._replace(target="llm_preflight.commands.gate:_gate_main"),
     ("report",): _ATTEST._replace(target="llm_preflight.cli:_report_main"),
     ("canary",): _ATTEST._replace(
-        target="llm_preflight.cli:_canary_main",
+        target="llm_preflight.commands.canary:_canary_main",
         cancelled="Cancelled. Requests already sent may be billed.",
     ),
     ("pricing-refresh",): _Command(

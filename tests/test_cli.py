@@ -18,6 +18,7 @@ from llm_preflight.cli import (
     catalog_output,
     format_progress_event,
 )
+from llm_preflight.commands import canary as canary_commands
 from llm_preflight.commands import common
 
 
@@ -7054,7 +7055,7 @@ def test_canary_approve_plan_and_receipt_share_one_clock(monkeypatch, tmp_path):
         seen.append(today)
         return real(config, selector, today=today, **kwargs)
 
-    monkeypatch.setattr(cli, "datetime", Late)
+    monkeypatch.setattr(canary_commands, "datetime", Late)
     monkeypatch.setattr(planning, "dry_run_plan", spy)
     approval = tmp_path / "a.json"
 

@@ -1,6 +1,7 @@
 """What every command does the same way: interrupts, unreadable JSON, packaging."""
 
 import ast
+import importlib
 import json
 import re
 import sys
@@ -27,10 +28,14 @@ INTERRUPTS = (
     (["models"], "_models_main", ARTIFACTS),
     (["migrate"], "_migrate_main", ARTIFACTS),
     (["report"], "_report_main", "Cancelled."),
-    (["attest"], "_attest_main", "Cancelled."),
-    (["verify"], "_verify_main", "Cancelled."),
-    (["gate"], "_gate_main", "Cancelled."),
-    (["canary"], "_canary_main", "Cancelled. Requests already sent may be billed."),
+    (["attest"], "llm_preflight.commands.attest._attest_main", "Cancelled."),
+    (["verify"], "llm_preflight.commands.verify._verify_main", "Cancelled."),
+    (["gate"], "llm_preflight.commands.gate._gate_main", "Cancelled."),
+    (
+        ["canary"],
+        "llm_preflight.commands.canary._canary_main",
+        "Cancelled. Requests already sent may be billed.",
+    ),
     (["draft-contract"], "_draft_contract_main", ARTIFACTS),
     (["retirement-pr"], "_retirement_pr_main", ARTIFACTS),
     (
@@ -61,7 +66,9 @@ def test_every_command_exits_130_on_interrupt(
     def interrupt(*_args, **_kwargs):
         raise KeyboardInterrupt
 
-    monkeypatch.setattr(cli, function, interrupt)
+    module, _, name = function.rpartition(".")
+    owner = importlib.import_module(module) if module else cli
+    monkeypatch.setattr(owner, name, interrupt)
 
     assert _exit_code(argv, monkeypatch) == 130
     assert capsys.readouterr().err.splitlines()[-1] == message

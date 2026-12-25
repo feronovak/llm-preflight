@@ -77,6 +77,13 @@ def interactive_input(prompt: str, *, json_output: bool = False) -> str:
     return input(prompt)
 
 
+def max_age_days(value: str) -> int:
+    days = int(value)
+    if not 1 <= days <= 3650:
+        raise argparse.ArgumentTypeError("must be a whole number of days, 1 to 3650")
+    return days
+
+
 def add_require_fresh_argument(parser: argparse.ArgumentParser, when: str) -> None:
     parser.add_argument(
         "--require-fresh-data",

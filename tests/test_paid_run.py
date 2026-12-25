@@ -220,7 +220,7 @@ def test_second_interrupt_exits_at_once(tmp_path):
     ("save_responses", "kept"), [(False, False), (True, True), ("failures", False)]
 )
 def test_partial_file_is_redacted(monkeypatch, tmp_path, save_responses, kept):
-    secret = "sk-proj-" + "a1B2c3D4" * 4
+    secret = "sk-proj-" + "a1B2c3D4" * 4  # pragma: allowlist secret
     seen = []
 
     def save(result, output_dir):

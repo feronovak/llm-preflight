@@ -1133,9 +1133,16 @@ def _write_private(path: Path, content: str) -> None:
     if hasattr(os, "O_NOFOLLOW"):
         flags |= os.O_NOFOLLOW
     descriptor = os.open(path, flags, 0o600)
-    # A lone surrogate in a name must not lose a paid result.
-    with os.fdopen(descriptor, "w", errors="backslashreplace") as file:
-        file.write(content)
+    # Only a file created above is removed: an existing one raised already.
+    try:
+        # A lone surrogate in a name must not lose a paid result.
+        with os.fdopen(descriptor, "w", errors="backslashreplace") as file:
+            file.write(content)
+    except BaseException:
+        # A cut-off file must not pass for a result.
+        with suppress(OSError):
+            path.unlink()
+        raise
 
 
 def paid_run(

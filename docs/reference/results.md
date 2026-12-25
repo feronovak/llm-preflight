@@ -70,7 +70,9 @@ exits 130 or 143.
 With `--no-save`, a stopped run prints the result JSON to stdout. When the result
 cannot be saved, the run prints it to stdout too and exits 2. It keeps the
 partial file, and names it in the error only when every finished request was
-written to it.
+written to it. A result file that could not be written whole is removed; one
+already written whole stays. A process killed while it writes can still leave a
+cut-off file.
 
 ## Dry-run plan fields
 

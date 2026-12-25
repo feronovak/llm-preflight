@@ -822,3 +822,30 @@ def test_shape_reads_the_whole_reply_as_json_first(text, kind, fenced):
     shaped = canary.shape(text, {"type": "json_set", "key": "k", "expected": []})
 
     assert (shaped["format"], shaped["fenced"]) == (kind, fenced)
+
+
+def test_approve_refuses_a_plan_over_the_request_limit(tmp_path, monkeypatch, capsys):
+    config = make_config(tmp_path, max_requests=1)
+    approval = tmp_path / "approval.json"
+    expiry = (datetime.now(timezone.utc) + timedelta(days=30)).isoformat()
+
+    code, captured = invoke(
+        monkeypatch,
+        capsys,
+        "approve",
+        str(config),
+        "--approval",
+        str(approval),
+        "--period-ceiling-usd",
+        "0.5",
+        "--period-max-requests",
+        "1000",
+        "--note",
+        "Reviewed.",
+        "--expires-at",
+        expiry,
+    )
+
+    assert code == 2
+    assert "exceed max_requests 1" in captured.err
+    assert not approval.exists()

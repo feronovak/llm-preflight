@@ -92,25 +92,12 @@ def catalog_diff(
     }
 
 
-def build_candidate_config(
-    watch_config: dict[str, Any],
-    approved_config: dict[str, Any],
-    candidates: list[dict[str, Any]],
+def build_approved_config(
+    watch_config: dict[str, Any], approved_config: dict[str, Any]
 ) -> dict[str, Any]:
-    """Use watch test settings while comparing new candidates with incumbents."""
+    """Run the approved models with the watch test settings."""
     config = copy.deepcopy(watch_config)
-    approved = copy.deepcopy(approved_config.get("models", []))
-    seen = {
-        (model.get("provider", "openai_compatible"), model["model"])
-        for model in approved
-    }
-    models = approved
-    for candidate in candidates:
-        key = (candidate.get("provider", "openai_compatible"), candidate["model"])
-        if key not in seen:
-            models.append(copy.deepcopy(candidate))
-            seen.add(key)
-    config["models"] = models
+    config["models"] = copy.deepcopy(approved_config.get("models", []))
     config["discovery"] = []
     return config
 

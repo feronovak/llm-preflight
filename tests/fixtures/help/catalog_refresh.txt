@@ -1,4 +1,4 @@
-usage: llm-preflight catalog refresh [-h] [--snapshot SNAPSHOT] [--write-config WRITE_CONFIG] [--replace] [--all-unapproved] [--select-candidates] [--test] [--against AGAINST] [--tests TESTS] [--smoke] [--dry-run] [--interactive] [--json] [--no-save] [--output-dir OUTPUT_DIR] [--no-env-file] [--env-file ENV_FILE] config
+usage: llm-preflight catalog refresh [-h] [--snapshot SNAPSHOT] [--write-config WRITE_CONFIG] [--replace] [--all-unapproved] [--select-candidates] [--against AGAINST] [--json] [--no-env-file] [--env-file ENV_FILE] config
 
 Watch provider catalogs for new models
 
@@ -13,14 +13,7 @@ options:
  --replace replace an existing candidate config (only with --write-config)
  --all-unapproved with --write-config, include all currently unapproved models
  --select-candidates choose a small text-generation candidate set before writing config
- --test compare new candidates
  --against AGAINST approved benchmark JSON configuration
- --tests TESTS comma-separated built-in or custom tests
- --smoke
- --dry-run
- --interactive
  --json
- --no-save
- --output-dir OUTPUT_DIR
  --no-env-file
  --env-file ENV_FILE

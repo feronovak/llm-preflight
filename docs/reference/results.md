@@ -36,7 +36,8 @@ While requests are sent, each finished one, warmups included, is appended to
 line with `model`, `provider`, `phase` (`warmup` or `measured`), `profile` for a
 test profile, and `sample`. The file is readable by you only, is redacted like a
 result and keeps a response only where `save_responses` would. It is deleted once
-the result is saved. It is not a result: no command reads it. `--no-save` writes
+the result is saved. A run that ends in an error after sending requests keeps it
+and names it on stderr. It is not a result: no command reads it. `--no-save` writes
 no such file.
 
 The first Ctrl-C (SIGINT) or SIGTERM stops new attempts, also during a retry

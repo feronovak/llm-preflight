@@ -984,7 +984,9 @@ def _build_result(
         "timestamp": datetime.now(timezone.utc).isoformat(),
         "benchmark": benchmark_name(config),
         "prompt_name": config.get("prompt_name"),
-        "prompt_sha256": hashlib.sha256(prompt.encode()).hexdigest(),
+        "prompt_sha256": hashlib.sha256(
+            prompt.encode("utf-8", "surrogatepass")
+        ).hexdigest(),
         "prompt_chars": len(prompt),
         "settings": settings,
         "selection": {
@@ -1166,6 +1168,15 @@ def paid_run(
                         raise SaveFailed(
                             result, partial.path if whole else None, exc
                         ) from exc
+        except SaveFailed:
+            raise  # it names the partial file itself
+        except BaseException:
+            if control.partial and control.finished:
+                print(
+                    f"Finished requests are kept in {control.partial.path}",
+                    file=sys.stderr,
+                )
+            raise
         finally:
             if partial:
                 partial.close(keep=path is None and control.finished > 0)

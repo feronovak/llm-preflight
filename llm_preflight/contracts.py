@@ -635,7 +635,7 @@ def _prompt_fingerprints(
     entries = [
         {
             "name": redact_secrets(name),
-            "sha256": hashlib.sha256(text.encode()).hexdigest(),
+            "sha256": hashlib.sha256(text.encode("utf-8", "surrogatepass")).hexdigest(),
             "chars": len(text),
             "request_sha256": _request_fingerprint(options),
         }

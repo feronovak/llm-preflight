@@ -104,8 +104,10 @@ All notable changes to this project are documented here.
 - A malformed env file line no longer puts its text in the error. The error from the command line, `--doctor` and the MCP server now names only the file and line number, so a mistyped line cannot print an API key.
 - `models approve` keeps the settings from the config that ran: `adapter`, `api_key_env`, `api_version`, `supports_temperature`, `max_tokens_parameter` and the prices the entry holds (yours, or bundled or catalog prices written into it), including cached-input and tiered prices. They were silently left out of the approved entry. Entries approved earlier are not changed, so add the missing settings to them by hand. Also add `headers` by hand, and for a model that `discovery` found, any `api_key_env` or `api_version` set on the discovery source. See [subcommands](docs/reference/cli.md#subcommands).
 - Ctrl-C no longer lets the queued requests of a run, `canary` or `migrate` go on being sent.
-- A run whose config `name` holds a lone surrogate character is no longer lost after its requests were paid for.
-- A run now reads its `discovery` sources once, so the request and cost limits are checked against the models that are run.
+- A run whose config `name` or prompt holds a lone surrogate character is no longer lost after its requests were paid for.
+- A run that ends in an error after sending requests now names the partial file that keeps them.
+- `attest` now lists the tests a stopped run never sent as `warnedTests`, not `failedTests`.
+- A run, also the MCP tool `run_preflight`, now reads its `discovery` sources once, so the request and cost limits are checked against the models that are run.
 
 ### Internal
 

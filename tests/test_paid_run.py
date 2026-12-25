@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pytest
 
-from llm_preflight import cli, client, compare, decision, reporting, runner
+from llm_preflight import cli, client, compare, decision, mcp, reporting, runner
 from llm_preflight.client import MockClient
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -418,6 +418,84 @@ def test_discovery_is_read_once(monkeypatch, tmp_path):
 
     assert len(reads) == 1
     assert [model["model"] for model in result["models"]] == ["found-1"]
+
+
+@pytest.mark.parametrize("flags", [[], ["--no-save"]], ids=["saved", "no-save"])
+def test_surrogate_in_the_prompt_keeps_the_result(monkeypatch, tmp_path, capsys, flags):
+    monkeypatch.setattr(client.OpenAICompatibleClient, "run", MockClient.run)
+    monkeypatch.chdir(tmp_path)
+    config = _config(models=[PRICED], prompt="a\ud800b", repetitions=1)
+    (tmp_path / "benchmark.json").write_text(json.dumps(config))
+
+    assert _cli(monkeypatch, "benchmark.json", "--json", *flags) == 0
+
+    result = json.loads(capsys.readouterr().out)
+    assert result["prompt_sha256"] == result["provenance"]["prompts"][0]["sha256"]
+    assert len(list(tmp_path.glob("results/*.json"))) == (0 if flags else 1)
+
+
+def test_error_after_the_requests_names_the_partial_file(monkeypatch, tmp_path, capsys):
+    def broken(*args):
+        raise ValueError("no result")
+
+    monkeypatch.setattr(runner, "_build_result", broken)
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "benchmark.json").write_text(json.dumps(_config()))
+
+    assert _cli(monkeypatch, "benchmark.json") == 2
+
+    partial, lines = _partial_lines(tmp_path / "results")
+    assert len(lines) == 6
+    assert f"kept in results/{partial.name}" in capsys.readouterr().err
+
+
+def test_stopped_run_attests_unsent_tests_as_warned(monkeypatch, tmp_path):
+    _stop_after(monkeypatch, 1)
+    monkeypatch.chdir(tmp_path)
+    profiles = ["quick-migration-check", "concurrency-health-check"]
+    config = _config(profiles=profiles, warmups=1, repetitions=1)
+    (tmp_path / "benchmark.json").write_text(json.dumps(config))
+    assert _cli(monkeypatch, "benchmark.json") == 130
+    (saved,) = (tmp_path / "results").glob("*.json")
+
+    assert _cli(monkeypatch, "attest", str(saved), "--output", "record.json") == 0
+
+    predicate = json.loads((tmp_path / "record.json").read_text())["predicate"]
+    assert predicate["failedTests"] == []
+    assert sorted(predicate["warnedTests"]) == sorted(
+        f"mock:m/{name}" for name in profiles
+    )
+
+
+def test_mcp_run_checks_and_runs_one_discovery(monkeypatch, tmp_path):
+    reads = []
+
+    def discover(source):
+        reads.append(source)
+        return [{**PRICED, "model": f"found-{n}"} for n in range(len(reads))]
+
+    monkeypatch.setattr("llm_preflight.catalog.discover_models", discover)
+    monkeypatch.setattr(client.OpenAICompatibleClient, "run", MockClient.run)
+    config = _config(models=[], discovery=[{"provider": "openai"}], max_requests=2)
+    config["repetitions"] = 1
+    (tmp_path / "benchmark.json").write_text(json.dumps(config))
+
+    reply = mcp._response(
+        {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {
+                "name": "run_preflight",
+                "arguments": {"config": "benchmark.json", "confirm_paid_run": True},
+            },
+        },
+        tmp_path,
+    )
+
+    assert len(reads) == 1
+    models = reply["result"]["structuredContent"]["models"]
+    assert [model["model"] for model in models] == ["found-0"]
 
 
 def test_surrogate_in_the_config_name_keeps_the_result(monkeypatch, tmp_path, capsys):

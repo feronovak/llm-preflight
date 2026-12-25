@@ -3725,3 +3725,38 @@ def test_contract_hash_changes_with_an_inherited_rule():
         provenance(config, models, "", profiles)["contract_sha256"]
         != provenance(config, models, "")["contract_sha256"]
     )
+
+
+@pytest.mark.parametrize("required", [False, True])
+def test_text_price_sends_no_request(required, monkeypatch):
+    sent = []
+
+    class FakeClient:
+        model: ClassVar = {"base_url": "https://llm.example.test/v1"}
+
+        def run(self, prompt, options):
+            sent.append(prompt)
+            return {"ok": False, "error": "unused"}
+
+    monkeypatch.setattr(
+        "llm_preflight.runner.create_client", lambda model, timeout: FakeClient()
+    )
+    config = {
+        "prompt": "hi",
+        "repetitions": 1,
+        "warmups": 0,
+        "require_current_pricing": required,
+        "models": [
+            {
+                "provider": "openai_compatible",
+                "model": "priced-model",
+                "base_url": "https://llm.example.test/v1",
+                "input_cost_per_million": "5",
+                "output_cost_per_million": 5,
+            }
+        ],
+    }
+
+    with pytest.raises(ValueError, match="input_cost_per_million must be"):
+        run_benchmark(config)
+    assert sent == []

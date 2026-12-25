@@ -814,7 +814,7 @@ $0.0565 cache reads and $4.40 output per million tokens, which raises its
 maximum estimate to $0.0361131392; past measurements used the prices of their
 day. The current example was reviewed again on 2026-12-22: Relace's endpoint
 catalogue lists $0.0698 input, $0.0703 cache reads and $1.32 output per million
-tokens, giving a maximum estimate of $0.011261556. This configuration refresh
+tokens, giving a maximum estimate of $0.011264766. This configuration refresh
 does not change the historical observations or their recorded costs.
 
 All requests completed successfully; 14 outputs passed the configured

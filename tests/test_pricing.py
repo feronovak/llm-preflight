@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from llm_preflight.catalog import resolve_models
 from llm_preflight.plan import estimate_budget
 from llm_preflight.pricing import (
     PUBLIC_PRICING,
@@ -2539,3 +2540,62 @@ def test_a_cached_prompt_is_charged_at_the_cached_rate(provider, model_id, cache
     }
 
     assert estimate_sample_cost(sample, model) == pytest.approx(cached_rate)
+
+
+RATE_FIELDS = [
+    "input_cost_per_million",
+    "output_cost_per_million",
+    "cached_input_cost_per_million",
+    "cache_write_input_cost_per_million",
+]
+
+
+def _own_model(**fields):
+    return {
+        "provider": "openai_compatible",
+        "model": "priced-model",
+        "base_url": "https://llm.example.test/v1",
+        "input_cost_per_million": 1,
+        "output_cost_per_million": 2,
+        **fields,
+    }
+
+
+@pytest.mark.parametrize("in_tier", [False, True], ids=["model", "tier"])
+@pytest.mark.parametrize("field", RATE_FIELDS)
+@pytest.mark.parametrize(
+    "value",
+    ["5", "", float("nan"), float("inf"), -1, True, 10**400],
+    ids=["text", "empty", "nan", "inf", "negative", "bool", "huge"],
+)
+def test_price_in_use_must_be_a_finite_number(value, field, in_tier):
+    fields = {field: value}
+    if in_tier:
+        tier = {"input_cost_per_million": 1, "output_cost_per_million": 2, **fields}
+        fields = {"pricing_tiers": [tier]}
+    where = f"pricing_tiers[0].{field}" if in_tier else field
+
+    with pytest.raises(ValueError) as refusal:
+        resolve_models({"models": [_own_model(**fields)]})
+
+    assert str(refusal.value) == (
+        f"model 'priced-model': {where} must be a finite number of zero or more"
+    )
+
+
+@pytest.mark.parametrize("value", [None, 0, 0.0])
+def test_null_and_zero_prices_are_accepted(value):
+    fields = dict.fromkeys(RATE_FIELDS, value)
+
+    (model,) = resolve_models({"models": [_own_model(**fields)]})
+
+    assert [model[key] for key in RATE_FIELDS] == [value] * 4
+
+
+def test_null_tier_price_counts_as_unknown():
+    tier = {"input_cost_per_million": None, "output_cost_per_million": 2}
+    models = resolve_models({"models": [_own_model(pricing_tiers=[tier])]})
+
+    report = pricing_coverage_report(models)
+
+    assert report["ok"] is False

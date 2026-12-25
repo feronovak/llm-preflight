@@ -590,7 +590,16 @@ def _validate_stop_on(config: dict[str, Any]) -> None:
         )
 
 
-def validate_config_validations(config: dict[str, Any]) -> None:
+def check_config(path: Path) -> None:
+    """Refuse a config for any setting a run would refuse. Rows that repeat a
+    model pass: `migrate` and `pricing-refresh` take them row by row."""
+    config = apply_provider_presets(apply_model_aliases(load_config(path)))
+    validate_config_validations(config, distinct_models=False)
+
+
+def validate_config_validations(
+    config: dict[str, Any], *, distinct_models: bool = True
+) -> None:
     """Reject unsupported validation keys and negative run counts before
     planning or spending requests."""
     run_counts(config)
@@ -598,7 +607,7 @@ def validate_config_validations(config: dict[str, Any]) -> None:
     _validate_stop_on(config)
     _prepare_config_image_inputs(config)
     duplicate = duplicate_model_entry_error(config.get("models", []))
-    if duplicate:
+    if duplicate and distinct_models:
         raise ValueError(duplicate)
 
     def validate_rules(validation: Any, location: str) -> None:

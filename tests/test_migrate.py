@@ -1052,7 +1052,10 @@ def test_redacted_structure_stops_with_output(priced, tmp_path, monkeypatch, cap
         {"request": _response_format({"token": {"type": "string"}})},
         {
             "validation": {
-                "json_schema": {"properties": {"password": {"type": "string"}}}
+                "json_schema": {
+                    "type": "object",
+                    "properties": {"password": {"type": "string"}},
+                }
             }
         },
     ):

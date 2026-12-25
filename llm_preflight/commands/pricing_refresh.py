@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from .. import catalog as model_catalog
-from ..config import apply_model_aliases, load_config, load_json
+from ..config import apply_model_aliases, check_config, load_config, load_json
 from ..pricing import (
     pricing_coverage_report,
     pricing_freshness_report,
@@ -42,6 +42,7 @@ def pricing_refresh_main(argv: list[str]) -> None:
     if args.max_age_days < 0:
         parser.error("--max-age-days must be zero or greater")
     config = load_config(args.config)
+    check_config(args.config)
     resolved = apply_model_aliases(config)
     providers = {args.provider} if args.provider else {"openrouter"}
     sources = [

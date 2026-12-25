@@ -776,3 +776,44 @@ def test_catalog_does_not_write_a_config_it_would_refuse(
     assert code == 2
     assert setting in error
     assert not written.exists()
+
+
+# Wrong values the settings table does not hold; loading refuses them too.
+_REFUSED_ON_LOAD = [
+    (
+        {"validation": {"json_object": True, "allow_fenced_json": "yes"}},
+        "allow_fenced_json",
+    ),
+    ({"validation": {"json_object": True, "consumer": ["raw_json"]}}, "consumer"),
+    ({"validation": {"nope": 1}}, "nope"),
+    ({"presets": ["nope"]}, "nope"),
+    ({"warmups": -1}, "warmups"),
+    ({"concurrency": 0}, "concurrency"),
+    ({"stop_on": "nope"}, "stop_on"),
+]
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        ["migrate"],
+        ["migrate", "--ci"],
+        ["pricing-refresh", "--offline"],
+    ],
+    ids=" ".join,
+)
+@pytest.mark.parametrize(("extra", "named"), _REFUSED_ON_LOAD)
+def test_a_command_refuses_what_a_run_refuses(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    command: list[str],
+    extra: dict[str, Any],
+    named: str,
+) -> None:
+    path = _write(tmp_path, {"prompt": "hi", "models": [_OLD_MODEL], **extra})
+
+    run_code, run_error = _exit_and_error([str(path), "--dry-run"], capsys)
+    code, error = _exit_and_error([command[0], str(path), *command[1:]], capsys)
+
+    assert run_code == code == 2
+    assert named in run_error and named in error

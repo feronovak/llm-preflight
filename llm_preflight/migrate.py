@@ -31,7 +31,7 @@ from .call_sites import (
     unplaced_note,
     using,
 )
-from .config import apply_model_aliases, apply_smoke_mode, validate_config_shape
+from .config import apply_model_aliases, apply_smoke_mode, check_config
 from .model_data import active, active_label
 from .providers import PROVIDER_DEFAULTS, bedrock_region
 from .redaction import redact_secrets
@@ -71,19 +71,8 @@ def load_json_object(path: Path) -> dict[str, Any]:
     models = config.get("models")
     if not isinstance(models, list) or not models:
         raise ValueError("config must list at least one entry under 'models'")
-    if not isinstance(config.get("aliases", {}), dict):
-        raise ValueError("'aliases' must be an object")  # noqa: TRY004
-    validate_config_shape(config)
-    config = apply_model_aliases(config)
-    models = config["models"]
-    for model in models:
-        if not isinstance(model, dict) or not isinstance(model.get("model"), str):
-            raise ValueError(  # noqa: TRY004
-                "every 'models' entry must be an object with a 'model'"
-            )
-        if not isinstance(model.get("provider", ""), str):
-            raise ValueError("'provider' must be a string")  # noqa: TRY004
-    return config
+    check_config(path)
+    return apply_model_aliases(config)
 
 
 def _is_stale(verdict: dict[str, Any], today: date) -> bool:

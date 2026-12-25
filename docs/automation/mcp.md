@@ -398,7 +398,7 @@ can create or change that file.
 
 Clients that support MCP resources can read
 `llm-preflight://guides/safe-workflow`. It is a short, static checklist:
-run `audit_source` when there is no config, validate, inspect the dry-run plan, stop for explicit user approval, then use
+run `audit_source` when there is no config (with `to` to check a planned model swap), validate, inspect the dry-run plan, stop for explicit user approval, then use
 `run_preflight`: a client with `elicitation` calls it without
 `confirm_paid_run` and the server asks the user; other clients set
 `confirm_paid_run: true` once the user approved. It also says how to

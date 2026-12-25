@@ -131,18 +131,18 @@ def test_prefixed_and_dated_ids_are_recognised(tmp_path, name, text, model):
     report = _found(tmp_path, name, text)
 
     assert _models(report) == [model]
-    assert report["decision"] == "fail"
+    # Vertex AI dates its own `@` IDs, so those are never a `fail`.
+    assert report["decision"] == ("inconclusive" if "@" in text else "fail")
 
 
 def test_retirement_pr_leaves_a_dated_suffix_id_alone(tmp_path):
     source = 'model = "claude-3-haiku@20240307"\n'
     (tmp_path / "a.py").write_text(source, encoding="utf-8")
 
-    swaps, _ = retirement_pr.collect_swaps(tmp_path.resolve(), TODAY, set())
-    done, failed = retirement_pr.apply_swaps(tmp_path.resolve(), swaps)
+    swaps, skipped = retirement_pr.collect_swaps(tmp_path.resolve(), TODAY, set())
 
-    assert done == []
-    assert [item["reason"] for item in failed] == ["token_not_found"]
+    assert swaps == []
+    assert [item["reason"] for item in skipped] == ["alias_unmapped"]
     assert (tmp_path / "a.py").read_text(encoding="utf-8") == source
 
 

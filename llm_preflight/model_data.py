@@ -446,7 +446,7 @@ _SECTIONS = ("schema_version", "retirements", "prices", "call_rules", "behaviour
 
 def parse_document(text: str, today: date | None = None) -> tuple[Rows, Rows]:
     """Validate the bundled document; return its retirement and price rows."""
-    document = _parse(text, today, "request_lists")
+    document = _parse(text, today, "request_lists", "model_families")
     return document.retirements, document.prices
 
 
@@ -615,8 +615,35 @@ def behaviour_models(provider: str) -> set[str]:
 
 
 BUNDLED_CALL_RULES = _bundled_call_rules()
-# The model lists of the request checks; bundled only, so no file can set them.
-BUNDLED_REQUEST_LISTS = json.loads(bundled_text())["request_lists"]
+# The model lists of the request checks and the model families the scan knows;
+# bundled only, so no file can set them.
+_BUNDLED_ONLY = json.loads(bundled_text())
+BUNDLED_REQUEST_LISTS = _BUNDLED_ONLY["request_lists"]
+BUNDLED_MODEL_FAMILIES = _BUNDLED_ONLY["model_families"]
+# The word before `/` that names a provider, as in `google/gemini-...`.
+ROUTE_PROVIDERS = {
+    word: provider
+    for provider, family in BUNDLED_MODEL_FAMILIES.items()
+    for word in family["routes"]
+}
+_FAMILY_NAMES = [
+    (re.compile("|".join(family["names"])), provider)
+    for provider, family in BUNDLED_MODEL_FAMILIES.items()
+]
 BUNDLED_BEHAVIOURS = _bundled_rows("behaviours")
 BUNDLED_RETIREMENTS = _bundled_rows("retirements")
 BUNDLED_PRICES = _bundled_rows("prices")
+
+
+def provider_for(model: str) -> str | None:
+    """The provider a model's route word or family name means; None if neither."""
+    if model.casefold().startswith("openrouter/"):
+        return "openrouter"
+    prefix, separator, _ = model.partition("/")
+    if separator and prefix.casefold() in ROUTE_PROVIDERS:
+        return ROUTE_PROVIDERS[prefix.casefold()]
+    # Another route (`azure/`, `vertex_ai/`) follows dates of its own.
+    if separator and prefix.casefold() != "models":
+        return None
+    name = model.rsplit("/", 1)[-1].casefold()
+    return next((owner for start, owner in _FAMILY_NAMES if start.match(name)), None)

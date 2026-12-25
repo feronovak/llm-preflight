@@ -41,7 +41,7 @@ against `HEAD`, including staged and untracked files.
 
 | Result | What you see |
 |---|---|
-| No changed file touches a model ID, prompt, schema or tool definition | nothing |
+| No changed file touches a model ID, a model built at run time or skipped, a prompt, schema or tool definition | nothing |
 | A signal, with the contract check passing or not declared | a warning to you with the signals and the recommended no-spend commands |
 | The contract check fails | the turn is blocked once, and Claude reads the failing fixtures |
 | A check cannot run or cannot be read | a warning that starts `llm-preflight hook: inconclusive:` |
@@ -59,6 +59,11 @@ The warning names a model only when the bundled tables hold it. For any other
 model ID it says `an unknown model ID at <path>:<line>`. A plugin from before
 2.32.6 with a newer CLI says `model ID None` there; update the plugin.
 
+For a model built at run time, or a model value the scan skipped, the warning
+gives only the path and line. An older plugin with a newer CLI says
+`None in <path>` there; update the plugin. Another value on the same line is
+not a new result.
+
 ## Repeated results
 
 A session hears about one result once. The hook keeps a digest of each reported
@@ -74,7 +79,12 @@ and a line that cannot be read, add no hash.
 
 - The checks see uncommitted changes only. A change committed during the turn is
   not in scope.
-- The signals are static: a model chosen at run time is not detected.
+- The signals are static. Where the scan counts a model built at run time, the
+  warning gives its place and does not identify the model. Some forms give no
+  such signal: a variable or mapping key set from a function call, such as
+  `model = choose_model(tier)`, from a concatenation or from a Python
+  environment read without a default, and a model chosen by a JavaScript or
+  TypeScript call.
 - A passing contract check tests the validator against your fixtures. It does
   not execute your application or prove how a live model behaves.
 - The hook is for Claude Code. The Codex plugin has the skill only.

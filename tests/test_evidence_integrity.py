@@ -21,6 +21,7 @@ from llm_preflight.runner import run_benchmark
         ({"queue": "billing", "confidence": 0.95, "extra": "private value"}, "fail"),
     ],
 )
+@pytest.mark.usefixtures("own_results")
 def test_bounded_routing_contract_through_cli_and_mcp(
     monkeypatch, tmp_path, capsys, entry, named, output, state
 ):
@@ -128,6 +129,7 @@ def test_bounded_routing_contract_through_cli_and_mcp(
 @pytest.mark.parametrize("named", [False, True])
 @pytest.mark.parametrize("container", ["object", "array"])
 @pytest.mark.parametrize("matches", [False, True])
+@pytest.mark.usefixtures("own_results")
 def test_enum_boolean_identity_through_cli_and_mcp(
     monkeypatch, tmp_path, capsys, entry, named, container, matches
 ):
@@ -360,6 +362,7 @@ def test_invalid_contract_or_strict_price_never_starts_generation(
 @pytest.mark.parametrize("entry", ["runner", "cli", "mcp"])
 @pytest.mark.parametrize("adapter", ["chat", "responses", "anthropic", "gemini"])
 @pytest.mark.parametrize("reported", [False, True])
+@pytest.mark.usefixtures("own_results")
 def test_usage_evidence_survives_protocol_and_automation(
     monkeypatch, tmp_path, capsys, entry, adapter, reported
 ):
@@ -473,6 +476,7 @@ def test_usage_evidence_survives_protocol_and_automation(
         assert result["priced_cost_usd"] is None
 
 
+@pytest.mark.usefixtures("own_results")
 def test_empty_streamed_response_fails_no_markdown_run(monkeypatch, tmp_path, capsys):
     event = {
         "choices": [{"delta": {"content": ""}, "finish_reason": "stop"}],

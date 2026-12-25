@@ -268,9 +268,9 @@ response, the model with no behaviour row, or `behaviour data` (below). A litera
 `extra_body` is read as part of the request. One that is not read in full can
 replace any argument, so nothing in that call is then more than `may_break`. A name or `**kwargs` is read when the same function, or the
 module as above, binds it once to a literal; if it may change afterwards, is held under a second name or is
-handed to other code, nothing from it is more than `may_break`. A copy made
-with `[*name]`, `name.copy()` or `+` shares its messages, so the same holds
-when a message may change through the copy.
+handed to other code, nothing from it is more than `may_break`. A list copy made
+with `[*name]`, `name.copy()` or `+` shares its messages, so storing it under a
+name or handing it on counts as a second name.
 
 A model's behaviour row has a review date. More than 30 days after it, the row
 never clears a call: a call that would be `ok` or `swap_only` is `needs_review`,

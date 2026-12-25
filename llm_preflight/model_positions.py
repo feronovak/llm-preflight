@@ -2176,8 +2176,8 @@ class _Scopes:
         self.scopes: dict[ast.AST, _Scope] = {tree: _Scope()}
         # By scope and identifier, nested scopes included.
         self.names: dict[tuple[ast.AST, str], list[ast.Name]] = {}
-        # Whether a loop variable or copy only reads items; decided once per name.
-        self._read_only: dict[tuple[ast.AST, str, bool], bool] = {}
+        # Whether a loop variable's uses only read; decided once per name.
+        self._read_only: dict[tuple[ast.AST, str], bool] = {}
         self._depth = 0
         nodes: list[ast.AST] = [tree]
         for node in nodes:  # grows while it is walked: parents come first
@@ -2188,8 +2188,6 @@ class _Scopes:
                 nodes.append(child)
             if isinstance(node, _SCOPES):
                 self.scopes.setdefault(node, _Scope())
-            if isinstance(node, ast.Global | ast.Nonlocal):
-                self.scopes[inner].declared.update(node.names)
             if isinstance(node, ast.Name):
                 for scope in self._enclosing_nodes(node):  # closures read it too
                     self.names.setdefault((scope, node.id), []).append(node)
@@ -2263,6 +2261,7 @@ class _Scopes:
         ):
             self._change(node, _root_name(node))
         elif isinstance(node, ast.Global | ast.Nonlocal):
+            own.declared.update(node.names)
             for name in node.names:  # rebound from inside: not the one value
                 self._change(node, name)
         elif (
@@ -2325,52 +2324,33 @@ class _Scopes:
 
     def _keeps_items(self, loop: ast.For | ast.AsyncFor | ast.comprehension) -> bool:
         """Whether the items a loop hands out are only read."""
-        return self._keeps_name(loop.target, loop.iter, copy=False)
+        target = loop.target
+        if not isinstance(target, ast.Name):
+            return False
+        key = (self.scope_of[loop.iter], target.id)
+        if key not in self._read_only:
+            if self._depth >= _LOOP_DEPTH:
+                return False
+            self._read_only[key] = False  # until shown, and for a loop onto itself
+            self._depth += 1
+            self._read_only[key] = all(
+                self._keeps(use)
+                if isinstance(use.ctx, ast.Load)
+                # `item |= ...` changes the item in place
+                else not isinstance(self.parents[use], ast.AugAssign)
+                for use in self.names.get(key, [])
+            )
+            self._depth -= 1
+        return self._read_only[key]
 
     def _keeps_copy(self, copy: ast.AST) -> bool:
-        """Whether the items a shallow copy shares are left as they are."""
-        parent = self.parents[copy]
-        if isinstance(parent, ast.Assign) and len(parent.targets) == 1:
-            return self._keeps_name(parent.targets[0], copy, copy=True)
+        """Whether a shallow copy, which shares its items, is only read in place."""
         if self._depth >= _LOOP_DEPTH:  # as in `a + [b] + [c] + ...`
             return False
         self._depth += 1
         kept = self._keeps(copy)
         self._depth -= 1
         return kept
-
-    def _keeps_name(self, target: ast.expr, source: ast.AST, copy: bool) -> bool:
-        """Whether no use of `target` changes the items it got from `source`."""
-        if not isinstance(target, ast.Name):
-            return False
-        if target.id in self.scopes[self.scope_of[target]].declared:
-            return False
-        key = (self.scope_of[source], target.id)
-        found = (*key, copy)
-        if found not in self._read_only:
-            if self._depth >= _LOOP_DEPTH:
-                return False
-            # Until shown, and for a loop onto itself; a copy of itself is fine.
-            self._read_only[found] = copy
-            self._depth += 1
-            uses = self.names.get(key, [])
-            self._read_only[found] = all(self._keeps_use(use, copy) for use in uses)
-            self._depth -= 1
-        return self._read_only[found]
-
-    def _keeps_use(self, use: ast.Name, copy: bool) -> bool:
-        parent = self.parents[use]
-        if not isinstance(use.ctx, ast.Load):
-            # `item |= ...` changes the item in place; a copy only itself.
-            return copy or not isinstance(parent, ast.AugAssign)
-        if copy and isinstance(parent, ast.Attribute):
-            added = parent.attr in {"append", "extend", "insert"}
-            return added or self._keeps(use)
-        if copy and isinstance(parent, ast.Subscript):
-            stored = not isinstance(parent.ctx, ast.Load)  # replaces an entry,
-            stored &= not isinstance(self.parents[parent], ast.AugAssign)  # not `|=`
-            return stored or self._keeps(use)
-        return self._keeps(use)
 
     def _change(self, node: ast.AST, name: str | None) -> None:
         if name:

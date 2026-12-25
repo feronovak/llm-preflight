@@ -291,6 +291,7 @@ def test_no_approval_sends_no_request(tmp_path, monkeypatch, capsys, provider):
     assert not (tmp_path / "f.json").exists()
 
 
+@pytest.mark.usefixtures("own_results")
 def test_missing_ledger_and_voided_approval_send_no_request(
     canary_env, provider, monkeypatch, capsys
 ):

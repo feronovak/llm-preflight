@@ -567,3 +567,19 @@ def test_the_skill_does_not_say_draft_contract_reads_a_config():
 
     assert "the other MCP tools read an existing config" not in skill
     assert "`draft_contract` needs no config" in skill
+
+
+@pytest.mark.parametrize(
+    "source,signal",
+    [
+        ('model = f"gpt-{tier}"\n', "a model built at run time at app.py:1"),
+        ('model = "the large one"\n', "a model value the scan skipped at app.py:1"),
+    ],
+)
+def test_stop_hook_places_an_unverified_model(project, source, signal):
+    project.commit()
+    project.write("app.py", source)
+
+    output = project.run()
+
+    assert signal in output["systemMessage"]

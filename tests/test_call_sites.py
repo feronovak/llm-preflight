@@ -2433,22 +2433,25 @@ def _trimmed(change):
         "t = [*h]\nu = [*t]\nu[-1]['role'] = 'user'",
         "t = (*h,)\nchange(t)",
         "t = [*h]\nfor m in t:\n    m['role'] = 'user'",
+        "t = [*h]\nprint(len(t))",
+        "t = [*h]\nt.append({})",
+        "t = h.copy()\nt[-1] = {'role': 'user'}",
+        "t = h + [q]\nclient.messages.create(model='claude-sonnet-5-6', messages=t)",
+        "t: list = [*h]\nt[-1]['role'] = 'user'",
+        "d = {'m': [*h]}\nd['m'][-1]['role'] = 'user'",
     ],
 )
-def test_a_change_through_a_shallow_copy_is_never_a_certain_break(tmp_path, change):
-    site = _judged(tmp_path, _trimmed(change))
+def test_a_stored_copy_is_never_a_certain_break(tmp_path, change):
+    body = _trimmed(change).replace("MODEL", repr(NEW))
+    sites = _audit(tmp_path, f"import anthropic\n{body}\n")["call_sites"]
 
-    assert _effects(site) == {"assistant_prefill": "may_break"}
+    assert _effects(sites[-1]) == {"assistant_prefill": "may_break"}
 
 
 @pytest.mark.parametrize(
     "change",
     [
-        "t = [*h]\nprint(len(t))",
-        "t = [*h]\nt.append({})",
-        "t = h.copy()\nt[-1] = {'role': 'user'}",
         "client.messages.create(model=MODEL, messages=[*h, q])",
-        "t = h + [q]\nclient.messages.create(model=MODEL, messages=t)",
         "h2 = [*h2, q]",
     ],
 )

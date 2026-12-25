@@ -1111,3 +1111,60 @@ def test_dry_run_output_still_redacts_credential_named_schema_fields(
     for output in (printed, json.dumps(served), exported.read_text()):
         assert "[REDACTED]" in output
         assert "marker-value" not in output
+
+
+def _empty_repository(tmp_path):
+    _git(tmp_path, "init")
+    _git(tmp_path, "config", "user.email", "test@example.invalid")
+    _git(tmp_path, "config", "user.name", "Test User")
+    _git(tmp_path, "commit", "--allow-empty", "-m", "initial")
+
+
+@pytest.mark.parametrize(
+    "name,text,expected",
+    [
+        ("app.py", 'model = f"gpt-{tier}"\n', [("runtime_built", 1)]),
+        ("app.py", '\nrun(model=os.environ["M"])\n', [("runtime_built", 2)]),
+        ("config.yaml", "model: the large one\n", [("skipped", 1)]),
+        (
+            "app.py",
+            'a = dict(model="gpt-5.5")\nb = dict(model=f"gpt-{tier}")\n',
+            [("model_id", 1), ("runtime_built", 2)],
+        ),
+        (
+            "app.py",
+            'prompt = "hi"\nmodel = f"gpt-{tier}"\n',
+            [("contract_surface", 1), ("runtime_built", 2)],
+        ),
+        (
+            "app.py",
+            'run(model=f"a-{x}", model_id=f"b-{y}")\n',
+            [("runtime_built", 1)],
+        ),
+    ],
+    ids=["f-string", "environment", "skipped", "beside-id", "beside-prompt", "line"],
+)
+def test_change_plan_asks_for_review_of_unverified_model_places(
+    tmp_path, name, text, expected
+):
+    _empty_repository(tmp_path)
+    (tmp_path / name).write_text(text, encoding="utf-8")
+
+    plan = git_change_plan(tmp_path, "HEAD")
+
+    assert plan["requires_preflight_review"] is True
+    assert [(item["kind"], item["line"]) for item in plan["triggers"]] == expected
+
+
+def test_change_plan_marks_a_deleted_runtime_built_model(tmp_path):
+    _empty_repository(tmp_path)
+    (tmp_path / "app.py").write_text('model = f"gpt-{tier}"\n', encoding="utf-8")
+    _git(tmp_path, "add", "app.py")
+    _git(tmp_path, "commit", "-m", "app")
+    (tmp_path / "app.py").unlink()
+
+    plan = git_change_plan(tmp_path, "HEAD")
+
+    assert plan["triggers"] == [
+        {"kind": "runtime_built", "path": "app.py", "line": 1, "change": "deleted"}
+    ]

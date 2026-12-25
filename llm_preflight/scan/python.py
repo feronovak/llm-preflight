@@ -66,9 +66,6 @@ def _hidden_beside_secret(node: ast.expr) -> bool:
     return bool(text) and not is_bundled(text)
 
 
-# Python, by its syntax tree.
-
-
 def parse_source(text: str, filename: str = "<unknown>") -> ast.Module:
     """`ast.parse` without the warnings the scanned source would print."""
     with warnings.catch_warnings():

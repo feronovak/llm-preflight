@@ -19,8 +19,6 @@ from .python import (
     relevant_nodes,
 )
 
-# Python SDK calls with what they pass and read back, for the call-site check.
-
 ABSENT = object()
 UNKNOWN = object()
 _MUTATORS = frozenset(

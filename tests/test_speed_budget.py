@@ -31,34 +31,36 @@ def test_figures_are_the_median_over_bare_python_after_a_warm_up_run():
     assert over == {"--version": pytest.approx(40.0)}
 
 
-def mcp_taking(seconds):
-    """A runner on which bare Python takes 10 ms, the MCP probe `seconds` and
-    every other probe five seconds."""
+LIMITS = {"--version": 40, "--help": 40, "MCP start and tool list": 60}
+
+
+def taking(slow=None, over=0):
+    """A runner on which bare Python takes 10 ms and each probe adds its limit,
+    the `slow` one `over` ms more."""
 
     def run(probe):
         if probe is speed_budget.BARE:
             return 0.010
-        return seconds if probe.name == "MCP start and tool list" else 5.010
+        extra = over if probe.name == slow else 0
+        return (10 + LIMITS[probe.name] + extra) / 1000
 
     return run
 
 
-def test_a_figure_over_its_limit_fails(capsys):
-    assert speed_budget.main(["--runs", "1"], run=mcp_taking(0.071)) == 1
+@pytest.mark.parametrize("name", LIMITS)
+def test_a_figure_over_its_limit_fails(name, capsys):
+    assert speed_budget.main(["--runs", "1"], run=taking(name, over=1)) == 1
 
     out = capsys.readouterr()
     assert "bare Python: 10.0 ms" in out.out
-    assert "MCP start and tool list: 61.0 ms over bare Python" in out.out
-    assert "over its limit: MCP start and tool list" in out.err
+    assert f"{name}: {LIMITS[name] + 1}.0 ms over bare Python" in out.out
+    assert f"over its limit: {name} may add {LIMITS[name]} ms" in out.err
 
 
-def test_a_figure_at_its_limit_passes_and_other_figures_have_none(capsys):
-    assert speed_budget.main(["--runs", "1"], run=mcp_taking(0.070)) == 0
+def test_figures_at_their_limits_pass(capsys):
+    assert speed_budget.main(["--runs", "1"], run=taking()) == 0
 
-    out = capsys.readouterr()
-    for name in ("--version", "--help"):
-        assert f"{name}: 5000.0 ms over bare Python" in out.out
-    assert out.err == ""
+    assert capsys.readouterr().err == ""
 
 
 def test_the_mcp_probe_asks_for_the_tool_list():

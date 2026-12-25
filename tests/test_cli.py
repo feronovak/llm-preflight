@@ -14,12 +14,10 @@ import pytest
 
 from llm_preflight import cli, reporting, retirements, runner
 from llm_preflight import plan as planning
-from llm_preflight.cli import (
-    format_progress_event,
-)
 from llm_preflight.commands import canary as canary_commands
 from llm_preflight.commands import common
 from llm_preflight.commands import init as init_command
+from llm_preflight.commands import run as run_command
 
 
 def test_interactive_selection_accepts_providers_families_profiles_and_repetitions(
@@ -1704,7 +1702,7 @@ def test_interactive_selection_leaves_response_retention_to_the_config(monkeypat
 
 def test_interactive_progress_describes_model_request_status_tokens_and_cost():
     assert (
-        format_progress_event(
+        run_command.format_progress_event(
             {
                 "type": "model_start",
                 "model_index": 2,
@@ -1716,7 +1714,7 @@ def test_interactive_progress_describes_model_request_status_tokens_and_cost():
         )
         == "Model 2/4: openrouter — qwen/latest (3 requests)"
     )
-    assert format_progress_event(
+    assert run_command.format_progress_event(
         {
             "type": "request_complete",
             "request_index": 1,
@@ -1733,7 +1731,7 @@ def test_interactive_progress_describes_model_request_status_tokens_and_cost():
         "  Request 1/3 [load/load-short@c5]: API FAIL (rate limited) | "
         "tokens in/out 12/0 | cost $0.000012"
     )
-    assert format_progress_event(
+    assert run_command.format_progress_event(
         {
             "type": "request_complete",
             "request_index": 2,
@@ -1751,7 +1749,7 @@ def test_interactive_progress_describes_model_request_status_tokens_and_cost():
         "API OK / TEST FAIL (numeric answer outside tolerance) | "
         "tokens in/out 39/95 | cost $0.000042"
     )
-    assert format_progress_event(
+    assert run_command.format_progress_event(
         {
             "type": "request_complete",
             "request_index": 3,
@@ -1767,7 +1765,7 @@ def test_interactive_progress_describes_model_request_status_tokens_and_cost():
         "  Request 3/3 [classification/class-billing]: API OK / TEST OK | "
         "tokens in/out 33/1 | cost $0.000004"
     )
-    assert format_progress_event(
+    assert run_command.format_progress_event(
         {
             "type": "request_complete",
             "request_index": 1,
@@ -1785,7 +1783,7 @@ def test_interactive_progress_describes_model_request_status_tokens_and_cost():
 
 
 def test_interactive_progress_model_complete_separates_api_and_test_failures():
-    assert format_progress_event(
+    assert run_command.format_progress_event(
         {
             "type": "model_complete",
             "requests": 28,
@@ -2371,7 +2369,7 @@ def test_catalog_test_output_reloads_with_prompt_file(monkeypatch, tmp_path, cap
         str(output),
     )
 
-    reloaded = cli.load_config(output)
+    reloaded = runner.load_config(output)
     assert reloaded["prompts"] == [{"name": "ask", "prompt": "hello from file"}]
 
 
@@ -4089,9 +4087,9 @@ def test_replay_rejects_a_source_config_with_a_wrong_typed_field(
 
 def test_models_from_cli_rejects_an_unprefixed_non_openai_model_name():
     with pytest.raises(ValueError, match="provider:model"):
-        cli._models_from_cli("claude-3-opus")
+        run_command._models_from_cli("claude-3-opus")
 
-    assert cli._models_from_cli("gpt-5.4-mini") == [
+    assert run_command._models_from_cli("gpt-5.4-mini") == [
         {"provider": "openai", "model": "gpt-5.4-mini"}
     ]
 
@@ -4343,7 +4341,7 @@ def test_change_plan_recommends_contract_check_for_per_prompt_fixtures(
         "models": [{"provider": "mock", "model": "local", "response": "billing"}],
     }
 
-    commands = cli._change_plan_commands(config, tmp_path / "benchmark.json")
+    commands = run_command._change_plan_commands(config, tmp_path / "benchmark.json")
 
     assert any("--contract-check --json" in command for command in commands)
 
@@ -5666,7 +5664,7 @@ def test_catalog_write_config_reloads_with_prompt_file(
         str(output),
     )
 
-    reloaded = cli.load_config(output)
+    reloaded = runner.load_config(output)
     assert reloaded["prompts"] == [{"name": "ask", "prompt": "hello from file"}]
 
 

@@ -9,6 +9,7 @@ from llm_preflight import cli, mcp, model_data, pricing, retirements
 from llm_preflight import compare as comparison
 from llm_preflight import plan as planning
 from llm_preflight.approval import create_approval_receipt
+from llm_preflight.commands import run as run_command
 
 TODAY = date(2026, 12, 23)
 URL = "https://example.com/models"
@@ -918,7 +919,9 @@ def test_change_plan_commands_carry_the_models_data_file(project):
     config = _config(project, _model("gpt-4.1"))
 
     with model_data.applied(overlay):
-        commands = cli._change_plan_commands(json.loads(config.read_text()), config)
+        commands = run_command._change_plan_commands(
+            json.loads(config.read_text()), config
+        )
 
     assert all(f"--models-data {overlay.label}" in command for command in commands)
 

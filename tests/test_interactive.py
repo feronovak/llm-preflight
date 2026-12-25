@@ -12,6 +12,7 @@ from llm_preflight import cli, mcp, reporting, retirements, runner
 from llm_preflight import plan as planning
 from llm_preflight.commands import catalog as catalog_commands
 from llm_preflight.commands import common
+from llm_preflight.contracts import check_contract
 
 
 def mock_config(**overrides):
@@ -297,11 +298,11 @@ def test_saved_config_with_prompt_file_reloads(monkeypatch, tmp_path):
         ),
         encoding="utf-8",
     )
-    config = cli.load_config(source)
+    config = runner.load_config(source)
     config["_source_config_path"] = str(source)
     target = tmp_path / "saved.json"
     select(config, ["all", "all", "1", "4", "s", str(target), "p"], workflow=True)
-    reloaded = cli.load_config(target)
+    reloaded = runner.load_config(target)
     assert reloaded["prompts"] == [{"name": "ask", "prompt": "hello from file"}]
 
 
@@ -351,7 +352,7 @@ def test_saved_config_preserves_schema_property_names_and_constraints(tmp_path, 
         workflow=True,
     )
     saved = json.loads(target.read_text())
-    cli.validate_config_validations(saved)
+    runner.validate_config_validations(saved)
     if scope == "tool":
         assert saved["tools"] == config["tools"]
     else:
@@ -361,7 +362,7 @@ def test_saved_config_preserves_schema_property_names_and_constraints(tmp_path, 
         assert (
             saved_scope["validation_fixtures"] == original_scope["validation_fixtures"]
         )
-        assert cli.check_contract(saved)["ok"] is True
+        assert check_contract(saved)["ok"] is True
 
 
 def test_config_export_refuses_to_change_secret_shaped_contract_values(tmp_path):

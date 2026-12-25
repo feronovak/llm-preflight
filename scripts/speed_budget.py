@@ -49,8 +49,8 @@ MCP_SESSION = _messages(
 )
 BARE = Probe("bare Python", ("-c", "pass"))
 PROBES = (
-    Probe("--version", ("-m", "llm_preflight", "--version"), expects="."),
-    Probe("--help", ("-m", "llm_preflight", "--help"), expects="usage:"),
+    Probe("--version", ("-m", "llm_preflight", "--version"), expects=".", limit=40),
+    Probe("--help", ("-m", "llm_preflight", "--help"), expects="usage:", limit=40),
     Probe(
         "MCP start and tool list",
         ("-m", "llm_preflight.mcp", "--workspace", "."),

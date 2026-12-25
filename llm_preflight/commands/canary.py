@@ -228,7 +228,7 @@ def _canary_run(args: argparse.Namespace) -> None:
             "validation fixtures failed; run --contract-check to inspect the contract"
         )
     config["_source_config_path"] = str(args.config.resolve())
-    observer = canary.Observer()
+    observer = canary.Observer(config["models"])
     selection = {
         "prompt": None,
         "tests": tests,

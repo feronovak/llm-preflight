@@ -6,6 +6,7 @@ from typing import ClassVar
 
 import pytest
 
+from llm_preflight import cli
 from llm_preflight.config import (
     custom_prompt_profile,
     load_config,
@@ -15,7 +16,7 @@ from llm_preflight.config import (
     validate_config_validations,
     validate_prompt_type,
 )
-from llm_preflight.contracts import check_contract
+from llm_preflight.contracts import check_contract, provenance
 from llm_preflight.decision import build_decision, result_failed
 from llm_preflight.plan import estimate_budget
 from llm_preflight.reporting import _failed_tests, console_report, report
@@ -3616,6 +3617,118 @@ def test_validate_config_validations_rejects_uncompilable_regex(pattern) -> None
         validate_config_validations(config)
 
 
+def _answer_beta(monkeypatch):
+    """A billable provider that always answers `beta`."""
+
+    class FakeClient:
+        model: ClassVar = {"base_url": "https://example.test/v1"}
+
+        def run(self, prompt, options):
+            return {
+                "ok": True,
+                "latency_seconds": 1,
+                "ttft_seconds": 0.1,
+                "output_tokens_per_second": 2,
+                "input_tokens": 10,
+                "output_tokens": 2,
+                "response_chars": 4,
+                "response": "beta",
+                "error": None,
+            }
+
+    monkeypatch.setattr(
+        "llm_preflight.runner.create_client", lambda model, timeout: FakeClient()
+    )
+
+
+def _inheriting_config(rule):
+    return {
+        "validation": {"exact": "alpha"},
+        "prompts": [{"name": "p", "prompt": "Answer.", **rule}],
+        "models": [
+            {
+                "provider": "openai_compatible",
+                "model": "m",
+                "base_url": "https://example.test/v1",
+                "input_cost_per_million": 1,
+                "output_cost_per_million": 1,
+            }
+        ],
+        "warmups": 0,
+        "suite_repetitions": 1,
+    }
+
+
+@pytest.mark.parametrize("selected_by", ["--tests", "profiles"])
+@pytest.mark.parametrize(
+    ("rule", "exit_code"),
+    [
+        ({}, 1),
+        ({"validation": None}, 1),
+        ({"validation": {"exact": "beta"}}, 0),
+        ({"validation": {}}, 0),
+    ],
+    ids=["no-rule", "null-rule", "own-rule", "own-empty-rule"],
+)
+def test_tests_applies_the_top_level_validation(
+    tmp_path, monkeypatch, selected_by, rule, exit_code
+):
+    _answer_beta(monkeypatch)
+    config = _inheriting_config(rule)
+    arguments = ["--tests", "p"]
+    if selected_by == "profiles":
+        config["profiles"] = ["p"]
+        arguments = []
+    path = _write_config(tmp_path, config)
+    argv = ["llm-preflight", str(path), *arguments]
+    monkeypatch.setattr(sys, "argv", [*argv, "--ci", "--no-save", "--no-env-file"])
+
+    try:
+        cli.main()
+    except SystemExit as exc:
+        code = exc.code
+    else:
+        code = 0
+
+    assert code == exit_code
+
+
+@pytest.mark.parametrize(
+    ("validation", "selector"),
+    [
+        ({"exact": "alpha"}, None),
+        ({"exact": "alpha"}, "classification"),
+        ({"exact": "alpha"}, "own"),
+        (None, "p"),
+    ],
+    ids=["default", "built-in", "own-rule", "no-rule"],
+)
+def test_contract_hash_is_unchanged_without_an_inherited_rule(validation, selector):
+    config = _inheriting_config({})
+    config["prompts"].append(
+        {"name": "own", "prompt": "Own.", "validation": {"exact": "beta"}}
+    )
+    config["validation"] = validation
+    profiles = select_test_profiles(config, selector) if selector else []
+    models = config["models"]
+
+    assert (
+        provenance(config, models, "", profiles)["contract_sha256"]
+        == provenance(config, models, "")["contract_sha256"]
+    )
+
+
+def test_contract_hash_changes_with_an_inherited_rule():
+    config = _inheriting_config({})
+    profiles = select_test_profiles(config, "p")
+    models = config["models"]
+
+    assert (
+        provenance(config, models, "", profiles)["contract_sha256"]
+        != provenance(config, models, "")["contract_sha256"]
+    )
+
+
 @pytest.mark.parametrize("required", [False, True])
 def test_text_price_sends_no_request(required, monkeypatch):
     sent = []
@@ -3649,3 +3762,110 @@ def test_text_price_sends_no_request(required, monkeypatch):
     with pytest.raises(ValueError, match="input_cost_per_million must be"):
         run_benchmark(config)
     assert sent == []
+
+
+def _prompt_a_with_profiles(top):
+    """`--prompt a` on a config whose `profiles` send only the rule-less `b`."""
+    config = _inheriting_config({})
+    config["prompts"] = [
+        {"name": "a", "prompt": "A.", "validation": {"exact": "alpha"}},
+        {"name": "b", "prompt": "B."},
+    ]
+    config["profiles"] = ["b"]
+    config["validation"] = top
+    return config
+
+
+@pytest.mark.parametrize(
+    ("top", "a_rule", "exit_code"),
+    [
+        ({"exact": "beta"}, {"exact": "alpha"}, 0),
+        ({"exact": "alpha"}, {"exact": "beta"}, 1),
+        (None, {"exact": "alpha"}, 0),
+    ],
+    ids=["top-level-reply-passes", "reply-of-a-fails", "no-top-level-rule"],
+)
+def test_profiles_under_prompt_never_inherit_that_prompts_rule(
+    tmp_path, monkeypatch, top, a_rule, exit_code
+):
+    _answer_beta(monkeypatch)
+    config = _prompt_a_with_profiles(top)
+    config["prompts"][0]["validation"] = a_rule
+    path = _write_config(tmp_path, config)
+    argv = ["llm-preflight", str(path), "--prompt", "a"]
+    monkeypatch.setattr(sys, "argv", [*argv, "--ci", "--no-save", "--no-env-file"])
+
+    try:
+        cli.main()
+    except SystemExit as exc:
+        code = exc.code
+    else:
+        code = 0
+
+    assert code == exit_code
+
+
+def test_fixtures_of_the_selected_prompt_stay_with_its_rule_beside_profiles():
+    config = _prompt_a_with_profiles({"exact": "beta"})
+    config["validation_fixtures"] = [
+        {"name": "top", "response": "beta", "expect": "pass"},
+        {"name": "top-bad", "response": "no", "expect": "fail"},
+    ]
+    config["prompts"][0]["validation_fixtures"] = [
+        {"name": "own", "response": "alpha", "expect": "pass"},
+        {"name": "own-bad", "response": "no", "expect": "fail"},
+    ]
+
+    report = check_contract(select_custom_prompt(config, "a"))
+
+    assert report["ok"] is True
+    assert [entry["prompt"] for entry in report["prompt_fixtures"]] == ["a"]
+
+
+def _contract_check_a(tmp_path, monkeypatch, capsys, config):
+    """Run `--contract-check --prompt a`; the exit code and captured output."""
+    path = _write_config(tmp_path, config)
+    argv = ["llm-preflight", str(path), "--prompt", "a", "--contract-check"]
+    monkeypatch.setattr(sys, "argv", [*argv, "--json", "--no-env-file"])
+    try:
+        cli.main()
+    except SystemExit as exc:
+        code = exc.code
+    else:
+        code = 0
+    return code, capsys.readouterr()
+
+
+def _fixtures(accepted):
+    return [
+        {"name": f"{accepted}-ok", "response": accepted, "expect": "pass"},
+        {"name": f"{accepted}-other", "response": "no", "expect": "fail"},
+    ]
+
+
+def test_contract_check_under_prompt_needs_its_own_fixtures_beside_profiles(
+    tmp_path, monkeypatch, capsys
+):
+    config = _prompt_a_with_profiles({"exact": "beta"})
+    config["validation_fixtures"] = _fixtures("beta")
+
+    code, output = _contract_check_a(tmp_path, monkeypatch, capsys, config)
+
+    assert code == 2
+    assert "--contract-check requires validation_fixtures" in output.err
+
+
+def test_contract_check_under_prompt_ignores_top_level_fixtures_beside_profiles(
+    tmp_path, monkeypatch, capsys
+):
+    config = _prompt_a_with_profiles({"exact": "beta"})
+    wrong = {"name": "wrong", "response": "no", "expect": "pass"}
+    config["validation_fixtures"] = [*_fixtures("beta"), wrong]
+    config["prompts"][0]["validation_fixtures"] = _fixtures("alpha")
+
+    code, output = _contract_check_a(tmp_path, monkeypatch, capsys, config)
+
+    report = json.loads(output.out)
+    assert code == 0
+    assert [item["name"] for item in report["fixtures"]] == ["alpha-ok", "alpha-other"]
+    assert report["prompt_fixtures"] == []

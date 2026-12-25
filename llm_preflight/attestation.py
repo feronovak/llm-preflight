@@ -17,6 +17,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import os
 import re
 import shlex
 
@@ -1458,16 +1459,28 @@ def _record_files(
     found: list[tuple[Path, str | None]] = []
     seen: set[Path] = set()
     for path in paths:
-        if path.is_dir():
+        # os.path tests, unlike Path's, never raise for a path that is off limits.
+        if os.path.isdir(path):
+            unlisted: list[OSError] = []
             files = sorted(
-                item for item in path.rglob(f"*{RECORD_SUFFIX}") if item.is_file()
+                Path(folder, name)
+                for folder, _, names in os.walk(path, onerror=unlisted.append)
+                for name in names
+                if name.endswith(RECORD_SUFFIX)
             )
-        elif path.is_file():
+            found += [
+                (Path(exc.filename), f"it cannot be listed ({exc.strerror})")
+                for exc in unlisted
+            ]
+        elif os.path.isfile(path):
             files = [path]
         else:
             found.append((path, "it does not exist or is not a file"))
             continue
         for item in files:
+            if not os.path.isfile(item):
+                found.append((item, "it is a broken link or cannot be read"))
+                continue
             resolved = item.resolve()
             if resolved in seen:
                 continue

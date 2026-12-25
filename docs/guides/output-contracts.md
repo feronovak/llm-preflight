@@ -311,6 +311,10 @@ Gemini routes and non-`openai` Responses routes (native routes, including `provi
 still checked. Preflight reads text only and never runs tools: a response that
 returns a tool call fails as a request error, even when it also carries text.
 
+A prompt without its own `validation` takes the top-level one, also when it is
+run with `--tests` or listed in `profiles`. Write `"validation": {}` on a prompt
+that should only return some text.
+
 For a configuration with a `prompts` list, put the fixtures inside the prompt
 they test, beside that prompt's `validation`. Fixtures at the top level test
 only the top-level `validation`, and a fixture list with no validator at its

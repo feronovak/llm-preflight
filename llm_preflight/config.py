@@ -242,15 +242,37 @@ def select_custom_prompt(config: dict[str, Any], name: str) -> dict[str, Any]:
             },
             selected.get("presets"),
         )
-    if prompt.get("validation") is not None:
-        selected["validation"] = dict(prompt["validation"])
-        selected.pop("validation_fixtures", None)
-    if "validation_fixtures" in prompt:
-        selected["validation_fixtures"] = list(prompt["validation_fixtures"])
+    # Configured `profiles` run instead of this prompt. While one of them takes
+    # the top-level rule, this prompt's rule and fixtures must not replace it.
+    if not _profiles_take_top_level_validation(config):
+        if prompt.get("validation") is not None:
+            selected["validation"] = dict(prompt["validation"])
+            selected.pop("validation_fixtures", None)
+        if "validation_fixtures" in prompt:
+            selected["validation_fixtures"] = list(prompt["validation_fixtures"])
     return selected
 
 
-def custom_prompt_profile(prompt: dict[str, Any]) -> dict[str, Any]:
+def _profiles_take_top_level_validation(config: dict[str, Any]) -> bool:
+    """Whether a custom prompt in the configured `profiles` has no rule of its own."""
+    configured = config.get("profiles")
+    if not configured:
+        return False
+    selector = normalize_profile_selector(profile_selector_text(configured))
+    return any(
+        prompt["name"] in selector.split(",") and prompt.get("validation") is None
+        for prompt in config.get("prompts", [])
+    )
+
+
+def custom_prompt_profile(
+    prompt: dict[str, Any], default_validation: dict[str, Any] | None = None
+) -> dict[str, Any]:
+    # As under --prompt, a prompt without its own rule takes the top-level one.
+    validation = prompt.get("validation")
+    inherited = validation is None and bool(default_validation)
+    if inherited:
+        validation = default_validation
     profile = {
         # Explicit request values win over this prompt's presets; a built-in
         # test's presets replace them instead (see profile_request_options).
@@ -261,10 +283,12 @@ def custom_prompt_profile(prompt: dict[str, Any]) -> dict[str, Any]:
             {
                 "id": prompt["name"],
                 "prompt": prompt["prompt"],
-                "evaluator": validation_evaluator(prompt.get("validation", {})),
+                "evaluator": validation_evaluator(validation),
             }
         ],
     }
+    if inherited:
+        profile["_inherits_validation"] = True
     if "request" in prompt:
         profile["request"] = dict(prompt["request"])
     presets = _prompt_presets(prompt)
@@ -299,7 +323,7 @@ def select_test_profiles(config: dict[str, Any], selector: str) -> list[dict[str
             f"custom prompt names collide with built-in profiles: {', '.join(collisions)}"
         )
     custom_profiles = {
-        prompt["name"]: custom_prompt_profile(prompt)
+        prompt["name"]: custom_prompt_profile(prompt, config.get("validation"))
         for prompt in config.get("prompts", [])
     }
     if requested == ["all"]:

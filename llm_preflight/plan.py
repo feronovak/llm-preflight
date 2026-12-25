@@ -35,6 +35,7 @@ from .pricing import (
     pricing_freshness_report,
     resolve_pricing,
     sets_write_rate,
+    tier_ends,
 )
 from .providers import bedrock_region
 from .redaction import mask_base_url, without_credentials
@@ -401,7 +402,7 @@ def _priced_tokens(
     input_tokens: int,
     output_tokens: int,
 ) -> float | None:
-    """One request's cost, at the dearer of the input and cache-write rates."""
+    """One request's cost, at the dearest of its input and cache rates."""
     sample: dict[str, Any] = {
         "input_tokens": input_tokens,
         "output_tokens": output_tokens,
@@ -411,15 +412,16 @@ def _priced_tokens(
     geo = requested_inference_geo(model, options)
     if geo:
         sample["inference_geo"] = geo
-    ordinary_cost = estimate_sample_cost(sample, model)
+    costs = [estimate_sample_cost(sample, model)]
     if sets_write_rate(model):
-        write_cost = estimate_sample_cost(
-            {**sample, "cache_write_input_tokens": input_tokens}, model
-        )
-        if ordinary_cost is None or write_cost is None:
-            return None
-        return max(ordinary_cost, write_cost)
-    return ordinary_cost
+        written = {**sample, "cache_write_input_tokens": input_tokens}
+        costs.append(estimate_sample_cost(written, model))
+    if None in costs:
+        return None
+    # A cache-read rate can be the dearest; an unknown one is left out.
+    read = {**sample, "cached_input_tokens": input_tokens}
+    costs.append(estimate_sample_cost(read, model) or 0)
+    return max(cast(list[float], costs))
 
 
 def _unknown_cost_settings(model: dict[str, Any], options: dict[str, Any]) -> list[str]:
@@ -468,15 +470,23 @@ def _request_costs(
         estimate_prompt_tokens(prompt)
         + estimate_prompt_tokens(_system_text(system_prompt, ensure_ascii=True)),
     )
-    maximum_tokens = _max_input_tokens(
-        model,
-        prompt,
-        _system_text(system_prompt, ensure_ascii=False),
-        _options_text(model, options),
+    maximum_tokens = max(
+        expected_tokens,
+        _max_input_tokens(
+            model,
+            prompt,
+            _system_text(system_prompt, ensure_ascii=False),
+            _options_text(model, options),
+        ),
     )
+    # A larger tier can be cheaper: price the end of every tier in reach.
+    highest = [
+        _priced_tokens(model, options, tokens, limit)
+        for tokens in (*tier_ends(model, maximum_tokens), maximum_tokens)
+    ]
     return (
         _priced_tokens(model, options, expected_tokens, limit),
-        _priced_tokens(model, options, maximum_tokens, limit),
+        None if None in highest else max(cast(list[float], highest)),
     )
 
 

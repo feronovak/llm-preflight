@@ -907,3 +907,17 @@ def test_discovery_refuses_a_limit_below_one_before_any_request(monkeypatch, lim
 
     with pytest.raises(ValueError, match="requires a positive 'limit'"):
         discover_models({"provider": "openai", "limit": limit})
+
+
+@pytest.mark.parametrize("price", ["-1", "nan", "inf"])
+def test_openrouter_negative_price_is_unknown(price, monkeypatch):
+    row = {"id": "openrouter/auto", "pricing": {"prompt": price, "completion": price}}
+    monkeypatch.setattr(
+        "llm_preflight.catalog._get_json", lambda *args, **kwargs: {"data": [row]}
+    )
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test")
+
+    (model,) = discover_models({"provider": "openrouter", "limit": 1})
+
+    assert model.get("input_cost_per_million") is None
+    assert model.get("output_cost_per_million") is None

@@ -3495,3 +3495,21 @@ def test_error_reply_keeps_its_id_when_a_late_import_fails(
     error = reply["result"]["structuredContent"]["error"]
     assert "missing.json" in error
     assert str(tmp_path) not in error
+
+
+def test_mcp_dry_run_refuses_a_text_price(tmp_path):
+    (tmp_path / "benchmark.json").write_text(
+        '{"prompt":"ok","models":[{"provider":"openai_compatible",'
+        '"model":"priced-model","input_cost_per_million":"5",'
+        '"output_cost_per_million":5}]}'
+    )
+    params = {"name": "dry_run_plan", "arguments": {"config": "benchmark.json"}}
+
+    response = mcp._response(
+        {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": params},
+        tmp_path,
+    )
+
+    assert response["result"]["isError"] is True
+    text = response["result"]["content"][0]["text"]
+    assert "input_cost_per_million must be a finite number" in text

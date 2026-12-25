@@ -9,7 +9,8 @@ from datetime import datetime, timezone
 from typing import Any
 
 from .client import GEMINI_4_MODELS, PROVIDER_DEFAULTS
-from .pricing import resolve_pricing
+from .model_data import is_rate
+from .pricing import require_valid_prices, resolve_pricing
 from .redaction import credential_from_env
 from .security import (
     open_public_url,
@@ -456,9 +457,11 @@ def _xai(source: dict[str, Any]) -> list[dict[str, Any]]:
 
 def _number(value: Any) -> float | None:
     try:
-        return float(value)
+        number = float(value)
     except (TypeError, ValueError):
         return None
+    # OpenRouter states -1 for a price that varies by route.
+    return number if is_rate(number) else None
 
 
 DISCOVERERS = {
@@ -641,9 +644,12 @@ def resolve_models(
                 continue
             kept[identity] = row
             models.append(row)
-    return resolve_pricing(
+    resolved = resolve_pricing(
         _enrich_from_openrouter([classify_catalog_model(model) for model in models])
     )["models"]
+    # Checked once resolved: an owner price the snapshot replaces only warns.
+    require_valid_prices(resolved)
+    return resolved
 
 
 def _discovery_duplicate_note(

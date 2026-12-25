@@ -1,6 +1,7 @@
 """The maximum cost shown before a run must hold."""
 
 import json
+import random
 from pathlib import Path
 
 import pytest
@@ -12,6 +13,7 @@ from llm_preflight.plan import (
     check_budget,
     estimate_budget,
 )
+from llm_preflight.pricing import estimate_sample_cost
 from llm_preflight.runner import load_config
 
 # One dollar per input or output token, so a cost reads as a token count.
@@ -454,3 +456,134 @@ def test_search_parameters_without_mode_off_make_cost_unknown(model, provider_op
 
 def test_null_search_parameters_leave_the_cost_known():
     assert _maximum({"provider_options": {"search_parameters": None}}) is not None
+
+
+def _cli_dry_run(config, tmp_path, monkeypatch):
+    (tmp_path / "benchmark.json").write_text(json.dumps(config), encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(
+        "sys.argv", ["llm-preflight", "benchmark.json", "--dry-run", "--no-env-file"]
+    )
+    with pytest.raises(SystemExit) as exit_:
+        cli.main()
+    return exit_.value.code
+
+
+def _tier(rate, up_to=None, **more):
+    tier = {"input_cost_per_million": rate, "output_cost_per_million": 0, **more}
+    return tier if up_to is None else {"up_to_input_tokens": up_to, **tier}
+
+
+def test_maximum_covers_a_dearer_smaller_tier(tmp_path, monkeypatch, capsys):
+    config = _config(
+        {"max_output_tokens": 1},
+        "word " * 40,
+        pricing_tiers=[_tier(PER_TOKEN * 100, 100), _tier(PER_TOKEN)],
+    )
+    config["max_estimated_cost_usd"] = 1000
+
+    assert _cli_dry_run(config, tmp_path, monkeypatch) == 2
+    assert "max_estimated_cost_usd" in capsys.readouterr().err
+
+
+def test_maximum_is_never_below_the_estimate_for_random_tiers():
+    rng = random.Random(1327)
+    for _ in range(300):
+        limits = rng.sample(range(1, 250), rng.randint(1, 4))
+        tiers = [
+            {
+                "up_to_input_tokens": limit,
+                "input_cost_per_million": rng.randint(0, 50) * PER_TOKEN,
+                "output_cost_per_million": rng.randint(0, 50) * PER_TOKEN,
+            }
+            for limit in limits
+        ]
+        for tier in tiers:
+            if rng.random() < 0.5:
+                tier["cached_input_cost_per_million"] = rng.randint(0, 80) * PER_TOKEN
+        if rng.random() < 0.5:
+            del tiers[rng.randrange(len(tiers))]["up_to_input_tokens"]
+        config = _config(
+            {"max_output_tokens": 3}, "x" * rng.randint(0, 200), pricing_tiers=tiers
+        )
+        budget = estimate_budget(config)
+        maximum = budget["maximum_estimated_cost_usd"]
+        if maximum is None:
+            continue
+        assert maximum >= budget["estimated_cost_usd"], tiers
+        model = resolve_models(config)[0]
+        # The same prompt's token maximum: bytes plus the provider allowance.
+        for tokens in range(len(config["prompt"]) + 33):
+            for cached in (0, tokens):
+                sample = {
+                    "input_tokens": tokens,
+                    "output_tokens": 3,
+                    "cached_input_tokens": cached,
+                }
+                assert maximum >= estimate_sample_cost(sample, model) - 1e-6, tiers
+
+
+def test_maximum_covers_a_cache_read_rate_above_the_input_rate():
+    config = _config(
+        {"max_output_tokens": 1},
+        output_rate=0,
+        cached_input_cost_per_million=PER_TOKEN * 10,
+    )
+
+    budget = estimate_budget(config)
+
+    # 5 bytes plus 32 tokens, all read from the cache.
+    assert budget["maximum_estimated_cost_usd"] == pytest.approx(370)
+
+
+def test_maximum_is_not_below_an_escaped_system_prompt():
+    config = _config(
+        {
+            "max_output_tokens": 1,
+            "system_prompt": [{"type": "text", "text": "\x7f" * 400}],
+        },
+        output_rate=0,
+    )
+
+    budget = estimate_budget(config)
+
+    assert budget["maximum_estimated_cost_usd"] >= budget["estimated_cost_usd"]
+
+
+def test_unpriced_tier_in_reach_makes_the_maximum_unknown():
+    config = _config(
+        {"max_output_tokens": 1},
+        "word " * 40,
+        pricing_tiers=[_tier(None, 100), _tier(PER_TOKEN)],
+    )
+
+    assert estimate_budget(config)["maximum_estimated_cost_usd"] is None
+
+
+def test_one_unknown_prompt_makes_the_whole_maximum_unknown():
+    config = _config(
+        {"max_output_tokens": 1},
+        pricing_tiers=[_tier(PER_TOKEN, 100), _tier(None)],
+    )
+    del config["prompt"]
+    config["prompts"] = [
+        {"name": "short", "prompt": "hi"},
+        {"name": "long", "prompt": "word " * 40},
+    ]
+    config["profiles"] = ["short", "long"]
+
+    assert estimate_budget(config)["maximum_estimated_cost_usd"] is None
+
+
+@pytest.mark.parametrize(
+    "limit", [float("inf"), [200], "200k"], ids=["infinity", "list", "text"]
+)
+def test_a_limit_out_of_reach_is_not_read(limit):
+    config = _config(
+        {"max_output_tokens": 1},
+        output_rate=0,
+        pricing_tiers=[_tier(PER_TOKEN, 1000), _tier(PER_TOKEN, limit)],
+    )
+
+    # 5 bytes plus 32 tokens, all inside the first tier.
+    assert estimate_budget(config)["maximum_estimated_cost_usd"] == pytest.approx(37)

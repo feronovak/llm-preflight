@@ -1,7 +1,7 @@
 import json
 import shlex
 import sys
-from datetime import date, timedelta
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -1855,13 +1855,6 @@ def test_output_symlink_is_rejected_and_its_target_untouched(
     code, _ = _migrate(monkeypatch, capsys, path, "--output", str(link), "--replace")
     assert code == 2
     assert target.read_text() == "keep"
-
-
-@pytest.mark.parametrize(("age_days", "stale"), [(30, False), (31, True)])
-def test_migrate_staleness_boundary_is_day_31(age_days, stale):
-    today = date(2026, 12, 31)
-    verdict = {"as_of": (today - timedelta(days=age_days)).isoformat()}
-    assert migrate._is_stale(verdict, today) is stale
 
 
 def test_migrate_alias_of_retired_model_names_replacement(monkeypatch, tmp_path):

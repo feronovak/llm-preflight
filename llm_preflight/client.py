@@ -1004,7 +1004,10 @@ class ProviderClient(ABC):
                     **self._usage_fields(exc.usage, request_options),
                 }
             except urllib.error.HTTPError as exc:
-                body = exc.read(_ERROR_BODY_BYTES)
+                try:
+                    body = exc.read(_ERROR_BODY_BYTES)
+                except (OSError, http.client.HTTPException):
+                    body = b""  # the status alone still classifies the failure
                 detail = body.decode("utf-8", errors="replace")
                 category = _classify_failure(f"HTTP {exc.code}: {detail}", exc.code)
                 detail = _without_secrets(

@@ -4030,3 +4030,28 @@ def test_an_http_client_fault_is_a_failed_request(monkeypatch, fault):
     assert sample["ok"] is False
     assert sample["failure_category"] == "provider_error"
     assert _PATH_SECRET not in sample["error"]
+
+
+@pytest.mark.parametrize(
+    "fault",
+    [http.client.IncompleteRead(b"over"), TimeoutError(), ConnectionResetError()],
+    ids=["cut", "timeout", "reset"],
+)
+def test_an_unreadable_error_body_keeps_the_status_and_retries(monkeypatch, fault):
+    class Body(io.BytesIO):
+        def read(self, *args):
+            raise fault
+
+    def overloaded(request, timeout):
+        raise urllib.error.HTTPError(request.full_url, 503, "busy", {}, Body())
+
+    monkeypatch.setattr("urllib.request.urlopen", overloaded)
+    monkeypatch.setattr("llm_preflight.client.time.sleep", lambda seconds: None)
+
+    sample = _adapter_client(monkeypatch, "compatible").run(
+        "Charged twice", {"retry": {"max_attempts": 2}}
+    )
+
+    assert sample["error"] == "HTTP 503: "
+    assert sample["failure_category"] == "transient_provider"
+    assert sample["retry_reasons"] == ["transient_provider"]

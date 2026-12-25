@@ -573,3 +573,17 @@ def test_one_unknown_prompt_makes_the_whole_maximum_unknown():
     config["profiles"] = ["short", "long"]
 
     assert estimate_budget(config)["maximum_estimated_cost_usd"] is None
+
+
+@pytest.mark.parametrize(
+    "limit", [float("inf"), [200], "200k"], ids=["infinity", "list", "text"]
+)
+def test_a_limit_out_of_reach_is_not_read(limit):
+    config = _config(
+        {"max_output_tokens": 1},
+        output_rate=0,
+        pricing_tiers=[_tier(PER_TOKEN, 1000), _tier(PER_TOKEN, limit)],
+    )
+
+    # 5 bytes plus 32 tokens, all inside the first tier.
+    assert estimate_budget(config)["maximum_estimated_cost_usd"] == pytest.approx(37)

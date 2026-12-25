@@ -137,14 +137,18 @@ def _pricing_tier(model: dict[str, Any], input_tokens: int) -> dict[str, Any]:
 
 
 def tier_ends(model: dict[str, Any], input_tokens: int) -> list[int]:
-    """The largest count of each pricing tier that ends below `input_tokens`."""
+    """The limits `_pricing_tier` passes before the tier of `input_tokens`."""
     tiers = model.get("pricing_tiers")
-    ends = [
-        int(tier["up_to_input_tokens"])
-        for tier in (tiers if isinstance(tiers, list) else [])
-        if isinstance(tier, dict) and tier.get("up_to_input_tokens") is not None
-    ]
-    return [end for end in ends if 0 < end < input_tokens]
+    ends = []
+    for tier in tiers if isinstance(tiers, list) else []:
+        if not isinstance(tier, dict):
+            continue
+        # Stop where `_pricing_tier` does: later limits are never read.
+        maximum = tier.get("up_to_input_tokens")
+        if maximum is None or input_tokens <= int(maximum):
+            break
+        ends.append(int(maximum))
+    return [end for end in ends if end > 0]
 
 
 def valid_token_count(value: Any) -> TypeGuard[int | float]:

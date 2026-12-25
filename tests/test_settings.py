@@ -793,6 +793,10 @@ def _priced_at(price: object) -> dict[str, Any]:
     }
 
 
+_PROMPT = {"name": "p", "prompt": "a"}
+_PASSING = {"name": "a", "response": "{}", "expect": "pass"}
+_FAILING = {"name": "b", "response": "x", "expect": "fail"}
+
 # Wrong values the settings table does not hold; a run refuses them too.
 _REFUSED_ON_LOAD = [
     (
@@ -808,6 +812,35 @@ _REFUSED_ON_LOAD = [
     ({"models": [_OLD_MODEL, _priced_at("1")]}, "input_cost_per_million"),
     ({"models": [_OLD_MODEL, _priced_at(-1)]}, "input_cost_per_million"),
     ({"profiles": "nope"}, "nope"),
+    (
+        {"validation": {"json_object": True}, "validation_fixtures": []},
+        "validation_fixtures",
+    ),
+    (
+        {"validation": {"json_object": True}, "validation_fixtures": [_PASSING]},
+        "validation_fixtures",
+    ),
+    ({"validation_fixtures": [_PASSING, _FAILING]}, "validation_fixtures"),
+    ({"tools": [{"name": "t", "description": "d"}]}, "tools[0]"),
+    ({"prompts": [{**_PROMPT, "validation": {"nope": 1}}]}, "nope"),
+    (
+        {
+            "prompts": [
+                {
+                    **_PROMPT,
+                    "validation": {"json_object": True},
+                    "validation_fixtures": [],
+                }
+            ]
+        },
+        "validation_fixtures",
+    ),
+    ({"repetitions": -1}, "repetitions"),
+    ({"suite_repetitions": -1}, "suite_repetitions"),
+    (
+        {"presets": ["json"], "request": {"provider_options": {"openai": "x"}}},
+        "openai",
+    ),
 ]
 
 
@@ -838,6 +871,51 @@ def test_a_command_refuses_what_a_run_refuses(
 
 
 _RETIRED = {"provider": "openai", "model": "gpt-4"}
+
+
+@pytest.mark.parametrize(
+    ("command", "expected"),
+    [
+        (["migrate"], 0),
+        (["migrate", "--ci"], 1),
+        (["pricing-refresh", "--offline"], 0),
+    ],
+    ids=["migrate", "migrate --ci", "pricing-refresh"],
+)
+@pytest.mark.parametrize(
+    "extra",
+    [
+        {"prompts": [{"name": "p", "prompt": "a", "presets": ["nope"]}]},
+        {"request": {"provider_options": {"openai": {"n": 2}}}},
+        {"models": [_RETIRED, _RETIRED]},
+        {"max_requests": 0},
+        {"max_estimated_cost_usd": -1},
+        {"discovery": [{"provider": "nope"}]},
+    ],
+    ids=[
+        "preset-in-a-prompt",
+        "provider-option",
+        "repeated-model",
+        "max-requests",
+        "cost-limit",
+        "discovery",
+    ],
+)
+def test_migrate_and_pricing_refresh_leave_the_rest_to_a_run(
+    tmp_path: Path,
+    command: list[str],
+    expected: int,
+    extra: dict[str, Any],
+) -> None:
+    path = _write(tmp_path, {"prompt": "hi", "models": [_RETIRED], **extra})
+
+    try:
+        cli(command[0], str(path), *command[1:])
+        code: object = 0
+    except SystemExit as exc:
+        code = exc.code
+
+    assert code == expected
 
 
 @pytest.mark.parametrize(("flags", "expected"), [([], 0), (["--ci"], 1)])

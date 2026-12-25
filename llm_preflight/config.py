@@ -597,9 +597,11 @@ def _validate_stop_on(config: dict[str, Any]) -> None:
 
 
 def check_config(config: dict[str, Any], *, runnable: bool = True) -> None:
-    """Refuse unknown settings, wrong types, validation rules, presets, run
-    counts, prices and profile names. Provider options and route rules are not
-    checked here; planning a run checks them.
+    """Refuse unknown settings, wrong types and these values: rules in
+    `validation`, entries in `validation_fixtures` and `tools`, `stop_on`, names
+    in `profiles` and top-level `presets`, a preset on a provider option that is
+    not an object, run counts, `concurrency` and prices in use. Other provider
+    options and route rules are not checked here; planning a run checks them.
 
     With `runnable`, also require what a run needs: a prompt, readable prompt
     and image files, distinct prompt names and distinct model rows. `migrate`,

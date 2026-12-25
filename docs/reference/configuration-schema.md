@@ -28,6 +28,26 @@ With `--env`, the config with that environment over it needs the same required
 settings as the file, and each of its prompts needs `name` and `prompt`;
 `prompt_file` is not read inside an environment.
 
+`migrate`, `retirement-pr` and `pricing-refresh` send no prompt and need none, so
+a file with only `models` is valid for them. They refuse unknown settings, wrong
+types and the values in this list, and nothing else that only a run refuses:
+
+- `validation`, also in a prompt: an unknown rule or a wrong value
+- `validation_fixtures`, also in a prompt: empty or malformed, without both a
+  `pass` and a `fail` fixture, or without `validation` beside it
+- `tools`: a malformed entry, or a bad or repeated name
+- `stop_on`: an unknown word
+- top-level `presets`: an unknown name, or a preset on a `provider_options` value
+  that is not an object
+- `warmups`, `repetitions` and `suite_repetitions`: negative
+- `concurrency`: below 1
+- `profiles`: an unknown name
+- a price in use: text, negative or not finite
+
+They leave the rest to the run, for example an unknown preset inside a prompt,
+`provider_options` values such as `n: 2`, repeated model rows, `max_requests: 0`,
+a negative cost limit and wrong `discovery` values.
+
 ## Top-level keys
 
 | Key | Default | Meaning |

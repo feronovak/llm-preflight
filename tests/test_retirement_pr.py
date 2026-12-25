@@ -813,6 +813,21 @@ def test_contract_prompts_stop_a_candidate_plan(
     assert spend["benchmark"] == 0
 
 
+@pytest.mark.parametrize(
+    ("extra", "named"),
+    [({"stop_on": "nope"}, "stop_on"), ({"warmups": -1}, "warmups")],
+    ids=["stop-on", "warmups"],
+)
+def test_retirement_pr_refuses_what_a_run_refuses(
+    extra, named, rows, spend, repo, monkeypatch, capsys
+):
+    _contract(repo, {"provider": "openai", "model": "gpt-4o"}, **extra)
+    code, _, err = _run(monkeypatch, capsys, repo)
+    assert code == 2
+    assert named in err
+    assert spend["benchmark"] == 0
+
+
 @pytest.mark.parametrize("extra", [{"provider": "openrouter"}, {}])
 def test_priced_row_beside_a_replaced_row_still_blocks(
     extra, rows, spend, repo, monkeypatch, capsys

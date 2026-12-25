@@ -1,0 +1,779 @@
+"""Reading each format: JSON, TOML and scripts here, the others beside it."""
+
+from __future__ import annotations
+
+import re
+from bisect import bisect_right
+from collections.abc import Iterable, Iterator
+from itertools import pairwise
+
+from .positions import (
+    DATE_SUFFIX,
+    MODEL_PREFIX,
+    QUOTED_ID,
+    STRING,
+    Hit,
+    Position,
+    ReadPlaces,
+    bundled_ids,
+    hit_kind,
+    is_bundled,
+    is_model_key,
+    line_starts,
+    marks_secret,
+    names_model,
+    nested_hit,
+    pair_hits,
+    past_script_blank,
+    quoted_hit,
+    split_lines,
+)
+from .python import SDK_SHAPES, parse_python, python_hits, python_names
+from .yaml import yaml_hits, yaml_keys
+
+# A file holding none of these words has no model position, so it is not parsed.
+_CLUES = {"model"} | {
+    str(
+        shape["model_arg"] if isinstance(shape["model_arg"], str) else shape["callable"]
+    ).casefold()
+    for shape in SDK_SHAPES
+}
+_JS_SUFFIXES = {".js", ".mjs", ".cjs", ".ts", ".tsx"}
+_YAML_SUFFIXES = {".yaml", ".yml"}
+_BACKTICKED = re.compile(
+    r"`(?P<value>[A-Za-z0-9][A-Za-z0-9._:/-]*)" + DATE_SUFFIX + "`"
+)
+_YAML_MODEL = re.compile(
+    r"\bmodel(?:_id)?\s*:\s*(?P<value>[A-Za-z0-9][A-Za-z0-9._:/-]*)"
+)
+
+
+def scan_positions(text: str, suffix: str) -> list[Position]:
+    """Every model reference, runtime-built model and skipped value in `text`."""
+    suffix = suffix.casefold()
+    starts = line_starts(text)
+    found: dict[tuple[int, int], Position] = {}
+    covered: list[tuple[int, int]] = []
+    family = list(_family_strings(text, suffix))
+    ends = {start: end for start, end, _ in family}
+    bundled = bundled_ids()
+    # Nested values come last: one already reported is not counted again.
+    for hit in sorted(_position_hits(text, suffix), key=lambda item: item.nested):
+        kind = hit_kind(hit, bundled)
+        # A value counted without its name is one the family rule may report.
+        unnamed = hit.nested or (kind != "reference" and marks_secret(hit.key))
+        if kind is None or (unnamed and hit.start in ends):
+            continue
+        end = ends.get(hit.start, hit.end)
+        if kind == "reference" and end < hit.end and text[end] == "@":
+            continue  # `gpt-4@001` keeps the verdict of `gpt-4`
+        line = bisect_right(starts, hit.start)
+        span = (hit.start, hit.end)
+        # Two keys can read one value: a reference is not hidden by a count.
+        if span not in found or (kind == "reference" != found[span].kind):
+            found[span] = Position(line, hit.start, hit.end, hit.value, kind)
+        if kind == "reference":
+            covered.append(span)
+    covered.sort()
+    begins = [start for start, _ in covered]
+    for start, end, value in family:
+        index = bisect_right(begins, start) - 1
+        if (index >= 0 and start < covered[index][1]) or (start, end) in found:
+            continue
+        line = bisect_right(starts, start)
+        found[(start, end)] = Position(
+            line, start, end, value, "reference", by_position=False
+        )
+    return sorted(found.values(), key=lambda item: (item.start, item.end))
+
+
+def _family_strings(text: str, suffix: str) -> Iterator[tuple[int, int, str]]:
+    """Strings with a known family prefix, wherever they are on a line."""
+    for offset, line in split_lines(text):
+        matches = list(QUOTED_ID.finditer(line)) if "'" in line or '"' in line else []
+        if suffix in _JS_SUFFIXES:
+            matches.extend(_BACKTICKED.finditer(line))
+        if suffix in _YAML_SUFFIXES and "model" in line:
+            matches.extend(_YAML_MODEL.finditer(line.split("#", 1)[0]))
+        for match in matches:
+            value = match.group("value")
+            if MODEL_PREFIX.match(value):
+                start, end = match.span("value")
+                yield offset + start, offset + end, value
+
+
+def _position_hits(text: str, suffix: str) -> Iterable[Hit]:
+    folded = text.casefold()
+    if not any(clue in folded for clue in _CLUES):
+        return []
+    if suffix == ".py":
+        hits = python_hits(text)
+        return _script_hits(text) if hits is None else hits
+    if suffix in _JS_SUFFIXES:
+        return _script_hits(text)
+    if suffix in _YAML_SUFFIXES:
+        return yaml_hits(text)
+    if suffix == ".json":
+        return _token_hits(text, _JSON_TOKEN, ":")
+    if suffix == ".toml":
+        return [*_token_hits(text, _TOML_TOKEN, "="), *_toml_table_hits(text)]
+    return []
+
+
+# JSON and TOML: a key is the token before the separator.
+
+_JSON_TOKEN = re.compile(
+    r'(?P<string>"(?:[^"\\\n]|\\.)*")|(?P<comment>//[^\n]*|/\*(?s:.*?)(?:\*/|\Z))'
+    r"|(?P<punct>[\[\]{}:,])|(?P<bare>[^\s\[\]{}:,\"/]+)"
+)
+_TOML_TOKEN = re.compile(
+    r'(?P<block>"""(?s:.*?)"""|' + r"'''(?s:.*?)''')"
+    r"|(?P<string>\"(?:[^\"\\\n]|\\.)*\"|'[^'\n]*')|(?P<comment>#[^\n]*)"
+    r"|(?P<punct>[\[\]{}=,])|(?P<bare>[^\s\[\]{}=,\"'#]+)"
+)
+
+
+def _token_hits(text: str, pattern: re.Pattern[str], separator: str) -> Iterator[Hit]:
+    tokens = [m for m in pattern.finditer(text) if m.lastgroup != "comment"]
+    closers = _closers(tokens)
+    for index in range(1, len(tokens) - 1):
+        if tokens[index].group() != separator:
+            continue
+        name = tokens[index - 1]
+        if name.lastgroup not in {"string", "bare"}:
+            continue
+        key = name.group().strip("\"'")
+        if not is_model_key(key):
+            continue
+        value = tokens[index + 1]
+        if value.lastgroup == "string":
+            yield quoted_hit(value.start(), value.group(), key)
+        elif value.group() == "[":
+            yield from _listed_hits(tokens, index + 2, key, closers)
+        elif value.group() == "{" and names_model(key):
+            yield from _mapped_hits(tokens, index + 2, separator, closers)
+
+
+def _mapped_hits(
+    tokens: list[re.Match[str]],
+    index: int,
+    separator: str,
+    closers: dict[int, int],
+) -> Iterator[Hit]:
+    """The string values that are direct entries of the object at `index`."""
+    while index < len(tokens) and tokens[index].group() not in ("]", "}"):
+        token = tokens[index]
+        if token.group() in ("[", "{"):
+            index = closers.get(index, len(tokens))
+        elif token.group() == separator and index + 1 < len(tokens):
+            value = tokens[index + 1]
+            if value.lastgroup == "string":
+                key = tokens[index - 1].group().strip("\"'")
+                yield nested_hit(quoted_hit(value.start(), value.group(), key))
+        index += 1
+
+
+_TOML_HEADER = re.compile(r"\[+([\w.\-\"' ]+)\]+[ \t]*(?:#.*)?")
+_TOML_ENTRY = re.compile(
+    r"[ \t]*(?P<key>[\w.\-\"']+)[ \t]*=[ \t]*"
+    r"(?P<value>\"(?:[^\"\\]|\\.)*\"|'[^']*')"
+)
+
+
+def _toml_table_hits(text: str) -> Iterator[Hit]:
+    """The strings of a table named for models, such as `[models]`."""
+    listed = False
+    for offset, line in split_lines(text):
+        if header := _TOML_HEADER.fullmatch(line):
+            listed = names_model(header[1].split(".")[-1].strip(" \"'"))
+        elif listed and (entry := _TOML_ENTRY.match(line)):
+            key = entry["key"].strip("\"'")
+            start = offset + entry.start("value")
+            yield nested_hit(quoted_hit(start, entry["value"], key))
+
+
+def _closers(tokens: list[re.Match[str]]) -> dict[int, int]:
+    """Where each bracket closes, by token index."""
+    closers: dict[int, int] = {}
+    opened: list[int] = []
+    for index, token in enumerate(tokens):
+        if token.group() in ("[", "{"):
+            opened.append(index)
+        elif token.group() in ("]", "}") and opened:
+            closers[opened.pop()] = index
+    return closers
+
+
+def _listed_hits(
+    tokens: list[re.Match[str]], index: int, key: str, closers: dict[int, int]
+) -> Iterator[Hit]:
+    """The strings that are direct items of the list starting at `index`."""
+    while index < len(tokens) and tokens[index].group() not in ("]", "}"):
+        token = tokens[index]
+        if token.group() in ("[", "{"):
+            index = closers.get(index, len(tokens))
+        elif token.lastgroup == "string":
+            yield quoted_hit(token.start(), token.group(), key)
+        index += 1
+
+
+# JavaScript and TypeScript, and Python that does not parse.
+
+_SCRIPT_STRING = STRING + r"|`(?:[^`\\]|\\.)*`"
+_SCRIPT_KEY = re.compile(
+    r"(?<![\w$.\-])(?P<key>\"[\w$.\-]+\"|'[\w$.\-]+'|[A-Za-z_$][\w$.]*)"
+    r"\??[ \t]*(?::[ \t]*string[ \t]*(?==))?(?:=(?![=>])|:)[ \t]*"
+)
+_SCRIPT_COMMENT = re.compile(r"[\"'`]|//|/\*")
+_SCRIPT_QUOTED = re.compile(_SCRIPT_STRING)
+_SCRIPT_ENV = re.compile(r"(?:process|import\.meta)\.env(?:\.\w+|\[[^\]]*\])")
+_SCRIPT_OR = re.compile(r"\|\||\?\?")
+_SCRIPT_ENV_NAME = re.compile(r"env(?:\.|\[\s*['\"`])([\w\-]+)")
+_SCRIPT_ITEM = re.compile(rf"(?P<string>{_SCRIPT_STRING})|[\w$.]+")
+
+
+def _script_code(line: str) -> str:
+    """The line with its comments blanked, so that offsets stay where they are."""
+    if line.lstrip().startswith("#"):
+        return ""
+    parts: list[str] = []
+    copied = position = 0
+    if line.lstrip().startswith("*"):  # inside a block comment until it closes
+        end = line.find("*/")
+        if end < 0:
+            return ""
+        position = end + 2
+        parts.append(" " * position)
+        copied = position
+    unclosed: set[str] = set()  # no later quote of that kind can close either
+    while found := _SCRIPT_COMMENT.search(line, position):
+        position = found.end()
+        if found[0] in "\"'`":
+            if found[0] not in unclosed:
+                if string := _SCRIPT_QUOTED.match(line, found.start()):
+                    position = string.end()
+                else:
+                    unclosed.add(found[0])
+            continue
+        end = line.find("*/", position) if found[0] == "/*" else -1
+        if end < 0:
+            line = line[: found.start()]
+            break
+        position = end + 2
+        parts += [line[copied : found.start()], " " * (position - found.start())]
+        copied = position
+    return "".join(parts) + line[copied:]
+
+
+def _script_hits(text: str) -> Iterator[Hit]:
+    read = ReadPlaces()
+    for offset, line in split_lines(text):
+        for match in _SCRIPT_KEY.finditer(_script_code(line)):
+            key = match["key"].strip("\"'")
+            if is_model_key(key):
+                # The value may follow a comment, or be on a later line.
+                value = past_script_blank(text, offset + match.end())
+                yield from _script_value(text, value, key, read)
+
+
+def _env_default(text: str, position: int, read: ReadPlaces) -> re.Match[str] | None:
+    """The string after `||` or `??`, past line breaks and comments."""
+    operator = _SCRIPT_OR.match(text, past_script_blank(text, position))
+    if not operator:
+        return None
+    value = past_script_blank(text, operator.end())
+    if value not in read.defaults:  # a long string is matched once
+        read.defaults[value] = re.compile(_SCRIPT_STRING).match(text, value)
+    return read.defaults[value]
+
+
+def _script_value(text: str, offset: int, key: str, read: ReadPlaces) -> Iterator[Hit]:
+    if text.startswith(('"', "'", "`"), offset):
+        quoted = re.compile(_SCRIPT_STRING)
+        if not read.again(offset, key) and (found := quoted.match(text, offset)):
+            yield quoted_hit(offset, found[0], key)
+        return
+    env = _SCRIPT_ENV.match(text, offset)
+    if env:
+        name = _SCRIPT_ENV_NAME.search(env[0])
+        secret = name is not None and marks_secret(name[1])
+        default = _env_default(text, env.end(), read)
+        # `|| ""` is no default. Beside a secret, only a bundled ID is read.
+        if (
+            default
+            and len(default[0]) > 2
+            and (not secret or is_bundled(default[0][1:-1]))
+        ):
+            if not read.again(default.start(), key):
+                yield quoted_hit(default.start(), default[0], key)
+        else:
+            end = default.end() if default else env.end()
+            # Not the text up to `end`: comments can make that the whole file.
+            yield Hit(offset, end, env[0], key, runtime=True)
+        return
+    if text.startswith("{", offset) and names_model(key):
+        yield from pair_hits(text, offset, yaml=False, read=read)
+    elif text.startswith("[", offset):
+        position = past_script_blank(text, offset + 1)
+        while not read.again(position, key):
+            item = _SCRIPT_ITEM.match(text, position)
+            if not item:
+                return
+            position = past_script_blank(text, item.end())
+            if not text.startswith((",", "]"), position):
+                return
+            if item["string"]:
+                yield quoted_hit(item.start("string"), item["string"], key)
+            if text.startswith("]", position):
+                return
+            position = past_script_blank(text, position + 1)
+
+
+_SCRIPT_NAME_METHODS = {
+    "delete",
+    "endsWith",
+    "get",
+    "has",
+    "hasOwnProperty",
+    "includes",
+    "indexOf",
+    "set",
+    "startsWith",
+}
+_EQUALITY = {"==", "===", "!=", "!=="}
+# A `[` after one of these words opens a list or a type, not a lookup.
+_BEFORE_LIST = {
+    "as",
+    "await",
+    "case",
+    "default",
+    "delete",
+    "do",
+    "else",
+    "extends",
+    "in",
+    "keyof",
+    "new",
+    "of",
+    "return",
+    "satisfies",
+    "throw",
+    "typeof",
+    "void",
+    "yield",
+}
+# The keywords a regex literal can follow that no JSX attribute is likely named.
+_STATEMENT_WORDS = {
+    "await",
+    "case",
+    "delete",
+    "do",
+    "else",
+    "return",
+    "throw",
+    "typeof",
+    "void",
+    "yield",
+}
+_CONDITION_WORDS = {"for", "if", "while", "with"}
+_OPENING = {")": "(", "]": "[", "}": "{"}
+# What ends a TypeScript type written after a value.
+_AFTER_TYPE = {"", ",", ";", ":", "=", "?", "&&", "||", "??", "in"} | _EQUALITY
+# A type runs on to the next line when that line starts with one of these, or
+# the line before ends with one.
+_TYPE_LEADS = {"|", "&", "."}
+_TYPE_TRAILS = _TYPE_LEADS | {"as", "keyof", "satisfies", "typeof"}
+# What a template literal holds up to its end or to the next `${`.
+_TEMPLATE_CHUNK = r"(?:[^`\\$]|\\[\s\S]|\$(?!\{))*"
+_SCRIPT_TOKEN = re.compile(
+    r"(?P<string>\"(?:[^\"\\\n]|\\.)*\"|'(?:[^'\\\n]|\\.)*'"
+    rf"|`{_TEMPLATE_CHUNK}`)"
+    rf"|(?P<template>`{_TEMPLATE_CHUNK}\$\{{)"
+    r"|(?P<comment>//[^\n]*|/\*(?s:.*?)(?:\*/|\Z))"
+    # A backslash outside a string escapes, so a quote after it opens nothing.
+    r"|(?P<word>[\w$]+)"
+    r"|(?P<punct>\\.|===|!==|==|!=|=>|\?\.|\|\||&&|\?\?|\+\+|--|\S)"
+)
+# The rest of a template literal, from the `}` that closes a substitution.
+_TEMPLATE_REST = re.compile(rf"(?P<template>\}}{_TEMPLATE_CHUNK}(?:`|\$\{{))")
+# A longer regex literal is not read as one, so that each `/` costs a bounded time.
+_REGEX_LIMIT = 1000
+_REGEX_LITERAL = re.compile(
+    r"(?P<regex>/(?:[^/\\\[\n]|\\.|\[(?:[^\]\\\n]|\\.)*\])+/[a-z]*)"
+)
+# How far back or ahead TypeScript type arguments and casts are followed.
+_TYPE_TOKENS = 50
+# The JSON and TOML patterns of the scan, but an unclosed string runs to the end
+# of its line, or of the file for a block, so that it is read once.
+_NAME_JSON_TOKEN = re.compile(
+    r'(?P<string>"(?:[^"\\\n]|\\.)*"?)|(?P<comment>//[^\n]*|/\*(?s:.*?)(?:\*/|\Z))'
+    r"|(?P<punct>[\[\]{}:,])|(?P<bare>[^\s\[\]{}:,\"/]+)"
+)
+_NAME_TOML_TOKEN = re.compile(
+    r'(?P<block>"""(?s:.*?)(?:"""|\Z)|' + r"'''(?s:.*?)(?:'''|\Z))"
+    r"|(?P<string>\"(?:[^\"\\\n]|\\.)*\"?|'[^'\n]*'?)|(?P<comment>#[^\n]*)"
+    r"|(?P<punct>[\[\]{}=,])|(?P<bare>[^\s\[\]{}=,\"'#]+)"
+)
+# How many dotted parts of a TOML key are followed to its `=`.
+_KEY_PARTS = 32
+_EXPRESSION = re.compile(r"\$\{\{(?s:.*?)(?:\}\}|\Z)")
+# How much space may stand between `==` or `!=` and the string compared.
+_COMPARED_SPACE = 80
+_COMPARED_BEFORE = re.compile(r"(?:==|!=)\s*['\"]$")
+_COMPARED_AFTER = re.compile(r"['\"]\s*(?:==|!=)")
+
+
+def naming_spans(
+    text: str, suffix: str, spans: Iterable[tuple[int, int]]
+) -> set[tuple[int, int]]:
+    """The spans where an ID is a key, a comparison or a lookup, not a model used.
+
+    Python is read by its syntax tree, and by the JavaScript rules when it does
+    not parse.
+    """
+    suffix = suffix.casefold()
+    if suffix == ".py" and (tree := parse_python(text)) is not None:
+        return _within(spans, python_names(text, tree))
+    if suffix == ".py" or suffix in _JS_SUFFIXES:
+        return _within(spans, _script_names(text))
+    if suffix in _YAML_SUFFIXES:
+        named = yaml_keys(text, spans)
+    elif suffix == ".json":
+        named = _within(spans, _json_keys(text))
+    elif suffix == ".toml":
+        named = _within(spans, _toml_keys(text))
+    else:
+        return set()
+    return named | _compared_in_expression(text, spans)
+
+
+def _within(
+    spans: Iterable[tuple[int, int]], outer: Iterable[tuple[int, int]]
+) -> set[tuple[int, int]]:
+    """The spans that lie inside one of the `outer` ones, which do not overlap."""
+    ordered = sorted(outer)
+    starts = [start for start, _ in ordered]
+    return {
+        (start, end)
+        for start, end in spans
+        if (index := bisect_right(starts, start) - 1) >= 0 and end <= ordered[index][1]
+    }
+
+
+def _script_tokens(text: str) -> Iterator[re.Match[str]]:
+    """Tokens, with the code inside `${}` read as code and each regex as one."""
+    braces: list[bool] = []  # for each open brace, whether it is a `${`
+    conditions: list[bool] = []  # for each open `(`, whether it holds a condition
+    before: re.Match[str] | None = None
+    previous: re.Match[str] | None = None
+    divides = False  # whether a `/` here would divide what is before it
+    position = 0
+    while token := _SCRIPT_TOKEN.search(text, position):
+        value = token.group()
+        if value == "/" and _opens_regex(text, previous, divides, token.start()):
+            end = token.start() + _REGEX_LIMIT
+            token = _REGEX_LITERAL.match(text, token.start(), end) or token
+        elif value == "{":
+            braces.append(False)
+        elif value == "}" and braces and braces.pop():
+            if rest := _TEMPLATE_REST.match(text, token.start()):
+                token = rest
+            else:  # no backtick is left, so no later `}` can continue one
+                braces.clear()
+        if token.lastgroup == "template" and token.group().endswith("${"):
+            braces.append(True)
+        position = token.end()
+        if token.lastgroup == "comment":
+            continue
+        closes_condition = False
+        if value == "(":
+            conditions.append(_is_condition(before, previous))
+        elif value == ")" and conditions:
+            closes_condition = conditions.pop()
+        divides = not closes_condition and _ends_value(text, previous, token, divides)
+        before, previous = previous, token
+        yield token
+
+
+def _is_condition(before: re.Match[str] | None, previous: re.Match[str] | None) -> bool:
+    """Whether a `(` after these two tokens holds what `if` or `while` tests."""
+    if previous is None or previous.group() not in _CONDITION_WORDS:
+        return False
+    return before is None or before.group() not in (".", "?.")
+
+
+def _ends_value(
+    text: str,
+    previous: re.Match[str] | None,
+    token: re.Match[str],
+    divides: bool,
+) -> bool:
+    """Whether what ends with `token` is a value, so a `/` after it divides."""
+    value = token.group()
+    if token.lastgroup in ("string", "regex"):
+        return True
+    if token.lastgroup == "template":
+        return value.endswith("`")
+    if token.lastgroup == "word":
+        return not _is_keyword(value, previous.group() if previous else "")
+    if value == "!":  # TypeScript `n!` on the line of its value, not `!x`
+        return divides and (
+            previous is not None and "\n" not in text[previous.end() : token.start()]
+        )
+    # `<` starts a JSX closing tag, whose `/` opens nothing.
+    return value in (")", "]", "}", "++", "--", "<")
+
+
+def _is_keyword(word: str, before: str) -> bool:
+    """Whether a word is one a list or a regex can follow; `a.default` is not."""
+    return word in _BEFORE_LIST and before not in (".", "?.")
+
+
+def _opens_regex(
+    text: str, previous: re.Match[str] | None, divides: bool, slash: int
+) -> bool:
+    """Whether the `/` at `slash` starts a regex literal and does not divide."""
+    if previous is None:
+        return True
+    value = previous.group()
+    closes_tag = text.startswith(">", slash + 1)
+    if value == "}":  # a JSX `{}`, an object, or a block that ended its line
+        return not closes_tag and "\n" in text[previous.end() : slash]
+    if divides:
+        return False
+    # `<Route default />` closes a tag; `return />/` does not.
+    attribute = previous.lastgroup == "word" and value not in _STATEMENT_WORDS
+    return not (closes_tag and attribute)
+
+
+class _Script:
+    """The tokens of JavaScript or TypeScript, comments left out."""
+
+    def __init__(self, text: str) -> None:
+        self.text = text
+        self.tokens = list(_script_tokens(text))
+        self.closers: dict[int, int] = {}
+        self.openers: dict[int, int] = {}  # the bracket each token is directly in
+        self.arguments: dict[int, int] = {}  # the commas before it in that bracket
+        self._match_brackets()
+
+    def _match_brackets(self) -> None:
+        opened: list[list[int]] = []  # [token index, commas so far]
+        counts = dict.fromkeys(_OPENING.values(), 0)
+        for index, token in enumerate(self.tokens):
+            value = token.group()
+            # A closer with no opener is text; unclosed inner ones are dropped.
+            if value in _OPENING and counts[_OPENING[value]]:
+                while True:
+                    start = opened.pop()[0]
+                    counts[self.tokens[start].group()] -= 1
+                    if self.tokens[start].group() == _OPENING[value]:
+                        break
+                self.closers[start] = index
+            if opened:
+                self.openers[index], self.arguments[index] = opened[-1]
+                if value == ",":
+                    opened[-1][1] += 1
+            if value in counts:
+                opened.append([index, 0])
+                counts[value] += 1
+
+    def at(self, index: int) -> str:
+        return self.tokens[index].group() if 0 <= index < len(self.tokens) else ""
+
+    def new_line(self, index: int) -> bool:
+        """Whether a line ends between the token at `index` and the one before."""
+        gap = self.text[self.tokens[index - 1].end() : self.tokens[index].start()]
+        return "\n" in gap
+
+    def is_name(self, index: int) -> bool:
+        return self.is_key(index) or self.is_compared(index) or self.is_looked_up(index)
+
+    def after_cast(self, index: int) -> int:
+        """The token after the value at `index` and its TypeScript cast, if any."""
+        if self.at(index + 1) not in ("as", "satisfies"):
+            return index + 1
+        depth = 0
+        for ahead in range(index + 2, index + _TYPE_TOKENS):
+            value = self.at(ahead)
+            if value in ("(", "[", "{", "<"):
+                depth += 1
+            elif depth and value in (")", "]", "}", ">"):
+                depth -= 1
+            elif not depth and (
+                value in (")", "]", "}")
+                or value in _AFTER_TYPE
+                or self.ends_type(ahead)
+            ):
+                return ahead
+        return index + 1
+
+    def ends_type(self, index: int) -> bool:
+        """Whether a line end before `index` ends the type, with no semicolon."""
+        return (
+            self.new_line(index)
+            and self.at(index) not in _TYPE_LEADS
+            and self.at(index - 1) not in _TYPE_TRAILS
+        )
+
+    def is_key(self, index: int) -> bool:
+        """`"a": 1` or `["a"]: 1`; a `? :` branch is not a key."""
+        close = self.after_cast(index)
+        if self.at(index - 1) == "[" and self.at(close) == "]":
+            start, end = index - 1, close
+        else:
+            start, end = index, close - 1
+        after = end + 2 if self.at(end + 1) == "?" else end + 1
+        return self.at(after) == ":" and self.starts_entry(start)
+
+    def starts_entry(self, index: int) -> bool:
+        before = self.at(index - 1)
+        if index == 0 or before in ("{", ",", ";"):
+            return True
+        ends_value = before in (")", "]", "}") or (
+            self.tokens[index - 1].lastgroup in ("word", "string")
+        )
+        return ends_value and self.new_line(index)
+
+    def is_compared(self, index: int) -> bool:
+        before, after = self.at(index - 1), self.at(self.after_cast(index))
+        if before == "case" or before in _EQUALITY or after in _EQUALITY | {"in"}:
+            return True
+        # `["a", "b"].includes(m)`
+        opener = self.openers.get(index)
+        if opener is None or self.at(opener) != "[":
+            return False
+        if before not in ("[", ",") or after not in (",", "]"):
+            return False
+        end = self.after_array(opener)
+        method = self.at(end + 1)
+        return self.at(end) in (".", "?.") and method in ("includes", "indexOf")
+
+    def after_array(self, opener: int) -> int:
+        """Past the list at `opener`, with the parentheses and cast around it."""
+        end = self.closers.get(opener, len(self.tokens)) + 1
+        if not self.is_grouping(opener - 1):
+            return end
+        if self.at(end) in ("as", "satisfies"):
+            ahead = range(end, end + _TYPE_TOKENS)
+            end = next((i for i in ahead if self.at(i) == ")"), end)
+        return end + 1 if self.at(end) == ")" else end
+
+    def is_grouping(self, paren: int) -> bool:
+        """Whether the `(` at `paren` groups a value and does not call one."""
+        if self.at(paren) != "(":
+            return False
+        before = self.at(paren - 1)
+        if paren and self.tokens[paren - 1].lastgroup == "word":
+            return _is_keyword(before, self.at(paren - 2))
+        return before not in (")", "]", ">", "?.")
+
+    def is_looked_up(self, index: int) -> bool:
+        """`p["a"]`, or the argument of a method such as `.get` that is a key."""
+        before, after = self.at(index - 1), self.at(self.after_cast(index))
+        if before == "(":
+            return self.is_first_key(index - 1, after)
+        if before == ",":
+            return self.is_own_property(index) and after in (",", ")")
+        return before == "[" and after == "]" and self.is_indexed(index - 1)
+
+    def is_first_key(self, paren: int, after: str) -> bool:
+        """Whether the first argument of the call at `paren` is a key."""
+        method = self.before_types(paren - 1)
+        if self.at(method - 1) not in (".", "?."):
+            return False
+        name = self.at(method)
+        if name == "set":  # with one argument it stores a value
+            end = self.closers.get(paren, len(self.tokens))
+            comma = self.after_cast(paren + 1)
+            return self.at(comma) == "," and comma + 1 < end
+        return name in _SCRIPT_NAME_METHODS and after in (",", ")")
+
+    def is_own_property(self, index: int) -> bool:
+        """The second argument of `Object.hasOwn` or `hasOwnProperty.call`."""
+        paren = self.openers.get(index)
+        if paren is None or self.at(paren) != "(" or self.arguments[index] != 1:
+            return False
+        owner, dot, method = (self.at(paren - offset) for offset in (3, 2, 1))
+        return dot == "." and (owner, method) in (
+            ("Object", "hasOwn"),
+            ("hasOwnProperty", "call"),
+        )
+
+    def before_types(self, end: int) -> int:
+        """The token before the `<...>` that ends at `end`, or `end` itself."""
+        depth = 0
+        for index in range(end, max(end - _TYPE_TOKENS, -1), -1):
+            depth += {">": 1, "<": -1}.get(self.at(index), 0)
+            if not depth:
+                return index if index == end else index - 1
+        return end
+
+    def is_indexed(self, bracket: int) -> bool:
+        """Whether the `[` at `bracket` indexes what is before it."""
+        before = bracket - 1
+        if self.at(before) == "!":  # TypeScript `p!["a"]`
+            before -= 1
+        if before < 0 or self.new_line(bracket):
+            return False
+        if self.at(before) in (")", "]", "}", "?."):
+            return True
+        kind = self.tokens[before].lastgroup
+        if kind == "word":
+            return not _is_keyword(self.at(before), self.at(before - 1))
+        return kind == "string"
+
+
+def _script_names(text: str) -> Iterator[tuple[int, int]]:
+    script = _Script(text)
+    for index, token in enumerate(script.tokens):
+        if token.lastgroup == "string" and script.is_name(index):
+            yield token.span()
+
+
+def _json_keys(text: str) -> Iterator[tuple[int, int]]:
+    tokens = [m for m in _NAME_JSON_TOKEN.finditer(text) if m.lastgroup != "comment"]
+    for token, after in pairwise(tokens):
+        if token.lastgroup == "string" and after.group() == ":":
+            yield token.span()
+
+
+def _toml_keys(text: str) -> Iterator[tuple[int, int]]:
+    """Strings that are part of a key or of a table header."""
+    tokens = [m for m in _NAME_TOML_TOKEN.finditer(text) if m.lastgroup != "comment"]
+    depth, header, end = 0, False, 0
+    for index, token in enumerate(tokens):
+        if index == 0 or "\n" in text[end : token.start()]:
+            header = depth == 0 and token.group() == "["
+        end = token.end()
+        if token.group() in ("[", "{"):
+            depth += 1
+        elif token.group() in ("]", "}"):
+            depth -= 1
+        elif token.lastgroup == "string" and (header or _assigned(tokens, index)):
+            yield token.span()
+
+
+def _assigned(tokens: list[re.Match[str]], index: int) -> bool:
+    """Whether `=` follows the key part at `index` and its dotted parts."""
+    index += 1
+    for _ in range(_KEY_PARTS):
+        if index >= len(tokens) or not tokens[index].group().startswith("."):
+            break
+        index += 2 if tokens[index].group().endswith(".") else 1
+    return index < len(tokens) and tokens[index].group() == "="
+
+
+def _compared_in_expression(
+    text: str, spans: Iterable[tuple[int, int]]
+) -> set[tuple[int, int]]:
+    """The spans compared with `==` or `!=` inside a `${{ }}` expression."""
+    expressions = [
+        m.span() for m in _EXPRESSION.finditer(text) if m.group().endswith("}}")
+    ]
+    return {
+        (start, end)
+        for start, end in _within(spans, expressions)
+        if _COMPARED_BEFORE.search(text, max(start - _COMPARED_SPACE, 0), start)
+        or _COMPARED_AFTER.match(text, end)
+    }

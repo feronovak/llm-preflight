@@ -2605,7 +2605,8 @@ def test_native_providers_names_the_current_deepseek_flash_snapshot():
     ],
 )
 def test_agent_guidance_says_a_models_data_file_can_decide_a_verdict(surface):
-    from llm_preflight import mcp, source_audit
+    from llm_preflight import mcp
+    from llm_preflight.scan import audit
 
     if surface == "safe-workflow":
         text = mcp.SAFE_WORKFLOW
@@ -2613,7 +2614,7 @@ def test_agent_guidance_says_a_models_data_file_can_decide_a_verdict(surface):
         request = {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}}
         text = mcp._response(request, ROOT)["result"]["instructions"]
     elif surface == "audit-notes":
-        text = " ".join(source_audit._NOTES)
+        text = " ".join(audit._NOTES)
     else:
         text = (ROOT / surface).read_text()
     words = " ".join(text.split())
@@ -2684,7 +2685,7 @@ def test_retirements_guide_gives_unseen_changes_as_examples():
 
 
 def test_the_retirements_guide_states_what_the_scan_reads(tmp_path):
-    from llm_preflight.source_audit import audit_source_text
+    from llm_preflight.scan.audit import audit_source_text
 
     guide = " ".join((ROOT / "docs/guides/retirements.md").read_text().split())
 

@@ -304,9 +304,9 @@ def _relative_text(text: str, workspace: Path) -> str:
     `repr()`, so each root is matched plain and `repr`-escaped."""
     plain: tuple[str, ...]
     try:
-        from . import source_audit
+        from .scan.files import display_path
 
-        plain = (str(workspace), source_audit.display_path(workspace))
+        plain = (str(workspace), display_path(workspace))
     except Exception:  # noqa: BLE001 - an error reply must still be built
         plain = (str(workspace),)
     roots = {*plain, *(repr(root)[1:-1] for root in plain)}
@@ -318,9 +318,9 @@ def _relative_text(text: str, workspace: Path) -> str:
 
 
 def _config_json(path: Path) -> Any:
-    from . import source_audit
+    from .scan.files import display_path
 
-    name = source_audit.display_path(path)
+    name = display_path(path)
     try:
         return json.loads(path.read_text(encoding="utf-8"))
     except UnicodeDecodeError as exc:
@@ -714,9 +714,10 @@ def _call(
     standard: bool,
 ) -> dict[str, Any]:
     if name == "audit_source":
-        from . import reporting, retirements, source_audit
+        from . import reporting, retirements
+        from .scan.audit import audit_source
 
-        audit = source_audit.audit_source(
+        audit = audit_source(
             _path(arguments.get("path", "."), workspace),
             today=retirements.today_utc(),
             to=arguments.get("to"),

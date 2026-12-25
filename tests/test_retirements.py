@@ -7,7 +7,6 @@ import pytest
 
 from llm_preflight import retirements
 from llm_preflight.migrate import build_report
-from llm_preflight.model_positions import MODEL_PREFIX as _MODEL_PREFIX
 from llm_preflight.pricing import PUBLIC_PRICING
 from llm_preflight.retirement_pr import collect_swaps
 from llm_preflight.retirements import (
@@ -29,7 +28,8 @@ from llm_preflight.retirements import (
     unique_next_commands,
     worst_decision,
 )
-from llm_preflight.source_audit import _provider_for
+from llm_preflight.scan.audit import _provider_for
+from llm_preflight.scan.positions import MODEL_PREFIX as _MODEL_PREFIX
 
 URL = "https://example.test/deprecations"
 # MiniMax's retired-models table gives these four no retirement date.

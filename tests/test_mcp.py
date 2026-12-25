@@ -15,9 +15,9 @@ from llm_preflight import (
     mcp_schema,
     retirements,
     runner,
-    source_audit,
 )
 from llm_preflight.retirements import retirement_report
+from llm_preflight.scan.audit import audit_source
 
 META = {"io.modelcontextprotocol/protocolVersion": "2026-07-28"}
 
@@ -1476,9 +1476,7 @@ def test_audit_source_all_returns_every_reference_and_finding(tmp_path, audit_sn
         "call_sites": 0,
     }
     assert content["counts"]["references"] == 60
-    cli_json = json.loads(
-        json.dumps(source_audit.audit_source(tmp_path, today=date(2026, 10, 9)))
-    )
+    cli_json = json.loads(json.dumps(audit_source(tmp_path, today=date(2026, 10, 9))))
     extra = {"limit", "omitted", "counts"}
     assert {k: v for k, v in content.items() if k not in extra} == cli_json
     assert [block["type"] for block in result["content"]] == ["text", "text"]
@@ -3483,10 +3481,10 @@ def test_error_reply_keeps_its_id_when_a_late_import_fails(
     monkeypatch, capsys, tmp_path
 ):
     """An install changed under a running server must still answer the request."""
-    import llm_preflight
+    from llm_preflight import scan
 
-    monkeypatch.delattr(llm_preflight, "source_audit")
-    monkeypatch.setitem(sys.modules, "llm_preflight.source_audit", None)
+    monkeypatch.delattr(scan, "files")
+    monkeypatch.setitem(sys.modules, "llm_preflight.scan.files", None)
     request = {
         "jsonrpc": "2.0",
         "id": 7,

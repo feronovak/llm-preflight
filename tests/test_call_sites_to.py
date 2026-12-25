@@ -7,7 +7,7 @@ from datetime import date
 import pytest
 
 from llm_preflight import cli, mcp, retirements
-from llm_preflight.source_audit import audit_source
+from llm_preflight.scan.audit import audit_source
 
 TODAY = date(2026, 12, 23)
 # Takes a forced tool choice; the target below refuses it.

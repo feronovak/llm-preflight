@@ -2,6 +2,7 @@ import hashlib
 import http.client
 import io
 import json
+import re
 import urllib.error
 
 import pytest
@@ -732,15 +733,18 @@ def test_native_overrides_cannot_change_the_planned_request(
         },
     }
     monkeypatch.setenv(key, "test")
+    # The refusal names the setting; a token limit also names the one to use.
+    named = (
+        "request.max_output_tokens"
+        if parameter.startswith("max_")
+        else f"({parameter})"
+    )
     if surface == "doctor":
         report = doctor_report(config)
         assert report["ok"] is False
-        assert any(
-            "request.max_output_tokens" in check["message"]
-            for check in report["checks"]
-        )
+        assert any(named in check["message"] for check in report["checks"])
     else:
-        with pytest.raises(ValueError, match="request.max_output_tokens"):
+        with pytest.raises(ValueError, match=re.escape(named)):
             if surface == "budget":
                 check_budget(config)
             else:

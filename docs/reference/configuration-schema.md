@@ -277,7 +277,9 @@ deployment type; set the price in the config.
 
 A `behaviours` row says what one model accepts. It needs `as_of` and, per rule,
 `accepts` and `source_url` (`note` is optional). An overlay row replaces the
-whole bundled row. A rule the row leaves out is reported as not checked.
+whole bundled row. A rule the row leaves out is reported as not checked. An
+overlay row changes the call-site check only: a paid run refuses settings by the
+[bundled rows](../guides/native-providers.md#claude-request-checks).
 
 An `argument_values` entry may also carry `refused_with` (llm-preflight 2.34.1 or
 later; 2.34.0 refuses the file), for accepted values the model refuses next to
@@ -287,7 +289,7 @@ another argument:
 the other argument cannot be read, the call is listed as not checked. An overlay
 row that replaces a bundled one without it drops that check.
 
-Two more fields need llm-preflight 2.34.2 or later; 2.34.1 and older refuse a
+Two more fields need llm-preflight 3.0.0 or later; 2.34.1 and older refuse a
 file that uses them. A row without them keeps working, without those checks.
 
 - `refused_with` on a `last_message_role` entry, for a last turn the model takes

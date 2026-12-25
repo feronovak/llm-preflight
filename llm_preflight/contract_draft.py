@@ -512,13 +512,17 @@ def _binding(entries: list[_Class], at: _At, imported: bool) -> _Class | None:
 
 def _assigns(index: _Index, name: str, file: str) -> bool:
     """Whether the file, or one it takes every name from, assigns `name`."""
-    starred = (
-        _module_file(index, level, target[:-1], file)
-        for level, target in index.imports.get(file, {}).get("*", [])
-    )
-    return any(
-        name in index.assigned.get(source, ()) for source in (file, *starred) if source
-    )
+    pending, seen = [file], {file}
+    while pending:
+        source = pending.pop()
+        if name in index.assigned.get(source, ()):
+            return True
+        for level, target in index.imports.get(source, {}).get("*", []):
+            found = _module_file(index, level, target[:-1], source)
+            if found and found not in seen:
+                seen.add(found)
+                pending.append(found)
+    return False
 
 
 def _follow(
@@ -557,9 +561,19 @@ def _follow(
         found = _follow(index, full[-1], source, seen, _At()) if source else None
         if found is not None:
             return found
+    # With a star import, the name comes through it or is not known. The last
+    # star import that has the name wins.
+    stars = imported.get("*", [])
+    if not rest and head not in imported and stars:
+        for level, target in reversed(stars):
+            source = _module_file(index, level, target[:-1], file)
+            found = _follow(index, head, source, seen, _At()) if source else None
+            if found is not None:
+                return found
+        return None
     # A module reached through another import can only pass a name on by
-    # importing it; a star import is the one way it can do so unnamed.
-    if head in imported or (len(seen) > 1 and "*" not in imported):
+    # importing it.
+    if head in imported or len(seen) > 1:
         return None
     return entries[0] if len(entries) == 1 else None
 
@@ -1239,12 +1253,16 @@ def _config_options(node: ast.ClassDef) -> dict[str, ast.expr]:
             targets = item.targets
         elif isinstance(item, ast.AnnAssign):
             targets = [item.target]
-        if (
-            isinstance(item, (ast.Assign, ast.AnnAssign))
-            and item.value is not None
-            and any(isinstance(t, ast.Name) and t.id == "model_config" for t in targets)
-        ):
-            options.update(_config_value(item.value))
+        if isinstance(item, (ast.Assign, ast.AnnAssign)) and item.value is not None:
+            names = {t.id for t in targets if isinstance(t, ast.Name)}
+            if "model_config" in names:
+                options.update(_config_value(item.value))
+            if "Config" in names:
+                options["?"] = item.value
+        if isinstance(item, (ast.Import, ast.ImportFrom)):
+            for alias in item.names:
+                if (alias.asname or alias.name) == "Config":
+                    options["?"] = ast.Name(alias.name)
         if isinstance(item, ast.ClassDef) and item.name == "Config":
             options.update(_config_class(item))
     # `class Reply(BaseModel, extra="forbid")` overrides what the body says.

@@ -3175,3 +3175,80 @@ def test_an_annotated_option_of_a_config_class_is_read(tmp_path):
 
     assert report["conflicts"] == []
     assert _constructs(report) == ["alias_generator"]
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "Config = Shared",
+        "Config: ClassVar = Shared",
+        "from settings import Shared as Config",
+    ],
+)
+def test_a_config_bound_by_name_in_the_class_body_is_not_read(tmp_path, line):
+    source = f"""
+        from typing import ClassVar
+        from pydantic import BaseModel
+
+        class Shared:
+            alias_generator = to_camel
+
+        class Reply(BaseModel):
+            {line}
+            first_name: str
+    """
+    report = _draft_reply(tmp_path, source, {"firstName": "a"})
+
+    assert report["conflicts"] == []
+    assert _constructs(report) == ["Shared"]
+
+
+@pytest.mark.parametrize(
+    "types",
+    [
+        "from pkg import *\nStatus = Literal['open']\n",
+        "from .values import Status\n",
+    ],
+)
+def test_an_alias_behind_several_star_imports_is_followed(tmp_path, types):
+    (tmp_path / "pkg").mkdir()
+    _app(tmp_path, "from .types import *\n", "pkg/__init__.py")
+    _app(tmp_path, types, "pkg/types.py")
+    _app(tmp_path, "Status = Literal['open']\n", "pkg/values.py")
+    other = """
+        from dataclasses import dataclass
+
+        @dataclass
+        class Status:
+            code: int
+    """
+    _app(tmp_path, other, "other.py")
+    source = """
+        from pydantic import BaseModel
+        from pkg import *
+
+        class Reply(BaseModel):
+            status: Status
+    """
+    report = _draft_reply(tmp_path, source, {"status": "open"})
+
+    assert report["conflicts"] == []
+    assert _constructs(report) == ["Status"]
+
+
+def test_a_class_behind_several_star_imports_is_drafted(tmp_path):
+    (tmp_path / "pkg").mkdir()
+    _app(tmp_path, "from .types import *\n", "pkg/__init__.py")
+    declared = "from pydantic import BaseModel\nclass Item(BaseModel):\n    a: int\n"
+    _app(tmp_path, declared, "pkg/types.py")
+    _app(tmp_path, declared.replace("a: int", "b: int"), "other.py")
+    source = """
+        from pydantic import BaseModel
+        from pkg import *
+
+        class Reply(BaseModel):
+            item: Item
+    """
+    report = build_report(_app(tmp_path, source, "m.py"), target="m.py:Reply")
+
+    assert list(_schema(report)["properties"]["item"]["properties"]) == ["a"]

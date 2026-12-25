@@ -297,7 +297,7 @@ another argument:
 the other argument cannot be read, the call is listed as not checked. An overlay
 row that replaces a bundled one without it drops that check.
 
-Two more fields need llm-preflight 2.34.2 or later; 2.34.1 and older refuse a
+Two more fields need llm-preflight 3.0.0 or later; 2.34.1 and older refuse a
 file that uses them. A row without them keeps working, without those checks.
 
 - `refused_with` on a `last_message_role` entry, for a last turn the model takes

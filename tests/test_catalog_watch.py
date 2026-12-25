@@ -1,5 +1,5 @@
 from llm_preflight.catalog_watch import (
-    build_candidate_config,
+    build_approved_config,
     catalog_diff,
     snapshot_catalog,
 )
@@ -113,27 +113,19 @@ def test_catalog_diff_ignores_capability_metadata_when_migrating_legacy_snapshot
     ]
 
 
-def test_candidate_config_combines_new_candidates_with_approved_models():
+def test_approved_config_runs_the_approved_models_with_the_watch_settings():
     config = {
         "prompt": "hello",
-        "models": [{"provider": "openai", "model": "candidate"}],
+        "models": [{"provider": "openai", "model": "watched"}],
         "discovery": [{"provider": "openai", "limit": 10}],
     }
-    approved = {
-        "models": [{"provider": "openai", "model": "incumbent"}],
-    }
+    approved = {"models": [{"provider": "openai", "model": "incumbent"}]}
 
-    candidate = build_candidate_config(
-        config,
-        approved,
-        [{"provider": "openai", "model": "candidate"}],
-    )
+    plan = build_approved_config(config, approved)
 
-    assert candidate["models"] == [
-        {"provider": "openai", "model": "incumbent"},
-        {"provider": "openai", "model": "candidate"},
-    ]
-    assert candidate["discovery"] == []
+    assert plan["models"] == approved["models"]
+    assert plan["prompt"] == "hello"
+    assert plan["discovery"] == []
 
 
 def test_shipped_default_requests_pass_the_budget_check_for_mistral_large_4(
@@ -149,12 +141,13 @@ def test_shipped_default_requests_pass_the_budget_check_for_mistral_large_4(
     )
     check_budget(starter)
     watch = {"prompt": "Reply with ok.", "request": dict(SMOKE_REQUEST)}
-    mixed = build_candidate_config(
+    mixed = build_approved_config(
         watch,
-        {"models": []},
-        [
-            {"provider": "openai", "model": "gpt-5.5"},
-            {"provider": "mistral", "model": "mistral-large-4-0"},
-        ],
+        {
+            "models": [
+                {"provider": "openai", "model": "gpt-5.5"},
+                {"provider": "mistral", "model": "mistral-large-4-0"},
+            ]
+        },
     )
     check_budget(mixed)

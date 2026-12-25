@@ -25,6 +25,7 @@ module names.
 | `--baseline` / `--ci` — compare against a previous result, fail when thresholds regress | live | `compare.py`, `cli.py`, `commands/run.py` |
 | `--changed-since` — run only models absent from a catalog snapshot | live | `features.py`, `commands/run.py` |
 | `--interactive` with `--approve-to` — review a saved run, promote models only when the whole result decision passes | live | `commands/run.py`, `commands/catalog.py`, `commands/common.py` |
+| Model catalog — `catalog init`, `refresh` (provider metadata only, no generation request), `prepare`, `probe` (a confirmed paid request) and `test`; their model lists and `--interactive` read a selection the same way | live | `commands/catalog.py`, `catalog.py`, `catalog_watch.py`, `interactive.py` |
 | Capability ledger — what each model was observed to support | live | `capability_ledger.py` |
 | Catalog-to-smoke eligibility — classify each discovered model as eligible or requiring catalogue, probe, adapter, pricing, or bounds evidence, or as an incompatible type; `catalog prepare` writes the approved models, then adds only eligible candidates | live | `eligibility.py`, `catalog.py`, `catalog_watch.py`, `cli.py`, `commands/catalog.py` |
 | GitHub Marketplace Action — doctor, pricing, and dry-run checks without provider generation by default; adds a privacy-filtered job summary; an explicitly set input is required for a paid smoke; opt-in `attest` and `sign` inputs upload and sign a preflight record of that smoke | live | `action.yml`, `.github/workflows/action-smoke.yml` |

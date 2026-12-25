@@ -79,7 +79,7 @@ include only the providers you have keys for
 In a script or CI, always pass `--providers` to `catalog init`: with no terminal
 and no piped answer it exits 2.
 
-This makes metadata requests only. It tells you what changed since the last
+This makes metadata requests only; `catalog refresh` never runs a benchmark. It tells you what changed since the last
 refresh; `Added: 0` simply means the provider IDs did not change. It does not
 mean there are no models, and it never sends your benchmark prompt.
 
@@ -126,6 +126,15 @@ model available to one user and unavailable to another.
 
 ```bash
 llm-preflight catalog prepare benchmarks/watch.json \
+  --against benchmarks/approved.json \
+  --output benchmarks/candidates.json
+```
+
+`catalog prepare` asks two questions, providers and then models. Run it in a
+terminal, or pipe both answers; with no terminal and no piped answer it exits 2:
+
+```bash
+printf 'all\nall\n' | llm-preflight catalog prepare benchmarks/watch.json \
   --against benchmarks/approved.json \
   --output benchmarks/candidates.json
 ```

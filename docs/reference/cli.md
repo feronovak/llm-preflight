@@ -334,7 +334,7 @@ temporary candidate plan, benchmark execution, and permanent approval separate.
 | Command | Purpose |
 |---|---|
 | `catalog init [DIRECTORY] [--providers LIST] [--replace]` | Create a private local workspace with `watch.json`, `approved.json`, `.env.production`, and `results/`. In a new directory, or one that holds only workspace files and no `.gitignore`, a `.gitignore` containing `*` keeps the whole workspace out of git; an existing `.gitignore` in such a directory is left unchanged, so check that it covers the workspace. In a directory that already holds other files (for example `catalog init .` in a project), the `.gitignore` names only the workspace files and your own files stay visible to git; there an existing `.gitignore` is appended to, never replaced. The files are created mode 0600 and a new directory 0700; an existing key file is left as it is, and when a neighbouring `.env.production` exists the workspace key file links to it and keeps its mode. It refuses (exit 2) a symbolic link at `watch.json`, a dangling link at `approved.json`, and a symbolic link at `.gitignore` (live or dangling, in any directory), before any write, instead of writing through it. Without `--providers`, it asks once and Enter means all supported providers (`openai`, `anthropic`, `gemini`, `xai`, `openrouter`, `deepseek`, `qwen`, `typesafe`, `moonshot`, `minimax`, `mistral`, `meta`, `cohere`; not `zai`, `foundry` or `bedrock`). For an existing workspace, it asks before rewriting only `watch.json`; `--replace` is the scripted equivalent and preserves approvals, keys, and results. Without a terminal, pass `--providers` (and `--replace` for an existing workspace): a question that gets no answer exits 2. |
-| `catalog refresh WATCH_CONFIG` | Fetch provider metadata, classify catalogue entries, update the local snapshot, and report per-model `smoke_eligibility`. It makes no generation requests unless `--test` or `--interactive` is given (both require `--against`). Optional legacy watch flags such as `--json`, `--snapshot`, and `--env-file` remain available. With `--write-config PATH --against APPROVED` it writes a benchmark config for newly discovered models (`--replace` overwrites an existing one). `--all-unapproved` writes every smoke-eligible unapproved model, and `--select-candidates` asks you on stdin to choose a small text-generation candidate set first. Both apply only together with `--write-config` and are silently ignored without it. |
+| `catalog refresh WATCH_CONFIG` | Fetch provider metadata, classify catalogue entries, update the local snapshot, and report per-model `smoke_eligibility`. It makes no generation requests. `--json`, `--snapshot PATH`, `--env-file PATH` and `--no-env-file` are also accepted. With `--write-config PATH --against APPROVED` it writes a benchmark config for newly discovered models (`--replace` overwrites an existing one). `--all-unapproved` writes every smoke-eligible unapproved model, and `--select-candidates` asks you on stdin to choose a small text-generation candidate set first. Both apply only together with `--write-config` and are silently ignored without it. |
 | `catalog prepare WATCH_CONFIG --against APPROVED --output CANDIDATES` | Group unapproved `text-ready` candidates by provider, require an explicit model selection, then write a temporary benchmark plan containing every model in `APPROVED`, as written there, followed by the selected smoke-eligible candidates. A run of that plan calls the approved models too, and they count toward the watch config's `max_requests` and `max_estimated_cost_usd`. With no eligible candidate, no plan is written. `text-candidate` models first use `catalog probe`; non-text, unpriced, unbounded, or unproven rows remain visible in refresh eligibility output. Use `--replace` only when deliberately rebuilding that plan. |
 | `catalog probe WATCH_CONFIG [--models LIST] [--ledger PATH] [--no-env-file \| --env-file PATH]` | Review `text-candidate` models, then make one explicitly confirmed, provider-native minimal request per selection. It uses the same explicit environment-file controls as benchmark runs. Results are saved locally in `.llm-preflight/capabilities.json` next to the watch config, or at `--ledger PATH`; response text and keys are never stored. Saving a result sets a ledger directory named `.llm-preflight` to mode 0700, also when it already existed; another existing `--ledger PATH` parent keeps its mode. A symbolic link at the ledger path is refused (exit 2) before the confirmation prompt and before any request. A damaged ledger file stops the command (exit 2) before any request. |
 | `catalog test WATCH_CONFIG --approved APPROVED --output CONFIG` | Write a runnable benchmark plan for permanent approved models, using the test settings in the watch config. |
@@ -359,19 +359,40 @@ llm-preflight benchmarks/candidates.json --interactive \
   --approve-to benchmarks/approved.json
 ```
 
-`watch-new` and `approve-model` are compatibility aliases for existing scripts, [removed in 3.0.0](#removed-in-300). `--test` runs a benchmark of the new candidates against the approved models and sends generation requests unless `--dry-run` is also given; like `--write-config` and `--interactive`, requires `--against APPROVED`. `watch-new` takes the same `--write-config`, `--replace`, `--all-unapproved` and `--select-candidates` flags as `catalog refresh`.
-They expose legacy options and are not the recommended workflow. See
+`watch-new` and `approve-model` are compatibility aliases for existing scripts, [removed in 3.0.0](#removed-in-300). `--write-config` requires `--against APPROVED`. `watch-new` takes the same `--write-config`, `--replace`, `--all-unapproved` and `--select-candidates` flags as `catalog refresh`.
+They are not the recommended workflow. See
 [Model watch and approval](../guides/model-catalog.md) for the complete tutorial.
 
 ## Removed in 3.0.0
 
-These names still work as before. Each use also prints a `notice:` line on
-standard error that says what to use instead.
+### Removed flags of `catalog refresh`
+
+`catalog refresh` (and `watch-new`) now only reads provider metadata. A flag
+below exits 2 before anything is read, and the error line names the commands to
+run instead. `catalog prepare` asks you to pick the models: run it in a
+terminal, or pipe its two answers (providers, then models):
+
+```bash
+printf 'all\nall\n' | llm-preflight catalog prepare WATCH_CONFIG \
+  --against APPROVED --output CANDIDATES
+```
+
+`catalog prepare` takes no `--env-file` or `--no-env-file`. To give it another
+key file, set `env_file` in the watch config (a path inside that config's
+directory) or export the variables. The run of the plan still takes both flags.
 
 | Removed | Use instead |
 |---|---|
 | `catalog refresh --test`, `--smoke`, `--tests`, `--dry-run`, `--no-save`, `--output-dir` | `catalog prepare WATCH_CONFIG --against APPROVED --output CANDIDATES`, then `llm-preflight CANDIDATES` with the same flag |
 | `catalog refresh --interactive` | `catalog prepare`, then `llm-preflight CANDIDATES --interactive --approve-to APPROVED` |
+
+### Names that still work until removal
+
+Each use also prints a `notice:` line on standard error that says what to use
+instead.
+
+| Removed | Use instead |
+|---|---|
 | `watch-new` | `catalog refresh` |
 | `approve-model` | `models approve` |
 | `--init [PATH]` | `init [PATH]` |

@@ -939,20 +939,14 @@ def test_dry_run_plan_keeps_the_written_base_url():
 def test_dry_run_output_masks_without_changing_the_plan():
     plan = dry_run_plan(_TOKEN_CONFIG, None, today=date(2026, 11, 6))
     before = copy.deepcopy(plan)
-    plan["catalog_candidates"] = [
-        {"model": "m", "base_url": _TOKEN_URL},
-        {"model": "n"},
-    ]
-    before["catalog_candidates"] = copy.deepcopy(plan["catalog_candidates"])
+    plan["models"].append({"model": "n"})
+    before["models"].append({"model": "n"})
 
     output = dry_run_output(plan)
 
     assert plan == before
     assert output["models"][0]["base_url"] == "https://proxy.example:8443/[REDACTED]"
-    assert output["catalog_candidates"][0]["base_url"] == (
-        "https://proxy.example:8443/[REDACTED]"
-    )
-    assert "base_url" not in output["catalog_candidates"][1]
+    assert "base_url" not in output["models"][1]
     assert set(output) == set(plan) | {"models_data"}
 
 

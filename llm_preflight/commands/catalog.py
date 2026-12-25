@@ -8,20 +8,18 @@ import os
 import sys
 from collections import Counter
 from collections.abc import Callable
-from contextlib import nullcontext, redirect_stdout
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from .. import capability_ledger, catalog_probe, reporting, runner
+from .. import capability_ledger, catalog_probe
 from .. import catalog as model_catalog
 from .. import compare as comparison
 from .. import decision as decisions
-from .. import plan as planning
 from ..capability_ledger import load_ledger
 from ..catalog import classify_catalog_model, model_label, model_name_suffix
 from ..catalog_watch import (
-    build_candidate_config,
+    build_approved_config,
     catalog_diff,
     default_snapshot_path,
     load_snapshot,
@@ -34,13 +32,11 @@ from ..eligibility import smoke_eligibility_report
 from ..features import (
     apply_model_aliases,
     apply_provider_presets,
-    apply_smoke_mode,
     load_json,
 )
 from ..private_files import write_private_text
-from ..profiles import BUILTIN_PROFILES
 from ..redaction import redact_secrets
-from ..runner import benchmark_run_lock, canonical_test_selector, load_config
+from ..runner import benchmark_run_lock, load_config
 from . import common
 
 _ENV_TEMPLATE = """# Copy this file to .env.production beside your benchmark configuration.
@@ -155,28 +151,6 @@ def _format_catalog_watch(payload: dict[str, Any]) -> str:
     return "\n".join(lines) + "\n"
 
 
-def _select_numbered_models(
-    models: list[dict[str, Any]], answer: str, default_all: bool
-) -> list[dict[str, Any]]:
-    answer = answer.strip().casefold()
-    if not answer:
-        return list(models) if default_all else []
-    if answer == "all":
-        return list(models)
-    indexes = set()
-    for item in [part.strip() for part in answer.split(",") if part.strip()]:
-        if item.isdigit():
-            indexes.update(common.selected_numbers(item, len(models)))
-            continue
-        matches = model_catalog.matching_models(models, item)
-        if not matches:
-            raise ValueError(
-                "select model numbers, a provider, provider/family, or all"
-            )
-        indexes.update(matches)
-    return [model for index, model in enumerate(models) if index in indexes]
-
-
 def interactive_catalog_candidate_selection(
     candidates: list[dict[str, Any]],
     input_fn: Callable[[str], str] = input,
@@ -205,10 +179,10 @@ def interactive_catalog_candidate_selection(
         label = "model" if count == 1 else "models"
         output_fn(f"  {index}. {provider} — {count} text-generation {label}")
     provider_answer = input_fn("Choose provider numbers/names, or Enter to cancel: ")
-    selected_providers = _select_numbered_models(
+    selected_providers = model_catalog.pick_models(
         [{"provider": provider, "model": provider} for provider in providers],
         provider_answer,
-        default_all=False,
+        common.selected_numbers,
     )
     if not selected_providers:
         output_fn("Cancelled.")
@@ -223,98 +197,11 @@ def interactive_catalog_candidate_selection(
     output_fn("=== Choose models to test ===")
     for index, model in enumerate(visible, 1):
         output_fn(f"  {index}. {model['provider']}:{model['model']}")
-    return _select_numbered_models(
+    return model_catalog.pick_models(
         visible,
         input_fn("Choose model numbers, provider/family, or Enter to cancel: "),
-        default_all=False,
+        common.selected_numbers,
     )
-
-
-def interactive_watch_selection(
-    watch_config: dict[str, Any],
-    approved_config: dict[str, Any],
-    candidates: list[dict[str, Any]],
-    input_fn: Callable[[str], str] = input,
-    output_fn: Callable[[str], None] = print,
-) -> tuple[dict[str, Any], str | None, bool] | None:
-    """Choose models to try and compare without modifying approval state."""
-    output_fn("=== Models to try ===")
-    for index, model in enumerate(candidates, 1):
-        output_fn(
-            f"  {index}. {model.get('provider', 'openai_compatible')}:{model['model']}"
-        )
-    selected_candidates = _select_numbered_models(
-        candidates,
-        input_fn(
-            "Choose models to try (numbers, provider, provider/family, or all) "
-            "or Enter to cancel: "
-        ),
-        default_all=False,
-    )
-    if not selected_candidates:
-        output_fn("Cancelled.")
-        return None
-
-    incumbents = approved_config.get("models", [])
-    output_fn("")
-    output_fn("=== Your current models ===")
-    output_fn("These are not changed; they are only used for comparison.")
-    for index, model in enumerate(incumbents, 1):
-        output_fn(
-            f"  {index}. {model.get('provider', 'openai_compatible')}:{model['model']}"
-        )
-    selected_incumbents = _select_numbered_models(
-        incumbents,
-        input_fn(
-            "Choose models to compare against "
-            "(numbers, provider, provider/family, or all) [all]: "
-        ),
-        default_all=True,
-    )
-
-    output_fn("")
-    output_fn("=== Tests ===")
-    output_fn(
-        "  Recommended: agent-smoke — five production-shaped functional checks; "
-        "excludes load."
-    )
-    tests = [(profile["name"], profile["description"]) for profile in BUILTIN_PROFILES]
-    tests.extend(
-        (prompt["name"], prompt.get("description", "Custom prompt test."))
-        for prompt in watch_config.get("prompts", [])
-    )
-    for index, (name, description) in enumerate(tests, 1):
-        output_fn(f"  {index}. {name} — {description}")
-    answer = input_fn(
-        "Select tests (numbers/names/agent-smoke/all) or Enter for the config prompt: "
-    ).strip()
-    if answer.casefold() == "all":
-        selected_tests = ",".join(
-            profile["name"]
-            for profile in BUILTIN_PROFILES
-            if "concurrency_levels" not in profile
-        )
-    elif answer:
-        selected_names: list[str] = []
-        for item in [part.strip() for part in answer.split(",") if part.strip()]:
-            if item.isdigit():
-                selected_names.extend(
-                    tests[index][0]
-                    for index in common.selected_numbers(item, len(tests))
-                )
-            else:
-                selected_names.append(item)
-        selected_tests = ",".join(selected_names)
-    else:
-        selected_tests = None
-        if "prompt" not in watch_config:
-            raise ValueError("select a test or configure a top-level prompt")
-    smoke = input_fn("Use smoke mode? [Y/n]: ").strip().casefold() not in {"n", "no"}
-    selected_approved = {"models": selected_incumbents}
-    config = build_candidate_config(
-        watch_config, selected_approved, selected_candidates
-    )
-    return config, selected_tests, smoke
 
 
 def _missing_discovery_keys(config: dict[str, Any]) -> list[str]:
@@ -386,8 +273,8 @@ def _create_catalog_env_file(env_path: Path) -> None:
     write_private_text(env_path, _ENV_TEMPLATE, label=".env.production")
 
 
-def _refresh_removal_notice(args: argparse.Namespace) -> None:
-    """Name the paid flags of `catalog refresh` that were given, and the way on."""
+def _refuse_removed_flags(parser: common.Parser, args: argparse.Namespace) -> None:
+    """Refuse the removed paid flags of `catalog refresh`, naming the way on."""
     given = {
         "--test": args.test,
         "--interactive": args.interactive,
@@ -416,10 +303,10 @@ def _refresh_removal_notice(args: argparse.Namespace) -> None:
         run.append("--no-save")
     if args.output_dir is not None:
         run += ["--output-dir", "DIR"]
-    common.removal_notice(
-        f"{', '.join(removed)} from catalog refresh",
-        f"{command} catalog prepare WATCH_CONFIG --against APPROVED "
-        f"--output CANDIDATES, then {' '.join(run)}",
+    parser.error(
+        f"3.0.0 removed {', '.join(removed)} from catalog refresh; use {command} "
+        "catalog prepare WATCH_CONFIG --against APPROVED --output CANDIDATES, "
+        f"then {' '.join(run)}"
     )
 
 
@@ -451,32 +338,23 @@ def _watch_new_main(
         action="store_true",
         help="choose a small text-generation candidate set before writing config",
     )
-    parser.add_argument("--test", action="store_true", help="compare new candidates")
     parser.add_argument(
         "--against", type=Path, help="approved benchmark JSON configuration"
     )
-    parser.add_argument("--tests", help="comma-separated built-in or custom tests")
-    parser.add_argument("--smoke", action="store_true")
-    parser.add_argument("--dry-run", action="store_true")
-    parser.add_argument("--interactive", action="store_true")
     parser.add_argument("--json", action="store_true")
-    parser.add_argument("--no-save", action="store_true")
-    parser.add_argument("--output-dir", type=Path)
     parser.add_argument("--no-env-file", action="store_true")
     parser.add_argument("--env-file", type=Path)
+    # Removed in 3.0.0: still parsed, so each one can say what to use instead.
+    for flag in ("--test", "--smoke", "--dry-run", "--interactive", "--no-save"):
+        parser.add_argument(flag, action="store_true", help=argparse.SUPPRESS)
+    for flag in ("--tests", "--output-dir"):
+        parser.add_argument(flag, help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
-    _refresh_removal_notice(args)
-    args.output_dir = args.output_dir or Path("results")
+    _refuse_removed_flags(parser, args)
     if args.no_env_file and args.env_file:
         parser.error("--no-env-file cannot be combined with --env-file")
-    if (args.test or args.interactive or args.write_config) and not args.against:
-        parser.error("--test, --interactive, and --write-config require --against")
-
-    def ui_output(message: str) -> None:
-        print(redact_secrets(message), file=sys.stderr if args.json else sys.stdout)
-
-    def ui_input(prompt: str) -> str:
-        return common.interactive_input(redact_secrets(prompt), json_output=args.json)
+    if args.write_config and not args.against:
+        parser.error("--write-config requires --against")
 
     common.load_config_env_file(args.config, args)
     watch_config = apply_provider_presets(apply_model_aliases(load_config(args.config)))
@@ -509,7 +387,7 @@ def _watch_new_main(
         "diff": diff,
         "smoke_eligibility": smoke_eligibility_report(models, watch_config),
     }
-    if not args.test and not args.interactive and not args.write_config:
+    if not args.write_config:
         save_snapshot(snapshot_path, models)
         print(
             json.dumps(payload, indent=2)
@@ -524,70 +402,7 @@ def _watch_new_main(
     ):
         raise ValueError(_APPROVED_NEEDS_MODEL)
     approved_models = approved_config.setdefault("models", [])
-    if args.write_config:
-        if args.all_unapproved:
-            approved_keys = {
-                (item.get("provider", "openai_compatible"), item["model"])
-                for item in approved_config.get("models", [])
-            }
-            candidates = [
-                model
-                for model in models
-                if (model.get("provider", "openai_compatible"), model["model"])
-                not in approved_keys
-            ]
-        else:
-            candidate_keys = {
-                (item.get("provider", "openai_compatible"), item["model"])
-                for item in (diff["added"] if diff is not None else [])
-            }
-            candidates = [
-                model
-                for model in models
-                if (model.get("provider", "openai_compatible"), model["model"])
-                in candidate_keys
-            ]
-        eligibility = smoke_eligibility_report(candidates, watch_config)
-        eligible_keys = {
-            (entry["provider"], entry["model"])
-            for entry in eligibility["models"]
-            if entry["eligible"]
-        }
-        candidates = [
-            model
-            for model in candidates
-            if (model.get("provider", "openai_compatible"), model["model"])
-            in eligible_keys
-        ]
-        if not candidates:
-            print(
-                "No smoke-eligible models to write; review catalog refresh JSON for reasons.",
-                file=sys.stderr,
-            )
-            return
-        if args.select_candidates:
-            candidates = interactive_catalog_candidate_selection(
-                candidates, input_fn=common.interactive_input
-            )
-            if not candidates:
-                return
-        if args.write_config.exists() and not args.replace:
-            raise ValueError(
-                f"{args.write_config} already exists; use --replace to update it"
-            )
-        config = without_prompt_files(watch_config)
-        config["models"] = catalog_output(candidates)
-        config["discovery"] = []
-        plan = redact_secrets(config)
-        if include_approved:
-            # As written in APPROVED: a masked header value would be sent as is.
-            plan["models"] = approved_models + plan["models"]
-        args.write_config.write_text(
-            json.dumps(plan, indent=2) + "\n", encoding="utf-8"
-        )
-        print(f"Wrote candidate benchmark config to {args.write_config}")
-        return
-    if args.interactive:
+    if args.all_unapproved:
         approved_keys = {
             (item.get("provider", "openai_compatible"), item["model"])
             for item in approved_config.get("models", [])
@@ -598,51 +413,10 @@ def _watch_new_main(
             if (model.get("provider", "openai_compatible"), model["model"])
             not in approved_keys
         ]
-        ui_output(
-            f"Catalog refreshed: {len(models)} discovered; "
-            f"{len(approved_keys)} approved; {len(candidates)} available for review."
-        )
-        if not candidates:
-            ui_output("Every discovered model is already approved.")
-            return
-        selection = interactive_watch_selection(
-            watch_config,
-            approved_config,
-            candidates,
-            input_fn=ui_input,
-            output_fn=ui_output,
-        )
-        if selection is None:
-            return
-        config, args.tests, smoke = selection
-        config["_source_config_path"] = str(args.config.resolve())
-        config["_config_dir"] = str(args.config.resolve().parent)
-        if smoke or args.smoke:
-            args.smoke = True
-            config = apply_smoke_mode(config)
-            config.setdefault("save_responses", "failures")
-        final_selection = common.interactive_selection(
-            config,
-            input_fn=ui_input,
-            output_fn=ui_output,
-            color=sys.stdout.isatty() and not args.json,
-            clear_fn=common.clear_screen
-            if sys.stdout.isatty() and not args.json
-            else None,
-            selected_models=config["models"],
-            selected_profile_selector=args.tests if args.tests is not None else "",
-            prepare_only=args.dry_run,
-            workflow=True,
-        )
-        if final_selection is None:
-            return
-        config, args.tests = final_selection
-        if config.pop("_interactive_action", None) == "preview":
-            args.dry_run = True
     else:
         candidate_keys = {
             (item.get("provider", "openai_compatible"), item["model"])
-            for item in (diff["added"] if diff is not None else models)
+            for item in (diff["added"] if diff is not None else [])
         }
         candidates = [
             model
@@ -650,83 +424,42 @@ def _watch_new_main(
             if (model.get("provider", "openai_compatible"), model["model"])
             in candidate_keys
         ]
-        if not candidates:
-            print("No new catalog candidates to test.", file=sys.stderr)
-            return
-        config = build_candidate_config(watch_config, approved_config, candidates)
-    if args.smoke and not args.interactive:  # the session applied it already
-        config = apply_smoke_mode(config)
-        config.setdefault("save_responses", "failures")
-    if args.dry_run:
-        plan = planning.dry_run_plan(config, args.tests)
-        plan["catalog_candidates"] = catalog_output(candidates)
-        if args.json:
-            print(json.dumps(redact_secrets(planning.dry_run_output(plan)), indent=2))
-        elif not args.interactive:  # an interactive session already printed the plan
-            print(redact_secrets(reporting.format_dry_run_plan(plan)))
-        if not args.interactive:
-            common.raise_limit_breach(plan)
-        return
-    if not args.interactive:
-        planning.check_budget(planning.config_with_profiles(config, args.tests))
-    with common.result_dir_lock(args.output_dir, enabled=not args.no_save):
-        result = runner.redact_result(
-            runner.run_benchmark(
-                config,
-                profile_selector=args.tests,
-                selection={
-                    "tests": canonical_test_selector(args.tests)
-                    if args.tests
-                    else None,
-                    "smoke": bool(args.smoke),
-                },
-            )
+    eligibility = smoke_eligibility_report(candidates, watch_config)
+    eligible_keys = {
+        (entry["provider"], entry["model"])
+        for entry in eligibility["models"]
+        if entry["eligible"]
+    }
+    candidates = [
+        model
+        for model in candidates
+        if (model.get("provider", "openai_compatible"), model["model"]) in eligible_keys
+    ]
+    if not candidates:
+        print(
+            "No smoke-eligible models to write; review catalog refresh JSON for reasons.",
+            file=sys.stderr,
         )
-    path = None if args.no_save else runner.save_result(result, args.output_dir)
-    print(
-        json.dumps(result, indent=2) if args.json else reporting.console_report(result)
-    )
-    if path is not None:
-        print(f"Saved raw result to {path}", file=sys.stderr)
-    save_snapshot(snapshot_path, models)
-    if args.interactive and path is not None and common.result_exit_code(result) == 0:
-        candidate_keys = {
-            (model.get("provider", "openai_compatible"), model["model"])
-            for model in candidates
-        }
-        passing = [
-            model
-            for model in result["models"]
-            if common.result_exit_code(result) == 0
-            and (model.get("provider", "openai_compatible"), model["model"])
-            in candidate_keys
-            and not decisions.model_failed(model)
-        ]
-        if passing:
-            ui_output("Passing candidates:")
-            for index, model in enumerate(passing, 1):
-                ui_output(f"  {index}. {model['provider']}:{model['model']}")
-            answer = ui_input("Approve a candidate number, or Enter to skip: ").strip()
-            if answer.isdigit() and 1 <= int(answer) <= len(passing):
-                model = passing[int(answer) - 1]
-                answer = (
-                    ui_input(f"Approve {model['provider']}:{model['model']}? [y/N]: ")
-                    .strip()
-                    .casefold()
-                )
-                if answer in {"y", "yes"}:
-                    with redirect_stdout(sys.stderr) if args.json else nullcontext():
-                        approve_model_main(
-                            [
-                                f"{model['provider']}:{model['model']}",
-                                "--from",
-                                str(path),
-                                "--approved",
-                                str(args.against),
-                            ]
-                        )
-    if exit_code := common.result_exit_code(result):
-        raise SystemExit(exit_code)
+        return
+    if args.select_candidates:
+        candidates = interactive_catalog_candidate_selection(
+            candidates, input_fn=common.interactive_input
+        )
+        if not candidates:
+            return
+    if args.write_config.exists() and not args.replace:
+        raise ValueError(
+            f"{args.write_config} already exists; use --replace to update it"
+        )
+    config = without_prompt_files(watch_config)
+    config["models"] = catalog_output(candidates)
+    config["discovery"] = []
+    plan = redact_secrets(config)
+    if include_approved:
+        # As written in APPROVED: a masked header value would be sent as is.
+        plan["models"] = approved_models + plan["models"]
+    args.write_config.write_text(json.dumps(plan, indent=2) + "\n", encoding="utf-8")
+    print(f"Wrote candidate benchmark config to {args.write_config}")
 
 
 _PRICE_KEYS = (
@@ -1047,7 +780,9 @@ def catalog_main(argv: list[str]) -> None:
             answer = common.interactive_input(
                 "Select text models to probe (numbers/provider/family/all), or Enter to cancel: "
             )
-        selected = _select_numbered_models(candidates, answer, default_all=False)
+        selected = model_catalog.pick_models(
+            candidates, answer, common.selected_numbers
+        )
         if not selected:
             print("Cancelled.")
             return
@@ -1081,7 +816,7 @@ def catalog_main(argv: list[str]) -> None:
         if not approved_config.get("models"):
             raise ValueError(f"{args.approved} has no approved models yet")
         config = without_prompt_files(
-            build_candidate_config(watch_config, approved_config, [])
+            build_approved_config(watch_config, approved_config)
         )
         args.output.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
         print(f"Wrote approved-model benchmark config to {args.output}")
@@ -1219,10 +954,10 @@ def interactive_promote_models(
     output_fn("Passing models available to add to permanent approved tests:")
     for index, model in enumerate(passing, 1):
         output_fn(f"  {index}. {model['provider']}:{model['model']}")
-    selected = _select_numbered_models(
+    selected = model_catalog.pick_models(
         passing,
         input_fn("Add model numbers, or Enter to skip: "),
-        default_all=False,
+        common.selected_numbers,
     )
     if not selected:
         return

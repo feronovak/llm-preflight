@@ -388,3 +388,17 @@ def test_the_listing_asks_git_for_untranslated_warnings(tmp_path, monkeypatch):
     audit_source(repo, today=TODAY)
 
     assert asked == ["C"]
+
+
+@requires_git
+def test_a_skipped_folder_git_cannot_list_is_not_counted(tmp_path):
+    repo = _repository(tmp_path / "repo")
+    (repo / "a.py").write_text("x = 1\n", encoding="utf-8")
+    locked = _unlistable(repo / "node_modules")
+    try:
+        report = audit_source(repo, today=TODAY)
+    finally:
+        locked.chmod(0o700)
+
+    assert report["file_selection"] == "git"
+    assert report["files_unreadable"] == 0

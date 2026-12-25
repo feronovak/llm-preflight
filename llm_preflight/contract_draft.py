@@ -181,8 +181,8 @@ class _Index:
     stars: _Stars | None = None  # built on the first `import *` lookup
     trees: dict[str, ast.Module] = field(default_factory=dict)
     bindings: dict[str, _Bound] = field(default_factory=dict)
-    # (file, around) -> what running the file can run while `around` is loading
-    reached: dict[tuple[str, str], set[str]] = field(default_factory=dict)
+    # (file, name) -> the files that can run between two bindings of the name
+    between: dict[tuple[str, str], set[str]] = field(default_factory=dict)
 
 
 @dataclass
@@ -732,29 +732,16 @@ def _runs(index: _Index, file: str) -> list[tuple[int, str]]:
 
 
 def _taken(index: _Index, cls: _Class, name: str) -> tuple[str, str | None]:
-    """The name, and the file it is in, that `name` above `cls` is imported from."""
+    """The name, and the file it is in, that `cls` finds imported as `name`."""
     bound = _bindings(index, cls.file)
     found = bound.get(name, []) + [
         (line, name, source)
         for line, _, source in bound.get("*", [])
         if source and name in _bindings(index, source)
     ]
-    above = [item for item in found if item[0] < cls.node.lineno]
+    above = [item for item in found if cls.outer or item[0] < cls.node.lineno]
     _, there, source = max(above, key=lambda item: item[0], default=(0, "", None))
     return there, source
-
-
-def _reaches(index: _Index, start: str, end: str, around: str) -> bool:
-    """Whether running `start` can run `end` while `around` is still loading."""
-    if (start, around) not in index.reached:
-        found = {around, start}
-        pending = [start] if start != around else []
-        while pending:
-            new = {to for _, to in _runs(index, pending.pop())} - found
-            found |= new
-            pending += new
-        index.reached[start, around] = found - {around}
-    return end in index.reached[start, around]
 
 
 def _order_decides(index: _Index, cls: _Class, base: ast.expr, parent: _Class) -> bool:
@@ -762,11 +749,17 @@ def _order_decides(index: _Index, cls: _Class, base: ast.expr, parent: _Class) -
     there, source = _taken(index, cls, dotted_name(base, plain=True))
     if not source or parent.file == cls.file:
         return False
-    lines = [line for line, _, _ in _bindings(index, source).get(there, [])]
-    return len(lines) > 1 and any(
-        lines[0] < line < lines[-1] and _reaches(index, to, cls.file, source)
-        for line, to in _runs(index, source)
-    )
+    if (source, there) not in index.between:
+        lines = [line for line, _, _ in _bindings(index, source).get(there, [])]
+        runs = _runs(index, source) if lines else []
+        pending = [to for line, to in runs if lines[0] < line < lines[-1]]
+        found = index.between[source, there] = set()
+        while pending:
+            file = pending.pop()
+            if file != source and file not in found:  # `source` is still loading
+                found.add(file)
+                pending += [to for _, to in _runs(index, file)]
+    return cls.file in index.between[source, there]
 
 
 def _follow(

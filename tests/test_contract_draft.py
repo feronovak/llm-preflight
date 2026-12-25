@@ -3602,6 +3602,10 @@ def test_a_base_imported_after_its_file_has_run_is_the_last_one(tmp_path, betwee
         f"from a import *\n\n{_MID}",
         # The name is bound again, below the class that takes it.
         f"from a import Base\n\n{_MID}\n\nclass Base(Base):\n    w: int\n",
+        # The class body runs when the function is called, below the import.
+        "def build():\n"
+        + textwrap.indent(_MID, "    ")
+        + "    return Mid\n\nfrom a import Base\n\nMid = build()\n",
     ],
 )
 def test_a_base_taken_before_the_class_depends_on_the_import_order(tmp_path, b):

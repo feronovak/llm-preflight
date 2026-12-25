@@ -1806,15 +1806,14 @@ def _test_outcomes(
         label = f"{model.get('provider', 'openai_compatible')}:{model['model']}"
         profiles = model.get("profiles") or []
         units = (
-            [
-                (f"{label}/{profile['name']}", {"profiles": [profile]})
-                for profile in profiles
-            ]
+            [(f"{label}/{p['name']}", {"profiles": [p]}, p) for p in profiles]
             if profiles
-            else [(f"{label}/{prompt}", model)]
+            else [(f"{label}/{prompt}", model, model)]
         )
-        for name, unit in units:
-            if decisions.model_failed(unit):
+        for name, unit, part in units:
+            if result.get("cancelled") and not part.get("summary", {}).get("requests"):
+                warned.append(name)  # never sent, so it did not fail
+            elif decisions.model_failed(unit):
                 failed.append(name)
             elif state == "inconclusive":
                 warned.append(name)

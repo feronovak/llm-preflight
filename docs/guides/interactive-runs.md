@@ -124,7 +124,10 @@ action menu edits the choices), and `q` to cancel. At an export path, press
 Enter to go back; `back` would be used as the file name.
 Invalid selections explain the problem and let you try again. Ctrl-C, or
 Ctrl-D in a terminal, ends with exit 130. Input that ends while stdin is not a
-terminal exits 2. Both keep exports you already saved. Plain output has no
+terminal exits 2. Both keep exports you already saved. Once requests are being
+sent, Ctrl-C stops the run instead: finished requests are saved as a stopped
+result, never a pass, and the exit is 130; press it again to exit at once. See
+[stopped runs](../reference/results.md#stopped-and-unsaved-runs). Plain output has no
 screen-clearing sequences when redirected; with `--json`, prompts, menus and
 progress go to stderr and stdout contains the final JSON document. The
 `--approve-to` offer after a passing run is the exception: it prints to stdout,

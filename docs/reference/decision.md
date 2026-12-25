@@ -36,7 +36,10 @@ must reject an unknown decision schema version rather than guess its meaning.
   not approve a change from an inconclusive result.
 
 `reason_code` is `benchmark_passed`, `api_failure`, `contract_failure`,
-`incompatible_catalog_type`, or `degraded_evidence`, matching the state.
+`incompatible_catalog_type`, `degraded_evidence`, or `run_cancelled`, matching
+the state. `run_cancelled` is a run that a signal stopped
+([stopped runs](results.md#stopped-and-unsaved-runs)): it is `inconclusive`
+also when a finished request failed.
 `reason` is a concise explanation for a person. API failures and incompatible
 catalogue types point to `--doctor --json`; a pure contract failure points to
 `--dry-run --json` so the reviewed contract can be inspected without new
@@ -73,7 +76,8 @@ re-evaluates live pricing freshness and new provider behavior at replay time.
 
 The normal benchmark command exits `0` only for `decision.state: "pass"`, `1`
 for `fail`, and `3` for `inconclusive`. Invalid input remains `2`; cancellation
-remains `130`.
+remains `130`. A run stopped by a signal saves its result and exits `130`
+(Ctrl-C) or `143` (SIGTERM).
 
 ## Managed instruction block
 

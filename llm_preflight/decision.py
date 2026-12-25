@@ -29,6 +29,19 @@ def legacy_cost_evidence(result: dict[str, Any]) -> bool:
 def build_decision(result: dict[str, Any]) -> dict[str, Any]:
     """Return the v1 decision contract without changing the enclosing schema."""
     warnings = _blocking_warnings(result)
+    if result.get("cancelled"):
+        # Before any failure: requests that were never sent are not failures.
+        return {
+            "schema_version": SCHEMA_VERSION,
+            "state": "inconclusive",
+            "reason_code": "run_cancelled",
+            "reason": "The run was stopped; run it again for a verdict.",
+            "safe_next_command": _safe_next_command(result),
+            "blocking_warnings": [
+                "The run was stopped, so its evidence is incomplete.",
+                *warnings,
+            ],
+        }
     failure = _failure_kind(result)
     if failure is not None:
         return {

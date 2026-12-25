@@ -45,6 +45,7 @@ All notable changes to this project are documented here.
 
 ### Fixed
 
+- A result file that cannot be written whole, such as on a full disk, is now removed instead of being left cut off in the output directory. Files already written whole stay. See [stopped and unsaved runs](docs/reference/results.md#stopped-and-unsaved-runs).
 - A reply with an unclosed code fence followed by a lot of white space no longer takes seconds to check.
 - Breaking: a Claude request that the Anthropic documentation says the API rejects is now refused before any request, with exit 2: a sampling value other than the accepted default, `temperature` with `top_p`, a `thinking` type or budget, or a forced `tool_choice` that the model does not take, and any sampling parameter with `api_version` `2026-10-21` or later. Before, many were sent and failed after approval. `temperature: 1` or `top_p: 0.99` alone is now sent where the model accepts it, also on models that refused every sampling parameter before. `request.temperature` is no longer sent to Claude Mythos 5. See [native providers](docs/guides/native-providers.md#claude-request-checks).
 - Breaking: `provider_options.stream` and `stream_options` are now refused on every route, with exit 2 before any request. Before, some routes sent them, which could fail a sample or leave it without token counts.

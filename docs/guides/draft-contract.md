@@ -60,10 +60,16 @@ through those imports, and one that they could take from two different places
 is listed under `not_inferred`. Point `PATH` at
 a directory that holds both files if the module is yours. Scope counts too: a class nested in another is meant
 only inside it, or written as `Outer.Inner`. Of a name declared more than 20
-times in one scope, only the last 20 declarations are read. A base class taken with
-`from module import Base` is listed under `not_inferred` when `module` declares
-or imports `Base` more than once and an import cycle can run your file between
-those lines: which `Base` you get then depends on which file is imported first.
+times in one scope, only the last 20 declarations are read.
+
+One import-cycle case is checked for base classes. Your file takes the base with
+`from module import Base`, `module` declares or imports `Base` more than once,
+and between those lines `module` imports a file that is in an import cycle with
+both. Which `Base` you get then depends on which file is imported first, so it
+is listed under `not_inferred`. This applies to statements written directly at
+the top level of a file. Imports inside `if`, `try` or another block, the
+`__init__.py` files that an import runs, and a base passed on through a third
+file are not followed: there the last declaration can be drafted.
 
 ## What it maps
 

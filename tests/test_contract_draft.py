@@ -3560,6 +3560,7 @@ def _redeclared(tmp_path, between, b=None, first=None):
         ("from b import Mid", None),
         ("import b", None),
         ("import c", None),
+        # The first declaration is taken from an import, not from a class.
         ("from b import Mid", "from base import Base\n\n"),
         # An earlier import that runs a file of the cycle, but not b.py.
         ("from b import Mid", "import d\n\n" + _MODEL.format("x")),
@@ -3568,7 +3569,6 @@ def _redeclared(tmp_path, between, b=None, first=None):
 def test_a_base_that_depends_on_when_the_import_ran_is_not_inferred(
     tmp_path, between, first
 ):
-    # The last case takes the first declaration from an import, not from a class.
     report = _redeclared(tmp_path, between, first=first)
 
     assert list(_schema(report)["properties"]) == ["z"]

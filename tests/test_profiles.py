@@ -1,7 +1,7 @@
 import pytest
 
 from llm_preflight.config import validate_config_validations
-from llm_preflight.profiles import evaluate_response, select_profiles
+from llm_preflight.profiles import evaluate_response, fenced_blocks, select_profiles
 
 
 def test_all_selects_every_supported_profile_except_coding():
@@ -476,3 +476,32 @@ def test_nothing_after_a_mismatched_bracket_is_read_as_the_answer(policy, respon
 
     assert result["valid"] is False
     assert result["error"].startswith("invalid JSON")
+
+
+@pytest.mark.parametrize("policy", ["single_fenced_block", "first_fenced_block"])
+def test_an_unclosed_fence_takes_linear_time(assert_linear_time, policy):
+    evaluator = {"type": "json_object", "parsing_policy": policy}
+
+    assert_linear_time(
+        lambda text: evaluate_response(text, evaluator),
+        lambda size: "```" + " " * size,
+        40_000,
+    )
+
+
+@pytest.mark.parametrize(
+    ("text", "blocks"),
+    [
+        ('```json\n{"a": 1}\n```', ['{"a": 1}']),
+        ("```JSON\n1\n```", ["1"]),
+        ("```\n1\n```", ["1"]),
+        ("```jsonc {}```", ["c {}"]),
+        ("Sure:\n```json\n1\n```\nDone.", ["1"]),
+        ("```1``` and ```json 2```", ["1", "2"]),
+        ("``````", [""]),
+        ("```json\n1", []),
+        ("```\u00a0\u3000 1 \u2003```", ["1"]),
+    ],
+)
+def test_fenced_blocks_keeps_what_it_matched(text, blocks):
+    assert fenced_blocks(text) == blocks

@@ -108,7 +108,7 @@ def _position_hits(text: str, suffix: str) -> Iterable[Hit]:
         return []
     if suffix == ".py":
         hits = python_hits(text)
-        return _script_hits(text) if hits is None else hits
+        return _script_hits(_PYTHON_NOTE.sub(_blanked, text)) if hits is None else hits
     if suffix in _JS_SUFFIXES:
         return _script_hits(text)
     if suffix in _YAML_SUFFIXES:
@@ -210,7 +210,23 @@ _SCRIPT_QUOTED = re.compile(_SCRIPT_STRING)
 _SCRIPT_ENV = re.compile(r"(?:process|import\.meta)\.env(?:\.\w+|\[[^\]]*\])")
 _SCRIPT_OR = re.compile(r"\|\||\?\?")
 _SCRIPT_ENV_NAME = re.compile(r"env(?:\.|\[\s*['\"`])([\w\-]+)")
-_SCRIPT_ITEM = re.compile(rf"(?P<string>{_SCRIPT_STRING})|[\w$.]+")
+# One item of a list, with the brackets in it followed four deep. Each character
+# is read one way only, so an item that does not end is given up in linear time;
+# a `//` comment therefore always runs to the end of its line.
+_ITEM_PART = (
+    rf"\\.|{_SCRIPT_STRING}|//[^\n]*(?![^\n])|/\*(?:[^*]|\*(?!/)){{0,1000}}\*/|/(?![/*])"
+    r"|[^()\[\]{},;\"'`/\\]"
+)
+_ITEM_REST = rf"(?:{_ITEM_PART})*"
+for _ in range(4):
+    _ITEM_REST = rf"(?:{_ITEM_PART}|[(\[{{](?:[,;]|{_ITEM_REST[3:-2]})*[)\]}}])*"
+_SCRIPT_ITEM = re.compile(rf"(?P<string>{_SCRIPT_STRING})?{_ITEM_REST}")
+_SCRIPT_CAST = re.compile(r"(?:as|satisfies)\b")
+# A `#` in a string, also one over several lines, starts no comment.
+_PYTHON_NOTE = re.compile(
+    r"\\.|\"\"\"(?:\\[\s\S]|[^\\])*?\"\"\"|'{3}(?:\\[\s\S]|[^\\])*?'{3}"
+    r"|\"(?:[^\"\\\r\n]|\\.)*\"|'(?:[^'\\\r\n]|\\.)*'|(?P<note>#[^\r\n]*)"
+)
 
 
 def _script_code(line: str) -> str:
@@ -246,7 +262,12 @@ def _script_code(line: str) -> str:
     return "".join(parts) + line[copied:]
 
 
+def _blanked(part: re.Match[str]) -> str:
+    return " " * len(part[0]) if part["note"] else part[0]
+
+
 def _script_hits(text: str) -> Iterator[Hit]:
+    text = text.replace("\r", "\n")  # a CR alone ends a line too
     read = ReadPlaces()
     for offset, line in split_lines(text):
         for match in _SCRIPT_KEY.finditer(_script_code(line)):
@@ -298,16 +319,17 @@ def _script_value(text: str, offset: int, key: str, read: ReadPlaces) -> Iterato
         position = past_script_blank(text, offset + 1)
         while not read.again(position, key):
             item = _SCRIPT_ITEM.match(text, position)
-            if not item:
-                return
-            position = past_script_blank(text, item.end())
-            if not text.startswith((",", "]"), position):
+            # A comment too long for the item may stand before the `,` or `]`.
+            end = past_script_blank(text, item.end()) if item else position
+            if not item or not text.startswith((",", "]"), end):
                 return
             if item["string"]:
-                yield quoted_hit(item.start("string"), item["string"], key)
-            if text.startswith("]", position):
+                after = past_script_blank(text, item.end("string"))
+                if after == end or _SCRIPT_CAST.match(text, after):
+                    yield quoted_hit(position, item["string"], key)
+            if text.startswith("]", end):
                 return
-            position = past_script_blank(text, position + 1)
+            position = past_script_blank(text, end + 1)
 
 
 _SCRIPT_NAME_METHODS = {
@@ -606,7 +628,10 @@ class _Script:
         return ends_value and self.new_line(index)
 
     def is_compared(self, index: int) -> bool:
-        before, after = self.at(index - 1), self.at(self.after_cast(index))
+        start, end = index, self.after_cast(index)
+        while self.at(end) == ")" and self.is_grouping(start - 1):
+            start, end = start - 1, self.after_cast(end)
+        before, after = self.at(start - 1), self.at(end)
         if before == "case" or before in _EQUALITY or after in _EQUALITY | {"in"}:
             return True
         # `["a", "b"].includes(m)`
@@ -695,7 +720,7 @@ class _Script:
 
 
 def _script_names(text: str) -> Iterator[tuple[int, int]]:
-    script = _Script(text)
+    script = _Script(text.replace("\r", "\n"))
     for index, token in enumerate(script.tokens):
         if token.lastgroup == "string" and script.is_name(index):
             yield token.span()

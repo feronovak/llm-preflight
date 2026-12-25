@@ -365,6 +365,8 @@ class ReadPlaces:
     def __init__(self) -> None:
         self.places: set[tuple[int, tuple[bool, bool, bool]]] = set()
         self.defaults: dict[int, re.Match[str] | None] = {}
+        # An equal copy of the last text would be compared in full at each lookup.
+        _comments.cache_clear()
 
     def again(self, position: int, key: str) -> bool:
         place = (position, _reads_like(key))

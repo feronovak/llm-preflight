@@ -62,13 +62,15 @@ A model is found by where it is, not only by its name:
   not part of it.
 - JavaScript and TypeScript: the same keys, with a quoted or backtick value or
   a `process.env.X || "default"` default. The value may be on a later line, and
-  comments before it or inside a list or object are passed over.
+  comments before it or inside a list or object are passed over. A list is read
+  past an item that is not a plain string, such as a call, an object or a list,
+  with brackets followed four deep; an item nested deeper ends the list.
 - Python, read from its syntax tree without running it: keyword arguments,
   assignments, dict keys, parameter defaults, and `os.getenv`,
   `os.environ.get` and `.get` defaults under such a name, also inside `or` and
   `if`/`else`; the `default` of a `--model` command line option
   (`add_argument`, `option`) and of a `Field` or `Option` declaration. A file that does not parse is read line by line like
-  JavaScript. Known SDK calls whose model is positional or has another name
+  JavaScript, without its `#` comments. Known SDK calls whose model is positional or has another name
   are read in files that import the SDK: `openai` `engine=`, Gemini and Vertex
   AI `GenerativeModel("...")` and LangChain `init_chat_model("...")`.
 - Anywhere else, only a quoted string (or a YAML `model:` value) that starts

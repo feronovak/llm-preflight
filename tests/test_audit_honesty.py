@@ -14,7 +14,7 @@ import pytest
 
 from llm_preflight import cli, git, model_data, retirement_pr
 from llm_preflight.change_plan import git_change_plan
-from llm_preflight.source_audit import audit_source, scan_source
+from llm_preflight.scan.audit import audit_source, scan_source
 
 TODAY = date(2026, 12, 24)
 # A retired bundled ID that no family prefix finds: only its position reads it.

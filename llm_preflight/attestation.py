@@ -52,7 +52,7 @@ from .pricing import resolve_pricing
 from .profiles import select_profiles
 from .redaction import REDACTED, redact_secrets
 from .retirements import retirement_verdict, snapshot_summary
-from .source_audit import display_path
+from .scan.files import display_path
 
 STATEMENT_TYPE = "https://in-toto.io/Statement/v1"
 PREDICATE_TYPE = "https://in-toto.io/attestation/test-result/v0.1"

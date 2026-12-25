@@ -383,5 +383,24 @@
       "claude-haiku-5-5": {"as_of": "2026-12-23", "sampling_parameters": {"accepts": {"temperature": [1], "top_p": [0.99], "top_k": []}, "source_url": "https://platform.claude.com/docs/en/build-with-claude/thinking/reference/configuration#sampling-parameters"}, "temperature_with_top_p": {"accepts": false, "source_url": "https://platform.claude.com/docs/en/build-with-claude/thinking/reference/configuration#sampling-parameters"}, "thinking_type": {"accepts": {"thinking.type": ["adaptive", "disabled"]}, "source_url": "https://platform.claude.com/docs/en/build-with-claude/thinking/reference/configuration#thinking-types-by-model", "refused_with": {"accepted": ["disabled"], "argument": "output_config.effort", "values": ["xhigh", "max"], "source_url": "https://platform.claude.com/docs/en/build-with-claude/effort#recommended-effort-levels"}}, "forced_tool_choice": {"accepts": {"tool_choice.type": ["auto", "none", "any", "tool"]}, "source_url": "https://platform.claude.com/docs/en/agents-and-tools/tool-use/define-tools#forcing-tool-use"}, "assistant_prefill": {"accepts": false, "source_url": "https://platform.claude.com/docs/en/build-with-claude/working-with-messages#putting-words-in-claudes-mouth"}, "first_block_read": {"accepts": false, "source_url": "https://platform.claude.com/docs/en/build-with-claude/thinking-troubleshooting#code-fails-on-the-first-content-block"}},
       "claude-haiku-4-5-20251001": {"as_of": "2026-12-23", "sampling_parameters": {"accepts": true, "source_url": "https://platform.claude.com/docs/en/build-with-claude/thinking/reference/configuration#sampling-parameters"}, "temperature_with_top_p": {"accepts": false, "source_url": "https://platform.claude.com/docs/en/build-with-claude/thinking/reference/configuration#sampling-parameters"}, "thinking_type": {"accepts": {"thinking.type": ["enabled", "disabled"]}, "source_url": "https://platform.claude.com/docs/en/build-with-claude/thinking/reference/configuration#thinking-types-by-model", "limits": {"accepted": ["enabled"], "argument": "thinking.budget_tokens", "minimum": 1024, "below": "max_tokens", "source_url": "https://platform.claude.com/docs/en/build-with-claude/extended-thinking/reference#budget-limits"}}, "forced_tool_choice": {"accepts": {"tool_choice.type": ["auto", "none", "any", "tool"]}, "source_url": "https://platform.claude.com/docs/en/agents-and-tools/tool-use/define-tools#forcing-tool-use", "refused_with": {"accepted": ["any", "tool"], "argument": "thinking.type", "values": ["enabled"], "source_url": "https://platform.claude.com/docs/en/agents-and-tools/tool-use/define-tools#forcing-tool-use"}}, "assistant_prefill": {"accepts": true, "source_url": "https://platform.claude.com/docs/en/build-with-claude/working-with-messages#putting-words-in-claudes-mouth", "refused_with": {"argument": "output_config.format", "sdk_argument": "output_format", "source_url": "https://platform.claude.com/docs/en/build-with-claude/working-with-messages#putting-words-in-claudes-mouth"}}, "first_block_read": {"accepts": true, "source_url": "https://platform.claude.com/docs/en/build-with-claude/thinking-troubleshooting#code-fails-on-the-first-content-block"}}
     }
+  },
+  "request_lists": {
+    "anthropic_no_inference_geo": ["claude-haiku-4-5-20251001", "claude-opus-4-5-20251101"],
+    "anthropic_no_length_stop": ["claude-fable-5-1", "claude-fable-5-2", "claude-mythos-5-1", "claude-mythos-5-2"],
+    "openai_no_temperature": ["gpt-5.5"],
+    "openai_no_temperature_prefixes": ["gpt-5.5-", "gpt-5.6-"],
+    "openai_gpt6_prefixes": ["gpt-6-", "gpt-6.1-", "gpt-6.2-", "gpt-6.3-"],
+    "openai_gpt56_standard_priced": ["gpt-5.6-luna", "gpt-5.6-terra", "gpt-5.6-sol", "gpt-5.6-cyber"],
+    "minimax_adaptive_only": ["MiniMax-M3.1-Flash", "MiniMax-M4", "MiniMax-M4-Highspeed"],
+    "mistral_greedy_top_p": ["mistral-large-4", "mistral-large-4-0"],
+    "qwen_combined_output": ["qwen4-max", "qwen3.8-max", "qwen3.8-max-0902", "qwen3.8-flash"],
+    "zai_reasoning_required": ["glm-5.3", "glm-5.3-flash", "glm-5.3-flashx"],
+    "gemini_thinking_levels": {
+      "gemini-4-argon": ["LOW", "MEDIUM", "HIGH"],
+      "gemini-4-carbon": ["LOW", "MEDIUM", "HIGH"],
+      "gemini-4-hydrogen": ["LOW", "MEDIUM", "HIGH", "XHIGH"],
+      "gemini-4-neon": ["LOW", "MEDIUM", "HIGH", "XHIGH"],
+      "gemini-helium": ["MINIMAL", "LOW", "MEDIUM", "HIGH", "XHIGH"]
+    }
   }
 }

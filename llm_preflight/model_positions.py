@@ -647,7 +647,7 @@ def _yaml_hits(text: str) -> Iterator[_Hit]:
                 if read.startswith(("|", ">"), start):
                     if not quote:  # in the text of a string, no block opens
                         block = column
-                        if _is_model_key(key) and _opens_block(read):
+                        if _is_model_key(key) and _BLOCK_MARK.fullmatch(read, start):
                             below = offset + len(line)
                             yield from _block_value(text, below, column, key)
                 elif not _is_model_key(key):
@@ -686,6 +686,9 @@ def _key_column(code: str) -> int | None:
     return len(code) - len(content) if _KEY_LINE.match(content) else None
 
 
+_LIST_MARKERS = re.compile(r"(?:[ \t]*[-?](?=\s|$))*")
+
+
 def _scalar_indent(code: str, block: bool) -> int | None:
     """What the further lines of the scalar on this line are indented beyond."""
     column = _key_column(code)
@@ -696,8 +699,8 @@ def _scalar_indent(code: str, block: bool) -> int | None:
     if not block and content.startswith(('"', "'", "[", "{", "%", "<")):
         return None
     indent = len(code) - len(code.lstrip())
-    if content != code.lstrip():  # after list markers: the last one counts
-        return len(code[: -len(content)].rstrip()) - 1
+    if markers := _LIST_MARKERS.match(code)[0]:  # type: ignore[index]
+        return len(markers) - 1  # the column of the last one
     # The value of an earlier line. A line at indent 0 ends it in any case.
     return max(indent - 1, 0)
 
@@ -2185,9 +2188,17 @@ class _Scopes:
                 nodes.append(child)
             if isinstance(node, _SCOPES):
                 self.scopes.setdefault(node, _Scope())
+            if isinstance(node, ast.Global | ast.Nonlocal):
+                self.scopes[inner].declared.update(node.names)
             if isinstance(node, ast.Name):
                 for scope in self._enclosing_nodes(node):  # closures read it too
                     self.names.setdefault((scope, node.id), []).append(node)
+        self.lists = {  # names a list is assigned to
+            node.id
+            for node in nodes
+            if isinstance(node, ast.Name)
+            and isinstance(getattr(self.parents[node], "value", None), ast.List)
+        }
         for node in nodes:
             self._bind(node)
         self._share_constants(tree, nodes)
@@ -2252,7 +2263,6 @@ class _Scopes:
         ):
             self._change(node, _root_name(node))
         elif isinstance(node, ast.Global | ast.Nonlocal):
-            own.declared.update(node.names)
             for name in node.names:  # rebound from inside: not the one value
                 self._change(node, name)
         elif (
@@ -2295,7 +2305,8 @@ class _Scopes:
             )
         if isinstance(parent, ast.Attribute):
             if parent.attr == "copy":
-                return self._keeps_copy(self.parents[parent])
+                listed = getattr(node, "id", None) in self.lists
+                return not listed or self._keeps_copy(self.parents[parent])
             return parent.attr in {"count", "index", "keys"}
         if isinstance(parent, ast.Subscript) and node is parent.value:
             outer = self.parents[parent]
@@ -2332,6 +2343,8 @@ class _Scopes:
         """Whether no use of `target` changes the items it got from `source`."""
         if not isinstance(target, ast.Name):
             return False
+        if target.id in self.scopes[self.scope_of[target]].declared:
+            return False
         key = (self.scope_of[source], target.id)
         found = (*key, copy)
         if found not in self._read_only:
@@ -2354,7 +2367,8 @@ class _Scopes:
             added = parent.attr in {"append", "extend", "insert"}
             return added or self._keeps(use)
         if copy and isinstance(parent, ast.Subscript):
-            stored = not isinstance(parent.ctx, ast.Load)  # replaces an entry
+            stored = not isinstance(parent.ctx, ast.Load)  # replaces an entry,
+            stored &= not isinstance(self.parents[parent], ast.AugAssign)  # not `|=`
             return stored or self._keeps(use)
         return self._keeps(use)
 

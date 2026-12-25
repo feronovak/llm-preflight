@@ -2479,3 +2479,46 @@ def test_a_loop_variable_reused_for_a_copy_still_counts_as_a_change(tmp_path):
     site = _judged(tmp_path, _trimmed(change))
 
     assert _effects(site) == {"assistant_prefill": "may_break"}
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        "t = [*h]\nt[-1] |= {'role': 'user'}",
+        "t = h.copy()\nt[-1] |= {'role': 'user'}",
+        "t = h + []\nt[-1] |= {'role': 'user'}",
+        "def f():\n    global t\n    t = [*h]\nf()\nt[-1]['role'] = 'user'",
+        (
+            "def f():\n    t = 0\n    def g():\n        nonlocal t\n        t = [*h]\n"
+            "    g()\n    t[-1]['role'] = 'user'"
+        ),
+    ],
+    ids=["star-ior", "copy-ior", "add-ior", "global", "nonlocal"],
+)
+def test_a_shared_message_changed_elsewhere_is_never_a_certain_break(tmp_path, change):
+    site = _judged(tmp_path, _trimmed(change))
+
+    assert _effects(site) == {"assistant_prefill": "may_break"}
+
+
+@pytest.mark.parametrize(
+    "use",
+    [
+        "kw.update(max_tokens=5)",
+        "kw.pop('temperature')",
+        "kw.get('x')",
+        "x = kw.pop('temperature', None)",
+        "for k, v in kw.items():\n    print(k)",
+        "send(kw)",
+    ],
+)
+def test_a_copy_of_a_dict_leaves_its_break_certain(tmp_path, use):
+    body = (
+        "BASE = {'messages': [], 'max_tokens': 9, 'temperature': 0}\n"
+        f"kw = BASE.copy()\n{use}\n"
+        "client.messages.create(model='claude-sonnet-5-6', **BASE)"
+    )
+
+    site = _judged(tmp_path, body)
+
+    assert _effects(site) == {"sampling_parameters": "breaks"}

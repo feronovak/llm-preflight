@@ -1639,3 +1639,20 @@ def test_fix_pr_edits_a_block_string_value_only_at_its_span(tmp_path):
 
     assert [len(done), failed] == [1, []]
     assert after == b"model: >-\r\n  gpt-new\r\nnote: gpt-gone-x\r\n"
+
+
+@pytest.mark.parametrize("item", ["--", "---", "-- # end of options"])
+def test_an_item_of_dashes_does_not_hide_the_next_item(tmp_path, item):
+    text = f"args:\n  - {item}\n  - {{timeout: 5,\n     model: codestral-2405}}\n"
+
+    assert _ids(tmp_path, "c.yaml", text) == ["codestral-2405"]
+
+
+def test_many_block_marks_on_one_yaml_line_take_linear_time(
+    tmp_path, assert_linear_time
+):
+    assert_linear_time(
+        lambda text: _found(tmp_path, "c.yaml", text),
+        lambda n: "{" + "model: |, " * n + "model: |\n",
+        4_000,
+    )

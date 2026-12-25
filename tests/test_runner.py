@@ -1,5 +1,7 @@
+import errno
 import io
 import json
+import os
 import stat
 import sys
 from pathlib import Path
@@ -2809,6 +2811,73 @@ def test_save_result_also_writes_markdown_report(tmp_path):
     assert stat.S_IMODE(json_path.stat().st_mode) == 0o600
     assert stat.S_IMODE(markdown_path.stat().st_mode) == 0o600
     assert stat.S_IMODE(output_dir.stat().st_mode) == 0o700
+
+
+def _saved_result():
+    return {
+        "benchmark": "saved",
+        "run_id": "abc12345",
+        "timestamp": "2026-01-01T00:00:00+00:00",
+        "prompt_sha256": "1234567890abcdef",
+        "models": [],
+    }
+
+
+def _fail_writing(monkeypatch, number):
+    """Make the `number`th file opened by descriptor fail part way through."""
+    opened = []
+    real = os.fdopen
+
+    def fdopen(descriptor, *args, **kwargs):
+        file = real(descriptor, *args, **kwargs)
+        opened.append(1)
+        if len(opened) == number:
+            write = file.write
+
+            def partial(content):
+                write(content[:10])
+                file.flush()
+                raise OSError(errno.ENOSPC, "No space left on device")
+
+            file.write = partial
+        return file
+
+    monkeypatch.setattr(os, "fdopen", fdopen)
+
+
+@pytest.mark.parametrize(
+    ("number", "kept"),
+    [(1, []), (2, [".json"]), (3, [".json", ".md"])],
+    ids=["json", "md", "summary"],
+)
+def test_save_result_removes_a_file_it_could_not_finish(
+    tmp_path, monkeypatch, number, kept
+):
+    whole = save_result(_saved_result(), tmp_path / "whole")
+    _fail_writing(monkeypatch, number)
+
+    with pytest.raises(OSError, match="No space left"):
+        save_result(_saved_result(), tmp_path / "results")
+
+    left = sorted((tmp_path / "results").iterdir())
+    assert [path.name for path in left] == [
+        whole.with_suffix(suffix).name for suffix in kept
+    ]
+    for path in left:
+        assert path.read_bytes() == (whole.parent / path.name).read_bytes()
+
+
+@pytest.mark.parametrize("suffix", [".json", ".md"])
+def test_save_result_never_replaces_or_removes_an_existing_file(tmp_path, suffix):
+    name = save_result(_saved_result(), tmp_path / "first").with_suffix(suffix).name
+    existing = tmp_path / "results" / name
+    existing.parent.mkdir()
+    existing.write_text("mine")
+
+    with pytest.raises(FileExistsError):
+        save_result(_saved_result(), existing.parent)
+
+    assert existing.read_text() == "mine"
 
 
 def test_save_result_redacts_secret_values_from_artifacts(tmp_path):

@@ -710,6 +710,7 @@ def _cells(*texts):
         ),
         (("$0.039 per image (1290 tokens)",), ("$0.045 per image (1290 tokens)",)),
         (("$0.039 per image (1,290 tokens)",), ("$0.045 per image (1,290 tokens)",)),
+        (("$0.24 per image (2000 tokens)",), ("$0.30 per image (2000 tokens)",)),
     ],
 )
 def test_image_and_video_price_change_is_not_a_finding(sw, monkeypatch, old, new):
@@ -738,6 +739,14 @@ def test_image_and_video_price_change_is_not_a_finding(sw, monkeypatch, old, new
         (
             ("$8 / image, audio, and video input tokens",),
             ("$9 / image, audio, and video input tokens",),
+        ),
+        (
+            ("$24 / image (1290 tokens) input tokens",),
+            ("$39 / image (1290 tokens) input tokens",),
+        ),
+        (
+            ("$24 / image (1290 tokens), audio and video tokens",),
+            ("$39 / image (1290 tokens), audio and video tokens",),
         ),
         (("$8 / image (input tokens)",), ("$9 / image (input tokens)",)),
         (("$8 / image (per 1M tokens)",), ("$9 / image (per 1M tokens)",)),

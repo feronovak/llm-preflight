@@ -3713,19 +3713,19 @@ def test_env_file_loads_before_discovery_and_the_question(tmp_path, monkeypatch)
     real = catalog.resolve_models
 
     def resolve(config, **kwargs):
-        seen.append(os.environ.get("TEST_MCP_DISCOVERY_KEY"))
+        seen.append(os.environ.get("TEST_MCP_SECRET"))
         return real(config, **kwargs)
 
     monkeypatch.setattr(catalog, "resolve_models", resolve)
-    monkeypatch.delenv("TEST_MCP_DISCOVERY_KEY", raising=False)
-    (tmp_path / ".env.production").write_text("TEST_MCP_DISCOVERY_KEY=from-file\n")
+    monkeypatch.delenv("TEST_MCP_SECRET", raising=False)
+    (tmp_path / ".env.production").write_text("TEST_MCP_SECRET=from-file\n")
     _paid_config(tmp_path)
 
     reply = _paid_call(tmp_path)
 
     assert reply["resultType"] == "input_required"
     assert seen and seen[0] == "from-file"
-    assert "TEST_MCP_DISCOVERY_KEY" not in os.environ
+    assert "TEST_MCP_SECRET" not in os.environ
 
 
 def test_paid_result_is_saved(tmp_path, runs):

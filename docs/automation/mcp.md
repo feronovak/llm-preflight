@@ -416,9 +416,10 @@ file. A live run needs approval in one of two ways:
   config, env-file path, models or maximum cost changed, and after a restart.
   Any other answer sends nothing and is a tool error.
 - **`confirm_paid_run: true`.** It starts the run without a question. On
-  standard `2025-06-18` clients it is the only way. It is an agent-supplied
-  boolean, not proof of user approval. Keep client-side tool approval enabled
-  and require an explicit user instruction in the agent's operating rules.
+  standard `2025-06-18` clients it is the only way. It is an
+  agent-supplied boolean, not proof of user approval. Keep client-side tool
+  approval enabled and require an explicit user instruction in the agent's
+  operating rules.
 
 A live run reads the config-adjacent `.env.production` or an explicit
 workspace-relative environment file, and both resolved paths must remain

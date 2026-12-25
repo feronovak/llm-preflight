@@ -334,7 +334,7 @@ def execute(
     environment: dict[str, Any] | None = None
     deferred_env_path: Path | None = None
     if args.init is not None:
-        common.write_json(args.init, init_command._starter_config())
+        common.write_json(args.init, init_command.starter_config())
         command = common.display_command()
         print(f"Created {args.init}")
         print(f"Run the no-key demo: {command} {args.init} --no-save")
@@ -671,11 +671,11 @@ def execute(
             common.raise_limit_breach(plan)
         _checked_retirement_exit(
             plan["retirements"]["decision"],
-            planning._output_retirements(plan, retirement_data.today_utc()),
+            planning.output_retirements(plan, retirement_data.today_utc()),
             args,
         )
         return None
-    planning.check_budget(planning._budget_config(config, profile_selector))
+    planning.check_budget(planning.config_with_profiles(config, profile_selector))
     use_color = sys.stdout.isatty()
     with common.result_dir_lock(args.output_dir, enabled=not args.no_save):
         result = runner.run_benchmark(

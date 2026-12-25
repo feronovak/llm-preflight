@@ -11,7 +11,7 @@ from ..attestation import attest_result, default_record_path
 from . import common
 
 
-def _attest_main(argv: list[str]) -> None:
+def attest_main(argv: list[str]) -> None:
     parser = common.Parser(
         prog=f"{common.display_command()} attest",
         description=(

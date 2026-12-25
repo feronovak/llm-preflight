@@ -768,7 +768,7 @@ def test_a_builtin_test_applies_its_own_presets_over_the_parent_request(
     from llm_preflight.attestation import current_fingerprints
     from llm_preflight.contracts import _request_fingerprint
     from llm_preflight.features import apply_provider_presets
-    from llm_preflight.plan import _budget_work
+    from llm_preflight.plan import budget_work
     from llm_preflight.presets import expand_presets
 
     selector = "strict-json-extraction,review"
@@ -798,7 +798,7 @@ def test_a_builtin_test_applies_its_own_presets_over_the_parent_request(
     }
     budgeted = {
         _request_fingerprint(options)
-        for _, options in _budget_work({**prepared, "profiles": selector}, [])
+        for _, options in budget_work({**prepared, "profiles": selector}, [])
     }
     assert sent == recorded == gated == budgeted
     assert len(sent) == 2

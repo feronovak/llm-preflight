@@ -108,7 +108,7 @@ def dry_run_plan(
     original model rows when `config["models"]` already holds resolved rows.
     """
     require_text_model_ids(config.get("models", []))
-    budget_config = _budget_config(config, profile_selector)
+    budget_config = config_with_profiles(config, profile_selector)
     budget = estimate_budget(budget_config)
     configured_profiles = budget_config.get("profiles")
     profile_selector = profile_selector or (
@@ -190,7 +190,7 @@ def dry_run_plan(
     return plan
 
 
-def _output_retirements(plan: dict[str, Any], today: date) -> list[dict[str, Any]]:
+def output_retirements(plan: dict[str, Any], today: date) -> list[dict[str, Any]]:
     """The plan's verdicts with the fields only printed output carries."""
     # One verdict per plan model, in order.
     return [
@@ -208,7 +208,7 @@ def _output_retirements(plan: dict[str, Any], today: date) -> list[dict[str, Any
     ]
 
 
-def _plan_benchmark(plan: dict[str, Any]) -> Any:
+def plan_benchmark(plan: dict[str, Any]) -> Any:
     """The plan's name as a result names it. The plan keeps a null `name`, so
     receipts written for it still verify."""
     return "llm-benchmark" if plan["benchmark"] is None else plan["benchmark"]
@@ -220,11 +220,11 @@ def dry_run_output(plan: dict[str, Any], today: date | None = None) -> dict[str,
     today = today or retirement_data.today_utc()
     output = {**plan, "models_data": model_data.active_label()}
     if "benchmark" in plan:
-        output["benchmark"] = _plan_benchmark(plan)
+        output["benchmark"] = plan_benchmark(plan)
     if "retirements" in plan:
         output["retirements"] = {
             **plan["retirements"],
-            "models": _output_retirements(plan, today),
+            "models": output_retirements(plan, today),
         }
     if "pricing_coverage" in plan:
         output["pricing_coverage"] = annotate_coverage(plan["pricing_coverage"], today)
@@ -239,7 +239,7 @@ def dry_run_output(plan: dict[str, Any], today: date | None = None) -> dict[str,
     return output
 
 
-def _budget_config(
+def config_with_profiles(
     config: dict[str, Any], profile_selector: str | None
 ) -> dict[str, Any]:
     budget_config = dict(config)
@@ -248,7 +248,7 @@ def _budget_config(
     return budget_config
 
 
-def _migrate_config(path: Path) -> dict[str, Any]:
+def load_candidate_config(path: Path) -> dict[str, Any]:
     """The candidate file loaded the way `--dry-run` loads it."""
     try:
         config = load_config(path)
@@ -261,9 +261,9 @@ def _migrate_config(path: Path) -> dict[str, Any]:
     return config
 
 
-def _migrate_plan(path: Path) -> dict[str, Any]:
+def candidate_plan(path: Path) -> dict[str, Any]:
     """The plan `--dry-run` would print for the candidate file at `path`."""
-    config = _migrate_config(path)
+    config = load_candidate_config(path)
     try:
         return dry_run_plan(config, None, today=retirement_data.today_utc())
     except (TypeError, AttributeError):
@@ -279,7 +279,7 @@ def _retry_max_attempts(request: dict[str, Any]) -> int:
     return max(1, int(retry.get("max_attempts", 2)))
 
 
-def _budget_work(
+def budget_work(
     config: dict[str, Any], models: list[dict[str, Any]]
 ) -> list[tuple[str, dict[str, Any]]]:
     """Return every nominal request shape, including warmups, for cost safety."""
@@ -438,7 +438,7 @@ def unknown_cost_reason(
 ) -> str | None:
     """Which settings leave the cost unknown; None when only a price is missing."""
     models = models if models is not None else resolve_models(config)
-    work = _budget_work(config, models)
+    work = budget_work(config, models)
     settings = {
         setting
         for model in models
@@ -494,7 +494,7 @@ def estimate_budget(
         models if models is not None else resolve_models(config)
     )
     models = pricing_resolution["models"]
-    work = _budget_work(config, models)
+    work = budget_work(config, models)
     requests = len(work) * len(models)
     possible_requests = len(models) * sum(
         _retry_max_attempts(options) for _, options in work

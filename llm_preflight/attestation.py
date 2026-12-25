@@ -33,7 +33,7 @@ from . import __version__, reporting
 from . import decision as decisions
 from .catalog import resolve_models
 from .client import observed_model, reported_model
-from .contracts import _fingerprint, provenance, selection_fingerprint
+from .contracts import provenance, selection_fingerprint, value_fingerprint
 from .features import (
     apply_environment,
     apply_migration_check,
@@ -1729,7 +1729,7 @@ def _seal_verdict(
     sealed["decision_state"] = decision.get("state")
     sealed["blocking_warnings"] = copy.deepcopy(decision.get("blocking_warnings"))
     sealed["cost_confidence"] = result.get("cost_confidence")
-    sealed["evidence_sha256"] = _fingerprint(sealed)
+    sealed["evidence_sha256"] = value_fingerprint(sealed)
     return sealed
 
 
@@ -1767,7 +1767,7 @@ def _provenance_problems(evidence: Mapping[str, Any]) -> list[str]:
     unsealed = {
         key: value for key, value in evidence.items() if key != "evidence_sha256"
     }
-    if _fingerprint(unsealed) != evidence["evidence_sha256"]:
+    if value_fingerprint(unsealed) != evidence["evidence_sha256"]:
         return ["provenance does not match its evidence_sha256"]
     return []
 

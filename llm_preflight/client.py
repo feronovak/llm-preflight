@@ -58,7 +58,7 @@ _QWEN_COMBINED_OUTPUT_MODELS = {
 }
 
 
-def _supports_temperature(model: dict[str, Any]) -> bool:
+def supports_temperature(model: dict[str, Any]) -> bool:
     explicit = model.get("supports_temperature")
     if explicit is not None:
         return bool(explicit)
@@ -1092,7 +1092,7 @@ class OpenAICompatibleClient(ProviderClient):
             "stream": True,
             "stream_options": {"include_usage": True},
         }
-        if "temperature" in options and _supports_temperature(self.model):
+        if "temperature" in options and supports_temperature(self.model):
             body["temperature"] = options["temperature"]
         limit = reply_limit(options)
         parameter = self.model.get("max_tokens_parameter", "max_tokens")
@@ -1564,7 +1564,7 @@ class AnthropicClient(ProviderClient):
             "stream": True,
             "max_tokens": reply_limit(options),
         }
-        if "temperature" in options and _supports_temperature(self.model):
+        if "temperature" in options and supports_temperature(self.model):
             body["temperature"] = options["temperature"]
         if options.get("system_prompt"):
             body["system"] = options["system_prompt"]
@@ -1681,7 +1681,7 @@ class GeminiClient(ProviderClient):
             "generationConfig": {},
         }
         generation = body["generationConfig"]
-        if "temperature" in options and _supports_temperature(self.model):
+        if "temperature" in options and supports_temperature(self.model):
             generation["temperature"] = options["temperature"]
         limit = reply_limit(options)
         generation["maxOutputTokens"] = limit

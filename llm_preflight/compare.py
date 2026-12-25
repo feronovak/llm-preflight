@@ -374,7 +374,7 @@ def _entry_name(entry: dict[str, Any]) -> Any:
     return result_model_name(entry)
 
 
-def _matching_source_model(
+def matching_source_model(
     model: dict[str, Any], config: dict[str, Any] | None
 ) -> dict[str, Any]:
     """The one config model a result model came from, or {} when none or several."""
@@ -403,7 +403,7 @@ def _alias_map(config: Any) -> dict[str, Any]:
     return aliases if isinstance(aliases, dict) else {}
 
 
-def _file_model_entries(source: dict[str, Any] | None) -> Iterator[Any]:
+def file_model_entries(source: dict[str, Any] | None) -> Iterator[Any]:
     """Every model a raw config can run: its models, environments and aliases."""
     if not isinstance(source, dict):
         return
@@ -446,7 +446,7 @@ def _file_headers(
     provider = model.get("provider", "openai_compatible")
     found = {
         json.dumps(entry.get("headers") or {}, sort_keys=True): entry.get("headers")
-        for entry in _file_model_entries(source)
+        for entry in file_model_entries(source)
         if isinstance(entry, dict)
         and (entry.get("provider") or "openai_compatible") == provider
         and entry.get("model") == model.get("model")
@@ -494,12 +494,12 @@ def _source_model_extras(
     """Keys the result's model rows drop, from the recorded source config."""
     return {
         key: value
-        for key, value in _matching_source_model(model, recorded).items()
+        for key, value in matching_source_model(model, recorded).items()
         if key in _SOURCE_MODEL_KEYS
     }
 
 
-def _priced_by_overlay(row: dict[str, Any]) -> bool:
+def priced_by_overlay(row: dict[str, Any]) -> bool:
     metadata = row.get("pricing_metadata")
     return isinstance(metadata, dict) and metadata.get("source") == OVERLAY_SOURCE
 
@@ -549,12 +549,12 @@ def replay_config(
         used[key] = position + 1
         rows = pricing_ledger.get(key, [])
         row = rows[position] if position < len(rows) else {}
-        if not _priced_by_overlay(row):
+        if not priced_by_overlay(row):
             return row
         # The overlay file may have changed since, so take only the owner's own
         # prices and let this command's layers price the rest.
-        owner = _matching_source_model(model, result["source_config"])
-        return {} if _priced_by_overlay(owner) else owner
+        owner = matching_source_model(model, result["source_config"])
+        return {} if priced_by_overlay(owner) else owner
 
     config["models"] = [
         {
@@ -573,7 +573,7 @@ def replay_config(
     for model in config["models"]:
         model.update(
             _file_headers(
-                model, source, _matching_source_model(model, result["source_config"])
+                model, source, matching_source_model(model, result["source_config"])
             )
         )
     _replay_overlays(config, source)

@@ -31,7 +31,7 @@ def _retirement_pr_args(
         parser.error("--allow-dirty cannot be combined with --approve-comment")
 
 
-def _retirement_pr_main(argv: list[str]) -> None:
+def retirement_pr_main(argv: list[str]) -> None:
     parser = common.Parser(
         prog="llm-preflight retirement-pr",
         description=(
@@ -81,8 +81,8 @@ def _retirement_pr_main(argv: list[str]) -> None:
         root=args.source,
         config=args.config,
         today=retirement_data.today_utc(),
-        plan_for=planning._migrate_plan,
-        smoke_for=lambda path: migrate_command._migrate_smoke(path, args),
+        plan_for=planning.candidate_plan,
+        smoke_for=lambda path: migrate_command.migrate_smoke(path, args),
         approval=approval,
         allow_dirty=args.allow_dirty,
     )

@@ -51,7 +51,7 @@ SCHEMA_VERSION = 1
 EXIT_CODES = {"fail": 1, "inconclusive": 3}
 _AFFECTED = {"retired", "retiring", "stale"}
 _UNUSABLE = {"retired", "retiring"}
-_COPIED = ("provider", "base_url", "api_key_env", "api_version")
+COPIED = ("provider", "base_url", "api_key_env", "api_version")
 _DROPPED = ("aliases", "environments", "discovery", "base_url")
 # The outcomes whose replacement is written for the user.
 _REPLACED = {"candidate", "replacement_in_config"}
@@ -59,7 +59,7 @@ _CALL_LIMIT = 25
 _SOURCE_HINT = "add --source DIR to list the SDK calls to change with the model ID"
 
 
-def _load(path: Path) -> dict[str, Any]:
+def load_json_object(path: Path) -> dict[str, Any]:
     try:
         config = json.loads(path.read_text(encoding="utf-8"))
     except json.JSONDecodeError as exc:
@@ -92,21 +92,21 @@ def _is_stale(verdict: dict[str, Any], today: date) -> bool:
     return (today - date.fromisoformat(as_of)).days > DEFAULT_MAX_AGE_DAYS
 
 
-def _provider(model: dict[str, Any]) -> str:
+def model_provider(model: dict[str, Any]) -> str:
     return model.get("provider", "openai_compatible")
 
 
 def _public(model: dict[str, Any], key: str) -> str | None:
-    return PROVIDER_DEFAULTS.get(_provider(model), {}).get(key)
+    return PROVIDER_DEFAULTS.get(model_provider(model), {}).get(key)
 
 
-def _route(model: dict[str, Any]) -> str:
+def model_route(model: dict[str, Any]) -> str:
     """The effective base URL, compared the way pricing does."""
     return str(model.get("base_url", _public(model, "base_url"))).rstrip("/")
 
 
 def _custom_base_url(model: dict[str, Any]) -> bool:
-    return "base_url" in model and _route(model) != _public(model, "base_url")
+    return "base_url" in model and model_route(model) != _public(model, "base_url")
 
 
 def _custom_api_key_env(model: dict[str, Any]) -> bool:
@@ -115,7 +115,11 @@ def _custom_api_key_env(model: dict[str, Any]) -> bool:
 
 
 def _listed_key(model: dict[str, Any]) -> tuple[str, str, str]:
-    return (_provider(model), retirements._catalog_id(model["model"]), _route(model))
+    return (
+        model_provider(model),
+        retirements.catalog_id(model["model"]),
+        model_route(model),
+    )
 
 
 def _outcome(
@@ -135,7 +139,7 @@ def _outcome(
         return "no_named_replacement"
     if verdict["replacement_status"] in _UNUSABLE:
         return "replacement_unusable"
-    if (_provider(model), replacement, _route(model)) in listed:
+    if (model_provider(model), replacement, model_route(model)) in listed:
         return "replacement_in_config"
     if _custom_base_url(model):
         return "route_base_url"
@@ -196,7 +200,7 @@ def _entry(
     outcome = _outcome(verdict, model, listed, today)
     stale = outcome == "snapshot_stale"
     return {
-        "provider": _printable(_provider(model)),
+        "provider": _printable(model_provider(model)),
         "model": _printable(model["model"]),
         "status": verdict["status"],
         "retirement_date": verdict.get("retirement_date"),
@@ -208,7 +212,7 @@ def _entry(
         "smoke": None,
         "next_step": _next_step(outcome, verdict, model),
         **output_fields(
-            _provider(model),
+            model_provider(model),
             model["model"],
             verdict,
             today,
@@ -227,13 +231,11 @@ def _row_for(
 ) -> tuple[tuple[str, str], dict[str, Any]] | None:
     """The candidate row for one entry: a new row, or the user's own, verbatim."""
     replacement = entry["replacement"]
-    key = (_provider(model), replacement)
+    key = (model_provider(model), replacement)
     if entry["outcome"] == "candidate":
-        return key, {"model": replacement} | {
-            k: model[k] for k in _COPIED if k in model
-        }
+        return key, {"model": replacement} | {k: model[k] for k in COPIED if k in model}
     if entry["outcome"] == "replacement_in_config":
-        want = (*key, _route(model))
+        want = (*key, model_route(model))
         return key, copy.deepcopy(next(m for m in models if _listed_key(m) == want))
     return None
 
@@ -247,7 +249,7 @@ def _hand_added(row: dict[str, Any]) -> str | None:
     return None
 
 
-def _unique_rows(
+def unique_rows(
     models: list[dict[str, Any]], entries: list[dict[str, Any]]
 ) -> tuple[dict[tuple[str, str], dict[str, Any]], list[str]]:
     """One public-route row per provider and replacement; the first row wins."""
@@ -469,7 +471,7 @@ def _disk_difference(output: Path, candidate: dict[str, Any]) -> str | None:
     return None if same else "the file on disk is not what migrate derives now"
 
 
-def _smoked_rows(
+def smoked_rows(
     models: list[dict[str, Any]],
     entries: list[dict[str, Any]],
     rows: dict[tuple[str, str], dict[str, Any]],
@@ -479,8 +481,8 @@ def _smoked_rows(
     for index, (model, entry) in enumerate(zip(models, entries)):
         if entry["outcome"] not in {"candidate", "replacement_in_config"}:
             continue
-        row = rows.get((_provider(model), entry["replacement"]))
-        if row is not None and _route(row) == _route(model):
+        row = rows.get((model_provider(model), entry["replacement"]))
+        if row is not None and model_route(row) == model_route(model):
             covered.append(index)
     return covered
 
@@ -522,7 +524,7 @@ def _calls_to_change(
     """The calls under `source` that use a replaced model, what was missed, and
     what was scanned. No list at all when no file could be read."""
     replaced = {
-        model_key(_provider(model), model["model"], today)
+        model_key(model_provider(model), model["model"], today)
         for model, entry in zip(models, entries)
         if entry["outcome"] in _REPLACED
     }
@@ -576,14 +578,14 @@ def build_report(
     and nothing it holds changes the decision.
     """
     reading = run or receipt is not None
-    config = _load(path)
+    config = load_json_object(path)
     if output is not None:
         check_output(path, output, replace, reading)
     models = config["models"]
     listed = {_listed_key(m) for m in models}
     verdicts = [
         retirement_verdict(
-            _provider(m),
+            model_provider(m),
             m["model"],
             today,
             region=bedrock_region(m.get("base_url")),
@@ -594,7 +596,7 @@ def build_report(
     warnings = []
     if "discovery" in config:
         warnings.append("discovery is ignored; only explicit models are read")
-    rows, row_warnings = _unique_rows(models, entries)
+    rows, row_warnings = unique_rows(models, entries)
     warnings.extend(row_warnings)
     call_sites = scan = None
     if source is not None and not reading:
@@ -657,7 +659,7 @@ def build_report(
                     ]
                 if run and approval["state"] == "recorded" and smoke_for:
                     smoke = _smoke_summary(smoke_for(output))
-                    for index in _smoked_rows(models, entries, rows):
+                    for index in smoked_rows(models, entries, rows):
                         decisions[index] = smoke["state"]
                         entries[index]["smoke"] = {"state": smoke["state"]}
                         entries[index]["next_step"] = _after_smoke(

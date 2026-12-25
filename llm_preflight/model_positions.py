@@ -175,10 +175,12 @@ def _words(key: str) -> tuple[str, ...]:
     return tuple(word for word in re.split(r"[_\-.\s]+", spaced.casefold()) if word)
 
 
+@lru_cache(maxsize=4096)
 def _is_model_key(key: str) -> bool:
     return any(_MODEL_WORD.fullmatch(word) for word in _words(key))
 
 
+@lru_cache(maxsize=4096)
 def _marks_secret(key: str) -> bool:
     # `token2` is `token`; a word that is only a number drops out.
     words = [w for word in _words(key) if (w := word.rstrip("0123456789"))]
@@ -312,23 +314,22 @@ def line_starts(text: str) -> list[int]:
 
     A form feed or a Unicode separator ends no line.
     """
-    return [0, *(match.end() for match in _NEWLINE.finditer(text))]
+    return [0, *map(re.Match.end, _NEWLINE.finditer(text))]
 
 
 def _lines(text: str) -> Iterator[tuple[int, str]]:
-    offset = 0
-    for line in text.splitlines(keepends=True):
-        yield offset, line.splitlines()[0]
-        offset += len(line)
+    starts = accumulate(map(len, text.splitlines(keepends=True)), initial=0)
+    # There is one start more than there are lines: where the text ends.
+    return zip(starts, text.splitlines(), strict=False)
 
 
 def _family_strings(text: str, suffix: str) -> Iterator[tuple[int, int, str]]:
     """Strings with a known family prefix, wherever they are on a line."""
     for offset, line in _lines(text):
-        matches = list(_QUOTED.finditer(line))
+        matches = list(_QUOTED.finditer(line)) if "'" in line or '"' in line else []
         if suffix in _JS_SUFFIXES:
             matches.extend(_BACKTICKED.finditer(line))
-        if suffix in _YAML_SUFFIXES:
+        if suffix in _YAML_SUFFIXES and "model" in line:
             matches.extend(_YAML_MODEL.finditer(line.split("#", 1)[0]))
         for match in matches:
             value = match.group("value")
@@ -524,6 +525,8 @@ _SCRIPT_PAIR_VALUE = re.compile(
 
 
 def _without_comment(line: str) -> str:
+    if "#" not in line:
+        return line
     for match in _YAML_COMMENT.finditer(line):
         if not match.group("string"):
             return line[: match.start()]
@@ -564,7 +567,9 @@ def _yaml_hits(text: str) -> Iterator[_Hit]:
     # Flows and strings are followed without templates; keys are read with them.
     shapes = _without_templates(text)
     closing = _LastEnds(shapes)
-    for (offset, line), (_, shape) in zip(_lines(text), _lines(shapes), strict=True):
+    lines = list(_lines(text))
+    shaped = lines if shapes == text else _lines(shapes)
+    for (offset, line), (_, shape) in zip(lines, shaped, strict=True):
         # A string that is open stops brackets being followed, not lines being read.
         rest = None  # what to follow of a line that a string reaches into
         also = ""  # the line where a string ends, read a second way
@@ -583,7 +588,7 @@ def _yaml_hits(text: str) -> Iterator[_Hit]:
                 continue
             block = None
         code = _without_comment(line).rstrip()
-        also = _without_comment(also).rstrip()
+        also = _without_comment(also).rstrip() if also else also
         if not code and not also:
             continue
         structure = shape if rest is None else rest
@@ -596,7 +601,8 @@ def _yaml_hits(text: str) -> Iterator[_Hit]:
             depth_after, opened, value_due = _follow_line(structure, depth, value_due)
             # A line deeper than one that has its value only continues that value.
             if rest is None and not depth and not depth_after and opened is None:
-                value = _without_comment(structure).rstrip()
+                same = structure == line
+                value = code if same else _without_comment(structure).rstrip()
                 block_scalar = _opens_block(value)
                 # A line that starts in a template is no value of its own.
                 templated = shape[indent : indent + 1] != line[indent : indent + 1]
@@ -606,7 +612,7 @@ def _yaml_hits(text: str) -> Iterator[_Hit]:
                 mark = structure[opened]
                 if closing.has(mark, offset + opened + 1):
                     quote = mark
-        item = _YAML_ITEM.fullmatch(code)
+        item = _YAML_ITEM.fullmatch(code) if code.startswith("-", indent) else None
         next_line, awaiting = awaiting, False
         # A block mark alone, as a list item or on the line after its key.
         alone = item["item"] if item else code[indent:]
@@ -638,7 +644,10 @@ def _yaml_hits(text: str) -> Iterator[_Hit]:
             if indent == child and (entry := _YAML_ENTRY.fullmatch(code)):
                 yield from _entry_hits(offset, entry)
         for read in (code, also):
-            quoted = [m.span() for m in _YAML_QUOTED.finditer(read)]
+            if ":" not in read:  # no key
+                continue
+            strings = "'" in read or '"' in read
+            quoted = [m.span() for m in _YAML_QUOTED.finditer(read)] if strings else []
             opens = [start for start, _ in quoted]
             for match in _YAML_KEY.finditer(read):
                 column = match.start("key")
@@ -678,6 +687,8 @@ def _block_value(text: str, end: int, column: int, key: str) -> Iterator[_Hit]:
 
 def _opens_block(code: str) -> bool:
     """Whether the line ends where a block string opens."""
+    if "|" not in code and ">" not in code:
+        return False
     words = code.split()
     if not words or not _BLOCK_MARK.fullmatch(words.pop()):
         return False
@@ -764,7 +775,8 @@ def _starts_node(gap: str, node: bool, first: bool, in_flow: bool, keyed: bool) 
         return node
     markers = ("?",) if in_flow else ("-", "---", "?")
     # A document marker is one only at the start of its line.
-    if first and all(word in markers for word in words) and gap.rfind("---") <= 0:
+    marked = first and words[0] in markers
+    if marked and all(word in markers for word in words) and gap.rfind("---") <= 0:
         return True
     # In a flow, a value may touch the colon only after a quoted key.
     return words[-1].endswith(":") and (gap[-1].isspace() or keyed and gap == ":")

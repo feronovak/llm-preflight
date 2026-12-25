@@ -4257,7 +4257,12 @@ def test_an_accepted_answer_does_not_send_another_key(tmp_path, sent):
 
 @pytest.mark.parametrize(
     "key",
-    [{}, {"api_key_env": "OPENAI_API_KEY"}, {"api_key_env": None}, {"api_key_env": ""}],
+    [
+        {},
+        {"api_key_env": "OPENAI_API_KEY"},  # pragma: allowlist secret
+        {"api_key_env": None},
+        {"api_key_env": ""},
+    ],
 )
 def test_the_providers_own_key_is_listed_before_the_question(tmp_path, sent, key):
     _paid_config(tmp_path, **_entry("discovery", provider="openai", **key))
@@ -4268,7 +4273,7 @@ def test_the_providers_own_key_is_listed_before_the_question(tmp_path, sent, key
 
 def test_one_refused_source_stops_every_listing(tmp_path, sent):
     good = {"provider": "openai", "limit": 1}
-    bad = {**good, "api_key_env": "GITHUB_TOKEN"}
+    bad = {**good, "api_key_env": "GITHUB_TOKEN"}  # pragma: allowlist secret
     _paid_config(tmp_path, discovery=[good, bad])
 
     _refusal(_paid_call(tmp_path))
@@ -4280,7 +4285,7 @@ def test_custom_host_and_other_key_are_both_named(tmp_path, sent):
     source = {
         "provider": "openai",
         "base_url": "https://other.example.com/v1",
-        "api_key_env": "GITHUB_TOKEN",
+        "api_key_env": "GITHUB_TOKEN",  # pragma: allowlist secret
     }
     _paid_config(tmp_path, **_entry("discovery", **source))
 
@@ -4292,13 +4297,21 @@ def test_custom_host_and_other_key_are_both_named(tmp_path, sent):
 
 def test_approval_question_names_another_key_variable(tmp_path, sent):
     models = [
-        {"provider": "openai", "model": "a", "api_key_env": "TEAM_OPENAI_KEY"},
-        {"provider": "openai", "model": "b", "api_key_env": "OPENAI_API_KEY"},
+        {
+            "provider": "openai",
+            "model": "a",
+            "api_key_env": "TEAM_OPENAI_KEY",  # pragma: allowlist secret
+        },
+        {
+            "provider": "openai",
+            "model": "b",
+            "api_key_env": "OPENAI_API_KEY",  # pragma: allowlist secret
+        },
         {
             "provider": "openai_compatible",
             "model": "c",
             "base_url": "https://llm.example.com/v1",
-            "api_key_env": "sk-" + "a" * 20,
+            "api_key_env": "sk-" + "a" * 20,  # pragma: allowlist secret
         },
     ]
     _paid_config(tmp_path, models=models, discovery=[])
@@ -4360,7 +4373,7 @@ def test_server_flags_allow_a_host_and_a_key(tmp_path, sent, monkeypatch, capsys
     source = {
         "provider": "openai_compatible",
         "base_url": "https://LLM.example.com:8443/v1",
-        "api_key_env": "TEAM_KEY",
+        "api_key_env": "TEAM_KEY",  # pragma: allowlist secret
     }
     _paid_config(tmp_path, **_entry(kind, **source))
     flags = [
@@ -4401,7 +4414,7 @@ def test_a_mock_row_that_sends_is_not_free(tmp_path, sent, arguments):
         "model": "local",
         "adapter": "openai_responses",
         "base_url": "https://other.example.com/v1",
-        "api_key_env": "GITHUB_TOKEN",
+        "api_key_env": "GITHUB_TOKEN",  # pragma: allowlist secret
     }
     _paid_config(tmp_path, models=[model], discovery=[])
 

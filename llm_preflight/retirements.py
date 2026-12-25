@@ -448,6 +448,12 @@ def _bundled_status(
     return None if row is None else _row_status(row, today)
 
 
+def _unmapped_candidates(provider: str, model: str) -> list[str]:
+    """The bundled rows an alias may stand for when the bundle cannot map it."""
+    match = _match_row(PUBLIC_RETIREMENTS, provider, lookup_id(provider, model))
+    return [] if match.row else match.row_ids
+
+
 def output_fields(
     provider: str | None,
     model: str,
@@ -472,6 +478,9 @@ def output_fields(
         bundled = _bundled_status(provider, model, today, region)
         if bundled:
             fields["bundled_status"] = bundled
+        candidates = _unmapped_candidates(provider, model)
+        if candidates and verdict["status"] == "stale":
+            fields["alias_candidates"] = candidates
     if verdict.get("replacement"):
         fields["replacement_chain"] = replacement_chain(
             provider, model, verdict["replacement"], today
@@ -482,14 +491,15 @@ def output_fields(
 def is_stale_warning(verdict: dict[str, Any]) -> bool:
     """A stale row that `--ci` only warns about by default.
 
-    A stale overlay row over a bundled retired or retiring one still blocks, so
-    an overlay cannot clear a shutdown for good. `verdict` carries
-    `output_fields`.
+    A stale overlay row over a bundled retired or retiring one, or over an
+    alias the bundle cannot map, still blocks, so an overlay cannot clear a
+    shutdown for good. `verdict` carries `output_fields`.
     """
-    return verdict["status"] == "stale" and verdict.get("bundled_status") not in {
-        "retired",
-        "retiring",
-    }
+    return (
+        verdict["status"] == "stale"
+        and "alias_candidates" not in verdict
+        and verdict.get("bundled_status") not in {"retired", "retiring"}
+    )
 
 
 def ci_decision(

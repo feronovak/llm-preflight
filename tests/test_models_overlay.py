@@ -1238,3 +1238,50 @@ def test_init_warns_when_stale_row_replaces_retiring_model(
         f"openai:{retiring_row} is retiring in the bundled snapshot; "
         f"the row in {DEFAULT} is stale" in err
     )
+
+
+@pytest.mark.parametrize("command", ["audit", "doctor", "dry-run", "migrate"])
+def test_stale_overlay_row_keeps_an_unmapped_alias_blocking(
+    command, project, monkeypatch, capsys
+):
+    candidates = ["claude-x-1-20260101", "claude-x-1-20260601"]
+    monkeypatch.setattr(
+        retirements,
+        "PUBLIC_RETIREMENTS",
+        {
+            ("anthropic", candidates[0]): _retirement("retired"),
+            ("anthropic", candidates[1]): _retirement(),
+        },
+    )
+    monkeypatch.setenv("SOME_VAR", "dummy")
+    model = _model("claude-x-1", "anthropic", api_key_env="SOME_VAR")
+    config = _config(project, model)
+    source = project / "src"
+    source.mkdir()
+    (source / "app.py").write_text('MODEL = "claude-x-1"\n')
+    arguments = {
+        "audit": ["--audit-source", source],
+        "doctor": [config, "--doctor"],
+        "dry-run": [config, "--dry-run"],
+        "migrate": ["migrate", config],
+    }[command]
+
+    without_file, _, _ = _run(monkeypatch, capsys, *arguments, "--ci")
+    _overlay(
+        project,
+        retirements={"anthropic": {"claude-x-1": _retirement(as_of="2026-11-01")}},
+    )
+    with_file, _, err = _run(monkeypatch, capsys, *arguments, "--ci")
+    _, out, _ = _run(monkeypatch, capsys, *arguments, "--json")
+
+    assert (without_file, with_file) == (3, 3), err
+    assert "stale" not in err
+    report = json.loads(out)
+    verdict = {
+        "audit": lambda: report["references"][0]["retirement"],
+        "doctor": lambda: report["retirement"]["models"][0],
+        "dry-run": lambda: report["retirements"]["models"][0],
+        "migrate": lambda: report["models"][0],
+    }[command]()
+    assert verdict["status"] == "stale"
+    assert verdict["alias_candidates"] == candidates

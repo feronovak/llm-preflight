@@ -38,6 +38,9 @@ MAX_CONFLICTS = 20
 MAX_RESPONSES = 20
 # Reading a tree recurses a few frames per level, so deeper code is not read.
 MAX_DEPTH = 200
+# Declarations of one class name kept per scope; the last ones are what the name
+# means, and reading every one on every lookup does not finish.
+_MAX_REDECLARED = 20
 
 _READ_SUFFIXES = {".py", ".json"}
 _CALL_KEYWORDS = {"response_format", "response_model", "text_format", "output_type"}
@@ -84,6 +87,7 @@ _LISTS = {"list", "List", "Sequence", "Set", "set", "FrozenSet", "frozenset"}
 _TUPLES = {"tuple", "Tuple"}
 _DICTS = {"dict", "Dict", "Mapping"}
 _ENUM_BASES = {"Enum", "IntEnum", "StrEnum"}
+_CONFIG_CALLS = {"ConfigDict", "SettingsConfigDict", "dict"}
 _WRONG_LABEL = "__not_a_label__"
 # Library bases that declare no field, so not reading them hides nothing.
 _FIELDLESS_BASES = {
@@ -150,6 +154,8 @@ class _Index:
     files: set[str]
     # last module part -> (module parts from the filesystem root, file)
     modules: dict[str, list[tuple[tuple[str, ...], str]]]
+    # file -> names it binds other than by a class or an import
+    assigned: dict[str, set[str]]
 
 
 @dataclass
@@ -337,13 +343,41 @@ def _declared_classes(
     return found
 
 
+def _assigned_names(tree: ast.Module) -> set[str]:
+    """Names the file binds with an assignment or a `type` statement."""
+    alias = getattr(ast, "TypeAlias", ())  # Python 3.12 and later
+    targets: list[ast.expr] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Assign):
+            targets += node.targets
+        elif isinstance(node, ast.AnnAssign) and node.value is not None:
+            targets.append(node.target)
+        elif isinstance(node, alias):
+            targets.append(node.name)  # type: ignore[attr-defined]
+    return {item.id for item in targets if isinstance(item, ast.Name)}
+
+
+def _kept_classes(
+    tree: ast.Module,
+) -> list[tuple[ast.ClassDef, tuple[ast.AST, ...]]]:
+    """The declared classes, without all but the last redeclarations of a name."""
+    scopes: dict[
+        tuple[str, tuple[ast.AST, ...]],
+        list[tuple[ast.ClassDef, tuple[ast.AST, ...]]],
+    ] = {}
+    for node, outer in _declared_classes(tree):
+        scopes.setdefault((node.name, outer), []).append((node, outer))
+    return [item for found in scopes.values() for item in found[-_MAX_REDECLARED:]]
+
+
 def _index_classes(python: dict[str, ast.Module], root: Path) -> _Index:
-    index = _Index({}, {}, set(python), {})
+    index = _Index({}, {}, set(python), {}, {})
     for file, tree in python.items():
         index.imports[file] = _imports(tree)
+        index.assigned[file] = _assigned_names(tree)
         parts = _module_parts(root / file)
         index.modules.setdefault(parts[-1], []).append((parts, file))
-        for node, outer in _declared_classes(tree):
+        for node, outer in _kept_classes(tree):
             index.classes.setdefault(node.name, []).append(
                 _Class(node.name, file, node, "", outer)
             )
@@ -501,6 +535,10 @@ def _follow(
         bound = _binding(local, at, head in index.imports.get(file, {}))
         if bound is not None:
             return bound
+        if head in index.assigned.get(file, ()) and head not in index.imports.get(
+            file, {}
+        ):
+            return None  # an alias or a variable, whatever else shares its name
         # Elsewhere, only a module's own names can be meant.
         entries = [item for item in entries if not item.outer]
     imported = index.imports.get(file, {})
@@ -529,7 +567,8 @@ def _constant(node: ast.expr | None) -> Any:
 
 
 def _keywords(call: ast.Call) -> dict[str, ast.expr]:
-    return {item.arg: item.value for item in call.keywords if item.arg}
+    # `**options` is kept under "**": it may set anything.
+    return {item.arg or "**": item.value for item in call.keywords}
 
 
 # --- call sites -----------------------------------------------------------
@@ -867,7 +906,8 @@ def _apply_bounds(
             handled.add(key)
     for key in options:
         if key not in handled and key not in _HARMLESS_OPTIONS:
-            notes.append(f"{key} is not enforced; the rule is weaker than the code")
+            name = "an unpacked option" if key == "**" else key
+            notes.append(f"{name} is not enforced; the rule is weaker than the code")
 
 
 def _literal_values(node: ast.expr) -> list[Any] | None:
@@ -967,6 +1007,10 @@ def _union(
 def _subscript(node: ast.Subscript, file: str, ctx: _Context, path: str) -> _Mapped:
     head = _base_name(node.value)
     inner = node.slice.elts if isinstance(node.slice, ast.Tuple) else [node.slice]
+    if not inner:
+        return _unmapped(
+            ctx, file, node, ast.unparse(node), "an empty subscript names no type"
+        )
     if head == "Literal":
         values = _literal_values(node)
         schema = _enum_schema(values) if values is not None else None
@@ -1137,6 +1181,48 @@ def _note_unknown_bases(
     return noted
 
 
+def _config_value(value: ast.expr) -> dict[str, ast.expr]:
+    """The options a `model_config` value states.
+
+    What hides other options is kept: unpacked under "**", the rest under "?".
+    """
+    if isinstance(value, ast.Call) and _base_name(value.func) in _CONFIG_CALLS:
+        options = _keywords(value)
+        if value.args:
+            options["?"] = value.args[0]
+        return options
+    if not isinstance(value, ast.Dict):
+        return {"?": value}
+    options = {}
+    for key, child in zip(value.keys, value.values, strict=True):
+        if key is None:
+            options["**"] = child
+        elif isinstance(key, ast.Constant) and isinstance(key.value, str):
+            options[key.value] = child
+        else:
+            options["?"] = key
+    return options
+
+
+def _config_class(node: ast.ClassDef) -> dict[str, ast.expr]:
+    """The options of a `class Config`; a base of it may set others."""
+    options: dict[str, ast.expr] = {}
+    for line in node.body:
+        if isinstance(line, ast.Assign):
+            targets = line.targets
+        elif isinstance(line, ast.AnnAssign) and line.value is not None:
+            targets = [line.target]
+        else:
+            continue
+        options.update(
+            {t.id: line.value for t in targets if isinstance(t, ast.Name)}
+        )
+    for base in node.bases:
+        if _base_name(base) != "object":
+            options["?"] = base
+    return options
+
+
 def _config_options(node: ast.ClassDef) -> dict[str, ast.expr]:
     """Options of `model_config = ConfigDict(...)`, a dict, or a `Config` class."""
     options: dict[str, ast.expr] = {}
@@ -1146,32 +1232,17 @@ def _config_options(node: ast.ClassDef) -> dict[str, ast.expr]:
             targets = item.targets
         elif isinstance(item, ast.AnnAssign):
             targets = [item.target]
-        if isinstance(item, (ast.Assign, ast.AnnAssign)) and any(
-            isinstance(t, ast.Name) and t.id == "model_config" for t in targets
+        if (
+            isinstance(item, (ast.Assign, ast.AnnAssign))
+            and item.value is not None
+            and any(isinstance(t, ast.Name) and t.id == "model_config" for t in targets)
         ):
-            value = item.value
-            if isinstance(value, ast.Call):
-                options.update(_keywords(value))
-            elif isinstance(value, ast.Dict):
-                options.update(
-                    {
-                        key.value: child
-                        for key, child in zip(value.keys, value.values, strict=True)
-                        if isinstance(key, ast.Constant) and isinstance(key.value, str)
-                    }
-                )
+            options.update(_config_value(item.value))
         if isinstance(item, ast.ClassDef) and item.name == "Config":
-            for line in item.body:
-                if isinstance(line, ast.Assign):
-                    options.update(
-                        {
-                            t.id: line.value
-                            for t in line.targets
-                            if isinstance(t, ast.Name)
-                        }
-                    )
+            options.update(_config_class(item))
     # `class Reply(BaseModel, extra="forbid")` overrides what the body says.
-    options.update({kw.arg: kw.value for kw in node.keywords if kw.arg})
+    keywords = {kw.arg or "**": kw.value for kw in node.keywords}
+    options.update(keywords)
     return options
 
 
@@ -1224,6 +1295,28 @@ def _by_name_option(config: dict[str, ast.expr]) -> str:
         if option in config and _constant(config[option]) is not False:
             return option
     return ""
+
+
+def _unreadable(
+    kind: str, config: dict[str, ast.expr], options: dict[str, ast.expr]
+) -> tuple[str, str]:
+    """What keeps a field's key or presence unknown, and why; "" when nothing does."""
+    if kind == "pydantic":
+        for mark, prefix in (("**", "**"), ("?", "")):
+            if mark in config:
+                return (
+                    prefix + ast.unparse(config[mark]),
+                    "the model config cannot be read, so the keys of its fields are unknown",
+                )
+    if "**" in options:
+        return (
+            f"**{ast.unparse(options['**'])}",
+            "unpacked field options cannot be read, so the key and default are unknown",
+        )
+    init = options.get("init")
+    if kind == "dataclass" and init is not None and _constant(init) is not True:
+        return f"init={ast.unparse(init)}", "the constructor does not take this field"
+    return "", ""
 
 
 def _field_has_default(item: ast.AnnAssign) -> bool:
@@ -1280,7 +1373,7 @@ def _object_schema(cls: _Class, ctx: _Context, path: str) -> dict[str, Any]:
     config, fields = _inherited(cls, ctx, {})
     forbid = "extra" in config and _is_forbid(config["extra"])
     generated = "alias_generator" in config
-    generator_noted = False
+    noted: set[str] = set()  # reasons that hold for every field, listed once
     for entry in _ancestors(cls, ctx, set()):
         _note_validators(entry, ctx)
     fields = dict(fields)
@@ -1292,22 +1385,18 @@ def _object_schema(cls: _Class, ctx: _Context, path: str) -> dict[str, Any]:
         for base in _lineage(cls, ctx, set())[1:]:
             defaulted |= _class_attributes(base)
     for name, (entry, item) in fields.items():
-        key, hidden = _field_key(
-            _field_options(item),
-            name,
-            generated,
-            _by_name_option(config),
-        )
+        declared = _field_options(item)
+        key = None
+        hidden, reason = _unreadable(cls.kind, config, declared)
+        if not hidden:
+            key, hidden = _field_key(declared, name, generated, _by_name_option(config))
+            reason = "the key this field is read from is not one name that can be stated"
         if key is None:
             complete = False
-            if hidden != "alias_generator" or not generator_noted:
-                ctx.skip(
-                    entry.file,
-                    item,
-                    hidden[:80],
-                    "the key this field is read from is not one name that can be stated",
-                )
-                generator_noted = generator_noted or hidden == "alias_generator"
+            if hidden not in noted:
+                ctx.skip(entry.file, item, hidden[:80], reason)
+                if hidden == "alias_generator" or reason.startswith("the model config"):
+                    noted.add(hidden)
             continue
         call = _field_call(item.value)
         options = _keywords(call) if call is not None else {}

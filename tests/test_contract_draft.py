@@ -4,6 +4,7 @@ import shutil
 import subprocess
 import sys
 import textwrap
+import time
 from pathlib import Path
 
 import pytest
@@ -2984,3 +2985,154 @@ def test_exit_code_for_a_file_without_read_permission(
 
     assert stopped.value.code == code
     assert ("Permission denied" in capsys.readouterr().err) is (code == 2)
+
+
+def _draft_reply(tmp_path: Path, source: str, reply: dict) -> dict:
+    root = _app(tmp_path, source, "m.py")
+    recorded = tmp_path / "reply.json"
+    recorded.write_text(json.dumps(reply), encoding="utf-8")
+    return build_report(root, target="m.py:Reply", responses=recorded)
+
+
+def _constructs(report: dict) -> list[str]:
+    return [item["construct"] for item in report["not_inferred"]]
+
+
+@pytest.mark.parametrize(
+    ("config", "construct"),
+    [
+        ("model_config = ConfigDict(**COMMON)", "**COMMON"),
+        ("model_config = ConfigDict(COMMON)", "COMMON"),
+        ("model_config = {**COMMON}", "**COMMON"),
+        ("model_config = COMMON", "COMMON"),
+        ("model_config = build()", "build()"),
+        ("class Config(Shared):\n        pass", "Shared"),
+    ],
+)
+def test_config_that_cannot_be_read_leaves_the_fields_out(tmp_path, config, construct):
+    source = (
+        "from pydantic import BaseModel, ConfigDict\n\n"
+        "class Reply(BaseModel):\n"
+        f"    {config}\n"
+        "    first_name: str\n"
+        "    last_name: str = ''\n"
+    )
+    report = _draft_reply(tmp_path, source, {"firstName": "a"})
+
+    assert report["conflicts"] == []
+    assert _constructs(report) == [construct]
+
+
+def test_class_keywords_that_cannot_be_read_leave_the_fields_out(tmp_path):
+    source = """
+        from pydantic import BaseModel
+
+        class Base(BaseModel, **COMMON):
+            pass
+
+        class Reply(Base):
+            first_name: str
+    """
+    report = _draft_reply(tmp_path, source, {"firstName": "a"})
+
+    assert report["conflicts"] == []
+    assert _constructs(report) == ["**COMMON"]
+
+
+def test_dataclass_field_the_constructor_does_not_take_is_left_out(tmp_path):
+    source = """
+        from dataclasses import dataclass, field
+
+        @dataclass
+        class Reply:
+            a: float
+            total: float = field(init=False)
+    """
+    report = _draft_reply(tmp_path, source, {"a": 1.0})
+
+    assert report["conflicts"] == []
+    assert list(_schema(report)["properties"]) == ["a"]
+    assert _constructs(report) == ["init=False"]
+
+
+@pytest.mark.parametrize(
+    "line",
+    ["b: str = Field(**OPTS)", "b: Annotated[str, Field(**OPTS)]"],
+)
+def test_field_with_unpacked_options_is_left_out(tmp_path, line):
+    source = (
+        "from typing import Annotated\n"
+        "from pydantic import BaseModel, Field\n\n"
+        "class Reply(BaseModel):\n"
+        "    a: str\n"
+        f"    {line}\n"
+    )
+    report = _draft_reply(tmp_path, source, {"a": "q"})
+
+    assert report["conflicts"] == []
+    assert list(_schema(report)["properties"]) == ["a"]
+    assert _constructs(report) == ["**OPTS"]
+
+
+@pytest.mark.parametrize(
+    "alias",
+    [
+        'Status = Literal["open", "closed"]',
+        'Status: TypeAlias = Literal["open", "closed"]',
+    ],
+)
+def test_name_the_file_assigns_is_not_taken_for_another_files_class(tmp_path, alias):
+    other = """
+        from dataclasses import dataclass
+
+        @dataclass
+        class Status:
+            code: int
+    """
+    _app(tmp_path, other, "other.py")
+    source = (
+        "from typing import Literal, TypeAlias\n"
+        "from pydantic import BaseModel\n\n"
+        f"{alias}\n\n"
+        "class Reply(BaseModel):\n"
+        "    status: Status\n"
+    )
+    report = _draft_reply(tmp_path, source, {"status": "open"})
+
+    assert report["conflicts"] == []
+    assert _constructs(report) == ["Status"]
+
+
+@pytest.mark.parametrize("annotation", ["list[()]", "dict[()]", "Annotated[()]"])
+def test_empty_subscript_is_not_inferred(tmp_path, annotation):
+    source = f"""
+        from pydantic import BaseModel
+
+        class Reply(BaseModel):
+            x: {annotation}
+    """
+    report = build_report(_app(tmp_path, source, "m.py"), target="m.py:Reply")
+
+    assert _constructs(report) == [annotation]
+
+
+def test_a_file_repeating_a_self_based_class_is_read_quickly(tmp_path):
+    header = "from pydantic import BaseModel\n"
+    (tmp_path / "m.py").write_text(header + "class R(R): pass\n" * 2400)
+    started = time.monotonic()
+
+    build_report(tmp_path)
+    with pytest.raises(ValueError, match="target model R not found"):
+        build_report(tmp_path, target="m.py:R")
+
+    assert time.monotonic() - started < 5
+
+
+def test_the_last_of_many_redeclarations_is_the_one_meant(tmp_path):
+    earlier = "class Item(BaseModel):\n    old: str\n" * 30
+    last = "class Item(BaseModel):\n    new: str\n"
+    reply = "class Reply(BaseModel):\n    item: Item\n"
+    source = f"from pydantic import BaseModel\n{earlier}{last}{reply}"
+    report = build_report(_app(tmp_path, source, "m.py"), target="m.py:Reply")
+
+    assert list(_schema(report)["properties"]["item"]["properties"]) == ["new"]

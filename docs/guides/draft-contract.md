@@ -1,6 +1,6 @@
 # Draft an output contract from your own Python models
 
-**Last reviewed:** 2026-12-22
+**Last reviewed:** 2026-12-25
 
 You have a Pydantic model, dataclass or TypedDict that your application parses
 a model reply into. `draft-contract` reads that code and drafts the output
@@ -53,9 +53,11 @@ llm-preflight draft-contract . --target app/models.py:Ticket
 A class name means what the file's imports say it means. When the file imports
 it from a module that was not read, such as an installed library, a class of the
 same name elsewhere in your project is not used: the field is left out and
-listed under `not_inferred`. Point `PATH` at a directory that holds both files
-if the module is yours. Scope counts too: a class nested in another is meant
-only inside it, or written as `Outer.Inner`.
+listed under `not_inferred`. The same holds for a name the file assigns, such as
+`Status = Literal["open", "closed"]`: the alias is not followed. Point `PATH` at
+a directory that holds both files if the module is yours. Scope counts too: a class nested in another is meant
+only inside it, or written as `Outer.Inner`. Of a name declared more than 20
+times in one scope, only the last 20 declarations are read.
 
 ## What it maps
 
@@ -82,7 +84,12 @@ value such a base gives a name makes that field optional, as Pydantic reads it
 as the default.
 
 Pydantic settings are read from `model_config`, a `Config` class and class
-keywords such as `class Reply(BaseModel, extra="forbid")`.
+keywords such as `class Reply(BaseModel, extra="forbid")`. A config that
+cannot be read may rename any key, so the model's fields are then listed under
+`not_inferred` and left out: `**` unpacking, a `model_config` that is a variable
+or a call other than `ConfigDict`, `SettingsConfigDict` or `dict`, or a `Config`
+class with a base. A field with unpacked options, such as `Field(**OPTS)`, and a
+dataclass `field(init=False)` are left out the same way.
 
 The reply parser is read from the function around the call site (for a call at
 module level, from the module's code outside its functions):

@@ -1854,6 +1854,7 @@ def test_anthropic_4_x_rows_report_a_dry_run_cost(model_id, inp, out, cached):
     )
 
     for key in ("estimated_cost_usd", "maximum_estimated_cost_usd"):
+        assert budget[key] is not None
         assert budget[key] == pytest.approx(at_these_rates[key])
 
 

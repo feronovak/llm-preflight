@@ -31,6 +31,7 @@ from ..config import LIMIT_KEYS, check_config, load_json, load_prepared_config
 from ..contracts import without_prompt_files
 from ..eligibility import smoke_eligibility_report
 from ..presets import saved_config
+from ..pricing import PRICE_FIELDS
 from ..private_files import write_private_text
 from ..redaction import redact_secrets
 from . import common
@@ -459,16 +460,6 @@ def _watch_new_main(
     print(f"Wrote candidate benchmark config to {args.write_config}")
 
 
-_PRICE_KEYS = (
-    "input_cost_per_million",
-    "output_cost_per_million",
-    "cached_input_cost_per_million",
-    "cache_write_input_cost_per_million",
-    "pricing_tiers",
-    "pricing_metadata",
-)
-
-
 def _configured_settings(model: dict[str, Any], source_config: Any) -> dict[str, Any]:
     """What the config that ran set for a result model, which its row may drop.
 
@@ -484,7 +475,7 @@ def _configured_settings(model: dict[str, Any], source_config: Any) -> dict[str,
         return {}
     dropped = {
         "base_url",
-        *(_PRICE_KEYS if comparison.priced_by_overlay(entry) else ()),
+        *(PRICE_FIELDS if comparison.priced_by_overlay(entry) else ()),
     }
     return {key: value for key, value in entry.items() if key not in dropped}
 
@@ -575,7 +566,7 @@ def approve_model_main(argv: list[str]) -> None:
         "max_tokens_parameter",
         "capabilities",
         "supports_temperature",
-        *_PRICE_KEYS,
+        *PRICE_FIELDS,
     )
     recorded = {**_configured_settings(match, result.get("source_config")), **match}
     approved_model = {key: recorded[key] for key in model_keys if key in recorded}

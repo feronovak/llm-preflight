@@ -61,7 +61,9 @@ With `--ci`, as the template runs it, the run exits 0 for `stable`, 1 for
 usage error or an unreadable file (the job fails without opening an issue).
 
 - **`drift`**: the report lists each changed field with its baseline value,
-  current value and tolerance, per route and test case. Decide whether the
+  current value and tolerance, per route and test case. A route is
+  `provider/model`; `models` entries that share both are told apart by name,
+  `provider/model (name)`, which the report and the issue then show. Decide whether the
   change is acceptable. If it is, run the new fingerprint through `canary
   accept --replace` and commit the baseline.
 - **`inconclusive`**: the run could not decide. Provider errors, rate limits

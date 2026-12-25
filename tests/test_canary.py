@@ -376,7 +376,7 @@ def test_observer_sees_profile_cases(tmp_path, provider):
     config.pop("prompt")
     config["validation"] = {}
     config["profiles"] = []
-    observer = canary.Observer()
+    observer = canary.Observer(config["models"])
 
     runner.run_benchmark(
         {**config, "prompt": "p", "validation": {"json_object": True}},
@@ -822,6 +822,114 @@ def test_shape_reads_the_whole_reply_as_json_first(text, kind, fenced):
     shaped = canary.shape(text, {"type": "json_set", "key": "k", "expected": []})
 
     assert (shaped["format"], shaped["fenced"]) == (kind, fenced)
+
+
+def _named_config(tmp_path, *names, **extra):
+    """One entry per name, all with the same provider and model."""
+    path = make_config(tmp_path, max_requests=30, **extra)
+    config = json.loads(path.read_text())
+    (model,) = config["models"]
+    config["models"] = [{**model, "name": name} for name in names]
+    path.write_text(json.dumps(config))
+    return path
+
+
+def _baseline(tmp_path, monkeypatch, capsys, config):
+    """Seed and accept a baseline with mock entries; the run's arguments."""
+    baseline = tmp_path / "base.json"
+    seed = tmp_path / "seed.json"
+    args = ["run", str(config), "--no-env-file", "--output-dir", str(tmp_path / "r")]
+    args += ["--baseline", str(baseline)]
+    invoke(monkeypatch, capsys, *args, "--fingerprint-out", str(seed))
+    invoke(monkeypatch, capsys, "accept", str(seed), "--baseline", str(baseline))
+    return [*args, "--ci", "--format", "json"]
+
+
+def test_entries_sharing_a_model_keep_separate_routes(
+    tmp_path, monkeypatch, capsys, provider
+):
+    config = make_config(tmp_path, "mock", max_requests=30, validation={})
+    data = json.loads(config.read_text())
+    (model,) = data["models"]
+    data["models"] = [{**model, "name": "one"}, {**model, "name": "two"}]
+    config.write_text(json.dumps(data))
+    args = _baseline(tmp_path, monkeypatch, capsys, config)
+    # Five requests per entry: only the first entry now answers in plain text.
+    provider.texts = ["plain text"] * 5 + [dumps(BODY)] * 5
+
+    code, captured = invoke(monkeypatch, capsys, *args)
+
+    assert (code, report_of(captured)["verdict"]) == (1, "drift")
+    routes = {change["route"] for change in report_of(captured)["changes"]}
+    assert routes == {"mock/m (one)"}
+
+
+def test_a_single_named_entry_keeps_its_route_key(tmp_path, monkeypatch, capsys):
+    config = make_config(tmp_path, "mock")
+    args = _baseline(tmp_path, monkeypatch, capsys, config)
+    data = json.loads(config.read_text())
+    data["models"][0]["name"] = "primary"
+    config.write_text(json.dumps(data))
+
+    code, captured = invoke(monkeypatch, capsys, *args)
+
+    assert (code, report_of(captured)["verdict"]) == (0, "stable")
+    assert list(json.loads((tmp_path / "base.json").read_text())["routes"]) == [
+        "mock/m"
+    ]
+
+
+def test_merged_baseline_is_inconclusive(tmp_path, monkeypatch, capsys):
+    config = make_config(tmp_path, "mock", max_requests=30)
+    data = json.loads(config.read_text())
+    (model,) = data["models"]
+    data["models"] = [{**model, "name": "one"}, {**model, "name": "two"}]
+    config.write_text(json.dumps(data))
+    args = _baseline(tmp_path, monkeypatch, capsys, config)
+    baseline = tmp_path / "base.json"
+    merged = json.loads(baseline.read_text())
+    merged["routes"] = {"mock/m": merged["routes"]["mock/m (one)"]}
+    baseline.write_text(json.dumps(merged))
+
+    code, captured = invoke(monkeypatch, capsys, *args)
+
+    assert (code, report_of(captured)["verdict"]) == (3, "inconclusive")
+
+
+def test_names_equal_after_redaction_stop_before_any_request(
+    tmp_path, monkeypatch, capsys, provider
+):
+    config = _named_config(
+        tmp_path, "sk-proj-aaaaaaaaaaaaaaaa", "sk-proj-bbbbbbbbbbbbbbbb"
+    )
+    expiry = (datetime.now(timezone.utc) + timedelta(days=30)).isoformat()
+    approval = str(tmp_path / "approval.json")
+    bounds = ["--period-ceiling-usd", "0.5", "--period-max-requests", "1000"]
+    bounds += ["--note", "Reviewed.", "--expires-at", expiry]
+    invoke(
+        monkeypatch,
+        capsys,
+        "approve",
+        str(config),
+        "--approval",
+        approval,
+        *bounds,
+    )
+
+    code, captured = invoke(
+        monkeypatch,
+        capsys,
+        *_paid_run_argv(tmp_path, config),
+        "--start-ledger",
+        "--fingerprint-out",
+        str(tmp_path / "seed.json"),
+    )
+
+    assert code == 2
+    assert "same canary route name" in captured.err
+    assert "sk-proj" not in captured.err
+    assert provider.requests == 0
+    assert not (tmp_path / "ledger.json").exists()
 
 
 def test_approve_refuses_a_plan_over_the_request_limit(tmp_path, monkeypatch, capsys):

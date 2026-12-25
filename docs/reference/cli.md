@@ -275,6 +275,11 @@ version, contract, routes, prompts, selection or repetition count, or when the
 run was not allowed to spend: no approval, an approval that no longer matches
 or has expired, no ledger, or a month's bound used up.
 
+A route is named `provider/model`. When `models` entries share provider and
+model, each is compared on its own as `provider/model (name)`, so reports and
+fingerprints show the entry's name, masked and made printable; if two names are
+equal once masked, the run exits 2 before any request.
+
 A route that is not `mock` sends requests only with a valid standing approval
 and a ledger with room: the approval is verified, against the plan built for
 its creation date, before a ledger slot is reserved, and the slot is written

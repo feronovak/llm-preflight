@@ -496,7 +496,8 @@ def execute(
     if args.fail_fast:
         config["stop_on"] = "any-fail"
     if args.prompt_name and args.contract_check:
-        config = select_custom_prompt(config, args.prompt_name)
+        # A contract check never runs `profiles`, so they must not change what it reads.
+        config = select_custom_prompt({**config, "profiles": []}, args.prompt_name)
     if args.contract_check:
         if not contract_fixtures_declared(config):
             raise ValueError(

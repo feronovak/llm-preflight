@@ -3564,6 +3564,9 @@ _PROMPT_OVERRIDE_ROUTES = [
         "anthropic",
         ["model", "messages", "system"],
     ),
+    # Models held to fixed request settings still refuse the override.
+    ({"provider": "anthropic", "model": "claude-opus-5-6"}, "anthropic", ["system"]),
+    ({"provider": "openai", "model": "gpt-6.1-sol"}, "openai", ["prompt"]),
     (
         {"provider": "gemini", "model": "gemini-4-argon"},
         "gemini",

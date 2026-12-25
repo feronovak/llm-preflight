@@ -31,7 +31,8 @@ def test_figures_are_the_median_over_bare_python_after_a_warm_up_run():
     assert over == {"--version": pytest.approx(40.0)}
 
 
-LIMITS = {"--version": 40, "--help": 40, "MCP start and tool list": 60}
+SCAN = "source scan of the fixed files"
+LIMITS = {"--version": 40, "--help": 40, "MCP start and tool list": 60, SCAN: 757}
 
 
 def taking(slow=None, over=0):
@@ -42,7 +43,7 @@ def taking(slow=None, over=0):
         if probe is speed_budget.BARE:
             return 0.010
         extra = over if probe.name == slow else 0
-        return (10 + LIMITS.get(probe.name, 500) + extra) / 1000
+        return (10 + LIMITS[probe.name] + extra) / 1000
 
     return run
 
@@ -61,13 +62,6 @@ def test_figures_at_their_limits_pass(capsys):
     assert speed_budget.main(["--runs", "1"], run=taking()) == 0
 
     assert capsys.readouterr().err == ""
-
-
-def test_the_scan_figure_is_printed_and_has_no_limit(capsys):
-    assert speed_budget.main(["--runs", "1"], run=taking()) == 0
-
-    out = capsys.readouterr().out
-    assert "source scan of the fixed files: 500.0 ms over bare Python" in out
 
 
 def test_the_scan_probe_audits_every_fixed_file(tmp_path):

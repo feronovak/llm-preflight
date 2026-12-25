@@ -827,12 +827,25 @@ def _python_calls(blocks):
     return "import anthropic\n" + "".join(block.format(n=n) for n in range(blocks))
 
 
-def test_scan_time_grows_linearly(tmp_path, assert_linear_time):
+def _escaped_quotes(head):
+    return lambda pairs: head + '\\"' * pairs
+
+
+@pytest.mark.parametrize(
+    ("name", "build"),
+    [
+        ("app.py", _python_calls),
+        ("data.json", _escaped_quotes("model: ")),
+        ("data.toml", _escaped_quotes("model = ")),
+    ],
+    ids=["python", "json", "toml"],
+)
+def test_scan_time_grows_linearly(tmp_path, assert_linear_time, name, build):
     def scan(text):
-        (tmp_path / "app.py").write_text(text, encoding="utf-8")
+        (tmp_path / name).write_text(text, encoding="utf-8")
         audit_source(tmp_path, date(2026, 12, 25))
 
-    assert_linear_time(scan, _python_calls, 2_000, times=5.5)
+    assert_linear_time(scan, build, 2_000 if name == "app.py" else 12_000, times=5.5)
 
 
 @pytest.mark.parametrize("enabled", [True, False])

@@ -2334,3 +2334,80 @@ def test_an_overlay_only_model_counts_among_the_rules_every_model_shares(tmp_pat
 
     assert "temperature_with_top_p" in _effects(bundled)
     assert "temperature_with_top_p" not in _effects(overlaid)
+
+
+def test_a_budget_in_a_changed_argument_never_breaks(tmp_path):
+    # Only an overlay can bound a number outside the argument that selects the rule.
+    rule = {
+        "match": "argument_values",
+        "arguments": ["mode"],
+        "message": "m",
+        "fix": "f",
+    }
+    limits = {
+        "accepted": ["on"],
+        "argument": "options.budget",
+        "minimum": 1024,
+        "below": "max_tokens",
+        "source_url": "https://example.com/limits",
+    }
+    row = {
+        "as_of": "2026-12-23",
+        "budgeted": {
+            "accepts": {"mode": ["on"]},
+            "limits": limits,
+            "source_url": "https://example.com/budgeted",
+        },
+    }
+    overlay = _overlay(
+        tmp_path,
+        call_rules={"anthropic": {"messages": {"budgeted": rule}}},
+        behaviours={"anthropic": {NEW: row}},
+    )
+    body = (
+        "o = {'budget': 500}\ntune(o)\n"
+        "client.messages.create(model=MODEL, mode='on', options=o)"
+    )
+
+    with model_data.applied(overlay):
+        site = _judged(tmp_path, body)
+
+    assert _effects(site) == {"budgeted": "may_break"}
+
+
+def test_a_certain_budget_limit_on_a_changed_value_never_breaks(tmp_path):
+    body = (
+        "th = {'type': 'enabled', 'budget_tokens': 8000}\ntune(th)\n"
+        "client.messages.create(model='claude-opus-4-6', thinking=th, "
+        "max_tokens=4000, messages=[])"
+    )
+
+    assert _effects(_judged(tmp_path, body)) == {"thinking_type": "may_break"}
+
+
+def test_an_output_format_that_may_change_never_breaks(tmp_path):
+    body = (
+        "oc = {'format': {'type': 'json_schema'}}\ntune(oc)\n"
+        "client.messages.create(model='claude-haiku-4-5-20251001', max_tokens=9, "
+        "output_config=oc, "
+        "messages=[{'role': 'assistant', 'content': '{'}])"
+    )
+
+    assert _effects(_judged(tmp_path, body)) == {"assistant_prefill": "may_break"}
+
+
+@pytest.mark.parametrize(
+    ("value", "result"),
+    [
+        ("{'temperature': 0}", "still_breaks"),
+        ("{'a': {'temperature': 0}}", "needs_review"),
+    ],
+    ids=["flat", "nested"],
+)
+def test_a_loop_over_an_imported_dict_only_reads_its_items(tmp_path, value, result):
+    caller = _caller("model='claude-sonnet-5-6', **KW").replace(
+        "KW = {'temperature': 0}", f"KW = {value}"
+    )
+    files = {"app.py": caller, "other.py": "import app\nfor k in app.KW:\n    pass\n"}
+
+    assert _results(tmp_path, files) == {"app.py": result}

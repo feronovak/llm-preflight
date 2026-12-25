@@ -52,8 +52,7 @@ def probe_models(
     _result, saved = runner.paid_run(
         config,
         output_dir,
-        # The probe asks whether the model answers text, and 32 tokens can run out.
-        accept_length_stop=True,
+        capability_probe=True,
         observe_sample=record,
         before_requests=partial(require_writable_ledger, ledger_path),
     )
@@ -81,6 +80,4 @@ def _probe_entry(model: dict[str, Any], sample: dict[str, Any]) -> dict[str, Any
         "fingerprint": (model.get("capabilities") or {}).get("fingerprint"),
         "request_options": {"max_output_tokens": 32},
         "error_category": error_category,
-        # Shown to the user; the ledger does not keep it.
-        "error": sample.get("error") if outcome == "indeterminate" else None,
     }

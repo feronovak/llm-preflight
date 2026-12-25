@@ -42,7 +42,8 @@ def build_decision(result: dict[str, Any]) -> dict[str, Any]:
                 *warnings,
             ],
         }
-    failure = _failure_kind(result)
+    # A probe gives no verdict, so its failed request is not a failed benchmark.
+    failure = None if result.get("capability_probe") else _failure_kind(result)
     if failure is not None:
         return {
             "schema_version": SCHEMA_VERSION,
@@ -75,6 +76,11 @@ def build_decision(result: dict[str, Any]) -> dict[str, Any]:
 
 def _blocking_warnings(result: dict[str, Any]) -> list[str]:
     warnings = []
+    if result.get("capability_probe"):
+        warnings.append(
+            "A capability probe only asks whether a model answers; "
+            "run a benchmark before using it."
+        )
     coverage = result.get("pricing_coverage", {})
     billable = coverage.get("summary", {}).get("billable")
     if billable == 0 and result.get("models"):

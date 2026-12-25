@@ -32,7 +32,7 @@ from ..contracts import without_prompt_files
 from ..eligibility import smoke_eligibility_report
 from ..presets import saved_config
 from ..private_files import write_private_text
-from ..redaction import printable, redact_secrets
+from ..redaction import redact_secrets
 from . import common
 
 _ENV_TEMPLATE = """# Copy this file to .env.production beside your benchmark configuration.
@@ -794,19 +794,15 @@ def catalog_main(argv: list[str]) -> None:
             print("Cancelled.")
             return
 
-        def report(probe: dict[str, Any]) -> None:
-            why = probe["error"]
-            reason = f": {printable(str(redact_secrets(why)))}" if why else ""
-            name = f"{probe['provider']}:{probe['model']}"
-            print(f"{name} → {probe['outcome']}{reason}")
-
         try:
             catalog_probe.probe_models(
                 selected,
                 ledger,
                 args.config.parent / "results",
                 {key: config[key] for key in LIMIT_KEYS if key in config},
-                report,
+                lambda probe: print(
+                    f"{probe['provider']}:{probe['model']} → {probe['outcome']}"
+                ),
             )
         except runner.RunStopped as stopped:
             common.end_stopped(stopped)

@@ -113,8 +113,8 @@ request per model and may be billable. The capability ledger stores no response
 text, only the outcome, adapter, safe request settings, and a provider
 fingerprint when available. The probe also saves a
 [result](../reference/results.md#stopped-and-unsaved-runs) in `results/` beside
-the watch config. It only shows that a model answered, so do not use it with
-`models approve`.
+the watch config. It only asks whether a model answers, so it is always
+`inconclusive` and `models approve` refuses it.
 
 The watch config's `max_requests`, `max_estimated_cost_usd` and
 `require_current_pricing` apply, and a probe over a limit sends nothing and

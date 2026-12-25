@@ -405,7 +405,7 @@ def execute(
         config = load_config(args.config)
         config["_source_config_path"] = str(args.config.resolve())
     config = prepare_config(config, args.environment_name)
-    if args.replay:
+    if args.replay and not args.quick:  # `--quick` ignores `--replay`
         recorded = replay_result.get("selection")
         ran = recorded.get("environment") if isinstance(recorded, dict) else None
         try:

@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from llm_preflight import cli, runner
+from llm_preflight import cli, decision, runner
 from llm_preflight.catalog_probe import probe_models
 from llm_preflight.commands import common
 
@@ -267,7 +267,7 @@ CANDIDATE = {
 }
 
 
-def _probe_command(monkeypatch, tmp_path, *flags, models=None, **limits):
+def _probe_command(monkeypatch, tmp_path, *flags, models=None, reply=None, **limits):
     """`catalog probe` of two candidates; returns the exit code and requests."""
     models = models or [{**CANDIDATE, "model": name} for name in ("one", "two")]
     config = tmp_path / "watch.json"
@@ -290,9 +290,10 @@ def _probe_command(monkeypatch, tmp_path, *flags, models=None, **limits):
                 "output_tokens": 1,
                 "response": "OK",
                 "error": None,
+                **(reply or {}),
             }
 
-    if models[0].get("base_url"):
+    if all(model.get("base_url") for model in models):
         monkeypatch.setattr(runner, "create_client", lambda *_: Client())
     monkeypatch.setattr(common, "interactive_input", lambda *_: "y")
     argv = ["llm-preflight", "catalog", "probe", str(config)]
@@ -373,12 +374,64 @@ def test_failed_ledger_write_keeps_every_reply(monkeypatch, tmp_path, capsys):
     assert [len(model["samples"]) for model in models] == [1, 1]
 
 
-def test_probe_shows_why_a_model_was_refused(monkeypatch, tmp_path, capsys):
-    model = {"provider": "openai_compatible", "model": "no-route"}
-    model["catalog_type"] = "text-candidate"
+def test_a_model_the_client_refuses_exits_2_and_keeps_finished_replies(
+    monkeypatch, tmp_path, capsys
+):
+    refused = {"provider": "openai_compatible", "model": "no-route"}
+    refused["catalog_type"] = "text-candidate"
+    models = [{**CANDIDATE, "model": "one"}, refused]
+    sent = []
+    real = runner.create_client
 
-    code, sent = _probe_command(monkeypatch, tmp_path, models=[model])
+    class Client:
+        model = {"base_url": "https://example.com/v1"}  # noqa: RUF012
 
-    assert code == 0 and sent == []
-    out = capsys.readouterr().out
-    assert "no-route → indeterminate: " in out and "requires base_url" in out
+        def accept_length_stop(self):
+            pass
+
+        def run(self, *_args, **_kwargs):
+            sent.append(1)
+            return {"ok": True, "failure_category": None}
+
+    monkeypatch.setattr(
+        runner,
+        "create_client",
+        lambda model, timeout: (
+            Client() if model.get("base_url") else real(model, timeout)
+        ),
+    )
+
+    code, _ = _probe_command(monkeypatch, tmp_path, models=models)
+
+    assert code == 2 and len(sent) == 1
+    err = capsys.readouterr().err
+    assert "requires base_url" in err
+    (partial,) = (tmp_path / "results").glob("*.partial.jsonl")
+    assert len(partial.read_text().splitlines()) == 1 and str(partial) in err
+    ledger = json.loads((tmp_path / ".llm-preflight" / "capabilities.json").read_text())
+    assert list(ledger["probes"]) == ["openai_compatible:one"]
+
+
+@pytest.mark.parametrize("ok", [True, False], ids=["answered", "failed"])
+def test_a_probe_result_cannot_approve_a_model(monkeypatch, tmp_path, capsys, ok):
+    failure = None if ok else "not_found"
+    reply = {"ok": ok, "failure_category": failure, "error": failure}
+    code, _ = _probe_command(monkeypatch, tmp_path, reply=reply)
+    assert code == 0
+    (saved,) = (tmp_path / "results").glob("*.json")
+
+    result = json.loads(saved.read_text())
+
+    assert result["capability_probe"] is True
+    assert result["decision"]["state"] == "inconclusive"
+    assert "capability probe" in result["decision"]["blocking_warnings"][0]
+    assert decision.build_decision(result) == result["decision"]
+    approve = ["llm-preflight", "models", "approve", "openai_compatible:one"]
+    approve += ["--from", str(saved), "--approved", str(tmp_path / "approved.json")]
+    monkeypatch.setattr("sys.argv", approve)
+    capsys.readouterr()
+    with pytest.raises(SystemExit) as ended:
+        cli.main()
+    assert ended.value.code == 2
+    assert "decision state inconclusive" in capsys.readouterr().err
+    assert not (tmp_path / "approved.json").exists()

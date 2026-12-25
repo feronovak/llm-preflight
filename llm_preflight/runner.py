@@ -136,6 +136,7 @@ class RunControl:
         # Models and discovery notes the budget was checked against.
         self.resolved = resolved
         self.stop = threading.Event()
+        self.capability_probe = False
         self.signum: int | None = None
         self.deadline = float("inf")
         self.planned = self.finished = self.unanswered = 0
@@ -679,7 +680,7 @@ def run_benchmark(
     ]
     | None = None,
     control: RunControl | None = None,
-    accept_length_stop: bool = False,
+    capability_probe: bool = False,
 ) -> dict[str, Any]:
     """Run the benchmark and return its result.
 
@@ -728,6 +729,7 @@ def run_benchmark(
     models_result: list[dict[str, Any]] = []
     stoppable = control is not None
     control = control or RunControl()
+    control.capability_probe = capability_probe
     control.keep_response = functools.partial(_should_keep_response, config)
     if control.resolved:
         resolved, discovery_notes = control.resolved
@@ -774,9 +776,13 @@ def run_benchmark(
         client: Any
         try:
             client = create_client(model, timeout)
-            if accept_length_stop:
+            if capability_probe:
+                # The probe asks whether the model answers text, and its few
+                # tokens can run out.
                 client.accept_length_stop()
         except (OSError, ValueError) as exc:
+            if capability_probe:
+                raise  # a model that cannot be called ends the probe
             client = _UnavailableClient(model, exc)
         if stoppable:
             client.stop = control.stop
@@ -1048,6 +1054,8 @@ def _build_result(
     }
     if cancelled:
         result["cancelled"] = cancelled
+    if control.capability_probe:
+        result["capability_probe"] = True
     if config.get("_source_config_path"):
         result["source_config_path"] = config["_source_config_path"]
     result["decision"] = build_decision(result)

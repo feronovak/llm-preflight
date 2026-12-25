@@ -57,7 +57,9 @@ approval. It may be attached to `fail` as well as `inconclusive`, and covers:
 - missing or invalid provider usage, unobserved retry usage, or unverified
   completeness in legacy schema-v1 artifacts without `cost_coverage`; or
 - a mock-only run, which is useful for local validation but cannot provide
-  live-provider evidence.
+  live-provider evidence; or
+- a `catalog probe` result (`capability_probe`), which is `inconclusive` also
+  when its request failed.
 
 An undated or custom hand-typed price is not on this list and does not block
 unless `require_current_pricing` is true.

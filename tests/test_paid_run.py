@@ -606,3 +606,21 @@ def test_every_paid_command_uses_one_entry():
             entry.append(source.name)
 
     assert entry == ["canary.py", "migrate.py", "run.py", "catalog_probe.py"]
+
+
+def test_quick_ignores_replay(monkeypatch, tmp_path, capsys):
+    monkeypatch.chdir(tmp_path)
+
+    code = _cli(
+        monkeypatch,
+        "--quick",
+        "hi",
+        "--models",
+        "mock:m",
+        "--replay",
+        "missing.json",
+        "--json",
+    )
+
+    assert code == 3
+    assert json.loads(capsys.readouterr().out)["benchmark"] == "quick"

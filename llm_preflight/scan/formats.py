@@ -211,9 +211,10 @@ _SCRIPT_ENV = re.compile(r"(?:process|import\.meta)\.env(?:\.\w+|\[[^\]]*\])")
 _SCRIPT_OR = re.compile(r"\|\||\?\?")
 _SCRIPT_ENV_NAME = re.compile(r"env(?:\.|\[\s*['\"`])([\w\-]+)")
 # One item of a list, with the brackets in it followed four deep. Each character
-# is read one way only, so an item that does not end is given up in linear time.
+# is read one way only, so an item that does not end is given up in linear time;
+# a `//` comment therefore always runs to the end of its line.
 _ITEM_PART = (
-    rf"\\.|{_SCRIPT_STRING}|//[^\n]*|/\*(?:[^*]|\*(?!/)){{0,1000}}\*/|/(?![/*])"
+    rf"\\.|{_SCRIPT_STRING}|//[^\n]*(?![^\n])|/\*(?:[^*]|\*(?!/)){{0,1000}}\*/|/(?![/*])"
     r"|[^()\[\]{},;\"'`/\\]"
 )
 _ITEM_REST = rf"(?:{_ITEM_PART})*"

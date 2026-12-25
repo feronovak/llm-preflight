@@ -841,8 +841,20 @@ def _escaped_quotes(head):
         ("app.ts", lambda count: "const models = [f(), " * count + "]" * count),
         ("open.js", lambda count: "models = [f /*\n" * count),
         ("deep.js", lambda count: "models = [f((a)(a)(a)(a)(a)\n" * count),
+        ("slashes.js", lambda count: "models = [f(" + "// " * count),
+        ("notes.js", lambda count: "models = [f(\n" + "// a\n" * count),
     ],
-    ids=["python", "json", "toml", "javascript", "typescript", "comments", "deep"],
+    ids=[
+        "python",
+        "json",
+        "toml",
+        "javascript",
+        "typescript",
+        "comments",
+        "deep",
+        "slashes-on-a-line",
+        "comment-lines",
+    ],
 )
 def test_scan_time_grows_linearly(tmp_path, assert_linear_time, name, build):
     def scan(text):

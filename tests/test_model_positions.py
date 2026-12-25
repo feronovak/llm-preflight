@@ -2033,3 +2033,15 @@ def test_a_copy_of_a_script_already_scanned_takes_linear_time(assert_linear_time
         return "const models = [f(), " * count + "]" * count
 
     assert_linear_time(scan, build, 24_000)
+
+
+@pytest.mark.parametrize(
+    "line",
+    ["a: { b: { c: { d: [1] } } },", 'match: /"/,'],
+    ids=["five-deep", "regex-quote"],
+)
+def test_comment_lines_in_an_unmatched_list_item_are_read_once(line):
+    notes = "".join(f"      // option {n}: note\n" for n in range(25))
+    text = f'const models = [\n  pick({{\n{notes}      {line}\n  }}),\n  "gpt-4-32k",\n];\n'
+
+    assert "gpt-4-32k" in [place.value for place in scan_positions(text, ".ts")]

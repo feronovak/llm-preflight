@@ -32,6 +32,9 @@ Before changing a model ID, provider call, prompt, parser, or tool definition:
    `--contract-check` without provider access.
    Report the dry-run `retirements` decision with the plan.
    Report `models_data` and any `bundled_status` from the `--json` output.
+   Before moving Anthropic calls in Python to another model, run
+   `llm-preflight --audit-source . --to MODEL` and report the calls that still
+   break or need review.
 3. Treat a validator failure as evidence, not a reason to weaken the validator.
    Inspect a saved response or make an explicitly approved contract change.
 4. Do not infer a provider for an unknown model ID; use `provider:model`.

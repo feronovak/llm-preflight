@@ -1,6 +1,7 @@
 import copy
 import hashlib
 import json
+import os
 import shutil
 import socket
 import subprocess
@@ -3287,3 +3288,107 @@ def test_attest_refuses_when_too_many_names_stored_redacted_could_have_run(
 
     assert code == 2
     assert "too many" in err
+
+
+def _locked(folder, mode):
+    folder.chmod(mode)
+    if os.access(folder, os.R_OK | os.X_OK):
+        folder.chmod(0o700)
+        pytest.skip("directory permissions do not block reads here, as for root")
+
+
+@pytest.mark.parametrize(
+    ("given", "mode"),
+    [("results", 0), ("results/b", 0), ("results", 0o444)],
+    ids=["subfolder", "given-folder", "list-only"],
+)
+def test_gate_cannot_decide_when_a_records_folder_cannot_be_listed(
+    monkeypatch, capsys, tmp_path, given, mode
+):
+    record = _attest(monkeypatch, capsys, tmp_path)
+    for folder in ("results/a", "results/b"):
+        (tmp_path / folder).mkdir()
+    record.rename(tmp_path / "results/a/run.preflight.json")
+    (tmp_path / "results/b/newer.preflight.json").write_text("{}")
+    locked = tmp_path / "results/b"
+    _locked(locked, mode)
+    try:
+        code, report = _gate(monkeypatch, capsys, "--records", given)
+    finally:
+        locked.chmod(0o700)
+
+    assert (code, report["decision"], report["reason_code"]) == (
+        3,
+        "undecided",
+        "record_error",
+    )
+    assert "results/b" in report["why"]
+
+
+@pytest.mark.parametrize("target", ["missing", "loop.preflight.json"])
+def test_gate_cannot_decide_on_a_dangling_record_link(
+    monkeypatch, capsys, tmp_path, target
+):
+    _attest(monkeypatch, capsys, tmp_path)
+    (tmp_path / "results/loop.preflight.json").symlink_to(target)
+
+    code, report = _gate(monkeypatch, capsys, "--records", "results")
+
+    assert (code, report["reason_code"]) == (3, "record_error")
+    assert "results/loop.preflight.json cannot be checked" in report["why"]
+
+
+def test_gate_blocks_a_tests_record_made_before_the_inherited_rule(
+    monkeypatch, capsys, tmp_path
+):
+    class Client:
+        model = {"base_url": "https://example.test/v1"}  # noqa: RUF012
+
+        def run(self, prompt, options):
+            return {
+                "ok": True,
+                "latency_seconds": 1,
+                "input_tokens": 10,
+                "output_tokens": 2,
+                "response_chars": 4,
+                "response": "beta",
+                "error": None,
+                "observed_model": OBSERVED,
+            }
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(runner, "create_client", lambda model, timeout: Client())
+    model = {
+        "provider": "openai_compatible",
+        "model": "m",
+        "base_url": "https://example.test/v1",
+        "input_cost_per_million": 1,
+        "output_cost_per_million": 1,
+    }
+    _config(
+        tmp_path,
+        {
+            "validation": {"exact": "alpha"},
+            "prompts": [{"name": "p", "prompt": "Answer."}],
+            "models": [model],
+        },
+    )
+    current = runner.custom_prompt_profile
+    with monkeypatch.context() as earlier:
+        # Earlier versions built the profile from the prompt alone.
+        earlier.setattr(
+            runner, "custom_prompt_profile", lambda prompt, *_: current(prompt)
+        )
+        for variable, value in GITHUB.items():
+            earlier.setenv(variable, value)
+        code, _, err = _run(
+            earlier, capsys, "benchmark.json", "--tests", "p", "--no-env-file"
+        )
+        assert code == 0, err
+        (result,) = (tmp_path / "results").glob("*.json")
+        code, _, err = _run(earlier, capsys, "attest", result)
+        assert code == 0, err
+
+    code, report = _gate(monkeypatch, capsys, "--records", "results", "--tests", "p")
+
+    assert (code, report["reason_code"]) == (1, "contract_changed")

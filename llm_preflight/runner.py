@@ -350,7 +350,14 @@ def select_custom_prompt(config: dict[str, Any], name: str) -> dict[str, Any]:
     return selected
 
 
-def custom_prompt_profile(prompt: dict[str, Any]) -> dict[str, Any]:
+def custom_prompt_profile(
+    prompt: dict[str, Any], default_validation: dict[str, Any] | None = None
+) -> dict[str, Any]:
+    # As under --prompt, a prompt without its own rule takes the top-level one.
+    validation = prompt.get("validation")
+    inherited = validation is None and bool(default_validation)
+    if inherited:
+        validation = default_validation
     profile = {
         # Explicit request values win over this prompt's presets; a built-in
         # test's presets replace them instead (see profile_request_options).
@@ -361,10 +368,12 @@ def custom_prompt_profile(prompt: dict[str, Any]) -> dict[str, Any]:
             {
                 "id": prompt["name"],
                 "prompt": prompt["prompt"],
-                "evaluator": validation_evaluator(prompt.get("validation", {})),
+                "evaluator": validation_evaluator(validation),
             }
         ],
     }
+    if inherited:
+        profile["_inherits_validation"] = True
     if "request" in prompt:
         profile["request"] = dict(prompt["request"])
     presets = _prompt_presets(prompt)
@@ -399,7 +408,7 @@ def select_test_profiles(config: dict[str, Any], selector: str) -> list[dict[str
             f"custom prompt names collide with built-in profiles: {', '.join(collisions)}"
         )
     custom_profiles = {
-        prompt["name"]: custom_prompt_profile(prompt)
+        prompt["name"]: custom_prompt_profile(prompt, config.get("validation"))
         for prompt in config.get("prompts", [])
     }
     if requested == ["all"]:

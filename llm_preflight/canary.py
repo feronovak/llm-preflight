@@ -14,6 +14,8 @@ from collections.abc import Callable
 from typing import Any
 
 from . import decision as decisions
+from . import redaction
+from .runner import result_model_name
 
 FINGERPRINT_KIND = "llm-preflight-canary-fingerprint"
 UNDECLARED = "<undeclared>"
@@ -153,8 +155,23 @@ def shape(text: Any, evaluator: dict[str, Any]) -> dict[str, Any]:
 class Observer:
     """Collects one structural record per measured sample; keeps no text."""
 
-    def __init__(self) -> None:
+    def __init__(self, models: list[dict[str, Any]]) -> None:
         self.records: dict[str, dict[str, list[dict[str, Any]]]] = {}
+        entries = Counter(map(route_name, models))
+        self._shared = {route for route, count in entries.items() if count > 1}
+        names = [self.route(model) for model in models]
+        if len(set(names)) < len(names):
+            raise ValueError(
+                "two models entries have the same canary route name once secrets "
+                "are masked; give each a distinct name"
+            )
+
+    def route(self, model: dict[str, Any]) -> str:
+        """`provider/model`, with the entry's name when entries share both."""
+        route = route_name(model)
+        if route not in self._shared:
+            return route
+        return f"{route} ({redaction.printable(result_model_name(model))})"
 
     def __call__(
         self,
@@ -173,7 +190,7 @@ class Observer:
         }
         if record["ok"]:
             record.update(shape(sample.get("response"), evaluator))
-        route = route_name(model)
+        route = self.route(model)
         self.records.setdefault(route, {}).setdefault(case_id, []).append(record)
 
 
@@ -228,7 +245,7 @@ def build_fingerprint(
     """The structural fingerprint of a finished run; it holds no response text."""
     routes = {}
     for model in result["models"]:
-        name = route_name(model)
+        name = observer.route(model)
         routes[name] = {
             "verdict": "failed" if decisions.model_failed(model) else "passed",
             "observed_model": model.get("observed_model"),

@@ -488,6 +488,11 @@ def provenance(
         "tools": config.get("tools", []),
         "profiles": config.get("profiles", []),
     }
+    # Earlier versions did not apply the top-level rule to these prompts, so
+    # their records must not match; every other contract keeps its hash.
+    inheriting = sorted(p["name"] for p in profiles if p.get("_inherits_validation"))
+    if inheriting:
+        contract["inherited_validation"] = inheriting
     # Each route setting the client reads to build a request, as it reads it:
     # temperature support as sent, whether set directly or by capabilities.
     routes = [

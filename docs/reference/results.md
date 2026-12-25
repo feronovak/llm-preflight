@@ -80,7 +80,9 @@ An overlay price has `pricing_metadata.source` `models overlay`.
 `canary run --fingerprint-out` writes a `llm-preflight-canary-fingerprint`
 file (`schema_version` 1): `contract` (`validator_version`, `contract_sha256`,
 `routes_sha256`, `selection_sha256`, `prompts`, `repetitions`) and `routes`, a
-map from `provider/model` to `verdict`, `observed_model` and `cases`; each case
+map from `provider/model` to `verdict`, `observed_model` and `cases`; `models`
+entries that share provider and model are keyed `provider/model (name)`, with
+the entry's name masked and made printable. Each case
 holds `samples`, `ok`, `failures`, `valid_rate`, `fenced_rate`, `format`,
 `keys`, `labels` (label to share), `latency_p50_seconds`, `input_tokens_p50`
 and `output_tokens_p50`. A baseline is the same file with a `tolerance` object

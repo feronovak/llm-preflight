@@ -3495,3 +3495,25 @@ def test_error_reply_keeps_its_id_when_a_late_import_fails(
     error = reply["result"]["structuredContent"]["error"]
     assert "missing.json" in error
     assert str(tmp_path) not in error
+
+
+def test_mcp_gate_reports_an_unlistable_records_folder(proof_workspace):
+    locked = proof_workspace / "results" / "locked"
+    locked.mkdir()
+    locked.chmod(0)
+    if os.access(locked, os.R_OK):
+        locked.chmod(0o700)
+        pytest.skip("directory permissions do not block reads here, as for root")
+    try:
+        response = _tool(
+            proof_workspace, "gate", {"repository": "acme/app", "records": ["results"]}
+        )
+    finally:
+        locked.chmod(0o700)
+
+    content = response["result"]["structuredContent"]
+    assert (content["decision"], content["reason_code"]) == (
+        "undecided",
+        "record_error",
+    )
+    assert "locked cannot be checked" in content["why"]

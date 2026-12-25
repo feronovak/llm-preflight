@@ -6,7 +6,8 @@ from typing import ClassVar
 
 import pytest
 
-from llm_preflight.contracts import check_contract
+from llm_preflight import cli
+from llm_preflight.contracts import check_contract, provenance
 from llm_preflight.decision import build_decision, result_failed
 from llm_preflight.plan import estimate_budget
 from llm_preflight.reporting import _failed_tests, console_report, report
@@ -3612,3 +3613,115 @@ def test_validate_config_validations_rejects_uncompilable_regex(pattern) -> None
     config = {"prompt": "x", "validation": {"regex": pattern}}
     with pytest.raises(ValueError, match=r"validation\.regex is not a valid regex"):
         validate_config_validations(config)
+
+
+def _answer_beta(monkeypatch):
+    """A billable provider that always answers `beta`."""
+
+    class FakeClient:
+        model: ClassVar = {"base_url": "https://example.test/v1"}
+
+        def run(self, prompt, options):
+            return {
+                "ok": True,
+                "latency_seconds": 1,
+                "ttft_seconds": 0.1,
+                "output_tokens_per_second": 2,
+                "input_tokens": 10,
+                "output_tokens": 2,
+                "response_chars": 4,
+                "response": "beta",
+                "error": None,
+            }
+
+    monkeypatch.setattr(
+        "llm_preflight.runner.create_client", lambda model, timeout: FakeClient()
+    )
+
+
+def _inheriting_config(rule):
+    return {
+        "validation": {"exact": "alpha"},
+        "prompts": [{"name": "p", "prompt": "Answer.", **rule}],
+        "models": [
+            {
+                "provider": "openai_compatible",
+                "model": "m",
+                "base_url": "https://example.test/v1",
+                "input_cost_per_million": 1,
+                "output_cost_per_million": 1,
+            }
+        ],
+        "warmups": 0,
+        "suite_repetitions": 1,
+    }
+
+
+@pytest.mark.parametrize("selected_by", ["--tests", "profiles"])
+@pytest.mark.parametrize(
+    ("rule", "exit_code"),
+    [
+        ({}, 1),
+        ({"validation": None}, 1),
+        ({"validation": {"exact": "beta"}}, 0),
+        ({"validation": {}}, 0),
+    ],
+    ids=["no-rule", "null-rule", "own-rule", "own-empty-rule"],
+)
+def test_tests_applies_the_top_level_validation(
+    tmp_path, monkeypatch, selected_by, rule, exit_code
+):
+    _answer_beta(monkeypatch)
+    config = _inheriting_config(rule)
+    arguments = ["--tests", "p"]
+    if selected_by == "profiles":
+        config["profiles"] = ["p"]
+        arguments = []
+    path = _write_config(tmp_path, config)
+    argv = ["llm-preflight", str(path), *arguments]
+    monkeypatch.setattr(sys, "argv", [*argv, "--ci", "--no-save", "--no-env-file"])
+
+    try:
+        cli.main()
+    except SystemExit as exc:
+        code = exc.code
+    else:
+        code = 0
+
+    assert code == exit_code
+
+
+@pytest.mark.parametrize(
+    ("validation", "selector"),
+    [
+        ({"exact": "alpha"}, None),
+        ({"exact": "alpha"}, "classification"),
+        ({"exact": "alpha"}, "own"),
+        (None, "p"),
+    ],
+    ids=["default", "built-in", "own-rule", "no-rule"],
+)
+def test_contract_hash_is_unchanged_without_an_inherited_rule(validation, selector):
+    config = _inheriting_config({})
+    config["prompts"].append(
+        {"name": "own", "prompt": "Own.", "validation": {"exact": "beta"}}
+    )
+    config["validation"] = validation
+    profiles = select_test_profiles(config, selector) if selector else []
+    models = config["models"]
+
+    assert (
+        provenance(config, models, "", profiles)["contract_sha256"]
+        == provenance(config, models, "")["contract_sha256"]
+    )
+
+
+def test_contract_hash_changes_with_an_inherited_rule():
+    config = _inheriting_config({})
+    profiles = select_test_profiles(config, "p")
+    models = config["models"]
+
+    assert (
+        provenance(config, models, "", profiles)["contract_sha256"]
+        != provenance(config, models, "")["contract_sha256"]
+    )

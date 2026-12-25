@@ -189,6 +189,71 @@ def test_wrong_type_names_the_setting(
     assert code == 3
 
 
+@pytest.mark.parametrize(
+    "name", ["max_tokns", "max_output_tokens", "model", "messages"]
+)
+@pytest.mark.parametrize(
+    ("place", "setting"),
+    [
+        (lambda model: {"models": [model]}, "models[0]"),
+        (lambda model: {"aliases": {"a": model}}, "aliases.a"),
+        (
+            lambda model: {"environments": {"ci": {"models": [model]}}},
+            "environments.ci.models[0]",
+        ),
+    ],
+    ids=["models", "aliases", "environments"],
+)
+def test_unknown_output_limit_name_is_refused(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    name: str,
+    place: Any,
+    setting: str,
+) -> None:
+    def no_request(*_: object) -> None:
+        raise AssertionError("no request may be sent")
+
+    monkeypatch.setattr(client.MockClient, "run", no_request)
+    value = f"{name}-do-not-print" if name == "max_tokns" else name
+    model = {**_base()["models"][0], "max_tokens_parameter": value}
+    path = _write(tmp_path, {**_base(), **place(model)})
+    message = (
+        f"'{setting}.max_tokens_parameter' must be "
+        '"max_tokens" or "max_completion_tokens"'
+    )
+
+    code, error = _exit_and_error([str(path), "--no-save"], capsys)
+
+    assert code == 2
+    assert message in error
+    assert "do-not-print" not in error
+    reply = _response(
+        {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {"name": "validate_config", "arguments": {"config": path.name}},
+        },
+        tmp_path,
+    )
+    assert f"'{setting}.max_tokens_parameter' must be" in json.dumps(reply)
+    assert "do-not-print" not in json.dumps(reply)
+    code, _ = _exit_and_error(["gate", str(path), "--records", str(tmp_path)], capsys)
+    assert code == 3
+
+
+@pytest.mark.parametrize("name", ["max_tokens", "max_completion_tokens"])
+def test_both_output_limit_names_load(tmp_path: Path, name: str) -> None:
+    config = _base()
+    config["models"][0]["max_tokens_parameter"] = name
+
+    loaded = load_prepared_config(_write(tmp_path, config))
+
+    assert loaded["models"][0]["max_tokens_parameter"] == name
+
+
 @pytest.mark.parametrize("flags", [["--dry-run"], ["--no-save"]], ids=["plan", "run"])
 def test_a_null_prompt_is_not_a_prompt(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], flags: list[str]

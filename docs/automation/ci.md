@@ -11,7 +11,7 @@ executes them. For no-key validation, use the mock starter later on this page.
 `--json` writes a machine-readable result to stdout. Result saving notices go to
 stderr, so redirecting stdout is safe. A benchmark exits 0 only for a `pass`
 decision, 1 for `fail`, and 3 for `inconclusive` evidence. Cancellation exits
-130. Treat the result's `blocking_warnings` as the authoritative explanation;
+130; a run that SIGTERM stops while it sends requests exits 143. Treat the result's `blocking_warnings` as the authoritative explanation;
 do not parse terminal output.
 
 ```bash

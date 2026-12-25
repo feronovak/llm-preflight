@@ -10,8 +10,7 @@ import json
 import os
 import sys
 import tempfile
-from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NoReturn
 
@@ -185,39 +184,6 @@ def write_json(path: Path, data: dict[str, Any], *, force: bool = False) -> None
     finally:
         if temporary_path.exists():
             temporary_path.unlink()
-
-
-@contextmanager
-def _check_result_dir_lock(output_dir: Path) -> Iterator[None]:
-    """Refuse a held run lock without creating any file (a --no-save run)."""
-    from ..private_files import require_fcntl
-
-    fcntl = require_fcntl()
-
-    try:
-        descriptor = os.open(output_dir / ".llm-preflight.run.lock", os.O_WRONLY)
-    except OSError:
-        yield  # no lock file, so no other run holds this directory
-        return
-    try:
-        try:
-            fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError as exc:
-            raise ValueError(
-                f"a benchmark is already running for {output_dir}; wait for it to finish"
-            ) from exc
-        yield
-    finally:
-        os.close(descriptor)
-
-
-def result_dir_lock(output_dir: Path, *, enabled: bool) -> Any:
-    """Lock the result directory; a --no-save run only checks it, creating nothing."""
-    if enabled:
-        from ..runner import benchmark_run_lock
-
-        return benchmark_run_lock(output_dir)
-    return _check_result_dir_lock(output_dir)
 
 
 def result_exit_code(result: dict[str, object]) -> int:

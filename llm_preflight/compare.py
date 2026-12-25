@@ -40,6 +40,9 @@ def compare_results(
     current_failed = isinstance(decision, dict) and decision.get("state") == "fail"
     if current_failed:
         warnings.append("the current result's own decision is fail")
+    cancelled = bool(baseline.get("cancelled") or current.get("cancelled"))
+    if cancelled:
+        warnings.append("a stopped run is incomplete and cannot pass a comparison")
     cost_evidence_unknown = any(
         legacy_cost_evidence(result)
         or (
@@ -145,7 +148,8 @@ def compare_results(
             }
         )
     return {
-        "ok": not current_failed and not any(row["regressions"] for row in rows),
+        "ok": not (current_failed or cancelled)
+        and not any(row["regressions"] for row in rows),
         "cost_comparability": "unknown" if cost_evidence_unknown else comparability,
         "comparability": comparability,
         "warnings": warnings,

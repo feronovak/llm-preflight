@@ -563,8 +563,10 @@ def budget_limits(
     }
 
 
-def check_budget(config: dict[str, Any]) -> dict[str, Any]:
-    models = resolve_models(config)
+def check_budget(
+    config: dict[str, Any], models: list[dict[str, Any]] | None = None
+) -> dict[str, Any]:
+    models = resolve_models(config) if models is None else models
     budget = estimate_budget(config, models)
     violations = budget_limits(config, budget, models)["violations"]
     if violations:

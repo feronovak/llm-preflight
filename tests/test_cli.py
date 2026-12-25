@@ -7668,7 +7668,7 @@ def test_check_result_dir_lock_refuses_without_fcntl(
 
     with (
         pytest.raises(ValueError, match="Linux or macOS"),
-        common._check_result_dir_lock(tmp_path),
+        runner.benchmark_run_lock(tmp_path, create=False),
     ):
         pass
 

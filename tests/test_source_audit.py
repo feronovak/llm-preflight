@@ -839,8 +839,10 @@ def _escaped_quotes(head):
         ("data.toml", _escaped_quotes("model = ")),
         ("app.js", lambda count: "model: [(" * count),
         ("app.ts", lambda count: "const models = [f(), " * count + "]" * count),
+        ("open.js", lambda count: "models = [f /*\n" * count),
+        ("deep.js", lambda count: "models = [f((a)(a)(a)(a)(a)\n" * count),
     ],
-    ids=["python", "json", "toml", "javascript", "typescript"],
+    ids=["python", "json", "toml", "javascript", "typescript", "comments", "deep"],
 )
 def test_scan_time_grows_linearly(tmp_path, assert_linear_time, name, build):
     def scan(text):

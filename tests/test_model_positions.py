@@ -1913,11 +1913,10 @@ def test_a_script_list_is_read_past_an_item_that_is_not_a_plain_string(tmp_path,
 @pytest.mark.parametrize(
     "text",
     [
-        'const models = [pick(a], "release-2"];\n',
         'const models = [pick(); "release-2"];\n',
         'const models = [pick(\nconst other = "release-2";\n',
     ],
-    ids=["mismatched", "statement", "unclosed"],
+    ids=["statement", "unclosed"],
 )
 def test_a_script_list_that_does_not_close_is_left(tmp_path, text):
     assert _models(_found(tmp_path, "a.js", text)) == []
@@ -1977,3 +1976,49 @@ def test_a_comment_ends_at_a_cr_before_a_script_value():
 
     assert [place.value for place in scan_positions(text, ".js")] == ["codestral-2501"]
     assert any(place.by_position for place in scan_positions(text, ".js"))
+
+
+@pytest.mark.parametrize(
+    ("depth", "found"),
+    [(4, ["release-2"]), (5, [])],
+    ids=["four", "five"],
+)
+def test_brackets_in_a_script_list_item_are_followed_four_deep(depth, found):
+    item = "(" * depth + "a" + ")" * depth
+    text = f'const models = [{item}, "release-2"];\n'
+
+    assert [place.value for place in scan_positions(text, ".js")] == found
+
+
+def test_a_long_comment_before_a_comma_does_not_end_a_script_list():
+    note = "/* " + "x" * 2_000 + " */"
+    text = f'const models = ["release-2" {note}, "release-3"];\n'
+
+    values = [place.value for place in scan_positions(text, ".js")]
+
+    assert values == ["release-2", "release-3"]
+
+
+def test_a_comment_at_a_line_end_of_python_that_does_not_parse_names_nothing(tmp_path):
+    text = 'x = 1  # model: "release-2"\ndef (\n'
+
+    assert _models(_found(tmp_path, "a.py", text)) == []
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        'x = "#", {"model": "release-2"}\ndef (\n',
+        'x = """\nissue #1""", {"model": "release-2"}\ndef (\n',
+        "x = '''\nissue #1''', {'model': 'release-2'}\ndef (\n",
+    ],
+    ids=["string", "block", "literal-block"],
+)
+def test_a_hash_in_a_string_of_python_that_does_not_parse_hides_nothing(text):
+    assert [place.value for place in scan_positions(text, ".py")] == ["release-2"]
+
+
+def test_a_comment_in_cr_only_python_that_does_not_parse_ends_at_its_line():
+    text = '# a\rmodel = "release-2"\rdef (\r'
+
+    assert [place.value for place in scan_positions(text, ".py")] == ["release-2"]

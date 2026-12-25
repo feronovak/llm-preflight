@@ -391,6 +391,7 @@ def replayed_route(monkeypatch, path):
     return seen[0]["models"][0]["base_url"]
 
 
+@pytest.mark.usefixtures("own_results")
 def test_replay_restores_a_meta_route_saved_masked(tmp_path, monkeypatch):
     path = saved_result(tmp_path, [META_ROUTE])
     assert replayed_route(monkeypatch, path) == META_ROUTE

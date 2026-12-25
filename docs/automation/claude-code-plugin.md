@@ -59,6 +59,11 @@ The warning names a model only when the bundled tables hold it. For any other
 model ID it says `an unknown model ID at <path>:<line>`. A plugin from before
 2.32.6 with a newer CLI says `model ID None` there; update the plugin.
 
+For a model built at run time, or a model value the scan skipped, the warning
+gives only the path and line. An older plugin with a newer CLI says
+`None in <path>` there; update the plugin. Another value on the same line is
+not a new result.
+
 ## Repeated results
 
 A session hears about one result once. The hook keeps a digest of each reported

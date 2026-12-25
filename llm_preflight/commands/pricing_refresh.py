@@ -8,26 +8,13 @@ from pathlib import Path
 from typing import Any
 
 from .. import catalog as model_catalog
-from ..config import apply_model_aliases, load_config
+from ..config import apply_model_aliases, load_config, load_json
 from ..pricing import (
     pricing_coverage_report,
     pricing_freshness_report,
     resolve_pricing,
 )
 from . import common
-
-
-def _require_alias_objects(config: dict[str, Any]) -> None:
-    used = [model for model in config.get("models", []) if isinstance(model, str)]
-    if not used:
-        return
-    aliases = config.get("aliases")
-    if not isinstance(aliases, dict):
-        aliases = {}
-    for name in dict.fromkeys(used):
-        alias = aliases.get(name)
-        if not isinstance(alias, dict) or "model" not in alias:
-            raise ValueError(f"aliases.{name} must be an object with 'model'")
 
 
 def _with_priced_rows(
@@ -55,7 +42,6 @@ def pricing_refresh_main(argv: list[str]) -> None:
     if args.max_age_days < 0:
         parser.error("--max-age-days must be zero or greater")
     config = load_config(args.config)
-    _require_alias_objects(config)
     resolved = apply_model_aliases(config)
     providers = {args.provider} if args.provider else {"openrouter"}
     sources = [
@@ -99,7 +85,8 @@ def pricing_refresh_main(argv: list[str]) -> None:
         ),
     }
     if args.write:
-        common.write_json(args.config, _with_priced_rows(config, models), force=True)
+        updated = _with_priced_rows(load_json(args.config), models)
+        common.write_json(args.config, updated, force=True)
     print(
         json.dumps(payload, indent=2)
         if args.json

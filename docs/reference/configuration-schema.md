@@ -24,6 +24,10 @@ checked, not only the selected ones. Names starting with `_` are yours, for note
 and are not checked. Nor is what is inside `provider_options`, `headers`,
 `capabilities` and `catalog_metadata`.
 
+With `--env`, the config with that environment over it needs the same required
+settings as the file, and each of its prompts needs `name` and `prompt`;
+`prompt_file` is not read inside an environment.
+
 ## Top-level keys
 
 | Key | Default | Meaning |

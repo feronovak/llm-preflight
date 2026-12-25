@@ -751,7 +751,7 @@ def test_priced_alias_in_environment_is_not_edited(
         {"prod": {"models": [{"provider": {"a": 1}, "model": "gpt-4o"}]}},
     ],
 )
-def test_malformed_environments_do_not_crash(
+def test_malformed_environments_are_a_config_error(
     environments, rows, spend, repo, monkeypatch, capsys
 ):
     _contract(
@@ -759,12 +759,12 @@ def test_malformed_environments_do_not_crash(
         {"provider": "openai", "model": "gpt-4o"},
         environments=environments,
     )
-    code, result, err = _run(monkeypatch, capsys, repo)
-    assert code == 0 and "Traceback" not in err
-    assert result["decision"] == "inconclusive" and spend["benchmark"] == 0
+    code, _, err = _run(monkeypatch, capsys, repo)
+    assert code == 2 and "Traceback" not in err
+    assert "environments" in err and spend["benchmark"] == 0
 
 
-def test_unused_alias_with_non_string_provider_does_not_crash(
+def test_unused_alias_with_non_string_provider_is_a_config_error(
     rows, spend, repo, monkeypatch, capsys
 ):
     _contract(
@@ -772,9 +772,9 @@ def test_unused_alias_with_non_string_provider_does_not_crash(
         {"provider": "openai", "model": "gpt-4o"},
         aliases={"u": {"provider": ["x"], "model": "gpt-4o"}},
     )
-    code, result, err = _run(monkeypatch, capsys, repo)
-    assert code == 0 and "Traceback" not in err
-    assert result["decision"] == "inconclusive" and spend["benchmark"] == 0
+    code, _, err = _run(monkeypatch, capsys, repo)
+    assert code == 2 and "Traceback" not in err
+    assert "'aliases.u.provider' must be" in err and spend["benchmark"] == 0
 
 
 @pytest.mark.parametrize("extra", [{"provider": "openrouter"}, {}])

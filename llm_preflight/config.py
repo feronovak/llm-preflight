@@ -313,55 +313,63 @@ def validate_config_shape(config: Any) -> None:
     _CONFIG(config, "")
 
 
-def load_config(path: Path) -> dict[str, Any]:
-    config = json.loads(path.read_text(encoding="utf-8"))
-    validate_config_shape(config)
-    config_dir = path.parent.resolve()
+def _read_prompt_file(prompt: dict[str, Any], index: int, config_dir: Path) -> str:
+    if "prompt" in prompt:
+        raise ValueError(f"prompts[{index}] must use either 'prompt' or 'prompt_file'")
+    prompt_file = prompt["prompt_file"]
+    if not prompt_file:
+        raise ValueError(f"prompts[{index}] requires a non-empty 'prompt_file'")
+    prompt_path = Path(prompt_file)
+    if prompt_path.is_absolute():
+        raise ValueError(f"prompts[{index}].prompt_file must be relative")
+    resolved = (config_dir / prompt_path).resolve()
+    if config_dir != resolved and config_dir not in resolved.parents:
+        raise ValueError(
+            f"prompts[{index}].prompt_file must stay within the config directory"
+        )
+    if not resolved.is_file():
+        raise ValueError(
+            f"prompts[{index}].prompt_file does not exist or is not a file"
+        )
+    return resolved.read_text(encoding="utf-8")
+
+
+def _require_settings(config: dict[str, Any]) -> None:
+    """Refuse a config that lacks a setting a command reads without asking.
+
+    Checked as loaded and again with an environment over it.
+    """
     prompts = config.get("prompts", [])
     if "prompt" not in config and not prompts:
         raise ValueError("config requires 'prompt' or 'prompts'")
-    prompt_names = []
     for index, prompt in enumerate(prompts):
         if not prompt.get("name"):
             raise ValueError(f"prompts[{index}] requires 'name'")
-        if "prompt_file" in prompt:
-            if "prompt" in prompt:
-                raise ValueError(
-                    f"prompts[{index}] must use either 'prompt' or 'prompt_file'"
-                )
-            prompt_file = prompt["prompt_file"]
-            if not prompt_file:
-                raise ValueError(f"prompts[{index}] requires a non-empty 'prompt_file'")
-            prompt_path = Path(prompt_file)
-            if prompt_path.is_absolute():
-                raise ValueError(f"prompts[{index}].prompt_file must be relative")
-            resolved_prompt_path = (config_dir / prompt_path).resolve()
-            if config_dir != resolved_prompt_path and config_dir not in (
-                resolved_prompt_path.parents
-            ):
-                raise ValueError(
-                    f"prompts[{index}].prompt_file must stay within the config directory"
-                )
-            if not resolved_prompt_path.is_file():
-                raise ValueError(
-                    f"prompts[{index}].prompt_file does not exist or is not a file"
-                )
-            prompt["prompt"] = resolved_prompt_path.read_text(encoding="utf-8")
         if not prompt.get("prompt"):
             raise ValueError(f"prompts[{index}] requires a non-empty 'prompt'")
-        prompt_names.append(prompt["name"])
-    if len(prompt_names) != len(set(prompt_names)):
-        raise ValueError("custom prompt names must be unique")
     if not config.get("models") and not config.get("discovery"):
         raise ValueError("config requires 'models' or 'discovery'")
     aliases = config.get("aliases", {})
     for index, model in enumerate(config.get("models", [])):
-        if isinstance(model, str):
-            if model not in aliases:
-                raise ValueError(f"models[{index}] references unknown alias {model!r}")
-            continue
-        if "model" not in model:
-            raise ValueError(f"models[{index}] requires 'model'")
+        entry = aliases.get(model) if isinstance(model, str) else model
+        if not isinstance(entry, dict):
+            raise ValueError(f"models[{index}] references unknown alias {model!r}")  # noqa: TRY004
+        if "model" not in entry:
+            where = f"aliases.{model}" if isinstance(model, str) else f"models[{index}]"
+            raise ValueError(f"{where} requires 'model'")
+
+
+def load_config(path: Path) -> dict[str, Any]:
+    config = json.loads(path.read_text(encoding="utf-8"))
+    validate_config_shape(config)
+    config_dir = path.parent.resolve()
+    for index, prompt in enumerate(config.get("prompts", [])):
+        if "prompt_file" in prompt:
+            prompt["prompt"] = _read_prompt_file(prompt, index, config_dir)
+    _require_settings(config)
+    names = [prompt["name"] for prompt in config.get("prompts", [])]
+    if len(names) != len(set(names)):
+        raise ValueError("custom prompt names must be unique")
     _prepare_config_image_inputs(config, config_dir)
     return config
 
@@ -785,10 +793,12 @@ def apply_environment(config: dict[str, Any], name: str | None) -> dict[str, Any
     environments = config.get("environments", {})
     if name not in environments:
         raise ValueError(f"unknown environment {name!r}")
+    _OBJECT(environments[name], f"environments.{name}")
     updated = copy.deepcopy(config)
     for key, value in environments[name].items():
         updated[key] = copy.deepcopy(value)
     _drop_null_prompt(updated)
+    _require_settings(updated)
     return updated
 
 

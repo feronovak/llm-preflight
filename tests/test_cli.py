@@ -8724,13 +8724,17 @@ def _run_catalog_test(monkeypatch, tmp_path, approved):
     cli.main()
 
 
-def test_catalog_test_keeps_a_numeric_approved_model_id(monkeypatch, tmp_path):
+def test_catalog_test_refuses_a_numeric_approved_model_id(
+    monkeypatch, tmp_path, capsys
+):
     approved = {"models": [{"provider": "mock", "model": 5}]}
 
-    _run_catalog_test(monkeypatch, tmp_path, approved)
+    with pytest.raises(SystemExit) as raised:
+        _run_catalog_test(monkeypatch, tmp_path, approved)
 
-    written = json.loads((tmp_path / "out.json").read_text(encoding="utf-8"))
-    assert written["models"] == approved["models"]
+    assert raised.value.code == 2
+    assert "'models[0].model' must be a string" in capsys.readouterr().err
+    assert not (tmp_path / "out.json").exists()
 
 
 def test_catalog_test_names_an_unusable_approved_provider(

@@ -33,6 +33,8 @@ from llm_preflight.config import (
 from llm_preflight.contracts import profile_request_options
 from llm_preflight.mcp import _response
 
+pytestmark = pytest.mark.usefixtures("own_results")
+
 
 def _base() -> dict[str, Any]:
     return {
@@ -612,3 +614,165 @@ def test_every_discovered_row_loads(
 
     assert rows
     validate_config_shape({"prompt": "hi", "models": rows, "discovery": []})
+
+
+_OLD_MODEL = {"provider": "openai", "model": "gpt-4"}
+
+
+@pytest.mark.parametrize("flags", [[], ["--ci"], ["--output", "candidate.json"]])
+@pytest.mark.parametrize(
+    ("extra", "setting"),
+    [
+        ({"repetition": 1}, "repetition"),
+        ({"concurrency": "x"}, "concurrency"),
+        ({"models": [{**_OLD_MODEL, "apikey_env": "X"}]}, "models[0].apikey_env"),
+        ({"environments": {"ci": {"warmup": 1}}}, "environments.ci.warmup"),
+    ],
+)
+def test_migrate_refuses_a_loose_source_config(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    flags: list[str],
+    extra: dict[str, Any],
+    setting: str,
+) -> None:
+    path = _write(tmp_path, {"prompt": "hi", "models": [_OLD_MODEL], **extra})
+
+    code, error = _exit_and_error(["migrate", str(path), *flags], capsys)
+
+    assert code == 2
+    assert f"'{setting}'" in error
+    assert not (tmp_path / "candidate.json").exists()
+
+
+@pytest.mark.parametrize(
+    ("model_id", "provider", "options"),
+    [
+        ("command-light", "cohere", {"service_tier": ["x"]}),
+        ("mistral-large-4", "mistral", {"service_tier": ["x"]}),
+        ("claude-fable-5-1", "anthropic", {"tool_choice": {"type": ["x"]}}),
+        ("kimi-k3.1-pro", "moonshot", {"reasoning_effort": []}),
+        ("MiniMax-M3", "minimax", {"thinking": {"type": ["x"]}}),
+        ("MiniMax-M3", "minimax", {"reasoning_effort": []}),
+    ],
+)
+def test_a_list_where_a_provider_option_is_a_word_is_a_config_error(
+    tmp_path: Path, model_id: str, provider: str, options: dict[str, Any]
+) -> None:
+    config = {
+        "prompt": "hi",
+        "models": [{"provider": provider, "model": model_id}],
+        "request": {"provider_options": {provider: options}},
+    }
+
+    with pytest.raises(ValueError):
+        plan.candidate_plan(_write(tmp_path, config))
+
+
+def test_a_list_as_glm_reasoning_effort_is_a_config_error() -> None:
+    adapter = client.create_client({"provider": "zai", "model": "glm-5.3"}, 1)
+
+    with pytest.raises(ValueError, match="reasoning effort"):
+        adapter.body("hi", {"provider_options": {"zai": {"reasoning_effort": []}}})
+
+
+_MOCK = {"provider": "mock", "model": "m", "response": "ok"}
+
+
+@pytest.mark.parametrize(
+    ("extra", "environment", "message"),
+    [
+        ({"environments": {"_note": "why"}}, "_note", "environments._note"),
+        (
+            {"aliases": {"_note": "why"}, "models": ["_note"]},
+            None,
+            "unknown alias '_note'",
+        ),
+        ({"environments": {"ci": {"models": ["gone"]}}}, "ci", "unknown alias 'gone'"),
+        (
+            {"environments": {"ci": {"models": [{"provider": "mock"}]}}},
+            "ci",
+            "models[0] requires 'model'",
+        ),
+        (
+            {"aliases": {"a": {"provider": "mock"}}, "models": ["a"]},
+            None,
+            "aliases.a requires 'model'",
+        ),
+        (
+            {"environments": {"ci": {"prompts": [{"prompt": "hi"}]}}},
+            "ci",
+            "prompts[0] requires 'name'",
+        ),
+        (
+            {"environments": {"ci": {"prompts": [{"name": "p"}]}}},
+            "ci",
+            "prompts[0] requires a non-empty 'prompt'",
+        ),
+    ],
+)
+def test_an_overlay_or_alias_that_leaves_a_key_out_is_a_config_error(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    extra: dict[str, Any],
+    environment: str | None,
+    message: str,
+) -> None:
+    path = _write(tmp_path, {"prompt": "hi", "models": [_MOCK], **extra})
+    flags = ["--env", environment] if environment else []
+
+    code, error = _exit_and_error([str(path), *flags, "--dry-run"], capsys)
+
+    assert code == 2
+    assert message in error
+
+
+def test_pricing_refresh_keeps_a_prompt_file_config_loadable(tmp_path: Path) -> None:
+    (tmp_path / "p.txt").write_text("hi", encoding="utf-8")
+    config = _base()
+    del config["prompt"]
+    config["prompts"] = [{"name": "p", "prompt_file": "p.txt"}]
+    path = _write(tmp_path, config)
+
+    cli("pricing-refresh", str(path), "--write", "--offline")
+
+    assert json.loads(path.read_text())["prompts"] == config["prompts"]
+    load_config(path)
+
+
+@pytest.mark.parametrize("writer", ["prepare", "test"])
+@pytest.mark.parametrize(
+    ("row", "setting"),
+    [({"note": "x"}, "models[0].note"), ({"model": 5}, "model")],
+)
+def test_catalog_does_not_write_a_config_it_would_refuse(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    writer: str,
+    row: dict[str, Any],
+    setting: str,
+) -> None:
+    monkeypatch.setattr(
+        catalog_commands,
+        "interactive_catalog_candidate_selection",
+        lambda candidates, **_: candidates,
+    )
+    config = _base()
+    config["models"][0].update(catalog_type="text-ready", capabilities={"adapter": "x"})
+    config.update(max_requests=10, max_estimated_cost_usd=1)
+    watch = _write(tmp_path, config)
+    approved = tmp_path / "approved.json"
+    entry = {"provider": "mock", "model": "n", **row}
+    approved.write_text(json.dumps({"models": [entry], "approvals": []}))
+    written = tmp_path / "written.json"
+    flag = "--against" if writer == "prepare" else "--approved"
+
+    code, error = _exit_and_error(
+        ["catalog", writer, str(watch), flag, str(approved), "--output", str(written)],
+        capsys,
+    )
+
+    assert code == 2
+    assert setting in error
+    assert not written.exists()

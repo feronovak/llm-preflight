@@ -31,7 +31,7 @@ from .call_sites import (
     unplaced_note,
     using,
 )
-from .config import apply_model_aliases, apply_smoke_mode
+from .config import apply_model_aliases, apply_smoke_mode, validate_config_shape
 from .model_data import active, active_label
 from .providers import PROVIDER_DEFAULTS, bedrock_region
 from .redaction import redact_secrets
@@ -73,6 +73,7 @@ def load_json_object(path: Path) -> dict[str, Any]:
         raise ValueError("config must list at least one entry under 'models'")
     if not isinstance(config.get("aliases", {}), dict):
         raise ValueError("'aliases' must be an object")  # noqa: TRY004
+    validate_config_shape(config)
     config = apply_model_aliases(config)
     models = config["models"]
     for model in models:

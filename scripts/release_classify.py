@@ -141,6 +141,14 @@ _DOCUMENT: dict[str, Any] = {
     "prices": {"*": {"*": _PRICE_ROW}},
     "call_rules": {"*": {"*": {"*": _CALL_RULE}}},
     "behaviours": {"*": {"*": _BEHAVIOUR_ROW}},
+    "model_families": {
+        "*": {
+            "routes": [_TEXT],
+            "names": {"*": _TEXT},
+            "page_ids": _TEXT,
+            "models_path": (bool,),
+        }
+    },
     "request_lists": {"gemini_thinking_levels": {"*": [_TEXT]}, "*": [_TEXT]},
 }
 

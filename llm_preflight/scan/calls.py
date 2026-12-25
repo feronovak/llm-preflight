@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import ast
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field, replace
 from typing import Any
 
+from ..model_data import provider_for
 from . import python
 from .python import (
     called_shapes,
@@ -835,10 +836,7 @@ _OTHER_SDKS = frozenset({"body", "from_", "thread_id", "to"})
 
 
 def read_calls(
-    text: str,
-    path: str,
-    provider_of: Callable[[str], str | None],
-    outside: Outside = NOTHING_OUTSIDE,
+    text: str, path: str, outside: Outside = NOTHING_OUTSIDE
 ) -> list[Call] | None:
     """The calls of one Python file to judge; None when it does not parse.
 
@@ -857,18 +855,18 @@ def read_calls(
         again = [replace(new, first=old) for old, new in zip(calls, reread)]
     found = []
     for old, new in zip(calls, again):
-        if _counts(old, provider_of):
+        if _counts(old):
             found.append(replace(new, path=path))
         elif _may_count(old):
             found.append(replace(new, path=path, needs_evidence=True))
     return found
 
 
-def _counts(call: Call, provider_of: Callable[[str], str | None]) -> bool:
+def _counts(call: Call) -> bool:
     """Whether a call counts on what its own file shows."""
     if "model" not in call.arguments and not call.unread:
         return False
-    return call.imported or _may_be_providers(call, provider_of)
+    return call.imported or _may_be_providers(call)
 
 
 def _may_count(call: Call) -> bool:
@@ -903,10 +901,10 @@ def with_evidence(
     return [call for call in calls if not call.needs_evidence or call.provider in used]
 
 
-def _may_be_providers(call: Call, provider_of: Callable[[str], str | None]) -> bool:
+def _may_be_providers(call: Call) -> bool:
     """Without the import: the provider's literal model, or an unreadable one
     in a call that passes `max_tokens`, which the SDK requires."""
     model = call.literal("model")
     if model is None:
         return "model" in call.arguments and "max_tokens" in call.arguments
-    return provider_of(model) == call.provider
+    return provider_for(model) == call.provider

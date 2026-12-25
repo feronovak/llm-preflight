@@ -20,7 +20,11 @@ CATALOG = {"_catalog_main", "_models_main", "_watch_new_main", "_approve_model_m
 # The arguments that reach a command, the function they run, and what Ctrl-C prints.
 INTERRUPTS = (
     (["config.json"], "load_config", ARTIFACTS),
-    (["init"], "_init_main", "Setup cancelled; no artifacts saved."),
+    (
+        ["init"],
+        "llm_preflight.commands.init._init_main",
+        "Setup cancelled; no artifacts saved.",
+    ),
     (
         ["catalog", "init"],
         "_catalog_main",
@@ -28,8 +32,8 @@ INTERRUPTS = (
     ),
     (["catalog", "refresh"], "_catalog_main", ARTIFACTS),
     (["models"], "_models_main", ARTIFACTS),
-    (["migrate"], "_migrate_main", ARTIFACTS),
-    (["report"], "_report_main", "Cancelled."),
+    (["migrate"], "llm_preflight.commands.migrate._migrate_main", ARTIFACTS),
+    (["report"], "llm_preflight.commands.report._report_main", "Cancelled."),
     (["attest"], "llm_preflight.commands.attest._attest_main", "Cancelled."),
     (["verify"], "llm_preflight.commands.verify._verify_main", "Cancelled."),
     (["gate"], "llm_preflight.commands.gate._gate_main", "Cancelled."),
@@ -38,11 +42,19 @@ INTERRUPTS = (
         "llm_preflight.commands.canary._canary_main",
         "Cancelled. Requests already sent may be billed.",
     ),
-    (["draft-contract"], "_draft_contract_main", ARTIFACTS),
-    (["retirement-pr"], "_retirement_pr_main", ARTIFACTS),
+    (
+        ["draft-contract"],
+        "llm_preflight.commands.draft_contract._draft_contract_main",
+        ARTIFACTS,
+    ),
+    (
+        ["retirement-pr"],
+        "llm_preflight.commands.retirement_pr._retirement_pr_main",
+        ARTIFACTS,
+    ),
     (
         ["pricing-refresh"],
-        "_pricing_refresh_main",
+        "llm_preflight.commands.pricing_refresh._pricing_refresh_main",
         "Pricing refresh cancelled; no files changed.",
     ),
     (["watch-new"], "_watch_new_main", ARTIFACTS),

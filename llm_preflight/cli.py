@@ -1,30 +1,21 @@
 from __future__ import annotations
 
 import argparse
-import copy
-import hashlib
 import importlib
 import json
-import os
-import re
 import shlex
-import subprocess  # nosec B404 - only CalledProcessError is used
 import sys
-import tempfile
-from datetime import date
 from pathlib import Path
 from typing import Any, NamedTuple
 
 from . import (
     __version__,
     constants,
-    contract_draft,
     doctor,
     env,
     model_data,
     redaction,
     reporting,
-    retirement_pr,
     runner,
 )
 from . import catalog as model_catalog
@@ -37,10 +28,6 @@ from .approval import (
     verify_approval_receipt,
     write_approval_receipt,
 )
-from .attestation import (
-    load_record,
-    verify_record,
-)
 from .change_plan import git_change_plan, unreadable_note
 from .client import PROVIDER_DEFAULTS
 from .commands import catalog as catalog_commands
@@ -49,7 +36,6 @@ from .contracts import (
     check_contract,
     contract_fixtures_declared,
 )
-from .env import resolve_config_env_file
 from .features import (
     apply_environment,
     apply_migration_check,
@@ -60,115 +46,29 @@ from .features import (
     load_json,
     matrix_report,
 )
-from .git import run_git
-from .migrate import build_report as build_migrate_report
-from .migrate import exit_code as migrate_exit_code
-from .migrate import exit_decision as migrate_exit_decision
-from .migrate import format_report as format_migrate_report
 from .migrate import models_data_flag
 from .pricing import (
     annotate_coverage,
     pricing_check_passes,
     pricing_coverage_report,
-    pricing_freshness_report,
-    resolve_pricing,
 )
 from .redaction import (
     mask_base_urls,
     redact_secrets,
 )
-from .reporting import render_card_svg, render_job_summary, render_report_html
 from .retirements import (
     ci_decision,
-    cleared_retirement,
-    output_fields,
-    retirement_verdict,
 )
 from .runner import (
-    benchmark_run_lock,
     canonical_test_selector,
     load_config,
     require_prompt_selection,
     select_custom_prompt,
-    selected_profiles,
     validate_config_shape,
     validate_config_validations,
     validate_prompt_type,
 )
 from .source_audit import scan_source
-
-INSTRUCTION_BLOCK_START = "<!-- llm-preflight:agent-instructions:v1:start -->"
-INSTRUCTION_BLOCK_END = "<!-- llm-preflight:agent-instructions:v1:end -->"
-_INSTRUCTION_BLOCK = """<!-- llm-preflight:agent-instructions:v1:start -->
-## LLM preflight operating rules
-
-Before changing a model ID, provider call, prompt, parser, or tool definition:
-
-1. Read the benchmark configuration and preserve the deployed contract unless a
-   contract change is explicitly approved.
-2. Run `--doctor`, `--pricing-check`, and `--dry-run` before any live benchmark.
-   When the config declares response fixtures or tools, also run
-   `--contract-check` without provider access.
-   Report the dry-run `retirements` decision with the plan.
-   Report `models_data` and any `bundled_status` from the `--json` output.
-3. Treat a validator failure as evidence, not a reason to weaken the validator.
-   Inspect a saved response or make an explicitly approved contract change.
-4. Do not infer a provider for an unknown model ID; use `provider:model`.
-5. Do not approve a model, raise a spend limit, or start paid work without
-   explicit user approval.
-6. Surface every `blocking_warnings` entry verbatim, then run
-   `llm-preflight CONFIG --doctor --json` before paid work or approval.
-
-This block is managed by `llm-preflight init --agent-instructions PATH`.
-<!-- llm-preflight:agent-instructions:v1:end -->"""
-
-
-def _render_instruction_block(current: str) -> str:
-    starts = current.count(INSTRUCTION_BLOCK_START)
-    ends = current.count(INSTRUCTION_BLOCK_END)
-    if starts == 0 and ends == 0:
-        separator = "" if not current or current.endswith("\n") else "\n"
-        return f"{current}{separator}{_INSTRUCTION_BLOCK}\n"
-    if starts != 1 or ends != 1:
-        raise ValueError("instruction file has incomplete or duplicate managed markers")
-    start = current.index(INSTRUCTION_BLOCK_START)
-    end = current.index(INSTRUCTION_BLOCK_END)
-    if end < start:
-        raise ValueError("instruction file has managed markers in the wrong order")
-    end += len(INSTRUCTION_BLOCK_END)
-    return f"{current[:start]}{_INSTRUCTION_BLOCK}{current[end:]}"
-
-
-def _prepare_instruction_block(path: Path) -> tuple[str, str]:
-    if path.exists() and path.is_dir():
-        raise ValueError(
-            "agent instruction destination must be a file, not a directory"
-        )
-    if path.is_symlink():
-        raise ValueError(
-            "agent instruction destination is a symbolic link; refusing to replace it"
-        )
-    current = path.read_text(encoding="utf-8") if path.exists() else ""
-    return current, _render_instruction_block(current)
-
-
-def _write_instruction_block(path: Path, content: str) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    mode = path.stat().st_mode & 0o777 if path.exists() else 0o644
-    descriptor, temporary_name = tempfile.mkstemp(
-        prefix=f".{path.name}.", dir=path.parent, text=True
-    )
-    temporary_path = Path(temporary_name)
-    try:
-        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
-            os.fchmod(handle.fileno(), mode)
-            handle.write(content)
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.replace(temporary_path, path)
-    finally:
-        if temporary_path.exists():
-            temporary_path.unlink()
 
 
 def format_progress_event(event: dict[str, Any], color: bool = False) -> str:
@@ -377,368 +277,6 @@ def _load_quick_env_file(args: argparse.Namespace) -> None:
     env.load_env_file(env_file)
 
 
-def _starter_config() -> dict[str, Any]:
-    return {
-        "name": "first-run",
-        "prompt": "Reply with ok.",
-        "validation": {"exact": "ok"},
-        "models": [
-            {
-                "name": "local-mock",
-                "provider": "mock",
-                "model": "local",
-                "response": "ok",
-                "input_cost_per_million": 0,
-                "output_cost_per_million": 0,
-            }
-        ],
-        "repetitions": 1,
-        "warmups": 0,
-        "save_responses": False,
-    }
-
-
-def _starter_request(provider: str) -> dict[str, Any]:
-    request = dict(common.SMOKE_REQUEST)
-    if provider != "mistral":
-        request.pop("provider_options")
-    return request
-
-
-def _provider_starter_config(
-    provider: str, model: str, api_key_env: str, env_file: str | None = None
-) -> dict[str, Any]:
-    if provider == "foundry":
-        raise ValueError(
-            "no starter for foundry: every resource has its own base_url; "
-            "copy examples/foundry-mai-thinking-1.json and set base_url"
-        )
-    if provider == "bedrock":
-        raise ValueError(
-            "no starter for bedrock: every Region has its own base_url; "
-            "copy examples/bedrock-amazon-ergo-1.0.json and set base_url"
-        )
-    if provider not in PROVIDER_DEFAULTS or provider in {"mock", "openai_compatible"}:
-        raise ValueError(f"unsupported starter provider {provider!r}")
-    if not model.strip():
-        raise ValueError("--model must not be empty")
-    if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", api_key_env):
-        raise ValueError("--api-key-env must be a valid environment variable name")
-    config: dict[str, Any] = {
-        "name": f"{provider}-starter",
-        "prompt": "Reply with ok.",
-        "validation": {"exact": "ok"},
-        "validation_fixtures": [
-            {"name": "accepted-label", "response": "ok", "expect": "pass"},
-            {"name": "rejected-label", "response": "not ok", "expect": "fail"},
-        ],
-        "models": [
-            {
-                "name": f"{provider}-{model}",
-                "provider": provider,
-                "model": model,
-                "api_key_env": api_key_env,
-            }
-        ],
-        "repetitions": 1,
-        "warmups": 0,
-        "concurrency": 1,
-        "max_requests": 3,
-        "max_estimated_cost_usd": 0.05,
-        "save_responses": "failures",
-        "request": _starter_request(provider),
-    }
-    if env_file is not None:
-        config["env_file"] = env_file
-    return config
-
-
-def _write_env_example(path: Path, api_key_env: str) -> None:
-    if path.is_symlink():
-        raise ValueError(f"{path} is a symbolic link; refusing to write through it")
-    try:
-        with path.open("x", encoding="utf-8") as handle:
-            handle.write(
-                "# Set this value locally or as a CI secret. "
-                "Never commit real credentials.\n"
-                f'{api_key_env}=""\n'
-            )
-    except FileExistsError as exc:
-        raise ValueError(f"{path} already exists; refusing to overwrite it") from exc
-
-
-def _refresh_hint(instructions: Path) -> str:
-    """How to rewrite the managed block without overwriting a benchmark config."""
-    unused = Path("unused-benchmark.json")
-    number = 1
-    while unused.exists() or unused.is_symlink():
-        number += 1
-        unused = Path(f"unused-benchmark-{number}.json")
-    command = (
-        f"{common.display_command()} init {unused} "
-        f"--agent-instructions {shlex.quote(str(instructions))}"
-    )
-    return (
-        f"To refresh it, run `{redaction.printable(command)}`, then delete {unused}. "
-        "Do not use --force on your own config: it overwrites it."
-    )
-
-
-def _warn_retired_model(provider: str, model: str) -> None:
-    """Say on stderr that a new starter names a retired or retiring model."""
-    today = retirement_data.today_utc()
-    verdict = retirement_verdict(provider, model, today)
-    if verdict["status"] not in {"retired", "retiring"}:
-        name = f"{provider}:{model}"
-        entry = {**verdict, **output_fields(provider, model, verdict, today, None)}
-        message = cleared_retirement(name, entry)
-        overlay = model_data.active()
-        if (
-            overlay is not None
-            and entry.get("bundled_status") in {"retired", "retiring"}
-            and entry["status"] == "stale"
-        ):
-            message = (
-                f"{name} is {entry['bundled_status']} in the bundled snapshot; "
-                f"the row in {overlay.label} is stale"
-            )
-        if message:
-            print(
-                redact_secrets(redaction.printable(f"Overlay: {message}")),
-                file=sys.stderr,
-            )
-        return
-    line = f"Warning: {provider}:{model} is {reporting.retirement_phrase(verdict)}"
-    if verdict.get("replacement_status") in {"retired", "retiring"}:
-        line += f"; {verdict['replacement']} is itself {verdict['replacement_status']}"
-    print(redact_secrets(redaction.printable(line)), file=sys.stderr)
-
-
-def _init_main(argv: list[str]) -> None:
-    parser = common.Parser(prog=f"{common.display_command()} init")
-    parser.add_argument("path", nargs="?", type=Path, default=Path("benchmark.json"))
-    parser.add_argument("--template", choices=("mock", "provider"), default="mock")
-    parser.add_argument("--provider")
-    parser.add_argument("--model")
-    parser.add_argument("--api-key-env")
-    parser.add_argument(
-        "--env-file",
-        type=Path,
-        help="reference an existing env file relative to the new benchmark config",
-    )
-    parser.add_argument(
-        "--interactive",
-        action="store_true",
-        help="prompt for a provider starter configuration and optional env-file reference",
-    )
-    parser.add_argument("--write-env-example", action="store_true")
-    parser.add_argument(
-        "--agent-instructions",
-        type=Path,
-        help="opt in to a managed preflight block in this instruction file",
-    )
-    parser.add_argument(
-        "--check",
-        action="store_true",
-        help="check the managed instruction block for drift without writing files",
-    )
-    parser.add_argument("--force", action="store_true")
-    args = parser.parse_args(argv)
-    if args.interactive:
-        if args.template != "provider":
-            parser.error("--interactive requires --template provider")
-        entered_path = common.interactive_input(
-            f"Benchmark config path [{args.path}]: "
-        ).strip()
-        if entered_path:
-            args.path = Path(entered_path)
-        for attribute, label in (
-            ("provider", "Provider"),
-            ("model", "Model"),
-            ("api_key_env", "API key environment variable"),
-        ):
-            if getattr(args, attribute) is None:
-                value = common.interactive_input(f"{label}: ").strip()
-                if not value:
-                    parser.error(f"{label.lower()} is required")
-                setattr(args, attribute, value)
-        if args.env_file is None:
-            entered_env_file = common.interactive_input(
-                "Existing env file relative to the config (blank for default): "
-            ).strip()
-            if entered_env_file:
-                args.env_file = Path(entered_env_file)
-    if args.check:
-        if args.agent_instructions is None:
-            parser.error("--check requires --agent-instructions PATH")
-        current, expected = _prepare_instruction_block(args.agent_instructions)
-        if current != expected:
-            print("Managed agent instruction block has drifted.", file=sys.stderr)
-            print(_refresh_hint(args.agent_instructions), file=sys.stderr)
-            raise SystemExit(1)
-        print("Managed agent instruction block is current.")
-        return
-    if (
-        args.agent_instructions is not None
-        and args.agent_instructions.resolve() == args.path.resolve()
-    ):
-        parser.error("--agent-instructions must differ from the benchmark config path")
-    if args.path.exists() and args.path.is_dir():
-        parser.error("destination must be a file, not a directory")
-    if args.template == "mock":
-        if args.write_env_example:
-            parser.error("--write-env-example requires --template provider")
-        if any((args.provider, args.model, args.api_key_env, args.env_file)):
-            parser.error("provider options require --template provider")
-        config = _starter_config()
-        live = False
-    else:
-        if not all((args.provider, args.model, args.api_key_env)):
-            parser.error(
-                "--template provider requires --provider, --model and --api-key-env"
-            )
-        try:
-            if args.env_file is not None:
-                resolve_config_env_file(args.path, {"env_file": str(args.env_file)})
-            config = _provider_starter_config(
-                args.provider,
-                args.model,
-                args.api_key_env,
-                str(args.env_file) if args.env_file is not None else None,
-            )
-        except ValueError as exc:
-            parser.error(str(exc))
-        # Read before anything is written: an invalid file stops the command.
-        overlay = common.load_models_data(parser, None)
-        live = True
-    if args.path.exists() and not args.force:
-        parser.error(f"{args.path} already exists; refusing to overwrite it")
-    if args.force and args.path.is_symlink():
-        parser.error(f"{args.path} is a symbolic link; refusing to replace it")
-    env_example = args.path.parent / ".env.example"
-    if args.write_env_example and env_example.is_symlink():
-        parser.error(f"{env_example} is a symbolic link; refusing to write through it")
-    if args.write_env_example and env_example.exists():
-        parser.error(f"{env_example} already exists; refusing to overwrite it")
-    instruction_content: str | None = None
-    if args.agent_instructions is not None:
-        _, instruction_content = _prepare_instruction_block(args.agent_instructions)
-    common.write_json(args.path, config, force=args.force)
-    if args.write_env_example:
-        _write_env_example(env_example, args.api_key_env)
-    if instruction_content is not None:
-        _write_instruction_block(args.agent_instructions, instruction_content)
-    command = common.display_command()
-    print(f"Created {args.path}")
-    if live:
-        print("Live provider starter: review the plan before paid requests.")
-        print(f"Next: {command} {args.path} --contract-check")
-        print(f"Then: {command} {args.path} --doctor")
-        print(f"Then: {command} {args.path} --smoke --dry-run")
-        with model_data.applied(overlay):
-            _warn_retired_model(args.provider, args.model)
-    else:
-        print(f"Run the no-key demo: {command} {args.path} --no-save")
-        print(f"Explore interactively: {command} {args.path} --interactive")
-
-
-def _require_alias_objects(config: dict[str, Any]) -> None:
-    used = [model for model in config.get("models", []) if isinstance(model, str)]
-    if not used:
-        return
-    aliases = config.get("aliases")
-    if not isinstance(aliases, dict):
-        aliases = {}
-    for name in dict.fromkeys(used):
-        alias = aliases.get(name)
-        if not isinstance(alias, dict) or "model" not in alias:
-            raise ValueError(f"aliases.{name} must be an object with 'model'")
-
-
-def _with_priced_rows(
-    config: dict[str, Any], priced: list[dict[str, Any]]
-) -> dict[str, Any]:
-    """Put each priced row back where it came from: alias definition or list slot."""
-    updated = copy.deepcopy(config)
-    for index, (raw, row) in enumerate(zip(config.get("models", []), priced)):
-        if isinstance(raw, str):
-            updated["aliases"][raw] = row
-        else:
-            updated["models"][index] = row
-    return updated
-
-
-def _pricing_refresh_main(argv: list[str]) -> None:
-    parser = common.Parser(prog=f"{common.display_command()} pricing-refresh")
-    parser.add_argument("config", type=Path)
-    parser.add_argument("--write", action="store_true")
-    parser.add_argument("--json", action="store_true")
-    parser.add_argument("--offline", action="store_true")
-    parser.add_argument("--provider", choices=("openrouter",))
-    parser.add_argument("--max-age-days", type=int, default=30)
-    args = parser.parse_args(argv)
-    if args.max_age_days < 0:
-        parser.error("--max-age-days must be zero or greater")
-    config = load_config(args.config)
-    _require_alias_objects(config)
-    resolved = apply_model_aliases(config)
-    providers = {args.provider} if args.provider else {"openrouter"}
-    sources = [
-        {**source, "limit": 1000, "api_key_env": None}
-        for source in config.get("discovery", [])
-        if source.get("provider") in providers
-    ]
-    if not sources and any(
-        model.get("provider") == "openrouter" for model in resolved.get("models", [])
-    ):
-        sources = [{"provider": "openrouter", "limit": 1000, "api_key_env": None}]
-    catalog: list[dict[str, Any]] = []
-    if not args.offline:
-        for source in sources:
-            catalog.extend(model_catalog.discover_models(source))
-    resolution = resolve_pricing(
-        resolved.get("models", []),
-        {
-            "catalog": catalog,
-            "source_url": "https://openrouter.ai/api/v1/models",
-        }
-        if catalog
-        else None,
-    )
-    models = resolution["models"]
-    payload = {
-        "ok": True,
-        "changes": resolution["changes"],
-        "written": args.write,
-        "offline": args.offline,
-        "pricing_fingerprint": resolution["fingerprint"],
-        "pricing_warnings": pricing_freshness_report(
-            models,
-            max_age_days=args.max_age_days,
-            enforce_override_freshness=bool(config.get("require_current_pricing")),
-        )["warnings"],
-        "pricing_coverage": pricing_coverage_report(
-            models,
-            max_age_days=args.max_age_days,
-            require_current_pricing=bool(config.get("require_current_pricing")),
-        ),
-    }
-    if args.write:
-        common.write_json(args.config, _with_priced_rows(config, models), force=True)
-    print(
-        json.dumps(payload, indent=2)
-        if args.json
-        else "\n".join(
-            [f"Pricing changes: {len(payload['changes'])}"]
-            + [
-                f"- {change['provider']}:{change['model']}: "
-                f"{change['before']} -> {change['after']}"
-                for change in payload["changes"]
-            ]
-        )
-    )
-
-
 def _live_run_reads_id_as_text(model: dict[str, Any]) -> bool:
     """Whether a live run on this route needs the model ID to be text.
 
@@ -749,384 +287,6 @@ def _live_run_reads_id_as_text(model: dict[str, Any]) -> bool:
         prices = ("input_cost_per_million", "output_cost_per_million")
         return any(model.get(key) is None for key in prices)
     return model.get("provider") == "openai"
-
-
-def _migrate_smoke(path: Path, args: argparse.Namespace) -> dict[str, Any]:
-    """The one paid run: budget, then env file, then the benchmark."""
-    config = planning._migrate_config(path)
-    if "prompt" not in config and not selected_profiles(config, None):
-        raise ValueError("select a custom prompt before running the benchmark")
-    try:
-        planning.check_budget(config)
-    except (TypeError, AttributeError):
-        raise ValueError("candidate config has a value of the wrong type") from None
-    if any(model.get("provider") != "mock" for model in config["models"]):
-        common.load_config_env_file(path, args, config)
-    config["_source_config_path"] = str(path.resolve())
-    selection = {
-        "prompt": None,
-        "tests": None,
-        "environment": None,
-        "migration_check": False,
-        "smoke": False,
-    }
-    try:
-        with benchmark_run_lock(args.output_dir):
-            result = runner.redact_result(
-                runner.run_benchmark(config, selection=selection)
-            )
-    except (TypeError, AttributeError):
-        raise ValueError(
-            "candidate config has a value of the wrong type; a provider request "
-            "may already have been sent"
-        ) from None
-    return {"result": result, "path": str(runner.save_result(result, args.output_dir))}
-
-
-def _migrate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
-    if args.replace and not args.output:
-        parser.error("--replace requires --output")
-    reading = args.run or args.verify_approval_receipt
-    if reading and not args.output:
-        parser.error("--run and --verify-approval-receipt require --output")
-    if reading and args.source:
-        parser.error("--source cannot be combined with --run or the receipt check")
-    if reading and args.replace:
-        parser.error("--replace cannot be combined with --run or the receipt check")
-    if args.no_env_file and args.env_file:
-        parser.error("--no-env-file cannot be combined with --env-file")
-    if (args.env_file or args.no_env_file or args.output_dir) and not args.run:
-        parser.error("--env-file, --no-env-file and --output-dir require --run")
-
-
-def _migrate_main(argv: list[str]) -> None:
-    parser = common.Parser(
-        prog="llm-preflight migrate",
-        description=(
-            "Report which provider-named replacement applies to each retired "
-            "model in a config; with --output, write a candidate config of the "
-            "replacements; with --run and a recorded approval receipt, run the "
-            "bounded smoke on it. Calls no provider without --run"
-        ),
-    )
-    parser.add_argument("config", type=Path, help="benchmark config JSON to inspect")
-    parser.add_argument(
-        "--output",
-        type=Path,
-        help="write the candidate config here, in the config's directory",
-    )
-    parser.add_argument(
-        "--replace", action="store_true", help="overwrite an existing --output file"
-    )
-    parser.add_argument(
-        "--run",
-        action="store_true",
-        help="run the smoke on the existing --output once a receipt verifies",
-    )
-    parser.add_argument(
-        "--verify-approval-receipt",
-        type=Path,
-        help="check this receipt against the existing --output plan",
-    )
-    parser.add_argument("--output-dir", type=Path, help="result directory for --run")
-    parser.add_argument("--env-file", type=Path, help="env file for --run")
-    parser.add_argument(
-        "--no-env-file", action="store_true", help="load no env file for --run"
-    )
-    parser.add_argument(
-        "--ci", action="store_true", help="exit 1 on fail and 3 on inconclusive"
-    )
-    parser.add_argument(
-        "--source",
-        type=Path,
-        help=(
-            "list the SDK calls under this path that use a replaced model; "
-            "defaults to the current directory inside a Git work tree"
-        ),
-    )
-    common.add_require_fresh_argument(parser, "with --ci and without --run")
-    parser.add_argument("--json", action="store_true", help="print the report as JSON")
-    common.add_models_data_argument(parser)
-    args = parser.parse_args(argv)
-    if args.require_fresh_data and (args.run or not args.ci):
-        parser.error("--require-fresh-data needs --ci without --run")
-    _migrate_args(parser, args)
-    args.output_dir = args.output_dir or Path("results")
-    with model_data.applied(common.load_models_data(parser, args.models_data)):
-        _migrate_report(args)
-
-
-def _in_work_tree(path: Path) -> bool:
-    try:
-        answer = run_git(path, "rev-parse", "--is-inside-work-tree").stdout
-    except (OSError, ValueError, subprocess.CalledProcessError):
-        return False
-    return answer.strip() == "true"
-
-
-def _migrate_report(args: argparse.Namespace) -> None:
-    source = args.source
-    reading = args.run or args.verify_approval_receipt
-    if source is None and not reading and _in_work_tree(Path(".")):
-        source = Path(".")
-    report = build_migrate_report(
-        args.config,
-        retirement_data.today_utc(),
-        output=args.output,
-        replace=args.replace,
-        plan_for=planning._migrate_plan,
-        run=args.run,
-        receipt=args.verify_approval_receipt,
-        smoke_for=lambda path: _migrate_smoke(path, args),
-        source=source,
-        source_hint=True,
-    )
-    print(
-        json.dumps(report, indent=2)
-        if args.json
-        else format_migrate_report(
-            report,
-            ci=args.ci,
-            run=args.run,
-            reading=bool(args.verify_approval_receipt),
-            require_fresh=args.require_fresh_data,
-        ),
-        end="\n" if args.json else "",
-    )
-    decision = migrate_exit_decision(report, args.run, args.require_fresh_data)
-    code = migrate_exit_code(decision, args.ci, args.run)
-    if args.ci and args.json and decision != report["decision"]:
-        print(f"Warning: {reporting.STALE_WARNING}.", file=sys.stderr)
-    if code:
-        raise SystemExit(code)
-
-
-def _draft_contract_main(argv: list[str]) -> None:
-    parser = common.Parser(
-        prog="llm-preflight draft-contract",
-        description=(
-            "Read the Python models or a JSON Schema file a project already has "
-            "and print a draft output contract with the source line of every "
-            "rule. The code is read, never imported or run; no provider is "
-            "called; nothing is written without --output"
-        ),
-    )
-    parser.add_argument("path", type=Path, help="project directory or Python file")
-    parser.add_argument(
-        "--target",
-        help=(
-            "model to draft, as FILE or FILE:NAME relative to PATH, or a "
-            "JSON Schema file relative to PATH"
-        ),
-    )
-    parser.add_argument(
-        "--responses",
-        type=Path,
-        help=(
-            "a file or folder of recorded model responses to use as pass "
-            "fixtures (.jsonl is one response per line)"
-        ),
-    )
-    parser.add_argument("--output", type=Path, help="write the draft config here")
-    parser.add_argument(
-        "--replace", action="store_true", help="overwrite an existing --output file"
-    )
-    parser.add_argument("--json", action="store_true", help="print the report as JSON")
-    args = parser.parse_args(argv)
-    if args.replace and not args.output:
-        parser.error("--replace requires --output")
-    if args.output:
-        contract_draft.refuse_output(args.output, args.replace)
-    report = contract_draft.build_report(args.path, args.target, args.responses)
-    if args.output and report["ok"]:
-        contract_draft.write_config(report, args.output, args.replace)
-    report["next_commands"] = contract_draft.next_commands(
-        report, args.path, args.target, args.responses
-    )
-    print(
-        json.dumps(report, indent=2, ensure_ascii=False)
-        if args.json
-        else contract_draft.format_report(report),
-        end="\n" if args.json else "",
-    )
-    code = contract_draft.exit_code(report)
-    if code:
-        raise SystemExit(code)
-
-
-def _retirement_pr_args(
-    parser: argparse.ArgumentParser, args: argparse.Namespace
-) -> None:
-    approving = args.approve_comment is not None
-    if approving and not (args.approver and args.approval_url):
-        parser.error("--approve-comment requires --approver and --approval-url")
-    if (args.approver or args.approval_url) and not approving:
-        parser.error("--approver and --approval-url require --approve-comment")
-    if (args.env_file or args.no_env_file or args.output_dir) and not approving:
-        parser.error(
-            "--env-file, --no-env-file and --output-dir require --approve-comment"
-        )
-    if args.no_env_file and args.env_file:
-        parser.error("--no-env-file cannot be combined with --env-file")
-    if args.allow_dirty and approving:
-        parser.error("--allow-dirty cannot be combined with --approve-comment")
-
-
-def _retirement_pr_main(argv: list[str]) -> None:
-    parser = common.Parser(
-        prog="llm-preflight retirement-pr",
-        description=(
-            "Replace retiring literal model IDs in a repository with the "
-            "provider-named replacement and write a pull request body with a "
-            "pass, fail or inconclusive verdict. Calls no provider unless "
-            "--approve-comment holds a valid approval whose bounds cover the plan"
-        ),
-    )
-    parser.add_argument(
-        "--config", type=Path, help="benchmark config JSON (the contract)"
-    )
-    parser.add_argument(
-        "--source", type=Path, default=Path("."), help="repository to edit"
-    )
-    parser.add_argument(
-        "--body", type=Path, required=True, help="write the PR body here"
-    )
-    parser.add_argument(
-        "--approve-comment",
-        type=Path,
-        help="file holding the '/llm-preflight approve ...' comment; runs the one paid check",
-    )
-    parser.add_argument("--approver", help="login of the commenter")
-    parser.add_argument("--approval-url", help="https URL of the comment")
-    parser.add_argument(
-        "--output-dir", type=Path, help="result directory for the paid check"
-    )
-    parser.add_argument("--env-file", type=Path, help="env file for the paid check")
-    parser.add_argument(
-        "--no-env-file", action="store_true", help="load no env file for the paid check"
-    )
-    parser.add_argument(
-        "--allow-dirty",
-        action="store_true",
-        help="edit a source directory that has uncommitted changes",
-    )
-    parser.add_argument("--json", action="store_true", help="print the result as JSON")
-    args = parser.parse_args(argv)
-    _retirement_pr_args(parser, args)
-    args.output_dir = args.output_dir or Path("results")
-    approval = None
-    if args.approve_comment:
-        text = args.approve_comment.read_bytes()[: retirement_pr.MAX_COMMENT_BYTES + 1]
-        approval = (text.decode("utf-8", "replace"), args.approver, args.approval_url)
-    result = retirement_pr.run(
-        root=args.source,
-        config=args.config,
-        today=retirement_data.today_utc(),
-        plan_for=planning._migrate_plan,
-        smoke_for=lambda path: _migrate_smoke(path, args),
-        approval=approval,
-        allow_dirty=args.allow_dirty,
-    )
-    if result["stage"] != "refused" and result["pr"]:
-        args.body.write_text(retirement_pr.build_body(result), encoding="utf-8")
-    if args.json:
-        print(json.dumps(result, indent=2))
-    else:
-        print(
-            f"Decision: {result['decision']} ({result['reason']}); "
-            f"stage {result['stage']}; {len(result['swaps'])} replaced, "
-            f"{len(result['skipped'])} skipped, "
-            f"{result['paid_requests_made']} provider requests."
-        )
-    code = retirement_pr.exit_status(result)
-    if code:
-        raise SystemExit(code)
-
-
-def _report_main(argv: list[str]) -> None:
-    parser = common.Parser(
-        prog=f"{common.display_command()} report",
-        description="Render a safe offline report from saved result JSON",
-    )
-    parser.add_argument("result", type=Path, help="saved schema-version-1 result JSON")
-    parser.add_argument(
-        "--format",
-        choices=("html", "markdown", "svg"),
-        default="html",
-        help=(
-            "offline HTML report, compact GitHub-flavored Markdown summary, "
-            "or self-contained SVG card"
-        ),
-    )
-    parser.add_argument(
-        "--record",
-        type=Path,
-        help="with --format svg: this result's preflight record, for its valid-until date",
-    )
-    parser.add_argument(
-        "--output",
-        type=Path,
-        help="write to this path instead of standard output",
-    )
-    args = parser.parse_args(argv)
-    if args.record and args.format != "svg":
-        parser.error("--record needs --format svg")
-    if args.output and args.output.exists():
-        for source in (args.result, args.record):
-            # samefile also catches another spelling, a symlink or a hard link.
-            if source and source.exists() and args.output.samefile(source):
-                parser.error(
-                    f"{args.output} is an input file; refusing to overwrite it"
-                )
-    payload = load_json(args.result)
-    if args.format == "svg":
-        today = retirement_data.today_utc()
-        record = _card_record(args.result, args.record, today) if args.record else None
-        rendered = render_card_svg(payload, today=today, record=record)
-    elif args.format == "html":
-        rendered = render_report_html(payload)
-    else:
-        rendered = render_job_summary(payload)
-    if args.output:
-        if args.output.is_symlink():
-            parser.error(
-                f"{args.output} is a symbolic link; refusing to write through it"
-            )
-        args.output.write_text(rendered, encoding="utf-8")
-        print(f"Saved {args.format} report to {args.output}")
-    else:
-        sys.stdout.write(rendered)
-
-
-def _card_record(result_path: Path, record_path: Path, today: date) -> dict[str, Any]:
-    """The verifier's report for an intact record of exactly this result.
-
-    A card never shows a record that fails verification or attests other bytes.
-    A record is untrusted input, so a refusal escapes what it quotes from it.
-    """
-    record = load_record(record_path)
-    report = verify_record(record, record_path, today)
-    if not report["integrity"]["ok"]:
-        raise ValueError(
-            redaction.printable(
-                f"{record_path} fails its integrity check: "
-                f"{report['integrity']['problems'][0]}; run "
-                f"{common.display_command()} verify {shlex.quote(str(record_path))}"
-            )
-        )
-    attested = next(
-        subject["digest"]["sha256"]
-        for subject in record["subject"]
-        if subject["annotations"]["role"] == "result"
-    )
-    if hashlib.sha256(result_path.read_bytes()).hexdigest() != attested:
-        raise ValueError(
-            redaction.printable(
-                f"{record_path} does not attest {result_path}: "
-                "its result digest differs"
-            )
-        )
-    return report
 
 
 _SUBCOMMANDS_EPILOG = """subcommands (run `<subcommand> --help` for its options):
@@ -1211,17 +371,17 @@ _COMMANDS: dict[tuple[str, ...], _Command] = {
     ("attest",): _ATTEST,
     ("verify",): _ATTEST._replace(target="llm_preflight.commands.verify:_verify_main"),
     ("gate",): _ATTEST._replace(target="llm_preflight.commands.gate:_gate_main"),
-    ("report",): _ATTEST._replace(target="llm_preflight.cli:_report_main"),
+    ("report",): _ATTEST._replace(target="llm_preflight.commands.report:_report_main"),
     ("canary",): _ATTEST._replace(
         target="llm_preflight.commands.canary:_canary_main",
         cancelled="Cancelled. Requests already sent may be billed.",
     ),
     ("pricing-refresh",): _Command(
-        "llm_preflight.cli:_pricing_refresh_main",
+        "llm_preflight.commands.pricing_refresh:_pricing_refresh_main",
         "Pricing refresh cancelled; no files changed.",
     ),
     ("init",): _Command(
-        "llm_preflight.cli:_init_main",
+        "llm_preflight.commands.init:_init_main",
         "Setup cancelled; no artifacts saved.",
         "pass --provider, --model and --api-key-env to "
         "init --template provider without --interactive",
@@ -1237,9 +397,13 @@ _COMMANDS: dict[tuple[str, ...], _Command] = {
     ("models",): _Command(
         "llm_preflight.commands.catalog:_models_main", hint=common.IN_A_TERMINAL
     ),
-    ("migrate",): _Command("llm_preflight.cli:_migrate_main"),
-    ("draft-contract",): _Command("llm_preflight.cli:_draft_contract_main"),
-    ("retirement-pr",): _Command("llm_preflight.cli:_retirement_pr_main"),
+    ("migrate",): _Command("llm_preflight.commands.migrate:_migrate_main"),
+    ("draft-contract",): _Command(
+        "llm_preflight.commands.draft_contract:_draft_contract_main"
+    ),
+    ("retirement-pr",): _Command(
+        "llm_preflight.commands.retirement_pr:_retirement_pr_main"
+    ),
     ("watch-new",): _Command(
         "llm_preflight.commands.catalog:_watch_new_alias",
         hint=common.IN_A_TERMINAL,
@@ -1565,7 +729,9 @@ def _run_main(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None
                 parser.error("--init cannot be combined with --audit-source")
             if args.config is not None:
                 parser.error("--init cannot be combined with a benchmark configuration")
-            common.write_json(args.init, _starter_config())
+            from .commands import init as init_command
+
+            common.write_json(args.init, init_command._starter_config())
             command = common.display_command()
             print(f"Created {args.init}")
             print(f"Run the no-key demo: {command} {args.init} --no-save")

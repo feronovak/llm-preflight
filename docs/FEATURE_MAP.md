@@ -42,9 +42,9 @@ module names.
 | `--json` output contract, consumed by CI and the MCP server | live | `cli.py`, `docs/reference/results.md` |
 | Schema-versioned agent decision contract — pass, fail, or inconclusive with remediation and blocking warnings | live | `decision.py`, `runner.py`, `mcp.py` |
 | Secret-safe result provenance — configuration, contract, route, pricing, and combined evidence fingerprints with prompt hashes and spend limits | live | `contracts.py`, `runner.py` |
-| `migrate` — report provider-named replacements for retired models, write a candidate config, and run one bounded smoke with `--run` after a recorded approval receipt | live | `migrate.py`, `cli.py`, `approval.py` |
-| `draft-contract` — draft an output contract from a project's Pydantic, dataclass and TypedDict models or a JSON Schema file, with recorded responses as pass fixtures, with the source line of every rule and no import or run of the code; read-only MCP tool `draft_contract` | live | `contract_draft.py`, `cli.py`, `mcp.py` |
-| `retirement-pr` — replace retiring literal model IDs in a repository with the provider-named replacement and write a pull request body with a `pass`, `fail` or `inconclusive` verdict; the GitHub Action `mode: retirement-pr` opens or updates one draft pull request on a schedule | live | `retirement_pr.py`, `cli.py`, `action.yml`, `docs/guides/retirement-fix-pr.md` |
+| `migrate` — report provider-named replacements for retired models, write a candidate config, and run one bounded smoke with `--run` after a recorded approval receipt | live | `migrate.py`, `commands/migrate.py`, `approval.py` |
+| `draft-contract` — draft an output contract from a project's Pydantic, dataclass and TypedDict models or a JSON Schema file, with recorded responses as pass fixtures, with the source line of every rule and no import or run of the code; read-only MCP tool `draft_contract` | live | `contract_draft.py`, `commands/draft_contract.py`, `mcp.py` |
+| `retirement-pr` — replace retiring literal model IDs in a repository with the provider-named replacement and write a pull request body with a `pass`, `fail` or `inconclusive` verdict; the GitHub Action `mode: retirement-pr` opens or updates one draft pull request on a schedule | live | `retirement_pr.py`, `commands/retirement_pr.py`, `action.yml`, `docs/guides/retirement-fix-pr.md` |
 | `canary run`, `accept` and `compare` — check a frozen contract for silent provider changes from the shape of the answers, never their text | live | `canary.py`, `commands/canary.py`, `docs/guides/canary.md` |
 | `canary approve` — a standing approval with a monthly USD ceiling and request cap for repeated runs, with a ledger; recorded approval, not a paid-run authority by itself | live | `approval.py`, `canary.py`, `commands/canary.py`, `docs/reference/results.md` |
 | Native Microsoft Foundry route for the v1 OpenAI-compatible endpoint, with an optional `deployment` | live | `providers.py`, `client.py`, `docs/reference/cli.md` |
@@ -52,10 +52,10 @@ module names.
 | `llm-preflight mcp --workspace PATH` — start the MCP server from the main command, the same as `llm-preflight-mcp` | live | `cli.py`, `mcp.py`, `docs/automation/mcp.md` |
 | Expiring local approval receipts — bind a review note to one dry-run plan and its bounds, without granting paid-run authority | live | `approval.py`, `plan.py`, `cli.py` |
 | Terminal report — label local mock evidence, exclude mock rankings, suppress incomplete-evidence value recommendations, and label estimated costs | live | `reporting.py`, `runner.py`, `docs/reference/decision.md` |
-| `report` — render saved schema-version-1 evidence as offline HTML or a privacy-filtered Markdown summary | live | `reporting.py`, `cli.py`, `action.yml` |
-| `report --format svg` — a deterministic, self-contained preflight card of a result and, optionally, its record: one verdict band, probe counts, latency, cost when complete, retirement status, and what it does not certify | live | `reporting.py`, `cli.py` |
+| `report` — render saved schema-version-1 evidence as offline HTML or a privacy-filtered Markdown summary | live | `reporting.py`, `commands/report.py`, `action.yml` |
+| `report --format svg` — a deterministic, self-contained preflight card of a result and, optionally, its record: one verdict band, probe counts, latency, cost when complete, retirement status, and what it does not certify | live | `reporting.py`, `commands/report.py` |
 | Proof of preflight — `attest` writes an in-toto test-result record of a saved result, `verify` reports its integrity and freshness separately, and `gate` decides offline whether a fresh, passing CI record matches the current contract, routes and prompts; a config nested too deeply to read is undecided | live | `attestation.py`, `github_actions.py`, `git.py`, `reporting.py`, `commands/attest.py`, `commands/verify.py`, `commands/gate.py`, `docs/guides/proof-of-preflight.md` |
-| Opt-in, versioned agent-instruction block with drift detection | live | `cli.py`, `docs/automation/coding-agents.md` |
+| Opt-in, versioned agent-instruction block with drift detection | live | `commands/init.py`, `docs/automation/coding-agents.md` |
 
 Nothing listed here is gated, partial or deprecated. Work proposed but not
 built lives in the maintainer's private planning, which is not published — see

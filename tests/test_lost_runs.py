@@ -8,6 +8,7 @@ import pytest
 
 from llm_preflight import cli, mcp
 from llm_preflight import compare as comparison
+from llm_preflight import decision as decisions
 from llm_preflight import plan as planning
 from llm_preflight.commands import common
 from llm_preflight.commands import run as run_command
@@ -389,6 +390,61 @@ def test_quick_takes_only_the_limits_from_a_config(tmp_path, monkeypatch, capsys
 
     assert code == 0, err
     assert json.loads(out)["requests"] == 3
+
+
+@pytest.mark.parametrize(
+    ("setting", "refusal"),
+    [
+        ({"max_estimated_cost_usd": 1}, "cannot enforce max_estimated_cost_usd"),
+        ({"require_current_pricing": True}, planning.COVERAGE_REFUSAL),
+    ],
+    ids=["cost-cap", "current-pricing"],
+)
+def test_quick_applies_the_price_limits_of_a_given_config(
+    tmp_path, monkeypatch, capsys, setting, refusal
+):
+    config = _config(tmp_path, **setting)
+    quick = ("--quick", "Reply ok.", "--models", "openai:unpriced-model")
+
+    code, out, err = _cli(
+        monkeypatch, capsys, config, *quick, "--dry-run", "--no-env-file"
+    )
+
+    assert code == 2
+    assert refusal in out + err
+
+
+def _partly_valid_profile_run(tmp_path, monkeypatch, capsys, *args):
+    """A profiled run whose reply passes two of the three cases."""
+    model = {"provider": "mock", "model": "partly", "response": "Paris email"}
+    config = _config(tmp_path, models=[model])
+    run = (config, "--tests", "quick-migration-check", "--no-save")
+    return _cli(monkeypatch, capsys, *run, *args)
+
+
+def test_partly_valid_profile_fails_the_decision(tmp_path, monkeypatch, capsys):
+    code, out, err = _partly_valid_profile_run(
+        tmp_path, monkeypatch, capsys, "--ci", "--json"
+    )
+
+    result = json.loads(out)
+    assert 0.5 < result["models"][0]["profiles"][0]["summary"]["valid_output_rate"] < 1
+    assert result["decision"]["reason_code"] == "contract_failure"
+    assert code == 1, err
+
+
+def test_partly_valid_profile_is_reported_as_failed(tmp_path, monkeypatch, capsys):
+    _, out, err = _partly_valid_profile_run(tmp_path, monkeypatch, capsys)
+
+    rows = [line.split() for line in out.splitlines() if "partly" in line]
+    assert any("FAIL" in row for row in rows), out + err
+    assert not any("PASS" in row for row in rows), out
+
+
+def test_profile_with_no_requests_is_a_failed_model():
+    model = {"profiles": [{"summary": {"requests": 0, "failed": 0}}]}
+
+    assert decisions.model_failed(model)
 
 
 @pytest.mark.parametrize("stop_on", ["any_fail", "test_fail", 1])

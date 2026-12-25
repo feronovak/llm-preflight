@@ -32,6 +32,7 @@ module names.
 | GitHub Marketplace Action — doctor, pricing, and dry-run checks without provider generation by default; adds a privacy-filtered job summary; an explicitly set input is required for a paid smoke; opt-in `attest` and `sign` inputs upload and sign a preflight record of that smoke | live | `action.yml`, `.github/workflows/action-smoke.yml` |
 | Safe provider-breakage and pricing-drift issue intake | live | `.github/ISSUE_TEMPLATE/` |
 | Product comparison guide — local contract preflight versus evaluation, observability, and provider administration | live | `docs/product/when-to-use.md` |
+| Stopped and unsaved paid runs — one entry checks the budget, locks, runs and saves; Ctrl-C or SIGTERM keeps finished results, never as a pass, and a partial file covers a killed run | live | `runner.py`, `private_files.py`, `client.py`, `decision.py`, `commands/run.py` |
 | Pricing and cost reporting plus reviewed-snapshot and current-price coverage gates | live | `pricing.py`, `plan.py`, `runner.py`, `commands/run.py` |
 | Native Kimi, MiniMax, Mistral and Cohere text routes, metadata discovery, reviewed price/setting guards and bounded fixture examples; Mistral Large 4, 5 Flash and 5 Nano are live-measured | live | `providers.py`, `client.py`, `catalog.py`, `docs/guides/native-providers.md` |
 | Native Meta Model API route (`meta`, Muse text models) on its default public URL, with bundled prices and request checks; tested with mocked fixtures only, not live-smoked | live | `providers.py`, `client.py`, `pricing.py`, `docs/guides/native-providers.md` |

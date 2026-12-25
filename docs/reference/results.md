@@ -25,6 +25,45 @@ custom run labels. Model identifiers are escaped and constrained before display.
 The HTML uses inline CSS only; it makes no network requests. Small samples are
 directional and do not establish a universal model ranking.
 
+## Stopped and unsaved runs
+
+This applies to the benchmark command (`llm-preflight CONFIG`, also with
+`--quick`, `--replay` and `--interactive`), not yet to `canary`, `migrate`,
+`catalog` or the MCP server.
+
+While requests are sent, each finished one, warmups included, is appended to
+`<time>-<name>-<id>.partial.jsonl` in the output directory: one JSON object per
+line with `model`, `provider`, `phase` (`warmup` or `measured`), `profile` for a
+test profile, and `sample`. The file is readable by you only, is redacted like a
+result and keeps a response only where `save_responses` would. It is deleted once
+the result is saved. A run that ends in an error after sending requests keeps it
+and names it on stderr. It is not a result: no command reads it. `--no-save` writes
+no such file.
+
+The first Ctrl-C (SIGINT) or SIGTERM stops new attempts, also during a retry
+wait. The run waits up to 5 seconds for open requests, saves the result and exits
+130 or 143. A second signal exits at once and leaves the partial file. A stopped
+result adds:
+
+| Field | Meaning |
+|---|---|
+| `cancelled.signal` | `SIGINT` or `SIGTERM`. |
+| `cancelled.planned`, `cancelled.finished` | Requests planned and finished, warmups included, retries not counted. |
+| `cancelled.unanswered` | Requests sent that got no reply within the wait. The provider may still bill them. |
+
+Its `decision` is `inconclusive` with `reason_code` `run_cancelled`, and
+`cost_confidence` is never `complete`. Finished samples are recorded as usual. A
+model that no request was sent to can be missing from `models`. `--diff` and
+`--baseline` answer `ok: false` for a stopped result, and `models approve`
+refuses it. A signal that arrives after the last reply is still recorded when it
+comes before the result is built. A later one is not recorded; the command still
+exits 130 or 143.
+
+With `--no-save`, a stopped run prints the result JSON to stdout. When the result
+cannot be saved, the run prints it to stdout too and exits 2. It keeps the
+partial file, and names it in the error only when every finished request was
+written to it.
+
 ## Dry-run plan fields
 
 `llm-preflight CONFIG --dry-run --json` prints a plan instead of a result and

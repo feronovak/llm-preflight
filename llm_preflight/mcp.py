@@ -661,8 +661,8 @@ def _call(
         summary = reporting.format_gate(report).splitlines()[0]
         return _tool_result(report, standard=standard, summary=summary)
     if name == "run_preflight":
+        from . import catalog, runner
         from . import plan as planning
-        from . import runner
 
         config_path = _path(arguments["config"], workspace)
         config = _config(config_path)
@@ -714,10 +714,15 @@ def _call(
                 ),
             }
         if live:
-            planning.check_budget(config)
+            # Discovery is read once: the run sends to the models the caps checked.
+            notes: list[dict[str, str]] = []
+            models = catalog.resolve_models(config, notes=notes)
+            planning.check_budget(config, models)
+            control = runner.RunControl(resolved=(models, notes))
             env_path = _env_path(arguments, config_path, workspace, config)
             with _temporary_env(env_path):
-                return _tool_result(runner.run_benchmark(config), standard=standard)
+                result = runner.run_benchmark(config, control=control)
+                return _tool_result(result, standard=standard)
         return _tool_result(runner.run_benchmark(config), standard=standard)
     raise ValueError(f"unknown tool: {name}")
 

@@ -19,6 +19,9 @@ All notable changes to this project are documented here.
 - A model selection that matches nothing in `catalog prepare`, `catalog probe` or the list of models to approve now reads `model selector '...' matched no models`, as in `--interactive`.
 - `catalog prepare` now writes your approved models into the candidate plan, so one run compares new models with them. That run also calls the approved models, so it costs more and counts them toward the request and cost limits. See [model lifecycle commands](docs/reference/cli.md#model-lifecycle-commands).
 - A failed request in a prompt run now records `json_parsing_policy` in its saved sample when the validation reads JSON, as a test run already did. See [output contracts](docs/guides/output-contracts.md).
+- Breaking: a model's `max_tokens_parameter` other than `max_tokens` or `max_completion_tokens` is now refused before any request, with exit 2 (`gate` exits 3, an MCP tool returns an error). Before, the name was sent as written, so a misspelt one left the request without an output limit, and `model` or `messages` broke the request. With `adapter: openai_responses`, delete the setting: that route always sends `max_output_tokens`. See [strict settings](docs/reference/configuration-schema.md#strict-settings).
+- Breaking: a benchmark run that you stop now keeps its finished results. The first Ctrl-C or terminate signal sends no further request, waits up to 5 seconds for open ones, saves what finished and exits 130 (Ctrl-C) or 143 (terminate, new). The result says `cancelled`, its decision is `inconclusive` (`run_cancelled`) and `--diff` and `--baseline` answer `ok: false` for it. A second signal exits at once. Before, Ctrl-C saved nothing. With `--no-save` the stopped result is printed to stdout. See [stopped runs](docs/reference/results.md#stopped-and-unsaved-runs).
+- While a benchmark runs, each finished request is appended to a private `*.partial.jsonl` file in the output directory, which is deleted once the result is saved, so a killed run keeps what was paid for. When the result cannot be saved, it is now printed to stdout and the command exits 2; an output directory that cannot be written is refused before any request. See [stopped runs](docs/reference/results.md#stopped-and-unsaved-runs).
 
 ### Added
 
@@ -103,6 +106,11 @@ All notable changes to this project are documented here.
 - The source scan now counts as `skipped`, without its name, an unknown model under a key that marks a secret and ends in a model word, such as `first_pass_model`, or under such a key in a mapping below a model key. Before, it was neither reported nor counted.
 - A malformed env file line no longer puts its text in the error. The error from the command line, `--doctor` and the MCP server now names only the file and line number, so a mistyped line cannot print an API key.
 - `models approve` keeps the settings from the config that ran: `adapter`, `api_key_env`, `api_version`, `supports_temperature`, `max_tokens_parameter` and the prices the entry holds (yours, or bundled or catalog prices written into it), including cached-input and tiered prices. They were silently left out of the approved entry. Entries approved earlier are not changed, so add the missing settings to them by hand. Also add `headers` by hand, and for a model that `discovery` found, any `api_key_env` or `api_version` set on the discovery source. See [subcommands](docs/reference/cli.md#subcommands).
+- Ctrl-C no longer lets the queued requests of a run, `canary` or `migrate` go on being sent.
+- A run whose config `name` or prompt holds a lone surrogate character is no longer lost after its requests were paid for.
+- A run that ends in an error after sending requests now names the partial file that keeps them.
+- `attest` now lists the tests a stopped run never sent as `warnedTests`, not `failedTests`.
+- A run, also the MCP tool `run_preflight`, now reads its `discovery` sources once, so the request and cost limits are checked against the models that are run.
 
 ### Internal
 

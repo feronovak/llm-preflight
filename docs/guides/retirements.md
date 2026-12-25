@@ -56,7 +56,9 @@ A model is found by where it is, not only by its name:
   `llmmodel`, `modelname`, `model2`), quoted or, in YAML, bare, and the text items of a
   list under it. The direct text entries of a mapping or table under such a key
   are counted as skipped. In YAML the value may be on the line after its key,
-  and a `{...}` or `[...]` may span lines.
+  also as a `>` or `|` block of one line, and a `{...}` or `[...]` may span
+  lines. A block of several lines is not read, also one that lists an ID on
+  each line under `models: |`.
 - JavaScript and TypeScript: the same keys, with a quoted or backtick value or
   a `process.env.X || "default"` default. The value may be on a later line, and
   comments before it or inside a list or object are passed over.
@@ -267,7 +269,9 @@ response, the model with no behaviour row, or `behaviour data` (below). A litera
 `extra_body` is read as part of the request. One that is not read in full can
 replace any argument, so nothing in that call is then more than `may_break`. A name or `**kwargs` is read when the same function, or the
 module as above, binds it once to a literal; if it may change afterwards, is held under a second name or is
-handed to other code, nothing from it is more than `may_break`.
+handed to other code, nothing from it is more than `may_break`. A list copy made
+with `[*name]`, `name.copy()` or `+` shares its messages, so storing it under a
+name or handing it on counts as a second name.
 
 A model's behaviour row has a review date. More than 30 days after it, the row
 never clears a call: a call that would be `ok` or `swap_only` is `needs_review`,

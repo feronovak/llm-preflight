@@ -2411,3 +2411,126 @@ def test_a_loop_over_an_imported_dict_only_reads_its_items(tmp_path, value, resu
     files = {"app.py": caller, "other.py": "import app\nfor k in app.KW:\n    pass\n"}
 
     assert _results(tmp_path, files) == {"app.py": result}
+
+
+def _trimmed(change):
+    return (
+        "h = [{'role': 'user', 'content': 'a'}, "
+        "{'role': 'assistant', 'content': '{'}]\n"
+        f"{change}\nclient.messages.create(model=MODEL, messages=h)"
+    )
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        "t = [*h]\nt[-1]['role'] = 'user'",
+        "t = h.copy()\nt[-1]['role'] = 'user'",
+        "t = h + []\nt[-1]['role'] = 'user'",
+        "t = [] + h\nt[-1].update(role='user')",
+        "[*h][-1]['role'] = 'user'",
+        "for m in [*h]:\n    m['role'] = 'user'",
+        "t = [*h]\nu = [*t]\nu[-1]['role'] = 'user'",
+        "t = (*h,)\nchange(t)",
+        "t = [*h]\nfor m in t:\n    m['role'] = 'user'",
+        "t = [*h]\nprint(len(t))",
+        "t = [*h]\nt.append({})",
+        "t = h.copy()\nt[-1] = {'role': 'user'}",
+        "t = h + [q]\nclient.messages.create(model='claude-sonnet-5-6', messages=t)",
+        "t: list = [*h]\nt[-1]['role'] = 'user'",
+        "d = {'m': [*h]}\nd['m'][-1]['role'] = 'user'",
+    ],
+)
+def test_a_stored_copy_is_never_a_certain_break(tmp_path, change):
+    body = _trimmed(change).replace("MODEL", repr(NEW))
+    sites = _audit(tmp_path, f"import anthropic\n{body}\n")["call_sites"]
+
+    assert _effects(sites[-1]) == {"assistant_prefill": "may_break"}
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        "client.messages.create(model=MODEL, messages=[*h, q])",
+        "h2 = [*h2, q]",
+    ],
+)
+def test_a_copy_that_leaves_the_messages_alone_keeps_the_break(tmp_path, change):
+    body = _trimmed(change).replace("MODEL", repr(NEW))
+    sites = _audit(tmp_path, f"import anthropic\n{body}\n")["call_sites"]
+
+    assert _effects(sites[-1]) == {"assistant_prefill": "breaks"}
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        "t = h + [q]" + " + [q]" * 1000,  # 3.11 cannot parse 3000
+        "t = q + h\nfor m in h:\n    print(m)\nm = h + []\nm[0] = q",
+    ],
+    ids=["long-concatenation", "name-reused"],
+)
+def test_a_copy_of_any_shape_is_judged(tmp_path, change):
+    site = _judged(tmp_path, _trimmed(change))
+
+    assert site["result"] in {"still_breaks", "needs_review"}
+
+
+def test_a_loop_variable_reused_for_a_copy_still_counts_as_a_change(tmp_path):
+    change = "m = h + []\nm[0] = q\nfor m in h:\n    m['role'] = 'user'"
+
+    site = _judged(tmp_path, _trimmed(change))
+
+    assert _effects(site) == {"assistant_prefill": "may_break"}
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        "t = [*h]\nt[-1] |= {'role': 'user'}",
+        "t = h.copy()\nt[-1] |= {'role': 'user'}",
+        "t = h + []\nt[-1] |= {'role': 'user'}",
+        "def f():\n    global t\n    t = [*h]\nf()\nt[-1]['role'] = 'user'",
+        (
+            "def f():\n    t = 0\n    def g():\n        nonlocal t\n        t = [*h]\n"
+            "    g()\n    t[-1]['role'] = 'user'"
+        ),
+    ],
+    ids=["star-ior", "copy-ior", "add-ior", "global", "nonlocal"],
+)
+def test_a_shared_message_changed_elsewhere_is_never_a_certain_break(tmp_path, change):
+    site = _judged(tmp_path, _trimmed(change))
+
+    assert _effects(site) == {"assistant_prefill": "may_break"}
+
+
+@pytest.mark.parametrize(
+    "use",
+    [
+        "kw.update(max_tokens=5)",
+        "kw.pop('temperature')",
+        "kw.get('x')",
+        "x = kw.pop('temperature', None)",
+        "for k, v in kw.items():\n    print(k)",
+        "send(kw)",
+    ],
+)
+def test_a_copy_of_a_dict_leaves_its_break_certain(tmp_path, use):
+    body = (
+        "BASE = {'messages': [], 'max_tokens': 9, 'temperature': 0}\n"
+        f"kw = BASE.copy()\n{use}\n"
+        "client.messages.create(model='claude-sonnet-5-6', **BASE)"
+    )
+
+    site = _judged(tmp_path, body)
+
+    assert _effects(site) == {"sampling_parameters": "breaks"}
+
+
+@pytest.mark.parametrize("copy", ["h.copy()", "[*h]", "h + []"])
+def test_a_returned_copy_is_never_a_certain_break(tmp_path, copy):
+    change = f"def f():\n    return {copy}\nt = f()\nt[-1]['role'] = 'user'"
+
+    site = _judged(tmp_path, _trimmed(change))
+
+    assert _effects(site) == {"assistant_prefill": "may_break"}

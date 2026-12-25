@@ -26,6 +26,9 @@ All notable changes to this project are documented here.
 
 ### Fixed
 
+- `retirement-pr` no longer prints a locale name such as `sk-SK` in a file path as `[REDACTED]`, so the Action can commit a file under `locales/sk-SK/`. Any other text that reads like a key is still masked.
+- `retirement-pr` no longer reports an unchanged Git LFS file as an uncommitted change. Git filters stay off: the file is compared with the hash and size in its committed pointer.
+- `attest RESULT --output RESULT --force` now exits 2 instead of replacing the saved result with its record.
 - Breaking: `--audit-source`, in the CLI and MCP, now reads a model in three YAML layouts it missed, so `--ci` can exit non-zero where it exited 0: after a word with an apostrophe (`don't`) inside `{...}`, as a `>` or `|` block of one line, and in a `{...}` over several lines below a nested list item (`- - run`). A model ID that is exactly one bundled row's ID now takes that row's provider, also when its prefix suggests another: `glm-5-2` is Mistral's retired model, not Z.ai's unknown one. `retirement-pr` can now edit these. `--change-plan` uses the same reader: a changed file whose only model is in one of these layouts now gives `requires_preflight_review: true` where it gave `false`, which a CI step or the Claude Code plugin hook may act on. See [the retirements guide](docs/guides/retirements.md).
 - Breaking: a list copy made with `[*messages]`, `.copy()` or `+` shares its messages, so the call check now treats storing it under a name or handing it on as holding the list under a second name. Such a call needs review where it was `still_breaks`, even when the copy is only read, so `--ci --fail-on-call-sites` can exit 0 where it exited 1. See [calls that still break after a swap](docs/guides/retirements.md#calls-that-still-break-after-a-swap).
 - A JavaScript or TypeScript line with many escaped quotes or backticks no longer takes seconds to scan.

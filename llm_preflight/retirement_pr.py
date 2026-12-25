@@ -9,6 +9,7 @@ rebuilt now. The comment is the authorizing act; nothing here merges anything.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import shutil
@@ -61,6 +62,25 @@ _BLOCKING = {_OVERRIDES, _NOT_COVERED}
 _REPORTED = _AFFECTED | {"stale", "alias_unmapped"}
 _WORKFLOWS = (".github", "workflows")
 _CALL_ROWS = 25
+# `sk-SK` names the Slovak locale but reads like a key.
+_LOCALE = re.compile(r"\bsk-[A-Z]{2}(?=(?:\.[a-z0-9]{1,5})?(?:[/:`]|$))")
+_LFS_POINTER = re.compile(
+    r"version https://git-lfs\.github\.com/spec/v1\n"
+    r"oid sha256:([0-9a-f]{64})\nsize ([0-9]+)\n"
+)
+
+
+def _redact_except_locales(text: str) -> str:
+    """`redact_secrets`, unless locale names are all that it would mask."""
+    rest = _LOCALE.sub("", text)
+    return text if redact_secrets(rest) == rest else str(redact_secrets(text))
+
+
+def _redact_places(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [
+        redact_secrets(item) | {"path": _redact_except_locales(item["path"])}
+        for item in items
+    ]
 
 
 def _catalog(model: str) -> str:
@@ -579,7 +599,28 @@ def _uncommitted(root: Path, swaps: list[dict[str, Any]]) -> list[str]:
     listed = run_git(root, "ls-files", "-v", "-z", "--cached").stdout.split("\0")
     tracked = {display_path(entry[2:]) for entry in listed if entry.startswith("H ")}
     untracked = sorted({swap["path"] for swap in swaps} - tracked)
-    return [name for name in changed.stdout.split("\0") if name] + untracked
+    names = [name for name in changed.stdout.split("\0") if name]
+    return [name for name in names if not _is_lfs_content(root, name)] + untracked
+
+
+def _is_lfs_content(root: Path, name: str) -> bool:
+    """Whether the file is exactly what its committed Git LFS pointer names.
+
+    With filters off, Git compares the file with the pointer and lists it as
+    changed. No filter runs here either.
+    """
+    blob = run_git(root, "show", f"HEAD:./{name}", check=False)
+    pointer = _LFS_POINTER.fullmatch(blob.stdout)
+    path = root / name
+    if not pointer or path.is_symlink() or not path.is_file():
+        return False
+    if path.stat().st_size != int(pointer[2]):
+        return False
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        while chunk := handle.read(1 << 20):
+            digest.update(chunk)
+    return digest.hexdigest() == pointer[1]
 
 
 def _require_committed(root: Path, swaps: list[dict[str, Any]]) -> None:
@@ -779,7 +820,7 @@ def build_body(result: dict[str, Any]) -> str:
                 f"Tested default-branch commit: {result['tested_ref'] or 'unknown'}."
             ),
         ]
-    return redact_secrets("\n".join(lines) + "\n")  # type: ignore[no-any-return]
+    return _redact_except_locales("\n".join(lines) + "\n")
 
 
 def run(
@@ -852,7 +893,7 @@ def run(
     )
     calls = _calls_after(audit["call_sites"], read, swaps, today)
     note = _calls_note(audit, read, calls, swaps, config, root, today)
-    return {**result, "call_sites": redact_secrets(calls), "call_sites_note": note}
+    return {**result, "call_sites": _redact_places(calls), "call_sites_note": note}
 
 
 def _paid_check(
@@ -928,7 +969,8 @@ def _result(
         "warnings": report["warnings"] if report else [],
     }
     redacted: dict[str, Any] = redact_secrets(result)
-    return redacted
+    places = {"swaps": _redact_places(swaps), "skipped": _redact_places(skipped)}
+    return redacted | places
 
 
 def exit_status(result: dict[str, Any]) -> int:

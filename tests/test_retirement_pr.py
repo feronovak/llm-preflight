@@ -1594,3 +1594,105 @@ def test_an_id_that_cannot_be_replaced_in_the_text_is_reported_skipped(
     assert ("app.py", "gpt-4o") in [
         (item["path"], item["model"]) for item in result["skipped"]
     ]
+
+
+def _copy_app(repo, where):
+    target = repo / where / "app.py"
+    target.parent.mkdir(parents=True)
+    shutil.copy(repo / "app.py", target)
+
+
+@pytest.mark.parametrize(
+    "where", ["locales/sk-SK", "locales/sk-CZ", "messages.sk-SK.d"]
+)
+def test_a_locale_folder_that_reads_like_a_key_keeps_its_name(
+    rows, spend, repo, monkeypatch, capsys, where
+):
+    _copy_app(repo, where)
+
+    result = _prepare(monkeypatch, capsys, repo)
+
+    name = f"{where}/app.py"
+    assert name in {swap["path"] for swap in result["swaps"]}
+    assert f"`{name}:" in _body(repo)
+    assert "[REDACTED]" not in json.dumps(result) + _body(repo)
+
+
+@pytest.mark.parametrize(
+    "where",
+    [
+        "sk-abcdefghijklmnop123",
+        "sk-SK/sk-abcdefghijklmnop123",
+        "sk-AB.abcdefghijklmnop123",
+        "sk-SK-abcdefghijklmnop123",
+        "sk-abcdefghijklmnop123-sk-SK",
+    ],
+)
+def test_a_path_that_holds_a_key_is_still_redacted(
+    rows, spend, repo, monkeypatch, capsys, where
+):
+    _copy_app(repo, where)
+
+    result = _prepare(monkeypatch, capsys, repo)
+
+    printed = json.dumps(result) + _body(repo)
+    assert "abcdefghijklmnop123" not in printed
+    assert "[REDACTED]" in printed
+
+
+_POINTER_CLEAN = """\
+import hashlib, sys
+
+data = sys.stdin.buffer.read()
+sys.stdout.buffer.write(
+    b"version https://git-lfs.github.com/spec/v1\\noid sha256:%s\\nsize %d\\n"
+    % (hashlib.sha256(data).hexdigest().encode(), len(data))
+)
+"""
+
+
+def _commit_lfs_file(repo):
+    """A file committed through a clean filter that stores a Git LFS pointer,
+    with stat data that makes Git read it again."""
+    clean = repo.parent / "pointer_clean.py"
+    clean.write_text(_POINTER_CLEAN)
+    (repo / ".gitattributes").write_text("*.bin filter=fake\n")
+    (repo / "weights.bin").write_bytes(b"model weights\n" * 200)
+    _git(repo, "init", "-q")
+    command = f'"{Path(sys.executable).as_posix()}" "{clean.as_posix()}"'
+    _git(repo, "config", "filter.fake.clean", command)
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-qm", "tree")
+    os.utime(repo / "weights.bin", (1, 1))
+
+
+def test_an_unchanged_lfs_file_is_not_an_uncommitted_change(
+    rows, spend, repo, monkeypatch, capsys
+):
+    _commit_lfs_file(repo)
+
+    code, result, err = _run(monkeypatch, capsys, repo)
+
+    assert code == 0, err
+    assert result["swaps"]
+
+
+@pytest.mark.parametrize("same_size", [False, True])
+def test_an_edited_lfs_file_is_still_an_uncommitted_change(
+    rows, spend, repo, monkeypatch, capsys, same_size
+):
+    _commit_lfs_file(repo)
+    path = repo / "weights.bin"
+    data = path.read_bytes()
+    path.write_bytes(data.upper() if same_size else data + b"more")
+
+    _assert_refused(repo, _run(monkeypatch, capsys, repo), "weights.bin")
+
+
+def test_a_deleted_lfs_file_is_still_an_uncommitted_change(
+    rows, spend, repo, monkeypatch, capsys
+):
+    _commit_lfs_file(repo)
+    (repo / "weights.bin").unlink()
+
+    _assert_refused(repo, _run(monkeypatch, capsys, repo), "weights.bin")

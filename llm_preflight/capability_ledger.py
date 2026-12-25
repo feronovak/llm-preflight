@@ -44,6 +44,12 @@ def record_probe(path: Path, probe: dict[str, Any]) -> None:
         _write_private_json(path, ledger)
 
 
+def require_writable_ledger(path: Path) -> None:
+    """Rewrite the ledger as it is: proof, before paying, that it takes outcomes."""
+    with ledger_lock(path):
+        _write_private_json(path, load_ledger(path))
+
+
 def _write_private_json(path: Path, payload: dict[str, Any]) -> None:
     write_private_text(
         path, json.dumps(payload, indent=2) + "\n", label="capability ledger"

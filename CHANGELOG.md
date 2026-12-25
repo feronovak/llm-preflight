@@ -15,7 +15,8 @@ All notable changes to this project are documented here.
 ### Changed
 
 - Breaking: `canary run`, `migrate --run`, the paid check of `retirement-pr` and `catalog probe` now keep their finished results as a benchmark run does. Ctrl-C or a terminate signal saves what finished and exits 130 or 143, and a stopped canary writes no fingerprint. A result that cannot be saved is printed to stdout and exits 2. See [stopped and unsaved runs](docs/reference/results.md#stopped-and-unsaved-runs).
-- Breaking: `catalog probe` now obeys `max_requests`, `max_estimated_cost_usd` and `require_current_pricing` of its config, so a probe over a limit, or of an unpriced model under a cost limit, exits 2 and sends nothing. It also saves a result in `results/` beside the config.
+- Breaking: `catalog probe` now obeys `max_requests`, `max_estimated_cost_usd` and `require_current_pricing` of its config, so a probe over a limit, or of an unpriced model under a cost limit, exits 2 and sends nothing. It also saves a result in `results/` beside the config. A ledger that cannot be written is refused before any request.
+- Breaking: `catalog probe` of a model that cannot be called, such as `openai_compatible` without `base_url`, now prints `indeterminate` with the reason and exits 0. Before, it exited 2.
 - Breaking: `--replay` now holds a run to the stricter of its saved limits and those the config at `source_config_path` sets now, so a replay that passed can exit 2. A limit of the wrong type or `null`, or a chosen environment that is not an object, there exits 2.
 - Breaking: a `--body` or `--fingerprint-out` path that cannot be written now exits 2 before any file is edited or request sent. Before, `retirement-pr` had already edited files, and `canary run` had already paid.
 - Ctrl-C in `retirement-pr` now says that files under `--source` may already be edited, instead of that no artifacts were saved.

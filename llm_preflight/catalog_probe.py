@@ -1,11 +1,14 @@
 from __future__ import annotations
 
+import sys
 from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 from typing import Any
 
 from . import runner
-from .capability_ledger import load_ledger, record_probe
+from .capability_ledger import record_probe, require_writable_ledger
+from .redaction import redact_secrets
 
 _REQUEST = {"max_output_tokens": 32, "retry": {"max_attempts": 1}}
 
@@ -21,8 +24,6 @@ def probe_models(
 
     Only safe evidence goes to the ledger, as each reply arrives.
     """
-    # A ledger that cannot take the outcome must stop the run before it is paid for.
-    load_ledger(ledger_path)
     config = {
         **limits,
         "name": "catalog-probe",
@@ -34,20 +35,32 @@ def probe_models(
         "request": _REQUEST,
     }
 
+    failed: list[Exception] = []
+
     def record(
         model: dict[str, Any], _case: str, _evaluator: Any, sample: dict[str, Any]
     ) -> None:
         probe = _probe_entry(model, sample)
-        record_probe(ledger_path, probe)
+        try:
+            record_probe(ledger_path, probe)
+        except (OSError, ValueError) as exc:
+            # Raising here would drop the paid reply from the saved result.
+            failed.append(exc)
+            print(f"warning: {redact_secrets(str(exc))}", file=sys.stderr)
         report(probe)
 
-    runner.paid_run(
+    _result, saved = runner.paid_run(
         config,
         output_dir,
         # The probe asks whether the model answers text, and 32 tokens can run out.
         accept_length_stop=True,
         observe_sample=record,
+        before_requests=partial(require_writable_ledger, ledger_path),
     )
+    if failed:
+        raise ValueError(
+            f"could not update the ledger: {failed[0]}; the replies are in {saved}"
+        )
 
 
 def _probe_entry(model: dict[str, Any], sample: dict[str, Any]) -> dict[str, Any]:
@@ -68,4 +81,6 @@ def _probe_entry(model: dict[str, Any], sample: dict[str, Any]) -> dict[str, Any
         "fingerprint": (model.get("capabilities") or {}).get("fingerprint"),
         "request_options": {"max_output_tokens": 32},
         "error_category": error_category,
+        # Shown to the user; the ledger does not keep it.
+        "error": sample.get("error") if outcome == "indeterminate" else None,
     }

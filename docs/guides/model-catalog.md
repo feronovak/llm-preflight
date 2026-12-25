@@ -109,8 +109,20 @@ llm-preflight catalog probe benchmarks/watch.json
 ```
 
 Select one or a few model numbers, then confirm. The probe sends one minimal
-request and may be billable. It stores no response text—only the outcome,
-adapter, safe request settings, and a provider fingerprint when available.
+request per model and may be billable. The capability ledger stores no response
+text, only the outcome, adapter, safe request settings, and a provider
+fingerprint when available. The probe also saves a
+[result](../reference/results.md#stopped-and-unsaved-runs) in `results/` beside
+the watch config. It only shows that a model answered, so do not use it with
+`models approve`.
+
+The watch config's `max_requests`, `max_estimated_cost_usd` and
+`require_current_pricing` apply, and a probe over a limit sends nothing and
+exits 2. `catalog init` sets `max_estimated_cost_usd`, so a candidate with no
+known price is refused. To probe it anyway, remove `max_estimated_cost_usd` from
+`watch.json` for that run: `max_requests` still applies and each probe asks for
+at most 32 output tokens, but no cost limit is checked.
+
 Successful models become **Ready to benchmark** locally. A reply cut at the
 probe's 32-token limit still counts as success, except on Claude Fable and
 Mythos 5.1 and 5.2 and on routes that already failed a cut reply. When the

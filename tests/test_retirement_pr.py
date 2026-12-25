@@ -1613,11 +1613,13 @@ def test_failed_save_prints_result(rows, spend, repo, monkeypatch, capsys):
     assert not (repo.parent / "body.md").exists()
 
 
-@pytest.mark.parametrize("body", ["missing/body.md", "."])
+@pytest.mark.parametrize("body", ["missing/body.md", ".", "dangling.md", "loop.md"])
 def test_unwritable_body_edits_and_sends_nothing(
     rows, spend, repo, monkeypatch, capsys, body
 ):
     before = (repo / "app.py").read_text()
+    (repo.parent / "dangling.md").symlink_to(repo.parent / "missing" / "body.md")
+    (repo.parent / "loop.md").symlink_to(repo.parent / "loop.md")
 
     code, _, err = _run(monkeypatch, capsys, repo, "--body", str(repo.parent / body))
 

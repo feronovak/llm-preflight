@@ -267,9 +267,9 @@ CANDIDATE = {
 }
 
 
-def _probe_command(monkeypatch, tmp_path, **limits):
+def _probe_command(monkeypatch, tmp_path, *flags, models=None, **limits):
     """`catalog probe` of two candidates; returns the exit code and requests."""
-    models = [{**CANDIDATE, "model": name} for name in ("one", "two")]
+    models = models or [{**CANDIDATE, "model": name} for name in ("one", "two")]
     config = tmp_path / "watch.json"
     config.write_text(json.dumps({"prompt": "ok", "models": models, **limits}))
     sent = []
@@ -292,10 +292,12 @@ def _probe_command(monkeypatch, tmp_path, **limits):
                 "error": None,
             }
 
-    monkeypatch.setattr(runner, "create_client", lambda *_: Client())
+    if models[0].get("base_url"):
+        monkeypatch.setattr(runner, "create_client", lambda *_: Client())
     monkeypatch.setattr(common, "interactive_input", lambda *_: "y")
     argv = ["llm-preflight", "catalog", "probe", str(config)]
-    monkeypatch.setattr("sys.argv", [*argv, "--models", "all", "--no-env-file"])
+    argv += ["--models", "all", "--no-env-file", *flags]
+    monkeypatch.setattr("sys.argv", argv)
     try:
         cli.main()
     except SystemExit as ended:
@@ -340,3 +342,43 @@ def test_failed_save_prints_result(monkeypatch, tmp_path, capsys):
     assert code == 2 and len(sent) == 2
     out, err = capsys.readouterr()
     assert '"samples"' in out and "disk full" in err
+
+
+def test_unwritable_ledger_sends_no_request(monkeypatch, tmp_path, capsys):
+    folder = tmp_path / "frozen"
+    folder.mkdir(mode=0o500)
+
+    code, sent = _probe_command(
+        monkeypatch, tmp_path, "--ledger", str(folder / "caps.json")
+    )
+
+    assert code == 2 and sent == []
+    assert "caps.json" in capsys.readouterr().err
+
+
+def test_failed_ledger_write_keeps_every_reply(monkeypatch, tmp_path, capsys):
+    def refuse(path, probe):
+        raise OSError("disk full")
+
+    monkeypatch.setattr("llm_preflight.catalog_probe.record_probe", refuse)
+
+    code, sent = _probe_command(monkeypatch, tmp_path)
+
+    assert code == 2 and len(sent) == 2
+    out, err = capsys.readouterr()
+    assert "openai_compatible:two → text-ready" in out
+    (saved,) = (tmp_path / "results").glob("*.json")
+    assert "disk full" in err and str(saved) in err
+    models = json.loads(saved.read_text())["models"]
+    assert [len(model["samples"]) for model in models] == [1, 1]
+
+
+def test_probe_shows_why_a_model_was_refused(monkeypatch, tmp_path, capsys):
+    model = {"provider": "openai_compatible", "model": "no-route"}
+    model["catalog_type"] = "text-candidate"
+
+    code, sent = _probe_command(monkeypatch, tmp_path, models=[model])
+
+    assert code == 0 and sent == []
+    out = capsys.readouterr().out
+    assert "no-route → indeterminate: " in out and "requires base_url" in out

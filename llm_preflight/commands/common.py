@@ -202,17 +202,20 @@ def require_writable_file(path: Path, label: str, *, replaced: bool = False) -> 
     A `replaced` file is written atomically: its folder may be missing, and it
     must not be a symbolic link.
     """
+    shown = path
+    if not replaced and not path.exists():
+        path = Path(os.path.realpath(path))  # a dangling link is written through
     folder = path.parent
     while replaced and not folder.exists():
         folder = folder.parent
     target = path if path.exists() and not replaced else folder
     if (
         path.is_dir()
-        or (replaced and path.is_symlink())
+        or (path.is_symlink() and (replaced or not path.exists()))
         or not folder.is_dir()
         or not os.access(target, os.W_OK)
     ):
-        raise ValueError(f"cannot write {label} {path}")
+        raise ValueError(f"cannot write {label} {shown}")
 
 
 def end_stopped(stopped: runner.RunStopped) -> NoReturn:

@@ -7,6 +7,7 @@ import stat
 # Only CalledProcessError is used; run_git starts Git.
 import subprocess  # nosec B404
 from datetime import date
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -421,6 +422,7 @@ def _providers_holding(model: str, *tables: Any) -> set[str]:
     }
 
 
+@lru_cache(maxsize=1024)  # it reads every table: once per ID and file
 def _row_provider(model: str) -> str | None:
     """The one provider with a row for this whole ID, in any case.
 
@@ -455,8 +457,10 @@ def _reference(
 ) -> dict[str, Any]:
     model = position.value
     provider = _provider_for(model)
-    if provider is None and position.by_position:
-        provider = _row_provider(model)
+    # A row for the whole ID outweighs what its prefix suggests.
+    by_row = "/" not in model if provider else position.by_position
+    if by_row and model.casefold() in listed:
+        provider = _row_provider(model) or provider
     *route, catalog_model = model.split("/")
     public_route = all(word.casefold() in _ROUTE_WORDS for word in route)
     looked_up = provider if public_route else None
@@ -504,6 +508,7 @@ def _scan_text(
                 }
             )
     listed = bundled_ids() | _overlay_ids()
+    _row_provider.cache_clear()  # the tables and overlay may have changed
     references = [
         _reference(item, display_path, today, listed) for item in found.values()
     ]

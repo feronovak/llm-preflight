@@ -1579,3 +1579,106 @@ def test_naming_edges(suffix, text):
 )
 def test_template_marks_in_a_flow_string_hide_no_later_model(tmp_path, text):
     assert _ids(tmp_path, "c.yaml", text) == ["codestral-2501"]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "{note: don't, default_model: codestral-2405, tags: ['x']}\n",
+        "r: {a: the users' pick, model: codestral-2405, t: 'x'}\n",
+        "model: >-\n  codestral-2405\n",
+        "model: |\n\n  codestral-2405\n\nnext: 1\n",
+        "- model: >-\n    codestral-2405\n  name: a\n",
+        "args:\n  - - run\n    - {timeout: 5,\n       model: codestral-2405}\n",
+        "- - - run\n    - {timeout: 5,\n       model: codestral-2405}\n",
+    ],
+)
+def test_a_yaml_layout_that_hid_a_model_is_read(tmp_path, text):
+    assert _ids(tmp_path, "c.yaml", text) == ["codestral-2405"]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "model: >-\n  codestral-2405\n  and more words\n",
+        "model: >-\nother: codestral-2405\n",
+        "notes: >-\n  codestral-2405\n",
+    ],
+)
+def test_a_block_string_that_is_not_one_model_id_is_not_read(tmp_path, text):
+    assert _ids(tmp_path, "c.yaml", text) == []
+
+
+@pytest.mark.parametrize("pair", ["`\\", '"\\'], ids=["backtick", "double-quote"])
+def test_escaped_quotes_in_a_script_line_take_linear_time(
+    tmp_path, assert_linear_time, pair
+):
+    assert_linear_time(
+        lambda text: _found(tmp_path, "c.js", text),
+        lambda n: "/* x */ model: " + pair * n + "\n",
+        10_000,
+    )
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        'a`\\`; /* x */ model: "codestral-2405"',
+        "don't(); /* it's */ model: 'codestral-2405'",
+    ],
+)
+def test_a_quote_that_never_closes_does_not_hide_a_script_model(tmp_path, line):
+    assert _ids(tmp_path, "c.js", line + "\n") == ["codestral-2405"]
+
+
+@pytest.mark.usefixtures("table")
+def test_fix_pr_edits_a_block_string_value_only_at_its_span(tmp_path):
+    done, failed, after = _apply(
+        tmp_path, "c.yaml", b"model: >-\r\n  gpt-gone\r\nnote: gpt-gone-x\r\n"
+    )
+
+    assert [len(done), failed] == [1, []]
+    assert after == b"model: >-\r\n  gpt-new\r\nnote: gpt-gone-x\r\n"
+
+
+@pytest.mark.parametrize("item", ["--", "---", "-- # end of options"])
+def test_an_item_of_dashes_does_not_hide_the_next_item(tmp_path, item):
+    text = f"args:\n  - {item}\n  - {{timeout: 5,\n     model: codestral-2405}}\n"
+
+    assert _ids(tmp_path, "c.yaml", text) == ["codestral-2405"]
+
+
+def test_many_block_marks_on_one_yaml_line_take_linear_time(
+    tmp_path, assert_linear_time
+):
+    assert_linear_time(
+        lambda text: _found(tmp_path, "c.yaml", text),
+        lambda n: "{" + "model: |, " * n + "model: |\n",
+        4_000,
+    )
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "model:\n  >-\n    codestral-2405\n",
+        "model:\n  >-\n  codestral-2405\nnext: 1\n",
+        "a:\n  model:\n    # why\n    |\n      codestral-2405\n",
+        "models:\n  - >-\n    codestral-2405\n",
+        "models:\n- |\n  codestral-2405\n",
+    ],
+)
+def test_a_block_that_opens_on_its_own_line_is_read(tmp_path, text):
+    assert _ids(tmp_path, "c.yaml", text) == ["codestral-2405"]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "model:\n  >-\n    codestral-2405\n    and more words\n",
+        "notes:\n  >-\n    codestral-2405\n",
+        "models:\n  - name: a\n    notes:\n      - >-\n        codestral-2405\n",
+    ],
+)
+def test_a_block_on_its_own_line_that_is_no_model_is_not_read(tmp_path, text):
+    assert _ids(tmp_path, "c.yaml", text) == []

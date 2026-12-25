@@ -3888,3 +3888,33 @@ def test_saved_transport_error_keeps_no_secret(monkeypatch):
     )["error"]
 
     assert error == "Invalid header value b'[REDACTED]'"
+
+
+@pytest.mark.parametrize(
+    ("query", "echo"),
+    [
+        ("sig=qrytok%2F5e1d8c2a9b%3D", "sig=qrytok%2F5e1d8c2a9b%3D"),
+        ("sig=qrytok%2F5e1d8c2a9b%3D", "bad sig qrytok/5e1d8c2a9b="),
+        ("sig=qrytok+5e1d8c2a9b", "sig=qrytok+5e1d8c2a9b"),
+        ("sig=qrytok+5e1d8c2a9b", "bad sig qrytok 5e1d8c2a9b"),
+        ("qrytok%2F5e1d8c2a9b", "no route ?qrytok%2F5e1d8c2a9b"),
+    ],
+    ids=["encoded", "decoded", "plus", "plus-decoded", "no-name"],
+)
+def test_saved_error_keeps_no_query_token(monkeypatch, query, echo):
+    def refuse(request, timeout):
+        raise urllib.error.HTTPError(
+            request.full_url, 400, "bad", {}, io.BytesIO(echo.encode())
+        )
+
+    monkeypatch.setattr("urllib.request.urlopen", refuse)
+    client = _adapter_client(
+        monkeypatch,
+        "compatible",
+        base_url=f"https://gateway.example.test/v1?{query}",
+    )
+
+    error = client.run("Charged twice", {"retry": {"max_attempts": 1}})["error"]
+
+    assert error.startswith("HTTP 400: ")
+    assert "5e1d8c2a9b" not in error  # pragma: allowlist secret

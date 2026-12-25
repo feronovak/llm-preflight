@@ -769,7 +769,12 @@ def _request_secrets(model: dict[str, Any], api_key: str | None) -> list[str]:
     if mask_base_url(base_url) != base_url:
         parts = urllib.parse.urlsplit(base_url)
         values += parts.path.split("/")
-        values += [value for _, value in urllib.parse.parse_qsl(parts.query)]
+        # As sent and decoded: a server may echo either. A part without `=` is
+        # masked whole.
+        for part in parts.query.split("&"):
+            name, equals, value = part.partition("=")
+            raw = value if equals else name
+            values += [raw, urllib.parse.unquote_plus(raw)]
     forms = {
         form
         for value in values

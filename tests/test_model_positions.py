@@ -1842,7 +1842,7 @@ def test_edit_positions_are_unchanged(suffix, text, edited):
 
 
 def test_a_templated_label_under_a_secret_key_is_still_runtime_built(tmp_path):
-    text = '{"model": {"tokens": "{{count}} tokens", "secret": "my own words"}}'
+    text = '{"model": {"tokens": "{{count}} tokens", "auth": "my own words"}}'
 
     coverage = _found(tmp_path, "a.json", text)["coverage"]
 

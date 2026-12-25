@@ -1656,3 +1656,29 @@ def test_many_block_marks_on_one_yaml_line_take_linear_time(
         lambda n: "{" + "model: |, " * n + "model: |\n",
         4_000,
     )
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "model:\n  >-\n    codestral-2405\n",
+        "model:\n  >-\n  codestral-2405\nnext: 1\n",
+        "a:\n  model:\n    # why\n    |\n      codestral-2405\n",
+        "models:\n  - >-\n    codestral-2405\n",
+        "models:\n- |\n  codestral-2405\n",
+    ],
+)
+def test_a_block_that_opens_on_its_own_line_is_read(tmp_path, text):
+    assert _ids(tmp_path, "c.yaml", text) == ["codestral-2405"]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "model:\n  >-\n    codestral-2405\n    and more words\n",
+        "notes:\n  >-\n    codestral-2405\n",
+        "models:\n  - name: a\n    notes:\n      - >-\n        codestral-2405\n",
+    ],
+)
+def test_a_block_on_its_own_line_that_is_no_model_is_not_read(tmp_path, text):
+    assert _ids(tmp_path, "c.yaml", text) == []

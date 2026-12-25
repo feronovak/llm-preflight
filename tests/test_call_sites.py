@@ -2525,3 +2525,12 @@ def test_a_copy_of_a_dict_leaves_its_break_certain(tmp_path, use):
     site = _judged(tmp_path, body)
 
     assert _effects(site) == {"sampling_parameters": "breaks"}
+
+
+@pytest.mark.parametrize("copy", ["h.copy()", "[*h]", "h + []"])
+def test_a_returned_copy_is_never_a_certain_break(tmp_path, copy):
+    change = f"def f():\n    return {copy}\nt = f()\nt[-1]['role'] = 'user'"
+
+    site = _judged(tmp_path, _trimmed(change))
+
+    assert _effects(site) == {"assistant_prefill": "may_break"}

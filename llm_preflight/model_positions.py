@@ -608,6 +608,12 @@ def _yaml_hits(text: str) -> Iterator[_Hit]:
                     quote = mark
         item = _YAML_ITEM.fullmatch(code)
         next_line, awaiting = awaiting, False
+        # A block mark alone, as a list item or on the line after its key.
+        alone = item["item"] if item else code[indent:]
+        if listing and (item or next_line) and _BLOCK_MARK.fullmatch(alone):
+            column = indent if item else listing[1]
+            if column >= listing[1] and listing[2] in (None, column):
+                yield from _block_value(text, offset + len(line), column, listing[0])
         if listing and item and indent >= listing[1]:
             key, key_indent, item_indent = listing
             if item_indent in (None, indent):
@@ -2345,7 +2351,7 @@ class _Scopes:
 
     def _keeps_copy(self, copy: ast.AST) -> bool:
         """Whether a shallow copy, which shares its items, is only read in place."""
-        if self._depth >= _LOOP_DEPTH:  # as in `a + [b] + [c] + ...`
+        if self._depth >= _LOOP_DEPTH or isinstance(self.parents[copy], ast.Return):
             return False
         self._depth += 1
         kept = self._keeps(copy)

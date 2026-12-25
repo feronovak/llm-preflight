@@ -91,6 +91,32 @@ def _rate(value: Any, where: str) -> None:
     _require(is_rate(value), f"{where} must be a non-negative finite number")
 
 
+def is_token_limit(value: Any) -> bool:
+    """Whether a tier limit is a whole number of one or more."""
+    return is_rate(value) and value >= 1 and int(value) == value
+
+
+def require_tier_limits(tiers: Any, where: str) -> None:
+    """Refuse tier limits under which a later tier could be left unread."""
+    listed = tiers if isinstance(tiers, list) else []
+    rows = [(i, tier) for i, tier in enumerate(listed) if isinstance(tier, dict)]
+    previous = 0
+    for index, tier in rows:
+        # The value is not shown: a key may have been pasted there.
+        field = f"{where}pricing_tiers[{index}].up_to_input_tokens"
+        limit = tier.get("up_to_input_tokens")
+        if limit is None:
+            _require(
+                index == rows[-1][0], f"{field} may be left out only in the last tier"
+            )
+            continue
+        _require(
+            is_token_limit(limit), f"{field} must be a whole number of one or more"
+        )
+        _require(limit > previous, f"{field} must be higher than the tier before it")
+        previous = limit
+
+
 def _source_url(value: Any, where: str) -> None:
     valid = (
         isinstance(value, str)
@@ -187,9 +213,6 @@ def _tier(tier: Any, where: str) -> None:
         f"{where} needs input and output rates",
     )
     _rates(tier, where)
-    maximum = tier.get("up_to_input_tokens")
-    if maximum is not None:
-        _rate(maximum, f"{where} up_to_input_tokens")
 
 
 def _price_row(provider: str, row: Any, where: str, today: date) -> None:
@@ -217,6 +240,7 @@ def _price_row(provider: str, row: Any, where: str, today: date) -> None:
         )
         for tier in tiers:
             _tier(tier, f"{where} pricing tier")
+        require_tier_limits(tiers, f"{where} ")
     if "change" in row:
         change = _object(row["change"], f"{where} change", ("from", *_RATE_KEYS))
         _date(change.get("from"), f"{where} change from")

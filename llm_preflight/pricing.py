@@ -7,7 +7,14 @@ import urllib.parse
 from datetime import date, datetime, timezone
 from typing import Any, NamedTuple, TypeGuard, cast
 
-from .model_data import BUNDLED_PRICES, OVERLAY_SOURCE, active, active_label, is_rate
+from .model_data import (
+    BUNDLED_PRICES,
+    OVERLAY_SOURCE,
+    active,
+    active_label,
+    is_rate,
+    require_tier_limits,
+)
 from .providers import PROVIDER_DEFAULTS, bedrock_region
 from .retirements import GEMINI_MODEL_REDIRECTS
 
@@ -680,7 +687,7 @@ def _has_usable_pricing(model: dict[str, Any]) -> bool:
 
 
 def require_valid_prices(models: list[dict[str, Any]]) -> None:
-    """Refuse a price in use that is not a finite number of zero or more."""
+    """Refuse a price or tier limit in use that cannot bound the cost."""
     for model in models:
         tiers = model.get("pricing_tiers")
         rows = [("", model)] + [
@@ -696,6 +703,7 @@ def require_valid_prices(models: list[dict[str, Any]]) -> None:
                         f"model {model['model']!r}: {where}{key} must be a "
                         "finite number of zero or more"
                     )
+        require_tier_limits(tiers, f"model {model['model']!r}: ")
 
 
 def _pricing_problem(

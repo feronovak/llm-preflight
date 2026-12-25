@@ -1,5 +1,6 @@
 import json
 import os
+import signal
 import subprocess
 import sys
 from datetime import date, timedelta
@@ -3872,3 +3873,56 @@ def test_message_without_method_is_invalid(tmp_path, message):
     assert response["id"] == message["id"]
     assert response["error"]["code"] == -32600
     assert "method" in response["error"]["message"]
+
+
+@pytest.mark.usefixtures("discovery")
+def test_signal_with_failed_save_ends_the_server(tmp_path, monkeypatch, capsys):
+    real = runner.run_benchmark
+
+    def signalled(config, **kwargs):
+        result = real(config, **kwargs)
+        kwargs["control"].request_stop(signal.SIGTERM)
+        return result
+
+    def full_disk(result, output_dir):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(runner, "run_benchmark", signalled)
+    monkeypatch.setattr(runner, "save_result", full_disk)
+    _paid_config(tmp_path)
+    call = {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "tools/call",
+        "params": {
+            "name": "run_preflight",
+            "arguments": {"config": "benchmark.json", "confirm_paid_run": True},
+        },
+    }
+    ping = {"jsonrpc": "2.0", "id": 2, "method": "ping"}
+    lines = [json.dumps(call), json.dumps(ping)]
+
+    with pytest.raises(SystemExit) as exit_info:
+        _serve(monkeypatch, capsys, tmp_path, lines)
+
+    assert exit_info.value.code == 143
+    [reply] = [json.loads(x) for x in capsys.readouterr().out.splitlines()]
+    assert reply["id"] == 1
+    assert reply["result"]["isError"] is True
+    assert reply["result"]["structuredContent"]["models"]
+
+
+def test_agent_guidance_lets_the_server_ask_the_user(tmp_path):
+    request = {"jsonrpc": "2.0", "id": 1, "method": "server/discover"}
+    discovered = mcp._response({**request, "params": {"_meta": META}}, tmp_path)
+
+    for text in (
+        discovered["result"]["instructions"],
+        mcp.SAFE_WORKFLOW,
+        mcp_schema.MIGRATE_FOLLOW_UP,
+    ):
+        flat = " ".join(text.split())
+        assert "without `confirm_paid_run`" in flat or (
+            "without confirm_paid_run" in flat
+        )
+        assert "elicitation" in flat

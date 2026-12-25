@@ -12,8 +12,10 @@ from . import constants
 MAX_AGE_DAYS = 3650
 MIGRATE_FOLLOW_UP = (
     "To check the candidate, save `candidate_config.config` beside the source "
-    "config, then call `validate_config` and `dry_run_plan` on it, get explicit "
-    "user approval, and only then call `run_preflight` with `confirm_paid_run`. "
+    "config, then call `validate_config` and `dry_run_plan` on it, and run it "
+    "only with explicit user approval: with `elicitation`, call `run_preflight` "
+    "without `confirm_paid_run` and the server asks the user; other clients set "
+    "`confirm_paid_run` once the user approved. "
     "`next_steps` uses CLI wording and `output` is not an accepted argument."
 )
 

@@ -69,8 +69,10 @@ person review it.
 3. Stop before live provider traffic. You must not infer approval from a
    configuration, a dry-run, a tool call, or a previous result.
 4. Run a live preflight only after an explicit user instruction, with
-   `run_preflight` and `confirm_paid_run: true`. Preserve the returned structured `decision` and
-   its blocking warnings.
+   `run_preflight`. A client with `elicitation` (protocol `2026-07-28`) calls it
+   without `confirm_paid_run`, and the server asks the user; only the user
+   answers. Any other client sets `confirm_paid_run: true`. Preserve the
+   returned structured `decision` and its blocking warnings.
 
 To compare two saved result files, use `diff_baseline` and report what it says
 regressed.

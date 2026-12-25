@@ -90,18 +90,19 @@ before a live run.
    `inconclusive`; it is absent when no selected model has a non-retired row.
    Report `pricing_warnings` too, including `owner_price_ignored`: an owner
    price the bundled snapshot replaced, so the cost figure is not the owner's.
-3. Stop for explicit user approval before any live provider request. Do not
+3. Get explicit user approval before any live provider request. Do not
    infer approval from a plan, tool call, or configuration file.
-4. Only then call `run_preflight` with `confirm_paid_run: true`; retain the
-   returned decision evidence, saved in the file `result_path` names, or compare
-   it with `diff_baseline`.
+4. Call `run_preflight`. A client with `elicitation` (protocol `2026-07-28`)
+   calls it without `confirm_paid_run`: the server asks the user, and only the
+   user answers. Any other client sets `confirm_paid_run: true`, after the user
+   approved. Retain the returned decision evidence, saved in the file
+   `result_path` names, or compare it with `diff_baseline`.
 
 For a retired or retiring model, `migrate_plan` returns the provider-named
 replacement as an inline candidate and writes nothing. To check the candidate,
 save `candidate_config.config` beside the source config, then run
-`validate_config`, `dry_run_plan`, explicit approval and `run_preflight` with
-`confirm_paid_run`. `next_steps` uses CLI wording and `output` is not an
-accepted argument.
+`validate_config`, `dry_run_plan` and `run_preflight` as in step 4 above.
+`next_steps` uses CLI wording and `output` is not an accepted argument.
 
 Source audit, mock and dry-run tools never load credentials or contact
 providers. A live run does not approve a model, increase a budget, or replace
@@ -150,8 +151,10 @@ _INSTRUCTIONS = (
     "snapshot replaced, so the cost figure is not the owner's. "
     "For a retired model, migrate_plan reads the named "
     "replacement without writing a file: " + mcp_schema.MIGRATE_FOLLOW_UP + " "
-    "Only call run_preflight for a paid config when the user "
-    "explicitly authorizes it and confirm_paid_run is true. "
+    "Run a paid config only with the user's explicit approval. A client "
+    "with elicitation (protocol 2026-07-28) calls run_preflight without "
+    "confirm_paid_run and the server asks the user; only the user answers. "
+    "Any other client sets confirm_paid_run to true, after the user approved. "
     "verify and gate check proof-of-preflight records offline; "
     "a gate `pass` is not approval of a model, a budget, a "
     "merge or paid work."
@@ -160,6 +163,9 @@ _APPROVAL_SECONDS = 15 * 60
 # requestState token -> (expiry, digest of what was asked about). Held in memory
 # only, so a restarted server asks again.
 _APPROVALS: dict[str, tuple[float, str]] = {}
+# Exit codes owed once the current reply is sent: a signal stopped a paid run
+# whose result only that reply still holds.
+_EXIT_AFTER_REPLY: list[int] = []
 
 
 class ProtocolError(ValueError):
@@ -646,6 +652,9 @@ def _paid_run(
             error = f"could not save the result: {failed}"
             if failed.partial:
                 error += f"; finished requests are kept in {failed.partial}"
+            if failed.signum is not None:
+                print(f"paid run stopped; {error}", file=sys.stderr)
+                _EXIT_AFTER_REPLY.append(128 + failed.signum)
             return _tool_result(
                 {**failed.result, "error": _relative_text(error, workspace)},
                 error=True,
@@ -965,6 +974,8 @@ def main(argv: list[str] | None = None, prog: str | None = None) -> None:
                 )
         except Exception as exc:  # noqa: BLE001 - keep serving later requests
             _print_error(-32700, str(exc))
+        if _EXIT_AFTER_REPLY:
+            raise SystemExit(_EXIT_AFTER_REPLY.pop())
 
 
 if __name__ == "__main__":

@@ -56,7 +56,8 @@ same name elsewhere in your project is not used: the field is left out and
 listed under `not_inferred`. The same holds for a name the file assigns, such as
 `Status = Literal["open", "closed"]`: the alias is not followed, also when `import *` brings it in. In a file with
 `import *`, a class it does not declare or import by name is looked for only
-through those imports. Point `PATH` at
+through those imports, and one that they could take from two different places
+is listed under `not_inferred`. Point `PATH` at
 a directory that holds both files if the module is yours. Scope counts too: a class nested in another is meant
 only inside it, or written as `Outer.Inner`. Of a name declared more than 20
 times in one scope, only the last 20 declarations are read.

@@ -3252,3 +3252,44 @@ def test_a_class_behind_several_star_imports_is_drafted(tmp_path):
     report = build_report(_app(tmp_path, source, "m.py"), target="m.py:Reply")
 
     assert list(_schema(report)["properties"]["item"]["properties"]) == ["a"]
+
+
+@pytest.mark.parametrize("taken", ["*", "AppModel"])
+def test_a_package_of_modules_that_star_import_each_other_is_read_quickly(
+    tmp_path, taken
+):
+    package = tmp_path / "pkg"
+    package.mkdir()
+    model = "from pydantic import BaseModel\nclass AppModel(BaseModel):\n    id: int\n"
+    (package / "base.py").write_text(model)
+    names = [f"m{number}" for number in range(600)]
+    (package / "__init__.py").write_text(
+        "".join(f"from .{name} import *\n" for name in ["base", *names])
+    )
+    for name in names:
+        (package / f"{name}.py").write_text(
+            f"from . import {taken}\nclass {name.upper()}(AppModel):\n    x: int\n"
+        )
+    started = time.monotonic()
+
+    report = build_report(package, target="m0.py:M0")
+
+    assert time.monotonic() - started < 5
+    assert list(_schema(report)["properties"]) == ["id", "x"]
+
+
+def test_a_class_two_star_imports_both_declare_is_not_inferred(tmp_path):
+    declared = "from pydantic import BaseModel\nclass Item(BaseModel):\n    a: int\n"
+    _app(tmp_path, declared, "first.py")
+    _app(tmp_path, declared.replace("a: int", "b: int"), "second.py")
+    source = """
+        from pydantic import BaseModel
+        from first import *
+        from second import *
+
+        class Reply(BaseModel):
+            item: Item
+    """
+    report = build_report(_app(tmp_path, source, "m.py"), target="m.py:Reply")
+
+    assert _constructs(report) == ["Item"]

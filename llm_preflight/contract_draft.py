@@ -124,6 +124,11 @@ class _At:
 
 
 _Options = dict[str, ast.expr]
+# What a name can stand for, by id: classes, and None under 0 for anything else.
+# Two entries are enough to know that the name is ambiguous.
+_Meanings = dict[int, "_Class | None"]
+# A name in a file, or in what a group of files hands on through `import *`.
+_Place = tuple[str | int, str]
 _Fields = dict[str, tuple[_Class, ast.AnnAssign]]
 
 
@@ -145,6 +150,16 @@ class _Mapped:
 
 
 @dataclass
+class _Stars:
+    """The `import *` graph, with files that import each other as one group."""
+
+    group: dict[str, int]  # file -> its group
+    reach: list[int]  # group -> a bit for every group its names can come from
+    taken: dict[str, list[int]]  # file -> the groups it star-imports
+    binders: dict[str, set[str]]  # name -> the files that bind it themselves
+
+
+@dataclass
 class _Index:
     """Classes by name, and what each file imports, to follow a reference."""
 
@@ -156,6 +171,10 @@ class _Index:
     modules: dict[str, list[tuple[tuple[str, ...], str]]]
     # file -> names it binds other than by a class or an import
     assigned: dict[str, set[str]]
+    # What each place stands for, and each file's `import *` lookups, once known
+    meanings: dict[_Place, _Meanings] = field(default_factory=dict)
+    starred: dict[tuple[str, str], _Meanings] = field(default_factory=dict)
+    stars: _Stars | None = None  # built on the first `import *` lookup
 
 
 @dataclass
@@ -510,19 +529,152 @@ def _binding(entries: list[_Class], at: _At, imported: bool) -> _Class | None:
     )
 
 
-def _assigns(index: _Index, name: str, file: str) -> bool:
-    """Whether the file, or one it takes every name from, assigns `name`."""
-    pending, seen = [file], {file}
+def _star_sources(index: _Index, file: str) -> list[str]:
+    """The read files that `file` takes every name from."""
+    found = (
+        _module_file(index, level, target[:-1], file)
+        for level, target in index.imports.get(file, {}).get("*", [])
+    )
+    return [source for source in found if source]
+
+
+def _star_groups(edges: dict[str, list[str]]) -> list[list[str]]:
+    """The files that import each other, each group ahead of what it imports."""
+    finished: list[str] = []
+    seen: set[str] = set()
+    for root in sorted(edges):
+        pending = [(root, False)]
+        while pending:
+            file, done = pending.pop()
+            if done:
+                finished.append(file)
+            elif file not in seen:
+                seen.add(file)
+                pending.append((file, True))
+                pending += [(source, False) for source in edges[file]]
+    takers: dict[str, list[str]] = {file: [] for file in edges}
+    for file, sources in edges.items():
+        for source in sources:
+            takers[source].append(file)
+    groups: list[list[str]] = []
+    placed: set[str] = set()
+    for root in reversed(finished):
+        if root in placed:
+            continue
+        placed.add(root)
+        members = [root]
+        for file in members:  # grows while it is read
+            for taker in takers[file]:
+                if taker not in placed:
+                    placed.add(taker)
+                    members.append(taker)
+        groups.append(members)
+    return groups
+
+
+def _build_stars(index: _Index) -> _Stars:
+    edges = {file: _star_sources(index, file) for file in sorted(index.files)}
+    groups = _star_groups(edges)
+    group = {file: number for number, members in enumerate(groups) for file in members}
+    reach = [0] * len(groups)
+    for number in reversed(range(len(groups))):
+        mask = 1 << number
+        for file in groups[number]:
+            for source in edges[file]:
+                mask |= reach[group[source]]
+        reach[number] = mask
+    taken = {
+        file: sorted({group[source] for source in sources})
+        for file, sources in edges.items()
+    }
+    binders: dict[str, set[str]] = {}
+    for name, entries in index.classes.items():
+        binders[name] = {item.file for item in entries if not item.outer}
+    for file in index.files:
+        for name in [*index.imports.get(file, {}), *index.assigned.get(file, ())]:
+            binders.setdefault(name, set()).add(file)
+    return _Stars(group, reach, taken, binders)
+
+
+def _binds(index: _Index, place: _Place) -> tuple[_Meanings, list[_Place]]:
+    """What a place itself makes of its name, or else where it takes it from."""
+    stars = index.stars = index.stars or _build_stars(index)
+    file, name = place
+    if isinstance(file, int):
+        return {}, [
+            (binder, name)
+            for binder in sorted(stars.binders.get(name, ()))
+            if stars.reach[file] >> stars.group[binder] & 1
+        ]
+    declared = [
+        item
+        for item in index.classes.get(name, [])
+        if item.file == file and not item.outer
+    ]
+    if declared:
+        last = max(declared, key=lambda item: item.node.lineno)
+        return {id(last): last}, []
+    imports = index.imports.get(file, {})
+    if name in imports:
+        sources: list[_Place] = [
+            (source, target[-1])
+            for level, target in imports[name]
+            if (source := _module_file(index, level, target[:-1], file))
+        ]
+        return ({} if sources else {0: None}), sources
+    if name in index.assigned.get(file, ()):
+        return {0: None}, []
+    return {}, [(group, name) for group in stars.taken[file]]
+
+
+def _meanings(index: _Index, start: _Place) -> _Meanings:
+    """What a name stands for at a place, following imports of every kind.
+
+    Each place reached is worked out once for the whole read, so import cycles
+    end and a package that imports itself is not walked over and over.
+    """
+    if start in index.meanings:
+        return index.meanings[start]
+    found: dict[_Place, _Meanings] = {}
+    takers: dict[_Place, list[_Place]] = {}
+    pending, seen = [start], {start}
     while pending:
-        source = pending.pop()
-        if name in index.assigned.get(source, ()):
-            return True
-        for level, target in index.imports.get(source, {}).get("*", []):
-            found = _module_file(index, level, target[:-1], source)
-            if found and found not in seen:
-                seen.add(found)
-                pending.append(found)
-    return False
+        place = pending.pop()
+        if place in index.meanings:
+            found[place] = index.meanings[place]
+            continue
+        found[place], sources = _binds(index, place)
+        for source in sources:
+            takers.setdefault(source, []).append(place)
+            if source not in seen:
+                seen.add(source)
+                pending.append(source)
+    changed = [place for place in found if found[place]]
+    while changed:
+        place = changed.pop()
+        for taker in takers.get(place, []):
+            merged = {**found[taker], **found[place]}
+            if len(found[taker]) < 2 and len(merged) > len(found[taker]):
+                found[taker] = dict(list(merged.items())[:2])
+                changed.append(taker)
+    index.meanings.update(found)
+    return found[start]
+
+
+def _starred(index: _Index, name: str, file: str, at: _At) -> _Class | None:
+    """The one class that the star imports of `file` can mean by `name`."""
+    if (file, name) not in index.starred:
+        stars = index.stars = index.stars or _build_stars(index)
+        found: _Meanings = {}
+        for group in stars.taken[file]:
+            found.update(_meanings(index, (group, name)))
+        index.starred[(file, name)] = found
+    classes = [
+        item
+        for item in index.starred[(file, name)].values()
+        if item is None or item.node is not at.base_of
+    ]
+    return classes[0] if len(classes) == 1 else None
 
 
 def _follow(
@@ -550,7 +702,9 @@ def _follow(
         bound = _binding(local, at, head in index.imports.get(file, {}))
         if bound is not None:
             return bound
-        if head not in index.imports.get(file, {}) and _assigns(index, head, file):
+        if head in index.assigned.get(file, ()) and head not in index.imports.get(
+            file, {}
+        ):
             return None  # an alias or a variable, whatever else shares its name
         # Elsewhere, only a module's own names can be meant.
         entries = [item for item in entries if not item.outer]
@@ -561,16 +715,9 @@ def _follow(
         found = _follow(index, full[-1], source, seen, _At()) if source else None
         if found is not None:
             return found
-    # With a star import, the name comes through it or is not known. The last
-    # star import that has the name wins.
-    stars = imported.get("*", [])
-    if not rest and head not in imported and stars:
-        for level, target in reversed(stars):
-            source = _module_file(index, level, target[:-1], file)
-            found = _follow(index, head, source, seen, _At()) if source else None
-            if found is not None:
-                return found
-        return None
+    # With a star import, the name comes through it or is not known.
+    if not rest and head not in imported and "*" in imported:
+        return _starred(index, head, file, at)
     # A module reached through another import can only pass a name on by
     # importing it.
     if head in imported or len(seen) > 1:

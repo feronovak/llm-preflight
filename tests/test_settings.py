@@ -835,3 +835,49 @@ def test_a_command_refuses_what_a_run_refuses(
 
     assert run_code == code == 2
     assert named in run_error and named in error
+
+
+_RETIRED = {"provider": "openai", "model": "gpt-4"}
+
+
+@pytest.mark.parametrize(("flags", "expected"), [([], 0), (["--ci"], 1)])
+@pytest.mark.parametrize(
+    "extra",
+    [
+        {},
+        {"approvals": []},
+        {"prompts": [{"name": "p", "prompt_file": "gone.txt"}]},
+        {"prompts": [{"name": "p", "prompt_file": "gone.txt"}], "profiles": "p"},
+        {"prompts": [{"name": "p", "prompt": "a"}] * 2},
+        {"prompts": [{"prompt": "a"}]},
+        {"prompts": [{"name": "strict-json-extraction", "prompt": "a"}]},
+        {"prompt": "a", "request": {"input_images": [{"path": "gone.png"}]}},
+    ],
+    ids=[
+        "models-only",
+        "approved-file",
+        "missing-prompt-file",
+        "profile-of-a-prompt-file",
+        "repeated-prompt-name",
+        "prompt-without-name",
+        "prompt-named-like-a-test",
+        "missing-image",
+    ],
+)
+def test_migrate_needs_no_prompt_to_give_its_verdict(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    extra: dict[str, Any],
+    flags: list[str],
+    expected: int,
+) -> None:
+    path = _write(tmp_path, {"models": [_RETIRED], **extra})
+    code: object = 0
+
+    try:
+        cli("migrate", str(path), *flags)
+    except SystemExit as caught:
+        code = caught.code
+
+    assert code == expected
+    assert "gpt-4" in capsys.readouterr().out

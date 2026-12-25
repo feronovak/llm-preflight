@@ -483,6 +483,16 @@ def canonical_test_selector(selector: str) -> str:
     return ",".join(sorted(set(normalize_profile_selector(selector).split(","))))
 
 
+def _require_known_profiles(requested: list[str], custom_names: list[str]) -> None:
+    builtin_names = [profile["name"] for profile in select_profiles("all")]
+    unknown = sorted(set(requested) - set(builtin_names) - set(custom_names))
+    if unknown and requested != ["all"]:
+        available = ", ".join([*builtin_names, *custom_names])
+        raise ValueError(
+            f"unknown profiles: {', '.join(unknown)}; choose all or {available}"
+        )
+
+
 def select_test_profiles(config: dict[str, Any], selector: str) -> list[dict[str, Any]]:
     requested = list(dict.fromkeys(normalize_profile_selector(selector).split(",")))
     builtins_all = select_profiles("all")
@@ -502,12 +512,7 @@ def select_test_profiles(config: dict[str, Any], selector: str) -> list[dict[str
     }
     if requested == ["all"]:
         return builtins_all
-    unknown = sorted(set(requested) - set(builtin_names) - set(custom_profiles))
-    if unknown:
-        available = ", ".join([*builtin_names, *custom_profiles])
-        raise ValueError(
-            f"unknown profiles: {', '.join(unknown)}; choose all or {available}"
-        )
+    _require_known_profiles(requested, list(custom_profiles))
     builtins = [profile for profile in builtins_all if profile["name"] in requested]
     customs = [custom_profiles[name] for name in requested if name in custom_profiles]
     return [*builtins, *customs]
@@ -591,32 +596,41 @@ def _validate_stop_on(config: dict[str, Any]) -> None:
         )
 
 
-def check_config(config: dict[str, Any], *, distinct_models: bool = True) -> None:
+def check_config(config: dict[str, Any], *, runnable: bool = True) -> None:
     """Refuse unknown settings, wrong types, validation rules, presets, run
-    counts, prices, profile names and, unless `distinct_models` is off, rows
-    that repeat a model. Provider options and route rules are not checked
-    here; planning a run checks them."""
+    counts, prices and profile names. Provider options and route rules are not
+    checked here; planning a run checks them.
+
+    With `runnable`, also require what a run needs: a prompt, readable prompt
+    and image files, distinct prompt names and distinct model rows. `migrate`,
+    `retirement-pr` and `pricing-refresh` send no prompt, so they turn it off.
+    """
     config = copy.deepcopy(config)
     validate_config_shape(config)
-    _require_settings(config)
+    if runnable:
+        _require_settings(config)
     config = apply_provider_presets(apply_model_aliases(config))
-    validate_config_validations(config, distinct_models=distinct_models)
+    validate_config_validations(config, runnable=runnable)
     require_valid_prices(resolve_pricing(config.get("models", []))["models"])
-    selected_profiles(config, None)
+    if configured := config.get("profiles"):
+        selector = normalize_profile_selector(profile_selector_text(configured))
+        names = [p["name"] for p in config.get("prompts", []) if "name" in p]
+        _require_known_profiles(selector.split(","), names)
 
 
 def validate_config_validations(
-    config: dict[str, Any], *, distinct_models: bool = True
+    config: dict[str, Any], *, runnable: bool = True
 ) -> None:
     """Reject unsupported validation keys and negative run counts before
     planning or spending requests."""
     run_counts(config)
     run_concurrency(config)
     _validate_stop_on(config)
-    _prepare_config_image_inputs(config)
-    duplicate = duplicate_model_entry_error(config.get("models", []))
-    if duplicate and distinct_models:
-        raise ValueError(duplicate)
+    if runnable:
+        _prepare_config_image_inputs(config)
+        duplicate = duplicate_model_entry_error(config.get("models", []))
+        if duplicate:
+            raise ValueError(duplicate)
 
     def validate_rules(validation: Any, location: str) -> None:
         if validation is None:
@@ -758,24 +772,25 @@ def validate_config_validations(
             prompt_config.get("validation", {}),
             f"validation for prompt {prompt_config.get('name', '<unnamed>')}",
         )
-    prompt_names = [prompt.get("name") for prompt in config.get("prompts", [])]
-    duplicates = sorted(
-        {
-            str(name)
-            for name in prompt_names
-            if name is not None and prompt_names.count(name) > 1
-        }
-    )
-    if duplicates:
-        raise ValueError(f"duplicate custom prompt names: {', '.join(duplicates)}")
-    builtin_names = {profile["name"] for profile in select_profiles("all")}
-    builtin_names.update(PROFILE_ALIASES)
-    collisions = sorted(str(name) for name in prompt_names if name in builtin_names)
-    if collisions:
-        raise ValueError(
-            "custom prompt names collide with built-in profiles: "
-            + ", ".join(collisions)
+    if runnable:
+        prompt_names = [prompt.get("name") for prompt in config.get("prompts", [])]
+        duplicates = sorted(
+            {
+                str(name)
+                for name in prompt_names
+                if name is not None and prompt_names.count(name) > 1
+            }
         )
+        if duplicates:
+            raise ValueError(f"duplicate custom prompt names: {', '.join(duplicates)}")
+        builtin_names = {profile["name"] for profile in select_profiles("all")}
+        builtin_names.update(PROFILE_ALIASES)
+        collisions = sorted(str(name) for name in prompt_names if name in builtin_names)
+        if collisions:
+            raise ValueError(
+                "custom prompt names collide with built-in profiles: "
+                + ", ".join(collisions)
+            )
     validate_contract_config(config)
 
 

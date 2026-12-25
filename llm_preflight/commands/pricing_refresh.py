@@ -42,8 +42,7 @@ def pricing_refresh_main(argv: list[str]) -> None:
     if args.max_age_days < 0:
         parser.error("--max-age-days must be zero or greater")
     config = load_config(args.config)
-    # Rows that repeat a model are priced one by one.
-    check_config(config, distinct_models=False)
+    check_config(config, runnable=False)
     resolved = apply_model_aliases(config)
     providers = {args.provider} if args.provider else {"openrouter"}
     sources = [

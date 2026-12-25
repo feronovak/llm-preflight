@@ -777,6 +777,42 @@ def test_unused_alias_with_non_string_provider_is_a_config_error(
     assert "'aliases.u.provider' must be" in err and spend["benchmark"] == 0
 
 
+@pytest.mark.parametrize(
+    "extra",
+    [
+        {"prompts": [{"name": "p", "prompt_file": "gone.txt"}]},
+        {"prompts": [{"name": "p", "prompt": "a"}] * 2},
+    ],
+    ids=["missing-prompt-file", "repeated-prompt-name"],
+)
+def test_contract_prompts_do_not_stop_a_read_without_a_candidate(
+    extra, rows, spend, repo, monkeypatch, capsys
+):
+    # The contract names no model to replace, so no candidate is planned.
+    _contract(repo, {"provider": "openai", "model": "gpt-5.6-luna"}, **extra)
+    code, _, err = _run(monkeypatch, capsys, repo)
+    assert code == 0, err
+    assert spend["benchmark"] == 0
+
+
+@pytest.mark.parametrize(
+    ("prompts", "message"),
+    [
+        ([{"name": "p", "prompt_file": "gone.txt"}], "prompt_file does not exist"),
+        ([{"name": "p", "prompt": "a"}] * 2, "custom prompt names must be unique"),
+    ],
+    ids=["missing-prompt-file", "repeated-prompt-name"],
+)
+def test_contract_prompts_stop_a_candidate_plan(
+    prompts, message, rows, spend, repo, monkeypatch, capsys
+):
+    _contract(repo, {"provider": "openai", "model": "gpt-4o"}, prompts=prompts)
+    code, _, err = _run(monkeypatch, capsys, repo)
+    assert code == 2
+    assert message in err
+    assert spend["benchmark"] == 0
+
+
 @pytest.mark.parametrize("extra", [{"provider": "openrouter"}, {}])
 def test_priced_row_beside_a_replaced_row_still_blocks(
     extra, rows, spend, repo, monkeypatch, capsys

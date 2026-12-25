@@ -35,7 +35,7 @@ from .config import (
     apply_model_aliases,
     apply_smoke_mode,
     check_config,
-    load_config,
+    validate_config_shape,
 )
 from .model_data import active, active_label
 from .providers import PROVIDER_DEFAULTS, bedrock_region
@@ -76,9 +76,19 @@ def load_json_object(path: Path) -> dict[str, Any]:
     models = config.get("models")
     if not isinstance(models, list) or not models:
         raise ValueError("config must list at least one entry under 'models'")
-    # `migrate` takes rows that repeat a model one by one.
-    check_config(load_config(path), distinct_models=False)
-    return apply_model_aliases(config)
+    if not isinstance(config.get("aliases", {}), dict):
+        raise ValueError("'aliases' must be an object")  # noqa: TRY004
+    # Before the rows below, so a wrong type is reported by its setting.
+    validate_config_shape(copy.deepcopy(config))
+    config_as_read = config
+    config = apply_model_aliases(config)
+    for model in config["models"]:
+        if not isinstance(model, dict) or not isinstance(model.get("model"), str):
+            raise ValueError(  # noqa: TRY004
+                "every 'models' entry must be an object with a 'model'"
+            )
+    check_config(config_as_read, runnable=False)
+    return config
 
 
 def _is_stale(verdict: dict[str, Any], today: date) -> bool:

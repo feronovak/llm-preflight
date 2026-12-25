@@ -7,6 +7,7 @@ import pytest
 
 from llm_preflight import compare as comparison
 from llm_preflight.catalog_watch import filter_changed_models
+from llm_preflight.client import sent_provider_options
 from llm_preflight.compare import (
     compare_results,
     load_saved_result,
@@ -1758,3 +1759,42 @@ def test_replay_keeps_each_named_entry_price():
     config = replay_config(result)
 
     assert [m["input_cost_per_million"] for m in config["models"]] == [1, 5]
+
+
+@pytest.mark.parametrize("preset", ["json", "structured", "no-reasoning"])
+@pytest.mark.parametrize("provider", ["openai", "openrouter", "gemini", "anthropic"])
+def test_presets_keep_options_written_directly_in_provider_options(preset, provider):
+    model = {"provider": provider, "model": "test-model"}
+    alone = sent_provider_options(model, expand_presets({}, [preset]))
+
+    request = expand_presets({"provider_options": {"seed": 7}}, [preset])
+
+    assert sent_provider_options(model, request) == {**alone, "seed": 7}
+    assert expand_presets(request, [preset]) == request
+
+
+def test_an_option_written_directly_wins_over_a_preset():
+    request = expand_presets(
+        {
+            "provider_options": {
+                "response_format": {"type": "json_schema"},
+                "generationConfig": {"seed": 7, "responseMimeType": "text/plain"},
+            }
+        },
+        ["structured"],
+    )
+
+    openai = sent_provider_options({"provider": "openai", "model": "m"}, request)
+    assert openai["response_format"] == {"type": "json_schema"}
+    gemini = sent_provider_options({"provider": "gemini", "model": "m"}, request)
+    assert gemini["generationConfig"] == {
+        "seed": 7,
+        "responseMimeType": "text/plain",
+        "thinkingConfig": {"includeThoughts": False},
+    }
+
+
+def test_a_preset_without_provider_options_leaves_direct_ones_as_written():
+    request = expand_presets({"provider_options": {"seed": 7}}, ["low-latency"])
+
+    assert request["provider_options"] == {"seed": 7}

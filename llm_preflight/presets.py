@@ -3,6 +3,8 @@ from __future__ import annotations
 import copy
 from typing import Any
 
+from .providers import PROVIDER_OPTION_SECTIONS
+
 SUPPORTED_PRESETS = {"json", "no-reasoning", "low-latency", "structured"}
 
 
@@ -59,6 +61,58 @@ def _setdefault_nested(
     current.setdefault(path[-1], copy.deepcopy(value))
 
 
+def _option_defaults(presets: list[str]) -> list[tuple[tuple[str, ...], Any]]:
+    """The ``provider_options`` paths the presets fill, with their values."""
+    defaults: list[tuple[tuple[str, ...], Any]] = []
+    if "json" in presets:
+        defaults.extend(
+            ((provider, "response_format"), {"type": "json_object"})
+            for provider in (
+                "openai",
+                "openai_compatible",
+                "xai",
+                "openrouter",
+                "deepseek",
+                "qwen",
+                "zai",
+                "moonshot",
+                "minimax",
+                "mistral",
+                "cohere",
+            )
+        )
+        defaults.append(
+            (("gemini", "generationConfig", "responseMimeType"), "application/json")
+        )
+    if "no-reasoning" in presets:
+        defaults += [
+            (("openrouter", "include_reasoning"), False),
+            (("openrouter", "reasoning"), {"enabled": False}),
+            (("gemini", "generationConfig", "thinkingConfig", "includeThoughts"), False),
+        ]
+    return defaults
+
+
+def _apply_defaults(
+    provider_options: dict[str, Any], defaults: list[tuple[tuple[str, ...], Any]]
+) -> None:
+    """Fill the preset paths that the request leaves unset.
+
+    A preset writes provider sections, and then only ``all`` and the provider's
+    section are sent. So options written directly move to ``all``, and each new
+    section starts from them, which also keeps them ahead of the preset.
+    """
+    direct: dict[str, Any] = {}
+    if defaults and not provider_options.keys() & PROVIDER_OPTION_SECTIONS:
+        direct = dict(provider_options)
+        if direct:
+            provider_options.clear()
+            provider_options["all"] = direct
+    for path, value in defaults:
+        provider_options.setdefault(path[0], copy.deepcopy(direct))
+        _setdefault_nested(provider_options, path, value)
+
+
 def expand_presets(request: dict[str, Any], presets: list[str]) -> dict[str, Any]:
     names = [str(preset) for preset in presets]
     unknown = sorted(set(names) - SUPPORTED_PRESETS)
@@ -75,44 +129,7 @@ def expand_presets(request: dict[str, Any], presets: list[str]) -> dict[str, Any
 
     updated = copy.deepcopy(request)
     provider_options = updated.setdefault("provider_options", {})
-
-    if "json" in expanded:
-        for provider in (
-            "openai",
-            "openai_compatible",
-            "xai",
-            "openrouter",
-            "deepseek",
-            "qwen",
-            "zai",
-            "moonshot",
-            "minimax",
-            "mistral",
-            "cohere",
-        ):
-            _setdefault_nested(
-                provider_options,
-                (provider, "response_format"),
-                {"type": "json_object"},
-            )
-        _setdefault_nested(
-            provider_options,
-            ("gemini", "generationConfig", "responseMimeType"),
-            "application/json",
-        )
-
-    if "no-reasoning" in expanded:
-        _setdefault_nested(provider_options, ("openrouter", "include_reasoning"), False)
-        _setdefault_nested(
-            provider_options,
-            ("openrouter", "reasoning"),
-            {"enabled": False},
-        )
-        _setdefault_nested(
-            provider_options,
-            ("gemini", "generationConfig", "thinkingConfig", "includeThoughts"),
-            False,
-        )
+    _apply_defaults(provider_options, _option_defaults(expanded))
 
     if "low-latency" in expanded:
         updated.setdefault("temperature", 0)

@@ -118,3 +118,7 @@ def bedrock_base_model(model: str) -> str:
         if model.startswith(prefix + "."):
             return model[len(prefix) + 1 :]
     return model
+
+# A ``provider_options`` object with one of these keys holds a section per route;
+# without one, every key in it is sent as written.
+PROVIDER_OPTION_SECTIONS = frozenset({*PROVIDER_DEFAULTS, "openai_compatible", "all"})

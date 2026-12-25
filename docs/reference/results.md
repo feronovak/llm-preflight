@@ -28,8 +28,11 @@ directional and do not establish a universal model ranking.
 ## Stopped and unsaved runs
 
 This applies to the benchmark command (`llm-preflight CONFIG`, also with
-`--quick`, `--replay` and `--interactive`), not yet to `canary`, `migrate`,
-`catalog` or the MCP server.
+`--quick`, `--replay` and `--interactive`), `canary run`, `migrate --run`, the
+paid check of `retirement-pr` and `catalog probe`, not yet to the MCP server. A
+stopped or unsaved `canary run` writes no fingerprint, and a stopped or unsaved
+paid check writes no pull request body. `catalog probe` keeps each finished
+answer in its capability ledger.
 
 While requests are sent, each finished one, warmups included, is appended to
 `<time>-<name>-<id>.partial.jsonl` in the output directory: one JSON object per

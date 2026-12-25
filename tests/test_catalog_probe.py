@@ -2,20 +2,29 @@ import json
 
 import pytest
 
-from llm_preflight.catalog_probe import probe_model
+from llm_preflight import cli, runner
+from llm_preflight.catalog_probe import probe_models
+from llm_preflight.commands import common
+
+
+def probe_model(model, ledger_path):
+    """Probe one model and return what the ledger was given."""
+    found = []
+    probe_models([model], ledger_path, ledger_path.parent / "results", {}, found.append)
+    return found[0]
 
 
 def test_probe_records_success_without_saving_response(monkeypatch, tmp_path):
     class Client:
+        model = {"base_url": None}  # noqa: RUF012
+
         def accept_length_stop(self):
             pass
 
         def run(self, *_args, **_kwargs):
             return {"ok": True, "failure_category": None, "response": "OK"}
 
-    monkeypatch.setattr(
-        "llm_preflight.catalog_probe.create_client", lambda *_: Client()
-    )
+    monkeypatch.setattr("llm_preflight.runner.create_client", lambda *_: Client())
 
     probe = probe_model(
         {
@@ -32,6 +41,8 @@ def test_probe_records_success_without_saving_response(monkeypatch, tmp_path):
 
 def test_probe_keeps_credential_failures_indeterminate(monkeypatch, tmp_path):
     class Client:
+        model = {"base_url": None}  # noqa: RUF012
+
         def accept_length_stop(self):
             pass
 
@@ -42,9 +53,7 @@ def test_probe_keeps_credential_failures_indeterminate(monkeypatch, tmp_path):
                 "error": "HTTP 401",
             }
 
-    monkeypatch.setattr(
-        "llm_preflight.catalog_probe.create_client", lambda *_: Client()
-    )
+    monkeypatch.setattr("llm_preflight.runner.create_client", lambda *_: Client())
 
     probe = probe_model(
         {"provider": "openai", "model": "gpt-test"},
@@ -59,6 +68,8 @@ def test_probe_uses_failure_category_not_error_text_for_transient_failures(
     monkeypatch, tmp_path
 ):
     class Client:
+        model = {"base_url": None}  # noqa: RUF012
+
         def accept_length_stop(self):
             pass
 
@@ -69,9 +80,7 @@ def test_probe_uses_failure_category_not_error_text_for_transient_failures(
                 "error": "endpoint parameter timed out",
             }
 
-    monkeypatch.setattr(
-        "llm_preflight.catalog_probe.create_client", lambda *_: Client()
-    )
+    monkeypatch.setattr("llm_preflight.runner.create_client", lambda *_: Client())
 
     probe = probe_model(
         {"provider": "openai", "model": "gpt-test"},
@@ -204,6 +213,8 @@ def test_probe_sends_no_request_with_a_damaged_ledger(monkeypatch, tmp_path, dam
     sent = []
 
     class Client:
+        model = {"base_url": None}  # noqa: RUF012
+
         def accept_length_stop(self):
             pass
 
@@ -211,9 +222,7 @@ def test_probe_sends_no_request_with_a_damaged_ledger(monkeypatch, tmp_path, dam
             sent.append(1)
             return {"ok": True, "failure_category": None}
 
-    monkeypatch.setattr(
-        "llm_preflight.catalog_probe.create_client", lambda *_: Client()
-    )
+    monkeypatch.setattr("llm_preflight.runner.create_client", lambda *_: Client())
     ledger = tmp_path / "capabilities.json"
     ledger.write_text(damaged)
 
@@ -232,18 +241,102 @@ def test_probe_writes_what_a_refusal_means_to_the_ledger(
     monkeypatch, tmp_path, category, outcome
 ):
     class Client:
+        model = {"base_url": None}  # noqa: RUF012
+
         def accept_length_stop(self):
             pass
 
         def run(self, *_args, **_kwargs):
             return {"ok": False, "failure_category": category}
 
-    monkeypatch.setattr(
-        "llm_preflight.catalog_probe.create_client", lambda *_: Client()
-    )
+    monkeypatch.setattr("llm_preflight.runner.create_client", lambda *_: Client())
     path = tmp_path / "capabilities.json"
 
     probe_model({"provider": "openai", "model": "gpt-test"}, path)
 
     saved = json.loads(path.read_text())["probes"]["openai:gpt-test"]
     assert (saved["outcome"], saved["error_category"]) == (outcome, category)
+
+
+CANDIDATE = {
+    "provider": "openai_compatible",
+    "base_url": "https://example.com/v1",
+    "catalog_type": "text-candidate",
+    "input_cost_per_million": 1,
+    "output_cost_per_million": 1,
+}
+
+
+def _probe_command(monkeypatch, tmp_path, **limits):
+    """`catalog probe` of two candidates; returns the exit code and requests."""
+    models = [{**CANDIDATE, "model": name} for name in ("one", "two")]
+    config = tmp_path / "watch.json"
+    config.write_text(json.dumps({"prompt": "ok", "models": models, **limits}))
+    sent = []
+
+    class Client:
+        model = {"base_url": "https://example.com/v1"}  # noqa: RUF012
+
+        def accept_length_stop(self):
+            pass
+
+        def run(self, *_args, **_kwargs):
+            sent.append(1)
+            return {
+                "ok": True,
+                "failure_category": None,
+                "latency_seconds": 0.1,
+                "input_tokens": 1,
+                "output_tokens": 1,
+                "response": "OK",
+                "error": None,
+            }
+
+    monkeypatch.setattr(runner, "create_client", lambda *_: Client())
+    monkeypatch.setattr(common, "interactive_input", lambda *_: "y")
+    argv = ["llm-preflight", "catalog", "probe", str(config)]
+    monkeypatch.setattr("sys.argv", [*argv, "--models", "all", "--no-env-file"])
+    try:
+        cli.main()
+    except SystemExit as ended:
+        return ended.code, sent
+    return 0, sent
+
+
+@pytest.mark.parametrize(
+    ("limits", "reason"),
+    [
+        ({"max_requests": 1}, "exceed max_requests"),
+        ({"max_estimated_cost_usd": 0.0000001}, "exceeds max_estimated_cost_usd"),
+        ({"require_current_pricing": True}, "pricing coverage is incomplete"),
+    ],
+)
+def test_probe_obeys_limits(monkeypatch, tmp_path, capsys, limits, reason):
+    code, sent = _probe_command(monkeypatch, tmp_path, **limits)
+
+    assert code == 2 and sent == []
+    assert reason in capsys.readouterr().err
+    assert not (tmp_path / ".llm-preflight" / "capabilities.json").exists()
+
+
+def test_probe_saves_its_result_and_ledger(monkeypatch, tmp_path, capsys):
+    code, sent = _probe_command(monkeypatch, tmp_path, max_requests=2)
+
+    assert code == 0 and len(sent) == 2
+    assert "openai_compatible:two → text-ready" in capsys.readouterr().out
+    assert len(list((tmp_path / "results").glob("*.json"))) == 1
+    ledger = json.loads((tmp_path / ".llm-preflight" / "capabilities.json").read_text())
+    assert len(ledger["probes"]) == 2
+
+
+def test_failed_save_prints_result(monkeypatch, tmp_path, capsys):
+    def refuse(result, output_dir):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(runner, "save_result", refuse)
+
+    code, sent = _probe_command(monkeypatch, tmp_path)
+
+    assert code == 2 and len(sent) == 2
+    out, err = capsys.readouterr()
+    assert '"samples"' in out and "disk full" in err

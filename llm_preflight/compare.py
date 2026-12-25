@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any, cast
 
 from .client import PROVIDER_DEFAULTS
+from .config import LIMIT_KEYS, validate_config_shape
 from .decision import legacy_cost_evidence
 from .model_data import OVERLAY_SOURCE
 from .redaction import mask_base_url, mask_unlisted_base_url
@@ -599,6 +600,23 @@ def replay_config(
         _check_replay_routes(config, source)
         _use_recorded_env_files(config, source)
     return config
+
+
+def apply_current_limits(
+    config: dict[str, Any], source: dict[str, Any] | None, environment: Any
+) -> None:
+    """Hold a replay to the stricter of its saved limits and the config's now."""
+    current = dict(source or {})
+    environments = current.get("environments")
+    if isinstance(environments, dict) and isinstance(environment, str):
+        current.update(environments.get(environment) or {})
+    limits = {key: current[key] for key in LIMIT_KEYS if current.get(key) is not None}
+    validate_config_shape(limits)
+    for key, value in limits.items():
+        # A required price check is the stricter value; a lower cap is.
+        stricter = max if key == "require_current_pricing" else min
+        saved = config.get(key)
+        config[key] = value if saved is None else stricter(saved, value)
 
 
 def load_saved_result(

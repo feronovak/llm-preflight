@@ -1594,3 +1594,45 @@ def test_an_id_that_cannot_be_replaced_in_the_text_is_reported_skipped(
     assert ("app.py", "gpt-4o") in [
         (item["path"], item["model"]) for item in result["skipped"]
     ]
+
+
+def test_failed_save_prints_result(rows, spend, repo, monkeypatch, capsys):
+    line = _line(monkeypatch, capsys, repo)
+    (repo.parent / "body.md").unlink()
+
+    def refuse(result, output_dir):
+        raise OSError("disk full")
+
+    monkeypatch.setattr("llm_preflight.runner.save_result", refuse)
+
+    code, result, err = _approve(monkeypatch, capsys, _main_checkout(repo), line)
+
+    assert code == 2 and spend["benchmark"] == 1
+    assert result["decision"]["state"] == "pass"
+    assert "disk full" in err
+    assert not (repo.parent / "body.md").exists()
+
+
+@pytest.mark.parametrize("body", ["missing/body.md", "."])
+def test_unwritable_body_edits_and_sends_nothing(
+    rows, spend, repo, monkeypatch, capsys, body
+):
+    before = (repo / "app.py").read_text()
+
+    code, _, err = _run(monkeypatch, capsys, repo, "--body", str(repo.parent / body))
+
+    assert code == 2 and "cannot write --body" in err
+    assert (repo / "app.py").read_text() == before
+    assert spend["benchmark"] == 0
+
+
+def test_cancel_message_says_the_tree_may_be_edited(rows, repo, monkeypatch, capsys):
+    def interrupt(**kwargs):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr("llm_preflight.retirement_pr.run", interrupt)
+
+    code, _, err = _run(monkeypatch, capsys, repo)
+
+    assert code == 130
+    assert "--source may already be edited" in err

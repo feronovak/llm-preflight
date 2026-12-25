@@ -679,6 +679,7 @@ def run_benchmark(
     ]
     | None = None,
     control: RunControl | None = None,
+    accept_length_stop: bool = False,
 ) -> dict[str, Any]:
     """Run the benchmark and return its result.
 
@@ -773,6 +774,8 @@ def run_benchmark(
         client: Any
         try:
             client = create_client(model, timeout)
+            if accept_length_stop:
+                client.accept_length_stop()
         except (OSError, ValueError) as exc:
             client = _UnavailableClient(model, exc)
         if stoppable:
@@ -1121,11 +1124,14 @@ def paid_run(
     profile_selector: str | None = None,
     selection: Mapping[str, Any] | None = None,
     progress: Callable[[dict[str, Any]], None] | None = None,
+    before_requests: Callable[[], None] | None = None,
+    **run_options: Any,
 ) -> tuple[dict[str, Any], Path | None]:
     """The one way to a paid run: check the budget, lock, run and save.
 
-    Each finished request is appended to a partial file, deleted once the
-    result is saved. Raises `RunStopped` after a signal and `SaveFailed` when
+    `before_requests` runs under the folder lock; what it raises sends nothing.
+    `run_options` are `run_benchmark`'s own. Each finished request is appended
+    to a partial file, deleted once the result is saved. Raises `RunStopped` after a signal and `SaveFailed` when
     the result cannot be written; both carry the redacted result.
     """
     from . import plan as planning
@@ -1149,6 +1155,8 @@ def paid_run(
             partial = PrivateLines(output_dir / f"{stem}.partial.jsonl")
             control.partial = partial
         try:
+            if before_requests:
+                before_requests()
             with _stop_on_signals(control):
                 result = redact_result(
                     run_benchmark(
@@ -1157,6 +1165,7 @@ def paid_run(
                         selection=selection,
                         progress=progress,
                         control=control,
+                        **run_options,
                     )
                 )
                 if partial:

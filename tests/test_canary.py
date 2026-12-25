@@ -1,4 +1,6 @@
 import json
+import os
+import signal
 import sys
 from datetime import date, datetime, timedelta, timezone
 from types import SimpleNamespace
@@ -959,3 +961,117 @@ def test_approve_refuses_a_plan_over_the_request_limit(tmp_path, monkeypatch, ca
     assert code == 2
     assert "exceed max_requests 1" in captured.err
     assert not approval.exists()
+
+
+def _refuse_save(result, output_dir):
+    raise OSError("disk full")
+
+
+def test_failed_save_prints_result(canary_env, tmp_path, monkeypatch):
+    monkeypatch.setattr(runner, "save_result", _refuse_save)
+    out = tmp_path / "fingerprint.json"
+
+    code, captured = canary_env.run(fingerprint=out)
+
+    assert code == 2
+    assert len(json.loads(captured.out)["models"][0]["samples"]) == 5
+    assert "disk full" in captured.err and ".partial.jsonl" in captured.err
+    assert not out.exists()
+
+
+def test_stopped_canary_writes_no_fingerprint(
+    canary_env, provider, tmp_path, monkeypatch
+):
+    real = runner.create_client
+
+    def interrupting(model, timeout):
+        client = real(model, timeout)
+        reply = client.run
+
+        def run(prompt, options):
+            os.kill(os.getpid(), signal.SIGINT)
+            assert client.stop.wait(5)
+            return reply(prompt, options)
+
+        client.run = run
+        return client
+
+    monkeypatch.setattr(runner, "create_client", interrupting)
+    out = tmp_path / "fingerprint.json"
+
+    code, captured = canary_env.run(fingerprint=out)
+
+    assert code == 130
+    assert not out.exists()
+    assert "Saved the partial result to" in captured.err
+    (saved,) = [
+        data
+        for path in canary_env.out.glob("*.json")
+        if "cancelled" in (data := json.loads(path.read_text()))
+    ]
+    assert saved["cancelled"]["finished"] == 1
+
+
+def test_stale_price_uses_no_monthly_run(tmp_path, monkeypatch, capsys, provider):
+    config = make_config(tmp_path, require_current_pricing=True)
+    loaded = json.loads(config.read_text())
+    loaded["models"][0]["pricing_metadata"] = {
+        "source": "test",
+        "as_of": today_utc().isoformat(),
+    }
+    config.write_text(json.dumps(loaded))
+    expiry = (datetime.now(timezone.utc) + timedelta(days=30)).isoformat()
+    code, captured = invoke(
+        monkeypatch,
+        capsys,
+        "approve",
+        str(config),
+        "--approval",
+        str(tmp_path / "approval.json"),
+        "--period-ceiling-usd",
+        "0.5",
+        "--period-max-requests",
+        "1000",
+        "--note",
+        "Reviewed.",
+        "--expires-at",
+        expiry,
+    )
+    assert code == 0, captured.err
+    monkeypatch.setattr(
+        planning,
+        "pricing_coverage_report",
+        lambda *args, **kwargs: {"enforcement_ok": False, "models": []},
+    )
+
+    code, captured = invoke(
+        monkeypatch,
+        capsys,
+        *_paid_run_argv(tmp_path, config),
+        "--start-ledger",
+        "--fingerprint-out",
+        str(tmp_path / "seed.json"),
+    )
+
+    assert code == 2
+    assert "pricing coverage is incomplete" in captured.err
+    assert not (tmp_path / "ledger.json").exists()
+    assert provider.requests == 0
+
+
+@pytest.mark.parametrize("target", ["folder", "file/fingerprint.json", "link"])
+def test_unwritable_fingerprint_sends_no_request(
+    canary_env, provider, tmp_path, target
+):
+    (tmp_path / "folder").mkdir()
+    (tmp_path / "file").write_text("")
+    (tmp_path / "link").symlink_to(tmp_path / "elsewhere.json")
+    ledger = canary_env.ledger.read_text()
+    before = provider.requests
+
+    code, captured = canary_env.run(fingerprint=tmp_path / target)
+
+    assert code == 2
+    assert "cannot write --fingerprint-out" in captured.err
+    assert provider.requests == before
+    assert canary_env.ledger.read_text() == ledger

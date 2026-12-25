@@ -8,6 +8,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import signal
 import sys
 import tempfile
 from collections.abc import Callable
@@ -18,7 +19,7 @@ from .. import constants, decision
 from ..redaction import redact_secrets
 
 if TYPE_CHECKING:
-    from .. import model_data
+    from .. import model_data, runner
 
 
 def display_command() -> str:
@@ -189,10 +190,63 @@ def write_json(path: Path, data: dict[str, Any], *, force: bool = False) -> None
 def result_exit_code(result: dict[str, object]) -> int:
     verdict = result.get("decision")
     if isinstance(verdict, dict) and isinstance(verdict.get("state"), str):
-        if verdict["state"] == "inconclusive":
-            return 3
-        return 0 if verdict["state"] == "pass" else 1
+        if verdict["state"] == "pass":
+            return 0
+        return constants.EXIT_CODES.get(verdict["state"], 1)
     return 1 if decision.result_failed(result) else 0
+
+
+def require_writable_file(path: Path, label: str, *, replaced: bool = False) -> None:
+    """Refuse, before any edit or request, a file the command could not write.
+
+    A `replaced` file is written atomically: its folder may be missing, and it
+    must not be a symbolic link.
+    """
+    folder = path.parent
+    while replaced and not folder.exists():
+        folder = folder.parent
+    target = path if path.exists() and not replaced else folder
+    if (
+        path.is_dir()
+        or (replaced and path.is_symlink())
+        or not folder.is_dir()
+        or not os.access(target, os.W_OK)
+    ):
+        raise ValueError(f"cannot write {label} {path}")
+
+
+def end_stopped(stopped: runner.RunStopped) -> NoReturn:
+    """Say where a stopped run's result is, and exit 130 or 143."""
+    cancelled = stopped.result.get("cancelled")
+    finished = (
+        f"{cancelled['finished']} of {cancelled['planned']} requests finished, "
+        f"{cancelled['unanswered']} unanswered"
+        if cancelled
+        else "every request had finished"
+    )
+    if stopped.path is None:
+        print(json.dumps(stopped.result, indent=2))
+        where = "No result file was written; the result is printed to stdout."
+    elif cancelled:
+        where = f"Saved the partial result to {stopped.path}"
+    else:
+        where = f"Saved the result to {stopped.path}"
+    name = signal.Signals(stopped.signum).name
+    print(f"Benchmark stopped ({name}): {finished}. {where}", file=sys.stderr)
+    raise SystemExit(128 + stopped.signum)
+
+
+def end_unsaved(failed: runner.SaveFailed) -> NoReturn:
+    """Print a paid result that could not be saved, and exit 2."""
+    print(json.dumps(failed.result, indent=2))
+    kept = f", and finished requests are kept in {failed.partial}"
+    print(
+        f"{display_command()}: error: could not save the result: "
+        f"{redact_secrets(str(failed))}; it is printed to stdout"
+        f"{kept if failed.partial else ''}",
+        file=sys.stderr,
+    )
+    raise SystemExit(2)
 
 
 def raise_limit_breach(plan: dict[str, Any]) -> None:

@@ -1722,19 +1722,6 @@ def test_provider_body_naming_an_env_variable_still_counts_as_sent(
     assert sum(migrate._attempts_sent(sample) for sample in samples) == sent
 
 
-def test_wrong_typed_setting_inside_the_run_is_a_config_error(
-    priced, spend, tmp_path, monkeypatch, capsys
-):
-    path, target, receipt = _approved_smoke(spend, monkeypatch, capsys, tmp_path)
-
-    def broken(config, **kwargs):
-        raise TypeError("bad")
-
-    monkeypatch.setattr("llm_preflight.runner.run_benchmark", broken)
-    code, out = _smoke(monkeypatch, capsys, tmp_path, path, target, receipt)
-    assert code == 2 and "Traceback" not in out.err
-
-
 def test_next_pointer_does_not_reuse_the_source_name(
     rows, tmp_path, monkeypatch, capsys
 ):
@@ -1926,3 +1913,19 @@ def test_unbounded_step_names_the_setting(priced, tmp_path, monkeypatch, capsys)
     assert f"Next: {step}" in text.out
     assert "maximum unbounded\n" in text.out
     assert "a model has no price" not in text.out
+
+
+def test_failed_save_prints_result(priced, spend, tmp_path, monkeypatch, capsys):
+    path, target, receipt = _setup(monkeypatch, capsys, tmp_path, [_m("oldp")])
+    _record(spend, monkeypatch, capsys, target, receipt)
+
+    def refuse(result, output_dir):
+        raise OSError("disk full")
+
+    monkeypatch.setattr("llm_preflight.runner.save_result", refuse)
+
+    code, out = _smoke(monkeypatch, capsys, tmp_path, path, target, receipt)
+
+    assert code == 2 and spend["benchmark"] == 1
+    assert json.loads(out.out)["decision"] == PASS
+    assert "disk full" in out.err

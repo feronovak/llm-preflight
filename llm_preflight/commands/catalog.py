@@ -12,7 +12,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from .. import capability_ledger, catalog_probe
+from .. import capability_ledger, catalog_probe, runner
 from .. import catalog as model_catalog
 from .. import compare as comparison
 from .. import decision as decisions
@@ -27,13 +27,12 @@ from ..catalog_watch import (
     snapshot_catalog,
 )
 from ..client import PROVIDER_DEFAULTS
-from ..config import check_config, load_json, load_prepared_config
+from ..config import LIMIT_KEYS, check_config, load_json, load_prepared_config
 from ..contracts import without_prompt_files
 from ..eligibility import smoke_eligibility_report
 from ..presets import saved_config
 from ..private_files import write_private_text
 from ..redaction import redact_secrets
-from ..runner import benchmark_run_lock
 from . import common
 
 _ENV_TEMPLATE = """# Copy this file to .env.production beside your benchmark configuration.
@@ -794,10 +793,20 @@ def catalog_main(argv: list[str]) -> None:
         }:
             print("Cancelled.")
             return
-        with benchmark_run_lock(ledger.parent):
-            for model in selected:
-                probe = catalog_probe.probe_model(model, ledger)
-                print(f"{model['provider']}:{model['model']} → {probe['outcome']}")
+        try:
+            catalog_probe.probe_models(
+                selected,
+                ledger,
+                args.config.parent / "results",
+                {key: config[key] for key in LIMIT_KEYS if key in config},
+                lambda probe: print(
+                    f"{probe['provider']}:{probe['model']} → {probe['outcome']}"
+                ),
+            )
+        except runner.RunStopped as stopped:
+            common.end_stopped(stopped)
+        except runner.SaveFailed as failed:
+            common.end_unsaved(failed)
         return
     if action == "test":
         parser = common.Parser(prog=f"{common.display_command()} catalog test")

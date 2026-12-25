@@ -8,14 +8,13 @@ from __future__ import annotations
 import argparse
 import json
 import shlex
-import signal
 import sys
 from pathlib import Path
-from typing import Any, NamedTuple, NoReturn
+from typing import Any, NamedTuple
 
 from .. import catalog as model_catalog
 from .. import compare as comparison
-from .. import doctor, env, redaction, reporting, runner
+from .. import constants, doctor, env, redaction, reporting, runner
 from .. import plan as planning
 from .. import retirements as retirement_data
 from ..approval import (
@@ -28,6 +27,7 @@ from ..catalog_watch import filter_changed_models
 from ..change_plan import git_change_plan, unreadable_note
 from ..client import PROVIDER_DEFAULTS
 from ..config import (
+    LIMIT_KEYS,
     apply_migration_check,
     apply_smoke_mode,
     canonical_test_selector,
@@ -151,8 +151,8 @@ def _check_quick_providers(models: list[dict[str, Any]]) -> None:
 
 
 def _retirement_exit(decision: str, ci: bool) -> None:
-    if ci and decision in reporting.RETIREMENT_EXIT:
-        raise SystemExit(reporting.RETIREMENT_EXIT[decision])
+    if ci and decision in constants.EXIT_CODES:
+        raise SystemExit(constants.EXIT_CODES[decision])
 
 
 def _checked_retirement_exit(
@@ -283,9 +283,6 @@ def _changed_since_models(parser: argparse.ArgumentParser, previous: Any) -> lis
     return models
 
 
-_LIMIT_KEYS = ("max_requests", "max_estimated_cost_usd", "require_current_pricing")
-
-
 def _quick_limits(path: Path) -> dict[str, Any]:
     """The spend limits of a config given with `--quick`, and those its
     environments set. Nothing else in the config applies to a quick run."""
@@ -293,7 +290,7 @@ def _quick_limits(path: Path) -> dict[str, Any]:
     def limits(settings: Any) -> Any:
         if not isinstance(settings, dict):
             return settings  # `apply_environment` refuses it
-        return {key: settings[key] for key in _LIMIT_KEYS if key in settings}
+        return {key: settings[key] for key in LIMIT_KEYS if key in settings}
 
     config = load_config(path)
     environments = config.get("environments", {})
@@ -314,6 +311,7 @@ def execute(
 ) -> Outcome | None:
     """Do what the arguments ask; return a live run's result for `report`."""
     path: Path | None = None
+    source: dict[str, Any] | None = None
     environment: dict[str, Any] | None = None
     deferred_env_path: Path | None = None
     if args.init is not None:
@@ -407,6 +405,15 @@ def execute(
         config = load_config(args.config)
         config["_source_config_path"] = str(args.config.resolve())
     config = prepare_config(config, args.environment_name)
+    if args.replay:
+        recorded = replay_result.get("selection")
+        ran = recorded.get("environment") if isinstance(recorded, dict) else None
+        try:
+            comparison.apply_current_limits(
+                config, source, args.environment_name or ran
+            )
+        except ValueError as exc:
+            parser.error(str(exc))
     # After the `--env` overlay, which may name its own `env_file`. Interactive
     # runs wait for the selection unless discovery or the doctor needs keys.
     if deferred_env_path is not None and (
@@ -681,44 +688,10 @@ def execute(
             ),
         )
     except runner.RunStopped as stopped:
-        _end_stopped(stopped)
+        common.end_stopped(stopped)
     except runner.SaveFailed as failed:
-        _end_unsaved(failed)
+        common.end_unsaved(failed)
     return Outcome(result, path)
-
-
-def _end_stopped(stopped: runner.RunStopped) -> NoReturn:
-    """Say where a stopped run's result is, and exit 130 or 143."""
-    cancelled = stopped.result.get("cancelled")
-    finished = (
-        f"{cancelled['finished']} of {cancelled['planned']} requests finished, "
-        f"{cancelled['unanswered']} unanswered"
-        if cancelled
-        else "every request had finished"
-    )
-    if stopped.path is None:
-        print(json.dumps(stopped.result, indent=2))
-        where = "No result file was written; the result is printed to stdout."
-    elif cancelled:
-        where = f"Saved the partial result to {stopped.path}"
-    else:
-        where = f"Saved the result to {stopped.path}"
-    name = signal.Signals(stopped.signum).name
-    print(f"Benchmark stopped ({name}): {finished}. {where}", file=sys.stderr)
-    raise SystemExit(128 + stopped.signum)
-
-
-def _end_unsaved(failed: runner.SaveFailed) -> NoReturn:
-    """Print a paid result that could not be saved, and exit 2."""
-    print(json.dumps(failed.result, indent=2))
-    kept = f", and finished requests are kept in {failed.partial}"
-    print(
-        f"{common.display_command()}: error: could not save the result: "
-        f"{redact_secrets(str(failed))}; it is printed to stdout"
-        f"{kept if failed.partial else ''}",
-        file=sys.stderr,
-    )
-    raise SystemExit(2)
 
 
 def report(

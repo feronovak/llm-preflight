@@ -2135,14 +2135,15 @@ def test_an_unread_body_of_another_file_adds_no_failure(tmp_path, change, source
     assert _results(tmp_path, files) == {"app.py": "needs_review"}
 
 
-def test_a_literal_break_beside_a_changed_spread_stays(tmp_path):
+def test_a_changed_spread_may_replace_a_literal_break(tmp_path):
     source = (
         "import anthropic\nKW = {'top_k': 5}\ndef ask():\n"
         f"    client.messages.create(model={NEW!r}, temperature=0, **KW)\n"
     )
     files = {"app.py": source, "other.py": "import app\napp.KW = {}\n"}
 
-    assert _results(tmp_path, files) == {"app.py": "still_breaks"}
+    # `KW` is not read, so it may hold an `extra_body` (PREFL-1247).
+    assert _results(tmp_path, files) == {"app.py": "needs_review"}
 
 
 def test_a_call_counted_by_its_model_stays_listed(tmp_path):

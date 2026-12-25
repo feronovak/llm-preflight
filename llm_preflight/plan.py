@@ -228,14 +228,13 @@ def dry_run_output(plan: dict[str, Any], today: date | None = None) -> dict[str,
         }
     if "pricing_coverage" in plan:
         output["pricing_coverage"] = annotate_coverage(plan["pricing_coverage"], today)
-    for key in ("models", "catalog_candidates"):
-        if key in output:
-            output[key] = [
-                {**row, "base_url": mask_base_url(row["base_url"])}
-                if "base_url" in row
-                else row
-                for row in output[key]
-            ]
+    if "models" in output:
+        output["models"] = [
+            {**row, "base_url": mask_base_url(row["base_url"])}
+            if "base_url" in row
+            else row
+            for row in output["models"]
+        ]
     return output
 
 

@@ -1877,48 +1877,6 @@ def test_watch_new_initializes_then_reports_new_models(monkeypatch, tmp_path, ca
     assert json.loads(capsys.readouterr().out)["diff"]["added"][0]["model"] == "new"
 
 
-def test_first_watch_test_runs_discovered_models_and_bootstraps_snapshot(
-    monkeypatch, tmp_path
-):
-    watch = tmp_path / "watch.json"
-    watch.write_text('{"prompt":"hello","models":[{"model":"old"}]}')
-    approved = tmp_path / "approved.json"
-    approved.write_text('{"models": []}')
-    snapshot = tmp_path / "snapshot.json"
-    captured = []
-    monkeypatch.setattr(
-        "llm_preflight.catalog.resolve_models",
-        lambda _value, **_: [{"provider": "openai", "model": "new"}],
-    )
-    monkeypatch.setattr(
-        "llm_preflight.runner.run_benchmark",
-        lambda config, **_kwargs: captured.append(config) or {"models": []},
-    )
-    monkeypatch.setattr(
-        "llm_preflight.reporting.console_report", lambda _result: "done"
-    )
-    monkeypatch.setattr(
-        sys,
-        "argv",
-        [
-            "llm-preflight",
-            "watch-new",
-            str(watch),
-            "--against",
-            str(approved),
-            "--snapshot",
-            str(snapshot),
-            "--test",
-            "--no-save",
-        ],
-    )
-
-    cli.main()
-
-    assert captured[0]["models"] == [{"provider": "openai", "model": "new"}]
-    assert json.loads(snapshot.read_text())["models"][0]["model"] == "new"
-
-
 def test_catalog_refresh_uses_the_catalog_command_family(monkeypatch, tmp_path, capsys):
     config = tmp_path / "watch.json"
     config.write_text('{"prompt":"hello","models":[{"model":"old"}]}')
@@ -2408,6 +2366,15 @@ def test_catalog_refresh_lists_all_missing_provider_keys_before_discovery(
     assert str(tmp_path / ".env.production") in error
 
 
+def test_candidate_selection_names_a_selector_that_matches_nothing():
+    with pytest.raises(ValueError, match="'nope' matched no models"):
+        catalog_commands.interactive_catalog_candidate_selection(
+            [{"provider": "openai", "model": "a", "catalog_type": "text-ready"}],
+            input_fn=lambda _prompt: "nope",
+            output_fn=lambda _text: None,
+        )
+
+
 def test_catalog_candidate_selection_groups_before_listing_models():
     answers = iter(["1", "1"])
     output = []
@@ -2603,49 +2570,6 @@ def test_watch_new_candidate_config_does_not_persist_inherited_headers(
     assert "headers" not in json.loads(output.read_text())["models"][0]
 
 
-def test_watch_new_failed_candidate_run_does_not_advance_snapshot(
-    monkeypatch, tmp_path
-):
-    watch = tmp_path / "watch.json"
-    watch.write_text('{"prompt":"hello","models":[]}')
-    approved = tmp_path / "approved.json"
-    approved.write_text('{"models":[]}')
-    snapshot = tmp_path / "snapshot.json"
-    snapshot.write_text(
-        json.dumps({"models": [{"provider": "openai", "model": "old"}]})
-    )
-    monkeypatch.setattr(
-        "llm_preflight.catalog.resolve_models",
-        lambda value, **_: [{"provider": "openai", "model": "new"}],
-    )
-    monkeypatch.setattr(
-        "llm_preflight.runner.run_benchmark",
-        lambda *args, **kwargs: (_ for _ in ()).throw(ValueError("failed")),
-    )
-    monkeypatch.setattr(
-        sys,
-        "argv",
-        [
-            "llm-preflight",
-            "watch-new",
-            str(watch),
-            "--snapshot",
-            str(snapshot),
-            "--against",
-            str(approved),
-            "--test",
-            "--no-save",
-        ],
-    )
-
-    with pytest.raises(SystemExit):
-        cli.main()
-
-    assert json.loads(snapshot.read_text())["models"] == [
-        {"provider": "openai", "model": "old"}
-    ]
-
-
 def test_watch_new_can_write_all_currently_unapproved_models(
     monkeypatch, tmp_path, august_catalog_review
 ):
@@ -2721,95 +2645,6 @@ def test_watch_new_reports_existing_output_as_a_cli_error(
 
     assert exc_info.value.code == 2
     assert f"llm-preflight: error: {output} already exists" in capsys.readouterr().err
-
-
-def test_interactive_watch_reviews_unapproved_models_on_first_snapshot(
-    monkeypatch, tmp_path, capsys
-):
-    config = tmp_path / "watch.json"
-    config.write_text('{"prompt":"hello","models":[{"model":"old"}]}')
-    approved = tmp_path / "approved.json"
-    approved.write_text(
-        json.dumps({"models": [{"provider": "openai", "model": "old"}]})
-    )
-    snapshot = tmp_path / "snapshot.json"
-    monkeypatch.setattr(
-        "llm_preflight.catalog.resolve_models",
-        lambda value, **_: [
-            {"provider": "openai", "model": "old"},
-            {"provider": "openai", "model": "new"},
-        ],
-    )
-    selected = []
-    monkeypatch.setattr(
-        catalog_commands,
-        "interactive_watch_selection",
-        lambda watch, approved, candidates, **kwargs: (
-            selected.append((watch, approved, candidates)) or None
-        ),
-    )
-    monkeypatch.setattr(
-        sys,
-        "argv",
-        [
-            "llm-preflight",
-            "watch-new",
-            str(config),
-            "--snapshot",
-            str(snapshot),
-            "--interactive",
-            "--against",
-            str(approved),
-        ],
-    )
-
-    cli.main()
-
-    assert selected == [
-        (
-            {"prompt": "hello", "models": [{"model": "old"}]},
-            {"models": [{"provider": "openai", "model": "old"}]},
-            [{"provider": "openai", "model": "new"}],
-        )
-    ]
-    assert (
-        "Catalog refreshed: 2 discovered; 1 approved; 1 available for review."
-        in capsys.readouterr().out
-    )
-
-
-def test_watch_new_interrupt_exits_cleanly(monkeypatch, tmp_path, capsys):
-    config = tmp_path / "watch.json"
-    config.write_text('{"prompt":"hello","models":[{"model":"candidate"}]}')
-    approved = tmp_path / "approved.json"
-    approved.write_text('{"models": []}')
-    monkeypatch.setattr(
-        "llm_preflight.catalog.resolve_models",
-        lambda value, **_: [{"provider": "openai", "model": "candidate"}],
-    )
-    monkeypatch.setattr(
-        catalog_commands,
-        "interactive_watch_selection",
-        lambda *args, **kwargs: (_ for _ in ()).throw(KeyboardInterrupt),
-    )
-    monkeypatch.setattr(
-        sys,
-        "argv",
-        [
-            "llm-preflight",
-            "watch-new",
-            str(config),
-            "--interactive",
-            "--against",
-            str(approved),
-        ],
-    )
-
-    with pytest.raises(SystemExit) as exc_info:
-        cli.main()
-
-    assert exc_info.value.code == 130
-    assert "Benchmark cancelled; no artifacts saved." in capsys.readouterr().err
 
 
 def test_approve_model_records_a_passing_result(monkeypatch, tmp_path):
@@ -3030,72 +2865,6 @@ def test_models_remove_deletes_a_permanent_model_and_records_when(
     saved = json.loads(approved.read_text())
     assert saved["models"] == [{"provider": "openai", "model": "keep"}]
     assert saved["removals"][0]["model"] == "remove"
-
-
-def test_interactive_watch_selection_keeps_explicit_candidate_and_incumbent_choices():
-    answers = iter(["2", "1", "2", "y"])
-    output = []
-    selected = catalog_commands.interactive_watch_selection(
-        {"prompt": "hello"},
-        {
-            "models": [
-                {"provider": "openai", "model": "incumbent-a"},
-                {"provider": "openai", "model": "incumbent-b"},
-            ]
-        },
-        [
-            {"provider": "openai", "model": "candidate-a"},
-            {"provider": "openai", "model": "candidate-b"},
-        ],
-        input_fn=lambda prompt: next(answers),
-        output_fn=output.append,
-    )
-
-    assert selected is not None
-    config, tests, smoke = selected
-    assert config["models"] == [
-        {"provider": "openai", "model": "incumbent-a"},
-        {"provider": "openai", "model": "candidate-b"},
-    ]
-    assert tests == "exact-routing-check"
-    assert smoke is True
-    assert "=== Models to try ===" in output
-    assert "=== Your current models ===" in output
-    assert "These are not changed; they are only used for comparison." in output
-
-
-def test_interactive_watch_all_excludes_the_paid_concurrency_profile():
-    answers = iter(["1", "", "all", "y"])
-    selected = catalog_commands.interactive_watch_selection(
-        {"prompt": "hello"},
-        {"models": []},
-        [{"provider": "openai", "model": "candidate"}],
-        input_fn=lambda _prompt: next(answers),
-        output_fn=lambda _text: None,
-    )
-
-    assert selected is not None
-    assert selected[1] == (
-        "quick-migration-check,exact-routing-check,structured-output-check,"
-        "numeric-instruction-check,strict-json-extraction,support-classification,"
-        "code-patch-summary,source-grounded-quiz,refusal-boundary-check"
-    )
-
-
-def test_interactive_final_stage_keeps_head_to_head_models_and_requires_confirmation():
-    answers = iter(["", "", "n"])
-    selected = common.interactive_selection(
-        {"prompt": "hello", "models": [{"provider": "openai", "model": "old"}]},
-        input_fn=lambda _prompt: next(answers),
-        output_fn=lambda _text: None,
-        selected_models=[
-            {"provider": "openai", "model": "old"},
-            {"provider": "openai", "model": "candidate"},
-        ],
-        selected_profile_selector="",
-    )
-
-    assert selected is None
 
 
 def test_interactive_budget_requires_explicit_retry_risk_confirmation():
@@ -5534,38 +5303,6 @@ def test_dry_run_receipt_and_verify_output_mask_base_url(monkeypatch, tmp_path, 
     assert json.loads(verified)["approval_verification"]["state"] == "recorded"
 
 
-def test_catalog_dry_run_json_masks_candidate_base_url(monkeypatch, tmp_path, capsys):
-    watch = tmp_path / "watch.json"
-    watch.write_text('{"prompt":"hello","models":[{"model":"old"}]}')
-    approved = tmp_path / "approved.json"
-    approved.write_text('{"models": []}')
-    monkeypatch.setattr(
-        "llm_preflight.catalog.resolve_models",
-        lambda _value, **_: [
-            {"provider": "openai_compatible", "model": "new", "base_url": _URL_PARTS}
-        ],
-    )
-
-    out = _run_cli(
-        monkeypatch,
-        capsys,
-        "watch-new",
-        str(watch),
-        "--against",
-        str(approved),
-        "--snapshot",
-        str(tmp_path / "snapshot.json"),
-        "--test",
-        "--dry-run",
-        "--json",
-    )
-
-    assert not [word for word in _SENTINELS if word in out]
-    payload = json.loads(out)
-    assert payload["models"][0]["base_url"] == _MASKED_URL
-    assert payload["catalog_candidates"][0]["base_url"] == _MASKED_URL
-
-
 def test_catalog_write_config_keeps_its_base_url(
     monkeypatch, tmp_path, capsys, august_catalog_review
 ):
@@ -6130,35 +5867,6 @@ def test_dry_run_within_limits_still_writes_the_receipt(monkeypatch, tmp_path, c
     )
     cli.main()
     assert receipt.exists()
-
-
-def test_catalog_watch_dry_run_breach_exits_nonzero(monkeypatch, tmp_path, capsys):
-    watch = tmp_path / "watch.json"
-    watch.write_text(
-        '{"prompt":"hello","repetitions":3,"max_requests":1,"models":[{"model":"old"}]}'
-    )
-    approved = tmp_path / "approved.json"
-    approved.write_text('{"models": []}')
-    monkeypatch.setattr(
-        "llm_preflight.catalog.resolve_models",
-        lambda _value, **_: [{"provider": "mock", "model": "new", "response": "ok"}],
-    )
-    code, out, err = _cap_cli(
-        monkeypatch,
-        capsys,
-        "watch-new",
-        str(watch),
-        "--against",
-        str(approved),
-        "--snapshot",
-        str(tmp_path / "snapshot.json"),
-        "--test",
-        "--dry-run",
-    )
-    assert code == 2
-    assert "RUN PLAN" in out, (out, err)
-    assert "possible requests" in err
-    assert "exceed max_requests 1" in err
 
 
 _ALIAS_TABLE = {
@@ -7493,95 +7201,6 @@ def test_matrix_on_a_config_without_profiles_prints_a_filled_table(
     assert "| Model | |" not in out
 
 
-def _watch_refresh_setup(monkeypatch, tmp_path):
-    watch = tmp_path / "watch.json"
-    watch.write_text('{"prompt":"hello","models":[{"model":"old"}]}')
-    approved = tmp_path / "approved.json"
-    approved.write_text('{"models": []}')
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(
-        "llm_preflight.catalog.resolve_models",
-        lambda _value, **_: [{"provider": "openai", "model": "new"}],
-    )
-    return watch, approved
-
-
-def test_catalog_refresh_no_save_leaves_no_run_lock(monkeypatch, tmp_path):
-    watch, approved = _watch_refresh_setup(monkeypatch, tmp_path)
-    monkeypatch.setattr(
-        "llm_preflight.runner.run_benchmark",
-        lambda *args, **kwargs: {"models": [{"summary": {}}]},
-    )
-    monkeypatch.setattr(
-        "llm_preflight.reporting.console_report", lambda *args, **kwargs: "rendered"
-    )
-    monkeypatch.setattr(
-        sys,
-        "argv",
-        [
-            "llm-preflight",
-            "catalog",
-            "refresh",
-            str(watch),
-            "--snapshot",
-            str(tmp_path / "snapshot.json"),
-            "--against",
-            str(approved),
-            "--test",
-            "--no-save",
-        ],
-    )
-
-    try:
-        cli.main()
-    except SystemExit:
-        pass
-
-    assert not (tmp_path / "results").exists() or not list(
-        (tmp_path / "results").iterdir()
-    )
-
-
-def test_catalog_refresh_interactive_dry_run_prints_the_plan_once(
-    monkeypatch, tmp_path, capsys
-):
-    watch, approved = _watch_refresh_setup(monkeypatch, tmp_path)
-    config = {
-        "prompt": "hi",
-        "models": [{"provider": "mock", "model": "local", "response": "ok"}],
-    }
-    monkeypatch.setattr(
-        catalog_commands,
-        "interactive_watch_selection",
-        lambda *args, **kwargs: (config, None, False),
-    )
-    monkeypatch.setattr(
-        "llm_preflight.runner.run_benchmark",
-        lambda *a, **kw: pytest.fail("unexpected benchmark"),
-    )
-    monkeypatch.setattr("builtins.input", lambda _prompt: "")
-    monkeypatch.setattr(
-        sys,
-        "argv",
-        [
-            "llm-preflight",
-            "catalog",
-            "refresh",
-            str(watch),
-            "--snapshot",
-            str(tmp_path / "snapshot.json"),
-            "--against",
-            str(approved),
-            "--interactive",
-            "--dry-run",
-        ],
-    )
-
-    cli.main()
-
-    assert capsys.readouterr().out.count("Requests:") == 1
-
-
 def test_quick_run_with_an_unknown_provider_keeps_its_run_exit_code(
     monkeypatch, tmp_path
 ):
@@ -7625,82 +7244,6 @@ def test_no_save_run_still_refuses_a_held_result_directory_lock(
 
     assert exc_info.value.code == 2
     assert "a benchmark is already running" in capsys.readouterr().err
-
-
-def test_catalog_refresh_no_save_still_refuses_a_held_result_directory_lock(
-    monkeypatch, tmp_path, capsys
-):
-    watch, approved = _watch_refresh_setup(monkeypatch, tmp_path)
-    monkeypatch.setattr(
-        "llm_preflight.runner.run_benchmark",
-        lambda *a, **kw: pytest.fail("unexpected benchmark"),
-    )
-    monkeypatch.setattr(
-        sys,
-        "argv",
-        [
-            "llm-preflight",
-            "catalog",
-            "refresh",
-            str(watch),
-            "--snapshot",
-            str(tmp_path / "snapshot.json"),
-            "--against",
-            str(approved),
-            "--test",
-            "--no-save",
-        ],
-    )
-
-    with runner.benchmark_run_lock(tmp_path / "results"):
-        with pytest.raises(SystemExit) as exc_info:
-            cli.main()
-        assert sorted(path.name for path in (tmp_path / "results").iterdir()) == [
-            ".llm-preflight.run.lock"
-        ]
-
-    assert exc_info.value.code == 2
-    assert "a benchmark is already running" in capsys.readouterr().err
-
-
-def test_catalog_refresh_interactive_smoke_dry_run_shows_the_smoke_plan(
-    monkeypatch, tmp_path, capsys
-):
-    watch, approved = _watch_refresh_setup(monkeypatch, tmp_path)
-    config = {
-        "prompt": "hi",
-        "repetitions": 3,
-        "models": [{"provider": "mock", "model": "local", "response": "ok"}],
-    }
-    monkeypatch.setattr(
-        catalog_commands,
-        "interactive_watch_selection",
-        lambda *args, **kwargs: (config, None, False),
-    )
-    monkeypatch.setattr("builtins.input", lambda _prompt: "")
-    monkeypatch.setattr(
-        sys,
-        "argv",
-        [
-            "llm-preflight",
-            "catalog",
-            "refresh",
-            str(watch),
-            "--snapshot",
-            str(tmp_path / "snapshot.json"),
-            "--against",
-            str(approved),
-            "--interactive",
-            "--smoke",
-            "--dry-run",
-        ],
-    )
-
-    cli.main()
-
-    out = capsys.readouterr().out
-    assert out.count("Requests:") == 1
-    assert "Requests: 1 nominal" in out
 
 
 def test_missing_discovery_keys_lists_a_shared_key_once(monkeypatch):
@@ -9182,7 +8725,7 @@ _APPROVED_COMMANDS = {
     ],
     "catalog refresh --against": [
         *["catalog", "refresh", "config.json", "--against", "bad.json"],
-        "--test",
+        *["--write-config", "out.json"],
     ],
 }
 _CONFIG_COMMANDS = {

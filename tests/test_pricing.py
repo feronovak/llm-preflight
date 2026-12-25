@@ -13,6 +13,7 @@ from llm_preflight.pricing import (
     apply_live_catalog_pricing,
     apply_public_pricing,
     estimate_sample_cost,
+    owner_price_warnings,
     pricing_coverage_report,
     pricing_freshness_report,
     resolve_pricing,
@@ -2654,3 +2655,81 @@ def test_refresh_keeps_owner_prices_and_unlisted_models(metadata, catalog_model)
     assert model["input_cost_per_million"] == 1
     assert model["output_cost_per_million"] == 2
     assert changes == []
+
+
+def _limited(*limits):
+    """A tier per limit; ``...`` leaves the limit out."""
+    rates = {"input_cost_per_million": 1, "output_cost_per_million": 2}
+    return [
+        dict(rates) if limit is ... else {"up_to_input_tokens": limit, **rates}
+        for limit in limits
+    ]
+
+
+_LAST_ONLY = "may be left out only in the last tier"
+_NOT_HIGHER = "must be higher than the tier before it"
+
+
+@pytest.mark.parametrize(
+    ("limits", "index", "message"),
+    [
+        ((..., 100), 0, _LAST_ONLY),
+        ((None, 100), 0, _LAST_ONLY),
+        ((100, None, 200), 1, _LAST_ONLY),
+        ((200, 100), 1, _NOT_HIGHER),
+        ((100, 100), 1, _NOT_HIGHER),
+        ((100, 300, 200, None), 2, _NOT_HIGHER),
+    ],
+    ids=["missing", "null", "middle-null", "falling", "equal", "middle-falling"],
+)
+def test_tier_limits_must_rise_and_only_the_last_may_be_left_out(
+    limits, index, message
+):
+    with pytest.raises(ValueError) as refusal:
+        resolve_models({"models": [_own_model(pricing_tiers=_limited(*limits))]})
+
+    assert str(refusal.value) == (
+        f"model 'priced-model': pricing_tiers[{index}].up_to_input_tokens {message}"
+    )
+
+
+@pytest.mark.parametrize(
+    "limit",
+    [0, -1, 1.5, True, "100", float("nan"), float("inf"), 10**400],
+    ids=["zero", "negative", "fraction", "bool", "text", "nan", "inf", "huge"],
+)
+def test_tier_limit_must_be_a_positive_whole_number(limit):
+    with pytest.raises(ValueError) as refusal:
+        resolve_models({"models": [_own_model(pricing_tiers=_limited(limit))]})
+
+    assert str(refusal.value) == (
+        "model 'priced-model': pricing_tiers[0].up_to_input_tokens "
+        "must be a whole number of one or more"
+    )
+
+
+@pytest.mark.parametrize(
+    "limits",
+    [(...,), (None,), (100,), (100, 200), (100000.0, None), (1, 2, ...)],
+)
+def test_rising_tier_limits_are_accepted(limits):
+    tiers = _limited(*limits)
+
+    (model,) = resolve_models({"models": [_own_model(pricing_tiers=tiers)]})
+
+    assert model["pricing_tiers"] == tiers
+
+
+@pytest.mark.parametrize(
+    "tiers",
+    [_limited(200, 100), [{**_limited(100)[0], "input_cost_per_million": "5"}]],
+    ids=["unordered", "text-rate"],
+)
+def test_replaced_tier_list_only_warns(tiers):
+    models = [{"provider": "openai", "model": "gpt-4.1", "pricing_tiers": tiers}]
+
+    resolved = resolve_models({"models": models})
+
+    assert "pricing_tiers" not in resolved[0]
+    warnings = owner_price_warnings(models, resolved)
+    assert [w["code"] for w in warnings] == ["owner_price_ignored"]

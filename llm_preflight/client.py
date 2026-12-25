@@ -3,6 +3,7 @@ from __future__ import annotations
 import http.client
 import itertools
 import json
+import math
 import random
 import re
 import threading
@@ -49,12 +50,10 @@ _NO_SAMPLING_API_VERSION = "2026-10-21"
 
 def claude_behaviour(model_id: str) -> dict[str, Any] | None:
     """The bundled behaviour row of a Claude model; an alias reads its model's."""
-    row = BUNDLED_BEHAVIOURS.get(("anthropic", lookup_id("anthropic", model_id)))
-    if row is None:
-        today = datetime.now(timezone.utc).date()
-        matched = retirement_verdict("anthropic", model_id, today).get("matched_id")
-        row = BUNDLED_BEHAVIOURS.get(("anthropic", matched)) if matched else None
-    return row
+    today = datetime.now(timezone.utc).date()
+    matched = retirement_verdict("anthropic", model_id, today).get("matched_id")
+    key = lookup_id("anthropic", matched or model_id)
+    return BUNDLED_BEHAVIOURS.get(("anthropic", key))
 
 
 def _without_sampling(model: dict[str, Any]) -> bool:
@@ -367,7 +366,9 @@ def _merged_section(model: dict[str, Any]) -> str:
 
 
 # Body fields that would replace the planned model or prompt, per request shape.
-_IDENTITY_KEYS = frozenset({"model", "messages", "prompt", "fallbacks"})
+_IDENTITY_KEYS = frozenset(
+    {"model", "messages", "prompt", "fallbacks", "stream", "stream_options"}
+)
 _ROUTE_PROMPT_KEYS = {
     "openai_responses": frozenset({"input", "instructions"}),
     "anthropic": frozenset({"system"}),
@@ -395,7 +396,7 @@ def _reject_prompt_override(
     rejected = sorted(forbidden & provider_options.keys())
     if rejected:
         raise ValueError(
-            "provider_options cannot override the model or the prompt ("
+            "provider_options cannot override the model, the prompt or streaming ("
             + ", ".join(rejected)
             + "); use models, the configured prompt and request.system_prompt"
         )
@@ -452,13 +453,6 @@ def _validate_gemini_generation_config(options: dict[str, Any]) -> None:
 
 
 _ABSENT = object()
-# The rows' rules a request can break, with what each refusal says.
-_CLAUDE_REFUSALS = {
-    "sampling_parameters": "does not accept this sampling parameter value",
-    "temperature_with_top_p": "does not accept temperature with top_p",
-    "thinking_type": "does not accept this thinking type",
-    "forced_tool_choice": "does not support forced tool choice",
-}
 
 
 def _read(body: Any, path: str) -> Any:
@@ -475,73 +469,58 @@ def _listed(value: Any, accepted: Sequence[Any]) -> bool:
     return not isinstance(value, bool) and value in accepted
 
 
-def _claude_refusal(
-    row: dict[str, Any], body: dict[str, Any], limit: Any
-) -> tuple[str, str] | None:
-    """The first rule of the row that the request breaks: (argument, reason)."""
-    for name, reason in _CLAUDE_REFUSALS.items():
-        if (entry := row.get(name)) is None:
-            continue
-        arguments = BUNDLED_CALL_RULES["anthropic", "messages", name]["arguments"]
-        accepts = entry["accepts"]
-        sent = {
-            path: value
-            for path in arguments
-            if (value := _read(body, path)) is not _ABSENT
-        }
-        if name == "temperature_with_top_p":
-            if not accepts and len(sent) == len(arguments):
-                return arguments[-1], reason
-            continue
-        other, limits = entry.get("refused_with"), entry.get("limits")
-        for path, value in sent.items():
-            if accepts is not True and not _listed(value, accepts[path]):
-                return path, reason
-            if (
-                other
-                and _listed(value, other["accepted"])
-                and _listed(_read(body, other["argument"]), other["values"])
-            ):
-                return path, f"{reason} with this {other['argument']}"
-            if limits and _listed(value, limits["accepted"]):
-                number = _read(body, limits["argument"])
-                if type(number) is not int or number < limits["minimum"]:
-                    return limits["argument"], f"needs {limits['minimum']} or more"
-                # No beta header is sent, so no budget may reach the reply limit.
-                if is_output_limit(limit) and number >= limit:
-                    return limits["argument"], "needs a budget below max_output_tokens"
+def _refused_argument(
+    entry: dict[str, Any], sent: dict[str, Any], body: dict[str, Any], limit: Any
+) -> str | None:
+    """What to change so that the request keeps one rule of the model's row."""
+    accepts, other = entry["accepts"], entry.get("refused_with")
+    limits = entry.get("limits")
+    for path, value in sent.items():
+        if accepts is not True and not _listed(value, accepts[path]):
+            taken = " or ".join(map(str, accepts[path])) or "no value"
+            return f"{path}: it takes {taken}"
+        if (
+            other
+            and _listed(value, other["accepted"])
+            and _listed(_read(body, other["argument"]), other["values"])
+        ):
+            return f"{path} or {other['argument']}: it does not take both"
+        if limits and _listed(value, limits["accepted"]):
+            number = _read(body, limits["argument"])
+            # No beta header is sent, so no budget may reach the reply limit.
+            top = limit if is_output_limit(limit) else math.inf
+            if type(number) is not int or not limits["minimum"] <= number < top:
+                return (
+                    f"{limits['argument']}: it takes {limits['minimum']} or more, "
+                    "below max_output_tokens"
+                )
     return None
-
-
-def _setting(options: dict[str, Any], argument: str) -> str:
-    """Where a config sets one argument of a Claude request."""
-    key = argument.partition(".")[0]
-    configured = options.get("provider_options") or {}
-    for section in ("anthropic", "all"):
-        if key in (configured.get(section) or {}):
-            return f"request.provider_options.{section}.{argument}"
-    if key in configured:
-        return f"request.provider_options.{argument}"
-    return f"request.{argument}"
 
 
 def _validate_claude_options(model: dict[str, Any], options: dict[str, Any]) -> None:
     """Refuse the settings the API rejects for this Claude model or API version."""
-    model_id = model.get("model", "")
     body = dict(_provider_options(options, "anthropic"))
     if "temperature" in options and supports_temperature(model):
         body.setdefault("temperature", options["temperature"])
-    refusal: tuple[str, str] | None = None
+    row = claude_behaviour(model.get("model", "")) or {}
     if _without_sampling(model):
-        for key in ("temperature", "top_p", "top_k"):
-            if key in body:
-                refusal = key, f"takes no {key} on this api_version"
-                break
-    if refusal is None and (row := claude_behaviour(model_id)):
-        refusal = _claude_refusal(row, body, reply_limit(options))
-    if refusal:
-        argument, reason = refusal
-        raise ValueError(f"{model_id} {reason}; change {_setting(options, argument)}")
+        accepts: dict[str, Any] = {"temperature": [], "top_p": [], "top_k": []}
+        row = {**row, "sampling_parameters": {"accepts": accepts}}
+    for (_, _, name), rule in BUNDLED_CALL_RULES.items():
+        paths, entry = rule["arguments"], row.get(name)
+        sent = {p: v for p in paths if (v := _read(body, p)) is not _ABSENT}
+        refused = None
+        if entry and rule["match"] == "argument_values":
+            refused = _refused_argument(entry, sent, body, reply_limit(options))
+        elif (
+            entry
+            and rule["match"] == "arguments_together"
+            and not entry["accepts"]
+            and len(sent) == len(paths)
+        ):
+            refused = f"{' or '.join(paths)}: it does not take both"
+        if refused:
+            raise ValueError(f"{model.get('model')} needs a change to {refused}")
 
 
 def validate_native_request_options(
@@ -568,18 +547,6 @@ def validate_native_request_options(
             )
     sent_options = _provider_options(options, _merged_section(model))
     _reject_output_limit_override(sent_options)
-    planned = {"stream", "stream_options"}
-    if strict_openai or provider in _NATIVE_TEXT_PROVIDERS | {
-        "zai",
-        "deepseek",
-        "qwen",
-    }:
-        planned |= {"model", "messages"}
-    if overridden := sorted(planned & sent_options.keys()):
-        raise ValueError(
-            f"provider_options cannot override {', '.join(overridden)}; use models "
-            "and request.max_output_tokens, and leave streaming to llm-preflight"
-        )
     _reject_completion_count(model, sent_options)
     if _merged_section(model) == "gemini":
         _validate_gemini_generation_config(options)
@@ -1617,12 +1584,14 @@ class OpenAIResponsesClient(OpenAICompatibleClient):
                         if not isinstance(chunk, str):
                             raise TypeError("Responses API returned malformed text")
                         text += chunk
-        return {
-            "text": text,
-            "usage": usage,
-            "input_details": input_details,
-            "model": payload.get("model"),
+        counts = {
+            "input_tokens": usage.get("input_tokens"),
+            "cached_input_tokens": input_details.get("cached_tokens"),
+            "output_tokens": usage.get("output_tokens"),
         }
+        if "cache_write_tokens" in input_details:
+            counts["cache_write_input_tokens"] = input_details["cache_write_tokens"]
+        return {"text": text, "usage": counts, "model": payload.get("model")}
 
     def _reply_result(
         self,
@@ -1631,21 +1600,13 @@ class OpenAIResponsesClient(OpenAICompatibleClient):
         request_options: dict[str, Any],
     ) -> dict[str, Any]:
         finished = time.perf_counter()
-        text, usage = reply["text"], reply["usage"]
-        input_details = reply["input_details"]
+        text = reply["text"]
         return {
             "ok": bool(text),
             "latency_seconds": finished - attempt_started,
             "ttft_seconds": None,
             "output_tokens_per_second": None,
-            "input_tokens": usage.get("input_tokens"),
-            "cached_input_tokens": input_details.get("cached_tokens"),
-            **(
-                {"cache_write_input_tokens": input_details["cache_write_tokens"]}
-                if "cache_write_tokens" in input_details
-                else {}
-            ),
-            "output_tokens": usage.get("output_tokens"),
+            **self._usage_fields(reply["usage"], request_options),
             "response_chars": len(text),
             "response": text,
             "observed_model": observed_model([reply["model"]]),

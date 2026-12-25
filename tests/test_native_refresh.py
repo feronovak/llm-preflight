@@ -1651,7 +1651,7 @@ def test_minimax_m4_refuses_unsupported_reasoning_settings(model, options, messa
 @pytest.mark.parametrize("model", ["claude-fable-5-1", "claude-mythos-5-1"])
 def test_fable_5_1_refuses_the_sampling_values_the_docs_reject(model):
     options = {"provider_options": {"anthropic": {"top_p": 0.9}}}
-    with pytest.raises(ValueError, match="sampling parameter"):
+    with pytest.raises(ValueError, match="top_p: it takes 0.99"):
         validate_native_request_options(
             {"provider": "anthropic", "model": model}, options
         )

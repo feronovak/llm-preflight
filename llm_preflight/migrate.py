@@ -31,7 +31,6 @@ from .call_sites import (
     unplaced_note,
     using,
 )
-from .client import validate_native_request_options
 from .config import (
     apply_model_aliases,
     apply_smoke_mode,
@@ -316,28 +315,6 @@ def _candidate_config(
     candidate = apply_smoke_mode(candidate)
     candidate.setdefault("save_responses", "failures")
     return candidate
-
-
-def _name_refused_swap(
-    candidate: dict[str, Any],
-    entries: list[dict[str, Any]],
-    rows: dict[tuple[str, str], dict[str, Any]],
-) -> None:
-    """Raise a replacement's request refusal with the models it stands in for."""
-    for (provider, replacement), row in rows.items():
-        for _, options in planning.budget_work(candidate, [row]):
-            try:
-                validate_native_request_options(row, options)
-            except ValueError as refusal:
-                replaced = ", ".join(
-                    entry["model"]
-                    for entry in entries
-                    if entry["provider"] == provider
-                    and entry["replacement"] == replacement
-                )
-                raise ValueError(
-                    f"replacing {replaced} with {_printable(replacement)}: {refusal}"
-                ) from None
 
 
 def check_output(
@@ -666,9 +643,13 @@ def build_report(
                 else:
                     try:
                         plan = _write_checked(output, safe, replace, plan_for)
-                    except ValueError:
-                        _name_refused_swap(safe, entries, rows)
-                        raise
+                    except ValueError as refusal:
+                        swaps = ", ".join(
+                            f"{entry['model']} with {_printable(entry['replacement'])}"
+                            for entry in entries
+                            if (entry["provider"], entry["replacement"]) in rows
+                        )
+                        raise ValueError(f"replacing {swaps}: {refusal}") from None
                 candidate_config["path"] = str(output)
                 record, run_command = _commands(path, output)
                 if plan and receipt is not None:

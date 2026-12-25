@@ -441,32 +441,22 @@ class Document(NamedTuple):
     behaviours: Rows
 
 
+_SECTIONS = ("schema_version", "retirements", "prices", "call_rules", "behaviours")
+
+
 def parse_document(text: str, today: date | None = None) -> tuple[Rows, Rows]:
     """Validate the bundled document; return its retirement and price rows."""
-    document = _parse(text, today, bundled_only=("request_lists",))
+    document = _parse(text, today, "request_lists")
     return document.retirements, document.prices
 
 
-def _parse(
-    text: str, today: date | None = None, bundled_only: tuple[str, ...] = ()
-) -> Document:
+def _parse(text: str, today: date | None = None, *bundled_only: str) -> Document:
     """Validate every section of one data document."""
     try:
         document = json.loads(text, object_pairs_hook=_unique_object)
     except RecursionError:
         raise ValueError("the JSON is nested too deeply") from None
-    _object(
-        document,
-        "the document",
-        (
-            "schema_version",
-            "retirements",
-            "prices",
-            "call_rules",
-            "behaviours",
-            *bundled_only,
-        ),
-    )
+    _object(document, "the document", (*_SECTIONS, *bundled_only))
     version = document.get("schema_version")
     _require(
         type(version) is int and version == SCHEMA_VERSION,

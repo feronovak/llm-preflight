@@ -116,6 +116,23 @@ def test_thinking_budget_not_below_the_reply_limit_is_refused(budget):
     assert _refused("claude-haiku-4-5-20251001", {"thinking": thinking})
 
 
+@pytest.mark.parametrize("budget", [None, 100, 9000])
+def test_budget_refusal_names_the_setting_and_its_bounds(budget):
+    thinking = {"type": "enabled"}
+    if budget is not None:
+        thinking["budget_tokens"] = budget
+    bounds = r"thinking\.budget_tokens: it takes 1024 or more, below max_output_tokens"
+
+    with pytest.raises(ValueError, match=bounds):
+        validate_native_request_options(
+            _claude("claude-haiku-4-5-20251001"),
+            {
+                "max_output_tokens": 4096,
+                "provider_options": {"anthropic": {"thinking": thinking}},
+            },
+        )
+
+
 @pytest.mark.parametrize("settings", [{"thinking": {}}, {"tool_choice": {}}])
 def test_setting_without_its_type_is_refused(settings):
     assert _refused("claude-sonnet-5-6", settings)
@@ -138,7 +155,7 @@ def test_api_version_without_sampling_parameters_refuses_them(model, settings):
 def test_request_temperature_the_row_refuses_names_that_setting():
     config = _claude("claude-opus-5-6", supports_temperature=True)
 
-    with pytest.raises(ValueError, match=r"request\.temperature"):
+    with pytest.raises(ValueError, match="temperature: it takes 1"):
         validate_native_request_options(config, {"temperature": 0.2})
 
 
@@ -255,9 +272,9 @@ def test_stream_option_stops_a_dry_run_with_exit_2(tmp_path, monkeypatch, capsys
 @pytest.mark.parametrize(
     "provider_options,setting",
     [
-        ({"anthropic": {"thinking": _ENABLED}}, "provider_options.anthropic.thinking"),
-        ({"all": {"top_p": 0.9}}, "provider_options.all.top_p"),
-        ({"top_k": 5}, "provider_options.top_k"),
+        ({"anthropic": {"thinking": _ENABLED}}, "thinking.type"),
+        ({"all": {"top_p": 0.9}}, "top_p: it takes 0.99"),
+        ({"top_k": 5}, "top_k: it takes no value"),
     ],
 )
 def test_refusal_names_model_replacement_and_setting(
@@ -272,5 +289,22 @@ def test_refusal_names_model_replacement_and_setting(
     assert code == 2
     assert "claude-opus-4-5-20251101" in error
     assert "claude-opus-5-6" in error
-    assert f"request.{setting}" in error
+    assert setting in error
     assert not (tmp_path / "new.json").exists()
+
+
+def test_refusal_names_every_swap_of_the_plan(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    path = _config(tmp_path, "claude-opus-4-5-20251101", {"top_k": 5})
+    config = json.loads(path.read_text(encoding="utf-8"))
+    config["models"].append(_claude("claude-sonnet-4-5-20250929"))
+    path.write_text(json.dumps(config), encoding="utf-8")
+
+    code = _cli(monkeypatch, "migrate", path, "--output", tmp_path / "new.json")
+
+    error = capsys.readouterr().err
+    assert code == 2
+    assert (
+        "replacing claude-opus-4-5-20251101 with claude-opus-5-6, "
+        "claude-sonnet-4-5-20250929 with claude-sonnet-5-6: " in error
+    )

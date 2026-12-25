@@ -8,6 +8,7 @@ from typing import ClassVar
 import pytest
 
 from llm_preflight import cli
+from llm_preflight.client import MockClient, ProviderClient, create_client
 from llm_preflight.config import (
     custom_prompt_profile,
     load_config,
@@ -3932,6 +3933,107 @@ def _run_over_stubbed_transport(monkeypatch, finish_reason="stop", **config):
     }
     config = {"prompt": "hi", "repetitions": 1, "warmups": 0, **config}
     return run_benchmark({**config, "models": [model]}), sent
+
+
+def _sse(*events):
+    return "".join(f"data: {json.dumps(event)}\n\n" for event in events).encode()
+
+
+_CHAT_REPLY = _sse(
+    {
+        "choices": [{"delta": {"content": "ok"}, "finish_reason": "stop"}],
+        "usage": {"prompt_tokens": 100, "completion_tokens": 20},
+    }
+)
+_COHERE_REPLY = _sse(
+    {"type": "content-delta", "delta": {"message": {"content": {"text": "ok"}}}},
+    {
+        "type": "message-end",
+        "delta": {
+            "finish_reason": "COMPLETE",
+            "usage": {"billed_units": {"input_tokens": 100, "output_tokens": 20}},
+        },
+    },
+)
+_ANTHROPIC_REPLY = _sse(
+    {"type": "message_start", "message": {"usage": {"input_tokens": 100}}},
+    {"type": "content_block_delta", "delta": {"text": "ok"}},
+    {
+        "type": "message_delta",
+        "delta": {"stop_reason": "end_turn"},
+        "usage": {"output_tokens": 20},
+    },
+    {"type": "message_stop"},
+)
+_GEMINI_REPLY = _sse(
+    {
+        "candidates": [
+            {"content": {"parts": [{"text": "ok"}]}, "finishReason": "STOP"}
+        ],
+        "usageMetadata": {"promptTokenCount": 100, "candidatesTokenCount": 20},
+    }
+)
+_RESPONSES_REPLY = json.dumps(
+    {
+        "status": "completed",
+        "output_text": "ok",
+        "usage": {"input_tokens": 100, "output_tokens": 20},
+    }
+).encode()
+_CLIENT_REPLIES = [
+    ({"provider": "openai_compatible", "model": "m"}, _CHAT_REPLY),
+    ({"provider": "mistral", "model": "m"}, _CHAT_REPLY),
+    ({"provider": "foundry", "model": "m"}, _CHAT_REPLY),
+    ({"provider": "zai", "model": "m"}, _CHAT_REPLY),
+    ({"provider": "cohere", "model": "m"}, _COHERE_REPLY),
+    ({"provider": "anthropic", "model": "claude-sonnet-4-6"}, _ANTHROPIC_REPLY),
+    ({"provider": "gemini", "model": "m"}, _GEMINI_REPLY),
+    (
+        {"provider": "openai", "model": "m", "adapter": "openai_responses"},
+        _RESPONSES_REPLY,
+    ),
+]
+
+
+def _client_sample(monkeypatch, model, reply, provider_options):
+    monkeypatch.setattr(
+        "llm_preflight.client.open_public_url",
+        lambda request, timeout: io.BytesIO(reply),
+    )
+    monkeypatch.setattr(
+        "llm_preflight.security.socket.getaddrinfo",
+        lambda *args: [(2, 1, 6, "", ("8.8.8.8", 443))],
+    )
+    route = {"base_url": "https://llm.example.test/openai/v1", "api_key_env": None}
+    client = create_client({**route, **model}, 10)
+    sample = client.run("hi", {"provider_options": provider_options})
+    assert sample["ok"], sample["error"]
+    return client, sample
+
+
+def test_unpriced_tier_is_marked_by_every_client(monkeypatch):
+    seen = set()
+    for model, reply in _CLIENT_REPLIES:
+        # An owner price for one tier holds only for a request that asks for it.
+        priced = {**model, "pricing_metadata": {"service_tier": "priority"}}
+        client, sample = _client_sample(monkeypatch, priced, reply, {})
+        seen.add(type(client))
+        assert sample.get("unpriced_tier"), type(client).__name__
+
+    def subclasses(cls):
+        return {cls, *(s for c in cls.__subclasses__() for s in subclasses(c))}
+
+    assert seen == subclasses(ProviderClient) - {ProviderClient, MockClient}
+
+
+@pytest.mark.parametrize("tier", ["priority", "flex", "default", None])
+def test_responses_route_marks_the_requested_tier(monkeypatch, tier):
+    model = {"provider": "openai", "model": "m", "adapter": "openai_responses"}
+    options = {} if tier is None else {"service_tier": tier}
+
+    _, sample = _client_sample(monkeypatch, model, _RESPONSES_REPLY, options)
+
+    assert sample.get("unpriced_tier", False) is (tier in ("priority", "flex"))
 
 
 @pytest.mark.parametrize(

@@ -11,6 +11,14 @@ import pytest
 
 from llm_preflight import cli
 from llm_preflight.commands import catalog as catalog_commands
+from llm_preflight.commands import (
+    draft_contract,
+    init,
+    migrate,
+    pricing_refresh,
+    report,
+    retirement_pr,
+)
 
 ROOT = Path(__file__).parents[1]
 ARTIFACTS = "Benchmark cancelled; no artifacts saved."
@@ -44,6 +52,15 @@ INTERRUPTS = (
     (["approve-model"], "_approve_model_main", ARTIFACTS),
 )
 
+MOVED = {
+    "_init_main": init,
+    "_migrate_main": migrate,
+    "_report_main": report,
+    "_draft_contract_main": draft_contract,
+    "_retirement_pr_main": retirement_pr,
+    "_pricing_refresh_main": pricing_refresh,
+}
+
 
 def _exit_code(argv, monkeypatch):
     monkeypatch.setattr(sys, "argv", ["llm-preflight", *argv])
@@ -63,7 +80,7 @@ def test_every_command_exits_130_on_interrupt(
     def interrupt(*_args, **_kwargs):
         raise KeyboardInterrupt
 
-    owner = catalog_commands if function in CATALOG else cli
+    owner = catalog_commands if function in CATALOG else MOVED.get(function, cli)
     monkeypatch.setattr(owner, function, interrupt)
 
     assert _exit_code(argv, monkeypatch) == 130

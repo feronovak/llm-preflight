@@ -1,0 +1,357 @@
+"""The `init` command: a starter config and the agent-instruction block."""
+
+from __future__ import annotations
+
+import os
+import re
+import shlex
+import sys
+import tempfile
+from pathlib import Path
+from typing import Any
+
+from .. import model_data, redaction, reporting
+from .. import retirements as retirement_data
+from ..client import PROVIDER_DEFAULTS
+from ..env import resolve_config_env_file
+from ..redaction import redact_secrets
+from ..retirements import cleared_retirement, output_fields, retirement_verdict
+from . import common
+
+INSTRUCTION_BLOCK_START = "<!-- llm-preflight:agent-instructions:v1:start -->"
+INSTRUCTION_BLOCK_END = "<!-- llm-preflight:agent-instructions:v1:end -->"
+_INSTRUCTION_BLOCK = """<!-- llm-preflight:agent-instructions:v1:start -->
+## LLM preflight operating rules
+
+Before changing a model ID, provider call, prompt, parser, or tool definition:
+
+1. Read the benchmark configuration and preserve the deployed contract unless a
+   contract change is explicitly approved.
+2. Run `--doctor`, `--pricing-check`, and `--dry-run` before any live benchmark.
+   When the config declares response fixtures or tools, also run
+   `--contract-check` without provider access.
+   Report the dry-run `retirements` decision with the plan.
+   Report `models_data` and any `bundled_status` from the `--json` output.
+3. Treat a validator failure as evidence, not a reason to weaken the validator.
+   Inspect a saved response or make an explicitly approved contract change.
+4. Do not infer a provider for an unknown model ID; use `provider:model`.
+5. Do not approve a model, raise a spend limit, or start paid work without
+   explicit user approval.
+6. Surface every `blocking_warnings` entry verbatim, then run
+   `llm-preflight CONFIG --doctor --json` before paid work or approval.
+
+This block is managed by `llm-preflight init --agent-instructions PATH`.
+<!-- llm-preflight:agent-instructions:v1:end -->"""
+
+
+def _render_instruction_block(current: str) -> str:
+    starts = current.count(INSTRUCTION_BLOCK_START)
+    ends = current.count(INSTRUCTION_BLOCK_END)
+    if starts == 0 and ends == 0:
+        separator = "" if not current or current.endswith("\n") else "\n"
+        return f"{current}{separator}{_INSTRUCTION_BLOCK}\n"
+    if starts != 1 or ends != 1:
+        raise ValueError("instruction file has incomplete or duplicate managed markers")
+    start = current.index(INSTRUCTION_BLOCK_START)
+    end = current.index(INSTRUCTION_BLOCK_END)
+    if end < start:
+        raise ValueError("instruction file has managed markers in the wrong order")
+    end += len(INSTRUCTION_BLOCK_END)
+    return f"{current[:start]}{_INSTRUCTION_BLOCK}{current[end:]}"
+
+
+def _prepare_instruction_block(path: Path) -> tuple[str, str]:
+    if path.exists() and path.is_dir():
+        raise ValueError(
+            "agent instruction destination must be a file, not a directory"
+        )
+    if path.is_symlink():
+        raise ValueError(
+            "agent instruction destination is a symbolic link; refusing to replace it"
+        )
+    current = path.read_text(encoding="utf-8") if path.exists() else ""
+    return current, _render_instruction_block(current)
+
+
+def _write_instruction_block(path: Path, content: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    mode = path.stat().st_mode & 0o777 if path.exists() else 0o644
+    descriptor, temporary_name = tempfile.mkstemp(
+        prefix=f".{path.name}.", dir=path.parent, text=True
+    )
+    temporary_path = Path(temporary_name)
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+            os.fchmod(handle.fileno(), mode)
+            handle.write(content)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temporary_path, path)
+    finally:
+        if temporary_path.exists():
+            temporary_path.unlink()
+
+
+def _starter_config() -> dict[str, Any]:
+    return {
+        "name": "first-run",
+        "prompt": "Reply with ok.",
+        "validation": {"exact": "ok"},
+        "models": [
+            {
+                "name": "local-mock",
+                "provider": "mock",
+                "model": "local",
+                "response": "ok",
+                "input_cost_per_million": 0,
+                "output_cost_per_million": 0,
+            }
+        ],
+        "repetitions": 1,
+        "warmups": 0,
+        "save_responses": False,
+    }
+
+
+def _starter_request(provider: str) -> dict[str, Any]:
+    request = dict(common.SMOKE_REQUEST)
+    if provider != "mistral":
+        request.pop("provider_options")
+    return request
+
+
+def _provider_starter_config(
+    provider: str, model: str, api_key_env: str, env_file: str | None = None
+) -> dict[str, Any]:
+    if provider == "foundry":
+        raise ValueError(
+            "no starter for foundry: every resource has its own base_url; "
+            "copy examples/foundry-mai-thinking-1.json and set base_url"
+        )
+    if provider == "bedrock":
+        raise ValueError(
+            "no starter for bedrock: every Region has its own base_url; "
+            "copy examples/bedrock-amazon-ergo-1.0.json and set base_url"
+        )
+    if provider not in PROVIDER_DEFAULTS or provider in {"mock", "openai_compatible"}:
+        raise ValueError(f"unsupported starter provider {provider!r}")
+    if not model.strip():
+        raise ValueError("--model must not be empty")
+    if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", api_key_env):
+        raise ValueError("--api-key-env must be a valid environment variable name")
+    config: dict[str, Any] = {
+        "name": f"{provider}-starter",
+        "prompt": "Reply with ok.",
+        "validation": {"exact": "ok"},
+        "validation_fixtures": [
+            {"name": "accepted-label", "response": "ok", "expect": "pass"},
+            {"name": "rejected-label", "response": "not ok", "expect": "fail"},
+        ],
+        "models": [
+            {
+                "name": f"{provider}-{model}",
+                "provider": provider,
+                "model": model,
+                "api_key_env": api_key_env,
+            }
+        ],
+        "repetitions": 1,
+        "warmups": 0,
+        "concurrency": 1,
+        "max_requests": 3,
+        "max_estimated_cost_usd": 0.05,
+        "save_responses": "failures",
+        "request": _starter_request(provider),
+    }
+    if env_file is not None:
+        config["env_file"] = env_file
+    return config
+
+
+def _write_env_example(path: Path, api_key_env: str) -> None:
+    if path.is_symlink():
+        raise ValueError(f"{path} is a symbolic link; refusing to write through it")
+    try:
+        with path.open("x", encoding="utf-8") as handle:
+            handle.write(
+                "# Set this value locally or as a CI secret. "
+                "Never commit real credentials.\n"
+                f'{api_key_env}=""\n'
+            )
+    except FileExistsError as exc:
+        raise ValueError(f"{path} already exists; refusing to overwrite it") from exc
+
+
+def _refresh_hint(instructions: Path) -> str:
+    """How to rewrite the managed block without overwriting a benchmark config."""
+    unused = Path("unused-benchmark.json")
+    number = 1
+    while unused.exists() or unused.is_symlink():
+        number += 1
+        unused = Path(f"unused-benchmark-{number}.json")
+    command = (
+        f"{common.display_command()} init {unused} "
+        f"--agent-instructions {shlex.quote(str(instructions))}"
+    )
+    return (
+        f"To refresh it, run `{redaction.printable(command)}`, then delete {unused}. "
+        "Do not use --force on your own config: it overwrites it."
+    )
+
+
+def _warn_retired_model(provider: str, model: str) -> None:
+    """Say on stderr that a new starter names a retired or retiring model."""
+    today = retirement_data.today_utc()
+    verdict = retirement_verdict(provider, model, today)
+    if verdict["status"] not in {"retired", "retiring"}:
+        name = f"{provider}:{model}"
+        entry = {**verdict, **output_fields(provider, model, verdict, today, None)}
+        message = cleared_retirement(name, entry)
+        overlay = model_data.active()
+        if (
+            overlay is not None
+            and entry.get("bundled_status") in {"retired", "retiring"}
+            and entry["status"] == "stale"
+        ):
+            message = (
+                f"{name} is {entry['bundled_status']} in the bundled snapshot; "
+                f"the row in {overlay.label} is stale"
+            )
+        if message:
+            print(
+                redact_secrets(redaction.printable(f"Overlay: {message}")),
+                file=sys.stderr,
+            )
+        return
+    line = f"Warning: {provider}:{model} is {reporting.retirement_phrase(verdict)}"
+    if verdict.get("replacement_status") in {"retired", "retiring"}:
+        line += f"; {verdict['replacement']} is itself {verdict['replacement_status']}"
+    print(redact_secrets(redaction.printable(line)), file=sys.stderr)
+
+
+def _init_main(argv: list[str]) -> None:
+    parser = common.Parser(prog=f"{common.display_command()} init")
+    parser.add_argument("path", nargs="?", type=Path, default=Path("benchmark.json"))
+    parser.add_argument("--template", choices=("mock", "provider"), default="mock")
+    parser.add_argument("--provider")
+    parser.add_argument("--model")
+    parser.add_argument("--api-key-env")
+    parser.add_argument(
+        "--env-file",
+        type=Path,
+        help="reference an existing env file relative to the new benchmark config",
+    )
+    parser.add_argument(
+        "--interactive",
+        action="store_true",
+        help="prompt for a provider starter configuration and optional env-file reference",
+    )
+    parser.add_argument("--write-env-example", action="store_true")
+    parser.add_argument(
+        "--agent-instructions",
+        type=Path,
+        help="opt in to a managed preflight block in this instruction file",
+    )
+    parser.add_argument(
+        "--check",
+        action="store_true",
+        help="check the managed instruction block for drift without writing files",
+    )
+    parser.add_argument("--force", action="store_true")
+    args = parser.parse_args(argv)
+    if args.interactive:
+        if args.template != "provider":
+            parser.error("--interactive requires --template provider")
+        entered_path = common.interactive_input(
+            f"Benchmark config path [{args.path}]: "
+        ).strip()
+        if entered_path:
+            args.path = Path(entered_path)
+        for attribute, label in (
+            ("provider", "Provider"),
+            ("model", "Model"),
+            ("api_key_env", "API key environment variable"),
+        ):
+            if getattr(args, attribute) is None:
+                value = common.interactive_input(f"{label}: ").strip()
+                if not value:
+                    parser.error(f"{label.lower()} is required")
+                setattr(args, attribute, value)
+        if args.env_file is None:
+            entered_env_file = common.interactive_input(
+                "Existing env file relative to the config (blank for default): "
+            ).strip()
+            if entered_env_file:
+                args.env_file = Path(entered_env_file)
+    if args.check:
+        if args.agent_instructions is None:
+            parser.error("--check requires --agent-instructions PATH")
+        current, expected = _prepare_instruction_block(args.agent_instructions)
+        if current != expected:
+            print("Managed agent instruction block has drifted.", file=sys.stderr)
+            print(_refresh_hint(args.agent_instructions), file=sys.stderr)
+            raise SystemExit(1)
+        print("Managed agent instruction block is current.")
+        return
+    if (
+        args.agent_instructions is not None
+        and args.agent_instructions.resolve() == args.path.resolve()
+    ):
+        parser.error("--agent-instructions must differ from the benchmark config path")
+    if args.path.exists() and args.path.is_dir():
+        parser.error("destination must be a file, not a directory")
+    if args.template == "mock":
+        if args.write_env_example:
+            parser.error("--write-env-example requires --template provider")
+        if any((args.provider, args.model, args.api_key_env, args.env_file)):
+            parser.error("provider options require --template provider")
+        config = _starter_config()
+        live = False
+    else:
+        if not all((args.provider, args.model, args.api_key_env)):
+            parser.error(
+                "--template provider requires --provider, --model and --api-key-env"
+            )
+        try:
+            if args.env_file is not None:
+                resolve_config_env_file(args.path, {"env_file": str(args.env_file)})
+            config = _provider_starter_config(
+                args.provider,
+                args.model,
+                args.api_key_env,
+                str(args.env_file) if args.env_file is not None else None,
+            )
+        except ValueError as exc:
+            parser.error(str(exc))
+        # Read before anything is written: an invalid file stops the command.
+        overlay = common.load_models_data(parser, None)
+        live = True
+    if args.path.exists() and not args.force:
+        parser.error(f"{args.path} already exists; refusing to overwrite it")
+    if args.force and args.path.is_symlink():
+        parser.error(f"{args.path} is a symbolic link; refusing to replace it")
+    env_example = args.path.parent / ".env.example"
+    if args.write_env_example and env_example.is_symlink():
+        parser.error(f"{env_example} is a symbolic link; refusing to write through it")
+    if args.write_env_example and env_example.exists():
+        parser.error(f"{env_example} already exists; refusing to overwrite it")
+    instruction_content: str | None = None
+    if args.agent_instructions is not None:
+        _, instruction_content = _prepare_instruction_block(args.agent_instructions)
+    common.write_json(args.path, config, force=args.force)
+    if args.write_env_example:
+        _write_env_example(env_example, args.api_key_env)
+    if instruction_content is not None:
+        _write_instruction_block(args.agent_instructions, instruction_content)
+    command = common.display_command()
+    print(f"Created {args.path}")
+    if live:
+        print("Live provider starter: review the plan before paid requests.")
+        print(f"Next: {command} {args.path} --contract-check")
+        print(f"Then: {command} {args.path} --doctor")
+        print(f"Then: {command} {args.path} --smoke --dry-run")
+        with model_data.applied(overlay):
+            _warn_retired_model(args.provider, args.model)
+    else:
+        print(f"Run the no-key demo: {command} {args.path} --no-save")
+        print(f"Explore interactively: {command} {args.path} --interactive")

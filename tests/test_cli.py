@@ -18,6 +18,7 @@ from llm_preflight.cli import (
     format_progress_event,
 )
 from llm_preflight.commands import common
+from llm_preflight.commands import init as init_command
 
 
 def test_interactive_selection_accepts_providers_families_profiles_and_repetitions(
@@ -853,13 +854,14 @@ def test_init_manages_an_opt_in_agent_instruction_block(monkeypatch, tmp_path):
 
     first = instructions.read_text()
     assert first.startswith("# Project instructions\n\nKeep this user text.\n")
-    assert cli.INSTRUCTION_BLOCK_START in first
-    assert cli.INSTRUCTION_BLOCK_END in first
+    assert init_command.INSTRUCTION_BLOCK_START in first
+    assert init_command.INSTRUCTION_BLOCK_END in first
     assert "Treat a validator failure as evidence" in first
     assert "use `provider:model`" in first
     assert "Surface every `blocking_warnings` entry verbatim" in first
     assert (
-        cli._INSTRUCTION_BLOCK in Path("docs/automation/coding-agents.md").read_text()
+        init_command._INSTRUCTION_BLOCK
+        in Path("docs/automation/coding-agents.md").read_text()
     )
 
     monkeypatch.setattr(
@@ -927,7 +929,7 @@ def test_instruction_check_names_a_safe_refresh(monkeypatch, tmp_path, capsys):
     config.write_text("{}")
     instructions = tmp_path / "my AGENTS.md"
     instructions.write_text(
-        f"{cli.INSTRUCTION_BLOCK_START}\nsaved by 2.34.1\n{cli.INSTRUCTION_BLOCK_END}\n"
+        f"{init_command.INSTRUCTION_BLOCK_START}\nsaved by 2.34.1\n{init_command.INSTRUCTION_BLOCK_END}\n"
     )
     check = ["llm-preflight", "init", "--agent-instructions", str(instructions)]
     monkeypatch.setattr(sys, "argv", [*check, "--check"])
@@ -959,9 +961,9 @@ def test_init_rewrites_only_its_managed_instruction_markers(monkeypatch, tmp_pat
     after = "\n\n## User notes\nDo not change this.\n"
     instructions.write_text(
         before
-        + cli.INSTRUCTION_BLOCK_START
+        + init_command.INSTRUCTION_BLOCK_START
         + "\nold managed content\n"
-        + cli.INSTRUCTION_BLOCK_END
+        + init_command.INSTRUCTION_BLOCK_END
         + after
     )
     monkeypatch.setattr(
@@ -982,8 +984,8 @@ def test_init_rewrites_only_its_managed_instruction_markers(monkeypatch, tmp_pat
     assert updated.startswith(before)
     assert updated.endswith(after)
     assert "old managed content" not in updated
-    assert updated.count(cli.INSTRUCTION_BLOCK_START) == 1
-    assert updated.count(cli.INSTRUCTION_BLOCK_END) == 1
+    assert updated.count(init_command.INSTRUCTION_BLOCK_START) == 1
+    assert updated.count(init_command.INSTRUCTION_BLOCK_END) == 1
 
 
 def test_init_refuses_to_use_the_config_file_as_an_instruction_target(
@@ -7443,7 +7445,7 @@ def test_quick_dry_run_rejects_an_unknown_provider_with_exit_2(
 
 def test_no_save_run_leaves_no_run_lock_behind(monkeypatch, tmp_path):
     config = tmp_path / "benchmark.json"
-    config.write_text(json.dumps(cli._starter_config()))
+    config.write_text(json.dumps(init_command._starter_config()))
     output_dir = tmp_path / "out"
     monkeypatch.setattr(
         sys,
@@ -7475,7 +7477,7 @@ def test_matrix_on_a_config_without_profiles_prints_a_filled_table(
     monkeypatch, tmp_path, capsys
 ):
     config = tmp_path / "benchmark.json"
-    config.write_text(json.dumps(cli._starter_config()))
+    config.write_text(json.dumps(init_command._starter_config()))
     monkeypatch.setattr(
         sys, "argv", ["llm-preflight", str(config), "--matrix", "--no-save"]
     )
@@ -7607,7 +7609,7 @@ def test_no_save_run_still_refuses_a_held_result_directory_lock(
     monkeypatch, tmp_path, capsys
 ):
     config = tmp_path / "benchmark.json"
-    config.write_text(json.dumps(cli._starter_config()))
+    config.write_text(json.dumps(init_command._starter_config()))
     output_dir = tmp_path / "out"
     monkeypatch.setattr(
         sys,
@@ -8214,7 +8216,7 @@ def test_live_run_without_fcntl_exits_2_without_traceback(
 ):
     monkeypatch.setitem(sys.modules, "fcntl", None)
     config = tmp_path / "benchmark.json"
-    config.write_text(json.dumps(cli._starter_config()))
+    config.write_text(json.dumps(init_command._starter_config()))
     output_dir = tmp_path / "out"
     argv = ["llm-preflight", str(config), "--output-dir", str(output_dir)]
     monkeypatch.setattr(sys, "argv", argv + ([] if save else ["--no-save"]))
@@ -8716,7 +8718,7 @@ def test_write_env_example_refuses_links_and_keeps_an_existing_file(tmp_path):
         (regular, "already exists"),
     ):
         with pytest.raises(ValueError, match=f"{re.escape(str(path))} {reason}"):
-            cli._write_env_example(path, "OPENAI_API_KEY")
+            init_command._write_env_example(path, "OPENAI_API_KEY")
 
     assert live_target.read_text() == "keep\n"
     assert not dangling_target.exists()

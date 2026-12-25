@@ -1128,8 +1128,8 @@ def test_retirement_pr_still_swaps_refreshed_rows(tmp_path):
         swaps, skipped = collect_swaps(tmp_path, today, set())
         return len(swaps), Counter(item["reason"] for item in skipped)
 
-    assert results(last_fresh) == (2, {"no_named_replacement": 10})
-    assert results(last_fresh + timedelta(days=1)) == (0, {"snapshot_stale": 12})
+    assert results(last_fresh) == (2, {"no_named_replacement": 11})
+    assert results(last_fresh + timedelta(days=1)) == (0, {"snapshot_stale": 13})
 
 
 def test_codestral_2508_keeps_its_own_review_date():

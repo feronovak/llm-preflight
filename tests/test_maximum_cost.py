@@ -8,7 +8,12 @@ import pytest
 
 from llm_preflight import cli, mcp
 from llm_preflight.catalog import resolve_models
-from llm_preflight.client import PROVIDER_DEFAULTS, MockClient, create_client
+from llm_preflight.client import (
+    PROVIDER_DEFAULTS,
+    MockClient,
+    create_client,
+    validate_native_request_options,
+)
 from llm_preflight.config import load_config
 from llm_preflight.plan import (
     check_budget,
@@ -719,9 +724,115 @@ def test_maximum_allows_for_what_each_provider_adds(provider, allowance):
 
 
 def test_maximum_counts_non_ascii_options_as_their_bytes():
-    options = {"tools": [{"name": "f", "description": "ы" * 100}]}
+    options = {"response_format": {"description": "ы" * 100}}
 
     added = _maximum({"provider_options": options}) - _maximum({})
 
     sent = json.dumps(options, ensure_ascii=False, separators=(",", ":"))
     assert added == pytest.approx(len(sent.encode()))
+
+
+TOOL = {"type": "function", "function": {"name": "f", "parameters": {}}}
+
+
+def _route_model(route):
+    model = {
+        **PROVIDER_DEFAULTS.get(route["provider"], {}),
+        **route,
+        "model": "some-model",
+    }
+    model["base_url"] = BASE_URLS.get(
+        route["provider"], model.get("base_url", "https://llm.example.test/v1")
+    )
+    return model
+
+
+def _takes_tools(route):
+    try:
+        validate_native_request_options(
+            _route_model(route), {"provider_options": {"tools": [TOOL]}}
+        )
+    except ValueError:
+        return False
+    return True
+
+
+# A native OpenAI route and a routed Responses one take tools among the others.
+TOOL_ROUTES = [route for route in ROUTES if _takes_tools(route)] + [
+    {"provider": "openrouter", "adapter": "openai_responses"},
+    {"provider": "openai_compatible"},
+]
+
+
+def _added_by(options, **model):
+    """What these provider options add to the maximum, in input tokens."""
+    return _maximum({"provider_options": options}, **model) - _maximum({}, **model)
+
+
+def _bytes(options):
+    return len(json.dumps(options, separators=(",", ":")).encode())
+
+
+@pytest.mark.parametrize(
+    "route", TOOL_ROUTES, ids=lambda route: "-".join(route.values())
+)
+def test_maximum_allows_for_a_providers_tool_instructions(route):
+    options = {"tools": [TOOL]}
+
+    added = _added_by(options, **_route_model(route))
+
+    assert added == pytest.approx(_bytes(options) + 1250)
+
+
+@pytest.mark.parametrize("provider", ["openai_compatible", "deepseek"])
+def test_legacy_functions_get_the_tool_allowance(provider):
+    options = {"functions": [{"name": "f"}]}
+
+    added = _added_by(options, **_route_model({"provider": provider}))
+
+    assert added == pytest.approx(_bytes(options) + 1250)
+
+
+def test_tool_allowance_covers_the_published_figure():
+    # 804 is the most Anthropic publishes. Half again is the margin.
+    options = {"tools": [TOOL]}
+    model = _route_model({"provider": "anthropic"})
+
+    assert _added_by(options, **model) - _bytes(options) >= 1.5 * 804
+
+
+def test_tool_allowance_is_added_once_a_request():
+    one, two = {"tools": [TOOL]}, {"tools": [TOOL, TOOL]}
+
+    difference = _added_by(two) - _added_by(one)
+
+    assert difference == pytest.approx(_bytes(two) - _bytes(one))
+
+
+@pytest.mark.parametrize(
+    "request_options,maximum",
+    [
+        ({}, 37),
+        ({"provider_options": {"tools": []}}, 49),
+        ({"provider_options": {"functions": []}}, 53),
+        ({"provider_options": {"response_format": {"type": "json_object"}}}, 79),
+    ],
+)
+def test_requests_without_tools_keep_their_maximum(request_options, maximum):
+    assert _maximum(request_options) == pytest.approx(maximum)
+
+
+def test_tool_allowance_leaves_the_estimate_alone():
+    plain = estimate_budget(_config({}))
+    tools = estimate_budget(_config({"provider_options": {"tools": [TOOL]}}))
+
+    assert tools["estimated_cost_usd"] == plain["estimated_cost_usd"]
+
+
+def test_tool_allowance_counts_every_attempt():
+    options = {"provider_options": {"tools": [TOOL]}}
+
+    once = _maximum(options)
+    twice = _maximum({**options, "retry": {"max_attempts": 2}})
+
+    assert twice == pytest.approx(2 * once)

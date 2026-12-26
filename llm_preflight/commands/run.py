@@ -40,6 +40,7 @@ from ..contracts import (
     check_contract,
     contract_fixtures_declared,
 )
+from ..decision import selection_flags
 from ..migrate import models_data_flag
 from ..pricing import (
     annotate_coverage,
@@ -136,16 +137,16 @@ def _prompt_selection_flag(names: list[str]) -> str:
     splits at commas, so it leaves out a name that holds one."""
     listed = [name for name in names if "," not in name]
     if len(names) == 1 or not listed:
-        return f"--prompt {shlex.quote(names[0])}"
-    return f"--tests {shlex.quote(','.join(listed))}"
+        return " ".join(selection_flags({"prompt": names[0]}))
+    return " ".join(selection_flags({"tests": ",".join(listed)}))
 
 
 def _change_plan_commands(
     config: dict[str, Any], config_path: Path, environment: str | None = None
 ) -> list[str]:
     command = f"{common.display_command()} {shlex.quote(str(config_path))}"
-    suffix = f" --env {shlex.quote(environment)}" if environment else ""
-    suffix += models_data_flag()
+    flags = selection_flags({"environment": environment})
+    suffix = "".join(f" {flag}" for flag in flags) + models_data_flag()
     commands = [f"{command} --doctor{suffix} --json"]
     if contract_fixtures_declared(config):
         commands.append(f"{command} --contract-check{suffix} --json")

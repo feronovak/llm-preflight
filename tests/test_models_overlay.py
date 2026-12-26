@@ -12,6 +12,7 @@ from llm_preflight import compare as comparison
 from llm_preflight import plan as planning
 from llm_preflight.approval import create_approval_receipt
 from llm_preflight.commands import run as run_command
+from llm_preflight.decision import build_decision
 
 TODAY = date(2026, 12, 23)
 URL = "https://example.com/models"
@@ -1641,3 +1642,43 @@ def test_mcp_usage_error_masks_a_credential_shaped_path(project, capsys):
     assert exit_info.value.code == 2
     assert SECRET not in err
     assert "unrecognized arguments: --models-data [REDACTED]" in err
+
+
+def _failed_on_contract(config):
+    return {
+        "source_config_path": str(config),
+        "models": [{"name": "m", "summary": {"requests": 1, "valid_output_rate": 0}}],
+    }
+
+
+@pytest.mark.parametrize(
+    "path",
+    ["rows.json", "my rows.json", "-rows.json"],
+    ids=["plain", "space", "hyphen"],
+)
+def test_safe_next_command_reads_the_same_models_data(
+    project, monkeypatch, capsys, path
+):
+    _overlay(project, path, prices={"openai": {"gpt-4.1": _price()}})
+    config = _config(project, _model("gpt-4.1"))
+    bundled = _plan(monkeypatch, capsys, config)
+    with_file = _plan(monkeypatch, capsys, config, f"--models-data=./{path}")
+    with model_data.applied(model_data.find_overlay(Path(path))):
+        command = build_decision(_failed_on_contract(config))["safe_next_command"]
+    monkeypatch.setattr(sys, "argv", shlex.split(command))
+
+    cli.main()
+
+    printed = json.loads(capsys.readouterr().out)["maximum_estimated_cost_usd"]
+    assert printed == with_file["maximum_estimated_cost_usd"]
+    assert printed != bundled["maximum_estimated_cost_usd"]
+
+
+def test_safe_next_command_does_not_name_the_default_file(project):
+    _overlay(project, prices={"openai": {"gpt-4.1": _price()}})
+    config = _config(project, _model("gpt-4.1"))
+
+    with model_data.applied(model_data.find_overlay()):
+        command = build_decision(_failed_on_contract(config))["safe_next_command"]
+
+    assert command == f"llm-preflight {shlex.quote(str(config))} --dry-run --json"

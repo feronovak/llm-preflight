@@ -116,19 +116,25 @@ def _blocking_warnings(result: dict[str, Any]) -> list[str]:
     return warnings
 
 
+def _option(flag: str, value: str) -> list[str]:
+    """A flag and its value; joined when argparse would read the value as an option."""
+    quoted = shlex.quote(value)
+    return [f"{flag}={quoted}"] if value.startswith("-") else [flag, quoted]
+
+
 def selection_flags(selection: Mapping[str, Any]) -> list[str]:
     """The run flags that reproduce a selection, in the order the CLI applies them."""
     flags = []
     if selection.get("environment"):
-        flags += ["--env", shlex.quote(selection["environment"])]
+        flags += _option("--env", selection["environment"])
     if selection.get("smoke"):
         flags.append("--smoke")
     if selection.get("migrationCheck"):
         flags.append("--migration-check")
     if selection.get("prompt"):
-        flags += ["--prompt", shlex.quote(selection["prompt"])]
+        flags += _option("--prompt", selection["prompt"])
     if selection.get("tests"):
-        flags += ["--tests", shlex.quote(selection["tests"])]
+        flags += _option("--tests", selection["tests"])
     return flags
 
 
@@ -155,6 +161,9 @@ def _dry_run_flags(result: dict[str, Any]) -> list[str] | None:
 def _safe_next_command(
     result: dict[str, Any], *, contract_failure: bool = False
 ) -> str:
+    # Here, not at the top: it loads the model data, which start-up does without.
+    from .retirements import models_data_flag
+
     path = result.get("source_config_path")
     suffix = "--doctor --json"
     if contract_failure and isinstance(path, str) and path:
@@ -167,7 +176,7 @@ def _safe_next_command(
             if not contract_failure
             else "llm-preflight CONFIG --dry-run --json"
         )
-    return f"llm-preflight {shlex.quote(path)} {suffix}"
+    return f"llm-preflight {shlex.quote(path)} {suffix}{models_data_flag()}"
 
 
 def _identifier(value: Any) -> str:

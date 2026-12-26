@@ -1296,7 +1296,7 @@ _AUDIT_NOTHING_READ = {
 }
 
 
-_AUDIT_NOTHING_UTF8 = "no selected source file could be read as UTF-8 text"
+_AUDIT_NOTHING_UTF8 = "no selected file is readable UTF-8 text within the size limit"
 
 
 _AUDIT_CI_EXIT = {
@@ -1604,7 +1604,7 @@ def format_audit_source(
     if unreadable:
         files_lines.append(
             f"Not audited: {counted(unreadable, 'file or folder', 'files or folders')} "
-            "that could not be opened or read as UTF-8 text."
+            "that could not be opened or read as UTF-8 text, or over the size limit."
         )
     if not audit["files_scanned"]:
         why = (

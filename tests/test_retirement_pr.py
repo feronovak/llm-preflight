@@ -1798,6 +1798,66 @@ def test_a_staged_new_file_is_refused_by_name(rows, spend, repo, monkeypatch, ca
     _assert_refused(repo, _run(monkeypatch, capsys, repo), "new.txt")
 
 
+def test_hostile_file_name_stays_in_its_cell():
+    path = "src/a|b`@octocat [x](y).py"
+    place = {"path": path, "line": 1, "model": "m`|"}
+    body = retirement_pr.build_body(
+        {
+            "decision": "inconclusive",
+            "reason": "r",
+            "call_sites": [],
+            "call_sites_note": None,
+            "swaps": [
+                {
+                    **place,
+                    "replacement": "n`|",
+                    "covered": True,
+                    "retirement_date": None,
+                    "source_url": "https://example.test/a|b",
+                }
+            ],
+            "skipped": [{**place, "reason": "symlink"}],
+            "plan": None,
+            "approval_line": None,
+            "stage": "prepared",
+        }
+    )
+
+    cell = "`src/a\\|b'@octocat [x](y).py:1`"
+    assert f"| {cell} | `m'\\|` | `n'\\|` | n/a | https://example.test/a\\|b |" in body
+    assert f"- {cell} `m'\\|`: symlink" in body
+
+
+def test_unverified_replacement_is_marked(tmp_path):
+    (tmp_path / "a.py").write_text(
+        'model = "gpt-4o"\nmodel = "claude-3-opus-20240229"\n', encoding="utf-8"
+    )
+
+    swaps, _ = retirement_pr.collect_swaps(
+        tmp_path.resolve(), date(2026, 12, 26), set()
+    )
+    for swap in swaps:
+        swap["covered"] = True
+    body = retirement_pr.build_body(
+        {
+            "decision": "inconclusive",
+            "reason": "r",
+            "call_sites": [],
+            "call_sites_note": None,
+            "swaps": swaps,
+            "skipped": [],
+            "plan": None,
+            "approval_line": None,
+            "stage": "prepared",
+        }
+    )
+
+    marked = [line for line in body.splitlines() if "no retirement row" in line]
+    assert len(marked) == 1
+    assert "| `gpt-6-luna` not verified: no retirement row |" in marked[0]
+    assert "claude-3-opus" in body
+
+
 @pytest.mark.parametrize(
     "signum", [signal.SIGINT, signal.SIGTERM], ids=lambda s: s.name
 )

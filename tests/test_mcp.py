@@ -883,7 +883,7 @@ def test_mock_run_never_loads_the_env_file(monkeypatch, tmp_path):
 def test_mcp_returns_a_tool_error_for_current_pricing_gate_failures(tmp_path):
     (tmp_path / "benchmark.json").write_text(
         '{"prompt":"ok","require_current_pricing":true,'
-        '"models":[{"provider":"openai_compatible","model":"unpriced"}]}'
+        '"models":[{"provider":"openai","model":"unpriced"}]}'
     )
 
     response = mcp._response(
@@ -3537,7 +3537,7 @@ def test_mcp_gate_reports_an_unlistable_records_folder(proof_workspace):
 def test_mcp_dry_run_refuses_a_text_price(tmp_path):
     (tmp_path / "benchmark.json").write_text(
         '{"prompt":"ok","models":[{"provider":"openai_compatible",'
-        '"model":"priced-model","input_cost_per_million":"5",'
+        '"model":"priced-model","base_url":"https://api.example.com/v1","input_cost_per_million":"5",'
         '"output_cost_per_million":5}]}'
     )
     params = {"name": "dry_run_plan", "arguments": {"config": "benchmark.json"}}
@@ -4358,7 +4358,13 @@ def test_confirmed_run_refuses_another_host(tmp_path, sent, kind, provider, base
 def test_confirmed_run_refuses_another_key_variable(
     tmp_path, sent, kind, provider, name
 ):
-    _paid_config(tmp_path, **_entry(kind, provider=provider, api_key_env=name))
+    route = (
+        {"base_url": "https://api.example.com/v1"}
+        if provider == "openai_compatible"
+        else {}
+    )
+    entry = _entry(kind, provider=provider, api_key_env=name, **route)
+    _paid_config(tmp_path, **entry)
 
     error = _refusal(_paid_call(tmp_path, arguments=_CONFIRMED))
 
@@ -4816,3 +4822,46 @@ def test_run_preflight_refuses_an_unsupported_provider(
     assert "unsupported provider 'opnai'" in result["content"][0]["text"]
     assert sent == []
     assert not (tmp_path / "results").exists()
+
+
+NO_ROUTE_REFUSAL = "model 'bad' requires base_url for provider 'openai_compatible'"
+
+
+def _no_route_config(tmp_path):
+    config = {
+        "prompt": "hi",
+        "models": [
+            {"provider": "mock", "model": "good", "response": "ok"},
+            {"provider": "openai_compatible", "model": "bad"},
+        ],
+    }
+    (tmp_path / "benchmark.json").write_text(json.dumps(config))
+
+
+@pytest.mark.parametrize(
+    "arguments", [{"confirm_paid_run": True}, {}], ids=["confirmed", "asked"]
+)
+def test_run_preflight_refuses_a_model_with_no_base_url(tmp_path, arguments):
+    _no_route_config(tmp_path)
+    asks = {"io.modelcontextprotocol/clientCapabilities": {"elicitation": {}}}
+
+    response = _tool(
+        tmp_path,
+        "run_preflight",
+        {"config": "benchmark.json", **arguments},
+        meta={**META, **asks},
+    )
+
+    result = response["result"]
+    assert result["isError"] is True
+    assert NO_ROUTE_REFUSAL in result["content"][0]["text"]
+    assert not (tmp_path / "results").exists()
+
+
+def test_validate_config_refuses_a_model_with_no_base_url(tmp_path):
+    _no_route_config(tmp_path)
+
+    content = _validate(tmp_path)
+
+    assert content["ok"] is False
+    assert NO_ROUTE_REFUSAL in json.dumps(content["checks"])

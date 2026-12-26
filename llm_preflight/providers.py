@@ -102,10 +102,23 @@ def unsupported_provider(model: dict[str, Any]) -> str | None:
     return f"unsupported provider {provider!r}; choose {', '.join(sorted(known))}"
 
 
+def missing_base_url(model: dict[str, Any]) -> str | None:
+    """Why this model has nowhere to send, else None.
+
+    A provider in `PROVIDER_DEFAULTS` has a route of its own, or a route check
+    that names the one it needs (`foundry`, `bedrock`).
+    """
+    provider = model.get("provider", "openai_compatible")
+    if provider in PROVIDER_DEFAULTS or model.get("base_url"):
+        return None
+    name = model.get("name", model.get("model"))
+    return f"model {name!r} requires base_url for provider {provider!r}"
+
+
 def require_supported_providers(config: dict[str, Any]) -> None:
     """Refuse a config with a model no client can send to, before any request."""
     for model in config.get("models", []):
-        if message := unsupported_provider(model):
+        if message := unsupported_provider(model) or missing_base_url(model):
             raise ValueError(message)
 
 

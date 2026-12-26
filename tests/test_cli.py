@@ -6062,3 +6062,226 @@ def test_diff_ci_fails_when_neither_result_has_a_model(
     assert f"{line}nothing was compared: no model is in both results" in captured.out
     monkeypatch.setattr(sys, "argv", ["llm-preflight", *arguments])
     cli.main()
+
+
+def _passing_stream(monkeypatch, tmp_path):
+    """A fake provider whose every reply is `ok`; returns the bodies sent."""
+    bodies = []
+    event = {
+        "choices": [{"delta": {"content": "ok"}, "finish_reason": "stop"}],
+        "usage": {"prompt_tokens": 3, "completion_tokens": 1},
+    }
+    stream = ("data: " + json.dumps(event) + "\n\ndata: [DONE]\n").encode()
+
+    def opener(request, timeout):
+        bodies.append(request.data.decode())
+        return io.BytesIO(stream)
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("MISTRAL_API_KEY", "fake-mistral-key-for-test")
+    monkeypatch.setattr("llm_preflight.client.open_public_url", opener)
+    monkeypatch.setattr("llm_preflight.client.require_http_url", lambda *a, **k: None)
+    return bodies
+
+
+_MASKABLE = "Use token sk-" + "a1B2c3D4" * 4
+_REPLAY_BASE = {
+    "prompt": "Reply with ok",
+    "validation": {"exact": "ok"},
+    "models": [
+        {
+            "provider": "mistral",
+            "model": "mistral-small-latest",
+            "input_cost_per_million": 1,
+            "output_cost_per_million": 1,
+        }
+    ],
+    "max_requests": 12,
+}
+
+
+def _saved_replay(monkeypatch, tmp_path, capsys, overrides):
+    """Run a config for real and return the path of the result it saved.
+
+    An override of `None` drops the key.
+    """
+    config = tmp_path / "benchmark.json"
+    merged = {**_REPLAY_BASE, **overrides}
+    config.write_text(json.dumps({k: v for k, v in merged.items() if v is not None}))
+    out = tmp_path / "out"
+    argv = [str(config), "--no-env-file", "--output-dir", str(out)]
+    monkeypatch.setattr(sys, "argv", ["llm-preflight", *argv])
+    with contextlib.suppress(SystemExit):  # a failed validation still saves
+        cli.main()
+    capsys.readouterr()
+    (saved,) = out.glob("*.json")
+    return saved
+
+
+@pytest.mark.parametrize(
+    ("overrides", "place", "mode"),
+    [
+        ({"prompt": _MASKABLE}, "prompt", []),
+        ({"request": {"system_prompt": _MASKABLE}}, "request.system_prompt", []),
+        (
+            {"request": {"system_prompt": _MASKABLE}},
+            "request.system_prompt",
+            ["--dry-run"],
+        ),
+        (
+            {"request": {"provider_options": {"metadata": {"token": "blue"}}}},
+            "provider_options.metadata.token",
+            [],
+        ),
+        (
+            {
+                "request": {
+                    "provider_options": {"metadata": {"name": {"token": "blue"}}}
+                }
+            },
+            "provider_options.metadata.name.token",
+            [],
+        ),
+        (
+            {"request": {"provider_options": {"metadata": {_MASKABLE: "blue"}}}},
+            "provider_options.metadata.",
+            [],
+        ),
+        (
+            {
+                "prompt": None,
+                "prompts": [{"name": "a", "prompt": _MASKABLE}],
+                "profiles": ["a"],
+            },
+            "prompts[0].prompt",
+            [],
+        ),
+        ({"validation": {"contains": _MASKABLE}}, "validation.contains", []),
+    ],
+)
+def test_replay_refuses_masked_text_and_sends_nothing(
+    tmp_path, monkeypatch, capsys, overrides, place, mode
+):
+    bodies = _passing_stream(monkeypatch, tmp_path)
+    result = _saved_replay(monkeypatch, tmp_path, capsys, overrides)
+    bodies.clear()
+    loaded = []
+    monkeypatch.setattr(
+        "llm_preflight.env.load_env_file", lambda path: loaded.append(path)
+    )
+    (tmp_path / ".env.production").write_text("A=1\n")
+
+    code, captured = _run_main(
+        monkeypatch, capsys, "--replay", str(result), "--no-save", *mode
+    )
+
+    assert code == 2
+    assert "result holds [REDACTED] in " in captured.err
+    assert place in captured.err
+    assert bodies == []
+    assert loaded == []
+
+
+def test_replay_env_refuses_masked_text_only_in_the_chosen_environment(
+    tmp_path, monkeypatch, capsys
+):
+    bodies = _passing_stream(monkeypatch, tmp_path)
+    environments = {"ci": {"request": {"system_prompt": _MASKABLE}}, "dev": {}}
+    result = _saved_replay(
+        monkeypatch, tmp_path, capsys, {"environments": environments}
+    )
+    bodies.clear()
+    argv = ["--replay", str(result), "--no-env-file", "--no-save"]
+
+    code, captured = _run_main(monkeypatch, capsys, *argv, "--env", "ci")
+
+    assert code == 2
+    assert "system_prompt" in captured.err
+    assert bodies == []
+
+    monkeypatch.setattr(sys, "argv", ["llm-preflight", *argv, "--env", "dev"])
+    cli.main()
+
+    assert bodies
+
+
+_WRITTEN = "Replace names by [REDACTED], then reply with ok"
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"prompt": _WRITTEN},
+        {
+            "prompt": None,
+            "prompts": [{"name": "a", "prompt": _WRITTEN}],
+            "profiles": ["a"],
+        },
+    ],
+)
+def test_replay_sends_a_prompt_that_holds_the_word_as_written(
+    tmp_path, monkeypatch, capsys, overrides
+):
+    bodies = _passing_stream(monkeypatch, tmp_path)
+    result = _saved_replay(monkeypatch, tmp_path, capsys, overrides)
+    bodies.clear()
+    argv = ["--replay", str(result), "--no-env-file", "--no-save"]
+    monkeypatch.setattr(sys, "argv", ["llm-preflight", *argv])
+
+    cli.main()
+
+    assert _WRITTEN in bodies[0]
+
+
+def test_replay_refuses_a_prompt_that_holds_the_word_and_a_masked_key(
+    tmp_path, monkeypatch, capsys
+):
+    bodies = _passing_stream(monkeypatch, tmp_path)
+    result = _saved_replay(
+        monkeypatch, tmp_path, capsys, {"prompt": f"{_WRITTEN}. {_MASKABLE}"}
+    )
+    bodies.clear()
+
+    code, captured = _run_main(
+        monkeypatch, capsys, "--replay", str(result), "--no-env-file"
+    )
+
+    assert code == 2
+    assert "in prompt," in captured.err
+    assert bodies == []
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"name": _MASKABLE},
+        {
+            "prompt": None,
+            "prompts": [{"name": "sk-SK", "prompt": "Reply with ok"}],
+            "profiles": ["sk-SK"],
+            "models": [
+                {
+                    "provider": "mistral",
+                    "model": "mistral-small-latest",
+                    "input_cost_per_million": 1,
+                    "output_cost_per_million": 1,
+                    "name": _MASKABLE,
+                    "headers": {"X-Team": "blue"},
+                }
+            ],
+        },
+    ],
+)
+def test_replay_ignores_masked_names_and_headers(
+    tmp_path, monkeypatch, capsys, overrides
+):
+    bodies = _passing_stream(monkeypatch, tmp_path)
+    result = _saved_replay(monkeypatch, tmp_path, capsys, overrides)
+    assert "[REDACTED]" in result.read_text()
+    bodies.clear()
+    argv = ["--replay", str(result), "--no-env-file", "--no-save"]
+    monkeypatch.setattr(sys, "argv", ["llm-preflight", *argv])
+
+    cli.main()
+
+    assert bodies

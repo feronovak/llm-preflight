@@ -1,9 +1,11 @@
 import json
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
 
+from llm_preflight import cli
 from llm_preflight.catalog import (
     classify_catalog_model,
     discover_models,
@@ -942,3 +944,34 @@ def test_openrouter_request_fee_leaves_the_price_unknown(fee, priced, monkeypatc
     assert (model.get("input_cost_per_million") is not None) is priced
     assert (model.get("output_cost_per_million") is not None) is priced
     assert ("pricing_metadata" in model) is priced
+
+
+@pytest.mark.parametrize("fee,code,unknown", [("0.1", 1, 1), ("0", 0, 0)])
+def test_pricing_check_fails_for_a_model_with_a_request_fee(
+    fee, code, unknown, tmp_path, monkeypatch, capsys
+):
+    pricing = {"prompt": "0.000001", "completion": "0.000002", "request": fee}
+    monkeypatch.setattr(
+        "llm_preflight.catalog._get_json",
+        lambda *args, **kwargs: {"data": [{"id": "vendor/song", "pricing": pricing}]},
+    )
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test")
+    path = tmp_path / "benchmark.json"
+    path.write_text(
+        json.dumps(
+            {"prompt": "hi", "discovery": [{"provider": "openrouter", "limit": 1}]}
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(
+        sys, "argv", ["llm-preflight", str(path), "--pricing-check", "--no-env-file"]
+    )
+
+    try:
+        cli.main()
+        exit_code = 0
+    except SystemExit as stop:
+        exit_code = stop.code
+
+    assert exit_code == code
+    assert json.loads(capsys.readouterr().out)["summary"]["unknown"] == unknown

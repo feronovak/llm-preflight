@@ -2,11 +2,11 @@
 
 import json
 import sys
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 
 import pytest
 
-from llm_preflight import call_sites, cli, model_data
+from llm_preflight import call_sites, cli, model_data, retirements
 from llm_preflight.client import (
     claude_behaviour,
     create_client,
@@ -288,6 +288,16 @@ def test_stream_option_stops_a_dry_run_with_exit_2(tmp_path, monkeypatch, capsys
     assert "stream" in capsys.readouterr().err
 
 
+@pytest.fixture
+def replacement_review_day(monkeypatch):
+    """`migrate` names a replacement only until its retirement row goes stale."""
+    reviewed = min(
+        date.fromisoformat(retirements.PUBLIC_RETIREMENTS["anthropic", model]["as_of"])
+        for model in ("claude-opus-5-6", "claude-sonnet-5-6")
+    )
+    monkeypatch.setattr(retirements, "today_utc", lambda: reviewed)
+
+
 @pytest.mark.parametrize(
     "provider_options,setting",
     [
@@ -297,7 +307,7 @@ def test_stream_option_stops_a_dry_run_with_exit_2(tmp_path, monkeypatch, capsys
     ],
 )
 def test_refusal_names_model_replacement_and_setting(
-    tmp_path, monkeypatch, capsys, provider_options, setting
+    tmp_path, monkeypatch, capsys, replacement_review_day, provider_options, setting
 ):
     monkeypatch.chdir(tmp_path)
     path = _config(tmp_path, "claude-opus-4-5-20251101", provider_options)
@@ -312,7 +322,9 @@ def test_refusal_names_model_replacement_and_setting(
     assert not (tmp_path / "new.json").exists()
 
 
-def test_refusal_names_every_swap_of_the_plan(tmp_path, monkeypatch, capsys):
+def test_refusal_names_every_swap_of_the_plan(
+    tmp_path, monkeypatch, capsys, replacement_review_day
+):
     monkeypatch.chdir(tmp_path)
     path = _config(tmp_path, "claude-opus-4-5-20251101", {"top_k": 5})
     config = json.loads(path.read_text(encoding="utf-8"))

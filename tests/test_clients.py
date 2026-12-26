@@ -4087,6 +4087,15 @@ def test_unsupported_provider_allows_every_name_the_live_client_knows(provider):
     assert unsupported_provider({"provider": provider, "model": "m"}) is None
 
 
+@pytest.mark.parametrize(
+    "provider",
+    sorted(p for p, d in PROVIDER_DEFAULTS.items() if "base_url" not in d),
+)
+def test_every_default_provider_has_a_route_or_a_route_check(provider):
+    with pytest.raises(ValueError, match="base_url"):
+        validate_native_request_options({"provider": provider, "model": "m"}, {})
+
+
 @pytest.mark.parametrize("adapter", [{}, {"adapter": "openai_responses"}])
 def test_unsupported_provider_agrees_with_the_live_client(adapter):
     model = {

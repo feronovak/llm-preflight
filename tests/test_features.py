@@ -892,7 +892,9 @@ def test_doctor_report_flags_missing_base_url_and_confirms_a_runnable_model(
     )
 
     assert report["checks"][0]["ok"] is False
-    assert report["checks"][0]["message"] == "base_url is required"
+    assert report["checks"][0]["message"] == (
+        "model 'custom-model' requires base_url for provider 'openai_compatible'"
+    )
     assert report["checks"][1]["ok"] is True
     assert report["checks"][1]["message"] == "configuration looks runnable"
 

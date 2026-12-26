@@ -6045,3 +6045,20 @@ def test_verify_names_a_record_nested_too_deeply(tmp_path, monkeypatch, capsys):
 
     assert code == 2
     assert f"error: {record}: the record is nested more than" in captured.err
+
+
+@pytest.mark.parametrize("flags", [(), ("--json",)], ids=["text", "json"])
+def test_diff_ci_fails_when_neither_result_has_a_model(
+    tmp_path, monkeypatch, capsys, flags
+):
+    empty = tmp_path / "empty.json"
+    empty.write_text('{"models": []}')
+    arguments = ("--diff", str(empty), str(empty), *flags)
+
+    code, captured = _run_main(monkeypatch, capsys, *arguments, "--ci")
+
+    assert code == 1
+    line = "" if flags else "Warning: "
+    assert f"{line}nothing was compared: no model is in both results" in captured.out
+    monkeypatch.setattr(sys, "argv", ["llm-preflight", *arguments])
+    cli.main()

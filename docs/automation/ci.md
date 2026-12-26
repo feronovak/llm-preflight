@@ -37,8 +37,9 @@ llm-preflight --diff baseline.json current.json --json --ci > comparison.json
 ```
 
 The second command exits 1 when a metric regresses past the thresholds below or the
-current result's own decision is `fail`, 2 when either file is missing or is not a
-saved result, and otherwise 0. This two-command form writes a standalone comparison
+current result's own decision is `fail` or neither result has a model, 2 when
+either file is missing or is not a saved result, and otherwise 0. A `nothing was
+compared` warning says that no model is in both results. This two-command form writes a standalone comparison
 artifact.
 
 `--baseline baseline.json --ci` also gates a live run. With `--json`, it emits

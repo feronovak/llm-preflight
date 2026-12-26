@@ -527,13 +527,21 @@ def is_stale_warning(verdict: dict[str, Any]) -> bool:
     )
 
 
+_EASES_UNMAPPED = {"active", "unknown", "stale"}
+
+
 def held_as(verdict: dict[str, Any]) -> str | None:
     """What the bundle says that a default data file may not clear, else None.
 
     `verdict` carries `output_fields`, `provider` and `model`.
     """
     bundled, status = verdict.get("bundled_status"), verdict["status"]
-    if not bundled or not found():
+    if not found():
+        return None
+    if not bundled:  # no bundled row answers: an alias it cannot map, or no row
+        eased = verdict.get("data_source") == "overlay" and status in _EASES_UNMAPPED
+        if eased and _unmapped_candidates(verdict["provider"], verdict["model"]):
+            return "alias_unmapped"
         return None
     if bundled == "active":
         if status in {"retired", "retiring"}:  # the file is the stricter one
@@ -546,7 +554,7 @@ def held_as(verdict: dict[str, Any]) -> str | None:
     # One candidate beside a bundled status is a Vertex AI date: the bundle cannot
     # map that. A file that unmaps a bundled alias leaves two or more.
     if len(verdict.get("alias_candidates", ())) == 1:
-        return "alias_unmapped" if status in {"active", "unknown", "stale"} else None
+        return "alias_unmapped" if status in _EASES_UNMAPPED else None
     if bundled == "retired":
         return "retired" if status != "retired" else None
     return "retiring" if status in {"active", "unknown", "alias_unmapped"} else None

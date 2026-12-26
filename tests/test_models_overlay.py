@@ -1340,3 +1340,20 @@ def test_a_row_for_a_routed_id_names_its_provider_only_at_a_model_key(
 
     (reference,) = json.loads(out)["references"]
     assert reference["provider"] == provider
+
+
+def test_a_routed_target_needs_a_name_that_says_its_provider(
+    project, monkeypatch, capsys
+):
+    bundled = json.loads(model_data.bundled_text())["behaviours"]["anthropic"]
+    row = {**bundled["claude-sonnet-5-6"], "as_of": "2026-12-20"}
+    _overlay(project, behaviours={"anthropic": {"house-model": row}})
+    (project / "app.py").write_text("import anthropic\n")
+    audit = ("--audit-source", ".", "--to")
+
+    bare, _, _ = _run(monkeypatch, capsys, *audit, "house-model")
+    routed, _, err = _run(monkeypatch, capsys, *audit, "models/house-model")
+
+    assert bare == 0
+    assert routed == 2
+    assert "no behaviour row" in err

@@ -146,9 +146,8 @@ The [schema](configuration-schema.md#models-data-file) lists every key.
 - A price in the config, or from a live catalog, still wins over a price row. A
   custom `base_url` voids a price row as it voids a bundled price.
 - A row goes stale 30 days after its `as_of`, like a bundled row, so an override
-  cannot last silently. The text about a stale row names this file. One case does
-  not: for an old row with an announced retirement, audit and dry-run text calls
-  it a `snapshot row`, and the `init` warning does not say that the row is old.
+  cannot last silently. The text about a stale row names this file, as does the
+  note on an old row with an announced retirement, which stays `retiring`.
 - Output says which layer answered (`data_source`). Where a row turns a bundled
   `retired` or `retiring` into a pass, text output says so and `--doctor` warns. An alias
   that the bundle does not map (such as `gpt-4o-search-preview`) is the

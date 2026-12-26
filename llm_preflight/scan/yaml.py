@@ -53,6 +53,9 @@ _QUOTE = re.compile("[\"']")
 # A line in no flow that has no string, comment, anchor or tag, and does not end
 # in a list marker: a node may start after it only when it ends in a colon.
 _PLAIN_LINE = re.compile(r"[^\[\]{}\"'#&!]*[^\[\]{}\"'#&!\s?-]")
+# The two patterns below keep a state for each repeat of a group, more than 100
+# bytes a character, so only a line shorter than this is tried against them.
+_SHORT = 4096
 # Openers, then no other, no comment, anchor or tag, strings only after `: `, a comma.
 _OPENERS_LINE = re.compile(r"[\[{]+(?:[^\[{\"'#&!]|(?<=: )(?:'[^']*'|\"[^\"\\]*\"))*,")
 # An entry that is whole on its line: a plain value, a string, or a flow nested once
@@ -184,7 +187,7 @@ def yaml_hits(text: str, known: set[str]) -> Iterator[Hit]:
     for (offset, line), (_, shape) in zip(lines, shaped, strict=True):
         # Most lines name no model and change nothing: they are not read further.
         if not (depth or quote or listing or block_scalar and scalar is not None):
-            entry = _ORDINARY.fullmatch(line) if shape == line else None
+            entry = len(line) < _SHORT and shape == line and _ORDINARY.fullmatch(line)
             if (
                 entry
                 and (block is None or entry.end("indent") <= block)
@@ -394,7 +397,7 @@ def _follow_line(code: str, depth: int, node: bool) -> tuple[int, int | None, bo
     if not depth and _PLAIN_LINE.fullmatch(code):
         return 0, None, code[-1] == ":"
     # Where no node may start, those openers open nothing.
-    if not depth and not node and _OPENERS_LINE.fullmatch(code):
+    if not (depth or node) and len(code) < _SHORT and _OPENERS_LINE.fullmatch(code):
         return 0, None, False
     end = 0  # of the last token; `node` says whether a node may start there
     closed = 0  # where the last quoted string ends

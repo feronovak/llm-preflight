@@ -2782,8 +2782,8 @@ def test_brackets_where_no_node_starts_are_not_walked(count_calls):
 
     calls = count_calls(lambda: scan_positions(text, ".yaml"), only="finditer")
 
-    # One search for keys and one for list items, none for brackets.
-    assert calls / text.count("\n") < 2.5
+    # One search for keys, none for brackets.
+    assert calls / text.count("\n") < 1.5
 
 
 @pytest.mark.parametrize(
@@ -2825,3 +2825,26 @@ def test_a_list_of_collections_changes_no_position(text, expected):
     found = scan_positions(text, ".yaml")
 
     assert [(p.line, p.value) for p in found] == expected
+
+
+@pytest.mark.parametrize(
+    ("head", "piece", "tail"),
+    [
+        ("k: model\n[", "a ", ""),
+        ("k: model\n[", "1, ", "2],"),
+        ("k: model\n[", "a: '', ", ""),
+        ("model: m\nk: [", "{a}, ", "b]"),
+    ],
+    ids=["words", "numbers", "strings", "nested"],
+)
+def test_a_long_line_is_not_held_in_backtracking_states(head, piece, tail):
+    text = head + piece * 50_000 + tail + "\n"
+    tracemalloc.start()
+    try:
+        before = tracemalloc.get_traced_memory()[0]
+        scan_positions(text, ".yaml")
+        peak = tracemalloc.get_traced_memory()[1] - before
+    finally:
+        tracemalloc.stop()
+
+    assert peak < 40 * len(text), f"{peak / len(text):.0f} bytes per character"

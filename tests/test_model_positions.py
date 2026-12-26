@@ -2613,6 +2613,41 @@ def test_a_list_is_read_past_a_keyed_item(tmp_path, item):
     assert report["unresolved"] == []
 
 
+@pytest.mark.parametrize("quote", ['"', "'"])
+@pytest.mark.parametrize(
+    "item",
+    [
+        "{{id: a, match: {q}x]{q}}}",
+        "{{id: a, match: {q}x[{q}}}",
+        "{{id: a, match: {q}x, ]{q}}}",
+        "{{{q}re{q}: {q}}}{q}}}",
+        "{{id: a, match: !!str {q}x]{q}}}",
+        "match: {q}x]{q}",
+        "match: {q}x[{q}",
+        "[it's, {q}]{q}]",
+        "[rock 'n roll, {q}]{q}]",
+    ],
+)
+def test_a_bracket_in_a_quoted_string_keeps_the_list_closed(tmp_path, item, quote):
+    text = (
+        f"models: [{item.format(q=quote)}, b]\n"
+        f"note: {quote}x{quote}\n"
+        "desc: works with a, gpt-4, b\n"
+    )
+
+    report = _found(tmp_path, "c.yaml", text)
+
+    assert report["references"] == []
+    assert {found["line"] for found in report["unresolved"]} == {1}
+
+
+@pytest.mark.parametrize("value", ['"x]"', "'x['", '"${X}"', '"a, # ]"'])
+def test_a_list_is_read_past_a_bracket_in_a_quoted_string(tmp_path, value):
+    text = f"models: [{{id: a, match: {value}}}, gpt-4]\n"
+
+    assert "gpt-4" in _ids(tmp_path, "c.yaml", text)
+
+
 def test_a_later_list_is_read_once(tmp_path):
     report = _found(tmp_path, "c.yaml", "models: [{a: b},\nmodels: [gpt-4]\n")
 
@@ -2645,7 +2680,17 @@ def test_a_byte_order_mark_hides_no_first_line(tmp_path, name, text):
 
 @pytest.mark.parametrize(
     "piece",
-    ["models: [{a: b},\n", "models: [{\n", "models: [{a: 'b'},\n", "{a: '"],
+    [
+        "models: [{a: b},\n",
+        "models: [{\n",
+        "models: [{a: 'b'},\n",
+        "{a: '",
+        'models: [{id: "${MODEL}"}]\n',
+        'models: [{id: a, re: "[a-z]"}]\n',
+        "models: [{id: 'a[0]'}]\n",
+        'models: [{a: "]\n',
+        'models: [a: "[",\n',
+    ],
 )
 def test_nested_and_unclosed_lists_take_linear_time(
     tmp_path, assert_linear_time, piece

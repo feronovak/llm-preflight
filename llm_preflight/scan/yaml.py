@@ -46,13 +46,18 @@ _YAML_ITEM = re.compile(r"(?P<indent>[ \t]*)-[ \t]+(?P<item>.*)")
 _YAML_MAPPING = re.compile(r"(?:[^'\"\[{]*?|(?:" + STRING + r")[ \t]*):(?:\s|$)")
 # A nested item with no brackets in it, passed over in one step.
 _NO_MARK = r"[^\[\]{}\"'#]*"
+# A quote opens a string there only where a value starts, not as in `it's`.
+_STARTS = r"(?:(?<=[\[{,:].)|(?<=[\[{,:] .))"
 _NESTED = re.compile(
-    rf"[\[{{]{_NO_MARK}(?:(?:\"[^\"\\\[\]{{}}#]*\"|'[^'\[\]{{}}#]*'){_NO_MARK})*[\]}}]"
+    rf"[\[{{]{_NO_MARK}(?:(?:\"{_STARTS}[^\"\\\[\]{{}}#]*\"|'{_STARTS}[^'\[\]{{}}#]*')"
+    rf"{_NO_MARK})*[\]}}]"
 )
 _FLOW_TOKEN = re.compile(
     rf"(?P<skip>(?<!\S)#[^\n]*|{_NESTED.pattern})|(?P<punct>[\[\]{{}}])"
     rf"|{_DECORATION}*(?:(?P<string>{STRING})"
-    r"|(?P<bare>[^\s\[\]{},'\"#][^\[\]{},#\r\n]*))"
+    # A string after a `:` is taken whole: a bracket in it opens nothing.
+    r"|(?P<bare>(?=[^\s\[\]{},'\"#])"
+    rf"(?::[ \t]*{_DECORATION}*(?:{STRING})|[^\[\]{{}},#\r\n])+))"
 )
 # What can open or close a flow collection or a string, or start a comment.
 _NODE_TOKEN = re.compile(r"[\[\]{},\"'#]")

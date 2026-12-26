@@ -867,3 +867,174 @@ def test_a_replay_with_a_null_base_url_stays_refused(
 
     assert sent == []
     assert list((tmp_path / "results").glob("*.json")) == [result]
+
+
+def _route(base_url, **model):
+    return {
+        "provider": "openai_compatible",
+        "model": "bad",
+        "base_url": base_url,
+        **model,
+    }
+
+
+KEY_ENV = {"api_key_env": "OPENAI_API_KEY"}  # pragma: allowlist secret
+UNUSABLE = {
+    "masked": _route("https://api.example.com/[REDACTED]"),
+    "scheme": _route("ftp://api.example.com/v1"),
+    "no-host": _route("https:///v1"),
+    "empty-default": {"provider": "openai", "model": "bad", "base_url": ""},
+    "user-name": _route("https://someone@api.example.com/v1"),
+    "private-address": _route("https://10.0.0.1/v1"),
+    "loopback": _route("https://127.0.0.1:8000/v1"),
+    "localhost": _route("https://LocalHost:8000/v1"),
+    "under-localhost": _route("https://api.localhost./v1"),
+    "key-over-http": _route("http://api.example.com/v1", **KEY_ENV),
+    "header-over-http": _route(
+        "http://api.example.com/v1", headers={"Authorization": "x"}
+    ),
+    "default-key-over-http": {
+        "provider": "openai",
+        "model": "bad",
+        "base_url": "http://api.example.com/v1",
+    },
+    "bad-port": _route("https://api.example.com:none/v1"),
+    "port-too-high": _route("https://api.example.com:70000/v1"),
+    "bad-bracket": _route("https://[::1/v1"),
+}
+UNUSABLE_REFUSAL = "model 'bad' has a base_url that cannot be used: "
+
+
+def _record_lookups(monkeypatch):
+    looked_up = []
+
+    def look_up(*args, **kwargs):
+        looked_up.append(args)
+        raise OSError("no lookup in tests")
+
+    monkeypatch.setattr("socket.getaddrinfo", look_up)
+    return looked_up
+
+
+@pytest.mark.parametrize("bad", UNUSABLE.values(), ids=UNUSABLE)
+@pytest.mark.parametrize("bad_first", [True, False], ids=["first", "last"])
+def test_a_run_with_an_unusable_base_url_sends_nothing(
+    monkeypatch, tmp_path, capsys, bad, bad_first
+):
+    monkeypatch.chdir(tmp_path)
+    models = [bad, GOOD] if bad_first else [GOOD, bad]
+    (tmp_path / "benchmark.json").write_text(json.dumps(_config(models=models)))
+    sent = _record_requests(monkeypatch)
+    looked_up = _record_lookups(monkeypatch)
+
+    for flags in ([], ["--dry-run"]):
+        assert _cli(monkeypatch, "benchmark.json", "--no-env-file", *flags) == 2
+        assert UNUSABLE_REFUSAL in capsys.readouterr().err
+
+    assert sent == looked_up == []
+    assert not (tmp_path / "results").exists()
+
+
+@pytest.mark.parametrize(
+    "base_url",
+    [
+        "https://SENTINEL@api.example.com/v1",
+        "https://api.example.com:SENTINEL/v1",
+        "https://u:SENTINEL@exa\u2100mple.com/v1",
+    ],
+    ids=["user-name", "bad-port", "invalid-host-character"],
+)
+def test_an_unusable_base_url_is_never_quoted(monkeypatch, tmp_path, capsys, base_url):
+    monkeypatch.chdir(tmp_path)
+    config = _config(models=[GOOD, _route(base_url)])
+    (tmp_path / "benchmark.json").write_text(json.dumps(config))
+    sent = _record_requests(monkeypatch)
+
+    for flags, code in (([], 2), (["--dry-run"], 2), (["--doctor"], 1)):
+        assert _cli(monkeypatch, "benchmark.json", "--no-env-file", *flags) == code
+        output = "".join(capsys.readouterr())
+        assert UNUSABLE_REFUSAL in output
+        assert "SENTINEL" not in output
+
+    assert sent == []
+
+
+def test_a_quick_run_with_an_unusable_base_url_sends_nothing(
+    monkeypatch, tmp_path, capsys
+):
+    # `--quick` cannot set a `base_url`, so a provider's default stands in.
+    monkeypatch.chdir(tmp_path)
+    sent = _record_requests(monkeypatch)
+    monkeypatch.setitem(
+        client.PROVIDER_DEFAULTS["xai"], "base_url", "https://localhost/v1"
+    )
+    models = "mock:m,xai:bad"
+
+    code = _cli(monkeypatch, "--quick", "hi", "--models", models, "--no-env-file")
+
+    assert code == 2
+    assert "has a base_url that cannot be used" in capsys.readouterr().err
+    assert sent == []
+    assert not (tmp_path / "results").exists()
+
+
+@pytest.mark.parametrize(
+    "flags",
+    [[], ["--trust-result-routes"], ["--dry-run"]],
+    ids=["replay", "trusted", "dry-run"],
+)
+def test_a_replay_with_a_masked_env_route_sends_nothing(
+    monkeypatch, tmp_path, capsys, flags
+):
+    bad = _route("https://api.example.com/[REDACTED]")
+    environments = {"ci": {"models": [MODEL, bad]}}
+    _, result = _replayable(tmp_path, monkeypatch, capsys, environments=environments)
+    sent = _record_requests(monkeypatch)
+    arguments = ["--replay", str(result), "--env", "ci", "--no-env-file", *flags]
+
+    assert _cli(monkeypatch, *arguments) == 2
+
+    assert UNUSABLE_REFUSAL in capsys.readouterr().err
+    assert sent == []
+    assert list((tmp_path / "results").glob("*.json")) == [result]
+
+
+@pytest.mark.parametrize(
+    "model",
+    [
+        _route("https://api.example.com/v1", **KEY_ENV),
+        _route("https://api.example.com:8443/v1"),
+        _route("http://api.example.com/v1"),
+        _route("https://name.invalid/v1"),
+        {"provider": "openai", "model": "bad"},
+        {**MODEL, "base_url": "http://localhost:none"},
+    ],
+    ids=["https", "port", "plain-http", "unresolved", "default", "mock"],
+)
+def test_a_usable_base_url_still_runs(monkeypatch, tmp_path, capsys, model):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "benchmark.json").write_text(json.dumps(_config(models=[model])))
+    _record_requests(monkeypatch)
+    looked_up = _record_lookups(monkeypatch)
+
+    assert _cli(monkeypatch, "benchmark.json", "--no-env-file", "--dry-run") == 0
+
+    assert "cannot be used" not in capsys.readouterr().err
+    assert looked_up == []
+    runner.require_supported_providers({"models": [model]})
+
+
+@pytest.mark.parametrize("settings", [{}, {"base_url": "http://x.example.com/v1"}])
+def test_a_foundry_route_keeps_its_own_message(
+    monkeypatch, tmp_path, capsys, settings
+):
+    monkeypatch.chdir(tmp_path)
+    model = {"provider": "foundry", "model": "bad", **settings}
+    (tmp_path / "benchmark.json").write_text(json.dumps(_config(models=[model])))
+    _record_requests(monkeypatch)
+
+    assert _cli(monkeypatch, "benchmark.json", "--no-env-file", "--doctor") == 1
+
+    output = "".join(capsys.readouterr())
+    assert "foundry base_url must be" in output
+    assert "cannot be used" not in output

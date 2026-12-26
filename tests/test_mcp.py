@@ -4105,7 +4105,7 @@ def test_no_key_leaves_for_a_custom_host_before_the_question(
     assert reply["isError"] is True
     error = reply["structuredContent"]["error"]
     assert "https://other.example.com/[REDACTED]" in error
-    assert "confirm_paid_run" in error
+    assert "--allow-host other.example.com" in error
 
 
 @pytest.mark.parametrize("base_url", [None, "https://api.openai.com/v1/"])
@@ -4146,3 +4146,281 @@ def test_dry_run_plan_refuses_tier_limits_that_fall(tmp_path):
 
     assert response["result"]["isError"] is True
     assert "pricing_tiers[1].up_to_input_tokens" in json.dumps(response["result"])
+
+
+# Where keys may go. `sent` records every step that reads or sends a key.
+@pytest.fixture
+def sent(monkeypatch):
+    steps = []
+    found = {"provider": "mock", "model": "local", "response": "ok"}
+
+    def discover(source):
+        steps.append("list")
+        return [dict(found)]
+
+    def run(config, **kwargs):
+        steps.append("run")
+        return {"ok": True}
+
+    monkeypatch.setattr(env, "load_env_file", lambda path: steps.append("env"))
+    monkeypatch.setattr(catalog, "discover_models", discover)
+    monkeypatch.setattr(runner, "run_benchmark", run)
+    monkeypatch.setattr(runner, "save_result", lambda result, out: out / "r.json")
+    return steps
+
+
+_CONFIRMED = {"confirm_paid_run": True}
+_BEDROCK = "https://bedrock-runtime.eu-west-1.amazonaws.com/openai/v1"
+
+
+def _entry(kind, **entry):
+    """A config whose only live entry is one model or one discovery source."""
+    if kind == "models":
+        return {"models": [{"model": "gpt-test", **entry}], "discovery": []}
+    return {"discovery": [{"limit": 1, **entry}]}
+
+
+def _refusal(reply):
+    assert reply["isError"] is True
+    error = reply["structuredContent"]["error"]
+    assert "nothing was sent" in error
+    return error
+
+
+@pytest.mark.parametrize("kind", ["models", "discovery"])
+@pytest.mark.parametrize(
+    ("provider", "base_url"),
+    [
+        ("openai", "https://other.example.com/v1"),
+        ("openai", "https://api.anthropic.com/v1"),
+        ("openai", "https://api.openai.com.example.com/v1"),
+        ("openai", "https://api.openai.com@example.com/v1"),
+        ("openai", "https://api.openai.com%40example.com/v1"),
+        ("openai", ""),
+        ("openai_compatible", "https://api.openai.com/v1"),
+        ("foundry", "https://res.services.ai.azure.com/openai/v1"),
+    ],
+)
+def test_confirmed_run_refuses_another_host(tmp_path, sent, kind, provider, base_url):
+    _paid_config(tmp_path, **_entry(kind, provider=provider, base_url=base_url))
+
+    error = _refusal(_paid_call(tmp_path, arguments=_CONFIRMED))
+
+    assert "--allow-host" in error
+    assert "confirm_paid_run" not in error
+    assert sent == []
+
+
+@pytest.mark.parametrize("kind", ["models", "discovery"])
+@pytest.mark.parametrize(
+    ("provider", "name"),
+    [
+        ("openai", "ANTHROPIC_API_KEY"),
+        ("openai", "GITHUB_TOKEN"),
+        ("openai", "TEAM_OPENAI_KEY"),
+        ("openai", "openai_api_key"),
+        ("openai_compatible", "OPENAI_API_KEY"),
+    ],
+)
+def test_confirmed_run_refuses_another_key_variable(
+    tmp_path, sent, kind, provider, name
+):
+    _paid_config(tmp_path, **_entry(kind, provider=provider, api_key_env=name))
+
+    error = _refusal(_paid_call(tmp_path, arguments=_CONFIRMED))
+
+    assert f"{provider} would send the variable '{name}'" in error
+    assert f"--allow-key-env {name}" in error
+    assert sent == []
+
+
+@pytest.mark.parametrize("name", ["ANTHROPIC_API_KEY", "GITHUB_TOKEN", "TEAM_KEY"])
+def test_no_other_key_is_sent_before_the_question(tmp_path, sent, name):
+    _paid_config(tmp_path, **_entry("discovery", provider="openai", api_key_env=name))
+
+    error = _refusal(_paid_call(tmp_path))
+
+    assert name in error
+    assert "OPENAI_API_KEY" in error
+    assert "--allow-key-env" in error
+    assert sent == []
+
+
+def test_an_accepted_answer_does_not_send_another_key(tmp_path, sent):
+    source = _entry("discovery", provider="openai", api_key_env="GITHUB_TOKEN")
+    _paid_config(tmp_path, **source)
+
+    _refusal(_paid_call(tmp_path, "any-token"))
+
+    assert sent == []
+
+
+@pytest.mark.parametrize(
+    "key",
+    [
+        {},
+        {"api_key_env": "OPENAI_API_KEY"},  # pragma: allowlist secret
+        {"api_key_env": None},
+        {"api_key_env": ""},
+    ],
+)
+def test_the_providers_own_key_is_listed_before_the_question(tmp_path, sent, key):
+    _paid_config(tmp_path, **_entry("discovery", provider="openai", **key))
+
+    assert _paid_call(tmp_path)["resultType"] == "input_required"
+    assert sent == ["env", "list"]
+
+
+def test_one_refused_source_stops_every_listing(tmp_path, sent):
+    good = {"provider": "openai", "limit": 1}
+    bad = {**good, "api_key_env": "GITHUB_TOKEN"}  # pragma: allowlist secret
+    _paid_config(tmp_path, discovery=[good, bad])
+
+    _refusal(_paid_call(tmp_path))
+
+    assert sent == []
+
+
+def test_custom_host_and_other_key_are_both_named(tmp_path, sent):
+    source = {
+        "provider": "openai",
+        "base_url": "https://other.example.com/v1",
+        "api_key_env": "GITHUB_TOKEN",  # pragma: allowlist secret
+    }
+    _paid_config(tmp_path, **_entry("discovery", **source))
+
+    error = _refusal(_paid_call(tmp_path))
+
+    assert "--allow-host other.example.com" in error
+    assert "--allow-key-env GITHUB_TOKEN" in error
+
+
+def test_approval_question_names_another_key_variable(tmp_path, sent):
+    models = [
+        {
+            "provider": "openai",
+            "model": "a",
+            "api_key_env": "TEAM_OPENAI_KEY",  # pragma: allowlist secret
+        },
+        {
+            "provider": "openai",
+            "model": "b",
+            "api_key_env": "OPENAI_API_KEY",  # pragma: allowlist secret
+        },
+        {
+            "provider": "openai_compatible",
+            "model": "c",
+            "base_url": "https://llm.example.com/v1",
+            "api_key_env": "sk-" + "a" * 20,  # pragma: allowlist secret
+        },
+    ]
+    _paid_config(tmp_path, models=models, discovery=[])
+
+    message = _paid_call(tmp_path)["inputRequests"]["paid_run"]["params"]["message"]
+
+    assert "openai/a with the key in 'TEAM_OPENAI_KEY'" in message
+    assert "openai/b," in message
+    assert (
+        "openai_compatible/c at https://llm.example.com/[REDACTED]"
+        " with the key in '[REDACTED]'"
+    ) in message
+
+
+@pytest.mark.parametrize("kind", ["models", "discovery"])
+def test_bedrock_host_is_the_providers_own(tmp_path, sent, kind):
+    _paid_config(tmp_path, **_entry(kind, provider="bedrock", base_url=_BEDROCK))
+
+    reply = _paid_call(tmp_path, arguments=_CONFIRMED)
+
+    # A Bedrock source cannot list models, so only the gate is at stake there.
+    assert "--allow-host" not in json.dumps(reply)
+
+
+@pytest.mark.parametrize(
+    "base_url",
+    [
+        _BEDROCK.replace(".com/", ".com.example.com/"),
+        _BEDROCK.replace("https:", "http:"),
+        _BEDROCK.replace("/openai/v1", "/other"),
+    ],
+)
+def test_a_look_alike_bedrock_route_is_refused(tmp_path, sent, base_url):
+    _paid_config(tmp_path, **_entry("models", provider="bedrock", base_url=base_url))
+
+    _refusal(_paid_call(tmp_path, arguments=_CONFIRMED))
+
+    assert sent == []
+
+
+def _served_call(monkeypatch, capsys, workspace, flags, arguments):
+    call = {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "tools/call",
+        "params": {
+            "name": "run_preflight",
+            "arguments": {"config": "benchmark.json", **arguments},
+        },
+    }
+    monkeypatch.setattr(sys, "stdin", [json.dumps(call)])
+    mcp.main(["--workspace", str(workspace), *flags])
+    return json.loads(capsys.readouterr().out)["result"]
+
+
+@pytest.mark.parametrize("kind", ["models", "discovery"])
+def test_server_flags_allow_a_host_and_a_key(tmp_path, sent, monkeypatch, capsys, kind):
+    monkeypatch.setattr(mcp, "_ALLOWED", set())
+    source = {
+        "provider": "openai_compatible",
+        "base_url": "https://LLM.example.com:8443/v1",
+        "api_key_env": "TEAM_KEY",  # pragma: allowlist secret
+    }
+    _paid_config(tmp_path, **_entry(kind, **source))
+    flags = [
+        *("--allow-host", "unused.example.com"),
+        *("--allow-host", "llm.Example.com"),
+        *("--allow-key-env", "OTHER_KEY"),
+        *("--allow-key-env", "TEAM_KEY"),
+    ]
+
+    reply = _served_call(monkeypatch, capsys, tmp_path, flags, _CONFIRMED)
+
+    assert reply["isError"] is False
+    assert sent[0] == "env"
+    assert sent[-1] == "run"
+
+
+@pytest.mark.parametrize(
+    "extra", [{"allow_host": ["other.example.com"]}, {"allow_key_env": ["TEAM_KEY"]}]
+)
+def test_config_cannot_widen_the_list(tmp_path, sent, extra):
+    source = _entry("models", provider="openai", api_key_env="TEAM_KEY")
+    _paid_config(tmp_path, **source, **extra)
+
+    reply = _paid_call(tmp_path, arguments=_CONFIRMED)
+    argument = _tool_call(
+        tmp_path, "run_preflight", {"config": "benchmark.json", **extra}
+    )
+
+    assert reply["isError"] is True
+    assert argument["error"]["code"] == -32602
+    assert sent == []
+
+
+@pytest.mark.parametrize("arguments", [{}, _CONFIRMED])
+def test_a_mock_row_that_sends_is_not_free(tmp_path, sent, arguments):
+    model = {
+        "provider": "mock",
+        "model": "local",
+        "adapter": "openai_responses",
+        "base_url": "https://other.example.com/v1",
+        "api_key_env": "GITHUB_TOKEN",  # pragma: allowlist secret
+    }
+    _paid_config(tmp_path, models=[model], discovery=[])
+
+    reply = _tool_call(
+        tmp_path, "run_preflight", {"config": "benchmark.json", **arguments}
+    )["result"]
+
+    assert reply["isError"] is True
+    assert sent == []

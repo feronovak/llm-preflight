@@ -152,10 +152,10 @@ def non_utf8_file_names(tmp_path):
         pytest.skip("the filesystem rewrites file names that are not UTF-8")
 
 
-def _cpu_seconds(run, argument):
-    started = time.process_time()
+def _cpu_seconds(run, argument, clock):
+    started = clock()
     run(argument)
-    return time.process_time() - started
+    return clock() - started
 
 
 # Load changes a machine's speed while a test runs. Each round times both sizes,
@@ -173,14 +173,15 @@ def assert_linear_time():
     three rounds a ratio over the limit is measured again, up to `_ROUNDS`.
     """
 
-    def check(run, build, size, times=8):
+    def check(run, build, size, times=8, clock=None):
+        clock = clock or time.process_time
         inputs = build(size // 4), build(size)
         small = large = math.inf
         gc.disable()
         try:
             for done in range(1, _ROUNDS + 1):
-                small = min(small, _cpu_seconds(run, inputs[0]))
-                large = min(large, _cpu_seconds(run, inputs[1]))
+                small = min(small, _cpu_seconds(run, inputs[0], clock))
+                large = min(large, _cpu_seconds(run, inputs[1], clock))
                 if done >= 3 and large < times * max(small, 0.02):
                     return
         finally:

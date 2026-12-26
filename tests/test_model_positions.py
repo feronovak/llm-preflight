@@ -1,5 +1,6 @@
 import json
 import re
+import resource
 import subprocess
 import sys
 import tracemalloc
@@ -1336,6 +1337,15 @@ def test_a_template_span_hides_no_later_model(tmp_path, text):
 _BACKSLASH = "\\"
 
 
+def _user_seconds():
+    """CPU time in this process's own code, without the kernel's.
+
+    Only the large input faults in fresh pages, and under memory pressure the
+    kernel's time for them grows until linear code looks quadratic.
+    """
+    return resource.getrusage(resource.RUSAGE_SELF).ru_utime
+
+
 @pytest.mark.parametrize(
     ("suffix", "build", "size"),
     [
@@ -1376,7 +1386,7 @@ def test_naming_hostile_input_takes_linear_time(
         spans = [match.span() for match in re.finditer("gpt-4", text)]
         naming_spans(text, suffix, spans or [(0, 1)])
 
-    assert_linear_time(run, build, size)
+    assert_linear_time(run, build, size, clock=_user_seconds)
 
 
 def _named(text, suffix):

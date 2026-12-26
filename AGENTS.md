@@ -115,6 +115,7 @@ critical-paths:       # a wrong verdict here ships a cost or trust figure users 
   - llm_preflight/compare.py # a wrong comparison passes a regression through --ci; replay picks where keys are sent
   - llm_preflight/runner.py # it sends the paid requests, applies the stop rules and validations, and saves the result
   - llm_preflight/contract_draft.py # it writes the contract later runs validate against and sets an exit code
+  - llm_preflight/draft_classes.py # which class a name means decides the contract draft-contract writes
   - llm_preflight/decision.py # a wrong pass/inconclusive verdict ships a trust or cost decision users act on
   - llm_preflight/reporting.py # its --audit-source exit code and the gate and dry-run text are what a user acts on
   - llm_preflight/retirements.py # a wrong retirement verdict fails or passes a user's CI gate

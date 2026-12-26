@@ -164,10 +164,11 @@ an error. The [configuration schema](../reference/configuration-schema.md#models
 lists the keys.
 
 In a tier list in use, only the last tier may leave out `up_to_input_tokens` or
-set it to `null`, and each limit must be a whole number of one or more, higher
-than the one before it. Otherwise a later tier would never be read and the cost
-limit could pass, so the list is refused like a wrong price. Above a last tier's
-limit, the model's own rates apply.
+set it to `null`, and each limit must be higher than the one before it.
+Otherwise a later tier would never be read and the cost limit could pass, so the
+list is refused like a wrong price, and `--doctor` exits 1. A limit that is not
+a whole number of one or more, such as `0`, is a config error like a wrong type,
+and `--doctor` exits 2. Above a last tier's limit, the model's own rates apply.
 
 A `null` input or output rate in a tier leaves the model unpriced, also when the
 model has its own input and output prices. `--pricing-check` reports `unknown`

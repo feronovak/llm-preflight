@@ -138,9 +138,16 @@ are taken from it. A Windows UNC or `\\?\` path is treated the same way. An
 env file can redirect traffic, so without the flag one is loaded only from
 beside a recorded config that can be read this way (or from `--env-file`),
 never from the result's own directory. Which file that is comes from the
-recorded config's `env_file`, not the result's. `--trust-result-routes` skips the check,
+recorded config's `env_file`, not the result's. `--trust-result-routes` skips the checks,
 reads that path and its env file as before and makes the file trusted input,
 like a config.
+
+A replay runs each model with the `api_key_env`, `api_version`,
+`supports_temperature`, `max_tokens_parameter` and catalog type that the
+result's `source_config` records. The result only proposes a key variable: it
+must be the provider's default on the default route, or one that the config at
+`source_config_path` names for the same provider and route, else the command
+exits 2 before any env file is read or request is sent.
 
 ### Replaying masked text
 

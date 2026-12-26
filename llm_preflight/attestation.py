@@ -178,7 +178,7 @@ def attest_result(
     result_bytes = result_path.read_bytes()
     result = json.loads(result_bytes.decode("utf-8"))
     if not isinstance(result, dict):
-        raise ValueError("result must be a JSON object")  # noqa: TRY004
+        raise ValueError("result must be a JSON object")  # noqa: TRY004 - callers catch ValueError
     named = config_path is not None
     source = result.get("source_config_path")
     if not isinstance(source, str) or not source:

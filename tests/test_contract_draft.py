@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from llm_preflight import cli, contract_draft
+from llm_preflight import cli, contract_draft, draft_classes
 from llm_preflight.config import load_config
 from llm_preflight.contract_draft import build_report
 from llm_preflight.contracts import check_contract
@@ -3363,16 +3363,16 @@ def test_each_base_of_a_long_chain_is_looked_up_once(tmp_path, monkeypatch, root
     chain = "".join(f"class C{i}(C{i - 1}):\n    pass\n" for i in range(1, 200))
     source = f"from pydantic import BaseModel\nclass C0{root}:\n    a: int\n{chain}"
     looked_up = []
-    base = contract_draft._base
+    base = draft_classes.base_class
 
     def counted(*args):
         looked_up.append(args)
         return base(*args)
 
-    monkeypatch.setattr(contract_draft, "_base", counted)
+    monkeypatch.setattr(draft_classes, "base_class", counted)
     reader = contract_draft._Reader(_app(tmp_path, source))
 
-    index = contract_draft._index_classes(reader.python, reader.root)
+    index = draft_classes.index_classes(reader.python, reader.root)
 
     assert len(looked_up) <= 200
     assert index.classes["C199"][0].kind == ("pydantic" if root else "")

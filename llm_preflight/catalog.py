@@ -563,57 +563,6 @@ def duplicate_model_entry_error(models: list[Any]) -> str | None:
     return None
 
 
-def matching_models(models: list[dict[str, Any]], selector: str) -> set[int]:
-    """Positions a `provider`, `provider/model` or `provider/family` selector names.
-
-    An exact model ID wins over the family it would also start.
-    """
-    provider, separator, family = selector.casefold().partition("/")
-    provider_matches = {
-        index
-        for index, model in enumerate(models)
-        if model.get("provider", "openai_compatible").casefold() == provider
-    }
-    exact_matches = {
-        index
-        for index in provider_matches
-        if separator and models[index]["model"].casefold() == family
-    }
-    return exact_matches or {
-        index
-        for index in provider_matches
-        if not separator
-        or models[index]["model"].casefold().startswith((family + "/", family + "-"))
-    }
-
-
-def pick_models(
-    models: list[dict[str, Any]],
-    answer: str,
-    selected_numbers: Callable[[str, int], list[int]],
-    on_empty: list[dict[str, Any]] | None = None,
-) -> list[dict[str, Any]]:
-    """The models an answer names by number, provider, family or `all`.
-
-    An empty answer gives `on_empty`, or no model.
-    """
-    answer = answer.strip()
-    if not answer:
-        return list(on_empty or [])
-    if answer.casefold() == "all":
-        return list(models)
-    indexes: set[int] = set()
-    for selector in (part.strip() for part in answer.split(",") if part.strip()):
-        if selector.isdigit():
-            indexes.update(selected_numbers(selector, len(models)))
-            continue
-        matches = matching_models(models, selector)
-        if not matches:
-            raise ValueError(f"model selector {selector!r} matched no models")
-        indexes.update(matches)
-    return [model for index, model in enumerate(models) if index in indexes]
-
-
 def model_name_suffix(model: dict[str, Any], models: list[dict[str, Any]]) -> str:
     """` (name)` when another entry of `models` shares this provider and model."""
     identity = (_provider_of(model), model["model"])

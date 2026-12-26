@@ -7,7 +7,6 @@ import pytest
 from llm_preflight.catalog import (
     classify_catalog_model,
     discover_models,
-    matching_models,
     resolve_models,
 )
 
@@ -922,15 +921,6 @@ def test_openrouter_negative_price_is_unknown(price, monkeypatch):
 
     assert model.get("input_cost_per_million") is None
     assert model.get("output_cost_per_million") is None
-
-
-def test_an_exact_model_id_wins_over_the_family_it_starts():
-    models = [
-        {"provider": "openai", "model": "gpt-5"},
-        {"provider": "openai", "model": "gpt-5-mini"},
-    ]
-
-    assert matching_models(models, "openai/gpt-5") == {0}
 
 
 @pytest.mark.parametrize(

@@ -1743,3 +1743,30 @@ def test_a_preset_error_names_a_direct_option_as_written():
         ValueError, match=r"'request\.provider_options\.generationConfig'"
     ):
         expand_presets({"provider_options": {"generationConfig": None}}, ["json"])
+
+
+NOTHING_COMPARED = "nothing was compared: no model is in both results"
+
+
+@pytest.mark.parametrize("contracts", ["", "aa", "ab"])
+def test_compare_results_without_any_model_is_not_ok(contracts):
+    results = [{"models": []}, {"models": []}]
+    for result, digest in zip(results, contracts):
+        result["provenance"] = {"schema_version": 1, "contract_sha256": digest}
+    diff = compare_results(*results)
+    assert (diff["ok"], diff["models"]) == (False, [])
+    assert NOTHING_COMPARED in diff["warnings"]
+
+
+@pytest.mark.parametrize(
+    ("before", "after", "ok", "warned"),
+    [("", "n", True, True), ("o", "n", False, True), ("ko", "k", False, False)],
+)
+def test_compare_results_warns_when_no_model_is_in_both(before, after, ok, warned):
+    diff = compare_results(
+        *(
+            {"models": [{"name": n, "summary": _summary(1, 0.01)} for n in names]}
+            for names in (before, after)
+        )
+    )
+    assert (diff["ok"], NOTHING_COMPARED in diff["warnings"]) == (ok, warned)

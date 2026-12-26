@@ -177,6 +177,7 @@ adapter, live runs, `--dry-run`, `--doctor` and MCP refuse any other name.
 name used with that adapter have no default `base_url`, so the model must set
 one; without it, the same commands and tools refuse the config and no model is
 sent a request.
+
 Native `zai`, `foundry` and `bedrock` text runs are supported; their catalogues
 are not implemented, so they cannot be `discovery` providers.
 `foundry` requires `base_url` (`https`, ending `/openai/v1`) and accepts an
@@ -194,6 +195,30 @@ eligible for the generic text smoke adapter. A discovery object requires
 `include`/`exclude`, `sort`, `output_modalities`, `require_parameters`,
 `base_url`, `api_key_env`, `api_version`, and `headers`. `output_modalities`
 and `require_parameters` are OpenRouter catalog filters.
+
+### Unusable `base_url`
+
+Live runs (a config, `--quick` or `--replay`) and `--dry-run` exit 2,
+`--doctor` exits 1 and MCP refuses the config when a model's `base_url` is one
+of these. No model is sent a request, and the message names the model without
+quoting the URL:
+
+- masked (`[REDACTED]`)
+- not a valid `http` or `https` URL with a host: a bad port, or whitespace or a
+  control character anywhere but at the start, included
+- empty, for a provider that has a default one
+- with a user name or password
+- a non-public IP address, `localhost` or a name ending `.localhost`
+- plain `http` when a key or credential header is sent, the provider's default
+  key included
+
+A `discovery` source whose `base_url` is not a valid URL in this sense is
+refused too, and the URL is not quoted.
+
+`mock` sends nothing, so it may name `localhost` or any port. No host name is
+looked up: a name that resolves to a private address, or does not resolve,
+still fails for that model only, after the other models were sent their
+requests.
 
 ## `prompts`, validation, aliases, and environments
 

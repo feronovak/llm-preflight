@@ -3513,10 +3513,10 @@ def test_change_plan_text_escapes_an_unreadable_name(monkeypatch, tmp_path, caps
 
 
 _URL_PARTS = (
-    "https://user:SENTINELUSER@proxy.example:8443/SENTINELPATH/v1;SENTINELPARAM=1"
+    "https://proxy.example:8443/SENTINELPATH/v1;SENTINELPARAM=1"
     "?key=SENTINELQUERY#SENTINELFRAG"
 )
-_SENTINELS = ("SENTINELUSER", "SENTINELPATH", "SENTINELPARAM", "SENTINELQUERY")
+_SENTINELS = ("SENTINELPATH", "SENTINELPARAM", "SENTINELQUERY")
 _MASKED_URL = "https://proxy.example:8443/[REDACTED]"
 
 

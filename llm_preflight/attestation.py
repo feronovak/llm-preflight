@@ -44,6 +44,7 @@ from .config import (
     run_repetitions,
     select_custom_prompt,
     selected_profiles,
+    source_digest,
 )
 from .contracts import provenance, selection_fingerprint, value_fingerprint
 from .git import run_git
@@ -195,13 +196,16 @@ def attest_result(
         today=today,
     )
     # After build_record, which refuses a malformed result.
-    if named:
+    # The recorded file is compared only once it has changed, since another
+    # version may fingerprint an unchanged one differently.
+    ran = result.get("source_config_sha256")
+    if named or (ran is not None and ran != source_digest(config_path)):
         _require_config_that_ran(config_path, record)
     return record, local_reason
 
 
 def _require_config_that_ran(config_path: Path, record: Mapping[str, Any]) -> None:
-    """Refuse a named config whose contract, prompts or routes, under the
+    """Refuse a config whose contract, prompts or routes, under the
     result's own selection, are not the ones the result fingerprinted."""
     descriptors = _descriptors(record["predicate"]["configuration"])
     evidence = descriptors["evidence"]["annotations"]

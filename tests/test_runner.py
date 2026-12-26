@@ -4219,7 +4219,7 @@ def test_dearer_tier_result_is_never_complete(monkeypatch, finish_reason, warmup
         ({"provider": "anthropic"}, {"fallbacks": [{"model": "other"}]}),
         ({"provider": "anthropic"}, {"fallbacks": "default"}),
         ({"provider": "openrouter"}, {"fallbacks": ["other"]}),
-        ({}, {"fallbacks": ["other"]}),
+        ({"base_url": "https://api.example.com/v1"}, {"fallbacks": ["other"]}),
     ],
 )
 def test_fallback_models_are_refused_before_a_request(

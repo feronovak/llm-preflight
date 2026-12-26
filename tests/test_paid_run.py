@@ -795,3 +795,75 @@ def test_a_responses_model_runs_under_any_provider_name(monkeypatch, tmp_path):
     runner.paid_run(_config(models=[model], repetitions=1), tmp_path)
 
     assert sent == [1]
+
+
+NO_ROUTE = {"model": "bad"}
+COMPATIBLE = {**NO_ROUTE, "provider": "openai_compatible"}
+RESPONSES = {**NO_ROUTE, "provider": "opnai", "adapter": "openai_responses"}
+NO_ROUTE_REFUSAL = "model 'bad' requires base_url for provider "
+
+
+@pytest.mark.parametrize(
+    ("settings", "provider"),
+    [
+        ({"models": [COMPATIBLE, GOOD]}, "openai_compatible"),
+        ({"models": [GOOD, COMPATIBLE]}, "openai_compatible"),
+        ({"models": [GOOD, NO_ROUTE]}, "openai_compatible"),
+        ({"models": [GOOD, {**NO_ROUTE, "base_url": ""}]}, "openai_compatible"),
+        ({"models": [GOOD, RESPONSES]}, "opnai"),
+        (
+            {"models": [NO_ROUTE], "discovery": [{"provider": "openai", "limit": 1}]},
+            "openai_compatible",
+        ),
+    ],
+    ids=["first", "last", "no-provider", "empty", "responses", "discovery"],
+)
+def test_a_run_with_no_base_url_sends_nothing(
+    monkeypatch, tmp_path, capsys, settings, provider
+):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "benchmark.json").write_text(json.dumps(_config(**settings)))
+    sent = _record_requests(monkeypatch)
+
+    for flags in ([], ["--dry-run"]):
+        assert _cli(monkeypatch, "benchmark.json", "--no-env-file", *flags) == 2
+        assert f"{NO_ROUTE_REFUSAL}{provider!r}" in capsys.readouterr().err
+
+    assert sent == []
+    assert not (tmp_path / "results").exists()
+
+
+@pytest.mark.parametrize(
+    "models", ["openai_compatible:bad,mock:m", "mock:m,openai_compatible:bad"]
+)
+def test_a_quick_run_with_no_base_url_sends_nothing(
+    monkeypatch, tmp_path, capsys, models
+):
+    monkeypatch.chdir(tmp_path)
+    sent = _record_requests(monkeypatch)
+
+    code = _cli(monkeypatch, "--quick", "hi", "--models", models, "--no-env-file")
+
+    assert code == 2
+    assert f"{NO_ROUTE_REFUSAL}'openai_compatible'" in capsys.readouterr().err
+    assert sent == []
+    assert not (tmp_path / "results").exists()
+
+
+@pytest.mark.parametrize("provider", ["openai_compatible", "openai"])
+def test_a_replay_with_a_null_base_url_stays_refused(
+    monkeypatch, tmp_path, capsys, provider
+):
+    _, result = _replayable(tmp_path, monkeypatch, capsys)
+    data = json.loads(result.read_text())
+    bad = {"provider": provider, "model": "bad", "base_url": None}
+    data["models"].append(bad)
+    data["source_config"]["models"].append(bad)
+    result.write_text(json.dumps(data))
+    sent = _record_requests(monkeypatch)
+    flags = ["--trust-result-routes", "--no-env-file"]
+
+    assert _cli(monkeypatch, "--replay", str(result), *flags) == 2
+
+    assert sent == []
+    assert list((tmp_path / "results").glob("*.json")) == [result]

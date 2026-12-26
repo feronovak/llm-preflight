@@ -21,19 +21,6 @@ into a schema failure. The candidate report compares an incumbent with a
 cheaper candidate that fails the same contract. The final report shows a
 compatible baseline comparison that flags latency and cost regressions.
 
-The same fixtures render as SVG preflight cards, a passing and a failing one
-here:
-
-```bash
-python3 -m llm_preflight report examples/reports/schema-baseline.json \
-  --format svg --output /tmp/schema-baseline.svg
-python3 -m llm_preflight report examples/reports/cheaper-candidate-fails.json \
-  --format svg --output /tmp/cheaper-candidate-fails.svg
-```
-
-The fixtures carry no provenance, so their cards show no evidence fingerprint
-and they cannot be attested; the card's EXPIRED state needs a record.
-
 All values are invented to demonstrate report behavior. They are not model
 rankings, provider claims, or evidence from a paid run.
 
@@ -62,19 +49,3 @@ generate the record in the same CI run. Protect the record and gate workflows.
 For signed records, run `gh attestation verify` before `gate`; the gate itself
 does not authenticate signatures. No live run or CI setup is performed by
 this gallery.
-
-## Example failure card
-
-![Synthetic contract-failure card: two of three probes passed; no attested record](../../docs/images/contract-break.svg)
-
-This static card uses invented measurements from the failing synthetic
-fixture. Rebuild it with the same CLI renderer:
-
-```bash
-python3 -m llm_preflight report examples/reports/schema-break.json \
-  --format svg --output docs/images/contract-break.svg
-```
-
-The card is an illustration of a contract failure. Its measurements are
-invented, and its footer says it has no attested record. It is not a CI pass
-or a case study of a production incident.

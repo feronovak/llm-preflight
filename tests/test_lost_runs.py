@@ -241,14 +241,13 @@ def test_config_that_ran_before_keeps_its_contract_hash(
     [(None, "local")],
     ids=["null"],
 )
-@pytest.mark.parametrize("flags", [[], ["--matrix"]], ids=["console", "matrix"])
 def test_finished_run_is_saved_with_any_model_name(
-    tmp_path, monkeypatch, capsys, name, shown, flags
+    tmp_path, monkeypatch, capsys, name, shown
 ):
     config = _config(tmp_path, models=[{**MOCK, "name": name}])
     results = tmp_path / "results"
 
-    code, _, err = _cli(monkeypatch, capsys, config, *flags, "--output-dir", results)
+    code, _, err = _cli(monkeypatch, capsys, config, "--output-dir", results)
 
     assert code == 3, err
     assert len(list(results.glob("*.summary.md"))) == 1
@@ -303,27 +302,6 @@ def test_approval_receipt_for_a_null_name_still_verifies(tmp_path, monkeypatch, 
         *(config, "--dry-run", "--verify-approval-receipt", receipt),
     )
     assert code == 0, err
-
-
-def test_canary_does_not_approve_prompts_without_a_selection(
-    tmp_path, monkeypatch, capsys
-):
-    config = _config(
-        tmp_path, prompt=..., prompts=[{"name": "one", "prompt": "Reply ok."}]
-    )
-    approval = tmp_path / "approval.json"
-
-    code, _, err = _cli(
-        monkeypatch,
-        capsys,
-        *("canary", "approve", config, "--approval", approval),
-        *("--period-ceiling-usd", "1", "--period-max-requests", "10"),
-        *("--note", "reviewed", "--expires-at", "2099-01-01T00:00:00+00:00"),
-    )
-
-    assert code == 2
-    assert SELECT_PROMPT in err
-    assert not approval.exists()
 
 
 def test_mcp_does_not_price_prompts_without_a_selection(tmp_path):

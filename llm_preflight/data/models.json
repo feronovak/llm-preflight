@@ -401,7 +401,6 @@
   },
   "request_lists": {
     "anthropic_no_inference_geo": ["claude-haiku-4-5-20251001", "claude-opus-4-5-20251101"],
-    "anthropic_no_length_stop": ["claude-fable-5-1", "claude-fable-5-2", "claude-mythos-5-1", "claude-mythos-5-2"],
     "openai_no_temperature": ["gpt-5.5"],
     "openai_no_temperature_prefixes": ["gpt-5.5-", "gpt-5.6-"],
     "openai_gpt6_prefixes": ["gpt-6-", "gpt-6.1-", "gpt-6.2-", "gpt-6.3-"],

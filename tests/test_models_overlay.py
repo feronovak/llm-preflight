@@ -398,7 +398,7 @@ def test_an_unreadable_overlay_exits_2(project, monkeypatch, capsys, kind):
 
 @pytest.mark.parametrize(
     "arguments",
-    [("--init", "starter.json"), ("pricing-refresh", "benchmark.json", "--offline")],
+    [("init", "starter.json"), ("pricing-refresh", "benchmark.json", "--offline")],
 )
 def test_commands_outside_the_overlay_do_not_read_it(
     project, monkeypatch, capsys, arguments

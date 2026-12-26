@@ -23,7 +23,6 @@ from ..approval import (
     verify_approval_receipt,
     write_approval_receipt,
 )
-from ..catalog_watch import filter_changed_models
 from ..change_plan import git_change_plan, unreadable_note
 from ..client import PROVIDER_DEFAULTS
 from ..config import (
@@ -32,7 +31,6 @@ from ..config import (
     apply_smoke_mode,
     canonical_test_selector,
     load_config,
-    load_json,
     prepare_config,
     require_prompt_selection,
     select_custom_prompt,
@@ -52,72 +50,10 @@ from ..redaction import (
     mask_base_urls,
     redact_secrets,
 )
-from ..reporting import matrix_report
 from ..retirements import (
     ci_decision,
 )
-from . import catalog as catalog_commands
 from . import common
-from . import init as init_command
-
-
-def format_progress_event(event: dict[str, Any], color: bool = False) -> str:
-    if event["type"] == "model_start":
-        return (
-            f"{common.style('Model', '1;36', color)} "
-            f"{event['model_index']}/{event['model_total']}: "
-            f"{event['provider']} — {event['model']} "
-            f"({event['request_total']} requests)"
-        )
-    if event["type"] == "request_complete":
-        if event["status"] != "ok":
-            status_text = "API FAIL"
-            if event.get("error"):
-                status_text += f" ({event['error']})"
-            status_color = "31"
-        elif event.get("valid_output") is False:
-            status_text = "API OK / TEST FAIL"
-            if event.get("evaluation_error"):
-                status_text += f" ({event['evaluation_error']})"
-            status_color = "33"
-        elif event.get("valid_output") is True:
-            status_text = "API OK / TEST OK"
-            status_color = "32"
-        else:
-            status_text = "API OK"
-            status_color = "32"
-        status = common.style(status_text, status_color, color)
-        input_tokens = event.get("input_tokens")
-        output_tokens = event.get("output_tokens")
-        tokens = (
-            f"{input_tokens}/{output_tokens}"
-            if input_tokens is not None and output_tokens is not None
-            else "n/a"
-        )
-        cost = event.get("estimated_cost_usd")
-        return (
-            f"  Request {event['request_index']}/{event['request_total']} "
-            f"[{event['phase']}]: {status} | tokens in/out {tokens} | "
-            f"cost {'n/a' if cost is None else f'${cost:.6f}'}"
-            + (
-                f" | preview {event['response_preview']}"
-                if event.get("response_preview")
-                else ""
-            )
-        )
-    if event["type"] == "model_complete":
-        cost = event.get("estimated_cost_usd")
-        invalid_outputs = int(event.get("invalid_outputs", 0))
-        done_color = "1;32" if event["failed"] == 0 and invalid_outputs == 0 else "1;33"
-        done = common.style("Done:", done_color, color)
-        return (
-            f"  {done} {event['successful']}/{event['requests']} API ok, "
-            f"{event['failed']} request errors, {invalid_outputs} invalid outputs | "
-            f"tokens in/out "
-            f"{event['input_tokens']}/{event['output_tokens']} | "
-            f"cost {'n/a' if cost is None else f'${cost:.6f}'}"
-        )
-    raise ValueError(f"unknown progress event {event['type']!r}")
 
 
 def _models_from_cli(value: str) -> list[dict[str, Any]]:
@@ -267,22 +203,6 @@ def _load_quick_env_file(args: argparse.Namespace) -> None:
     env.load_env_file(env_file)
 
 
-def _changed_since_models(parser: argparse.ArgumentParser, previous: Any) -> list:
-    """Return the models of a prior catalog: a list or ``{"models": [...]}``."""
-    models = previous.get("models") if isinstance(previous, dict) else previous
-    if not isinstance(models, list) or not all(
-        isinstance(model, dict)
-        and isinstance(model.get("model"), str)
-        and isinstance(model.get("provider", ""), str)
-        for model in models
-    ):
-        parser.error(
-            "--changed-since expects a catalog JSON: a list of models "
-            'or {"models": [...]}, each with a "model" name'
-        )
-    return models
-
-
 def _quick_limits(path: Path) -> dict[str, Any]:
     """The spend limits of a config given with `--quick`, and those its
     environments set. Nothing else in the config applies to a quick run."""
@@ -297,6 +217,16 @@ def _quick_limits(path: Path) -> dict[str, Any]:
     if isinstance(environments, dict):
         environments = {name: limits(value) for name, value in environments.items()}
     return {**limits(config), "environments": environments}
+
+
+def _catalog_output(models: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Return catalog entries safe for terminal/CI output."""
+    return redact_secrets(
+        [
+            {key: value for key, value in model.items() if key != "headers"}
+            for model in models
+        ]
+    )
 
 
 class Outcome(NamedTuple):
@@ -314,13 +244,6 @@ def execute(
     source: dict[str, Any] | None = None
     environment: dict[str, Any] | None = None
     deferred_env_path: Path | None = None
-    if args.init is not None:
-        common.write_json(args.init, init_command.starter_config())
-        command = common.display_command()
-        print(f"Created {args.init}")
-        print(f"Run the no-key demo: {command} {args.init} --no-save")
-        print(f"Explore interactively: {command} {args.init} --interactive")
-        return None
     if args.diff:
         diff = comparison.compare_results(
             comparison.load_saved_result(args.diff[0], "--diff BASELINE"),
@@ -335,8 +258,7 @@ def execute(
     if args.quick:
         if not args.models:
             parser.error("--quick requires --models")
-        if not args.interactive:
-            _load_quick_env_file(args)
+        _load_quick_env_file(args)
         quick_models = _models_from_cli(args.models)
         if args.dry_run:
             _check_quick_providers(quick_models)
@@ -400,7 +322,7 @@ def execute(
             parser.error(
                 "config is required unless --quick, --diff, or --replay is used"
             )
-        if args.interactive or not (args.contract_check or args.change_plan):
+        if not (args.contract_check or args.change_plan):
             deferred_env_path = args.config
         config = load_config(args.config)
         config["_source_config_path"] = str(args.config.resolve())
@@ -414,13 +336,9 @@ def execute(
             )
         except ValueError as exc:
             parser.error(str(exc))
-    # After the `--env` overlay, which may name its own `env_file`. Interactive
-    # runs wait for the selection unless discovery or the doctor needs keys.
-    if deferred_env_path is not None and (
-        not args.interactive or config.get("discovery") or args.doctor
-    ):
+    # After the `--env` overlay, which may name its own `env_file`.
+    if deferred_env_path is not None:
         environment = common.load_config_env_file(deferred_env_path, args, config)
-        deferred_env_path = None
     if args.change_plan:
         change_plan = git_change_plan(Path.cwd(), args.change_plan)
         change_payload = {
@@ -443,35 +361,14 @@ def execute(
             for command in change_payload["recommended_commands"]:
                 print(command)
         return None
-    if args.profiles and args.tests:
-        parser.error("--profiles cannot be combined with --tests")
-    if args.migration_check and (args.profiles or args.tests or args.prompt_name):
-        parser.error(
-            "--migration-check cannot be combined with --profiles, --tests, or --prompt"
-        )
-    if args.profiles and args.prompt_name:
-        parser.error("--profiles cannot be combined with --prompt")
+    if args.migration_check and (args.tests or args.prompt_name):
+        parser.error("--migration-check cannot be combined with --tests or --prompt")
     if args.tests and args.prompt_name:
         parser.error("--tests cannot be combined with --prompt")
-    if args.contract_check and (args.profiles or args.tests or args.migration_check):
+    if args.contract_check and (args.tests or args.migration_check):
         parser.error(
-            "--contract-check cannot be combined with --profiles, --tests, or --migration-check"
+            "--contract-check cannot be combined with --tests or --migration-check"
         )
-    if args.interactive and (
-        args.catalog
-        or args.profiles
-        or args.tests
-        or args.prompt_name
-        or args.migration_check
-    ):
-        parser.error(
-            "--interactive cannot be combined with --catalog, --profiles, "
-            "--tests, --prompt, or --migration-check"
-        )
-    if args.approve_to and not args.interactive:
-        parser.error("--approve-to requires --interactive")
-    if args.approve_to and args.no_save:
-        parser.error("--approve-to cannot be combined with --no-save")
     if args.smoke:
         config = apply_smoke_mode(config)
         config.setdefault("save_responses", "failures")
@@ -480,8 +377,6 @@ def execute(
         config.setdefault("save_responses", "failures")
     if args.stop_on:
         config["stop_on"] = args.stop_on
-    if args.fail_fast:
-        config["stop_on"] = "any-fail"
     if args.prompt_name and args.contract_check:
         # A contract check never runs `profiles`, so they must not change what it reads.
         config = select_custom_prompt({**config, "profiles": []}, args.prompt_name)
@@ -539,60 +434,17 @@ def execute(
             )
         return None
     owner_models = list(config.get("models", []))
-    if args.changed_since:
-        previous_models = _changed_since_models(parser, load_json(args.changed_since))
-        config["models"] = filter_changed_models(
-            model_catalog.resolve_models(config), previous_models
-        )
-        config["discovery"] = []
     if args.catalog:
         print(
             json.dumps(
-                mask_base_urls(
-                    catalog_commands.catalog_output(
-                        model_catalog.resolve_models(config)
-                    )
-                ),
+                mask_base_urls(_catalog_output(model_catalog.resolve_models(config))),
                 indent=2,
             )
         )
         return None
-    profile_selector = (
-        "quick-migration-check" if args.migration_check else args.tests or args.profiles
-    )
+    profile_selector = "quick-migration-check" if args.migration_check else args.tests
     if args.prompt_name:
         config = select_custom_prompt(config, args.prompt_name)
-    if args.interactive:
-        selection = common.interactive_selection(
-            config,
-            input_fn=lambda prompt: common.interactive_input(
-                prompt, json_output=args.json
-            ),
-            output_fn=lambda message: print(
-                message, file=sys.stderr if args.json else sys.stdout
-            ),
-            color=sys.stdout.isatty() and not args.json,
-            clear_fn=common.clear_screen
-            if sys.stdout.isatty() and not args.json
-            else None,
-            prepare_only=args.dry_run,
-            workflow=True,
-            owner_models=owner_models,
-        )
-        if selection is None:
-            return None
-        config, profile_selector = selection
-        if config.pop("_interactive_action", None) == "preview":
-            args.dry_run = True
-        if not args.dry_run and any(
-            model.get("provider") != "mock" for model in config["models"]
-        ):
-            if deferred_env_path is not None:
-                environment = common.load_config_env_file(
-                    deferred_env_path, args, config
-                )
-            elif args.quick:
-                _load_quick_env_file(args)
     if args.dry_run:
         require_prompt_selection(config, profile_selector or config.get("profiles"))
         plan = planning.dry_run_plan(
@@ -603,9 +455,7 @@ def execute(
         )
         payload: dict[str, Any] = planning.dry_run_output(plan)
         verification = None
-        if args.approval_receipt and (
-            args.interactive or not plan["budget_limits"]["violations"]
-        ):
+        if args.approval_receipt and not plan["budget_limits"]["violations"]:
             receipt = create_approval_receipt(
                 plan,
                 note=args.approval_note,
@@ -635,8 +485,7 @@ def execute(
             json.dumps(redact_secrets(payload), indent=2)
             if args.json
             else redact_secrets(
-                # the interactive session already printed this plan
-                ("" if args.interactive else reporting.format_dry_run_plan(plan))
+                reporting.format_dry_run_plan(plan)
                 + _migrate_pointer(plan["retirements"], args.config)
             ),
             end="" if not args.json else "\n",
@@ -647,15 +496,13 @@ def execute(
             )
         if verification is not None and not verification["ok"]:
             raise SystemExit(1)
-        if not args.interactive:
-            common.raise_limit_breach(plan)
+        common.raise_limit_breach(plan)
         _checked_retirement_exit(
             plan["retirements"]["decision"],
             planning.output_retirements(plan, retirement_data.today_utc()),
             args,
         )
         return None
-    use_color = sys.stdout.isatty()
     try:
         result, path = runner.paid_run(
             config,
@@ -671,21 +518,6 @@ def execute(
                 "migration_check": bool(args.migration_check),
                 "smoke": bool(args.smoke),
             },
-            progress=(
-                (
-                    lambda event: print(
-                        redact_secrets(
-                            format_progress_event(
-                                event, color=use_color and not args.json
-                            )
-                        ),
-                        file=sys.stderr if args.json else sys.stdout,
-                        flush=True,
-                    )
-                )
-                if args.interactive
-                else None
-            ),
         )
     except runner.RunStopped as stopped:
         common.end_stopped(stopped)
@@ -699,7 +531,7 @@ def report(
     outcome: Outcome,
     baseline_result: dict[str, Any] | None,
 ) -> None:
-    """Print a finished run, exit with its verdict and offer model approval."""
+    """Print a finished run, and exit with its verdict."""
     result, path = outcome
     baseline_diff: dict[str, Any] | None = None
     ci_failed = False
@@ -711,46 +543,13 @@ def report(
     print(
         json.dumps(result, indent=2)
         if args.json
-        else matrix_report(result)
-        if args.matrix
         else reporting.console_report(result, color=sys.stdout.isatty())
     )
     if baseline_diff is not None and not args.json:
         print(_format_diff(baseline_diff))
     if path is not None:
         print(f"Saved raw result to {path}", file=sys.stderr)
-        if args.interactive:
-            print(f"Saved report to {path.with_suffix('.md')}", file=sys.stderr)
-            print(
-                f"Saved decision summary to {path.with_suffix('.summary.md')}",
-                file=sys.stderr,
-            )
-            print(
-                f"Offline HTML: {common.display_command()} report {shlex.quote(str(path))} "
-                f"--output {shlex.quote(str(path.with_suffix('.html')))}",
-                file=sys.stderr,
-            )
     if ci_failed:
         raise SystemExit(1)
     if exit_code := common.result_exit_code(result):
         raise SystemExit(exit_code)
-    if args.approve_to and path is not None:
-        try:
-            catalog_commands.interactive_promote_models(
-                result, path, args.approve_to, input_fn=common.interactive_input
-            )
-        except (KeyboardInterrupt, EOFError) as exc:
-            saved = f"the result was saved to {path}"
-            common.prompt_unanswered(
-                exc,
-                f"Approval cancelled; {saved}.",
-                f"{common.IN_A_TERMINAL}, or use models approve PROVIDER:MODEL --from "
-                f"RESULT ({saved})",
-            )
-        except common.ERRORS as exc:
-            print(
-                f"{common.display_command()}: error: {redact_secrets(str(exc))}; "
-                f"the result was saved to {path}",
-                file=sys.stderr,
-            )
-            raise SystemExit(2) from None

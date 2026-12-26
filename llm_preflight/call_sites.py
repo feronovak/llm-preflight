@@ -240,6 +240,7 @@ def _item(call: Call, node: ast.expr, key: str) -> tuple[ast.expr | None, bool]:
 def _last_text(call: Call, name: str) -> tuple[str, bool]:
     """What the last written turn ends with, and whether that may differ."""
     messages = call.arguments[name].node
+    # `last_role` already found a non-empty list.
     node, changed = _item(call, messages.elts[-1], "content")  # type: ignore[attr-defined]
     if isinstance(node, ast.List | ast.Tuple):
         node, changed = _item(call, node.elts[-1], "text")

@@ -237,6 +237,7 @@ def yaml_hits(text: str, known: set[str]) -> Iterator[Hit]:
             and (depth or indent > listing[1])
             and _is_next_line_value(code[indent:], in_flow=depth > 0)
         ):
+            # The pattern can match nothing, so `match` never returns None.
             start = _YAML_DECORATION.match(code, indent).end()  # type: ignore[union-attr]
             value = _plain_value(code, start, in_flow=depth > 0)
             yield from _yaml_value(text, offset + start, value, listing[0])
@@ -332,6 +333,7 @@ def _scalar_indent(code: str, block: bool) -> int | None:
     if not block and content.startswith(('"', "'", "[", "{", "%", "<")):
         return None
     indent = len(code) - len(code.lstrip())
+    # The pattern can match nothing, so `match` never returns None.
     if markers := _LIST_MARKERS.match(code)[0]:  # type: ignore[index]
         return len(markers) - 1  # the column of the last one
     # The value of an earlier line. A line at indent 0 ends it in any case.

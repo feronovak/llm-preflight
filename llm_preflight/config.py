@@ -422,7 +422,7 @@ def validate_config_shape(config: Any) -> None:
     A null `prompt` beside `prompts` is removed first.
     """
     if not isinstance(config, dict):
-        raise ValueError(f"config must be a JSON object, got {type(config).__name__}")  # noqa: TRY004
+        raise ValueError(f"config must be a JSON object, got {type(config).__name__}")  # noqa: TRY004 - callers catch ValueError
     _drop_null_prompt(config)
     _CONFIG(config, "")
 
@@ -467,7 +467,7 @@ def _require_settings(config: dict[str, Any]) -> None:
     for index, model in enumerate(config.get("models", [])):
         entry = aliases.get(model) if isinstance(model, str) else model
         if not isinstance(entry, dict):
-            raise ValueError(f"models[{index}] references unknown alias {model!r}")  # noqa: TRY004
+            raise ValueError(f"models[{index}] references unknown alias {model!r}")  # noqa: TRY004 - callers catch ValueError
         if "model" not in entry:
             where = f"aliases.{model}" if isinstance(model, str) else f"models[{index}]"
             raise ValueError(f"{where} requires 'model'")
@@ -730,7 +730,7 @@ def run_repetitions(config: dict[str, Any], profiles: list[dict[str, Any]]) -> i
 
 def _validate_regex(pattern: Any, location: str) -> None:
     if not isinstance(pattern, str):
-        raise ValueError(f"{location} must be a string")  # noqa: TRY004
+        raise ValueError(f"{location} must be a string")  # noqa: TRY004 - callers catch ValueError
     try:
         re.compile(pattern)
     except (re.error, OverflowError) as exc:
@@ -792,7 +792,7 @@ def validate_config_validations(
         if validation is None:
             return
         if not isinstance(validation, dict):
-            raise ValueError(f"{location} must be an object")  # noqa: TRY004
+            raise ValueError(f"{location} must be an object")  # noqa: TRY004 - callers catch ValueError
         allowed = {
             "contains",
             "regex",

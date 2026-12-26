@@ -74,19 +74,19 @@ def load_json_object(path: Path) -> dict[str, Any]:
     except RecursionError:
         raise ValueError(f"{path} is nested too deeply") from None
     if not isinstance(config, dict):
-        raise ValueError(f"{path} must hold a JSON object")  # noqa: TRY004
+        raise ValueError(f"{path} must hold a JSON object")  # noqa: TRY004 - callers catch ValueError
     models = config.get("models")
     if not isinstance(models, list) or not models:
         raise ValueError("config must list at least one entry under 'models'")
     if not isinstance(config.get("aliases", {}), dict):
-        raise ValueError("'aliases' must be an object")  # noqa: TRY004
+        raise ValueError("'aliases' must be an object")  # noqa: TRY004 - callers catch ValueError
     # Before the rows below, so a wrong type is reported by its setting.
     validate_config_shape(copy.deepcopy(config))
     config_as_read = config
     config = apply_model_aliases(config)
     for model in config["models"]:
         if not isinstance(model, dict) or not isinstance(model.get("model"), str):
-            raise ValueError(  # noqa: TRY004
+            raise ValueError(  # noqa: TRY004 - callers catch ValueError
                 "every 'models' entry must be an object with a 'model'"
             )
     check_config(config_as_read, runnable=False)
@@ -298,7 +298,7 @@ def _candidate_config(
     config: dict[str, Any], rows: list[dict[str, Any]]
 ) -> dict[str, Any]:
     if not isinstance(config.get("name", ""), str):
-        raise ValueError("'name' must be a string")  # noqa: TRY004
+        raise ValueError("'name' must be a string")  # noqa: TRY004 - callers catch ValueError
     candidate = {k: copy.deepcopy(v) for k, v in config.items() if k not in _DROPPED}
     candidate["models"] = rows
     candidate = apply_smoke_mode(candidate)

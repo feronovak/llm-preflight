@@ -545,6 +545,7 @@ def _apply_bounds(
 
 
 def _literal_values(node: ast.expr) -> list[Any] | None:
+    # The caller passes only `Literal[...]`.
     items = node.slice.elts if isinstance(node.slice, ast.Tuple) else [node.slice]  # type: ignore[attr-defined]
     values = [constant_value(item) for item in items]
     if any(not isinstance(item, ast.Constant) or item.value is None for item in items):
@@ -1241,6 +1242,7 @@ def _mutations(schema: dict[str, Any], sample: Any) -> list[tuple[str, Any]]:
     if holder is not None and target.get("required"):
         key = target["required"][0]
         broken = json.loads(_text(sample))
+        # The sample holds an object, so its copy does too.
         _first_object(broken).pop(key, None)  # type: ignore[union-attr]
         found.append((f"missing required key {key}", broken))
     slot = _enum_slot(sample, schema)
@@ -1248,6 +1250,7 @@ def _mutations(schema: dict[str, Any], sample: Any) -> list[tuple[str, Any]]:
         broken = json.loads(_text(sample))
         _, key = slot
         enum = target["properties"][key]["enum"]
+        # The sample holds an object, so its copy does too.
         _first_object(broken)[key] = (  # type: ignore[index]
             _WRONG_LABEL if isinstance(enum[0], str) else max(enum) + 1
         )

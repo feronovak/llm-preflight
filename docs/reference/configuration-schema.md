@@ -51,6 +51,8 @@ all three refuse unknown settings, wrong types and the values in this list:
 - `concurrency`: below 1
 - `profiles`: an unknown name
 - a price in use: text, negative or not finite
+- a tier list in use: a limit missing before the last tier, or not higher than
+  the one before it
 
 They leave the rest to the run, for example an unknown preset inside a prompt,
 `provider_options` values such as `n: 2`, repeated model rows, `max_requests: 0`,

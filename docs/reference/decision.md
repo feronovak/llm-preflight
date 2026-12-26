@@ -45,7 +45,10 @@ also when a finished request failed.
 catalogue types point to `--doctor --json`; a pure contract failure points to
 `--dry-run --json` so the reviewed contract can be inspected without new
 requests. When the source config path is known, `safe_next_command` quotes
-that exact path; otherwise it uses the literal `CONFIG` placeholder.
+that exact path; otherwise it uses the literal `CONFIG` placeholder. With a
+known path, the `--dry-run` form also repeats the run's `--env`, `--smoke`,
+`--migration-check`, `--prompt` and `--tests`, so it plans what ran. If one of
+those names is masked, it is the `--doctor --json` form instead.
 
 ## Blocking warnings
 

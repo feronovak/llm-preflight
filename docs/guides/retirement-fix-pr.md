@@ -132,7 +132,9 @@ contract row (found under `models`, `aliases` or `environments.<name>.models`,
 whatever its provider) with settings beyond `model`, `provider`, `base_url`, `api_key_env`
 and `api_version`, or one the smoke does not test (another provider, no
 `provider`, a custom `base_url`; such a row is left unchanged), the body says why and offers no approval line; see
-[output contracts](output-contracts.md) and `llm-preflight init`.
+[output contracts](output-contracts.md) and `llm-preflight init`. A config with
+only `prompts` also has no plan or cost: set `profiles` to the prompt names to
+run, or add a `prompt`.
 
 ## Approve the paid check
 

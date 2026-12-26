@@ -1632,11 +1632,14 @@ def format_audit_source(
             if i["retirement"]["status"] == "alias_unmapped"
         }
     )
-    decision = (
-        "none (no reference is in the retirement snapshot)"
-        if audit["decision"] == "none"
-        else audit["decision"]
-    )
+    decision = audit["decision"]
+    if decision == "none":
+        why = "no reference is in the retirement snapshot"
+        if unknown:
+            total = counted(len(references), "model reference")
+            has = "has" if unknown == 1 else "have"
+            why = f"{unknown} of {total} {has} no snapshot row"
+        decision = f"none ({why})"
     lines = [
         (
             f"Decision: {decision} — {counted(audit['files_scanned'], 'file')} "

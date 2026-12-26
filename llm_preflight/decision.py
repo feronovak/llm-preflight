@@ -74,7 +74,12 @@ def build_decision(result: dict[str, Any]) -> dict[str, Any]:
 
 
 def _blocking_warnings(result: dict[str, Any]) -> list[str]:
-    warnings = []
+    models = result.get("models")
+    warnings = [] if models else ["No model was tested."]
+    if any(has_null_rate(model) for model in models or []):
+        warnings.append(
+            "A valid output rate is null, so the output contract was not verified."
+        )
     coverage = result.get("pricing_coverage", {})
     billable = coverage.get("summary", {}).get("billable")
     if billable == 0 and result.get("models"):
@@ -127,24 +132,30 @@ def _identifier(value: Any) -> str:
 
 
 def _failure_kind(result: dict[str, Any]) -> str | None:
-    contract_failure = False
-    for model in result.get("models", []):
-        samples = model.get("samples") or []
-        if any(
-            sample.get("failure_category") == "incompatible_catalog_type"
-            for sample in samples
-        ):
-            return "incompatible_catalog_type"
-        for summary in _summaries(model):
-            if summary.get("requests", 0) == 0 or summary.get("failed", 0):
-                return "api_failure"
-            if summary.get("valid_output_rate", 1) < 1:
-                contract_failure = True
-        if not model.get("profiles") and any(
-            sample.get("valid_output") is False for sample in samples
-        ):
-            contract_failure = True
-    return "contract_failure" if contract_failure else None
+    kinds = [_model_failure(model) for model in result.get("models", [])]
+    hard = [kind for kind in kinds if kind not in (None, "contract_failure")]
+    return hard[0] if hard else next(filter(None, kinds), None)
+
+
+def _model_failure(model: dict[str, Any]) -> str | None:
+    """Why this model failed, or None. Every verdict on a model starts here."""
+    if any(
+        sample.get("failure_category") == "incompatible_catalog_type"
+        for sample in model.get("samples") or []
+    ):
+        return "incompatible_catalog_type"
+    summaries = _summaries(model)
+    if any(not s.get("requests") or s.get("failed") for s in summaries):
+        return "api_failure"
+    if any(_below_one(s) for s in summaries) or model_has_test_failure(model):
+        return "contract_failure"
+    return None
+
+
+def _below_one(summary: dict[str, Any]) -> bool:
+    """A null rate proves nothing either way; `_blocking_warnings` reports it."""
+    rate = summary.get("valid_output_rate", 1)
+    return rate is not None and rate < 1
 
 
 def _summaries(model: dict[str, Any]) -> list[dict[str, Any]]:
@@ -154,15 +165,12 @@ def _summaries(model: dict[str, Any]) -> list[dict[str, Any]]:
     return [model.get("summary", {})]
 
 
+def has_null_rate(model: dict[str, Any]) -> bool:
+    return any(s.get("valid_output_rate", 1) is None for s in _summaries(model))
+
+
 def model_failed(model: dict[str, Any]) -> bool:
-    profiles = model.get("profiles", [])
-    if profiles and any(
-        profile["summary"].get("requests") == 0 for profile in profiles
-    ):
-        return True
-    if not profiles and model.get("summary", {}).get("requests") == 0:
-        return True
-    return model_has_api_error(model) or model_has_test_failure(model)
+    return _model_failure(model) is not None
 
 
 def model_has_api_error(model: dict[str, Any]) -> bool:
@@ -175,11 +183,9 @@ def model_has_api_error(model: dict[str, Any]) -> bool:
 def model_has_test_failure(model: dict[str, Any]) -> bool:
     profiles = model.get("profiles", [])
     if profiles:
-        return any(
-            profile["summary"].get("valid_output_rate", 1) < 1 for profile in profiles
-        )
+        return any(_below_one(profile["summary"]) for profile in profiles)
     return any(
-        sample.get("valid_output") is False for sample in model.get("samples", [])
+        sample.get("valid_output") is False for sample in model.get("samples") or []
     )
 
 

@@ -4009,6 +4009,42 @@ def test_attest_pairs_price_sources_with_repeated_routes(monkeypatch, capsys, tm
     ]
 
 
+@pytest.mark.parametrize(
+    ("provider", "model", "rate"),
+    [
+        ("openai", "gpt-5.5", "cache_write_input_cost_per_million"),
+        ("cohere", "command-r-plus-08-2024", "cached_input_cost_per_million"),
+    ],
+)
+def test_attest_price_source_does_not_show_an_owner_cache_rate(
+    monkeypatch, capsys, tmp_path, provider, model, rate
+):
+    ledger = _ledger({"provider": provider, "model": model, rate: 0.0})
+    assert ledger[0][rate] == 0.0
+
+    record = _priced_record(monkeypatch, capsys, tmp_path, ledger)
+
+    assert _price_sources(record) == [(model, "bundled")]
+
+
+@pytest.mark.parametrize(
+    ("label", "shown"),
+    [
+        ("live catalog", "catalog"),
+        ("openrouter routed", "catalog"),
+        ("models overlay", "bundled"),
+    ],
+)
+def test_attest_price_source_of_a_config_label_on_a_bundled_model(
+    monkeypatch, capsys, tmp_path, label, shown
+):
+    ledger = _ledger(_owner_priced("gpt-4.1-mini", source=label))
+
+    record = _priced_record(monkeypatch, capsys, tmp_path, ledger)
+
+    assert _price_sources(record) == [("gpt-4.1-mini", shown)]
+
+
 def _set_price_source(path, value):
     def edit(record):
         route = _descriptor(record, "routes")["annotations"]["routes"][0]

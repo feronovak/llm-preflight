@@ -500,10 +500,10 @@ separate objects; neither implies the other.
 ### Price source
 
 `priceSource` in a record, and `price_source` in verify and gate JSON, say
-where the price that costed a route came from. It is one of these fixed
+where a route's input and output prices came from. It is one of these fixed
 values; the text in a config's `pricing_metadata.source` is never copied.
 
-| Value | The price came from |
+| Value | The input and output prices came from |
 |---|---|
 | `bundled` | the price table shipped with llm-preflight |
 | `overlay` | a [models data file](configuration.md#your-own-model-rows) |
@@ -511,11 +511,19 @@ values; the text in a config's `pricing_metadata.source` is never copied.
 | `owner` | the config: any other source, or none |
 | `null` | no usable price, or a price labelled `official snapshot` for a model the attesting version does not bundle |
 
-The value is written by `attest` from the result's pricing ledger. A config
-that labels the price of an unbundled model `models overlay`, `live catalog`
-or `openrouter routed` is reported under that label, because `attest` does not
-read the models data file. No fingerprint covers the value, so only a
-signature protects it. It never changes a `verify` or `gate` outcome.
+The value does not cover cache rates. A config's own cache rate that applies
+on top of a bundled or models data row (see
+[configuration schema](configuration-schema.md)) is not shown: the route still
+reads `bundled` or `overlay`, although that rate can lower the cost, or make
+known a cost that was unknown without it.
+
+The value is written by `attest` from the result's pricing ledger, and a
+config can set the ledger's label. `live catalog` or `openrouter routed`
+written by a config reads `catalog` for any model, bundled ones too.
+`models overlay` written by a config reads `overlay` only for an unbundled
+model, because `attest` does not read the models data file. No fingerprint
+covers the value, so only a signature protects it. It never changes a `verify`
+or `gate` outcome.
 
 ### Gate JSON
 

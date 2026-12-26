@@ -2713,6 +2713,29 @@ def test_a_list_is_not_read_past_an_item_it_cannot_follow(tmp_path, item):
 
 @pytest.mark.parametrize("key", ["models", "pool"])
 @pytest.mark.parametrize(
+    ("item", "tail"),
+    [
+        ("${P}gpt-4", "gpt-4"),
+        ("{{ p }}gpt-4", "gpt-4"),
+        ("llama-{{ s }}b-instruct", "b-instruct"),
+        ("${P} gpt-4", "gpt-4"),
+        ("[a]gpt-4", "gpt-4"),
+        ("[[${P}gpt-4]]", "gpt-4"),
+    ],
+)
+def test_text_after_a_template_in_a_list_is_not_an_id(tmp_path, key, item, tail):
+    for items in (item, f"{item}, gpt-4"):
+        assert tail not in _ids(tmp_path, "c.yaml", f"{key}: [{items}]\n")
+
+
+@pytest.mark.parametrize("key", ["models", "pool"])
+@pytest.mark.parametrize("item", ["{{ a }}", "${M}", "{id: a} ", "[a]\t"])
+def test_an_id_after_a_whole_template_item_is_found(tmp_path, key, item):
+    assert _ids(tmp_path, "c.yaml", f"{key}: [{item}, gpt-4]\n") == ["gpt-4"]
+
+
+@pytest.mark.parametrize("key", ["models", "pool"])
+@pytest.mark.parametrize(
     "text",
     [
         "{key}:\n  - - gpt-4\n",

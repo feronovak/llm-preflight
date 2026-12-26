@@ -205,14 +205,18 @@ only in a comment counts. It does not see:
   same expression, or after calls nested more than one deep (`f(g(h(x)))`),
   brackets over several lines or more than 100 characters in them;
 - in an env template, the IDs of an unquoted list with a space after a comma,
-  and of a list with an item that holds other characters than letters, digits
-  and `_ . : / @ -`, such as `+gpt-4`: it is not split;
+  of a list with an empty item or with one item and a trailing comma
+  (`a,,b`, `a,`), and of a list with an item that holds other characters than
+  letters, digits and `_ . : / @ -`, such as `+gpt-4`: it is not split;
 - in a YAML `[...]` list, an unquoted ID after an item that has brackets more
   than two deep, an apostrophe as in `it's`, a `#` outside quotes or more than
-  1,000 characters;
+  1,000 characters, or after a pair whose value is a list (`[a: [x], ID]`);
+- in a YAML `[...]` list, an unquoted ID after an item in brackets that has
+  anything but `,` or `]` after it, such as `${P}gpt-4` or `{{ p }}gpt-4`;
 - in a YAML list over several lines, a made-up name after an item in brackets,
   and an ID after such an item on the same later line, or anywhere after it when
-  there is no `]` on the list's first line;
+  there is no `]` on the list's first line, except that a known ID that starts
+  its own line is still found;
 - under a model key, a made-up name on the second line of a `- -` list;
 - unquoted text in other formats than YAML and env templates;
 - the values of a mapping under a model key, such as `model:` with `name: …`

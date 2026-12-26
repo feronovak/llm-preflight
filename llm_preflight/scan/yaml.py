@@ -59,6 +59,8 @@ _IN_ITEM += (
 _IN_ITEM += rf"(?:(?:\[{_IN_ITEM}\]|{{{_IN_ITEM}}}){_IN_ITEM})*"
 _NESTED_ITEM = re.compile(rf"\[{_IN_ITEM}\]|{{{_IN_ITEM}}}")
 _ITEM_LIMIT = 1000  # so that an item that does not end costs a bounded time
+# What ends an item; text after a template, as in `${P}x`, is no item of its own.
+_ITEM_END = re.compile(r"\s*[,\]]")
 _QUOTE = re.compile("[\"']")
 # A line in no flow that has no string, comment, anchor or tag, and does not end
 # in a list marker: a node may start after it only when it ends in a colon.
@@ -548,7 +550,7 @@ def _flow_hits(text: str, offset: int, key: str, closes: bool) -> Iterator[Hit]:
                 return
             start = token.start()
             item = _NESTED_ITEM.match(text, start, start + _ITEM_LIMIT)
-            if not item:
+            if not item or not _ITEM_END.match(text, item.end()):
                 return
             if token[0] == "[":
                 yield from _flow_hits(text, offset, key, closes)

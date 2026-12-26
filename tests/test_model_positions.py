@@ -798,6 +798,9 @@ def test_a_quoted_family_string_below_a_secret_key_has_no_name(tmp_path):
         ("c.ts", lambda n: "model: a ||\n" * n, 10_000),
         ("c.ts", lambda n: "model: (" * n, 10_000),
         ("c.ts", lambda n: 'model: x || "' + '\\" model: x || ' * n, 5_000),
+        ("a.yaml", lambda n: "model: gpt-4o\nz: 1\nk: a" + " " * n + "# c\n", 20_000),
+        ("a.yaml", lambda n: "model: gpt-4o\nz: 1\nk: a" + " " * n + '"\n', 20_000),
+        ("a.yaml", lambda n: "model: gpt-4o\nz: 1\nk: a" + "\t" * n + ",\n", 20_000),
     ],
     ids=[
         "script-colons",
@@ -818,6 +821,9 @@ def test_a_quoted_family_string_below_a_secret_key_has_no_name(tmp_path):
         "script-or",
         "script-parens",
         "script-escapes",
+        "yaml-spaces-comment",
+        "yaml-spaces-quote",
+        "yaml-tabs-comma",
     ],
 )
 def test_hostile_input_takes_linear_time(

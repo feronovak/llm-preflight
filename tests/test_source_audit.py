@@ -995,13 +995,18 @@ def test_a_scan_does_not_keep_file_texts(tmp_path):
     assert peak < 10 * len(text), f"{peak / len(text):.1f} files held at once"
 
 
-def test_a_file_gone_before_the_second_read_keeps_its_calls(tmp_path, monkeypatch):
-    (tmp_path / "app.py").write_text(
-        "import anthropic\nTEMP = 0\nclient = anthropic.Anthropic()\n"
-        "def ask():\n"
-        "    client.messages.create(model='claude-sonnet-5-6', temperature=TEMP)\n",
-        encoding="utf-8",
-    )
+_ASKS_WITH_A_CONSTANT = (
+    "import anthropic\nTEMP = 0\nclient = anthropic.Anthropic()\n"
+    "def ask():\n"
+    "    client.messages.create(model='claude-sonnet-5-6', temperature=TEMP)\n"
+)
+
+
+@pytest.mark.parametrize("second", [None, "def (:\n"], ids=["gone", "broken"])
+def test_a_file_lost_before_the_second_read_keeps_its_calls(
+    tmp_path, monkeypatch, second
+):
+    (tmp_path / "app.py").write_text(_ASKS_WITH_A_CONSTANT, encoding="utf-8")
     (tmp_path / "set.py").write_text("import app\napp.TEMP = 1\n", encoding="utf-8")
     read = Path.read_text
     reads = []
@@ -1010,7 +1015,9 @@ def test_a_file_gone_before_the_second_read_keeps_its_calls(tmp_path, monkeypatc
         if path.name == "app.py":
             reads.append(path)
             if len(reads) > 1:
-                raise FileNotFoundError(path)
+                if second is None:
+                    raise FileNotFoundError(path)
+                return _ASKS_WITH_A_CONSTANT + second
         return read(path, *args, **kwargs)
 
     monkeypatch.setattr(Path, "read_text", once)
@@ -1021,3 +1028,12 @@ def test_a_file_gone_before_the_second_read_keeps_its_calls(tmp_path, monkeypatc
     assert [(site["path"], site["line"]) for site in audit["call_sites"]] == [
         ("app.py", 5)
     ]
+
+
+def test_files_shown_under_one_name_keep_their_own_calls(tmp_path, non_utf8_file_names):
+    for name in (os.fsdecode(b"a\xff.py"), "a\\xff.py"):
+        (tmp_path / name).write_text(_ASKS_WITH_A_CONSTANT, encoding="utf-8")
+
+    audit = audit_source(tmp_path, today=TODAY)
+
+    assert [site["path"] for site in audit["call_sites"]] == ["a\\xff.py"] * 2

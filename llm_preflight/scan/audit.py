@@ -122,7 +122,7 @@ def scan_source(
     files, unlisted, file_selection, file_selection_reason = project_files(root)
     references: list[dict[str, Any]] = []
     unresolved: list[dict[str, Any]] = []
-    python: dict[str, tuple[Path, list[Call]]] = {}  # by the path shown
+    python: list[tuple[str, Path, list[Call]]] = []  # path shown, file, calls
     imported: set[str] = set()  # the providers whose SDK a file imports
     unreadable = 0
     unparsed = 0
@@ -146,7 +146,7 @@ def scan_source(
         if python_file:
             made = read_calls(text, shown)
             unparsed += made is None
-            python[shown] = file_path, made or []
+            python.append((shown, file_path, made or []))
             imported |= imported_providers(text, imported)
     calls = with_evidence(_calls_as_changed(python, root.name), references, imported)
     scanned = len(files) - unreadable
@@ -179,19 +179,19 @@ def scan_source(
 
 
 def _calls_as_changed(
-    python: dict[str, tuple[Path, list[Call]]], root: str
+    python: list[tuple[str, Path, list[Call]]], root: str
 ) -> list[Call]:
     """The calls of every file, read again where another file changes a constant."""
-    calls = [call for _, made in python.values() for call in made]
-    changed = changed_outside(
-        calls, {path: file for path, (file, _) in python.items()}, root
-    )
+    calls = [call for _, _, made in python for call in made]
+    changed = changed_outside(calls, {path: file for path, file, _ in python}, root)
     if not changed:
         return calls
     found: list[Call] = []
-    for path, (file, made) in python.items():
+    for path, file, made in python:
         text = read_again(file) if path in changed else None
-        found += made if text is None else read_calls(text, path, changed[path]) or []
+        again = None if text is None else read_calls(text, path, changed[path])
+        # A file gone or broken since its first read keeps what that one found.
+        found += made if again is None else again
     return found
 
 

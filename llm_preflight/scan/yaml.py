@@ -56,9 +56,12 @@ _PLAIN_LINE = re.compile(r"[^\[\]{}\"'#&!]*[^\[\]{}\"'#&!\s?-]")
 # An entry that is whole on its line: a plain value, a string, or a flow nested once
 # at most. A flow without `-` and `/` holds no known ID, and `|` could open a block.
 _IN_FLOW = r"[^\[\]{}\"'#&!|>/\n-]*"
+# A plain value ends on no space, so that only `\s*` takes a run of them: trying
+# every split of a run between the two takes quadratic time.
+_PLAIN_VALUE = r"[\w./](?:[^\[\]{},\"'#&!|>]*[^\[\]{},\"'#&!|>\s])?"
 _ORDINARY = re.compile(
     r"(?P<indent>[ \t]*)(?P<item>(?:-[ \t]+)*)(?P<key>\w[\w./-]*):"
-    r"(?:[ \t]+(?:\"[^\"\\]*\"|'[^']*'|(?P<plain>[\w./][^\[\]{},\"'#&!|>]*)"
+    rf"(?:[ \t]+(?:\"[^\"\\]*\"|'[^']*'|(?P<plain>{_PLAIN_VALUE})"
     rf"|(?P<flow>[\[{{]{_IN_FLOW}(?:[\[{{]{_IN_FLOW}[\]}}]{_IN_FLOW})*[\]}}])))?\s*"
 )
 # What can open or close a flow collection or a string, or start a comment.

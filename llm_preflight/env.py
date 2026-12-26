@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import re
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -37,11 +38,10 @@ def resolve_config_env_file(
     return resolved, "config"
 
 
-def load_env_file(path: Path) -> set[str]:
-    """Load simple KEY=value entries without executing shell code."""
-    loaded: set[str] = set()
+def env_entries(path: Path) -> Iterator[tuple[str, str]]:
+    """Each simple KEY=value line, without executing shell code."""
     if not path.exists():
-        return loaded
+        return
     for line_number, raw_line in enumerate(path.read_text().splitlines(), 1):
         line = raw_line.strip()
         if not line or line.startswith("#"):
@@ -59,6 +59,13 @@ def load_env_file(path: Path) -> set[str]:
             value = value[1:-1]
         else:
             value = re.sub(r"\s+#.*$", "", value).strip()
+        yield key, value
+
+
+def load_env_file(path: Path) -> set[str]:
+    """Set each entry of the file that the process does not already set."""
+    loaded: set[str] = set()
+    for key, value in env_entries(path):
         if key not in os.environ:
             os.environ[key] = value
             loaded.add(key)

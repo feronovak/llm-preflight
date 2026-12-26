@@ -6,7 +6,6 @@ from types import SimpleNamespace
 import pytest
 
 from llm_preflight import compare as comparison
-from llm_preflight.catalog_watch import filter_changed_models
 from llm_preflight.client import sent_provider_options
 from llm_preflight.compare import (
     compare_results,
@@ -29,7 +28,6 @@ from llm_preflight.plan import (
     estimate_budget,
 )
 from llm_preflight.presets import expand_presets, preset_warnings
-from llm_preflight.reporting import matrix_report
 from llm_preflight.runner import run_benchmark
 
 
@@ -1014,27 +1012,6 @@ def test_replay_config_restores_the_recorded_request_options():
     assert config["request"] == {"temperature": 0.2}
 
 
-def test_matrix_report_shows_na_for_a_model_missing_a_profile():
-    result = {
-        "models": [
-            {
-                "name": "model-a",
-                "profiles": [
-                    {"name": "classification", "summary": {"valid_output_rate": 1}}
-                ],
-            },
-            {
-                "name": "model-b",
-                "profiles": [],
-            },
-        ]
-    }
-
-    rendered = matrix_report(result)
-
-    assert "| model-b | n/a |" in rendered
-
-
 def test_aliases_and_environment_overlays_are_applied_to_configs():
     config = {
         "prompt": "hi",
@@ -1096,34 +1073,6 @@ def test_provider_presets_do_not_override_explicit_request_options():
     assert config["request"]["provider_options"]["openai"]["response_format"] == {
         "type": "json_schema"
     }
-
-
-def test_changed_model_filter_uses_previous_catalog_snapshot():
-    models = [
-        {"provider": "openai", "model": "old"},
-        {"provider": "openai", "model": "new"},
-    ]
-    previous = [{"provider": "openai", "model": "old"}]
-    assert filter_changed_models(models, previous) == [
-        {"provider": "openai", "model": "new"}
-    ]
-
-
-def test_matrix_report_shows_model_by_profile_quality():
-    result = {
-        "models": [
-            {
-                "name": "model-a",
-                "profiles": [
-                    {"name": "classification", "summary": {"valid_output_rate": 1}},
-                    {"name": "reasoning", "summary": {"valid_output_rate": 0.5}},
-                ],
-            }
-        ]
-    }
-    rendered = matrix_report(result)
-    assert "| Model | classification | reasoning |" in rendered
-    assert "| model-a | 100% | 50% |" in rendered
 
 
 def test_v1_result_fixture_remains_comparable_and_replayable():
@@ -1549,43 +1498,6 @@ def test_load_saved_result_names_the_label_in_every_refusal(
         load_saved_result(path, "--baseline", replay=replay)
 
     assert message in str(exc_info.value)
-
-
-def test_matrix_report_without_profiles_shows_one_prompt_column():
-    result = {
-        "models": [
-            {"name": "model-a", "summary": {"valid_output_rate": 1}},
-            {"name": "model-b", "summary": {"valid_output_rate": 0.5}},
-        ]
-    }
-
-    rendered = matrix_report(result)
-
-    assert "| Model | prompt |" in rendered
-    assert "|---|---:|" in rendered
-    assert "| model-a | 100% |" in rendered
-    assert "| model-b | 50% |" in rendered
-    assert "| Model | |" not in rendered
-
-
-def test_matrix_report_without_profiles_falls_back_to_success_rate():
-    result = {"models": [{"name": "model-a", "summary": {"success_rate": 0.25}}]}
-
-    assert "| model-a | 25% |" in matrix_report(result)
-
-
-def test_matrix_report_without_profiles_shows_na_without_summary():
-    result = {
-        "models": [
-            {"name": "model-a"},
-            {"name": "model-b", "summary": {"requests": 1}},
-        ]
-    }
-
-    rendered = matrix_report(result)
-
-    assert "| model-a | n/a |" in rendered
-    assert "| model-b | n/a |" in rendered
 
 
 @pytest.mark.parametrize(

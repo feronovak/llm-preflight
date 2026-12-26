@@ -67,7 +67,7 @@ satisfy.
 
 **Consequence:** Catalogue type `decision` is visible and priced, then marked
 `incompatible_catalog_type` for generic text smoke. Native TypeSafe discovery
-remains opt-in through `catalog init`. Image, audio, and other non-text
+remains opt-in through `discovery`. Image, audio, and other non-text
 catalogue types already follow the same pattern.
 
 ## Independent, probe-based build ratings
@@ -210,27 +210,19 @@ names covers every layout. Printing only bundled names closes that.
 
 **Consequence:** Build-rating gate 5 reads the owner's approval as that tag or variable. `docs/development/releases.md` states that the environment has no required reviewers.
 
-## Canary and standing approvals are CLI and Action only
-
-**Decision:** `canary` and standing approvals ship in 2.27.0 on the CLI and the GitHub Action workflow template only. The MCP server and the plugin have no canary or standing-approval tool. The maintainer decided this on 2026-12-01.
-
-**Scope:** This entry covers 2.27.0.
-
-**Consequence:** `docs/guides/canary.md` states the limitation. A canary or standing-approval tool in MCP or the plugin needs its own decision.
-
 ## Claude Code plugin hook runs only change-plan and contract-check
 
 **Decision:** The Claude Code plugin's `Stop` hook runs `--change-plan` and `--contract-check` through the installed CLI, and nothing else. It warns on a signal, blocks once on a failing contract check, and reports a check that cannot run as inconclusive without blocking.
 
-**Why:** Both checks are local and need no credential. This is the plugin's own review of that widening: `migrate`, `draft-contract`, `canary` and live runs stay out of it.
+**Why:** Both checks are local and need no credential. This is the plugin's own review of that widening: `migrate`, `draft-contract` and live runs stay out of it.
 
 **Consequence:** The hook writes no approval receipt and starts no paid run. Its hook file is `hooks/claude-hooks.json`, named by the Claude Code manifest, because Codex loads `hooks/hooks.json` by default and the Codex plugin has no hook.
 
 ## A user's model rows do not reach the commands that judge or bind
 
-**Decision:** `.llm-preflight/models.json` and `--models-data` replace bundled rows in the main command (audit, doctor, dry run, pricing check, runs, interactive), `migrate`, the retired-model warning of `init` (default file only), the MCP tools `audit_source`, `validate_config`, `dry_run_plan`, `migrate_plan` and `run_preflight`, and the Action's `preflight` mode. `attest`, `verify`, `gate`, `retirement-pr`, `canary`, `report`, `pricing-refresh` and the `catalog` commands ignore them. MCP reads the workspace file only and takes no path argument.
+**Decision:** `.llm-preflight/models.json` and `--models-data` replace bundled rows in the main command (audit, doctor, dry run, pricing check, runs), `migrate`, the retired-model warning of `init` (default file only), the MCP tools `audit_source`, `validate_config`, `dry_run_plan`, `migrate_plan` and `run_preflight`, and the Action's `preflight` mode. `attest`, `verify`, `gate`, `retirement-pr`, `report` and `pricing-refresh` ignore them. MCP reads the workspace file only and takes no path argument.
 
-**Why:** `gate` must not be cleared by a file in the pull request it judges; its contract and route hashes hold no prices. `retirement-pr` and `canary` bind spend approvals, and an overlay price could understate the maximum cost. An agent must not pick the data that judges it.
+**Why:** `gate` must not be cleared by a file in the pull request it judges; its contract and route hashes hold no prices. `retirement-pr` binds spend approvals, and an overlay price could understate the maximum cost. An agent must not pick the data that judges it.
 
 **Consequence:** This can be widened later without a break. A verdict an overlay row answers is part of the dry-run plan; the age of a row is not.
 
@@ -240,7 +232,7 @@ names covers every layout. Printing only bundled names closes that.
 
 **Why:** The age of a review says nothing about the model, so it should not fail a pipeline by default or void an approval of an unchanged plan.
 
-**Consequence:** Paid-run results and `require_current_pricing` are unchanged: stale pricing still prevents a cost conclusion. It ships in 2.33.0 marked `Breaking:`, and every receipt and standing approval is recorded again once.
+**Consequence:** Paid-run results and `require_current_pricing` are unchanged: stale pricing still prevents a cost conclusion. It ships in 2.33.0 marked `Breaking:`, and every receipt is recorded again once.
 
 ## 2.33.0 is a minor version with breaking changes
 
@@ -336,3 +328,15 @@ cloned repository. Neither may decide where a secret goes.
 **Consequence:** Proxies, gateways, Foundry, `openai_compatible` endpoints,
 regional hosts and own variable names need a flag on the MCP server. The command
 line is unchanged: the person who runs it chose the config.
+
+## 3.0.0 removes canary, the catalogue commands, interactive mode and the SVG card
+
+**Decision:** 3.0.0 deletes canary with its standing approvals and ledger, the
+`catalog` and `models` commands with the capability ledger, interactive mode
+(`--interactive`, `--approve-to`, and the questions of `init`), the SVG card, the
+`--matrix`, `--changed-since`, `--init`, `--profiles` and `--fail-fast` flags, and
+the smoke-eligibility report. They are deleted, not frozen. Old names get no
+alias; a removed command says that 2.x keeps it.
+
+**Consequence:** 2.x on PyPI and the git history keep the code. The
+[migration notes](reference/cli.md#removed-in-300) list every removed name.

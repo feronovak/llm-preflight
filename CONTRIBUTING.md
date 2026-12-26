@@ -51,11 +51,9 @@ make check-dist
 - `runner.py` owns benchmark orchestration, validation application, and saved
   artifacts; `metrics.py` summarizes samples.
 - `reporting.py` owns result text: run reports, audit, dry-run, `verify` and
-  `gate` output, saved-result renderers, and the `--matrix` report.
+  `gate` output and saved-result renderers.
 - `client.py` owns provider adapters, request translation, retries, and timing.
-- `catalog.py`, `catalog_probe.py`, `catalog_watch.py`, and
-  `capability_ledger.py` own discovery and compatibility evidence;
-  `catalog_watch.py` also filters changed models.
+- `catalog.py` owns model discovery and resolution.
 - `plan.py` owns the no-spend run plan, cost estimates and budget limits.
 - `compare.py` compares a result with a baseline and rebuilds the config a
   replay runs; `commands/run.py` applies `--baseline`, `--diff`, `--ci` and

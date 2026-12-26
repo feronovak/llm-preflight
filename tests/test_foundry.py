@@ -15,8 +15,6 @@ from llm_preflight.client import (
     create_client,
     validate_native_request_options,
 )
-from llm_preflight.commands import catalog as catalog_commands
-from llm_preflight.commands import common
 from llm_preflight.compare import replay_config
 from llm_preflight.contracts import provenance
 from llm_preflight.doctor import doctor_report
@@ -374,7 +372,7 @@ def test_route_fingerprint_changes_with_deployment():
     assert len(hashes) == 3
 
 
-def test_replay_and_approve_keep_deployment(monkeypatch, tmp_path, capsys):
+def test_replay_keeps_deployment(monkeypatch):
     from llm_preflight.runner import run_benchmark
 
     config = _config({**MODEL, "deployment": "prod-mai"})
@@ -395,29 +393,8 @@ def test_replay_and_approve_keep_deployment(monkeypatch, tmp_path, capsys):
     plain_result["source_config"] = plain
     assert "deployment" not in replay_config(plain_result, plain)["models"][0]
 
-    source_path = tmp_path / "benchmark.json"
-    source_path.write_text(json.dumps(config))
-    result["source_config_path"] = str(source_path)
-    result["decision"] = {"state": "pass"}
-    result_path = tmp_path / "result.json"
-    result_path.write_text(json.dumps(result))
-    approved = tmp_path / "approved.json"
-    catalog_commands.approve_model_main(
-        [
-            "foundry:MAI-Thinking-1",
-            "--from",
-            str(result_path),
-            "--approved",
-            str(approved),
-        ]
-    )
-    assert json.loads(approved.read_text())["models"][0]["deployment"] == "prod-mai"
 
-
-@pytest.mark.parametrize("args", [[], ["--interactive"]])
-def test_init_provider_foundry_refuses_with_example_hint(
-    monkeypatch, tmp_path, capsys, args
-):
+def test_init_provider_foundry_refuses_with_example_hint(monkeypatch, tmp_path, capsys):
     target = tmp_path / "benchmark.json"
     argv = [
         "llm-preflight",
@@ -431,33 +408,13 @@ def test_init_provider_foundry_refuses_with_example_hint(
         "MAI-Thinking-1",
         "--api-key-env",
         "FOUNDRY_API_KEY",
-        *args,
     ]
     monkeypatch.setattr(sys, "argv", argv)
-    monkeypatch.setattr("builtins.input", lambda prompt: "")
     with pytest.raises(SystemExit) as caught:
         cli.main()
     assert caught.value.code == 2
     assert "examples/foundry-mai-thinking-1.json" in capsys.readouterr().err
     assert not target.exists()
-
-
-def test_catalog_init_refuses_foundry(monkeypatch, tmp_path, capsys):
-    monkeypatch.setattr(
-        sys,
-        "argv",
-        [
-            "llm-preflight",
-            "catalog",
-            "init",
-            str(tmp_path / "w"),
-            "--providers",
-            "foundry",
-        ],
-    )
-    with pytest.raises(SystemExit):
-        cli.main()
-    assert "unknown providers: foundry" in capsys.readouterr().err
 
 
 def test_doctor_reports_missing_foundry_api_key(monkeypatch):
@@ -501,15 +458,3 @@ def test_mcp_contract_pricing_plan_accept_foundry_config(tmp_path):
     )
     assert response["result"]["isError"] is True
     assert "api_version" in json.dumps(response)
-
-
-def test_interactive_run_lists_foundry_model():
-    responses = iter(["all", "", "1", "1", "n"])
-    output = []
-    common.interactive_selection(
-        _config(),
-        input_fn=lambda prompt: next(responses),
-        output_fn=output.append,
-    )
-    assert "foundry" in "\n".join(output)
-    assert "MAI-Thinking-1" in "\n".join(output)

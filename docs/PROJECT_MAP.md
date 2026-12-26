@@ -15,10 +15,9 @@ Where code lives, and what each area is responsible for.
 | `llm_preflight/data/models.json`, `llm_preflight/model_data.py` | the bundled price and retirement rows, and the loader, validator and user overlay that read them |
 | `llm_preflight/images.py` | validate and materialize bounded local or caller-supplied image inputs without retaining bytes in results |
 | `llm_preflight/env.py` | resolve and load one explicitly selected project env file without executing shell code or overwriting shell values |
-| `llm_preflight/approval.py` | expiring local approval receipts and canary standing approvals; they never authorize provider work by themselves |
+| `llm_preflight/approval.py` | expiring local approval receipts; they never authorize provider work by themselves |
 | `llm_preflight/private_files.py` | atomic owner-only (0600) file writes that refuse a symbolic link |
 | `llm_preflight/attestation.py` | proof-of-preflight: attest a saved result, verify a record, gate a tree |
-| `llm_preflight/canary.py` | structural fingerprints of a contract run and the drift check between two |
 | `llm_preflight/contract_draft.py` | draft an output contract from a project's Python models or a JSON Schema file, reading the code with `ast` only |
 | `llm_preflight/migrate.py` | provider-named replacements for retired models, a candidate config and one bounded smoke |
 | `llm_preflight/retirement_pr.py` | replace retiring literal model IDs in a repository and write the pull request body with a verdict |

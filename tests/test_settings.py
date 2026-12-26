@@ -18,16 +18,14 @@ from llm_preflight import (
     catalog,
     client,
     contract_draft,
-    interactive,
     migrate,
     plan,
     pricing,
     runner,
 )
 from llm_preflight.cli import main
-from llm_preflight.commands import catalog as catalog_commands
 from llm_preflight.commands import init as init_command
-from llm_preflight.commands.catalog import catalog_output
+from llm_preflight.commands import run as run_command
 from llm_preflight.config import (
     load_config,
     load_prepared_config,
@@ -793,49 +791,6 @@ def test_a_replay_sends_the_limits_of_the_saved_run(
     assert sent == [900, 256, 900, 256]
 
 
-@pytest.mark.parametrize("writer", ["export", "prepare", "test"])
-def test_a_written_config_keeps_the_limits(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, writer: str
-) -> None:
-    monkeypatch.chdir(tmp_path)
-    config = _two_prompts("low-latency")
-    # `catalog prepare` writes only a capped plan of models it can smoke test.
-    config["models"][0].update(catalog_type="text-ready", capabilities={"adapter": "x"})
-    config.update(max_requests=10, max_estimated_cost_usd=1)
-    watch = _write(tmp_path, config)
-    approved = tmp_path / "approved.json"
-    row = {**_base()["models"][0], "model": "n"}
-    approved.write_text(json.dumps({"models": [row], "approvals": []}))
-    written = tmp_path / "written.json"
-    monkeypatch.setattr(
-        catalog_commands,
-        "interactive_catalog_candidate_selection",
-        lambda candidates, **_: candidates,
-    )
-    if writer == "export":
-        config = interactive._export_config(load_prepared_config(watch))
-        written.write_text(json.dumps(config))
-    else:
-        flag = "--against" if writer == "prepare" else "--approved"
-        cli(
-            "catalog",
-            writer,
-            str(watch),
-            flag,
-            str(approved),
-            "--output",
-            str(written),
-        )
-
-    prepared = load_prepared_config(written)
-
-    limits = {
-        name: client.reply_limit(select_custom_prompt(prepared, name)["request"])
-        for name in ("own", "filled")
-    }
-    assert limits == {"own": 900, "filled": 256}
-
-
 def test_preset_on_a_non_object_provider_option_is_a_config_error(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -849,24 +804,6 @@ def test_preset_on_a_non_object_provider_option_is_a_config_error(
 
     assert code == 2
     assert "request.provider_options.gemini.generationConfig" in error
-
-
-@pytest.mark.parametrize("key", ["approvals", "removals"])
-def test_approved_file_history_must_be_a_list(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str], key: str
-) -> None:
-    approved = tmp_path / "approved.json"
-    approved.write_text(
-        json.dumps({"models": [{"provider": "mock", "model": "m"}], key: 1}),
-        encoding="utf-8",
-    )
-
-    code, error = _exit_and_error(
-        ["models", "remove", "mock:m", "--approved", str(approved)], capsys
-    )
-
-    assert code == 2
-    assert f"'{key}' must be a list" in error
 
 
 def test_every_config_the_tool_writes_loads(
@@ -891,46 +828,12 @@ def test_every_config_the_tool_writes_loads(
                 provider, "model-id", defaults["api_key_env"], ".env.local"
             ),
         )
-    cli("catalog", "init", "watch", "--providers", "all")
-    written.append(tmp_path / "watch" / "watch.json")
     watch = write("local-watch.json", _base())
-    approved = tmp_path / "approved.json"
-    approved.write_text(
-        json.dumps(
-            {
-                "models": [
-                    {
-                        "provider": "mock",
-                        "model": "n",
-                        "input_cost_per_million": 0,
-                        "output_cost_per_million": 0,
-                    }
-                ],
-                "approvals": [],
-            }
-        ),
-        encoding="utf-8",
-    )
-    cli(
-        "catalog",
-        "test",
-        str(watch),
-        "--approved",
-        str(approved),
-        "--output",
-        "approved-run.json",
-    )
-    written.append(tmp_path / "approved-run.json")
     mock_run(str(watch), "--json", "--output-dir", "results")
     capsys.readouterr()
     result = next((tmp_path / "results").glob("*[0-9a-f].json"))
     write("source.json", json.loads(result.read_text())["source_config"])
-    mock_run(str(watch), "--changed-since", str(approved), "--output-dir", "changed")
-    changed = next((tmp_path / "changed").glob("*[0-9a-f].json"))
-    write("changed.json", json.loads(changed.read_text())["source_config"])
-
     prepared = load_prepared_config(watch)
-    write("exported.json", interactive._export_config(prepared))
     rows = [{"provider": "mock", "model": "next"}]
     write("candidate.json", migrate._candidate_config(prepared, rows))
     draft = contract_draft.build_report(
@@ -977,7 +880,7 @@ _LISTED = {
 def test_every_discovered_row_loads(
     monkeypatch: pytest.MonkeyPatch, provider: str
 ) -> None:
-    """`catalog prepare` and `--changed-since` write these rows into configs."""
+    """`--catalog` prints these rows for a user to paste into a config."""
     payload = {"data": [_LISTED], "models": [_LISTED]}
     monkeypatch.setattr(catalog, "_get_json", lambda *args, **kwargs: payload)
     for defaults in client.PROVIDER_DEFAULTS.values():
@@ -987,7 +890,7 @@ def test_every_discovered_row_loads(
     if provider == "openai_compatible":
         source["base_url"] = "https://example.com/v1"
 
-    rows = catalog_output(catalog.resolve_models({"discovery": [source]}))
+    rows = run_command._catalog_output(catalog.resolve_models({"discovery": [source]}))
 
     assert rows
     validate_config_shape({"prompt": "hi", "models": rows, "discovery": []})
@@ -1252,49 +1155,6 @@ def test_pricing_refresh_keeps_a_prompt_file_config_loadable(tmp_path: Path) -> 
 
     assert json.loads(path.read_text())["prompts"] == config["prompts"]
     load_config(path)
-
-
-@pytest.mark.parametrize("writer", ["prepare", "test"])
-@pytest.mark.parametrize(
-    ("rows", "setting"),
-    [
-        ([{"note": "x"}], "models[0].note"),
-        ([{"model": 5}], "model"),
-        ([{"input_cost_per_million": -1}], "input_cost_per_million"),
-        ([{}, {}], "distinct name"),
-    ],
-)
-def test_catalog_does_not_write_a_config_it_would_refuse(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-    writer: str,
-    rows: list[dict[str, Any]],
-    setting: str,
-) -> None:
-    monkeypatch.setattr(
-        catalog_commands,
-        "interactive_catalog_candidate_selection",
-        lambda candidates, **_: candidates,
-    )
-    config = _base()
-    config["models"][0].update(catalog_type="text-ready", capabilities={"adapter": "x"})
-    config.update(max_requests=10, max_estimated_cost_usd=1)
-    watch = _write(tmp_path, config)
-    approved = tmp_path / "approved.json"
-    entries = [{"provider": "mock", "model": "n", **row} for row in rows]
-    approved.write_text(json.dumps({"models": entries, "approvals": []}))
-    written = tmp_path / "written.json"
-    flag = "--against" if writer == "prepare" else "--approved"
-
-    code, error = _exit_and_error(
-        ["catalog", writer, str(watch), flag, str(approved), "--output", str(written)],
-        capsys,
-    )
-
-    assert code == 2
-    assert setting in error
-    assert not written.exists()
 
 
 def _priced_at(price: object) -> dict[str, Any]:

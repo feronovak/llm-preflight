@@ -13,7 +13,6 @@ from pathlib import Path
 import pytest
 
 from llm_preflight import __version__, cli, retirements
-from llm_preflight.commands import catalog as catalog_commands
 
 ROOT = Path(__file__).parents[1]
 ARTIFACTS = "Benchmark cancelled; no artifacts saved."
@@ -26,23 +25,11 @@ INTERRUPTS = (
         "llm_preflight.commands.init.init_main",
         "Setup cancelled; no artifacts saved.",
     ),
-    (
-        ["catalog", "init"],
-        "catalog_main",
-        "Catalog setup cancelled; no files changed.",
-    ),
-    (["catalog", "refresh"], "catalog_main", ARTIFACTS),
-    (["models"], "models_main", ARTIFACTS),
     (["migrate"], "llm_preflight.commands.migrate.migrate_main", ARTIFACTS),
     (["report"], "llm_preflight.commands.report.report_main", "Cancelled."),
     (["attest"], "llm_preflight.commands.attest.attest_main", "Cancelled."),
     (["verify"], "llm_preflight.commands.verify.verify_main", "Cancelled."),
     (["gate"], "llm_preflight.commands.gate.gate_main", "Cancelled."),
-    (
-        ["canary"],
-        "llm_preflight.commands.canary.canary_main",
-        "Cancelled. Requests already sent may be billed.",
-    ),
     (
         ["draft-contract"],
         "llm_preflight.commands.draft_contract.draft_contract_main",
@@ -58,8 +45,6 @@ INTERRUPTS = (
         "llm_preflight.commands.pricing_refresh.pricing_refresh_main",
         "Pricing refresh cancelled; no files changed.",
     ),
-    (["watch-new"], "_watch_new_main", ARTIFACTS),
-    (["approve-model"], "approve_model_main", ARTIFACTS),
 )
 
 
@@ -82,7 +67,7 @@ def test_every_command_exits_130_on_interrupt(
         raise KeyboardInterrupt
 
     module, _, name = function.rpartition(".")
-    owner = importlib.import_module(module) if module else catalog_commands
+    owner = importlib.import_module(module)
     monkeypatch.setattr(owner, name, interrupt)
 
     assert _exit_code(argv, monkeypatch) == 130
@@ -94,26 +79,16 @@ READERS = (
     "{bad}",
     "ok.json --dry-run --baseline {bad}",
     "ok.json --dry-run --models-data {bad}",
-    "ok.json --dry-run --changed-since {bad}",
     "--diff {bad} {bad}",
     "--replay {bad}",
-    "catalog refresh {bad}",
-    "catalog prepare {bad} --against {bad} --output out.json",
-    "catalog probe {bad}",
-    "catalog test {bad} --approved {bad} --output out.json",
-    "models approve mock:local --from {bad}",
-    "models remove mock:local --approved {bad}",
     "migrate {bad}",
     "report {bad}",
     "attest {bad}",
     "verify {bad}",
     "gate {bad} --records {bad} --repository owner/name",
-    "canary compare {bad} {bad}",
     "draft-contract . --target {bad}",
     "retirement-pr --config {bad} --body body.md --allow-dirty",
     "pricing-refresh {bad}",
-    "watch-new {bad}",
-    "approve-model mock:local --from {bad}",
 )
 
 
@@ -215,7 +190,6 @@ def test_commands_do_not_import_cli():
         ("verify", "verify.verify_main"),
         ("gate", "gate.gate_main"),
         ("report", "report.report_main"),
-        ("canary", "canary.canary_main"),
     ],
 )
 def test_a_record_command_turns_a_wrong_type_into_an_error(

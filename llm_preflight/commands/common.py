@@ -11,7 +11,6 @@ import os
 import signal
 import sys
 import tempfile
-from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NoReturn
 
@@ -38,15 +37,7 @@ class Parser(argparse.ArgumentParser):
         )
 
 
-def removal_notice(old: str, use: str) -> None:
-    command = display_command()
-    print(f"{command}: notice: 3.0.0 removes {old}; use {use}", file=sys.stderr)
-
-
 NO_ARTIFACTS = "Benchmark cancelled; no artifacts saved."
-
-
-IN_A_TERMINAL = "run it in a terminal"
 
 
 # What every command reports as one `error:` line rather than a traceback.
@@ -59,34 +50,6 @@ SMOKE_REQUEST: dict[str, Any] = {
     "max_output_tokens": 128,
     "provider_options": {"mistral": {"top_p": 1}},
 }
-
-
-def prompt_unanswered(exc: BaseException, cancelled: str, hint: str) -> NoReturn:
-    """End a command whose prompt got no answer.
-
-    Input that ends with no terminal attached is a usage error (exit 2) that
-    `hint` resolves; Ctrl-C, or Ctrl-D in a terminal, is a person cancelling.
-    """
-    terminal = sys.stdin is not None and not sys.stdin.closed and sys.stdin.isatty()
-    if isinstance(exc, EOFError) and not terminal:
-        print(
-            f"{display_command()}: error: input ended and stdin is not a "
-            f"terminal; {hint}",
-            file=sys.stderr,
-        )
-        raise SystemExit(2) from None
-    print(cancelled, file=sys.stderr)
-    raise SystemExit(130) from None
-
-
-def interactive_input(prompt: str, *, json_output: bool = False) -> str:
-    # With stdin closed, input() raises RuntimeError instead of ending input.
-    if sys.stdin is None:
-        raise EOFError
-    if json_output:
-        print(redact_secrets(prompt), end="", file=sys.stderr, flush=True)
-        return input("")
-    return input(prompt)
 
 
 def max_age_days(value: str) -> int:
@@ -263,28 +226,6 @@ def style(text: str, code: str, color: bool) -> str:
     return f"\x1b[{code}m{text}\x1b[0m" if color else text
 
 
-def stage_heading(title: str, color_code: str, color: bool) -> str:
-    return style(f"=== {title} ===", f"1;{color_code}", color)
-
-
-def clear_screen() -> None:
-    print("\x1b[2J\x1b[H", end="")
-
-
-def selected_numbers(value: str, count: int) -> list[int]:
-    indexes = []
-    for item in value.split(","):
-        item = item.strip()
-        if not item:
-            continue
-        if not item.isdigit() or not 1 <= int(item) <= count:
-            raise ValueError(
-                f"invalid selection {item!r}; choose numbers from 1 to {count}"
-            )
-        indexes.append(int(item) - 1)
-    return indexes
-
-
 def _fixture_outcome(fixture: dict[str, str]) -> str:
     """The result of one fixture, with why it differs from the expectation."""
     outcome = f"expected {fixture['expected']}, got {fixture['actual']}"
@@ -316,100 +257,3 @@ def format_contract_check(report: dict[str, Any]) -> str:
     for tool in report["tools"]:
         lines.append(f"- ok: tool {tool['name']} schema")
     return "\n".join(lines) + "\n"
-
-
-def confirm_interactive_budget(
-    config: dict[str, Any],
-    profile_selector: str | None,
-    input_fn: Callable[[str], str] = input,
-    output_fn: Callable[[str], None] = print,
-    color: bool = False,
-) -> bool:
-    """Require explicit consent before exceeding only the retry-safe request cap."""
-    from .. import plan as planning
-
-    budget_config = planning.config_with_profiles(config, profile_selector)
-    try:
-        planning.check_budget(budget_config)
-        return True
-    except ValueError as exc:
-        budget = planning.estimate_budget(budget_config)
-        max_requests = budget_config.get("max_requests")
-        request_limit_exceeded = max_requests is not None and budget[
-            "possible_requests"
-        ] > int(max_requests)
-        if not request_limit_exceeded:
-            output_fn(f"Cannot run this plan: {exc}")
-            return False
-
-        without_request_limit = dict(budget_config)
-        without_request_limit.pop("max_requests", None)
-        try:
-            planning.check_budget(without_request_limit)
-        except ValueError as remaining_error:
-            output_fn(f"Cannot run this plan: {remaining_error}")
-            return False
-
-        output_fn(style("=== RETRY RISK ===", "1;33", color))
-        output_fn(
-            f"This plan has {budget['requests']} normal request"
-            f"{'s' if budget['requests'] != 1 else ''} and may make up to "
-            f"{budget['possible_requests']} with retries."
-        )
-        output_fn(style(f"Your max_requests limit is {max_requests}.", "1;31", color))
-        required = f"ACCEPT {budget['possible_requests']}"
-        while True:
-            answer = input_fn(
-                "Type "
-                + style(required, "1;33", color)
-                + " to accept the retry risk, or Enter to cancel: "
-            ).strip()
-            if answer == required:
-                break
-            if not answer:
-                output_fn("Cancelled.")
-                return False
-            output_fn(
-                f"That does not match {required}. Try again or press Enter to cancel."
-            )
-        config.pop("max_requests", None)
-        return True
-
-
-def interactive_selection(
-    config: dict[str, Any],
-    input_fn: Callable[[str], str] = input,
-    output_fn: Callable[[str], None] = print,
-    color: bool = False,
-    clear_fn: Callable[[], None] | None = None,
-    prepare_only: bool = False,
-    workflow: bool = False,
-    owner_models: list[dict[str, Any]] | None = None,
-) -> tuple[dict[str, Any], str | None] | None:
-    from .. import catalog, reporting
-    from .. import plan as planning
-    from ..interactive import InteractiveServices, select_interactively
-
-    services = InteractiveServices(
-        resolve_models=catalog.resolve_models,
-        make_plan=planning.dry_run_plan,
-        format_plan=reporting.format_dry_run_plan,
-        format_contract=format_contract_check,
-        confirm_budget=confirm_interactive_budget,
-        selected_numbers=selected_numbers,
-        heading=stage_heading,
-        style=style,
-        write_json=write_json,
-        command=display_command(),
-    )
-    return select_interactively(
-        config,
-        services,
-        input_fn=input_fn,
-        output_fn=output_fn,
-        color=color,
-        clear_fn=clear_fn,
-        prepare_only=prepare_only,
-        workflow=workflow,
-        owner_models=owner_models,
-    )

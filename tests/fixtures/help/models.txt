@@ -1,4 +1,0 @@
-usage: llm-preflight models {approve,remove} ...
-
-approve PROVIDER:MODEL --from RESULT [--approved PATH] [--note TEXT]
-remove PROVIDER:MODEL [--approved PATH] [--note TEXT]

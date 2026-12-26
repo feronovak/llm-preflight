@@ -4560,9 +4560,15 @@ def test_a_mock_row_that_sends_is_not_free(tmp_path, sent, arguments):
     assert sent == []
 
 
-def test_mcp_diff_is_not_ok_when_neither_result_has_a_model(tmp_path):
+@pytest.mark.parametrize(
+    "models",
+    [[], [{"name": "m", "summary": {"success_rate": 1.0, "valid_output_rate": 1.0}}]],
+    ids=["empty", "model"],
+)
+def test_mcp_diff_is_not_ok_when_no_model_is_in_both(tmp_path, models):
     (tmp_path / "e.json").write_text('{"models": []}')
-    arguments = {"baseline": "e.json", "current": "e.json"}
+    (tmp_path / "c.json").write_text(json.dumps({"models": models}))
+    arguments = {"baseline": "e.json", "current": "c.json"}
     result = _tool(tmp_path, "diff_baseline", arguments)["result"]
     report = result["structuredContent"]
     assert (result["isError"], report["ok"]) == (False, False)

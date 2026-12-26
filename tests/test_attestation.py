@@ -3339,9 +3339,10 @@ def test_attest_refuses_a_null_valid_output_rate(
     assert "saved result valid_output_rate must be between 0 and 1" in err
 
 
-def test_attest_refuses_null_samples(monkeypatch, capsys, tmp_path):
+@pytest.mark.parametrize("profiled", [False, True])
+def test_attest_refuses_null_samples(monkeypatch, capsys, tmp_path, profiled):
     code, err = _attest_edited(
-        monkeypatch, capsys, tmp_path, profiled=False, summary={}, samples=None
+        monkeypatch, capsys, tmp_path, profiled=profiled, summary={}, samples=None
     )
 
     assert code == 2

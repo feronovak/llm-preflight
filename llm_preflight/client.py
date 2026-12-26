@@ -957,7 +957,6 @@ class ProviderClient(ABC):
     stop_reason_field = "stop_reason"
     complete_stop_reasons: frozenset[str] | None = None
     requires_stop_reason = False
-    # The value for a reply cut at the output limit.
 
     def stop_reasons(self, event: dict[str, Any]) -> set[str]:
         """The reasons this event gives for the reply ending."""

@@ -169,7 +169,7 @@ The [schema](configuration-schema.md#models-data-file) lists every key.
   that was costed with the file.
 - `--diff` reads no model rows.
 
-For CI to see the file, commit it. If `.llm-preflight` is in your `.gitignore`
+For CI to see the file, commit it. If `.llm-preflight` is in your `.gitignore`,
 run `git add -f .llm-preflight/models.json`.
 
 ## Reuse an existing project env file

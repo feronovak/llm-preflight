@@ -141,13 +141,11 @@ For a completed benchmark, exit code `0` means `decision.state` is `pass`;
 `2` remains invalid input or operational setup failure, including a missing,
 unreadable or non-result file passed to `--baseline`, `--diff` or `--replay`, a
 `--replay` result that names an unlisted route, and `130` remains a
-cancelled operation (Ctrl-C, or Ctrl-D in a terminal). A prompt whose input
-ends while stdin is not a terminal (CI, a closed or exhausted pipe) exits `2`
-and says what to pass instead; piped answers still work. Ctrl-C ends `attest`,
-`verify`, `gate` and `report` with `Cancelled.` and `130`. A paid run (a
-benchmark, `migrate --run` or the `retirement-pr` paid check) that Ctrl-C or
-SIGTERM stops while it sends requests saves what finished and exits `130` or
-`143`; a result that cannot be saved is printed to stdout and exits `2`, see
+cancelled operation (Ctrl-C). Ctrl-C ends `attest`, `verify`, `gate` and
+`report` with `Cancelled.` and `130`. A paid run (a benchmark, `migrate --run`
+or the `retirement-pr` paid check) that Ctrl-C or SIGTERM stops while it sends
+requests saves what finished and exits `130` or `143`; a result that cannot be
+saved is printed to stdout and exits `2`, see
 [stopped runs](results.md#stopped-and-unsaved-runs). The decision is present in JSON artifacts and MCP
 `run_preflight` results; see [Agent decision contract](decision.md).
 
@@ -223,9 +221,14 @@ compatibility aliases for existing configurations.
 ## Removed in 3.0.0
 
 3.0.0 removes these features. 2.x keeps all of them: install
-`pip install "llm-preflight<3"` to go on using them. Config files, saved results,
-records and approval receipts written by 2.x still work, and the catalogue keys
-such as `catalog_type` stay valid in a config.
+`pip install "llm-preflight<3"` to go on using them. This removal does not
+change how config files, saved results and records are read, or the receipt hash
+of a plan that can run, and the catalogue keys such as `catalog_type` stay valid
+in a config.
+
+Other 3.0.0 changes do reach files written by 2.x: record approval receipts
+again, and expect some configs and replays that 2.x accepted to be refused. See
+the [changelog](../../CHANGELOG.md).
 
 A removed command exits 2 with one line that links here. A removed flag gets the
 ordinary unknown-option error and exits 2. Nothing has an alias.

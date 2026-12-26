@@ -1113,7 +1113,6 @@ def paid_run(
     save: bool = True,
     profile_selector: str | None = None,
     selection: Mapping[str, Any] | None = None,
-    progress: Callable[[dict[str, Any]], None] | None = None,
     resolved: tuple[list[dict[str, Any]], list[dict[str, str]]] | None = None,
 ) -> tuple[dict[str, Any], Path | None]:
     """The one way to a paid run: check the budget, lock, run and save.
@@ -1151,7 +1150,6 @@ def paid_run(
                         config,
                         profile_selector=profile_selector,
                         selection=selection,
-                        progress=progress,
                         control=control,
                     )
                 )

@@ -14,7 +14,6 @@ from . import model_data
 from . import retirements as retirement_data
 from .catalog import resolve_models
 from .client import (
-    PROVIDER_DEFAULTS,
     is_output_limit,
     needs_mistral_top_p,
     reply_limit,
@@ -47,7 +46,6 @@ from .providers import bedrock_region, require_supported_providers
 from .redaction import mask_base_url, without_credentials
 from .retirements import output_fields, retirement_report, unique_next_commands
 from .runner import profile_request_breakdown
-from .security import require_https_for_credentials
 
 
 def _selected_test_names(
@@ -107,13 +105,6 @@ def dry_run_plan(
     )
     discovery_notes: list[dict[str, str]] = []
     models = model_catalog.resolve_models(config, notes=discovery_notes)
-    for model in models:
-        route = {
-            **PROVIDER_DEFAULTS.get(model.get("provider", "openai_compatible"), {}),
-            **model,
-        }
-        if "base_url" in route:
-            require_https_for_credentials(route, route["base_url"])
     selected = {
         (model.get("provider", "openai_compatible"), model["model"]) for model in models
     }

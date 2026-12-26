@@ -115,10 +115,69 @@ def missing_base_url(model: dict[str, Any]) -> str | None:
     return f"model {name!r} requires base_url for provider {provider!r}"
 
 
+def url_host(url: str, *, sends: bool = True) -> str:
+    """The host in `url`; the error never quotes the URL, unlike Python's own.
+
+    With `sends`, also refuse what a request cannot carry: a bad port, and
+    whitespace or a control character anywhere but at the start.
+    """
+    if not (sends and any(char <= " " or char == "\x7f" for char in url.lstrip())):
+        try:
+            parsed = urllib.parse.urlsplit(url)
+            if sends:
+                _ = parsed.port
+            return (parsed.hostname or "").rstrip(".")
+        except ValueError:
+            pass
+    raise ValueError("it is not a valid URL")
+
+
+def unusable_base_url(model: dict[str, Any]) -> str | None:
+    """Why every request to this model's `base_url` would be refused, else None.
+
+    No host is looked up, so a name that leads to a private address still fails
+    at its request. No message quotes the URL: it can hold a credential.
+    """
+    # Loaded here: listing the MCP tools must not load network code.
+    from .security import require_http_url, require_https_for_credentials
+
+    provider = model.get("provider", "openai_compatible")
+    defaults = PROVIDER_DEFAULTS.get(provider, {})
+    route = {**defaults, **model}
+    url = str(route.get("base_url") or "")
+    own_check = provider in PROVIDER_DEFAULTS and "base_url" not in defaults
+    # `foundry` and `bedrock` name the route to use when it is missing or not https.
+    own_route = own_check and not url.lower().startswith("https://")
+    sends = provider != "mock"  # `mock` sends nothing, so any host and port will do
+    try:
+        if not own_route and "[REDACTED]" in url:
+            raise ValueError("it is masked; copy the route from your config")
+        host = url_host(url, sends=sends)
+        if own_route:
+            return None
+        require_http_url(url, resolve_host=False)
+        if sends and f".{host}".endswith(".localhost"):
+            raise ValueError("URL must use a public host")
+        require_https_for_credentials(route, url)
+    except ValueError as exc:
+        name = model.get("name", model.get("model"))
+        return f"model {name!r} has a base_url that cannot be used: {exc}"
+    return None
+
+
+def model_route_error(model: dict[str, Any]) -> str | None:
+    """Why no client can send to this model, else None."""
+    return (
+        unsupported_provider(model)
+        or missing_base_url(model)
+        or unusable_base_url(model)
+    )
+
+
 def require_supported_providers(config: dict[str, Any]) -> None:
     """Refuse a config with a model no client can send to, before any request."""
     for model in config.get("models", []):
-        if message := unsupported_provider(model) or missing_base_url(model):
+        if message := model_route_error(model):
             raise ValueError(message)
 
 

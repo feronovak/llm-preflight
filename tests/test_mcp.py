@@ -2134,7 +2134,7 @@ def test_dry_run_plan_tool_never_returns_a_url_token(tmp_path):
                     {
                         "provider": "openai_compatible",
                         "model": "router",
-                        "base_url": "https://u:SENTINELUSER@proxy.example/SENTINELPATH"
+                        "base_url": "https://proxy.example/SENTINELPATH"
                         "?key=SENTINELQUERY",
                     }
                 ],
@@ -4337,18 +4337,26 @@ def _refusal(reply):
     return error
 
 
-@pytest.mark.parametrize("kind", ["models", "discovery"])
+_OTHER_HOSTS = [
+    ("openai", "https://other.example.com/v1"),
+    ("openai", "https://api.anthropic.com/v1"),
+    ("openai", "https://api.openai.com.example.com/v1"),
+    ("openai", "https://api.openai.com@example.com/v1"),
+    ("openai", "https://api.openai.com%40example.com/v1"),
+    ("openai", ""),
+    ("openai_compatible", "https://api.openai.com/v1"),
+    ("foundry", "https://res.services.ai.azure.com/openai/v1"),
+]
+
+
 @pytest.mark.parametrize(
-    ("provider", "base_url"),
+    ("kind", "provider", "base_url"),
     [
-        ("openai", "https://other.example.com/v1"),
-        ("openai", "https://api.anthropic.com/v1"),
-        ("openai", "https://api.openai.com.example.com/v1"),
-        ("openai", "https://api.openai.com@example.com/v1"),
-        ("openai", "https://api.openai.com%40example.com/v1"),
-        ("openai", ""),
-        ("openai_compatible", "https://api.openai.com/v1"),
-        ("foundry", "https://res.services.ai.azure.com/openai/v1"),
+        (kind, provider, url)
+        for kind in ("models", "discovery")
+        for provider, url in _OTHER_HOSTS
+        # No client can use these two on a model: see the unusable `base_url` tests.
+        if kind == "discovery" or (url and "@" not in url)
     ],
 )
 def test_confirmed_run_refuses_another_host(tmp_path, sent, kind, provider, base_url):
@@ -4926,3 +4934,65 @@ def test_validate_config_refuses_a_model_with_no_base_url(tmp_path):
 
     assert content["ok"] is False
     assert NO_ROUTE_REFUSAL in json.dumps(content["checks"])
+
+
+UNUSABLE_REFUSAL = "model 'bad' has a base_url that cannot be used: "
+
+
+def _unusable_route_config(tmp_path, base_url, provider="openai_compatible"):
+    config = {
+        "prompt": "hi",
+        "models": [
+            {"provider": "mock", "model": "good", "response": "ok"},
+            {"provider": provider, "model": "bad", "base_url": base_url},
+        ],
+    }
+    (tmp_path / "benchmark.json").write_text(json.dumps(config))
+
+
+_UNUSABLE_ROUTES = pytest.mark.parametrize(
+    ("provider", "base_url"),
+    [
+        ("openai_compatible", "https://localhost/v1"),
+        ("openai_compatible", "https://api.example.com/[REDACTED]"),
+        ("openai", "https://api.openai.com@example.com/v1"),
+        ("openai", ""),
+    ],
+    ids=["localhost", "masked", "user-name", "empty"],
+)
+
+
+@_UNUSABLE_ROUTES
+@pytest.mark.parametrize(
+    "arguments", [{"confirm_paid_run": True}, {}], ids=["confirmed", "asked"]
+)
+def test_run_preflight_refuses_an_unusable_base_url(
+    tmp_path, arguments, provider, base_url
+):
+    _unusable_route_config(tmp_path, base_url, provider)
+
+    result = _paid_call(tmp_path, arguments=arguments)
+
+    assert result["isError"] is True
+    assert UNUSABLE_REFUSAL in result["content"][0]["text"]
+    assert not (tmp_path / "results").exists()
+
+
+@_UNUSABLE_ROUTES
+def test_validate_config_refuses_an_unusable_base_url(tmp_path, provider, base_url):
+    _unusable_route_config(tmp_path, base_url, provider)
+
+    content = _validate(tmp_path)
+
+    assert content["ok"] is False
+    assert UNUSABLE_REFUSAL in json.dumps(content["checks"])
+
+
+@_UNUSABLE_ROUTES
+def test_dry_run_plan_refuses_an_unusable_base_url(tmp_path, provider, base_url):
+    _unusable_route_config(tmp_path, base_url, provider)
+
+    response = _tool(tmp_path, "dry_run_plan", {"config": "benchmark.json"})
+
+    assert response["result"]["isError"] is True
+    assert UNUSABLE_REFUSAL in response["result"]["content"][0]["text"]

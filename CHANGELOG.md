@@ -83,6 +83,7 @@ All notable changes to this project are documented here.
 
 - A bundled price for Moonshot's `kimi-k3.2-flash`: 0.30 input, 0.006 cached input, 0.30 for 5-minute cache writes and 1.20 output USD per million tokens, from the [pricing page](https://platform.kimi.ai/docs/pricing/chat). Moonshot says the model is not on the Kimi API Platform yet. See [current snapshots](docs/guides/current-snapshots.md).
 - `--audit-source` takes `--to MODEL`, and the MCP `audit_source` tool `to`: every checked call of that model's provider is then judged against it, not against its own model or the named replacement. MODEL needs a behaviour row, which today only Anthropic models have; any other is refused with exit 2 (a tool error over MCP). For a retired or retiring MODEL the report gives its status and date, and no call is `ok` or `swap_only`. Without it, output is unchanged. See [calls that still break after a swap](docs/guides/retirements.md#calls-that-still-break-after-a-swap).
+- An attestation record names the price source of each route (`priceSource`): `bundled`, `overlay`, `catalog`, `owner` or `null`, and `verify --json`, `gate --json` and the MCP `verify` and `gate` tools report it as `price_source`. It is reported, never judged, and older records pass as before. See [price source](docs/reference/results.md#price-source).
 
 ### Fixed
 
@@ -223,7 +224,6 @@ All notable changes to this project are documented here.
 - 14 retired-model rows go stale on 2027-01-15 and 2027-01-16; `migrate` and `retirement-pr` then skip them (since 2.32.6).
 - An old models data row for an announced retirement is called a `snapshot row`, without the file name (since 2.33.0).
 - A models data row for an alias the bundle does not map replaces its result with no `Overlay:` line (since 2.33.0).
-- An attestation record does not say which price source costed a route (since 2.33.0).
 - The Action's `preflight` mode with a models data file is not verified on a real runner.
 - `draft-contract` drafts a class the file declares itself when a function imports another of that name and parses with it.
 

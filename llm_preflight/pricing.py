@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 import urllib.parse
+from collections.abc import Mapping
 from datetime import date, datetime, timezone
 from typing import Any, NamedTuple, TypeGuard, cast
 
@@ -332,6 +333,12 @@ def _route_voids_public_price(provider: str, model: dict[str, Any]) -> bool:
     return str(model.get("base_url", public_url)).rstrip("/") != public_url
 
 
+def _price_key(provider: str, model: str) -> tuple[str, str]:
+    """The key a public price row is looked up by."""
+    # Foundry catalog IDs are written in mixed case; bundled rows are lower case.
+    return provider, model.lower() if provider == "foundry" else model
+
+
 def apply_public_pricing(model: dict[str, Any]) -> dict[str, Any]:
     if (
         model.get("input_cost_per_million") is not None
@@ -348,11 +355,7 @@ def apply_public_pricing(model: dict[str, Any]) -> dict[str, Any]:
     provider = model.get("provider", "openai_compatible")
     if provider == "foundry" and not isinstance(model["model"], str):
         raise ValueError(f"'model' must be a string, got {model['model']!r}")
-    # Foundry catalog IDs are written in mixed case; bundled rows are lower case.
-    key = (
-        provider,
-        model["model"].lower() if provider == "foundry" else model["model"],
-    )
+    key = _price_key(provider, model["model"])
     public = _public_price(key)
     if public is not None and _route_voids_public_price(key[0], model):
         return {**_without_prices(model), "pricing_metadata": {"source": "unknown"}}
@@ -493,6 +496,27 @@ def annotate_coverage(report: dict[str, Any], today: date) -> dict[str, Any]:
             age = (today - date.fromisoformat(entry["as_of"])).days
         entries.append({**entry, "data_source": layer, "data_age_days": age})
     return {**report, "models": entries, "models_data": active_label()}
+
+
+# The words `price_layer` answers with; an attestation record holds no other.
+PRICE_LAYERS = ("bundled", "overlay", "catalog", "owner")
+
+
+def price_layer(entry: Mapping[str, Any]) -> str | None:
+    """Which of `PRICE_LAYERS` priced a ledger row, or None when none can be named.
+
+    Never the row's own `source` text, which an owner's config may write.
+    """
+    if not _has_usable_pricing(entry):
+        return None
+    source = entry.get("source")
+    if source == "official snapshot":
+        # A config can write this label on a model the bundle does not price.
+        key = _price_key(entry["provider"], entry["model"])
+        return "bundled" if key in PUBLIC_PRICING else None
+    if source == OVERLAY_SOURCE:
+        return "overlay"
+    return "catalog" if source in _CATALOG_SOURCES else "owner"
 
 
 def pricing_coverage_report(
@@ -650,10 +674,10 @@ def _classify_pricing(
     return {"entry": entry, "warning": None}
 
 
-def _has_usable_pricing(model: dict[str, Any]) -> bool:
+def _has_usable_pricing(model: Mapping[str, Any]) -> bool:
     """Return whether direct prices or every configured tier can price a call."""
     tiers = model.get("pricing_tiers")
-    rows = [
+    rows: list[Mapping[str, Any]] = [
         {**model, **tier}
         for tier in (tiers if isinstance(tiers, list) else [])
         if isinstance(tier, dict)

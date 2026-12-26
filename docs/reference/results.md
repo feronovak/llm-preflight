@@ -436,7 +436,7 @@ a contract and its routes; it does not certify production behaviour.
 | `predicate.result` | The saved decision, copied and never recomputed: `pass` is `PASSED`, `inconclusive` is `WARNED`, `fail` is `FAILED`. |
 | `predicate.passedTests`, `warnedTests`, `failedTests` | One name per model and test, such as `openai:gpt-4.1-mini/strict-json-extraction`, or per model and prompt without tests (`provider:model/config-prompt`). In an inconclusive run every test that did not fail is listed as warned. |
 | `predicate.url` | The GitHub Actions run attempt, `SERVER/OWNER/REPO/actions/runs/ID/attempts/N`. Absent for a local record. |
-| `predicate.configuration` | Four ResourceDescriptors: `llm-preflight/contract` (`annotations.validatorVersion`), `llm-preflight/routes` (`annotations.routes`: `provider`, `model`, `pricingAsOf` and `observedModel` for each resolved route; `observedModel` is the result's `observed_model` for that route, and `null` for a result without one), `llm-preflight/pricing`, and `llm-preflight/evidence`. The `llm-preflight/contract`, `llm-preflight/routes` and `llm-preflight/pricing` digests are the result's `provenance` fingerprints. The `llm-preflight/evidence` digest seals that provenance with the result's `selection_sha256`, `decision_state`, `blocking_warnings` and `cost_confidence`, so it differs from the result's `evidence_sha256`. |
+| `predicate.configuration` | Four ResourceDescriptors: `llm-preflight/contract` (`annotations.validatorVersion`), `llm-preflight/routes` (`annotations.routes`: `provider`, `model`, `pricingAsOf`, `observedModel` and `priceSource` for each resolved route; `observedModel` is the result's `observed_model` for that route, and `null` for a result without one; `priceSource` is described in [price source](#price-source)), `llm-preflight/pricing`, and `llm-preflight/evidence`. The `llm-preflight/contract`, `llm-preflight/routes` and `llm-preflight/pricing` digests are the result's `provenance` fingerprints. The `llm-preflight/evidence` digest seals that provenance with the result's `selection_sha256`, `decision_state`, `blocking_warnings` and `cost_confidence`, so it differs from the result's `evidence_sha256`. |
 | `llm-preflight/evidence` annotations | `checkedAt` (the run's timestamp, which freshness counts from), `runId`, `decision` (the result's decision without `safe_next_command`, which names a local path), `provenance` (the result's provenance with the sealed `selection_sha256`, `decision_state`, `blocking_warnings` and `cost_confidence`, and its `evidence_sha256` recomputed over them), `requests`, `selection` (the result's `selection` as `prompt`, `tests`, `environment`, `migrationCheck`, `smoke` and `repetitions`; `null` for a result without one), `selectionSha256` (the result's `selection_sha256`; `null` for a result without one), `costUsd`, `costConfidence`, `retirementSnapshot`, `claimsNotMade` (production behaviour, accuracy beyond the declared validators, safety, other accounts or regions), `origin` (`github-actions` or `local`), `ci` and `attestedBy`. |
 | `ci` | The result's run-time `ci`, copied only when `attest` runs in the same GitHub Actions run: the same `repository`, `serverUrl`, `runId` and `commit` in its own environment. Otherwise `null`, the origin is `local`, and `attest` says why: no identity at all, a result that records none (run outside GitHub Actions or before 2.22.0), a malformed one, another run, or an `attest` outside the run. `attest` refuses a partial or malformed set of `GITHUB_*` variables in its own environment. |
 
@@ -487,13 +487,35 @@ separate objects; neither implies the other.
   own retirement snapshot lists a checked route as retired. A Region-dated
   Bedrock model never supersedes a record, because the record's Region is not
   read.
-- `routes[]`: `provider`, `model` and `observed_model` for each recorded
-  route; `observed_model` is `null` when the record has none.
+- `routes[]`: `provider`, `model`, `observed_model` and `price_source` for
+  each recorded route; `observed_model` is `null` when the record has none.
+  `price_source` is the record's [price source](#price-source), and `null`
+  when the record has none or holds a value not listed there.
 - `repository` and `server_url`: the record's GitHub Actions repository and
   server, `null` for a local record.
 - `retirement_snapshot` (the newest review date in the verifier's own snapshot), `result`,
   `record` (the record path), `origin`, `url` and `signature`, which is always "not checked here — use gh
   attestation verify".
+
+### Price source
+
+`priceSource` in a record, and `price_source` in verify and gate JSON, say
+where the price that costed a route came from. It is one of these fixed
+values; the text in a config's `pricing_metadata.source` is never copied.
+
+| Value | The price came from |
+|---|---|
+| `bundled` | the price table shipped with llm-preflight |
+| `overlay` | a [models data file](configuration.md#your-own-model-rows) |
+| `catalog` | a provider's live catalog |
+| `owner` | the config: any other source, or none |
+| `null` | no usable price, or a price labelled `official snapshot` for a model the attesting version does not bundle |
+
+The value is written by `attest` from the result's pricing ledger. A config
+that labels the price of an unbundled model `models overlay`, `live catalog`
+or `openrouter routed` is reported under that label, because `attest` does not
+read the models data file. No fingerprint covers the value, so only a
+signature protects it. It never changes a `verify` or `gate` outcome.
 
 ### Gate JSON
 

@@ -336,8 +336,8 @@ def test_attest_follows_a_config_linked_into_another_folder(
 
 
 VERSION_HINT = (
-    "; if the file has not changed, an earlier llm-preflight made the result and "
-    "read this config differently: run the check again"
+    "; if the file has not changed, an earlier llm-preflight may have made the result "
+    "and read this config differently: run the check again"
 )
 LOW_LATENCY = {
     "name": "preset",
@@ -425,4 +425,24 @@ def test_attest_config_gives_no_version_hint_when_the_result_has_a_digest(
 
     assert code == 2 and "prompts differ" in err
     assert VERSION_HINT not in err
+    assert not result.with_suffix(".preflight.json").exists()
+
+
+@pytest.mark.parametrize("kind", ["replay", "quick"])
+def test_attest_config_gives_no_version_hint_when_the_result_names_no_config(
+    monkeypatch, capsys, tmp_path, kind
+):
+    """This version's replay and quick results have no digest either."""
+    path = _write(tmp_path, PLAIN)
+    arguments = ["--quick", "Reply with ok.", "--models", "mock:local"]
+    if kind == "replay":
+        arguments = ["--replay", _ran(monkeypatch, capsys, tmp_path)]
+    code, err = _cli(monkeypatch, capsys, *arguments, "--output-dir", kind)
+    assert code in {0, 1, 3}, err
+    (result,) = (tmp_path / kind).glob("*.json")
+
+    code, err = _attest(monkeypatch, capsys, result, "--config", path)
+
+    assert code == 2 and "the result did not run" in err
+    assert "earlier llm-preflight" not in err
     assert not result.with_suffix(".preflight.json").exists()

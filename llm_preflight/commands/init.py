@@ -290,6 +290,8 @@ def init_main(argv: list[str]) -> None:
         conflicts = _refresh_conflicts(args)
         if conflicts:
             parser.error(f"--refresh cannot be used with {', '.join(conflicts)}")
+        if args.agent_instructions.suffix.lower() == ".json":
+            parser.error("--refresh does not write to a .json file")
         _refresh_instruction_block(args.agent_instructions)
         return
     if args.check:

@@ -103,7 +103,8 @@ llm-preflight init --agent-instructions AGENTS.md --refresh
 
 `--refresh` writes only the managed block: it adds a missing one, keeps the text
 outside the markers, and creates, reads and changes no config file. It takes no
-config path, `--check`, `--force` or option that creates a config.
+config path, `--check`, `--force` or option that creates a config, and refuses a
+`.json` file as its target.
 
 The managed `v1` content is intentionally kept in sync with the CLI:
 

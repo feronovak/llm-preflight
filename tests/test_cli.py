@@ -739,6 +739,52 @@ def test_init_refresh_refuses_a_symbolic_link(monkeypatch, tmp_path, capsys):
     assert target.read_text() == "keep"
 
 
+@pytest.mark.parametrize("name", ["benchmark.json", "other.JSON"])
+def test_init_refresh_refuses_a_json_target(monkeypatch, tmp_path, capsys, name):
+    monkeypatch.chdir(tmp_path)
+    target = tmp_path / name
+    target.write_text('{"prompt": "keep"}\n')
+    argv = ["llm-preflight", "init", "--agent-instructions", name, "--refresh"]
+    monkeypatch.setattr(sys, "argv", argv)
+
+    with pytest.raises(SystemExit) as exc_info:
+        cli.main()
+
+    assert exc_info.value.code == 2
+    assert "does not write to a .json file" in capsys.readouterr().err
+    assert target.read_text() == '{"prompt": "keep"}\n'
+    assert [path.name for path in tmp_path.iterdir()] == [name]
+
+
+def test_init_refresh_leaves_a_current_block_alone(monkeypatch, tmp_path, capsys):
+    instructions = tmp_path / "AGENTS.md"
+    instructions.write_text(f"{init_command._INSTRUCTION_BLOCK}\n", encoding="utf-8")
+    before = instructions.stat()
+    argv = ["llm-preflight", "init", "--agent-instructions", str(instructions)]
+    monkeypatch.setattr(sys, "argv", [*argv, "--refresh"])
+
+    cli.main()
+
+    assert "is current" in capsys.readouterr().out
+    assert instructions.stat().st_ino == before.st_ino
+    assert instructions.stat().st_mtime_ns == before.st_mtime_ns
+
+
+def test_init_refresh_refuses_broken_markers(monkeypatch, tmp_path, capsys):
+    instructions = tmp_path / "AGENTS.md"
+    broken = f"{init_command.INSTRUCTION_BLOCK_START}\nkeep\n"
+    instructions.write_text(broken)
+    argv = ["llm-preflight", "init", "--agent-instructions", str(instructions)]
+    monkeypatch.setattr(sys, "argv", [*argv, "--refresh"])
+
+    with pytest.raises(SystemExit) as exc_info:
+        cli.main()
+
+    assert exc_info.value.code == 2
+    assert "incomplete or duplicate" in capsys.readouterr().err
+    assert instructions.read_text() == broken
+
+
 def test_init_instruction_block_names_the_swap_target(monkeypatch, tmp_path):
     instructions = tmp_path / "AGENTS.md"
     monkeypatch.setattr(

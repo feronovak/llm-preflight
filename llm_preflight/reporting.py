@@ -1463,6 +1463,8 @@ def _audit_unresolved_lines(unresolved: list[dict[str, Any]]) -> list[str]:
 
 
 def _audit_verdicts(audit: dict[str, Any]) -> list[dict[str, Any]]:
+    if not model_data.found():  # only `held_as` reads more, and only for such a file
+        return [item["retirement"] for item in audit["references"]]
     return [{**item, **item["retirement"]} for item in audit["references"]]
 
 

@@ -85,6 +85,7 @@ All notable changes to this project are documented here.
 
 ### Fixed
 
+- The next command of a retirement verdict (`Next:`, `next_command`, `next_commands` and `next_step` in `migrate`) now repeats a file named with `--models-data`, so it plans on the same rows. Before, it left the flag out. In these commands, `migrate`'s follow-up commands included, a part of the path that looks like a credential is masked, and a file name starting with `-` is printed with `./`, so the command runs. Approval receipts stay valid. See [your own model rows](docs/reference/configuration.md#your-own-model-rows).
 - `kimi-k3.2-flash` now takes `reasoning_effort` `medium` and `xhigh`, as Moonshot's [parameter reference](https://platform.kimi.ai/docs/api/models-overview) lists; before, they were refused. The refusal of a Moonshot effort now names the model and its levels. See [native providers](docs/guides/native-providers.md).
 - Breaking: `attest --force` no longer replaces the benchmark config with the record: an `--output` that names the config, given with `--config` or recorded in the result, is refused. Before, it replaced the config with the record and exited 0; now it exits 2 and writes nothing. See the [command reference](docs/reference/cli.md).
 - The `error:` line for a JSON file nested too deeply now names that file. Before, most commands printed Python's recursion text, which named no file. The exit code is unchanged.
@@ -217,7 +218,6 @@ All notable changes to this project are documented here.
 - 14 retired-model rows go stale on 2027-01-15 and 2027-01-16; `migrate` and `retirement-pr` then skip them (since 2.32.6).
 - An old models data row for an announced retirement is called a `snapshot row`, without the file name (since 2.33.0).
 - A models data row for an alias the bundle does not map replaces its result with no `Overlay:` line (since 2.33.0).
-- The `Next:` command of a retirement verdict does not carry `--models-data` (since 2.33.0).
 - An attestation record does not say which price source costed a route (since 2.33.0).
 - The Action's `preflight` mode with a models data file is not verified on a real runner.
 

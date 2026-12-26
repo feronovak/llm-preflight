@@ -1,5 +1,6 @@
 import json
 import shlex
+import signal
 import sys
 from datetime import date
 from pathlib import Path
@@ -1957,3 +1958,25 @@ def test_run_ci_holds_only_rows_the_smoke_did_not_answer(
 
     assert spend["benchmark"] == 1, out.out + out.err
     assert exit_code == code, out.out + out.err
+
+
+@pytest.mark.parametrize(
+    "signum", [signal.SIGINT, signal.SIGTERM], ids=lambda s: s.name
+)
+def test_signal_stops_the_smoke_and_keeps_what_finished(
+    priced, stop_on_first_request, tmp_path, monkeypatch, capsys, signum
+):
+    path, target, receipt = _setup(monkeypatch, capsys, tmp_path, [_m("oldp")])
+    code, out = _main(monkeypatch, capsys, _record_args(target, receipt))
+    assert code == 0, out.err
+    sent = stop_on_first_request(signum)
+
+    code, out = _smoke(
+        monkeypatch, capsys, tmp_path, path, target, receipt, "--no-env-file"
+    )
+
+    assert code == 128 + signum
+    assert len(sent) == 1
+    assert f"stopped ({signum.name}): 1 of 1 requests finished" in out.err
+    (saved,) = (tmp_path / "res").glob("*.json")
+    assert json.loads(saved.read_text())["cancelled"]["signal"] == signum.name

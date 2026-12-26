@@ -329,6 +329,21 @@ cloned repository. Neither may decide where a secret goes.
 regional hosts and own variable names need a flag on the MCP server. The command
 line is unchanged: the person who runs it chose the config.
 
+## An MCP env file supplies keys and nothing else
+
+**Decision:** Over MCP a live run reads its env file only to look up keys, and
+none of its values enter the process environment. A file that sets a proxy or
+certificate variable the server's process does not set under that exact name is
+refused before anything is sent.
+
+**Why:** The file can come with a cloned repository. A proxy and a certificate
+file named there could send a provider's own key somewhere else. Ignoring them
+instead would silently send requests around a proxy the user meant to use.
+
+**Consequence:** Proxy and certificate variables belong in the MCP server's own
+environment. The command line is unchanged: the person who runs it chose the
+file.
+
 ## 3.0.0 removes canary, the catalogue commands, interactive mode and the SVG card
 
 **Decision:** 3.0.0 deletes canary with its standing approvals and ledger, the

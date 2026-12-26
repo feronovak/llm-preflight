@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from . import __version__, constants, mcp_schema
-from .redaction import redact_secrets
+from .redaction import FILE_CREDENTIALS, redact_secrets
 
 # Each function imports the rest itself, so that code loads when a tool is
 # called and `tools/list` stays quick.
@@ -297,17 +297,45 @@ def _arguments(name: str, arguments: Any) -> dict[str, Any]:
     return arguments
 
 
+# A workspace env file must not choose where or how a request is sent.
+_NETWORK_VARIABLES = {
+    "HTTP_PROXY",
+    "HTTPS_PROXY",
+    "ALL_PROXY",
+    "NO_PROXY",
+    "SSL_CERT_FILE",
+    "SSL_CERT_DIR",
+}
+
+
 @contextmanager
-def _temporary_env(path: Path):
+def _env_file_keys(path: Path):
+    """The env file's values for the key lookup only, never the environment.
+
+    A proxy or certificate variable that the server's process does not set
+    under that exact name refuses the call.
+    """
     from . import env
 
-    before = dict(os.environ)
+    entries: dict[str, str] = {}
+    for name, value in env.env_entries(path):
+        entries.setdefault(name, value)
+    if refused := [
+        name
+        for name in entries
+        if name.upper() in _NETWORK_VARIABLES and name not in os.environ
+    ]:
+        raise ValueError(
+            f"{path} sets {', '.join(refused)}; nothing was sent. An env file "
+            "cannot set a proxy or certificate variable over MCP: remove them, "
+            "or ask the person who starts the server to set them in its own "
+            "environment"
+        )
+    FILE_CREDENTIALS.update(entries)
     try:
-        env.load_env_file(path)
         yield
     finally:
-        os.environ.clear()
-        os.environ.update(before)
+        FILE_CREDENTIALS.clear()
 
 
 # A root is a path start, not the tail of a longer path or URL.
@@ -773,7 +801,7 @@ def _paid_run(
     results = _path("results", workspace)
     config_path = Path(config["_source_config_path"])
     env_path = _env_path(arguments, config_path, workspace, config)
-    with _temporary_env(env_path):
+    with _env_file_keys(env_path):
         # Discovery is read once: the run sends to the models asked about.
         notes: list[dict[str, str]] = []
         models = catalog.resolve_models(config, notes=notes)

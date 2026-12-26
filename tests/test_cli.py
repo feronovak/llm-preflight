@@ -6112,7 +6112,7 @@ _REPLAY_BASE = {
 }
 
 
-def _saved_replay(monkeypatch, tmp_path, capsys, overrides):
+def _saved_replay(monkeypatch, tmp_path, capsys, overrides, flags=()):
     """Run a config for real and return the path of the result it saved.
 
     An override of `None` drops the key.
@@ -6121,7 +6121,7 @@ def _saved_replay(monkeypatch, tmp_path, capsys, overrides):
     merged = {**_REPLAY_BASE, **overrides}
     config.write_text(json.dumps({k: v for k, v in merged.items() if v is not None}))
     out = tmp_path / "out"
-    argv = [str(config), "--no-env-file", "--output-dir", str(out)]
+    argv = [str(config), "--no-env-file", "--output-dir", str(out), *flags]
     monkeypatch.setattr(sys, "argv", ["llm-preflight", *argv])
     with contextlib.suppress(SystemExit):  # a failed validation still saves
         cli.main()
@@ -6176,6 +6176,14 @@ def _saved_replay(monkeypatch, tmp_path, capsys, overrides):
             [],
         ),
         (_two_prompts("a", "b", ["a", "b"]), "prompts[1].prompt", []),
+        (
+            {
+                "prompt": _AS_MASKED,
+                "prompts": [{"name": "config-prompt", "prompt": _MASKABLE}],
+            },
+            "prompts[0].prompt",
+            ["--prompt", "config-prompt"],
+        ),
     ],
 )
 def test_replay_refuses_masked_text_and_sends_nothing(
@@ -6228,21 +6236,25 @@ _WRITTEN = "Replace names by [REDACTED], then reply with ok"
 
 
 @pytest.mark.parametrize(
-    "overrides",
+    ("overrides", "flags"),
     [
-        {"prompt": _WRITTEN},
-        {
-            "prompt": None,
-            "prompts": [{"name": "a", "prompt": _WRITTEN}],
-            "profiles": ["a"],
-        },
+        ({"prompt": _WRITTEN}, []),
+        (
+            {
+                "prompt": None,
+                "prompts": [{"name": "a", "prompt": _WRITTEN}],
+                "profiles": ["a"],
+            },
+            [],
+        ),
+        ({"prompts": [{"name": "a", "prompt": _WRITTEN}]}, ["--prompt", "a"]),
     ],
 )
 def test_replay_sends_a_prompt_that_holds_the_word_as_written(
-    tmp_path, monkeypatch, capsys, overrides
+    tmp_path, monkeypatch, capsys, overrides, flags
 ):
     bodies = _passing_stream(monkeypatch, tmp_path)
-    result = _saved_replay(monkeypatch, tmp_path, capsys, overrides)
+    result = _saved_replay(monkeypatch, tmp_path, capsys, overrides, flags)
     bodies.clear()
     argv = ["--replay", str(result), "--no-env-file", "--no-save"]
     monkeypatch.setattr(sys, "argv", ["llm-preflight", *argv])
@@ -6274,6 +6286,8 @@ def test_replay_refuses_a_prompt_that_holds_the_word_and_a_masked_key(
     "overrides",
     [
         {"name": _MASKABLE},
+        {"approvals": [{"note": _MASKABLE}], "removals": [{"note": _MASKABLE}]},
+        {"prompts": [{"name": "a", "prompt": "x", "description": _MASKABLE}]},
         {
             "prompt": None,
             "prompts": [{"name": "sk-SK", "prompt": "Reply with ok"}],
@@ -6297,6 +6311,23 @@ def test_replay_ignores_masked_names_and_headers(
     bodies = _passing_stream(monkeypatch, tmp_path)
     result = _saved_replay(monkeypatch, tmp_path, capsys, overrides)
     assert "[REDACTED]" in result.read_text()
+    bodies.clear()
+    argv = ["--replay", str(result), "--no-env-file", "--no-save"]
+    monkeypatch.setattr(sys, "argv", ["llm-preflight", *argv])
+
+    cli.main()
+
+    assert bodies
+
+
+def test_replay_ignores_the_masked_name_of_a_prompt_run(tmp_path, monkeypatch, capsys):
+    bodies = _passing_stream(monkeypatch, tmp_path)
+    name = "sk-greeting"
+    overrides = {"prompts": [{"name": name, "prompt": "Reply with ok"}]}
+    result = _saved_replay(monkeypatch, tmp_path, capsys, overrides, ["--prompt", name])
+    assert json.loads(result.read_text())["source_config"]["prompt_name"] == (
+        "[REDACTED]"
+    )
     bodies.clear()
     argv = ["--replay", str(result), "--no-env-file", "--no-save"]
     monkeypatch.setattr(sys, "argv", ["llm-preflight", *argv])

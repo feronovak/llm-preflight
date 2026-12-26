@@ -150,19 +150,20 @@ sent, names every masked place (such as `request.system_prompt`) and asks you to
 run the config itself. This covers prompts, system prompts, request options,
 validation, fixtures and masked key names, in every mode (`--dry-run`,
 `--doctor`, `--contract-check` and the others). With `--env`, or a recorded
-environment, only the config as that environment leaves it is checked. Config,
-model and prompt names, `profiles`, `aliases`, and model `headers` and
-`base_url` are not part of this check; the route rules above cover
-routes and headers.
+environment, only the config as that environment leaves it is checked. These
+places are not part of this check: the config name, model names, prompt names
+(`prompt_name` too), prompt descriptions, `approvals`, `removals`, `discovery`,
+`profiles`, `aliases`, and model `headers` and `base_url`. The route rules above
+cover routes and headers.
 
 A prompt whose text matches its own recorded hash was not masked, so one that
 says `[REDACTED]` as written still replays. For the top-level `prompt` that hash
-is `prompt_sha256`; for a `prompts` entry it is the `sha256` of the
-`provenance.prompts` row with the same name. The result cannot show this for
-other text, so
-`[REDACTED]` that you wrote in a system prompt, request option or validation is
-refused too. So is a `prompts` entry that holds it and did not run in the saved
-run, also when `--prompt` or `--tests` picks another one.
+is `prompt_sha256`; for a `prompts` entry of a run that used `--prompt` or test
+profiles it is the `sha256` of the `provenance.prompts` row with the same name.
+The result cannot show this for other text, so `[REDACTED]` that you wrote in a
+system prompt, request option or validation is refused too. So is a `prompts`
+entry that holds it and did not run in the saved run, also when `--prompt` or
+`--tests` picks another one.
 
 ## Top-level fields
 

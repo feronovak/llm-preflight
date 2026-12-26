@@ -602,8 +602,8 @@ def replay_config(
 
 # Not sent, or put back or refused by their own rules.
 _UNCHECKED_MASKS = re.compile(
-    r"name|environments|aliases|discovery|profiles\[\d+\]|prompts\[\d+\]\.name"
-    r"|models\[\d+\]\.(name|headers|base_url)"
+    r"(prompt_)?name|environments|aliases|discovery|approvals|removals|profiles\[\d+\]"
+    r"|prompts\[\d+\]\.(name|description)|models\[\d+\]\.(name|headers|base_url)"
 )
 
 
@@ -628,10 +628,14 @@ def _masked_paths(value: Any, path: str = "") -> Iterator[tuple[str, str | None]
 def refuse_masked_text(config: dict[str, Any], result: dict[str, Any]) -> None:
     """Refuse a replay that would use `[REDACTED]` for text the result masked.
 
-    A prompt with its own recorded hash holds that word as written.
+    A prompt the run sent, with its own recorded hash, holds that word as written.
     """
     provenance = result.get("provenance")
     rows = provenance.get("prompts") if isinstance(provenance, dict) else None
+    chosen = result.get("selection")
+    by_name = isinstance(chosen, dict) and chosen.get("prompt")
+    if not (by_name or result.get("settings", {}).get("profiles")):
+        rows = None  # it sent only the top-level prompt, under no entry's name
     as_run = {"prompt": [result.get("prompt_sha256")]}
     for index, prompt in enumerate(config.get("prompts") or []):
         as_run[f"prompts[{index}].prompt"] = [

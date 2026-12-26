@@ -205,7 +205,7 @@ All notable changes to this project are documented here.
 - Call-site check: with thinking on, a refused `temperature`, `top_p` or `top_k` is at most `may_break` (since 2.34.0).
 - Call-site check: effort is read only with `disabled` or `between_tools` thinking; elsewhere it is not checked (since 2.34.0).
 - In a request option, a string under a credential-like key is masked even if it is no credential, so changing it keeps the same fingerprint.
-- The source scan gives no verdict behind `azure/`, `azure_ai/`, `bedrock/`, `vertex_ai/` or `openrouter/`, and misses an unquoted ID in a YAML list inside a list or after an item in brackets, so `--ci` can exit 0 (since 2.32.5).
+- The source scan gives no verdict behind `azure/`, `bedrock/`, `vertex_ai/`, `openrouter/` and the like, and misses some unquoted IDs in YAML lists, so `--ci` can exit 0 (since 2.32.5).
 - The source scan reads the first line of a plain YAML value that goes on as the whole value, so `--ci` can exit 1 or 3 on a sentence (since 2.32.5).
 - A broken or hostile file can make the source scan take many seconds (since 2.32.6).
 - 14 retired-model rows go stale on 2027-01-15 and 2027-01-16; `migrate` and `retirement-pr` then skip them (since 2.32.6).

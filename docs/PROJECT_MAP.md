@@ -19,6 +19,7 @@ Where code lives, and what each area is responsible for.
 | `llm_preflight/private_files.py` | atomic owner-only (0600) file writes that refuse a symbolic link |
 | `llm_preflight/attestation.py` | proof-of-preflight: attest a saved result, verify a record, gate a tree |
 | `llm_preflight/contract_draft.py` | draft an output contract from a project's Python models or a JSON Schema file, reading the code with `ast` only |
+| `llm_preflight/draft_classes.py` | index the classes a project declares and work out which one a name means, for `draft-contract` |
 | `llm_preflight/migrate.py` | provider-named replacements for retired models, a candidate config and one bounded smoke |
 | `llm_preflight/retirement_pr.py` | replace retiring literal model IDs in a repository and write the pull request body with a verdict |
 | `llm_preflight/scan/` | the source scan: which files are read (`files`), the audit (`audit`), where a model is named (`positions`, `formats`, `yaml`, `python`), the SDK calls (`calls`) and the constants other files change (`changes`) |

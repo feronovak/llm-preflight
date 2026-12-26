@@ -61,10 +61,8 @@ executable explicitly. The same server also starts as
 release that includes the `mcp` subcommand, which is the command a registry-driven client derives from `server.json`. Keep the
 workspace argument and client-side tool approval enabled.
 
-`validate_config` advertises every JSON type accepted for the optional
-configuration `name`, including numbers, booleans, objects and arrays. It
-preserves the configured label and applies the existing secret redaction; the
-other response fields retain their types. Prefer a string for a readable label.
+`validate_config` returns the configuration `name` as a string, or `null` when
+it is not set, with secrets redacted. A `name` of another type is refused.
 
 For `2026-07-28` requests, `server/discover`, `tools/list`, `resources/list`
 and `resources/read` return `resultType: "complete"`, `ttlMs: 0` and

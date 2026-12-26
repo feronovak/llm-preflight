@@ -691,8 +691,10 @@ With `--run`, which needs `--output` pointing at the candidate already written, 
 
 A replacement the snapshot has no row for is reported as `unknown`, never as
 active. With `--ci`, `migrate` exits 1 for a retired model and 3 for retiring
-or `alias_unmapped`; a `stale` row on an active model only warns unless you add
-`--require-fresh-data`, with the [models data file exceptions](#exit-codes). Without `--ci` it exits 0. A bad config exits 2.
+or `alias_unmapped`; a `stale` row on an active model reviewed at most 90 days
+ago only warns unless you add `--require-fresh-data`, with the
+[models data file exceptions](#exit-codes). Without `--ci` it exits 0. A bad
+config exits 2.
 
 `migrate` also lists the calls to change with the model ID, under `call_sites`
 (see [calls that still break after a swap](#calls-that-still-break-after-a-swap)):

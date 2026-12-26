@@ -219,7 +219,7 @@ def end_unsaved(failed: runner.SaveFailed) -> NoReturn:
 
 
 def raise_limit_breach(plan: dict[str, Any]) -> None:
-    """Fail a non-interactive dry run the way the live run would."""
+    """Fail a dry run the way the live run would."""
     violations = plan["budget_limits"]["violations"]
     if violations:
         raise ValueError(violations[0])

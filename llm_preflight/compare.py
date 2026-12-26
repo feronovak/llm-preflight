@@ -16,6 +16,7 @@ from .config import LIMIT_KEYS, validate_config_shape
 from .decision import legacy_cost_evidence
 from .model_data import OVERLAY_SOURCE
 from .pricing import PRICE_FIELDS
+from .providers import unsupported_provider
 from .redaction import REDACTED, mask_base_url, mask_unlisted_base_url, printable
 from .runner import result_model_name
 
@@ -575,6 +576,8 @@ def replay_config(
         for pricing in [ledger_row(model)]
     ]
     for model in config["models"]:
+        if model.get("base_url") is None and unsupported_provider(model):
+            model.pop("base_url", None)  # the run names the provider, not the null
         model.update(
             _file_headers(
                 model, source, matching_source_model(model, result["source_config"])

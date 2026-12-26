@@ -24,7 +24,8 @@ _ESCAPE = r'\\[\\"]'
 # An apostrophe inside a word, as in `don't` or `don''t`, opens no string, and
 # two of them inside a string do not end it.
 _YAML_QUOTED = re.compile(
-    r"(?<![\w'])(?:\"(?:[^\"\\]|\\.)*\"|'[^']*(?:''[^']*)*'(?!'))"
+    # The quote comes first, so that a line is searched for quotes only.
+    r"\"(?<![\w']\")(?:[^\"\\]|\\.)*\"|'(?<![\w']')[^']*(?:''[^']*)*'(?!')"
     rf"|{_ESCAPE}"
 )
 # The first text of each line that has any.
@@ -43,8 +44,13 @@ _DECORATION = r"(?:[&!][^\s\[\]{},]*\s+)"
 _DECORATED = re.compile(rf"^{_DECORATION}+(?![|>\s])")
 _YAML_ITEM = re.compile(r"(?P<indent>[ \t]*)-[ \t]+(?P<item>.*)")
 _YAML_MAPPING = re.compile(r"(?:[^'\"\[{]*?|(?:" + STRING + r")[ \t]*):(?:\s|$)")
+# A nested item with no brackets in it, passed over in one step.
+_NO_MARK = r"[^\[\]{}\"'#]*"
+_NESTED = re.compile(
+    rf"[\[{{]{_NO_MARK}(?:(?:\"[^\"\\\[\]{{}}#]*\"|'[^'\[\]{{}}#]*'){_NO_MARK})*[\]}}]"
+)
 _FLOW_TOKEN = re.compile(
-    r"(?P<comment>(?<!\S)#[^\n]*)|(?P<punct>[\[\]{},])"
+    rf"(?P<skip>(?<!\S)#[^\n]*|{_NESTED.pattern})|(?P<punct>[\[\]{{}}])"
     rf"|{_DECORATION}*(?:(?P<string>{STRING})"
     r"|(?P<bare>[^\s\[\]{},'\"#][^\[\]{},#\r\n]*))"
 )
@@ -356,7 +362,8 @@ def _follow_line(code: str, depth: int, node: bool) -> tuple[int, int | None, bo
             code = code[:position].rstrip()
             break
         gap = code[end:position]
-        starts = _starts_node(
+        # A closing bracket and a comma are read alike wherever they are.
+        starts = character not in "]}," and _starts_node(
             gap, node, first=not end, in_flow=depth > 0, keyed=end == closed > 0
         )
         # A string that opens a block line may be a key, whatever came before.
@@ -383,6 +390,8 @@ def _follow_line(code: str, depth: int, node: bool) -> tuple[int, int | None, bo
 
 def _starts_node(gap: str, node: bool, first: bool, in_flow: bool, keyed: bool) -> bool:
     """Whether a node may start after `gap`, the text that follows a token."""
+    if not gap or gap.isspace():
+        return node
     words = gap.split()
     while words and words[-1].startswith(("&", "!")):  # anchors and tags
         words.pop()
@@ -467,22 +476,28 @@ def _yaml_value(text: str, offset: int, rest: str, key: str) -> Iterator[Hit]:
 def _flow_hits(text: str, offset: int, key: str) -> Iterator[Hit]:
     """The scalar items of a `[...]` list, which may span lines.
 
-    What is in brackets inside it is passed over, up to two deep: a list that
-    never closes would else be read to the end of the file for every key.
+    What is in brackets inside it is passed over, up to two deep. In a list that
+    never closes, the `[` after a later `key:` ends the reading, since that list
+    is read on its own.
     """
     depth = 0
     for token in _FLOW_TOKEN.finditer(text, offset):
-        if token.lastgroup == "punct":
-            depth += {"[": 1, "{": 1, "]": -1, "}": -1}.get(token.group(), 0)
+        kind = token.lastgroup
+        if kind == "punct":
+            depth += 1 if token[0] in "[{" else -1
             if not 0 <= depth <= 2:
                 return
-        elif depth:
+        elif depth or kind == "skip":
             continue
-        elif token.lastgroup == "string":
+        elif kind == "string":
             yield quoted_hit(token.start("string"), token["string"], key)
-        elif token.lastgroup == "bare":
+        else:
             value, start = token["bare"].rstrip(), token.start("bare")
-            if value.casefold() not in YAML_NOT_TEXT:
+            if value.endswith(":"):  # the key of what follows, and no ID
+                end = token.end()
+                if text.startswith(("[", "{"), end) and not _NESTED.match(text, end):
+                    return
+            elif value.casefold() not in YAML_NOT_TEXT:
                 yield Hit(start, start + len(value), value, key)
 
 

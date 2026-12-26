@@ -2605,6 +2605,21 @@ def test_a_list_is_read_past_a_nested_item(tmp_path, text):
     assert "gpt-4" in _ids(tmp_path, "c.yaml", text)
 
 
+@pytest.mark.parametrize("item", ["[b]", "['b']"])
+def test_a_list_is_read_past_a_keyed_item(tmp_path, item):
+    report = _found(tmp_path, "c.yaml", f"models: [a: {item}, gpt-4]\n")
+
+    assert [found["model"] for found in report["references"]] == ["gpt-4"]
+    assert report["unresolved"] == []
+
+
+def test_a_later_list_is_read_once(tmp_path):
+    report = _found(tmp_path, "c.yaml", "models: [{a: b},\nmodels: [gpt-4]\n")
+
+    assert [found["model"] for found in report["references"]] == ["gpt-4"]
+    assert report["unresolved"] == []
+
+
 def test_an_id_below_its_key_in_a_flow_is_read(tmp_path):
     assert _ids(tmp_path, "c.yaml", "a: {primary:\n  gpt-4, b: 2}\n") == ["gpt-4"]
     assert _ids(tmp_path, "c.yaml", "a: {note: use\n  gpt-4, b: 2}\n") == []
@@ -2628,7 +2643,10 @@ def test_a_byte_order_mark_hides_no_first_line(tmp_path, name, text):
     assert len(_ids(tmp_path, name, text)) == 1
 
 
-@pytest.mark.parametrize("piece", ["models: [{a: b},\n", "models: [{\n"])
+@pytest.mark.parametrize(
+    "piece",
+    ["models: [{a: b},\n", "models: [{\n", "models: [{a: 'b'},\n", "{a: '"],
+)
 def test_nested_and_unclosed_lists_take_linear_time(
     tmp_path, assert_linear_time, piece
 ):

@@ -79,9 +79,10 @@ A model is found by where it is, not only by its name:
   AI `GenerativeModel("...")` and LangChain `init_chat_model("...")`.
 - `.env.example`, `.env.sample`, `.env.template` and `.env.dist`: `KEY=value`
   lines, also with `export`, read as above. An unquoted value is read only when
-  the line ends after it or a comment follows. No other env file is read as
-  `KEY=value` lines: a folder scan does not read it, and one given as the path
-  is searched for quoted known IDs only.
+  the line ends after it or a comment follows. A folder scan
+  reads no other env file. One given as the path is read the same way if its
+  name ends in `.example`, `.sample`, `.template` or `.dist`; any other is
+  searched for quoted known IDs only.
 - Anywhere else, a bundled ID, or a name that starts like a known family (such
   as `gpt-` or `claude-`), when it is a whole quoted string, a whole unquoted
   YAML value (under a key, as a list item, on the line after its key, or in
@@ -203,8 +204,10 @@ only in a comment counts. It does not see:
   model key the list is one skipped value;
 - an unquoted YAML ID in a list directly inside a list (`- - ID`, `- [ID]`), and
   unquoted text in other formats than YAML and env templates;
-- in a YAML list, an ID without a model key that follows an item nested more
-  than two brackets deep, such as `gpt-4` in `models: [{a: {b: [c]}}, gpt-4]`;
+- in a YAML list, an ID after a nested item that is more than two brackets
+  deep, such as `gpt-4` in `models: [{a: {b: {c: [d]}}}, gpt-4]`, or that has a
+  bracket inside a quoted string; the same goes for an item such as
+  `a: [[b]]`;
 - the values of a mapping under a model key, such as `model:` with `name: …`
   below it: they get no verdict, unless the value is a known ID, as above. A value of one word is counted as skipped; a label of several
   words is not counted, unless it is a template such as `{{ .Values.model }}`. Deeper levels, and lists of mappings,

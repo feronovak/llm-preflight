@@ -171,9 +171,12 @@ for a model that is already planned is skipped and adds a
 Supported provider names are `openai`, `anthropic`, `gemini`, `xai`,
 `openrouter`, `deepseek`, `qwen`, `zai`, `moonshot`, `minimax`, `mistral`, `meta`, `cohere`,
 `foundry`, `bedrock`, `typesafe`, `openai_compatible`, and `mock`.
-A model with `adapter: openai_responses` may use any other name; it needs a
-`base_url`. Without that adapter, `--dry-run` and `--doctor` refuse any other
-name.
+A model with `adapter: openai_responses` may use any other name. Without that
+adapter, live runs, `--dry-run`, `--doctor` and MCP refuse any other name.
+`openai_compatible` (also the provider of a model that names none) and any other
+name used with that adapter have no default `base_url`, so the model must set
+one; without it, the same commands and tools refuse the config and no model is
+sent a request.
 Native `zai`, `foundry` and `bedrock` text runs are supported; their catalogues
 are not implemented, so they cannot be `discovery` providers.
 `foundry` requires `base_url` (`https`, ending `/openai/v1`) and accepts an

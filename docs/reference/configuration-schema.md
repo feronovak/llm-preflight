@@ -13,8 +13,9 @@ setting, such as `unknown setting 'request.max_token'` or
 `'environments.ci.warmups' must be a non-negative integer, got "0"`: exit 2,
 `gate` exits 3 with `config_error`, and an MCP tool returns an error. A number or
 boolean written as text is the wrong type. `null` is accepted only for `name`,
-`prompt`, `validation`, a model's `name`, `api_key_env`, `context_length` and
-`max_output_tokens`, a price, `pricing_tiers` and a tier's
+`prompt`, `validation`, a model's `name`, `api_key_env`, `context_length`,
+`max_output_tokens`, `created`, `owned_by` and `catalog_metadata`, a `discovery`
+source's `api_key_env`, a price, `pricing_tiers` and a tier's
 `up_to_input_tokens`, `pricing_metadata` and its keys, and the values `stop_on`
 lists.
 

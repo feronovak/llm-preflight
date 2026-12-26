@@ -763,6 +763,7 @@ def _paid_run(
     from . import catalog, runner
     from . import plan as planning
     from .config import require_prompt_selection
+    from .providers import require_supported_providers
 
     confirmed = arguments.get("confirm_paid_run") is True
     if not confirmed:
@@ -791,6 +792,7 @@ def _paid_run(
                 error=True,
                 standard=standard,
             )
+    require_supported_providers(config)
     # Models are sent only after an answer that named them; listing sends now.
     models_too = config.get("models", []) if confirmed else []
     if refused := _refused_routes([*config.get("discovery", []), *models_too]):

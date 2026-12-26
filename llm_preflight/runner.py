@@ -64,6 +64,7 @@ from .profiles import (
     json_parsing_policy,
     normalize_golden,
 )
+from .providers import require_supported_providers
 from .redaction import mask_base_urls, redact_secrets, without_private_fields
 
 
@@ -1126,6 +1127,7 @@ def paid_run(
     """
     from . import plan as planning
 
+    require_supported_providers(config)
     if resolved is None:
         notes: list[dict[str, str]] = []
         resolved = (resolve_models(config, notes=notes), notes)

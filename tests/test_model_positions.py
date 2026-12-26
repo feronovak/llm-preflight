@@ -2697,6 +2697,20 @@ def test_a_line_with_many_keys_takes_linear_time(tmp_path, assert_linear_time):
         ("claude-3-opus:\n  image: app\n", [(1, "claude-3-opus:")]),
         ("models:\n  image: app\n  other: gpt-4o\n", [(2, "app"), (3, "gpt-4o")]),
         ("env:\n- name: MODEL\nimage: app\nvalue: gpt-4o\n", [(4, "gpt-4o")]),
+        ("- gpt-4o:\n", [(1, "gpt-4o:")]),
+        ("k: [gpt-4o]\n", [(1, "gpt-4o")]),
+        ("k:\n  gpt-4o\n", [(2, "gpt-4o")]),
+        ("models:\n  k: v\n", [(2, "v")]),
+        ("model_x:\n  - v\n", [(2, "v")]),
+        ("- k: v\n  gpt-4o\n", [(2, "gpt-4o")]),
+        ("name: MODEL\nvalue: x\n", [(2, "x")]),
+        ("name: MODEL\n  - - k: v\nvalue: 'gpt-4o'\n", [(3, "gpt-4o")]),
+        ("  name: MODEL\nk: ''\n  value: x\n", []),
+        ("  k: {a: 1,\n k: v\n  }\n- gpt-4o:\n", [(4, "gpt-4o:")]),
+        ("- |\n  - k:\n  - gpt-4o:\n", []),
+        ("k: 'open\nk: 'q'\n  - gpt-4o:\n", [(3, "gpt-4o:")]),
+        ("k: {{ x\nk: a: b\n  - gpt-4o\n{{- if x }}\n", [(3, "gpt-4o")]),
+        ("k: > y\n  k: {value: o3, z: 1}\n  model: gpt-4o\n", [(3, "gpt-4o")]),
     ],
     ids=[
         "before-a-nested-list",
@@ -2705,9 +2719,52 @@ def test_a_line_with_many_keys_takes_linear_time(tmp_path, assert_linear_time):
         "a-known-id-as-a-bare-key",
         "below-a-listing-key",
         "after-an-env-name",
+        "bare-key-in-a-list",
+        "known-id-in-a-flow",
+        "known-id-below-a-key",
+        "entry-below-models",
+        "item-below-a-model-key",
+        "text-below-an-item",
+        "env-pair",
+        "env-pair-around-nested-items",
+        "env-name-left-behind",
+        "after-an-open-flow",
+        "inside-a-block-item",
+        "after-an-open-string",
+        "after-an-open-template",
+        "flow-below-a-block-mark",
     ],
 )
 def test_ordinary_lines_change_no_position(text, expected):
     found = scan_positions(text, ".yaml")
 
     assert [(p.line, p.value) for p in found] == expected
+
+
+_ENTRY = (
+    '- id: item\n  tags: [x, y, {z: 1}]\n  title: "a quoted text"\n'
+    "  note: some plain text\n  env:\n  port: 80\n"
+)
+
+
+@pytest.mark.parametrize(
+    ("block", "blocks", "limit"),
+    [(_ENTRY, 300, 10), ("- some text\n", 1_000, 29)],
+    ids=["entries", "list-of-text"],
+)
+def test_an_ordinary_yaml_file_takes_few_calls_per_line(
+    count_calls, block, blocks, limit
+):
+    text = "model: gpt-4o\n" + block * blocks
+    scan_positions(text, ".yaml")  # imports and caches are not counted
+
+    calls = count_calls(lambda: scan_positions(text, ".yaml"))
+
+    assert calls / text.count("\n") < limit
+
+
+def test_strings_behind_the_keys_are_not_located(count_calls):
+    text = "models: [{a: 'b c'},\n" * 300
+    scan_positions(text, ".yaml")
+
+    assert count_calls(lambda: scan_positions(text, ".yaml"), only="span") == 0

@@ -947,18 +947,6 @@ def _calls_per_line(tmp_path, count_calls, name, text):
     return calls / text.count("\n")
 
 
-_PLAIN_YAML = (
-    '- name: item\n  image: "repo/app"\n  env:\n    - port: 80\n'
-    "  note: some plain text\n  timeout: 30  # seconds\n"
-)
-
-
-def test_an_ordinary_yaml_file_takes_few_calls_per_line(tmp_path, count_calls):
-    text = "model: gpt-4o\n" + _PLAIN_YAML * 300
-
-    assert _calls_per_line(tmp_path, count_calls, "a.yaml", text) < 32
-
-
 def test_a_python_file_takes_few_calls_per_line(tmp_path, count_calls):
     block = (
         "def ask_{n}(client, prompt):\n"

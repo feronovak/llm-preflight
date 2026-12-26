@@ -19,7 +19,7 @@ steps:
       package-version: "2.34.1"
 ```
 
-The Action installs the exact `package-version` input. If PyPI does not yet serve that version, the install step retries for about 10 minutes (30 attempts, 20 s apart), then fails with `PyPI does not yet serve llm-preflight==<version>` (exit 1). The current repository
+The Action installs the exact `package-version` input. If PyPI does not yet serve that version, the install step retries for about 10 minutes (30 attempts, 20 s apart), then fails with `PyPI does not yet serve llm-preflight==<version>, or its wheel does not match the pinned hash` (exit 1). The default version is installed only if its wheel matches the SHA-256 written in `action.yml`. Any other version is installed as given, with a warning that its hash was not checked. The current repository
 source defaults to `2.34.1`; each release tag defaults to the package version of the release before it. The `v2.22.1` release tag retains the `2.22.0`
 default, so the example sets the input explicitly. The default execution path
 makes no provider generation request. For a non-mock config, the `--doctor`

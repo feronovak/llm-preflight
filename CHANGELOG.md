@@ -25,6 +25,11 @@ All notable changes to this project are documented here.
 
 ### Changed
 
+- Breaking: one request attempt now ends as a `timeout` after 30 minutes, or after `timeout_seconds` if that is longer. Before, a reply that kept arriving slowly had no time limit.
+- Breaking: the source audit no longer reads a `.py` file over 2 MiB or another file over 16 MiB. It counts them in `files_unreadable`, so the audit is `inconclusive` and `--ci` exits 3 where it could exit 0.
+- A provider request now connects to the address that passed the public-host check, instead of looking the name up again. With a proxy nothing changes.
+- The GitHub Action installs its default `package-version` only if the wheel matches a pinned SHA-256. For another version it warns that the hash was not checked.
+- The `retirement-pr` pull request body keeps every path and model ID inside its cell, and marks a replacement that has no retirement row as `not verified: no retirement row`. In its `--json` output such a swap also has `replacement_status: "unknown"`.
 - Breaking: one rule now decides whether a model failed, everywhere. `attest` now counts a test as failed when its saved summary has no `requests` count, or, for a model without profiles, when it has a `valid_output_rate` below 1 or a sample with `failure_category` `incompatible_catalog_type`; with a saved `pass` decision it then refuses the result with exit 2. `report` and `attest` refuse `"valid_output_rate": null` with exit 2 and `saved result valid_output_rate must be between 0 and 1`, where they could accept it or print a Python type error. `attest` also refuses `"samples": null` with exit 2, for a model with profiles too, where it could accept one. See [the decision contract](docs/reference/decision.md).
 - Breaking: with `--ci`, a retirement row reviewed more than 90 days ago now exits 3 in `--audit-source`, `--doctor`, `--dry-run` and `migrate`. Before, it was a warning and exited 0. There is no flag to turn this off: update llm-preflight, or add a reviewed row in a file named with `--models-data`. A `.llm-preflight/models.json` found by default cannot clear it. `--require-fresh-data` still exits 3 from day 31. The first line of their text output now gives the review date and age of the oldest bundled row. See [exit codes](docs/guides/retirements.md#exit-codes).
 - Breaking: with `--ci --fail-on-call-sites`, a `.llm-preflight/models.json` found by default no longer clears a call the bundled data reports as breaking, by a call rule, a model's behaviour or a retirement row. It now exits 1 (before, 0 or 3), and the exit line names the model and the file. Such a call shows the bundled judgement in text, and as `bundled` in JSON and the MCP `audit_source` and `migrate_plan` results. A file named with `--models-data` decides as before. See [calls that still break](docs/guides/retirements.md#calls-that-still-break-after-a-swap).
@@ -182,7 +187,6 @@ All notable changes to this project are documented here.
 - Call-site check: reads only Anthropic Messages calls in Python; no batches, raw-response calls or methods passed by reference (since 2.34.0).
 - Call-site check: with thinking on, a refused `temperature`, `top_p` or `top_k` is at most `may_break` (since 2.34.0).
 - Call-site check: effort is read only with `disabled` or `between_tools` thinking; elsewhere it is not checked (since 2.34.0).
-- `retirement-pr`: a backtick or pipe in a file path breaks the swap table of the pull request body (since 2.33.0).
 - A value directly under a credential-like key is masked even if it is no credential, so changing it keeps the same fingerprint.
 - The source scan misses a retired ID in some layouts, such as a YAML Kubernetes `env` pair with an unquoted value, so `--ci` can exit 0 (since 2.32.5).
 - A broken or hostile file can make the source scan take many seconds (since 2.32.6).

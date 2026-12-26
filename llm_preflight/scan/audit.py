@@ -48,6 +48,9 @@ _NOTES = [
 _ROUTE_WORDS = {"openrouter", "models", *ROUTE_PROVIDERS}
 # What follows an ID that Vertex AI dates itself.
 _VERTEX_DATE = re.compile(r"@[0-9]{8}(?![0-9])")
+# Larger files are not read, to bound memory; lock files are often over 1 MiB.
+_PYTHON_BYTES = 2 * 1024 * 1024
+_FILE_BYTES = 16 * 1024 * 1024
 
 
 def _is_finding(item: dict[str, Any]) -> bool:
@@ -114,8 +117,12 @@ def scan_source(
     unreadable = 0
     unparsed = 0
     for file_path in files:
-        # One file that is not UTF-8 or may not be read leaves the rest audited.
+        # One file too large, not UTF-8 or not readable leaves the rest audited.
+        python_file = file_path.suffix.casefold() == ".py"
+        limit = _PYTHON_BYTES if python_file else _FILE_BYTES
         try:
+            if file_path.stat().st_size > limit:
+                raise OSError("over the size limit")
             text = file_path.read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError):
             unreadable += 1
@@ -126,7 +133,7 @@ def scan_source(
         found, built = _scan_text(text, file_path.suffix, shown, current)
         references.extend(found)
         unresolved.extend(built)
-        if file_path.suffix.casefold() == ".py":
+        if python_file:
             made = read_calls(text, shown)
             unparsed += made is None
             python.append((shown, text, made or []))

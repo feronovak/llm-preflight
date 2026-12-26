@@ -1,6 +1,7 @@
 import json
 import os
 import shutil
+import signal
 import subprocess
 import sys
 from datetime import date
@@ -1855,3 +1856,26 @@ def test_unverified_replacement_is_marked(tmp_path):
     assert len(marked) == 1
     assert "| `gpt-6-luna` not verified: no retirement row |" in marked[0]
     assert "claude-3-opus" in body
+
+
+@pytest.mark.parametrize(
+    "signum", [signal.SIGINT, signal.SIGTERM], ids=lambda s: s.name
+)
+def test_signal_stops_the_paid_check_and_keeps_what_finished(
+    rows, stop_on_first_request, repo, monkeypatch, capsys, signum
+):
+    line = _line(monkeypatch, capsys, repo)
+    checkout = _main_checkout(repo)
+    before = (checkout / "app.py").read_text()
+    sent = stop_on_first_request(signum)
+
+    code, result, err = _approve(monkeypatch, capsys, checkout, line, "--no-env-file")
+
+    assert code == 128 + signum and result is None
+    assert len(sent) == 1
+    assert f"stopped ({signum.name}): 1 of 1 requests finished" in err
+    (saved,) = (checkout.parent / "res").glob("*.json")
+    assert json.loads(saved.read_text())["cancelled"]["signal"] == signum.name
+    # An approved run edits nothing, and a stopped one must not replace the body.
+    assert (checkout / "app.py").read_text() == before
+    assert "paid check not approved" in _body(repo)

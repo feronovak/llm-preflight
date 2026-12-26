@@ -171,7 +171,8 @@ def test_every_bundled_priced_starter_fits_its_cost_cap():
         budget = plan.estimate_budget(starter)
         assert starter["max_estimated_cost_usd"] == 0.05
         assert starter["max_requests"] == 3
-        if (budget["maximum_estimated_cost_usd"] or 0) > 0.05:
+        assert budget["maximum_estimated_cost_usd"] is not None, f"{provider}:{model}"
+        if budget["maximum_estimated_cost_usd"] > 0.05:
             over.append(f"{provider}:{model}")
         limit = starter["request"]["max_output_tokens"]
         assert limit == 128 or (provider, model) == ("openai", "gpt-6.2-cyber")

@@ -354,19 +354,20 @@ def init_main(argv: list[str]) -> None:
             parser.error(
                 "--template provider requires --provider, --model and --api-key-env"
             )
+        # Read before anything is written: an invalid file stops the command.
+        overlay = common.load_models_data(parser, None)
         try:
             if args.env_file is not None:
                 resolve_config_env_file(args.path, {"env_file": str(args.env_file)})
-            config = _provider_starter_config(
-                args.provider,
-                args.model,
-                args.api_key_env,
-                str(args.env_file) if args.env_file is not None else None,
-            )
+            with model_data.applied(overlay):
+                config = _provider_starter_config(
+                    args.provider,
+                    args.model,
+                    args.api_key_env,
+                    str(args.env_file) if args.env_file is not None else None,
+                )
         except ValueError as exc:
             parser.error(str(exc))
-        # Read before anything is written: an invalid file stops the command.
-        overlay = common.load_models_data(parser, None)
         live = True
     if args.path.exists() and not args.force:
         parser.error(f"{args.path} already exists; refusing to overwrite it")

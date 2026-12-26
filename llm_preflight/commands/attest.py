@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 from pathlib import Path
 
 from .. import retirements as retirement_data
 from ..attestation import attest_result, default_record_path
+from ..compare import is_network_path
 from . import common
 
 
@@ -36,16 +38,17 @@ def attest_main(argv: list[str]) -> None:
     parser.add_argument("--json", action="store_true", help="print path and record")
     args = parser.parse_args(argv)
     output = args.output or default_record_path(args.result)
-    if output.exists() and args.result.exists() and output.samefile(args.result):
-        raise ValueError(f"{output} is the result itself; refusing to replace it")
+    _refuse_replacing(output, args.result, "the result itself")
     if output.exists() and not args.force:
         raise ValueError(f"{output} already exists; refusing to overwrite it")
-    record, local_reason = attest_result(
+    record, local_reason, recorded = attest_result(
         args.result,
         config_path=args.config,
         environ=os.environ,
         today=retirement_data.today_utc(),
     )
+    if output.exists():
+        _refuse_replacing_config(output, args.config, recorded)
     common.write_json(output, record, force=args.force)
     if args.json:
         print(
@@ -62,3 +65,23 @@ def attest_main(argv: list[str]) -> None:
     )
     print(f"Saved preflight record to {output}")
     print(f"Result: {record['predicate']['result']} · origin: {origin}")
+
+
+def _refuse_replacing(output: Path, source: Path | None, role: str) -> None:
+    if source and output.exists() and source.exists() and output.samefile(source):
+        raise ValueError(f"{output} is {role}; refusing to replace it")
+
+
+def _refuse_replacing_config(
+    output: Path, given: Path | None, recorded: str | None
+) -> None:
+    role = "the benchmark config"
+    _refuse_replacing(output, given, role)
+    if not recorded:
+        return
+    # With --config, the recorded path is not otherwise opened: do not reach
+    # another host for it, nor fail on one this user cannot check.
+    if given and is_network_path(recorded) and not is_network_path(str(output)):
+        return
+    with contextlib.suppress(OSError):
+        _refuse_replacing(output, Path(recorded), role)

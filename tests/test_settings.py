@@ -534,6 +534,58 @@ def test_exact_must_be_text(
     )
 
 
+@pytest.mark.parametrize("place", ["top", "prompt"])
+@pytest.mark.parametrize("golden", ["", "  ", "\n\t", "\u00a0"])
+def test_blank_golden_is_refused(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    place: str,
+    golden: str,
+) -> None:
+    _assert_refused_before_a_request(
+        tmp_path,
+        capsys,
+        monkeypatch,
+        _rule_in(place, {"golden": golden}),
+        ".golden must be a non-empty string",
+    )
+
+
+@pytest.mark.parametrize("place", ["top", "prompt"])
+@pytest.mark.parametrize(
+    ("values", "index"),
+    [
+        ([" "], 0),
+        (["billing", ""], 1),
+        (["billing", "  "], 1),
+        (["billing", 1], 1),
+    ],
+)
+def test_blank_allowed_value_is_named(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    place: str,
+    values: list[object],
+    index: int,
+) -> None:
+    _assert_refused_before_a_request(
+        tmp_path,
+        capsys,
+        monkeypatch,
+        _rule_in(place, {"allowed_values": values}),
+        f".allowed_values[{index}] must be a non-empty string",
+    )
+
+
+@pytest.mark.parametrize(
+    "rule", [{"golden": " billing "}, {"allowed_values": ["billing", " technical "]}]
+)
+def test_padded_expected_values_load(tmp_path: Path, rule: dict[str, Any]) -> None:
+    assert load_prepared_config(_write(tmp_path, {**_base(), "validation": rule}))
+
+
 @pytest.mark.parametrize("number", [float("nan"), float("inf"), float("-inf"), 10**400])
 @pytest.mark.parametrize(
     ("key", "message"),
@@ -1188,6 +1240,8 @@ _REFUSED_ON_LOAD = [
     ({"validation": {"nope": 1}}, "nope"),
     ({"validation": {"exact": 1}}, "exact"),
     ({"validation": {"numeric_answer": float("nan")}}, "numeric_answer"),
+    ({"validation": {"golden": " "}}, "golden"),
+    ({"validation": {"allowed_values": ["a", " "]}}, "allowed_values[1]"),
     ({"presets": ["nope"]}, "nope"),
     ({"warmups": -1}, "warmups"),
     ({"timeout_seconds": 0}, "timeout_seconds"),

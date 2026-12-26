@@ -4520,6 +4520,15 @@ def test_a_mock_row_that_sends_is_not_free(tmp_path, sent, arguments):
     assert sent == []
 
 
+def test_mcp_diff_is_not_ok_when_neither_result_has_a_model(tmp_path):
+    (tmp_path / "e.json").write_text('{"models": []}')
+    arguments = {"baseline": "e.json", "current": "e.json"}
+    result = _tool(tmp_path, "diff_baseline", arguments)["result"]
+    report = result["structuredContent"]
+    assert (result["isError"], report["ok"]) == (False, False)
+    assert "nothing was compared: no model is in both results" in report["warnings"]
+
+
 _NETWORK_VARIABLES = (
     "HTTP_PROXY",
     "HTTPS_PROXY",

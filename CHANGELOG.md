@@ -75,6 +75,7 @@ All notable changes to this project are documented here.
 ### Fixed
 
 - The `error:` line for a JSON file nested too deeply now names that file. Before, most commands printed Python's recursion text, which named no file. The exit code is unchanged.
+- Breaking: `--diff` and `--baseline`, and the MCP tool `diff_baseline`, no longer report `ok: true` when neither result has a model, so `--diff --ci` on two such results exits 1 (before, 0). Whenever no model is in both results, `warnings` now says `nothing was compared: no model is in both results`. See [baseline comparison JSON](docs/reference/results.md#baseline-comparison-json).
 - On a terminal whose encoding cannot print a character, such as an ASCII one, the command line now writes it as a JSON escape (`\u2022`), so printed JSON still parses, and keeps its usual exit code. Before, `--dry-run` and `--audit-source` failed with a codec error, and a finished run ended in a traceback instead of its report.
 - A `--max-age-days` value of `verify` or `gate` that is not a whole number now names the accepted value, 1 to 3650.
 - The `init --provider foundry` and `bedrock` errors now link to the online guide instead of naming an example file that a pip install does not include.

@@ -18,11 +18,13 @@ from .positions import (
     split_lines,
 )
 
+# An escaped quote opens no string; trying each takes quadratic time.
+_ESCAPE = r'\\[\\"]'
 # An apostrophe inside a word, as in `don't`, opens no string.
-_YAML_QUOTED = re.compile(rf"(?<!\w)(?:{STRING})")
+_YAML_QUOTED = re.compile(rf"(?<!\w)(?:{STRING})|{_ESCAPE}")
 # The first text of each line that has any.
 _CONTENT_LINE = re.compile(r"^([ \t]*)(\S[^\r\n]*)", re.MULTILINE)
-_YAML_COMMENT = re.compile(rf"(?P<string>{STRING})|(?<!\S)#")
+_YAML_COMMENT = re.compile(rf"(?P<string>{STRING}|{_ESCAPE})|(?<!\S)#")
 _YAML_KEY = re.compile(
     r"(?:^[ \t]*(?:-[ \t]+)*|[{,][ \t]*)"
     r"(?P<key>\"[^\"]*\"|'[^']*'|[^\s:#{}\[\],'\"&*!|>-][^\s:#{}\[\],'\"]*)"
@@ -31,11 +33,15 @@ _YAML_KEY = re.compile(
 _SPACES = re.compile(r"\s*")
 _FLOW_END = re.compile(r"[,}\]]")
 _YAML_DECORATION = re.compile(r"(?:[&!][^\s\[\]{},]*[ \t]*)*")
+# An anchor or tag with a value after it.
+_DECORATION = r"(?:[&!][^\s\[\]{},]*\s+)"
+_DECORATED = re.compile(rf"^{_DECORATION}+(?![|>\s])")
 _YAML_ITEM = re.compile(r"(?P<indent>[ \t]*)-[ \t]+(?P<item>.*)")
 _YAML_MAPPING = re.compile(r"(?:[^'\"\[{]*?|(?:" + STRING + r")[ \t]*):(?:\s|$)")
 _FLOW_TOKEN = re.compile(
-    rf"(?P<string>{STRING})|(?P<comment>(?<!\S)#[^\n]*)|(?P<punct>[\[\]{{}},])"
-    r"|(?P<bare>[^\s\[\]{},'\"#][^\[\]{},#\r\n]*)"
+    r"(?P<comment>(?<!\S)#[^\n]*)|(?P<punct>[\[\]{},])"
+    rf"|{_DECORATION}*(?:(?P<string>{STRING})"
+    r"|(?P<bare>[^\s\[\]{},'\"#][^\[\]{},#\r\n]*))"
 )
 # What can open or close a flow collection or a string, or start a comment.
 _NODE_TOKEN = re.compile(r"[\[\]{},\"'#]")
@@ -60,6 +66,9 @@ _TEMPLATE_OPEN = re.compile(r"\{[{%]|(?<!\$)\{#")  # `${#x}` is a shell length
 _TEMPLATE_ENDS = {"{{": "}}", "{%": "%}", "{#": "#}"}
 # Every character but the ones that end a line.
 _NO_LINE_END = re.compile("[^\r\n\x0b\x0c\x1c-\x1e\x85\u2028\u2029]")
+# What may follow a quoted scalar on its line. A quote inside a template ends
+# no scalar, as in `"{{ include "name" . }}"`.
+_SCALAR_END = re.compile(r"\s*(?:[,\]}:#]|$)")
 _YAML_ENTRY = re.compile(
     r"[ \t]*(?P<key>\"[^\"]*\"|'[^']*'|[^\s:#\"'\[\]{}-][^\s:#]*)[ \t]*:[ \t]+"
     r"(?P<value>\S.*)"
@@ -75,19 +84,38 @@ def _without_comment(line: str) -> str:
     return line
 
 
+def _text_spans(text: str) -> Iterator[tuple[int, int, int]]:
+    """Where strings and comments start and end, and where their lines end."""
+    for offset, line in split_lines(text):
+        if "{" in line and ("'" in line or '"' in line or "#" in line):
+            comment = len(_without_comment(line))
+            end = offset + len(line)
+            for quoted in _YAML_QUOTED.finditer(line, 0, comment):
+                if _SCALAR_END.match(line, quoted.end()):
+                    yield offset + quoted.start(), offset + quoted.end(), end
+            yield offset + comment, end, end
+
+
 def _without_templates(text: str) -> str:
     """The text with each template span as plain letters, at the same offsets.
 
-    An opener whose closer never comes is left as it is.
+    An opener whose closer never comes is left as it is, and so is one in a
+    string or comment whose closer is on a later line: it is text.
     """
     parts: list[str] = []
     copied = position = 0
-    missing: set[str] = set()
+    ends: dict[str, int] = {}  # the next closer of each kind; -1 when none is left
+    spans: list[tuple[int, int, int]] | None = None  # for a closer on a later line
     while opener := _TEMPLATE_OPEN.search(text, position):
         start, closer = opener.start(), _TEMPLATE_ENDS[opener[0]]
-        found = -1 if closer in missing else text.find(closer, start + 2)
-        if found < 0:
-            missing.add(closer)
+        found = ends.get(closer, 0)
+        if 0 <= found < start + 2:
+            found = ends[closer] = text.find(closer, start + 2)
+        if spans is None and len(text[start : found + 1].splitlines()) > 1:
+            spans = list(_text_spans(text))
+        index = bisect_right(spans or [], (start, len(text))) - 1
+        _, end, line_end = spans[index] if spans and index >= 0 else (0, 0, 0)
+        if found < 0 or start < end and line_end <= found:
             position = start + 1
             continue
         position = found + 2
@@ -167,9 +195,9 @@ def yaml_hits(text: str) -> Iterator[Hit]:
             if item_indent in (None, indent):
                 listing = (key, key_indent, indent)
                 if not _YAML_MAPPING.match(item["item"]):
-                    yield from _yaml_value(
-                        text, offset + item.start("item"), item["item"], key
-                    )
+                    rest = _DECORATED.sub("", item["item"])
+                    start = offset + item.end("item") - len(rest)
+                    yield from _yaml_value(text, start, rest, key)
         elif (
             next_line
             and listing
@@ -353,9 +381,20 @@ def _plain_value(code: str, start: int, in_flow: bool) -> str:
     return code[start : stop.start() if stop else None].rstrip()
 
 
+def _pair_values(text: str, offset: int) -> Iterator[Hit]:
+    """The entries of a `{...}`, without the anchors and tags of bare ones."""
+    for hit in pair_hits(text, offset, yaml=True):
+        rest = _DECORATED.sub("", hit.value)
+        if rest == hit.value or text[hit.start - 1] in "\"'":
+            yield hit
+        else:
+            found = _yaml_value(text, hit.end - len(rest), rest, hit.key)
+            yield from map(nested_hit, found)
+
+
 def _entry_hits(offset: int, entry: re.Match[str]) -> Iterator[Hit]:
-    value, key = entry["value"], entry["key"].strip("\"'")
-    start = offset + entry.start("value")
+    value = _DECORATED.sub("", entry["value"])
+    key, start = entry["key"].strip("\"'"), offset + entry.end("value") - len(value)
     if value.startswith(("'", '"')):
         if quoted := re.match(STRING, value):
             yield nested_hit(quoted_hit(start, quoted[0], key))
@@ -375,7 +414,7 @@ def _yaml_value(text: str, offset: int, rest: str, key: str) -> Iterator[Hit]:
         yield from _flow_hits(text, offset + 1, key)
     elif rest.startswith("{"):
         if names_model(key):
-            yield from pair_hits(text, offset, yaml=True)
+            yield from _pair_values(text, offset)
     elif rest.casefold() not in YAML_NOT_TEXT:
         yield Hit(offset, offset + len(rest), rest, key)
 
@@ -386,11 +425,11 @@ def _flow_hits(text: str, offset: int, key: str) -> Iterator[Hit]:
         if token.lastgroup == "punct" and token.group() != ",":
             return
         if token.lastgroup == "string":
-            yield quoted_hit(token.start(), token.group(), key)
+            yield quoted_hit(token.start("string"), token["string"], key)
         elif token.lastgroup == "bare":
-            value = token.group().rstrip()
+            value, start = token["bare"].rstrip(), token.start("bare")
             if value.casefold() not in YAML_NOT_TEXT:
-                yield Hit(token.start(), token.start() + len(value), value, key)
+                yield Hit(start, start + len(value), value, key)
 
 
 _YAML_EXPLICIT_KEY = re.compile(r"[ \t]*(?:-[ \t]+)*\?[ \t]+['\"]")

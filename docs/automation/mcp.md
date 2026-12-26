@@ -434,15 +434,15 @@ file. A live run needs approval in one of two ways:
   config, env-file path, models or maximum cost changed, and after a restart.
   Any other answer sends no model request and is a tool error; with
   `discovery`, the question itself has already sent catalog requests with the
-  provider key. A `discovery` source whose `base_url` is not its provider's
-  own, which for `openai_compatible` is any `base_url`, gets no question:
-  listing its models would send the key to that host, so the reply is a tool
-  error that names the masked host and nothing is sent. Only
-  `confirm_paid_run: true`, after the user approved that host, runs such a
-  config. A model whose `base_url` is not its provider's own is named
-  with its masked host. A config that a run would refuse for its validation
+  provider key, so a `discovery` source needs the
+  [server's start flags](#where-keys-may-go) for another host or key variable.
+  A model gets the question anyway, which names its masked host when it is not
+  its provider's own and the variable its `api_key_env` names when that is not
+  the provider's default. A config that a run would refuse for its validation
   fixtures or a missing prompt selection is refused without a question.
-- **`confirm_paid_run: true`.** It starts the run without a question. On
+- **`confirm_paid_run: true`.** It starts the run without a question, so both
+  models and `discovery` sources are held to
+  [where keys may go](#where-keys-may-go). On
   standard `2025-06-18` clients it is the only way. It is an
   agent-supplied boolean, not proof of user approval. Keep client-side tool
   approval enabled and require an explicit user instruction in the agent's
@@ -452,10 +452,40 @@ A live run reads the config-adjacent `.env.production` or an explicit
 workspace-relative environment file, and both resolved paths must remain
 inside the workspace (including after symlink resolution). With the server's
 own question, the file is also read before the question, because listing a
-config's `discovery` models needs the provider key. It is not read, and no
-model is listed, when a `discovery` source has a custom `base_url`. Keys already supplied to
+config's `discovery` models needs the provider key. It is not read, and nothing
+is sent, when the run is refused for [where keys may go](#where-keys-may-go). Keys already supplied to
 the MCP client process remain available. Mock runs, and standard-protocol
 calls without `confirm_paid_run`, do not load environment files.
+
+### Where keys may go
+
+A config in the workspace picks each `base_url` and `api_key_env`, so the server
+does not take them on trust. With `confirm_paid_run: true` every model and
+`discovery` source, and before the server's own question every `discovery`
+source, must use:
+
+- **The provider's own host.** For Bedrock that is an exact
+  `https://bedrock-runtime.<region>.amazonaws.com/openai/v1` route. Foundry and
+  `openai_compatible` have no host of their own. Another provider's host, or a
+  regional host that is not the default (such as Qwen's in China), is not its
+  own.
+- **The provider's default key variable**, or none (`api_key_env` absent, `null`
+  or empty). `openai_compatible` has no default variable.
+
+Otherwise the reply is a tool error that names each masked host and variable,
+nothing is sent and the env file is not read. Only the person who starts the
+server can allow more, with two repeatable flags in the server's `args`:
+
+```json
+"args": ["--workspace", "/absolute/path/to/repository",
+         "--allow-host", "llm.example.com",
+         "--allow-key-env", "TEAM_OPENAI_KEY"]
+```
+
+`--allow-host` takes an exact host name, without scheme, port or path.
+`--allow-key-env` takes a variable name. An allowed host or variable counts for
+every provider and config the server runs, so an allowed host can receive any
+provider's default key. No tool argument or config can add to either list.
 
 A live run's result is saved to `results/` in the workspace, in the same
 files a command-line run writes, and `result_path` in the reply names the JSON

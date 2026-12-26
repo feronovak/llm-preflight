@@ -8,7 +8,6 @@ from collections.abc import Mapping
 from typing import Any
 
 from .redaction import REDACTED, mask_base_urls, redact_secrets
-from .retirements import models_data_flag
 
 SCHEMA_VERSION = 1
 SAFE_NEXT_COMMAND = "llm-preflight CONFIG --doctor --json"
@@ -162,6 +161,9 @@ def _dry_run_flags(result: dict[str, Any]) -> list[str] | None:
 def _safe_next_command(
     result: dict[str, Any], *, contract_failure: bool = False
 ) -> str:
+    # Here, not at the top: it loads the model data, which start-up does without.
+    from .retirements import models_data_flag
+
     path = result.get("source_config_path")
     suffix = "--doctor --json"
     if contract_failure and isinstance(path, str) and path:

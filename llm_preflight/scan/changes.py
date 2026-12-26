@@ -6,7 +6,7 @@ import ast
 import re
 from collections.abc import Callable, Iterator
 from collections.abc import Set as AbstractSet
-from pathlib import PurePath
+from pathlib import Path, PurePath
 
 from .calls import Call, Outside, item_read, only_sends
 from .python import called_name, dotted_name, keyword_value, literal_text, parse_python
@@ -196,12 +196,22 @@ def outside_changes(
                     yield dotted[:-1], dotted[-1], kind
 
 
+def read_again(file: Path) -> str | None:
+    """The text of a file the scan has read; None if it is gone since."""
+    try:
+        return file.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return None
+
+
 def changed_outside(
-    calls: list[Call], sources: dict[str, str], root: str
+    calls: list[Call], sources: dict[str, Path], root: str
 ) -> dict[str, Outside]:
     """By path, the module constants of `calls` that a scanned file changes.
 
     `sources` are the scanned Python files, and `root` the scanned directory's name.
+    Their texts are read again here: keeping them all would take the memory of
+    the whole project.
     """
     wanted: dict[str, set[str]] = {}
     for call in calls:
@@ -217,8 +227,9 @@ def changed_outside(
     stems = {modules[path][-1] for path in wanted}
     known = set(modules.values()) - {(root,)}  # the scanned directory itself
     found: dict[str, dict[str, set[str]]] = {}
-    for path, text in sources.items():
-        if not any(spells(text) for spells in spelled):
+    for path, file in sources.items():
+        text = read_again(file)
+        if text is None or not any(spells(text) for spells in spelled):
             continue
         init = ("__init__",) if _is_package(path) else ()
         changes = set(outside_changes(text, modules[path] + init, root, stems))

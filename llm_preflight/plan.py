@@ -316,6 +316,13 @@ _PROVIDER_ADDED_TOKENS = {
 _DEFAULT_ADDED_TOKENS = 32
 
 
+# Added once to a request that defines tools, for the instructions a provider
+# adds by itself. Anthropic publishes 804 at most (platform.claude.com, pricing,
+# "Tool use pricing", read 2026-12-26); this leaves half again over it. No other
+# provider publishes a figure, so for them it is an assumption.
+_TOOL_INSTRUCTION_TOKENS = 1250
+
+
 # The author prefix of an OpenRouter model ID, for the providers listed above.
 _OPENROUTER_AUTHORS = {
     "anthropic": "anthropic",
@@ -327,19 +334,26 @@ _OPENROUTER_AUTHORS = {
 }
 
 
-def _added_tokens(model: dict[str, Any]) -> int:
+def _added_tokens(model: dict[str, Any], options: dict[str, Any]) -> int:
     """The allowance for one request; a routed model gets its author's."""
     provider = str(model.get("provider", "openai_compatible"))
     if provider == "openrouter":
         # "~author/name-latest" is OpenRouter's alias form.
         author = str(model.get("model", "")).lstrip("~").partition("/")[0]
         provider = _OPENROUTER_AUTHORS.get(author.lower(), provider)
-    return _PROVIDER_ADDED_TOKENS.get(provider, _DEFAULT_ADDED_TOKENS)
+    allowance = _PROVIDER_ADDED_TOKENS.get(provider, _DEFAULT_ADDED_TOKENS)
+    sent = sent_provider_options(model, options)
+    # `functions` is the older spelling of `tools`.
+    if sent.get("tools") or sent.get("functions"):
+        allowance += _TOOL_INSTRUCTION_TOKENS
+    return allowance
 
 
-def _max_input_tokens(model: dict[str, Any], *texts: str) -> int:
+def _max_input_tokens(
+    model: dict[str, Any], options: dict[str, Any], *texts: str
+) -> int:
     """Upper bound on input: a text token covers at least one UTF-8 byte."""
-    return _added_tokens(model) + sum(
+    return _added_tokens(model, options) + sum(
         len(text.encode("utf-8", "surrogatepass")) for text in texts if text
     )
 
@@ -439,6 +453,7 @@ def _request_costs(
         expected_tokens,
         _max_input_tokens(
             model,
+            options,
             prompt,
             _system_text(system_prompt, ensure_ascii=False),
             _options_text(model, options),

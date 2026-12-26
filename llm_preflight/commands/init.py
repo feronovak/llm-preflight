@@ -172,7 +172,26 @@ def _provider_starter_config(
     }
     if env_file is not None:
         config["env_file"] = env_file
+    _fit_output_limit(config)
     return config
+
+
+def _fit_output_limit(config: dict[str, Any]) -> None:
+    """Lower the output limit of a starter that its own cost cap would refuse."""
+    from .. import plan
+
+    request = config["request"]
+    default = request["max_output_tokens"]
+    # 16 is the smallest limit the OpenAI Responses API accepts.
+    for limit in range(default, 15, -1):
+        request["max_output_tokens"] = limit
+        try:
+            cost = plan.estimate_budget(config)["maximum_estimated_cost_usd"]
+        except ValueError:
+            break  # --doctor and --dry-run report why the request is refused
+        if cost is None or cost <= config["max_estimated_cost_usd"]:
+            return
+    request["max_output_tokens"] = default
 
 
 def _write_env_example(path: Path, api_key_env: str) -> None:
@@ -335,19 +354,20 @@ def init_main(argv: list[str]) -> None:
             parser.error(
                 "--template provider requires --provider, --model and --api-key-env"
             )
+        # Read before anything is written: an invalid file stops the command.
+        overlay = common.load_models_data(parser, None)
         try:
             if args.env_file is not None:
                 resolve_config_env_file(args.path, {"env_file": str(args.env_file)})
-            config = _provider_starter_config(
-                args.provider,
-                args.model,
-                args.api_key_env,
-                str(args.env_file) if args.env_file is not None else None,
-            )
+            with model_data.applied(overlay):
+                config = _provider_starter_config(
+                    args.provider,
+                    args.model,
+                    args.api_key_env,
+                    str(args.env_file) if args.env_file is not None else None,
+                )
         except ValueError as exc:
             parser.error(str(exc))
-        # Read before anything is written: an invalid file stops the command.
-        overlay = common.load_models_data(parser, None)
         live = True
     if args.path.exists() and not args.force:
         parser.error(f"{args.path} already exists; refusing to overwrite it")

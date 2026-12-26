@@ -88,10 +88,27 @@ what it adds directly.
 The figures for `xai`, `minimax`, `moonshot`, `anthropic`, `gemini` and `qwen`,
 and the 32 for `deepseek`, `mistral`, `openai`, `openrouter` and `zai`, come from
 the [recorded runs](observed-model-comparison.md) and leave a margin over them.
-No recorded run covers any other provider, so its 32 is an assumption. The
-recorded runs used no tools: a provider may add instructions of its own when a
-request defines them. Another gateway or an `openai_compatible` endpoint gets 32
-and may add more, depending on the model behind it.
+No recorded run covers any other provider, so its 32 is an assumption. Another
+gateway or an `openai_compatible` endpoint gets 32 and may add more, depending on
+the model behind it.
+
+A provider also adds instructions of its own when a request defines tools. A
+request whose sent `provider_options` hold a non-empty `tools` or `functions`
+gets 1250 more input tokens in the maximum, once a request, whatever the number
+of tools, the provider or `tool_choice`. The definitions are still counted by
+their bytes, and the estimated cost does not change. The recorded runs used no
+tools, so this figure does not come from them:
+
+- Published: Anthropic lists 285 to 804 tokens by model and `tool_choice`, on top
+  of the definitions
+  ([tool use pricing](https://platform.claude.com/docs/en/about-claude/pricing),
+  read 2026-12-26). 1250 leaves half again over the most.
+- Assumed: the same page has no row for the Fable and Mythos models, and no
+  `any` or `tool` figure for Opus 5.5, Opus 5.6, Sonnet 5.5 and Sonnet 5.6.
+- Assumed: every other provider. OpenAI says functions are added to the system
+  message and billed as input, with no figure
+  ([function calling](https://developers.openai.com/api/docs/guides/function-calling),
+  read 2026-12-26). We found no figure for the others, so one can add more.
 
 Some settings leave both figures unknown, and a run with
 `max_estimated_cost_usd` is then refused:

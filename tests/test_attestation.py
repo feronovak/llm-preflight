@@ -14,6 +14,7 @@ import pytest
 from llm_preflight import attestation, cli, runner
 from llm_preflight import config as settings
 from llm_preflight.catalog import resolve_models
+from llm_preflight.commands import run as run_command
 from llm_preflight.config import load_config
 from llm_preflight.contracts import provenance, selection_fingerprint, value_fingerprint
 from llm_preflight.decision import build_decision
@@ -3508,8 +3509,16 @@ def test_gate_blocks_a_tests_record_made_before_the_inherited_rule(
     assert (code, report["reason_code"]) == (1, "contract_changed")
 
 
-def test_gate_under_prompt_judges_profiles_by_the_top_level_rule(
-    monkeypatch, capsys, tmp_path
+@pytest.mark.parametrize(
+    ("counts", "reason_code"),
+    [
+        ({"repetitions": 1, "suite_repetitions": 1}, "contract_changed"),
+        ({}, "selection_changed"),
+    ],
+    ids=["equal-counts", "default-counts"],
+)
+def test_gate_blocks_a_prompt_record_whose_run_sent_the_profiles(
+    monkeypatch, capsys, tmp_path, counts, reason_code
 ):
     class Client:
         model = {"base_url": "https://example.test/v1"}  # noqa: RUF012
@@ -3529,10 +3538,11 @@ def test_gate_under_prompt_judges_profiles_by_the_top_level_rule(
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(runner, "create_client", lambda model, timeout: Client())
     config = {
+        **counts,
         "validation": {"exact": "beta"},
         "profiles": ["b"],
         "prompts": [
-            {"name": "a", "prompt": "A.", "validation": {"exact": "alpha"}},
+            {"name": "a", "prompt": "A."},
             {"name": "b", "prompt": "B."},
         ],
         "models": [
@@ -3546,23 +3556,32 @@ def test_gate_under_prompt_judges_profiles_by_the_top_level_rule(
         ],
     }
     _config(tmp_path, config)
-    with monkeypatch.context() as ci:
+
+    def record(patch, output):
         for variable, value in GITHUB.items():
-            ci.setenv(variable, value)
-        code, _, err = _run(
-            ci, capsys, "benchmark.json", "--prompt", "a", "--no-env-file"
-        )
+            patch.setenv(variable, value)
+        arguments = ("benchmark.json", "--prompt", "a", "--output-dir", output)
+        code, _, err = _run(patch, capsys, *arguments, "--no-env-file")
         assert code == 0, err
-        (result,) = (tmp_path / "results").glob("*.json")
-        code, _, err = _run(ci, capsys, "attest", result)
+        (result,) = (tmp_path / output).glob("*.json")
+        code, _, err = _run(patch, capsys, "attest", result)
         assert code == 0, err
-    gate = ("--records", "results", "--prompt", "a")
-    assert _gate(monkeypatch, capsys, *gate)[1]["reason_code"] == "fresh_pass"
 
-    _config(tmp_path, {**config, "validation": {"exact": "gamma"}})
-    code, report = _gate(monkeypatch, capsys, *gate)
+    current = settings.select_custom_prompt
+    with monkeypatch.context() as earlier:
+        # Earlier versions kept `profiles`, so the run sent them instead.
+        def keep_profiles(loaded, name):
+            return {**current(loaded, name), "profiles": loaded["profiles"]}
 
-    assert (code, report["reason_code"]) == (1, "contract_changed")
+        earlier.setattr(run_command, "select_custom_prompt", keep_profiles)
+        record(earlier, "old")
+    code, report = _gate(monkeypatch, capsys, "--records", "old", "--prompt", "a")
+    assert (code, report["reason_code"]) == (1, reason_code)
+
+    with monkeypatch.context() as ci:
+        record(ci, "new")
+    code, report = _gate(monkeypatch, capsys, "--records", "new", "--prompt", "a")
+    assert (code, report["reason_code"]) == (0, "fresh_pass")
 
 
 def test_discovered_routes_decide_how_a_profile_request_is_built(tmp_path):

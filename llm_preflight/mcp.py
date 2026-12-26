@@ -267,8 +267,8 @@ def _expected(schema: dict[str, Any]) -> str:
 
 def _arguments(name: str, arguments: Any) -> dict[str, Any]:
     """`arguments` checked against the tool's declared input schema. An unknown
-    tool or a call of the wrong shape is a protocol error; a wrong value is a
-    tool error the caller can correct."""
+    tool or `arguments` that is no object is a protocol error; a wrong key or
+    value is a tool error the caller can correct."""
     tool = next((item for item in mcp_schema.tools() if item["name"] == name), None)
     if tool is None:
         raise ProtocolError(-32602, f"unknown tool: {name}")
@@ -276,10 +276,15 @@ def _arguments(name: str, arguments: Any) -> dict[str, Any]:
         raise ProtocolError(-32602, "tool arguments must be an object")
     schema = tool["inputSchema"]
     declared = schema["properties"]
-    if set(arguments) - set(declared) or set(schema.get("required", ())) - set(
-        arguments
-    ):
-        raise ProtocolError(-32602, "tool arguments do not match the declared schema")
+    wrong = [f"unknown argument: {key}" for key in arguments if key not in declared]
+    wrong += [
+        f"missing argument: {key}"
+        for key in schema.get("required", ())
+        if key not in arguments
+    ]
+    if wrong:
+        accepted = ", ".join(declared)
+        raise ValueError(f"{'; '.join(wrong)}; {name} accepts: {accepted}")
     for key, value in arguments.items():
         if not _valid(value, declared[key]):
             raise ValueError(f"{key} must be {_expected(declared[key])}")
@@ -321,6 +326,17 @@ def _relative_text(text: str, workspace: Path) -> str:
         text = re.sub(_ROOT_START + escaped + r"(?:/|\\\\|\\)", "", text)
         text = re.sub(_ROOT_START + escaped + r"(?![\w.\-/\\])", ".", text)
     return text
+
+
+def _error_text(exc: Exception, workspace: Path) -> str:
+    """A tool error as the caller reads it: a file error names the file and the
+    reason, without the errno."""
+    text = str(exc)
+    if isinstance(exc, OSError) and exc.strerror and isinstance(exc.filename, str):
+        from .scan.files import display_path
+
+        text = f"{display_path(exc.filename)}: {exc.strerror}"
+    return _relative_text(text, workspace)
 
 
 def _config_json(path: Path) -> Any:
@@ -509,13 +525,19 @@ def _tool_result(
     error: bool = False,
     standard: bool = False,
     summary: str | None = None,
+    brief: str | None = None,
     redact_keys: bool = True,
 ) -> dict[str, Any]:
     safe = redact_secrets(value) if redact_keys else value
-    # A summary leads the text content; the serialized JSON stays for clients
-    # that read text instead of structured content.
-    content = [{"type": "text", "text": redact_secrets(summary)}] if summary else []
-    content.append({"type": "text", "text": json.dumps(safe, sort_keys=True)})
+    # A 2026-07-28 client reads the JSON from `structuredContent`, so its text is
+    # one line: the error, the CLI's first line or else `brief`. An older client
+    # also gets the serialized JSON as text.
+    line = summary
+    if not standard:
+        line = safe["error"] if error else summary or brief
+    content = [{"type": "text", "text": redact_secrets(line)}] if line else []
+    if standard:
+        content.append({"type": "text", "text": json.dumps(safe, sort_keys=True)})
     result: dict[str, Any] = {
         "content": content,
         "structuredContent": safe,
@@ -524,6 +546,25 @@ def _tool_result(
     if not standard:
         result["resultType"] = "complete"
     return result
+
+
+def _run_line(result: dict[str, Any]) -> str:
+    # Never raises: an error here would lose the result of a paid run.
+    decision = result.get("decision") or {}
+    reason = decision.get("reason", "see structuredContent")
+    return f"Decision: {decision.get('state', 'unknown')} — {reason}"
+
+
+def _plan_line(plan: dict[str, Any]) -> str:
+    cost = plan["maximum_estimated_cost_usd"]
+    line = (
+        f"Plan: at most {plan['possible_requests']} requests, maximum estimated "
+        f"cost {'unknown' if cost is None else f'${cost:.6f}'}; retirements: "
+        f"{plan['retirements']['decision']}."
+    )
+    if violations := plan["budget_limits"]["violations"]:
+        line += " Over a limit: " + "; ".join(violations)
+    return line
 
 
 def _resources() -> list[dict[str, Any]]:
@@ -708,6 +749,7 @@ def _paid_run(
         return _tool_result(
             {**result, "result_path": path.relative_to(workspace).as_posix()},
             standard=standard,
+            brief=_run_line(result),
         )
 
 
@@ -752,6 +794,9 @@ def _call(
                 "checks": checks,
             },
             standard=standard,
+            brief=f"Config is not valid: {len(checks)} refused; see checks."
+            if checks
+            else "Config is valid.",
         )
     if name == "dry_run_plan":
         from . import plan as planning
@@ -762,12 +807,11 @@ def _call(
         require_prompt_selection(config, config.get("profiles"))
         today = retirements.today_utc()
         plan = planning.dry_run_plan(config, today=today, pricing_evidence=True)
+        output = planning.dry_run_output(plan, today)
         return _tool_result(
-            {
-                "ok": not plan["budget_limits"]["violations"],
-                **planning.dry_run_output(plan, today),
-            },
+            {"ok": not plan["budget_limits"]["violations"], **output},
             standard=standard,
+            brief=_plan_line(output),
         )
     if name == "migrate_plan":
         from . import migrate, retirements
@@ -819,9 +863,9 @@ def _call(
         current = comparison.load_saved_result(
             _path(arguments["current"], workspace), "current"
         )
-        return _tool_result(
-            comparison.compare_results(baseline, current), standard=standard
-        )
+        report = comparison.compare_results(baseline, current)
+        brief = "ok." if report["ok"] else "not ok; see models and warnings."
+        return _tool_result(report, standard=standard, brief=f"Comparison: {brief}")
     if name == "verify":
         from . import attestation, reporting, retirements
 
@@ -861,7 +905,8 @@ def _call(
             model.get("provider") != "mock" for model in config.get("models", [])
         ):
             return _paid_run(arguments, params, config, workspace, standard=standard)
-        return _tool_result(runner.run_benchmark(config), standard=standard)
+        result = runner.run_benchmark(config)
+        return _tool_result(result, standard=standard, brief=_run_line(result))
     raise ValueError(f"unknown tool: {name}")
 
 
@@ -937,7 +982,7 @@ def _response(message: dict[str, Any], workspace: Path) -> dict[str, Any] | None
                 raise
             except Exception as exc:  # noqa: BLE001 - MCP tools must return errors
                 result = _tool_result(
-                    {"error": _relative_text(str(exc), workspace)},
+                    {"error": _error_text(exc, workspace)},
                     error=True,
                     standard=standard,
                 )

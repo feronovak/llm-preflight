@@ -8,6 +8,7 @@ from datetime import date
 import pytest
 
 from llm_preflight import change_plan, cli, mcp, retirement_pr
+from llm_preflight.retirements import retirement_verdict
 from llm_preflight.scan import yaml as yaml_reader
 from llm_preflight.scan.audit import audit_source, audit_source_text
 from llm_preflight.scan.formats import naming_spans, scan_positions
@@ -2441,6 +2442,45 @@ def test_an_env_value_in_a_branch_without_a_default_is_counted(tmp_path, tail):
 
     assert report["references"] == []
     assert report["coverage"]["runtime_built"] == 1
+
+
+def test_a_repeated_id_is_judged_once(tmp_path, monkeypatch):
+    calls = []
+
+    def counted(*args):
+        calls.append(args)
+        return retirement_verdict(*args)
+
+    monkeypatch.setattr("llm_preflight.scan.audit.retirement_verdict", counted)
+    _found(tmp_path, "c.yaml", "model: codestral-2405\n")
+    once = len(calls)
+    calls.clear()
+
+    report = _found(tmp_path, "c.yaml", "model: codestral-2405\n" * 50)
+
+    assert len(report["references"]) == 50
+    assert len(calls) == once > 0
+
+
+def test_repeated_ids_keep_their_own_line_and_verdict(tmp_path):
+    lines = [
+        "model: codestral-2405",
+        "model: codestral-2405@20240529",
+        'note: "codestral-2405"',
+        'other: "codestral-2405@20240529"',
+    ] * 2
+    alone = []
+    for number, line in enumerate(lines, 1):
+        (item,) = _found(tmp_path, "c.yaml", line + "\n")["references"]
+        alone.append({**item, "line": number})
+
+    references = _found(tmp_path, "c.yaml", "\n".join(lines) + "\n")["references"]
+
+    assert references == alone
+    statuses = [item["retirement"]["status"] for item in references]
+    assert statuses == ["retired", "alias_unmapped"] * 4
+    references[0]["retirement"]["status"] = "changed"
+    assert references[1:] == alone[1:]
 
 
 def test_a_changed_env_template_asks_for_a_review(tmp_path):

@@ -7,7 +7,6 @@ import re
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import date
-from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -214,7 +213,6 @@ def _providers_holding(model: str, *tables: Any) -> set[str]:
     }
 
 
-@lru_cache(maxsize=1024)  # it reads every table: once per ID and file
 def _row_provider(model: str, today: date, prefixed: str | None) -> str | None:
     """The provider with a row for this whole ID, in any case.
 
@@ -343,11 +341,15 @@ def _scan_text(
                 }
             )
     listed = bundled_ids() | _overlay_ids()
-    _row_provider.cache_clear()  # the tables and overlay may have changed
-    references = [
-        _reference(item, display_path, today, listed, dated)
-        for item, dated in found.values()
-    ]
+    judged: dict[tuple[str, bool, bool], dict[str, Any]] = {}
+    references = []
+    for item, dated in found.values():
+        alike = (item.value, item.by_position, dated)
+        if alike not in judged:  # judging reads every table
+            judged[alike] = _reference(item, display_path, today, listed, dated)
+        made = judged[alike]
+        verdict = dict(made["retirement"])
+        references.append({**made, "line": item.line, "retirement": verdict})
     return references, unresolved
 
 

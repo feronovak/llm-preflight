@@ -12,9 +12,9 @@ from __future__ import annotations
 import re
 from bisect import bisect_left
 from collections.abc import Iterator
-from dataclasses import dataclass, replace
 from functools import lru_cache
 from itertools import accumulate
+from typing import NamedTuple
 
 from .. import pricing, retirements
 from ..model_data import BUNDLED_MODEL_FAMILIES, ROUTE_PROVIDERS
@@ -112,8 +112,7 @@ _VARIABLE_NAME = re.compile(r"[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+")
 _TEMPLATE = re.compile(r"\$\{|\{\{|\$\(|^\$[A-Za-z_]|^process\.env\b")
 
 
-@dataclass(frozen=True)
-class Position:
+class Position(NamedTuple):
     line: int
     start: int
     end: int
@@ -122,8 +121,7 @@ class Position:
     by_position: bool = True
 
 
-@dataclass(frozen=True)
-class Hit:
+class Hit(NamedTuple):
     """A value found at a model position, before it is classed."""
 
     start: int
@@ -261,7 +259,7 @@ def split_lines(text: str) -> Iterator[tuple[int, str]]:
 
 
 def nested_hit(hit: Hit) -> Hit:
-    return replace(hit, nested=True)
+    return hit._replace(nested=True)
 
 
 def quoted_hit(offset: int, quoted: str, key: str) -> Hit:

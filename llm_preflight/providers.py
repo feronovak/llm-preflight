@@ -2,6 +2,7 @@
 
 import re
 import urllib.parse
+from typing import Any
 
 # Foundry bills a deployment per type; a bundled price names the types it covers.
 FOUNDRY_DEPLOYMENT_TYPES = ("global", "data_zone", "regional")
@@ -87,6 +88,18 @@ PROVIDER_DEFAULTS = {
         "base_url": "https://mock.local/v1",
     },
 }
+
+
+def unsupported_provider(model: dict[str, Any]) -> str | None:
+    """Why no client can send to this model's provider, else None.
+
+    The `openai_responses` adapter sends to any provider name with a `base_url`.
+    """
+    provider = model.get("provider", "openai_compatible")
+    known = {*PROVIDER_DEFAULTS, "openai_compatible"}
+    if provider in known or model.get("adapter") == "openai_responses":
+        return None
+    return f"unsupported provider {provider!r}; choose {', '.join(sorted(known))}"
 
 
 def bedrock_region(base_url: object) -> str | None:

@@ -658,9 +658,13 @@ def refuse_masked_text(config: dict[str, Any], result: dict[str, Any]) -> None:
 
 
 def apply_current_limits(
-    config: dict[str, Any], source: dict[str, Any] | None, environment: Any
+    config: dict[str, Any],
+    saved: dict[str, Any],
+    source: dict[str, Any] | None,
+    environment: Any,
 ) -> None:
-    """Hold a replay to the stricter of its saved limits and the config's now."""
+    """Hold a replay to the strictest of its saved limits, those of the `--env`
+    overlay `config` already has, and the config's now."""
     current = dict(source or {})
     environments = current.get("environments")
     if isinstance(environments, dict) and isinstance(environment, str):
@@ -670,11 +674,11 @@ def apply_current_limits(
         current.update(chosen)
     limits = {key: current[key] for key in LIMIT_KEYS if key in current}
     validate_config_shape(limits)
-    for key, value in limits.items():
+    for key, value in [*saved.items(), *limits.items()]:
         # A required price check is the stricter value; a lower cap is.
         stricter = max if key == "require_current_pricing" else min
-        saved = config.get(key)
-        config[key] = value if saved is None else stricter(saved, value)
+        held = config.get(key)
+        config[key] = value if held is None else stricter(held, value)
 
 
 def load_saved_result(

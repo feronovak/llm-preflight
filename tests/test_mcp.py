@@ -4751,6 +4751,21 @@ def test_file_keys_are_gone_after_the_call(monkeypatch, tmp_path, transport, end
     assert redaction.credential_from_env("OPENAI_API_KEY") is None
 
 
+def test_validate_config_and_dry_run_plan_refuse_an_unknown_provider(tmp_path):
+    (tmp_path / "benchmark.json").write_text(
+        json.dumps({"prompt": "hi", "models": [{"provider": "opnai", "model": "m"}]})
+    )
+    arguments = {"config": "benchmark.json"}
+
+    checked = _tool_call(tmp_path, "validate_config", arguments)["result"]
+    planned = _tool_call(tmp_path, "dry_run_plan", arguments)["result"]
+
+    assert checked["structuredContent"]["ok"] is False
+    assert "unsupported provider 'opnai'" in json.dumps(checked)
+    assert planned["isError"] is True
+    assert "unsupported provider 'opnai'" in json.dumps(planned)
+
+
 def test_mcp_gate_reports_a_linked_folder_outside_the_workspace(
     proof_workspace, tmp_path_factory
 ):

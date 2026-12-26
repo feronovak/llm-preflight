@@ -441,6 +441,42 @@ def test_attest_force_never_replaces_the_result_with_its_record(
     assert (tmp_path / "results/run.json").read_bytes() == before
 
 
+@pytest.mark.parametrize("output", ["benchmark.json", "results/../benchmark.json"])
+@pytest.mark.parametrize("named", ["recorded", "given", "recorded_beside_given"])
+def test_attest_force_never_replaces_the_config_with_its_record(
+    monkeypatch, capsys, tmp_path, output, named
+):
+    monkeypatch.chdir(tmp_path)
+    config = _config(tmp_path)
+    _result(tmp_path, config)
+    flags = []
+    if named == "given":
+        path = tmp_path / "results/run.json"
+        saved = json.loads(path.read_text())
+        del saved["source_config_path"]
+        path.write_text(json.dumps(saved))
+        flags = ["--config", "benchmark.json"]
+    elif named == "recorded_beside_given":
+        (tmp_path / "copy.json").write_bytes(config.read_bytes())
+        flags = ["--config", "copy.json"]
+    before = config.read_bytes()
+
+    code, _, err = _run(
+        monkeypatch,
+        capsys,
+        "attest",
+        "results/run.json",
+        *flags,
+        "--output",
+        output,
+        "--force",
+    )
+
+    assert code == 2
+    assert "is the benchmark config; refusing to replace it" in err
+    assert config.read_bytes() == before
+
+
 def test_attest_never_overwrites_without_force_and_honours_output(
     monkeypatch, capsys, tmp_path
 ):

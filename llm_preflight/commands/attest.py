@@ -36,8 +36,7 @@ def attest_main(argv: list[str]) -> None:
     parser.add_argument("--json", action="store_true", help="print path and record")
     args = parser.parse_args(argv)
     output = args.output or default_record_path(args.result)
-    if output.exists() and args.result.exists() and output.samefile(args.result):
-        raise ValueError(f"{output} is the result itself; refusing to replace it")
+    _refuse_replacing(output, args.result, "the result itself")
     if output.exists() and not args.force:
         raise ValueError(f"{output} already exists; refusing to overwrite it")
     record, local_reason = attest_result(
@@ -46,6 +45,8 @@ def attest_main(argv: list[str]) -> None:
         environ=os.environ,
         today=retirement_data.today_utc(),
     )
+    for config in (args.config, _recorded_config(args.result)):
+        _refuse_replacing(output, config, "the benchmark config")
     common.write_json(output, record, force=args.force)
     if args.json:
         print(
@@ -62,3 +63,13 @@ def attest_main(argv: list[str]) -> None:
     )
     print(f"Saved preflight record to {output}")
     print(f"Result: {record['predicate']['result']} · origin: {origin}")
+
+
+def _refuse_replacing(output: Path, source: Path | None, role: str) -> None:
+    if source and output.exists() and source.exists() and output.samefile(source):
+        raise ValueError(f"{output} is {role}; refusing to replace it")
+
+
+def _recorded_config(result: Path) -> Path | None:
+    source = json.loads(result.read_text(encoding="utf-8")).get("source_config_path")
+    return Path(source) if isinstance(source, str) and source else None

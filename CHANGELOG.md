@@ -69,6 +69,7 @@ All notable changes to this project are documented here.
 
 ### Fixed
 
+- `attest --force` no longer replaces the benchmark config with the record: an `--output` that names the config, given with `--config` or recorded in the result, exits 2. See the [command reference](docs/reference/cli.md).
 - The `error:` line for a JSON file nested too deeply now names that file. Before, most commands printed Python's recursion text, which named no file. The exit code is unchanged.
 - On a terminal whose encoding cannot print a character, such as an ASCII one, the command line now writes it as a JSON escape (`\u2022`), so printed JSON still parses, and keeps its usual exit code. Before, `--dry-run` and `--audit-source` failed with a codec error, and a finished run ended in a traceback instead of its report.
 - A `--max-age-days` value of `verify` or `gate` that is not a whole number now names the accepted value, 1 to 3650.

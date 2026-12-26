@@ -218,6 +218,7 @@ All notable changes to this project are documented here.
 
 - `--version`, `--help` and `--audit-source` start faster: the code of a run or an audit now loads only when it is used, and `--version` and `--audit-source` load no network code.
 - A data-only release that holds a pin change is still recognised when the Action's `PINNED_SHA256` value moves with `PINNED_VERSION`.
+- The data-only release check no longer accepts lines joined by U+2028 or another non-line-feed separator as a version-only change.
 
 ### Known issues
 
@@ -232,6 +233,14 @@ All notable changes to this project are documented here.
 - A models data row for an alias the bundle does not map replaces its result with no `Overlay:` line (since 2.33.0).
 - The Action's `preflight` mode with a models data file is not verified on a real runner.
 - `draft-contract` drafts a class the file declares itself when a function imports another of that name and parses with it.
+- A prompt's own `max_tokens` loses to a run-level `max_output_tokens`, and in `--tests` or `profiles` runs with no `request` or `presets` to the default 256.
+- `retirement-pr` stops at a read-only file with exit 2, after changing earlier files and writing no body.
+- A bad discovery `include` or `exclude` pattern, or `data: null` or a row without `id` from OpenRouter, ends in a traceback.
+- Call-site check: `thinking` with `budget_tokens` and no `type` is taken to need no change, so `--fail-on-call-sites` passes.
+- `draft-contract` silently drops annotated Enum members and TypedDict keys like `_id`, and requires `Annotated[NotRequired[...]]` keys.
+- `temperature: NaN` is sent, `--env ""` is ignored, and an image set only in an environment is refused for lack of a config file.
+- The Markdown report prints `n/as` for a missing p95 latency.
+- `pricing-refresh --write` overwrites your own OpenRouter price when it has no `pricing_metadata`.
 
 ## 2.34.1 - 2026-12-24
 

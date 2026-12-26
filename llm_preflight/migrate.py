@@ -173,7 +173,14 @@ _NEXT_CANDIDATE_KEY_ENV = (
 )
 
 
-def _next_step(outcome: str, verdict: dict[str, Any], model: dict[str, Any]) -> str:
+_SELECTION_HINT = " with --prompt NAME or --tests NAME,..."
+# The outcomes whose next step ends in "run --dry-run on this config".
+_RUNS_DRY_RUN = {"replacement_in_config", "route_base_url", "route_headers"}
+
+
+def _next_step(
+    outcome: str, verdict: dict[str, Any], model: dict[str, Any], unselected: bool
+) -> str:
     if outcome == "snapshot_stale":
         overlay = active() if verdict.get("data_source") == "overlay" else None
         name = overlay.label if overlay else "llm-preflight"
@@ -183,6 +190,8 @@ def _next_step(outcome: str, verdict: dict[str, Any], model: dict[str, Any]) -> 
         return verdict["next_step"]
     if outcome == "candidate" and _custom_api_key_env(model):
         template = _NEXT_CANDIDATE_KEY_ENV
+    if unselected and outcome in _RUNS_DRY_RUN:
+        template += _SELECTION_HINT
     return template.format_map({**verdict, "command": verdict.get("next_command")})
 
 
@@ -191,6 +200,7 @@ def _entry(
     verdict: dict[str, Any],
     listed: set[tuple[str, str, str]],
     today: date,
+    unselected: bool,
 ) -> dict[str, Any]:
     outcome = _outcome(verdict, model, listed, today)
     stale = outcome == "snapshot_stale"
@@ -205,7 +215,7 @@ def _entry(
         "replacement_status": None if stale else verdict.get("replacement_status"),
         "replaced_by_existing_row": outcome == "replacement_in_config",
         "smoke": None,
-        "next_step": _next_step(outcome, verdict, model),
+        "next_step": _next_step(outcome, verdict, model, unselected),
         **output_fields(
             model_provider(model),
             model["model"],
@@ -592,7 +602,10 @@ def build_report(
         )
         for m in models
     ]
-    entries = [_entry(m, v, listed, today) for m, v in zip(models, verdicts)]
+    entries = [
+        _entry(m, v, listed, today, prompts_only(config))
+        for m, v in zip(models, verdicts)
+    ]
     warnings = []
     if "discovery" in config:
         warnings.append("discovery is ignored; only explicit models are read")

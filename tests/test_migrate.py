@@ -2091,3 +2091,45 @@ def test_prompts_with_profiles_or_prompt_still_get_a_plan(
     report = json.loads(out.out)
     assert report["plan"]["maximum_estimated_cost_usd"] is not None
     assert "run_command" in report["approval"]
+
+
+def _prompts_only(tmp_path, *models, **extra):
+    path = tmp_path / "bench.json"
+    prompts = [{"name": name, "prompt": "Reply OK."} for name in ("a", "b")]
+    config = {"name": "bench", "prompts": prompts, "models": list(models), **extra}
+    path.write_text(json.dumps(config), encoding="utf-8")
+    return path
+
+
+_RUN_STEP_MODELS = {
+    "replacement_in_config": [_m("old"), _m("new")],
+    "route_base_url": [_m("cand", base_url="https://api.example.com/v1")],
+    "route_headers": [_m("hdr", headers={"X-Team": "a"})],
+}
+
+
+@pytest.mark.parametrize("outcome", _RUN_STEP_MODELS)
+def test_prompts_only_next_step_names_a_selection(
+    rows, tmp_path, monkeypatch, capsys, outcome
+):
+    config = _prompts_only(tmp_path, *_RUN_STEP_MODELS[outcome])
+    entry = migrate.build_report(config, TODAY)["models"][0]
+
+    assert entry["outcome"] == outcome
+    assert entry["next_step"].endswith(
+        "run --dry-run on this config with --prompt NAME or --tests NAME,..."
+    )
+    for selection in (["--prompt", "a"], ["--tests", "a,b"]):
+        argv = ["llm-preflight", str(config), "--dry-run", *selection]
+        monkeypatch.setattr(sys, "argv", argv)
+        cli.main()
+        assert capsys.readouterr().out
+
+
+@pytest.mark.parametrize("selected", [{"prompt": "hi"}, {"profiles": "a"}])
+def test_next_step_is_unchanged_when_a_prompt_is_selected(rows, tmp_path, selected):
+    config = _prompts_only(tmp_path, _m("old"), _m("new"), **selected)
+
+    entry = migrate.build_report(config, TODAY)["models"][0]
+
+    assert entry["next_step"].endswith("run --dry-run on this config")

@@ -2879,6 +2879,86 @@ def test_gate_blocks_a_changed_schema_field_with_a_credential_like_name(
     )
 
 
+def _enum_in_validation(value):
+    schema = {"type": "object", "enum": [{"token_type": value}]}
+    return {"validation": {"json_schema": schema}}
+
+
+def _enum_in_prompt_validation(value):
+    prompt = {"name": "one", "prompt": "Reply.", **_enum_in_validation(value)}
+    return {"prompts": [prompt]}
+
+
+def _enum_in_tools(value):
+    parameters = {
+        "type": "object",
+        "properties": {"kind": {"type": "string", "enum": [{"token_type": value}]}},
+    }
+    tool = {"name": "record", "description": "Record.", "parameters": parameters}
+    return {"tools": [tool]}
+
+
+def _expected_in_json_set(value):
+    json_set = {"key": "items", "expected": [{"token_type": value}]}
+    return {"validation": {"json_set": json_set}}
+
+
+def _data_in_provider_options(keyword):
+    def place(value):
+        data = {"token_type": value}
+        if keyword in ("enum", "examples"):
+            data = [data]
+        reply = {"name": "reply", "schema": {"type": "object", keyword: data}}
+        response_format = {"type": "json_schema", "json_schema": reply}
+        return {
+            "request": {"provider_options": {"response_format": response_format}},
+        }
+
+    return place
+
+
+@pytest.mark.parametrize(
+    ("place", "reason_code"),
+    [
+        (_enum_in_validation, "contract_changed"),
+        (_enum_in_prompt_validation, "contract_changed"),
+        (_enum_in_tools, "contract_changed"),
+        (_expected_in_json_set, "contract_changed"),
+        *(
+            (_data_in_provider_options(keyword), "prompt_changed")
+            for keyword in ("enum", "const", "default", "example", "examples")
+        ),
+    ],
+    ids=[
+        "validation",
+        "prompt_validation",
+        "tools",
+        "json_set",
+        "enum",
+        "const",
+        "default",
+        "example",
+        "examples",
+    ],
+)
+def test_gate_blocks_a_changed_string_under_a_credential_like_name_in_expected_data(
+    monkeypatch, capsys, tmp_path, place, reason_code
+):
+    config = _config(tmp_path, {**CONFIG, **place("bearer")})
+    _attest(monkeypatch, capsys, tmp_path)
+    code, report = _gate(monkeypatch, capsys, "--records", "results")
+    assert (code, report["reason_code"]) == (0, "fresh_pass")
+
+    config.write_text(json.dumps({**CONFIG, **place("mac")}))
+    code, report = _gate(monkeypatch, capsys, "--records", "results")
+
+    assert (code, report["decision"], report["reason_code"]) == (
+        1,
+        "blocked",
+        reason_code,
+    )
+
+
 # attest --config
 
 

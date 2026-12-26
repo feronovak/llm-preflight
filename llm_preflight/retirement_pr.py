@@ -33,6 +33,7 @@ from .migrate import (
     exit_code,
     model_provider,
     model_route,
+    prompts_only,
     smoked_rows,
     unique_rows,
 )
@@ -389,11 +390,14 @@ def _contract_gap(
         return "some retiring IDs are not covered by the contract"
     candidate = report["candidate_config"] if report else None
     plan = report["plan"] if report else None
-    if candidate is None or plan is None:
-        return "the contract has no model that needs a replacement"
+    unneeded = "the contract has no model that needs a replacement"
+    if candidate is None:
+        return unneeded
     settings = candidate["config"]
-    if "prompt" not in settings and "profiles" not in settings:
+    if prompts_only(settings):
         return "the contract has only prompts; add a prompt or profiles"
+    if plan is None:
+        return unneeded
     if plan["maximum_estimated_cost_usd"] is None:
         reason = (
             planning.unknown_cost_reason(settings)

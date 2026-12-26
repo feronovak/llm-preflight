@@ -188,7 +188,7 @@ All notable changes to this project are documented here.
 - Call-site check: reads only Anthropic Messages calls in Python; no batches, raw-response calls or methods passed by reference (since 2.34.0).
 - Call-site check: with thinking on, a refused `temperature`, `top_p` or `top_k` is at most `may_break` (since 2.34.0).
 - Call-site check: effort is read only with `disabled` or `between_tools` thinking; elsewhere it is not checked (since 2.34.0).
-- A string directly under a credential-like key in a plain request option, such as `provider_options.metadata.token_type`, is masked even if it is no credential, so changing it keeps the same fingerprint.
+- In a request option, a string under a credential-like key is masked even if it is no credential, so changing it keeps the same fingerprint.
 - The source scan misses a retired ID in some layouts, such as a YAML Kubernetes `env` pair with an unquoted value, so `--ci` can exit 0 (since 2.32.5).
 - A broken or hostile file can make the source scan take many seconds (since 2.32.6).
 - 14 retired-model rows go stale on 2027-01-15 and 2027-01-16; `migrate` and `retirement-pr` then skip them (since 2.32.6).

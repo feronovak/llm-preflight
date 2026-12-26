@@ -557,6 +557,7 @@ class Overlay:
         self.prices = document.prices
         self.call_rules = document.call_rules
         self.behaviours = document.behaviours
+        self.explicit = False  # named with `--models-data`, not found by default
         self._merged: tuple[Mapping[Any, Any], Rows] | None = None
 
     def over(self, bundled: Rows) -> Rows:
@@ -574,6 +575,11 @@ _ACTIVE: Overlay | None = None
 def active() -> Overlay | None:
     """The overlay in effect, if any."""
     return _ACTIVE
+
+
+def found() -> Overlay | None:
+    """The overlay in effect when nobody named it: under `--ci` it clears nothing."""
+    return _ACTIVE if _ACTIVE and not _ACTIVE.explicit else None
 
 
 def active_label() -> str | None:
@@ -609,7 +615,9 @@ def load_overlay(path: Path, label: str) -> Overlay:
 def find_overlay(explicit: Path | None = None) -> Overlay | None:
     """The `--models-data` file, else the project file in the current directory."""
     if explicit is not None:
-        return load_overlay(explicit, str(explicit))
+        overlay = load_overlay(explicit, str(explicit))
+        overlay.explicit = True
+        return overlay
     # lexists: a dangling link is an overlay that cannot be read, not no overlay.
     if not os.path.lexists(constants.DEFAULT_OVERLAY):
         return None

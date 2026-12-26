@@ -27,7 +27,7 @@ def rows(monkeypatch):
         ("anthropic", OLD): _row("retired", NEW, retirement_date="2026-10-01"),
         ("anthropic", "claude-gone"): _row("retired", retirement_date="2026-10-01"),
         ("anthropic", NEW): _row("active"),
-        ("anthropic", "claude-quiet"): _row("active", as_of="2026-01-01"),
+        ("anthropic", "claude-quiet"): _row("active", as_of="2026-10-01"),
     }
     monkeypatch.setattr(retirements, "PUBLIC_RETIREMENTS", table)
     monkeypatch.setattr("llm_preflight.retirements.today_utc", lambda: TODAY)

@@ -950,9 +950,18 @@ def test_every_named_claude_replacement_has_a_behaviour_row():
 # Command line.
 
 
+# The CLI on the day the rows were reviewed: `--ci` blocks them once they are old.
+_AT_TODAY = (
+    "import datetime, runpy\n"
+    "from llm_preflight import retirements\n"
+    f"retirements.today_utc = lambda: datetime.date.fromisoformat('{TODAY}')\n"
+    "runpy.run_module('llm_preflight', run_name='__main__')"
+)
+
+
 def _cli(tmp_path, *args):
     return subprocess.run(
-        [sys.executable, "-m", "llm_preflight", "--no-env-file", *args],
+        [sys.executable, "-c", _AT_TODAY, "--no-env-file", *args],
         capture_output=True,
         text=True,
         check=False,

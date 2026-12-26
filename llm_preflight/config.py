@@ -865,7 +865,8 @@ def validate_config_validations(
         if "regex" in validation:
             _validate_regex(validation["regex"], f"{location}.regex")
         if "golden" in validation and (
-            not isinstance(validation["golden"], str) or not validation["golden"]
+            not isinstance(validation["golden"], str)
+            or not validation["golden"].strip()
         ):
             raise ValueError(f"{location}.golden must be a non-empty string")
         for key in ("json_object", "json_array", "no_markdown"):
@@ -886,17 +887,17 @@ def validate_config_validations(
                 )
             if not validation.get("json_array"):
                 raise ValueError(f"{location}.exact_count requires json_array")
-        if "allowed_values" in validation and (
-            not isinstance(validation["allowed_values"], list)
-            or not validation["allowed_values"]
-            or any(
-                not isinstance(value, str) or not value
-                for value in validation["allowed_values"]
-            )
-        ):
-            raise ValueError(
-                f"{location}.allowed_values must be a non-empty list of strings"
-            )
+        if "allowed_values" in validation:
+            values = validation["allowed_values"]
+            if not isinstance(values, list) or not values:
+                raise ValueError(
+                    f"{location}.allowed_values must be a non-empty list of strings"
+                )
+            for index, value in enumerate(values):
+                if not isinstance(value, str) or not value.strip():
+                    raise ValueError(
+                        f"{location}.allowed_values[{index}] must be a non-empty string"
+                    )
         if "numeric_answer" in validation and not _is_finite(
             validation["numeric_answer"]
         ):

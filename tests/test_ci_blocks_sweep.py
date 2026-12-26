@@ -1,7 +1,8 @@
 """No shape of a default data file makes `--ci` milder on a bundled shutdown.
 
-Every bundled retired or retiring ID, and every undated alias the bundle maps to
-one, is checked against every file shape below.
+Every bundled retired or retiring ID, every undated alias the bundle maps to
+one, and every undated alias it cannot map is checked against every file shape
+below.
 """
 
 import json
@@ -34,7 +35,7 @@ def _shutdown(row):
 
 
 def _aliases():
-    """Undated names the bundle maps to a retired or retiring row."""
+    """Undated names the bundle maps to a shutdown, or cannot map at all."""
     found = set()
     for provider, model in TABLE:
         suffix = retirements._DATED_SUFFIX.get(provider)
@@ -42,8 +43,10 @@ def _aliases():
             continue
         stem = suffix.sub("", model)
         for name in (stem, f"{stem}-latest", f"{stem}-0"):
-            row = retirements._match_row(TABLE, provider, name).row
-            if (provider, name) not in TABLE and row and _shutdown(row):
+            match = retirements._match_row(TABLE, provider, name)
+            unmapped = not match.row and match.row_ids
+            shutdown = match.row and _shutdown(match.row)
+            if (provider, name) not in TABLE and (unmapped or shutdown):
                 found.add((provider, name))
     return found
 
@@ -147,6 +150,7 @@ SOURCES = {
 
 def test_the_sweep_has_its_targets():
     assert ("anthropic", "claude-opus-4-1") in TARGETS
+    assert ("openai", "gpt-4o-search-preview") in TARGETS
     assert ("anthropic", "claude-sonnet-4-5") not in TABLE
 
 

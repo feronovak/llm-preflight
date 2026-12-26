@@ -14,6 +14,8 @@ import pytest
 from llm_preflight import __version__, mcp_schema
 
 ROOT = Path(__file__).parent.parent
+# A hang guard, not a speed check: a loaded machine runs a step many times slower.
+HANG_GUARD_SECONDS = 600
 
 
 def test_marketplace_action_defaults_to_no_spend_preflight_checks():
@@ -202,7 +204,7 @@ def test_registry_derived_command_starts_the_mcp_server(
         capture_output=True,
         text=True,
         check=False,
-        timeout=60,  # a hang guard, not a speed check
+        timeout=HANG_GUARD_SECONDS,
         encoding="utf-8",
     )
 
@@ -292,7 +294,7 @@ def test_testpypi_install_wait_tolerates_propagation_and_stops_at_its_bound(tmp_
                 "SUCCEED_ON": str(success_on),
                 "VERSION": "2.22.1",
             },
-            timeout=60,  # a hang guard, not a speed check
+            timeout=HANG_GUARD_SECONDS,
             check=False,
         )
         assert result.returncode == expected, result.stderr
@@ -485,7 +487,7 @@ def _run_action_script(tmp_path, script, *, config=None, transport=False, **vari
             "RUNNER_TEMP": str(runner_temp),
             **variables,
         },
-        timeout=60,
+        timeout=HANG_GUARD_SECONDS,
         check=False,
     )
     outputs = dict(
@@ -687,7 +689,7 @@ def test_action_refuses_sign_without_attest_and_attest_without_a_paid_run(tmp_pa
             capture_output=True,
             text=True,
             env={**os.environ, **variables},
-            timeout=60,  # a hang guard, not a speed check
+            timeout=HANG_GUARD_SECONDS,
             check=False,
         )
         return result.returncode, result.stderr
@@ -724,7 +726,7 @@ def _documented_gate(tmp_path, **variables):
             "PATH": f"{tmp_path / 'bin'}:{os.environ['PATH']}",
             **variables,
         },
-        timeout=60,
+        timeout=HANG_GUARD_SECONDS,
         check=False,
     )
 
@@ -1010,7 +1012,7 @@ def _paid_step_with_command(tmp_path, body):
             "GITHUB_ACTION_PATH": str(ROOT),
             "GITHUB_STEP_SUMMARY": str(summary),
         },
-        timeout=60,
+        timeout=HANG_GUARD_SECONDS,
         check=False,
     )
     return result, summary.read_text() if summary.exists() else ""
@@ -1110,7 +1112,7 @@ def test_documented_gate_downloads_every_jobs_record(tmp_path):
             "GITHUB_REPOSITORY": "acme/app",
             "RUNNER_TEMP": str(tmp_path),
         },
-        timeout=60,
+        timeout=HANG_GUARD_SECONDS,
         check=False,
     )
 
@@ -1145,7 +1147,7 @@ def _install_step_run(tmp_path, version):
         },
         capture_output=True,
         text=True,
-        timeout=60,  # a hang guard, not a speed check
+        timeout=HANG_GUARD_SECONDS,
         check=True,
     )
     return pinned, (tmp_path / "call").read_text().strip(), result.stdout

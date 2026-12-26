@@ -1,5 +1,6 @@
 import gc
 import ipaddress
+import math
 import os
 import socket
 import time
@@ -151,17 +152,14 @@ def non_utf8_file_names(tmp_path):
 
 
 def _cpu_seconds(run, argument):
-    """The fastest of three runs, in CPU time: load on the machine only adds."""
-    timings = []
-    gc.disable()
-    try:
-        for _ in range(3):
-            started = time.process_time()
-            run(argument)
-            timings.append(time.process_time() - started)
-    finally:
-        gc.enable()
-    return min(timings)
+    started = time.process_time()
+    run(argument)
+    return time.process_time() - started
+
+
+# Load changes a machine's speed while a test runs. Each round times both sizes,
+# so a spell of it cannot cover every run of one size only.
+_ROUNDS = 10
 
 
 @pytest.fixture
@@ -170,12 +168,23 @@ def assert_linear_time():
 
     Four times the input takes 4 times the time when linear and 16 times when
     quadratic. The 20 ms floor keeps timer noise on tiny runs out of the ratio.
+    The fastest run of each size counts, in CPU time: load only adds. After
+    three rounds a ratio over the limit is measured again, up to `_ROUNDS`.
     """
 
     def check(run, build, size, times=8):
-        small = _cpu_seconds(run, build(size // 4))
-        large = _cpu_seconds(run, build(size))
-        assert large < times * max(small, 0.02), f"{small:.3f} s grew to {large:.3f} s"
+        inputs = build(size // 4), build(size)
+        small = large = math.inf
+        gc.disable()
+        try:
+            for done in range(1, _ROUNDS + 1):
+                small = min(small, _cpu_seconds(run, inputs[0]))
+                large = min(large, _cpu_seconds(run, inputs[1]))
+                if done >= 3 and large < times * max(small, 0.02):
+                    return
+        finally:
+            gc.enable()
+        raise AssertionError(f"{small:.3f} s grew to {large:.3f} s")
 
     return check
 

@@ -282,3 +282,23 @@ def test_a_leaving_target_keeps_what_breaks(tmp_path, today, status):
 
     assert site["result"] == "still_breaks"
     assert status in site["target_reason"]
+
+
+def test_to_refuses_a_route_that_holds_an_unknown_word(tmp_path):
+    _write(tmp_path)
+
+    # The first word names the provider; every word still has to be a route.
+    with pytest.raises(ValueError, match="no behaviour row"):
+        _sites(tmp_path, to=f"anthropic/sk-secret/{NEW}")
+
+
+def test_cli_warns_of_no_leaving_target_for_a_current_one(
+    tmp_path, monkeypatch, capsys
+):
+    _write(tmp_path, [repr(OLD)])
+
+    _run(monkeypatch, "--audit-source", tmp_path, "--to", NEW, "--all")
+
+    out = capsys.readouterr().out
+    assert f"Judged against {NEW} (model chosen as the target)" in out
+    assert f"Target {NEW} is" not in out

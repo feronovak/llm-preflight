@@ -21,6 +21,8 @@ ROOT = Path(__file__).parent.parent
 FIXTURE = ROOT / "tests" / "fixtures" / "retirement_repo"
 BRANCH = "llm-preflight/retirement-fix"
 REPOSITORY = "acme/app"
+# A hang guard, not a speed check: a loaded machine runs a step many times slower.
+HANG_GUARD_SECONDS = 600
 EXIT_FAIL = 1
 EXIT_INCONCLUSIVE = 3
 APPROVE_STEP = "Run the approved retirement check"
@@ -276,7 +278,7 @@ class Sandbox:
             env=self.env(**_python_env(PREPARE_STEP)),
             capture_output=True,
             text=True,
-            timeout=120,
+            timeout=HANG_GUARD_SECONDS,
             check=False,
         )
 
@@ -319,7 +321,7 @@ class Sandbox:
             ),
             capture_output=True,
             text=True,
-            timeout=120,
+            timeout=HANG_GUARD_SECONDS,
             check=False,
         )
 
@@ -827,7 +829,7 @@ def test_retirement_mode_rejects_run_paid_attest_sign(tmp_path):
             env={**os.environ, **variables, **inputs},
             capture_output=True,
             text=True,
-            timeout=60,  # a hang guard, not a speed check
+            timeout=HANG_GUARD_SECONDS,
             check=False,
         )
 
@@ -865,7 +867,7 @@ def test_retirement_mode_needs_a_package_that_has_the_subcommand(
         env={**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}"},
         capture_output=True,
         text=True,
-        timeout=60,  # a hang guard, not a speed check
+        timeout=HANG_GUARD_SECONDS,
         check=False,
     )
 

@@ -697,3 +697,31 @@ def test_the_sent_tier_the_owner_priced_is_known():
     config = _tier_config({"service_tier": "flex"}, pricing_metadata=metadata)
 
     assert estimate_budget(config)["maximum_estimated_cost_usd"] is not None
+
+
+@pytest.mark.parametrize(
+    "provider,allowance", [("gemini", 64), ("qwen", 64), ("xai", 2000)]
+)
+def test_maximum_allows_for_what_each_provider_adds(provider, allowance):
+    base_url = PROVIDER_DEFAULTS[provider]["base_url"]
+
+    # An empty prompt leaves the allowance alone.
+    config = _config(
+        {"max_output_tokens": 1},
+        "",
+        output_rate=0,
+        provider=provider,
+        base_url=base_url,
+    )
+
+    budget = estimate_budget(config)
+    assert budget["maximum_estimated_cost_usd"] == pytest.approx(allowance)
+
+
+def test_maximum_counts_non_ascii_options_as_their_bytes():
+    options = {"tools": [{"name": "f", "description": "ы" * 100}]}
+
+    added = _maximum({"provider_options": options}) - _maximum({})
+
+    sent = json.dumps(options, ensure_ascii=False, separators=(",", ":"))
+    assert added == pytest.approx(len(sent.encode()))

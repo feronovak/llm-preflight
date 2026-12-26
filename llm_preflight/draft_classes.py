@@ -1,0 +1,650 @@
+"""The classes a project declares, and which one a name means.
+
+Follows imports, `import *`, re-declarations and scopes with `ast` only; nothing
+is imported or run. `contract_draft` drafts from what is found here.
+"""
+
+from __future__ import annotations
+
+import ast
+import os
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from .scan.python import dotted_name
+
+# Declarations of one class name kept per scope; the last ones are what the name
+# means, and reading every one on every lookup does not finish.
+_MAX_REDECLARED = 20
+LIST_TYPES = {"list", "List", "Sequence", "Set", "set", "FrozenSet", "frozenset"}
+_ENUM_BASES = {"Enum", "IntEnum", "StrEnum"}
+
+
+@dataclass
+class Class:
+    name: str
+    file: str
+    node: ast.ClassDef
+    kind: str
+    # The classes and functions the class is declared inside, outermost first.
+    outer: tuple[ast.AST, ...] = ()
+
+
+@dataclass(frozen=True)
+class At:
+    """Where a name is read from, which decides the bindings it can see."""
+
+    outer: tuple[ast.AST, ...] = ()
+    line: int | None = None  # None: whatever the module ends up binding
+    base_of: ast.ClassDef | None = None  # set for a name in a base list
+
+
+# What a name can stand for, by id: classes, and None under 0 for anything else.
+# Three entries show an ambiguity, also without the class being defined.
+_Meanings = dict[int, "Class | None"]
+# A name in a file, or in what a group of files hands on through `import *`.
+_Place = tuple[str | int, str]
+# name -> line, name where taken from, and the file an import there runs
+_Bound = dict[str, list[tuple[int, str, str | None]]]
+
+
+@dataclass
+class _Stars:
+    """The `import *` graph, with files that import each other as one group."""
+
+    group: dict[str, int]  # file -> its group
+    reach: list[int]  # group -> a bit for every group its names can come from
+    taken: dict[str, list[int]]  # file -> the groups it star-imports
+    binders: dict[str, set[str]]  # name -> the files that bind it themselves
+
+
+@dataclass
+class Index:
+    """Classes by name, and what each file imports, to follow a reference."""
+
+    classes: dict[str, list[Class]]
+    # file -> local name -> (relative level, dotted parts) of each import of it
+    imports: dict[str, dict[str, list[tuple[int, list[str]]]]]
+    files: set[str]
+    # last module part -> (module parts from the filesystem root, file)
+    modules: dict[str, list[tuple[tuple[str, ...], str]]]
+    # file -> names it binds other than by a class or an import
+    assigned: dict[str, set[str]]
+    # What each place stands for, and each file's `import *` lookups, once known
+    meanings: dict[_Place, _Meanings] = field(default_factory=dict)
+    starred: dict[tuple[str, str], _Meanings] = field(default_factory=dict)
+    stars: _Stars | None = None  # built on the first `import *` lookup
+    trees: dict[str, ast.Module] = field(default_factory=dict)
+    bindings: dict[str, _Bound] = field(default_factory=dict)
+    # (file, name) -> the files that can run between two bindings of the name
+    between: dict[tuple[str, str], set[str]] = field(default_factory=dict)
+
+
+def base_name(node: ast.expr) -> str:
+    if isinstance(node, ast.Attribute):
+        return node.attr
+    if isinstance(node, ast.Name):
+        return node.id
+    if isinstance(node, ast.Subscript):
+        return base_name(node.value)
+    return ""
+
+
+def decorator_name(node: ast.expr) -> str:
+    return base_name(node.func if isinstance(node, ast.Call) else node)
+
+
+def own_kind(node: ast.ClassDef) -> str:
+    bases = {base_name(base) for base in node.bases}
+    if "BaseModel" in bases:
+        return "pydantic"
+    if "TypedDict" in bases:
+        return "typeddict"
+    if bases & _ENUM_BASES:
+        return "enum"
+    if any(decorator_name(item) == "dataclass" for item in node.decorator_list):
+        return "dataclass"
+    return ""
+
+
+def _imports(tree: ast.Module) -> dict[str, list[tuple[int, list[str]]]]:
+    found: dict[str, list[tuple[int, list[str]]]] = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                parts = alias.name.split(".")
+                # `import a.b` binds `a`; `import a.b as m` binds the module.
+                local = alias.asname or parts[0]
+                target = parts if alias.asname else parts[:1]
+                found.setdefault(local, []).append((0, target))
+        elif isinstance(node, ast.ImportFrom):
+            module = node.module.split(".") if node.module else []
+            for alias in node.names:
+                found.setdefault(alias.asname or alias.name, []).append(
+                    (node.level, [*module, alias.name])
+                )
+    return found
+
+
+def _module_parts(path: Path) -> tuple[str, ...]:
+    parts = path.with_suffix("").parts
+    return parts[:-1] if parts[-1] == "__init__" else parts
+
+
+def _declared_classes(
+    node: ast.AST, outer: tuple[ast.AST, ...] = ()
+) -> list[tuple[ast.ClassDef, tuple[ast.AST, ...]]]:
+    """Every class under `node`, with the classes and functions around it."""
+    found: list[tuple[ast.ClassDef, tuple[ast.AST, ...]]] = []
+    for child in ast.iter_child_nodes(node):
+        inside = outer
+        if isinstance(child, ast.ClassDef):
+            found.append((child, outer))
+        if isinstance(child, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+            inside = (*outer, child)
+        found += _declared_classes(child, inside)
+    return found
+
+
+def _assigned_names(tree: ast.Module) -> set[str]:
+    """Names the file binds with an assignment or a `type` statement."""
+    alias = getattr(ast, "TypeAlias", ())  # Python 3.12 and later
+    targets: list[ast.expr] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Assign):
+            targets += node.targets
+        elif isinstance(node, ast.AnnAssign) and node.value is not None:
+            targets.append(node.target)
+        elif isinstance(node, alias):
+            targets.append(node.name)
+    return {item.id for item in targets if isinstance(item, ast.Name)}
+
+
+def _kept_classes(
+    tree: ast.Module,
+) -> list[tuple[ast.ClassDef, tuple[ast.AST, ...]]]:
+    """The declared classes, without all but the last redeclarations of a name."""
+    scopes: dict[
+        tuple[str, tuple[ast.AST, ...]],
+        list[tuple[ast.ClassDef, tuple[ast.AST, ...]]],
+    ] = {}
+    for node, outer in _declared_classes(tree):
+        scopes.setdefault((node.name, outer), []).append((node, outer))
+    return [item for found in scopes.values() for item in found[-_MAX_REDECLARED:]]
+
+
+def index_classes(python: dict[str, ast.Module], root: Path) -> Index:
+    index = Index({}, {}, set(python), {}, {}, trees=python)
+    for file, tree in python.items():
+        index.imports[file] = _imports(tree)
+        index.assigned[file] = _assigned_names(tree)
+        parts = _module_parts(root / file)
+        index.modules.setdefault(parts[-1], []).append((parts, file))
+        for node, outer in _kept_classes(tree):
+            index.classes.setdefault(node.name, []).append(
+                Class(node.name, file, node, "", outer)
+            )
+    resolved: set[int] = set()
+    takers: dict[int, list[Class]] = {}  # base -> the classes based on it
+    for entries in index.classes.values():
+        for entry in entries:
+            _resolve_kind(entry, index, resolved, takers)
+    _close_kinds(index, takers)
+    return index
+
+
+def _resolve_kind(
+    entry: Class,
+    index: Index,
+    resolved: set[int],
+    takers: dict[int, list[Class]],
+) -> None:
+    """Set the kind of `entry`, working each class out once."""
+    if id(entry) in resolved:  # also ends a cycle of bases
+        return
+    resolved.add(id(entry))
+    entry.kind = own_kind(entry.node)
+    # A stack, not recursion: a chain of bases can be longer than Python's.
+    pending = [(entry, iter(entry.node.bases))]
+    while pending:
+        child, bases = pending[-1]
+        base = None if child.kind else next(bases, None)
+        if base is None:
+            pending.pop()
+            if pending:
+                pending[-1][0].kind = child.kind
+            continue
+        parent = base_class(index, child, base)
+        if parent is None:
+            continue
+        takers.setdefault(id(parent), []).append(child)
+        if id(parent) in resolved:
+            child.kind = parent.kind
+        else:
+            resolved.add(id(parent))
+            parent.kind = own_kind(parent.node)
+            pending.append((parent, iter(parent.node.bases)))
+
+
+def _close_kinds(index: Index, takers: dict[int, list[Class]]) -> None:
+    """Give a kind to each class that was reached while its base was still open."""
+    known = [item for found in index.classes.values() for item in found if item.kind]
+    for parent in known:  # grows while it is read
+        for child in takers.get(id(parent), []):
+            if not child.kind:
+                child.kind = parent.kind
+                known.append(child)
+
+
+def _module_file(index: Index, level: int, module: list[str], file: str) -> str | None:
+    """The read file an import of `module` from `file` means, if exactly one."""
+    if level:
+        folder = file.split("/")[:-1]
+        if level - 1 > len(folder):
+            return None
+        stem = "/".join([*folder[: len(folder) - level + 1], *module])
+        names = [f"{stem}.py", f"{stem}/__init__.py" if stem else "__init__.py"]
+        return next((name for name in names if name in index.files), None)
+    if not module:
+        return None
+    # The path read may be inside a source root or above it, so the module is
+    # matched on the end of each file's path; the nearest to the importer wins.
+    matches = [
+        name
+        for parts, name in index.modules.get(module[-1], [])
+        if list(parts[-len(module) :]) == module
+    ]
+    if not matches:
+        return None
+    here = file.split("/")[:-1]
+    near = {
+        name: len(os.path.commonprefix([name.split("/")[:-1], here]))
+        for name in matches
+    }
+    nearest = [name for name in matches if near[name] == max(near.values())]
+    return nearest[0] if len(nearest) == 1 else None
+
+
+def class_named(
+    index: Index,
+    reference: str,
+    file: str,
+    at: At | None = None,
+    seen: set[tuple[str, str, int]] | None = None,
+) -> Class | None:
+    """The class `reference` means when read `at` a place in `file`."""
+    at = at or At()
+    seen = set() if seen is None else seen
+    key = (file, reference, id(at.base_of))
+    if key in seen:  # classes that name each other as bases
+        return None
+    seen.add(key)
+    prefix, _, name = reference.rpartition(".")
+    if prefix:
+        outer = class_named(index, prefix, file, at, seen)
+        if outer is not None:
+            return _nested(index, outer, name, seen)
+    return _follow(index, reference, file, set(), at)
+
+
+def base_class(
+    index: Index,
+    cls: Class,
+    node: ast.expr,
+    seen: set[tuple[str, str, int]] | None = None,
+) -> Class | None:
+    """The class that a base of `cls` means."""
+    at = At(cls.outer, cls.node.lineno, cls.node)
+    return class_named(index, dotted_name(node, plain=True), cls.file, at, seen)
+
+
+def _nested(
+    index: Index, outer: Class, name: str, seen: set[tuple[str, str, int]]
+) -> Class | None:
+    """The class `name` declared in `outer` or in one of its bases."""
+    for entry in index.classes.get(name, []):
+        if entry.file == outer.file and entry.node in outer.node.body:
+            return entry
+    for base in outer.node.bases:
+        parent = base_class(index, outer, base, seen)
+        if parent is not None:
+            found = _nested(index, parent, name, seen)
+            if found is not None:
+                return found
+    return None
+
+
+def _visible(cls: Class, at: At) -> bool:
+    """Whether the bare name of `cls` is in scope `at` that place.
+
+    A class body's names are seen in that body only; a function's also in
+    what it contains.
+    """
+    if not cls.outer:
+        return True
+    holder = cls.outer[-1]
+    if isinstance(holder, ast.ClassDef):
+        return bool(at.outer) and holder is at.outer[-1]
+    return holder in at.outer
+
+
+def _binding(entries: list[Class], at: At, imported: bool) -> Class | None:
+    """The binding among same-file classes that the place reads."""
+    visible = [item for item in entries if _visible(item, at)]
+    above = [item for item in visible if at.line is None or item.node.lineno < at.line]
+    # A class is not bound while its body runs, so an earlier binding of an
+    # enclosing class's name wins. With none, an annotation refers to the class.
+    others = [item for item in above if item.node not in at.outer]
+    if others or imported or at.base_of is not None:
+        above = others
+    # An annotation may name a class declared later; a base list cannot.
+    if not above and at.base_of is None and not imported:
+        above = visible
+    return max(
+        above, key=lambda item: (len(item.outer), item.node.lineno), default=None
+    )
+
+
+def _star_sources(index: Index, file: str) -> list[str]:
+    """The read files that `file` takes every name from."""
+    found = (
+        _module_file(index, level, target[:-1], file)
+        for level, target in index.imports.get(file, {}).get("*", [])
+    )
+    return [source for source in found if source]
+
+
+def _star_groups(edges: dict[str, list[str]]) -> list[list[str]]:
+    """The files that import each other, each group ahead of what it imports."""
+    finished: list[str] = []
+    seen: set[str] = set()
+    for root in sorted(edges):
+        pending = [(root, False)]
+        while pending:
+            file, done = pending.pop()
+            if done:
+                finished.append(file)
+            elif file not in seen:
+                seen.add(file)
+                pending.append((file, True))
+                pending += [(source, False) for source in edges[file]]
+    takers: dict[str, list[str]] = {file: [] for file in edges}
+    for file, sources in edges.items():
+        for source in sources:
+            takers[source].append(file)
+    groups: list[list[str]] = []
+    placed: set[str] = set()
+    for root in reversed(finished):
+        if root in placed:
+            continue
+        placed.add(root)
+        members = [root]
+        for file in members:  # grows while it is read
+            for taker in takers[file]:
+                if taker not in placed:
+                    placed.add(taker)
+                    members.append(taker)
+        groups.append(members)
+    return groups
+
+
+def _build_stars(index: Index) -> _Stars:
+    edges = {file: _star_sources(index, file) for file in sorted(index.files)}
+    groups = _star_groups(edges)
+    group = {file: number for number, members in enumerate(groups) for file in members}
+    reach = [0] * len(groups)
+    for number in reversed(range(len(groups))):
+        mask = 1 << number
+        for file in groups[number]:
+            for source in edges[file]:
+                mask |= reach[group[source]]
+        reach[number] = mask
+    taken = {
+        file: sorted({group[source] for source in sources})
+        for file, sources in edges.items()
+    }
+    binders: dict[str, set[str]] = {}
+    for name, entries in index.classes.items():
+        binders[name] = {item.file for item in entries if not item.outer}
+    for file in index.files:
+        for name in [*index.imports.get(file, {}), *index.assigned.get(file, ())]:
+            binders.setdefault(name, set()).add(file)
+    return _Stars(group, reach, taken, binders)
+
+
+def _binds(index: Index, place: _Place) -> tuple[_Meanings, list[_Place]]:
+    """What a place itself makes of its name, or else where it takes it from."""
+    stars = index.stars = index.stars or _build_stars(index)
+    file, name = place
+    if isinstance(file, int):
+        return {}, [
+            (binder, name)
+            for binder in sorted(stars.binders.get(name, ()))
+            if stars.reach[file] >> stars.group[binder] & 1
+        ]
+    declared = [
+        item
+        for item in index.classes.get(name, [])
+        if item.file == file and not item.outer
+    ]
+    if declared:
+        last = max(declared, key=lambda item: item.node.lineno)
+        return {id(last): last}, []
+    imports = index.imports.get(file, {})
+    if name in imports:
+        sources: list[_Place] = [
+            (source, target[-1])
+            for level, target in imports[name]
+            if (source := _module_file(index, level, target[:-1], file))
+        ]
+        return ({} if sources else {0: None}), sources
+    if name in index.assigned.get(file, ()):
+        return {0: None}, []
+    return {}, [(group, name) for group in stars.taken[file]]
+
+
+def _meanings(index: Index, start: _Place) -> _Meanings:
+    """What a name stands for at a place, following imports of every kind.
+
+    Each place reached is worked out once for the whole read, so import cycles
+    end and a package that imports itself is not walked over and over.
+    """
+    if start in index.meanings:
+        return index.meanings[start]
+    found: dict[_Place, _Meanings] = {}
+    takers: dict[_Place, list[_Place]] = {}
+    pending, seen = [start], {start}
+    while pending:
+        place = pending.pop()
+        if place in index.meanings:
+            found[place] = index.meanings[place]
+            continue
+        found[place], sources = _binds(index, place)
+        for source in sources:
+            takers.setdefault(source, []).append(place)
+            if source not in seen:
+                seen.add(source)
+                pending.append(source)
+    changed = [place for place in found if found[place]]
+    while changed:
+        place = changed.pop()
+        for taker in takers.get(place, []):
+            merged = {**found[taker], **found[place]}
+            if len(found[taker]) < 3 and len(merged) > len(found[taker]):
+                found[taker] = dict(list(merged.items())[:3])
+                changed.append(taker)
+    index.meanings.update(found)
+    return found[start]
+
+
+def _starred(index: Index, name: str, file: str, at: At) -> Class | None:
+    """The one class that the star imports of `file` can mean by `name`."""
+    if (file, name) not in index.starred:
+        stars = index.stars = index.stars or _build_stars(index)
+        found: _Meanings = {}
+        for group in stars.taken[file]:
+            found.update(_meanings(index, (group, name)))
+        index.starred[(file, name)] = found
+    classes = [
+        item
+        for item in index.starred[(file, name)].values()
+        if item is None or item.node is not at.base_of
+    ]
+    return classes[0] if len(classes) == 1 else None
+
+
+def _bindings(index: Index, file: str) -> _Bound:
+    """What `file` binds as it is imported, blocks and functions aside."""
+    if file in index.bindings:
+        return index.bindings[file]
+    bound = index.bindings[file] = {}
+    for node in index.trees[file].body:
+        if isinstance(node, ast.ClassDef):
+            bound.setdefault(node.name, []).append((node.lineno, "", None))
+        if not isinstance(node, ast.Import | ast.ImportFrom):
+            continue
+        level = getattr(node, "level", 0)
+        module = getattr(node, "module", None)
+        head = module.split(".") if module else []
+        for alias in node.names:
+            other = _module_file(index, level, [*head, *alias.name.split(".")], file)
+            other = other or _module_file(index, level, head, file)
+            name = alias.asname or alias.name
+            bound.setdefault(name, []).append((node.lineno, alias.name, other))
+    return bound
+
+
+def _runs(index: Index, file: str) -> list[tuple[int, str]]:
+    found = (item for items in _bindings(index, file).values() for item in items)
+    return [(line, other) for line, _, other in found if other]
+
+
+def _taken(index: Index, cls: Class, name: str) -> tuple[str, str | None]:
+    """The name, and the file it is in, that `cls` finds imported as `name`."""
+    bound = _bindings(index, cls.file)
+    found = bound.get(name, []) + [
+        (line, name, source)
+        for line, _, source in bound.get("*", [])
+        if source and name in _bindings(index, source)
+    ]
+    above = [item for item in found if cls.outer or item[0] < cls.node.lineno]
+    _, there, source = max(above, key=lambda item: item[0], default=(0, "", None))
+    return there, source
+
+
+def order_decides(index: Index, cls: Class, base: ast.expr, parent: Class) -> bool:
+    """Whether an import can run `cls` between two bindings of its base."""
+    there, source = _taken(index, cls, dotted_name(base, plain=True))
+    if not source or parent.file == cls.file:
+        return False
+    if (source, there) not in index.between:
+        lines = [line for line, _, _ in _bindings(index, source).get(there, [])]
+        runs = _runs(index, source) if lines else []
+        pending = [to for line, to in runs if lines[0] < line < lines[-1]]
+        found = index.between[source, there] = set()
+        while pending:
+            file = pending.pop()
+            if file != source and file not in found:  # `source` is still loading
+                found.add(file)
+                pending += [to for _, to in _runs(index, file)]
+    return cls.file in index.between[source, there]
+
+
+def _follow(
+    index: Index,
+    reference: str,
+    file: str,
+    seen: set[tuple[str, str]],
+    at: At,
+) -> Class | None:
+    """The class a name means, following the file's imports.
+
+    A name the file imports from somewhere that was not read is external: it
+    never falls back to a class that only shares its name.
+    """
+    if not reference or (file, reference) in seen:
+        return None
+    seen.add((file, reference))
+    head, *rest = reference.split(".")
+    name = rest[-1] if rest else head
+    entries = [
+        item for item in index.classes.get(name, []) if item.node is not at.base_of
+    ]
+    if not rest:
+        local = [item for item in entries if item.file == file]
+        bound = _binding(local, at, head in index.imports.get(file, {}))
+        if bound is not None:
+            return bound
+        if head in index.assigned.get(file, ()) and head not in index.imports.get(
+            file, {}
+        ):
+            return None  # an alias or a variable, whatever else shares its name
+        # Elsewhere, only a module's own names can be meant.
+        entries = [item for item in entries if not item.outer]
+    imported = index.imports.get(file, {})
+    for level, target in imported.get(head, []):
+        full = [*target, *rest]
+        source = _module_file(index, level, full[:-1], file)
+        found = _follow(index, full[-1], source, seen, At()) if source else None
+        if found is not None:
+            return found
+    # With a star import, the name comes through it or is not known.
+    if not rest and head not in imported and "*" in imported:
+        return _starred(index, head, file, at)
+    # A module reached through another import can only pass a name on by
+    # importing it.
+    if head in imported or len(seen) > 1:
+        return None
+    return entries[0] if len(entries) == 1 else None
+
+
+def model_class(
+    index: Index, reference: str, file: str, at: At | None = None
+) -> Class | None:
+    found = class_named(index, reference, file, at)
+    return found if found is not None and found.kind else None
+
+
+def constant_value(node: ast.expr | None) -> Any:
+    return node.value if isinstance(node, ast.Constant) else None
+
+
+def call_keywords(call: ast.Call) -> dict[str, ast.expr]:
+    # `**options` is kept under "**": it may set anything.
+    return {item.arg or "**": item.value for item in call.keywords}
+
+
+def class_reference(node: ast.expr) -> tuple[str, str]:
+    """The class reference and shape (object or list) of a type expression."""
+    if isinstance(node, ast.Subscript) and base_name(node.value) in LIST_TYPES:
+        inner = node.slice
+        if isinstance(inner, ast.Tuple) and inner.elts:
+            inner = inner.elts[0]
+        if isinstance(inner, (ast.Name, ast.Attribute)):
+            return dotted_name(inner, plain=True), "list"
+    if isinstance(node, (ast.Name, ast.Attribute)):
+        return dotted_name(node, plain=True), "object"
+    return "", ""
+
+
+def calls_in(
+    tree: ast.Module,
+) -> list[tuple[ast.Call, ast.AST, tuple[ast.AST, ...]]]:
+    """Every call with its enclosing function (or the module) and its scopes."""
+    found: list[tuple[ast.Call, ast.AST, tuple[ast.AST, ...]]] = []
+
+    def visit(node: ast.AST, scope: ast.AST, outer: tuple[ast.AST, ...]) -> None:
+        for child in ast.iter_child_nodes(node):
+            if isinstance(child, ast.Call):
+                found.append((child, scope, outer))
+            function = isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef))
+            holds = function or isinstance(child, ast.ClassDef)
+            visit(
+                child,
+                child if function else scope,
+                (*outer, child) if holds else outer,
+            )
+
+    visit(tree, tree, ())
+    return found

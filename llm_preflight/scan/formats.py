@@ -7,9 +7,9 @@ from bisect import bisect_right
 from collections.abc import Iterable, Iterator
 from itertools import pairwise
 
+from .files import ENV_TEMPLATES
 from .positions import (
     DATE_SUFFIX,
-    MODEL_PREFIX,
     QUOTED_ID,
     STRING,
     Hit,
@@ -18,6 +18,7 @@ from .positions import (
     bundled_ids,
     hit_kind,
     is_bundled,
+    is_known_id,
     is_model_key,
     line_starts,
     marks_secret,
@@ -29,7 +30,7 @@ from .positions import (
     split_lines,
 )
 from .python import SDK_SHAPES, parse_python, python_hits, python_names
-from .yaml import yaml_hits, yaml_keys
+from .yaml import known_words, yaml_hits, yaml_keys
 
 # A file holding none of these words has no model position, so it is not parsed.
 _CLUES = {"model"} | {
@@ -40,7 +41,11 @@ _CLUES = {"model"} | {
 }
 _JS_SUFFIXES = {".js", ".mjs", ".cjs", ".ts", ".tsx"}
 _YAML_SUFFIXES = {".yaml", ".yml"}
-_PLAIN_WORD = re.compile(r"[a-z0-9][a-z0-9._:/-]*")
+_ENV_SUFFIXES = {name.removeprefix(".env") for name in ENV_TEMPLATES}
+_ENV_ENTRY = re.compile(
+    rf"^[ \t]*(?:export[ \t]+)?(?P<key>\w+)[ \t]*=[ \t]*(?P<value>{STRING}|[^\s#\"']+)",
+    re.MULTILINE,
+)
 _BACKTICKED = re.compile(
     r"`(?P<value>[A-Za-z0-9][A-Za-z0-9._:/-]*)" + DATE_SUFFIX + "`"
 )
@@ -55,16 +60,22 @@ def scan_positions(text: str, suffix: str) -> list[Position]:
     starts = line_starts(text)
     found: dict[tuple[int, int], Position] = {}
     covered: list[tuple[int, int]] = []
-    family = list(_family_strings(text, suffix))
     bundled = bundled_ids()
+    family = list(_family_strings(text, suffix, bundled))
     hits = list(_position_hits(text, suffix, bundled))
-    family += [(hit.start, hit.end, hit.value) for hit in hits if hit.anywhere]
+    family += [
+        (hit.start, hit.end, hit.value)
+        for hit in hits
+        if not hit.key and is_known_id(hit.value, bundled)
+    ]
     ends = {start: end for start, end, _ in family}
+    kinds: dict[tuple[str, str, bool, bool], str | None] = {}
     # Nested values come last: one already reported is not counted again.
     for hit in sorted(hits, key=lambda item: item.nested):
-        if hit.anywhere:
-            continue
-        kind = hit_kind(hit, bundled)
+        alike = (hit.value, hit.key, hit.runtime, hit.nested)
+        if alike not in kinds:  # a file repeats the same few values
+            kinds[alike] = hit_kind(hit, bundled) if hit.key else None
+        kind = kinds[alike]
         # A value counted without its name is one the family rule may report.
         unnamed = hit.nested or (kind != "reference" and marks_secret(hit.key))
         if kind is None or (unnamed and hit.start in ends):
@@ -92,26 +103,29 @@ def scan_positions(text: str, suffix: str) -> list[Position]:
     return sorted(found.values(), key=lambda item: (item.start, item.end))
 
 
-def _family_strings(text: str, suffix: str) -> Iterator[tuple[int, int, str]]:
-    """Strings with a known family prefix, wherever they are on a line."""
-    for offset, line in split_lines(text):
-        matches = list(QUOTED_ID.finditer(line)) if "'" in line or '"' in line else []
-        if suffix in _JS_SUFFIXES:
-            matches.extend(_BACKTICKED.finditer(line))
-        if suffix in _YAML_SUFFIXES and "model" in line:
-            matches.extend(_YAML_MODEL.finditer(line.split("#", 1)[0]))
-        for match in matches:
-            value = match.group("value")
-            if MODEL_PREFIX.match(value):
-                start, end = match.span("value")
-                yield offset + start, offset + end, value
+def _family_strings(
+    text: str, suffix: str, bundled: frozenset[str]
+) -> Iterator[tuple[int, int, str]]:
+    """Strings with a known ID, wherever they are on a line."""
+    matches = list(QUOTED_ID.finditer(text))
+    if suffix in _JS_SUFFIXES:
+        matches.extend(_BACKTICKED.finditer(text))
+    known = [(*match.span("value"), match["value"]) for match in matches]
+    if suffix in _YAML_SUFFIXES and "model" in text:
+        for offset, line in split_lines(text):
+            if "model" in line:
+                for match in _YAML_MODEL.finditer(line.split("#", 1)[0]):
+                    start, end = match.span("value")
+                    known.append((offset + start, offset + end, match["value"]))
+    return (item for item in known if is_known_id(item[2], bundled))
 
 
 def _position_hits(text: str, suffix: str, bundled: frozenset[str]) -> Iterable[Hit]:
+    if suffix in _ENV_SUFFIXES:
+        return _env_hits(text)
+    known = known_words(text, bundled) if suffix in _YAML_SUFFIXES else set()
     folded = text.casefold()
-    if not any(clue in folded for clue in _CLUES) and not (
-        suffix in _YAML_SUFFIXES and not bundled.isdisjoint(_PLAIN_WORD.findall(folded))
-    ):
+    if not known and not any(clue in folded for clue in _CLUES):
         return []
     if suffix == ".py":
         hits = python_hits(text)
@@ -119,11 +133,21 @@ def _position_hits(text: str, suffix: str, bundled: frozenset[str]) -> Iterable[
     if suffix in _JS_SUFFIXES:
         return _script_hits(text)
     if suffix in _YAML_SUFFIXES:
-        return yaml_hits(text, bundled)
+        return yaml_hits(text, known)
     if suffix in _TOKEN_FORMATS:
         hits = list(_token_hits(text, suffix))
         return [*hits, *_toml_table_hits(text)] if suffix == ".toml" else hits
     return []
+
+
+def _env_hits(text: str) -> Iterator[Hit]:
+    """The values of an env template; one under another key has no key here."""
+    for entry in _ENV_ENTRY.finditer(text):
+        key = entry["key"] if is_model_key(entry["key"]) else ""
+        if entry["value"][0] in "\"'":
+            yield quoted_hit(entry.start("value"), entry["value"], key)
+        else:
+            yield Hit(*entry.span("value"), entry["value"], key)
 
 
 # JSON and TOML: one token reader, for the models and for the keys.

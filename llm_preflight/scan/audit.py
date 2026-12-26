@@ -38,7 +38,7 @@ from .positions import Position, bundled_ids
 _RETIREMENT_FINDINGS = {"retired", "retiring", "stale", "alias_unmapped"}
 _CONFIDENCE = "limited_static_pricing_and_retirement"
 _NOTES = [
-    "Model IDs are read where code or config names a model: keys with model as a word, Python model arguments, assignments and defaults, and known SDK calls. Elsewhere only known family names are reported. Models built at run time and skipped values are counted, not verified; shell text and JavaScript variables are not followed. A model is named only when the bundled tables or your overlay hold it; any other has `model: null`, with its file and line.",
+    "Model IDs are read where code or config names a model: keys with model as a word, Python model arguments, assignments and defaults, and known SDK calls. Elsewhere only bundled IDs and known family names are reported. Models built at run time and skipped values are counted, not verified; shell text and JavaScript variables are not followed. A model is named only when the bundled tables or your overlay hold it; any other has `model: null`, with its file and line.",
     "Pricing unknown means the bundled static pricing table has no matching entry; it is advisory, not a catalog verdict.",
     "Retirement verdicts come from the bundled snapshot of the official Anthropic, OpenAI and selected Gemini deprecation and model pages, of Meta's Contributor-mode removals and of MiniMax's retired and Mistral's deprecated and retired models, for text-generation models; unknown means no row and is not a verdict. An alias takes a dated row's verdict only for Anthropic and only when every dated row it could mean agrees; any other alias of a dated row is reported as alias_unmapped.",
     "A models data file replaces rows of that snapshot. When `models_data` is not null, report it, every model whose `bundled_status` is `retired` or `retiring` (the bundled row says so and the file replaced it) and every model with `data_source` `overlay` and no `bundled_status`.",
@@ -279,7 +279,7 @@ def _reference(
     model = position.value
     provider = provider_for(model)
     # A row for the whole ID outweighs what its prefix suggests.
-    by_row = "/" not in model if provider else position.by_position
+    by_row = "/" not in model or (provider is None and position.by_position)
     if by_row and model.casefold() in listed:
         provider = _row_provider(model, today, provider) or provider
     *route, catalog_model = model.split("/")

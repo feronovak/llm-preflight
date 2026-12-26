@@ -7,7 +7,7 @@ from datetime import date
 
 import pytest
 
-from llm_preflight import cli, mcp, retirement_pr
+from llm_preflight import change_plan, cli, mcp, retirement_pr
 from llm_preflight.scan import yaml as yaml_reader
 from llm_preflight.scan.audit import audit_source, audit_source_text
 from llm_preflight.scan.formats import naming_spans, scan_positions
@@ -789,6 +789,10 @@ def test_a_quoted_family_string_below_a_secret_key_has_no_name(tmp_path):
         ("c.yaml", lambda n: "env:\n" + "- name: MODEL\n" * n, 10_000),
         ("c.yaml", lambda n: "k: gpt-4\n" + "-a" * n + " x\n", 20_000),
         ("c.yaml", lambda n: "k: gpt-4\n" + "-!" * n + " x\n", 20_000),
+        ("c.yaml", lambda n: "a: {" + "name: MODEL, value: x, " * n + "}\n", 3_000),
+        ("c.yaml", lambda n: "r: {" + "a: [gpt-4], " * n + "}\n", 3_000),
+        ("c.yaml", lambda n: "r: {" + 'a: "gpt-4", ' * n + "}\n", 3_000),
+        ("c.yaml", lambda n: "r: {" + "a: $x, " * n + "b: gpt-4}\n", 40_000),
         ("c.ts", lambda n: "model: a ||\n" * n, 10_000),
         ("c.ts", lambda n: "model: (" * n, 10_000),
         ("c.ts", lambda n: 'model: x || "' + '\\" model: x || ' * n, 5_000),
@@ -804,6 +808,10 @@ def test_a_quoted_family_string_below_a_secret_key_has_no_name(tmp_path):
         "yaml-env-names",
         "yaml-inner-dashes",
         "yaml-inner-tags",
+        "yaml-flow-pairs",
+        "yaml-flow-lists",
+        "yaml-flow-quoted",
+        "yaml-flow-variables",
         "script-or",
         "script-parens",
         "script-escapes",
@@ -2310,3 +2318,133 @@ def test_an_unquoted_bundled_yaml_value_is_found_under_any_key(tmp_path, text):
 )
 def test_other_unquoted_yaml_text_is_not_a_bundled_value(tmp_path, text):
     assert _ids(tmp_path, "c.yaml", text) == []
+
+
+@pytest.mark.parametrize(
+    ("name", "text"),
+    [
+        ("a.py", 'DEFAULT_LLM = "codestral-2405"\n'),
+        ("a.js", 'const DEFAULT_LLM = "codestral-2405";\n'),
+        ("a.ts", "const DEFAULT_LLM = `codestral-2405`;\n"),
+        ("a.json", '{"fallback": "codestral-2405"}\n'),
+        ("a.toml", 'fallback = "codestral-2405"\n'),
+        ("a.yaml", 'fallback: "codestral-2405"\n'),
+        ("a.yaml", "fallback: codestral-2405\n"),
+        ("a.yaml", "- codestral-2405\n"),
+        ("a.yaml", "- &a codestral-2405\n"),
+        ("a.yaml", "pool:\n  - &a codestral-2405\n"),
+        ("a.yaml", "fallback:\n  codestral-2405\n"),
+        ("a.yaml", "pool: [a, codestral-2405]\n"),
+        ("a.yaml", "pool:\n  [a, codestral-2405]\n"),
+        ("a.yaml", "pool: [\n  codestral-2405,\n  b,\n]\n"),
+        ("a.yaml", "- {name: codestral-2405, size: 1}\n"),
+        ("a.yaml", "r: {a: {b: codestral-2405}}\n"),
+    ],
+)
+def test_bundled_id_is_found_under_any_key(tmp_path, name, text):
+    report = _found(tmp_path, name, text)
+
+    assert [
+        (item["model"], item["retirement"]["status"]) for item in report["references"]
+    ] == [("codestral-2405", "retired")]
+    assert report["decision"] == "fail"
+
+
+@pytest.mark.parametrize("route", ["azure", "azure_ai", "bedrock", "vertex_ai"])
+@pytest.mark.parametrize(
+    ("name", "text"),
+    [("a.py", 'LLM = "{}/codestral-2405"\n'), ("a.yaml", "llm: {}/codestral-2405\n")],
+)
+def test_routed_id_is_counted(tmp_path, route, name, text):
+    report = _found(tmp_path, name, text.format(route))
+
+    assert report["coverage"]["unknown"] == 1
+    assert report["decision"] != "fail"
+
+
+@pytest.mark.parametrize(
+    ("name", "text"),
+    [("a.py", 'LLM = "docs/codestral-2405"\n'), ("a.yaml", "a: docs/codestral-2405\n")],
+)
+def test_an_id_behind_another_word_is_not_found(tmp_path, name, text):
+    assert _found(tmp_path, name, text)["references"] == []
+
+
+@pytest.mark.parametrize(
+    "name", [".env.example", ".env.sample", ".env.template", ".env.dist"]
+)
+def test_env_template_is_read_and_env_file_is_not(tmp_path, name):
+    text = (
+        "# MODEL=codestral-2405\n"
+        "export LLM_MODEL=codestral-2405\n"
+        'FALLBACK="codestral-2405"  # old\n'
+        "OTHER_MODEL=\n"
+        "MODEL_API_KEY=not-a-model-1\n"
+        "SUMMARY_MODEL = 'acme-large-2'\n"
+    )
+    for real in (".env", ".env.local", ".env.production"):
+        (tmp_path / real).write_text(text, encoding="utf-8")
+
+    report = _found(tmp_path, name, text)
+
+    assert _models(report) == [
+        (2, "codestral-2405"),
+        (3, "codestral-2405"),
+        (6, None),
+    ]
+    assert {item["path"] for item in report["references"]} == {name}
+
+
+def test_a_changed_env_template_asks_for_a_review(tmp_path):
+    for args in (
+        ["init", "-q"],
+        ["config", "user.email", "a@example.test"],
+        ["config", "user.name", "a"],
+    ):
+        subprocess.run(["git", *args], cwd=tmp_path, check=True)
+    (tmp_path / "README.md").write_text("x\n", encoding="utf-8")
+    subprocess.run(["git", "add", "-A"], cwd=tmp_path, check=True)
+    subprocess.run(["git", "commit", "-qm", "base"], cwd=tmp_path, check=True)
+    (tmp_path / ".env.example").write_text("MODEL=codestral-2405\n", encoding="utf-8")
+
+    plan = change_plan.git_change_plan(tmp_path, "HEAD")
+
+    assert plan["requires_preflight_review"] is True
+
+
+@pytest.mark.parametrize(
+    ("suffix", "text"),
+    [
+        (".py", 'PRICES = {"gpt-4": 1}\nif llm == "gpt-4":\n    pass\n'),
+        (".js", 'const p = {"gpt-4": 1};\nif (llm === "gpt-4") {}\n'),
+        (".json", '{"gpt-4": 1, "if": "${{ x == \'gpt-4\' }}"}\n'),
+        (".toml", '"gpt-4" = 1\nif = "${{ x == \'gpt-4\' }}"\n'),
+        (".yaml", "\"gpt-4\": 1\ngpt-4: 2\nif: ${{ x == 'gpt-4' }}\n"),
+        (".example", "# gpt-4\nPRICE_GPT=1\n"),
+    ],
+)
+def test_a_known_id_in_a_comparison_or_key_is_not_swapped(suffix, text):
+    spans, *_ = retirement_pr._id_spans(text, suffix)
+
+    assert spans == {}
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "- name: Set the model\n  value: a-1\n",
+        "- name: model config\n  value: a-1\n",
+    ],
+)
+def test_a_name_of_several_words_pairs_no_value(tmp_path, text):
+    assert _ids(tmp_path, "d.yaml", text) == []
+
+
+def test_retirement_pr_swaps_an_id_in_an_env_template():
+    swap = {"line": 1, "model": "codestral-2405", "replacement": "codestral-2508"}
+
+    changed, applied = retirement_pr._swap_text(
+        "MODEL=codestral-2405\n", ".example", [swap]
+    )
+
+    assert (changed, applied) == ("MODEL=codestral-2508\n", [True])

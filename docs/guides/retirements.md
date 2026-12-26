@@ -59,10 +59,9 @@ A model is found by where it is, not only by its name:
   also as a `>` or `|` block of one line, and a `{...}` or `[...]` may span
   lines. A block of several lines is not read, also one that lists an ID on
   each line under `models: |`. An anchor or tag before a value (`&a`, `!!str`) is
-  not part of it. In YAML, `value:` beside `name: MODEL` (any name that is a
-  model key, as in a Kubernetes `env` entry, with `name` first) is read as the
-  value of that key. A bundled ID that is a whole unquoted YAML value is read
-  under any key and as a list item.
+  not part of it. In YAML, `value:` beside `name: MODEL` (a name of one word that
+  is a model key, as in a Kubernetes `env` entry, with `name` first) is read as
+  the value of that key.
 - JavaScript and TypeScript: the same keys, with a quoted or backtick value,
   also in parentheses or `{...}`, after `||` or `??`, or as a branch of `? :`.
   A string that is compared, joined or indexed is not read, and behind a name
@@ -78,8 +77,15 @@ A model is found by where it is, not only by its name:
   JavaScript, without its `#` comments. Known SDK calls whose model is positional or has another name
   are read in files that import the SDK: `openai` `engine=`, Gemini and Vertex
   AI `GenerativeModel("...")` and LangChain `init_chat_model("...")`.
-- Anywhere else, only a quoted string (or a YAML `model:` value) that starts
-  like a known family, such as `gpt-` or `claude-`.
+- `.env.example`, `.env.sample`, `.env.template` and `.env.dist`: `KEY=value`
+  lines, also with `export`, read as above. `.env` and every other env file is
+  never read.
+- Anywhere else, a bundled ID, or a name that starts like a known family (such
+  as `gpt-` or `claude-`), when it is a whole quoted string, a whole unquoted
+  YAML value (under a key, as a list item, on the line after its key, or in
+  `[...]` or `{...}`) or a whole value of an env template. It may have a route in
+  front, such as `openai/`, `openrouter/…/`, `azure/`, `azure_ai/`, `bedrock/`
+  or `vertex_ai/`. A bundled ID gets its row's verdict there too.
 
 A value at a model key is a reference when it is one word with a letter and
 either a digit or a hyphen, and is not a URL or a file name. A key that ends in
@@ -99,12 +105,12 @@ model word (`first_pass_model`) or is an entry of a mapping below a model key;
 A reference with no snapshot row is `unknown (no data)`: it is counted, never
 dropped. An ID that is exactly one bundled row's ID takes that row's
 provider, except Bedrock and Foundry IDs, which stay `unknown`. When rows of two
-providers hold that ID, the stricter verdict counts. An ID found
-only by its position with a route prefix such as `azure/` or `vertex_ai/` gets
-no provider and no verdict, and `retirement-pr` leaves it alone: another route
-follows dates of its own. `models/` is not such a prefix, and neither is a
-provider word such as `gemini/` (the LiteLLM route): it gets that provider's
-verdict. An ID behind a prefix that is not a known provider word is not named.
+providers hold that ID, the stricter verdict counts. An ID behind `azure/`,
+`azure_ai/`, `bedrock/` or `vertex_ai/` is counted as unknown, with no provider
+and no verdict, and `retirement-pr` leaves it alone: that route follows dates of
+its own. `models/` is not such a prefix, and neither is a provider word such as
+`gemini/` (the LiteLLM route): it gets that provider's verdict. An ID behind a
+prefix that is not a known route is not named.
 
 The `Coverage:` line counts the rest. A model is runtime-built when it is a
 `${...}` or `{{...}}` template, a YAML alias, `process.env.X` without a
@@ -124,7 +130,8 @@ itself (a project inside a dotfiles repository that ignores `*`), it reads
 every file under the path. Both modes skip `.git`, `.venv`, `venv`,
 `node_modules`, `__pycache__` and `results` directories below the path; the
 path itself may sit inside one. They read only `.py`, `.js`, `.mjs`, `.cjs`,
-`.ts`, `.tsx`, `.json`, `.yaml`, `.yml` and `.toml` files, and never follow a
+`.ts`, `.tsx`, `.json`, `.yaml`, `.yml` and `.toml` files and the four env
+templates above, and never follow a
 symlink out of the path. The `Files:` line and the JSON `file_selection` field
 (`git`, `filesystem` or `file`) report the mode used; in `filesystem` mode the
 line and `file_selection_reason` say why Git was not used.
@@ -172,16 +179,16 @@ printed as they are.
 ## What the scan does not see
 
 The scan reads what [What the scan reads](#what-the-scan-reads) lists. It reads
-comments and documentation strings for quoted family names too, so an ID named
+comments and documentation strings for quoted known IDs too, so an ID named
 only in a comment counts. It does not see:
 
-- away from a model key or argument, an ID that does not start like a known
-  family, or that has a prefix such as `azure/gpt-5`,
-  `openai:gpt-4o` or Bedrock `anthropic.claude-…`, unless it is a bundled ID as
-  a whole unquoted YAML value; and an unquoted value outside YAML;
+- away from a model key or argument, a made-up name, such as
+  `LLM = "my-tune-7b"`, or an ID with a prefix that is not a route above, such as
+  `openai:gpt-4o` or Bedrock `anthropic.claude-…`;
+- an unquoted YAML ID in a list directly inside a list (`- - ID`, `- [ID]`), and
+  unquoted text in other formats than YAML and env templates;
 - the values of a mapping under a model key, such as `model:` with `name: …`
-  below it: they get no verdict, unless the ID is quoted and starts like a
-  known family, or is a bundled ID as an unquoted YAML value. A value of one word is counted as skipped; a label of several
+  below it: they get no verdict, unless the value is a known ID, as above. A value of one word is counted as skipped; a label of several
   words is not counted, unless it is a template such as `{{ .Values.model }}`. Deeper levels, and lists of mappings,
   are read only at their own model keys;
 - shell text inside a workflow `run:` block, and JavaScript and TypeScript
@@ -189,7 +196,7 @@ only in a comment counts. It does not see:
 - a Python name's value: a model passed by a name is counted as runtime-built
   unless the literal bound to it is itself reported;
 - IDs built by concatenation or chosen at run time, which get no verdict;
-- files whose suffix is not in the list above (`.env`, `.go`, `.md` and so on).
+- other files (`.env`, `.go`, `.md` and so on).
 
 An ID of a known family with a date suffix, such as `claude-3-haiku@20240307`,
 is reported as `claude-3-haiku` with that verdict, and `retirement-pr` does not

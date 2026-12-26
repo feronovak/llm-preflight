@@ -14,7 +14,9 @@ All notable changes to this project are documented here.
 
 ### Changed
 
-- Breaking: the source scan now reads a YAML `name:` / `value:` pair whose name is a model key, such as a Kubernetes `env` entry `name: MODEL`, and reports a bundled model ID written as a whole unquoted YAML value under any key or as a list item. Before, neither was found, so `--audit-source --ci` could exit 0; now a retired ID exits 1 and a retiring one 3, and `retirement-pr` can swap them. See [what the scan reads](docs/guides/retirements.md#what-the-scan-reads).
+- Breaking: the source scan now reads a YAML `name:` / `value:` pair whose name is a model key, such as a Kubernetes `env` entry `name: MODEL`. Before, it was not found, so `--audit-source --ci` could exit 0; now a retired ID exits 1 and a retiring one 3. See [what the scan reads](docs/guides/retirements.md#what-the-scan-reads).
+- Breaking: the source scan now finds a bundled model ID or a known family name that is a whole quoted string or a whole unquoted YAML value under any key, also behind `azure/`, `azure_ai/`, `bedrock/` or `vertex_ai/`. Before, most were neither found nor counted. Now a retired one makes `--audit-source --ci` exit 1 and a retiring one 3, `retirement-pr` can swap it, and an ID behind those four routes is counted as unknown, with no verdict.
+- Breaking: `--audit-source` and the change plan now read `.env.example`, `.env.sample`, `.env.template` and `.env.dist`, so `--ci` can exit 1 or 3 where it exited 0, and `retirement-pr` can edit these files. No other env file is read.
 - Breaking: the source scan now reads JavaScript and TypeScript model values written with `||` or `??`, as either branch of `? :`, in parentheses or as `{"..."}`. Before, only a plain string or a `process.env.X` default was read; now such a retired ID makes `--audit-source --ci` exit 1. A value that is not an ID is counted as skipped.
 - Breaking: `canary run`, `migrate --run`, the paid check of `retirement-pr` and `catalog probe` now keep their finished results as a benchmark run does. Ctrl-C or a terminate signal saves what finished and exits 130 or 143, and a stopped canary writes no fingerprint. A result that cannot be saved is printed to stdout and exits 2. See [stopped and unsaved runs](docs/reference/results.md#stopped-and-unsaved-runs).
 - Breaking: `catalog probe` now obeys `max_requests`, `max_estimated_cost_usd` and `require_current_pricing` of its config, so a probe over a limit, or of an unpriced model under a cost limit, exits 2 and sends nothing. It also saves a result in `results/` beside the config, marked `capability_probe` and always `inconclusive`, so `models approve` refuses it. A ledger that cannot be written is refused before any request.
@@ -174,7 +176,7 @@ All notable changes to this project are documented here.
 - Call-site check: effort is read only with `disabled` or `between_tools` thinking; elsewhere it is not checked (since 2.34.0).
 - `retirement-pr`: a backtick or pipe in a file path breaks the swap table of the pull request body (since 2.33.0).
 - A value directly under a credential-like key is masked even if it is no credential, so changing it keeps the same fingerprint.
-- The source scan misses a retired ID in some layouts, such as one behind a prefix like `azure/`, so `--ci` can exit 0 (since 2.32.5).
+- The source scan gives no verdict for an ID behind `azure/`, `azure_ai/`, `bedrock/` or `vertex_ai/`, and does not find an unquoted one in a list directly inside a YAML list, so `--ci` can exit 0 (since 2.32.5).
 - A broken or hostile file can make the source scan take many seconds (since 2.32.6).
 - 14 retired-model rows go stale on 2027-01-15 and 2027-01-16; `migrate` and `retirement-pr` then skip them (since 2.32.6).
 - An old models data row for an announced retirement is called a `snapshot row`, without the file name (since 2.33.0).

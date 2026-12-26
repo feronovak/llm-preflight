@@ -10,6 +10,7 @@ from .positions import (
     STRING,
     YAML_NOT_TEXT,
     Hit,
+    is_known_id,
     is_model_key,
     names_model,
     nested_hit,
@@ -74,26 +75,6 @@ _YAML_ENTRY = re.compile(
     r"(?P<value>\S.*)"
 )
 
-_ID = r"(?P<value>[A-Za-z0-9][A-Za-z0-9._:/-]*)"
-# A word that a plain value can end with, after what can stand before one. The
-# first character class lets the search pass over most of a file quickly. A `-`
-# or `:` counts before a space only, which keeps the search linear.
-# `model: ID` is left out: it is read by its key.
-_LAST_WORD = re.compile(
-    r"[\n\-:\[{,](?:(?<![-:])|(?=[ \t]))(?<![Mm]odel:)[ \t]*"
-    r"(?:[&!][^\s\[\]{},:]*[ \t]+)*" + _ID + r"(?=[ \t]*(?:[#,\]}\r\n]|\Z))"
-)
-# A plain value that is all of its line, past list markers and a key.
-_WHOLE_VALUE = re.compile(
-    r"[ \t]*(?:-[ \t]+)*(?:(?:\"[^\"]*\"|'[^']*'|[^\s:#'\"\[{-][^:#]*):[ \t]+)?"
-    r"(?:[&!]\S*[ \t]+)*" + _ID
-)
-_FLOW_VALUE = re.compile(
-    r"[\[{,:][ \t]*(?:[&!][^\s\[\]{},:]*[ \t]+)*" + _ID + r"(?=[ \t]*[,\]}])"
-)
-# The name of a Kubernetes `env` entry, or of a like pair with `value`.
-_ENV_NAME = re.compile(r"[\"']?(?P<name>[\w.\-]+)[\"']?[ \t]*(?:$|[,}])")
-
 
 def _without_comment(line: str) -> str:
     if "#" not in line:
@@ -144,31 +125,23 @@ def _without_templates(text: str) -> str:
     return "".join(parts) + text[copied:]
 
 
-def _bundled_values(
-    offset: int, code: str, shape: str, depth: int, bundled: frozenset[str]
-) -> Iterator[Hit]:
-    """The bundled IDs that are whole plain values here; `shape` has no templates."""
-    whole = _WHOLE_VALUE.fullmatch(code)
-    matches = [whole] if whole and whole["value"].casefold() in bundled else []
-    if depth or "[" in shape or "{" in shape:
-        flow = [
-            match
-            for match in _FLOW_VALUE.finditer(shape, 0, len(code))
-            if match["value"].casefold() in bundled
-        ]
-        if flow:
-            quoted = [m.span() for m in _YAML_QUOTED.finditer(code)]
-            opens = [start for start, _ in quoted]
-            for match in flow:
-                inside = bisect_left(opens, match.start("value")) - 1
-                if inside < 0 or match.start("value") >= quoted[inside][1]:
-                    matches.append(match)
-    for match in matches:
-        start, end = match.span("value")
-        yield Hit(offset + start, offset + end, match["value"], "", anywhere=True)
+def known_words(text: str, bundled: frozenset[str]) -> set[str]:
+    """The words of a file that are known model IDs, for the plain values."""
+    words = set(text.replace(",", " ").split())
+    bare = (word.strip("[]{}") for word in words)
+    return {word for word in bare if is_known_id(word, bundled)}
 
 
-def yaml_hits(text: str, bundled: frozenset[str]) -> Iterator[Hit]:
+def _bare_hits(text: str, at: int, value: str, known: set[str]) -> Iterator[Hit]:
+    """The `known` IDs that a plain value or a `[...]` list holds, without a key."""
+    if value.startswith("["):
+        yield from (h for h in _flow_hits(text, at + 1, "") if h.value in known)
+    elif value in known:
+        yield Hit(at, at + len(value), value, "")
+
+
+def yaml_hits(text: str, known: set[str]) -> Iterator[Hit]:
+    """The values at model keys and, without a key, the `known` ones elsewhere."""
     block: int | None = None  # indent of the key that opened a block scalar
     listing: tuple[str, int, int | None] | None = None  # key, indent, item indent
     child: int | None = None  # indent of the entries of a mapping under it
@@ -178,19 +151,11 @@ def yaml_hits(text: str, bundled: frozenset[str]) -> Iterator[Hit]:
     value_due = True  # whether a node may start on the next line
     scalar: int | None = None  # indent that the rest of a scalar is beyond
     block_scalar = False  # whether that scalar is a block, which may hold `a: b`
-    # The column, model name and line of a `name: MODEL` that awaits its `value`.
-    env: tuple[int, str, int] | None = None
+    env: tuple[int, int, str] | None = None  # column, line and model `name:`
     # Flows and strings are followed without templates; keys are read with them.
     shapes = _without_templates(text)
     closing = _LastEnds(shapes)
     lines = list(split_lines(text))
-    # The lines that can hold a bundled ID as a plain value; few files have many.
-    starts = [offset for offset, _ in lines]
-    wanted = {
-        starts[bisect_right(starts, word.start("value") - 1) - 1]
-        for word in _LAST_WORD.finditer("\n" + shapes)
-        if word["value"].casefold() in bundled
-    }
     shaped = lines if shapes == text else split_lines(shapes)
     for (offset, line), (_, shape) in zip(lines, shaped, strict=True):
         # A string that is open stops brackets being followed, not lines being read.
@@ -220,10 +185,7 @@ def yaml_hits(text: str, bundled: frozenset[str]) -> Iterator[Hit]:
             indent <= scalar or not block_scalar and _key_column(code) is not None
         ):
             scalar = None
-        if env and indent < env[0]:
-            env = None
-        if offset in wanted and rest is None and scalar is None and not quote:
-            yield from _bundled_values(offset, code, shape, depth, bundled)
+        begins = known and scalar is None and rest is None and not quote
         if scalar is None and structure.strip() and not quote:
             depth_after, opened, value_due = _follow_line(structure, depth, value_due)
             # A line deeper than one that has its value only continues that value.
@@ -243,6 +205,13 @@ def yaml_hits(text: str, bundled: frozenset[str]) -> Iterator[Hit]:
         next_line, awaiting = awaiting, False
         # A block mark alone, as a list item or on the line after its key.
         alone = item["item"] if item else code[indent:]
+        if env and (item or indent < env[0]):
+            env = None
+        if begins:  # a list item, or a value below its key
+            value = _DECORATED.sub("", alone)
+            if not (item and value.startswith("[")):
+                at = offset + len(code) - len(value)
+                yield from _bare_hits(text, at, value, known)
         if listing and (item or next_line) and _BLOCK_MARK.fullmatch(alone):
             column = indent if item else listing[1]
             if column >= listing[1] and listing[2] in (None, column):
@@ -292,21 +261,33 @@ def yaml_hits(text: str, bundled: frozenset[str]) -> Iterator[Hit]:
                         if is_model_key(key) and _BLOCK_MARK.fullmatch(read, start):
                             below = offset + len(line)
                             yield from _block_value(text, below, column, key)
-                elif key == "name":
-                    name = _ENV_NAME.match(read, start)
-                    named = name is not None and names_model(name["name"])
-                    env = (column, name["name"], offset) if name and named else None
-                elif not is_model_key(key) and not (
-                    key == "value" and env and (column == env[0] or offset == env[2])
-                ):
-                    continue
+                elif not is_model_key(key):
+                    if key == "name":  # cut, so that a long line is not copied
+                        name = _FLOW_END.split(read[start : start + 200])[0]
+                        name = name.strip("\"' ")
+                        named = " " not in name and names_model(name)
+                        env = (column, offset, name) if named else None
+                    elif (
+                        key == "value"
+                        and env
+                        and (env[1] == offset or column == env[0])
+                    ):
+                        # Siblings share a column, or in a flow their line.
+                        value = _plain_value(read, start, env[1] == offset)
+                        yield from _yaml_value(text, offset + start, value, env[2])
+                        env = None
+                    if not known:
+                        continue
+                    if not read.startswith(("{", '"', "'", "$"), start):
+                        in_flow = depth > 0 or read[match.start()] in "{,"
+                        value = _plain_value(read, start, in_flow)
+                        yield from _bare_hits(text, offset + start, value, known)
                 elif start == len(read):
                     listing, child, awaiting = (key, column, None), None, True
                 else:
                     in_flow = depth > 0 or match.group().lstrip().startswith(("{", ","))
                     value = _plain_value(read, start, in_flow)
-                    named_by = env[1] if env and key == "value" else key
-                    yield from _yaml_value(text, offset + start, value, named_by)
+                    yield from _yaml_value(text, offset + start, value, key)
         depth = depth_after
 
 

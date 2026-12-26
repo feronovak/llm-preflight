@@ -2,7 +2,7 @@
 
 A model is found by its position: a config key with a word such as `model`,
 `models` or `modelname`, a Python model argument, assignment or default, or an SDK call shape.
-Elsewhere only a string with a known family prefix is reported. The audit and
+Elsewhere only a known ID is reported: bundled, or of a known family. The audit and
 the retirement fix read the same spans, so what is edited is what is reported.
 Nothing here imports or runs the scanned code.
 """
@@ -20,10 +20,13 @@ from .. import pricing, retirements
 from ..model_data import BUNDLED_MODEL_FAMILIES, ROUTE_PROVIDERS
 from ..redaction import redact_secrets
 
+# Azure, Bedrock and Vertex AI retire on dates of their own: no verdict.
+KNOWN_ROUTES = {*ROUTE_PROVIDERS, "azure", "azure_ai", "bedrock", "vertex_ai"}
+
 
 def _model_prefix() -> re.Pattern[str]:
     """How a string that names a known family starts, on any known route."""
-    routes = "|".join(map(re.escape, ROUTE_PROVIDERS))
+    routes = "|".join(map(re.escape, KNOWN_ROUTES))
     families = BUNDLED_MODEL_FAMILIES.values()
     under_models = "|".join(
         start for row in families if row.get("models_path") for start in row["names"]
@@ -129,7 +132,6 @@ class Hit:
     key: str
     runtime: bool = False
     nested: bool = False  # a value in a mapping under a model key: counted only
-    anywhere: bool = False  # a bundled ID, reported whatever its key
 
 
 @lru_cache(maxsize=4096)  # a file repeats the same few keys
@@ -140,7 +142,8 @@ def key_words(key: str) -> tuple[str, ...]:
 
 @lru_cache(maxsize=4096)
 def is_model_key(key: str) -> bool:
-    return any(MODEL_WORD.fullmatch(word) for word in key_words(key))
+    # The first test spares most keys the split.
+    return "model" in key.casefold() and any(map(MODEL_WORD.fullmatch, key_words(key)))
 
 
 @lru_cache(maxsize=4096)
@@ -171,6 +174,15 @@ def bundled_ids() -> frozenset[str]:
 
 def is_bundled(value: str) -> bool:
     return value.casefold() in bundled_ids()
+
+
+def is_known_id(value: str, bundled: frozenset[str]) -> bool:
+    """A bundled ID or a known family's name, also behind a known route."""
+    if MODEL_PREFIX.match(value):
+        return True
+    route, slash, model = value.casefold().rpartition("/")
+    routed = not slash or route.removeprefix("openrouter/") in KNOWN_ROUTES
+    return routed and model in bundled
 
 
 def hit_kind(hit: Hit, bundled: frozenset[str]) -> str | None:

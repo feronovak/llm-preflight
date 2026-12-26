@@ -24,8 +24,16 @@ SOURCE_SUFFIXES = {
     ".yml",
     ".toml",
 }
+ENV_TEMPLATES = {".env.dist", ".env.example", ".env.sample", ".env.template"}
 SKIP_PARTS = {".git", ".venv", "venv", "node_modules", "__pycache__", "results"}
 _GIT_REASON_LIMIT = 120
+
+
+def is_source(path: Path) -> bool:
+    return (
+        path.suffix.casefold() in SOURCE_SUFFIXES
+        or path.name.casefold() in ENV_TEMPLATES
+    )
 
 
 def display_path(path: Path | str) -> str:
@@ -54,7 +62,7 @@ def project_files(root: Path) -> tuple[list[Path], int, str, str | None]:
     files = sorted(
         candidate
         for candidate in selected
-        if candidate.suffix.casefold() in SOURCE_SUFFIXES
+        if is_source(candidate)
         and not any(part in SKIP_PARTS for part in candidate.relative_to(root).parts)
         and _may_be_file(candidate)
         and _is_audited(candidate, root)

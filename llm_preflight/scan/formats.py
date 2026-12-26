@@ -43,7 +43,8 @@ _JS_SUFFIXES = {".js", ".mjs", ".cjs", ".ts", ".tsx"}
 _YAML_SUFFIXES = {".yaml", ".yml"}
 _ENV_SUFFIXES = {name.removeprefix(".env") for name in ENV_TEMPLATES}
 _ENV_ENTRY = re.compile(
-    rf"^[ \t]*(?:export[ \t]+)?(?P<key>\w+)[ \t]*=[ \t]*(?P<value>{STRING}|[^\s#\"']+)",
+    rf"^[ \t]*(?:export[ \t]+)?(?P<key>\w+)[ \t]*=[ \t]*"
+    rf"(?P<value>{STRING}|[^\s#\"']+(?=[ \t\r]*$|[ \t]+#))",
     re.MULTILINE,
 )
 _BACKTICKED = re.compile(
@@ -388,7 +389,7 @@ def _script_value(text: str, offset: int, key: str, read: ReadPlaces) -> Iterato
     if not braced or text.startswith("}", stop):
         for position, string in values:
             yield quoted_hit(position, string, key)
-    if not values and (env := _SCRIPT_ENV.match(text, offset)):
+    if not values and stop > start and (env := _SCRIPT_ENV.match(text, offset)):
         yield Hit(offset, env.end(), env[0], key, runtime=True)
 
 

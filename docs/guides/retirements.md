@@ -78,8 +78,9 @@ A model is found by where it is, not only by its name:
   are read in files that import the SDK: `openai` `engine=`, Gemini and Vertex
   AI `GenerativeModel("...")` and LangChain `init_chat_model("...")`.
 - `.env.example`, `.env.sample`, `.env.template` and `.env.dist`: `KEY=value`
-  lines, also with `export`, read as above. `.env` and every other env file is
-  never read.
+  lines, also with `export`, read as above. An unquoted value is read only when
+  the line ends after it or a comment follows. A folder scan never reads `.env`
+  or any other env file; a file you give as the path is read.
 - Anywhere else, a bundled ID, or a name that starts like a known family (such
   as `gpt-` or `claude-`), when it is a whole quoted string, a whole unquoted
   YAML value (under a key, as a list item, on the line after its key, or in
@@ -184,7 +185,14 @@ only in a comment counts. It does not see:
 
 - away from a model key or argument, a made-up name, such as
   `LLM = "my-tune-7b"`, or an ID with a prefix that is not a route above, such as
-  `openai:gpt-4o` or Bedrock `anthropic.claude-…`;
+  `openai:gpt-4o` or a Bedrock `anthropic.claude-…` ID with no bundled row (a
+  bundled one is counted, with no verdict);
+- a JavaScript or TypeScript string after `>`, `<`, `&&` or `!` in the same
+  expression, such as `a > 1 ? "…" : "…"`, or after a call that has another call
+  in its brackets, brackets over several lines or more than 100 characters in
+  them;
+- in an env template, the IDs of a comma-separated list (`MODELS=a,b`): under a
+  model key the list is one skipped value;
 - an unquoted YAML ID in a list directly inside a list (`- - ID`, `- [ID]`), and
   unquoted text in other formats than YAML and env templates;
 - the values of a mapping under a model key, such as `model:` with `name: …`
@@ -196,7 +204,11 @@ only in a comment counts. It does not see:
 - a Python name's value: a model passed by a name is counted as runtime-built
   unless the literal bound to it is itself reported;
 - IDs built by concatenation or chosen at run time, which get no verdict;
-- other files (`.env`, `.go`, `.md` and so on).
+- in a folder scan, other files (`.env`, `.go`, `.md` and so on).
+
+It can also report too much: the first line of a plain YAML value that goes on
+over the next line is read as the whole value, so `note: gpt-4` followed by an
+indented `is great` is reported.
 
 An ID of a known family with a date suffix, such as `claude-3-haiku@20240307`,
 is reported as `claude-3-haiku` with that verdict, and `retirement-pr` does not

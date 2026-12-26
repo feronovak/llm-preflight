@@ -127,8 +127,7 @@ def _without_templates(text: str) -> str:
 
 def known_words(text: str, bundled: frozenset[str]) -> set[str]:
     """The words of a file that are known model IDs, for the plain values."""
-    words = set(text.replace(",", " ").split())
-    bare = (word.strip("[]{}") for word in words)
+    bare = {word.strip("[]{}") for word in set(text.replace(",", " ").split())}
     return {word for word in bare if is_known_id(word, bundled)}
 
 

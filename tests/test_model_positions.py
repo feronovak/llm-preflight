@@ -793,6 +793,7 @@ def test_a_quoted_family_string_below_a_secret_key_has_no_name(tmp_path):
         ("c.yaml", lambda n: "r: {" + "a: [gpt-4], " * n + "}\n", 3_000),
         ("c.yaml", lambda n: "r: {" + 'a: "gpt-4", ' * n + "}\n", 3_000),
         ("c.yaml", lambda n: "r: {" + "a: $x, " * n + "b: gpt-4}\n", 40_000),
+        (".env.example", lambda n: "A=" + "a" * n + " " * n + "x\n", 100_000),
         ("c.ts", lambda n: "model: a ||\n" * n, 10_000),
         ("c.ts", lambda n: "model: (" * n, 10_000),
         ("c.ts", lambda n: 'model: x || "' + '\\" model: x || ' * n, 5_000),
@@ -812,6 +813,7 @@ def test_a_quoted_family_string_below_a_secret_key_has_no_name(tmp_path):
         "yaml-flow-lists",
         "yaml-flow-quoted",
         "yaml-flow-variables",
+        "env-long-value",
         "script-or",
         "script-parens",
         "script-escapes",
@@ -2393,6 +2395,44 @@ def test_env_template_is_read_and_env_file_is_not(tmp_path, name):
         (6, None),
     ]
     assert {item["path"] for item in report["references"]} == {name}
+
+
+@pytest.mark.parametrize(
+    ("route", "named"), [("openrouter", True), ("openrouter/mistralai", False)]
+)
+@pytest.mark.parametrize(
+    ("name", "text"),
+    [("a.py", 'LLM = "{}/codestral-2405"\n'), ("a.yaml", "llm: {}/codestral-2405\n")],
+)
+def test_a_bundled_id_behind_openrouter_is_found(tmp_path, route, named, name, text):
+    report = _found(tmp_path, name, text.format(route))
+
+    expected = f"{route}/codestral-2405" if named else None
+    assert [item["model"] for item in report["references"]] == [expected]
+
+
+@pytest.mark.parametrize("key", ["GREETING", "MODEL"])
+@pytest.mark.parametrize("end", ["\n", "\r\n"])
+def test_an_env_value_with_more_words_is_not_read(tmp_path, key, end):
+    text = f"{key}=codestral-2405 was replaced{end}"
+
+    assert _found(tmp_path, ".env.example", text)["references"] == []
+
+
+@pytest.mark.parametrize("tail", ["", " ", " # note", "\t# note", "\r\n", " # a\r\n"])
+def test_an_env_value_before_the_line_end_or_a_comment_is_read(tmp_path, tail):
+    report = _found(tmp_path, ".env.example", f"MODEL=codestral-2405{tail}")
+
+    assert [item["model"] for item in report["references"]] == ["codestral-2405"]
+
+
+def test_a_place_read_twice_is_not_also_built_at_run_time(tmp_path):
+    text = 'const model = c ? x.model : process.env.M || "codestral-2405"\n'
+
+    report = _found(tmp_path, "a.js", text)
+
+    assert [item["model"] for item in report["references"]] == ["codestral-2405"]
+    assert report["coverage"]["runtime_built"] == 0
 
 
 def test_a_changed_env_template_asks_for_a_review(tmp_path):

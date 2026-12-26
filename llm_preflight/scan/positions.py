@@ -181,8 +181,8 @@ def is_known_id(value: str, bundled: frozenset[str]) -> bool:
     if MODEL_PREFIX.match(value):
         return True
     route, slash, model = value.casefold().rpartition("/")
-    routed = not slash or route.removeprefix("openrouter/") in KNOWN_ROUTES
-    return routed and model in bundled
+    ok = not slash or route in KNOWN_ROUTES or re.match(r"openrouter(/[^/]*)?$", route)
+    return bool(ok) and model in bundled
 
 
 def hit_kind(hit: Hit, bundled: frozenset[str]) -> str | None:

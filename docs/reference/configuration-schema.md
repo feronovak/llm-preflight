@@ -192,7 +192,8 @@ name, and either non-empty `prompt` or a relative
 Validation supports non-empty `contains`, `regex`, `exact`, `golden`, `json_schema`,
 `json_set`, `json_object`, `json_array`, `exact_count`, `allowed_values`, `numeric_answer`,
 `numeric_tolerance`, `max_chars`, and `no_markdown`. `exact` is a string that is
-not empty or only spaces, so write `"1"`, not `1`. `numeric_answer` is a finite
+not empty or only spaces, so write `"1"`, not `1`. `golden` and each
+`allowed_values` entry must not be empty or only spaces. `numeric_answer` is a finite
 number, and `numeric_tolerance` a finite number of zero or more. A prompt whose own
 `validation` is absent or `null` takes the top-level `validation`, under
 `--prompt`, `--tests` and `profiles` alike; with no top-level one, or with `{}`

@@ -173,7 +173,8 @@ def assert_linear_time():
     three rounds a ratio over the limit is measured again, up to `_ROUNDS`.
     """
 
-    def check(run, build, size, times=8, clock=time.process_time):
+    def check(run, build, size, times=8, clock=None):
+        clock = clock or time.process_time
         inputs = build(size // 4), build(size)
         small = large = math.inf
         gc.disable()

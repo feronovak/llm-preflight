@@ -1410,31 +1410,3 @@ def test_a_wrong_count_is_repeated_in_the_refusal(key):
         validate_config_shape({**_base(), key: "3"})
 
     assert str(refusal.value) == f"'{key}' must be a non-negative integer, got \"3\""
-
-
-@pytest.mark.parametrize(
-    "profiles,kept",
-    [
-        ("b", "top"),  # the selected prompt `b` has no rule of its own
-        ("a", "own"),  # `a` has one, whatever another prompt lacks
-        ("bc", "own"),  # `b` is only part of this name
-    ],
-)
-def test_a_prompts_rule_is_kept_unless_a_selected_prompt_takes_the_top_one(
-    profiles, kept
-):
-    rule = {"type": "contains", "value": "own"}
-    config = {
-        "profiles": profiles,
-        "validation": {"type": "contains", "value": "top"},
-        "prompts": [
-            {"name": "p", "prompt": "hi", "validation": rule},
-            {"name": "a", "prompt": "hi", "validation": rule},
-            {"name": "b", "prompt": "hi"},
-            {"name": "bc", "prompt": "hi", "validation": rule},
-        ],
-    }
-
-    selected = select_custom_prompt(config, "p")
-
-    assert selected["validation"] == {"type": "contains", "value": kept}

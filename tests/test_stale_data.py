@@ -558,3 +558,83 @@ def test_a_stale_row_beside_an_unreadable_file_exits_3(
     code, out, err = _run(monkeypatch, capsys, "--audit-source", source, "--ci")
 
     assert code == 3, out + err
+
+
+def _write_overlay(path, model="gpt-going"):
+    path.parent.mkdir(exist_ok=True)
+    document = {"schema_version": 1, "retirements": {"openai": {model: _going()}}}
+    path.write_text(json.dumps(document), encoding="utf-8")
+
+
+def _model_line(out, model="gpt-going"):
+    (line,) = [
+        line for line in out.splitlines() if model in line and "retiring 2027" in line
+    ]
+    return line
+
+
+@pytest.mark.parametrize("name", [OVERLAY, "my-models.json"])
+@pytest.mark.parametrize("command", ["audit", "dry-run"])
+def test_old_retiring_overlay_row_text_names_the_file(
+    command, name, project, table, monkeypatch, capsys
+):
+    _write_overlay(project / name)
+    named = [] if name == OVERLAY else ["--models-data", name]
+
+    _, out, _ = _run(
+        monkeypatch, capsys, *_arguments(command, project, "gpt-going"), *named
+    )
+
+    line = _model_line(out)
+    assert f"; row in {name} reviewed {STALE} is older than 30 days" in line
+    assert "snapshot row" not in line
+
+
+def _init(monkeypatch, capsys, model="gpt-going"):
+    arguments = ["init", "new.json", "--template", "provider", "--provider", "openai"]
+    arguments += ["--api-key-env", "OPENAI_API_KEY"]
+    code, _, err = _run(monkeypatch, capsys, *arguments, "--model", model)
+    assert code == 0, err
+    return err
+
+
+INIT_WARNING = "Warning: openai:gpt-going is retiring 2027-04-01, replacement gpt-new"
+
+
+@pytest.mark.parametrize(
+    ("overlay", "row"), [(False, "snapshot row"), (True, f"row in {OVERLAY}")]
+)
+def test_init_warning_says_an_old_retiring_row_is_old(
+    overlay, row, project, table, monkeypatch, capsys
+):
+    if overlay:
+        _write_overlay(project / OVERLAY)
+
+    err = _init(monkeypatch, capsys)
+
+    note = f"; {row} reviewed {STALE} is older than 30 days"
+    assert f"{INIT_WARNING}{note}" in err.splitlines()
+
+
+@pytest.mark.parametrize(
+    ("as_of", "noted"), [("2026-11-23", False), ("2026-11-22", True)]
+)
+def test_init_warning_has_no_age_note_at_30_days(
+    as_of, noted, project, table, monkeypatch, capsys
+):
+    table[("openai", "gpt-going")] = _going(as_of)
+
+    err = _init(monkeypatch, capsys)
+
+    assert ("is older than 30 days" in err) is noted
+
+
+def test_old_bundled_row_keeps_its_text_beside_an_overlay(
+    project, table, monkeypatch, capsys
+):
+    _write_overlay(project / OVERLAY, model="gpt-other")
+
+    _, out, _ = _run(monkeypatch, capsys, *_arguments("audit", project, "gpt-going"))
+
+    line = _model_line(out)
+    assert f"; snapshot row reviewed {STALE} is older than 30 days" in line

@@ -25,6 +25,10 @@ All notable changes to this project are documented here.
 
 ### Changed
 
+- Breaking: the source scan now reads a YAML `name:` / `value:` pair whose name is a model key, such as a Kubernetes `env` entry `name: MODEL`. Before, it was not found, so `--audit-source --ci` could exit 0; now a retired ID exits 1 and a retiring one 3. See [what the scan reads](docs/guides/retirements.md#what-the-scan-reads).
+- Breaking: the source scan now finds a bundled model ID or a known family name that is a whole quoted string or a whole unquoted YAML value under any key, also behind `azure/`, `azure_ai/`, `bedrock/` or `vertex_ai/`. Before, most were neither found nor counted. Now a retired one makes `--audit-source --ci` exit 1 and a retiring one 3, `retirement-pr` can swap it, and an ID behind those four routes is counted as unknown, with no verdict.
+- Breaking: `--audit-source` and the change plan now read `.env.example`, `.env.sample`, `.env.template` and `.env.dist`, so `--ci` can exit 1 or 3 where it exited 0, and `retirement-pr` can edit these files. A folder scan reads no other env file.
+- Breaking: the source scan now reads JavaScript and TypeScript model values written with `||` or `??`, as a branch of `? :` whose condition is a name, a call or an `==` or `!=` test, in parentheses or as `{"..."}`. Before, only a plain string or a `process.env.X` default was read; now such a retired ID makes `--audit-source --ci` exit 1. A value that is not an ID is counted as skipped.
 - Breaking: one request attempt now ends as a `timeout` after 30 minutes, or after `timeout_seconds` if that is longer. Before, a reply that kept arriving slowly had no time limit.
 - Breaking: the source audit no longer reads a `.py` file over 2 MiB or another file over 16 MiB. It counts them in `files_unreadable`, so the audit is `inconclusive` and `--ci` exits 3 where it could exit 0.
 - A provider request now connects to the address that passed the public-host check, instead of looking the name up again. With a proxy nothing changes.
@@ -189,7 +193,8 @@ All notable changes to this project are documented here.
 - Call-site check: with thinking on, a refused `temperature`, `top_p` or `top_k` is at most `may_break` (since 2.34.0).
 - Call-site check: effort is read only with `disabled` or `between_tools` thinking; elsewhere it is not checked (since 2.34.0).
 - A value directly under a credential-like key is masked even if it is no credential, so changing it keeps the same fingerprint.
-- The source scan misses a retired ID in some layouts, such as a YAML Kubernetes `env` pair with an unquoted value, so `--ci` can exit 0 (since 2.32.5).
+- The source scan gives no verdict behind `azure/`, `azure_ai/`, `bedrock/` or `vertex_ai/`, and misses an unquoted ID in a YAML list inside a list, so `--ci` can exit 0 (since 2.32.5).
+- The source scan reads the first line of a plain YAML value that goes on as the whole value, so `--ci` can exit 1 or 3 on a sentence (since 2.32.5).
 - A broken or hostile file can make the source scan take many seconds (since 2.32.6).
 - 14 retired-model rows go stale on 2027-01-15 and 2027-01-16; `migrate` and `retirement-pr` then skip them (since 2.32.6).
 - An old models data row for an announced retirement is called a `snapshot row`, without the file name (since 2.33.0).

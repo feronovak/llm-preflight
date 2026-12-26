@@ -7,9 +7,9 @@ from bisect import bisect_right
 from collections.abc import Iterable, Iterator
 from itertools import pairwise
 
+from .files import ENV_TEMPLATES
 from .positions import (
     DATE_SUFFIX,
-    MODEL_PREFIX,
     QUOTED_ID,
     STRING,
     Hit,
@@ -18,6 +18,7 @@ from .positions import (
     bundled_ids,
     hit_kind,
     is_bundled,
+    is_known_id,
     is_model_key,
     line_starts,
     marks_secret,
@@ -29,7 +30,7 @@ from .positions import (
     split_lines,
 )
 from .python import SDK_SHAPES, parse_python, python_hits, python_names
-from .yaml import yaml_hits, yaml_keys
+from .yaml import known_words, yaml_hits, yaml_keys
 
 # A file holding none of these words has no model position, so it is not parsed.
 _CLUES = {"model"} | {
@@ -40,6 +41,11 @@ _CLUES = {"model"} | {
 }
 _JS_SUFFIXES = {".js", ".mjs", ".cjs", ".ts", ".tsx"}
 _YAML_SUFFIXES = {".yaml", ".yml"}
+_ENV_ENTRY = re.compile(
+    rf"^[ \t]*(?:export[ \t]+)?(?P<key>\w+)[ \t]*=[ \t]*"
+    rf"(?P<value>{STRING}|[^\s#\"']+(?=[ \t\r]*$|[ \t]+#))",
+    re.MULTILINE,
+)
 _BACKTICKED = re.compile(
     r"`(?P<value>[A-Za-z0-9][A-Za-z0-9._:/-]*)" + DATE_SUFFIX + "`"
 )
@@ -54,12 +60,22 @@ def scan_positions(text: str, suffix: str) -> list[Position]:
     starts = line_starts(text)
     found: dict[tuple[int, int], Position] = {}
     covered: list[tuple[int, int]] = []
-    family = list(_family_strings(text, suffix))
-    ends = {start: end for start, end, _ in family}
     bundled = bundled_ids()
+    family = list(_family_strings(text, suffix, bundled))
+    hits = list(_position_hits(text, suffix, bundled))
+    family += [
+        (hit.start, hit.end, hit.value)
+        for hit in hits
+        if not hit.key and is_known_id(hit.value, bundled)
+    ]
+    ends = {start: end for start, end, _ in family}
+    kinds: dict[tuple[str, str, bool, bool], str | None] = {}
     # Nested values come last: one already reported is not counted again.
-    for hit in sorted(_position_hits(text, suffix), key=lambda item: item.nested):
-        kind = hit_kind(hit, bundled)
+    for hit in sorted(hits, key=lambda item: item.nested):
+        alike = (hit.value, hit.key, hit.runtime, hit.nested)
+        if alike not in kinds:  # a file repeats the same few values
+            kinds[alike] = hit_kind(hit, bundled) if hit.key else None
+        kind = kinds[alike]
         # A value counted without its name is one the family rule may report.
         unnamed = hit.nested or (kind != "reference" and marks_secret(hit.key))
         if kind is None or (unnamed and hit.start in ends):
@@ -87,24 +103,29 @@ def scan_positions(text: str, suffix: str) -> list[Position]:
     return sorted(found.values(), key=lambda item: (item.start, item.end))
 
 
-def _family_strings(text: str, suffix: str) -> Iterator[tuple[int, int, str]]:
-    """Strings with a known family prefix, wherever they are on a line."""
-    for offset, line in split_lines(text):
-        matches = list(QUOTED_ID.finditer(line)) if "'" in line or '"' in line else []
-        if suffix in _JS_SUFFIXES:
-            matches.extend(_BACKTICKED.finditer(line))
-        if suffix in _YAML_SUFFIXES and "model" in line:
-            matches.extend(_YAML_MODEL.finditer(line.split("#", 1)[0]))
-        for match in matches:
-            value = match.group("value")
-            if MODEL_PREFIX.match(value):
-                start, end = match.span("value")
-                yield offset + start, offset + end, value
+def _family_strings(
+    text: str, suffix: str, bundled: frozenset[str]
+) -> Iterator[tuple[int, int, str]]:
+    """Strings with a known ID, wherever they are on a line."""
+    matches = list(QUOTED_ID.finditer(text))
+    if suffix in _JS_SUFFIXES:
+        matches.extend(_BACKTICKED.finditer(text))
+    known = [(*match.span("value"), match["value"]) for match in matches]
+    if suffix in _YAML_SUFFIXES and "model" in text:
+        for offset, line in split_lines(text):
+            if "model" in line:
+                for match in _YAML_MODEL.finditer(line.split("#", 1)[0]):
+                    start, end = match.span("value")
+                    known.append((offset + start, offset + end, match["value"]))
+    return (item for item in known if is_known_id(item[2], bundled))
 
 
-def _position_hits(text: str, suffix: str) -> Iterable[Hit]:
+def _position_hits(text: str, suffix: str, bundled: frozenset[str]) -> Iterable[Hit]:
+    if f".env{suffix}" in ENV_TEMPLATES:
+        return _env_hits(text)
+    known = known_words(text, bundled) if suffix in _YAML_SUFFIXES else set()
     folded = text.casefold()
-    if not any(clue in folded for clue in _CLUES):
+    if not known and not any(clue in folded for clue in _CLUES):
         return []
     if suffix == ".py":
         hits = python_hits(text)
@@ -112,11 +133,21 @@ def _position_hits(text: str, suffix: str) -> Iterable[Hit]:
     if suffix in _JS_SUFFIXES:
         return _script_hits(text)
     if suffix in _YAML_SUFFIXES:
-        return yaml_hits(text)
+        return yaml_hits(text, known)
     if suffix in _TOKEN_FORMATS:
         hits = list(_token_hits(text, suffix))
         return [*hits, *_toml_table_hits(text)] if suffix == ".toml" else hits
     return []
+
+
+def _env_hits(text: str) -> Iterator[Hit]:
+    """The values of an env template; one under another key has no key here."""
+    for entry in _ENV_ENTRY.finditer(text):
+        key = entry["key"] if is_model_key(entry["key"]) else ""
+        if entry["value"][0] in "\"'":
+            yield quoted_hit(entry.start("value"), entry["value"], key)
+        else:
+            yield Hit(*entry.span("value"), entry["value"], key)
 
 
 # JSON and TOML: one token reader, for the models and for the keys.
@@ -208,8 +239,16 @@ _SCRIPT_KEY = re.compile(
 _SCRIPT_COMMENT = re.compile(r"[\"'`]|//|/\*")
 _SCRIPT_QUOTED = re.compile(_SCRIPT_STRING)
 _SCRIPT_ENV = re.compile(r"(?:process|import\.meta)\.env(?:\.\w+|\[[^\]]*\])")
-_SCRIPT_OR = re.compile(r"\|\||\?\?")
-_SCRIPT_ENV_NAME = re.compile(r"env(?:\.|\[\s*['\"`])([\w\-]+)")
+# One operand: a string, or a name with what is looked up or called on it.
+# What is in the brackets is short and not nested, so that a try costs little.
+_SCRIPT_OPERAND = re.compile(
+    rf"(?P<string>{_SCRIPT_STRING})|[A-Za-z_$][\w$]*"
+    r"(?:\??\.[A-Za-z_$][\w$]*"
+    r"|(?:\?\.)?(?:\([^()\n]{0,100}\)|\[[^\[\]\n]{0,100}\])){0,12}"
+)
+_SCRIPT_STEP = re.compile(r"\|\||\?\?|\?(?![.?])|:|===|!==|==|!=")
+# What after a string shows that it is only a part of the value.
+_SCRIPT_PART = ("+", ".", "[", "(", "&&", "?.", "<", ">")
 # One item of a list, with the brackets in it followed four deep. Each character
 # is read one way only, so an item that does not end is given up in linear time;
 # a `//` comment therefore always runs to the end of its line.
@@ -221,6 +260,7 @@ _ITEM_REST = rf"(?:{_ITEM_PART})*"
 for _ in range(4):
     _ITEM_REST = rf"(?:{_ITEM_PART}|[(\[{{](?:[,;]|{_ITEM_REST[3:-2]})*[)\]}}])*"
 _SCRIPT_ITEM = re.compile(rf"(?P<string>{_SCRIPT_STRING})?{_ITEM_REST}")
+_NAMES = re.compile(r"[\w$\-]+")
 _SCRIPT_CAST = re.compile(r"(?:as|satisfies)\b")
 # A `#` in a string, also one over several lines, starts no comment.
 _PYTHON_NOTE = re.compile(
@@ -278,44 +318,54 @@ def _script_hits(text: str) -> Iterator[Hit]:
                 yield from _script_value(text, value, key, read)
 
 
-def _env_default(text: str, position: int, read: ReadPlaces) -> re.Match[str] | None:
-    """The string after `||` or `??`, past line breaks and comments."""
-    operator = _SCRIPT_OR.match(text, past_script_blank(text, position))
-    if not operator:
-        return None
-    value = past_script_blank(text, operator.end())
-    if value not in read.defaults:  # a long string is matched once
-        read.defaults[value] = re.compile(_SCRIPT_STRING).match(text, value)
-    return read.defaults[value]
+def _expression_strings(
+    text: str, position: int, key: str, read: ReadPlaces
+) -> tuple[list[tuple[int, str]], int]:
+    """The strings the expression at `position` can be, and where it stops.
+
+    Followed: parentheses, `||`, `??` and both branches of `? :`. A string that is
+    compared, tested, joined or indexed is not the value. Beside a name that marks
+    a secret, as in `apiKey || "..."`, only a bundled ID is one.
+    """
+    found: list[tuple[int, str]] = []
+    depth = branches = 0
+    secret = compared = False
+    while not read.again(~position, key):  # `~`: followed through, not read
+        while text.startswith("(", position):
+            depth, position = depth + 1, past_script_blank(text, position + 1)
+        if not (operand := _SCRIPT_OPERAND.match(text, position)):
+            break
+        start, position = position, past_script_blank(text, operand.end())
+        while depth and text.startswith(")", position):
+            depth, position = depth - 1, past_script_blank(text, position + 1)
+        sign = _SCRIPT_STEP.match(text, position)
+        step = sign[0] if sign else ""
+        if string := operand["string"]:
+            ends = not step and not text.startswith(_SCRIPT_PART, position)
+            whole = ends or step in ("||", "??") or (step == ":" and branches > 0)
+            # `|| ""` is no default.
+            known = not secret or is_bundled(string[1:-1])
+            if whole and known and not compared and len(string) > 2:
+                found.append((start, string))
+        elif step in ("||", "??"):
+            secret = secret or any(map(marks_secret, _NAMES.findall(operand[0])))
+        if not step or (step == ":" and not branches):
+            break
+        compared = step[0] in "=!"
+        branches += {"?": 1, ":": -1}.get(step, 0)
+        secret = secret and step not in ("?", ":")
+        position = past_script_blank(text, position + len(step))
+    return found, position
 
 
 def _script_value(text: str, offset: int, key: str, read: ReadPlaces) -> Iterator[Hit]:
     if text.startswith(('"', "'", "`"), offset):
-        quoted = re.compile(_SCRIPT_STRING)
-        if not read.again(offset, key) and (found := quoted.match(text, offset)):
-            yield quoted_hit(offset, found[0], key)
-        return
-    env = _SCRIPT_ENV.match(text, offset)
-    if env:
-        name = _SCRIPT_ENV_NAME.search(env[0])
-        secret = name is not None and marks_secret(name[1])
-        default = _env_default(text, env.end(), read)
-        # `|| ""` is no default. Beside a secret, only a bundled ID is read.
-        if (
-            default
-            and len(default[0]) > 2
-            and (not secret or is_bundled(default[0][1:-1]))
-        ):
-            if not read.again(default.start(), key):
-                yield quoted_hit(default.start(), default[0], key)
-        else:
-            end = default.end() if default else env.end()
-            # Not the text up to `end`: comments can make that the whole file.
-            yield Hit(offset, end, env[0], key, runtime=True)
+        if not read.again(offset, key) and (got := _SCRIPT_QUOTED.match(text, offset)):
+            yield quoted_hit(offset, got[0], key)
         return
     if text.startswith("{", offset) and names_model(key):
         yield from pair_hits(text, offset, yaml=False, read=read)
-    elif text.startswith("[", offset):
+    if text.startswith("[", offset):
         position = past_script_blank(text, offset + 1)
         while not read.again(position, key):
             item = _SCRIPT_ITEM.match(text, position)
@@ -330,6 +380,16 @@ def _script_value(text: str, offset: int, key: str, read: ReadPlaces) -> Iterato
             if text.startswith("]", end):
                 return
             position = past_script_blank(text, end + 1)
+        return
+    braced = text.startswith("{", offset)  # a JSX `{...}`
+    start = past_script_blank(text, offset + 1) if braced else offset
+    values, stop = _expression_strings(text, start, key, read)
+    if not braced or text.startswith("}", stop):
+        for position, string in values:
+            yield quoted_hit(position, string, key)
+            read.done = stop
+    if not values and offset >= read.done and (env := _SCRIPT_ENV.match(text, offset)):
+        yield Hit(offset, env.end(), env[0], key, runtime=True)
 
 
 _SCRIPT_NAME_METHODS = {

@@ -495,8 +495,11 @@ def discover_models(source: dict[str, Any]) -> list[dict[str, Any]]:
     if "[REDACTED]" in str(source.get("base_url")):
         raise ValueError("base_url is masked; copy the route from your config")
     route = _base(source)
-    if "base_url" in route:
-        require_https_for_credentials(route, route["base_url"])
+    if "base_url" not in route:
+        raise ValueError(
+            f"discovery source for provider {provider!r} requires base_url"
+        )
+    require_https_for_credentials(route, route["base_url"])
     models = DISCOVERERS[provider](source)
     include = source.get("include")
     exclude = source.get("exclude")

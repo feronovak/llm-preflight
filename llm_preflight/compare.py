@@ -422,11 +422,10 @@ def restored_base_url(
     return matches.pop()
 
 
+# What an entry that only shares the model's name may lend: no key or request setting.
+_NAME_MATCH_KEYS = ("adapter", "response", "latency_seconds", "ttft_seconds")
 _SOURCE_MODEL_KEYS = (
-    "adapter",
-    "response",
-    "latency_seconds",
-    "ttft_seconds",
+    *_NAME_MATCH_KEYS,
     "api_key_env",
     "api_version",
     "supports_temperature",
@@ -439,6 +438,10 @@ _SOURCE_MODEL_KEYS = (
 def _entry_name(entry: dict[str, Any]) -> Any:
     """The name a run gives a model: its `name`, else its model ID."""
     return result_model_name(entry)
+
+
+def _identity(entry: dict[str, Any]) -> tuple[Any, Any]:
+    return entry.get("provider") or "openai_compatible", entry.get("model")
 
 
 def matching_source_model(
@@ -458,10 +461,7 @@ def _matching_source_models(
     provider = model.get("provider", "openai_compatible")
     name = model.get("name")
     same_model = [
-        entry
-        for entry in entries
-        if (entry.get("provider") or "openai_compatible", entry.get("model"))
-        == (provider, model.get("model"))
+        entry for entry in entries if _identity(entry) == (provider, model.get("model"))
     ]
     if len(same_model) > 1 and name is not None:
         same_model = [entry for entry in same_model if _entry_name(entry) == name]
@@ -586,10 +586,9 @@ def _discovery_sources(
 def _inherited_settings(
     model: dict[str, Any], entries: list[dict[str, Any]], keys: tuple[str, ...]
 ) -> dict[str, Any]:
-    """The `keys` that all candidate entries agree on.
+    """The `keys` of the candidate entries, refusing a disagreement.
 
-    A disagreement on `api_key_env` is refused: leaving it out would fall back to
-    the provider's default key.
+    Leaving a disputed one out would silently run on the provider's default.
     """
     provider = model.get("provider", "openai_compatible")
     settings: dict[str, Any] = {}
@@ -599,13 +598,12 @@ def _inherited_settings(
             for entry in entries
         ]
         if any(value != values[0] for value in values):
-            if key == "api_key_env":
-                label = printable(f"{provider}:{model.get('model')}")
-                raise ValueError(
-                    f"result has several entries for {label} that disagree on "
-                    f"api_key_env; run the config itself instead"
-                )
-        elif any(key in entry for entry in entries):
+            label = printable(f"{provider}:{model.get('model')}")
+            raise ValueError(
+                f"result has several entries for {label} that disagree on "
+                f"{key}; run the config itself instead"
+            )
+        if any(key in entry for entry in entries):
             settings[key] = values[0]
     return settings
 
@@ -615,18 +613,26 @@ def _source_model_extras(
 ) -> dict[str, Any]:
     """Keys the result's model rows drop, from the recorded source config.
 
-    A model that discovery found has no `models` entry and takes what it
-    inherited from its discovery source.
+    A model that discovery found has no entry with its provider and model, and
+    takes its key and version from its discovery source.
     """
     matches = _matching_source_models(model, recorded)
-    if not matches:
-        sources = _discovery_sources(model, recorded)
-        return _inherited_settings(model, sources, ("api_key_env", "api_version"))
-    if len(matches) > 1:
+    identity = (model.get("provider", "openai_compatible"), model.get("model"))
+    same_model = bool(matches) and _identity(matches[0]) == identity
+    if same_model and len(matches) > 1:
         return _inherited_settings(model, matches, ("api_key_env",))
-    return {
-        key: value for key, value in matches[0].items() if key in _SOURCE_MODEL_KEYS
-    }
+    keys = _SOURCE_MODEL_KEYS if same_model else _NAME_MATCH_KEYS
+    extras = (
+        {key: value for key, value in matches[0].items() if key in keys}
+        if len(matches) == 1
+        else {}
+    )
+    if not same_model:
+        sources = _discovery_sources(model, recorded)
+        extras.update(
+            _inherited_settings(model, sources, ("api_key_env", "api_version"))
+        )
+    return extras
 
 
 def priced_by_overlay(row: dict[str, Any]) -> bool:

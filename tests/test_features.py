@@ -1740,6 +1740,43 @@ def test_replay_config_restores_the_api_key_env_that_matches_agree_on():
     assert replay_config(result)["models"][0]["api_key_env"] == _OWN_VAR
 
 
+@pytest.mark.parametrize(
+    "named",
+    [
+        {"provider": "openai", "model": "gpt-x-2026-01-01"},
+        {
+            "provider": "openai_compatible",
+            "model": "gpt-x",
+            "base_url": "https://gw.example.test/v1",
+        },
+    ],
+    ids=["other-model", "other-provider"],
+)
+def test_replay_config_lends_a_discovered_model_nothing_of_a_namesake(named):
+    entry = {
+        **named,
+        "name": "gpt-x",
+        "api_key_env": _OWN_VAR,
+        "supports_temperature": False,
+    }
+    result = _discovered_result({"provider": "openai", "limit": 1})
+    result["source_config"]["models"] = [entry]
+    result["models"][0].update(model="gpt-x", name="gpt-x")
+
+    model = replay_config(result, {"models": [entry]})["models"][0]
+
+    assert "api_key_env" not in model
+    assert "supports_temperature" not in model
+
+
+def test_replay_config_refuses_discovery_sources_that_disagree_on_api_version():
+    source = {"provider": "openai", "limit": 1}
+    result = _discovered_result({**source, "api_version": "2026-01-01"}, source)
+
+    with pytest.raises(ValueError, match="api_version"):
+        replay_config(result)
+
+
 def test_check_replay_keys_ignores_a_trailing_slash_and_wrong_typed_entries():
     entry = {
         "provider": "openai",

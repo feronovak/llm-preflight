@@ -6085,6 +6085,18 @@ def _passing_stream(monkeypatch, tmp_path):
 
 
 _MASKABLE = "Use token sk-" + "a1B2c3D4" * 4
+_AS_MASKED = "Use token [REDACTED]"
+
+
+def _two_prompts(first, second, profiles):
+    """A prompt written with the word, then one that is masked into the same text."""
+    prompts = [
+        {"name": first, "prompt": _AS_MASKED},
+        {"name": second, "prompt": _MASKABLE},
+    ]
+    return {"prompt": None, "prompts": prompts, "profiles": profiles}
+
+
 _REPLAY_BASE = {
     "prompt": "Reply with ok",
     "validation": {"exact": "ok"},
@@ -6157,6 +6169,13 @@ def _saved_replay(monkeypatch, tmp_path, capsys, overrides):
             [],
         ),
         ({"validation": {"contains": _MASKABLE}}, "validation.contains", []),
+        # Masked text that reads like a prompt written with the word.
+        (
+            {"prompt": _AS_MASKED, "request": {"system_prompt": _MASKABLE}},
+            "request.system_prompt",
+            [],
+        ),
+        (_two_prompts("a", "b", ["a", "b"]), "prompts[1].prompt", []),
     ],
 )
 def test_replay_refuses_masked_text_and_sends_nothing(

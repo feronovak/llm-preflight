@@ -628,21 +628,23 @@ def _masked_paths(value: Any, path: str = "") -> Iterator[tuple[str, str | None]
 def refuse_masked_text(config: dict[str, Any], result: dict[str, Any]) -> None:
     """Refuse a replay that would use `[REDACTED]` for text the result masked.
 
-    A prompt with its recorded hash holds that word as written.
+    A prompt with its own recorded hash holds that word as written.
     """
     provenance = result.get("provenance")
     rows = provenance.get("prompts") if isinstance(provenance, dict) else None
-    as_run = [result.get("prompt_sha256")] + [
-        row.get("sha256")
-        for row in (rows if isinstance(rows, list) else [])
-        if isinstance(row, dict)
-    ]
+    as_run = {"prompt": [result.get("prompt_sha256")]}
+    for index, prompt in enumerate(config.get("prompts") or []):
+        as_run[f"prompts[{index}].prompt"] = [
+            row.get("sha256")
+            for row in (rows if isinstance(rows, list) else [])
+            if isinstance(row, dict) and row.get("name") == prompt.get("name")
+        ]
     masked = [
         printable(path)
         for path, text in _masked_paths(config)
         if text is None
         or hashlib.sha256(text.encode("utf-8", "surrogatepass")).hexdigest()
-        not in as_run
+        not in as_run.get(path, [])
     ]
     if masked:
         raise ValueError(

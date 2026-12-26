@@ -155,9 +155,11 @@ model and prompt names, `profiles`, `aliases`, and model `headers` and
 `base_url` are not part of this check; the route rules above cover
 routes and headers.
 
-A prompt whose text matches its recorded hash (`prompt_sha256` or
-`provenance.prompts[].sha256`) was not masked, so one that says `[REDACTED]` as
-written still replays. The result cannot show this for other text, so
+A prompt whose text matches its own recorded hash was not masked, so one that
+says `[REDACTED]` as written still replays. For the top-level `prompt` that hash
+is `prompt_sha256`; for a `prompts` entry it is the `sha256` of the
+`provenance.prompts` row with the same name. The result cannot show this for
+other text, so
 `[REDACTED]` that you wrote in a system prompt, request option or validation is
 refused too. So is a `prompts` entry that holds it and did not run in the saved
 run, also when `--prompt` or `--tests` picks another one.

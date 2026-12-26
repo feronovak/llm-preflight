@@ -17,6 +17,7 @@ from llm_preflight.client import (
     create_client,
     validate_native_request_options,
 )
+from llm_preflight.providers import PROVIDER_DEFAULTS, unsupported_provider
 
 
 def test_openai_responses_adapter_uses_minimal_safe_probe_request():
@@ -4079,3 +4080,30 @@ def test_saved_error_cut_without_a_secret_keeps_its_whole_text(monkeypatch):
     error = _refused_error(monkeypatch, echo, headers={"X-Pass": "hdr-4c2e8a1f"})
 
     assert error == f"HTTP 400: {echo}"
+
+
+@pytest.mark.parametrize("provider", [*sorted(PROVIDER_DEFAULTS), "openai_compatible"])
+def test_unsupported_provider_allows_every_name_the_live_client_knows(provider):
+    assert unsupported_provider({"provider": provider, "model": "m"}) is None
+
+
+@pytest.mark.parametrize("adapter", [{}, {"adapter": "openai_responses"}])
+def test_unsupported_provider_agrees_with_the_live_client(adapter):
+    model = {
+        "provider": "other",
+        "model": "m",
+        "base_url": "https://api.example.com/v1",
+        **adapter,
+    }
+    try:
+        create_client(model, 10)
+        refused = None
+    except ValueError as exc:
+        refused = str(exc)
+
+    message = unsupported_provider(model)
+
+    assert (message is None) is (refused is None) is bool(adapter)
+    if message:
+        assert message.startswith("unsupported provider 'other'")
+        assert refused.startswith("unsupported provider 'other'")

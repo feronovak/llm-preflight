@@ -348,7 +348,7 @@ regression; incompatible results mark every row `incompatible`. A non-empty `reg
 a current result whose own decision is `fail`, for example because an added
 model failed: `ok` is then `false` and `warnings` says so. When no model is in
 both results, `warnings` holds `nothing was compared: no model is in both
-results`. When neither result has a model, `ok` is also `false`.
+results` and `ok` is `false`.
 
 ## Source audit JSON
 
@@ -503,7 +503,10 @@ under the gate's selection flags would record it (`--env`, `--smoke`,
 `--prompt`, `--tests`, `--migration-check`; by default a
 default run),
 with no credentials and no provider request, and reads each record file and
-every `*.preflight.json` under each directory.
+every `*.preflight.json` under each directory. It never follows a linked folder
+there: when a link that is not to a file leads out of the given directories,
+broken or not, the decision is `undecided` with `record_error`, also when its
+target holds no records.
 
 | Field | Meaning |
 |---|---|

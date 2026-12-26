@@ -763,6 +763,7 @@ def _paid_run(
     from . import catalog, runner
     from . import plan as planning
     from .config import require_prompt_selection
+    from .providers import require_supported_providers
 
     confirmed = arguments.get("confirm_paid_run") is True
     if not confirmed:
@@ -791,6 +792,7 @@ def _paid_run(
                 error=True,
                 standard=standard,
             )
+    require_supported_providers(config)
     # Models are sent only after an answer that named them; listing sends now.
     models_too = config.get("models", []) if confirmed else []
     if refused := _refused_routes([*config.get("discovery", []), *models_too]):
@@ -837,6 +839,7 @@ def _paid_run(
             # A signal is stopping the server; what finished is already saved.
             print(f"paid run stopped; saved {stopped.path}", file=sys.stderr)
             raise SystemExit(128 + stopped.signum) from None
+        # `paid_run` returns no path only with `save=False`.
         assert path is not None  # nosec B101
         return _tool_result(
             {**result, "result_path": path.relative_to(workspace).as_posix()},

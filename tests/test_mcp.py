@@ -4560,9 +4560,15 @@ def test_a_mock_row_that_sends_is_not_free(tmp_path, sent, arguments):
     assert sent == []
 
 
-def test_mcp_diff_is_not_ok_when_neither_result_has_a_model(tmp_path):
+@pytest.mark.parametrize(
+    "models",
+    [[], [{"name": "m", "summary": {"success_rate": 1.0, "valid_output_rate": 1.0}}]],
+    ids=["empty", "model"],
+)
+def test_mcp_diff_is_not_ok_when_no_model_is_in_both(tmp_path, models):
     (tmp_path / "e.json").write_text('{"models": []}')
-    arguments = {"baseline": "e.json", "current": "e.json"}
+    (tmp_path / "c.json").write_text(json.dumps({"models": models}))
+    arguments = {"baseline": "e.json", "current": "c.json"}
     result = _tool(tmp_path, "diff_baseline", arguments)["result"]
     report = result["structuredContent"]
     assert (result["isError"], report["ok"]) == (False, False)
@@ -4749,3 +4755,64 @@ def test_file_keys_are_gone_after_the_call(monkeypatch, tmp_path, transport, end
 
     assert reply["isError"] is (ending != "success")
     assert redaction.credential_from_env("OPENAI_API_KEY") is None
+
+
+def test_validate_config_and_dry_run_plan_refuse_an_unknown_provider(tmp_path):
+    (tmp_path / "benchmark.json").write_text(
+        json.dumps({"prompt": "hi", "models": [{"provider": "opnai", "model": "m"}]})
+    )
+    arguments = {"config": "benchmark.json"}
+
+    checked = _tool_call(tmp_path, "validate_config", arguments)["result"]
+    planned = _tool_call(tmp_path, "dry_run_plan", arguments)["result"]
+
+    assert checked["structuredContent"]["ok"] is False
+    assert "unsupported provider 'opnai'" in json.dumps(checked)
+    assert planned["isError"] is True
+    assert "unsupported provider 'opnai'" in json.dumps(planned)
+
+
+def test_mcp_gate_reports_a_linked_folder_outside_the_workspace(
+    proof_workspace, tmp_path_factory
+):
+    outside = tmp_path_factory.mktemp("outside")
+    (outside / "gpt-gone.preflight.json").write_text("{}")
+    (proof_workspace / "results" / "latest").symlink_to(outside)
+
+    response = _tool(
+        proof_workspace, "gate", {"repository": "acme/app", "records": ["results"]}
+    )
+
+    content = response["result"]["structuredContent"]
+    assert (content["decision"], content["reason_code"]) == (
+        "undecided",
+        "record_error",
+    )
+    assert "latest cannot be checked: it is a link" in content["why"]
+    assert "gpt-gone" not in json.dumps(response)
+    assert str(outside) not in json.dumps(response)
+
+
+@pytest.mark.parametrize("confirmed", [True, False], ids=["confirmed", "asked"])
+def test_run_preflight_refuses_an_unsupported_provider(
+    tmp_path, monkeypatch, confirmed
+):
+    _paid_config(
+        tmp_path,
+        models=[
+            {"provider": "openai", "model": "gpt-test"},
+            {"provider": "opnai", "model": "m"},
+        ],
+        discovery=[],
+    )
+    sent = []
+    monkeypatch.setattr(client, "open_public_url", lambda *a, **k: sent.append(1))
+    monkeypatch.setattr("urllib.request.urlopen", lambda *a, **k: sent.append(1))
+    arguments = {"confirm_paid_run": True} if confirmed else {}
+
+    result = _paid_call(tmp_path, arguments=arguments)
+
+    assert result["isError"] is True
+    assert "unsupported provider 'opnai'" in result["content"][0]["text"]
+    assert sent == []
+    assert not (tmp_path / "results").exists()

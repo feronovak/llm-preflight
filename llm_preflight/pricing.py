@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import math
 import urllib.parse
 from datetime import date, datetime, timezone
 from typing import Any, NamedTuple, TypeGuard, cast
@@ -10,8 +9,10 @@ from typing import Any, NamedTuple, TypeGuard, cast
 from .model_data import (
     BUNDLED_PRICES,
     OVERLAY_SOURCE,
+    RATE_KEYS,
     active,
     active_label,
+    is_finite_number,
     is_rate,
     require_tier_limits,
 )
@@ -39,11 +40,7 @@ _FOUNDRY_HOSTS = (
     (".openai.azure.com", "/openai/v1"),
 )
 
-_DETAIL_FIELDS = (
-    "cached_input_cost_per_million",
-    "cache_write_input_cost_per_million",
-    "pricing_tiers",
-)
+_DETAIL_FIELDS = (*RATE_KEYS[2:], "pricing_tiers")
 PUBLIC_PRICING_SOURCES: dict[tuple[str, str], str] = {
     key: row["source_url"] for key, row in BUNDLED_PRICES.items()
 }
@@ -78,11 +75,7 @@ PUBLIC_PRICING_DETAILS: dict[tuple[str, str], dict[str, Any]] = {
 
 # Sources of a price the package or an overlay file supplied, not the owner's config.
 _SNAPSHOT_SOURCES = ("official snapshot", OVERLAY_SOURCE)
-_OWNER_PRICE_FIELDS = (
-    "input_cost_per_million",
-    "output_cost_per_million",
-    *_DETAIL_FIELDS,
-)
+_OWNER_PRICE_FIELDS = (*RATE_KEYS, "pricing_tiers")
 PRICE_FIELDS = (*_OWNER_PRICE_FIELDS, "pricing_metadata")
 
 
@@ -160,13 +153,7 @@ def tier_ends(model: dict[str, Any], input_tokens: int) -> list[int]:
 
 def valid_token_count(value: Any) -> TypeGuard[int | float]:
     """Usage evidence must be a nonnegative, finite, integral number."""
-    return (
-        isinstance(value, (int, float))
-        and not isinstance(value, bool)
-        and math.isfinite(value)
-        and value >= 0
-        and int(value) == value
-    )
+    return is_finite_number(value) and value >= 0 and int(value) == value
 
 
 def unpriced_one_hour_writes(sample: dict[str, Any], model: dict[str, Any]) -> bool:
@@ -407,17 +394,9 @@ def apply_public_pricing(model: dict[str, Any]) -> dict[str, Any]:
 
 def _ignored_owner_field(field: str, owner: Any, applied: Any) -> str:
     """Name the field; show values only when they are plain finite numbers."""
-    if field == "pricing_tiers" or not _finite_number(owner):
+    if field == "pricing_tiers" or not is_finite_number(owner):
         return f"owner {field} ignored"
     return f"owner {field} {owner} ignored (applied {applied})"
-
-
-def _finite_number(value: Any) -> bool:
-    return (
-        isinstance(value, (int, float))
-        and not isinstance(value, bool)
-        and math.isfinite(value)
-    )
 
 
 def _entry_key(model: dict[str, Any]) -> tuple[str, str, str]:
@@ -696,7 +675,7 @@ def require_valid_prices(models: list[dict[str, Any]]) -> None:
             if isinstance(tier, dict)
         ]
         for where, row in rows:
-            for key in _OWNER_PRICE_FIELDS[:4]:
+            for key in RATE_KEYS:
                 # The value is not shown: a key may have been pasted there.
                 if row.get(key) is not None and not is_rate(row[key]):
                     raise ValueError(

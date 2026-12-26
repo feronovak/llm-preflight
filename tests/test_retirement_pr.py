@@ -1879,3 +1879,44 @@ def test_signal_stops_the_paid_check_and_keeps_what_finished(
     # An approved run edits nothing, and a stopped one must not replace the body.
     assert (checkout / "app.py").read_text() == before
     assert "paid check not approved" in _body(repo)
+
+
+def test_retirement_pr_leaves_compiler_options_unchanged(
+    spend, tmp_path, monkeypatch, capsys
+):
+    monkeypatch.setattr("llm_preflight.retirements.today_utc", lambda: TODAY)
+    source = tmp_path / "repo"
+    source.mkdir()
+    files = {
+        "build.yaml": "opt: [O0, O1, O2, O3]\nprimary: o3\n",
+        ".env.example": "OPT_LEVEL=O3\n",
+    }
+    for name, text in files.items():
+        (source / name).write_text(text, encoding="utf-8")
+
+    result = _prepare(monkeypatch, capsys, source, config=None)
+
+    assert result["swaps"] == []
+    assert {n: (source / n).read_text(encoding="utf-8") for n in files} == files
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [{}, {"prompt": None}, {"profiles": []}],
+    ids=["no-prompt", "null-prompt", "empty-profiles"],
+)
+def test_prompts_only_contract_shows_no_cost(
+    extra, rows, spend, repo, monkeypatch, capsys
+):
+    config = json.loads((repo / "benchmark.json").read_text())
+    config["prompts"] = [{"name": "p", "prompt": config.pop("prompt")}]
+    (repo / "benchmark.json").write_text(json.dumps(config | extra))
+    result = _prepare(monkeypatch, capsys, repo)
+    assert result["plan"] is None and result["approval_line"] is None
+    assert result["reason"].startswith("the contract has only prompts")
+    body = _body(repo)
+    assert "Plan:" not in body and "/llm-preflight approve" not in body
+    comment = "/llm-preflight approve requests=8 max-usd=1 plan=00000000"
+    code, refused, _ = _approve(monkeypatch, capsys, _main_checkout(repo), comment)
+    assert code == 2 and refused["stage"] == "refused"
+    assert spend["benchmark"] == 0 and spend["env"] == 0

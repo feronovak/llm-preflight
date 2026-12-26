@@ -17,6 +17,7 @@ from llm_preflight import plan as planning
 from llm_preflight.commands import common
 from llm_preflight.commands import init as init_command
 from llm_preflight.commands import run as run_command
+from llm_preflight.decision import build_decision
 
 
 def test_audit_source_is_a_no_config_no_spend_json_command(
@@ -1875,7 +1876,7 @@ def test_main_json_with_baseline_emits_one_parseable_document(
 
     assert exc_info.value.code == 3
     output = json.loads(capsys.readouterr().out)
-    assert output["baseline_diff"]["ok"] is True
+    assert output["baseline_diff"]["ok"] is False
 
 
 @pytest.mark.usefixtures("own_results")
@@ -1888,9 +1889,6 @@ def test_main_json_with_failing_baseline_emits_evidence_before_ci_exit(
         '{"prompt":"Reply with ok.","models":[{"provider":"mock","model":"local"}],"warmups":0,"repetitions":1}'
     )
     baseline.write_text('{"models": []}')
-    monkeypatch.setattr(
-        "llm_preflight.compare.compare_results", lambda *_: {"ok": False, "models": []}
-    )
     monkeypatch.setattr(
         sys,
         "argv",
@@ -4784,26 +4782,17 @@ def test_no_save_run_leaves_no_run_lock_behind(monkeypatch, tmp_path):
     assert not output_dir.exists() or not list(output_dir.iterdir())
 
 
-def test_quick_run_with_an_unknown_provider_keeps_its_run_exit_code(
-    monkeypatch, tmp_path
+def test_quick_run_with_an_unknown_provider_exits_2_before_running(
+    monkeypatch, tmp_path, capsys
 ):
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(
-        "llm_preflight.runner.run_benchmark",
-        lambda *a, **kw: {"models": [{"summary": {}}]},
+
+    code, captured = _run_main(
+        monkeypatch, capsys, "--quick", "x", "--models", "foo:bar", "--no-save"
     )
-    monkeypatch.setattr(
-        "llm_preflight.reporting.console_report", lambda *a, **kw: "rendered"
-    )
-    monkeypatch.setattr(common, "result_exit_code", lambda result: 1)
-    monkeypatch.setattr(
-        sys,
-        "argv",
-        ["llm-preflight", "--quick", "x", "--models", "foo:bar", "--no-save"],
-    )
-    with pytest.raises(SystemExit) as exc_info:
-        cli.main()
-    assert exc_info.value.code == 1
+
+    assert code == 2
+    assert "unsupported provider 'foo'" in captured.err
 
 
 def test_no_save_run_still_refuses_a_held_result_directory_lock(
@@ -6047,13 +6036,25 @@ def test_verify_names_a_record_nested_too_deeply(tmp_path, monkeypatch, capsys):
     assert f"error: {record}: the record is nested more than" in captured.err
 
 
+ONE_PASSING_MODEL = {
+    "models": [
+        {"name": "m", "summary": {"success_rate": 1.0, "valid_output_rate": 1.0}}
+    ]
+}
+
+
+@pytest.mark.parametrize(
+    "after", [{"models": []}, ONE_PASSING_MODEL], ids=["empty", "model"]
+)
 @pytest.mark.parametrize("flags", [(), ("--json",)], ids=["text", "json"])
-def test_diff_ci_fails_when_neither_result_has_a_model(
-    tmp_path, monkeypatch, capsys, flags
+def test_diff_ci_fails_when_no_model_is_in_both(
+    tmp_path, monkeypatch, capsys, flags, after
 ):
     empty = tmp_path / "empty.json"
     empty.write_text('{"models": []}')
-    arguments = ("--diff", str(empty), str(empty), *flags)
+    current = tmp_path / "current.json"
+    current.write_text(json.dumps(after))
+    arguments = ("--diff", str(empty), str(current), *flags)
 
     code, captured = _run_main(monkeypatch, capsys, *arguments, "--ci")
 
@@ -6335,3 +6336,163 @@ def test_replay_ignores_the_masked_name_of_a_prompt_run(tmp_path, monkeypatch, c
     cli.main()
 
     assert bodies
+
+
+@pytest.mark.usefixtures("own_results")
+@pytest.mark.parametrize("state", ["pass", "inconclusive"])
+@pytest.mark.parametrize("ci", [True, False], ids=["ci", "no-ci"])
+def test_decision_line_names_the_exit_code_of_a_failed_baseline(
+    tmp_path, monkeypatch, capsys, state, ci
+):
+    config = tmp_path / "benchmark.json"
+    config.write_text(_BENCH)
+    baseline = tmp_path / "baseline.json"
+    baseline.write_text('{"models": [{"name": "gone", "summary": {}}]}')
+    if state == "pass":
+        monkeypatch.setattr("llm_preflight.decision._blocking_warnings", lambda *_: [])
+    flags = ["--ci"] if ci else []
+
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "llm-preflight",
+            str(config),
+            "--no-env-file",
+            "--no-save",
+            "--baseline",
+            str(baseline),
+            *flags,
+        ],
+    )
+
+    try:
+        cli.main()
+        code = 0
+    except SystemExit as exc:
+        code = exc.code
+
+    own = 0 if state == "pass" else 3
+    expected = (
+        f"Decision: {state}; baseline comparison: fail (exit 1)"
+        if ci
+        else f"Decision: {state} (exit {own})"
+    )
+    assert expected in capsys.readouterr().out
+    assert code == (1 if ci else own)
+
+
+@pytest.mark.parametrize(
+    "route", [{}, {"base_url": "https://api.example.com/v1"}], ids=["bare", "base_url"]
+)
+def test_dry_run_and_doctor_refuse_an_unknown_provider(
+    tmp_path, monkeypatch, capsys, route
+):
+    config = tmp_path / "benchmark.json"
+    model = {"provider": "opnai", "model": "m", **route}
+    config.write_text(json.dumps({"prompt": "hi", "models": [model]}))
+    sent = []
+    monkeypatch.setattr(
+        "llm_preflight.client.open_public_url", lambda *a, **k: sent.append(1)
+    )
+    monkeypatch.setattr("urllib.request.urlopen", lambda *a, **k: sent.append(1))
+    commands = [
+        ([str(config), "--dry-run"], 2),
+        ([str(config), "--doctor"], 1),
+    ]
+    if not route:
+        commands.append((["--quick", "hi", "--models", "opnai:m", "--doctor"], 1))
+
+    for argv, expected in commands:
+        code, captured = _run_main(monkeypatch, capsys, *argv, "--no-env-file")
+
+        assert code == expected, argv
+        assert "unsupported provider 'opnai'" in captured.out + captured.err
+    assert sent == []
+
+
+def _selectable_config(tmp_path):
+    path = tmp_path / "bench mark.json"
+    path.write_text(
+        json.dumps(
+            {
+                "name": "b",
+                "prompts": [
+                    {"name": "first one", "prompt": "Reply OK."},
+                    {"name": "second", "prompt": "Reply OK twice."},
+                ],
+                "environments": {"prod env": {"repetitions": 2}},
+                "models": [{"provider": "openai", "model": "gpt-5.6-luna"}],
+            }
+        ),
+        encoding="utf-8",
+    )
+    return path
+
+
+def _failed_result(path, **selection):
+    recorded = {
+        "prompt": None,
+        "tests": None,
+        "environment": None,
+        "migration_check": False,
+        "smoke": False,
+        **selection,
+    }
+    return {
+        "source_config_path": str(path) if path else None,
+        "selection": recorded,
+        "models": [
+            {
+                "name": "m",
+                "summary": {"requests": 1, "failed": 0, "valid_output_rate": 0},
+                "samples": [{"valid_output": False}],
+            }
+        ],
+    }
+
+
+@pytest.mark.parametrize(
+    "selection",
+    [
+        {"prompt": "first one"},
+        {"tests": "first one,second"},
+        {"prompt": "second", "environment": "prod env"},
+        {"migration_check": True},
+        {"prompt": "second", "smoke": True},
+    ],
+    ids=["prompt", "tests", "env", "migration-check", "smoke"],
+)
+def test_safe_next_command_repeats_the_selection(
+    selection, monkeypatch, tmp_path, capsys
+):
+    path = _selectable_config(tmp_path)
+    result = _failed_result(path, **selection)
+    command = shlex.split(build_decision(result)["safe_next_command"])
+    monkeypatch.setattr(sys, "argv", command)
+
+    cli.main()
+
+    assert json.loads(capsys.readouterr().out)["requests"] > 0
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["sk-SECRETVALUE123", "[REDACTED]"],
+    ids=["fresh-result", "saved-result"],
+)
+def test_safe_next_command_with_a_masked_name_uses_doctor(name, tmp_path):
+    path = _selectable_config(tmp_path)
+
+    command = build_decision(_failed_result(path, prompt=name))["safe_next_command"]
+
+    assert command == f"llm-preflight {shlex.quote(str(path))} --doctor --json"
+
+
+@pytest.mark.parametrize("path", ["/w/bench.json", None], ids=["path", "no-path"])
+def test_safe_next_command_without_a_selection_is_unchanged(path):
+    expected = f"llm-preflight {path or 'CONFIG'} --dry-run --json"
+    result = _failed_result(path)
+    assert build_decision(result)["safe_next_command"] == expected
+    del result["selection"]
+    assert build_decision(result)["safe_next_command"] == expected

@@ -640,3 +640,158 @@ def test_quick_ignores_replay(monkeypatch, tmp_path, capsys):
 
     assert code == 3
     assert json.loads(capsys.readouterr().out)["benchmark"] == "quick"
+
+
+@pytest.mark.parametrize("config_present", [True, False], ids=["present", "gone"])
+@pytest.mark.parametrize(
+    ("limit", "saved", "environment", "refusal"),
+    [
+        ("max_requests", 2, 50, "exceed max_requests"),
+        ("max_estimated_cost_usd", 1e-12, 100, "exceeds max_estimated_cost_usd"),
+        ("require_current_pricing", True, False, "pricing coverage is incomplete"),
+        ("max_requests", 50, 2, "exceed max_requests"),
+    ],
+    ids=["requests", "cost", "pricing", "stricter-environment"],
+)
+def test_replay_env_cannot_raise_a_saved_limit(
+    monkeypatch,
+    tmp_path,
+    capsys,
+    config_present,
+    limit,
+    saved,
+    environment,
+    refusal,
+):
+    # No base_url: without the source config, a replay refuses a custom route.
+    model = {
+        "provider": "mock",
+        "model": "m",
+        "input_cost_per_million": 1,
+        "output_cost_per_million": 1,
+    }
+    environments = {"ci": {limit: environment}}
+    path, result = _replayable(
+        tmp_path, monkeypatch, capsys, models=[model], environments=environments
+    )
+    data = json.loads(result.read_text())
+    data["source_config"][limit] = saved
+    if limit == "require_current_pricing":  # only a billable model needs a price
+        data["models"][0] = {"provider": "openai", "model": "gpt-unlisted"}
+    result.write_text(json.dumps(data))
+    if not config_present:
+        path.unlink()
+    sent = []
+
+    def send(*_):
+        sent.append(1)
+        raise AssertionError("a request was sent")
+
+    monkeypatch.setattr(MockClient, "run", send)
+    monkeypatch.setattr(client.OpenAICompatibleClient, "run", send)
+
+    assert _cli(monkeypatch, "--replay", str(result), "--env", "ci") == 2
+
+    assert refusal in capsys.readouterr().err
+    assert sent == []
+
+
+BAD = {"provider": "opnai", "model": "bad"}
+GOOD = {"provider": "openai", "model": "gpt-test"}
+KEYED = {"base_url": "https://api.example.com/v1"}
+
+
+def _record_requests(monkeypatch):
+    """Every request a run could send, live or mock."""
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+    sent = []
+
+    def send(*args, **kwargs):
+        sent.append(1)
+        raise AssertionError("a request was sent")
+
+    monkeypatch.setattr(MockClient, "run", send)
+    monkeypatch.setattr(client.OpenAICompatibleClient, "run", send)
+    monkeypatch.setattr(client, "open_public_url", send)
+    monkeypatch.setattr("urllib.request.urlopen", send)
+    return sent
+
+
+@pytest.mark.parametrize(
+    "settings",
+    [
+        {"models": [BAD, MODEL]},
+        {"models": [MODEL, {**BAD, **KEYED}]},
+        {"models": [GOOD, BAD]},
+        {"models": [BAD, {**BAD, "model": "other", **KEYED}]},
+        {"models": [BAD], "discovery": [{"provider": "openai", "limit": 1}]},
+    ],
+    ids=["first", "last-with-base-url", "after-live", "all", "discovery"],
+)
+def test_a_run_with_an_unsupported_provider_sends_nothing(
+    monkeypatch, tmp_path, capsys, settings
+):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "benchmark.json").write_text(json.dumps(_config(**settings)))
+    sent = _record_requests(monkeypatch)
+
+    assert _cli(monkeypatch, "benchmark.json", "--no-env-file") == 2
+
+    assert "unsupported provider 'opnai'" in capsys.readouterr().err
+    assert sent == []
+    assert not (tmp_path / "results").exists()
+
+
+@pytest.mark.parametrize("models", ["opnai:bad,mock:m", "mock:m,opnai:bad"])
+def test_a_quick_run_with_an_unsupported_provider_sends_nothing(
+    monkeypatch, tmp_path, capsys, models
+):
+    monkeypatch.chdir(tmp_path)
+    sent = _record_requests(monkeypatch)
+
+    code = _cli(monkeypatch, "--quick", "hi", "--models", models, "--no-env-file")
+
+    assert code == 2
+    assert "unsupported provider 'opnai'" in capsys.readouterr().err
+    assert sent == []
+    assert not (tmp_path / "results").exists()
+
+
+@pytest.mark.parametrize("base_url", [None, KEYED["base_url"]], ids=["null", "set"])
+def test_a_replay_with_an_unsupported_provider_sends_nothing(
+    monkeypatch, tmp_path, capsys, base_url
+):
+    _, result = _replayable(tmp_path, monkeypatch, capsys)
+    data = json.loads(result.read_text())
+    bad = {**BAD, "base_url": base_url}
+    data["models"].append(bad)
+    data["source_config"]["models"].append(
+        {**BAD, **({"base_url": base_url} if base_url else {})}
+    )
+    result.write_text(json.dumps(data))
+    sent = _record_requests(monkeypatch)
+    flags = ["--trust-result-routes", "--no-env-file"]
+
+    assert _cli(monkeypatch, "--replay", str(result), *flags) == 2
+
+    assert "unsupported provider 'opnai'" in capsys.readouterr().err
+    assert sent == []
+    assert list((tmp_path / "results").glob("*.json")) == [result]
+    assert not list((tmp_path / "results").glob("*.partial.jsonl"))
+
+
+def test_a_responses_model_runs_under_any_provider_name(monkeypatch, tmp_path):
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+    sent = []
+
+    def reply(self, prompt, options):
+        sent.append(1)
+        return MockClient.run(self, prompt, options)
+
+    monkeypatch.setattr(client.OpenAIResponsesClient, "run", reply)
+    model = {**BAD, **KEYED, "adapter": "openai_responses"}
+    model["api_key_env"] = "OPENAI_API_KEY"  # pragma: allowlist secret
+
+    runner.paid_run(_config(models=[model], repetitions=1), tmp_path)
+
+    assert sent == [1]

@@ -12,14 +12,16 @@ from .client import PROVIDER_DEFAULTS, validate_native_request_options
 from .eligibility import incompatible_text_smoke_reason
 from .model_data import active_label
 from .pricing import owner_price_warnings, pricing_coverage_report
-from .providers import bedrock_region
+from .providers import bedrock_region, unsupported_provider
 from .retirements import cleared_retirement, output_fields, retirement_report, today_utc
 
 
 def native_request_error(
     config: dict[str, Any], models: list[dict[str, Any]], model: dict[str, Any]
 ) -> str | None:
-    """The first native request check that refuses a planned request, if any."""
+    """The first request check that refuses a planned request, if any."""
+    if message := unsupported_provider(model):
+        return message
     try:
         for _, options in planning.budget_work(config, models):
             validate_native_request_options(model, options)

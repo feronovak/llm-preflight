@@ -40,13 +40,14 @@ from .config import (
 )
 from .model_data import active, active_label
 from .providers import PROVIDER_DEFAULTS, bedrock_region
-from .redaction import redact_secrets
+from .redaction import printable, redact_secrets
 from .retirements import (
     chain_text,
     ci_decision,
     cleared_retirement,
     held_note,
     is_old_row,
+    models_data_flag,
     oldest_row_age,
     output_fields,
     retirement_verdict,
@@ -74,19 +75,19 @@ def load_json_object(path: Path) -> dict[str, Any]:
     except RecursionError:
         raise ValueError(f"{path} is nested too deeply") from None
     if not isinstance(config, dict):
-        raise ValueError(f"{path} must hold a JSON object")  # noqa: TRY004
+        raise ValueError(f"{path} must hold a JSON object")  # noqa: TRY004 - callers catch ValueError
     models = config.get("models")
     if not isinstance(models, list) or not models:
         raise ValueError("config must list at least one entry under 'models'")
     if not isinstance(config.get("aliases", {}), dict):
-        raise ValueError("'aliases' must be an object")  # noqa: TRY004
+        raise ValueError("'aliases' must be an object")  # noqa: TRY004 - callers catch ValueError
     # Before the rows below, so a wrong type is reported by its setting.
     validate_config_shape(copy.deepcopy(config))
     config_as_read = config
     config = apply_model_aliases(config)
     for model in config["models"]:
         if not isinstance(model, dict) or not isinstance(model.get("model"), str):
-            raise ValueError(  # noqa: TRY004
+            raise ValueError(  # noqa: TRY004 - callers catch ValueError
                 "every 'models' entry must be an object with a 'model'"
             )
     check_config(config_as_read, runnable=False)
@@ -185,13 +186,6 @@ def _next_step(outcome: str, verdict: dict[str, Any], model: dict[str, Any]) -> 
     return template.format_map({**verdict, "command": verdict.get("next_command")})
 
 
-def _printable(text: str) -> str:
-    """Escape control characters so a model ID cannot forge report lines."""
-    return "".join(
-        ch if ch.isprintable() else ch.encode("unicode_escape").decode() for ch in text
-    )
-
-
 def _entry(
     model: dict[str, Any],
     verdict: dict[str, Any],
@@ -201,8 +195,8 @@ def _entry(
     outcome = _outcome(verdict, model, listed, today)
     stale = outcome == "snapshot_stale"
     return {
-        "provider": _printable(model_provider(model)),
-        "model": _printable(model["model"]),
+        "provider": printable(model_provider(model)),
+        "model": printable(model["model"]),
         "status": verdict["status"],
         "retirement_date": verdict.get("retirement_date"),
         "source_url": verdict.get("source_url"),
@@ -224,7 +218,7 @@ def _entry(
 
 def _field_label(row: dict[str, Any], field: str) -> str:
     value = row.get(field)
-    return _printable(str(value)) if value else "the provider default"
+    return printable(str(value)) if value else "the provider default"
 
 
 def _row_for(
@@ -261,7 +255,7 @@ def unique_rows(
         if found is None:
             continue
         key, row = found
-        name = _printable(row["model"])
+        name = printable(row["model"])
         reason = _hand_added(row)
         if reason:
             warnings.append(
@@ -297,7 +291,7 @@ def _redacted_structure(before: Any, after: Any, path: str = "") -> list[str]:
 def _structure_message(paths: list[str]) -> str:
     return (
         "redaction would replace non-string values in the candidate config "
-        f"({_printable(', '.join(paths))}); no candidate is written"
+        f"({printable(', '.join(paths))}); no candidate is written"
     )
 
 
@@ -305,7 +299,7 @@ def _candidate_config(
     config: dict[str, Any], rows: list[dict[str, Any]]
 ) -> dict[str, Any]:
     if not isinstance(config.get("name", ""), str):
-        raise ValueError("'name' must be a string")  # noqa: TRY004
+        raise ValueError("'name' must be a string")  # noqa: TRY004 - callers catch ValueError
     candidate = {k: copy.deepcopy(v) for k, v in config.items() if k not in _DROPPED}
     candidate["models"] = rows
     candidate = apply_smoke_mode(candidate)
@@ -358,18 +352,7 @@ def _write_checked(
 
 
 def _quoted(path: Path) -> str:
-    return shlex.quote(_printable(str(path)))
-
-
-def models_data_flag() -> str:
-    """The `--models-data` a printed follow-up command needs to read the same rows.
-
-    Empty without an overlay, and for the default file, which is read anyway.
-    """
-    overlay = active()
-    if overlay is None or not overlay.explicit:
-        return ""
-    return f" --models-data {_quoted(Path(overlay.label))}"
+    return shlex.quote(printable(str(path)))
 
 
 def _commands(config_path: Path, output: Path) -> tuple[str, str]:
@@ -407,9 +390,25 @@ def _unbounded_step(config: dict[str, Any]) -> str:
 
 _PROMPTS_ONLY_STEP = (
     "select a custom prompt before running the benchmark: this config has only "
-    "'prompts', so the smoke would stop; add a 'prompt' to the source config, "
-    "then run migrate again"
+    "'prompts', so no plan or cost is shown; in the source config, set 'profiles' "
+    "to the prompt names to run, or add a 'prompt', then run migrate again"
 )
+
+
+def prompts_only(config: dict[str, Any]) -> bool:
+    """Whether nothing says which of `prompts` to send, so no plan can be priced."""
+    return (
+        bool(config.get("prompts"))
+        and config.get("prompt") is None
+        and not config.get("profiles")
+    )
+
+
+def _no_plan_approval() -> dict[str, Any]:
+    return {
+        "state": "missing",
+        "reason": "this config has only 'prompts', so there is no plan to approve",
+    }
 
 
 _ADOPT = (
@@ -424,7 +423,7 @@ def _after_smoke(replacement: str, smoke: dict[str, Any]) -> str:
         return _ADOPT.format(replacement=replacement)
     return (
         f"smoke {smoke['state']} for {replacement}: {smoke['reason']}; read the "
-        f"saved result at {_printable(str(smoke['result_path']))} and do not adopt "
+        f"saved result at {printable(str(smoke['result_path']))} and do not adopt "
         f"{replacement} until a smoke passes"
     )
 
@@ -626,11 +625,7 @@ def build_report(
                     "add --output PATH to write the candidate config and see its plan"
                 )
             else:
-                prompts_only = (
-                    "prompts" in safe
-                    and "prompt" not in safe
-                    and "profiles" not in safe
-                )
+                unselected = prompts_only(safe)
                 difference = _disk_difference(output, safe) if reading else None
                 if difference:
                     approval = {"state": "candidate_changed", "reason": difference}
@@ -641,26 +636,32 @@ def build_report(
                         plan = _write_checked(output, safe, replace, plan_for)
                     except ValueError as refusal:
                         swaps = ", ".join(
-                            f"{entry['model']} with {_printable(entry['replacement'])}"
+                            f"{entry['model']} with {printable(entry['replacement'])}"
                             for entry in entries
                             if (entry["provider"], entry["replacement"]) in rows
                         )
                         raise ValueError(f"replacing {swaps}: {refusal}") from None
                 candidate_config["path"] = str(output)
                 record, run_command = _commands(path, output)
+                if unselected:
+                    # `plan_for` still ran, to refuse a bad config; its price is
+                    # that of an empty prompt.
+                    plan = None
+                    if not difference:
+                        approval = _no_plan_approval()
+                    warnings.append(_PROMPTS_ONLY_STEP)
+                    next_steps.append(_PROMPTS_ONLY_STEP)
                 if plan and receipt is not None:
                     approval = _approval(receipt, plan)
                 if plan and plan["maximum_estimated_cost_usd"] is None:
                     next_steps.append(_unbounded_step(safe))
-                if prompts_only:
-                    warnings.append(_PROMPTS_ONLY_STEP)
-                    next_steps.append(_PROMPTS_ONLY_STEP)
                 if difference:
+                    then = "" if unselected else ", then record a new approval"
                     next_steps.append(
-                        f"{difference}; rewrite it, then record a new approval: "
+                        f"{difference}; rewrite it{then}: "
                         f"{_rewrite_command(path, output)}"
                     )
-                else:
+                elif not unselected:
                     approval |= {"record_command": record, "run_command": run_command}
                     next_steps += [
                         f"record approval: {record}",
@@ -782,7 +783,7 @@ def _candidate_lines(report: dict[str, Any]) -> list[str]:
     if not candidate["path"]:
         return ["Candidate config: not written (add --output PATH)"]
     approval = report["approval"]
-    lines = [f"Candidate config: {_printable(candidate['path'])}"]
+    lines = [f"Candidate config: {printable(candidate['path'])}"]
     if report["plan"]:
         lines.append(_plan_line(report["plan"], candidate["config"]))
         if report["plan"]["maximum_estimated_cost_usd"] is None:
@@ -793,7 +794,7 @@ def _candidate_lines(report: dict[str, Any]) -> list[str]:
         smoke = report["smoke"]
         lines.append(
             f"Smoke: {smoke['state']} ({smoke['requests']} requests); "
-            f"result {_printable(str(smoke['result_path']))}"
+            f"result {printable(str(smoke['result_path']))}"
         )
         return lines
     if approval["state"] == "candidate_changed":
@@ -815,7 +816,7 @@ def _call_site_lines(report: dict[str, Any], paid: bool) -> list[str]:
     if scan is None:
         # The paid path never scans, so there is nothing to point at.
         return [] if paid else [f"Calls to change: not checked; {_SOURCE_HINT}."]
-    where = _printable(scan["path"])
+    where = printable(scan["path"])
     if sites is None:
         return [f"Calls to change: not checked; no source file was read under {where}."]
     read = scan["files_scanned"]

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 import stat
-import subprocess  # nosec B404
+import subprocess  # nosec B404  # only CalledProcessError is used; run_git starts Git
 from pathlib import Path
 
 from .. import constants

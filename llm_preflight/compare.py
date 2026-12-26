@@ -16,6 +16,7 @@ from .config import LIMIT_KEYS, validate_config_shape
 from .decision import legacy_cost_evidence
 from .model_data import OVERLAY_SOURCE
 from .pricing import PRICE_FIELDS
+from .providers import unsupported_provider
 from .redaction import REDACTED, mask_base_url, mask_unlisted_base_url, printable
 from .runner import result_model_name
 
@@ -66,7 +67,8 @@ def compare_results(
     current_names = {
         model.get("name", model.get("model")) for model in current["models"]
     }
-    if not previous.keys() & current_names:
+    compared = previous.keys() & current_names
+    if not compared:
         warnings.append("nothing was compared: no model is in both results")
     if comparability == "incompatible":
         names = sorted(previous.keys() | current_names)
@@ -154,7 +156,7 @@ def compare_results(
             }
         )
     return {
-        "ok": bool(rows)
+        "ok": bool(compared)
         and not (current_failed or cancelled)
         and not any(row["regressions"] for row in rows),
         "cost_comparability": "unknown" if cost_evidence_unknown else comparability,
@@ -574,6 +576,8 @@ def replay_config(
         for pricing in [ledger_row(model)]
     ]
     for model in config["models"]:
+        if model.get("base_url") is None and unsupported_provider(model):
+            model.pop("base_url", None)  # the run names the provider, not the null
         model.update(
             _file_headers(
                 model, source, matching_source_model(model, result["source_config"])
@@ -658,23 +662,27 @@ def refuse_masked_text(config: dict[str, Any], result: dict[str, Any]) -> None:
 
 
 def apply_current_limits(
-    config: dict[str, Any], source: dict[str, Any] | None, environment: Any
+    config: dict[str, Any],
+    saved: dict[str, Any],
+    source: dict[str, Any] | None,
+    environment: Any,
 ) -> None:
-    """Hold a replay to the stricter of its saved limits and the config's now."""
+    """Hold a replay to the strictest of its saved limits, those of the `--env`
+    overlay `config` already has, and the config's now."""
     current = dict(source or {})
     environments = current.get("environments")
     if isinstance(environments, dict) and isinstance(environment, str):
         chosen = environments.get(environment, {})
         if not isinstance(chosen, dict):
-            raise ValueError(f"environments.{environment} must be an object")  # noqa: TRY004
+            raise ValueError(f"environments.{environment} must be an object")  # noqa: TRY004 - callers catch ValueError
         current.update(chosen)
     limits = {key: current[key] for key in LIMIT_KEYS if key in current}
     validate_config_shape(limits)
-    for key, value in limits.items():
+    for key, value in [*saved.items(), *limits.items()]:
         # A required price check is the stricter value; a lower cap is.
         stricter = max if key == "require_current_pricing" else min
-        saved = config.get(key)
-        config[key] = value if saved is None else stricter(saved, value)
+        held = config.get(key)
+        config[key] = value if held is None else stricter(held, value)
 
 
 def load_saved_result(

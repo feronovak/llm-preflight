@@ -48,7 +48,7 @@ def _setdefault_nested(
         current = current.setdefault(key, {})
         if not isinstance(current, dict):
             name = ".".join(("request.provider_options", *path[:depth]))
-            raise ValueError(f"'{name}' must be an object to take a preset")  # noqa: TRY004
+            raise ValueError(f"'{name}' must be an object to take a preset")  # noqa: TRY004 - callers catch ValueError
     current.setdefault(path[-1], copy.deepcopy(value))
 
 

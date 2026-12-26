@@ -47,6 +47,7 @@ from .config import (
     source_digest,
 )
 from .contracts import provenance, selection_fingerprint, value_fingerprint
+from .decision import selection_flags
 from .git import run_git
 from .github_actions import ci_identity, valid_ci_field, valid_ci_identity
 from .pricing import resolve_pricing
@@ -58,6 +59,7 @@ from .scan.files import display_path
 STATEMENT_TYPE = "https://in-toto.io/Statement/v1"
 PREDICATE_TYPE = "https://in-toto.io/attestation/test-result/v0.1"
 RECORD_SUFFIX = ".preflight.json"
+_UNFOLLOWED_LINK = "it is a link the gate does not follow"
 DEFAULT_MAX_AGE_DAYS = 30
 # A record is untrusted input: one larger or deeper than any attest writes is
 # refused before it can exhaust memory or the stack.
@@ -177,7 +179,7 @@ def attest_result(
     result_bytes = result_path.read_bytes()
     result = json.loads(result_bytes.decode("utf-8"))
     if not isinstance(result, dict):
-        raise ValueError("result must be a JSON object")  # noqa: TRY004
+        raise ValueError("result must be a JSON object")  # noqa: TRY004 - callers catch ValueError
     named = config_path is not None
     source = result.get("source_config_path")
     if not isinstance(source, str) or not source:
@@ -185,7 +187,9 @@ def attest_result(
     if config_path is None:
         if source is None:
             raise ValueError(
-                "result does not record its config path; pass --config CONFIG"
+                "the result names no config file, as after --replay or --quick, so "
+                "it cannot be attested; run the config itself and attest that "
+                "result"
             )
         config_path = Path(source)
     ci, local_reason = _run_origin(result, environ)
@@ -248,9 +252,12 @@ def _require_config_that_ran(
             if may_be_older
             else ""
         )
+        *others, last = differing
+        parts = f"{', '.join(others)} and {last}" if others else last
+        verb = "differs" if differing == ["contract"] else "differ"
         raise ValueError(
-            f"the result did not run {config_path}: its {', '.join(differing)} "
-            f"differ; pass the config that the result ran, as it was then{hint}"
+            f"the result did not run {config_path}: its {parts} "
+            f"{verb}; pass the config that the result ran, as it was then{hint}"
         )
     if unrecorded:
         raise ValueError(
@@ -881,6 +888,13 @@ def _decide(
     ]
     unreadable = next((e for e in entries if e["verdict"] == "record_error"), None)
     if unreadable is not None:
+        step = (
+            f"if {unreadable['path']} leads to a folder of records, give that "
+            "folder to --records too; otherwise remove the link"
+            if unreadable["reason"] == _UNFOLLOWED_LINK
+            else f"check that {unreadable['path']} is a record written by "
+            "llm-preflight attest, or leave it out of --records"
+        )
         return {
             "decision": "undecided",
             "reason_code": "record_error",
@@ -888,12 +902,7 @@ def _decide(
                 f"{unreadable['path']} cannot be checked: {unreadable['reason']}. "
                 "The gate cannot decide without every record it was given."
             ),
-            "next": [
-                (
-                    f"check that {unreadable['path']} is a record written by "
-                    "llm-preflight attest, or leave it out of --records"
-                ),
-            ],
+            "next": [step],
             **report,
         }
     candidates = [e for e in entries if e["verdict"] in _CANDIDATE_VERDICTS]
@@ -1412,22 +1421,6 @@ def _explain(
     )
 
 
-def selection_flags(selection: Mapping[str, Any]) -> list[str]:
-    """The run flags that reproduce a selection, in the order the CLI applies them."""
-    flags = []
-    if selection.get("environment"):
-        flags += ["--env", _quote(selection["environment"])]
-    if selection.get("smoke"):
-        flags.append("--smoke")
-    if selection.get("migrationCheck"):
-        flags.append("--migration-check")
-    if selection.get("prompt"):
-        flags += ["--prompt", _quote(selection["prompt"])]
-    if selection.get("tests"):
-        flags += ["--tests", _quote(selection["tests"])]
-    return flags
-
-
 def describe_selection(selection: Mapping[str, Any]) -> str:
     return " ".join(selection_flags(selection)) or "a default run"
 
@@ -1464,25 +1457,34 @@ def _quote(text: str) -> str:
 
 
 def _record_files(
-    paths: Iterable[Path], root: Path | None = None
+    paths: Sequence[Path], root: Path | None = None
 ) -> list[tuple[Path, str | None]]:
     """Each record file once; a directory contributes its *.preflight.json files.
 
     With `root`, a file that resolves outside it, through a symbolic link, is
-    reported instead of read.
+    reported instead of read. A linked folder is never followed: it is reported
+    too, unless it leads into a folder that is searched anyway.
     """
+    searched = [Path(os.path.realpath(path)) for path in paths if os.path.isdir(path)]
     found: list[tuple[Path, str | None]] = []
     seen: set[Path] = set()
     for path in paths:
         # os.path tests, unlike Path's, never raise for a path that is off limits.
         if os.path.isdir(path):
             unlisted: list[OSError] = []
-            files = sorted(
-                Path(folder, name)
-                for folder, _, names in os.walk(path, onerror=unlisted.append)
-                for name in names
-                if name.endswith(RECORD_SUFFIX)
-            )
+            files = []
+            for folder, folders, names in os.walk(path, onerror=unlisted.append):
+                files += [Path(folder, n) for n in names if n.endswith(RECORD_SUFFIX)]
+                others = [
+                    *folders,
+                    *(n for n in names if not n.endswith(RECORD_SUFFIX)),
+                ]
+                found += [
+                    (link, _UNFOLLOWED_LINK)
+                    for link in sorted(Path(folder, n) for n in others)
+                    if _leads_elsewhere(link, searched)
+                ]
+            files.sort()
             found += [
                 (Path(exc.filename), f"it cannot be listed ({exc.strerror})")
                 for exc in unlisted
@@ -1505,6 +1507,14 @@ def _record_files(
             else:
                 found.append((item, None))
     return found
+
+
+def _leads_elsewhere(path: Path, searched: Sequence[Path]) -> bool:
+    """Whether path is a link, not to a file, that ends outside every searched folder."""
+    if not os.path.islink(path) or os.path.isfile(path):
+        return False
+    target = Path(os.path.realpath(path))
+    return not any(_within(target, top) for top in searched)
 
 
 def _within(path: Path, root: Path) -> bool:

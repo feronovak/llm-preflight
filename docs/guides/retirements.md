@@ -61,7 +61,7 @@ A model is found by where it is, not only by its name:
   each line under `models: |`. An anchor or tag before a value (`&a`, `!!str`) is
   not part of it. In YAML, `value:` beside `name: MODEL` (a name of one word that
   is a model key, as in a Kubernetes `env` entry, with `name` first) is read as
-  the value of that key.
+  the value of that key, also as a block of one line.
 - JavaScript and TypeScript: the same keys, with a quoted or backtick value,
   also in parentheses or `{...}`, after `||` or `??`, or as a branch of `? :`.
   A string that is compared, joined or indexed is not read, and behind a name
@@ -79,19 +79,25 @@ A model is found by where it is, not only by its name:
   AI `GenerativeModel("...")` and LangChain `init_chat_model("...")`.
 - `.env.example`, `.env.sample`, `.env.template` and `.env.dist`: `KEY=value`
   lines, also with `export`, read as above. An unquoted value is read only when
-  the line ends after it or a comment follows. A folder scan never reads `.env`
-  or any other env file; a file you give as the path is read.
+  the line ends after it or a comment follows. A folder scan
+  reads no other env file. One given as the path is read the same way if its
+  name ends in `.example`, `.sample`, `.template` or `.dist`; any other is
+  searched for quoted known IDs only.
 - Anywhere else, a bundled ID, or a name that starts like a known family (such
   as `gpt-` or `claude-`), when it is a whole quoted string, a whole unquoted
   YAML value (under a key, as a list item, on the line after its key, or in
-  `[...]` or `{...}`) or a whole value of an env template. It may have a route in
-  front, such as `openai/`, `openrouter/…/`, `azure/`, `azure_ai/`, `bedrock/`
-  or `vertex_ai/`. A bundled ID gets its row's verdict there too.
+  `[...]` or `{...}`, not in a `>` or `|` block) or a whole value of an env
+  template. An unquoted one needs a hyphen or a route there, so that `O3` in
+  `opt: [O1, O2, O3]` is not read as a model. It may have a route in front, such
+  as `openai/`, `openrouter/…/`, `azure/`, `azure_ai/`, `bedrock/` or
+  `vertex_ai/`. A bundled ID gets its row's verdict there too, except behind
+  `openrouter/` and the four routes named below.
 
 A value at a model key is a reference when it is one word with a letter and
 either a digit or a hyphen, and is not a URL or a file name. A key that ends in
 a word such as `type`, `dir`, `path`, `url`, `version`, `provider` or `config`
-does not name a model, unless its value has a known family prefix. A key with a
+does not name a model, unless its value has a known family prefix or is a
+bundled ID. A key with a
 word that marks a secret (`password`, `passwd`, `pass`, `pw`, `pwd`, `pin`,
 `secret`, `token`, `key`, `auth`, `access`, `sas`, `signature`, `credential`,
 `jwt`, `bearer` and the like) does not name a model, whatever else it says:
@@ -109,7 +115,8 @@ provider, except Bedrock and Foundry IDs, which stay `unknown`. When rows of two
 providers hold that ID, the stricter verdict counts. An ID behind `azure/`,
 `azure_ai/`, `bedrock/` or `vertex_ai/` is counted as unknown, with no provider
 and no verdict, and `retirement-pr` leaves it alone: that route follows dates of
-its own. `models/` is not such a prefix, and neither is a provider word such as
+its own. An ID behind `openrouter/` is counted as unknown too: the snapshot has
+no OpenRouter rows. `models/` is not such a prefix, and neither is a provider word such as
 `gemini/` (the LiteLLM route): it gets that provider's verdict. An ID behind a
 prefix that is not a known route is not named.
 
@@ -187,6 +194,8 @@ only in a comment counts. It does not see:
   `LLM = "my-tune-7b"`, or an ID with a prefix that is not a route above, such as
   `openai:gpt-4o` or a Bedrock `anthropic.claude-…` ID with no bundled row (a
   bundled one is counted, with no verdict);
+- away from a model key or argument, an unquoted `o1` or `o3` in YAML or an env
+  template, such as `primary: o3`;
 - a JavaScript or TypeScript string after `>`, `<`, `&&` or `!` in the same
   expression, such as `a > 1 ? "…" : "…"`, or after a call that has another call
   in its brackets, brackets over several lines or more than 100 characters in
@@ -195,6 +204,8 @@ only in a comment counts. It does not see:
   model key the list is one skipped value;
 - an unquoted YAML ID in a list directly inside a list (`- - ID`, `- [ID]`), and
   unquoted text in other formats than YAML and env templates;
+- in a YAML list, an unquoted ID after an item in brackets, such as `gpt-4` in
+  `models: [{id: a}, gpt-4]`;
 - the values of a mapping under a model key, such as `model:` with `name: …`
   below it: they get no verdict, unless the value is a known ID, as above. A value of one word is counted as skipped; a label of several
   words is not counted, unless it is a template such as `{{ .Values.model }}`. Deeper levels, and lists of mappings,
@@ -533,8 +544,8 @@ from the ID.
   [model retirement schedule](https://learn.microsoft.com/en-us/azure/foundry/openai/concepts/model-retirement-schedule).
   It is Preview and retires on 2027-03-02; the page names no replacement.
   Azure OpenAI models, other MAI models and `MAI-Code-2` are not in the
-  snapshot, so a Foundry model without a row is `unknown`. The source scan does
-  not read Foundry model IDs.
+  snapshot, so a Foundry model without a row is `unknown`, which is also how
+  the source scan counts one it reads.
 - Bedrock: ten `bedrock` rows from the
   [model lifecycle page](https://docs.aws.amazon.com/bedrock/latest/userguide/model-lifecycle-legacy.html)
   and the
@@ -556,7 +567,7 @@ from the ID.
   by Region), and `amazon.ergo-1.0`, listed Active with no EOL date. The page
   names no replacement. Nova Premier, Omni, Pro, Lite and Micro have no AWS
   lifecycle row and are not in the snapshot. The source scan gives no verdict
-  for a Bedrock model ID (at a model key it is counted as `unknown`), so
+  for a Bedrock model ID (it is counted as `unknown`), so
   `retirement-pr` neither edits nor lists one.
 - MiniMax: eight rows from the LLM entries of the "Retired Models" table on the
   [model list](https://platform.minimax.io/docs/faq/models.md). `minimax-m2.5`,
@@ -567,7 +578,7 @@ from the ID.
   replacement for pay-as-you-go requests (the plans route to M3.1 Flash), so
   the verdict names none. Music models are not in the snapshot, and every
   other MiniMax ID, including `MiniMax-M3`, is `unknown`. The source scan reads
-  `M2-her` only at a model key or argument.
+  the bundled IDs, `M2-her` included, anywhere it reads a known ID.
 - Mistral: 43 rows for the text models in the "Deprecated & retired models"
   table of the [model list](https://docs.mistral.ai/models), keyed by each API ID
   the table prints. `codestral-2508` (retires 2026-12-31) and `mistral-large-2512`
@@ -576,9 +587,9 @@ from the ID.
   bundled price, such as `mistral-large-4-0` or `mistral-small-2603`; the
   others name none. `-latest` aliases and table rows with no API ID have no
   row, and current Mistral models carry no row, so any other Mistral ID is
-  `unknown`. Outside a model key or argument the
-  source scan reads Mistral IDs only as `mistral-large-*`; `--doctor` and
-  `--dry-run` look up any configured ID.
+  `unknown`. The source scan reads the bundled IDs anywhere it reads a known
+  ID; outside a model key or argument it reads other Mistral IDs only as
+  `mistral-large-*`. `--doctor` and `--dry-run` look up any configured ID.
 - Text-generation models only. Audio, realtime, image, transcription,
   embedding and fine-tuning retirements are not in the snapshot.
 - A page entry that names more than one replacement, a replacement that
@@ -666,13 +677,19 @@ to your config with your own rates), or a setting leaves the cost unknown (chang
 the setting it names). See
 [the maximum cost](pricing-and-safety.md). Then run `migrate` again.
 
+A config with only `prompts` (no `prompt` and no `profiles`) does not say what a
+run would send. The candidate is still written, but `plan` is `null` and no cost,
+record command or run command is shown. In the source config, set `profiles` to
+the prompt names to run, or add a `prompt`, then run `migrate` again with
+`--replace`.
+
 ### Run the smoke
 
 1. `migrate CONFIG --output migrate.json` writes the candidate and prints the plan.
 2. Record approval with the printed command (`--dry-run --approval-receipt ...`).
 3. `migrate CONFIG --output migrate.json --run --verify-approval-receipt R` runs the smoke.
 
-With `--run`, which needs `--output` pointing at the candidate already written, `migrate` runs the bounded smoke once per invocation, only if all hold: the candidate re-derived now equals the file on disk; the plan is rebuilt from that file the way `--dry-run` loads it; the receipt named by `--verify-approval-receipt` verifies as `recorded` with `bounds` equal to the plan's; `maximum_estimated_cost_usd` is not null; the budget check passes. Otherwise no env file is loaded and no provider is called. `--run` is the authorizing act: the receipt is a required precondition only and still has `authorizes_paid_run: false`. The receipt bounds each run, not their total: until it expires, every `--run` on the same candidate spends up to `maximum_estimated_cost_usd` again. For a single run, choose a short `--approval-expires-at` or delete the receipt afterwards. `--verify-approval-receipt` without `--run` only reports `approval.state` (`missing`, `recorded`, `expired`, `mismatch`, `invalid`, `candidate_changed` or `unbounded`); a missing or unreadable receipt is reported, not raised. After a smoke the report adds `smoke` and `paid_requests_made`, and the run's decision replaces the decision of each row whose replacement was written on the same route; a row that kept its own route (custom `base_url` or `headers`) keeps its decision. `--run` exits 1 for `fail`, 3 for `inconclusive`, including one caused by a stale row. `--env-file`, `--no-env-file` and `--output-dir` apply to `--run` only; `--replace` cannot be combined with `--run`. Once the receipt verifies as `recorded`, a budget excess or a config with only `prompts` stops with exit 2 and no report (nothing is printed under `--json`); the latter says `select a custom prompt before running the benchmark`. Without a recorded receipt the report is printed as usual. A config value of the wrong type also exits 2 with no report. `paid_requests_made` counts provider attempts sent, retries included, including a request the provider rejected with 401 or 403, and not a request that stopped for a missing API key. After a smoke, `next_steps` no longer offer the record or run commands: a `pass` says that adopting the replacement is your step, while `fail` or `inconclusive` give the reason and the saved result and say not to adopt it. The smoke writes only its result files and a run lock in the output directory. A candidate file that is absent or differs from the derived one reports `candidate_changed` and `next_steps` give the rewrite command (`migrate CONFIG --output PATH --replace`) instead.
+With `--run`, which needs `--output` pointing at the candidate already written, `migrate` runs the bounded smoke once per invocation, only if all hold: the candidate re-derived now equals the file on disk; the plan is rebuilt from that file the way `--dry-run` loads it; the receipt named by `--verify-approval-receipt` verifies as `recorded` with `bounds` equal to the plan's; `maximum_estimated_cost_usd` is not null; the budget check passes. Otherwise no env file is loaded and no provider is called. `--run` is the authorizing act: the receipt is a required precondition only and still has `authorizes_paid_run: false`. The receipt bounds each run, not their total: until it expires, every `--run` on the same candidate spends up to `maximum_estimated_cost_usd` again. For a single run, choose a short `--approval-expires-at` or delete the receipt afterwards. `--verify-approval-receipt` without `--run` only reports `approval.state` (`missing`, `recorded`, `expired`, `mismatch`, `invalid`, `candidate_changed` or `unbounded`); a missing or unreadable receipt is reported, not raised. After a smoke the report adds `smoke` and `paid_requests_made`, and the run's decision replaces the decision of each row whose replacement was written on the same route; a row that kept its own route (custom `base_url` or `headers`) keeps its decision. `--run` exits 1 for `fail`, 3 for `inconclusive`, including one caused by a stale row. `--env-file`, `--no-env-file` and `--output-dir` apply to `--run` only; `--replace` cannot be combined with `--run`. Once the receipt verifies as `recorded`, a budget excess stops with exit 2 and no report (nothing is printed under `--json`). A config with only `prompts` has no plan, so its receipt never verifies as `recorded`. Without a recorded receipt the report is printed as usual. A config value of the wrong type also exits 2 with no report. `paid_requests_made` counts provider attempts sent, retries included, including a request the provider rejected with 401 or 403, and not a request that stopped for a missing API key. After a smoke, `next_steps` no longer offer the record or run commands: a `pass` says that adopting the replacement is your step, while `fail` or `inconclusive` give the reason and the saved result and say not to adopt it. The smoke writes only its result files and a run lock in the output directory. A candidate file that is absent or differs from the derived one reports `candidate_changed` and `next_steps` give the rewrite command (`migrate CONFIG --output PATH --replace`) instead.
 
 `--doctor` and `--dry-run` print one `Next:` line pointing at `migrate` when they name a replacement to preview; it is text only and no JSON key changes.
 

@@ -1,9 +1,0 @@
-usage: llm-preflight canary compare [-h] [--format {text,json,markdown}] baseline current
-
-positional arguments:
- baseline
- current
-
-options:
- -h, --help show this help message and exit
- --format {text,json,markdown}

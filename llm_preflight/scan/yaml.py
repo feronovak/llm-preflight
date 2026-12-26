@@ -153,6 +153,9 @@ def known_words(text: str, bundled: frozenset[str]) -> set[str]:
 
 def _bare_hits(text: str, at: int, value: str, known: set[str]) -> Iterator[Hit]:
     """The `known` IDs that a plain value or a `[...]` list holds, without a key."""
+    # A list that opens on a collection has no item of its own.
+    if value.startswith(("[{", "[[")):
+        return
     if value.startswith("["):
         yield from (h for h in _flow_hits(text, at + 1, "") if h.value in known)
     elif value in known:
@@ -364,6 +367,9 @@ _LIST_MARKERS = re.compile(r"(?:[ \t]*[-?](?=\s|$))*")
 
 def _scalar_indent(code: str, block: bool) -> int | None:
     """What the further lines of the scalar on this line are indented beyond."""
+    # A bracketed line is no key, and ends on its line.
+    if not block and code.lstrip(" \t").startswith(("[", "{")):
+        return None
     column = _key_column(code)
     if column is not None:
         return column

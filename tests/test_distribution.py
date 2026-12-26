@@ -1121,3 +1121,54 @@ def test_documented_gate_downloads_every_jobs_record(tmp_path):
     assert result.returncode == 0, result.stderr
     records = tmp_path.glob("records/*/*.preflight.json")
     assert sorted(record.read_text() for record in records) == ["11", "12", "13"]
+
+
+def _install_step_run(tmp_path, version):
+    """Run the install step with a stand-in `python` that records `pip`."""
+    action = (ROOT / "action.yml").read_text()
+    step = _action_step(action, "Install LLM Preflight")
+    pinned = dict(re.findall(r'^        (PINNED_\w+): "(.*)"$', step, re.MULTILINE))
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    command = bin_dir / "python"
+    command.write_text(
+        '#!/bin/bash\necho "$*" > "$CALL"\n'
+        '[ "$4" != "--require-hashes" ] || cat "$6" > "$REQUIREMENTS"\n'
+    )
+    command.chmod(0o755)
+    result = subprocess.run(
+        ["bash", "-c", _action_script(action, "Install LLM Preflight")],
+        env={
+            **pinned,
+            "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+            "PACKAGE_VERSION": version,
+            "CALL": str(tmp_path / "call"),
+            "REQUIREMENTS": str(tmp_path / "requirements"),
+        },
+        capture_output=True,
+        text=True,
+        timeout=60,  # a hang guard, not a speed check
+        check=True,
+    )
+    return pinned, (tmp_path / "call").read_text().strip(), result.stdout
+
+
+def test_default_version_installs_by_hash(tmp_path):
+    version = _published_version()
+
+    pinned, call, output = _install_step_run(tmp_path, version)
+
+    assert pinned["PINNED_VERSION"] == version
+    assert re.fullmatch("[0-9a-f]{64}", pinned["PINNED_SHA256"])
+    assert call.startswith("-m pip install --require-hashes --requirement ")
+    assert (tmp_path / "requirements").read_text() == (
+        f"llm-preflight=={version} --hash=sha256:{pinned['PINNED_SHA256']}\n"
+    )
+    assert "hash was not checked" not in output
+
+
+def test_another_version_says_its_hash_was_not_checked(tmp_path):
+    _, call, output = _install_step_run(tmp_path, "2.33.0")
+
+    assert call == "-m pip install llm-preflight==2.33.0"
+    assert "hash was not checked" in output

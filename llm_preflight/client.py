@@ -28,6 +28,7 @@ from .providers import FOUNDRY_DEPLOYMENT_TYPES, PROVIDER_DEFAULTS, bedrock_regi
 from .redaction import REDACTED, credential_from_env, mask_base_url
 from .retirements import bundled_alias
 from .security import (
+    DeadlineExceeded,
     open_public_url,
     require_http_url,
     require_https_for_credentials,
@@ -1045,8 +1046,9 @@ class ProviderClient(ABC):
             except urllib.error.HTTPError as exc:
                 try:
                     body = exc.read(_ERROR_BODY_BYTES)
-                except (OSError, http.client.HTTPException):
-                    body = b""  # the status alone still classifies the failure
+                except (OSError, http.client.HTTPException) as cut:
+                    # The status classifies the failure, unless time ran out.
+                    body = str(cut).encode() if type(cut) is DeadlineExceeded else b""
                 detail = body.decode("utf-8", errors="replace")
                 category = _classify_failure(f"HTTP {exc.code}: {detail}", exc.code)
                 detail = _without_secrets(

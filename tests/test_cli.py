@@ -4725,7 +4725,7 @@ def test_audit_source_that_could_read_no_file_says_so_and_ci_is_inconclusive(
     )
     assert (
         lines[-1]
-        == "Not audited: 1 file or folder that could not be opened or read as UTF-8 text."
+        == "Not audited: 1 file or folder that could not be opened or read as UTF-8 text, or are over the size limit."
     )
     monkeypatch.setattr(
         sys, "argv", ["llm-preflight", "--audit-source", str(tmp_path), "--ci"]
@@ -4748,7 +4748,7 @@ def test_audit_source_mentions_unreadable_files_after_the_file_selection(
     assert lines[0].startswith("Decision: inconclusive — 1 file audited; ")
     assert (
         lines[3]
-        == "Not audited: 2 files or folders that could not be opened or read as UTF-8 text."
+        == "Not audited: 2 files or folders that could not be opened or read as UTF-8 text, or are over the size limit."
     )
 
 

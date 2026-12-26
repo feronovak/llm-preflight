@@ -14,6 +14,11 @@ All notable changes to this project are documented here.
 
 ### Changed
 
+- Breaking: one request attempt now ends as a `timeout` after 30 minutes, or after `timeout_seconds` if that is longer. Before, a reply that kept arriving slowly had no time limit.
+- Breaking: the source audit no longer reads a `.py` file over 2 MiB or another file over 16 MiB. It counts them in `files_unreadable`, so the audit is `inconclusive` and `--ci` exits 3 where it could exit 0.
+- A provider request now connects to the address that passed the public-host check, instead of looking the name up again. With a proxy nothing changes.
+- The GitHub Action installs its default `package-version` only if the wheel matches a pinned SHA-256. For another version it warns that the hash was not checked.
+- The `retirement-pr` pull request body keeps every path and model ID inside its cell, and marks a replacement that has no retirement row as `not verified: no retirement row`.
 - Breaking: `canary run`, `migrate --run`, the paid check of `retirement-pr` and `catalog probe` now keep their finished results as a benchmark run does. Ctrl-C or a terminate signal saves what finished and exits 130 or 143, and a stopped canary writes no fingerprint. A result that cannot be saved is printed to stdout and exits 2. See [stopped and unsaved runs](docs/reference/results.md#stopped-and-unsaved-runs).
 - Breaking: `catalog probe` now obeys `max_requests`, `max_estimated_cost_usd` and `require_current_pricing` of its config, so a probe over a limit, or of an unpriced model under a cost limit, exits 2 and sends nothing. It also saves a result in `results/` beside the config, marked `capability_probe` and always `inconclusive`, so `models approve` refuses it. A ledger that cannot be written is refused before any request.
 - Breaking: `--replay` now holds a run to the stricter of its saved limits and those the config at `source_config_path` sets now, so a replay that passed can exit 2. A limit of the wrong type or `null`, or a chosen environment that is not an object, there exits 2.
@@ -170,7 +175,6 @@ All notable changes to this project are documented here.
 - Call-site check: reads only Anthropic Messages calls in Python; no batches, raw-response calls or methods passed by reference (since 2.34.0).
 - Call-site check: with thinking on, a refused `temperature`, `top_p` or `top_k` is at most `may_break` (since 2.34.0).
 - Call-site check: effort is read only with `disabled` or `between_tools` thinking; elsewhere it is not checked (since 2.34.0).
-- `retirement-pr`: a backtick or pipe in a file path breaks the swap table of the pull request body (since 2.33.0).
 - A value directly under a credential-like key is masked even if it is no credential, so changing it keeps the same fingerprint.
 - The source scan misses a retired ID in some layouts, such as a YAML Kubernetes `env` pair with an unquoted value, so `--ci` can exit 0 (since 2.32.5).
 - A broken or hostile file can make the source scan take many seconds (since 2.32.6).

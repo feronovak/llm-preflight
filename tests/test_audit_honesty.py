@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from llm_preflight import cli, git, model_data, retirement_pr
+from llm_preflight import cli, git, model_data, reporting, retirement_pr
 from llm_preflight.change_plan import git_change_plan
 from llm_preflight.scan.audit import audit_source, scan_source
 
@@ -402,3 +402,21 @@ def test_a_skipped_folder_git_cannot_list_is_not_counted(tmp_path):
 
     assert report["file_selection"] == "git"
     assert report["files_unreadable"] == 0
+
+
+@pytest.mark.parametrize(
+    ("name", "limit"),
+    [("big.py", 2 * 1024 * 1024), ("big.json", 16 * 1024 * 1024)],
+)
+def test_large_file_is_not_read(tmp_path, name, limit):
+    (tmp_path / name).write_text(" " * limit, encoding="utf-8")
+    (tmp_path / "app.py").write_text('model = "gpt-5.4-mini"\n', encoding="utf-8")
+
+    at_the_limit = audit_source(tmp_path, today=TODAY)
+    (tmp_path / name).write_text(" " * (limit + 1), encoding="utf-8")
+    over = audit_source(tmp_path, today=TODAY)
+
+    assert at_the_limit["files_unreadable"] == 0
+    assert (over["files_scanned"], over["files_unreadable"]) == (1, 1)
+    assert over["decision"] == "inconclusive"
+    assert reporting.audit_exit_code(over, False) == 3

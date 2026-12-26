@@ -74,6 +74,9 @@ the swapped ID and whose model is written as a literal or bound once to one; run
 [every call](retirements.md#calls-that-still-break-after-a-swap). It uses the
 bundled rows, not a models data file.
 
+A replacement the provider names but the bundled tables hold no retirement row
+for is still written, and its `New` cell says `not verified: no retirement row`.
+
 `prepare` replaces the literal IDs that
 [`--audit-source`](retirements.md) reports as `retired` or `retiring` and
 leaves every ID with no named usable replacement, every stale row and every

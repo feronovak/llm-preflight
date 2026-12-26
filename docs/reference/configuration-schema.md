@@ -71,7 +71,7 @@ a negative cost limit and wrong `discovery` values.
 | `suite_repetitions` | `1` | Repetitions of each case in selected test profiles. Non-negative integer of at most `10^12`; a negative or larger value is a config error (exit 2; `gate` exits 3 with `config_error`). |
 | `warmups` | `1` | Per-model warmup calls; per profile when tests are selected. Non-negative integer of at most `10^12`; a negative or larger value is a config error (exit 2; `gate` exits 3 with `config_error`). |
 | `concurrency` | `1` | Parallel calls for a top-level prompt. An integer of at least 1; 0 or less, or a value such as `null` or `"abc"`, is a config error (exit 2; `gate` exits 3 with `config_error`) before any request. |
-| `timeout_seconds` | `120` | Provider connect/read timeout, not a total streaming deadline. A finite number above zero and at most `9223372036`. |
+| `timeout_seconds` | `120` | Provider connect/read timeout. A finite number above zero and at most `9223372036`. Separately, one request attempt ends as a `timeout` after 30 minutes, or after `timeout_seconds` if that is longer. |
 | `request` | see below | Shared request options. |
 | `validation` | non-empty | Top-level response checks. |
 | `validation_fixtures` | — | Optional local accepted/rejected responses used by `--contract-check`; when set, include at least one `pass` and one `fail` expectation. |

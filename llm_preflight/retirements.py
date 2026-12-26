@@ -253,6 +253,11 @@ def bundled_alias(provider: str, model_id: str) -> str | None:
     return _match_row(PUBLIC_RETIREMENTS, provider, model_id).matched_id
 
 
+def bundled_rows(provider: str, model: str) -> list[str]:
+    """The bundled rows a name stands for, mapped or not."""
+    return _match_row(PUBLIC_RETIREMENTS, provider, lookup_id(provider, model)).row_ids
+
+
 def _same_finding(rows: list[dict[str, Any]]) -> bool:
     return (
         len(
@@ -538,11 +543,13 @@ def held_as(verdict: dict[str, Any]) -> str | None:
         row = _match_row(PUBLIC_RETIREMENTS, provider, model_id).row
         old = row and is_old_row(row["as_of"], today_utc(), _MAX_WARNED_AGE_DAYS)
         return "more than 90 days old" if old else None
-    if "alias_candidates" in verdict:  # a Vertex AI date: the bundle cannot map it
-        return "alias_unmapped" if status != "alias_unmapped" else None
+    # One candidate beside a bundled status is a Vertex AI date: the bundle cannot
+    # map that. A file that unmaps a bundled alias leaves two or more.
+    if len(verdict.get("alias_candidates", ())) == 1:
+        return "alias_unmapped" if status in {"active", "unknown", "stale"} else None
     if bundled == "retired":
         return "retired" if status != "retired" else None
-    return "retiring" if status in {"active", "unknown"} else None
+    return "retiring" if status in {"active", "unknown", "alias_unmapped"} else None
 
 
 def held_note(entries: Iterable[dict[str, Any]]) -> str | None:

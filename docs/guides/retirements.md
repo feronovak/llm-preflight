@@ -418,8 +418,9 @@ reports as `alias_unmapped`; the `stale` verdict lists the bundle's
 `.llm-preflight/models.json`, found by default, cannot clear a model the bundled
 snapshot lists as `retired` or `retiring`: with `--ci` the command still exits 1
 or 3, as without the file. Nor can it re-date a model whose bundled row was
-reviewed more than 90 days ago: that still exits 3. A model only your file holds
-follows the file. The exit line (stderr with `--json`, `--doctor` and
+reviewed more than 90 days ago: that still exits 3. Rows for the same ID under
+another provider, or for new dated snapshots of an alias, do not clear it either.
+A model only your file holds follows the file. The exit line (stderr with `--json`, `--doctor` and
 `--dry-run`) names the model. The reported `decision` follows your row. To let
 your row decide the exit code, name the file with `--models-data FILE`; a stale
 row in it over such a model still blocks.

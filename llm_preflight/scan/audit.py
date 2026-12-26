@@ -17,6 +17,7 @@ from ..model_data import (
     ROUTE_PROVIDERS,
     active,
     active_label,
+    found,
     provider_for,
 )
 from ..pricing import PUBLIC_PRICING, has_public_price
@@ -222,14 +223,16 @@ def _row_provider(model: str, today: date, prefixed: str | None) -> str | None:
     dated row. With no verdict, the only provider with a row, else None.
     The bundled tables decide; overlay
     rows decide only for an ID they do not hold, so another provider's overlay
-    row cannot remove a bundled verdict. Bedrock and Foundry are left out: their
+    row cannot remove a bundled verdict. A file found by default also leaves an
+    alias of `prefixed` to the bundle. Bedrock and Foundry are left out: their
     rows depend on a route the source does not name, so such an ID stays unknown.
     """
     providers = _providers_holding(
         model, PUBLIC_PRICING, retirements.PUBLIC_RETIREMENTS
     )
     overlay = active()
-    if not providers and overlay is not None:
+    aliased = found() and prefixed and retirements.bundled_rows(prefixed, model)
+    if not providers and not aliased and overlay is not None:
         providers = _providers_holding(model, overlay.prices, overlay.retirements)
     verdicts = {
         provider: retirement_verdict(provider, model, today)
@@ -297,7 +300,10 @@ def _reference(
         verdict = _vertex_verdict(verdict, catalog_model)
     verdict.update(output_fields(looked_up, model, verdict, today))
     if dated and verdict.get("bundled_status") in {"retired", "retiring"}:
-        verdict["alias_candidates"] = [catalog_model.lower()]
+        # One ID, the bundled row behind it; this marks a Vertex AI date.
+        row_id = catalog_model.lower()
+        matched = retirements.bundled_alias(str(looked_up), row_id)
+        verdict["alias_candidates"] = [matched or row_id]
     # The one place where scanned text can reach a result: only a name the
     # bundled tables or the overlay hold passes, so nothing else is ever printed.
     named = public_route and (

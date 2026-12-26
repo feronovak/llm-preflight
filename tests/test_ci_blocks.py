@@ -217,3 +217,95 @@ def test_default_overlay_leaves_a_vertex_dated_id_at_exit_3(
 
     assert code == 3, out + err
     assert "is retired in the bundled snapshot" not in _exit_lines(out)[0]
+
+
+def _rows(root, path=DEFAULT, **providers):
+    target = root / path
+    target.parent.mkdir(parents=True, exist_ok=True)
+    row = {"status": "active", "as_of": TODAY.isoformat(), "source_url": URL}
+    document = {
+        "schema_version": 1,
+        "retirements": {
+            provider: {model: row | {"as_of": as_of}}
+            for provider, (model, as_of) in providers.items()
+        },
+    }
+    target.write_text(json.dumps(document), encoding="utf-8")
+
+
+FRESH = TODAY.isoformat()
+STALE = (TODAY - timedelta(days=45)).isoformat()
+
+
+@pytest.mark.parametrize("command", COMMANDS)
+def test_second_provider_rows_cannot_clear_a_retired_alias(
+    project, monkeypatch, capsys, command
+):
+    model = "claude-opus-4-1"
+    _rows(project, anthropic=(model, FRESH), openai=(model, STALE))
+
+    code, out, err = _run(monkeypatch, capsys, command, "anthropic", model, "--ci")
+
+    assert code == 1, out + err
+    line = next(x for x in _exit_lines(out + err) if "--models-data" in x)
+    assert f"anthropic:{model} is retired" in line
+
+
+@pytest.mark.parametrize("command", COMMANDS)
+def test_an_added_snapshot_cannot_unmap_a_retired_alias(
+    project, monkeypatch, capsys, command
+):
+    model = "claude-sonnet-4-5"
+    _rows(project, anthropic=(f"{model}-20261201", FRESH))
+
+    code, out, err = _run(monkeypatch, capsys, command, "anthropic", model, "--ci")
+    bare = _run(
+        monkeypatch,
+        capsys,
+        command,
+        "anthropic",
+        model,
+        "--ci",
+        "--models-data",
+        DEFAULT,
+    )
+
+    assert code == 1, out + err
+    line = next(x for x in _exit_lines(out + err) if "--models-data" in x)
+    assert f"anthropic:{model} is retired" in line
+    assert bare[0] == 3, bare[1] + bare[2]
+
+
+def test_named_file_still_picks_the_provider_of_an_alias(project, monkeypatch, capsys):
+    model = "claude-opus-4-1"
+    _rows(project, "mine.json", anthropic=(model, FRESH), openai=(model, STALE))
+
+    code, out, _ = _run(
+        monkeypatch,
+        capsys,
+        "audit",
+        "anthropic",
+        model,
+        "--ci",
+        "--json",
+        "--models-data",
+        "mine.json",
+    )
+
+    assert code == 0
+    assert json.loads(out)["references"][0]["provider"] == "openai"
+
+
+@pytest.mark.parametrize("path", ["mine.json", DEFAULT])
+@pytest.mark.parametrize("status_as_of", [FRESH, STALE])
+def test_vertex_dated_id_names_the_bundled_row(
+    project, monkeypatch, capsys, path, status_as_of
+):
+    _rows(project, path, anthropic=("claude-opus-4", status_as_of))
+    flags = ["--json"] if path == DEFAULT else ["--json", "--models-data", path]
+    model = "claude-opus-4@20250514"
+
+    _, out, _ = _run(monkeypatch, capsys, "audit", "anthropic", model, *flags)
+
+    verdict = json.loads(out)["references"][0]["retirement"]
+    assert verdict["alias_candidates"] == ["claude-opus-4-20250514"]

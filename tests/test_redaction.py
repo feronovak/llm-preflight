@@ -262,8 +262,10 @@ def test_value_with_surrounding_whitespace_is_masked_trimmed_and_untrimmed(
         # An alias or environment name is the user's, not a schema keyword.
         (
             {
-                "aliases": {"default": {"api_key": "synthetic"}}
-            },  # pragma: allowlist secret
+                "aliases": {
+                    "default": {"api_key": "synthetic"}  # pragma: allowlist secret
+                }
+            },
             {"aliases": {"default": {"api_key": "[REDACTED]"}}},
         ),
         (

@@ -867,6 +867,33 @@ def test_discovery_without_base_url_is_refused_before_any_request(
     assert sent == []
 
 
+@pytest.mark.parametrize(
+    ("mode", "code"),
+    [(["--dry-run"], 2), ([], 2), (["--catalog"], 2), (["--doctor"], 1)],
+    ids=["dry-run", "live", "catalog", "doctor"],
+)
+def test_no_source_is_read_when_a_later_one_has_no_base_url(
+    monkeypatch, tmp_path, capsys, own_results, mode, code
+):
+    sent: list = []
+    _plain_http_discovery(monkeypatch, sent)
+    config = tmp_path / "config.json"
+    sources = [
+        {"provider": "openai", "limit": 1, "api_key_env": None},
+        {"provider": "openai_compatible", "limit": 1},
+    ]
+    config.write_text(json.dumps({"prompt": "Hi", "discovery": sources}))
+    monkeypatch.setattr(sys, "argv", ["llm-preflight", str(config), *mode])
+
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main()
+
+    assert exit_info.value.code == code
+    output = capsys.readouterr()
+    assert "requires base_url" in output.out + output.err
+    assert sent == []
+
+
 def test_discovery_error_echoing_key_is_redacted(monkeypatch):
     from llm_preflight.redaction import redact_secrets
 

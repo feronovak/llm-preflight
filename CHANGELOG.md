@@ -90,7 +90,7 @@ All notable changes to this project are documented here.
 
 ### Fixed
 
-- A `discovery` source with no `base_url` whose provider has no default one, such as `openai_compatible`, now exits 2 with one error line that names `base_url`, and sends nothing. Before, `--dry-run` and a live run ended in a `KeyError` traceback.
+- A `discovery` source with no `base_url` whose provider has no default one, such as `openai_compatible`, now exits 2 with one error line that names `base_url`, and sends nothing. `--catalog` does the same, and `--doctor` reports a failed check (exit 1). Before, these ended in a `KeyError` traceback, after any earlier source had been read.
 - `retirement-pr` now lists a suffixed value such as `gpt-4o@20250414` under "Not changed" when the same line also holds the plain ID. It used to leave that value out.
 - `init --template provider` for `gpt-6.2-cyber` now writes a config that its own `$0.05` cost cap accepts: `request.max_output_tokens` is lowered from 128 to fit. Before, `--dry-run` refused the new config. The cap, the three-request limit and the starters for other bundled models are unchanged. A price row in `.llm-preflight/models.json` counts when `init` sets the limit, so a model whose price you raised there can get a lower limit too.
 - Breaking: for a config with only `prompts` (no `prompt` and no `profiles`), `migrate --output` and `retirement-pr` priced the candidate as an empty prompt and `migrate` printed commands to record and run it. `plan` is now `null`, no cost or command is shown, and both say what to set; the candidate is still written and exit codes are unchanged. See [the candidate config](docs/guides/retirements.md#candidate-config).

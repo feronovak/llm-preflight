@@ -156,8 +156,9 @@ The [schema](configuration-schema.md#models-data-file) lists every key.
   row, fresh or stale, in the default file still exits 3, and the exit line names
   the model; in a file named with `--models-data` a fresh `active` row exits 0
   and a stale one exits 3.
-- The `next_command` of a retirement verdict, and the follow-up commands
-  `migrate` prints, repeat a file named with `--models-data`, so running one reads
+- The `next_command` of a retirement verdict, the follow-up commands
+  `migrate` prints, and a result's `safe_next_command` when the config path is
+  known, repeat a file named with `--models-data`, so running one reads
   the same rows. The default file found by itself is not named. A part of the
   path that looks like a credential is masked there, and that command does not
   run as printed. The path is not part of an approval receipt.

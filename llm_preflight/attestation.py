@@ -203,11 +203,16 @@ def attest_result(
     # version may fingerprint an unchanged one differently.
     ran = result.get("source_config_sha256")
     if named or (ran is not None and ran != source_digest(config_path)):
-        _require_config_that_ran(config_path, record)
+        # A run of a config file by an earlier version records its path but no
+        # digest; a quick or replay run records neither.
+        older = ran is None and bool(result.get("source_config_path"))
+        _require_config_that_ran(config_path, record, may_be_older=older)
     return record, local_reason, source
 
 
-def _require_config_that_ran(config_path: Path, record: Mapping[str, Any]) -> None:
+def _require_config_that_ran(
+    config_path: Path, record: Mapping[str, Any], *, may_be_older: bool
+) -> None:
     """Refuse a config whose contract, prompts or routes, under the
     result's own selection, are not the ones the result fingerprinted."""
     descriptors = _descriptors(record["predicate"]["configuration"])
@@ -236,9 +241,16 @@ def _require_config_that_ran(config_path: Path, record: Mapping[str, Any]) -> No
         if differs
     ]
     if differing:
+        # Without the digest, an unchanged file cannot be told from an edited one.
+        hint = (
+            "; if the file has not changed, an earlier llm-preflight may have made "
+            "the result and read this config differently: run the check again"
+            if may_be_older
+            else ""
+        )
         raise ValueError(
             f"the result did not run {config_path}: its {', '.join(differing)} "
-            "differ; pass the config that the result ran, as it was then"
+            f"differ; pass the config that the result ran, as it was then{hint}"
         )
     if unrecorded:
         raise ValueError(

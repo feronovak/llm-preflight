@@ -1631,6 +1631,140 @@ def test_replay_config_takes_overlay_env_files_from_the_recorded_config():
     assert config["environments"] == {"ci": {"env_file": "ci.env"}, "prod": {}}
 
 
+# Variable names, not keys.
+_OWN_VAR = "OWN_KEY"
+_ONE_VAR = "ONE"
+_TWO_VAR = "TWO"
+
+
+@pytest.mark.parametrize(
+    "setting",
+    [
+        {"api_key_env": _OWN_VAR},
+        {"api_version": "2026-01-01"},
+        {"supports_temperature": False},
+        {"max_tokens_parameter": "max_tokens"},
+    ],
+    ids=lambda setting: next(iter(setting)),
+)
+def test_replay_config_restores_request_settings_from_the_record(setting):
+    result = _replay_result({"provider": "mock", "model": "m", **setting})
+
+    model = replay_config(result)["models"][0]
+
+    assert model == {"provider": "mock", "model": "m", **setting}
+
+
+def test_replay_config_restores_catalog_type():
+    catalog = {"catalog_type": "text-chat", "catalog_confidence": "official"}
+    result = _replay_result(
+        {"provider": "mock", "model": "embed-chat", **catalog},
+        {"provider": "mock", "model": "embed-chat"},
+    )
+
+    model = replay_config(result)["models"][0]
+
+    assert {key: model.get(key) for key in catalog} == catalog
+
+
+def test_replay_config_keeps_a_null_api_key_env():
+    result = _replay_result({"provider": "mock", "model": "m", "api_key_env": None})
+
+    model = replay_config(result)["models"][0]
+
+    assert "api_key_env" in model
+    assert model["api_key_env"] is None
+
+
+def _discovered_result(*sources):
+    route = "https://api.openai.com/v1"
+    return {
+        "source_config": {"prompt": "hi", "discovery": list(sources)},
+        "models": [{"provider": "openai", "model": "found", "base_url": route}],
+    }
+
+
+def test_replay_config_gives_discovered_models_their_key_and_version():
+    source = {
+        "provider": "openai",
+        "limit": 1,
+        "api_key_env": _OWN_VAR,
+        "api_version": "2026-01-01",
+    }
+    other_route = {**source, "base_url": "https://other.test/v1", "api_key_env": "X"}
+
+    model = replay_config(_discovered_result(source, other_route))["models"][0]
+
+    assert model["api_key_env"] == _OWN_VAR
+    assert model["api_version"] == "2026-01-01"
+
+
+@pytest.mark.parametrize(
+    "result",
+    [
+        _discovered_result(
+            {
+                "provider": "openai",
+                "limit": 1,
+                "api_key_env": _ONE_VAR,
+            },
+            {"provider": "openai", "limit": 1},
+        ),
+        {
+            "source_config": {
+                "prompt": "hi",
+                "models": [
+                    {"provider": "mock", "model": "m", "api_key_env": _ONE_VAR},
+                    {
+                        "provider": "mock",
+                        "model": "m",
+                        "api_key_env": _TWO_VAR,
+                    },
+                ],
+            },
+            "models": [{"provider": "mock", "model": "m"}],
+        },
+    ],
+    ids=["discovery", "models"],
+)
+def test_replay_config_refuses_candidates_that_disagree_on_api_key_env(result):
+    with pytest.raises(ValueError, match="api_key_env"):
+        replay_config(result)
+
+
+def test_replay_config_restores_the_api_key_env_that_matches_agree_on():
+    entry = {"provider": "mock", "model": "m", "api_key_env": _OWN_VAR}
+    result = _replay_result(entry)
+    result["source_config"]["models"].append(dict(entry))
+
+    assert replay_config(result)["models"][0]["api_key_env"] == _OWN_VAR
+
+
+def test_check_replay_keys_ignores_a_trailing_slash_and_wrong_typed_entries():
+    entry = {
+        "provider": "openai",
+        "model": "m",
+        "base_url": "https://gw.example.test/v1",
+        "api_key_env": _OWN_VAR,
+    }
+    config = {"models": [{**entry, "base_url": entry["base_url"] + "/"}]}
+    odd = [
+        {"provider": ["openai"], "base_url": 7, "api_key_env": {"a": 1}},
+        "alias",
+        7,
+    ]
+    source = {
+        "models": [*odd, entry],
+        "discovery": 5,
+        "environments": {"a": 3, "b": {"discovery": odd, "models": 4}},
+    }
+
+    comparison.check_replay_keys(config, source)
+
+    with pytest.raises(ValueError, match="OWN_KEY"):
+        comparison.check_replay_keys(config, {"models": odd, "aliases": 2})
+
+
 def test_gemini_4_plan_bills_input_at_write_rate_from_2027_01_12(monkeypatch):
     from datetime import datetime
 

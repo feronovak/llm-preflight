@@ -5172,6 +5172,183 @@ def test_replay_of_a_crafted_result_sends_no_request_and_exits_2(
     assert loaded == []
 
 
+_OWN_ROUTE = "https://gateway.example.test/v1"
+_OWN_KEY_MODEL = {
+    "provider": "openai",
+    "model": "m",
+    "base_url": _OWN_ROUTE,
+    "api_key_env": "OWN_KEY",  # pragma: allowlist secret
+}
+_PUBLIC_MODEL = {"provider": "openai", "model": "m"}
+
+
+def _keyed_replay(tmp_path, row, record=None, *, user=None, **source_extra):
+    """A saved result, and with `user` the config file of the person replaying."""
+    result = {
+        "source_config": {
+            "prompt": "Reply with ok.",
+            "models": [record or row],
+            **source_extra,
+        },
+        "models": [row],
+        "settings": {},
+    }
+    if user is not None:
+        config = tmp_path.resolve() / "benchmark.json"
+        config.write_text(json.dumps({"prompt": "Reply with ok.", "models": user}))
+        result["source_config_path"] = str(config)
+    path = tmp_path / "result.json"
+    path.write_text(json.dumps(result))
+    return str(path)
+
+
+def _capture_keyed_requests(monkeypatch, tmp_path):
+    sent = _capture_requests(monkeypatch, tmp_path)
+    monkeypatch.setenv("OWN_KEY", "fake-own-key-for-test")
+    monkeypatch.setenv("OTHER_VALUE", "fake-other-value-for-test")
+    loaded = []
+    monkeypatch.setattr(
+        "llm_preflight.env.load_env_file", lambda path: loaded.append(path)
+    )
+    return sent, loaded
+
+
+def test_cli_replay_sends_the_key_the_run_used(tmp_path, monkeypatch, capsys):
+    sent, _ = _capture_keyed_requests(monkeypatch, tmp_path)
+    row = {
+        "provider": "openai",
+        "model": "m",
+        "base_url": "https://gateway.example.test/[REDACTED]",
+    }
+    result = _keyed_replay(tmp_path, row, _OWN_KEY_MODEL, user=[_OWN_KEY_MODEL])
+
+    _run_main(monkeypatch, capsys, "--replay", result)
+
+    assert set(sent) == {
+        (f"{_OWN_ROUTE}/chat/completions", "Bearer fake-own-key-for-test")
+    }
+
+
+_NAMED = {**_PUBLIC_MODEL, "api_key_env": "OTHER_VALUE"}  # pragma: allowlist secret
+
+
+@pytest.mark.parametrize(
+    ("row", "record", "extra", "flags"),
+    [
+        (_NAMED, _PUBLIC_MODEL, {}, []),
+        (_PUBLIC_MODEL, _NAMED, {}, []),
+        (
+            _PUBLIC_MODEL,
+            None,
+            {"environments": {"ci": {"models": [_NAMED]}}},
+            ["--env", "ci"],
+        ),
+        (
+            _PUBLIC_MODEL,
+            None,
+            {
+                "aliases": {"a": _NAMED},
+                "environments": {"ci": {"models": ["a"]}},
+            },
+            ["--env", "ci"],
+        ),
+        (
+            _PUBLIC_MODEL,
+            None,
+            {
+                "environments": {
+                    "ci": {
+                        "discovery": [
+                            {
+                                "provider": "openai",
+                                "limit": 1,
+                                "api_key_env": "OTHER_VALUE",  # pragma: allowlist secret
+                            }
+                        ]
+                    }
+                }
+            },
+            ["--env", "ci"],
+        ),
+    ],
+    ids=["row", "record", "overlay-models", "alias", "discovery"],
+)
+def test_replay_refuses_a_key_variable_only_the_result_names(
+    tmp_path, monkeypatch, capsys, row, record, extra, flags
+):
+    sent, loaded = _capture_keyed_requests(monkeypatch, tmp_path)
+    result = _keyed_replay(tmp_path, row, record, user=[_PUBLIC_MODEL], **extra)
+
+    code, captured = _run_main(monkeypatch, capsys, "--replay", result, *flags)
+
+    assert code == 2
+    for part in ("api_key_env", "OTHER_VALUE", "--trust-result-routes"):
+        assert part in captured.err
+    assert sent == []
+    assert loaded == []
+
+
+@pytest.mark.parametrize(
+    "row",
+    [
+        {**_PUBLIC_MODEL, "api_key_env": "OWN_KEY"},  # pragma: allowlist secret
+        {**_PUBLIC_MODEL, "base_url": _OWN_ROUTE},
+    ],
+    ids=["own-key-to-public-route", "default-key-to-own-route"],
+)
+def test_replay_refuses_a_known_key_on_another_route(
+    tmp_path, monkeypatch, capsys, row
+):
+    sent, loaded = _capture_keyed_requests(monkeypatch, tmp_path)
+    result = _keyed_replay(tmp_path, row, user=[_OWN_KEY_MODEL])
+
+    code, captured = _run_main(monkeypatch, capsys, "--replay", result)
+
+    assert code == 2
+    assert "api_key_env" in captured.err
+    assert sent == []
+    assert loaded == []
+
+
+def test_replay_without_source_config_refuses_a_custom_key_and_allows_the_default(
+    tmp_path, monkeypatch, capsys
+):
+    sent, _ = _capture_keyed_requests(monkeypatch, tmp_path)
+
+    code, _ = _run_main(
+        monkeypatch, capsys, "--replay", _keyed_replay(tmp_path, _NAMED)
+    )
+    assert (code, sent) == (2, [])
+
+    result = _keyed_replay(tmp_path, _PUBLIC_MODEL)
+    _run_main(monkeypatch, capsys, "--replay", result)
+    assert {key for _, key in sent} == {"Bearer fake-openai-key-for-test"}
+
+
+def test_replay_ignores_a_custom_key_in_an_unused_environment(
+    tmp_path, monkeypatch, capsys
+):
+    sent, _ = _capture_keyed_requests(monkeypatch, tmp_path)
+    result = _keyed_replay(
+        tmp_path, _PUBLIC_MODEL, environments={"ci": {"models": [_NAMED]}}
+    )
+
+    _run_main(monkeypatch, capsys, "--replay", result)
+
+    assert {key for _, key in sent} == {"Bearer fake-openai-key-for-test"}
+
+
+def test_replay_trust_result_routes_uses_the_recorded_key(
+    tmp_path, monkeypatch, capsys
+):
+    sent, _ = _capture_keyed_requests(monkeypatch, tmp_path)
+    result = _keyed_replay(tmp_path, _NAMED)
+
+    _run_main(monkeypatch, capsys, "--replay", result, "--trust-result-routes")
+
+    assert {key for _, key in sent} == {"Bearer fake-other-value-for-test"}
+
+
 def test_replay_trust_result_routes_sends_to_the_recorded_route(
     tmp_path, monkeypatch, capsys
 ):

@@ -337,6 +337,49 @@ def _use_recorded_env_files(
             scope["env_file"] = origin["env_file"]
 
 
+def _key_use(entry: dict[str, Any]) -> tuple[str, str | None, Any]:
+    """Which variable an entry sends, to which route, for which provider."""
+    provider = str(entry.get("provider") or "openai_compatible")
+    return provider, _route(entry, provider), _key_env(entry, provider)
+
+
+def _file_entries(source: dict[str, Any] | None) -> Iterator[dict[str, Any]]:
+    """Every model and discovery source a raw config names."""
+    entries = [*file_model_entries(source)]
+    environments = (source or {}).get("environments")
+    overlays = environments.values() if isinstance(environments, dict) else []
+    for scope in [source, *overlays]:
+        discovery = scope.get("discovery") if isinstance(scope, dict) else None
+        entries += discovery if isinstance(discovery, list) else []
+    yield from (entry for entry in entries if isinstance(entry, dict))
+
+
+def check_replay_keys(config: dict[str, Any], source: dict[str, Any] | None) -> None:
+    """Refuse a key variable that only the result names for its route.
+
+    It must be the provider's default on the default route, or what the user's
+    own config sends there. A masked route passes: it is refused before any
+    request.
+    """
+    confirmed = [_key_use(entry) for entry in _file_entries(source)]
+    for entry in [*config.get("models", []), *config.get("discovery", [])]:
+        provider, route, name = use = _key_use(entry)
+        if not name or (route and REDACTED in route):
+            continue
+        if use == _key_use({"provider": provider}) or use in confirmed:
+            continue
+        model = entry.get("model")
+        label = f"{provider}:{model}" if model else f"{provider} discovery"
+        target = mask_base_url(route) if route else "no base_url"
+        raise ValueError(
+            f"result sets api_key_env for {printable(label)} to "
+            f"{printable(str(name))} at {printable(str(target))}; neither your "
+            f"config at its source_config_path nor the provider default names "
+            f"that. Run the config itself, or pass --trust-result-routes only if "
+            f"you trust the file."
+        )
+
+
 def _masks_to(route: str, recorded: str, provider: str) -> bool:
     """Whether a result of this provider can hold `route` as `recorded`."""
     if mask_base_url(route) == recorded:
@@ -379,7 +422,18 @@ def restored_base_url(
     return matches.pop()
 
 
-_SOURCE_MODEL_KEYS = ("adapter", "response", "latency_seconds", "ttft_seconds")
+_SOURCE_MODEL_KEYS = (
+    "adapter",
+    "response",
+    "latency_seconds",
+    "ttft_seconds",
+    "api_key_env",
+    "api_version",
+    "supports_temperature",
+    "max_tokens_parameter",
+    "catalog_type",
+    "catalog_confidence",
+)
 
 
 def _entry_name(entry: dict[str, Any]) -> Any:
@@ -391,6 +445,14 @@ def matching_source_model(
     model: dict[str, Any], config: dict[str, Any] | None
 ) -> dict[str, Any]:
     """The one config model a result model came from, or {} when none or several."""
+    matches = _matching_source_models(model, config)
+    return matches[0] if len(matches) == 1 else {}
+
+
+def _matching_source_models(
+    model: dict[str, Any], config: dict[str, Any] | None
+) -> list[dict[str, Any]]:
+    """Every config model a result model may have come from."""
     entries = config.get("models") if isinstance(config, dict) else None
     entries = [entry for entry in entries or [] if isinstance(entry, dict)]
     provider = model.get("provider", "openai_compatible")
@@ -404,11 +466,10 @@ def matching_source_model(
     if len(same_model) > 1 and name is not None:
         same_model = [entry for entry in same_model if _entry_name(entry) == name]
     if same_model:
-        return same_model[0] if len(same_model) == 1 else {}
-    named = [
+        return same_model
+    return [
         entry for entry in entries if name is not None and entry.get("name") == name
     ]
-    return named[0] if len(named) == 1 else {}
 
 
 def _alias_map(config: Any) -> dict[str, Any]:
@@ -438,6 +499,13 @@ def file_model_entries(source: dict[str, Any] | None) -> Iterator[Any]:
 def _route(entry: dict[str, Any], provider: str) -> str | None:
     route = entry.get("base_url") or PROVIDER_DEFAULTS.get(provider, {}).get("base_url")
     return str(route).rstrip("/") if route else None
+
+
+def _key_env(entry: dict[str, Any], provider: str) -> Any:
+    """The variable an entry reads its key from; an explicit null reads none."""
+    if "api_key_env" in entry:
+        return entry["api_key_env"]
+    return PROVIDER_DEFAULTS.get(provider, {}).get("api_key_env")
 
 
 def _header_names(headers: Any) -> set[str]:
@@ -501,14 +569,63 @@ def _replay_overlays(config: dict[str, Any], source: dict[str, Any] | None) -> N
             entry.update(_file_headers(entry, source, recorded))
 
 
-def _source_model_extras(
-    model: dict[str, Any], recorded: dict[str, Any] | None
+def _discovery_sources(
+    model: dict[str, Any], config: dict[str, Any]
+) -> list[dict[str, Any]]:
+    """The discovery entries with a result model's provider and route."""
+    provider = model.get("provider", "openai_compatible")
+    return [
+        entry
+        for entry in config.get("discovery") or []
+        if isinstance(entry, dict)
+        and (entry.get("provider") or "openai_compatible") == provider
+        and _route(entry, provider) == _route(model, provider)
+    ]
+
+
+def _inherited_settings(
+    model: dict[str, Any], entries: list[dict[str, Any]], keys: tuple[str, ...]
 ) -> dict[str, Any]:
-    """Keys the result's model rows drop, from the recorded source config."""
+    """The `keys` that all candidate entries agree on.
+
+    A disagreement on `api_key_env` is refused: leaving it out would fall back to
+    the provider's default key.
+    """
+    provider = model.get("provider", "openai_compatible")
+    settings: dict[str, Any] = {}
+    for key in keys:
+        values = [
+            _key_env(entry, provider) if key == "api_key_env" else entry.get(key)
+            for entry in entries
+        ]
+        if any(value != values[0] for value in values):
+            if key == "api_key_env":
+                label = printable(f"{provider}:{model.get('model')}")
+                raise ValueError(
+                    f"result has several entries for {label} that disagree on "
+                    f"api_key_env; run the config itself instead"
+                )
+        elif any(key in entry for entry in entries):
+            settings[key] = values[0]
+    return settings
+
+
+def _source_model_extras(
+    model: dict[str, Any], recorded: dict[str, Any]
+) -> dict[str, Any]:
+    """Keys the result's model rows drop, from the recorded source config.
+
+    A model that discovery found has no `models` entry and takes what it
+    inherited from its discovery source.
+    """
+    matches = _matching_source_models(model, recorded)
+    if not matches:
+        sources = _discovery_sources(model, recorded)
+        return _inherited_settings(model, sources, ("api_key_env", "api_version"))
+    if len(matches) > 1:
+        return _inherited_settings(model, matches, ("api_key_env",))
     return {
-        key: value
-        for key, value in matching_source_model(model, recorded).items()
-        if key in _SOURCE_MODEL_KEYS
+        key: value for key, value in matches[0].items() if key in _SOURCE_MODEL_KEYS
     }
 
 

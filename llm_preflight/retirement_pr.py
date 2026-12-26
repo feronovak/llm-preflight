@@ -187,9 +187,11 @@ def collect_swaps(
         if reason:
             skipped.append({**place, "reason": reason})
             continue
+        unverified = verdict.get("replacement_status") == "unknown"
         swaps.append(
             {
                 **place,
+                **({"replacement_status": "unknown"} if unverified else {}),
                 "provider": reference["provider"],
                 "replacement": _replacement_id(
                     reference["model"], verdict["replacement"]
@@ -746,15 +748,18 @@ def build_body(result: dict[str, Any]) -> str:
     lines += ["| Path | Old | New | Retires | Source |", "|---|---|---|---|---|"]
     for swap in result["swaps"]:
         note = "" if swap["covered"] else " (not covered by the contract)"
+        if swap.get("replacement_status") == "unknown":
+            note = f" not verified: no retirement row{note}"
         lines.append(
-            f"| `{swap['path']}:{swap['line']}` | `{swap['model']}` | "
-            f"`{swap['replacement']}`{note} | {swap['retirement_date'] or 'n/a'} | "
-            f"{swap['source_url']} |"
+            f"| `{_cell(swap['path'])}:{swap['line']}` | `{_cell(swap['model'])}` | "
+            f"`{_cell(swap['replacement'])}`{note} | "
+            f"{swap['retirement_date'] or 'n/a'} | {_cell(str(swap['source_url']))} |"
         )
     if result["skipped"]:
         lines += ["", "Not changed:"]
         lines += [
-            f"- `{item['path']}:{item['line']}` `{item['model']}`: {item['reason']}"
+            f"- `{_cell(item['path'])}:{item['line']}` "
+            f"`{_cell(str(item['model']))}`: {item['reason']}"
             for item in result["skipped"]
         ]
         if any(item["reason"] == _NOT_USED for item in result["skipped"]):

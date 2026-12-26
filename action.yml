@@ -98,18 +98,35 @@ runs:
         PYTHONSAFEPATH: "1"
         PYTHONPATH: ""
         PACKAGE_VERSION: ${{ inputs.package-version }}
+        # The package-version default and its wheel's hash; a pin PR changes both.
+        PINNED_VERSION: "2.34.1"
+        PINNED_SHA256: "bcd81b770cd44add2b77043260d17b4441e0e4f2d93202d171dfef3ca87a9991"  # pragma: allowlist secret
       run: |
         set -euo pipefail
         version="$PACKAGE_VERSION"
+        requirements=""
+        if [ "$version" = "$PINNED_VERSION" ]; then
+          requirements="$(mktemp)"
+          echo "llm-preflight==${version} --hash=sha256:${PINNED_SHA256}" > "$requirements"
+        else
+          echo "::warning::llm-preflight==${version} is not this Action's default version, so its hash was not checked"
+        fi
+        install() {
+          if [ -n "$requirements" ]; then
+            python -m pip install --require-hashes --requirement "$requirements"
+          else
+            python -m pip install "llm-preflight==${version}"
+          fi
+        }
         for attempt in $(seq 1 30); do
-          if python -m pip install "llm-preflight==${version}"; then
+          if install; then
             exit 0
           fi
           if [ "$attempt" -lt 30 ]; then
             sleep 20
           fi
         done
-        echo "PyPI does not yet serve llm-preflight==${version}" >&2
+        echo "PyPI does not yet serve llm-preflight==${version}, or its wheel does not match the pinned hash" >&2
         exit 1
     - name: Check that the package has retirement-pr
       if: ${{ inputs.mode == 'retirement-pr' }}

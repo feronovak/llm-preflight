@@ -403,7 +403,8 @@ verified.
 
 When the scan reads no file at all, the decision is `inconclusive` and
 `--ci` exits 3: an audit that read nothing has no evidence. A selected file
-that is not UTF-8 text, or that the user may not read, is not audited, and
+that is not UTF-8 text, that the user may not read, or that is over the size
+limit (2 MiB for a `.py` file, 16 MiB for any other) is not audited, and
 neither is anything in a folder that cannot be listed; the output counts such
 files and folders on a `Not audited:` line. Either makes the
 decision `inconclusive`, unless a retired model already makes it `fail`, and

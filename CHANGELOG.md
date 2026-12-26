@@ -44,7 +44,7 @@ All notable changes to this project are documented here.
 - Breaking: the source scan now reads JavaScript and TypeScript model values written with `||` or `??`, as a branch of `? :` whose condition is a name, a call or an `==` or `!=` test, in parentheses or as `{"..."}`. Before, only a plain string or a `process.env.X` default was read; now such a retired ID makes `--audit-source --ci` exit 1. A value that is not an ID is counted as skipped.
 - Breaking: one request attempt now ends as a `timeout` after 30 minutes, or after `timeout_seconds` if that is longer. Before, a reply that kept arriving slowly had no time limit.
 - Breaking: the source audit no longer reads a `.py` file over 2 MiB or another file over 16 MiB. It counts them in `files_unreadable`, so the audit is `inconclusive` and `--ci` exits 3 where it could exit 0.
-- Breaking: `--replay` now runs each model with the `api_key_env`, `api_version`, `supports_temperature`, `max_tokens_parameter` and catalog type the saved run used. Before, it dropped them, so a custom key variable fell back to the provider's default. It now exits 2 and sends nothing when the key variable is not the provider's default on the default route and your config at the recorded `source_config_path` does not name it for that route: run the config itself, or pass `--trust-result-routes` only if you trust the file. See [CLI reference](docs/reference/cli.md).
+- Breaking: `--replay` now runs each model with the `api_key_env`, `api_version`, `supports_temperature`, `max_tokens_parameter` and catalog type the saved run used. Before, it dropped them, so a custom key variable fell back to the provider's default. It now exits 2 and sends nothing when the key variable is not the provider's default on the default route and your config at the recorded `source_config_path` does not name it for that route: run the config itself, or pass `--trust-result-routes` only if you trust the file. It also exits 2, even with that flag, when the recorded `models` entries of one provider and model that `name` does not tell apart disagree on `api_key_env`, or when the recorded `discovery` sources of a model with no `models` entry of its own, such as one `discovery` found, disagree on `api_key_env` or `api_version`: run the config itself. See [CLI reference](docs/reference/cli.md).
 - A provider request now connects to the address that passed the public-host check, instead of looking the name up again. With a proxy nothing changes.
 - The GitHub Action installs its default `package-version` only if the wheel matches a pinned SHA-256. For another version it warns that the hash was not checked.
 - The `retirement-pr` pull request body keeps every path and model ID inside its cell, and marks a replacement that has no retirement row as `not verified: no retirement row`. In its `--json` output such a swap also has `replacement_status: "unknown"`.
@@ -220,6 +220,7 @@ All notable changes to this project are documented here.
 
 - `--version`, `--help` and `--audit-source` start faster: the code of a run or an audit now loads only when it is used, and `--version` and `--audit-source` load no network code.
 - A data-only release that holds a pin change is still recognised when the Action's `PINNED_SHA256` value moves with `PINNED_VERSION`.
+- The data-only release check no longer accepts lines joined by U+2028 or another non-line-feed separator as a version-only change.
 
 ### Known issues
 
@@ -234,6 +235,14 @@ All notable changes to this project are documented here.
 - A models data row for an alias the bundle does not map replaces its result with no `Overlay:` line (since 2.33.0).
 - The Action's `preflight` mode with a models data file is not verified on a real runner.
 - `draft-contract` drafts a class the file declares itself when a function imports another of that name and parses with it.
+- A prompt's own `max_tokens` loses to a run-level `max_output_tokens`, and in `--tests` or `profiles` runs with no `request` or `presets` to the default 256.
+- `retirement-pr` stops at a read-only file with exit 2, after changing earlier files and writing no body.
+- A bad discovery `include` or `exclude` pattern, or `data: null` or a row without `id` from OpenRouter, ends in a traceback.
+- Call-site check: `thinking` with `budget_tokens` and no `type` is taken to need no change, so `--fail-on-call-sites` passes.
+- `draft-contract` silently drops annotated Enum members and TypedDict keys like `_id`, and requires `Annotated[NotRequired[...]]` keys.
+- `temperature: NaN` is sent, `--env ""` is ignored, and an image set only in an environment is refused for lack of a config file.
+- The Markdown report prints `n/as` for a missing p95 latency.
+- `pricing-refresh --write` overwrites your own OpenRouter price when it has no `pricing_metadata`.
 
 ## 2.34.1 - 2026-12-24
 

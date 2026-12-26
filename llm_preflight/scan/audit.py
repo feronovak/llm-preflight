@@ -29,8 +29,8 @@ from ..retirements import (
     unique_next_commands,
     worst_decision,
 )
-from .calls import Call, read_calls, with_evidence
-from .changes import changed_outside
+from .calls import Call, imported_providers, read_calls, with_evidence
+from .changes import changed_outside, read_again
 from .files import display_path, project_files
 from .formats import scan_positions
 from .positions import Position, bundled_ids
@@ -122,7 +122,8 @@ def scan_source(
     files, unlisted, file_selection, file_selection_reason = project_files(root)
     references: list[dict[str, Any]] = []
     unresolved: list[dict[str, Any]] = []
-    python: list[tuple[str, str, list[Call]]] = []  # path, text, calls
+    python: list[tuple[str, Path, list[Call]]] = []  # path shown, file, calls
+    imported: set[str] = set()  # the providers whose SDK a file imports
     unreadable = 0
     unparsed = 0
     for file_path in files:
@@ -145,12 +146,9 @@ def scan_source(
         if python_file:
             made = read_calls(text, shown)
             unparsed += made is None
-            python.append((shown, text, made or []))
-    calls = with_evidence(
-        _calls_as_changed(python, root.name),
-        references,
-        (text for _, text, _ in python),
-    )
+            python.append((shown, file_path, made or []))
+            imported |= imported_providers(text, imported)
+    calls = with_evidence(_calls_as_changed(python, root.name), references, imported)
     scanned = len(files) - unreadable
     unreadable += unlisted  # a folder that cannot be listed may hold anything
     # A scan that read no file has no evidence either.
@@ -181,20 +179,20 @@ def scan_source(
 
 
 def _calls_as_changed(
-    python: list[tuple[str, str, list[Call]]], root: str
+    python: list[tuple[str, Path, list[Call]]], root: str
 ) -> list[Call]:
     """The calls of every file, read again where another file changes a constant."""
     calls = [call for _, _, made in python for call in made]
-    changed = changed_outside(calls, {path: text for path, text, _ in python}, root)
+    changed = changed_outside(calls, {path: file for path, file, _ in python}, root)
     if not changed:
         return calls
-    return [
-        call
-        for path, text, made in python
-        for call in (
-            read_calls(text, path, changed[path]) or [] if path in changed else made
-        )
-    ]
+    found: list[Call] = []
+    for path, file, made in python:
+        text = read_again(file) if path in changed else None
+        again = None if text is None else read_calls(text, path, changed[path])
+        # A file gone or broken since its first read keeps what that one found.
+        found += made if again is None else again
+    return found
 
 
 def audit_source_text(

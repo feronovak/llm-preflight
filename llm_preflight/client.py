@@ -24,7 +24,12 @@ from .model_data import (
     lookup_id,
 )
 from .pricing import has_public_price, valid_token_count
-from .providers import FOUNDRY_DEPLOYMENT_TYPES, PROVIDER_DEFAULTS, bedrock_region
+from .providers import (
+    FOUNDRY_DEPLOYMENT_TYPES,
+    PROVIDER_DEFAULTS,
+    PROVIDER_OPTION_SECTIONS,
+    bedrock_region,
+)
 from .redaction import REDACTED, credential_from_env, mask_base_url
 from .retirements import bundled_alias
 from .security import (
@@ -88,8 +93,7 @@ def _provider_options(options: dict[str, Any], provider: str) -> dict[str, Any]:
     configured = options.get("provider_options", {})
     if not isinstance(configured, dict):
         return {}
-    provider_keys = set(PROVIDER_DEFAULTS) | {"openai_compatible", "all"}
-    if any(key in provider_keys for key in configured):
+    if configured.keys() & PROVIDER_OPTION_SECTIONS:
         merged: dict[str, Any] = {}
         for section in ("all", provider):
             value = configured.get(section, {})

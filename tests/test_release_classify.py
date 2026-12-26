@@ -664,3 +664,84 @@ def test_classify_accepts_a_behaviour_with_refused_with(repo):
     repo.release_prep()
 
     assert repo.classify()["reasons"] == []
+
+
+OLD_HASH = "a" * 64
+NEW_HASH = "b" * 64
+NOT_A_SUBSTITUTION = "action.yml: change is not a version substitution"
+
+
+def _pinned_step(version: str, digest: str, extra: str = "") -> str:
+    return (
+        f'        PINNED_VERSION: "{version}"\n'
+        f'        PINNED_SHA256: "{digest}"  # pragma: allowlist secret\n'
+        f"{extra}"
+    )
+
+
+def _repin_file(tmp_path, path: str, before: str, after: str) -> dict:
+    repo = Repo(tmp_path, {path: before})
+    repo.edit(path, lambda _: after)
+    repo.release_prep()
+    return repo.classify()
+
+
+def _repin_action(tmp_path, after: str) -> dict:
+    before = _pinned_step(PREVIOUS_VERSION, OLD_HASH)
+    return _repin_file(tmp_path, "action.yml", before, after)
+
+
+def test_pinned_hash_change_with_the_pinned_version_qualifies(tmp_path):
+    verdict = _repin_action(tmp_path, _pinned_step(BASE_VERSION, NEW_HASH))
+    assert verdict["reasons"] == []
+
+
+@pytest.mark.parametrize(
+    "after",
+    [
+        _pinned_step(PREVIOUS_VERSION, NEW_HASH),
+        _pinned_step(BASE_VERSION, "b" * 63),
+        _pinned_step(BASE_VERSION, "B" * 64),
+        _pinned_step(BASE_VERSION, NEW_HASH).replace("  # ", " && run  # "),
+        _pinned_step(BASE_VERSION, NEW_HASH).replace("PINNED_SHA", "OTHER_SHA"),
+    ],
+    ids=["without-repin", "short", "uppercase", "rest-of-line", "other-key"],
+)
+def test_other_pinned_hash_changes_do_not_qualify(tmp_path, after):
+    _assert_no(_repin_action(tmp_path, after), NOT_A_SUBSTITUTION)
+
+
+def test_another_hash_line_in_the_action_does_not_qualify(tmp_path):
+    line = '        OTHER_SHA256: "{}"\n'
+    verdict = _repin_file(
+        tmp_path,
+        "action.yml",
+        _pinned_step(PREVIOUS_VERSION, OLD_HASH, line.format(OLD_HASH)),
+        _pinned_step(BASE_VERSION, NEW_HASH, line.format(NEW_HASH)),
+    )
+    _assert_no(verdict, NOT_A_SUBSTITUTION)
+
+
+def test_pinned_hash_line_outside_the_action_does_not_qualify(tmp_path):
+    verdict = _repin_file(
+        tmp_path,
+        GUIDE,
+        _pinned_step(PREVIOUS_VERSION, OLD_HASH),
+        _pinned_step(BASE_VERSION, NEW_HASH),
+    )
+    _assert_no(verdict, f"{GUIDE}: change is not a version substitution")
+
+
+def test_a_repin_of_the_real_action_qualifies(tmp_path):
+    text = (ROOT / "action.yml").read_text(encoding="utf-8")
+    pinned = re.search(r'PINNED_VERSION: "([^"]+)"', text)
+    digest = re.search(r'PINNED_SHA256: "([0-9a-f]{64})"', text)
+    assert pinned and digest
+    before = text.replace(pinned[1], PREVIOUS_VERSION)
+    after = _replace(
+        before.replace(PREVIOUS_VERSION, BASE_VERSION), digest[1], NEW_HASH
+    )
+
+    verdict = _repin_file(tmp_path, "action.yml", before, after)
+
+    assert verdict["reasons"] == []

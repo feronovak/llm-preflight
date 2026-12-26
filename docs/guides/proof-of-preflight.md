@@ -281,8 +281,9 @@ record stays unsigned and the CI artifact is the evidence.
 `attest`, `verify` and `gate` do not read a
 [models data file](../reference/configuration.md#your-own-model-rows), but
 `attest` seals results that were costed with one. A price row for an unpriced
-model can turn an inconclusive run into a pass, and the record does not say
-which price source the run used. Review changes to that file as you review
+model can turn an inconclusive run into a pass. The record names the
+[price source](../reference/results.md#price-source) of each route, and
+`gate --json` reports it without judging it. Review changes to that file as you review
 changes to the config.
 
 ## Freshness

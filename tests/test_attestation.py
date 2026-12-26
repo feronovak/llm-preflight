@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from llm_preflight import attestation, cli, runner
+from llm_preflight import attestation, cli, model_data, pricing, runner
 from llm_preflight import config as settings
 from llm_preflight.catalog import resolve_models
 from llm_preflight.commands import run as run_command
@@ -261,6 +261,7 @@ def test_attest_maps_the_saved_decision_onto_the_test_result_predicate(
             "model": "gpt-4.1-mini",
             "pricingAsOf": "2026-10-16",
             "observedModel": OBSERVED,
+            "priceSource": None,
         }
     ]
     evidence = _descriptor(record, "evidence")["annotations"]
@@ -333,7 +334,12 @@ def test_attest_and_verify_carry_the_observed_model_and_never_guess_one(
     assert routes["routes"][0]["observedModel"] == recorded
     assert f"Route:     openai:gpt-4.1-mini {shown}\n" in out
     assert json.loads(report)["routes"] == [
-        {"provider": "openai", "model": "gpt-4.1-mini", "observed_model": recorded}
+        {
+            "provider": "openai",
+            "model": "gpt-4.1-mini",
+            "observed_model": recorded,
+            "price_source": None,
+        }
     ]
 
 
@@ -1106,7 +1112,12 @@ def test_gate_passes_on_a_fresh_passing_ci_record(monkeypatch, capsys, tmp_path)
         ("results/run.preflight.json", "pass")
     ]
     assert report["records"][0]["routes"] == [
-        {"provider": "openai", "model": "gpt-4.1-mini", "observed_model": OBSERVED}
+        {
+            "provider": "openai",
+            "model": "gpt-4.1-mini",
+            "observed_model": OBSERVED,
+            "price_source": None,
+        }
     ]
 
 
@@ -3850,3 +3861,237 @@ def test_gate_next_command_accepts_a_name_starting_with_a_hyphen(
     code, out, err = _run(monkeypatch, capsys, *command[1:])
     assert code == 0, err
     assert out
+
+
+# price source per route
+
+
+def _priced_record(monkeypatch, capsys, tmp_path, ledger):
+    """Attest a result that used `ledger`; return the record path."""
+    monkeypatch.chdir(tmp_path)
+    result = _result(tmp_path, _config(tmp_path))
+    saved = json.loads(result.read_text())
+    saved["pricing_ledger"] = ledger
+    result.write_text(json.dumps(saved))
+    code, _, err = _run(monkeypatch, capsys, "attest", "results/run.json")
+    assert code == 0, err
+    return tmp_path / "results/run.preflight.json"
+
+
+def _ledger(*models, **policy):
+    return resolve_pricing(list(models), {"today": TODAY, **policy})["ledger"]
+
+
+def _price_sources(record):
+    routes = _descriptor(json.loads(record.read_text()), "routes")["annotations"]
+    return [(route["model"], route["priceSource"]) for route in routes["routes"]]
+
+
+def _owner_priced(model, provider="openai", **metadata):
+    priced = {
+        "provider": provider,
+        "model": model,
+        "input_cost_per_million": 1.0,
+        "output_cost_per_million": 2.0,
+    }
+    if metadata:
+        priced["pricing_metadata"] = metadata
+    return priced
+
+
+def test_attest_names_the_price_source_of_each_route(monkeypatch, capsys, tmp_path):
+    data = tmp_path / "models.json"
+    row = {
+        "input_cost_per_million": 1.0,
+        "output_cost_per_million": 2.0,
+        "as_of": "2026-10-16",
+        "source_url": "https://example.com/pricing",
+    }
+    data.write_text(
+        json.dumps({"schema_version": 1, "prices": {"openai": {"gpt-overlay": row}}})
+    )
+    with model_data.applied(model_data.load_overlay(data, "models.json")):
+        overlay = _ledger({"provider": "openai", "model": "gpt-overlay"})
+    listed = {"provider": "openrouter", "model": "acme/listed"}
+    price = {"input_cost_per_million": 1.0, "output_cost_per_million": 2.0}
+    ledger = [
+        *_ledger({"provider": "openai", "model": "gpt-4.1-mini"}),
+        *overlay,
+        *_ledger(_owner_priced("gpt-own")),
+        *_ledger(listed, catalog=[{**listed, **price}]),
+        *_ledger({"provider": "openai", "model": "gpt-unpriced"}),
+    ]
+
+    record = _priced_record(monkeypatch, capsys, tmp_path, ledger)
+
+    assert _price_sources(record) == [
+        ("gpt-4.1-mini", "bundled"),
+        ("gpt-overlay", "overlay"),
+        ("gpt-own", "owner"),
+        ("acme/listed", "catalog"),
+        ("gpt-unpriced", None),
+    ]
+    _, report, _ = _run(monkeypatch, capsys, "verify", record, "--json")
+    assert [route["price_source"] for route in json.loads(report)["routes"]] == [
+        "bundled",
+        "overlay",
+        "owner",
+        "catalog",
+        None,
+    ]
+
+
+@pytest.mark.parametrize("source", ["contract with ACME, ref 7781", 7, ["a"]])
+def test_attest_never_copies_an_owner_written_price_source(
+    monkeypatch, capsys, tmp_path, source
+):
+    ledger = _ledger(_owner_priced("gpt-own", source=source))
+
+    record = _priced_record(monkeypatch, capsys, tmp_path, ledger)
+
+    assert _price_sources(record) == [("gpt-own", "owner")]
+    assert "ACME" not in record.read_text()
+
+
+def test_attest_does_not_call_an_unlisted_price_bundled(monkeypatch, capsys, tmp_path):
+    ledger = _ledger(_owner_priced("gpt-own", source="official snapshot"))
+    assert ledger[0]["source"] == "official snapshot"
+
+    record = _priced_record(monkeypatch, capsys, tmp_path, ledger)
+
+    assert _price_sources(record) == [("gpt-own", None)]
+
+
+@pytest.mark.parametrize("metadata", [None, {"as_of": "2026-10-16"}])
+def test_attest_reads_a_tiers_only_price_as_owner(
+    monkeypatch, capsys, tmp_path, metadata
+):
+    model = {
+        "provider": "openai",
+        "model": "gpt-tiered",
+        "pricing_tiers": [
+            {"input_cost_per_million": 1.0, "output_cost_per_million": 2.0}
+        ],
+    }
+    if metadata:
+        model["pricing_metadata"] = metadata
+
+    record = _priced_record(monkeypatch, capsys, tmp_path, _ledger(model))
+
+    assert _price_sources(record) == [("gpt-tiered", "owner")]
+
+
+def test_attest_names_a_mixed_case_foundry_price_as_bundled(
+    monkeypatch, capsys, tmp_path
+):
+    monkeypatch.setitem(
+        pricing.PUBLIC_PRICING, ("foundry", "gpt-x"), (1.0, 2.0, "2026-10-16")
+    )
+    entry = _ledger(_owner_priced("GPT-X", provider="foundry"))[0]
+    entry["source"] = "official snapshot"
+
+    record = _priced_record(monkeypatch, capsys, tmp_path, [entry])
+
+    assert _price_sources(record) == [("GPT-X", "bundled")]
+
+
+def test_attest_pairs_price_sources_with_repeated_routes(monkeypatch, capsys, tmp_path):
+    ledger = [
+        *_ledger({"provider": "openai", "model": "gpt-4.1-mini"}),
+        *_ledger(_owner_priced("gpt-4.1-mini", source="my sheet")),
+    ]
+
+    record = _priced_record(monkeypatch, capsys, tmp_path, ledger)
+
+    assert _price_sources(record) == [
+        ("gpt-4.1-mini", "bundled"),
+        ("gpt-4.1-mini", "owner"),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("provider", "model", "rate"),
+    [
+        ("openai", "gpt-5.5", "cache_write_input_cost_per_million"),
+        ("cohere", "command-r-plus-08-2024", "cached_input_cost_per_million"),
+    ],
+)
+def test_attest_price_source_does_not_show_an_owner_cache_rate(
+    monkeypatch, capsys, tmp_path, provider, model, rate
+):
+    ledger = _ledger({"provider": provider, "model": model, rate: 0.0})
+    assert ledger[0][rate] == 0.0
+
+    record = _priced_record(monkeypatch, capsys, tmp_path, ledger)
+
+    assert _price_sources(record) == [(model, "bundled")]
+
+
+@pytest.mark.parametrize(
+    ("label", "shown"),
+    [
+        ("live catalog", "catalog"),
+        ("openrouter routed", "catalog"),
+        ("models overlay", "bundled"),
+    ],
+)
+def test_attest_price_source_of_a_config_label_on_a_bundled_model(
+    monkeypatch, capsys, tmp_path, label, shown
+):
+    ledger = _ledger(_owner_priced("gpt-4.1-mini", source=label))
+
+    record = _priced_record(monkeypatch, capsys, tmp_path, ledger)
+
+    assert _price_sources(record) == [("gpt-4.1-mini", shown)]
+
+
+@pytest.mark.parametrize("label", ["live catalog", "openrouter routed"])
+def test_attest_reads_tiers_beside_a_catalog_price_as_owner(
+    monkeypatch, capsys, tmp_path, label
+):
+    # Tiers apply before the catalog rates; calls above a last limit pay those.
+    free = {"input_cost_per_million": 0.0, "output_cost_per_million": 0.0}
+    model = {
+        "provider": "openrouter",
+        "model": "acme/tiered",
+        "pricing_tiers": [free],
+        "input_cost_per_million": 5.0,
+        "output_cost_per_million": 20.0,
+        "pricing_metadata": {"source": label, "as_of": TODAY.isoformat()},
+    }
+
+    record = _priced_record(monkeypatch, capsys, tmp_path, _ledger(model))
+
+    assert _price_sources(record) == [("acme/tiered", "owner")]
+
+
+def _set_price_source(path, value):
+    def edit(record):
+        route = _descriptor(record, "routes")["annotations"]["routes"][0]
+        if value is UNRECORDED:
+            del route["priceSource"]
+        else:
+            route["priceSource"] = value
+
+    _edit_record(path, edit)
+
+
+@pytest.mark.parametrize(
+    "value",
+    [UNRECORDED, "list price", 7, ["bundled"]],
+    ids=["absent", "unknown-word", "number", "list"],
+)
+def test_verify_and_gate_show_no_price_source_for_an_absent_or_unknown_one(
+    monkeypatch, capsys, tmp_path, value
+):
+    record = _attest(monkeypatch, capsys, tmp_path)
+    _set_price_source(record, value)
+
+    code, out, _ = _run(monkeypatch, capsys, "verify", record, "--json")
+    gate_code, gate = _gate(monkeypatch, capsys, "--records", "results")
+
+    report = json.loads(out)
+    assert (code, report["integrity"]["ok"]) == (0, True)
+    assert report["routes"][0]["price_source"] is None
+    assert (gate_code, gate["reason_code"]) == (0, "fresh_pass")
+    assert gate["records"][0]["routes"][0]["price_source"] is None

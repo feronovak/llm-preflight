@@ -1157,6 +1157,38 @@ def test_init_writes_nothing_with_an_invalid_overlay(project, monkeypatch, capsy
     assert not (project / "benchmark.json").exists()
 
 
+@pytest.mark.parametrize(
+    "model, input_, output",
+    [("gpt-6.2-cyber", 50.0, 250.0), ("gpt-6.1-sol", 60.0, 300.0)],
+)
+def test_init_fits_the_starter_to_the_overlay_price(
+    project, monkeypatch, capsys, model, input_, output
+):
+    _overlay(project, prices={"openai": {model: _price(input_, output)}})
+
+    code, _out, err = _init(monkeypatch, capsys, "openai", model)
+
+    assert code == 0, err
+    starter = json.loads((project / "benchmark.json").read_text())
+    assert starter["request"]["max_output_tokens"] < 128
+    plan = _plan(monkeypatch, capsys, project / "benchmark.json")
+    assert plan["maximum_estimated_cost_usd"] <= 0.05
+
+
+def test_init_keeps_the_default_limit_when_no_limit_fits(project, monkeypatch, capsys):
+    row = _price(400.0, 2000.0)
+    _overlay(project, prices={"openai": {"gpt-6.2-cyber": row}})
+
+    code, _out, err = _init(monkeypatch, capsys, "openai", "gpt-6.2-cyber")
+
+    assert code == 0, err
+    starter = json.loads((project / "benchmark.json").read_text())
+    assert starter["request"]["max_output_tokens"] == 128
+    code, _out, err = _run(monkeypatch, capsys, "benchmark.json", "--dry-run")
+    assert code == 2
+    assert "exceeds max_estimated_cost_usd" in err
+
+
 def test_init_says_when_a_stale_overlay_row_covers_a_retirement(
     project, monkeypatch, capsys
 ):

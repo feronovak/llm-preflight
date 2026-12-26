@@ -220,7 +220,7 @@ names covers every layout. Printing only bundled names closes that.
 
 ## A user's model rows do not reach the commands that judge or bind
 
-**Decision:** `.llm-preflight/models.json` and `--models-data` replace bundled rows in the main command (audit, doctor, dry run, pricing check, runs), `migrate`, the retired-model warning of `init` (default file only), the MCP tools `audit_source`, `validate_config`, `dry_run_plan`, `migrate_plan` and `run_preflight`, and the Action's `preflight` mode. `attest`, `verify`, `gate`, `retirement-pr`, `report` and `pricing-refresh` ignore them. MCP reads the workspace file only and takes no path argument.
+**Decision:** `.llm-preflight/models.json` and `--models-data` replace bundled rows in the main command (audit, doctor, dry run, pricing check, runs), `migrate`, the retired-model warning of `init` (default file only), the MCP tools `audit_source`, `validate_config`, `dry_run_plan`, `migrate_plan` and `run_preflight`, and the Action's `preflight` mode. `attest`, `verify`, `gate`, `retirement-pr`, `report` and `pricing-refresh` ignore them. MCP reads the workspace file only and takes no path argument. Under `--ci`, a file found by default cannot clear a bundled retired or retiring model; a file named with `--models-data` can. The same holds for a call the bundled data reports as breaking, under `--fail-on-call-sites`.
 
 **Why:** `gate` must not be cleared by a file in the pull request it judges; its contract and route hashes hold no prices. `retirement-pr` binds spend approvals, and an overlay price could understate the maximum cost. An agent must not pick the data that judges it.
 
@@ -228,7 +228,7 @@ names covers every layout. Printing only bundled names closes that.
 
 ## Stale data warns, and review dates are not part of the plan hash
 
-**Decision:** A stale row on an active model, and a stale bundled or models data file price, are warnings. `--ci` exits 3 and `--pricing-check` exits 1 for them only with `--require-fresh-data`. A row with an announced retirement, and a stale models data file row over a bundled retired or retiring one, still block. The verdict stays `stale` / `inconclusive`: unknown is never a pass. The plan hash leaves out review dates and what derives from them. The maintainer decided this on 2026-12-23.
+**Decision:** A stale row on an active model, and a stale bundled or models data file price, are warnings. `--ci` exits 3 and `--pricing-check` exits 1 for them only with `--require-fresh-data`. A row with an announced retirement, and a stale models data file row over a bundled retired or retiring one, still block. From 3.0.0, `--ci` also exits 3 for a row reviewed more than 90 days ago, with no flag to turn that off; the maintainer decided this on 2026-12-25. A `.llm-preflight/models.json` found by default cannot clear it either, because any pull request can commit that file; a row in a file named with `--models-data` can. The verdict stays `stale` / `inconclusive`: unknown is never a pass. The plan hash leaves out review dates and what derives from them. The maintainer decided this on 2026-12-23.
 
 **Why:** The age of a review says nothing about the model, so it should not fail a pipeline by default or void an approval of an unchanged plan.
 

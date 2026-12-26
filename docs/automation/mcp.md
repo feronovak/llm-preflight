@@ -150,7 +150,7 @@ server does not for `2026-07-28` clients, so a result is sent once.
 For this tool the text leads with the decision, as the CLI's first line does:
 
 ```text
-Decision: fail — 1 file audited; 2 model references: 1 retired, 0 retiring or stale, 1 unknown.
+Decision: fail — 1 file audited; 2 model references: 1 retired, 0 retiring or stale, 1 unknown. Oldest bundled row reviewed 2026-12-15, 11 days ago.
 ```
 
 The object in `structuredContent` is capped: `references`, `findings` and `call_sites` each list at most the first 25 entries,
@@ -185,6 +185,8 @@ from the list. Report every model whose `bundled_status` is `retired` or
 `retiring`, even when the decision is `pass`: the bundled snapshot says so and
 the file replaced that. Report also every model with `data_source: "overlay"`
 and no `bundled_status`: the bundle has no verdict to compare the file with.
+Report also every call with `bundled`: the bundled data alone says it still
+breaks and the file cleared that.
 
 ## Start with a project contract
 

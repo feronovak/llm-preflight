@@ -54,9 +54,18 @@ def _findings(site):
     return {(item["field"], item["effect"]) for item in site["findings"]}
 
 
+# The CLI on the day the rows were reviewed: `--ci` blocks them once they are old.
+_AT_REVIEW = (
+    "import datetime, runpy\n"
+    "from llm_preflight import retirements\n"
+    f"retirements.today_utc = lambda: datetime.date.fromisoformat('{REVIEWED}')\n"
+    "runpy.run_module('llm_preflight', run_name='__main__')"
+)
+
+
 def _cli(root, *args):
     return subprocess.run(
-        [sys.executable, "-m", "llm_preflight", "--no-env-file", *args],
+        [sys.executable, "-c", _AT_REVIEW, "--no-env-file", *args],
         capture_output=True,
         text=True,
         check=False,

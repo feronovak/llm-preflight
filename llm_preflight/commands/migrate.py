@@ -18,6 +18,8 @@ from ..migrate import build_report as build_migrate_report
 from ..migrate import exit_code as migrate_exit_code
 from ..migrate import exit_decision as migrate_exit_decision
 from ..migrate import format_report as format_migrate_report
+from ..migrate import unsmoked
+from ..retirements import held_note
 from . import common
 
 
@@ -155,9 +157,11 @@ def _migrate_report(args: argparse.Namespace) -> None:
         ),
         end="\n" if args.json else "",
     )
-    decision = migrate_exit_decision(report, args.run, args.require_fresh_data)
+    decision = migrate_exit_decision(report, args.run, args.require_fresh_data, args.ci)
     code = migrate_exit_code(decision, args.ci, args.run)
-    if args.ci and args.json and decision != report["decision"]:
+    if args.ci and args.json and (held := held_note(unsmoked(report))):
+        print(f"Exit {code} (--ci): {held}.", file=sys.stderr)
+    if args.ci and args.json and decision == "pass" != report["decision"]:
         print(f"Warning: {reporting.STALE_WARNING}.", file=sys.stderr)
     if code:
         raise SystemExit(code)

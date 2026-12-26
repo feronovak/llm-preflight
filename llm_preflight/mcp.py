@@ -70,6 +70,8 @@ from the list. Report every model whose `bundled_status` is `retired` or
 `retiring`, even when the decision is `pass`: the bundled snapshot says so and
 the file replaced that. Report also every model with `data_source: "overlay"`
 and no `bundled_status`: the bundle has no verdict to compare the file with.
+Report also every call with `bundled`: the bundled data alone says it still
+breaks and the file cleared that.
 
 Start a preflight with a benchmark config that reflects the application's
 prompt and response contract. The other MCP tools use an existing
@@ -134,7 +136,8 @@ _INSTRUCTIONS = (
     "ones: when `models_data` is not null, report it, pass "
     "`all: true` to audit_source, and report every model whose "
     "`bundled_status` is `retired` or `retiring`, or whose "
-    "`data_source` is `overlay` without a `bundled_status`. "
+    "`data_source` is `overlay` without a `bundled_status`, and "
+    "every call with `bundled` (it breaks by the bundled data alone). "
     "Report its `retirement_snapshot.valid_until`, the last day "
     "before the oldest bundled row turns stale. "
     "It covers only literal model IDs. "
@@ -468,7 +471,9 @@ def _worst_calls(sites: list[dict[str, Any]], everything: bool) -> list[dict[str
     """Call sites as they are when they fit the limit; else the worst ones."""
     if everything or len(sites) <= _AUDIT_RESULT_LIMIT:
         return sites
-    worst = sorted(sites, key=lambda site: constants.RESULTS.index(site["result"]))
+    from .call_sites import worst_first
+
+    worst = sorted(sites, key=worst_first)
     return worst[:_AUDIT_RESULT_LIMIT]
 
 
@@ -511,9 +516,9 @@ def _cap_migrate_calls(report: dict[str, Any]) -> None:
     """Keep the worst calls of a `migrate_plan` report, and say what was cut."""
     if report["call_sites"] is None:  # no source file was read
         return
-    sites = sorted(
-        report["call_sites"], key=lambda s: constants.RESULTS.index(s["result"])
-    )
+    from .call_sites import worst_first
+
+    sites = sorted(report["call_sites"], key=worst_first)
     report["call_sites"] = sites[:_AUDIT_RESULT_LIMIT]
     if cut := len(sites) - len(report["call_sites"]):
         report["warnings"].append(

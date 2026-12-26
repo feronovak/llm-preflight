@@ -42,7 +42,8 @@ means one is retiring, its snapshot row is stale, it is an alias without a
 safe mapping to one snapshot row (`alias_unmapped`), a selected file could not be
 read, a folder could not be listed, or no file was read, `pass`
 means every referenced model the snapshot lists is active, and `none` means
-no reference is in the retirement snapshot. Report
+no reference is in the retirement snapshot, or more have no snapshot row than
+have a verdict; it is not a pass. Report
 `retirement_snapshot.valid_until`, the last day before the oldest bundled row
 turns stale. A list of more than 25 references or
 findings is cut to its 25 most severe, most severe first (a shorter list keeps

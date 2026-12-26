@@ -582,9 +582,12 @@ def test_attest_force_reads_the_result_only_once(monkeypatch, capsys, tmp_path):
     assert code == 0, err
 
 
-@pytest.mark.parametrize("recorded", ["locked/benchmark.json", r"\\host\share\b.json"])
+@pytest.mark.parametrize(
+    ("recorded", "checked"),
+    [("locked/benchmark.json", True), (r"\\host\share\b.json", False)],
+)
 def test_attest_force_with_config_replaces_a_record_without_the_recorded_path(
-    monkeypatch, capsys, tmp_path, recorded
+    monkeypatch, capsys, tmp_path, recorded, checked
 ):
     """A folder this user cannot open, or another host, does not stop `--force`."""
     monkeypatch.chdir(tmp_path)
@@ -592,8 +595,10 @@ def test_attest_force_with_config_replaces_a_record_without_the_recorded_path(
     _record_config_path(tmp_path, recorded)
     (tmp_path / "proof.json").write_text("{}")
     exists = Path.exists
+    asked = []
 
     def unreachable(path):
+        asked.append(str(path))
         if str(path) == recorded:
             raise PermissionError(13, "Permission denied", recorded)
         return exists(path)
@@ -614,6 +619,7 @@ def test_attest_force_with_config_replaces_a_record_without_the_recorded_path(
 
     assert code == 0, err
     assert json.loads((tmp_path / "proof.json").read_text())["_type"] == STATEMENT
+    assert (recorded in asked) is checked
 
 
 def test_attest_force_checks_a_recorded_network_path_for_a_network_output(

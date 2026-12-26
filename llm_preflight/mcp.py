@@ -172,6 +172,8 @@ _APPROVALS: dict[str, tuple[float, str]] = {}
 # Exit codes owed once the current reply is sent: a signal stopped a paid run
 # whose result only that reply still holds.
 _EXIT_AFTER_REPLY: list[int] = []
+# The hosts and key variables the server's start flags add, spelled as the flags.
+_ALLOWED: set[str] = set()
 
 
 class ProtocolError(ValueError):
@@ -571,11 +573,73 @@ def _custom_host(entry: dict[str, Any]) -> str | None:
     return mask_base_url(base_url)
 
 
+def _other_key(entry: dict[str, Any]) -> str | None:
+    """The variable an entry names, when it is not the provider's default."""
+    from .providers import PROVIDER_DEFAULTS
+
+    own = PROVIDER_DEFAULTS.get(entry.get("provider", "openai_compatible"), {})
+    name = entry.get("api_key_env")
+    return name if name and name != own.get("api_key_env") else None
+
+
+def _foreign_host(entry: dict[str, Any]) -> str | None:
+    """The host of a `base_url` that leaves the provider, `HOST` if unreadable."""
+    from .providers import PROVIDER_DEFAULTS, bedrock_region
+
+    if not _custom_host(entry):
+        return None
+    provider = entry.get("provider", "openai_compatible")
+    own = PROVIDER_DEFAULTS.get(provider, {}).get("base_url", "")
+    # Only a plain authority: no URL parser can read it as naming two hosts.
+    plain = re.match(
+        r"https?://([\w.-]+|\[[0-9A-Fa-f:.]+\])(:[0-9]+)?(?![^/?#])",
+        entry["base_url"],
+        re.ASCII | re.IGNORECASE,
+    )
+    host = plain.group(1).lower() if plain else "HOST"
+    if own.startswith(f"https://{host}/") or (
+        provider == "bedrock" and bedrock_region(entry["base_url"])
+    ):
+        return None
+    return host
+
+
+def _refused_routes(entries: list[dict[str, Any]]) -> str | None:
+    """Why a key may not go where these entries send it, else None."""
+    from .providers import PROVIDER_DEFAULTS as KNOWN
+
+    reasons: dict[str, str] = {}  # by the start flag that would allow it
+    for entry in entries:
+        provider = entry.get("provider", "openai_compatible")
+        if host := _foreign_host(entry):
+            reasons[f"--allow-host {host}"] = (
+                f"{provider} would send to {_custom_host(entry)}, not the "
+                "provider's own host"
+            )
+        if name := _other_key(entry):
+            own = KNOWN.get(provider, {}).get("api_key_env", "any")
+            reasons[f"--allow-key-env {name}"] = (
+                f"{provider} would send the variable {name!r}, not its own ({own})"
+            )
+    refused = {flag: why for flag, why in reasons.items() if flag not in _ALLOWED}
+    if not refused:
+        return None
+    return redact_secrets(
+        f"{'; '.join(dict.fromkeys(refused.values()))}; nothing was sent. Use the "
+        "provider's own host and key variable, or ask the person who starts the "
+        f"server to restart it with {' '.join(refused)}. No tool argument or "
+        "config can allow this"
+    )
+
+
 def _route(model: dict[str, Any]) -> str:
-    """A model as the question names it, with its host when not the provider's."""
+    """A model as the question names it, with a foreign host or key variable."""
     name = f"{model.get('provider', 'openai_compatible')}/{model['model']}"
-    host = _custom_host(model)
-    return f"{name} at {host}" if host else name
+    if host := _custom_host(model):
+        name += f" at {host}"
+    if key := _other_key(model):
+        name += f" with the key in {redact_secrets(key)!r}"
+    return name
 
 
 def _question(
@@ -652,18 +716,10 @@ def _paid_run(
                 error=True,
                 standard=standard,
             )
-        # Listing models sends the key, and nobody has approved anything yet.
-        hosts = filter(None, map(_custom_host, config.get("discovery", [])))
-        if listed := ", ".join(hosts):
-            return _tool_result(
-                {
-                    "error": f"discovery would send a provider key to {listed}, not "
-                    "the provider's own host; nothing was sent. After the user "
-                    "approves that host, call again with confirm_paid_run set to true"
-                },
-                error=True,
-                standard=standard,
-            )
+    # Models are sent only after an answer that named them; listing sends now.
+    models_too = config.get("models", []) if confirmed else []
+    if refused := _refused_routes([*config.get("discovery", []), *models_too]):
+        return _tool_result({"error": refused}, error=True, standard=standard)
     # What a run would refuse without a provider is refused before the question.
     runner.require_passing_contract(config)
     require_prompt_selection(config, config.get("profiles"))
@@ -857,8 +913,11 @@ def _call(
         config_path = _path(arguments["config"], workspace)
         config = _config(config_path)
         config["_source_config_path"] = str(config_path)
+        # A mock row with this adapter gets a real client, which sends.
         if config.get("discovery") or any(
-            model.get("provider") != "mock" for model in config.get("models", [])
+            model.get("provider") != "mock"
+            or model.get("adapter") == "openai_responses"
+            for model in config.get("models", [])
         ):
             return _paid_run(arguments, params, config, workspace, standard=standard)
         return _tool_result(runner.run_benchmark(config), standard=standard)
@@ -987,7 +1046,18 @@ def main(argv: list[str] | None = None, prog: str | None = None) -> None:
         prog=prog, description="Local LLM Preflight MCP server"
     )
     parser.add_argument("--workspace", type=Path, required=True)
+    for flag, metavar in (("--allow-host", "HOST"), ("--allow-key-env", "NAME")):
+        parser.add_argument(
+            flag,
+            action="append",
+            default=[],
+            metavar=metavar,
+            help=f"let a live run use this {metavar.lower()} too (repeatable)",
+        )
     args = parser.parse_args(argv)
+    _ALLOWED.clear()
+    _ALLOWED.update(f"--allow-host {host.lower()}" for host in args.allow_host)
+    _ALLOWED.update(f"--allow-key-env {name}" for name in args.allow_key_env)
     workspace = args.workspace.resolve()
     if not workspace.is_dir():
         parser.error("--workspace must be a directory")

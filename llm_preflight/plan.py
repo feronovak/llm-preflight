@@ -43,7 +43,7 @@ from .pricing import (
     sets_write_rate,
     tier_ends,
 )
-from .providers import bedrock_region
+from .providers import bedrock_region, unsupported_provider
 from .redaction import mask_base_url, without_credentials
 from .retirements import output_fields, retirement_report, unique_next_commands
 from .runner import profile_request_breakdown
@@ -98,6 +98,9 @@ def dry_run_plan(
     printed plans go through `dry_run_output`. `owner_models` is the owner's
     original model rows when `config["models"]` already holds resolved rows.
     """
+    for model in config.get("models", []):
+        if message := unsupported_provider(model):
+            raise ValueError(message)
     budget_config = config_with_profiles(config, profile_selector)
     budget = estimate_budget(budget_config)
     configured_profiles = budget_config.get("profiles")

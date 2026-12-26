@@ -81,6 +81,10 @@ for `fail`, and `3` for `inconclusive`. Invalid input remains `2`; cancellation
 remains `130`. A run stopped by a signal saves its result and exits `130`
 (Ctrl-C) or `143` (SIGTERM).
 
+With `--ci --baseline`, a failed comparison exits `1` and leaves
+`decision.state` as the run set it. The terminal line names both:
+`Decision: pass; baseline comparison: fail (exit 1)`.
+
 ## Managed instruction block
 
 The optional versioned `v1` instruction block emitted by `init` quotes this

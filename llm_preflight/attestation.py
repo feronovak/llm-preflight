@@ -186,7 +186,9 @@ def attest_result(
     if config_path is None:
         if source is None:
             raise ValueError(
-                "result does not record its config path; pass --config CONFIG"
+                "the result names no config file, as after --replay or --quick, so "
+                "it cannot be attested; run the config itself and attest that "
+                "result"
             )
         config_path = Path(source)
     ci, local_reason = _run_origin(result, environ)

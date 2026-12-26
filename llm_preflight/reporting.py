@@ -1066,7 +1066,10 @@ def _terminal_table(
     return lines
 
 
-def console_report(result: dict[str, Any], color: bool = False) -> str:
+def console_report(
+    result: dict[str, Any], color: bool = False, *, baseline_failed: bool = False
+) -> str:
+    """`baseline_failed`: the comparison with `--baseline` sets the exit code."""
     profile_mode = any("profiles" in model for model in result["models"])
     rows: list[list[str]] = []
     statuses: list[float] = []
@@ -1146,12 +1149,9 @@ def console_report(result: dict[str, Any], color: bool = False) -> str:
 
     decision = build_decision(result)
     state = decision.get("state", "unknown")
-    if state == "pass":
-        exit_code = 0
-    elif state == "inconclusive":
-        exit_code = 3
-    else:
-        exit_code = 1
+    exit_code = 0 if state == "pass" else constants.EXIT_CODES.get(state, 1)
+    if baseline_failed:
+        state, exit_code = f"{state}; baseline comparison: fail", 1
     warnings = decision.get("blocking_warnings", [])
     decision_lines = [f"Decision: {state} (exit {exit_code})"]
     if warnings:

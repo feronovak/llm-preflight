@@ -305,6 +305,10 @@ llm-preflight benchmark.json --prompt csv-review
 llm-preflight benchmark.json --tests exact-routing-check,csv-review
 ```
 
+Both `--prompt` and `--tests` replace configured `profiles`. `--prompt` sends only
+the named prompt, judged by its own `validation` and `validation_fixtures`, else
+the top-level ones, and each model gets `repetitions` requests.
+
 For long content, use `prompt_file` relative to the config file. It must remain
 inside that directory; paths that resolve outside it are rejected. Use `prompt` or `prompt_file`,
 not both, and do not commit sensitive fixture data.

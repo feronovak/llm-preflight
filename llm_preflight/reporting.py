@@ -1211,10 +1211,10 @@ def _old_row_note(verdict: dict[str, Any]) -> str:
     age = verdict.get("data_age_days") or 0
     if verdict["status"] != "retiring" or age <= ROW_MAX_AGE_DAYS:
         return ""
-    return (
-        f"; snapshot row reviewed {verdict['as_of']} is older than "
-        f"{ROW_MAX_AGE_DAYS} days"
-    )
+    row = "snapshot row"
+    if verdict.get("data_source") == "overlay":
+        row = f"row in {model_data.active_label()}"
+    return f"; {row} reviewed {verdict['as_of']} is older than {ROW_MAX_AGE_DAYS} days"
 
 
 def retirement_phrase(verdict: dict[str, Any]) -> str:

@@ -149,6 +149,12 @@ def test_version_loads_no_network_module():
     assert not loaded & NETWORK_MODULES
 
 
+def test_version_loads_no_model_data():
+    _, loaded = _modules_after_running("--version")
+
+    assert "llm_preflight.model_data" not in loaded
+
+
 def test_audit_source_loads_no_network_module(tmp_path):
     (tmp_path / "app.py").write_text('model = "gpt-5.4-mini"\n')
 

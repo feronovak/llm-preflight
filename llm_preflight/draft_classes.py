@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import ast
 import os
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -236,17 +237,14 @@ def _resolve_kind(
     resolved.add(id(entry))
     entry.kind = own_kind(entry.node)
     # A stack, not recursion: a chain of bases can be longer than Python's.
-    pending = [(entry, iter(entry.node.bases))]
+    pending = [(entry, _parents(index, entry))]
     while pending:
-        child, bases = pending[-1]
-        base = None if child.kind else next(bases, None)
-        if base is None:
+        child, parents = pending[-1]
+        parent = None if child.kind else next(parents, None)
+        if parent is None:
             pending.pop()
             if pending:
                 pending[-1][0].kind = child.kind
-            continue
-        parent = base_class(index, child, base)
-        if parent is None:
             continue
         takers.setdefault(id(parent), []).append(child)
         if id(parent) in resolved:
@@ -254,7 +252,27 @@ def _resolve_kind(
         else:
             resolved.add(id(parent))
             parent.kind = own_kind(parent.node)
-            pending.append((parent, iter(parent.node.bases)))
+            pending.append((parent, _parents(index, parent)))
+
+
+def _parents(index: Index, cls: Class) -> Iterator[Class]:
+    """Every class that a base of `cls` can mean, in the order written."""
+    for node in cls.node.bases:
+        yield from base_classes(index, cls, node)
+
+
+def kind_is_sure(index: Index, cls: Class) -> bool:
+    """Whether `cls` is a model whichever classes its base names mean."""
+    pending, seen = [cls], {id(cls)}
+    for item in pending:  # grows while it is read
+        if own_kind(item.node):
+            return True
+        for node in item.node.bases:
+            parents = base_classes(index, item, node)
+            if len({parent.kind for parent in parents}) == 1:
+                pending += [p for p in parents if id(p) not in seen]
+                seen.update(map(id, parents))
+    return False
 
 
 def _close_kinds(index: Index, takers: dict[int, list[Class]]) -> None:
@@ -324,10 +342,14 @@ def classes_named(
     seen.add(key)
     prefix, _, name = reference.rpartition(".")
     if prefix:
-        outer = class_named(index, prefix, file, at, seen)
-        if outer is not None:
-            nested = _nested(index, outer, name, seen)
-            return [nested] if nested is not None else []
+        outers = classes_named(index, prefix, file, at, seen)
+        if outers:
+            found = {
+                id(item): item
+                for outer in outers
+                for item in _nested(index, outer, name, seen)
+            }
+            return list(found.values())
     return list(_follow(index, reference, file, {}, at).values())
 
 
@@ -337,25 +359,38 @@ def base_class(
     node: ast.expr,
     seen: set[tuple[str, str, int]] | None = None,
 ) -> Class | None:
-    """The class that a base of `cls` means."""
+    """The class that a base of `cls` means, if only one."""
+    found = base_classes(index, cls, node, seen)
+    return found[0] if len(found) == 1 else None
+
+
+def base_classes(
+    index: Index,
+    cls: Class,
+    node: ast.expr,
+    seen: set[tuple[str, str, int]] | None = None,
+) -> list[Class]:
+    """Every class that a base of `cls` can mean."""
     at = At(cls.outer, cls.node.lineno, cls.node)
-    return class_named(index, dotted_name(node, plain=True), cls.file, at, seen)
+    return classes_named(index, dotted_name(node, plain=True), cls.file, at, seen)
 
 
 def _nested(
     index: Index, outer: Class, name: str, seen: set[tuple[str, str, int]]
-) -> Class | None:
+) -> list[Class]:
     """The class `name` declared in `outer` or in one of its bases."""
     for entry in index.classes.get(name, []):
         if entry.file == outer.file and entry.node in outer.node.body:
-            return entry
+            return [entry]
     for base in outer.node.bases:
-        parent = base_class(index, outer, base, seen)
-        if parent is not None:
-            found = _nested(index, parent, name, seen)
-            if found is not None:
-                return found
-    return None
+        found: _Found = {}
+        # Loops, not a helper: a chain of bases costs one frame a class.
+        for parent in base_classes(index, outer, base, seen):
+            for item in _nested(index, parent, name, seen):
+                found[id(item)] = item
+        if found:
+            return list(found.values())
+    return []
 
 
 def _visible(cls: Class, at: At) -> bool:

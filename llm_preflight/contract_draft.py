@@ -41,6 +41,7 @@ from .draft_classes import (
     constant_value,
     decorator_name,
     index_classes,
+    kind_is_sure,
     model_class,
     order_decides,
     own_kind,
@@ -1937,7 +1938,7 @@ def build_report(
     listed = [_candidate(cls, shape, found) for cls, shape, found in chosen]
     report = _empty_report(reader, listed)
     unsure = not target and any(len(site.classes) > 1 for site in sites)
-    if len(chosen) != 1 or unsure:
+    if len(chosen) != 1 or unsure or not (target or kind_is_sure(index, chosen[0][0])):
         report["todo"] = [_not_selected(chosen)]
         return report
     cls, shape, found = chosen[0]

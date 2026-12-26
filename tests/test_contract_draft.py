@@ -3851,3 +3851,142 @@ def test_one_import_repeated_in_many_functions_is_read_quickly(tmp_path):
     build_report(root)
 
     assert time.monotonic() - started < 5
+
+
+def _outer(field: str) -> str:
+    return (
+        _PYDANTIC + f"class Outer:\n    class Reply(BaseModel):\n        {field}: str\n"
+    )
+
+
+_OTHER = (
+    _PYDANTIC + "class Other(BaseModel):\n    z: str\n\n"
+    "def other(text):\n    return Other.model_validate_json(text)\n\n"
+)
+_TWO_OUTERS = "from v1 import Outer\nfrom v2 import Outer\n"
+
+
+def _outers(tmp_path: Path, app: str) -> Path:
+    return _files(
+        tmp_path, {"v1.py": _outer("old"), "v2.py": _outer("new"), "app.py": app}
+    )
+
+
+@pytest.mark.parametrize(
+    ("others", "listed"),
+    [("", ["v1.py:4", "v2.py:4"]), (_OTHER, ["app.py:5", "v1.py:4", "v2.py:4"])],
+    ids=["alone", "beside-another-model"],
+)
+def test_a_class_nested_in_a_twice_imported_name_drafts_neither(
+    tmp_path, others, listed
+):
+    parse = "def read(text):\n    return Outer.Reply.model_validate_json(text)\n"
+    root = _outers(tmp_path, _TWO_OUTERS + others + parse)
+
+    report = build_report(root)
+
+    assert report["ok"] is False
+    assert report["config"] is None
+    assert _listed(report) == listed
+
+
+def test_a_target_keeps_the_list_shape_of_a_nested_twice_imported_name(tmp_path):
+    app = (
+        _TWO_OUTERS + "from pydantic import TypeAdapter\n\n"
+        "def read(text):\n"
+        "    return TypeAdapter(list[Outer.Reply]).validate_json(text)\n"
+    )
+
+    report = build_report(_outers(tmp_path, app), "v1.py:Reply")
+
+    assert _schema(report)["type"] == "array"
+
+
+def test_a_field_typed_by_a_nested_twice_imported_name_is_not_inferred(tmp_path):
+    app = _TWO_OUTERS + _PYDANTIC + "class Holder(BaseModel):\n    r: Outer.Reply\n"
+
+    report = build_report(_outers(tmp_path, app), "app.py:Holder")
+
+    assert _reasons(report) == [("Outer.Reply", _SEVERAL)]
+
+
+_TWO_REPLIES = "from v1 import Reply\nfrom v2 import Reply\n\n"
+_SUB = "class Sub(Reply):\n    own: str\n\n"
+_PARSE_SUB = "def read(text):\n    return Sub.model_validate_json(text)\n"
+
+
+def test_a_class_on_a_twice_imported_base_can_be_targeted(tmp_path):
+    root = _versions(tmp_path, _TWO_REPLIES + _SUB)
+
+    report = build_report(root, "app.py:Sub")
+
+    assert list(_schema(report)["properties"]) == ["own"]
+    assert _reasons(report) == [("Reply", _SEVERAL)]
+
+
+def test_a_call_site_on_a_twice_imported_base_is_drafted_without_it(tmp_path):
+    root = _versions(tmp_path, _TWO_REPLIES + _SUB + _PARSE_SUB)
+
+    report = build_report(root)
+
+    assert report["target"]["name"] == "Sub"
+    assert list(_schema(report)["properties"]) == ["own"]
+    assert _reasons(report) == [("Reply", _SEVERAL)]
+
+
+def test_a_class_on_a_twice_imported_base_is_not_skipped(tmp_path):
+    root = _versions(tmp_path, _TWO_REPLIES + _OTHER + _SUB + _PARSE_SUB)
+
+    report = build_report(root)
+
+    assert report["ok"] is False
+    assert [item["name"] for item in report["candidates"]] == ["Other", "Sub"]
+
+
+@pytest.mark.parametrize("others", ["", _OTHER], ids=["alone", "beside-another-model"])
+@pytest.mark.parametrize("order", [("v1", "v3"), ("v3", "v1")], ids=["13", "31"])
+def test_a_base_that_may_not_be_a_model_is_not_drafted_for_the_user(
+    tmp_path, order, others
+):
+    imports = "".join(f"from {module} import Reply\n" for module in order)
+    below = "class Below(Sub):\n    more: str\n\n"
+    parse = "def read(text):\n    return Below.model_validate_json(text)\n"
+    root = _versions(
+        tmp_path,
+        imports + others + _SUB + below + parse,
+        {"v3.py": "class Reply(Unread):\n    new: str\n"},
+    )
+
+    report = build_report(root)
+
+    assert report["ok"] is False
+    assert report["config"] is None
+    assert "Below" in [item["name"] for item in report["candidates"]]
+    assert "--target FILE:NAME" in report["todo"][0]
+
+
+def test_a_class_nested_in_a_twice_imported_base_is_not_skipped(tmp_path):
+    app = (
+        "from v1 import Outer\nfrom v2 import Outer\n\n"
+        "class Mine(Outer):\n    pass\n\n"
+        "def read(text):\n    return Mine.Reply.model_validate_json(text)\n"
+    )
+
+    report = build_report(_outers(tmp_path, app))
+
+    assert report["ok"] is False
+    assert _listed(report) == ["v1.py:4", "v2.py:4"]
+
+
+def test_a_nested_class_is_found_up_a_long_chain_of_bases(tmp_path):
+    chain = "".join(f"class C{n}(C{n - 1}):\n    pass\n" for n in range(1, 700))
+    app = (
+        _PYDANTIC
+        + "class C0:\n    class Reply(BaseModel):\n        a: str\n"
+        + chain
+        + "def read(text):\n    return C699.Reply.model_validate_json(text)\n"
+    )
+
+    report = build_report(_files(tmp_path, {"app.py": app}))
+
+    assert report["target"]["name"] == "Reply"

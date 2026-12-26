@@ -1926,3 +1926,34 @@ def test_failed_save_prints_result(priced, spend, tmp_path, monkeypatch, capsys)
     assert code == 2 and spend["benchmark"] == 1
     assert json.loads(out.out)["decision"] == PASS
     assert "disk full" in out.err
+
+
+@pytest.mark.parametrize(
+    "model, row, code",
+    [
+        # The file clears a row no smoke answers: the bundled one still counts.
+        ("cand", {"status": "active"}, 1),
+        # The file leaves the row smokeable and the smoke passes: it is answered.
+        ("oldp", {"status": "deprecated", "replacement": "gpt-5.6-luna"}, 0),
+    ],
+)
+def test_run_ci_holds_only_rows_the_smoke_did_not_answer(
+    priced, spend, tmp_path, monkeypatch, capsys, model, row, code
+):
+    monkeypatch.setattr(retirements, "today_utc", lambda: TODAY)
+    monkeypatch.setattr(migrate, "today_utc", lambda: TODAY)
+    overlay = tmp_path / ".llm-preflight" / "models.json"
+    overlay.parent.mkdir()
+    full = {"as_of": "2026-11-01", "source_url": URL, **row}
+    document = {"schema_version": 1, "retirements": {"openai": {model: full}}}
+    overlay.write_text(json.dumps(document), encoding="utf-8")
+    models = [_m("oldp")] if model == "oldp" else [_m("oldp"), _m(model)]
+    path, target, receipt = _setup(monkeypatch, capsys, tmp_path, models)
+    _record(spend, monkeypatch, capsys, target, receipt)
+
+    exit_code, out = _smoke(
+        monkeypatch, capsys, tmp_path, path, target, receipt, "--ci"
+    )
+
+    assert spend["benchmark"] == 1, out.out + out.err
+    assert exit_code == code, out.out + out.err

@@ -1462,7 +1462,7 @@ def _audit_unresolved_lines(unresolved: list[dict[str, Any]]) -> list[str]:
 
 
 def _audit_verdicts(audit: dict[str, Any]) -> list[dict[str, Any]]:
-    return [item["retirement"] for item in audit["references"]]
+    return [{**item, **item["retirement"]} for item in audit["references"]]
 
 
 def _calls_line(summary: dict[str, int]) -> str:
@@ -1571,7 +1571,7 @@ def audit_exits_on(audit: dict[str, Any], require_fresh: bool) -> str:
 
 
 def audit_held_note(audit: dict[str, Any]) -> str | None:
-    return held_note({**item, **item["retirement"]} for item in audit["references"])
+    return held_note(_audit_verdicts(audit))
 
 
 def audit_exit_code(

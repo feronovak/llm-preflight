@@ -296,6 +296,8 @@ def _reference(
     if dated and verdict["status"] in {"retired", "retiring"}:
         verdict = _vertex_verdict(verdict, catalog_model)
     verdict.update(output_fields(looked_up, model, verdict, today))
+    if dated and verdict.get("bundled_status") in {"retired", "retiring"}:
+        verdict["alias_candidates"] = [catalog_model.lower()]
     # The one place where scanned text can reach a result: only a name the
     # bundled tables or the overlay hold passes, so nothing else is ever printed.
     named = public_route and (

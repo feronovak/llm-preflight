@@ -161,3 +161,59 @@ def test_first_line_gives_the_data_age(monkeypatch, capsys, command):
     reviewed = (TODAY - timedelta(days=91)).isoformat()
     first = out.splitlines()[0]
     assert first.endswith(f"Oldest bundled row reviewed {reviewed}, 91 days ago.")
+
+
+@pytest.mark.parametrize("command", COMMANDS)
+@pytest.mark.parametrize("age,expected", [(90, 0), (91, 3)])
+def test_default_overlay_cannot_refresh_an_old_row_under_ci(
+    project, monkeypatch, capsys, command, age, expected
+):
+    _aged(monkeypatch, age)
+    _overlay(project, "openai", "gpt-old")
+
+    for flags in (["--ci"], ["--ci", "--json"]):
+        code, out, err = _run(monkeypatch, capsys, command, "openai", "gpt-old", *flags)
+
+        assert code == expected, out + err
+        lines = [x for x in _exit_lines(out + err) if "--models-data" in x]
+        assert bool(lines) == bool(expected)
+        for line in lines:
+            assert "openai:gpt-old is more than 90 days old" in line
+
+
+@pytest.mark.parametrize("command", COMMANDS)
+@pytest.mark.parametrize("path", ["mine.json", DEFAULT])
+def test_named_file_refreshes_an_old_row(project, monkeypatch, capsys, command, path):
+    _aged(monkeypatch, 91)
+    _overlay(project, "openai", "gpt-old", path)
+    flags = ["--ci", "--models-data", path]
+
+    code, out, err = _run(monkeypatch, capsys, command, "openai", "gpt-old", *flags)
+
+    assert code == 0, out + err
+
+
+@pytest.mark.parametrize("command", COMMANDS)
+def test_model_only_the_default_file_holds_follows_it(
+    project, monkeypatch, capsys, command
+):
+    _aged(monkeypatch, 91)
+    _overlay(project, "openai", "gpt-mine")
+
+    code, out, err = _run(monkeypatch, capsys, command, "openai", "gpt-mine", "--ci")
+
+    assert code == 0, out + err
+
+
+@pytest.mark.parametrize("row", [None, {}, {"as_of": "2026-01-01"}])
+def test_default_overlay_leaves_a_vertex_dated_id_at_exit_3(
+    project, monkeypatch, capsys, row
+):
+    model = "claude-opus-4@20250514"
+    if row is not None:
+        _overlay(project, "anthropic", "claude-opus-4", **row)
+
+    code, out, err = _run(monkeypatch, capsys, "audit", "anthropic", model, "--ci")
+
+    assert code == 3, out + err
+    assert "is retired in the bundled snapshot" not in _exit_lines(out)[0]

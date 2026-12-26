@@ -387,7 +387,7 @@ decision `inconclusive`, unless a retired model already makes it `fail`, and
 read, the first line says so and why, for example:
 
 ```text
-Decision: inconclusive — nothing was audited: the path holds no source file outside skipped directories.
+Decision: inconclusive — nothing was audited: the path holds no source file outside skipped directories. Oldest bundled row reviewed 2026-12-15, 11 days ago.
 ```
 
 When the provider names a replacement that is itself retired, or that has no
@@ -407,7 +407,8 @@ exits 3 in all three commands, and a scan that read no file, or could not read
 a selected file or list a folder, exits 3 unless a retired model makes it exit 1. A `stale`
 model is a warning and exits 0; add `--require-fresh-data` to exit 3. A row
 reviewed more than 90 days ago exits 3 without it, and no flag turns that off:
-update llm-preflight, or add a reviewed row. The first line of the audit,
+update llm-preflight, or add a reviewed row in a file named with
+`--models-data`. The first line of the audit,
 `--doctor`, `--dry-run` and `migrate` text gives the review date and age of the
 oldest bundled row. One more case
 exits 3 without the flag: a stale row in your models data file over an ID the bundle
@@ -416,7 +417,9 @@ reports as `alias_unmapped`; the `stale` verdict lists the bundle's
 
 `.llm-preflight/models.json`, found by default, cannot clear a model the bundled
 snapshot lists as `retired` or `retiring`: with `--ci` the command still exits 1
-or 3, as without the file. The exit line (stderr with `--json`, `--doctor` and
+or 3, as without the file. Nor can it re-date a model whose bundled row was
+reviewed more than 90 days ago: that still exits 3. A model only your file holds
+follows the file. The exit line (stderr with `--json`, `--doctor` and
 `--dry-run`) names the model. The reported `decision` follows your row. To let
 your row decide the exit code, name the file with `--models-data FILE`; a stale
 row in it over such a model still blocks.

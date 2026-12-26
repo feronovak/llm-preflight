@@ -109,7 +109,8 @@ row, or add a model it does not list, write `.llm-preflight/models.json` in the
 directory you run in, or pass `--models-data FILE`, which replaces that default
 file. No parent directory is searched. With `--ci`, only a file named with
 `--models-data` can clear a bundled [retirement](../guides/retirements.md#exit-codes)
-or a [breaking call](../guides/retirements.md#calls-that-still-break-after-a-swap).
+or a [breaking call](../guides/retirements.md#calls-that-still-break-after-a-swap),
+or re-date a bundled row reviewed more than 90 days ago.
 
 ```json
 {

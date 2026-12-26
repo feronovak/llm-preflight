@@ -522,21 +522,36 @@ def is_stale_warning(verdict: dict[str, Any]) -> bool:
     )
 
 
-def is_held(verdict: dict[str, Any]) -> bool:
-    """A shutdown a default data file hides. `verdict` carries `output_fields`."""
+def held_as(verdict: dict[str, Any]) -> str | None:
+    """What the bundle says that a default data file may not clear, else None.
+
+    `verdict` carries `output_fields`, `provider` and `model`.
+    """
     bundled, status = verdict.get("bundled_status"), verdict["status"]
+    if not bundled or not found():
+        return None
+    if bundled == "active":
+        if status in {"retired", "retiring"}:  # the file is the stricter one
+            return None
+        provider = verdict["provider"]
+        model_id = lookup_id(provider, verdict["model"])
+        row = _match_row(PUBLIC_RETIREMENTS, provider, model_id).row
+        old = row and is_old_row(row["as_of"], today_utc(), _MAX_WARNED_AGE_DAYS)
+        return "more than 90 days old" if old else None
+    if "alias_candidates" in verdict:  # a Vertex AI date: the bundle cannot map it
+        return "alias_unmapped" if status != "alias_unmapped" else None
     if bundled == "retired":
-        return bool(status != "retired" and found())
-    return bool(bundled == "retiring" and status in {"active", "unknown"} and found())
+        return "retired" if status != "retired" else None
+    return "retiring" if status in {"active", "unknown"} else None
 
 
 def held_note(entries: Iterable[dict[str, Any]]) -> str | None:
     """The exit line's part on the models a default data file may not clear."""
     held = sorted(
         {
-            f"{entry['provider']}:{entry['model']} is {entry['bundled_status']}"
+            f"{entry['provider']}:{entry['model']} is {why}"
             for entry in entries
-            if is_held(entry)
+            if (why := held_as(entry))
         }
     )
     if not held:
@@ -556,7 +571,7 @@ def ci_decision(
     A shutdown that a data file found by default does not report still counts.
     `inconclusive` turns into `pass` when warnings are its only cause.
     """
-    if held := {v["bundled_status"] for v in verdicts if is_held(v)}:
+    if held := {why for v in verdicts if (why := held_as(v))}:
         return worst_decision(
             [decision, "fail" if "retired" in held else "inconclusive"]
         )

@@ -1649,6 +1649,23 @@ def test_verify_returns_the_cli_json_and_first_text_line(
     assert ("resultType" in result) is (meta is not None)
 
 
+def test_verify_tool_returns_the_price_source_of_a_route(proof_workspace):
+    record = _record_name(proof_workspace)
+    path = proof_workspace / record
+    data = json.loads(path.read_text())
+    (routes,) = (
+        item["annotations"]["routes"]
+        for item in data["predicate"]["configuration"]
+        if item["name"] == "llm-preflight/routes"
+    )
+    routes[0]["priceSource"] = "overlay"
+    path.write_text(json.dumps(data))
+
+    result = _tool(proof_workspace, "verify", {"record": record})["result"]
+
+    assert result["structuredContent"]["routes"][0]["price_source"] == "overlay"
+
+
 @pytest.mark.parametrize(
     "checked_at", ["9999-12-31T23:59:59-01:00", "0001-01-01T00:00:00+01:00"]
 )

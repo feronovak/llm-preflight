@@ -39,7 +39,7 @@ All notable changes to this project are documented here.
 - Breaking: a wrong, missing or undeclared MCP tool argument is now a tool error that names it, not JSON-RPC error `-32602`; for a missing or undeclared one it also lists the accepted arguments. An unknown tool and `arguments` that is not an object are still `-32602`. See [MCP](docs/automation/mcp.md).
 - Breaking: for `2026-07-28` clients an MCP tool result now has one text block, a summary or the error, and the JSON is only in `structuredContent`. Older clients still get the JSON as text too.
 - Breaking: MCP output schemas now name only the top-level fields and require none, which with a description for every input takes `tools/list` from 27.7 KB to 15 KB.
-- An MCP error for a missing file now reads `nope.json: No such file or directory`.
+- An MCP error for a missing config or `verify` record now reads `nope.json: No such file or directory`.
 - Breaking: an MCP message with an `id` but no string `method` now gets `-32600`, not `-32602`.
 - Breaking: an MCP input line that is not UTF-8 now gets a `-32700` reply and the server keeps serving. Before, under a UTF-8 locale the server exited with a traceback, and under the `C` locale it could accept the line.
 - `server/discover` now returns the same instructions as `initialize`, so clients on protocol `2026-07-28` get the guidance on verdicts and paid runs.

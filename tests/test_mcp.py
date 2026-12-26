@@ -4218,3 +4218,17 @@ def test_older_clients_get_both(tmp_path):
         result = _tool(tmp_path, name, arguments)["result"]
 
         assert json.loads(result["content"][-1]["text"]) == result["structuredContent"]
+
+
+def test_comparison_line_names_its_warnings(tmp_path):
+    saved = {"models": [{"name": "m", "summary": {"valid_output_rate": 1.0}}]}
+    (tmp_path / "r.json").write_text(json.dumps(saved))
+    arguments = {"baseline": "r.json", "current": "r.json"}
+
+    result = _tool(tmp_path, "diff_baseline", arguments, META)["result"]
+
+    assert result["structuredContent"]["ok"] is True
+    assert result["structuredContent"]["warnings"]
+    assert result["content"][0]["text"] == (
+        "Comparison: ok, with warnings; see warnings."
+    )

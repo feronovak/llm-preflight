@@ -864,7 +864,12 @@ def _call(
             _path(arguments["current"], workspace), "current"
         )
         report = comparison.compare_results(baseline, current)
-        brief = "ok." if report["ok"] else "not ok; see models and warnings."
+        if not report["ok"]:
+            brief = "not ok; see models and warnings."
+        elif report["warnings"]:
+            brief = "ok, with warnings; see warnings."
+        else:
+            brief = "ok."
         return _tool_result(report, standard=standard, brief=f"Comparison: {brief}")
     if name == "verify":
         from . import attestation, reporting, retirements

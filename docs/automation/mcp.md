@@ -253,8 +253,8 @@ string `method` get `-32600`. A wrong argument value, such as an empty path or
 `max_age_days: 0`, is a tool error (`isError: true`) that names the argument.
 A missing or undeclared argument is a tool error that names it and lists the
 accepted ones, such as `unknown argument: output; validate_config accepts:
-config`. A missing file reads `nope.json: No such file or directory`. An
-unknown tool, or `arguments` that is not an object, is JSON-RPC error `-32602`.
+config`. A missing config or `verify` record reads `nope.json: No such file or
+directory`. An unknown tool, or `arguments` that is not an object, is JSON-RPC error `-32602`.
 
 For a live run, a benchmark's relative `env_file` reference is
 accepted only when its resolved path remains within that workspace. An explicit
@@ -292,8 +292,12 @@ when a turn ends.
 On the standard protocol path, `tools/list` also declares a client-visible
 safety hint for every tool, a description for every input and a JSON output
 schema for its structured result. An output schema names the top-level fields
-and requires none, since a tool error holds only `error`; the
-[results reference](../reference/results.md) describes the nested ones.
+and requires none, since a tool error holds only `error`. The
+[results reference](../reference/results.md) describes the nested fields of
+`audit_source`, `dry_run_plan`, `run_preflight`, `diff_baseline`, `verify` and
+`gate`; for `migrate_plan` see the
+[migrate report](../guides/retirements.md#migrate-report), and for
+`draft_contract` the [draft-contract guide](../guides/draft-contract.md).
 `audit_source`, `validate_config`, `dry_run_plan`, `diff_baseline`,
 `verify`, `gate`, `migrate_plan` and `draft_contract` are read-only and closed to the external world;
 `audit_source`, `verify`, `gate` and `draft_contract` are also marked idempotent. `run_preflight` is marked as external-world capable,

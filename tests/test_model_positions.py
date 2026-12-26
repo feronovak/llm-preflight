@@ -798,6 +798,9 @@ def test_a_quoted_family_string_below_a_secret_key_has_no_name(tmp_path):
         ("c.ts", lambda n: "model: a ||\n" * n, 10_000),
         ("c.ts", lambda n: "model: (" * n, 10_000),
         ("c.ts", lambda n: 'model: x || "' + '\\" model: x || ' * n, 5_000),
+        ("a.yaml", lambda n: "model: gpt-4o\nz: 1\nk: a" + " " * n + "# c\n", 20_000),
+        ("a.yaml", lambda n: "model: gpt-4o\nz: 1\nk: a" + " " * n + '"\n', 20_000),
+        ("a.yaml", lambda n: "model: gpt-4o\nz: 1\nk: a" + "\t" * n + ",\n", 20_000),
     ],
     ids=[
         "script-colons",
@@ -818,6 +821,9 @@ def test_a_quoted_family_string_below_a_secret_key_has_no_name(tmp_path):
         "script-or",
         "script-parens",
         "script-escapes",
+        "yaml-spaces-comment",
+        "yaml-spaces-quote",
+        "yaml-tabs-comma",
     ],
 )
 def test_hostile_input_takes_linear_time(
@@ -1642,7 +1648,11 @@ def test_a_block_string_that_is_not_one_model_id_is_not_read(tmp_path, text):
     assert _ids(tmp_path, "c.yaml", text) == []
 
 
-@pytest.mark.parametrize("pair", ["`\\", '"\\'], ids=["backtick", "double-quote"])
+@pytest.mark.parametrize(
+    "pair",
+    ["`\\", '"\\', "\\\"model={'"],
+    ids=["backtick", "double-quote", "model-object"],
+)
 def test_escaped_quotes_in_a_script_line_take_linear_time(
     tmp_path, assert_linear_time, pair
 ):
@@ -2671,3 +2681,170 @@ def test_nested_and_unclosed_lists_take_linear_time(
     assert_linear_time(
         lambda text: _found(tmp_path, "c.yaml", text), lambda n: piece * n, 4_000
     )
+
+
+def test_a_line_with_many_keys_takes_linear_time(tmp_path, assert_linear_time):
+    assert_linear_time(
+        lambda text: _found(tmp_path, "a.yaml", text),
+        lambda n: "model: gpt-4o\n" + "a: [b], " * n + "\n",
+        4_000,
+    )
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        (
+            "args:\n  extra: one\n    [{a: b,\n  model: gpt-4o}]\n",
+            [(4, "gpt-4o"), (4, "gpt-4o}]")],
+        ),
+        ("note: |\n  words\nimage: app\nmodel: gpt-4o\n", [(4, "gpt-4o")]),
+        ("{% if x %}\nimage: app\n{% endif %}\nmodel: gpt-4o\n", [(4, "gpt-4o")]),
+        ("claude-3-opus:\n  image: app\n", [(1, "claude-3-opus:")]),
+        ("models:\n  image: app\n  other: gpt-4o\n", [(2, "app"), (3, "gpt-4o")]),
+        ("env:\n- name: MODEL\nimage: app\nvalue: gpt-4o\n", [(4, "gpt-4o")]),
+        ("- gpt-4o:\n", [(1, "gpt-4o:")]),
+        ("k: [gpt-4o]\n", [(1, "gpt-4o")]),
+        ("k:\n  gpt-4o\n", [(2, "gpt-4o")]),
+        ("models:\n  k: v\n", [(2, "v")]),
+        ("model_x:\n  - v\n", [(2, "v")]),
+        ("- k: v\n  gpt-4o\n", [(2, "gpt-4o")]),
+        ("name: MODEL\nvalue: x\n", [(2, "x")]),
+        ("name: MODEL\n  - - k: v\nvalue: 'gpt-4o'\n", [(3, "gpt-4o")]),
+        ("  name: MODEL\nk: ''\n  value: x\n", []),
+        ("  k: {a: 1,\n k: v\n  }\n- gpt-4o:\n", [(4, "gpt-4o:")]),
+        ("- |\n  - k:\n  - gpt-4o:\n", []),
+        ("k: 'open\nk: 'q'\n  - gpt-4o:\n", [(3, "gpt-4o:")]),
+        ("k: {{ x\nk: a: b\n  - gpt-4o\n{{- if x }}\n", [(3, "gpt-4o")]),
+        ("k: > y\n  k: {value: o3, z: 1}\n  model: gpt-4o\n", [(3, "gpt-4o")]),
+    ],
+    ids=[
+        "before-a-nested-list",
+        "after-a-block-string",
+        "inside-a-template-span",
+        "a-known-id-as-a-bare-key",
+        "below-a-listing-key",
+        "after-an-env-name",
+        "bare-key-in-a-list",
+        "known-id-in-a-flow",
+        "known-id-below-a-key",
+        "entry-below-models",
+        "item-below-a-model-key",
+        "text-below-an-item",
+        "env-pair",
+        "env-pair-around-nested-items",
+        "env-name-left-behind",
+        "after-an-open-flow",
+        "inside-a-block-item",
+        "after-an-open-string",
+        "after-an-open-template",
+        "flow-below-a-block-mark",
+    ],
+)
+def test_ordinary_lines_change_no_position(text, expected):
+    found = scan_positions(text, ".yaml")
+
+    assert [(p.line, p.value) for p in found] == expected
+
+
+_ENTRY = (
+    '- id: item\n  tags: [x, y, {z: 1}]\n  title: "a quoted text"\n'
+    "  note: some plain text\n  env:\n  port: 80\n"
+)
+
+
+@pytest.mark.parametrize(
+    ("block", "blocks", "limit"),
+    [(_ENTRY, 300, 10), ("- some text\n", 1_000, 29)],
+    ids=["entries", "list-of-text"],
+)
+def test_an_ordinary_yaml_file_takes_few_calls_per_line(
+    count_calls, block, blocks, limit
+):
+    text = "model: gpt-4o\n" + block * blocks
+    scan_positions(text, ".yaml")  # imports and caches are not counted
+
+    calls = count_calls(lambda: scan_positions(text, ".yaml"))
+
+    assert calls / text.count("\n") < limit
+
+
+def test_strings_behind_the_keys_are_not_located(count_calls):
+    text = "models: [{a: 'b c'},\n" * 300
+    scan_positions(text, ".yaml")
+
+    assert count_calls(lambda: scan_positions(text, ".yaml"), only="span") == 0
+
+
+def test_brackets_where_no_node_starts_are_not_walked(count_calls):
+    text = "model: gpt-4o\n" + "[{a: 'b'},\n" * 300
+    scan_positions(text, ".yaml")
+
+    calls = count_calls(lambda: scan_positions(text, ".yaml"), only="finditer")
+
+    # One search for keys, none for brackets.
+    assert calls / text.count("\n") < 1.5
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("model: x\n[{a: 'b'},\n  gpt-4o\n", [(1, "x"), (3, "gpt-4o")]),
+        ("k:\n[{a: 'b'},\n  model: o3}]\n", [(3, "o3")]),
+        ("k: 1\n[{a: &x '['},\nmodels: [o3]\n", [(3, "o3")]),
+        ("k: 1\n[{a: 'b'}, {c: '\nd', e: ']'},\nmodel: o3\n", [(4, "o3")]),
+    ],
+    ids=["text-below", "node-may-start", "anchored-string", "open-string"],
+)
+def test_lines_that_open_nothing_change_no_position(text, expected):
+    found = scan_positions(text, ".yaml")
+
+    assert [(p.line, p.value) for p in found] == expected
+
+
+def test_a_list_that_opens_on_a_collection_is_not_searched(count_calls):
+    text = "model: gpt-4o\nx: [\n" + "[{a: 'b'},\n" * 300
+    scan_positions(text, ".yaml")
+
+    calls = count_calls(lambda: scan_positions(text, ".yaml"), only="finditer")
+
+    # One walk of the brackets and one search for keys, none for list items.
+    assert calls / text.count("\n") < 2.5
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("x: [\n[{a: 'b'},\ngpt-4o,\n", [(3, "gpt-4o")]),
+        ("k:\n[[gpt-4o], gpt-4o]\n", []),
+        ("k:\n[{a: 1}, gpt-4o]\n", []),
+    ],
+    ids=["text-below", "nested-list", "after-a-mapping"],
+)
+def test_a_list_of_collections_changes_no_position(text, expected):
+    found = scan_positions(text, ".yaml")
+
+    assert [(p.line, p.value) for p in found] == expected
+
+
+@pytest.mark.parametrize(
+    ("head", "piece", "tail"),
+    [
+        ("k: model\n[", "a ", ""),
+        ("k: model\n[", "1, ", "2],"),
+        ("k: model\n[", "a: '', ", ""),
+        ("model: m\nk: [", "{a}, ", "b]"),
+    ],
+    ids=["words", "numbers", "strings", "nested"],
+)
+def test_a_long_line_is_not_held_in_backtracking_states(head, piece, tail):
+    text = head + piece * 50_000 + tail + "\n"
+    tracemalloc.start()
+    try:
+        before = tracemalloc.get_traced_memory()[0]
+        scan_positions(text, ".yaml")
+        peak = tracemalloc.get_traced_memory()[1] - before
+    finally:
+        tracemalloc.stop()
+
+    assert peak < 40 * len(text), f"{peak / len(text):.0f} bytes per character"

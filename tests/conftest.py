@@ -3,6 +3,7 @@ import ipaddress
 import math
 import os
 import socket
+import sys
 import time
 from datetime import date, datetime
 from pathlib import Path
@@ -187,6 +188,34 @@ def assert_linear_time():
         raise AssertionError(f"{small:.3f} s grew to {large:.3f} s")
 
     return check
+
+
+@pytest.fixture
+def count_calls():
+    """How many Python and C calls `run()` makes: unlike time, load changes none.
+
+    With `only`, the calls of the C functions of that name.
+    """
+
+    def count(run, only=None):
+        calls = 0
+
+        def seen(frame, event, argument):
+            nonlocal calls
+            if only is None:
+                calls += event in ("call", "c_call")
+            else:
+                calls += event == "c_call" and argument.__name__ == only
+
+        previous = sys.getprofile()
+        sys.setprofile(seen)
+        try:
+            run()
+        finally:
+            sys.setprofile(previous)
+        return calls
+
+    return count
 
 
 @pytest.fixture

@@ -49,6 +49,26 @@ _FLOW_TOKEN = re.compile(
     rf"|{_DECORATION}*(?:(?P<string>{STRING})"
     r"|(?P<bare>[^\s\[\]{},'\"#][^\[\]{},#\r\n]*))"
 )
+_QUOTE = re.compile("[\"']")
+# A line in no flow that has no string, comment, anchor or tag, and does not end
+# in a list marker: a node may start after it only when it ends in a colon.
+_PLAIN_LINE = re.compile(r"[^\[\]{}\"'#&!]*[^\[\]{}\"'#&!\s?-]")
+# The two patterns below keep a state for each repeat of a group, more than 100
+# bytes a character, so only a line shorter than this is tried against them.
+_SHORT = 4096
+# Openers, then no other, no comment, anchor or tag, strings only after `: `, a comma.
+_OPENERS_LINE = re.compile(r"[\[{]+(?:[^\[{\"'#&!]|(?<=: )(?:'[^']*'|\"[^\"\\]*\"))*,")
+# An entry that is whole on its line: a plain value, a string, or a flow nested once
+# at most. A flow without `-` and `/` holds no known ID, and `|` could open a block.
+_IN_FLOW = r"[^\[\]{}\"'#&!|>/\n-]*"
+# A plain value ends on no space, so that only `\s*` takes a run of them: trying
+# every split of a run between the two takes quadratic time.
+_PLAIN_VALUE = r"[\w./](?:[^\[\]{},\"'#&!|>]*[^\[\]{},\"'#&!|>\s])?"
+_ORDINARY = re.compile(
+    r"(?P<indent>[ \t]*)(?P<item>(?:-[ \t]+)*)(?P<key>\w[\w./-]*):"
+    rf"(?:[ \t]+(?:\"[^\"\\]*\"|'[^']*'|(?P<plain>{_PLAIN_VALUE})"
+    rf"|(?P<flow>[\[{{]{_IN_FLOW}(?:[\[{{]{_IN_FLOW}[\]}}]{_IN_FLOW})*[\]}}])))?\s*"
+)
 # What can open or close a flow collection or a string, or start a comment.
 _NODE_TOKEN = re.compile(r"[\[\]{},\"'#]")
 # A quoted string from its opening quote, and what is left of one that began on
@@ -138,6 +158,9 @@ def known_words(text: str, bundled: frozenset[str]) -> set[str]:
 
 def _bare_hits(text: str, at: int, value: str, known: set[str]) -> Iterator[Hit]:
     """The `known` IDs that a plain value or a `[...]` list holds, without a key."""
+    # A list that opens on a collection has no item of its own.
+    if value.startswith(("[{", "[[")):
+        return
     if value.startswith("["):
         yield from (h for h in _flow_hits(text, at + 1, "") if h.value in known)
     elif value in known:
@@ -162,6 +185,26 @@ def yaml_hits(text: str, known: set[str]) -> Iterator[Hit]:
     lines = list(split_lines(text))
     shaped = lines if shapes == text else split_lines(shapes)
     for (offset, line), (_, shape) in zip(lines, shaped, strict=True):
+        # Most lines name no model and change nothing: they are not read further.
+        if not (depth or quote or listing or block_scalar and scalar is not None):
+            entry = len(line) < _SHORT and shape == line and _ORDINARY.fullmatch(line)
+            if (
+                entry
+                and (block is None or entry.end("indent") <= block)
+                and not is_model_key(entry["key"])
+                and (entry["plain"] or line[entry.start("key") :]).strip() not in known
+                # A pair of `name:` and `value:`, or a key in a flow, may name one.
+                and not (
+                    (entry["flow"] or entry["key"] in ("name", "value"))
+                    and (env or "model" in line.casefold())
+                )
+            ):
+                block, block_scalar = None, False
+                value_due = line.rstrip()[-1] == ":"
+                scalar = None if value_due else entry.start("key")
+                if env and (entry["item"] or entry.end("indent") < env[0]):
+                    env = None
+                continue
         # A string that is open stops brackets being followed, not lines being read.
         rest = None  # what to follow of a line that a string reaches into
         also = ""  # the line where a string ends, read a second way
@@ -250,14 +293,18 @@ def yaml_hits(text: str, known: set[str]) -> Iterator[Hit]:
         for read in (code, also):
             if ":" not in read:  # no key
                 continue
-            strings = "'" in read or '"' in read
-            quoted = [m.span() for m in _YAML_QUOTED.finditer(read)] if strings else []
-            opens = [start for start, _ in quoted]
+            quote_mark = _QUOTE.search(read)
+            quoted: list[tuple[int, int]] | None = None
             for match in _YAML_KEY.finditer(read):
                 column = match.start("key")
-                inside = bisect_left(opens, column) - 1
-                if inside >= 0 and column < quoted[inside][1]:
-                    continue
+                # Only a key after a quote can be the text of a string.
+                if quoted is None and quote_mark and quote_mark.start() < column:
+                    quoted = [m.span() for m in _YAML_QUOTED.finditer(read)]
+                    opens = [start for start, _ in quoted]
+                if quoted:
+                    inside = bisect_left(opens, column) - 1
+                    if inside >= 0 and column < quoted[inside][1]:
+                        continue
                 key = match["key"].strip("\"'\ufeff")
                 # Both patterns can match nothing, so `match` never returns None;
                 # the type stubs cannot say so.
@@ -347,6 +394,11 @@ def _follow_line(code: str, depth: int, node: bool) -> tuple[int, int | None, bo
     Returns the flows open after the line, where it opens a string it does not
     close, and whether a node may start on the next line.
     """
+    if not depth and _PLAIN_LINE.fullmatch(code):
+        return 0, None, code[-1] == ":"
+    # Where no node may start, those openers open nothing.
+    if not (depth or node) and len(code) < _SHORT and _OPENERS_LINE.fullmatch(code):
+        return 0, None, False
     end = 0  # of the last token; `node` says whether a node may start there
     closed = 0  # where the last quoted string ends
     for token in _NODE_TOKEN.finditer(code):

@@ -294,8 +294,8 @@ def main() -> None:
     parser.add_argument(
         "--trust-result-routes",
         action="store_true",
-        help="with --replay, send keys to any route the result names; "
-        "treat the file as trusted input, like a config",
+        help="with --replay, send the keys from the variables the result names to "
+        "any route it names; treat the file as trusted input, like a config",
     )
     parser.add_argument(
         "--catalog",

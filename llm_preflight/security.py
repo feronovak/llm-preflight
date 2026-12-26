@@ -148,7 +148,6 @@ class _Attempt:
 def _handler(base: Any, attempt: _Attempt, checked: list[str]) -> Any:
     class Pinned(base):
         def do_open(self, http_class: Any, req: Any, **kwargs: Any) -> Any:
-            # A proxy resolves the target's name itself.
             if not (req.has_proxy() or req._tunnel_host):
                 attempt.addresses = checked
             connection = partial(attempt.connection, http_class)
@@ -173,7 +172,7 @@ def open_public_url(request: urllib.request.Request, timeout: float):
     try:
         return opener.open(request, timeout=timeout)
     except urllib.error.URLError as exc:
-        # urllib wraps a failure to connect or send; keep it a timeout.
-        if isinstance(exc.reason, DeadlineExceeded):
-            raise exc.reason from exc
+        # urllib wraps a failure to connect, TLS handshake included, or to send.
+        if isinstance(exc.reason, TimeoutError):
+            attempt.left()  # raises once the deadline is what ran out
         raise

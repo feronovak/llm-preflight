@@ -76,6 +76,8 @@ bundled rows, not a models data file.
 
 A replacement the provider names but the bundled tables hold no retirement row
 for is still written, and its `New` cell says `not verified: no retirement row`.
+In the `--json` output that entry of `swaps` also has
+`replacement_status: "unknown"`; other entries do not have the key.
 
 `prepare` replaces the literal IDs that
 [`--audit-source`](retirements.md) reports as `retired` or `retiring` and

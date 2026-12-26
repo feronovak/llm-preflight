@@ -1569,7 +1569,7 @@ def format_audit_source(
     if unreadable:
         files_lines.append(
             f"Not audited: {counted(unreadable, 'file or folder', 'files or folders')} "
-            "that could not be opened or read as UTF-8 text, or are over the size limit."
+            "that could not be opened or read as UTF-8 text, or over the size limit."
         )
     if not audit["files_scanned"]:
         why = (

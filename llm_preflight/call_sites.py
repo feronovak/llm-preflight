@@ -692,8 +692,7 @@ def unplaced_note(
     if files := audit["files_unreadable"]:
         noun = "file or folder" if files == 1 else "files or folders"
         missed.append(
-            f"{files} {noun} that could not be opened or read as UTF-8 text, "
-            "or are over the size limit"
+            f"{files} {noun} that could not be opened or read as UTF-8 text, or over the size limit"
         )
     if not missed:
         return None

@@ -114,9 +114,13 @@ def ask(server):
         (HEAD, DELTA),
         (HEAD + b"data: ", b"x"),
         (b"HTTP/1.1 200 OK\r\n", b"X-Slow: 1\r\n"),
-        (b"HTTP/1.1 500 Down\r\nContent-Length: 9999\r\n\r\n", b"x"),
+        *(
+            (b"HTTP/1.1 %d No\r\nContent-Length: 9999\r\n\r\n" % status, b"x")
+            for status in (401, 403, 404, 429, 500)
+        ),
     ],
-    ids=["lines", "bytes without a newline", "headers", "error body"],
+    ids=["lines", "bytes without a newline", "headers"]
+    + [f"error body {status}" for status in (401, 403, 404, 429, 500)],
 )
 def test_dripped_reply_ends_at_the_deadline(monkeypatch, serve, dialed, first, drip):
     monkeypatch.setattr(security, "_ATTEMPT_SECONDS", 0.5)
@@ -142,6 +146,17 @@ def test_cut_reply_is_never_complete(monkeypatch, serve, dialed, first, drip):
     assert result["ok"] is False
     assert "deadline" in result["error"]
     assert not result.get("response")
+
+
+def test_a_stalled_tls_handshake_ends_at_the_deadline(monkeypatch, dialed):
+    monkeypatch.setattr(security, "_ATTEMPT_SECONDS", 0.1)
+    with socket.socket() as silent:  # the TCP connect succeeds, nothing answers
+        silent.bind(("127.0.0.1", 0))
+        silent.listen(1)
+        url = f"https://example.test:{silent.getsockname()[1]}/"
+
+        with pytest.raises(security.DeadlineExceeded):
+            security.open_public_url(urllib.request.Request(url), timeout=0.5)
 
 
 def test_a_longer_timeout_extends_the_deadline(monkeypatch, serve, dialed):

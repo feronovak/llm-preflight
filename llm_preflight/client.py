@@ -1041,13 +1041,15 @@ class ProviderClient(ABC):
                     **self._usage_fields(exc.usage, request_options),
                 }
             except urllib.error.HTTPError as exc:
+                status: int | None = exc.code
                 try:
                     body = exc.read(_ERROR_BODY_BYTES)
                 except (OSError, http.client.HTTPException) as cut:
-                    # The status classifies the failure, unless time ran out.
-                    body = str(cut).encode() if type(cut) is DeadlineExceeded else b""
+                    body = b""  # the status alone still classifies the failure
+                    if type(cut) is DeadlineExceeded:  # unless time ran out
+                        body, status = str(cut).encode(), None
                 detail = body.decode("utf-8", errors="replace")
-                category = _classify_failure(f"HTTP {exc.code}: {detail}", exc.code)
+                category = _classify_failure(f"HTTP {exc.code}: {detail}", status)
                 detail = _without_secrets(
                     detail,
                     _request_secrets(self.model, api_key),

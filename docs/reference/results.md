@@ -16,7 +16,8 @@ llm-preflight report results/run.json --output report.html
 llm-preflight report results/run.json --format markdown
 ```
 
-The renderer supports schema version 1 and rejects unknown major versions. It
+The renderer supports schema version 1 and rejects unknown major versions, an
+empty `models` list and a `null` `valid_output_rate` with exit 2. It
 recomputes the run decision from the result evidence, shows baseline
 comparability separately, and reports contract validity, request count,
 latency, usage, estimated cost, and pricing status/source/date. It never embeds
@@ -410,7 +411,8 @@ a contract and its routes; it does not certify production behaviour.
 
 `attest` refuses a result without schema-version-1 provenance, provenance that
 does not match its `evidence_sha256`, and a result it could not attest
-consistently, such as a `pass` decision without complete cost confidence.
+consistently, such as a `pass` decision without complete cost confidence or with
+a failed test. It also refuses a `null` `valid_output_rate`.
 With `--config`, it also refuses a config
 [the result did not run](../guides/proof-of-preflight.md).
 `attest --json` prints `path`, `record` and `origin_reason`, which says why

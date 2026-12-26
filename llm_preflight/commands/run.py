@@ -340,6 +340,7 @@ def execute(
             comparison.apply_current_limits(
                 config, source, args.environment_name or ran
             )
+            comparison.refuse_masked_text(config, replay_result)
         except ValueError as exc:
             parser.error(str(exc))
     # After the `--env` overlay, which may name its own `env_file`.

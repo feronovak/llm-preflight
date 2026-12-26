@@ -31,6 +31,8 @@ class Parser(argparse.ArgumentParser):
     """Report a usage error as one line plus a pointer to `--help`."""
 
     def error(self, message: str) -> NoReturn:
+        # The message repeats arguments, so a key pasted as one is masked.
+        message = str(redact_secrets(message))
         self.exit(
             2,
             f"{self.prog}: error: {message}\nrun {self.prog} --help for usage\n",

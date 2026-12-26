@@ -535,6 +535,35 @@ def test_glm_flash_reasoning_cannot_be_disabled(model):
         )
 
 
+def _moonshot_body(model, effort):
+    options = {"provider_options": {"moonshot": {"reasoning_effort": effort}}}
+    return create_client({"provider": "moonshot", "model": model}, 10).body(
+        "hi", options
+    )
+
+
+@pytest.mark.parametrize("effort", ["low", "medium", "high", "xhigh", "max"])
+def test_kimi_flash_takes_all_five_reasoning_efforts(effort):
+    assert _moonshot_body("kimi-k3.2-flash", effort)["reasoning_effort"] == effort
+
+
+@pytest.mark.parametrize(
+    "model,effort,levels",
+    [
+        ("kimi-k3.1-pro", "medium", "low, high, or max"),
+        ("kimi-k3.1-pro-highspeed", "xhigh", "low, high, or max"),
+        ("kimi-k3.2-flash", "minimal", "low, medium, high, xhigh, or max"),
+    ],
+)
+def test_kimi_effort_refusal_names_the_model_and_its_levels(model, effort, levels):
+    with pytest.raises(ValueError) as refusal:
+        _moonshot_body(model, effort)
+
+    assert str(refusal.value) == (
+        f"{model} requires reasoning_effort {levels}; remove thinking"
+    )
+
+
 PRICES = [
     ("zai", "glm-5.3-flash", 0.15, 0.50, 0.03, None),
     ("zai", "glm-5.3-flashx", 0.37, 1.25, 0.075, None),

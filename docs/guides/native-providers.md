@@ -332,7 +332,8 @@ the three commands above do not need a key or contact the provider.
   refused too; see the
   [configuration reference](../reference/configuration.md).
 - Kimi K3.1 always reasons. Use `low`, `high` or `max`; its fixed sampling
-  settings are omitted. The snapshot covers implicit caching with the default
+  settings are omitted. `kimi-k3.2-flash` also takes `medium` and `xhigh`.
+  The snapshot covers implicit caching with the default
   five-minute write retention. Other retention settings require a separately
   supported pricing path; this native path refuses them. Highspeed has its own
   input/output/write rates and shares the published $0.20 cache-read rate.

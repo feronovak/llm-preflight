@@ -639,11 +639,18 @@ def validate_native_request_options(
             raise ValueError(
                 "Kimi snapshot supports implicit 5m cache-write pricing only"
             )
-        if "thinking" in provider_options or provider_options.get(
-            "reasoning_effort", "max"
-        ) not in ("low", "high", "max"):
+        efforts = (
+            ("low", "medium", "high", "xhigh", "max")
+            if model_id in _LISTS["moonshot_five_efforts"]
+            else ("low", "high", "max")
+        )
+        if (
+            "thinking" in provider_options
+            or provider_options.get("reasoning_effort", "max") not in efforts
+        ):
             raise ValueError(
-                "Kimi K3.1 requires reasoning_effort low, high, or max; remove thinking"
+                f"{model_id} requires reasoning_effort {', '.join(efforts[:-1])}, "
+                f"or {efforts[-1]}; remove thinking"
             )
         if {
             "temperature",

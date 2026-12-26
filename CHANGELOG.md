@@ -81,6 +81,7 @@ All notable changes to this project are documented here.
 
 ### Fixed
 
+- `kimi-k3.2-flash` now takes `reasoning_effort` `medium` and `xhigh`, as Moonshot's [parameter reference](https://platform.kimi.ai/docs/api/models-overview) lists; before, they were refused. The refusal of a Moonshot effort now names the model and its levels. See [native providers](docs/guides/native-providers.md).
 - Breaking: `attest --force` no longer replaces the benchmark config with the record: an `--output` that names the config, given with `--config` or recorded in the result, is refused. Before, it replaced the config with the record and exited 0; now it exits 2 and writes nothing. See the [command reference](docs/reference/cli.md).
 - The `error:` line for a JSON file nested too deeply now names that file. Before, most commands printed Python's recursion text, which named no file. The exit code is unchanged.
 - Breaking: `--diff` and `--baseline`, and the MCP tool `diff_baseline`, no longer report `ok: true` when neither result has a model, so `--diff --ci` on two such results exits 1 (before, 0). Whenever no model is in both results, `warnings` now says `nothing was compared: no model is in both results`. See [baseline comparison JSON](docs/reference/results.md#baseline-comparison-json).

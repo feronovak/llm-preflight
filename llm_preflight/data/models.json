@@ -406,6 +406,7 @@
     "openai_no_temperature_prefixes": ["gpt-5.5-", "gpt-5.6-"],
     "openai_gpt6_prefixes": ["gpt-6-", "gpt-6.1-", "gpt-6.2-", "gpt-6.3-"],
     "openai_gpt56_standard_priced": ["gpt-5.6-luna", "gpt-5.6-terra", "gpt-5.6-sol", "gpt-5.6-cyber"],
+    "moonshot_five_efforts": ["kimi-k3.2-flash"],
     "minimax_adaptive_only": ["MiniMax-M3.1-Flash", "MiniMax-M4", "MiniMax-M4-Highspeed"],
     "mistral_greedy_top_p": ["mistral-large-4", "mistral-large-4-0"],
     "qwen_combined_output": ["qwen4-max", "qwen3.8-max", "qwen3.8-max-0902", "qwen3.8-flash"],

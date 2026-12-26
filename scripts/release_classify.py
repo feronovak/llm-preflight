@@ -395,8 +395,9 @@ def _changelog_reasons(head: str, version: str) -> list[str]:
 
 def _pin_reasons(path: str, base: str, head: str, base_version: str) -> list[str]:
     try:
-        before = _show(base, path).splitlines()
-        after = _show(head, path).splitlines()
+        # Line feeds only: other separators `splitlines` knows can hide a change.
+        before = _show(base, path).split("\n")
+        after = _show(head, path).split("\n")
     except ClassifierError:
         return [f"{path}: cannot be compared as text"]
     if len(before) != len(after):

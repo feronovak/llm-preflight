@@ -461,10 +461,10 @@ calls without `confirm_paid_run`, do not load environment files.
 
 The server reads that file only to look up keys. None of its values enter the
 process environment, so other names in it have no effect. A proxy or
-certificate variable (`HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, `NO_PROXY` in
-any letter case, `SSL_CERT_FILE`, `SSL_CERT_DIR`) refuses the run before
-anything is sent, unless the server's process already sets that exact name; then
-the server's value applies. The reply names the variables, never their values.
+certificate variable (`HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, `NO_PROXY`,
+`SSL_CERT_FILE`, `SSL_CERT_DIR`, all six in any letter case) refuses the run
+before anything is sent, unless the server's process already sets that exact
+name; then the server's value applies. The reply names the variables, never their values.
 To use a proxy or certificate, set it in the MCP server's own environment.
 
 ### Where keys may go

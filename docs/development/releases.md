@@ -62,7 +62,9 @@ locally; contributors are not asked to rate their pull requests.
   them; `tests/test_distribution.py` fails when one disagrees with the
   `action.yml` default. Find them again after a release with
   `grep -rn "<current version>" --exclude-dir=.git .`.
-  - `action.yml` (`package-version` default);
+  - `action.yml` (`package-version` default, and `PINNED_VERSION` with
+    `PINNED_SHA256` in the install step). The hash is the wheel's, from
+    `https://pypi.org/pypi/llm-preflight/<version>/json` after `published`;
   - `examples/github-actions/preflight.yml` and
     `examples/github-actions/retirement-fix-pr.yml`;
   - `docs/automation/github-action.md`, `docs/automation/ci.md` and
@@ -117,7 +119,8 @@ A release qualifies when every change since the previous `v*` tag is one of:
   (`test_pricing.py`, `test_retirements.py`, `test_model_updates.py`,
   `test_documentation.py`, `test_package.py`);
 - substituting the previous release's version in `action.yml`, `examples/`,
-  other documentation pages and `tests/test_distribution.py`.
+  other documentation pages and `tests/test_distribution.py`, and the
+  `PINNED_SHA256` value in `action.yml` that moves with a pin.
 
 A pin PR must stay a pure substitution. Each changed line differs from the
 base only in versions and, on the Action's own pin
@@ -125,9 +128,12 @@ line, its 40-hex commit SHA. Every new version equals the version of the tag
 the range starts from, every new SHA equals the commit of that tag, and on
 that line the SHA and the `# vX.Y.Z` comment move together: changing one
 without the other, or changing any other action's SHA, falls back to a manual
-tag. Write pinned text so it names the current pin and nothing
-else: do not add or move an older version (for example a history of earlier
-release defaults), because that would make the next range fail the check.
+tag. The one other value that may change is the 64-hex `PINNED_SHA256` in
+`action.yml`, and only when `PINNED_VERSION` changes too; the classifier does
+not check that it is the wheel's hash. Write pinned text so it names the current
+pin and nothing else: do not add or move an older version (for example a history
+of earlier release defaults), because that would make the next range fail the
+check.
 
 Any other change does not qualify, including a new feature, a `Breaking:`
 change of behaviour, anything under `.github/` or `scripts/`, and a dependency

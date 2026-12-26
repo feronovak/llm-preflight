@@ -13,7 +13,7 @@ from typing import Any, NamedTuple
 
 from .git import run_git, unopened_directories
 from .scan.audit import audit_source_text
-from .scan.files import SKIP_PARTS, SOURCE_SUFFIXES, display_path
+from .scan.files import SKIP_PARTS, display_path, is_source
 from .scan.positions import line_starts
 
 _REFERENCE = re.compile(r"[A-Za-z0-9._/@^~-]+\Z")
@@ -171,7 +171,7 @@ def _not_utf8(text: str) -> bool:
 
 def _audit_selects(relative: str, source: Path) -> bool:
     """Whether --audit-source would read this file: its suffix and skip list."""
-    return source.suffix.casefold() in SOURCE_SUFFIXES and not any(
+    return is_source(source) and not any(
         part in SKIP_PARTS for part in Path(relative).parts
     )
 

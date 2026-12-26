@@ -52,7 +52,13 @@ mitigation. Do not include active API keys.
   values in the process environment. A file that sets a proxy or certificate
   variable the server's process does not set is refused before anything is sent.
 - Custom provider URLs must use HTTP or HTTPS, include a host, and may not
-  embed credentials.
+  embed credentials. The host must resolve to public addresses only, and the
+  connection goes to an address that was checked; TLS still verifies the host
+  name. With a proxy, the proxy resolves the name, so this check cannot bind
+  what it connects to.
+- One request attempt ends after 30 minutes, or `timeout_seconds` if longer, so
+  an endpoint that sends its reply very slowly cannot hold a run open. Name
+  resolution is not covered by this limit.
 - `--audit-source` and `--change-plan` treat the inspected repository's Git
   configuration as untrusted. Git runs with its hooks, file-system monitor,
   filter drivers and object fetching disabled, also in submodules, and with

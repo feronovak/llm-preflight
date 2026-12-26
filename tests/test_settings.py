@@ -82,6 +82,16 @@ def _exit_and_error(
     return caught.value.code, capsys.readouterr().err
 
 
+def _assert_gate_refuses(
+    path: Path, capsys: pytest.CaptureFixture[str], message: str
+) -> None:
+    """Exit 3 alone proves nothing: `gate` also exits 3 when it has no record."""
+    with pytest.raises(SystemExit) as caught:
+        cli("gate", str(path), "--records", str(path.parent), "--json")
+    assert caught.value.code == 3
+    assert message in json.loads(capsys.readouterr().out)["why"]
+
+
 _UNKNOWN = [
     ({"repetition": 1}, "repetition"),
     ({"request": {"max_token": 9}}, "request.max_token"),
@@ -316,8 +326,7 @@ def test_wrong_type_names_the_setting(
     )
     assert f"'{setting}' must be" in json.dumps(reply)
 
-    code, _ = _exit_and_error(["gate", str(path), "--records", str(tmp_path)], capsys)
-    assert code == 3
+    _assert_gate_refuses(path, capsys, f"'{setting}' must be")
 
 
 @pytest.mark.parametrize(
@@ -371,8 +380,7 @@ def test_unknown_output_limit_name_is_refused(
     )
     assert f"'{setting}.max_tokens_parameter' must be" in json.dumps(reply)
     assert "do-not-print" not in json.dumps(reply)
-    code, _ = _exit_and_error(["gate", str(path), "--records", str(tmp_path)], capsys)
-    assert code == 3
+    _assert_gate_refuses(path, capsys, message)
 
 
 @pytest.mark.parametrize("name", ["max_tokens", "max_completion_tokens"])
@@ -499,8 +507,7 @@ def _assert_refused_before_a_request(
         tmp_path,
     )
     assert message in json.dumps(reply)
-    code, _ = _exit_and_error(["gate", str(path), "--records", str(tmp_path)], capsys)
-    assert code == 3
+    _assert_gate_refuses(path, capsys, message)
 
 
 def _rule_in(place: str, validation: dict[str, Any]) -> dict[str, Any]:

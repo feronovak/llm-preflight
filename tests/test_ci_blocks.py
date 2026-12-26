@@ -309,3 +309,44 @@ def test_vertex_dated_id_names_the_bundled_row(
 
     verdict = json.loads(out)["references"][0]["retirement"]
     assert verdict["alias_candidates"] == ["claude-opus-4-20250514"]
+
+
+@pytest.mark.parametrize("provider,model,status,expected", [CASES[0], CASES[1]])
+def test_an_oversized_file_keeps_a_held_retirement(
+    project, monkeypatch, capsys, provider, model, status, expected
+):
+    _overlay(project, provider, model)
+    (project / "src").mkdir()
+    (project / "src" / "app.py").write_text(f'MODEL = "{model}"\n', encoding="utf-8")
+    (project / "src" / "big.py").write_text(
+        " " * (2 * 1024 * 1024 + 1), encoding="utf-8"
+    )
+    monkeypatch.setattr(sys, "argv", ["llm-preflight", "--audit-source", "src", "--ci"])
+
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main()
+
+    out = capsys.readouterr().out
+    assert exit_info.value.code == expected, out
+    assert f"{provider}:{model} is {status}" in _exit_lines(out)[0]
+    assert "over the size limit" in out
+
+
+@pytest.mark.parametrize("age", [31, 91])
+def test_an_oversized_file_blocks_whatever_the_data_age(
+    project, monkeypatch, capsys, age
+):
+    _aged(monkeypatch, age)
+    (project / "src").mkdir()
+    (project / "src" / "app.py").write_text('MODEL = "gpt-old"\n', encoding="utf-8")
+    (project / "src" / "big.py").write_text(
+        " " * (2 * 1024 * 1024 + 1), encoding="utf-8"
+    )
+    monkeypatch.setattr(sys, "argv", ["llm-preflight", "--audit-source", "src", "--ci"])
+
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main()
+
+    out = capsys.readouterr().out
+    assert exit_info.value.code == 3, out
+    assert out.splitlines()[0].endswith(f"{age} days ago.")

@@ -4,7 +4,7 @@ import sys
 from llm_preflight import cli
 
 
-def test_interactive_doctor_loads_the_env_file(monkeypatch, tmp_path, capsys):
+def test_doctor_loads_the_env_file(monkeypatch, tmp_path, capsys):
     (tmp_path / "team.env").write_text("TEST_OPENAI_KEY=not-for-output\n")
     config = tmp_path / "benchmark.json"
     config.write_text(
@@ -16,7 +16,7 @@ def test_interactive_doctor_loads_the_env_file(monkeypatch, tmp_path, capsys):
     monkeypatch.setattr(
         sys,
         "argv",
-        ["llm-preflight", str(config), "--interactive", "--doctor", "--json"],
+        ["llm-preflight", str(config), "--doctor", "--json"],
     )
 
     cli.main()

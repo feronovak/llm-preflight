@@ -3675,3 +3675,45 @@ def test_attest_refuses_a_saved_pass_with_a_failed_test(
 
     assert code == 2
     assert "a PASSED record cannot list failed or warned tests" in err
+
+
+@pytest.mark.parametrize("kind", ["quick", "replay"])
+def test_attest_says_a_replay_or_quick_result_cannot_be_attested(
+    monkeypatch, capsys, tmp_path, kind
+):
+    monkeypatch.chdir(tmp_path)
+    if kind == "quick":
+        _run(monkeypatch, capsys, "--quick", "hi", "--models", "mock:m")
+    else:
+        config = {"prompt": "hi", "models": [{"provider": "mock", "model": "m"}]}
+        _run(monkeypatch, capsys, _config(tmp_path, config))
+        (first,) = (tmp_path / "results").glob("*.json")
+        _run(monkeypatch, capsys, "--replay", first.rename(tmp_path / "first.json"))
+    (saved,) = (tmp_path / "results").glob("*.json")
+
+    code, _, err = _run(monkeypatch, capsys, "attest", saved)
+
+    assert code == 2
+    assert "cannot be attested" in err
+    assert "--config" not in err.replace("as after --replay or --quick", "")
+
+
+def test_attest_still_takes_a_quick_result_with_an_equal_config(
+    monkeypatch, capsys, tmp_path
+):
+    monkeypatch.chdir(tmp_path)
+    _run(monkeypatch, capsys, "--quick", "hi", "--models", "mock:m")
+    (saved,) = (tmp_path / "results").glob("*.json")
+    config = {
+        "name": "quick",
+        "prompt": "hi",
+        "models": [{"provider": "mock", "model": "m"}],
+        "repetitions": 1,
+        "warmups": 0,
+    }
+
+    code, _, err = _run(
+        monkeypatch, capsys, "attest", saved, "--config", _config(tmp_path, config)
+    )
+
+    assert code == 0, err

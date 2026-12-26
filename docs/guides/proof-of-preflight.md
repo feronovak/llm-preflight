@@ -79,6 +79,8 @@ earlier version, is too old to compare and is refused too: run the check again.
 An earlier version may also have sent or judged the same config differently, so
 its result can be refused although the file has not changed: run the check again.
 Without `--config`, `attest` reads the config at the path the result records.
+A `--replay` or `--quick` result records none, so it cannot be attested that
+way: run the config itself and attest that result.
 The result also holds a digest of that file and of the prompt files and images
 it names. While they match, nothing else is compared, so an unchanged config
 attests even when another llm-preflight version would fingerprint it

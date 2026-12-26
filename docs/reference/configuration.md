@@ -162,6 +162,8 @@ The [schema](configuration-schema.md#models-data-file) lists every key.
   the same rows. The default file found by itself is not named. A part of the
   path that looks like a credential is masked there, and that command does not
   run as printed. The path is not part of an approval receipt.
+- Other output that names it as the models data file, and a usage error that
+  repeats it, show such a part as `[REDACTED]` too; the file is still read.
 - An invalid file exits 2 (an MCP tool returns an error). It is never ignored.
 - An approval receipt stops matching when a row starts or stops answering for a
   selected model. Rows for other models do not change the receipt, with two

@@ -542,6 +542,7 @@ PRICES = [
     ("anthropic", "claude-mythos-5-2", 8, 40, 0.20, None),
     ("moonshot", "kimi-k3.1-pro", 2, 10, 0.20, 2),
     ("moonshot", "kimi-k3.1-pro-highspeed", 4, 20, 0.20, 4),
+    ("moonshot", "kimi-k3.2-flash", 0.30, 1.20, 0.006, None),
     ("minimax", "MiniMax-M3.1-Flash", 0.15, 0.60, 0.015, None),
     ("minimax", "MiniMax-M3", 0.30, 1.20, 0.06, None),
     ("minimax", "MiniMax-M4", 0.80, 3.10, 0.05, None),
@@ -549,6 +550,20 @@ PRICES = [
     ("mistral", "mistral-large-4", 0.70, 2.10, 0.07, None),
     ("mistral", "mistral-large-4-0", 0.70, 2.10, 0.07, None),
 ]
+
+
+def test_kimi_flash_cache_writes_leave_the_cost_unknown():
+    from llm_preflight.pricing import apply_public_pricing
+
+    priced = apply_public_pricing({"provider": "moonshot", "model": "kimi-k3.2-flash"})
+    sample = {
+        "input_tokens": 1000,
+        "output_tokens": 100,
+    }
+
+    assert estimate_sample_cost(sample, priced) == pytest.approx(0.00042)
+    sample["cache_write_input_tokens"] = 100
+    assert estimate_sample_cost(sample, priced) is None
 
 
 @pytest.mark.parametrize(
@@ -578,6 +593,7 @@ def test_reviewed_native_prices_keep_cache_partitions_and_provenance(
         "MiniMax-M4-Highspeed": "2026-12-23",
         "kimi-k3.1-pro": "2026-12-21",
         "kimi-k3.1-pro-highspeed": "2026-12-21",
+        "kimi-k3.2-flash": "2026-12-26",
         "claude-mythos-5-1": "2026-12-23",
     }
     assert as_of == held_back.get(model, "2026-12-22")

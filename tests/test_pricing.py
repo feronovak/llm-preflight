@@ -963,6 +963,7 @@ def test_public_pricing_snapshot_is_reviewed_for_this_release():
         ("anthropic", "claude-mythos-5-1"): (10, 50, "2026-12-23"),
         ("moonshot", "kimi-k3.1-pro"): (2, 10, "2026-12-21"),
         ("moonshot", "kimi-k3.1-pro-highspeed"): (4, 20, "2026-12-21"),
+        ("moonshot", "kimi-k3.2-flash"): (0.3, 1.2, "2026-12-26"),
         ("minimax", "MiniMax-M3.1-Flash"): (0.15, 0.6, "2026-12-23"),
         ("minimax", "MiniMax-M3"): (0.3, 1.2, "2026-12-23"),
         ("minimax", "MiniMax-M4"): (0.8, 3.1, "2026-12-23"),

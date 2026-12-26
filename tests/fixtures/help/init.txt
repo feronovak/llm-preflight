@@ -1,4 +1,4 @@
-usage: llm-preflight init [-h] [--template {mock,provider}] [--provider PROVIDER] [--model MODEL] [--api-key-env API_KEY_ENV] [--env-file ENV_FILE] [--interactive] [--write-env-example] [--agent-instructions AGENT_INSTRUCTIONS] [--check] [--force] [path]
+usage: llm-preflight init [-h] [--template {mock,provider}] [--provider PROVIDER] [--model MODEL] [--api-key-env API_KEY_ENV] [--env-file ENV_FILE] [--write-env-example] [--agent-instructions AGENT_INSTRUCTIONS] [--check] [--force] [path]
 
 positional arguments:
  path
@@ -10,8 +10,6 @@ options:
  --model MODEL
  --api-key-env API_KEY_ENV
  --env-file ENV_FILE reference an existing env file relative to the new benchmark config
- --interactive prompt for a provider starter configuration and optional env-file
- reference
  --write-env-example
  --agent-instructions AGENT_INSTRUCTIONS
  opt in to a managed preflight block in this instruction file

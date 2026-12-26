@@ -53,10 +53,10 @@ for your own project with a
 | `typesafe` | `TYPESAFE_API_KEY` | Catalogue-only typed-decision (Jev); not text smoke |
 | `mock` | — | Local fixtures; no provider call |
 
-`catalog init` can include `openai`, `anthropic`, `gemini`, `xai`, `openrouter`,
+`discovery` can use `openai`, `anthropic`, `gemini`, `xai`, `openrouter`,
 `deepseek`, `qwen`, `typesafe`, `moonshot`, `minimax`, `mistral`, `meta`, and `cohere`.
 Z.ai supports configured native models; no documented metadata discovery
-endpoint is integrated. `foundry` and `bedrock` have no default URL and no discovery; `catalog init` refuses them.
+endpoint is integrated. `foundry` and `bedrock` have no default URL and no discovery.
 
 Bundled native prices apply to the reviewed default base URL. A different
 endpoint leaves the price unknown, including persisted official snapshots;
@@ -540,6 +540,5 @@ first-party routes we can price honestly:
 The [GitHub Marketplace Action guide](../automation/github-action.md) shows
 how to use a published package with its release-tag Action.
 
-See the [model catalogue](model-catalog.md) for discover → probe → smoke, and
-[`examples/frontier-candidates.json`](../../examples/frontier-candidates.json)
+See [`examples/frontier-candidates.json`](../../examples/frontier-candidates.json)
 for a current flagship example set.

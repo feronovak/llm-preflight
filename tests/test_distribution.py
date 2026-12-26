@@ -611,7 +611,7 @@ def test_action_paid_smoke_with_attest_off_writes_no_record(tmp_path):
     assert "## LLM Preflight" in (tmp_path / "summary.md").read_text()
 
 
-def test_action_paid_smoke_with_attest_writes_the_record_card_and_predicate(tmp_path):
+def test_action_paid_smoke_with_attest_writes_the_record_and_predicate(tmp_path):
     action = (ROOT / "action.yml").read_text()
     script = _action_script(action, "Run explicitly authorized paid smoke")
 
@@ -623,7 +623,6 @@ def test_action_paid_smoke_with_attest_writes_the_record_card_and_predicate(tmp_
     record_dir = runner_temp / "llm-preflight-record"
     assert outputs["record-dir"] == str(record_dir)
     assert sorted(path.name for path in record_dir.iterdir()) == [
-        "llm-preflight-card.svg",
         "llm-preflight-result.preflight.json",
     ]
     record = json.loads(Path(outputs["record"]).read_text())
@@ -634,9 +633,6 @@ def test_action_paid_smoke_with_attest_writes_the_record_card_and_predicate(tmp_
     ]
     assert json.loads(Path(outputs["predicate"]).read_text()) == record["predicate"]
     assert not Path(outputs["predicate"]).is_relative_to(record_dir)
-    card = (record_dir / "llm-preflight-card.svg").read_text()
-    assert ">INCONCLUSIVE<" in card
-    assert "llm-preflight verify llm-preflight-result.preflight.json" in card
 
 
 @pytest.mark.parametrize("blocked", ["record-already-there", "record-dir-is-a-file"])
@@ -1127,7 +1123,9 @@ def _install_step_run(tmp_path, version):
     """Run the install step with a stand-in `python` that records `pip`."""
     action = (ROOT / "action.yml").read_text()
     step = _action_step(action, "Install LLM Preflight")
-    pinned = dict(re.findall(r'^        (PINNED_\w+): "(.*)"$', step, re.MULTILINE))
+    pinned = dict(
+        re.findall(r'^        (PINNED_\w+): "([^"]*)"(?:  #.*)?$', step, re.MULTILINE)
+    )
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     command = bin_dir / "python"

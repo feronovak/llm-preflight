@@ -498,8 +498,7 @@ from the ID.
   inference-profile prefix (`us.`, `eu.`, `apac.`, `jp.`, `au.`, `ca.`,
   `us-gov.`, `global.`) to the base ID. A Region the page does not list for a
   model is `unknown`, never `retired`, and so is a Region-dated model where no
-  Region is known: `--audit-source`, recorded attestations and the
-  `report --format svg` card. No Bedrock row names a replacement, so `migrate`
+  Region is known: `--audit-source` and recorded attestations. No Bedrock row names a replacement, so `migrate`
   reports a retired or retiring one as `no_named_replacement` (`snapshot_stale`
   once the row is stale) and writes no candidate row for it. Rows: Claude
   Sonnet 4.5 (EOL 2027-04-08, or 2027-04-27 in `us-gov-east-1` and

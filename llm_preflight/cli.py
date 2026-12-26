@@ -12,14 +12,11 @@ from .redaction import redact_secrets
 
 _SUBCOMMANDS_EPILOG = """subcommands (run `<subcommand> --help` for its options):
   init            write a starter benchmark config
-  catalog         watch provider catalogs, prepare and test candidate plans
-  models          approve or remove permanent approved models
   migrate         plan a model migration
   report          render a saved result
   attest          write a portable in-toto record of a saved result
   verify          verify a saved result or attestation
   gate            decide whether a change may ship
-  canary          approve, run and compare canary checks
   draft-contract  draft a response contract from application code
   retirement-pr   prepare a model-retirement pull request
   pricing-refresh refresh catalog prices
@@ -61,76 +58,61 @@ class _Command(NamedTuple):
 
     target: str  # "module:function", loaded only when the command runs
     cancelled: str = common.NO_ARTIFACTS
-    hint: str | None = None  # how to answer a prompt without a terminal
     errors: tuple[type[Exception], ...] = common.ERRORS
-    replacement: str | None = None  # set on an alias that 3.0.0 removes
 
 
 _ATTEST = _Command(
     "llm_preflight.commands.attest:attest_main", "Cancelled.", errors=_RECORD_ERRORS
 )
 
-# Keyed by the words that select the command; its function gets `sys.argv[2:]`.
-_COMMANDS: dict[tuple[str, ...], _Command] = {
-    ("attest",): _ATTEST,
-    ("verify",): _ATTEST._replace(target="llm_preflight.commands.verify:verify_main"),
-    ("gate",): _ATTEST._replace(target="llm_preflight.commands.gate:gate_main"),
-    ("report",): _ATTEST._replace(target="llm_preflight.commands.report:report_main"),
-    ("canary",): _ATTEST._replace(
-        target="llm_preflight.commands.canary:canary_main",
-        cancelled="Cancelled. Requests already sent may be billed.",
-    ),
-    ("pricing-refresh",): _Command(
+# Each function gets `sys.argv[2:]`.
+_COMMANDS: dict[str, _Command] = {
+    "attest": _ATTEST,
+    "verify": _ATTEST._replace(target="llm_preflight.commands.verify:verify_main"),
+    "gate": _ATTEST._replace(target="llm_preflight.commands.gate:gate_main"),
+    "report": _ATTEST._replace(target="llm_preflight.commands.report:report_main"),
+    "pricing-refresh": _Command(
         "llm_preflight.commands.pricing_refresh:pricing_refresh_main",
         "Pricing refresh cancelled; no files changed.",
     ),
-    ("init",): _Command(
+    "init": _Command(
         "llm_preflight.commands.init:init_main",
         "Setup cancelled; no artifacts saved.",
-        "pass --provider, --model and --api-key-env to "
-        "init --template provider without --interactive",
     ),
-    ("catalog", "init"): _Command(
-        "llm_preflight.commands.catalog:catalog_main",
-        "Catalog setup cancelled; no files changed.",
-        "pass --providers LIST (or all), adding --replace for an existing workspace",
-    ),
-    ("catalog",): _Command(
-        "llm_preflight.commands.catalog:catalog_main", hint=common.IN_A_TERMINAL
-    ),
-    ("models",): _Command(
-        "llm_preflight.commands.catalog:models_main", hint=common.IN_A_TERMINAL
-    ),
-    ("migrate",): _Command("llm_preflight.commands.migrate:migrate_main"),
-    ("draft-contract",): _Command(
+    "migrate": _Command("llm_preflight.commands.migrate:migrate_main"),
+    "draft-contract": _Command(
         "llm_preflight.commands.draft_contract:draft_contract_main"
     ),
-    ("retirement-pr",): _Command(
+    "retirement-pr": _Command(
         "llm_preflight.commands.retirement_pr:retirement_pr_main",
         "Cancelled; files under --source may already be edited.",
-    ),
-    ("watch-new",): _Command(
-        "llm_preflight.commands.catalog:watch_new_alias",
-        hint=common.IN_A_TERMINAL,
-        replacement="catalog refresh",
-    ),
-    ("approve-model",): _Command(
-        "llm_preflight.commands.catalog:approve_model_main",
-        replacement="models approve",
     ),
 }
 
 
-def _run_command(name: str, command: _Command, argv: list[str]) -> None:
+# Without this a removed name reads as a missing config file.
+_REMOVED_COMMANDS = ("canary", "catalog", "models", "watch-new", "approve-model")
+_MIGRATION_NOTES = (
+    "https://github.com/feronovak/llm-preflight/blob/main/"
+    "docs/reference/cli.md#removed-in-300"
+)
+
+
+def _refuse_removed_command(name: str) -> None:
+    print(
+        f"{common.display_command()}: error: '{name}' was removed in 3.0.0; 2.x "
+        f"keeps it. See {_MIGRATION_NOTES}",
+        file=sys.stderr,
+    )
+    raise SystemExit(2)
+
+
+def _run_command(command: _Command, argv: list[str]) -> None:
     """Run a subcommand; every one reports its errors and interrupts here."""
-    if command.replacement:
-        common.removal_notice(name, f"{common.display_command()} {command.replacement}")
     try:
         module, _, function = command.target.partition(":")
         getattr(importlib.import_module(module), function)(argv)
-    except (KeyboardInterrupt, EOFError) as exc:
-        if command.hint is not None:
-            common.prompt_unanswered(exc, command.cancelled, command.hint)
+    except (KeyboardInterrupt, EOFError):
         print(command.cancelled, file=sys.stderr)
         raise SystemExit(130) from None
     except command.errors as exc:
@@ -151,10 +133,11 @@ def main() -> None:
         from llm_preflight import mcp
 
         mcp.main(["--help"], prog=f"{common.display_command()} mcp")
-    for words in (tuple(sys.argv[1:3]), tuple(sys.argv[1:2])):
-        if command := _COMMANDS.get(words):
-            _run_command(words[0], command, sys.argv[2:])
-            return
+    if sys.argv[1:] and sys.argv[1] in _REMOVED_COMMANDS:
+        _refuse_removed_command(sys.argv[1])
+    if command := _COMMANDS.get(sys.argv[1]) if len(sys.argv) > 1 else None:
+        _run_command(command, sys.argv[2:])
+        return
     parser = common.Parser(
         description=(
             "Local, cross-provider preflight for a model change: validate output, "
@@ -215,17 +198,7 @@ def main() -> None:
     common.add_require_fresh_argument(
         parser, "with --pricing-check, or --ci on an audit, doctor or dry run"
     )
-    parser.add_argument(
-        "--matrix", action="store_true", help="print model-by-profile quality matrix"
-    )
     parser.add_argument("--quick", help="run an ad hoc prompt without a config file")
-    parser.add_argument(
-        "--init",
-        nargs="?",
-        const=Path("benchmark.json"),
-        type=Path,
-        help="create a no-key mock benchmark configuration",
-    )
     parser.add_argument(
         "--models",
         help="comma-separated provider:model list for --quick; unprefixed IDs are OpenAI only",
@@ -241,11 +214,6 @@ def main() -> None:
         action="store_true",
         help="with --replay, send keys to any route the result names; "
         "treat the file as trusted input, like a config",
-    )
-    parser.add_argument(
-        "--changed-since",
-        type=Path,
-        help="run only models not present in a catalog JSON",
     )
     parser.add_argument(
         "--catalog",
@@ -288,10 +256,6 @@ def main() -> None:
         "--tests",
         dest="tests",
         help="comma-separated built-in/custom tests; agent-smoke is the recommended suite",
-    )
-    parser.add_argument(
-        "--profiles",
-        help="compatibility alias for --tests",
     )
     parser.add_argument(
         "--dry-run",
@@ -337,41 +301,16 @@ def main() -> None:
         help="stop after the first model with this failure type",
     )
     parser.add_argument(
-        "--fail-fast",
-        action="store_true",
-        help="compatibility alias for --stop-on any-fail",
-    )
-    parser.add_argument(
         "--prompt",
         dest="prompt_name",
         help="run one named custom prompt from the config",
     )
-    parser.add_argument(
-        "--interactive",
-        action="store_true",
-        help="guided paid-run selector with a separate cost confirmation",
-    )
-    parser.add_argument(
-        "--approve-to",
-        type=Path,
-        help="after an interactive saved run, offer passing models for approval here",
-    )
     common.add_models_data_argument(parser)
     args = parser.parse_args()
-    for old, given, use in (
-        ("--init", args.init is not None, f"{common.display_command()} init"),
-        ("--fail-fast", args.fail_fast, "--stop-on any-fail"),
-        ("--profiles", args.profiles is not None, "--tests"),
-    ):
-        if given:
-            common.removal_notice(old, use)
-    # --init and --diff read no model facts, so a broken overlay cannot stop them.
-    reads_models = args.init is None and not args.diff
     from . import model_data
 
-    overlay = (
-        common.load_models_data(parser, args.models_data) if reads_models else None
-    )
+    # --diff reads no model facts, so a broken overlay cannot stop it.
+    overlay = None if args.diff else common.load_models_data(parser, args.models_data)
     with model_data.applied(overlay):
         _run_main(parser, args)
 
@@ -382,7 +321,7 @@ def _require_fresh_has_effect(args: argparse.Namespace) -> bool:
     The order follows `_run_main`, then `run.execute`: the first mode that
     matches is the one.
     """
-    if args.init is not None or args.diff:
+    if args.diff:
         return False
     if args.audit_source:
         return bool(args.ci)
@@ -410,12 +349,6 @@ def _check_arguments(parser: argparse.ArgumentParser, args: argparse.Namespace) 
         parser.error("--fail-on-call-sites requires --audit-source and --ci")
     if args.trust_result_routes and not args.replay:
         parser.error("--trust-result-routes requires --replay")
-    if args.init is not None:
-        if args.audit_source:
-            parser.error("--init cannot be combined with --audit-source")
-        if args.config is not None:
-            parser.error("--init cannot be combined with a benchmark configuration")
-        return
     if args.no_env_file and args.env_file:
         parser.error("--no-env-file cannot be combined with --env-file")
     if args.change_plan and (args.quick or args.replay):
@@ -448,7 +381,7 @@ def _run_main(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None
     try:
         _check_arguments(parser, args)
         baseline_result = None
-        if args.baseline and args.init is None:
+        if args.baseline:
             from . import compare as comparison
 
             baseline_result = comparison.load_saved_result(args.baseline, "--baseline")
@@ -460,13 +393,7 @@ def _run_main(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None
         from .commands import run
 
         outcome = run.execute(parser, args)
-    except (KeyboardInterrupt, EOFError) as exc:
-        if args.interactive:
-            common.prompt_unanswered(
-                exc,
-                "Benchmark cancelled; saved exports were kept.",
-                f"{common.IN_A_TERMINAL} (saved exports were kept)",
-            )
+    except (KeyboardInterrupt, EOFError):
         print(common.NO_ARTIFACTS, file=sys.stderr)
         raise SystemExit(130) from None
     except common.ERRORS as exc:

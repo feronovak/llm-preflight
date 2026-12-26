@@ -1,7 +1,0 @@
-usage: llm-preflight catalog {init,refresh,prepare,probe,test} ...
-
-init [DIRECTORY] [--providers PROVIDERS] [--replace]
-refresh WATCH_CONFIG [watch options]
-prepare WATCH_CONFIG --against APPROVED --output CONFIG [--replace]
-probe WATCH_CONFIG [--models LIST] [--ledger PATH]
-test WATCH_CONFIG --approved APPROVED --output CONFIG [--replace]

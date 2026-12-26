@@ -24,7 +24,12 @@ from .model_data import (
     lookup_id,
 )
 from .pricing import has_public_price, valid_token_count
-from .providers import FOUNDRY_DEPLOYMENT_TYPES, PROVIDER_DEFAULTS, bedrock_region
+from .providers import (
+    FOUNDRY_DEPLOYMENT_TYPES,
+    PROVIDER_DEFAULTS,
+    PROVIDER_OPTION_SECTIONS,
+    bedrock_region,
+)
 from .redaction import REDACTED, credential_from_env, mask_base_url
 from .retirements import bundled_alias
 from .security import (
@@ -89,8 +94,7 @@ def _provider_options(options: dict[str, Any], provider: str) -> dict[str, Any]:
     configured = options.get("provider_options", {})
     if not isinstance(configured, dict):
         return {}
-    provider_keys = set(PROVIDER_DEFAULTS) | {"openai_compatible", "all"}
-    if any(key in provider_keys for key in configured):
+    if configured.keys() & PROVIDER_OPTION_SECTIONS:
         merged: dict[str, Any] = {}
         for section in ("all", provider):
             value = configured.get(section, {})
@@ -958,13 +962,6 @@ class ProviderClient(ABC):
     stop_reason_field = "stop_reason"
     complete_stop_reasons: frozenset[str] | None = None
     requires_stop_reason = False
-    # The value for a reply cut at the output limit.
-    length_stop_reason: str | None = None
-
-    def accept_length_stop(self) -> None:
-        """Count a length-limit stop as complete, for a capability probe."""
-        if self.complete_stop_reasons is not None and self.length_stop_reason:
-            self.complete_stop_reasons |= {self.length_stop_reason}
 
     def stop_reasons(self, event: dict[str, Any]) -> set[str]:
         """The reasons this event gives for the reply ending."""
@@ -1228,7 +1225,6 @@ class ProviderClient(ABC):
 class OpenAICompatibleClient(ProviderClient):
     stop_reason_field = "finish_reason"
     complete_stop_reasons = frozenset({"stop"})
-    length_stop_reason = "length"
     requires_complete_stream = True
 
     def terminal_event(self, event: dict[str, Any]) -> bool:
@@ -1524,7 +1520,7 @@ def _reject_responses_tool_call(payload: dict[str, Any]) -> None:
 
 
 class OpenAIResponsesClient(OpenAICompatibleClient):
-    """OpenAI's Responses endpoint, used first for capability probes."""
+    """OpenAI's Responses endpoint."""
 
     def endpoint(self) -> str:
         return self.model["base_url"].rstrip("/") + "/responses"
@@ -1639,12 +1635,6 @@ class AnthropicClient(ProviderClient):
     completion_evidence = frozenset({"message_delta", "message_stop"})
     complete_stop_reasons = frozenset({"end_turn", "stop_sequence"})
     requires_stop_reason = True
-
-    def __init__(self, model: dict[str, Any], timeout: float):
-        super().__init__(model, timeout)
-        # A probe of these models never counted a cut reply as complete.
-        if model["model"] not in _LISTS["anthropic_no_length_stop"]:
-            self.length_stop_reason = "max_tokens"
 
     def stop_reasons(self, event: dict[str, Any]) -> set[str]:
         if event.get("type") != "message_delta":
@@ -1762,7 +1752,6 @@ class GeminiClient(ProviderClient):
     requires_complete_stream = True
     stop_reason_field = "finishReason"
     complete_stop_reasons = frozenset({"STOP"})
-    length_stop_reason = "MAX_TOKENS"
 
     def stop_reasons(self, event: dict[str, Any]) -> set[str]:
         return {

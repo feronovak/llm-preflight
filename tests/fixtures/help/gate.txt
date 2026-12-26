@@ -1,4 +1,4 @@
-usage: llm-preflight gate [-h] --records PATH [PATH ...] [--max-age-days MAX_AGE_DAYS] [--repository OWNER/NAME] [--env ENVIRONMENT_NAME] [--smoke] [--prompt PROMPT_NAME] [--tests TESTS] [--profiles PROFILES] [--migration-check] [--json] [config]
+usage: llm-preflight gate [-h] --records PATH [PATH ...] [--max-age-days MAX_AGE_DAYS] [--repository OWNER/NAME] [--env ENVIRONMENT_NAME] [--smoke] [--prompt PROMPT_NAME] [--tests TESTS] [--migration-check] [--json] [config]
 
 Decide offline whether this tree has a fresh passing preflight: exit 0 pass, 1 blocked, 3 cannot
 decide
@@ -25,5 +25,4 @@ selection:
  --smoke one repetition per prompt
  --prompt PROMPT_NAME custom prompt
  --tests TESTS comma-separated built-in or custom tests
- --profiles PROFILES compatibility alias for --tests
  --migration-check the quick migration check

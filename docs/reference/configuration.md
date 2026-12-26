@@ -96,8 +96,7 @@ refuses any other `n` too, and `moonshot` refuses `n` entirely.
 
 For normal benchmarks, enter only the provider and model ID you intend to use.
 Do not copy catalogue internals such as `catalog_type`, `catalog_confidence`,
-or `adapter` into your JSON. The catalogue workflow discovers those details and
-keeps its compatibility evidence under `benchmarks/.llm-preflight/` automatically.
+or `adapter` into your JSON.
 
 Bundled prices are resolved when available. An unlisted model stays unpriced
 until reviewed rate evidence is supplied; do not copy zero prices into a live
@@ -159,19 +158,19 @@ The [schema](configuration-schema.md#models-data-file) lists every key.
   exceptions: a row for a selected model's named replacement changes it when it
   changes that replacement's status, and the dated rows a selected alias
   resolves through count as that model's rows.
-- The main command (audit, doctor, dry run, pricing check, runs, interactive),
+- The main command (audit, doctor, dry run, pricing check, runs),
   `migrate`, the retired-model warning of `init` (the default file only), the
   MCP tools `audit_source`, `validate_config`, `dry_run_plan`,
   `migrate_plan` and `run_preflight`, and the Action's `preflight` mode read it.
-  `attest`, `verify`, `gate`, `retirement-pr`, `canary`, `report`,
-  `pricing-refresh` and the `catalog` commands do not: a file in a pull request
+  `attest`, `verify`, `gate`, `retirement-pr`, `report` and
+  `pricing-refresh` do not: a file in a pull request
   must not clear the gate that judges it, or lower the cost an approval binds.
   Those commands keep the bundled rows. `attest` still seals results of a run
   that was costed with the file.
-- `--init` and `--diff` read no model rows.
+- `--diff` reads no model rows.
 
-For CI to see the file, commit it. If `.llm-preflight` is in your `.gitignore`
-(`catalog init` adds it), run `git add -f .llm-preflight/models.json`.
+For CI to see the file, commit it. If `.llm-preflight` is in your `.gitignore`,
+run `git add -f .llm-preflight/models.json`.
 
 ## Reuse an existing project env file
 
@@ -218,10 +217,9 @@ network endpoints are intentionally rejected. A route that sends a credential
 must use `https`: that is `api_key_env`, or a `headers` entry whose name contains
 `auth`, `key`, `token`, `secret`, `password` or `cookie` (for example
 `Authorization`, `X-Api-Key` or `X-Trace-Token`). The error names the field. A
-model route that breaks the rule makes `--dry-run`, the plan stage of an
-interactive run (before the run confirmation), `canary approve`, `canary run` and
-the MCP `dry_run_plan` tool stop with a config error (exit 2) before any
-request; in a non-interactive live run that model fails before any request and
+model route that breaks the rule makes `--dry-run` and the MCP
+`dry_run_plan` tool stop with a config error (exit 2) before any
+request; in a live run that model fails before any request and
 the run exits 1; `--doctor` does not check it.
 Every command that resolves `discovery` sources refuses a source that breaks it
 before any request: the benchmark, `--dry-run`, `--catalog` and `--pricing-check`
@@ -343,7 +341,7 @@ disagrees with its validator.
 ## Presets, aliases, and environments
 
 Presets translate intent into provider-aware options. Available presets are
-`json`, `no-reasoning`, `low-latency`, and `structured`. Explicit request values, `max_tokens` included, win over top-level and prompt preset defaults. A config with neither `request` nor `presets` sends temperature 0 and 256 output tokens; with presets and no `request`, presets expand onto an empty request, so temperature is the provider default unless a preset such as `low-latency` sets it. A prompt preset fills only keys left unset, under both `--prompt` and `--tests`. A prompt `provider_options` object replaces that dict; top-level presets then fill only the defaults that object left unset. A built-in test runs the same every time: its own presets expand into its own request, which replaces those keys of the run request, a `provider_options` object as a whole. So `strict-json-extraction` sends temperature 0 and 256 output tokens, turns reasoning off on OpenRouter and hides returned thoughts on Gemini, whatever the run request sets; it leaves other providers' reasoning settings as they are. One exception: when the run has a Mistral Large 4 route, a built-in test that sets `provider_options` also keeps the run request's `provider_options.mistral.top_p` (its own preset value wins), because that model refuses temperature 0 without `top_p` 1. Nothing else carries over, and runs without that route are unchanged.
+`json`, `no-reasoning`, `low-latency`, and `structured`. Explicit request values, `max_tokens` included, win over top-level and prompt preset defaults. When a `provider_options` object has no provider name or `all` among its keys, the options in it are sent with what the `json`, `structured` and `no-reasoning` presets add. A config with neither `request` nor `presets` sends temperature 0 and 256 output tokens; with presets and no `request`, presets expand onto an empty request, so temperature is the provider default unless a preset such as `low-latency` sets it. A prompt preset fills only keys left unset, under both `--prompt` and `--tests`. A prompt `provider_options` object replaces that dict; top-level presets then fill only the defaults that object left unset. A built-in test runs the same every time: its own presets expand into its own request, which replaces those keys of the run request, a `provider_options` object as a whole. So `strict-json-extraction` sends temperature 0 and 256 output tokens, turns reasoning off on OpenRouter and hides returned thoughts on Gemini, whatever the run request sets; it leaves other providers' reasoning settings as they are. One exception: when the run has a Mistral Large 4 route, a built-in test that sets `provider_options` also keeps the run request's `provider_options.mistral.top_p` (its own preset value wins), because that model refuses temperature 0 without `top_p` 1. Nothing else carries over, and runs without that route are unchanged.
 
 All native providers use a safe default output limit of 256 tokens when neither
 `max_output_tokens` nor `max_tokens` is set. Set an explicit limit for tasks

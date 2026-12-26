@@ -1,4 +1,4 @@
-usage: llm-preflight [-h] [--version] [--output-dir OUTPUT_DIR] [--no-save] [--json] [--env ENVIRONMENT_NAME] [--smoke] [--migration-check] [--doctor] [--pricing-check] [--baseline BASELINE] [--ci] [--require-fresh-data] [--matrix] [--quick QUICK] [--init [INIT]] [--models MODELS] [--diff BASELINE CURRENT] [--replay REPLAY] [--trust-result-routes] [--changed-since CHANGED_SINCE] [--catalog] [--audit-source AUDIT_SOURCE] [--to MODEL] [--all] [--fail-on-call-sites] [--change-plan [REF]] [--contract-check] [--tests TESTS] [--profiles PROFILES] [--dry-run] [--approval-receipt APPROVAL_RECEIPT] [--approval-note APPROVAL_NOTE] [--approval-expires-at APPROVAL_EXPIRES_AT] [--replace-approval-receipt] [--verify-approval-receipt VERIFY_APPROVAL_RECEIPT] [--no-env-file] [--env-file ENV_FILE] [--stop-on {api-error,test-fail,any-fail}] [--fail-fast] [--prompt PROMPT_NAME] [--interactive] [--approve-to APPROVE_TO] [--models-data MODELS_DATA] [config]
+usage: llm-preflight [-h] [--version] [--output-dir OUTPUT_DIR] [--no-save] [--json] [--env ENVIRONMENT_NAME] [--smoke] [--migration-check] [--doctor] [--pricing-check] [--baseline BASELINE] [--ci] [--require-fresh-data] [--quick QUICK] [--models MODELS] [--diff BASELINE CURRENT] [--replay REPLAY] [--trust-result-routes] [--catalog] [--audit-source AUDIT_SOURCE] [--to MODEL] [--all] [--fail-on-call-sites] [--change-plan [REF]] [--contract-check] [--tests TESTS] [--dry-run] [--approval-receipt APPROVAL_RECEIPT] [--approval-note APPROVAL_NOTE] [--approval-expires-at APPROVAL_EXPIRES_AT] [--replace-approval-receipt] [--verify-approval-receipt VERIFY_APPROVAL_RECEIPT] [--no-env-file] [--env-file ENV_FILE] [--stop-on {api-error,test-fail,any-fail}] [--prompt PROMPT_NAME] [--models-data MODELS_DATA] [config]
 
 Local, cross-provider preflight for a model change: validate output, latency, usage, and estimated cost before production.
 
@@ -23,9 +23,7 @@ options:
  or --dry-run, for retirement verdicts (1 retired, 3 retiring)
  --require-fresh-data with --pricing-check, or --ci on an audit, doctor or dry run, fail on
  stale data instead of warning
- --matrix print model-by-profile quality matrix
  --quick QUICK run an ad hoc prompt without a config file
- --init [INIT] create a no-key mock benchmark configuration
  --models MODELS comma-separated provider:model list for --quick; unprefixed IDs are OpenAI
  only
  --diff BASELINE CURRENT
@@ -33,8 +31,6 @@ options:
  --trust-result-routes
  with --replay, send keys to any route the result names; treat the file as
  trusted input, like a config
- --changed-since CHANGED_SINCE
- run only models not present in a catalog JSON
  --catalog discover and print selected models without benchmarking them
  --audit-source AUDIT_SOURCE
  statically audit literal model IDs in a repository without provider
@@ -49,7 +45,6 @@ options:
  requests
  --tests TESTS comma-separated built-in/custom tests; agent-smoke is the recommended
  suite
- --profiles PROFILES compatibility alias for --tests
  --dry-run safe preview: print resolved models, tests, request count, and cost
  without generation
  --approval-receipt APPROVAL_RECEIPT
@@ -67,25 +62,18 @@ options:
  --env-file ENV_FILE load environment variables from this file instead of .env.production
  --stop-on {api-error,test-fail,any-fail}
  stop after the first model with this failure type
- --fail-fast compatibility alias for --stop-on any-fail
  --prompt PROMPT_NAME run one named custom prompt from the config
- --interactive guided paid-run selector with a separate cost confirmation
- --approve-to APPROVE_TO
- after an interactive saved run, offer passing models for approval here
  --models-data MODELS_DATA
  model rows that replace bundled ones; defaults to .llm-
  preflight/models.json when present
 
 subcommands (run `<subcommand> --help` for its options):
  init write a starter benchmark config
- catalog watch provider catalogs, prepare and test candidate plans
- models approve or remove permanent approved models
  migrate plan a model migration
  report render a saved result
  attest write a portable in-toto record of a saved result
  verify verify a saved result or attestation
  gate decide whether a change may ship
- canary approve, run and compare canary checks
  draft-contract draft a response contract from application code
  retirement-pr prepare a model-retirement pull request
  pricing-refresh refresh catalog prices

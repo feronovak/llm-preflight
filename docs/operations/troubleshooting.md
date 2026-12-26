@@ -20,22 +20,21 @@ The activation command is for POSIX shells; PowerShell uses
 your operating system's Python venv support or use an existing managed Python
 environment. Python 3.10 or newer is required.
 
-## `catalog` is an unrecognized command
+## A command or flag was removed
 
-Your shell may be using an older installation. Activate the environment used
-to run the tool, then upgrade the published package:
+3.0.0 removed several commands and flags, such as `catalog` and `--interactive`.
+See [Removed in 3.0.0](../reference/cli.md#removed-in-300). If your shell is
+running an older or newer installation than you expect, check it:
 
 ```bash
-python3 -m pip install --upgrade llm-preflight
 llm-preflight --version
-llm-preflight catalog --help
+python3 -m llm_preflight --version
+llm-preflight --help
 ```
 
-If the module and console command disagree, compare
-`python3 -m llm_preflight --version` with `llm-preflight --version`: the shell
-may resolve a console script from another environment. For development from a
-source checkout, use the separate [contributor setup](../../CONTRIBUTING.md).
-Do not run `pip install .` from an arbitrary application directory.
+For development from a source checkout, use the separate
+[contributor setup](../../CONTRIBUTING.md). Do not run `pip install .` from an
+arbitrary application directory.
 
 ## The local demo says PASS and then inconclusive
 
@@ -61,40 +60,12 @@ Replace `benchmark.json` with your actual config. Resolve missing evidence and
 review the new bounds before authorizing another provider run. A diagnostic
 pass does not change the saved run. See [pricing and safety](../guides/pricing-and-safety.md).
 
-## Catalogue refresh says API keys are missing
-
-The message lists missing key names and the `.env.production` file used by the
-workspace. Configure the keys there or in the shell. To reuse a project file,
-create the catalogue workspace beside it; `catalog init` links the existing
-file instead of copying credentials. Do not paste key values into an issue.
-
-## A workspace already exists
-
-`catalog init` asks before changing discovery settings. Enter keeps the
-workspace. Confirming rewrite preserves approved models, keys and saved results.
-
 ## A model returns HTTP 404
 
 The model may be unavailable to this account, use the wrong endpoint, or be
 retired. Inspect the exact provider/model/route with `--doctor --json` and the
 [retirement evidence](../guides/retirements.md). A 404 alone does not prove
-retirement. Do not approve the failed route; remove it from permanent state
-with `models remove PROVIDER:MODEL --approved APPROVED` when applicable.
-
-## The catalogue says “Needs one probe”
-
-Provider metadata does not establish a usable request shape. For a model you
-are considering, this **potentially billable** command asks for selection and
-confirmation before sending one minimal request:
-
-```bash
-llm-preflight catalog probe benchmarks/watch.json
-```
-
-If you are not considering it, leave it alone. Image, audio, typed-decision
-and other incompatible routes do not belong in the generic text suite.
-Credential failure is not recorded as a model retirement. See the
-[catalogue workflow](../guides/model-catalog.md).
+retirement. Remove the failed route from your config.
 
 ## A model fails JSON or numeric validation
 
@@ -103,22 +74,6 @@ Inspect the failed case, prompt and consumer parsing policy. Preserve the
 validator unless the application contract itself is deliberately changing.
 Prove accepted/rejected examples locally with `--contract-check` before
 reviewing and authorizing a new live test. See [output contracts](../guides/output-contracts.md).
-
-## I skipped approval or want to add a passing model later
-
-Substitute the exact model ID and saved passing result. This changes local
-approval state; it does not make a provider request:
-
-```bash
-llm-preflight models approve PROVIDER:MODEL --from RESULT.json --approved APPROVED.json
-```
-
-## I want to re-test approved models
-
-`approved.json` is state, not a runnable benchmark config. Use
-`catalog test WATCH.json --approved APPROVED.json --output approved-tests.json`
-to build a plan. Preview with `llm-preflight approved-tests.json --dry-run`, then separately
-review and authorize execution; an interactive run asks for confirmation.
 
 ## A benchmark is already running for this results folder
 

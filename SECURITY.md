@@ -16,9 +16,6 @@ mitigation. Do not include active API keys.
   `.env.production` file.
 - The CLI does not execute `.env.production` as shell code.
 - Catalog output removes custom request headers.
-- The local catalogue capability ledger records model compatibility outcomes and
-  safe request options, not probe response text or credentials; it is created
-  with owner-only permissions where the platform supports them.
 - Result artifacts redact every custom request-header value in the saved
   configuration. In the error saved for a failed request, header values, the
   API key, and the path segments and query values of a non-public `base_url`

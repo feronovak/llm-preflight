@@ -416,7 +416,6 @@ def test_mcp_release_notes_and_security_boundary_are_current():
     assert "`--doctor` — validate config, keys, model resolution" in feature_map
     assert "Schema-versioned agent decision contract" in feature_map
     assert "Opt-in, versioned agent-instruction block" in feature_map
-    assert "Catalog-to-smoke eligibility" in feature_map
     assert "Official pricing snapshots for named public model IDs" in feature_map
     assert "no-spend tool hints and workflow resource" in feature_map
     assert "registry manifest and repository plugin skill" in feature_map
@@ -457,7 +456,6 @@ def test_docs_match_the_2_10_0_workflow_and_current_workflow_pin():
     model_change = (ROOT / "docs/guides/model-change.md").read_text()
     assert "## Common jobs" in model_change
     assert "docs/guides/model-change.md#common-jobs" in readme
-    assert "catalog prepare benchmarks/watch.json" in model_change
     assert "## Safety boundary" in readme
     assert f"llm-preflight=={_published_version()}" in workflow
     assert (
@@ -613,7 +611,7 @@ def test_visitor_docs_stamp_json_evidence_and_release_scope_are_current():
             assert "`retirements` decision" in step
 
     safe_demo = (ROOT / "docs/getting-started/safe-demo.md").read_text()
-    assert "llm-preflight init live.json --template provider --interactive" in safe_demo
+    assert "llm-preflight init live.json --template provider" in safe_demo
     assert safe_demo.count("**Last reviewed:**") == 1
     ci = (ROOT / "docs/automation/ci.md").read_text()
 
@@ -694,7 +692,6 @@ def test_positioning_stays_local_and_decisions_and_reference_stay_public():
     gitignore = (ROOT / ".gitignore").read_text()
 
     assert "## Choose your path" in readme
-    assert "docs/guides/model-catalog.md" in readme
     assert "No preflight, no merge." in readme
     assert "A signed record" not in readme
     assert (
@@ -982,15 +979,6 @@ def test_build_rating_defines_expiry_gate_five_and_the_verdict_split():
     )
 
 
-def test_changelog_canary_recovery_starts_the_new_ledger_on_the_seeding_run():
-    changelog = " ".join((ROOT / "CHANGELOG.md").read_text().split())
-    section = changelog.split("## 2.32.4")[1].split("## 2.32.3")[0]
-    before_baseline, after_baseline = section.split("move the old baseline away")
-
-    assert "--start-ledger" not in before_baseline
-    assert "`--start-ledger`" in after_baseline.split("`canary accept`")[0]
-
-
 def test_readme_new_section_names_what_2_34_1_changes_for_users():
     readme = (ROOT / "README.md").read_text().split("## New")[1].split("\n## ")[0]
     words = " ".join(readme.split())
@@ -1160,7 +1148,7 @@ def test_proof_of_preflight_guide_explains_the_record_commands_and_reason_codes(
     ):
         assert heading in guide
     assert "30 days" in guide and "gh attestation verify" in guide
-    for flag in ("--prompt", "--tests", "--profiles", "--env", "--migration-check"):
+    for flag in ("--prompt", "--tests", "--env", "--migration-check"):
         assert f"`{flag}" in guide, flag
     assert "`--repository OWNER/NAME`" in guide and "`GITHUB_REPOSITORY`" in guide
     assert "GitHub Enterprise Cloud" in guide
@@ -1169,7 +1157,6 @@ def test_proof_of_preflight_guide_explains_the_record_commands_and_reason_codes(
 def test_record_docs_separate_the_result_and_the_sealed_evidence_digests():
     results = " ".join((ROOT / "docs/reference/results.md").read_text().split())
     guide = " ".join((ROOT / "docs/guides/proof-of-preflight.md").read_text().split())
-    reports = " ".join((ROOT / "docs/guides/reports.md").read_text().split())
     configuration_row = results.split("| `predicate.configuration` |", 1)[1]
     configuration_row = configuration_row.split("| `", 1)[0]
 
@@ -1189,7 +1176,6 @@ def test_record_docs_separate_the_result_and_the_sealed_evidence_digests():
     assert "without recomputing the checksum fails integrity" in guide
     assert "does not cover `checkedAt`" in guide
     assert "Only a signature checked with `gh attestation verify`" in guide
-    assert "labelled `result evidence`" in reports
 
 
 def test_mcp_gate_schema_names_every_gate_reason_code():
@@ -1228,7 +1214,7 @@ def test_proof_of_preflight_guide_is_linked_from_every_entry_point():
         ].lower()
     )
     assert "(guides/proof-of-preflight.md)" in index
-    assert "`attestation.py`" in feature_map and "`report --format svg`" in feature_map
+    assert "`attestation.py`" in feature_map
     action_row = feature_map.split("GitHub Marketplace Action", 1)[1].split("\n")[0]
     assert "`attest`" in action_row and "`sign`" in action_row
     assert "docs/guides/proof-of-preflight.md" in docmap
@@ -1306,74 +1292,7 @@ def test_report_gallery_gate_demo_blocks_without_ci_evidence(monkeypatch):
     assert decision["records"] == []
 
 
-def test_default_template_interactive_and_cli_communication_examples(tmp_path):
-    import shlex
-
-    guide = (ROOT / "docs/guides/interactive-runs.md").read_text()
-    walkthrough = guide.split("## Default template walkthrough", 1)[1].split(
-        "\n## ", 1
-    )[0]
-    communication = guide.split("## CLI JSON communication", 1)[1].split("\n## ", 1)[0]
-    config_path = tmp_path / "benchmark.json"
-
-    def execute(command, *, answers=None):
-        arguments = shlex.split(command)
-        assert arguments.pop(0) == "llm-preflight"
-        if arguments == ["init"]:
-            arguments.append(str(config_path))
-        else:
-            assert arguments[0] == "benchmark.json"
-            arguments[0] = str(config_path)
-        return subprocess.run(
-            [sys.executable, "-m", "llm_preflight", *arguments],
-            cwd=ROOT,
-            input=answers,
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-
-    commands = (
-        re.search(r"```bash\n(.*?)\n```", walkthrough, re.DOTALL).group(1).splitlines()
-    )
-    initialized = execute(commands[0])
-    assert initialized.returncode == 0, initialized.stderr
-    config = json.loads(config_path.read_text())
-    assert config["prompt"] == "Reply with ok."
-    assert config["validation"] == {"exact": "ok"}
-    assert {model["provider"] for model in config["models"]} == {"mock"}
-    interactive = execute(commands[1], answers="all\n\n\n4\nr\ny\n")
-    assert interactive.returncode == 3, interactive.stdout + interactive.stderr
-    assert "Tests: config prompt" in interactive.stdout
-    assert "Run local mock benchmark?" in interactive.stdout
-    assert "API OK / TEST OK" in interactive.stdout
-    assert "Decision: inconclusive (exit 3)" in interactive.stdout
-
-    commands = (
-        re.search(r"```bash\n(.*?)\n```", communication, re.DOTALL)
-        .group(1)
-        .splitlines()
-    )
-    excerpts = [
-        json.loads(block)
-        for block in re.findall(r"```json\n(.*?)\n```", communication, re.DOTALL)
-    ]
-    assert len(commands) == len(excerpts) == 2
-
-    def assert_excerpt(actual, expected):
-        for key, value in expected.items():
-            if isinstance(value, dict):
-                assert_excerpt(actual[key], value)
-            else:
-                assert actual[key] == value
-
-    for command, excerpt, status in zip(commands, excerpts, (0, 3), strict=True):
-        result = execute(command)
-        assert result.returncode == status, result.stdout + result.stderr
-        assert_excerpt(json.loads(result.stdout), excerpt)
-
-
-def test_readme_embeds_both_current_terminal_recordings():
+def test_readme_embeds_the_current_terminal_recording():
     readme = (ROOT / "README.md").read_text()
     introduction = readme.split("## Observed results on a support-routing contract", 1)[
         0
@@ -1383,15 +1302,9 @@ def test_readme_embeds_both_current_terminal_recordings():
         r"llm-preflight/main/docs/images/([^)]+)\)",
         introduction,
     )
-    assert embedded == [
-        "contract-check-session.gif",
-        "default-template-evidence-session.gif",
-    ]
+    assert embedded == ["contract-check-session.gif"]
     for name in embedded:
         assert (ROOT / "docs/images" / name).read_bytes().startswith(b"GIF89a")
-    assert "contract-break.svg" not in introduction
-    gallery = (ROOT / "examples/reports/README.md").read_text()
-    assert "../../docs/images/contract-break.svg" in gallery
 
 
 def test_readme_contract_check_demo_passes_then_fails_when_billing_becomes_sales(
@@ -1616,7 +1529,7 @@ def test_visual_specification_covers_images_and_machine_style():
     import xml.etree.ElementTree as ET
 
     spec = (ROOT / "docs/development/visual-assets.md").read_text()
-    for folder in ("docs/images", "tests/fixtures/cards", "examples/vision"):
+    for folder in ("docs/images", "examples/vision"):
         for path in (ROOT / folder).iterdir():
             if path.suffix in {".svg", ".gif", ".png", ".mp4"}:
                 assert path.stem in spec, path
@@ -2267,7 +2180,6 @@ def test_release_guides_describe_available_2_23_features():
         "docs/README.md",
         "docs/guides/native-providers.md",
         "docs/guides/current-snapshots.md",
-        "docs/guides/model-catalog.md",
     ):
         page = (ROOT / relative).read_text()
         assert "unpublished 2.23.0" not in page, relative
@@ -2391,15 +2303,6 @@ def _help_flags(argv, monkeypatch, capsys):
         [],
         ["init"],
         ["pricing-refresh"],
-        ["catalog", "init"],
-        ["catalog", "probe"],
-        ["catalog", "refresh"],
-        ["catalog", "prepare"],
-        ["catalog", "test"],
-        ["watch-new"],
-        ["approve-model"],
-        ["models", "approve"],
-        ["models", "remove"],
         ["migrate"],
         ["retirement-pr"],
         ["attest"],
@@ -2464,46 +2367,6 @@ def test_pages_pin_the_current_published_version(page, pin):
     assert pin.format(v=version) in (ROOT / page).read_text()
 
 
-def test_canary_template_permissions_pinned_and_no_repo_write():
-    text = (ROOT / "examples/github-actions/canary.yml").read_text()
-    permissions = text.split("\npermissions:\n", 1)[1].split("\n\n", 1)[0]
-
-    assert sorted(line.strip() for line in permissions.splitlines()) == [
-        "actions: read",
-        "contents: read",
-        "issues: write",
-    ]
-    assert text.count("\npermissions:") == 1
-    uses = re.findall(r"uses: (\S+)", text)
-    assert uses
-    for reference in uses:
-        assert re.fullmatch(r"[\w.-]+/[\w./-]+@[0-9a-f]{40}", reference), reference
-    for write in ("git push", "git commit", "gh pr ", "contents: write"):
-        assert write not in text
-    assert "retention-days: 90" in text
-    restore = text.split("Restore the previous ledger", 1)[1].split("- name:", 1)[0]
-    assert "unzip -l previous.zip" in restore
-    assert "cron:" in text and "start_ledger:" in text
-    assert "group: llm-preflight-canary" in text
-    assert "llm-preflight-canary" in text.split("gh issue create", 1)[1]
-
-
-def test_canary_template_pins_the_first_release_with_canary_or_later():
-    first = "2.27.0"
-    published = _published_version()
-    version = max(first, published, key=lambda v: tuple(map(int, v.split("."))))
-    text = (ROOT / "examples/github-actions/canary.yml").read_text()
-    guide = (ROOT / "docs/guides/canary.md").read_text()
-
-    assert f'python -m pip install "llm-preflight=={version}"' in text
-    assert re.findall(r"llm-preflight==([\d.]+)", text) == [version]
-    assert "need llm-preflight 2.27.0 or later" in " ".join(guide.split())
-    assert "MCP server and the plugin have no canary" in " ".join(guide.split())
-    assert "docs/guides/canary.md" in (
-        ROOT / "docs/automation/github-action.md"
-    ).read_text().replace("../guides/canary.md", "docs/guides/canary.md")
-
-
 def test_release_docs_describe_the_registry_publish():
     page = " ".join((ROOT / "docs/development/releases.md").read_text().split())
     contributing = (ROOT / "CONTRIBUTING.md").read_text()
@@ -2529,13 +2392,6 @@ def test_readme_and_docs_home_lead_to_the_claude_code_plugin():
     assert "](automation/claude-code-plugin.md)" in index
 
 
-def test_docs_index_links_canary_and_draft_contract_guides():
-    index = (ROOT / "docs/index.md").read_text()
-
-    assert "](guides/canary.md)" in index
-    assert "](guides/draft-contract.md)" in index
-
-
 def test_draft_contract_run_section_is_installed_package_safe():
     draft = (ROOT / "docs/guides/draft-contract.md").read_text()
     run_section = draft.split("## Run it")[1].split("## Which model")[0]
@@ -2545,11 +2401,9 @@ def test_draft_contract_run_section_is_installed_package_safe():
 
 
 def test_docs_name_the_meta_provider_in_the_lists_it_belongs_to():
-    cli_reference = (ROOT / "docs/reference/cli.md").read_text()
     results = (ROOT / "docs/reference/results.md").read_text()
     providers = (ROOT / "docs/guides/native-providers.md").read_text()
 
-    assert "`minimax`, `mistral`, `meta`, `cohere`; not `zai`" in cli_reference
     assert "MiniMax, Mistral, Meta, Foundry, Bedrock" in results
     assert "The `meta` provider needs 2.29.0 or later." in providers
 

@@ -65,8 +65,7 @@ locally; contributors are not asked to rate their pull requests.
   - `action.yml` (`package-version` default, and `PINNED_VERSION` with
     `PINNED_SHA256` in the install step). The hash is the wheel's, from
     `https://pypi.org/pypi/llm-preflight/<version>/json` after `published`;
-  - `examples/github-actions/preflight.yml`,
-    `examples/github-actions/canary.yml` and
+  - `examples/github-actions/preflight.yml` and
     `examples/github-actions/retirement-fix-pr.yml`;
   - `docs/automation/github-action.md`, `docs/automation/ci.md` and
     `docs/automation/mcp.md`;
@@ -75,7 +74,7 @@ locally; contributors are not asked to rate their pull requests.
     the `# vX.Y.Z` comment, taking it from `git rev-parse vX.Y.Z^{commit}`
     after `published`;
   - `docs/getting-started/project-integration.md`;
-  - `docs/guides/canary.md` and `docs/guides/native-providers.md`;
+  - `docs/guides/native-providers.md`;
   - the pinned-version assertions in `tests/test_distribution.py` and
     `tests/test_package.py`; `tests/test_documentation.py` reads the pin from
     `action.yml`.

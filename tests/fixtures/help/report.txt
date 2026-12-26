@@ -1,4 +1,4 @@
-usage: llm-preflight report [-h] [--format {html,markdown,svg}] [--record RECORD] [--output OUTPUT] result
+usage: llm-preflight report [-h] [--format {html,markdown}] [--output OUTPUT] result
 
 Render a safe offline report from saved result JSON
 
@@ -7,9 +7,6 @@ positional arguments:
 
 options:
  -h, --help show this help message and exit
- --format {html,markdown,svg}
- offline HTML report, compact GitHub-flavored Markdown summary, or self-
- contained SVG card
- --record RECORD with --format svg: this result's preflight record, for its valid-until
- date
+ --format {html,markdown}
+ offline HTML report or compact GitHub-flavored Markdown summary
  --output OUTPUT write to this path instead of standard output

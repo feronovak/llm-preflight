@@ -1,0 +1,161 @@
+"""What 3.0.0 removed, and what has to keep working without it."""
+
+import json
+import sys
+from datetime import date
+from pathlib import Path
+
+import pytest
+
+from llm_preflight import cli, plan, reporting
+from llm_preflight.approval import create_approval_receipt
+from llm_preflight.commands.init import _provider_starter_config
+
+ROOT = Path(__file__).parents[1]
+ANCHOR = "docs/reference/cli.md#removed-in-300"
+REMOVED_COMMANDS = ["canary", "catalog", "models", "watch-new", "approve-model"]
+REMOVED_FLAGS = [
+    ["--interactive"],
+    ["--approve-to", "approved.json"],
+    ["--matrix"],
+    ["--changed-since", "catalog.json"],
+    ["--init"],
+    ["--profiles", "json"],
+    ["--fail-fast"],
+]
+MOCK = {"provider": "mock", "model": "local", "response": "ok"}
+
+
+def _run(monkeypatch, capsys, *argv):
+    monkeypatch.setattr(sys, "argv", ["llm-preflight", *argv])
+    code = 0
+    try:
+        cli.main()
+    except SystemExit as exit_:
+        code = exit_.code
+    captured = capsys.readouterr()
+    return code, captured.out, captured.err
+
+
+@pytest.mark.parametrize("arguments", [[], ["run", "benchmark.json", "--help"]])
+@pytest.mark.parametrize("command", REMOVED_COMMANDS)
+def test_removed_command_points_to_the_migration_notes(
+    monkeypatch, tmp_path, capsys, command, arguments
+):
+    monkeypatch.chdir(tmp_path)
+
+    code, out, err = _run(monkeypatch, capsys, command, *arguments)
+
+    assert (code, out) == (2, "")
+    (line,) = err.splitlines()
+    assert f"'{command}' was removed in 3.0.0; 2.x keeps it." in line
+    assert line.endswith(ANCHOR)
+    assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        *(["benchmark.json", *flag] for flag in REMOVED_FLAGS),
+        ["init", "starter.json", "--interactive"],
+        ["gate", "benchmark.json", "--records", ".", "--profiles", "json"],
+    ],
+    ids=" ".join,
+)
+def test_removed_flag_is_an_unknown_option(monkeypatch, tmp_path, capsys, argv):
+    monkeypatch.chdir(tmp_path)
+
+    code, _, err = _run(monkeypatch, capsys, *argv)
+
+    assert code == 2
+    assert "error: unrecognized arguments: --" in err
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_migration_section_lists_every_removed_name():
+    page = (ROOT / "docs/reference/cli.md").read_text(encoding="utf-8")
+    section = page.split("\n## Removed in 3.0.0\n", 1)[1]
+    changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+    unreleased = changelog.split("\n## Unreleased\n", 1)[1].split("\n## ", 1)[0]
+    names = [
+        *REMOVED_COMMANDS,
+        *(flag[0] for flag in REMOVED_FLAGS),
+        "report --format svg",
+        "smoke_eligibility",
+    ]
+
+    for name in names:
+        assert f"`{name}" in section, name
+        assert f"`{name}" in unreleased, name
+
+
+def test_plan_hash_is_unchanged_without_eligibility():
+    # The value `main` produced before the eligibility report was removed.
+    built = plan.dry_run_plan(
+        {
+            "benchmark": "b",
+            "prompt": "hi",
+            "models": [{"provider": "mock", "model": "local"}],
+        },
+        today=date(2026, 10, 9),
+    )
+
+    receipt = create_approval_receipt(
+        built, note="n", expires_at="2099-01-01T00:00:00+00:00"
+    )
+
+    assert (
+        receipt["plan_sha256"]
+        == (
+            "94d707c4d35e029a534361f9fb999ff20f1a7227dedf43206c18a51e54330ae3"  # pragma: allowlist secret
+        )
+    )
+
+
+@pytest.mark.parametrize(
+    "model",
+    [
+        {"provider": "typesafe", "model": "jev-latest"},
+        {"provider": "openai", "model": "pictures", "catalog_type": "image"},
+    ],
+    ids=["jev", "image"],
+)
+def test_dry_run_warns_about_a_model_a_live_run_refuses(model):
+    built = plan.dry_run_plan({"prompt": "hi", "models": [MOCK, model]})
+
+    assert built["configuration_warnings"] == [
+        {
+            "provider": model["provider"],
+            "model": model["model"],
+            "message": "not a text model; a live run refuses it",
+        }
+    ]
+    assert "a live run refuses it" in reporting.format_dry_run_plan(built)
+
+
+def test_catalog_flag_prints_models_without_their_headers(
+    monkeypatch, tmp_path, capsys
+):
+    config = tmp_path / "benchmark.json"
+    headers = {"X-Team": "fixture-header-value"}
+    config.write_text(
+        json.dumps({"prompt": "hi", "models": [{**MOCK, "headers": headers}]})
+    )
+
+    code, out, _ = _run(monkeypatch, capsys, str(config), "--catalog")
+
+    assert code == 0
+    (row,) = json.loads(out)
+    assert (row["provider"], row["model"]) == ("mock", "local")
+    assert "headers" not in row
+    assert "fixture-header-value" not in out
+
+
+def test_mistral_large_4_starter_passes_its_own_budget_check(monkeypatch):
+    monkeypatch.setenv("MISTRAL_API_KEY", "test")
+
+    starter = _provider_starter_config(
+        "mistral", "mistral-large-4-0", "MISTRAL_API_KEY"
+    )
+
+    plan.check_budget(starter)

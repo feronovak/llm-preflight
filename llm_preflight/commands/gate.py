@@ -63,20 +63,14 @@ def gate_main(argv: list[str]) -> None:
     )
     selection.add_argument("--prompt", dest="prompt_name", help="custom prompt")
     selection.add_argument("--tests", help="comma-separated built-in or custom tests")
-    selection.add_argument("--profiles", help="compatibility alias for --tests")
     selection.add_argument(
         "--migration-check", action="store_true", help="the quick migration check"
     )
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
-    if args.profiles is not None:
-        common.removal_notice("--profiles", "--tests")
-    if args.profiles and args.tests:
-        parser.error("--profiles cannot be combined with --tests")
-    tests = args.tests or args.profiles
-    if args.migration_check and (tests or args.prompt_name):
+    if args.migration_check and (args.tests or args.prompt_name):
         parser.error("--migration-check cannot be combined with --tests or --prompt")
-    if tests and args.prompt_name:
+    if args.tests and args.prompt_name:
         parser.error("--tests cannot be combined with --prompt")
     report = gate(
         args.config,
@@ -85,7 +79,7 @@ def gate_main(argv: list[str]) -> None:
         args.max_age_days,
         selection={
             "prompt": args.prompt_name,
-            "tests": canonical_test_selector(tests) if tests else None,
+            "tests": canonical_test_selector(args.tests) if args.tests else None,
             "environment": args.environment_name,
             "migrationCheck": args.migration_check,
             "smoke": args.smoke,

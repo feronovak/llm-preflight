@@ -7,50 +7,16 @@ import shlex
 import shutil
 import subprocess
 import sys
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 import pytest
 
 from llm_preflight import cli, reporting, retirements, runner
 from llm_preflight import plan as planning
-from llm_preflight.commands import canary as canary_commands
 from llm_preflight.commands import common
 from llm_preflight.commands import init as init_command
 from llm_preflight.commands import run as run_command
-from llm_preflight.config import load_prepared_config
-
-
-def test_interactive_selection_accepts_providers_families_profiles_and_repetitions(
-    monkeypatch,
-):
-    models = [
-        {"provider": "openai", "model": "gpt-5.5"},
-        {"provider": "openai", "model": "gpt-5.4-mini"},
-        {"provider": "openrouter", "model": "qwen/qwen3.7-plus"},
-        {"provider": "openrouter", "model": "deepseek/deepseek-v4-pro"},
-    ]
-    monkeypatch.setattr(
-        "llm_preflight.catalog.resolve_models", lambda config, **_: models
-    )
-    answers = iter(["openai,openrouter/qwen", "1,4", "2", "", "y"])
-
-    selected = common.interactive_selection(
-        {"prompt": "test", "models": models, "repetitions": 5},
-        input_fn=lambda prompt: next(answers),
-        output_fn=lambda text: None,
-    )
-
-    config, profiles = selected
-    assert [model["model"] for model in config["models"]] == [
-        "gpt-5.5",
-        "gpt-5.4-mini",
-        "qwen/qwen3.7-plus",
-    ]
-    assert config["discovery"] == []
-    assert config["repetitions"] == 2
-    assert config["suite_repetitions"] == 2
-    assert profiles == "quick-migration-check,numeric-instruction-check"
 
 
 def test_audit_source_is_a_no_config_no_spend_json_command(
@@ -167,26 +133,6 @@ def test_change_plan_is_git_aware_and_does_not_load_credentials(
     assert output["change_plan"]["changed_files"] == ["app.py"]
     assert output["change_plan"]["paid_work_authorized"] is False
     assert output["recommended_commands"][-1].endswith("--dry-run --json")
-
-
-def test_catalog_probe_uses_the_main_cli_environment_file_switches(
-    monkeypatch, tmp_path
-):
-    config = tmp_path / "watch.json"
-    config.write_text(
-        '{"prompt":"Reply with ok",'
-        '"models":[{"provider":"mock","model":"local","response":"ok"}]}'
-    )
-    loaded = []
-    monkeypatch.setattr(
-        common,
-        "load_config_env_file",
-        lambda config_path, args: loaded.append((config_path, args.no_env_file)),
-    )
-
-    catalog_commands.catalog_main(["probe", str(config), "--no-env-file"])
-
-    assert loaded == [(config, True)]
 
 
 def test_config_env_file_reference_is_loaded_when_no_cli_override(
@@ -369,178 +315,6 @@ def test_dry_run_writes_and_verifies_a_non_authorizing_approval_receipt(
     }
 
 
-def test_interactive_selection_can_cancel(monkeypatch):
-    monkeypatch.setattr(
-        "llm_preflight.catalog.resolve_models",
-        lambda config, **_: [{"provider": "openai", "model": "gpt-5.5"}],
-    )
-    answers = iter(["all", "", "", "", "n"])
-
-    selected = common.interactive_selection(
-        {"prompt": "test", "models": [{"model": "gpt-5.5"}]},
-        input_fn=lambda prompt: next(answers),
-        output_fn=lambda text: None,
-    )
-
-    assert selected is None
-
-
-def test_interactive_all_selects_functional_tests_but_not_load(monkeypatch):
-    models = [{"provider": "mock", "model": "local", "response": "ok"}]
-    monkeypatch.setattr(
-        "llm_preflight.catalog.resolve_models", lambda config, **_: models
-    )
-    answers = iter(["all", "all", "", "4", "n"])
-    output = []
-
-    selected = common.interactive_selection(
-        {"prompt": "test", "models": models},
-        input_fn=lambda prompt: next(answers),
-        output_fn=output.append,
-    )
-
-    assert selected is None
-    assert any(
-        "Tests: quick-migration-check, exact-routing-check, structured-output-check, numeric-instruction-check"
-        in line
-        for line in output
-    )
-
-
-def test_interactive_selection_recommends_agent_smoke(monkeypatch):
-    models = [{"provider": "mock", "model": "local", "response": "ok"}]
-    monkeypatch.setattr(
-        "llm_preflight.catalog.resolve_models", lambda config, **_: models
-    )
-    answers = iter(["all", "agent-smoke", "", "", "n"])
-    prompts = []
-    output = []
-
-    selected = common.interactive_selection(
-        {"prompt": "test", "models": models},
-        input_fn=lambda prompt: (prompts.append(prompt), next(answers))[1],
-        output_fn=output.append,
-    )
-
-    assert selected is None
-    assert any("Recommended: agent-smoke" in line for line in output)
-    assert any("numbers/names/agent-smoke/all" in prompt for prompt in prompts)
-
-
-def test_interactive_selection_clears_screen_at_start(monkeypatch):
-    monkeypatch.setattr(
-        "llm_preflight.catalog.resolve_models",
-        lambda config, **_: [{"provider": "openai", "model": "gpt-5.5"}],
-    )
-    answers = iter(["all", "", "", "", "n"])
-    cleared = []
-
-    common.interactive_selection(
-        {"prompt": "test", "models": [{"model": "gpt-5.5"}]},
-        input_fn=lambda prompt: next(answers),
-        output_fn=lambda text: None,
-        clear_fn=lambda: cleared.append(True),
-    )
-
-    assert cleared == [True]
-
-
-def test_interactive_selection_can_color_distinct_sections(monkeypatch):
-    monkeypatch.setattr(
-        "llm_preflight.catalog.resolve_models",
-        lambda config, **_: [{"provider": "openai", "model": "gpt-5.5"}],
-    )
-    output = []
-    answers = iter(["all", "", "", "", "n"])
-
-    common.interactive_selection(
-        {"prompt": "test", "models": [{"model": "gpt-5.5"}]},
-        input_fn=lambda prompt: next(answers),
-        output_fn=output.append,
-        color=True,
-        clear_fn=lambda: None,
-    )
-
-    assert any("\x1b[" in line and "Models" in line for line in output)
-    assert any("\x1b[" in line and "1." in line for line in output)
-    assert any("\x1b[" in line and "Repetitions" in line for line in output)
-    assert any("\x1b[" in line and "Cancelled." in line for line in output)
-
-
-def test_interactive_selection_separates_repetitions_section(monkeypatch):
-    monkeypatch.setattr(
-        "llm_preflight.catalog.resolve_models",
-        lambda config, **_: [{"provider": "openai", "model": "gpt-5.5"}],
-    )
-    output = []
-    answers = iter(["all", "", "", "", "n"])
-
-    common.interactive_selection(
-        {"prompt": "test", "models": [{"model": "gpt-5.5"}]},
-        input_fn=lambda prompt: next(answers),
-        output_fn=output.append,
-        clear_fn=lambda: None,
-    )
-
-    assert "=== Repetitions ===" in output
-
-
-def test_interactive_selection_lists_and_selects_named_custom_prompt(monkeypatch):
-    monkeypatch.setattr(
-        "llm_preflight.catalog.resolve_models",
-        lambda config, **_: [{"provider": "openai", "model": "gpt-5.5"}],
-    )
-    output = []
-    answers = iter(["all", "csv-review", "", "", "y"])
-
-    selected = common.interactive_selection(
-        {
-            "prompts": [
-                {"name": "csv-review", "prompt": "Review this CSV"},
-                {"name": "long-summary", "prompt": "Summarize this document"},
-            ],
-            "models": [{"model": "gpt-5.5"}],
-        },
-        input_fn=lambda prompt: next(answers),
-        output_fn=output.append,
-    )
-
-    config, profiles = selected
-    assert profiles == "csv-review"
-    assert "prompt_name" not in config
-    assert any("csv-review" in line for line in output)
-    assert any("long-summary" in line for line in output)
-
-
-def test_interactive_selection_numbers_custom_prompts_after_builtin_profiles(
-    monkeypatch,
-):
-    monkeypatch.setattr(
-        "llm_preflight.catalog.resolve_models",
-        lambda config, **_: [{"provider": "openai", "model": "gpt-5.5"}],
-    )
-    output = []
-    answers = iter(["all", "1,11,12", "1", "", "y"])
-
-    selected = common.interactive_selection(
-        {
-            "prompts": [
-                {"name": "csv-review", "prompt": "Review this CSV"},
-                {"name": "source-to-quiz", "prompt": "Make a quiz"},
-            ],
-            "models": [{"model": "gpt-5.5"}],
-        },
-        input_fn=lambda prompt: next(answers),
-        output_fn=output.append,
-    )
-
-    config, profiles = selected
-    assert profiles == "quick-migration-check,csv-review,source-to-quiz"
-    assert config["repetitions"] == 1
-    assert any("11. csv-review" in line for line in output)
-    assert any("12. source-to-quiz" in line for line in output)
-
-
 def test_main_selects_named_custom_prompt_non_interactively(
     monkeypatch, tmp_path, capsys
 ):
@@ -572,41 +346,6 @@ def test_main_selects_named_custom_prompt_non_interactively(
 
     assert captured_config["prompt_name"] == "csv-review"
     assert captured_config["prompt"] == "Review this CSV"
-    assert capsys.readouterr().out.strip() == "rendered"
-
-
-def test_main_allows_profiles_to_mix_builtin_and_custom_prompts(
-    monkeypatch, tmp_path, capsys
-):
-    monkeypatch.chdir(tmp_path)
-    config = tmp_path / "benchmark.json"
-    config.write_text(
-        '{"prompts":[{"name":"csv-review","prompt":"Review this CSV"}],'
-        '"models":[{"model":"fake"}]}'
-    )
-    captured = {}
-    result = {"models": [{"summary": {"failed": 0}}]}
-
-    def fake_run(value, **kwargs):
-        captured.update(value=value, kwargs=kwargs)
-        return result
-
-    monkeypatch.setattr("llm_preflight.runner.run_benchmark", fake_run)
-    monkeypatch.setattr(
-        "llm_preflight.runner.save_result", lambda *args: tmp_path / "result.json"
-    )
-    monkeypatch.setattr(
-        "llm_preflight.reporting.console_report", lambda *args, **kwargs: "rendered"
-    )
-    monkeypatch.setattr(
-        sys,
-        "argv",
-        ["llm-preflight", str(config), "--profiles", "classification,csv-review"],
-    )
-
-    cli.main()
-
-    assert captured["kwargs"]["profile_selector"] == "classification,csv-review"
     assert capsys.readouterr().out.strip() == "rendered"
 
 
@@ -643,32 +382,6 @@ def test_main_allows_tests_alias_for_profiles(monkeypatch, tmp_path, capsys):
     assert capsys.readouterr().out.strip() == "rendered"
 
 
-def test_main_rejects_profiles_and_tests_together(monkeypatch, tmp_path, capsys):
-    config = tmp_path / "benchmark.json"
-    config.write_text('{"prompt":"hello","models":[{"model":"fake"}]}')
-    monkeypatch.setattr(
-        sys,
-        "argv",
-        [
-            "llm-preflight",
-            str(config),
-            "--profiles",
-            "chat-fast",
-            "--tests",
-            "reasoning",
-        ],
-    )
-
-    try:
-        cli.main()
-    except SystemExit as exc:
-        assert exc.code == 2
-    else:
-        raise AssertionError("expected parser error")
-
-    assert "--profiles cannot be combined with --tests" in capsys.readouterr().err
-
-
 def test_version_flag_prints_package_version(monkeypatch, capsys):
     monkeypatch.setattr(sys, "argv", ["llm-preflight", "--version"])
 
@@ -679,20 +392,6 @@ def test_version_flag_prints_package_version(monkeypatch, capsys):
     from llm_preflight import __version__
 
     assert capsys.readouterr().out.strip() == f"llm-preflight {__version__}"
-
-
-def test_help_lists_tests_before_profiles(monkeypatch, capsys):
-    monkeypatch.setattr(sys, "argv", ["llm-preflight", "--help"])
-
-    try:
-        cli.main()
-    except SystemExit as exc:
-        assert exc.code == 0
-    else:
-        raise AssertionError("expected help to exit")
-
-    output = capsys.readouterr().out
-    assert output.index("--tests") < output.index("--profiles")
 
 
 def test_help_describes_smoke_as_a_reduced_run(monkeypatch, capsys):
@@ -775,7 +474,7 @@ def test_migration_check_requires_a_benchmark_configuration(monkeypatch, capsys)
 
 def test_main_init_creates_a_no_key_mock_benchmark(monkeypatch, tmp_path, capsys):
     config_path = tmp_path / "first-benchmark.json"
-    monkeypatch.setattr(sys, "argv", ["llm-preflight", "--init", str(config_path)])
+    monkeypatch.setattr(sys, "argv", ["llm-preflight", "init", str(config_path)])
 
     cli.main()
 
@@ -795,7 +494,6 @@ def test_main_init_creates_a_no_key_mock_benchmark(monkeypatch, tmp_path, capsys
     assert config["warmups"] == 0
     output = capsys.readouterr().out
     assert "Created" in output
-    assert f"Explore interactively: llm-preflight {config_path} --interactive" in output
 
 
 def test_main_init_prints_module_commands_when_run_with_python_module(
@@ -805,7 +503,7 @@ def test_main_init_prints_module_commands_when_run_with_python_module(
     monkeypatch.setattr(
         sys,
         "argv",
-        [str(Path(cli.__file__)), "--init", str(config_path)],
+        [str(Path(cli.__file__)), "init", str(config_path)],
     )
 
     cli.main()
@@ -815,16 +513,12 @@ def test_main_init_prints_module_commands_when_run_with_python_module(
         f"Run the no-key demo: python3 -m llm_preflight {config_path} --no-save"
         in output
     )
-    assert (
-        f"Explore interactively: python3 -m llm_preflight {config_path} --interactive"
-        in output
-    )
 
 
 def test_main_init_refuses_to_overwrite_a_config(monkeypatch, tmp_path, capsys):
     config_path = tmp_path / "benchmark.json"
     config_path.write_text('{"prompt":"keep this"}\n')
-    monkeypatch.setattr(sys, "argv", ["llm-preflight", "--init", str(config_path)])
+    monkeypatch.setattr(sys, "argv", ["llm-preflight", "init", str(config_path)])
 
     with pytest.raises(SystemExit) as exc_info:
         cli.main()
@@ -1061,47 +755,6 @@ def test_result_exit_code_fails_closed_for_an_unknown_decision_state():
     assert common.result_exit_code({"decision": {"state": "unexpected"}}) == 1
 
 
-def test_models_approve_refuses_an_inconclusive_result(monkeypatch, tmp_path, capsys):
-    result_path = tmp_path / "result.json"
-    approved = tmp_path / "approved.json"
-    result_path.write_text(
-        json.dumps(
-            {
-                "decision": {"state": "inconclusive"},
-                "models": [
-                    {
-                        "provider": "mock",
-                        "model": "local",
-                        "summary": {"requests": 1, "failed": 0},
-                        "samples": [{"valid_output": True}],
-                    }
-                ],
-            }
-        )
-    )
-    monkeypatch.setattr(
-        sys,
-        "argv",
-        [
-            "llm-preflight",
-            "models",
-            "approve",
-            "mock:local",
-            "--from",
-            str(result_path),
-            "--approved",
-            str(approved),
-        ],
-    )
-
-    with pytest.raises(SystemExit) as exc_info:
-        cli.main()
-
-    assert exc_info.value.code == 2
-    assert not approved.exists()
-    assert "inconclusive" in capsys.readouterr().err
-
-
 def test_init_provider_template_is_safe_and_writes_no_secret(monkeypatch, tmp_path):
     config_path = tmp_path / "benchmark.json"
     monkeypatch.setattr(
@@ -1170,33 +823,6 @@ def test_init_provider_template_can_reference_an_existing_env_file(
     config = json.loads(config_path.read_text())
     assert config["env_file"] == "credentials/team.env"
     assert "TEAM_OPENAI_KEY=" not in config_path.read_text()
-
-
-def test_init_interactive_provider_setup_collects_config_and_env_reference(
-    monkeypatch, tmp_path
-):
-    config_path = tmp_path / "with space" / "benchmark.json"
-    answers = iter(
-        [
-            str(config_path),
-            "openai",
-            "gpt-test",
-            "TEAM_OPENAI_KEY",
-            "credentials/team.env",
-        ]
-    )
-    monkeypatch.setattr("builtins.input", lambda _prompt: next(answers))
-    monkeypatch.setattr(
-        sys,
-        "argv",
-        ["llm-preflight", "init", "--template", "provider", "--interactive"],
-    )
-
-    cli.main()
-
-    config = json.loads(config_path.read_text())
-    assert config["env_file"] == "credentials/team.env"
-    assert config["models"][0]["api_key_env"] == "TEAM_OPENAI_KEY"
 
 
 def test_init_provider_template_requires_complete_noninteractive_options(
@@ -1568,264 +1194,6 @@ def test_init_fails_cleanly_without_hard_link_support(monkeypatch, tmp_path, cap
     assert list(tmp_path.iterdir()) == []
 
 
-def test_interactive_selection_shows_request_and_cost_estimate(monkeypatch):
-    models = [
-        {
-            "provider": "openai",
-            "model": "gpt-5.5",
-            "input_cost_per_million": 1,
-            "output_cost_per_million": 2,
-        }
-    ]
-    monkeypatch.setattr(
-        "llm_preflight.catalog.resolve_models", lambda config, **_: models
-    )
-    output = []
-    answers = iter(["all", "", "2", "", "n"])
-
-    common.interactive_selection(
-        {
-            "prompt": "hello world",
-            "models": models,
-            "request": {"max_output_tokens": 10},
-            "warmups": 0,
-        },
-        input_fn=lambda prompt: next(answers),
-        output_fn=output.append,
-    )
-
-    assert any(
-        "Requests: 2 nominal; up to 4 with 2 attempts" in line for line in output
-    )
-    assert any("$0.000044" in line for line in output)
-
-
-def test_interactive_selection_explains_functional_tests_request_breakdown(monkeypatch):
-    monkeypatch.setattr(
-        "llm_preflight.catalog.resolve_models",
-        lambda config, **_: [{"provider": "openai", "model": "gpt-5.5"}],
-    )
-    output = []
-    answers = iter(["all", "all", "1", "", "n"])
-
-    common.interactive_selection(
-        {"prompt": "test", "models": [{"model": "gpt-5.5"}], "warmups": 0},
-        input_fn=lambda prompt: next(answers),
-        output_fn=output.append,
-    )
-
-    assert any("quick-migration-check: 3" in line for line in output)
-    assert not any("concurrency-health-check:" in line for line in output)
-    assert any(
-        "Requests: 18 nominal; up to 36 with 2 attempts" in line for line in output
-    )
-    breakdown_index = output.index("Request breakdown per model:")
-    assert output[breakdown_index - 1] == ""
-
-
-def test_interactive_selection_shows_colored_run_plan_and_status_meaning(monkeypatch):
-    monkeypatch.setattr(
-        "llm_preflight.catalog.resolve_models",
-        lambda config, **_: [{"provider": "openai", "model": "gpt-5.5"}],
-    )
-    output = []
-    answers = iter(["all", "1", "1", "", "n"])
-
-    common.interactive_selection(
-        {"prompt": "test", "models": [{"model": "gpt-5.5"}], "warmups": 0},
-        input_fn=lambda prompt: next(answers),
-        output_fn=output.append,
-        color=True,
-        clear_fn=lambda: None,
-    )
-
-    assert any("\x1b[" in line and "=== Run Plan ===" in line for line in output)
-    assert any(
-        "API OK means the provider returned a response" in line for line in output
-    )
-    assert any(
-        "TEST OK/FAIL means the evaluator accepted or rejected it" in line
-        for line in output
-    )
-    assert any("Stop on:" in line and "any-fail" in line for line in output)
-
-
-def test_interactive_selection_visually_separates_each_stage(monkeypatch):
-    monkeypatch.setattr(
-        "llm_preflight.catalog.resolve_models",
-        lambda config, **_: [{"provider": "mock", "model": "local"}],
-    )
-    output = []
-    answers = iter(["all", "", "", "", "n"])
-
-    common.interactive_selection(
-        {"prompt": "test", "models": [{"model": "local"}]},
-        input_fn=lambda prompt: next(answers),
-        output_fn=output.append,
-        clear_fn=lambda: None,
-    )
-
-    assert ["=== Models ===", "=== Tests ===", "=== Repetitions ==="] == [
-        line
-        for line in output
-        if line in {"=== Models ===", "=== Tests ===", "=== Repetitions ==="}
-    ]
-    assert "=== Stop Mode ===" in output
-    assert "=== Run Plan ===" in output
-
-
-def test_interactive_selection_accepts_stop_mode(monkeypatch):
-    monkeypatch.setattr(
-        "llm_preflight.catalog.resolve_models",
-        lambda config, **_: [{"provider": "openai", "model": "gpt-5.5"}],
-    )
-    answers = iter(["all", "1", "1", "2", "y"])
-
-    selected = common.interactive_selection(
-        {"prompt": "test", "models": [{"model": "gpt-5.5"}], "warmups": 0},
-        input_fn=lambda prompt: next(answers),
-        output_fn=lambda text: None,
-    )
-
-    config, _ = selected
-    assert config["stop_on"] == "api-error"
-
-
-def test_interactive_selection_leaves_response_retention_to_the_config(monkeypatch):
-    monkeypatch.setattr(
-        "llm_preflight.catalog.resolve_models",
-        lambda config, **_: [{"provider": "openai", "model": "gpt-5.5"}],
-    )
-    answers = iter(["all", "", "", "", "y"])
-
-    selected = common.interactive_selection(
-        {"prompt": "test", "models": [{"model": "gpt-5.5"}]},
-        input_fn=lambda prompt: next(answers),
-        output_fn=lambda text: None,
-    )
-
-    config, _ = selected
-    assert "save_responses" not in config
-
-
-def test_interactive_progress_describes_model_request_status_tokens_and_cost():
-    assert (
-        run_command.format_progress_event(
-            {
-                "type": "model_start",
-                "model_index": 2,
-                "model_total": 4,
-                "provider": "openrouter",
-                "model": "qwen/latest",
-                "request_total": 3,
-            }
-        )
-        == "Model 2/4: openrouter — qwen/latest (3 requests)"
-    )
-    assert run_command.format_progress_event(
-        {
-            "type": "request_complete",
-            "request_index": 1,
-            "request_total": 3,
-            "phase": "load/load-short@c5",
-            "status": "error",
-            "valid_output": False,
-            "input_tokens": 12,
-            "output_tokens": 0,
-            "estimated_cost_usd": 0.000012,
-            "error": "rate limited",
-        }
-    ) == (
-        "  Request 1/3 [load/load-short@c5]: API FAIL (rate limited) | "
-        "tokens in/out 12/0 | cost $0.000012"
-    )
-    assert run_command.format_progress_event(
-        {
-            "type": "request_complete",
-            "request_index": 2,
-            "request_total": 3,
-            "phase": "reasoning/reason-sequence",
-            "status": "ok",
-            "valid_output": False,
-            "evaluation_error": "numeric answer outside tolerance",
-            "input_tokens": 39,
-            "output_tokens": 95,
-            "estimated_cost_usd": 0.000042,
-        }
-    ) == (
-        "  Request 2/3 [reasoning/reason-sequence]: "
-        "API OK / TEST FAIL (numeric answer outside tolerance) | "
-        "tokens in/out 39/95 | cost $0.000042"
-    )
-    assert run_command.format_progress_event(
-        {
-            "type": "request_complete",
-            "request_index": 3,
-            "request_total": 3,
-            "phase": "classification/class-billing",
-            "status": "ok",
-            "valid_output": True,
-            "input_tokens": 33,
-            "output_tokens": 1,
-            "estimated_cost_usd": 0.000004,
-        }
-    ) == (
-        "  Request 3/3 [classification/class-billing]: API OK / TEST OK | "
-        "tokens in/out 33/1 | cost $0.000004"
-    )
-    assert run_command.format_progress_event(
-        {
-            "type": "request_complete",
-            "request_index": 1,
-            "request_total": 1,
-            "phase": "source-to-quiz",
-            "status": "error",
-            "valid_output": False,
-            "input_tokens": 12,
-            "output_tokens": 4,
-            "estimated_cost_usd": 0.000012,
-            "error": "response did not match regex",
-            "response_preview": "I cannot produce that shape.",
-        }
-    ).endswith(" | preview I cannot produce that shape.")
-
-
-def test_interactive_progress_model_complete_separates_api_and_test_failures():
-    assert run_command.format_progress_event(
-        {
-            "type": "model_complete",
-            "requests": 28,
-            "successful": 28,
-            "failed": 0,
-            "invalid_outputs": 4,
-            "input_tokens": 592,
-            "output_tokens": 113,
-            "estimated_cost_usd": 0.000104,
-        }
-    ) == (
-        "  Done: 28/28 API ok, 0 request errors, 4 invalid outputs | "
-        "tokens in/out 592/113 | cost $0.000104"
-    )
-
-
-def test_catalog_output_does_not_expose_custom_headers():
-    output = catalog_commands.catalog_output(
-        [
-            {
-                "provider": "openai_compatible",
-                "model": "private",
-                "headers": {
-                    "Authorization": "Bearer catalog-redaction-secret",
-                    "X-API-Key": "catalog-redaction-secret",
-                },
-                "api_token": "catalog-redaction-secret",
-            }
-        ]
-    )
-    assert "headers" not in output[0]
-    assert "catalog-redaction-secret" not in str(output)
-
-
 def test_main_catalog_prints_safe_json(monkeypatch, tmp_path, capsys):
     config = tmp_path / "benchmark.json"
     config.write_text('{"prompt":"hello","models":[{"model":"fake"}]}')
@@ -1837,1084 +1205,6 @@ def test_main_catalog_prints_safe_json(monkeypatch, tmp_path, capsys):
     cli.main()
     output = json.loads(capsys.readouterr().out)
     assert output == [{"model": "fake"}]
-
-
-def test_watch_new_initializes_then_reports_new_models(monkeypatch, tmp_path, capsys):
-    config = tmp_path / "watch.json"
-    config.write_text('{"prompt":"hello","models":[{"model":"old"}]}')
-    snapshot = tmp_path / "snapshot.json"
-    monkeypatch.setattr(
-        "llm_preflight.catalog.resolve_models",
-        lambda value, **_: [{"provider": "openai", "model": "old"}],
-    )
-    monkeypatch.setattr(
-        sys,
-        "argv",
-        [
-            "llm-preflight",
-            "watch-new",
-            str(config),
-            "--snapshot",
-            str(snapshot),
-            "--json",
-        ],
-    )
-    cli.main()
-    assert json.loads(capsys.readouterr().out)["initialized"] is True
-
-    monkeypatch.setattr(
-        "llm_preflight.catalog.resolve_models",
-        lambda value, **_: [
-            {"provider": "openai", "model": "old"},
-            {"provider": "openai", "model": "new"},
-        ],
-    )
-    monkeypatch.setattr(
-        sys,
-        "argv",
-        [
-            "llm-preflight",
-            "watch-new",
-            str(config),
-            "--snapshot",
-            str(snapshot),
-            "--json",
-        ],
-    )
-    cli.main()
-    assert json.loads(capsys.readouterr().out)["diff"]["added"][0]["model"] == "new"
-
-
-def test_catalog_refresh_uses_the_catalog_command_family(monkeypatch, tmp_path, capsys):
-    config = tmp_path / "watch.json"
-    config.write_text('{"prompt":"hello","models":[{"model":"old"}]}')
-    monkeypatch.setattr(
-        "llm_preflight.catalog.resolve_models",
-        lambda value, **_: [{"provider": "openai", "model": "old"}],
-    )
-    monkeypatch.setattr(
-        sys, "argv", ["llm-preflight", "catalog", "refresh", str(config), "--json"]
-    )
-
-    cli.main()
-
-    payload = json.loads(capsys.readouterr().out)
-    assert payload["initialized"] is True
-    assert payload["smoke_eligibility"]["summary"] == {
-        "discovered": 1,
-        "eligible": 0,
-        "needs_review": 1,
-    }
-
-
-def test_catalog_refresh_terminal_summary_includes_smoke_eligibility():
-    output = catalog_commands._format_catalog_watch(
-        {
-            "snapshot": "catalog.json",
-            "models": 2,
-            "categories": {"text-ready": 2},
-            "initialized": True,
-            "diff": None,
-            "smoke_eligibility": {
-                "summary": {"discovered": 2, "eligible": 1, "needs_review": 1}
-            },
-        }
-    )
-
-    assert "Smoke eligibility: 1 eligible; 1 needs review." in output
-
-
-def test_catalog_init_creates_a_ready_local_workspace(monkeypatch, tmp_path):
-    workspace = tmp_path / "benchmarks"
-    monkeypatch.setattr(
-        sys,
-        "argv",
-        [
-            "llm-preflight",
-            "catalog",
-            "init",
-            str(workspace),
-            "--providers",
-            "openai,anthropic",
-        ],
-    )
-
-    cli.main()
-
-    watch = json.loads((workspace / "watch.json").read_text())
-    assert [item["provider"] for item in watch["discovery"]] == ["openai", "anthropic"]
-    assert watch["max_estimated_cost_usd"] == 0.05
-    assert json.loads((workspace / "approved.json").read_text()) == {
-        "models": [],
-        "approvals": [],
-    }
-    assert (workspace / ".env.production").read_text() == Path(
-        ".env.example"
-    ).read_text()
-
-
-def test_catalog_probe_refuses_a_symlinked_ledger_before_any_request(
-    monkeypatch, tmp_path
-):
-    config = tmp_path / "watch.json"
-    config.write_text(
-        '{"prompt":"Reply with ok",'
-        '"models":[{"provider":"mock","model":"local","response":"ok"}]}'
-    )
-    real = tmp_path / "real.json"
-    real.write_text('{"schema_version": 1, "probes": {}}')
-    link = tmp_path / "ledger.json"
-    link.symlink_to(real)
-    candidate = {"provider": "mock", "model": "local", "catalog_type": "text-candidate"}
-    monkeypatch.setattr(
-        "llm_preflight.capability_ledger.apply_probe_evidence",
-        lambda *_args: [candidate],
-    )
-    monkeypatch.setattr(
-        "llm_preflight.catalog_probe.probe_models",
-        lambda *_args: pytest.fail("no probe may be sent"),
-    )
-    monkeypatch.setattr(
-        "builtins.input", lambda *_args: pytest.fail("no prompt may be shown")
-    )
-
-    with pytest.raises(ValueError, match="must not be a symbolic link"):
-        catalog_commands.catalog_main(
-            ["probe", str(config), "--no-env-file", "--ledger", str(link)]
-        )
-
-    assert link.is_symlink()
-    assert real.read_text() == '{"schema_version": 1, "probes": {}}'
-
-
-def test_catalog_probe_with_a_damaged_ledger_sends_no_request(monkeypatch, tmp_path):
-    config = tmp_path / "watch.json"
-    config.write_text(
-        '{"prompt":"Reply with ok",'
-        '"models":[{"provider":"mock","model":"local","response":"ok"}]}'
-    )
-    ledger = tmp_path / "ledger.json"
-    ledger.write_text("{")
-    candidate = {"provider": "mock", "model": "local", "catalog_type": "text-candidate"}
-    monkeypatch.setattr(
-        "llm_preflight.capability_ledger.apply_probe_evidence",
-        lambda *_args: [candidate],
-    )
-    monkeypatch.setattr(common, "interactive_input", lambda *_args: "y")
-
-    class Client:
-        def accept_length_stop(self):
-            pass
-
-        def run(self, *_args, **_kwargs):
-            pytest.fail("no probe may be sent")
-
-    monkeypatch.setattr("llm_preflight.runner.create_client", lambda *_: Client())
-    argv = ["probe", str(config), "--no-env-file", "--models", "all"]
-
-    with pytest.raises(ValueError):
-        catalog_commands.catalog_main([*argv, "--ledger", str(ledger)])
-
-    assert ledger.read_text() == "{"
-
-
-def test_catalog_init_refuses_a_symlinked_watch_file(monkeypatch, tmp_path, capsys):
-    workspace = tmp_path / "ws"
-    workspace.mkdir()
-    real = tmp_path / "real.json"
-    real.write_text("keep")
-    (workspace / "watch.json").symlink_to(real)
-
-    with pytest.raises(SystemExit) as exc:
-        _run_catalog_init(monkeypatch, workspace, "--replace")
-
-    assert exc.value.code == 2
-    assert "watch.json path must not be a symbolic link" in capsys.readouterr().err
-    assert real.read_text() == "keep"
-
-
-@pytest.mark.parametrize("others", [False, True])
-@pytest.mark.parametrize("link", ["dangling", "live"])
-def test_catalog_init_refuses_a_symlinked_gitignore_before_any_write(
-    monkeypatch, tmp_path, capsys, link, others
-):
-    workspace = tmp_path / "ws"
-    workspace.mkdir()
-    if others:
-        (workspace / "mine.txt").write_text("x")
-    target = tmp_path / "outside" / "gi-target"
-    target.parent.mkdir()
-    if link == "live":
-        target.write_text("keep\n")
-    (workspace / ".gitignore").symlink_to(os.path.relpath(target, workspace))
-
-    with pytest.raises(SystemExit) as exc:
-        _run_catalog_init(monkeypatch, workspace)
-
-    assert exc.value.code == 2
-    assert ".gitignore path must not be a symbolic link" in capsys.readouterr().err
-    assert target.exists() == (link == "live")
-    if link == "live":
-        assert target.read_text() == "keep\n"
-    assert not (workspace / "watch.json").exists()
-    assert not (workspace / "approved.json").exists()
-
-
-def _run_catalog_init(monkeypatch, workspace, *extra):
-    monkeypatch.setattr(
-        sys,
-        "argv",
-        ["llm-preflight", "catalog", "init", str(workspace), "--providers", "openai"]
-        + list(extra),
-    )
-    cli.main()
-
-
-def test_catalog_init_workspace_is_git_ignored(monkeypatch, tmp_path):
-    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
-    workspace = tmp_path / "bench"
-
-    _run_catalog_init(monkeypatch, workspace)
-
-    assert (workspace / ".gitignore").read_text() == "*\n"
-    (workspace / "results" / "run.json").write_text("{}")
-    for name in (".env.production", "results/run.json", "watch.json"):
-        check = subprocess.run(
-            ["git", "-C", str(tmp_path), "check-ignore", "-q", f"bench/{name}"],
-            check=False,
-        )
-        assert check.returncode == 0, name
-
-
-def test_catalog_init_creates_private_files_and_directories(monkeypatch, tmp_path):
-    workspace = tmp_path / "bench"
-
-    _run_catalog_init(monkeypatch, workspace)
-
-    modes = {
-        name: (workspace / name).stat().st_mode & 0o777
-        for name in ("watch.json", "approved.json", ".env.production", "results", ".")
-    }
-    assert modes == {
-        "watch.json": 0o600,
-        "approved.json": 0o600,
-        ".env.production": 0o600,
-        "results": 0o700,
-        ".": 0o700,
-    }
-
-
-def test_catalog_init_in_a_project_directory_ignores_only_workspace_files(
-    monkeypatch, tmp_path
-):
-    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
-    (tmp_path / "app.py").write_text("code\n")
-    (tmp_path / ".gitignore").write_text("build/\n")
-
-    _run_catalog_init(monkeypatch, tmp_path)
-
-    (tmp_path / "results" / "run.json").write_text("{}")
-    ignored = {
-        name: subprocess.run(
-            ["git", "-C", str(tmp_path), "check-ignore", "-q", name], check=False
-        ).returncode
-        == 0
-        for name in (
-            "app.py",
-            ".gitignore",
-            "build/x",
-            "watch.json",
-            "approved.json",
-            ".env.production",
-            "results/run.json",
-        )
-    }
-    assert ignored == {
-        "app.py": False,
-        ".gitignore": False,
-        "build/x": True,
-        "watch.json": True,
-        "approved.json": True,
-        ".env.production": True,
-        "results/run.json": True,
-    }
-
-
-def test_catalog_init_replace_keeps_existing_key_file_and_gitignore(
-    monkeypatch, tmp_path
-):
-    workspace = tmp_path / "bench"
-    _run_catalog_init(monkeypatch, workspace)
-    key_file = workspace / ".env.production"
-    key_file.write_text("OPENAI_API_KEY=kept\n")
-    key_file.chmod(0o640)
-    (workspace / ".gitignore").write_text("custom\n")
-
-    _run_catalog_init(monkeypatch, workspace, "--replace")
-
-    assert key_file.read_text() == "OPENAI_API_KEY=kept\n"
-    assert key_file.stat().st_mode & 0o777 == 0o640
-    assert (workspace / ".gitignore").read_text() == "custom\n"
-    assert (workspace / "watch.json").stat().st_mode & 0o777 == 0o600
-
-
-def test_catalog_init_guides_new_users_to_all_providers_by_default(
-    monkeypatch, tmp_path
-):
-    workspace = tmp_path / "benchmarks"
-    monkeypatch.setattr("builtins.input", lambda prompt: "")
-    monkeypatch.setattr(
-        sys, "argv", ["llm-preflight", "catalog", "init", str(workspace)]
-    )
-
-    cli.main()
-
-    watch = json.loads((workspace / "watch.json").read_text())
-    assert [item["provider"] for item in watch["discovery"]] == [
-        "openai",
-        "anthropic",
-        "gemini",
-        "xai",
-        "openrouter",
-        "deepseek",
-        "qwen",
-        "typesafe",
-        "moonshot",
-        "minimax",
-        "mistral",
-        "meta",
-        "cohere",
-    ]
-
-
-def test_catalog_init_minimax_filter_covers_m3_and_m4(monkeypatch, tmp_path):
-    workspace = tmp_path / "benchmarks"
-    monkeypatch.setattr("builtins.input", lambda prompt: "")
-    monkeypatch.setattr(
-        sys, "argv", ["llm-preflight", "catalog", "init", str(workspace)]
-    )
-
-    cli.main()
-
-    watch = json.loads((workspace / "watch.json").read_text())
-    (include,) = [
-        item["include"] for item in watch["discovery"] if item["provider"] == "minimax"
-    ]
-    for model in (
-        "MiniMax-M4",
-        "MiniMax-M4-Highspeed",
-        "MiniMax-M3",
-        "MiniMax-M3.1-Flash",
-    ):
-        assert re.search(include, model), model
-    assert not re.search(include, "MiniMax-M2.5")
-
-
-def test_catalog_init_checks_an_existing_workspace_before_provider_setup(
-    monkeypatch, tmp_path, capsys
-):
-    workspace = tmp_path / "benchmarks"
-    workspace.mkdir()
-    (workspace / "watch.json").write_text('{"name":"keep"}\n')
-    answers = iter([""])
-    prompts = []
-    monkeypatch.setattr(
-        "builtins.input", lambda prompt: prompts.append(prompt) or next(answers)
-    )
-    monkeypatch.setattr(
-        sys, "argv", ["llm-preflight", "catalog", "init", str(workspace)]
-    )
-
-    cli.main()
-
-    assert prompts == [
-        "A catalog workspace already exists. Rewrite watch settings and keep approved models, keys, and results? [y/N]: "
-    ]
-    assert json.loads((workspace / "watch.json").read_text()) == {"name": "keep"}
-    assert "Kept existing catalog workspace" in capsys.readouterr().out
-
-
-def test_catalog_init_reuses_an_existing_parent_env_file(monkeypatch, tmp_path):
-    parent_env = tmp_path / ".env.production"
-    parent_env.write_text('OPENAI_API_KEY="existing-key"\n')
-    workspace = tmp_path / "benchmarks"
-    monkeypatch.setattr("builtins.input", lambda prompt: "openai")
-    monkeypatch.setattr(
-        sys, "argv", ["llm-preflight", "catalog", "init", str(workspace)]
-    )
-
-    cli.main()
-
-    workspace_env = workspace / ".env.production"
-    assert workspace_env.is_symlink()
-    assert workspace_env.resolve() == parent_env
-    assert workspace_env.read_text() == parent_env.read_text()
-
-
-def test_catalog_prepare_always_selects_unapproved_models(monkeypatch, tmp_path):
-    forwarded = []
-    monkeypatch.setattr(
-        catalog_commands, "_watch_new_main", lambda argv, **_: forwarded.append(argv)
-    )
-    monkeypatch.setattr(
-        sys,
-        "argv",
-        [
-            "llm-preflight",
-            "catalog",
-            "prepare",
-            str(tmp_path / "watch.json"),
-            "--against",
-            str(tmp_path / "approved.json"),
-            "--output",
-            str(tmp_path / "candidates.json"),
-        ],
-    )
-
-    cli.main()
-
-    assert "--all-unapproved" in forwarded[0]
-
-
-def test_catalog_test_writes_a_runnable_plan_for_approved_models(monkeypatch, tmp_path):
-    watch = tmp_path / "watch.json"
-    watch.write_text('{"prompt":"ok","discovery":[{"provider":"openai","limit":1}]}')
-    approved = tmp_path / "approved.json"
-    approved.write_text('{"models":[{"provider":"openai","model":"gpt-5.6-luna"}]}')
-    output = tmp_path / "approved-tests.json"
-    monkeypatch.setattr(
-        sys,
-        "argv",
-        [
-            "llm-preflight",
-            "catalog",
-            "test",
-            str(watch),
-            "--approved",
-            str(approved),
-            "--output",
-            str(output),
-        ],
-    )
-
-    cli.main()
-
-    plan = json.loads(output.read_text())
-    assert plan["prompt"] == "ok"
-    assert plan["models"] == [{"provider": "openai", "model": "gpt-5.6-luna"}]
-    assert plan["discovery"] == []
-
-
-def test_catalog_test_output_reloads_with_prompt_file(monkeypatch, tmp_path, capsys):
-    (tmp_path / "ask.txt").write_text("hello from file", encoding="utf-8")
-    watch = tmp_path / "watch.json"
-    watch.write_text(
-        json.dumps(
-            {
-                "prompts": [{"name": "ask", "prompt_file": "ask.txt"}],
-                "discovery": [{"provider": "openai", "limit": 1}],
-            }
-        )
-    )
-    approved = tmp_path / "approved.json"
-    approved.write_text('{"models":[{"provider":"openai","model":"gpt-5.6-luna"}]}')
-    output = tmp_path / "out" / "approved-tests.json"
-    output.parent.mkdir()
-
-    _run_cli(
-        monkeypatch,
-        capsys,
-        "catalog",
-        "test",
-        str(watch),
-        "--approved",
-        str(approved),
-        "--output",
-        str(output),
-    )
-
-    reloaded = load_config(output)
-    assert reloaded["prompts"] == [{"name": "ask", "prompt": "hello from file"}]
-
-
-def test_catalog_refresh_lists_all_missing_provider_keys_before_discovery(
-    monkeypatch, tmp_path, capsys
-):
-    watch = tmp_path / "watch.json"
-    watch.write_text(
-        json.dumps(
-            {
-                "prompt": "ok",
-                "discovery": [
-                    {"provider": "openai", "limit": 1},
-                    {"provider": "anthropic", "limit": 1},
-                ],
-            }
-        )
-    )
-    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
-    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
-    monkeypatch.setattr(
-        "llm_preflight.catalog.resolve_models",
-        lambda config, **_: (_ for _ in ()).throw(AssertionError("must not discover")),
-    )
-    monkeypatch.setattr(
-        sys, "argv", ["llm-preflight", "catalog", "refresh", str(watch)]
-    )
-
-    with pytest.raises(SystemExit) as exc_info:
-        cli.main()
-
-    assert exc_info.value.code == 2
-    error = capsys.readouterr().err
-    assert "OPENAI_API_KEY" in error
-    assert "ANTHROPIC_API_KEY" in error
-    assert str(tmp_path / ".env.production") in error
-
-
-def test_candidate_selection_names_a_selector_that_matches_nothing():
-    with pytest.raises(ValueError, match="'nope' matched no models"):
-        catalog_commands.interactive_catalog_candidate_selection(
-            [{"provider": "openai", "model": "a", "catalog_type": "text-ready"}],
-            input_fn=lambda _prompt: "nope",
-            output_fn=lambda _text: None,
-        )
-
-
-def test_catalog_candidate_selection_groups_before_listing_models():
-    answers = iter(["1", "1"])
-    output = []
-
-    selected = catalog_commands.interactive_catalog_candidate_selection(
-        [
-            {
-                "provider": "openai",
-                "model": "gpt-5.6-luna",
-                "catalog_type": "text-ready",
-            },
-            {
-                "provider": "openai",
-                "model": "gpt-realtime-2",
-                "catalog_type": "realtime",
-            },
-            {
-                "provider": "anthropic",
-                "model": "claude-sonnet-5",
-                "catalog_type": "unknown",
-            },
-        ],
-        input_fn=lambda prompt: next(answers),
-        output_fn=output.append,
-    )
-
-    assert selected == [
-        {"provider": "openai", "model": "gpt-5.6-luna", "catalog_type": "text-ready"}
-    ]
-    assert "=== Choose a provider ===" in output
-    assert any("openai — 1 text-generation model" in line for line in output)
-    assert "gpt-realtime-2" not in "\n".join(output)
-
-
-def test_watch_new_writes_a_regular_candidate_benchmark_config(
-    monkeypatch, tmp_path, august_catalog_review
-):
-    watch = tmp_path / "watch.json"
-    watch.write_text(
-        '{"prompt":"hello","max_requests":2,"max_estimated_cost_usd":0.01,'
-        '"models":[{"model":"old"}]}'
-    )
-    approved = tmp_path / "approved.json"
-    approved.write_text('{"models":[{"provider":"openai","model":"old"}]}')
-    snapshot = tmp_path / "snapshot.json"
-    output = tmp_path / "candidates.json"
-    snapshot.write_text(
-        json.dumps({"models": [{"provider": "openai", "model": "old"}]})
-    )
-    monkeypatch.setattr(
-        "llm_preflight.catalog.resolve_models",
-        lambda value, **_: [
-            {"provider": "openai", "model": "old"},
-            {
-                "provider": "openai",
-                "model": "new",
-                "catalog_type": "text-ready",
-                "capabilities": {"adapter": "openai_responses"},
-                "input_cost_per_million": 1,
-                "output_cost_per_million": 2,
-                "pricing_metadata": {"as_of": "2026-08-31"},
-            },
-        ],
-    )
-    monkeypatch.setattr(
-        sys,
-        "argv",
-        [
-            "llm-preflight",
-            "watch-new",
-            str(watch),
-            "--snapshot",
-            str(snapshot),
-            "--against",
-            str(approved),
-            "--write-config",
-            str(output),
-        ],
-    )
-
-    cli.main()
-
-    assert json.loads(output.read_text())["models"] == [
-        {
-            "provider": "openai",
-            "model": "new",
-            "catalog_type": "text-ready",
-            "capabilities": {"adapter": "openai_responses"},
-            "input_cost_per_million": 1,
-            "output_cost_per_million": 2,
-            "pricing_metadata": {"as_of": "2026-08-31"},
-        },
-    ]
-
-
-def test_watch_new_writes_only_smoke_eligible_candidates(
-    monkeypatch, tmp_path, august_catalog_review
-):
-    watch = tmp_path / "watch.json"
-    watch.write_text(
-        json.dumps(
-            {
-                "prompt": "hello",
-                "max_requests": 2,
-                "max_estimated_cost_usd": 0.01,
-                "models": [{"provider": "mock", "model": "base"}],
-            }
-        )
-    )
-    approved = tmp_path / "approved.json"
-    approved.write_text('{"models":[]}')
-    output = tmp_path / "candidates.json"
-    ready = {
-        "provider": "openai",
-        "model": "ready",
-        "catalog_type": "text-ready",
-        "capabilities": {"adapter": "openai_responses"},
-        "input_cost_per_million": 1,
-        "output_cost_per_million": 2,
-        "pricing_metadata": {"as_of": "2026-08-31"},
-    }
-    monkeypatch.setattr(
-        "llm_preflight.catalog.resolve_models",
-        lambda _value, **_: [
-            ready,
-            {**ready, "model": "probe", "catalog_type": "text-candidate"},
-        ],
-    )
-    monkeypatch.setattr(
-        sys,
-        "argv",
-        [
-            "llm-preflight",
-            "watch-new",
-            str(watch),
-            "--against",
-            str(approved),
-            "--all-unapproved",
-            "--write-config",
-            str(output),
-        ],
-    )
-
-    cli.main()
-
-    assert json.loads(output.read_text())["models"] == [ready]
-
-
-def test_watch_new_candidate_config_does_not_persist_inherited_headers(
-    monkeypatch, tmp_path, august_catalog_review
-):
-    watch = tmp_path / "watch.json"
-    watch.write_text(
-        '{"prompt":"hello","max_requests":2,"max_estimated_cost_usd":0.01,'
-        '"models":[{"model":"old"}]}'
-    )
-    approved = tmp_path / "approved.json"
-    approved.write_text('{"models":[]}')
-    output = tmp_path / "candidates.json"
-    monkeypatch.setattr(
-        "llm_preflight.catalog.resolve_models",
-        lambda value, **_: [
-            {
-                "provider": "openai",
-                "model": "new",
-                "catalog_type": "text-ready",
-                "capabilities": {"adapter": "openai_responses"},
-                "input_cost_per_million": 1,
-                "output_cost_per_million": 2,
-                "pricing_metadata": {"as_of": "2026-08-31"},
-                "headers": {"Authorization": "Bearer secret"},
-            }
-        ],
-    )
-    monkeypatch.setattr(
-        sys,
-        "argv",
-        [
-            "llm-preflight",
-            "watch-new",
-            str(watch),
-            "--against",
-            str(approved),
-            "--all-unapproved",
-            "--write-config",
-            str(output),
-        ],
-    )
-
-    cli.main()
-
-    assert "secret" not in output.read_text()
-    assert "headers" not in json.loads(output.read_text())["models"][0]
-
-
-def test_watch_new_can_write_all_currently_unapproved_models(
-    monkeypatch, tmp_path, august_catalog_review
-):
-    watch = tmp_path / "watch.json"
-    watch.write_text(
-        '{"prompt":"hello","max_requests":2,"max_estimated_cost_usd":0.01,'
-        '"models":[{"model":"old"}]}'
-    )
-    approved = tmp_path / "approved.json"
-    approved.write_text('{"models":[{"provider":"openai","model":"old"}]}')
-    output = tmp_path / "candidates.json"
-    monkeypatch.setattr(
-        "llm_preflight.catalog.resolve_models",
-        lambda value, **_: [
-            {"provider": "openai", "model": "old"},
-            {
-                "provider": "openai",
-                "model": "already-discovered",
-                "catalog_type": "text-ready",
-                "capabilities": {"adapter": "openai_responses"},
-                "input_cost_per_million": 1,
-                "output_cost_per_million": 2,
-                "pricing_metadata": {"as_of": "2026-08-31"},
-            },
-        ],
-    )
-    monkeypatch.setattr(
-        sys,
-        "argv",
-        [
-            "llm-preflight",
-            "watch-new",
-            str(watch),
-            "--against",
-            str(approved),
-            "--all-unapproved",
-            "--write-config",
-            str(output),
-        ],
-    )
-
-    cli.main()
-
-    assert json.loads(output.read_text())["models"] == [
-        {
-            "provider": "openai",
-            "model": "already-discovered",
-            "catalog_type": "text-ready",
-            "capabilities": {"adapter": "openai_responses"},
-            "input_cost_per_million": 1,
-            "output_cost_per_million": 2,
-            "pricing_metadata": {"as_of": "2026-08-31"},
-        }
-    ]
-
-
-def test_watch_new_reports_existing_output_as_a_cli_error(
-    monkeypatch, tmp_path, capsys
-):
-    output = tmp_path / "candidates.json"
-    output.write_text("{}")
-    monkeypatch.setattr(
-        catalog_commands,
-        "_watch_new_main",
-        lambda argv, prog=None: (_ for _ in ()).throw(
-            ValueError(f"{output} already exists; refusing to overwrite it")
-        ),
-    )
-    monkeypatch.setattr(sys, "argv", ["llm-preflight", "watch-new", "watch.json"])
-
-    with pytest.raises(SystemExit) as exc_info:
-        cli.main()
-
-    assert exc_info.value.code == 2
-    assert f"llm-preflight: error: {output} already exists" in capsys.readouterr().err
-
-
-def test_approve_model_records_a_passing_result(monkeypatch, tmp_path):
-    result = tmp_path / "candidate.json"
-    result.write_text(
-        json.dumps(
-            {
-                "run_id": "run-123",
-                "models": [
-                    {
-                        "provider": "openai",
-                        "model": "candidate",
-                        "name": "Candidate",
-                        "summary": {"failed": 0},
-                    }
-                ],
-            }
-        )
-    )
-    approved = tmp_path / "approved.json"
-    monkeypatch.setattr(
-        sys,
-        "argv",
-        [
-            "llm-preflight",
-            "approve-model",
-            "openai:candidate",
-            "--from",
-            str(result),
-            "--approved",
-            str(approved),
-        ],
-    )
-    cli.main()
-    saved = json.loads(approved.read_text())
-    assert saved["models"] == [
-        {"provider": "openai", "model": "candidate", "name": "Candidate"}
-    ]
-    assert saved["approvals"][0]["source_result"] == str(result)
-
-
-def _approve_from(monkeypatch, tmp_path, result_path, model):
-    approved = tmp_path / "approved.json"
-    monkeypatch.setattr(
-        sys,
-        "argv",
-        [
-            "llm-preflight",
-            "models",
-            "approve",
-            model,
-            "--from",
-            str(result_path),
-            "--approved",
-            str(approved),
-        ],
-    )
-    cli.main()
-    return json.loads(approved.read_text())["models"]
-
-
-def test_models_approve_keeps_the_settings_of_the_config_that_ran(
-    monkeypatch, tmp_path, capsys
-):
-    settings = {
-        "api_key_env": "TEAM_MOCK_KEY",  # pragma: allowlist secret
-        "api_version": "2024-01-01",
-        "supports_temperature": False,
-        "max_tokens_parameter": "max_completion_tokens",
-        "input_cost_per_million": 1.5,
-        "output_cost_per_million": 6.0,
-        "cached_input_cost_per_million": 0.15,
-        "cache_write_input_cost_per_million": 1.875,
-    }
-    config = tmp_path / "benchmark.json"
-    config.write_text(
-        json.dumps(
-            {
-                "prompt": "Reply OK",
-                "repetitions": 1,
-                "warmups": 0,
-                "validation": {"regex": "^ok$"},
-                "models": [
-                    {
-                        "provider": "mock",
-                        "model": "candidate",
-                        "response": "ok",
-                        **settings,
-                    }
-                ],
-            }
-        )
-    )
-    monkeypatch.chdir(tmp_path)
-    _main_output(monkeypatch, capsys, config, "--json")
-    (result_path,) = (tmp_path / "results").glob("*.json")
-    result = json.loads(result_path.read_text())
-    # A mock-only run is inconclusive, and only a passing result can be approved.
-    result["decision"]["state"] = "pass"
-    # Added after the run: an adapter would make the mock model send a request.
-    result["source_config"]["models"][0]["adapter"] = "openai_responses"
-    result_path.write_text(json.dumps(result))
-
-    (entry,) = _approve_from(monkeypatch, tmp_path, result_path, "mock:candidate")
-
-    expected = {**settings, "adapter": "openai_responses"}
-    assert {key: entry.get(key) for key in expected} == expected
-
-
-def test_models_approve_leaves_models_data_prices_to_the_next_run(
-    monkeypatch, tmp_path
-):
-    result_path = tmp_path / "result.json"
-    result_path.write_text(
-        json.dumps(
-            {
-                "source_config": {
-                    "models": [
-                        {
-                            "provider": "mock",
-                            "model": "candidate",
-                            "api_key_env": "TEAM_MOCK_KEY",  # pragma: allowlist secret
-                            "input_cost_per_million": 1.5,
-                            "output_cost_per_million": 6.0,
-                            "pricing_metadata": {"source": "models overlay"},
-                        }
-                    ]
-                },
-                "models": [
-                    {
-                        "provider": "mock",
-                        "model": "candidate",
-                        "summary": {"failed": 0},
-                    }
-                ],
-            }
-        )
-    )
-
-    entries = _approve_from(monkeypatch, tmp_path, result_path, "mock:candidate")
-
-    assert entries == [
-        {
-            "provider": "mock",
-            "model": "candidate",
-            "api_key_env": "TEAM_MOCK_KEY",  # pragma: allowlist secret
-        }
-    ]
-
-
-def test_models_approve_copies_nothing_from_another_model_with_the_same_name(
-    monkeypatch, tmp_path
-):
-    result_path = tmp_path / "result.json"
-    result_path.write_text(
-        json.dumps(
-            {
-                "source_config": {
-                    "models": [
-                        {
-                            "provider": "openrouter",
-                            "model": "google/gemini-x",
-                            "name": "Gemini X",
-                            "api_key_env": "TEAM_OPENROUTER_VAR",  # pragma: allowlist secret
-                            "input_cost_per_million": 9,
-                            "output_cost_per_million": 99,
-                        }
-                    ]
-                },
-                "models": [
-                    {
-                        "provider": "gemini",
-                        "model": "gemini-x",
-                        "name": "Gemini X",
-                        "summary": {"failed": 0},
-                    }
-                ],
-            }
-        )
-    )
-
-    entries = _approve_from(monkeypatch, tmp_path, result_path, "gemini:gemini-x")
-
-    assert entries == [{"provider": "gemini", "model": "gemini-x", "name": "Gemini X"}]
-
-
-def test_models_remove_deletes_a_permanent_model_and_records_when(
-    monkeypatch, tmp_path
-):
-    approved = tmp_path / "approved.json"
-    approved.write_text(
-        json.dumps(
-            {
-                "models": [
-                    {"provider": "openai", "model": "keep"},
-                    {"provider": "openai", "model": "remove"},
-                ],
-                "approvals": [],
-            }
-        )
-    )
-    monkeypatch.setattr(
-        sys,
-        "argv",
-        [
-            "llm-preflight",
-            "models",
-            "remove",
-            "openai:remove",
-            "--approved",
-            str(approved),
-        ],
-    )
-    monkeypatch.setattr("builtins.input", lambda prompt: "y")
-
-    cli.main()
-
-    saved = json.loads(approved.read_text())
-    assert saved["models"] == [{"provider": "openai", "model": "keep"}]
-    assert saved["removals"][0]["model"] == "remove"
-
-
-def test_interactive_budget_requires_explicit_retry_risk_confirmation():
-    output = []
-    config = {
-        "prompt": "hello",
-        "models": [{"provider": "mock", "model": "candidate"}],
-        "repetitions": 1,
-        "warmups": 0,
-        "max_requests": 1,
-    }
-    accepted = common.confirm_interactive_budget(
-        config,
-        None,
-        input_fn=lambda prompt: "ACCEPT 2",
-        output_fn=output.append,
-        color=True,
-    )
-
-    assert accepted is True
-    assert "max_requests" not in config
-    assert "This plan has 1 normal request and may make up to 2 with retries." in output
-    assert "Your max_requests limit is 1." in "\n".join(output)
-    assert output[0] == "\x1b[1;33m=== RETRY RISK ===\x1b[0m"
-
-
-def test_interactive_budget_retries_after_an_invalid_acceptance_value():
-    answers = iter(["ACCEPT 20", "ACCEPT 2"])
-    output = []
-    accepted = common.confirm_interactive_budget(
-        {
-            "prompt": "hello",
-            "models": [{"provider": "mock", "model": "candidate"}],
-            "repetitions": 1,
-            "warmups": 0,
-            "max_requests": 1,
-        },
-        None,
-        input_fn=lambda prompt: next(answers),
-        output_fn=output.append,
-    )
-
-    assert accepted is True
-    assert "That does not match ACCEPT 2. Try again or press Enter to cancel." in output
 
 
 def test_main_runs_benchmark_saves_and_prints_console_report(
@@ -3117,7 +1407,6 @@ def test_main_dry_run_prints_human_readable_plan_by_default(
     assert "Requests: 5 nominal; up to 10 with 2 attempts" in output
     assert "Cost: unavailable" in output
     assert "Stop on: never" in output
-    assert "Smoke eligibility: 0 eligible; 1 needs review." in output
 
 
 def test_dry_run_plans_configured_profiles_given_as_a_list():
@@ -3159,154 +1448,6 @@ def test_owner_tiers_on_untiered_row_do_not_lower_the_dry_run_cap():
     assert plan["maximum_estimated_cost_usd"] > 0
     assert plan["budget_limits"]["violations"]
     assert "owner_price_ignored" in {w["code"] for w in plan["pricing_warnings"]}
-
-
-def test_dry_run_summarizes_smoke_eligibility():
-    plan = {
-        "benchmark": "catalog",
-        "models": [{"provider": "openai", "model": "ready"}],
-        "tests": ["config prompt"],
-        "requests": 1,
-        "possible_requests": 1,
-        "retry_max_attempts": 1,
-        "estimated_cost_usd": 0.001,
-        "maximum_estimated_cost_usd": 0.001,
-        "pricing_warnings": [],
-        "pricing_coverage": {"summary": {}},
-        "smoke_eligibility": {
-            "summary": {"discovered": 3, "eligible": 1, "needs_review": 2}
-        },
-        "configuration_warnings": [],
-        "save_responses": False,
-        "stop_on": "none",
-    }
-
-    output = reporting.format_dry_run_plan(plan)
-
-    assert "Smoke eligibility: 1 eligible; 2 need review." in output
-
-
-def test_dry_run_explains_each_non_eligible_model_and_that_it_does_not_block():
-    plan = {
-        "benchmark": "triage",
-        "models": [
-            {"provider": "openai", "model": "gpt-5.4-mini"},
-            {"provider": "anthropic", "model": "claude-haiku-5-5"},
-        ],
-        "tests": ["config prompt"],
-        "requests": 2,
-        "possible_requests": 4,
-        "retry_max_attempts": 2,
-        "estimated_cost_usd": 0.0006,
-        "maximum_estimated_cost_usd": 0.0012,
-        "pricing_warnings": [],
-        "pricing_coverage": {"summary": {}},
-        "smoke_eligibility": {
-            "summary": {"discovered": 2, "eligible": 0, "needs_review": 2},
-            "models": [
-                {
-                    "provider": "openai",
-                    "model": "gpt-5.4-mini",
-                    "eligible": False,
-                    "reason": "catalog_evidence_required",
-                    "catalog_type": "unknown",
-                },
-                {
-                    "provider": "anthropic",
-                    "model": "claude-haiku-5-5",
-                    "eligible": False,
-                    "reason": "catalog_evidence_required",
-                    "catalog_type": "unknown",
-                },
-            ],
-        },
-        "configuration_warnings": [],
-        "save_responses": "failures",
-        "stop_on": "none",
-    }
-
-    output = reporting.format_dry_run_plan(plan)
-
-    assert "Smoke eligibility: 0 eligible; 2 need review." in output
-    assert (
-        "- openai/gpt-5.4-mini: catalog_evidence_required — declared by hand; "
-        in output
-    )
-    assert (
-        "Eligibility gates `catalog prepare`. It does not block a reviewed "
-        "bounded run of text models; a live run refuses models it lists as refused."
-    ) in output
-
-
-def test_dry_run_distinguishes_text_and_refused_incompatible_entries():
-    def entry(provider, model, reason, catalog_type):
-        return {
-            "provider": provider,
-            "model": model,
-            "eligible": False,
-            "reason": reason,
-            "catalog_type": catalog_type,
-        }
-
-    plan = {
-        "benchmark": "triage",
-        "models": [{"provider": "openai", "model": "chat"}],
-        "tests": ["config prompt"],
-        "requests": 1,
-        "possible_requests": 1,
-        "retry_max_attempts": 1,
-        "estimated_cost_usd": None,
-        "maximum_estimated_cost_usd": None,
-        "pricing_warnings": [],
-        "pricing_coverage": {},
-        "smoke_eligibility": {
-            "summary": {"discovered": 4, "eligible": 0, "needs_review": 4},
-            "models": [
-                entry("openai", "chat", "incompatible_catalog_type", "text-chat"),
-                entry("openai", "img", "incompatible_catalog_type", "image"),
-                entry("typesafe", "router", "catalog_evidence_required", "unknown"),
-                entry("mock", "jev-2", "incompatible_catalog_type", "text-chat"),
-            ],
-        },
-        "configuration_warnings": [],
-        "save_responses": False,
-        "stop_on": "none",
-    }
-
-    lines = reporting.format_dry_run_plan(plan).splitlines()
-
-    def line_for(model):
-        return next(line for line in lines if f"/{model}:" in line)
-
-    assert "`catalog prepare` will not write it" in line_for("chat")
-    assert "refuses this model" not in line_for("chat")
-    assert "a live run refuses this catalogue type" in line_for("img")
-    assert "a live run refuses this model" in line_for("router")
-    assert "a live run refuses this model" in line_for("jev-2")
-    assert not any("catalog probe" in line for line in lines)
-
-
-def test_dry_run_without_an_eligibility_block_prints_no_eligibility_lines():
-    plan = {
-        "benchmark": "quick",
-        "models": [{"provider": "mock", "model": "local"}],
-        "tests": ["config prompt"],
-        "requests": 1,
-        "possible_requests": 1,
-        "retry_max_attempts": 1,
-        "estimated_cost_usd": None,
-        "maximum_estimated_cost_usd": None,
-        "pricing_warnings": [],
-        "pricing_coverage": {},
-        "configuration_warnings": [],
-        "save_responses": False,
-        "stop_on": "none",
-    }
-
-    output = reporting.format_dry_run_plan(plan)
-
-    assert "Smoke eligibility" not in output
-    assert "Eligibility gates" not in output
 
 
 def test_dry_run_summarizes_large_model_and_pricing_lists():
@@ -3676,31 +1817,6 @@ def test_main_stop_on_api_error_sets_config(monkeypatch, tmp_path, capsys):
 
     assert captured["stop_on"] == "api-error"
     assert capsys.readouterr().out.strip() == "rendered"
-
-
-def test_main_fail_fast_alias_sets_any_fail(monkeypatch, tmp_path):
-    monkeypatch.chdir(tmp_path)
-    config = tmp_path / "benchmark.json"
-    config.write_text('{"prompt":"hello","models":[{"model":"fake"}]}')
-    captured = {}
-    result = {"models": [{"summary": {"failed": 0}}]}
-
-    def fake_run(value, **kwargs):
-        captured.update(value)
-        return result
-
-    monkeypatch.setattr("llm_preflight.runner.run_benchmark", fake_run)
-    monkeypatch.setattr(
-        "llm_preflight.runner.save_result", lambda *args: tmp_path / "result.json"
-    )
-    monkeypatch.setattr(
-        "llm_preflight.reporting.console_report", lambda *args, **kwargs: "rendered"
-    )
-    monkeypatch.setattr(sys, "argv", ["llm-preflight", str(config), "--fail-fast"])
-
-    cli.main()
-
-    assert captured["stop_on"] == "any-fail"
 
 
 def test_main_dry_run_explains_all_tests_load_expansion(monkeypatch, tmp_path, capsys):
@@ -4255,8 +2371,6 @@ def test_contract_check_prints_a_note_for_a_prompt_without_fixtures(
 from datetime import date as _date
 
 from llm_preflight import retirements as _retirements
-from llm_preflight.commands import catalog as catalog_commands
-from llm_preflight.config import load_config
 
 _RETIREMENT_URL = "https://example.test/deprecations"
 _RETIREMENT_TABLE = {
@@ -4513,18 +2627,6 @@ def test_audit_source_all_requires_audit_source(monkeypatch, capsys):
         cli.main()
     assert exc_info.value.code == 2
     assert "--all requires --audit-source" in capsys.readouterr().err
-
-
-def test_init_rejects_all_without_audit_source(monkeypatch, tmp_path, capsys):
-    config_path = tmp_path / "benchmark.json"
-    monkeypatch.setattr(
-        sys, "argv", ["llm-preflight", "--init", str(config_path), "--all"]
-    )
-    with pytest.raises(SystemExit) as exc_info:
-        cli.main()
-    assert exc_info.value.code == 2
-    assert "--all requires --audit-source" in capsys.readouterr().err
-    assert not config_path.exists()
 
 
 def test_audit_source_json_keeps_its_contract_and_is_never_capped(
@@ -4925,32 +3027,6 @@ def test_dry_run_plan_breaks_down_the_profiles_the_config_selects():
     assert [item["name"] for item in plan["test_breakdown"]] == plan["tests"]
 
 
-def test_dry_run_lists_retirements_after_eligibility(
-    monkeypatch, tmp_path, capsys, retirement_table
-):
-    config = _dry_run_config(tmp_path, "gpt-gone", "gpt-going", "gpt-5.4-mini")
-    monkeypatch.setattr(
-        sys, "argv", ["llm-preflight", str(config), "--dry-run", "--no-env-file"]
-    )
-    cli.main()
-    out = capsys.readouterr().out
-    assert "Retirements: 1 retired; 1 retiring or stale; 1 unknown." in out
-    assert (
-        "- openai/gpt-gone: retired 2026-10-01 — provider names gpt-new as the replacement"
-        in out
-    )
-    assert (
-        "- openai/gpt-going: retiring 2027-04-01 — no single replacement recorded"
-        in out
-    )
-    assert "openai/gpt-5.4-mini" not in out.split("Retirements:")[1]
-    assert (
-        '  llm-preflight --quick "<your prompt>" --models openai:gpt-gone,openai:gpt-new --dry-run'
-        in out
-    )
-    assert out.index("Smoke eligibility:") < out.index("Retirements:")
-
-
 def test_dry_run_omits_a_next_command_whose_replacement_is_already_selected(
     monkeypatch, tmp_path, capsys, retirement_table
 ):
@@ -5172,7 +3248,7 @@ def test_dry_run_plan_keys_unchanged():
         "benchmark", "models", "tests", "test_breakdown", "requests",
         "possible_requests", "retry_max_attempts", "estimated_cost_usd",
         "maximum_estimated_cost_usd", "budget_limits", "pricing_warnings",
-        "pricing_coverage", "smoke_eligibility", "retirements", "configuration_warnings", "presets",
+        "pricing_coverage", "retirements", "configuration_warnings", "presets",
         "request", "save_responses", "stop_on",
     }  # fmt: skip
 
@@ -5311,108 +3387,6 @@ def test_dry_run_receipt_and_verify_output_mask_base_url(monkeypatch, tmp_path, 
         assert not [word for word in _SENTINELS if word in out]
         assert json.loads(out)["plan"]["models"][0]["base_url"] == _MASKED_URL
     assert json.loads(verified)["approval_verification"]["state"] == "recorded"
-
-
-def test_catalog_write_config_keeps_its_base_url(
-    monkeypatch, tmp_path, capsys, august_catalog_review
-):
-    watch = tmp_path / "watch.json"
-    watch.write_text(
-        '{"prompt":"hello","max_requests":2,"max_estimated_cost_usd":0.01,'
-        '"models":[{"model":"old"}]}'
-    )
-    approved = tmp_path / "approved.json"
-    approved.write_text('{"models":[{"provider":"openai","model":"old"}]}')
-    output = tmp_path / "candidates.json"
-    snapshot = tmp_path / "snapshot.json"
-    snapshot.write_text(
-        json.dumps({"models": [{"provider": "openai", "model": "old"}]})
-    )
-    monkeypatch.setattr(
-        "llm_preflight.catalog.resolve_models",
-        lambda _value, **_: [
-            {
-                "provider": "openai",
-                "model": "new",
-                "base_url": _URL_PARTS,
-                "catalog_type": "text-ready",
-                "capabilities": {"adapter": "openai_responses"},
-                "input_cost_per_million": 1,
-                "output_cost_per_million": 2,
-                "pricing_metadata": {"as_of": "2026-08-31"},
-            }
-        ],
-    )
-
-    _run_cli(
-        monkeypatch,
-        capsys,
-        "watch-new",
-        str(watch),
-        "--against",
-        str(approved),
-        "--snapshot",
-        str(snapshot),
-        "--write-config",
-        str(output),
-    )
-
-    assert json.loads(output.read_text())["models"][0]["base_url"] == _URL_PARTS
-
-
-def test_catalog_write_config_reloads_with_prompt_file(
-    monkeypatch, tmp_path, capsys, august_catalog_review
-):
-    (tmp_path / "ask.txt").write_text("hello from file", encoding="utf-8")
-    watch = tmp_path / "watch.json"
-    watch.write_text(
-        json.dumps(
-            {
-                "prompts": [{"name": "ask", "prompt_file": "ask.txt"}],
-                "max_requests": 2,
-                "max_estimated_cost_usd": 0.01,
-                "models": [{"model": "old"}],
-            }
-        )
-    )
-    approved = tmp_path / "approved.json"
-    approved.write_text('{"models":[{"provider":"openai","model":"old"}]}')
-    snapshot = tmp_path / "snapshot.json"
-    snapshot.write_text(
-        json.dumps({"models": [{"provider": "openai", "model": "old"}]})
-    )
-    output = tmp_path / "out" / "candidates.json"
-    output.parent.mkdir()
-    monkeypatch.setattr(
-        "llm_preflight.catalog.resolve_models",
-        lambda _value, **_: [
-            {
-                "provider": "openai",
-                "model": "new",
-                "catalog_type": "text-ready",
-                "capabilities": {"adapter": "openai_responses"},
-                "input_cost_per_million": 1,
-                "output_cost_per_million": 2,
-                "pricing_metadata": {"as_of": "2026-08-31"},
-            }
-        ],
-    )
-
-    _run_cli(
-        monkeypatch,
-        capsys,
-        "watch-new",
-        str(watch),
-        "--against",
-        str(approved),
-        "--snapshot",
-        str(snapshot),
-        "--write-config",
-        str(output),
-    )
-
-    reloaded = load_config(output)
-    assert reloaded["prompts"] == [{"name": "ask", "prompt": "hello from file"}]
 
 
 _MOCK_MODELS = [{"provider": "mock", "model": "local", "response": "ok"}]
@@ -6039,28 +4013,6 @@ def _owner_dry_run_codes(monkeypatch, tmp_path, capsys, *extra):
     ]
 
 
-def test_changed_since_dry_run_json_keeps_the_ignored_owner_price_warning(
-    monkeypatch, tmp_path, capsys
-):
-    previous = tmp_path / "previous.json"
-    previous.write_text('{"models": []}')
-    codes = _owner_dry_run_codes(
-        monkeypatch, tmp_path, capsys, "--changed-since", str(previous)
-    )
-    assert codes == ["owner_price_ignored"]
-
-
-def test_interactive_dry_run_json_keeps_the_ignored_owner_price_warning(
-    monkeypatch, tmp_path, capsys
-):
-    answers = iter(["all", "", "1", "1", "y"])
-    monkeypatch.setattr(
-        common, "interactive_input", lambda prompt, json_output: next(answers)
-    )
-    codes = _owner_dry_run_codes(monkeypatch, tmp_path, capsys, "--interactive")
-    assert codes == ["owner_price_ignored"]
-
-
 def test_doctor_does_not_echo_a_non_numeric_owner_price(monkeypatch, tmp_path, capsys):
     monkeypatch.setattr(
         "llm_preflight.retirements.today_utc", lambda: _date(2026, 11, 12)
@@ -6127,23 +4079,6 @@ def test_owner_write_rate_applies_where_the_snapshot_has_no_write_rate():
         w.get("code") for w in plan["pricing_warnings"]
     ]
     assert plan["models"][0]["cache_write_input_cost_per_million"] == 3.3
-
-
-def test_interactive_changed_since_preview_shows_the_ignored_owner_price(
-    monkeypatch, tmp_path, capsys
-):
-    config = tmp_path / "benchmark.json"
-    config.write_text(_OWNER_CACHED_ONLY_JSON)
-    previous = tmp_path / "previous.json"
-    previous.write_text('{"models": []}')
-    answers = iter(["all", "", "1", "1", "y"])
-    monkeypatch.setattr(
-        common, "interactive_input", lambda prompt, json_output: next(answers)
-    )
-    argv = ["llm-preflight", str(config), "--dry-run", "--json", "--interactive"]
-    monkeypatch.setattr(sys, "argv", [*argv, "--changed-since", str(previous)])
-    cli.main()
-    assert "owner cached_input_cost_per_million 0.9 ignored" in capsys.readouterr().err
 
 
 def test_dry_run_agent_smoke_on_mistral_large_4_with_top_p_one_exits_0(
@@ -6481,99 +4416,6 @@ def test_draft_contract_schema_target_with_a_name_exits_2(
     assert "error:" in capsys.readouterr().err
 
 
-def _canary_config(tmp_path):
-    config = tmp_path / "benchmark.json"
-    config.write_text(
-        '{"prompt":"Reply with ok","validation":{"exact":"ok"},'
-        '"models":[{"provider":"mock","model":"local","response":"ok",'
-        '"input_cost_per_million":1,"output_cost_per_million":1}],'
-        '"max_requests":12,"max_estimated_cost_usd":0.01}'
-    )
-    return config
-
-
-def _canary_approve(monkeypatch, config, approval, *extra, ceiling="0.05", now=None):
-    expiry = (now or datetime.now(timezone.utc)) + timedelta(days=30)
-    monkeypatch.setattr(
-        sys,
-        "argv",
-        [
-            "llm-preflight",
-            "canary",
-            "approve",
-            str(config),
-            "--approval",
-            str(approval),
-            "--period-ceiling-usd",
-            ceiling,
-            "--period-max-requests",
-            "100",
-            "--note",
-            "Reviewed.",
-            "--expires-at",
-            expiry.isoformat(),
-            *extra,
-        ],
-    )
-    cli.main()
-
-
-def test_canary_approve_prints_the_plan_and_writes_a_standing_approval(
-    monkeypatch, tmp_path, capsys
-):
-    config = _canary_config(tmp_path)
-    approval = tmp_path / "canary.approval.json"
-
-    _canary_approve(monkeypatch, config, approval)
-
-    assert "No request was sent." in capsys.readouterr().out
-    written = json.loads(approval.read_text())
-    assert written["kind"] == "llm-preflight-standing-approval"
-    assert written["authorizes_paid_run"] is False
-    assert written["bounds"]["period_ceiling_usd"] == 0.05
-    assert written["bounds"]["period_max_runs"] >= 1
-    for key in ("plan_sha256", "contract_sha256", "routes_sha256", "selection_sha256"):
-        assert len(written[key]) == 64
-    with pytest.raises(SystemExit) as exc:
-        _canary_approve(monkeypatch, config, approval)
-    assert exc.value.code == 2
-    assert "already exists" in capsys.readouterr().err
-    _canary_approve(monkeypatch, config, approval, "--replace")
-
-
-def test_canary_approve_refuses_a_ceiling_below_one_run_and_writes_nothing(
-    monkeypatch, tmp_path, capsys
-):
-    approval = tmp_path / "canary.approval.json"
-    plan = planning.dry_run_plan(load_prepared_config(_canary_config(tmp_path)), None)
-    too_small = str(plan["maximum_estimated_cost_usd"] / 2)
-
-    with pytest.raises(SystemExit) as exc:
-        _canary_approve(
-            monkeypatch, tmp_path / "benchmark.json", approval, ceiling=too_small
-        )
-
-    assert exc.value.code == 2
-    assert not approval.exists()
-    assert "do not fit one run" in capsys.readouterr().err
-
-
-def test_canary_approve_refuses_concurrency_zero_and_writes_nothing(
-    monkeypatch, tmp_path, capsys
-):
-    config = _canary_config(tmp_path)
-    data = json.loads(config.read_text())
-    config.write_text(json.dumps({**data, "concurrency": 0}))
-    approval = tmp_path / "canary.approval.json"
-
-    with pytest.raises(SystemExit) as exc:
-        _canary_approve(monkeypatch, config, approval)
-
-    assert exc.value.code == 2
-    assert not approval.exists()
-    assert "'concurrency' must be an integer of at least 1" in capsys.readouterr().err
-
-
 _CREATED = datetime(2026, 11, 30, 12, tzinfo=timezone.utc)
 _STALE_CONFIG = {
     "prompt": "hi",
@@ -6603,33 +4445,6 @@ def _plan_on(config, day):
     return planning.dry_run_plan(dict(config), None, today=day)
 
 
-def _standing_for(config, created=_CREATED):
-    from llm_preflight.approval import create_standing_approval
-
-    fingerprints = {
-        "contract_sha256": "c" * 64,
-        "routes_sha256": "r" * 64,
-        "selection_sha256": "s" * 64,
-    }
-    receipt = create_standing_approval(
-        _plan_on(config, created.date()),
-        fingerprints,
-        period_ceiling_usd=1.0,
-        period_max_requests=100,
-        note="Reviewed.",
-        expires_at="2027-06-01T00:00:00+00:00",
-        now=created,
-    )
-    return receipt, fingerprints
-
-
-def _verify_on(receipt, fingerprints, config, plan_day, now):
-    from llm_preflight.approval import verify_standing_approval
-
-    plan = _plan_on(config, plan_day)
-    return verify_standing_approval(receipt, plan, fingerprints, now=now)
-
-
 def test_dry_run_plan_today_drives_pricing_status():
     from datetime import date
 
@@ -6639,148 +4454,6 @@ def test_dry_run_plan_today_drives_pricing_status():
     assert before["pricing_coverage"]["models"][0]["status"] == "priced"
     assert after["pricing_coverage"]["models"][0]["status"] == "stale"
     assert before["pricing_warnings"] != after["pricing_warnings"]
-
-
-def test_standing_approval_survives_stale_snapshot_and_retirement_date():
-    """Staleness never changes the plan hash; a passed retirement date does."""
-    from llm_preflight.approval import standing_approval_plan_date
-
-    for config, on_a_later_plan_day in (
-        (_STALE_CONFIG, "recorded"),
-        (_RETIRING_CONFIG, "mismatch"),
-    ):
-        receipt, fingerprints = _standing_for(config)
-        plan_date = standing_approval_plan_date(receipt)
-        for later in (
-            datetime(2027, 1, 22, tzinfo=timezone.utc),
-            datetime(2027, 3, 1, tzinfo=timezone.utc),
-        ):
-            kept = _verify_on(receipt, fingerprints, config, plan_date, later)
-            assert kept["state"] == "recorded"
-            drifted = _verify_on(receipt, fingerprints, config, later.date(), later)
-            assert drifted["state"] == on_a_later_plan_day
-
-
-def test_standing_approval_void_on_scheduled_price_change(monkeypatch):
-    from datetime import date
-
-    from llm_preflight import pricing
-
-    key = ("gemini", "gemini-4-argon")
-    price = {
-        "input_cost_per_million": 99.0,
-        "output_cost_per_million": 99.0,
-        "cached_input_cost_per_million": 9.0,
-    }
-    pending = {key: (date(2099, 1, 1), price)}
-    in_force = {key: (date(2000, 1, 1), price)}
-    monkeypatch.setattr(pricing, "PUBLIC_PRICING_CHANGES", pending)
-    receipt, fingerprints = _standing_for(_PRICE_CHANGE_CONFIG)
-    monkeypatch.setattr(pricing, "PUBLIC_PRICING_CHANGES", in_force)
-
-    result = _verify_on(
-        receipt, fingerprints, _PRICE_CHANGE_CONFIG, _CREATED.date(), _CREATED
-    )
-
-    assert result["state"] == "mismatch"
-    assert "plan_sha256" in result["reason"]
-    assert "maximum_estimated_cost_usd_per_run" in result["reason"]
-
-
-def test_canary_approve_plan_and_receipt_share_one_clock(monkeypatch, tmp_path):
-    from datetime import date
-
-    class Late(datetime):
-        @classmethod
-        def now(cls, tz=None):
-            return cls(2026, 11, 30, 23, 59, 59, tzinfo=tz)
-
-    seen = []
-    real = planning.dry_run_plan
-
-    def spy(config, selector, today=None, **kwargs):
-        seen.append(today)
-        return real(config, selector, today=today, **kwargs)
-
-    monkeypatch.setattr(canary_commands, "datetime", Late)
-    monkeypatch.setattr(planning, "dry_run_plan", spy)
-    approval = tmp_path / "a.json"
-
-    _canary_approve(
-        monkeypatch,
-        _canary_config(tmp_path),
-        approval,
-        now=datetime(2026, 11, 30, 23, 59, 59, tzinfo=timezone.utc),
-    )
-
-    created = json.loads(approval.read_text())["created_at"]
-    assert seen == [date(2026, 11, 30)]
-    assert created.startswith("2026-11-30T23:59:59")
-
-
-def test_canary_approve_tests_spellings_give_the_runs_selection_digest(
-    monkeypatch, tmp_path, capsys
-):
-    config = _canary_config(tmp_path)
-    config.write_text(
-        config.read_text().replace('"max_requests":12', '"max_requests":100')
-    )
-    digests = set()
-    for index, spelling in enumerate(
-        (
-            "quick-migration-check,exact-routing-check",
-            "exact-routing-check,quick-migration-check",
-        )
-    ):
-        approval = tmp_path / f"a{index}.json"
-        _canary_approve(monkeypatch, config, approval, "--tests", spelling)
-        digests.add(json.loads(approval.read_text())["selection_sha256"])
-    assert len(digests) == 1
-
-    out = tmp_path / "results"
-    monkeypatch.setattr(
-        sys,
-        "argv",
-        [
-            "llm-preflight",
-            str(config),
-            "--tests",
-            "quick-migration-check,exact-routing-check",
-            "--no-env-file",
-            "--output-dir",
-            str(out),
-        ],
-    )
-    with pytest.raises(SystemExit):
-        cli.main()
-    recorded = {
-        json.loads(f.read_text())["selection_sha256"] for f in out.glob("*.json")
-    }
-    assert recorded == digests
-
-
-def test_canary_approve_names_its_replace_flag(monkeypatch, tmp_path, capsys):
-    config = _canary_config(tmp_path)
-    approval = tmp_path / "a.json"
-    _canary_approve(monkeypatch, config, approval)
-    with pytest.raises(SystemExit):
-        _canary_approve(monkeypatch, config, approval)
-    err = capsys.readouterr().err
-    assert "use --replace" in err
-    assert "--replace-approval-receipt" not in err
-
-
-def test_canary_approve_oversized_ceiling_exits_2(monkeypatch, tmp_path, capsys):
-    with pytest.raises(SystemExit) as exc:
-        _canary_approve(
-            monkeypatch,
-            _canary_config(tmp_path),
-            tmp_path / "a.json",
-            ceiling="1e30",
-        )
-    assert exc.value.code == 2
-    assert "Traceback" not in capsys.readouterr().err
-    assert not (tmp_path / "a.json").exists()
 
 
 _BENCH = '{"prompt":"Reply with ok.","models":[{"provider":"mock","model":"local"}]}'
@@ -7105,41 +4778,6 @@ def test_no_save_run_leaves_no_run_lock_behind(monkeypatch, tmp_path):
     assert not output_dir.exists() or not list(output_dir.iterdir())
 
 
-def test_init_flag_refuses_audit_source(monkeypatch, tmp_path, capsys):
-    config_path = tmp_path / "benchmark.json"
-    monkeypatch.setattr(
-        sys,
-        "argv",
-        ["llm-preflight", "--init", str(config_path), "--audit-source", str(tmp_path)],
-    )
-    with pytest.raises(SystemExit) as exc_info:
-        cli.main()
-    assert exc_info.value.code == 2
-    assert "--init cannot be combined with --audit-source" in capsys.readouterr().err
-    assert not config_path.exists()
-
-
-def test_matrix_on_a_config_without_profiles_prints_a_filled_table(
-    monkeypatch, tmp_path, capsys
-):
-    config = tmp_path / "benchmark.json"
-    config.write_text(json.dumps(init_command.starter_config()))
-    monkeypatch.setattr(
-        sys, "argv", ["llm-preflight", str(config), "--matrix", "--no-save"]
-    )
-
-    monkeypatch.chdir(tmp_path)  # reads no .env or models data file of the run
-
-    with pytest.raises(SystemExit) as stopped:
-        cli.main()
-
-    out, err = capsys.readouterr()
-    # A mock-only run exits 3 (inconclusive); any other code explains itself.
-    assert stopped.value.code == 3, err
-    assert "| Model | prompt |" in out
-    assert "| Model | |" not in out
-
-
 def test_quick_run_with_an_unknown_provider_keeps_its_run_exit_code(
     monkeypatch, tmp_path
 ):
@@ -7183,24 +4821,6 @@ def test_no_save_run_still_refuses_a_held_result_directory_lock(
 
     assert exc_info.value.code == 2
     assert "a benchmark is already running" in capsys.readouterr().err
-
-
-def test_missing_discovery_keys_lists_a_shared_key_once(monkeypatch):
-    monkeypatch.delenv("SHARED_DISCOVERY_KEY", raising=False)
-    config = {
-        "discovery": [
-            {
-                "provider": "openai",
-                "api_key_env": "SHARED_DISCOVERY_KEY",  # pragma: allowlist secret
-            },
-            {
-                "provider": "anthropic",
-                "api_key_env": "SHARED_DISCOVERY_KEY",  # pragma: allowlist secret
-            },
-        ]
-    }
-
-    assert catalog_commands._missing_discovery_keys(config) == ["SHARED_DISCOVERY_KEY"]
 
 
 def _write_mock_config(tmp_path, **settings):
@@ -7295,20 +4915,6 @@ def test_environment_overlay_with_a_negative_warmups_exits_2(
     )
 
 
-def test_interactive_rejects_a_negative_run_count_before_the_first_prompt(
-    monkeypatch, tmp_path, capsys
-):
-    config = _write_mock_config(tmp_path, warmups=-1)
-    asked = []
-    monkeypatch.setattr("builtins.input", lambda *args: asked.append(args) or "")
-
-    _assert_rejected_before_any_request(
-        monkeypatch, tmp_path, capsys, [str(config), "--interactive"], "warmups"
-    )
-
-    assert asked == []
-
-
 @pytest.mark.parametrize("mode", [["--dry-run"], ["--doctor"]])
 @pytest.mark.parametrize("field", ["warmups", "repetitions", "suite_repetitions"])
 def test_null_run_count_is_a_config_error_not_a_traceback(
@@ -7371,7 +4977,7 @@ def _capture_requests(monkeypatch, tmp_path):
     return sent
 
 
-@pytest.mark.parametrize("mode", [[], ["--dry-run"], ["--interactive"]])
+@pytest.mark.parametrize("mode", [[], ["--dry-run"]])
 def test_replay_of_a_crafted_result_sends_no_request_and_exits_2(
     tmp_path, monkeypatch, capsys, mode
 ):
@@ -7459,15 +5065,12 @@ def test_replay_never_sends_a_discovery_key_to_a_masked_route(
     assert sent == []
 
 
-@pytest.mark.parametrize(
-    "argv", [["--quick", "hi"], ["--init", "x.json"]], ids=["quick", "init"]
-)
-def test_trust_result_routes_requires_replay(tmp_path, monkeypatch, capsys, argv):
+def test_trust_result_routes_requires_replay(tmp_path, monkeypatch, capsys):
     monkeypatch.chdir(tmp_path)
 
-    code, captured = _run_main(monkeypatch, capsys, *argv, "--trust-result-routes")
-
-    assert not (tmp_path / "x.json").exists()
+    code, captured = _run_main(
+        monkeypatch, capsys, "--quick", "hi", "--trust-result-routes"
+    )
 
     assert code == 2
     assert "--trust-result-routes requires --replay" in captured.err
@@ -7711,77 +5314,6 @@ def test_live_run_without_fcntl_exits_2_without_traceback(
     assert "Traceback" not in err
     assert err.splitlines()[0].startswith("llm-preflight: error: file locking needs")
     assert not output_dir.exists()
-
-
-def _canary_run_exit(monkeypatch, config, tmp_path, *extra):
-    monkeypatch.setattr(
-        sys,
-        "argv",
-        [
-            "llm-preflight",
-            "canary",
-            "run",
-            str(config),
-            "--baseline",
-            str(tmp_path / "baseline.json"),
-            "--fingerprint-out",
-            str(tmp_path / "fingerprint.json"),
-            "--output-dir",
-            str(tmp_path / "out"),
-            "--no-env-file",
-            *extra,
-        ],
-    )
-    try:
-        cli.main()
-    except SystemExit as exc:
-        return exc.code
-    return 0
-
-
-def _canary_budget_config(tmp_path, max_requests, profiles=None):
-    config = tmp_path / "budget.json"
-    extra = f'"profiles":"{profiles}",' if profiles else ""
-    config.write_text(
-        '{"prompt":"Reply with ok","validation":{"exact":"ok"},'
-        '"models":[{"provider":"mock","model":"local","response":"ok",'
-        '"input_cost_per_million":1,"output_cost_per_million":1}],'
-        f'{extra}"repetitions":1,"warmups":0,"max_requests":{max_requests}}}'
-    )
-    return config
-
-
-def test_canary_run_refuses_a_tests_selection_over_the_request_cap(
-    monkeypatch, tmp_path, capsys
-):
-    config = _canary_budget_config(tmp_path, 2)
-    assert (
-        planning.dry_run_plan(load_prepared_config(config), None)["possible_requests"]
-        == 2
-    )
-
-    code = _canary_run_exit(monkeypatch, config, tmp_path, "--tests", "all")
-
-    assert code == 2
-    assert "exceed max_requests 2" in capsys.readouterr().err
-
-
-def test_canary_run_budgets_the_tests_selection_not_the_default(
-    monkeypatch, tmp_path, capsys
-):
-    config = _canary_budget_config(tmp_path, 6, profiles="all")
-    migrated = load_prepared_config(config)
-    assert planning.dry_run_plan(migrated, None)["possible_requests"] > 6
-    assert (
-        planning.dry_run_plan(migrated, "exact-routing-check")["possible_requests"] == 6
-    )
-
-    code = _canary_run_exit(
-        monkeypatch, config, tmp_path, "--tests", "exact-routing-check"
-    )
-
-    assert code == 0
-    assert "exceed max_requests" not in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("extra", [["--dry-run"], ["--no-save"]])
@@ -8032,61 +5564,6 @@ def _shared_entries_result(tmp_path):
     return path
 
 
-def test_models_approve_refuses_a_model_the_result_holds_twice(
-    monkeypatch, tmp_path, capsys
-):
-    result_path = _shared_entries_result(tmp_path)
-    approved = tmp_path / "approved.json"
-    monkeypatch.setattr(
-        sys,
-        "argv",
-        [
-            "llm-preflight",
-            "models",
-            "approve",
-            "mock:same-id",
-            "--from",
-            str(result_path),
-            "--approved",
-            str(approved),
-        ],
-    )
-
-    with pytest.raises(SystemExit) as exc_info:
-        cli.main()
-
-    assert exc_info.value.code == 2
-    err = capsys.readouterr().err
-    assert err.count("error:") == 1
-    assert "2 entries for mock:same-id (route-a, route-b)" in err
-    assert not approved.exists()
-
-
-def test_models_approve_accepts_a_unique_model_beside_shared_entries(
-    monkeypatch, tmp_path, capsys
-):
-    result_path = _shared_entries_result(tmp_path)
-    approved = tmp_path / "approved.json"
-    monkeypatch.setattr(
-        sys,
-        "argv",
-        [
-            "llm-preflight",
-            "models",
-            "approve",
-            "mock:solo",
-            "--from",
-            str(result_path),
-            "--approved",
-            str(approved),
-        ],
-    )
-
-    cli.main()
-
-    assert [m["model"] for m in json.loads(approved.read_text())["models"]] == ["solo"]
-
-
 def _changed_since_run(monkeypatch, tmp_path, *extra):
     config = tmp_path / "benchmark.json"
     config.write_text(_OWNER_CACHED_ONLY_JSON)
@@ -8094,50 +5571,6 @@ def _changed_since_run(monkeypatch, tmp_path, *extra):
         sys, "argv", ["llm-preflight", str(config), "--dry-run", "--json", *extra]
     )
     cli.main()
-
-
-def test_changed_since_accepts_the_list_that_catalog_prints(
-    monkeypatch, tmp_path, capsys
-):
-    config = tmp_path / "benchmark.json"
-    config.write_text(_OWNER_CACHED_ONLY_JSON)
-    monkeypatch.setattr(sys, "argv", ["llm-preflight", str(config), "--catalog"])
-    cli.main()
-    catalog = capsys.readouterr().out
-    assert isinstance(json.loads(catalog), list)
-    previous = tmp_path / "catalog.json"
-    previous.write_text(catalog)
-
-    _changed_since_run(monkeypatch, tmp_path, "--changed-since", str(previous))
-
-    assert json.loads(capsys.readouterr().out)["models"] == []
-
-
-@pytest.mark.parametrize(
-    "content",
-    [
-        '{"other": []}',
-        '{"models": "gpt"}',
-        '"text"',
-        "5",
-        "null",
-        "[1, 2]",
-        '[{"provider": "openai"}]',
-        '[{"model": "x", "provider": ["a"]}]',
-        '{"models": [{"model": "x", "provider": {"a": 1}}]}',
-    ],
-)
-def test_changed_since_rejects_other_shapes_with_exit_2(
-    monkeypatch, tmp_path, capsys, content
-):
-    previous = tmp_path / "previous.json"
-    previous.write_text(content)
-
-    with pytest.raises(SystemExit) as exc:
-        _changed_since_run(monkeypatch, tmp_path, "--changed-since", str(previous))
-
-    assert exc.value.code == 2
-    assert "--changed-since" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("dangling", [False, True])
@@ -8320,96 +5753,6 @@ def _without_a_terminal(monkeypatch, text=""):
     monkeypatch.setattr(sys, "stdin", io.StringIO(text))
 
 
-def test_catalog_init_without_a_terminal_exits_2_and_names_providers(
-    monkeypatch, tmp_path, capsys
-):
-    _without_a_terminal(monkeypatch)
-    workspace = tmp_path / "bench"
-
-    assert _cli(monkeypatch, "catalog", "init", str(workspace)) == 2
-
-    err = capsys.readouterr().err
-    assert "stdin is not a terminal" in err
-    assert "--providers LIST (or all)" in err
-    assert "Benchmark" not in err
-    assert not workspace.exists()
-
-
-def test_catalog_init_with_closed_stdin_exits_2(monkeypatch, tmp_path, capsys):
-    monkeypatch.setattr(sys, "stdin", None)
-
-    assert _cli(monkeypatch, "catalog", "init", str(tmp_path / "bench")) == 2
-    assert "--providers" in capsys.readouterr().err
-
-
-def test_catalog_init_on_an_existing_workspace_without_a_terminal_names_replace(
-    monkeypatch, tmp_path, capsys
-):
-    workspace = tmp_path / "bench"
-    args = ("catalog", "init", str(workspace))
-    assert _cli(monkeypatch, *args, "--providers", "openai") == 0
-    watch = (workspace / "watch.json").read_bytes()
-    _without_a_terminal(monkeypatch)
-
-    assert _cli(monkeypatch, *args) == 2
-
-    assert "--replace" in capsys.readouterr().err
-    assert (workspace / "watch.json").read_bytes() == watch
-
-
-@pytest.mark.parametrize(
-    ("error", "terminal"), [(KeyboardInterrupt, False), (EOFError, True)]
-)
-def test_catalog_init_cancelled_by_a_person_still_exits_130(
-    monkeypatch, tmp_path, capsys, error, terminal
-):
-    def cancel(_prompt=""):
-        raise error
-
-    stdin = io.StringIO()
-    stdin.isatty = lambda: terminal
-    monkeypatch.setattr(sys, "stdin", stdin)
-    monkeypatch.setattr("builtins.input", cancel)
-
-    assert _cli(monkeypatch, "catalog", "init", str(tmp_path / "bench")) == 130
-    assert capsys.readouterr().err == "Catalog setup cancelled; no files changed.\n"
-
-
-def test_catalog_init_takes_a_piped_answer(monkeypatch, tmp_path):
-    _without_a_terminal(monkeypatch, "openai\n")
-    workspace = tmp_path / "bench"
-
-    assert _cli(monkeypatch, "catalog", "init", str(workspace)) == 0
-    assert (workspace / "watch.json").exists()
-
-
-def test_init_interactive_end_of_input_names_the_options(monkeypatch, tmp_path, capsys):
-    _without_a_terminal(monkeypatch)
-
-    code = _cli(monkeypatch, "init", "--template", "provider", "--interactive")
-
-    assert code == 2
-    err = capsys.readouterr().err
-    assert all(name in err for name in ("--provider", "--model", "--api-key-env"))
-
-
-def test_models_remove_end_of_input_says_to_use_a_terminal(
-    monkeypatch, tmp_path, capsys
-):
-    approved = tmp_path / "approved.json"
-    approved.write_text('{"models": [{"provider": "openai", "model": "gpt-test"}]}')
-    before = approved.read_bytes()
-    _without_a_terminal(monkeypatch)
-
-    code = _cli(
-        monkeypatch, "models", "remove", "openai:gpt-test", "--approved", str(approved)
-    )
-
-    assert code == 2
-    assert "run it in a terminal" in capsys.readouterr().err
-    assert approved.read_bytes() == before
-
-
 def test_contract_check_text_prints_why_a_fixture_failed(monkeypatch, tmp_path, capsys):
     config = tmp_path / "routing.json"
     config.write_text(
@@ -8437,63 +5780,6 @@ def test_contract_check_text_prints_why_a_fixture_failed(monkeypatch, tmp_path, 
         "- fail: fixture control expected fail, got pass: "
         "the validator accepted the response\n"
     ) in out
-
-
-def test_candidate_selection_with_closed_stdin_exits_2(
-    monkeypatch, tmp_path, capsys, august_catalog_review
-):
-    watch = tmp_path / "watch.json"
-    watch.write_text(
-        '{"prompt":"hello","max_requests":2,"max_estimated_cost_usd":0.01,'
-        '"models":[{"model":"old"}]}'
-    )
-    approved = tmp_path / "approved.json"
-    approved.write_text('{"models":[{"provider":"openai","model":"old"}]}')
-    snapshot = tmp_path / "snapshot.json"
-    output = tmp_path / "candidates.json"
-    snapshot.write_text(
-        json.dumps({"models": [{"provider": "openai", "model": "old"}]})
-    )
-    monkeypatch.setattr(
-        "llm_preflight.catalog.resolve_models",
-        lambda value, **_: [
-            {"provider": "openai", "model": "old"},
-            {
-                "provider": "openai",
-                "model": "new",
-                "catalog_type": "text-ready",
-                "capabilities": {"adapter": "openai_responses"},
-                "input_cost_per_million": 1,
-                "output_cost_per_million": 2,
-                "pricing_metadata": {"as_of": "2026-08-31"},
-            },
-        ],
-    )
-    monkeypatch.setattr(
-        sys,
-        "argv",
-        [
-            "llm-preflight",
-            "watch-new",
-            str(watch),
-            "--snapshot",
-            str(snapshot),
-            "--against",
-            str(approved),
-            "--write-config",
-            str(output),
-            "--select-candidates",
-        ],
-    )
-
-    monkeypatch.setattr(sys, "stdin", None)
-
-    with pytest.raises(SystemExit) as exc:
-        cli.main()
-
-    assert exc.value.code == 2
-    assert "run it in a terminal" in capsys.readouterr().err
-    assert not output.exists()
 
 
 def test_audit_source_counts_agree_in_summary_footer_coverage_and_exit_line(
@@ -8566,73 +5852,9 @@ def test_audit_source_runtime_built_and_skipped_keep_exit_0(
     assert "Decision: none" in capsys.readouterr().out
 
 
-@pytest.mark.parametrize("answer", ["", "n", "no", "maybe"])
-def test_catalog_probe_sends_nothing_without_a_yes(
-    monkeypatch, tmp_path, capsys, answer
-):
-    config = tmp_path / "watch.json"
-    config.write_text(
-        '{"prompt":"Reply with ok",'
-        '"models":[{"provider":"mock","model":"local","response":"ok"}]}'
-    )
-    candidate = {"provider": "mock", "model": "local", "catalog_type": "text-candidate"}
-    monkeypatch.setattr(
-        "llm_preflight.capability_ledger.apply_probe_evidence",
-        lambda *_args: [candidate],
-    )
-    monkeypatch.setattr(common, "interactive_input", lambda *_args: answer)
-    monkeypatch.setattr(
-        "llm_preflight.catalog_probe.probe_models",
-        lambda *_args: pytest.fail("no probe may be sent"),
-    )
-    argv = ["probe", str(config), "--no-env-file", "--models", "all"]
-
-    catalog_commands.catalog_main([*argv, "--ledger", str(tmp_path / "ledger.json")])
-
-    assert "Cancelled." in capsys.readouterr().out
-    assert not (tmp_path / "ledger.json").exists()
-
-
-def test_catalog_probe_with_nothing_selected_never_asks_to_run(
-    monkeypatch, tmp_path, capsys
-):
-    config = tmp_path / "watch.json"
-    config.write_text(
-        '{"prompt":"Reply with ok",'
-        '"models":[{"provider":"mock","model":"local","response":"ok"}]}'
-    )
-    candidate = {"provider": "mock", "model": "local", "catalog_type": "text-candidate"}
-    monkeypatch.setattr(
-        "llm_preflight.capability_ledger.apply_probe_evidence",
-        lambda *_args: [candidate],
-    )
-    asked = []
-    monkeypatch.setattr(
-        common, "interactive_input", lambda prompt: asked.append(prompt) or ""
-    )
-    monkeypatch.setattr(
-        "llm_preflight.catalog_probe.probe_models",
-        lambda *_args: pytest.fail("no probe may be sent"),
-    )
-    argv = ["probe", str(config), "--no-env-file"]
-
-    catalog_commands.catalog_main([*argv, "--ledger", str(tmp_path / "ledger.json")])
-
-    assert len(asked) == 1
-    assert asked[0].startswith("Select text models to probe")
-    out = capsys.readouterr().out
-    assert "Cancelled." in out
-    assert "paid compatibility request" not in out
-
-
 _SHAPE_MODEL = {"provider": "mock", "model": "m"}
 _SHAPE_CONFIG = {"prompt": "hi", "models": [_SHAPE_MODEL]}
 _SHAPE_RETRY = {"retry": {"max_attempts": []}}
-_WRONG_APPROVED = {
-    "a list": [],
-    "models: 1": {"models": 1},
-    "models: [1]": {"models": [1]},
-}
 _WRONG_CONFIG = {
     "discovery: 1": {**_SHAPE_CONFIG, "discovery": 1},
     "provider list": {**_SHAPE_CONFIG, "models": [{**_SHAPE_MODEL, "provider": []}]},
@@ -8652,41 +5874,18 @@ _WRONG_CONFIG = {
         "prompts": [{"name": "p", "prompt": "hi", "request": _SHAPE_RETRY}],
     },
 }
-_APPROVE = ["models", "approve", "mock:m", "--from", "result.json"]
-_APPROVED_COMMANDS = {
-    "models approve": [*_APPROVE, "--approved", "bad.json"],
-    "models remove": ["models", "remove", "mock:m", "--approved", "bad.json"],
-    "catalog test": [
-        *["catalog", "test", "config.json", "--approved", "bad.json"],
-        *["--output", "out.json"],
-    ],
-    "catalog refresh --against": [
-        *["catalog", "refresh", "config.json", "--against", "bad.json"],
-        *["--write-config", "out.json"],
-    ],
-}
 _CONFIG_COMMANDS = {
     "run": ["config.json", "--no-save"],
     "dry run": ["config.json", "--dry-run"],
-    "catalog refresh": ["catalog", "refresh", "config.json"],
-    "catalog probe": ["catalog", "probe", "config.json"],
     "pricing-refresh": ["pricing-refresh", "config.json", "--offline"],
 }
 
 
 _FOUNDRY_NUMERIC = {"provider": "foundry", "model": 1}
-_FOUNDRY_PRICE_COMMANDS = ("catalog refresh", "catalog probe", "pricing-refresh")
+_FOUNDRY_PRICE_COMMANDS = ("pricing-refresh",)
 
 
 def _wrong_shape_cases():
-    for command, argv in _APPROVED_COMMANDS.items():
-        for shape, bad in _WRONG_APPROVED.items():
-            files = {"config.json": _SHAPE_CONFIG, "bad.json": bad}
-            files["result.json"] = {"models": [_SHAPE_MODEL]}
-            yield pytest.param(argv, files, id=f"{command}-{shape}")
-    for shape, bad in _WRONG_APPROVED.items():
-        files = {"result.json": bad}
-        yield pytest.param(_APPROVE, files, id=f"models approve --from-{shape}")
     for shape, config in _WRONG_CONFIG.items():
         for command, argv in _CONFIG_COMMANDS.items():
             files = {"config.json": config}
@@ -8708,12 +5907,6 @@ def _wrong_shape_cases():
         *((name, _CONFIG_COMMANDS[name]) for name in _FOUNDRY_PRICE_COMMANDS),
     ):
         yield pytest.param(argv, files, id=f"{command}-foundry-number model")
-    for key in ("provider", "model"):
-        approved = {"models": [{**_SHAPE_MODEL, key: ["x"]}]}
-        files = {"config.json": _SHAPE_CONFIG, "bad.json": approved}
-        for command in ("catalog test", "catalog refresh --against"):
-            argv = _APPROVED_COMMANDS[command]
-            yield pytest.param(argv, files, id=f"{command}-{key} list")
 
 
 @pytest.mark.parametrize(("argv", "files"), _wrong_shape_cases())
@@ -8722,49 +5915,12 @@ def test_wrong_shape_exits_2(monkeypatch, tmp_path, capsys, argv, files):
     for name, content in files.items():
         (tmp_path / name).write_text(json.dumps(content), encoding="utf-8")
     monkeypatch.setattr(sys, "argv", ["llm-preflight", *argv])
-    monkeypatch.setattr("builtins.input", lambda *_: "n")
 
     with pytest.raises(SystemExit) as raised:
         cli.main()
 
     assert raised.value.code == 2
     assert "error:" in capsys.readouterr().err
-    assert not (tmp_path / "out.json").exists()
-
-
-def _run_catalog_test(monkeypatch, tmp_path, approved):
-    monkeypatch.chdir(tmp_path)
-    (tmp_path / "config.json").write_text(json.dumps(_SHAPE_CONFIG), encoding="utf-8")
-    (tmp_path / "ok.json").write_text(json.dumps(approved), encoding="utf-8")
-    argv = ["llm-preflight", "catalog", "test", "config.json"]
-    argv += ["--approved", "ok.json", "--output", "out.json"]
-    monkeypatch.setattr(sys, "argv", argv)
-    cli.main()
-
-
-def test_catalog_test_refuses_a_numeric_approved_model_id(
-    monkeypatch, tmp_path, capsys
-):
-    approved = {"models": [{"provider": "mock", "model": 5}]}
-
-    with pytest.raises(SystemExit) as raised:
-        _run_catalog_test(monkeypatch, tmp_path, approved)
-
-    assert raised.value.code == 2
-    assert "'models[0].model' must be a string" in capsys.readouterr().err
-    assert not (tmp_path / "out.json").exists()
-
-
-def test_catalog_test_names_an_unusable_approved_provider(
-    monkeypatch, tmp_path, capsys
-):
-    approved = {"models": [{"provider": ["x"], "model": "m"}]}
-
-    with pytest.raises(SystemExit) as raised:
-        _run_catalog_test(monkeypatch, tmp_path, approved)
-
-    assert raised.value.code == 2
-    assert "'provider' must be a string" in capsys.readouterr().err
 
 
 def test_replay_obeys_the_limits_of_the_recorded_environment(

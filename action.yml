@@ -35,7 +35,7 @@ inputs:
     required: false
     default: ""
   attest:
-    description: After the paid smoke, write a proof-of-preflight record of its result and an SVG card, and upload both as the llm-preflight-record artifact (llm-preflight-record-<job>-<index>-<attempt>-<digest> when the run attempt already has one). Requires run-paid "true". The result itself, which holds the prompts, is not uploaded.
+    description: After the paid smoke, write a proof-of-preflight record of its result, and upload it as the llm-preflight-record artifact (llm-preflight-record-<job>-<index>-<attempt>-<digest> when the run attempt already has one). Requires run-paid "true". The result itself, which holds the prompts, is not uploaded.
     required: false
     default: "false"
   sign:
@@ -100,7 +100,7 @@ runs:
         PACKAGE_VERSION: ${{ inputs.package-version }}
         # The package-version default and its wheel's hash; a pin PR changes both.
         PINNED_VERSION: "2.34.1"
-        PINNED_SHA256: "bcd81b770cd44add2b77043260d17b4441e0e4f2d93202d171dfef3ca87a9991"
+        PINNED_SHA256: "bcd81b770cd44add2b77043260d17b4441e0e4f2d93202d171dfef3ca87a9991"  # pragma: allowlist secret
       run: |
         set -euo pipefail
         version="$PACKAGE_VERSION"
@@ -231,8 +231,6 @@ runs:
             shutil.copy(source, target)' "$result_file" "$CONFIG" "$result"
           export PYTHONPATH="$GITHUB_ACTION_PATH"
           python -m llm_preflight attest "$result" --output "$record"
-          python -m llm_preflight report "$result" --format svg --record "$record" \
-            --output "$record_dir/llm-preflight-card.svg"
           echo "record=$record" >> "$GITHUB_OUTPUT"
           echo "record-digest=$(python -c 'import hashlib, sys; print(hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest()[:12])' "$record")" >> "$GITHUB_OUTPUT"
           echo "record-dir=$record_dir" >> "$GITHUB_OUTPUT"
@@ -474,7 +472,7 @@ runs:
         set -euo pipefail
         {
           echo
-          echo "Preflight record and card: [llm-preflight-record]($ARTIFACT_URL)"
+          echo "Preflight record: [llm-preflight-record]($ARTIFACT_URL)"
         } >> "$GITHUB_STEP_SUMMARY"
     - name: Sign the preflight record
       if: ${{ !cancelled() && inputs.sign == 'true' && steps.paid.outputs.predicate != '' }}

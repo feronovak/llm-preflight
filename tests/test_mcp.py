@@ -1,18 +1,25 @@
+import io
 import json
 import os
 import signal
 import subprocess
 import sys
+import threading
+import urllib.error
 from datetime import date, timedelta
+from email.message import Message
 from pathlib import Path
 
 import pytest
 
 from llm_preflight import (
     catalog,
+    client,
     env,
+    github_actions,
     mcp,
     mcp_schema,
+    redaction,
     retirements,
     runner,
 )
@@ -743,7 +750,7 @@ def test_unconfirmed_live_run_loads_the_env_file_for_the_question(
     (tmp_path / ".env.production").write_text("TEST_MCP_SECRET=must-not-load\n")
     monkeypatch.delenv("TEST_MCP_SECRET", raising=False)
     loaded = []
-    monkeypatch.setattr(env, "load_env_file", lambda path: loaded.append(path))
+    monkeypatch.setattr(env, "env_entries", lambda path: loaded.append(path) or [])
 
     response = mcp._response(
         {
@@ -845,7 +852,7 @@ def test_mock_run_never_loads_the_env_file(monkeypatch, tmp_path):
     (tmp_path / ".env.production").write_text("TEST_MCP_SECRET=must-not-load\n")
     monkeypatch.delenv("TEST_MCP_SECRET", raising=False)
     loaded = []
-    monkeypatch.setattr(env, "load_env_file", lambda path: loaded.append(path))
+    monkeypatch.setattr(env, "env_entries", lambda path: loaded.append(path) or [])
 
     response = mcp._response(
         {
@@ -2156,7 +2163,7 @@ def test_migrate_plan_tool_is_read_only_and_matches_cli(tmp_path, monkeypatch, c
         raise AssertionError("migrate_plan must not run, load env or open a socket")
 
     monkeypatch.setattr(runner, "run_benchmark", refuse)
-    monkeypatch.setattr(env, "load_env_file", refuse)
+    monkeypatch.setattr(env, "env_entries", refuse)
     monkeypatch.setattr("socket.socket.connect", refuse)
     result = _migrate_call(tmp_path, {"config": "benchmark.json"})
 
@@ -2579,7 +2586,7 @@ def test_draft_contract_tool_readonly_writes_nothing(tmp_path, monkeypatch):
         raise AssertionError("draft_contract must not run, load env or open a socket")
 
     monkeypatch.setattr(runner, "run_benchmark", refuse)
-    monkeypatch.setattr(env, "load_env_file", refuse)
+    monkeypatch.setattr(env, "env_entries", refuse)
     monkeypatch.setattr("socket.socket.connect", refuse)
     result = _draft_call(tmp_path, {"path": "app"})["result"]
 
@@ -3254,7 +3261,7 @@ def test_confirmed_live_run_leaves_no_env_file_key_in_the_process(
     seen = []
 
     def fake_run(config, **kwargs):
-        seen.append(os.environ.get("TEST_MCP_SECRET"))
+        seen.append(redaction.credential_from_env("TEST_MCP_SECRET"))
         return {"ok": True}
 
     monkeypatch.setattr(runner, "run_benchmark", fake_run)
@@ -3273,7 +3280,7 @@ def test_confirmed_live_run_leaves_no_env_file_key_in_the_process(
 
 def test_unconfirmed_live_and_mock_runs_never_call_load_env_file(monkeypatch, tmp_path):
     loaded = []
-    monkeypatch.setattr(env, "load_env_file", lambda path: loaded.append(path))
+    monkeypatch.setattr(env, "env_entries", lambda path: loaded.append(path) or [])
     (tmp_path / ".env.production").write_text("TEST_MCP_SECRET=must-not-load\n")
     live = {"prompt": "ok", "models": [{"provider": "openai", "model": "gpt-test"}]}
     mock = {
@@ -3701,7 +3708,7 @@ def test_env_file_loads_before_discovery_and_the_question(tmp_path, monkeypatch)
     real = catalog.resolve_models
 
     def resolve(config, **kwargs):
-        seen.append(os.environ.get("TEST_MCP_SECRET"))
+        seen.append(redaction.credential_from_env("TEST_MCP_SECRET"))
         return real(config, **kwargs)
 
     monkeypatch.setattr(catalog, "resolve_models", resolve)
@@ -4248,7 +4255,7 @@ def sent(monkeypatch):
         steps.append("run")
         return {"ok": True}
 
-    monkeypatch.setattr(env, "load_env_file", lambda path: steps.append("env"))
+    monkeypatch.setattr(env, "env_entries", lambda path: steps.append("env") or [])
     monkeypatch.setattr(catalog, "discover_models", discover)
     monkeypatch.setattr(runner, "run_benchmark", run)
     monkeypatch.setattr(runner, "save_result", lambda result, out: out / "r.json")
@@ -4511,3 +4518,185 @@ def test_a_mock_row_that_sends_is_not_free(tmp_path, sent, arguments):
 
     assert reply["isError"] is True
     assert sent == []
+
+
+_NETWORK_VARIABLES = (
+    "HTTP_PROXY",
+    "HTTPS_PROXY",
+    "ALL_PROXY",
+    "NO_PROXY",
+    "SSL_CERT_FILE",
+    "SSL_CERT_DIR",
+)
+_FILE_KEY = "dummy-file-key-0001"
+
+
+@pytest.fixture
+def transport(monkeypatch):
+    """Each request a paid call sends, with the environment it was sent in.
+
+    A listing is answered with one model; a model request is refused with a
+    reply that echoes its authorization header.
+    """
+    sent = []
+
+    def send(request, **_):
+        authorization = request.get_header("Authorization")
+        sent.append(
+            {
+                "authorization": authorization,
+                # Only these: a failure must not print the whole environment.
+                "environ": {
+                    name: value for name, value in os.environ.items() if name in names
+                },
+                "thread": threading.current_thread(),
+            }
+        )
+        if request.full_url.endswith("/models"):
+            return io.BytesIO(b'{"data": [{"id": "gpt-test"}]}')
+        raise urllib.error.HTTPError(
+            request.full_url,
+            400,
+            "bad request",
+            Message(),
+            io.BytesIO(f"echo {authorization}".encode()),
+        )
+
+    for module in (catalog, client):
+        monkeypatch.setattr(module, "require_http_url", lambda *_, **__: None)
+        monkeypatch.setattr(module, "open_public_url", send)
+    names = ["OPENAI_API_KEY", "SSLKEYLOGFILE", "REQUEST_METHOD"]
+    names += [name for name, _ in github_actions.GITHUB_VARIABLES]
+    for name in _NETWORK_VARIABLES:
+        names += [name, name.lower()]
+    for name in names:
+        monkeypatch.delenv(name, raising=False)
+    return sent
+
+
+def _keyed_run(workspace, lines, *, confirmed, **settings):
+    """A live call whose key, and `lines`, are only in the env file."""
+    text = "".join(f"{line}\n" for line in [f"OPENAI_API_KEY={_FILE_KEY}", *lines])
+    (workspace / ".env.production").write_text(text)
+    _paid_config(workspace, **settings)
+    return _paid_call(workspace, arguments=_CONFIRMED if confirmed else None)
+
+
+@pytest.mark.parametrize("confirmed", [False, True])
+@pytest.mark.parametrize(
+    "name", [*_NETWORK_VARIABLES, "https_proxy", "No_Proxy", "Ssl_Cert_File"]
+)
+def test_env_file_cannot_set_a_proxy_or_certificate(
+    tmp_path, transport, name, confirmed
+):
+    reply = _keyed_run(
+        tmp_path,
+        [f"{name}=http://dummy.invalid:1", "SSL_CERT_DIR=/dummy/certs"],
+        confirmed=confirmed,
+        models=[{"provider": "openai", "model": "gpt-test"}],
+    )
+
+    assert transport == []
+    assert reply["isError"] is True
+    error = reply["content"][0]["text"]
+    assert name in error
+    assert "SSL_CERT_DIR" in error
+    assert ".env.production" in error
+    assert "nothing was sent" in error
+    assert "dummy.invalid" not in json.dumps(reply)
+    assert "/dummy/certs" not in json.dumps(reply)
+    assert _FILE_KEY not in json.dumps(reply)
+    assert str(tmp_path) not in error
+
+
+@pytest.mark.parametrize("confirmed", [False, True])
+def test_env_file_sets_nothing_but_keys(tmp_path, transport, confirmed):
+    lines = [
+        "SSLKEYLOGFILE=keys.log",
+        "REQUEST_METHOD=GET",
+        "GITHUB_REPOSITORY=dummy/dummy",
+        "GITHUB_WORKFLOW=dummy",
+        "GITHUB_RUN_ID=1",
+        "GITHUB_RUN_ATTEMPT=1",
+        f"GITHUB_SHA={'0' * 40}",
+        "GITHUB_SERVER_URL=https://github.com",
+    ]
+
+    reply = _keyed_run(tmp_path, lines, confirmed=confirmed)
+
+    names = {line.partition("=")[0] for line in lines} | {"OPENAI_API_KEY"}
+    assert transport
+    assert all(names.isdisjoint(request["environ"]) for request in transport)
+    if confirmed:
+        assert reply["structuredContent"].get("ci") is None
+
+
+def test_env_file_key_is_still_sent(tmp_path, transport):
+    reply = _keyed_run(tmp_path, [], confirmed=True, concurrency=2, repetitions=2)
+
+    assert {request["authorization"] for request in transport} == {
+        f"Bearer {_FILE_KEY}"
+    }
+    assert any(
+        request["thread"] is not threading.main_thread() for request in transport
+    )
+    assert "echo Bearer" in json.dumps(reply)
+    assert _FILE_KEY not in json.dumps(reply)
+
+
+@pytest.mark.parametrize("confirmed", [False, True])
+def test_the_servers_own_proxy_still_applies(
+    monkeypatch, tmp_path, transport, confirmed
+):
+    monkeypatch.setenv("HTTPS_PROXY", "http://server.invalid:1")
+
+    _keyed_run(tmp_path, ["HTTPS_PROXY=http://file.invalid:1"], confirmed=confirmed)
+
+    assert transport
+    assert {request["environ"]["HTTPS_PROXY"] for request in transport} == {
+        "http://server.invalid:1"
+    }
+    transport.clear()
+    reply = _keyed_run(
+        tmp_path, ["https_proxy=http://file.invalid:1"], confirmed=confirmed
+    )
+    assert transport == []
+    assert "https_proxy" in reply["content"][0]["text"]
+
+
+def test_a_variable_named_as_a_key_stays_a_key(monkeypatch, tmp_path, transport):
+    monkeypatch.setattr(mcp, "_ALLOWED", {"--allow-key-env SSLKEYLOGFILE"})
+    model = {
+        "provider": "openai",
+        "model": "gpt-test",
+        "api_key_env": "SSLKEYLOGFILE",  # pragma: allowlist secret
+    }
+
+    _keyed_run(
+        tmp_path,
+        ["SSLKEYLOGFILE=dummy-named-key-0002"],
+        confirmed=True,
+        discovery=[],
+        models=[model],
+    )
+
+    assert {request["authorization"] for request in transport} == {
+        "Bearer dummy-named-key-0002"
+    }
+    assert all("SSLKEYLOGFILE" not in request["environ"] for request in transport)
+
+
+@pytest.mark.parametrize("ending", ["success", "refusal", "exception"])
+def test_file_keys_are_gone_after_the_call(monkeypatch, tmp_path, transport, ending):
+    lines = ["HTTPS_PROXY=http://dummy.invalid:1"] if ending == "refusal" else []
+    if ending == "exception":
+
+        def fail(*_, **__):
+            raise RuntimeError("boom")
+
+        monkeypatch.setattr(runner, "paid_run", fail)
+
+    reply = _keyed_run(tmp_path, lines, confirmed=True)
+
+    assert reply["isError"] is (ending != "success")
+    assert redaction.credential_from_env("OPENAI_API_KEY") is None

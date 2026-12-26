@@ -1033,10 +1033,45 @@ def test_approval_receipt_mismatches_when_a_credential_named_request_schema_fiel
     assert state("integer") == "mismatch"
 
 
+def test_approval_receipt_mismatches_when_a_string_in_request_schema_data_changes():
+    now = datetime(2026, 10, 17, tzinfo=timezone.utc)
+
+    def plan(value):
+        schema = {"type": "string", "enum": [{"token_type": value}]}
+        return dry_run_plan(
+            {
+                "name": "checkout",
+                "prompt": "Reply with ok.",
+                "models": [{"provider": "mock", "model": "local", "response": "ok"}],
+                "request": {"provider_options": {"response_schema": schema}},
+                "repetitions": 1,
+                "warmups": 0,
+            }
+        )
+
+    receipt = create_approval_receipt(
+        plan("bearer"),
+        note="Reviewed the bounded checkout.",
+        expires_at="2026-11-17T00:00:00+00:00",
+        now=now,
+    )
+
+    def state(value):
+        return verify_approval_receipt(receipt, plan(value), now=now)["state"]
+
+    assert state("bearer") == "recorded"
+    assert state("mac") == "mismatch"
+
+
+@pytest.mark.parametrize(
+    "field",
+    [{"const": "marker-value"}, {"enum": [{"token_type": "marker-value"}]}],
+    ids=["property", "enum"],
+)
 def test_dry_run_output_still_redacts_credential_named_schema_fields(
-    monkeypatch, tmp_path, capsys
+    monkeypatch, tmp_path, capsys, field
 ):
-    schema = {"type": "object", "properties": {"token_type": {"const": "marker-value"}}}
+    schema = {"type": "object", "properties": {"token_type": field}}
     config = {
         "prompt": "Reply with ok.",
         "models": [{"provider": "mock", "model": "local", "response": "ok"}],

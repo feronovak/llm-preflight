@@ -3,14 +3,13 @@
 **Last reviewed:** 2026-12-22
 
 Use this specification when creating or regenerating project images. Measured
-results, terminal recordings and exported report cards have distinct profiles
+results and terminal recordings have distinct profiles
 because they serve different tasks. Preserve the underlying observations and
 make outcomes readable before adding decoration.
 
 The machine-readable tokens for documentation images and terminal exports are
 in [style.json](../images/style.json). The measured-results renderer reads those
-tokens directly. Product report cards retain their existing renderer profile;
-changing that profile is a separate product behavior change.
+tokens directly.
 
 ## Fonts and typography
 
@@ -23,7 +22,6 @@ generation. Sizes below are source pixels before browser scaling.
 | Documentation figures and measured models | Liberation Sans; fall back to Arial, Helvetica, sans-serif | Title 30; subtitle 19; column and group headers 19 bold; model names 19 bold; values 19; the measured-models canvas is 1040 wide, so body text renders at about 15 px in GitHub's 830 px column |
 | Terminal contents | Liberation Mono, with DejaVu Sans Mono fallback for new captures | 22; line-height 1.2; preserve the CLI's native ANSI colors |
 | Terminal captions | Liberation Sans | Outcome title 24 bold; explanation 22; badge 19 bold; window title and small labels 17 |
-| Product report cards | Helvetica, Arial, sans-serif; values use ui-monospace, Menlo, Consolas, DejaVu Sans Mono, monospace | Product label 16 bold; verdict 28 bold; field labels 13 bold; values 14 mono; evidence footer 12 mono |
 
 Install the Liberation font family in the rendering environment and retain its
 version with the export evidence. Fallbacks preserve readability when an SVG
@@ -64,27 +62,12 @@ Terminal framing uses a `#080c12` outer canvas, `#252b34` title bar and
 warning `#d29922`, and information `#58a6ff`, with dark ink `#081018`.
 CLI output keeps the captured terminal theme; do not recolor its verdicts.
 
-Product cards use a white canvas (`#ffffff`), black text/border (`#000000`)
-and these existing verdict bands:
-
-| Verdict | Band | Text |
-|---|---|---|
-| PASS | `#1a7f37` | `#ffffff` |
-| INCONCLUSIVE | `#f2c94c` | `#000000` |
-| FAIL | `#cf222e` | `#ffffff` |
-| EXPIRED | `#6e7781` | `#ffffff` |
-
-See `llm_preflight/reporting.py` for the authoritative
-status mapping. The dark documentation palette must not silently change the
-product card fixtures.
-
 ## Dimensions and spacing
 
 | Asset class | Source size | Layout |
 |---|---|---|
 | Measured-results image | 1040 px wide; current 38-row image is 1996 px high | 32 px text margins; 16 px panel margins; 16 px corners; header starts at y=132; data at y=180; 44 px per row; 40 px per group heading; 24 px footer |
 | Terminal GIF and MP4 | 1248 × 996 px | 90 columns × 28 rows; native viewport beneath window chrome; captions outside the viewport; 16 px outer frame margins |
-| Product report card | 600 px wide; content determines height | 20 px margin, 2 px black outline, native wrapping and verdict band |
 | Social preview image | 1280 × 640 px PNG, rendered from the SVG source | 80 px left margin; headline 64 px bold, three lines; footer rule at y=530. GitHub's recommended size, so it is not exported at 2× |
 | Historical demo GIF | 1100 × 720 px | Frozen legacy assets; new recordings use the current terminal profile |
 | Vision input fixture | 1254 × 1254 px | Input data, not promotional artwork; preserve exact bytes |
@@ -204,10 +187,9 @@ new illustrations.
 | `examples/vision/order-4821.png` | Fixed vision input, 1254 × 1254 | Test/example input; do not recolor, restyle or replace as a visual cleanup |
 
 Historical demos are not fully specified by the current font/palette profile;
-keep them unchanged until an explicitly reviewed replacement is needed. The
-report-card fixtures are product regression evidence: a change requires its
-own red/green behavior test and review. Vision-fixture changes can alter
-content fingerprints and request identity, so review them as input changes.
+keep them unchanged until an explicitly reviewed replacement is needed.
+Vision-fixture changes can alter content fingerprints and request identity, so
+review them as input changes.
 
 ## Review before publication
 

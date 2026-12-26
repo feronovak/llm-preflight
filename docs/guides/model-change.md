@@ -7,7 +7,8 @@ explicit. Commands below marked as live can incur provider cost.
 
 - **Known models:** start with the migration check below, then use a custom
   contract for your feature.
-- **New provider releases:** use the catalogue lifecycle.
+- **New provider releases:** list them with `--catalog`, then add the ID to
+  your config.
 - **A stable, automated check:** use the CI workflow after the contract is
   proven locally.
 

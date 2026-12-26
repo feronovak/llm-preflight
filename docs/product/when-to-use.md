@@ -28,7 +28,7 @@ account, network, prompt, and validator—not production approval.
 
 Start with the no-key mock demo, then use the smallest test that represents
 your application contract. For a new model, follow the local lifecycle:
-discover, inspect pricing and adapter evidence, probe deliberately, preview a
+discover, inspect pricing and adapter evidence, preview a
 bounded smoke, and retain human approval separately.
 
 ## Compare the job before choosing a tool

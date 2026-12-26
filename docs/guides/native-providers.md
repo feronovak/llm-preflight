@@ -426,7 +426,7 @@ that reports writes has an unknown cost. See [current snapshots](current-snapsho
 ## Discovery and other entry points
 
 `discovery` reads Kimi, MiniMax, Mistral, Meta and Cohere metadata.
-That metadata is a candidate for review, not a successful probe or approval.
+That metadata is a candidate for review, not proof of access or approval.
 Cohere discovery filters Chat models and follows bounded pagination. Z.ai uses
 configured native models; no metadata discovery endpoint is integrated.
 

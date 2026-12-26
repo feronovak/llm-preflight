@@ -143,8 +143,8 @@ each a string or `null`.
 `official snapshot` is reserved tool-owned provenance: use another source label
 for a user-supplied price, because a matching bundled snapshot is refreshed on
 package upgrade.
-`capabilities` is advanced provider metadata; catalogue refresh and probes
-maintain it automatically, so most users should not set it manually. Mock
+`capabilities` is advanced provider metadata, and most users should not set it
+manually. Mock
 models also accept `response`, `latency_seconds`, and `ttft_seconds` for
 deterministic local fixtures.
 

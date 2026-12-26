@@ -269,7 +269,7 @@ changes to the config.
 
 A record stays fresh for 30 days after its run: `valid_until` is the check's
 date plus 30 days, and the record is fresh through that day. After it, the gate
-reports `stale`, `verify` exits 3 and the card turns EXPIRED. `--max-age-days`
+reports `stale` and `verify` exits 3. `--max-age-days`
 shortens or lengthens the window for one gate or verify call.
 
 A route that retires supersedes the record on its retirement date, whatever

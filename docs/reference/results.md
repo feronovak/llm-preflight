@@ -411,7 +411,7 @@ With `--config`, it also refuses a config
 `attest --json` prints `path`, `record` and `origin_reason`, which says why
 a record is local and is `null` for a GitHub Actions record.
 
-`verify`, `gate` and the card read a record file of at most 1 MiB, nested at
+`verify` and `gate` read a record file of at most 1 MiB, nested at
 most 64 levels deep; any other file is refused before it is judged.
 
 ### Verify JSON
@@ -437,8 +437,8 @@ separate objects; neither implies the other.
   `absent`). Each subject is looked up relative to the working directory, then
   beside the record. A result that `differs` breaks integrity; a config that
   differs is reported only, because a later edit does not make the record
-  dishonest. Only `verify` and the card, which ask about a specific result
-  file, compare subjects; the gate never reads them, because a pull request
+  dishonest. Only `verify`, which asks about a specific result
+  file, compares subjects; the gate never reads them, because a pull request
   controls the files in its tree.
 - `freshness`: `state` (`fresh`, `stale`, `superseded` or `unknown`),
   `checked_at`, `age_days`, `max_age_days`, `valid_until` and

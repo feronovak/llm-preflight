@@ -1515,7 +1515,7 @@ def _reject_responses_tool_call(payload: dict[str, Any]) -> None:
 
 
 class OpenAIResponsesClient(OpenAICompatibleClient):
-    """OpenAI's Responses endpoint, used first for capability probes."""
+    """OpenAI's Responses endpoint."""
 
     def endpoint(self) -> str:
         return self.model["base_url"].rstrip("/") + "/responses"

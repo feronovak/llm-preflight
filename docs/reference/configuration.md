@@ -96,8 +96,7 @@ refuses any other `n` too, and `moonshot` refuses `n` entirely.
 
 For normal benchmarks, enter only the provider and model ID you intend to use.
 Do not copy catalogue internals such as `catalog_type`, `catalog_confidence`,
-or `adapter` into your JSON. The catalogue workflow discovers those details and
-keeps its compatibility evidence under `benchmarks/.llm-preflight/` automatically.
+or `adapter` into your JSON.
 
 Bundled prices are resolved when available. An unlisted model stays unpriced
 until reviewed rate evidence is supplied; do not copy zero prices into a live

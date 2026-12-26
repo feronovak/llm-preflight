@@ -232,7 +232,7 @@ names covers every layout. Printing only bundled names closes that.
 
 **Why:** The age of a review says nothing about the model, so it should not fail a pipeline by default or void an approval of an unchanged plan.
 
-**Consequence:** Paid-run results and `require_current_pricing` are unchanged: stale pricing still prevents a cost conclusion. It ships in 2.33.0 marked `Breaking:`, and every receipt and standing approval is recorded again once.
+**Consequence:** Paid-run results and `require_current_pricing` are unchanged: stale pricing still prevents a cost conclusion. It ships in 2.33.0 marked `Breaking:`, and every receipt is recorded again once.
 
 ## 2.33.0 is a minor version with breaking changes
 

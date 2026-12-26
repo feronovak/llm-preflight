@@ -175,6 +175,7 @@ class Call:
     def _last_content(self, name: str) -> _Value | None:
         """What the last message of a list argument sends as its content."""
         messages = self.arguments[name].node
+        # `last_role` already found a non-empty list.
         last = self.scope.resolve(messages.elts[-1])  # type: ignore[attr-defined]
         entries = _entries(last.node)
         if entries is None or "content" not in entries[0]:
@@ -688,6 +689,7 @@ class _Response:
             self._use(parent, content)
         elif isinstance(parent, ast.Assign | ast.AnnAssign):
             targets = parent.targets if isinstance(parent, ast.Assign) else None
+            # Only an `AnnAssign` gets to `parent.target`.
             for target in targets or [parent.target]:  # type: ignore[union-attr]
                 self._alias(target, content)
         elif isinstance(parent, ast.withitem):
@@ -726,6 +728,7 @@ class _Response:
         if isinstance(loop, ast.comprehension):
             target, body = loop.target, self.parents[loop]
         else:
+            # Anything but a comprehension is a `for` loop here.
             target, body = loop.target, loop  # type: ignore[attr-defined]
         if not isinstance(target, ast.Name):
             return False

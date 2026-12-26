@@ -837,6 +837,7 @@ def _paid_run(
             # A signal is stopping the server; what finished is already saved.
             print(f"paid run stopped; saved {stopped.path}", file=sys.stderr)
             raise SystemExit(128 + stopped.signum) from None
+        # `paid_run` returns no path only with `save=False`.
         assert path is not None  # nosec B101
         return _tool_result(
             {**result, "result_path": path.relative_to(workspace).as_posix()},

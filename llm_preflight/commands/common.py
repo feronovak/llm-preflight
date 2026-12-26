@@ -162,22 +162,16 @@ def result_exit_code(result: dict[str, object]) -> int:
     return constants.EXIT_CODES.get(verdict["state"], 1)
 
 
-def require_writable_file(path: Path, label: str, *, replaced: bool = False) -> None:
-    """Refuse, before any edit or request, a file the command could not write.
-
-    A `replaced` file is written atomically: its folder may be missing, and it
-    must not be a symbolic link.
-    """
+def require_writable_file(path: Path, label: str) -> None:
+    """Refuse, before any edit or request, a file the command could not write."""
     shown = path
-    if not replaced and not path.exists():
+    if not path.exists():
         path = Path(os.path.realpath(path))  # a dangling link is written through
     folder = path.parent
-    while replaced and not folder.exists():
-        folder = folder.parent
-    target = path if path.exists() and not replaced else folder
+    target = path if path.exists() else folder
     if (
         path.is_dir()
-        or (path.is_symlink() and (replaced or not path.exists()))
+        or (path.is_symlink() and not path.exists())
         or not folder.is_dir()
         or not os.access(target, os.W_OK)
     ):

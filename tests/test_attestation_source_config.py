@@ -333,3 +333,96 @@ def test_attest_follows_a_config_linked_into_another_folder(
 
     assert code == expected, err
     assert result.with_suffix(".preflight.json").exists() is not edited
+
+
+VERSION_HINT = (
+    "; if the file has not changed, an earlier llm-preflight made the result and "
+    "read this config differently: run the check again"
+)
+LOW_LATENCY = {
+    "name": "preset",
+    "prompt": "Reply with ok.",
+    "presets": ["low-latency"],
+    "validation": {"exact": "ok"},
+    "models": [{"provider": "mock", "model": "local", "response": "ok"}],
+    "repetitions": 1,
+    "warmups": 0,
+}
+
+
+def _as_run_by_2_34_1(result, request_sha256):
+    """Drop the source digest, which 2.34.1 did not record, and set the request
+    hash that 2.34.1 computed."""
+
+    def edit(data):
+        data.pop("source_config_sha256")
+        evidence = data["provenance"]
+        evidence.pop("evidence_sha256")
+        (prompt,) = evidence["prompts"]
+        prompt["request_sha256"] = request_sha256
+        evidence["evidence_sha256"] = value_fingerprint(evidence)
+
+    _change(result, edit)
+
+
+def test_attest_config_accepts_an_unchanged_low_latency_config_run_by_2_34_1(
+    monkeypatch, capsys, tmp_path
+):
+    path = _write(tmp_path, LOW_LATENCY)
+    result = _ran(monkeypatch, capsys, tmp_path)
+    _as_run_by_2_34_1(
+        result,
+        "6c7bfa6a5be9dde1a23ca5f5a5584a33a51d396059ee13a421c150c53ba2fdf8",  # pragma: allowlist secret
+    )
+
+    code, err = _attest(monkeypatch, capsys, result, "--config", path)
+
+    assert code == 0, err
+    assert result.with_suffix(".preflight.json").exists()
+
+
+def test_attest_config_says_an_earlier_version_may_have_read_the_config_differently(
+    monkeypatch, capsys, tmp_path
+):
+    path = _write(tmp_path, {**LOW_LATENCY, "request": {"max_tokens": 50}})
+    result = _ran(monkeypatch, capsys, tmp_path)
+    # 2.34.1 also sent the preset's max_output_tokens: 256 for this config.
+    _as_run_by_2_34_1(
+        result,
+        "762ff251eb1f4a43474fc5176d8af7d74bac422fcf8d07ab793fd735c9286ff0",  # pragma: allowlist secret
+    )
+
+    code, err = _attest(monkeypatch, capsys, result, "--config", path)
+
+    assert code == 2
+    assert "the result did not run" in err and "prompts differ" in err
+    assert VERSION_HINT in err
+    assert not result.with_suffix(".preflight.json").exists()
+
+
+def test_attest_config_refuses_a_changed_prompt_in_a_result_without_a_digest(
+    monkeypatch, capsys, tmp_path
+):
+    path = _write(tmp_path, PLAIN)
+    result = _ran(monkeypatch, capsys, tmp_path)
+    _change(result, lambda data: data.pop("source_config_sha256"))
+    _change(path, lambda c: c.update(prompt="Reply with no."))
+
+    code, err = _attest(monkeypatch, capsys, result, "--config", path)
+
+    assert code == 2 and "prompts differ" in err
+    assert not result.with_suffix(".preflight.json").exists()
+
+
+def test_attest_config_gives_no_version_hint_when_the_result_has_a_digest(
+    monkeypatch, capsys, tmp_path
+):
+    path = _write(tmp_path, PLAIN)
+    result = _ran(monkeypatch, capsys, tmp_path)
+    _change(path, lambda c: c.update(prompt="Reply with no."))
+
+    code, err = _attest(monkeypatch, capsys, result, "--config", path)
+
+    assert code == 2 and "prompts differ" in err
+    assert VERSION_HINT not in err
+    assert not result.with_suffix(".preflight.json").exists()

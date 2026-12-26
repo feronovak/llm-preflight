@@ -200,11 +200,13 @@ def attest_result(
     # version may fingerprint an unchanged one differently.
     ran = result.get("source_config_sha256")
     if named or (ran is not None and ran != source_digest(config_path)):
-        _require_config_that_ran(config_path, record)
+        _require_config_that_ran(config_path, record, digest_recorded=ran is not None)
     return record, local_reason
 
 
-def _require_config_that_ran(config_path: Path, record: Mapping[str, Any]) -> None:
+def _require_config_that_ran(
+    config_path: Path, record: Mapping[str, Any], *, digest_recorded: bool
+) -> None:
     """Refuse a config whose contract, prompts or routes, under the
     result's own selection, are not the ones the result fingerprinted."""
     descriptors = _descriptors(record["predicate"]["configuration"])
@@ -233,9 +235,16 @@ def _require_config_that_ran(config_path: Path, record: Mapping[str, Any]) -> No
         if differs
     ]
     if differing:
+        # Without the digest, an unchanged file cannot be told from an edited one.
+        hint = (
+            ""
+            if digest_recorded
+            else "; if the file has not changed, an earlier llm-preflight made the "
+            "result and read this config differently: run the check again"
+        )
         raise ValueError(
             f"the result did not run {config_path}: its {', '.join(differing)} "
-            "differ; pass the config that the result ran, as it was then"
+            f"differ; pass the config that the result ran, as it was then{hint}"
         )
     if unrecorded:
         raise ValueError(

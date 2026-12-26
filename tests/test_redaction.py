@@ -241,6 +241,47 @@ def test_value_with_surrounding_whitespace_is_masked_trimmed_and_untrimmed(
             {"headers": {"Authorization": "Bearer synthetic", "X-Trace": "a"}},
             {"headers": {"Authorization": "[REDACTED]", "X-Trace": "a"}},
         ),
+        *(
+            ({key: [{"token_type": "bearer"}]}, {key: [{"token_type": "bearer"}]})
+            for key in ("enum", "const", "default", "example", "examples", "expected")
+        ),
+        ({"enum": [{"token": None}]}, {"enum": [{"token": None}]}),
+        (
+            {"default": {"auth": [{"client_secret": "a"}]}},
+            {"default": {"auth": [{"client_secret": "a"}]}},
+        ),
+        (
+            {"examples": ({"password": "a"},)},
+            {"examples": ({"password": "a"},)},
+        ),
+        (
+            {"enum": ["a"], "token": "synthetic"},
+            {"enum": ["a"], "token": "[REDACTED]"},
+        ),
+        ({"Enum": [{"token": "synthetic"}]}, {"Enum": [{"token": "[REDACTED]"}]}),
+        # An alias or environment name is the user's, not a schema keyword.
+        (
+            {
+                "aliases": {"default": {"api_key": "synthetic"}}
+            },  # pragma: allowlist secret
+            {"aliases": {"default": {"api_key": "[REDACTED]"}}},
+        ),
+        (
+            {"environments": {"example": {"aliases": {"const": {"token": "a"}}}}},
+            {
+                "environments": {
+                    "example": {"aliases": {"const": {"token": "[REDACTED]"}}}
+                }
+            },
+        ),
+        (
+            {"environments": {"_token": "a"}},
+            {"environments": {"_token": "[REDACTED]"}},
+        ),
+        (
+            {"properties": {"environments": {"default": {"token": "a"}}}},
+            {"properties": {"environments": {"default": {"token": "a"}}}},
+        ),
     ],
 )
 def test_without_credentials_masks_only_strings_and_null_under_credential_keys(

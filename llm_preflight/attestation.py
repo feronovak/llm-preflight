@@ -47,6 +47,7 @@ from .config import (
     source_digest,
 )
 from .contracts import provenance, selection_fingerprint, value_fingerprint
+from .decision import selection_flags
 from .git import run_git
 from .github_actions import ci_identity, valid_ci_field, valid_ci_identity
 from .pricing import resolve_pricing
@@ -1415,22 +1416,6 @@ def _explain(
             ),
         ],
     )
-
-
-def selection_flags(selection: Mapping[str, Any]) -> list[str]:
-    """The run flags that reproduce a selection, in the order the CLI applies them."""
-    flags = []
-    if selection.get("environment"):
-        flags += ["--env", _quote(selection["environment"])]
-    if selection.get("smoke"):
-        flags.append("--smoke")
-    if selection.get("migrationCheck"):
-        flags.append("--migration-check")
-    if selection.get("prompt"):
-        flags += ["--prompt", _quote(selection["prompt"])]
-    if selection.get("tests"):
-        flags += ["--tests", _quote(selection["tests"])]
-    return flags
 
 
 def describe_selection(selection: Mapping[str, Any]) -> str:

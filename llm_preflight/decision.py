@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import re
 import shlex
+from collections.abc import Mapping
 from typing import Any
+
+from .redaction import REDACTED, mask_base_urls, redact_secrets
 
 SCHEMA_VERSION = 1
 SAFE_NEXT_COMMAND = "llm-preflight CONFIG --doctor --json"
@@ -113,11 +116,51 @@ def _blocking_warnings(result: dict[str, Any]) -> list[str]:
     return warnings
 
 
+def selection_flags(selection: Mapping[str, Any]) -> list[str]:
+    """The run flags that reproduce a selection, in the order the CLI applies them."""
+    flags = []
+    if selection.get("environment"):
+        flags += ["--env", shlex.quote(selection["environment"])]
+    if selection.get("smoke"):
+        flags.append("--smoke")
+    if selection.get("migrationCheck"):
+        flags.append("--migration-check")
+    if selection.get("prompt"):
+        flags += ["--prompt", shlex.quote(selection["prompt"])]
+    if selection.get("tests"):
+        flags += ["--tests", shlex.quote(selection["tests"])]
+    return flags
+
+
+def _dry_run_flags(result: dict[str, Any]) -> list[str] | None:
+    """The flags that select what `result` ran; None when a name in them is masked."""
+    selection = result.get("selection")
+    if not isinstance(selection, dict):
+        return []
+    named = {key: selection.get(key) for key in ("environment", "prompt", "tests")}
+    for name in named.values():
+        if isinstance(name, str) and (
+            REDACTED in name or mask_base_urls(redact_secrets(name)) != name
+        ):
+            return None
+    return selection_flags(
+        {
+            **named,
+            "smoke": selection.get("smoke"),
+            "migrationCheck": selection.get("migration_check"),
+        }
+    )
+
+
 def _safe_next_command(
     result: dict[str, Any], *, contract_failure: bool = False
 ) -> str:
     path = result.get("source_config_path")
-    suffix = "--dry-run --json" if contract_failure else "--doctor --json"
+    suffix = "--doctor --json"
+    if contract_failure and isinstance(path, str) and path:
+        flags = _dry_run_flags(result)
+        if flags is not None:
+            suffix = " ".join([*flags, "--dry-run", "--json"])
     if not isinstance(path, str) or not path:
         return (
             SAFE_NEXT_COMMAND

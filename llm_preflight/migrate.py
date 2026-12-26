@@ -390,9 +390,25 @@ def _unbounded_step(config: dict[str, Any]) -> str:
 
 _PROMPTS_ONLY_STEP = (
     "select a custom prompt before running the benchmark: this config has only "
-    "'prompts', so the smoke would stop; add a 'prompt' to the source config, "
-    "then run migrate again"
+    "'prompts', so no plan or cost is shown; in the source config, set 'profiles' "
+    "to the prompt names to run, or add a 'prompt', then run migrate again"
 )
+
+
+def prompts_only(config: dict[str, Any]) -> bool:
+    """Whether nothing says which of `prompts` to send, so no plan can be priced."""
+    return (
+        bool(config.get("prompts"))
+        and config.get("prompt") is None
+        and not config.get("profiles")
+    )
+
+
+def _no_plan_approval() -> dict[str, Any]:
+    return {
+        "state": "missing",
+        "reason": "this config has only 'prompts', so there is no plan to approve",
+    }
 
 
 _ADOPT = (
@@ -609,11 +625,7 @@ def build_report(
                     "add --output PATH to write the candidate config and see its plan"
                 )
             else:
-                prompts_only = (
-                    "prompts" in safe
-                    and "prompt" not in safe
-                    and "profiles" not in safe
-                )
+                unselected = prompts_only(safe)
                 difference = _disk_difference(output, safe) if reading else None
                 if difference:
                     approval = {"state": "candidate_changed", "reason": difference}
@@ -631,19 +643,25 @@ def build_report(
                         raise ValueError(f"replacing {swaps}: {refusal}") from None
                 candidate_config["path"] = str(output)
                 record, run_command = _commands(path, output)
+                if unselected:
+                    # `plan_for` still ran, to refuse a bad config; its price is
+                    # that of an empty prompt.
+                    plan = None
+                    if not difference:
+                        approval = _no_plan_approval()
+                    warnings.append(_PROMPTS_ONLY_STEP)
+                    next_steps.append(_PROMPTS_ONLY_STEP)
                 if plan and receipt is not None:
                     approval = _approval(receipt, plan)
                 if plan and plan["maximum_estimated_cost_usd"] is None:
                     next_steps.append(_unbounded_step(safe))
-                if prompts_only:
-                    warnings.append(_PROMPTS_ONLY_STEP)
-                    next_steps.append(_PROMPTS_ONLY_STEP)
                 if difference:
+                    then = "" if unselected else ", then record a new approval"
                     next_steps.append(
-                        f"{difference}; rewrite it, then record a new approval: "
+                        f"{difference}; rewrite it{then}: "
                         f"{_rewrite_command(path, output)}"
                     )
-                else:
+                elif not unselected:
                     approval |= {"record_command": record, "run_command": run_command}
                     next_steps += [
                         f"record approval: {record}",

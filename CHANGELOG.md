@@ -14,6 +14,8 @@ All notable changes to this project are documented here.
 
 ### Changed
 
+- Breaking: the source scan now reads a YAML `name:` / `value:` pair whose name is a model key, such as a Kubernetes `env` entry `name: MODEL`, and reports a bundled model ID written as a whole unquoted YAML value under any key or as a list item. Before, neither was found, so `--audit-source --ci` could exit 0; now a retired ID exits 1 and a retiring one 3, and `retirement-pr` can swap them. See [what the scan reads](docs/guides/retirements.md#what-the-scan-reads).
+- Breaking: the source scan now reads JavaScript and TypeScript model values written with `||` or `??`, as either branch of `? :`, in parentheses or as `{"..."}`. Before, only a plain string or a `process.env.X` default was read; now such a retired ID makes `--audit-source --ci` exit 1. A value that is not an ID is counted as skipped.
 - Breaking: `canary run`, `migrate --run`, the paid check of `retirement-pr` and `catalog probe` now keep their finished results as a benchmark run does. Ctrl-C or a terminate signal saves what finished and exits 130 or 143, and a stopped canary writes no fingerprint. A result that cannot be saved is printed to stdout and exits 2. See [stopped and unsaved runs](docs/reference/results.md#stopped-and-unsaved-runs).
 - Breaking: `catalog probe` now obeys `max_requests`, `max_estimated_cost_usd` and `require_current_pricing` of its config, so a probe over a limit, or of an unpriced model under a cost limit, exits 2 and sends nothing. It also saves a result in `results/` beside the config, marked `capability_probe` and always `inconclusive`, so `models approve` refuses it. A ledger that cannot be written is refused before any request.
 - Breaking: `--replay` now holds a run to the stricter of its saved limits and those the config at `source_config_path` sets now, so a replay that passed can exit 2. A limit of the wrong type or `null`, or a chosen environment that is not an object, there exits 2.
@@ -168,7 +170,7 @@ All notable changes to this project are documented here.
 - Call-site check: effort is read only with `disabled` or `between_tools` thinking; elsewhere it is not checked (since 2.34.0).
 - `retirement-pr`: a backtick or pipe in a file path breaks the swap table of the pull request body (since 2.33.0).
 - A value directly under a credential-like key is masked even if it is no credential, so changing it keeps the same fingerprint.
-- The source scan misses a retired ID in some layouts, such as a YAML Kubernetes `env` pair with an unquoted value, so `--ci` can exit 0 (since 2.32.5).
+- The source scan misses a retired ID in some layouts, such as one behind a prefix like `azure/`, so `--ci` can exit 0 (since 2.32.5).
 - A broken or hostile file can make the source scan take many seconds (since 2.32.6).
 - 14 retired-model rows go stale on 2027-01-15 and 2027-01-16; `migrate` and `retirement-pr` then skip them (since 2.32.6).
 - An old models data row for an announced retirement is called a `snapshot row`, without the file name (since 2.33.0).

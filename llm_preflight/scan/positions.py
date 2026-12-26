@@ -129,6 +129,7 @@ class Hit:
     key: str
     runtime: bool = False
     nested: bool = False  # a value in a mapping under a model key: counted only
+    anywhere: bool = False  # a bundled ID, reported whatever its key
 
 
 @lru_cache(maxsize=4096)  # a file repeats the same few keys
@@ -364,7 +365,6 @@ class ReadPlaces:
 
     def __init__(self) -> None:
         self.places: set[tuple[int, tuple[bool, bool, bool]]] = set()
-        self.defaults: dict[int, re.Match[str] | None] = {}
         # An equal copy of the last text would be compared in full at each lookup.
         _comments.cache_clear()
 

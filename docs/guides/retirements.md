@@ -59,9 +59,14 @@ A model is found by where it is, not only by its name:
   also as a `>` or `|` block of one line, and a `{...}` or `[...]` may span
   lines. A block of several lines is not read, also one that lists an ID on
   each line under `models: |`. An anchor or tag before a value (`&a`, `!!str`) is
-  not part of it.
-- JavaScript and TypeScript: the same keys, with a quoted or backtick value or
-  a `process.env.X || "default"` default. The value may be on a later line, and
+  not part of it. In YAML, `value:` beside `name: MODEL` (any name that is a
+  model key, as in a Kubernetes `env` entry, with `name` first) is read as the
+  value of that key. A bundled ID that is a whole unquoted YAML value is read
+  under any key and as a list item.
+- JavaScript and TypeScript: the same keys, with a quoted or backtick value,
+  also in parentheses or `{...}`, after `||` or `??`, or as a branch of `? :`.
+  A string that is compared, joined or indexed is not read, and behind a name
+  that marks a secret only a bundled ID is. The value may be on a later line, and
   comments before it or inside a list or object are passed over. A list is read
   past an item that is not a plain string, such as a call, an object or a list,
   with brackets followed four deep; an item nested deeper ends the list.
@@ -172,11 +177,11 @@ only in a comment counts. It does not see:
 
 - away from a model key or argument, an ID that does not start like a known
   family, or that has a prefix such as `azure/gpt-5`,
-  `openai:gpt-4o`, Bedrock `anthropic.claude-…` or an unquoted value outside
-  YAML;
+  `openai:gpt-4o` or Bedrock `anthropic.claude-…`, unless it is a bundled ID as
+  a whole unquoted YAML value; and an unquoted value outside YAML;
 - the values of a mapping under a model key, such as `model:` with `name: …`
   below it: they get no verdict, unless the ID is quoted and starts like a
-  known family. A value of one word is counted as skipped; a label of several
+  known family, or is a bundled ID as an unquoted YAML value. A value of one word is counted as skipped; a label of several
   words is not counted, unless it is a template such as `{{ .Values.model }}`. Deeper levels, and lists of mappings,
   are read only at their own model keys;
 - shell text inside a workflow `run:` block, and JavaScript and TypeScript

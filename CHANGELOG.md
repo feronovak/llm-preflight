@@ -88,6 +88,7 @@ All notable changes to this project are documented here.
 
 ### Fixed
 
+- `retirement-pr` now lists a suffixed value such as `gpt-4o@20250414` under "Not changed" when the same line also holds the plain ID. It used to leave that value out.
 - Breaking: for a config with only `prompts` (no `prompt` and no `profiles`), `migrate --output` and `retirement-pr` priced the candidate as an empty prompt and `migrate` printed commands to record and run it. `plan` is now `null`, no cost or command is shown, and both say what to set; the candidate is still written and exit codes are unchanged. See [the candidate config](docs/guides/retirements.md#candidate-config).
 - The `safe_next_command` of a contract failure now repeats the run's `--env`, `--smoke`, `--migration-check`, `--prompt` and `--tests`, so it plans what ran and is no longer refused for a config with only `prompts`. If a selected name is masked, it names `--doctor --json` instead. With a known config path, both forms also repeat a file named with `--models-data`, so the command reads the same rows. See [the decision contract](docs/reference/decision.md).
 - For a config with only `prompts`, the `migrate` next steps that say to run `--dry-run` now add `with --prompt NAME or --tests NAME,...`. Without a selection, the dry run is refused. See [model retirements](docs/guides/retirements.md).

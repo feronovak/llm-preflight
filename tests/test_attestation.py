@@ -4049,7 +4049,7 @@ def test_attest_price_source_of_a_config_label_on_a_bundled_model(
 def test_attest_reads_tiers_beside_a_catalog_price_as_owner(
     monkeypatch, capsys, tmp_path, label
 ):
-    # The tiers price every call, whatever the catalog added beside them.
+    # Tiers apply before the catalog rates; calls above a last limit pay those.
     free = {"input_cost_per_million": 0.0, "output_cost_per_million": 0.0}
     model = {
         "provider": "openrouter",

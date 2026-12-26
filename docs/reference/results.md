@@ -520,7 +520,8 @@ known a cost that was unknown without it.
 The value is written by `attest` from the result's pricing ledger, and a
 config can set the ledger's label. `live catalog` or `openrouter routed`
 written by a config reads `catalog` for any model, bundled ones too, unless
-the route has `pricing_tiers`: tiers price every call, so it reads `owner`.
+the route has `pricing_tiers`: tiers apply before the catalog rates, so it
+reads `owner`, even if calls above the last tier's limit pay the catalog rate.
 `models overlay` written by a config reads `overlay` only for an unbundled
 model, because `attest` does not read the models data file. No fingerprint
 covers the value, so only a signature protects it. It never changes a `verify`

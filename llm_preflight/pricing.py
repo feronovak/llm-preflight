@@ -516,7 +516,8 @@ def price_layer(entry: Mapping[str, Any]) -> str | None:
         return "bundled" if key in PUBLIC_PRICING else None
     if source == OVERLAY_SOURCE:
         return "overlay"
-    # No catalog writes tiers, and tiers price every call ahead of its rates.
+    # No catalog writes tiers. They apply before its rates, so the route reads
+    # "owner" even if calls above the last tier's limit pay the catalog rate.
     if source in _CATALOG_SOURCES and not entry.get("pricing_tiers"):
         return "catalog"
     return "owner"

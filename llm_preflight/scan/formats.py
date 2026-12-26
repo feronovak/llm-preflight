@@ -19,6 +19,7 @@ from .positions import (
     hit_kind,
     is_bundled,
     is_known_id,
+    is_known_plain,
     is_model_key,
     line_starts,
     marks_secret,
@@ -42,7 +43,7 @@ _CLUES = {"model"} | {
 _JS_SUFFIXES = {".js", ".mjs", ".cjs", ".ts", ".tsx"}
 _YAML_SUFFIXES = {".yaml", ".yml"}
 _ENV_ENTRY = re.compile(
-    rf"^[ \t]*(?:export[ \t]+)?(?P<key>\w+)[ \t]*=[ \t]*"
+    rf"^\ufeff?[ \t]*(?:export[ \t]+)?(?P<key>\w+)[ \t]*=[ \t]*"
     rf"(?P<value>{STRING}|[^\s#\"']+(?=[ \t\r]*$|[ \t]+#))",
     re.MULTILINE,
 )
@@ -66,7 +67,7 @@ def scan_positions(text: str, suffix: str) -> list[Position]:
     family += [
         (hit.start, hit.end, hit.value)
         for hit in hits
-        if not hit.key and is_known_id(hit.value, bundled)
+        if not hit.key and is_known_plain(hit.value, bundled)
     ]
     ends = {start: end for start, end, _ in family}
     kinds: dict[tuple[str, str, bool, bool], str | None] = {}

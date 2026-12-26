@@ -3532,3 +3532,118 @@ def test_draft_contract_prints_no_warning_for_an_invalid_escape(tmp_path):
 
     assert list(_schema(report)["properties"]) == ["answer"]
     assert [str(warning.message) for warning in shown] == []
+
+
+_HEADER = "from pydantic import BaseModel\n\n"
+_MODEL = "class Base(BaseModel):\n    {}: int\n\n"
+_MID = "class Mid(Base):\n    z: int\n"
+
+
+def _redeclared(tmp_path, between, b=None, first=None, after=""):
+    first = first or _MODEL.format("x")
+    _files(
+        tmp_path,
+        {
+            "a.py": f"{_HEADER}{first}{between}\n\n" + _MODEL.format("y") + after,
+            "b.py": b or f"from a import Base\n\n{_MID}",
+            "c.py": "import b\n",
+            "d.py": "import a\n",
+            "base.py": _HEADER + _MODEL.format("x"),
+        },
+    )
+    return build_report(tmp_path, "b.py:Mid")
+
+
+@pytest.mark.parametrize(
+    ("between", "first"),
+    [
+        ("from b import Mid", None),
+        ("import b", None),
+        ("import c", None),
+        # The first declaration is taken from an import, not from a class.
+        ("from b import Mid", "from base import Base\n\n"),
+        # An earlier import that runs a file of the cycle, but not b.py.
+        ("from b import Mid", "import d\n\n" + _MODEL.format("x")),
+    ],
+)
+def test_a_base_that_depends_on_when_the_import_ran_is_not_inferred(
+    tmp_path, between, first
+):
+    report = _redeclared(tmp_path, between, first=first)
+
+    assert list(_schema(report)["properties"]) == ["z"]
+    assert _not_inferred(report) == ["Base"]
+
+
+@pytest.mark.parametrize(
+    ("between", "b"),
+    [
+        # Nothing here runs b.py, so b.py finds the whole of a.py.
+        ("import json", None),
+        ("def later():\n    import b", None),
+        # This import runs after both files, so it finds the last declaration.
+        (
+            "import b",
+            "import a\n\ndef build():\n    from a import Base\n\n"
+            + textwrap.indent(_MID, "    "),
+        ),
+    ],
+)
+def test_a_base_imported_after_its_file_has_run_is_the_last_one(tmp_path, between, b):
+    report = _redeclared(tmp_path, between, b)
+
+    assert list(_schema(report)["properties"]) == ["y", "z"]
+    assert report["not_inferred"] == []
+
+
+@pytest.mark.parametrize(
+    "b",
+    [
+        f"from a import *\n\n{_MID}",
+        # The name is bound again, below the class that takes it.
+        f"from a import Base\n\n{_MID}\n\nclass Base(Base):\n    w: int\n",
+        # The class body runs when the function is called, below the import.
+        "def build():\n"
+        + textwrap.indent(_MID, "    ")
+        + "    return Mid\n\nfrom a import Base\n\nMid = build()\n",
+    ],
+)
+def test_a_base_taken_before_the_class_depends_on_the_import_order(tmp_path, b):
+    report = _redeclared(tmp_path, "from b import Mid", b)
+
+    assert list(_schema(report)["properties"]) == ["z"]
+    assert _not_inferred(report) == ["Base"]
+
+
+def test_a_cycle_that_does_not_run_the_class_keeps_the_last_base(tmp_path):
+    # d.py imports only a.py, so b.py first runs after both declarations.
+    report = _redeclared(tmp_path, "import d", after="import b\n")
+
+    assert list(_schema(report)["properties"]) == ["y", "z"]
+    assert report["not_inferred"] == []
+
+
+def test_a_base_declared_beside_the_class_is_not_the_imported_one(tmp_path):
+    inner = "class Base(BaseModel):\n    w: int\n\n" + _MID
+    b = f"{_HEADER}from a import Base\n\ndef build():\n" + textwrap.indent(
+        inner, "    "
+    )
+
+    report = _redeclared(tmp_path, "import b", b)
+
+    assert list(_schema(report)["properties"]) == ["w", "z"]
+    assert report["not_inferred"] == []
+
+
+def test_a_large_import_cycle_with_a_redeclared_base_is_read_quickly(tmp_path):
+    between = _MODEL.format("x") + "import m0\n\n" + _MODEL.format("y")
+    files = {"a.py": _HEADER + between}
+    for n in range(800):
+        classes = "".join(f"class K{k}(Base):\n    f: int\n\n" for k in range(5))
+        files[f"m{n}.py"] = f"import m{(n + 1) % 800}\nfrom a import Base\n\n{classes}"
+    _files(tmp_path, files)
+    started = time.monotonic()
+
+    build_report(tmp_path, "m0.py:K0")
+
+    assert time.monotonic() - started < 5

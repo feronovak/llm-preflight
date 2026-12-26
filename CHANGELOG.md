@@ -25,6 +25,8 @@ All notable changes to this project are documented here.
 
 ### Changed
 
+- Breaking: a source audit where more model references have no snapshot row than have a verdict now reports `decision: none` instead of `pass`, in `--audit-source` and the MCP `audit_source` tool, and its first line says how many have no row. Exit codes do not change. See [source audit JSON](docs/reference/results.md#source-audit-json).
+- Breaking: `ok` in the source audit JSON is now `true` only when `decision` is `pass`. Before, it was always `true`.
 - Breaking: the source scan now reads a YAML `name:` / `value:` pair whose name is a model key, such as a Kubernetes `env` entry `name: MODEL`. Before, it was not found, so `--audit-source --ci` could exit 0; now a retired ID exits 1 and a retiring one 3. See [what the scan reads](docs/guides/retirements.md#what-the-scan-reads).
 - Breaking: the source scan now finds a bundled model ID or a known family name that is a whole quoted string or a whole unquoted YAML value under any key, also behind `azure/`, `azure_ai/`, `bedrock/` or `vertex_ai/`. Before, most were neither found nor counted. Now a retired one makes `--audit-source --ci` exit 1 and a retiring one 3, `retirement-pr` can swap it, and an ID behind those four routes is counted as unknown, with no verdict.
 - Breaking: `--audit-source` and the change plan now read `.env.example`, `.env.sample`, `.env.template` and `.env.dist`, so `--ci` can exit 1 or 3 where it exited 0, and `retirement-pr` can edit these files. A folder scan reads no other env file.

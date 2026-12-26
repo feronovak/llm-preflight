@@ -359,13 +359,16 @@ file itself is not audited. `findings` lists the references with unknown pricing
 retiring, stale or `alias_unmapped` verdict (an alias such as `gpt-4o-search-preview` with
 dated snapshot rows but no safe single mapping, with its `alias_candidates`). `decision` (`fail`, `inconclusive`, `pass` or
 `none`) is the worst retirement decision across all references and drives
-the `--ci` exit code. When a selected file could not be read or a folder could not be listed, it is
+the `--ci` exit code. A `pass` becomes `none` when the references with no
+snapshot row outnumber those with a verdict; the exit code stays 0, and the
+text report's first line says how many have no row. When a selected file could not be read or a folder could not be listed, it is
 `inconclusive`, unless a retired model makes it `fail`. One exception applies
 to the exit code when `files_unreadable` is 0: an `inconclusive` caused only by
 `stale` rows on active models exits 0 unless you add `--require-fresh-data`
 (a stale models data file row over a bundled retired or retiring one, or over
 an ID the bundle reports as `alias_unmapped`, still exits 3). When `files_scanned` is 0, including when every
-selected file was unreadable, the decision is `inconclusive`: an audit that read nothing has no evidence. `ok`, `next_commands`,
+selected file was unreadable, the decision is `inconclusive`: an audit that read nothing has no evidence. `ok`
+is `true` only when `decision` is `pass`. `next_commands`,
 `retirement_snapshot`, `confidence` and `notes` complete the object.
 `retirement_snapshot.valid_until` is the oldest bundled row's review date plus
 30 days. The doctor `retirement.snapshot.valid_until` and the dry-run

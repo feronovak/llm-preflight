@@ -166,7 +166,9 @@ complete object. `all` must be a boolean. Report
 the `decision`: `fail` means a referenced model is retired, `inconclusive`
 means one is retiring, its snapshot row is stale, it is an alias without a safe mapping to one snapshot row (`alias_unmapped`, with `alias_candidates`), a selected file could not be read, a folder could not be listed, or no file was read, `pass`
 means every referenced model the snapshot lists is active, and `none` means
-no reference is in the retirement snapshot, which is not a pass. It covers
+no reference is in the retirement snapshot, or more references have no snapshot
+row than have a verdict (and none fails or is inconclusive), which is not a
+pass. It covers
 only literal model IDs; a model chosen at run time needs review and is counted
 in `coverage.runtime_built`. Report `coverage.unknown`, `runtime_built` and
 `skipped` with the decision: those models got no verdict, so a `pass` says
@@ -174,7 +176,7 @@ nothing about them. A Bedrock model ID gets no verdict.
 A model the bundled tables do not hold has `model: null` in `references` and
 `findings`; its `path` and `line` say where it is. See
 [which model names are printed](../guides/retirements.md#which-model-names-are-printed).
-`ok` stays `true` whatever the decision. See
+`ok` is `true` only when `decision` is `pass`. See
 [source audit JSON](../reference/results.md#source-audit-json) for each field.
 
 Verdicts can come from the workspace's models data file

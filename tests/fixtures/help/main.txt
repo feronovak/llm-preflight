@@ -29,8 +29,8 @@ options:
  --diff BASELINE CURRENT
  --replay REPLAY re-run the saved source config and load its adjacent environment file
  --trust-result-routes
- with --replay, send keys to any route the result names; treat the file as
- trusted input, like a config
+ with --replay, send the keys from the variables the result names to any
+ route it names; treat the file as trusted input, like a config
  --catalog discover and print selected models without benchmarking them
  --audit-source AUDIT_SOURCE
  statically audit literal model IDs in a repository without provider

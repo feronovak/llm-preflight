@@ -1729,9 +1729,12 @@ def test_replay_config_gives_discovered_models_their_key_and_version():
     ],
     ids=["discovery", "models"],
 )
-def test_replay_config_refuses_candidates_that_disagree_on_api_key_env(result):
+@pytest.mark.parametrize("trust_routes", [False, True])
+def test_replay_config_refuses_candidates_that_disagree_on_api_key_env(
+    result, trust_routes
+):
     with pytest.raises(ValueError, match="api_key_env"):
-        replay_config(result)
+        replay_config(result, trust_routes=trust_routes)
 
 
 def test_replay_config_restores_the_api_key_env_that_matches_agree_on():
@@ -1807,12 +1810,15 @@ def test_replay_config_takes_the_headers_of_an_entry_with_an_empty_provider(name
     assert model["headers"] == {"X": "1"}
 
 
-def test_replay_config_refuses_discovery_sources_that_disagree_on_api_version():
+@pytest.mark.parametrize("trust_routes", [False, True])
+def test_replay_config_refuses_discovery_sources_that_disagree_on_api_version(
+    trust_routes,
+):
     source = {"provider": "openai", "limit": 1}
     result = _discovered_result({**source, "api_version": "2026-01-01"}, source)
 
     with pytest.raises(ValueError, match="api_version"):
-        replay_config(result)
+        replay_config(result, trust_routes=trust_routes)
 
 
 def test_check_replay_keys_ignores_a_trailing_slash_and_wrong_typed_entries():

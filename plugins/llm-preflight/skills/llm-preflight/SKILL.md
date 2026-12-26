@@ -55,7 +55,7 @@ person review it.
 
 1. Use `validate_config` after the change.
 2. Use `dry_run_plan`; report the request bound, estimated cost, pricing
-   coverage, every non-eligible smoke reason, and the `retirements` decision:
+   coverage, every `configuration_warnings` entry, and the `retirements` decision:
    `fail` means a selected model is retired, `inconclusive` means one is
    retiring, its snapshot row is stale, or it is an `alias_unmapped`. `ok` does
    not reflect it. `ok: false` means the plan breaks a limit: report

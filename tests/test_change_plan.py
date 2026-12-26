@@ -13,14 +13,10 @@ from llm_preflight import change_plan as change_plan_module
 from llm_preflight import cli, mcp
 from llm_preflight.approval import (
     create_approval_receipt,
-    create_standing_approval,
     verify_approval_receipt,
-    verify_standing_approval,
     write_approval_receipt,
 )
 from llm_preflight.change_plan import git_change_plan
-from llm_preflight.commands import common
-from llm_preflight.contracts import provenance
 from llm_preflight.plan import (
     dry_run_output,
     dry_run_plan,
@@ -1037,40 +1033,6 @@ def test_approval_receipt_mismatches_when_a_credential_named_request_schema_fiel
     assert state("integer") == "mismatch"
 
 
-def test_standing_approval_mismatches_when_a_credential_named_validation_field_changes():
-    def evidence(kind):
-        schema = {"type": "object", "properties": {"token_type": {"type": kind}}}
-        config = {
-            "name": "checkout",
-            "prompt": "Reply with ok.",
-            "validation": {"json_schema": schema},
-            "models": [{"provider": "openai", "model": "gpt-4.1-mini"}],
-        }
-        fingerprints = provenance(config, config["models"], "price")
-        return dry_run_plan(config), {
-            "contract_sha256": fingerprints["contract_sha256"],
-            "routes_sha256": fingerprints["routes_sha256"],
-            "selection_sha256": "s" * 64,
-        }
-
-    now = datetime(2026, 10, 17, tzinfo=timezone.utc)
-    receipt = create_standing_approval(
-        *evidence("string"),
-        period_ceiling_usd=1.0,
-        period_max_requests=100,
-        note="Reviewed.",
-        expires_at="2027-06-01T00:00:00+00:00",
-        now=now,
-    )
-
-    def check(kind):
-        return verify_standing_approval(receipt, *evidence(kind), now=now)
-
-    assert check("string")["state"] == "recorded"
-    assert check("integer")["state"] == "mismatch"
-    assert "contract_sha256" in check("integer")["reason"]
-
-
 def test_dry_run_output_still_redacts_credential_named_schema_fields(
     monkeypatch, tmp_path, capsys
 ):
@@ -1098,17 +1060,8 @@ def test_dry_run_output_still_redacts_credential_named_schema_fields(
         },
         tmp_path,
     )["result"]
-    exported = tmp_path / "plan.json"
-    answers = iter(["all", "", "1", "4", "x", str(exported), "p"])
-    common.interactive_selection(
-        copy.deepcopy(config),
-        input_fn=lambda _: next(answers),
-        output_fn=lambda _: None,
-        workflow=True,
-    )
-
     assert served["isError"] is False
-    for output in (printed, json.dumps(served), exported.read_text()):
+    for output in (printed, json.dumps(served)):
         assert "[REDACTED]" in output
         assert "marker-value" not in output
 

@@ -27,7 +27,7 @@ reviewed request count and cost.
    When the config declares validation fixtures or tools, run
    `--contract-check` too; it is local and sends no provider request.
    They make no generation requests. For a candidate cohort, report every
-   non-eligible `smoke_eligibility` reason before proposing paid work.
+   `configuration_warnings` entry before proposing paid work.
    Report the dry-run `retirements` decision too: `fail` means a selected
    model is retired, `inconclusive` means one is retiring or its snapshot row
    is stale. An alias without a safe mapping to one snapshot row is
@@ -149,7 +149,7 @@ llm-preflight benchmark.json --pricing-check
 llm-preflight benchmark.json --contract-check
 
 # Inspect exact models, tests, retry-expanded request count, estimated cost,
-# and smoke-eligibility evidence.
+# and configuration warnings.
 llm-preflight benchmark.json --tests agent-smoke --smoke --dry-run --json
 
 # Make paid requests only after the plan is accepted.
@@ -170,19 +170,8 @@ check, then run the task-specific contract tests that represent the affected
 feature. `--smoke` is a low-cost compatibility signal, not a stable performance
 ranking.
 
-Interactive mode provides the same safeguards in the terminal:
-
-```bash
-llm-preflight benchmark.json --interactive
-```
-
 Use the project's reviewed prompt or custom tests when checking its consumer
-contract; `agent-smoke` is an explicit additional compatibility suite. The
-interactive screen shows the same plan as CLI/MCP
-and checks local fixtures. Preview/export/edit do not authorize generation.
-The run action, any explicit retry-risk acceptance, and separate paid `y`
-confirmation are required for paid work. `--interactive --dry-run` stops at the
-plan without asking for execution consent.
+contract; `agent-smoke` is an explicit additional compatibility suite.
 
 ## Change plans and approval receipts
 

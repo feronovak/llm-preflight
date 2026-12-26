@@ -7,7 +7,6 @@ import socket
 import subprocess
 import sys
 from datetime import date, datetime, timedelta, timezone
-from pathlib import Path
 
 import pytest
 
@@ -1410,10 +1409,9 @@ def _selected_run(monkeypatch, capsys, tmp_path, *flags):
         ((), (), {}),
         (("--prompt", "json"), ("--prompt", "json"), {"prompt": "json"}),
         (("--tests", "json"), ("--tests", "json"), {"tests": "json"}),
-        (("--profiles", "json"), ("--tests", "json"), {"tests": "json"}),
         (
             ("--tests", "classification,json"),
-            ("--profiles", "json,exact-routing-check"),
+            ("--tests", "json,exact-routing-check"),
             {"tests": "exact-routing-check,json"},
         ),
         (("--migration-check",), ("--migration-check",), {"migrationCheck": True}),
@@ -1435,7 +1433,6 @@ def _selected_run(monkeypatch, capsys, tmp_path, *flags):
         "default",
         "prompt",
         "tests",
-        "profiles",
         "tests-in-another-order",
         "migration-check",
         "environment",
@@ -1572,7 +1569,6 @@ def test_gate_under_a_selection_detects_a_change_to_the_selected_prompt(
 @pytest.mark.parametrize(
     "flags",
     [
-        ("--tests", "json", "--profiles", "json"),
         ("--prompt", "json", "--tests", "json"),
         ("--migration-check", "--prompt", "json"),
         ("--migration-check", "--tests", "json"),
@@ -2434,29 +2430,6 @@ def test_record_strings_that_are_not_unicode_text_reach_every_output_escaped(
     assert json.loads(gate_json)["reason_code"] == "inconsistent_record"
 
 
-def test_a_record_file_name_that_is_not_utf_8_reaches_every_output_escaped(
-    monkeypatch, capsys, tmp_path
-):
-    import os
-
-    record = _attest(monkeypatch, capsys, tmp_path)
-    hostile = record.with_name(os.fsdecode(b"evil\xff.preflight.json"))
-    record.rename(hostile)
-
-    _, verify_json, _ = _run(monkeypatch, capsys, "verify", hostile, "--json")
-    _, gate_json, _ = _run(
-        monkeypatch, capsys, "gate", *REPO, "--records", "results", "--json"
-    )
-    code, card, err = _card(monkeypatch, capsys, "--record", hostile)
-
-    assert json.loads(verify_json)["record"].endswith(
-        "results/evil\\xff.preflight.json"
-    )
-    _strict(gate_json)
-    assert code == 0, err
-    card.encode("utf-8")
-
-
 @pytest.mark.parametrize(
     ("content", "reason"),
     [
@@ -2566,161 +2539,6 @@ def test_gate_refuses_a_repository_flag_that_contradicts_github_repository(
 
 
 # card
-
-
-def _card(monkeypatch, capsys, *arguments):
-    return _run(
-        monkeypatch, capsys, "report", "results/run.json", "--format", "svg", *arguments
-    )
-
-
-def test_card_with_a_fresh_record_shows_valid_until_and_the_verify_command(
-    monkeypatch, capsys, tmp_path
-):
-    _attest(monkeypatch, capsys, tmp_path)
-    evidence = json.loads((tmp_path / "results/run.json").read_text())["provenance"]
-
-    code, out, err = _card(
-        monkeypatch, capsys, "--record", "results/run.preflight.json"
-    )
-
-    assert code == 0, err
-    assert ">PASS<" in out and ">EXPIRED<" not in out
-    assert "2026-11-09" in out and ">Valid until<" in out
-    assert "llm-preflight verify run.preflight.json" in out
-    # The result's digest, labelled so it is not read as the record's own
-    # evidence digest, which also seals the selection hash and the verdict.
-    assert f"result evidence {evidence['evidence_sha256'][:12]}" in out
-    record = json.loads((tmp_path / "results/run.preflight.json").read_text())
-    sealed = _descriptor(record, "evidence")["digest"]["sha256"]
-    assert sealed != evidence["evidence_sha256"]
-    assert "Not attested" not in out
-
-
-def test_card_for_a_stale_record_is_expired_and_matches_its_golden_file(
-    monkeypatch, capsys, tmp_path
-):
-    _attest(monkeypatch, capsys, tmp_path)
-    monkeypatch.setattr(
-        "llm_preflight.retirements.today_utc", lambda: date(2026, 11, 10)
-    )
-
-    code, out, err = _card(
-        monkeypatch, capsys, "--record", "results/run.preflight.json"
-    )
-
-    assert code == 0, err
-    golden = Path(__file__).parent / "fixtures/cards/expired.svg"
-    assert out == golden.read_text(encoding="utf-8")
-
-
-def test_card_for_a_superseded_record_is_expired(monkeypatch, capsys, tmp_path):
-    monkeypatch.setattr(
-        "llm_preflight.retirements.today_utc", lambda: date(2027, 1, 15)
-    )
-    _attest(monkeypatch, capsys, tmp_path, timestamp="2027-01-10T08:00:00Z")
-
-    code, out, _ = _card(monkeypatch, capsys, "--record", "results/run.preflight.json")
-
-    assert code == 0
-    assert ">EXPIRED<" in out and "was PASS" in out
-    assert "a checked route has since retired" in out
-    assert "retired on 2027-01-14" in out
-
-
-def test_card_refuses_a_record_of_another_result_or_a_broken_record(
-    monkeypatch, capsys, tmp_path
-):
-    _attest(monkeypatch, capsys, tmp_path)
-    other = _attest(
-        monkeypatch,
-        capsys,
-        tmp_path,
-        timestamp="2026-10-11T08:00:00+00:00",
-        name="other.json",
-    )
-
-    code, out, err = _card(monkeypatch, capsys, "--record", other)
-
-    assert (code, out) == (2, "")
-    assert "does not attest results/run.json" in err
-
-    record = tmp_path / "results/run.preflight.json"
-    _edit_record(record, lambda r: r["predicate"].update(result="FAILED"))
-    code, out, err = _card(monkeypatch, capsys, "--record", record)
-
-    assert (code, out) == (2, "")
-    assert "fails its integrity check" in err
-    assert "llm-preflight verify" in err
-
-
-def test_card_names_the_repository_that_recorded_it(monkeypatch, capsys, tmp_path):
-    _attest(monkeypatch, capsys, tmp_path)
-    _, ci, _ = _card(monkeypatch, capsys, "--record", "results/run.preflight.json")
-    _attest(monkeypatch, capsys, tmp_path, ci=False, name="local.json")
-    _, local, _ = _run(
-        monkeypatch,
-        capsys,
-        "report",
-        "results/local.json",
-        "--format",
-        "svg",
-        "--record",
-        "results/local.preflight.json",
-    )
-    _, unattested, _ = _card(monkeypatch, capsys)
-
-    assert ">Repository<" in ci and "acme/app on https://github.com" in ci
-    assert ">Repository<" in local
-    assert "none — a local record, which the gate never accepts" in local
-    assert ">Repository<" not in unattested
-
-
-@pytest.mark.parametrize("payload", INJECTIONS, ids=["ansi", "newline", "return"])
-def test_card_shows_record_strings_escaped_never_raw(
-    monkeypatch, capsys, tmp_path, payload
-):
-    record = _attest(monkeypatch, capsys, tmp_path)
-    hostile = tmp_path / f"results/evil{payload}x.preflight.json"
-    hostile.write_text(record.read_text())
-
-    code, out, err = _card(monkeypatch, capsys, "--record", hostile)
-
-    assert code == 0, err
-    assert f"llm-preflight verify evil{ESCAPED[payload]}x.preflight.json" in out
-    assert f"evil{payload}x" not in out
-
-    _edit_record(
-        hostile,
-        lambda r: r["subject"][1].update(name=f"results/run{payload}x.json"),
-    )
-    code, _, err = _card(monkeypatch, capsys, "--record", hostile)
-
-    assert code == 2
-    assert f"evil{ESCAPED[payload]}x.preflight.json fails its integrity" in err
-    assert _no_raw_control_characters(err.rstrip("\n")), err
-
-
-def test_card_record_needs_the_svg_format_and_output_writes_a_file(
-    monkeypatch, capsys, tmp_path
-):
-    _attest(monkeypatch, capsys, tmp_path)
-
-    code, _, err = _run(
-        monkeypatch,
-        capsys,
-        "report",
-        "results/run.json",
-        "--record",
-        "results/run.preflight.json",
-    )
-    assert code == 2
-    assert "--record needs --format svg" in err
-
-    code, out, _ = _card(monkeypatch, capsys, "--output", "card.svg")
-    assert code == 0
-    assert out == "Saved svg report to card.svg\n"
-    assert (tmp_path / "card.svg").read_text(encoding="utf-8").startswith("<svg ")
 
 
 def test_current_fingerprints_match_run_provenance_for_mistral_large_4_builtin_tests(

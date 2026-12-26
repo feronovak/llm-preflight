@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from llm_preflight import canary, cli
+from llm_preflight import cli
 
 _ROOT = Path(__file__).parents[1]
 
@@ -51,7 +51,7 @@ def _escaped(text):
 _ODD = "é • \U0001f600"
 
 
-def _draft_contract_args(tmp_path):
+def test_ascii_terminal_json_equals_utf8_json(tmp_path):
     (tmp_path / "app.py").write_text(
         "from typing import Literal\n"
         "from pydantic import BaseModel\n\n\n"
@@ -59,33 +59,8 @@ def _draft_contract_args(tmp_path):
         f'    status: Literal["{_ODD}", "ok"]\n',
         encoding="utf-8",
     )
-    return ("draft-contract", ".", "--target", "app.py:Reply", "--json")
+    args = ("draft-contract", ".", "--target", "app.py:Reply", "--json")
 
-
-def _canary_compare_args(tmp_path):
-    for name, observed in (("baseline", "old"), ("current", _ODD)):
-        route = {"verdict": "passed", "observed_model": observed, "cases": {}}
-        (tmp_path / f"{name}.json").write_text(
-            json.dumps(
-                {
-                    "schema_version": 1,
-                    "kind": canary.FINGERPRINT_KIND,
-                    "contract": {},
-                    "routes": {"openai:m": route},
-                }
-            ),
-            encoding="utf-8",
-        )
-    return ("canary", "compare", "baseline.json", "current.json", "--format", "json")
-
-
-@pytest.mark.parametrize(
-    "arguments",
-    [_draft_contract_args, _canary_compare_args],
-    ids=["draft-contract", "canary-compare"],
-)
-def test_ascii_terminal_json_equals_utf8_json(tmp_path, arguments):
-    args = arguments(tmp_path)
     utf8 = _run(tmp_path, "utf-8", *args)
     ascii_ = _run(tmp_path, "ascii", *args)
 

@@ -7,8 +7,6 @@ import pytest
 
 from llm_preflight import cli, client, mcp
 from llm_preflight import compare as comparison
-from llm_preflight.commands import catalog as catalog_commands
-from llm_preflight.commands import common
 from llm_preflight.redaction import mask_base_url
 from llm_preflight.runner import redact_result
 
@@ -30,16 +28,6 @@ def mock_config():
         "warmups": 0,
         "request": {"retry": {"max_attempts": 1}},
     }
-
-
-def select(config, answers, **kwargs):
-    responses = iter(answers)
-    return common.interactive_selection(
-        config,
-        input_fn=lambda prompt: next(responses),
-        output_fn=lambda line: None,
-        **kwargs,
-    )
 
 
 ROUTES = pytest.mark.parametrize("raw", RAW_ROUTES.values(), ids=RAW_ROUTES.keys())
@@ -151,22 +139,6 @@ def test_catalog_stdout_masks_base_url_and_written_config_keeps_it(
     out = capsys.readouterr().out
     assert "TOK123" not in out
     assert json.loads(out)[0]["base_url"] == mask_base_url(RAW_ROUTES["userinfo"])
-    assert (
-        catalog_commands.catalog_output([row])[0]["base_url"] == RAW_ROUTES["userinfo"]
-    )
-
-
-def test_interactive_plan_export_masks_base_url_and_config_save_keeps_it(tmp_path):
-    raw = RAW_ROUTES["userinfo"]
-    config = mock_config()
-    config["models"][0]["base_url"] = raw
-    plan_target = tmp_path / "plan.json"
-    select(config, ["all", "", "1", "4", "x", str(plan_target), "p"], workflow=True)
-    config_target = tmp_path / "config.json"
-    select(config, ["all", "", "1", "4", "s", str(config_target), "p"], workflow=True)
-
-    assert "TOK123" not in plan_target.read_text()
-    assert json.loads(config_target.read_text())["models"][0]["base_url"] == raw
 
 
 def masked_result(raw, **extra):
@@ -307,53 +279,6 @@ def test_cli_replay_refuses_a_masked_route_it_cannot_restore(
 
     assert exc.value.code == 2
     assert "needs the source config" in capsys.readouterr().err
-
-
-def approve(monkeypatch, tmp_path, result):
-    result_path = tmp_path / "candidate.json"
-    result_path.write_text(json.dumps(result))
-    approved = tmp_path / "approved.json"
-    monkeypatch.setattr(
-        sys,
-        "argv",
-        [
-            "llm-preflight",
-            "approve-model",
-            "mock:local",
-            "--from",
-            str(result_path),
-            "--approved",
-            str(approved),
-        ],
-    )
-    return approved
-
-
-def passing(raw, **extra):
-    result = masked_result(raw, **extra)
-    result["models"][0]["summary"] = {"failed": 0}
-    return result
-
-
-def test_approve_restores_masked_base_url_from_source_config(monkeypatch, tmp_path):
-    raw = RAW_ROUTES["userinfo"]
-    source = write_config(tmp_path, raw)
-    approved = approve(
-        monkeypatch, tmp_path, passing(raw, source_config_path=str(source))
-    )
-    cli.main()
-
-    assert json.loads(approved.read_text())["models"][0]["base_url"] == raw
-
-
-def test_approve_refuses_unrestorable_masked_base_url(monkeypatch, tmp_path, capsys):
-    approved = approve(monkeypatch, tmp_path, passing(RAW_ROUTES["userinfo"]))
-    with pytest.raises(SystemExit) as exc:
-        cli.main()
-
-    assert exc.value.code == 2
-    assert "source config" in capsys.readouterr().err
-    assert not approved.exists()
 
 
 @pytest.mark.parametrize("raw", ["https://mock.local/[REDACTED]", "[REDACTED]"])

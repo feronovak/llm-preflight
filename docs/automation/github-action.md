@@ -37,7 +37,7 @@ published package.
 
 `preflight` mode applies a committed `.llm-preflight/models.json` from the
 checkout ([your own model rows](../reference/configuration.md#your-own-model-rows));
-there is no input for it. Gate, canary and retirement-PR modes ignore it. This
+there is no input for it. Gate and retirement-PR modes ignore it. This
 needs `package-version` 2.33.0 or later.
 
 ## No source audit
@@ -49,13 +49,6 @@ your calls against one, run
 [`llm-preflight --audit-source . --to MODEL`](../reference/cli.md) in a step of
 your own with a package that has `--to` (3.0.0 or later), or use the
 [MCP server](mcp.md)'s `audit_source` tool with `to`.
-
-## Scheduled canary
-
-To watch a frozen contract for silent provider changes, copy
-[`examples/github-actions/canary.yml`](../../examples/github-actions/canary.yml):
-a weekly run that opens one issue on drift or an inconclusive result. It does not use this Action and
-needs a standing approval. See the [canary guide](../guides/canary.md).
 
 ## Keep the pin current
 
@@ -179,8 +172,8 @@ record that a merge gate can check. With both off the Action behaves as
 described above.
 
 - `attest: "true"` needs `run-paid: "true"`. After the paid smoke it writes a
-  [preflight record](../guides/proof-of-preflight.md) of the result and its
-  SVG card, uploads both as the `llm-preflight-record` artifact, and links the
+  [preflight record](../guides/proof-of-preflight.md) of the result, uploads
+  it as the `llm-preflight-record` artifact, and links the
   artifact from the job summary. The result, which holds the prompts, is not
   uploaded. An artifact name is taken once per run attempt, so a further job's
   record uploads as `llm-preflight-record-<job>-<index>-<attempt>-<digest>`,

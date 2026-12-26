@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from llm_preflight.client import MockClient, ProviderClient
 from llm_preflight.scan import positions
 
 # Deterministic clock at or after every bundled snapshot review date.
@@ -177,3 +178,24 @@ def assert_linear_time():
         assert large < times * max(small, 0.02), f"{small:.3f} s grew to {large:.3f} s"
 
     return check
+
+
+@pytest.fixture
+def stop_on_first_request(monkeypatch):
+    """Arm a live route: its first attempt sends `signum` to this process and is
+    answered, by the mock, once the stop is set. Returns the attempts made."""
+
+    def arm(signum):
+        sent = []
+
+        def run(self, prompt, options):
+            sent.append(1)
+            if len(sent) == 1:
+                os.kill(os.getpid(), signum)
+                assert self.stop.wait(5)
+            return MockClient.run(self, prompt, options)
+
+        monkeypatch.setattr(ProviderClient, "run", run)
+        return sent
+
+    return arm

@@ -50,7 +50,7 @@ from .contracts import provenance, selection_fingerprint, value_fingerprint
 from .decision import selection_flags
 from .git import run_git
 from .github_actions import ci_identity, valid_ci_field, valid_ci_identity
-from .pricing import resolve_pricing
+from .pricing import PRICE_LAYERS, price_layer, resolve_pricing
 from .profiles import select_profiles
 from .redaction import REDACTED, redact_secrets
 from .retirements import retirement_verdict, snapshot_summary
@@ -1893,6 +1893,7 @@ def _routes(result: Mapping[str, Any]) -> list[dict[str, Any]]:
                 "provider": entry["provider"],
                 "model": entry["model"],
                 "pricingAsOf": entry.get("as_of"),
+                "priceSource": price_layer(entry),
                 "observedModel": observed_model(
                     [own[position].get("observed_model")] if position < len(own) else []
                 ),
@@ -1910,13 +1911,19 @@ def _request_count(result: Mapping[str, Any]) -> int:
 
 
 def _checked_routes(routes: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
-    """The recorded routes as reported: a malformed observed model shows as none."""
+    """The recorded routes as reported.
+
+    A malformed observed model or an unknown price source shows as none.
+    """
     return [
         {
             "provider": route["provider"],
             "model": route["model"],
             "observed_model": route.get("observedModel")
             if _valid_observed(route.get("observedModel"))
+            else None,
+            "price_source": route.get("priceSource")
+            if route.get("priceSource") in PRICE_LAYERS
             else None,
         }
         for route in routes

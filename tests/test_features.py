@@ -1781,10 +1781,30 @@ def test_replay_config_lends_a_discovered_model_nothing_of_a_namesake(named):
 
 @pytest.mark.parametrize("name", [{"name": "n"}, {}], ids=["named", "unnamed"])
 def test_replay_config_keeps_the_adapter_of_an_entry_with_an_empty_provider(name):
-    entry = {"provider": "", "model": "m", "adapter": "openai_responses", **name}
+    entry = {
+        "provider": "",
+        "model": "m",
+        "adapter": "openai_responses",
+        "api_key_env": _OWN_VAR,
+        **name,
+    }
     result = _replay_result(entry, {"provider": "", "model": "m", **name})
 
-    assert replay_config(result)["models"][0]["adapter"] == "openai_responses"
+    model = replay_config(result)["models"][0]
+
+    assert model["adapter"] == "openai_responses"
+    assert model["api_key_env"] == _OWN_VAR
+
+
+@pytest.mark.parametrize("name", [{"name": "n"}, {}], ids=["named", "unnamed"])
+def test_replay_config_takes_the_headers_of_an_entry_with_an_empty_provider(name):
+    entry = {"provider": "", "model": "m", "headers": {"X": "[REDACTED]"}, **name}
+    result = _replay_result(entry, {"provider": "", "model": "m", **name})
+    file_config = {"models": [{**entry, "headers": {"X": "1"}}]}
+
+    model = replay_config(result, file_config)["models"][0]
+
+    assert model["headers"] == {"X": "1"}
 
 
 def test_replay_config_refuses_discovery_sources_that_disagree_on_api_version():

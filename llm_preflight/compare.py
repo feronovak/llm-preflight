@@ -518,7 +518,7 @@ def _file_headers(
     An entry without headers counts as an empty set, so a config whose entries
     disagree sends nothing. With a recorded model, its header names must match.
     """
-    provider = model.get("provider", "openai_compatible")
+    provider = model.get("provider") or "openai_compatible"
     found = {
         json.dumps(entry.get("headers") or {}, sort_keys=True): entry.get("headers")
         for entry in file_model_entries(source)

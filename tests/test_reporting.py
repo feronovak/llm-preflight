@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from llm_preflight.reporting import (
+    _audit_verdicts,
     render_job_summary,
     render_report_html,
 )
@@ -428,3 +429,10 @@ def test_reporting_loads_no_network_module():
 
 def test_mcp_does_not_import_cli():
     assert "llm_preflight.cli" not in _modules_loaded_by("llm_preflight.mcp")
+
+
+def test_verdicts_are_not_copied_without_a_data_file():
+    verdict = {"status": "retired"}
+    audit = {"references": [{"model": "gpt-4o", "retirement": verdict}]}
+
+    assert _audit_verdicts(audit)[0] is verdict

@@ -1786,3 +1786,20 @@ def test_compare_results_fails_when_only_one_run_stopped(stopped):
     assert (
         "a stopped run is incomplete and cannot pass a comparison" in (diff["warnings"])
     )
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        {},
+        {"provenance": 5},
+        {"provenance": {"prompts": 5}},
+        {"provenance": {"prompts": [5, {}, {"sha256": []}]}},
+        {"prompt_sha256": 5},
+    ],
+)
+def test_refuse_masked_text_reads_odd_results(extra):
+    config = {"prompt": "Say [REDACTED] \ud800", "prompts": [{"name": "a"}]}
+
+    with pytest.raises(ValueError, match=r"result holds \[REDACTED\] in prompt,"):
+        comparison.refuse_masked_text(config, extra)

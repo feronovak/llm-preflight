@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 import os
+import re
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any, cast
@@ -14,7 +16,7 @@ from .config import LIMIT_KEYS, validate_config_shape
 from .decision import legacy_cost_evidence
 from .model_data import OVERLAY_SOURCE
 from .pricing import PRICE_FIELDS
-from .redaction import mask_base_url, mask_unlisted_base_url
+from .redaction import REDACTED, mask_base_url, mask_unlisted_base_url, printable
 from .runner import result_model_name
 
 
@@ -596,6 +598,63 @@ def replay_config(
         _check_replay_routes(config, source)
         _use_recorded_env_files(config, source)
     return config
+
+
+# Not sent, or put back or refused by their own rules.
+_UNCHECKED_MASKS = re.compile(
+    r"(prompt_)?name|environments|aliases|discovery|approvals|removals|profiles\[\d+\]"
+    r"|prompts\[\d+\]\.(name|description)|models\[\d+\]\.(name|headers|base_url)"
+)
+
+
+def _masked_paths(value: Any, path: str = "") -> Iterator[tuple[str, str | None]]:
+    """Each place, with its text, where a replayed config holds `[REDACTED]`."""
+    if _UNCHECKED_MASKS.fullmatch(path):
+        return
+    if isinstance(value, dict):
+        for key, item in value.items():
+            where = f"{path}.{key}" if path else str(key)
+            if REDACTED in str(key):
+                yield where, None
+            else:
+                yield from _masked_paths(item, where)
+    elif isinstance(value, list):
+        for index, item in enumerate(value):
+            yield from _masked_paths(item, f"{path}[{index}]")
+    elif isinstance(value, str) and REDACTED in value:
+        yield path, value
+
+
+def refuse_masked_text(config: dict[str, Any], result: dict[str, Any]) -> None:
+    """Refuse a replay that would use `[REDACTED]` for text the result masked.
+
+    A prompt the run sent, with its own recorded hash, holds that word as written.
+    """
+    provenance = result.get("provenance")
+    rows = provenance.get("prompts") if isinstance(provenance, dict) else None
+    chosen = result.get("selection")
+    by_name = isinstance(chosen, dict) and chosen.get("prompt")
+    if not (by_name or result.get("settings", {}).get("profiles")):
+        rows = None  # it sent only the top-level prompt, under no entry's name
+    as_run = {"prompt": [result.get("prompt_sha256")]}
+    for index, prompt in enumerate(config.get("prompts") or []):
+        as_run[f"prompts[{index}].prompt"] = [
+            row.get("sha256")
+            for row in (rows if isinstance(rows, list) else [])
+            if isinstance(row, dict) and row.get("name") == prompt.get("name")
+        ]
+    masked = [
+        printable(path)
+        for path, text in _masked_paths(config)
+        if text is None
+        or hashlib.sha256(text.encode("utf-8", "surrogatepass")).hexdigest()
+        not in as_run.get(path, [])
+    ]
+    if masked:
+        raise ValueError(
+            f"result holds {REDACTED} in {', '.join(masked)}, so --replay cannot "
+            f"repeat what ran; run the config itself instead"
+        )
 
 
 def apply_current_limits(

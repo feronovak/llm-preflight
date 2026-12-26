@@ -2721,7 +2721,7 @@ def test_audit_source_reports_none_when_no_reference_is_in_the_snapshot(
     lines = _audit_text(monkeypatch, capsys, tmp_path)
 
     assert lines[0] == (
-        "Decision: none (no reference is in the retirement snapshot) — "
+        "Decision: none (1 of 1 model reference has no snapshot row) — "
         "1 file audited; 1 model reference: 0 retired, 0 retiring or stale, "
         "1 unknown."
     )

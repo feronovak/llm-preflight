@@ -5985,3 +5985,63 @@ def test_dry_run_takes_the_tests_from_the_config_profiles(
     cli.main()
 
     assert "Tests: ask" in capsys.readouterr().out
+
+
+def _deep_json(path, depth=200_000):
+    path.write_text("[" * depth + "]" * depth)
+    return str(path)
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["{deep}"],
+        ["{deep}", "--dry-run"],
+        ["{ok}", "--baseline", "{deep}"],
+        ["{ok}", "--baseline={deep}"],
+        ["--diff", "{deep}", "{deep}"],
+        ["--replay", "{deep}"],
+        ["report", "{deep}"],
+        ["attest", "{deep}"],
+        ["pricing-refresh", "{deep}"],
+    ],
+)
+def test_too_deep_json_error_names_the_file(tmp_path, monkeypatch, capsys, argv):
+    deep = _deep_json(tmp_path / "deep.json")
+    ok = tmp_path / "ok.json"
+    ok.write_text(_BENCH)
+    argv = [part.format(deep=deep, ok=ok) for part in argv]
+
+    code, captured = _run_main(monkeypatch, capsys, *argv)
+
+    assert code == 2
+    assert f"error: {deep} is nested too deeply\n" in captured.err
+
+
+def test_too_deep_recorded_source_config_is_named(tmp_path, monkeypatch, capsys):
+    deep = _deep_json(tmp_path.resolve() / "deep.json")
+    result = tmp_path / "result.json"
+    result.write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "source_config_path": deep,
+                "results": [],
+                "models": [],
+            }
+        )
+    )
+
+    code, captured = _run_main(monkeypatch, capsys, "--replay", str(result))
+
+    assert code == 2
+    assert f"error: {deep} is nested too deeply\n" in captured.err
+
+
+def test_verify_names_a_record_nested_too_deeply(tmp_path, monkeypatch, capsys):
+    record = _deep_json(tmp_path / "deep.preflight.json", depth=100)
+
+    code, captured = _run_main(monkeypatch, capsys, "verify", record)
+
+    assert code == 2
+    assert f"error: {record}: the record is nested more than" in captured.err

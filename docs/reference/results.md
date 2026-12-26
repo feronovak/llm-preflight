@@ -508,7 +508,7 @@ values; the text in a config's `pricing_metadata.source` is never copied.
 | `bundled` | the price table shipped with llm-preflight |
 | `overlay` | a [models data file](configuration.md#your-own-model-rows) |
 | `catalog` | a provider's live catalog |
-| `owner` | the config: any other source, or none |
+| `owner` | the config: any other source, or none; also `pricing_tiers` on a route labelled `live catalog` or `openrouter routed` |
 | `null` | no usable price, or a price labelled `official snapshot` for a model the attesting version does not bundle |
 
 The value does not cover cache rates. A config's own cache rate that applies
@@ -519,7 +519,8 @@ known a cost that was unknown without it.
 
 The value is written by `attest` from the result's pricing ledger, and a
 config can set the ledger's label. `live catalog` or `openrouter routed`
-written by a config reads `catalog` for any model, bundled ones too.
+written by a config reads `catalog` for any model, bundled ones too, unless
+the route has `pricing_tiers`: tiers price every call, so it reads `owner`.
 `models overlay` written by a config reads `overlay` only for an unbundled
 model, because `attest` does not read the models data file. No fingerprint
 covers the value, so only a signature protects it. It never changes a `verify`

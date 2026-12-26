@@ -4045,6 +4045,26 @@ def test_attest_price_source_of_a_config_label_on_a_bundled_model(
     assert _price_sources(record) == [("gpt-4.1-mini", shown)]
 
 
+@pytest.mark.parametrize("label", ["live catalog", "openrouter routed"])
+def test_attest_reads_tiers_beside_a_catalog_price_as_owner(
+    monkeypatch, capsys, tmp_path, label
+):
+    # The tiers price every call, whatever the catalog added beside them.
+    free = {"input_cost_per_million": 0.0, "output_cost_per_million": 0.0}
+    model = {
+        "provider": "openrouter",
+        "model": "acme/tiered",
+        "pricing_tiers": [free],
+        "input_cost_per_million": 5.0,
+        "output_cost_per_million": 20.0,
+        "pricing_metadata": {"source": label, "as_of": TODAY.isoformat()},
+    }
+
+    record = _priced_record(monkeypatch, capsys, tmp_path, _ledger(model))
+
+    assert _price_sources(record) == [("acme/tiered", "owner")]
+
+
 def _set_price_source(path, value):
     def edit(record):
         route = _descriptor(record, "routes")["annotations"]["routes"][0]

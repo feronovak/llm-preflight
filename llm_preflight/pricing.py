@@ -516,7 +516,10 @@ def price_layer(entry: Mapping[str, Any]) -> str | None:
         return "bundled" if key in PUBLIC_PRICING else None
     if source == OVERLAY_SOURCE:
         return "overlay"
-    return "catalog" if source in _CATALOG_SOURCES else "owner"
+    # No catalog writes tiers, and tiers price every call ahead of its rates.
+    if source in _CATALOG_SOURCES and not entry.get("pricing_tiers"):
+        return "catalog"
+    return "owner"
 
 
 def pricing_coverage_report(

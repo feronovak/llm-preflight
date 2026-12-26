@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from llm_preflight import retirements
+from llm_preflight.reporting import audit_exit_code, format_audit_source
 from llm_preflight.scan.audit import audit_source, audit_source_text
 
 TODAY = date(2026, 10, 9)
@@ -45,7 +46,7 @@ def test_source_audit_reports_literal_model_ids_without_network(tmp_path):
         },
     ]
     assert report["references"][0]["retirement"]["status"] == "unknown"
-    assert report["ok"] is True
+    assert report["ok"] is False
     assert report["confidence"] == "limited_static_pricing_and_retirement"
     assert report["retirement_snapshot"]["providers"] == [
         "anthropic",
@@ -154,6 +155,62 @@ def test_source_audit_attaches_retirement_verdicts_and_a_decision(
     assert report["next_commands"] == [
         'llm-preflight --quick "<your prompt>" --models openai:gpt-gone,openai:gpt-new --dry-run'
     ]
+
+
+@pytest.mark.parametrize(
+    "known, unknown, decision",
+    [(1, 1, "pass"), (1, 2, "none"), (0, 2, "none")],
+    ids=["equal", "one-more", "all-unknown"],
+)
+def test_mostly_unknown_is_not_a_pass(tmp_path, monkeypatch, known, unknown, decision):
+    monkeypatch.setattr(retirements, "PUBLIC_RETIREMENTS", TABLE)
+    ids = ["gpt-new"] * known + ["gpt-5.4-mini"] * unknown
+    (tmp_path / "app.py").write_text("".join(f'model = "{i}"\n' for i in ids))
+
+    report = audit_source(tmp_path, today=TODAY)
+
+    assert report["decision"] == decision
+    assert report["ok"] is (decision == "pass")
+    first = format_audit_source(report).splitlines()[0]
+    total = known + unknown
+    said = f"none ({unknown} of {total} model references have no snapshot row)"
+    assert (said in first) is (decision == "none")
+    assert audit_exit_code(report, False) == 0
+
+
+@pytest.mark.parametrize(
+    "model, decision",
+    [
+        ("gpt-new", "pass"),
+        ("gpt-gone", "fail"),
+        ("gpt-going", "inconclusive"),
+        ("gpt-5.4-mini", "none"),
+    ],
+)
+def test_ok_is_true_only_for_pass(tmp_path, monkeypatch, model, decision):
+    monkeypatch.setattr(retirements, "PUBLIC_RETIREMENTS", TABLE)
+    # Unknown ones outnumber: only a pass gives way, not fail or inconclusive.
+    ids = [model, "gpt-5.4-mini", "gpt-5.4-mini"] if decision != "pass" else [model]
+    text = "".join(f'model = "{i}"\n' for i in ids)
+    (tmp_path / "app.py").write_text(text)
+
+    for report in (
+        audit_source(tmp_path, today=TODAY),
+        audit_source_text(Path("app.py"), text, today=TODAY),
+    ):
+        assert report["decision"] == decision
+        assert report["ok"] is (decision == "pass")
+
+
+def test_ok_is_false_when_a_file_could_not_be_read(tmp_path, monkeypatch):
+    monkeypatch.setattr(retirements, "PUBLIC_RETIREMENTS", TABLE)
+    (tmp_path / "app.py").write_text('model = "gpt-new"\n')
+    (tmp_path / "bad.py").write_bytes(b"\xff\xfe")
+
+    report = audit_source(tmp_path, today=TODAY)
+
+    assert report["decision"] == "inconclusive"
+    assert report["ok"] is False
 
 
 def test_source_audit_findings_exclude_priced_models_with_unknown_retirement(

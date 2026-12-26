@@ -399,7 +399,8 @@ snapshot and every ID the pages do not list.
 
 When no model is in the snapshot the aggregate decision is `none` and the exit
 is 0; the scan prints `Decision: none` rather than pass, because nothing was
-verified.
+verified. The same applies to what would be a `pass` when more references have
+no snapshot row than have a verdict: too little was verified.
 
 When the scan reads no file at all, the decision is `inconclusive` and
 `--ci` exits 3: an audit that read nothing has no evidence. A selected file

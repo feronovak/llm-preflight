@@ -17,6 +17,7 @@ from ..model_data import (
     ROUTE_PROVIDERS,
     active,
     active_label,
+    found,
     provider_for,
 )
 from ..pricing import PUBLIC_PRICING, has_public_price
@@ -41,7 +42,7 @@ _NOTES = [
     "Model IDs are read where code or config names a model: keys with model as a word, Python model arguments, assignments and defaults, and known SDK calls. Elsewhere only known family names are reported. Models built at run time and skipped values are counted, not verified; shell text and JavaScript variables are not followed. A model is named only when the bundled tables or your overlay hold it; any other has `model: null`, with its file and line.",
     "Pricing unknown means the bundled static pricing table has no matching entry; it is advisory, not a catalog verdict.",
     "Retirement verdicts come from the bundled snapshot of the official Anthropic, OpenAI and selected Gemini deprecation and model pages, of Meta's Contributor-mode removals and of MiniMax's retired and Mistral's deprecated and retired models, for text-generation models; unknown means no row and is not a verdict. An alias takes a dated row's verdict only for Anthropic and only when every dated row it could mean agrees; any other alias of a dated row is reported as alias_unmapped.",
-    "A models data file replaces rows of that snapshot. When `models_data` is not null, report it, every model whose `bundled_status` is `retired` or `retiring` (the bundled row says so and the file replaced it) and every model with `data_source` `overlay` and no `bundled_status`.",
+    "A models data file replaces rows of that snapshot. When `models_data` is not null, report it, every model whose `bundled_status` is `retired` or `retiring` (the bundled row says so and the file replaced it) and every model with `data_source` `overlay` and no `bundled_status`, and every call with `bundled` (it breaks by the bundled data alone).",
 ]
 # The only text before a bundled ID that is printed with it.
 _ROUTE_WORDS = {"openrouter", "models", *ROUTE_PROVIDERS}
@@ -222,14 +223,16 @@ def _row_provider(model: str, today: date, prefixed: str | None) -> str | None:
     dated row. With no verdict, the only provider with a row, else None.
     The bundled tables decide; overlay
     rows decide only for an ID they do not hold, so another provider's overlay
-    row cannot remove a bundled verdict. Bedrock and Foundry are left out: their
+    row cannot remove a bundled verdict. A file found by default also leaves an
+    alias of `prefixed` to the bundle. Bedrock and Foundry are left out: their
     rows depend on a route the source does not name, so such an ID stays unknown.
     """
     providers = _providers_holding(
         model, PUBLIC_PRICING, retirements.PUBLIC_RETIREMENTS
     )
     overlay = active()
-    if not providers and overlay is not None:
+    aliased = found() and prefixed and retirements.bundled_rows(prefixed, model)
+    if not providers and not aliased and overlay is not None:
         providers = _providers_holding(model, overlay.prices, overlay.retirements)
     verdicts = {
         provider: retirement_verdict(provider, model, today)
@@ -296,6 +299,11 @@ def _reference(
     if dated and verdict["status"] in {"retired", "retiring"}:
         verdict = _vertex_verdict(verdict, catalog_model)
     verdict.update(output_fields(looked_up, model, verdict, today))
+    if dated and verdict.get("bundled_status") in {"retired", "retiring"}:
+        # One ID, the bundled row behind it; this marks a Vertex AI date.
+        row_id = catalog_model.lower()
+        matched = retirements.bundled_alias(str(looked_up), row_id)
+        verdict["alias_candidates"] = [matched or row_id]
     # The one place where scanned text can reach a result: only a name the
     # bundled tables or the overlay hold passes, so nothing else is ever printed.
     named = public_route and (

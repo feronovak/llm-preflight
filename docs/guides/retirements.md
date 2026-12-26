@@ -16,7 +16,7 @@ llm-preflight --audit-source .
 ```
 
 ```text
-Decision: fail — 42 files audited; 57 model references: 6 retired, 2 retiring or stale, 31 unknown.
+Decision: fail — 42 files audited; 57 model references: 6 retired, 2 retiring or stale, 31 unknown. Oldest bundled row reviewed 2026-12-15, 11 days ago.
 Exit 0 — add --ci to exit 1 on this decision.
 Files: tracked by git, plus untracked files .gitignore does not exclude.
 Coverage: 57 model references found, 31 unknown, 3 runtime-built, 1 skipped.
@@ -135,7 +135,7 @@ Bundled retirement rows were rechecked on **2026-12-22**, except three OpenAI
 rows, the nine non-retired Bedrock rows and the three deprecated Mistral rows (**2026-12-19**), the two retired Gemini 2.5 rows, the retired Bedrock Sonnet 4 row and the MiniMax and other Mistral rows (**2026-12-23**; retired, so `--ci` keeps returning `1`, while `migrate` and `retirement-pr` report them `snapshot_stale` from day 31 after that review), the
 `gemini-4-argon` row (**2026-12-21**; retired since 2026-12-15, so `--ci` keeps returning `1` and the 2027-01-21 age limit never applies), the two Meta rows (**2026-12-15**; retired since 2026-12-16, so `--ci` keeps returning `1` and the 2027-01-15 age limit never applies), the twelve retired OpenAI gpt-5 and o3 rows (**2026-12-16**), the `MAI-Thinking-1` row (**2026-12-18**) and the `gemini-helium` row (**2026-12-19**).
 Non-retired rows become stale on **2027-01-22** (day 31; the three OpenAI rows, the non-retired Bedrock rows and the three deprecated Mistral rows on
-2027-01-19, the `MAI-Thinking-1` row on 2027-01-18, the `gemini-helium` row on 2027-01-19). `--ci` then warns for active models and exits 3 only with `--require-fresh-data`; retiring models still return `3` and retired models `1`. Pricing snapshots have their own review dates and expiry.
+2027-01-19, the `MAI-Thinking-1` row on 2027-01-18, the `gemini-helium` row on 2027-01-19). `--ci` then warns for active models and exits 3 only with `--require-fresh-data`, or once the row is more than 90 days old; retiring models still return `3` and retired models `1`. Pricing snapshots have their own review dates and expiry.
 
 To turn the findings into a draft pull request that swaps the IDs and checks
 the replacement, see the [retirement fix pull request](retirement-fix-pr.md).
@@ -221,6 +221,13 @@ file judged a call, an `Overlay:` line above them names the file. The check is
 offline and advisory: it runs no code and leaves the decision and exit code as
 they are. Add
 `--fail-on-call-sites` to `--ci` to exit 1 on a call that breaks.
+
+A models data file can change the rules, a model's behaviour or its retirement
+row. When that clears a call the bundled data alone reports as breaking, the call
+also shows the bundled judgement. With `--fail-on-call-sites` it still exits 1
+if the file was `.llm-preflight/models.json`, found by default, and the exit line
+names the model and the file. A file named with `--models-data` decides. A file
+can always make the check stricter.
 
 Each call is judged against:
 
@@ -380,7 +387,7 @@ decision `inconclusive`, unless a retired model already makes it `fail`, and
 read, the first line says so and why, for example:
 
 ```text
-Decision: inconclusive — nothing was audited: the path holds no source file outside skipped directories.
+Decision: inconclusive — nothing was audited: the path holds no source file outside skipped directories. Oldest bundled row reviewed 2026-12-15, 11 days ago.
 ```
 
 When the provider names a replacement that is itself retired, or that has no
@@ -398,19 +405,33 @@ doctor fails only on a `retired` model, as it does for any failed check. With
 `--ci`, a `retired` model exits 1 and a `retiring` or `alias_unmapped` model
 exits 3 in all three commands, and a scan that read no file, or could not read
 a selected file or list a folder, exits 3 unless a retired model makes it exit 1. A `stale`
-model is a warning and exits 0; add `--require-fresh-data` to exit 3. One case
-exits 3 without it: a stale row in your models data file over a bundled
-`retired` or `retiring` row, or over an ID the bundle reports as
-`alias_unmapped`, so an old correction cannot clear a shutdown for good. In the
-second case the `stale` verdict lists the bundle's `alias_candidates`.
+model is a warning and exits 0; add `--require-fresh-data` to exit 3. A row
+reviewed more than 90 days ago exits 3 without it, and no flag turns that off:
+update llm-preflight, or add a reviewed row in a file named with
+`--models-data`. The first line of the audit,
+`--doctor`, `--dry-run` and `migrate` text gives the review date and age of the
+oldest bundled row. One more case
+exits 3 without the flag: a stale row in your models data file over an ID the bundle
+reports as `alias_unmapped`; the `stale` verdict lists the bundle's
+`alias_candidates`.
+
+`.llm-preflight/models.json`, found by default, cannot clear a model the bundled
+snapshot lists as `retired` or `retiring`: with `--ci` the command still exits 1
+or 3, as without the file. Nor can it re-date a model whose bundled row was
+reviewed more than 90 days ago: that still exits 3. Rows for the same ID under
+another provider, or for new dated snapshots of an alias, do not clear it either.
+A model only your file holds follows the file. The exit line (stderr with `--json`, `--doctor` and
+`--dry-run`) names the model. The reported `decision` follows your row. To let
+your row decide the exit code, name the file with `--models-data FILE`; a stale
+row in it over such a model still blocks.
 
 The doctor fails a retired model without `--ci`, as it fails any configuration
 check; pipelines running `--doctor` turn red on the retirement date. Rows go
 stale 30 days after their review date (most bundled rows are
 stale from the 31st day after the 2026-12-22 review date, later-reviewed rows
 from the 31st day after their own), after which every active model in the
-snapshot reports `stale` until the package is updated. `--ci` warns about it
-and exits 3 only with `--require-fresh-data`.
+snapshot reports `stale` until the package is updated. `--ci` warns about it,
+and exits 3 with `--require-fresh-data` or from the 91st day after the review.
 
 The doctor and the dry-run report the end of that window as
 `snapshot.valid_until`: the oldest review date among the rows of the models in

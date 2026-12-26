@@ -2417,7 +2417,12 @@ def _audit_text(monkeypatch, capsys, tmp_path, *flags):
         sys, "argv", ["llm-preflight", "--audit-source", str(tmp_path), *flags]
     )
     cli.main()
-    return capsys.readouterr().out.splitlines()
+    return _without_data_age(capsys.readouterr().out.splitlines())
+
+
+def _without_data_age(lines):
+    """The data age ends the first line; `test_ci_blocks` checks it."""
+    return [lines[0].split(" Oldest bundled row ")[0], *lines[1:]]
 
 
 def test_scan_text_shows_the_expiry_notice_without_changing_the_exit(
@@ -3825,7 +3830,7 @@ def _audit_ci(monkeypatch, capsys, tmp_path, source):
         cli.main()
     except SystemExit as exc:
         code = exc.code
-    return code, capsys.readouterr().out.splitlines()
+    return code, _without_data_age(capsys.readouterr().out.splitlines())
 
 
 def test_audit_source_ci_alias_of_retired_model_exits_1(

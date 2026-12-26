@@ -29,13 +29,18 @@ def run(args: argparse.Namespace) -> None:
         end="\n" if args.json else "",
     )
     exits_on = reporting.audit_exits_on(audit, args.require_fresh_data)
-    if args.ci and args.json and exits_on != audit["decision"]:
-        breaks = audit["call_summary"]["still_breaks"]
-        outranked = args.fail_on_call_sites and breaks
-        warning = reporting.STALE_NOTE if outranked else reporting.STALE_WARNING
-        print(f"Warning: {warning}.", file=sys.stderr)
+    calls_held = reporting.held_calls(audit) if args.fail_on_call_sites else []
     code = reporting.audit_exit_code(
         audit, args.fail_on_call_sites, args.require_fresh_data
     )
+    calls_note = reporting.held_text(calls_held) if calls_held else None
+    notes = (reporting.audit_held_note(audit), calls_note)
+    if args.ci and args.json and (held := "; ".join(filter(None, notes))):
+        print(f"Exit {code} (--ci): {held}.", file=sys.stderr)
+    if args.ci and args.json and exits_on == "pass" != audit["decision"]:
+        breaks = audit["call_summary"]["still_breaks"] or calls_held
+        outranked = args.fail_on_call_sites and breaks
+        warning = reporting.STALE_NOTE if outranked else reporting.STALE_WARNING
+        print(f"Warning: {warning}.", file=sys.stderr)
     if args.ci and code:
         raise SystemExit(code)

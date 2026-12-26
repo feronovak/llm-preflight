@@ -48,6 +48,9 @@ mitigation. Do not include active API keys.
   for its routes and env file. `--trust-result-routes` turns these checks off
   and makes the result file trusted input, like a config. Review a result from
   someone else before replaying it.
+- An MCP live run reads its env file only to look up keys and puts none of its
+  values in the process environment. A file that sets a proxy or certificate
+  variable the server's process does not set is refused before anything is sent.
 - Custom provider URLs must use HTTP or HTTPS, include a host, and may not
   embed credentials. The host must resolve to public addresses only, and the
   connection goes to an address that was checked; TLS still verifies the host

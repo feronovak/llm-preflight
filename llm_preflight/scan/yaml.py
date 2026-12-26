@@ -53,6 +53,8 @@ _QUOTE = re.compile("[\"']")
 # A line in no flow that has no string, comment, anchor or tag, and does not end
 # in a list marker: a node may start after it only when it ends in a colon.
 _PLAIN_LINE = re.compile(r"[^\[\]{}\"'#&!]*[^\[\]{}\"'#&!\s?-]")
+# Openers, then no other, no comment, anchor or tag, strings only after `: `, a comma.
+_OPENERS_LINE = re.compile(r"[\[{]+(?:[^\[{\"'#&!]|(?<=: )(?:'[^']*'|\"[^\"\\]*\"))*,")
 # An entry that is whole on its line: a plain value, a string, or a flow nested once
 # at most. A flow without `-` and `/` holds no known ID, and `|` could open a block.
 _IN_FLOW = r"[^\[\]{}\"'#&!|>/\n-]*"
@@ -153,9 +155,6 @@ def known_words(text: str, bundled: frozenset[str]) -> set[str]:
 
 def _bare_hits(text: str, at: int, value: str, known: set[str]) -> Iterator[Hit]:
     """The `known` IDs that a plain value or a `[...]` list holds, without a key."""
-    # A list that opens on a collection has no item of its own.
-    if value.startswith(("[{", "[[")):
-        return
     if value.startswith("["):
         yield from (h for h in _flow_hits(text, at + 1, "") if h.value in known)
     elif value in known:
@@ -367,9 +366,6 @@ _LIST_MARKERS = re.compile(r"(?:[ \t]*[-?](?=\s|$))*")
 
 def _scalar_indent(code: str, block: bool) -> int | None:
     """What the further lines of the scalar on this line are indented beyond."""
-    # A bracketed line is no key, and ends on its line.
-    if not block and code.lstrip(" \t").startswith(("[", "{")):
-        return None
     column = _key_column(code)
     if column is not None:
         return column
@@ -394,6 +390,9 @@ def _follow_line(code: str, depth: int, node: bool) -> tuple[int, int | None, bo
     """
     if not depth and _PLAIN_LINE.fullmatch(code):
         return 0, None, code[-1] == ":"
+    # Where no node may start, those openers open nothing.
+    if not depth and not node and _OPENERS_LINE.fullmatch(code):
+        return 0, None, False
     end = 0  # of the last token; `node` says whether a node may start there
     closed = 0  # where the last quoted string ends
     for token in _NODE_TOKEN.finditer(code):

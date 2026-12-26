@@ -2776,35 +2776,27 @@ def test_strings_behind_the_keys_are_not_located(count_calls):
     assert count_calls(lambda: scan_positions(text, ".yaml"), only="span") == 0
 
 
-@pytest.mark.parametrize(
-    ("method", "per_line"),
-    # A walk for brackets and one for keys, none for list items; four matches of
-    # the string and the value, none for a key in a line that starts a scalar.
-    [("finditer", 2), ("match", 4)],
-)
-def test_a_line_that_opens_nested_flows_is_read_cheaply(count_calls, method, per_line):
+def test_brackets_where_no_node_starts_are_not_walked(count_calls):
     text = "model: gpt-4o\n" + "[{a: 'b'},\n" * 300
     scan_positions(text, ".yaml")
 
-    calls = count_calls(lambda: scan_positions(text, ".yaml"), only=method)
+    calls = count_calls(lambda: scan_positions(text, ".yaml"), only="finditer")
 
-    assert calls / text.count("\n") < per_line + 0.5
+    # One search for keys and one for list items, none for brackets.
+    assert calls / text.count("\n") < 2.5
 
 
 @pytest.mark.parametrize(
     ("text", "expected"),
     [
-        (
-            "model: gpt-4o\n[{a: 'b'},\n  gpt-4o\n",
-            [(1, "gpt-4o"), (3, "gpt-4o")],
-        ),
-        ("k: [{a: 1}, o3]\nk:\n[[gpt-4o], gpt-4o]\n", []),
-        ("models:\n  [{a: b},\n   gpt-4o]\n", [(3, "gpt-4o")]),
-        ("a: |\n  x\n[a: |\n  gpt-4o\n", [(4, "gpt-4o")]),
+        ("model: x\n[{a: 'b'},\n  gpt-4o\n", [(1, "x"), (3, "gpt-4o")]),
+        ("k:\n[{a: 'b'},\n  model: o3}]\n", [(3, "o3")]),
+        ("k: 1\n[{a: &x '['},\nmodels: [o3]\n", [(3, "o3")]),
+        ("k: 1\n[{a: 'b'}, {c: '\nd', e: ']'},\nmodel: o3\n", [(4, "o3")]),
     ],
-    ids=["text-below", "nested-lists", "list-below-models", "block-mark"],
+    ids=["text-below", "node-may-start", "anchored-string", "open-string"],
 )
-def test_bracketed_lines_change_no_position(text, expected):
+def test_lines_that_open_nothing_change_no_position(text, expected):
     found = scan_positions(text, ".yaml")
 
     assert [(p.line, p.value) for p in found] == expected

@@ -3820,37 +3820,127 @@ def _prompt_a_with_profiles(top):
     ]
     config["profiles"] = ["b"]
     config["validation"] = top
+    config["repetitions"] = 1
     return config
+
+
+def _record_prompts(monkeypatch):
+    """A billable provider that answers `beta` and keeps the prompts it received."""
+    sent = []
+
+    class FakeClient:
+        model: ClassVar = {"base_url": "https://example.test/v1"}
+
+        def run(self, prompt, options):
+            sent.append(prompt)
+            return {
+                "ok": True,
+                "latency_seconds": 1,
+                "ttft_seconds": 0.1,
+                "output_tokens_per_second": 2,
+                "input_tokens": 10,
+                "output_tokens": 2,
+                "response_chars": 4,
+                "response": "beta",
+                "error": None,
+            }
+
+    monkeypatch.setattr(
+        "llm_preflight.runner.create_client", lambda model, timeout: FakeClient()
+    )
+    return sent
+
+
+def _cli_exit_code(monkeypatch, path, *arguments):
+    argv = ["llm-preflight", str(path), *arguments, "--no-env-file"]
+    monkeypatch.setattr(sys, "argv", argv)
+    try:
+        cli.main()
+    except SystemExit as exc:
+        return exc.code
+    return 0
 
 
 @pytest.mark.parametrize(
     ("top", "a_rule", "exit_code"),
     [
-        ({"exact": "beta"}, {"exact": "alpha"}, 0),
-        ({"exact": "alpha"}, {"exact": "beta"}, 1),
-        (None, {"exact": "alpha"}, 0),
+        ({"exact": "beta"}, {"exact": "alpha"}, 1),
+        ({"exact": "alpha"}, {"exact": "beta"}, 0),
+        ({"exact": "beta"}, None, 0),
     ],
-    ids=["top-level-reply-passes", "reply-of-a-fails", "no-top-level-rule"],
+    ids=["own-rule-fails", "own-rule-passes", "top-level-rule"],
 )
+@pytest.mark.parametrize("extra", [(), ("--smoke",)], ids=["run", "smoke"])
 @pytest.mark.usefixtures("own_results")
-def test_profiles_under_prompt_never_inherit_that_prompts_rule(
-    tmp_path, monkeypatch, top, a_rule, exit_code
+def test_prompt_sends_only_the_named_prompt_beside_profiles(
+    tmp_path, monkeypatch, top, a_rule, exit_code, extra
 ):
-    _answer_beta(monkeypatch)
+    sent = _record_prompts(monkeypatch)
     config = _prompt_a_with_profiles(top)
-    config["prompts"][0]["validation"] = a_rule
+    config["prompts"][0].pop("validation")
+    if a_rule:
+        config["prompts"][0]["validation"] = a_rule
     path = _write_config(tmp_path, config)
-    argv = ["llm-preflight", str(path), "--prompt", "a"]
-    monkeypatch.setattr(sys, "argv", [*argv, "--ci", "--no-save", "--no-env-file"])
 
-    try:
-        cli.main()
-    except SystemExit as exc:
-        code = exc.code
-    else:
-        code = 0
+    code = _cli_exit_code(
+        monkeypatch, path, "--prompt", "a", "--ci", "--no-save", *extra
+    )
 
     assert code == exit_code
+    assert sent == ["A."]
+
+
+@pytest.mark.parametrize("profiles", [["b"], ["a", "b"], "all"])
+@pytest.mark.usefixtures("own_results")
+def test_prompt_replaces_any_configured_profiles(tmp_path, monkeypatch, profiles):
+    sent = _record_prompts(monkeypatch)
+    config = _prompt_a_with_profiles({"exact": "beta"})
+    config["profiles"] = profiles
+    path = _write_config(tmp_path, config)
+
+    _cli_exit_code(monkeypatch, path, "--prompt", "a", "--no-save")
+
+    assert sent == ["A."]
+
+
+@pytest.mark.usefixtures("own_results")
+def test_prompt_replaces_profiles_set_by_the_chosen_environment(tmp_path, monkeypatch):
+    sent = _record_prompts(monkeypatch)
+    config = _prompt_a_with_profiles({"exact": "beta"})
+    del config["profiles"]
+    config["environments"] = {"ci": {"profiles": ["b"]}}
+    path = _write_config(tmp_path, config)
+
+    _cli_exit_code(monkeypatch, path, "--env", "ci", "--prompt", "a", "--no-save")
+
+    assert sent == ["A."]
+
+
+@pytest.mark.usefixtures("own_results")
+def test_dry_run_under_prompt_plans_the_named_prompt_beside_profiles(
+    tmp_path, monkeypatch, capsys
+):
+    sent = _record_prompts(monkeypatch)
+    config = _prompt_a_with_profiles({"exact": "beta"})
+    config["repetitions"] = 3
+    path = _write_config(tmp_path, config)
+
+    _cli_exit_code(monkeypatch, path, "--prompt", "a", "--dry-run", "--json")
+    plan = json.loads(capsys.readouterr().out)
+    _cli_exit_code(monkeypatch, path, "--prompt", "a", "--no-save")
+
+    assert plan["tests"] == ["a"]
+    assert plan["requests"] == 3
+    assert sent == ["A."] * 3
+
+
+def test_select_custom_prompt_drops_profiles_without_changing_the_config():
+    config = _prompt_a_with_profiles({"exact": "beta"})
+
+    selected = select_custom_prompt(config, "a")
+
+    assert "profiles" not in selected
+    assert config["profiles"] == ["b"]
 
 
 def test_fixtures_of_the_selected_prompt_stay_with_its_rule_beside_profiles():
@@ -3859,15 +3949,13 @@ def test_fixtures_of_the_selected_prompt_stay_with_its_rule_beside_profiles():
         {"name": "top", "response": "beta", "expect": "pass"},
         {"name": "top-bad", "response": "no", "expect": "fail"},
     ]
-    config["prompts"][0]["validation_fixtures"] = [
-        {"name": "own", "response": "alpha", "expect": "pass"},
-        {"name": "own-bad", "response": "no", "expect": "fail"},
-    ]
+    config["prompts"][0]["validation_fixtures"] = _fixtures("alpha")
 
     report = check_contract(select_custom_prompt(config, "a"))
 
     assert report["ok"] is True
-    assert [entry["prompt"] for entry in report["prompt_fixtures"]] == ["a"]
+    assert [item["name"] for item in report["fixtures"]] == ["alpha-ok", "alpha-other"]
+    assert report["prompt_fixtures"] == []
 
 
 def _contract_check_a(tmp_path, monkeypatch, capsys, config):

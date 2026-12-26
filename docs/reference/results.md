@@ -166,6 +166,7 @@ like a config.
 | `decision` | Additive agent decision object with its own `decision.schema_version`. It exposes `pass`, `fail`, or `inconclusive`, an exact safe next command, and verbatim blocking warnings. See [Agent decision contract](decision.md). |
 | `source_config` | Redacted input configuration, retained for replay and audit. |
 | `source_config_path` | Absolute source configuration path when available; `--replay` uses its adjacent `.env.production` by default when the config there can be read (see above). |
+| `source_config_sha256` | Digest of that config as written when the run read it, with the bytes of each `prompt_file` and input image path it names inside its folder. For a config that is a link, that is the folder of the file it points to, so an edit to a prompt or image file that sits only beside the link is not detected. Credential strings are masked. Formatting and key order do not change it. `attest` uses it to see whether the file changed since the run. Absent from a result without a recorded config and from results of earlier versions. |
 
 ## Model result
 
@@ -414,7 +415,9 @@ does not match its `evidence_sha256`, and a result it could not attest
 consistently, such as a `pass` decision without complete cost confidence or with
 a failed test. It also refuses a `null` `valid_output_rate`.
 With `--config`, it also refuses a config
-[the result did not run](../guides/proof-of-preflight.md).
+[the result did not run](../guides/proof-of-preflight.md). Without it, the
+recorded config gets the same check once its `source_config_sha256` no longer
+matches.
 `attest --json` prints `path`, `record` and `origin_reason`, which says why
 a record is local and is `null` for a GitHub Actions record.
 

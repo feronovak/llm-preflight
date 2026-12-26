@@ -1,0 +1,335 @@
+"""`attest` without `--config`: the recorded config must still be what ran."""
+
+import argparse
+import io
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from llm_preflight import cli, mcp, runner
+from llm_preflight import config as settings
+from llm_preflight.commands.migrate import migrate_smoke
+from llm_preflight.contracts import value_fingerprint
+
+CONFIG = {
+    "name": "demo",
+    "prompts": [{"name": "greet", "prompt_file": "greet.txt"}],
+    "profiles": "greet",
+    "validation": {"json_object": True},
+    "models": [{"provider": "mock", "model": "local", "response": "{}"}],
+    "repetitions": 1,
+    "warmups": 0,
+}
+PLAIN = {
+    "name": "plain",
+    "prompt": "Reply with ok.",
+    "validation": {"exact": "ok"},
+    "models": [{"provider": "mock", "model": "local", "response": "ok"}],
+    "repetitions": 1,
+    "warmups": 0,
+}
+
+
+@pytest.fixture(autouse=True)
+def local_run(monkeypatch, tmp_path):
+    for name in (
+        "REPOSITORY",
+        "WORKFLOW",
+        "RUN_ID",
+        "RUN_ATTEMPT",
+        "SHA",
+        "SERVER_URL",
+    ):
+        monkeypatch.delenv(f"GITHUB_{name}", raising=False)
+    monkeypatch.chdir(tmp_path)
+
+
+def _png(width):
+    header = b"\x89PNG\r\n\x1a\n" + (13).to_bytes(4, "big") + b"IHDR"
+    return header + width.to_bytes(4, "big") + (1).to_bytes(4, "big") + bytes(9)
+
+
+def _write(tmp_path, config):
+    path = tmp_path / "benchmark.json"
+    path.write_text(json.dumps(config))
+    (tmp_path / "greet.txt").write_text("Say hello as JSON.")
+    return path
+
+
+def _cli(monkeypatch, capsys, *arguments):
+    monkeypatch.setattr(sys, "argv", ["llm-preflight", *map(str, arguments)])
+    try:
+        cli.main()
+    except SystemExit as exc:
+        code = exc.code
+    else:
+        code = 0
+    return code, capsys.readouterr().err
+
+
+def _ran(monkeypatch, capsys, tmp_path, *flags):
+    code, err = _cli(
+        monkeypatch, capsys, "benchmark.json", "--output-dir", "results", *flags
+    )
+    assert code in {0, 1, 3}, err
+    (result,) = (tmp_path / "results").glob("*.json")
+    return result
+
+
+def _attest(monkeypatch, capsys, result, *flags):
+    return _cli(monkeypatch, capsys, "attest", result, "--force", *flags)
+
+
+def _change(path, edit):
+    data = json.loads(path.read_text())
+    edit(data)
+    path.write_text(json.dumps(data))
+
+
+@pytest.mark.parametrize(
+    ("edit", "differs"),
+    [
+        (lambda c: c.update(validation={"exact": "no"}), "contract"),
+        (lambda c: c["models"][0].update(model="other"), "routes"),
+        (lambda c: c.update(request={"temperature": 1}), "prompts"),
+    ],
+)
+def test_attest_refuses_a_recorded_config_edited_since_the_run(
+    monkeypatch, capsys, tmp_path, edit, differs
+):
+    path = _write(tmp_path, PLAIN)
+    result = _ran(monkeypatch, capsys, tmp_path)
+    _change(path, edit)
+
+    code, err = _attest(monkeypatch, capsys, result)
+
+    assert code == 2
+    assert "the result did not run" in err and differs in err
+    assert not result.with_suffix(".preflight.json").exists()
+
+
+@pytest.mark.parametrize(
+    ("changed", "flags"),
+    [
+        ("greet.txt", ()),
+        ("top.png", ()),
+        ("staging.png", ("--env", "staging")),
+    ],
+)
+def test_attest_refuses_when_a_prompt_file_or_image_changed(
+    monkeypatch, capsys, tmp_path, changed, flags
+):
+    def request(name):
+        return {"input_images": [{"path": name, "mime_type": "image/png"}]}
+
+    (tmp_path / "top.png").write_bytes(_png(1))
+    (tmp_path / "staging.png").write_bytes(_png(2))
+    _write(
+        tmp_path,
+        {
+            **CONFIG,
+            "request": request("top.png"),
+            "environments": {"staging": {"request": request("staging.png")}},
+        },
+    )
+    result = _ran(monkeypatch, capsys, tmp_path, *flags)
+    assert _attest(monkeypatch, capsys, result)[0] == 0
+    result.with_suffix(".preflight.json").unlink()
+    (tmp_path / changed).write_bytes(
+        _png(3) if changed.endswith(".png") else b"Say goodbye as JSON."
+    )
+
+    code, err = _attest(monkeypatch, capsys, result)
+
+    assert code == 2 and "prompts differ" in err
+
+
+def _as_another_version_fingerprinted(result):
+    def edit(data):
+        evidence = data["provenance"]
+        evidence.pop("evidence_sha256")
+        evidence["contract_sha256"] = "1" * 64
+        evidence["routes_sha256"] = "2" * 64
+        evidence["evidence_sha256"] = value_fingerprint(evidence)
+
+    _change(result, edit)
+
+
+def test_attest_accepts_an_unchanged_config_another_version_fingerprinted(
+    monkeypatch, capsys, tmp_path
+):
+    _write(tmp_path, PLAIN)
+    result = _ran(monkeypatch, capsys, tmp_path)
+    _as_another_version_fingerprinted(result)
+
+    assert _attest(monkeypatch, capsys, result)[0] == 0
+
+
+def test_attest_accepts_an_unchanged_config_this_version_refuses(
+    monkeypatch, capsys, tmp_path
+):
+    _write(tmp_path, PLAIN)
+    result = _ran(monkeypatch, capsys, tmp_path)
+
+    def refuse(config):
+        raise ValueError("unknown setting 'name'")
+
+    monkeypatch.setattr(settings, "validate_config_shape", refuse)
+
+    assert _attest(monkeypatch, capsys, result)[0] == 0
+
+
+def test_attest_accepts_a_reformatted_config(monkeypatch, capsys, tmp_path):
+    path = _write(tmp_path, PLAIN)
+    result = _ran(monkeypatch, capsys, tmp_path)
+    _as_another_version_fingerprinted(result)
+    reordered = dict(reversed(list(PLAIN.items())))
+    path.write_text(json.dumps(reordered, indent=8))
+
+    assert _attest(monkeypatch, capsys, result)[0] == 0
+
+
+def test_attest_without_a_recorded_digest_is_not_compared(
+    monkeypatch, capsys, tmp_path
+):
+    path = _write(tmp_path, PLAIN)
+    result = _ran(monkeypatch, capsys, tmp_path)
+    _change(result, lambda data: data.pop("source_config_sha256"))
+    _change(path, lambda c: c.update(validation={"exact": "no"}))
+
+    assert _attest(monkeypatch, capsys, result)[0] == 0
+
+
+def test_source_digest_is_pinned(tmp_path):
+    """Changing the formula would refuse unchanged configs across versions."""
+    path = tmp_path / "benchmark.json"
+    path.write_text(
+        json.dumps(
+            {
+                "prompts": [
+                    {"name": "a", "prompt_file": "a.txt"},
+                    {"name": "b", "prompt_file": "../outside.txt"},
+                    {"name": "c", "prompt_file": "missing.txt"},
+                ],
+                "api_key": "not-hashed",  # pragma: allowlist secret
+            }
+        )
+    )
+    (tmp_path / "a.txt").write_text("hello")
+
+    assert (
+        settings.source_digest(path)
+        == (
+            "3871b3206c0ac4214f7335854a1188249d3e42bdbf423131666e7038090a8b6a"  # pragma: allowlist secret
+        )
+    )
+
+
+def test_source_digest_ignores_a_credential_written_in_the_config(tmp_path):
+    path = tmp_path / "benchmark.json"
+    path.write_text('{"api_key": "one"}')  # pragma: allowlist secret
+    first = settings.source_digest(path)
+    path.write_text('{"api_key": "two"}')  # pragma: allowlist secret
+
+    assert settings.source_digest(path) == first
+
+
+def test_run_migrate_and_mcp_results_record_the_source_digest(
+    monkeypatch, capsys, tmp_path
+):
+    path = _write(tmp_path, PLAIN)
+    expected = settings.source_digest(path)
+    ran = json.loads(_ran(monkeypatch, capsys, tmp_path).read_text())
+
+    migrated = migrate_smoke(
+        path,
+        argparse.Namespace(
+            output_dir=tmp_path / "migrated", env_file=None, no_env_file=True
+        ),
+    )["result"]
+
+    call = {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "tools/call",
+        "params": {"name": "run_preflight", "arguments": {"config": "benchmark.json"}},
+    }
+    monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps(call) + "\n"))
+    capsys.readouterr()
+    mcp.main(["--workspace", str(tmp_path)])
+    served = json.loads(capsys.readouterr().out)["result"]["structuredContent"]
+
+    for result in (ran, migrated, served):
+        assert result["source_config_sha256"] == expected
+
+
+def test_loading_a_config_records_no_source_digest(tmp_path):
+    """Loaded configs can be written to disk, so loading must not add it."""
+    path = _write(tmp_path, PLAIN)
+
+    for loaded in (settings.load_config(path), settings.load_prepared_config(path)):
+        assert not [key for key in loaded if key.startswith("_source")]
+
+
+def test_attest_accepts_an_unchanged_config_run_with_some_models(
+    monkeypatch, capsys, tmp_path
+):
+    other = {"provider": "mock", "model": "other", "response": "ok"}
+    path = _write(tmp_path, {**PLAIN, "models": [*PLAIN["models"], other]})
+    config = settings.prepare_config(settings.load_run_config(path))
+    config["models"] = config["models"][:1]
+    result = tmp_path / "some.json"
+    result.write_text(json.dumps(runner.run_benchmark(config)))
+
+    assert _attest(monkeypatch, capsys, result)[0] == 0
+    code, err = _attest(monkeypatch, capsys, result, "--config", path)
+    assert code == 2 and "routes differ" in err
+
+
+@pytest.mark.parametrize("flags", [("--output-dir", "results"), ("--dry-run",)])
+def test_a_config_that_can_be_read_once_still_runs(tmp_path, flags):
+    text = json.dumps(PLAIN)
+    path = tmp_path / "benchmark.json"
+    path.write_text(text)
+
+    ran = subprocess.run(
+        [sys.executable, "-m", "llm_preflight", "/dev/stdin", *flags],
+        input=text,
+        capture_output=True,
+        text=True,
+        cwd=tmp_path,
+        env={**os.environ, "PYTHONPATH": str(Path(__file__).parents[1])},
+        timeout=60,
+        check=False,
+    )
+
+    assert ran.returncode in {0, 1, 3}, ran.stderr
+    if "--output-dir" in flags:
+        (result,) = (tmp_path / "results").glob("*.json")
+        saved = json.loads(result.read_text())
+        assert saved["source_config_sha256"] == settings.source_digest(path)
+
+
+@pytest.mark.parametrize(("edited", "expected"), [(False, 0), (True, 2)])
+def test_attest_follows_a_config_linked_into_another_folder(
+    monkeypatch, capsys, tmp_path, edited, expected
+):
+    """The prompt file sits beside the link, the config's own file does not."""
+    shared = tmp_path / "shared"
+    shared.mkdir()
+    target = _write(shared, CONFIG)
+    (shared / "greet.txt").unlink()
+    (tmp_path / "greet.txt").write_text("Say hello as JSON.")
+    (tmp_path / "benchmark.json").symlink_to(target)
+    result = _ran(monkeypatch, capsys, tmp_path)
+    if edited:
+        _change(target, lambda c: c.update(validation={"exact": "no"}))
+
+    code, err = _attest(monkeypatch, capsys, result)
+
+    assert code == expected, err
+    assert result.with_suffix(".preflight.json").exists() is not edited

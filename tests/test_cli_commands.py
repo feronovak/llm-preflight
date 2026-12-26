@@ -19,7 +19,7 @@ ARTIFACTS = "Benchmark cancelled; no artifacts saved."
 
 # The arguments that reach a command, the function they run, and what Ctrl-C prints.
 INTERRUPTS = (
-    (["config.json"], "llm_preflight.commands.run.load_config", ARTIFACTS),
+    (["config.json"], "llm_preflight.commands.run.load_run_config", ARTIFACTS),
     (
         ["init"],
         "llm_preflight.commands.init.init_main",

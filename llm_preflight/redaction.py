@@ -40,10 +40,15 @@ _SECRET_TEXT_PATTERNS: list[tuple[re.Pattern[str], int | None]] = [
 
 _MIN_CREDENTIAL_LENGTH = 8
 _REGISTERED_CREDENTIALS: set[str] = set()
+# Keys an MCP live run reads from its env file, which never enter the process
+# environment. A plain dict: requests are sent from worker threads.
+FILE_CREDENTIALS: dict[str, str] = {}
 
 
 def credential_from_env(name: str | None) -> str | None:
     """The value of environment variable `name`, remembered for redaction.
+
+    The process wins over `FILE_CREDENTIALS`, also with an empty value.
 
     Provider keys without a known prefix (Mistral, MiniMax, Cohere, Z.ai,
     `openai_compatible`) match no pattern, so each key read for a request is
@@ -51,7 +56,7 @@ def credential_from_env(name: str | None) -> str | None:
     characters are not recorded: they would mangle ordinary text, and real
     keys are longer.
     """
-    value = os.environ.get(name) if name else None
+    value = os.environ.get(name, FILE_CREDENTIALS.get(name)) if name else None
     if value:
         # A server or client may trim the value before echoing it.
         _REGISTERED_CREDENTIALS.update(

@@ -107,6 +107,18 @@ def test_load_env_file_rejects_a_line_without_an_equals_sign(tmp_path):
         load_env_file(path)
 
 
+def test_load_env_file_sets_the_lines_before_a_malformed_one(tmp_path, monkeypatch):
+    path = tmp_path / ".env.production"
+    path.write_text("EARLIER_KEY=value\nNOT_AN_ASSIGNMENT\n")
+    monkeypatch.setenv("EARLIER_KEY", "")
+    monkeypatch.delenv("EARLIER_KEY")
+
+    with pytest.raises(ValueError, match=":2: expected KEY=value"):
+        load_env_file(path)
+
+    assert os.environ["EARLIER_KEY"] == "value"
+
+
 def test_load_env_file_rejects_an_invalid_variable_name(tmp_path):
     path = tmp_path / ".env.production"
     path.write_text("1INVALID=value\n")

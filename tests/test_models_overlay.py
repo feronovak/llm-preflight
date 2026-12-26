@@ -1070,8 +1070,11 @@ def test_receipt_recorded_before_the_flag_still_verifies(project):
     _retiring_overlay(project, "rows.json")
     config = _config(project, _model("gpt-4.1"))
 
-    assert _hash_with(config, "rows.json") == (
-        "dcd7dea3687cd776d55e275d31e2cea453d56d6f7182d35b8c636168fd94b6a1"
+    assert (
+        _hash_with(config, "rows.json")
+        == (
+            "dcd7dea3687cd776d55e275d31e2cea453d56d6f7182d35b8c636168fd94b6a1"  # pragma: allowlist secret
+        )
     )
 
 

@@ -273,7 +273,9 @@ def _warn_retired_model(provider: str, model: str) -> None:
                 file=sys.stderr,
             )
         return
-    line = f"Warning: {provider}:{model} is {reporting.retirement_phrase(verdict)}"
+    age = output_fields(provider, model, verdict, today)["data_age_days"]
+    phrase = reporting.retirement_phrase({**verdict, "data_age_days": age})
+    line = f"Warning: {provider}:{model} is {phrase}"
     if verdict.get("replacement_status") in {"retired", "retiring"}:
         line += f"; {verdict['replacement']} is itself {verdict['replacement_status']}"
     print(redact_secrets(redaction.printable(line)), file=sys.stderr)

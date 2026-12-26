@@ -1502,8 +1502,8 @@ def _audit_call_lines(
     lines.extend(leaving_target_lines(sites))
     if not show_all:  # what breaks first, then what a rule found may break
         sites = sorted(
-            (site for site in sites if site["findings"]),
-            key=lambda site: site["result"] != "still_breaks",
+            (site for site in sites if site["findings"] or "bundled" in site),
+            key=lambda site: "still_breaks" != site.get("bundled", site)["result"],
         )
     shown = sites if show_all else sites[:_AUDIT_MODEL_LIMIT]
     if shown:
@@ -1516,17 +1516,45 @@ def _audit_call_lines(
     return lines
 
 
+def held_calls(audit: dict[str, Any]) -> list[dict[str, Any]]:
+    """The calls a models data file found by default cleared, which it may not."""
+    if not model_data.found():
+        return []
+    return [site for site in audit["call_sites"] if "bundled" in site]
+
+
+def held_text(sites: list[dict[str, Any]]) -> str:
+    """Why those calls still set the exit code, and what lets the file decide."""
+    names = sorted({site["model"] or "a model not shown" for site in sites})
+    label = model_data.active_label()
+    return (
+        f"{counted(len(sites), 'call')} still {_verb(len(sites), 'break')} by the "
+        f"bundled data ({', '.join(names)}); {label} was found by default and "
+        f"cannot clear that, --models-data {label} can"
+    )
+
+
 def _call_site_exit_line(
-    summary: dict[str, int], decision_line: str, decision_code: int, stale: bool
+    summary: dict[str, int],
+    decision_line: str,
+    decision_code: int,
+    stale: bool,
+    held: list[dict[str, Any]],
 ) -> str:
     """The one exit line under `--fail-on-call-sites`: its code and every cause."""
-    breaking, review = summary["still_breaks"], summary["needs_review"]
+    breaking = summary["still_breaks"]
+    # A held call is counted as breaking, not also under review.
+    review = summary["needs_review"] - sum(
+        site["result"] == "needs_review" for site in held
+    )
     reviewed = (
         f"; {counted(review, 'call')} {_verb(review, 'need')} review" if review else ""
     )
-    if not breaking:
+    if not breaking and not held:
         return f"{decision_line.removesuffix('.')}{reviewed}."
     broken = f"{counted(breaking, 'call')} still {_verb(breaking, 'break')}"
+    if held:
+        broken = f"{broken}; {held_text(held)}" if breaking else held_text(held)
     if not decision_code:
         # A breaking call outranks a stale row, so no flag changes this exit.
         warned = f"; {STALE_NOTE}" if stale else ""
@@ -1549,7 +1577,9 @@ def audit_exit_code(
     audit: dict[str, Any], fail_on_call_sites: bool, require_fresh: bool = False
 ) -> int:
     """The `--ci` exit code: a breaking call outranks the retirement decision."""
-    if fail_on_call_sites and audit["call_summary"]["still_breaks"]:
+    if fail_on_call_sites and (
+        audit["call_summary"]["still_breaks"] or held_calls(audit)
+    ):
         return 1
     exits_on = audit_exits_on(audit, require_fresh)
     return constants.EXIT_CODES.get(exits_on, 0)
@@ -1642,6 +1672,7 @@ def format_audit_source(
             lines[1],
             code,
             exits_on == "pass" != audit["decision"],
+            held_calls(audit),
         )
     retired_groups = _audit_groups(
         [item for item in references if item["retirement"]["status"] == "retired"]

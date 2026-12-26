@@ -30,6 +30,7 @@ from .call_sites import (
     uncovered,
     unplaced_note,
     using,
+    worst_first,
 )
 from .config import (
     apply_model_aliases,
@@ -846,7 +847,7 @@ def _call_site_lines(report: dict[str, Any], paid: bool) -> list[str]:
         lines.append(note)
     if note := old_data_line(sites):
         lines.append(note)
-    worst = sorted(sites, key=lambda site: constants.RESULTS.index(site["result"]))
+    worst = sorted(sites, key=worst_first)
     for site in worst[:_CALL_LIMIT]:
         lines.extend(text_lines(site))
     if (hidden := len(sites) - _CALL_LIMIT) > 0:

@@ -382,6 +382,11 @@ has `rule`, `effect` (`breaks` or `may_break`), `field`, `message`, `fix`,
 `call_summary` counts `found`, the four results, which add up to `found`, and
 `files_not_parsed`. Neither changes `decision`.
 
+A call also has `bundled` when a models data file is in effect, the bundled data
+alone says `still_breaks` and the file says otherwise. It holds `target_model`,
+`target_reason`, `result`, `findings` and `not_checked` as the bundle judges
+them. `result` and `call_summary` follow the file.
+
 ## Preflight record
 
 `llm-preflight attest RESULT` writes a portable record of a saved

@@ -46,6 +46,8 @@ from the list. Report every model whose `bundled_status` is `retired` or
 `retiring`, even when the decision is `pass`: the bundled snapshot says so and
 the file replaced that. Report also every model with `data_source: "overlay"`
 and no `bundled_status`: the bundle has no verdict to compare the file with.
+Report also every call with `bundled`: the bundled data alone says it still
+breaks and the file cleared that.
 
 When a model in the config is retired or retiring, use `migrate_plan` for the
 provider-named replacement. It writes nothing and approves nothing; report its

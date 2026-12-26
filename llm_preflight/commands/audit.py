@@ -29,16 +29,19 @@ def run(args: argparse.Namespace) -> None:
         end="\n" if args.json else "",
     )
     exits_on = reporting.audit_exits_on(audit, args.require_fresh_data)
-    if args.ci and args.json and (held := reporting.audit_held_note(audit)):
-        code = reporting.audit_exit_code(audit, False, args.require_fresh_data)
-        print(f"Exit {code} (--ci): {held}.", file=sys.stderr)
-    if args.ci and args.json and exits_on == "pass" != audit["decision"]:
-        breaks = audit["call_summary"]["still_breaks"]
-        outranked = args.fail_on_call_sites and breaks
-        warning = reporting.STALE_NOTE if outranked else reporting.STALE_WARNING
-        print(f"Warning: {warning}.", file=sys.stderr)
+    calls_held = reporting.held_calls(audit) if args.fail_on_call_sites else []
     code = reporting.audit_exit_code(
         audit, args.fail_on_call_sites, args.require_fresh_data
     )
+    notes = [reporting.audit_held_note(audit)]
+    if calls_held:
+        notes.append(reporting.held_text(calls_held))
+    if args.ci and args.json and (held := "; ".join(filter(None, notes))):
+        print(f"Exit {code} (--ci): {held}.", file=sys.stderr)
+    if args.ci and args.json and exits_on == "pass" != audit["decision"]:
+        breaks = audit["call_summary"]["still_breaks"] or calls_held
+        outranked = args.fail_on_call_sites and breaks
+        warning = reporting.STALE_NOTE if outranked else reporting.STALE_WARNING
+        print(f"Warning: {warning}.", file=sys.stderr)
     if args.ci and code:
         raise SystemExit(code)

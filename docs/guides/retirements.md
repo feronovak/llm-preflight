@@ -222,6 +222,13 @@ offline and advisory: it runs no code and leaves the decision and exit code as
 they are. Add
 `--fail-on-call-sites` to `--ci` to exit 1 on a call that breaks.
 
+A models data file can change the rules, a model's behaviour or its retirement
+row. When that clears a call the bundled data alone reports as breaking, the call
+also shows the bundled judgement. With `--fail-on-call-sites` it still exits 1
+if the file was `.llm-preflight/models.json`, found by default, and the exit line
+names the model and the file. A file named with `--models-data` decides. A file
+can always make the check stricter.
+
 Each call is judged against:
 
 1. the named replacement, when its model is retired or retiring;

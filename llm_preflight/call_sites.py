@@ -16,6 +16,7 @@ from typing import Any
 from . import constants
 from .model_data import (
     active,
+    applied,
     behaviour,
     behaviour_models,
     call_rules,
@@ -29,6 +30,7 @@ _KWARGS = "**kwargs"
 _REQUIRED_NUMBER = "thinking.budget_tokens"
 _BLANKS = (" ", "\t", "\n", "\r")  # what a prefill may not end with
 _BEHAVIOUR_DATA = "behaviour data"
+_JUDGED = ("target_model", "target_reason", "result", "findings", "not_checked")
 # Reasons of a call judged against one model, which may not be printed.
 _OWN_MODEL = "the call's own model"
 _REPLACEMENT = "named replacement of a retired or retiring model"
@@ -549,6 +551,18 @@ def _site(
     }
 
 
+def _compared(call: Call, *judged_by: Any) -> dict[str, Any]:
+    """One call site. `bundled` holds what the bundle alone says of a call that
+    then still breaks and that a models data file cleared."""
+    site = _site(call, *judged_by)
+    if active() and site["result"] != "still_breaks":
+        with applied(None):
+            bundled = _site(call, *judged_by)
+        if bundled["result"] == "still_breaks":
+            site["bundled"] = {key: bundled[key] for key in _JUDGED}
+    return site
+
+
 def _printable(
     provider: str,
     model: str | None,
@@ -605,7 +619,7 @@ def judge(
     overlay = active()
     if overlay:
         listed |= {model.casefold() for _, model in overlay.behaviours}
-    sites = [_site(call, today, named, listed, routes, chosen) for call in calls]
+    sites = [_compared(call, today, named, listed, routes, chosen) for call in calls]
     results = [site["result"] for site in sites]
     return {
         "call_sites": sites,
@@ -700,6 +714,11 @@ def unplaced_note(
     )
 
 
+def worst_first(site: dict[str, Any]) -> int:
+    """Sorts call sites; one only a models data file cleared counts as breaking."""
+    return constants.RESULTS.index(site.get("bundled", site)["result"])
+
+
 def _escaped(text: str) -> str:
     """Escape control characters so a path cannot forge report lines."""
     return "".join(
@@ -753,6 +772,16 @@ def text_lines(site: dict[str, Any]) -> list[str]:
         lines.append(f"    {_escaped(_judged_line(site))}")
     if site["not_checked"]:
         lines.append(f"    Not checked: {', '.join(site['not_checked'])}")
+    if "bundled" in site:
+        lines.append("  By the bundled data alone:")
+        lines += text_lines(
+            {
+                "path": site["path"],
+                "line": site["line"],
+                "model": site["model"],
+                **site["bundled"],
+            }
+        )
     return lines
 
 

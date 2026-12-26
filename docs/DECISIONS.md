@@ -220,7 +220,7 @@ names covers every layout. Printing only bundled names closes that.
 
 ## A user's model rows do not reach the commands that judge or bind
 
-**Decision:** `.llm-preflight/models.json` and `--models-data` replace bundled rows in the main command (audit, doctor, dry run, pricing check, runs), `migrate`, the retired-model warning of `init` (default file only), the MCP tools `audit_source`, `validate_config`, `dry_run_plan`, `migrate_plan` and `run_preflight`, and the Action's `preflight` mode. `attest`, `verify`, `gate`, `retirement-pr`, `report` and `pricing-refresh` ignore them. MCP reads the workspace file only and takes no path argument. Under `--ci`, a file found by default cannot clear a bundled retired or retiring model; a file named with `--models-data` can.
+**Decision:** `.llm-preflight/models.json` and `--models-data` replace bundled rows in the main command (audit, doctor, dry run, pricing check, runs), `migrate`, the retired-model warning of `init` (default file only), the MCP tools `audit_source`, `validate_config`, `dry_run_plan`, `migrate_plan` and `run_preflight`, and the Action's `preflight` mode. `attest`, `verify`, `gate`, `retirement-pr`, `report` and `pricing-refresh` ignore them. MCP reads the workspace file only and takes no path argument. Under `--ci`, a file found by default cannot clear a bundled retired or retiring model; a file named with `--models-data` can. The same holds for a call the bundled data reports as breaking, under `--fail-on-call-sites`.
 
 **Why:** `gate` must not be cleared by a file in the pull request it judges; its contract and route hashes hold no prices. `retirement-pr` binds spend approvals, and an overlay price could understate the maximum cost. An agent must not pick the data that judges it.
 

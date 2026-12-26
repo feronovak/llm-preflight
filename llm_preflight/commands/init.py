@@ -31,7 +31,7 @@ Before changing a model ID, provider call, prompt, parser, or tool definition:
    When the config declares response fixtures or tools, also run
    `--contract-check` without provider access.
    Report the dry-run `retirements` decision with the plan.
-   Report `models_data` and any `bundled_status` from the `--json` output.
+   Report `models_data` and any `bundled_status` or `bundled` from the `--json` output.
    Before moving Anthropic calls in Python to another model, run
    `llm-preflight --audit-source . --to MODEL` and report the calls that still
    break or need review.

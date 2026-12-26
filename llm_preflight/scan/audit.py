@@ -46,7 +46,7 @@ _NOTES = [
 # The only text before a bundled ID that is printed with it.
 _ROUTE_WORDS = {"openrouter", "models", *ROUTE_PROVIDERS}
 # What follows an ID that Vertex AI dates itself.
-_VERTEX_DATE = re.compile(r"@[0-9]{8}(?![0-9])")
+VERTEX_DATE = re.compile(r"@[0-9]{8}(?![0-9])")
 # Larger files are not read, to bound memory; lock files are often over 1 MiB.
 _PYTHON_BYTES = 2 * 1024 * 1024
 _FILE_BYTES = 16 * 1024 * 1024
@@ -339,7 +339,7 @@ def _scan_text(
             # A model ID found twice on one line is one reference, and an
             # undated use of it counts over a dated one.
             key = (position.line, position.value)
-            dated = _VERTEX_DATE.match(text, position.end) is not None
+            dated = VERTEX_DATE.match(text, position.end) is not None
             if key not in found or found[key][1] > dated:
                 found[key] = (position, dated)
         else:

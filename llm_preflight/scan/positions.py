@@ -176,8 +176,16 @@ def is_bundled(value: str) -> bool:
 
 def is_known_id(value: str, bundled: frozenset[str]) -> bool:
     """A bundled ID or a known family's name, also behind a known route."""
-    if MODEL_PREFIX.match(value):
-        return True
+    return bool(MODEL_PREFIX.match(value)) or has_row(value, bundled)
+
+
+def is_known_plain(value: str, bundled: frozenset[str]) -> bool:
+    """A known ID that unquoted text can be: `O3` is also a compiler option."""
+    return ("-" in value or "/" in value) and is_known_id(value, bundled)
+
+
+def has_row(value: str, bundled: frozenset[str]) -> bool:
+    """Whether a bundled row has this ID, also behind a known route."""
     route, slash, model = value.casefold().rpartition("/")
     ok = not slash or route in KNOWN_ROUTES or re.match(r"openrouter(/[^/]*)?$", route)
     return bool(ok) and model in bundled
@@ -192,18 +200,18 @@ def hit_kind(hit: Hit, bundled: frozenset[str]) -> str | None:
         return None
     if marks_secret(hit.key):
         return _secret_kind(hit, bundled)
-    family = bool(MODEL_PREFIX.match(value))
+    known = is_known_id(value, bundled)
     token = bool(_TOKEN.fullmatch(value)) and len(value) <= _MAX_ID_LENGTH
     if hit.nested:
         described = key_words(hit.key)[-1:] and key_words(hit.key)[-1] in NOT_A_NAME
         text = any(character.isalpha() for character in value)
         counted = text and not described and not _is_label(hit)
         return "skipped" if counted else None
-    if key_words(hit.key)[-1] in NOT_A_NAME and not family:
+    if key_words(hit.key)[-1] in NOT_A_NAME and not known:
         return None
     if hit.runtime or _TEMPLATE.search(value):
         return "runtime_built"
-    if family and token:
+    if known and token:
         return "reference"
     if not any(character.isalpha() for character in value):
         return None
@@ -221,7 +229,7 @@ def _secret_kind(hit: Hit, bundled: frozenset[str]) -> str | None:
     reported is counted where the key holds a model: `first_pass_model`, or an
     entry below a model key.
     """
-    if is_model_key(hit.key) and not hit.nested and hit.value.casefold() in bundled:
+    if is_model_key(hit.key) and not hit.nested and has_row(hit.value, bundled):
         return "reference"
     if hit.nested:
         # A description, or the name of the variable that holds a credential.

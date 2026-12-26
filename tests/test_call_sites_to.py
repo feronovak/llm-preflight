@@ -246,8 +246,9 @@ def test_an_unreadable_model_gets_no_max_tokens_finding_with_to(tmp_path):
     assert _cap_rules(site) == []
 
 
-def test_an_unknown_default_is_not_checked(tmp_path):
-    _plain_call(tmp_path, "claude-mythos-preview")
+@pytest.mark.parametrize("model", ["claude-unheard-of", "claude-3-haiku-20240307"])
+def test_an_unknown_default_is_not_checked(tmp_path, model):
+    _plain_call(tmp_path, model)
 
     (site,) = _sites(tmp_path, to=NEW)
 
@@ -255,9 +256,18 @@ def test_an_unknown_default_is_not_checked(tmp_path):
     assert (site["result"], site["not_checked"]) == ("needs_review", ["model"])
 
 
+def test_a_model_without_a_row_that_thought_by_default_stays_clean(tmp_path):
+    _plain_call(tmp_path, "claude-mythos-preview")
+
+    (site,) = _sites(tmp_path, to="claude-mythos-5-2")
+
+    assert (site["result"], site["not_checked"]) == ("swap_only", [])
+
+
 def test_the_max_tokens_finding_keeps_the_exit_code(tmp_path, monkeypatch, capsys):
     _plain_call(tmp_path, OLD)
 
+    # Exit 0: `cli.main` returns; any other code would raise SystemExit here.
     _run(
         monkeypatch,
         "--audit-source",

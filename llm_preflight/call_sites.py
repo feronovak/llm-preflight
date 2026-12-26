@@ -408,9 +408,12 @@ def _thinks_by_default(provider: str, model: str, today: date) -> bool | None:
         reads = owner == provider and rule["match"] == "reads_first_block"
         if reads and row and name in row[0]:
             return not row[0][name]["accepts"]
-    # Retired models have no behaviour row; those that never did are listed.
-    listed = BUNDLED_REQUEST_LISTS.get(f"{provider}_no_default_thinking", [])
-    return False if model_key(provider, model, today)[1] in listed else None
+    # Some models have no behaviour row; their default is listed.
+    key = model_key(provider, model, today)[1]
+    for thinks, kind in ((True, "default"), (False, "no_default")):
+        if key in BUNDLED_REQUEST_LISTS.get(f"{provider}_{kind}_thinking", []):
+            return thinks
+    return None
 
 
 def _turned_on(
@@ -420,7 +423,7 @@ def _turned_on(
     found = _row(call.provider, target, today)
     if found is None:
         return [], set()
-    row, source = found
+    row = found[0]
     for (provider, api, name), rule in call_rules().items():
         wording = rule.get("turned_on")
         if (provider, api) != (call.provider, call.api) or wording is None:
@@ -445,8 +448,10 @@ def _turned_on(
         if before:
             continue
         item = _finding(wording["field"], wording, "may_break", wording["field"])
-        item |= {"source_url": wording["source_url"], "as_of": row["as_of"]}
-        return [item | {"data_source": source}], set()
+        item |= {key: wording[key] for key in ("source_url", "as_of")}
+        overlay = active()  # the layer of the rule, which holds this wording
+        added = overlay is not None and (provider, api, name) in overlay.call_rules
+        return [item | {"data_source": "overlay" if added else "bundled"}], set()
     return [], set()
 
 

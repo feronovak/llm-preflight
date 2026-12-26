@@ -304,7 +304,7 @@ def _names(value: Any, where: str) -> None:
     )
 
 
-def _call_rule(rule: Any, where: str) -> None:
+def _call_rule(rule: Any, where: str, today: date) -> None:
     keys = ("match", "arguments", "message", "fix", "effect", "accepted_effect")
     reading = ("off_values", "on_values", "off_only_without")
     forcing = ("forced_by", "forced_values", "forced_with")
@@ -335,25 +335,25 @@ def _call_rule(rule: Any, where: str) -> None:
         f"{where} off_only_without must map a value to an argument name",
     )
     if "turned_on" in rule:
-        _turned_on(rule, f"{where} turned_on")
+        _turned_on(rule, f"{where} turned_on", today)
 
 
-def _turned_on(rule: dict[str, Any], where: str) -> None:
+def _turned_on(rule: dict[str, Any], where: str, today: date) -> None:
     """What to report when a swap turns default thinking on."""
     _require(
         rule["match"] == "reads_first_block",
         f"{where} needs a rule that matches reads_first_block",
     )
-    keys = ("field", "message", "fix", "source_url")
+    keys = ("field", "message", "fix", "source_url", "as_of")
     wording = _object(rule["turned_on"], where, keys)
     _require(all(key in wording for key in keys), f"{where} needs {', '.join(keys)}")
     _names([wording["field"]], f"{where} field")
     for key in ("message", "fix"):
         _text(wording[key], f"{where} {key}")
-    _source_url(wording["source_url"], f"{where} source_url")
+    _provenance(wording, where, today)
 
 
-def _call_rules(document: dict[str, Any], bundled: CallRules) -> CallRules:
+def _call_rules(document: dict[str, Any], bundled: CallRules, today: date) -> CallRules:
     providers = document.get("call_rules", {})
     _require(isinstance(providers, dict), "call_rules must be an object")
     rules: CallRules = {}
@@ -369,7 +369,7 @@ def _call_rules(document: dict[str, Any], bundled: CallRules) -> CallRules:
                     and name != "as_of",
                     f"{where!r} is not a valid rule name",
                 )
-                _call_rule(rule, where)
+                _call_rule(rule, where, today)
                 shipped = bundled.get((provider, api, name), rule)
                 _require(
                     all(rule[k] == shipped[k] for k in ("match", "arguments")),
@@ -516,7 +516,7 @@ def _parse(text: str, today: date | None = None, *bundled_only: str) -> Document
     current = today or datetime.now(timezone.utc).date()
     retirements = _section(document, "retirements", _retirement_row, current, lookup_id)
     prices = _section(document, "prices", _price_row, current, lambda _, model: model)
-    call_rules = _call_rules(document, BUNDLED_CALL_RULES)
+    call_rules = _call_rules(document, BUNDLED_CALL_RULES, current)
     in_effect = {**BUNDLED_CALL_RULES, **call_rules}
     _forced_by(in_effect)
     behaviours = _section(

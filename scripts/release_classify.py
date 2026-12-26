@@ -119,6 +119,7 @@ _CALL_RULE: dict[str, Any] = {
         "message": _TEXT,
         "fix": _TEXT,
         "source_url": _TEXT,
+        "as_of": _TEXT,
     },
 }
 # `accepts` is true, false or the accepted values of each argument.

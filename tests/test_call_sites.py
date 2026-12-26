@@ -285,10 +285,8 @@ def test_the_max_tokens_finding_cites_the_migration_guide(tmp_path):
 
     assert finding["source_url"] == GUIDE
     assert "1,024" in finding["fix"] and "16,000" in finding["fix"]
-    assert (finding["data_source"], finding["as_of"]) == (
-        "bundled",
-        model_data.BUNDLED_BEHAVIOURS[("anthropic", NEW)]["as_of"],
-    )
+    # The page's own review date, not the target row's.
+    assert (finding["data_source"], finding["as_of"]) == ("bundled", "2026-12-26")
 
 
 @pytest.mark.parametrize("value", ["9", "256", "64000", "limit", "False"])
@@ -366,6 +364,18 @@ def test_a_models_data_file_can_word_the_max_tokens_finding(tmp_path):
         "m",
         "https://example.com/thinking",
     )
+    # The rule is the file's; the target's row is still the bundled one.
+    assert (finding["data_source"], finding["as_of"]) == ("overlay", "2026-12-20")
+
+
+def test_a_file_row_does_not_claim_the_bundled_wording(tmp_path):
+    row = model_data.BUNDLED_BEHAVIOURS[("anthropic", NEW)]
+    overlay = _overlay(tmp_path, behaviours={"anthropic": {NEW: row}})
+
+    with model_data.applied(overlay):
+        (finding,) = _cap_findings(_site(tmp_path, _capped(SONNET_45)))
+
+    assert finding["data_source"] == "bundled"
 
 
 TURNED_ON = {
@@ -373,6 +383,7 @@ TURNED_ON = {
     "message": "m",
     "fix": "f",
     "source_url": "https://example.com/thinking",
+    "as_of": "2026-12-20",
 }
 
 
@@ -383,6 +394,9 @@ TURNED_ON = {
         ("reads_first_block", {**TURNED_ON, "source_url": "example"}),
         ("reads_first_block", {**TURNED_ON, "field": "max tokens"}),
         ("reads_first_block", {**TURNED_ON, "extra": "x"}),
+        ("reads_first_block", {k: v for k, v in TURNED_ON.items() if k != "as_of"}),
+        ("reads_first_block", {**TURNED_ON, "as_of": "20-12-2026"}),
+        ("reads_first_block", {**TURNED_ON, "as_of": "2999-01-01"}),
         ("reads_first_block", "max_tokens"),
         ("arguments_together", TURNED_ON),
     ],
@@ -400,8 +414,11 @@ def test_turned_on_is_validated(tmp_path, match, turned_on):
         _overlay(tmp_path, call_rules={"anthropic": {"messages": {"new": rule}}})
 
 
-def test_the_no_default_thinking_list_has_no_model_with_a_row():
-    listed = model_data.BUNDLED_REQUEST_LISTS["anthropic_no_default_thinking"]
+@pytest.mark.parametrize(
+    "name", ["anthropic_no_default_thinking", "anthropic_default_thinking"]
+)
+def test_the_default_thinking_lists_have_no_model_with_a_row(name):
+    listed = model_data.BUNDLED_REQUEST_LISTS[name]
 
     assert listed
     assert [m for m in listed if model_data.behaviour("anthropic", m)] == []

@@ -30,6 +30,7 @@ from .retirements import (
     ci_decision,
     cleared_retirement,
     expiry_notice,
+    held_note,
     is_stale_warning,
     selected_snapshot,
 )
@@ -1367,7 +1368,7 @@ def _audit_exit_line(
 ) -> str:
     """`exits_on` is the decision `--ci` exits on when stale rows only warn."""
     code = constants.EXIT_CODES.get(exits_on or decision, 0)
-    if exits_on and exits_on != decision:
+    if exits_on == "pass" != decision:
         notes = [STALE_WARNING, *_unverified_notes(unknown_ids, runtime_built)]
         flag = "(--ci)" if ci else "— --ci also exits 0 on this decision"
         return f"Exit 0 {flag}: {'; '.join(notes)}."
@@ -1536,9 +1537,12 @@ def _call_site_exit_line(
 
 def audit_exits_on(audit: dict[str, Any], require_fresh: bool) -> str:
     """The decision `--ci` exits on: stale rows only warn when all files were read."""
-    if audit["files_unreadable"]:
-        return str(audit["decision"])
-    return ci_decision(audit["decision"], _audit_verdicts(audit), require_fresh)
+    strict = require_fresh or bool(audit["files_unreadable"])
+    return ci_decision(audit["decision"], _audit_verdicts(audit), strict)
+
+
+def audit_held_note(audit: dict[str, Any]) -> str | None:
+    return held_note({**item, **item["retirement"]} for item in audit["references"])
 
 
 def audit_exit_code(
@@ -1628,11 +1632,16 @@ def format_audit_source(
         _audit_coverage_line(audit["coverage"]),
         *_audit_call_lines(audit, show_all, calls),
     ]
+    if held := audit_held_note(audit):
+        lines[1] = f"{lines[1].removesuffix('.')}; {held}."
     if fail_on_call_sites:
         code = audit_exit_code(audit, False, require_fresh)
         exits_on = audit_exits_on(audit, require_fresh)
         lines[1] = _call_site_exit_line(
-            audit["call_summary"], lines[1], code, exits_on != audit["decision"]
+            audit["call_summary"],
+            lines[1],
+            code,
+            exits_on == "pass" != audit["decision"],
         )
     retired_groups = _audit_groups(
         [item for item in references if item["retirement"]["status"] == "retired"]

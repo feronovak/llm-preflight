@@ -399,10 +399,16 @@ doctor fails only on a `retired` model, as it does for any failed check. With
 exits 3 in all three commands, and a scan that read no file, or could not read
 a selected file or list a folder, exits 3 unless a retired model makes it exit 1. A `stale`
 model is a warning and exits 0; add `--require-fresh-data` to exit 3. One case
-exits 3 without it: a stale row in your models data file over a bundled
-`retired` or `retiring` row, or over an ID the bundle reports as
-`alias_unmapped`, so an old correction cannot clear a shutdown for good. In the
-second case the `stale` verdict lists the bundle's `alias_candidates`.
+exits 3 without it: a stale row in your models data file over an ID the bundle
+reports as `alias_unmapped`; the `stale` verdict lists the bundle's
+`alias_candidates`.
+
+`.llm-preflight/models.json`, found by default, cannot clear a model the bundled
+snapshot lists as `retired` or `retiring`: with `--ci` the command still exits 1
+or 3, as without the file. The exit line (stderr with `--json`, `--doctor` and
+`--dry-run`) names the model. The reported `decision` follows your row. To let
+your row decide the exit code, name the file with `--models-data FILE`; a stale
+row in it over such a model still blocks.
 
 The doctor fails a retired model without `--ci`, as it fails any configuration
 check; pipelines running `--doctor` turn red on the retirement date. Rows go

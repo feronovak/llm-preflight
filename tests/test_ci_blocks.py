@@ -1,0 +1,133 @@
+"""`--ci` cannot be turned green by a data file in the repository or by old data."""
+
+import json
+import sys
+from datetime import date, datetime
+
+import pytest
+
+from llm_preflight import cli, pricing, retirements
+
+TODAY = date(2026, 12, 26)
+URL = "https://example.com/models"
+DEFAULT = ".llm-preflight/models.json"
+RETIRED, RETIRING = "gpt-5", "claude-opus-4-5-20251101"
+CASES = [("openai", RETIRED, "retired", 1), ("anthropic", RETIRING, "retiring", 3)]
+COMMANDS = ["audit", "doctor", "dry-run", "migrate"]
+
+
+@pytest.fixture(autouse=True)
+def project(tmp_path, monkeypatch):
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(TODAY.year, TODAY.month, TODAY.day, tzinfo=tz)
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(retirements, "today_utc", lambda: TODAY)
+    monkeypatch.setattr("llm_preflight.migrate.today_utc", lambda: TODAY)
+    monkeypatch.setattr(pricing, "datetime", Clock)
+    monkeypatch.setenv("OPENAI_API_KEY", "x")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "x")
+    return tmp_path
+
+
+def _overlay(root, provider, model, path=DEFAULT, **row):
+    target = root / path
+    target.parent.mkdir(parents=True, exist_ok=True)
+    row = {"status": "active", "as_of": TODAY.isoformat(), "source_url": URL} | row
+    document = {"schema_version": 1, "retirements": {provider: {model: row}}}
+    target.write_text(json.dumps(document), encoding="utf-8")
+
+
+def _run(monkeypatch, capsys, command, provider, model, *flags):
+    config = {"prompt": "Reply ok.", "models": [{"provider": provider, "model": model}]}
+    with open("benchmark.json", "w", encoding="utf-8") as handle:
+        json.dump(config, handle)
+    with open("app.py", "w", encoding="utf-8") as handle:
+        handle.write(f'MODEL = "{model}"\n')
+    arguments = {
+        "audit": ["--audit-source", "app.py"],
+        "doctor": ["benchmark.json", "--doctor"],
+        "dry-run": ["benchmark.json", "--dry-run"],
+        "migrate": ["migrate", "benchmark.json"],
+    }[command]
+    monkeypatch.setattr(sys, "argv", ["llm-preflight", *arguments, *flags])
+    try:
+        cli.main()
+        code = 0
+    except SystemExit as exc:
+        code = exc.code
+    captured = capsys.readouterr()
+    return code, captured.out, captured.err
+
+
+def _exit_lines(text):
+    return [line for line in text.splitlines() if line.startswith("Exit ")]
+
+
+@pytest.mark.parametrize("command", COMMANDS)
+@pytest.mark.parametrize("provider,model,status,expected", CASES)
+def test_default_overlay_cannot_clear_a_retired_model_under_ci(
+    project, monkeypatch, capsys, command, provider, model, status, expected
+):
+    _overlay(project, provider, model)
+
+    for flags in (["--ci"], ["--ci", "--json"]):
+        code, out, err = _run(monkeypatch, capsys, command, provider, model, *flags)
+
+        assert code == expected, out + err
+        line = next(x for x in _exit_lines(out + err) if "--models-data" in x)
+        assert f"{provider}:{model} is {status}" in line
+        assert line.startswith(f"Exit {expected} (--ci)")
+        assert "stale" not in err
+
+
+@pytest.mark.parametrize("command", COMMANDS)
+@pytest.mark.parametrize("provider,model,status,expected", CASES)
+@pytest.mark.parametrize("path", ["mine.json", DEFAULT])
+def test_explicit_models_data_still_decides(
+    project, monkeypatch, capsys, command, provider, model, status, expected, path
+):
+    _overlay(project, provider, model, path)
+
+    code, out, err = _run(
+        monkeypatch, capsys, command, provider, model, "--ci", "--models-data", path
+    )
+
+    assert code == 0, out + err
+
+
+def test_without_ci_the_audit_says_what_ci_would_do(project, monkeypatch, capsys):
+    _overlay(project, "openai", RETIRED)
+
+    code, out, _ = _run(monkeypatch, capsys, "audit", "openai", RETIRED)
+
+    assert code == 0
+    assert out.startswith("Decision: pass")
+    assert "add --ci to exit 1" in _exit_lines(out)[0]
+    assert f"openai:{RETIRED} is retired" in _exit_lines(out)[0]
+
+
+def test_the_reported_decision_does_not_change(project, monkeypatch, capsys):
+    _overlay(project, "openai", RETIRED)
+
+    _, out, _ = _run(monkeypatch, capsys, "audit", "openai", RETIRED, "--ci", "--json")
+
+    assert json.loads(out)["decision"] == "pass"
+
+
+def test_a_named_default_path_stays_in_printed_commands(project, monkeypatch, capsys):
+    _overlay(project, "openai", "my-model")
+
+    _, out, _ = _run(
+        monkeypatch,
+        capsys,
+        "dry-run",
+        "openai",
+        "gpt-4.1",
+        "--models-data",
+        DEFAULT,
+    )
+
+    assert f"--models-data {DEFAULT}" in out

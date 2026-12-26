@@ -29,7 +29,10 @@ def run(args: argparse.Namespace) -> None:
         end="\n" if args.json else "",
     )
     exits_on = reporting.audit_exits_on(audit, args.require_fresh_data)
-    if args.ci and args.json and exits_on != audit["decision"]:
+    if args.ci and args.json and (held := reporting.audit_held_note(audit)):
+        code = reporting.audit_exit_code(audit, False, args.require_fresh_data)
+        print(f"Exit {code} (--ci): {held}.", file=sys.stderr)
+    if args.ci and args.json and exits_on == "pass" != audit["decision"]:
         breaks = audit["call_summary"]["still_breaks"]
         outranked = args.fail_on_call_sites and breaks
         warning = reporting.STALE_NOTE if outranked else reporting.STALE_WARNING

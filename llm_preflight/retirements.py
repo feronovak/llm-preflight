@@ -12,7 +12,7 @@ from collections.abc import Iterable
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, NamedTuple
 
-from .model_data import BUNDLED_RETIREMENTS, active, lookup_id
+from .model_data import BUNDLED_RETIREMENTS, active, active_label, found, lookup_id
 from .providers import bedrock_region
 
 ANTHROPIC_DEPRECATIONS_URL = (
@@ -513,13 +513,47 @@ def is_stale_warning(verdict: dict[str, Any]) -> bool:
     )
 
 
+def is_held(verdict: dict[str, Any]) -> bool:
+    """A bundled shutdown a default data file hides; `--ci` keeps the bundled one.
+
+    `verdict` carries `output_fields`.
+    """
+    bundled, status = verdict.get("bundled_status"), verdict["status"]
+    if bundled == "retired":
+        return bool(status != "retired" and found())
+    return bool(bundled == "retiring" and status in {"active", "unknown"} and found())
+
+
+def held_note(entries: Iterable[dict[str, Any]]) -> str | None:
+    """The exit line's part on the models a default data file may not clear."""
+    held = sorted(
+        {
+            f"{entry['provider']}:{entry['model']} is {entry['bundled_status']}"
+            for entry in entries
+            if is_held(entry)
+        }
+    )
+    if not held:
+        return None
+    label = active_label()
+    return (
+        f"{', '.join(held)} in the bundled snapshot; {label} was found by default "
+        f"and cannot clear that under --ci, --models-data {label} can"
+    )
+
+
 def ci_decision(
     decision: str, verdicts: list[dict[str, Any]], require_fresh: bool = False
 ) -> str:
     """The decision `--ci` exits on; the reported decision does not change.
 
+    A shutdown that a data file found by default does not report still counts.
     `inconclusive` turns into `pass` when warnings are its only cause.
     """
+    if held := {v["bundled_status"] for v in verdicts if is_held(v)}:
+        return worst_decision(
+            [decision, "fail" if "retired" in held else "inconclusive"]
+        )
     if require_fresh or decision != "inconclusive":
         return decision
     warned = [is_stale_warning(verdict) for verdict in verdicts]

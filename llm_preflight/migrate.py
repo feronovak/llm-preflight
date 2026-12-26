@@ -44,6 +44,7 @@ from .retirements import (
     chain_text,
     ci_decision,
     cleared_retirement,
+    held_note,
     is_old_row,
     output_fields,
     retirement_verdict,
@@ -363,10 +364,10 @@ def models_data_flag() -> str:
 
     Empty without an overlay, and for the default file, which is read anyway.
     """
-    label = active_label()
-    if label is None or label == constants.DEFAULT_OVERLAY.as_posix():
+    overlay = active()
+    if overlay is None or not overlay.explicit:
         return ""
-    return f" --models-data {_quoted(Path(label))}"
+    return f" --models-data {_quoted(Path(overlay.label))}"
 
 
 def _commands(config_path: Path, output: Path) -> tuple[str, str]:
@@ -696,11 +697,26 @@ def build_report(
     return redacted
 
 
-def exit_decision(report: dict[str, Any], run: bool, require_fresh: bool) -> str:
-    """`--run` keeps the reported decision; `--ci` alone only warns on stale rows."""
-    if run:
+def _unsmoked(report: dict[str, Any]) -> list[dict[str, Any]]:
+    """The rows a smoke did not answer."""
+    return [entry for entry in report["models"] if not entry.get("smoke")]
+
+
+def exit_decision(
+    report: dict[str, Any], run: bool, require_fresh: bool, ci: bool = False
+) -> str:
+    """The decision the exit code follows.
+
+    `--run` keeps the reported decision and `--ci` alone only warns on stale
+    rows. Under `--ci` a shutdown a default data file does not report counts.
+    """
+    if run and not ci:
         return str(report["decision"])
-    return ci_decision(report["decision"], report["models"], require_fresh)
+    return ci_decision(report["decision"], _unsmoked(report), run or require_fresh)
+
+
+def exit_held_note(report: dict[str, Any]) -> str | None:
+    return held_note(_unsmoked(report))
 
 
 def exit_code(decision: str, ci: bool, run: bool = False) -> int:
@@ -708,9 +724,9 @@ def exit_code(decision: str, ci: bool, run: bool = False) -> int:
 
 
 def _exit_line(report: dict[str, Any], ci: bool, run: bool, require_fresh: bool) -> str:
-    decision = exit_decision(report, run, require_fresh)
+    decision = exit_decision(report, run, require_fresh, ci)
     code = constants.EXIT_CODES.get(decision, 0)
-    if decision != report["decision"]:
+    if decision == "pass" != report["decision"]:
         flag = "(--ci)" if ci else "— --ci also exits 0 on this decision"
         return (
             f"Exit 0 {flag}: a stale snapshot row on an active model is a warning; "
@@ -723,6 +739,11 @@ def _exit_line(report: dict[str, Any], ci: bool, run: bool, require_fresh: bool)
     if code:
         return f"Exit 0 — add --ci to exit {code} on this decision."
     return "Exit 0 — --ci also exits 0 on this decision."
+
+
+def _noted(line: str, report: dict[str, Any], exits: bool) -> str:
+    held = exit_held_note(report) if exits else None
+    return f"{line.removesuffix('.')}; {held}." if held else line
 
 
 def _written_line(report: dict[str, Any], reading: bool) -> str:
@@ -843,7 +864,7 @@ def format_report(
     """Text rendered from the report dict only."""
     lines = [
         f"Decision: {report['decision']}",
-        _exit_line(report, ci, run, require_fresh),
+        _noted(_exit_line(report, ci, run, require_fresh), report, ci or not run),
         _written_line(report, reading or run),
     ]
     lines.extend(f"Warning: {warning}" for warning in report["warnings"])

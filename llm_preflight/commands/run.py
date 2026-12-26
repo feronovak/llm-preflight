@@ -52,6 +52,7 @@ from ..redaction import (
 )
 from ..retirements import (
     ci_decision,
+    held_note,
 )
 from . import common
 
@@ -96,8 +97,11 @@ def _checked_retirement_exit(
 ) -> None:
     """The `--ci` exit of `--doctor` and `--dry-run`, saying why a stale row passed."""
     exits_on = ci_decision(decision, verdicts, args.require_fresh_data)
-    if args.ci and exits_on != decision:
+    if args.ci and exits_on == "pass" != decision:
         print(f"Warning: {reporting.STALE_WARNING}.", file=sys.stderr)
+    if args.ci and (held := held_note(verdicts)):
+        line = f"Exit {constants.EXIT_CODES[exits_on]} (--ci): {held}."
+        print(redact_secrets(line), file=sys.stderr)
     _retirement_exit(exits_on, args.ci)
 
 

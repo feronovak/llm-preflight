@@ -45,6 +45,8 @@ class At:
 # What a name can stand for, by id: classes, and None under 0 for anything else.
 # Three entries show an ambiguity, also without the class being defined.
 _Meanings = dict[int, "Class | None"]
+# (class, name) -> what the name means in it, within one lookup
+_Met = dict[tuple[int, str], "list[Class | None]"]
 # A name in a file, or in what a group of files hands on through `import *`.
 _Place = tuple[str | int, str]
 # name -> line, name where taken from, and the file an import there runs
@@ -337,6 +339,7 @@ def classes_named(
     file: str,
     at: At | None = None,
     seen: set[tuple[str, str, int]] | None = None,
+    met: _Met | None = None,
 ) -> list[Class | None]:
     """Every class `reference` can mean; imports of one name can lead to several.
 
@@ -344,21 +347,19 @@ def classes_named(
     """
     at = at or At()
     seen = set() if seen is None else seen
+    met = {} if met is None else met
     key = (file, reference, id(at.base_of))
     if key in seen:  # classes that name each other as bases
         return []
     seen.add(key)
     prefix, _, name = reference.rpartition(".")
     if prefix:
-        outers = classes_named(index, prefix, file, at, seen)
+        outers = classes_named(index, prefix, file, at, seen, met)
         if outers:
-            found: _Meanings = {}
-            for outer in filter(None, outers):
-                for item in _nested(index, outer, name, seen):
-                    found[id(item) if item else 0] = item
-            if found and None in outers:
-                found[0] = None
-            return list(found.values()) if any(found.values()) else []
+            lookups = []
+            for outer in outers:
+                lookups.append(_nested(index, outer, name, seen, met) if outer else [])
+            return _either(lookups)
     return list((_follow(index, reference, file, {}, at) or {}).values())
 
 
@@ -378,31 +379,52 @@ def base_classes(
     cls: Class,
     node: ast.expr,
     seen: set[tuple[str, str, int]] | None = None,
+    met: _Met | None = None,
 ) -> list[Class | None]:
     """Every class that a base of `cls` can mean."""
     at = At(cls.outer, cls.node.lineno, cls.node)
-    return classes_named(index, dotted_name(node, plain=True), cls.file, at, seen)
+    reference = dotted_name(node, plain=True)
+    return classes_named(index, reference, cls.file, at, seen, met)
+
+
+def _either(lookups: list[list[Class | None]]) -> list[Class | None]:
+    """What a name means across the classes its prefix can stand for.
+
+    One that shows no class of this name may still have one, so it counts as a
+    further meaning.
+    """
+    meant = {id(item) if item else 0: item for found in lookups for item in found}
+    if not all(lookups):
+        meant[0] = None
+    return list(meant.values()) if any(meant.values()) else []
 
 
 def _nested(
-    index: Index, outer: Class, name: str, seen: set[tuple[str, str, int]]
+    index: Index,
+    outer: Class,
+    name: str,
+    seen: set[tuple[str, str, int]],
+    met: _Met,
 ) -> list[Class | None]:
     """The class `name` declared in `outer` or in one of its bases."""
     for entry in index.classes.get(name, []):
         if entry.file == outer.file and entry.node in outer.node.body:
             return [entry]
+    # Classes can share a base: it answers each of them the same.
+    key = (id(outer.node), name)
+    if key in met:
+        return met[key]
+    met[key] = []  # a cycle of bases adds nothing
     for base in outer.node.bases:
-        found: _Meanings = {}
-        parents = base_classes(index, outer, base, seen)
-        # Loops, not a helper: a chain of bases costs one frame a class.
-        for parent in filter(None, parents):
-            for item in _nested(index, parent, name, seen):
-                found[id(item) if item else 0] = item
+        lookups = []
+        # A loop, not a helper: a chain of bases costs one frame a class.
+        for parent in base_classes(index, outer, base, seen, met):
+            lookups.append(_nested(index, parent, name, seen, met) if parent else [])
+        found = _either(lookups)
         if found:
-            if None in parents:
-                found[0] = None
-            return list(found.values())
-    return []
+            met[key] = found
+            break
+    return met[key]
 
 
 def _visible(cls: Class, at: At) -> bool:
@@ -523,12 +545,15 @@ def _binds(index: Index, place: _Place) -> tuple[_Meanings, list[_Place]]:
         return {id(last): last}, []
     imports = index.imports.get(file, {})
     if name in imports:
-        sources: list[_Place] = [
-            (source, target[-1])
-            for level, target, *_ in imports[name]
-            if (source := _module_file(index, level, list(target[:-1]), file))
-        ]
-        return ({} if sources else {0: None}), sources
+        sources: list[_Place] = []
+        other = False  # an import from a module not read, with no fallback
+        for level, target, tried, after in imports[name]:
+            source = _module_file(index, level, list(target[:-1]), file)
+            if source:
+                sources.append((source, target[-1]))
+            else:
+                other = other or not (tried or after)
+        return ({0: None} if other or not sources else {}), sources
     if name in index.assigned.get(file, ()):
         return {0: None}, []
     return {}, [(group, name) for group in stars.taken[file]]
@@ -581,9 +606,7 @@ def _starred(index: Index, name: str, file: str, at: At) -> _Meanings:
         for key, item in index.starred[(file, name)].items()
         if item is None or item.node is not at.base_of
     }
-    classes: _Meanings = {k: item for k, item in meant.items() if item is not None}
-    # One class beside something that is no class: which of them is not known.
-    return {} if len(classes) == 1 < len(meant) else classes
+    return meant if any(meant.values()) else {}
 
 
 def _bindings(index: Index, file: str) -> _Bound:

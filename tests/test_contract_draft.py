@@ -4179,3 +4179,95 @@ def test_a_fallback_import_in_every_function_is_read_quickly(tmp_path):
 
     assert time.monotonic() - started < 5
     assert list(_schema(report)["properties"]) == ["old"]
+
+
+_BARE_OUTER = "from lib import Base\n\nclass Outer(Base):\n    pass\n"
+_PARSE_NESTED = "def read(text):\n    return Outer.Reply.model_validate_json(text)\n"
+
+
+@pytest.mark.parametrize("through", ["direct", "base"])
+def test_an_outer_that_shows_no_nested_class_is_another_meaning(tmp_path, through):
+    files = {"v1.py": _outer("old"), "v2.py": _BARE_OUTER}
+    app = _TWO_OUTERS + _PARSE_NESTED
+    line = "v1.py:4"
+    if through == "base":
+        app = (
+            _TWO_OUTERS
+            + "class Mine(Outer):\n    pass\n\n"
+            + _PARSE_NESTED.replace("Outer.", "Mine.")
+        )
+    root = _files(tmp_path, {**files, "app.py": app})
+
+    report = build_report(root)
+
+    assert report["ok"] is False
+    assert _listed(report) == [line]
+    assert "--target FILE:NAME" in report["todo"][0]
+
+
+def test_a_field_of_an_outer_that_shows_no_nested_class_is_not_inferred(tmp_path):
+    app = _TWO_OUTERS + _PYDANTIC + "class Holder(BaseModel):\n    r: Outer.Reply\n"
+    root = _files(
+        tmp_path, {"v1.py": _outer("old"), "v2.py": _BARE_OUTER, "app.py": app}
+    )
+
+    report = build_report(root, "app.py:Holder")
+
+    assert _reasons(report) == [("Outer.Reply", _SEVERAL)]
+
+
+@pytest.mark.parametrize("base", ["Mid", "Root"], ids=["chain", "direct"])
+def test_outers_that_share_the_base_of_a_nested_class_draft_it(tmp_path, base):
+    shared = (
+        _outer("old").replace("class Outer:", "class Root:")
+        + "\nclass Mid(Root):\n    pass\n"
+    )
+    outer = f"from shared import {base}\n\nclass Outer({base}):\n    pass\n"
+    root = _files(
+        tmp_path,
+        {
+            "shared.py": shared,
+            "v1.py": outer,
+            "v2.py": outer,
+            "app.py": _TWO_OUTERS + _PARSE_NESTED,
+        },
+    )
+
+    report = build_report(root)
+
+    assert list(_schema(report)["properties"]) == ["old"]
+
+
+_TWO_STARS = "from v1 import *\nfrom w import *\n"
+
+
+@pytest.mark.parametrize(
+    "starred",
+    [
+        "from lib import Reply\n",
+        "Reply = None\n",
+        "from v1 import Reply\nfrom lib import Reply\n",
+    ],
+    ids=["unread", "assigned", "read-then-unread"],
+)
+@pytest.mark.parametrize("others", ["", _OTHER], ids=["alone", "beside-another-model"])
+def test_a_star_import_of_something_else_is_another_meaning(tmp_path, starred, others):
+    root = _versions(tmp_path, _TWO_STARS + others + _PARSE, {"w.py": starred})
+
+    report = build_report(root)
+
+    assert report["ok"] is False
+    assert "v1.py:3" in _listed(report)
+    assert "--target FILE:NAME" in report["todo"][0]
+
+
+def test_a_fallback_reached_through_a_star_keeps_its_one_class(tmp_path):
+    compat = (
+        "try:\n    from v1 import Reply\nexcept ImportError:\n"
+        "    from lib import Reply\n"
+    )
+    root = _versions(tmp_path, "from w import *\n" + _PARSE, {"w.py": compat})
+
+    report = build_report(root)
+
+    assert list(_schema(report)["properties"]) == ["old"]

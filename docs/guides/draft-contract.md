@@ -66,15 +66,17 @@ An import of the name that leads to no class in the files read, and an `import
 A fallback does not count as two: an import inside `except ImportError` or
 `except ModuleNotFoundError` counts only when the body and `else` of that `try`
 lead to no class, and an import that leads to no class does not count when the
-other side of its `try` finds one. A fallback whose first import is `import *`,
-or one reached through `import *`, does count as two. Other handlers, such as
-`except Exception`, are not fallbacks.
+other side of its `try` finds one. A fallback whose first import is `import *`
+does count as two, and so does one between two classes that were read when it
+is reached through `import *`. Other handlers, such as `except Exception`, are
+not fallbacks.
 
 The same holds for a nested class, `Outer.Reply`, when `Outer` is imported that
-way. A class with such a name as its base is drafted without that base's
-fields. If the classes the base can mean are of different kinds, such as a
-model and a class whose own base was not read, and nothing else makes it a
-model, a call site on it exits 1 and asks for `--target`.
+way; an `Outer` that shows no class of that name counts as a further meaning. A
+class with such a name as its base is drafted without that base's fields. If
+the classes the base can mean are of different kinds, such as a model and a
+class whose own base was not read, and nothing else makes it a model, a call
+site on it exits 1 and asks for `--target`.
 
 With `--target`, a call site that can mean only one class sets the shape (list
 or object) and the reply parser ahead of those that can mean several. Where

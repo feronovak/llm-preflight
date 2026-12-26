@@ -773,15 +773,8 @@ def text_lines(site: dict[str, Any]) -> list[str]:
     if site["not_checked"]:
         lines.append(f"    Not checked: {', '.join(site['not_checked'])}")
     if "bundled" in site:
-        lines.append("  By the bundled data alone:")
-        lines += text_lines(
-            {
-                "path": site["path"],
-                "line": site["line"],
-                "model": site["model"],
-                **site["bundled"],
-            }
-        )
+        alone = {key: value for key, value in site.items() if key != "bundled"}
+        lines += ["  By the bundled data alone:", *text_lines(alone | site["bundled"])]
     return lines
 
 

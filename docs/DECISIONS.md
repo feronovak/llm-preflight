@@ -228,7 +228,7 @@ names covers every layout. Printing only bundled names closes that.
 
 ## Stale data warns, and review dates are not part of the plan hash
 
-**Decision:** A stale row on an active model, and a stale bundled or models data file price, are warnings. `--ci` exits 3 and `--pricing-check` exits 1 for them only with `--require-fresh-data`. A row with an announced retirement, and a stale models data file row over a bundled retired or retiring one, still block. The verdict stays `stale` / `inconclusive`: unknown is never a pass. The plan hash leaves out review dates and what derives from them. The maintainer decided this on 2026-12-23.
+**Decision:** A stale row on an active model, and a stale bundled or models data file price, are warnings. `--ci` exits 3 and `--pricing-check` exits 1 for them only with `--require-fresh-data`. A row with an announced retirement, and a stale models data file row over a bundled retired or retiring one, still block. From 3.0.0, `--ci` also exits 3 for a row reviewed more than 90 days ago, with no flag to turn that off; the maintainer decided this on 2026-12-25. The verdict stays `stale` / `inconclusive`: unknown is never a pass. The plan hash leaves out review dates and what derives from them. The maintainer decided this on 2026-12-23.
 
 **Why:** The age of a review says nothing about the model, so it should not fail a pipeline by default or void an approval of an unchanged plan.
 

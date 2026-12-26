@@ -33,9 +33,8 @@ def run(args: argparse.Namespace) -> None:
     code = reporting.audit_exit_code(
         audit, args.fail_on_call_sites, args.require_fresh_data
     )
-    notes = [reporting.audit_held_note(audit)]
-    if calls_held:
-        notes.append(reporting.held_text(calls_held))
+    calls_note = reporting.held_text(calls_held) if calls_held else None
+    notes = (reporting.audit_held_note(audit), calls_note)
     if args.ci and args.json and (held := "; ".join(filter(None, notes))):
         print(f"Exit {code} (--ci): {held}.", file=sys.stderr)
     if args.ci and args.json and exits_on == "pass" != audit["decision"]:

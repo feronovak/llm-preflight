@@ -2,7 +2,7 @@
 
 import json
 import sys
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 import pytest
 
@@ -131,3 +131,33 @@ def test_a_named_default_path_stays_in_printed_commands(project, monkeypatch, ca
     )
 
     assert f"--models-data {DEFAULT}" in out
+
+
+def _aged(monkeypatch, age):
+    row = {
+        "status": "active",
+        "as_of": (TODAY - timedelta(days=age)).isoformat(),
+        "source_url": URL,
+    }
+    monkeypatch.setattr(retirements, "PUBLIC_RETIREMENTS", {("openai", "gpt-old"): row})
+
+
+@pytest.mark.parametrize("command", COMMANDS)
+@pytest.mark.parametrize("age,expected", [(30, 0), (31, 0), (90, 0), (91, 3)])
+def test_old_row_blocks_ci_after_the_grace(monkeypatch, capsys, command, age, expected):
+    _aged(monkeypatch, age)
+
+    code, out, err = _run(monkeypatch, capsys, command, "openai", "gpt-old", "--ci")
+
+    assert code == expected, out + err
+
+
+@pytest.mark.parametrize("command", COMMANDS)
+def test_first_line_gives_the_data_age(monkeypatch, capsys, command):
+    _aged(monkeypatch, 91)
+
+    _, out, _ = _run(monkeypatch, capsys, command, "openai", "gpt-old")
+
+    reviewed = (TODAY - timedelta(days=91)).isoformat()
+    first = out.splitlines()[0]
+    assert first.endswith(f"Oldest bundled row reviewed {reviewed}, 91 days ago.")

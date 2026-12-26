@@ -47,6 +47,7 @@ from .retirements import (
     cleared_retirement,
     held_note,
     is_old_row,
+    oldest_row_age,
     output_fields,
     retirement_verdict,
     today_utc,
@@ -698,7 +699,7 @@ def build_report(
     return redacted
 
 
-def _unsmoked(report: dict[str, Any]) -> list[dict[str, Any]]:
+def unsmoked(report: dict[str, Any]) -> list[dict[str, Any]]:
     """The rows a smoke did not answer."""
     return [entry for entry in report["models"] if not entry.get("smoke")]
 
@@ -713,11 +714,7 @@ def exit_decision(
     """
     if run and not ci:
         return str(report["decision"])
-    return ci_decision(report["decision"], _unsmoked(report), run or require_fresh)
-
-
-def exit_held_note(report: dict[str, Any]) -> str | None:
-    return held_note(_unsmoked(report))
+    return ci_decision(report["decision"], unsmoked(report), run or require_fresh)
 
 
 def exit_code(decision: str, ci: bool, run: bool = False) -> int:
@@ -740,11 +737,6 @@ def _exit_line(report: dict[str, Any], ci: bool, run: bool, require_fresh: bool)
     if code:
         return f"Exit 0 — add --ci to exit {code} on this decision."
     return "Exit 0 — --ci also exits 0 on this decision."
-
-
-def _noted(line: str, report: dict[str, Any], exits: bool) -> str:
-    held = exit_held_note(report) if exits else None
-    return f"{line.removesuffix('.')}; {held}." if held else line
 
 
 def _written_line(report: dict[str, Any], reading: bool) -> str:
@@ -863,9 +855,12 @@ def format_report(
     require_fresh: bool = False,
 ) -> str:
     """Text rendered from the report dict only."""
+    line = _exit_line(report, ci, run, require_fresh)
+    if (ci or not run) and (held := held_note(unsmoked(report))):
+        line = f"{line.removesuffix('.')}; {held}."
     lines = [
-        f"Decision: {report['decision']}",
-        _noted(_exit_line(report, ci, run, require_fresh), report, ci or not run),
+        f"Decision: {report['decision']}. {oldest_row_age(today_utc())}",
+        line,
         _written_line(report, reading or run),
     ]
     lines.extend(f"Warning: {warning}" for warning in report["warnings"])

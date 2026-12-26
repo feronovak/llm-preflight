@@ -32,6 +32,7 @@ from .retirements import (
     expiry_notice,
     held_note,
     is_stale_warning,
+    oldest_row_age,
     selected_snapshot,
 )
 
@@ -1612,7 +1613,8 @@ def format_audit_source(
             else _AUDIT_NOTHING_READ[audit["file_selection"]]
         )
         lines = [
-            f"Decision: inconclusive — nothing was audited: {why}.",
+            f"Decision: inconclusive — nothing was audited: {why}. "
+            + oldest_row_age(retirement_data.today_utc()),
             _audit_exit_line(audit["decision"], ci, audited=False),
             *files_lines,
         ]
@@ -1640,7 +1642,8 @@ def format_audit_source(
             f"Decision: {decision} — {counted(audit['files_scanned'], 'file')} "
             f"audited; {counted(len(references), 'model reference')}: "
             f"{retired} retired, {retiring} retiring or stale, {unknown} unknown"
-            f"{f', {unmapped} alias unmapped' if unmapped else ''}."
+            f"{f', {unmapped} alias unmapped' if unmapped else ''}. "
+            f"{oldest_row_age(retirement_data.today_utc())}"
         ),
         _audit_exit_line(
             audit["decision"],
@@ -1821,7 +1824,7 @@ def format_dry_run_plan(plan: dict[str, Any]) -> str:
         + ("" if maximum_cost is None else f"; up to ${maximum_cost:.6f}")
     )
     lines = [
-        "=== RUN PLAN ===",
+        f"=== RUN PLAN === {oldest_row_age(retirement_data.today_utc())}",
         f"Benchmark: {planning.plan_benchmark(plan)}",
         f"Models: {models}",
         f"Tests: {', '.join(plan['tests'])}",

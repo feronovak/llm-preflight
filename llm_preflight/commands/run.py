@@ -53,6 +53,7 @@ from ..redaction import (
 from ..retirements import (
     ci_decision,
     held_note,
+    oldest_row_age,
 )
 from . import common
 
@@ -107,7 +108,8 @@ def _checked_retirement_exit(
 
 def _format_doctor(report: dict[str, Any]) -> str:
     lines = [
-        "Doctor: " + ("ok" if report["ok"] else "failed"),
+        f"Doctor: {'ok' if report['ok'] else 'failed'}. "
+        + oldest_row_age(retirement_data.today_utc()),
         f"Models: {report['models']}",
     ]
     for check in report["checks"]:

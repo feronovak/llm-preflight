@@ -42,6 +42,7 @@ RETIREMENT_PROVIDERS: tuple[str, ...] = (
     "openai",
 )
 DEFAULT_MAX_AGE_DAYS = 30
+_MAX_WARNED_AGE_DAYS = 90  # past this, `--ci` blocks a stale row
 _DATED_SUFFIX = {
     "anthropic": re.compile(r"-\d{8}$"),
     "openai": re.compile(r"-\d{4}-\d{2}-\d{2}$"),
@@ -69,6 +70,13 @@ def snapshot_summary() -> dict[str, Any]:
         "newest_as_of": as_of_dates[-1],
         "valid_until": valid_until.isoformat(),
     }
+
+
+def oldest_row_age(today: date) -> str:
+    """For the first line of a report: how old the bundled data is."""
+    reviewed = snapshot_summary()["oldest_as_of"]
+    age = (today - date.fromisoformat(reviewed)).days
+    return f"Oldest bundled row reviewed {reviewed}, {age} days ago."
 
 
 def selected_snapshot(
@@ -500,7 +508,7 @@ def output_fields(
 
 
 def is_stale_warning(verdict: dict[str, Any]) -> bool:
-    """A stale row that `--ci` only warns about by default.
+    """A stale row that `--ci` only warns about by default, up to 90 days old.
 
     A stale overlay row over a bundled retired or retiring one, or over an
     alias the bundle cannot map, still blocks, so an overlay cannot clear a
@@ -508,16 +516,14 @@ def is_stale_warning(verdict: dict[str, Any]) -> bool:
     """
     return (
         verdict["status"] == "stale"
+        and (verdict.get("data_age_days") or 0) <= _MAX_WARNED_AGE_DAYS
         and "alias_candidates" not in verdict
         and verdict.get("bundled_status") not in {"retired", "retiring"}
     )
 
 
 def is_held(verdict: dict[str, Any]) -> bool:
-    """A bundled shutdown a default data file hides; `--ci` keeps the bundled one.
-
-    `verdict` carries `output_fields`.
-    """
+    """A shutdown a default data file hides. `verdict` carries `output_fields`."""
     bundled, status = verdict.get("bundled_status"), verdict["status"]
     if bundled == "retired":
         return bool(status != "retired" and found())

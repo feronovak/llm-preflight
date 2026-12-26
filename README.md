@@ -49,7 +49,7 @@ snapshot. It also names the Python Claude calls that
 `claude-3-opus-20240229` (complete output):
 
 ```text
-Decision: fail — 1 file audited; 1 model reference: 1 retired, 0 retiring or stale, 0 unknown.
+Decision: fail — 1 file audited; 1 model reference: 1 retired, 0 retiring or stale, 0 unknown. Oldest bundled row reviewed 2026-12-15, 11 days ago.
 Exit 0 — add --ci to exit 1 on this decision.
 Files: tracked by git, plus untracked files .gitignore does not exclude.
 Coverage: 1 model reference found, 0 unknown, 0 runtime-built, 0 skipped.
@@ -60,7 +60,8 @@ Retired:
 ```
 
 Bundled rows go stale 30 days after review. A stale row on an active model is a
-warning; add `--require-fresh-data` to fail on it. Doctor and dry-run JSON show the
+warning until it is 90 days old, then `--ci` exits 3; add `--require-fresh-data`
+to fail from day 31. Doctor and dry-run JSON show the
 end of the selected models' window as `snapshot.valid_until` (scan JSON:
 `retirement_snapshot.valid_until`). To correct or add a row for your project,
 write a [models data file](https://github.com/feronovak/llm-preflight/blob/main/docs/reference/configuration.md#your-own-model-rows)

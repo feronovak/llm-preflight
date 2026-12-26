@@ -45,7 +45,7 @@ def rows(monkeypatch):
         ("openai", "dying"): _row("deprecated", replacement="new", date_="2027-01-14"),
         ("openai", "soon"): _row("deprecated", replacement="new", date_="2027-01-14"),
         ("openai", "fine"): _row("active"),
-        ("openai", "staleact"): _row("active", as_of="2026-01-01"),
+        ("openai", "staleact"): _row("active", as_of="2026-09-01"),
         ("openai", "chain-dead"): _row(
             "retired", replacement="gone", date_="2026-10-01"
         ),
@@ -264,7 +264,7 @@ def test_text_and_json_agree_on_every_outcome(rows, tmp_path, monkeypatch, capsy
         "route_base_url", "not_affected",
     }  # fmt: skip
     _, text = _run(monkeypatch, capsys, [str(path)])
-    assert text.out.startswith(f"Decision: {report['decision']}\n")
+    assert text.out.startswith(f"Decision: {report['decision']}. Oldest bundled row ")
     blocks = "".join(_expected_block(e) for e in report["models"])
     body = text.out.split("\n  ", 1)[1]
     assert ("  " + body).startswith(blocks)
@@ -287,6 +287,8 @@ def test_text_and_json_agree_on_every_outcome(rows, tmp_path, monkeypatch, capsy
 )
 def test_exit_codes_table(rows, tmp_path, monkeypatch, capsys, model, plain, ci):
     path = _write(tmp_path, [_m(model)])
+    monkeypatch.setattr(retirements, "today_utc", lambda: TODAY)
+    monkeypatch.setattr(migrate, "today_utc", lambda: TODAY)
     assert _run(monkeypatch, capsys, [str(path)])[0] == plain
     assert _run(monkeypatch, capsys, [str(path), "--ci"])[0] == ci
     missing = tmp_path / "nope.json"
@@ -538,8 +540,9 @@ def test_json_output_is_ascii_safe_for_non_ascii_model(
 def test_control_characters_in_model_are_escaped(rows, tmp_path, monkeypatch, capsys):
     path = _write(tmp_path, [_m("x\nDecision: pass\x1b[31m")])
     out = _run(monkeypatch, capsys, [str(path)])[1].out
-    assert [ln for ln in out.splitlines() if ln.startswith("Decision:")] == [
-        "Decision: none"
+    decisions = [ln for ln in out.splitlines() if ln.startswith("Decision:")]
+    assert [ln.split(" Oldest bundled row ")[0] for ln in decisions] == [
+        "Decision: none."
     ]
     assert "\x1b" not in out.replace("\\x1b", "")
     assert all(ch.isprintable() or ch == "\n" for ch in out)
@@ -551,8 +554,9 @@ def test_control_characters_in_provider_are_escaped(
     provider = "x\nDecision: pass\x1b[31m"
     path = _write(tmp_path, [_m("fine", provider=provider)])
     out = _run(monkeypatch, capsys, [str(path)])[1].out
-    assert [ln for ln in out.splitlines() if ln.startswith("Decision:")] == [
-        "Decision: none"
+    decisions = [ln for ln in out.splitlines() if ln.startswith("Decision:")]
+    assert [ln.split(" Oldest bundled row ")[0] for ln in decisions] == [
+        "Decision: none."
     ]
     assert "\\x1b" in out
     assert all(ch.isprintable() or ch == "\n" for ch in out)

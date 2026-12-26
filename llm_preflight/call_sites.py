@@ -13,7 +13,7 @@ from collections.abc import Callable, Iterable
 from datetime import date
 from typing import Any
 
-from . import constants
+from . import constants, redaction
 from .model_data import (
     active,
     applied,
@@ -721,13 +721,6 @@ def worst_first(site: dict[str, Any]) -> int:
     return constants.RESULTS.index(site.get("bundled", site)["result"])
 
 
-def _escaped(text: str) -> str:
-    """Escape control characters so a path cannot forge report lines."""
-    return "".join(
-        ch if ch.isprintable() else ch.encode("unicode_escape").decode() for ch in text
-    )
-
-
 def old_data_line(sites: list[dict[str, Any]]) -> str | None:
     """How many calls an old behaviour row kept from being cleared."""
     count = sum(_BEHAVIOUR_DATA in site["not_checked"] for site in sites)
@@ -762,8 +755,8 @@ def text_lines(site: dict[str, Any]) -> list[str]:
     target = site["target_model"]
     if target and target != site["model"]:
         model = f"{model} -> {target}"
-    where = f"{_escaped(site['path'])}:{site['line']}"
-    lines = [f"  {where} ({_escaped(model)}) — {site['result']}"]
+    where = f"{redaction.printable(site['path'])}:{site['line']}"
+    lines = [f"  {where} ({redaction.printable(model)}) — {site['result']}"]
     for item in site["findings"]:
         lines.append(
             f"    {item['effect']}: {item['rule']} ({item['field']}): "
@@ -771,7 +764,7 @@ def text_lines(site: dict[str, Any]) -> list[str]:
         )
         lines.append(f"      {item['source_url']} (checked {item['as_of']})")
     if site["result"] == "needs_review" or site["findings"] or site["not_checked"]:
-        lines.append(f"    {_escaped(_judged_line(site))}")
+        lines.append(f"    {redaction.printable(_judged_line(site))}")
     if site["not_checked"]:
         lines.append(f"    Not checked: {', '.join(site['not_checked'])}")
     if "bundled" in site:
@@ -829,6 +822,6 @@ def overlay_line(
         return None
     noun = "call" if judged == 1 else "calls"
     return (
-        f"Overlay: {_escaped(overlay.label)} holds rules or model behaviour that "
+        f"Overlay: {redaction.printable(overlay.label)} holds rules or model behaviour that "
         f"judged {judged} {noun}; without it the result may differ."
     )

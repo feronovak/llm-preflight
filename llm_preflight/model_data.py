@@ -7,6 +7,7 @@ is validated strictly before any of its rows is used.
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import sys
@@ -41,13 +42,13 @@ _NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_.]*")
 _MODEL_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/@-]*")
 _ISO_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 _STATUSES = ("active", "deprecated", "retired")
-_RATE_KEYS = (
+RATE_KEYS = (
     "input_cost_per_million",
     "output_cost_per_million",
     "cached_input_cost_per_million",
     "cache_write_input_cost_per_million",
 )
-_REQUIRED_RATES = _RATE_KEYS[:2]
+_REQUIRED_RATES = RATE_KEYS[:2]
 
 
 def _require(condition: bool, message: str) -> None:
@@ -76,6 +77,14 @@ def _date(value: Any, where: str) -> date:
         except ValueError:
             pass
     raise ValueError(f"{where} must be a date as YYYY-MM-DD")
+
+
+def is_finite_number(value: Any) -> bool:
+    return (
+        isinstance(value, (int, float))
+        and not isinstance(value, bool)
+        and math.isfinite(value)
+    )
 
 
 def is_rate(value: Any) -> bool:
@@ -200,14 +209,14 @@ def _retirement_row(provider: str, row: Any, where: str, today: date) -> None:
 
 
 def _rates(row: dict[str, Any], where: str) -> None:
-    for key in _RATE_KEYS:
+    for key in RATE_KEYS:
         # A cached or write rate may be null: published as unknown.
         if key in row and (row[key] is not None or key in _REQUIRED_RATES):
             _rate(row[key], f"{where} {key}")
 
 
 def _tier(tier: Any, where: str) -> None:
-    _object(tier, where, ("up_to_input_tokens", *_RATE_KEYS))
+    _object(tier, where, ("up_to_input_tokens", *RATE_KEYS))
     _require(
         all(key in tier for key in _REQUIRED_RATES),
         f"{where} needs input and output rates",
@@ -224,7 +233,7 @@ def _price_row(provider: str, row: Any, where: str, today: date) -> None:
     _object(
         row,
         where,
-        ("as_of", "source_url", "pricing_tiers", "change", "note", *_RATE_KEYS),
+        ("as_of", "source_url", "pricing_tiers", "change", "note", *RATE_KEYS),
     )
     _provenance(row, where, today)
     _require(
@@ -242,7 +251,7 @@ def _price_row(provider: str, row: Any, where: str, today: date) -> None:
             _tier(tier, f"{where} pricing tier")
         require_tier_limits(tiers, f"{where} ")
     if "change" in row:
-        change = _object(row["change"], f"{where} change", ("from", *_RATE_KEYS))
+        change = _object(row["change"], f"{where} change", ("from", *RATE_KEYS))
         _date(change.get("from"), f"{where} change from")
         _rates(change, f"{where} change")
 

@@ -44,6 +44,7 @@ from .draft_classes import (
     order_decides,
     own_kind,
 )
+from .model_data import is_finite_number
 from .profiles import evaluate_consumer_response, evaluate_response
 from .redaction import redact_secrets
 from .scan.files import project_files
@@ -502,19 +503,11 @@ _HARMLESS_OPTIONS = {
 }
 
 
-def _is_number(value: Any) -> bool:
-    return (
-        isinstance(value, (int, float))
-        and not isinstance(value, bool)
-        and math.isfinite(value)
-    )
-
-
 def _bound(node: ast.expr | None) -> Any:
     """A limit's value; `-5` is a minus applied to a constant, not a constant."""
     if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub):
         value = constant_value(node.operand)
-        return -value if _is_number(value) else None
+        return -value if is_finite_number(value) else None
     return constant_value(node)
 
 
@@ -525,7 +518,7 @@ def _apply_bounds(
     handled: set[str] = set()
     for key, target in (("ge", "minimum"), ("le", "maximum")):
         bound = _bound(options.get(key))
-        if key in options and _is_number(bound) and kind in {"integer", "number"}:
+        if key in options and is_finite_number(bound) and kind in {"integer", "number"}:
             round_ = (
                 (math.ceil if key == "ge" else math.floor)
                 if kind == "integer"
@@ -535,7 +528,7 @@ def _apply_bounds(
             handled.add(key)
     for key, target in (("gt", "minimum"), ("lt", "maximum")):
         bound = _bound(options.get(key))
-        if key in options and _is_number(bound) and kind == "integer":
+        if key in options and is_finite_number(bound) and kind == "integer":
             schema[target] = (
                 math.floor(bound) + 1 if key == "gt" else math.ceil(bound) - 1
             )
@@ -1510,7 +1503,7 @@ class _SchemaMapper:
         for key in ("minimum", "maximum"):
             if key not in value or kind not in _APPLIES_TO[key]:
                 continue
-            if _is_number(value[key]):
+            if is_finite_number(value[key]):
                 out[key] = value[key]
             else:
                 dropped.append(key)

@@ -22,7 +22,7 @@ from .contracts import (
     value_fingerprint,
 )
 from .images import prepare_image_inputs
-from .model_data import is_token_limit
+from .model_data import RATE_KEYS, is_token_limit
 from .presets import SUPPORTED_PRESETS, expand_presets
 from .pricing import require_valid_prices, resolve_pricing
 from .profiles import PROFILE_ALIASES, normalize_profile_selector, select_profiles
@@ -245,10 +245,7 @@ _TIER = _settings(
     {
         "up_to_input_tokens": _or_null(_TOKEN_LIMIT),
         # Rates are checked once resolved, as the model's own are.
-        "input_cost_per_million": _anything,
-        "output_cost_per_million": _anything,
-        "cached_input_cost_per_million": _anything,
-        "cache_write_input_cost_per_million": _anything,
+        **dict.fromkeys(RATE_KEYS, _anything),
     }
 )
 _PRICING_METADATA = _settings(
@@ -297,12 +294,7 @@ _MODEL = _settings(
         # an owner's. Only their size is checked here: the lookup computes with
         # them.
         **dict.fromkeys(
-            (
-                "input_cost_per_million",
-                "output_cost_per_million",
-                "cached_input_cost_per_million",
-                "cache_write_input_cost_per_million",
-            ),
+            RATE_KEYS,
             # The lookup cannot convert a huge negative number either.
             _at_most(_anything, sys.float_info.max, smallest=-sys.float_info.max),
         ),

@@ -96,7 +96,9 @@ edited nor listed. An ID written as several joined strings, or only with a
 suffix such as `gpt-4o@001`, is reported but not edited
 (`reason: token_not_found`). With a date suffix, such as `gpt-4o@20250414`, and
 a retired or retiring ID before `@`, the reason is `alias_unmapped`, since
-Vertex AI sets its own dates.
+Vertex AI sets its own dates. A suffixed value on the same line as the plain ID,
+as in `["gpt-4o", "gpt-4o@20250414"]`, is listed with its own reason, also when
+the plain ID is swapped. The row names the ID before `@`.
 
 An ID that only names a model is left as it is and listed with
 `reason: not_used_as_model`: a dictionary or object key (also a TOML table

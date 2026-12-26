@@ -40,7 +40,7 @@ from .migrate import (
 from .migrate import load_json_object as _load_config
 from .redaction import redact_secrets
 from .retirements import is_old_row
-from .scan.audit import audit_source, scan_source
+from .scan.audit import VERTEX_DATE, audit_source, scan_source
 from .scan.files import display_path
 from .scan.formats import naming_spans, scan_positions
 
@@ -209,22 +209,25 @@ def _id_spans(
 ) -> tuple[
     dict[tuple[int, str], list[tuple[int, int]]],
     set[tuple[int, str]],
-    set[tuple[int, str]],
+    dict[tuple[int, str], set[str]],
 ]:
     """By line and ID, the spans to replace, where the ID is only a name, and
-    where it is written with an `@` suffix.
+    why each form written with an `@` suffix is not edited.
 
     Only text that is exactly the old ID is replaced: a longer ID, one with a
     suffix, or one written as several strings, is left alone. So is a key,
     comparison or lookup.
     """
     positions = []
-    suffixed = set()
+    suffixed: dict[tuple[int, str], set[str]] = {}
     for position in scan_positions(text, suffix):
         if position.kind != "reference":
             continue
         if text[position.end : position.end + 1] == "@":
-            suffixed.add((position.line, position.value))
+            dated = VERTEX_DATE.match(text, position.end)
+            suffixed.setdefault((position.line, position.value), set()).add(
+                "alias_unmapped" if dated else "token_not_found"
+            )
         elif text[position.start : position.end] == position.value:
             positions.append(position)
     names = naming_spans(text, suffix, [(p.start, p.end) for p in positions])
@@ -258,12 +261,12 @@ def _swap_text(
 def _names_kept(
     swaps: list[dict[str, Any]], skipped: list[dict[str, Any]], root: Path
 ) -> list[dict[str, Any]]:
-    """List an ID no swap edits: a key, comparison or lookup, or one written only
-    with a suffix. Keep the swaps of the rest, before the contract check.
+    """List what no swap edits: a key, comparison or lookup, and each form with a
+    suffix. Keep the swaps of the rest, before the contract check.
 
-    One line can hold both a name and a use. A file that cannot be read is left to `apply_swaps`.
+    One line can hold a use beside either. A file that cannot be read is left to `apply_swaps`.
     """
-    read: dict[str, tuple[Any, set[tuple[int, str]], set[tuple[int, str]]]] = {}
+    read: dict[str, tuple[Any, set[tuple[int, str]], dict[tuple[int, str], Any]]] = {}
     kept = []
     for swap in swaps:
         name = swap["path"]
@@ -276,17 +279,14 @@ def _names_kept(
             read[name] = _id_spans(text, path.suffix)
         used, named, suffixed = read[name]
         place = (swap["line"], swap["model"])
-        if place in suffixed and place not in used and place not in named:
-            skipped.append(
-                {k: swap[k] for k in ("path", "line", "model")}
-                | {"reason": "token_not_found"}
-            )
-            continue
+        reasons = sorted(suffixed.get(place, ()))
         if place in named:
-            skipped.append(
-                {k: swap[k] for k in ("path", "line", "model")} | {"reason": _NOT_USED}
-            )
-        if place in used or place not in named:
+            reasons.insert(0, _NOT_USED)
+        skipped.extend(
+            {k: swap[k] for k in ("path", "line", "model")} | {"reason": reason}
+            for reason in reasons
+        )
+        if place in used or not reasons:
             kept.append(swap)
     return kept
 

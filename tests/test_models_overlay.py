@@ -1631,3 +1631,13 @@ def test_init_usage_error_masks_a_credential_shaped_path(project, monkeypatch, c
     assert code == 2
     assert SECRET not in out + err
     assert "unrecognized arguments: --models-data [REDACTED]" in err
+
+
+def test_mcp_usage_error_masks_a_credential_shaped_path(project, capsys):
+    with pytest.raises(SystemExit) as exit_info:
+        mcp.main(["--workspace", ".", "--models-data", SECRET_PATH])
+
+    err = capsys.readouterr().err
+    assert exit_info.value.code == 2
+    assert SECRET not in err
+    assert "unrecognized arguments: --models-data [REDACTED]" in err

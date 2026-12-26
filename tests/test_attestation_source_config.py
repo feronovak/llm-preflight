@@ -312,3 +312,24 @@ def test_a_config_that_can_be_read_once_still_runs(tmp_path, flags):
         (result,) = (tmp_path / "results").glob("*.json")
         saved = json.loads(result.read_text())
         assert saved["source_config_sha256"] == settings.source_digest(path)
+
+
+@pytest.mark.parametrize(("edited", "expected"), [(False, 0), (True, 2)])
+def test_attest_follows_a_config_linked_into_another_folder(
+    monkeypatch, capsys, tmp_path, edited, expected
+):
+    """The prompt file sits beside the link, the config's own file does not."""
+    shared = tmp_path / "shared"
+    shared.mkdir()
+    target = _write(shared, CONFIG)
+    (shared / "greet.txt").unlink()
+    (tmp_path / "greet.txt").write_text("Say hello as JSON.")
+    (tmp_path / "benchmark.json").symlink_to(target)
+    result = _ran(monkeypatch, capsys, tmp_path)
+    if edited:
+        _change(target, lambda c: c.update(validation={"exact": "no"}))
+
+    code, err = _attest(monkeypatch, capsys, result)
+
+    assert code == expected, err
+    assert result.with_suffix(".preflight.json").exists() is not edited

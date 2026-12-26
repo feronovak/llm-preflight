@@ -544,7 +544,8 @@ def load_run_config(path: Path) -> dict[str, Any]:
     text = path.read_text(encoding="utf-8")
     config = load_config(path, text)
     config["_source_config_path"] = str(path.resolve())
-    config["_source_sha256"] = source_digest(path, text)
+    # `attest` gets only the resolved path, so files are digested beside it.
+    config["_source_sha256"] = source_digest(path.resolve(), text)
     return config
 
 

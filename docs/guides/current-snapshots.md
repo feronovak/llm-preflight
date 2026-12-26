@@ -366,10 +366,7 @@ llm-preflight examples/gemini-4-carbon.json --dry-run --json
 route to `gemini-4-carbon` at the same standard rates, so the example names
 `gemini-4-carbon`.
 
-The example's ceiling was sized for the introductory rates, which ended on
-2026-11-30. At the current rates `--dry-run` exits `2` until you review and raise
-the ceiling or lower the output cap; `--contract-check` still passes. Implicit
-cache discounts are applied only when usage reports a cache hit.
+Implicit cache discounts are applied only when usage reports a cache hit.
 
 ### Anthropic pricing and request updates in 2.19.1
 

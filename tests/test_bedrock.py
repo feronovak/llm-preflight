@@ -255,7 +255,14 @@ def test_init_provider_bedrock_refuses_with_example_hint(monkeypatch, tmp_path, 
     with pytest.raises(SystemExit) as caught:
         cli.main()
     assert caught.value.code == 2
-    assert "examples/bedrock-amazon-ergo-1.0.json" in capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert (
+        "https://github.com/feronovak/llm-preflight/blob/main/docs/guides/native-providers.md"
+        "#amazon-bedrock"
+    ) in err
+    assert "examples/" not in err
+    guide = Path("docs/guides/native-providers.md").read_text(encoding="utf-8")
+    assert "\n## Amazon Bedrock\n" in guide
     assert not target.exists()
 
 

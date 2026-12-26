@@ -312,8 +312,11 @@ def pair_hits(
         if read and read.again(position, "model"):
             return
         colon = past(text, entry.end())
+        # Asked first: a value read for every key takes quadratic time.
+        if not text.startswith(":", colon):
+            return
         found = pattern.match(text, past(text, colon + 1))
-        if not (text.startswith(":", colon) and found):
+        if not found:
             return
         position = past(text, found.end())
         if not text.startswith((",", "}"), position):

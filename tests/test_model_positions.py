@@ -1642,7 +1642,11 @@ def test_a_block_string_that_is_not_one_model_id_is_not_read(tmp_path, text):
     assert _ids(tmp_path, "c.yaml", text) == []
 
 
-@pytest.mark.parametrize("pair", ["`\\", '"\\'], ids=["backtick", "double-quote"])
+@pytest.mark.parametrize(
+    "pair",
+    ["`\\", '"\\', "\\\"model={'"],
+    ids=["backtick", "double-quote", "model-object"],
+)
 def test_escaped_quotes_in_a_script_line_take_linear_time(
     tmp_path, assert_linear_time, pair
 ):
@@ -2671,3 +2675,39 @@ def test_nested_and_unclosed_lists_take_linear_time(
     assert_linear_time(
         lambda text: _found(tmp_path, "c.yaml", text), lambda n: piece * n, 4_000
     )
+
+
+def test_a_line_with_many_keys_takes_linear_time(tmp_path, assert_linear_time):
+    assert_linear_time(
+        lambda text: _found(tmp_path, "a.yaml", text),
+        lambda n: "model: gpt-4o\n" + "a: [b], " * n + "\n",
+        4_000,
+    )
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        (
+            "args:\n  extra: one\n    [{a: b,\n  model: gpt-4o}]\n",
+            [(4, "gpt-4o"), (4, "gpt-4o}]")],
+        ),
+        ("note: |\n  words\nimage: app\nmodel: gpt-4o\n", [(4, "gpt-4o")]),
+        ("{% if x %}\nimage: app\n{% endif %}\nmodel: gpt-4o\n", [(4, "gpt-4o")]),
+        ("claude-3-opus:\n  image: app\n", [(1, "claude-3-opus:")]),
+        ("models:\n  image: app\n  other: gpt-4o\n", [(2, "app"), (3, "gpt-4o")]),
+        ("env:\n- name: MODEL\nimage: app\nvalue: gpt-4o\n", [(4, "gpt-4o")]),
+    ],
+    ids=[
+        "before-a-nested-list",
+        "after-a-block-string",
+        "inside-a-template-span",
+        "a-known-id-as-a-bare-key",
+        "below-a-listing-key",
+        "after-an-env-name",
+    ],
+)
+def test_ordinary_lines_change_no_position(text, expected):
+    found = scan_positions(text, ".yaml")
+
+    assert [(p.line, p.value) for p in found] == expected

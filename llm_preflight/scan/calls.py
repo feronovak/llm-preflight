@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import ast
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterator
 from dataclasses import dataclass, field, replace
 from typing import Any
 
@@ -797,16 +797,20 @@ def python_calls(text: str, outside: Outside = NOTHING_OUTSIDE) -> list[Call] | 
     return sorted(calls, key=lambda call: call.line)
 
 
-def imports_sdk(text: str, provider: str) -> bool:
-    """Whether a Python file imports an SDK of `provider`."""
-    modules = {s["module"] for s in python.SDK_SHAPES if s.get("provider") == provider}
-    if not any(module in text for module in modules):
-        return False
-    tree = parse_python(text)
+def imported_providers(text: str, seen: set[str]) -> set[str]:
+    """The providers whose SDK a Python file imports, but for those already `seen`."""
+    sdks = {
+        (shape["module"], provider)
+        for shape in python.SDK_SHAPES
+        if (provider := shape.get("provider"))
+        and provider not in seen
+        and shape["module"] in text
+    }
+    tree = parse_python(text) if sdks else None
     if tree is None:
-        return False
+        return set()
     imported = imported_names(relevant_nodes(tree))
-    return any(imports_module(imported, module) for module in modules)
+    return {provider for module, provider in sdks if imports_module(imported, module)}
 
 
 def _call(
@@ -881,23 +885,14 @@ def _may_count(call: Call) -> bool:
 
 
 def with_evidence(
-    calls: list[Call], references: list[dict[str, Any]], sources: Iterable[str]
+    calls: list[Call], references: list[dict[str, Any]], imported: set[str]
 ) -> list[Call]:
     """The calls, without those marked `needs_evidence` for a provider that no
     scanned file imports or names a model of.
 
-    `sources` are the texts of the scanned Python files.
+    `imported` are the providers whose SDK a scanned Python file imports.
     """
-    pending = {call.provider for call in calls if call.needs_evidence}
-    if not pending:
-        return calls
-    used = {item["provider"] for item in references}
-    texts = list(sources)
-    used |= {
-        provider
-        for provider in pending - used
-        if any(imports_sdk(text, provider) for text in texts)
-    }
+    used = imported | {item["provider"] for item in references}
     return [call for call in calls if not call.needs_evidence or call.provider in used]
 
 

@@ -293,7 +293,7 @@ def replacement_review_day(monkeypatch):
     """`migrate` names a replacement only until its retirement row goes stale."""
     reviewed = min(
         date.fromisoformat(retirements.PUBLIC_RETIREMENTS["anthropic", model]["as_of"])
-        for model in ("claude-opus-5-6", "claude-sonnet-5-6")
+        for model in ("claude-opus-4-5-20251101", "claude-sonnet-4-5-20250929")
     )
     monkeypatch.setattr(retirements, "today_utc", lambda: reviewed)
 

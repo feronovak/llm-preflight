@@ -369,12 +369,12 @@ def _prompt_file_error(path: Path, parsed: Any) -> ValueError | None:
     return None
 
 
-def _config(path: Path) -> dict[str, Any]:
-    from .config import load_prepared_config
+def _config(path: Path, *, run: bool = False) -> dict[str, Any]:
+    from .config import load_config, load_run_config, prepare_config
 
     parsed = _config_json(path)
     try:
-        return load_prepared_config(path)
+        return prepare_config((load_run_config if run else load_config)(path))
     except UnicodeDecodeError as exc:
         raise _prompt_file_error(path, parsed) or exc from exc
 
@@ -960,11 +960,9 @@ def _call(
         return _tool_result(report, standard=standard, summary=summary)
     if name == "run_preflight":
         from . import runner
-        from .config import record_source
 
         config_path = _path(arguments["config"], workspace)
-        config = _config(config_path)
-        record_source(config, config_path)
+        config = _config(config_path, run=True)
         # A mock row with this adapter gets a real client, which sends.
         if config.get("discovery") or any(
             model.get("provider") != "mock"

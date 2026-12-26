@@ -481,8 +481,11 @@ def _require_settings(config: dict[str, Any]) -> None:
             raise ValueError(f"{where} requires 'model'")
 
 
-def load_config(path: Path) -> dict[str, Any]:
-    config = json.loads(path.read_text(encoding="utf-8"))
+def load_config(path: Path, text: str | None = None) -> dict[str, Any]:
+    """The config at `path`, or in `text` when the file was already read."""
+    if text is None:
+        text = path.read_text(encoding="utf-8")
+    config = json.loads(text)
     validate_config_shape(config)
     config_dir = path.parent.resolve()
     for index, prompt in enumerate(config.get("prompts", [])):
@@ -496,13 +499,15 @@ def load_config(path: Path) -> dict[str, Any]:
     return config
 
 
-def source_digest(path: Path) -> str:
+def source_digest(path: Path, text: str | None = None) -> str:
     """Digest a config file as written, with the files it names beside it.
 
     Nothing is checked or filled in, so every version gives one config the same
     digest. Credential strings are masked, as in every fingerprint.
     """
-    written = json.loads(path.read_text(encoding="utf-8"))
+    if text is None:
+        text = path.read_text(encoding="utf-8")
+    written = json.loads(text)
     config_dir = path.parent.resolve()
     files = {name: _named_digest(config_dir, name) for name in _named_files(written)}
     return value_fingerprint({"config": without_credentials(written), "files": files})
@@ -531,10 +536,16 @@ def _named_digest(config_dir: Path, name: str) -> str | None:
         return None
 
 
-def record_source(config: dict[str, Any], path: Path) -> None:
-    """Note where a run's config was read and what it held."""
+def load_run_config(path: Path) -> dict[str, Any]:
+    """`load_config` for a run, noting where the config was read and what it held.
+
+    The file is read once: it may be a pipe, or be edited while it is loading.
+    """
+    text = path.read_text(encoding="utf-8")
+    config = load_config(path, text)
     config["_source_config_path"] = str(path.resolve())
-    config["_source_sha256"] = source_digest(path)
+    config["_source_sha256"] = source_digest(path, text)
+    return config
 
 
 def _prepare_config_image_inputs(

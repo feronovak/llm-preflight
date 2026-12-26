@@ -3,7 +3,10 @@
 import argparse
 import io
 import json
+import os
+import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -277,9 +280,7 @@ def test_attest_accepts_an_unchanged_config_run_with_some_models(
 ):
     other = {"provider": "mock", "model": "other", "response": "ok"}
     path = _write(tmp_path, {**PLAIN, "models": [*PLAIN["models"], other]})
-    config = settings.load_config(path)
-    settings.record_source(config, path)
-    config = settings.prepare_config(config)
+    config = settings.prepare_config(settings.load_run_config(path))
     config["models"] = config["models"][:1]
     result = tmp_path / "some.json"
     result.write_text(json.dumps(runner.run_benchmark(config)))
@@ -287,3 +288,27 @@ def test_attest_accepts_an_unchanged_config_run_with_some_models(
     assert _attest(monkeypatch, capsys, result)[0] == 0
     code, err = _attest(monkeypatch, capsys, result, "--config", path)
     assert code == 2 and "routes differ" in err
+
+
+@pytest.mark.parametrize("flags", [("--output-dir", "results"), ("--dry-run",)])
+def test_a_config_that_can_be_read_once_still_runs(tmp_path, flags):
+    text = json.dumps(PLAIN)
+    path = tmp_path / "benchmark.json"
+    path.write_text(text)
+
+    ran = subprocess.run(
+        [sys.executable, "-m", "llm_preflight", "/dev/stdin", *flags],
+        input=text,
+        capture_output=True,
+        text=True,
+        cwd=tmp_path,
+        env={**os.environ, "PYTHONPATH": str(Path(__file__).parents[1])},
+        timeout=60,
+        check=False,
+    )
+
+    assert ran.returncode in {0, 1, 3}, ran.stderr
+    if "--output-dir" in flags:
+        (result,) = (tmp_path / "results").glob("*.json")
+        saved = json.loads(result.read_text())
+        assert saved["source_config_sha256"] == settings.source_digest(path)

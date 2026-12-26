@@ -31,8 +31,8 @@ from ..config import (
     apply_smoke_mode,
     canonical_test_selector,
     load_config,
+    load_run_config,
     prepare_config,
-    record_source,
     require_prompt_selection,
     select_custom_prompt,
     validate_config_shape,
@@ -325,8 +325,7 @@ def execute(
             )
         if not (args.contract_check or args.change_plan):
             deferred_env_path = args.config
-        config = load_config(args.config)
-        record_source(config, args.config)
+        config = load_run_config(args.config)
     config = prepare_config(config, args.environment_name)
     if args.replay and not args.quick:  # `--quick` ignores `--replay`
         recorded = replay_result.get("selection")

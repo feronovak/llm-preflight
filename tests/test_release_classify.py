@@ -730,3 +730,18 @@ def test_pinned_hash_line_outside_the_action_does_not_qualify(tmp_path):
         _pinned_step(BASE_VERSION, NEW_HASH),
     )
     _assert_no(verdict, f"{GUIDE}: change is not a version substitution")
+
+
+def test_a_repin_of_the_real_action_qualifies(tmp_path):
+    text = (ROOT / "action.yml").read_text(encoding="utf-8")
+    pinned = re.search(r'PINNED_VERSION: "([^"]+)"', text)
+    digest = re.search(r'PINNED_SHA256: "([0-9a-f]{64})"', text)
+    assert pinned and digest
+    before = text.replace(pinned[1], PREVIOUS_VERSION)
+    after = _replace(
+        before.replace(PREVIOUS_VERSION, BASE_VERSION), digest[1], NEW_HASH
+    )
+
+    verdict = _repin_file(tmp_path, "action.yml", before, after)
+
+    assert verdict["reasons"] == []

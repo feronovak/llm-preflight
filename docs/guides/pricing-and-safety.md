@@ -96,7 +96,8 @@ and may add more, depending on the model behind it.
 Some settings leave both figures unknown, and a run with
 `max_estimated_cost_usd` is then refused:
 
-- an output limit that is not a positive whole number, such as `null` or `0`;
+- an output limit of zero or less (`null` or text is refused when the config
+  loads);
 - `cachedContent`, `previous_response_id` or `conversation` in
   `request.provider_options`, which add input the prompt does not show;
 - hosted search or other tools the provider runs, with fees or input that cannot

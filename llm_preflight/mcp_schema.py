@@ -104,8 +104,8 @@ def tools() -> list[dict[str, Any]]:
                 "description": "False when a native request check refuses a planned request, or the profile selection or request plan is invalid; see checks.",
             },
             "name": {
-                "type": ["string", "null", "number", "boolean", "object", "array"],
-                "description": "Configured label, preserved as accepted JSON metadata.",
+                "type": ["string", "null"],
+                "description": "Configured label; null when it is not set.",
             },
             "models": _COUNT,
             "checks": {

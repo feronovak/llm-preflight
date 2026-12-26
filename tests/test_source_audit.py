@@ -3,6 +3,7 @@ import json
 import os
 import shutil
 import subprocess
+import tracemalloc
 from datetime import date
 from pathlib import Path
 
@@ -935,3 +936,104 @@ def test_a_scan_leaves_the_garbage_collector_as_it_was(tmp_path, enabled):
         assert gc.isenabled() is enabled
     finally:
         (gc.enable if was else gc.disable)()
+
+
+def _calls_per_line(tmp_path, count_calls, name, text):
+    (tmp_path / name).write_text(text, encoding="utf-8")
+    audit_source(tmp_path, today=TODAY)  # imports and caches are not counted
+
+    calls = count_calls(lambda: audit_source(tmp_path, today=TODAY))
+
+    return calls / text.count("\n")
+
+
+def test_a_python_file_takes_few_calls_per_line(tmp_path, count_calls):
+    block = (
+        "def ask_{n}(client, prompt):\n"
+        '    params = {{"max_tokens": 10, "temperature": 0, "tag": "t-{n}"}}\n'
+        "    return client.items.create(name=prompt, size={n}, **params)\n"
+    )
+    text = "import anthropic\nmodel = 'gpt-4o'\n"
+    text += "".join(block.format(n=n) for n in range(300))
+
+    assert _calls_per_line(tmp_path, count_calls, "a.py", text) < 100
+
+
+def test_a_scan_runs_no_garbage_collection(tmp_path):
+    (tmp_path / "app.py").write_text(_python_calls(50), encoding="utf-8")
+    collections = []
+
+    def seen(phase, info):
+        collections.append(phase)
+
+    threshold = gc.get_threshold()
+    gc.callbacks.append(seen)
+    gc.set_threshold(200)
+    try:
+        audit_source(tmp_path, today=TODAY)
+    finally:
+        gc.set_threshold(*threshold)
+        gc.callbacks.remove(seen)
+
+    # One may run where the collector is turned on again, after the scan.
+    assert collections.count("start") <= 1
+
+
+def test_a_scan_does_not_keep_file_texts(tmp_path):
+    text = "# " + "x" * 500_000 + "\n"
+    for number in range(30):
+        (tmp_path / f"part_{number}.py").write_text(text, encoding="utf-8")
+    tracemalloc.start()
+    try:
+        before = tracemalloc.get_traced_memory()[0]
+        audit = audit_source(tmp_path, today=TODAY)
+        peak = tracemalloc.get_traced_memory()[1] - before
+    finally:
+        tracemalloc.stop()
+
+    assert audit["files_scanned"] == 30
+    assert peak < 10 * len(text), f"{peak / len(text):.1f} files held at once"
+
+
+_ASKS_WITH_A_CONSTANT = (
+    "import anthropic\nTEMP = 0\nclient = anthropic.Anthropic()\n"
+    "def ask():\n"
+    "    client.messages.create(model='claude-sonnet-5-6', temperature=TEMP)\n"
+)
+
+
+@pytest.mark.parametrize("second", [None, "def (:\n"], ids=["gone", "broken"])
+def test_a_file_lost_before_the_second_read_keeps_its_calls(
+    tmp_path, monkeypatch, second
+):
+    (tmp_path / "app.py").write_text(_ASKS_WITH_A_CONSTANT, encoding="utf-8")
+    (tmp_path / "set.py").write_text("import app\napp.TEMP = 1\n", encoding="utf-8")
+    read = Path.read_text
+    reads = []
+
+    def once(path, *args, **kwargs):
+        if path.name == "app.py":
+            reads.append(path)
+            if len(reads) > 1:
+                if second is None:
+                    raise FileNotFoundError(path)
+                return _ASKS_WITH_A_CONSTANT + second
+        return read(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", once)
+
+    audit = audit_source(tmp_path, today=TODAY)
+
+    assert len(reads) > 1
+    assert [(site["path"], site["line"]) for site in audit["call_sites"]] == [
+        ("app.py", 5)
+    ]
+
+
+def test_files_shown_under_one_name_keep_their_own_calls(tmp_path, non_utf8_file_names):
+    for name in (os.fsdecode(b"a\xff.py"), "a\\xff.py"):
+        (tmp_path / name).write_text(_ASKS_WITH_A_CONSTANT, encoding="utf-8")
+
+    audit = audit_source(tmp_path, today=TODAY)
+
+    assert [site["path"] for site in audit["call_sites"]] == ["a\\xff.py"] * 2

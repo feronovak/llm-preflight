@@ -4791,3 +4791,28 @@ def test_mcp_gate_reports_a_linked_folder_outside_the_workspace(
     assert "latest cannot be checked: it is a link" in content["why"]
     assert "gpt-gone" not in json.dumps(response)
     assert str(outside) not in json.dumps(response)
+
+
+@pytest.mark.parametrize("confirmed", [True, False], ids=["confirmed", "asked"])
+def test_run_preflight_refuses_an_unsupported_provider(
+    tmp_path, monkeypatch, confirmed
+):
+    _paid_config(
+        tmp_path,
+        models=[
+            {"provider": "openai", "model": "gpt-test"},
+            {"provider": "opnai", "model": "m"},
+        ],
+        discovery=[],
+    )
+    sent = []
+    monkeypatch.setattr(client, "open_public_url", lambda *a, **k: sent.append(1))
+    monkeypatch.setattr("urllib.request.urlopen", lambda *a, **k: sent.append(1))
+    arguments = {"confirm_paid_run": True} if confirmed else {}
+
+    result = _paid_call(tmp_path, arguments=arguments)
+
+    assert result["isError"] is True
+    assert "unsupported provider 'opnai'" in result["content"][0]["text"]
+    assert sent == []
+    assert not (tmp_path / "results").exists()

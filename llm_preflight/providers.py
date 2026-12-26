@@ -102,6 +102,13 @@ def unsupported_provider(model: dict[str, Any]) -> str | None:
     return f"unsupported provider {provider!r}; choose {', '.join(sorted(known))}"
 
 
+def require_supported_providers(config: dict[str, Any]) -> None:
+    """Refuse a config with a model no client can send to, before any request."""
+    for model in config.get("models", []):
+        if message := unsupported_provider(model):
+            raise ValueError(message)
+
+
 def bedrock_region(base_url: object) -> str | None:
     """The AWS Region of a keyed bedrock-runtime Chat Completions route, else None."""
     if not isinstance(base_url, str):

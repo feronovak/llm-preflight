@@ -1770,3 +1770,19 @@ def test_compare_results_warns_when_no_model_is_in_both(before, after, ok, warne
         )
     )
     assert (diff["ok"], NOTHING_COMPARED in diff["warnings"]) == (ok, warned)
+
+
+@pytest.mark.parametrize("stopped", ["baseline", "current"])
+def test_compare_results_fails_when_only_one_run_stopped(stopped):
+    results = {
+        side: {"models": [{"name": "candidate", "summary": _summary(1.0, 0.01, 1.0)}]}
+        for side in ("baseline", "current")
+    }
+    results[stopped]["cancelled"] = True
+
+    diff = compare_results(results["baseline"], results["current"])
+
+    assert diff["ok"] is False
+    assert (
+        "a stopped run is incomplete and cannot pass a comparison" in (diff["warnings"])
+    )

@@ -10,7 +10,7 @@ import sys
 import time
 from contextlib import contextmanager
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NoReturn
 
 from . import __version__, constants, mcp_schema
 from .redaction import FILE_CREDENTIALS, redact_secrets
@@ -1129,10 +1129,14 @@ def _print_error(code: int, message: str) -> None:
     )
 
 
+class _Parser(argparse.ArgumentParser):
+    def error(self, message: str) -> NoReturn:
+        # The message repeats arguments, so a key pasted as one is masked.
+        super().error(str(redact_secrets(message)))
+
+
 def main(argv: list[str] | None = None, prog: str | None = None) -> None:
-    parser = argparse.ArgumentParser(
-        prog=prog, description="Local LLM Preflight MCP server"
-    )
+    parser = _Parser(prog=prog, description="Local LLM Preflight MCP server")
     parser.add_argument("--workspace", type=Path, required=True)
     for flag, metavar in (("--allow-host", "HOST"), ("--allow-key-env", "NAME")):
         parser.add_argument(

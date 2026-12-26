@@ -348,7 +348,7 @@ regression; incompatible results mark every row `incompatible`. A non-empty `reg
 a current result whose own decision is `fail`, for example because an added
 model failed: `ok` is then `false` and `warnings` says so. When no model is in
 both results, `warnings` holds `nothing was compared: no model is in both
-results`. When neither result has a model, `ok` is also `false`.
+results` and `ok` is `false`.
 
 ## Source audit JSON
 

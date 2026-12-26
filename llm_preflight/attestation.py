@@ -251,9 +251,12 @@ def _require_config_that_ran(
             if may_be_older
             else ""
         )
+        *others, last = differing
+        parts = f"{', '.join(others)} and {last}" if others else last
+        verb = "differs" if differing == ["contract"] else "differ"
         raise ValueError(
-            f"the result did not run {config_path}: its {', '.join(differing)} "
-            f"differ; pass the config that the result ran, as it was then{hint}"
+            f"the result did not run {config_path}: its {parts} "
+            f"{verb}; pass the config that the result ran, as it was then{hint}"
         )
     if unrecorded:
         raise ValueError(

@@ -1875,7 +1875,7 @@ def test_main_json_with_baseline_emits_one_parseable_document(
 
     assert exc_info.value.code == 3
     output = json.loads(capsys.readouterr().out)
-    assert output["baseline_diff"]["ok"] is True
+    assert output["baseline_diff"]["ok"] is False
 
 
 @pytest.mark.usefixtures("own_results")
@@ -1888,9 +1888,6 @@ def test_main_json_with_failing_baseline_emits_evidence_before_ci_exit(
         '{"prompt":"Reply with ok.","models":[{"provider":"mock","model":"local"}],"warmups":0,"repetitions":1}'
     )
     baseline.write_text('{"models": []}')
-    monkeypatch.setattr(
-        "llm_preflight.compare.compare_results", lambda *_: {"ok": False, "models": []}
-    )
     monkeypatch.setattr(
         sys,
         "argv",
@@ -6047,13 +6044,25 @@ def test_verify_names_a_record_nested_too_deeply(tmp_path, monkeypatch, capsys):
     assert f"error: {record}: the record is nested more than" in captured.err
 
 
+ONE_PASSING_MODEL = {
+    "models": [
+        {"name": "m", "summary": {"success_rate": 1.0, "valid_output_rate": 1.0}}
+    ]
+}
+
+
+@pytest.mark.parametrize(
+    "after", [{"models": []}, ONE_PASSING_MODEL], ids=["empty", "model"]
+)
 @pytest.mark.parametrize("flags", [(), ("--json",)], ids=["text", "json"])
-def test_diff_ci_fails_when_neither_result_has_a_model(
-    tmp_path, monkeypatch, capsys, flags
+def test_diff_ci_fails_when_no_model_is_in_both(
+    tmp_path, monkeypatch, capsys, flags, after
 ):
     empty = tmp_path / "empty.json"
     empty.write_text('{"models": []}')
-    arguments = ("--diff", str(empty), str(empty), *flags)
+    current = tmp_path / "current.json"
+    current.write_text(json.dumps(after))
+    arguments = ("--diff", str(empty), str(current), *flags)
 
     code, captured = _run_main(monkeypatch, capsys, *arguments, "--ci")
 

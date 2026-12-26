@@ -3990,3 +3990,192 @@ def test_a_nested_class_is_found_up_a_long_chain_of_bases(tmp_path):
     report = build_report(_files(tmp_path, {"app.py": app}))
 
     assert report["target"]["name"] == "Reply"
+
+
+_STRIPPED = 'text.removeprefix("```json").removesuffix("```")'
+
+
+def _parsing(function: str, module: str, reply: str = "text") -> str:
+    return (
+        f"def {function}(text):\n    from {module} import Reply\n"
+        f"    return Reply.model_validate_json({reply})\n\n"
+    )
+
+
+def _listing(function: str, imported: str, name: str = "Reply") -> str:
+    return (
+        f"def {function}(text):\n    {imported}\n"
+        f"    return TypeAdapter(list[{name}]).validate_json(text)\n\n"
+    )
+
+
+_ADAPTER = "from pydantic import TypeAdapter\n\n"
+
+
+@pytest.mark.parametrize("target", ["v1.py:Reply", "v2.py:Reply"])
+def test_a_target_drafts_when_ambiguous_call_sites_disagree_on_shape(tmp_path, target):
+    app = _ADAPTER + _listing("one", "from v1 import Reply") + _parsing("two", "v2")
+    root = _versions(tmp_path, app)
+
+    report = build_report(root, target)
+
+    assert report["ok"] is True
+    assert _schema(report)["type"] == "object"
+
+
+def test_a_call_site_of_one_class_sets_the_shape_over_ambiguous_ones(tmp_path):
+    app = (
+        _ADAPTER
+        + _listing("first", "from v1 import Reply as First", "First")
+        + _parsing("one", "v1")
+        + _parsing("two", "v2")
+    )
+
+    report = build_report(_versions(tmp_path, app), "v1.py:Reply")
+
+    assert _schema(report)["type"] == "array"
+
+
+@pytest.mark.parametrize(
+    ("first", "second", "consumer"),
+    [
+        (_STRIPPED, "text", None),
+        ("text", _STRIPPED, None),
+        (_STRIPPED, _STRIPPED, "fenced_ok"),
+    ],
+    ids=["first-strips", "second-strips", "both-strip"],
+)
+def test_a_target_takes_a_parser_only_when_ambiguous_call_sites_agree(
+    tmp_path, first, second, consumer
+):
+    app = _parsing("one", "v1", first) + _parsing("two", "v2", second)
+
+    report = build_report(_versions(tmp_path, app), "v2.py:Reply")
+
+    assert report["ok"] is True
+    assert report["consumer"]["value"] == consumer
+
+
+_PARSE = "def read(text):\n    return Reply.model_validate_json(text)\n"
+
+
+@pytest.mark.parametrize(
+    ("imports", "listed"),
+    [
+        ("from v2 import Reply\nfrom v1 import *\n", ["v1.py:3", "v2.py:3"]),
+        ("from v1 import Reply\nfrom lib import Reply\n", ["v1.py:3"]),
+        ("from lib import Reply\nfrom v1 import *\n", ["v1.py:3"]),
+        ("from v1 import Reply\nfrom empty import Reply\n", ["v1.py:3"]),
+        (
+            (
+                "try:\n    from v1 import *\nexcept ImportError:\n"
+                "    from v2 import Reply\n"
+            ),
+            ["v1.py:3", "v2.py:3"],
+        ),
+    ],
+    ids=["star", "unread", "unread-and-star", "no-such-class", "star-first"],
+)
+def test_an_unread_or_star_import_is_another_meaning(tmp_path, imports, listed):
+    root = _versions(tmp_path, imports + _PARSE, {"empty.py": "x = 1\n"})
+
+    report = build_report(root)
+
+    assert report["ok"] is False
+    assert _listed(report) == listed
+    assert "--target FILE:NAME" in report["todo"][0]
+
+
+@pytest.mark.parametrize(
+    "imports",
+    [
+        "from s1 import Status\nfrom lib import Status\n",
+        "from s1 import Status\nfrom s2 import *\n",
+    ],
+    ids=["unread", "star"],
+)
+def test_a_field_type_with_an_unread_or_star_meaning_is_not_inferred(tmp_path, imports):
+    root = _files(
+        tmp_path,
+        {
+            "s1.py": _STATUS.format("a"),
+            "s2.py": _STATUS.format("b"),
+            "app.py": imports + _PYDANTIC + _HOLDER,
+        },
+    )
+
+    report = build_report(root, "app.py:Holder")
+
+    assert _reasons(report) == [("Status", _SEVERAL)]
+
+
+def test_a_base_that_an_unread_import_may_mean_is_not_drafted(tmp_path):
+    imports = "from v1 import Reply\nfrom lib import Reply\n\n"
+    root = _versions(tmp_path, imports + _SUB + _PARSE_SUB)
+
+    report = build_report(root)
+
+    assert report["ok"] is False
+    assert [item["name"] for item in report["candidates"]] == ["Sub"]
+
+
+def test_a_nested_class_of_a_name_also_imported_unread_is_not_drafted(tmp_path):
+    app = (
+        "from v1 import Outer\nfrom lib import Outer\n\n"
+        "def read(text):\n    return Outer.Reply.model_validate_json(text)\n"
+    )
+
+    report = build_report(_outers(tmp_path, app))
+
+    assert report["ok"] is False
+    assert _listed(report) == ["v1.py:4"]
+
+
+@pytest.mark.parametrize(
+    "imports",
+    [
+        "from v1 import *\nfrom v1 import Reply\n",
+        "from typing import *\nfrom v1 import Reply\n",
+        "from empty import *\nfrom v1 import Reply\n",
+        "try:\n    from v1 import Reply\nexcept ImportError:\n    from v2 import *\n",
+        (
+            "try:\n    from v1 import Reply\nexcept ImportError:\n"
+            "    from lib import Reply\n"
+        ),
+        "from v1 import Reply\nfrom back import Reply\n",
+    ],
+    ids=[
+        "same-class",
+        "unread-star",
+        "star-without-it",
+        "star-fallback",
+        "unread-fallback",
+        "import-cycle",
+    ],
+)
+def test_one_class_behind_a_name_is_still_drafted(tmp_path, imports):
+    root = _versions(
+        tmp_path,
+        imports + _PARSE,
+        {"empty.py": "x = 1\n", "back.py": "from app import Reply\n"},
+    )
+
+    report = build_report(root)
+
+    assert list(_schema(report)["properties"]) == ["old"]
+
+
+def test_a_fallback_import_in_every_function_is_read_quickly(tmp_path):
+    app = "".join(
+        f"def f{n}(text):\n    try:\n        from v1 import Reply\n"
+        "    except ImportError:\n        from v2 import Reply\n"
+        "    return Reply.model_validate_json(text)\n\n"
+        for n in range(2000)
+    )
+    root = _versions(tmp_path, app)
+    started = time.monotonic()
+
+    report = build_report(root)
+
+    assert time.monotonic() - started < 5
+    assert list(_schema(report)["properties"]) == ["old"]

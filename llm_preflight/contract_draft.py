@@ -134,7 +134,7 @@ class _Site:
     shape: str
     scope: ast.AST
     module: ast.Module
-    classes: list[Class]  # what the name can mean
+    classes: list[Class | None]  # what the name can mean
 
 
 @dataclass
@@ -277,7 +277,7 @@ def _sites(reader: _Reader, index: Index) -> list[_Site]:
                     references.append(class_reference(func.value.args[0]))
             for name, shape in references:
                 found = classes_named(index, name, file, at) if name else []
-                if any(cls.kind for cls in found):
+                if any(cls and cls.kind for cls in found):
                     sites.append(
                         _Site(file, call.lineno, name, shape, scope, tree, found)
                     )
@@ -448,13 +448,16 @@ def _fence_handling(node: ast.Call, patterns: set[str], reply: set[str]) -> str 
     return None
 
 
-def _consumer(site: _Site) -> tuple[str | None, str | None]:
+def _consumer(
+    site: _Site, patterns: set[str] | None = None
+) -> tuple[str | None, str | None]:
     """The parser the call site's function applies to the response text."""
     calls = [n for n in _scope_nodes(site.scope) if isinstance(n, ast.Call)]
     parsers = [call for call in calls if _is_parser_call(call)]
     if not parsers:
         return None, None
-    patterns = _fence_patterns(site.module)
+    if patterns is None:
+        patterns = _fence_patterns(site.module)
     reply = _reply_names(parsers, site.scope, patterns)
     for node in calls:
         handling = _fence_handling(node, patterns, reply)
@@ -1840,7 +1843,7 @@ def _candidates(
     found: dict[tuple[str, int, str], tuple[Class, str, list[_Site]]] = {}
     for site in sites:
         for cls in site.classes:
-            if cls.kind:
+            if cls and cls.kind:
                 key = (cls.file, cls.node.lineno, site.shape)
                 found.setdefault(key, (cls, site.shape, []))[2].append(site)
     return found
@@ -1869,9 +1872,32 @@ def _explicit(
     chosen: list[tuple[Class, str, list[_Site]]] = []
     for cls in sorted(options, key=lambda c: c.node.lineno):
         own = [site for site in sites if any(item is cls for item in site.classes)]
-        for shape in sorted({site.shape for site in own}) or ["object"]:
+        # A site that can mean several classes says less than one that cannot.
+        sure = {site.shape for site in own if len(site.classes) == 1}
+        shapes = sure or {site.shape for site in own}
+        if not sure and len(shapes) > 1:
+            own, shapes = [], set()
+        for shape in sorted(shapes) or ["object"]:
             chosen.append((cls, shape, [s for s in own if s.shape == shape]))
     return chosen
+
+
+def _parser(sites: list[_Site]) -> tuple[str | None, str | None]:
+    """The reply parser of the call sites, and where it stands.
+
+    Sites that can each mean several classes give one only when all agree.
+    """
+    sure = [site for site in sites if len(site.classes) == 1]
+    if sure:
+        return next((item for item in map(_consumer, sure) if item[0]), (None, None))
+    # Each function, and the patterns of each module, are read once.
+    modules = {id(site.module): site.module for site in sites}
+    patterns = {key: _fence_patterns(tree) for key, tree in modules.items()}
+    scopes = {id(site.scope): site for site in sites}.values()
+    found = [_consumer(site, patterns[id(site.module)]) for site in scopes]
+    if len({value for value, _ in found}) != 1:
+        return None, None
+    return found[0]
 
 
 def _empty_report(reader: _Reader, candidates: list[dict[str, Any]]) -> dict[str, Any]:
@@ -1982,17 +2008,14 @@ def _draft(
         return report
     if shape == "list":
         schema = {"type": "array", "items": schema}
-    sites = found
-    consumer, source = next(
-        ((value, src) for value, src in map(_consumer, sites) if value), (None, None)
-    )
+    consumer, source = _parser(found)
     validation: dict[str, Any] = {"json_schema": schema}
     if consumer is not None:
         validation["consumer"] = consumer
         if consumer != "raw_json":
             validation["allow_fenced_json"] = True
     report["consumer"] = {"value": consumer, "source": source}
-    anchor = sites[0] if sites else None
+    anchor = found[0] if found else None
     fallback = (
         f"{anchor.file}:{anchor.line}" if anchor else f"{cls.file}:{cls.node.lineno}"
     )

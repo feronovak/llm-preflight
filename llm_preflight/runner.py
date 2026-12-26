@@ -143,7 +143,6 @@ class RunControl:
         # Models and discovery notes the budget was checked against.
         self.resolved = resolved
         self.stop = threading.Event()
-        self.capability_probe = False
         self.signum: int | None = None
         self.deadline = float("inf")
         self.planned = self.finished = self.unanswered = 0
@@ -414,7 +413,6 @@ def _execute(
     control: RunControl,
     save_responses: bool | str,
     on_complete: Callable[[dict[str, Any], dict[str, Any]], None] | None = None,
-    observe: Callable[[str, dict[str, Any], dict[str, Any]], None] | None = None,
 ) -> list[dict[str, Any]]:
     samples: list[dict[str, Any]] = []
 
@@ -424,8 +422,6 @@ def _execute(
         sample["quality_score"] = _judge(sample, case["evaluator"])
         if level is not None:
             sample["concurrency"] = level
-        if observe:
-            observe(case["id"], case["evaluator"], dict(sample))
         failed_output = not sample["ok"] or not sample.get("valid_output", True)
         if (save_responses != "failures" and not save_responses) or (
             save_responses == "failures" and not failed_output
@@ -471,10 +467,6 @@ def _run_prompt(
     prompt: str,
     options: dict[str, Any],
     report_sample: Callable[[dict[str, Any], str], None],
-    observe_sample: Callable[
-        [dict[str, Any], str, dict[str, Any], dict[str, Any]], None
-    ]
-    | None,
     control: RunControl,
 ) -> list[dict[str, Any]]:
     """The measured samples of a prompt run for one model."""
@@ -483,13 +475,6 @@ def _run_prompt(
 
     def record(sample: dict[str, Any], _tag: None) -> None:
         _judge(sample, evaluator)
-        if observe_sample:
-            observe_sample(
-                model,
-                str(config.get("prompt_name") or "prompt"),
-                evaluator,
-                dict(sample),
-            )
         report_sample(sample, config.get("prompt_name", "config-prompt"))
         if not _should_keep_response(config, sample):
             sample.pop("response", None)
@@ -552,7 +537,6 @@ def _run_profiles(
     control: RunControl,
     on_complete: Callable[[dict[str, Any], str], None] | None = None,
     keep_mistral_top_p: bool = False,
-    observe: Callable[[str, dict[str, Any], dict[str, Any]], None] | None = None,
 ) -> list[dict[str, Any]]:
     repetitions = run_counts(config)[2]
     save_responses = config.get("save_responses", False)
@@ -593,7 +577,6 @@ def _run_profiles(
                     control,
                     save_responses=save_responses,
                     on_complete=progress_callback,
-                    observe=observe,
                 )
                 samples.extend(level_samples)
                 by_concurrency.append(
@@ -615,7 +598,6 @@ def _run_profiles(
                 control,
                 save_responses=save_responses,
                 on_complete=progress_callback,
-                observe=observe,
             )
             by_concurrency = None
 
@@ -691,12 +673,7 @@ def run_benchmark(
     profile_selector: str | None = None,
     progress: Callable[[dict[str, Any]], None] | None = None,
     selection: Mapping[str, Any] | None = None,
-    observe_sample: Callable[
-        [dict[str, Any], str, dict[str, Any], dict[str, Any]], None
-    ]
-    | None = None,
     control: RunControl | None = None,
-    capability_probe: bool = False,
 ) -> dict[str, Any]:
     """Run the benchmark and return its result.
 
@@ -706,9 +683,6 @@ def run_benchmark(
     run checked; it holds names only, never values. The result also records
     the GitHub Actions run it ran in, if any.
 
-    `observe_sample(model, case_id, evaluator, sample)` is an internal hook for
-    the canary. It sees a copy of each measured sample, response included,
-    before the runner drops the response; it cannot change the result.
     `control` is `paid_run`'s; with it, a stop request ends the run early.
     """
     identity = _run_identity()
@@ -741,7 +715,6 @@ def run_benchmark(
     models_result: list[dict[str, Any]] = []
     stoppable = control is not None
     control = control or RunControl()
-    control.capability_probe = capability_probe
     control.keep_response = functools.partial(_should_keep_response, config)
     if control.resolved:
         resolved, discovery_notes = control.resolved
@@ -788,13 +761,7 @@ def run_benchmark(
         client: Any
         try:
             client = create_client(model, timeout)
-            if capability_probe:
-                # The probe asks whether the model answers text, and its few
-                # tokens can run out.
-                client.accept_length_stop()
         except (OSError, ValueError) as exc:
-            if capability_probe:
-                raise  # a model that cannot be called ends the probe
             client = _UnavailableClient(model, exc)
         if stoppable:
             client.stop = control.stop
@@ -844,9 +811,6 @@ def run_benchmark(
                 control,
                 on_complete=report_sample,
                 keep_mistral_top_p=needs_mistral_top_p(models),
-                observe=(
-                    functools.partial(observe_sample, model) if observe_sample else None
-                ),
             )
             if profiles
             else []
@@ -868,7 +832,6 @@ def run_benchmark(
                 prompt,
                 request_options,
                 report_sample,
-                observe_sample,
                 control,
             )
         model_result = {
@@ -1066,8 +1029,6 @@ def _build_result(
     }
     if cancelled:
         result["cancelled"] = cancelled
-    if control.capability_probe:
-        result["capability_probe"] = True
     if config.get("_source_config_path"):
         result["source_config_path"] = config["_source_config_path"]
     result["decision"] = build_decision(result)
@@ -1154,13 +1115,10 @@ def paid_run(
     selection: Mapping[str, Any] | None = None,
     progress: Callable[[dict[str, Any]], None] | None = None,
     resolved: tuple[list[dict[str, Any]], list[dict[str, str]]] | None = None,
-    before_requests: Callable[[], None] | None = None,
-    **run_options: Any,
 ) -> tuple[dict[str, Any], Path | None]:
     """The one way to a paid run: check the budget, lock, run and save.
 
-    `before_requests` runs under the folder lock; what it raises sends nothing.
-    `run_options` are `run_benchmark`'s own. Each finished request is appended
+    Each finished request is appended
     to a partial file, deleted once the result is saved. Raises `RunStopped`
     after a signal and `SaveFailed` when the result cannot be written; both
     carry the redacted result.
@@ -1187,8 +1145,6 @@ def paid_run(
             partial = PrivateLines(output_dir / f"{stem}.partial.jsonl")
             control.partial = partial
         try:
-            if before_requests:
-                before_requests()
             with _stop_on_signals(control):
                 result = redact_result(
                     run_benchmark(
@@ -1197,7 +1153,6 @@ def paid_run(
                         selection=selection,
                         progress=progress,
                         control=control,
-                        **run_options,
                     )
                 )
                 if partial:

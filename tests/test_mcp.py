@@ -257,7 +257,6 @@ def test_standard_mcp_describes_safe_tools_and_exposes_the_safe_workflow(tmp_pat
         "pricing_fingerprint",
         "pricing_warnings",
         "pricing_coverage",
-        "smoke_eligibility",
         "retirements",
         "benchmark",
         "tests",
@@ -375,11 +374,6 @@ def test_discover_and_mock_tools_are_modern_and_read_only(tmp_path):
         "undated": 0,
         "stale": 0,
         "unknown": 0,
-    }
-    assert plan["result"]["structuredContent"]["smoke_eligibility"]["summary"] == {
-        "discovered": 1,
-        "eligible": 0,
-        "needs_review": 1,
     }
 
 

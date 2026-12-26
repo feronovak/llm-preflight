@@ -884,7 +884,7 @@ same content.
 4. Run the selected comparison only after the plan is reviewed. Keep its
    result and compare it with a compatible baseline in your own environment.
    An engineer then decides whether to add a model to that project's approved
-   list. The [catalogue guide](model-catalog.md) shows this workflow.
+   list.
 
 LLM Preflight's unit suite uses deterministic fixtures for provider protocols,
 validators, and decision behavior. These live model observations belong in an

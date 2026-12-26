@@ -200,14 +200,7 @@ new illustrations.
 | `docs/images/measured-models-2026-10-29.svg` | Previous measured results, 1280×1516; 19 rows | Retained October 29 aggregates; unchanged for older links |
 | `docs/images/measured-models.svg` | Historical measured results, 1280×946 | Retained October 14/earlier summary; unchanged for older documentation links |
 | `docs/images/contract-check-session.gif` and `.mp4` | Current terminal, 1248 × 996; about 23 seconds | Actual local contract-check pass/reject/fix session; follow terminal rules above |
-| `docs/images/default-template-evidence-session.gif` and `.mp4` | Current terminal, 1248 × 996; about 30 seconds | Actual init/default interactive mock and CLI JSON session; refreshed for 2.22.2 evidence-aware summary |
-| `docs/images/contract-break.svg` | Product report card, 600 × 392 | `python3 -m llm_preflight report examples/reports/schema-break.json --format svg` |
 | `docs/images/readme-demo.gif` | Legacy terminal, 1100 × 720 | Historical mock recording; preserve bytes, use the approved current demo for new placements |
-| `docs/images/interactive-demo.gif` | Legacy terminal, 1100 × 720 | Historical paid comparison; preserve its original scope and bytes |
-| `tests/fixtures/cards/pass.svg` | Product card, 600 × 496 | Golden output of `tests/test_reporting.py` |
-| `tests/fixtures/cards/fail.svg` | Product card, 600 × 514 | Golden output of `tests/test_reporting.py` |
-| `tests/fixtures/cards/inconclusive.svg` | Product card, 600 × 432 | Golden output of `tests/test_reporting.py` |
-| `tests/fixtures/cards/expired.svg` | Product card, 600 × 418 | Golden output of `tests/test_reporting.py` |
 | `examples/vision/order-4821.png` | Fixed vision input, 1254 × 1254 | Test/example input; do not recolor, restyle or replace as a visual cleanup |
 
 Historical demos are not fully specified by the current font/palette profile;

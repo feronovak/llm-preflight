@@ -62,41 +62,7 @@ it is inconclusive, resolve the blocking warnings and missing evidence before
 proposing approval. Use [CI and JSON output](../automation/ci.md) for baseline
 comparison commands and exits.
 
-## Maintain approved models
-
-For a recurring provider-model review, use the catalogue lifecycle—not a
-runtime `discovery` config directly. It creates an ignored local workspace,
-keeps temporary candidates separate from permanent approved models, and uses
-the normal interactive benchmark screen for the paid run.
-
-```bash
-llm-preflight catalog init
-llm-preflight catalog refresh benchmarks/watch.json
-# Only if the catalogue says a model "Needs one probe":
-llm-preflight catalog probe benchmarks/watch.json
-llm-preflight catalog prepare benchmarks/watch.json \
-  --against benchmarks/approved.json --output benchmarks/candidates.json
-llm-preflight benchmarks/candidates.json --migration-check --dry-run
-# Paid only after reviewing the interactive plan and confirming:
-llm-preflight benchmarks/candidates.json --interactive \
-  --approve-to benchmarks/approved.json
-```
-
-Refresh is metadata-only. A probe is one confirmed, minimal request for a text
-candidate; it is optional and may be billable. `prepare` then offers only models
-known to be compatible with the generic text benchmark, and writes them into the
-plan after your approved models, which the run calls too.
-
-To run your permanent baseline later, create its runnable test plan with
-`catalog test WATCH --approved APPROVED --output CONFIG`, then run that config
-interactively. To retire a permanent model, use `models remove PROVIDER:MODEL
---approved APPROVED`; it asks for confirmation and retains past evidence.
-
-See [Model watch and approval](model-catalog.md) for the full first-run and
-re-review process. `watch-new` is retained only for compatibility with older
-scripts until [3.0.0](../reference/cli.md#removed-in-300).
-
-## Discovery and interactive selection
+## Discovery
 
 Use `discovery` in a config to resolve provider catalogs at run time. Every
 source requires a positive `limit` as a cost-safety control.
@@ -111,14 +77,9 @@ source requires a positive `limit` as a cost-safety control.
 
 ```bash
 llm-preflight benchmark.auto.example.json --catalog
-llm-preflight benchmark.auto.example.json --interactive
 ```
 
-Interactive benchmark mode presents a run plan before confirmation. Model
-selections can be numbers, a provider such as `openai`, or a provider family
-such as `openrouter/qwen`. It is for a benchmark run; use `catalog probe` only
-for the separate one-request compatibility check described in the catalogue
-tutorial.
+`--catalog` lists the models a run would call, without calling any.
 
 ## Fast checks
 
@@ -159,8 +120,6 @@ status. See [CI and JSON output](../automation/ci.md) for automation recipes.
 llm-preflight --diff results/old.json results/new.json
 llm-preflight benchmark.json --baseline results/old.json --ci
 llm-preflight --replay results/run.json
-llm-preflight benchmark.json --tests all --matrix
-llm-preflight benchmark.auto.json --changed-since catalog.json --dry-run
 ```
 
 With `--json`, `--baseline` emits one JSON result document with the comparison
@@ -171,8 +130,7 @@ Without `--trust-result-routes`, if that configuration cannot be read at its
 recorded path (moved, or reached through a symbolic link), no env file is
 loaded; see [results](../reference/results.md).
 
-`--changed-since` runs only discovered models absent from a previous catalog
-snapshot. Set `max_requests` and `max_estimated_cost_usd` in a config to stop
+Set `max_requests` and `max_estimated_cost_usd` in a config to stop
 surprise spend before requests are sent; a cost ceiling requires complete
 pricing for every selected model.
 
@@ -196,18 +154,9 @@ See [configuration](../reference/configuration.md) for aliases and environment o
   `llm-preflight benchmark.json --dry-run`.
 - **Review Git changes:** `llm-preflight benchmark.json --change-plan` proposes
   checks from static signals; it does not authorize execution.
-- **Discover a candidate:** refresh metadata, prepare a plan and preview it:
-
-  ```bash
-  llm-preflight catalog refresh benchmarks/watch.json
-  llm-preflight catalog prepare benchmarks/watch.json \
-    --against benchmarks/approved.json --output benchmarks/candidates.json
-  llm-preflight benchmarks/candidates.json --migration-check --dry-run
-  ```
-
-  Create the watch/approved files first with the
-  [model catalog guide](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/model-catalog.md).
-  Catalog probes are a separate, potentially billable step.
+- **Discover a candidate:** `llm-preflight benchmark.auto.json --catalog` lists
+  the discovered models; put the ones you want in a config and preview it with
+  `--dry-run`.
 
 ## Change a model safely
 

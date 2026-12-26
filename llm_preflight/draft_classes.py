@@ -356,10 +356,9 @@ def classes_named(
     if prefix:
         outers = classes_named(index, prefix, file, at, seen, met)
         if outers:
-            lookups = []
-            for outer in outers:
-                lookups.append(_nested(index, outer, name, seen, met) if outer else [])
-            return _either(lookups)
+            return _either(
+                [_nested(index, o, name, seen, met) if o else [] for o in outers]
+            )
     return list((_follow(index, reference, file, {}, at) or {}).values())
 
 
@@ -601,12 +600,13 @@ def _starred(index: Index, name: str, file: str, at: At) -> _Meanings:
         for group in stars.taken[file]:
             found.update(_meanings(index, (group, name)))
         index.starred[(file, name)] = found
-    meant = {
-        key: item
-        for key, item in index.starred[(file, name)].items()
-        if item is None or item.node is not at.base_of
-    }
+    meant = _without(index.starred[(file, name)], at)
     return meant if any(meant.values()) else {}
+
+
+def _without(meant: _Meanings, at: At) -> _Meanings:
+    """`meant`, less the class whose base list is being read."""
+    return {k: cls for k, cls in meant.items() if not cls or cls.node is not at.base_of}
 
 
 def _bindings(index: Index, file: str) -> _Bound:
@@ -685,8 +685,8 @@ def _follow(
         return seen[file, reference]
     first = not seen
     seen[file, reference] = None
-    found = seen[file, reference] = _meant(index, reference, file, seen, at, first)
-    return found
+    seen[file, reference] = _meant(index, reference, file, seen, at, first)
+    return seen[file, reference]
 
 
 def _meant(
@@ -786,11 +786,7 @@ def _later_stars(
         source = _module_file(index, level, list(target[:-1]), file)
         if source and not after & tried:
             found.update(_meanings(index, (stars.group[source], name)))
-    return {
-        key: item
-        for key, item in found.items()
-        if item is None or item.node is not at.base_of
-    }
+    return _without(found, at)
 
 
 def model_class(

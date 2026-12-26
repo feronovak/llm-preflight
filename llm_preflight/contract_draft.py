@@ -32,6 +32,7 @@ from .draft_classes import (
     Class,
     Index,
     base_class,
+    base_classes,
     base_name,
     call_keywords,
     calls_in,
@@ -120,6 +121,7 @@ _FIELDLESS_BASES = {
 }
 _NOT_FOUND = "it is imported, and no class of this name was found where it comes from"
 _SEVERAL = "its imports lead to more than one class of this name"
+_NO_BASE = "this base was not found in the files read, so its fields are unknown"
 
 
 _Options = dict[str, ast.expr]
@@ -133,7 +135,7 @@ class _Site:
     name: str
     shape: str
     scope: ast.AST
-    module: ast.Module
+    patterns: set[str]  # the file's names for a fence regex
     classes: list[Class | None]  # what the name can mean
 
 
@@ -256,6 +258,7 @@ def _too_deep(tree: ast.AST) -> bool:
 def _sites(reader: _Reader, index: Index) -> list[_Site]:
     sites: list[_Site] = []
     for file, tree in reader.python.items():
+        fences: set[str] | None = None  # read once, for a file with a call site
         for call, scope, outer in calls_in(tree):
             # A function reads the module's names as they end up.
             line = call.lineno if scope is tree else None
@@ -278,9 +281,9 @@ def _sites(reader: _Reader, index: Index) -> list[_Site]:
             for name, shape in references:
                 found = classes_named(index, name, file, at) if name else []
                 if any(cls and cls.kind for cls in found):
-                    sites.append(
-                        _Site(file, call.lineno, name, shape, scope, tree, found)
-                    )
+                    fences = _fence_patterns(tree) if fences is None else fences
+                    site = _Site(file, call.lineno, name, shape, scope, fences, found)
+                    sites.append(site)
     return sorted(sites, key=lambda site: (site.file, site.line, site.name))
 
 
@@ -448,19 +451,15 @@ def _fence_handling(node: ast.Call, patterns: set[str], reply: set[str]) -> str 
     return None
 
 
-def _consumer(
-    site: _Site, patterns: set[str] | None = None
-) -> tuple[str | None, str | None]:
+def _consumer(site: _Site) -> tuple[str | None, str | None]:
     """The parser the call site's function applies to the response text."""
     calls = [n for n in _scope_nodes(site.scope) if isinstance(n, ast.Call)]
     parsers = [call for call in calls if _is_parser_call(call)]
     if not parsers:
         return None, None
-    if patterns is None:
-        patterns = _fence_patterns(site.module)
-    reply = _reply_names(parsers, site.scope, patterns)
+    reply = _reply_names(parsers, site.scope, site.patterns)
     for node in calls:
-        handling = _fence_handling(node, patterns, reply)
+        handling = _fence_handling(node, site.patterns, reply)
         if handling:
             return handling, f"{site.file}:{node.lineno}"
     return "raw_json", f"{site.file}:{parsers[0].lineno}"
@@ -819,13 +818,8 @@ def _note_unknown_bases(
             if parent is None:
                 if reference.rpartition(".")[2] in _FIELDLESS_BASES:
                     continue
-                at = At(entry.outer, entry.node.lineno, entry.node)
-                several = len(classes_named(ctx.index, reference, entry.file, at)) > 1
-                reason = (
-                    _SEVERAL
-                    if several
-                    else "this base was not found in the files read, so its fields are unknown"
-                )
+                several = len(base_classes(ctx.index, entry, base)) > 1
+                reason = _SEVERAL if several else _NO_BASE
             elif order_decides(ctx.index, entry, base, parent):
                 reason = (
                     "which declaration is imported depends on which file runs first"
@@ -1837,16 +1831,14 @@ def _candidate(cls: Class, shape: str, sites: list[_Site]) -> dict[str, Any]:
     }
 
 
-def _candidates(
-    sites: list[_Site],
-) -> dict[tuple[str, int, str], tuple[Class, str, list[_Site]]]:
+def _candidates(sites: list[_Site]) -> list[tuple[Class, str, list[_Site]]]:
     found: dict[tuple[str, int, str], tuple[Class, str, list[_Site]]] = {}
     for site in sites:
         for cls in site.classes:
             if cls and cls.kind:
                 key = (cls.file, cls.node.lineno, site.shape)
                 found.setdefault(key, (cls, site.shape, []))[2].append(site)
-    return found
+    return list(found.values())
 
 
 def _explicit(
@@ -1890,14 +1882,9 @@ def _parser(sites: list[_Site]) -> tuple[str | None, str | None]:
     sure = [site for site in sites if len(site.classes) == 1]
     if sure:
         return next((item for item in map(_consumer, sure) if item[0]), (None, None))
-    # Each function, and the patterns of each module, are read once.
-    modules = {id(site.module): site.module for site in sites}
-    patterns = {key: _fence_patterns(tree) for key, tree in modules.items()}
-    scopes = {id(site.scope): site for site in sites}.values()
-    found = [_consumer(site, patterns[id(site.module)]) for site in scopes]
-    if len({value for value, _ in found}) != 1:
-        return None, None
-    return found[0]
+    # Each function is read once.
+    found = [_consumer(site) for site in {id(s.scope): s for s in sites}.values()]
+    return found[0] if len({value for value, _ in found}) == 1 else (None, None)
 
 
 def _empty_report(reader: _Reader, candidates: list[dict[str, Any]]) -> dict[str, Any]:
@@ -1960,7 +1947,7 @@ def build_report(
     if target:
         chosen = _explicit(target, index, set(reader.python), sites)
     else:
-        chosen = list(_candidates(sites).values())
+        chosen = _candidates(sites)
     listed = [_candidate(cls, shape, found) for cls, shape, found in chosen]
     report = _empty_report(reader, listed)
     unsure = not target and any(len(site.classes) > 1 for site in sites)

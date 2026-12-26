@@ -542,7 +542,7 @@ PRICES = [
     ("anthropic", "claude-mythos-5-2", 8, 40, 0.20, None),
     ("moonshot", "kimi-k3.1-pro", 2, 10, 0.20, 2),
     ("moonshot", "kimi-k3.1-pro-highspeed", 4, 20, 0.20, 4),
-    ("moonshot", "kimi-k3.2-flash", 0.30, 1.20, 0.006, None),
+    ("moonshot", "kimi-k3.2-flash", 0.30, 1.20, 0.006, 0.30),
     ("minimax", "MiniMax-M3.1-Flash", 0.15, 0.60, 0.015, None),
     ("minimax", "MiniMax-M3", 0.30, 1.20, 0.06, None),
     ("minimax", "MiniMax-M4", 0.80, 3.10, 0.05, None),
@@ -552,7 +552,7 @@ PRICES = [
 ]
 
 
-def test_kimi_flash_cache_writes_leave_the_cost_unknown():
+def test_kimi_flash_prices_reported_cache_writes():
     from llm_preflight.pricing import apply_public_pricing
 
     priced = apply_public_pricing({"provider": "moonshot", "model": "kimi-k3.2-flash"})
@@ -561,9 +561,12 @@ def test_kimi_flash_cache_writes_leave_the_cost_unknown():
         "output_tokens": 100,
     }
 
-    assert estimate_sample_cost(sample, priced) == pytest.approx(0.00042)
     sample["cache_write_input_tokens"] = 100
-    assert estimate_sample_cost(sample, priced) is None
+
+    assert estimate_sample_cost(sample, priced) == pytest.approx(0.00042)
+    assert priced["pricing_metadata"]["source_url"] == (
+        "https://platform.kimi.ai/docs/pricing/chat"
+    )
 
 
 @pytest.mark.parametrize(

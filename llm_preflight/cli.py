@@ -108,6 +108,64 @@ def _refuse_removed_command(name: str) -> None:
     raise SystemExit(2)
 
 
+# No file a command reads is meant to nest deeper than this.
+_MAX_JSON_DEPTH = 64
+
+
+def _read_json_depth(path: Path) -> tuple[float, object]:
+    """How deep a file's JSON nests, endless when Python cannot parse it, and it."""
+    import json
+
+    try:
+        if not path.is_file():
+            return 0, None
+        value = json.loads(path.read_bytes())
+    except RecursionError:
+        return float("inf"), None
+    except (OSError, ValueError):
+        return 0, None
+    depth, level = 0, [value]
+    while level := [item for item in level if isinstance(item, (dict, list))]:
+        depth += 1
+        level = [
+            child
+            for item in level
+            for child in (item.values() if isinstance(item, dict) else item)
+        ]
+    return depth, value
+
+
+def _too_deep_file(argv: list[str]) -> str | None:
+    """The deepest JSON file named by the arguments or recorded in one of them."""
+    from .compare import is_network_path
+
+    deepest, found = float(_MAX_JSON_DEPTH), None
+    names = [a.split("=", 1)[1] if a[:2] == "--" and "=" in a else a for a in argv]
+    for name in names:  # grows by the source config a saved result records
+        depth, value = _read_json_depth(Path(name))
+        if depth > deepest:
+            deepest, found = depth, name
+        source = value.get("source_config_path") if isinstance(value, dict) else None
+        if (
+            isinstance(source, str)
+            and Path(source).is_absolute()
+            and not is_network_path(source)
+            and source not in names
+        ):
+            names.append(source)
+    return found
+
+
+def _error_text(exc: Exception, argv: list[str]) -> str:
+    """The `error:` text, naming the file when its JSON is nested too deeply."""
+    text = str(exc)
+    recursed = isinstance(exc, RecursionError)
+    deep = recursed or text.startswith("the record is nested more than")
+    if deep and (path := _too_deep_file(argv)):
+        text = f"{path} is nested too deeply" if recursed else f"{path}: {text}"
+    return str(redact_secrets(text))
+
+
 def _run_command(command: _Command, argv: list[str]) -> None:
     """Run a subcommand; every one reports its errors and interrupts here."""
     try:
@@ -118,7 +176,7 @@ def _run_command(command: _Command, argv: list[str]) -> None:
         raise SystemExit(130) from None
     except command.errors as exc:
         print(
-            f"{common.display_command()}: error: {redact_secrets(str(exc))}",
+            f"{common.display_command()}: error: {_error_text(exc, argv)}",
             file=sys.stderr,
         )
         raise SystemExit(2) from None
@@ -421,7 +479,7 @@ def _run_main(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None
         print(common.NO_ARTIFACTS, file=sys.stderr)
         raise SystemExit(130) from None
     except common.ERRORS as exc:
-        parser.error(str(redact_secrets(str(exc))))
+        parser.error(_error_text(exc, sys.argv[1:]))
     if outcome is not None:
         run.report(args, outcome, baseline_result)
 

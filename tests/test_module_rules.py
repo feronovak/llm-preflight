@@ -1,8 +1,11 @@
-"""Rules about which package modules may use which."""
+"""Rules about the package source: module imports and suppression comments."""
 
 from __future__ import annotations
 
 import ast
+import io
+import re
+import tokenize
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -16,6 +19,12 @@ ALLOWED_COMMAND_IMPORTS = {
     ("llm_preflight.commands.run", "llm_preflight.commands.catalog"),
     ("llm_preflight.commands.run", "llm_preflight.commands.init"),
 }
+SUPPRESSION = re.compile(
+    r"\b(?:noqa\b(?::\s*[A-Z]+\d+(?:,\s*[A-Z]+\d+)*)?"
+    r"|type: ignore\b(?:\[[^\]]*\])?"
+    r"|nosec\b(?:\s+B\d+(?:,\s*B\d+)*)?"
+    r"|pragma: allowlist(?:\s+secret)?)"
+)
 
 
 def _module_name(path: Path) -> str:
@@ -144,3 +153,54 @@ def test_the_rules_see_every_way_of_using_a_name():
         ("llm_preflight.commands.common", "_d"),
         ("llm_preflight.commands.gate", "_e"),
     } <= uses
+
+
+def _unexplained(source: str) -> list[int]:
+    """The lines with a suppression comment that has no reason beside or above.
+
+    Suppressed lines that follow each other may share the comment above them.
+    """
+    comments = {
+        token.start[0]: token.string
+        for token in tokenize.generate_tokens(io.StringIO(source).readline)
+        if token.type == tokenize.COMMENT
+    }
+    suppressed = {n for n, text in comments.items() if SUPPRESSION.search(text)}
+    lines = source.splitlines()
+
+    def explained(number: int) -> bool:
+        if SUPPRESSION.sub("", comments[number]).strip(" #-:"):
+            return True
+        above = number - 1
+        while above in suppressed:
+            above -= 1
+        return above in comments and lines[above - 1].lstrip().startswith("#")
+
+    return sorted(number for number in suppressed if not explained(number))
+
+
+def test_every_suppression_has_a_reason():
+    found = [
+        f"{path.relative_to(ROOT).as_posix()}:{number}"
+        for module, path in SOURCES.items()
+        if module.split(".")[0] == PACKAGE
+        for number in _unexplained(path.read_text(encoding="utf-8"))
+    ]
+
+    assert found == []
+
+
+def test_the_suppression_rule_sees_a_missing_reason():
+    source = (
+        "a = 1  # noqa: E501\n"
+        "b = 2  # type: ignore[index]  # why\n"
+        "c = 3  # nosec B105 - why\n"
+        "# why\n"
+        "d = 4  # type: ignore\n"
+        "e = 5  # pragma: allowlist secret\n"
+        "f = 6\n"
+        "g = 7  # nosec\n"
+        'h = "# noqa"  # nanoseconds\n'
+    )
+
+    assert _unexplained(source) == [1, 8]

@@ -139,7 +139,7 @@ def _validate_output_contract(validation: Any, location: str) -> None:
 def validate_output_schema(schema: Any, location: str) -> None:
     """Reject output constraints that the portable validator cannot enforce."""
     if not isinstance(schema, dict):
-        raise ValueError(f"{location} must be an object")  # noqa: TRY004
+        raise ValueError(f"{location} must be an object")  # noqa: TRY004 - callers catch ValueError
     allowed = {
         "type",
         "properties",
@@ -182,7 +182,7 @@ def validate_output_schema(schema: Any, location: str) -> None:
             raise ValueError(f"{location}.properties must be an object")
         for key, child in schema["properties"].items():
             if not isinstance(key, str):
-                raise ValueError(f"{location}.properties names must be strings")  # noqa: TRY004
+                raise ValueError(f"{location}.properties names must be strings")  # noqa: TRY004 - callers catch ValueError
             validate_output_schema(child, f"{location}.properties.{key}")
     if "additionalProperties" in schema:
         if not isinstance(schema["additionalProperties"], bool):

@@ -22,7 +22,7 @@ from .contracts import (
     value_fingerprint,
 )
 from .images import prepare_image_inputs
-from .model_data import is_token_limit
+from .model_data import RATE_KEYS, is_token_limit
 from .presets import SUPPORTED_PRESETS, expand_presets
 from .pricing import require_valid_prices, resolve_pricing
 from .profiles import PROFILE_ALIASES, normalize_profile_selector, select_profiles
@@ -245,10 +245,7 @@ _TIER = _settings(
     {
         "up_to_input_tokens": _or_null(_TOKEN_LIMIT),
         # Rates are checked once resolved, as the model's own are.
-        "input_cost_per_million": _anything,
-        "output_cost_per_million": _anything,
-        "cached_input_cost_per_million": _anything,
-        "cache_write_input_cost_per_million": _anything,
+        **dict.fromkeys(RATE_KEYS, _anything),
     }
 )
 _PRICING_METADATA = _settings(
@@ -297,12 +294,7 @@ _MODEL = _settings(
         # an owner's. Only their size is checked here: the lookup computes with
         # them.
         **dict.fromkeys(
-            (
-                "input_cost_per_million",
-                "output_cost_per_million",
-                "cached_input_cost_per_million",
-                "cache_write_input_cost_per_million",
-            ),
+            RATE_KEYS,
             # The lookup cannot convert a huge negative number either.
             _at_most(_anything, sys.float_info.max, smallest=-sys.float_info.max),
         ),
@@ -430,7 +422,7 @@ def validate_config_shape(config: Any) -> None:
     A null `prompt` beside `prompts` is removed first.
     """
     if not isinstance(config, dict):
-        raise ValueError(f"config must be a JSON object, got {type(config).__name__}")  # noqa: TRY004
+        raise ValueError(f"config must be a JSON object, got {type(config).__name__}")  # noqa: TRY004 - callers catch ValueError
     _drop_null_prompt(config)
     _CONFIG(config, "")
 
@@ -475,7 +467,7 @@ def _require_settings(config: dict[str, Any]) -> None:
     for index, model in enumerate(config.get("models", [])):
         entry = aliases.get(model) if isinstance(model, str) else model
         if not isinstance(entry, dict):
-            raise ValueError(f"models[{index}] references unknown alias {model!r}")  # noqa: TRY004
+            raise ValueError(f"models[{index}] references unknown alias {model!r}")  # noqa: TRY004 - callers catch ValueError
         if "model" not in entry:
             where = f"aliases.{model}" if isinstance(model, str) else f"models[{index}]"
             raise ValueError(f"{where} requires 'model'")
@@ -738,7 +730,7 @@ def run_repetitions(config: dict[str, Any], profiles: list[dict[str, Any]]) -> i
 
 def _validate_regex(pattern: Any, location: str) -> None:
     if not isinstance(pattern, str):
-        raise ValueError(f"{location} must be a string")  # noqa: TRY004
+        raise ValueError(f"{location} must be a string")  # noqa: TRY004 - callers catch ValueError
     try:
         re.compile(pattern)
     except (re.error, OverflowError) as exc:
@@ -800,7 +792,7 @@ def validate_config_validations(
         if validation is None:
             return
         if not isinstance(validation, dict):
-            raise ValueError(f"{location} must be an object")  # noqa: TRY004
+            raise ValueError(f"{location} must be an object")  # noqa: TRY004 - callers catch ValueError
         allowed = {
             "contains",
             "regex",

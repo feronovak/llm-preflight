@@ -21,6 +21,7 @@ from typing import Any, NamedTuple
 
 from . import constants
 from .providers import PROVIDER_DEFAULTS, bedrock_base_model
+from .redaction import redact_secrets
 
 SCHEMA_VERSION = 1
 MAX_BYTES = 1024 * 1024
@@ -560,7 +561,8 @@ class Overlay:
     """One validated overlay file; its rows replace bundled rows of the same key."""
 
     def __init__(self, label: str, path: Path, document: Document) -> None:
-        self.label = label
+        # `label` is for output only; `path` is what is read.
+        self.label = str(redact_secrets(label))
         self.path = path
         self.retirements = document.retirements
         self.prices = document.prices

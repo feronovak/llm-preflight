@@ -2450,6 +2450,30 @@ def test_change_plan_commands_carry_the_environment(monkeypatch, tmp_path, capsy
     assert exit_info.value.code == 1
 
 
+@pytest.mark.parametrize("names", [["-short"], ["-short", "second"]])
+def test_change_plan_commands_accept_names_starting_with_a_hyphen(
+    names, monkeypatch, tmp_path, capsys
+):
+    path = tmp_path / "benchmark.json"
+    path.write_text(
+        json.dumps(
+            {
+                "prompts": [{"name": name, "prompt": "Reply OK."} for name in names],
+                "environments": {"-e": {"repetitions": 2}},
+                "models": [{"provider": "openai", "model": "gpt-5.6-luna"}],
+            }
+        ),
+        encoding="utf-8",
+    )
+    config = json.loads(path.read_text(encoding="utf-8"))
+    command = shlex.split(run_command._change_plan_commands(config, path, "-e")[-1])
+    monkeypatch.setattr(sys, "argv", command[command.index(str(path)) - 1 :])
+
+    cli.main()
+
+    assert json.loads(capsys.readouterr().out)["requests"] > 0
+
+
 def test_selecting_a_bundled_custom_prompt_runs_it_without_unknown_profiles():
     completed = subprocess.run(
         [
@@ -6576,8 +6600,12 @@ def _selectable_config(tmp_path):
                 "prompts": [
                     {"name": "first one", "prompt": "Reply OK."},
                     {"name": "second", "prompt": "Reply OK twice."},
+                    {"name": "-short", "prompt": "Reply OK once."},
                 ],
-                "environments": {"prod env": {"repetitions": 2}},
+                "environments": {
+                    "prod env": {"repetitions": 2},
+                    "-e": {"repetitions": 2},
+                },
                 "models": [{"provider": "openai", "model": "gpt-5.6-luna"}],
             }
         ),
@@ -6616,8 +6644,20 @@ def _failed_result(path, **selection):
         {"prompt": "second", "environment": "prod env"},
         {"migration_check": True},
         {"prompt": "second", "smoke": True},
+        {"prompt": "-short"},
+        {"tests": "-short,second"},
+        {"prompt": "second", "environment": "-e"},
     ],
-    ids=["prompt", "tests", "env", "migration-check", "smoke"],
+    ids=[
+        "prompt",
+        "tests",
+        "env",
+        "migration-check",
+        "smoke",
+        "hyphen-prompt",
+        "hyphen-tests",
+        "hyphen-env",
+    ],
 )
 def test_safe_next_command_repeats_the_selection(
     selection, monkeypatch, tmp_path, capsys

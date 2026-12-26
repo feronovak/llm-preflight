@@ -12,6 +12,7 @@ from llm_preflight import compare as comparison
 from llm_preflight import plan as planning
 from llm_preflight.approval import create_approval_receipt
 from llm_preflight.commands import run as run_command
+from llm_preflight.decision import build_decision
 
 TODAY = date(2026, 12, 23)
 URL = "https://example.com/models"
@@ -1521,3 +1522,163 @@ def test_a_routed_target_needs_a_name_that_says_its_provider(
     assert bare == 0
     assert routed == 2
     assert "no behaviour row" in err
+
+
+# --- a credential-shaped path is masked in output ---------------------------------
+
+# Built from parts so the secret scan does not read the source as a credential.
+SECRET = "sk-" + "Zz9" * 8  # pragma: allowlist secret
+SECRET_PATH = f"{SECRET}/rows.json"
+
+
+def _named_outputs(monkeypatch, capsys, root, path, command, *, as_of="2026-12-20"):
+    """Run one command on a named file that clears a bundled retirement."""
+    _overlay(
+        root,
+        path,
+        retirements={"openai": {"gpt-4-32k": _retirement(as_of=as_of)}},
+        prices={"openai": {"gpt-4-32k": _price()}},
+    )
+    config = _config(root, _model("gpt-4-32k"))
+    (root / "app.py").write_text('MODEL = "gpt-4-32k"\n')
+    arguments = {
+        "doctor": [config, "--doctor"],
+        "audit": ["--audit-source", "."],
+        "audit-ci": ["--audit-source", ".", "--ci"],
+        "dry-run": [config, "--dry-run"],
+        "pricing": ["--pricing-check", config],
+        "migrate": ["migrate", config],
+    }[command]
+    text = _run(monkeypatch, capsys, *arguments, "--models-data", path)
+    as_json = _run(monkeypatch, capsys, *arguments, "--models-data", path, "--json")
+    return text, as_json
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "doctor",
+        "audit",
+        "audit-ci",
+        "dry-run",
+        "pricing",
+        "migrate",
+    ],
+)
+def test_output_masks_a_credential_shaped_models_data_path(
+    project, monkeypatch, capsys, command
+):
+    text, as_json = _named_outputs(monkeypatch, capsys, project, SECRET_PATH, command)
+
+    for _code, out, err in (text, as_json):
+        assert SECRET not in out + err
+    report = json.loads(as_json[1])
+    assert "[REDACTED]" in report["models_data"]
+    assert "[REDACTED]" in as_json[1]
+    # The file was still read: its row answered.
+    assert '"overlay"' in as_json[1]
+
+
+@pytest.mark.parametrize("command", ["audit", "pricing"])
+def test_stale_row_text_masks_the_models_data_path(
+    project, monkeypatch, capsys, command
+):
+    text, as_json = _named_outputs(
+        monkeypatch, capsys, project, SECRET_PATH, command, as_of="2026-01-01"
+    )
+
+    for _code, out, err in (text, as_json):
+        assert SECRET not in out + err
+    assert "[REDACTED]" in text[1]
+
+
+def test_ordinary_models_data_path_is_shown_as_given(project, monkeypatch, capsys):
+    text, as_json = _named_outputs(
+        monkeypatch, capsys, project, "data/rows.json", "audit"
+    )
+
+    assert json.loads(as_json[1])["models_data"] == "data/rows.json"
+    assert "the row in data/rows.json overrides it" in text[1]
+
+
+def test_plan_hash_is_the_same_for_a_masked_path(project):
+    rows = {"openai": {"gpt-4.1": _price()}}
+    config = _config(project, _model("gpt-4.1"))
+    hashes = set()
+    for path in ("rows.json", SECRET_PATH):
+        _overlay(project, path, prices=rows)
+        with model_data.applied(model_data.find_overlay(project / path)):
+            hashes.add(_hash(config))
+
+    assert len(hashes) == 1
+
+
+def test_missing_file_error_masks_the_path(project, monkeypatch, capsys):
+    config = _config(project, _model("gpt-4.1"))
+
+    code, out, err = _run(
+        monkeypatch, capsys, config, "--dry-run", "--models-data", SECRET_PATH
+    )
+
+    assert code == 2
+    assert SECRET not in out + err
+
+
+def test_init_usage_error_masks_a_credential_shaped_path(project, monkeypatch, capsys):
+    code, out, err = _run(
+        monkeypatch, capsys, "init", "x.json", "--models-data", SECRET_PATH
+    )
+
+    assert code == 2
+    assert SECRET not in out + err
+    assert "unrecognized arguments: --models-data [REDACTED]" in err
+
+
+def test_mcp_usage_error_masks_a_credential_shaped_path(project, capsys):
+    with pytest.raises(SystemExit) as exit_info:
+        mcp.main(["--workspace", ".", "--models-data", SECRET_PATH])
+
+    err = capsys.readouterr().err
+    assert exit_info.value.code == 2
+    assert SECRET not in err
+    assert "unrecognized arguments: --models-data [REDACTED]" in err
+
+
+def _failed_on_contract(config):
+    return {
+        "source_config_path": str(config),
+        "models": [{"name": "m", "summary": {"requests": 1, "valid_output_rate": 0}}],
+    }
+
+
+@pytest.mark.parametrize(
+    "path",
+    ["rows.json", "my rows.json", "-rows.json"],
+    ids=["plain", "space", "hyphen"],
+)
+def test_safe_next_command_reads_the_same_models_data(
+    project, monkeypatch, capsys, path
+):
+    _overlay(project, path, prices={"openai": {"gpt-4.1": _price()}})
+    config = _config(project, _model("gpt-4.1"))
+    bundled = _plan(monkeypatch, capsys, config)
+    with_file = _plan(monkeypatch, capsys, config, f"--models-data=./{path}")
+    with model_data.applied(model_data.find_overlay(Path(path))):
+        command = build_decision(_failed_on_contract(config))["safe_next_command"]
+    monkeypatch.setattr(sys, "argv", shlex.split(command))
+
+    cli.main()
+
+    printed = json.loads(capsys.readouterr().out)["maximum_estimated_cost_usd"]
+    assert printed == with_file["maximum_estimated_cost_usd"]
+    assert printed != bundled["maximum_estimated_cost_usd"]
+
+
+def test_safe_next_command_does_not_name_the_default_file(project):
+    _overlay(project, prices={"openai": {"gpt-4.1": _price()}})
+    config = _config(project, _model("gpt-4.1"))
+
+    with model_data.applied(model_data.find_overlay()):
+        command = build_decision(_failed_on_contract(config))["safe_next_command"]
+
+    assert command == f"llm-preflight {shlex.quote(str(config))} --dry-run --json"

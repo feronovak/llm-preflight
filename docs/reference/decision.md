@@ -48,7 +48,8 @@ requests. When the source config path is known, `safe_next_command` quotes
 that exact path; otherwise it uses the literal `CONFIG` placeholder. With a
 known path, the `--dry-run` form also repeats the run's `--env`, `--smoke`,
 `--migration-check`, `--prompt` and `--tests`, so it plans what ran. If one of
-those names is masked, it is the `--doctor --json` form instead.
+those names is masked, it is the `--doctor --json` form instead. With a known
+path, both forms also repeat a file named with `--models-data`.
 
 ## Blocking warnings
 

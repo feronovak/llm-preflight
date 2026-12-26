@@ -2,6 +2,7 @@ import copy
 import hashlib
 import json
 import os
+import shlex
 import shutil
 import socket
 import subprocess
@@ -3826,3 +3827,26 @@ def test_gate_ignores_a_link_to_a_file_that_is_not_a_record(
     code, report = _gate(monkeypatch, capsys, "--records", "results")
 
     assert (code, report["reason_code"]) == (0, "fresh_pass")
+
+
+def test_gate_next_command_accepts_a_name_starting_with_a_hyphen(
+    monkeypatch, capsys, tmp_path
+):
+    monkeypatch.chdir(tmp_path)
+    _config(
+        tmp_path,
+        {
+            "prompts": [{"name": "-short", "prompt": "Reply OK."}],
+            "models": [{"provider": "openai", "model": "gpt-4.1-mini"}],
+        },
+    )
+
+    (tmp_path / "results").mkdir()
+    arguments = ["benchmark.json", "--prompt=-short", "--records", "results"]
+
+    _, report = _gate(monkeypatch, capsys, *arguments)
+    command = shlex.split(report["next"][0].split("   (")[0])
+
+    code, out, err = _run(monkeypatch, capsys, *command[1:])
+    assert code == 0, err
+    assert out

@@ -2800,3 +2800,28 @@ def test_lines_that_open_nothing_change_no_position(text, expected):
     found = scan_positions(text, ".yaml")
 
     assert [(p.line, p.value) for p in found] == expected
+
+
+def test_a_list_that_opens_on_a_collection_is_not_searched(count_calls):
+    text = "model: gpt-4o\nx: [\n" + "[{a: 'b'},\n" * 300
+    scan_positions(text, ".yaml")
+
+    calls = count_calls(lambda: scan_positions(text, ".yaml"), only="finditer")
+
+    # One walk of the brackets and one search for keys, none for list items.
+    assert calls / text.count("\n") < 2.5
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("x: [\n[{a: 'b'},\ngpt-4o,\n", [(3, "gpt-4o")]),
+        ("k:\n[[gpt-4o], gpt-4o]\n", []),
+        ("k:\n[{a: 1}, gpt-4o]\n", []),
+    ],
+    ids=["text-below", "nested-list", "after-a-mapping"],
+)
+def test_a_list_of_collections_changes_no_position(text, expected):
+    found = scan_positions(text, ".yaml")
+
+    assert [(p.line, p.value) for p in found] == expected

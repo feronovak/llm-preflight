@@ -155,6 +155,9 @@ def known_words(text: str, bundled: frozenset[str]) -> set[str]:
 
 def _bare_hits(text: str, at: int, value: str, known: set[str]) -> Iterator[Hit]:
     """The `known` IDs that a plain value or a `[...]` list holds, without a key."""
+    # A list that opens on a collection has no item of its own.
+    if value.startswith(("[{", "[[")):
+        return
     if value.startswith("["):
         yield from (h for h in _flow_hits(text, at + 1, "") if h.value in known)
     elif value in known:

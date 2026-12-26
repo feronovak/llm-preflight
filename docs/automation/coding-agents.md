@@ -95,10 +95,15 @@ llm-preflight init --agent-instructions AGENTS.md --check
 ```
 
 `--check` exits 1 when the block is missing or differs from the one below, which
-a new version can change, and prints a command that rewrites it. `init` does not
-overwrite an existing config without `--force`, so that command names a config
-path that does not exist. Delete that file afterwards. Do not use `--force` on
-your own config: it overwrites it.
+a new version can change, and prints the command that rewrites it:
+
+```bash
+llm-preflight init --agent-instructions AGENTS.md --refresh
+```
+
+`--refresh` writes only the managed block: it adds a missing one, keeps the text
+outside the markers, and creates, reads and changes no config file. It takes no
+config path, `--check`, `--force` or option that creates a config.
 
 The managed `v1` content is intentionally kept in sync with the CLI:
 

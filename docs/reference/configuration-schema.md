@@ -74,7 +74,7 @@ a negative cost limit and wrong `discovery` values.
 | `models` | `[]` | Explicit model objects or alias strings. |
 | `discovery` | `[]` | Provider-catalog sources. |
 | `prompts` | `[]` | Named reusable custom prompt tests. |
-| `profiles` | — | Built-in/custom test selector (string or list of strings); use `all` for built-ins. |
+| `profiles` | — | Built-in/custom test selector (string or list of strings); use `all` for built-ins. `--prompt` and `--tests` replace it. |
 | `repetitions` | `5` | Measured runs per model for a single top-level prompt. Non-negative integer of at most `10^12`; a negative or larger value is a config error (exit 2; `gate` exits 3 with `config_error`). |
 | `suite_repetitions` | `1` | Repetitions of each case in selected test profiles. Non-negative integer of at most `10^12`; a negative or larger value is a config error (exit 2; `gate` exits 3 with `config_error`). |
 | `warmups` | `1` | Per-model warmup calls; per profile when tests are selected. Non-negative integer of at most `10^12`; a negative or larger value is a config error (exit 2; `gate` exits 3 with `config_error`). |

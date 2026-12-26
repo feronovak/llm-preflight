@@ -4764,3 +4764,24 @@ def test_validate_config_and_dry_run_plan_refuse_an_unknown_provider(tmp_path):
     assert "unsupported provider 'opnai'" in json.dumps(checked)
     assert planned["isError"] is True
     assert "unsupported provider 'opnai'" in json.dumps(planned)
+
+
+def test_mcp_gate_reports_a_linked_folder_outside_the_workspace(
+    proof_workspace, tmp_path_factory
+):
+    outside = tmp_path_factory.mktemp("outside")
+    (outside / "gpt-gone.preflight.json").write_text("{}")
+    (proof_workspace / "results" / "latest").symlink_to(outside)
+
+    response = _tool(
+        proof_workspace, "gate", {"repository": "acme/app", "records": ["results"]}
+    )
+
+    content = response["result"]["structuredContent"]
+    assert (content["decision"], content["reason_code"]) == (
+        "undecided",
+        "record_error",
+    )
+    assert "latest cannot be checked: it is a link" in content["why"]
+    assert "gpt-gone" not in json.dumps(response)
+    assert str(outside) not in json.dumps(response)

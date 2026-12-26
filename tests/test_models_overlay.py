@@ -1317,3 +1317,26 @@ def test_stale_overlay_row_keeps_an_unmapped_alias_blocking(
     }[command]()
     assert verdict["status"] == "stale"
     assert verdict["alias_candidates"] == candidates
+
+
+@pytest.mark.parametrize(
+    "name,text,model,provider",
+    [
+        # A route's provider outweighs a row for the whole ID.
+        ("app.yaml", "model: openai/house-9\n", "openai/house-9", "openai"),
+        # So it does on a route without a provider, away from a model key.
+        ("app.py", 'NOTE = "azure/gpt-9-house"\n', "azure/gpt-9-house", None),
+        ("app.yaml", "model: azure/gpt-9-house\n", "azure/gpt-9-house", "qwen"),
+    ],
+    ids=["route names a provider", "family string", "model key"],
+)
+def test_a_row_for_a_routed_id_names_its_provider_only_at_a_model_key(
+    project, monkeypatch, capsys, name, text, model, provider
+):
+    _overlay(project, prices={"qwen": {model: _price()}})
+    (project / name).write_text(text)
+
+    _, out, _ = _run(monkeypatch, capsys, "--audit-source", ".", "--json")
+
+    (reference,) = json.loads(out)["references"]
+    assert reference["provider"] == provider

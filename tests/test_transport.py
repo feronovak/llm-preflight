@@ -211,3 +211,8 @@ def test_proxy_still_works(monkeypatch, serve, dialed, scheme, request_line):
 
     assert server.received.startswith(request_line)
     assert dialed == ["127.0.0.1"]
+
+
+@pytest.mark.parametrize("timeout,minutes", [(120, 30), (3600, 60)])
+def test_an_attempt_ends_after_30_minutes_or_a_longer_timeout(timeout, minutes):
+    assert security._Attempt(timeout).seconds == minutes * 60

@@ -1170,3 +1170,22 @@ def test_git_change_plan_does_not_count_a_non_utf8_file_in_a_skipped_folder(
     assert plan["changed_files"] == ["node_modules/lib.py"]
     assert plan["files_unreadable"] == 0
     assert plan["plan_incomplete"] is False
+
+
+def test_git_change_plan_reads_every_deleted_path_and_its_mode(tmp_path):
+    _commit_initial(tmp_path)
+    (tmp_path / "a.py").write_text('model = "gpt-5.5"\n')
+    (tmp_path / "b.py").write_text('model = "gpt-5.5"\n')
+    head = _git(tmp_path, "rev-parse", "HEAD").stdout.strip()
+    _git(tmp_path, "add", ".")
+    _git(tmp_path, "update-index", "--add", "--cacheinfo", f"160000,{head},vendor")
+    _git(tmp_path, "commit", "-m", "files and a submodule")
+    (tmp_path / "a.py").unlink()
+    (tmp_path / "b.py").unlink()
+    _git(tmp_path, "rm", "--cached", "-q", "vendor")
+
+    plan = git_change_plan(tmp_path, "HEAD")
+
+    assert plan["deleted_files"] == ["a.py", "b.py", "vendor"]
+    # A submodule has no text to read; it is the third deleted path.
+    assert plan["unreadable_files"] == ["vendor"]

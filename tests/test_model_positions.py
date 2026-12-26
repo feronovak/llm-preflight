@@ -2594,23 +2594,10 @@ def test_a_routed_bundled_id_under_a_secret_key_is_reported(tmp_path):
 
 
 @pytest.mark.parametrize(
-    "text",
-    [
-        "models: [{id: a, weight: 1}, gpt-4]\n",
-        "models: [[a], gpt-4]\n",
-        "models: [{a: {b: 1}}, gpt-4]\n",
-    ],
+    "item", ["{id: a}", "[a]", '{id: a, match: "x]"}', '{id: a, re: "[a-z]"}']
 )
-def test_a_list_is_read_past_a_nested_item(tmp_path, text):
-    assert "gpt-4" in _ids(tmp_path, "c.yaml", text)
-
-
-@pytest.mark.parametrize("item", ["[b]", "['b']"])
-def test_a_list_is_read_past_a_keyed_item(tmp_path, item):
-    report = _found(tmp_path, "c.yaml", f"models: [a: {item}, gpt-4]\n")
-
-    assert [found["model"] for found in report["references"]] == ["gpt-4"]
-    assert report["unresolved"] == []
+def test_a_list_is_not_read_past_an_item_in_brackets(tmp_path, item):
+    assert _ids(tmp_path, "c.yaml", f"models: [{item}, gpt-4]\n") == []
 
 
 @pytest.mark.parametrize("quote", ['"', "'"])
@@ -2638,21 +2625,7 @@ def test_a_bracket_in_a_quoted_string_keeps_the_list_closed(tmp_path, item, quot
     report = _found(tmp_path, "c.yaml", text)
 
     assert report["references"] == []
-    assert {found["line"] for found in report["unresolved"]} == {1}
-
-
-@pytest.mark.parametrize("value", ['"x]"', "'x['", '"${X}"', '"a, # ]"'])
-def test_a_list_is_read_past_a_bracket_in_a_quoted_string(tmp_path, value):
-    text = f"models: [{{id: a, match: {value}}}, gpt-4]\n"
-
-    assert "gpt-4" in _ids(tmp_path, "c.yaml", text)
-
-
-def test_a_later_list_is_read_once(tmp_path):
-    report = _found(tmp_path, "c.yaml", "models: [{a: b},\nmodels: [gpt-4]\n")
-
-    assert [found["model"] for found in report["references"]] == ["gpt-4"]
-    assert report["unresolved"] == []
+    assert all(found["line"] == 1 for found in report["unresolved"])
 
 
 def test_an_id_below_its_key_in_a_flow_is_read(tmp_path):

@@ -204,9 +204,8 @@ only in a comment counts. It does not see:
   model key the list is one skipped value;
 - an unquoted YAML ID in a list directly inside a list (`- - ID`, `- [ID]`), and
   unquoted text in other formats than YAML and env templates;
-- in a YAML list, an ID after a nested item that is more than two brackets
-  deep, such as `gpt-4` in `models: [{a: {b: {c: [d]}}}, gpt-4]`; the same goes
-  for an item such as `a: [[b]]`;
+- in a YAML list, an unquoted ID after an item in brackets, such as `gpt-4` in
+  `models: [{id: a}, gpt-4]`;
 - the values of a mapping under a model key, such as `model:` with `name: …`
   below it: they get no verdict, unless the value is a known ID, as above. A value of one word is counted as skipped; a label of several
   words is not counted, unless it is a template such as `{{ .Values.model }}`. Deeper levels, and lists of mappings,

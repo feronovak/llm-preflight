@@ -44,21 +44,10 @@ _DECORATION = r"(?:[&!][^\s\[\]{},]*\s+)"
 _DECORATED = re.compile(rf"^{_DECORATION}+(?![|>\s])")
 _YAML_ITEM = re.compile(r"(?P<indent>[ \t]*)-[ \t]+(?P<item>.*)")
 _YAML_MAPPING = re.compile(r"(?:[^'\"\[{]*?|(?:" + STRING + r")[ \t]*):(?:\s|$)")
-# A nested item with no brackets in it, passed over in one step.
-_NO_MARK = r"[^\[\]{}\"'#]*"
-# A quote opens a string there only where a value starts, not as in `it's`.
-_STARTS = r"(?:(?<=[\[{,:].)|(?<=[\[{,:] .))"
-_NESTED = re.compile(
-    rf"[\[{{]{_NO_MARK}(?:(?:\"{_STARTS}[^\"\\\[\]{{}}#]*\"|'{_STARTS}[^'\[\]{{}}#]*')"
-    rf"{_NO_MARK})*[\]}}]"
-)
-_PLAIN = r"[^\[\]{},#\r\n:]*"  # a run of a plain value, up to a `:`
 _FLOW_TOKEN = re.compile(
-    rf"(?P<skip>(?<!\S)#[^\n]*|{_NESTED.pattern})|(?P<punct>[\[\]{{}}])"
+    r"(?P<comment>(?<!\S)#[^\n]*)|(?P<punct>[\[\]{},])"
     rf"|{_DECORATION}*(?:(?P<string>{STRING})"
-    # A string after a `:` is taken whole: a bracket in it opens nothing.
-    rf"|(?P<bare>(?=[^\s\[\]{{}},'\"#]){_PLAIN}"
-    rf"(?::(?:[ \t]*{_DECORATION}*(?:{STRING}))?{_PLAIN})*))"
+    r"|(?P<bare>[^\s\[\]{},'\"#][^\[\]{},#\r\n]*))"
 )
 # What can open or close a flow collection or a string, or start a comment.
 _NODE_TOKEN = re.compile(r"[\[\]{},\"'#]")
@@ -480,30 +469,15 @@ def _yaml_value(text: str, offset: int, rest: str, key: str) -> Iterator[Hit]:
 
 
 def _flow_hits(text: str, offset: int, key: str) -> Iterator[Hit]:
-    """The scalar items of a `[...]` list, which may span lines.
-
-    What is in brackets inside it is passed over, up to two deep. In a list that
-    never closes, the `[` after a later `key:` ends the reading, since that list
-    is read on its own.
-    """
-    depth = 0
+    """The scalar items of a `[...]` list, which may span lines."""
     for token in _FLOW_TOKEN.finditer(text, offset):
-        kind = token.lastgroup
-        if kind == "punct":
-            depth += 1 if token[0] in "[{" else -1
-            if not 0 <= depth <= 2:
-                return
-        elif depth or kind == "skip":
-            continue
-        elif kind == "string":
+        if token.lastgroup == "punct" and token.group() != ",":
+            return
+        if token.lastgroup == "string":
             yield quoted_hit(token.start("string"), token["string"], key)
-        else:
+        elif token.lastgroup == "bare":
             value, start = token["bare"].rstrip(), token.start("bare")
-            if value.endswith(":"):  # the key of what follows, and no ID
-                end = token.end()
-                if text.startswith(("[", "{"), end) and not _NESTED.match(text, end):
-                    return
-            elif value.casefold() not in YAML_NOT_TEXT:
+            if value.casefold() not in YAML_NOT_TEXT:
                 yield Hit(start, start + len(value), value, key)
 
 

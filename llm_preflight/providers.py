@@ -115,6 +115,23 @@ def missing_base_url(model: dict[str, Any]) -> str | None:
     return f"model {name!r} requires base_url for provider {provider!r}"
 
 
+def url_host(url: str, *, sends: bool = True) -> str:
+    """The host in `url`; the error never quotes the URL, unlike Python's own.
+
+    With `sends`, also refuse what a request cannot carry: a bad port, and
+    whitespace or a control character anywhere but at the start.
+    """
+    if not (sends and any(char <= " " or char == "\x7f" for char in url.lstrip())):
+        try:
+            parsed = urllib.parse.urlsplit(url)
+            if sends:
+                _ = parsed.port
+            return (parsed.hostname or "").rstrip(".")
+        except ValueError:
+            pass
+    raise ValueError("it is not a valid URL")
+
+
 def unusable_base_url(model: dict[str, Any]) -> str | None:
     """Why every request to this model's `base_url` would be refused, else None.
 
@@ -129,20 +146,17 @@ def unusable_base_url(model: dict[str, Any]) -> str | None:
     route = {**defaults, **model}
     url = str(route.get("base_url") or "")
     own_check = provider in PROVIDER_DEFAULTS and "base_url" not in defaults
-    if own_check and not url.lower().startswith("https://"):
-        return None  # `foundry` and `bedrock` name the route to use
+    # `foundry` and `bedrock` name the route to use when it is missing or not https.
+    own_route = own_check and not url.lower().startswith("https://")
+    sends = provider != "mock"  # `mock` sends nothing, so any host and port will do
     try:
-        if "[REDACTED]" in url:
+        if not own_route and "[REDACTED]" in url:
             raise ValueError("it is masked; copy the route from your config")
-        try:
-            parsed = urllib.parse.urlsplit(url)
-            host = (parsed.hostname or "").rstrip(".")
-            if provider != "mock":  # it sends nothing, so any host and port will do
-                _ = parsed.port
-        except ValueError:
-            raise ValueError("it is not a valid URL") from None
+        host = url_host(url, sends=sends)
+        if own_route:
+            return None
         require_http_url(url, resolve_host=False)
-        if provider != "mock" and f".{host}".endswith(".localhost"):
+        if sends and f".{host}".endswith(".localhost"):
             raise ValueError("URL must use a public host")
         require_https_for_credentials(route, url)
     except ValueError as exc:

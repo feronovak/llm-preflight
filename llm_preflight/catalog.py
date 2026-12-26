@@ -11,6 +11,7 @@ from typing import Any
 from .client import GEMINI_4_MODELS, PROVIDER_DEFAULTS
 from .model_data import is_rate
 from .pricing import require_valid_prices, resolve_pricing
+from .providers import url_host
 from .redaction import credential_from_env
 from .security import (
     open_public_url,
@@ -496,6 +497,12 @@ def discover_models(source: dict[str, Any]) -> list[dict[str, Any]]:
         raise ValueError("base_url is masked; copy the route from your config")
     route = _base(source)
     if "base_url" in route:
+        try:
+            url_host(str(route["base_url"]))
+        except ValueError as exc:
+            raise ValueError(
+                f"{provider} discovery has a base_url that cannot be used: {exc}"
+            ) from None
         require_https_for_credentials(route, route["base_url"])
     models = DISCOVERERS[provider](source)
     include = source.get("include")

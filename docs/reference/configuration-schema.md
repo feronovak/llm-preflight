@@ -204,12 +204,16 @@ of these. No model is sent a request, and the message names the model without
 quoting the URL:
 
 - masked (`[REDACTED]`)
-- not a valid `http` or `https` URL with a host, a bad port included
+- not a valid `http` or `https` URL with a host: a bad port, or whitespace or a
+  control character anywhere but at the start, included
 - empty, for a provider that has a default one
 - with a user name or password
 - a non-public IP address, `localhost` or a name ending `.localhost`
 - plain `http` when a key or credential header is sent, the provider's default
   key included
+
+A `discovery` source whose `base_url` is not a valid URL in this sense is
+refused too, and the URL is not quoted.
 
 `mock` sends nothing, so it may name `localhost` or any port. No host name is
 looked up: a name that resolves to a private address, or does not resolve,

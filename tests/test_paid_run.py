@@ -901,6 +901,10 @@ UNUSABLE = {
     "bad-port": _route("https://api.example.com:none/v1"),
     "port-too-high": _route("https://api.example.com:70000/v1"),
     "bad-bracket": _route("https://[::1/v1"),
+    "trailing-space": _route("https://api.example.com/v1 "),
+    "inner-space": _route("https://api.example.com/v 1"),
+    "newline": _route("https://api.example.com/v1\n"),
+    "control-character": _route("https://api.example.com/v\x7f1"),
 }
 UNUSABLE_REFUSAL = "model 'bad' has a base_url that cannot be used: "
 
@@ -1006,10 +1010,11 @@ def test_a_replay_with_a_masked_env_route_sends_nothing(
         _route("https://api.example.com:8443/v1"),
         _route("http://api.example.com/v1"),
         _route("https://name.invalid/v1"),
+        _route(" https://api.example.com/v1"),
         {"provider": "openai", "model": "bad"},
         {**MODEL, "base_url": "http://localhost:none"},
     ],
-    ids=["https", "port", "plain-http", "unresolved", "default", "mock"],
+    ids=["https", "port", "plain-http", "unresolved", "space", "default", "mock"],
 )
 def test_a_usable_base_url_still_runs(monkeypatch, tmp_path, capsys, model):
     monkeypatch.chdir(tmp_path)
@@ -1036,3 +1041,61 @@ def test_a_foundry_route_keeps_its_own_message(monkeypatch, tmp_path, capsys, se
     output = "".join(capsys.readouterr())
     assert "foundry base_url must be" in output
     assert "cannot be used" not in output
+
+
+QUOTING_URLS = {
+    "bad-port": "http://api.example.com:SENTINEL/openai/v1",
+    "invalid-host-character": "http://u:SENTINEL@exa\u2100mple.com/openai/v1",  # pragma: allowlist secret
+}
+
+
+@pytest.mark.parametrize("base_url", QUOTING_URLS.values(), ids=QUOTING_URLS)
+@pytest.mark.parametrize("provider", ["foundry", "bedrock"])
+def test_an_unusable_route_url_is_never_quoted(
+    monkeypatch, tmp_path, capsys, provider, base_url
+):
+    monkeypatch.chdir(tmp_path)
+    config = _config(models=[GOOD, _route(base_url, provider=provider)])
+    (tmp_path / "benchmark.json").write_text(json.dumps(config))
+    sent = _record_requests(monkeypatch)
+
+    for flags, code in (([], 2), (["--dry-run"], 2), (["--doctor"], 1)):
+        assert _cli(monkeypatch, "benchmark.json", "--no-env-file", *flags) == code
+        output = "".join(capsys.readouterr())
+        assert UNUSABLE_REFUSAL in output
+        assert "SENTINEL" not in output
+
+    assert sent == []
+
+
+@pytest.mark.parametrize(
+    "base_url",
+    [
+        "https://api.example.com:SENTINEL/openai/v1",
+        "https://u:SENTINEL@exa\u2100mple.com/openai/v1",  # pragma: allowlist secret
+        "https://api.example.com/SENTINEL /openai/v1",
+    ],
+    ids=["bad-port", "invalid-host-character", "space"],
+)
+def test_an_unusable_discovery_url_is_never_quoted(
+    monkeypatch, tmp_path, capsys, base_url
+):
+    monkeypatch.chdir(tmp_path)
+    source = {"provider": "openai_compatible", "base_url": base_url, "limit": 1}
+    config = _config(models=[GOOD], discovery=[source])
+    (tmp_path / "benchmark.json").write_text(json.dumps(config))
+    sent = _record_requests(monkeypatch)
+    _record_lookups(monkeypatch)
+
+    for flags, code in (
+        ([], 2),
+        (["--dry-run"], 2),
+        (["--doctor"], 1),
+        (["--catalog"], 2),
+    ):
+        assert _cli(monkeypatch, "benchmark.json", "--no-env-file", *flags) == code
+        output = "".join(capsys.readouterr())
+        assert "base_url that cannot be used: it is not a valid URL" in output
+        assert "SENTINEL" not in output
+
+    assert sent == []

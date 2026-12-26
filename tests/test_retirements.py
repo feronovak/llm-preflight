@@ -1131,8 +1131,8 @@ def test_refreshed_retired_rows_stay_fresh_for_the_release_window(tmp_path):
 
 
 def test_retirement_pr_still_swaps_refreshed_rows(tmp_path):
-    # The source scan recognises only some of the refreshed ID families, so the
-    # counts are asserted to keep an empty scan from passing.
+    # The scan finds every bundled ID under any name; the counts are asserted
+    # to keep an empty scan from passing.
     source = "".join(
         f"M{i} = {model!r}\n" for i, (_, model) in enumerate(_refreshed_rows())
     )
@@ -1143,8 +1143,8 @@ def test_retirement_pr_still_swaps_refreshed_rows(tmp_path):
         swaps, skipped = collect_swaps(tmp_path, today, set())
         return len(swaps), Counter(item["reason"] for item in skipped)
 
-    assert results(last_fresh) == (2, {"no_named_replacement": 11})
-    assert results(last_fresh + timedelta(days=1)) == (0, {"snapshot_stale": 13})
+    assert results(last_fresh) == (21, {"no_named_replacement": 29})
+    assert results(last_fresh + timedelta(days=1)) == (0, {"snapshot_stale": 50})
 
 
 def test_codestral_2508_keeps_its_own_review_date():

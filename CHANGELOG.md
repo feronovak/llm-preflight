@@ -177,7 +177,7 @@ All notable changes to this project are documented here.
 - Call-site check: effort is read only with `disabled` or `between_tools` thinking; elsewhere it is not checked (since 2.34.0).
 - `retirement-pr`: a backtick or pipe in a file path breaks the swap table of the pull request body (since 2.33.0).
 - A value directly under a credential-like key is masked even if it is no credential, so changing it keeps the same fingerprint.
-- The source scan gives no verdict for an ID behind `azure/`, `azure_ai/`, `bedrock/` or `vertex_ai/`, and does not find an unquoted one in a list directly inside a YAML list, so `--ci` can exit 0 (since 2.32.5).
+- The source scan gives no verdict behind `azure/`, `azure_ai/`, `bedrock/` or `vertex_ai/`, and misses an unquoted ID in a YAML list inside a list, so `--ci` can exit 0 (since 2.32.5).
 - A broken or hostile file can make the source scan take many seconds (since 2.32.6).
 - 14 retired-model rows go stale on 2027-01-15 and 2027-01-16; `migrate` and `retirement-pr` then skip them (since 2.32.6).
 - An old models data row for an announced retirement is called a `snapshot row`, without the file name (since 2.33.0).

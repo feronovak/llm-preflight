@@ -125,7 +125,8 @@ config: when a result masks it, it is restored from the config named by
 the same masked value is used as written), and stop with exit 2 when that config is missing or does
 not name exactly one matching route. A result saved before 2.24.0 holds the
 route as run. A masked route never reaches a provider: a `base_url` containing
-`[REDACTED]` is refused before any request.
+`[REDACTED]` refuses the whole run before any request, for example one an
+`--env` overlay carries.
 
 A replayed result chooses where your keys go. `--replay` therefore exits 2,
 before any env file is read or request is sent, when an unmasked `base_url` in

@@ -1185,20 +1185,10 @@ def test_mcp_gate_schema_names_every_gate_reason_code():
         {"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}}, ROOT
     )["result"]["tools"]
     gate = next(tool for tool in tools if tool["name"] == "gate")
-    schema = gate["outputSchema"]["oneOf"][1]["properties"]
+    schema = gate["outputSchema"]["properties"]
     codes = _gate_reason_codes()
 
     assert set(schema["reason_code"]["enum"]) == set(codes)
-    verdicts = schema["records"]["items"]["properties"]["verdict"]["enum"]
-    assert set(verdicts) == {
-        *(
-            code
-            for code, decision in codes.items()
-            if decision == "blocked" and code != "no_record"
-        ),
-        "pass",
-        "record_error",
-    }
 
 
 def test_proof_of_preflight_pages_avoid_the_forbidden_claims():

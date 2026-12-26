@@ -141,13 +141,19 @@ turns stale.
  "params": {"name": "audit_source", "arguments": {"path": "src"}}}
 ```
 
-The first text block leads with the decision, as the CLI's first line does:
+For `2026-07-28` requests every tool result has one text block, a one-line
+summary or the error, and the JSON is only in `structuredContent`. Older
+clients get the serialized JSON as a text block too, after the summary if the
+tool has one in the CLI. The protocol recommends repeating the JSON; this
+server does not for `2026-07-28` clients, so a result is sent once.
+
+For this tool the text leads with the decision, as the CLI's first line does:
 
 ```text
 Decision: fail — 1 file audited; 2 model references: 1 retired, 0 retiring or stale, 1 unknown.
 ```
 
-The second text block is the same JSON object as `structuredContent`, capped: `references`, `findings` and `call_sites` each list at most the first 25 entries,
+The object in `structuredContent` is capped: `references`, `findings` and `call_sites` each list at most the first 25 entries,
 when more than 25, sorted by status (`retired`, `retiring`, `stale`, `alias_unmapped`, `unknown`,
 `active`) and by file and line within a status. `decision`, `next_commands`,
 `files_scanned` and `retirement_snapshot` always cover the full audit. Three keys
@@ -155,7 +161,7 @@ say what was cut: `limit` (25, or `null` with `all`), `omitted` (`references`,
 `findings`, `unresolved` and `call_sites` left out; `unresolved` is cut to 25 too) and `counts` (`references`, `findings` and
 `by_status` over the full audit; `by_status` counts references, not models).
 Pass `"all": true` to get every reference and finding, in the order of the CLI
-`--json`; then the second text block and `structuredContent` both hold the
+`--json`; then `structuredContent` holds the
 complete object. `all` must be a boolean. Report
 the `decision`: `fail` means a referenced model is retired, `inconclusive`
 means one is retiring, its snapshot row is stale, it is an alias without a safe mapping to one snapshot row (`alias_unmapped`, with `alias_candidates`), a selected file could not be read, a folder could not be listed, or no file was read, `pass`
@@ -244,8 +250,10 @@ is not UTF-8, gets JSON-RPC error `-32700`; a JSON array (batching is not
 supported), any other non-object message and a message with an `id` but no
 string `method` get `-32600`. A wrong argument value, such as an empty path or
 `max_age_days: 0`, is a tool error (`isError: true`) that names the argument.
-An unknown tool, or a missing or undeclared argument, is JSON-RPC error
-`-32602`.
+A missing or undeclared argument is a tool error that names it and lists the
+accepted ones, such as `unknown argument: output; validate_config accepts:
+config`. A missing config or `verify` record reads `nope.json: No such file or
+directory`. An unknown tool, or `arguments` that is not an object, is JSON-RPC error `-32602`.
 
 For a live run, a benchmark's relative `env_file` reference is
 accepted only when its resolved path remains within that workspace. An explicit
@@ -281,7 +289,15 @@ For Claude Code, the same folder is a
 when a turn ends.
 
 On the standard protocol path, `tools/list` also declares a client-visible
-safety hint for every tool and a JSON output schema for its structured result.
+safety hint for every tool, a description for every input and a JSON output
+schema for its structured result. An output schema names the top-level fields
+and requires none: a tool error holds `error`, and after a failed save the
+result too. The
+[results reference](../reference/results.md) describes the nested fields of
+`audit_source`, `dry_run_plan`, `run_preflight`, `diff_baseline`, `verify` and
+`gate`; for `migrate_plan` see the
+[migrate report](../guides/retirements.md#migrate-report), and for
+`draft_contract` the [draft-contract guide](../guides/draft-contract.md).
 `audit_source`, `validate_config`, `dry_run_plan`, `diff_baseline`,
 `verify`, `gate`, `migrate_plan` and `draft_contract` are read-only and closed to the external world;
 `audit_source`, `verify`, `gate` and `draft_contract` are also marked idempotent. `run_preflight` is marked as external-world capable,
@@ -475,7 +491,8 @@ A live run's result is saved to `results/` in the workspace, in the same
 files a command-line run writes, and `result_path` in the reply names the JSON
 file relative to the workspace; pass it to `diff_baseline`. `results/` must
 resolve inside the workspace and no other run may be using it. If the result
-cannot be saved, the reply is a tool error that still holds the result.
+cannot be saved, the reply is a tool error that still holds the result in
+`structuredContent`, and its text says so.
 
 To cancel a running paid run, stop the server with Ctrl-C (`SIGINT`) or
 `SIGTERM`. The server handles one message at a time, so it does not read

@@ -30,6 +30,7 @@ from .retirements import (
     ci_decision,
     cleared_retirement,
     expiry_notice,
+    held_as,
     held_note,
     is_stale_warning,
     oldest_row_age,
@@ -1629,9 +1630,9 @@ def format_audit_source(
     unmapped = statuses.count("alias_unmapped")
     unmapped_ids = len(
         {
-            i["model"]
-            for i in references
-            if i["retirement"]["status"] == "alias_unmapped"
+            item["model"]
+            for item, verdict in zip(references, _audit_verdicts(audit))
+            if "alias_unmapped" in {verdict["status"], held_as(verdict)}
         }
     )
     decision = audit["decision"]

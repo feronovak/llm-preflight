@@ -446,6 +446,8 @@ snapshot lists as `retired` or `retiring`: with `--ci` the command still exits 1
 or 3, as without the file. Nor can it re-date a model whose bundled row was
 reviewed more than 90 days ago: that still exits 3. Rows for the same ID under
 another provider, or for new dated snapshots of an alias, do not clear it either.
+The same holds for an alias the bundle reports as `alias_unmapped`: an `active`
+row for it still exits 3, while a `deprecated` or `retired` row decides.
 A model only your file holds follows the file. The exit line (stderr with `--json`, `--doctor` and
 `--dry-run`) names the model. The reported `decision` follows your row. To let
 your row decide the exit code, name the file with `--models-data FILE`; a stale

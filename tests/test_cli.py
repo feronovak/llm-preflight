@@ -6335,3 +6335,49 @@ def test_replay_ignores_the_masked_name_of_a_prompt_run(tmp_path, monkeypatch, c
     cli.main()
 
     assert bodies
+
+
+@pytest.mark.usefixtures("own_results")
+@pytest.mark.parametrize("state", ["pass", "inconclusive"])
+@pytest.mark.parametrize("ci", [True, False], ids=["ci", "no-ci"])
+def test_decision_line_names_the_exit_code_of_a_failed_baseline(
+    tmp_path, monkeypatch, capsys, state, ci
+):
+    config = tmp_path / "benchmark.json"
+    config.write_text(_BENCH)
+    baseline = tmp_path / "baseline.json"
+    baseline.write_text('{"models": [{"name": "gone", "summary": {}}]}')
+    if state == "pass":
+        monkeypatch.setattr("llm_preflight.decision._blocking_warnings", lambda *_: [])
+    flags = ["--ci"] if ci else []
+
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "llm-preflight",
+            str(config),
+            "--no-env-file",
+            "--no-save",
+            "--baseline",
+            str(baseline),
+            *flags,
+        ],
+    )
+
+    try:
+        cli.main()
+        code = 0
+    except SystemExit as exc:
+        code = exc.code
+
+    own = 0 if state == "pass" else 3
+    expected = (
+        f"Decision: {state}; baseline comparison: fail (exit 1)"
+        if ci
+        else f"Decision: {state} (exit {own})"
+    )
+    assert expected in capsys.readouterr().out
+    assert code == (1 if ci else own)
+
+

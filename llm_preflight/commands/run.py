@@ -552,7 +552,9 @@ def report(
     print(
         json.dumps(result, indent=2)
         if args.json
-        else reporting.console_report(result, color=sys.stdout.isatty())
+        else reporting.console_report(
+            result, color=sys.stdout.isatty(), baseline_failed=ci_failed
+        )
     )
     if baseline_diff is not None and not args.json:
         print(_format_diff(baseline_diff))

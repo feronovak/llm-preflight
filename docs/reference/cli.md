@@ -139,7 +139,9 @@ provider discovery may need credentials.
 ## Exit codes and agent decisions
 
 For a completed benchmark, exit code `0` means `decision.state` is `pass`;
-`1` means `fail`; and `3` means `inconclusive`. Read the result's
+`1` means `fail`; and `3` means `inconclusive`. With `--ci`, a failed
+`--baseline` comparison exits `1` whatever the state, and the printed line says
+so: `Decision: pass; baseline comparison: fail (exit 1)`. Read the result's
 `blocking_warnings` verbatim before proposing paid work or approval. Exit code
 `2` remains invalid input or operational setup failure, including a missing,
 unreadable or non-result file passed to `--baseline`, `--diff` or `--replay`, a

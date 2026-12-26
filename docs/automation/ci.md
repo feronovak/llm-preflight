@@ -44,7 +44,9 @@ artifact.
 
 `--baseline baseline.json --ci` also gates a live run. With `--json`, it emits
 exactly one JSON document and embeds the comparison as `baseline_diff`; with
-human output, it prints the report followed by a readable diff. Prefer the
+human output, it prints the report followed by a readable diff. A failed
+comparison exits `1`, and the report's line reads
+`Decision: pass; baseline comparison: fail (exit 1)`, with the run's own state first. Prefer the
 two-command form when a later CI step needs a standalone comparison artifact.
 
 The CI comparison fails for a latency increase, a request-success or validation

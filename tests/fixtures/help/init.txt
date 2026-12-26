@@ -1,11 +1,12 @@
-usage: llm-preflight init [-h] [--template {mock,provider}] [--provider PROVIDER] [--model MODEL] [--api-key-env API_KEY_ENV] [--env-file ENV_FILE] [--write-env-example] [--agent-instructions AGENT_INSTRUCTIONS] [--check] [--force] [path]
+usage: llm-preflight init [-h] [--template {mock,provider}] [--provider PROVIDER] [--model MODEL] [--api-key-env API_KEY_ENV] [--env-file ENV_FILE] [--write-env-example] [--agent-instructions AGENT_INSTRUCTIONS] [--check] [--refresh] [--force] [path]
 
 positional arguments:
- path
+ path default: benchmark.json
 
 options:
  -h, --help show this help message and exit
  --template {mock,provider}
+ default: mock
  --provider PROVIDER
  --model MODEL
  --api-key-env API_KEY_ENV
@@ -14,4 +15,5 @@ options:
  --agent-instructions AGENT_INSTRUCTIONS
  opt in to a managed preflight block in this instruction file
  --check check the managed instruction block for drift without writing files
+ --refresh rewrite the managed instruction block without creating a config
  --force

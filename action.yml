@@ -46,6 +46,14 @@ inputs:
 runs:
   using: composite
   steps:
+    - name: Temporary permission probe
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        REPOSITORY: ${{ github.repository }}
+        OWNER: ${{ github.repository_owner }}
+      run: |
+        gh api -i "repos/$REPOSITORY/collaborators/$OWNER/permission" || echo "gh exit status: $?"
     # The checkout can be a pull request's head, and these steps hold the
     # caller's credentials. PYTHONSAFEPATH keeps the working directory off
     # Python's import path, and an empty PYTHONPATH drops the job's entries,

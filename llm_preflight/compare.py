@@ -66,7 +66,8 @@ def compare_results(
     current_names = {
         model.get("name", model.get("model")) for model in current["models"]
     }
-    if not previous.keys() & current_names:
+    compared = previous.keys() & current_names
+    if not compared:
         warnings.append("nothing was compared: no model is in both results")
     if comparability == "incompatible":
         names = sorted(previous.keys() | current_names)
@@ -154,7 +155,7 @@ def compare_results(
             }
         )
     return {
-        "ok": bool(rows)
+        "ok": bool(compared)
         and not (current_failed or cancelled)
         and not any(row["regressions"] for row in rows),
         "cost_comparability": "unknown" if cost_evidence_unknown else comparability,
@@ -670,7 +671,7 @@ def apply_current_limits(
     if isinstance(environments, dict) and isinstance(environment, str):
         chosen = environments.get(environment, {})
         if not isinstance(chosen, dict):
-            raise ValueError(f"environments.{environment} must be an object")  # noqa: TRY004
+            raise ValueError(f"environments.{environment} must be an object")  # noqa: TRY004 - callers catch ValueError
         current.update(chosen)
     limits = {key: current[key] for key in LIMIT_KEYS if key in current}
     validate_config_shape(limits)

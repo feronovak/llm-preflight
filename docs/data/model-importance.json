@@ -937,6 +937,12 @@
       "reason": "not accessible on the native route in the provider check (native-providers guide)"
     },
     {
+      "provider": "moonshot",
+      "model": "kimi-k3.2-flash",
+      "tier": 3,
+      "reason": "restricted access: Moonshot says it is not on the Kimi API Platform yet (2026-12-26)"
+    },
+    {
       "provider": "openai",
       "model": "gpt-3.5-turbo",
       "tier": 3,

@@ -1990,6 +1990,7 @@ GATE_EXIT_CODES = {"pass": 0, "blocked": 1, "undecided": 3}  # nosec B105
 
 
 _GATE_HEADLINES = {
+    # B105 misreads the "pass" key as a password.
     "pass": "pass — a fresh passing preflight matches this contract.",  # nosec B105
     "blocked": "blocked — no fresh passing preflight for this contract.",
     "undecided": "cannot decide — an input is missing or could not be read.",

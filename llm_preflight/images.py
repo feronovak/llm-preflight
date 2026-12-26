@@ -101,13 +101,13 @@ def input_image_parts(options: dict[str, Any]) -> list[dict[str, str]]:
         return []
     base_dir_value = options.get("_image_base_dir")
     if not isinstance(base_dir_value, str):
-        raise ValueError("input_images require a configuration file")  # noqa: TRY004
+        raise ValueError("input_images require a configuration file")  # noqa: TRY004 - callers catch ValueError
     base_dir = Path(base_dir_value)
     parts = []
     for index, image in enumerate(inputs):
         location = f"request.input_images[{index}]"
         if not isinstance(image, dict):
-            raise ValueError(f"{location} must be an object")  # noqa: TRY004
+            raise ValueError(f"{location} must be an object")  # noqa: TRY004 - callers catch ValueError
         if image.get("source") == "data_url":
             encoded = image.get("_data_base64")
             if not isinstance(encoded, str):
@@ -133,7 +133,7 @@ def input_image_parts(options: dict[str, Any]) -> list[dict[str, str]]:
 
 def _read_data_url(value: Any, location: str) -> tuple[str, bytes]:
     if not isinstance(value, str):
-        raise ValueError(f"{location}.data_url must be a string")  # noqa: TRY004
+        raise ValueError(f"{location}.data_url must be a string")  # noqa: TRY004 - callers catch ValueError
     match = _DATA_URL.fullmatch(value)
     if not match:
         raise ValueError(

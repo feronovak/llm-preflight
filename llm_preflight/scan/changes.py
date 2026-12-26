@@ -22,6 +22,7 @@ def _use_of_imported(parents: dict[ast.AST, ast.AST], node: ast.expr) -> str | N
         return None
     parent = parents[node]
     looped = isinstance(parent, ast.For | ast.AsyncFor | ast.comprehension)
+    # mypy does not narrow through `looped`.
     if looped and node is parent.iter:  # type: ignore[attr-defined]
         return "read"
     item = item_read(parents, node)

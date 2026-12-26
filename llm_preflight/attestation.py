@@ -178,7 +178,7 @@ def attest_result(
     result_bytes = result_path.read_bytes()
     result = json.loads(result_bytes.decode("utf-8"))
     if not isinstance(result, dict):
-        raise ValueError("result must be a JSON object")  # noqa: TRY004
+        raise ValueError("result must be a JSON object")  # noqa: TRY004 - callers catch ValueError
     named = config_path is not None
     source = result.get("source_config_path")
     if not isinstance(source, str) or not source:
@@ -251,9 +251,12 @@ def _require_config_that_ran(
             if may_be_older
             else ""
         )
+        *others, last = differing
+        parts = f"{', '.join(others)} and {last}" if others else last
+        verb = "differs" if differing == ["contract"] else "differ"
         raise ValueError(
-            f"the result did not run {config_path}: its {', '.join(differing)} "
-            f"differ; pass the config that the result ran, as it was then{hint}"
+            f"the result did not run {config_path}: its {parts} "
+            f"{verb}; pass the config that the result ran, as it was then{hint}"
         )
     if unrecorded:
         raise ValueError(

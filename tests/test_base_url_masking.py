@@ -31,6 +31,9 @@ def mock_config():
 
 
 ROUTES = pytest.mark.parametrize("raw", RAW_ROUTES.values(), ids=RAW_ROUTES.keys())
+# A live run refuses a user name in the URL before it sends or saves anything.
+RUNNABLE = {name: raw for name, raw in RAW_ROUTES.items() if name != "userinfo"}
+RUNNABLE_ROUTES = pytest.mark.parametrize("raw", RUNNABLE.values(), ids=RUNNABLE)
 
 
 def write_config(tmp_path, raw):
@@ -69,7 +72,7 @@ def tree_text(path):
     )
 
 
-@ROUTES
+@RUNNABLE_ROUTES
 def test_run_json_masks_credential_base_url(monkeypatch, tmp_path, capsys, raw):
     config = write_config(tmp_path, raw)
     run_cli(
@@ -88,7 +91,7 @@ def test_run_json_masks_credential_base_url(monkeypatch, tmp_path, capsys, raw):
     assert result["source_config"]["models"][0]["base_url"] == mask_base_url(raw)
 
 
-@ROUTES
+@RUNNABLE_ROUTES
 def test_saved_result_masks_credential_base_url(monkeypatch, tmp_path, raw):
     config = write_config(tmp_path, raw)
     run_cli(
@@ -213,7 +216,7 @@ def test_cli_replay_sends_the_raw_route_from_the_recorded_source_config(
     monkeypatch, tmp_path
 ):
     monkeypatch.chdir(tmp_path)
-    raw = RAW_ROUTES["userinfo"]
+    raw = RAW_ROUTES["api_key"]
     source = write_config(tmp_path, raw)
     result_path = tmp_path / "run.json"
     result = masked_result(raw, source_config_path=str(source))

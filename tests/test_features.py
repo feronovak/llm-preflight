@@ -1988,3 +1988,16 @@ def test_refuse_masked_text_reads_odd_results(extra):
 
     with pytest.raises(ValueError, match=r"result holds \[REDACTED\] in prompt,"):
         comparison.refuse_masked_text(config, extra)
+
+
+def test_doctor_names_an_unusable_base_url():
+    bad = {"provider": "openai_compatible", "model": "bad"}
+
+    report = doctor_report(
+        {"prompt": "hi", "models": [{**bad, "base_url": "https://localhost/v1"}]}
+    )
+
+    assert report["ok"] is False
+    assert report["checks"][0]["message"].startswith(
+        "model 'bad' has a base_url that cannot be used: "
+    )

@@ -193,13 +193,8 @@ def test_standard_mcp_describes_safe_tools_and_exposes_the_safe_workflow(tmp_pat
             "openWorldHint": False,
         }
         schema = by_name[name]["outputSchema"]
-        assert schema["oneOf"][0] == {
-            "type": "object",
-            "properties": {"error": {"type": "string"}},
-            "required": ["error"],
-            "additionalProperties": False,
-        }
-        assert schema["oneOf"][1]["type"] == "object"
+        assert schema["type"] == "object"
+        assert schema["properties"]["error"] == {"type": "string"}
     assert by_name["audit_source"]["annotations"] == {
         "readOnlyHint": True,
         "destructiveHint": False,
@@ -209,7 +204,13 @@ def test_standard_mcp_describes_safe_tools_and_exposes_the_safe_workflow(tmp_pat
     assert by_name["audit_source"]["inputSchema"] == {
         "type": "object",
         "properties": {
-            "path": {"type": "string", "minLength": 1},
+            "path": {
+                "type": "string",
+                "minLength": 1,
+                "description": (
+                    "Workspace-relative file or folder; default the workspace."
+                ),
+            },
             "all": {
                 "type": "boolean",
                 "description": (
@@ -230,7 +231,7 @@ def test_standard_mcp_describes_safe_tools_and_exposes_the_safe_workflow(tmp_pat
         },
         "additionalProperties": False,
     }
-    migrate_schema = by_name["migrate_plan"]["outputSchema"]["oneOf"][1]["properties"]
+    migrate_schema = by_name["migrate_plan"]["outputSchema"]["properties"]
     assert migrate_schema["paid_requests_made"] == {"const": 0}
     assert migrate_schema["smoke"] == {"type": "null"}
     assert by_name["run_preflight"]["annotations"] == {
@@ -238,40 +239,12 @@ def test_standard_mcp_describes_safe_tools_and_exposes_the_safe_workflow(tmp_pat
         "destructiveHint": False,
         "openWorldHint": True,
     }
-    assert by_name["validate_config"]["outputSchema"]["oneOf"][1]["required"] == [
-        "ok",
-        "name",
-        "models",
-        "checks",
-    ]
-    assert by_name["dry_run_plan"]["outputSchema"]["oneOf"][1]["required"] == [
-        "ok",
-        "models",
-        "requests",
-        "possible_requests",
-        "retry_max_attempts",
-        "estimated_cost_usd",
-        "maximum_estimated_cost_usd",
-        "budget_limits",
-        "pricing_ledger",
-        "pricing_fingerprint",
-        "pricing_warnings",
-        "pricing_coverage",
-        "smoke_eligibility",
-        "retirements",
-        "benchmark",
-        "tests",
-        "test_breakdown",
-        "configuration_warnings",
-        "presets",
-        "request",
-        "save_responses",
-        "stop_on",
-    ]
-    assert by_name["run_preflight"]["outputSchema"]["oneOf"][1]["required"] == [
-        "decision",
-        "models",
-    ]
+    for name, fields in (
+        ("validate_config", {"ok", "name", "models", "checks"}),
+        ("dry_run_plan", {"ok", "budget_limits", "retirements", "pricing_ledger"}),
+        ("run_preflight", {"decision", "models", "result_path"}),
+    ):
+        assert fields <= set(by_name[name]["outputSchema"]["properties"])
     assert resources["result"]["resources"] == [
         {
             "uri": "llm-preflight://guides/safe-workflow",
@@ -482,26 +455,6 @@ def test_dry_run_plan_rejects_a_non_finite_cap(tmp_path, key, value):
     assert result["isError"] is True
     assert key in json.dumps(result) and "must be" in json.dumps(result)
     assert "NaN" not in json.dumps(result.get("structuredContent", {}))
-
-
-def test_dry_run_plan_schema_describes_budget_limits(tmp_path):
-    tools = mcp._response({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}, tmp_path)
-    schema = next(
-        tool["outputSchema"]
-        for tool in tools["result"]["tools"]
-        if tool["name"] == "dry_run_plan"
-    )["oneOf"][1]["properties"]["budget_limits"]
-    assert set(schema["properties"]) == {
-        "max_requests",
-        "max_estimated_cost_usd",
-        "violations",
-    }
-    assert schema["required"] == [
-        "max_requests",
-        "max_estimated_cost_usd",
-        "violations",
-    ]
-    assert schema["properties"]["violations"]["items"] == {"type": "string"}
 
 
 def test_dry_run_plan_refuses_a_provider_options_output_limit(tmp_path):
@@ -996,7 +949,8 @@ def test_tool_schema_rejects_unknown_arguments(tmp_path):
         },
         tmp_path,
     )
-    assert response["error"]["code"] == -32602
+    assert response["result"]["isError"] is True
+    assert "unknown argument: unexpected" in json.dumps(response)
 
 
 def test_non_object_params_return_a_protocol_error(tmp_path):
@@ -1191,7 +1145,7 @@ def test_validate_config_name_schema_accepts_every_preserved_json_name(
         for tool in tools["result"]["tools"]
         if tool["name"] == "validate_config"
     )
-    assert json_type in schema["oneOf"][1]["properties"]["name"]["type"]
+    assert json_type in schema["properties"]["name"]["type"]
 
 
 AUDIT_URL = "https://example.test/deprecations"
@@ -1493,7 +1447,9 @@ def test_audit_source_rejects_a_non_boolean_all(tmp_path, value):
 
 @pytest.mark.parametrize("arguments", [{"ci": True}, {"path": ".", "ci": True}])
 def test_audit_source_rejects_arguments_outside_its_schema(tmp_path, arguments):
-    assert _audit(tmp_path, arguments)["error"]["code"] == -32602
+    result = _audit(tmp_path, arguments)["result"]
+    assert result["isError"] is True
+    assert "unknown argument: ci" in result["structuredContent"]["error"]
 
 
 def test_audit_source_on_the_2026_path_is_complete(tmp_path, audit_snapshot):
@@ -1683,7 +1639,10 @@ def test_verify_returns_the_cli_json_and_first_text_line(
     assert result["structuredContent"] == json.loads(cli_json)
     assert result["content"][0]["text"] == cli_text.splitlines()[0]
     assert result["content"][0]["text"] == "Verify: integrity intact; freshness fresh."
-    assert json.loads(result["content"][1]["text"]) == result["structuredContent"]
+    if meta is None:
+        assert json.loads(result["content"][1]["text"]) == result["structuredContent"]
+    else:
+        assert len(result["content"]) == 1
     assert ("resultType" in result) is (meta is not None)
 
 
@@ -1973,7 +1932,7 @@ def test_agent_guidance_names_the_unread_causes_of_an_inconclusive_audit():
     skill = (root / "plugins/llm-preflight/skills/llm-preflight/SKILL.md").read_text()
     guide = (root / "docs/automation/mcp.md").read_text()
     schema = next(
-        tool["outputSchema"]["oneOf"][1]["description"]
+        tool["outputSchema"]["description"]
         for tool in mcp_schema.tools()
         if tool["name"] == "audit_source"
     )
@@ -2265,7 +2224,8 @@ def test_migrate_plan_rejects_discovery_and_bad_arguments(tmp_path, monkeypatch)
             },
             tmp_path,
         )
-        assert response["error"]["code"] == -32602
+        assert response["result"]["isError"] is True
+        assert "argument: " in response["result"]["structuredContent"]["error"]
 
 
 def test_migrate_plan_declares_a_read_only_closed_world_schema(tmp_path):
@@ -2281,7 +2241,13 @@ def test_migrate_plan_declares_a_read_only_closed_world_schema(tmp_path):
     }
     assert tool["inputSchema"] == {
         "type": "object",
-        "properties": {"config": {"type": "string", "minLength": 1}},
+        "properties": {
+            "config": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Workspace-relative benchmark config file.",
+            }
+        },
         "required": ["config"],
         "additionalProperties": False,
     }
@@ -2289,11 +2255,10 @@ def test_migrate_plan_declares_a_read_only_closed_world_schema(tmp_path):
 
 def test_migrate_plan_output_schema_pins_decision_and_missing_approval(tmp_path):
     schema = {t["name"]: t for t in mcp_schema.tools()}["migrate_plan"]["outputSchema"]
-    properties = schema["oneOf"][1]["properties"]
+    properties = schema["properties"]
 
     assert properties["decision"] == {"enum": ["fail", "inconclusive", "pass", "none"]}
-    assert properties["approval"]["properties"]["state"] == {"const": "missing"}
-    assert properties["approval"]["required"] == ["state"]
+    assert properties["approval"] == {"type": "object"}
 
 
 def test_migrate_docs_describe_the_read_only_mcp_tool():
@@ -2782,15 +2747,16 @@ def test_diff_baseline_tool_refuses_non_result_json(tmp_path):
 
 
 def _assert_refused_arguments(response, name, arguments):
-    """A missing or undeclared argument is a protocol error; a wrong value of a
-    declared one is a tool error."""
+    """Every refusal is a tool error; a missing or undeclared argument is named
+    with the accepted ones."""
     schema = {t["name"]: t for t in mcp_schema.tools()}[name]["inputSchema"]
     missing = set(schema.get("required", [])) - set(arguments)
+    assert response["result"]["isError"] is True
+    error = response["result"]["structuredContent"]["error"]
     if missing or set(arguments) - set(schema["properties"]):
-        assert response["error"]["code"] == -32602
+        assert f"{name} accepts: " in error
     else:
-        assert response["result"]["isError"] is True
-        assert " must be " in response["result"]["structuredContent"]["error"]
+        assert " must be " in error
 
 
 def _serve(monkeypatch, capsys, workspace, lines):
@@ -3213,7 +3179,7 @@ def test_stdio_draft_contract_keeps_password_and_token_property_names(
         "properties"
     ]
     assert properties == {"password": {"type": "string"}, "token": {"type": "string"}}
-    assert json.loads(result["content"][-1]["text"]) == structured
+    assert len(result["content"]) == 1
 
 
 def test_stdio_rejects_an_unsupported_2026_era_protocol_version(
@@ -3796,6 +3762,10 @@ def test_paid_result_that_cannot_be_saved_is_returned(tmp_path, monkeypatch):
     assert ".partial.jsonl" in content["error"]
     assert content["models"]
     assert str(tmp_path) not in content["error"]
+    # A 2026-07-28 client's only text must say the paid result is not lost.
+    (block,) = reply["content"]
+    assert block["text"] == content["error"]
+    assert block["text"].endswith("; the result is in structuredContent")
 
 
 def test_paid_result_is_never_saved_outside_the_workspace(tmp_path, runs):
@@ -3868,9 +3838,7 @@ def test_wrong_argument_value_is_a_tool_error(tmp_path, name, arguments, message
     assert message in response["result"]["structuredContent"]["error"]
 
 
-@pytest.mark.parametrize(
-    ("name", "arguments"), [("no_such_tool", {}), ("verify", []), ("verify", {})]
-)
+@pytest.mark.parametrize(("name", "arguments"), [("no_such_tool", {}), ("verify", [])])
 def test_unknown_tool_or_malformed_call_is_a_protocol_error(tmp_path, name, arguments):
     assert _tool_call(tmp_path, name, arguments)["error"]["code"] == -32602
 
@@ -3992,7 +3960,8 @@ def test_save_error_names_the_partial_file(tmp_path, monkeypatch, capsys, name):
 
     error = _served_paid_run(monkeypatch, capsys, tmp_path, name)["error"]
 
-    assert (tmp_path / error.rsplit("kept in ", 1)[1]).is_file()
+    partial = error.rsplit("kept in ", 1)[1].split("; ")[0]
+    assert (tmp_path / partial).is_file()
 
 
 def test_result_file_name_never_holds_a_key(tmp_path):
@@ -4146,6 +4115,128 @@ def test_dry_run_plan_refuses_tier_limits_that_fall(tmp_path):
 
     assert response["result"]["isError"] is True
     assert "pricing_tiers[1].up_to_input_tokens" in json.dumps(response["result"])
+
+
+@pytest.mark.parametrize(
+    ("arguments", "message"),
+    [
+        (
+            {"config": "b.json", "output": "x"},
+            "unknown argument: output; validate_config accepts: config",
+        ),
+        ({}, "missing argument: config; validate_config accepts: config"),
+        (
+            {"path": "b.json"},
+            (
+                "unknown argument: path; missing argument: config; "
+                "validate_config accepts: config"
+            ),
+        ),
+    ],
+)
+def test_wrong_argument_names_the_key(tmp_path, arguments, message):
+    result = _tool_call(tmp_path, "validate_config", arguments)["result"]
+
+    assert result["isError"] is True
+    assert result["structuredContent"] == {"error": message}
+
+
+@pytest.mark.parametrize(
+    ("name", "arguments"),
+    [
+        ("validate_config", {"config": "nope.json"}),
+        ("dry_run_plan", {"config": "nope.json"}),
+        ("migrate_plan", {"config": "nope.json"}),
+        ("verify", {"record": "nope.json"}),
+    ],
+)
+def test_missing_file_reads_plainly(tmp_path, name, arguments):
+    result = _tool_call(tmp_path, name, arguments)["result"]
+
+    assert result["structuredContent"]["error"] == (
+        "nope.json: No such file or directory"
+    )
+
+
+def test_every_input_is_described():
+    inputs = [
+        (tool["name"], key, schema)
+        for tool in mcp_schema.tools()
+        for key, schema in tool["inputSchema"]["properties"].items()
+    ]
+
+    assert len(inputs) == 25
+    assert [(n, k) for n, k, s in inputs if not s.get("description")] == []
+
+
+def test_tools_list_stays_small(tmp_path):
+    request = {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "tools/list",
+        "params": {"_meta": META},
+    }
+
+    reply = json.dumps(mcp._response(request, tmp_path), separators=(",", ":"))
+
+    assert len(reply.encode()) <= 16_000
+    for tool in mcp_schema.tools():
+        assert "required" not in tool["outputSchema"]
+        for schema in tool["outputSchema"]["properties"].values():
+            assert not {"properties", "items", "required"} & set(schema)
+
+
+_ONCE_CONFIG = {
+    "name": "once",
+    "prompt": "Reply with ok.",
+    "validation": {"exact": "ok"},
+    "models": [{"provider": "mock", "model": "local", "response": "ok"}],
+}
+
+
+def _once_calls(workspace):
+    (workspace / "b.json").write_text(json.dumps(_ONCE_CONFIG))
+    run = _tool(workspace, "run_preflight", {"config": "b.json"})
+    (workspace / "r.json").write_text(json.dumps(run["result"]["structuredContent"]))
+    return [
+        ("validate_config", {"config": "b.json"}, "Config is valid."),
+        ("dry_run_plan", {"config": "b.json"}, "Plan: at most "),
+        ("run_preflight", {"config": "b.json"}, "Decision: inconclusive"),
+        ("diff_baseline", {"baseline": "r.json", "current": "r.json"}, "Comparison: "),
+        ("audit_source", {}, "Decision: "),
+        ("validate_config", {"config": "nope.json"}, "nope.json: No such file"),
+    ]
+
+
+def test_json_is_sent_once_to_new_clients(tmp_path):
+    for name, arguments, start in _once_calls(tmp_path):
+        result = _tool(tmp_path, name, arguments, META)["result"]
+
+        (block,) = result["content"]
+        assert block["text"].startswith(start), (name, block["text"])
+        assert "\n" not in block["text"]
+        assert result["structuredContent"]
+
+
+def test_older_clients_get_both(tmp_path):
+    for name, arguments, _ in _once_calls(tmp_path):
+        result = _tool(tmp_path, name, arguments)["result"]
+
+        assert json.loads(result["content"][-1]["text"]) == result["structuredContent"]
+
+
+def test_comparison_line_names_its_warnings(tmp_path):
+    saved = {"models": [{"name": "m", "summary": {"valid_output_rate": 1.0}}]}
+    (tmp_path / "r.json").write_text(json.dumps(saved))
+    arguments = {"baseline": "r.json", "current": "r.json"}
+
+    result = _tool(tmp_path, "diff_baseline", arguments, META)["result"]
+
+    assert result["structuredContent"]["ok"] is True
+    assert result["structuredContent"]["warnings"]
+    assert result["content"][0]["text"] == (
+        "Comparison: ok, with warnings; see warnings."
+    )
 
 
 # Where keys may go. `sent` records every step that reads or sends a key.
@@ -4403,7 +4494,8 @@ def test_config_cannot_widen_the_list(tmp_path, sent, extra):
     )
 
     assert reply["isError"] is True
-    assert argument["error"]["code"] == -32602
+    assert argument["result"]["isError"] is True
+    assert f"unknown argument: {next(iter(extra))};" in json.dumps(argument)
     assert sent == []
 
 

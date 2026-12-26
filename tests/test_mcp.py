@@ -4905,7 +4905,9 @@ _UNUSABLE_ROUTES = pytest.mark.parametrize(
 @pytest.mark.parametrize(
     "arguments", [{"confirm_paid_run": True}, {}], ids=["confirmed", "asked"]
 )
-def test_run_preflight_refuses_an_unusable_base_url(tmp_path, arguments, provider, base_url):
+def test_run_preflight_refuses_an_unusable_base_url(
+    tmp_path, arguments, provider, base_url
+):
     _unusable_route_config(tmp_path, base_url, provider)
 
     result = _paid_call(tmp_path, arguments=arguments)

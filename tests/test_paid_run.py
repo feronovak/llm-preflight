@@ -940,7 +940,7 @@ def test_a_run_with_an_unusable_base_url_sends_nothing(
     [
         "https://SENTINEL@api.example.com/v1",
         "https://api.example.com:SENTINEL/v1",
-        "https://u:SENTINEL@exa\u2100mple.com/v1",
+        "https://u:SENTINEL@exa\u2100mple.com/v1",  # pragma: allowlist secret
     ],
     ids=["user-name", "bad-port", "invalid-host-character"],
 )
@@ -1025,9 +1025,7 @@ def test_a_usable_base_url_still_runs(monkeypatch, tmp_path, capsys, model):
 
 
 @pytest.mark.parametrize("settings", [{}, {"base_url": "http://x.example.com/v1"}])
-def test_a_foundry_route_keeps_its_own_message(
-    monkeypatch, tmp_path, capsys, settings
-):
+def test_a_foundry_route_keeps_its_own_message(monkeypatch, tmp_path, capsys, settings):
     monkeypatch.chdir(tmp_path)
     model = {"provider": "foundry", "model": "bad", **settings}
     (tmp_path / "benchmark.json").write_text(json.dumps(_config(models=[model])))

@@ -76,6 +76,8 @@ cannot be listed offline, so its contract and prompts are compared, and each
 model it lists must be among the recorded routes.
 A result that does not record the request options of its prompts, made by an
 earlier version, is too old to compare and is refused too: run the check again.
+An earlier version may also have sent or judged the same config differently, so
+its result can be refused although the file has not changed: run the check again.
 Without `--config`, `attest` reads the config at the path the result records.
 The result also holds a digest of that file and of the prompt files and images
 it names. While they match, nothing else is compared, so an unchanged config

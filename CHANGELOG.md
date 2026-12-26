@@ -25,6 +25,7 @@ All notable changes to this project are documented here.
 
 ### Changed
 
+- Breaking: `--dry-run` and `--doctor` now refuse an unsupported provider name, such as `opnai`, and send nothing: `--dry-run` exits 2 and `--doctor` 1, where they exited 0. MCP `validate_config` returns `ok: false` and `dry_run_plan` a tool error. A model with `adapter: openai_responses` may still use any name. See [CLI reference](docs/reference/cli.md).
 - `attest` without `--config` on a `--replay` or `--quick` result now says that the result cannot be attested and to run the config itself. It used to ask for `--config`, which could then be refused. See [proof of preflight](docs/guides/proof-of-preflight.md).
 - With `--ci`, a failed `--baseline` comparison now prints `Decision: <state>; baseline comparison: fail (exit 1)`. The line used to name the run's own exit code, not the one the command exits with. See [exit status](docs/reference/decision.md#exit-status).
 - Breaking: `--replay` now exits 2 and sends nothing when the saved result holds `[REDACTED]` in place of a prompt, system prompt, request option, validation text or fixture, and names each place. Earlier versions sent the placeholder, so a replay could pass on text that never ran; run the config itself instead. A `[REDACTED]` you wrote yourself in a system prompt, request option or validation is refused too, because the result cannot show whether it was masked. See [replaying masked text](docs/reference/results.md#replaying-masked-text).

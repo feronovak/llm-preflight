@@ -24,7 +24,6 @@ from ..approval import (
     write_approval_receipt,
 )
 from ..change_plan import git_change_plan, unreadable_note
-from ..client import PROVIDER_DEFAULTS
 from ..config import (
     LIMIT_KEYS,
     apply_migration_check,
@@ -78,15 +77,6 @@ def _models_from_cli(value: str) -> list[dict[str, Any]]:
     if not models:
         raise ValueError("--models must name at least one model")
     return models
-
-
-def _check_quick_providers(models: list[dict[str, Any]]) -> None:
-    known = sorted({*PROVIDER_DEFAULTS, "openai_compatible"})
-    for model in models:
-        if model["provider"] not in known:
-            raise ValueError(
-                f"unsupported provider {model['provider']!r}; choose {', '.join(known)}"
-            )
 
 
 def _retirement_exit(decision: str, ci: bool) -> None:
@@ -267,14 +257,11 @@ def execute(
         if not args.models:
             parser.error("--quick requires --models")
         _load_quick_env_file(args)
-        quick_models = _models_from_cli(args.models)
-        if args.dry_run:
-            _check_quick_providers(quick_models)
         config = {
             **(_quick_limits(args.config) if args.config else {}),
             "name": "quick",
             "prompt": args.quick,
-            "models": quick_models,
+            "models": _models_from_cli(args.models),
             "repetitions": 1,
             "warmups": 0,
         }

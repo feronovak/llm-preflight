@@ -6381,3 +6381,30 @@ def test_decision_line_names_the_exit_code_of_a_failed_baseline(
     assert code == (1 if ci else own)
 
 
+@pytest.mark.parametrize(
+    "route", [{}, {"base_url": "https://api.example.com/v1"}], ids=["bare", "base_url"]
+)
+def test_dry_run_and_doctor_refuse_an_unknown_provider(
+    tmp_path, monkeypatch, capsys, route
+):
+    config = tmp_path / "benchmark.json"
+    model = {"provider": "opnai", "model": "m", **route}
+    config.write_text(json.dumps({"prompt": "hi", "models": [model]}))
+    sent = []
+    monkeypatch.setattr(
+        "llm_preflight.client.open_public_url", lambda *a, **k: sent.append(1)
+    )
+    monkeypatch.setattr("urllib.request.urlopen", lambda *a, **k: sent.append(1))
+    commands = [
+        ([str(config), "--dry-run"], 2),
+        ([str(config), "--doctor"], 1),
+    ]
+    if not route:
+        commands.append((["--quick", "hi", "--models", "opnai:m", "--doctor"], 1))
+
+    for argv, expected in commands:
+        code, captured = _run_main(monkeypatch, capsys, *argv, "--no-env-file")
+
+        assert code == expected, argv
+        assert "unsupported provider 'opnai'" in captured.out + captured.err
+    assert sent == []

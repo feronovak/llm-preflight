@@ -154,9 +154,9 @@ def test_stale_retiring_row_reports_retiring_with_a_stale_note(table):
 
 
 @pytest.mark.parametrize("command", COMMANDS)
-@pytest.mark.parametrize("model", ["gpt-going", "gpt-gone"])
-def test_stale_overlay_over_retired_row_exits_3(
-    command, model, project, table, monkeypatch, capsys
+@pytest.mark.parametrize("model,expected", [("gpt-going", 3), ("gpt-gone", 1)])
+def test_stale_default_overlay_cannot_clear_a_bundled_shutdown(
+    command, model, expected, project, table, monkeypatch, capsys
 ):
     """A stale overlay row cannot clear a bundled shutdown forever."""
     overlay = project / OVERLAY
@@ -170,7 +170,7 @@ def test_stale_overlay_over_retired_row_exits_3(
         monkeypatch, capsys, *_arguments(command, project, model), "--ci"
     )
 
-    assert code == 3, err
+    assert code == expected, err
     assert STALE_WARNING not in out + err
 
 

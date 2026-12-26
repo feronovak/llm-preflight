@@ -3820,6 +3820,7 @@ def _prompt_a_with_profiles(top):
     ]
     config["profiles"] = ["b"]
     config["validation"] = top
+    config["repetitions"] = 1
     return config
 
 
@@ -3928,7 +3929,7 @@ def test_dry_run_under_prompt_plans_the_named_prompt_beside_profiles(
     plan = json.loads(capsys.readouterr().out)
     _cli_exit_code(monkeypatch, path, "--prompt", "a", "--no-save")
 
-    assert plan["tests"] == []
+    assert plan["tests"] == ["a"]
     assert plan["requests"] == 3
     assert sent == ["A."] * 3
 

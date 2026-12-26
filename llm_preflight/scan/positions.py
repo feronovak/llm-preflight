@@ -377,6 +377,7 @@ class ReadPlaces:
 
     def __init__(self) -> None:
         self.places: set[tuple[int, tuple[bool, bool, bool]]] = set()
+        self.done = 0  # where the last expression with a string stopped
         # An equal copy of the last text would be compared in full at each lookup.
         _comments.cache_clear()
 

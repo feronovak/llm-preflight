@@ -2435,6 +2435,14 @@ def test_a_place_read_twice_is_not_also_built_at_run_time(tmp_path):
     assert report["coverage"]["runtime_built"] == 0
 
 
+@pytest.mark.parametrize("tail", ["process.env.M", "process.env.M || cfg.m"])
+def test_an_env_value_in_a_branch_without_a_default_is_counted(tmp_path, tail):
+    report = _found(tmp_path, "a.js", f"const model = c ? x.model : {tail}\n")
+
+    assert report["references"] == []
+    assert report["coverage"]["runtime_built"] == 1
+
+
 def test_a_changed_env_template_asks_for_a_review(tmp_path):
     for args in (
         ["init", "-q"],

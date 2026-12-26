@@ -41,7 +41,6 @@ _CLUES = {"model"} | {
 }
 _JS_SUFFIXES = {".js", ".mjs", ".cjs", ".ts", ".tsx"}
 _YAML_SUFFIXES = {".yaml", ".yml"}
-_ENV_SUFFIXES = {name.removeprefix(".env") for name in ENV_TEMPLATES}
 _ENV_ENTRY = re.compile(
     rf"^[ \t]*(?:export[ \t]+)?(?P<key>\w+)[ \t]*=[ \t]*"
     rf"(?P<value>{STRING}|[^\s#\"']+(?=[ \t\r]*$|[ \t]+#))",
@@ -122,7 +121,7 @@ def _family_strings(
 
 
 def _position_hits(text: str, suffix: str, bundled: frozenset[str]) -> Iterable[Hit]:
-    if suffix in _ENV_SUFFIXES:
+    if f".env{suffix}" in ENV_TEMPLATES:
         return _env_hits(text)
     known = known_words(text, bundled) if suffix in _YAML_SUFFIXES else set()
     folded = text.casefold()
@@ -361,9 +360,8 @@ def _expression_strings(
 
 def _script_value(text: str, offset: int, key: str, read: ReadPlaces) -> Iterator[Hit]:
     if text.startswith(('"', "'", "`"), offset):
-        quoted = re.compile(_SCRIPT_STRING)
-        if not read.again(offset, key) and (found := quoted.match(text, offset)):
-            yield quoted_hit(offset, found[0], key)
+        if not read.again(offset, key) and (got := _SCRIPT_QUOTED.match(text, offset)):
+            yield quoted_hit(offset, got[0], key)
         return
     if text.startswith("{", offset) and names_model(key):
         yield from pair_hits(text, offset, yaml=False, read=read)
@@ -389,7 +387,8 @@ def _script_value(text: str, offset: int, key: str, read: ReadPlaces) -> Iterato
     if not braced or text.startswith("}", stop):
         for position, string in values:
             yield quoted_hit(position, string, key)
-    if not values and stop > start and (env := _SCRIPT_ENV.match(text, offset)):
+            read.done = stop
+    if not values and offset >= read.done and (env := _SCRIPT_ENV.match(text, offset)):
         yield Hit(offset, env.end(), env[0], key, runtime=True)
 
 

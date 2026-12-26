@@ -249,6 +249,7 @@ def execute(
     """Do what the arguments ask; return a live run's result for `report`."""
     path: Path | None = None
     source: dict[str, Any] | None = None
+    saved_limits: dict[str, Any] = {}
     environment: dict[str, Any] | None = None
     deferred_env_path: Path | None = None
     if args.diff:
@@ -297,6 +298,8 @@ def execute(
             )
         except ValueError as exc:
             parser.error(str(exc))
+        # Before the `--env` overlay, which may raise them.
+        saved_limits = {key: config[key] for key in LIMIT_KEYS if key in config}
         if config.get("request", {}).get("input_images"):
             if not source_config_path or (
                 not args.trust_result_routes
@@ -338,7 +341,7 @@ def execute(
         ran = recorded.get("environment") if isinstance(recorded, dict) else None
         try:
             comparison.apply_current_limits(
-                config, source, args.environment_name or ran
+                config, saved_limits, source, args.environment_name or ran
             )
             comparison.refuse_masked_text(config, replay_result)
         except ValueError as exc:

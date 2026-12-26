@@ -42,13 +42,23 @@ _YAML_DECORATION = re.compile(r"(?:[&!][^\s\[\]{},]*[ \t]*)*")
 # An anchor or tag with a value after it.
 _DECORATION = r"(?:[&!][^\s\[\]{},]*\s+)"
 _DECORATED = re.compile(rf"^{_DECORATION}+(?![|>\s])")
-_YAML_ITEM = re.compile(r"(?P<indent>[ \t]*)-[ \t]+(?P<item>.*)")
+_YAML_ITEM = re.compile(r"(?P<indent>[ \t]*)-[ \t]+(?:-[ \t]+)*(?P<item>.*)")
 _YAML_MAPPING = re.compile(r"(?:[^'\"\[{]*?|(?:" + STRING + r")[ \t]*):(?:\s|$)")
 _FLOW_TOKEN = re.compile(
     r"(?P<comment>(?<!\S)#[^\n]*)|(?P<punct>[\[\]{},])"
     rf"|{_DECORATION}*(?:(?P<string>{STRING})"
     r"|(?P<bare>[^\s\[\]{},'\"#][^\[\]{},#\r\n]*))"
 )
+# An item in brackets that is whole on its line, with pairs in it one deep. A quote
+# counts only where a value starts and ends; any other ends the reading.
+_IN_ITEM = r"[^\[\]{}\"'#\n]*"
+_IN_ITEM += (
+    r"(?:(?:(?<=[\[{,:])|(?<=[\[{,:] ))(?:\"(?:[^\"\\\n]|\\.)*\"|'[^'\n]*')"
+    rf"(?=[ \t]*[,:\]}}]){_IN_ITEM})*"
+)
+_IN_ITEM += rf"(?:(?:\[{_IN_ITEM}\]|{{{_IN_ITEM}}}){_IN_ITEM})*"
+_NESTED_ITEM = re.compile(rf"\[{_IN_ITEM}\]|{{{_IN_ITEM}}}")
+_ITEM_LIMIT = 1000  # so that an item that does not end costs a bounded time
 _QUOTE = re.compile("[\"']")
 # A line in no flow that has no string, comment, anchor or tag, and does not end
 # in a list marker: a node may start after it only when it ends in a colon.
@@ -158,11 +168,13 @@ def known_words(text: str, bundled: frozenset[str]) -> set[str]:
 
 def _bare_hits(text: str, at: int, value: str, known: set[str]) -> Iterator[Hit]:
     """The `known` IDs that a plain value or a `[...]` list holds, without a key."""
-    # A list that opens on a collection has no item of its own.
-    if value.startswith(("[{", "[[")):
+    # A list that opens on a collection and does not close has no item of its own.
+    if value.startswith(("[{", "[[")) and "]" not in value:
         return
     if value.startswith("["):
-        yield from (h for h in _flow_hits(text, at + 1, "") if h.value in known)
+        yield from (
+            h for h in _flow_hits(text, at + 1, "", "]" in value) if h.value in known
+        )
     elif value in known:
         yield Hit(at, at + len(value), value, "")
 
@@ -260,7 +272,7 @@ def yaml_hits(text: str, known: set[str]) -> Iterator[Hit]:
             at = offset + len(code) - len(value)
             if depth:  # in a flow, a line may only go on with a plain value
                 value = _plain_value(value, 0, in_flow=True) if due else ""
-            if value in known or not item and value[:1] == "[":
+            if value in known or value[:1] == "[":
                 yield from _bare_hits(text, at, value, known)
         if listing and (item or next_line) and _BLOCK_MARK.fullmatch(alone):
             column = indent if item else listing[1]
@@ -514,7 +526,7 @@ def _yaml_value(text: str, offset: int, rest: str, key: str) -> Iterator[Hit]:
         if quoted:
             yield quoted_hit(offset, quoted[0], key)
     elif rest.startswith("["):
-        yield from _flow_hits(text, offset + 1, key)
+        yield from _flow_hits(text, offset + 1, key, "]" in rest)
     elif rest.startswith("{"):
         if names_model(key):
             yield from _pair_values(text, offset)
@@ -522,17 +534,34 @@ def _yaml_value(text: str, offset: int, rest: str, key: str) -> Iterator[Hit]:
         yield Hit(offset, offset + len(rest), rest, key)
 
 
-def _flow_hits(text: str, offset: int, key: str) -> Iterator[Hit]:
-    """The scalar items of a `[...]` list, which may span lines."""
-    for token in _FLOW_TOKEN.finditer(text, offset):
-        if token.lastgroup == "punct" and token.group() != ",":
-            return
-        if token.lastgroup == "string":
+def _flow_hits(text: str, offset: int, key: str, closes: bool) -> Iterator[Hit]:
+    """The scalar items of a `[...]` list, which may span lines, and of lists in it.
+
+    An item in brackets is read past only where the list `closes` on its first line:
+    in a file of lists that never close, each would read on into the next.
+    """
+    keyed = False  # whether the last token is a key, whose list is read on its own
+    while token := _FLOW_TOKEN.search(text, offset):
+        offset = token.end()
+        if token.lastgroup == "punct" and token[0] != ",":
+            if keyed or not closes or token[0] in "]}":
+                return
+            start = token.start()
+            item = _NESTED_ITEM.match(text, start, start + _ITEM_LIMIT)
+            if not item:
+                return
+            if token[0] == "[":
+                yield from _flow_hits(text, offset, key, closes)
+            offset = item.end()
+        elif token.lastgroup == "string":
             yield quoted_hit(token.start("string"), token["string"], key)
         elif token.lastgroup == "bare":
             value, start = token["bare"].rstrip(), token.start("bare")
             if value.casefold() not in YAML_NOT_TEXT:
                 yield Hit(start, start + len(value), value, key)
+            keyed = value[-1] == ":"
+            continue
+        keyed = False
 
 
 _YAML_EXPLICIT_KEY = re.compile(r"[ \t]*(?:-[ \t]+)*\?[ \t]+['\"]")

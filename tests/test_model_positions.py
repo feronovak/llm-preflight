@@ -802,6 +802,10 @@ def test_a_quoted_family_string_below_a_secret_key_has_no_name(tmp_path):
         ("a.yaml", lambda n: "model: gpt-4o\nz: 1\nk: a" + " " * n + "# c\n", 20_000),
         ("a.yaml", lambda n: "model: gpt-4o\nz: 1\nk: a" + " " * n + '"\n', 20_000),
         ("a.yaml", lambda n: "model: gpt-4o\nz: 1\nk: a" + "\t" * n + ",\n", 20_000),
+        ("c.yaml", lambda n: "models: [" + "{a: b}, " * n + "\n", 4_000),
+        ("c.ts", lambda n: "model: " + "f(a(" * n + "\n", 10_000),
+        ("c.ts", lambda n: "model: " + "a && " * n + "\n", 10_000),
+        (".env.example", lambda n: "MODELS=" + "a-1," * n + "\n", 10_000),
     ],
     ids=[
         "script-colons",
@@ -825,6 +829,10 @@ def test_a_quoted_family_string_below_a_secret_key_has_no_name(tmp_path):
         "yaml-spaces-comment",
         "yaml-spaces-quote",
         "yaml-tabs-comma",
+        "yaml-list-of-mappings",
+        "script-nested-calls",
+        "script-and",
+        "env-long-list",
     ],
 )
 def test_hostile_input_takes_linear_time(
@@ -2305,10 +2313,83 @@ def test_a_value_that_is_not_paired_with_a_model_name_is_not_read(tmp_path, text
         ('const model = { kind: fast ? "a-1" : "a-2" };', []),
         ('const model = options.apiKey || "hunter-2";', []),
         ('const model = keys["API_KEY"] ?? "hunter-2";', []),
+        ('const model = n > 1 ? "a-1" : "a-2";', ["a-1", "a-2"]),
+        ('const model = n < 1 ? "a-1" : "a-2";', ["a-1", "a-2"]),
+        ('const model = n >= 1.5 ? "a-1" : "a-2";', ["a-1", "a-2"]),
+        ('const model = n <= -1 ? "a-1" : "a-2";', ["a-1", "a-2"]),
+        ('const model = fast && "acme-1";', ["acme-1"]),
+        ('const model = !fast ? "acme-1" : other;', ["acme-1"]),
+        ('const model = x || !cfg.m && "acme-1";', ["acme-1"]),
+        ('const model = pick(f(x)) || "acme-1";', ["acme-1"]),
     ],
 )
 def test_script_default_and_ternary_are_found(tmp_path, suffix, text, ids):
     assert _ids(tmp_path, f"a.{suffix}", text) == ids
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        'const model = a > "x-1" ? other : b;',
+        'const model = ("x-1" && y);',
+        'const model = z || "x-1" && y;',
+        'const model = useState<string>("x-1");',
+    ],
+)
+def test_a_script_string_that_is_compared_is_not_read(tmp_path, text):
+    assert _ids(tmp_path, "a.ts", text) == []
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        'const model = apiKey && "hunter-2";',
+        'const model = token > 1 || "hunter-2";',
+        'const model = !apiKey || "hunter-2";',
+    ],
+)
+def test_a_default_beside_a_secret_name_needs_a_bundled_id(tmp_path, text):
+    assert _ids(tmp_path, "a.ts", text) == []
+    assert _ids(tmp_path, "a.ts", text.replace("hunter-2", "gpt-4")) == ["gpt-4"]
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "MODELS=gpt-4,codestral-2405",
+        'MODELS="gpt-4, codestral-2405"',
+        "MODELS='gpt-4,codestral-2405,'",
+        "MODELS=gpt-4,codestral-2405 # was one",
+    ],
+)
+def test_an_env_list_is_read_item_by_item(tmp_path, line):
+    text = f"{line}\n"
+
+    assert _ids(tmp_path, ".env.example", text) == ["gpt-4", "codestral-2405"]
+    assert [
+        text[position.start : position.end]
+        for position in scan_positions(text, ".example")
+        if position.kind == "reference"
+    ] == ["gpt-4", "codestral-2405"]
+
+
+@pytest.mark.usefixtures("table")
+def test_fix_pr_swaps_one_item_of_an_env_list(tmp_path):
+    done, failed, after = _apply(
+        tmp_path, ".env.example", b'MODELS="gpt-gone-x, gpt-gone"\n'
+    )
+
+    assert [len(done), failed] == [1, []]
+    assert after == b'MODELS="gpt-gone-x, gpt-new"\n'
+
+
+def test_an_env_list_under_a_secret_key_is_not_split(tmp_path):
+    text = "MODEL_API_KEY=hunter-2,zeta-9\n"  # pragma: allowlist secret
+
+    report = _found(tmp_path, ".env.example", text)
+
+    assert report["references"] == []
+    assert "hunter-2" not in json.dumps(report)
 
 
 @pytest.mark.parametrize(
@@ -2616,8 +2697,33 @@ def test_a_routed_bundled_id_under_a_secret_key_is_reported(tmp_path):
 @pytest.mark.parametrize(
     "item", ["{id: a}", "[a]", '{id: a, match: "x]"}', '{id: a, re: "[a-z]"}']
 )
-def test_a_list_is_not_read_past_an_item_in_brackets(tmp_path, item):
+def test_a_list_is_read_past_an_item_in_brackets(tmp_path, item):
+    assert _ids(tmp_path, "c.yaml", f"models: [{item}, gpt-4]\n") == ["gpt-4"]
+    assert _ids(tmp_path, "c.yaml", f"pool: [{item}, gpt-4]\n") == ["gpt-4"]
+
+
+@pytest.mark.parametrize(
+    "item",
+    ["{a: [{b: c}]}", "{id: it's}", "{id: a} # note\n ", "{a: " + "b" * 1000 + "}"],
+    ids=["three-deep", "apostrophe", "comment", "too-long"],
+)
+def test_a_list_is_not_read_past_an_item_it_cannot_follow(tmp_path, item):
     assert _ids(tmp_path, "c.yaml", f"models: [{item}, gpt-4]\n") == []
+
+
+@pytest.mark.parametrize("key", ["models", "pool"])
+@pytest.mark.parametrize(
+    "text",
+    [
+        "{key}:\n  - - gpt-4\n",
+        "{key}:\n  - - - gpt-4\n",
+        "{key}:\n  - [gpt-4]\n",
+        "{key}: [[gpt-4], b]\n",
+        "{key}: [[a], gpt-4]\n",
+    ],
+)
+def test_an_id_in_a_list_inside_a_list_is_found(tmp_path, key, text):
+    assert "gpt-4" in _ids(tmp_path, "c.yaml", text.format(key=key))
 
 
 @pytest.mark.parametrize("quote", ['"', "'"])
@@ -2683,6 +2789,9 @@ def test_a_byte_order_mark_hides_no_first_line(tmp_path, name, text):
         "models: [{id: 'a[0]'}]\n",
         'models: [{a: "]\n',
         'models: [a: "[",\n',
+        "[{a: b},\n",
+        '[{id: "${M}"}]\n',
+        '[{a: "\\"\n',
     ],
 )
 def test_nested_and_unclosed_lists_take_linear_time(
@@ -2826,12 +2935,12 @@ def test_a_list_that_opens_on_a_collection_is_not_searched(count_calls):
     ("text", "expected"),
     [
         ("x: [\n[{a: 'b'},\ngpt-4o,\n", [(3, "gpt-4o")]),
-        ("k:\n[[gpt-4o], gpt-4o]\n", []),
-        ("k:\n[{a: 1}, gpt-4o]\n", []),
+        ("k:\n[[gpt-4o], gpt-4o]\n", [(2, "gpt-4o"), (2, "gpt-4o")]),
+        ("k:\n[{a: 1}, gpt-4o]\n", [(2, "gpt-4o")]),
     ],
     ids=["text-below", "nested-list", "after-a-mapping"],
 )
-def test_a_list_of_collections_changes_no_position(text, expected):
+def test_a_list_of_collections_is_read_where_it_closes(text, expected):
     found = scan_positions(text, ".yaml")
 
     assert [(p.line, p.value) for p in found] == expected

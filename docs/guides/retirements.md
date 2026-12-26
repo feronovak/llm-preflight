@@ -57,14 +57,17 @@ A model is found by where it is, not only by its name:
   list under it. A direct text entry of one word in a mapping or table under
   such a key is counted as skipped. In YAML the value may be on the line after its key,
   also as a `>` or `|` block of one line, and a `{...}` or `[...]` may span
-  lines. A block of several lines is not read, also one that lists an ID on
-  each line under `models: |`. An anchor or tag before a value (`&a`, `!!str`) is
+  lines. A list inside a list (`- - ID`, `- [ID]`, `[[ID], ID]`) is read too.
+  In a `[...]` list an item in brackets, such as `{id: a}`, is passed over when
+  there is a `]` on the list's first line. A block of several lines is not read,
+  also one that lists an ID on each line under `models: |`. An anchor or tag before a value (`&a`, `!!str`) is
   not part of it. In YAML, `value:` beside `name: MODEL` (a name of one word that
   is a model key, as in a Kubernetes `env` entry, with `name` first) is read as
   the value of that key, also as a block of one line.
 - JavaScript and TypeScript: the same keys, with a quoted or backtick value,
-  also in parentheses or `{...}`, after `||` or `??`, or as a branch of `? :`.
-  A string that is compared, joined or indexed is not read, and behind a name
+  also in parentheses or `{...}`, after `||`, `??`, `&&` or a nested call such
+  as `pick(f(x)) || "..."`, or as a branch of `? :`, also behind a condition with
+  `>`, `<`, `>=`, `<=`, `&&` or `!name`. A string that is compared, joined or indexed is not read, and behind a name
   that marks a secret only a bundled ID is. The value may be on a later line, and
   comments before it or inside a list or object are passed over. A list is read
   past an item that is not a plain string, such as a call, an object or a list,
@@ -79,7 +82,9 @@ A model is found by where it is, not only by its name:
   AI `GenerativeModel("...")` and LangChain `init_chat_model("...")`.
 - `.env.example`, `.env.sample`, `.env.template` and `.env.dist`: `KEY=value`
   lines, also with `export`, read as above. An unquoted value is read only when
-  the line ends after it or a comment follows. A folder scan
+  the line ends after it or a comment follows. A comma-separated list, quoted
+  (`"a, b"`) or unquoted with no space (`a,b`), is read item by item; under a
+  name that marks a secret it is not split. A folder scan
   reads no other env file. One given as the path is read the same way if its
   name ends in `.example`, `.sample`, `.template` or `.dist`; any other is
   searched for quoted known IDs only.
@@ -196,16 +201,20 @@ only in a comment counts. It does not see:
   bundled one is counted, with no verdict);
 - away from a model key or argument, an unquoted `o1` or `o3` in YAML or an env
   template, such as `primary: o3`;
-- a JavaScript or TypeScript string after `>`, `<`, `&&` or `!` in the same
-  expression, such as `a > 1 ? "…" : "…"`, or after a call that has another call
-  in its brackets, brackets over several lines or more than 100 characters in
-  them;
-- in an env template, the IDs of a comma-separated list (`MODELS=a,b`): under a
-  model key the list is one skipped value;
-- an unquoted YAML ID in a list directly inside a list (`- - ID`, `- [ID]`), and
-  unquoted text in other formats than YAML and env templates;
-- in a YAML list, an unquoted ID after an item in brackets, such as `gpt-4` in
-  `models: [{id: a}, gpt-4]`;
+- a JavaScript or TypeScript string after `!(…)`, `typeof` or arithmetic in the
+  same expression, or after calls nested more than one deep (`f(g(h(x)))`),
+  brackets over several lines or more than 100 characters in them;
+- in an env template, the IDs of an unquoted list with a space after a comma,
+  and of a list with an item that holds other characters than letters, digits
+  and `_ . : / @ -`, such as `+gpt-4`: it is not split;
+- in a YAML `[...]` list, an unquoted ID after an item that has brackets more
+  than two deep, an apostrophe as in `it's`, a `#` outside quotes or more than
+  1,000 characters;
+- in a YAML list over several lines, a made-up name after an item in brackets,
+  and an ID after such an item on the same later line, or anywhere after it when
+  there is no `]` on the list's first line;
+- under a model key, a made-up name on the second line of a `- -` list;
+- unquoted text in other formats than YAML and env templates;
 - the values of a mapping under a model key, such as `model:` with `name: …`
   below it: they get no verdict, unless the value is a known ID, as above. A value of one word is counted as skipped; a label of several
   words is not counted, unless it is a template such as `{{ .Values.model }}`. Deeper levels, and lists of mappings,

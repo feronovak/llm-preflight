@@ -15,7 +15,8 @@ retiring, its snapshot row is stale, it is an alias without a safe mapping to
 one snapshot row (`alias_unmapped`), a selected file could not be read, a folder
 could not be listed, or no file was read, `pass` means every
 referenced model the snapshot lists is active, and `none` means no reference
-is in the retirement snapshot; it is not a pass. Report
+is in the retirement snapshot, or more references have no snapshot row than
+have a verdict (and none fails or is inconclusive); it is not a pass. Report
 `retirement_snapshot.valid_until`, the last day before the oldest bundled row
 turns stale. A list of more than 25 references or findings is cut to its 25
 most severe, most severe first (a shorter list keeps the CLI order), with
@@ -23,7 +24,8 @@ totals in `counts`; pass `all: true` for every one. It covers only literal model
 review. Report `coverage.unknown`, `runtime_built` and `skipped` with the
 decision: those models got no verdict, so a `pass` says nothing about them.
 An unknown model has `model: null`: read its `path` at `line` to see it.
-`ok` does not reflect it. Then follow the
+From 3.0.0 `ok` is `true` only when `decision` is `pass`; an older server
+always returns `true`, so `decision` stays the field to report. Then follow the
 [project integration guide](https://github.com/feronovak/llm-preflight/blob/main/docs/getting-started/project-integration.md)
 to create a benchmark. `draft_contract` needs no config and returns a draft of
 one (below); no other MCP tool creates it.

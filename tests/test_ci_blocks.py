@@ -350,3 +350,83 @@ def test_an_oversized_file_blocks_whatever_the_data_age(
     out = capsys.readouterr().out
     assert exit_info.value.code == 3, out
     assert out.splitlines()[0].endswith(f"{age} days ago.")
+
+
+UNMAPPED = ["gpt-4o-search-preview", "gpt-4o-mini-search-preview"]
+
+
+@pytest.mark.parametrize("command", COMMANDS)
+@pytest.mark.parametrize("age", [0, 45])
+@pytest.mark.parametrize("model", UNMAPPED)
+def test_default_overlay_cannot_clear_an_unmapped_alias_under_ci(
+    project, monkeypatch, capsys, command, age, model
+):
+    as_of = (TODAY - timedelta(days=age)).isoformat()
+    _overlay(project, "openai", model, as_of=as_of)
+
+    for flags in (["--ci"], ["--ci", "--json"]):
+        code, out, err = _run(monkeypatch, capsys, command, "openai", model, *flags)
+
+        assert code == 3, out + err
+        line = next(x for x in _exit_lines(out + err) if "--models-data" in x)
+        assert f"openai:{model} is alias_unmapped" in line
+
+
+@pytest.mark.parametrize("command", COMMANDS)
+@pytest.mark.parametrize("status,expected", [("deprecated", 3), ("retired", 1)])
+def test_a_stricter_row_for_an_unmapped_alias_still_decides(
+    project, monkeypatch, capsys, command, status, expected
+):
+    model = UNMAPPED[0]
+    shutdown = "2027-06-01" if status == "deprecated" else "2026-06-01"
+    _overlay(project, "openai", model, status=status, retirement_date=shutdown)
+
+    code, out, err = _run(monkeypatch, capsys, command, "openai", model, "--ci")
+
+    assert code == expected, out + err
+    assert "is alias_unmapped in the bundled snapshot" not in out + err
+
+
+@pytest.mark.parametrize("command", COMMANDS)
+@pytest.mark.parametrize("age,expected", [(0, 0), (45, 3)])
+def test_named_file_still_decides_an_unmapped_alias(
+    project, monkeypatch, capsys, command, age, expected
+):
+    model = UNMAPPED[0]
+    as_of = (TODAY - timedelta(days=age)).isoformat()
+    _overlay(project, "openai", model, as_of=as_of)
+    flags = ["--ci", "--models-data", DEFAULT]
+
+    code, out, err = _run(monkeypatch, capsys, command, "openai", model, *flags)
+
+    assert code == expected, out + err
+
+
+def test_without_ci_an_unmapped_alias_row_changes_nothing(project, monkeypatch, capsys):
+    _overlay(project, "openai", UNMAPPED[0])
+
+    code, out, _ = _run(monkeypatch, capsys, "audit", "openai", UNMAPPED[0], "--json")
+
+    assert code == 0
+    assert json.loads(out)["decision"] == "pass"
+
+
+def test_the_audit_line_counts_a_held_alias_as_unmapped(project, monkeypatch, capsys):
+    _overlay(project, "openai", UNMAPPED[0])
+
+    _, out, _ = _run(monkeypatch, capsys, "audit", "openai", UNMAPPED[0], "--ci")
+
+    line = _exit_lines(out)[0]
+    assert "1 alias could not be mapped" in line
+    assert "is retiring or its snapshot row is stale" not in line
+
+
+def test_an_unknown_route_to_an_unmapped_alias_does_not_block(
+    project, monkeypatch, capsys
+):
+    _overlay(project, "openai", UNMAPPED[0])
+    model = f"foo/{UNMAPPED[0]}"
+
+    code, out, err = _run(monkeypatch, capsys, "audit", "openai", model, "--ci")
+
+    assert code == 0, out + err

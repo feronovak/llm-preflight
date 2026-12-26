@@ -81,8 +81,8 @@ and `max_estimated_cost_usd` (each `null` when unset) and `violations`, the
 refusals the paid-run budget gate would give for this config, in its order:
 incomplete pricing under `require_current_pricing`, possible requests above
 `max_requests`, an unknown cost under a cost cap, and a maximum estimated cost
-above the cap. A non-interactive `--dry-run` prints the plan, then exits 2 with
-the first violation's message, and writes no approval receipt; the MCP
+above the cap. With a violation, `--dry-run` prints the plan, then exits 2 with
+the first one's message, and writes no approval receipt; the MCP
 `dry_run_plan` tool returns the plan with `ok: false`. `budget_limits` is part of the plan an approval
 receipt hashes. The plan's `pricing_warnings` list also carries `owner_price_ignored`, one entry per model whose owner price field the bundled official snapshot replaced (the same warning appears in `--doctor`); a saved run result's `pricing_warnings` does not.
 
@@ -367,6 +367,7 @@ text report's first line says how many have no row. When a selected file could n
 `inconclusive`, unless a retired model makes it `fail`. One exception applies
 to the exit code when `files_unreadable` is 0: an `inconclusive` caused only by
 `stale` rows on active models exits 0 unless you add `--require-fresh-data`
+or one of those rows was reviewed more than 90 days ago
 (a stale models data file row over a bundled retired or retiring one, or over
 an ID the bundle reports as `alias_unmapped`, still exits 3). When `files_scanned` is 0, including when every
 selected file was unreadable, the decision is `inconclusive`: an audit that read nothing has no evidence. `ok`

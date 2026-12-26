@@ -20,8 +20,14 @@ lists.
 
 The settings in the tables below, and the model, discovery and prompt fields
 named further down, are the whole list, together with the fields a catalog
-writes on a model: `catalog_type`, `catalog_confidence`, `capability_evidence`,
-`created` and `owned_by`. All `environments` and `aliases` are
+writes on a model: `catalog_type`, `catalog_confidence`, `catalog_metadata`,
+`capability_evidence`, `created`, `owned_by`, `context_length` and
+`max_output_tokens`. The last two are the model's own limits: they are copied to
+the result and do not limit a request. Set `request.max_output_tokens` for that.
+`approvals` and `removals` are also accepted, as lists: `models approve` and
+`models remove` of 2.x wrote them in a file of approved models. They approve and
+change nothing in a run, and `retirement-pr` does not edit a JSON file that has
+`approvals`. All `environments` and `aliases` are
 checked, not only the selected ones. Names starting with `_` are yours, for notes,
 and are not checked. Nor is what is inside `provider_options`, `headers`,
 `capabilities` and `catalog_metadata`.

@@ -55,7 +55,8 @@ your own with a package that has `--to` (3.0.0 or later), or use the
 The bundled retirement rows go stale 30 days after their review date, and
 official price rows follow the same rule from their own review dates. Stale
 data is a warning: `--ci` exits 3 and `--pricing-check` exits 1 for it only
-with `--require-fresh-data`. The Action runs the doctor and dry-run with
+with `--require-fresh-data`, but from day 91 after its review a retirement row
+makes `--ci` exit 3 without the flag. The Action runs the doctor and dry-run with
 `--json` and without `--ci`, so it prints no expiry notice and never exits 3
 for a stale retirement row. With a `package-version` up to 2.32.6, a stale
 price row turns it red through the `--pricing-check` step (exit 1). Run

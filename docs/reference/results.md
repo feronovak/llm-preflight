@@ -504,9 +504,9 @@ under the gate's selection flags would record it (`--env`, `--smoke`,
 default run),
 with no credentials and no provider request, and reads each record file and
 every `*.preflight.json` under each directory. It never follows a linked folder
-there: unless the link leads into one of the given directories, the decision is
-`undecided` with `record_error`, also when the link is broken or its target holds
-no records.
+there: when a link that is not to a file leads out of the given directories,
+broken or not, the decision is `undecided` with `record_error`, also when its
+target holds no records.
 
 | Field | Meaning |
 |---|---|

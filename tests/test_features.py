@@ -912,12 +912,13 @@ def test_doctor_does_not_call_typesafe_text_smoke_runnable(monkeypatch):
 
 
 def test_compare_results_reports_new_models_as_added_without_regressions():
-    baseline = {"models": []}
-    current = {"models": [{"name": "brand-new", "summary": _summary(1.0, 0.01)}]}
+    summary = {**_summary(1.0, 0.01), "valid_output_rate": 1.0}
+    shared = {"name": "kept", "summary": summary}
+    added = {"name": "brand-new", "summary": summary}
 
-    diff = compare_results(baseline, current)
+    diff = compare_results({"models": [shared]}, {"models": [shared, added]})
 
-    assert diff["models"] == [
+    assert diff["models"][1:] == [
         {"name": "brand-new", "status": "added", "regressions": []}
     ]
     assert diff["ok"] is True
@@ -1760,7 +1761,12 @@ def test_compare_results_without_any_model_is_not_ok(contracts):
 
 @pytest.mark.parametrize(
     ("before", "after", "ok", "warned"),
-    [("", "n", True, True), ("o", "n", False, True), ("ko", "k", False, False)],
+    [
+        ("", "n", False, True),
+        ("o", "", False, True),
+        ("o", "n", False, True),
+        ("ko", "k", False, False),
+    ],
 )
 def test_compare_results_warns_when_no_model_is_in_both(before, after, ok, warned):
     diff = compare_results(

@@ -37,10 +37,10 @@ llm-preflight --diff baseline.json current.json --json --ci > comparison.json
 ```
 
 The second command exits 1 when a metric regresses past the thresholds below or the
-current result's own decision is `fail` or neither result has a model, 2 when
+current result's own decision is `fail` or no model is in both results, 2 when
 either file is missing or is not a saved result, and otherwise 0. A `nothing was
-compared` warning says that no model is in both results. This two-command form writes a standalone comparison
-artifact.
+compared` warning says that no model is in both results. This two-command form
+writes a standalone comparison artifact.
 
 `--baseline baseline.json --ci` also gates a live run. With `--json`, it emits
 exactly one JSON document and embeds the comparison as `baseline_diff`; with
@@ -52,7 +52,8 @@ two-command form when a later CI step needs a standalone comparison artifact.
 The CI comparison fails for a latency increase, a request-success or validation
 rate drop, a cost increase beyond its threshold, different
 output-contract evidence, or a current result whose own decision is `fail`, such
-as one with an added model that failed. Legacy artifacts without provenance are reported as
+as one with an added model that failed. It also fails when no model is in both
+results, for example against an empty baseline. Legacy artifacts without provenance are reported as
 `unknown` comparability so their metric deltas remain visible. Costs are
 compared only when both result files have complete cost evidence
 (`cost_confidence: complete`); retain

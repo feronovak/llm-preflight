@@ -400,6 +400,35 @@ def test_attest_config_says_an_earlier_version_may_have_read_the_config_differen
     assert not result.with_suffix(".preflight.json").exists()
 
 
+@pytest.mark.parametrize(
+    ("edits", "clause"),
+    [
+        (("contract",), "its contract differs"),
+        (("prompts",), "its prompts differ"),
+        (("contract", "prompts"), "its contract and prompts differ"),
+        (("contract", "prompts", "routes"), "its contract, prompts and routes differ"),
+    ],
+    ids=["contract", "prompts", "two", "three"],
+)
+def test_attest_config_refusal_names_what_differs(
+    monkeypatch, capsys, tmp_path, edits, clause
+):
+    path = _write(tmp_path, PLAIN)
+    result = _ran(monkeypatch, capsys, tmp_path)
+    changes = {
+        "contract": lambda c: c.update(validation={"exact": "no"}),
+        "prompts": lambda c: c.update(prompt="Reply with no."),
+        "routes": lambda c: c["models"][0].update(model="other"),
+    }
+    for name in edits:
+        _change(path, changes[name])
+
+    code, err = _attest(monkeypatch, capsys, result, "--config", path)
+
+    assert code == 2
+    assert f"{path}: {clause}; pass the config" in err
+
+
 def test_attest_config_refuses_a_changed_prompt_in_a_result_without_a_digest(
     monkeypatch, capsys, tmp_path
 ):

@@ -4749,3 +4749,24 @@ def test_file_keys_are_gone_after_the_call(monkeypatch, tmp_path, transport, end
 
     assert reply["isError"] is (ending != "success")
     assert redaction.credential_from_env("OPENAI_API_KEY") is None
+
+
+def test_mcp_gate_reports_a_linked_folder_outside_the_workspace(
+    proof_workspace, tmp_path_factory
+):
+    outside = tmp_path_factory.mktemp("outside")
+    (outside / "gpt-gone.preflight.json").write_text("{}")
+    (proof_workspace / "results" / "latest").symlink_to(outside)
+
+    response = _tool(
+        proof_workspace, "gate", {"repository": "acme/app", "records": ["results"]}
+    )
+
+    content = response["result"]["structuredContent"]
+    assert (content["decision"], content["reason_code"]) == (
+        "undecided",
+        "record_error",
+    )
+    assert "latest cannot be checked: it is a link" in content["why"]
+    assert "gpt-gone" not in json.dumps(response)
+    assert str(outside) not in json.dumps(response)

@@ -503,7 +503,10 @@ under the gate's selection flags would record it (`--env`, `--smoke`,
 `--prompt`, `--tests`, `--migration-check`; by default a
 default run),
 with no credentials and no provider request, and reads each record file and
-every `*.preflight.json` under each directory.
+every `*.preflight.json` under each directory. It never follows a linked folder
+there: unless the link leads into one of the given directories, the decision is
+`undecided` with `record_error`, also when the link is broken or its target holds
+no records.
 
 | Field | Meaning |
 |---|---|

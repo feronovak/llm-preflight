@@ -25,6 +25,7 @@ All notable changes to this project are documented here.
 
 ### Changed
 
+- Breaking: `gate`, in the CLI and MCP, now exits 3 (`record_error`) when a folder inside `--records` holds a link that is not to a file and leads out of the folders given to `--records`, or is broken. Before, it was passed over, so an older pass could decide and the exit was 0 although a newer failure sat behind the link. Give the target folder to `--records` too, or remove the link. See [proof of preflight](docs/guides/proof-of-preflight.md).
 - Breaking: `--replay` now exits 2 and sends nothing when the saved result holds `[REDACTED]` in place of a prompt, system prompt, request option, validation text or fixture, and names each place. Earlier versions sent the placeholder, so a replay could pass on text that never ran; run the config itself instead. A `[REDACTED]` you wrote yourself in a system prompt, request option or validation is refused too, because the result cannot show whether it was masked. See [replaying masked text](docs/reference/results.md#replaying-masked-text).
 - Breaking: a source audit where more model references have no snapshot row than have a verdict now reports `decision: none` instead of `pass`, in `--audit-source` and the MCP `audit_source` tool, and its first line says how many have no row. Exit codes do not change. See [source audit JSON](docs/reference/results.md#source-audit-json).
 - Breaking: `ok` in the source audit JSON is now `true` only when `decision` is `pass`. Before, it was always `true`.

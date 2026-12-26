@@ -323,7 +323,7 @@ def test_main_selects_named_custom_prompt_non_interactively(
     config = tmp_path / "benchmark.json"
     config.write_text(
         '{"prompts":[{"name":"csv-review","prompt":"Review this CSV"}],'
-        '"models":[{"model":"fake"}]}'
+        '"models":[{"model":"fake","base_url":"https://api.example.com/v1"}]}'
     )
     captured_config = {}
     result = {"models": [{"summary": {"failed": 0}}], "decision": {"state": "pass"}}
@@ -355,7 +355,7 @@ def test_main_allows_tests_alias_for_profiles(monkeypatch, tmp_path, capsys):
     config = tmp_path / "benchmark.json"
     config.write_text(
         '{"prompts":[{"name":"csv-review","prompt":"Review this CSV"}],'
-        '"models":[{"model":"fake"}]}'
+        '"models":[{"model":"fake","base_url":"https://api.example.com/v1"}]}'
     )
     captured = {}
     result = {"models": [{"summary": {"failed": 0}}], "decision": {"state": "pass"}}
@@ -1213,7 +1213,9 @@ def test_main_runs_benchmark_saves_and_prints_console_report(
 ):
     monkeypatch.chdir(tmp_path)
     config = tmp_path / "benchmark.json"
-    config.write_text('{"prompt":"hello","models":[{"model":"fake"}]}')
+    config.write_text(
+        '{"prompt":"hello","models":[{"model":"fake","base_url":"https://api.example.com/v1"}]}'
+    )
     result = {"models": [{"summary": {"failed": 0}}], "decision": {"state": "pass"}}
     monkeypatch.setattr(
         "llm_preflight.runner.run_benchmark", lambda *args, **kwargs: result
@@ -1234,7 +1236,9 @@ def test_main_runs_benchmark_saves_and_prints_console_report(
 def test_main_json_output_redacts_result_boundary(monkeypatch, tmp_path, capsys):
     monkeypatch.chdir(tmp_path)
     config = tmp_path / "benchmark.json"
-    config.write_text('{"prompt":"hello","models":[{"model":"fake"}]}')
+    config.write_text(
+        '{"prompt":"hello","models":[{"model":"fake","base_url":"https://api.example.com/v1"}]}'
+    )
     result = {
         "models": [{"summary": {"failed": 0}}],
         "decision": {"state": "pass"},
@@ -1261,7 +1265,9 @@ def test_main_json_output_redacts_result_boundary(monkeypatch, tmp_path, capsys)
 def test_main_smoke_defaults_to_failed_response_retention(monkeypatch, tmp_path):
     monkeypatch.chdir(tmp_path)
     config = tmp_path / "benchmark.json"
-    config.write_text('{"prompt":"hello","models":[{"model":"fake"}]}')
+    config.write_text(
+        '{"prompt":"hello","models":[{"model":"fake","base_url":"https://api.example.com/v1"}]}'
+    )
     captured = {}
     result = {"models": [{"summary": {"failed": 0}}], "decision": {"state": "pass"}}
 
@@ -1574,7 +1580,7 @@ def test_main_dry_run_includes_pricing_warnings(monkeypatch, tmp_path, capsys):
     config = tmp_path / "benchmark.json"
     config.write_text(
         '{"prompt":"hello","models":[{"provider":"openai_compatible",'
-        '"model":"local"}],"warmups":0}'
+        '"model":"local","base_url":"https://api.example.com/v1"}],"warmups":0}'
     )
     monkeypatch.setattr(
         sys, "argv", ["llm-preflight", str(config), "--dry-run", "--json"]
@@ -1714,7 +1720,9 @@ def test_main_dry_run_redacts_secrets(monkeypatch, tmp_path, capsys):
 
 def test_main_can_skip_default_env_file(monkeypatch, tmp_path):
     config = tmp_path / "benchmark.json"
-    config.write_text('{"prompt":"hello","models":[{"model":"fake"}]}')
+    config.write_text(
+        '{"prompt":"hello","models":[{"model":"fake","base_url":"https://api.example.com/v1"}]}'
+    )
     env_file = tmp_path / ".env.production"
     env_file.write_text("GEMINI_API_KEY=no-env-file-redaction-secret\n")
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
@@ -1729,7 +1737,9 @@ def test_main_can_skip_default_env_file(monkeypatch, tmp_path):
 
 def test_main_can_load_explicit_env_file(monkeypatch, tmp_path):
     config = tmp_path / "benchmark.json"
-    config.write_text('{"prompt":"hello","models":[{"model":"fake"}]}')
+    config.write_text(
+        '{"prompt":"hello","models":[{"model":"fake","base_url":"https://api.example.com/v1"}]}'
+    )
     env_file = tmp_path / "custom.env"
     env_file.write_text("GEMINI_API_KEY=explicit-env-file-test-value\n")
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
@@ -1796,7 +1806,9 @@ def test_main_quick_can_skip_default_env_file(monkeypatch, tmp_path):
 def test_main_stop_on_api_error_sets_config(monkeypatch, tmp_path, capsys):
     monkeypatch.chdir(tmp_path)
     config = tmp_path / "benchmark.json"
-    config.write_text('{"prompt":"hello","models":[{"model":"fake"}]}')
+    config.write_text(
+        '{"prompt":"hello","models":[{"model":"fake","base_url":"https://api.example.com/v1"}]}'
+    )
     captured = {}
     result = {"models": [{"summary": {"failed": 0}}], "decision": {"state": "pass"}}
 
@@ -2007,7 +2019,9 @@ def test_main_enforces_budget_for_tests_selected_on_command_line(monkeypatch, tm
 def test_main_exits_one_for_profile_validation_failures(monkeypatch, tmp_path, capsys):
     monkeypatch.chdir(tmp_path)
     config = tmp_path / "benchmark.json"
-    config.write_text('{"prompt":"hello","models":[{"model":"fake"}]}')
+    config.write_text(
+        '{"prompt":"hello","models":[{"model":"fake","base_url":"https://api.example.com/v1"}]}'
+    )
     result = {
         "models": [
             {
@@ -2048,7 +2062,9 @@ def test_main_exits_one_for_profile_validation_failures(monkeypatch, tmp_path, c
 @pytest.mark.usefixtures("own_results")
 def test_main_no_save_skips_artifact_writes(monkeypatch, tmp_path, capsys):
     config = tmp_path / "benchmark.json"
-    config.write_text('{"prompt":"hello","models":[{"model":"fake"}]}')
+    config.write_text(
+        '{"prompt":"hello","models":[{"model":"fake","base_url":"https://api.example.com/v1"}]}'
+    )
     result = {"models": [{"summary": {"failed": 0}}], "decision": {"state": "pass"}}
 
     monkeypatch.setattr(
@@ -2073,7 +2089,9 @@ def test_main_no_save_skips_artifact_writes(monkeypatch, tmp_path, capsys):
 def test_main_interrupt_exits_cleanly_without_saving(monkeypatch, tmp_path, capsys):
     monkeypatch.chdir(tmp_path)
     config = tmp_path / "benchmark.json"
-    config.write_text('{"prompt":"hello","models":[{"model":"fake"}]}')
+    config.write_text(
+        '{"prompt":"hello","models":[{"model":"fake","base_url":"https://api.example.com/v1"}]}'
+    )
 
     def interrupt(*args, **kwargs):
         raise KeyboardInterrupt
@@ -3687,7 +3705,13 @@ def test_dry_run_require_current_pricing_unpriced_exits_like_live_run(
         tmp_path,
         max_requests=6,
         require_current_pricing=True,
-        models=[{"provider": "openai_compatible", "model": "unpriced"}],
+        models=[
+            {
+                "provider": "openai_compatible",
+                "model": "unpriced",
+                "base_url": "https://api.example.com/v1",
+            }
+        ],
     )
     live = _cap_cli(
         monkeypatch, capsys, str(config), "--no-env-file", "--output-dir", str(tmp_path)

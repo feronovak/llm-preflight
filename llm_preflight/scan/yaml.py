@@ -52,12 +52,13 @@ _NESTED = re.compile(
     rf"[\[{{]{_NO_MARK}(?:(?:\"{_STARTS}[^\"\\\[\]{{}}#]*\"|'{_STARTS}[^'\[\]{{}}#]*')"
     rf"{_NO_MARK})*[\]}}]"
 )
+_PLAIN = r"[^\[\]{},#\r\n:]*"  # a run of a plain value, up to a `:`
 _FLOW_TOKEN = re.compile(
     rf"(?P<skip>(?<!\S)#[^\n]*|{_NESTED.pattern})|(?P<punct>[\[\]{{}}])"
     rf"|{_DECORATION}*(?:(?P<string>{STRING})"
     # A string after a `:` is taken whole: a bracket in it opens nothing.
-    r"|(?P<bare>(?=[^\s\[\]{},'\"#])"
-    rf"(?::[ \t]*{_DECORATION}*(?:{STRING})|[^\[\]{{}},#\r\n])+))"
+    rf"|(?P<bare>(?=[^\s\[\]{{}},'\"#]){_PLAIN}"
+    rf"(?::(?:[ \t]*{_DECORATION}*(?:{STRING}))?{_PLAIN})*))"
 )
 # What can open or close a flow collection or a string, or start a comment.
 _NODE_TOKEN = re.compile(r"[\[\]{},\"'#]")

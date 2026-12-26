@@ -221,9 +221,19 @@ credential name is left out of it: `api_key`, `apikey`, `Authorization`, names
 ending in `api-key` or `api_key`, and names with a `token`, `secret` or
 `password` word, such as `x-auth-token`. An object, list, number or boolean
 under such a name counts, so a change to a schema property named `token_type`
-or to a `token_budget` blocks the gate. A string directly under such a name
-does not count, even where it is not a credential: changing
-`"enum": [{"token_type": "bearer"}]` to `"mac"` leaves every hash as it was.
+or to a `token_budget` blocks the gate.
+
+Everything below `enum`, `const`, `default`, `example`, `examples` or
+`expected` is data, and is hashed as written, strings under such names
+included: changing `"enum": [{"token_type": "bearer"}]` to `"mac"` blocks the
+gate. So do not put a real key there. It is still masked in printed and saved
+output, but it enters the hashes, and rotating it blocks the gate. A name you
+give an alias or an environment, such as `default`, is not one of these
+keywords.
+
+Anywhere else, a string directly under a credential name does not count, even
+where it is not a credential: changing `provider_options.metadata.token_type`
+from `"bearer"` to `"mac"` leaves every hash as it was.
 
 It leaves out settings that change neither what is sent nor how answers are
 judged: warmups, which never count toward the decision, `concurrency`,

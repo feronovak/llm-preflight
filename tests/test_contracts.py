@@ -1034,9 +1034,18 @@ _CREDENTIAL_FREE_REQUEST = "540262c53a98ab3addee4f09c2b67bee984e456f85d8743749b1
 
 def _credential_config(secret):
     tool_headers = {"Authorization": f"Bearer {secret}", "x-api-key": secret}
-    provider_options = {"tools": [{"type": "mcp", "headers": tool_headers}]}
+    mcp_tool = {
+        "type": "mcp",
+        "headers": tool_headers,
+        "authorization": secret,
+    }
+    schema = {"type": "string", "enum": ["a"]}
+    provider_options = {"tools": [mcp_tool], "response_schema": schema}
+    named = {**ROUTE, "headers": {"Authorization": f"Bearer {secret}"}}
     return {
         "prompt": "Say ok",
+        "aliases": {"default": named},
+        "environments": {"example": {"models": [named]}},
         "request": {"api_key": secret, "provider_options": provider_options},
         "models": [
             {

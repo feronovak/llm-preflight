@@ -308,7 +308,7 @@ def _call_rule(rule: Any, where: str) -> None:
     keys = ("match", "arguments", "message", "fix", "effect", "accepted_effect")
     reading = ("off_values", "on_values", "off_only_without")
     forcing = ("forced_by", "forced_values", "forced_with")
-    _object(rule, where, (*keys, "roles", *reading, *forcing))
+    _object(rule, where, (*keys, "roles", *reading, *forcing, "turned_on"))
     _require(
         rule.get("match") in MATCHERS,
         f"{where} match must be one of {', '.join(MATCHERS)}",
@@ -334,6 +334,23 @@ def _call_rule(rule: Any, where: str) -> None:
         and all(isinstance(v, str) and _NAME.fullmatch(v) for v in without.values()),
         f"{where} off_only_without must map a value to an argument name",
     )
+    if "turned_on" in rule:
+        _turned_on(rule, f"{where} turned_on")
+
+
+def _turned_on(rule: dict[str, Any], where: str) -> None:
+    """What to report when a swap turns default thinking on."""
+    _require(
+        rule["match"] == "reads_first_block",
+        f"{where} needs a rule that matches reads_first_block",
+    )
+    keys = ("field", "message", "fix", "source_url")
+    wording = _object(rule["turned_on"], where, keys)
+    _require(all(key in wording for key in keys), f"{where} needs {', '.join(keys)}")
+    _names([wording["field"]], f"{where} field")
+    for key in ("message", "fix"):
+        _text(wording[key], f"{where} {key}")
+    _source_url(wording["source_url"], f"{where} source_url")
 
 
 def _call_rules(document: dict[str, Any], bundled: CallRules) -> CallRules:

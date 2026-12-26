@@ -14,7 +14,7 @@ from llm_preflight.scan import positions
 
 # Deterministic clock at or after every bundled snapshot review date.
 # Bump it when a newly reviewed row would otherwise be in the future.
-SNAPSHOT_REVIEW_DAY = date(2026, 12, 23)
+SNAPSHOT_REVIEW_DAY = date(2026, 12, 26)
 
 
 @pytest.fixture(autouse=True)

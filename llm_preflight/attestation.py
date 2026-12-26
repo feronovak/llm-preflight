@@ -406,6 +406,7 @@ def build_record(
             "run the check with a current llm-preflight and attest that result"
         )
     try:
+        _refuse_unjudgeable(result)
         passed, warned, failed = _test_outcomes(result, decision["state"])
         routes = _routes(result)
         requests = _request_count(result)
@@ -1792,6 +1793,15 @@ def _valid_prompts(value: Any) -> bool:
         and ("request_sha256" not in entry or _is_sha256(entry["request_sha256"]))
         for entry in value
     )
+
+
+def _refuse_unjudgeable(result: Mapping[str, Any]) -> None:
+    """Refuse what the failure rule reads past but cannot vouch for in a record."""
+    for model in result.get("models", []):
+        if decisions.has_null_rate(model):
+            raise ValueError("saved result valid_output_rate must be between 0 and 1")
+        if model.get("samples", []) is None:
+            raise ValueError("result models are malformed; cannot attest it")
 
 
 def _test_outcomes(

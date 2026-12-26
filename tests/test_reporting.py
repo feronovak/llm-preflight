@@ -203,6 +203,28 @@ def test_saved_result_renderer_rejects_malformed_result_shape():
         render_report_html({"schema_version": 1, "models": []})
 
 
+@pytest.mark.parametrize("profiled", [False, True])
+def test_null_rate_is_refused(tmp_path, profiled):
+    payload = sample_result()
+    model = payload["models"][0]
+    model["summary"]["valid_output_rate"] = None
+    if profiled:
+        model["profiles"] = [{"name": "p", "summary": model.pop("summary")}]
+    saved = tmp_path / "result.json"
+    saved.write_text(json.dumps(payload))
+
+    completed = subprocess.run(
+        [sys.executable, "-m", "llm_preflight", "report", str(saved)]
+        + ["--format", "markdown"],
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+
+    assert completed.returncode == 2
+    assert "saved result valid_output_rate must be between 0 and 1" in completed.stderr
+
+
 def test_report_command_writes_an_offline_html_file_without_provider_calls(
     monkeypatch, tmp_path
 ):

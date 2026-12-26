@@ -325,7 +325,7 @@ def test_main_selects_named_custom_prompt_non_interactively(
         '"models":[{"model":"fake"}]}'
     )
     captured_config = {}
-    result = {"models": [{"summary": {"failed": 0}}]}
+    result = {"models": [{"summary": {"failed": 0}}], "decision": {"state": "pass"}}
 
     def fake_run(value, **kwargs):
         captured_config.update(value)
@@ -357,7 +357,7 @@ def test_main_allows_tests_alias_for_profiles(monkeypatch, tmp_path, capsys):
         '"models":[{"model":"fake"}]}'
     )
     captured = {}
-    result = {"models": [{"summary": {"failed": 0}}]}
+    result = {"models": [{"summary": {"failed": 0}}], "decision": {"state": "pass"}}
 
     def fake_run(value, **kwargs):
         captured.update(value=value, kwargs=kwargs)
@@ -1213,7 +1213,7 @@ def test_main_runs_benchmark_saves_and_prints_console_report(
     monkeypatch.chdir(tmp_path)
     config = tmp_path / "benchmark.json"
     config.write_text('{"prompt":"hello","models":[{"model":"fake"}]}')
-    result = {"models": [{"summary": {"failed": 0}}]}
+    result = {"models": [{"summary": {"failed": 0}}], "decision": {"state": "pass"}}
     monkeypatch.setattr(
         "llm_preflight.runner.run_benchmark", lambda *args, **kwargs: result
     )
@@ -1236,6 +1236,7 @@ def test_main_json_output_redacts_result_boundary(monkeypatch, tmp_path, capsys)
     config.write_text('{"prompt":"hello","models":[{"model":"fake"}]}')
     result = {
         "models": [{"summary": {"failed": 0}}],
+        "decision": {"state": "pass"},
         "source_config": {"api_token": "json-output-redaction-secret"},
     }
     saved = {}
@@ -1261,7 +1262,7 @@ def test_main_smoke_defaults_to_failed_response_retention(monkeypatch, tmp_path)
     config = tmp_path / "benchmark.json"
     config.write_text('{"prompt":"hello","models":[{"model":"fake"}]}')
     captured = {}
-    result = {"models": [{"summary": {"failed": 0}}]}
+    result = {"models": [{"summary": {"failed": 0}}], "decision": {"state": "pass"}}
 
     def fake_run(value, **kwargs):
         captured.update(value)
@@ -1796,7 +1797,7 @@ def test_main_stop_on_api_error_sets_config(monkeypatch, tmp_path, capsys):
     config = tmp_path / "benchmark.json"
     config.write_text('{"prompt":"hello","models":[{"model":"fake"}]}')
     captured = {}
-    result = {"models": [{"summary": {"failed": 0}}]}
+    result = {"models": [{"summary": {"failed": 0}}], "decision": {"state": "pass"}}
 
     def fake_run(value, **kwargs):
         captured.update(value)
@@ -2050,7 +2051,7 @@ def test_main_exits_one_for_profile_validation_failures(monkeypatch, tmp_path, c
 def test_main_no_save_skips_artifact_writes(monkeypatch, tmp_path, capsys):
     config = tmp_path / "benchmark.json"
     config.write_text('{"prompt":"hello","models":[{"model":"fake"}]}')
-    result = {"models": [{"summary": {"failed": 0}}]}
+    result = {"models": [{"summary": {"failed": 0}}], "decision": {"state": "pass"}}
 
     monkeypatch.setattr(
         "llm_preflight.runner.run_benchmark", lambda *args, **kwargs: result

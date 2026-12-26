@@ -76,7 +76,13 @@ cannot be listed offline, so its contract and prompts are compared, and each
 model it lists must be among the recorded routes.
 A result that does not record the request options of its prompts, made by an
 earlier version, is too old to compare and is refused too: run the check again.
-Without `--config`, the recorded config file is read and not compared.
+Without `--config`, `attest` reads the config at the path the result records.
+The result also holds a digest of that file and of the prompt files and images
+it names. While they match, nothing else is compared, so an unchanged config
+attests even when another llm-preflight version would fingerprint it
+differently. Once one of them changed, the config gets the same check as with
+`--config`. A result without the digest, such as one made by an earlier
+version, is not compared.
 
 `verify` reports integrity (the record's shape, its fingerprints, its
 internal consistency, and whether the result file it names still matches its

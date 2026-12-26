@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 import math
 import re
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -18,13 +19,14 @@ from .contracts import (
     validate_contract_config,
     validate_output_schema,
     validation_evaluator,
+    value_fingerprint,
 )
 from .images import prepare_image_inputs
 from .model_data import is_token_limit
 from .presets import SUPPORTED_PRESETS, expand_presets
 from .pricing import require_valid_prices, resolve_pricing
 from .profiles import PROFILE_ALIASES, normalize_profile_selector, select_profiles
-from .redaction import redact_secrets
+from .redaction import redact_secrets, without_credentials
 
 
 def require_prompt_selection(config: dict[str, Any], profiles: Any) -> None:
@@ -479,8 +481,11 @@ def _require_settings(config: dict[str, Any]) -> None:
             raise ValueError(f"{where} requires 'model'")
 
 
-def load_config(path: Path) -> dict[str, Any]:
-    config = json.loads(path.read_text(encoding="utf-8"))
+def load_config(path: Path, text: str | None = None) -> dict[str, Any]:
+    """The config at `path`, or in `text` when the file was already read."""
+    if text is None:
+        text = path.read_text(encoding="utf-8")
+    config = json.loads(text)
     validate_config_shape(config)
     config_dir = path.parent.resolve()
     for index, prompt in enumerate(config.get("prompts", [])):
@@ -491,6 +496,56 @@ def load_config(path: Path) -> dict[str, Any]:
     if len(names) != len(set(names)):
         raise ValueError("custom prompt names must be unique")
     _prepare_config_image_inputs(config, config_dir)
+    return config
+
+
+def source_digest(path: Path, text: str | None = None) -> str:
+    """Digest a config file as written, with the files it names beside it.
+
+    Nothing is checked or filled in, so every version gives one config the same
+    digest. Credential strings are masked, as in every fingerprint.
+    """
+    if text is None:
+        text = path.read_text(encoding="utf-8")
+    written = json.loads(text)
+    config_dir = path.parent.resolve()
+    files = {name: _named_digest(config_dir, name) for name in _named_files(written)}
+    return value_fingerprint({"config": without_credentials(written), "files": files})
+
+
+def _named_files(value: Any) -> Iterator[str]:
+    """Each prompt file and image path a config names, environments included."""
+    if isinstance(value, dict):
+        image = value.get("path") if "mime_type" in value else None
+        for name in (value.get("prompt_file"), image):
+            if isinstance(name, str):
+                yield name
+        value = list(value.values())
+    if isinstance(value, list):
+        for item in value:
+            yield from _named_files(item)
+
+
+def _named_digest(config_dir: Path, name: str) -> str | None:
+    try:
+        path = (config_dir / name).resolve()
+        if config_dir not in path.parents or not path.is_file():
+            return None
+        return hashlib.sha256(path.read_bytes()).hexdigest()
+    except (OSError, RuntimeError, ValueError):
+        return None
+
+
+def load_run_config(path: Path) -> dict[str, Any]:
+    """`load_config` for a run, noting where the config was read and what it held.
+
+    The file is read once: it may be a pipe, or be edited while it is loading.
+    """
+    text = path.read_text(encoding="utf-8")
+    config = load_config(path, text)
+    config["_source_config_path"] = str(path.resolve())
+    # `attest` gets only the resolved path, so files are digested beside it.
+    config["_source_sha256"] = source_digest(path.resolve(), text)
     return config
 
 

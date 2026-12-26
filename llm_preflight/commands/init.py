@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import os
 import re
 import shlex
@@ -45,6 +46,7 @@ Before changing a model ID, provider call, prompt, parser, or tool definition:
 
 This block is managed by `llm-preflight init --agent-instructions PATH`.
 <!-- llm-preflight:agent-instructions:v1:end -->"""
+_JSON_REFUSAL = "--refresh does not write to a .json file"
 
 
 def _render_instruction_block(current: str) -> str:
@@ -187,21 +189,45 @@ def _write_env_example(path: Path, api_key_env: str) -> None:
         raise ValueError(f"{path} already exists; refusing to overwrite it") from exc
 
 
+def _is_json_file(path: Path) -> bool:
+    """Configs are JSON and instruction files are not, so no config is read."""
+    return path.suffix.lower() == ".json"
+
+
 def _refresh_hint(instructions: Path) -> str:
-    """How to rewrite the managed block without overwriting a benchmark config."""
-    unused = Path("unused-benchmark.json")
-    number = 1
-    while unused.exists() or unused.is_symlink():
-        number += 1
-        unused = Path(f"unused-benchmark-{number}.json")
+    """How to rewrite the managed block without touching a benchmark config."""
+    if _is_json_file(instructions):
+        return f"{_JSON_REFUSAL}."
     command = (
-        f"{common.display_command()} init {unused} "
-        f"--agent-instructions {shlex.quote(str(instructions))}"
+        f"{common.display_command()} init "
+        f"--agent-instructions {shlex.quote(str(instructions))} --refresh"
     )
-    return (
-        f"To refresh it, run `{redaction.printable(command)}`, then delete {unused}. "
-        "Do not use --force on your own config: it overwrites it."
-    )
+    return f"To refresh it, run `{redaction.printable(command)}`."
+
+
+def _refresh_conflicts(args: argparse.Namespace) -> list[str]:
+    """Name the arguments that belong to a check or to creating a config."""
+    given = {
+        "a config path": args.path,
+        "--check": args.check,
+        "--force": args.force,
+        "--template": args.template,
+        "--provider": args.provider,
+        "--model": args.model,
+        "--api-key-env": args.api_key_env,
+        "--env-file": args.env_file,
+        "--write-env-example": args.write_env_example,
+    }
+    return [name for name, value in given.items() if value not in (None, False)]
+
+
+def _refresh_instruction_block(path: Path) -> None:
+    current, expected = _prepare_instruction_block(path)
+    if current == expected:
+        print("Managed agent instruction block is current.")
+        return
+    _write_instruction_block(path, expected)
+    print("Refreshed the managed agent instruction block.")
 
 
 def _warn_retired_model(provider: str, model: str) -> None:
@@ -236,8 +262,10 @@ def _warn_retired_model(provider: str, model: str) -> None:
 
 def init_main(argv: list[str]) -> None:
     parser = common.Parser(prog=f"{common.display_command()} init")
-    parser.add_argument("path", nargs="?", type=Path, default=Path("benchmark.json"))
-    parser.add_argument("--template", choices=("mock", "provider"), default="mock")
+    parser.add_argument("path", nargs="?", type=Path, help="default: benchmark.json")
+    parser.add_argument(
+        "--template", choices=("mock", "provider"), help="default: mock"
+    )
     parser.add_argument("--provider")
     parser.add_argument("--model")
     parser.add_argument("--api-key-env")
@@ -257,8 +285,23 @@ def init_main(argv: list[str]) -> None:
         action="store_true",
         help="check the managed instruction block for drift without writing files",
     )
+    parser.add_argument(
+        "--refresh",
+        action="store_true",
+        help="rewrite the managed instruction block without creating a config",
+    )
     parser.add_argument("--force", action="store_true")
     args = parser.parse_args(argv)
+    if args.refresh:
+        if args.agent_instructions is None:
+            parser.error("--refresh requires --agent-instructions PATH")
+        conflicts = _refresh_conflicts(args)
+        if conflicts:
+            parser.error(f"--refresh cannot be used with {', '.join(conflicts)}")
+        if _is_json_file(args.agent_instructions):
+            parser.error(_JSON_REFUSAL)
+        _refresh_instruction_block(args.agent_instructions)
+        return
     if args.check:
         if args.agent_instructions is None:
             parser.error("--check requires --agent-instructions PATH")
@@ -269,6 +312,8 @@ def init_main(argv: list[str]) -> None:
             raise SystemExit(1)
         print("Managed agent instruction block is current.")
         return
+    args.path = args.path or Path("benchmark.json")
+    args.template = args.template or "mock"
     if (
         args.agent_instructions is not None
         and args.agent_instructions.resolve() == args.path.resolve()

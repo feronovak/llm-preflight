@@ -175,6 +175,7 @@ All notable changes to this project are documented here.
 ### Internal
 
 - `--version`, `--help` and `--audit-source` start faster: the code of a run or an audit now loads only when it is used, and `--version` and `--audit-source` load no network code.
+- A data-only release that holds a pin change is still recognised when the Action's `PINNED_SHA256` value moves with `PINNED_VERSION`.
 
 ### Known issues
 

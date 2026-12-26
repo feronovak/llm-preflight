@@ -54,7 +54,8 @@ DATA_DOC_PATTERNS = (
     r"tests/test_documentation\.py",
     r"tests/test_package\.py",
 )
-# Only a substitution of the previous release's version qualifies.
+# Only a substitution of the previous release's version qualifies, plus the
+# wheel hash that moves with the pinned version in the Action.
 PIN_PATTERNS = (
     r"action\.yml",
     r"examples/.*",
@@ -67,6 +68,9 @@ _SHA = re.compile(r"\b[0-9a-f]{40}\b")
 _ACTION = "feronovak/llm-preflight@"
 _ACTION_PIN = re.compile(rf"{re.escape(_ACTION)}[0-9a-f]{{40}}\b")
 _TAG = re.compile(r"v(\d+)\.(\d+)\.(\d+)")
+_ACTION_FILE = "action.yml"
+_PINNED_VERSION = re.compile(r"\s*PINNED_VERSION: ")
+_PINNED_HASH = re.compile(r'(\s*PINNED_SHA256: ")[0-9a-f]{64}(".*)')
 _PYPROJECT_VERSION = re.compile(r'^version = "(\d+\.\d+\.\d+)"$', re.MULTILINE)
 
 # The shape of the data file: a dict names its known keys, a list holds its item
@@ -391,8 +395,11 @@ def _pin_reasons(path: str, base: str, head: str, base_version: str) -> list[str
     if len(before) != len(after):
         return [f"{path}: lines added or removed"]
     base_commit = ""
+    repinned = path == _ACTION_FILE and any(
+        old != new and _PINNED_VERSION.match(new) for old, new in zip(before, after)
+    )
     for old, new in zip(before, after):
-        if old == new:
+        if old == new or (repinned and _only_hash_differs(old, new)):
             continue
         if _mask(old) != _mask(new):
             return [f"{path}: change is not a version substitution"]
@@ -412,6 +419,12 @@ def _pin_reasons(path: str, base: str, head: str, base_version: str) -> list[str
         if any(b != base_commit for _, b in shas):
             return [f"{path}: pin is not the commit of {base}"]
     return []
+
+
+def _only_hash_differs(old: str, new: str) -> bool:
+    """True for two ``PINNED_SHA256`` lines that differ only in the 64-hex value."""
+    first, second = _PINNED_HASH.fullmatch(old), _PINNED_HASH.fullmatch(new)
+    return bool(first and second) and first.groups() == second.groups()
 
 
 def _mask(line: str) -> str:

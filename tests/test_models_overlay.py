@@ -1621,3 +1621,13 @@ def test_missing_file_error_masks_the_path(project, monkeypatch, capsys):
 
     assert code == 2
     assert SECRET not in out + err
+
+
+def test_init_usage_error_masks_a_credential_shaped_path(project, monkeypatch, capsys):
+    code, out, err = _run(
+        monkeypatch, capsys, "init", "x.json", "--models-data", SECRET_PATH
+    )
+
+    assert code == 2
+    assert SECRET not in out + err
+    assert "unrecognized arguments: --models-data [REDACTED]" in err

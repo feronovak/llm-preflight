@@ -624,7 +624,8 @@ def test_instruction_check_names_a_safe_refresh(monkeypatch, tmp_path, capsys):
     config.write_text("{}")
     instructions = tmp_path / "my AGENTS.md"
     instructions.write_text(
-        f"{init_command.INSTRUCTION_BLOCK_START}\nsaved by 2.34.1\n{init_command.INSTRUCTION_BLOCK_END}\n"
+        f"{init_command.INSTRUCTION_BLOCK_START}\nsaved by 2.34.1\n"
+        f"{init_command.INSTRUCTION_BLOCK_END}\n"
     )
     check = ["llm-preflight", "init", "--agent-instructions", str(instructions)]
     monkeypatch.setattr(sys, "argv", [*check, "--check"])
@@ -633,20 +634,175 @@ def test_instruction_check_names_a_safe_refresh(monkeypatch, tmp_path, capsys):
         cli.main()
 
     assert exc_info.value.code == 1
-    message = capsys.readouterr().err
-    assert "Do not use --force" in message
-    command = message.split("`")[1]
+    command = capsys.readouterr().err.split("`")[1]
     arguments = shlex.split(command)
     refresh = arguments[arguments.index("init") :]
+    assert "--refresh" in refresh
     monkeypatch.setattr(sys, "argv", ["llm-preflight", *refresh])
     cli.main()
     assert config.read_text() == "{}"
     assert "`models_data`" in instructions.read_text()
     assert "`bundled_status`" in instructions.read_text()
-    (tmp_path / refresh[1]).unlink()
+    assert sorted(path.name for path in tmp_path.iterdir()) == [
+        "benchmark.json",
+        "my AGENTS.md",
+    ]
     monkeypatch.setattr(sys, "argv", [*check, "--check"])
     cli.main()
     assert "is current" in capsys.readouterr().out
+
+
+def test_instruction_check_names_no_refresh_for_a_json_target(
+    monkeypatch, tmp_path, capsys
+):
+    target = tmp_path / "notes.json"
+    argv = ["llm-preflight", "init", "--agent-instructions", str(target), "--check"]
+    monkeypatch.setattr(sys, "argv", argv)
+
+    with pytest.raises(SystemExit) as exc_info:
+        cli.main()
+
+    assert exc_info.value.code == 1
+    message = capsys.readouterr().err
+    assert "--refresh does not write to a .json file" in message
+    assert "`" not in message
+    assert not target.exists()
+
+
+@pytest.mark.parametrize(
+    ("before", "head", "tail"),
+    [
+        (None, "", "\n"),
+        ("# Notes \u00e9\n", "# Notes \u00e9\n", "\n"),
+        (
+            (
+                "top\n<!-- llm-preflight:agent-instructions:v1:start -->\nold\n"
+                "<!-- llm-preflight:agent-instructions:v1:end -->\nbottom\n"
+            ),
+            "top\n",
+            "\nbottom\n",
+        ),
+    ],
+)
+def test_init_refresh_writes_only_the_managed_block(
+    monkeypatch, tmp_path, before, head, tail
+):
+    monkeypatch.chdir(tmp_path)
+    instructions = tmp_path / "AGENTS.md"
+    if before is not None:
+        instructions.write_text(before, encoding="utf-8")
+    argv = ["llm-preflight", "init", "--agent-instructions", "AGENTS.md", "--refresh"]
+    monkeypatch.setattr(sys, "argv", argv)
+
+    cli.main()
+
+    expected = f"{head}{init_command._INSTRUCTION_BLOCK}{tail}"
+    assert instructions.read_text(encoding="utf-8") == expected
+    assert [path.name for path in tmp_path.iterdir()] == ["AGENTS.md"]
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        ["--check"],
+        ["--force"],
+        ["benchmark.json"],
+        ["other.json"],
+        ["--template", "mock"],
+        ["--template", "provider"],
+        ["--provider", "openai"],
+        ["--model", "m"],
+        ["--api-key-env", "NAME"],
+        ["--env-file", "vars.txt"],
+        ["--write-env-example"],
+    ],
+)
+def test_init_refresh_refuses_config_options(monkeypatch, tmp_path, capsys, extra):
+    monkeypatch.chdir(tmp_path)
+    argv = ["llm-preflight", "init", "--agent-instructions", "AGENTS.md", "--refresh"]
+    monkeypatch.setattr(sys, "argv", [*argv, *extra])
+
+    with pytest.raises(SystemExit) as exc_info:
+        cli.main()
+
+    assert exc_info.value.code == 2
+    assert "--refresh cannot be used with" in capsys.readouterr().err
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_init_refresh_requires_agent_instructions(monkeypatch, tmp_path, capsys):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(sys, "argv", ["llm-preflight", "init", "--refresh"])
+
+    with pytest.raises(SystemExit) as exc_info:
+        cli.main()
+
+    assert exc_info.value.code == 2
+    assert "--refresh requires --agent-instructions" in capsys.readouterr().err
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_init_refresh_refuses_a_symbolic_link(monkeypatch, tmp_path, capsys):
+    target = tmp_path / "target.md"
+    target.write_text("keep")
+    link = tmp_path / "AGENTS.md"
+    link.symlink_to(target)
+    argv = ["llm-preflight", "init", "--agent-instructions", str(link), "--refresh"]
+    monkeypatch.setattr(sys, "argv", argv)
+
+    with pytest.raises(SystemExit) as exc_info:
+        cli.main()
+
+    assert exc_info.value.code == 2
+    assert "symbolic link" in capsys.readouterr().err
+    assert link.is_symlink()
+    assert target.read_text() == "keep"
+
+
+@pytest.mark.parametrize("name", ["benchmark.json", "other.JSON"])
+def test_init_refresh_refuses_a_json_target(monkeypatch, tmp_path, capsys, name):
+    monkeypatch.chdir(tmp_path)
+    target = tmp_path / name
+    target.write_text('{"prompt": "keep"}\n')
+    argv = ["llm-preflight", "init", "--agent-instructions", name, "--refresh"]
+    monkeypatch.setattr(sys, "argv", argv)
+
+    with pytest.raises(SystemExit) as exc_info:
+        cli.main()
+
+    assert exc_info.value.code == 2
+    assert "does not write to a .json file" in capsys.readouterr().err
+    assert target.read_text() == '{"prompt": "keep"}\n'
+    assert [path.name for path in tmp_path.iterdir()] == [name]
+
+
+def test_init_refresh_leaves_a_current_block_alone(monkeypatch, tmp_path, capsys):
+    instructions = tmp_path / "AGENTS.md"
+    instructions.write_text(f"{init_command._INSTRUCTION_BLOCK}\n", encoding="utf-8")
+    before = instructions.stat()
+    argv = ["llm-preflight", "init", "--agent-instructions", str(instructions)]
+    monkeypatch.setattr(sys, "argv", [*argv, "--refresh"])
+
+    cli.main()
+
+    assert "is current" in capsys.readouterr().out
+    assert instructions.stat().st_ino == before.st_ino
+    assert instructions.stat().st_mtime_ns == before.st_mtime_ns
+
+
+def test_init_refresh_refuses_broken_markers(monkeypatch, tmp_path, capsys):
+    instructions = tmp_path / "AGENTS.md"
+    broken = f"{init_command.INSTRUCTION_BLOCK_START}\nkeep\n"
+    instructions.write_text(broken)
+    argv = ["llm-preflight", "init", "--agent-instructions", str(instructions)]
+    monkeypatch.setattr(sys, "argv", [*argv, "--refresh"])
+
+    with pytest.raises(SystemExit) as exc_info:
+        cli.main()
+
+    assert exc_info.value.code == 2
+    assert "incomplete or duplicate" in capsys.readouterr().err
+    assert instructions.read_text() == broken
 
 
 def test_init_instruction_block_names_the_swap_target(monkeypatch, tmp_path):

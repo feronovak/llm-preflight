@@ -640,6 +640,8 @@ def test_instruction_check_names_a_safe_refresh(monkeypatch, tmp_path, capsys):
     monkeypatch.setattr(sys, "argv", ["llm-preflight", *refresh])
     cli.main()
     assert config.read_text() == "{}"
+    assert "`models_data`" in instructions.read_text()
+    assert "`bundled_status`" in instructions.read_text()
     assert sorted(path.name for path in tmp_path.iterdir()) == [
         "benchmark.json",
         "my AGENTS.md",
@@ -647,6 +649,23 @@ def test_instruction_check_names_a_safe_refresh(monkeypatch, tmp_path, capsys):
     monkeypatch.setattr(sys, "argv", [*check, "--check"])
     cli.main()
     assert "is current" in capsys.readouterr().out
+
+
+def test_instruction_check_names_no_refresh_for_a_json_target(
+    monkeypatch, tmp_path, capsys
+):
+    target = tmp_path / "notes.json"
+    argv = ["llm-preflight", "init", "--agent-instructions", str(target), "--check"]
+    monkeypatch.setattr(sys, "argv", argv)
+
+    with pytest.raises(SystemExit) as exc_info:
+        cli.main()
+
+    assert exc_info.value.code == 1
+    message = capsys.readouterr().err
+    assert "--refresh does not write to a .json file" in message
+    assert "`" not in message
+    assert not target.exists()
 
 
 @pytest.mark.parametrize(

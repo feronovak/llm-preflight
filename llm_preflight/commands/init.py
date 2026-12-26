@@ -46,6 +46,7 @@ Before changing a model ID, provider call, prompt, parser, or tool definition:
 
 This block is managed by `llm-preflight init --agent-instructions PATH`.
 <!-- llm-preflight:agent-instructions:v1:end -->"""
+_JSON_REFUSAL = "--refresh does not write to a .json file"
 
 
 def _render_instruction_block(current: str) -> str:
@@ -188,8 +189,15 @@ def _write_env_example(path: Path, api_key_env: str) -> None:
         raise ValueError(f"{path} already exists; refusing to overwrite it") from exc
 
 
+def _is_json_file(path: Path) -> bool:
+    """Configs are JSON and instruction files are not, so no config is read."""
+    return path.suffix.lower() == ".json"
+
+
 def _refresh_hint(instructions: Path) -> str:
     """How to rewrite the managed block without touching a benchmark config."""
+    if _is_json_file(instructions):
+        return f"{_JSON_REFUSAL}."
     command = (
         f"{common.display_command()} init "
         f"--agent-instructions {shlex.quote(str(instructions))} --refresh"
@@ -290,8 +298,8 @@ def init_main(argv: list[str]) -> None:
         conflicts = _refresh_conflicts(args)
         if conflicts:
             parser.error(f"--refresh cannot be used with {', '.join(conflicts)}")
-        if args.agent_instructions.suffix.lower() == ".json":
-            parser.error("--refresh does not write to a .json file")
+        if _is_json_file(args.agent_instructions):
+            parser.error(_JSON_REFUSAL)
         _refresh_instruction_block(args.agent_instructions)
         return
     if args.check:

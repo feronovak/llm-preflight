@@ -332,6 +332,8 @@ def execute(
                 config, saved_limits, source, args.environment_name or ran
             )
             comparison.refuse_masked_text(config, replay_result)
+            if not args.trust_result_routes:
+                comparison.check_replay_keys(config, source)
         except ValueError as exc:
             parser.error(str(exc))
     # After the `--env` overlay, which may name its own `env_file`.

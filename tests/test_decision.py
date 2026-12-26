@@ -101,3 +101,9 @@ def test_null_rate_is_never_a_pass(model):
     ]
     assert model_failed(model) is False
     assert result_exit_code(result) == 3
+
+
+def test_null_samples_are_read_as_none():
+    assert build_decision(_result({"summary": _CLEAN, "samples": None}))["state"] == (
+        "pass"
+    )

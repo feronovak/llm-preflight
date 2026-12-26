@@ -3305,3 +3305,56 @@ def test_attest_accepts_a_discovery_config_whose_listed_models_all_ran(
     )
 
     assert code == 0, err
+
+
+def _attest_edited(monkeypatch, capsys, tmp_path, *, profiled, summary, **model):
+    """Attest a saved pass after editing its model's summary."""
+    monkeypatch.chdir(tmp_path)
+    path = _result(tmp_path, _config(tmp_path))
+    result = json.loads(path.read_text())
+    entry = result["models"][0]
+    entry["summary"].update(summary)
+    entry.update(model)
+    if profiled:
+        entry["profiles"] = [{"name": "p", "summary": entry.pop("summary")}]
+    path.write_text(json.dumps(result))
+    code, _, err = _run(monkeypatch, capsys, "attest", path)
+    assert path.with_name("run.preflight.json").exists() == (code == 0)
+    return code, err
+
+
+@pytest.mark.parametrize("profiled", [False, True])
+def test_attest_refuses_a_null_valid_output_rate(
+    monkeypatch, capsys, tmp_path, profiled
+):
+    code, err = _attest_edited(
+        monkeypatch,
+        capsys,
+        tmp_path,
+        profiled=profiled,
+        summary={"valid_output_rate": None},
+    )
+
+    assert code == 2
+    assert "saved result valid_output_rate must be between 0 and 1" in err
+
+
+def test_attest_refuses_null_samples(monkeypatch, capsys, tmp_path):
+    code, err = _attest_edited(
+        monkeypatch, capsys, tmp_path, profiled=False, summary={}, samples=None
+    )
+
+    assert code == 2
+    assert "result models are malformed" in err
+
+
+@pytest.mark.parametrize("summary", [{"valid_output_rate": 0.5}, {"requests": 0}])
+def test_attest_refuses_a_saved_pass_with_a_failed_test(
+    monkeypatch, capsys, tmp_path, summary
+):
+    code, err = _attest_edited(
+        monkeypatch, capsys, tmp_path, profiled=False, summary=summary
+    )
+
+    assert code == 2
+    assert "a PASSED record cannot list failed or warned tests" in err

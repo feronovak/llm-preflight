@@ -76,11 +76,7 @@ def build_decision(result: dict[str, Any]) -> dict[str, Any]:
 def _blocking_warnings(result: dict[str, Any]) -> list[str]:
     models = result.get("models")
     warnings = [] if models else ["No model was tested."]
-    if any(
-        summary.get("valid_output_rate", 1) is None
-        for model in models or []
-        for summary in _summaries(model)
-    ):
+    if any(has_null_rate(model) for model in models or []):
         warnings.append(
             "A valid output rate is null, so the output contract was not verified."
         )
@@ -169,6 +165,10 @@ def _summaries(model: dict[str, Any]) -> list[dict[str, Any]]:
     return [model.get("summary", {})]
 
 
+def has_null_rate(model: dict[str, Any]) -> bool:
+    return any(s.get("valid_output_rate", 1) is None for s in _summaries(model))
+
+
 def model_failed(model: dict[str, Any]) -> bool:
     return _model_failure(model) is not None
 
@@ -185,7 +185,7 @@ def model_has_test_failure(model: dict[str, Any]) -> bool:
     if profiles:
         return any(_below_one(profile["summary"]) for profile in profiles)
     return any(
-        sample.get("valid_output") is False for sample in model.get("samples", [])
+        sample.get("valid_output") is False for sample in model.get("samples") or []
     )
 
 

@@ -129,12 +129,14 @@ def _provider_starter_config(
     if provider == "foundry":
         raise ValueError(
             "no starter for foundry: every resource has its own base_url; "
-            "copy examples/foundry-mai-thinking-1.json and set base_url"
+            "see https://github.com/feronovak/llm-preflight/blob/main/"
+            "docs/guides/native-providers.md#microsoft-foundry"
         )
     if provider == "bedrock":
         raise ValueError(
             "no starter for bedrock: every Region has its own base_url; "
-            "copy examples/bedrock-amazon-ergo-1.0.json and set base_url"
+            "see https://github.com/feronovak/llm-preflight/blob/main/"
+            "docs/guides/native-providers.md#amazon-bedrock"
         )
     if provider not in PROVIDER_DEFAULTS or provider in {"mock", "openai_compatible"}:
         raise ValueError(f"unsupported starter provider {provider!r}")

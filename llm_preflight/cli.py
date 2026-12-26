@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import codecs
 import importlib
 import sys
 from pathlib import Path
@@ -123,6 +124,28 @@ def _run_command(command: _Command, argv: list[str]) -> None:
         raise SystemExit(2) from None
 
 
+_JSON_ESCAPE = "llm_preflight.json_escape"
+
+
+def _json_escape(error: UnicodeError) -> tuple[str, int]:
+    """Escape as JSON does, so JSON printed this way still parses to its values."""
+    if not isinstance(error, UnicodeEncodeError):
+        raise error
+    import json
+
+    return json.dumps(error.object[error.start : error.end])[1:-1], error.end
+
+
+codecs.register_error(_JSON_ESCAPE, _json_escape)
+
+
+def _escape_unprintable_output() -> None:
+    """Escape what the terminal's encoding cannot print, rather than failing."""
+    for stream in (sys.stdout, sys.stderr):
+        if reconfigure := getattr(stream, "reconfigure", None):
+            reconfigure(errors=_JSON_ESCAPE)
+
+
 def main() -> None:
     if _starts_mcp_server(sys.argv):
         from llm_preflight import mcp
@@ -133,6 +156,7 @@ def main() -> None:
         from llm_preflight import mcp
 
         mcp.main(["--help"], prog=f"{common.display_command()} mcp")
+    _escape_unprintable_output()
     if sys.argv[1:] and sys.argv[1] in _REMOVED_COMMANDS:
         _refuse_removed_command(sys.argv[1])
     if command := _COMMANDS.get(sys.argv[1]) if len(sys.argv) > 1 else None:

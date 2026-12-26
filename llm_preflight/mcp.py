@@ -792,6 +792,8 @@ def _paid_run(
             if failed.signum is not None:
                 print(f"paid run stopped; {error}", file=sys.stderr)
                 _EXIT_AFTER_REPLY.append(128 + failed.signum)
+            # A 2026-07-28 client's only text is this error: say what else is sent.
+            error += "; the result is in structuredContent"
             return _tool_result(
                 {**failed.result, "error": _relative_text(error, workspace)},
                 error=True,

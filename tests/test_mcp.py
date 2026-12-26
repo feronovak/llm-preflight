@@ -3762,6 +3762,10 @@ def test_paid_result_that_cannot_be_saved_is_returned(tmp_path, monkeypatch):
     assert ".partial.jsonl" in content["error"]
     assert content["models"]
     assert str(tmp_path) not in content["error"]
+    # A 2026-07-28 client's only text must say the paid result is not lost.
+    (block,) = reply["content"]
+    assert block["text"] == content["error"]
+    assert block["text"].endswith("; the result is in structuredContent")
 
 
 def test_paid_result_is_never_saved_outside_the_workspace(tmp_path, runs):
@@ -3956,7 +3960,8 @@ def test_save_error_names_the_partial_file(tmp_path, monkeypatch, capsys, name):
 
     error = _served_paid_run(monkeypatch, capsys, tmp_path, name)["error"]
 
-    assert (tmp_path / error.rsplit("kept in ", 1)[1]).is_file()
+    partial = error.rsplit("kept in ", 1)[1].split("; ")[0]
+    assert (tmp_path / partial).is_file()
 
 
 def test_result_file_name_never_holds_a_key(tmp_path):

@@ -292,7 +292,8 @@ when a turn ends.
 On the standard protocol path, `tools/list` also declares a client-visible
 safety hint for every tool, a description for every input and a JSON output
 schema for its structured result. An output schema names the top-level fields
-and requires none, since a tool error holds only `error`. The
+and requires none: a tool error holds `error`, and after a failed save the
+result too. The
 [results reference](../reference/results.md) describes the nested fields of
 `audit_source`, `dry_run_plan`, `run_preflight`, `diff_baseline`, `verify` and
 `gate`; for `migrate_plan` see the
@@ -491,7 +492,8 @@ A live run's result is saved to `results/` in the workspace, in the same
 files a command-line run writes, and `result_path` in the reply names the JSON
 file relative to the workspace; pass it to `diff_baseline`. `results/` must
 resolve inside the workspace and no other run may be using it. If the result
-cannot be saved, the reply is a tool error that still holds the result.
+cannot be saved, the reply is a tool error that still holds the result in
+`structuredContent`, and its text says so.
 
 To cancel a running paid run, stop the server with Ctrl-C (`SIGINT`) or
 `SIGTERM`. The server handles one message at a time, so it does not read

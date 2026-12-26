@@ -1070,6 +1070,8 @@ def _build_result(
         result["capability_probe"] = True
     if config.get("_source_config_path"):
         result["source_config_path"] = config["_source_config_path"]
+    if config.get("_source_sha256"):
+        result["source_config_sha256"] = config["_source_sha256"]
     result["decision"] = build_decision(result)
     recorded = result["selection"]
     result["selection_sha256"] = selection_fingerprint(

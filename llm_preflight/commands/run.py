@@ -34,6 +34,7 @@ from ..config import (
     load_config,
     load_json,
     prepare_config,
+    record_source,
     require_prompt_selection,
     select_custom_prompt,
     validate_config_shape,
@@ -403,7 +404,7 @@ def execute(
         if args.interactive or not (args.contract_check or args.change_plan):
             deferred_env_path = args.config
         config = load_config(args.config)
-        config["_source_config_path"] = str(args.config.resolve())
+        record_source(config, args.config)
     config = prepare_config(config, args.environment_name)
     if args.replay and not args.quick:  # `--quick` ignores `--replay`
         recorded = replay_result.get("selection")

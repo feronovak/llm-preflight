@@ -960,10 +960,11 @@ def _call(
         return _tool_result(report, standard=standard, summary=summary)
     if name == "run_preflight":
         from . import runner
+        from .config import record_source
 
         config_path = _path(arguments["config"], workspace)
         config = _config(config_path)
-        config["_source_config_path"] = str(config_path)
+        record_source(config, config_path)
         # A mock row with this adapter gets a real client, which sends.
         if config.get("discovery") or any(
             model.get("provider") != "mock"

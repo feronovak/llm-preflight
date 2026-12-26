@@ -209,6 +209,7 @@ like a config.
 | `source_config` | Redacted input configuration, retained for replay and audit. |
 | `capability_probe` | `true` on a `catalog probe` result, absent otherwise. Its `decision` is never `pass` or `fail`. |
 | `source_config_path` | Absolute source configuration path when available; `--replay` uses its adjacent `.env.production` by default when the config there can be read (see above). |
+| `source_config_sha256` | Digest of that config as written when the run read it, with the bytes of each `prompt_file` and input image path it names inside its folder. Credential strings are masked. Formatting and key order do not change it. `attest` uses it to see whether the file changed since the run. Absent from a result without a recorded config, from `canary run`, and from results of earlier versions. |
 
 ## Model result
 
@@ -451,7 +452,9 @@ a contract and its routes; it does not certify production behaviour.
 does not match its `evidence_sha256`, and a result it could not attest
 consistently, such as a `pass` decision without complete cost confidence.
 With `--config`, it also refuses a config
-[the result did not run](../guides/proof-of-preflight.md).
+[the result did not run](../guides/proof-of-preflight.md). Without it, the
+recorded config gets the same check once its `source_config_sha256` no longer
+matches.
 `attest --json` prints `path`, `record` and `origin_reason`, which says why
 a record is local and is `null` for a GitHub Actions record.
 

@@ -12,7 +12,7 @@ from typing import Any
 from .. import model_data, reporting, runner
 from .. import plan as planning
 from .. import retirements as retirement_data
-from ..config import load_prepared_config, selected_profiles
+from ..config import load_prepared_config, record_source, selected_profiles
 from ..git import run_git
 from ..migrate import build_report as build_migrate_report
 from ..migrate import exit_code as migrate_exit_code
@@ -29,7 +29,7 @@ def migrate_smoke(path: Path, args: argparse.Namespace) -> dict[str, Any]:
     planning.check_budget(config)
     if any(model.get("provider") != "mock" for model in config["models"]):
         common.load_config_env_file(path, args, config)
-    config["_source_config_path"] = str(path.resolve())
+    record_source(config, path)
     selection = {
         "prompt": None,
         "tests": None,

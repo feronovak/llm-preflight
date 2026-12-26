@@ -4781,26 +4781,17 @@ def test_no_save_run_leaves_no_run_lock_behind(monkeypatch, tmp_path):
     assert not output_dir.exists() or not list(output_dir.iterdir())
 
 
-def test_quick_run_with_an_unknown_provider_keeps_its_run_exit_code(
-    monkeypatch, tmp_path
+def test_quick_run_with_an_unknown_provider_exits_2_before_running(
+    monkeypatch, tmp_path, capsys
 ):
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(
-        "llm_preflight.runner.run_benchmark",
-        lambda *a, **kw: {"models": [{"summary": {}}]},
+
+    code, captured = _run_main(
+        monkeypatch, capsys, "--quick", "x", "--models", "foo:bar", "--no-save"
     )
-    monkeypatch.setattr(
-        "llm_preflight.reporting.console_report", lambda *a, **kw: "rendered"
-    )
-    monkeypatch.setattr(common, "result_exit_code", lambda result: 1)
-    monkeypatch.setattr(
-        sys,
-        "argv",
-        ["llm-preflight", "--quick", "x", "--models", "foo:bar", "--no-save"],
-    )
-    with pytest.raises(SystemExit) as exc_info:
-        cli.main()
-    assert exc_info.value.code == 1
+
+    assert code == 2
+    assert "unsupported provider 'foo'" in captured.err
 
 
 def test_no_save_run_still_refuses_a_held_result_directory_lock(

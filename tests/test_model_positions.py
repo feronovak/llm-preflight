@@ -2577,7 +2577,7 @@ def test_a_doubled_apostrophe_inside_a_string_ends_nothing(tmp_path):
     ("name", "text"),
     [
         ("c.yaml", "model_version: codestral-2501\n"),
-        (".env.example", "MODEL_VERSION=codestral-2501\n"),
+        (".env.example", "MODEL_VERSION=codestral-2501\n"),  # pragma: allowlist secret
     ],
 )
 def test_a_bundled_id_under_a_descriptive_model_key_is_read(tmp_path, name, text):

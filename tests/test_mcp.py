@@ -4404,7 +4404,7 @@ def test_key_refusal_says_the_provider_has_no_default_variable(
     entry = _entry(
         "models",
         provider=provider,
-        api_key_env="TEAM_KEY",
+        api_key_env="TEAM_KEY",  # pragma: allowlist secret
         base_url="https://api.example.com/v1",
         **route,
     )
@@ -4422,9 +4422,8 @@ def test_key_refusal_says_the_provider_has_no_default_variable(
 
 
 def test_key_refusal_names_the_providers_default_variable(tmp_path, sent):
-    _paid_config(
-        tmp_path, **_entry("models", provider="openai", api_key_env="TEAM_KEY")
-    )
+    name = "TEAM_KEY"  # pragma: allowlist secret
+    _paid_config(tmp_path, **_entry("models", provider="openai", api_key_env=name))
 
     error = _refusal(_paid_call(tmp_path, arguments=_CONFIRMED))
 

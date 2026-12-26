@@ -7,6 +7,7 @@ import socket
 import subprocess
 import sys
 from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
 
 import pytest
 
@@ -475,6 +476,114 @@ def test_attest_force_never_replaces_the_config_with_its_record(
     assert code == 2
     assert "is the benchmark config; refusing to replace it" in err
     assert config.read_bytes() == before
+
+
+def _record_config_path(tmp_path, source):
+    path = tmp_path / "results/run.json"
+    saved = json.loads(path.read_text())
+    saved["source_config_path"] = source
+    path.write_text(json.dumps(saved))
+
+
+def _run_piped(monkeypatch, capsys, tmp_path, *flags):
+    """`attest` of results/run.json through a pipe, which can be read only once."""
+    reader, writer = os.pipe()
+    os.write(writer, (tmp_path / "results/run.json").read_bytes())
+    os.close(writer)
+    try:
+        return _run(monkeypatch, capsys, "attest", f"/dev/fd/{reader}", *flags)
+    finally:
+        os.close(reader)
+
+
+def test_attest_reads_a_piped_result_once(monkeypatch, capsys, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    _result(tmp_path, _config(tmp_path))
+
+    new = _run_piped(monkeypatch, capsys, tmp_path, "--output", "proof.json")
+    again = _run_piped(
+        monkeypatch, capsys, tmp_path, "--output", "proof.json", "--force"
+    )
+
+    assert (new[0], again[0]) == (0, 0), (new[2], again[2])
+    assert json.loads((tmp_path / "proof.json").read_text())["_type"] == STATEMENT
+
+
+def test_attest_force_of_a_piped_result_never_replaces_the_config(
+    monkeypatch, capsys, tmp_path
+):
+    monkeypatch.chdir(tmp_path)
+    config = _config(tmp_path)
+    _result(tmp_path, config)
+    before = config.read_bytes()
+
+    code, _, err = _run_piped(
+        monkeypatch, capsys, tmp_path, "--output", "benchmark.json", "--force"
+    )
+
+    assert code == 2
+    assert "is the benchmark config; refusing to replace it" in err
+    assert config.read_bytes() == before
+
+
+@pytest.mark.parametrize("recorded", ["locked/benchmark.json", r"\\host\share\b.json"])
+def test_attest_force_with_config_replaces_a_record_without_the_recorded_path(
+    monkeypatch, capsys, tmp_path, recorded
+):
+    """A folder this user cannot open, or another host, does not stop `--force`."""
+    monkeypatch.chdir(tmp_path)
+    _result(tmp_path, _config(tmp_path))
+    _record_config_path(tmp_path, recorded)
+    (tmp_path / "proof.json").write_text("{}")
+    exists = Path.exists
+
+    def unreachable(path):
+        if str(path) == recorded:
+            raise PermissionError(13, "Permission denied", recorded)
+        return exists(path)
+
+    monkeypatch.setattr(Path, "exists", unreachable)
+
+    code, _, err = _run(
+        monkeypatch,
+        capsys,
+        "attest",
+        "results/run.json",
+        "--config",
+        "benchmark.json",
+        "--output",
+        "proof.json",
+        "--force",
+    )
+
+    assert code == 0, err
+    assert json.loads((tmp_path / "proof.json").read_text())["_type"] == STATEMENT
+
+
+def test_attest_force_checks_a_recorded_network_path_for_a_network_output(
+    monkeypatch, capsys, tmp_path
+):
+    monkeypatch.chdir(tmp_path)
+    config = _config(tmp_path)
+    _result(tmp_path, config)
+    network = r"\\host\share\b.json"
+    _record_config_path(tmp_path, network)
+    (tmp_path / network).write_bytes(config.read_bytes())
+
+    code, _, err = _run(
+        monkeypatch,
+        capsys,
+        "attest",
+        "results/run.json",
+        "--config",
+        "benchmark.json",
+        "--output",
+        network,
+        "--force",
+    )
+
+    assert code == 2
+    assert "is the benchmark config" in err
 
 
 def test_attest_never_overwrites_without_force_and_honours_output(

@@ -97,7 +97,7 @@ claim savings. Strict pricing freshness checks every source description.
 | `--no-env-file` | off | Do not load an env file. |
 | `--env-file PATH` | — | Load this selected env file instead of a config reference or adjacent default. |
 | `--stop-on MODE` | — | Stop after `api-error`, `test-fail`, or `any-fail`. |
-| `--prompt NAME` | — | Run one named custom prompt from the config. |
+| `--prompt NAME` | — | Run one named custom prompt from the config. It replaces configured `profiles` for a run, `--dry-run`, `--contract-check` and `gate`, and each model gets `repetitions` requests, not `suite_repetitions`. |
 | `--models-data FILE` | `.llm-preflight/models.json` in the current directory, when present | Price and retirement rows that replace bundled ones for this command; the flag replaces the default file. `--diff` reads no model rows. An invalid or unreadable file exits 2. See [your own model rows](configuration.md#your-own-model-rows). |
 
 ## Compatible combinations

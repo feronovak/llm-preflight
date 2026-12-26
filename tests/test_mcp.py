@@ -23,6 +23,7 @@ from llm_preflight import (
     retirements,
     runner,
 )
+from llm_preflight.commands import run as run_command
 from llm_preflight.retirements import retirement_report
 from llm_preflight.scan.audit import audit_source
 
@@ -1724,6 +1725,45 @@ def test_gate_returns_the_cli_json_and_first_text_line(
     assert result["content"][0]["text"] == cli_text.splitlines()[0]
     assert result["content"][0]["text"].startswith("Gate: blocked")
     assert ("resultType" in result) is (meta is not None)
+
+
+def test_gate_blocks_a_prompt_record_whose_run_sent_the_profiles(
+    tmp_path, monkeypatch, capsys
+):
+    for name in PROOF_GITHUB:
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.chdir(tmp_path)
+    prompts = [*PROOF_CONFIG["prompts"], {"name": "other", "prompt": "Reply."}]
+    config = {**PROOF_CONFIG, "prompts": prompts, "profiles": ["other"]}
+    (tmp_path / "benchmark.json").write_text(json.dumps(config))
+    current = run_command.select_custom_prompt
+    with monkeypatch.context() as earlier:
+        # Earlier versions kept `profiles`, so the run sent them instead.
+        earlier.setattr(
+            run_command,
+            "select_custom_prompt",
+            lambda loaded, name: {
+                **current(loaded, name),
+                "profiles": loaded["profiles"],
+            },
+        )
+        for name, value in PROOF_GITHUB.items():
+            earlier.setenv(name, value)
+        run = ("benchmark.json", "--prompt", "json", "--output-dir", "results")
+        _cli(earlier, capsys, *run)
+        (result,) = (tmp_path / "results").glob("*.json")
+        assert _cli(earlier, capsys, "attest", result)[0] == 0
+
+    content = _tool(
+        tmp_path,
+        "gate",
+        {"repository": "acme/app", "records": ["results"], "prompt": "json"},
+    )["result"]["structuredContent"]
+
+    assert (content["decision"], content["reason_code"]) == (
+        "blocked",
+        "contract_changed",
+    )
 
 
 def test_gate_requires_the_selection_the_agent_names(proof_workspace):

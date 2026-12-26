@@ -8,9 +8,10 @@ from __future__ import annotations
 
 import ast
 import os
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 from .scan.python import dotted_name
 
@@ -19,6 +20,7 @@ from .scan.python import dotted_name
 _MAX_REDECLARED = 20
 LIST_TYPES = {"list", "List", "Sequence", "Set", "set", "FrozenSet", "frozenset"}
 _ENUM_BASES = {"Enum", "IntEnum", "StrEnum"}
+_IMPORT_ERRORS = {"ImportError", "ModuleNotFoundError"}
 
 
 @dataclass
@@ -43,10 +45,21 @@ class At:
 # What a name can stand for, by id: classes, and None under 0 for anything else.
 # Three entries show an ambiguity, also without the class being defined.
 _Meanings = dict[int, "Class | None"]
+# (class, name) -> what the name means in it, within one lookup
+_Met = dict[tuple[int, str], "list[Class | None]"]
 # A name in a file, or in what a group of files hands on through `import *`.
 _Place = tuple[str | int, str]
 # name -> line, name where taken from, and the file an import there runs
 _Bound = dict[str, list[tuple[int, str, str | None]]]
+
+
+class Import(NamedTuple):
+    """One import of a name, and the `try` statements that make it a fallback."""
+
+    level: int
+    target: tuple[str, ...]  # the dotted parts
+    tried: frozenset[ast.AST]  # each `try` with an import handler it runs under
+    after: frozenset[ast.AST]  # each `try` whose import handler it stands in
 
 
 @dataclass
@@ -64,8 +77,8 @@ class Index:
     """Classes by name, and what each file imports, to follow a reference."""
 
     classes: dict[str, list[Class]]
-    # file -> local name -> (relative level, dotted parts) of each import of it
-    imports: dict[str, dict[str, list[tuple[int, list[str]]]]]
+    # file -> local name -> each different import of it
+    imports: dict[str, dict[str, list[Import]]]
     files: set[str]
     # last module part -> (module parts from the filesystem root, file)
     modules: dict[str, list[tuple[tuple[str, ...], str]]]
@@ -79,6 +92,11 @@ class Index:
     bindings: dict[str, _Bound] = field(default_factory=dict)
     # (file, name) -> the files that can run between two bindings of the name
     between: dict[tuple[str, str], set[str]] = field(default_factory=dict)
+    # (file, reference) -> what its named imports lead to, and the `try`s
+    # whose body found a class that way
+    followed: dict[tuple[str, str], tuple[_Meanings | None, set[ast.AST]]] = field(
+        default_factory=dict
+    )
 
 
 def base_name(node: ast.expr) -> str:
@@ -108,23 +126,42 @@ def own_kind(node: ast.ClassDef) -> str:
     return ""
 
 
-def _imports(tree: ast.Module) -> dict[str, list[tuple[int, list[str]]]]:
-    found: dict[str, list[tuple[int, list[str]]]] = {}
-    for node in ast.walk(tree):
+def _catches_import(handler: ast.ExceptHandler) -> bool:
+    kind = handler.type
+    caught = kind.elts if isinstance(kind, ast.Tuple) else [kind] if kind else []
+    return any(base_name(item) in _IMPORT_ERRORS for item in caught)
+
+
+def _imports(tree: ast.Module) -> dict[str, list[Import]]:
+    # A dict of keys: a file can repeat one import in every function.
+    found: dict[str, dict[Import, None]] = {}
+    none: frozenset[ast.AST] = frozenset()
+    pending: list[tuple[ast.AST, frozenset[ast.AST], frozenset[ast.AST]]]
+    pending = [(tree, none, none)]
+    for node, tried, after in pending:  # grows while it is read
         if isinstance(node, ast.Import):
             for alias in node.names:
                 parts = alias.name.split(".")
                 # `import a.b` binds `a`; `import a.b as m` binds the module.
                 local = alias.asname or parts[0]
-                target = parts if alias.asname else parts[:1]
-                found.setdefault(local, []).append((0, target))
+                target = tuple(parts if alias.asname else parts[:1])
+                found.setdefault(local, {})[Import(0, target, tried, after)] = None
         elif isinstance(node, ast.ImportFrom):
             module = node.module.split(".") if node.module else []
             for alias in node.names:
-                found.setdefault(alias.asname or alias.name, []).append(
-                    (node.level, [*module, alias.name])
-                )
-    return found
+                item = Import(node.level, (*module, alias.name), tried, after)
+                found.setdefault(alias.asname or alias.name, {})[item] = None
+        elif isinstance(node, ast.Try) and any(map(_catches_import, node.handlers)):
+            own = {node}
+            pending += [(n, tried | own, after) for n in [*node.body, *node.orelse]]
+            pending += [
+                (n, tried, after | own if _catches_import(n) else after)
+                for n in node.handlers
+            ]
+            pending += [(n, tried, after) for n in node.finalbody]
+        else:
+            pending += [(n, tried, after) for n in ast.iter_child_nodes(node)]
+    return {name: list(items) for name, items in found.items()}
 
 
 def _module_parts(path: Path) -> tuple[str, ...]:
@@ -206,17 +243,14 @@ def _resolve_kind(
     resolved.add(id(entry))
     entry.kind = own_kind(entry.node)
     # A stack, not recursion: a chain of bases can be longer than Python's.
-    pending = [(entry, iter(entry.node.bases))]
+    pending = [(entry, _parents(index, entry))]
     while pending:
-        child, bases = pending[-1]
-        base = None if child.kind else next(bases, None)
-        if base is None:
+        child, parents = pending[-1]
+        parent = None if child.kind else next(parents, None)
+        if parent is None:
             pending.pop()
             if pending:
                 pending[-1][0].kind = child.kind
-            continue
-        parent = base_class(index, child, base)
-        if parent is None:
             continue
         takers.setdefault(id(parent), []).append(child)
         if id(parent) in resolved:
@@ -224,7 +258,28 @@ def _resolve_kind(
         else:
             resolved.add(id(parent))
             parent.kind = own_kind(parent.node)
-            pending.append((parent, iter(parent.node.bases)))
+            pending.append((parent, _parents(index, parent)))
+
+
+def _parents(index: Index, cls: Class) -> Iterator[Class]:
+    """Every class that a base of `cls` can mean, in the order written."""
+    for node in cls.node.bases:
+        yield from filter(None, base_classes(index, cls, node))
+
+
+def kind_is_sure(index: Index, cls: Class) -> bool:
+    """Whether `cls` is a model whichever classes its base names mean."""
+    pending, seen = [cls], {id(cls)}
+    for item in pending:  # grows while it is read
+        if own_kind(item.node):
+            return True
+        for node in item.node.bases:
+            parents = base_classes(index, item, node)
+            if len({parent.kind if parent else "" for parent in parents}) == 1:
+                new = [p for p in parents if p and id(p) not in seen]
+                pending += new
+                seen.update(map(id, new))
+    return False
 
 
 def _close_kinds(index: Index, takers: dict[int, list[Class]]) -> None:
@@ -273,19 +328,38 @@ def class_named(
     at: At | None = None,
     seen: set[tuple[str, str, int]] | None = None,
 ) -> Class | None:
-    """The class `reference` means when read `at` a place in `file`."""
+    """The class `reference` means when read `at` a place in `file`, if only one."""
+    found = classes_named(index, reference, file, at, seen)
+    return found[0] if len(found) == 1 else None
+
+
+def classes_named(
+    index: Index,
+    reference: str,
+    file: str,
+    at: At | None = None,
+    seen: set[tuple[str, str, int]] | None = None,
+    met: _Met | None = None,
+) -> list[Class | None]:
+    """Every class `reference` can mean; imports of one name can lead to several.
+
+    None beside a class stands for a meaning that is not a class that was read.
+    """
     at = at or At()
     seen = set() if seen is None else seen
+    met = {} if met is None else met
     key = (file, reference, id(at.base_of))
     if key in seen:  # classes that name each other as bases
-        return None
+        return []
     seen.add(key)
     prefix, _, name = reference.rpartition(".")
     if prefix:
-        outer = class_named(index, prefix, file, at, seen)
-        if outer is not None:
-            return _nested(index, outer, name, seen)
-    return _follow(index, reference, file, set(), at)
+        outers = classes_named(index, prefix, file, at, seen, met)
+        if outers:
+            return _either(
+                [_nested(index, o, name, seen, met) if o else [] for o in outers]
+            )
+    return list((_follow(index, reference, file, {}, at) or {}).values())
 
 
 def base_class(
@@ -294,25 +368,62 @@ def base_class(
     node: ast.expr,
     seen: set[tuple[str, str, int]] | None = None,
 ) -> Class | None:
-    """The class that a base of `cls` means."""
+    """The class that a base of `cls` means, if only one."""
+    found = base_classes(index, cls, node, seen)
+    return found[0] if len(found) == 1 else None
+
+
+def base_classes(
+    index: Index,
+    cls: Class,
+    node: ast.expr,
+    seen: set[tuple[str, str, int]] | None = None,
+    met: _Met | None = None,
+) -> list[Class | None]:
+    """Every class that a base of `cls` can mean."""
     at = At(cls.outer, cls.node.lineno, cls.node)
-    return class_named(index, dotted_name(node, plain=True), cls.file, at, seen)
+    reference = dotted_name(node, plain=True)
+    return classes_named(index, reference, cls.file, at, seen, met)
+
+
+def _either(lookups: list[list[Class | None]]) -> list[Class | None]:
+    """What a name means across the classes its prefix can stand for.
+
+    One that shows no class of this name may still have one, so it counts as a
+    further meaning.
+    """
+    meant = {id(item) if item else 0: item for found in lookups for item in found}
+    if not all(lookups):
+        meant[0] = None
+    return list(meant.values()) if any(meant.values()) else []
 
 
 def _nested(
-    index: Index, outer: Class, name: str, seen: set[tuple[str, str, int]]
-) -> Class | None:
+    index: Index,
+    outer: Class,
+    name: str,
+    seen: set[tuple[str, str, int]],
+    met: _Met,
+) -> list[Class | None]:
     """The class `name` declared in `outer` or in one of its bases."""
     for entry in index.classes.get(name, []):
         if entry.file == outer.file and entry.node in outer.node.body:
-            return entry
+            return [entry]
+    # Classes can share a base: it answers each of them the same.
+    key = (id(outer.node), name)
+    if key in met:
+        return met[key]
+    met[key] = []  # a cycle of bases adds nothing
     for base in outer.node.bases:
-        parent = base_class(index, outer, base, seen)
-        if parent is not None:
-            found = _nested(index, parent, name, seen)
-            if found is not None:
-                return found
-    return None
+        lookups = []
+        # A loop, not a helper: a chain of bases costs one frame a class.
+        for parent in base_classes(index, outer, base, seen, met):
+            lookups.append(_nested(index, parent, name, seen, met) if parent else [])
+        found = _either(lookups)
+        if found:
+            met[key] = found
+            break
+    return met[key]
 
 
 def _visible(cls: Class, at: At) -> bool:
@@ -349,8 +460,8 @@ def _binding(entries: list[Class], at: At, imported: bool) -> Class | None:
 def _star_sources(index: Index, file: str) -> list[str]:
     """The read files that `file` takes every name from."""
     found = (
-        _module_file(index, level, target[:-1], file)
-        for level, target in index.imports.get(file, {}).get("*", [])
+        _module_file(index, level, list(target[:-1]), file)
+        for level, target, *_ in index.imports.get(file, {}).get("*", [])
     )
     return [source for source in found if source]
 
@@ -433,12 +544,15 @@ def _binds(index: Index, place: _Place) -> tuple[_Meanings, list[_Place]]:
         return {id(last): last}, []
     imports = index.imports.get(file, {})
     if name in imports:
-        sources: list[_Place] = [
-            (source, target[-1])
-            for level, target in imports[name]
-            if (source := _module_file(index, level, target[:-1], file))
-        ]
-        return ({} if sources else {0: None}), sources
+        sources: list[_Place] = []
+        other = False  # an import from a module not read, with no fallback
+        for level, target, tried, after in imports[name]:
+            source = _module_file(index, level, list(target[:-1]), file)
+            if source:
+                sources.append((source, target[-1]))
+            else:
+                other = other or not (tried or after)
+        return ({0: None} if other or not sources else {}), sources
     if name in index.assigned.get(file, ()):
         return {0: None}, []
     return {}, [(group, name) for group in stars.taken[file]]
@@ -478,20 +592,21 @@ def _meanings(index: Index, start: _Place) -> _Meanings:
     return found[start]
 
 
-def _starred(index: Index, name: str, file: str, at: At) -> Class | None:
-    """The one class that the star imports of `file` can mean by `name`."""
+def _starred(index: Index, name: str, file: str, at: At) -> _Meanings:
+    """The classes that the star imports of `file` can mean by `name`."""
     if (file, name) not in index.starred:
         stars = index.stars = index.stars or _build_stars(index)
         found: _Meanings = {}
         for group in stars.taken[file]:
             found.update(_meanings(index, (group, name)))
         index.starred[(file, name)] = found
-    classes = [
-        item
-        for item in index.starred[(file, name)].values()
-        if item is None or item.node is not at.base_of
-    ]
-    return classes[0] if len(classes) == 1 else None
+    meant = _without(index.starred[(file, name)], at)
+    return meant if any(meant.values()) else {}
+
+
+def _without(meant: _Meanings, at: At) -> _Meanings:
+    """`meant`, less the class whose base list is being read."""
+    return {k: cls for k, cls in meant.items() if not cls or cls.node is not at.base_of}
 
 
 def _bindings(index: Index, file: str) -> _Bound:
@@ -555,48 +670,123 @@ def _follow(
     index: Index,
     reference: str,
     file: str,
-    seen: set[tuple[str, str]],
+    seen: dict[tuple[str, str], _Meanings | None],
     at: At,
-) -> Class | None:
-    """The class a name means, following the file's imports.
+) -> _Meanings | None:
+    """What a name can mean, following the file's imports.
 
     A name the file imports from somewhere that was not read is external: it
-    never falls back to a class that only shares its name.
+    never falls back to a class that only shares its name. None: an import
+    cycle, which adds nothing.
     """
-    if not reference or (file, reference) in seen:
-        return None
-    seen.add((file, reference))
+    if not reference:
+        return {}
+    if (file, reference) in seen:
+        return seen[file, reference]
+    first = not seen
+    seen[file, reference] = None
+    seen[file, reference] = _meant(index, reference, file, seen, at, first)
+    return seen[file, reference]
+
+
+def _meant(
+    index: Index,
+    reference: str,
+    file: str,
+    seen: dict[tuple[str, str], _Meanings | None],
+    at: At,
+    first: bool,
+) -> _Meanings | None:
     head, *rest = reference.split(".")
     name = rest[-1] if rest else head
+    imported = index.imports.get(file, {})
     entries = [
         item for item in index.classes.get(name, []) if item.node is not at.base_of
     ]
     if not rest:
         local = [item for item in entries if item.file == file]
-        bound = _binding(local, at, head in index.imports.get(file, {}))
+        bound = _binding(local, at, head in imported)
         if bound is not None:
-            return bound
-        if head in index.assigned.get(file, ()) and head not in index.imports.get(
-            file, {}
-        ):
-            return None  # an alias or a variable, whatever else shares its name
+            return {id(bound): bound}
+        if head in index.assigned.get(file, ()) and head not in imported:
+            return {}  # an alias or a variable, whatever else shares its name
         # Elsewhere, only a module's own names can be meant.
         entries = [item for item in entries if not item.outer]
-    imported = index.imports.get(file, {})
-    for level, target in imported.get(head, []):
-        full = [*target, *rest]
-        source = _module_file(index, level, full[:-1], file)
-        found = _follow(index, full[-1], source, seen, At()) if source else None
-        if found is not None:
+    if head in imported:
+        # A file can import one name in every function: walk those once.
+        if first and (file, reference) in index.followed:
+            named, tried = index.followed[file, reference]
+        else:
+            named, tried = _named_imports(index, file, head, rest, seen)
+            if first:
+                index.followed[file, reference] = named, tried
+        found = dict(named or {})
+        if not rest and "*" in imported:
+            found.update(_later_stars(index, head, file, at, tried))
+        if any(found.values()):
             return found
+        return None if named is None else {}
     # With a star import, the name comes through it or is not known.
-    if not rest and head not in imported and "*" in imported:
+    if not rest and "*" in imported:
         return _starred(index, head, file, at)
     # A module reached through another import can only pass a name on by
     # importing it.
-    if head in imported or len(seen) > 1:
-        return None
-    return entries[0] if len(entries) == 1 else None
+    if not first:
+        return {}
+    return {id(entries[0]): entries[0]} if len(entries) == 1 else {}
+
+
+def _named_imports(
+    index: Index,
+    file: str,
+    head: str,
+    rest: list[str],
+    seen: dict[tuple[str, str], _Meanings | None],
+) -> tuple[_Meanings | None, set[ast.AST]]:
+    """What the imports of `head` lead to, and the `try`s whose body found it.
+
+    The meaning under 0 is an import that leads to no class that was read.
+    None: every one of them only leads back here.
+    """
+    led: list[tuple[Import, _Meanings]] = []
+    unread: list[Import] = []
+    for item in index.imports[file][head]:
+        full = [*item.target, *rest]
+        source = _module_file(index, item.level, full[:-1], file)
+        found = _follow(index, full[-1], source, seen, At()) if source else {}
+        if found is None:
+            continue
+        if any(found.values()):
+            led.append((item, found))
+        else:
+            unread.append(item)
+    body = {node for item, _ in led for node in item.tried}
+    handler = {node for item, _ in led for node in item.after}
+    meant: _Meanings = {}
+    # What stands in an `except ImportError` counts when the body found nothing.
+    for item, found in led:
+        if not item.after & body:
+            meant.update(found)
+    # So does an import that leads nowhere, unless its `try` found a class.
+    if any(not (item.tried & handler or item.after & body) for item in unread):
+        meant[0] = None
+    return (meant if led or unread else None), body
+
+
+def _later_stars(
+    index: Index, name: str, file: str, at: At, tried: set[ast.AST]
+) -> _Meanings:
+    """What the star imports beside a named import of `name` can mean by it.
+
+    One in an `except ImportError` of a `try` that found the name is a fallback.
+    """
+    stars = index.stars = index.stars or _build_stars(index)
+    found: _Meanings = {}
+    for level, target, _, after in index.imports[file]["*"]:
+        source = _module_file(index, level, list(target[:-1]), file)
+        if source and not after & tried:
+            found.update(_meanings(index, (stars.group[source], name)))
+    return _without(found, at)
 
 
 def model_class(

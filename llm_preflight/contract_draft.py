@@ -32,14 +32,17 @@ from .draft_classes import (
     Class,
     Index,
     base_class,
+    base_classes,
     base_name,
     call_keywords,
     calls_in,
     class_named,
     class_reference,
+    classes_named,
     constant_value,
     decorator_name,
     index_classes,
+    kind_is_sure,
     model_class,
     order_decides,
     own_kind,
@@ -117,6 +120,8 @@ _FIELDLESS_BASES = {
     "object",
 }
 _NOT_FOUND = "it is imported, and no class of this name was found where it comes from"
+_SEVERAL = "its imports lead to more than one class of this name"
+_NO_BASE = "this base was not found in the files read, so its fields are unknown"
 
 
 _Options = dict[str, ast.expr]
@@ -130,8 +135,8 @@ class _Site:
     name: str
     shape: str
     scope: ast.AST
-    module: ast.Module
-    at: At
+    patterns: set[str]  # the file's names for a fence regex
+    classes: list[Class | None]  # what the name can mean
 
 
 @dataclass
@@ -253,6 +258,7 @@ def _too_deep(tree: ast.AST) -> bool:
 def _sites(reader: _Reader, index: Index) -> list[_Site]:
     sites: list[_Site] = []
     for file, tree in reader.python.items():
+        fences: set[str] | None = None  # read once, for a file with a call site
         for call, scope, outer in calls_in(tree):
             # A function reads the module's names as they end up.
             line = call.lineno if scope is tree else None
@@ -273,8 +279,11 @@ def _sites(reader: _Reader, index: Index) -> list[_Site]:
                 ):
                     references.append(class_reference(func.value.args[0]))
             for name, shape in references:
-                if name and model_class(index, name, file, at) is not None:
-                    sites.append(_Site(file, call.lineno, name, shape, scope, tree, at))
+                found = classes_named(index, name, file, at) if name else []
+                if any(cls and cls.kind for cls in found):
+                    fences = _fence_patterns(tree) if fences is None else fences
+                    site = _Site(file, call.lineno, name, shape, scope, fences, found)
+                    sites.append(site)
     return sorted(sites, key=lambda site: (site.file, site.line, site.name))
 
 
@@ -448,10 +457,9 @@ def _consumer(site: _Site) -> tuple[str | None, str | None]:
     parsers = [call for call in calls if _is_parser_call(call)]
     if not parsers:
         return None, None
-    patterns = _fence_patterns(site.module)
-    reply = _reply_names(parsers, site.scope, patterns)
+    reply = _reply_names(parsers, site.scope, site.patterns)
     for node in calls:
-        handling = _fence_handling(node, patterns, reply)
+        handling = _fence_handling(node, site.patterns, reply)
         if handling:
             return handling, f"{site.file}:{node.lineno}"
     return "raw_json", f"{site.file}:{parsers[0].lineno}"
@@ -619,7 +627,9 @@ def _named(
         return _class_schema(target, ctx, path)
     reason = ""
     prefix = reference.rpartition(".")[0]
-    if reference.partition(".")[0] in ctx.index.imports.get(file, {}):
+    if len(classes_named(ctx.index, reference, file, ctx.at)) > 1:
+        reason = _SEVERAL
+    elif reference.partition(".")[0] in ctx.index.imports.get(file, {}):
         reason = _NOT_FOUND
     elif prefix and class_named(ctx.index, prefix, file, ctx.at) is not None:
         reason = "no class of this name was found in its outer class"
@@ -808,7 +818,8 @@ def _note_unknown_bases(
             if parent is None:
                 if reference.rpartition(".")[2] in _FIELDLESS_BASES:
                     continue
-                reason = "this base was not found in the files read, so its fields are unknown"
+                several = len(base_classes(ctx.index, entry, base)) > 1
+                reason = _SEVERAL if several else _NO_BASE
             elif order_decides(ctx.index, entry, base, parent):
                 reason = (
                     "which declaration is imported depends on which file runs first"
@@ -1820,17 +1831,14 @@ def _candidate(cls: Class, shape: str, sites: list[_Site]) -> dict[str, Any]:
     }
 
 
-def _candidates(
-    index: Index, sites: list[_Site]
-) -> dict[tuple[str, int, str], tuple[Class, str, list[_Site]]]:
+def _candidates(sites: list[_Site]) -> list[tuple[Class, str, list[_Site]]]:
     found: dict[tuple[str, int, str], tuple[Class, str, list[_Site]]] = {}
     for site in sites:
-        cls = model_class(index, site.name, site.file, site.at)
-        if cls is None:
-            continue
-        key = (cls.file, cls.node.lineno, site.shape)
-        found.setdefault(key, (cls, site.shape, []))[2].append(site)
-    return found
+        for cls in site.classes:
+            if cls and cls.kind:
+                key = (cls.file, cls.node.lineno, site.shape)
+                found.setdefault(key, (cls, site.shape, []))[2].append(site)
+    return list(found.values())
 
 
 def _explicit(
@@ -1855,14 +1863,28 @@ def _explicit(
         raise ValueError(f"target model {name} not found in {file}")
     chosen: list[tuple[Class, str, list[_Site]]] = []
     for cls in sorted(options, key=lambda c: c.node.lineno):
-        own = [
-            site
-            for site in sites
-            if model_class(index, site.name, site.file, site.at) is cls
-        ]
-        for shape in sorted({site.shape for site in own}) or ["object"]:
+        own = [site for site in sites if any(item is cls for item in site.classes)]
+        # A site that can mean several classes says less than one that cannot.
+        sure = {site.shape for site in own if len(site.classes) == 1}
+        shapes = sure or {site.shape for site in own}
+        if not sure and len(shapes) > 1:
+            own, shapes = [], set()
+        for shape in sorted(shapes) or ["object"]:
             chosen.append((cls, shape, [s for s in own if s.shape == shape]))
     return chosen
+
+
+def _parser(sites: list[_Site]) -> tuple[str | None, str | None]:
+    """The reply parser of the call sites, and where it stands.
+
+    Sites that can each mean several classes give one only when all agree.
+    """
+    sure = [site for site in sites if len(site.classes) == 1]
+    if sure:
+        return next((item for item in map(_consumer, sure) if item[0]), (None, None))
+    # Each function is read once.
+    found = [_consumer(site) for site in {id(s.scope): s for s in sites}.values()]
+    return found[0] if len({value for value, _ in found}) == 1 else (None, None)
 
 
 def _empty_report(reader: _Reader, candidates: list[dict[str, Any]]) -> dict[str, Any]:
@@ -1896,7 +1918,7 @@ def _not_selected(chosen: list[tuple[Class, str, list[_Site]]]) -> str:
             "No LLM call site with a known model was found; "
             "name the model with --target FILE:NAME."
         )
-    if len({id(cls) for cls, _, _ in chosen}) == 1:
+    if len(chosen) > 1 and len({id(cls) for cls, _, _ in chosen}) == 1:
         return (
             "The call sites of this model disagree on its shape (list or object); "
             "no draft was made. Make them agree or draft each call site's model."
@@ -1925,10 +1947,11 @@ def build_report(
     if target:
         chosen = _explicit(target, index, set(reader.python), sites)
     else:
-        chosen = list(_candidates(index, sites).values())
+        chosen = _candidates(sites)
     listed = [_candidate(cls, shape, found) for cls, shape, found in chosen]
     report = _empty_report(reader, listed)
-    if len(chosen) != 1:
+    unsure = not target and any(len(site.classes) > 1 for site in sites)
+    if len(chosen) != 1 or unsure or not (target or kind_is_sure(index, chosen[0][0])):
         report["todo"] = [_not_selected(chosen)]
         return report
     cls, shape, found = chosen[0]
@@ -1972,17 +1995,14 @@ def _draft(
         return report
     if shape == "list":
         schema = {"type": "array", "items": schema}
-    sites = found
-    consumer, source = next(
-        ((value, src) for value, src in map(_consumer, sites) if value), (None, None)
-    )
+    consumer, source = _parser(found)
     validation: dict[str, Any] = {"json_schema": schema}
     if consumer is not None:
         validation["consumer"] = consumer
         if consumer != "raw_json":
             validation["allow_fenced_json"] = True
     report["consumer"] = {"value": consumer, "source": source}
-    anchor = sites[0] if sites else None
+    anchor = found[0] if found else None
     fallback = (
         f"{anchor.file}:{anchor.line}" if anchor else f"{cls.file}:{cls.node.lineno}"
     )

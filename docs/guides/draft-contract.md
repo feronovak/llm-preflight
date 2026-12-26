@@ -50,7 +50,40 @@ the candidates and picks none. Name one with `--target FILE:NAME`, where
 llm-preflight draft-contract . --target app/models.py:Ticket
 ```
 
-A class name means what the file's imports say it means. When the file imports
+A class name means what the file's imports say it means. An import inside a
+function counts for the whole file, except that a class the file declares
+itself still wins over it. When imports of one name lead to different classes,
+such as `from v1 import Reply` in one function and `from v2 import Reply` in
+another, neither is drafted. At a call site the command exits 1, lists the
+model classes the name can mean and asks for `--target`, also when only one of
+the classes is a known model. A field type or base class is listed under
+`not_inferred`. An `if`/`else` pair of imports counts as two.
+
+An import of the name that leads to no class in the files read, and an `import
+*` from a module that was read and has the name, count as further meanings. An
+`import *` from a module that was not read is not counted.
+
+A fallback does not count as two: an import inside `except ImportError` or
+`except ModuleNotFoundError` counts only when the body and `else` of that `try`
+lead to no class, and an import that leads to no class does not count when the
+other side of its `try` finds one. A fallback whose first import is `import *`
+does count as two, and so does one between two classes that were read when it
+is reached through `import *`. Other handlers, such as `except Exception`, are
+not fallbacks.
+
+The same holds for a nested class, `Outer.Reply`, when `Outer` is imported that
+way; an `Outer` that shows no class of that name counts as a further meaning. A
+class with such a name as its base is drafted without that base's fields. If
+the classes the base can mean are of different kinds, such as a model and a
+class whose own base was not read, and nothing else makes it a model, a call
+site on it exits 1 and asks for `--target`.
+
+With `--target`, a call site that can mean only one class sets the shape (list
+or object) and the reply parser ahead of those that can mean several. Where
+there are only the latter and they disagree on the shape, an object is drafted
+and no parser is declared; where they disagree on the parser, none is declared.
+
+When the file imports
 it from a module that was not read, such as an installed library, a class of the
 same name elsewhere in your project is not used: the field is left out and
 listed under `not_inferred`. The same holds for a name the file assigns, such as

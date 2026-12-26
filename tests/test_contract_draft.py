@@ -3647,3 +3647,627 @@ def test_a_large_import_cycle_with_a_redeclared_base_is_read_quickly(tmp_path):
     build_report(tmp_path, "m0.py:K0")
 
     assert time.monotonic() - started < 5
+
+
+_PYDANTIC = "from pydantic import BaseModel\n\n"
+_V1 = _PYDANTIC + "class Reply(BaseModel):\n    old: str\n"
+_V2 = _PYDANTIC + "class Reply(BaseModel):\n    new: str\n"
+
+
+def _parses(function: str, imported: str, name: str = "Reply") -> str:
+    return (
+        f"def {function}(text):\n    {imported}\n"
+        f"    return {name}.model_validate_json(text)\n\n"
+    )
+
+
+def _listed(report):
+    return sorted(f"{item['file']}:{item['line']}" for item in report["candidates"])
+
+
+def _reasons(report):
+    return [(item["construct"], item["reason"]) for item in report["not_inferred"]]
+
+
+_SEVERAL = "its imports lead to more than one class of this name"
+
+
+def _versions(tmp_path: Path, app: str, extra: dict[str, str] | None = None) -> Path:
+    return _files(
+        tmp_path, {"v1.py": _V1, "v2.py": _V2, "app.py": app, **(extra or {})}
+    )
+
+
+@pytest.mark.parametrize(
+    "app",
+    [
+        (
+            "from v1 import Reply\nfrom v2 import Reply\n\n"
+            "def read(text):\n    return Reply.model_validate_json(text)\n"
+        ),
+        _parses("one", "from v1 import Reply") + _parses("two", "from v2 import Reply"),
+        (
+            "import sys\n\nif sys.argv:\n    from v1 import Reply\n"
+            "else:\n    from v2 import Reply\n\n"
+            "def read(text):\n    return Reply.model_validate_json(text)\n"
+        ),
+        _parses("one", "import v1 as m", "m.Reply")
+        + _parses("two", "import v2 as m", "m.Reply"),
+        (
+            "from pkg import Reply\n\n"
+            "def read(text):\n    return Reply.model_validate_json(text)\n"
+        ),
+    ],
+    ids=["one-file", "two-functions", "if-else", "module-alias", "package"],
+)
+def test_imports_of_one_name_that_lead_to_two_classes_draft_neither(tmp_path, app):
+    root = _versions(
+        tmp_path,
+        app,
+        {"pkg/__init__.py": "from v1 import Reply\nfrom v2 import Reply\n"},
+    )
+
+    report = build_report(root)
+
+    assert report["ok"] is False
+    assert report["config"] is None
+    assert _listed(report) == ["v1.py:3", "v2.py:3"]
+    assert "--target FILE:NAME" in report["todo"][0]
+    assert contract_draft.exit_code(report) == 1
+
+
+def test_a_target_keeps_the_list_shape_when_its_name_is_imported_twice(tmp_path):
+    parse = "    return TypeAdapter(list[Reply]).validate_json(text)\n\n"
+    header = "from pydantic import TypeAdapter\n\n"
+    root = _versions(
+        tmp_path,
+        header
+        + f"def one(text):\n    from v1 import Reply\n{parse}"
+        + f"def two(text):\n    from v2 import Reply\n{parse}",
+    )
+
+    report = build_report(root, "v2.py:Reply")
+
+    assert _schema(report)["type"] == "array"
+    assert _schema(report)["items"]["required"] == ["new"]
+
+
+_HOLDER = "class Holder(BaseModel):\n    item: Status\n"
+_STATUS = "from enum import Enum\n\nclass Status(str, Enum):\n    {0} = '{0}'\n"
+
+
+@pytest.mark.parametrize(
+    "app",
+    [
+        "from s1 import Status\nfrom s2 import Status\n" + _PYDANTIC + _HOLDER,
+        "from s1 import Status\n" + _PYDANTIC + _HOLDER + "\n"
+        "def other():\n    from s2 import Status\n",
+    ],
+    ids=["one-file", "module-and-function"],
+)
+def test_a_field_type_two_imports_answer_is_not_inferred(tmp_path, app):
+    root = _files(
+        tmp_path,
+        {"s1.py": _STATUS.format("a"), "s2.py": _STATUS.format("b"), "app.py": app},
+    )
+
+    report = build_report(root, "app.py:Holder")
+
+    assert _reasons(report) == [("Status", _SEVERAL)]
+
+
+def test_a_base_two_imports_answer_is_not_inferred(tmp_path):
+    app = (
+        "from v1 import Reply\nfrom v2 import Reply\n\n"
+        "class Holder(Reply, BaseModel):\n    item: str\n"
+    )
+    root = _versions(tmp_path, _PYDANTIC + app)
+
+    report = build_report(root, "app.py:Holder")
+
+    assert _reasons(report) == [("Reply", _SEVERAL)]
+
+
+def test_one_model_beside_a_class_of_no_known_kind_is_not_drafted(tmp_path):
+    root = _versions(
+        tmp_path,
+        _parses("one", "from v1 import Reply") + _parses("two", "from v3 import Reply"),
+        {"v3.py": "class Reply(Unread):\n    new: str\n"},
+    )
+
+    report = build_report(root)
+
+    assert report["ok"] is False
+    assert _listed(report) == ["v1.py:3"]
+    assert "--target FILE:NAME" in report["todo"][0]
+
+
+def _fallback(body: str, caught: str, handler: str, tail: str = "") -> str:
+    return (
+        f"try:\n{textwrap.indent(body, '    ')}\n"
+        f"except {caught}:\n{textwrap.indent(handler, '    ')}\n{tail}\n"
+        "def read(text):\n    return Reply.model_validate_json(text)\n"
+    )
+
+
+_FIRST = "from v1 import Reply"
+_SECOND = "from v2 import Reply"
+
+
+@pytest.mark.parametrize(
+    "app",
+    [
+        _fallback(_FIRST, "ImportError", _SECOND),
+        _fallback(_FIRST, "(ImportError, KeyError)", _SECOND),
+        _fallback(_FIRST, "ModuleNotFoundError", _SECOND),
+        (
+            "try:\n    from v1 import Reply\nexcept ImportError:\n"
+            "    try:\n        from v2 import Reply\n"
+            "    except ImportError:\n        from v2 import Reply\n\n"
+            "def read(text):\n    return Reply.model_validate_json(text)\n"
+        ),
+        _fallback("pass", "ImportError", _SECOND, f"else:\n    {_FIRST}\n"),
+        _fallback("from gone import Reply", "ImportError", _FIRST),
+        _fallback("from empty import Reply", "ImportError", _FIRST),
+    ],
+    ids=[
+        "import-error",
+        "tuple",
+        "module-not-found",
+        "nested",
+        "else",
+        "unread",
+        "no-such-class",
+    ],
+)
+def test_an_import_error_fallback_keeps_the_first_class(tmp_path, app):
+    root = _versions(tmp_path, app, {"empty.py": "x = 1\n"})
+
+    report = build_report(root)
+
+    assert report["target"]["name"] == "Reply"
+    assert list(_schema(report)["properties"]) == ["old"]
+
+
+@pytest.mark.parametrize("second", ["v1", "again"])
+def test_the_same_class_imported_twice_is_drafted(tmp_path, second):
+    root = _versions(
+        tmp_path,
+        _parses("one", "from v1 import Reply")
+        + _parses("two", f"from {second} import Reply"),
+        {"again.py": "from v1 import Reply\n"},
+    )
+
+    report = build_report(root)
+
+    assert list(_schema(report)["properties"]) == ["old"]
+
+
+def test_one_import_repeated_in_many_functions_is_read_quickly(tmp_path):
+    app = "".join(_parses(f"f{n}", "from v1 import Reply") for n in range(1000))
+    root = _versions(tmp_path, app)
+    started = time.monotonic()
+
+    build_report(root)
+
+    assert time.monotonic() - started < 5
+
+
+def _outer(field: str) -> str:
+    return (
+        _PYDANTIC + f"class Outer:\n    class Reply(BaseModel):\n        {field}: str\n"
+    )
+
+
+_OTHER = (
+    _PYDANTIC + "class Other(BaseModel):\n    z: str\n\n"
+    "def other(text):\n    return Other.model_validate_json(text)\n\n"
+)
+_TWO_OUTERS = "from v1 import Outer\nfrom v2 import Outer\n"
+
+
+def _outers(tmp_path: Path, app: str) -> Path:
+    return _files(
+        tmp_path, {"v1.py": _outer("old"), "v2.py": _outer("new"), "app.py": app}
+    )
+
+
+@pytest.mark.parametrize(
+    ("others", "listed"),
+    [("", ["v1.py:4", "v2.py:4"]), (_OTHER, ["app.py:5", "v1.py:4", "v2.py:4"])],
+    ids=["alone", "beside-another-model"],
+)
+def test_a_class_nested_in_a_twice_imported_name_drafts_neither(
+    tmp_path, others, listed
+):
+    parse = "def read(text):\n    return Outer.Reply.model_validate_json(text)\n"
+    root = _outers(tmp_path, _TWO_OUTERS + others + parse)
+
+    report = build_report(root)
+
+    assert report["ok"] is False
+    assert report["config"] is None
+    assert _listed(report) == listed
+
+
+def test_a_target_keeps_the_list_shape_of_a_nested_twice_imported_name(tmp_path):
+    app = (
+        _TWO_OUTERS + "from pydantic import TypeAdapter\n\n"
+        "def read(text):\n"
+        "    return TypeAdapter(list[Outer.Reply]).validate_json(text)\n"
+    )
+
+    report = build_report(_outers(tmp_path, app), "v1.py:Reply")
+
+    assert _schema(report)["type"] == "array"
+
+
+def test_a_field_typed_by_a_nested_twice_imported_name_is_not_inferred(tmp_path):
+    app = _TWO_OUTERS + _PYDANTIC + "class Holder(BaseModel):\n    r: Outer.Reply\n"
+
+    report = build_report(_outers(tmp_path, app), "app.py:Holder")
+
+    assert _reasons(report) == [("Outer.Reply", _SEVERAL)]
+
+
+_TWO_REPLIES = "from v1 import Reply\nfrom v2 import Reply\n\n"
+_SUB = "class Sub(Reply):\n    own: str\n\n"
+_PARSE_SUB = "def read(text):\n    return Sub.model_validate_json(text)\n"
+
+
+def test_a_class_on_a_twice_imported_base_can_be_targeted(tmp_path):
+    root = _versions(tmp_path, _TWO_REPLIES + _SUB)
+
+    report = build_report(root, "app.py:Sub")
+
+    assert list(_schema(report)["properties"]) == ["own"]
+    assert _reasons(report) == [("Reply", _SEVERAL)]
+
+
+def test_a_call_site_on_a_twice_imported_base_is_drafted_without_it(tmp_path):
+    root = _versions(tmp_path, _TWO_REPLIES + _SUB + _PARSE_SUB)
+
+    report = build_report(root)
+
+    assert report["target"]["name"] == "Sub"
+    assert list(_schema(report)["properties"]) == ["own"]
+    assert _reasons(report) == [("Reply", _SEVERAL)]
+
+
+def test_a_class_on_a_twice_imported_base_is_not_skipped(tmp_path):
+    root = _versions(tmp_path, _TWO_REPLIES + _OTHER + _SUB + _PARSE_SUB)
+
+    report = build_report(root)
+
+    assert report["ok"] is False
+    assert [item["name"] for item in report["candidates"]] == ["Other", "Sub"]
+
+
+@pytest.mark.parametrize("others", ["", _OTHER], ids=["alone", "beside-another-model"])
+@pytest.mark.parametrize("order", [("v1", "v3"), ("v3", "v1")], ids=["13", "31"])
+def test_a_base_that_may_not_be_a_model_is_not_drafted_for_the_user(
+    tmp_path, order, others
+):
+    imports = "".join(f"from {module} import Reply\n" for module in order)
+    below = "class Below(Sub):\n    more: str\n\n"
+    parse = "def read(text):\n    return Below.model_validate_json(text)\n"
+    root = _versions(
+        tmp_path,
+        imports + others + _SUB + below + parse,
+        {"v3.py": "class Reply(Unread):\n    new: str\n"},
+    )
+
+    report = build_report(root)
+
+    assert report["ok"] is False
+    assert report["config"] is None
+    assert "Below" in [item["name"] for item in report["candidates"]]
+    assert "--target FILE:NAME" in report["todo"][0]
+
+
+def test_a_class_nested_in_a_twice_imported_base_is_not_skipped(tmp_path):
+    app = (
+        "from v1 import Outer\nfrom v2 import Outer\n\n"
+        "class Mine(Outer):\n    pass\n\n"
+        "def read(text):\n    return Mine.Reply.model_validate_json(text)\n"
+    )
+
+    report = build_report(_outers(tmp_path, app))
+
+    assert report["ok"] is False
+    assert _listed(report) == ["v1.py:4", "v2.py:4"]
+
+
+def test_a_nested_class_is_found_up_a_long_chain_of_bases(tmp_path):
+    chain = "".join(f"class C{n}(C{n - 1}):\n    pass\n" for n in range(1, 700))
+    app = (
+        _PYDANTIC
+        + "class C0:\n    class Reply(BaseModel):\n        a: str\n"
+        + chain
+        + "def read(text):\n    return C699.Reply.model_validate_json(text)\n"
+    )
+
+    report = build_report(_files(tmp_path, {"app.py": app}))
+
+    assert report["target"]["name"] == "Reply"
+
+
+_STRIPPED = 'text.removeprefix("```json").removesuffix("```")'
+
+
+def _parsing(function: str, module: str, reply: str = "text") -> str:
+    return (
+        f"def {function}(text):\n    from {module} import Reply\n"
+        f"    return Reply.model_validate_json({reply})\n\n"
+    )
+
+
+def _listing(function: str, imported: str, name: str = "Reply") -> str:
+    return (
+        f"def {function}(text):\n    {imported}\n"
+        f"    return TypeAdapter(list[{name}]).validate_json(text)\n\n"
+    )
+
+
+_ADAPTER = "from pydantic import TypeAdapter\n\n"
+
+
+@pytest.mark.parametrize("target", ["v1.py:Reply", "v2.py:Reply"])
+def test_a_target_drafts_when_ambiguous_call_sites_disagree_on_shape(tmp_path, target):
+    app = _ADAPTER + _listing("one", "from v1 import Reply") + _parsing("two", "v2")
+    root = _versions(tmp_path, app)
+
+    report = build_report(root, target)
+
+    assert report["ok"] is True
+    assert _schema(report)["type"] == "object"
+
+
+def test_a_call_site_of_one_class_sets_the_shape_over_ambiguous_ones(tmp_path):
+    app = (
+        _ADAPTER
+        + _listing("first", "from v1 import Reply as First", "First")
+        + _parsing("one", "v1")
+        + _parsing("two", "v2")
+    )
+
+    report = build_report(_versions(tmp_path, app), "v1.py:Reply")
+
+    assert _schema(report)["type"] == "array"
+
+
+@pytest.mark.parametrize(
+    ("first", "second", "consumer"),
+    [
+        (_STRIPPED, "text", None),
+        ("text", _STRIPPED, None),
+        (_STRIPPED, _STRIPPED, "fenced_ok"),
+    ],
+    ids=["first-strips", "second-strips", "both-strip"],
+)
+def test_a_target_takes_a_parser_only_when_ambiguous_call_sites_agree(
+    tmp_path, first, second, consumer
+):
+    app = _parsing("one", "v1", first) + _parsing("two", "v2", second)
+
+    report = build_report(_versions(tmp_path, app), "v2.py:Reply")
+
+    assert report["ok"] is True
+    assert report["consumer"]["value"] == consumer
+
+
+_PARSE = "def read(text):\n    return Reply.model_validate_json(text)\n"
+
+
+@pytest.mark.parametrize(
+    ("imports", "listed"),
+    [
+        ("from v2 import Reply\nfrom v1 import *\n", ["v1.py:3", "v2.py:3"]),
+        ("from v1 import Reply\nfrom lib import Reply\n", ["v1.py:3"]),
+        ("from lib import Reply\nfrom v1 import *\n", ["v1.py:3"]),
+        ("from v1 import Reply\nfrom empty import Reply\n", ["v1.py:3"]),
+        (
+            (
+                "try:\n    from v1 import *\nexcept ImportError:\n"
+                "    from v2 import Reply\n"
+            ),
+            ["v1.py:3", "v2.py:3"],
+        ),
+    ],
+    ids=["star", "unread", "unread-and-star", "no-such-class", "star-first"],
+)
+def test_an_unread_or_star_import_is_another_meaning(tmp_path, imports, listed):
+    root = _versions(tmp_path, imports + _PARSE, {"empty.py": "x = 1\n"})
+
+    report = build_report(root)
+
+    assert report["ok"] is False
+    assert _listed(report) == listed
+    assert "--target FILE:NAME" in report["todo"][0]
+
+
+@pytest.mark.parametrize(
+    "imports",
+    [
+        "from s1 import Status\nfrom lib import Status\n",
+        "from s1 import Status\nfrom s2 import *\n",
+    ],
+    ids=["unread", "star"],
+)
+def test_a_field_type_with_an_unread_or_star_meaning_is_not_inferred(tmp_path, imports):
+    root = _files(
+        tmp_path,
+        {
+            "s1.py": _STATUS.format("a"),
+            "s2.py": _STATUS.format("b"),
+            "app.py": imports + _PYDANTIC + _HOLDER,
+        },
+    )
+
+    report = build_report(root, "app.py:Holder")
+
+    assert _reasons(report) == [("Status", _SEVERAL)]
+
+
+def test_a_base_that_an_unread_import_may_mean_is_not_drafted(tmp_path):
+    imports = "from v1 import Reply\nfrom lib import Reply\n\n"
+    root = _versions(tmp_path, imports + _SUB + _PARSE_SUB)
+
+    report = build_report(root)
+
+    assert report["ok"] is False
+    assert [item["name"] for item in report["candidates"]] == ["Sub"]
+
+
+def test_a_nested_class_of_a_name_also_imported_unread_is_not_drafted(tmp_path):
+    app = (
+        "from v1 import Outer\nfrom lib import Outer\n\n"
+        "def read(text):\n    return Outer.Reply.model_validate_json(text)\n"
+    )
+
+    report = build_report(_outers(tmp_path, app))
+
+    assert report["ok"] is False
+    assert _listed(report) == ["v1.py:4"]
+
+
+@pytest.mark.parametrize(
+    "imports",
+    [
+        "from v1 import *\nfrom v1 import Reply\n",
+        "from typing import *\nfrom v1 import Reply\n",
+        "from empty import *\nfrom v1 import Reply\n",
+        "try:\n    from v1 import Reply\nexcept ImportError:\n    from v2 import *\n",
+        (
+            "try:\n    from v1 import Reply\nexcept ImportError:\n"
+            "    from lib import Reply\n"
+        ),
+        "from v1 import Reply\nfrom back import Reply\n",
+    ],
+    ids=[
+        "same-class",
+        "unread-star",
+        "star-without-it",
+        "star-fallback",
+        "unread-fallback",
+        "import-cycle",
+    ],
+)
+def test_one_class_behind_a_name_is_still_drafted(tmp_path, imports):
+    root = _versions(
+        tmp_path,
+        imports + _PARSE,
+        {"empty.py": "x = 1\n", "back.py": "from app import Reply\n"},
+    )
+
+    report = build_report(root)
+
+    assert list(_schema(report)["properties"]) == ["old"]
+
+
+def test_a_fallback_import_in_every_function_is_read_quickly(tmp_path):
+    app = "".join(
+        f"def f{n}(text):\n    try:\n        from v1 import Reply\n"
+        "    except ImportError:\n        from v2 import Reply\n"
+        "    return Reply.model_validate_json(text)\n\n"
+        for n in range(2000)
+    )
+    root = _versions(tmp_path, app)
+    started = time.monotonic()
+
+    report = build_report(root)
+
+    assert time.monotonic() - started < 5
+    assert list(_schema(report)["properties"]) == ["old"]
+
+
+_BARE_OUTER = "from lib import Base\n\nclass Outer(Base):\n    pass\n"
+_PARSE_NESTED = "def read(text):\n    return Outer.Reply.model_validate_json(text)\n"
+
+
+@pytest.mark.parametrize("through", ["direct", "base"])
+def test_an_outer_that_shows_no_nested_class_is_another_meaning(tmp_path, through):
+    files = {"v1.py": _outer("old"), "v2.py": _BARE_OUTER}
+    app = _TWO_OUTERS + _PARSE_NESTED
+    line = "v1.py:4"
+    if through == "base":
+        app = (
+            _TWO_OUTERS
+            + "class Mine(Outer):\n    pass\n\n"
+            + _PARSE_NESTED.replace("Outer.", "Mine.")
+        )
+    root = _files(tmp_path, {**files, "app.py": app})
+
+    report = build_report(root)
+
+    assert report["ok"] is False
+    assert _listed(report) == [line]
+    assert "--target FILE:NAME" in report["todo"][0]
+
+
+def test_a_field_of_an_outer_that_shows_no_nested_class_is_not_inferred(tmp_path):
+    app = _TWO_OUTERS + _PYDANTIC + "class Holder(BaseModel):\n    r: Outer.Reply\n"
+    root = _files(
+        tmp_path, {"v1.py": _outer("old"), "v2.py": _BARE_OUTER, "app.py": app}
+    )
+
+    report = build_report(root, "app.py:Holder")
+
+    assert _reasons(report) == [("Outer.Reply", _SEVERAL)]
+
+
+@pytest.mark.parametrize("base", ["Mid", "Root"], ids=["chain", "direct"])
+def test_outers_that_share_the_base_of_a_nested_class_draft_it(tmp_path, base):
+    shared = (
+        _outer("old").replace("class Outer:", "class Root:")
+        + "\nclass Mid(Root):\n    pass\n"
+    )
+    outer = f"from shared import {base}\n\nclass Outer({base}):\n    pass\n"
+    root = _files(
+        tmp_path,
+        {
+            "shared.py": shared,
+            "v1.py": outer,
+            "v2.py": outer,
+            "app.py": _TWO_OUTERS + _PARSE_NESTED,
+        },
+    )
+
+    report = build_report(root)
+
+    assert list(_schema(report)["properties"]) == ["old"]
+
+
+_TWO_STARS = "from v1 import *\nfrom w import *\n"
+
+
+@pytest.mark.parametrize(
+    "starred",
+    [
+        "from lib import Reply\n",
+        "Reply = None\n",
+        "from v1 import Reply\nfrom lib import Reply\n",
+    ],
+    ids=["unread", "assigned", "read-then-unread"],
+)
+@pytest.mark.parametrize("others", ["", _OTHER], ids=["alone", "beside-another-model"])
+def test_a_star_import_of_something_else_is_another_meaning(tmp_path, starred, others):
+    root = _versions(tmp_path, _TWO_STARS + others + _PARSE, {"w.py": starred})
+
+    report = build_report(root)
+
+    assert report["ok"] is False
+    assert "v1.py:3" in _listed(report)
+    assert "--target FILE:NAME" in report["todo"][0]
+
+
+def test_a_fallback_reached_through_a_star_keeps_its_one_class(tmp_path):
+    compat = (
+        "try:\n    from v1 import Reply\nexcept ImportError:\n"
+        "    from lib import Reply\n"
+    )
+    root = _versions(tmp_path, "from w import *\n" + _PARSE, {"w.py": compat})
+
+    report = build_report(root)
+
+    assert list(_schema(report)["properties"]) == ["old"]

@@ -16,7 +16,7 @@ from typing import Any, NamedTuple
 
 from .model_data import BUNDLED_RETIREMENTS, active, active_label, found, lookup_id
 from .providers import bedrock_region
-from .redaction import printable
+from .redaction import printable, redact_secrets
 
 ANTHROPIC_DEPRECATIONS_URL = (
     "https://platform.claude.com/docs/en/about-claude/model-deprecations"
@@ -143,7 +143,9 @@ def models_data_flag() -> str:
     overlay = active()
     if overlay is None or not overlay.explicit:
         return ""
-    path = printable(str(Path(overlay.label)))
+    path = printable(redact_secrets(str(Path(overlay.label))))
+    if path.startswith("-"):
+        path = f"./{path}"  # else argparse reads it as an option
     return f"{_MODELS_DATA_OPTION}{shlex.quote(path)}"
 
 

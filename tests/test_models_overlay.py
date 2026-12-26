@@ -1024,6 +1024,35 @@ def test_next_command_escapes_a_control_character_in_the_path(project):
     assert command.endswith(" --models-data 'ro\\tws.json'")
 
 
+def test_next_command_masks_a_credential_shaped_path(project, monkeypatch, capsys):
+    # Built here, so the secret scan sees no credential in this file.
+    credential = "sk-" + "a1b2" * 6
+    path = f"{credential}.json"
+    _retiring_overlay(project, path)
+    (project / "app.py").write_text('MODEL = "gpt-4.1"\n')
+    config = _config(project, _model("gpt-4.1"))
+
+    printed = _printed_commands(monkeypatch, capsys, config, "--models-data", path)
+
+    for name, commands in printed.items():
+        for command in commands:
+            assert credential not in command, (name, command)
+            assert "[REDACTED]" in command, (name, command)
+
+
+def test_next_command_with_a_leading_dash_path_runs(project, monkeypatch, capsys):
+    _retiring_overlay(project, "-rows.json")
+    config = _config(project, _model("gpt-4.1"))
+    first = _plan(monkeypatch, capsys, config, "--models-data=-rows.json")
+
+    command = _verdict(first)["next_command"]
+    code, out, err = _run(monkeypatch, capsys, *shlex.split(command)[1:], "--json")
+
+    assert command.endswith(" --models-data ./-rows.json")
+    assert code == 0, err
+    assert _verdict(json.loads(out))["status"] == _verdict(first)["status"]
+
+
 def test_next_command_plans_on_the_same_rows(project, monkeypatch, capsys):
     _retiring_overlay(project, "my rows.json")
     config = _config(project, _model("gpt-4.1"))

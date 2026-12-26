@@ -159,8 +159,9 @@ The [schema](configuration-schema.md#models-data-file) lists every key.
   and a stale one exits 3.
 - The `next_command` of a retirement verdict, and the follow-up commands
   `migrate` prints, repeat a file named with `--models-data`, so running one reads
-  the same rows. The default file found by itself is not named. The path is not
-  part of an approval receipt.
+  the same rows. The default file found by itself is not named. A part of the
+  path that looks like a credential is masked there, and that command does not
+  run as printed. The path is not part of an approval receipt.
 - An invalid file exits 2 (an MCP tool returns an error). It is never ignored.
 - An approval receipt stops matching when a row starts or stops answering for a
   selected model. Rows for other models do not change the receipt, with two

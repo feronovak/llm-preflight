@@ -208,8 +208,8 @@ def yaml_hits(text: str, known: set[str]) -> Iterator[Hit]:
         if env and (item or indent < env[0]):
             env = None
         if begins:  # a list item, or a value below its key
-            value = _DECORATED.sub("", alone)
-            if not (item and value.startswith("[")):
+            value = _DECORATED.sub("", alone) if alone[:1] in "&!" else alone
+            if value in known or not item and value[:1] == "[":
                 at = offset + len(code) - len(value)
                 yield from _bare_hits(text, at, value, known)
         if listing and (item or next_line) and _BLOCK_MARK.fullmatch(alone):
@@ -276,11 +276,11 @@ def yaml_hits(text: str, known: set[str]) -> Iterator[Hit]:
                         value = _plain_value(read, start, env[1] == offset)
                         yield from _yaml_value(text, offset + start, value, env[2])
                         env = None
-                    if not known:
+                    if not known or read.startswith(("{", '"', "'", "$"), start):
                         continue
-                    if not read.startswith(("{", '"', "'", "$"), start):
-                        in_flow = depth > 0 or read[match.start()] in "{,"
-                        value = _plain_value(read, start, in_flow)
+                    in_flow = depth > 0 or read[match.start()] in "{,"
+                    value = _plain_value(read, start, in_flow)
+                    if value in known or value[:1] == "[":
                         yield from _bare_hits(text, offset + start, value, known)
                 elif start == len(read):
                     listing, child, awaiting = (key, column, None), None, True

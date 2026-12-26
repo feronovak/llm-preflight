@@ -312,7 +312,8 @@
     },
     "moonshot": {
       "kimi-k3.1-pro": {"input_cost_per_million": 2, "output_cost_per_million": 10, "as_of": "2026-12-21", "source_url": "https://platform.kimi.ai/docs/pricing/chat", "cached_input_cost_per_million": 0.2, "cache_write_input_cost_per_million": 2},
-      "kimi-k3.1-pro-highspeed": {"input_cost_per_million": 4, "output_cost_per_million": 20, "as_of": "2026-12-21", "source_url": "https://platform.kimi.ai/docs/pricing/chat", "cached_input_cost_per_million": 0.2, "cache_write_input_cost_per_million": 4}
+      "kimi-k3.1-pro-highspeed": {"input_cost_per_million": 4, "output_cost_per_million": 20, "as_of": "2026-12-21", "source_url": "https://platform.kimi.ai/docs/pricing/chat", "cached_input_cost_per_million": 0.2, "cache_write_input_cost_per_million": 4},
+      "kimi-k3.2-flash": {"input_cost_per_million": 0.3, "output_cost_per_million": 1.2, "as_of": "2026-12-26", "source_url": "https://platform.kimi.ai/docs/pricing/chat", "cached_input_cost_per_million": 0.006, "cache_write_input_cost_per_million": 0.3, "note": "The cache write rate is the 5-minute one. Access on the Kimi API Platform is through sales."}
     },
     "minimax": {
       "MiniMax-M3.1-Flash": {"input_cost_per_million": 0.15, "output_cost_per_million": 0.6, "as_of": "2026-12-23", "source_url": "https://platform.minimax.io/docs/pricing/overview", "cached_input_cost_per_million": 0.015},
@@ -405,6 +406,7 @@
     "openai_no_temperature_prefixes": ["gpt-5.5-", "gpt-5.6-"],
     "openai_gpt6_prefixes": ["gpt-6-", "gpt-6.1-", "gpt-6.2-", "gpt-6.3-"],
     "openai_gpt56_standard_priced": ["gpt-5.6-luna", "gpt-5.6-terra", "gpt-5.6-sol", "gpt-5.6-cyber"],
+    "moonshot_five_efforts": ["kimi-k3.2-flash"],
     "minimax_adaptive_only": ["MiniMax-M3.1-Flash", "MiniMax-M4", "MiniMax-M4-Highspeed"],
     "mistral_greedy_top_p": ["mistral-large-4", "mistral-large-4-0"],
     "qwen_combined_output": ["qwen4-max", "qwen3.8-max", "qwen3.8-max-0902", "qwen3.8-flash"],

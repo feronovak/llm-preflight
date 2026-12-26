@@ -31,7 +31,8 @@ must reject an unknown decision schema version rather than guess its meaning.
 - `pass` — every requested model passed its configured contract and no degraded
   evidence condition was found.
 - `fail` — one or more requested models failed a request or configured output
-  contract. `fail` takes precedence over inconclusive evidence.
+  contract. A model or profile with no `requests` count, or 0, has failed.
+  `fail` takes precedence over inconclusive evidence.
 - `inconclusive` — no hard failure was observed, but evidence is degraded. Do
   not approve a change from an inconclusive result.
 
@@ -57,7 +58,8 @@ approval. It may be attached to `fail` as well as `inconclusive`, and covers:
 - missing or invalid provider usage, unobserved retry usage, or unverified
   completeness in legacy schema-v1 artifacts without `cost_coverage`; or
 - a mock-only run, which is useful for local validation but cannot provide
-  live-provider evidence.
+  live-provider evidence; or
+- a result with no model in it, or with a `null` `valid_output_rate`.
 
 An undated or custom hand-typed price is not on this list and does not block
 unless `require_current_pricing` is true.

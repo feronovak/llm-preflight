@@ -152,11 +152,11 @@ def write_json(path: Path, data: dict[str, Any], *, force: bool = False) -> None
 
 def result_exit_code(result: dict[str, object]) -> int:
     verdict = result.get("decision")
-    if isinstance(verdict, dict) and isinstance(verdict.get("state"), str):
-        if verdict["state"] == "pass":
-            return 0
-        return constants.EXIT_CODES.get(verdict["state"], 1)
-    return 1 if decision.result_failed(result) else 0
+    if not isinstance(verdict, dict) or not isinstance(verdict.get("state"), str):
+        verdict = decision.build_decision(result)
+    if verdict["state"] == "pass":
+        return 0
+    return constants.EXIT_CODES.get(verdict["state"], 1)
 
 
 def require_writable_file(path: Path, label: str, *, replaced: bool = False) -> None:

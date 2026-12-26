@@ -101,7 +101,7 @@ def _validate_result(result: Any) -> dict[str, Any]:
                     )
             if "valid_output_rate" in summary:
                 value = summary["valid_output_rate"]
-                if value is not None and _rate(value) is None:
+                if _rate(value) is None:
                     raise ValueError(
                         "saved result valid_output_rate must be between 0 and 1"
                     )

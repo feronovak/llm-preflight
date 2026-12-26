@@ -322,3 +322,17 @@ client drops it, and a stopped run would lose everything that was paid for.
 **Consequence:** `run_preflight` is the one MCP tool that writes files. The
 folder must resolve inside the workspace; no tool argument picks it.
 
+## MCP keys go only where the server was started to send them
+
+**Decision:** Over MCP a live run sends a key only to the provider's own host and
+only from the provider's default variable. The start flags `--allow-host` and
+`--allow-key-env` widen this; no tool argument or config does. A model may still
+differ when the server asks the user, because the question names its host and
+variable. A `discovery` source may not, because listing it happens first.
+
+**Why:** An agent can set `confirm_paid_run`, and a config can come with a
+cloned repository. Neither may decide where a secret goes.
+
+**Consequence:** Proxies, gateways, Foundry, `openai_compatible` endpoints,
+regional hosts and own variable names need a flag on the MCP server. The command
+line is unchanged: the person who runs it chose the config.

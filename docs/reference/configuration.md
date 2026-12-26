@@ -153,8 +153,10 @@ The [schema](configuration-schema.md#models-data-file) lists every key.
   `retired` or `retiring` into a pass, text output says so and `--doctor` warns. An alias
   that the bundle does not map (such as `gpt-4o-search-preview`) is the
   exception: a row for it replaces that result with no `Overlay:` line, also
-  when the dated rows it could stand for are retired. A fresh `active` row turns
-  the `--ci` exit 3 into 0; a stale one still exits 3.
+  when the dated rows it could stand for are retired. Under `--ci`, an `active`
+  row, fresh or stale, in the default file still exits 3, and the exit line names
+  the model; in a file named with `--models-data` a fresh `active` row exits 0
+  and a stale one exits 3.
 - An invalid file exits 2 (an MCP tool returns an error). It is never ignored.
 - An approval receipt stops matching when a row starts or stops answering for a
   selected model. Rows for other models do not change the receipt, with two

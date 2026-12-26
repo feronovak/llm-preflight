@@ -12,7 +12,7 @@ from collections.abc import Iterable
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, NamedTuple
 
-from .model_data import BUNDLED_RETIREMENTS, active, lookup_id
+from .model_data import BUNDLED_RETIREMENTS, active, active_label, found, lookup_id
 from .providers import bedrock_region
 
 ANTHROPIC_DEPRECATIONS_URL = (
@@ -42,6 +42,7 @@ RETIREMENT_PROVIDERS: tuple[str, ...] = (
     "openai",
 )
 DEFAULT_MAX_AGE_DAYS = 30
+_MAX_WARNED_AGE_DAYS = 90  # past this, `--ci` blocks a stale row
 _DATED_SUFFIX = {
     "anthropic": re.compile(r"-\d{8}$"),
     "openai": re.compile(r"-\d{4}-\d{2}-\d{2}$"),
@@ -69,6 +70,13 @@ def snapshot_summary() -> dict[str, Any]:
         "newest_as_of": as_of_dates[-1],
         "valid_until": valid_until.isoformat(),
     }
+
+
+def oldest_row_age(today: date) -> str:
+    """For the first line of a report: how old the bundled data is."""
+    reviewed = snapshot_summary()["oldest_as_of"]
+    age = (today - date.fromisoformat(reviewed)).days
+    return f"Oldest bundled row reviewed {reviewed}, {age} days ago."
 
 
 def selected_snapshot(
@@ -243,6 +251,11 @@ def _match_row(table: _Table, provider: str, model_id: str) -> _Match:
 def bundled_alias(provider: str, model_id: str) -> str | None:
     """The bundled row an alias stands for, whatever a user file says."""
     return _match_row(PUBLIC_RETIREMENTS, provider, model_id).matched_id
+
+
+def bundled_rows(provider: str, model: str) -> list[str]:
+    """The bundled rows a name stands for, mapped or not."""
+    return _match_row(PUBLIC_RETIREMENTS, provider, lookup_id(provider, model)).row_ids
 
 
 def _same_finding(rows: list[dict[str, Any]]) -> bool:
@@ -500,7 +513,7 @@ def output_fields(
 
 
 def is_stale_warning(verdict: dict[str, Any]) -> bool:
-    """A stale row that `--ci` only warns about by default.
+    """A stale row that `--ci` only warns about by default, up to 90 days old.
 
     A stale overlay row over a bundled retired or retiring one, or over an
     alias the bundle cannot map, still blocks, so an overlay cannot clear a
@@ -508,8 +521,52 @@ def is_stale_warning(verdict: dict[str, Any]) -> bool:
     """
     return (
         verdict["status"] == "stale"
+        and (verdict.get("data_age_days") or 0) <= _MAX_WARNED_AGE_DAYS
         and "alias_candidates" not in verdict
         and verdict.get("bundled_status") not in {"retired", "retiring"}
+    )
+
+
+def held_as(verdict: dict[str, Any]) -> str | None:
+    """What the bundle says that a default data file may not clear, else None.
+
+    `verdict` carries `output_fields`, `provider` and `model`.
+    """
+    bundled, status = verdict.get("bundled_status"), verdict["status"]
+    if not bundled or not found():
+        return None
+    if bundled == "active":
+        if status in {"retired", "retiring"}:  # the file is the stricter one
+            return None
+        provider = verdict["provider"]
+        model_id = lookup_id(provider, verdict["model"])
+        row = _match_row(PUBLIC_RETIREMENTS, provider, model_id).row
+        old = row and is_old_row(row["as_of"], today_utc(), _MAX_WARNED_AGE_DAYS)
+        return "more than 90 days old" if old else None
+    # One candidate beside a bundled status is a Vertex AI date: the bundle cannot
+    # map that. A file that unmaps a bundled alias leaves two or more.
+    if len(verdict.get("alias_candidates", ())) == 1:
+        return "alias_unmapped" if status in {"active", "unknown", "stale"} else None
+    if bundled == "retired":
+        return "retired" if status != "retired" else None
+    return "retiring" if status in {"active", "unknown", "alias_unmapped"} else None
+
+
+def held_note(entries: Iterable[dict[str, Any]]) -> str | None:
+    """The exit line's part on the models a default data file may not clear."""
+    held = sorted(
+        {
+            f"{entry['provider']}:{entry['model']} is {why}"
+            for entry in entries
+            if (why := held_as(entry))
+        }
+    )
+    if not held:
+        return None
+    label = active_label()
+    return (
+        f"{', '.join(held)} in the bundled snapshot; {label} was found by default "
+        f"and cannot clear that under --ci, --models-data {label} can"
     )
 
 
@@ -518,8 +575,13 @@ def ci_decision(
 ) -> str:
     """The decision `--ci` exits on; the reported decision does not change.
 
+    A shutdown that a data file found by default does not report still counts.
     `inconclusive` turns into `pass` when warnings are its only cause.
     """
+    if held := {why for v in verdicts if (why := held_as(v))}:
+        return worst_decision(
+            [decision, "fail" if "retired" in held else "inconclusive"]
+        )
     if require_fresh or decision != "inconclusive":
         return decision
     warned = [is_stale_warning(verdict) for verdict in verdicts]

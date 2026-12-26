@@ -1197,9 +1197,9 @@ def test_audit_source_reports_a_retired_model_in_a_workspace_without_a_config(
         'llm-preflight --quick "<your prompt>" --models openai:gpt-gone,openai:gpt-new --dry-run'
     ]
     assert [block["type"] for block in result["content"]] == ["text", "text"]
-    assert result["content"][0]["text"] == (
+    assert result["content"][0]["text"].startswith(
         "Decision: fail — 1 file audited; 2 model references: "
-        "1 retired, 0 retiring or stale, 0 unknown."
+        "1 retired, 0 retiring or stale, 0 unknown. Oldest bundled row "
     )
     assert json.loads(result["content"][1]["text"]) == content
 
@@ -2163,7 +2163,7 @@ def test_migrate_plan_tool_is_read_only_and_matches_cli(tmp_path, monkeypatch, c
     assert result["isError"] is False
     assert result["structuredContent"] == cli_report
     report = result["structuredContent"]
-    assert result["content"][0]["text"] == "Decision: fail"
+    assert result["content"][0]["text"].startswith("Decision: fail. Oldest bundled ")
     assert report["smoke"] is None
     assert report["approval"] == {"state": "missing"}
     assert report["paid_requests_made"] == 0

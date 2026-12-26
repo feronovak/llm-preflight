@@ -42,7 +42,8 @@ reviewed request count and cost.
    whose `bundled_status` is `retired` or `retiring`, even when the decision is
    `pass`, and every model with `data_source: "overlay"` and no
    `bundled_status`. `--audit-source --json` lists every reference; the MCP
-   `audit_source` tool needs `all: true` for that.
+   `audit_source` tool needs `all: true` for that. Report also every call with
+   `bundled`: the bundled data alone says it still breaks and the file cleared that.
    From 2.34.0 the source audit also returns `call_sites` and `call_summary`:
    report the [calls that still break after a swap](../guides/retirements.md#calls-that-still-break-after-a-swap)
    and those that need review. No breaking call is not proof that nothing has to
@@ -113,7 +114,7 @@ Before changing a model ID, provider call, prompt, parser, or tool definition:
    When the config declares response fixtures or tools, also run
    `--contract-check` without provider access.
    Report the dry-run `retirements` decision with the plan.
-   Report `models_data` and any `bundled_status` from the `--json` output.
+   Report `models_data` and any `bundled_status` or `bundled` from the `--json` output.
    Before moving Anthropic calls in Python to another model, run
    `llm-preflight --audit-source . --to MODEL` and report the calls that still
    break or need review.

@@ -10,6 +10,7 @@ import pytest
 from llm_preflight import cli, plan, reporting
 from llm_preflight.approval import create_approval_receipt
 from llm_preflight.commands.init import _provider_starter_config
+from llm_preflight.pricing import PUBLIC_PRICING
 
 ROOT = Path(__file__).parents[1]
 ANCHOR = "docs/reference/cli.md#removed-in-300"
@@ -159,3 +160,31 @@ def test_mistral_large_4_starter_passes_its_own_budget_check(monkeypatch):
     )
 
     plan.check_budget(starter)
+
+
+def test_every_bundled_priced_starter_fits_its_cost_cap():
+    over = []
+    for provider, model in PUBLIC_PRICING:
+        if provider in {"foundry", "bedrock"}:
+            continue
+        starter = _provider_starter_config(provider, model, "TEST_KEY")
+        budget = plan.estimate_budget(starter)
+        assert starter["max_estimated_cost_usd"] == 0.05
+        assert starter["max_requests"] == 3
+        assert budget["maximum_estimated_cost_usd"] is not None, f"{provider}:{model}"
+        if budget["maximum_estimated_cost_usd"] > 0.05:
+            over.append(f"{provider}:{model}")
+        limit = starter["request"]["max_output_tokens"]
+        assert limit == 128 or (provider, model) == ("openai", "gpt-6.2-cyber")
+
+    assert over == []
+
+
+def test_lowered_starter_limit_is_the_largest_that_fits():
+    starter = _provider_starter_config("openai", "gpt-6.2-cyber", "OPENAI_API_KEY")
+    plan.check_budget(starter)
+
+    starter["request"]["max_output_tokens"] += 1
+
+    with pytest.raises(ValueError, match="exceeds max_estimated_cost_usd"):
+        plan.check_budget(starter)

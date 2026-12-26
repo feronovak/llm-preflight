@@ -738,8 +738,8 @@ def test_pinned_hash_line_outside_the_action_does_not_qualify(tmp_path):
     ids=["u2028", "u2029", "u0085", "form-feed", "carriage-return"],
 )
 def test_action_lines_joined_by_another_separator_do_not_qualify(tmp_path, separator):
-    # GitHub reads only a line feed here as ending the comment, so the step's
-    # `run:` line would be commented out.
+    # YAML 1.2 does not end a comment at U+2028, U+2029 or U+0085, so there the
+    # step's `run:` line would be commented out.
     before = "    # the pinned release\n    run: ./check\n"
     after = before.replace("release\n", f"release{separator}")
 

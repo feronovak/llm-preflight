@@ -233,7 +233,7 @@ All notable changes to this project are documented here.
 - A models data row for an alias the bundle does not map replaces its result with no `Overlay:` line (since 2.33.0).
 - The Action's `preflight` mode with a models data file is not verified on a real runner.
 - `draft-contract` drafts a class the file declares itself when a function imports another of that name and parses with it.
-- A prompt's own `max_tokens` loses to a run-level `max_output_tokens`, so the run's limit is sent.
+- A prompt's own `max_tokens` loses to a run-level `max_output_tokens`, and in `--tests` or `profiles` runs with no `request` or `presets` to the default 256.
 - `retirement-pr` stops at a read-only file with exit 2, after changing earlier files and writing no body.
 - A bad discovery `include` or `exclude` pattern, or `data: null` or a row without `id` from OpenRouter, ends in a traceback.
 - Call-site check: `thinking` with `budget_tokens` and no `type` is taken to need no change, so `--fail-on-call-sites` passes.

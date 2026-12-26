@@ -1920,3 +1920,119 @@ def test_prompts_only_contract_shows_no_cost(
     code, refused, _ = _approve(monkeypatch, capsys, _main_checkout(repo), comment)
     assert code == 2 and refused["stage"] == "refused"
     assert spend["benchmark"] == 0 and spend["env"] == 0
+
+
+def _rows_of(result, path):
+    return [(s["model"], s["reason"]) for s in result["skipped"] if s["path"] == path]
+
+
+def test_dated_value_beside_a_key_is_listed_with_its_own_reason(
+    rows, spend, tmp_path, monkeypatch, capsys
+):
+    text = '{"gpt-4o": "gpt-4o@20240229"}\n'
+    clean = _clean(tmp_path, {"a.json": text})
+    code, result, _ = _run(monkeypatch, capsys, clean, config=None)
+    assert _rows_of(result, "a.json") == [
+        ("gpt-4o", "not_used_as_model"),
+        ("gpt-4o", "alias_unmapped"),
+    ]
+    assert (clean / "a.json").read_text() == text
+    assert code == 0 and result["decision"] == "none" and not result["swaps"]
+
+
+def test_dated_value_beside_a_swapped_id_is_listed(
+    rows, spend, tmp_path, monkeypatch, capsys
+):
+    clean = _clean(tmp_path, {"a.json": '["gpt-4o", "gpt-4o@20240229"]\n'})
+    result = _prepare(monkeypatch, capsys, clean, config=None)
+    assert [s["line"] for s in result["swaps"]] == [1]
+    assert _rows_of(result, "a.json") == [("gpt-4o", "alias_unmapped")]
+    assert (clean / "a.json").read_text() == '["gpt-5.6-luna", "gpt-4o@20240229"]\n'
+    body = (tmp_path / "body.md").read_text(encoding="utf-8")
+    assert "- `a.json:1` `gpt-4o`: alias_unmapped" in body
+
+
+@pytest.mark.parametrize("suffix", ["001", "202402290"])
+@pytest.mark.parametrize(
+    "line, swapped, reasons",
+    [
+        (
+            '{{"gpt-4o": 1, model: gpt-4o@{}}}\n',
+            0,
+            ["not_used_as_model", "token_not_found"],
+        ),
+        ('{{"a": "gpt-4o", model: gpt-4o@{}}}\n', 1, ["token_not_found"]),
+    ],
+    ids=["key", "use"],
+)
+def test_other_suffix_beside_the_plain_id_is_token_not_found(
+    rows, spend, tmp_path, monkeypatch, capsys, suffix, line, swapped, reasons
+):
+    clean = _clean(tmp_path, {"a.yaml": line.format(suffix)})
+    result = _prepare(monkeypatch, capsys, clean, config=None)
+    assert [reason for _, reason in _rows_of(result, "a.yaml")] == reasons
+    assert len(result["swaps"]) == swapped
+    assert f"gpt-4o@{suffix}" in (clean / "a.yaml").read_text()
+
+
+def test_each_suffix_reason_on_one_line_is_listed_once(
+    rows, spend, tmp_path, monkeypatch, capsys
+):
+    line = (
+        '{"gpt-4o": "gpt-4o", model: gpt-4o@20240229, '
+        "model: gpt-4o@20250414, model: gpt-4o@001}\n"
+    )
+    clean = _clean(tmp_path, {"a.yaml": line})
+    result = _prepare(monkeypatch, capsys, clean, config=None)
+    assert [reason for _, reason in _rows_of(result, "a.yaml")] == [
+        "not_used_as_model",
+        "alias_unmapped",
+        "token_not_found",
+    ]
+    assert len(result["swaps"]) == 1
+
+
+def test_dated_key_beside_a_swapped_value_is_listed(
+    rows, spend, tmp_path, monkeypatch, capsys
+):
+    clean = _clean(tmp_path, {"a.json": '{"gpt-4o@20240229": "gpt-4o"}\n'})
+    result = _prepare(monkeypatch, capsys, clean, config=None)
+    assert len(result["swaps"]) == 1
+    assert _rows_of(result, "a.json") == [("gpt-4o", "alias_unmapped")]
+
+
+def test_suffixed_value_beside_a_swap_does_not_block_the_contract(
+    rows, spend, repo, monkeypatch, capsys
+):
+    (repo / "m.py").write_text('M = ["gpt-4o", "gpt-4o@20240229"]\n')
+    result = _prepare(monkeypatch, capsys, repo)
+    assert _why(result, "m.py") == ["alias_unmapped"]
+    assert result["approval_line"] is not None
+
+
+@pytest.mark.parametrize(
+    "suffix, reason", [("20240229", "alias_unmapped"), ("001", "token_not_found")]
+)
+def test_suffix_reason_is_the_same_alone_and_beside_the_plain_id(
+    rows, spend, tmp_path, monkeypatch, capsys, suffix, reason
+):
+    clean = _clean(
+        tmp_path,
+        {
+            "alone.yaml": f"model: gpt-4o@{suffix}\n",
+            "beside.yaml": f'{{"a": "gpt-4o", model: gpt-4o@{suffix}}}\n',
+        },
+    )
+    result = _prepare(monkeypatch, capsys, clean, config=None)
+    assert _why(result, "alone.yaml") == _why(result, "beside.yaml") == [reason]
+
+
+def test_plain_and_dated_id_on_two_lines_are_listed_as_before(
+    rows, spend, tmp_path, monkeypatch, capsys
+):
+    clean = _clean(tmp_path, {"m.py": 'A = "gpt-4o"\nB = "gpt-4o@20240229"\n'})
+    result = _prepare(monkeypatch, capsys, clean, config=None)
+    assert [s["line"] for s in result["swaps"]] == [1]
+    assert [(s["line"], s["reason"]) for s in result["skipped"]] == [
+        (2, "alias_unmapped")
+    ]

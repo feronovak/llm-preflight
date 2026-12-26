@@ -1294,7 +1294,7 @@ _AUDIT_NOTHING_READ = {
 }
 
 
-_AUDIT_NOTHING_UTF8 = "no selected source file could be read as UTF-8 text"
+_AUDIT_NOTHING_UTF8 = "no selected file is readable UTF-8 text within the size limit"
 
 
 _AUDIT_CI_EXIT = {

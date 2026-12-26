@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from llm_preflight import cli, git, model_data, reporting, retirement_pr
+from llm_preflight import cli, git, mcp_schema, model_data, reporting, retirement_pr
 from llm_preflight.change_plan import git_change_plan
 from llm_preflight.scan.audit import audit_source, scan_source
 
@@ -420,3 +420,17 @@ def test_large_file_is_not_read(tmp_path, name, limit):
     assert (over["files_scanned"], over["files_unreadable"]) == (1, 1)
     assert over["decision"] == "inconclusive"
     assert reporting.audit_exit_code(over, False) == 3
+
+
+def test_only_an_oversized_file_is_explained_by_the_size_limit(tmp_path):
+    (tmp_path / "big.py").write_text(" " * (2 * 1024 * 1024 + 1), encoding="utf-8")
+
+    first = reporting.format_audit_source(audit_source(tmp_path, today=TODAY))
+    (described,) = [
+        tool["outputSchema"]
+        for tool in mcp_schema.tools()
+        if "files_unreadable" in tool.get("outputSchema", {}).get("properties", {})
+    ]
+
+    assert "within the size limit" in first.splitlines()[0]
+    assert "over the size limit" in described["description"]

@@ -2822,8 +2822,8 @@ def test_audit_source_that_could_read_no_file_says_so_and_ci_is_inconclusive(
     lines = _audit_text(monkeypatch, capsys, tmp_path)
 
     assert lines[0] == (
-        "Decision: inconclusive — nothing was audited: no selected source file "
-        "could be read as UTF-8 text."
+        "Decision: inconclusive — nothing was audited: no selected file "
+        "is readable UTF-8 text within the size limit."
     )
     assert (
         lines[-1]

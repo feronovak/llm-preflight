@@ -119,7 +119,9 @@ A release qualifies when every change since the previous `v*` tag is one of:
   (`test_pricing.py`, `test_retirements.py`, `test_model_updates.py`,
   `test_documentation.py`, `test_package.py`);
 - substituting the previous release's version in `action.yml`, `examples/`,
-  other documentation pages and `tests/test_distribution.py`.
+  other documentation pages and `tests/test_distribution.py`. A range that holds
+  a pin PR does not qualify and needs a manual tag, because the pin also changes
+  `PINNED_SHA256`.
 
 A pin PR must stay a pure substitution. Each changed line differs from the
 base only in versions and, on the Action's own pin

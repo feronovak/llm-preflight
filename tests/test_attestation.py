@@ -3675,3 +3675,112 @@ def test_attest_refuses_a_saved_pass_with_a_failed_test(
 
     assert code == 2
     assert "a PASSED record cannot list failed or warned tests" in err
+
+
+def _newer_failure_elsewhere(monkeypatch, capsys, tmp_path):
+    """An older pass in results/, and a newer failure in shared/run-2/."""
+    _attest(monkeypatch, capsys, tmp_path, timestamp="2026-10-05T08:00:00+00:00")
+    failed = _attest(monkeypatch, capsys, tmp_path, state="fail", name="new.json")
+    (tmp_path / "shared/run-2").mkdir(parents=True)
+    failed.rename(tmp_path / "shared/run-2/failed.preflight.json")
+
+
+def test_gate_cannot_decide_on_a_linked_folder_outside_the_records(
+    monkeypatch, capsys, tmp_path
+):
+    _newer_failure_elsewhere(monkeypatch, capsys, tmp_path)
+    (tmp_path / "results/latest").symlink_to(tmp_path / "shared/run-2")
+
+    code, report = _gate(monkeypatch, capsys, "--records", "results")
+
+    assert (code, report["decision"], report["reason_code"]) == (
+        3,
+        "undecided",
+        "record_error",
+    )
+    assert report["why"].startswith(
+        "results/latest cannot be checked: it is a link the gate does not follow."
+    )
+    assert report["next"] == [
+        (
+            "if results/latest leads to a folder of records, give that folder to "
+            "--records too; otherwise remove the link"
+        )
+    ]
+    assert "shared" not in json.dumps(report)
+
+
+def test_gate_reads_a_linked_folder_given_to_records(monkeypatch, capsys, tmp_path):
+    _newer_failure_elsewhere(monkeypatch, capsys, tmp_path)
+    (tmp_path / "results/latest").symlink_to(tmp_path / "shared/run-2")
+
+    code, report = _gate(monkeypatch, capsys, "--records", "results", "results/latest")
+
+    assert (code, report["reason_code"]) == (1, "failed_record")
+
+
+def test_gate_passes_over_a_link_into_the_records(monkeypatch, capsys, tmp_path):
+    record = _attest(monkeypatch, capsys, tmp_path)
+    (tmp_path / "results/run-1").mkdir()
+    record.rename(tmp_path / "results/run-1/run.preflight.json")
+    (tmp_path / "results/latest").symlink_to("run-1")
+    (tmp_path / "results/run-1/top").symlink_to("..")
+
+    code, report = _gate(monkeypatch, capsys, "--records", "results")
+
+    assert (code, report["reason_code"]) == (0, "fresh_pass")
+    assert [item["path"] for item in report["records"]] == [
+        "results/run-1/run.preflight.json"
+    ]
+
+
+@pytest.mark.parametrize(
+    ("name", "target"),
+    [
+        ("up", ".."),
+        ("gone", "../shared/missing"),
+        ("x.preflight.json", "../shared/run-2"),
+        ("sibling", "../results2"),
+    ],
+    ids=["parent", "broken", "record-suffix", "same-prefix"],
+)
+def test_gate_cannot_decide_on_other_links_out_of_the_records(
+    monkeypatch, capsys, tmp_path, name, target
+):
+    _attest(monkeypatch, capsys, tmp_path)
+    (tmp_path / "shared/run-2").mkdir(parents=True)
+    (tmp_path / "results2").mkdir()
+    (tmp_path / "results" / name).symlink_to(target)
+
+    code, report = _gate(monkeypatch, capsys, "--records", "results")
+
+    assert (code, report["reason_code"]) == (3, "record_error")
+    assert f"results/{name} cannot be checked: it is a link" in report["why"]
+
+
+def test_gate_cannot_decide_on_a_link_to_a_target_it_may_not_reach(
+    monkeypatch, capsys, tmp_path
+):
+    _newer_failure_elsewhere(monkeypatch, capsys, tmp_path)
+    (tmp_path / "results/latest").symlink_to(tmp_path / "shared/run-2")
+    locked = tmp_path / "shared"
+    _locked(locked, 0)
+    try:
+        code, report = _gate(monkeypatch, capsys, "--records", "results")
+    finally:
+        locked.chmod(0o700)
+
+    assert (code, report["reason_code"]) == (3, "record_error")
+    assert "results/latest cannot be checked" in report["why"]
+
+
+def test_gate_ignores_a_link_to_a_file_that_is_not_a_record(
+    monkeypatch, capsys, tmp_path
+):
+    _attest(monkeypatch, capsys, tmp_path)
+    (tmp_path / "notes.txt").write_text("notes")
+    (tmp_path / "results/notes.txt").symlink_to(tmp_path / "notes.txt")
+
+    code, report = _gate(monkeypatch, capsys, "--records", "results")
+
+    assert (code, report["reason_code"]) == (0, "fresh_pass")

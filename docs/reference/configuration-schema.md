@@ -44,8 +44,10 @@ all three refuse unknown settings, wrong types and the values in this list:
   that is not an object
 - a model's `adapter`: an unknown name
 - `request.retry.retry_on`, also in a prompt: an unknown word
-- `timeout_seconds`: zero, negative or not finite
-- `warmups`, `repetitions` and `suite_repetitions`: negative
+- `timeout_seconds`: zero, negative, not finite or above `9223372036`
+- `warmups`, `repetitions` and `suite_repetitions`: negative or above `10^12`
+- `max_output_tokens`, `max_tokens`, `max_attempts`, `max_requests` and a
+  model's price: a whole number too large to compute with (about `1.8 × 10^308`)
 - `concurrency`: below 1
 - `profiles`: an unknown name
 - a price in use: text, negative or not finite
@@ -65,11 +67,11 @@ a negative cost limit and wrong `discovery` values.
 | `discovery` | `[]` | Provider-catalog sources. |
 | `prompts` | `[]` | Named reusable custom prompt tests. |
 | `profiles` | — | Built-in/custom test selector (string or list of strings); use `all` for built-ins. |
-| `repetitions` | `5` | Measured runs per model for a single top-level prompt. Non-negative integer; a negative value is a config error (exit 2; `gate` exits 3 with `config_error`). |
-| `suite_repetitions` | `1` | Repetitions of each case in selected test profiles. Non-negative integer; a negative value is a config error (exit 2; `gate` exits 3 with `config_error`). |
-| `warmups` | `1` | Per-model warmup calls; per profile when tests are selected. Non-negative integer; a negative value is a config error (exit 2; `gate` exits 3 with `config_error`). |
+| `repetitions` | `5` | Measured runs per model for a single top-level prompt. Non-negative integer of at most `10^12`; a negative or larger value is a config error (exit 2; `gate` exits 3 with `config_error`). |
+| `suite_repetitions` | `1` | Repetitions of each case in selected test profiles. Non-negative integer of at most `10^12`; a negative or larger value is a config error (exit 2; `gate` exits 3 with `config_error`). |
+| `warmups` | `1` | Per-model warmup calls; per profile when tests are selected. Non-negative integer of at most `10^12`; a negative or larger value is a config error (exit 2; `gate` exits 3 with `config_error`). |
 | `concurrency` | `1` | Parallel calls for a top-level prompt. An integer of at least 1; 0 or less, or a value such as `null` or `"abc"`, is a config error (exit 2; `gate` exits 3 with `config_error`) before any request. |
-| `timeout_seconds` | `120` | Provider connect/read timeout, not a total streaming deadline. A finite number above zero. |
+| `timeout_seconds` | `120` | Provider connect/read timeout, not a total streaming deadline. A finite number above zero and at most `9223372036`. |
 | `request` | see below | Shared request options. |
 | `validation` | non-empty | Top-level response checks. |
 | `validation_fixtures` | — | Optional local accepted/rejected responses used by `--contract-check`; when set, include at least one `pass` and one `fail` expectation. |
@@ -78,7 +80,7 @@ a negative cost limit and wrong `discovery` values.
 | `save_responses` | `false` | `true`, `false`, or `"failures"`. |
 | `stop_on` | none | `api-error`, `test-fail`, or `any-fail`. `none`, `null`, `false`, `0` and `""` mean never stop. Any other value is refused (`gate` reports `config_error` and exits 3). |
 | `fail_fast` | `false` | Legacy boolean equivalent to `stop_on: any-fail`. |
-| `max_requests` | — | Reject a run whose retry-expanded request maximum exceeds this. |
+| `max_requests` | — | Reject a run whose retry-expanded request maximum exceeds this. A whole number too large to compute with is a config error. |
 | `max_estimated_cost_usd` | — | Reject a run whose retry-expanded cost exceeds this. |
 | `require_current_pricing` | `false` | Reject a paid run when any selected direct model or OpenRouter route has unknown, undated, or stale pricing. Mock fixtures are exempt. Use `--pricing-check` for remediation before running. |
 | `aliases` | `{}` | Named model definitions. |
@@ -91,7 +93,7 @@ a negative cost limit and wrong `discovery` values.
 | Key | Default | Meaning |
 |---|---:|---|
 | `temperature` | `0` without `request` and `presets`; otherwise provider default | Sampling temperature, unless the model disables it. Without `request` and `presets` a run sends temperature 0 with `max_output_tokens` 256; otherwise it is sent only when set, by the request or a preset such as `low-latency`. |
-| `max_output_tokens` | `256` | Maximum generated tokens for native providers. A whole number; zero or less makes the cost unknown. `max_tokens` is accepted for compatibility, and an explicit one wins over a preset's default. |
+| `max_output_tokens` | `256` | Maximum generated tokens for native providers. A whole number; zero or less makes the cost unknown, and one too large to compute with is a config error. `max_tokens` is accepted for compatibility, and an explicit one wins over a preset's default. |
 | `system_prompt` | — | Shared system instructions. |
 | `input_images` | — | Explicit local PNG, JPEG, WEBP, or GIF fixtures for supported image-to-text routes. |
 | `provider_options` | `{}` | Provider request body fields; one object or `{all, provider}` maps (`openai_compatible` is valid for a custom OpenAI-style endpoint). On `anthropic` rows `speed` other than `standard` is refused. On `openai` rows with a bundled price, and on GPT-6, `service_tier` other than `default`, `standard` or `auto` is refused; GPT-6 and the bundled GPT-5.6 models also refuse `prompt_cache_retention` other than `30m`. On every route `max_tokens`, `max_completion_tokens` and `max_output_tokens` are refused; set `request.max_output_tokens`. A `service_tier`, `serviceTier` or `speed` that is sent and is not standard leaves the cost unknown unless `pricing_metadata.service_tier` names it. On every route `model`, `messages`, `prompt` and `fallbacks` are refused, as are `input` and `instructions` with `adapter: openai_responses`, `system` on `anthropic`, `models` and `preset` on `openrouter` or a `base_url` on `openrouter.ai` or one of its subdomains, and `contents`, `systemInstruction` and `system_instruction` on `gemini`: set the model in `models`, the prompt in `prompt` or your tests, and `request.system_prompt`. On every route `n` and `best_of` other than 1 are refused. On `gemini`, a `generationConfig.maxOutputTokens` that differs from it, a `generationConfig.candidateCount` other than 1, `generation_config`, `generationConfig.max_output_tokens` and `generationConfig.candidate_count` are refused too ([details](configuration.md)). |
@@ -116,7 +118,8 @@ inputs rather than silently dropping them.
 and `retry_on`, a list of the failures to retry. It defaults to `rate_limit`,
 `timeout`, `transient_provider` and `network`, and also takes `provider_error`,
 `credentials`, `not_found` and `unsupported_parameter`; any other word is
-refused. `[]` retries nothing.
+refused. `[]` retries nothing. A `max_attempts` too large to compute with is a
+config error.
 
 ## `models` and `discovery`
 
@@ -128,7 +131,7 @@ optional model fields are `name`, `adapter`, `base_url`, `api_key_env`, `api_ver
 `max_completion_tokens`, nothing else), and
 `supports_temperature`. `adapter` is one of `openai_responses`,
 `openai_compatible_chat`, `openrouter_chat`, `xai_chat`, `cohere_chat`,
-`anthropic_messages` or `gemini_generate_content`; a chat route needs none. A price in use must be a finite number of zero or more (`null` means not set); anything else is [refused before any model request](../guides/pricing-and-safety.md). An owner price needs `input_cost_per_million` and `output_cost_per_million` together; a cached-only rate is replaced where the bundled row states a cache rate (for example `gpt-4.1`, `claude-sonnet-5`, `claude-mythos-5` or `muse-spark-1.3`), and becomes unknown where the row marks it unknown (`qwen4-max`, `qwen4-35b-a3b`). Owner `pricing_tiers` without both prices are replaced by the bundled row's tiers, or dropped where the row has none (for example `gpt-4.1`). Dry run and doctor warn when this happens. An owner `cache_write_input_cost_per_million` still applies for a model whose bundled row has no cache-write rate. The exception is `qwen4-max`, whose row marks the write rate unknown: there an owner write rate needs `input_cost_per_million` and `output_cost_per_million` with it. When setting explicit prices, also set
+`anthropic_messages` or `gemini_generate_content`; a chat route needs none. A price in use must be a finite number of zero or more (`null` means not set); anything else is [refused before any model request](../guides/pricing-and-safety.md). A whole number too large to compute with is refused when the config loads, even where a bundled price would replace it. An owner price needs `input_cost_per_million` and `output_cost_per_million` together; a cached-only rate is replaced where the bundled row states a cache rate (for example `gpt-4.1`, `claude-sonnet-5`, `claude-mythos-5` or `muse-spark-1.3`), and becomes unknown where the row marks it unknown (`qwen4-max`, `qwen4-35b-a3b`). Owner `pricing_tiers` without both prices are replaced by the bundled row's tiers, or dropped where the row has none (for example `gpt-4.1`). Dry run and doctor warn when this happens. An owner `cache_write_input_cost_per_million` still applies for a model whose bundled row has no cache-write rate. The exception is `qwen4-max`, whose row marks the write rate unknown: there an owner write rate needs `input_cost_per_million` and `output_cost_per_million` with it. When setting explicit prices, also set
 `pricing_metadata` with at least `source` and ISO-8601 `as_of`; otherwise
 `--pricing-check` reports the price as undated. `pricing_metadata.service_tier` names the service tier your prices are for, such as `priority`; without it, a request for a tier other than standard has no known cost. With a tier other than standard named there, the cost is known only for requests that send that tier. `pricing_tiers` is an ordered per-request price list;
 a tier applies up to its `up_to_input_tokens`, and the next tier above that.

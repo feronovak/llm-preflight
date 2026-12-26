@@ -2536,3 +2536,102 @@ def test_retirement_pr_swaps_an_id_in_an_env_template():
     )
 
     assert (changed, applied) == ("MODEL=codestral-2508\n", [True])
+
+
+def test_a_bare_id_without_a_hyphen_needs_a_model_key(tmp_path):
+    text = (
+        "opt: [O0, O1, O2, O3]\nprimary: o3\nflags:\n  - O3\nlevel:\n  O1\n"
+        "model: o3\nmodels: [o1]\n"
+    )
+
+    assert _read(tmp_path, "c.yaml", text) == [(7, "o3"), (8, "o1")]
+
+
+def test_a_bare_id_without_a_hyphen_is_not_read_from_an_env_template(tmp_path):
+    text = "OPT_LEVEL=O3\nMODEL=o3\n"
+
+    assert _read(tmp_path, ".env.example", text) == [(2, "o3")]
+
+
+def test_a_doubled_apostrophe_opens_no_string(tmp_path, monkeypatch):
+    text = "step: {note: don''t use, default_model: gpt-4, mode: 'fast'}\n"
+    (tmp_path / "c.yaml").write_text(text, encoding="utf-8")
+    monkeypatch.setattr(
+        sys, "argv", ["llm-preflight", "--audit-source", str(tmp_path), "--ci"]
+    )
+
+    with pytest.raises(SystemExit) as exit_:
+        cli.main()
+
+    assert exit_.value.code == 1
+    assert _ids(tmp_path, "c.yaml", text) == ["gpt-4"]
+
+
+def test_a_doubled_apostrophe_inside_a_string_ends_nothing(tmp_path):
+    text = "step: {note: 'x''y, default_model: gpt-4'}\n"
+
+    assert _ids(tmp_path, "c.yaml", text) == []
+
+
+@pytest.mark.parametrize(
+    ("name", "text"),
+    [
+        ("c.yaml", "model_version: codestral-2501\n"),
+        (".env.example", "MODEL_VERSION=codestral-2501\n"),
+    ],
+)
+def test_a_bundled_id_under_a_descriptive_model_key_is_read(tmp_path, name, text):
+    assert _ids(tmp_path, name, text) == ["codestral-2501"]
+
+
+def test_a_routed_bundled_id_under_a_secret_key_is_reported(tmp_path):
+    text = "first_pass_model: openai/gpt-4\nsecond_pass_model: openai/zeta-9\n"
+
+    report = _found(tmp_path, "c.yaml", text)
+
+    assert [item["line"] for item in report["references"]] == [1]
+    assert "zeta-9" not in json.dumps(report)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "models: [{id: a, weight: 1}, gpt-4]\n",
+        "models: [[a], gpt-4]\n",
+        "models: [{a: {b: 1}}, gpt-4]\n",
+    ],
+)
+def test_a_list_is_read_past_a_nested_item(tmp_path, text):
+    assert "gpt-4" in _ids(tmp_path, "c.yaml", text)
+
+
+def test_an_id_below_its_key_in_a_flow_is_read(tmp_path):
+    assert _ids(tmp_path, "c.yaml", "a: {primary:\n  gpt-4, b: 2}\n") == ["gpt-4"]
+    assert _ids(tmp_path, "c.yaml", "a: {note: use\n  gpt-4, b: 2}\n") == []
+
+
+def test_a_block_value_beside_a_model_name_is_read(tmp_path):
+    text = "env:\n  - name: MODEL\n    value: |\n      gpt-4\n"
+
+    assert _read(tmp_path, "d.yaml", text) == [(4, "gpt-4")]
+
+
+@pytest.mark.parametrize(
+    ("name", "text"),
+    [
+        (".env.example", "\ufeffMODEL=gpt-4\n"),
+        ("c.yaml", "\ufeffdefault_model: gpt-4\n"),
+        ("d.yaml", "\ufeffdefault_model: o3\n"),
+    ],
+)
+def test_a_byte_order_mark_hides_no_first_line(tmp_path, name, text):
+    assert len(_ids(tmp_path, name, text)) == 1
+
+
+@pytest.mark.parametrize("piece", ["models: [{a: b},\n", "models: [{\n"])
+def test_nested_and_unclosed_lists_take_linear_time(
+    tmp_path, assert_linear_time, piece
+):
+    assert_linear_time(
+        lambda text: _found(tmp_path, "c.yaml", text), lambda n: piece * n, 4_000
+    )

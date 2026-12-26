@@ -10,7 +10,7 @@ from .positions import (
     STRING,
     YAML_NOT_TEXT,
     Hit,
-    is_known_id,
+    is_known_plain,
     is_model_key,
     names_model,
     nested_hit,
@@ -21,8 +21,12 @@ from .positions import (
 
 # An escaped quote opens no string; trying each takes quadratic time.
 _ESCAPE = r'\\[\\"]'
-# An apostrophe inside a word, as in `don't`, opens no string.
-_YAML_QUOTED = re.compile(rf"(?<!\w)(?:{STRING})|{_ESCAPE}")
+# An apostrophe inside a word, as in `don't` or `don''t`, opens no string, and
+# two of them inside a string do not end it.
+_YAML_QUOTED = re.compile(
+    r"(?<![\w'])(?:\"(?:[^\"\\]|\\.)*\"|'[^']*(?:''[^']*)*'(?!'))"
+    rf"|{_ESCAPE}"
+)
 # The first text of each line that has any.
 _CONTENT_LINE = re.compile(r"^([ \t]*)(\S[^\r\n]*)", re.MULTILINE)
 _YAML_COMMENT = re.compile(rf"(?P<string>{STRING}|{_ESCAPE})|(?<!\S)#")
@@ -128,7 +132,7 @@ def _without_templates(text: str) -> str:
 def known_words(text: str, bundled: frozenset[str]) -> set[str]:
     """The words of a file that are known model IDs, for the plain values."""
     bare = {word.strip("[]{}") for word in set(text.replace(",", " ").split())}
-    return {word for word in bare if is_known_id(word, bundled)}
+    return {word for word in bare if is_known_plain(word, bundled)}
 
 
 def _bare_hits(text: str, at: int, value: str, known: set[str]) -> Iterator[Hit]:
@@ -179,6 +183,7 @@ def yaml_hits(text: str, known: set[str]) -> Iterator[Hit]:
         if not code and not also:
             continue
         structure = shape if rest is None else rest
+        due = value_due
         depth_after = depth
         if scalar is not None and (
             indent <= scalar or not block_scalar and _key_column(code) is not None
@@ -208,8 +213,10 @@ def yaml_hits(text: str, known: set[str]) -> Iterator[Hit]:
             env = None
         if begins:  # a list item, or a value below its key
             value = _DECORATED.sub("", alone) if alone[:1] in "&!" else alone
+            at = offset + len(code) - len(value)
+            if depth:  # in a flow, a line may only go on with a plain value
+                value = _plain_value(value, 0, in_flow=True) if due else ""
             if value in known or not item and value[:1] == "[":
-                at = offset + len(code) - len(value)
                 yield from _bare_hits(text, at, value, known)
         if listing and (item or next_line) and _BLOCK_MARK.fullmatch(alone):
             column = indent if item else listing[1]
@@ -249,11 +256,14 @@ def yaml_hits(text: str, known: set[str]) -> Iterator[Hit]:
                 inside = bisect_left(opens, column) - 1
                 if inside >= 0 and column < quoted[inside][1]:
                     continue
-                key = match["key"].strip("\"'")
+                key = match["key"].strip("\"'\ufeff")
                 # Both patterns can match nothing, so `match` never returns None;
                 # the type stubs cannot say so.
                 after = _SPACES.match(read, match.end()).end()  # type: ignore[union-attr]
                 start = _YAML_DECORATION.match(read, after).end()  # type: ignore[union-attr]
+                # Siblings share a column, or in a flow their line.
+                if key == "value" and env and (env[1] == offset or column == env[0]):
+                    key, env = env[2], None
                 if read.startswith(("|", ">"), start):
                     if not quote:  # in the text of a string, no block opens
                         block = column
@@ -266,15 +276,6 @@ def yaml_hits(text: str, known: set[str]) -> Iterator[Hit]:
                         name = name.strip("\"' ")
                         named = " " not in name and names_model(name)
                         env = (column, offset, name) if named else None
-                    elif (
-                        key == "value"
-                        and env
-                        and (env[1] == offset or column == env[0])
-                    ):
-                        # Siblings share a column, or in a flow their line.
-                        value = _plain_value(read, start, env[1] == offset)
-                        yield from _yaml_value(text, offset + start, value, env[2])
-                        env = None
                     if not known or read.startswith(("{", '"', "'", "$"), start):
                         continue
                     in_flow = depth > 0 or read[match.start()] in "{,"
@@ -464,11 +465,20 @@ def _yaml_value(text: str, offset: int, rest: str, key: str) -> Iterator[Hit]:
 
 
 def _flow_hits(text: str, offset: int, key: str) -> Iterator[Hit]:
-    """The scalar items of a `[...]` list, which may span lines."""
+    """The scalar items of a `[...]` list, which may span lines.
+
+    What is in brackets inside it is passed over, up to two deep: a list that
+    never closes would else be read to the end of the file for every key.
+    """
+    depth = 0
     for token in _FLOW_TOKEN.finditer(text, offset):
-        if token.lastgroup == "punct" and token.group() != ",":
-            return
-        if token.lastgroup == "string":
+        if token.lastgroup == "punct":
+            depth += {"[": 1, "{": 1, "]": -1, "}": -1}.get(token.group(), 0)
+            if not 0 <= depth <= 2:
+                return
+        elif depth:
+            continue
+        elif token.lastgroup == "string":
             yield quoted_hit(token.start("string"), token["string"], key)
         elif token.lastgroup == "bare":
             value, start = token["bare"].rstrip(), token.start("bare")

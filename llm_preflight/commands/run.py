@@ -24,7 +24,6 @@ from ..approval import (
     write_approval_receipt,
 )
 from ..change_plan import git_change_plan, unreadable_note
-from ..client import PROVIDER_DEFAULTS
 from ..config import (
     LIMIT_KEYS,
     apply_migration_check,
@@ -78,15 +77,6 @@ def _models_from_cli(value: str) -> list[dict[str, Any]]:
     if not models:
         raise ValueError("--models must name at least one model")
     return models
-
-
-def _check_quick_providers(models: list[dict[str, Any]]) -> None:
-    known = sorted({*PROVIDER_DEFAULTS, "openai_compatible"})
-    for model in models:
-        if model["provider"] not in known:
-            raise ValueError(
-                f"unsupported provider {model['provider']!r}; choose {', '.join(known)}"
-            )
 
 
 def _retirement_exit(decision: str, ci: bool) -> None:
@@ -249,6 +239,7 @@ def execute(
     """Do what the arguments ask; return a live run's result for `report`."""
     path: Path | None = None
     source: dict[str, Any] | None = None
+    saved_limits: dict[str, Any] = {}
     environment: dict[str, Any] | None = None
     deferred_env_path: Path | None = None
     if args.diff:
@@ -266,14 +257,11 @@ def execute(
         if not args.models:
             parser.error("--quick requires --models")
         _load_quick_env_file(args)
-        quick_models = _models_from_cli(args.models)
-        if args.dry_run:
-            _check_quick_providers(quick_models)
         config = {
             **(_quick_limits(args.config) if args.config else {}),
             "name": "quick",
             "prompt": args.quick,
-            "models": quick_models,
+            "models": _models_from_cli(args.models),
             "repetitions": 1,
             "warmups": 0,
         }
@@ -297,6 +285,8 @@ def execute(
             )
         except ValueError as exc:
             parser.error(str(exc))
+        # Before the `--env` overlay, which may raise them.
+        saved_limits = {key: config[key] for key in LIMIT_KEYS if key in config}
         if config.get("request", {}).get("input_images"):
             if not source_config_path or (
                 not args.trust_result_routes
@@ -338,7 +328,7 @@ def execute(
         ran = recorded.get("environment") if isinstance(recorded, dict) else None
         try:
             comparison.apply_current_limits(
-                config, source, args.environment_name or ran
+                config, saved_limits, source, args.environment_name or ran
             )
             comparison.refuse_masked_text(config, replay_result)
         except ValueError as exc:
@@ -549,7 +539,9 @@ def report(
     print(
         json.dumps(result, indent=2)
         if args.json
-        else reporting.console_report(result, color=sys.stdout.isatty())
+        else reporting.console_report(
+            result, color=sys.stdout.isatty(), baseline_failed=ci_failed
+        )
     )
     if baseline_diff is not None and not args.json:
         print(_format_diff(baseline_diff))

@@ -640,3 +640,57 @@ def test_quick_ignores_replay(monkeypatch, tmp_path, capsys):
 
     assert code == 3
     assert json.loads(capsys.readouterr().out)["benchmark"] == "quick"
+
+
+@pytest.mark.parametrize("config_present", [True, False], ids=["present", "gone"])
+@pytest.mark.parametrize(
+    ("limit", "saved", "environment", "refusal"),
+    [
+        ("max_requests", 2, 50, "exceed max_requests"),
+        ("max_estimated_cost_usd", 1e-12, 100, "exceeds max_estimated_cost_usd"),
+        ("require_current_pricing", True, False, "pricing coverage is incomplete"),
+        ("max_requests", 50, 2, "exceed max_requests"),
+    ],
+    ids=["requests", "cost", "pricing", "stricter-environment"],
+)
+def test_replay_env_cannot_raise_a_saved_limit(
+    monkeypatch,
+    tmp_path,
+    capsys,
+    config_present,
+    limit,
+    saved,
+    environment,
+    refusal,
+):
+    # No base_url: without the source config, a replay refuses a custom route.
+    model = {
+        "provider": "mock",
+        "model": "m",
+        "input_cost_per_million": 1,
+        "output_cost_per_million": 1,
+    }
+    environments = {"ci": {limit: environment}}
+    path, result = _replayable(
+        tmp_path, monkeypatch, capsys, models=[model], environments=environments
+    )
+    data = json.loads(result.read_text())
+    data["source_config"][limit] = saved
+    if limit == "require_current_pricing":  # only a billable model needs a price
+        data["models"][0] = {"provider": "openai", "model": "gpt-unlisted"}
+    result.write_text(json.dumps(data))
+    if not config_present:
+        path.unlink()
+    sent = []
+
+    def send(*_):
+        sent.append(1)
+        raise AssertionError("a request was sent")
+
+    monkeypatch.setattr(MockClient, "run", send)
+    monkeypatch.setattr(client.OpenAICompatibleClient, "run", send)
+
+    assert _cli(monkeypatch, "--replay", str(result), "--env", "ci") == 2
+
+    assert refusal in capsys.readouterr().err
+    assert sent == []

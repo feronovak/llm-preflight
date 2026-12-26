@@ -52,7 +52,7 @@ def tools() -> list[dict[str, Any]]:
         "description": "Days a record stays fresh; default 30.",
     }
     audit_output = _output_schema(
-        "The CLI --audit-source --json object. decision is the worst retirement decision across references; none means no reference is in the retirement snapshot. The decision is inconclusive when a selected file could not be read (or is over the size limit) or a folder could not be listed, unless a retired model makes it fail, and when no file was read. files_unreadable counts both. ok does not reflect it.",
+        "The CLI --audit-source --json object. decision is the worst retirement decision across references; none means no reference is in the retirement snapshot, or more have no snapshot row than have a verdict and none fails or is inconclusive. The decision is inconclusive when a selected file could not be read (or is over the size limit) or a folder could not be listed, unless a retired model makes it fail, and when no file was read. files_unreadable counts both. ok is true only when decision is pass.",
         {
             "root": _STRING,
             "network_accessed": {"const": False},
@@ -81,7 +81,7 @@ def tools() -> list[dict[str, Any]]:
                 **_OBJECT,
                 "description": "Totals over every call; the four results add up to found.",
             },
-            "ok": {"const": True},
+            "ok": _BOOLEAN,
             "decision": _DECISIONS,
             "next_commands": _ARRAY,
             "retirement_snapshot": _OBJECT,

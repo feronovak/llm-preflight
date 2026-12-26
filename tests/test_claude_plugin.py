@@ -576,6 +576,16 @@ def test_the_skill_passes_to_only_when_the_server_lists_it():
     assert "otherwise leave `to` out" in skill
 
 
+def test_the_skill_gives_the_current_audit_verdict_and_ok():
+    skill = " ".join((PLUGIN / "skills/llm-preflight/SKILL.md").read_text().split())
+    audit = skill.split("1. Use `validate_config`")[0]
+
+    assert "or more references have no snapshot row than have a verdict" in audit
+    assert "From 3.0.0 `ok` is `true` only when `decision` is `pass`" in audit
+    assert "an older server always returns `true`" in audit
+    assert "`ok` does not reflect it" not in audit
+
+
 @pytest.mark.parametrize(
     "source,signal",
     [

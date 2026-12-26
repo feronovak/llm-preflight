@@ -59,13 +59,23 @@ def _is_finding(item: dict[str, Any]) -> bool:
     )
 
 
-def _summary_fields(references: list[dict[str, Any]]) -> dict[str, Any]:
+def _decision(references: list[dict[str, Any]], unread: bool) -> str:
+    decision = worst_decision(item["retirement"]["decision"] for item in references)
+    unknown = sum(item["retirement"]["status"] == "unknown" for item in references)
+    if decision == "pass" and unknown > len(references) - unknown:
+        decision = "none"  # too little was verified to call the project a pass
+    # A file the scan did not read may name anything, so it is never a pass.
+    return worst_decision([decision, "inconclusive"]) if unread else decision
+
+
+def _summary_fields(
+    references: list[dict[str, Any]], unread: bool = False
+) -> dict[str, Any]:
+    decision = _decision(references, unread)
     return {
         "findings": [item for item in references if _is_finding(item)],
-        "ok": True,
-        "decision": worst_decision(
-            item["retirement"]["decision"] for item in references
-        ),
+        "ok": decision == "pass",
+        "decision": decision,
         "next_commands": unique_next_commands(
             item["retirement"] for item in references
         ),
@@ -143,13 +153,8 @@ def scan_source(
     )
     scanned = len(files) - unreadable
     unreadable += unlisted  # a folder that cannot be listed may hold anything
-    summary = _summary_fields(references)
-    if not scanned:
-        # A scan that read no file has no evidence; unknown is never a pass.
-        summary["decision"] = "inconclusive"
-    elif unreadable:
-        # A file the scan could not read may name anything.
-        summary["decision"] = worst_decision([summary["decision"], "inconclusive"])
+    # A scan that read no file has no evidence either.
+    summary = _summary_fields(references, unread=not scanned or bool(unreadable))
     audit = {
         "root": display_path(root),
         "network_accessed": False,

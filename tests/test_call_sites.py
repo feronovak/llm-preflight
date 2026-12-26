@@ -12,6 +12,7 @@ import pytest
 from llm_preflight import call_sites, cli, model_data, retirements
 from llm_preflight.scan import changes, python
 from llm_preflight.scan.audit import audit_source
+from llm_preflight.scan.calls import python_calls
 
 ROOT = Path(__file__).resolve().parent.parent
 TODAY = date(2026, 12, 23)
@@ -2584,3 +2585,23 @@ def test_the_text_states_what_judged_a_call_only_when_review_is_all_it_needs(
 
     assert review[1:] == [f"    Judged against {NEW} (the call's own model)"]
     assert passed[1:] == []
+
+
+def test_a_change_through_a_directory_name_reads_that_package_again(tmp_path):
+    # No import spells `settings`: the changing file's own directory does.
+    files = {
+        "app/__init__.py": "",
+        "app/settings/__init__.py": _caller(ASKS["number"]),
+        "app/settings/override.py": "import app\napp.settings.TEMP = 1\n",
+    }
+
+    assert _results(tmp_path, files) == {"app/settings/__init__.py": "needs_review"}
+
+
+@pytest.mark.parametrize(
+    ("broken", "read"),
+    [("def ask(:\n", []), ("client.messages.create(\n", None)],
+    ids=["no call named", "call named"],
+)
+def test_a_file_that_does_not_parse_matters_only_if_it_names_a_call(broken, read):
+    assert python_calls(broken) == read

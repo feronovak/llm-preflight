@@ -1402,3 +1402,11 @@ def test_migrate_needs_no_prompt_to_give_its_verdict(
 
     assert code == expected
     assert "gpt-4" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("key", ["repetitions", "warmups"])
+def test_a_wrong_count_is_repeated_in_the_refusal(key):
+    with pytest.raises(ValueError) as refusal:
+        validate_config_shape({**_base(), key: "3"})
+
+    assert str(refusal.value) == f"'{key}' must be a non-negative integer, got \"3\""

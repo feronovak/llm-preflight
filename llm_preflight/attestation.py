@@ -170,17 +170,20 @@ def attest_result(
     config_path: Path | None,
     environ: Mapping[str, str],
     today: date,
-) -> tuple[dict[str, Any], str | None]:
-    """Read a saved result and its config; return their record and, for a local
-    record, why it carries no GitHub Actions run identity."""
+) -> tuple[dict[str, Any], str | None, str | None]:
+    """Read a saved result and its config; return their record, why a local
+    record carries no GitHub Actions run identity, and the config path the
+    result recorded. The result is read once: it can be a pipe."""
     result_bytes = result_path.read_bytes()
     result = json.loads(result_bytes.decode("utf-8"))
     if not isinstance(result, dict):
         raise ValueError("result must be a JSON object")  # noqa: TRY004
     named = config_path is not None
+    source = result.get("source_config_path")
+    if not isinstance(source, str) or not source:
+        source = None
     if config_path is None:
-        source = result.get("source_config_path")
-        if not isinstance(source, str) or not source:
+        if source is None:
             raise ValueError(
                 "result does not record its config path; pass --config CONFIG"
             )
@@ -201,7 +204,7 @@ def attest_result(
     ran = result.get("source_config_sha256")
     if named or (ran is not None and ran != source_digest(config_path)):
         _require_config_that_ran(config_path, record)
-    return record, local_reason
+    return record, local_reason, source
 
 
 def _require_config_that_ran(config_path: Path, record: Mapping[str, Any]) -> None:

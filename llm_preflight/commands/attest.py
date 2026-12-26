@@ -3,11 +3,9 @@
 from __future__ import annotations
 
 import contextlib
-import hashlib
 import json
 import os
 from pathlib import Path
-from typing import Any
 
 from .. import retirements as retirement_data
 from ..attestation import attest_result, default_record_path
@@ -43,14 +41,14 @@ def attest_main(argv: list[str]) -> None:
     _refuse_replacing(output, args.result, "the result itself")
     if output.exists() and not args.force:
         raise ValueError(f"{output} already exists; refusing to overwrite it")
-    record, local_reason = attest_result(
+    record, local_reason, recorded = attest_result(
         args.result,
         config_path=args.config,
         environ=os.environ,
         today=retirement_data.today_utc(),
     )
     if output.exists():
-        _refuse_replacing_config(output, args.config, args.result, record)
+        _refuse_replacing_config(output, args.config, recorded)
     common.write_json(output, record, force=args.force)
     if args.json:
         print(
@@ -75,22 +73,11 @@ def _refuse_replacing(output: Path, source: Path | None, role: str) -> None:
 
 
 def _refuse_replacing_config(
-    output: Path, given: Path | None, result: Path, record: dict[str, Any]
+    output: Path, given: Path | None, recorded: str | None
 ) -> None:
     role = "the benchmark config"
     _refuse_replacing(output, given, role)
-    if not result.is_file():
-        # A pipe cannot be read again for the recorded path; the record has the
-        # digest of the config it was built from.
-        digest = record["subject"][0]["digest"]["sha256"]
-        if (
-            output.is_file()
-            and hashlib.sha256(output.read_bytes()).hexdigest() == digest
-        ):
-            raise ValueError(f"{output} is {role}; refusing to replace it")
-        return
-    recorded = json.loads(result.read_text(encoding="utf-8")).get("source_config_path")
-    if not isinstance(recorded, str) or not recorded:
+    if not recorded:
         return
     # With --config, the recorded path is not otherwise opened: do not reach
     # another host for it, nor fail on one this user cannot check.

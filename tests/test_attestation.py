@@ -509,21 +509,77 @@ def test_attest_reads_a_piped_result_once(monkeypatch, capsys, tmp_path):
     assert json.loads((tmp_path / "proof.json").read_text())["_type"] == STATEMENT
 
 
+@pytest.mark.parametrize("flags", [(), ("--config", "copy.json")])
 def test_attest_force_of_a_piped_result_never_replaces_the_config(
-    monkeypatch, capsys, tmp_path
+    monkeypatch, capsys, tmp_path, flags
 ):
     monkeypatch.chdir(tmp_path)
     config = _config(tmp_path)
     _result(tmp_path, config)
+    (tmp_path / "copy.json").write_bytes(config.read_bytes() + b"\n")
     before = config.read_bytes()
 
     code, _, err = _run_piped(
-        monkeypatch, capsys, tmp_path, "--output", "benchmark.json", "--force"
+        monkeypatch,
+        capsys,
+        tmp_path,
+        *flags,
+        "--output",
+        "benchmark.json",
+        "--force",
     )
 
     assert code == 2
     assert "is the benchmark config; refusing to replace it" in err
     assert config.read_bytes() == before
+
+
+def test_attest_force_of_a_piped_result_replaces_a_copy_of_the_config(
+    monkeypatch, capsys, tmp_path
+):
+    """Only the file itself is the config, as only the file itself is the result."""
+    monkeypatch.chdir(tmp_path)
+    config = _config(tmp_path)
+    _result(tmp_path, config)
+    (tmp_path / "copy.json").write_bytes(config.read_bytes())
+
+    code, _, err = _run_piped(
+        monkeypatch, capsys, tmp_path, "--output", "copy.json", "--force"
+    )
+
+    assert code == 0, err
+
+
+def test_attest_force_reads_the_result_only_once(monkeypatch, capsys, tmp_path):
+    """Reopening `/dev/stdin` can give nothing back, as it keeps the position."""
+    monkeypatch.chdir(tmp_path)
+    _result(tmp_path, _config(tmp_path))
+    (tmp_path / "proof.json").write_text("{}")
+    reads = []
+
+    def once(read, empty):
+        def reader(path, *args, **kwargs):
+            if path.name != "run.json":
+                return read(path, *args, **kwargs)
+            reads.append(path)
+            return read(path, *args, **kwargs) if len(reads) == 1 else empty
+
+        return reader
+
+    monkeypatch.setattr(Path, "read_bytes", once(Path.read_bytes, b""))
+    monkeypatch.setattr(Path, "read_text", once(Path.read_text, ""))
+
+    code, _, err = _run(
+        monkeypatch,
+        capsys,
+        "attest",
+        "results/run.json",
+        "--output",
+        "proof.json",
+        "--force",
+    )
+
+    assert code == 0, err
 
 
 @pytest.mark.parametrize("recorded", ["locked/benchmark.json", r"\\host\share\b.json"])

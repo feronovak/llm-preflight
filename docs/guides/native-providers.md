@@ -169,8 +169,8 @@ only; no live request has been made against it.
   mode. For your own prompts, set
   `request.provider_options.meta.response_format`; that setting does not reach a
   built-in test with its own `provider_options`.
-- `catalog init` includes a Meta source that lists models matching `^muse-`
-  from `GET /v1/models`.
+- A `discovery` source with provider `meta` lists models from `GET /v1/models`;
+  `"include": "^muse-"` keeps the Muse models.
 - A Muse model reached through OpenRouter or `openai_compatible` is not priced
   from this snapshot, and the Meta request checks above do not apply to it.
 
@@ -220,11 +220,11 @@ route, which must be `https` and end `/openai/v1`, for example
 - Entra ID sign-in is not supported; use a resource key.
 - The `foundry` provider is not yet live-smoked: it is tested with mocked
   fixtures only, so a real Foundry resource may still reveal differences.
-- `init --template provider --provider foundry` and `init --interactive` refuse,
+- `init --template provider --provider foundry` refuses,
   because a starter cannot know your resource URL; copy the example and set
-  `base_url`. `catalog init --providers foundry` refuses as for `zai`.
+  `base_url`.
 - `deployment` and `deployment_type`, when set, are part of the route
-  fingerprint, `--replay` and `models approve`; configs without it hash as before.
+  fingerprint and `--replay`; configs without it hash as before.
 
 ## Amazon Bedrock
 
@@ -265,9 +265,9 @@ and no model listing, so the model ID is entered explicitly.
   Region in `base_url` must match.
 - The `bedrock` provider is not yet live-smoked: it is tested with mocked
   fixtures only, so a real Bedrock endpoint may still reveal differences.
-- `init --template provider --provider bedrock` and `init --interactive` refuse,
+- `init --template provider --provider bedrock` refuses,
   because a starter cannot know your Region; copy the example and set
-  `base_url`. `catalog init --providers bedrock` refuses as for `foundry`.
+  `base_url`.
 
 ## Amazon Ergo
 
@@ -425,8 +425,8 @@ that reports writes has an unknown cost. See [current snapshots](current-snapsho
 
 ## Discovery and other entry points
 
-`catalog init` includes Kimi, MiniMax, Mistral, Meta and Cohere metadata sources.
-Their metadata is a candidate for review, not a successful probe or approval.
+`discovery` reads Kimi, MiniMax, Mistral, Meta and Cohere metadata.
+That metadata is a candidate for review, not proof of access or approval.
 Cohere discovery filters Chat models and follows bounded pagination. Z.ai uses
 configured native models; no metadata discovery endpoint is integrated.
 

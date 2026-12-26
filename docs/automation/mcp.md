@@ -110,8 +110,7 @@ means the plan was produced and breaks no limit in `budget_limits.violations`
 it does not mean a model passed. To exercise the mock,
 call `run_preflight` with the same config and inspect its structured decision:
 its local test passes, but `decision.state` remains `inconclusive` because no
-live provider was tested. The [CLI walkthrough](../guides/interactive-runs.md#cli-json-communication)
-shows the equivalent JSON exchange.
+live provider was tested.
 
 ## Start in a repository with no benchmark config
 
@@ -395,7 +394,7 @@ The server exposes nine tools.
 |---|---|---|
 | `audit_source` | Audits literal model IDs under an optional workspace-relative `path` (default: the workspace) and returns the CLI `--audit-source --json` object with secret-like strings redacted, the decision as the first text line, `references`, `findings` and `call_sites` each cut to the 25 most severe and `unresolved` to 25 when longer than 25; `all: true` returns every one; an optional `to` model ID judges every checked call of its provider against that model. See [Start in a repository with no benchmark config](#start-in-a-repository-with-no-benchmark-config). Needs no benchmark config. | Never contacts a provider or loads credentials. |
 | `validate_config` | Validates one benchmark configuration's structure and runs the same native request checks as the CLI `--doctor`. It returns `ok: false` and a `checks` entry (`ok`, `model`, `message`) for each model whose planned request a native check refuses, such as `claude-opus-4-5-20251101` with `inference_geo`. A profile selection or request plan error (such as an unknown `profiles` name) is also reported in `checks`, as `--doctor` reports it; `checks` is empty when `ok` is true. A refused config is a normal result, not a tool error. A `warmups`, `repetitions` or `suite_repetitions` that is negative, `null` or not a number is a tool error that names the field. Like `--doctor`, it does not evaluate `validation_fixtures`; prove them with the CLI `--contract-check`. `run_preflight` refuses a config whose fixtures fail. | Never contacts a provider or loads credentials. |
-| `dry_run_plan` | Returns the same plan as the CLI `--dry-run --json` (models, tests, redacted request, cost plan, `models[].base_url` masked to scheme and host[:port] with any path, query or userinfo shown as `/[REDACTED]` and an exact public provider route kept (a base URL that is not http(s) with a plain host prints as `[REDACTED]`), per-model `smoke_eligibility`, `retirements`, configuration warnings, `pricing_warnings` including `owner_price_ignored` for an owner price the snapshot replaced) plus `ok`, `pricing_ledger`, and `pricing_fingerprint`. A config with `prompts` but no `prompt` and no `profiles` is a tool error (`select a custom prompt before running the benchmark`): no tool takes a prompt name, so set `profiles` to the prompts to run. | Never contacts a provider or loads credentials. |
+| `dry_run_plan` | Returns the same plan as the CLI `--dry-run --json` (models, tests, redacted request, cost plan, `models[].base_url` masked to scheme and host[:port] with any path, query or userinfo shown as `/[REDACTED]` and an exact public provider route kept (a base URL that is not http(s) with a plain host prints as `[REDACTED]`), `retirements`, `configuration_warnings`, `pricing_warnings` including `owner_price_ignored` for an owner price the snapshot replaced) plus `ok`, `pricing_ledger`, and `pricing_fingerprint`. A config with `prompts` but no `prompt` and no `profiles` is a tool error (`select a custom prompt before running the benchmark`): no tool takes a prompt name, so set `profiles` to the prompts to run. | Never contacts a provider or loads credentials. |
 | `run_preflight` | Runs the configured benchmark. The result masks each `base_url` as `--dry-run --json` does. A live run is saved in the workspace and `result_path` names the file. | A live-provider run requires explicit paid-run confirmation. |
 | `diff_baseline` | Compares two saved result artifacts. `ok` is `false` on a regression or when the current result's own decision is `fail`. | Never contacts a provider. |
 | `verify` | Reports a record's integrity and freshness separately and returns the CLI `verify --json` object, with its first text line. | Never contacts a provider or loads credentials. |
@@ -523,7 +522,7 @@ totals from `counts` and say the list is cut.
    prompt and response contract. Prove its fixtures with `--contract-check`.
 2. Ask the agent to run `validate_config` after an LLM-related change. It checks structure and runs the native request checks `--doctor` runs; report `checks` when `ok` is false.
 3. Ask it to run `dry_run_plan` and report models, request count, estimated
-   cost, every non-eligible `smoke_eligibility` reason, and the `retirements`
+   cost, every `configuration_warnings` entry, and the `retirements`
    decision: `fail` means a selected model is retired, `inconclusive` means one is retiring, its snapshot row is stale, or it is an `alias_unmapped`. The tool's `ok` stays `true` for a
    retired model; it only says the plan breaks no limit, so read
    `retirements.decision` instead. `ok: false` means a limit is broken: report

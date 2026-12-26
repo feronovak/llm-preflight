@@ -28,11 +28,9 @@ directional and do not establish a universal model ranking.
 ## Stopped and unsaved runs
 
 This applies to the benchmark command (`llm-preflight CONFIG`, also with
-`--quick`, `--replay` and `--interactive`), `canary run`, `migrate --run`, the
-paid check of `retirement-pr`, `catalog probe` and a live MCP `run_preflight`. A
-stopped or unsaved `canary run` writes no fingerprint, and a stopped or unsaved
-paid check writes no pull request body. `catalog probe` keeps each finished
-answer in its capability ledger. Over MCP the output directory is `results/` in
+`--quick` and `--replay`), `migrate --run`, the paid check of `retirement-pr`
+and a live MCP `run_preflight`. A stopped or unsaved paid check writes no pull
+request body. Over MCP the output directory is `results/` in
 the workspace, and a result that cannot be saved comes back in a tool error, not
 on standard output with exit 2; see
 [MCP paid runs](../automation/mcp.md#discover-the-safe-workflow).
@@ -62,8 +60,7 @@ result adds:
 Its `decision` is `inconclusive` with `reason_code` `run_cancelled`, and
 `cost_confidence` is never `complete`. Finished samples are recorded as usual. A
 model that no request was sent to can be missing from `models`. `--diff` and
-`--baseline` answer `ok: false` for a stopped result, and `models approve`
-refuses it. A signal that arrives after the last reply is still recorded when it
+`--baseline` answer `ok: false` for a stopped result. A signal that arrives after the last reply is still recorded when it
 comes before the result is built. A later one is not recorded; the command still
 exits 130 or 143.
 
@@ -77,25 +74,16 @@ cut-off file.
 ## Dry-run plan fields
 
 `llm-preflight CONFIG --dry-run --json` prints a plan instead of a result and
-does not create an artifact. Its additive `smoke_eligibility` field contains a
-summary (`discovered`, `needs_review`, and `eligible`) and one entry per
-resolved model. Each entry has `provider`, `model`, `catalog_type`, `eligible`,
-and a stable `reason`: `eligible`, `catalog_evidence_required`,
-`probe_required`, `adapter_evidence_required`, `incompatible_catalog_type`,
-`unknown_pricing`, `undated_pricing`, `stale_pricing`, or
-`bounded_limits_required`. Agents must use this evidence rather than infer
-whether a newly discovered ID is safe to include in a paid smoke.
-Eligibility confirms that request and cost caps exist; it is not a cost
-estimate. The plan's `budget_limits` object holds the configured `max_requests`
+does not create an artifact. A model that is not a text model gets a
+`configuration_warnings` entry, because a live run refuses it. The plan's `budget_limits` object holds the configured `max_requests`
 and `max_estimated_cost_usd` (each `null` when unset) and `violations`, the
 refusals the paid-run budget gate would give for this config, in its order:
 incomplete pricing under `require_current_pricing`, possible requests above
 `max_requests`, an unknown cost under a cost cap, and a maximum estimated cost
 above the cap. A non-interactive `--dry-run` prints the plan, then exits 2 with
 the first violation's message, and writes no approval receipt; the MCP
-`dry_run_plan` tool returns the plan with `ok: false`. The interactive preview
-only shows the violations. `budget_limits` is part of the plan an approval
-receipt hashes. The plan's `pricing_warnings` list also carries `owner_price_ignored`, one entry per model whose owner price field the bundled official snapshot replaced (the same warning appears in `--doctor` and the interactive preview); a saved run result's `pricing_warnings` does not.
+`dry_run_plan` tool returns the plan with `ok: false`. `budget_limits` is part of the plan an approval
+receipt hashes. The plan's `pricing_warnings` list also carries `owner_price_ignored`, one entry per model whose owner price field the bundled official snapshot replaced (the same warning appears in `--doctor`); a saved run result's `pricing_warnings` does not.
 
 Each `models[].base_url` in this JSON prints
 only scheme and host[:port]. A path, query, userinfo or `;` parameter prints as
@@ -125,44 +113,13 @@ that answers its requests. It is part of the plan an approval receipt hashes.
 
 An overlay price has `pricing_metadata.source` `models overlay`.
 
-## Canary fingerprint and baseline files
-
-`canary run --fingerprint-out` writes a `llm-preflight-canary-fingerprint`
-file (`schema_version` 1): `contract` (`validator_version`, `contract_sha256`,
-`routes_sha256`, `selection_sha256`, `prompts`, `repetitions`) and `routes`, a
-map from `provider/model` to `verdict`, `observed_model` and `cases`; `models`
-entries that share provider and model are keyed `provider/model (name)`, with
-the entry's name masked and made printable. Each case
-holds `samples`, `ok`, `failures`, `valid_rate`, `fenced_rate`, `format`,
-`keys`, `labels` (label to share), `latency_p50_seconds`, `input_tokens_p50`
-and `output_tokens_p50`. A baseline is the same file with a `tolerance` object
-(`canary accept` writes the defaults). Neither holds response or prompt text;
-key paths and declared labels are the shape of a response, not its content.
-`canary compare` and `canary run --format json` report `verdict` (`stable`,
-`drift`, `inconclusive`), `changes` (route, case, field, baseline, current,
-tolerance), `reasons` and, for a run that sent its requests, `status`.
-
-## Standing approval and ledger files
-
-`canary approve` writes a `llm-preflight-standing-approval` file (`schema_version`
-1): `plan_sha256`, `contract_sha256`, `routes_sha256`, `selection_sha256`,
-`bounds` (`possible_requests_per_run`, `maximum_estimated_cost_usd_per_run`,
-`period` `calendar-month-utc`, `period_max_requests`, `period_ceiling_usd`,
-`period_max_runs`), `created_at`, `expires_at`, `note`,
-`recorded_human_approval: true` and `authorizes_paid_run: false`. `created_at`
-also fixes the UTC date the plan is built for when the approval is checked. Its ledger is a
-`llm-preflight-canary-ledger` file (`schema_version` 1): `approval_sha256` (the
-digest of the approval's canonical JSON) and `months`, a map from `YYYY-MM` (UTC)
-to `runs`, `requests` and `max_estimated_cost_usd` (a decimal string). Neither
-file is a result and neither holds response or prompt text.
-
 A result masks every `base_url` the same way: `models[].base_url` and each
 `base_url` under `source_config` (run `--json`, the saved result files and the MCP
 `run_preflight` result). A host-name token stays visible, so keep credentials
 in environment variables. `provenance.routes_sha256` and the other hashes are
 computed from the unmasked route, so two routes that mask alike still differ.
-`--replay` and `models approve` copy a route from a result into a runnable
-config: when a result masks it, they restore it from the config named by
+`--replay` copies a route from a result into a runnable
+config: when a result masks it, it is restored from the config named by
 `source_config_path` as that file is now, not as it ran (an edited route with
 the same masked value is used as written), and stop with exit 2 when that config is missing or does
 not name exactly one matching route. A result saved before 2.24.0 holds the
@@ -190,7 +147,7 @@ like a config.
 |---|---|
 | `run_id`, `timestamp`, `benchmark` | Unique run identifier, UTC timestamp, and config name. |
 | `prompt_name`, `prompt_sha256`, `prompt_chars` | Selected custom-prompt name when applicable, plus safe prompt identity metadata. |
-| `selection` | The run flags that shaped the config, by name only: `prompt` (`--prompt`), `tests` (`--tests` or `--profiles`, with legacy names mapped, each once, sorted and comma-joined), `environment` (`--env`), `migration_check` (`--migration-check`) and `smoke` (`--smoke`), plus `repetitions`, how many times the run sent each prompt (`suite_repetitions` for test profiles, `repetitions` otherwise; 1 under `--smoke`). Unused flags are `null` or `false`. An env file only supplies credentials, so neither its path nor its contents appear. Results written before 2.22.0 do not have it. |
+| `selection` | The run flags that shaped the config, by name only: `prompt` (`--prompt`), `tests` (`--tests`, with legacy names mapped, each once, sorted and comma-joined), `environment` (`--env`), `migration_check` (`--migration-check`) and `smoke` (`--smoke`), plus `repetitions`, how many times the run sent each prompt (`suite_repetitions` for test profiles, `repetitions` otherwise; 1 under `--smoke`). Unused flags are `null` or `false`. An env file only supplies credentials, so neither its path nor its contents appear. Results written before 2.22.0 do not have it. |
 | `selection_sha256` | The hash of the raw selection, taken before the result is redacted: the same flags and `repetitions`, with strings under credential names masked and every other word kept. The gate compares this hash, not the stored names, so prompt names such as `sk-alpha` and `sk-beta` do not match. Results written before 2.22.0 do not have it. |
 | `ci` | The GitHub Actions run the check ran in, read from the environment when the run started: `repository`, `workflow`, `runId`, `runAttempt`, `commit` and `serverUrl`, from `GITHUB_REPOSITORY`, `GITHUB_WORKFLOW`, `GITHUB_RUN_ID`, `GITHUB_RUN_ATTEMPT`, `GITHUB_SHA` and `GITHUB_SERVER_URL`. Names and numbers only, never a token. `null` outside GitHub Actions or when the set is incomplete or malformed. Results written before 2.22.0 do not have it. |
 | `settings` | Repetitions, warmups, concurrency, timeout, selected profiles, and `request`. Under `--tests`, `settings.request` and the dry-run request stay the parent request after top-level presets. A profile's own request and presets are not copied into those fields. The options sent with each prompt are the per-prompt `request_sha256`. Under `--prompt`, `settings.request` and the dry-run request are that merged send. `preset_output_limit` is `true` when a top-level preset filled `request.max_output_tokens`, so `--replay` lets the preset fill it again. |
@@ -207,9 +164,8 @@ like a config.
 | `provenance` | Secret-safe evidence identity. It includes versioned hashes of the effective configuration, contract, and resolved routes; reuses the pricing fingerprint; records per-prompt hashes and declared request/cost caps; and combines these in `evidence_sha256`. It never exposes routes, headers, prompts, or secrets through this field. `provenance.prompts` lists the prompts the run sent, each once, and nothing else. A profile run lists every case of the selected profiles (a custom prompt is one case under its own name) and not the top-level prompt. Any other run lists only its top-level prompt, or under `--prompt` only the selected prompt; the configured `prompts` list is not listed when it did not run. Each entry has `name`, `sha256` and `chars` of the prompt text, and `request_sha256`, a canonical hash of the request options sent with it: the run's `request` (or the default `temperature` 0 and `max_output_tokens` 256), merged with a test's own `request` and expanded `presets`. A built-in test's presets expand into its own request, which replaces those keys of the run request, a `provider_options` object as a whole, except that a run with a Mistral Large 4 route keeps the run request's `provider_options.mistral.top_p` in it. A custom prompt's request replaces those keys, then its presets fill only keys left unset. A custom prompt's `provider_options` object replaces that dict, and top-level presets fill only the defaults the prompt left unset. The hash also includes its `system_prompt`. Runtime-only keys are left out, strings (and `null`) under credential key names such as `api_key` or `Authorization` are masked, everything else, including an object, list, number or boolean under such a name, is hashed as written, and each input image counts by its content digest and MIME type, never its path. A `name` that looks like a key, such as `sk-greeting`, is stored redacted and hashed as stored. |
 | `decision` | Additive agent decision object with its own `decision.schema_version`. It exposes `pass`, `fail`, or `inconclusive`, an exact safe next command, and verbatim blocking warnings. See [Agent decision contract](decision.md). |
 | `source_config` | Redacted input configuration, retained for replay and audit. |
-| `capability_probe` | `true` on a `catalog probe` result, absent otherwise. Its `decision` is never `pass` or `fail`. |
 | `source_config_path` | Absolute source configuration path when available; `--replay` uses its adjacent `.env.production` by default when the config there can be read (see above). |
-| `source_config_sha256` | Digest of that config as written when the run read it, with the bytes of each `prompt_file` and input image path it names inside its folder. Credential strings are masked. Formatting and key order do not change it. `attest` uses it to see whether the file changed since the run. Absent from a result without a recorded config, from `canary run`, and from results of earlier versions. |
+| `source_config_sha256` | Digest of that config as written when the run read it, with the bytes of each `prompt_file` and input image path it names inside its folder. Credential strings are masked. Formatting and key order do not change it. `attest` uses it to see whether the file changed since the run. Absent from a result without a recorded config and from results of earlier versions. |
 
 ## Model result
 
@@ -458,7 +414,7 @@ matches.
 `attest --json` prints `path`, `record` and `origin_reason`, which says why
 a record is local and is `null` for a GitHub Actions record.
 
-`verify`, `gate` and the card read a record file of at most 1 MiB, nested at
+`verify` and `gate` read a record file of at most 1 MiB, nested at
 most 64 levels deep; any other file is refused before it is judged.
 
 ### Verify JSON
@@ -484,8 +440,8 @@ separate objects; neither implies the other.
   `absent`). Each subject is looked up relative to the working directory, then
   beside the record. A result that `differs` breaks integrity; a config that
   differs is reported only, because a later edit does not make the record
-  dishonest. Only `verify` and the card, which ask about a specific result
-  file, compare subjects; the gate never reads them, because a pull request
+  dishonest. Only `verify`, which asks about a specific result
+  file, compares subjects; the gate never reads them, because a pull request
   controls the files in its tree.
 - `freshness`: `state` (`fresh`, `stale`, `superseded` or `unknown`),
   `checked_at`, `age_days`, `max_age_days`, `valid_until` and
@@ -507,7 +463,7 @@ separate objects; neither implies the other.
 `llm-preflight gate [CONFIG] --records PATH... --json` decides offline whether
 the current tree has a fresh passing record. It fingerprints `CONFIG` as a run
 under the gate's selection flags would record it (`--env`, `--smoke`,
-`--prompt`, `--tests` or `--profiles`, `--migration-check`; by default a
+`--prompt`, `--tests`, `--migration-check`; by default a
 default run),
 with no credentials and no provider request, and reads each record file and
 every `*.preflight.json` under each directory.

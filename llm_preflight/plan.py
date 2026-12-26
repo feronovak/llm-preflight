@@ -31,7 +31,7 @@ from .config import (
     select_test_profiles,
 )
 from .contracts import DEFAULT_REQUEST, profile_request_options
-from .eligibility import smoke_eligibility_report
+from .eligibility import text_smoke_warnings
 from .presets import preset_warnings
 from .pricing import (
     annotate_coverage,
@@ -161,10 +161,10 @@ def dry_run_plan(
             today,
             require_current_pricing=bool(config.get("require_current_pricing")),
         ),
-        "smoke_eligibility": smoke_eligibility_report(models, config, today),
         "retirements": retirements,
         "configuration_warnings": [
             *preset_warnings(config, models),
+            *text_smoke_warnings(models),
             *discovery_notes,
         ],
         "presets": config.get("presets", []),

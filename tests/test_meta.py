@@ -298,21 +298,6 @@ def test_catalog_discovery_for_meta(monkeypatch):
     }
 
 
-def test_catalog_watch_meta_preset(tmp_path, monkeypatch):
-    workspace = tmp_path / "ws"
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(
-        sys,
-        "argv",
-        ["llm-preflight", "catalog", "init", str(workspace), "--providers", "meta"],
-    )
-    main()
-    watch = json.loads((workspace / "watch.json").read_text())
-    assert watch["discovery"] == [
-        {"provider": "meta", "include": "^muse-", "limit": 20}
-    ]
-
-
 @pytest.mark.parametrize(
     "name", ["LLM_GATEWAY_PRODUCTION_KEY", "LLM_PREFLIGHT_ANTHROPIC_KEY"]
 )
@@ -324,26 +309,6 @@ def test_redaction_masks_llm_prefixed_key():
     key = "LLM_12_" + "a1B2c3D4" * 3
     assert redact_secrets(f"bad key {key} rejected") == "bad key [REDACTED] rejected"
     assert re.search("LLM_", redact_secrets("LLM_ is a prefix")) is not None
-
-
-def test_init_interactive_writes_a_meta_starter(tmp_path, monkeypatch):
-    path = tmp_path / "meta.json"
-    answers = iter([str(path), "meta", "muse-spark-1.3", "MODEL_API_KEY", ""])
-    monkeypatch.setattr("builtins.input", lambda _prompt: next(answers))
-    monkeypatch.setattr(
-        sys,
-        "argv",
-        ["llm-preflight", "init", "--template", "provider", "--interactive"],
-    )
-    main()
-    assert json.loads(path.read_text())["models"] == [
-        {
-            "name": "meta-muse-spark-1.3",
-            "provider": "meta",
-            "model": "muse-spark-1.3",
-            "api_key_env": "MODEL_API_KEY",  # pragma: allowlist secret
-        }
-    ]
 
 
 META_ROUTE = "https://api.meta.ai/v1"
@@ -395,27 +360,6 @@ def replayed_route(monkeypatch, path):
 def test_replay_restores_a_meta_route_saved_masked(tmp_path, monkeypatch):
     path = saved_result(tmp_path, [META_ROUTE])
     assert replayed_route(monkeypatch, path) == META_ROUTE
-
-
-def test_models_approve_restores_a_meta_route_saved_masked(tmp_path, monkeypatch):
-    path = saved_result(tmp_path, [META_ROUTE])
-    approved = tmp_path / "approved.json"
-    monkeypatch.setattr(
-        sys,
-        "argv",
-        [
-            "llm-preflight",
-            "models",
-            "approve",
-            "openai_compatible:muse-spark-1.3",
-            "--from",
-            str(path),
-            "--approved",
-            str(approved),
-        ],
-    )
-    main()
-    assert json.loads(approved.read_text())["models"][0]["base_url"] == META_ROUTE
 
 
 def test_replay_refuses_a_masked_meta_route_that_two_routes_match(tmp_path):

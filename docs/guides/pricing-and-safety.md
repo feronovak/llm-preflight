@@ -131,12 +131,6 @@ It also counts one completion per request: `n`, `best_of` and Gemini's
 `generationConfig.candidateCount` cannot ask for more, and
 `generationConfig.candidate_count` is refused.
 
-A catalogue probe is different from a benchmark: it sends one minimal request
-only after explicit confirmation, to establish whether a selected text candidate
-has a usable provider adapter. It may be charged. The local capability ledger
-stores the outcome and safe request shape, not response text; a changed provider
-fingerprint expires the prior probe result.
-
 ## Pricing confidence
 
 OpenRouter pricing comes from its live catalog and is labelled `openrouter
@@ -170,10 +164,11 @@ an error. The [configuration schema](../reference/configuration-schema.md#models
 lists the keys.
 
 In a tier list in use, only the last tier may leave out `up_to_input_tokens` or
-set it to `null`, and each limit must be a whole number of one or more, higher
-than the one before it. Otherwise a later tier would never be read and the cost
-limit could pass, so the list is refused like a wrong price. Above a last tier's
-limit, the model's own rates apply.
+set it to `null`, and each limit must be higher than the one before it.
+Otherwise a later tier would never be read and the cost limit could pass, so the
+list is refused like a wrong price, and `--doctor` exits 1. A limit that is not
+a whole number of one or more, such as `0`, is a config error like a wrong type,
+and `--doctor` exits 2. Above a last tier's limit, the model's own rates apply.
 
 A `null` input or output rate in a tier leaves the model unpriced, also when the
 model has its own input and output prices. `--pricing-check` reports `unknown`
@@ -244,31 +239,6 @@ evidence for your route. Do not advance the date without checking the source:
 }
 ```
 
-### Standing approval and monthly ledger
-
-A receipt from `--approval-receipt` bounds one run and does not limit how often
-it is used. For a run that repeats on a schedule, record a standing approval
-with `llm-preflight canary approve` ([CLI reference](../reference/cli.md#standing-approval-for-scheduled-runs)).
-It caps spend per UTC calendar month by a USD ceiling and a request count,
-expires after at most 12 months, and is void when the plan, contract, routes,
-selection or any bound changes, including a package upgrade that changes the
-plan. `approve` sends no request.
-
-The digest covers the plan as built on the approval's UTC creation date, so a
-retirement date passing does not void it. Review dates are not part of the
-[plan hash](../automation/change-plans.md#what-the-plan-hash-covers), so a data
-refresh that only moves them does not void it either. A change to prices, including a scheduled price change taking effect, to models,
-requests or tests does. Each run still applies its own pricing checks on the
-day it runs.
-
-A run that uses a standing approval is counted in a ledger file
-(`canary.ledger.json`) bound to the approval's digest, with one entry per month
-(`runs`, `requests`, `max_estimated_cost_usd`). The entry is written before the
-run's first request, so a crashed run still counts. A missing ledger refuses
-the run; only an explicit start creates one, and never over an existing file. A
-ledger that is malformed, belongs to another approval, or has no room left for
-one more worst-case run refuses too. The counts reset in the next UTC month.
-
 `migrate --run` spends only after a recorded approval receipt matches the plan built from the candidate file, the plan has a maximum cost, and the budget check passes; otherwise it loads no env file and calls no provider. The receipt bounds each run, not their total: until it expires, every `--run` on the same candidate spends up to `maximum_estimated_cost_usd` again. For a single run, choose a short `--approval-expires-at` or delete the receipt afterwards.
 
 Run `--dry-run` or `--pricing-check` after pricing edits. The coverage report
@@ -303,7 +273,7 @@ incomplete evidence. Token subtotals must be read alongside `usage_coverage`.
 A price from your
 [models data file](../reference/configuration.md#your-own-model-rows) replaces
 the bundled row, is labelled `models overlay`, and goes stale after 30 days like
-a bundled one. `canary` and `retirement-pr` ignore the file, so it cannot lower
+a bundled one. `retirement-pr` ignores the file, so it cannot lower
 the maximum cost an approval binds.
 
 ## Snapshot verification
@@ -338,8 +308,7 @@ by an `api_key_env` (at least eight characters) once a request or catalog discov
 reads it, so a provider error that echoes a key without a known prefix is masked in
 saved results, reports and MCP output, and it masks a bare `Bearer` token of 16 or
 more characters. `--dry-run --json`, the MCP `dry_run_plan` tool, run `--json`,
-saved results, the MCP `run_preflight` result, `--catalog` output and an
-interactive plan export print a model's `base_url` as scheme and host[:port], with
+saved results, the MCP `run_preflight` result and `--catalog` output print a model's `base_url` as scheme and host[:port], with
 any path, query, userinfo or parameter shown as `/[REDACTED]`; an exact public
 provider route stays. A token in a host name stays visible. A base URL that is not http(s) with a plain host (for example
 `https://host;tok=1`) prints as `[REDACTED]`. Prompts, model metadata, and retained failed responses can

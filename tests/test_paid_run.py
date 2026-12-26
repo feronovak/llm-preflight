@@ -12,7 +12,7 @@ import sys
 import textwrap
 import threading
 import time
-from datetime import date, datetime, timezone
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
@@ -273,8 +273,6 @@ def test_cancelled_result_is_never_pass(monkeypatch, tmp_path):
     assert result["total_estimated_cost_usd"] is None
     assert compare.compare_results(result, result)["ok"] is False
     assert "**Decision:** inconclusive" in reporting.render_job_summary(result)
-    card = reporting.render_card_svg(result, today=date(2026, 12, 25))
-    assert "The run was stopped" in card
     for text in (reporting.console_report(result), reporting.report(result)):
         assert "inconclusive" in text
         assert "STOPPED" in text
@@ -336,9 +334,6 @@ def test_cancelled_result_is_never_pass_downstream(monkeypatch, tmp_path, stoppe
     assert (predicate["result"] == "PASSED") is not stopped
     gate = _cli(monkeypatch, "gate", str(path), "--records", str(record.parent))
     assert (gate == 0) is not stopped
-    approve = ["models", "approve", "openai_compatible:m", "--from", str(saved)]
-    assert (_cli(monkeypatch, *approve) == 0) is not stopped
-    assert (tmp_path / "benchmark.approved.json").exists() is not stopped
 
 
 @pytest.mark.parametrize("save", [True, False])
@@ -614,7 +609,6 @@ def test_every_paid_command_uses_one_entry():
     direct = {"run_benchmark", "benchmark_run_lock", "save_result", "create_client"}
     sources = [
         *sorted((ROOT / "llm_preflight" / "commands").glob("*.py")),
-        ROOT / "llm_preflight" / "catalog_probe.py",
         ROOT / "llm_preflight" / "migrate.py",
         ROOT / "llm_preflight" / "retirement_pr.py",
     ]
@@ -627,7 +621,7 @@ def test_every_paid_command_uses_one_entry():
         if "paid_run" in names:
             entry.append(source.name)
 
-    assert entry == ["canary.py", "migrate.py", "run.py", "catalog_probe.py"]
+    assert entry == ["migrate.py", "run.py"]
 
 
 def test_quick_ignores_replay(monkeypatch, tmp_path, capsys):
@@ -646,13 +640,3 @@ def test_quick_ignores_replay(monkeypatch, tmp_path, capsys):
 
     assert code == 3
     assert json.loads(capsys.readouterr().out)["benchmark"] == "quick"
-
-
-def test_error_before_any_request_names_no_partial_file(tmp_path, capsys):
-    def fail():
-        raise ValueError("not approved")
-
-    with pytest.raises(ValueError, match="not approved"):
-        runner.paid_run(_config(), tmp_path / "results", before_requests=fail)
-
-    assert "Finished requests are kept" not in capsys.readouterr().err

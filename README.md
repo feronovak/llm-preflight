@@ -135,18 +135,7 @@ the same file holds a contract's validators and fixtures.
 test. The overall decision is `inconclusive` (exit `3`) because a local mock
 provides no live-provider evidence. The demo worked; it cannot approve a model.
 `--no-save` skips JSON/Markdown result artifacts; `--no-env-file` skips credential files.
-
-### Watch the interactive default template (30 seconds)
-
-Select the mock and default `Reply with ok` test, review the plan, and confirm
-the local run. The session also reads the same decision through CLI JSON:
-
-![Interactive default-template demo: select the mock and configured test, review the plan, run locally, and inspect the expected inconclusive result as JSON](https://raw.githubusercontent.com/feronovak/llm-preflight/main/docs/images/default-template-evidence-session.gif)
-
-*Local test: passed. Live provider: not tested. No API keys or provider calls.*
-[Watch the MP4](https://github.com/feronovak/llm-preflight/blob/main/docs/images/default-template-evidence-session.mp4)
-or start with the [text walkthrough](https://github.com/feronovak/llm-preflight/blob/main/docs/getting-started/safe-demo.md)
-and [interactive CLI JSON example](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/interactive-runs.md#default-template-walkthrough).
+Follow the [text walkthrough](https://github.com/feronovak/llm-preflight/blob/main/docs/getting-started/safe-demo.md) for the same steps with their output.
 
 ### Read the decision
 
@@ -256,10 +245,8 @@ evidence.
   [MCP server guide](https://github.com/feronovak/llm-preflight/blob/main/docs/automation/mcp.md).
 - **Run everyday jobs.** Audit model IDs with `llm-preflight --audit-source .`
   ([model retirements](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/retirements.md)),
-  replace a retired model, inspect pricing, review Git changes, discover a
-  candidate with the
-  [model catalog guide](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/model-catalog.md),
-  and change a model safely:
+  replace a retired model, inspect pricing, review Git changes, discover
+  candidate models with `--catalog`, and change a model safely:
   [common jobs](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/model-change.md#common-jobs)
   and [change a model safely](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/model-change.md#change-a-model-safely).
 
@@ -390,13 +377,10 @@ records also need `gh attestation verify` before the gate. Follow
 to configure it. A local fixture pass or installed package does not enforce a
 merge policy. It doesn't certify production behaviour. It proves the check was done.
 
-**Scheduled and automated checks.** [`canary`](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/canary.md)
-reports `stable`, `drift` or `inconclusive` against an accepted baseline; paid
-routes run only under a valid standing approval and ledger.
-[`retirement-pr`](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/retirement-fix-pr.md)
+**Automated checks.** [`retirement-pr`](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/retirement-fix-pr.md)
 replaces retiring model IDs with the provider-named replacement and writes a
 pull request body, which names the calls that still break after the swaps; the Action's `mode: retirement-pr` opens the draft pull
-request. Neither merges.
+request. It never merges.
 
 ### Claude Code plugin
 

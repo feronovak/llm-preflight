@@ -114,8 +114,6 @@ critical-paths:       # a wrong verdict here ships a cost or trust figure users 
   - llm_preflight/plan.py # its budget and plan bound what a paid run may spend and what a receipt hashes
   - llm_preflight/compare.py # a wrong comparison passes a regression through --ci; replay picks where keys are sent
   - llm_preflight/runner.py # it sends the paid requests, applies the stop rules and validations, and saves the result
-  - llm_preflight/catalog_watch.py # it picks which models a --changed-since run tests and writes the approved run config
-  - llm_preflight/canary.py # a wrong drift comparison lets a changed model or contract pass the canary
   - llm_preflight/contract_draft.py # it writes the contract later runs validate against and sets an exit code
   - llm_preflight/decision.py # a wrong pass/inconclusive verdict ships a trust or cost decision users act on
   - llm_preflight/reporting.py # its --audit-source exit code and the gate and dry-run text are what a user acts on
@@ -139,9 +137,7 @@ critical-paths:       # a wrong verdict here ships a cost or trust figure users 
   - llm_preflight/constants.py # where the model overlay is read from and the order migrate results rank in
   - llm_preflight/commands/run.py # it starts the main paid run and sets the --ci, --doctor, --dry-run and comparison exit codes
   - llm_preflight/commands/audit.py # it sets the --audit-source --ci exit code
-  - llm_preflight/commands/canary.py # it approves and starts paid runs and sets the canary exit code
-  - llm_preflight/commands/catalog.py # it starts paid probes and writes the configs paid runs use
-  - llm_preflight/commands/common.py # it maps a decision to an exit code and takes consent to exceed the request cap
+  - llm_preflight/commands/common.py # it maps a decision to an exit code
   - llm_preflight/commands/draft_contract.py # it sets the draft-contract exit code
   - llm_preflight/commands/gate.py # it sets the gate exit code
   - llm_preflight/commands/init.py # the request and cost caps it writes bound later paid runs; --check sets an exit code

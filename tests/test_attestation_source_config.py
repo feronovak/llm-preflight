@@ -212,22 +212,25 @@ def test_source_digest_is_pinned(tmp_path):
                     {"name": "b", "prompt_file": "../outside.txt"},
                     {"name": "c", "prompt_file": "missing.txt"},
                 ],
-                "api_key": "not-hashed",
+                "api_key": "not-hashed",  # pragma: allowlist secret
             }
         )
     )
     (tmp_path / "a.txt").write_text("hello")
 
-    assert settings.source_digest(path) == (
-        "3871b3206c0ac4214f7335854a1188249d3e42bdbf423131666e7038090a8b6a"
+    assert (
+        settings.source_digest(path)
+        == (
+            "3871b3206c0ac4214f7335854a1188249d3e42bdbf423131666e7038090a8b6a"  # pragma: allowlist secret
+        )
     )
 
 
 def test_source_digest_ignores_a_credential_written_in_the_config(tmp_path):
     path = tmp_path / "benchmark.json"
-    path.write_text('{"api_key": "one"}')
+    path.write_text('{"api_key": "one"}')  # pragma: allowlist secret
     first = settings.source_digest(path)
-    path.write_text('{"api_key": "two"}')
+    path.write_text('{"api_key": "two"}')  # pragma: allowlist secret
 
     assert settings.source_digest(path) == first
 
@@ -261,8 +264,8 @@ def test_run_migrate_and_mcp_results_record_the_source_digest(
         assert result["source_config_sha256"] == expected
 
 
-def test_catalog_configs_hold_no_source_digest(tmp_path):
-    """`catalog` writes loaded configs to disk, so loading must not add it."""
+def test_loading_a_config_records_no_source_digest(tmp_path):
+    """Loaded configs can be written to disk, so loading must not add it."""
     path = _write(tmp_path, PLAIN)
 
     for loaded in (settings.load_config(path), settings.load_prepared_config(path)):

@@ -20,8 +20,6 @@ Choose a task below; each path explains the inputs, expected result and next ste
 
 ## Understand the result
 
-- [Interactive walkthrough](guides/interactive-runs.md) — native menu choices,
-  a local test, and a CLI JSON request/result example.
 - [Draft a contract from your models](guides/draft-contract.md) — turn a
   Pydantic model, dataclass or TypedDict into a reviewable contract draft.
 - [Reviewable reports](guides/reports.md) — export saved evidence without
@@ -60,12 +58,8 @@ see [direct GLM, DeepSeek and Qwen checks](guides/native-providers.md#direct-glm
 
 - [Output contracts](guides/output-contracts.md) — declare JSON shapes, exact
   labels and other supported rules; prove accepted/rejected examples locally.
-- [Model catalogue](guides/model-catalog.md) — discover metadata, deliberately
-  probe candidates and prepare bounded plans.
 - [Model retirements](guides/retirements.md) — audit literal IDs and understand
   snapshot freshness, replacements and exit behavior.
-- [Canary](guides/canary.md) — a scheduled workflow that re-checks a pinned
-  model on a cadence.
 - [Retirement fix pull request](guides/retirement-fix-pr.md) — a draft pull
   request that swaps a retiring ID, with one approved, bounded check.
 - [Pricing and safety](guides/pricing-and-safety.md) — review retries, estimated

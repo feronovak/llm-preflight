@@ -2,8 +2,6 @@
 
 import sys
 
-import pytest
-
 from llm_preflight import cli
 
 
@@ -16,13 +14,6 @@ def _run_cli(monkeypatch, capsys, *argv):
         code = exc.code
     captured = capsys.readouterr()
     return code, captured.out, captured.err
-
-
-def test_models_help_prints_usage_and_exits_zero(monkeypatch, capsys):
-    code, out, _ = _run_cli(monkeypatch, capsys, "models", "--help")
-
-    assert code == 0
-    assert "approve" in out and "remove" in out
 
 
 def test_mcp_help_prints_mcp_usage(monkeypatch, capsys):
@@ -38,35 +29,17 @@ def test_top_level_help_lists_subcommands(monkeypatch, capsys):
 
     for name in (
         "init",
-        "catalog",
-        "models",
         "migrate",
         "report",
         "attest",
         "verify",
         "gate",
-        "canary",
         "draft-contract",
         "retirement-pr",
         "pricing-refresh",
         "mcp",
     ):
         assert f"\n  {name} " in out
-
-
-@pytest.mark.parametrize(
-    ("argv", "prog"),
-    [
-        (("catalog", "refresh", "--help"), "llm-preflight catalog refresh"),
-        (("models", "approve", "--help"), "llm-preflight models approve"),
-        (("models", "remove", "--help"), "llm-preflight models remove"),
-    ],
-)
-def test_subcommand_help_names_the_subcommand(monkeypatch, capsys, argv, prog):
-    code, out, _ = _run_cli(monkeypatch, capsys, *argv)
-
-    assert code == 0
-    assert out.startswith(f"usage: {prog} ")
 
 
 def test_usage_error_is_one_line_plus_help_hint(monkeypatch, capsys):
@@ -80,28 +53,8 @@ def test_usage_error_is_one_line_plus_help_hint(monkeypatch, capsys):
     ]
 
 
-def test_subcommand_usage_error_names_the_subcommand(monkeypatch, capsys):
-    code, _, err = _run_cli(monkeypatch, capsys, "models", "approve")
-
-    assert code == 2
-    assert not err.startswith("usage:")
-    lines = err.splitlines()
-    assert len(lines) == 2
-    assert lines[1] == "run llm-preflight models approve --help for usage"
-
-
-def test_bare_models_is_a_one_line_error_with_a_hint(monkeypatch, capsys):
-    code, _, err = _run_cli(monkeypatch, capsys, "models")
-
-    assert code == 2
-    lines = err.splitlines()
-    assert len(lines) == 2
-    assert lines[0].startswith("llm-preflight models: error: models command requires")
-    assert lines[1] == "run llm-preflight models --help for usage"
-
-
-@pytest.mark.parametrize("name", ["report", "watch-new"])
-def test_standalone_parsers_hint_at_their_own_help(monkeypatch, capsys, name):
+def test_standalone_parsers_hint_at_their_own_help(monkeypatch, capsys):
+    name = "report"
     code, _, err = _run_cli(monkeypatch, capsys, name)
 
     assert code == 2

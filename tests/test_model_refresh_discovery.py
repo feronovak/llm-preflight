@@ -1,6 +1,5 @@
 """Metadata-only discovery and literal-source coverage for new native routes."""
 
-import json
 from datetime import date
 from pathlib import Path
 
@@ -126,33 +125,6 @@ def test_source_audit_rejects_non_model_command_words():
         Path("app.py"), 'a = "command"\nb = "command-line"\nc = "mistral-"\nd = "kimi-"'
     )
     assert report["references"] == []
-
-
-@pytest.mark.parametrize("provider", ["moonshot", "minimax", "mistral", "cohere"])
-def test_catalog_setup_and_environment_template_include_native_provider(
-    monkeypatch, tmp_path, provider
-):
-    import sys
-
-    from llm_preflight import cli
-    from llm_preflight.providers import PROVIDER_DEFAULTS
-
-    workspace = tmp_path / "benchmarks"
-    monkeypatch.setattr(
-        sys,
-        "argv",
-        ["llm-preflight", "catalog", "init", str(workspace), "--providers", provider],
-    )
-    cli.main()
-    config = json.loads((workspace / "watch.json").read_text())
-    assert [source["provider"] for source in config["discovery"]] == [provider]
-    assert (
-        PROVIDER_DEFAULTS[provider]["api_key_env"]
-        in (workspace / ".env.production").read_text()
-    )
-    assert (
-        PROVIDER_DEFAULTS[provider]["api_key_env"] in Path(".env.example").read_text()
-    )
 
 
 @pytest.mark.parametrize("provider", ["moonshot", "minimax", "mistral", "cohere"])

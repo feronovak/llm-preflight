@@ -51,6 +51,8 @@ all three refuse unknown settings, wrong types and the values in this list:
 - `concurrency`: below 1
 - `profiles`: an unknown name
 - a price in use: text, negative or not finite
+- a tier list in use: a limit missing before the last tier, or not higher than
+  the one before it
 
 They leave the rest to the run, for example an unknown preset inside a prompt,
 `provider_options` values such as `n: 2`, repeated model rows, `max_requests: 0`,
@@ -85,7 +87,6 @@ a negative cost limit and wrong `discovery` values.
 | `require_current_pricing` | `false` | Reject a paid run when any selected direct model or OpenRouter route has unknown, undated, or stale pricing. Mock fixtures are exempt. Use `--pricing-check` for remediation before running. |
 | `aliases` | `{}` | Named model definitions. |
 | `environments` | `{}` | Named shallow config overlays selected with `--env`. |
-| `approvals`, `removals` | `[]` | Local `models approve` and `models remove` audit entries; ignored by benchmark runs. |
 | `prompt_name` | — | Written by the tool into saved results and exported configs after `--prompt`. |
 
 ## `request`
@@ -144,8 +145,8 @@ each a string or `null`.
 `official snapshot` is reserved tool-owned provenance: use another source label
 for a user-supplied price, because a matching bundled snapshot is refreshed on
 package upgrade.
-`capabilities` is advanced provider metadata; catalogue refresh and probes
-maintain it automatically, so most users should not set it manually. Mock
+`capabilities` is advanced provider metadata, and most users should not set it
+manually. Mock
 models also accept `response`, `latency_seconds`, and `ttft_seconds` for
 deterministic local fixtures.
 
@@ -155,7 +156,7 @@ priced and run as its own row, and the result, `--diff` and `--replay` tell
 them apart by `name` (default: the model ID), so give each a distinct `name`. Two
 entries with the same provider, model and `name` are refused with one `error:`
 line naming both (exit 2) before any request; `gate` reports `config_error`.
-The `Models:` line, the report rows and the interactive model list add
+The `Models:` line and the report rows add
 ` (name)` only to entries that share a provider and model. A `discovery` row
 for a model that is already planned is skipped and adds a
 `discovery_duplicate` configuration warning.

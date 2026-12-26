@@ -15,7 +15,6 @@ from llm_preflight.client import (
     create_client,
     validate_native_request_options,
 )
-from llm_preflight.commands import common
 from llm_preflight.doctor import doctor_report
 
 BASE_URL = "https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1"
@@ -237,10 +236,7 @@ def _config(model=None, **extra):
     return {"prompt": "hi", "models": [model or dict(MODEL)], **extra}
 
 
-@pytest.mark.parametrize("args", [[], ["--interactive"]])
-def test_init_provider_bedrock_refuses_with_example_hint(
-    monkeypatch, tmp_path, capsys, args
-):
+def test_init_provider_bedrock_refuses_with_example_hint(monkeypatch, tmp_path, capsys):
     target = tmp_path / "benchmark.json"
     argv = [
         "llm-preflight",
@@ -254,33 +250,13 @@ def test_init_provider_bedrock_refuses_with_example_hint(
         "global.amazon.ergo-1.0",
         "--api-key-env",
         "AWS_BEARER_TOKEN_BEDROCK",
-        *args,
     ]
     monkeypatch.setattr(sys, "argv", argv)
-    monkeypatch.setattr("builtins.input", lambda prompt: "")
     with pytest.raises(SystemExit) as caught:
         cli.main()
     assert caught.value.code == 2
     assert "examples/bedrock-amazon-ergo-1.0.json" in capsys.readouterr().err
     assert not target.exists()
-
-
-def test_catalog_init_refuses_bedrock(monkeypatch, tmp_path, capsys):
-    monkeypatch.setattr(
-        sys,
-        "argv",
-        [
-            "llm-preflight",
-            "catalog",
-            "init",
-            str(tmp_path / "w"),
-            "--providers",
-            "bedrock",
-        ],
-    )
-    with pytest.raises(SystemExit):
-        cli.main()
-    assert "unknown providers: bedrock" in capsys.readouterr().err
 
 
 def test_doctor_reports_missing_bedrock_key(monkeypatch):
@@ -324,18 +300,6 @@ def test_mcp_contract_pricing_plan_accept_bedrock_config(tmp_path):
     )
     assert response["result"]["isError"] is True
     assert "inference-profile" in json.dumps(response)
-
-
-def test_interactive_run_lists_bedrock_model():
-    responses = iter(["all", "", "1", "1", "n"])
-    output = []
-    common.interactive_selection(
-        _config(),
-        input_fn=lambda prompt: next(responses),
-        output_fn=output.append,
-    )
-    assert "bedrock" in "\n".join(output)
-    assert "global.amazon.ergo-1.0" in "\n".join(output)
 
 
 def _example(monkeypatch, capsys, flag):

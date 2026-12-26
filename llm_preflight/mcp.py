@@ -85,7 +85,7 @@ before a live run.
    `checks` when `ok` is false.
 2. Call `dry_run_plan` and report the request bound, estimated cost (which is
    intentionally unavailable for image inputs), pricing
-   coverage, every non-eligible smoke reason, and the `retirements` decision:
+   coverage, every `configuration_warnings` entry, and the `retirements` decision:
    `fail` means a selected model is retired, `inconclusive` means one is
    retiring, its snapshot row is stale, or it is an `alias_unmapped`. `ok` does
    not reflect it. `ok: false` means the plan breaks a limit: report

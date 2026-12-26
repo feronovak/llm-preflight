@@ -171,7 +171,6 @@ def tools() -> list[dict[str, Any]]:
             "pricing_fingerprint": _STRING,
             "pricing_warnings": _ARRAY,
             "pricing_coverage": _OBJECT,
-            "smoke_eligibility": _OBJECT,
             "retirements": _OBJECT,
             "models_data": _NULLABLE_STRING,
             "benchmark": {"description": "Configured benchmark name."},

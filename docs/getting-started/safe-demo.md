@@ -75,9 +75,7 @@ The result contains these fields (an excerpt):
 ```
 
 `mock-result.json` exists because the shell redirected stdout; `--no-save`
-prevents the tool's normal saved-result artifacts. See the
-[interactive walkthrough](../guides/interactive-runs.md#default-template-walkthrough)
-for the same template with menus and a terminal recording.
+prevents the tool's normal saved-result artifacts.
 
 ### If your result differs
 
@@ -100,14 +98,15 @@ application's parser tests separately.
 For a minimal provider starter, use a different config path from the mock:
 
 ```bash
-llm-preflight init live.json --template provider --interactive
+llm-preflight init live.json --template provider \
+  --provider openai --model YOUR_MODEL --api-key-env OPENAI_API_KEY
 llm-preflight live.json --doctor --json
 llm-preflight live.json --pricing-check
 llm-preflight live.json --dry-run --json
 ```
 
-The setup asks for the provider, model, credential variable name and optional
-existing env-file reference, never a secret value. The live starter limits
+Name your own provider, model and credential variable, never a secret value;
+`--env-file` references an existing env file. The live starter limits
 requests and estimated cost and saves failed responses by default. Keep the
 actual key in your shell or an uncommitted env file; review saved artifacts
 before sharing them.
@@ -135,6 +134,5 @@ for the complete review sequence.
 - **Check an application:** adapt a [custom contract test](../guides/output-contracts.md)
   with the [project integration guide](project-integration.md).
 - **Compare a change:** use [model-change workflows](../guides/model-change.md).
-- **Find candidates:** follow the [model catalogue](../guides/model-catalog.md).
 - **Automate:** use [CI and JSON output](../automation/ci.md) or
   [MCP for coding agents](../automation/mcp.md).

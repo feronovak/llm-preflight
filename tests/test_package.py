@@ -418,32 +418,6 @@ def test_custom_contract_examples_are_parseable_and_documented():
         assert example in tutorial
 
 
-def test_public_docs_make_the_catalog_lifecycle_primary():
-    cli_reference = Path("docs/reference/cli.md").read_text()
-    tutorial = Path("docs/guides/model-catalog.md").read_text()
-
-    for command in (
-        "catalog init",
-        "catalog refresh",
-        "catalog prepare",
-        "catalog test",
-        "models approve",
-        "models remove",
-        "--approve-to",
-    ):
-        assert command in cli_reference
-        assert command in tutorial
-    assert "compatibility aliases" in cli_reference
-    assert "compatibility aliases" in tutorial
-    assert "docs/guides/model-change.md#common-jobs" in Path("README.md").read_text()
-    assert "catalog prepare" in Path("docs/guides/model-change.md").read_text()
-    assert "--approve-to" in Path("docs/guides/interactive-runs.md").read_text()
-    assert "--migration-check" in Path("docs/guides/model-change.md").read_text()
-    assert "--migration-check" in Path("docs/getting-started/safe-demo.md").read_text()
-    assert "--migration-check" in Path("docs/reference/cli.md").read_text()
-    assert Path("docs/operations/troubleshooting.md").exists()
-
-
 def test_public_docs_give_beginner_and_scripted_users_clear_starting_paths():
     readme = Path("README.md").read_text()
     getting_started = Path("docs/getting-started/safe-demo.md").read_text()
@@ -451,13 +425,15 @@ def test_public_docs_give_beginner_and_scripted_users_clear_starting_paths():
     assert "## Choose your path" in readme
     for destination in (
         "docs/getting-started/safe-demo.md",
-        "docs/guides/model-catalog.md",
         "docs/automation/ci.md",
     ):
         assert destination in readme
     model_change = Path("docs/guides/model-change.md").read_text()
     assert "docs/guides/output-contracts.md" in model_change
     assert "## Change a model safely" in model_change
+    assert "--migration-check" in model_change
+    assert "--migration-check" in getting_started
+    assert "docs/guides/model-change.md#common-jobs" in readme
     assert "## Choose your next path" in getting_started
     assert "custom contract test" in getting_started
     assert "CI and JSON output" in getting_started

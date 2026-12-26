@@ -69,8 +69,7 @@ says `local` and `attest` prints why.
 With `--config`, `attest` also refuses (exit 2) a config the result did not
 run: its contract, prompts and routes, under the result's own selection, must
 be the ones the result fingerprinted. So a config edited since the run, or a
-run of only some of its models (`--changed-since` or an interactive
-selection), is refused. A selected name that reads as a key is stored as
+run of only some of its models, is refused. A selected name that reads as a key is stored as
 `[REDACTED]` and matched against the config's names; with too many such names
 to tell which ran, the config is refused too. The routes of a config with catalogue `discovery`
 cannot be listed offline, so its contract and prompts are compared, and each
@@ -105,22 +104,11 @@ request's tree, which must not decide which record counts. It exits 0 on a
 pass, 1 when blocked and 3 when it cannot decide. Fetching records is the
 workflow's job, never the gate's.
 
-To show a record to people, render its card:
-
-```bash
-llm-preflight report results/run.json --format svg \
-  --record results/run.preflight.json --output card.svg
-```
-
-The [preflight card](reports.md#preflight-card) is generated from the
-evidence and is not evidence itself.
-
 ## Same selection, same repository
 
 The gate names the selection, and only a record that ran exactly that
 selection counts. Call the gate with the same selection flags as the run that
-wrote the record: `--prompt NAME`, `--tests LIST` (or its alias
-`--profiles`), `--env NAME`, `--migration-check` and `--smoke`. Without them
+wrote the record: `--prompt NAME`, `--tests LIST`, `--env NAME`, `--migration-check` and `--smoke`. Without them
 the gate requires a default run. It fingerprints the configuration as a run
 under those flags would, including how many times that run sends each prompt.
 The comparison is a hash of the raw selection, stored before the result is
@@ -257,7 +245,7 @@ out on purpose:
 Every repository can use the unsigned flow. The
 [Marketplace Action](../automation/github-action.md#proof-of-preflight) with
 `attest: "true"` writes the record after an approved paid smoke and uploads it,
-with its card, as the `llm-preflight-record` artifact
+as the `llm-preflight-record` artifact
 ([one per job](../automation/github-action.md#proof-of-preflight)). The result itself,
 which holds the prompts, is not uploaded. The pull-request workflow in
 [CI and JSON output](../automation/ci.md#proof-of-preflight-gate) downloads
@@ -287,7 +275,7 @@ changes to the config.
 
 A record stays fresh for 30 days after its run: `valid_until` is the check's
 date plus 30 days, and the record is fresh through that day. After it, the gate
-reports `stale`, `verify` exits 3 and the card turns EXPIRED. `--max-age-days`
+reports `stale` and `verify` exits 3. `--max-age-days`
 shortens or lengthens the window for one gate or verify call.
 
 A route that retires supersedes the record on its retirement date, whatever

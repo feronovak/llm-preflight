@@ -96,8 +96,7 @@ refuses any other `n` too, and `moonshot` refuses `n` entirely.
 
 For normal benchmarks, enter only the provider and model ID you intend to use.
 Do not copy catalogue internals such as `catalog_type`, `catalog_confidence`,
-or `adapter` into your JSON. The catalogue workflow discovers those details and
-keeps its compatibility evidence under `benchmarks/.llm-preflight/` automatically.
+or `adapter` into your JSON.
 
 Bundled prices are resolved when available. An unlisted model stays unpriced
 until reviewed rate evidence is supplied; do not copy zero prices into a live
@@ -159,19 +158,19 @@ The [schema](configuration-schema.md#models-data-file) lists every key.
   exceptions: a row for a selected model's named replacement changes it when it
   changes that replacement's status, and the dated rows a selected alias
   resolves through count as that model's rows.
-- The main command (audit, doctor, dry run, pricing check, runs, interactive),
+- The main command (audit, doctor, dry run, pricing check, runs),
   `migrate`, the retired-model warning of `init` (the default file only), the
   MCP tools `audit_source`, `validate_config`, `dry_run_plan`,
   `migrate_plan` and `run_preflight`, and the Action's `preflight` mode read it.
-  `attest`, `verify`, `gate`, `retirement-pr`, `canary`, `report`,
-  `pricing-refresh` and the `catalog` commands do not: a file in a pull request
+  `attest`, `verify`, `gate`, `retirement-pr`, `report` and
+  `pricing-refresh` do not: a file in a pull request
   must not clear the gate that judges it, or lower the cost an approval binds.
   Those commands keep the bundled rows. `attest` still seals results of a run
   that was costed with the file.
-- `--init` and `--diff` read no model rows.
+- `--diff` reads no model rows.
 
-For CI to see the file, commit it. If `.llm-preflight` is in your `.gitignore`
-(`catalog init` adds it), run `git add -f .llm-preflight/models.json`.
+For CI to see the file, commit it. If `.llm-preflight` is in your `.gitignore`,
+run `git add -f .llm-preflight/models.json`.
 
 ## Reuse an existing project env file
 
@@ -218,10 +217,9 @@ network endpoints are intentionally rejected. A route that sends a credential
 must use `https`: that is `api_key_env`, or a `headers` entry whose name contains
 `auth`, `key`, `token`, `secret`, `password` or `cookie` (for example
 `Authorization`, `X-Api-Key` or `X-Trace-Token`). The error names the field. A
-model route that breaks the rule makes `--dry-run`, the plan stage of an
-interactive run (before the run confirmation), `canary approve`, `canary run` and
-the MCP `dry_run_plan` tool stop with a config error (exit 2) before any
-request; in a non-interactive live run that model fails before any request and
+model route that breaks the rule makes `--dry-run` and the MCP
+`dry_run_plan` tool stop with a config error (exit 2) before any
+request; in a live run that model fails before any request and
 the run exits 1; `--doctor` does not check it.
 Every command that resolves `discovery` sources refuses a source that breaks it
 before any request: the benchmark, `--dry-run`, `--catalog` and `--pricing-check`

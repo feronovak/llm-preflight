@@ -17,6 +17,7 @@ from llm_preflight import plan as planning
 from llm_preflight.commands import common
 from llm_preflight.commands import init as init_command
 from llm_preflight.commands import run as run_command
+from llm_preflight.decision import build_decision
 
 
 def test_audit_source_is_a_no_config_no_spend_json_command(
@@ -6408,3 +6409,90 @@ def test_dry_run_and_doctor_refuse_an_unknown_provider(
         assert code == expected, argv
         assert "unsupported provider 'opnai'" in captured.out + captured.err
     assert sent == []
+
+
+def _selectable_config(tmp_path):
+    path = tmp_path / "bench mark.json"
+    path.write_text(
+        json.dumps(
+            {
+                "name": "b",
+                "prompts": [
+                    {"name": "first one", "prompt": "Reply OK."},
+                    {"name": "second", "prompt": "Reply OK twice."},
+                ],
+                "environments": {"prod env": {"repetitions": 2}},
+                "models": [{"provider": "openai", "model": "gpt-5.6-luna"}],
+            }
+        ),
+        encoding="utf-8",
+    )
+    return path
+
+
+def _failed_result(path, **selection):
+    recorded = {
+        "prompt": None,
+        "tests": None,
+        "environment": None,
+        "migration_check": False,
+        "smoke": False,
+        **selection,
+    }
+    return {
+        "source_config_path": str(path) if path else None,
+        "selection": recorded,
+        "models": [
+            {
+                "name": "m",
+                "summary": {"requests": 1, "failed": 0, "valid_output_rate": 0},
+                "samples": [{"valid_output": False}],
+            }
+        ],
+    }
+
+
+@pytest.mark.parametrize(
+    "selection",
+    [
+        {"prompt": "first one"},
+        {"tests": "first one,second"},
+        {"prompt": "second", "environment": "prod env"},
+        {"migration_check": True},
+        {"prompt": "second", "smoke": True},
+    ],
+    ids=["prompt", "tests", "env", "migration-check", "smoke"],
+)
+def test_safe_next_command_repeats_the_selection(
+    selection, monkeypatch, tmp_path, capsys
+):
+    path = _selectable_config(tmp_path)
+    result = _failed_result(path, **selection)
+    command = shlex.split(build_decision(result)["safe_next_command"])
+    monkeypatch.setattr(sys, "argv", command)
+
+    cli.main()
+
+    assert json.loads(capsys.readouterr().out)["requests"] > 0
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["sk-SECRETVALUE123", "[REDACTED]"],
+    ids=["fresh-result", "saved-result"],
+)
+def test_safe_next_command_with_a_masked_name_uses_doctor(name, tmp_path):
+    path = _selectable_config(tmp_path)
+
+    command = build_decision(_failed_result(path, prompt=name))["safe_next_command"]
+
+    assert command == f"llm-preflight {shlex.quote(str(path))} --doctor --json"
+
+
+@pytest.mark.parametrize("path", ["/w/bench.json", None], ids=["path", "no-path"])
+def test_safe_next_command_without_a_selection_is_unchanged(path):
+    expected = f"llm-preflight {path or 'CONFIG'} --dry-run --json"
+    result = _failed_result(path)
+    assert build_decision(result)["safe_next_command"] == expected
+    del result["selection"]
+    assert build_decision(result)["safe_next_command"] == expected

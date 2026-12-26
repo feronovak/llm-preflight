@@ -1898,3 +1898,25 @@ def test_retirement_pr_leaves_compiler_options_unchanged(
 
     assert result["swaps"] == []
     assert {n: (source / n).read_text(encoding="utf-8") for n in files} == files
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [{}, {"prompt": None}, {"profiles": []}],
+    ids=["no-prompt", "null-prompt", "empty-profiles"],
+)
+def test_prompts_only_contract_shows_no_cost(
+    extra, rows, spend, repo, monkeypatch, capsys
+):
+    config = json.loads((repo / "benchmark.json").read_text())
+    config["prompts"] = [{"name": "p", "prompt": config.pop("prompt")}]
+    (repo / "benchmark.json").write_text(json.dumps(config | extra))
+    result = _prepare(monkeypatch, capsys, repo)
+    assert result["plan"] is None and result["approval_line"] is None
+    assert result["reason"].startswith("the contract has only prompts")
+    body = _body(repo)
+    assert "Plan:" not in body and "/llm-preflight approve" not in body
+    comment = "/llm-preflight approve requests=8 max-usd=1 plan=00000000"
+    code, refused, _ = _approve(monkeypatch, capsys, _main_checkout(repo), comment)
+    assert code == 2 and refused["stage"] == "refused"
+    assert spend["benchmark"] == 0 and spend["env"] == 0

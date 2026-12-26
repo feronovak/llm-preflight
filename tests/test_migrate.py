@@ -1980,3 +1980,114 @@ def test_signal_stops_the_smoke_and_keeps_what_finished(
     assert f"stopped ({signum.name}): 1 of 1 requests finished" in out.err
     (saved,) = (tmp_path / "res").glob("*.json")
     assert json.loads(saved.read_text())["cancelled"]["signal"] == signum.name
+
+
+def _prompts_only_config(tmp_path, **extra):
+    path = tmp_path / "bench.json"
+    config = {
+        "name": "b",
+        "prompts": [{"name": "a", "prompt": "hi"}],
+        "models": [_m("oldp")],
+        **extra,
+    }
+    path.write_text(json.dumps(config), encoding="utf-8")
+    return path
+
+
+_NO_PROMPT_SELECTED = pytest.mark.parametrize(
+    "extra",
+    [{}, {"prompt": None}, {"profiles": []}],
+    ids=["no-prompt", "null-prompt", "empty-profiles"],
+)
+
+
+@_NO_PROMPT_SELECTED
+def test_prompts_only_candidate_has_no_plan_or_commands(
+    extra, priced, spend, tmp_path, monkeypatch, capsys
+):
+    path = _prompts_only_config(tmp_path, **extra)
+    target = tmp_path / "migrate.json"
+    code, out = _migrate(monkeypatch, capsys, path, "--output", str(target), "--json")
+    assert code == 0 and target.exists()
+    report = json.loads(out.out)
+    assert report["plan"] is None
+    assert set(report["approval"]) == {"state", "reason"}
+    assert report["approval"]["state"] == "missing"
+    assert "prompts" in report["approval"]["reason"]
+    steps = " ".join(report["next_steps"])
+    assert "--approval-receipt" not in steps and "--run" not in steps
+    assert "'profiles'" in steps and "'prompt'" in steps
+    code, out = _migrate(
+        monkeypatch, capsys, path, "--output", str(target), "--replace"
+    )
+    assert code == 0
+    assert "$" not in out.out and "Record approval" not in out.out
+    assert "Then run the smoke" not in out.out
+    assert "--approval-receipt" not in out.out and "--run" not in out.out
+    assert "'profiles'" in out.out and "'prompt'" in out.out
+
+
+@pytest.mark.parametrize("flags", [[], ["--run"]], ids=["verify", "run"])
+def test_prompts_only_receipt_check_reports_no_plan(
+    flags, priced, spend, tmp_path, monkeypatch, capsys
+):
+    path = _prompts_only_config(tmp_path)
+    target = tmp_path / "migrate.json"
+    _migrate(monkeypatch, capsys, path, "--output", str(target))
+    _, out = _migrate(
+        monkeypatch,
+        capsys,
+        path,
+        "--output",
+        str(target),
+        "--verify-approval-receipt",
+        str(tmp_path / "r.json"),
+        "--json",
+        *flags,
+    )
+    report = json.loads(out.out)
+    assert report["plan"] is None and report["smoke"] is None
+    assert report["approval"]["state"] == "missing"
+    assert "run_command" not in report["approval"]
+    assert report["paid_requests_made"] == 0
+    assert spend["benchmark"] == 0 and spend["env"] == 0
+
+
+def test_prompts_only_changed_candidate_is_reported_without_a_record_step(
+    priced, spend, tmp_path, monkeypatch, capsys
+):
+    path = _prompts_only_config(tmp_path)
+    target = tmp_path / "migrate.json"
+    _migrate(monkeypatch, capsys, path, "--output", str(target))
+    target.write_text("{}", encoding="utf-8")
+    _, out = _migrate(
+        monkeypatch,
+        capsys,
+        path,
+        "--output",
+        str(target),
+        "--verify-approval-receipt",
+        str(tmp_path / "r.json"),
+        "--json",
+    )
+    report = json.loads(out.out)
+    assert report["approval"]["state"] == "candidate_changed"
+    steps = " ".join(report["next_steps"])
+    assert "--replace" in steps and "approval" not in steps
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [{"profiles": ["a"]}, {"prompt": "hi"}],
+    ids=["profiles", "prompt"],
+)
+def test_prompts_with_profiles_or_prompt_still_get_a_plan(
+    extra, priced, tmp_path, monkeypatch, capsys
+):
+    path = _prompts_only_config(tmp_path, **extra)
+    target = tmp_path / "migrate.json"
+    code, out = _migrate(monkeypatch, capsys, path, "--output", str(target), "--json")
+    assert code == 0
+    report = json.loads(out.out)
+    assert report["plan"]["maximum_estimated_cost_usd"] is not None
+    assert "run_command" in report["approval"]

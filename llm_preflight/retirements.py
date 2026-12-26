@@ -8,12 +8,15 @@ verdict; it is reported as unknown.
 from __future__ import annotations
 
 import re
+import shlex
 from collections.abc import Iterable
 from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
 from typing import Any, NamedTuple
 
 from .model_data import BUNDLED_RETIREMENTS, active, active_label, found, lookup_id
 from .providers import bedrock_region
+from .redaction import printable
 
 ANTHROPIC_DEPRECATIONS_URL = (
     "https://platform.claude.com/docs/en/about-claude/model-deprecations"
@@ -129,10 +132,31 @@ def catalog_id(model: str) -> str:
     return model.rsplit("/", 1)[-1]
 
 
+_MODELS_DATA_OPTION = " --models-data "
+
+
+def models_data_flag() -> str:
+    """The `--models-data` a printed follow-up command needs to read the same rows.
+
+    Empty without an overlay, and for the default file, which is read anyway.
+    """
+    overlay = active()
+    if overlay is None or not overlay.explicit:
+        return ""
+    path = printable(str(Path(overlay.label)))
+    return f"{_MODELS_DATA_OPTION}{shlex.quote(path)}"
+
+
+def without_models_data(command: str) -> str:
+    """A next command without its file path, which a plan hash leaves out."""
+    return command.partition(_MODELS_DATA_OPTION)[0]
+
+
 def next_command(provider: str, model: str, replacement: str) -> str:
     return (
         'llm-preflight --quick "<your prompt>" '
         f"--models {provider}:{model},{provider}:{replacement} --dry-run"
+        f"{models_data_flag()}"
     )
 
 

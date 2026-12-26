@@ -1,7 +1,9 @@
 import json
 import os
+import shlex
 import sys
 from datetime import date, datetime, timedelta
+from pathlib import Path
 
 import pytest
 
@@ -943,6 +945,134 @@ def test_change_plan_commands_carry_the_models_data_file(project):
         )
 
     assert all(f"--models-data {overlay.label}" in command for command in commands)
+
+
+def _printed_commands(monkeypatch, capsys, config, *flags):
+    """Every retirement next command each command prints, in text and JSON."""
+    found = {}
+    for name, arguments in {
+        "audit": ["--audit-source", "."],
+        "doctor": [config, "--doctor"],
+        "dry-run": [config, "--dry-run"],
+        "migrate": ["migrate", config],
+    }.items():
+        _, out, err = _run(monkeypatch, capsys, *arguments, "--json", *flags)
+        payload = json.loads(out)
+        commands = []
+        _collect_commands(payload, commands)
+        assert commands, (name, err)
+        _, text, _ = _run(monkeypatch, capsys, *arguments, *flags)
+        lines = [line for line in text.splitlines() if "llm-preflight --quick" in line]
+        assert lines, (name, text)
+        found[name] = commands + lines
+    return found
+
+
+def _collect_commands(value, found):
+    if isinstance(value, dict):
+        value = list(value.values())
+    if isinstance(value, list):
+        for item in value:
+            _collect_commands(item, found)
+    elif isinstance(value, str) and "llm-preflight --quick" in value:
+        found.append(value)
+
+
+@pytest.mark.parametrize(
+    "path,named,flag",
+    [
+        ("my rows.json", True, " --models-data 'my rows.json'"),
+        ("sub/rows.json", True, " --models-data sub/rows.json"),
+        (DEFAULT, True, f" --models-data {DEFAULT}"),
+        (DEFAULT, False, ""),
+    ],
+)
+def test_next_command_carries_the_models_data_file(
+    project, monkeypatch, capsys, path, named, flag
+):
+    _retiring_overlay(project, path)
+    (project / "app.py").write_text('MODEL = "gpt-4.1"\n')
+    config = _config(project, _model("gpt-4.1"))
+    flags = ["--models-data", path] if named else []
+
+    printed = _printed_commands(monkeypatch, capsys, config, *flags)
+
+    for name, commands in printed.items():
+        for command in commands:
+            assert command.endswith(f"--dry-run{flag}"), (name, command)
+
+
+def test_next_command_carries_an_absolute_models_data_path(
+    project, monkeypatch, capsys
+):
+    rows = _retiring_overlay(project, "rows.json")
+    config = _config(project, _model("gpt-4.1"))
+
+    plan = _plan(monkeypatch, capsys, config, "--models-data", rows)
+
+    assert _verdict(plan)["next_command"].endswith(
+        f"--dry-run --models-data {shlex.quote(str(rows))}"
+    )
+
+
+def test_next_command_escapes_a_control_character_in_the_path(project):
+    rows = _retiring_overlay(project, "ro\tws.json")
+
+    with model_data.applied(model_data.find_overlay(Path(rows.name))):
+        command = retirements.next_command("openai", "gpt-4.1", "gpt-5.5")
+
+    assert command.endswith(" --models-data 'ro\\tws.json'")
+
+
+def test_next_command_plans_on_the_same_rows(project, monkeypatch, capsys):
+    _retiring_overlay(project, "my rows.json")
+    config = _config(project, _model("gpt-4.1"))
+    first = _plan(monkeypatch, capsys, config, "--models-data", "my rows.json")
+
+    printed = shlex.split(_verdict(first)["next_command"])[1:]
+    code, out, err = _run(monkeypatch, capsys, *printed, "--json")
+
+    assert code == 0, err
+    second = json.loads(out)
+    assert second["models_data"] == first["models_data"]
+    for key in ("status", "data_source"):
+        assert _verdict(second)[key] == _verdict(first)[key]
+
+
+def test_replacement_already_in_the_plan_still_gets_no_next_command(
+    project, monkeypatch, capsys
+):
+    _retiring_overlay(project, "rows.json")
+    config = _config(project, _model("gpt-4.1"), _model("gpt-5.5"))
+
+    plan = _plan(monkeypatch, capsys, config, "--models-data", "rows.json")
+
+    assert "next_command" not in _verdict(plan)
+
+
+def _hash_with(config, path):
+    with model_data.applied(model_data.find_overlay(path and Path(path))):
+        return _hash(config)
+
+
+def test_plan_hash_ignores_the_models_data_path(project):
+    config = _config(project, _model("gpt-4.1"))
+    for path in ("rows.json", "my rows.json", DEFAULT):
+        _retiring_overlay(project, path)
+
+    hashes = {_hash_with(config, path) for path in ("rows.json", "my rows.json", None)}
+
+    assert len(hashes) == 1
+
+
+def test_receipt_recorded_before_the_flag_still_verifies(project):
+    """The hash recorded for this plan on this day before the flag was added."""
+    _retiring_overlay(project, "rows.json")
+    config = _config(project, _model("gpt-4.1"))
+
+    assert _hash_with(config, "rows.json") == (
+        "dcd7dea3687cd776d55e275d31e2cea453d56d6f7182d35b8c636168fd94b6a1"
+    )
 
 
 # --- init's retired-model warning reads the overlay -----------------------------

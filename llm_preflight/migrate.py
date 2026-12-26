@@ -47,6 +47,7 @@ from .retirements import (
     cleared_retirement,
     held_note,
     is_old_row,
+    models_data_flag,
     oldest_row_age,
     output_fields,
     retirement_verdict,
@@ -359,17 +360,6 @@ def _write_checked(
 
 def _quoted(path: Path) -> str:
     return shlex.quote(_printable(str(path)))
-
-
-def models_data_flag() -> str:
-    """The `--models-data` a printed follow-up command needs to read the same rows.
-
-    Empty without an overlay, and for the default file, which is read anyway.
-    """
-    overlay = active()
-    if overlay is None or not overlay.explicit:
-        return ""
-    return f" --models-data {_quoted(Path(overlay.label))}"
 
 
 def _commands(config_path: Path, output: Path) -> tuple[str, str]:

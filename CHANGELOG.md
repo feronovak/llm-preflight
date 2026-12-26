@@ -78,6 +78,7 @@ All notable changes to this project are documented here.
 
 ### Fixed
 
+- The next command of a retirement verdict (`Next:`, `next_command`, `next_commands` and `next_step` in `migrate`) now repeats a file named with `--models-data`, so it plans on the same rows. Before, it left the flag out. Approval receipts stay valid. See [your own model rows](docs/reference/configuration.md#your-own-model-rows).
 - The `error:` line for a JSON file nested too deeply now names that file. Before, most commands printed Python's recursion text, which named no file. The exit code is unchanged.
 - Breaking: `--diff` and `--baseline`, and the MCP tool `diff_baseline`, no longer report `ok: true` when neither result has a model, so `--diff --ci` on two such results exits 1 (before, 0). Whenever no model is in both results, `warnings` now says `nothing was compared: no model is in both results`. See [baseline comparison JSON](docs/reference/results.md#baseline-comparison-json).
 - On a terminal whose encoding cannot print a character, such as an ASCII one, the command line now writes it as a JSON escape (`\u2022`), so printed JSON still parses, and keeps its usual exit code. Before, `--dry-run` and `--audit-source` failed with a codec error, and a finished run ended in a traceback instead of its report.
@@ -208,7 +209,6 @@ All notable changes to this project are documented here.
 - 14 retired-model rows go stale on 2027-01-15 and 2027-01-16; `migrate` and `retirement-pr` then skip them (since 2.32.6).
 - An old models data row for an announced retirement is called a `snapshot row`, without the file name (since 2.33.0).
 - A models data row for an alias the bundle does not map replaces its result with no `Overlay:` line (since 2.33.0).
-- The `Next:` command of a retirement verdict does not carry `--models-data` (since 2.33.0).
 - An attestation record does not say which price source costed a route (since 2.33.0).
 - The Action's `preflight` mode with a models data file is not verified on a real runner.
 

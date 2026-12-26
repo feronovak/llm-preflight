@@ -500,7 +500,9 @@ def test_current_release_refreshes_every_reviewed_snapshot_row():
         "2026-12-21",
         "2026-12-22",
         "2026-12-23",
+        "2026-12-26",
     }
+    assert priced_on("2026-12-26") == {"kimi-k3.2-flash"}
     # The post-promotion gpt-5.6 Sol rates and the unchanged Terra rates were
     # read from the official pages on 2026-12-02 and again on 2026-12-19.
     # The Z.ai, DeepSeek and MiniMax rows were re-read from their official

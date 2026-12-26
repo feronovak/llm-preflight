@@ -535,6 +535,35 @@ def test_glm_flash_reasoning_cannot_be_disabled(model):
         )
 
 
+def _moonshot_body(model, effort):
+    options = {"provider_options": {"moonshot": {"reasoning_effort": effort}}}
+    return create_client({"provider": "moonshot", "model": model}, 10).body(
+        "hi", options
+    )
+
+
+@pytest.mark.parametrize("effort", ["low", "medium", "high", "xhigh", "max"])
+def test_kimi_flash_takes_all_five_reasoning_efforts(effort):
+    assert _moonshot_body("kimi-k3.2-flash", effort)["reasoning_effort"] == effort
+
+
+@pytest.mark.parametrize(
+    "model,effort,levels",
+    [
+        ("kimi-k3.1-pro", "medium", "low, high, or max"),
+        ("kimi-k3.1-pro-highspeed", "xhigh", "low, high, or max"),
+        ("kimi-k3.2-flash", "minimal", "low, medium, high, xhigh, or max"),
+    ],
+)
+def test_kimi_effort_refusal_names_the_model_and_its_levels(model, effort, levels):
+    with pytest.raises(ValueError) as refusal:
+        _moonshot_body(model, effort)
+
+    assert str(refusal.value) == (
+        f"{model} requires reasoning_effort {levels}; remove thinking"
+    )
+
+
 PRICES = [
     ("zai", "glm-5.3-flash", 0.15, 0.50, 0.03, None),
     ("zai", "glm-5.3-flashx", 0.37, 1.25, 0.075, None),
@@ -542,6 +571,7 @@ PRICES = [
     ("anthropic", "claude-mythos-5-2", 8, 40, 0.20, None),
     ("moonshot", "kimi-k3.1-pro", 2, 10, 0.20, 2),
     ("moonshot", "kimi-k3.1-pro-highspeed", 4, 20, 0.20, 4),
+    ("moonshot", "kimi-k3.2-flash", 0.30, 1.20, 0.006, 0.30),
     ("minimax", "MiniMax-M3.1-Flash", 0.15, 0.60, 0.015, None),
     ("minimax", "MiniMax-M3", 0.30, 1.20, 0.06, None),
     ("minimax", "MiniMax-M4", 0.80, 3.10, 0.05, None),
@@ -549,6 +579,23 @@ PRICES = [
     ("mistral", "mistral-large-4", 0.70, 2.10, 0.07, None),
     ("mistral", "mistral-large-4-0", 0.70, 2.10, 0.07, None),
 ]
+
+
+def test_kimi_flash_prices_reported_cache_writes():
+    from llm_preflight.pricing import apply_public_pricing
+
+    priced = apply_public_pricing({"provider": "moonshot", "model": "kimi-k3.2-flash"})
+    sample = {
+        "input_tokens": 1000,
+        "output_tokens": 100,
+    }
+
+    sample["cache_write_input_tokens"] = 100
+
+    assert estimate_sample_cost(sample, priced) == pytest.approx(0.00042)
+    assert priced["pricing_metadata"]["source_url"] == (
+        "https://platform.kimi.ai/docs/pricing/chat"
+    )
 
 
 @pytest.mark.parametrize(
@@ -578,6 +625,7 @@ def test_reviewed_native_prices_keep_cache_partitions_and_provenance(
         "MiniMax-M4-Highspeed": "2026-12-23",
         "kimi-k3.1-pro": "2026-12-21",
         "kimi-k3.1-pro-highspeed": "2026-12-21",
+        "kimi-k3.2-flash": "2026-12-26",
         "claude-mythos-5-1": "2026-12-23",
     }
     assert as_of == held_back.get(model, "2026-12-22")

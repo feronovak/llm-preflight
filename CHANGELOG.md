@@ -80,10 +80,12 @@ All notable changes to this project are documented here.
 
 ### Added
 
+- A bundled price for Moonshot's `kimi-k3.2-flash`: 0.30 input, 0.006 cached input, 0.30 for 5-minute cache writes and 1.20 output USD per million tokens, from the [pricing page](https://platform.kimi.ai/docs/pricing/chat). Moonshot says the model is not on the Kimi API Platform yet. See [current snapshots](docs/guides/current-snapshots.md).
 - `--audit-source` takes `--to MODEL`, and the MCP `audit_source` tool `to`: every checked call of that model's provider is then judged against it, not against its own model or the named replacement. MODEL needs a behaviour row, which today only Anthropic models have; any other is refused with exit 2 (a tool error over MCP). For a retired or retiring MODEL the report gives its status and date, and no call is `ok` or `swap_only`. Without it, output is unchanged. See [calls that still break after a swap](docs/guides/retirements.md#calls-that-still-break-after-a-swap).
 
 ### Fixed
 
+- `kimi-k3.2-flash` now takes `reasoning_effort` `medium` and `xhigh`, as Moonshot's [parameter reference](https://platform.kimi.ai/docs/api/models-overview) lists; before, they were refused. The refusal of a Moonshot effort now names the model and its levels. See [native providers](docs/guides/native-providers.md).
 - Breaking: `attest --force` no longer replaces the benchmark config with the record: an `--output` that names the config, given with `--config` or recorded in the result, is refused. Before, it replaced the config with the record and exited 0; now it exits 2 and writes nothing. See the [command reference](docs/reference/cli.md).
 - The `error:` line for a JSON file nested too deeply now names that file. Before, most commands printed Python's recursion text, which named no file. The exit code is unchanged.
 - Breaking: `--diff` and `--baseline`, and the MCP tool `diff_baseline`, no longer report `ok: true` when neither result has a model, so `--diff --ci` on two such results exits 1 (before, 0). Whenever no model is in both results, `warnings` now says `nothing was compared: no model is in both results`. See [baseline comparison JSON](docs/reference/results.md#baseline-comparison-json).

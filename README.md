@@ -60,7 +60,7 @@ Retired:
 ```
 
 Bundled rows go stale 30 days after review. A stale row on an active model is a
-warning until it is 90 days old, then `--ci` exits 3; add `--require-fresh-data`
+warning until it is more than 90 days old, then `--ci` exits 3; add `--require-fresh-data`
 to fail from day 31. Doctor and dry-run JSON show the
 end of the selected models' window as `snapshot.valid_until` (scan JSON:
 `retirement_snapshot.valid_until`). To correct or add a row for your project,

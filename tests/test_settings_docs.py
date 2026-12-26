@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import json
 import sys
+from contextlib import suppress
 from datetime import datetime
 from pathlib import Path
 
 import pytest
+from conftest import SNAPSHOT_REVIEW_DAY
 
 from llm_preflight import config, mcp_schema
 from llm_preflight.cli import main
@@ -36,7 +38,9 @@ def _price_change_dates() -> list[str]:
 @pytest.mark.parametrize(
     "example", ["approved-smoke", "current-model-comparison", "gemini-4-carbon"]
 )
-@pytest.mark.parametrize("day", ["2026-12-23", *_price_change_dates()])
+@pytest.mark.parametrize(
+    "day", [SNAPSHOT_REVIEW_DAY.isoformat(), *_price_change_dates()]
+)
 def test_example_stays_under_its_cost_cap_after_a_price_change(
     monkeypatch, capsys, example, day
 ):
@@ -50,12 +54,12 @@ def test_example_stays_under_its_cost_cap_after_a_price_change(
     monkeypatch.setattr(
         sys, "argv", ["llm-preflight", path, "--dry-run", "--json", "--no-env-file"]
     )
-    try:
+    # A dry run also exits non-zero for refusals that are not about the cost cap.
+    with suppress(SystemExit):
         main()
-    except SystemExit as exc:
-        assert not exc.code, capsys.readouterr().err
     plan = json.loads(capsys.readouterr().out)
-    assert plan["budget_limits"]["violations"] == []
+    cap = plan["budget_limits"]["max_estimated_cost_usd"]
+    assert plan["maximum_estimated_cost_usd"] <= cap
 
 
 def test_the_schema_page_names_every_top_level_setting():

@@ -10,7 +10,7 @@ import ast
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 from .scan.python import dotted_name
 
@@ -19,6 +19,7 @@ from .scan.python import dotted_name
 _MAX_REDECLARED = 20
 LIST_TYPES = {"list", "List", "Sequence", "Set", "set", "FrozenSet", "frozenset"}
 _ENUM_BASES = {"Enum", "IntEnum", "StrEnum"}
+_IMPORT_ERRORS = {"ImportError", "ModuleNotFoundError"}
 
 
 @dataclass
@@ -43,10 +44,20 @@ class At:
 # What a name can stand for, by id: classes, and None under 0 for anything else.
 # Three entries show an ambiguity, also without the class being defined.
 _Meanings = dict[int, "Class | None"]
+_Found = dict[int, Class]
 # A name in a file, or in what a group of files hands on through `import *`.
 _Place = tuple[str | int, str]
 # name -> line, name where taken from, and the file an import there runs
 _Bound = dict[str, list[tuple[int, str, str | None]]]
+
+
+class Import(NamedTuple):
+    """One import of a name, and the `try` statements that make it a fallback."""
+
+    level: int
+    target: tuple[str, ...]  # the dotted parts
+    tried: frozenset[ast.AST]  # each `try` with an import handler it runs under
+    after: frozenset[ast.AST]  # each `try` whose import handler it stands in
 
 
 @dataclass
@@ -64,8 +75,8 @@ class Index:
     """Classes by name, and what each file imports, to follow a reference."""
 
     classes: dict[str, list[Class]]
-    # file -> local name -> (relative level, dotted parts) of each import of it
-    imports: dict[str, dict[str, list[tuple[int, list[str]]]]]
+    # file -> local name -> each different import of it
+    imports: dict[str, dict[str, list[Import]]]
     files: set[str]
     # last module part -> (module parts from the filesystem root, file)
     modules: dict[str, list[tuple[tuple[str, ...], str]]]
@@ -108,23 +119,42 @@ def own_kind(node: ast.ClassDef) -> str:
     return ""
 
 
-def _imports(tree: ast.Module) -> dict[str, list[tuple[int, list[str]]]]:
-    found: dict[str, list[tuple[int, list[str]]]] = {}
-    for node in ast.walk(tree):
+def _catches_import(handler: ast.ExceptHandler) -> bool:
+    kind = handler.type
+    caught = kind.elts if isinstance(kind, ast.Tuple) else [kind] if kind else []
+    return any(base_name(item) in _IMPORT_ERRORS for item in caught)
+
+
+def _imports(tree: ast.Module) -> dict[str, list[Import]]:
+    # A dict of keys: a file can repeat one import in every function.
+    found: dict[str, dict[Import, None]] = {}
+    none: frozenset[ast.AST] = frozenset()
+    pending: list[tuple[ast.AST, frozenset[ast.AST], frozenset[ast.AST]]]
+    pending = [(tree, none, none)]
+    for node, tried, after in pending:  # grows while it is read
         if isinstance(node, ast.Import):
             for alias in node.names:
                 parts = alias.name.split(".")
                 # `import a.b` binds `a`; `import a.b as m` binds the module.
                 local = alias.asname or parts[0]
-                target = parts if alias.asname else parts[:1]
-                found.setdefault(local, []).append((0, target))
+                target = tuple(parts if alias.asname else parts[:1])
+                found.setdefault(local, {})[Import(0, target, tried, after)] = None
         elif isinstance(node, ast.ImportFrom):
             module = node.module.split(".") if node.module else []
             for alias in node.names:
-                found.setdefault(alias.asname or alias.name, []).append(
-                    (node.level, [*module, alias.name])
-                )
-    return found
+                item = Import(node.level, (*module, alias.name), tried, after)
+                found.setdefault(alias.asname or alias.name, {})[item] = None
+        elif isinstance(node, ast.Try) and any(map(_catches_import, node.handlers)):
+            own = {node}
+            pending += [(n, tried | own, after) for n in [*node.body, *node.orelse]]
+            pending += [
+                (n, tried, after | own if _catches_import(n) else after)
+                for n in node.handlers
+            ]
+            pending += [(n, tried, after) for n in node.finalbody]
+        else:
+            pending += [(n, tried, after) for n in ast.iter_child_nodes(node)]
+    return {name: list(items) for name, items in found.items()}
 
 
 def _module_parts(path: Path) -> tuple[str, ...]:
@@ -273,19 +303,32 @@ def class_named(
     at: At | None = None,
     seen: set[tuple[str, str, int]] | None = None,
 ) -> Class | None:
-    """The class `reference` means when read `at` a place in `file`."""
+    """The class `reference` means when read `at` a place in `file`, if only one."""
+    found = classes_named(index, reference, file, at, seen)
+    return found[0] if len(found) == 1 else None
+
+
+def classes_named(
+    index: Index,
+    reference: str,
+    file: str,
+    at: At | None = None,
+    seen: set[tuple[str, str, int]] | None = None,
+) -> list[Class]:
+    """Every class `reference` can mean; imports of one name can lead to several."""
     at = at or At()
     seen = set() if seen is None else seen
     key = (file, reference, id(at.base_of))
     if key in seen:  # classes that name each other as bases
-        return None
+        return []
     seen.add(key)
     prefix, _, name = reference.rpartition(".")
     if prefix:
         outer = class_named(index, prefix, file, at, seen)
         if outer is not None:
-            return _nested(index, outer, name, seen)
-    return _follow(index, reference, file, set(), at)
+            nested = _nested(index, outer, name, seen)
+            return [nested] if nested is not None else []
+    return list(_follow(index, reference, file, {}, at).values())
 
 
 def base_class(
@@ -349,8 +392,8 @@ def _binding(entries: list[Class], at: At, imported: bool) -> Class | None:
 def _star_sources(index: Index, file: str) -> list[str]:
     """The read files that `file` takes every name from."""
     found = (
-        _module_file(index, level, target[:-1], file)
-        for level, target in index.imports.get(file, {}).get("*", [])
+        _module_file(index, level, list(target[:-1]), file)
+        for level, target, *_ in index.imports.get(file, {}).get("*", [])
     )
     return [source for source in found if source]
 
@@ -435,8 +478,8 @@ def _binds(index: Index, place: _Place) -> tuple[_Meanings, list[_Place]]:
     if name in imports:
         sources: list[_Place] = [
             (source, target[-1])
-            for level, target in imports[name]
-            if (source := _module_file(index, level, target[:-1], file))
+            for level, target, *_ in imports[name]
+            if (source := _module_file(index, level, list(target[:-1]), file))
         ]
         return ({} if sources else {0: None}), sources
     if name in index.assigned.get(file, ()):
@@ -478,20 +521,22 @@ def _meanings(index: Index, start: _Place) -> _Meanings:
     return found[start]
 
 
-def _starred(index: Index, name: str, file: str, at: At) -> Class | None:
-    """The one class that the star imports of `file` can mean by `name`."""
+def _starred(index: Index, name: str, file: str, at: At) -> _Found:
+    """The classes that the star imports of `file` can mean by `name`."""
     if (file, name) not in index.starred:
         stars = index.stars = index.stars or _build_stars(index)
         found: _Meanings = {}
         for group in stars.taken[file]:
             found.update(_meanings(index, (group, name)))
         index.starred[(file, name)] = found
-    classes = [
-        item
-        for item in index.starred[(file, name)].values()
+    meant = {
+        key: item
+        for key, item in index.starred[(file, name)].items()
         if item is None or item.node is not at.base_of
-    ]
-    return classes[0] if len(classes) == 1 else None
+    }
+    classes = {key: item for key, item in meant.items() if item is not None}
+    # One class beside something that is no class: which of them is not known.
+    return {} if len(classes) == 1 < len(meant) else classes
 
 
 def _bindings(index: Index, file: str) -> _Bound:
@@ -555,48 +600,59 @@ def _follow(
     index: Index,
     reference: str,
     file: str,
-    seen: set[tuple[str, str]],
+    seen: dict[tuple[str, str], _Found],
     at: At,
-) -> Class | None:
-    """The class a name means, following the file's imports.
+) -> _Found:
+    """The classes a name can mean, following the file's imports.
 
     A name the file imports from somewhere that was not read is external: it
     never falls back to a class that only shares its name.
     """
-    if not reference or (file, reference) in seen:
-        return None
-    seen.add((file, reference))
+    if not reference:
+        return {}
+    if (file, reference) in seen:
+        return seen[file, reference]
+    first = not seen
+    seen[file, reference] = {}  # an import cycle adds nothing
     head, *rest = reference.split(".")
     name = rest[-1] if rest else head
+    imported = index.imports.get(file, {})
     entries = [
         item for item in index.classes.get(name, []) if item.node is not at.base_of
     ]
     if not rest:
         local = [item for item in entries if item.file == file]
-        bound = _binding(local, at, head in index.imports.get(file, {}))
+        bound = _binding(local, at, head in imported)
         if bound is not None:
-            return bound
-        if head in index.assigned.get(file, ()) and head not in index.imports.get(
-            file, {}
-        ):
-            return None  # an alias or a variable, whatever else shares its name
+            seen[file, reference] = {id(bound): bound}
+            return seen[file, reference]
+        if head in index.assigned.get(file, ()) and head not in imported:
+            return {}  # an alias or a variable, whatever else shares its name
         # Elsewhere, only a module's own names can be meant.
         entries = [item for item in entries if not item.outer]
-    imported = index.imports.get(file, {})
-    for level, target in imported.get(head, []):
-        full = [*target, *rest]
-        source = _module_file(index, level, full[:-1], file)
-        found = _follow(index, full[-1], source, seen, At()) if source else None
-        if found is not None:
-            return found
+    led: list[tuple[Import, _Found]] = []
+    for item in imported.get(head, []):
+        full = [*item.target, *rest]
+        source = _module_file(index, item.level, full[:-1], file)
+        found = _follow(index, full[-1], source, seen, At()) if source else {}
+        if found:
+            led.append((item, found))
+    # What stands in an `except ImportError` counts when the `try` found nothing.
+    done = {node for item, _ in led for node in item.tried}
+    for item, found in led:
+        if not item.after & done:
+            seen[file, reference] = {**seen[file, reference], **found}
+    if led:
+        return seen[file, reference]
     # With a star import, the name comes through it or is not known.
     if not rest and head not in imported and "*" in imported:
-        return _starred(index, head, file, at)
+        seen[file, reference] = _starred(index, head, file, at)
+        return seen[file, reference]
     # A module reached through another import can only pass a name on by
     # importing it.
-    if head in imported or len(seen) > 1:
-        return None
-    return entries[0] if len(entries) == 1 else None
+    if head in imported or not first:
+        return {}
+    return {id(entries[0]): entries[0]} if len(entries) == 1 else {}
 
 
 def model_class(

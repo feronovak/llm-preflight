@@ -50,7 +50,19 @@ the candidates and picks none. Name one with `--target FILE:NAME`, where
 llm-preflight draft-contract . --target app/models.py:Ticket
 ```
 
-A class name means what the file's imports say it means. When the file imports
+A class name means what the file's imports say it means, wherever in the file
+they stand. When imports of one name lead to different classes, such as
+`from v1 import Reply` in one function and `from v2 import Reply` in another,
+neither is drafted. At a call site the command exits 1, lists the model classes
+the name can mean and asks for `--target`, also when only one of the classes is
+a known model. A field type or base class is listed under `not_inferred`. An
+`if`/`else` pair of imports counts as two. A fallback does not: an import inside
+`except ImportError` or `except ModuleNotFoundError` counts only when the body
+and `else` of that `try` lead to no class. Other handlers, such as
+`except Exception`, are not fallbacks. An import from a module that was not read
+is passed over when another import of that name was read.
+
+When the file imports
 it from a module that was not read, such as an installed library, a class of the
 same name elsewhere in your project is not used: the field is left out and
 listed under `not_inferred`. The same holds for a name the file assigns, such as

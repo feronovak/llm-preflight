@@ -37,6 +37,7 @@ from .draft_classes import (
     calls_in,
     class_named,
     class_reference,
+    classes_named,
     constant_value,
     decorator_name,
     index_classes,
@@ -117,6 +118,7 @@ _FIELDLESS_BASES = {
     "object",
 }
 _NOT_FOUND = "it is imported, and no class of this name was found where it comes from"
+_SEVERAL = "its imports lead to more than one class of this name"
 
 
 _Options = dict[str, ast.expr]
@@ -131,7 +133,7 @@ class _Site:
     shape: str
     scope: ast.AST
     module: ast.Module
-    at: At
+    classes: list[Class]  # what the name can mean
 
 
 @dataclass
@@ -273,8 +275,11 @@ def _sites(reader: _Reader, index: Index) -> list[_Site]:
                 ):
                     references.append(class_reference(func.value.args[0]))
             for name, shape in references:
-                if name and model_class(index, name, file, at) is not None:
-                    sites.append(_Site(file, call.lineno, name, shape, scope, tree, at))
+                found = classes_named(index, name, file, at) if name else []
+                if any(cls.kind for cls in found):
+                    sites.append(
+                        _Site(file, call.lineno, name, shape, scope, tree, found)
+                    )
     return sorted(sites, key=lambda site: (site.file, site.line, site.name))
 
 
@@ -619,7 +624,9 @@ def _named(
         return _class_schema(target, ctx, path)
     reason = ""
     prefix = reference.rpartition(".")[0]
-    if reference.partition(".")[0] in ctx.index.imports.get(file, {}):
+    if len(classes_named(ctx.index, reference, file, ctx.at)) > 1:
+        reason = _SEVERAL
+    elif reference.partition(".")[0] in ctx.index.imports.get(file, {}):
         reason = _NOT_FOUND
     elif prefix and class_named(ctx.index, prefix, file, ctx.at) is not None:
         reason = "no class of this name was found in its outer class"
@@ -808,7 +815,13 @@ def _note_unknown_bases(
             if parent is None:
                 if reference.rpartition(".")[2] in _FIELDLESS_BASES:
                     continue
-                reason = "this base was not found in the files read, so its fields are unknown"
+                at = At(entry.outer, entry.node.lineno, entry.node)
+                several = len(classes_named(ctx.index, reference, entry.file, at)) > 1
+                reason = (
+                    _SEVERAL
+                    if several
+                    else "this base was not found in the files read, so its fields are unknown"
+                )
             elif order_decides(ctx.index, entry, base, parent):
                 reason = (
                     "which declaration is imported depends on which file runs first"
@@ -1821,15 +1834,14 @@ def _candidate(cls: Class, shape: str, sites: list[_Site]) -> dict[str, Any]:
 
 
 def _candidates(
-    index: Index, sites: list[_Site]
+    sites: list[_Site],
 ) -> dict[tuple[str, int, str], tuple[Class, str, list[_Site]]]:
     found: dict[tuple[str, int, str], tuple[Class, str, list[_Site]]] = {}
     for site in sites:
-        cls = model_class(index, site.name, site.file, site.at)
-        if cls is None:
-            continue
-        key = (cls.file, cls.node.lineno, site.shape)
-        found.setdefault(key, (cls, site.shape, []))[2].append(site)
+        for cls in site.classes:
+            if cls.kind:
+                key = (cls.file, cls.node.lineno, site.shape)
+                found.setdefault(key, (cls, site.shape, []))[2].append(site)
     return found
 
 
@@ -1855,11 +1867,7 @@ def _explicit(
         raise ValueError(f"target model {name} not found in {file}")
     chosen: list[tuple[Class, str, list[_Site]]] = []
     for cls in sorted(options, key=lambda c: c.node.lineno):
-        own = [
-            site
-            for site in sites
-            if model_class(index, site.name, site.file, site.at) is cls
-        ]
+        own = [site for site in sites if any(item is cls for item in site.classes)]
         for shape in sorted({site.shape for site in own}) or ["object"]:
             chosen.append((cls, shape, [s for s in own if s.shape == shape]))
     return chosen
@@ -1896,7 +1904,7 @@ def _not_selected(chosen: list[tuple[Class, str, list[_Site]]]) -> str:
             "No LLM call site with a known model was found; "
             "name the model with --target FILE:NAME."
         )
-    if len({id(cls) for cls, _, _ in chosen}) == 1:
+    if len(chosen) > 1 and len({id(cls) for cls, _, _ in chosen}) == 1:
         return (
             "The call sites of this model disagree on its shape (list or object); "
             "no draft was made. Make them agree or draft each call site's model."
@@ -1925,10 +1933,11 @@ def build_report(
     if target:
         chosen = _explicit(target, index, set(reader.python), sites)
     else:
-        chosen = list(_candidates(index, sites).values())
+        chosen = list(_candidates(sites).values())
     listed = [_candidate(cls, shape, found) for cls, shape, found in chosen]
     report = _empty_report(reader, listed)
-    if len(chosen) != 1:
+    unsure = not target and any(len(site.classes) > 1 for site in sites)
+    if len(chosen) != 1 or unsure:
         report["todo"] = [_not_selected(chosen)]
         return report
     cls, shape, found = chosen[0]

@@ -19,6 +19,14 @@ _SECRET_KEY_NAMES = {
     "x-api-key",
 }
 
+# Schema keywords and `json_set.expected`: what they hold is compared with a
+# reply or sent as data, so a credential-like name inside is not a credential.
+_EXPECTED_DATA_KEYS = frozenset(
+    {"enum", "const", "default", "example", "examples", "expected"}
+)
+# Config sections keyed by names the user chose, so `default` there is a name.
+_NAMED_SECTIONS = ("aliases", "environments")
+
 _SECRET_TEXT_PATTERNS: list[tuple[re.Pattern[str], int | None]] = [
     (re.compile(r"(?i)(authorization\s*:?\s*bearer\s+)([A-Za-z0-9._:/+=-]+)"), 1),
     (re.compile(r"(?i)(x-api-key\s*:?\s*)([A-Za-z0-9._:/+=-]+)"), 1),
@@ -172,6 +180,23 @@ def redact_secrets(value: Any) -> Any:
     return value
 
 
+def _mask_credential_strings(value: Any) -> Any:
+    if isinstance(value, dict):
+        return {
+            key: REDACTED
+            if isinstance(key, str)
+            and _is_sensitive_key(key)
+            and (item is None or isinstance(item, str))
+            else item
+            if key in _EXPECTED_DATA_KEYS
+            else _mask_credential_strings(item)
+            for key, item in value.items()
+        }
+    if isinstance(value, list | tuple):
+        return [_mask_credential_strings(item) for item in value]
+    return value
+
+
 def without_credentials(value: Any) -> Any:
     """`value` with each credential string masked, for a fingerprint.
 
@@ -179,22 +204,22 @@ def without_credentials(value: Any) -> Any:
     or `null` is masked: an object or list is descended into and a number or
     boolean is kept, so a schema property named `token_type` or a
     `token_budget` still counts. `null` stands for a header value that the
-    route hash already dropped. Text is never matched: a digest of it leaks
-    nothing, and texts that differ only in a secret-like word, such as
+    route hash already dropped. A value under `_EXPECTED_DATA_KEYS` is kept as
+    written, strings included, except where that key is an alias or environment
+    name of a config passed as `value`. Text is never matched: a digest of it
+    leaks nothing, and texts that differ only in a secret-like word, such as
     `sk-SK` and `sk-IGNORE`, must hash apart.
     """
+    hashed = _mask_credential_strings(value)
     if isinstance(value, dict):
-        return {
-            key: REDACTED
-            if isinstance(key, str)
-            and _is_sensitive_key(key)
-            and (item is None or isinstance(item, str))
-            else without_credentials(item)
-            for key, item in value.items()
-        }
-    if isinstance(value, list | tuple):
-        return [without_credentials(item) for item in value]
-    return value
+        for section in _NAMED_SECTIONS:
+            entries = value.get(section)
+            if isinstance(entries, dict):
+                for name, entry in entries.items():
+                    # A `_` comment entry may be text: it stays as masked above.
+                    if isinstance(entry, dict):
+                        hashed[section][name] = without_credentials(entry)
+    return hashed
 
 
 def without_private_fields(value: Any) -> Any:

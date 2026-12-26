@@ -11,6 +11,7 @@ from typing import Any
 from . import plan as planning
 from .private_files import write_private_text
 from .redaction import without_credentials
+from .retirements import without_models_data
 
 V1_KIND = "llm-preflight-approval-receipt"
 
@@ -153,6 +154,10 @@ def _hashed_plan(plan: dict[str, Any]) -> dict[str, Any]:
         retirements["models"] = [
             _hashed_verdict(verdict) for verdict in retirements.get("models", [])
         ]
+        if "next_commands" in retirements:
+            retirements["next_commands"] = [
+                without_models_data(command) for command in retirements["next_commands"]
+            ]
         hashed["retirements"] = retirements
     if "budget_limits" in hashed:
         limits = hashed["budget_limits"]
@@ -175,10 +180,13 @@ def _hashed_model(model: dict[str, Any]) -> dict[str, Any]:
 
 
 def _hashed_verdict(verdict: dict[str, Any]) -> dict[str, Any]:
-    """One retirement verdict as hashed: no review date, text or `matched_id`."""
+    """One retirement verdict as hashed: no review date, text, `matched_id` or
+    models data path in `next_command`."""
     hashed = _without(verdict, "as_of", "reason", "next_step", "decision", "matched_id")
     if hashed.get("status") == "stale":
         hashed["status"] = "active"
+    if "next_command" in hashed:
+        hashed["next_command"] = without_models_data(hashed["next_command"])
     return hashed
 
 

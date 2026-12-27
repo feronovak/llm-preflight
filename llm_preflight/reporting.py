@@ -10,9 +10,8 @@ from collections.abc import Mapping
 from datetime import date, timedelta
 from typing import Any
 
-from . import constants, model_data, redaction
+from . import clock, constants, model_data, redaction
 from . import decision as decisions
-from . import retirements as retirement_data
 from .call_sites import (
     Call,
     leaving_target_lines,
@@ -1533,10 +1532,8 @@ def _audit_call_lines(
     if not summary["found"] and not summary["files_not_parsed"]:
         return []
     lines = [_calls_line(summary)]
-    named = named_models(audit["references"], retirement_data.today_utc())
-    if note := overlay_line(
-        audit["call_sites"], named, retirement_data.today_utc(), calls
-    ):
+    named = named_models(audit["references"], clock.today_utc())
+    if note := overlay_line(audit["call_sites"], named, clock.today_utc(), calls):
         lines.append(note)
     sites = audit["call_sites"]
     if note := old_data_line(sites):
@@ -1655,7 +1652,7 @@ def format_audit_source(
         )
         lines = [
             f"Decision: inconclusive — nothing was audited: {why}. "
-            + oldest_row_age(retirement_data.today_utc()),
+            + oldest_row_age(clock.today_utc()),
             _audit_exit_line(audit["decision"], ci, audited=False),
             *files_lines,
         ]
@@ -1687,7 +1684,7 @@ def format_audit_source(
             f"audited; {counted(len(references), 'model reference')}: "
             f"{retired} retired, {retiring} retiring or stale, {unknown} unknown"
             f"{f', {unmapped} alias unmapped' if unmapped else ''}. "
-            f"{oldest_row_age(retirement_data.today_utc())}"
+            f"{oldest_row_age(clock.today_utc())}"
         ),
         _audit_exit_line(
             audit["decision"],
@@ -1821,7 +1818,7 @@ def append_expiry_notice(
     lines: list[str], snapshot: dict[str, Any], verdicts: list[dict[str, Any]]
 ) -> None:
     notice = expiry_notice(
-        snapshot, retirement_data.today_utc(), _expiring_overlay(snapshot, verdicts)
+        snapshot, clock.today_utc(), _expiring_overlay(snapshot, verdicts)
     )
     if notice:
         lines.append(notice)
@@ -1868,7 +1865,7 @@ def format_dry_run_plan(plan: dict[str, Any]) -> str:
         + ("" if maximum_cost is None else f"; up to ${maximum_cost:.6f}")
     )
     lines = [
-        f"=== RUN PLAN === {oldest_row_age(retirement_data.today_utc())}",
+        f"=== RUN PLAN === {oldest_row_age(clock.today_utc())}",
         f"Benchmark: {planning.plan_benchmark(plan)}",
         f"Models: {models}",
         f"Tests: {', '.join(plan['tests'])}",
@@ -1922,7 +1919,7 @@ def format_dry_run_plan(plan: dict[str, Any]) -> str:
     retirements = plan.get("retirements", {})
     summary_counts = retirements.get("summary", {})
     verdicts = (
-        planning.output_retirements(plan, retirement_data.today_utc())
+        planning.output_retirements(plan, clock.today_utc())
         if retirements.get("models")
         else []
     )

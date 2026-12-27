@@ -6,9 +6,8 @@ import argparse
 import json
 from pathlib import Path
 
+from .. import clock, retirement_pr
 from .. import plan as planning
-from .. import retirement_pr
-from .. import retirements as retirement_data
 from . import common
 from . import migrate as migrate_command
 
@@ -81,7 +80,7 @@ def retirement_pr_main(argv: list[str]) -> None:
     result = retirement_pr.run(
         root=args.source,
         config=args.config,
-        today=retirement_data.today_utc(),
+        today=clock.today_utc(),
         plan_for=planning.candidate_plan,
         smoke_for=lambda path: migrate_command.migrate_smoke(path, args),
         approval=approval,

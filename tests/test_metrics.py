@@ -280,7 +280,7 @@ def test_gemini_4_run_after_2027_01_12_counts_unreported_writes_as_unpriced(
         def now(cls, tz=None):
             return cls(2027, 1, 12, tzinfo=tz)
 
-    monkeypatch.setattr("llm_preflight.pricing.datetime", Clock)
+    monkeypatch.setattr("llm_preflight.clock.datetime", Clock)
     model = apply_public_pricing({"provider": "gemini", "model": "gemini-4-carbon"})
 
     summary = summarize(

@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from llm_preflight import attestation, cli, model_data, pricing, runner
+from llm_preflight import attestation, cli, clock, model_data, pricing, runner
 from llm_preflight import config as settings
 from llm_preflight.catalog import resolve_models
 from llm_preflight.commands import run as run_command
@@ -63,7 +63,7 @@ def local_clock_and_environment(monkeypatch):
     """
     for name in GITHUB:
         monkeypatch.delenv(name, raising=False)
-    monkeypatch.setattr("llm_preflight.retirements.today_utc", lambda: TODAY)
+    monkeypatch.setattr("llm_preflight.clock.today_utc", lambda: TODAY)
     wall_now = datetime.now
 
     class Pinned(datetime):
@@ -75,7 +75,7 @@ def local_clock_and_environment(monkeypatch):
                 return pinned.replace(tzinfo=None)
             return pinned.astimezone(tz)
 
-    monkeypatch.setattr(runner, "datetime", Pinned)
+    monkeypatch.setattr(clock, "datetime", Pinned)
 
 
 def _run(monkeypatch, capsys, *arguments):
@@ -952,7 +952,7 @@ def test_verify_freshness_boundary_is_inclusive_at_max_age_days(
     monkeypatch, capsys, tmp_path, today, state, exit_code
 ):
     record = _attest(monkeypatch, capsys, tmp_path)
-    monkeypatch.setattr("llm_preflight.retirements.today_utc", lambda: today)
+    monkeypatch.setattr("llm_preflight.clock.today_utc", lambda: today)
 
     code, out, _ = _run(monkeypatch, capsys, "verify", record, "--json")
 
@@ -966,9 +966,7 @@ def test_verify_freshness_boundary_is_inclusive_at_max_age_days(
 def test_verify_marks_a_record_superseded_once_its_route_retires(
     monkeypatch, capsys, tmp_path
 ):
-    monkeypatch.setattr(
-        "llm_preflight.retirements.today_utc", lambda: date(2027, 1, 15)
-    )
+    monkeypatch.setattr("llm_preflight.clock.today_utc", lambda: date(2027, 1, 15))
     record = _attest(monkeypatch, capsys, tmp_path, timestamp="2027-01-10T08:00:00Z")
 
     code, out, _ = _run(monkeypatch, capsys, "verify", record)
@@ -977,13 +975,9 @@ def test_verify_marks_a_record_superseded_once_its_route_retires(
     assert "Integrity: intact" in out
     assert "Freshness: superseded — checked 2027-01-10, 5 days ago" in out
     assert "- openai:gpt-4.1-mini retired on 2027-01-14" in out
-    monkeypatch.setattr(
-        "llm_preflight.retirements.today_utc", lambda: date(2027, 1, 14)
-    )
+    monkeypatch.setattr("llm_preflight.clock.today_utc", lambda: date(2027, 1, 14))
     assert _run(monkeypatch, capsys, "verify", record)[0] == 3
-    monkeypatch.setattr(
-        "llm_preflight.retirements.today_utc", lambda: date(2027, 1, 13)
-    )
+    monkeypatch.setattr("llm_preflight.clock.today_utc", lambda: date(2027, 1, 13))
     assert _run(monkeypatch, capsys, "verify", record)[0] == 0
 
 
@@ -994,9 +988,7 @@ def test_gemini_4_argon_record_is_superseded_from_its_routing_date(
         tmp_path,
         {**CONFIG, "models": [{"provider": "gemini", "model": "gemini-4-argon"}]},
     )
-    monkeypatch.setattr(
-        "llm_preflight.retirements.today_utc", lambda: date(2026, 12, 14)
-    )
+    monkeypatch.setattr("llm_preflight.clock.today_utc", lambda: date(2026, 12, 14))
     record = _attest(
         monkeypatch,
         capsys,
@@ -1007,9 +999,7 @@ def test_gemini_4_argon_record_is_superseded_from_its_routing_date(
     )
     assert _gate(monkeypatch, capsys, "--records", "results")[0] == 0
     assert _run(monkeypatch, capsys, "verify", record)[0] == 0
-    monkeypatch.setattr(
-        "llm_preflight.retirements.today_utc", lambda: date(2026, 12, 15)
-    )
+    monkeypatch.setattr("llm_preflight.clock.today_utc", lambda: date(2026, 12, 15))
 
     code, report = _gate(monkeypatch, capsys, "--records", "results")
 
@@ -1037,9 +1027,7 @@ def _alias_route_record(monkeypatch, capsys, tmp_path):
 def test_verify_marks_a_record_superseded_when_its_route_is_a_retired_alias(
     monkeypatch, capsys, tmp_path
 ):
-    monkeypatch.setattr(
-        "llm_preflight.retirements.today_utc", lambda: date(2026, 11, 10)
-    )
+    monkeypatch.setattr("llm_preflight.clock.today_utc", lambda: date(2026, 11, 10))
     record = _alias_route_record(monkeypatch, capsys, tmp_path)
 
     code, out, _ = _run(monkeypatch, capsys, "verify", record)
@@ -1052,9 +1040,7 @@ def test_verify_marks_a_record_superseded_when_its_route_is_a_retired_alias(
 def test_gate_blocks_a_record_whose_route_is_a_retired_alias(
     monkeypatch, capsys, tmp_path
 ):
-    monkeypatch.setattr(
-        "llm_preflight.retirements.today_utc", lambda: date(2026, 11, 10)
-    )
+    monkeypatch.setattr("llm_preflight.clock.today_utc", lambda: date(2026, 11, 10))
     _alias_route_record(monkeypatch, capsys, tmp_path)
 
     code, report = _gate(monkeypatch, capsys, "--records", "results")
@@ -1066,9 +1052,7 @@ def test_gate_blocks_a_record_whose_route_is_a_retired_alias(
 def test_gate_ignores_an_overlay_that_clears_a_retired_route(
     monkeypatch, capsys, tmp_path
 ):
-    monkeypatch.setattr(
-        "llm_preflight.retirements.today_utc", lambda: date(2026, 11, 10)
-    )
+    monkeypatch.setattr("llm_preflight.clock.today_utc", lambda: date(2026, 11, 10))
     _alias_route_record(monkeypatch, capsys, tmp_path)
     row = {
         "status": "active",
@@ -1361,7 +1345,7 @@ def test_gate_freshness_boundary_under_a_shifted_clock(
     monkeypatch, capsys, tmp_path, today, reason_code, exit_code
 ):
     _attest(monkeypatch, capsys, tmp_path)
-    monkeypatch.setattr("llm_preflight.retirements.today_utc", lambda: today)
+    monkeypatch.setattr("llm_preflight.clock.today_utc", lambda: today)
 
     code, report = _gate(monkeypatch, capsys, "--records", "results")
 
@@ -1392,14 +1376,10 @@ def test_gate_max_age_days_shortens_freshness(monkeypatch, capsys, tmp_path):
 def test_gate_blocks_a_record_superseded_by_the_verifier_snapshot(
     monkeypatch, capsys, tmp_path
 ):
-    monkeypatch.setattr(
-        "llm_preflight.retirements.today_utc", lambda: date(2027, 1, 13)
-    )
+    monkeypatch.setattr("llm_preflight.clock.today_utc", lambda: date(2027, 1, 13))
     _attest(monkeypatch, capsys, tmp_path, timestamp="2027-01-10T08:00:00Z")
     assert _gate(monkeypatch, capsys, "--records", "results")[0] == 0
-    monkeypatch.setattr(
-        "llm_preflight.retirements.today_utc", lambda: date(2027, 1, 14)
-    )
+    monkeypatch.setattr("llm_preflight.clock.today_utc", lambda: date(2027, 1, 14))
 
     code, report = _gate(monkeypatch, capsys, "--records", "results")
 
@@ -1648,7 +1628,7 @@ def _selected_run(monkeypatch, capsys, tmp_path, *flags):
     # The verifier's clock is the run's own date, so freshness never depends on
     # when the suite runs.
     ran = date.fromisoformat(json.loads(result.read_text())["timestamp"][:10])
-    monkeypatch.setattr("llm_preflight.retirements.today_utc", lambda: ran)
+    monkeypatch.setattr("llm_preflight.clock.today_utc", lambda: ran)
     return result.with_suffix(".preflight.json")
 
 
@@ -2419,7 +2399,7 @@ def test_a_repository_name_that_looks_like_a_key_keeps_its_ci_identity(
         (result,) = (tmp_path / "results").glob("*-selection-*.json")
         code, out, err = _run(monkeypatch, capsys, "attest", result, "--json")
     ran = date.fromisoformat(json.loads(result.read_text())["timestamp"][:10])
-    monkeypatch.setattr("llm_preflight.retirements.today_utc", lambda: ran)
+    monkeypatch.setattr("llm_preflight.clock.today_utc", lambda: ran)
 
     assert json.loads(result.read_text())["ci"]["repository"] == repository
     assert (code, json.loads(out)["origin_reason"]) == (0, None), err

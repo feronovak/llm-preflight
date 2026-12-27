@@ -2772,9 +2772,7 @@ _RETIREMENT_TABLE = {
 def retirement_table(monkeypatch):
     monkeypatch.setattr(_retirements, "PUBLIC_RETIREMENTS", _RETIREMENT_TABLE)
 
-    monkeypatch.setattr(
-        "llm_preflight.retirements.today_utc", lambda: _date(2026, 10, 9)
-    )
+    monkeypatch.setattr("llm_preflight.clock.today_utc", lambda: _date(2026, 10, 9))
 
 
 def _audit_text(monkeypatch, capsys, tmp_path, *flags):
@@ -2794,15 +2792,11 @@ def test_scan_text_shows_the_expiry_notice_without_changing_the_exit(
     monkeypatch, tmp_path, capsys, retirement_table
 ):
     monkeypatch.setattr(shutil, "which", lambda name: None)
-    monkeypatch.setattr(
-        "llm_preflight.retirements.today_utc", lambda: _date(2026, 10, 25)
-    )
+    monkeypatch.setattr("llm_preflight.clock.today_utc", lambda: _date(2026, 10, 25))
     (tmp_path / "app.py").write_text('a = "gpt-new"\n')
     lines = _audit_text(monkeypatch, capsys, tmp_path)
     assert any("valid until 2026-10-31" in line for line in lines)
-    monkeypatch.setattr(
-        "llm_preflight.retirements.today_utc", lambda: _date(2026, 10, 20)
-    )
+    monkeypatch.setattr("llm_preflight.clock.today_utc", lambda: _date(2026, 10, 20))
     lines = _audit_text(monkeypatch, capsys, tmp_path)
     assert not any("valid until" in line for line in lines)
 
@@ -2913,9 +2907,7 @@ def _many_retired_models(monkeypatch, tmp_path, count, locations):
     }
     table[("openai", "gpt-going")] = _RETIREMENT_TABLE[("openai", "gpt-going")]
     monkeypatch.setattr(_retirements, "PUBLIC_RETIREMENTS", table)
-    monkeypatch.setattr(
-        "llm_preflight.retirements.today_utc", lambda: _date(2026, 10, 9)
-    )
+    monkeypatch.setattr("llm_preflight.clock.today_utc", lambda: _date(2026, 10, 9))
     source = [f'a = "gpt-r{index:02d}"' for index in range(count)]
     source += ['b = "gpt-r00"'] * (locations - 1)
     source.append('c = "gpt-going"')
@@ -3271,9 +3263,7 @@ def test_audit_source_prints_a_retired_model_without_a_recorded_date(
             }
         },
     )
-    monkeypatch.setattr(
-        "llm_preflight.retirements.today_utc", lambda: _date(2026, 10, 9)
-    )
+    monkeypatch.setattr("llm_preflight.clock.today_utc", lambda: _date(2026, 10, 9))
     (tmp_path / "app.py").write_text('a = "gpt-undated"\n')
 
     lines = _audit_text(monkeypatch, capsys, tmp_path)
@@ -3298,9 +3288,7 @@ def test_audit_source_prints_a_retiring_model_without_a_recorded_date(
             }
         },
     )
-    monkeypatch.setattr(
-        "llm_preflight.retirements.today_utc", lambda: _date(2026, 10, 9)
-    )
+    monkeypatch.setattr("llm_preflight.clock.today_utc", lambda: _date(2026, 10, 9))
     (tmp_path / "app.py").write_text('a = "gpt-undated"\n')
 
     lines = _audit_text(monkeypatch, capsys, tmp_path)
@@ -3518,9 +3506,7 @@ def test_expiry_notice_does_not_change_decision_or_exit(
     monkeypatch, tmp_path, capsys, retirement_table
 ):
     # The selected row was reviewed 2026-10-01, so its window ends 2026-10-31.
-    monkeypatch.setattr(
-        "llm_preflight.retirements.today_utc", lambda: _date(2026, 10, 25)
-    )
+    monkeypatch.setattr("llm_preflight.clock.today_utc", lambda: _date(2026, 10, 25))
     config = _dry_run_config(tmp_path, "gpt-new")
     argv = ["llm-preflight", str(config), "--dry-run", "--no-env-file"]
     monkeypatch.setattr(sys, "argv", [*argv, "--ci"])
@@ -3531,9 +3517,7 @@ def test_expiry_notice_does_not_change_decision_or_exit(
     plan = json.loads(capsys.readouterr().out)
     assert plan["retirements"]["snapshot"]["valid_until"] == "2026-10-31"
     assert plan["retirements"]["decision"] == "pass"
-    monkeypatch.setattr(
-        "llm_preflight.retirements.today_utc", lambda: _date(2026, 10, 20)
-    )
+    monkeypatch.setattr("llm_preflight.clock.today_utc", lambda: _date(2026, 10, 20))
     monkeypatch.setattr(sys, "argv", argv)
     cli.main()
     assert "valid until" not in capsys.readouterr().out
@@ -3543,9 +3527,7 @@ def test_expiry_notice_is_skipped_when_no_selected_model_has_a_row(
     monkeypatch, tmp_path, capsys, retirement_table
 ):
     # The table's oldest row ends 2026-01-31; that bundled-wide date must not show.
-    monkeypatch.setattr(
-        "llm_preflight.retirements.today_utc", lambda: _date(2026, 1, 25)
-    )
+    monkeypatch.setattr("llm_preflight.clock.today_utc", lambda: _date(2026, 1, 25))
     (tmp_path / "app.py").write_text('a = "gpt-5.4-mini"\n')
     monkeypatch.setattr(shutil, "which", lambda name: None)
     assert not any(
@@ -3562,9 +3544,7 @@ def test_expiry_notice_is_skipped_when_no_selected_model_has_a_row(
 def test_doctor_text_shows_the_expiry_notice(
     monkeypatch, tmp_path, capsys, retirement_table
 ):
-    monkeypatch.setattr(
-        "llm_preflight.retirements.today_utc", lambda: _date(2026, 10, 25)
-    )
+    monkeypatch.setattr("llm_preflight.clock.today_utc", lambda: _date(2026, 10, 25))
     monkeypatch.setenv("OPENAI_API_KEY", "test-key")
     config = _dry_run_config(tmp_path, "gpt-new")
     monkeypatch.setattr(
@@ -4186,9 +4166,7 @@ _ALIAS_TABLE = {
 @pytest.fixture
 def alias_table(monkeypatch):
     monkeypatch.setattr(_retirements, "PUBLIC_RETIREMENTS", _ALIAS_TABLE)
-    monkeypatch.setattr(
-        "llm_preflight.retirements.today_utc", lambda: _date(2026, 10, 9)
-    )
+    monkeypatch.setattr("llm_preflight.clock.today_utc", lambda: _date(2026, 10, 9))
 
 
 def _audit_ci(monkeypatch, capsys, tmp_path, source):
@@ -4391,9 +4369,7 @@ def _owner_dry_run_codes(monkeypatch, tmp_path, capsys, *extra):
 
 
 def test_doctor_does_not_echo_a_non_numeric_owner_price(monkeypatch, tmp_path, capsys):
-    monkeypatch.setattr(
-        "llm_preflight.retirements.today_utc", lambda: _date(2026, 11, 12)
-    )
+    monkeypatch.setattr("llm_preflight.clock.today_utc", lambda: _date(2026, 11, 12))
     leaked = "-".join(["sk", "proj", "x" * 12, "y" * 12])
     config = tmp_path / "benchmark.json"
     config.write_text(
@@ -6284,9 +6260,7 @@ def test_init_warns_for_a_retired_model_and_names_the_replacement(
     if replacement_row:
         table["openai", "new-model"] = complete(replacement_row)
     monkeypatch.setattr(retirements, "PUBLIC_RETIREMENTS", table)
-    monkeypatch.setattr(
-        "llm_preflight.retirements.today_utc", lambda: date(2026, 11, 20)
-    )
+    monkeypatch.setattr("llm_preflight.clock.today_utc", lambda: date(2026, 11, 20))
     config = tmp_path / "live.json"
 
     assert _provider_init(monkeypatch, config, "old-model") == 0

@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from llm_preflight import call_sites, cli, mcp, model_data, retirements
+from llm_preflight import call_sites, cli, clock, mcp, model_data, retirements
 from llm_preflight.scan.audit import audit_source
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -57,8 +57,8 @@ def _findings(site):
 # The CLI on the day the rows were reviewed: `--ci` blocks them once they are old.
 _AT_REVIEW = (
     "import datetime, runpy\n"
-    "from llm_preflight import retirements\n"
-    f"retirements.today_utc = lambda: datetime.date.fromisoformat('{REVIEWED}')\n"
+    "from llm_preflight import clock\n"
+    f"clock.today_utc = lambda: datetime.date.fromisoformat('{REVIEWED}')\n"
     "runpy.run_module('llm_preflight', run_name='__main__')"
 )
 
@@ -373,7 +373,7 @@ def test_the_new_limits_under_fail_on_call_sites(tmp_path, source, code):
 
 
 def test_mcp_reports_a_prefill_with_output_format(tmp_path, monkeypatch):
-    monkeypatch.setattr(retirements, "today_utc", lambda: REVIEWED)
+    monkeypatch.setattr(clock, "today_utc", lambda: REVIEWED)
     _write(tmp_path, {"app.py": _source(FORMAT, HAIKU, PREFILL)})
     params = {"name": "audit_source", "arguments": {}}
 
@@ -596,7 +596,7 @@ def test_migrate_still_lists_a_replaced_call_whose_name_is_hidden(
         ("anthropic", NEW): {**row, "status": "active"},
     }
     monkeypatch.setattr(retirements, "PUBLIC_RETIREMENTS", table)
-    monkeypatch.setattr("llm_preflight.retirements.today_utc", lambda: REVIEWED)
+    monkeypatch.setattr("llm_preflight.clock.today_utc", lambda: REVIEWED)
     model = {"provider": "anthropic", "model": "claude-old"}
     project = _write(
         tmp_path / "project",

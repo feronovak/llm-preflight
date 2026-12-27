@@ -10,10 +10,11 @@ from __future__ import annotations
 import re
 import shlex
 from collections.abc import Iterable
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, timedelta
 from pathlib import Path
 from typing import Any, NamedTuple
 
+from . import clock
 from .model_data import BUNDLED_RETIREMENTS, active, active_label, found, lookup_id
 from .providers import bedrock_region
 from .redaction import printable, redact_secrets
@@ -183,11 +184,6 @@ def _row_status(row: dict[str, Any] | None, today: date) -> str:
     if row["status"] == "deprecated":
         return "retiring"
     return "active"
-
-
-def today_utc() -> date:
-    """Return today's UTC calendar date, the clock the pricing snapshot uses."""
-    return datetime.now(timezone.utc).date()
 
 
 def is_old_row(
@@ -575,7 +571,7 @@ def held_as(verdict: dict[str, Any]) -> str | None:
         provider = verdict["provider"]
         model_id = lookup_id(provider, verdict["model"])
         row = _match_row(PUBLIC_RETIREMENTS, provider, model_id).row
-        old = row and is_old_row(row["as_of"], today_utc(), _MAX_WARNED_AGE_DAYS)
+        old = row and is_old_row(row["as_of"], clock.today_utc(), _MAX_WARNED_AGE_DAYS)
         return "more than 90 days old" if old else None
     # One candidate beside a bundled status is a Vertex AI date: the bundle cannot
     # map that. A file that unmaps a bundled alias leaves two or more.

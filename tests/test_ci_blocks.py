@@ -6,7 +6,7 @@ from datetime import date, datetime, timedelta
 
 import pytest
 
-from llm_preflight import cli, pricing, retirements
+from llm_preflight import cli, clock, retirements
 
 TODAY = date(2026, 12, 26)
 URL = "https://example.com/models"
@@ -24,9 +24,9 @@ def project(tmp_path, monkeypatch):
             return cls(TODAY.year, TODAY.month, TODAY.day, tzinfo=tz)
 
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(retirements, "today_utc", lambda: TODAY)
-    monkeypatch.setattr("llm_preflight.migrate.today_utc", lambda: TODAY)
-    monkeypatch.setattr(pricing, "datetime", Clock)
+    monkeypatch.setattr(clock, "today_utc", lambda: TODAY)
+    monkeypatch.setattr("llm_preflight.clock.today_utc", lambda: TODAY)
+    monkeypatch.setattr(clock, "datetime", Clock)
     monkeypatch.setenv("OPENAI_API_KEY", "x")
     monkeypatch.setenv("ANTHROPIC_API_KEY", "x")
     return tmp_path

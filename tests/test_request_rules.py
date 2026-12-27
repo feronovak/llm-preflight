@@ -6,7 +6,7 @@ from datetime import date, datetime, timezone
 
 import pytest
 
-from llm_preflight import call_sites, cli, model_data, retirements
+from llm_preflight import call_sites, cli, clock, model_data, retirements
 from llm_preflight.client import (
     claude_behaviour,
     create_client,
@@ -295,7 +295,7 @@ def replacement_review_day(monkeypatch):
         date.fromisoformat(retirements.PUBLIC_RETIREMENTS["anthropic", model]["as_of"])
         for model in ("claude-opus-4-5-20251101", "claude-sonnet-4-5-20250929")
     )
-    monkeypatch.setattr(retirements, "today_utc", lambda: reviewed)
+    monkeypatch.setattr(clock, "today_utc", lambda: reviewed)
 
 
 @pytest.mark.parametrize(

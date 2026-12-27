@@ -10,7 +10,7 @@ from datetime import date, timedelta
 
 import pytest
 
-from llm_preflight import model_data, retirements
+from llm_preflight import clock, model_data, retirements
 from llm_preflight.scan.audit import audit_source
 
 TODAY = date(2026, 12, 26)
@@ -114,7 +114,7 @@ def _overlay(tmp_path, shape, second_price=False):
 
 @pytest.fixture(autouse=True)
 def today(monkeypatch):
-    monkeypatch.setattr(retirements, "today_utc", lambda: TODAY)
+    monkeypatch.setattr(clock, "today_utc", lambda: TODAY)
 
 
 def _rank(entry):

@@ -2,12 +2,11 @@
 
 import json
 import sys
-from datetime import date
 from pathlib import Path
 
 import pytest
 
-from llm_preflight import cli, mcp, retirements
+from llm_preflight import cli, mcp
 
 NEW_EXAMPLES = [
     "gpt-6.1-terra",
@@ -46,10 +45,6 @@ def test_cli_mcp_native_plan_price_and_retirement_evidence_agree(
     config = json.loads((Path("examples") / f"{name}.json").read_text())
     path = tmp_path / "benchmark.json"
     path.write_text(json.dumps(config))
-    monkeypatch.setattr(
-        "llm_preflight.retirements.today_utc", lambda: date(2026, 10, 26)
-    )
-    monkeypatch.setattr(retirements, "today_utc", lambda: date(2026, 10, 26))
     monkeypatch.setattr(
         "llm_preflight.client.open_public_url",
         lambda *args, **kwargs: pytest.fail("no-spend plan contacted a provider"),

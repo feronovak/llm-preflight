@@ -228,7 +228,14 @@ def default_lifetime_write_rate(model: dict[str, Any]) -> bool:
         return False
     provider = str(model.get("provider", "openai_compatible"))
     public = _public_price(_price_key(provider, str(model.get("model"))))
-    return public is not None and sets_write_rate(_rates_in_effect(public)[2])
+    if public is None:
+        return False
+    details = _rates_in_effect(public)[2]
+    # A `null` rate is published as unknown, so the row states none.
+    return any(
+        is_rate(row.get("cache_write_input_cost_per_million"))
+        for row in (details, *_tier_rows(details))
+    )
 
 
 def unreported_cache_writes(sample: dict[str, Any], model: dict[str, Any]) -> bool:

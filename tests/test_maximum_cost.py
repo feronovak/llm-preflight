@@ -1344,3 +1344,14 @@ def test_a_bundled_write_rate_that_starts_on_a_date_is_not_the_owners(monkeypatc
     assert longer_cache_settings(model, _lifetime_request("top", "1h")) == [
         "the cache lifetime in request.provider_options.cache_control"
     ]
+
+
+def test_a_bundled_null_write_rate_states_none():
+    config = _config(
+        {"max_output_tokens": 10, **_lifetime_request("top", "1h")}, output_rate=0
+    )
+    config["models"] = [{"provider": "qwen", "model": "qwen4-max"}]
+    (model,) = resolve_models(config)
+
+    assert longer_cache_settings(model, config["request"]) == []
+    assert check_budget(config)["maximum_estimated_cost_usd"] is not None

@@ -1736,3 +1736,29 @@ def test_safe_next_command_does_not_name_the_default_file(project):
         command = build_decision(_failed_on_contract(config))["safe_next_command"]
 
     assert command == f"llm-preflight {shlex.quote(str(config))} --dry-run --json"
+
+
+@pytest.mark.parametrize(
+    ("rate", "known"), [(None, True), (8.75, False)], ids=["null", "stated"]
+)
+def test_overlay_write_rate_covers_the_default_lifetime_only(
+    project, monkeypatch, capsys, rate, known
+):
+    row = _price(cache_write_input_cost_per_million=rate)
+    _overlay(project, prices={"anthropic": {"m": row}})
+    path = project / "benchmark.json"
+    control = {"type": "ephemeral", "ttl": "1h"}
+    path.write_text(
+        json.dumps(
+            {
+                "prompt": "Reply with ok.",
+                "request": {"provider_options": {"cache_control": control}},
+                "models": [_model("m", "anthropic")],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    plan = _plan(monkeypatch, capsys, path)
+
+    assert (plan["maximum_estimated_cost_usd"] is not None) is known

@@ -1080,16 +1080,14 @@ def _bound_names(index: Index) -> dict[str, list[tuple[str, ast.AST]]]:
         pending: list[tuple[ast.AST, bool]] = [(tree, True)]
         for node, shared in pending:  # grows while it is read
             function = isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
-            for child in ast.iter_child_nodes(node):
+            inside = isinstance(node, ast.ClassDef) or (shared and not function)
+            pending.extend(
+                (child, inside)
+                for child in ast.iter_child_nodes(node)
                 if isinstance(
                     child, (ast.stmt, ast.withitem, ast.NamedExpr, ast.excepthandler)
-                ):
-                    pending.append(
-                        (
-                            child,
-                            isinstance(node, ast.ClassDef) or (shared and not function),
-                        )
-                    )
+                )
+            )
             if isinstance(node, ast.AnnAssign) and field_call(node.value):
                 continue
             for name in _bound(file, node):

@@ -96,6 +96,7 @@ All notable changes to this project are documented here.
 
 ### Fixed
 
+- Breaking: the source scan now reads a plain YAML value that goes on over a later line as one value. Before, its first line was taken as the whole value, so `note: gpt-4` followed by an indented `is great` was reported and `--ci` could exit 1 or 3; now it exits 0 for that sentence. At a model key such a value is counted as skipped. See [what the scan reads](docs/guides/retirements.md#what-the-scan-reads).
 - A run, `--dry-run`, `--catalog`, `--pricing-check`, `--doctor` and MCP `run_preflight` now check every `discovery` source before they read the first one. In these, a source with no positive `limit`, an unsupported provider, or a `base_url` that is empty, masked or unusable is refused while nothing has been sent; before, the sources ahead of it had already been read. An empty `base_url` on a provider with no default one is now reported as missing. See [configuration](docs/reference/configuration.md#openai-compatible-endpoints). `pricing-refresh` still checks each source as it reaches it.
 - A `discovery` source with no `base_url` whose provider has no default one, such as `openai_compatible`, now exits 2 with one error line that names `base_url`, and sends nothing. `--catalog` does the same, and `--doctor` reports a failed check (exit 1). Before, these ended in a `KeyError` traceback, after any earlier source had been read.
 - Breaking: `--replay` no longer gives a model that `discovery` found the `adapter`, `response`, mock timings or price of a `models` entry that only shares its name. Before, such a replay could use the wrong endpoint or cost, so its result or exit code can change. See [CLI reference](docs/reference/cli.md).
@@ -237,7 +238,6 @@ All notable changes to this project are documented here.
 - Call-site check: effort is read only with `disabled` or `between_tools` thinking; elsewhere it is not checked (since 2.34.0).
 - In a request option, a string under a credential-like key is masked even if it is no credential, so changing it keeps the same fingerprint.
 - The source scan gives no verdict behind `azure/`, `openrouter/` etc. and misses YAML list IDs that are dated or follow some quoted, paired or deep items, so `--ci` can exit 0 (since 2.32.5).
-- The source scan reads the first line of a plain YAML value that goes on as the whole value, so `--ci` can exit 1 or 3 on a sentence (since 2.32.5).
 - A broken or hostile file can make the source scan take many seconds (since 2.32.6).
 - 14 retired-model rows go stale on 2027-01-15 and 2027-01-16; `migrate` and `retirement-pr` then skip them (since 2.32.6).
 - A models data row for an alias the bundle does not map replaces its result with no `Overlay:` line (since 2.33.0).

@@ -2993,3 +2993,97 @@ def test_a_long_line_is_not_held_in_backtracking_states(head, piece, tail):
         tracemalloc.stop()
 
     assert peak < 40 * len(text), f"{peak / len(text):.0f} bytes per character"
+
+
+# What goes before the ID, what goes after its first line, and the further line.
+_GOES_ON = {
+    "block-value": ("{key}: ", "\n", "  is great\n"),
+    "list-item": ("{key}:\n- ", "\n", "  is great\n"),
+    "nested-item": ("{key}:\n- - ", "\n", "    is great\n"),
+    "below-its-key": ("{key}:\n  ", "\n", "  is great\n"),
+    "anchor": ("{key}: &a ", "\n", "  is great\n"),
+    "route": ("{key}: openai/", "\n", "  is great\n"),
+    "env-value": ("env:\n- name: {key}\n  value: ", "\n", "    is great\n"),
+    "flow-mapping": ("x: {{{key}: ", "\n", "  is great}}\n"),
+    "flow-list": ("{key}: [", "\n", "  is great]\n"),
+}
+
+
+@pytest.mark.parametrize("gap", ["", "\n"], ids=["next-line", "after-blank"])
+@pytest.mark.parametrize("key", ["note", "model"])
+@pytest.mark.parametrize("shape", _GOES_ON)
+def test_a_plain_yaml_value_that_goes_on_is_not_a_model(tmp_path, shape, key, gap):
+    head, end, rest = _GOES_ON[shape]
+    text = head.format(key=key) + "gpt-4" + end + gap + rest.replace("}}", "}")
+
+    assert _ids(tmp_path, "c.yaml", text) == []
+
+
+@pytest.mark.parametrize("gap", ["", "\n"], ids=["next-line", "after-blank"])
+@pytest.mark.parametrize("shape", _GOES_ON)
+def test_a_value_that_goes_on_at_a_model_key_is_skipped(tmp_path, shape, gap):
+    head, end, rest = _GOES_ON[shape]
+    key = "MODEL" if shape == "env-value" else "model"
+    text = head.format(key=key) + "gpt-4" + end + gap + rest.replace("}}", "}")
+
+    report = _found(tmp_path, "c.yaml", text)
+
+    assert (report["references"], report["coverage"]["skipped"]) == ([], 1)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "note: gpt-4\n  # about it\nx: 1\n",
+        "note: gpt-4 # about it\n  is great\n",
+        "note: gpt-4\n  # about it\n",
+        "model: gpt-4\nother: 1\n",
+        "a:\n  model: gpt-4\n  other: 1\n",
+        "models:\n- gpt-4\n- b\n",
+        "a:\n  models:\n    - gpt-4\nb: 1\n",
+        "model: gpt-4\n---\nx: 1\n",
+        "model: gpt-4",
+        "model: gpt-4\n\n\n",
+        "model: gpt-4\r\nother: 1\r\n",
+        "x: {model: gpt-4\n  , y: 1}\n",
+        "x: {model: gpt-4\n  }\n",
+        "model: [gpt-4\n  , b]\n",
+        "note: gpt-4\n  {{- if .x }}\n",
+        "note: gpt-4\n  {% if x %}\n",
+        "note: gpt-4\n  deeper: 1\n",
+        "note: gpt-4\n  <<: *a\n",
+        "model:\n  gpt-4\nother: 1\n",
+    ],
+)
+def test_a_whole_id_before_another_line_is_still_reported(tmp_path, text):
+    assert _ids(tmp_path, "c.yaml", text) == ["gpt-4"]
+
+
+def test_the_rest_of_a_list_item_is_no_item(tmp_path):
+    assert _ids(tmp_path, "c.yaml", "models: [we use\n  gpt-4, b]\n") == []
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["note: gpt-gone\n  is great\n", "model: gpt-gone\n  is great\n"],
+    ids=["other-key", "model-key"],
+)
+@pytest.mark.usefixtures("table")
+def test_retirement_pr_leaves_a_value_that_goes_on(tmp_path, text):
+    done, _, data = _apply(tmp_path, "c.yaml", text.encode())
+
+    assert not done and data == text.encode()
+
+
+@pytest.mark.parametrize(
+    ("build", "size"),
+    [
+        (lambda size: "note: gpt-4\n  is great\n" * size, 4_000),
+        (lambda size: "note: gpt-4\n" + "\n" * size + "  is great\n", 80_000),
+        (lambda size: "k: model\nmodel: [a\n" + "  b\n" * size + "]\n", 8_000),
+        (lambda size: "model: {a: b\n" + "  c\n" * size + "}\n", 8_000),
+    ],
+    ids=["many-values", "blank-run", "list-without-commas", "mapping-without-commas"],
+)
+def test_values_that_go_on_take_linear_time(tmp_path, assert_linear_time, build, size):
+    assert_linear_time(lambda text: _found(tmp_path, "c.yaml", text), build, size)

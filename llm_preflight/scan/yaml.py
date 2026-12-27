@@ -168,7 +168,42 @@ def known_words(text: str, bundled: frozenset[str]) -> set[str]:
     return {word for word in bare if is_known_plain(word, bundled)}
 
 
-def _bare_hits(text: str, at: int, value: str, known: set[str]) -> Iterator[Hit]:
+# After a value: the end of a flow item, a comment, or a line with a key or an item.
+_USUAL_NEXT = re.compile(r"[ \t]*(?:[,\]}#]|\r?\n(?:[ \t]*[\w.-]+:\s|([ \t]*)-[ \t]))")
+_ONE_LINE = 1 << 30  # a column no line is beyond: the value ends on its line
+_NOT_TEXT = ("#", "<", "%", "{{", "{%", "{#")
+_REST_OF_LINE = re.compile("[^\r\n\x0b\x0c\x1c-\x1e\x85\u2028\u2029]*")
+_REST_OF_ITEM = re.compile(r"[^\[\]{},'\"#]*")
+
+
+def _value_end(text: str, end: int, column: int | None) -> int:
+    """Where a plain value ends whose first line ends at `end`, with its next line.
+
+    `column` is what a further line is indented beyond; None in a flow. A next line
+    that may be no text (a comment, a key, a template) leaves the value as it is.
+    """
+    if usual := _USUAL_NEXT.match(text, end):
+        dash = usual.end(1)
+        if dash < 0 or column is None or usual.end(1) - usual.start(1) <= column:
+            return end
+    more = _SPACES.match(text, end).end()  # type: ignore[union-attr]
+    gap = (text[end:more] + "x").splitlines()
+    if len(gap) == 1 or more == len(text) or text.startswith(_NOT_TEXT, more):
+        return end
+    line = _REST_OF_LINE.match(text, more)[0]  # type: ignore[index]
+    if column is None:
+        line = _FLOW_END.split(line, maxsplit=1)[0]
+        if not line or line[0] in "[{:" or line.startswith("- "):
+            return end
+    elif len(gap[-1]) - 1 <= column:
+        return end
+    line = _without_comment(line).rstrip()
+    return end if _KEY_LINE.match(line) else more + len(line)
+
+
+def _bare_hits(
+    text: str, at: int, value: str, known: set[str], column: int | None
+) -> Iterator[Hit]:
     """The `known` IDs that a plain value or a `[...]` list holds, without a key."""
     # A list that opens on a collection and does not close has no item of its own.
     if value.startswith(("[{", "[[")) and "]" not in value:
@@ -177,7 +212,9 @@ def _bare_hits(text: str, at: int, value: str, known: set[str]) -> Iterator[Hit]
         yield from (
             h for h in _flow_hits(text, at + 1, "", "]" in value) if h.value in known
         )
-    elif value in known:
+    elif value in known and _value_end(text, at + len(value), column) == at + len(
+        value
+    ):
         yield Hit(at, at + len(value), value, "")
 
 
@@ -190,6 +227,7 @@ def yaml_hits(text: str, known: set[str]) -> Iterator[Hit]:
     depth = 0  # flow collections still open from earlier lines
     quote = ""  # of a string that is still open
     value_due = True  # whether a node may start on the next line
+    below = 0  # the column of the last key whose value is on a later line
     scalar: int | None = None  # indent that the rest of a scalar is beyond
     block_scalar = False  # whether that scalar is a block, which may hold `a: b`
     env: tuple[int, int, str] | None = None  # column, line and model `name:`
@@ -215,6 +253,7 @@ def yaml_hits(text: str, known: set[str]) -> Iterator[Hit]:
             ):
                 block, block_scalar = None, False
                 value_due = line.rstrip()[-1] == ":"
+                below = entry.start("key") if value_due else below
                 scalar = None if value_due else entry.start("key")
                 if env and (entry["item"] or entry.end("indent") < env[0]):
                     env = None
@@ -275,7 +314,10 @@ def yaml_hits(text: str, known: set[str]) -> Iterator[Hit]:
             if depth:  # in a flow, a line may only go on with a plain value
                 value = _plain_value(value, 0, in_flow=True) if due else ""
             if value in known or value[:1] == "[":
-                yield from _bare_hits(text, at, value, known)
+                beyond = None if depth else below
+                if item and not depth:  # the column of the last `-`
+                    beyond = code.rfind("-", 0, item.start("item"))
+                yield from _bare_hits(text, at, value, known, beyond)
         if listing and (item or next_line) and _BLOCK_MARK.fullmatch(alone):
             column = indent if item else listing[1]
             if column >= listing[1] and listing[2] in (None, column):
@@ -287,7 +329,8 @@ def yaml_hits(text: str, known: set[str]) -> Iterator[Hit]:
                 if not _YAML_MAPPING.match(item["item"]):
                     rest = _DECORATED.sub("", item["item"])
                     start = offset + item.end("item") - len(rest)
-                    yield from _yaml_value(text, start, rest, key)
+                    dash = code.rfind("-", 0, item.start("item"))
+                    yield from _yaml_value(text, start, rest, key, dash)
         elif (
             next_line
             and listing
@@ -297,13 +340,14 @@ def yaml_hits(text: str, known: set[str]) -> Iterator[Hit]:
             # The pattern can match nothing, so `match` never returns None.
             start = _YAML_DECORATION.match(code, indent).end()  # type: ignore[union-attr]
             value = _plain_value(code, start, in_flow=depth > 0)
-            yield from _yaml_value(text, offset + start, value, listing[0])
+            beyond = None if depth else listing[1]
+            yield from _yaml_value(text, offset + start, value, listing[0], beyond)
         elif listing and indent <= listing[1]:
             listing = None
         elif listing and not item and listing[2] is None and names_model(listing[0]):
             child = indent if child is None else child
             if indent == child and (entry := _YAML_ENTRY.fullmatch(code)):
-                yield from _entry_hits(offset, entry)
+                yield from _entry_hits(text, offset, entry)
         for read in (code, also):
             if ":" not in read:  # no key
                 continue
@@ -344,13 +388,18 @@ def yaml_hits(text: str, known: set[str]) -> Iterator[Hit]:
                     in_flow = depth > 0 or read[match.start()] in "{,"
                     value = _plain_value(read, start, in_flow)
                     if value in known or value[:1] == "[":
-                        yield from _bare_hits(text, offset + start, value, known)
+                        beyond = _ONE_LINE if quote else None if in_flow else column
+                        at = offset + start
+                        yield from _bare_hits(text, at, value, known, beyond)
                 elif start == len(read):
                     listing, child, awaiting = (key, column, None), None, True
                 else:
                     in_flow = depth > 0 or match.group().lstrip().startswith(("{", ","))
                     value = _plain_value(read, start, in_flow)
-                    yield from _yaml_value(text, offset + start, value, key)
+                    beyond = _ONE_LINE if quote else None if in_flow else column
+                    yield from _yaml_value(text, offset + start, value, key, beyond)
+        if value_due and (at_key := _key_column(code)) is not None:
+            below = at_key
         depth = depth_after
 
 
@@ -360,7 +409,7 @@ def _block_value(text: str, end: int, column: int, key: str) -> Iterator[Hit]:
     first, second = next(lines, None), next(lines, None)
     lone = not second or len(second[1]) <= column
     if first and len(first[1]) > column and lone:
-        yield from _yaml_value(text, first.start(2), first[2].rstrip(), key)
+        yield from _yaml_value(text, first.start(2), first[2].rstrip(), key, _ONE_LINE)
 
 
 def _opens_block(code: str) -> bool:
@@ -501,25 +550,31 @@ def _plain_value(code: str, start: int, in_flow: bool) -> str:
 def _pair_values(text: str, offset: int) -> Iterator[Hit]:
     """The entries of a `{...}`, without the anchors and tags of bare ones."""
     for hit in pair_hits(text, offset, yaml=True):
+        if text[hit.start - 1] not in "\"'":
+            end = _value_end(text, hit.end, None)
+            hit = hit._replace(end=end, value=text[hit.start : end])
         rest = _DECORATED.sub("", hit.value)
         if rest == hit.value or text[hit.start - 1] in "\"'":
             yield hit
         else:
-            found = _yaml_value(text, hit.end - len(rest), rest, hit.key)
+            found = _yaml_value(text, hit.end - len(rest), rest, hit.key, None)
             yield from map(nested_hit, found)
 
 
-def _entry_hits(offset: int, entry: re.Match[str]) -> Iterator[Hit]:
+def _entry_hits(text: str, offset: int, entry: re.Match[str]) -> Iterator[Hit]:
     value = _DECORATED.sub("", entry["value"])
     key, start = entry["key"].strip("\"'"), offset + entry.end("value") - len(value)
     if value.startswith(("'", '"')):
         if quoted := re.match(STRING, value):
             yield nested_hit(quoted_hit(start, quoted[0], key))
     elif value[0] not in "[{|>&*!$" and value.casefold() not in YAML_NOT_TEXT:
-        yield nested_hit(Hit(start, start + len(value), value, key))
+        end = _value_end(text, start + len(value), entry.start("key"))
+        yield nested_hit(Hit(start, end, text[start:end], key))
 
 
-def _yaml_value(text: str, offset: int, rest: str, key: str) -> Iterator[Hit]:
+def _yaml_value(
+    text: str, offset: int, rest: str, key: str, column: int | None
+) -> Iterator[Hit]:
     """The value that starts at `offset`; `rest` is what its line holds of it."""
     if rest.startswith(("${", "{{", "*")):
         yield Hit(offset, offset + len(rest), rest, key, runtime=True)
@@ -532,8 +587,12 @@ def _yaml_value(text: str, offset: int, rest: str, key: str) -> Iterator[Hit]:
     elif rest.startswith("{"):
         if names_model(key):
             yield from _pair_values(text, offset)
-    elif rest.casefold() not in YAML_NOT_TEXT:
-        yield Hit(offset, offset + len(rest), rest, key)
+    elif rest:
+        # What follows a block mark is the block, not more of a plain value.
+        column = _ONE_LINE if _opens_block(rest) else column
+        end = _value_end(text, offset + len(rest), column)
+        if (value := text[offset:end]).casefold() not in YAML_NOT_TEXT:
+            yield Hit(offset, end, value, key)
 
 
 def _flow_hits(text: str, offset: int, key: str, closes: bool) -> Iterator[Hit]:
@@ -559,6 +618,10 @@ def _flow_hits(text: str, offset: int, key: str, closes: bool) -> Iterator[Hit]:
             yield quoted_hit(token.start("string"), token["string"], key)
         elif token.lastgroup == "bare":
             value, start = token["bare"].rstrip(), token.start("bare")
+            end = _value_end(text, start + len(value), None)
+            if end > start + len(value):
+                value = text[start:end]
+                offset = _REST_OF_ITEM.match(text, end).end()
             if value.casefold() not in YAML_NOT_TEXT:
                 yield Hit(start, start + len(value), value, key)
             keyed = value[-1] == ":"

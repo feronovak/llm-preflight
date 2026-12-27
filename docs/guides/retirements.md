@@ -57,7 +57,9 @@ A model is found by where it is, not only by its name:
   list under it. A direct text entry of one word in a mapping or table under
   such a key is counted as skipped. In YAML the value may be on the line after its key,
   also as a `>` or `|` block of one line, and a `{...}` or `[...]` may span
-  lines. A list inside a list (`- - ID`, `- [ID]`, `[[ID], ID]`) is read too.
+  lines. A plain value that goes on over a later line is one value: at a model key
+  it is counted as skipped, elsewhere it is not reported. A list inside a list
+  (`- - ID`, `- [ID]`, `[[ID], ID]`) is read too.
   In a `[...]` list an item in brackets, such as `{id: a}`, is passed over when
   there is a `]` on the list's first line. A block of several lines is not read,
   also one that lists an ID on each line under `models: |`. An anchor or tag before a value (`&a`, `!!str`) is
@@ -237,11 +239,11 @@ only in a comment counts. It does not see:
 - IDs built by concatenation or chosen at run time, which get no verdict;
 - in a folder scan, other files (`.env`, `.go`, `.md` and so on).
 
-It can also report too much: the first line of a plain YAML value that goes on
-over the next line is read as the whole value, so `note: gpt-4` followed by an
-indented `is great` is reported. In an env template, a quoted sentence with a
-comma, such as `NOTE="gpt-4, really"`, is read as a list, so `gpt-4` is
-reported. In TypeScript, type arguments are read as comparisons, so
+It can also report too much. In YAML, an ID that only looks like a whole value is
+reported in two layouts: a line that starts with `- ` after it inside `[...]` or
+`{...}`, and the second line of a value below its key when that line is indented
+less than the first. In an env template, a quoted sentence with a comma, such as
+`NOTE="gpt-4, really"`, is read as a list, so `gpt-4` is reported. In TypeScript, type arguments are read as comparisons, so
 `t<string>(x ? "label-1" : "label-2")` at a model key reports both strings.
 
 An ID of a known family with a date suffix, such as `claude-3-haiku@20240307`,

@@ -1092,6 +1092,30 @@ def test_a_foundry_route_keeps_its_own_message(monkeypatch, tmp_path, capsys, se
     assert "cannot be used" not in output
 
 
+REFUSED_ROUTES = {
+    "foundry": "https://x.services.ai.azure.com/models",
+    "bedrock": "https://bedrock-runtime.example.com/openai/v1",
+}
+
+
+@pytest.mark.parametrize("flags", [[], ["--dry-run"]], ids=["live", "dry-run"])
+@pytest.mark.parametrize("provider", REFUSED_ROUTES)
+def test_a_refused_route_after_a_usable_model_sends_nothing(
+    monkeypatch, tmp_path, capsys, provider, flags
+):
+    monkeypatch.chdir(tmp_path)
+    refused = _route(REFUSED_ROUTES[provider], provider=provider)
+    config = _config(models=[GOOD, refused])
+    (tmp_path / "benchmark.json").write_text(json.dumps(config))
+    sent = _record_requests(monkeypatch)
+
+    assert _cli(monkeypatch, "benchmark.json", "--no-env-file", *flags) == 2
+
+    assert f"{provider} base_url must be" in capsys.readouterr().err
+    assert sent == []
+    assert not (tmp_path / "results").exists()
+
+
 QUOTING_URLS = {
     "bad-port": "http://api.example.com:SENTINEL/openai/v1",
     "invalid-host-character": "http://u:SENTINEL@exa\u2100mple.com/openai/v1",  # pragma: allowlist secret

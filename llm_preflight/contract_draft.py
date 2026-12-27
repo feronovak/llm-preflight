@@ -13,7 +13,7 @@ import math
 import os
 import shlex
 from bisect import bisect_right
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -586,7 +586,16 @@ def _unquoted(node: ast.expr, file: str, ctx: _Context) -> ast.expr | None:
     except SyntaxError:
         return None
     restore_names(parsed, ctx.index.renamed.get(file, {}))
+    for child in ast.walk(parsed):
+        ast.copy_location(child, node)  # parsed alone, it would say line 1
     return parsed
+
+
+def _unquoted_field(item: ast.AnnAssign, file: str, ctx: _Context) -> ast.AnnAssign:
+    """The field with a quoted annotation as the expression it holds."""
+    annotation = _unquoted(item.annotation, file, ctx) or item.annotation
+    field_ = ast.AnnAssign(item.target, annotation, item.value, item.simple)
+    return ast.copy_location(field_, item)
 
 
 def _map(node: ast.expr, file: str, ctx: _Context, path: str) -> _Mapped:
@@ -1083,6 +1092,7 @@ def _object_schema(
         for base in _lineage(cls, ctx)[1:]:
             defaulted |= _class_attributes(base)
     for name, (entry, item) in fields.items():
+        item = _unquoted_field(item, entry.file, ctx)
         declared = _field_options(item)
         key = None
         hidden, reason = _unreadable(cls.kind, config, declared)
@@ -1185,10 +1195,26 @@ def _opened_by(decorator: ast.expr) -> set[str]:
     return {name if isinstance(name, str) else "*" for name in names} or {"*"}
 
 
+def _class_statements(body: list[ast.stmt]) -> Iterator[ast.stmt]:
+    """The statements of a class body, those inside its `if` and `try` too."""
+    for item in body:
+        if isinstance(item, (ast.If, ast.Try, getattr(ast, "TryStar", ast.Try))):
+            handlers = getattr(item, "handlers", [])
+            for block in (
+                getattr(item, "body", []),
+                *(handler.body for handler in handlers),
+                getattr(item, "orelse", []),
+                getattr(item, "finalbody", []),
+            ):
+                yield from _class_statements(block)
+        else:
+            yield item
+
+
 def _note_validators(cls: Class, ctx: _Context) -> set[str]:
     """List the validators of the class; the fields they open, as `_opened_by`."""
     opened: set[str] = set()
-    for item in cls.node.body:
+    for item in _class_statements(cls.node.body):
         name = ""
         if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)):
             name, decorators = item.name, item.decorator_list

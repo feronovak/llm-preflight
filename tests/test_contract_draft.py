@@ -4791,3 +4791,84 @@ def test_oversized_bound_is_not_written(tmp_path):
     assert any(
         "must be a finite number" in item["reason"] for item in report["not_inferred"]
     )
+
+
+def test_a_quoted_annotation_gives_its_alias_default_and_source(tmp_path):
+    root = _app(
+        tmp_path,
+        """
+        from typing import Annotated
+        from pydantic import BaseModel, Field as F
+
+        class Reply(BaseModel):
+            d: "Annotated[int, F(alias='D')]"
+            e: "Annotated[int, F(default=3)]"
+            g: "Annotated[list[str], str.strip]"
+        """,
+    )
+
+    report = _reply_passes(root, {"D": 1, "g": []})
+
+    assert list(_schema(report)["properties"]) == ["D", "e", "g"]
+    assert _schema(report)["required"] == ["D", "g"]
+    assert report["not_inferred"][0]["source"] == "app.py:8"
+
+
+def test_a_quoted_not_required_key_is_not_required(tmp_path):
+    root = _app(
+        tmp_path,
+        """
+        from typing import NotRequired, TypedDict
+
+        class Reply(TypedDict):
+            a: str
+            b: "NotRequired[str]"
+        """,
+    )
+
+    report = _reply_passes(root, {"a": "x"})
+
+    assert _schema(report)["required"] == ["a"]
+
+
+@pytest.mark.parametrize(
+    "block",
+    [
+        "if V2:\n    {0}\nelse:\n    pass",
+        "if V2:\n    pass\nelse:\n    {0}",
+        "try:\n    {0}\nexcept ImportError:\n    pass",
+        "try:\n    pass\nexcept ImportError:\n    {0}",
+        "try:\n    pass\nexcept ImportError:\n    pass\nelse:\n    {0}",
+        "try:\n    pass\nfinally:\n    {0}",
+        "if V2:\n    if V2:\n        {0}",
+    ],
+    ids=["if", "else", "try", "except", "try-else", "finally", "nested"],
+)
+def test_a_validator_inside_a_block_of_the_class_body_counts(tmp_path, block):
+    reused = '_split = field_validator("tags", mode="before")(split)'
+    body = textwrap.indent("tags: list[str]\n" + block.format(reused), "    ")
+    root = _validated(tmp_path, f"\nclass Reply(BaseModel):\n{body}\n")
+
+    report = _reply_passes(root, {"tags": "a,b"})
+
+    assert _schema(report)["properties"] == {}
+    assert _not_inferred(report) == ["field_validator"]
+
+
+def test_a_decorated_validator_inside_a_block_counts(tmp_path):
+    root = _validated(
+        tmp_path,
+        """
+        class Reply(BaseModel):
+            tags: list[str]
+            if V2:
+                @field_validator("tags", mode="before")
+                @classmethod
+                def parts(cls, value):
+                    return split(value)
+        """,
+    )
+
+    report = _reply_passes(root, {"tags": "a,b"})
+
+    assert _schema(report)["properties"] == {}

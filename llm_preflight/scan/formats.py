@@ -68,6 +68,9 @@ def scan_positions(text: str, suffix: str) -> list[Position]:
     bundled = bundled_ids()
     family = list(_family_strings(text, suffix, bundled))
     hits = list(_position_hits(text, suffix, bundled))
+    if suffix in _YAML_SUFFIXES:
+        long = {hit.start for hit in hits if len(hit.value.splitlines()) > 1}
+        family = [item for item in family if item[0] not in long]
     family += [
         (hit.start, hit.end, hit.value)
         for hit in hits

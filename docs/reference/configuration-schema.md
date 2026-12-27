@@ -369,7 +369,7 @@ checks.
   `thinking.budget_tokens`, leaving it out beside an accepted value is
   `breaks`, or `may_break` when that value may change.
 - `turned_on` on a `reads_first_block` rule, for the warning on a swap that turns
-  default thinking on (table above). A file that redefines `first_block_read`
+  default thinking on (table below). A file that redefines `first_block_read`
   without it drops that warning.
 
 A behaviour row whose `as_of` is more than 30 days old never reports a call as

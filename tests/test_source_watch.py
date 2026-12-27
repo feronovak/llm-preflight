@@ -47,6 +47,7 @@ def sw(monkeypatch):
     monkeypatch.setattr(module, "DEPRECATION_URLS", {})
     monkeypatch.setattr(module, "MODEL_PAGES", {})
     monkeypatch.setattr(module, "BUNDLED_BEHAVIOURS", {})
+    monkeypatch.setattr(module, "BUNDLED_CALL_RULES", {})
     monkeypatch.setattr(
         module,
         "PUBLIC_RETIREMENTS",
@@ -1372,6 +1373,14 @@ def test_cited_urls_watch_the_pages_behind_the_call_rules():
     page = "https://platform.claude.com/docs/en/build-with-claude/thinking/reference/configuration"
 
     assert "behaviour anthropic/claude-sonnet-5-6" in cites[page]
+
+
+def test_cited_urls_watch_the_guide_behind_the_max_tokens_wording():
+    cites = _load().cited_urls()
+    page = "https://platform.claude.com/docs/en/models/sonnet-5-6/migration-guide"
+
+    # No `/` in the label: it names no model, so no table row is scoped away.
+    assert cites[page] == ["call rule anthropic.messages.first_block_read"]
 
 
 @pytest.mark.parametrize(

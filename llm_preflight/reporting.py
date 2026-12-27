@@ -22,7 +22,7 @@ from .call_sites import (
     text_lines,
 )
 from .decision import build_decision, legacy_cost_evidence
-from .providers import has_openrouter_suffix
+from .providers import has_openrouter_suffix, on_openrouter
 from .retirements import (
     DEFAULT_MAX_AGE_DAYS as ROW_MAX_AGE_DAYS,
 )
@@ -794,6 +794,12 @@ def executive_summary(result: dict[str, Any]) -> list[str]:
         for item in result.get("models", [])
         for summary in ("summary", "warmup_summary")
     )
+    openrouter_unpriced = any(
+        "unpriced_tier_requests" in item.get(summary, {}).get("cost_coverage", {})
+        and on_openrouter(item)
+        for item in result.get("models", [])
+        for summary in ("summary", "warmup_summary")
+    )
     unavailable_reason = (
         "legacy cost completeness is unverified"
         if legacy_cost_evidence(result)
@@ -802,9 +808,14 @@ def executive_summary(result: dict[str, Any]) -> list[str]:
         else "unobserved retry usage prevents complete cost evidence"
         if result.get("cost_coverage", {}).get("unobserved_retry_requests", 0)
         else "no price is known for the service tier; the `:nitro` model suffix can "
-        "use a priority endpoint, so check it and any `service_tier`, `serviceTier` "
-        "or `speed` against `pricing_metadata.service_tier`"
+        "use a priority endpoint, so check it, any `service_tier`, `serviceTier` or "
+        "`speed`, and any tier endpoint in `provider.order` or `provider.only` "
+        "against `pricing_metadata.service_tier`"
         if nitro_unpriced
+        else "no price is known for the service tier; check `service_tier`, "
+        "`serviceTier`, `speed` and any tier endpoint in `provider.order` or "
+        "`provider.only` against `pricing_metadata.service_tier`"
+        if openrouter_unpriced
         else "no price is known for the service tier; check `service_tier`, "
         "`serviceTier` or `speed` against `pricing_metadata.service_tier`"
         if "unpriced_tier_requests" in coverage_keys

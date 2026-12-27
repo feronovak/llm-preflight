@@ -1547,6 +1547,22 @@ def test_a_wrapped_key_lookup_or_list_is_kept_and_listed(
     assert _why(result, "p.js") == ["not_used_as_model"]
 
 
+@pytest.mark.parametrize(
+    "condition",
+    ["('gpt-4o') == inputs.m", "inputs.m != (('gpt-4o'))"],
+    ids=["left", "right"],
+)
+def test_a_wrapped_comparison_in_an_expression_is_kept_and_listed(
+    rows, spend, tmp_path, monkeypatch, capsys, condition
+):
+    text = "if: ${{ " + condition + " }}\n"
+    clean = _clean(tmp_path, {"w.yaml": text})
+    result = _prepare(monkeypatch, capsys, clean, config=None)
+    assert (clean / "w.yaml").read_text() == text
+    assert not result["swaps"]
+    assert _why(result, "w.yaml") == ["not_used_as_model"]
+
+
 def test_kept_key_does_not_block_the_contract(rows, spend, repo, monkeypatch, capsys):
     (repo / "p.py").write_text('P = {"gpt-4.1": 30}\n', encoding="utf-8")
     result = _prepare(monkeypatch, capsys, repo)

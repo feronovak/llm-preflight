@@ -1377,6 +1377,11 @@ def _user_seconds():
             ),
             4_000,
         ),
+        (
+            ".yaml",
+            lambda n: "a: ${{ " + "(" * n + "'gpt-4'" + ")" * n + " }}",
+            20_000,
+        ),
     ],
     ids=[
         "script-regex-class",
@@ -1393,6 +1398,7 @@ def _user_seconds():
         "toml-quotes",
         "toml-dotted",
         "script-list-parens",
+        "yaml-expression-parens",
     ],
 )
 def test_naming_hostile_input_takes_linear_time(
@@ -3358,3 +3364,68 @@ def test_values_that_go_on_take_linear_time(tmp_path, assert_linear_time, build,
 )
 def test_the_line_that_closes_a_comment_ends_nothing(tmp_path, text):
     assert _ids(tmp_path, "c.yaml", text) == ["my-model-9"]
+
+
+def _expression(condition):
+    return "if: ${{ " + condition + " }}\n"
+
+
+@pytest.mark.parametrize(
+    "suffix, text",
+    [
+        (".yaml", _expression("('gpt-4') == m")),
+        (".yaml", _expression("m == ('gpt-4')")),
+        (".yaml", _expression("m != (('gpt-4'))")),
+        (".yaml", _expression("( ( 'gpt-4' ) ) != m")),
+        (".yaml", _expression("!('gpt-4') == m")),
+        (".yaml", _expression("a && ('gpt-4') == m")),
+        (".yaml", _expression("(('gpt-4') == m)")),
+        (".yaml", _expression("a and ('gpt-4') == m")),
+        (".yaml", _expression("a or (('gpt-4')) == m")),
+        (".yaml", _expression("not ('gpt-4') == m")),
+        (".yaml", _expression("'x' if ('gpt-4') == m else 'y'")),
+        (".yaml", "if: \"${{ ('gpt-4') == m }}\"\n"),
+        (".yaml", "if: >-\n  ${{ m == (\n    'gpt-4'\n  ) }}\n"),
+        (".json", '{"if": "${{ (\'gpt-4\') == m }}"}'),
+        (".toml", "if = \"${{ m == ('gpt-4') }}\"\n"),
+    ],
+)
+def test_a_parenthesized_id_compared_in_an_expression_is_not_swapped(suffix, text):
+    spans, named, _ = retirement_pr._id_spans(text, suffix)
+
+    assert not any(spans.values())
+    assert {model for _, model in named} == {"gpt-4"}
+
+
+@pytest.mark.parametrize(
+    "condition",
+    [
+        "('gpt-4')",
+        "m == 'x' && ('gpt-4') || 'b'",
+        "('gpt-4') || m == 'x'",
+        "(a || 'gpt-4') == m",
+        "m == ('gpt-4' || a)",
+        "f('gpt-4') == m",
+        "f ('gpt-4') == m",
+        "m == f(('gpt-4'))",
+        "contains('gpt-4', m) == true",
+        "land('gpt-4') == m",
+        "x.is('gpt-4') == m",
+        "x. not ('gpt-4') == m",
+        "a and ('gpt-4')",
+    ],
+)
+def test_a_parenthesized_id_used_in_an_expression_is_still_swapped(condition):
+    spans, *_ = retirement_pr._id_spans(_expression(condition), ".yaml")
+
+    assert any(spans.values())
+
+
+def test_only_the_used_id_beside_a_parenthesized_comparison_is_swapped():
+    text = "model: ${{ m == ('gpt-4') && 'gpt-4' || 'b' }}\n"
+
+    spans, *_ = retirement_pr._id_spans(text, ".yaml")
+
+    assert [start for found in spans.values() for start, _ in found] == [
+        text.rindex("gpt-4")
+    ]

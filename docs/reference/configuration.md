@@ -441,3 +441,8 @@ is not standard is sent, but the cost is unknown unless
 `pricing_metadata.service_tier` names it. A price declared for such a tier is
 used only for requests that send that tier. The `:nitro` suffix on an OpenRouter
 model counts as asking for `priority`. See [pricing and safety](../guides/pricing-and-safety.md).
+
+Where a route does not refuse it, a request for a longer cache lifetime, such as
+a `ttl` of `1h`, also has an unknown cost on a model whose catalog, bundled or
+overlay price states a cache-write rate. See
+[pricing and safety](../guides/pricing-and-safety.md#pricing-confidence).

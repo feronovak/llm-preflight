@@ -229,11 +229,13 @@ class _Scope:
     # In a function or class: the module scope and the constants read from it.
     module: _Scope | None = None
     constants: frozenset[str] = frozenset()
+    # Lists and dicts inside a dict that a copy of the dict may have changed.
+    reached: set[ast.expr] = field(default_factory=set)
 
     def resolve(self, node: ast.expr) -> _Value:
         """A name bound once to a literal as that literal; else the node itself."""
         if not isinstance(node, ast.Name):
-            return _Value(node)
+            return _Value(node, node in self.reached)
         if "*" in self.bindings:  # `import *` can rebind any name
             return _Value(node)
         if self.module is not None and node.id in self.constants:
@@ -308,6 +310,8 @@ class _Scopes:
         for node in nodes:
             self._bind(node)
         self._share_constants(tree, nodes)
+        self._changed_keys: dict[tuple[ast.AST, str], set[Any]] = {}
+        self._follow_dict_copies()
 
     def _share_constants(self, tree: ast.Module, nodes: list[ast.AST]) -> None:
         """Let every other scope read the module's constants.
@@ -464,6 +468,95 @@ class _Scopes:
         kept = self._keeps(copy)
         self._depth -= 1
         return kept
+
+    def _follow_dict_copies(self) -> None:
+        """Mark each list or dict a dict shares with a copy that may change it."""
+        for (place, name), uses in self.names.items():
+            values = self.scopes[place].bindings.get(name, [])
+            entries = _entries(values[0]) if len(values) == 1 and values[0] else None
+            shared = {
+                key: value
+                for key, value in (entries[0] if entries else {}).items()
+                if _is_literal(value) and not isinstance(value, ast.Constant)
+            }
+            for copy, new in filter(None, map(self._dict_copy, uses if shared else [])):
+                changed = self._changes(copy)
+                keys = shared.keys() if UNKNOWN in changed else changed & shared.keys()
+                for key in keys - new:
+                    self.scopes[place].reached.add(shared.pop(key))
+
+    def _dict_copy(self, use: ast.expr) -> tuple[ast.expr, set[str]] | None:
+        """The shallow dict copy a use makes, and the keys it writes anew."""
+        parent = self.parents[use]
+        outer = self.parents.get(parent)
+        copy: Any = parent
+        written: ast.expr | None = None
+        if isinstance(parent, ast.Dict):  # later entries replace a first `**name`
+            written = parent if parent.values[0] is use else None
+        elif isinstance(parent, ast.BinOp) and isinstance(parent.op, ast.BitOr):
+            written = parent.right
+        elif isinstance(parent, ast.Attribute) and parent.attr == "copy":
+            # A method that is not called here stands for the copies it will make.
+            copy = outer if getattr(outer, "func", None) is parent else parent
+        elif (
+            isinstance(parent, ast.keyword)
+            and isinstance(outer, ast.Call)
+            and dotted_name(outer.func) == "dict"
+        ):
+            copy = outer  # a key it names again raises, so none is written anew
+        else:
+            return None
+        entries = _entries(written) if written else None
+        return copy, set(entries[0]) if entries else set()
+
+    def _changes(self, copy: ast.expr) -> set[Any]:
+        """The keys whose value a dict copy may change; UNKNOWN stands for any."""
+        parent, place = self.parents[copy], self.scope_of[copy]
+        target = getattr(parent, "target", None)
+        if isinstance(parent, ast.Assign) and len(parent.targets) == 1:
+            target = parent.targets[0]
+        if (
+            not isinstance(parent, ast.Assign | ast.AnnAssign)
+            or not isinstance(target, ast.Name)
+            or isinstance(place, ast.ClassDef)
+            or target.id in self.scopes[place].declared
+        ):
+            return self._changes_through(copy)
+        name = (place, target.id)
+        if name not in self._changed_keys:
+            uses = [use for use in self.names[name] if isinstance(use.ctx, ast.Load)]
+            self._changed_keys[name] = set().union(*map(self._changes_through, uses))
+        return self._changed_keys[name]
+
+    def _changes_through(self, node: ast.expr) -> set[Any]:
+        """The same for one use of the copy."""
+        parent = item = self.parents[node]
+        key = None
+        if isinstance(parent, ast.Subscript) and node is parent.value:
+            key = parent.slice
+        elif isinstance(parent, ast.Attribute):
+            if parent.attr in {"clear", "keys", "update"}:
+                return set()
+            item = self.parents[parent]
+            if parent.attr in {"get", "pop", "setdefault"}:
+                key = next(iter(getattr(item, "args", [])), None)
+        elif isinstance(parent, ast.For | ast.comprehension):
+            return set()  # its keys
+        else:
+            return set() if only_sends(self.parents, node) else {UNKNOWN}
+        user = self.parents[item]
+        if isinstance(getattr(item, "ctx", None), ast.Store | ast.Del):
+            kept = not isinstance(user, ast.AugAssign)  # else replaced or dropped
+        else:
+            # Returned, copied or changed by a method, it is out of sight.
+            hidden = isinstance(user, ast.Return | ast.Dict | ast.Attribute)
+            hidden |= isinstance(getattr(user, "op", None), ast.BitOr)
+            if isinstance(user, ast.keyword):  # `**item` hands over what it holds
+                hidden = not _only_reads(self.parents[user])
+            kept = not hidden and self._keeps(item)
+        if kept:
+            return set()
+        return {key.value if isinstance(key, ast.Constant) else UNKNOWN}
 
     def _change(self, node: ast.AST, name: str | None) -> None:
         if name:

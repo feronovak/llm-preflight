@@ -4893,6 +4893,21 @@ def test_run_preflight_refuses_an_unsupported_provider(
     assert not (tmp_path / "results").exists()
 
 
+def test_run_preflight_refuses_a_discovery_source_with_no_base_url(
+    tmp_path, monkeypatch
+):
+    _paid_config(tmp_path, discovery=[{"provider": "openai_compatible", "limit": 1}])
+    sent: list = []
+    monkeypatch.setattr(catalog, "open_public_url", lambda *a, **k: sent.append(1))
+
+    result = _paid_call(tmp_path, arguments={"confirm_paid_run": True})
+
+    assert result["isError"] is True
+    assert "requires base_url" in result["content"][0]["text"]
+    assert sent == []
+    assert not (tmp_path / "results").exists()
+
+
 NO_ROUTE_REFUSAL = "model 'bad' requires base_url for provider 'openai_compatible'"
 
 

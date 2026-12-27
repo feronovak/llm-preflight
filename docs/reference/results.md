@@ -363,7 +363,9 @@ results` and `ok` is `false`.
 `llm-preflight --audit-source PATH --json` writes a separate, uncapped audit
 object. `root` is the resolved path; in it and in each reference `path`, a
 byte of a name that is not UTF-8 is written as a backslash escape such as
-`\xff`. `network_accessed` is always `false`,
+`\xff`. A part of a path that looks like a credential, in `root` or any
+`path`, is shown as `[REDACTED]`, so such a path does not open the file; a
+locale name such as `sk-SK` is kept. `network_accessed` is always `false`,
 `files_scanned` counts the selected files that were read as UTF-8 text,
 `files_unreadable` the selected files that were not (such as UTF-16 files,
 files the user may not read, or files over the size limit: 2 MiB for a `.py`

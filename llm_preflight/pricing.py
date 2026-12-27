@@ -152,9 +152,18 @@ def tier_ends(model: dict[str, Any], input_tokens: int) -> list[int]:
     return [end for end in ends if end > 0]
 
 
+# The last point up to which a float holds every whole number; counts are summed
+# and priced as floats.
+_MAX_TOKEN_COUNT = 2**53
+
+
 def valid_token_count(value: Any) -> TypeGuard[int | float]:
-    """Usage evidence must be a nonnegative, finite, integral number."""
-    return is_finite_number(value) and value >= 0 and int(value) == value
+    """Usage evidence must be an integral number from 0 to `_MAX_TOKEN_COUNT`."""
+    return (
+        is_finite_number(value)
+        and 0 <= value <= _MAX_TOKEN_COUNT
+        and int(value) == value
+    )
 
 
 def unpriced_one_hour_writes(sample: dict[str, Any], model: dict[str, Any]) -> bool:

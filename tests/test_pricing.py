@@ -2553,6 +2553,29 @@ RATE_FIELDS = [
 ]
 
 
+@pytest.mark.parametrize("rate", [1, 0])
+def test_largest_usable_token_count_is_priced(rate):
+    model = {
+        "input_cost_per_million": rate,
+        "output_cost_per_million": rate,
+        "cached_input_cost_per_million": rate,
+        "cache_write_input_cost_per_million": rate,
+    }
+    usage = {"input_tokens": 2**53, "output_tokens": 0}
+
+    cost, missing_usage, _ = sample_cost_evidence(usage, model)
+    assert (cost, missing_usage) == (rate * 2**53 / 1_000_000, False)
+
+    for field, count in (
+        ("input_tokens", 2**53 + 1),
+        ("output_tokens", 2**53 + 1),
+        ("cached_input_tokens", 10**400),
+        ("cache_write_input_tokens", 10**400),
+    ):
+        cost, missing_usage, _ = sample_cost_evidence({**usage, field: count}, model)
+        assert (cost, missing_usage) == (None, True), field
+
+
 def _own_model(**fields):
     return {
         "provider": "openai_compatible",

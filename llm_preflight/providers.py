@@ -132,6 +132,27 @@ def url_host(url: str, *, sends: bool = True) -> str:
     raise ValueError("it is not a valid URL")
 
 
+def _require_sendable(url: str) -> None:
+    """Refuse a path, query or host name that a request cannot carry."""
+    import urllib.request
+
+    request = urllib.request.Request(url)
+    if not request.selector.isascii():
+        raise ValueError(
+            "its path or query has a non-ASCII character; percent-encode it"
+        )
+    try:
+        request.host.encode("latin-1")  # the `Host` header
+        (urllib.parse.urlsplit(url).hostname or "").encode("idna")  # the lookup
+    except UnicodeError:
+        sendable = False
+    else:
+        # `request.host` is percent-decoded, so `%20` is a space here.
+        sendable = not any(char <= " " or char == "\x7f" for char in request.host)
+    if not sendable:
+        raise ValueError("a request cannot carry its host name")
+
+
 def base_url_fault(model: dict[str, Any]) -> str | None:
     """What makes every request to this route's `base_url` fail, else None.
 
@@ -147,7 +168,7 @@ def base_url_fault(model: dict[str, Any]) -> str | None:
     url = str(route.get("base_url") or "")
     own_check = provider in PROVIDER_DEFAULTS and "base_url" not in defaults
     # `foundry` and `bedrock` name the route to use when it is missing or not https.
-    own_route = own_check and not url.lower().startswith("https://")
+    own_route = own_check and not url.lstrip().lower().startswith("https://")
     sends = provider != "mock"  # `mock` sends nothing, so any host and port will do
     try:
         if not own_route and "[REDACTED]" in url:
@@ -156,8 +177,10 @@ def base_url_fault(model: dict[str, Any]) -> str | None:
         if own_route:
             return None
         require_http_url(url, resolve_host=False)
-        if sends and f".{host}".endswith(".localhost"):
-            raise ValueError("URL must use a public host")
+        if sends:
+            if f".{host}".endswith(".localhost"):
+                raise ValueError("URL must use a public host")
+            _require_sendable(url)
         require_https_for_credentials(route, url)
     except ValueError as exc:
         return str(exc)

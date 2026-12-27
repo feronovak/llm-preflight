@@ -692,9 +692,14 @@ def _refused_routes(entries: list[dict[str, Any]]) -> str | None:
                 "provider's own host"
             )
         if name := _other_key(entry):
-            own = KNOWN.get(provider, {}).get("api_key_env", "any")
+            own = KNOWN.get(provider, {}).get("api_key_env")
+            why = (
+                f"not its own ({own})"
+                if own
+                else f"but {provider} has no default key variable"
+            )
             reasons[f"--allow-key-env {name}"] = (
-                f"{provider} would send the variable {name!r}, not its own ({own})"
+                f"{provider} would send the variable {name!r}, {why}"
             )
     refused = {flag: why for flag, why in reasons.items() if flag not in _ALLOWED}
     if not refused:

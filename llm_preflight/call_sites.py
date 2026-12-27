@@ -15,6 +15,7 @@ from typing import Any
 
 from . import constants, redaction
 from .model_data import (
+    BUNDLED_REQUEST_LISTS,
     active,
     applied,
     behaviour,
@@ -400,6 +401,60 @@ def _row(provider: str, model: str, today: date) -> tuple[dict[str, Any], str] |
     return row
 
 
+def _thinks_by_default(provider: str, model: str, today: date) -> bool | None:
+    """Whether a call that omits `thinking` thinks; None when unknown."""
+    row = _row(provider, model, today)
+    for (owner, _, name), rule in call_rules().items():
+        reads = owner == provider and rule["match"] == "reads_first_block"
+        if reads and row and name in row[0]:
+            return not row[0][name]["accepts"]
+    # Some models have no behaviour row; their default is listed.
+    key = model_key(provider, model, today)[1]
+    for thinks, kind in ((True, "default"), (False, "no_default")):
+        if key in BUNDLED_REQUEST_LISTS.get(f"{provider}_{kind}_thinking", []):
+            return thinks
+    return None
+
+
+def _turned_on(
+    call: Call, model: str, target: str, today: date
+) -> tuple[list[dict[str, Any]], set[str]]:
+    """A `max_tokens` that may be too low once the target thinks by default."""
+    found = _row(call.provider, target, today)
+    if found is None:
+        return [], set()
+    row = found[0]
+    for (provider, api, name), rule in call_rules().items():
+        wording = rule.get("turned_on")
+        if (provider, api) != (call.provider, call.api) or wording is None:
+            continue
+        cap, cap_changed = call.read(wording["field"])
+        thinking, changed = call.read(rule["arguments"][0])
+        if (
+            name not in row
+            or row[name]["accepts"]
+            or cap is ABSENT
+            or (type(cap) is int and cap == 0 and not cap_changed)  # no reply
+            or thinking is not ABSENT
+            or changed
+            or call.unread  # `thinking` may be in an argument list or body
+            or call.unread_fields  # that was read only in part
+            or _starts_with_forced_call(call, rule, row, thinking)
+        ):
+            continue
+        before = _thinks_by_default(call.provider, model, today)
+        if before is None:
+            return [], {"model"}
+        if before:
+            continue
+        item = _finding(wording["field"], wording, "may_break", wording["field"])
+        item |= {key: wording[key] for key in ("source_url", "as_of")}
+        overlay = active()  # the layer of the rule, which holds this wording
+        added = overlay is not None and (provider, api, name) in overlay.call_rules
+        return [item | {"data_source": "overlay" if added else "bundled"}], set()
+    return [], set()
+
+
 def _unread_targets(provider: str, named: dict[str, set[str]]) -> list[str]:
     """What a call with an unreadable model is judged against."""
     return sorted(named.get(provider) or behaviour_models(provider))
@@ -504,6 +559,10 @@ def _site(
             old_rows.append(reviewed)
         found, missed = _findings(call, *row)
         unread |= missed
+        if model is not None and not model_unread:
+            added, missed = _turned_on(call, model, target, today)
+            found += added
+            unread |= missed
         keys = {(item["rule"], item["field"]) for item in found}
         shared = keys if shared is None else shared & keys
         for item in found:

@@ -548,7 +548,7 @@ def _nearest(index: Index, name: str, call: ast.Call, file: str) -> set[str]:
 def _renamed_to(index: Index, call: ast.Call, file: str) -> str:
     """The one of `CALLED_BY_NAME` that `call` is read as; "" when none."""
     func = call.func
-    meant = effects(index, func, file, _own_name)
+    meant: set[str] = effects(index, func, file, _own_name)
     # One validator among the meanings is enough: any of them may be the one.
     validators = meant & (OPEN_VALIDATORS | VALIDATOR_DECORATORS)
     if validators:

@@ -350,8 +350,9 @@ another argument:
 the other argument cannot be read, the call is listed as not checked. An overlay
 row that replaces a bundled one without it drops that check.
 
-Two more fields need llm-preflight 3.0.0 or later; 2.34.1 and older refuse a
-file that uses them. A row without them keeps working, without those checks.
+Three more fields need llm-preflight 3.0.0 or later; 2.34.1 and older refuse a
+file that uses them. A row or rule without them keeps working, without those
+checks.
 
 - `refused_with` on a `last_message_role` entry, for a last turn the model takes
   but not beside another argument:
@@ -367,6 +368,9 @@ file that uses them. A row without them keeps working, without those checks.
   says nothing can allow that, so it is `breaks`. When `argument` is
   `thinking.budget_tokens`, leaving it out beside an accepted value is
   `breaks`, or `may_break` when that value may change.
+- `turned_on` on a `reads_first_block` rule, for the warning on a swap that turns
+  default thinking on (table below). A file that redefines `first_block_read`
+  without it drops that warning.
 
 A behaviour row whose `as_of` is more than 30 days old never reports a call as
 `ok` or `swap_only`.
@@ -398,5 +402,5 @@ but not change the `match` or `arguments` of a bundled one. Every rule needs
 | `argument_values` | a value outside the accepted ones | `true`, or `{argument: [values]}` for every argument | `accepted_effect`, to report accepted values too |
 | `arguments_together` | all arguments passed | `true` or `false` | |
 | `last_message_role` | the last message has a listed role | `true` or `false` | `roles` (required) |
-| `reads_first_block` | `content[0]` is read | `true` when the reply starts with text by default | `on_values`, `off_values` of the first argument; `off_only_without` (`{off value: argument}`: off only when the call does not pass it); `forced_by` (the name of the `argument_values` rule, of the same provider and API, that tests the forced choice; any other name is refused), `forced_values` and `forced_with` (thinking values under which a forced reply starts with the call) |
+| `reads_first_block` | `content[0]` is read | `true` when the reply starts with text by default | `on_values`, `off_values` of the first argument; `off_only_without` (`{off value: argument}`: off only when the call does not pass it); `forced_by` (the name of the `argument_values` rule, of the same provider and API, that tests the forced choice; any other name is refused), `forced_values` and `forced_with` (thinking values under which a forced reply starts with the call); `turned_on` (`{field, message, fix, source_url, as_of}`, all required: a `may_break` reported when a swap turns default thinking on and the call passes `field`; without it there is no such finding) |
 

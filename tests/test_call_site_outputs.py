@@ -14,6 +14,8 @@ TODAY = date(2026, 12, 24)
 URL = "https://example.test/deprecations"
 OLD = "claude-old"
 NEW = "claude-sonnet-5-6"
+# Nothing to change: `claude-old` has no known default, so `thinking` is set.
+CLEAN = "max_tokens=9, thinking={'type': 'adaptive'}"
 
 
 def _row(status, replacement=None, as_of="2026-12-20", **extra):
@@ -83,7 +85,7 @@ def test_migrate_lists_calls_for_replaced_models_only(tmp_path, monkeypatch, cap
         _call(OLD),
         _call(NEW),
         _call("claude-gone"),
-        _call(OLD, "max_tokens=9"),
+        _call(OLD, CLEAN),
         models=(OLD, "claude-gone"),
     )
 
@@ -94,7 +96,7 @@ def test_migrate_lists_calls_for_replaced_models_only(tmp_path, monkeypatch, cap
 
 def test_migrate_decision_ignores_call_findings(tmp_path, monkeypatch, capsys):
     broken = _project(tmp_path / "a", _call(OLD))
-    clean = _project(tmp_path / "b", _call(OLD, "max_tokens=9"))
+    clean = _project(tmp_path / "b", _call(OLD, CLEAN))
 
     reports = [
         _migrate(monkeypatch, capsys, root, "--source", root)
@@ -274,7 +276,7 @@ def test_fix_pr_lists_at_most_25_rows(tmp_path, monkeypatch, capsys):
 
 def test_fix_pr_verdict_and_approval_line_are_unchanged(tmp_path, monkeypatch, capsys):
     broken = _project(tmp_path / "a", _call(OLD))
-    clean = _project(tmp_path / "b", _call(OLD, "max_tokens=9"))
+    clean = _project(tmp_path / "b", _call(OLD, CLEAN))
 
     results = [_fix(monkeypatch, capsys, root) for root in (broken, clean)]
 
@@ -500,7 +502,7 @@ def test_the_stale_warning_offers_no_flag_that_cannot_change_the_exit(
 
 
 def test_migrate_plan_orders_a_short_list_worst_first(tmp_path):
-    root = _project(tmp_path / "p", _call(OLD, "max_tokens=9"), _call(OLD))
+    root = _project(tmp_path / "p", _call(OLD, CLEAN), _call(OLD))
 
     assert _listed(_plan(root)) == [(3, "still_breaks"), (2, "swap_only")]
 

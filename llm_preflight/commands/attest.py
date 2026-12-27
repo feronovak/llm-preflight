@@ -13,7 +13,11 @@ from .. import clock
 from ..attestation import attest_result, default_record_path
 from ..compare import is_network_path
 from ..config import named_files
+from ..env import DEFAULT_ENV_FILE
 from . import common
+
+NAMED_ROLE = "a file the benchmark config names"
+DEFAULT_ENV_ROLE = "the env file a run of the benchmark config reads by default"
 
 
 def attest_main(argv: list[str]) -> None:
@@ -88,11 +92,11 @@ def _writes_over(output: Path) -> Path | None:
 def _refuse_replacing_config(
     output: Path, given: Path | None, recorded: str | None
 ) -> None:
-    """Refuse an output that is a config, given or recorded, or a file it names."""
+    """Refuse an output that is a config, given or recorded, or a file it reads."""
     role = "the benchmark config"
     _refuse_replacing(output, given, role)
     if given:
-        _refuse_replacing_named(output, given)
+        _refuse_replacing_read(output, given)
     if not recorded:
         return
     # With --config, the recorded path is not otherwise opened: do not reach
@@ -101,18 +105,16 @@ def _refuse_replacing_config(
         return
     with contextlib.suppress(OSError):
         _refuse_replacing(output, Path(recorded), role)
-    _refuse_replacing_named(output, Path(recorded))
+    _refuse_replacing_read(output, Path(recorded))
 
 
-def _refuse_replacing_named(output: Path, config: Path) -> None:
+def _refuse_replacing_read(output: Path, config: Path) -> None:
     network_output = is_network_path(str(output))
-    for path in _files_named_by(config):
+    for path, role in _files_read_by(config):
         if is_network_path(str(path)) and not network_output:
             continue
         with contextlib.suppress(OSError):
-            _refuse_replacing(
-                output, _resolved(path), "a file the benchmark config names"
-            )
+            _refuse_replacing(output, _resolved(path), role)
 
 
 def _resolved(path: Path) -> Path | None:
@@ -124,22 +126,29 @@ def _resolved(path: Path) -> Path | None:
         return None
 
 
-def _files_named_by(config: Path) -> list[Path]:
-    """Each prompt, image and env file `config` names, in every environment; none
-    for a config that cannot be read.
+def _files_read_by(config: Path) -> list[tuple[Path, str]]:
+    """Each prompt, image and env file `config` names, in every environment, and
+    the env file it reads by default, each with its role; none for a config that
+    cannot be read.
 
-    A run reads them beside the path it was given, and `attest` records the
-    resolved one, so a linked config is looked at beside both.
+    A run reads named files beside the path it was given, and `attest` records
+    the resolved one, so a linked config is looked at beside both. It reads the
+    default beside the resolved one only.
     """
     try:
         if not config.is_file():
             return []
         written = json.loads(config.read_text(encoding="utf-8"))
         names = [*named_files(written), *_env_file_names(written)]
-        folders = {config.parent.resolve(), config.resolve().parent}
+        resolved_folder = config.resolve().parent
+        folders = {config.parent.resolve(), resolved_folder}
     except (OSError, RuntimeError, ValueError):
         return []
-    return [folder / name for folder in folders for name in names]
+    files = [(folder / name, NAMED_ROLE) for folder in folders for name in names]
+    # An environment can replace `env_file` but not unset it.
+    if isinstance(written, dict) and written.get("env_file") is None:
+        files.append((resolved_folder / DEFAULT_ENV_FILE, DEFAULT_ENV_ROLE))
+    return files
 
 
 def _env_file_names(written: Any) -> Iterator[str]:

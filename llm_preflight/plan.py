@@ -20,6 +20,7 @@ from .client import (
     requested_inference_geo,
     retry_config,
     sent_provider_options,
+    unpriced_cache_write_settings,
     unseen_cost_settings,
     validate_native_request_options,
 )
@@ -465,6 +466,22 @@ def unknown_cost_reason(
             "lifetime: leave the longer one out, or check the price and set "
             'pricing_metadata.source to "user override" with '
             "cache_write_input_cost_per_million for the lifetime used)"
+        )
+    unrated = sorted(
+        {
+            repr(model["model"])
+            for model in models
+            for _, options in work
+            if unpriced_cache_write_settings(model, options)
+        }
+    )
+    if unrated:
+        reason += (
+            f" (the price of model {', '.join(unrated)} states no cache-write rate: "
+            "keep the request from writing, or give the model its own "
+            "input_cost_per_million, "
+            "output_cost_per_million and cache_write_input_cost_per_million for the "
+            "lifetime used, with pricing_tiers where the price has sizes)"
         )
     return reason
 

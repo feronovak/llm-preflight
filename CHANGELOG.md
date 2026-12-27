@@ -96,6 +96,7 @@ All notable changes to this project are documented here.
 
 ### Fixed
 
+- Breaking: the source scan now reads a plain YAML value that goes on over a later line as one value. Before, its first line was taken as the whole value, so `note: gpt-4` followed by an indented `is great` was reported and `--ci` could exit 1 or 3; now it exits 0 for that sentence. At a model key such a value is counted as skipped, or as runtime-built when it holds a template. See [what the scan reads](docs/guides/retirements.md#what-the-scan-reads).
 - Breaking: the estimated and maximum cost of a plan no longer differ in the last digit between Python 3.10/3.11 and 3.12 or later, so an approval receipt recorded on one verifies on the other. Before, a cost limit equal to the maximum could also refuse the run on 3.10/3.11 only. A receipt or `retirement-pr` approval line made on Python 3.10 or 3.11 can stop matching; record it again.
 - `--audit-source` and `--change-plan`, in text and `--json`, now show a file or folder path that looks like a credential as `[REDACTED]`, as does the config path in the commands `--change-plan` recommends, which then do not run as printed. The files are still read, and decisions, counts and exit codes are unchanged. A script that opens a `path` from `--audit-source --json` or `--change-plan --json` no longer finds such a file. So for such a file the Claude Code plugin's Stop hook does not report again when one unknown model ID replaces another on the same line (see [repeated results](docs/automation/claude-code-plugin.md#repeated-results)). Harmless names that match the pattern are masked too: `sk-learn/a.py` shows as `[REDACTED]/a.py` and `sk-demo.py` as `[REDACTED]`. A locale name such as `sk-SK` shows as before. See [results](docs/reference/results.md#source-audit-json).
 - An attestation record no longer copies the text of a config's `pricing_metadata.as_of` into a route's `pricingAsOf` when it is not a date. The field is the date as `YYYY-MM-DD`, or `null` when there is none or it is written any other way. Records already written verify and gate as before. See [results](docs/reference/results.md).
@@ -243,7 +244,6 @@ All notable changes to this project are documented here.
 - Call-site check: effort is read only with `disabled` or `between_tools` thinking; elsewhere it is not checked (since 2.34.0).
 - In a request option, a string under a credential-like key is masked even if it is no credential, so changing it keeps the same fingerprint.
 - The source scan gives no verdict behind `azure/`, `openrouter/` etc. and misses YAML list IDs that are dated or follow some quoted, paired or deep items, so `--ci` can exit 0 (since 2.32.5).
-- The source scan reads the first line of a plain YAML value that goes on as the whole value, so `--ci` can exit 1 or 3 on a sentence (since 2.32.5).
 - A broken or hostile file can make the source scan take many seconds (since 2.32.6).
 - 14 retired-model rows go stale on 2027-01-15 and 2027-01-16; `migrate` and `retirement-pr` then skip them (since 2.32.6).
 - A models data row for an alias the bundle does not map replaces its result with no `Overlay:` line (since 2.33.0).

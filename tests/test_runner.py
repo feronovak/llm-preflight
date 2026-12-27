@@ -4495,3 +4495,14 @@ def test_nitro_report_also_names_the_provider_field(monkeypatch):
     cost = next(line for line in lines if line.startswith("- Estimated cost:"))
     assert "`:nitro` model suffix" in cost
     assert "`provider.order` or `provider.only`" in cost
+
+
+def test_run_benchmark_refuses_unpriced_before_non_text():
+    with pytest.raises(ValueError, match="pricing coverage is incomplete"):
+        run_benchmark(
+            {
+                "prompt": "hi",
+                "models": [{"provider": "openai_compatible", "model": "jev-1"}],
+                "require_current_pricing": True,
+            }
+        )

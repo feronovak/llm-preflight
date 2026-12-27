@@ -11,8 +11,7 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-from .. import model_data, redaction, reporting
-from .. import retirements as retirement_data
+from .. import clock, model_data, redaction, reporting
 from ..client import PROVIDER_DEFAULTS
 from ..env import resolve_config_env_file
 from ..redaction import redact_secrets
@@ -255,7 +254,7 @@ def _refresh_instruction_block(path: Path) -> None:
 
 def _warn_retired_model(provider: str, model: str) -> None:
     """Say on stderr that a new starter names a retired or retiring model."""
-    today = retirement_data.today_utc()
+    today = clock.today_utc()
     verdict = retirement_verdict(provider, model, today)
     if verdict["status"] not in {"retired", "retiring"}:
         name = f"{provider}:{model}"

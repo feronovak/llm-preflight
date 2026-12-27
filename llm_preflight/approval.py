@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from . import clock
 from . import plan as planning
 from .private_files import write_private_text
 from .redaction import without_credentials
@@ -22,7 +23,7 @@ def create_approval_receipt(
     """Record a human-reviewed plan without granting execution authority."""
     if not isinstance(note, str) or not note.strip():
         raise ValueError("approval note must be a non-empty string")
-    current = now or datetime.now(timezone.utc)
+    current = now or clock.now_utc()
     expiry = _timestamp(expires_at, "approval expiry")
     if expiry <= current:
         raise ValueError("approval expiry must be in the future")
@@ -56,7 +57,7 @@ def verify_approval_receipt(
         expiry = _timestamp(receipt.get("expires_at"), "receipt expiry")
     except ValueError:
         return _verification("invalid", "receipt expiry is invalid")
-    current = now or datetime.now(timezone.utc)
+    current = now or clock.now_utc()
     if expiry <= current:
         return _verification("expired", "receipt has expired")
     if receipt.get("plan_sha256") != _plan_sha256(plan):

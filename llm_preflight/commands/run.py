@@ -13,10 +13,9 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 from .. import catalog as model_catalog
+from .. import clock, constants, doctor, env, redaction, reporting, runner
 from .. import compare as comparison
-from .. import constants, doctor, env, redaction, reporting, runner
 from .. import plan as planning
-from .. import retirements as retirement_data
 from ..approval import (
     create_approval_receipt,
     load_approval_receipt,
@@ -101,7 +100,7 @@ def _checked_retirement_exit(
 def _format_doctor(report: dict[str, Any]) -> str:
     lines = [
         f"Doctor: {'ok' if report['ok'] else 'failed'}. "
-        + oldest_row_age(retirement_data.today_utc()),
+        + oldest_row_age(clock.today_utc()),
         f"Models: {report['models']}",
     ]
     for check in report["checks"]:
@@ -395,9 +394,7 @@ def execute(
             raise SystemExit(1)
         return None
     if args.doctor:
-        report_data = doctor.doctor_report(
-            config, environment, today=retirement_data.today_utc()
-        )
+        report_data = doctor.doctor_report(config, environment, today=clock.today_utc())
         print(
             json.dumps(report_data, indent=2)
             if args.json
@@ -420,7 +417,7 @@ def execute(
                 model_catalog.resolve_models(config),
                 require_current_pricing=bool(config.get("require_current_pricing")),
             ),
-            retirement_data.today_utc(),
+            clock.today_utc(),
         )
         print(json.dumps(report_data, indent=2))
         strict = args.require_fresh_data or bool(config.get("require_current_pricing"))
@@ -450,7 +447,7 @@ def execute(
         plan = planning.dry_run_plan(
             config,
             profile_selector,
-            today=retirement_data.today_utc(),
+            today=clock.today_utc(),
             owner_models=owner_models,
         )
         payload: dict[str, Any] = planning.dry_run_output(plan)
@@ -499,7 +496,7 @@ def execute(
         common.raise_limit_breach(plan)
         _checked_retirement_exit(
             plan["retirements"]["decision"],
-            planning.output_retirements(plan, retirement_data.today_utc()),
+            planning.output_retirements(plan, clock.today_utc()),
             args,
         )
         return None

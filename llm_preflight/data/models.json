@@ -413,6 +413,7 @@
     "mistral_greedy_top_p": ["mistral-large-4", "mistral-large-4-0"],
     "qwen_combined_output": ["qwen4-max", "qwen3.8-max", "qwen3.8-max-0902", "qwen3.8-flash"],
     "zai_reasoning_required": ["glm-5.3", "glm-5.3-flash", "glm-5.3-flashx"],
+    "gemini_4_cache_writes": {"billed_from": "2027-01-12", "prefix": "gemini-4-", "models": ["gemini-helium"]},
     "gemini_thinking_levels": {
       "gemini-4-argon": ["LOW", "MEDIUM", "HIGH"],
       "gemini-4-carbon": ["LOW", "MEDIUM", "HIGH"],

@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from llm_preflight import cli, pricing
+from llm_preflight import cli, clock, pricing
 
 ROOT = Path(__file__).parent.parent
 SCRIPT = ROOT / "scripts/release_freshness.py"
@@ -157,7 +157,7 @@ def test_make_release_freshness_and_the_release_workflow_run_the_script():
 
 def test_release_freshness_without_today_uses_the_real_utc_date(monkeypatch, capsys):
     script = _script()
-    monkeypatch.setattr(script, "today_utc", lambda: date(2027, 1, 22))
+    monkeypatch.setattr(clock, "today_utc", lambda: date(2027, 1, 22))
 
     assert script.main([]) == 1
     assert "Release freshness on 2027-01-22: fail" in capsys.readouterr().out
@@ -180,8 +180,8 @@ def _pin_cli_day(monkeypatch, today):
         def now(cls, tz=None):
             return cls(today.year, today.month, today.day, tzinfo=tz)
 
-    monkeypatch.setattr(pricing, "datetime", PinnedDatetime)
-    monkeypatch.setattr("llm_preflight.retirements.today_utc", lambda: today)
+    monkeypatch.setattr(clock, "datetime", PinnedDatetime)
+    monkeypatch.setattr("llm_preflight.clock.today_utc", lambda: today)
 
 
 @pytest.mark.parametrize(

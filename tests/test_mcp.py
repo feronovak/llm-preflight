@@ -15,6 +15,7 @@ import pytest
 from llm_preflight import (
     catalog,
     client,
+    clock,
     env,
     github_actions,
     mcp,
@@ -381,7 +382,7 @@ def test_dry_run_plan_carries_the_same_retirement_report_as_the_cli(
             },
         },
     )
-    monkeypatch.setattr(retirements, "today_utc", lambda: date(2026, 10, 9))
+    monkeypatch.setattr(clock, "today_utc", lambda: date(2026, 10, 9))
     (tmp_path / "benchmark.json").write_text(
         json.dumps(
             {"prompt": "hi", "models": [{"provider": "openai", "model": "gpt-gone"}]}
@@ -555,7 +556,7 @@ def test_dry_run_plan_breach_sets_ok_false(tmp_path, cap, ok):
 
 def test_mcp_retirement_report_carries_valid_until(tmp_path, monkeypatch):
     provider, model = next(iter(retirements.PUBLIC_RETIREMENTS))
-    monkeypatch.setattr(retirements, "today_utc", lambda: date(2026, 10, 9))
+    monkeypatch.setattr(clock, "today_utc", lambda: date(2026, 10, 9))
     (tmp_path / "benchmark.json").write_text(
         json.dumps(
             {
@@ -605,7 +606,7 @@ def test_dry_run_plan_omits_a_next_command_whose_replacement_is_already_selected
             },
         },
     )
-    monkeypatch.setattr(retirements, "today_utc", lambda: date(2026, 10, 9))
+    monkeypatch.setattr(clock, "today_utc", lambda: date(2026, 10, 9))
     (tmp_path / "benchmark.json").write_text(
         json.dumps(
             {
@@ -1050,10 +1051,8 @@ def test_dry_run_plan_returns_the_cli_dry_run_plan_for_the_same_config(
 ):
     from llm_preflight import cli
 
-    monkeypatch.setattr(
-        "llm_preflight.retirements.today_utc", lambda: date(2026, 10, 9)
-    )
-    monkeypatch.setattr(retirements, "today_utc", lambda: date(2026, 10, 9))
+    monkeypatch.setattr("llm_preflight.clock.today_utc", lambda: date(2026, 10, 9))
+    monkeypatch.setattr(clock, "today_utc", lambda: date(2026, 10, 9))
     config = tmp_path / "benchmark.json"
     config.write_text(
         json.dumps(
@@ -1181,7 +1180,7 @@ def _audit(workspace, arguments, meta=None):
 @pytest.fixture
 def audit_snapshot(monkeypatch):
     monkeypatch.setattr(retirements, "PUBLIC_RETIREMENTS", AUDIT_TABLE)
-    monkeypatch.setattr(retirements, "today_utc", lambda: date(2026, 10, 9))
+    monkeypatch.setattr(clock, "today_utc", lambda: date(2026, 10, 9))
 
 
 def test_audit_source_reports_a_retired_model_in_a_workspace_without_a_config(
@@ -1228,7 +1227,7 @@ def test_audit_source_tool_resolves_alias(tmp_path, monkeypatch):
         },
     }
     monkeypatch.setattr(retirements, "PUBLIC_RETIREMENTS", table)
-    monkeypatch.setattr(retirements, "today_utc", lambda: date(2026, 10, 9))
+    monkeypatch.setattr(clock, "today_utc", lambda: date(2026, 10, 9))
     (tmp_path / "app.py").write_text('a = "claude-opus-4-1"\nb = "gpt-5"\n')
 
     result = _audit(tmp_path, {})["result"]
@@ -1250,9 +1249,7 @@ def test_audit_source_matches_the_cli_json_and_first_text_line(
 ):
     from llm_preflight import cli
 
-    monkeypatch.setattr(
-        "llm_preflight.retirements.today_utc", lambda: date(2026, 10, 9)
-    )
+    monkeypatch.setattr("llm_preflight.clock.today_utc", lambda: date(2026, 10, 9))
     (tmp_path / "src").mkdir()
     (tmp_path / "src" / "app.py").write_text('a = "gpt-gone"\nb = "gpt-mystery"\n')
     (tmp_path / "models.yaml").write_text("model: gpt-new\n")
@@ -1523,9 +1520,7 @@ def test_audit_source_redacts_secret_like_paths_as_the_cli_json_does(
 ):
     from llm_preflight import cli
 
-    monkeypatch.setattr(
-        "llm_preflight.retirements.today_utc", lambda: date(2026, 10, 9)
-    )
+    monkeypatch.setattr("llm_preflight.clock.today_utc", lambda: date(2026, 10, 9))
     (tmp_path / "sk-demo").mkdir()
     (tmp_path / "sk-demo" / "app.py").write_text('a = "gpt-gone"\n')
     monkeypatch.setattr(
@@ -1605,8 +1600,8 @@ def proof_workspace(tmp_path, monkeypatch, capsys):
         # The verifier's clock is the run's own date, so freshness never
         # depends on when the suite runs.
         ran = date.fromisoformat(json.loads(result.read_text())["timestamp"][:10])
-        monkeypatch.setattr("llm_preflight.retirements.today_utc", lambda: ran)
-        monkeypatch.setattr(retirements, "today_utc", lambda: ran)
+        monkeypatch.setattr("llm_preflight.clock.today_utc", lambda: ran)
+        monkeypatch.setattr(clock, "today_utc", lambda: ran)
         assert _cli(monkeypatch, capsys, "attest", result)[0] == 0
     return tmp_path
 
@@ -2175,7 +2170,7 @@ def _migrate_rows(monkeypatch):
             ("openai", "new"): {**row, "status": "active"},
         },
     )
-    monkeypatch.setattr(retirements, "today_utc", lambda: date(2026, 11, 5))
+    monkeypatch.setattr(clock, "today_utc", lambda: date(2026, 11, 5))
 
 
 def _migrate_call(tmp_path, arguments):
@@ -2194,9 +2189,7 @@ def test_migrate_plan_tool_is_read_only_and_matches_cli(tmp_path, monkeypatch, c
     from llm_preflight import cli
 
     _migrate_rows(monkeypatch)
-    monkeypatch.setattr(
-        "llm_preflight.retirements.today_utc", lambda: date(2026, 11, 5)
-    )
+    monkeypatch.setattr("llm_preflight.clock.today_utc", lambda: date(2026, 11, 5))
     config = tmp_path / "benchmark.json"
     config.write_text(
         json.dumps(
@@ -2566,9 +2559,7 @@ def test_validate_config_matches_doctor_for_models_without_inference_geo(
     tmp_path, monkeypatch, capsys, model
 ):
 
-    monkeypatch.setattr(
-        "llm_preflight.retirements.today_utc", lambda: date(2026, 10, 9)
-    )
+    monkeypatch.setattr("llm_preflight.clock.today_utc", lambda: date(2026, 10, 9))
     config = _geo_config(
         tmp_path, [{"provider": "anthropic", "model": model}], request=GEO
     )
@@ -3362,7 +3353,7 @@ def test_audit_source_caps_unresolved(tmp_path, audit_snapshot):
 
 
 def test_mcp_caps_call_sites_and_reports_omitted(tmp_path, monkeypatch):
-    monkeypatch.setattr(retirements, "today_utc", lambda: date(2026, 12, 23))
+    monkeypatch.setattr(clock, "today_utc", lambda: date(2026, 12, 23))
     clean = "client.messages.create(model='claude-sonnet-5-6')\n" * 30
     breaking = "client.messages.create(model='claude-sonnet-5-6', temperature=0)\n"
     (tmp_path / "app.py").write_text(f"import anthropic\n{clean}{breaking}")

@@ -10,7 +10,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
-from .. import retirements
+from .. import clock, retirements
 from ..call_sites import chosen_model, judge
 from ..model_data import (
     ROUTE_PROVIDERS,
@@ -25,7 +25,6 @@ from ..retirements import (
     retirement_verdict,
     snapshot_summary,
     strictness,
-    today_utc,
     unique_next_commands,
     worst_decision,
 )
@@ -113,7 +112,7 @@ def scan_source(
     path: Path, today: date | None = None, to: str | None = None
 ) -> tuple[dict[str, Any], list[Call]]:
     """The audit, and the calls its `call_sites` were judged from, in that order."""
-    current = today or today_utc()
+    current = today or clock.today_utc()
     routes = frozenset(_ROUTE_WORDS)
     chosen = None if to is None else chosen_model(to, current, routes)
     root = path.resolve()
@@ -200,7 +199,7 @@ def audit_source_text(
 ) -> dict[str, Any]:
     """Find literal model IDs in supplied source text without writing it to disk."""
     references, unresolved = _scan_text(
-        text, path.suffix, display_path(path), today or today_utc()
+        text, path.suffix, display_path(path), today or clock.today_utc()
     )
     return {
         "root": display_path(path),

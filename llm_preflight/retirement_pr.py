@@ -16,14 +16,14 @@ import shutil
 import subprocess  # nosec B404 - only CalledProcessError is used; run_git starts Git
 import tempfile
 from collections.abc import Callable
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
 
+from . import clock, redaction
 from . import compare as comparison
 from . import plan as planning
-from . import redaction
 from .approval import create_approval_receipt, write_approval_receipt
 from .call_sites import model_key, uncovered, unplaced_note, using
 from .git import run_git
@@ -310,7 +310,7 @@ def apply_swaps(
 
 def _plan_prefix(plan: dict[str, Any]) -> str:
     """First 8 hex of the plan fingerprint the approval receipt records."""
-    expiry = (datetime.now(timezone.utc) + timedelta(minutes=1)).isoformat()
+    expiry = (clock.now_utc() + timedelta(minutes=1)).isoformat()
     receipt = create_approval_receipt(plan, note="plan", expires_at=expiry)
     return str(receipt["plan_sha256"])[:8]
 
@@ -885,7 +885,7 @@ def _paid_check(
     workdir = Path(tempfile.mkdtemp(prefix="llm-preflight-approval-"))
     try:
         path = workdir / "receipt.json"
-        expiry = datetime.now(timezone.utc) + timedelta(minutes=RECEIPT_MINUTES)
+        expiry = clock.now_utc() + timedelta(minutes=RECEIPT_MINUTES)
         receipt = create_approval_receipt(
             plan, note=f"{approver} {url}", expires_at=expiry.isoformat()
         )

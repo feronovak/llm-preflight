@@ -6,6 +6,7 @@ import os
 from datetime import date
 from typing import Any
 
+from . import clock
 from . import plan as planning
 from .catalog import resolve_models
 from .client import PROVIDER_DEFAULTS, validate_native_request_options
@@ -13,7 +14,7 @@ from .eligibility import incompatible_text_smoke_reason
 from .model_data import active_label
 from .pricing import owner_price_warnings, pricing_coverage_report
 from .providers import bedrock_region, model_route_error
-from .retirements import cleared_retirement, output_fields, retirement_report, today_utc
+from .retirements import cleared_retirement, output_fields, retirement_report
 
 
 def native_request_error(
@@ -123,7 +124,7 @@ def doctor_report(
                 "message": warning["message"],
             }
         )
-    retirement = retirement_report(models, today or today_utc())
+    retirement = retirement_report(models, today or clock.today_utc())
     # One verdict per model, in order.
     for model, entry in zip(models, retirement["models"]):
         entry.update(
@@ -131,7 +132,7 @@ def doctor_report(
                 entry["provider"],
                 entry["model"],
                 entry,
-                today or today_utc(),
+                today or clock.today_utc(),
                 bedrock_region(model.get("base_url")),
             )
         )

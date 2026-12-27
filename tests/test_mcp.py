@@ -3588,6 +3588,26 @@ def test_mcp_dry_run_names_the_tier_setting(tmp_path):
     assert "request.provider_options.service_tier" in json.dumps(result)
 
 
+def test_dry_run_plan_has_no_cost_for_an_unpriced_cache_write(tmp_path):
+    (tmp_path / "benchmark.json").write_text(
+        json.dumps(
+            {
+                "prompt": "hi",
+                "request": {
+                    "provider_options": {"cache_control": {"type": "ephemeral"}}
+                },
+                "models": [{"provider": "anthropic", "model": "claude-sonnet-5-5"}],
+            }
+        )
+    )
+
+    result = _tool(tmp_path, "dry_run_plan", {"config": "benchmark.json"})["result"]
+
+    plan = result["structuredContent"]
+    assert plan["estimated_cost_usd"] is None
+    assert plan["maximum_estimated_cost_usd"] is None
+
+
 # Paid approval on the newer protocol. Mock discovery makes the run count as
 # live, so these tests send no request to a provider.
 _ELICITING = {**META, "io.modelcontextprotocol/clientCapabilities": {"elicitation": {}}}

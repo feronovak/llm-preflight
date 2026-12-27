@@ -116,6 +116,17 @@ def _public_price(key: tuple[str, str]) -> _Price | None:
     )
 
 
+def _rates_in_effect(public: _Price) -> tuple[float, float, dict[str, Any]]:
+    """A public row's input rate, output rate and details as of today."""
+    input_price, output_price, details = public.input, public.output, public.details
+    if public.change and datetime.now(timezone.utc).date() >= public.change[0]:
+        changed = dict(public.change[1])
+        input_price = changed.pop("input_cost_per_million", input_price)
+        output_price = changed.pop("output_cost_per_million", output_price)
+        details = {**details, **changed}
+    return input_price, output_price, details
+
+
 def has_public_price(key: tuple[str, str]) -> bool:
     """Whether the bundle or the active overlay prices this provider and model."""
     return _public_price(key) is not None
@@ -204,6 +215,29 @@ def sets_write_rate(model: dict[str, Any]) -> bool:
     )
 
 
+def default_lifetime_write_rate(model: dict[str, Any]) -> bool:
+    """Whether the price has a write rate read for the default cache lifetime only.
+
+    True for a catalog price's rate and a bundled or overlay row's own. An owner's
+    rate is trusted, also one added to a row that states none.
+    """
+    source = (model.get("pricing_metadata") or {}).get("source")
+    if source in _CATALOG_SOURCES:
+        return sets_write_rate(model)
+    if source not in _SNAPSHOT_SOURCES:
+        return False
+    provider = str(model.get("provider", "openai_compatible"))
+    public = _public_price(_price_key(provider, str(model.get("model"))))
+    if public is None:
+        return False
+    details = _rates_in_effect(public)[2]
+    # A `null` rate is published as unknown, so the row states none.
+    return any(
+        is_rate(row.get("cache_write_input_cost_per_million"))
+        for row in (details, *_tier_rows(details))
+    )
+
+
 def unreported_cache_writes(sample: dict[str, Any], model: dict[str, Any]) -> bool:
     """True when Gemini writes are surcharged but the response never reports them."""
     return (
@@ -233,6 +267,22 @@ def prompt_sizes_unread(model: Mapping[str, Any]) -> bool:
         metadata.get("source") in _CATALOG_SOURCES
         and metadata.get("prompt_sizes") != "all"
         and not model.get("pricing_tiers")
+    )
+
+
+# Authors whose models can bill cache writes above input.
+_DEARER_WRITE_AUTHORS = ("openai", "anthropic", "qwen")
+
+
+def cache_writes_unread(model: Mapping[str, Any]) -> bool:
+    """Whether a saved catalog price does not say what cache writes cost."""
+    metadata = model.get("pricing_metadata") or {}
+    author = str(model.get("model")).split("/")[0].lstrip("~")
+    return (
+        metadata.get("source") in _CATALOG_SOURCES
+        and metadata.get("prompt_sizes") != "all"
+        and author in _DEARER_WRITE_AUTHORS
+        and not sets_write_rate(dict(model))
     )
 
 
@@ -307,6 +357,7 @@ def sample_cost_evidence(
     missing_price = (
         multiplier is None
         or sample.get("unpriced_tier") is True
+        or sample.get("unpriced_cache_lifetime") is True
         or unpriced_one_hour_writes(sample, model)
         or unreported_cache_writes(sample, model)
         or (
@@ -411,12 +462,7 @@ def apply_public_pricing(model: dict[str, Any]) -> dict[str, Any]:
             # preserves an owner's explicitly reviewed effective-route price.
             return {**_without_prices(model), "pricing_metadata": {"source": "unknown"}}
         return model
-    input_price, output_price, details = public.input, public.output, public.details
-    if public.change and datetime.now(timezone.utc).date() >= public.change[0]:
-        changed = dict(public.change[1])
-        input_price = changed.pop("input_cost_per_million", input_price)
-        output_price = changed.pop("output_cost_per_million", output_price)
-        details = {**details, **changed}
+    input_price, output_price, details = _rates_in_effect(public)
     # An overlay row and a bundled row replace each other whole, so no rate
     # persisted from one may fill a gap in the other. A row priced again by the
     # same layer keeps its rates, so pricing twice equals pricing once.
@@ -720,6 +766,15 @@ def _classify_pricing(
             f"{label} is stale by {age_days} days",
             remediation,
         )
+    if cache_writes_unread(model):
+        return _pricing_problem(
+            entry,
+            "priced",
+            "cache_writes_unread",
+            "the saved price does not say what cache writes cost, so the cost "
+            "before a run is unknown",
+            "refresh the OpenRouter catalog price",
+        )
     if prompt_sizes_unread(model):
         return _pricing_problem(
             entry,
@@ -863,10 +918,17 @@ def _price_change(
     after: tuple[Any, Any],
     old_tiers: Any,
     new_tiers: Any,
+    old_write: Any = None,
+    new_write: Any = None,
 ) -> dict[str, Any]:
     change = {"provider": key[0], "model": key[1], "before": before, "after": after}
     if old_tiers != new_tiers:
         change["pricing_tiers"] = {"before": old_tiers, "after": new_tiers}
+    if old_write != new_write:
+        change["cache_write_input_cost_per_million"] = {
+            "before": old_write,
+            "after": new_write,
+        }
     return change
 
 
@@ -913,6 +975,13 @@ def resolve_pricing(
             new_tiers = live.get("pricing_tiers") or None
             if new_tiers:
                 item["pricing_tiers"] = new_tiers
+            # A listing without a write rate keeps the saved one, never below
+            # the new input rate.
+            old_write = item.get("cache_write_input_cost_per_million")
+            new_write = live.get("cache_write_input_cost_per_million", old_write)
+            if is_rate(new_write):
+                new_write = max(new_write, after[0])
+                item["cache_write_input_cost_per_million"] = new_write
             sizes = (live.get("pricing_metadata") or {}).get("prompt_sizes")
             item["pricing_metadata"] = {
                 "source": "live catalog",
@@ -925,9 +994,14 @@ def resolve_pricing(
             if (
                 before != after
                 or old_tiers != new_tiers
+                or old_write != new_write
                 or metadata.get("source") != "live catalog"
             ):
-                changes.append(_price_change(key, before, after, old_tiers, new_tiers))
+                changes.append(
+                    _price_change(
+                        key, before, after, old_tiers, new_tiers, old_write, new_write
+                    )
+                )
         elif (
             live is None
             and key in listed

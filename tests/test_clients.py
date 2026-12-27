@@ -15,6 +15,7 @@ from llm_preflight.client import (
     OpenAIResponsesClient,
     _retry_delay,
     create_client,
+    unpriced_tier_settings,
     validate_native_request_options,
 )
 from llm_preflight.providers import PROVIDER_DEFAULTS, unsupported_provider
@@ -4214,3 +4215,102 @@ def test_anthropic_later_invalid_input_count_is_not_priced_as_the_earlier_one(
     )
     assert result["models"][0]["summary"]["estimated_cost_usd"] is None
     assert result["decision"]["state"] == "inconclusive"
+
+
+_OPENROUTER_REPLIES = {
+    None: [{"choices": [{"delta": {"content": "ok"}, "finish_reason": "stop"}]}],
+    "anthropic": [
+        {"type": "content_block_delta", "delta": {"text": "ok"}},
+        {"type": "message_delta", "delta": {"stop_reason": "end_turn"}},
+        {"type": "message_stop"},
+    ],
+}
+
+
+def _sent_body(monkeypatch, shape=None, provider_options=None, **model):
+    """The body an OpenRouter route posts, on the Chat, Responses or Messages shape."""
+    if shape == "openai_responses":  # one JSON object, not a stream
+        reply = json.dumps({"status": "completed", "output_text": "ok"}).encode()
+    else:
+        events = _OPENROUTER_REPLIES[shape]
+        reply = "".join(f"data: {json.dumps(event)}\n\n" for event in events).encode()
+    sent = []
+
+    def transport(request, timeout):
+        sent.append(json.loads(request.data))
+        return io.BytesIO(reply)
+
+    monkeypatch.setattr("llm_preflight.client.open_public_url", transport)
+    route = {"provider": "openrouter", "model": "vendor/model", "api_key_env": None}
+    if shape == "openai_responses":
+        route["adapter"] = shape
+    elif shape == "anthropic":
+        route.update(provider=shape, base_url="https://openrouter.ai/api/v1")
+    options = {"provider_options": provider_options or {}}
+    before = json.dumps(options)
+    sample = create_client({**route, **model}, 10).run("hi", options)
+    assert sample["ok"], sample["error"]
+    assert json.dumps(options) == before
+    return sent[0]
+
+
+@pytest.mark.parametrize("shape", [None, "openai_responses", "anthropic"])
+@pytest.mark.parametrize(
+    "provider_options",
+    [
+        {},
+        {"service_tier": None},
+        {"speed": "standard"},
+        {"provider": {"only": ["vendor/fp8"]}},
+    ],
+)
+def test_openrouter_request_without_a_tier_sends_default(
+    monkeypatch, shape, provider_options
+):
+    body = _sent_body(monkeypatch, shape, provider_options)
+
+    assert body["service_tier"] == "default"
+
+
+def test_openrouter_floor_suffix_sends_default(monkeypatch):
+    body = _sent_body(monkeypatch, model="vendor/model:floor")
+
+    assert body["service_tier"] == "default"
+
+
+@pytest.mark.parametrize(
+    "provider_options,model",
+    [
+        ({"service_tier": "flex"}, {}),
+        ({"service_tier": "auto"}, {}),
+        ({"serviceTier": "priority"}, {}),
+        ({"speed": "fast"}, {}),
+        ({"provider": {"order": ["vendor/fast"]}}, {}),
+        ({}, {"model": "vendor/model:nitro"}),
+        ({}, {"provider": "openai_compatible", "base_url": "https://a.example/v1"}),
+    ],
+)
+def test_default_tier_is_not_added(monkeypatch, provider_options, model):
+    body = _sent_body(monkeypatch, None, provider_options, **model)
+
+    assert body.get("service_tier") == provider_options.get("service_tier")
+
+
+@pytest.mark.parametrize(
+    "provider_options",
+    [
+        {},
+        {"service_tier": "default"},
+        {"service_tier": "auto"},
+        {"speed": "auto"},
+        {"serviceTier": "standard"},
+        {"provider": {"only": ["vendor"]}},
+    ],
+)
+def test_known_openrouter_cost_always_sends_default(monkeypatch, provider_options):
+    model = {"provider": "openrouter", "model": "vendor/model"}
+    known = not unpriced_tier_settings(model, {"provider_options": provider_options})
+
+    body = _sent_body(monkeypatch, None, provider_options)
+
+    assert not known or body["service_tier"] == "default"

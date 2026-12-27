@@ -35,7 +35,7 @@ A `scaffolded` document is a skeleton the tool wrote; it asserts nothing.
 | [`docs/getting-started/project-integration.md`](getting-started/project-integration.md) | Set up a real project | stamped | 2026-12-22 | — |
 | [`docs/getting-started/safe-demo.md`](getting-started/safe-demo.md) | Getting started | stamped | 2026-12-22 | — |
 | [`docs/guides/current-snapshots.md`](guides/current-snapshots.md) | Official pricing snapshots and native routes | stamped | 2026-12-22 | — |
-| [`docs/guides/draft-contract.md`](guides/draft-contract.md) | Draft an output contract from your own Python models | stamped | 2026-12-25 | — |
+| [`docs/guides/draft-contract.md`](guides/draft-contract.md) | Draft an output contract from your own Python models | stamped | 2026-12-27 | — |
 | [`docs/guides/model-change.md`](guides/model-change.md) | Workflows | unstamped | — | — |
 | [`docs/guides/native-chinese-models.md`](guides/native-chinese-models.md) | Direct GLM, DeepSeek and Qwen checks | unstamped | — | — |
 | [`docs/guides/native-providers.md`](guides/native-providers.md) | Check current native models | stamped | 2026-12-22 | — |

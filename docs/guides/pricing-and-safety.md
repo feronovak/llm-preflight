@@ -136,13 +136,15 @@ Some settings leave both figures unknown, and a run with
 - the `:nitro` suffix on an OpenRouter model, which can be served from a
   priority endpoint at its own price. Results of such a run report no cost. If
   the model's own prices are the priority ones, set
-  `pricing_metadata.service_tier` to `"priority"` and the cost is known;
+  `pricing_metadata.service_tier` to `"priority"` and the cost is known.
+  Sending `service_tier: "default"` does not lift this: the cost stays unknown,
+  with standard or priority prices;
 - a model whose `pricing_metadata.service_tier` names a tier other than
   standard, when the request does not send that tier. A `:nitro` suffix counts as
   asking for `priority`.
 
 An OpenRouter model here is one on `provider: openrouter`, or with a `base_url`
-on `openrouter.ai` or one of its subdomains.
+on `openrouter.ai` or one of its subdomains. A suffix counts in any letter case.
 
 The refusal names the setting, except on a native text route (`moonshot`,
 `minimax`, `mistral`, `meta`, `cohere`, `foundry` or `bedrock`) for

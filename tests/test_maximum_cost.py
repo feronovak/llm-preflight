@@ -379,6 +379,8 @@ OPENROUTER_ROUTES = [
         "vendor/model:nitro",
         "vendor/model:free:nitro",
         "vendor/model:nitro:free",
+        "vendor/model:NITRO",
+        "vendor/model:Online",
     ],
 )
 def test_openrouter_suffix_makes_cost_unknown(route, model_id):
@@ -420,6 +422,7 @@ def test_an_owner_priority_price_covers_nitro(route, provider_options):
         ("flex", {"service_tier": "flex"}),
         ("priority", {"service_tier": "default"}),
         ("default", {}),
+        ("default", {"service_tier": "default"}),
     ],
 )
 def test_a_price_for_another_tier_does_not_cover_nitro(priced, provider_options):

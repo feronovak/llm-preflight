@@ -29,6 +29,8 @@ from .providers import (
     PROVIDER_DEFAULTS,
     PROVIDER_OPTION_SECTIONS,
     bedrock_region,
+    has_openrouter_suffix,
+    on_openrouter,
 )
 from .redaction import REDACTED, credential_from_env, mask_base_url
 from .retirements import bundled_alias
@@ -304,20 +306,6 @@ def _is_switched_off(key: str, value: Any) -> bool:
     return not value
 
 
-def _on_openrouter(model: dict[str, Any]) -> bool:
-    """Whether OpenRouter gets the request, by provider name or by host."""
-    if model.get("provider") == "openrouter":
-        return True
-    host = urllib.parse.urlsplit(str(model.get("base_url") or "")).hostname
-    # The leading dot takes in regional hosts such as eu.openrouter.ai.
-    return f".{(host or '').rstrip('.')}".endswith(".openrouter.ai")
-
-
-def _has_openrouter_suffix(model: dict[str, Any], suffix: str) -> bool:
-    """Whether the model ID carries a suffix that OpenRouter acts on."""
-    return suffix in str(model.get("model")).split(":")[1:] and _on_openrouter(model)
-
-
 def unseen_cost_settings(model: dict[str, Any], options: dict[str, Any]) -> list[str]:
     """The settings that add input or fees whose size cannot be known."""
     sent = sent_provider_options(model, options)
@@ -330,7 +318,7 @@ def unseen_cost_settings(model: dict[str, Any], options: dict[str, Any]) -> list
     if tools and not (isinstance(tools, list) and all(map(_is_client_tool, tools))):
         keys.append("tools")
     settings = [f"request.provider_options.{key}" for key in keys]
-    if _has_openrouter_suffix(model, "online"):
+    if has_openrouter_suffix(model, "online"):
         settings.append("the :online model suffix")
     return settings + unpriced_tier_settings(model, options)
 
@@ -346,7 +334,7 @@ def unpriced_tier_settings(model: dict[str, Any], options: dict[str, Any]) -> li
     # An owner names the tier their own price was read for.
     priced = (model.get("pricing_metadata") or {}).get("service_tier")
     # OpenRouter can serve a :nitro model from a priority endpoint.
-    nitro = _has_openrouter_suffix(model, "nitro")
+    nitro = has_openrouter_suffix(model, "nitro")
     # A tuple compares by equality, so a list or object is unpriced, not hashed.
     if priced in _STANDARD_TIERS:
         settings = [
@@ -407,7 +395,7 @@ def _reject_prompt_override(
         else _merged_section(model)
     )
     forbidden = _IDENTITY_KEYS | _ROUTE_PROMPT_KEYS.get(shape, frozenset())
-    if _on_openrouter(model):
+    if on_openrouter(model):
         forbidden |= _OPENROUTER_KEYS
     rejected = sorted(forbidden & provider_options.keys())
     if rejected:

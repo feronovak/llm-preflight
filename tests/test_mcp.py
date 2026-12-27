@@ -3629,6 +3629,7 @@ def _paid_call(workspace, state=None, answers=None, arguments=None):
 
 @pytest.fixture
 def discovery(monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "test")
     found = {"provider": "mock", "model": "local", "response": "ok"}
     monkeypatch.setattr(catalog, "discover_models", lambda source: [dict(found)])
 
@@ -4471,7 +4472,10 @@ def test_an_accepted_answer_does_not_send_another_key(tmp_path, sent):
         {"api_key_env": ""},
     ],
 )
-def test_the_providers_own_key_is_listed_before_the_question(tmp_path, sent, key):
+def test_the_providers_own_key_is_listed_before_the_question(
+    tmp_path, sent, monkeypatch, key
+):
+    monkeypatch.setenv("OPENAI_API_KEY", "test")
     _paid_config(tmp_path, **_entry("discovery", provider="openai", **key))
 
     assert _paid_call(tmp_path)["resultType"] == "input_required"
@@ -4577,6 +4581,7 @@ def _served_call(monkeypatch, capsys, workspace, flags, arguments):
 @pytest.mark.parametrize("kind", ["models", "discovery"])
 def test_server_flags_allow_a_host_and_a_key(tmp_path, sent, monkeypatch, capsys, kind):
     monkeypatch.setattr(mcp, "_ALLOWED", set())
+    monkeypatch.setenv("TEAM_KEY", "test")  # a discovery source needs its key set
     source = {
         "provider": "openai_compatible",
         "base_url": "https://LLM.example.com:8443/v1",
@@ -4922,6 +4927,33 @@ def test_run_preflight_reads_no_source_when_a_later_one_is_refused(
 
     assert result["isError"] is True
     assert "positive 'limit'" in result["content"][0]["text"]
+    assert sent == []
+
+
+@pytest.mark.parametrize(
+    ("refused", "message"),
+    [
+        ({"provider": "openai", "limit": 1}, "'OPENAI_API_KEY' is not set"),
+        (
+            {"provider": "openai", "limit": 1, "api_key_env": None, "exclude": "("},
+            "invalid exclude regex",
+        ),
+    ],
+    ids=["unset-key", "bad-regex"],
+)
+def test_run_preflight_reads_no_source_before_refusing_a_key_or_regex(
+    tmp_path, monkeypatch, refused, message
+):
+    good = {"provider": "openai", "limit": 1, "api_key_env": None}
+    _paid_config(tmp_path, discovery=[good, refused])
+    sent: list = []
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.setattr(catalog, "open_public_url", lambda *a, **k: sent.append(1))
+
+    result = _paid_call(tmp_path, arguments={"confirm_paid_run": True})
+
+    assert result["isError"] is True
+    assert message in result["content"][0]["text"]
     assert sent == []
 
 

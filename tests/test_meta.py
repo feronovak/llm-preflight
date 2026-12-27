@@ -277,6 +277,7 @@ def test_audit_source_finds_muse_ids(tmp_path):
 
 
 def test_catalog_discovery_for_meta(monkeypatch):
+    monkeypatch.setenv("MODEL_API_KEY", "test")
     seen = []
 
     def metadata(url, key_env, headers):

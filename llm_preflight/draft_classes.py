@@ -19,6 +19,15 @@ from .scan.python import dotted_name
 # means, and reading every one on every lookup does not finish.
 _MAX_REDECLARED = 20
 LIST_TYPES = {"list", "List", "Sequence", "Set", "set", "FrozenSet", "frozenset"}
+VALIDATOR_DECORATORS = {
+    "field_validator",
+    "validator",
+    "model_validator",
+    "root_validator",
+}
+# `Annotated` metadata that sees the value before the type does
+OPEN_VALIDATORS = {"BeforeValidator", "WrapValidator", "PlainValidator"}
+CALLED_BY_NAME = {"Field", "field"} | VALIDATOR_DECORATORS | OPEN_VALIDATORS
 _ENUM_BASES = {"Enum", "IntEnum", "StrEnum"}
 _IMPORT_ERRORS = {"ImportError", "ModuleNotFoundError"}
 
@@ -211,10 +220,23 @@ def _kept_classes(
     return [item for found in scopes.values() for item in found[-_MAX_REDECLARED:]]
 
 
+def _restore_names(tree: ast.Module, imports: dict[str, list[Import]]) -> None:
+    """Call a renamed import of a `CALLED_BY_NAME` by its own name, in place."""
+    renamed = {}
+    for local, items in imports.items():
+        names = {item.target[-1] for item in items}
+        if len(names) == 1 and local not in names and names <= CALLED_BY_NAME:
+            renamed[local] = names.pop()
+    for node in ast.walk(tree) if renamed else ():
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
+            node.func.id = renamed.get(node.func.id, node.func.id)
+
+
 def index_classes(python: dict[str, ast.Module], root: Path) -> Index:
     index = Index({}, {}, set(python), {}, {}, trees=python)
     for file, tree in python.items():
         index.imports[file] = _imports(tree)
+        _restore_names(tree, index.imports[file])
         index.assigned[file] = _assigned_names(tree)
         parts = _module_parts(root / file)
         index.modules.setdefault(parts[-1], []).append((parts, file))

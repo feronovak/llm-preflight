@@ -28,6 +28,8 @@ from .contracts import (
 )
 from .draft_classes import (
     LIST_TYPES,
+    OPEN_VALIDATORS,
+    VALIDATOR_DECORATORS,
     At,
     Class,
     Index,
@@ -66,12 +68,6 @@ MAX_DEPTH = 200
 _READ_SUFFIXES = {".py", ".json"}
 _CALL_KEYWORDS = {"response_format", "response_model", "text_format", "output_type"}
 _PARSE_METHODS = {"model_validate_json", "parse_raw"}
-_VALIDATOR_DECORATORS = {
-    "field_validator",
-    "validator",
-    "model_validator",
-    "root_validator",
-}
 _FENCE_STRIPPERS = {
     "strip",
     "lstrip",
@@ -122,6 +118,7 @@ _FIELDLESS_BASES = {
 }
 _NOT_FOUND = "it is imported, and no class of this name was found where it comes from"
 _SEVERAL = "its imports lead to more than one class of this name"
+_OPEN = "it can accept a value of another shape, so what it validates is left out"
 _NO_BASE = "this base was not found in the files read, so its fields are unknown"
 
 
@@ -144,6 +141,7 @@ class _Site:
 class _Mapped:
     schema: dict[str, Any] | None
     notes: list[str] = field(default_factory=list)
+    opened: bool = False  # a validator takes the value first, in any shape
 
 
 @dataclass
@@ -663,6 +661,10 @@ def _subscript(node: ast.Subscript, file: str, ctx: _Context, path: str) -> _Map
     if head == "Union":
         return _union(list(inner), file, ctx, path, node)
     if head in {"Annotated", "Required", "NotRequired"}:
+        for extra in inner[1:]:
+            if isinstance(extra, ast.Call) and base_name(extra.func) in OPEN_VALIDATORS:
+                ctx.skip(file, extra, ast.unparse(extra)[:80], _OPEN)
+                return _Mapped(None, opened=True)
         mapped = _map(inner[0], file, ctx, path)
         for extra in inner[1:]:
             call = _field_call(extra)
@@ -705,7 +707,13 @@ def _class_schema(cls: Class, ctx: _Context, path: str) -> _Mapped:
     try:
         if cls.kind == "enum":
             return _enum_class(cls, ctx)
-        return _Mapped(_object_schema(cls, ctx, path))
+        opened: set[str] = set()
+        # Pydantic runs those of a plain mixin too; bases are listed first.
+        for entry in reversed(_lineage(cls, ctx)):
+            opened |= _note_validators(entry, ctx)
+        if "" in opened:
+            return _Mapped(None, opened=True)
+        return _Mapped(_object_schema(cls, ctx, path, opened))
     finally:
         ctx.stack.pop()
 
@@ -1024,7 +1032,9 @@ def _inherited(cls: Class, ctx: _Context) -> tuple[_Options, _Fields]:
     return done[id(cls)]
 
 
-def _object_schema(cls: Class, ctx: _Context, path: str) -> dict[str, Any]:
+def _object_schema(
+    cls: Class, ctx: _Context, path: str, opened: set[str]
+) -> dict[str, Any]:
     properties: dict[str, Any] = {}
     required: list[str] = []
     complete = True
@@ -1032,8 +1042,6 @@ def _object_schema(cls: Class, ctx: _Context, path: str) -> dict[str, Any]:
     forbid = "extra" in config and _is_forbid(config["extra"])
     generated = "alias_generator" in config
     noted: set[str] = set()  # reasons that hold for every field, listed once
-    for entry in _ancestors(cls, ctx):
-        _note_validators(entry, ctx)
     fields = dict(fields)
     defaulted: set[str] = set()
     if _note_unknown_bases(cls, ctx, fields, defaulted):
@@ -1061,10 +1069,16 @@ def _object_schema(cls: Class, ctx: _Context, path: str) -> dict[str, Any]:
         call = _field_call(item.value)
         options = call_keywords(call) if call is not None else {}
         ctx.at = At((*entry.outer, entry.node), item.lineno)
-        mapped = _annotation(item.annotation, entry.file, ctx, f"{path}.{key}", options)
+        if opened & {name, "*"}:
+            mapped = _Mapped(None, opened=True)
+        else:
+            mapped = _annotation(
+                item.annotation, entry.file, ctx, f"{path}.{key}", options
+            )
         if mapped.schema is None:
             complete = False
-            continue
+            if not mapped.opened:
+                continue
         wrapper = base_name(item.annotation)
         if entry.kind == "typeddict":
             keywords = {kw.arg: kw.value for kw in entry.node.keywords}
@@ -1077,7 +1091,14 @@ def _object_schema(cls: Class, ctx: _Context, path: str) -> dict[str, Any]:
         if is_required and name in defaulted and not hides:
             is_required = False
             mapped.notes.append("a base may give it a default")
-        properties[key] = mapped.schema
+        if mapped.schema is None:
+            if not is_required:
+                continue
+            mapped.notes.append(
+                "a validator can accept any shape; only the key is checked"
+            )
+        else:
+            properties[key] = mapped.schema
         if is_required and key not in required:
             required.append(key)
         if not is_required and key in required:
@@ -1115,19 +1136,45 @@ def _object_schema(cls: Class, ctx: _Context, path: str) -> dict[str, Any]:
     return schema
 
 
-def _note_validators(cls: Class, ctx: _Context) -> None:
+def _opened_by(decorator: ast.expr) -> set[str]:
+    """The fields a validator takes before their type does, so in any shape.
+
+    "*" stands for every field, "" for the model itself.
+    """
+    if not isinstance(decorator, ast.Call):
+        return set()
+    options = call_keywords(decorator)
+    mode = options.get("mode", options.get("pre", options.get("**")))
+    if mode is None or constant_value(mode) in ("after", False):
+        return set()
+    if decorator_name(decorator) in {"model_validator", "root_validator"}:
+        return {""}
+    names = [constant_value(arg) for arg in decorator.args]
+    return {name if isinstance(name, str) else "*" for name in names} or {"*"}
+
+
+def _note_validators(cls: Class, ctx: _Context) -> set[str]:
+    """List the validators of the class; the fields they open, as `_opened_by`."""
+    opened: set[str] = set()
     for item in cls.node.body:
         if not isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)):
             continue
-        names = {decorator_name(deco) for deco in item.decorator_list}
-        marker = sorted(names & _VALIDATOR_DECORATORS)
+        found = [
+            d for d in item.decorator_list if decorator_name(d) in VALIDATOR_DECORATORS
+        ]
+        marker = sorted({decorator_name(deco) for deco in found})
         if marker or item.name == "__get_validators__":
+            opens = set().union(*map(_opened_by, found))
+            opened |= opens
             ctx.skip(
                 cls.file,
                 item,
                 marker[0] if marker else item.name,
-                "validator logic cannot be expressed in the output-schema subset",
+                _OPEN
+                if opens
+                else "validator logic cannot be expressed in the output-schema subset",
             )
+    return opened
 
 
 # --- fixtures -------------------------------------------------------------
@@ -1175,7 +1222,7 @@ def _accepts(response: str, evaluator: dict[str, Any]) -> bool:
 
 def _property_names(schema: dict[str, Any]) -> set[str]:
     target = schema.get("items", schema) if schema["type"] == "array" else schema
-    return set(target.get("properties", {}))
+    return set(target.get("properties", {})) | set(target.get("required", []))
 
 
 def _is_fixture_path(name: str) -> bool:
@@ -1986,7 +2033,9 @@ def _draft(
     report["not_inferred"] = ctx.not_inferred
     report["rules"] = ctx.rules
     schema = mapped.schema
-    if schema is None or (cls.kind != "enum" and not schema.get("properties")):
+    if schema is None or (
+        cls.kind != "enum" and not (schema["properties"] or schema.get("required"))
+    ):
         report["todo"] = ["No field of the model could be inferred; see not_inferred."]
         return report
     if shape == "list":

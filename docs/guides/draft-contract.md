@@ -1,6 +1,6 @@
 # Draft an output contract from your own Python models
 
-**Last reviewed:** 2026-12-25
+**Last reviewed:** 2026-12-27
 
 You have a Pydantic model, dataclass or TypedDict that your application parses
 a model reply into. `draft-contract` reads that code and drafts the output
@@ -160,12 +160,16 @@ in the function, `consumer` is left out.
 The draft reads types as written, so check these before you rely on it:
 
 - Pydantic converts values by default, such as `"5"` for an `int` field. The
-  drafted type rejects the unconverted reply.
-- A `mode="before"` or `mode="wrap"` validator can accept a reply of another
-  shape, such as a comma-separated string for a list. The validator is listed
-  under `not_inferred`, but the field's type rule is still drafted.
-- `Field` is recognised by that name. Imported as something else, its alias,
-  bounds and options are not read.
+  drafted type rejects the unconverted reply. If your model sends such values,
+  edit the rule by hand.
+- An `Annotated` validator held in a variable, such as
+  `Split = BeforeValidator(split)` used as `Annotated[list[str], Split]`, is not
+  recognised: the field's type rule is still drafted.
+- `Field` renamed in another file, or by assignment (`F = Field`), is not
+  recognised: its alias, bounds and options are not read. A rename in the
+  `import` line of the file that uses it is read.
+- A validator of a base that was not found in the files read is unknown. The
+  base is listed under `not_inferred`.
 
 ## From a JSON Schema file
 
@@ -254,6 +258,16 @@ fingerprint.
   `validate_by_name` is read by two keys, and a fixed-length tuple such as `Tuple[int, str]` has no
   equivalent; only `Tuple[X, ...]` maps to an array. A string `alias` or
   `validation_alias` names the key.
+- A validator that runs before the type does can accept a value of another
+  shape: a `field_validator` with `mode` `before`, `wrap` or `plain`,
+  `validator(pre=True)`, and `BeforeValidator`, `WrapValidator` or
+  `PlainValidator` in `Annotated`. No type is drafted for what it covers. A
+  required field keeps only its key in `required` (a `partial` rule with
+  `"schema": null`), an optional one gets no rule, and extra keys are not
+  rejected. A `model_validator` with `mode` `before` or `wrap`, or
+  `root_validator(pre=True)`, leaves out the whole model. When that model is the
+  one you draft, or when only optional fields are left, the command exits 1:
+  write the contract as a JSON Schema file and name it with `--target`.
 
 ## Fixtures
 

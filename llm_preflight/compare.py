@@ -63,7 +63,7 @@ def compare_results(
     previous = {
         model.get("name", model.get("model")): model for model in baseline["models"]
     }
-    rows = []
+    rows: list[dict[str, Any]] = []
     current_names = {
         model.get("name", model.get("model")) for model in current["models"]
     }
@@ -86,8 +86,11 @@ def compare_results(
                 for name in names
             ],
         }
-    for name in previous.keys() - current_names:
-        rows.append({"name": name, "status": "removed", "regressions": ["removed"]})
+    rows.extend(
+        {"name": name, "status": "removed", "regressions": ["removed"]}
+        for name in previous
+        if name not in current_names
+    )
     for model in current["models"]:
         name = model.get("name", model.get("model"))
         if name not in previous:

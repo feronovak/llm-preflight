@@ -22,6 +22,7 @@ from llm_preflight.config import (
 )
 from llm_preflight.contracts import check_contract, provenance
 from llm_preflight.decision import build_decision, result_failed
+from llm_preflight.metrics import summarize as summarize_samples
 from llm_preflight.plan import check_budget, estimate_budget
 from llm_preflight.reporting import (
     _failed_tests,
@@ -4410,3 +4411,33 @@ def test_a_sample_the_consumer_rejects_scores_zero():
     )
 
     assert result["models"][0]["samples"][0]["quality_score"] == 0.0
+
+
+@pytest.mark.parametrize(("written", "marked"), [(None, True), (10, True), (0, False)])
+def test_longer_lifetime_is_marked_when_tokens_were_written(
+    monkeypatch, written, marked
+):
+    usage = {"prompt_tokens": 100, "completion_tokens": 20}
+    if written is not None:
+        usage["prompt_tokens_details"] = {"cache_write_tokens": written}
+    choice = {"delta": {"content": "ok"}, "finish_reason": "stop"}
+    reply = _sse({"choices": [choice], "usage": usage})
+    model = {
+        "provider": "openai_compatible",
+        "model": "m",
+        "input_cost_per_million": 1,
+        "output_cost_per_million": 1,
+        "cache_write_input_cost_per_million": 2,
+        "pricing_metadata": {"source": "live catalog", "prompt_sizes": "all"},
+    }
+
+    _, sample = _client_sample(
+        monkeypatch, model, reply, {"prompt_cache_options": {"ttl": "12h"}}
+    )
+    summary = summarize_samples([sample], model)
+
+    assert sample.get("unpriced_cache_lifetime", False) is marked
+    assert (summary["estimated_cost_usd"] is None) is marked
+    assert summary["cost_coverage"].get("unpriced_cache_lifetime_requests") == (
+        1 if marked else None
+    )

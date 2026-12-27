@@ -397,15 +397,51 @@ def _prices_by_prompt_size(
     return sorted(sizes.items())
 
 
+_WRITE_KEY = "cache_write_input_cost_per_million"
+
+
+def _write_price_unreadable(prices: dict[str, Any]) -> bool:
+    """A listed cache-write price that cannot bound a cost; `null` lists none."""
+    listed = prices.get("input_cache_write")
+    return listed is not None and _number(listed) is None
+
+
 def _token_rates(prices: dict[str, Any]) -> dict[str, float] | None:
-    """A listing's per-token prices per million, when both can bound a cost."""
+    """A listing's per-token prices per million, when all can bound a cost.
+
+    The cache-write rate is the listed one, and never below the input rate.
+    """
     prompt, completion = (_number(prices.get(key)) for key in ("prompt", "completion"))
-    if prompt is None or completion is None or _number(prices.get("request") or 0) != 0:
+    if (
+        prompt is None
+        or completion is None
+        or _number(prices.get("request") or 0) != 0
+        or _write_price_unreadable(prices)
+    ):
         return None
+    written = max(_number(prices.get("input_cache_write")) or 0, prompt)
     return {
         "input_cost_per_million": prompt * 1_000_000,
         "output_cost_per_million": completion * 1_000_000,
+        _WRITE_KEY: written * 1_000_000,
     }
+
+
+def _with_dearer_write_rates(model: dict[str, Any], pricing: dict[str, Any]) -> None:
+    """Keep write rates only where one is above its input rate.
+
+    A model with none is then priced and hashed as before.
+    """
+    base = _token_rates(pricing)
+    if base is None:
+        return
+    tiers = model.get("pricing_tiers", [])
+    rows = [base, *tiers]
+    if any(row[_WRITE_KEY] > row["input_cost_per_million"] for row in rows):
+        model[_WRITE_KEY] = base[_WRITE_KEY]
+        return
+    for tier in tiers:
+        del tier[_WRITE_KEY]
 
 
 def _prompt_size_tiers(pricing: dict[str, Any]) -> list[dict[str, Any]] | None:
@@ -458,7 +494,7 @@ def _openrouter(source: dict[str, Any]) -> list[dict[str, Any]]:
         if _number(pricing.get("request") or 0) != 0:
             prompt_price = completion_price = None
         tiers = _prompt_size_tiers(pricing)
-        if tiers is None:
+        if tiers is None or _write_price_unreadable(pricing):
             prompt_price = completion_price = None
         architecture = item.get("architecture") or {}
         model = {
@@ -496,6 +532,7 @@ def _openrouter(source: dict[str, Any]) -> list[dict[str, Any]]:
             }
             if tiers:
                 model["pricing_tiers"] = tiers
+            _with_dearer_write_rates(model, pricing)
         result.append(model)
     return result
 

@@ -117,6 +117,9 @@ def summarize(samples: list[dict[str, Any]], model: dict[str, Any]) -> dict[str,
         unpriced_one_hour_writes(sample, model) for sample in samples
     )
     unpriced_tier_requests = sum(bool(s.get("unpriced_tier")) for s in samples)
+    unpriced_lifetime_requests = sum(
+        bool(s.get("unpriced_cache_lifetime")) for s in samples
+    )
     unobserved_retries = sum(int(sample.get("retry_count") or 0) for sample in samples)
     cost = (
         sum(known_sample_costs)
@@ -188,6 +191,11 @@ def summarize(samples: list[dict[str, Any]], model: dict[str, Any]) -> dict[str,
             **(
                 {"unpriced_tier_requests": unpriced_tier_requests}
                 if unpriced_tier_requests
+                else {}
+            ),
+            **(
+                {"unpriced_cache_lifetime_requests": unpriced_lifetime_requests}
+                if unpriced_lifetime_requests
                 else {}
             ),
         },

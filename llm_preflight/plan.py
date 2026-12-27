@@ -15,6 +15,7 @@ from . import retirements as retirement_data
 from .catalog import resolve_models
 from .client import (
     is_output_limit,
+    longer_cache_settings,
     needs_mistral_top_p,
     reply_limit,
     requested_inference_geo,
@@ -34,6 +35,7 @@ from .eligibility import text_smoke_warnings
 from .presets import preset_warnings
 from .pricing import (
     annotate_coverage,
+    cache_writes_unread,
     estimate_sample_cost,
     owner_price_warnings,
     pricing_coverage_report,
@@ -393,6 +395,8 @@ def _priced_tokens(
     output_tokens: int,
 ) -> float | None:
     """One request's cost, at the dearest of its input and cache rates."""
+    if cache_writes_unread(model):
+        return None
     sample: dict[str, Any] = {
         "input_tokens": input_tokens,
         "output_tokens": output_tokens,
@@ -442,7 +446,23 @@ def unknown_cost_reason(
     }
     if not settings:
         return None
-    return f"the cost is unknown because of {', '.join(sorted(settings))}"
+    reason = f"the cost is unknown because of {', '.join(sorted(settings))}"
+    longer = sorted(
+        {
+            repr(model["model"])
+            for model in models
+            for _, options in work
+            if longer_cache_settings(model, options)
+        }
+    )
+    if longer:
+        reason += (
+            f" (the cache-write rate of model {', '.join(longer)} is for the default "
+            "lifetime: leave the longer one out, or check the price and set "
+            'pricing_metadata.source to "user override" with '
+            "cache_write_input_cost_per_million for the lifetime used)"
+        )
+    return reason
 
 
 def _unread_prompt_size_reason(
@@ -460,6 +480,20 @@ def _unread_prompt_size_reason(
                 "price does not say what long prompts cost (run pricing-refresh "
                 "CONFIG --write; if that changes nothing, check the price and set "
                 'pricing_metadata.source to "user override", or add pricing_tiers)'
+            )
+    return None
+
+
+def _unread_cache_write_reason(models: list[dict[str, Any]]) -> str | None:
+    """Name a model whose saved price does not say what cache writes cost."""
+    for model in models:
+        if cache_writes_unread(model):
+            return (
+                f"the cost of model {model['model']!r} is unknown because its saved "
+                "price does not say what cache writes cost (run pricing-refresh "
+                "CONFIG --write; if that changes nothing, check the price and set "
+                'pricing_metadata.source to "user override" with '
+                "cache_write_input_cost_per_million for the cache lifetime used)"
             )
     return None
 
@@ -604,6 +638,7 @@ def budget_limits(
             priced = models if models is not None else resolve_models(config)
             reason = (
                 unknown_cost_reason(config, priced)
+                or _unread_cache_write_reason(priced)
                 or _unread_prompt_size_reason(config, priced)
                 or "pricing is unknown"
             )

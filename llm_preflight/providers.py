@@ -102,6 +102,63 @@ def unsupported_provider(model: dict[str, Any]) -> str | None:
     return f"unsupported provider {provider!r}; choose {', '.join(sorted(known))}"
 
 
+_CHAT_PROVIDERS: tuple[str, ...] = (
+    "openai",
+    "openrouter",
+    "xai",
+    "deepseek",
+    "qwen",
+    "zai",
+    "openai_compatible",
+)
+_CHAT_ADAPTERS: tuple[str, ...] = (
+    "openai_compatible_chat",
+    "openrouter_chat",
+    "xai_chat",
+)
+# The adapter names that match what each provider's client sends. The chat names
+# all send one request. `mock` stands in for any provider, `typesafe` is refused
+# as a non-text model, and `unsupported_provider` checks an unlisted name.
+_PROVIDER_ADAPTERS: dict[str, tuple[str, ...]] = {
+    **dict.fromkeys(_CHAT_PROVIDERS, ("openai_responses", *_CHAT_ADAPTERS)),
+    "anthropic": ("anthropic_messages",),
+    "gemini": ("gemini_generate_content",),
+    "cohere": ("cohere_chat",),
+    **dict.fromkeys(
+        ("moonshot", "minimax", "mistral", "meta", "foundry", "bedrock"),
+        ("openai_compatible_chat",),
+    ),
+}
+# Their own hosts have no Responses endpoint; a gateway in front of them can.
+_GATEWAY_RESPONSES_PROVIDERS: tuple[str, ...] = ("anthropic", "gemini")
+
+
+def _on_another_host(model: dict[str, Any], provider: str) -> bool:
+    """Whether `base_url` leads away from the provider's own host."""
+    url = str(model.get("base_url") or "")
+    if not url:
+        return False
+    try:
+        host = url_host(url, sends=False)
+    except ValueError:
+        return True  # `base_url_fault` refuses it.
+    return host != url_host(PROVIDER_DEFAULTS[provider]["base_url"])
+
+
+def adapter_fault(model: dict[str, Any]) -> str | None:
+    """Why this model's `adapter` is wrong for its provider, else None."""
+    provider = model.get("provider", "openai_compatible")
+    adapter = model.get("adapter")
+    allowed = _PROVIDER_ADAPTERS.get(provider)
+    if adapter is None or allowed is None:
+        return None
+    if provider in _GATEWAY_RESPONSES_PROVIDERS and _on_another_host(model, provider):
+        allowed = (*allowed, "openai_responses")
+    if adapter in allowed:
+        return None
+    return f"{provider} requires adapter={' or '.join(allowed)}, or none"
+
+
 def missing_base_url(model: dict[str, Any]) -> str | None:
     """Why this model has nowhere to send, else None.
 

@@ -1057,27 +1057,40 @@ _ADAPTERS = [
 
 
 @pytest.mark.parametrize(
-    ("extra", "setting"),
+    ("extra", "refusal"),
     [
         (
             {"models": [{**_base()["models"][0], "adapter": "do-not-print"}]},
-            "models[0].adapter",
+            "'models[0].adapter' must be",
         ),
         (
             {"request": {"retry": {"retry_on": ["do-not-print"]}}},
-            "request.retry.retry_on",
+            "'request.retry.retry_on' must be",
         ),
-        ({"timeout_seconds": 0}, "timeout_seconds"),
-        ({"timeout_seconds": 1e10}, "timeout_seconds"),
+        ({"timeout_seconds": 0}, "'timeout_seconds' must be"),
+        ({"timeout_seconds": 1e10}, "'timeout_seconds' must be"),
+        (
+            {
+                "models": [
+                    _base()["models"][0],
+                    {
+                        "provider": "openai",
+                        "model": "m",
+                        "adapter": "anthropic_messages",
+                    },
+                ]
+            },
+            "'models[1].adapter' is on the wrong provider",
+        ),
     ],
-    ids=["adapter", "retry_on", "timeout_seconds", "huge_timeout"],
+    ids=["adapter", "retry_on", "timeout_seconds", "huge_timeout", "wrong_pair"],
 )
 def test_bad_run_settings_send_no_request(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
     monkeypatch: pytest.MonkeyPatch,
     extra: dict[str, Any],
-    setting: str,
+    refusal: str,
 ) -> None:
     def no_request(*_: object) -> None:
         raise AssertionError("no request may be sent")
@@ -1088,7 +1101,7 @@ def test_bad_run_settings_send_no_request(
     code, error = _exit_and_error([str(path), "--no-save"], capsys)
 
     assert code == 2
-    assert f"'{setting}' must be" in error
+    assert refusal in error
     assert "do-not-print" not in error
 
 
@@ -1114,6 +1127,147 @@ def test_valid_run_settings_load(tmp_path: Path, extra: dict[str, Any]) -> None:
     load_prepared_config(_write(tmp_path, {**_base(), **extra}))
 
 
+_CHAT = ("openai_compatible_chat", "openrouter_chat", "xai_chat")
+_PAIRS = {
+    **dict.fromkeys(
+        (
+            "openai",
+            "openrouter",
+            "xai",
+            "deepseek",
+            "qwen",
+            "zai",
+            "openai_compatible",
+        ),
+        ("openai_responses", *_CHAT),
+    ),
+    "anthropic": ("anthropic_messages",),
+    "gemini": ("gemini_generate_content",),
+    "cohere": ("cohere_chat",),
+    **dict.fromkeys(
+        ("moonshot", "minimax", "mistral", "meta", "foundry", "bedrock"),
+        ("openai_compatible_chat",),
+    ),
+}
+
+
+@pytest.mark.parametrize(
+    ("provider", "adapter"),
+    [
+        (provider, adapter)
+        for provider, allowed in _PAIRS.items()
+        for adapter in _ADAPTERS
+        if adapter not in allowed
+    ],
+)
+def test_wrong_provider_adapter_is_refused_on_load(
+    tmp_path: Path, provider: str, adapter: str
+) -> None:
+    model = {"provider": provider, "model": "m", "adapter": adapter}
+
+    with pytest.raises(ValueError, match=r"'models\[0\]\.adapter' is on the wrong"):
+        load_config(_write(tmp_path, {"prompt": "hi", "models": [model]}))
+
+
+@pytest.mark.parametrize(
+    ("provider", "adapter"),
+    [
+        *((name, adapter) for name, allowed in _PAIRS.items() for adapter in allowed),
+        *((name, None) for name in _PAIRS),
+        *(("my-gateway", adapter) for adapter in _ADAPTERS),
+        *(("mock", adapter) for adapter in _ADAPTERS),
+    ],
+)
+def test_valid_provider_adapter_pairs_load(
+    tmp_path: Path, provider: str, adapter: str | None
+) -> None:
+    model = {"provider": provider, "model": "m"}
+    if adapter:
+        model["adapter"] = adapter
+
+    load_config(_write(tmp_path, {"prompt": "hi", "models": [model]}))
+
+
+def _pair(provider: str | None, adapter: str, **extra: str) -> dict[str, str]:
+    named = {"provider": provider} if provider else {}
+    return {**named, "model": "m", "adapter": adapter, **extra}
+
+
+_WRONG_PAIRS = [
+    ({"models": [_pair("openai", "anthropic_messages")]}, "models[0]"),
+    ({"models": [_pair("anthropic", "openai_responses")]}, "models[0]"),
+    ({"models": [_pair("gemini", "openai_responses")]}, "models[0]"),
+    ({"models": [_pair("anthropic", "openai_compatible_chat")]}, "models[0]"),
+    ({"models": [_pair("cohere", "openai_responses")]}, "models[0]"),
+    ({"models": [_pair(None, "anthropic_messages")]}, "models[0]"),
+    ({"aliases": {"a": _pair("openai", "cohere_chat")}}, "aliases.a"),
+    (
+        {"environments": {"ci": {"models": [_pair("openai", "cohere_chat")]}}},
+        "environments.ci.models[0]",
+    ),
+]
+
+
+@pytest.mark.parametrize(("extra", "where"), _WRONG_PAIRS)
+def test_wrong_provider_adapter_is_refused_by_every_surface(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    extra: dict[str, Any],
+    where: str,
+) -> None:
+    path = _write(tmp_path, {**_base(), **extra})
+    message = f"'{where}.adapter' is on the wrong provider"
+
+    for mode in ("--dry-run", "--doctor"):
+        code, error = _exit_and_error([str(path), mode], capsys)
+        assert code == 2
+        assert message in error
+
+    for tool in ("validate_config", "dry_run_plan", "run_preflight"):
+        reply = _response(
+            {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "tools/call",
+                "params": {"name": tool, "arguments": {"config": path.name}},
+            },
+            tmp_path,
+        )
+        assert message in json.dumps(reply)
+
+    _assert_gate_refuses(path, capsys, message)
+
+
+@pytest.mark.parametrize("provider", ["anthropic", "gemini"])
+def test_responses_on_a_gateway_still_loads(tmp_path: Path, provider: str) -> None:
+    model = _pair(
+        provider, "openai_responses", base_url="https://gateway.example.com/v1"
+    )
+
+    loaded = load_config(_write(tmp_path, {"prompt": "hi", "models": [model]}))
+
+    sender = client.create_client(loaded["models"][0], 1)
+    assert isinstance(sender, client.OpenAIResponsesClient)
+
+
+@pytest.mark.parametrize(
+    ("provider", "base_url"),
+    [
+        ("anthropic", ""),
+        ("gemini", ""),
+        ("anthropic", "https://API.Anthropic.com./v1"),
+        ("gemini", "https://Generativelanguage.GoogleAPIs.com./v1beta/openai"),
+    ],
+)
+def test_responses_at_the_providers_own_host_is_refused(
+    tmp_path: Path, provider: str, base_url: str
+) -> None:
+    model = _pair(provider, "openai_responses", base_url=base_url)
+
+    with pytest.raises(ValueError, match="on the wrong provider"):
+        load_config(_write(tmp_path, {"prompt": "hi", "models": [model]}))
+
+
 def test_every_catalog_adapter_name_loads(monkeypatch: pytest.MonkeyPatch) -> None:
     """A new adapter name in the catalog must not be refused in a config."""
     ids = ("gpt-x", "deepseek-x", "qwen-x", "kimi-k3.1-pro", "grok-x", "claude-x")
@@ -1130,11 +1284,12 @@ def test_every_catalog_adapter_name_loads(monkeypatch: pytest.MonkeyPatch) -> No
             source["base_url"] = "https://example.com/v1"
         for row in discover(source):
             if adapter := (row.get("capabilities") or {}).get("adapter"):
-                reported.add(adapter)
+                reported.add((provider, adapter))
 
-    assert reported == set(_ADAPTERS)
-    for adapter in reported:
-        validate_config_shape({"models": [{"model": "m", "adapter": adapter}]})
+    assert {adapter for _, adapter in reported} == set(_ADAPTERS)
+    for provider, adapter in reported:
+        model = {"provider": provider, "model": "m", "adapter": adapter}
+        validate_config_shape({"models": [model]})
 
 
 @pytest.mark.parametrize(
@@ -1329,6 +1484,10 @@ _REFUSED_ON_LOAD = [
     ({"repetitions": 10**30}, "repetitions"),
     ({"models": [_OLD_MODEL, _priced_at(10**400)]}, "input_cost_per_million"),
     ({"models": [{**_OLD_MODEL, "adapter": "x"}]}, "adapter"),
+    (
+        {"models": [_OLD_MODEL, _pair("openai", "anthropic_messages")]},
+        "wrong provider",
+    ),
     ({"request": {"retry": {"retry_on": ["x"]}}}, "retry_on"),
     ({"concurrency": 0}, "concurrency"),
     ({"stop_on": "nope"}, "stop_on"),

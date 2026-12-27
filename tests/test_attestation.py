@@ -1474,7 +1474,7 @@ def test_gate_cannot_fingerprint_discovered_routes_offline(
     )
     monkeypatch.setattr(
         "llm_preflight.catalog.discover_models",
-        lambda _source: pytest.fail("network discovery"),
+        lambda *_: pytest.fail("network discovery"),
     )
 
     code, report = _gate(monkeypatch, capsys, "--records", "results")

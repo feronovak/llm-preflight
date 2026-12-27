@@ -130,7 +130,8 @@ def templated_probe(folder: Path, tree: Path = ROOT) -> Probe:
     """The audit of the templated files in `folder` by the package in `tree`."""
     args = ("-m", "llm_preflight", "--audit-source", str(folder))
     name = "scan of templated YAML"
-    return Probe(name, args, expects="Coverage: ", limit=1000, cwd=tree)
+    # 30% over the slowest figure seen on GitHub's runner when added, 336.7 ms.
+    return Probe(name, args, expects="Coverage: ", limit=437, cwd=tree)
 
 
 def empty_probe(folder: Path, tree: Path = ROOT) -> Probe:

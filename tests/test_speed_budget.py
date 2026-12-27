@@ -39,7 +39,7 @@ LIMITS = {
     "--help": 40,
     "MCP start and tool list": 60,
     SCAN: 757,
-    TEMPLATED: 1000,
+    TEMPLATED: 437,
 }
 
 

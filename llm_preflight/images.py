@@ -28,70 +28,82 @@ def prepare_image_inputs(
         raise ValueError(f"{location}.input_images must be a non-empty list")
     for index, image in enumerate(inputs):
         item_location = f"{location}.input_images[{index}]"
-        if not isinstance(image, dict) or set(image) - {
-            "path",
-            "mime_type",
-            "data_url",
-            "sha256",
-            "width",
-            "height",
-            "source",
-            "_data_base64",
-        }:
-            raise ValueError(
-                f"{item_location} requires either path and mime_type, or data_url"
-            )
+        _require_image_keys(image, item_location)
         if image.get("source") == "path" and isinstance(image.get("sha256"), str):
             continue
-        initial_keys = {"path", "mime_type"}
-        if image.get("source") == "data_url" and isinstance(
-            image.get("_data_base64"), str
-        ):
-            data_url_mime = image.get("mime_type")
-            data = base64.b64decode(image["_data_base64"], validate=True)
-            source = "data_url"
-        elif "data_url" in image:
-            initial_keys = {"data_url"}
-            data_url_mime, data = _read_data_url(image["data_url"], item_location)
-            source = "data_url"
-        else:
-            data_url_mime = None
-            source = "path"
-        if source == "path" and set(image) - initial_keys:
+        if embedded := _embedded_image(image, item_location):
+            _attach_embedded(image, *embedded, item_location)
+            continue
+        if set(image) - {"path", "mime_type"}:
             image = {key: image[key] for key in ("path", "mime_type") if key in image}
-            if "data_url" in inputs[index]:
-                image = {"data_url": inputs[index]["data_url"]}
             inputs[index] = image
-        if source == "path":
-            path, data = _read_image(image, base_dir, item_location)
-        mime_type = _mime_type(data)
-        if data_url_mime is not None and data_url_mime != mime_type:
-            raise ValueError(
-                f"{item_location}.data_url MIME type must match file content"
-            )
-        if source == "path" and image.get("mime_type") != mime_type:
-            raise ValueError(
-                f"{item_location}.mime_type must match the file content ({mime_type})"
-            )
-        width, height = _dimensions(data, mime_type, item_location)
-        if width * height > MAX_IMAGE_PIXELS:
-            raise ValueError(
-                f"{item_location} exceeds the {MAX_IMAGE_PIXELS:,} pixel safety limit"
-            )
-        image.update(
-            {
-                "mime_type": mime_type,
-                "width": width,
-                "height": height,
-                "sha256": hashlib.sha256(data).hexdigest(),
-                "source": source,
-            }
+        _attach_file(image, base_dir, item_location)
+
+
+def _require_image_keys(image: Any, location: str) -> None:
+    if not isinstance(image, dict) or set(image) - {
+        "path",
+        "mime_type",
+        "data_url",
+        "sha256",
+        "width",
+        "height",
+        "source",
+        "_data_base64",
+    }:
+        raise ValueError(f"{location} requires either path and mime_type, or data_url")
+
+
+def _embedded_image(
+    image: dict[str, Any], location: str
+) -> tuple[str | None, bytes] | None:
+    """The declared MIME type and bytes an entry carries itself; None for a path."""
+    if image.get("source") == "data_url" and isinstance(image.get("_data_base64"), str):
+        data = base64.b64decode(image["_data_base64"], validate=True)
+        return image.get("mime_type"), data
+    if "data_url" in image:
+        return _read_data_url(image["data_url"], location)
+    return None
+
+
+def _attach_embedded(
+    image: dict[str, Any], declared: str | None, data: bytes, location: str
+) -> None:
+    mime_type = _mime_type(data)
+    if declared is not None and declared != mime_type:
+        raise ValueError(f"{location}.data_url MIME type must match file content")
+    image.update(_evidence(data, mime_type, "data_url", location))
+    image.pop("data_url", None)
+    image["_data_base64"] = base64.b64encode(data).decode("ascii")
+
+
+def _attach_file(image: dict[str, Any], base_dir: Path, location: str) -> None:
+    path, data = _read_image(image, base_dir, location)
+    mime_type = _mime_type(data)
+    if image.get("mime_type") != mime_type:
+        raise ValueError(
+            f"{location}.mime_type must match the file content ({mime_type})"
         )
-        if source == "path":
-            image["path"] = path.as_posix()
-        else:
-            image.pop("data_url", None)
-            image["_data_base64"] = base64.b64encode(data).decode("ascii")
+    image.update(_evidence(data, mime_type, "path", location))
+    image["path"] = path.as_posix()
+
+
+def _evidence(
+    data: bytes, mime_type: str, source: str, location: str
+) -> dict[str, Any]:
+    """What is recorded about an accepted image."""
+    width, height = _dimensions(data, mime_type, location)
+    if width * height > MAX_IMAGE_PIXELS:
+        raise ValueError(
+            f"{location} exceeds the {MAX_IMAGE_PIXELS:,} pixel safety limit"
+        )
+    return {
+        "mime_type": mime_type,
+        "width": width,
+        "height": height,
+        "sha256": hashlib.sha256(data).hexdigest(),
+        "source": source,
+    }
 
 
 def input_image_parts(options: dict[str, Any]) -> list[dict[str, str]]:

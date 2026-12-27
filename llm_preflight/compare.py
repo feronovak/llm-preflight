@@ -11,12 +11,11 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Any, cast
 
-from .client import PROVIDER_DEFAULTS
 from .config import LIMIT_KEYS, validate_config_shape
 from .decision import legacy_cost_evidence
 from .model_data import OVERLAY_SOURCE
 from .pricing import PRICE_FIELDS
-from .providers import unsupported_provider
+from .providers import PROVIDER_DEFAULTS, unsupported_provider
 from .redaction import REDACTED, mask_base_url, mask_unlisted_base_url, printable
 from .runner import result_model_name
 

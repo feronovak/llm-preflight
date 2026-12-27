@@ -22,6 +22,7 @@ from llm_preflight.scan.audit import audit_source_text
 def test_native_discovery_is_metadata_only_and_remains_a_candidate(
     monkeypatch, provider, model, base_url
 ):
+    monkeypatch.setenv(f"{provider.upper()}_API_KEY", "test")
     seen = []
 
     def metadata(url, key_env, headers):
@@ -41,6 +42,7 @@ def test_native_discovery_is_metadata_only_and_remains_a_candidate(
 
 
 def test_cohere_discovery_paginates_filters_chat_and_keeps_billed_route(monkeypatch):
+    monkeypatch.setenv("COHERE_API_KEY", "test")
     seen = []
 
     def metadata(url, key_env, headers):
@@ -73,6 +75,7 @@ def test_cohere_discovery_paginates_filters_chat_and_keeps_billed_route(monkeypa
 
 
 def test_cohere_discovery_refuses_repeating_pagination(monkeypatch):
+    monkeypatch.setenv("COHERE_API_KEY", "test")
     monkeypatch.setattr(
         "llm_preflight.catalog._get_json",
         lambda *args: {"models": [], "next_page_token": "repeat"},
@@ -150,6 +153,7 @@ def test_explicit_native_prefix_is_not_replaced_by_a_model_family_guess(
 
 
 def test_cohere_discovery_stops_after_twenty_distinct_pages(monkeypatch):
+    monkeypatch.setenv("COHERE_API_KEY", "test")
     calls = []
 
     def metadata(*args):

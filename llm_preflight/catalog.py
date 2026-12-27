@@ -94,8 +94,6 @@ def _get_json(
 ) -> dict[str, Any]:
     require_http_url(url)
     key = credential_from_env(key_env)
-    if key_env and not key:
-        raise ValueError(f"environment variable {key_env!r} is not set")
     request_headers = dict(headers or {})
     if key:
         request_headers.setdefault("Authorization", f"Bearer {key}")
@@ -316,11 +314,7 @@ def _anthropic(source: dict[str, Any]) -> list[dict[str, Any]]:
 
 def _gemini(source: dict[str, Any]) -> list[dict[str, Any]]:
     config = _base(source)
-    key = credential_from_env(config.get("api_key_env"))
-    if not key:
-        raise ValueError(
-            f"environment variable {config.get('api_key_env')!r} is not set"
-        )
+    key = credential_from_env(config.get("api_key_env")) or ""
     url = config["base_url"].rstrip("/") + "/models?pageSize=1000"
     payload = _get_json(url, None, {"x-goog-api-key": key, **config.get("headers", {})})
     result = []
@@ -499,6 +493,23 @@ def _require_usable_source(source: dict[str, Any]) -> None:
         raise ValueError(
             f"{provider} discovery has a base_url that cannot be used: {fault}"
         )
+    key_env = _base(source).get("api_key_env")
+    # Gemini needs a key even where the source turns the key variable off.
+    if (key_env or provider == "gemini") and not credential_from_env(key_env):
+        raise ValueError(f"environment variable {key_env!r} is not set")
+    for setting in ("include", "exclude"):
+        try:
+            re.compile(source.get(setting) or "", re.IGNORECASE)
+        except (re.error, OverflowError, RecursionError) as exc:
+            raise ValueError(
+                f"{provider} discovery has an invalid {setting} regex: {exc}"
+            ) from None
+
+
+def require_usable_sources(sources: list[dict[str, Any]]) -> None:
+    """Refuse before any request: a refusal must not follow one to an earlier source."""
+    for source in sources:
+        _require_usable_source(source)
 
 
 def discover_models(source: dict[str, Any]) -> list[dict[str, Any]]:
@@ -596,9 +607,7 @@ def resolve_models(
     for model in models:
         kept.setdefault((_provider_of(model), model["model"]), model)
     sources = config.get("discovery", [])
-    # All sources first: a refusal must not follow a request to an earlier one.
-    for source in sources:
-        _require_usable_source(source)
+    require_usable_sources(sources)
     for source in sources:
         for row in discover_models(source):
             identity = (_provider_of(row), row["model"])

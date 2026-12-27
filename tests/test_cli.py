@@ -1109,6 +1109,83 @@ def test_pricing_refresh_mock_and_offline_never_discover_models(
     assert json.loads(capsys.readouterr().out)["changes"] == []
 
 
+@pytest.mark.parametrize(
+    ("refused", "message"),
+    [
+        ({"base_url": "https://localhost/v1"}, "public host"),
+        ({"include": "("}, "invalid include regex"),
+        ({"exclude": "["}, "invalid exclude regex"),
+    ],
+    ids=["base-url", "include", "exclude"],
+)
+def test_pricing_refresh_reads_no_source_when_a_later_one_is_refused(
+    monkeypatch, tmp_path, capsys, refused, message
+):
+    sent: list = []
+    monkeypatch.setattr("llm_preflight.catalog.open_public_url", sent.append)
+    good = {"provider": "openrouter", "limit": 1}
+    config = tmp_path / "benchmark.json"
+    text = json.dumps({"prompt": "ok", "discovery": [good, {**good, **refused}]})
+    config.write_text(text)
+    monkeypatch.setattr(
+        sys, "argv", ["llm-preflight", "pricing-refresh", str(config), "--write"]
+    )
+
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main()
+
+    assert exit_info.value.code == 2
+    assert message in capsys.readouterr().err
+    assert sent == []
+    assert config.read_text() == text
+
+
+def test_pricing_refresh_reads_a_source_whose_key_is_unset(
+    monkeypatch, tmp_path, capsys
+):
+    read: list = []
+    monkeypatch.delenv("UNSET_REFRESH_KEY", raising=False)
+    monkeypatch.setattr(
+        "llm_preflight.catalog._get_json",
+        lambda url, key_env, headers: read.append(key_env) or {"data": []},
+    )
+    source = {
+        "provider": "openrouter",
+        "limit": 1,
+        "api_key_env": "UNSET_REFRESH_KEY",  # pragma: allowlist secret
+    }
+    config = tmp_path / "benchmark.json"
+    config.write_text(json.dumps({"prompt": "ok", "discovery": [source]}))
+    monkeypatch.setattr(
+        sys, "argv", ["llm-preflight", "pricing-refresh", str(config), "--json"]
+    )
+
+    cli.main()
+
+    assert read == [None]
+    assert json.loads(capsys.readouterr().out)["ok"] is True
+
+
+def test_pricing_refresh_offline_ignores_a_bad_discovery_regex(
+    monkeypatch, tmp_path, capsys
+):
+    sent: list = []
+    monkeypatch.setattr("llm_preflight.catalog.open_public_url", sent.append)
+    source = {"provider": "openrouter", "limit": 1, "include": "("}
+    config = tmp_path / "benchmark.json"
+    config.write_text(json.dumps({"prompt": "ok", "discovery": [source]}))
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["llm-preflight", "pricing-refresh", str(config), "--offline", "--json"],
+    )
+
+    cli.main()
+
+    assert json.loads(capsys.readouterr().out)["ok"] is True
+    assert sent == []
+
+
 def test_pricing_refresh_reports_duplicate_model_rows_without_cross_contamination(
     monkeypatch, tmp_path, capsys
 ):
@@ -5886,6 +5963,7 @@ def test_an_environment_overlay_that_brings_in_a_duplicate_is_refused(
 def test_discovery_row_repeating_config_row_is_skipped_with_warning(
     monkeypatch, tmp_path, capsys
 ):
+    monkeypatch.setenv("OPENAI_API_KEY", "test")
     monkeypatch.setattr(
         "llm_preflight.catalog.discover_models",
         lambda source: [{"provider": "mock", "model": "same-id", "response": "ok"}],

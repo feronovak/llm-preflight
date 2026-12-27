@@ -148,7 +148,9 @@ unsupported provider name in any model (a config, `--quick` or `--replay`; no
 request is sent and no result is saved) or a model with no `base_url` whose
 provider has no default one (the same, naming the model and `base_url`) or one
 with an [unusable `base_url`](configuration-schema.md#unusable-base_url) (the
-same), a missing,
+same), a request setting
+the model's provider route refuses, such as an unsupported Gemini 4
+`thinkingLevel` or GLM-5.3 `reasoning_effort` (no request is sent), a missing,
 unreadable or non-result file passed to `--baseline`, `--diff` or `--replay`, a
 `--replay` result that names an unlisted route or holds masked text, and `130` remains a
 cancelled operation (Ctrl-C). Ctrl-C ends `attest`, `verify`, `gate` and

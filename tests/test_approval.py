@@ -141,3 +141,26 @@ def test_receipt_ignores_prompt_sizes():
     verdict = verify_approval_receipt(receipt, plan(prompt_sizes="all"), now=NOW)
 
     assert verdict["state"] == "recorded"
+
+
+def test_receipt_is_unchanged_without_a_dearer_write_rate(monkeypatch):
+    pricing = {
+        "prompt": "0.000001",
+        "completion": "0.000002",
+        "input_cache_write": "0.000001",
+    }
+    listing = {"data": [{"id": "openai/long", "pricing": pricing}]}
+    monkeypatch.setattr("llm_preflight.catalog._get_json", lambda *a, **k: listing)
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test")
+    config = {"prompt": "ok", "discovery": [{"provider": "openrouter", "limit": 1}]}
+
+    receipt = create_approval_receipt(
+        dry_run_plan(config, today=NOW.date()),
+        note="Reviewed.",
+        expires_at="2099-01-01T00:00:00+00:00",
+        now=NOW,
+    )
+
+    # Recorded before write rates were read.
+    recorded = "c5fc1c95f2470752ce332fd4b2a68f0a246b29eebe73236a280451942f9aa088"  # pragma: allowlist secret
+    assert receipt["plan_sha256"] == recorded

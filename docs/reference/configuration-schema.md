@@ -150,7 +150,8 @@ last tier's limit, the model's own rates apply, so without its own input and
 output price such a model's pricing is `unknown`. `pricing_metadata` takes only `source`,
 `source_url`, `as_of`, `refreshed_at`, `confidence`, `service_tier`, `scope` and
 `prompt_sizes` (`"all"` on a catalog price whose
-[prices by prompt size](../guides/pricing-and-safety.md#pricing-confidence) were read),
+[prices by prompt size](../guides/pricing-and-safety.md#pricing-confidence) and
+cache-write prices were read),
 each a string or `null`.
 `official snapshot` is reserved tool-owned provenance: use another source label
 for a user-supplied price, because a matching bundled snapshot is refreshed on

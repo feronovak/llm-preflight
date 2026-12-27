@@ -10,7 +10,7 @@ import sys
 import time
 from contextlib import contextmanager
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, NamedTuple, NoReturn
+from typing import TYPE_CHECKING, Any, NoReturn
 
 from . import __version__, clock, constants, mcp_schema
 from .redaction import FILE_CREDENTIALS, redact_secrets
@@ -798,12 +798,16 @@ def _question(
     }
 
 
-class _Request(NamedTuple):
+class _Request:
     """What every method and tool handler is given besides its own arguments."""
 
-    params: dict[str, Any]
-    workspace: Path
-    standard: bool  # a client that sends no protocol version in `_meta`
+    __slots__ = ("params", "standard", "workspace")
+
+    def __init__(self, params: dict[str, Any], workspace: Path, standard: bool) -> None:
+        self.params = params
+        self.workspace = workspace
+        # A client that sends no protocol version in `_meta`.
+        self.standard = standard
 
 
 def _tool_error(message: str, standard: bool) -> dict[str, Any]:
@@ -1179,7 +1183,8 @@ def _method_resources_read(request: _Request) -> dict[str, Any]:
 
 
 def _method_tools_call(request: _Request) -> dict[str, Any]:
-    params, workspace, standard = request
+    params, workspace = request.params, request.workspace
+    standard = request.standard
     name = str(params.get("name", ""))
     try:
         arguments = _arguments(name, params.get("arguments", {}))

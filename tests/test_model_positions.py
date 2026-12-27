@@ -3099,6 +3099,17 @@ def test_a_value_that_goes_on_at_a_model_key_is_skipped(tmp_path, shape, gap):
         "m:\n  - {{ x\n  y\n}}:\n      gpt-4\n  - b\n",
         "m:\n{{ if x\n}}  - k:\n      gpt-4\n  - b\n",
         "m:\r\n  - {{ x\r\n}}:\r\n      gpt-4\r\n  - b\r\n",
+        "m:\n  - {# note\n#} k:\n      gpt-4\n  - b\n",
+        "m:\n  - {# note\n#}:\n      gpt-4\n  - b\n",
+        "m:\r\n  - {# note\r\n#} k:\r\n      gpt-4\r\n  - b\r\n",
+        "{# note\n#} model: gpt-4\n",
+        "{# note\n  x #} model: gpt-4\n",
+        "{# note\n#} {model: gpt-4}\n",
+        "models:\n  {# note\n#}\n  - gpt-4\n",
+        "m:\n  - {{ if x }} -\n      gpt-4\n  - b\n",
+        "m:\n  - {{ x }} ?\n      gpt-4\n  - b\n",
+        "m:\n  - {{ if x }} - # c\n      gpt-4\n  - b\n",
+        "m:\n  - a: 1\n{{ if x }}  - # c\n      gpt-4\n  - b\n",
     ],
 )
 def test_a_whole_id_before_another_line_is_still_reported(tmp_path, text):
@@ -3157,6 +3168,8 @@ def test_a_value_below_a_lone_marker_that_goes_on_is_not_a_model(tmp_path, marke
         "m:\n{{ if x }}  - k:\n      gpt-4\n      is great\n",
         "m:\n  - {{ x\n}}:\n      gpt-4\n      is great\n",
         "{{ x }}    name:\n  gpt-4\n  is great\n",
+        "m:\n  - {{ x }} -\n      gpt-4\n      is great\n  - b\n",
+        "{# note\n#} # model: gpt-4\n",
     ],
     ids=[
         "after-a-deeper-key",
@@ -3170,6 +3183,8 @@ def test_a_value_below_a_lone_marker_that_goes_on_is_not_a_model(tmp_path, marke
         "marker-after-template",
         "two-line-key-item",
         "wide-gap",
+        "marker-after-template-in-an-item",
+        "comment-after-a-closer",
     ],
 )
 def test_a_value_below_a_templated_key_that_goes_on_is_not_a_model(tmp_path, text):
@@ -3232,3 +3247,16 @@ def test_retirement_pr_leaves_a_value_that_goes_on(tmp_path, text):
 )
 def test_values_that_go_on_take_linear_time(tmp_path, assert_linear_time, build, size):
     assert_linear_time(lambda text: _found(tmp_path, "c.yaml", text), build, size)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "models:\n  - {# note\n#} k: v\n  - my-model-9\n",
+        "models:\n  -\n  {# note\n#} k: v\n  - my-model-9\n",
+        "env:\n  - name: MODEL\n    {# note\n#} k: v\n    value: my-model-9\n",
+    ],
+    ids=["list", "list-after-a-marker", "env-pair"],
+)
+def test_the_line_that_closes_a_comment_ends_nothing(tmp_path, text):
+    assert _ids(tmp_path, "c.yaml", text) == ["my-model-9"]

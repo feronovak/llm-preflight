@@ -1489,7 +1489,7 @@ def _record_files(
                     for link in sorted(Path(folder, n) for n in others)
                     if _leads_elsewhere(link, searched)
                 ]
-                if any(_is_off_limits(Path(folder, n)) for n in others):
+                if any(_is_off_limits(os.path.join(folder, n)) for n in others):
                     found.append((Path(folder), _UNENTERED_FOLDER))
             files.sort()
             found += [
@@ -1525,7 +1525,7 @@ def _record_files(
     return list(named.values())
 
 
-def _is_off_limits(path: Path) -> bool:
+def _is_off_limits(path: str) -> bool:
     """Whether the system refuses to say what a listed entry is."""
     try:
         os.lstat(path)

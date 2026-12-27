@@ -212,8 +212,12 @@ quoting the URL:
 - plain `http` when a key or credential header is sent, the provider's default
   key included
 
-A `discovery` source whose `base_url` is not a valid URL in this sense is
-refused too, and the URL is not quoted.
+A `discovery` source needs a `base_url` when its provider has no default one,
+such as `openai_compatible`; an empty one counts as missing. A source whose
+`base_url` is one of these is refused too, without quoting the URL. Every source
+is checked before the first one is read, so one refused source means that none
+is read. See [configuration](configuration.md#openai-compatible-endpoints) for
+the commands and exit codes.
 
 `mock` sends nothing, so it may name `localhost` or any port. No host name is
 looked up: a name that resolves to a private address, or does not resolve,

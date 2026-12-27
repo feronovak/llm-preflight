@@ -5437,7 +5437,7 @@ def test_replay_never_sends_a_discovery_key_to_a_masked_route(
     )
 
     assert code == 2
-    assert "base_url is masked" in captured.err
+    assert "it is masked; copy the route from your config" in captured.err
     assert sent == []
 
 
@@ -5893,7 +5893,7 @@ def test_discovery_row_repeating_config_row_is_skipped_with_warning(
     config = _write_named_entries_config(
         tmp_path,
         SAME_MODEL_ROUTES[:1],
-        discovery=[{"provider": "mock", "limit": 1}],
+        discovery=[{"provider": "openai", "limit": 1}],
         repetitions=1,
     )
     monkeypatch.chdir(tmp_path)

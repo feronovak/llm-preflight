@@ -296,29 +296,39 @@ run with a cost limit is refused, and without one a run whose requests write, or
 do not report what they wrote, ends `inconclusive`. A `user override` price is
 trusted, so state in it the write rate for the lifetime you use.
 
-Anthropic and Qwen bill a cache write above the input rate. Where a bundled or
-overlay price of theirs states no write rate, also behind `openrouter` or, for
-Anthropic, `bedrock` in an overlay row, a request that asks for a write has an
-unknown cost at any lifetime. A request asks for a write with a `cache_control`
-that has `type: "ephemeral"` or a `ttl`, in `request.provider_options` or in a
-`system_prompt` part. On Qwen it also does with a `prompt_cache_options` whose
-`mode` is `implicit`, a `prompt_cache_breakpoint` in a `system_prompt` part,
-or, with `adapter: openai_responses`, a `prompt_cache_options` without a
-`mode`, also an empty one, or the model header
-`x-dashscope-session-cache: enable`. A run with a cost limit is then refused.
-Without one it runs, the dry run shows no estimate or maximum, and a run that
-reports written tokens ends `inconclusive`. To keep a known cost, remove the
-setting, or give the model its own `input_cost_per_million`,
-`output_cost_per_million` and `cache_write_input_cost_per_million` for the
-lifetime used, with `pricing_tiers` where the price has sizes. Requests without
-such a setting are priced as before.
-
 The refresh cannot help when your `discovery` filter leaves the model out, when
 OpenRouter no longer lists it, or when a route other than OpenRouter carries one
 of these labels. Then check the price and set `pricing_metadata.source` to
 `user override`, or add `pricing_tiers`. A `--replay` takes its prices from the
 saved result, so refreshing the config does not change them: run the refreshed
 config again instead.
+
+Some providers bill a cache write above the input rate. Where a bundled or
+overlay price states no write rate for one of these models, a request that
+writes to the cache has an unknown cost at any lifetime:
+
+| Model | The request writes when it has |
+|---|---|
+| Anthropic (`anthropic`, or an overlay row behind `openrouter` or `bedrock`) | a mark: a `cache_control` with `type: "ephemeral"` or a `ttl`; behind `openrouter` also a `prompt_cache_breakpoint` |
+| Qwen (`qwen`, or an overlay row behind `openrouter`) | a mark outside `tools`, where Alibaba ignores it; a `prompt_cache_breakpoint`; a `prompt_cache_options` with `mode: "implicit"`; with `adapter: openai_responses`, a `prompt_cache_options` without a `mode` (also an empty one) or the model header `x-dashscope-session-cache: enable` |
+| `google/gemini-` behind `openrouter` (overlay row) | a mark or a `prompt_cache_breakpoint` |
+| OpenAI GPT-5.6 and later (overlay row, direct or behind `openrouter`) | no setting: it writes unless `prompt_cache_options` has `mode: "explicit"` and nothing sets a breakpoint (a `prompt_cache_breakpoint`; behind `openrouter` also a mark) |
+
+A mark counts in `request.provider_options` or in a `system_prompt` part, a
+breakpoint in a `system_prompt` part. A run with a cost limit is then refused.
+Without one it runs and the dry run shows no estimate or maximum. A run that
+reports written tokens ends `inconclusive`, except on older Qwen models, such as
+`qwen3.8-max`, on `openai_responses` with the session-cache header: they report
+written tokens in a field that is not read yet, so those are priced as input.
+
+To keep a known cost, keep the request from writing, or give the model its own
+`input_cost_per_million`, `output_cost_per_million` and
+`cache_write_input_cost_per_million` for the lifetime used, with
+`pricing_tiers` where the price has sizes. The direct OpenAI
+`openai_responses` route does not take `prompt_cache_options`, so only your own
+price keeps it known. `init` writes a starter without that setting, so for such
+an overlay row its own cost limit refuses the starter until you add one of the
+two.
 
 Selected direct OpenAI, Gemini, Anthropic, xAI, DeepSeek, Qwen, Z.ai, Moonshot,
 MiniMax, Mistral, Cohere, Meta (Muse), TypeSafe and Amazon Bedrock (Ergo) prices are maintained as timestamped `official snapshot`

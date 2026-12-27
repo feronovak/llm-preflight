@@ -388,19 +388,30 @@ def longer_cache_settings(model: dict[str, Any], options: dict[str, Any]) -> lis
     return [f"the cache lifetime in {setting}" for setting in settings]
 
 
-# Providers that bill a cache write above the input rate.
-_DEARER_WRITE_PROVIDERS = ("anthropic", "qwen")
+# Authors whose cache writes cost more than input; Gemini is one behind OpenRouter.
+_DEARER_WRITE_AUTHORS = ("anthropic", "qwen")
+_GPT_VERSION = re.compile(r"gpt-(\d+)(?:\.(\d+))?")
 
 
-def _dearer_write_provider(model: dict[str, Any]) -> str | None:
+def _writes_unasked(name: str) -> bool:
+    """Whether this OpenAI model is GPT-5.6 or later, which writes by itself."""
+    version = _GPT_VERSION.match(name)
+    return version is not None and (int(version[1]), int(version[2] or 0)) >= (5, 6)
+
+
+def _dearer_write_family(model: dict[str, Any]) -> str | None:
     """Whose write surcharge applies to this model, also behind a router."""
-    provider = str(model.get("provider"))
-    model_id = str(model.get("model"))
-    if provider == "openrouter":
-        provider = model_id.split("/")[0].lstrip("~")
-    elif provider == "bedrock" and "anthropic" in re.split(r"[./:]", model_id):
-        provider = "anthropic"
-    return provider if provider in _DEARER_WRITE_PROVIDERS else None
+    author = str(model.get("provider"))
+    name = str(model.get("model")).lower()
+    if author == "openrouter":
+        if lists_write_storage_only(name):
+            return "gemini"
+        author, _, name = name.lstrip("~").partition("/")
+    elif author == "bedrock" and "anthropic" in re.split(r"[./:]", name):
+        author = "anthropic"
+    if author == "openai":
+        return author if _writes_unasked(name) else None
+    return author if author in _DEARER_WRITE_AUTHORS else None
 
 
 def _marks_cache_write(value: Any) -> bool:
@@ -446,46 +457,73 @@ def _keeps_qwen_session_cache(model: dict[str, Any]) -> bool:
     )
 
 
+def _marks_breakpoint(system_prompt: Any) -> bool:
+    return isinstance(system_prompt, list) and any(
+        isinstance(part, dict) and part.get("prompt_cache_breakpoint")
+        for part in system_prompt
+    )
+
+
+def _unasked_write(model: dict[str, Any], sent: dict[str, Any]) -> str | None:
+    """The write an OpenAI model makes unless the request turns writes off."""
+    cache_options = sent.get("prompt_cache_options")
+    if isinstance(cache_options, dict) and cache_options.get("mode") == "explicit":
+        return None
+    write = "a cache write the model makes"
+    # The direct Responses adapter refuses `prompt_cache_options`.
+    if model.get("provider") == "openai" and model.get("adapter") == "openai_responses":
+        return f"{write} without being asked"
+    return f'{write} unless request.provider_options.prompt_cache_options.mode is "explicit"'
+
+
 def unpriced_cache_write_settings(
     model: dict[str, Any], options: dict[str, Any]
 ) -> list[str]:
-    """The settings asking for a cache write whose rate the price does not state.
+    """What makes a request write to the cache at a rate the price does not state.
 
     Only for a bundled or overlay price: an owner's own price is trusted.
     """
     source = (model.get("pricing_metadata") or {}).get("source")
-    provider = _dearer_write_provider(model)
+    family = _dearer_write_family(model)
     if (
         source not in ("official snapshot", OVERLAY_SOURCE)
-        or provider is None
+        or family is None
         or sets_write_rate(model)
     ):
         return []
     sent = sent_provider_options(model, options)
     system_prompt = options.get("system_prompt")
-    qwen = provider == "qwen"
+    qwen = family == "qwen"
+    routed = model.get("provider") == "openrouter"
+    # OpenRouter turns a mark into an OpenAI breakpoint and a breakpoint into a
+    # mark; direct OpenAI reads no mark.
+    reads_marks = routed or family != "openai"
+    reads_breakpoints = routed or family in ("openai", "qwen")
     settings = [
         f"request.provider_options.{key}"
         for key, value in sent.items()
-        if _marks_cache_write({key: value})
+        # Alibaba ignores a mark on a tool definition.
+        if (
+            reads_marks
+            and not (qwen and key == "tools")
+            and _marks_cache_write({key: value})
+        )
         or (
             qwen
             and key == "prompt_cache_options"
             and _asks_qwen_cache_write(model, value)
         )
     ]
-    if _marks_cache_write(system_prompt) or (
-        qwen
-        and isinstance(system_prompt, list)
-        and any(
-            isinstance(part, dict) and part.get("prompt_cache_breakpoint")
-            for part in system_prompt
-        )
+    if (reads_marks and _marks_cache_write(system_prompt)) or (
+        reads_breakpoints and _marks_breakpoint(system_prompt)
     ):
         settings.append("request.system_prompt")
     if qwen and _keeps_qwen_session_cache(model):
         settings.append("the x-dashscope-session-cache header")
-    return [f"the cache write in {setting}" for setting in settings]
+    writes = [f"the cache write in {setting}" for setting in settings]
+    if family == "openai" and (unasked := _unasked_write(model, sent)):
+        writes.append(unasked)
+    return writes
 
 
 # Fields that pick a service tier, and the values that keep the standard price.

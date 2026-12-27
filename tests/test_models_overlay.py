@@ -1186,7 +1186,8 @@ def test_init_writes_nothing_with_an_invalid_overlay(project, monkeypatch, capsy
 def test_init_fits_the_starter_to_the_overlay_price(
     project, monkeypatch, capsys, model, input_, output
 ):
-    _overlay(project, prices={"openai": {model: _price(input_, output)}})
+    row = _price(input_, output, cache_write_input_cost_per_million=input_ * 1.25)
+    _overlay(project, prices={"openai": {model: row}})
 
     code, _out, err = _init(monkeypatch, capsys, "openai", model)
 
@@ -1198,7 +1199,7 @@ def test_init_fits_the_starter_to_the_overlay_price(
 
 
 def test_init_keeps_the_default_limit_when_no_limit_fits(project, monkeypatch, capsys):
-    row = _price(400.0, 2000.0)
+    row = _price(400.0, 2000.0, cache_write_input_cost_per_million=500.0)
     _overlay(project, prices={"openai": {"gpt-6.2-cyber": row}})
 
     code, _out, err = _init(monkeypatch, capsys, "openai", "gpt-6.2-cyber")
@@ -1209,6 +1210,19 @@ def test_init_keeps_the_default_limit_when_no_limit_fits(project, monkeypatch, c
     code, _out, err = _run(monkeypatch, capsys, "benchmark.json", "--dry-run")
     assert code == 2
     assert "exceeds max_estimated_cost_usd" in err
+
+
+def test_init_starter_for_an_unrated_write_is_refused_with_the_reason(
+    project, monkeypatch, capsys
+):
+    _overlay(project, prices={"openai": {"gpt-6.1-sol": _price()}})
+
+    code, _out, err = _init(monkeypatch, capsys, "openai", "gpt-6.1-sol")
+
+    assert code == 0, err
+    code, _out, err = _run(monkeypatch, capsys, "benchmark.json", "--dry-run")
+    assert code == 2
+    assert 'prompt_cache_options.mode is "explicit"' in err
 
 
 def test_init_says_when_a_stale_overlay_row_covers_a_retirement(
@@ -1795,3 +1809,99 @@ def test_overlay_row_without_a_write_rate_is_unknown_for_a_requested_write(
     assert unrated["estimated_cost_usd"] is None
     assert unrated["maximum_estimated_cost_usd"] is None
     assert rated["maximum_estimated_cost_usd"] is not None
+
+
+_MARK = {"type": "ephemeral"}
+_BREAKPOINT = {"mode": "explicit"}
+_EXPLICIT = {"provider_options": {"prompt_cache_options": {"mode": "explicit"}}}
+
+
+def _part(**extra):
+    return {"system_prompt": [{"type": "text", "text": "x", **extra}]}
+
+
+@pytest.mark.parametrize(
+    ("provider", "model", "request_fields", "known"),
+    [
+        (
+            "openrouter",
+            "anthropic/claude-next",
+            _part(prompt_cache_breakpoint=_BREAKPOINT),
+            False,
+        ),
+        (
+            "openrouter",
+            "Anthropic/claude-next",
+            _part(cache_control=_MARK),
+            False,
+        ),
+        ("anthropic", "claude-next", _part(prompt_cache_breakpoint=_BREAKPOINT), True),
+        ("openrouter", "google/gemini-next", _part(cache_control=_MARK), False),
+        (
+            "openrouter",
+            "google/gemini-next",
+            _part(prompt_cache_breakpoint=_BREAKPOINT),
+            False,
+        ),
+        ("openrouter", "google/gemini-next", {}, True),
+        ("openai", "gpt-5.6-next", {}, False),
+        ("openai", "gpt-6.2-sol", {}, False),
+        ("openai", "gpt-7", _EXPLICIT, True),
+        (
+            "openai",
+            "gpt-7",
+            {**_EXPLICIT, **_part(prompt_cache_breakpoint=_BREAKPOINT)},
+            False,
+        ),
+        (
+            "openai",
+            "gpt-7",
+            {"provider_options": {"prompt_cache_options": {"mode": "implicit"}}},
+            False,
+        ),
+        ("openai", "gpt-5.5", {}, True),
+        ("openai", "gpt-4.1", _part(prompt_cache_breakpoint=_BREAKPOINT), True),
+        ("openrouter", "openai/gpt-7", {}, False),
+        ("openrouter", "openai/gpt-7", _EXPLICIT, True),
+        (
+            "openrouter",
+            "openai/gpt-7",
+            {**_EXPLICIT, **_part(cache_control=_MARK)},
+            False,
+        ),
+        ("openrouter", "openai/gpt-5.5", {}, True),
+    ],
+)
+def test_overlay_price_without_a_write_rate_follows_how_the_model_writes(
+    project, monkeypatch, capsys, provider, model, request_fields, known
+):
+    config = _config(project, _model(model, provider))
+    body = json.loads(config.read_text())
+    config.write_text(json.dumps({**body, "request": request_fields}))
+    _overlay(project, prices={provider: {model: _price()}})
+
+    plan = _plan(monkeypatch, capsys, config)
+
+    assert (plan["maximum_estimated_cost_usd"] is not None) is known
+    assert (plan["estimated_cost_usd"] is not None) is known
+
+
+@pytest.mark.parametrize(
+    ("extra", "told_how_to_turn_off"),
+    [({}, True), ({"adapter": "openai_responses"}, False)],
+    ids=["chat", "responses"],
+)
+def test_a_write_made_unasked_is_refused_under_a_cost_limit(
+    project, monkeypatch, capsys, extra, told_how_to_turn_off
+):
+    config = _config(project, _model("gpt-7", **extra))
+    body = json.loads(config.read_text())
+    config.write_text(json.dumps({**body, "max_estimated_cost_usd": 1}))
+    _overlay(project, prices={"openai": {"gpt-7": _price()}})
+
+    code, _out, err = _run(monkeypatch, capsys, config, "--dry-run")
+
+    assert code == 2
+    assert "a cache write the model makes" in err
+    assert ('prompt_cache_options.mode is "explicit"' in err) is told_how_to_turn_off
+    assert "'gpt-7'" in err

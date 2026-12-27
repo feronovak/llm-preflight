@@ -1546,7 +1546,9 @@ def _row_config(provider, model_id, request, **model):
 
 @pytest.mark.parametrize(("provider", "model_id"), UNRATED_WRITE_ROWS)
 def test_a_requested_write_without_a_rate_is_unknown(provider, model_id):
-    for place in ("top", "tool", "system"):
+    # Alibaba ignores a mark on a tool definition.
+    places = ("top", "system") if provider == "qwen" else ("top", "tool", "system")
+    for place in places:
         for ttl in (None, "5m", "1h"):
             config = _row_config(provider, model_id, _write_request(place, ttl))
             budget = estimate_budget(config)
@@ -1556,15 +1558,16 @@ def test_a_requested_write_without_a_rate_is_unknown(provider, model_id):
 
 
 @pytest.mark.parametrize(
-    ("provider", "model_id"),
-    [("anthropic", "claude-sonnet-5-5"), ("qwen", "qwen4-max")],
-)
-@pytest.mark.parametrize(
-    ("place", "setting"),
+    ("provider", "model_id", "place", "setting"),
     [
-        ("top", "request.provider_options.cache_control"),
-        ("tool", "request.provider_options.tools"),
-        ("system", "request.system_prompt"),
+        (*row, place, setting)
+        for row in (("anthropic", "claude-sonnet-5-5"), ("qwen", "qwen4-max"))
+        for place, setting in (
+            ("top", "request.provider_options.cache_control"),
+            ("tool", "request.provider_options.tools"),
+            ("system", "request.system_prompt"),
+        )
+        if (row[0], place) != ("qwen", "tool")
     ],
 )
 def test_a_requested_write_without_a_rate_is_refused_under_a_cost_limit(
@@ -1577,7 +1580,7 @@ def test_a_requested_write_without_a_rate_is_refused_under_a_cost_limit(
     message = str(refusal.value)
     assert f"the cache write in {setting}" in message
     assert repr(model_id) in message
-    assert "remove the setting" in message
+    assert "keep the request from writing" in message
     for key in ("input", "output", "cache_write_input"):
         assert f"{key}_cost_per_million" in message
 
@@ -1667,6 +1670,7 @@ def test_qwen_cache_options_breakpoint_and_session_header_ask_for_a_write(
         ),
         ("qwen", "qwen4-max", {"provider_options": {"prompt_cache_options": {}}}, {}),
         ("qwen", "qwen4-max", {}, {"headers": _SESSION_CACHE}),
+        ("qwen", "qwen4-max", _write_request("tool", "1h"), {}),
         (
             "qwen",
             "qwen4-max",
@@ -1692,6 +1696,7 @@ def test_qwen_cache_options_breakpoint_and_session_header_ask_for_a_write(
         "tool-parameter",
         "empty-options",
         "chat-header",
+        "qwen-tool-mark",
         "chat-ttl-only",
         "chat-explicit",
         "responses-explicit",

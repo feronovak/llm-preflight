@@ -475,7 +475,8 @@ def unknown_cost_reason(
     if unrated:
         reason += (
             f" (the price of model {', '.join(unrated)} states no cache-write rate: "
-            "remove the setting, or give the model its own input_cost_per_million, "
+            "keep the request from writing, or give the model its own "
+            "input_cost_per_million, "
             "output_cost_per_million and cache_write_input_cost_per_million for the "
             "lifetime used, with pricing_tiers where the price has sizes)"
         )

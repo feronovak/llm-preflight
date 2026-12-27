@@ -502,11 +502,11 @@ def source_digest(path: Path, text: str | None = None) -> str:
         text = path.read_text(encoding="utf-8")
     written = json.loads(text)
     config_dir = path.parent.resolve()
-    files = {name: _named_digest(config_dir, name) for name in _named_files(written)}
+    files = {name: _named_digest(config_dir, name) for name in named_files(written)}
     return value_fingerprint({"config": without_credentials(written), "files": files})
 
 
-def _named_files(value: Any) -> Iterator[str]:
+def named_files(value: Any) -> Iterator[str]:
     """Each prompt file and image path a config names, environments included."""
     if isinstance(value, dict):
         image = value.get("path") if "mime_type" in value else None
@@ -516,7 +516,7 @@ def _named_files(value: Any) -> Iterator[str]:
         value = list(value.values())
     if isinstance(value, list):
         for item in value:
-            yield from _named_files(item)
+            yield from named_files(item)
 
 
 def _named_digest(config_dir: Path, name: str) -> str | None:

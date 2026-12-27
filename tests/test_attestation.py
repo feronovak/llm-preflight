@@ -3887,6 +3887,11 @@ def _price_sources(record):
     return [(route["model"], route["priceSource"]) for route in routes["routes"]]
 
 
+def _review_dates(record):
+    routes = _descriptor(json.loads(record.read_text()), "routes")["annotations"]
+    return [route["pricingAsOf"] for route in routes["routes"]]
+
+
 def _owner_priced(model, provider="openai", **metadata):
     priced = {
         "provider": provider,
@@ -3939,6 +3944,89 @@ def test_attest_names_the_price_source_of_each_route(monkeypatch, capsys, tmp_pa
         "catalog",
         None,
     ]
+
+
+def test_attest_records_the_review_date_of_each_price(monkeypatch, capsys, tmp_path):
+    data = tmp_path / "models.json"
+    row = {
+        "input_cost_per_million": 1.0,
+        "output_cost_per_million": 2.0,
+        "as_of": "2026-10-15",
+        "source_url": "https://example.com/pricing",
+    }
+    data.write_text(
+        json.dumps({"schema_version": 1, "prices": {"openai": {"gpt-overlay": row}}})
+    )
+    with model_data.applied(model_data.load_overlay(data, "models.json")):
+        overlay = _ledger({"provider": "openai", "model": "gpt-overlay"})
+    bundled = _ledger({"provider": "openai", "model": "gpt-4.1-mini"})
+    ledger = [
+        *bundled,
+        *overlay,
+        *_ledger(_owner_priced("gpt-own", as_of="2026-10-14")),
+    ]
+
+    record = _priced_record(monkeypatch, capsys, tmp_path, ledger)
+
+    assert _review_dates(record) == [bundled[0]["as_of"], "2026-10-15", "2026-10-14"]
+
+
+@pytest.mark.parametrize(
+    "as_of",
+    [
+        "ACME ref 7781",
+        "20261016",
+        "2026-W42-5",
+        "2026-02-30",
+        "2026-10-16T00:00:00",
+        "2026-10-16\n",
+        "\uff12\uff10\uff12\uff16-10-16",
+        "",
+        None,
+        7,
+        ["ACME"],
+    ],
+)
+def test_attest_records_no_review_date_for_text_that_is_not_a_date(
+    monkeypatch, capsys, tmp_path, as_of
+):
+    ledger = _ledger(_owner_priced("gpt-own"))
+    ledger[0]["as_of"] = as_of
+
+    record = _priced_record(monkeypatch, capsys, tmp_path, ledger)
+
+    assert _review_dates(record) == [None]
+    assert "ACME" not in record.read_text()
+    saved = json.loads((tmp_path / "results/run.json").read_text())
+    data = json.loads(record.read_text())
+    for name in ("contract", "routes", "pricing"):
+        assert _descriptor(data, name)["digest"] == {
+            "sha256": saved["provenance"][f"{name}_sha256"]
+        }
+    evidence = _descriptor(data, "evidence")
+    assert evidence["digest"] == {
+        "sha256": evidence["annotations"]["provenance"]["evidence_sha256"]
+    }
+
+
+def test_verify_and_gate_accept_a_record_with_an_old_review_date_text(
+    monkeypatch, capsys, tmp_path
+):
+    record = _attest(monkeypatch, capsys, tmp_path)
+    code, out, _ = _run(monkeypatch, capsys, "verify", record, "--json")
+    gate_code, gate = _gate(monkeypatch, capsys, "--records", "results")
+
+    def edit(data):
+        route = _descriptor(data, "routes")["annotations"]["routes"][0]
+        route["pricingAsOf"] = "ACME ref 7781"
+
+    _edit_record(record, edit)
+    old_code, old_out, _ = _run(monkeypatch, capsys, "verify", record, "--json")
+    old_gate_code, old_gate = _gate(monkeypatch, capsys, "--records", "results")
+
+    assert (old_code, json.loads(old_out)) == (code, json.loads(out))
+    assert (old_gate_code, old_gate["reason_code"]) == (gate_code, gate["reason_code"])
+    assert (gate_code, gate["reason_code"]) == (0, "fresh_pass")
 
 
 @pytest.mark.parametrize("source", ["contract with ACME, ref 7781", 7, ["a"]])

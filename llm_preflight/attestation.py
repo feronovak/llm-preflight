@@ -1865,7 +1865,8 @@ def _routes(result: Mapping[str, Any]) -> list[dict[str, Any]]:
     """Every resolved route, from the pricing ledger the run used.
 
     Each carries the model its provider reported answering; a result written
-    before `observed_model` existed records none.
+    before `observed_model` existed records none. The review date of its price
+    is kept only when written YYYY-MM-DD: a config may hold any text there.
     """
     models = result.get("models", [])
     ledger = result.get("pricing_ledger") or [
@@ -1892,7 +1893,7 @@ def _routes(result: Mapping[str, Any]) -> list[dict[str, Any]]:
             {
                 "provider": entry["provider"],
                 "model": entry["model"],
-                "pricingAsOf": entry.get("as_of"),
+                "pricingAsOf": _calendar_date(entry.get("as_of")),
                 "priceSource": price_layer(entry),
                 "observedModel": observed_model(
                     [own[position].get("observed_model")] if position < len(own) else []
@@ -1991,6 +1992,16 @@ def _timestamp(value: Any) -> datetime | None:
             return None
         return parsed.astimezone(timezone.utc)
     except (ValueError, OverflowError):
+        return None
+
+
+def _calendar_date(value: Any) -> str | None:
+    """`value` when it is a date written YYYY-MM-DD, else None."""
+    if not isinstance(value, str):
+        return None
+    try:
+        return value if date.fromisoformat(value).isoformat() == value else None
+    except ValueError:
         return None
 
 

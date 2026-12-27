@@ -1527,9 +1527,12 @@ def test_openrouter_write_rate_not_above_input_adds_no_key(written, monkeypatch)
 @pytest.mark.parametrize("at_size", [False, True], ids=["base", "size"])
 def test_openrouter_unreadable_write_rate_gives_no_price(price, at_size, monkeypatch):
     entry = {"input_cache_write": price}
-    pricing = {"overrides": [{"min_prompt_tokens": 100, **entry}]} if at_size else entry
+    if at_size:
+        # With a base write price, the entry's is a price and not a condition.
+        sizes = [{"min_prompt_tokens": 100, **entry}]
+        entry = {"input_cache_write": "0.000001", "overrides": sizes}
 
-    model = _openrouter_priced(monkeypatch, {**_BASE_PRICES, **pricing})
+    model = _openrouter_priced(monkeypatch, {**_BASE_PRICES, **entry})
 
     assert "input_cost_per_million" not in model
     assert "output_cost_per_million" not in model

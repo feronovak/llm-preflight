@@ -3,11 +3,12 @@
 import json
 import random
 import unicodedata
+from datetime import date
 from pathlib import Path
 
 import pytest
 
-from llm_preflight import cli, mcp
+from llm_preflight import cli, mcp, pricing
 from llm_preflight.catalog import resolve_models
 from llm_preflight.client import (
     PROVIDER_DEFAULTS,
@@ -1304,3 +1305,42 @@ def test_longer_cache_lifetime_is_refused_under_a_cost_limit(route):
 )
 def test_default_lifetime_and_owner_price_stay_known(model, request_options):
     assert longer_cache_settings(model, request_options) == []
+
+
+def _sonnet_config(**rate):
+    config = _config(
+        {"max_output_tokens": 1000, **_lifetime_request("top", "1h")}, output_rate=0
+    )
+    config["models"] = [{"provider": "anthropic", "model": "claude-sonnet-5-5", **rate}]
+    return config
+
+
+def test_own_write_rate_on_a_bundled_row_without_one_is_trusted():
+    config = _sonnet_config(cache_write_input_cost_per_million=4)
+    (model,) = resolve_models(config)
+    writes = {
+        "input_tokens": 1000,
+        "cache_write_input_tokens": 1000,
+        "cache_write_1h": True,
+        "output_tokens": 0,
+    }
+
+    assert longer_cache_settings(model, config["request"]) == []
+    # The owner's rate is above input, so it still raises the maximum.
+    assert (
+        check_budget(config)["maximum_estimated_cost_usd"]
+        > check_budget(_sonnet_config())["maximum_estimated_cost_usd"]
+    )
+    assert estimate_sample_cost(writes, model) == pytest.approx(0.004)
+
+
+def test_a_bundled_write_rate_that_starts_on_a_date_is_not_the_owners(monkeypatch):
+    change = (date(2020, 1, 1), {"cache_write_input_cost_per_million": 5})
+    monkeypatch.setitem(
+        pricing.PUBLIC_PRICING_CHANGES, ("anthropic", "claude-sonnet-5-5"), change
+    )
+    (model,) = resolve_models(_sonnet_config())
+
+    assert longer_cache_settings(model, _lifetime_request("top", "1h")) == [
+        "the cache lifetime in request.provider_options.cache_control"
+    ]

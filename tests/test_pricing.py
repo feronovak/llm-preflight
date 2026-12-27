@@ -3202,3 +3202,28 @@ def test_pricing_check_warns_for_unread_cache_writes():
         "cache_writes_unread"
     ]
     assert pricing_check_passes(report, strict=True)
+
+
+@pytest.mark.parametrize(
+    ("saved_rate", "input_rate", "listed", "kept"),
+    [(2.5, 4, None, 4), (9, 4, None, 9), (2.5, 4, 5, 5)],
+    ids=["below-new-input", "above-new-input", "listed"],
+)
+def test_refresh_never_keeps_a_write_rate_below_the_new_input_rate(
+    saved_rate, input_rate, listed, kept
+):
+    listing = _long_listing(input_rate=input_rate, long_rate=8)
+    if listed:
+        listing[_WRITE] = listed
+    saved = _saved_long(**{_WRITE: saved_rate})
+
+    (model,), (change,) = apply_live_catalog_pricing([saved], [listing])
+    (owner,), _ = apply_live_catalog_pricing(
+        [_saved_long("user override", **{_WRITE: saved_rate})], [listing]
+    )
+
+    assert model[_WRITE] == kept
+    assert change.get(_WRITE) == (
+        None if kept == saved_rate else {"before": saved_rate, "after": kept}
+    )
+    assert owner[_WRITE] == saved_rate

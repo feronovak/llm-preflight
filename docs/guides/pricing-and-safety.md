@@ -196,7 +196,8 @@ size, is above its input price, the model and each of its `pricing_tiers` carry
 the maximum and the reported cost of written tokens use it. A listing whose write
 price cannot be read gets no price. `pricing-refresh CONFIG --write` replaces a
 saved write rate with the listed one, one you added by hand too, unless the
-price is `user override`; where none dearer is listed, the saved rate stays.
+price is `user override`; where none dearer is listed, the saved rate stays, raised
+to the new input price if it is below it.
 
 A price labelled `live catalog` or `openrouter routed` for an `openai`,
 `anthropic` or `qwen` model, with no write rate and without
@@ -206,8 +207,9 @@ and `--pricing-check` warns (`cache_writes_unread`). A reply that reports no
 written tokens is still priced. `pricing-refresh CONFIG --write` reads the price
 again.
 
-A write rate from a catalog, the bundle or an overlay is for the default cache
-lifetime. A request can ask for a longer one: a `ttl` in `cache_control`,
+A write rate from a catalog, a bundled row or an overlay row is for the default
+cache lifetime. One you add to a bundled or overlay row that states none is yours
+and is trusted. A request can ask for a longer one: a `ttl` in `cache_control`,
 `prompt_cache_options` or `prompt_cache_breakpoint`, in
 `request.provider_options` or in a part of a `system_prompt` list, or
 `prompt_cache_retention`, with a value other than `5m`, `30m` or `null`. On a

@@ -116,6 +116,17 @@ def _public_price(key: tuple[str, str]) -> _Price | None:
     )
 
 
+def _rates_in_effect(public: _Price) -> tuple[float, float, dict[str, Any]]:
+    """A public row's input rate, output rate and details as of today."""
+    input_price, output_price, details = public.input, public.output, public.details
+    if public.change and datetime.now(timezone.utc).date() >= public.change[0]:
+        changed = dict(public.change[1])
+        input_price = changed.pop("input_cost_per_million", input_price)
+        output_price = changed.pop("output_cost_per_million", output_price)
+        details = {**details, **changed}
+    return input_price, output_price, details
+
+
 def has_public_price(key: tuple[str, str]) -> bool:
     """Whether the bundle or the active overlay prices this provider and model."""
     return _public_price(key) is not None
@@ -207,10 +218,17 @@ def sets_write_rate(model: dict[str, Any]) -> bool:
 def default_lifetime_write_rate(model: dict[str, Any]) -> bool:
     """Whether the price has a write rate read for the default cache lifetime only.
 
-    True for a catalog, bundled or overlay price, not for an owner's own.
+    True for a catalog price's rate and a bundled or overlay row's own. An owner's
+    rate is trusted, also one added to a row that states none.
     """
     source = (model.get("pricing_metadata") or {}).get("source")
-    return source in (*_SNAPSHOT_SOURCES, *_CATALOG_SOURCES) and sets_write_rate(model)
+    if source in _CATALOG_SOURCES:
+        return sets_write_rate(model)
+    if source not in _SNAPSHOT_SOURCES:
+        return False
+    provider = str(model.get("provider", "openai_compatible"))
+    public = _public_price(_price_key(provider, str(model.get("model"))))
+    return public is not None and sets_write_rate(_rates_in_effect(public)[2])
 
 
 def unreported_cache_writes(sample: dict[str, Any], model: dict[str, Any]) -> bool:
@@ -437,12 +455,7 @@ def apply_public_pricing(model: dict[str, Any]) -> dict[str, Any]:
             # preserves an owner's explicitly reviewed effective-route price.
             return {**_without_prices(model), "pricing_metadata": {"source": "unknown"}}
         return model
-    input_price, output_price, details = public.input, public.output, public.details
-    if public.change and datetime.now(timezone.utc).date() >= public.change[0]:
-        changed = dict(public.change[1])
-        input_price = changed.pop("input_cost_per_million", input_price)
-        output_price = changed.pop("output_cost_per_million", output_price)
-        details = {**details, **changed}
+    input_price, output_price, details = _rates_in_effect(public)
     # An overlay row and a bundled row replace each other whole, so no rate
     # persisted from one may fill a gap in the other. A row priced again by the
     # same layer keeps its rates, so pricing twice equals pricing once.
@@ -955,10 +968,12 @@ def resolve_pricing(
             new_tiers = live.get("pricing_tiers") or None
             if new_tiers:
                 item["pricing_tiers"] = new_tiers
-            # A listing without a write rate keeps the saved one.
+            # A listing without a write rate keeps the saved one, never below
+            # the new input rate.
             old_write = item.get("cache_write_input_cost_per_million")
             new_write = live.get("cache_write_input_cost_per_million", old_write)
-            if new_write is not None:
+            if is_rate(new_write):
+                new_write = max(new_write, after[0])
                 item["cache_write_input_cost_per_million"] = new_write
             sizes = (live.get("pricing_metadata") or {}).get("prompt_sizes")
             item["pricing_metadata"] = {

@@ -4459,7 +4459,9 @@ def test_an_annotated_validator_that_runs_first_drops_the_type(tmp_path, name):
     ],
 )
 def test_an_after_validator_keeps_the_type_rule(tmp_path, source):
-    body = textwrap.indent(f"{source}\ndef check(cls, value):\n    return value", "    ")
+    body = textwrap.indent(
+        f"{source}\ndef check(cls, value):\n    return value", "    "
+    )
     root = _validated(tmp_path, f"\nclass Reply(BaseModel):\n{body}\n")
 
     report = build_report(root, "app.py:Reply")

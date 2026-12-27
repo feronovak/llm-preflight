@@ -238,6 +238,7 @@ def _bound_by(node: ast.AST) -> list[tuple[str, ast.AST]]:
     elif isinstance(node, ast.AnnAssign) and node.value is not None:
         targets = [node.target]
     elif isinstance(node, getattr(ast, "TypeAlias", ())):  # Python 3.12 and later
+        # mypy checks as Python 3.10, where `ast` has no `TypeAlias` to narrow to.
         targets = [node.name]  # type: ignore[attr-defined]
     value = getattr(node, "value", None)
     return [

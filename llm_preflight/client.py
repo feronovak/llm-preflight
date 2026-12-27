@@ -619,8 +619,7 @@ def validate_native_request_options(
         if provider_options.get("service_tier", "standard") not in ("standard", "auto"):
             raise ValueError("native provider service_tier requires standard pricing")
         hosted = {"tools", "functions", "documents", "connectors", "web_search"}
-        if provider == "foundry":
-            hosted.add("data_sources")
+        hosted |= {"web_search_options", *_HOSTED_KEYS}
         if hosted & provider_options.keys():
             raise ValueError(
                 "native text preflight does not execute tools or hosted retrieval"

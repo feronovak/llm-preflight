@@ -3068,6 +3068,12 @@ def test_a_value_that_goes_on_at_a_model_key_is_skipped(tmp_path, shape, gap):
         "m:\n  - {{ x }}: # {{ y }}: z\n      gpt-4\n  - b\n",
         "m:\n  - {{ x }}:\n\n      gpt-4\n\n  - b\n",
         "m:\n  - {{ x\n     }}:\n      gpt-4\n  - b\n",
+        "m:\n  - a:\n      c\n{{ if x }}  - k:\n      gpt-4\n  - b\n",
+        "m:\n  b:\n{{ if x }}  - k:\n      gpt-4\n  - b\n",
+        "m:\n  b:\n{% if x %}  - k:\n      gpt-4\n  - b\n",
+        "a:\n    b:\n{{ if x }}    - k:\n        gpt-4\n    - b\n",
+        "m:\n  b:\n{{ if x }}- k:\n      gpt-4\n  - b\n",
+        "m:\n  - a:\n      c\n{{ if x }}    k:\n      gpt-4\n  - b\n",
     ],
 )
 def test_a_whole_id_before_another_line_is_still_reported(tmp_path, text):

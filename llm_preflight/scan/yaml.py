@@ -177,6 +177,10 @@ _REST_OF_ITEM = re.compile(r"[^\[\]{},'\"#]*")
 # A line, or what it holds of a value, that is only markers, anchors and tags.
 _NO_VALUE = re.compile(r"(?:[ \t]*(?:(?P<mark>[-?:])|[&!][^\s\[\]{},]*)(?!\S))+")
 
+# A key that begins with a template and runs to its colon. After a gap, the key
+# may be what follows, as in `{{ if x }}  - k:`.
+_TEMPLATED_KEY = re.compile(r"[ \t?-]*(?P<key>x[^ \t:]*[ \t]*:)(?!\S)")
+
 
 def _value_end(text: str, end: int, column: int | None) -> int:
     """Where a plain value ends whose first line ends at `end`, with its next line.
@@ -405,7 +409,8 @@ def yaml_hits(text: str, known: set[str]) -> Iterator[Hit]:
         if value_due:  # what a value on a later line is indented beyond
             at_key = _key_column(code)
             if at_key is None and shape != line:  # a key that starts in a template
-                at_key = _key_column(_without_comment(shape))
+                templated = _TEMPLATED_KEY.match(_without_comment(shape))
+                at_key = templated.start("key") if templated else None
             if at_key is not None:
                 below = at_key
             elif (bare := _NO_VALUE.fullmatch(code)) and bare["mark"]:

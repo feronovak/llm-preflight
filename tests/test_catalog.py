@@ -7,6 +7,7 @@ import pytest
 
 from llm_preflight import cli
 from llm_preflight.catalog import (
+    DISCOVERERS,
     classify_catalog_model,
     discover_models,
     resolve_models,
@@ -224,6 +225,145 @@ def test_openrouter_refuses_a_malformed_listing(data, monkeypatch):
 
     with pytest.raises(ValueError, match="openrouter catalog listing is malformed"):
         discover_models({"provider": "openrouter", "limit": 1})
+
+
+def _discover(provider, payload, monkeypatch, **settings):
+    monkeypatch.setattr("llm_preflight.catalog._get_json", lambda *a, **k: payload)
+    monkeypatch.setenv("GEMINI_API_KEY", "test")
+    source = {"provider": provider, "limit": 5, "api_key_env": None, **settings}
+    source.setdefault("base_url", "https://example.com/v1")
+    if provider == "gemini":
+        del source["api_key_env"]
+    return discover_models(source)
+
+
+def _listing(provider, rows):
+    models = provider in ("cohere", "gemini", "xai", "typesafe")
+    return {"models" if models else "data": rows}
+
+
+def _row(provider, model_id):
+    """A row the provider's reader uses, with `model_id` where it reads the ID."""
+    if provider in ("cohere", "typesafe"):
+        return {"name": model_id, "endpoints": ["chat"]}
+    if provider == "gemini":
+        return {"name": model_id, "supportedGenerationMethods": ["generateContent"]}
+    return {"id": model_id}
+
+
+def _assert_refused(provider, payload, monkeypatch, **settings):
+    with pytest.raises(ValueError, match=f"^{provider} catalog listing is malformed"):
+        _discover(provider, payload, monkeypatch, **settings)
+
+
+@pytest.mark.parametrize("provider", DISCOVERERS)
+def test_discovery_refuses_a_malformed_listing(provider, monkeypatch):
+    payloads = [None, [], "x", _listing(provider, "x"), _listing(provider, 5)]
+    payloads += [_listing(provider, [row]) for row in (None, "x", [])]
+    payloads += [_listing(provider, [_row(provider, i)]) for i in (5, ["x"], {"a": 1})]
+    if provider != "typesafe":  # it reads an empty or null list as no models
+        payloads += [_listing(provider, value) for value in (None, {}, "")]
+    for payload in payloads:
+        _assert_refused(provider, payload, monkeypatch)
+
+
+@pytest.mark.parametrize("provider", DISCOVERERS)
+@pytest.mark.parametrize("settings", [{}, {"include": "a"}, {"exclude": "a"}])
+def test_discovery_refuses_a_null_model_id(provider, settings, monkeypatch):
+    payload = _listing(provider, [_row(provider, None)])
+    _assert_refused(provider, payload, monkeypatch, **settings)
+
+
+@pytest.mark.parametrize("provider", sorted(set(DISCOVERERS) - {"typesafe"}))
+def test_discovery_refuses_a_row_without_an_id(provider, monkeypatch):
+    row = _row(provider, "a")
+    del row["name" if "name" in row else "id"]
+    _assert_refused(provider, _listing(provider, [row]), monkeypatch)
+
+
+@pytest.mark.parametrize(
+    ("provider", "field"),
+    [
+        ("anthropic", {"capabilities": "x"}),
+        ("cohere", {"endpoints": None}),
+        ("gemini", {"supportedGenerationMethods": 5}),
+        ("openrouter", {"pricing": "x"}),
+        ("openrouter", {"pricing": {"prompt": 10**400}}),
+        ("openrouter", {"architecture": [1]}),
+        ("openrouter", {"architecture": {"output_modalities": 5}}),
+        ("openrouter", {"supported_parameters": True}),
+        ("xai", {"output_modalities": 5}),
+        ("anthropic", {"display_name": ["x"]}),
+        ("gemini", {"displayName": {"a": 1}}),
+        ("openrouter", {"name": []}),
+        ("typesafe", {"description": ["x"]}),
+    ],
+)
+def test_discovery_refuses_a_wrongly_typed_field(provider, field, monkeypatch):
+    payload = _listing(provider, [{**_row(provider, "a"), **field}])
+    _assert_refused(provider, payload, monkeypatch)
+
+
+@pytest.mark.parametrize(
+    "settings", [{"limit": 1}, {"limit": 5, "exclude": "claude-b"}]
+)
+def test_discovery_reads_past_a_bad_name_on_a_row_it_drops(settings, monkeypatch):
+    rows = [
+        {"id": "claude-a", "display_name": "A", "created_at": "2026-02"},
+        {"id": "claude-b", "display_name": ["B"], "created_at": "2026-01"},
+    ]
+
+    models = _discover("anthropic", {"data": rows}, monkeypatch, **settings)
+
+    assert [model["model"] for model in models] == ["claude-a"]
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        json.JSONDecodeError("Expecting value", "<html>", 0),
+        UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid start byte"),
+        RecursionError(),
+    ],
+)
+def test_discovery_refuses_a_response_that_cannot_be_decoded(error, monkeypatch):
+    def fail(*args, **kwargs):
+        raise error
+
+    monkeypatch.setattr("llm_preflight.catalog._get_json", fail)
+
+    with pytest.raises(ValueError, match="^openai catalog listing is malformed"):
+        discover_models({"provider": "openai", "limit": 1, "api_key_env": None})
+
+
+def test_typesafe_still_skips_rows_and_lists_it_read_as_empty(monkeypatch):
+    for payload in ({"models": None}, {"models": {}}, {}):
+        assert _discover("typesafe", payload, monkeypatch) == []
+    rows = [{}, {"name": ""}, {"name": None, "id": "jev-1"}]
+
+    models = _discover("typesafe", {"models": rows}, monkeypatch)
+
+    assert [model["model"] for model in models] == ["jev-1"]
+
+
+def test_discovery_does_not_blame_the_listing_for_a_header_it_cannot_send(
+    monkeypatch,
+):
+    def fail(*args, **kwargs):
+        raise TypeError("expected string or bytes-like object, got 'list'")
+
+    monkeypatch.setattr("llm_preflight.catalog.require_http_url", lambda url: None)
+    monkeypatch.setattr("llm_preflight.catalog.open_public_url", fail)
+
+    with pytest.raises(ValueError, match="^discovery request cannot be sent"):
+        discover_models(
+            {
+                "provider": "openai",
+                "limit": 1,
+                "api_key_env": None,
+                "headers": {"x-team": ["a"]},
+            }
+        )
 
 
 def test_gemini_filters_non_generation_models(monkeypatch):

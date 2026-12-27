@@ -5055,7 +5055,7 @@ def test_run_preflight_refuses_a_discovery_source_with_no_base_url(
     assert not (tmp_path / "results").exists()
 
 
-@pytest.mark.parametrize("data", [None, [{}]])
+@pytest.mark.parametrize("data", [None, [{}], [{"id": None}], "x"])
 def test_run_preflight_refuses_a_malformed_openrouter_listing(
     data, tmp_path, monkeypatch
 ):

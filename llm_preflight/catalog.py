@@ -98,8 +98,11 @@ def _get_json(
     if key:
         request_headers.setdefault("Authorization", f"Bearer {key}")
     request = urllib.request.Request(url, headers=request_headers)
-    with open_public_url(request, timeout=30) as response:
-        body = response.read(_MAX_CATALOG_RESPONSE_BYTES + 1)
+    try:
+        with open_public_url(request, timeout=30) as response:
+            body = response.read(_MAX_CATALOG_RESPONSE_BYTES + 1)
+    except TypeError as exc:  # a configured header value; not the listing's fault
+        raise ValueError(f"discovery request cannot be sent: {exc}") from None
     if len(body) > _MAX_CATALOG_RESPONSE_BYTES:
         raise ValueError("catalog response exceeded the 8 MiB safety limit")
     return json.loads(body)
@@ -108,6 +111,13 @@ def _get_json(
 def _base(source: dict[str, Any]) -> dict[str, Any]:
     provider = source["provider"]
     return {**PROVIDER_DEFAULTS.get(provider, {}), **source}
+
+
+def _listing_rows(payload: dict[str, Any], key: str) -> list[Any]:
+    rows = payload.get(key, [])
+    if not isinstance(rows, list):
+        raise TypeError(f"{key} is not a list")
+    return rows
 
 
 def _openai(source: dict[str, Any]) -> list[dict[str, Any]]:
@@ -139,7 +149,7 @@ def _openai_compatible_catalog(
             "capability_evidence": [{"source": "official-id", "confidence": "low"}],
             "catalog_metadata": item,
         }
-        for item in payload.get("data", [])
+        for item in _listing_rows(payload, "data")
     ]
 
 
@@ -224,7 +234,7 @@ def _cohere(source: dict[str, Any]) -> list[dict[str, Any]]:
             config.get("api_key_env"),
             config.get("headers"),
         )
-        for item in payload.get("models", []):
+        for item in _listing_rows(payload, "models"):
             if "chat" not in item.get("endpoints", []):
                 continue
             rows.append(
@@ -264,6 +274,8 @@ def _typesafe(source: dict[str, Any]) -> list[dict[str, Any]]:
     for item in payload.get("models") or payload.get("data") or []:
         model_id = item.get("name") or item.get("id")
         if not model_id:
+            if any(not isinstance(item.get(k, ""), str) for k in ("name", "id")):
+                raise TypeError("a row ID is null or not a string")
             continue
         result.append(
             {
@@ -308,7 +320,7 @@ def _anthropic(source: dict[str, Any]) -> list[dict[str, Any]]:
             "capability_evidence": [{"source": "official", "confidence": "high"}],
             "catalog_metadata": item,
         }
-        for item in payload.get("data", [])
+        for item in _listing_rows(payload, "data")
     ]
 
 
@@ -318,7 +330,7 @@ def _gemini(source: dict[str, Any]) -> list[dict[str, Any]]:
     url = config["base_url"].rstrip("/") + "/models?pageSize=1000"
     payload = _get_json(url, None, {"x-goog-api-key": key, **config.get("headers", {})})
     result = []
-    for item in payload.get("models", []):
+    for item in _listing_rows(payload, "models"):
         methods = item.get("supportedGenerationMethods", [])
         if "generateContent" not in methods:
             continue
@@ -350,17 +362,6 @@ def _gemini(source: dict[str, Any]) -> list[dict[str, Any]]:
     return result
 
 
-def _openrouter_rows(payload: dict[str, Any]) -> list[dict[str, Any]]:
-    rows = payload.get("data", [])
-    if rows is None or any(
-        not isinstance(row, dict) or "id" not in row for row in rows
-    ):
-        raise ValueError(
-            "openrouter catalog listing is malformed: data is null or a row has no id"
-        )
-    return rows
-
-
 def _openrouter(source: dict[str, Any]) -> list[dict[str, Any]]:
     config = _base(source)
     query = {"output_modalities": source.get("output_modalities", "text")}
@@ -375,7 +376,7 @@ def _openrouter(source: dict[str, Any]) -> list[dict[str, Any]]:
     )
     payload = _get_json(url, config.get("api_key_env"), config.get("headers"))
     result = []
-    for item in _openrouter_rows(payload):
+    for item in _listing_rows(payload, "data"):
         parameters = item.get("supported_parameters") or []
         pricing = item.get("pricing") or {}
         prompt_price = _number(pricing.get("prompt"))
@@ -433,7 +434,7 @@ def _xai(source: dict[str, Any]) -> list[dict[str, Any]]:
             config.get("api_key_env"),
             config.get("headers"),
         )
-        for item in payload.get("models", []):
+        for item in _listing_rows(payload, "models"):
             result.append(
                 {
                     "name": item["id"],
@@ -523,10 +524,34 @@ def require_usable_sources(sources: list[dict[str, Any]]) -> None:
         _require_usable_source(source)
 
 
+def _read_listing(source: dict[str, Any]) -> list[dict[str, Any]]:
+    provider = source["provider"]
+    try:
+        models = DISCOVERERS[provider](source)
+        if not all(isinstance(model["model"], str) for model in models):
+            raise TypeError("a row ID is null or not a string")
+        # Pricing later keys each row on its name, so it must be hashable.
+        if any(isinstance(model.get("name"), (list, dict)) for model in models):
+            raise TypeError("a row name is a list or an object")
+    except (
+        AttributeError,
+        KeyError,
+        TypeError,
+        OverflowError,
+        RecursionError,
+        json.JSONDecodeError,
+        UnicodeDecodeError,
+    ) as exc:
+        raise ValueError(
+            f"{provider} catalog listing is malformed: the response, its model "
+            "list, a row, a model ID or another field is missing or has the wrong type"
+        ) from exc
+    return models
+
+
 def discover_models(source: dict[str, Any]) -> list[dict[str, Any]]:
     _require_usable_source(source)
-    provider = source["provider"]
-    models = DISCOVERERS[provider](source)
+    models = _read_listing(source)
     include = source.get("include")
     exclude = source.get("exclude")
     if include:

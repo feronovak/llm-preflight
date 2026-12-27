@@ -2015,6 +2015,11 @@ def test_a_comment_in_a_python_list_that_does_not_parse_hides_nothing(tmp_path, 
         'x = m === ("gpt-4" satisfies M);',
         'x = ("gpt-4") in prices;',
         'switch (m) { case ("gpt-4"): break; }',
+        '[("gpt-4"), "b"].includes(m);',
+        '["b", ("gpt-4")].indexOf(m);',
+        '[(("gpt-4"))].includes(m);',
+        '[("gpt-4" as const)].includes(m);',
+        '([("gpt-4")] as const).includes(m);',
     ],
 )
 def test_a_parenthesized_id_in_a_comparison_is_not_swapped(text):
@@ -2023,10 +2028,31 @@ def test_a_parenthesized_id_in_a_comparison_is_not_swapped(text):
     assert not any(spans.values())
 
 
-def test_a_parenthesized_id_that_is_passed_on_is_still_swapped():
-    spans, *_ = retirement_pr._id_spans('x = m === pick("gpt-4");', ".ts")
+@pytest.mark.parametrize(
+    "text",
+    [
+        'x = m === pick("gpt-4");',
+        'x = [("gpt-4"), "b"];',
+        '[("gpt-4"), "b"].forEach(run);',
+        '[pick("gpt-4")].includes(m);',
+        '[("gpt-4") || d].includes(m);',
+        'create(("gpt-4"));',
+    ],
+)
+def test_a_parenthesized_id_that_is_passed_on_is_still_swapped(text):
+    spans, *_ = retirement_pr._id_spans(text, ".ts")
 
     assert any(spans.values())
+
+
+def test_only_the_used_id_beside_a_compared_list_is_swapped():
+    text = 'if ([("gpt-4"), "b"].includes(m)) run("gpt-4");'
+
+    spans, *_ = retirement_pr._id_spans(text, ".ts")
+
+    assert [start for found in spans.values() for start, _ in found] == [
+        text.rindex("gpt-4")
+    ]
 
 
 def test_a_key_in_a_script_file_with_cr_line_endings_is_not_swapped():

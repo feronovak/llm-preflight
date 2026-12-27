@@ -55,12 +55,12 @@ def pricing_refresh_main(argv: list[str]) -> None:
         model.get("provider") == "openrouter" for model in resolved.get("models", [])
     ):
         sources = [{"provider": "openrouter", "limit": 1000, "api_key_env": None}]
+    today = clock.today_utc()
     catalog: list[dict[str, Any]] = []
     if not args.offline:
         model_catalog.require_usable_sources(sources)
         for source in sources:
-            catalog.extend(model_catalog.discover_models(source))
-    today = clock.today_utc()
+            catalog.extend(model_catalog.discover_models(source, today))
     resolution = resolve_pricing(
         resolved.get("models", []),
         {

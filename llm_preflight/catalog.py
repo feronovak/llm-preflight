@@ -759,9 +759,17 @@ def _read_listing(source: dict[str, Any]) -> list[dict[str, Any]]:
     return models
 
 
-def discover_models(source: dict[str, Any]) -> list[dict[str, Any]]:
+def discover_models(
+    source: dict[str, Any], today: date | None = None
+) -> list[dict[str, Any]]:
+    """The listed rows of one source, priced on `today`."""
+    today = today or clock.today_utc()
     _require_usable_source(source)
     models = _read_listing(source)
+    for model in models:
+        metadata = model.get("pricing_metadata") or {}
+        if metadata.get("source") == "openrouter routed":
+            metadata["as_of"] = today.isoformat()
     include = source.get("include")
     exclude = source.get("exclude")
     if include:
@@ -795,7 +803,8 @@ def discover_models(source: dict[str, Any]) -> list[dict[str, Any]]:
     if any(isinstance(model.get("name"), (list, dict)) for model in models):
         raise _malformed(source["provider"])
     return resolve_pricing(
-        [classify_catalog_model({**model, **inherited}) for model in models]
+        [classify_catalog_model({**model, **inherited}) for model in models],
+        {"today": today},
     )["models"]
 
 
@@ -849,6 +858,7 @@ def resolve_models(
     today: date | None = None,
 ) -> list[dict[str, Any]]:
     """Resolve the planned entries; a skipped discovery row is appended to `notes`."""
+    today = today or clock.today_utc()
     models = list(config.get("models", []))
     duplicate = duplicate_model_entry_error(models)
     if duplicate:
@@ -859,7 +869,7 @@ def resolve_models(
     sources = config.get("discovery", [])
     require_usable_sources(sources)
     for source in sources:
-        for row in discover_models(source):
+        for row in discover_models(source, today):
             identity = (_provider_of(row), row["model"])
             if identity in kept:
                 if notes is not None:

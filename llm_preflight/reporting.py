@@ -1799,7 +1799,7 @@ def format_audit_source(
             )
         )
     )
-    append_expiry_notice(lines, selected_snapshot(verdicts), verdicts)
+    append_expiry_notice(lines, selected_snapshot(verdicts), verdicts, today)
     return "\n".join(lines) + "\n"
 
 
@@ -1957,7 +1957,7 @@ def format_dry_run_plan(plan: dict[str, Any], today: date | None = None) -> str:
             )
         )
     append_expiry_notice(
-        lines, retirements.get("snapshot", {}), retirements.get("models", [])
+        lines, retirements.get("snapshot", {}), retirements.get("models", []), today
     )
     lines.extend(
         f"Overlay: {message}"

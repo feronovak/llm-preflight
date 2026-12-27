@@ -7,6 +7,7 @@ import functools
 import json
 import subprocess  # nosec B404 - only CalledProcessError is used
 import sys
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -23,12 +24,15 @@ from ..retirements import held_note
 from . import common
 
 
-def migrate_smoke(path: Path, args: argparse.Namespace) -> dict[str, Any]:
-    """The one paid run: budget, then env file, then the benchmark."""
+def migrate_smoke(
+    path: Path, args: argparse.Namespace, today: date | None = None
+) -> dict[str, Any]:
+    """The one paid run: budget, then env file, then the benchmark, all on `today`."""
+    today = today or clock.today_utc()
     config = prepare_config(load_run_config(path))
     if "prompt" not in config and not selected_profiles(config, None):
         raise ValueError("select a custom prompt before running the benchmark")
-    planning.check_budget(config)
+    planning.check_budget(config, today=today)
     if any(model.get("provider") != "mock" for model in config["models"]):
         common.load_config_env_file(path, args, config)
     selection = {
@@ -39,7 +43,9 @@ def migrate_smoke(path: Path, args: argparse.Namespace) -> dict[str, Any]:
         "smoke": False,
     }
     try:
-        result, saved = runner.paid_run(config, args.output_dir, selection=selection)
+        result, saved = runner.paid_run(
+            config, args.output_dir, selection=selection, today=today
+        )
     except runner.RunStopped as stopped:
         common.end_stopped(stopped)
     except runner.SaveFailed as failed:
@@ -142,7 +148,7 @@ def _migrate_report(args: argparse.Namespace) -> None:
         plan_for=functools.partial(planning.candidate_plan, today=today),
         run=args.run,
         receipt=args.verify_approval_receipt,
-        smoke_for=lambda path: migrate_smoke(path, args),
+        smoke_for=lambda path: migrate_smoke(path, args, today),
         source=source,
         source_hint=True,
     )

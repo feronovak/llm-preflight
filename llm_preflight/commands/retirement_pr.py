@@ -84,7 +84,7 @@ def retirement_pr_main(argv: list[str]) -> None:
         config=args.config,
         today=today,
         plan_for=functools.partial(planning.candidate_plan, today=today),
-        smoke_for=lambda path: migrate_command.migrate_smoke(path, args),
+        smoke_for=lambda path: migrate_command.migrate_smoke(path, args, today),
         approval=approval,
         allow_dirty=args.allow_dirty,
     )

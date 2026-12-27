@@ -110,9 +110,10 @@ or the key argument of a lookup such as `.get`, `.startswith`, `.hasOwnProperty`
 around the ID, or around a list it is compared in, change nothing:
 `[("...")].includes(m)`, `(["..."]).indexOf(m)` and `PRICES[("...")]` are left
 as they are too. Inside `${{ }}`, parentheses around the ID change nothing
-either: `('...') == inputs.model` is left as it is. Add the new model there
-yourself if the code needs it. A key and a value on one line are decided
-separately. A price written beside the ID as a value, as in `("gpt-4o", 30)`
+either: `('...') == inputs.model` is left as it is. The same holds in a
+single-quoted YAML value, where the quotes are doubled:
+`'${{ ''...'' == inputs.model }}'`. Add the new model there yourself if the
+code needs it. A key and a value on one line are decided separately. A price written beside the ID as a value, as in `("gpt-4o", 30)`
 or `Price("gpt-4o", 30)`, is still swapped, because it cannot be told from an
 ordinary call setting. When every ID found only names a model, the decision is
 `none` and no pull request is opened; `--json` lists them.

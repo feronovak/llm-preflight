@@ -3837,6 +3837,151 @@ def test_gate_cannot_decide_on_a_link_to_a_target_it_may_not_reach(
     assert "results/latest cannot be checked" in report["why"]
 
 
+@pytest.mark.parametrize("given", ["results", "results/closed", "alias"])
+@pytest.mark.parametrize("entry", ["plain-file", "inside-link"])
+def test_gate_cannot_decide_on_any_entry_in_a_folder_it_cannot_enter(
+    monkeypatch, capsys, tmp_path, entry, given
+):
+    _attest(monkeypatch, capsys, tmp_path)
+    locked = tmp_path / "results/closed"
+    locked.mkdir()
+    for name in ("one", "two"):
+        if entry == "plain-file":
+            (locked / name).write_text("notes")
+        else:
+            (locked / name).symlink_to("..")
+    (tmp_path / "alias").symlink_to(locked)
+    _locked(locked, 0o444)
+    try:
+        code, report = _gate(
+            monkeypatch, capsys, "--records", *dict.fromkeys(["results", given])
+        )
+    finally:
+        locked.chmod(0o700)
+
+    assert (code, report["reason_code"]) == (3, "record_error")
+    assert [
+        (item["path"], item["reason"])
+        for item in report["records"]
+        if item["verdict"] == "record_error"
+    ] == [("results/closed", "it can be listed but not entered")]
+
+
+def test_gate_cannot_decide_on_a_link_in_a_folder_it_cannot_enter(
+    monkeypatch, capsys, tmp_path
+):
+    _newer_failure_elsewhere(monkeypatch, capsys, tmp_path)
+    locked = tmp_path / "results/closed"
+    locked.mkdir()
+    (locked / "latest").symlink_to(tmp_path / "shared/run-2")
+    _locked(locked, 0o444)
+    try:
+        code, report = _gate(monkeypatch, capsys, "--records", "results")
+    finally:
+        locked.chmod(0o700)
+
+    assert (code, report["decision"], report["reason_code"]) == (
+        3,
+        "undecided",
+        "record_error",
+    )
+    assert report["why"].startswith(
+        "results/closed cannot be checked: it can be listed but not entered."
+    )
+    assert report["next"] == [
+        (
+            "allow the gate to enter results/closed, or move it out of the folders "
+            "given to --records"
+        )
+    ]
+
+
+def test_gate_passes_over_an_empty_folder_it_cannot_enter(
+    monkeypatch, capsys, tmp_path
+):
+    _attest(monkeypatch, capsys, tmp_path)
+    locked = tmp_path / "results/closed"
+    locked.mkdir()
+    _locked(locked, 0o444)
+    try:
+        code, report = _gate(monkeypatch, capsys, "--records", "results")
+    finally:
+        locked.chmod(0o700)
+
+    assert (code, report["reason_code"]) == (0, "fresh_pass")
+
+
+@pytest.mark.parametrize(
+    "given",
+    [("results", "results/sub"), ("results/sub", "results")],
+    ids=["outer-first", "inner-first"],
+)
+def test_gate_names_each_problem_once_when_records_folders_overlap(
+    monkeypatch, capsys, tmp_path, given
+):
+    _attest(monkeypatch, capsys, tmp_path)
+    sub = tmp_path / "results/sub"
+    (sub / "closed").mkdir(parents=True)
+    (tmp_path / "shared").mkdir()
+    (sub / "latest").symlink_to(tmp_path / "shared")
+    (sub / "gone.preflight.json").symlink_to("missing")
+    (tmp_path / "current").symlink_to(sub / "closed")
+    _locked(sub / "closed", 0)
+    try:
+        code, report = _gate(monkeypatch, capsys, "--records", *given, "current")
+    finally:
+        (sub / "closed").chmod(0o700)
+
+    assert (code, report["reason_code"]) == (3, "record_error")
+    assert sorted(
+        item["path"] for item in report["records"] if item["verdict"] == "record_error"
+    ) == [
+        "results/sub/closed",
+        "results/sub/gone.preflight.json",
+        "results/sub/latest",
+    ]
+
+
+def test_gate_cannot_decide_on_a_link_to_a_file_it_may_not_reach(
+    monkeypatch, capsys, tmp_path
+):
+    _attest(monkeypatch, capsys, tmp_path)
+    locked = tmp_path / "shared"
+    locked.mkdir()
+    (locked / "notes.txt").write_text("notes")
+    (tmp_path / "results/notes.txt").symlink_to(locked / "notes.txt")
+    _locked(locked, 0)
+    try:
+        code, report = _gate(monkeypatch, capsys, "--records", "results")
+    finally:
+        locked.chmod(0o700)
+
+    assert (code, report["reason_code"]) == (3, "record_error")
+    assert "results/notes.txt cannot be checked" in report["why"]
+
+
+def test_gate_asks_about_each_other_entry_of_a_records_folder_once(
+    monkeypatch, capsys, tmp_path
+):
+    _attest(monkeypatch, capsys, tmp_path)
+    names = [f"notes-{number}.txt" for number in range(50)]
+    for name in names:
+        (tmp_path / "results" / name).write_text("notes")
+    asked = []
+    lstat = os.lstat
+
+    def counted(path, *args, **kwargs):
+        asked.append(os.path.basename(path))
+        return lstat(path, *args, **kwargs)
+
+    monkeypatch.setattr(os, "lstat", counted)
+
+    code, _ = _gate(monkeypatch, capsys, "--records", "results")
+
+    assert code == 0
+    assert sorted(name for name in asked if name in names) == sorted(names)
+
+
 def test_gate_ignores_a_link_to_a_file_that_is_not_a_record(
     monkeypatch, capsys, tmp_path
 ):

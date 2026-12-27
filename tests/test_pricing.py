@@ -2674,6 +2674,171 @@ def test_limited_last_tier_advice_names_the_two_fixes(route):
     )
 
 
+_TODAY = date(2026, 8, 14)
+_OWN = ("input_cost_per_million", "output_cost_per_million")
+_SET_OWN = "set input_cost_per_million and output_cost_per_million"
+_REMOVE_LIMIT = "remove the last limit"
+_REFRESH = "refresh the OpenRouter catalog price"
+_REVIEW = (
+    "add a reviewed direct-provider price override or update the official snapshot"
+)
+_FILL_TIERS = (
+    "replace each null input_cost_per_million and output_cost_per_million "
+    "in pricing_tiers with a rate"
+)
+_ROUTES = {
+    "openrouter-override": ("openrouter", "user override"),
+    "openrouter-catalog": ("openrouter", "live catalog"),
+    "compatible": ("openai_compatible", "user override"),
+}
+
+
+def _routed(route, prices):
+    provider, source = _ROUTES[route]
+    return {
+        "provider": provider,
+        "model": "vendor/song",
+        "pricing_metadata": {"source": source, "as_of": _TODAY.isoformat()},
+        **prices,
+    }
+
+
+def _coverage(model, today=_TODAY):
+    report = pricing_coverage_report([model], today, require_current_pricing=True)
+    return report["models"][0]
+
+
+def _after_null_tiers(own, limited):
+    """The advice expected once the null tier rates have a value."""
+    if limited and own == "no-own-prices":
+        return f"{_SET_OWN}, or {_REMOVE_LIMIT}"
+    return None
+
+
+_NULL_TIER_CASES = [
+    pytest.param(route, nulls, limited, own, id=f"{route}-{name}-{limited}-{own}")
+    for route in _ROUTES
+    for name, nulls in (
+        ("input", _OWN[:1]),
+        ("output", _OWN[1:]),
+        ("both", _OWN),
+    )
+    for limited in (True, False)
+    for own in ("own-prices", "no-own-prices")
+]
+
+
+def _null_tier_model(route, nulls, limited, own):
+    tier = {**(_LIMITED if limited else _RATES), **dict.fromkeys(nulls)}
+    return _routed(
+        route, {"pricing_tiers": [tier], **(_RATES if own == "own-prices" else {})}
+    )
+
+
+def _advice_options(model):
+    """Every way of following the advice, each as the model it leads to."""
+    advice = _coverage(model)["remediation"]
+    if advice.startswith(_FILL_TIERS):
+        tiers = [
+            {key: 1 if value is None else value for key, value in tier.items()}
+            for tier in model["pricing_tiers"]
+        ]
+        filled = {**model, "pricing_tiers": tiers}
+        if advice == _FILL_TIERS:
+            return [filled]
+        assert advice.startswith(f"{_FILL_TIERS}; then ")
+        return _advice_options(filled)
+    if advice.startswith(_SET_OWN):
+        options = [{**model, **_RATES}]
+        if advice.endswith(f", or {_REMOVE_LIMIT}"):
+            *tiers, last = model["pricing_tiers"]
+            unlimited = {k: v for k, v in last.items() if k != "up_to_input_tokens"}
+            options.append({**model, "pricing_tiers": [*tiers, unlimited]})
+        return options
+    if advice == _REFRESH:
+        listed = {"provider": "openrouter", "model": model["model"], **_RATES}
+        (refreshed,), _ = apply_live_catalog_pricing([model], [listed], _TODAY)
+        return [refreshed]
+    assert advice == _REVIEW
+    return [{**model, **_RATES}]
+
+
+def test_unknown_user_override_openrouter_advice_sets_own_prices():
+    model = _routed("openrouter-override", {})
+
+    assert _coverage(model)["remediation"] == _SET_OWN
+    assert _coverage({**model, **_RATES})["status"] == "priced"
+
+
+@pytest.mark.parametrize("route,nulls,limited,own", _NULL_TIER_CASES)
+def test_null_tier_rate_advice_names_the_rate(route, nulls, limited, own):
+    model = _null_tier_model(route, nulls, limited, own)
+
+    assert _coverage(model)["status"] == "unknown"
+    then = _after_null_tiers(own, limited)
+    expected = f"{_FILL_TIERS}; then {then}" if then else _FILL_TIERS
+    assert _coverage(model)["remediation"] == expected
+
+
+@pytest.mark.parametrize(
+    "limit,then",
+    [({}, _REFRESH), ({"up_to_input_tokens": 1000}, _SET_OWN)],
+    ids=["no-limit", "limit"],
+)
+def test_one_null_and_one_absent_tier_rate_advice(limit, then):
+    tier = {"input_cost_per_million": None, **limit}
+    model = _routed("openrouter-catalog", {"pricing_tiers": [tier]})
+
+    assert _coverage(model)["remediation"] == f"{_FILL_TIERS}; then {then}"
+    statuses = [_coverage(option)["status"] for option in _advice_options(model)]
+    assert statuses == ["priced"]
+
+
+@pytest.mark.parametrize(
+    "model",
+    [_routed(route, {}) for route in _ROUTES]
+    + [_routed(route, {"pricing_tiers": [_LIMITED]}) for route in _ROUTES]
+    + [_null_tier_model(*case.values) for case in _NULL_TIER_CASES],
+)
+def test_following_unknown_price_advice_makes_the_model_priced(model):
+    statuses = [_coverage(option)["status"] for option in _advice_options(model)]
+
+    assert statuses == ["priced"] * len(statuses)
+
+
+def test_limited_tier_without_rates_is_not_told_to_remove_the_limit():
+    model = _routed("compatible", {"pricing_tiers": [{"up_to_input_tokens": 1000}]})
+
+    assert _coverage(model)["remediation"] == _SET_OWN
+
+
+def test_stale_user_override_openrouter_advice_does_not_refresh():
+    model = _routed("openrouter-override", _RATES)
+    later = date(2026, 10, 1)
+
+    entry = _coverage(model, later)
+
+    assert entry["status"] == "stale"
+    assert entry["remediation"] == (
+        "refresh the reviewed user override or set a newer as-of date"
+    )
+    reviewed = {
+        **model,
+        "pricing_metadata": {"source": "user override", "as_of": later.isoformat()},
+    }
+    assert _coverage(reviewed, later)["status"] == "priced"
+
+
+def test_stale_live_catalog_openrouter_advice_still_refreshes():
+    model = _routed("openrouter-catalog", _RATES)
+
+    assert _coverage(model, date(2026, 10, 1))["remediation"] == _REFRESH
+
+
+def test_unknown_openrouter_advice_without_an_override_still_refreshes():
+    assert _coverage(_routed("openrouter-catalog", {}))["remediation"] == _REFRESH
+
+
 @pytest.mark.parametrize("source", ["live catalog", "openrouter routed"])
 def test_refresh_drops_a_catalog_price_the_catalog_no_longer_states(source):
     saved = {

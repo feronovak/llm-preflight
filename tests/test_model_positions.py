@@ -3175,6 +3175,10 @@ def test_a_value_below_a_lone_marker_that_goes_on_is_not_a_model(tmp_path, marke
         "m:\n  - a:\n      deep:\n        1\n  - {{ if x }} - # c\n      gpt-4\n      is great\n",
         "m:\n  - a:\n      deep:\n        1\n{{ if x }}  -\n      gpt-4\n      is great\n",
         "m:\n  - a:\n      deep:\n        1\n  - {# c\n#} - &a\n      gpt-4\n      is great\n",
+        "m:\n  - a:\n      deep:\n        1\n  - {{ x }} -\n    gpt-4\n    is great\n",
+        "m:\n  - a:\n      deep:\n        1\n  - {{ x }} ?\n   gpt-4\n   is great\n",
+        "m:\n  - a:\n      deep:\n        1\n  - - {{ x }} -\n      gpt-4\n      is great\n",
+        "m:\n  - a:\n      deep:\n        1\n  - {{ x\n}} -\n    gpt-4\n    is great\n",
     ],
     ids=[
         "after-a-deeper-key",
@@ -3195,6 +3199,10 @@ def test_a_value_below_a_lone_marker_that_goes_on_is_not_a_model(tmp_path, marke
         "item-marker-and-comment-after-a-deeper-key",
         "line-start-marker-after-a-deeper-key",
         "anchor-after-a-closer-after-a-deeper-key",
+        "less-indented-after-a-marker",
+        "less-indented-after-a-question-mark",
+        "less-indented-after-two-markers",
+        "less-indented-after-a-two-line-template",
     ],
 )
 def test_a_value_below_a_templated_key_that_goes_on_is_not_a_model(tmp_path, text):

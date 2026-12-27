@@ -203,8 +203,8 @@ _BLANKS = re.compile(r"[ \t]*")
 # In a line with its templates as letters: only templates, then a list marker.
 _TEMPLATED_MARKER = re.compile(r"[ \t?-]*x[x \t?-]*(?<!\S)[-?][ \t]*")
 # Where a walk over the start of a line stands: the position, the column there,
-# that of the first template and that of the last marker.
-_Walk = tuple[int, int, int | None, int | None]
+# that of the first template, of the last marker and of the last one before it.
+_Walk = tuple[int, int, int | None, int | None, int | None]
 
 
 def _due_columns(
@@ -215,12 +215,14 @@ def _due_columns(
     starts: list[int],
     ends: list[int],
     walked: dict[int, _Walk],
-) -> tuple[int, int]:
+) -> tuple[int, int, int]:
     """What the value below a line is indented beyond, where text and an item follow.
 
     A template that leads the line may be the start of its key, or a control tag
     that leaves no text. A further line of text is beyond the first of the two
-    columns; one that is a list item is beyond the key without the template.
+    columns; one that is a list item is beyond the key without the template. The
+    third is the last list marker before the first template, or without one the
+    first column: below a marker, its item's text is beyond no more than that.
 
     `walked` holds, for a template that goes on past a line, where the walk to it
     stood, so that the lines inside it do not walk there again.
@@ -229,10 +231,11 @@ def _due_columns(
     position = offset
     column = 0  # without the templates
     first = marker = None  # the column of the first template and the last marker
+    lead = None  # the last marker before the first template
     # A line that starts in a template goes on from the line that opens it.
     while index < len(starts) and starts[index] < position:
         if index in walked:
-            position, column, first, marker = walked[index]
+            position, column, first, marker, lead = walked[index]
         else:
             position = lines[bisect_left(lines, (starts[index] + 1, "")) - 1][0]
         index = bisect_right(ends, position)
@@ -244,8 +247,9 @@ def _due_columns(
         column, position = column + blanks - position, blanks
         if index < len(starts) and starts[index] == position:
             if position == open_at:
-                walked[index] = position, column, first, marker
-            first = column if first is None else first
+                walked[index] = position, column, first, marker, lead
+            if first is None:
+                first, lead = column, marker
             position, index = ends[index], index + 1
         elif position < end and (run := _MARKERS.match(text, position)):
             marker = column + len(run[0].rstrip()) - 1  # of the last one
@@ -253,10 +257,11 @@ def _due_columns(
         else:
             break
     if open_at is not None and position < open_at:  # it stopped short of it
-        walked[last] = position, column, first, marker
+        walked[last] = position, column, first, marker, lead
     if marker is not None and position >= end:
         column = marker
-    return column if first is None else first, column
+    first = column if first is None else first
+    return first, column, first if lead is None else lead
 
 
 def _value_end(text: str, end: int, column: int | None, item: int = 0) -> int:
@@ -516,7 +521,7 @@ def yaml_hits(text: str, known: set[str]) -> Iterator[Hit]:
                 if bare["mark"]:  # of the last marker
                     below, item_below = bare.start("mark"), 0
             elif not depth and not depth_after:  # after a template, or in brackets
-                below, item_below = _due_columns(
+                below, item_below, _ = _due_columns(
                     text, lines, offset, offset + len(code), starts, ends, walked
                 )
         elif (
@@ -524,10 +529,10 @@ def yaml_hits(text: str, known: set[str]) -> Iterator[Hit]:
             and ("-" in line or "?" in line)
             and _TEMPLATED_MARKER.fullmatch(_without_comment(shape).rstrip())
         ):
-            first, item_below = _due_columns(
+            _, item_below, limit = _due_columns(
                 text, lines, offset, offset + len(code), starts, ends, walked
             )
-            below = min(below, first)  # a deeper key from above is no longer the limit
+            below = min(below, limit)  # a deeper key from above is no longer the limit
         depth = depth_after
 
 

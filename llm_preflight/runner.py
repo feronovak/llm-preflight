@@ -45,7 +45,7 @@ from .contracts import (
     selection_fingerprint,
     validation_evaluator,
 )
-from .decision import build_decision
+from .decision import build_decision, result_model_name
 from .eligibility import IncompatibleCatalogTypeError, assert_text_smoke_models
 from .github_actions import ci_identity, valid_ci_identity
 from .metrics import summarize
@@ -245,12 +245,6 @@ def _add_response_preview(sample: dict[str, Any], limit: int = 240) -> None:
         return
     preview = " ".join(str(response).split())
     sample["response_preview"] = preview[:limit]
-
-
-def result_model_name(model: dict[str, Any]) -> str:
-    """The name a result gives a model: its `name` as text, else its model ID."""
-    name = model.get("name")
-    return str(model.get("model") if name is None else redact_secrets(name))
 
 
 def _run_identity() -> dict[str, str] | None:

@@ -81,6 +81,12 @@ _ORDINARY = re.compile(
     rf"(?:[ \t]+(?:\"[^\"\\]*\"|'[^']*'|(?P<plain>{_PLAIN_VALUE})"
     rf"|(?P<flow>[\[{{]{_IN_FLOW}(?:[\[{{]{_IN_FLOW}[\]}}]{_IN_FLOW})*[\]}}])))?\s*"
 )
+# With its templates as letters: a line that is one word, as an item or not.
+_WORD_LINE = re.compile(
+    r"(?P<indent>[ \t]*)(?P<item>(?:-[ \t]+)*)(?P<word>\w[\w./-]*)\s*"
+)
+# The end of a templated key that began on an earlier line.
+_KEY_END = re.compile(r"(?P<indent>[ \t]*)-?\}\}:\s*")
 # What can open or close a flow collection or a string, or start a comment.
 _NODE_TOKEN = re.compile(r"[\[\]{},\"'#]")
 # A quoted string from its opening quote, and what is left of one that began on
@@ -96,11 +102,16 @@ _BLOCK_MARK = re.compile(r"[|>][-+0-9]*")
 _KEY_LINE = re.compile(
     r"(?:(?:\"(?:[^\"\\]|\\.)*\"|'[^']*(?:''[^']*)*')[ \t]*"
     # A plain key takes the spaces before its colon itself.
-    r"|[^\"'\[{%#\s](?:[^:#]|:(?!\s|$)|(?<!\s)#)*)"
+    r"|[^\"'\[{%#\s][^:#]*(?:(?::(?!\s|$)|(?<!\s)#)[^:#]*)*)"
     r":(?:\s|$)"
 )
 # The templates that open a span in a YAML file, and what closes each.
-_TEMPLATE_OPEN = re.compile(r"\{[{%]|(?<!\$)\{#")  # `${#x}` is a shell length
+# A template whole on its line. No `{` inside, so that a run of openers is linear.
+_LINE_END = "\r\n\x0b\x0c\x1c-\x1e\x85\u2028\u2029"
+_TEMPLATE = re.compile(
+    rf"\{{\{{[^{{}}{_LINE_END}]*\}}\}}|\{{%[^{{%{_LINE_END}]*%\}}"
+    rf"|(?<!\$)\{{#[^{{#{_LINE_END}]*#\}}|\{{[{{%]|(?<!\$)\{{#"
+)
 _TEMPLATE_ENDS = {"{{": "}}", "{%": "%}", "{#": "#}"}
 # Every character but the ones that end a line.
 _NO_LINE_END = re.compile("[^\r\n\x0b\x0c\x1c-\x1e\x85\u2028\u2029]")
@@ -162,8 +173,15 @@ def _without_templates(text: str) -> tuple[str, list[int], list[int]]:
     copied = position = 0
     ends: dict[str, int] = {}  # the next closer of each kind; -1 when none is left
     spans: list[tuple[int, int, int]] | None = None  # for a closer on a later line
-    while opener := _TEMPLATE_OPEN.search(text, position):
-        start, closer = opener.start(), _TEMPLATE_ENDS[opener[0]]
+    while opener := _TEMPLATE.search(text, position):
+        start, position = opener.span()
+        if position - start > 2:
+            parts += [text[copied:start], "x" * (position - start)]
+            copied = position
+            starts.append(start)
+            ends_at.append(position)
+            continue
+        closer = _TEMPLATE_ENDS[opener[0]]
         found = ends.get(closer, 0)
         if 0 <= found < start + 2:
             found = ends[closer] = text.find(closer, start + 2)
@@ -309,6 +327,78 @@ def _bare_hits(
             yield Hit(at, end, value, "")
 
 
+_Env = tuple[int, int, str]
+
+
+def _quick(
+    offset: int,
+    line: str,
+    shape: str,
+    opens_at: set[int],
+    known: set[str],
+    scalar: int | None,
+    block: int | None,
+    env: _Env | None,
+) -> tuple[int | None, int | None, bool] | None:
+    """What a line that names no model leaves behind; None to read it in full.
+
+    That is the indent its scalar goes on beyond, the column a value below it is
+    beyond when one is due, and whether it ends the pair of `name:` and `value:`.
+    """
+    word = _WORD_LINE.fullmatch(shape)
+    if word:
+        indent, start = word.end("indent"), word.start("word")
+        if (
+            block is not None
+            and indent > block
+            or scalar is not None
+            and indent > scalar
+            or word["word"] in known
+            or ":" in line
+            and _YAML_KEY.search(line)
+        ):
+            return None
+        ends_pair = bool(word["item"]) or env is not None and indent < env[0]
+        if word["item"]:
+            if shape != line and offset + start not in opens_at:
+                return None
+            if shape != line and word["word"].strip("x"):
+                return None
+            return line.rindex("-", 0, start), None, ends_pair
+        if offset + start not in opens_at or word["word"].strip("x"):
+            return None
+        return None, None, ends_pair
+    if shape == line:
+        return None
+    entry = _ORDINARY.fullmatch(shape)
+    if not entry or entry["flow"]:
+        return None
+    indent, start, colon = entry.end("indent"), entry.start("key"), entry.end("key")
+    if block is not None and indent > block:
+        return None
+    due = shape.rstrip()[-1] == ":"
+    if due and shape[colon + 1 :].strip():  # it is the value that ends in one
+        return None
+    ends_pair = bool(entry["item"]) or env is not None and indent < env[0]
+    plain = line[start:colon] == shape[start:colon]  # the template is in the value
+    if _YAML_KEY.search(line, colon if plain else 0):
+        return None
+    if plain:
+        if (
+            is_model_key(entry["key"])
+            or entry["key"] in ("name", "value")
+            and (env or "model" in line.casefold())
+            or line[colon + 1 :].strip() in known
+        ):
+            return None
+        return start, None, ends_pair
+    if offset + start not in opens_at or scalar is not None and indent > scalar:
+        return None
+    if due:
+        return None, start, ends_pair
+    return start if entry["item"] else None, None, ends_pair
+
+
 def yaml_hits(text: str, known: set[str]) -> Iterator[Hit]:
     """The values at model keys and, without a key, the `known` ones elsewhere."""
     block: int | None = None  # indent of the key that opened a block scalar
@@ -327,12 +417,36 @@ def yaml_hits(text: str, known: set[str]) -> Iterator[Hit]:
     # Flows and strings are followed without templates; keys are read with them.
     shapes, starts, ends = _without_templates(text)
     closing = _LastEnds(shapes)
+    opens_at = set(starts)
     lines = list(split_lines(text))
     shaped = lines if shapes == text else split_lines(shapes)
     for (offset, line), (_, shape) in zip(lines, shaped, strict=True):
         # Most lines name no model and change nothing: they are not read further.
         if not (depth or quote or listing or block_scalar and scalar is not None):
-            entry = len(line) < _SHORT and shape == line and _ORDINARY.fullmatch(line)
+            short = len(line) < _SHORT
+            entry = short and shape == line and _ORDINARY.fullmatch(line)
+            if short and shape != line and (key_end := _KEY_END.fullmatch(line)):
+                indent = key_end.end("indent")
+                if shape.rstrip()[-2:] == "x:" and (block is None or indent <= block):
+                    block, block_scalar, scalar, value_due = None, False, None, True
+                    code_end = offset + len(line.rstrip())
+                    below, item_below, _ = _due_columns(
+                        text, lines, offset, code_end, starts, ends, walked
+                    )
+                    if env and indent < env[0]:
+                        env = None
+                    continue
+            if short and not entry and "#" not in line:
+                quick = _quick(offset, line, shape, opens_at, known, scalar, block, env)
+                if quick:
+                    block, block_scalar = None, False
+                    scalar, due_at, ends_pair = quick
+                    value_due = due_at is not None
+                    if due_at is not None:
+                        below = item_below = due_at
+                    if ends_pair:
+                        env = None
+                    continue
             if (
                 entry
                 and (block is None or entry.end("indent") <= block)

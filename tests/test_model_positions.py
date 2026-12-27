@@ -796,6 +796,10 @@ def test_a_quoted_family_string_below_a_secret_key_has_no_name(tmp_path):
         ("c.yaml", lambda n: "r: {" + 'a: "gpt-4", ' * n + "}\n", 3_000),
         ("c.yaml", lambda n: "r: {" + "a: $x, " * n + "b: gpt-4}\n", 40_000),
         (".env.example", lambda n: "A=" + "a" * n + " " * n + "x\n", 100_000),
+        ("c.yaml", lambda n: "k: " + "{{ " * n + "\n", 20_000),
+        ("c.yaml", lambda n: "k: " + "{%" * n + "\n", 30_000),
+        ("c.yaml", lambda n: "k: " + "{#" * n + "\n", 30_000),
+        ("c.yaml", lambda n: "k" + ":a" * n + "\n", 40_000),
         ("c.ts", lambda n: "model: a ||\n" * n, 10_000),
         ("c.ts", lambda n: "model: (" * n, 10_000),
         ("c.ts", lambda n: 'model: x || "' + '\\" model: x || ' * n, 5_000),
@@ -823,6 +827,10 @@ def test_a_quoted_family_string_below_a_secret_key_has_no_name(tmp_path):
         "yaml-flow-quoted",
         "yaml-flow-variables",
         "env-long-value",
+        "yaml-open-expressions",
+        "yaml-open-statements",
+        "yaml-open-template-comments",
+        "yaml-colons-in-a-key",
         "script-or",
         "script-parens",
         "script-escapes",
@@ -2244,6 +2252,68 @@ def test_a_template_with_its_own_quotes_stays_a_template(tmp_path, value):
     text = f"agent: {{\n  name: {value},\n  model: codestral-2501,\n  n: 2\n}}\n"
 
     assert _ids(tmp_path, "c.yaml", text) == ["codestral-2501"]
+
+
+@pytest.mark.parametrize(
+    ("text", "models"),
+    [
+        ("k: {{ x }}:\n    gpt-4o\n", ["gpt-4o"]),
+        ("k: v\n  {% x\n  %}:\n    gpt-4o\n", []),
+        ("k:\n  {# a\n}}:\ngpt-4o\n  c #}\n", []),
+        ("{{a: gpt-4}{{x}}name: {{x}}\n- gpt-4\n", ["gpt-4", "gpt-4"]),
+        (
+            "env:\n- name: MODEL\n  {{ x }}: v\n  value: acme-large-2\n",
+            ["acme-large-2"],
+        ),
+        (
+            "env:\n- name: MODEL\n  b: {{ x }}\n  value: acme-large-2\n",
+            ["acme-large-2"],
+        ),
+        (
+            "env:\n- name: MODEL\n  {{- end }}\n  value: acme-large-2\n",
+            ["acme-large-2"],
+        ),
+        ("env:\n  - name: MODEL\n- {{ x }}\n    value: acme-large-2\n", []),
+        ("env:\n  - name: MODEL\n{{ x }}: v\n    value: acme-large-2\n", []),
+        ("env:\n- name: {{ x }}\n  value: acme-large-2\n", []),
+        (
+            "note: |\n  {{ x }}: v\n  gpt-4o\nk: {{ x }}\nmodel: codestral-2501\n",
+            ["codestral-2501"],
+        ),
+        ("note: |\n  a\n{{ x }}: v\n  gpt-4o\n", ["gpt-4o"]),
+        (
+            "{{ x }}:\r\n  gpt-4o\r\nk: {{ y }}\r\nmodel: codestral-2501\r\n",
+            ["gpt-4o", "codestral-2501"],
+        ),
+        (
+            "k: {{ x }}".ljust(4095) + "\n  gpt-4o\nmodel: codestral-2501\n",
+            ["codestral-2501"],
+        ),
+        (
+            "k: {{ x }}".ljust(4096) + "\n  gpt-4o\nmodel: codestral-2501\n",
+            ["codestral-2501"],
+        ),
+    ],
+    ids=[
+        "value-ending-in-a-colon",
+        "two-line-statement-key",
+        "comment-over-a-key-end",
+        "openers-that-do-not-close",
+        "pair-around-a-templated-key",
+        "pair-around-a-templated-value",
+        "pair-around-a-control-line",
+        "pair-ended-by-a-templated-item",
+        "pair-ended-by-a-templated-key",
+        "pair-with-a-templated-name",
+        "block-string-above",
+        "less-indented-than-a-block-string",
+        "crlf",
+        "line-under-the-length-limit",
+        "line-at-the-length-limit",
+    ],
+)
+def test_lines_read_quickly_give_the_same_result(tmp_path, text, models):
+    assert _ids(tmp_path, "c.yaml", text) == models
 
 
 def test_a_block_mark_after_two_spaces_is_still_counted(tmp_path):

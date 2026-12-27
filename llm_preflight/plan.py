@@ -37,6 +37,7 @@ from .pricing import (
     annotate_coverage,
     cache_writes_unread,
     estimate_sample_cost,
+    hours_unread,
     owner_price_warnings,
     pricing_coverage_report,
     pricing_freshness_report,
@@ -484,6 +485,19 @@ def _unread_prompt_size_reason(
     return None
 
 
+def _unread_hours_reason(models: list[dict[str, Any]]) -> str | None:
+    """Name a model whose saved price may be that of a cheaper hour of the day."""
+    for model in models:
+        if hours_unread(model):
+            return (
+                f"the cost of model {model['model']!r} is unknown because its saved "
+                "price may be that of a cheaper hour of the day (run pricing-refresh "
+                "CONFIG --write; if that changes nothing, check the dearest price and "
+                'set pricing_metadata.source to "user override")'
+            )
+    return None
+
+
 def _unread_cache_write_reason(models: list[dict[str, Any]]) -> str | None:
     """Name a model whose saved price does not say what cache writes cost."""
     for model in models:
@@ -638,6 +652,7 @@ def budget_limits(
             priced = models if models is not None else resolve_models(config)
             reason = (
                 unknown_cost_reason(config, priced)
+                or _unread_hours_reason(priced)
                 or _unread_cache_write_reason(priced)
                 or _unread_prompt_size_reason(config, priced)
                 or "pricing is unknown"

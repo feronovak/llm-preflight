@@ -7138,7 +7138,36 @@ def test_pricing_refresh_write_saves_tiers_and_the_config_loads(
         None,
     ]
     assert model["pricing_metadata"]["prompt_sizes"] == "all"
-    assert "prices by prompt size changed" in capsys.readouterr().out
+    assert "prices by prompt size or hour changed" in capsys.readouterr().out
+
+
+def test_pricing_refresh_write_saves_the_dearest_hour_and_the_config_loads(
+    monkeypatch, tmp_path, capsys
+):
+    config = tmp_path / "benchmark.json"
+    config.write_text(
+        '{"prompt":"ok","models":[{"provider":"openrouter","model":"vendor/long"}]}'
+    )
+    cheap = {"prompt": "0.000001", "completion": "0.000002"}
+    hours = [
+        {"utc_start": 0, "utc_end": 1200, **cheap},
+        {"utc_start": 1200, "utc_end": 0, "prompt": "0.000003", "completion": "0"},
+    ]
+    listing = {
+        "data": [{"id": "vendor/long", "pricing": {**cheap, "overrides": hours}}]
+    }
+    monkeypatch.setattr("llm_preflight.catalog._get_json", lambda *a, **k: listing)
+    monkeypatch.setattr(
+        sys, "argv", ["llm-preflight", "pricing-refresh", str(config), "--write"]
+    )
+
+    cli.main()
+
+    (model,) = load_config(config)["models"]
+    assert model["input_cost_per_million"] == pytest.approx(3)
+    assert model["output_cost_per_million"] == pytest.approx(2)
+    assert len(model["pricing_tiers"]) == 1
+    assert "prices by prompt size or hour changed" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize(

@@ -60,6 +60,7 @@ STATEMENT_TYPE = "https://in-toto.io/Statement/v1"
 PREDICATE_TYPE = "https://in-toto.io/attestation/test-result/v0.1"
 RECORD_SUFFIX = ".preflight.json"
 _UNFOLLOWED_LINK = "it is a link the gate does not follow"
+_UNENTERED_FOLDER = "it can be listed but not entered"
 DEFAULT_MAX_AGE_DAYS = 30
 # A record is untrusted input: one larger or deeper than any attest writes is
 # refused before it can exhaust memory or the stack.
@@ -892,6 +893,9 @@ def _decide(
             f"if {unreadable['path']} leads to a folder of records, give that "
             "folder to --records too; otherwise remove the link"
             if unreadable["reason"] == _UNFOLLOWED_LINK
+            else f"allow the gate to enter {unreadable['path']}, or move it out of "
+            "the folders given to --records"
+            if unreadable["reason"] == _UNENTERED_FOLDER
             else f"check that {unreadable['path']} is a record written by "
             "llm-preflight attest, or leave it out of --records"
         )
@@ -1484,6 +1488,8 @@ def _record_files(
                     for link in sorted(Path(folder, n) for n in others)
                     if _leads_elsewhere(link, searched)
                 ]
+                if any(_is_off_limits(Path(folder, n)) for n in others):
+                    found.append((Path(folder), _UNENTERED_FOLDER))
             files.sort()
             found += [
                 (Path(exc.filename), f"it cannot be listed ({exc.strerror})")
@@ -1506,7 +1512,23 @@ def _record_files(
                 found.append((item, "it resolves outside the MCP workspace"))
             else:
                 found.append((item, None))
-    return found
+    # Folders given to --records can overlap; name each problem once.
+    named: dict[tuple[str, str | None], tuple[Path, str | None]] = {}
+    for path, error in found:
+        place = os.path.join(os.path.realpath(path.parent), path.name)
+        named.setdefault((place, error), (path, error))
+    return list(named.values())
+
+
+def _is_off_limits(path: Path) -> bool:
+    """Whether the system refuses to say what a listed entry is."""
+    try:
+        os.lstat(path)
+    except PermissionError:
+        return True
+    except OSError:
+        pass
+    return False
 
 
 def _leads_elsewhere(path: Path, searched: Sequence[Path]) -> bool:

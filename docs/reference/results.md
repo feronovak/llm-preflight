@@ -551,7 +551,9 @@ with no credentials and no provider request, and reads each record file and
 every `*.preflight.json` under each directory. It never follows a linked folder
 there: when a link that is not to a file leads out of the given directories,
 broken or not, the decision is `undecided` with `record_error`, also when its
-target holds no records.
+target holds no records. The same holds for a link to a file the gate may not
+reach, and for a folder that can be listed but not entered when the system
+refuses to describe an entry in it that is not a `*.preflight.json` file.
 
 | Field | Meaning |
 |---|---|

@@ -7141,21 +7141,28 @@ def test_pricing_refresh_write_saves_tiers_and_the_config_loads(
     assert "prices by prompt size changed" in capsys.readouterr().out
 
 
+@pytest.mark.parametrize(
+    ("model_id", "listed", "saved"),
+    [("openai/long", "0.000004", 4), ("google/gemini-x", "0.000000375", 1.375)],
+)
 def test_pricing_refresh_write_saves_the_write_rate_and_the_config_loads(
-    monkeypatch, tmp_path, capsys
+    model_id, listed, saved, monkeypatch, tmp_path, capsys
 ):
     config = tmp_path / "benchmark.json"
-    config.write_text(
-        '{"prompt":"ok","models":[{"provider":"openrouter","model":"openai/long",'
-        '"input_cost_per_million":1,"output_cost_per_million":2,'
-        '"pricing_metadata":{"source":"live catalog"}}]}'
-    )
+    row = {
+        "provider": "openrouter",
+        "model": model_id,
+        "input_cost_per_million": 1,
+        "output_cost_per_million": 2,
+        "pricing_metadata": {"source": "live catalog"},
+    }
+    config.write_text(json.dumps({"prompt": "ok", "models": [row]}))
     pricing = {
         "prompt": "0.000001",
         "completion": "0.000002",
-        "input_cache_write": "0.000004",
+        "input_cache_write": listed,
     }
-    listing = {"data": [{"id": "openai/long", "pricing": pricing}]}
+    listing = {"data": [{"id": model_id, "pricing": pricing}]}
     monkeypatch.setattr("llm_preflight.catalog._get_json", lambda *a, **k: listing)
     monkeypatch.setattr(
         sys, "argv", ["llm-preflight", "pricing-refresh", str(config), "--write"]
@@ -7164,7 +7171,7 @@ def test_pricing_refresh_write_saves_the_write_rate_and_the_config_loads(
     cli.main()
 
     (model,) = load_config(config)["models"]
-    assert model["cache_write_input_cost_per_million"] == 4
+    assert model["cache_write_input_cost_per_million"] == pytest.approx(saved)
     assert "cache-write price changed" in capsys.readouterr().out
 
 

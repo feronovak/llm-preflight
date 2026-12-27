@@ -162,6 +162,21 @@ def test_mistral_large_4_starter_passes_its_own_budget_check(monkeypatch):
     plan.check_budget(starter)
 
 
+@pytest.mark.parametrize(
+    "model, adapter",
+    [
+        ("gpt-5.6-cyber", "openai_responses"),
+        ("gpt-6.2-cyber", "openai_responses"),
+        ("gpt-6-cyber", None),
+    ],
+)
+def test_responses_only_models_get_the_responses_adapter(model, adapter):
+    starter = _provider_starter_config("openai", model, "OPENAI_API_KEY")
+
+    assert starter["models"][0].get("adapter") == adapter
+    plan.check_budget(starter)
+
+
 def test_every_bundled_priced_starter_fits_its_cost_cap():
     over = []
     for provider, model in PUBLIC_PRICING:

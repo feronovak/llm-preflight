@@ -635,3 +635,65 @@ def test_attest_force_with_config_replaces_a_record_beside_an_odd_recorded_confi
     )
 
     assert code == 0, err
+
+
+@pytest.mark.parametrize("kind", ["prompt_file", "env_file", "image"])
+def test_attest_force_never_replaces_a_file_named_through_a_missing_folder(
+    monkeypatch, capsys, tmp_path, kind
+):
+    """A run resolves a named path before it opens it."""
+    name = {"prompt_file": "greet.txt", "env_file": "top.env", "image": "top.png"}[kind]
+    named = f"missing/../{name}"
+    config = {**CONFIG}
+    if kind == "prompt_file":
+        config["prompts"] = [{"name": "greet", "prompt_file": named}]
+    elif kind == "env_file":
+        config["env_file"] = named
+    else:
+        config["request"] = {
+            "input_images": [{"path": named, "mime_type": "image/png"}]
+        }
+    (tmp_path / "top.png").write_bytes(_png(1))
+    (tmp_path / "top.env").write_text("EXAMPLE_SETTING=1\n")
+    _write(tmp_path, config)
+    result = _ran(monkeypatch, capsys, tmp_path)
+
+    _assert_keeps(monkeypatch, capsys, result, name)
+
+
+@pytest.mark.parametrize(
+    ("name", "role"),
+    [
+        ("greet.txt", "a file the benchmark config names"),
+        ("benchmark.json", "the benchmark config"),
+        ("result", "the result itself"),
+    ],
+)
+def test_attest_force_never_replaces_a_file_reached_through_a_missing_folder(
+    monkeypatch, capsys, tmp_path, name, role
+):
+    """Writing the record would create the folder and reach the file."""
+    _write(tmp_path, CONFIG)
+    result = _ran(monkeypatch, capsys, tmp_path)
+    target = result if name == "result" else tmp_path / name
+    before = target.read_bytes()
+    output = f"missing/../{target.relative_to(tmp_path) if name == 'result' else name}"
+
+    code, err = _attest(monkeypatch, capsys, result, "--output", output)
+
+    assert code == 2
+    assert f"is {role}; refusing to replace it" in err
+    assert target.read_bytes() == before
+    assert not (tmp_path / "missing").exists()
+
+
+def test_attest_force_checks_every_name_beside_one_that_cannot_be_resolved(
+    monkeypatch, capsys, tmp_path
+):
+    path = _write(tmp_path, CONFIG)
+    result = _ran(monkeypatch, capsys, tmp_path)
+    (tmp_path / "loop").symlink_to("loop")
+    odd = {name: {"env_file": name} for name in ("\0", "loop", "n" * 5000)}
+    _change(path, lambda c: c.update(environments=odd, env_file="greet.txt"))
+
+    _assert_keeps(monkeypatch, capsys, result, "greet.txt")

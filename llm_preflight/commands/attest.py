@@ -50,7 +50,7 @@ def attest_main(argv: list[str]) -> None:
         environ=os.environ,
         today=retirement_data.today_utc(),
     )
-    if output.exists():
+    if _writes_over(output):
         _refuse_replacing_config(output, args.config, recorded)
     common.write_json(output, record, force=args.force)
     if args.json:
@@ -71,8 +71,18 @@ def attest_main(argv: list[str]) -> None:
 
 
 def _refuse_replacing(output: Path, source: Path | None, role: str) -> None:
-    if source and output.exists() and source.exists() and output.samefile(source):
+    if not source:
+        return
+    target = _writes_over(output)
+    if target and source.exists() and target.samefile(source):
         raise ValueError(f"{output} is {role}; refusing to replace it")
+
+
+def _writes_over(output: Path) -> Path | None:
+    """The existing file that writing `output` reaches, if any. The write creates
+    missing folders, so a `..` after one still reaches a file."""
+    target = Path(os.path.realpath(output))
+    return target if target.exists() else None
 
 
 def _refuse_replacing_config(
@@ -100,7 +110,18 @@ def _refuse_replacing_named(output: Path, config: Path) -> None:
         if is_network_path(str(path)) and not network_output:
             continue
         with contextlib.suppress(OSError):
-            _refuse_replacing(output, path, "a file the benchmark config names")
+            _refuse_replacing(
+                output, _resolved(path), "a file the benchmark config names"
+            )
+
+
+def _resolved(path: Path) -> Path | None:
+    """The file a run opens for `path`, which it resolves first; None if it cannot
+    be resolved."""
+    try:
+        return path.resolve()
+    except (OSError, RuntimeError, ValueError):
+        return None
 
 
 def _files_named_by(config: Path) -> list[Path]:

@@ -1,12 +1,13 @@
 """Request refusals that are read from the models data."""
 
+import base64
 import json
 import sys
 from datetime import date, datetime, timezone
 
 import pytest
 
-from llm_preflight import call_sites, cli, model_data, retirements
+from llm_preflight import call_sites, cli, mcp, model_data, retirements
 from llm_preflight.client import (
     claude_behaviour,
     create_client,
@@ -339,3 +340,95 @@ def test_refusal_names_every_swap_of_the_plan(
         "replacing claude-opus-4-5-20251101 with claude-opus-5-6, "
         "claude-sonnet-4-5-20250929 with claude-sonnet-5-6: " in error
     )
+
+
+def _thinking(config):
+    return {"generationConfig": {"thinkingConfig": config}}
+
+
+_ARGON = ("gemini", "gemini-4-argon")
+_GLM = ("zai", "glm-5.3")
+_PNG = base64.b64decode(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJ"
+    "AAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+)
+_POSITIVE_LIMIT = "Gemini 4 needs request.max_output_tokens to be a positive whole"
+
+
+@pytest.mark.parametrize(
+    "route,request_settings,message",
+    [
+        (
+            _ARGON,
+            {"provider_options": _thinking({"thinkingLevel": "MINIMAL"})},
+            "Gemini 4 thinkingLevel must be LOW, MEDIUM, HIGH",
+        ),
+        (
+            _ARGON,
+            {"provider_options": _thinking("LOW")},
+            "Gemini 4 thinkingConfig must be an object",
+        ),
+        (
+            _ARGON,
+            {"max_output_tokens": 100_000},
+            "Gemini 4 synchronous output is limited to 65536 tokens",
+        ),
+        (_ARGON, {"max_output_tokens": 0}, _POSITIVE_LIMIT),
+        (
+            _ARGON,
+            {"provider_options": {"cachedContent": "cachedContents/x"}},
+            "Gemini 4 supports implicit caching only",
+        ),
+        (
+            _GLM,
+            {"provider_options": {"reasoning_effort": "medium"}},
+            "GLM-5.3 reasoning effort must be low, high, or max",
+        ),
+        (
+            _GLM,
+            {"input_images": [{"path": "shot.png", "mime_type": "image/png"}]},
+            "GLM-5.3 is text-only; remove input_images",
+        ),
+    ],
+)
+def test_client_refusal_is_reported_before_a_run(
+    tmp_path, monkeypatch, capsys, route, request_settings, message
+):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "shot.png").write_bytes(_PNG)
+    provider, model = route
+    path = tmp_path / "bench.json"
+    path.write_text(
+        json.dumps(
+            {
+                "prompt": "hi",
+                "models": [{"provider": provider, "model": model}],
+                "max_requests": 99,
+                "request": request_settings,
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    def unexpected_transport(*args, **kwargs):
+        pytest.fail("a refused request must not be sent")
+
+    monkeypatch.setattr("llm_preflight.client.open_public_url", unexpected_transport)
+
+    for arguments in (["--dry-run"], []):
+        assert _cli(monkeypatch, path, *arguments) == 2
+        assert message in capsys.readouterr().err
+    assert _cli(monkeypatch, path, "--doctor") == 1
+    assert message in capsys.readouterr().out
+    response = mcp._response(
+        {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {"name": "validate_config", "arguments": {"config": path.name}},
+        },
+        tmp_path,
+    )
+    report = response["result"]["structuredContent"]
+    assert report["ok"] is False
+    assert message in json.dumps(report["checks"])

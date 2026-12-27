@@ -1378,6 +1378,13 @@ def _user_seconds():
         (".json", lambda n: (_BACKSLASH + '"') * n, 20_000),
         (".toml", lambda n: (_BACKSLASH + '"') * n, 20_000),
         (".toml", lambda n: '"gpt-4".' * n + "a = 1", 10_000),
+        (
+            ".js",
+            lambda n: (
+                "(" * n + "[" + '"gpt-4",' * n + '"b"]' + ")" * n + ".includes(m)"
+            ),
+            4_000,
+        ),
     ],
     ids=[
         "script-regex-class",
@@ -1393,6 +1400,7 @@ def _user_seconds():
         "json-quotes",
         "toml-quotes",
         "toml-dotted",
+        "script-list-parens",
     ],
 )
 def test_naming_hostile_input_takes_linear_time(
@@ -2020,6 +2028,13 @@ def test_a_comment_in_a_python_list_that_does_not_parse_hides_nothing(tmp_path, 
         '[(("gpt-4"))].includes(m);',
         '[("gpt-4" as const)].includes(m);',
         '([("gpt-4")] as const).includes(m);',
+        '(["gpt-4"]).includes(m);',
+        '((["gpt-4"])).includes(m);',
+        '(([("gpt-4")])).includes(m);',
+        '(((["gpt-4", "b"]))).indexOf(m);',
+        '((["gpt-4"] as const)).includes(m);',
+        '((["gpt-4"]) as const).includes(m);',
+        '(["gpt-4"] as const\n satisfies M[]).includes(m);',
     ],
 )
 def test_a_parenthesized_id_in_a_comparison_is_not_swapped(text):
@@ -2037,6 +2052,15 @@ def test_a_parenthesized_id_in_a_comparison_is_not_swapped(text):
         '[pick("gpt-4")].includes(m);',
         '[("gpt-4") || d].includes(m);',
         'create(("gpt-4"));',
+        'c.create(("gpt-4"));',
+        'P.set(("gpt-4"));',
+        'P.get(("gpt-4") || d);',
+        'P.get(d, ("gpt-4"));',
+        'P[pick("gpt-4")];',
+        'x = c ? ("gpt-4") : d;',
+        'x = {model: ("gpt-4")};',
+        '((["gpt-4"])).forEach(run);',
+        'run((["gpt-4"])).includes(m);',
     ],
 )
 def test_a_parenthesized_id_that_is_passed_on_is_still_swapped(text):
@@ -2047,6 +2071,36 @@ def test_a_parenthesized_id_that_is_passed_on_is_still_swapped(text):
 
 def test_only_the_used_id_beside_a_compared_list_is_swapped():
     text = 'if ([("gpt-4"), "b"].includes(m)) run("gpt-4");'
+
+    spans, *_ = retirement_pr._id_spans(text, ".ts")
+
+    assert [start for found in spans.values() for start, _ in found] == [
+        text.rindex("gpt-4")
+    ]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        'P[("gpt-4")];',
+        'P[(("gpt-4"))];',
+        'P.get(("gpt-4"));',
+        'P.get(("gpt-4" as M), d);',
+        'P.get(("gpt-4") as M);',
+        'P.set(("gpt-4"), 1);',
+        'Object.hasOwn(P, ("gpt-4"));',
+        'x = {[("gpt-4")]: 1};',
+    ],
+)
+def test_a_parenthesized_key_or_lookup_is_not_swapped(text):
+    spans, named, _ = retirement_pr._id_spans(text, ".ts")
+
+    assert not any(spans.values())
+    assert named == {(1, "gpt-4")}
+
+
+def test_only_the_used_id_beside_a_parenthesized_key_is_swapped():
+    text = 'P[("gpt-4")] = make(("gpt-4"));'
 
     spans, *_ = retirement_pr._id_spans(text, ".ts")
 

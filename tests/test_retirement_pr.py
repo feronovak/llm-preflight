@@ -1527,6 +1527,26 @@ def test_a_parenthesized_id_in_a_compared_list_is_kept_and_listed(
     assert _why(result, "p.js") == ["not_used_as_model"]
 
 
+@pytest.mark.parametrize(
+    "text",
+    [
+        'const x = P[("gpt-4o")];\n',
+        'const x = P.get(("gpt-4o"));\n',
+        'const x = {[("gpt-4o")]: 1};\n',
+        'const x = (([("gpt-4o")])).includes(m);\n',
+    ],
+    ids=["index", "get", "computed-key", "list"],
+)
+def test_a_wrapped_key_lookup_or_list_is_kept_and_listed(
+    rows, spend, tmp_path, monkeypatch, capsys, text
+):
+    clean = _clean(tmp_path, {"p.js": text})
+    result = _prepare(monkeypatch, capsys, clean, config=None)
+    assert (clean / "p.js").read_text() == text
+    assert not result["swaps"]
+    assert _why(result, "p.js") == ["not_used_as_model"]
+
+
 def test_kept_key_does_not_block_the_contract(rows, spend, repo, monkeypatch, capsys):
     (repo / "p.py").write_text('P = {"gpt-4.1": 30}\n', encoding="utf-8")
     result = _prepare(monkeypatch, capsys, repo)

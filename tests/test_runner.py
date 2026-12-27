@@ -23,7 +23,12 @@ from llm_preflight.config import (
 from llm_preflight.contracts import check_contract, provenance
 from llm_preflight.decision import build_decision, result_failed
 from llm_preflight.plan import check_budget, estimate_budget
-from llm_preflight.reporting import _failed_tests, console_report, report
+from llm_preflight.reporting import (
+    _failed_tests,
+    console_report,
+    executive_summary,
+    report,
+)
 from llm_preflight.runner import (
     _profile_progress_callback,
     benchmark_run_lock,
@@ -4233,6 +4238,56 @@ def test_dearer_tier_result_is_never_complete(monkeypatch, finish_reason, warmup
     assert all(sample["unpriced_tier"] for sample in model["samples"])
     if warmups:
         assert model["warmup_summary"]["cost_coverage"]["missing_price_requests"] == 1
+
+
+@pytest.mark.parametrize(
+    "model_id,provider_options,named",
+    [
+        ("vendor/model:nitro", {}, True),
+        ("vendor/model:NITRO", {}, True),
+        ("vendor/model", {"service_tier": "priority"}, False),
+    ],
+)
+def test_report_names_the_nitro_suffix_as_the_cause(
+    monkeypatch, model_id, provider_options, named
+):
+    result, _ = _run_over_stubbed_transport(
+        monkeypatch,
+        model={"provider": "openrouter", "model": model_id},
+        request={"provider_options": provider_options},
+    )
+
+    lines = executive_summary(result)
+
+    cost = next(line for line in lines if line.startswith("- Estimated cost:"))
+    assert "no price is known for the service tier" in cost
+    assert ("`:nitro` model suffix" in cost) is named
+
+
+@pytest.mark.parametrize("base_url", ["https://[REDACTED]/v1", None, 7])
+def test_report_reads_a_saved_route_it_cannot_parse(monkeypatch, base_url):
+    result, _ = _run_over_stubbed_transport(
+        monkeypatch,
+        model={"provider": "openrouter", "model": "vendor/model:nitro"},
+    )
+    result["models"][0].update(provider="openai_compatible", base_url=base_url)
+
+    lines = executive_summary(result)
+
+    assert any("no price is known for the service tier" in line for line in lines)
+
+
+def test_nitro_result_is_never_complete(monkeypatch):
+    result, sent = _run_over_stubbed_transport(
+        monkeypatch,
+        model={"provider": "openrouter", "model": "vendor/model:nitro"},
+    )
+
+    model = result["models"][0]
+    assert sent[0]["model"] == "vendor/model:nitro"
+    assert result["cost_confidence"] == "unknown"
+    assert model["summary"]["estimated_cost_usd"] is None
+    assert all(sample["unpriced_tier"] for sample in model["samples"])
 
 
 @pytest.mark.parametrize(

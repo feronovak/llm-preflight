@@ -120,8 +120,8 @@ Some settings leave both figures unknown, and a run with
 - hosted search or other tools the provider runs, with fees or input that cannot
   be known: a `tools` entry that is not your own function, `web_search_options`,
   `search_parameters`, `enable_search`, `plugins`, `mcp_servers` or
-  `data_sources` in `request.provider_options`, or an OpenRouter model ending in
-  `:online`. `search_parameters` counts as not set only when it is absent, `null`
+  `data_sources` in `request.provider_options`, or the `:online` suffix on an
+  OpenRouter model. `search_parameters` counts as not set only when it is absent, `null`
   or has `"mode": "off"`, since an empty object can search. `web_search_options`
   counts whenever it is not `null`. The others count as not set when empty or
   `false`;
@@ -133,8 +133,18 @@ Some settings leave both figures unknown, and a run with
   model's own prices are those of that tier, name it in
   `pricing_metadata.service_tier`, for example `"priority"`, and the cost is
   known;
+- the `:nitro` suffix on an OpenRouter model, which can be served from a
+  priority endpoint at its own price. Results of such a run report no cost. If
+  the model's own prices are the priority ones, set
+  `pricing_metadata.service_tier` to `"priority"` and the cost is known.
+  Sending `service_tier: "default"` does not lift this: the cost stays unknown,
+  with standard or priority prices;
 - a model whose `pricing_metadata.service_tier` names a tier other than
-  standard, when the request does not send that tier.
+  standard, when the request does not send that tier. A `:nitro` suffix counts as
+  asking for `priority`.
+
+An OpenRouter model here is one on `provider: openrouter`, or with a `base_url`
+on `openrouter.ai` or one of its subdomains. A suffix counts in any letter case.
 
 The refusal names the setting, except on a native text route (`moonshot`,
 `minimax`, `mistral`, `meta`, `cohere`, `foundry` or `bedrock`) for

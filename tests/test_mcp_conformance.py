@@ -7,6 +7,7 @@ coverage test instead of being silently skipped.
 
 import json
 import operator
+import re
 import shutil
 from datetime import date
 from pathlib import Path
@@ -16,6 +17,7 @@ import pytest
 
 from llm_preflight import mcp, mcp_schema
 from llm_preflight.attestation import attest_result
+from llm_preflight.commands.gate import gate_main
 
 SUPPORTED_KEYWORDS = {
     "type",
@@ -229,6 +231,16 @@ def test_every_tool_schema_is_a_top_level_object_using_only_supported_keywords()
             schema = tool[key]
             assert schema["type"] == "object", (name, key)
             assert schema_keywords(schema) <= SUPPORTED_KEYWORDS, (name, key)
+
+
+def test_gate_tool_names_only_flags_the_gate_command_has(capsys):
+    flag = re.compile(r"(?<![\w-])--[a-z][a-z-]*")
+    named = set(flag.findall(json.dumps(_tools()["gate"]["inputSchema"])))
+    with pytest.raises(SystemExit):
+        gate_main(["--help"])
+
+    assert named
+    assert named <= set(flag.findall(capsys.readouterr().out))
 
 
 def test_every_tool_result_validates_against_its_output_schema(tmp_path):

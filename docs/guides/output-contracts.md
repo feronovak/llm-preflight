@@ -305,11 +305,18 @@ If the integration declares callable tools, add canonical `tools` entries with
 rejects names and JSON Schema features that are not portable in this local
 subset. It validates declarations only; it does not exercise a tool call.
 
-Top-level `tools` entries stay local and are never sent to a provider. Only
-`request.provider_options.tools` is forwarded, on the generic, Anthropic and
-Gemini routes and non-`openai` Responses routes (native routes, including `provider: openai` with Responses, refuse it, and so do `moonshot`, `minimax`, `mistral`, `meta` and `cohere`; `zai`, `deepseek` and `qwen` accept it at dry run), so a model that answers in text is
-still checked. Preflight reads text only and never runs tools: a response that
-returns a tool call fails as a request error, even when it also carries text.
+Top-level `tools` entries stay local and are never sent to a provider.
+`request.provider_options` is different. The `moonshot`, `minimax`, `mistral`,
+`meta`, `cohere`, `foundry` and `bedrock` routes, and `provider: openai` with
+`adapter: openai_responses`, refuse these keys there before any request,
+whatever their value: `tools`, `functions`, `web_search_options`,
+`search_parameters`, `enable_search`, `plugins`, `mcp_servers` and
+`data_sources`. Other routes forward `provider_options.tools`, among them the
+generic, `anthropic` and `gemini` routes, `openai` Chat Completions, `zai`,
+`deepseek`, `qwen` and Responses on a provider other than `openai`, so a model
+that answers in text is still checked. Preflight reads text only and never runs
+tools: a response that returns a tool call fails as a request error, even when
+it also carries text.
 
 A prompt without its own `validation` takes the top-level one, also when it is
 run with `--tests` or listed in `profiles`. Write `"validation": {}` on a prompt

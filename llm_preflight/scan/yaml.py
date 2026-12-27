@@ -179,7 +179,7 @@ _NO_VALUE = re.compile(r"(?:[ \t]*(?:(?P<mark>[-?:])|[&!][^\s\[\]{},]*)(?!\S))+"
 
 # In a line with its templates as letters: a key that begins with one and runs to
 # its colon, and a list marker after one, as in `{{ if x }}  - k:`.
-_UNBROKEN_KEY = re.compile(r"x(?:[^ \t:]|:(?=\S))*[ \t]*:(?!\S)")
+_UNBROKEN_KEY = re.compile(r"x[^ \t:]*(?::(?=\S)[^ \t:]*)*[ \t]*:(?!\S)")
 _PAST_TEMPLATE_MARKER = re.compile(r"x[x \t]*[-?](?!\S)")
 
 

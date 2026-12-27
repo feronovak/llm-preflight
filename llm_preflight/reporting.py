@@ -801,9 +801,7 @@ def executive_summary(result: dict[str, Any]) -> list[str]:
         )
     ]
     preset_unpriced = sum(map(has_openrouter_preset, tier_unpriced))
-    nitro_unpriced = any(
-        has_openrouter_suffix(item, "nitro") for item in tier_unpriced
-    )
+    nitro_unpriced = any(has_openrouter_suffix(item, "nitro") for item in tier_unpriced)
     openrouter_unpriced = any(map(on_openrouter, tier_unpriced))
     unavailable_reason = (
         "legacy cost completeness is unverified"

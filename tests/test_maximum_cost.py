@@ -1487,9 +1487,11 @@ def test_own_write_rate_on_a_bundled_row_without_one_is_trusted():
 
     assert longer_cache_settings(model, config["request"]) == []
     # The owner's rate is above input, so it still raises the maximum.
+    unwritten = _sonnet_config()
+    del unwritten["request"]["provider_options"]
     assert (
         check_budget(config)["maximum_estimated_cost_usd"]
-        > check_budget(_sonnet_config())["maximum_estimated_cost_usd"]
+        > check_budget(unwritten)["maximum_estimated_cost_usd"]
     )
     assert estimate_sample_cost(writes, model) == pytest.approx(0.004)
 
@@ -1514,7 +1516,242 @@ def test_a_bundled_null_write_rate_states_none():
     (model,) = resolve_models(config)
 
     assert longer_cache_settings(model, config["request"]) == []
-    assert check_budget(config)["maximum_estimated_cost_usd"] is not None
+    _assert_cost_unknown(config)
+
+
+# Every bundled row of a provider that bills a write above input but states no rate.
+UNRATED_WRITE_ROWS = sorted(
+    key
+    for key, row in pricing.BUNDLED_PRICES.items()
+    if key[0] in ("anthropic", "qwen")
+    and row.get("cache_write_input_cost_per_million") is None
+)
+
+
+def _write_request(place, ttl):
+    control = {**_CONTROL, **({"ttl": ttl} if ttl else {})}
+    if place == "top":
+        return {"provider_options": {"cache_control": control}}
+    if place == "tool":
+        tool = {"type": "function", "function": {"name": "f"}, "cache_control": control}
+        return {"provider_options": {"tools": [tool]}}
+    return {"system_prompt": [{"type": "text", "text": "x", "cache_control": control}]}
+
+
+def _row_config(provider, model_id, request, **model):
+    config = _config({"max_output_tokens": 10, **request}, output_rate=0)
+    config["models"] = [{"provider": provider, "model": model_id, **model}]
+    return config
+
+
+@pytest.mark.parametrize(("provider", "model_id"), UNRATED_WRITE_ROWS)
+def test_a_requested_write_without_a_rate_is_unknown(provider, model_id):
+    # Alibaba ignores a mark on a tool definition.
+    places = ("top", "system") if provider == "qwen" else ("top", "tool", "system")
+    for place in places:
+        for ttl in (None, "5m", "1h"):
+            config = _row_config(provider, model_id, _write_request(place, ttl))
+            budget = estimate_budget(config)
+
+            assert budget["estimated_cost_usd"] is None, (place, ttl)
+            assert budget["maximum_estimated_cost_usd"] is None, (place, ttl)
+
+
+@pytest.mark.parametrize(
+    ("provider", "model_id", "place", "setting"),
+    [
+        (*row, place, setting)
+        for row in (("anthropic", "claude-sonnet-5-5"), ("qwen", "qwen4-max"))
+        for place, setting in (
+            ("top", "request.provider_options.cache_control"),
+            ("tool", "request.provider_options.tools"),
+            ("system", "request.system_prompt"),
+        )
+        if (row[0], place) != ("qwen", "tool")
+    ],
+)
+def test_a_requested_write_without_a_rate_is_refused_under_a_cost_limit(
+    provider, model_id, place, setting
+):
+    config = _row_config(provider, model_id, _write_request(place, None))
+
+    with pytest.raises(ValueError, match="cannot enforce") as refusal:
+        check_budget(config)
+    message = str(refusal.value)
+    assert f"the cache write in {setting}" in message
+    assert repr(model_id) in message
+    assert "keep the request from writing" in message
+    for key in ("input", "output", "cache_write_input"):
+        assert f"{key}_cost_per_million" in message
+
+
+_SESSION_CACHE = {"x-dashscope-session-cache": "enable"}
+_PART = {"type": "text", "text": "x", "prompt_cache_breakpoint": {"mode": "explicit"}}
+
+
+@pytest.mark.parametrize(
+    ("request_options", "model", "setting"),
+    [
+        (
+            {"provider_options": {"prompt_cache_options": {"mode": "implicit"}}},
+            {},
+            "request.provider_options.prompt_cache_options",
+        ),
+        ({"system_prompt": [_PART]}, {}, "request.system_prompt"),
+        (
+            {"provider_options": {"prompt_cache_options": {}}},
+            {"adapter": "openai_responses"},
+            "request.provider_options.prompt_cache_options",
+        ),
+        (
+            {"provider_options": {"prompt_cache_options": {"ttl": "5m"}}},
+            {"adapter": "openai_responses"},
+            "request.provider_options.prompt_cache_options",
+        ),
+        (
+            {},
+            {"adapter": "openai_responses", "headers": _SESSION_CACHE},
+            "the x-dashscope-session-cache header",
+        ),
+        (
+            {},
+            {
+                "adapter": "openai_responses",
+                "headers": {"X-DashScope-Session-Cache": "Enable"},
+            },
+            "the x-dashscope-session-cache header",
+        ),
+    ],
+    ids=[
+        "cache-options",
+        "breakpoint",
+        "responses-empty",
+        "responses-no-mode",
+        "header",
+        "header-any-case",
+    ],
+)
+def test_qwen_cache_options_breakpoint_and_session_header_ask_for_a_write(
+    request_options, model, setting
+):
+    config = _row_config("qwen", "qwen4-max", request_options, **model)
+
+    _assert_cost_unknown(config)
+    with pytest.raises(ValueError, match=f"the cache write in {setting}"):
+        check_budget(config)
+
+
+@pytest.mark.parametrize(
+    ("provider", "model_id", "request_options", "model"),
+    [
+        ("anthropic", "claude-sonnet-5-5", {}, {}),
+        (
+            "anthropic",
+            "claude-sonnet-5-5",
+            {"provider_options": {"cache_control": None}},
+            {},
+        ),
+        (
+            "anthropic",
+            "claude-sonnet-5-5",
+            {
+                "provider_options": {
+                    "tools": [
+                        {
+                            "name": "f",
+                            "input_schema": {
+                                "properties": {"cache_control": {"type": "string"}}
+                            },
+                        }
+                    ]
+                }
+            },
+            {},
+        ),
+        ("qwen", "qwen4-max", {"provider_options": {"prompt_cache_options": {}}}, {}),
+        ("qwen", "qwen4-max", {}, {"headers": _SESSION_CACHE}),
+        ("qwen", "qwen4-max", _write_request("tool", "1h"), {}),
+        (
+            "qwen",
+            "qwen4-max",
+            {"provider_options": {"prompt_cache_options": {"ttl": "5m"}}},
+            {},
+        ),
+        (
+            "qwen",
+            "qwen4-max",
+            {"provider_options": {"prompt_cache_options": {"mode": "explicit"}}},
+            {},
+        ),
+        (
+            "qwen",
+            "qwen4-max",
+            {"provider_options": {"prompt_cache_options": {"mode": "explicit"}}},
+            {"adapter": "openai_responses"},
+        ),
+    ],
+    ids=[
+        "no-marker",
+        "null",
+        "tool-parameter",
+        "empty-options",
+        "chat-header",
+        "qwen-tool-mark",
+        "chat-ttl-only",
+        "chat-explicit",
+        "responses-explicit",
+    ],
+)
+def test_requests_that_cannot_write_keep_their_cost(
+    provider, model_id, request_options, model
+):
+    _assert_cost_known(_row_config(provider, model_id, request_options, **model))
+
+
+@pytest.mark.parametrize(
+    ("provider", "model_id"),
+    [("openai", "gpt-5.5"), ("minimax", "MiniMax-M4"), ("deepseek", "deepseek-flash")],
+)
+def test_models_without_a_write_surcharge_keep_their_cost(provider, model_id):
+    plain = _row_config(provider, model_id, {})
+    marked = _row_config(
+        provider, model_id, {"system_prompt": [{"type": "text", "text": "x"}]}
+    )
+    marked["request"]["system_prompt"][0]["cache_control"] = _CONTROL
+
+    _assert_cost_known(plain)
+    _assert_cost_known(marked)
+
+
+@pytest.mark.parametrize(
+    ("provider", "model_id", "rates"),
+    [
+        (
+            "anthropic",
+            "claude-sonnet-5-5",
+            {"cache_write_input_cost_per_million": 4},
+        ),
+        (
+            "qwen",
+            "qwen4-max",
+            {
+                "input_cost_per_million": 1,
+                "output_cost_per_million": 2,
+                "cache_write_input_cost_per_million": 3,
+            },
+        ),
+        (
+            "anthropic",
+            "claude-sonnet-5-5",
+            {"input_cost_per_million": 1, "output_cost_per_million": 2},
+        ),
+    ],
+    ids=["write-rate-alone", "all-rates", "own-price-without-write-rate"],
+)
+def test_owner_write_rate_keeps_the_cost_known(provider, model_id, rates):
+    _assert_cost_known(
+        _row_config(provider, model_id, _write_request("top", "1h"), **rates)
+    )
 
 
 TIER_ENDINGS = ["priority", "fast", "turbo", "highspeed", "prime", "flex", "ultrafast"]

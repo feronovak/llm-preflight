@@ -47,6 +47,10 @@ _ENV_ENTRY = re.compile(
     rf"(?P<value>{STRING}|[^\s#\"']+(?=[ \t\r]*$|[ \t]+#))",
     re.MULTILINE,
 )
+_ENV_ITEM = re.compile(r"[\w.:/@-]+")
+_ENV_LIST = re.compile(
+    rf"{_ENV_ITEM.pattern}(?:[ \t]*,[ \t]*{_ENV_ITEM.pattern})+(?:[ \t]*,)?"
+)
 _BACKTICKED = re.compile(
     r"`(?P<value>[A-Za-z0-9][A-Za-z0-9._:/-]*)" + DATE_SUFFIX + "`"
 )
@@ -145,6 +149,11 @@ def _env_hits(text: str) -> Iterator[Hit]:
     """The values of an env template; one under another key has no key here."""
     for entry in _ENV_ENTRY.finditer(text):
         key = entry["key"] if is_model_key(entry["key"]) else ""
+        listed = _ENV_LIST.fullmatch(entry["value"].strip("\"'").strip())
+        if listed and not marks_secret(entry["key"]):
+            for item in _ENV_ITEM.finditer(text, *entry.span("value")):
+                yield Hit(*item.span(), item[0], key)
+            continue
         if entry["value"][0] in "\"'":
             yield quoted_hit(entry.start("value"), entry["value"], key)
         else:
@@ -241,15 +250,16 @@ _SCRIPT_COMMENT = re.compile(r"[\"'`]|//|/\*")
 _SCRIPT_QUOTED = re.compile(_SCRIPT_STRING)
 _SCRIPT_ENV = re.compile(r"(?:process|import\.meta)\.env(?:\.\w+|\[[^\]]*\])")
 # One operand: a string, or a name with what is looked up or called on it.
-# What is in the brackets is short and not nested, so that a try costs little.
+# What is in the brackets is short, with calls one deep, so that a try costs little.
 _SCRIPT_OPERAND = re.compile(
-    rf"(?P<string>{_SCRIPT_STRING})|[A-Za-z_$][\w$]*"
+    rf"(?P<string>{_SCRIPT_STRING})|-?[0-9][\w.]*|!*[A-Za-z_$][\w$]*"
     r"(?:\??\.[A-Za-z_$][\w$]*"
-    r"|(?:\?\.)?(?:\([^()\n]{0,100}\)|\[[^\[\]\n]{0,100}\])){0,12}"
+    r"|(?:\?\.)?(?:\([^()\n]{0,100}(?:\([^()\n]{0,100}\)[^()\n]{0,100}){0,4}\)"
+    r"|\[[^\[\]\n]{0,100}\])){0,12}"
 )
-_SCRIPT_STEP = re.compile(r"\|\||\?\?|\?(?![.?])|:|===|!==|==|!=")
+_SCRIPT_STEP = re.compile(r"\|\||&&|\?\?|\?(?![.?])|:|===|!==|==|!=|[<>]=?")
 # What after a string shows that it is only a part of the value.
-_SCRIPT_PART = ("+", ".", "[", "(", "&&", "?.", "<", ">")
+_SCRIPT_PART = ("+", ".", "[", "(", "?.")
 # One item of a list, with the brackets in it followed four deep. Each character
 # is read one way only, so an item that does not end is given up in linear time;
 # a `//` comment therefore always runs to the end of its line.
@@ -348,11 +358,11 @@ def _expression_strings(
             known = not secret or is_bundled(string[1:-1])
             if whole and known and not compared and len(string) > 2:
                 found.append((start, string))
-        elif step in ("||", "??"):
+        elif step in ("||", "??", "&&", "<", ">", "<=", ">="):
             secret = secret or any(map(marks_secret, _NAMES.findall(operand[0])))
         if not step or (step == ":" and not branches):
             break
-        compared = step[0] in "=!"
+        compared = step[0] in "=!<>"
         branches += {"?": 1, ":": -1}.get(step, 0)
         secret = secret and step not in ("?", ":")
         position = past_script_blank(text, position + len(step))

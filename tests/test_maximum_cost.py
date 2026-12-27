@@ -126,7 +126,10 @@ def test_estimate_and_request_use_one_limit(route, request_options, sent):
 @pytest.mark.parametrize(
     "prompt,system_prompt",
     [
-        ("Привет, как у тебя дела сегодня вечером?", "Отвечай коротко."),
+        (
+            "Привет, как \N{CYRILLIC SMALL LETTER U} тебя дела сегодня вечером?",
+            "Отвечай коротко.",
+        ),
         ('{"a":[1,2,3],"b":{}}', ""),
         ("日本語の文章です", "🙂🙂🙂"),
         ("", ""),
@@ -310,7 +313,10 @@ def _maximum(request_options, **model):
     return estimate_budget(config)["maximum_estimated_cost_usd"]
 
 
-SCHEMA = {"type": "object", "properties": {"ответ": {"description": "х" * 5000}}}
+SCHEMA = {
+    "type": "object",
+    "properties": {"ответ": {"description": "\N{CYRILLIC SMALL LETTER HA}" * 5000}},
+}
 
 
 @pytest.mark.parametrize(
@@ -489,7 +495,7 @@ def test_gemini_4_says_what_the_limit_must_be(limit):
         10,
     )
 
-    with pytest.raises(ValueError, match="request.max_output_tokens"):
+    with pytest.raises(ValueError, match=r"request.max_output_tokens"):
         client.body("hi", {"max_output_tokens": limit})
 
 
@@ -1093,7 +1099,7 @@ def test_cost_limit_refusal_names_pricing_refresh():
     config = _config({"max_output_tokens": 1}, "a" * 40_000)
     config["models"] = [_saved_openrouter()]
 
-    with pytest.raises(ValueError, match="'vendor/long'.*pricing-refresh.*--write"):
+    with pytest.raises(ValueError, match=r"'vendor/long'.*pricing-refresh.*--write"):
         check_budget(config)
 
 
@@ -1112,7 +1118,7 @@ def test_cost_limit_refusal_names_pricing_refresh():
 def test_cost_limit_refusal_names_the_way_out_without_a_refresh(way_out):
     config = _config({"max_output_tokens": 1}, "a" * 40_000)
     config["models"] = [_saved_openrouter()]
-    with pytest.raises(ValueError, match='"user override".*pricing_tiers'):
+    with pytest.raises(ValueError, match=r'"user override".*pricing_tiers'):
         check_budget(config)
     config["models"] = [_saved_openrouter() | way_out]
 

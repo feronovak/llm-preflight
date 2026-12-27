@@ -116,7 +116,9 @@ def test_getenv_of_another_setting_is_not_a_reference(tmp_path):
     ],
 )
 def test_model_lists_and_keys_in_config_and_js_are_found(tmp_path, name, text, lines):
-    assert _read(tmp_path, name, text) == list(zip(lines, ["zeta-1", "zeta-2"]))
+    assert _read(tmp_path, name, text) == list(
+        zip(lines, ["zeta-1", "zeta-2"], strict=False)
+    )
     assert _found(tmp_path, name, text)["unresolved"] == []
 
 

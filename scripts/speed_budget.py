@@ -120,8 +120,12 @@ def measure(
     """
     everything = (BARE, *probes)
     rounds = [[run(probe) for probe in everything] for _ in range(runs + 1)][1:]
-    bare, *others = (statistics.median(column) * 1000 for column in zip(*rounds))
-    return bare, {probe.name: value - bare for probe, value in zip(probes, others)}
+    bare, *others = (
+        statistics.median(column) * 1000 for column in zip(*rounds, strict=False)
+    )
+    return bare, {
+        probe.name: value - bare for probe, value in zip(probes, others, strict=False)
+    }
 
 
 def _positive(text: str) -> int:

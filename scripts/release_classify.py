@@ -393,6 +393,25 @@ def _changelog_reasons(head: str, version: str) -> list[str]:
 # --- Previous-release pin ------------------------------------------------------
 
 
+def _changed_line(
+    old: str, new: str, base_version: str
+) -> tuple[str, list[tuple[str, str]]]:
+    """Why a changed pin line is refused ("" if it is not), and its moved SHAs."""
+    if _mask(old) != _mask(new):
+        return "change is not a version substitution", []
+    versions = list(zip(_VERSION.findall(old), _VERSION.findall(new), strict=False))
+    if any(b not in (a, base_version) for a, b in versions):
+        return f"pin is not the previous release {base_version}", []
+    moved = any(a != b for a, b in versions)
+    pairs = zip(_SHA.findall(old), _SHA.findall(new), strict=False)
+    shas = [(a, b) for a, b in pairs if a != b]
+    if shas and _ACTION not in new:
+        return "a commit SHA changed outside the Action pin", []
+    if _ACTION_PIN.search(new) and moved != bool(shas):
+        return "pin SHA and tag comment moved apart", []
+    return "", shas
+
+
 def _pin_reasons(path: str, base: str, head: str, base_version: str) -> list[str]:
     try:
         # Line feeds only: other separators `splitlines` knows can hide a change.
@@ -404,24 +423,15 @@ def _pin_reasons(path: str, base: str, head: str, base_version: str) -> list[str
         return [f"{path}: lines added or removed"]
     base_commit = ""
     repinned = path == _ACTION_FILE and any(
-        old != new and _PINNED_VERSION.match(new) for old, new in zip(before, after)
+        old != new and _PINNED_VERSION.match(new)
+        for old, new in zip(before, after, strict=False)
     )
-    for old, new in zip(before, after):
+    for old, new in zip(before, after, strict=False):
         if old == new or (repinned and _only_hash_differs(old, new)):
             continue
-        if _mask(old) != _mask(new):
-            return [f"{path}: change is not a version substitution"]
-        pairs = zip(_VERSION.findall(old), _VERSION.findall(new))
-        if any(a != b and b != base_version for a, b in pairs):
-            return [f"{path}: pin is not the previous release {base_version}"]
-        moved = any(
-            a != b for a, b in zip(_VERSION.findall(old), _VERSION.findall(new))
-        )
-        shas = [(a, b) for a, b in zip(_SHA.findall(old), _SHA.findall(new)) if a != b]
-        if shas and _ACTION not in new:
-            return [f"{path}: a commit SHA changed outside the Action pin"]
-        if _ACTION_PIN.search(new) and moved != bool(shas):
-            return [f"{path}: pin SHA and tag comment moved apart"]
+        reason, shas = _changed_line(old, new, base_version)
+        if reason:
+            return [f"{path}: {reason}"]
         if shas and not base_commit:
             base_commit = _git("rev-parse", f"{base}^{{commit}}").decode().strip()
         if any(b != base_commit for _, b in shas):

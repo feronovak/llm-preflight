@@ -181,7 +181,10 @@ class FetchError(Exception):
 class HTTPSOnlyRedirectHandler(urllib.request.HTTPRedirectHandler):
     """Follow a redirect only when its target is https, on every hop."""
 
-    def redirect_request(self, req, fp, code, msg, headers, newurl):  # type: ignore[no-untyped-def]
+    # The signature is urllib's, which calls this override positionally.
+    def redirect_request(  # type: ignore[no-untyped-def]  # noqa: PLR0913, PLR0917
+        self, req, fp, code, msg, headers, newurl
+    ):
         if not newurl.startswith("https://"):
             raise FetchError("not an https URL")
         return super().redirect_request(req, fp, code, msg, headers, newurl)

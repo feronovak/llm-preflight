@@ -55,6 +55,84 @@ addopts = "--strict-markers"
 target-version = "py310"
 extend-exclude = ["scripts/project_standard", "tests/fixtures/contract_draft"]
 
+[tool.ruff.lint]
+# `extend-select`, not `select`: ruff's default rules stay on.
+extend-select = ["C90", "PLR", "SIM", "RET", "PIE", "PERF", "B", "UP", "RUF", "ERA", "TRY004"]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 15
+
+[tool.ruff.lint.per-file-ignores]
+# Permanent: tests take many fixtures and compare against literal values.
+"tests/**" = ["PLR0913", "PLR0917", "PLR2004"]
+# Debt, one line per file. It only shrinks: tests/test_lint_baseline.py.
+"llm_preflight/attestation.py" = ["C901", "PERF401", "PLR0911", "PLR0912", "PLR0913", "PLR0915", "PLR0917", "PLR2004"]
+"llm_preflight/call_sites.py" = ["B905", "PLR0911", "PLR0912", "PLR0913", "PLR0915", "PLR0917"]
+"llm_preflight/catalog.py" = ["PERF203", "PERF401", "PLR0912"]
+"llm_preflight/change_plan.py" = ["B905"]
+"llm_preflight/cli.py" = ["PLR0912", "PLR0915", "PLR2004"]
+"llm_preflight/client.py" = ["C901", "PLR0911", "PLR0912", "PLR0915", "PLR2004"]
+"llm_preflight/commands/common.py" = ["PERF401", "PLR2004"]
+"llm_preflight/commands/init.py" = ["C901", "PLR0912", "PLR0915"]
+"llm_preflight/commands/pricing_refresh.py" = ["B905"]
+"llm_preflight/commands/run.py" = ["C901", "PLR0911", "PLR0912", "PLR0915"]
+"llm_preflight/compare.py" = ["PERF401", "PLR0911", "PLR0912"]
+"llm_preflight/config.py" = ["C901", "PLR0912", "PLR0915"]
+"llm_preflight/contract_draft.py" = ["C901", "PERF401", "PLR0911", "PLR0912", "PLR0913", "PLR0915", "PLR0917", "PLR2004"]
+"llm_preflight/contracts.py" = ["C901", "PLR0912", "PLR0915", "PLR2004"]
+"llm_preflight/doctor.py" = ["B905", "C901", "PERF401", "PLR0912"]
+"llm_preflight/draft_classes.py" = ["PERF401", "PLR0911", "PLR0913", "PLR0917", "PLR2004"]
+"llm_preflight/env.py" = ["PLR2004"]
+"llm_preflight/images.py" = ["C901", "PLR0912", "PLR2004"]
+"llm_preflight/mcp.py" = ["B905", "C901", "PERF203", "PLR0911", "PLR0912", "PLR0913", "PLR0915"]
+"llm_preflight/migrate.py" = ["B905", "C901", "PLR0911", "PLR0912", "PLR0913", "PLR0915", "PLR0917"]
+"llm_preflight/plan.py" = ["B905"]
+"llm_preflight/pricing.py" = ["B905", "PLR0911", "PLR0913", "PLR0917"]
+"llm_preflight/private_files.py" = ["SIM105"]
+"llm_preflight/profiles.py" = ["B905", "C901", "PLR0911", "PLR0912", "PLR0915"]
+"llm_preflight/providers.py" = ["PLR2004"]
+"llm_preflight/reporting.py" = ["B905", "C901", "PERF401", "PLR0912", "PLR0913", "PLR0915", "PLR0917", "PLR2004", "SIM300"]
+"llm_preflight/retirement_pr.py" = ["B905", "PLR0911", "PLR0913", "PLR0917", "PLR2004"]
+"llm_preflight/retirements.py" = ["B905", "PLR0911", "PLR0912", "PLR0915"]
+"llm_preflight/runner.py" = ["C901", "PLR0912", "PLR0913", "PLR0915", "PLR0917"]
+"llm_preflight/scan/calls.py" = ["B905", "PLR0911", "PLR0912", "RUF021"]
+"llm_preflight/scan/formats.py" = ["PLR0911", "PLR2004"]
+"llm_preflight/scan/positions.py" = ["PLR0911"]
+"llm_preflight/scan/python.py" = ["B905", "PERF401"]
+"llm_preflight/scan/yaml.py" = ["C901", "PLR0912", "PLR0913", "PLR0915", "PLR0917", "RUF021"]
+"llm_preflight/security.py" = ["B904", "PLR0913", "PLR0917"]
+
+[tool.mypy]
+strict = true
+
+# Debt: the modules that do not pass `strict` yet. Only the strict checks are
+# relaxed for them, and a module leaves the list once it passes.
+[[tool.mypy.overrides]]
+module = [
+  "llm_preflight.attestation",
+  "llm_preflight.call_sites",
+  "llm_preflight.catalog",
+  "llm_preflight.client",
+  "llm_preflight.commands.init",
+  "llm_preflight.commands.run",
+  "llm_preflight.compare",
+  "llm_preflight.config",
+  "llm_preflight.doctor",
+  "llm_preflight.mcp",
+  "llm_preflight.metrics",
+  "llm_preflight.migrate",
+  "llm_preflight.model_data",
+  "llm_preflight.profiles",
+  "llm_preflight.reporting",
+  "llm_preflight.retirement_pr",
+  "llm_preflight.runner",
+  "llm_preflight.scan.calls",
+  "llm_preflight.security",
+]
+disable_error_code = ["no-any-return", "no-untyped-call", "no-untyped-def", "redundant-cast", "type-arg"]
+disallow_subclassing_any = false
+implicit_reexport = true
+
 [tool.coverage.run]
 branch = true
 source = ["llm_preflight"]

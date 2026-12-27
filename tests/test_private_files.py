@@ -35,7 +35,9 @@ def test_write_private_text_refuses_a_symbolic_link_and_leaves_its_target(tmp_pa
     link = tmp_path / "watch.json"
     os.symlink(target, link)
 
-    with pytest.raises(ValueError, match="watch.json path must not be a symbolic link"):
+    with pytest.raises(
+        ValueError, match=r"watch.json path must not be a symbolic link"
+    ):
         write_private_text(link, "new", label="watch.json")
 
     assert target.read_text() == "keep"

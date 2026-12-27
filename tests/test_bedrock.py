@@ -118,7 +118,7 @@ def test_bedrock_accepts_regional_runtime_routes(url):
     ],
 )
 def test_bedrock_refuses_other_routes(url):
-    with pytest.raises(ValueError, match="bedrock-runtime|credentials"):
+    with pytest.raises(ValueError, match=r"bedrock-runtime|credentials"):
         create_client({**MODEL, "base_url": url}, 10)
 
 

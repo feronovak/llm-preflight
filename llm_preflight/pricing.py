@@ -318,6 +318,27 @@ def cache_writes_unread(model: Mapping[str, Any]) -> bool:
     )
 
 
+# OpenRouter models priced by hour of day on 2026-12-27. A price saved for one
+# before its hours were read may be the cheap one.
+_TIME_PRICED_2026_12_27 = frozenset(
+    (
+        "minimax/minimax-m3.1-flash",
+        "deepseek/deepseek-v4.1-flash-1214",
+        "~deepseek/deepseek-flash-latest",
+    )
+)
+
+
+def hours_unread(model: Mapping[str, Any]) -> bool:
+    """Whether a saved catalog price may be that of a cheaper hour of the day."""
+    metadata = model.get("pricing_metadata") or {}
+    return (
+        metadata.get("source") in _CATALOG_SOURCES
+        and metadata.get("prompt_sizes") != "all"
+        and model.get("model") in _TIME_PRICED_2026_12_27
+    )
+
+
 def _above_listed_size(model: dict[str, Any], input_tokens: int) -> bool:
     """Whether a tier read from a listing, above its first size, prices the call."""
     metadata = model.get("pricing_metadata") or {}
@@ -395,6 +416,7 @@ def sample_cost_evidence(
         or sample.get("unpriced_tier") is True
         or sample.get("unpriced_cache_lifetime") is True
         or unpriced_one_hour_writes(sample, model)
+        or hours_unread(model)
         or unreported_cache_writes(sample, model)
         or (
             valid_token_count(input_tokens)
@@ -801,6 +823,15 @@ def _classify_pricing(
             "stale_pricing",
             f"{label} is stale by {age_days} days",
             remediation,
+        )
+    if hours_unread(model):
+        return _pricing_problem(
+            entry,
+            "priced",
+            "hours_unread",
+            "the saved price may be that of a cheaper hour of the day, so the cost "
+            "is unknown",
+            "refresh the OpenRouter catalog price",
         )
     if cache_writes_unread(model):
         return _pricing_problem(

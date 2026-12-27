@@ -227,9 +227,18 @@ the reported cost of a longer prompt use the listed rate. A long cached prompt i
 priced at that input rate, not at a `cached_input_cost_per_million` of your own,
 and written cache tokens above the size cost at least that input rate, also where
 your own `cache_write_input_cost_per_million` is lower.
-A listing whose conditions cannot be read gets no price. Prices for hours of the
-day are not applied: the price listed when the catalog is read is used.
-`pricing_metadata.prompt_sizes` `"all"` says these prices were read. A price
+A listing whose conditions cannot be read gets no price.
+
+Some OpenRouter models charge more at some hours of the day, and the listing's
+own price is the one in force when it is read. The catalog, `pricing-refresh` and
+a live catalog price use the dearest listed rate of each kind (input, output,
+cache write) for every hour and above every prompt size, so the estimate, the
+maximum and the reported cost can be above the bill in cheaper hours. Such a model
+always has `pricing_tiers`, and a cached prompt is priced at the input rate. It
+gets no price when its hour entries do not add up to one week, or an entry cannot
+be read, leaves out a price another states, or adds a request fee.
+`pricing_metadata.prompt_sizes` `"all"` says the prices by prompt size and hour
+were read. A price
 labelled `live catalog` or `openrouter routed` without it and without
 `pricing_tiers`, such as one saved by an earlier version, has an unknown cost
 above 32,000 input tokens, the smallest size listed: a run with a cost limit is
@@ -237,6 +246,14 @@ refused, one without a limit ends `inconclusive`, and `--pricing-check` warns
 (`prompt_sizes_unread`). `pricing-refresh CONFIG --write` reads it again. It
 replaces or removes `pricing_tiers` together with the rates, tiers you added by
 hand too, unless the price's `pricing_metadata.source` is `user override`.
+
+A price saved without that marker for `minimax/minimax-m3.1-flash`,
+`deepseek/deepseek-v4.1-flash-1214` or `~deepseek/deepseek-flash-latest`, which
+were priced by hour on 2026-12-27, may be the cheap one. Its cost is unknown at
+every prompt size: a run with a cost limit is refused, one without a limit ends
+`inconclusive`, and `--pricing-check` warns (`hours_unread`). `pricing-refresh
+CONFIG --write` reads it again. For a model that becomes priced by hour later, a
+price saved by an earlier version cannot be recognised: refresh it.
 
 Some OpenRouter models charge more for writing to the cache than for input
 (`input_cache_write` in the listing). When any listed write price, at any prompt

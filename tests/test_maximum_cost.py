@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from llm_preflight import cli, mcp, pricing
-from llm_preflight.catalog import resolve_models
+from llm_preflight.catalog import discover_models, resolve_models
 from llm_preflight.client import (
     PROVIDER_DEFAULTS,
     MockClient,
@@ -23,7 +23,12 @@ from llm_preflight.plan import (
     estimate_budget,
     estimate_prompt_tokens,
 )
-from llm_preflight.pricing import estimate_sample_cost, resolve_pricing, tier_ends
+from llm_preflight.pricing import (
+    apply_live_catalog_pricing,
+    estimate_sample_cost,
+    resolve_pricing,
+    tier_ends,
+)
 
 # One dollar per input or output token, so a cost reads as a token count.
 PER_TOKEN = 1_000_000
@@ -1656,3 +1661,76 @@ def test_openrouter_auto_tier_makes_cost_unknown(route, tier):
     _assert_cost_unknown(config)
     with pytest.raises(ValueError, match=r"request\.provider_options\.service_tier"):
         check_budget(config)
+
+
+_HOUR_PRICED = [
+    "minimax/minimax-m3.1-flash",
+    "deepseek/deepseek-v4.1-flash-1214",
+    "~deepseek/deepseek-flash-latest",
+]
+
+
+def test_openrouter_maximum_covers_the_dearest_hour(monkeypatch):
+    cheap = {"prompt": "0.000001", "completion": "0.000001"}
+    dear = {"prompt": "0.000002", "completion": "0.000002"}
+    hours = [
+        {"utc_start": 0, "utc_end": 1200, **cheap},
+        {"utc_start": 1200, "utc_end": 0, **dear},
+    ]
+    payload = {
+        "data": [{"id": "vendor/long", "pricing": {**cheap, "overrides": hours}}]
+    }
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test")
+    monkeypatch.setattr("llm_preflight.catalog._get_json", lambda *a, **k: payload)
+    (listed,) = discover_models({"provider": "openrouter", "limit": 1})
+    config = _config({"max_output_tokens": 1})
+    flat = {**config, "models": [_saved_openrouter(output_cost_per_million=1)]}
+    (saved,), _ = apply_live_catalog_pricing(flat["models"], [listed])
+
+    cost = estimate_budget({**config, "models": [saved]})
+
+    dearest = {**_saved_openrouter(), "output_cost_per_million": 2}
+    dearest["input_cost_per_million"] = 2
+    dearest["pricing_metadata"] = {"source": "user override"}
+    expected = estimate_budget({**config, "models": [dearest]})
+    assert cost["estimated_cost_usd"] == expected["estimated_cost_usd"]
+    assert cost["maximum_estimated_cost_usd"] == expected["maximum_estimated_cost_usd"]
+
+
+@pytest.mark.parametrize("source", ["live catalog", "openrouter routed"])
+@pytest.mark.parametrize("model_id", _HOUR_PRICED)
+def test_saved_time_priced_model_is_unknown(model_id, source):
+    saved = _saved_openrouter(source, model=model_id)
+    config = _config({"max_output_tokens": 1})
+    config["models"] = [saved]
+
+    cost = estimate_budget(config)
+
+    assert cost["estimated_cost_usd"] is None
+    assert cost["maximum_estimated_cost_usd"] is None
+    assert estimate_sample_cost({"input_tokens": 1, "output_tokens": 0}, saved) is None
+    with pytest.raises(ValueError) as refused:
+        check_budget(config)
+    assert model_id in str(refused.value)
+    assert "pricing-refresh CONFIG --write" in str(refused.value)
+    assert '"user override"' in str(refused.value)
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        {"pricing_metadata": {"source": "user override"}},
+        {"pricing_metadata": {"source": "live catalog", "prompt_sizes": "all"}},
+        {"model": "deepseek/deepseek-v4.1-flash-1214:batch"},
+        {"model": "minimax/minimax-m3.1"},
+    ],
+    ids=["owner", "read", "batch", "same-author"],
+)
+def test_saved_price_that_is_not_time_priced_stays_known(extra):
+    saved = _saved_openrouter(model="minimax/minimax-m3.1-flash")
+    saved.update(extra)
+    config = _config({"max_output_tokens": 1})
+    config["models"] = [saved]
+
+    assert estimate_budget(config)["maximum_estimated_cost_usd"] is not None
+    assert estimate_sample_cost({"input_tokens": 1, "output_tokens": 0}, saved) == 1

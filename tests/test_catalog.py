@@ -921,6 +921,25 @@ _REFUSED_SOURCES = {
         },
         "https when a credential",
     ),
+    "unset-default-key": ({"provider": "openai", "limit": 1}, "OPENAI_API_KEY"),
+    "unset-custom-key": (
+        {
+            **_CUSTOM,
+            "base_url": "https://a.example/v1",
+            "api_key_env": "CUSTOM_KEY",  # pragma: allowlist secret
+        },
+        "'CUSTOM_KEY' is not set",
+    ),
+    "gemini-without-key": (
+        {"provider": "gemini", "limit": 1, "api_key_env": None},
+        "None is not set",
+    ),
+    "bad-include": ({**_GOOD_SOURCE, "include": "("}, "invalid include regex"),
+    "bad-exclude": ({**_GOOD_SOURCE, "exclude": "["}, "invalid exclude regex"),
+    "oversized-repeat": (
+        {**_GOOD_SOURCE, "include": "a{99999999999}"},
+        "invalid include regex",
+    ),
 }
 
 
@@ -931,6 +950,8 @@ def test_no_source_is_read_when_a_later_one_is_refused(monkeypatch, refused, mes
     sent: list = []
     looked_up: list = []
     _plain_http_discovery(monkeypatch, sent)
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.delenv("CUSTOM_KEY", raising=False)
     monkeypatch.setattr(
         "llm_preflight.security.socket.getaddrinfo",
         lambda *a, **k: looked_up.append(a),
@@ -974,6 +995,65 @@ def test_a_command_reads_no_source_when_a_later_one_is_refused(
     output = capsys.readouterr()
     assert "embedded credentials" in output.out + output.err
     assert "hunter2" not in output.out + output.err
+    assert sent == []
+
+
+@pytest.mark.parametrize(
+    "later",
+    [
+        {**_CUSTOM, "base_url": "https://a.example/v1"},
+        {**_CUSTOM, "base_url": "https://a.example/v1", "api_key_env": ""},
+        {**_GOOD_SOURCE, "include": "", "exclude": ""},
+    ],
+    ids=["no-key-needed", "empty-key-name", "empty-regex"],
+)
+def test_a_later_source_that_needs_no_key_is_still_read(monkeypatch, later):
+    sent: list = []
+    monkeypatch.setattr(
+        "llm_preflight.catalog._get_json",
+        lambda url, *a: sent.append(url) or {"data": []},
+    )
+
+    assert resolve_models({"discovery": [_GOOD_SOURCE, later]}) == []
+    assert len(sent) == 2
+
+
+@pytest.mark.parametrize(
+    ("mode", "code"),
+    [
+        (["--dry-run"], 2),
+        ([], 2),
+        (["--catalog"], 2),
+        (["--pricing-check"], 2),
+        (["--doctor"], 1),
+    ],
+    ids=["dry-run", "live", "catalog", "pricing-check", "doctor"],
+)
+@pytest.mark.parametrize(
+    ("refused", "message"),
+    [
+        ({"provider": "openai", "limit": 1}, "'OPENAI_API_KEY' is not set"),
+        ({**_GOOD_SOURCE, "include": "("}, "invalid include regex"),
+    ],
+    ids=["unset-key", "bad-regex"],
+)
+def test_a_command_reads_no_source_before_refusing_a_key_or_regex(
+    monkeypatch, tmp_path, capsys, own_results, mode, code, refused, message
+):
+    sent: list = []
+    _plain_http_discovery(monkeypatch, sent)
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    config = tmp_path / "config.json"
+    sources = [_GOOD_SOURCE, refused]
+    config.write_text(json.dumps({"prompt": "Hi", "discovery": sources}))
+    monkeypatch.setattr(sys, "argv", ["llm-preflight", str(config), *mode])
+
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main()
+
+    assert exit_info.value.code == code
+    output = capsys.readouterr()
+    assert message in output.out + output.err
     assert sent == []
 
 

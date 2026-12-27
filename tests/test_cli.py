@@ -1109,6 +1109,37 @@ def test_pricing_refresh_mock_and_offline_never_discover_models(
     assert json.loads(capsys.readouterr().out)["changes"] == []
 
 
+@pytest.mark.parametrize(
+    ("refused", "message"),
+    [
+        ({"base_url": "https://localhost/v1"}, "public host"),
+        ({"include": "("}, "invalid include regex"),
+        ({"exclude": "["}, "invalid exclude regex"),
+    ],
+    ids=["base-url", "include", "exclude"],
+)
+def test_pricing_refresh_reads_no_source_when_a_later_one_is_refused(
+    monkeypatch, tmp_path, capsys, refused, message
+):
+    sent: list = []
+    monkeypatch.setattr("llm_preflight.catalog.open_public_url", sent.append)
+    good = {"provider": "openrouter", "limit": 1}
+    config = tmp_path / "benchmark.json"
+    text = json.dumps({"prompt": "ok", "discovery": [good, {**good, **refused}]})
+    config.write_text(text)
+    monkeypatch.setattr(
+        sys, "argv", ["llm-preflight", "pricing-refresh", str(config), "--write"]
+    )
+
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main()
+
+    assert exit_info.value.code == 2
+    assert message in capsys.readouterr().err
+    assert sent == []
+    assert config.read_text() == text
+
+
 def test_pricing_refresh_reports_duplicate_model_rows_without_cross_contamination(
     monkeypatch, tmp_path, capsys
 ):

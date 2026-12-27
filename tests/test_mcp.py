@@ -4112,7 +4112,6 @@ def test_no_key_leaves_for_a_custom_host_before_the_question(
     tmp_path, monkeypatch, provider
 ):
     sent = []
-    monkeypatch.setattr(catalog, "require_https_for_credentials", lambda *_: None)
     monkeypatch.setattr(catalog, "require_http_url", lambda *_: None)
     monkeypatch.setattr(
         catalog, "open_public_url", lambda request, **_: sent.append(request)
@@ -4906,6 +4905,24 @@ def test_run_preflight_refuses_a_discovery_source_with_no_base_url(
     assert "requires base_url" in result["content"][0]["text"]
     assert sent == []
     assert not (tmp_path / "results").exists()
+
+
+def test_run_preflight_reads_no_source_when_a_later_one_is_refused(
+    tmp_path, monkeypatch
+):
+    sources = [
+        {"provider": "openai", "limit": 1, "api_key_env": None},
+        {"provider": "openai", "limit": 0},
+    ]
+    _paid_config(tmp_path, discovery=sources)
+    sent: list = []
+    monkeypatch.setattr(catalog, "open_public_url", lambda *a, **k: sent.append(1))
+
+    result = _paid_call(tmp_path, arguments={"confirm_paid_run": True})
+
+    assert result["isError"] is True
+    assert "positive 'limit'" in result["content"][0]["text"]
+    assert sent == []
 
 
 NO_ROUTE_REFUSAL = "model 'bad' requires base_url for provider 'openai_compatible'"

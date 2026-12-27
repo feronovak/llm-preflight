@@ -5183,6 +5183,7 @@ def test_a_star_import_cycle_with_a_renamed_field_is_read_quickly(tmp_path):
         fields = "".join(f"    x{i}: int = F(alias='X{i}')\n" for i in range(5))
         (package / f"{name}.py").write_text(
             "from . import *\nfrom .compat import *\nfrom pydantic import BaseModel\n"
+            "def other():\n    F = 3\n"
             f"class {name.upper()}(BaseModel):\n{fields}"
             "    @classmethod\n    def make(cls):\n        return cls\n"
         )
@@ -5234,6 +5235,7 @@ _MADE_BY_HELPER = """def on(*names):
 @pytest.mark.parametrize(
     "binding, use, first_keys",
     [
+        ("F = other{0}\n", "a{0}: int = compat.F(alias='b{0}')\n", ["tags", "a0"]),
         (
             'on = field_validator("tags", "t{0}", mode="before")\n',
             "@on\ndef f{0}(cls, v):\n    return v\n",
@@ -5243,10 +5245,15 @@ _MADE_BY_HELPER = """def on(*names):
         ("F = Field\nF = other{0}\n", "a{0}: int = F(alias='b{0}')\n", ["tags", "a0"]),
         ("S = BeforeValidator(split, {0})\n", "a{0}: Annotated[int, S]\n", ["tags"]),
     ],
-    ids=["decorator", "helper", "field", "annotated"],
+    ids=["module", "decorator", "helper", "field", "annotated"],
 )
 def test_a_name_bound_many_ways_is_read_quickly(tmp_path, binding, use, first_keys):
-    root = _validated(tmp_path, _many(binding, use))
+    source = _many(binding, use)
+    if "compat." in use:  # the bindings are another module's
+        bound, reply = source.split("class Reply", 1)
+        _app(tmp_path, f"from pydantic import Field\nF = Field\n{bound}", "compat.py")
+        source = f"import compat\nclass Reply{reply}"
+    root = _validated(tmp_path, source)
     started = time.monotonic()
 
     report = build_report(root, "app.py:Reply")
@@ -5683,3 +5690,40 @@ def test_a_long_chain_of_re_exports_of_a_rebound_field_is_read(tmp_path):
     report = _reply_passes(root, {"B": 1})
 
     assert _schema(report)["required"] == ["B"]
+
+
+def test_a_star_import_brings_a_name_a_function_binds_for_its_module(tmp_path):
+    setup = "def setup():\n    global F\n    F = Field\n"
+    _app(tmp_path, f"from pydantic import Field\n{setup}", "compat.py")
+    body = 'b: int = F(alias="B")'
+    root = _validated(tmp_path, _reply_class("from compat import *", body))
+
+    report = _reply_passes(root, {"B": 1})
+
+    assert _schema(report)["required"] == ["B"]
+
+
+@pytest.mark.parametrize("cycle", [False, True], ids=["from", "star-cycle"])
+def test_many_modules_using_one_rebound_field_are_read_quickly(tmp_path, cycle):
+    names = [f"m{number}" for number in range(600)]
+    bound = "F = Field\n" + "".join(f"F = other{number}\n" for number in range(600))
+    taken = "from compat import F\n"
+    if cycle:
+        bound = "F = Field\nF = other\n"
+        taken = "from hub import *\nfrom compat import *\n"
+        _app(tmp_path, "".join(f"from {name} import *\n" for name in names), "hub.py")
+    _app(tmp_path, f"from pydantic import Field\n{bound}", "compat.py")
+    for name in names:
+        model = f"class {name.upper()}(BaseModel):\n    a: int = F(alias='A')\n"
+        source = f"{taken}from pydantic import BaseModel\n{model}"
+        _app(tmp_path, source, f"{name}.py")
+    imports = "".join(f"from {name} import {name.upper()}\n" for name in names)
+    fields = "".join(f"    {name}: {name.upper()}\n" for name in names)
+    source = f"from pydantic import BaseModel\n{imports}class Reply(BaseModel):\n"
+    root = _app(tmp_path, source + fields)
+    started = time.monotonic()
+
+    report = build_report(root, "app.py:Reply")
+
+    assert time.monotonic() - started < 5
+    assert len(_schema(report)["properties"]) == 600

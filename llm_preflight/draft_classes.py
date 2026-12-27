@@ -109,7 +109,13 @@ class Index:
     # file -> its classes and functions, and (scope, name) -> what it binds it to
     scopes: dict[str, list[_Scope]] = field(default_factory=dict)
     local: dict[tuple[ast.AST, str], set[str] | None] = field(default_factory=dict)
+    # (file, `module.name`) -> what it means there
+    attributes: dict[tuple[str, str], set[str]] = field(default_factory=dict)
+    places: dict[tuple[str, str], tuple[set[str], list[tuple[str, str]]]] = field(
+        default_factory=dict
+    )  # see `_bound_at`
     own: dict[str, set[str]] = field(default_factory=dict)  # see `_own_names`
+    brought: dict[str, set[str]] = field(default_factory=dict)  # see `_brought`
     bindings: dict[str, _Bound] = field(default_factory=dict)
     # (file, name) -> the files that can run between two bindings of the name
     between: dict[tuple[str, str], set[str]] = field(default_factory=dict)
@@ -290,6 +296,22 @@ def _own_names(index: Index, file: str) -> set[str]:
     return index.own[file]
 
 
+def _brought(index: Index, file: str) -> set[str]:
+    """The names an `import *` of `file` can bring: those bound for the module."""
+    if file not in index.brought:
+        pending: list[ast.AST] = [*index.trees[file].body]
+        for node in pending:  # grows while it is read
+            if not isinstance(node, (_Scope, ast.expr)):  # into `with` and `for`
+                pending += ast.iter_child_nodes(node)
+        statements = [n for n in pending if isinstance(n, ast.stmt)]
+        names = {name for s in statements for name, _ in _bound_by(s)}
+        for node in ast.walk(index.trees[file]):
+            if isinstance(node, ast.Global):  # a function binds it for the module
+                names.update(node.names)
+        index.brought[file] = names | set(_scope_imports(statements))
+    return index.brought[file]
+
+
 def _led(index: Index, node: ast.expr, file: str) -> list[tuple[ast.AST, str]]:
     """What a name stands for, one step on, and the file that is in; "": not read."""
     name = dotted_name(node, plain=True)
@@ -316,8 +338,9 @@ def _led(index: Index, node: ast.expr, file: str) -> list[tuple[ast.AST, str]]:
     stars = index.stars = index.stars or _build_stars(index)
     near = [stars.reach[group] for group in stars.taken[file]]
     for source in index.trees if near else ():
-        held = head in index.values[source] or head in index.imports[source]
-        if held and any(reach >> stars.group[source] & 1 for reach in near):
+        # A local of `source` is not passed on, so it leads nowhere.
+        reached = any(reach >> stars.group[source] & 1 for reach in near)
+        if reached and head in _brought(index, source):
             led.append((node, source))
     # A builtin, such as `str.strip`, is known and opens nothing.
     return led or ([] if hasattr(builtins, head) else [(node, "")])
@@ -371,6 +394,21 @@ def origins(index: Index, node: ast.expr, file: str, call: bool) -> list[ast.AST
     return found
 
 
+def _passed_from(index: Index, node: ast.expr, file: str) -> tuple[ast.expr, str]:
+    """Where a name that is only passed on comes from, so that it is read once."""
+    seen: set[tuple[str, str]] = set()
+    while isinstance(node, ast.Name) and (node.id, file) not in seen:
+        seen.add((node.id, file))
+        led = _led(index, node, file)
+        if len(led) != 1:
+            break
+        item, where = led[0]
+        if not (isinstance(item, ast.Name) and where):
+            break
+        node, file = item, where
+    return node, file
+
+
 def effects(
     index: Index,
     node: ast.expr,
@@ -383,8 +421,12 @@ def effects(
         return read(node) | effects(index, node.func, file, read, True)
     key = (read, file, ast.dump(node), called)
     if key not in index.effects:
-        found = map(read, origins(index, node, file, called))
-        index.effects[key] = set().union(*found)
+        source, where = _passed_from(index, node, file)
+        end = (read, where, ast.dump(source), called)
+        if end not in index.effects:
+            found = map(read, origins(index, source, where, called))
+            index.effects[end] = set().union(*found)
+        index.effects[key] = index.effects[end]
     return index.effects[key]
 
 
@@ -428,13 +470,21 @@ def _starred_places(index: Index, name: str, file: str) -> _Places:
     return [(source, name) for source in _star_sources(index, file)]
 
 
+def _bound_at(index: Index, file: str, name: str) -> tuple[set[str], _Places]:
+    """What the module `file` binds `name` to and takes it from, worked out once."""
+    if (file, name) not in index.places:
+        bound = _bound_in(index, index.trees[file], name, file)
+        if bound is None:  # not bound by the module itself: a star may pass it on
+            bound = set(), _starred_places(index, name, file)
+        index.places[file, name] = bound
+    return index.places[file, name]
+
+
 def _read_on(index: Index, meant: set[str], places: _Places) -> set[str]:
     """`meant`, and what the scope of each module in `places` binds, and onward."""
     seen = set(places)
     for file, name in places:  # grows while it is read
-        bound = _bound_in(index, index.trees[file], name, file)
-        if bound is None:  # not bound by the module itself: a star may pass it on
-            bound = set(), _starred_places(index, name, file)
+        bound = _bound_at(index, file, name)
         meant |= bound[0]
         onward = [place for place in bound[1] if place not in seen]
         seen.update(onward)
@@ -456,13 +506,16 @@ def _scope_meaning(
 
 def _through_module(index: Index, func: ast.Attribute, file: str) -> set[str]:
     """What `module.name` means, by the scope of the module imported as `module`."""
-    head, *rest = dotted_name(func.value, plain=True).split(".")
-    places = []
-    for level, target, *_ in index.imports.get(file, {}).get(head, []):
-        source = _module_file(index, level, [*target, *rest], file)
-        if source:
-            places.append((source, func.attr))
-    return _read_on(index, set(), places)
+    key = (file, dotted_name(func, plain=True))
+    if key not in index.attributes:
+        head, *rest = dotted_name(func.value, plain=True).split(".")
+        places = []
+        for level, target, *_ in index.imports.get(file, {}).get(head, []):
+            source = _module_file(index, level, [*target, *rest], file)
+            if source:
+                places.append((source, func.attr))
+        index.attributes[key] = _read_on(index, set(), places)
+    return index.attributes[key]
 
 
 def _nearest(index: Index, name: str, call: ast.Call, file: str) -> set[str]:

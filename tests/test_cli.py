@@ -1428,6 +1428,49 @@ def test_init_fails_cleanly_without_hard_link_support(monkeypatch, tmp_path, cap
     assert list(tmp_path.iterdir()) == []
 
 
+@pytest.mark.parametrize("data", [None, [{}]])
+@pytest.mark.parametrize(
+    ("command", "options", "code"),
+    [
+        ([], [], 2),
+        ([], ["--dry-run"], 2),
+        ([], ["--catalog"], 2),
+        ([], ["--pricing-check"], 2),
+        ([], ["--doctor"], 1),
+        (["pricing-refresh"], [], 2),
+        (["pricing-refresh"], ["--write"], 2),
+    ],
+)
+def test_malformed_openrouter_listing_is_one_error_line(
+    monkeypatch, tmp_path, capsys, data, command, options, code
+):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(
+        "llm_preflight.catalog._get_json", lambda *args, **kwargs: {"data": data}
+    )
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test")
+    config = tmp_path / "benchmark.json"
+    text = json.dumps(
+        {"prompt": "ok", "discovery": [{"provider": "openrouter", "limit": 1}]}
+    )
+    config.write_text(text)
+    monkeypatch.setattr(
+        sys, "argv", ["llm-preflight", *command, str(config), *options]
+    )
+
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main()
+
+    assert exit_info.value.code == code
+    captured = capsys.readouterr()
+    output = captured.out + captured.err
+    lines = [line for line in output.splitlines() if "openrouter catalog" in line]
+    assert len(lines) == 1
+    assert "Traceback" not in output
+    assert config.read_text() == text
+    assert not (tmp_path / "results").exists()
+
+
 def test_main_catalog_prints_safe_json(monkeypatch, tmp_path, capsys):
     config = tmp_path / "benchmark.json"
     config.write_text('{"prompt":"hello","models":[{"model":"fake"}]}')

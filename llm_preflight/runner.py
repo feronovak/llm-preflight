@@ -669,6 +669,13 @@ def require_passing_contract(config: dict[str, Any]) -> None:
         )
 
 
+def require_text_models(models: list[dict[str, Any]]) -> None:
+    """Refuse a run with no model, or with one that does not generate text."""
+    if not models:
+        raise ValueError("model discovery returned no models")
+    assert_text_smoke_models(models)
+
+
 def run_benchmark(
     config: dict[str, Any],
     profile_selector: str | None = None,
@@ -724,8 +731,6 @@ def run_benchmark(
         resolved = resolve_models(config, notes=discovery_notes)
     pricing_resolution = resolve_pricing(resolved)
     models = pricing_resolution["models"]
-    if not models:
-        raise ValueError("model discovery returned no models")
     if config.get("require_current_pricing"):
         coverage = pricing_coverage_report(models, require_current_pricing=True)
         if not coverage["enforcement_ok"]:
@@ -733,7 +738,7 @@ def run_benchmark(
                 "pricing coverage is incomplete; run --pricing-check and resolve "
                 "unknown, undated, or stale model prices before a paid benchmark"
             )
-    assert_text_smoke_models(models)
+    require_text_models(models)
 
     request_total = (
         _profile_request_count(profiles, suite_repetitions) if profiles else repetitions

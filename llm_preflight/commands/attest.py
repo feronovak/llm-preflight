@@ -12,7 +12,7 @@ from typing import Any
 from .. import retirements as retirement_data
 from ..attestation import attest_result, default_record_path
 from ..compare import is_network_path
-from ..config import _named_files
+from ..config import named_files
 from . import common
 
 
@@ -114,7 +114,7 @@ def _files_named_by(config: Path) -> list[Path]:
         if not config.is_file():
             return []
         written = json.loads(config.read_text(encoding="utf-8"))
-        names = [*_named_files(written), *_env_file_names(written)]
+        names = [*named_files(written), *_env_file_names(written)]
         folders = {config.parent.resolve(), config.resolve().parent}
     except (OSError, RuntimeError, ValueError):
         return []

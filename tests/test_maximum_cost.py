@@ -941,9 +941,7 @@ def test_estimate_of_empty_text_and_lone_surrogates(text, tokens):
 
 @pytest.mark.parametrize("repetitions,price,total", [(0, 1.0, "0"), (2, 0, "0.0")])
 def test_cost_totals_of_no_requests_stay_zero(repetitions, price, total):
-    config = _config(
-        {}, output_rate=price, input_cost_per_million=price
-    )
+    config = _config({}, output_rate=price, input_cost_per_million=price)
     config["repetitions"] = repetitions
 
     budget = estimate_budget(config)

@@ -74,11 +74,11 @@ def test_a_symlinked_approval_receipt_is_not_read(tmp_path):
         load_approval_receipt(link)
 
 
-def test_plan_hash_is_the_same_on_every_python():
+def _plan_sha256(prompt):
     # One warmup, five repetitions and two attempts: totals `sum` rounds
     # differently before Python 3.12.
     config = {
-        "prompt": "Summarize this ticket in one sentence.",
+        "prompt": prompt,
         "repetitions": 5,
         "warmups": 1,
         "request": {"max_output_tokens": 120, "retry": {"max_attempts": 2}},
@@ -92,16 +92,23 @@ def test_plan_hash_is_the_same_on_every_python():
             }
         ],
     }
-
     receipt = create_approval_receipt(
         dry_run_plan(config, today=NOW.date()),
         note="Reviewed.",
         expires_at="2099-01-01T00:00:00+00:00",
         now=NOW,
     )
+    return receipt["plan_sha256"]
 
+
+def test_plan_hash_is_the_same_on_every_python():
     recorded = "60e8aa3741726fa66cfefd989287c3803aec97ae1ef0d8e2d768383e6fd790bc"  # pragma: allowlist secret
-    assert receipt["plan_sha256"] == recorded
+    assert _plan_sha256("Summarize this ticket in one sentence.") == recorded
+
+
+def test_plan_hash_with_new_characters_is_the_same_on_every_python():
+    recorded = "c1ddccc8000de5acad75af30e15de2cf1a085c6b83013f290b79cbc9cf4045f6"  # pragma: allowlist secret
+    assert _plan_sha256("\u0870\U0001e030\u2ffc\U0001fae9" * 8) == recorded
 
 
 def test_a_plan_with_a_nan_maximum_cost_is_never_approved():

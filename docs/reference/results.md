@@ -354,8 +354,8 @@ object: `ok`, `comparability`, `cost_comparability`, `warnings` and `models[]`. 
 `cost_delta_usd`, and `regressions`. An added model has `status: "added"` and
 no regression by itself. A removed model has `status: "removed"` and counts as a
 regression. Removed models come first in `models`, in the order of the baseline's
-`models`. Incompatible results mark every row `incompatible`. A non-empty `regressions` list makes `--ci` exit 1. So does
-a current result whose own decision is `fail`, for example because an added
+`models`. Incompatible results mark every row `incompatible`. A non-empty
+`regressions` list makes `--ci` exit 1. So does a current result whose own decision is `fail`, for example because an added
 model failed: `ok` is then `false` and `warnings` says so. When no model is in
 both results, `warnings` holds `nothing was compared: no model is in both
 results` and `ok` is `false`.

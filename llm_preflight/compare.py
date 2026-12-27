@@ -422,10 +422,11 @@ def restored_base_url(
     return matches.pop()
 
 
-# What an entry that only shares the model's name may lend: no key or request setting.
-_NAME_MATCH_KEYS = ("adapter", "response", "latency_seconds", "ttft_seconds")
 _SOURCE_MODEL_KEYS = (
-    *_NAME_MATCH_KEYS,
+    "adapter",
+    "response",
+    "latency_seconds",
+    "ttft_seconds",
     "api_key_env",
     "api_version",
     "supports_temperature",
@@ -458,18 +459,11 @@ def _matching_source_models(
     """Every config model a result model may have come from."""
     entries = config.get("models") if isinstance(config, dict) else None
     entries = [entry for entry in entries or [] if isinstance(entry, dict)]
-    provider = model.get("provider", "openai_compatible")
     name = model.get("name")
-    same_model = [
-        entry for entry in entries if _identity(entry) == (provider, model.get("model"))
-    ]
-    if len(same_model) > 1 and name is not None:
-        same_model = [entry for entry in same_model if _entry_name(entry) == name]
-    if same_model:
-        return same_model
-    return [
-        entry for entry in entries if name is not None and entry.get("name") == name
-    ]
+    matches = [entry for entry in entries if _identity(entry) == _identity(model)]
+    if len(matches) > 1 and name is not None:
+        matches = [entry for entry in matches if _entry_name(entry) == name]
+    return matches
 
 
 def _alias_map(config: Any) -> dict[str, Any]:
@@ -524,7 +518,7 @@ def _file_headers(
     An entry without headers counts as an empty set, so a config whose entries
     disagree sends nothing. With a recorded model, its header names must match.
     """
-    provider = model.get("provider", "openai_compatible")
+    provider = model.get("provider") or "openai_compatible"
     found = {
         json.dumps(entry.get("headers") or {}, sort_keys=True): entry.get("headers")
         for entry in file_model_entries(source)
@@ -617,22 +611,14 @@ def _source_model_extras(
     takes its key and version from its discovery source.
     """
     matches = _matching_source_models(model, recorded)
-    identity = (model.get("provider", "openai_compatible"), model.get("model"))
-    same_model = bool(matches) and _identity(matches[0]) == identity
-    if same_model and len(matches) > 1:
+    if len(matches) > 1:
         return _inherited_settings(model, matches, ("api_key_env",))
-    keys = _SOURCE_MODEL_KEYS if same_model else _NAME_MATCH_KEYS
-    extras = (
-        {key: value for key, value in matches[0].items() if key in keys}
-        if len(matches) == 1
-        else {}
-    )
-    if not same_model:
-        sources = _discovery_sources(model, recorded)
-        extras.update(
-            _inherited_settings(model, sources, ("api_key_env", "api_version"))
-        )
-    return extras
+    if matches:
+        return {
+            key: value for key, value in matches[0].items() if key in _SOURCE_MODEL_KEYS
+        }
+    sources = _discovery_sources(model, recorded)
+    return _inherited_settings(model, sources, ("api_key_env", "api_version"))
 
 
 def priced_by_overlay(row: dict[str, Any]) -> bool:

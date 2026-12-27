@@ -392,6 +392,12 @@ def _add_no_break(
             item["effect"] = "may_break"
 
 
+def _may_be_lifted(call: Call, where: str) -> bool:
+    """Whether unreadable arguments may add an argument a finding depends on."""
+    names = (path.partition(".")[0] for path in where.split(", "))
+    return call.unread and any(name not in call.arguments for name in names)
+
+
 def _row(provider: str, model: str, today: date) -> tuple[dict[str, Any], str] | None:
     """The model's behaviour row; an alias reads the row its verdict matched."""
     row = behaviour(provider, model)
@@ -543,9 +549,10 @@ def _site(
     unread = set(call.unread_fields)
     unread |= {_KWARGS} if call.unread else set()
     unread |= {"model"} if model_unread or not targets else set()
-    # An `extra_body` not read in full, which unreadable arguments may also
-    # hold, can replace any argument written out.
-    uncertain = model_unread or call.unread or bool(call.unread_fields)
+    # An `extra_body` not read in full can replace any argument written out.
+    # Unreadable arguments may hold one, unless the call writes its own.
+    hidden_body = call.unread and not call.body_read
+    uncertain = model_unread or hidden_body or bool(call.unread_fields)
     old_rows: list[str] = []  # review dates
     for target in targets:
         row = _row(call.provider, target, today)
@@ -566,7 +573,7 @@ def _site(
         keys = {(item["rule"], item["field"]) for item in found}
         shared = keys if shared is None else shared & keys
         for item in found:
-            if uncertain:
+            if uncertain or _may_be_lifted(call, item["field"]):
                 item["effect"] = "may_break"
             key = (item["rule"], item["field"])
             kept = findings.setdefault(key, item)

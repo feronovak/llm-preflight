@@ -783,6 +783,189 @@ def test_a_readable_argument_list_still_breaks(tmp_path):
     assert _site(tmp_path, source)["result"] == "still_breaks"
 
 
+# Python refuses an argument passed twice, so beside an `extra_body` read in full
+# the `**kwargs` only adds arguments the call does not write (PREFL-1379).
+
+
+def _kwargs_call(written, model=NEW, setup="", max_tokens=9):
+    return (
+        "import anthropic\n"
+        "client = anthropic.Anthropic()\n"
+        f"{setup}def ask(kw, body, more):\n"
+        f"    client.messages.create(model={model!r}, max_tokens={max_tokens}, "
+        f"{written}, **kw)\n"
+    )
+
+
+@pytest.mark.parametrize(
+    ("setup", "written"),
+    [
+        ("", "temperature=0, extra_body={'metadata': {}}"),
+        ("", "temperature=0, extra_body={}"),
+        ("", "temperature=0, extra_body=None"),
+        ("BODY = {'metadata': {}}\n", "temperature=0, extra_body=BODY"),
+        ("", "extra_body={'temperature': 0}"),
+        ("KW = {'extra_body': {}}\n", "temperature=0, **KW"),
+    ],
+    ids=["written", "empty", "none", "constant", "inside", "readable spread"],
+)
+def test_a_read_extra_body_beside_unread_kwargs_still_breaks(tmp_path, setup, written):
+    site = _site(tmp_path, _kwargs_call(written, setup=setup))
+
+    assert _findings(site) == {("temperature", "breaks")}
+    assert (site["result"], site["not_checked"]) == ("still_breaks", ["**kwargs"])
+
+
+@pytest.mark.parametrize(
+    ("written", "model", "field"),
+    [
+        ("top_p=0.5", NEW, "top_p"),
+        ("top_k=5", NEW, "top_k"),
+        ("thinking={'type': 'enabled', 'budget_tokens': 2000}", NEW, "thinking.type"),
+        ("tool_choice={'type': 'any'}", NEW, "tool_choice.type"),
+        ("temperature=1, top_p=0.99", NEW, "temperature, top_p"),
+        (f"messages={PREFILL}", NEW, "messages"),
+        (f"messages={PREFILL}, {FORMAT}", HAIKU, "messages"),
+        ("thinking={'type': 'enabled'}", HAIKU, "thinking.budget_tokens"),
+        (_budget(9000), "claude-opus-4-6", "thinking.budget_tokens"),
+    ],
+    ids=[
+        "top_p",
+        "top_k",
+        "thinking type",
+        "tool choice",
+        "both sampling",
+        "prefill",
+        "prefill with format",
+        "missing budget",
+        "budget over the cap",
+    ],
+)
+@pytest.mark.usefixtures("unreplaced")
+def test_each_written_break_beside_unread_kwargs_still_breaks(
+    tmp_path, written, model, field
+):
+    source = _kwargs_call(f"{written}, extra_body={{}}", model)
+
+    site = _site(tmp_path, source)
+
+    assert (field, "breaks") in _findings(site)
+    assert site["result"] == "still_breaks"
+
+
+def test_a_read_extra_body_beside_unread_kwargs_fails_the_gate(tmp_path):
+    source = _kwargs_call("temperature=0, extra_body={}")
+
+    assert _gate(tmp_path, source) == 1
+
+
+@pytest.mark.parametrize(
+    ("setup", "written"),
+    [
+        ("", "extra_body=body"),
+        ("", "extra_body={**more}"),
+        ("", "**{'extra_body': None, **more}"),
+    ],
+    ids=["parameter", "spread", "none in a spread"],
+)
+def test_an_extra_body_not_read_in_full_stays_in_review(tmp_path, setup, written):
+    source = _kwargs_call(f"temperature=0, {written}", setup=setup)
+
+    site = _site(tmp_path, source)
+
+    assert _findings(site) == {("temperature", "may_break")}
+    assert site["result"] == "needs_review"
+
+
+@pytest.mark.parametrize("body", ["{}", "None"])
+def test_an_extra_body_another_file_rebinds_stays_in_review(tmp_path, body):
+    app = (
+        f"import anthropic\nBODY = {body}\n"
+        "def ask(client, kw):\n"
+        f"    client.messages.create(model={NEW!r}, temperature=0, "
+        "extra_body=BODY, **kw)\n"
+    )
+    other = "import app\napp.BODY = {'temperature': 1}\n"
+
+    (site,) = _sites(tmp_path, {"app.py": app, "other.py": other})
+
+    assert _findings(site) == {("temperature", "may_break")}
+    assert site["result"] == "needs_review"
+
+
+@pytest.mark.parametrize(
+    "written",
+    ["messages=[]", "thinking={'type': 'between_tools'}"],
+    ids=["no thinking", "between tools"],
+)
+def test_a_first_block_read_kwargs_may_lift_stays_in_review(tmp_path, written):
+    # The one model that accepts `between_tools`.
+    source = _kwargs_call(f"{written}, extra_body={{}}", "claude-sonnet-5-5").replace(
+        "    client.", "    r = client."
+    )
+
+    site = _site(tmp_path, source + "    print(r.content[0].text)\n")
+
+    assert _findings(site) == {("content", "may_break")}
+    assert site["result"] == "needs_review"
+
+
+def test_a_max_tokens_on_a_swap_beside_unread_kwargs_stays_in_review(tmp_path):
+    site = _site(tmp_path, _kwargs_call("extra_body={}", OPUS))
+
+    assert site["result"] == "needs_review"
+
+
+_FIRST_BLOCK = ("anthropic", "messages", "first_block_read")
+
+
+def _breaking_first_block():
+    rule = {**model_data.BUNDLED_CALL_RULES[_FIRST_BLOCK], "effect": "breaks"}
+    return {"call_rules": {"anthropic": {"messages": {"first_block_read": rule}}}}
+
+
+def _forced_choice_needs_budget():
+    entry = BUNDLE[NEW]["forced_tool_choice"]
+    limits = {
+        "accepted": ["auto"],
+        "argument": "thinking.budget_tokens",
+        "minimum": 1024,
+        "below": "max_tokens",
+        "source_url": "https://a.test",
+    }
+    row = {**BUNDLE[NEW], "forced_tool_choice": {**entry, "limits": limits}}
+    return {"behaviours": {"anthropic": {NEW: row}}}
+
+
+@pytest.mark.parametrize(
+    ("sections", "written", "field"),
+    [
+        (_breaking_first_block(), "messages=[]", "content"),
+        (
+            _forced_choice_needs_budget(),
+            "tool_choice={'type': 'auto'}",
+            "thinking.budget_tokens",
+        ),
+    ],
+    ids=["first block read", "missing budget"],
+)
+def test_a_break_on_a_missing_argument_stays_in_review(
+    tmp_path, sections, written, field
+):
+    source = _kwargs_call(f"{written}, extra_body={{}}").replace(
+        "    client.", "    r = client."
+    )
+    source += "    print(r.content[0].text)\n"
+
+    with model_data.applied(_overlay(tmp_path, **sections)):
+        readable = _site(tmp_path / "plain", source.replace(", **kw)", ")"))
+        site = _site(tmp_path / "kwargs", source)
+
+    assert (field, "breaks") in _findings(readable)
+    assert (field, "may_break") in _findings(site)
+    assert site["result"] == "needs_review"
+
+
 # A value that may change is never more than `may_break`.
 
 

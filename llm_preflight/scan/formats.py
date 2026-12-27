@@ -485,8 +485,14 @@ _KEY_PARTS = 32
 _EXPRESSION = re.compile(r"\$\{\{(?s:.*?)(?:\}\}|\Z)")
 # How much space may stand between `==` or `!=` and the string compared.
 _COMPARED_SPACE = 80
-_COMPARED_BEFORE = re.compile(r"(?:==|!=)\s*['\"]$")
-_COMPARED_AFTER = re.compile(r"['\"]\s*(?:==|!=)")
+_COMPARED_BEFORE = re.compile(r"(?:==|!=)\s*$")
+_COMPARED_AFTER = re.compile(r"\s*(?:==|!=)")
+_OPENING_BEFORE = re.compile(r"\(\s*$")
+_CLOSING_AFTER = re.compile(r"\s*\)")
+# What stands before the `(` of a call rather than of a group.
+_CALLED_BEFORE = re.compile(r"[\w)\]]\s*$")
+# A word operator there is no function name, unless a `.` makes it a method.
+_OPERATOR_BEFORE = re.compile(r"[^.\s]\s*\b(?:and|or|not|if|elif|else|in|is)\s*$")
 
 
 def naming_spans(
@@ -854,9 +860,41 @@ def _compared_in_expression(
     expressions = [
         m.span() for m in _EXPRESSION.finditer(text) if m.group().endswith("}}")
     ]
-    return {
-        (start, end)
-        for start, end in _within(spans, expressions)
-        if _COMPARED_BEFORE.search(text, max(start - _COMPARED_SPACE, 0), start)
-        or _COMPARED_AFTER.match(text, end)
-    }
+    return {span for span in _within(spans, expressions) if _is_compared(text, *span)}
+
+
+def _is_compared(text: str, start: int, end: int) -> bool:
+    """Whether the string quoted around `start` to `end` is compared.
+
+    Parentheses around the string are stepped over one pair at a time.
+    """
+    opened, closed = text[start - 1] in "'\"", text[end] in "'\""
+    group: tuple[int, int] | None = (start - 1, end + 1)
+    while group:
+        left, right = group
+        if (opened and _compared_before(text, left)) or (
+            closed and _COMPARED_AFTER.match(text, right)
+        ):
+            return True
+        group = _parentheses_around(text, left, right) if opened and closed else None
+    return False
+
+
+def _compared_before(text: str, at: int) -> bool:
+    """Whether `==` or `!=` stands before `at`."""
+    return bool(_COMPARED_BEFORE.search(text, max(at + 1 - _COMPARED_SPACE, 0), at))
+
+
+def _parentheses_around(text: str, left: int, right: int) -> tuple[int, int] | None:
+    """Where the group around `left` to `right` starts and ends, if it is one."""
+    opening = _OPENING_BEFORE.search(text, max(left - _COMPARED_SPACE, 0), left)
+    closing = _CLOSING_AFTER.match(text, right, right + _COMPARED_SPACE)
+    if not opening or not closing:
+        return None
+    at = opening.start()
+    low = max(at - _COMPARED_SPACE, 0)
+    if _CALLED_BEFORE.search(text, low, at) and not _OPERATOR_BEFORE.search(
+        text, low, at
+    ):
+        return None
+    return at, closing.end()

@@ -284,9 +284,10 @@ overlay price of theirs states no write rate, also behind `openrouter` or, for
 Anthropic, `bedrock` in an overlay row, a request that asks for a write has an
 unknown cost at any lifetime. A request asks for a write with a `cache_control`
 that has `type: "ephemeral"` or a `ttl`, in `request.provider_options` or in a
-`system_prompt` part. On Qwen it also does with a non-empty
-`prompt_cache_options`, a `prompt_cache_breakpoint` in a `system_prompt` part,
-or, with `adapter: openai_responses`, the model header
+`system_prompt` part. On Qwen it also does with a `prompt_cache_options` whose
+`mode` is `implicit`, a `prompt_cache_breakpoint` in a `system_prompt` part,
+or, with `adapter: openai_responses`, a `prompt_cache_options` without a
+`mode`, also an empty one, or the model header
 `x-dashscope-session-cache: enable`. A run with a cost limit is then refused.
 Without one it runs, the dry run shows no estimate or maximum, and a run that
 reports written tokens ends `inconclusive`. To keep a known cost, remove the

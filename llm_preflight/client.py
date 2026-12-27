@@ -420,6 +420,19 @@ def _marks_cache_write(value: Any) -> bool:
     )
 
 
+def _asks_qwen_cache_write(model: dict[str, Any], cache_options: Any) -> bool:
+    """Whether `prompt_cache_options` places a breakpoint, which bills a write.
+
+    Without a `mode`, the Responses API takes `implicit`; Chat places none.
+    """
+    if not isinstance(cache_options, dict):
+        return False
+    mode = cache_options.get("mode")
+    return mode == "implicit" or (
+        mode is None and model.get("adapter") == "openai_responses"
+    )
+
+
 def _keeps_qwen_session_cache(model: dict[str, Any]) -> bool:
     headers = model.get("headers")
     return (
@@ -455,8 +468,11 @@ def unpriced_cache_write_settings(
         f"request.provider_options.{key}"
         for key, value in sent.items()
         if _marks_cache_write({key: value})
-        # Its implicit mode bills explicit cache writes.
-        or (qwen and key == "prompt_cache_options" and value)
+        or (
+            qwen
+            and key == "prompt_cache_options"
+            and _asks_qwen_cache_write(model, value)
+        )
     ]
     if _marks_cache_write(system_prompt) or (
         qwen

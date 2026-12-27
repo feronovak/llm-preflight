@@ -1585,6 +1585,16 @@ _PART = {"type": "text", "text": "x", "prompt_cache_breakpoint": {"mode": "expli
         ),
         ({"system_prompt": [_PART]}, {}, "request.system_prompt"),
         (
+            {"provider_options": {"prompt_cache_options": {}}},
+            {"adapter": "openai_responses"},
+            "request.provider_options.prompt_cache_options",
+        ),
+        (
+            {"provider_options": {"prompt_cache_options": {"ttl": "5m"}}},
+            {"adapter": "openai_responses"},
+            "request.provider_options.prompt_cache_options",
+        ),
+        (
             {},
             {"adapter": "openai_responses", "headers": _SESSION_CACHE},
             "the x-dashscope-session-cache header",
@@ -1598,7 +1608,14 @@ _PART = {"type": "text", "text": "x", "prompt_cache_breakpoint": {"mode": "expli
             "the x-dashscope-session-cache header",
         ),
     ],
-    ids=["cache-options", "breakpoint", "header", "header-any-case"],
+    ids=[
+        "cache-options",
+        "breakpoint",
+        "responses-empty",
+        "responses-no-mode",
+        "header",
+        "header-any-case",
+    ],
 )
 def test_qwen_cache_options_breakpoint_and_session_header_ask_for_a_write(
     request_options, model, setting
@@ -1639,8 +1656,35 @@ def test_qwen_cache_options_breakpoint_and_session_header_ask_for_a_write(
         ),
         ("qwen", "qwen4-max", {"provider_options": {"prompt_cache_options": {}}}, {}),
         ("qwen", "qwen4-max", {}, {"headers": _SESSION_CACHE}),
+        (
+            "qwen",
+            "qwen4-max",
+            {"provider_options": {"prompt_cache_options": {"ttl": "5m"}}},
+            {},
+        ),
+        (
+            "qwen",
+            "qwen4-max",
+            {"provider_options": {"prompt_cache_options": {"mode": "explicit"}}},
+            {},
+        ),
+        (
+            "qwen",
+            "qwen4-max",
+            {"provider_options": {"prompt_cache_options": {"mode": "explicit"}}},
+            {"adapter": "openai_responses"},
+        ),
     ],
-    ids=["no-marker", "null", "tool-parameter", "empty-options", "chat-header"],
+    ids=[
+        "no-marker",
+        "null",
+        "tool-parameter",
+        "empty-options",
+        "chat-header",
+        "chat-ttl-only",
+        "chat-explicit",
+        "responses-explicit",
+    ],
 )
 def test_requests_that_cannot_write_keep_their_cost(
     provider, model_id, request_options, model

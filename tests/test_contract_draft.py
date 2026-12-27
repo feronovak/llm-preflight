@@ -4273,6 +4273,511 @@ def test_a_fallback_reached_through_a_star_keeps_its_one_class(tmp_path):
     assert list(_schema(report)["properties"]) == ["old"]
 
 
+_VALIDATORS = """
+from typing import Annotated
+from pydantic import AfterValidator, BaseModel, BeforeValidator, Field
+from pydantic import PlainValidator, WrapValidator, field_validator, model_validator
+from pydantic import root_validator, validator
+
+def split(value):
+    return value.split(",") if isinstance(value, str) else value
+
+NAMES = ("tags",)
+MODE = "before"
+"""
+
+
+def _validated(tmp_path, body):
+    return _app(tmp_path, _VALIDATORS + textwrap.dedent(body))
+
+
+def _reply_passes(root, reply, target="app.py:Reply"):
+    """The report for `root`, after checking that `reply` does not conflict."""
+    recorded = root / "reply.txt"
+    recorded.write_text(json.dumps(reply), encoding="utf-8")
+    report = build_report(root, target, responses=recorded)
+    assert report["conflicts"] == []
+    assert report["fixtures"][0]["origin"] == "responses"
+    return report
+
+
+@pytest.mark.parametrize(
+    "decorator",
+    [
+        'field_validator("tags", mode="before")',
+        'field_validator("tags", mode="wrap")',
+        'field_validator("tags", mode="plain")',
+        'validator("tags", pre=True)',
+        'field_validator("*", mode="before")',
+        'field_validator(*NAMES, mode="before")',
+        'field_validator("tags", mode=MODE)',
+        'field_validator("tags", **{"mode": "before"})',
+        "validator(pre=True)",
+    ],
+)
+def test_a_validator_that_runs_before_the_type_keeps_only_the_key(tmp_path, decorator):
+    root = _validated(
+        tmp_path,
+        f"""
+        class Reply(BaseModel, extra="forbid"):
+            tags: list[str]
+
+            @{decorator}
+            @classmethod
+            def parts(cls, *args):
+                return split(args[0])
+        """,
+    )
+
+    report = _reply_passes(root, {"tags": "a,b"})
+
+    assert _schema(report) == {
+        "type": "object",
+        "properties": {},
+        "required": ["tags"],
+    }
+    assert _not_inferred(report) == [decorator.split("(")[0]]
+    assert "another shape" in report["not_inferred"][0]["reason"]
+    rule = _rules(report)["$.tags"]
+    assert rule["value"] == {"schema": None, "required": True}
+    assert rule["status"] == "partial"
+    assert "only the key" in rule["note"]
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        """
+        class Reply(BaseModel):
+            tags: list[str]
+
+            @model_validator(mode="before")
+            @classmethod
+            def shape(cls, data):
+                return {"tags": split(data)}
+        """,
+        """
+        class Reply(BaseModel):
+            tags: list[str]
+
+            @model_validator(mode="wrap")
+            @classmethod
+            def shape(cls, data, handler):
+                return handler({"tags": split(data)})
+        """,
+        """
+        class Reply(BaseModel):
+            tags: list[str]
+
+            @root_validator(pre=True)
+            def shape(cls, data):
+                return data
+        """,
+        """
+        class Base(BaseModel):
+            @model_validator(mode="before")
+            @classmethod
+            def shape(cls, data):
+                return data
+
+        class Reply(Base):
+            tags: list[str]
+        """,
+    ],
+    ids=["before", "wrap", "root-pre", "inherited"],
+)
+def test_a_model_validator_that_runs_first_drafts_no_rule(tmp_path, source):
+    report = build_report(_validated(tmp_path, source), "app.py:Reply")
+
+    assert report["config"] is None
+    assert report["rules"] == []
+    assert len(report["not_inferred"]) == 1
+    assert contract_draft.exit_code(report) == 1
+
+
+def test_a_nested_model_with_such_a_validator_keeps_only_its_key(tmp_path):
+    root = _validated(
+        tmp_path,
+        """
+        class Inner(BaseModel):
+            x: list[str]
+
+            @model_validator(mode="before")
+            @classmethod
+            def shape(cls, data):
+                return {"x": split(data)}
+
+        class Reply(BaseModel, extra="forbid"):
+            inner: Inner
+            many: list[Inner]
+        """,
+    )
+
+    report = _reply_passes(root, {"inner": "a,b", "many": ["c"]})
+
+    assert _schema(report) == {
+        "type": "object",
+        "properties": {"many": {"type": "array"}},
+        "required": ["inner", "many"],
+    }
+    assert set(_rules(report)) == {"$", "$.inner", "$.many", "validation.consumer"}
+    assert _rules(report)["$"]["status"] == "partial"
+    assert set(_not_inferred(report)) == {"model_validator"}
+
+
+@pytest.mark.parametrize("name", ["BeforeValidator", "WrapValidator", "PlainValidator"])
+def test_an_annotated_validator_that_runs_first_drops_the_type(tmp_path, name):
+    root = _validated(
+        tmp_path,
+        f"""
+        class Reply(BaseModel):
+            tags: Annotated[list[str], {name}(split)]
+            rows: list[Annotated[list[str], {name}(split)]]
+        """,
+    )
+
+    report = _reply_passes(root, {"tags": "a,b", "rows": ["c,d"]})
+
+    assert _schema(report) == {
+        "type": "object",
+        "properties": {"rows": {"type": "array"}},
+        "required": ["tags", "rows"],
+    }
+    assert _not_inferred(report) == [f"{name}(split)", f"{name}(split)"]
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        'tags: list[str]\n@field_validator("tags", mode="after")',
+        'tags: list[str]\n@field_validator("tags")',
+        'tags: list[str]\n@validator("tags", pre=False)',
+        'tags: list[str]\n@validator("tags", always=True)',
+        'tags: list[str]\n@model_validator(mode="after")',
+        "tags: list[str]\n@root_validator(pre=False)",
+        "tags: Annotated[list[str], AfterValidator(split)]\n@staticmethod",
+    ],
+)
+def test_an_after_validator_keeps_the_type_rule(tmp_path, source):
+    body = textwrap.indent(
+        f"{source}\ndef check(cls, value):\n    return value", "    "
+    )
+    root = _validated(tmp_path, f"\nclass Reply(BaseModel):\n{body}\n")
+
+    report = build_report(root, "app.py:Reply")
+
+    assert _schema(report)["properties"]["tags"] == {
+        "type": "array",
+        "items": {"type": "string"},
+    }
+    assert len(report["not_inferred"]) == 1
+
+
+def test_a_plain_mixins_validator_counts(tmp_path):
+    root = _validated(
+        tmp_path,
+        """
+        class Splits:
+            @field_validator("tags", mode="before", check_fields=False)
+            @classmethod
+            def parts(cls, value):
+                return split(value)
+
+        class Reply(Splits, BaseModel):
+            tags: list[str]
+        """,
+    )
+
+    report = _reply_passes(root, {"tags": "a,b"})
+
+    assert _schema(report)["properties"] == {}
+    assert _not_inferred(report) == ["field_validator"]
+
+
+def test_a_covered_field_with_a_default_is_not_required(tmp_path):
+    root = _validated(
+        tmp_path,
+        """
+        class Reply(BaseModel, extra="forbid"):
+            name: str
+            tags: list[str] = Field([], alias="T")
+
+            @field_validator("tags", mode="before")
+            @classmethod
+            def parts(cls, value):
+                return split(value)
+        """,
+    )
+
+    report = build_report(root, "app.py:Reply")
+
+    assert _schema(report) == {
+        "type": "object",
+        "properties": {"name": {"type": "string"}},
+        "required": ["name"],
+    }
+    assert "$.T" not in _rules(report)
+    assert _not_inferred(report) == ["field_validator"]
+
+
+def test_a_renamed_field_is_read(tmp_path):
+    root = _app(
+        tmp_path,
+        """
+        from dataclasses import dataclass, field as f
+        from typing import Annotated
+        from pydantic import BaseModel, Field as F
+
+        @dataclass
+        class Inner:
+            tags: list = f(default_factory=list)
+
+        class Reply(BaseModel):
+            b: str = F(alias="B")
+            c: int = F(ge=1, le=5)
+            d: Annotated[int, F(alias="D")]
+            e: int = F(3)
+            inner: Inner
+        """,
+    )
+
+    report = build_report(root, "app.py:Reply")
+
+    schema = _schema(report)
+    assert list(schema["properties"]) == ["B", "c", "D", "e", "inner"]
+    assert schema["properties"]["c"] == {"type": "integer", "minimum": 1, "maximum": 5}
+    assert schema["required"] == ["B", "c", "D", "inner"]
+    assert "required" not in schema["properties"]["inner"]
+    assert report["not_inferred"] == []
+
+
+def test_a_renamed_validator_is_read(tmp_path):
+    root = _app(
+        tmp_path,
+        """
+        from typing import Annotated
+        from pydantic import BaseModel, BeforeValidator as BV, field_validator as fv
+
+        class Reply(BaseModel):
+            tags: list[str]
+            other: Annotated[list[str], BV(str.split)]
+
+            @fv("tags", mode="before")
+            @classmethod
+            def parts(cls, value):
+                return value.split(",")
+        """,
+    )
+
+    report = _reply_passes(root, {"tags": "a,b", "other": "c d"})
+
+    assert _schema(report)["properties"] == {}
+    assert _schema(report)["required"] == ["tags", "other"]
+    assert _not_inferred(report) == ["field_validator", "BeforeValidator(str.split)"]
+
+
+def test_a_name_imported_as_two_things_is_not_renamed(tmp_path):
+    root = _app(
+        tmp_path,
+        """
+        from pydantic import BaseModel
+
+        def one():
+            from pydantic import Field as F
+
+        def two():
+            from helpers import other as F
+
+        class Reply(BaseModel):
+            b: str = F(alias="B")
+        """,
+    )
+
+    report = build_report(root, "app.py:Reply")
+
+    assert list(_schema(report)["properties"]) == ["b"]
+
+
+def test_a_required_only_draft_ignores_unrelated_json_files(tmp_path):
+    root = _validated(
+        tmp_path,
+        """
+        class Reply(BaseModel):
+            tags: list[str]
+
+            @field_validator("tags", mode="before")
+            @classmethod
+            def parts(cls, value):
+                return split(value)
+        """,
+    )
+    (root / "fixtures").mkdir()
+    (root / "fixtures" / "other.json").write_text('{"unrelated": 1}', encoding="utf-8")
+    (root / "fixtures" / "reply.json").write_text('{"tags": "a"}', encoding="utf-8")
+
+    report = build_report(root, "app.py:Reply")
+
+    assert report["conflicts"] == []
+    passes = [f for f in report["fixtures"] if f["expect"] == "pass"]
+    assert [f["source"] for f in passes] == ["fixtures/reply.json:1"]
+
+
+@pytest.mark.parametrize(
+    "annotation",
+    [
+        "Optional[str]",
+        "str | None",
+        "Union[str, None]",
+        "Any",
+        "object",
+        "Annotated[Optional[str], Field()]",
+        '"Optional[str]"',
+        "Alias",
+    ],
+)
+def test_a_covered_field_pydantic_1_does_not_require_is_not_required(
+    tmp_path, annotation
+):
+    root = _validated(
+        tmp_path,
+        f"""
+        from typing import Any, Optional, Union
+
+        Alias = Optional[str]
+
+        class Reply(BaseModel):
+            name: str
+            tags: {annotation}
+
+            @validator("tags", pre=True)
+            def parts(cls, value):
+                return value
+        """,
+    )
+
+    report = _reply_passes(root, {"name": "x"})
+
+    assert _schema(report)["required"] == ["name"]
+    assert "$.tags" not in _rules(report)
+
+
+@pytest.mark.parametrize(
+    "annotation",
+    [
+        "int",
+        "typing.List[str]",
+        "dict",
+        'Literal["a"]',
+        "Inner",
+        '"list[str]"',
+        "Annotated[str, Field()]",
+    ],
+)
+def test_a_covered_field_that_is_always_required_keeps_its_key(tmp_path, annotation):
+    root = _validated(
+        tmp_path,
+        f"""
+        import typing
+        from typing import Literal
+
+        class Inner(BaseModel):
+            x: str
+
+        class Reply(BaseModel):
+            tags: {annotation}
+
+            @validator("tags", pre=True)
+            def parts(cls, value):
+                return value
+        """,
+    )
+
+    report = build_report(root, "app.py:Reply")
+
+    assert _schema(report)["required"] == ["tags"]
+
+
+@pytest.mark.parametrize(
+    "assignment",
+    [
+        '_split = field_validator("tags", mode="before")(split)',
+        '_split = validator("tags", pre=True, allow_reuse=True)(split)',
+        'split_tags = field_validator("tags", mode="wrap")(classmethod(split))',
+    ],
+)
+def test_a_reused_validator_counts(tmp_path, assignment):
+    root = _validated(
+        tmp_path,
+        f"""
+        class Reply(BaseModel):
+            tags: list[str]
+            {assignment}
+        """,
+    )
+
+    report = _reply_passes(root, {"tags": "a,b"})
+
+    assert _schema(report) == {
+        "type": "object",
+        "properties": {},
+        "required": ["tags"],
+    }
+    assert _not_inferred(report) == [assignment.split(" = ")[1].split("(")[0]]
+
+
+def test_a_reused_model_validator_drafts_no_rule(tmp_path):
+    root = _validated(
+        tmp_path,
+        """
+        class Reply(BaseModel):
+            tags: list[str]
+            _shape = model_validator(mode="before")(split)
+        """,
+    )
+
+    report = build_report(root, "app.py:Reply")
+
+    assert report["config"] is None
+    assert _not_inferred(report) == ["model_validator"]
+
+
+def test_a_reused_after_validator_is_listed_and_keeps_the_type_rule(tmp_path):
+    root = _validated(
+        tmp_path,
+        """
+        class Reply(BaseModel):
+            tags: list[str]
+            _check = field_validator("tags")(split)
+        """,
+    )
+
+    report = build_report(root, "app.py:Reply")
+
+    assert _schema(report)["properties"]["tags"]["items"] == {"type": "string"}
+    assert _not_inferred(report) == ["field_validator"]
+
+
+def test_a_renamed_name_in_a_quoted_annotation_is_read(tmp_path):
+    root = _app(
+        tmp_path,
+        """
+        from typing import Annotated
+        from pydantic import BaseModel, BeforeValidator as BV, Field as F
+
+        class Reply(BaseModel):
+            tags: "Annotated[list[str], BV(str.split)]"
+            many: list["Annotated[int, F(ge=1)]"]
+        """,
+    )
+
+    report = _reply_passes(root, {"tags": "a b", "many": [1]})
+
+    assert _schema(report)["properties"] == {
+        "many": {"type": "array", "items": {"type": "integer", "minimum": 1}}
+    }
+    assert _not_inferred(report) == ["BeforeValidator(str.split)"]
+
+
 def test_oversized_bound_is_not_written(tmp_path):
     bound = "1" + "0" * 400
     text = (
@@ -4286,3 +4791,84 @@ def test_oversized_bound_is_not_written(tmp_path):
     assert any(
         "must be a finite number" in item["reason"] for item in report["not_inferred"]
     )
+
+
+def test_a_quoted_annotation_gives_its_alias_default_and_source(tmp_path):
+    root = _app(
+        tmp_path,
+        """
+        from typing import Annotated
+        from pydantic import BaseModel, Field as F
+
+        class Reply(BaseModel):
+            d: "Annotated[int, F(alias='D')]"
+            e: "Annotated[int, F(default=3)]"
+            g: "Annotated[list[str], str.strip]"
+        """,
+    )
+
+    report = _reply_passes(root, {"D": 1, "g": []})
+
+    assert list(_schema(report)["properties"]) == ["D", "e", "g"]
+    assert _schema(report)["required"] == ["D", "g"]
+    assert report["not_inferred"][0]["source"] == "app.py:8"
+
+
+def test_a_quoted_not_required_key_is_not_required(tmp_path):
+    root = _app(
+        tmp_path,
+        """
+        from typing import NotRequired, TypedDict
+
+        class Reply(TypedDict):
+            a: str
+            b: "NotRequired[str]"
+        """,
+    )
+
+    report = _reply_passes(root, {"a": "x"})
+
+    assert _schema(report)["required"] == ["a"]
+
+
+@pytest.mark.parametrize(
+    "block",
+    [
+        "if V2:\n    {0}\nelse:\n    pass",
+        "if V2:\n    pass\nelse:\n    {0}",
+        "try:\n    {0}\nexcept ImportError:\n    pass",
+        "try:\n    pass\nexcept ImportError:\n    {0}",
+        "try:\n    pass\nexcept ImportError:\n    pass\nelse:\n    {0}",
+        "try:\n    pass\nfinally:\n    {0}",
+        "if V2:\n    if V2:\n        {0}",
+    ],
+    ids=["if", "else", "try", "except", "try-else", "finally", "nested"],
+)
+def test_a_validator_inside_a_block_of_the_class_body_counts(tmp_path, block):
+    reused = '_split = field_validator("tags", mode="before")(split)'
+    body = textwrap.indent("tags: list[str]\n" + block.format(reused), "    ")
+    root = _validated(tmp_path, f"\nclass Reply(BaseModel):\n{body}\n")
+
+    report = _reply_passes(root, {"tags": "a,b"})
+
+    assert _schema(report)["properties"] == {}
+    assert _not_inferred(report) == ["field_validator"]
+
+
+def test_a_decorated_validator_inside_a_block_counts(tmp_path):
+    root = _validated(
+        tmp_path,
+        """
+        class Reply(BaseModel):
+            tags: list[str]
+            if V2:
+                @field_validator("tags", mode="before")
+                @classmethod
+                def parts(cls, value):
+                    return split(value)
+        """,
+    )
+
+    report = _reply_passes(root, {"tags": "a,b"})
+
+    assert _schema(report)["properties"] == {}

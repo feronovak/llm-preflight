@@ -7173,3 +7173,19 @@ def test_pricing_refresh_write_saves_the_write_rate_and_the_config_loads(
     (model,) = load_config(config)["models"]
     assert model["cache_write_input_cost_per_million"] == pytest.approx(saved)
     assert "cache-write price changed" in capsys.readouterr().out
+
+
+def test_run_refuses_a_non_text_model(monkeypatch, tmp_path, capsys, own_results):
+    config = tmp_path / "benchmark.json"
+    models = [{"provider": "mock", "model": "jev-1", "response": "ok"}]
+    config.write_text(json.dumps({"prompt": "hi", "models": models}))
+    monkeypatch.setattr(sys, "argv", ["llm-preflight", str(config), "--no-save"])
+
+    with pytest.raises(SystemExit) as exc:
+        cli.main()
+
+    assert exc.value.code == 2
+    assert (
+        "typed-decision and other non-text catalogue types are incompatible "
+        "with the text smoke adapter: mock:jev-1"
+    ) in capsys.readouterr().err

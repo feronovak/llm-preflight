@@ -850,6 +850,7 @@ def _paid_run(
             planning.config_with_profiles(config, None), models
         )
         if not confirmed:
+            runner.require_text_models(models)
             import hashlib
 
             subject = [config, str(env_path), models, budget]

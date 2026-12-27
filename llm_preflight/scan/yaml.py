@@ -397,7 +397,9 @@ def yaml_hits(text: str, known: set[str]) -> Iterator[Hit]:
                         block = column
                         if is_model_key(key) and _BLOCK_MARK.fullmatch(read, start):
                             below = column  # the text starts on the next line
-                            yield from _block_value(text, offset + len(line), column, key)
+                            yield from _block_value(
+                                text, offset + len(line), column, key
+                            )
                 elif not is_model_key(key):
                     if key == "name":  # cut, so that a long line is not copied
                         name = _FLOW_END.split(read[start : start + 200])[0]

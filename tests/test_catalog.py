@@ -1431,14 +1431,161 @@ def test_openrouter_unreadable_size_price_is_unknown(overrides, monkeypatch):
     assert "pricing_tiers" not in model
 
 
-def test_openrouter_time_priced_model_is_priced_as_before(monkeypatch):
-    hours = {"utc_start": "15:00", "utc_end": "01:00", "utc_days": [1], **_DEARER}
+_WEEKDAYS = ["monday", "tuesday", "wednesday", "thursday", "friday"]
+_WEEKEND = ["saturday", "sunday"]
 
-    model = _openrouter_priced(monkeypatch, {**_BASE_PRICES, "overrides": [hours]})
 
-    assert model["input_cost_per_million"] == 1
-    assert model["output_cost_per_million"] == 2
+def _window(start, end, prices, days=None):
+    listed = {"utc_start": start, "utc_end": end, **prices}
+    return listed if days is None else {"utc_days": days, **listed}
+
+
+def _hourly(now, *overrides):
+    """A listing read while `now` is the price in effect."""
+    return {**now, "overrides": list(overrides)}
+
+
+_DEAR_INPUT = {"prompt": "0.000003", "completion": "0.000002"}
+_DEAR_OUTPUT = {"prompt": "0.000001", "completion": "0.000004"}
+
+
+@pytest.mark.parametrize(
+    "now", [_BASE_PRICES, _DEAR_INPUT, _DEAR_OUTPUT], ids=["cheap", "input", "output"]
+)
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        [
+            _window(100, 400, _DEAR_INPUT),
+            _window(400, 600, _DEAR_OUTPUT),
+            _window(600, 100, _BASE_PRICES),
+        ],
+        [
+            {"utc_days": _WEEKEND, **_BASE_PRICES},
+            _window(0, 100, _DEAR_INPUT, _WEEKDAYS),
+            _window(100, 1030, _DEAR_OUTPUT, _WEEKDAYS),
+            _window(1030, 0, _BASE_PRICES, _WEEKDAYS),
+        ],
+    ],
+    ids=["over-midnight", "weekdays"],
+)
+def test_openrouter_hour_prices_use_the_dearest_rate(now, overrides, monkeypatch):
+    model = _openrouter_priced(monkeypatch, _hourly(now, *overrides))
+
+    assert model["input_cost_per_million"] == pytest.approx(3)
+    assert model["output_cost_per_million"] == pytest.approx(4)
+    assert model["pricing_tiers"] == [
+        pytest.approx(_tier(None, 3, 4, cached_input_cost_per_million=3))
+    ]
+    assert model["pricing_metadata"]["prompt_sizes"] == "all"
+
+
+@pytest.mark.parametrize(
+    ("model_id", "written"),
+    [("anthropic/long", 5), ("google/gemini-x", 3 + 5)],
+    ids=["replaces-input", "storage-only"],
+)
+def test_openrouter_hour_prices_cover_cache_writes(model_id, written, monkeypatch):
+    cheap = {**_BASE_PRICES, "input_cache_write": "0.000002"}
+    dear = {**_DEARER, "input_cache_write": "0.000005"}
+    listing = _hourly(cheap, _window(0, 1200, cheap), _window(1200, 0, dear))
+
+    model = _openrouter_priced(monkeypatch, listing, model_id)
+
+    assert model["cache_write_input_cost_per_million"] == pytest.approx(written)
+    (tier,) = model["pricing_tiers"]
+    assert tier["cache_write_input_cost_per_million"] == pytest.approx(written)
+
+
+def test_openrouter_hour_and_size_prices_combine(monkeypatch):
+    # The long prompt's own input price is below the dearest hour's.
+    listing = _hourly(
+        _BASE_PRICES,
+        _window(0, 1200, _BASE_PRICES),
+        _window(1200, 0, _DEARER),
+        {"min_prompt_tokens": 100, "completion": "0.000008"},
+        {"min_prompt_tokens": 200, "prompt": "0.000002"},
+    )
+
+    model = _openrouter_priced(monkeypatch, listing)
+
+    assert model["pricing_tiers"] == [
+        pytest.approx(tier)
+        for tier in (
+            _tier(100, 3, 4, cached_input_cost_per_million=3),
+            _tier(200, 3, 8, cached_input_cost_per_million=3),
+            _tier(None, 3, 4, cached_input_cost_per_million=3),
+        )
+    ]
+
+
+_FIRST_HALF = _window(0, 1200, _BASE_PRICES)
+_SECOND_HALF = _window(1200, 0, _DEARER)
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        [_SECOND_HALF],
+        [_FIRST_HALF, _SECOND_HALF, _window(0, 100, _DEARER)],
+        [_window("00:00", "12:00", _BASE_PRICES), _SECOND_HALF],
+        [_window(0, 1160, _BASE_PRICES), _window(1160, 0, _DEARER)],
+        [_window(0, 2500, _BASE_PRICES), _SECOND_HALF],
+        [_window(0.0, 1200, _BASE_PRICES), _SECOND_HALF],
+        [{"utc_start": 0, **_BASE_PRICES}],
+        [{"utc_end": 0, **_BASE_PRICES}],
+        [{"utc_days": [*_WEEKDAYS, *_WEEKEND, "holiday"], **_BASE_PRICES}],
+        [{"utc_days": [1, 2, 3, 4, 5, 6, 7], **_BASE_PRICES}],
+        [{"utc_days": [["monday"]], **_BASE_PRICES}],
+        [{"utc_days": "monday", **_BASE_PRICES}],
+        [_window(0, 1200, {"prompt": "0.000001"}), _SECOND_HALF],
+        [_window(0, 1200, {**_BASE_PRICES, "prompt": "-1"}), _SECOND_HALF],
+        [_window(0, 1200, {**_BASE_PRICES, "completion": None}), _SECOND_HALF],
+        [
+            _window(0, 1200, {**_BASE_PRICES, "request": "0"}),
+            _window(1200, 0, {**_DEARER, "request": "0"}),
+        ],
+        [{"min_prompt_tokens": 10, **_SECOND_HALF}, _FIRST_HALF, _SECOND_HALF],
+    ],
+    ids=[
+        "gap",
+        "more-than-a-week",
+        "text-clock",
+        "minutes-over-59",
+        "after-midnight",
+        "fraction",
+        "start-only",
+        "end-only",
+        "unknown-day",
+        "numbered-days",
+        "nested-day",
+        "days-not-a-list",
+        "missing-price",
+        "negative-price",
+        "null-price",
+        "request-fee-the-listing-lacks",
+        "hour-and-size",
+    ],
+)
+def test_openrouter_unreadable_hour_price_is_unknown(overrides, monkeypatch):
+    model = _openrouter_priced(monkeypatch, {**_BASE_PRICES, "overrides": overrides})
+
+    assert "input_cost_per_million" not in model
+    assert "output_cost_per_million" not in model
     assert "pricing_tiers" not in model
+
+
+def test_openrouter_request_fee_in_one_hour_is_unknown(monkeypatch):
+    free = {**_BASE_PRICES, "request": "0"}
+    listing = _hourly(
+        free,
+        _window(0, 1200, free),
+        _window(1200, 0, {**free, "request": "0.01"}),
+    )
+
+    model = _openrouter_priced(monkeypatch, listing)
+
+    assert "input_cost_per_million" not in model
 
 
 @pytest.mark.parametrize(

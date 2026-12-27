@@ -3093,6 +3093,50 @@ def test_pricing_check_warns_for_unread_prompt_sizes():
     assert pricing_check_passes(report, strict=True)
 
 
+def test_pricing_check_warns_for_unread_hours():
+    model = _saved_long()
+    model["model"] = "minimax/minimax-m3.1-flash"
+    model["pricing_metadata"] = {"source": "live catalog", "as_of": "2026-10-16"}
+
+    report = pricing_coverage_report([model], today=date(2026, 10, 16))
+
+    assert report["models"][0]["status"] == "priced"
+    assert report["models"][0]["remediation"] == "refresh the OpenRouter catalog price"
+    assert [warning["code"] for warning in report["warnings"]] == ["hours_unread"]
+    assert pricing_check_passes(report, strict=True)
+
+
+def _hour_listing():
+    """What the catalog reads for a model with dearer hours."""
+    rates = {"input_cost_per_million": 3, "output_cost_per_million": 4}
+    return {
+        "provider": "openrouter",
+        "model": "vendor/long",
+        **rates,
+        "pricing_tiers": [{**rates, "cached_input_cost_per_million": 3}],
+        "pricing_metadata": {"source": "openrouter routed", "prompt_sizes": "all"},
+    }
+
+
+def test_reported_cached_tokens_cost_the_dearest_hour_rate():
+    saved = _saved_long(cached_input_cost_per_million=0.1)
+    (model,), _ = apply_live_catalog_pricing([saved], [_hour_listing()])
+    usage = {"input_tokens": 100, "output_tokens": 0, "cached_input_tokens": 100}
+
+    assert estimate_sample_cost(usage, model) == pytest.approx(100 * 3 / 1_000_000)
+
+
+def test_refresh_removes_hour_tiers_when_the_listing_has_none():
+    (timed,), _ = apply_live_catalog_pricing([_saved_long()], [_hour_listing()])
+    flat = {**_hour_listing(), "input_cost_per_million": 1}
+    del flat["pricing_tiers"]
+
+    (model,), _ = apply_live_catalog_pricing([timed], [flat])
+
+    assert "pricing_tiers" not in model
+    assert model["input_cost_per_million"] == 1
+
+
 def test_long_cache_writes_cost_at_least_the_listed_input_rate():
     saved = _saved_long(cache_write_input_cost_per_million=1.25)
     (listed,), _ = apply_live_catalog_pricing([saved], [_long_listing()])

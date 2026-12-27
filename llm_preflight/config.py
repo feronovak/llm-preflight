@@ -25,7 +25,13 @@ from .images import prepare_image_inputs
 from .model_data import RATE_KEYS, is_token_limit
 from .presets import SUPPORTED_PRESETS, expand_presets
 from .pricing import require_valid_prices, resolve_pricing
-from .profiles import PROFILE_ALIASES, normalize_profile_selector, select_profiles
+from .profiles import (
+    CONSUMER_PARSERS,
+    JSON_EVALUATORS,
+    PROFILE_ALIASES,
+    normalize_profile_selector,
+    select_profiles,
+)
 from .providers import adapter_fault
 from .redaction import redact_secrets, without_credentials
 
@@ -52,7 +58,7 @@ _Check = Callable[[Any, str], None]
 def _is_number(value: Any) -> bool:
     # An integer past a float's range fails where it is converted.
     if _is_integer(value):
-        return abs(value) <= sys.float_info.max
+        return bool(abs(value) <= sys.float_info.max)
     return isinstance(value, float)
 
 
@@ -485,7 +491,7 @@ def load_config(path: Path, text: str | None = None) -> dict[str, Any]:
     """The config at `path`, or in `text` when the file was already read."""
     if text is None:
         text = path.read_text(encoding="utf-8")
-    config = json.loads(text)
+    config: dict[str, Any] = json.loads(text)
     validate_config_shape(config)
     config_dir = path.parent.resolve()
     for index, prompt in enumerate(config.get("prompts", [])):
@@ -782,6 +788,167 @@ def check_config(config: dict[str, Any], *, runnable: bool = True) -> None:
         _require_known_profiles(selector.split(","), names)
 
 
+_VALIDATION_KEYS = frozenset(
+    {
+        "contains",
+        "regex",
+        "json_schema",
+        "json_set",
+        "exact",
+        "allow_fenced_json",
+        "json_object",
+        "json_array",
+        "no_markdown",
+        "exact_count",
+        "allowed_values",
+        "numeric_answer",
+        "numeric_tolerance",
+        "max_chars",
+        "consumer",
+        "golden",
+    }
+)
+
+
+def _check_json_set(validation: dict[str, Any], location: str) -> None:
+    if "json_set" not in validation:
+        return
+    json_set = validation["json_set"]
+    if (
+        not isinstance(json_set, dict)
+        or set(json_set) != {"key", "expected"}
+        or not isinstance(json_set["key"], str)
+        or not json_set["key"]
+        or not isinstance(json_set["expected"], list)
+    ):
+        raise ValueError(f"{location}.json_set requires key and expected array")
+    expected_values = {
+        json.dumps(value, sort_keys=True) for value in json_set["expected"]
+    }
+    if len(expected_values) != len(json_set["expected"]):
+        raise ValueError(f"{location}.json_set.expected must not contain duplicates")
+
+
+def _check_text_rules(validation: dict[str, Any], location: str) -> None:
+    if "contains" in validation and (
+        not isinstance(validation["contains"], str) or not validation["contains"]
+    ):
+        raise ValueError(f"{location}.contains must be a non-empty string")
+    if "exact" in validation and (
+        not isinstance(validation["exact"], str) or not validation["exact"].strip()
+    ):
+        raise ValueError(f"{location}.exact must be a non-empty string")
+    if "regex" in validation:
+        _validate_regex(validation["regex"], f"{location}.regex")
+    if "golden" in validation and (
+        not isinstance(validation["golden"], str) or not validation["golden"].strip()
+    ):
+        raise ValueError(f"{location}.golden must be a non-empty string")
+
+
+def _check_json_shape(validation: dict[str, Any], location: str) -> None:
+    for key in ("json_object", "json_array", "no_markdown"):
+        if key in validation and not isinstance(validation[key], bool):
+            raise ValueError(f"{location}.{key} must be a boolean")
+    if validation.get("json_object") and validation.get("json_array"):
+        raise ValueError(f"{location} cannot require both json_object and json_array")
+    if "exact_count" not in validation:
+        return
+    count = validation["exact_count"]
+    if not _is_integer(count) or count < 0:
+        raise ValueError(f"{location}.exact_count must be a non-negative integer")
+    if not validation.get("json_array"):
+        raise ValueError(f"{location}.exact_count requires json_array")
+
+
+def _check_allowed_values(validation: dict[str, Any], location: str) -> None:
+    if "allowed_values" not in validation:
+        return
+    values = validation["allowed_values"]
+    if not isinstance(values, list) or not values:
+        raise ValueError(
+            f"{location}.allowed_values must be a non-empty list of strings"
+        )
+    for index, value in enumerate(values):
+        if not isinstance(value, str) or not value.strip():
+            raise ValueError(
+                f"{location}.allowed_values[{index}] must be a non-empty string"
+            )
+
+
+def _check_numeric_rules(validation: dict[str, Any], location: str) -> None:
+    if "numeric_answer" in validation and not _is_finite(validation["numeric_answer"]):
+        raise ValueError(f"{location}.numeric_answer must be a finite number")
+    if "numeric_tolerance" in validation:
+        if "numeric_answer" not in validation:
+            raise ValueError(f"{location}.numeric_tolerance requires numeric_answer")
+        tolerance = validation["numeric_tolerance"]
+        if not _is_finite(tolerance) or tolerance < 0:
+            raise ValueError(
+                f"{location}.numeric_tolerance must be a finite number of zero or more"
+            )
+    if "max_chars" in validation and (
+        not _is_integer(validation["max_chars"]) or validation["max_chars"] < 0
+    ):
+        raise ValueError(f"{location}.max_chars must be a non-negative integer")
+
+
+def _check_parsing_options(validation: dict[str, Any], location: str) -> None:
+    """`allow_fenced_json` and `consumer`, which need a rule that parses JSON."""
+    parses_json = any(validation.get(key) for key in JSON_EVALUATORS)
+    if "allow_fenced_json" in validation:
+        if not parses_json:
+            raise ValueError(f"{location}.allow_fenced_json requires a JSON validator")
+        if not isinstance(validation["allow_fenced_json"], bool):
+            raise ValueError(f"{location}.allow_fenced_json must be a boolean")
+    if "consumer" in validation:
+        consumer = validation["consumer"]
+        if not isinstance(consumer, str) or consumer not in CONSUMER_PARSERS:
+            raise ValueError(f"{location}.consumer is not supported")
+        if not parses_json:
+            raise ValueError(f"{location}.consumer requires a JSON validator")
+
+
+def _validate_rules(validation: Any, location: str) -> None:
+    """One `validation` object. The first rule that fails is the one reported."""
+    if validation is None:
+        return
+    if not isinstance(validation, dict):
+        raise ValueError(f"{location} must be an object")  # noqa: TRY004 - callers catch ValueError
+    unknown = sorted(set(validation) - _VALIDATION_KEYS)
+    if unknown:
+        raise ValueError(f"unknown validation keys: {', '.join(unknown)}")
+    if "json_schema" in validation:
+        validate_output_schema(validation["json_schema"], f"{location}.json_schema")
+    _check_json_set(validation, location)
+    _check_text_rules(validation, location)
+    _check_json_shape(validation, location)
+    _check_allowed_values(validation, location)
+    _check_numeric_rules(validation, location)
+    _check_parsing_options(validation, location)
+
+
+def _require_distinct_prompt_names(config: dict[str, Any]) -> None:
+    prompt_names = [prompt.get("name") for prompt in config.get("prompts", [])]
+    duplicates = sorted(
+        {
+            str(name)
+            for name in prompt_names
+            if name is not None and prompt_names.count(name) > 1
+        }
+    )
+    if duplicates:
+        raise ValueError(f"duplicate custom prompt names: {', '.join(duplicates)}")
+    builtin_names = {profile["name"] for profile in select_profiles("all")}
+    builtin_names.update(PROFILE_ALIASES)
+    collisions = sorted(str(name) for name in prompt_names if name in builtin_names)
+    if collisions:
+        raise ValueError(
+            "custom prompt names collide with built-in profiles: "
+            + ", ".join(collisions)
+        )
+
+
 def validate_config_validations(
     config: dict[str, Any], *, runnable: bool = True
 ) -> None:
@@ -795,168 +962,14 @@ def validate_config_validations(
         duplicate = duplicate_model_entry_error(config.get("models", []))
         if duplicate:
             raise ValueError(duplicate)
-
-    def validate_rules(validation: Any, location: str) -> None:
-        if validation is None:
-            return
-        if not isinstance(validation, dict):
-            raise ValueError(f"{location} must be an object")  # noqa: TRY004 - callers catch ValueError
-        allowed = {
-            "contains",
-            "regex",
-            "json_schema",
-            "json_set",
-            "exact",
-            "allow_fenced_json",
-            "json_object",
-            "json_array",
-            "no_markdown",
-            "exact_count",
-            "allowed_values",
-            "numeric_answer",
-            "numeric_tolerance",
-            "max_chars",
-            "consumer",
-            "golden",
-        }
-        unknown = sorted(set(validation) - allowed)
-        if unknown:
-            raise ValueError(f"unknown validation keys: {', '.join(unknown)}")
-        if "json_schema" in validation:
-            validate_output_schema(validation["json_schema"], f"{location}.json_schema")
-        if "json_set" in validation:
-            json_set = validation["json_set"]
-            if (
-                not isinstance(json_set, dict)
-                or set(json_set) != {"key", "expected"}
-                or not isinstance(json_set["key"], str)
-                or not json_set["key"]
-                or not isinstance(json_set["expected"], list)
-            ):
-                raise ValueError(f"{location}.json_set requires key and expected array")
-            expected_values = {
-                json.dumps(value, sort_keys=True) for value in json_set["expected"]
-            }
-            if len(expected_values) != len(json_set["expected"]):
-                raise ValueError(
-                    f"{location}.json_set.expected must not contain duplicates"
-                )
-        if "contains" in validation and (
-            not isinstance(validation["contains"], str) or not validation["contains"]
-        ):
-            raise ValueError(f"{location}.contains must be a non-empty string")
-        if "exact" in validation and (
-            not isinstance(validation["exact"], str) or not validation["exact"].strip()
-        ):
-            raise ValueError(f"{location}.exact must be a non-empty string")
-        if "regex" in validation:
-            _validate_regex(validation["regex"], f"{location}.regex")
-        if "golden" in validation and (
-            not isinstance(validation["golden"], str)
-            or not validation["golden"].strip()
-        ):
-            raise ValueError(f"{location}.golden must be a non-empty string")
-        for key in ("json_object", "json_array", "no_markdown"):
-            if key in validation and not isinstance(validation[key], bool):
-                raise ValueError(f"{location}.{key} must be a boolean")
-        if validation.get("json_object") and validation.get("json_array"):
-            raise ValueError(
-                f"{location} cannot require both json_object and json_array"
-            )
-        if "exact_count" in validation:
-            if (
-                isinstance(validation["exact_count"], bool)
-                or not isinstance(validation["exact_count"], int)
-                or validation["exact_count"] < 0
-            ):
-                raise ValueError(
-                    f"{location}.exact_count must be a non-negative integer"
-                )
-            if not validation.get("json_array"):
-                raise ValueError(f"{location}.exact_count requires json_array")
-        if "allowed_values" in validation:
-            values = validation["allowed_values"]
-            if not isinstance(values, list) or not values:
-                raise ValueError(
-                    f"{location}.allowed_values must be a non-empty list of strings"
-                )
-            for index, value in enumerate(values):
-                if not isinstance(value, str) or not value.strip():
-                    raise ValueError(
-                        f"{location}.allowed_values[{index}] must be a non-empty string"
-                    )
-        if "numeric_answer" in validation and not _is_finite(
-            validation["numeric_answer"]
-        ):
-            raise ValueError(f"{location}.numeric_answer must be a finite number")
-        if "numeric_tolerance" in validation:
-            if "numeric_answer" not in validation:
-                raise ValueError(
-                    f"{location}.numeric_tolerance requires numeric_answer"
-                )
-            tolerance = validation["numeric_tolerance"]
-            if not _is_finite(tolerance) or tolerance < 0:
-                raise ValueError(
-                    f"{location}.numeric_tolerance must be a finite number of zero "
-                    "or more"
-                )
-        if "max_chars" in validation and (
-            isinstance(validation["max_chars"], bool)
-            or not isinstance(validation["max_chars"], int)
-            or validation["max_chars"] < 0
-        ):
-            raise ValueError(f"{location}.max_chars must be a non-negative integer")
-        if "allow_fenced_json" in validation:
-            if not any(
-                validation.get(key)
-                for key in ("json_schema", "json_set", "json_object", "json_array")
-            ):
-                raise ValueError(
-                    f"{location}.allow_fenced_json requires a JSON validator"
-                )
-            if not isinstance(validation["allow_fenced_json"], bool):
-                raise ValueError(f"{location}.allow_fenced_json must be a boolean")
-        if "consumer" in validation:
-            consumer = validation["consumer"]
-            if not isinstance(consumer, str) or consumer not in {
-                "raw_json",
-                "fenced_ok",
-                "prose_tolerant",
-                "first_fenced_block",
-                "first_json_value",
-            }:
-                raise ValueError(f"{location}.consumer is not supported")
-            if not any(
-                validation.get(key)
-                for key in ("json_schema", "json_set", "json_object", "json_array")
-            ):
-                raise ValueError(f"{location}.consumer requires a JSON validator")
-
-    validate_rules(config.get("validation", {}), "validation")
+    _validate_rules(config.get("validation", {}), "validation")
     for prompt_config in config.get("prompts", []):
-        validate_rules(
+        _validate_rules(
             prompt_config.get("validation", {}),
             f"validation for prompt {prompt_config.get('name', '<unnamed>')}",
         )
     if runnable:
-        prompt_names = [prompt.get("name") for prompt in config.get("prompts", [])]
-        duplicates = sorted(
-            {
-                str(name)
-                for name in prompt_names
-                if name is not None and prompt_names.count(name) > 1
-            }
-        )
-        if duplicates:
-            raise ValueError(f"duplicate custom prompt names: {', '.join(duplicates)}")
-        builtin_names = {profile["name"] for profile in select_profiles("all")}
-        builtin_names.update(PROFILE_ALIASES)
-        collisions = sorted(str(name) for name in prompt_names if name in builtin_names)
-        if collisions:
-            raise ValueError(
-                "custom prompt names collide with built-in profiles: "
-                + ", ".join(collisions)
-            )
+        _require_distinct_prompt_names(config)
     validate_contract_config(config)
 
 
@@ -1047,4 +1060,5 @@ def load_prepared_config(path: Path, environment: str | None = None) -> dict[str
 
 
 def load_json(path: Path) -> dict[str, Any]:
-    return json.loads(path.read_text(encoding="utf-8"))
+    value: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
+    return value

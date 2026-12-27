@@ -416,52 +416,75 @@ def _require_fresh_has_effect(args: argparse.Namespace) -> bool:
     return bool(args.ci and args.dry_run and not args.catalog)
 
 
-def _check_arguments(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
-    """Refuse argument combinations before anything is read."""
-    if args.require_fresh_data and not _require_fresh_has_effect(args):
-        parser.error(
+# Argument combinations refused before anything is read.
+_ARGUMENT_EXCLUSIONS: tuple[common.Exclusion, ...] = (
+    (
+        lambda args: args.require_fresh_data and not _require_fresh_has_effect(args),
+        (
             "--require-fresh-data needs --pricing-check, or --ci with "
             "--audit-source, --doctor or --dry-run"
-        )
-    if args.to is not None and not args.audit_source:
-        parser.error("--to requires --audit-source")
-    if args.all and not args.audit_source:
-        parser.error("--all requires --audit-source")
-    if args.fail_on_call_sites and not (args.audit_source and args.ci):
-        parser.error("--fail-on-call-sites requires --audit-source and --ci")
-    if args.trust_result_routes and not args.replay:
-        parser.error("--trust-result-routes requires --replay")
-    if args.no_env_file and args.env_file:
-        parser.error("--no-env-file cannot be combined with --env-file")
-    if args.change_plan and (args.quick or args.replay):
-        parser.error(
-            "--change-plan requires a benchmark configuration, not --quick or --replay"
-        )
-    if args.approval_receipt and args.verify_approval_receipt:
-        parser.error(
-            "--approval-receipt cannot be combined with --verify-approval-receipt"
-        )
-    if args.approval_receipt and not args.dry_run:
-        parser.error("--approval-receipt requires --dry-run")
-    if args.verify_approval_receipt and not args.dry_run:
-        parser.error("--verify-approval-receipt requires --dry-run")
-    if args.approval_receipt and (
-        not args.approval_note or not args.approval_expires_at
-    ):
-        parser.error(
-            "--approval-receipt requires --approval-note and --approval-expires-at"
-        )
-    if (args.approval_note or args.approval_expires_at) and not args.approval_receipt:
-        parser.error(
-            "--approval-note and --approval-expires-at require --approval-receipt"
-        )
-    if args.replace_approval_receipt and not args.approval_receipt:
-        parser.error("--replace-approval-receipt requires --approval-receipt")
+        ),
+    ),
+    (
+        lambda args: args.to is not None and not args.audit_source,
+        "--to requires --audit-source",
+    ),
+    (
+        lambda args: args.all and not args.audit_source,
+        "--all requires --audit-source",
+    ),
+    (
+        lambda args: args.fail_on_call_sites and not (args.audit_source and args.ci),
+        "--fail-on-call-sites requires --audit-source and --ci",
+    ),
+    (
+        lambda args: args.trust_result_routes and not args.replay,
+        "--trust-result-routes requires --replay",
+    ),
+    (
+        lambda args: args.no_env_file and args.env_file,
+        "--no-env-file cannot be combined with --env-file",
+    ),
+    (
+        lambda args: args.change_plan and (args.quick or args.replay),
+        "--change-plan requires a benchmark configuration, not --quick or --replay",
+    ),
+    (
+        lambda args: args.approval_receipt and args.verify_approval_receipt,
+        "--approval-receipt cannot be combined with --verify-approval-receipt",
+    ),
+    (
+        lambda args: args.approval_receipt and not args.dry_run,
+        "--approval-receipt requires --dry-run",
+    ),
+    (
+        lambda args: args.verify_approval_receipt and not args.dry_run,
+        "--verify-approval-receipt requires --dry-run",
+    ),
+    (
+        lambda args: (
+            args.approval_receipt
+            and (not args.approval_note or not args.approval_expires_at)
+        ),
+        "--approval-receipt requires --approval-note and --approval-expires-at",
+    ),
+    (
+        lambda args: (
+            (args.approval_note or args.approval_expires_at)
+            and not args.approval_receipt
+        ),
+        "--approval-note and --approval-expires-at require --approval-receipt",
+    ),
+    (
+        lambda args: args.replace_approval_receipt and not args.approval_receipt,
+        "--replace-approval-receipt requires --approval-receipt",
+    ),
+)
 
 
 def _run_main(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
     try:
-        _check_arguments(parser, args)
+        common.refuse_exclusions(parser, args, _ARGUMENT_EXCLUSIONS)
         baseline_result = None
         if args.baseline:
             from . import compare as comparison

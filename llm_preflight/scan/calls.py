@@ -286,6 +286,7 @@ class _Scopes:
         # Whether a loop variable's uses only read; decided once per name.
         self._read_only: dict[tuple[ast.AST, str], bool] = {}
         self._depth = 0
+        self._item_depth = 0  # above 0 while the items of a loop are followed
         nodes: list[ast.AST] = [tree]
         for node in nodes:  # grows while it is walked: parents come first
             inner = node if isinstance(node, _SCOPES) else self.scope_of[node]
@@ -424,7 +425,10 @@ class _Scopes:
                 return self._keeps_items(parent)
             return _only_looks(node, parent)
         if isinstance(parent, ast.BinOp):
-            return not isinstance(parent.op, ast.Add) or self._keeps_copy(parent)
+            if isinstance(parent.op, ast.Mult) and self._item_depth:
+                return True  # an item is taken for a number or text, not a list
+            copies = isinstance(parent.op, ast.Add | ast.Mult)
+            return not copies or self._keeps_copy(parent)
         if isinstance(parent, ast.Return):
             return True
         return _only_looks(node, parent)
@@ -440,6 +444,7 @@ class _Scopes:
                 return False
             self._read_only[key] = False  # until shown, and for a loop onto itself
             self._depth += 1
+            self._item_depth += 1
             self._read_only[key] = all(
                 self._keeps(use)
                 if isinstance(use.ctx, ast.Load)
@@ -447,6 +452,7 @@ class _Scopes:
                 else not isinstance(self.parents[use], ast.AugAssign)
                 for use in self.names.get(key, [])
             )
+            self._item_depth -= 1
             self._depth -= 1
         return self._read_only[key]
 

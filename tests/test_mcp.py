@@ -3667,7 +3667,7 @@ def _paid_call(workspace, state=None, answers=None, arguments=None):
 def discovery(monkeypatch):
     monkeypatch.setenv("OPENAI_API_KEY", "test")
     found = {"provider": "mock", "model": "local", "response": "ok"}
-    monkeypatch.setattr(catalog, "discover_models", lambda source: [dict(found)])
+    monkeypatch.setattr(catalog, "discover_models", lambda source, *_: [dict(found)])
 
 
 @pytest.fixture
@@ -4340,7 +4340,7 @@ def sent(monkeypatch):
     steps = []
     found = {"provider": "mock", "model": "local", "response": "ok"}
 
-    def discover(source):
+    def discover(source, *_):
         steps.append("list")
         return [dict(found)]
 
@@ -5271,7 +5271,7 @@ def listed(monkeypatch):
     monkeypatch.setenv("OPENAI_API_KEY", "test")
     rows = []
     monkeypatch.setattr(
-        catalog, "discover_models", lambda source: [dict(row) for row in rows]
+        catalog, "discover_models", lambda source, *_: [dict(row) for row in rows]
     )
     created = []
     monkeypatch.setattr(runner, "create_client", lambda *args: created.append(args))

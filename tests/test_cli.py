@@ -1051,7 +1051,7 @@ def test_pricing_refresh_requires_write_before_mutating(monkeypatch, tmp_path, c
     config.chmod(0o644)
     monkeypatch.setattr(
         "llm_preflight.catalog.discover_models",
-        lambda source: [
+        lambda source, *_: [
             {
                 "provider": "openrouter",
                 "model": "vendor/model",
@@ -1097,7 +1097,7 @@ def test_pricing_refresh_mock_and_offline_never_discover_models(
     config.write_text('{"prompt":"ok","models":[{"provider":"mock","model":"local"}]}')
     monkeypatch.setattr(
         "llm_preflight.catalog.discover_models",
-        lambda _source: pytest.fail("network discovery"),
+        lambda *_: pytest.fail("network discovery"),
     )
     monkeypatch.setattr(
         sys,
@@ -1215,7 +1215,7 @@ def _run_pricing_refresh(monkeypatch, *args):
     cli.main()
 
 
-def _openrouter_catalog(_source):
+def _openrouter_catalog(*_):
     return [
         {
             "provider": "openrouter",
@@ -6034,7 +6034,7 @@ def test_discovery_row_repeating_config_row_is_skipped_with_warning(
     monkeypatch.setenv("OPENAI_API_KEY", "test")
     monkeypatch.setattr(
         "llm_preflight.catalog.discover_models",
-        lambda source: [{"provider": "mock", "model": "same-id", "response": "ok"}],
+        lambda source, *_: [{"provider": "mock", "model": "same-id", "response": "ok"}],
     )
     config = _write_named_entries_config(
         tmp_path,

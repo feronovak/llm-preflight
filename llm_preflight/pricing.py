@@ -110,10 +110,12 @@ def _public_price(key: tuple[str, str]) -> _Price | None:
     )
 
 
-def _rates_in_effect(public: _Price) -> tuple[float, float, dict[str, Any]]:
-    """A public row's input rate, output rate and details as of today."""
+def _rates_in_effect(
+    public: _Price, today: date
+) -> tuple[float, float, dict[str, Any]]:
+    """A public row's input rate, output rate and details as of `today`."""
     input_price, output_price, details = public.input, public.output, public.details
-    if public.change and clock.today_utc() >= public.change[0]:
+    if public.change and today >= public.change[0]:
         changed = dict(public.change[1])
         input_price = changed.pop("input_cost_per_million", input_price)
         output_price = changed.pop("output_cost_per_million", output_price)
@@ -219,7 +221,9 @@ def lists_write_storage_only(model_id: str) -> bool:
     return model_id.lstrip("~").startswith("google/gemini-")
 
 
-def default_lifetime_write_rate(model: dict[str, Any]) -> bool:
+def default_lifetime_write_rate(
+    model: dict[str, Any], today: date | None = None
+) -> bool:
     """Whether the price has a write rate read for the default cache lifetime only.
 
     True for a catalog price's rate, for any catalog price of a model whose writes
@@ -237,7 +241,7 @@ def default_lifetime_write_rate(model: dict[str, Any]) -> bool:
     public = _public_price(_price_key(provider, str(model.get("model"))))
     if public is None:
         return False
-    details = _rates_in_effect(public)[2]
+    details = _rates_in_effect(public, today or clock.today_utc())[2]
     # A `null` rate is published as unknown, so the row states none.
     return any(
         is_rate(row.get("cache_write_input_cost_per_million"))
@@ -254,10 +258,10 @@ def unreported_cache_writes(sample: dict[str, Any], model: dict[str, Any]) -> bo
             or model.get("model") in _GEMINI_4_WRITES["models"]
         )
         and sets_write_rate(model)
-        and clock.today_utc() >= GEMINI_4_WRITES_BILLED_FROM
         and "cache_write_input_tokens" not in sample
         and valid_token_count(sample.get("input_tokens"))
         and sample["input_tokens"] > _valid_or_zero(sample.get("cached_input_tokens"))
+        and clock.today_utc() >= GEMINI_4_WRITES_BILLED_FROM
     )
 
 
@@ -490,7 +494,9 @@ def _price_key(provider: str, model: str) -> tuple[str, str]:
     return provider, model.lower() if provider == "foundry" else model
 
 
-def apply_public_pricing(model: dict[str, Any]) -> dict[str, Any]:
+def apply_public_pricing(
+    model: dict[str, Any], today: date | None = None
+) -> dict[str, Any]:
     if (
         model.get("input_cost_per_million") is not None
         and model.get("output_cost_per_million") is not None
@@ -516,7 +522,9 @@ def apply_public_pricing(model: dict[str, Any]) -> dict[str, Any]:
             # preserves an owner's explicitly reviewed effective-route price.
             return {**_without_prices(model), "pricing_metadata": {"source": "unknown"}}
         return model
-    input_price, output_price, details = _rates_in_effect(public)
+    input_price, output_price, details = _rates_in_effect(
+        public, today or clock.today_utc()
+    )
     # An overlay row and a bundled row replace each other whole, so no rate
     # persisted from one may fill a gap in the other. A row priced again by the
     # same layer keeps its rates, so pricing twice equals pricing once.
@@ -1005,8 +1013,8 @@ def resolve_pricing(
     optional authoritative refresh input; explicit user overrides always win.
     """
     policy = policy or {}
-    today = policy.get("today")
-    current = (today or clock.today_utc()).isoformat()
+    today = policy.get("today") or clock.today_utc()
+    current = today.isoformat()
     refreshed_at = policy.get("refreshed_at") or clock.now_utc().isoformat()
     source_url = policy.get("source_url")
     catalog = policy.get("catalog", [])
@@ -1077,7 +1085,7 @@ def resolve_pricing(
             old_tiers = item.get("pricing_tiers") or None
             item = {**_without_prices(item), "pricing_metadata": {"source": "unknown"}}
             changes.append(_price_change(key, before, (None, None), old_tiers, None))
-        updated.append(apply_public_pricing(item))
+        updated.append(apply_public_pricing(item, today))
     ledger = [
         {
             "provider": model.get("provider", "openai_compatible"),

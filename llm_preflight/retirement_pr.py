@@ -368,6 +368,7 @@ def _contract_gap(
     report: dict[str, Any] | None,
     swaps: list[dict[str, Any]],
     skipped: list[dict[str, Any]],
+    today: date,
 ) -> str | None:
     """Why the paid check cannot be offered, or None when the contract is usable."""
     if config is None:
@@ -391,7 +392,7 @@ def _contract_gap(
         return unneeded
     if plan["maximum_estimated_cost_usd"] is None:
         reason = (
-            planning.unknown_cost_reason(settings)
+            planning.unknown_cost_reason(settings, today=today)
             or "a replacement has no bundled price"
         )
         return f"the plan is unbounded: {reason}"
@@ -831,7 +832,7 @@ def run(
     swaps = _config_rows_kept(swaps, skipped, config, report, root)
     _mark_coverage(swaps, _smoked_keys(config, report))
     blocked = any(item["reason"] in _BLOCKING for item in skipped)
-    gap = _contract_gap(config, report, swaps, skipped)
+    gap = _contract_gap(config, report, swaps, skipped, today)
     plan = report["plan"] if report else None
     line = None if gap or plan is None else _approval_line(plan)
     state: dict[str, Any] = {"state": "missing"}

@@ -8,9 +8,11 @@ import stat
 # Only CalledProcessError is used; run_git starts Git.
 import subprocess  # nosec B404
 from bisect import bisect_right
+from datetime import date
 from pathlib import Path
 from typing import Any, NamedTuple
 
+from . import clock
 from .git import run_git, unopened_directories
 from .redaction import redact_except_locales
 from .scan.audit import audit_source_text
@@ -38,7 +40,9 @@ class _Listing(NamedTuple):
 class _Findings:
     """Triggers and unreadable paths gathered while reading changed files."""
 
-    def __init__(self) -> None:
+    def __init__(self, today: date) -> None:
+        # Every file is judged on this date.
+        self.today = today
         self.triggers: list[dict[str, Any]] = []
         self.unreadable: list[str] = []
 
@@ -60,7 +64,7 @@ class _Findings:
             if change != "deleted":
                 return
         marker = {"change": change} if change else {}
-        audit = audit_source_text(source, text)
+        audit = audit_source_text(source, text, self.today)
         triggers = [
             {
                 "kind": "model_id",
@@ -84,7 +88,7 @@ def git_change_plan(repository: Path, reference: str = "HEAD") -> dict[str, Any]
     root = _repository_root(repository)
     _validate_reference(reference)
     listing = _changed_files(root, reference)
-    found = _Findings()
+    found = _Findings(clock.today_utc())
     for item in listing.unopened:
         found.unreadable_path(display_path(item))
     # Git reports a path it cannot lstat as deleted; only a missing path is.

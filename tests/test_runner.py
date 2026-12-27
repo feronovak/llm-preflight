@@ -4441,3 +4441,57 @@ def test_longer_lifetime_is_marked_when_tokens_were_written(
     assert summary["cost_coverage"].get("unpriced_cache_lifetime_requests") == (
         1 if marked else None
     )
+
+
+def test_tier_endpoint_result_is_never_complete(monkeypatch):
+    routing = {"only": ["vendor/fast"]}
+    result, sent = _run_over_stubbed_transport(
+        monkeypatch,
+        model={"provider": "openrouter", "model": "vendor/model"},
+        request={"provider_options": {"provider": routing}},
+    )
+
+    model = result["models"][0]
+    assert sent[0]["provider"] == routing
+    assert result["cost_confidence"] == "unknown"
+    assert model["summary"]["estimated_cost_usd"] is None
+    assert all(sample["unpriced_tier"] for sample in model["samples"])
+
+
+@pytest.mark.parametrize(
+    "provider,named", [("openrouter", True), ("openai_compatible", False)]
+)
+def test_report_names_the_provider_field(monkeypatch, provider, named):
+    result, _ = _run_over_stubbed_transport(
+        monkeypatch,
+        model={"provider": provider, "model": "vendor/model"},
+        request={"provider_options": {"service_tier": "priority"}},
+    )
+
+    lines = executive_summary(result)
+
+    cost = next(line for line in lines if line.startswith("- Estimated cost:"))
+    assert ("`provider.order` or `provider.only`" in cost) is named
+
+
+def test_default_tier_leaves_the_saved_result_unchanged(monkeypatch):
+    model = {"provider": "openrouter", "model": "vendor/model"}
+
+    result, sent = _run_over_stubbed_transport(monkeypatch, model=model)
+
+    assert sent[0]["service_tier"] == "default"
+    assert '"service_tier"' not in json.dumps(result)
+
+
+def test_nitro_report_also_names_the_provider_field(monkeypatch):
+    result, _ = _run_over_stubbed_transport(
+        monkeypatch,
+        model={"provider": "openrouter", "model": "vendor/model:nitro"},
+        request={"provider_options": {"provider": {"only": ["vendor/fast"]}}},
+    )
+
+    lines = executive_summary(result)
+
+    cost = next(line for line in lines if line.startswith("- Estimated cost:"))
+    assert "`:nitro` model suffix" in cost
+    assert "`provider.order` or `provider.only`" in cost

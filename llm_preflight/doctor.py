@@ -37,8 +37,9 @@ def doctor_report(
     today: date | None = None,
 ) -> dict[str, Any]:
     checks = []
+    today = today or clock.today_utc()
     try:
-        models = resolve_models(config)
+        models = resolve_models(config, today=today)
     except ValueError as exc:
         return {
             "ok": False,
@@ -46,7 +47,9 @@ def doctor_report(
             "checks": [{"ok": False, "message": str(exc)}],
         }
     pricing_coverage = pricing_coverage_report(
-        models, require_current_pricing=bool(config.get("require_current_pricing"))
+        models,
+        today,
+        require_current_pricing=bool(config.get("require_current_pricing")),
     )
     for model in models:
         provider = model.get("provider", "openai_compatible")
@@ -124,7 +127,7 @@ def doctor_report(
                 "message": warning["message"],
             }
         )
-    retirement = retirement_report(models, today or clock.today_utc())
+    retirement = retirement_report(models, today)
     # One verdict per model, in order.
     for model, entry in zip(models, retirement["models"]):
         entry.update(
@@ -132,7 +135,7 @@ def doctor_report(
                 entry["provider"],
                 entry["model"],
                 entry,
-                today or clock.today_utc(),
+                today,
                 bedrock_region(model.get("base_url")),
             )
         )

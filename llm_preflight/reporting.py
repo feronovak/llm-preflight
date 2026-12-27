@@ -1526,14 +1526,14 @@ def _verb(count: int, verb: str) -> str:
 
 
 def _audit_call_lines(
-    audit: dict[str, Any], show_all: bool, calls: list[Call] | None
+    audit: dict[str, Any], show_all: bool, calls: list[Call] | None, today: date
 ) -> list[str]:
     summary = audit["call_summary"]
     if not summary["found"] and not summary["files_not_parsed"]:
         return []
     lines = [_calls_line(summary)]
-    named = named_models(audit["references"], clock.today_utc())
-    if note := overlay_line(audit["call_sites"], named, clock.today_utc(), calls):
+    named = named_models(audit["references"], today)
+    if note := overlay_line(audit["call_sites"], named, today, calls):
         lines.append(note)
     sites = audit["call_sites"]
     if note := old_data_line(sites):
@@ -1602,25 +1602,30 @@ def _call_site_exit_line(
     return f"Exit 1 (--ci): {reason}; {broken} (--fail-on-call-sites){reviewed}."
 
 
-def audit_exits_on(audit: dict[str, Any], require_fresh: bool) -> str:
+def audit_exits_on(
+    audit: dict[str, Any], require_fresh: bool, today: date | None = None
+) -> str:
     """The decision `--ci` exits on: stale rows only warn when all files were read."""
     strict = require_fresh or bool(audit["files_unreadable"])
-    return ci_decision(audit["decision"], _audit_verdicts(audit), strict)
+    return ci_decision(audit["decision"], _audit_verdicts(audit), strict, today)
 
 
-def audit_held_note(audit: dict[str, Any]) -> str | None:
-    return held_note(_audit_verdicts(audit))
+def audit_held_note(audit: dict[str, Any], today: date | None = None) -> str | None:
+    return held_note(_audit_verdicts(audit), today or clock.today_utc())
 
 
 def audit_exit_code(
-    audit: dict[str, Any], fail_on_call_sites: bool, require_fresh: bool = False
+    audit: dict[str, Any],
+    fail_on_call_sites: bool,
+    require_fresh: bool = False,
+    today: date | None = None,
 ) -> int:
     """The `--ci` exit code: a breaking call outranks the retirement decision."""
     if fail_on_call_sites and (
         audit["call_summary"]["still_breaks"] or held_calls(audit)
     ):
         return 1
-    exits_on = audit_exits_on(audit, require_fresh)
+    exits_on = audit_exits_on(audit, require_fresh, today)
     return constants.EXIT_CODES.get(exits_on, 0)
 
 
@@ -1631,8 +1636,10 @@ def format_audit_source(
     require_fresh: bool = False,
     fail_on_call_sites: bool = False,
     calls: list[Call] | None = None,
+    today: date | None = None,
 ) -> str:
     """`calls` are what the audit's `call_sites` were judged from."""
+    today = today or clock.today_utc()
     files_lines = [
         _AUDIT_FILE_SELECTION[audit["file_selection"]].format(
             reason=audit["file_selection_reason"]
@@ -1652,7 +1659,7 @@ def format_audit_source(
         )
         lines = [
             f"Decision: inconclusive — nothing was audited: {why}. "
-            + oldest_row_age(clock.today_utc()),
+            + oldest_row_age(today),
             _audit_exit_line(audit["decision"], ci, audited=False),
             *files_lines,
         ]
@@ -1667,7 +1674,7 @@ def format_audit_source(
         {
             item["model"]
             for item, verdict in zip(references, _audit_verdicts(audit))
-            if "alias_unmapped" in {verdict["status"], held_as(verdict)}
+            if "alias_unmapped" in {verdict["status"], held_as(verdict, today)}
         }
     )
     decision = audit["decision"]
@@ -1684,7 +1691,7 @@ def format_audit_source(
             f"audited; {counted(len(references), 'model reference')}: "
             f"{retired} retired, {retiring} retiring or stale, {unknown} unknown"
             f"{f', {unmapped} alias unmapped' if unmapped else ''}. "
-            f"{oldest_row_age(clock.today_utc())}"
+            f"{oldest_row_age(today)}"
         ),
         _audit_exit_line(
             audit["decision"],
@@ -1699,18 +1706,18 @@ def format_audit_source(
                 else sum(map(is_stale_warning, _audit_verdicts(audit)))
             ),
             audit["coverage"]["runtime_built"],
-            audit_exits_on(audit, require_fresh),
+            audit_exits_on(audit, require_fresh, today),
             unreadable,
         ),
         *files_lines,
         _audit_coverage_line(audit["coverage"]),
-        *_audit_call_lines(audit, show_all, calls),
+        *_audit_call_lines(audit, show_all, calls, today),
     ]
-    if held := audit_held_note(audit):
+    if held := audit_held_note(audit, today):
         lines[1] = f"{lines[1].removesuffix('.')}; {held}."
     if fail_on_call_sites:
-        code = audit_exit_code(audit, False, require_fresh)
-        exits_on = audit_exits_on(audit, require_fresh)
+        code = audit_exit_code(audit, False, require_fresh, today)
+        exits_on = audit_exits_on(audit, require_fresh, today)
         lines[1] = _call_site_exit_line(
             audit["call_summary"],
             lines[1],
@@ -1792,7 +1799,7 @@ def format_audit_source(
             )
         )
     )
-    append_expiry_notice(lines, selected_snapshot(verdicts), verdicts)
+    append_expiry_notice(lines, selected_snapshot(verdicts), verdicts, today)
     return "\n".join(lines) + "\n"
 
 
@@ -1815,10 +1822,13 @@ def _expiring_overlay(
 
 
 def append_expiry_notice(
-    lines: list[str], snapshot: dict[str, Any], verdicts: list[dict[str, Any]]
+    lines: list[str],
+    snapshot: dict[str, Any],
+    verdicts: list[dict[str, Any]],
+    today: date | None = None,
 ) -> None:
     notice = expiry_notice(
-        snapshot, clock.today_utc(), _expiring_overlay(snapshot, verdicts)
+        snapshot, today or clock.today_utc(), _expiring_overlay(snapshot, verdicts)
     )
     if notice:
         lines.append(notice)
@@ -1840,10 +1850,11 @@ def _limit_lines(limits: dict[str, Any] | None) -> list[str]:
     ]
 
 
-def format_dry_run_plan(plan: dict[str, Any]) -> str:
+def format_dry_run_plan(plan: dict[str, Any], today: date | None = None) -> str:
     from . import catalog as model_catalog
     from . import plan as planning
 
+    today = today or clock.today_utc()
     if len(plan["models"]) <= 10:
         models = ", ".join(
             model_catalog.model_label(model, plan["models"]) for model in plan["models"]
@@ -1865,7 +1876,7 @@ def format_dry_run_plan(plan: dict[str, Any]) -> str:
         + ("" if maximum_cost is None else f"; up to ${maximum_cost:.6f}")
     )
     lines = [
-        f"=== RUN PLAN === {oldest_row_age(clock.today_utc())}",
+        f"=== RUN PLAN === {oldest_row_age(today)}",
         f"Benchmark: {planning.plan_benchmark(plan)}",
         f"Models: {models}",
         f"Tests: {', '.join(plan['tests'])}",
@@ -1919,9 +1930,7 @@ def format_dry_run_plan(plan: dict[str, Any]) -> str:
     retirements = plan.get("retirements", {})
     summary_counts = retirements.get("summary", {})
     verdicts = (
-        planning.output_retirements(plan, clock.today_utc())
-        if retirements.get("models")
-        else []
+        planning.output_retirements(plan, today) if retirements.get("models") else []
     )
     flagged = [
         entry
@@ -1948,7 +1957,7 @@ def format_dry_run_plan(plan: dict[str, Any]) -> str:
             )
         )
     append_expiry_notice(
-        lines, retirements.get("snapshot", {}), retirements.get("models", [])
+        lines, retirements.get("snapshot", {}), retirements.get("models", []), today
     )
     lines.extend(
         f"Overlay: {message}"

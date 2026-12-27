@@ -182,7 +182,7 @@ new illustrations.
 | `docs/images/social-preview.svg` | Social preview source, 1280×640 | Hand-authored SVG with the documentation palette; render the PNG with a Liberation Sans renderer, e.g. `rsvg-convert -w 1280 -h 640 docs/images/social-preview.svg -o docs/images/social-preview.png`; upload in repository settings |
 | `docs/images/measured-models-2026-10-29.svg` | Previous measured results, 1280×1516; 19 rows | Retained October 29 aggregates; unchanged for older links |
 | `docs/images/measured-models.svg` | Historical measured results, 1280×946 | Retained October 14/earlier summary; unchanged for older documentation links |
-| `docs/images/contract-check-session.gif` and `.mp4` | Current terminal, 1248 × 996; about 23 seconds | Actual local contract-check pass/reject/fix session; follow terminal rules above |
+| `docs/images/contract-check-session.gif` and `.mp4` | Current terminal, 1248 × 996; about 30 seconds | Actual local contract-check pass/reject/fix session; follow terminal rules above |
 | `docs/images/readme-demo.gif` | Legacy terminal, 1100 × 720 | Historical mock recording; preserve bytes, use the approved current demo for new placements |
 | `examples/vision/order-4821.png` | Fixed vision input, 1254 × 1254 | Test/example input; do not recolor, restyle or replace as a visual cleanup |
 

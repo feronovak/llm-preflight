@@ -278,7 +278,9 @@ fingerprint.
   `SkipValidation` or LangGraph's `add_messages`, is treated the same way,
   because what it does cannot be read. No type is drafted for what such a
   validator or name covers. A tuple, list or dict is not read by position: an
-  item stored beside such a validator is treated as the validator. A
+  item stored beside such a validator is treated as the validator. An
+  attribute that cannot be found in the files read, such as one set in
+  `__init__`, is treated like a name that leads out of them. A
   required field keeps only its key in `required` (a `partial` rule with
   `"schema": null`), an optional one gets no rule, and extra keys are not
   rejected. Pydantic 1 does not require an `Optional` or `Any` field without a

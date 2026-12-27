@@ -5419,3 +5419,121 @@ def test_an_assignment_to_an_attribute_binds_no_other_name(tmp_path):
     body = "tags: Annotated[list[str], split]"
 
     _keeps_the_type(_validated(tmp_path, _reply_class(header, body)))
+
+
+@pytest.mark.parametrize(
+    "header",
+    [
+        "from pydantic import field_validator as fv\ndef other():\n    fv = 3",
+        "from pydantic import field_validator as fv\ndef other():\n    fv = make()",
+        (
+            "try:\n    from pydantic import field_validator as fv\n"
+            "except ImportError:\n    def fv(*names, **options): ..."
+        ),
+        "fv = field_validator\ndef other():\n    fv = None",
+        "fv = field_validator if V2 else validator",
+    ],
+    ids=["local", "local-call", "fallback-def", "assigned", "either"],
+)
+def test_another_binding_does_not_hide_a_renamed_validator(tmp_path, header):
+    body = f'tags: list[str]\n@fv("tags", mode="before"){_PARTS}'
+
+    _takes_any_shape(_validated(tmp_path, _reply_class(header, body)))
+
+
+@pytest.mark.parametrize(
+    "header",
+    [
+        "from pydantic import BeforeValidator as BV\ndef other():\n    BV = make()",
+        (
+            "try:\n    from pydantic import BeforeValidator as BV\n"
+            "except ImportError:\n    BV = None"
+        ),
+        "BV = BeforeValidator if V2 else WrapValidator",
+        "BV = BeforeValidator if V2 else AfterValidator",
+        "BV = AfterValidator or PlainValidator",
+        (
+            "if V2:\n    from pydantic import BeforeValidator as BV\n"
+            "else:\n    from pydantic import WrapValidator as BV"
+        ),
+    ],
+    ids=["local", "fallback", "two-open", "one-open", "or", "two-imports"],
+)
+def test_a_name_that_can_be_an_open_validator_drops_the_type(tmp_path, header):
+    body = "tags: Annotated[list[str], BV(split)]"
+
+    _takes_any_shape(_validated(tmp_path, _reply_class(header, body)))
+
+
+@pytest.mark.parametrize(
+    "header",
+    [
+        "from pydantic import Field as F\ndef other():\n    F = 3",
+        "from pydantic import Field as F\ndef other():\n    F = make()",
+        (
+            "try:\n    from pydantic import Field as F\n"
+            "except ImportError:\n    def F(*names, **options): ..."
+        ),
+        "F = Field\ndef other():\n    F = 3",
+        "from compat import F\ndef other():\n    F = None",
+    ],
+    ids=["local", "local-call", "fallback-def", "assigned", "other-file"],
+)
+def test_another_binding_does_not_hide_a_renamed_field(tmp_path, header):
+    _app(tmp_path, "from pydantic import Field\nF = Field\n", "compat.py")
+    root = _validated(tmp_path, _reply_class(header, 'b: int = F(alias="B")'))
+
+    report = _reply_passes(root, {"B": 1})
+
+    assert _schema(report)["required"] == ["B"]
+
+
+_MARKED = """
+class Base:
+    @classmethod
+    def __get_pydantic_core_schema__(cls, source, handler): ...
+
+class Middle(Base):
+    pass
+
+class Marker(Middle):
+    pass
+"""
+
+
+@pytest.mark.parametrize("metadata", ["Marker", "Marker()"])
+def test_a_marker_that_inherits_its_schema_hook_drops_the_type(tmp_path, metadata):
+    body = f"tags: Annotated[list[str], {metadata}]"
+
+    _takes_any_shape(_validated(tmp_path, _reply_class(_MARKED, body)))
+
+
+def test_a_class_with_an_unread_base_keeps_the_type_as_metadata(tmp_path):
+    header = "class Unit(Enum):\n    KG = 'kg'"
+    body = "tags: Annotated[list[str], Unit]"
+
+    _keeps_the_type(_validated(tmp_path, _reply_class(header, body)))
+
+
+_SETTINGS = """
+class Settings:
+    LIMIT = 3
+    split = BeforeValidator(split)
+
+settings = Settings()
+"""
+
+
+@pytest.mark.parametrize(
+    "header, name",
+    [("", "settings"), ("from held import settings", "settings")],
+    ids=["same-file", "imported"],
+)
+def test_an_attribute_of_an_instance_is_looked_up_on_its_class(tmp_path, header, name):
+    _app(tmp_path, _VALIDATORS + _SETTINGS, "held.py")
+    header = header or _SETTINGS
+    kept = _reply_class(header, f"tags: Annotated[list[str], {name}.LIMIT]")
+    dropped = _reply_class(header, f"tags: Annotated[list[str], {name}.split]")
+
+    _keeps_the_type(_validated(tmp_path, kept))
+    _takes_any_shape(_validated(tmp_path, dropped))

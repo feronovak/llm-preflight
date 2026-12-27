@@ -285,6 +285,12 @@ def _led(index: Index, node: ast.expr, file: str) -> list[tuple[ast.AST, str]]:
                 break
         else:
             led.append((ast.Name(full[-1]), ""))
+    if not led and len(rest) == 1:  # an instance's attribute is looked up on its class
+        led = [
+            (ast.Name(f"{value.func.id}.{rest[0]}"), file)
+            for value in index.values[file].get(head, [])
+            if isinstance(value, ast.Call) and isinstance(value.func, ast.Name)
+        ]
     if led:
         return led
     stars = index.stars = index.stars or _build_stars(index)
@@ -295,6 +301,19 @@ def _led(index: Index, node: ast.expr, file: str) -> list[tuple[ast.AST, str]]:
             led.append((node, source))
     # A builtin, such as `str.strip`, is known and opens nothing.
     return led or ([] if hasattr(builtins, head) else [(node, "")])
+
+
+def _parts(item: ast.AST) -> list[ast.expr]:
+    """What a value that holds others, or chooses between them, is made of."""
+    if isinstance(item, (ast.Subscript, ast.Starred)):
+        return [item.value]
+    if isinstance(item, (ast.Tuple, ast.List)):
+        return item.elts
+    if isinstance(item, (ast.Dict, ast.BoolOp)):
+        return item.values
+    if isinstance(item, ast.IfExp):
+        return [item.body, item.orelse]
+    return []
 
 
 def origins(index: Index, node: ast.expr, file: str, call: bool) -> list[ast.AST]:
@@ -315,14 +334,8 @@ def origins(index: Index, node: ast.expr, file: str, call: bool) -> list[ast.AST
                 pending += [(*led, called) for led in _led(index, item, where)]
             elif not (where or called):
                 found.append(item)
-        elif isinstance(item, (ast.Subscript, ast.Starred)):
-            parts = [item.value]
-        elif isinstance(item, (ast.Tuple, ast.List)):
-            parts = item.elts
-        elif isinstance(item, (ast.Dict, ast.BoolOp)):
-            parts = item.values
-        elif isinstance(item, ast.IfExp):
-            parts = [item.body, item.orelse]
+        elif parts := _parts(item):
+            pass  # read below, each as `item` itself would be
         elif called and isinstance(item, (ast.FunctionDef, ast.Lambda)):
             returns = [n for n in ast.walk(item) if isinstance(n, ast.Return)]
             values = [item.body] if isinstance(item, ast.Lambda) else []
@@ -332,6 +345,8 @@ def origins(index: Index, node: ast.expr, file: str, call: bool) -> list[ast.AST
             found.append(item)
             if isinstance(item, ast.Call):
                 pending.append((item.func, where, True))
+            elif isinstance(item, ast.ClassDef):  # what a base defines counts too
+                pending += [(base, where, True) for base in item.bases]
         pending += [(part, where, called) for part in parts]
     return found
 
@@ -354,16 +369,33 @@ def effects(
 
 
 def _own_name(item: ast.AST) -> set[str]:
+    if isinstance(item, ast.Constant):  # `F = None` is nothing a call can mean
+        return set()
     return {base_name(item) if isinstance(item, ast.expr) else ""}
+
+
+def _renamed_to(index: Index, func: ast.expr, file: str) -> str:
+    """The one of `CALLED_BY_NAME` a call of `func` is read as; "" when none."""
+    meant = effects(index, func, file, _own_name)
+    # One validator among the meanings is enough: any of them may be the one.
+    validators = meant & (OPEN_VALIDATORS | VALIDATOR_DECORATORS)
+    if validators:
+        return min(validators)
+    name = func.id if isinstance(func, ast.Name) else ""
+    imported = {item.target[-1] for item in index.imports.get(file, {}).get(name, [])}
+    for names in (imported, meant):  # an import rename stands beside other bindings
+        if len(names) == 1 and names <= CALLED_BY_NAME:
+            return min(names)
+    return ""
 
 
 def restore_names(nodes: Iterable[ast.AST], index: Index, file: str) -> None:
     """Call each renamed one of `CALLED_BY_NAME` among `nodes` by its own name."""
     for node in nodes if index.renamed else ():
         if isinstance(node, ast.Call) and base_name(node.func) in index.renamed:
-            names = effects(index, node.func, file, _own_name)
-            if len(names) == 1 and names <= CALLED_BY_NAME:
-                node.func = ast.copy_location(ast.Name(*names), node.func)
+            name = _renamed_to(index, node.func, file)
+            if name:
+                node.func = ast.copy_location(ast.Name(name), node.func)
 
 
 def index_classes(python: dict[str, ast.Module], root: Path) -> Index:
@@ -376,7 +408,13 @@ def index_classes(python: dict[str, ast.Module], root: Path) -> Index:
         index.values[file] = _values(nodes)
         targets = [item for node in nodes for item in _targets(node)]
         index.assigned[file] = {i.id for i in targets if isinstance(i, ast.Name)}
-        given = [(n, _own_name(v)) for n, vs in index.values[file].items() for v in vs]
+        given = [
+            (name, _own_name(part))
+            for name, values in index.values[file].items()
+            for value in values
+            for part in _parts(value)
+            or ([value] if isinstance(value, ast.expr) else [])
+        ]
         for name, items in index.imports[file].items():
             given += [(name, {item.target[-1]}) for item in items]
         index.renamed |= {n for n, own in given if own & CALLED_BY_NAME - {n}}

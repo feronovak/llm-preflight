@@ -543,6 +543,8 @@ def test_responses_adapter_keeps_its_own_rules(
                         "provider": provider,
                         "model": model,
                         "adapter": "openai_responses",
+                        # Gemini's own host has no Responses endpoint.
+                        "base_url": "https://gateway.example.com/v1",
                     }
                 ],
                 "request": request_settings,

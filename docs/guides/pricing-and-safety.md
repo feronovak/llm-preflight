@@ -136,7 +136,12 @@ Some settings leave both figures unknown, and a run with
 - a model whose `pricing_metadata.service_tier` names a tier other than
   standard, when the request does not send that tier.
 
-The refusal names the setting.
+The refusal names the setting, except on a native text route (`moonshot`,
+`minimax`, `mistral`, `meta`, `cohere`, `foundry` or `bedrock`) for
+`request.input_images` and for hosted tools and search keys. Such a route says it
+supports text only, or that it does not execute tools or hosted retrieval. It
+refuses those tool and search keys whatever their value, so a `tools` entry with
+your own function is refused too.
 
 The cost ceiling counts output at `request.max_output_tokens`, and no
 output-limit key in `request.provider_options` can raise it: `max_tokens`,

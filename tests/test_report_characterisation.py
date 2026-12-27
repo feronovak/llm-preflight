@@ -71,10 +71,14 @@ def _result():
 
 
 DIAGNOSTICS = [
-    "- old/config prompt: 1 contract-only failure(s); "
-    "the declared consumer accepted the response.",
-    "- old/config prompt: 2 consumer rejection(s); "
-    "the declared consumer rejected the response and the run failed.",
+    (
+        "- old/config prompt: 1 contract-only failure(s); "
+        "the declared consumer accepted the response."
+    ),
+    (
+        "- old/config prompt: 2 consumer rejection(s); "
+        "the declared consumer rejected the response and the run failed."
+    ),
 ]
 
 COVERAGE_SENTENCE = "0/1 billable selected models have dated current pricing."

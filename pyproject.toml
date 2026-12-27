@@ -114,7 +114,6 @@ module = [
   "llm_preflight.migrate",
   "llm_preflight.model_data",
   "llm_preflight.profiles",
-  "llm_preflight.reporting",
   "llm_preflight.retirement_pr",
   "llm_preflight.runner",
   "llm_preflight.scan.calls",

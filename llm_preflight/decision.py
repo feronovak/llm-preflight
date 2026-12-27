@@ -210,11 +210,17 @@ def _below_one(summary: dict[str, Any]) -> bool:
     return rate is not None and rate < 1
 
 
+def summary_entries(
+    model: dict[str, Any],
+) -> list[tuple[dict[str, Any] | None, Any]]:
+    """Each profile with its summary, or the model's own summary with no profile."""
+    if profiles := model.get("profiles"):
+        return [(profile, profile.get("summary", {})) for profile in profiles]
+    return [(None, model.get("summary", {}))]
+
+
 def _summaries(model: dict[str, Any]) -> list[dict[str, Any]]:
-    profiles = model.get("profiles") or []
-    if profiles:
-        return [profile.get("summary", {}) for profile in profiles]
-    return [model.get("summary", {})]
+    return [summary for _profile, summary in summary_entries(model)]
 
 
 def has_null_rate(model: dict[str, Any]) -> bool:

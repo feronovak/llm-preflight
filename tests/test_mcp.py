@@ -4286,10 +4286,13 @@ def test_tools_list_stays_small(tmp_path):
 @pytest.mark.parametrize(
     ("params", "digest"),
     [
-        ({}, "332a4749edc9bd5e4408a2952f32d9e3843f9ae3c790b2283290025639b14b99"),
+        (
+            {},
+            "332a4749edc9bd5e4408a2952f32d9e3843f9ae3c790b2283290025639b14b99",  # pragma: allowlist secret
+        ),
         (
             {"_meta": META},
-            "0d6755c8d5c9711486f13172caaa85b5ec511c461802b28f5546e97d70d5d3a4",
+            "0d6755c8d5c9711486f13172caaa85b5ec511c461802b28f5546e97d70d5d3a4",  # pragma: allowlist secret
         ),
     ],
     ids=["standard", "modern"],

@@ -162,19 +162,19 @@ The draft reads types as written, so check these before you rely on it:
 - Pydantic converts values by default, such as `"5"` for an `int` field. The
   drafted type rejects the unconverted reply. If your model sends such values,
   edit the rule by hand.
-- A validator held in a variable is not recognised, and the field's type rule is
-  still drafted: `Split = BeforeValidator(split)` used as
-  `Annotated[list[str], Split]`, or `on = field_validator("tags", mode="before")`
-  used as `@on`.
-- A validator made by a helper, such as `_tags = splits("tags")` in the class
-  body, is not recognised either.
-- `SkipValidation()` and `ValidateAs(...)` in `Annotated` can accept another
-  shape too, and the field's type rule is still drafted.
-- `Field` renamed in another file, or by assignment (`F = Field`), is not
-  recognised: its alias, bounds and options are not read. A rename in the
-  `import` line of the file that uses it is read, also in a quoted annotation.
+- These validators are not found, and the field's type rule is still drafted.
+  Used as a decorator or a class-body value, nothing is listed for them:
+  - a decorator or helper from a module that was not read, such as a library,
+    or one of a base class that was not read;
+  - a validator that is only a default argument of a helper;
+  - a validator added to a list or dict inside a call it is passed to, such as
+    `list.append(P, v)` or `add(P)`;
+  - a name made at run time: `getattr` with a built string, or `setattr` and
+    then used as a decorator.
 - A validator of a base that was not found in the files read is unknown. The
   base is listed under `not_inferred`.
+- `SkipValidation()` and `ValidateAs(...)` in `Annotated` can accept another
+  shape too, and the field's type rule is still drafted.
 
 ## From a JSON Schema file
 
@@ -263,11 +263,28 @@ fingerprint.
   `validate_by_name` is read by two keys, and a fixed-length tuple such as `Tuple[int, str]` has no
   equivalent; only `Tuple[X, ...]` maps to an array. A string `alias` or
   `validation_alias` names the key.
+- A field whose value or `Annotated` metadata can lead to a `Field` that is not
+  written there is left out and listed, because its key and default are unknown:
+  `F = Field`, a function that returns `Field(...)`, or
+  `Named = Field(alias="B")`. `Field` itself, and a rename of it in the same
+  file's `import` line (`Field as F`), are read.
 - A validator that runs before the type does can accept a value of another
   shape: a `field_validator` with `mode` `before`, `wrap` or `plain`,
   `validator(pre=True)`, and `BeforeValidator`, `WrapValidator` or
   `PlainValidator` in `Annotated`. A reused one, `name = validator(...)(function)`
-  in the class body, counts too, as does a validator inside an `if` or `try` there. No type is drafted for what it covers. A
+  in the class body, counts too, as does a validator inside an `if` or `try`
+  there. The draft does not work out what a name is, only what it can lead to:
+  if any binding or change of that name in the files read can give such a
+  validator, whatever the order or scope, it counts. That covers a validator
+  held in a variable, container or class attribute, made by a helper, or renamed
+  more than once. So a harmless value can lose its type when another object in
+  those files has an attribute of the same name that holds a validator. In
+  `Annotated`, a name used without a call that comes from a module that was not
+  read can be anything, so it counts too, such as LangGraph's `add_messages`. In a
+  file with an `import *` from a module that was not read, a held name can come
+  from there, so it counts in the same way, also when the file binds it itself. No type is drafted for
+  what such a validator or name covers. A name that a file gets from `import *`
+  and also binds itself counts both, in either order. A
   required field keeps only its key in `required` (a `partial` rule with
   `"schema": null`), an optional one gets no rule, and extra keys are not
   rejected. Pydantic 1 does not require an `Optional` or `Any` field without a

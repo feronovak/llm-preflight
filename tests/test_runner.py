@@ -1,3 +1,4 @@
+import copy
 import errno
 import io
 import json
@@ -231,6 +232,27 @@ def test_benchmark_records_the_source_config_path_without_putting_it_in_config()
     assert len(result["pricing_fingerprint"]) == 64
     assert result["pricing_coverage"]["summary"]["exempt"] == 1
     assert result["pricing_coverage"]["models"][0]["pricing_exempt"] is True
+
+
+def test_source_config_leaves_out_a_presets_limit_without_changing_the_input():
+    from llm_preflight.config import apply_provider_presets
+
+    config = apply_provider_presets(
+        {
+            "prompt": "Reply with ok.",
+            "presets": ["low-latency"],
+            "models": [{"provider": "mock", "model": "local", "response": "ok"}],
+            "warmups": 0,
+            "repetitions": 1,
+        }
+    )
+    before = copy.deepcopy(config)
+
+    result = run_benchmark(config)
+
+    assert "max_output_tokens" not in result["source_config"]["request"]
+    assert result["settings"]["request"]["max_output_tokens"] == 256
+    assert config == before
 
 
 def test_budget_and_result_share_the_tiered_cached_pricing_ledger(monkeypatch):

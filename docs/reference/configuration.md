@@ -66,7 +66,9 @@ settings such as temperature and system prompt are insufficient.
 
 Set the output limit with `request.max_output_tokens` only, as a positive whole
 number; zero, a negative number or a number above 2^53 makes the cost unknown, and anything that is not
-a whole number, `null` included, is [refused](configuration-schema.md#strict-settings). On Chat Completions
+a whole number, `null` included, is [refused](configuration-schema.md#strict-settings). Gemini 4
+models, `gemini-helium` included, instead refuse a limit of zero or less, or
+above 65,536, before any request. On Chat Completions
 routes, a model's `max_tokens_parameter` chooses the field name it is sent as:
 `max_tokens` or `max_completion_tokens`. Any other value is refused before any
 request. With `adapter: openai_responses` the limit is always sent as

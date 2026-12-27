@@ -250,6 +250,8 @@ def _values(tree: ast.Module) -> dict[str, list[ast.AST]]:
     """What the file binds each name, and each class attribute, to in any scope."""
     found: dict[str, list[ast.AST]] = {}
     for node in ast.walk(tree):
+        if not isinstance(node, ast.stmt):  # only a statement binds these
+            continue
         for name, value in _bound_by(node):
             found.setdefault(name, []).append(value)
         if isinstance(node, ast.ClassDef):

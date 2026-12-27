@@ -3091,3 +3091,25 @@ def test_pricing_check_warns_for_unread_prompt_sizes():
         "prompt_sizes_unread"
     ]
     assert pricing_check_passes(report, strict=True)
+
+
+def test_long_cache_writes_cost_at_least_the_listed_input_rate():
+    saved = _saved_long(cache_write_input_cost_per_million=1.25)
+    (listed,), _ = apply_live_catalog_pricing([saved], [_long_listing()])
+
+    def writes(model, tokens):
+        usage = {"input_tokens": tokens, "output_tokens": 0}
+        return estimate_sample_cost(
+            {**usage, "cache_write_input_tokens": tokens}, model
+        ) * (1_000_000 / tokens)
+
+    assert writes(listed, 100) == pytest.approx(1.25)
+    assert writes(listed, 101) == pytest.approx(3)
+    assert writes({**listed, "cache_write_input_cost_per_million": 4}, 101) == (
+        pytest.approx(4)
+    )
+    for own in (
+        {**listed, "pricing_metadata": {"source": "user override"}},
+        {**listed, "pricing_metadata": {"source": "live catalog"}},
+    ):
+        assert writes(own, 101) == pytest.approx(1.25)

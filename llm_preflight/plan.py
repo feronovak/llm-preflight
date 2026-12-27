@@ -458,7 +458,8 @@ def _unread_prompt_size_reason(
             return (
                 f"the cost of model {model['model']!r} is unknown because its saved "
                 "price does not say what long prompts cost (run pricing-refresh "
-                "CONFIG --write)"
+                "CONFIG --write; if that changes nothing, check the price and set "
+                'pricing_metadata.source to "user override", or add pricing_tiers)'
             )
     return None
 

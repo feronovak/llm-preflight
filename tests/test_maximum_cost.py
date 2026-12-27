@@ -1011,3 +1011,25 @@ def test_cost_limit_refusal_names_pricing_refresh():
 
     with pytest.raises(ValueError, match="'vendor/long'.*pricing-refresh.*--write"):
         check_budget(config)
+
+
+@pytest.mark.parametrize(
+    "way_out",
+    [
+        {"pricing_metadata": {"source": "user override"}},
+        {
+            "pricing_tiers": [
+                {"input_cost_per_million": 1, "output_cost_per_million": 1}
+            ]
+        },
+    ],
+    ids=["user-override", "own-tiers"],
+)
+def test_cost_limit_refusal_names_the_way_out_without_a_refresh(way_out):
+    config = _config({"max_output_tokens": 1}, "a" * 40_000)
+    config["models"] = [_saved_openrouter()]
+    with pytest.raises(ValueError, match='"user override".*pricing_tiers'):
+        check_budget(config)
+    config["models"] = [_saved_openrouter() | way_out]
+
+    assert check_budget(config)["maximum_estimated_cost_usd"] > 0

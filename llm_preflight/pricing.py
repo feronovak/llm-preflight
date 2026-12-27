@@ -236,6 +236,16 @@ def prompt_sizes_unread(model: Mapping[str, Any]) -> bool:
     )
 
 
+def _above_listed_size(model: dict[str, Any], input_tokens: int) -> bool:
+    """Whether a tier read from a listing, above its first size, prices the call."""
+    metadata = model.get("pricing_metadata") or {}
+    return (
+        metadata.get("source") in _CATALOG_SOURCES
+        and metadata.get("prompt_sizes") == "all"
+        and bool(tier_ends(model, input_tokens))
+    )
+
+
 def _inference_geo_multiplier(
     sample: dict[str, Any], model: dict[str, Any]
 ) -> float | None:
@@ -278,6 +288,15 @@ def sample_cost_evidence(
     output_price = tier.get("output_cost_per_million")
     cached_price = tier.get("cached_input_cost_per_million", input_price)
     write_price = tier.get("cache_write_input_cost_per_million")
+    # A write rate saved on the model is for short prompts; above a listed size
+    # a written token costs no less than an ordinary one.
+    if (
+        is_rate(write_price)
+        and is_rate(input_price)
+        and valid_token_count(input_tokens)
+        and _above_listed_size(model, int(input_tokens))
+    ):
+        write_price = max(cast(float, write_price), cast(float, input_price))
     required_prices = [input_price, output_price]
     if cached_tokens and valid_token_count(cached_tokens):
         required_prices.append(cached_price)

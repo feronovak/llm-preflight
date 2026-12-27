@@ -1516,6 +1516,17 @@ def test_only_keys_opens_no_pull_request(rows, spend, tmp_path, monkeypatch, cap
     assert not (tmp_path / "body.md").exists()
 
 
+def test_a_parenthesized_id_in_a_compared_list_is_kept_and_listed(
+    rows, spend, tmp_path, monkeypatch, capsys
+):
+    text = 'const x = [("gpt-4o"), "b"].includes(m);\n'
+    clean = _clean(tmp_path, {"p.js": text})
+    result = _prepare(monkeypatch, capsys, clean, config=None)
+    assert (clean / "p.js").read_text() == text
+    assert not result["swaps"]
+    assert _why(result, "p.js") == ["not_used_as_model"]
+
+
 def test_kept_key_does_not_block_the_contract(rows, spend, repo, monkeypatch, capsys):
     (repo / "p.py").write_text('P = {"gpt-4.1": 30}\n', encoding="utf-8")
     result = _prepare(monkeypatch, capsys, repo)

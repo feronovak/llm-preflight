@@ -247,6 +247,183 @@ def test_await_stream_and_parse_calls_are_read(tmp_path, call):
     assert "first_block_read" in _effects(_site(tmp_path, source))
 
 
+# A swap that turns default thinking on: thinking counts toward `max_tokens`.
+
+
+SONNET_45 = "claude-sonnet-4-5-20250929"
+GUIDE = (
+    "https://platform.claude.com/docs/en/models/sonnet-5-6/migration-guide"
+    "#thinking-off-use-cases"
+)
+
+
+def _capped(model, max_tokens="256", extra=""):
+    return (
+        "import anthropic\nclient = anthropic.Anthropic()\n"
+        f"client.messages.create(model={model!r}, max_tokens={max_tokens}, "
+        f"messages=[], {extra})\n"
+    )
+
+
+def _cap_findings(site):
+    return [item for item in site["findings"] if item["rule"] == "max_tokens"]
+
+
+@pytest.mark.parametrize(
+    "model", [SONNET_45, "claude-sonnet-4-5", "claude-opus-4-5-20251101"]
+)
+def test_a_swap_that_turns_default_thinking_on_may_cut_the_reply(tmp_path, model):
+    site = _site(tmp_path, _capped(model))
+
+    (finding,) = _cap_findings(site)
+    assert (finding["effect"], finding["field"]) == ("may_break", "max_tokens")
+    assert site["result"] == "needs_review"
+
+
+def test_the_max_tokens_finding_cites_the_migration_guide(tmp_path):
+    (finding,) = _cap_findings(_site(tmp_path, _capped(SONNET_45)))
+
+    assert finding["source_url"] == GUIDE
+    assert "1,024" in finding["fix"] and "16,000" in finding["fix"]
+    # The page's own review date, not the target row's.
+    assert (finding["data_source"], finding["as_of"]) == ("bundled", "2026-12-26")
+
+
+@pytest.mark.parametrize("value", ["9", "256", "64000", "limit", "False"])
+def test_any_max_tokens_value_warns(tmp_path, value):
+    assert len(_cap_findings(_site(tmp_path, _capped(SONNET_45, value)))) == 1
+
+
+def test_a_zero_max_tokens_generates_no_reply_to_cut(tmp_path):
+    assert _cap_findings(_site(tmp_path, _capped(SONNET_45, "0"))) == []
+
+
+def test_a_call_without_max_tokens_gets_no_max_tokens_finding(tmp_path):
+    source = (
+        f"import anthropic\nclient.messages.create(model={SONNET_45!r}, messages=[])\n"
+    )
+
+    assert _cap_findings(_site(tmp_path, source)) == []
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        "thinking={'type': 'disabled'}",
+        "thinking={'type': 'between_tools'}",
+        "thinking={'type': 'adaptive'}",
+        "thinking=cfg",
+        "**options",
+        "extra_body=options",
+    ],
+)
+def test_no_max_tokens_finding_when_thinking_is_set(tmp_path, extra):
+    assert _cap_findings(_site(tmp_path, _capped(SONNET_45, extra=extra))) == []
+
+
+@pytest.mark.parametrize("model", ["claude-opus-4-1-20250805", "claude-sonnet-5", NEW])
+def test_no_max_tokens_finding_without_a_change_of_default(tmp_path, model):
+    assert _cap_findings(_site(tmp_path, _capped(model))) == []
+
+
+def test_an_unreadable_model_gets_no_max_tokens_finding(tmp_path):
+    source = (
+        "import anthropic\ndef ask(m):\n"
+        "    client.messages.create(model=m, max_tokens=9, messages=[])\n"
+    )
+
+    assert _cap_findings(_site(tmp_path, source)) == []
+
+
+def test_a_row_without_the_wording_turns_the_check_off(tmp_path):
+    rule = dict(
+        model_data.BUNDLED_CALL_RULES[("anthropic", "messages", "first_block_read")]
+    )
+    del rule["turned_on"]
+    overlay = _overlay(
+        tmp_path, call_rules={"anthropic": {"messages": {"first_block_read": rule}}}
+    )
+
+    with model_data.applied(overlay):
+        site = _site(tmp_path, _capped(SONNET_45))
+
+    assert _cap_findings(site) == []
+
+
+def test_a_models_data_file_can_word_the_max_tokens_finding(tmp_path):
+    name = ("anthropic", "messages", "first_block_read")
+    rule = {**model_data.BUNDLED_CALL_RULES[name], "turned_on": TURNED_ON}
+    overlay = _overlay(
+        tmp_path, call_rules={"anthropic": {"messages": {"first_block_read": rule}}}
+    )
+
+    with model_data.applied(overlay):
+        (finding,) = _cap_findings(_site(tmp_path, _capped(SONNET_45)))
+
+    assert (finding["message"], finding["source_url"]) == (
+        "m",
+        "https://example.com/thinking",
+    )
+    # The rule is the file's; the target's row is still the bundled one.
+    assert (finding["data_source"], finding["as_of"]) == ("overlay", "2026-12-20")
+
+
+def test_a_file_row_does_not_claim_the_bundled_wording(tmp_path):
+    row = model_data.BUNDLED_BEHAVIOURS[("anthropic", NEW)]
+    overlay = _overlay(tmp_path, behaviours={"anthropic": {NEW: row}})
+
+    with model_data.applied(overlay):
+        (finding,) = _cap_findings(_site(tmp_path, _capped(SONNET_45)))
+
+    assert finding["data_source"] == "bundled"
+
+
+TURNED_ON = {
+    "field": "max_tokens",
+    "message": "m",
+    "fix": "f",
+    "source_url": "https://example.com/thinking",
+    "as_of": "2026-12-20",
+}
+
+
+@pytest.mark.parametrize(
+    "match, turned_on",
+    [
+        ("reads_first_block", {k: v for k, v in TURNED_ON.items() if k != "fix"}),
+        ("reads_first_block", {**TURNED_ON, "source_url": "example"}),
+        ("reads_first_block", {**TURNED_ON, "field": "max tokens"}),
+        ("reads_first_block", {**TURNED_ON, "extra": "x"}),
+        ("reads_first_block", {k: v for k, v in TURNED_ON.items() if k != "as_of"}),
+        ("reads_first_block", {**TURNED_ON, "as_of": "20-12-2026"}),
+        ("reads_first_block", {**TURNED_ON, "as_of": "2999-01-01"}),
+        ("reads_first_block", "max_tokens"),
+        ("arguments_together", TURNED_ON),
+    ],
+)
+def test_turned_on_is_validated(tmp_path, match, turned_on):
+    rule = {
+        "match": match,
+        "arguments": ["thinking.type"],
+        "message": "m",
+        "fix": "f",
+        "turned_on": turned_on,
+    }
+
+    with pytest.raises(ValueError, match="turned_on"):
+        _overlay(tmp_path, call_rules={"anthropic": {"messages": {"new": rule}}})
+
+
+@pytest.mark.parametrize(
+    "name", ["anthropic_no_default_thinking", "anthropic_default_thinking"]
+)
+def test_the_default_thinking_lists_have_no_model_with_a_row(name):
+    listed = model_data.BUNDLED_REQUEST_LISTS[name]
+
+    assert listed
+    assert [m for m in listed if model_data.behaviour("anthropic", m)] == []
+
+
 # Which model a call is judged against.
 
 
@@ -257,11 +434,14 @@ def test_call_on_a_retired_model_is_judged_against_its_replacement(tmp_path):
         "claude-sonnet-4-5-20250929",
         NEW,
     )
-    assert _effects(site) == {"sampling_parameters": "breaks"}
+    assert _effects(site) == {
+        "sampling_parameters": "breaks",
+        "max_tokens": "may_break",
+    }
 
 
 def test_a_clean_call_on_a_retired_model_needs_only_the_new_id(tmp_path):
-    site = _site(tmp_path, _source(model="claude-sonnet-4-5-20250929"))
+    site = _site(tmp_path, _source(model="claude-opus-4-1-20250805"))
 
     assert site["result"] == "swap_only"
 
@@ -1302,7 +1482,7 @@ def test_a_breaking_call_gives_one_exit_line(exit_lines):
 
 
 def test_a_retired_model_is_the_stated_cause_of_its_exit(exit_lines):
-    source = _source(model="claude-sonnet-4-5-20250929")
+    source = _source(model="claude-opus-4-1-20250805")
 
     assert exit_lines(source) == (
         1,

@@ -177,6 +177,28 @@ _REST_OF_ITEM = re.compile(r"[^\[\]{},'\"#]*")
 # A line, or what it holds of a value, that is only markers, anchors and tags.
 _NO_VALUE = re.compile(r"(?:[ \t]*(?:(?P<mark>[-?:])|[&!][^\s\[\]{},]*)(?!\S))+")
 
+# In a line with its templates as letters: a key that begins with one and runs to
+# its colon, and a list marker after one, as in `{{ if x }}  - k:`.
+_UNBROKEN_KEY = re.compile(r"x[^ \t:]*(?::(?=\S)[^ \t:]*)*[ \t]*:(?!\S)")
+_PAST_TEMPLATE_MARKER = re.compile(r"x[x \t]*[-?](?!\S)")
+# No more than two blanks before the colon.
+_NARROW_KEY = re.compile(r"x[^ \t]*(?:[ \t][^ \t]*){0,2}:(?!\S)")
+
+
+def _templated_column(shape: str) -> int | None:
+    """Where a key that begins with a template starts, if that is its column."""
+    column = _key_column(shape)
+    if column is None or not shape.startswith("x", column):
+        return None
+    if _UNBROKEN_KEY.match(shape, column):
+        return column
+    # After a gap the key may be what follows. A list marker says so, and at the
+    # margin the template is likely a control tag. Over a narrow gap, an indented
+    # template is no shallower than a list marker above the key.
+    if not column or _PAST_TEMPLATE_MARKER.match(shape, column):
+        return None
+    return column if _NARROW_KEY.match(shape, column) else None
+
 
 def _value_end(text: str, end: int, column: int | None) -> int:
     """Where a plain value ends whose first line ends at `end`, with its next line.
@@ -379,8 +401,10 @@ def yaml_hits(text: str, known: set[str]) -> Iterator[Hit]:
                     if not quote:  # in the text of a string, no block opens
                         block = column
                         if is_model_key(key) and _BLOCK_MARK.fullmatch(read, start):
-                            below = offset + len(line)
-                            yield from _block_value(text, below, column, key)
+                            below = column  # the text starts on the next line
+                            yield from _block_value(
+                                text, offset + len(line), column, key
+                            )
                 elif not is_model_key(key):
                     if key == "name":  # cut, so that a long line is not copied
                         name = _FLOW_END.split(read[start : start + 200])[0]
@@ -403,7 +427,10 @@ def yaml_hits(text: str, known: set[str]) -> Iterator[Hit]:
                     beyond = _ONE_LINE if quote else None if in_flow else column
                     yield from _yaml_value(text, offset + start, value, key, beyond)
         if value_due:  # what a value on a later line is indented beyond
-            if (at_key := _key_column(code)) is not None:
+            at_key = _key_column(code)
+            if at_key is None and shape != line:  # a key that starts in a template
+                at_key = _templated_column(_without_comment(shape))
+            if at_key is not None:
                 below = at_key
             elif (bare := _NO_VALUE.fullmatch(code)) and bare["mark"]:
                 below = bare.start("mark")  # of the last marker

@@ -229,21 +229,25 @@ network endpoints are intentionally rejected. A route that sends a credential
 must use `https`: that is `api_key_env`, or a `headers` entry whose name contains
 `auth`, `key`, `token`, `secret`, `password` or `cookie` (for example
 `Authorization`, `X-Api-Key` or `X-Trace-Token`). The error names the field. A
-model route that breaks the rule makes `--dry-run` and the MCP
-`dry_run_plan` tool stop with a config error (exit 2) before any
-request; in a live run that model fails before any request and
-the run exits 1; `--doctor` does not check it.
-Every command that resolves `discovery` sources refuses a source that breaks it
-before any request: the benchmark, `--dry-run`, `--catalog` and `--pricing-check`
-exit 2, the MCP tools `validate_config` and `dry_run_plan` return an error, and
-`--doctor` reports a failed check (exit 1). A route with no
-credential may still use `http`.
+model route that breaks the rule is an
+[unusable `base_url`](configuration-schema.md#unusable-base_url): a live run and
+`--dry-run` exit 2, `--doctor` reports a failed check (exit 1), MCP refuses the
+config, and no model is sent a request. A `discovery` source that breaks the
+rule is refused as described below. A route with no credential may still use
+`http`.
 
 A `discovery` source needs a `base_url` when its provider has no default one,
-such as `openai_compatible`. Without it, no `discovery` source is read and
-nothing is sent: the benchmark, `--dry-run` and `--catalog` exit 2, the MCP
-`run_preflight` tool returns an error, and `--doctor` reports a failed check
-(exit 1).
+such as `openai_compatible`; an empty one counts as missing. A source is refused
+when its provider cannot be discovered, its `limit` is missing or below 1, or its
+`base_url` is missing or
+[unusable](configuration-schema.md#unusable-base_url). The benchmark,
+`--dry-run`, `--catalog`, `--pricing-check`, `--doctor` and the MCP
+`run_preflight` tool check every `discovery` source before they read the first
+one. When one is refused, no source is read and nothing is sent: the benchmark,
+`--dry-run`, `--catalog` and `--pricing-check` exit 2, `run_preflight` returns an
+error, and `--doctor` reports a failed check (exit 1). `pricing-refresh` still
+checks each source as it reaches it. The read-only MCP tools `validate_config`
+and `dry_run_plan` return an error for any config with `discovery`.
 
 A `discovery` row for a provider and model that `models` or an earlier source
 already plans is skipped, whatever its `name`, and the plan and the result carry

@@ -11,13 +11,9 @@ from typing import Any
 from .client import GEMINI_4_MODELS, PROVIDER_DEFAULTS
 from .model_data import is_rate
 from .pricing import require_valid_prices, resolve_pricing
-from .providers import url_host
+from .providers import base_url_fault
 from .redaction import credential_from_env
-from .security import (
-    open_public_url,
-    require_http_url,
-    require_https_for_credentials,
-)
+from .security import open_public_url, require_http_url
 
 _MAX_CATALOG_RESPONSE_BYTES = 8 * 1024 * 1024
 
@@ -487,31 +483,27 @@ DISCOVERERS = {
 }
 
 
-def _require_base_url(source: dict[str, Any]) -> None:
-    provider = source.get("provider")
-    if provider in DISCOVERERS and "base_url" not in _base(source):
-        raise ValueError(
-            f"discovery source for provider {provider!r} requires base_url"
-        )
-
-
-def discover_models(source: dict[str, Any]) -> list[dict[str, Any]]:
+def _require_usable_source(source: dict[str, Any]) -> None:
+    """Refuse a discovery source that cannot be read, without sending anything."""
     provider = source.get("provider")
     if provider not in DISCOVERERS:
         raise ValueError(f"catalog discovery is unsupported for provider {provider!r}")
     if "limit" not in source or int(source["limit"]) < 1:
         raise ValueError("every discovery source requires a positive 'limit'")
-    if "[REDACTED]" in str(source.get("base_url")):
-        raise ValueError("base_url is masked; copy the route from your config")
-    _require_base_url(source)
-    route = _base(source)
-    try:
-        url_host(str(route["base_url"]))
-    except ValueError as exc:
+    defaults = PROVIDER_DEFAULTS.get(provider, {})
+    if "base_url" not in defaults and not source.get("base_url"):
         raise ValueError(
-            f"{provider} discovery has a base_url that cannot be used: {exc}"
-        ) from None
-    require_https_for_credentials(route, route["base_url"])
+            f"discovery source for provider {provider!r} requires base_url"
+        )
+    if fault := base_url_fault(source):
+        raise ValueError(
+            f"{provider} discovery has a base_url that cannot be used: {fault}"
+        )
+
+
+def discover_models(source: dict[str, Any]) -> list[dict[str, Any]]:
+    _require_usable_source(source)
+    provider = source["provider"]
     models = DISCOVERERS[provider](source)
     include = source.get("include")
     exclude = source.get("exclude")
@@ -606,7 +598,7 @@ def resolve_models(
     sources = config.get("discovery", [])
     # All sources first: a refusal must not follow a request to an earlier one.
     for source in sources:
-        _require_base_url(source)
+        _require_usable_source(source)
     for source in sources:
         for row in discover_models(source):
             identity = (_provider_of(row), row["model"])

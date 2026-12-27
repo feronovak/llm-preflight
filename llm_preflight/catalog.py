@@ -350,6 +350,17 @@ def _gemini(source: dict[str, Any]) -> list[dict[str, Any]]:
     return result
 
 
+def _openrouter_rows(payload: dict[str, Any]) -> list[dict[str, Any]]:
+    rows = payload.get("data", [])
+    if rows is None or any(
+        not isinstance(row, dict) or "id" not in row for row in rows
+    ):
+        raise ValueError(
+            "openrouter catalog listing is malformed: data is null or a row has no id"
+        )
+    return rows
+
+
 def _openrouter(source: dict[str, Any]) -> list[dict[str, Any]]:
     config = _base(source)
     query = {"output_modalities": source.get("output_modalities", "text")}
@@ -364,7 +375,7 @@ def _openrouter(source: dict[str, Any]) -> list[dict[str, Any]]:
     )
     payload = _get_json(url, config.get("api_key_env"), config.get("headers"))
     result = []
-    for item in payload.get("data", []):
+    for item in _openrouter_rows(payload):
         parameters = item.get("supported_parameters") or []
         pricing = item.get("pricing") or {}
         prompt_price = _number(pricing.get("prompt"))

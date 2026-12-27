@@ -212,6 +212,20 @@ def test_openrouter_normalization_and_limit(monkeypatch):
     )
 
 
+@pytest.mark.parametrize(
+    "data",
+    [None, [{}], [{"id": "vendor/a"}, {"name": "B"}], ["vendor/a"]],
+)
+def test_openrouter_refuses_a_malformed_listing(data, monkeypatch):
+    monkeypatch.setattr(
+        "llm_preflight.catalog._get_json", lambda *args, **kwargs: {"data": data}
+    )
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test")
+
+    with pytest.raises(ValueError, match="openrouter catalog listing is malformed"):
+        discover_models({"provider": "openrouter", "limit": 1})
+
+
 def test_gemini_filters_non_generation_models(monkeypatch):
     monkeypatch.setattr(
         "llm_preflight.catalog._get_json",

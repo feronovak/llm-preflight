@@ -709,7 +709,7 @@ class _Script:
         if before == "case" or before in _EQUALITY or after in _EQUALITY | {"in"}:
             return True
         # `["a", "b"].includes(m)`
-        opener = self.openers.get(index)
+        opener = self.openers.get(start)
         if opener is None or self.at(opener) != "[":
             return False
         if before not in ("[", ",") or after not in (",", "]"):

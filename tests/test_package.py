@@ -1,5 +1,8 @@
 import json
 import re
+import shutil
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -11,8 +14,8 @@ from llm_preflight.runner import run_benchmark
 
 
 def test_package_version_is_consistent():
-    assert __version__ == "2.34.1"
-    assert 'version = "2.34.1"' in Path("pyproject.toml").read_text()
+    pyproject = Path("pyproject.toml").read_text()
+    assert f'\nversion = "{__version__}"\n' in pyproject
     server = json.loads(Path("server.json").read_text())
     assert server["version"] == __version__
     assert {package["version"] for package in server["packages"]} == {__version__}
@@ -24,6 +27,71 @@ def test_package_version_is_consistent():
         Path("plugins/llm-preflight/.claude-plugin/plugin.json").read_text()
     )
     assert claude["version"] == __version__
+
+
+STAMPED_FILES = (
+    "llm_preflight/__init__.py",
+    "pyproject.toml",
+    "server.json",
+    "plugins/llm-preflight/.codex-plugin/plugin.json",
+    "plugins/llm-preflight/.claude-plugin/plugin.json",
+)
+
+
+def _stamp_copy(root):
+    """The stamp command and the files it writes, copied under `root`."""
+    for name in ("scripts/stamp_version.py", *STAMPED_FILES):
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(name, root / name)
+    return {name: (root / name).read_text() for name in STAMPED_FILES}
+
+
+def _stamp(root, *arguments):
+    return subprocess.run(
+        [sys.executable, str(root / "scripts/stamp_version.py"), *arguments],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def test_stamp_writes_every_version_file(tmp_path):
+    before = _stamp_copy(tmp_path)
+
+    completed = _stamp(tmp_path, "98.76.54")
+
+    assert completed.returncode == 0, completed.stderr
+    for name, text in before.items():
+        assert __version__ in text
+        stamped = (tmp_path / name).read_text()
+        assert stamped == text.replace(__version__, "98.76.54"), name
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [(), ("",), ("1.2",), ("v1.2.3",), ("1.2.3rc1",), ("1.2.3\n",), ("1.2.\u0663",)],
+)
+def test_stamp_refuses_anything_but_one_x_y_z(tmp_path, arguments):
+    before = _stamp_copy(tmp_path)
+
+    completed = _stamp(tmp_path, *arguments)
+
+    assert completed.returncode == 2
+    assert "X.Y.Z" in completed.stderr
+    assert {name: (tmp_path / name).read_text() for name in before} == before
+
+
+def test_stamp_writes_nothing_when_one_file_has_no_version_line(tmp_path):
+    before = _stamp_copy(tmp_path)
+    name = STAMPED_FILES[-1]
+    before[name] = before[name].replace('"version"', '"release"')
+    (tmp_path / name).write_text(before[name])
+
+    completed = _stamp(tmp_path, "98.76.54")
+
+    assert completed.returncode == 1
+    assert name in completed.stderr
+    assert {name: (tmp_path / name).read_text() for name in before} == before
 
 
 def test_shipped_image_to_text_examples_reference_a_real_local_fixture():
@@ -176,21 +244,6 @@ def test_lock_setuptools_matches_build_system():
         assert pinned in names, path
 
 
-def test_setup_py_has_only_the_single_console_entry_point():
-    setup = Path("setup.py").read_text()
-
-    assert 'name="llm-preflight"' in setup
-    assert "from pathlib import Path" in setup
-    assert "PACKAGE_VERSION" in setup
-    assert "version=PACKAGE_VERSION" in setup
-    assert "from llm_preflight import" not in setup
-    assert "2.4.3" not in setup
-    assert '"llm-preflight=llm_preflight.__main__:main"' in setup
-    assert '"llm-preflight-mcp=llm_preflight.mcp:main"' in setup
-    assert "llm-bench" not in setup
-    assert "llm_bench" not in setup
-
-
 def test_package_declares_the_pep_561_type_marker():
     pyproject = Path("pyproject.toml").read_text()
 
@@ -200,15 +253,12 @@ def test_package_declares_the_pep_561_type_marker():
     assert 'llm_preflight = ["py.typed", "data/models.json"]' in pyproject
 
 
-def test_package_data_declared_in_pyproject_setup_and_manifest():
-    declared = '"llm_preflight": ["py.typed", "data/models.json"]'
-
+def test_package_data_declared_in_pyproject_and_manifest():
     assert Path("llm_preflight/data/models.json").is_file()
     assert (
         'llm_preflight = ["py.typed", "data/models.json"]'
         in Path("pyproject.toml").read_text()
     )
-    assert f"package_data={{{declared}}}" in Path("setup.py").read_text()
     manifest = Path("MANIFEST.in").read_text().splitlines()
     assert "include llm_preflight/data/models.json" in manifest
 

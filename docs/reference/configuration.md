@@ -416,6 +416,9 @@ for every supported key and default.
 
 ### Responses request options in 2.23.0
 
+Which providers take `adapter: openai_responses` is listed under
+[adapter names by provider](configuration-schema.md#adapter-names-by-provider).
+
 With `provider: openai` and `adapter: openai_responses`, the supported
 `request.provider_options.openai` fields are `reasoning`, `text`, `service_tier`,
 `prompt_cache_retention` and `prompt_cache_key`. The adapter forwards these

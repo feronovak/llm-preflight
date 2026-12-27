@@ -49,7 +49,8 @@ all three refuse unknown settings, wrong types and the values in this list:
 - `stop_on`: an unknown word
 - top-level `presets`: an unknown name, or a preset on a `provider_options` value
   that is not an object
-- a model's `adapter`: an unknown name
+- a model's `adapter`: an unknown name, or one on the
+  [wrong provider](#adapter-names-by-provider)
 - `request.retry.retry_on`, also in a prompt: an unknown word
 - `timeout_seconds`: zero, negative, not finite or above `9223372036`
 - `warmups`, `repetitions` and `suite_repetitions`: negative or above `10^12`
@@ -160,6 +161,25 @@ package upgrade.
 manually. Mock
 models also accept `response`, `latency_seconds`, and `ttft_seconds` for
 deterministic local fixtures.
+
+### Adapter names by provider
+
+A model without `adapter` always loads. A model that names one loads only with a
+provider in the same row; any other pair is a config error, refused before any
+request: exit 2, `gate` exits 3 with `config_error`, and an MCP tool returns an
+error.
+
+| Provider | `adapter` names that load |
+|---|---|
+| `openai`, `openrouter`, `xai`, `deepseek`, `qwen`, `zai`, `openai_compatible` (or no provider) | `openai_responses`, `openai_compatible_chat`, `openrouter_chat`, `xai_chat` |
+| `anthropic` | `anthropic_messages`; also `openai_responses` when `base_url` is another host |
+| `gemini` | `gemini_generate_content`; also `openai_responses` when `base_url` is another host |
+| `cohere` | `cohere_chat` |
+| `moonshot`, `minimax`, `mistral`, `meta`, `foundry`, `bedrock` | `openai_compatible_chat` |
+
+The three chat names send the same request on the providers in the first row.
+This check does not apply to `mock`, `typesafe` or any other provider name; the
+rules for provider names are above.
 
 Several `models` entries may share a provider and model, for example one model
 through the public API and through a gateway `base_url`. Each is planned,

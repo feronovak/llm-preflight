@@ -67,10 +67,7 @@ def gate_main(argv: list[str]) -> None:
     )
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
-    if args.migration_check and (args.tests or args.prompt_name):
-        parser.error("--migration-check cannot be combined with --tests or --prompt")
-    if args.tests and args.prompt_name:
-        parser.error("--tests cannot be combined with --prompt")
+    common.refuse_exclusions(parser, args, common.SELECTION_EXCLUSIONS)
     report = gate(
         args.config,
         args.records,

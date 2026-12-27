@@ -9,6 +9,7 @@ import argparse
 import json
 import shlex
 import sys
+from collections.abc import Callable
 from datetime import date
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -223,12 +224,13 @@ def _quick_limits(path: Path) -> dict[str, Any]:
 
 def _catalog_output(models: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Return catalog entries safe for terminal/CI output."""
-    return redact_secrets(
+    shown: list[dict[str, Any]] = redact_secrets(
         [
             {key: value for key, value in model.items() if key != "headers"}
             for model in models
         ]
     )
+    return shown
 
 
 class Outcome(NamedTuple):
@@ -238,31 +240,24 @@ class Outcome(NamedTuple):
     path: Path | None
 
 
-def execute(
-    parser: argparse.ArgumentParser, args: argparse.Namespace
-) -> Outcome | None:
-    """Do what the arguments ask; return a live run's result for `report`."""
-    path: Path | None = None
+class Loaded(NamedTuple):
+    """What the arguments name as the run, before the `--env` overlay."""
+
+    config: dict[str, Any]
+    # The env file to read once the overlay has been applied.
+    env_path: Path | None = None
+    # `--replay` only: the saved result, its source config and the saved limits.
+    replayed: dict[str, Any] | None = None
     source: dict[str, Any] | None = None
-    saved_limits: dict[str, Any] = {}
-    environment: dict[str, Any] | None = None
-    deferred_env_path: Path | None = None
-    if args.diff:
-        diff = comparison.compare_results(
-            comparison.load_saved_result(args.diff[0], "--diff BASELINE"),
-            comparison.load_saved_result(args.diff[1], "--diff CURRENT"),
-        )
-        print(json.dumps(diff, indent=2) if args.json else _format_diff(diff))
-        if args.ci and not diff["ok"]:
-            raise SystemExit(1)
-        return None
-    if args.migration_check and args.quick:
-        parser.error("--migration-check requires a benchmark configuration")
-    if args.quick:
-        if not args.models:
-            parser.error("--quick requires --models")
-        _load_quick_env_file(args)
-        config = {
+    saved_limits: dict[str, Any] | None = None
+
+
+def _load_quick(parser: argparse.ArgumentParser, args: argparse.Namespace) -> Loaded:
+    if not args.models:
+        parser.error("--quick requires --models")
+    _load_quick_env_file(args)
+    return Loaded(
+        {
             **(_quick_limits(args.config) if args.config else {}),
             "name": "quick",
             "prompt": args.quick,
@@ -270,109 +265,142 @@ def execute(
             "repetitions": 1,
             "warmups": 0,
         }
-    elif args.replay:
-        replay_result = comparison.load_saved_result(
-            args.replay, "--replay", replay=True
+    )
+
+
+def _load_replay(parser: argparse.ArgumentParser, args: argparse.Namespace) -> Loaded:
+    replayed = comparison.load_saved_result(args.replay, "--replay", replay=True)
+    source_config_path = replayed.get("source_config_path")
+    load_source = (
+        comparison.load_source_config
+        if args.trust_result_routes
+        else comparison.load_replay_source
+    )
+    try:
+        validate_config_shape(replayed.get("source_config", {}))
+        source = load_source(source_config_path)
+        config = comparison.replay_config(
+            replayed,
+            source,
+            trust_routes=args.trust_result_routes,
         )
-        source_config_path = replay_result.get("source_config_path")
-        load_source = (
-            comparison.load_source_config
-            if args.trust_result_routes
-            else comparison.load_replay_source
-        )
-        try:
-            validate_config_shape(replay_result.get("source_config", {}))
-            source = load_source(source_config_path)
-            config = comparison.replay_config(
-                replay_result,
-                source,
-                trust_routes=args.trust_result_routes,
-            )
-        except ValueError as exc:
-            parser.error(str(exc))
-        # Before the `--env` overlay, which may raise them.
-        saved_limits = {key: config[key] for key in LIMIT_KEYS if key in config}
-        if config.get("request", {}).get("input_images"):
-            if not source_config_path or (
-                not args.trust_result_routes
-                and comparison.is_network_path(source_config_path)
-            ):
-                parser.error(
-                    "--replay with input_images requires the recorded source config path"
-                )
-            config["_config_dir"] = str(Path(source_config_path).parent.resolve())
-        # An env file can redirect traffic, so a result alone never picks one.
-        replay_env_path = None
-        if source is not None:
-            replay_env_path = Path(str(source_config_path))
-        elif args.trust_result_routes or args.env_file:
-            replay_env_path = Path(source_config_path or args.replay)
-        deferred_env_path = replay_env_path
-    else:
-        if args.config is None:
-            if args.change_plan and Path(args.change_plan).is_file():
-                parser.error(
-                    f"--change-plan takes an optional REF, so it read "
-                    f"{args.change_plan} as the REF; put the config first "
-                    "or write --change-plan=REF"
-                )
-            if args.change_plan:
-                parser.error(
-                    "--change-plan needs a benchmark config: "
-                    "llm-preflight CONFIG --change-plan [REF]"
-                )
+    except ValueError as exc:
+        parser.error(str(exc))
+    # Before the `--env` overlay, which may raise them.
+    saved_limits = {key: config[key] for key in LIMIT_KEYS if key in config}
+    if config.get("request", {}).get("input_images"):
+        if not source_config_path or (
+            not args.trust_result_routes
+            and comparison.is_network_path(source_config_path)
+        ):
             parser.error(
-                "config is required unless --quick, --diff, or --replay is used"
+                "--replay with input_images requires the recorded source config path"
             )
-        if not (args.contract_check or args.change_plan):
-            deferred_env_path = args.config
-        config = load_run_config(args.config)
-    config = prepare_config(config, args.environment_name)
-    if args.replay and not args.quick:  # `--quick` ignores `--replay`
-        recorded = replay_result.get("selection")
-        ran = recorded.get("environment") if isinstance(recorded, dict) else None
-        try:
-            comparison.apply_current_limits(
-                config, saved_limits, source, args.environment_name or ran
+        config["_config_dir"] = str(Path(source_config_path).parent.resolve())
+    # An env file can redirect traffic, so a result alone never picks one.
+    env_path = None
+    if source is not None:
+        env_path = Path(str(source_config_path))
+    elif args.trust_result_routes or args.env_file:
+        env_path = Path(source_config_path or args.replay)
+    return Loaded(config, env_path, replayed, source, saved_limits)
+
+
+def _load_file(parser: argparse.ArgumentParser, args: argparse.Namespace) -> Loaded:
+    if args.config is None:
+        if args.change_plan and Path(args.change_plan).is_file():
+            parser.error(
+                f"--change-plan takes an optional REF, so it read "
+                f"{args.change_plan} as the REF; put the config first "
+                "or write --change-plan=REF"
             )
-            comparison.refuse_masked_text(config, replay_result)
-            if not args.trust_result_routes:
-                comparison.check_replay_keys(config, source)
-        except ValueError as exc:
-            parser.error(str(exc))
-    # After the `--env` overlay, which may name its own `env_file`.
-    if deferred_env_path is not None:
-        environment = common.load_config_env_file(deferred_env_path, args, config)
-    if args.change_plan:
-        change_plan = git_change_plan(Path.cwd(), args.change_plan)
-        change_payload = {
-            "change_plan": change_plan,
-            "recommended_commands": _change_plan_commands(
-                config, args.config, args.environment_name
-            ),
-        }
-        if args.json:
-            print(json.dumps(change_payload, indent=2))
-        else:
-            print(
-                f"Changed files: {len(change_plan['changed_files'])}; "
-                f"preflight signals: {len(change_plan['triggers'])}."
+        if args.change_plan:
+            parser.error(
+                "--change-plan needs a benchmark config: "
+                "llm-preflight CONFIG --change-plan [REF]"
             )
-            if change_plan["plan_incomplete"]:
-                print(unreadable_note(change_plan["files_unreadable"]))
-                for unreadable_path in change_plan["unreadable_files"]:
-                    print(f"    {redaction.printable(unreadable_path)}")
-            for command in change_payload["recommended_commands"]:
-                print(command)
-        return None
-    if args.migration_check and (args.tests or args.prompt_name):
-        parser.error("--migration-check cannot be combined with --tests or --prompt")
-    if args.tests and args.prompt_name:
-        parser.error("--tests cannot be combined with --prompt")
-    if args.contract_check and (args.tests or args.migration_check):
-        parser.error(
-            "--contract-check cannot be combined with --tests or --migration-check"
+        parser.error("config is required unless --quick, --diff, or --replay is used")
+    env_path = None if args.contract_check or args.change_plan else args.config
+    return Loaded(load_run_config(args.config), env_path)
+
+
+def _load(parser: argparse.ArgumentParser, args: argparse.Namespace) -> Loaded:
+    if args.quick:
+        return _load_quick(parser, args)
+    if args.replay:
+        return _load_replay(parser, args)
+    return _load_file(parser, args)
+
+
+def _apply_environment(
+    parser: argparse.ArgumentParser, args: argparse.Namespace, loaded: Loaded
+) -> dict[str, Any]:
+    """The loaded config with `--env` applied, and a replay held to its limits."""
+    config = prepare_config(loaded.config, args.environment_name)
+    if loaded.replayed is None:
+        return config
+    recorded = loaded.replayed.get("selection")
+    ran = recorded.get("environment") if isinstance(recorded, dict) else None
+    try:
+        comparison.apply_current_limits(
+            config,
+            loaded.saved_limits or {},
+            loaded.source,
+            args.environment_name or ran,
         )
+        comparison.refuse_masked_text(config, loaded.replayed)
+        if not args.trust_result_routes:
+            comparison.check_replay_keys(config, loaded.source)
+    except ValueError as exc:
+        parser.error(str(exc))
+    return config
+
+
+def _diff(args: argparse.Namespace) -> None:
+    diff = comparison.compare_results(
+        comparison.load_saved_result(args.diff[0], "--diff BASELINE"),
+        comparison.load_saved_result(args.diff[1], "--diff CURRENT"),
+    )
+    print(json.dumps(diff, indent=2) if args.json else _format_diff(diff))
+    if args.ci and not diff["ok"]:
+        raise SystemExit(1)
+
+
+def _show_change_plan(args: argparse.Namespace, config: dict[str, Any]) -> None:
+    change_plan = git_change_plan(Path.cwd(), args.change_plan)
+    change_payload = {
+        "change_plan": change_plan,
+        "recommended_commands": _change_plan_commands(
+            config, args.config, args.environment_name
+        ),
+    }
+    if args.json:
+        print(json.dumps(change_payload, indent=2))
+        return
+    print(
+        f"Changed files: {len(change_plan['changed_files'])}; "
+        f"preflight signals: {len(change_plan['triggers'])}."
+    )
+    if change_plan["plan_incomplete"]:
+        print(unreadable_note(change_plan["files_unreadable"]))
+        for unreadable_path in change_plan["unreadable_files"]:
+            print(f"    {redaction.printable(unreadable_path)}")
+    for command in change_payload["recommended_commands"]:
+        print(command)
+
+
+# Checked in this order, once the config is loaded and before any mode runs.
+_EXCLUSIONS: tuple[common.Exclusion, ...] = (
+    *common.SELECTION_EXCLUSIONS,
+    (
+        lambda args: args.contract_check and (args.tests or args.migration_check),
+        "--contract-check cannot be combined with --tests or --migration-check",
+    ),
+)
+
+
+def _reshape(args: argparse.Namespace, config: dict[str, Any]) -> dict[str, Any]:
+    """The config as the flags that change what runs leave it."""
     if args.smoke:
         config = apply_smoke_mode(config)
         config.setdefault("save_responses", "failures")
@@ -383,134 +411,181 @@ def execute(
         config["stop_on"] = args.stop_on
     if args.prompt_name and args.contract_check:
         config = select_custom_prompt(config, args.prompt_name)
-    if args.contract_check:
-        if not contract_fixtures_declared(config):
-            raise ValueError(
-                "--contract-check requires validation_fixtures (top level or inside a custom prompt) or tools in the configuration"
-            )
-        report_data = check_contract(config)
-        print(
-            json.dumps(report_data, indent=2)
-            if args.json
-            else common.format_contract_check(report_data)
+    return config
+
+
+# A mode takes the arguments, the config and what was read from the env file.
+# One that checks or plans uses one date for all it prints and exits on.
+
+
+def _contract_check(
+    args: argparse.Namespace,
+    config: dict[str, Any],
+    environment: dict[str, Any] | None,
+) -> None:
+    if not contract_fixtures_declared(config):
+        raise ValueError(
+            "--contract-check requires validation_fixtures (top level or inside a custom prompt) or tools in the configuration"
         )
-        if not report_data["ok"]:
-            raise SystemExit(1)
-        return None
-    # One date for everything a check or a plan prints and exits on.
+    report_data = check_contract(config)
+    print(
+        json.dumps(report_data, indent=2)
+        if args.json
+        else common.format_contract_check(report_data)
+    )
+    if not report_data["ok"]:
+        raise SystemExit(1)
+
+
+def _doctor(
+    args: argparse.Namespace,
+    config: dict[str, Any],
+    environment: dict[str, Any] | None,
+) -> None:
     today = clock.today_utc()
-    if args.doctor:
-        report_data = doctor.doctor_report(config, environment, today=today)
-        print(
-            json.dumps(report_data, indent=2)
-            if args.json
-            else _format_doctor(report_data, today)
-            + redact_secrets(
-                _migrate_pointer(report_data.get("retirement", {}), args.config)
-            ),
-        )
-        if not report_data["ok"]:
-            raise SystemExit(1)
-        _checked_retirement_exit(
-            report_data["retirement"]["decision"],
-            report_data["retirement"]["models"],
-            args,
+    report_data = doctor.doctor_report(config, environment, today=today)
+    print(
+        json.dumps(report_data, indent=2)
+        if args.json
+        else _format_doctor(report_data, today)
+        + redact_secrets(
+            _migrate_pointer(report_data.get("retirement", {}), args.config)
+        ),
+    )
+    if not report_data["ok"]:
+        raise SystemExit(1)
+    _checked_retirement_exit(
+        report_data["retirement"]["decision"],
+        report_data["retirement"]["models"],
+        args,
+        today,
+    )
+
+
+def _pricing_check(
+    args: argparse.Namespace,
+    config: dict[str, Any],
+    environment: dict[str, Any] | None,
+) -> None:
+    today = clock.today_utc()
+    report_data = annotate_coverage(
+        pricing_coverage_report(
+            model_catalog.resolve_models(config, today=today),
             today,
-        )
-        return None
-    if args.pricing_check:
-        report_data = annotate_coverage(
-            pricing_coverage_report(
-                model_catalog.resolve_models(config, today=today),
-                today,
-                require_current_pricing=bool(config.get("require_current_pricing")),
-            ),
-            today,
-        )
-        print(json.dumps(report_data, indent=2))
-        strict = args.require_fresh_data or bool(config.get("require_current_pricing"))
-        if not pricing_check_passes(report_data, strict):
-            raise SystemExit(1)
-        if stale := report_data["summary"]["stale"]:
-            print(
-                f"Warning: {reporting.counted(stale, 'stale price')}; "
-                "add --require-fresh-data to exit 1.",
-                file=sys.stderr,
-            )
-        return None
-    owner_models = list(config.get("models", []))
-    if args.catalog:
+            require_current_pricing=bool(config.get("require_current_pricing")),
+        ),
+        today,
+    )
+    print(json.dumps(report_data, indent=2))
+    strict = args.require_fresh_data or bool(config.get("require_current_pricing"))
+    if not pricing_check_passes(report_data, strict):
+        raise SystemExit(1)
+    if stale := report_data["summary"]["stale"]:
         print(
-            json.dumps(
-                mask_base_urls(
-                    _catalog_output(model_catalog.resolve_models(config, today=today))
-                ),
-                indent=2,
-            )
+            f"Warning: {reporting.counted(stale, 'stale price')}; "
+            "add --require-fresh-data to exit 1.",
+            file=sys.stderr,
         )
-        return None
+
+
+def _catalog(
+    args: argparse.Namespace,
+    config: dict[str, Any],
+    environment: dict[str, Any] | None,
+) -> None:
+    models = model_catalog.resolve_models(config, today=clock.today_utc())
+    print(json.dumps(mask_base_urls(_catalog_output(models)), indent=2))
+
+
+def _selected(
+    args: argparse.Namespace, config: dict[str, Any]
+) -> tuple[dict[str, Any], str | None]:
+    """The config narrowed to `--prompt`, and the tests or profile to run."""
     profile_selector = "quick-migration-check" if args.migration_check else args.tests
     if args.prompt_name:
         config = select_custom_prompt(config, args.prompt_name)
-    if args.dry_run:
-        require_prompt_selection(config, profile_selector or config.get("profiles"))
-        plan = planning.dry_run_plan(
-            config,
-            profile_selector,
-            today=today,
-            owner_models=owner_models,
+    return config, profile_selector
+
+
+def _with_receipt(
+    args: argparse.Namespace, plan: dict[str, Any], today: date
+) -> tuple[dict[str, Any], dict[str, Any] | None]:
+    """The dry-run JSON, with an approval receipt written or verified."""
+    payload: dict[str, Any] = planning.dry_run_output(plan, today)
+    verification = None
+    if args.approval_receipt and not plan["budget_limits"]["violations"]:
+        receipt = create_approval_receipt(
+            plan,
+            note=args.approval_note,
+            expires_at=args.approval_expires_at,
         )
-        payload: dict[str, Any] = planning.dry_run_output(plan, today)
-        verification = None
-        if args.approval_receipt and not plan["budget_limits"]["violations"]:
-            receipt = create_approval_receipt(
-                plan,
-                note=args.approval_note,
-                expires_at=args.approval_expires_at,
-            )
-            write_approval_receipt(
-                args.approval_receipt,
-                receipt,
-                replace=args.replace_approval_receipt,
-            )
-            payload = {
-                "plan": planning.dry_run_output(plan, today),
-                "approval_receipt": {
-                    "path": str(args.approval_receipt),
-                    "receipt": receipt,
-                },
-            }
-        if args.verify_approval_receipt:
-            verification = verify_approval_receipt(
-                load_approval_receipt(args.verify_approval_receipt), plan
-            )
-            payload = {
-                "plan": planning.dry_run_output(plan, today),
-                "approval_verification": verification,
-            }
-        print(
-            json.dumps(redact_secrets(payload), indent=2)
-            if args.json
-            else redact_secrets(
-                reporting.format_dry_run_plan(plan, today)
-                + _migrate_pointer(plan["retirements"], args.config)
-            ),
-            end="" if not args.json else "\n",
+        write_approval_receipt(
+            args.approval_receipt,
+            receipt,
+            replace=args.replace_approval_receipt,
         )
-        if verification is not None and not args.json:
-            print(
-                f"Approval receipt: {verification['state']} ({verification['reason']})"
-            )
-        if verification is not None and not verification["ok"]:
-            raise SystemExit(1)
-        common.raise_limit_breach(plan)
-        _checked_retirement_exit(
-            plan["retirements"]["decision"],
-            planning.output_retirements(plan, today),
-            args,
-            today,
+        payload = {
+            "plan": planning.dry_run_output(plan, today),
+            "approval_receipt": {
+                "path": str(args.approval_receipt),
+                "receipt": receipt,
+            },
+        }
+    if args.verify_approval_receipt:
+        verification = verify_approval_receipt(
+            load_approval_receipt(args.verify_approval_receipt), plan
         )
-        return None
+        payload = {
+            "plan": planning.dry_run_output(plan, today),
+            "approval_verification": verification,
+        }
+    return payload, verification
+
+
+def _dry_run(
+    args: argparse.Namespace,
+    config: dict[str, Any],
+    environment: dict[str, Any] | None,
+) -> None:
+    today = clock.today_utc()
+    owner_models = list(config.get("models", []))
+    config, profile_selector = _selected(args, config)
+    require_prompt_selection(config, profile_selector or config.get("profiles"))
+    plan = planning.dry_run_plan(
+        config,
+        profile_selector,
+        today=today,
+        owner_models=owner_models,
+    )
+    payload, verification = _with_receipt(args, plan, today)
+    print(
+        json.dumps(redact_secrets(payload), indent=2)
+        if args.json
+        else redact_secrets(
+            reporting.format_dry_run_plan(plan, today)
+            + _migrate_pointer(plan["retirements"], args.config)
+        ),
+        end="" if not args.json else "\n",
+    )
+    if verification is not None and not args.json:
+        print(f"Approval receipt: {verification['state']} ({verification['reason']})")
+    if verification is not None and not verification["ok"]:
+        raise SystemExit(1)
+    common.raise_limit_breach(plan)
+    _checked_retirement_exit(
+        plan["retirements"]["decision"],
+        planning.output_retirements(plan, today),
+        args,
+        today,
+    )
+
+
+def _paid_run(
+    args: argparse.Namespace,
+    config: dict[str, Any],
+    environment: dict[str, Any] | None,
+) -> Outcome:
+    config, profile_selector = _selected(args, config)
     try:
         result, path = runner.paid_run(
             config,
@@ -532,6 +607,46 @@ def execute(
     except runner.SaveFailed as failed:
         common.end_unsaved(failed)
     return Outcome(result, path)
+
+
+_Mode = Callable[
+    [argparse.Namespace, dict[str, Any], dict[str, Any] | None], Outcome | None
+]
+
+# By the flag that asks for it; the first one given wins, and none is a paid run.
+_MODES: dict[str, _Mode] = {
+    "contract_check": _contract_check,
+    "doctor": _doctor,
+    "pricing_check": _pricing_check,
+    "catalog": _catalog,
+    "dry_run": _dry_run,
+}
+
+
+def execute(
+    parser: argparse.ArgumentParser, args: argparse.Namespace
+) -> Outcome | None:
+    """Do what the arguments ask; return a live run's result for `report`."""
+    if args.diff:
+        _diff(args)
+        return None
+    if args.migration_check and args.quick:
+        parser.error("--migration-check requires a benchmark configuration")
+    loaded = _load(parser, args)
+    config = _apply_environment(parser, args, loaded)
+    # After the `--env` overlay, which may name its own `env_file`.
+    environment = (
+        common.load_config_env_file(loaded.env_path, args, config)
+        if loaded.env_path is not None
+        else None
+    )
+    if args.change_plan:
+        _show_change_plan(args, config)
+        return None
+    common.refuse_exclusions(parser, args, _EXCLUSIONS)
+    config = _reshape(args, config)
+    mode = next((run for flag, run in _MODES.items() if getattr(args, flag)), _paid_run)
+    return mode(args, config, environment)
 
 
 def report(

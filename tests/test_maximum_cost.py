@@ -949,3 +949,64 @@ def test_cost_totals_of_no_requests_stay_zero(repetitions, price, total):
 
     assert json.dumps(budget["estimated_cost_usd"]) == total
     assert json.dumps(budget["maximum_estimated_cost_usd"]) == total
+
+
+def _saved_openrouter(source="live catalog", **extra):
+    return {
+        "provider": "openrouter",
+        "model": "vendor/long",
+        "input_cost_per_million": PER_TOKEN,
+        "output_cost_per_million": 0,
+        "pricing_metadata": {"source": source},
+        **extra,
+    }
+
+
+@pytest.mark.parametrize(("below", "rate"), [(0, 1), (1, 3)], ids=["at", "above"])
+def test_openrouter_long_prompt_maximum_uses_the_listed_rate(below, rate, monkeypatch):
+    config = _config({"max_output_tokens": 1}, "word " * 100, output_rate=0)
+    size = int(estimate_budget(config)["maximum_estimated_cost_usd"])
+    listing = {
+        "data": [
+            {
+                "id": "vendor/long",
+                "pricing": {
+                    "prompt": "1",
+                    "completion": "0",
+                    "overrides": [{"min_prompt_tokens": size - below, "prompt": "3"}],
+                },
+            }
+        ]
+    }
+    monkeypatch.setattr("llm_preflight.catalog._get_json", lambda *a, **k: listing)
+    config["discovery"] = [{"provider": "openrouter", "limit": 1}]
+    config["models"] = []
+
+    budget = estimate_budget(config)
+
+    assert budget["maximum_estimated_cost_usd"] == rate * size
+
+
+@pytest.mark.parametrize("source", ["live catalog", "openrouter routed"])
+def test_saved_catalog_price_is_unknown_above_32000_tokens(source):
+    saved = _saved_openrouter(source)
+    at = {"input_tokens": 32_000, "output_tokens": 0}
+    above = {"input_tokens": 32_001, "output_tokens": 0}
+    tier = {"input_cost_per_million": PER_TOKEN, "output_cost_per_million": 0}
+
+    assert estimate_sample_cost(at, saved) == 32_000
+    assert estimate_sample_cost(above, saved) is None
+    for known in (
+        {**saved, "pricing_tiers": [tier]},
+        _saved_openrouter("user override"),
+        {**saved, "pricing_metadata": {"source": source, "prompt_sizes": "all"}},
+    ):
+        assert estimate_sample_cost(above, known) == 32_001
+
+
+def test_cost_limit_refusal_names_pricing_refresh():
+    config = _config({"max_output_tokens": 1}, "a" * 40_000)
+    config["models"] = [_saved_openrouter()]
+
+    with pytest.raises(ValueError, match="'vendor/long'.*pricing-refresh.*--write"):
+        check_budget(config)

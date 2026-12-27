@@ -38,6 +38,7 @@ from .pricing import (
     owner_price_warnings,
     pricing_coverage_report,
     pricing_freshness_report,
+    prompt_sizes_unread,
     resolve_pricing,
     sets_write_rate,
     tier_ends,
@@ -444,6 +445,24 @@ def unknown_cost_reason(
     return f"the cost is unknown because of {', '.join(sorted(settings))}"
 
 
+def _unread_prompt_size_reason(
+    config: dict[str, Any], models: list[dict[str, Any]]
+) -> str | None:
+    """Name a model whose saved price leaves a long prompt's cost unknown."""
+    work = budget_work(config, models)
+    for model in models:
+        if prompt_sizes_unread(model) and any(
+            _request_costs(model, prompt, options)[1] is None
+            for prompt, options in work
+        ):
+            return (
+                f"the cost of model {model['model']!r} is unknown because its saved "
+                "price does not say what long prompts cost (run pricing-refresh "
+                "CONFIG --write)"
+            )
+    return None
+
+
 def _request_costs(
     model: dict[str, Any], prompt: str, options: dict[str, Any]
 ) -> tuple[float | None, float | None]:
@@ -581,7 +600,12 @@ def budget_limits(
     cost = budget["maximum_estimated_cost_usd"]
     if cost_cap is not None:
         if cost is None:
-            reason = unknown_cost_reason(config, models) or "pricing is unknown"
+            priced = models if models is not None else resolve_models(config)
+            reason = (
+                unknown_cost_reason(config, priced)
+                or _unread_prompt_size_reason(config, priced)
+                or "pricing is unknown"
+            )
             violations.append(f"{reason}; cannot enforce max_estimated_cost_usd")
         elif cost > cost_cap:
             violations.append(

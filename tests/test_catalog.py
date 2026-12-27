@@ -845,6 +845,55 @@ def test_discovery_over_http_without_a_credential_still_requests(monkeypatch):
     assert sent[0].full_url == "http://api.example.test/v1/models"
 
 
+@pytest.mark.parametrize("mode", [["--dry-run"], []], ids=["dry-run", "live"])
+def test_discovery_without_base_url_is_refused_before_any_request(
+    monkeypatch, tmp_path, capsys, own_results, mode
+):
+    sent: list = []
+    monkeypatch.setattr("llm_preflight.catalog.open_public_url", sent.append)
+    monkeypatch.setattr("llm_preflight.client.open_public_url", sent.append)
+    config = tmp_path / "config.json"
+    source = {"provider": "openai_compatible", "limit": 1}
+    config.write_text(json.dumps({"prompt": "Hi", "discovery": [source]}))
+    monkeypatch.setattr(sys, "argv", ["llm-preflight", str(config), *mode])
+
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main()
+
+    assert exit_info.value.code == 2
+    errors = [line for line in capsys.readouterr().err.splitlines() if "error:" in line]
+    assert len(errors) == 1
+    assert "provider 'openai_compatible' requires base_url" in errors[0]
+    assert sent == []
+
+
+@pytest.mark.parametrize(
+    ("mode", "code"),
+    [(["--dry-run"], 2), ([], 2), (["--catalog"], 2), (["--doctor"], 1)],
+    ids=["dry-run", "live", "catalog", "doctor"],
+)
+def test_no_source_is_read_when_a_later_one_has_no_base_url(
+    monkeypatch, tmp_path, capsys, own_results, mode, code
+):
+    sent: list = []
+    _plain_http_discovery(monkeypatch, sent)
+    config = tmp_path / "config.json"
+    sources = [
+        {"provider": "openai", "limit": 1, "api_key_env": None},
+        {"provider": "openai_compatible", "limit": 1},
+    ]
+    config.write_text(json.dumps({"prompt": "Hi", "discovery": sources}))
+    monkeypatch.setattr(sys, "argv", ["llm-preflight", str(config), *mode])
+
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main()
+
+    assert exit_info.value.code == code
+    output = capsys.readouterr()
+    assert "requires base_url" in output.out + output.err
+    assert sent == []
+
+
 def test_discovery_error_echoing_key_is_redacted(monkeypatch):
     from llm_preflight.redaction import redact_secrets
 

@@ -4506,6 +4506,148 @@ def test_custom_host_and_other_key_are_both_named(tmp_path, sent):
     assert "--allow-key-env GITHUB_TOKEN" in error
 
 
+def _closing(workspace, sent, entries):
+    """The refusal of a confirmed run of these models, and its text after
+    `nothing was sent. `."""
+    models = [{"model": "gpt-test", **entry} for entry in entries]
+    _paid_config(workspace, models=models, discovery=[])
+
+    error = _refusal(_paid_call(workspace, arguments=_CONFIRMED))
+
+    assert sent == []
+    return error, error.split("nothing was sent. ")[1]
+
+
+_ASK = "Ask the person who starts the server to restart it with "
+_OR_ASK = ", or ask the person who starts the server to restart it with "
+_LAST = ". No tool argument or config can allow this"
+_PROXY = "https://proxy.example.com/v1"
+
+
+@pytest.mark.parametrize(
+    ("entry", "flags"),
+    [
+        (
+            {"base_url": _PROXY, "api_key_env": "TEAM_KEY"},
+            "--allow-host proxy.example.com --allow-key-env TEAM_KEY",
+        ),
+        (
+            {"provider": "foundry", "base_url": _PROXY},
+            "--allow-host proxy.example.com",
+        ),
+        (
+            {
+                "provider": "acme",
+                "adapter": "openai_responses",
+                "base_url": _PROXY,
+                "api_key_env": "TEAM_KEY",
+            },
+            "--allow-host proxy.example.com --allow-key-env TEAM_KEY",
+        ),
+        (
+            {
+                "provider": "mock",
+                "adapter": "openai_responses",
+                "base_url": _PROXY,
+                "api_key_env": "TEAM_KEY",
+            },
+            "--allow-host proxy.example.com --allow-key-env TEAM_KEY",
+        ),
+    ],
+)
+def test_refusal_without_own_values_only_names_the_flags(tmp_path, sent, entry, flags):
+    entry = {"provider": "openai_compatible", **entry}
+
+    error, closing = _closing(tmp_path, sent, [entry])
+
+    assert closing == f"{_ASK}{flags}{_LAST}"
+    assert "own host" not in error
+    assert "own key variable" not in error
+    if "base_url" in entry:
+        assert f"but {entry['provider']} has no host of its own" in error
+
+
+@pytest.mark.parametrize(
+    ("entries", "advice", "flags"),
+    [
+        (
+            [{"provider": "openai", "base_url": _PROXY, "api_key_env": "TEAM_KEY"}],
+            "openai's own host and key variable",
+            "--allow-host proxy.example.com --allow-key-env TEAM_KEY",
+        ),
+        (
+            [{"provider": "openai", "api_key_env": "TEAM_KEY"}],
+            "openai's own key variable",
+            "--allow-key-env TEAM_KEY",
+        ),
+        (
+            [{"provider": "bedrock", "base_url": _PROXY}],
+            "bedrock's own host",
+            "--allow-host proxy.example.com",
+        ),
+        (
+            [
+                {"provider": "openai", "api_key_env": "TEAM_KEY"},
+                {"provider": "xai", "base_url": _PROXY},
+            ],
+            "openai's own key variable and xai's own host",
+            "--allow-key-env TEAM_KEY --allow-host proxy.example.com",
+        ),
+    ],
+)
+def test_refusal_advises_the_providers_own_values(
+    tmp_path, sent, entries, advice, flags
+):
+    _, closing = _closing(tmp_path, sent, entries)
+
+    assert closing == f"Use {advice}{_OR_ASK}{flags}{_LAST}"
+
+
+def test_mixed_refusal_is_right_for_each_provider(tmp_path, sent):
+    entries = [
+        {"provider": "openai", "api_key_env": "TEAM_KEY"},
+        {
+            "provider": "openai_compatible",
+            "base_url": _PROXY,
+            "api_key_env": "TEAM_KEY",
+        },
+    ]
+
+    error, closing = _closing(tmp_path, sent, entries)
+
+    assert "openai would send the variable 'TEAM_KEY'" in error
+    assert "openai_compatible would send the variable 'TEAM_KEY'" in error
+    assert closing == (
+        f"Use openai's own key variable{_OR_ASK}--allow-key-env TEAM_KEY. For the "
+        "rest, ask that person to restart it with --allow-host proxy.example.com "
+        f"--allow-key-env TEAM_KEY{_LAST}"
+    )
+
+
+def test_mixed_refusal_of_one_provider_advises_only_its_key(tmp_path, sent):
+    entry = {"provider": "foundry", "base_url": _PROXY, "api_key_env": "TEAM_KEY"}
+
+    _, closing = _closing(tmp_path, sent, [entry])
+
+    assert closing == (
+        f"Use foundry's own key variable{_OR_ASK}--allow-key-env TEAM_KEY. For the "
+        "rest, ask that person to restart it with --allow-host "
+        f"proxy.example.com{_LAST}"
+    )
+
+
+def test_refusal_leaves_out_what_the_server_allows(tmp_path, sent, monkeypatch):
+    monkeypatch.setattr(mcp, "_ALLOWED", {"--allow-host proxy.example.com"})
+    entry = {"provider": "openai", "base_url": _PROXY, "api_key_env": "TEAM_KEY"}
+
+    error, closing = _closing(tmp_path, sent, [entry])
+
+    assert "would send to" not in error
+    assert closing == (
+        f"Use openai's own key variable{_OR_ASK}--allow-key-env TEAM_KEY{_LAST}"
+    )
+
+
 def test_approval_question_names_another_key_variable(tmp_path, sent):
     models = [
         {

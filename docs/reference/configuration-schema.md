@@ -214,10 +214,12 @@ quoting the URL:
 
 A `discovery` source needs a `base_url` when its provider has no default one,
 such as `openai_compatible`; an empty one counts as missing. A source whose
-`base_url` is one of these is refused too, without quoting the URL. Every source
-is checked before the first one is read, so one refused source means that none
-is read. See [configuration](configuration.md#openai-compatible-endpoints) for
-the commands and exit codes.
+`base_url` is one of these is refused too, without quoting the URL. A run,
+`--dry-run`, `--catalog`, `--pricing-check`, `--doctor` and MCP `run_preflight`
+check every source before they read the first one, so one refused source means
+that none is read; `pricing-refresh` still checks each source as it reaches it.
+See [configuration](configuration.md#openai-compatible-endpoints) for the exit
+codes.
 
 `mock` sends nothing, so it may name `localhost` or any port. No host name is
 looked up: a name that resolves to a private address, or does not resolve,

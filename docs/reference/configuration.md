@@ -237,16 +237,17 @@ rule is refused as described below. A route with no credential may still use
 `http`.
 
 A `discovery` source needs a `base_url` when its provider has no default one,
-such as `openai_compatible`; an empty one counts as missing. Every `discovery`
-source is checked before the first one is read. A source is refused when its
-provider cannot be discovered, its `limit` is missing or below 1, or its
+such as `openai_compatible`; an empty one counts as missing. A source is refused
+when its provider cannot be discovered, its `limit` is missing or below 1, or its
 `base_url` is missing or
-[unusable](configuration-schema.md#unusable-base_url). Then no source is read
-and nothing is sent: the benchmark, `--dry-run`, `--catalog` and
-`--pricing-check` exit 2, the MCP `run_preflight` tool returns an error, and
-`--doctor` reports a failed check (exit 1). The read-only MCP tools
-`validate_config` and `dry_run_plan` return an error for any config with
-`discovery`.
+[unusable](configuration-schema.md#unusable-base_url). The benchmark,
+`--dry-run`, `--catalog`, `--pricing-check`, `--doctor` and the MCP
+`run_preflight` tool check every `discovery` source before they read the first
+one. When one is refused, no source is read and nothing is sent: the benchmark,
+`--dry-run`, `--catalog` and `--pricing-check` exit 2, `run_preflight` returns an
+error, and `--doctor` reports a failed check (exit 1). `pricing-refresh` still
+checks each source as it reaches it. The read-only MCP tools `validate_config`
+and `dry_run_plan` return an error for any config with `discovery`.
 
 A `discovery` row for a provider and model that `models` or an earlier source
 already plans is skipped, whatever its `name`, and the plan and the result carry

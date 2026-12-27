@@ -683,33 +683,67 @@ def _refused_routes(entries: list[dict[str, Any]]) -> str | None:
     """Why a key may not go where these entries send it, else None."""
     from .providers import PROVIDER_DEFAULTS as KNOWN
 
-    reasons: dict[str, str] = {}  # by the start flag that would allow it
+    # One per refused part: start flag, reason, provider, its own value or None.
+    refused: list[tuple[str, str, str, str | None]] = []
     for entry in entries:
         provider = entry.get("provider", "openai_compatible")
+        defaults = KNOWN.get(provider, {})
         if host := _foreign_host(entry):
-            reasons[f"--allow-host {host}"] = (
-                f"{provider} would send to {_custom_host(entry)}, not the "
-                "provider's own host"
+            # Bedrock's own host is regional; the mock URL is only a placeholder.
+            has_host = provider == "bedrock" or (
+                provider != "mock" and "base_url" in defaults
             )
+            why = (
+                "not the provider's own host"
+                if has_host
+                else f"but {provider} has no host of its own"
+            )
+            reason = f"{provider} would send to {_custom_host(entry)}, {why}"
+            own_part = "host" if has_host else None
+            refused.append((f"--allow-host {host}", reason, provider, own_part))
         if name := _other_key(entry):
-            own = KNOWN.get(provider, {}).get("api_key_env")
+            own = defaults.get("api_key_env")
             why = (
                 f"not its own ({own})"
                 if own
                 else f"but {provider} has no default key variable"
             )
-            reasons[f"--allow-key-env {name}"] = (
-                f"{provider} would send the variable {name!r}, {why}"
-            )
-    refused = {flag: why for flag, why in reasons.items() if flag not in _ALLOWED}
+            reason = f"{provider} would send the variable {name!r}, {why}"
+            own_part = "key variable" if own else None
+            refused.append((f"--allow-key-env {name}", reason, provider, own_part))
+    refused = [part for part in refused if part[0] not in _ALLOWED]
     if not refused:
         return None
+    reasons = "; ".join(dict.fromkeys(reason for _, reason, _, _ in refused))
     return redact_secrets(
-        f"{'; '.join(dict.fromkeys(refused.values()))}; nothing was sent. Use the "
-        "provider's own host and key variable, or ask the person who starts the "
-        f"server to restart it with {' '.join(refused)}. No tool argument or "
-        "config can allow this"
+        f"{reasons}; nothing was sent. {_way_out(refused)}. "
+        "No tool argument or config can allow this"
     )
+
+
+def _way_out(refused: list[tuple[str, str, str, str | None]]) -> str:
+    """What the caller can do about each refused part of a route."""
+    values: dict[str, set[str]] = {}  # the own values to use, by provider
+    own_flags: dict[str, None] = {}  # ordered sets
+    other_flags: dict[str, None] = {}
+    for flag, _, provider, own_part in refused:
+        if own_part:
+            values.setdefault(provider, set()).add(own_part)
+            own_flags[flag] = None
+        else:
+            other_flags[flag] = None
+    restart = "ask the person who starts the server to restart it with"
+    if not values:
+        return f"{restart.capitalize()} {' '.join(other_flags)}"
+    advice = " and ".join(
+        f"{provider}'s own {' and '.join(sorted(parts))}"  # host sorts first
+        for provider, parts in values.items()
+    )
+    text = f"Use {advice}, or {restart} {' '.join(own_flags)}"
+    if other_flags:
+        rest = " ".join(other_flags)
+        text += f". For the rest, ask that person to restart it with {rest}"
+    return text
 
 
 def _route(model: dict[str, Any]) -> str:

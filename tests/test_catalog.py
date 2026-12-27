@@ -914,7 +914,11 @@ _REFUSED_SOURCES = {
     "localhost": ({**_CUSTOM, "base_url": "https://localhost/v1"}, "public host"),
     "private": ({**_CUSTOM, "base_url": "https://10.0.0.1/v1"}, "public host"),
     "http-credential": (
-        {**_CUSTOM, "base_url": "http://a.example/v1", "api_key_env": "CUSTOM_KEY"},
+        {
+            **_CUSTOM,
+            "base_url": "http://a.example/v1",
+            "api_key_env": "CUSTOM_KEY",  # pragma: allowlist secret
+        },
         "https when a credential",
     ),
 }
@@ -957,7 +961,8 @@ def test_a_command_reads_no_source_when_a_later_one_is_refused(
     sent: list = []
     _plain_http_discovery(monkeypatch, sent)
     config = tmp_path / "config.json"
-    refused = {**_CUSTOM, "base_url": "https://someone:hunter2@a.example/v1"}
+    url = "https://someone:hunter2@a.example/v1"  # pragma: allowlist secret
+    refused = {**_CUSTOM, "base_url": url}
     sources = [_GOOD_SOURCE, refused]
     config.write_text(json.dumps({"prompt": "Hi", "discovery": sources}))
     monkeypatch.setattr(sys, "argv", ["llm-preflight", str(config), *mode])

@@ -22,6 +22,7 @@ from .call_sites import (
     text_lines,
 )
 from .decision import build_decision, legacy_cost_evidence
+from .providers import has_openrouter_suffix
 from .retirements import (
     DEFAULT_MAX_AGE_DAYS as ROW_MAX_AGE_DAYS,
 )
@@ -787,6 +788,12 @@ def executive_summary(result: dict[str, Any]) -> list[str]:
         for summary in ("summary", "warmup_summary")
         for key in item.get(summary, {}).get("cost_coverage", {})
     }
+    nitro_unpriced = any(
+        "unpriced_tier_requests" in item.get(summary, {}).get("cost_coverage", {})
+        and has_openrouter_suffix(item, "nitro")
+        for item in result.get("models", [])
+        for summary in ("summary", "warmup_summary")
+    )
     unavailable_reason = (
         "legacy cost completeness is unverified"
         if legacy_cost_evidence(result)
@@ -794,6 +801,10 @@ def executive_summary(result: dict[str, Any]) -> list[str]:
         if result.get("cost_coverage", {}).get("missing_usage_requests", 0)
         else "unobserved retry usage prevents complete cost evidence"
         if result.get("cost_coverage", {}).get("unobserved_retry_requests", 0)
+        else "no price is known for the service tier; the `:nitro` model suffix can "
+        "use a priority endpoint, so check it and any `service_tier`, `serviceTier` "
+        "or `speed` against `pricing_metadata.service_tier`"
+        if nitro_unpriced
         else "no price is known for the service tier; check `service_tier`, "
         "`serviceTier` or `speed` against `pricing_metadata.service_tier`"
         if "unpriced_tier_requests" in coverage_keys

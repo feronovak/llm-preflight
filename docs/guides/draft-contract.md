@@ -162,12 +162,12 @@ The draft reads types as written, so check these before you rely on it:
 - Pydantic converts values by default, such as `"5"` for an `int` field. The
   drafted type rejects the unconverted reply. If your model sends such values,
   edit the rule by hand.
-- An `Annotated` validator held in a variable, such as
-  `Split = BeforeValidator(split)` used as `Annotated[list[str], Split]`, is not
-  recognised: the field's type rule is still drafted.
+- A validator held in a variable is not recognised, such as
+  `Split = BeforeValidator(split)` used as `Annotated[list[str], Split]`: the
+  field's type rule is still drafted.
 - `Field` renamed in another file, or by assignment (`F = Field`), is not
   recognised: its alias, bounds and options are not read. A rename in the
-  `import` line of the file that uses it is read.
+  `import` line of the file that uses it is read, also in a quoted annotation.
 - A validator of a base that was not found in the files read is unknown. The
   base is listed under `not_inferred`.
 
@@ -261,10 +261,14 @@ fingerprint.
 - A validator that runs before the type does can accept a value of another
   shape: a `field_validator` with `mode` `before`, `wrap` or `plain`,
   `validator(pre=True)`, and `BeforeValidator`, `WrapValidator` or
-  `PlainValidator` in `Annotated`. No type is drafted for what it covers. A
+  `PlainValidator` in `Annotated`. A reused one, `name = validator(...)(function)`
+  in the class body, counts too. No type is drafted for what it covers. A
   required field keeps only its key in `required` (a `partial` rule with
   `"schema": null`), an optional one gets no rule, and extra keys are not
-  rejected. A `model_validator` with `mode` `before` or `wrap`, or
+  rejected. Pydantic 1 does not require an `Optional` or `Any` field without a
+  default, so a covered field keeps its key only when its type is `str`, `int`,
+  `float`, `bool`, a list, tuple or dict, a `Literal`, a model or an enum; with
+  any other type, such as a union or an alias, it gets no rule. A `model_validator` with `mode` `before` or `wrap`, or
   `root_validator(pre=True)`, leaves out the whole model. When that model is the
   one you draft, or when only optional fields are left, the command exits 1:
   write the contract as a JSON Schema file and name it with `--target`.

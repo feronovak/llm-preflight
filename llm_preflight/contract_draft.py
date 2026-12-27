@@ -48,6 +48,7 @@ from .draft_classes import (
     model_class,
     order_decides,
     own_kind,
+    restore_names,
 )
 from .model_data import is_finite_number
 from .profiles import evaluate_consumer_response, evaluate_response
@@ -576,13 +577,23 @@ def _annotation(
     return mapped
 
 
+def _unquoted(node: ast.expr, file: str, ctx: _Context) -> ast.expr | None:
+    """The expression a quoted annotation holds, or None when it does not parse."""
+    if not (isinstance(node, ast.Constant) and isinstance(node.value, str)):
+        return node
+    try:
+        parsed = ast.parse(node.value, mode="eval").body
+    except SyntaxError:
+        return None
+    restore_names(parsed, ctx.index.renamed.get(file, {}))
+    return parsed
+
+
 def _map(node: ast.expr, file: str, ctx: _Context, path: str) -> _Mapped:
-    if isinstance(node, ast.Constant) and isinstance(node.value, str):
-        text = node.value
-        try:
-            node = ast.parse(text, mode="eval").body
-        except SyntaxError:
-            return _unmapped(ctx, file, node, text)
+    parsed = _unquoted(node, file, ctx)
+    if parsed is None:
+        return _unmapped(ctx, file, node, str(constant_value(node)))
+    node = parsed
     if isinstance(node, ast.BinOp) and isinstance(node.op, ast.BitOr):
         return _union([node.left, node.right], file, ctx, path, node)
     if isinstance(node, ast.Name | ast.Attribute):
@@ -1032,6 +1043,27 @@ def _inherited(cls: Class, ctx: _Context) -> tuple[_Options, _Fields]:
     return done[id(cls)]
 
 
+def _always_required(node: ast.expr, file: str, ctx: _Context) -> bool:
+    """Whether every Pydantic requires a field of this type that has no default.
+
+    Pydantic 1 does not require one that takes None or anything. An alias or a
+    name not known here may, so only the types listed here and models count.
+    """
+    parsed = _unquoted(node, file, ctx)
+    if isinstance(parsed, ast.Subscript):
+        inner = parsed.slice
+        if base_name(parsed.value) in {"Annotated", "Required", "NotRequired"}:
+            first = inner.elts[0] if isinstance(inner, ast.Tuple) else inner
+            return _always_required(first, file, ctx)
+        parsed = parsed.value
+    if parsed is None:
+        return False
+    if base_name(parsed) in {*_SCALARS, *LIST_TYPES, *_TUPLES, *_DICTS, "Literal"}:
+        return True
+    reference = dotted_name(parsed, plain=True)
+    return model_class(ctx.index, reference, file, ctx.at) is not None
+
+
 def _object_schema(
     cls: Class, ctx: _Context, path: str, opened: set[str]
 ) -> dict[str, Any]:
@@ -1092,7 +1124,7 @@ def _object_schema(
             is_required = False
             mapped.notes.append("a base may give it a default")
         if mapped.schema is None:
-            if not is_required:
+            if not (is_required and _always_required(item.annotation, entry.file, ctx)):
                 continue
             mapped.notes.append(
                 "a validator can accept any shape; only the key is checked"
@@ -1157,19 +1189,24 @@ def _note_validators(cls: Class, ctx: _Context) -> set[str]:
     """List the validators of the class; the fields they open, as `_opened_by`."""
     opened: set[str] = set()
     for item in cls.node.body:
-        if not isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)):
+        name = ""
+        if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            name, decorators = item.name, item.decorator_list
+        elif isinstance(item, (ast.Assign, ast.AnnAssign)) and isinstance(
+            item.value, ast.Call
+        ):
+            decorators = [item.value.func]  # `x = validator(...)(function)`
+        else:
             continue
-        found = [
-            d for d in item.decorator_list if decorator_name(d) in VALIDATOR_DECORATORS
-        ]
+        found = [d for d in decorators if decorator_name(d) in VALIDATOR_DECORATORS]
         marker = sorted({decorator_name(deco) for deco in found})
-        if marker or item.name == "__get_validators__":
+        if marker or name == "__get_validators__":
             opens = set().union(*map(_opened_by, found))
             opened |= opens
             ctx.skip(
                 cls.file,
                 item,
-                marker[0] if marker else item.name,
+                marker[0] if marker else name,
                 _OPEN
                 if opens
                 else "validator logic cannot be expressed in the output-schema subset",

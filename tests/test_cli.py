@@ -1880,6 +1880,56 @@ def test_main_pricing_check_exits_nonzero_for_unknown_pricing(
     )
 
 
+_LIMITED_TIER_MODEL = {
+    "provider": "openai_compatible",
+    "model": "local",
+    "base_url": "https://api.example.com/v1",
+    "pricing_tiers": [
+        {
+            "up_to_input_tokens": 1000,
+            "input_cost_per_million": 1,
+            "output_cost_per_million": 2,
+        }
+    ],
+}
+
+
+def _limited_tier_model(reviewed):
+    """A tier price up to 1000 input tokens and none above it."""
+    metadata = {"source": "user override", "as_of": reviewed.isoformat()}
+    return {**_LIMITED_TIER_MODEL, "pricing_metadata": metadata}
+
+
+def test_pricing_check_fails_when_the_last_tier_has_a_limit_and_no_own_price(
+    monkeypatch, tmp_path, capsys, snapshot_review_day
+):
+    model = _limited_tier_model(snapshot_review_day)
+    config = _capped_config(tmp_path, max_requests=6, models=[model])
+
+    code, out, _ = _cap_cli(monkeypatch, capsys, str(config), "--pricing-check")
+
+    assert code == 1
+    assert json.loads(out)["models"][0]["status"] == "unknown"
+
+
+def test_strict_dry_run_refuses_a_limited_last_tier_without_own_price(
+    monkeypatch, tmp_path, capsys, snapshot_review_day
+):
+    config = _capped_config(
+        tmp_path,
+        max_requests=6,
+        require_current_pricing=True,
+        models=[_limited_tier_model(snapshot_review_day)],
+    )
+
+    code, _, err = _cap_cli(
+        monkeypatch, capsys, str(config), "--dry-run", "--no-env-file"
+    )
+
+    assert code == 2
+    assert "pricing coverage is incomplete" in err
+
+
 def test_pricing_check_prices_gemini_4_neon(
     monkeypatch, tmp_path, capsys, snapshot_review_day
 ):

@@ -679,16 +679,22 @@ def _classify_pricing(
 
 
 def _has_usable_pricing(model: Mapping[str, Any]) -> bool:
-    """Return whether direct prices or every configured tier can price a call."""
+    """Return whether every input size a call can have has a price.
+
+    Each tier needs both rates. When the last tier has a limit, the model's own
+    rates price larger calls, so it needs them too.
+    """
     tiers = model.get("pricing_tiers")
     rows: list[Mapping[str, Any]] = [
         {**model, **tier}
         for tier in (tiers if isinstance(tiers, list) else [])
         if isinstance(tier, dict)
     ]
+    if not rows or rows[-1].get("up_to_input_tokens") is not None:
+        rows.append(model)
     return all(
         is_rate(row.get(key))
-        for row in rows or [model]
+        for row in rows
         for key in ("input_cost_per_million", "output_cost_per_million")
     )
 

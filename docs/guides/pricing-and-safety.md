@@ -188,6 +188,16 @@ list is refused like a wrong price, and `--doctor` exits 1. A limit that is not
 a whole number of one or more, such as `0`, is a config error like a wrong type,
 and `--doctor` exits 2. Above a last tier's limit, the model's own rates apply.
 
+So when the last tier has a limit, the model needs its own input and output
+prices too. Without them larger requests have no price and the model is
+unpriced: `--pricing-check` reports `unknown` and exits 1,
+`require_current_pricing` refuses the run with exit 2, and a record names no
+price source. This holds even when every prompt fits the last tier. A run that
+would otherwise pass without `require_current_pricing` ends `inconclusive`
+(exit 3), and `gate` does not accept its record. To fix it, give the model its
+own `input_cost_per_million` and `output_cost_per_million`, or remove the last
+limit if that tier's price has no upper bound.
+
 A `null` input or output rate in a tier leaves the model unpriced, also when the
 model has its own input and output prices. `--pricing-check` reports `unknown`
 and exits 1, and `require_current_pricing` refuses the run. Before, such a model

@@ -2604,6 +2604,61 @@ def test_null_tier_price_counts_as_unknown():
     assert report["ok"] is False
 
 
+_RATES = {"input_cost_per_million": 1, "output_cost_per_million": 2}
+_LIMITED = {"up_to_input_tokens": 1000, **_RATES}
+_REVIEWED = {"source": "user override", "as_of": "2026-08-14"}
+
+
+def _reviewed_coverage(prices):
+    model = _own_model(**{**dict.fromkeys(_RATES), **prices})
+    return pricing_coverage_report(
+        resolve_models({"models": [{**model, "pricing_metadata": _REVIEWED}]}),
+        today=date(2026, 8, 14),
+        require_current_pricing=True,
+    )
+
+
+@pytest.mark.parametrize(
+    "prices",
+    [
+        {"pricing_tiers": [_LIMITED]},
+        {"pricing_tiers": [_LIMITED, {**_LIMITED, "up_to_input_tokens": 2000}]},
+        {"pricing_tiers": [_LIMITED], "input_cost_per_million": 1},
+        {
+            "pricing_tiers": [_LIMITED],
+            "input_cost_per_million": None,
+            "output_cost_per_million": None,
+        },
+    ],
+    ids=["one-tier", "two-tiers", "own-input-only", "own-prices-null"],
+)
+def test_limited_last_tier_without_own_price_is_unknown(prices):
+    report = _reviewed_coverage(prices)
+
+    assert report["models"][0]["status"] == "unknown"
+    assert report["enforcement_ok"] is False
+
+
+@pytest.mark.parametrize(
+    "prices",
+    [
+        {"pricing_tiers": [_LIMITED], **_RATES},
+        {
+            "pricing_tiers": [_LIMITED],
+            "input_cost_per_million": 0,
+            "output_cost_per_million": 0,
+        },
+        {"pricing_tiers": [_RATES]},
+        {"pricing_tiers": [{**_RATES, "up_to_input_tokens": None}]},
+    ],
+    ids=["own-prices", "own-prices-zero", "limit-absent", "limit-null"],
+)
+def test_open_range_with_a_price_stays_priced(prices):
+    report = _reviewed_coverage(prices)
+
+    assert report["models"][0]["status"] == "priced"
+
+
 @pytest.mark.parametrize("source", ["live catalog", "openrouter routed"])
 def test_refresh_drops_a_catalog_price_the_catalog_no_longer_states(source):
     saved = {

@@ -33,6 +33,7 @@ from llm_preflight.reporting import (
 from llm_preflight.runner import (
     _profile_progress_callback,
     benchmark_run_lock,
+    profile_requests,
     run_benchmark,
     save_result,
 )
@@ -4564,3 +4565,16 @@ def test_report_keeps_the_tier_advice_for_models_beside_a_preset(monkeypatch):
     cost = next(line for line in lines if line.startswith("- Estimated cost:"))
     assert "model ID with `@preset/`" in cost
     assert "check the tier settings of the other models" in cost
+
+
+def test_profile_requests_groups_the_cases_by_load_level():
+    first, second = {"id": "a"}, {"id": "b"}
+
+    assert profile_requests({"cases": [first, second]}, 2) == [
+        (None, [first, first, second, second])
+    ]
+    # A load level sends at least `repetitions` requests, cycling the cases.
+    assert profile_requests(
+        {"cases": [first, second], "concurrency_levels": [1, 3]}, 2
+    ) == [(1, [first, second]), (3, [first, second, first])]
+    assert profile_requests({"cases": [first], "concurrency_levels": []}, 2) == []

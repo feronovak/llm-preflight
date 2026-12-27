@@ -90,7 +90,7 @@ max-complexity = 15
 "llm_preflight/providers.py" = ["PLR2004"]
 "llm_preflight/reporting.py" = ["B905", "C901", "PERF401", "PLR0912", "PLR0913", "PLR0915", "PLR0917", "PLR2004", "SIM300"]
 "llm_preflight/retirement_pr.py" = ["B905", "PLR0911", "PLR0913", "PLR0917", "PLR2004"]
-"llm_preflight/runner.py" = ["C901", "PLR0912", "PLR0913", "PLR0915", "PLR0917"]
+"llm_preflight/runner.py" = ["PLR0913"]
 "llm_preflight/scan/calls.py" = ["B905", "PLR0911", "PLR0912", "RUF021"]
 "llm_preflight/scan/formats.py" = ["PLR0911", "PLR2004"]
 "llm_preflight/scan/positions.py" = ["PLR0911"]
@@ -113,13 +113,11 @@ module = [
   "llm_preflight.config",
   "llm_preflight.doctor",
   "llm_preflight.mcp",
-  "llm_preflight.metrics",
   "llm_preflight.migrate",
   "llm_preflight.model_data",
   "llm_preflight.profiles",
   "llm_preflight.reporting",
   "llm_preflight.retirement_pr",
-  "llm_preflight.runner",
   "llm_preflight.scan.calls",
   "llm_preflight.security",
 ]

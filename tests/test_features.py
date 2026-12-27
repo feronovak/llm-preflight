@@ -947,6 +947,26 @@ def test_compare_results_flags_a_model_removed_since_the_baseline():
     ]
 
 
+def test_compare_results_lists_removed_models_in_baseline_order():
+    removed = [f"model-{number}" for number in range(12, 0, -1)]
+    baseline = [*removed[:6], "kept", *removed[6:]]
+
+    diff = compare_results(
+        {"models": [{"name": n, "summary": _summary(1.0, 0.01)} for n in baseline]},
+        {
+            "models": [
+                {"name": n, "summary": _summary(1.0, 0.01)} for n in ("new", "kept")
+            ]
+        },
+    )
+
+    assert [(row["name"], row["status"]) for row in diff["models"]] == [
+        *((name, "removed") for name in removed),
+        ("new", "added"),
+        ("kept", "compared"),
+    ]
+
+
 def test_compare_results_does_not_treat_missing_validation_evidence_as_success():
     baseline = {
         "models": [

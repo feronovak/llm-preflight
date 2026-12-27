@@ -5,11 +5,14 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 from .. import retirements as retirement_data
 from ..attestation import attest_result, default_record_path
 from ..compare import is_network_path
+from ..config import _named_files
 from . import common
 
 
@@ -75,8 +78,11 @@ def _refuse_replacing(output: Path, source: Path | None, role: str) -> None:
 def _refuse_replacing_config(
     output: Path, given: Path | None, recorded: str | None
 ) -> None:
+    """Refuse an output that is a config, given or recorded, or a file it names."""
     role = "the benchmark config"
     _refuse_replacing(output, given, role)
+    if given:
+        _refuse_replacing_named(output, given)
     if not recorded:
         return
     # With --config, the recorded path is not otherwise opened: do not reach
@@ -85,3 +91,43 @@ def _refuse_replacing_config(
         return
     with contextlib.suppress(OSError):
         _refuse_replacing(output, Path(recorded), role)
+    _refuse_replacing_named(output, Path(recorded))
+
+
+def _refuse_replacing_named(output: Path, config: Path) -> None:
+    network_output = is_network_path(str(output))
+    for path in _files_named_by(config):
+        if is_network_path(str(path)) and not network_output:
+            continue
+        with contextlib.suppress(OSError):
+            _refuse_replacing(output, path, "a file the benchmark config names")
+
+
+def _files_named_by(config: Path) -> list[Path]:
+    """Each prompt, image and env file `config` names, in every environment; none
+    for a config that cannot be read.
+
+    A run reads them beside the path it was given, and `attest` records the
+    resolved one, so a linked config is looked at beside both.
+    """
+    try:
+        if not config.is_file():
+            return []
+        written = json.loads(config.read_text(encoding="utf-8"))
+        names = [*_named_files(written), *_env_file_names(written)]
+        folders = {config.parent.resolve(), config.resolve().parent}
+    except (OSError, RuntimeError, ValueError):
+        return []
+    return [folder / name for folder in folders for name in names]
+
+
+def _env_file_names(written: Any) -> Iterator[str]:
+    if not isinstance(written, dict):
+        return
+    environments = written.get("environments")
+    overlays = environments.values() if isinstance(environments, dict) else ()
+    for scope in (written, *overlays):
+        name = scope.get("env_file") if isinstance(scope, dict) else None
+        if isinstance(name, str):
+            # As a run reads it.
+            yield name.replace("\\", "/")

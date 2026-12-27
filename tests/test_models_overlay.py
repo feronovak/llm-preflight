@@ -1738,11 +1738,10 @@ def test_safe_next_command_does_not_name_the_default_file(project):
     assert command == f"llm-preflight {shlex.quote(str(config))} --dry-run --json"
 
 
-@pytest.mark.parametrize(
-    ("rate", "known"), [(None, True), (8.75, False)], ids=["null", "stated"]
-)
-def test_overlay_write_rate_covers_the_default_lifetime_only(
-    project, monkeypatch, capsys, rate, known
+# A null rate states none, so no lifetime is covered.
+@pytest.mark.parametrize("rate", [None, 8.75], ids=["null", "stated"])
+def test_overlay_write_rate_covers_no_longer_lifetime(
+    project, monkeypatch, capsys, rate
 ):
     row = _price(cache_write_input_cost_per_million=rate)
     _overlay(project, prices={"anthropic": {"m": row}})
@@ -1761,4 +1760,38 @@ def test_overlay_write_rate_covers_the_default_lifetime_only(
 
     plan = _plan(monkeypatch, capsys, path)
 
-    assert (plan["maximum_estimated_cost_usd"] is not None) is known
+    assert plan["maximum_estimated_cost_usd"] is None
+
+
+@pytest.mark.parametrize(
+    ("provider", "model", "extra"),
+    [
+        ("anthropic", "claude-next", {}),
+        ("openrouter", "anthropic/claude-next", {}),
+        ("openrouter", "qwen/qwen-next", {}),
+        (
+            "bedrock",
+            "us.anthropic.claude-next",
+            {"base_url": "https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1"},
+        ),
+    ],
+)
+def test_overlay_row_without_a_write_rate_is_unknown_for_a_requested_write(
+    project, monkeypatch, capsys, provider, model, extra
+):
+    config = _config(project, _model(model, provider, **extra))
+    body = json.loads(config.read_text())
+    body["request"] = {"provider_options": {"cache_control": {"type": "ephemeral"}}}
+    config.write_text(json.dumps(body))
+    _overlay(project, prices={provider: {model: _price()}})
+
+    unrated = _plan(monkeypatch, capsys, config)
+    _overlay(
+        project,
+        prices={provider: {model: _price(cache_write_input_cost_per_million=8.75)}},
+    )
+    rated = _plan(monkeypatch, capsys, config)
+
+    assert unrated["estimated_cost_usd"] is None
+    assert unrated["maximum_estimated_cost_usd"] is None
+    assert rated["maximum_estimated_cost_usd"] is not None

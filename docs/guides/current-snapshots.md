@@ -213,7 +213,8 @@ read on 2026-12-23: 10.00 input, 1.00 cache read and 50.00 output. Anthropic
 publishes cache-write rates for this model, 12.50 (5-minute) and 20.00 (1-hour)
 per million tokens, but they are not bundled on purpose. A run that reports
 cache writes therefore has an unknown cost, and its decision is `inconclusive`
-(exit 3) instead of `pass`. Access is limited to verified organizations.
+(exit 3) instead of `pass`. A request that asks for a write also has no cost
+before the run. Access is limited to verified organizations.
 
 The `qwen4-35b-a3b` row is the Singapore/International list rate on
 [Alibaba's pricing page](https://www.alibabacloud.com/help/en/model-studio/model-pricing),
@@ -271,8 +272,11 @@ must come from the account console. The source defaults their cache-hit rate
 to `null`, so reported cache hits leave cost unknown until an explicit reviewed
 override is supplied. `qwen4-max` has no bundled cache-write rate either (it was
 1.875), so writes reported as `cache_write_tokens`, or as Alibaba's
-`prompt_tokens_details.cache_creation_input_tokens`, also leave cost unknown, and
-plan estimates price its input at the standard rate. QwenCloud cache prices are
+`prompt_tokens_details.cache_creation_input_tokens`, also leave cost unknown.
+Plan estimates price the input of a request that asks for no cache write at the
+standard rate; one that asks for a write has an
+[unknown cost](pricing-and-safety.md#pricing-confidence), and so does one on
+every other Qwen row without a write rate. QwenCloud cache prices are
 not substituted.
 
 2.22.0 also uses `max_completion_tokens` for native Qwen 3.8
@@ -397,7 +401,9 @@ the previous cache-read rate.
 Anthropic reports uncached input, cache reads and cache writes separately.
 The adapter now sums them into total input and retains the cache-write count.
 Five-minute and one-hour writes have different prices. Only
-`claude-mythos-5-1` bundles the five-minute write rate. When a response
+`claude-mythos-5-1` bundles the five-minute write rate. On every other
+Anthropic row, a request with `cache_control` has an
+[unknown cost](pricing-and-safety.md#pricing-confidence) before the run. When a response
 reports one-hour writes (`cache_creation.ephemeral_1h_input_tokens` above
 zero), its cost estimate is unavailable. An owner override that supplies
 input, output and write rates together keeps precedence and is used as given;

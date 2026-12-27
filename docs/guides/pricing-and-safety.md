@@ -279,6 +279,22 @@ run with a cost limit is refused, and without one a run whose requests write, or
 do not report what they wrote, ends `inconclusive`. A `user override` price is
 trusted, so state in it the write rate for the lifetime you use.
 
+Anthropic and Qwen bill a cache write above the input rate. Where a bundled or
+overlay price of theirs states no write rate, also behind `openrouter` or, for
+Anthropic, `bedrock` in an overlay row, a request that asks for a write has an
+unknown cost at any lifetime. A request asks for a write with a `cache_control`
+that has `type: "ephemeral"` or a `ttl`, in `request.provider_options` or in a
+`system_prompt` part. On Qwen it also does with a non-empty
+`prompt_cache_options`, a `prompt_cache_breakpoint` in a `system_prompt` part,
+or, with `adapter: openai_responses`, the model header
+`x-dashscope-session-cache: enable`. A run with a cost limit is then refused.
+Without one it runs, the dry run shows no estimate or maximum, and a run that
+reports written tokens ends `inconclusive`. To keep a known cost, remove the
+setting, or give the model its own `input_cost_per_million`,
+`output_cost_per_million` and `cache_write_input_cost_per_million` for the
+lifetime used, with `pricing_tiers` where the price has sizes. Requests without
+such a setting are priced as before.
+
 The refresh cannot help when your `discovery` filter leaves the model out, when
 OpenRouter no longer lists it, or when a route other than OpenRouter carries one
 of these labels. Then check the price and set `pricing_metadata.source` to

@@ -21,12 +21,14 @@ from .model_data import (
     BUNDLED_BEHAVIOURS,
     BUNDLED_CALL_RULES,
     BUNDLED_REQUEST_LISTS,
+    OVERLAY_SOURCE,
     lookup_id,
 )
 from .pricing import (
     default_lifetime_write_rate,
     has_public_price,
     lists_write_storage_only,
+    sets_write_rate,
     valid_token_count,
 )
 from .providers import (
@@ -327,6 +329,7 @@ def unseen_cost_settings(model: dict[str, Any], options: dict[str, Any]) -> list
     if has_openrouter_suffix(model, "online"):
         settings.append("the :online model suffix")
     settings += longer_cache_settings(model, options)
+    settings += unpriced_cache_write_settings(model, options)
     return settings + unpriced_tier_settings(model, options)
 
 
@@ -383,6 +386,90 @@ def longer_cache_settings(model: dict[str, Any], options: dict[str, Any]) -> lis
     if _asks_longer_lifetime(options.get("system_prompt"), control):
         settings.append("request.system_prompt")
     return [f"the cache lifetime in {setting}" for setting in settings]
+
+
+# Providers that bill a cache write above the input rate.
+_DEARER_WRITE_PROVIDERS = ("anthropic", "qwen")
+
+
+def _dearer_write_provider(model: dict[str, Any]) -> str | None:
+    """Whose write surcharge applies to this model, also behind a router."""
+    provider = str(model.get("provider"))
+    model_id = str(model.get("model"))
+    if provider == "openrouter":
+        provider = model_id.split("/")[0].lstrip("~")
+    elif provider == "bedrock" and "anthropic" in re.split(r"[./:]", model_id):
+        provider = "anthropic"
+    return provider if provider in _DEARER_WRITE_PROVIDERS else None
+
+
+def _marks_cache_write(value: Any) -> bool:
+    """Whether a `cache_control` anywhere inside `value` asks for a write."""
+    if isinstance(value, list):
+        return any(map(_marks_cache_write, value))
+    if not isinstance(value, dict):
+        return False
+    return any(
+        (
+            key == "cache_control"
+            and isinstance(item, dict)
+            and (item.get("type") == "ephemeral" or item.get("ttl") is not None)
+        )
+        or _marks_cache_write(item)
+        for key, item in value.items()
+    )
+
+
+def _keeps_qwen_session_cache(model: dict[str, Any]) -> bool:
+    headers = model.get("headers")
+    return (
+        model.get("adapter") == "openai_responses"
+        and isinstance(headers, dict)
+        and any(
+            str(name).lower() == "x-dashscope-session-cache"
+            and str(value).lower() == "enable"
+            for name, value in headers.items()
+        )
+    )
+
+
+def unpriced_cache_write_settings(
+    model: dict[str, Any], options: dict[str, Any]
+) -> list[str]:
+    """The settings asking for a cache write whose rate the price does not state.
+
+    Only for a bundled or overlay price: an owner's own price is trusted.
+    """
+    source = (model.get("pricing_metadata") or {}).get("source")
+    provider = _dearer_write_provider(model)
+    if (
+        source not in ("official snapshot", OVERLAY_SOURCE)
+        or provider is None
+        or sets_write_rate(model)
+    ):
+        return []
+    sent = sent_provider_options(model, options)
+    system_prompt = options.get("system_prompt")
+    qwen = provider == "qwen"
+    settings = [
+        f"request.provider_options.{key}"
+        for key, value in sent.items()
+        if _marks_cache_write({key: value})
+        # Its implicit mode bills explicit cache writes.
+        or (qwen and key == "prompt_cache_options" and value)
+    ]
+    if _marks_cache_write(system_prompt) or (
+        qwen
+        and isinstance(system_prompt, list)
+        and any(
+            isinstance(part, dict) and part.get("prompt_cache_breakpoint")
+            for part in system_prompt
+        )
+    ):
+        settings.append("request.system_prompt")
+    if qwen and _keeps_qwen_session_cache(model):
+        settings.append("the x-dashscope-session-cache header")
+    return [f"the cache write in {setting}" for setting in settings]
 
 
 # Fields that pick a service tier, and the values that keep the standard price.

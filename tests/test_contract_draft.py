@@ -5596,3 +5596,90 @@ def test_the_nearest_binding_of_a_name_decides_what_it_is(tmp_path):
     report = build_report(root, "app.py:Reply")
 
     assert list(_schema(report)["properties"]) == ["b"]
+
+
+_COMPAT = """
+from pydantic import BeforeValidator, Field, field_validator
+
+F = Field
+Split = BeforeValidator(str.split)
+on = field_validator("tags", mode="before")
+
+def make():
+    return print
+
+def unrelated():
+    F = make()
+    return F
+"""
+
+
+@pytest.mark.parametrize(
+    "header, name",
+    [
+        ("from compat import F", "F"),
+        ("import compat", "compat.F"),
+        ("from again import F", "F"),
+        ("from compat import *", "F"),
+        ("from onward import F", "F"),
+        ("import onward", "onward.F"),
+    ],
+    ids=["imported", "module", "re-exported", "star", "passed-on", "module-passed-on"],
+)
+def test_a_rebinding_in_the_source_module_does_not_hide_a_field(tmp_path, header, name):
+    _app(tmp_path, _COMPAT, "compat.py")
+    _app(tmp_path, "from compat import F\n", "again.py")
+    _app(tmp_path, "from compat import *\n", "onward.py")
+    body = f'b: int = {name}(alias="B")'
+
+    report = _reply_passes(_validated(tmp_path, _reply_class(header, body)), {"B": 1})
+
+    assert _schema(report)["required"] == ["B"]
+
+
+@pytest.mark.parametrize("local", ["3", "make_other()"], ids=["number", "call"])
+def test_a_local_does_not_hide_a_star_imported_field(tmp_path, local):
+    _app(tmp_path, _COMPAT, "compat.py")
+    header = f"from compat import *\ndef other():\n    F = {local}"
+
+    report = _reply_passes(
+        _validated(tmp_path, _reply_class(header, 'b: int = F(alias="B")')), {"B": 1}
+    )
+
+    assert _schema(report)["required"] == ["B"]
+
+
+@pytest.mark.parametrize("local", ["3", "make_other()"], ids=["number", "call"])
+@pytest.mark.parametrize(
+    "name, body",
+    [
+        ("on", f"tags: list[str]\n@on{_PARTS}"),
+        ("Split", "tags: Annotated[list[str], Split]"),
+    ],
+    ids=["decorator", "annotated"],
+)
+def test_a_local_does_not_hide_a_star_imported_validator(tmp_path, name, body, local):
+    _app(tmp_path, _COMPAT, "compat.py")
+    header = f"from compat import *\ndef other():\n    {name} = {local}"
+
+    _takes_any_shape(_validated(tmp_path, _reply_class(header, body)))
+
+
+def test_the_modules_own_binding_hides_a_star_imported_name(tmp_path):
+    _app(tmp_path, _COMPAT, "compat.py")
+    header = "from compat import *\nSplit = AfterValidator(split)"
+    body = "tags: Annotated[list[str], Split]"
+
+    _keeps_the_type(_validated(tmp_path, _reply_class(header, body)))
+
+
+def test_a_long_chain_of_re_exports_of_a_rebound_field_is_read(tmp_path):
+    _app(tmp_path, _COMPAT, "m0.py")
+    for number in range(1, 1500):
+        _app(tmp_path, f"from m{number - 1} import F\n", f"m{number}.py")
+    body = 'b: int = F(alias="B")'
+    root = _validated(tmp_path, _reply_class("from m1499 import F", body))
+
+    report = _reply_passes(root, {"B": 1})
+
+    assert _schema(report)["required"] == ["B"]

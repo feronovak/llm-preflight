@@ -109,6 +109,7 @@ class Index:
     # file -> its classes and functions, and (scope, name) -> what it binds it to
     scopes: dict[str, list[_Scope]] = field(default_factory=dict)
     local: dict[tuple[ast.AST, str], set[str] | None] = field(default_factory=dict)
+    own: dict[str, set[str]] = field(default_factory=dict)  # see `_own_names`
     bindings: dict[str, _Bound] = field(default_factory=dict)
     # (file, name) -> the files that can run between two bindings of the name
     between: dict[tuple[str, str], set[str]] = field(default_factory=dict)
@@ -274,6 +275,21 @@ def _values(nodes: list[ast.AST]) -> dict[str, list[ast.AST]]:
     return found
 
 
+def _scope_imports(statements: list[ast.stmt]) -> dict[str, list[Import]]:
+    """The imports that are statements of one scope."""
+    found = [s for s in statements if isinstance(s, (ast.Import, ast.ImportFrom))]
+    return _imports(ast.Module(list(found), []))
+
+
+def _own_names(index: Index, file: str) -> set[str]:
+    """The names that the module's own scope binds, star imports aside."""
+    if file not in index.own:
+        statements = list(class_statements(index.trees[file].body))
+        names = {name for s in statements for name, _ in _bound_by(s)}
+        index.own[file] = names | (set(_scope_imports(statements)) - {"*"})
+    return index.own[file]
+
+
 def _led(index: Index, node: ast.expr, file: str) -> list[tuple[ast.AST, str]]:
     """What a name stands for, one step on, and the file that is in; "": not read."""
     name = dotted_name(node, plain=True)
@@ -295,7 +311,7 @@ def _led(index: Index, node: ast.expr, file: str) -> list[tuple[ast.AST, str]]:
             for value in index.values[file].get(head, [])
             if isinstance(value, ast.Call) and isinstance(value.func, ast.Name)
         ]
-    if led:
+    if led and head in _own_names(index, file):
         return led
     stars = index.stars = index.stars or _build_stars(index)
     near = [stars.reach[group] for group in stars.taken[file]]
@@ -378,13 +394,16 @@ def _own_name(item: ast.AST) -> set[str]:
     return {base_name(item) if isinstance(item, ast.expr) else ""}
 
 
+# (module, name) places still to read
+_Places = list[tuple[str, str]]
+
+
 def _bound_in(
     index: Index, scope: ast.Module | _Scope, name: str, file: str
-) -> set[str] | None:
-    """What the bindings of `name` in `scope` mean; None when it has none."""
+) -> tuple[set[str], _Places] | None:
+    """What `scope` binds `name` to, and what it imports it from; None if unbound."""
     statements = list(class_statements(scope.body))
-    imports = [s for s in statements if isinstance(s, (ast.Import, ast.ImportFrom))]
-    imported = _imports(ast.Module(list(imports), [])).get(name, [])
+    imported = _scope_imports(statements).get(name, [])
     values = [v for s in statements for bound, v in _bound_by(s) if bound == name]
     if not (imported or values):
         return None
@@ -394,11 +413,56 @@ def _bound_in(
             meant |= effects(index, value, file, _own_name)
         else:  # a function or class of that name
             meant |= _own_name(value)
+    places = []
     for level, target, *_ in imported:
         source = _module_file(index, level, list(target[:-1]), file)
-        there = ast.Name(target[-1])
-        meant |= effects(index, there, source, _own_name) if source else {target[-1]}
+        if source:
+            places.append((source, target[-1]))
+        else:
+            meant.add(target[-1])
+    return meant, places
+
+
+def _starred_places(index: Index, name: str, file: str) -> _Places:
+    """Where an `import *` of `file` may bring `name` from."""
+    return [(source, name) for source in _star_sources(index, file)]
+
+
+def _read_on(index: Index, meant: set[str], places: _Places) -> set[str]:
+    """`meant`, and what the scope of each module in `places` binds, and onward."""
+    seen = set(places)
+    for file, name in places:  # grows while it is read
+        bound = _bound_in(index, index.trees[file], name, file)
+        if bound is None:  # not bound by the module itself: a star may pass it on
+            bound = set(), _starred_places(index, name, file)
+        meant |= bound[0]
+        onward = [place for place in bound[1] if place not in seen]
+        seen.update(onward)
+        places += onward
     return meant
+
+
+def _scope_meaning(
+    index: Index, scope: ast.Module | _Scope, name: str, file: str
+) -> set[str] | None:
+    """What `name` means by `scope`, worked out once; None if it has no say."""
+    if (scope, name) not in index.local:
+        bound = _bound_in(index, scope, name, file)
+        if bound is None and isinstance(scope, ast.Module):
+            bound = set(), _starred_places(index, name, file)
+        index.local[scope, name] = None if bound is None else _read_on(index, *bound)
+    return index.local[scope, name]
+
+
+def _through_module(index: Index, func: ast.Attribute, file: str) -> set[str]:
+    """What `module.name` means, by the scope of the module imported as `module`."""
+    head, *rest = dotted_name(func.value, plain=True).split(".")
+    places = []
+    for level, target, *_ in index.imports.get(file, {}).get(head, []):
+        source = _module_file(index, level, [*target, *rest], file)
+        if source:
+            places.append((source, func.attr))
+    return _read_on(index, set(), places)
 
 
 def _nearest(index: Index, name: str, call: ast.Call, file: str) -> set[str]:
@@ -414,9 +478,7 @@ def _nearest(index: Index, name: str, call: ast.Call, file: str) -> set[str]:
     # A class body's names are not seen from the functions and classes inside it.
     seen = [s for s in around if s is around[-1] or not isinstance(s, ast.ClassDef)]
     for scope in [*reversed(seen), tree]:
-        if (scope, name) not in index.local:
-            index.local[scope, name] = _bound_in(index, scope, name, file)
-        meant = index.local[scope, name]
+        meant = _scope_meaning(index, scope, name, file)
         if meant is not None:
             return meant
     return set()
@@ -435,8 +497,12 @@ def _renamed_to(index: Index, call: ast.Call, file: str) -> str:
     for names in (imported, meant):  # an import rename stands beside other bindings
         if len(names) == 1 and names <= CALLED_BY_NAME:
             return min(names)
-    if name and meant & CALLED_BY_NAME:  # they differ: the nearest binding decides
-        names = _nearest(index, name, call, file)
+    if meant & CALLED_BY_NAME:  # they differ: the binding the call sees decides
+        names = set()
+        if name:
+            names = _nearest(index, name, call, file)
+        elif isinstance(func, ast.Attribute):
+            names = _through_module(index, func, file)
         if len(names) == 1 and names <= CALLED_BY_NAME:
             return min(names)
     return ""

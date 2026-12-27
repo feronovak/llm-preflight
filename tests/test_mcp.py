@@ -5055,6 +5055,21 @@ def test_run_preflight_refuses_a_discovery_source_with_no_base_url(
     assert not (tmp_path / "results").exists()
 
 
+@pytest.mark.parametrize("data", [None, [{}]])
+def test_run_preflight_refuses_a_malformed_openrouter_listing(
+    data, tmp_path, monkeypatch
+):
+    _paid_config(tmp_path, discovery=[{"provider": "openrouter", "limit": 1}])
+    monkeypatch.setattr(catalog, "_get_json", lambda *a, **k: {"data": data})
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test")
+
+    result = _paid_call(tmp_path, arguments={"confirm_paid_run": True})
+
+    assert result["isError"] is True
+    assert "openrouter catalog listing is malformed" in result["content"][0]["text"]
+    assert not (tmp_path / "results").exists()
+
+
 def test_run_preflight_reads_no_source_when_a_later_one_is_refused(
     tmp_path, monkeypatch
 ):

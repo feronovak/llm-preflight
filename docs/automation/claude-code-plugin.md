@@ -73,7 +73,10 @@ directory. If that file cannot be written, the hook reports on every turn.
 For a model ID the bundled tables do not hold, the digest also covers a hash of
 its source line, so another unknown ID on the same line is a new result. The
 line itself is not stored or printed. A deleted or staged-only copy of a file,
-and a line that cannot be read, add no hash.
+and a line that cannot be read, add no hash. Nor does a file whose path looks like
+a credential, such as `sk-learn/app.py`: the change plan shows that path as
+`[REDACTED]`, so the hook cannot open it, and another unknown ID on the same line
+is not a new result.
 
 ## Limits
 

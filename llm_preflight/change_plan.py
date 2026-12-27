@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 from .git import run_git, unopened_directories
+from .redaction import redact_except_locales
 from .scan.audit import audit_source_text
 from .scan.files import SKIP_PARTS, display_path, is_source
 from .scan.positions import line_starts
@@ -108,14 +109,17 @@ def git_change_plan(repository: Path, reference: str = "HEAD") -> dict[str, Any]
         "reference": reference,
         "network_accessed": False,
         "paid_work_authorized": False,
-        "changed_files": [display_path(item) for item in listing.changed],
-        "deleted_files": [
-            display_path(item) for item in listing.deleted if item in gone
-        ],
+        "changed_files": _shown([display_path(item) for item in listing.changed]),
+        "deleted_files": _shown(
+            [display_path(item) for item in listing.deleted if item in gone]
+        ),
         "files_unreadable": len(found.unreadable),
-        "unreadable_files": found.unreadable,
+        "unreadable_files": _shown(found.unreadable),
         "plan_incomplete": bool(found.unreadable),
-        "triggers": found.triggers,
+        "triggers": [
+            {**trigger, "path": redact_except_locales(trigger["path"])}
+            for trigger in found.triggers
+        ],
         "requires_preflight_review": bool(found.triggers or found.unreadable),
         "notes": [
             *([unreadable_note(len(found.unreadable))] if found.unreadable else []),
@@ -123,6 +127,11 @@ def git_change_plan(repository: Path, reference: str = "HEAD") -> dict[str, Any]
             "This change plan is no-spend evidence and never authorizes paid work.",
         ],
     }
+
+
+def _shown(paths: list[str]) -> list[str]:
+    """Paths as printed. Masked only here: files are counted by their names."""
+    return [redact_except_locales(path) for path in paths]
 
 
 def _scan_work_tree(root: Path, relative: str, staged: bool, found: _Findings) -> None:

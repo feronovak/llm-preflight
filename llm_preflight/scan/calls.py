@@ -97,6 +97,7 @@ class Call:
     # The call as its file alone writes it, when other files' changes were applied.
     first: Call | None = None
     via_threads: bool = False  # `threads...create`, another API's shape
+    body_read: bool = False  # `extra_body` is written and was read in full
     # Counts only if the scan shows the provider is used at all.
     needs_evidence: bool = False
 
@@ -920,7 +921,10 @@ def _call(
 ) -> Call:
     scope = scopes.scopes[scopes.scope_of[node]]
     arguments, unread = _arguments(node, scope)
-    unread_fields = _merge_body(arguments, shape.get("body_arg"), scope)
+    body_name = shape.get("body_arg")
+    body = arguments.get(body_name) if body_name else None  # merging removes it
+    unread_fields = _merge_body(arguments, body_name, scope)
+    body_read = body is not None and not body.changed and not unread_fields
     response = _Response(scopes, node)
     return Call(
         node.lineno,
@@ -934,6 +938,7 @@ def _call(
         response.leaves,
         unread_fields=unread_fields,
         via_threads="threads" in dotted_name(node.func).split("."),
+        body_read=body_read,
     )
 
 

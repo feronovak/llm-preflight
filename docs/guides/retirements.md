@@ -348,7 +348,11 @@ built at run time, the `**kwargs`, an `extra_body` that is not a literal, the
 response, the model with no behaviour row, or `behaviour data` (below). A literal
 `extra_body` is read as part of the request. One that is not read in full can
 replace any argument, so nothing in that call is then more than `may_break`. The
-same holds for a `**kwargs` that cannot be read, which may hold an `extra_body`. A name or `**kwargs` is read when the same function, or the
+same holds for a `**kwargs` that cannot be read, which may hold an `extra_body`,
+unless the call writes its own `extra_body` and it is read in full. Python refuses
+an argument passed twice, so such a `**kwargs` only adds arguments the call does
+not write: a break on the written ones stays certain, and a finding that depends
+on a missing argument is `may_break`. A name or `**kwargs` is read when the same function, or the
 module as above, binds it once to a literal; if it may change afterwards, is held under a second name or is
 handed to other code, nothing from it is more than `may_break`. A list copy made
 with `[*name]`, `name.copy()`, `+` or `*` (`name * 2`) shares its messages, so

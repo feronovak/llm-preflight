@@ -127,3 +127,17 @@ def test_a_plan_with_a_nan_maximum_cost_is_never_approved():
         "state": "refused",
         "reason": "the approved bounds do not cover the plan",
     }
+
+
+def test_receipt_ignores_prompt_sizes():
+    def plan(**metadata):
+        model = {"pricing_metadata": {"source": "openrouter routed", **metadata}}
+        return {**PLAN, "models": [model]}
+
+    receipt = create_approval_receipt(
+        plan(), note="Reviewed.", expires_at="2099-01-01T00:00:00+00:00", now=NOW
+    )
+
+    verdict = verify_approval_receipt(receipt, plan(prompt_sizes="all"), now=NOW)
+
+    assert verdict["state"] == "recorded"

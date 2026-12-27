@@ -4212,3 +4212,22 @@ def test_verify_and_gate_show_no_price_source_for_an_absent_or_unknown_one(
     assert report["routes"][0]["price_source"] is None
     assert (gate_code, gate["reason_code"]) == (0, "fresh_pass")
     assert gate["records"][0]["routes"][0]["price_source"] is None
+
+
+def test_attest_reads_catalog_tiers_as_catalog(monkeypatch, capsys, tmp_path):
+    rates = {"input_cost_per_million": 5.0, "output_cost_per_million": 20.0}
+    model = {
+        "provider": "openrouter",
+        "model": "acme/long",
+        "pricing_tiers": [{"up_to_input_tokens": 100, **rates}, dict(rates)],
+        **rates,
+        "pricing_metadata": {
+            "source": "openrouter routed",
+            "as_of": TODAY.isoformat(),
+            "prompt_sizes": "all",
+        },
+    }
+
+    record = _priced_record(monkeypatch, capsys, tmp_path, _ledger(model))
+
+    assert _price_sources(record) == [("acme/long", "catalog")]

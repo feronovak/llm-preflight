@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from .client import GEMINI_4_MODELS, PROVIDER_DEFAULTS
-from .model_data import is_rate
+from .model_data import is_rate, is_token_limit
 from .pricing import require_valid_prices, resolve_pricing
 from .providers import base_url_fault
 from .redaction import credential_from_env
@@ -362,6 +362,79 @@ def _gemini(source: dict[str, Any]) -> list[dict[str, Any]]:
     return result
 
 
+# The keys of a `pricing.overrides` entry that only limit it to hours of the day.
+_TIME_CONDITIONS = frozenset({"utc_start", "utc_end", "utc_days"})
+
+
+def _prices_by_prompt_size(
+    pricing: dict[str, Any],
+) -> list[tuple[int, dict[str, Any]]] | None:
+    """The `pricing.overrides` entries by prompt size, smallest first.
+
+    An entry's conditions are its keys that the base `pricing` lacks. Entries
+    for hours of the day only are skipped. None when an entry cannot be read.
+    """
+    overrides = pricing.get("overrides")
+    if overrides is None:
+        return []
+    if not isinstance(overrides, list) or not all(
+        isinstance(entry, dict) for entry in overrides
+    ):
+        raise TypeError("pricing overrides is not a list of objects")
+    sizes: dict[int, dict[str, Any]] = {}
+    for entry in overrides:
+        conditions = entry.keys() - pricing.keys()
+        if conditions and conditions <= _TIME_CONDITIONS:
+            continue
+        size = entry.get("min_prompt_tokens")
+        if (
+            conditions != {"min_prompt_tokens"}
+            or not is_token_limit(size)
+            or int(size) in sizes
+        ):
+            return None
+        sizes[int(size)] = entry
+    return sorted(sizes.items())
+
+
+def _token_rates(prices: dict[str, Any]) -> dict[str, float] | None:
+    """A listing's per-token prices per million, when both can bound a cost."""
+    prompt, completion = (_number(prices.get(key)) for key in ("prompt", "completion"))
+    if prompt is None or completion is None or _number(prices.get("request") or 0) != 0:
+        return None
+    return {
+        "input_cost_per_million": prompt * 1_000_000,
+        "output_cost_per_million": completion * 1_000_000,
+    }
+
+
+def _prompt_size_tiers(pricing: dict[str, Any]) -> list[dict[str, Any]] | None:
+    """`pricing_tiers` for the listed prices by prompt size.
+
+    Empty when the listing states none, None when they cannot be read.
+    """
+    sizes = _prices_by_prompt_size(pricing)
+    if not sizes:
+        return None if sizes is None else []
+    rows = [_token_rates(pricing)]
+    # A price key an entry leaves out keeps the base price.
+    rows += [_token_rates({**pricing, **entry}) for _, entry in sizes]
+    tiers: list[dict[str, Any]] = []
+    for index, rates in enumerate(rows):
+        if rates is None:
+            return None
+        limit = {"up_to_input_tokens": sizes[index][0]} if index < len(sizes) else {}
+        # No cached rate is read: a long cached prompt costs the tier's input
+        # rate, not a cached rate saved on the model.
+        cached = (
+            {"cached_input_cost_per_million": rates["input_cost_per_million"]}
+            if index
+            else {}
+        )
+        tiers.append({**limit, **rates, **cached})
+    return tiers
+
+
 def _openrouter(source: dict[str, Any]) -> list[dict[str, Any]]:
     config = _base(source)
     query = {"output_modalities": source.get("output_modalities", "text")}
@@ -383,6 +456,9 @@ def _openrouter(source: dict[str, Any]) -> list[dict[str, Any]]:
         completion_price = _number(pricing.get("completion"))
         # With a fee per request, token prices alone would understate the cost.
         if _number(pricing.get("request") or 0) != 0:
+            prompt_price = completion_price = None
+        tiers = _prompt_size_tiers(pricing)
+        if tiers is None:
             prompt_price = completion_price = None
         architecture = item.get("architecture") or {}
         model = {
@@ -416,7 +492,10 @@ def _openrouter(source: dict[str, Any]) -> list[dict[str, Any]]:
                 "source": "openrouter routed",
                 "confidence": "authoritative",
                 "as_of": datetime.now(timezone.utc).date().isoformat(),
+                "prompt_sizes": "all",
             }
+            if tiers:
+                model["pricing_tiers"] = tiers
         result.append(model)
     return result
 

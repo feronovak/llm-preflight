@@ -17,6 +17,7 @@ from llm_preflight import plan as planning
 from llm_preflight.commands import common
 from llm_preflight.commands import init as init_command
 from llm_preflight.commands import run as run_command
+from llm_preflight.config import load_config
 from llm_preflight.decision import build_decision
 
 
@@ -7103,3 +7104,38 @@ def test_run_with_oversized_token_count_exits_3(tmp_path, monkeypatch, capsys):
     (saved,) = (tmp_path / "results").glob("*.json")
     result = json.loads(saved.read_text())
     assert result["models"][0]["summary"]["estimated_cost_usd"] is None
+
+
+def test_pricing_refresh_write_saves_tiers_and_the_config_loads(
+    monkeypatch, tmp_path, capsys
+):
+    config = tmp_path / "benchmark.json"
+    config.write_text(
+        '{"prompt":"ok","models":[{"provider":"openrouter","model":"vendor/long"}]}'
+    )
+    listing = {
+        "data": [
+            {
+                "id": "vendor/long",
+                "pricing": {
+                    "prompt": "0.000001",
+                    "completion": "0.000002",
+                    "overrides": [{"min_prompt_tokens": 100, "prompt": "0.000003"}],
+                },
+            }
+        ]
+    }
+    monkeypatch.setattr("llm_preflight.catalog._get_json", lambda *a, **k: listing)
+    monkeypatch.setattr(
+        sys, "argv", ["llm-preflight", "pricing-refresh", str(config), "--write"]
+    )
+
+    cli.main()
+
+    (model,) = load_config(config)["models"]
+    assert [tier.get("up_to_input_tokens") for tier in model["pricing_tiers"]] == [
+        100,
+        None,
+    ]
+    assert model["pricing_metadata"]["prompt_sizes"] == "all"
+    assert "prices by prompt size changed" in capsys.readouterr().out

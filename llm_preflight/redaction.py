@@ -38,6 +38,9 @@ _SECRET_TEXT_PATTERNS: list[tuple[re.Pattern[str], int | None]] = [
 ]
 
 
+# `sk-SK` names the Slovak locale but reads like a key.
+_LOCALE = re.compile(r"\bsk-[A-Z]{2}(?=(?:\.[a-z0-9]{1,5})?(?:[/:`]|$))")
+
 _MIN_CREDENTIAL_LENGTH = 8
 _REGISTERED_CREDENTIALS: set[str] = set()
 # Keys an MCP live run reads from its env file, which never enter the process
@@ -178,6 +181,13 @@ def redact_secrets(value: Any) -> Any:
     if isinstance(value, str):
         return _redact_text(value)
     return value
+
+
+def redact_except_locales(text: str) -> str:
+    """`redact_secrets`, unless locale names are all that it would mask."""
+    # Same length, so a pattern's minimum still counts what follows the locale.
+    rest = _LOCALE.sub("local", text)
+    return text if redact_secrets(rest) == rest else str(redact_secrets(text))
 
 
 def _mask_credential_strings(value: Any) -> Any:

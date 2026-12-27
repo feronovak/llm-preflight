@@ -1518,7 +1518,7 @@ def test_audit_source_result_is_utf8_text_for_a_name_that_is_not(
     json.dumps(response, ensure_ascii=False).encode("utf-8")
 
 
-def test_audit_source_redacts_secret_like_paths_that_the_cli_json_keeps(
+def test_audit_source_redacts_secret_like_paths_as_the_cli_json_does(
     tmp_path, audit_snapshot, monkeypatch, capsys
 ):
     from llm_preflight import cli
@@ -1536,7 +1536,7 @@ def test_audit_source_redacts_secret_like_paths_that_the_cli_json_keeps(
 
     content = _audit(tmp_path, {})["result"]["structuredContent"]
 
-    assert cli_json["references"][0]["path"] == "sk-demo/app.py"
+    assert cli_json["references"][0]["path"] == "[REDACTED]/app.py"
     assert content["references"][0]["path"] == "[REDACTED]/app.py"
     for text in (
         (Path(__file__).parent.parent / "docs/automation/mcp.md").read_text(),

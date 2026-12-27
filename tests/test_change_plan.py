@@ -1189,3 +1189,83 @@ def test_git_change_plan_reads_every_deleted_path_and_its_mode(tmp_path):
     assert plan["deleted_files"] == ["a.py", "b.py", "vendor"]
     # A submodule has no text to read; it is the third deleted path.
     assert plan["unreadable_files"] == ["vendor"]
+
+
+# Built from parts, so the secret scan stays clean.
+_KEY_NAME = "sk-" + "abcdefghijklmnop123"
+
+
+def _change_plan_cli(monkeypatch, capsys, workspace, config, *flags):
+    monkeypatch.chdir(workspace)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["llm-preflight", str(config), "--change-plan", "HEAD", *flags],
+    )
+    cli.main()
+    return capsys.readouterr().out
+
+
+def _project_with_config(workspace, folder):
+    """A committed project whose config and sources sit under `folder`."""
+    root = _repository(workspace)
+    (root / folder).mkdir(parents=True)
+    config = root / folder / "benchmark.json"
+    config.write_text(
+        '{"prompt":"Reply with ok","validation":{"exact":"ok"},'
+        '"models":[{"provider":"mock","model":"local","response":"ok"}]}'
+    )
+    for name in ("app.py", "gone.py"):
+        (root / folder / name).write_text('model = "gpt-5.4-mini"\n')
+    _git(root, "add", ".")
+    _git(root, "commit", "-q", "-m", "initial")
+    (root / folder / "app.py").write_text('model = "gpt-5.5"\n')
+    return root, config.relative_to(root)
+
+
+@pytest.mark.parametrize("flags", [(), ("--json",)], ids=["text", "json"])
+def test_change_plan_masks_a_credential_shaped_path(
+    tmp_path, monkeypatch, capsys, flags
+):
+    root, config = _project_with_config(tmp_path / "p", _KEY_NAME)
+    (root / _KEY_NAME / "gone.py").unlink()
+    (root / _KEY_NAME / "blob.py").write_bytes(b"\xff\xfe\x00")
+
+    out = _change_plan_cli(monkeypatch, capsys, root, config, *flags)
+
+    assert _KEY_NAME not in out
+    assert "[REDACTED]/blob.py" in out
+    assert "[REDACTED]/benchmark.json' --dry-run" in out
+    if flags:
+        plan = json.loads(out)["change_plan"]
+        assert plan["changed_files"] == [
+            "[REDACTED]/app.py",
+            "[REDACTED]/blob.py",
+            "[REDACTED]/gone.py",
+        ]
+        assert plan["deleted_files"] == ["[REDACTED]/gone.py"]
+        assert plan["unreadable_files"] == ["[REDACTED]/blob.py"]
+        assert {trigger["path"] for trigger in plan["triggers"]} == {
+            "[REDACTED]/app.py",
+            "[REDACTED]/gone.py",
+        }
+
+
+def test_change_plan_counts_each_masked_unreadable_file(tmp_path):
+    root, _ = _project_with_config(tmp_path / "p", "src")
+    for name in (_KEY_NAME + ".py", "sk-" + "zyxwvutsrqponm987.py"):
+        (root / name).write_bytes(b"\xff\xfe\x00")
+
+    plan = git_change_plan(root, "HEAD")
+
+    assert plan["files_unreadable"] == 2
+    assert plan["unreadable_files"] == ["[REDACTED]", "[REDACTED]"]
+
+
+def test_change_plan_shows_a_locale_path_as_before(tmp_path):
+    root, _ = _project_with_config(tmp_path / "p", "locales/sk-SK")
+
+    plan = git_change_plan(root, "HEAD")
+
+    assert plan["changed_files"] == ["locales/sk-SK/app.py"]
+    assert plan["triggers"][0]["path"] == "locales/sk-SK/app.py"

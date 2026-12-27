@@ -719,3 +719,20 @@ def test_migrate_plan_does_not_list_a_constant_another_file_changes(tmp_path):
     content = _plan(_changed_constant(tmp_path / "p"))
 
     assert content["call_sites"] == []
+
+
+@pytest.mark.parametrize("flags", [(), ("--json",)], ids=["text", "json"])
+def test_migrate_masks_a_credential_shaped_source_path(
+    tmp_path, monkeypatch, capsys, flags
+):
+    name = "sk-" + "abcdefghijklmnop123"  # in parts, for the secret scan
+    root = _project(tmp_path / name, _call(OLD))
+    arguments = ("migrate", root / "bench.json", "--source", root, *flags)
+
+    code, out, err = _cli(monkeypatch, capsys, *arguments)
+
+    assert code == 0, err
+    assert name not in out + err
+    if flags:
+        # The config inside --source is still not counted as an unplaced call.
+        assert not any("not listed" in item for item in json.loads(out)["warnings"])

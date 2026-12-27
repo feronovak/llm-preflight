@@ -3429,3 +3429,61 @@ def test_only_the_used_id_beside_a_parenthesized_comparison_is_swapped():
     assert [start for found in spans.values() for start, _ in found] == [
         text.rindex("gpt-4")
     ]
+
+
+def _quoted_expression(condition):
+    """An expression in a single-quoted YAML value, its quotes doubled."""
+    return "if: '${{ " + condition.replace("'", "''") + " }}'\n"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        _quoted_expression("'gpt-4' == m"),
+        _quoted_expression("m == 'gpt-4'"),
+        _quoted_expression("m != 'gpt-4'"),
+        _quoted_expression("'gpt-4' != m"),
+        _quoted_expression("'gpt-4'==m"),
+        _quoted_expression("('gpt-4') == m"),
+        _quoted_expression("m != (('gpt-4'))"),
+        _quoted_expression("'gpt-4' == ''"),
+        _quoted_expression("'' == 'gpt-4'"),
+        _quoted_expression("a && 'gpt-4' == m"),
+        "- '${{ m == ''gpt-4'' }}'\n",
+        "on: {if: '${{ m == ''gpt-4'' }}'}\n",
+        "if: '${{ m ==\n  ''gpt-4'' }}'\n",
+    ],
+)
+def test_an_id_compared_in_a_single_quoted_expression_is_not_swapped(text):
+    spans, named, _ = retirement_pr._id_spans(text, ".yaml")
+
+    assert not any(spans.values())
+    assert {model for _, model in named} == {"gpt-4"}
+
+
+@pytest.mark.parametrize(
+    "condition",
+    [
+        "'gpt-4'",
+        "m == 'x' && 'gpt-4' || 'b'",
+        "'gpt-4' || m == 'x'",
+        "f('gpt-4') == m",
+        "contains('gpt-4', m) == true",
+        "(a || 'gpt-4') == m",
+        "m == ('gpt-4' || a)",
+    ],
+)
+def test_an_id_used_in_a_single_quoted_expression_is_still_swapped(condition):
+    spans, *_ = retirement_pr._id_spans(_quoted_expression(condition), ".yaml")
+
+    assert any(spans.values())
+
+
+def test_only_the_used_id_beside_a_single_quoted_comparison_is_swapped():
+    text = "model: '${{ m == ''gpt-4'' && ''gpt-4'' || ''b'' }}'\n"
+
+    spans, *_ = retirement_pr._id_spans(text, ".yaml")
+
+    assert [start for found in spans.values() for start, _ in found] == [
+        text.rindex("gpt-4")
+    ]

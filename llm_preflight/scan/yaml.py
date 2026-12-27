@@ -367,7 +367,7 @@ def yaml_hits(text: str, known: set[str]) -> Iterator[Hit]:
         code = _without_comment(line).rstrip()
         also = _without_comment(also).rstrip() if also else also
         reads: tuple[str, ...] = (code, also)  # what keys are read in
-        # A comment's closer is no YAML comment, and a key may follow it. Such a
+        # A comment's closer is no YAML comment, so a key after it is read. Such a
         # line goes on from an earlier one, so it ends no list and no pair.
         closes = False
         if (
@@ -375,7 +375,7 @@ def yaml_hits(text: str, known: set[str]) -> Iterator[Hit]:
             and "#}" in line
             and shape != line
             and (at := _comment_end(text, offset, line, starts, ends))
-            and (tail := _without_comment(" " * at + line[at:]).rstrip())
+            and ":" in (tail := _without_comment(" " * at + line[at:]).rstrip())
         ):
             code, reads, closes = line[: len(tail)], (tail,), True
         if not code and not also:
@@ -524,9 +524,10 @@ def yaml_hits(text: str, known: set[str]) -> Iterator[Hit]:
             and ("-" in line or "?" in line)
             and _TEMPLATED_MARKER.fullmatch(_without_comment(shape).rstrip())
         ):
-            _, item_below = _due_columns(
+            first, item_below = _due_columns(
                 text, lines, offset, offset + len(code), starts, ends, walked
             )
+            below = min(below, first)  # a deeper key from above is no longer the limit
         depth = depth_after
 
 

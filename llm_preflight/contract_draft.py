@@ -1215,11 +1215,12 @@ def _note_validators(cls: Class, ctx: _Context) -> set[str]:
     opened: set[str] = set()
     for item in class_statements(cls.node.body):
         name = ""
+        calls: list[ast.expr]  # each, or a tuple of them, can make a validator
         if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)):
             name = item.name
             calls = [ast.Call(deco, [], []) for deco in item.decorator_list]
         elif isinstance(item, (ast.Assign, ast.AnnAssign)) and isinstance(
-            item.value, ast.Call
+            item.value, (ast.Call, ast.Tuple, ast.List)
         ):
             calls = [item.value]  # `x = validator(...)(function)`, `x = helper()`
         else:

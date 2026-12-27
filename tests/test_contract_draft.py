@@ -5229,3 +5229,90 @@ def test_a_validator_bound_many_times_over_is_read_quickly(tmp_path):
 
     assert time.monotonic() - started < 5
     assert _schema(report)["properties"] == {}
+
+
+_MADE_PAIR = """
+def make():
+    return field_validator("tags", mode="before"), None
+
+on, other = make()
+"""
+
+
+@pytest.mark.parametrize(
+    "header",
+    [
+        'on, other = field_validator("tags", mode="before"), None',
+        '[other, on] = [None, field_validator("tags", mode="before")]',
+        '(other, (on, last)) = None, (field_validator("tags", mode="before"), 1)',
+        'on, *rest = field_validator("tags", mode="before"), None, None',
+        'PAIR = field_validator("tags", mode="before"), None\non, other = PAIR',
+        _MADE_PAIR,
+    ],
+    ids=["tuple", "list", "nested", "starred", "from-variable", "from-helper"],
+)
+def test_an_unpacked_validator_decorator_counts(tmp_path, header):
+    body = f"tags: list[str]\n@on{_PARTS}"
+
+    _takes_any_shape(_validated(tmp_path, _reply_class(header, body)))
+
+
+@pytest.mark.parametrize(
+    "header, body",
+    [
+        (
+            "Split, other = BeforeValidator(split), None",
+            "tags: Annotated[list[str], Split]",
+        ),
+        (
+            "",
+            'tags: list[str]\n_a, _b = field_validator("tags", mode="before")(split), 1',
+        ),
+    ],
+    ids=["annotated", "class-body"],
+)
+def test_an_unpacked_validator_drops_the_type(tmp_path, header, body):
+    _takes_any_shape(_validated(tmp_path, _reply_class(header, body)))
+
+
+@pytest.mark.parametrize(
+    "header",
+    [
+        "F, other = Field, None",
+        "other, F = None, Field",
+        "from compat import F",
+        "import compat\nF, other = compat.F, None",
+    ],
+    ids=["first", "second", "other-file", "through-module"],
+)
+def test_an_unpacked_field_is_read(tmp_path, header):
+    _app(tmp_path, "from pydantic import Field\nF, x = Field, None\n", "compat.py")
+    root = _validated(tmp_path, _reply_class(header, 'tags: str = F(alias="labels")'))
+
+    report = _reply_passes(root, {"labels": "a"})
+
+    assert _schema(report)["required"] == ["labels"]
+
+
+def test_an_unpacked_name_does_not_change_which_class_is_meant(tmp_path):
+    _app(
+        tmp_path,
+        "from pydantic import BaseModel\nclass Item(BaseModel):\n    a: int\n",
+        "models.py",
+    )
+    root = _app(
+        tmp_path,
+        """
+        from pydantic import BaseModel
+        from models import *
+
+        Item, other = make()
+
+        class Reply(BaseModel):
+            item: Item
+        """,
+    )
+
+    report = build_report(root, "app.py:Reply")
+
+    assert list(_schema(report)["properties"]["item"]["properties"]) == ["a"]

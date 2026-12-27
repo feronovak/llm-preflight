@@ -173,6 +173,11 @@ The draft reads types as written, so check these before you rely on it:
   recognised.
 - A renamed `Field` renamed again on import (`from compat import F as H`) is not
   recognised.
+- A validator or `Field` taken from a list or tuple by index (`PAIR[0]`) is not
+  followed, nor is a `Field` unpacked from a variable or a function's result
+  (`F, other = PAIR`).
+- Of a name bound more than 20 times in one file, only 20 bindings are
+  followed.
 - `SkipValidation()` and `ValidateAs(...)` in `Annotated` can accept another
   shape too, and the field's type rule is still drafted.
 

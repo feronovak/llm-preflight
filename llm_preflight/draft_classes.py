@@ -199,6 +199,20 @@ def _declared_classes(
     return found
 
 
+def _assigned_names(tree: ast.Module) -> set[str]:
+    """Names the file binds with an assignment or a `type` statement."""
+    alias = getattr(ast, "TypeAlias", ())  # Python 3.12 and later
+    targets: list[ast.expr] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Assign):
+            targets += node.targets
+        elif isinstance(node, ast.AnnAssign) and node.value is not None:
+            targets.append(node.target)
+        elif isinstance(node, alias):
+            targets.append(node.name)
+    return {item.id for item in targets if isinstance(item, ast.Name)}
+
+
 def _kept_classes(
     tree: ast.Module,
 ) -> list[tuple[ast.ClassDef, tuple[ast.AST, ...]]]:
@@ -228,6 +242,22 @@ def class_statements(body: list[ast.stmt]) -> Iterator[ast.stmt]:
             yield item
 
 
+def _unpacked(target: ast.expr, value: ast.expr) -> list[tuple[str, ast.AST]]:
+    """The names `target` binds, and what each can be of `value`."""
+    if isinstance(target, ast.Name):
+        return [(target.id, value)]
+    if isinstance(target, ast.Starred):
+        return _unpacked(target.value, value)
+    if not isinstance(target, (ast.Tuple, ast.List)):
+        return []
+    items = target.elts
+    values = value.elts if isinstance(value, (ast.Tuple, ast.List)) else []
+    starred = any(isinstance(item, ast.Starred) for item in [*items, *values])
+    if starred or len(values) != len(items):
+        values = [value] * len(items)  # which part each takes is not known
+    return [bound for pair in zip(items, values) for bound in _unpacked(*pair)]
+
+
 def _bound_by(node: ast.AST) -> list[tuple[str, ast.AST]]:
     """The names `node` binds, imports aside, and what it binds each to."""
     if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
@@ -241,9 +271,9 @@ def _bound_by(node: ast.AST) -> list[tuple[str, ast.AST]]:
         # mypy checks as Python 3.10, where `ast` has no `TypeAlias` to narrow to.
         targets = [node.name]  # type: ignore[attr-defined]
     value = getattr(node, "value", None)
-    return [
-        (item.id, value) for item in targets if isinstance(item, ast.Name) and value
-    ]
+    if not value:
+        return []
+    return [bound for target in targets for bound in _unpacked(target, value)]
 
 
 def _values(tree: ast.Module) -> dict[str, list[ast.AST]]:
@@ -304,6 +334,8 @@ def origins(index: Index, node: ast.expr, file: str) -> list[ast.AST]:
                 pending += [(*led, called) for led in _led(index, item, where)]
             elif not where and not called:
                 found.append(item)
+        elif isinstance(item, (ast.Tuple, ast.List)):  # unpacked: any can be meant
+            pending += [(part, where, called) for part in item.elts]
         elif called and isinstance(item, (ast.FunctionDef, ast.Lambda)):
             returns = [n for n in ast.walk(item) if isinstance(n, ast.Return)]
             values = [item.body] if isinstance(item, ast.Lambda) else []
@@ -331,13 +363,13 @@ def index_classes(python: dict[str, ast.Module], root: Path) -> Index:
     for file, tree in python.items():
         index.imports[file] = _imports(tree)
         index.values[file] = _values(tree)
+        index.assigned[file] = _assigned_names(tree)
         given = [
             (name, base_name(value))
             for name, values in index.values[file].items()
             for value in values
             if isinstance(value, ast.expr)
         ]
-        index.assigned[file] = {name for name, _ in given}
         for name, items in index.imports[file].items():
             given += [(name, item.target[-1]) for item in items]
         index.renamed |= {n for n, to in given if to in CALLED_BY_NAME and n != to}

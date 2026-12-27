@@ -4213,6 +4213,19 @@ def test_dearer_tier_result_is_never_complete(monkeypatch, finish_reason, warmup
         assert model["warmup_summary"]["cost_coverage"]["missing_price_requests"] == 1
 
 
+def test_nitro_result_is_never_complete(monkeypatch):
+    result, sent = _run_over_stubbed_transport(
+        monkeypatch,
+        model={"provider": "openrouter", "model": "vendor/model:nitro"},
+    )
+
+    model = result["models"][0]
+    assert sent[0]["model"] == "vendor/model:nitro"
+    assert result["cost_confidence"] == "unknown"
+    assert model["summary"]["estimated_cost_usd"] is None
+    assert all(sample["unpriced_tier"] for sample in model["samples"])
+
+
 @pytest.mark.parametrize(
     "model,provider_options",
     [

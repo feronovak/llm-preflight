@@ -304,6 +304,20 @@ def _is_switched_off(key: str, value: Any) -> bool:
     return not value
 
 
+def _on_openrouter(model: dict[str, Any]) -> bool:
+    """Whether OpenRouter gets the request, by provider name or by host."""
+    if model.get("provider") == "openrouter":
+        return True
+    host = urllib.parse.urlsplit(str(model.get("base_url") or "")).hostname
+    # The leading dot takes in regional hosts such as eu.openrouter.ai.
+    return f".{(host or '').rstrip('.')}".endswith(".openrouter.ai")
+
+
+def _has_openrouter_suffix(model: dict[str, Any], suffix: str) -> bool:
+    """Whether the model ID carries a suffix that OpenRouter acts on."""
+    return suffix in str(model.get("model")).split(":")[1:] and _on_openrouter(model)
+
+
 def unseen_cost_settings(model: dict[str, Any], options: dict[str, Any]) -> list[str]:
     """The settings that add input or fees whose size cannot be known."""
     sent = sent_provider_options(model, options)
@@ -316,9 +330,7 @@ def unseen_cost_settings(model: dict[str, Any], options: dict[str, Any]) -> list
     if tools and not (isinstance(tools, list) and all(map(_is_client_tool, tools))):
         keys.append("tools")
     settings = [f"request.provider_options.{key}" for key in keys]
-    if model.get("provider") == "openrouter" and str(model.get("model")).endswith(
-        ":online"
-    ):
+    if _has_openrouter_suffix(model, "online"):
         settings.append("the :online model suffix")
     return settings + unpriced_tier_settings(model, options)
 
@@ -333,15 +345,19 @@ def unpriced_tier_settings(model: dict[str, Any], options: dict[str, Any]) -> li
     sent = sent_provider_options(model, options)
     # An owner names the tier their own price was read for.
     priced = (model.get("pricing_metadata") or {}).get("service_tier")
+    # OpenRouter can serve a :nitro model from a priority endpoint.
+    nitro = _has_openrouter_suffix(model, "nitro")
     # A tuple compares by equality, so a list or object is unpriced, not hashed.
     if priced in _STANDARD_TIERS:
-        return [
+        settings = [
             f"request.provider_options.{key}"
             for key in _TIER_KEYS
             if sent.get(key) not in _STANDARD_TIERS
         ]
+        return settings + (["the :nitro model suffix"] if nitro else [])
     # A price for one tier holds only for a request that asks for exactly it.
     asked = [sent[key] for key in _TIER_KEYS if sent.get(key) is not None]
+    asked += ["priority"] if nitro else []
     exact = asked and all(tier == priced for tier in asked)
     return [] if exact else ["pricing_metadata.service_tier"]
 
@@ -391,10 +407,7 @@ def _reject_prompt_override(
         else _merged_section(model)
     )
     forbidden = _IDENTITY_KEYS | _ROUTE_PROMPT_KEYS.get(shape, frozenset())
-    host = urllib.parse.urlsplit(str(model.get("base_url") or "")).hostname
-    # The leading dot takes in regional hosts such as eu.openrouter.ai.
-    on_openrouter = f".{(host or '').rstrip('.')}".endswith(".openrouter.ai")
-    if model.get("provider") == "openrouter" or on_openrouter:
+    if _on_openrouter(model):
         forbidden |= _OPENROUTER_KEYS
     rejected = sorted(forbidden & provider_options.keys())
     if rejected:

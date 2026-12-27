@@ -4314,3 +4314,46 @@ def test_known_openrouter_cost_always_sends_default(monkeypatch, provider_option
     body = _sent_body(monkeypatch, None, provider_options)
 
     assert not known or body["service_tier"] == "default"
+
+
+@pytest.mark.parametrize(
+    "model",
+    [
+        {"provider": "openrouter", "model": "vendor/model@preset/x"},
+        {"provider": "openrouter", "model": "@preset/x"},
+        {"provider": "openrouter", "model": "vendor/model@PreSet/x"},
+        {"base_url": "https://eu.openrouter.ai/api/v1", "model": "@preset/x"},
+    ],
+)
+@pytest.mark.parametrize(
+    "priced,provider_options",
+    [
+        (None, {}),
+        (None, {"service_tier": "default"}),
+        ("standard", {}),
+        ("priority", {"service_tier": "priority"}),
+        ("flex", {"provider": {"only": ["vendor/flex"]}}),
+    ],
+)
+def test_openrouter_preset_has_no_known_price(model, priced, provider_options):
+    model = {**model, "pricing_metadata": {"service_tier": priced}}
+    options = {"provider_options": provider_options}
+
+    assert unpriced_tier_settings(model, options) == ["the @preset/ model ID"]
+
+
+@pytest.mark.parametrize(
+    "model",
+    [
+        {"provider": "openrouter", "model": "vendor/model"},
+        {"provider": "openrouter", "model": "claude-3-haiku@20240307"},
+        {"provider": "openrouter", "model": "vendor/preset/model"},
+        {
+            "provider": "openai_compatible",
+            "base_url": "https://a.example/v1",
+            "model": "@preset/x",
+        },
+    ],
+)
+def test_other_model_ids_and_routes_keep_their_price(model):
+    assert unpriced_tier_settings(model, {}) == []

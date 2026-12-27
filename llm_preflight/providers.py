@@ -151,6 +151,11 @@ def has_openrouter_suffix(model: dict[str, Any], suffix: str) -> bool:
     )
 
 
+def has_openrouter_preset(model: dict[str, Any]) -> bool:
+    """Whether the model ID names an OpenRouter preset, in any letter case."""
+    return "@preset/" in str(model.get("model")).lower() and on_openrouter(model)
+
+
 def _require_sendable(url: str) -> None:
     """Refuse a path, query or host name that a request cannot carry."""
     import http.client

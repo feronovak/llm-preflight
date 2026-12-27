@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from llm_preflight.catalog import discover_models, resolve_models
+from llm_preflight.model_data import BUNDLED_PRICES, BUNDLED_REQUEST_LISTS
 from llm_preflight.plan import estimate_budget
 from llm_preflight.pricing import (
     PUBLIC_PRICING,
@@ -2174,7 +2175,7 @@ def _clock(monkeypatch, day):
         def now(cls, tz=None):
             return cls(day.year, day.month, day.day, tzinfo=tz)
 
-    monkeypatch.setattr("llm_preflight.pricing.datetime", Clock)
+    monkeypatch.setattr("llm_preflight.clock.datetime", Clock)
 
 
 _GEMINI_4 = [
@@ -2203,6 +2204,20 @@ def test_gemini_4_cache_write_rate_starts_2027_01_12(monkeypatch, name):
         "cached_input_cost_per_million",
     ):
         assert after[field] == before[field]
+
+
+def test_gemini_4_write_billing_lists_every_row_that_starts_charging():
+    listed = BUNDLED_REQUEST_LISTS["gemini_4_cache_writes"]
+    starting = {
+        name: row["change"]["from"]
+        for (provider, name), row in BUNDLED_PRICES.items()
+        if provider == "gemini"
+        and "cache_write_input_cost_per_million" in row.get("change", {})
+    }
+
+    for name, day in starting.items():
+        assert name.startswith(listed["prefix"]) or name in listed["models"], name
+        assert day == listed["billed_from"], name
 
 
 @pytest.mark.parametrize(

@@ -1134,8 +1134,8 @@ def test_every_named_claude_replacement_has_a_behaviour_row():
 # The CLI on the day the rows were reviewed: `--ci` blocks them once they are old.
 _AT_TODAY = (
     "import datetime, runpy\n"
-    "from llm_preflight import retirements\n"
-    f"retirements.today_utc = lambda: datetime.date.fromisoformat('{TODAY}')\n"
+    "from llm_preflight import clock\n"
+    f"clock.today_utc = lambda: datetime.date.fromisoformat('{TODAY}')\n"
     "runpy.run_module('llm_preflight', run_name='__main__')"
 )
 
@@ -1463,7 +1463,7 @@ def exit_lines(tmp_path, monkeypatch, capsys):
         project = _project(tmp_path, source)
         argv = ["llm-preflight", "--no-env-file", "--audit-source", project]
         monkeypatch.setattr(sys, "argv", [*argv, "--ci", "--fail-on-call-sites"])
-        monkeypatch.setattr("llm_preflight.retirements.today_utc", lambda: TODAY)
+        monkeypatch.setattr("llm_preflight.clock.today_utc", lambda: TODAY)
         with pytest.raises(SystemExit) as stopped:
             cli.main()
         out = capsys.readouterr().out

@@ -1857,7 +1857,7 @@ def test_gemini_4_plan_bills_input_at_write_rate_from_2027_01_12(monkeypatch):
         def now(cls, tz=None):
             return cls(2027, 1, 12, tzinfo=tz)
 
-    monkeypatch.setattr("llm_preflight.pricing.datetime", Clock)
+    monkeypatch.setattr("llm_preflight.clock.datetime", Clock)
     model = apply_public_pricing({"provider": "gemini", "model": "gemini-4-carbon"})
     prompt = "x" * 4000
 

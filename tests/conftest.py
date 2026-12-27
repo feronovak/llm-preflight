@@ -100,7 +100,7 @@ def snapshot_review_day(monkeypatch):
                 tzinfo=tz,
             )
 
-    monkeypatch.setattr("llm_preflight.pricing.datetime", ReviewDatetime)
+    monkeypatch.setattr("llm_preflight.clock.datetime", ReviewDatetime)
     return SNAPSHOT_REVIEW_DAY
 
 
@@ -113,7 +113,7 @@ def august_catalog_review(monkeypatch):
         def now(cls, tz=None):
             return cls(2026, 8, 31, tzinfo=tz)
 
-    monkeypatch.setattr("llm_preflight.pricing.datetime", ReviewDatetime)
+    monkeypatch.setattr("llm_preflight.clock.datetime", ReviewDatetime)
 
 
 @pytest.fixture

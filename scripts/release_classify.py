@@ -160,7 +160,15 @@ _DOCUMENT: dict[str, Any] = {
             "models_path": (bool,),
         }
     },
-    "request_lists": {"gemini_thinking_levels": {"*": [_TEXT]}, "*": [_TEXT]},
+    "request_lists": {
+        "gemini_4_cache_writes": {
+            "billed_from": _TEXT,
+            "prefix": _TEXT,
+            "models": [_TEXT],
+        },
+        "gemini_thinking_levels": {"*": [_TEXT]},
+        "*": [_TEXT],
+    },
 }
 
 

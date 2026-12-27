@@ -7,7 +7,7 @@ from datetime import date, datetime, timezone
 
 import pytest
 
-from llm_preflight import call_sites, cli, mcp, model_data, retirements
+from llm_preflight import call_sites, cli, clock, mcp, model_data, retirements
 from llm_preflight.client import (
     claude_behaviour,
     create_client,
@@ -296,7 +296,7 @@ def replacement_review_day(monkeypatch):
         date.fromisoformat(retirements.PUBLIC_RETIREMENTS["anthropic", model]["as_of"])
         for model in ("claude-opus-4-5-20251101", "claude-sonnet-4-5-20250929")
     )
-    monkeypatch.setattr(retirements, "today_utc", lambda: reviewed)
+    monkeypatch.setattr(clock, "today_utc", lambda: reviewed)
 
 
 @pytest.mark.parametrize(
@@ -453,7 +453,7 @@ def test_gemini_4_replacement_refusal_writes_nothing(
 ):
     monkeypatch.chdir(tmp_path)
     reviewed = date.fromisoformat(retirements.PUBLIC_RETIREMENTS[_ARGON]["as_of"])
-    monkeypatch.setattr(retirements, "today_utc", lambda: reviewed)
+    monkeypatch.setattr(clock, "today_utc", lambda: reviewed)
     path = tmp_path / "bench.json"
     path.write_text(
         json.dumps(
@@ -493,7 +493,7 @@ def test_gemini_4_candidate_already_on_disk_is_refused(
 ):
     monkeypatch.chdir(tmp_path)
     reviewed = date.fromisoformat(retirements.PUBLIC_RETIREMENTS[_ARGON]["as_of"])
-    monkeypatch.setattr(retirements, "today_utc", lambda: reviewed)
+    monkeypatch.setattr(clock, "today_utc", lambda: reviewed)
     path = tmp_path / "bench.json"
     path.write_text(
         json.dumps(

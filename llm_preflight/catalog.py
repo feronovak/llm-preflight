@@ -5,9 +5,9 @@ import re
 import urllib.parse
 import urllib.request
 from collections.abc import Callable
-from datetime import datetime, timezone
 from typing import Any, cast
 
+from . import clock
 from .client import GEMINI_4_MODELS, PROVIDER_DEFAULTS
 from .model_data import is_rate, is_token_limit
 from .pricing import (
@@ -619,7 +619,7 @@ def _openrouter(source: dict[str, Any]) -> list[dict[str, Any]]:
             model["pricing_metadata"] = {
                 "source": "openrouter routed",
                 "confidence": "authoritative",
-                "as_of": datetime.now(timezone.utc).date().isoformat(),
+                "as_of": clock.today_utc().isoformat(),
                 "prompt_sizes": "all",
             }
             if tiers:

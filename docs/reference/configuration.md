@@ -239,6 +239,12 @@ exit 2, the MCP tools `validate_config` and `dry_run_plan` return an error, and
 `--doctor` reports a failed check (exit 1). A route with no
 credential may still use `http`.
 
+A `discovery` source needs a `base_url` when its provider has no default one,
+such as `openai_compatible`. Without it, no `discovery` source is read and
+nothing is sent: the benchmark, `--dry-run` and `--catalog` exit 2, the MCP
+`run_preflight` tool returns an error, and `--doctor` reports a failed check
+(exit 1).
+
 A `discovery` row for a provider and model that `models` or an earlier source
 already plans is skipped, whatever its `name`, and the plan and the result carry
 a `discovery_duplicate` configuration warning naming the entry that keeps the

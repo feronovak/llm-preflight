@@ -2727,6 +2727,198 @@ def test_a_copy_of_a_dict_leaves_its_break_certain(tmp_path, use):
     assert _effects(site) == {"sampling_parameters": "breaks"}
 
 
+DICT_COPIES = {
+    "copy method": "BASE.copy()",
+    "spread": "{**BASE}",
+    "union": "BASE | {'max_tokens': 5}",
+    "dict call": "dict(**BASE)",
+}
+SEND_BASE = "client.messages.create(model=MODEL, **BASE)"
+
+
+def _based(tmp_path, body, messages=PREFILL, call=SEND_BASE):
+    """The call sending `BASE`, after `body` has used it."""
+    base = f"BASE = {{'messages': {messages}, 'max_tokens': 9}}"
+    return _judged(tmp_path, f"{base}\n{body}\n{call}")
+
+
+@pytest.mark.parametrize("copy", DICT_COPIES.values(), ids=list(DICT_COPIES))
+def test_a_change_through_a_dict_copy_is_never_a_certain_break(tmp_path, copy):
+    site = _based(tmp_path, f"kw = {copy}\nkw['messages'].pop()")
+
+    assert _effects(site) == {"assistant_prefill": "may_break"}
+    assert site["result"] == "needs_review"
+
+
+REACHING = {
+    "item assigned": "kw['messages'][-1] = turn",
+    "nested item assigned": "kw['messages'][-1]['role'] = 'user'",
+    "extended in place": "kw['messages'] += [turn]",
+    "got then changed": "kw.get('messages').pop()",
+    "popped then changed": "m = kw.pop('messages')\nm.pop()",
+    "setdefault then changed": "kw.setdefault('messages', []).pop()",
+    "alias": "other = kw\nother['messages'].pop()",
+    "loop over an entry": "for m in kw['messages']:\n    m['role'] = 'user'",
+    "handed on": "send(kw)",
+    "entry handed on": "send(kw['messages'])",
+    "stored": "box = [kw]",
+    "annotated": "kw2: dict = BASE.copy()\nkw2['messages'].pop()",
+    "changed unnamed": "BASE.copy()['messages'].pop()",
+    "handed on unnamed": "send({**BASE})",
+}
+
+
+@pytest.mark.parametrize("use", REACHING.values(), ids=list(REACHING))
+def test_a_dict_copy_that_can_reach_the_messages_is_never_a_certain_break(
+    tmp_path, use
+):
+    site = _based(tmp_path, f"kw = BASE.copy()\n{use}")
+
+    assert _effects(site) == {"assistant_prefill": "may_break"}
+
+
+HELD = {
+    "returned": "def f():\n    kw = BASE.copy()\n    return kw",
+    "class": "class A:\n    kw = BASE.copy()",
+    "global": "def f():\n    global kw\n    kw = BASE.copy()",
+    "nested function": (
+        "def f():\n    kw = BASE.copy()\n    def g():\n        kw['messages'].pop()"
+    ),
+    "spread before and after": "send({**BASE, 'messages': [], **BASE})",
+}
+
+
+@pytest.mark.parametrize("body", HELD.values(), ids=list(HELD))
+def test_a_dict_copy_held_elsewhere_is_never_a_certain_break(tmp_path, body):
+    site = _based(tmp_path, body)
+
+    assert _effects(site) == {"assistant_prefill": "may_break"}
+
+
+UNREACHING = {
+    "other key updated": "kw.update(max_tokens=5)",
+    "other key popped": "kw.pop('temperature')",
+    "other key got": "kw.get('x')",
+    "cleared": "kw.clear()",
+    "keys": "kw.keys()",
+    "entry replaced": "kw['messages'] = []",
+    "entry deleted": "del kw['messages']",
+    "entry printed": "print(kw['messages'])",
+    "copy printed": "print(kw)",
+    "keys looped": "for k in kw:\n    print(k)",
+}
+
+
+@pytest.mark.parametrize("use", UNREACHING.values(), ids=list(UNREACHING))
+def test_a_dict_copy_that_cannot_reach_the_messages_keeps_the_break(tmp_path, use):
+    site = _based(tmp_path, f"kw = BASE.copy()\n{use}")
+
+    assert _effects(site) == {"assistant_prefill": "breaks"}
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "kw = {**BASE, 'messages': []}\nsend(kw)",
+        "kw = BASE | {'messages': []}\nsend(kw)",
+    ],
+    ids=["spread", "union"],
+)
+def test_an_entry_a_dict_copy_writes_anew_keeps_its_break(tmp_path, body):
+    site = _based(tmp_path, body)
+
+    assert _effects(site) == {"assistant_prefill": "breaks"}
+
+
+@pytest.mark.parametrize("copy", DICT_COPIES.values(), ids=list(DICT_COPIES))
+def test_a_change_through_a_dict_copy_is_never_ok(tmp_path, copy):
+    site = _based(tmp_path, f"kw = {copy}\nkw['messages'].append(turn)", USER)
+
+    assert site["result"] == "needs_review"
+
+
+@pytest.mark.parametrize(
+    "send", ["messages=kw['messages']", "**kw"], ids=["entry", "copy"]
+)
+def test_sending_a_dict_copy_keeps_the_break(tmp_path, send):
+    source = (
+        "import anthropic\n"
+        f"BASE = {{'messages': {PREFILL}}}\n"
+        "kw = BASE.copy()\n"
+        f"client.messages.create(model={NEW!r}, {send})\n"
+        f"client.messages.create(model={NEW!r}, **BASE)\n"
+    )
+
+    sites = _audit(tmp_path, source)["call_sites"]
+
+    assert _effects(sites[-1]) == {"assistant_prefill": "breaks"}
+
+
+def test_a_change_through_a_dict_copy_reaches_an_extra_body(tmp_path):
+    site = _judged(
+        tmp_path,
+        "X = {'thinking': {'type': 'enabled', 'budget_tokens': 2000}}\n"
+        "kw = {**X}\nkw['thinking']['type'] = 'adaptive'\n"
+        "client.messages.create(model=MODEL, extra_body=X)",
+    )
+
+    assert _effects(site)["thinking_type"] == "may_break"
+
+
+NESTED_COPIES = {
+    "union": "eb = kw['extra_body'] | {}",
+    "union on the right": "eb = {} | kw['extra_body']",
+    "dict call": "eb = dict(**kw['extra_body'])",
+    "handed on": "send(**kw['extra_body'])",
+}
+
+
+@pytest.mark.parametrize("copy", NESTED_COPIES.values(), ids=list(NESTED_COPIES))
+def test_a_dict_copied_out_of_a_dict_copy_is_never_a_certain_break(tmp_path, copy):
+    site = _judged(
+        tmp_path,
+        "BASE = {'extra_body': {'thinking': "
+        "{'type': 'enabled', 'budget_tokens': 2000}}}\n"
+        f"kw = BASE.copy()\n{copy}\neb['thinking']['type'] = 'adaptive'\n"
+        f"{SEND_BASE}",
+    )
+
+    assert _effects(site)["thinking_type"] == "may_break"
+
+
+BOUND_COPIES = {
+    "stored": "make = BASE.copy\nmake()['messages'].pop()",
+    "handed on": "d = defaultdict(BASE.copy)\nd['x']['messages'].pop()",
+    "keyword": "d = build(factory=BASE.copy)",
+}
+
+
+@pytest.mark.parametrize("body", BOUND_COPIES.values(), ids=list(BOUND_COPIES))
+def test_a_copy_method_that_is_not_called_is_never_a_certain_break(tmp_path, body):
+    site = _based(tmp_path, body)
+
+    assert _effects(site) == {"assistant_prefill": "may_break"}
+
+
+@pytest.mark.parametrize("use", ["print(BASE.copy)", "make = BASE.copy"])
+def test_a_copy_method_that_cannot_reach_the_messages_keeps_the_break(tmp_path, use):
+    site = _based(tmp_path, use)
+
+    assert _effects(site) == {"assistant_prefill": "breaks"}
+
+
+def test_a_change_through_a_dict_copy_reaches_a_nested_argument(tmp_path):
+    site = _judged(
+        tmp_path,
+        "BASE = {'thinking': {'type': 'disabled'}, "
+        "'output_config': {'effort': 'max'}}\n"
+        "kw = BASE.copy()\nkw['output_config']['effort'] = 'low'\n"
+        "client.messages.create(model='claude-opus-5', **BASE)",
+    )
+
+    assert _effects(site) == {"thinking_type": "may_break"}
+
+
 @pytest.mark.parametrize("copy", ["h.copy()", "[*h]", "h + []", "h * 1"])
 def test_a_returned_copy_is_never_a_certain_break(tmp_path, copy):
     change = f"def f():\n    return {copy}\nt = f()\nt[-1]['role'] = 'user'"

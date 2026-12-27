@@ -1355,8 +1355,8 @@ def test_pricing_check_fails_for_a_model_with_a_request_fee(
     assert json.loads(capsys.readouterr().out)["summary"]["unknown"] == unknown
 
 
-def _openrouter_priced(monkeypatch, pricing):
-    payload = {"data": [{"id": "vendor/long", "pricing": pricing}]}
+def _openrouter_priced(monkeypatch, pricing, model_id="vendor/long"):
+    payload = {"data": [{"id": model_id, "pricing": pricing}]}
     monkeypatch.setenv("OPENROUTER_API_KEY", "test")
     monkeypatch.setattr("llm_preflight.catalog._get_json", lambda *a, **k: payload)
     (model,) = discover_models({"provider": "openrouter", "limit": 1})
@@ -1521,6 +1521,79 @@ def test_openrouter_write_rate_not_above_input_adds_no_key(written, monkeypatch)
     assert model["input_cost_per_million"] == 1
     assert _WRITE not in model
     assert not any(_WRITE in tier for tier in model["pricing_tiers"])
+
+
+@pytest.mark.parametrize("model_id", ["google/gemini-x", "~google/gemini-x-latest"])
+@pytest.mark.parametrize(
+    ("pricing", "base", "tiers"),
+    [
+        ({"input_cache_write": "0.000000375"}, 1.375, []),
+        # Storage can cost more than input on a cheap model.
+        ({"input_cache_write": "0.000005"}, 6, []),
+        (
+            {
+                "input_cache_write": "0.000000375",
+                "overrides": [{"min_prompt_tokens": 100, **_DEARER}],
+            },
+            1.375,
+            [1.375, 3.375],
+        ),
+        (
+            {
+                "input_cache_write": "0.000000375",
+                "overrides": [
+                    {
+                        "min_prompt_tokens": 100,
+                        "input_cache_write": "0.000001",
+                        **_DEARER,
+                    }
+                ],
+            },
+            1.375,
+            [1.375, 4],
+        ),
+    ],
+    ids=["base", "above-input", "with-size", "size-with-write-price"],
+)
+def test_openrouter_gemini_write_rate_adds_input(
+    model_id, pricing, base, tiers, monkeypatch
+):
+    model = _openrouter_priced(monkeypatch, {**_BASE_PRICES, **pricing}, model_id)
+
+    assert model[_WRITE] == pytest.approx(base)
+    assert [tier[_WRITE] for tier in model.get("pricing_tiers", [])] == pytest.approx(
+        tiers
+    )
+
+
+@pytest.mark.parametrize(
+    "written",
+    [{"input_cache_write": "0"}, {"input_cache_write": None}, {}],
+    ids=["zero", "null", "absent"],
+)
+def test_openrouter_gemini_without_a_write_price_adds_no_key(written, monkeypatch):
+    sizes = [{"min_prompt_tokens": 100, **_DEARER}]
+    model = _openrouter_priced(
+        monkeypatch,
+        {**_BASE_PRICES, **written, "overrides": sizes},
+        "google/gemini-x",
+    )
+
+    assert _WRITE not in model
+    assert not any(_WRITE in tier for tier in model["pricing_tiers"])
+
+
+@pytest.mark.parametrize("model_id", ["google/gemma-x", "google/lyria-x", "vendor/x"])
+def test_openrouter_write_rate_below_input_is_unchanged_for_others(
+    model_id, monkeypatch
+):
+    model = _openrouter_priced(
+        monkeypatch,
+        {**_BASE_PRICES, "input_cache_write": "0.000000375"},
+        model_id,
+    )
+
+    assert _WRITE not in model
 
 
 @pytest.mark.parametrize("price", ["free", "-1", "NaN"])

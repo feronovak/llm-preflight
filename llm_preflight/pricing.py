@@ -215,15 +215,26 @@ def sets_write_rate(model: dict[str, Any]) -> bool:
     )
 
 
+def lists_write_storage_only(model_id: str) -> bool:
+    """Whether a catalog's write rate for this model is the storage price alone.
+
+    OpenRouter charges a Gemini cache write as input plus storage.
+    """
+    return model_id.lstrip("~").startswith("google/gemini-")
+
+
 def default_lifetime_write_rate(model: dict[str, Any]) -> bool:
     """Whether the price has a write rate read for the default cache lifetime only.
 
-    True for a catalog price's rate and a bundled or overlay row's own. An owner's
-    rate is trusted, also one added to a row that states none.
+    True for a catalog price's rate, for any catalog price of a model whose writes
+    add storage, and for a bundled or overlay row's own rate. An owner's rate is
+    trusted, also one added to a row that states none.
     """
     source = (model.get("pricing_metadata") or {}).get("source")
     if source in _CATALOG_SOURCES:
-        return sets_write_rate(model)
+        return sets_write_rate(model) or lists_write_storage_only(
+            str(model.get("model"))
+        )
     if source not in _SNAPSHOT_SOURCES:
         return False
     provider = str(model.get("provider", "openai_compatible"))
@@ -277,11 +288,12 @@ _DEARER_WRITE_AUTHORS = ("openai", "anthropic", "qwen")
 def cache_writes_unread(model: Mapping[str, Any]) -> bool:
     """Whether a saved catalog price does not say what cache writes cost."""
     metadata = model.get("pricing_metadata") or {}
-    author = str(model.get("model")).split("/")[0].lstrip("~")
+    model_id = str(model.get("model"))
+    author = model_id.split("/")[0].lstrip("~")
     return (
         metadata.get("source") in _CATALOG_SOURCES
         and metadata.get("prompt_sizes") != "all"
-        and author in _DEARER_WRITE_AUTHORS
+        and (author in _DEARER_WRITE_AUTHORS or lists_write_storage_only(model_id))
         and not sets_write_rate(dict(model))
     )
 

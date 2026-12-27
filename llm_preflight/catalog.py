@@ -10,7 +10,11 @@ from typing import Any
 
 from .client import GEMINI_4_MODELS, PROVIDER_DEFAULTS
 from .model_data import is_rate, is_token_limit
-from .pricing import require_valid_prices, resolve_pricing
+from .pricing import (
+    lists_write_storage_only,
+    require_valid_prices,
+    resolve_pricing,
+)
 from .providers import base_url_fault
 from .redaction import credential_from_env
 from .security import open_public_url, require_http_url
@@ -406,10 +410,13 @@ def _write_price_unreadable(prices: dict[str, Any]) -> bool:
     return listed is not None and _number(listed) is None
 
 
-def _token_rates(prices: dict[str, Any]) -> dict[str, float] | None:
+def _token_rates(
+    prices: dict[str, Any], *, adds_input: bool
+) -> dict[str, float] | None:
     """A listing's per-token prices per million, when all can bound a cost.
 
-    The cache-write rate is the listed one, and never below the input rate.
+    The cache-write rate is the listed one, and never below the input rate. With
+    `adds_input` the listed one is storage alone, so the input rate is added.
     """
     prompt, completion = (_number(prices.get(key)) for key in ("prompt", "completion"))
     if (
@@ -419,7 +426,8 @@ def _token_rates(prices: dict[str, Any]) -> dict[str, float] | None:
         or _write_price_unreadable(prices)
     ):
         return None
-    written = max(_number(prices.get("input_cache_write")) or 0, prompt)
+    listed = _number(prices.get("input_cache_write")) or 0
+    written = prompt + listed if adds_input else max(listed, prompt)
     return {
         "input_cost_per_million": prompt * 1_000_000,
         "output_cost_per_million": completion * 1_000_000,
@@ -427,12 +435,14 @@ def _token_rates(prices: dict[str, Any]) -> dict[str, float] | None:
     }
 
 
-def _with_dearer_write_rates(model: dict[str, Any], pricing: dict[str, Any]) -> None:
+def _with_dearer_write_rates(
+    model: dict[str, Any], pricing: dict[str, Any], *, adds_input: bool
+) -> None:
     """Keep write rates only where one is above its input rate.
 
     A model with none is then priced and hashed as before.
     """
-    base = _token_rates(pricing)
+    base = _token_rates(pricing, adds_input=adds_input)
     if base is None:
         return
     tiers = model.get("pricing_tiers", [])
@@ -444,7 +454,9 @@ def _with_dearer_write_rates(model: dict[str, Any], pricing: dict[str, Any]) -> 
         del tier[_WRITE_KEY]
 
 
-def _prompt_size_tiers(pricing: dict[str, Any]) -> list[dict[str, Any]] | None:
+def _prompt_size_tiers(
+    pricing: dict[str, Any], *, adds_input: bool
+) -> list[dict[str, Any]] | None:
     """`pricing_tiers` for the listed prices by prompt size.
 
     Empty when the listing states none, None when they cannot be read.
@@ -452,9 +464,11 @@ def _prompt_size_tiers(pricing: dict[str, Any]) -> list[dict[str, Any]] | None:
     sizes = _prices_by_prompt_size(pricing)
     if not sizes:
         return None if sizes is None else []
-    rows = [_token_rates(pricing)]
+    rows = [_token_rates(pricing, adds_input=adds_input)]
     # A price key an entry leaves out keeps the base price.
-    rows += [_token_rates({**pricing, **entry}) for _, entry in sizes]
+    rows += [
+        _token_rates({**pricing, **entry}, adds_input=adds_input) for _, entry in sizes
+    ]
     tiers: list[dict[str, Any]] = []
     for index, rates in enumerate(rows):
         if rates is None:
@@ -493,7 +507,8 @@ def _openrouter(source: dict[str, Any]) -> list[dict[str, Any]]:
         # With a fee per request, token prices alone would understate the cost.
         if _number(pricing.get("request") or 0) != 0:
             prompt_price = completion_price = None
-        tiers = _prompt_size_tiers(pricing)
+        adds_input = lists_write_storage_only(item["id"])
+        tiers = _prompt_size_tiers(pricing, adds_input=adds_input)
         if tiers is None or _write_price_unreadable(pricing):
             prompt_price = completion_price = None
         architecture = item.get("architecture") or {}
@@ -532,7 +547,7 @@ def _openrouter(source: dict[str, Any]) -> list[dict[str, Any]]:
             }
             if tiers:
                 model["pricing_tiers"] = tiers
-            _with_dearer_write_rates(model, pricing)
+            _with_dearer_write_rates(model, pricing, adds_input=adds_input)
         result.append(model)
     return result
 

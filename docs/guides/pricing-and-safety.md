@@ -199,8 +199,15 @@ saved write rate with the listed one, one you added by hand too, unless the
 price is `user override`; where none dearer is listed, the saved rate stays, raised
 to the new input price if it is below it.
 
+For a `google/gemini-` model the listed write price is the cache storage price
+alone: [OpenRouter charges](https://openrouter.ai/docs/guides/best-practices/prompt-caching)
+a write as input plus storage. Its `cache_write_input_cost_per_million` is the
+input rate plus the listed one, at every prompt size, and counts for every
+request, also one without `cache_control`. A model that lists no write price, or
+a price of 0, gets no write rate from it.
+
 A price labelled `live catalog` or `openrouter routed` for an `openai`,
-`anthropic` or `qwen` model, with no write rate and without
+`anthropic`, `qwen` or `google/gemini-` model, with no write rate and without
 `pricing_metadata.prompt_sizes` `"all"`, does not say what cache writes cost.
 The cost before a run is unknown at any size: a run with a cost limit is refused
 and `--pricing-check` warns (`cache_writes_unread`). A reply that reports no
@@ -213,7 +220,8 @@ and is trusted. A request can ask for a longer one: a `ttl` in `cache_control`,
 `prompt_cache_options` or `prompt_cache_breakpoint`, in
 `request.provider_options` or in a part of a `system_prompt` list, or
 `prompt_cache_retention`, with a value other than `5m`, `30m` or `null`. On a
-model whose price states a write rate, the cost of such a request is unknown: a
+model whose price states a write rate, and on any `google/gemini-` model with a
+catalog price, the cost of such a request is unknown: a
 run with a cost limit is refused, and without one a run whose requests write, or
 do not report what they wrote, ends `inconclusive`. A `user override` price is
 trusted, so state in it the write rate for the lifetime you use.

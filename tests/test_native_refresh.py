@@ -2013,15 +2013,21 @@ def test_native_text_routes_refuse_functions_by_presence(provider, value):
     assert message == "native text preflight does not execute tools or hosted retrieval"
 
 
+@pytest.mark.parametrize(
+    "key, value",
+    [("functions", FUNCTIONS), ("enable_search", True)],
+)
 @pytest.mark.parametrize("provider", NATIVE_TEXT_PROVIDERS)
-def test_native_text_routes_refuse_functions_before_any_request(monkeypatch, provider):
+def test_native_text_routes_refuse_hosted_settings_before_any_request(
+    monkeypatch, provider, key, value
+):
     sent = []
     monkeypatch.setattr(
         "llm_preflight.client.open_public_url",
         lambda request, timeout: sent.append(request),
     )
     monkeypatch.setenv("FIXTURE_KEY", "fixture-key")
-    options = {"provider_options": {"functions": FUNCTIONS}}
+    options = {"provider_options": {key: value}}
     model = native_model(provider)
     model["api_key_env"] = "FIXTURE_KEY"  # pragma: allowlist secret
     sample = create_client(model, 10).run("hi", options)
@@ -2032,4 +2038,64 @@ def test_native_text_routes_refuse_functions_before_any_request(monkeypatch, pro
 
 def test_native_text_routes_ignore_functions_in_another_section():
     options = {"provider_options": {"openai": {"functions": FUNCTIONS}}}
+    validate_native_request_options(native_model("mistral"), options)
+
+
+HOSTED_SEARCH_SETTINGS = {
+    "web_search_options": {},
+    "search_parameters": {"mode": "on"},
+    "enable_search": True,
+    "plugins": [{"id": "web"}],
+    "mcp_servers": [{"url": "https://mcp.example.com"}],
+    "data_sources": [{"type": "azure_search"}],
+}
+HOSTED_REFUSAL = "native text preflight does not execute tools or hosted retrieval"
+
+
+@pytest.mark.parametrize("provider", NATIVE_TEXT_PROVIDERS)
+@pytest.mark.parametrize("key", HOSTED_SEARCH_SETTINGS)
+@pytest.mark.parametrize("form", ["flat", "all", "provider"])
+def test_native_text_routes_refuse_hosted_search_like_tools(provider, key, form):
+    settings = {key: HOSTED_SEARCH_SETTINGS[key]}
+    if form != "flat":
+        settings = {provider if form == "provider" else form: settings}
+    assert refusal(native_model(provider), settings) == HOSTED_REFUSAL
+
+
+@pytest.mark.parametrize("provider", NATIVE_TEXT_PROVIDERS)
+@pytest.mark.parametrize(
+    "key, value",
+    [
+        ("enable_search", False),
+        ("search_parameters", {"mode": "off"}),
+        ("plugins", []),
+        ("mcp_servers", []),
+        ("data_sources", []),
+        ("web_search_options", None),
+    ],
+)
+def test_native_text_routes_refuse_switched_off_search(provider, key, value):
+    assert refusal(native_model(provider), {key: value}) == HOSTED_REFUSAL
+
+
+@pytest.mark.parametrize("value", [True, False])
+def test_native_text_routes_refuse_hosted_search_with_a_cost_limit(value):
+    model = {
+        "provider": "mistral",
+        "model": "mistral-large-4",
+        "max_estimated_cost_usd": 100,
+    }
+    config = {
+        "models": [model],
+        "max_estimated_cost_usd": 100,
+        "request": {"provider_options": {"enable_search": value}},
+        "prompt": "hi",
+    }
+    with pytest.raises(ValueError) as raised:
+        check_budget(config)
+    assert str(raised.value) == HOSTED_REFUSAL
+
+
+def test_native_text_routes_ignore_hosted_search_in_another_section():
+    options = {"provider_options": {"qwen": {"enable_search": True}}}
     validate_native_request_options(native_model("mistral"), options)

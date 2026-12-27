@@ -26,6 +26,7 @@ from .model_data import (
 from .pricing import (
     default_lifetime_write_rate,
     has_public_price,
+    lists_write_storage_only,
     valid_token_count,
 )
 from .providers import (
@@ -334,21 +335,27 @@ _CACHE_CONTROL_KEYS = frozenset(
     {"cache_control", "prompt_cache_options", "prompt_cache_breakpoint"}
 )
 _DEFAULT_CACHE_LIFETIMES = (None, "5m", "30m")
+# A `cache_control` on a model whose writes add storage is kept for 5 minutes.
+_STORAGE_CACHE_LIFETIMES = (None, "5m")
 
 
-def _asks_longer_lifetime(value: Any) -> bool:
-    """Whether a cache control anywhere inside `value` has a longer `ttl`."""
+def _asks_longer_lifetime(value: Any, control: tuple[str | None, ...]) -> bool:
+    """Whether a cache control anywhere inside `value` has a longer `ttl`.
+
+    `control` holds the lifetimes that count as the default in `cache_control`.
+    """
     if isinstance(value, list):
-        return any(map(_asks_longer_lifetime, value))
+        return any(_asks_longer_lifetime(item, control) for item in value)
     if not isinstance(value, dict):
         return False
     return any(
         (
             key in _CACHE_CONTROL_KEYS
             and isinstance(item, dict)
-            and item.get("ttl") not in _DEFAULT_CACHE_LIFETIMES
+            and item.get("ttl")
+            not in (control if key == "cache_control" else _DEFAULT_CACHE_LIFETIMES)
         )
-        or _asks_longer_lifetime(item)
+        or _asks_longer_lifetime(item, control)
         for key, item in value.items()
     )
 
@@ -361,13 +368,18 @@ def longer_cache_settings(model: dict[str, Any], options: dict[str, Any]) -> lis
     if not default_lifetime_write_rate(model):
         return []
     sent = sent_provider_options(model, options)
+    control = (
+        _STORAGE_CACHE_LIFETIMES
+        if lists_write_storage_only(str(model.get("model")))
+        else _DEFAULT_CACHE_LIFETIMES
+    )
     settings = [
         f"request.provider_options.{key}"
         for key, value in sent.items()
-        if _asks_longer_lifetime({key: value})
+        if _asks_longer_lifetime({key: value}, control)
         or (key == "prompt_cache_retention" and value not in _DEFAULT_CACHE_LIFETIMES)
     ]
-    if _asks_longer_lifetime(options.get("system_prompt")):
+    if _asks_longer_lifetime(options.get("system_prompt"), control):
         settings.append("request.system_prompt")
     return [f"the cache lifetime in {setting}" for setting in settings]
 

@@ -1513,7 +1513,13 @@ def _record_files(
                 found.append((item, "it resolves outside the MCP workspace"))
             else:
                 found.append((item, None))
-    # Folders given to --records can overlap; name each problem once.
+    return _named_once(found)
+
+
+def _named_once(
+    found: Sequence[tuple[Path, str | None]],
+) -> list[tuple[Path, str | None]]:
+    """Each problem once: folders given to --records can overlap."""
     named: dict[tuple[str, str | None], tuple[Path, str | None]] = {}
     for path, error in found:
         # A folder is the same however it is spelled; a link is named where it is.

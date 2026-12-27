@@ -867,9 +867,11 @@ def _is_compared(text: str, start: int, end: int) -> bool:
     """Whether the string quoted around `start` to `end` is compared.
 
     Parentheses around the string are stepped over one pair at a time.
+    A single-quoted YAML value doubles the quotes around the string.
     """
     opened, closed = text[start - 1] in "'\"", text[end] in "'\""
-    group: tuple[int, int] | None = (start - 1, end + 1)
+    quote = 2 if text[start - 2 : start] == text[end : end + 2] == "''" else 1
+    group: tuple[int, int] | None = (start - quote, end + quote)
     while group:
         left, right = group
         if (opened and _compared_before(text, left)) or (

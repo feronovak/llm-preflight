@@ -1708,13 +1708,20 @@ class AnthropicClient(ProviderClient):
         uncached = usage.get("input_tokens")
         cached = usage.get("cache_read_input_tokens", 0)
         written = usage.get("cache_creation_input_tokens", 0)
-        total_input = (
-            int(uncached) + int(cached) + int(written)
-            if valid_token_count(uncached)
+        parts = (uncached, cached, written)
+        total_input = None
+        if (
+            valid_token_count(uncached)
             and valid_token_count(cached)
             and valid_token_count(written)
-            else None
-        )
+        ):
+            total_input = int(uncached) + int(cached) + int(written)
+        elif uncached is not None:
+            # Pass an invalid count on: `None` would leave an earlier event's
+            # count standing, and the request would be priced on it.
+            total_input = next(
+                (p for p in parts if p is not None and not valid_token_count(p)), None
+            )
         normalized = {
             "input_tokens": total_input,
             "cached_input_tokens": usage.get("cache_read_input_tokens"),

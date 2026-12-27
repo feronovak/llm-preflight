@@ -65,7 +65,7 @@ and `headers`. Use `provider_options` inside `request` only when normalized
 settings such as temperature and system prompt are insufficient.
 
 Set the output limit with `request.max_output_tokens` only, as a positive whole
-number; zero or a negative number makes the cost unknown, and anything that is not
+number; zero, a negative number or a number above 2^53 makes the cost unknown, and anything that is not
 a whole number, `null` included, is [refused](configuration-schema.md#strict-settings). On Chat Completions
 routes, a model's `max_tokens_parameter` chooses the field name it is sent as:
 `max_tokens` or `max_completion_tokens`. Any other value is refused before any

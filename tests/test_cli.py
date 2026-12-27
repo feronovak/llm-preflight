@@ -7062,3 +7062,44 @@ def test_safe_next_command_without_a_selection_is_unchanged(path):
     assert build_decision(result)["safe_next_command"] == expected
     del result["selection"]
     assert build_decision(result)["safe_next_command"] == expected
+
+
+def test_run_with_oversized_token_count_exits_3(tmp_path, monkeypatch, capsys):
+    events = [
+        {"choices": [{"delta": {"content": "ok"}, "finish_reason": "stop"}]},
+        {"choices": [], "usage": {"prompt_tokens": 10**400, "completion_tokens": 2}},
+    ]
+    stream = [f"data: {json.dumps(event)}\n".encode() for event in events]
+    _capture_requests(monkeypatch, tmp_path)
+    monkeypatch.setenv(_OWN_KEY_MODEL["api_key_env"], "test")
+    monkeypatch.setattr(
+        "llm_preflight.client.open_public_url",
+        lambda request, timeout: io.BytesIO(b"".join(stream) + b"data: [DONE]\n"),
+    )
+    config = tmp_path / "benchmark.json"
+    config.write_text(
+        json.dumps(
+            {
+                "prompt": "Reply with ok.",
+                "validation": {"max_chars": 500},
+                "models": [
+                    {
+                        **_OWN_KEY_MODEL,
+                        "base_url": _OWN_ROUTE,
+                        "input_cost_per_million": 1,
+                        "output_cost_per_million": 2,
+                    }
+                ],
+                "repetitions": 1,
+                "warmups": 0,
+            }
+        )
+    )
+
+    code, captured = _run_main(monkeypatch, capsys, str(config))
+
+    assert code == 3
+    assert "Traceback" not in captured.err
+    (saved,) = (tmp_path / "results").glob("*.json")
+    result = json.loads(saved.read_text())
+    assert result["models"][0]["summary"]["estimated_cost_usd"] is None

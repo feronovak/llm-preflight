@@ -4776,3 +4776,18 @@ def test_a_renamed_name_in_a_quoted_annotation_is_read(tmp_path):
         "many": {"type": "array", "items": {"type": "integer", "minimum": 1}}
     }
     assert _not_inferred(report) == ["BeforeValidator(str.split)"]
+
+
+def test_oversized_bound_is_not_written(tmp_path):
+    bound = "1" + "0" * 400
+    text = (
+        '{"type": "object", "properties": {"n": {"type": "integer", "minimum": '
+        + bound
+        + "}}}"
+    )
+    report = build_report(_schema_app(tmp_path, text), "schema.json")
+
+    assert _schema(report)["properties"]["n"] == {"type": "integer"}
+    assert any(
+        "must be a finite number" in item["reason"] for item in report["not_inferred"]
+    )

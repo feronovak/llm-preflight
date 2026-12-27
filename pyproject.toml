@@ -82,7 +82,7 @@ max-complexity = 15
 "llm_preflight/draft_classes.py" = ["PERF401", "PLR0911", "PLR0913", "PLR0917", "PLR2004"]
 "llm_preflight/env.py" = ["PLR2004"]
 "llm_preflight/images.py" = ["C901", "PLR0912", "PLR2004"]
-"llm_preflight/mcp.py" = ["B905", "C901", "PERF203", "PLR0911", "PLR0912", "PLR0913", "PLR0915"]
+"llm_preflight/mcp.py" = ["PERF203", "PLR0913"]
 "llm_preflight/migrate.py" = ["B905", "C901", "PLR0911", "PLR0912", "PLR0913", "PLR0915", "PLR0917"]
 "llm_preflight/plan.py" = ["B905"]
 "llm_preflight/private_files.py" = ["SIM105"]
@@ -112,7 +112,6 @@ module = [
   "llm_preflight.compare",
   "llm_preflight.config",
   "llm_preflight.doctor",
-  "llm_preflight.mcp",
   "llm_preflight.metrics",
   "llm_preflight.migrate",
   "llm_preflight.model_data",

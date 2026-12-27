@@ -8,6 +8,8 @@ from __future__ import annotations
 from typing import Any
 
 MAX_AGE_DAYS = 3650
+# The entries `audit_source` and `migrate_plan` list before they cut.
+AUDIT_RESULT_LIMIT = 25
 MIGRATE_FOLLOW_UP = (
     "To check the candidate, save `candidate_config.config` beside the source "
     "config, then call `validate_config` and `dry_run_plan` on it, and run it "
@@ -23,6 +25,7 @@ _ARRAY = {"type": "array"}
 _OBJECT = {"type": "object"}
 _COUNT = {"type": "integer", "minimum": 0}
 _POSITIVE = {"type": "integer", "minimum": 1}
+_NONEMPTY = {"type": "string", "minLength": 1}
 _NULLABLE_STRING = {"type": ["string", "null"]}
 _NULLABLE_NUMBER = {"type": ["number", "null"]}
 _NULLABLE_OBJECT = {"type": ["object", "null"]}
@@ -39,15 +42,27 @@ def _output_schema(description: str, properties: dict[str, Any]) -> dict[str, An
     }
 
 
-def _path_input(description: str) -> dict[str, Any]:
-    return {"type": "string", "minLength": 1, "description": description}
+def _text_input(description: str) -> dict[str, Any]:
+    return {**_NONEMPTY, "description": description}
+
+
+def _flag_input(description: str) -> dict[str, Any]:
+    return {**_BOOLEAN, "description": description}
+
+
+def _input_schema(properties: dict[str, Any], *required: str) -> dict[str, Any]:
+    """A tool's arguments: no other key is accepted."""
+    schema: dict[str, Any] = {"type": "object", "properties": properties}
+    if required:
+        schema["required"] = list(required)
+    schema["additionalProperties"] = False
+    return schema
 
 
 def tools() -> list[dict[str, Any]]:
-    config_input = _path_input("Workspace-relative benchmark config file.")
+    config_input = _text_input("Workspace-relative benchmark config file.")
     max_age_input = {
-        "type": "integer",
-        "minimum": 1,
+        **_POSITIVE,
         "maximum": MAX_AGE_DAYS,
         "description": "Days a record stays fresh; default 30.",
     }
@@ -143,7 +158,7 @@ def tools() -> list[dict[str, Any]]:
             "models": _ARRAY,
             "call_sites": {
                 "type": ["array", "null"],
-                "description": "Anthropic Messages calls in Python in the workspace that use a replaced model, worst first, at most 25; advisory. Other SDKs and languages are not checked: warnings count the references left out.",
+                "description": f"Anthropic Messages calls in Python in the workspace that use a replaced model, worst first, at most {AUDIT_RESULT_LIMIT}; advisory. Other SDKs and languages are not checked: warnings count the references left out.",
             },
             "call_sites_scan": _NULLABLE_OBJECT,
             "candidate_config": _NULLABLE_OBJECT,
@@ -256,6 +271,8 @@ def tools() -> list[dict[str, Any]]:
         "destructiveHint": False,
         "openWorldHint": False,
     }
+    repeatable_annotations = {**readonly_annotations, "idempotentHint": True}
+    limit = AUDIT_RESULT_LIMIT
     return [
         {
             "name": "audit_source",
@@ -263,82 +280,60 @@ def tools() -> list[dict[str, Any]]:
                 "Audit literal model IDs in workspace source files for retirement "
                 "and pricing verdicts, and check which SDK calls still break after "
                 "the swap. Needs no benchmark config; makes no "
-                "provider request. Cuts more than 25 references, findings or "
-                "call_sites to the 25 most severe, most severe first; unresolved is "
-                "cut to 25; pass all for every one."
+                f"provider request. Cuts more than {limit} references, findings or "
+                f"call_sites to the {limit} most severe, most severe first; unresolved is "
+                f"cut to {limit}; pass all for every one."
             ),
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "path": _path_input(
+            "inputSchema": _input_schema(
+                {
+                    "path": _text_input(
                         "Workspace-relative file or folder; default the workspace."
                     ),
-                    "all": {
-                        "type": "boolean",
-                        "description": (
-                            "Return every reference and finding, as the CLI --all "
-                            "does; without it a list of more than 25 is cut to "
-                            "its 25 most severe, most severe first."
-                        ),
-                    },
-                    "to": {
-                        "type": "string",
-                        "minLength": 1,
-                        "description": (
-                            "A model ID to judge every call of its provider "
-                            "against, as the CLI --to does; without it each call "
-                            "is judged against its own model or the named "
-                            "replacement."
-                        ),
-                    },
-                },
-                "additionalProperties": False,
-            },
+                    "all": _flag_input(
+                        "Return every reference and finding, as the CLI --all "
+                        f"does; without it a list of more than {limit} is cut to "
+                        f"its {limit} most severe, most severe first."
+                    ),
+                    "to": _text_input(
+                        "A model ID to judge every call of its provider "
+                        "against, as the CLI --to does; without it each call "
+                        "is judged against its own model or the named "
+                        "replacement."
+                    ),
+                }
+            ),
             "outputSchema": audit_output,
-            "annotations": {**readonly_annotations, "idempotentHint": True},
+            "annotations": repeatable_annotations,
         },
         {
             "name": "validate_config",
             "description": "Validate a local benchmark config without provider access.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {"config": config_input},
-                "required": ["config"],
-                "additionalProperties": False,
-            },
+            "inputSchema": _input_schema({"config": config_input}, "config"),
             "outputSchema": validate_output,
             "annotations": readonly_annotations,
         },
         {
             "name": "dry_run_plan",
             "description": "Return a redacted local run and cost plan without provider access.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {"config": config_input},
-                "required": ["config"],
-                "additionalProperties": False,
-            },
+            "inputSchema": _input_schema({"config": config_input}, "config"),
             "outputSchema": dry_run_output,
             "annotations": readonly_annotations,
         },
         {
             "name": "run_preflight",
             "description": "Run a local preflight. Live provider requests require explicit paid-run confirmation; their result is saved in results/ (result_path).",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
+            "inputSchema": _input_schema(
+                {
                     "config": config_input,
-                    "env_file": _path_input(
+                    "env_file": _text_input(
                         "Workspace-relative env file with provider keys for a live run; default the one the config resolves."
                     ),
-                    "confirm_paid_run": {
-                        "type": "boolean",
-                        "description": "True only after the user approved the paid requests; with elicitation, leave it out and the server asks.",
-                    },
+                    "confirm_paid_run": _flag_input(
+                        "True only after the user approved the paid requests; with elicitation, leave it out and the server asks."
+                    ),
                 },
-                "required": ["config"],
-                "additionalProperties": False,
-            },
+                "config",
+            ),
             "outputSchema": run_output,
             "annotations": {
                 "readOnlyHint": False,
@@ -349,17 +344,16 @@ def tools() -> list[dict[str, Any]]:
         {
             "name": "diff_baseline",
             "description": "Compare two saved local benchmark result files without provider access.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "baseline": _path_input(
+            "inputSchema": _input_schema(
+                {
+                    "baseline": _text_input(
                         "Workspace-relative saved result to compare against."
                     ),
-                    "current": _path_input("Workspace-relative saved result to judge."),
+                    "current": _text_input("Workspace-relative saved result to judge."),
                 },
-                "required": ["baseline", "current"],
-                "additionalProperties": False,
-            },
+                "baseline",
+                "current",
+            ),
             "outputSchema": diff_output,
             "annotations": readonly_annotations,
         },
@@ -370,17 +364,15 @@ def tools() -> list[dict[str, Any]]:
                 "separately. Reads workspace files only; makes no provider "
                 "request. An intact, fresh record is not approval."
             ),
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "record": _path_input("Workspace-relative attested record file."),
+            "inputSchema": _input_schema(
+                {
+                    "record": _text_input("Workspace-relative attested record file."),
                     "max_age_days": max_age_input,
                 },
-                "required": ["record"],
-                "additionalProperties": False,
-            },
+                "record",
+            ),
             "outputSchema": verify_output,
-            "annotations": {**readonly_annotations, "idempotentHint": True},
+            "annotations": repeatable_annotations,
         },
         {
             "name": "gate",
@@ -390,39 +382,33 @@ def tools() -> list[dict[str, Any]]:
                 "workspace files only; makes no provider request. A gate pass "
                 "is not approval of a model, a budget, a merge or paid work."
             ),
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "config": _path_input(
+            "inputSchema": _input_schema(
+                {
+                    "config": _text_input(
                         "Workspace-relative config the records must match; default benchmark.json."
                     ),
                     "records": {
                         "type": "array",
-                        "items": {"type": "string", "minLength": 1},
+                        "items": _NONEMPTY,
                         "minItems": 1,
                         "description": "Workspace-relative record files or folders.",
                     },
                     "max_age_days": max_age_input,
-                    "prompt": _path_input("The --prompt selection CI runs."),
-                    "tests": _path_input("The --tests selection CI runs."),
-                    "environment": _path_input("The --env CI runs."),
-                    "migration_check": {
-                        "type": "boolean",
-                        "description": "True when CI runs --migration-check; not with prompt or tests.",
-                    },
-                    "smoke": {
-                        "type": "boolean",
-                        "description": "True when CI runs --smoke.",
-                    },
-                    "repository": _path_input(
+                    "prompt": _text_input("The --prompt selection CI runs."),
+                    "tests": _text_input("The --tests selection CI runs."),
+                    "environment": _text_input("The --env CI runs."),
+                    "migration_check": _flag_input(
+                        "True when CI runs --migration-check; not with prompt or tests."
+                    ),
+                    "smoke": _flag_input("True when CI runs --smoke."),
+                    "repository": _text_input(
                         "OWNER/NAME of the workspace repository; default GITHUB_REPOSITORY. Records from any other repository do not count."
                     ),
                 },
-                "required": ["records"],
-                "additionalProperties": False,
-            },
+                "records",
+            ),
             "outputSchema": gate_output,
-            "annotations": {**readonly_annotations, "idempotentHint": True},
+            "annotations": repeatable_annotations,
         },
         {
             "name": "migrate_plan",
@@ -434,12 +420,7 @@ def tools() -> list[dict[str, Any]]:
                 "languages are not checked). Writes no file, runs no smoke and makes no "
                 "provider request; approval is always missing. " + MIGRATE_FOLLOW_UP
             ),
-            "inputSchema": {
-                "type": "object",
-                "properties": {"config": config_input},
-                "required": ["config"],
-                "additionalProperties": False,
-            },
+            "inputSchema": _input_schema({"config": config_input}, "config"),
             "outputSchema": migrate_output,
             "annotations": readonly_annotations,
         },
@@ -455,23 +436,21 @@ def tools() -> list[dict[str, Any]]:
                 "makes no provider request; save the config yourself and have "
                 "a person review it."
             ),
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "path": _path_input(
+            "inputSchema": _input_schema(
+                {
+                    "path": _text_input(
                         "Workspace-relative file or folder holding the models."
                     ),
-                    "target": _path_input(
+                    "target": _text_input(
                         "FILE or FILE:NAME relative to path, or a JSON Schema file relative to path; needed when the call sites name none or several models."
                     ),
-                    "responses": _path_input(
+                    "responses": _text_input(
                         "Workspace-relative file or folder of recorded model responses, used as pass fixtures (.jsonl is one response per line)."
                     ),
                 },
-                "required": ["path"],
-                "additionalProperties": False,
-            },
+                "path",
+            ),
             "outputSchema": draft_output,
-            "annotations": {**readonly_annotations, "idempotentHint": True},
+            "annotations": repeatable_annotations,
         },
     ]

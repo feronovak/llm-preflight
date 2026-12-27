@@ -251,7 +251,7 @@ All notable changes to this project are documented here.
 - `draft-contract` drafts a class the file declares itself when a function imports another of that name and parses with it.
 - A prompt's own `max_tokens` loses to a run-level `max_output_tokens`, and in `--tests` or `profiles` runs with no `request` or `presets` to the default 256.
 - `retirement-pr` stops at a read-only file with exit 2, after changing earlier files and writing no body.
-- A bad discovery `include` or `exclude` pattern, or `data: null` or a row without `id` from OpenRouter, ends in a traceback.
+- `data: null` or a row without `id` from OpenRouter ends in a traceback.
 - Call-site check: `thinking` with `budget_tokens` and no `type` is taken to need no change, so `--fail-on-call-sites` passes.
 - `draft-contract` silently drops annotated Enum members and TypedDict keys like `_id`, and requires `Annotated[NotRequired[...]]` keys.
 - `temperature: NaN` is sent, `--env ""` is ignored, and an image set only in an environment is refused for lack of a config file.

@@ -217,7 +217,7 @@ such as `openai_compatible`; an empty one counts as missing. A source whose
 `base_url` is one of these is refused too, without quoting the URL. A run,
 `--dry-run`, `--catalog`, `--pricing-check`, `--doctor` and MCP `run_preflight`
 check every source before they read the first one, so one refused source means
-that none is read; `pricing-refresh` still checks each source as it reaches it.
+that none is read; `pricing-refresh` does the same for the sources it reads.
 See [configuration](configuration.md#openai-compatible-endpoints) for the exit
 codes.
 

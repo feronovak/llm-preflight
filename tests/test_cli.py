@@ -1140,6 +1140,52 @@ def test_pricing_refresh_reads_no_source_when_a_later_one_is_refused(
     assert config.read_text() == text
 
 
+def test_pricing_refresh_reads_a_source_whose_key_is_unset(
+    monkeypatch, tmp_path, capsys
+):
+    read: list = []
+    monkeypatch.delenv("UNSET_REFRESH_KEY", raising=False)
+    monkeypatch.setattr(
+        "llm_preflight.catalog._get_json",
+        lambda url, key_env, headers: read.append(key_env) or {"data": []},
+    )
+    source = {
+        "provider": "openrouter",
+        "limit": 1,
+        "api_key_env": "UNSET_REFRESH_KEY",  # pragma: allowlist secret
+    }
+    config = tmp_path / "benchmark.json"
+    config.write_text(json.dumps({"prompt": "ok", "discovery": [source]}))
+    monkeypatch.setattr(
+        sys, "argv", ["llm-preflight", "pricing-refresh", str(config), "--json"]
+    )
+
+    cli.main()
+
+    assert read == [None]
+    assert json.loads(capsys.readouterr().out)["ok"] is True
+
+
+def test_pricing_refresh_offline_ignores_a_bad_discovery_regex(
+    monkeypatch, tmp_path, capsys
+):
+    sent: list = []
+    monkeypatch.setattr("llm_preflight.catalog.open_public_url", sent.append)
+    source = {"provider": "openrouter", "limit": 1, "include": "("}
+    config = tmp_path / "benchmark.json"
+    config.write_text(json.dumps({"prompt": "ok", "discovery": [source]}))
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["llm-preflight", "pricing-refresh", str(config), "--offline", "--json"],
+    )
+
+    cli.main()
+
+    assert json.loads(capsys.readouterr().out)["ok"] is True
+    assert sent == []
+
+
 def test_pricing_refresh_reports_duplicate_model_rows_without_cross_contamination(
     monkeypatch, tmp_path, capsys
 ):

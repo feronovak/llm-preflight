@@ -1,3 +1,4 @@
+import hashlib
 import io
 import json
 import os
@@ -13,6 +14,7 @@ from pathlib import Path
 import pytest
 
 from llm_preflight import (
+    attestation,
     catalog,
     client,
     clock,
@@ -4279,6 +4281,35 @@ def test_tools_list_stays_small(tmp_path):
         assert "required" not in tool["outputSchema"]
         for schema in tool["outputSchema"]["properties"].values():
             assert not {"properties", "items", "required"} & set(schema)
+
+
+@pytest.mark.parametrize(
+    ("params", "digest"),
+    [
+        ({}, "332a4749edc9bd5e4408a2952f32d9e3843f9ae3c790b2283290025639b14b99"),
+        (
+            {"_meta": META},
+            "0d6755c8d5c9711486f13172caaa85b5ec511c461802b28f5546e97d70d5d3a4",
+        ),
+    ],
+    ids=["standard", "modern"],
+)
+def test_tools_list_is_unchanged(tmp_path, params, digest):
+    """Clients read these bytes: change the digest only with the tool list."""
+    request = {"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": params}
+
+    reply = json.dumps(mcp._response(request, tmp_path), separators=(",", ":"))
+
+    assert hashlib.sha256(reply.encode()).hexdigest() == digest
+
+
+def test_tool_schema_defaults_match_the_code():
+    tools = {tool["name"]: tool for tool in mcp_schema.tools()}
+    max_age = tools["verify"]["inputSchema"]["properties"]["max_age_days"]
+
+    assert max_age["description"].endswith(
+        f"default {attestation.DEFAULT_MAX_AGE_DAYS}."
+    )
 
 
 _ONCE_CONFIG = {

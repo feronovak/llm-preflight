@@ -6,7 +6,7 @@ import html
 import math
 import re
 from collections import Counter
-from collections.abc import Mapping
+from collections.abc import Callable, Iterator, Mapping
 from datetime import date, timedelta
 from typing import Any
 
@@ -20,7 +20,7 @@ from .call_sites import (
     overlay_line,
     text_lines,
 )
-from .decision import build_decision, legacy_cost_evidence
+from .decision import build_decision, legacy_cost_evidence, summary_entries
 from .providers import (
     has_openrouter_preset,
     has_openrouter_suffix,
@@ -71,81 +71,74 @@ def _validate_result(result: Any) -> dict[str, Any]:
             "saved result schema version 1 is required; unknown major schemas are not supported"
         )
     models = result.get("models")
-    if (
-        not isinstance(models, list)
-        or not models
-        or any(not isinstance(model, dict) for model in models)
-    ):
+    if not models or not _is_object_list(models):
         raise ValueError("saved result models must be a non-empty list of objects")
     for model in models:
-        if "summary" in model and not isinstance(model["summary"], dict):
-            raise ValueError("saved result model summary must be an object")
-        samples = model.get("samples", [])
-        if not isinstance(samples, list) or any(
-            not isinstance(sample, dict) for sample in samples
-        ):
-            raise ValueError("saved result model samples must be a list of objects")
-        profiles = model.get("profiles", [])
-        if not isinstance(profiles, list) or any(
-            not isinstance(profile, dict)
-            or not isinstance(profile.get("summary", {}), dict)
-            for profile in profiles
-        ):
-            raise ValueError("saved result model profiles must contain summary objects")
-        summaries = (
-            [profile.get("summary", {}) for profile in profiles]
-            if profiles
-            else [model.get("summary", {})]
-        )
-        for summary in summaries:
-            for field in ("requests", "failed", "contract_only_failures"):
-                if field == "contract_only_failures" and field not in summary:
-                    continue
-                value = summary.get(field, 0)
-                if isinstance(value, bool) or not isinstance(value, int) or value < 0:
-                    raise ValueError(
-                        f"saved result model summary {field} must be a non-negative integer"
-                    )
-            if "valid_output_rate" in summary:
-                value = summary["valid_output_rate"]
-                if _rate(value) is None:
-                    raise ValueError(
-                        "saved result valid_output_rate must be between 0 and 1"
-                    )
-    coverage = result.get("pricing_coverage", {})
+        _validate_model(model)
+    _validate_coverage(result.get("pricing_coverage", {}))
+    _validate_baseline(result.get("baseline_diff"))
+    return result
+
+
+def _is_object_list(value: Any) -> bool:
+    return isinstance(value, list) and all(isinstance(item, dict) for item in value)
+
+
+def _is_count(value: Any) -> bool:
+    return not isinstance(value, bool) and isinstance(value, int) and value >= 0
+
+
+def _validate_model(model: dict[str, Any]) -> None:
+    if "summary" in model and not isinstance(model["summary"], dict):
+        raise ValueError("saved result model summary must be an object")
+    if not _is_object_list(model.get("samples", [])):
+        raise ValueError("saved result model samples must be a list of objects")
+    profiles = model.get("profiles", [])
+    if not _is_object_list(profiles) or any(
+        not isinstance(profile.get("summary", {}), dict) for profile in profiles
+    ):
+        raise ValueError("saved result model profiles must contain summary objects")
+    for _profile, summary in summary_entries(model):
+        _validate_summary(summary)
+
+
+def _validate_summary(summary: dict[str, Any]) -> None:
+    for field in ("requests", "failed", "contract_only_failures"):
+        if field == "contract_only_failures" and field not in summary:
+            continue
+        if not _is_count(summary.get(field, 0)):
+            raise ValueError(
+                f"saved result model summary {field} must be a non-negative integer"
+            )
+    if "valid_output_rate" in summary and _rate(summary["valid_output_rate"]) is None:
+        raise ValueError("saved result valid_output_rate must be between 0 and 1")
+
+
+def _validate_coverage(coverage: Any) -> None:
     if not isinstance(coverage, dict):
         raise TypeError("saved result pricing_coverage must be an object")
     if not isinstance(coverage.get("summary", {}), dict):
         raise TypeError("saved result pricing_coverage summary must be an object")
     billable = coverage.get("summary", {}).get("billable")
-    if billable is not None and (
-        isinstance(billable, bool) or not isinstance(billable, int) or billable < 0
-    ):
+    if billable is not None and not _is_count(billable):
         raise ValueError("saved result pricing billable count must be non-negative")
-    coverage_models = coverage.get("models", [])
-    if not isinstance(coverage_models, list) or any(
-        not isinstance(model, dict) for model in coverage_models
-    ):
+    models = coverage.get("models", [])
+    if not _is_object_list(models):
         raise ValueError(
             "saved result pricing_coverage models must be a list of objects"
         )
     if any(
         entry.get("status") is not None and not isinstance(entry.get("status"), str)
-        for entry in coverage_models
+        for entry in models
     ):
         raise ValueError("saved result pricing status must be a string")
-    baseline = result.get("baseline_diff")
+
+
+def _validate_baseline(baseline: Any) -> None:
     if baseline is not None and not isinstance(baseline, dict):
         raise ValueError("saved result baseline_diff must be an object")
-    if isinstance(baseline, dict):
-        baseline_models = baseline.get("models", [])
-        if not isinstance(baseline_models, list) or any(
-            not isinstance(model, dict) for model in baseline_models
-        ):
-            raise ValueError(
-                "saved result baseline_diff models must be a list of objects"
-            )
-    return result
+    if isinstance(baseline, dict) and not _is_object_list(baseline.get("models", [])):
+        raise ValueError("saved result baseline_diff models must be a list of objects")
 
 
 def _number(value: Any) -> float | None:
@@ -186,40 +179,30 @@ def _model_id(model: Mapping[str, Any], models: list[Any] | None = None) -> str:
     return label
 
 
+def _latency(summary: dict[str, Any], percentile: str) -> float | None:
+    latency = summary.get("latency_seconds", {})
+    if not isinstance(latency, dict):
+        return None
+    return _number(latency.get(percentile))
+
+
 def _model_rows(result: dict[str, Any]) -> list[dict[str, Any]]:
     rows = []
     for model in result["models"]:
-        profiles = model.get("profiles") or []
-        summaries = (
-            [
-                (f"profile {index}", profile.get("summary", {}))
-                for index, profile in enumerate(profiles, 1)
-            ]
-            if profiles
-            else [("", model.get("summary", {}))]
-        )
-        for profile_label, summary in summaries:
+        for index, (profile, summary) in enumerate(summary_entries(model), 1):
             if not isinstance(summary, dict):
                 continue
             rows.append(
                 {
                     "model": _model_id(model, result["models"]),
-                    "profile": profile_label,
+                    "profile": "" if profile is None else f"profile {index}",
                     "requests": _number(summary.get("requests")),
                     "failed": _number(summary.get("failed")),
                     "contract_failures": _number(summary.get("contract_only_failures")),
                     "valid_rate": _rate(summary.get("valid_output_rate")),
                     "success_rate": _rate(summary.get("success_rate")),
-                    "latency_p50": _number(
-                        (summary.get("latency_seconds") or {}).get("p50")
-                        if isinstance(summary.get("latency_seconds", {}), dict)
-                        else None
-                    ),
-                    "latency_p95": _number(
-                        (summary.get("latency_seconds") or {}).get("p95")
-                        if isinstance(summary.get("latency_seconds", {}), dict)
-                        else None
-                    ),
+                    "latency_p50": _latency(summary, "p50"),
+                    "latency_p95": _latency(summary, "p95"),
                     "input_tokens": _usage_value(summary, "input_tokens"),
                     "output_tokens": _usage_value(summary, "output_tokens"),
                     "cost": _number(summary.get("estimated_cost_usd")),
@@ -316,6 +299,30 @@ def _format_number(value: float | None, digits: int = 3) -> str:
 
 def _format_percent(value: float | None) -> str:
     return "n/a" if value is None else f"{value:.0%}"
+
+
+def _format_cost(value: float | None) -> str:
+    return "n/a" if value is None else f"${value:.6f}"
+
+
+def _row_label(row: dict[str, Any], model: str) -> str:
+    return f"{model} ({row['profile']})" if row["profile"] else model
+
+
+def _total_cost_text(data: dict[str, Any], separator: str) -> str:
+    text = _format_cost(data["cost"])
+    if data["priced_cost"] is not None:
+        subtotal = _format_cost(data["priced_cost"])
+        text += f"{separator}Known cost subtotal: {subtotal} (incomplete)"
+    return text
+
+
+def _provenance(
+    item: dict[str, str], escape: Callable[[str], str], model_markup: str
+) -> str:
+    """One pricing provenance entry; `model_markup` wraps the escaped model."""
+    facts = "; ".join(escape(item[key]) for key in ("status", "source", "as_of"))
+    return f"{model_markup.format(escape(item['model']))}: {facts}"
 
 
 def _markdown_text(value: str) -> str:
@@ -435,21 +442,14 @@ def render_job_summary(payload: Any) -> str:
         ]
     )
     for row in data["models"]:
-        label = _markdown_text(row["model"])
-        if row["profile"]:
-            label += f" ({row['profile']})"
+        label = _row_label(row, _markdown_text(row["model"]))
         tokens = f"{_format_number(row['input_tokens'], 0)}/{_format_number(row['output_tokens'], 0)}"
-        row_cost = row["cost"]
-        cost = "n/a" if row_cost is None else f"${row_cost:.6f}"
         lines.append(
             f"| `{label}` | {_format_percent(row['valid_rate'])} | "
             f"{_format_number(row['requests'], 0)} | "
-            f"{_format_number(row['latency_p95'])}s | {tokens} | {cost} |"
+            f"{_format_number(row['latency_p95'])}s | {tokens} | "
+            f"{_format_cost(row['cost'])} |"
         )
-    total_cost = data["cost"]
-    cost_text = "n/a" if total_cost is None else f"${total_cost:.6f}"
-    if data["priced_cost"] is not None:
-        cost_text += f" · Known cost subtotal: ${data['priced_cost']:.6f} (incomplete)"
     lines.extend(
         [
             "",
@@ -458,7 +458,7 @@ def render_job_summary(payload: Any) -> str:
                 f"Contract-only failures: {_format_number(data['contract_failures'], 0)} · "
                 f"Usage: {_format_number(data['input_tokens'], 0)} input / "
                 f"{_format_number(data['output_tokens'], 0)} output tokens · "
-                f"Estimated cost: {cost_text}"
+                f"Estimated cost: {_total_cost_text(data, ' · ')}"
             ),
             "",
             "Pricing provenance:",
@@ -466,10 +466,7 @@ def render_job_summary(payload: Any) -> str:
     )
     if data["pricing"]:
         lines.extend(
-            f"- `{_markdown_text(item['model'])}`: "
-            f"{_markdown_text(item['status'])}; {_markdown_text(item['source'])}; "
-            f"{_markdown_text(item['as_of'])}"
-            for item in data["pricing"]
+            f"- {_provenance(item, _markdown_text, '`{}`')}" for item in data["pricing"]
         )
     else:
         lines.append("- No pricing provenance recorded.")
@@ -486,52 +483,90 @@ def render_job_summary(payload: Any) -> str:
     return "\n".join(lines)
 
 
-def render_report_html(payload: Any) -> str:
-    """Render a self-contained offline report from a schema-v1 result."""
-    data = _report_data(payload)
-    escaped = html.escape
-    rows = []
-    for row in data["models"]:
-        label = row["model"]
-        if row["profile"]:
-            label += f" (profile {row['profile'].split()[-1]})"
-        row_cost = row["cost"]
-        row_cost_text = "n/a" if row_cost is None else f"${row_cost:.6f}"
-        rows.append(
-            "<tr>"
-            f'<th scope="row">{escaped(label)}</th>'
-            f"<td>{escaped(_format_percent(row['valid_rate']))}</td>"
-            f"<td>{escaped(_format_number(row['requests'], 0))}</td>"
-            f"<td>{escaped(_format_number(row['latency_p50']))} / {escaped(_format_number(row['latency_p95']))} s</td>"
-            f"<td>{escaped(_format_number(row['input_tokens'], 0))} / {escaped(_format_number(row['output_tokens'], 0))}</td>"
-            f"<td>{escaped(row_cost_text)}</td>"
-            "</tr>"
-        )
-    if not rows:
-        rows.append('<tr><td colspan="6">No model measurements recorded.</td></tr>')
-    pricing = (
-        "".join(
-            "<li>"
-            f"<code>{escaped(item['model'])}</code>: {escaped(item['status'])}; "
-            f"{escaped(item['source'])}; {escaped(item['as_of'])}"
-            "</li>"
-            for item in data["pricing"]
-        )
-        or "<li>No pricing provenance recorded.</li>"
+_HTML_STYLE = """body { font: 16px/1.5 system-ui, sans-serif; margin: 2rem auto; max-width: 72rem; padding: 0 1rem; color: #17202a; }
+h1, h2 { line-height: 1.2; }
+.decision { border-left: .35rem solid #6b46c1; padding: .75rem 1rem; background: #f5f1ff; }
+table { border-collapse: collapse; width: 100%; }
+th, td { border-bottom: 1px solid #d8dee8; padding: .6rem; text-align: left; }
+th { background: #f4f6f8; }
+code { overflow-wrap: anywhere; }
+.limitations { color: #485563; }
+"""
+
+
+_HTML_LIMITATIONS = (
+    "Limitations: results reflect this configured workload and provider route; "
+    "small samples are directional, not a universal model ranking."
+)
+
+
+def _html_row(row: dict[str, Any]) -> str:
+    cell = html.escape
+    return (
+        "<tr>"
+        f'<th scope="row">{cell(_row_label(row, row["model"]))}</th>'
+        f"<td>{cell(_format_percent(row['valid_rate']))}</td>"
+        f"<td>{cell(_format_number(row['requests'], 0))}</td>"
+        f"<td>{cell(_format_number(row['latency_p50']))} / {cell(_format_number(row['latency_p95']))} s</td>"
+        f"<td>{cell(_format_number(row['input_tokens'], 0))} / {cell(_format_number(row['output_tokens'], 0))}</td>"
+        f"<td>{cell(_format_cost(row['cost']))}</td>"
+        "</tr>"
     )
+
+
+def _html_decision(data: dict[str, Any]) -> str:
+    escaped = html.escape
     regressions = (
         "<p>Baseline regressions: " + escaped(", ".join(data["regressions"])) + "</p>"
         if data["regressions"]
         else ""
     )
-    cost = "n/a" if data["cost"] is None else f"${data['cost']:.6f}"
+    return f"""<section class="decision" aria-label="Decision">
+<h2>Decision: {escaped(data["decision"])}</h2>
+<p>Reason: <code>{escaped(data["reason"])}</code></p>
+<p>Comparability: {escaped(data["comparability"])}</p>
+<p>Baseline comparison: {escaped(data["baseline_state"])}</p>
+{regressions}
+</section>"""
+
+
+def _html_results(data: dict[str, Any]) -> str:
+    escaped = html.escape
+    rows = "".join(map(_html_row, data["models"])) or (
+        '<tr><td colspan="6">No model measurements recorded.</td></tr>'
+    )
+    return f"""<h2>Results</h2>
+<p>Contract validity: {escaped(_format_percent(data["valid_rate"]))}; contract-only failures: {escaped(_format_number(data["contract_failures"], 0))}</p>
+<table>
+<thead><tr><th>Provider/model</th><th>Contract validity</th><th>Requests</th><th>Latency p50 / p95</th><th>Input / output tokens</th><th>Estimated cost</th></tr></thead>
+<tbody>{rows}</tbody>
+</table>"""
+
+
+def _html_totals(data: dict[str, Any]) -> str:
+    escaped = html.escape
     legacy_note = (
         "<p>Legacy artifact: cost completeness is unverified.</p>"
         if data["legacy_cost_evidence"]
         else ""
     )
-    if data["priced_cost"] is not None:
-        cost += f"; Known cost subtotal: ${data['priced_cost']:.6f} (incomplete)"
+    return f"""<h2>Totals</h2>
+{legacy_note}
+<p>Requests: {escaped(_format_number(data["requests"], 0))}; usage: {escaped(_format_number(data["input_tokens"], 0))} input / {escaped(_format_number(data["output_tokens"], 0))} output tokens; estimated cost: {escaped(_total_cost_text(data, "; "))}</p>"""
+
+
+def _html_provenance(data: dict[str, Any]) -> str:
+    items = "".join(
+        f"<li>{_provenance(item, html.escape, '<code>{}</code>')}</li>"
+        for item in data["pricing"]
+    )
+    return f"""<h2>Pricing provenance</h2>
+<ul>{items or "<li>No pricing provenance recorded.</li>"}</ul>"""
+
+
+def render_report_html(payload: Any) -> str:
+    """Render a self-contained offline report from a schema-v1 result."""
+    data = _report_data(payload)
     return f"""<!doctype html>
 <html lang="en">
 <head>
@@ -539,37 +574,15 @@ def render_report_html(payload: Any) -> str:
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>LLM Preflight report</title>
 <style>
-body {{ font: 16px/1.5 system-ui, sans-serif; margin: 2rem auto; max-width: 72rem; padding: 0 1rem; color: #17202a; }}
-h1, h2 {{ line-height: 1.2; }}
-.decision {{ border-left: .35rem solid #6b46c1; padding: .75rem 1rem; background: #f5f1ff; }}
-table {{ border-collapse: collapse; width: 100%; }}
-th, td {{ border-bottom: 1px solid #d8dee8; padding: .6rem; text-align: left; }}
-th {{ background: #f4f6f8; }}
-code {{ overflow-wrap: anywhere; }}
-.limitations {{ color: #485563; }}
-</style>
+{_HTML_STYLE}</style>
 </head>
 <body>
 <h1>LLM Preflight report</h1>
-<section class="decision" aria-label="Decision">
-<h2>Decision: {escaped(data["decision"])}</h2>
-<p>Reason: <code>{escaped(data["reason"])}</code></p>
-<p>Comparability: {escaped(data["comparability"])}</p>
-<p>Baseline comparison: {escaped(data["baseline_state"])}</p>
-{regressions}
-</section>
-<h2>Results</h2>
-<p>Contract validity: {escaped(_format_percent(data["valid_rate"]))}; contract-only failures: {escaped(_format_number(data["contract_failures"], 0))}</p>
-<table>
-<thead><tr><th>Provider/model</th><th>Contract validity</th><th>Requests</th><th>Latency p50 / p95</th><th>Input / output tokens</th><th>Estimated cost</th></tr></thead>
-<tbody>{"".join(rows)}</tbody>
-</table>
-<h2>Totals</h2>
-{legacy_note}
-<p>Requests: {escaped(_format_number(data["requests"], 0))}; usage: {escaped(_format_number(data["input_tokens"], 0))} input / {escaped(_format_number(data["output_tokens"], 0))} output tokens; estimated cost: {escaped(cost)}</p>
-<h2>Pricing provenance</h2>
-<ul>{pricing}</ul>
-<p class="limitations">Limitations: results reflect this configured workload and provider route; small samples are directional, not a universal model ranking.</p>
+{_html_decision(data)}
+{_html_results(data)}
+{_html_totals(data)}
+{_html_provenance(data)}
+<p class="limitations">{_HTML_LIMITATIONS}</p>
 </body>
 </html>
 """
@@ -589,6 +602,13 @@ def describe_route(route: Mapping[str, Any]) -> str:
 
 def format_seconds(value: float | None) -> str:
     return "n/a" if value is None else f"{value:.3f}s"
+
+
+def _profile_failed(summary: dict[str, Any], unrated: float) -> bool:
+    """`unrated` is the rate of a summary that records none."""
+    return bool(
+        summary.get("failed", 0) or summary.get("valid_output_rate", unrated) < 1
+    )
 
 
 def _ranking_metrics(model: dict[str, Any]) -> dict[str, Any]:
@@ -622,11 +642,9 @@ def _ranking_metrics(model: dict[str, Any]) -> dict[str, Any]:
     failed_tests = [
         profile["name"]
         for profile in profiles
-        if profile["summary"].get("failed", 0)
-        or profile["summary"].get(
-            "valid_output_rate", profile["summary"].get("success_rate", 0)
+        if _profile_failed(
+            profile["summary"], profile["summary"].get("success_rate", 0)
         )
-        < 1
     ]
     return {
         "name": model.get("name", model.get("model", "unknown")),
@@ -668,201 +686,243 @@ def _stopped_summary(cancelled: dict[str, Any]) -> list[str]:
     ]
 
 
-def executive_summary(result: dict[str, Any]) -> list[str]:
+def _ranked_metrics(result: dict[str, Any]) -> list[dict[str, Any]]:
+    """Ranking metrics, with no cost where the evidence cannot show it complete."""
+    legacy = legacy_cost_evidence(result)
+    ranked = []
+    for model in result["models"]:
+        item = _ranking_metrics(model)
+        warmup = model.get("warmup_summary", {})
+        if legacy or (
+            warmup.get("requests", 0) and warmup.get("estimated_cost_usd") is None
+        ):
+            item["cost"] = None
+        ranked.append(item)
+    return ranked
+
+
+def _live_metrics(
+    result: dict[str, Any], metrics: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """The metrics a provider ranking may use: none from a mock row or run."""
+    if result.get("pricing_coverage", {}).get("summary", {}).get("billable") == 0:
+        return []
+    return [
+        item
+        for model, item in zip(result["models"], metrics, strict=True)
+        if model.get("provider") != "mock"
+    ]
+
+
+def _fastest_line(timed: list[dict[str, Any]]) -> str:
+    if not timed:
+        return "- Fastest: unavailable; no model passed every selected test."
+    fastest = min(timed, key=lambda item: item["latency"])
+    return f"- Fastest: **{fastest['name']}** — {fastest['latency']:.3f}s mean latency."
+
+
+def _cheapest_line(priced: list[dict[str, Any]], warnings: list[str]) -> str:
+    if warnings:
+        return "- Cheapest: unavailable; resolve blocking evidence warnings."
+    if not priced:
+        return "- Cheapest: unavailable; no priced model passed every selected test."
+    cheapest = min(priced, key=lambda item: item["cost"])
+    return (
+        f"- Cheapest: **{cheapest['name']}** — ${cheapest['cost']:.6f} estimated total."
+    )
+
+
+def _value_score(item: dict[str, Any], min_latency: float, min_cost: float) -> float:
+    speed = (
+        1.0
+        if item["latency"] == 0
+        else min_latency / item["latency"]
+        if min_latency > 0
+        else 0.0
+    )
+    cost = min_cost / item["cost"] if item["cost"] else 1.0
+    return float((item["reliability"] + speed + cost) / 3)
+
+
+def _value_lines(candidates: list[dict[str, Any]]) -> list[str]:
+    min_latency = min(item["latency"] for item in candidates)
+    min_cost = min(item["cost"] for item in candidates)
+    score, best = max(
+        ((_value_score(item, min_latency, min_cost), item) for item in candidates),
+        key=lambda scored: scored[0],
+    )
+    return [
+        f"- Best value: **{best['name']}** — {score:.0%} composite score.",
+        (
+            f"- Recommended: **{best['name']}** — passed every selected test and "
+            "led the qualified value ranking."
+        ),
+    ]
+
+
+def _no_value_lines(mock_only: bool, warnings: list[str]) -> list[str]:
+    if mock_only:
+        return ["- Recommended: unavailable; mock results are local test data."]
+    if warnings:
+        return [
+            "- Best value: unavailable; resolve blocking evidence warnings.",
+            "- Recommended: unavailable; evidence is incomplete.",
+        ]
+    return [
+        "- Best value: unavailable; no priced model passed every selected test.",
+        "- Recommended: unavailable; no priced model passed every selected test.",
+    ]
+
+
+def _excluded_lines(metrics: list[dict[str, Any]]) -> list[str]:
+    details = "; ".join(
+        f"**{item['name']}** (failed: {', '.join(item['failed_tests'])})"
+        for item in metrics
+        if item["requests"] and not item["qualified"]
+    )
+    return [f"- Excluded from recommendations: {details}."] if details else []
+
+
+def _preset_reason(other_models_too: bool) -> str:
+    reason = (
+        "no price is known for a model ID with `@preset/`, whose preset can "
+        "name a tier endpoint; no configured price lifts this, so use a model ID "
+        "without `@preset/`"
+    )
+    if other_models_too:
+        reason += ", and check the tier settings of the other models"
+    return reason
+
+
+def _cost_coverage_keys(model: dict[str, Any]) -> set[str]:
+    return {
+        key
+        for phase in ("summary", "warmup_summary")
+        for key in model.get(phase, {}).get("cost_coverage", {})
+    }
+
+
+def _unavailable_reason(result: dict[str, Any]) -> str:
+    """Why there is no total cost: the first row that applies."""
+    keyed = [(model, _cost_coverage_keys(model)) for model in result.get("models", [])]
+    keys = {key for _model, model_keys in keyed for key in model_keys}
+    tier_unpriced = [
+        model for model, model_keys in keyed if "unpriced_tier_requests" in model_keys
+    ]
+    presets = sum(map(has_openrouter_preset, tier_unpriced))
+    coverage = result.get("cost_coverage", {})
+    rows: tuple[tuple[object, str], ...] = (
+        (legacy_cost_evidence(result), "legacy cost completeness is unverified"),
+        (
+            coverage.get("missing_usage_requests", 0),
+            "missing usage prevents complete cost evidence",
+        ),
+        (
+            coverage.get("unobserved_retry_requests", 0),
+            "unobserved retry usage prevents complete cost evidence",
+        ),
+        (presets, _preset_reason(presets < len(tier_unpriced))),
+        (
+            any(has_openrouter_suffix(model, "nitro") for model in tier_unpriced),
+            (
+                "no price is known for the service tier; the `:nitro` model suffix can "
+                "use a priority endpoint, so check it, any `service_tier`, `serviceTier` or "
+                "`speed`, and any tier endpoint in `provider.order` or `provider.only` "
+                "against `pricing_metadata.service_tier`"
+            ),
+        ),
+        (
+            any(map(on_openrouter, tier_unpriced)),
+            (
+                "no price is known for the service tier; check `service_tier`, "
+                "`serviceTier`, `speed` and any tier endpoint in `provider.order` or "
+                "`provider.only` against `pricing_metadata.service_tier`"
+            ),
+        ),
+        (
+            "unpriced_tier_requests" in keys,
+            (
+                "no price is known for the service tier; check `service_tier`, "
+                "`serviceTier` or `speed` against `pricing_metadata.service_tier`"
+            ),
+        ),
+        (
+            "unpriced_cache_lifetime_requests" in keys,
+            (
+                "no price is known for cache writes with a longer lifetime; leave out "
+                "the `ttl` or `prompt_cache_retention`, or set a `user override` price with "
+                "the write rate for that lifetime"
+            ),
+        ),
+        (
+            "unpriced_one_hour_requests" in keys,
+            "1h cache writes cannot be priced at the bundled 5-minute write rate",
+        ),
+    )
+    return next(
+        (reason for applies, reason in rows if applies),
+        "one or more models lack pricing",
+    )
+
+
+def _cost_line(result: dict[str, Any]) -> str:
+    total_cost = result.get("total_estimated_cost_usd")
+    priced_cost = result.get("priced_cost_usd")
+    if legacy_cost_evidence(result):
+        total_cost = priced_cost = None
+    if total_cost is None:
+        line = f"- Estimated cost: unavailable; {_unavailable_reason(result)}."
+        if priced_cost is not None:
+            line += f" Known cost subtotal: **${priced_cost:.6f}** including warmups."
+        return line
+    line = f"- Estimated cost: **${total_cost:.6f}** including warmups"
+    if result.get("cost_confidence") != "partial":
+        return f"{line}."
+    unpriced = ", ".join(
+        model.get("name", model.get("model", "unknown"))
+        for model in result.get("unpriced_models", [])
+    )
+    return f"{line}; partial because pricing is unknown for {unpriced}."
+
+
+def executive_summary(
+    result: dict[str, Any], decision: dict[str, Any] | None = None
+) -> list[str]:
+    """`decision` is `build_decision(result)`, from a caller that already has it."""
     if cancelled := result.get("cancelled"):
         return _stopped_summary(cancelled)
-    decision = build_decision(result)
+    decision = decision or build_decision(result)
     warnings = decision["blocking_warnings"]
-    metrics = [_ranking_metrics(model) for model in result["models"]]
-    if legacy_cost_evidence(result):
-        for item in metrics:
-            item["cost"] = None
-    for model, item in zip(result["models"], metrics):
-        warmup = model.get("warmup_summary", {})
-        if warmup.get("requests", 0) and warmup.get("estimated_cost_usd") is None:
-            item["cost"] = None
-    live_metrics = [
-        item
-        for model, item in zip(result["models"], metrics)
-        if model.get("provider") != "mock"
-        and result.get("pricing_coverage", {}).get("summary", {}).get("billable") != 0
-    ]
-    timed = [
-        item
-        for item in live_metrics
-        if item["qualified"] and item["latency"] is not None and item["requests"]
-    ]
-    priced = [
-        item
-        for item in live_metrics
-        if item["qualified"]
-        and item["cost"] is not None
-        and item["requests"]
-        and not warnings
-    ]
+    metrics = _ranked_metrics(result)
+    live = _live_metrics(result, metrics)
+    mock_only = bool(metrics) and not live
+    qualified = [item for item in live if item["qualified"] and item["requests"]]
+    timed = [item for item in qualified if item["latency"] is not None]
+    priced = [item for item in qualified if item["cost"] is not None and not warnings]
+    candidates = [item for item in priced if item["latency"] is not None]
     lines = ["", "## Executive summary", "", f"- Decision: **{decision['state']}**."]
     if note := _mock_evidence_note(result):
         lines.append(f"- {note}")
-    mock_only = bool(metrics) and not live_metrics
-    if not mock_only:
-        lines.extend(f"- Blocking evidence: {warning}" for warning in warnings)
     if mock_only:
         passed = sum(item["qualified"] for item in metrics)
         lines.append(
             f"- Local tests: {passed}/{len(metrics)} models passed every selected test."
         )
-    elif timed:
-        fastest = min(timed, key=lambda item: item["latency"])
-        lines.append(
-            f"- Fastest: **{fastest['name']}** — "
-            f"{fastest['latency']:.3f}s mean latency."
-        )
     else:
-        lines.append("- Fastest: unavailable; no model passed every selected test.")
-    if not mock_only:
-        if warnings:
-            lines.append("- Cheapest: unavailable; resolve blocking evidence warnings.")
-        elif priced:
-            cheapest = min(priced, key=lambda item: item["cost"])
-            lines.append(
-                f"- Cheapest: **{cheapest['name']}** — ${cheapest['cost']:.6f} estimated total."
-            )
-        else:
-            lines.append(
-                "- Cheapest: unavailable; no priced model passed every selected test."
-            )
-    value_candidates = [item for item in priced if item["latency"] is not None]
-    if value_candidates:
-        min_latency = min(item["latency"] for item in value_candidates)
-        min_cost = min(item["cost"] for item in value_candidates)
-        for item in value_candidates:
-            speed = (
-                1.0
-                if item["latency"] == 0
-                else min_latency / item["latency"]
-                if min_latency > 0
-                else 0.0
-            )
-            cost = min_cost / item["cost"] if item["cost"] else 1.0
-            item["value_score"] = (item["reliability"] + speed + cost) / 3
-        best = max(value_candidates, key=lambda item: item["value_score"])
-        lines.append(
-            f"- Best value: **{best['name']}** — "
-            f"{best['value_score']:.0%} composite score."
-        )
-        lines.append(
-            f"- Recommended: **{best['name']}** — passed every selected test and "
-            "led the qualified value ranking."
-        )
-    elif mock_only:
-        lines.append("- Recommended: unavailable; mock results are local test data.")
-    elif warnings:
-        lines.extend(
-            [
-                "- Best value: unavailable; resolve blocking evidence warnings.",
-                "- Recommended: unavailable; evidence is incomplete.",
-            ]
-        )
-    else:
-        lines.append(
-            "- Best value: unavailable; no priced model passed every selected test."
-        )
-        lines.append(
-            "- Recommended: unavailable; no priced model passed every selected test."
-        )
-    excluded = [item for item in metrics if item["requests"] and not item["qualified"]]
-    if excluded:
-        details = "; ".join(
-            f"**{item['name']}** (failed: {', '.join(item['failed_tests'])})"
-            for item in excluded
-        )
-        lines.append(f"- Excluded from recommendations: {details}.")
-    total_cost = result.get("total_estimated_cost_usd")
-    priced_cost = result.get("priced_cost_usd")
-    if legacy_cost_evidence(result):
-        total_cost = priced_cost = None
-    unpriced_names = ", ".join(
-        model.get("name", model.get("model", "unknown"))
-        for model in result.get("unpriced_models", [])
+        lines.extend(f"- Blocking evidence: {warning}" for warning in warnings)
+        lines.extend([_fastest_line(timed), _cheapest_line(priced, warnings)])
+    lines.extend(
+        _value_lines(candidates) if candidates else _no_value_lines(mock_only, warnings)
     )
-    coverage_keys = {
-        key
-        for item in result.get("models", [])
-        for summary in ("summary", "warmup_summary")
-        for key in item.get(summary, {}).get("cost_coverage", {})
-    }
-    tier_unpriced = [
-        item
-        for item in result.get("models", [])
-        if any(
-            "unpriced_tier_requests" in item.get(summary, {}).get("cost_coverage", {})
-            for summary in ("summary", "warmup_summary")
-        )
-    ]
-    preset_unpriced = sum(map(has_openrouter_preset, tier_unpriced))
-    nitro_unpriced = any(has_openrouter_suffix(item, "nitro") for item in tier_unpriced)
-    openrouter_unpriced = any(map(on_openrouter, tier_unpriced))
-    unavailable_reason = (
-        "legacy cost completeness is unverified"
-        if legacy_cost_evidence(result)
-        else "missing usage prevents complete cost evidence"
-        if result.get("cost_coverage", {}).get("missing_usage_requests", 0)
-        else "unobserved retry usage prevents complete cost evidence"
-        if result.get("cost_coverage", {}).get("unobserved_retry_requests", 0)
-        else "no price is known for a model ID with `@preset/`, whose preset can "
-        "name a tier endpoint; no configured price lifts this, so use a model ID "
-        "without `@preset/`"
-        + (
-            ", and check the tier settings of the other models"
-            if preset_unpriced < len(tier_unpriced)
-            else ""
-        )
-        if preset_unpriced
-        else "no price is known for the service tier; the `:nitro` model suffix can "
-        "use a priority endpoint, so check it, any `service_tier`, `serviceTier` or "
-        "`speed`, and any tier endpoint in `provider.order` or `provider.only` "
-        "against `pricing_metadata.service_tier`"
-        if nitro_unpriced
-        else "no price is known for the service tier; check `service_tier`, "
-        "`serviceTier`, `speed` and any tier endpoint in `provider.order` or "
-        "`provider.only` against `pricing_metadata.service_tier`"
-        if openrouter_unpriced
-        else "no price is known for the service tier; check `service_tier`, "
-        "`serviceTier` or `speed` against `pricing_metadata.service_tier`"
-        if "unpriced_tier_requests" in coverage_keys
-        else "no price is known for cache writes with a longer lifetime; leave out "
-        "the `ttl` or `prompt_cache_retention`, or set a `user override` price with "
-        "the write rate for that lifetime"
-        if "unpriced_cache_lifetime_requests" in coverage_keys
-        else "1h cache writes cannot be priced at the bundled 5-minute write rate"
-        if "unpriced_one_hour_requests" in coverage_keys
-        else "one or more models lack pricing"
-    )
-    lines.append(
-        "- Estimated cost: "
-        + (
-            (
-                f"**${total_cost:.6f}** including warmups; partial because pricing is "
-                f"unknown for {unpriced_names}."
-                if result.get("cost_confidence") == "partial"
-                else f"**${total_cost:.6f}** including warmups."
-            )
-            if total_cost is not None
-            else (
-                f"unavailable; {unavailable_reason}. Known cost subtotal: "
-                f"**${priced_cost:.6f}** including warmups."
-                if priced_cost is not None
-                else f"unavailable; {unavailable_reason}."
-            )
-        )
-    )
+    lines.extend(_excluded_lines(metrics))
+    lines.append(_cost_line(result))
     if mock_only:
         lines.append(
             "- Next: create a provider config, then review --contract-check and --dry-run."
         )
     elif warnings:
         lines.append(f"- Next (no requests): {decision['safe_next_command']}")
-    if value_candidates:
+    if candidates:
         lines.extend(
             [
                 "",
@@ -879,8 +939,7 @@ def _failed_tests(model: dict[str, Any]) -> str:
     failed_profiles = [
         profile["name"]
         for profile in model.get("profiles", [])
-        if profile["summary"].get("failed", 0)
-        or profile["summary"].get("valid_output_rate", 1) < 1
+        if _profile_failed(profile["summary"], 1)
     ]
     if failed_profiles:
         return ", ".join(failed_profiles)
@@ -945,36 +1004,141 @@ def _markdown_pass_fail_dashboard(result: dict[str, Any]) -> list[str]:
     return lines
 
 
+_DIAGNOSTICS = (
+    (
+        "contract_only_failures",
+        "contract-only failure(s); the declared consumer accepted the response.",
+    ),
+    (
+        "consumer_rejections",
+        (
+            "consumer rejection(s); the declared consumer rejected the response "
+            "and the run failed."
+        ),
+    ),
+)
+
+
 def _contract_diagnostics(result: dict[str, Any]) -> list[str]:
-    diagnostics = []
+    return [
+        f"- {model['name']}/{profile['name'] if profile else 'config prompt'}: "
+        f"{summary[key]} {meaning}"
+        for model in result["models"]
+        for profile, summary in summary_entries(model)
+        for key, meaning in _DIAGNOSTICS
+        if summary.get(key)
+    ]
+
+
+def _profile_mode(result: dict[str, Any]) -> bool:
+    return any("profiles" in model for model in result["models"])
+
+
+def _table_entries(
+    result: dict[str, Any],
+) -> Iterator[tuple[list[str], dict[str, Any], float | None]]:
+    """The name cells, summary and cost of each results table row."""
+    profile_mode = _profile_mode(result)
+    legacy = legacy_cost_evidence(result)
     for model in result["models"]:
-        profiles = model.get("profiles", [])
-        entries = (
-            [(profile["name"], profile["summary"]) for profile in profiles]
-            if profiles
-            else [("config prompt", model.get("summary", {}))]
+        for entry in model["profiles"] if profile_mode else [model]:
+            names = [model["name"], entry["name"]] if profile_mode else [model["name"]]
+            summary = entry["summary"]
+            yield names, summary, None if legacy else summary["estimated_cost_usd"]
+
+
+def _timing_cells(
+    summary: dict[str, Any], cost: float | None, *percentiles: str
+) -> list[str]:
+    """The latency, TTFT, token rate and cost cells both tables end with."""
+    return [
+        *(format_seconds(summary["latency_seconds"][p]) for p in percentiles),
+        format_seconds(summary["ttft_seconds"]["p50"]),
+        _format_number(summary["output_tokens_per_second"]["p50"], 1),
+        _format_cost(cost),
+    ]
+
+
+def _markdown_table(result: dict[str, Any]) -> list[str]:
+    profile_mode = _profile_mode(result)
+    if profile_mode:
+        lines = [
+            "| Model | Profile | Quality | Success | Latency p95 | TTFT p50 | Tokens/s p50 | Est. cost |",
+            "|---|---|---:|---:|---:|---:|---:|---:|",
+        ]
+    else:
+        lines = [
+            "| Model | Success | Latency p50 | Latency p95 | TTFT p50 | Tokens/s p50 | Est. cost |",
+            "|---|---:|---:|---:|---:|---:|---:|",
+        ]
+    percentiles = ("p95",) if profile_mode else ("p50", "p95")
+    for names, summary, cost in _table_entries(result):
+        quality = [f"{summary['quality_score']:.0%}"] if profile_mode else []
+        cells = [
+            *names,
+            *quality,
+            f"{summary['success_rate']:.0%}",
+            *_timing_cells(summary, cost, *percentiles),
+        ]
+        lines.append(f"| {' | '.join(cells)} |")
+    return lines
+
+
+def _needs_coverage(summary: dict[str, Any]) -> bool:
+    return any(summary.get(status, 0) for status in ("undated", "unknown", "stale"))
+
+
+def _coverage_sentence(summary: dict[str, Any]) -> str:
+    return (
+        f"{summary.get('priced', 0)}/{summary.get('billable', 0)} "
+        "billable selected models have dated current pricing."
+    )
+
+
+def _exempt_lines(summary: dict[str, Any]) -> list[str]:
+    if not summary.get("exempt", 0):
+        return []
+    return [f"{summary['exempt']} mock fixture(s) are pricing-exempt."]
+
+
+def _unpriced_entry_lines(coverage: dict[str, Any]) -> list[str]:
+    from . import catalog as model_catalog
+
+    return [
+        f"- {entry['provider']}/{entry['model']}"
+        f"{model_catalog.model_name_suffix(entry, coverage['models'])} "
+        f"({entry['status']}): {entry['remediation']}"
+        for entry in coverage.get("models", [])
+        if entry.get("status") != "priced"
+    ]
+
+
+def _markdown_pricing(result: dict[str, Any]) -> list[str]:
+    lines = []
+    if warnings := result.get("pricing_warnings"):
+        lines.extend(["", "## Pricing warnings", ""])
+        lines.extend(
+            f"- {warning['provider']}/{warning['model']}: {warning['message']}"
+            for warning in warnings
         )
-        for name, summary in entries:
-            if summary.get("contract_only_failures"):
-                diagnostics.append(
-                    f"- {model['name']}/{name}: {summary['contract_only_failures']} contract-only failure(s); the declared consumer accepted the response."
-                )
-            if summary.get("consumer_rejections"):
-                diagnostics.append(
-                    f"- {model['name']}/{name}: {summary['consumer_rejections']} consumer rejection(s); the declared consumer rejected the response and the run failed."
-                )
-    return diagnostics
+    coverage = result.get("pricing_coverage", {})
+    summary = coverage.get("summary", {})
+    if _needs_coverage(summary):
+        lines.extend(["", "## Pricing coverage", "", _coverage_sentence(summary)])
+        lines.extend(_unpriced_entry_lines(coverage))
+        lines.extend(_exempt_lines(summary))
+    return lines
 
 
 def report(result: dict[str, Any]) -> str:
-    from . import catalog as model_catalog
-
-    profile_mode = any("profiles" in model for model in result["models"])
+    digest = result["prompt_sha256"][:12]
     prompt_label = (
-        f"**{result['prompt_name']}** (`{result['prompt_sha256'][:12]}`)"
+        f"**{result['prompt_name']}** (`{digest}`)"
         if result.get("prompt_name")
-        else f"`{result['prompt_sha256'][:12]}`"
+        else f"`{digest}`"
     )
+    note = _mock_evidence_note(result)
+    diagnostics = _contract_diagnostics(result)
     lines = [
         f"# {result['benchmark']}",
         "",
@@ -982,91 +1146,14 @@ def report(result: dict[str, Any]) -> str:
         f"Time: {result['timestamp']}  ",
         f"Prompt: {prompt_label}",
         "",
+        *([note, ""] if note else []),
+        *_markdown_table(result),
+        *_markdown_pricing(result),
+        *(["", "## Contract diagnostics", "", *diagnostics] if diagnostics else []),
+        "",
+        *_markdown_pass_fail_dashboard(result),
+        *executive_summary(result),
     ]
-    if note := _mock_evidence_note(result):
-        lines.extend([note, ""])
-    if profile_mode:
-        lines.extend(
-            [
-                "| Model | Profile | Quality | Success | Latency p95 | TTFT p50 | Tokens/s p50 | Est. cost |",
-                "|---|---|---:|---:|---:|---:|---:|---:|",
-            ]
-        )
-    else:
-        lines.extend(
-            [
-                "| Model | Success | Latency p50 | Latency p95 | TTFT p50 | Tokens/s p50 | Est. cost |",
-                "|---|---:|---:|---:|---:|---:|---:|",
-            ]
-        )
-    for model in result["models"]:
-        if profile_mode:
-            for profile in model["profiles"]:
-                summary = profile["summary"]
-                cost = (
-                    None
-                    if legacy_cost_evidence(result)
-                    else summary["estimated_cost_usd"]
-                )
-                token_rate = summary["output_tokens_per_second"]["p50"]
-                lines.append(
-                    f"| {model['name']} | {profile['name']} "
-                    f"| {summary['quality_score']:.0%} "
-                    f"| {summary['success_rate']:.0%} "
-                    f"| {format_seconds(summary['latency_seconds']['p95'])} "
-                    f"| {format_seconds(summary['ttft_seconds']['p50'])} "
-                    f"| {'n/a' if token_rate is None else f'{token_rate:.1f}'} "
-                    f"| {'n/a' if cost is None else f'${cost:.6f}'} |"
-                )
-            continue
-        summary = model["summary"]
-        cost = None if legacy_cost_evidence(result) else summary["estimated_cost_usd"]
-        token_rate = summary["output_tokens_per_second"]["p50"]
-        token_rate_text = "n/a" if token_rate is None else f"{token_rate:.1f}"
-        cost_text = "n/a" if cost is None else f"${cost:.6f}"
-        lines.append(
-            f"| {model['name']} | {summary['success_rate']:.0%} "
-            f"| {format_seconds(summary['latency_seconds']['p50'])} "
-            f"| {format_seconds(summary['latency_seconds']['p95'])} "
-            f"| {format_seconds(summary['ttft_seconds']['p50'])} "
-            f"| {token_rate_text} | {cost_text} |"
-        )
-    if result.get("pricing_warnings"):
-        lines.extend(["", "## Pricing warnings", ""])
-        for warning in result["pricing_warnings"]:
-            lines.append(
-                f"- {warning['provider']}/{warning['model']}: {warning['message']}"
-            )
-    coverage = result.get("pricing_coverage", {})
-    summary = coverage.get("summary", {})
-    if any(summary.get(status, 0) for status in ("undated", "unknown", "stale")):
-        lines.extend(
-            [
-                "",
-                "## Pricing coverage",
-                "",
-                (
-                    f"{summary.get('priced', 0)}/{summary.get('billable', 0)} "
-                    "billable selected models have dated current pricing."
-                ),
-            ]
-        )
-        for entry in coverage.get("models", []):
-            if entry.get("status") == "priced":
-                continue
-            lines.append(
-                f"- {entry['provider']}/{entry['model']}"
-                f"{model_catalog.model_name_suffix(entry, coverage['models'])} "
-                f"({entry['status']}): {entry['remediation']}"
-            )
-        if summary.get("exempt", 0):
-            lines.append(f"{summary['exempt']} mock fixture(s) are pricing-exempt.")
-    diagnostics = _contract_diagnostics(result)
-    if diagnostics:
-        lines.extend(["", "## Contract diagnostics", ""])
-        lines.extend(diagnostics)
-    lines.extend(["", *_markdown_pass_fail_dashboard(result)])
-    lines.extend(executive_summary(result))
     return "\n".join(lines) + "\n"
 
 
@@ -1103,101 +1190,65 @@ def _terminal_table(
     return lines
 
 
+_CONSOLE_HEADERS = ["Model", "Valid", "Latency p50", "Latency p95"]
+_CONSOLE_PROFILE_HEADERS = ["Model", "Profile", "Quality", "Reliable", "Latency p95"]
+_CONSOLE_TAIL_HEADERS = ["TTFT p50", "Tok/s", "Est. cost"]
+_GREEN, _YELLOW, _RED = "\x1b[32m", "\x1b[33m", "\x1b[31m"
+
+
+def _console_table(result: dict[str, Any], color: bool) -> list[str]:
+    """The results table, each row coloured by its reliability."""
+    profile_mode = _profile_mode(result)
+    percentiles = ("p95",) if profile_mode else ("p50", "p95")
+    rows = []
+    colors = []
+    for names, summary, cost in _table_entries(result):
+        reliability = summary.get("valid_output_rate", summary["success_rate"])
+        quality = [f"{summary.get('quality_score', 0):.0%}"] if profile_mode else []
+        rows.append(
+            [
+                *names,
+                *quality,
+                f"{reliability:.0%}",
+                *_timing_cells(summary, cost, *percentiles),
+            ]
+        )
+        if color:
+            colors.append(
+                _GREEN if reliability == 1 else _YELLOW if reliability > 0 else _RED
+            )
+    headers = _CONSOLE_PROFILE_HEADERS if profile_mode else _CONSOLE_HEADERS
+    return _terminal_table([*headers, *_CONSOLE_TAIL_HEADERS], rows, colors)
+
+
+def _console_dashboard(result: dict[str, Any], color: bool) -> list[str]:
+    rows = _pass_fail_rows(result)
+    colors = [_GREEN if row[1] == "PASS" else _RED for row in rows] if color else None
+    return _terminal_table(["Model", "Result", "Failed tests"], rows, colors)
+
+
+def _decision_lines(decision: dict[str, Any], baseline_failed: bool) -> list[str]:
+    state = decision.get("state", "unknown")
+    exit_code = 0 if state == "pass" else constants.EXIT_CODES.get(state, 1)
+    if baseline_failed:
+        state, exit_code = f"{state}; baseline comparison: fail", 1
+    lines = [f"Decision: {state} (exit {exit_code})"]
+    if warnings := decision.get("blocking_warnings", []):
+        return [*lines, "Blocking warnings:", *[f"- {item}" for item in warnings]]
+    return [*lines, "Blocking warnings: none."]
+
+
 def console_report(
     result: dict[str, Any], color: bool = False, *, baseline_failed: bool = False
 ) -> str:
     """`baseline_failed`: the comparison with `--baseline` sets the exit code."""
-    profile_mode = any("profiles" in model for model in result["models"])
-    rows: list[list[str]] = []
-    statuses: list[float] = []
-    if profile_mode:
-        headers = [
-            "Model",
-            "Profile",
-            "Quality",
-            "Reliable",
-            "Latency p95",
-            "TTFT p50",
-            "Tok/s",
-            "Est. cost",
-        ]
-        for model in result["models"]:
-            for profile in model["profiles"]:
-                summary = profile["summary"]
-                cost = (
-                    None
-                    if legacy_cost_evidence(result)
-                    else summary["estimated_cost_usd"]
-                )
-                rate = summary["output_tokens_per_second"]["p50"]
-                reliability = summary.get("valid_output_rate", summary["success_rate"])
-                rows.append(
-                    [
-                        model["name"],
-                        profile["name"],
-                        f"{summary.get('quality_score', 0):.0%}",
-                        f"{reliability:.0%}",
-                        format_seconds(summary["latency_seconds"]["p95"]),
-                        format_seconds(summary["ttft_seconds"]["p50"]),
-                        "n/a" if rate is None else f"{rate:.1f}",
-                        "n/a" if cost is None else f"${cost:.6f}",
-                    ]
-                )
-                statuses.append(reliability)
-    else:
-        headers = [
-            "Model",
-            "Valid",
-            "Latency p50",
-            "Latency p95",
-            "TTFT p50",
-            "Tok/s",
-            "Est. cost",
-        ]
-        for model in result["models"]:
-            summary = model["summary"]
-            cost = (
-                None if legacy_cost_evidence(result) else summary["estimated_cost_usd"]
-            )
-            rate = summary["output_tokens_per_second"]["p50"]
-            rows.append(
-                [
-                    model["name"],
-                    f"{summary.get('valid_output_rate', summary['success_rate']):.0%}",
-                    format_seconds(summary["latency_seconds"]["p50"]),
-                    format_seconds(summary["latency_seconds"]["p95"]),
-                    format_seconds(summary["ttft_seconds"]["p50"]),
-                    "n/a" if rate is None else f"{rate:.1f}",
-                    "n/a" if cost is None else f"${cost:.6f}",
-                ]
-            )
-            statuses.append(summary.get("valid_output_rate", summary["success_rate"]))
-
-    colors = None
-    if color:
-        colors = [
-            "\x1b[32m" if status == 1 else "\x1b[33m" if status > 0 else "\x1b[31m"
-            for status in statuses
-        ]
 
     def section(title: str) -> str:
         text = f"=== {title} ==="
         return f"\x1b[1;36m{text}\x1b[0m" if color else text
 
+    table = _console_table(result, color)
     decision = build_decision(result)
-    state = decision.get("state", "unknown")
-    exit_code = 0 if state == "pass" else constants.EXIT_CODES.get(state, 1)
-    if baseline_failed:
-        state, exit_code = f"{state}; baseline comparison: fail", 1
-    warnings = decision.get("blocking_warnings", [])
-    decision_lines = [f"Decision: {state} (exit {exit_code})"]
-    if warnings:
-        decision_lines.extend(
-            ["Blocking warnings:", *[f"- {warning}" for warning in warnings]]
-        )
-    else:
-        decision_lines.append("Blocking warnings: none.")
-
     mock_note = _mock_evidence_note(result)
     lines = [
         f"\x1b[1m{result['benchmark']}\x1b[0m" if color else result["benchmark"],
@@ -1206,34 +1257,22 @@ def console_report(
         "",
         *([mock_note, ""] if mock_note else []),
         section("RESULTS"),
-        *_terminal_table(headers, rows, colors),
+        *table,
         "",
         section("QUALITY GATE"),
         "Pass/fail dashboard",
-        *_terminal_table(
-            ["Model", "Result", "Failed tests"],
-            _pass_fail_rows(result),
-            [
-                "\x1b[32m" if row[1] == "PASS" else "\x1b[31m"
-                for row in _pass_fail_rows(result)
-            ]
-            if color
-            else None,
-        ),
+        *_console_dashboard(result, color),
         "",
         section("DECISION"),
-        *decision_lines,
+        *_decision_lines(decision, baseline_failed),
         "",
         section("EXECUTIVE SUMMARY"),
     ]
-    diagnostics = _contract_diagnostics(result)
-    if diagnostics:
+    if diagnostics := _contract_diagnostics(result):
         lines.extend(["", section("CONTRACT DIAGNOSTICS"), *diagnostics])
-    for line in executive_summary(result)[3:]:
-        if not line:
-            lines.append("")
-            continue
-        lines.append(line.replace("**", ""))
+    lines.extend(
+        line.replace("**", "") for line in executive_summary(result, decision)[3:]
+    )
     return "\n".join(lines) + "\n"
 
 
@@ -1255,7 +1294,7 @@ def _old_row_note(verdict: dict[str, Any]) -> str:
 
 
 def retirement_phrase(verdict: dict[str, Any]) -> str:
-    status = verdict["status"]
+    status: str = verdict["status"]
     if status in {"retired", "retiring"}:
         when = verdict.get("retirement_date", "(date not recorded)")
         replacement = verdict.get("replacement")
@@ -1912,21 +1951,10 @@ def format_dry_run_plan(plan: dict[str, Any], today: date | None = None) -> str:
             for warning in plan["configuration_warnings"]
         )
     summary = coverage.get("summary", {})
-    if any(summary.get(status, 0) for status in ("undated", "unknown", "stale")):
-        lines.append(
-            "Pricing coverage: "
-            f"{summary.get('priced', 0)}/{summary.get('billable', 0)} billable "
-            "selected models have dated current pricing."
-        )
-        if summary.get("exempt", 0):
-            lines.append(f"{summary['exempt']} mock fixture(s) are pricing-exempt.")
-        lines.extend(
-            f"- {entry['provider']}/{entry['model']}"
-            f"{model_catalog.model_name_suffix(entry, coverage['models'])} ({entry['status']}): "
-            f"{entry['remediation']}"
-            for entry in coverage.get("models", [])
-            if entry.get("status") != "priced"
-        )
+    if _needs_coverage(summary):
+        lines.append(f"Pricing coverage: {_coverage_sentence(summary)}")
+        lines.extend(_exempt_lines(summary))
+        lines.extend(_unpriced_entry_lines(coverage))
     retirements = plan.get("retirements", {})
     summary_counts = retirements.get("summary", {})
     verdicts = (

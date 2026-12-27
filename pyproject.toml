@@ -110,7 +110,6 @@ module = [
   "llm_preflight.mcp",
   "llm_preflight.migrate",
   "llm_preflight.model_data",
-  "llm_preflight.reporting",
   "llm_preflight.retirement_pr",
   "llm_preflight.scan.calls",
   "llm_preflight.security",

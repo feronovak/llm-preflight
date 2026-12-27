@@ -1,4 +1,4 @@
-"""Check a configuration without a provider request."""
+"""Check a configuration without a generation request."""
 
 from __future__ import annotations
 

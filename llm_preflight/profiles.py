@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import math
 import re
+from collections.abc import Callable
 from decimal import Decimal, InvalidOperation
 from typing import Any, NoReturn
 
@@ -298,6 +299,27 @@ def select_profiles(selector: str) -> list[dict[str, Any]]:
     return [profile for profile in BUILTIN_PROFILES if profile["name"] in requested]
 
 
+# The evaluator types that read the response as JSON.
+_JSON_EVALUATORS = frozenset(
+    {
+        "json_subset",
+        "json_set",
+        "json_schema",
+        "json_object",
+        "json_array",
+        "exact_count",
+    }
+)
+# Each `consumer` a validation can name, and the parsing policy it stands for.
+CONSUMER_PARSERS = {
+    "raw_json": "raw_json",
+    "fenced_ok": "single_fenced_block",
+    "prose_tolerant": "prose_tolerant",
+    "first_fenced_block": "first_fenced_block",
+    "first_json_value": "first_json_value",
+}
+
+
 def json_parsing_policy(evaluator: dict[str, Any]) -> str | None:
     """Return the response contract used by a structured evaluator."""
     if evaluator.get("type") == "all":
@@ -307,14 +329,7 @@ def json_parsing_policy(evaluator: dict[str, Any]) -> str | None:
             if (policy := json_parsing_policy(child))
         }
         return policies.pop() if len(policies) == 1 else None
-    if evaluator.get("type") not in {
-        "json_subset",
-        "json_set",
-        "json_schema",
-        "json_object",
-        "json_array",
-        "exact_count",
-    }:
+    if evaluator.get("type") not in _JSON_EVALUATORS:
         return None
     return "single_fenced_block" if evaluator.get("allow_fenced_json") else "raw_json"
 
@@ -400,9 +415,78 @@ def fenced_blocks(text: str) -> list[str]:
     return [block.strip() for block in _FENCED_BLOCK.findall(text)]
 
 
-def _load_json_response(
-    response: str, parsing_policy: str
-) -> tuple[Any | None, str | None]:
+# A parsed value and no error, or no value and why the response was refused.
+_Loaded = tuple[Any | None, str | None]
+
+
+def _single_fenced_block(decoder: json.JSONDecoder, response: str) -> _Loaded:
+    blocks = fenced_blocks(response)
+    if len(blocks) == 1:
+        try:
+            return decoder.decode(blocks[0]), None
+        except RecursionError:
+            return None, "invalid JSON"
+        except ValueError:
+            pass
+    return None, "invalid JSON (expected raw JSON or exactly one fenced JSON block)"
+
+
+def _first_fenced_block(decoder: json.JSONDecoder, response: str) -> _Loaded:
+    blocks = fenced_blocks(response)
+    if blocks:
+        try:
+            return decoder.decode(blocks[0]), None
+        except (RecursionError, ValueError):
+            pass
+    return None, "invalid JSON (expected raw JSON or a fenced JSON block)"
+
+
+def _prose_tolerant(decoder: json.JSONDecoder, response: str) -> _Loaded:
+    values = []
+    index = 0
+    while index < len(response):
+        character = response[index]
+        if character not in "{[":
+            index += 1
+            continue
+        try:
+            value, end = decoder.raw_decode(response[index:])
+        except RecursionError:
+            return None, "invalid JSON"
+        except ValueError:
+            index = _skip_invalid_json_candidate(response, index)
+            continue
+        values.append(value)
+        index += end
+    if len(values) == 1:
+        return values[0], None
+    return None, "invalid JSON (expected exactly one JSON value in prose)"
+
+
+def _first_json_value(decoder: json.JSONDecoder, response: str) -> _Loaded:
+    index = 0
+    while index < len(response):
+        character = response[index]
+        if character not in "{[":
+            index += 1
+            continue
+        try:
+            return decoder.raw_decode(response[index:])[0], None
+        except (RecursionError, ValueError):
+            index = _skip_invalid_json_candidate(response, index)
+    return None, "invalid JSON (expected a JSON value in prose)"
+
+
+# What each parsing policy tries once the whole response is not JSON.
+_FALLBACKS: dict[str, Callable[[json.JSONDecoder, str], _Loaded]] = {
+    "single_fenced_block": _single_fenced_block,
+    "first_fenced_block": _first_fenced_block,
+    "prose_tolerant": _prose_tolerant,
+    "first_json_value": _first_json_value,
+}
+
+
+def _load_json_response(response: str, parsing_policy: str) -> _Loaded:
     if _exceeds_json_nesting_limit(response):
         return None, "invalid JSON"
     decoder = json.JSONDecoder(
@@ -416,64 +500,16 @@ def _load_json_response(
         return None, "invalid JSON"
     except ValueError:
         pass
-    if parsing_policy == "single_fenced_block":
-        blocks = fenced_blocks(response)
-        if len(blocks) == 1:
-            try:
-                return decoder.decode(blocks[0]), None
-            except RecursionError:
-                return None, "invalid JSON"
-            except ValueError:
-                pass
-        return None, "invalid JSON (expected raw JSON or exactly one fenced JSON block)"
-    if parsing_policy == "first_fenced_block":
-        blocks = fenced_blocks(response)
-        if blocks:
-            try:
-                return decoder.decode(blocks[0]), None
-            except (RecursionError, ValueError):
-                pass
-        return None, "invalid JSON (expected raw JSON or a fenced JSON block)"
-    if parsing_policy == "prose_tolerant":
-        values = []
-        index = 0
-        while index < len(response):
-            character = response[index]
-            if character not in "{[":
-                index += 1
-                continue
-            try:
-                value, end = decoder.raw_decode(response[index:])
-            except RecursionError:
-                return None, "invalid JSON"
-            except ValueError:
-                index = _skip_invalid_json_candidate(response, index)
-                continue
-            values.append(value)
-            index += end
-        if len(values) == 1:
-            return values[0], None
-        return None, "invalid JSON (expected exactly one JSON value in prose)"
-    if parsing_policy == "first_json_value":
-        index = 0
-        while index < len(response):
-            character = response[index]
-            if character not in "{[":
-                index += 1
-                continue
-            try:
-                return decoder.raw_decode(response[index:])[0], None
-            except (RecursionError, ValueError):
-                index = _skip_invalid_json_candidate(response, index)
-        return None, "invalid JSON (expected a JSON value in prose)"
-    return None, "invalid JSON"
+    fallback = _FALLBACKS.get(parsing_policy)
+    return fallback(decoder, response) if fallback else (None, "invalid JSON")
 
 
 def _structured_parsing_policy(evaluator: dict[str, Any]) -> str:
-    return evaluator.get(
+    policy: str = evaluator.get(
         "parsing_policy",
         "single_fenced_block" if evaluator.get("allow_fenced_json") else "raw_json",
     )
+    return policy
 
 
 def _with_consumer_parser(evaluator: dict[str, Any], consumer: str) -> dict[str, Any]:
@@ -483,21 +519,8 @@ def _with_consumer_parser(evaluator: dict[str, Any], consumer: str) -> dict[str,
             _with_consumer_parser(child, consumer)
             for child in copied.get("evaluators", [])
         ]
-    elif copied.get("type") in {
-        "json_subset",
-        "json_set",
-        "json_schema",
-        "json_object",
-        "json_array",
-        "exact_count",
-    }:
-        copied["parsing_policy"] = {
-            "raw_json": "raw_json",
-            "fenced_ok": "single_fenced_block",
-            "prose_tolerant": "prose_tolerant",
-            "first_fenced_block": "first_fenced_block",
-            "first_json_value": "first_json_value",
-        }[consumer]
+    elif copied.get("type") in _JSON_EVALUATORS:
+        copied["parsing_policy"] = CONSUMER_PARSERS[consumer]
     return copied
 
 
@@ -526,186 +549,179 @@ def normalize_golden(value: str) -> str:
     return value.strip().casefold()
 
 
+# A check reads one response and returns why it fails, or None when it passes.
+_Check = Callable[[str, dict[str, Any]], str | None]
+
+
+def _nonempty(response: str, evaluator: dict[str, Any]) -> str | None:
+    return None if response.strip() else "empty response"
+
+
+def _exact(response: str, evaluator: dict[str, Any]) -> str | None:
+    expected = str(evaluator["expected"]).strip().casefold()
+    return None if response.strip().casefold() == expected else "exact match failed"
+
+
+def _golden(response: str, evaluator: dict[str, Any]) -> str | None:
+    golden_value = str(evaluator["expected"])
+    if normalize_golden(response) == normalize_golden(golden_value):
+        return None
+    return "golden answer did not match"
+
+
+def _contains(response: str, evaluator: dict[str, Any]) -> str | None:
+    expected = evaluator["contains"]
+    if expected and expected in response:
+        return None
+    return f"response did not contain {expected!r}"
+
+
+def _regex(response: str, evaluator: dict[str, Any]) -> str | None:
+    pattern = evaluator["regex"]
+    if re.search(pattern, response) is not None:
+        return None
+    return f"response did not match regex {pattern!r}"
+
+
+def _on_json(judge: Callable[[Any, dict[str, Any]], str | None]) -> _Check:
+    """A check that parses the response first and judges the parsed value."""
+
+    def check(response: str, evaluator: dict[str, Any]) -> str | None:
+        parsed, parse_error = _load_json_response(
+            response, _structured_parsing_policy(evaluator)
+        )
+        return parse_error or judge(parsed, evaluator)
+
+    return check
+
+
+def _json_subset(parsed: Any, evaluator: dict[str, Any]) -> str | None:
+    expected = evaluator["expected"]
+    if isinstance(parsed, dict) and all(
+        parsed.get(key) == value for key, value in expected.items()
+    ):
+        return None
+    return "required JSON fields did not match"
+
+
+def _canonical(values: list[Any]) -> set[str]:
+    return {json.dumps(value, sort_keys=True) for value in values}
+
+
+def _json_set(parsed: Any, evaluator: dict[str, Any]) -> str | None:
+    actual = parsed.get(evaluator["key"]) if isinstance(parsed, dict) else None
+    expected = evaluator["expected"]
+    if (
+        isinstance(actual, list)
+        and len(actual) == len(_canonical(actual))
+        and _canonical(actual) == _canonical(expected)
+    ):
+        return None
+    return "JSON set did not match"
+
+
+def _json_schema(parsed: Any, evaluator: dict[str, Any]) -> str | None:
+    return _validate_json_schema(parsed, evaluator["schema"])
+
+
+def _json_object(parsed: Any, evaluator: dict[str, Any]) -> str | None:
+    return None if isinstance(parsed, dict) else "response must be a JSON object"
+
+
+def _json_array(parsed: Any, evaluator: dict[str, Any]) -> str | None:
+    return None if isinstance(parsed, list) else "response must be a JSON array"
+
+
+def _exact_count(parsed: Any, evaluator: dict[str, Any]) -> str | None:
+    if error := _json_array(parsed, evaluator):
+        return error
+    if len(parsed) == int(evaluator["expected"]):
+        return None
+    return f"JSON array must contain exactly {evaluator['expected']} items"
+
+
+def _no_markdown(response: str, evaluator: dict[str, Any]) -> str | None:
+    if re.search(r"```|^\s*(?:#{1,6}\s|[-*+]\s|\d+\.\s)", response, re.MULTILINE):
+        return "response contained Markdown formatting"
+    return None
+
+
+def _allowed_values(response: str, evaluator: dict[str, Any]) -> str | None:
+    normalized = response.strip().casefold()
+    if normalized in {str(value).strip().casefold() for value in evaluator["values"]}:
+        return None
+    return "response was not an allowed value"
+
+
+def _max_chars(response: str, evaluator: dict[str, Any]) -> str | None:
+    maximum = int(evaluator["maximum"])
+    if len(response) <= maximum:
+        return None
+    return f"response exceeded {maximum} characters"
+
+
+def _within_tolerance(actual: float, evaluator: dict[str, Any]) -> str | None:
+    expected = float(evaluator["expected"])
+    if abs(actual - expected) <= float(evaluator.get("tolerance", 0)):
+        return None
+    return "numeric answer outside tolerance"
+
+
+def _numeric(response: str, evaluator: dict[str, Any]) -> str | None:
+    try:
+        actual = float(response.strip().replace(",", ""))
+    except ValueError:
+        return "not a numeric answer"
+    return _within_tolerance(actual, evaluator)
+
+
+def _numeric_answer(response: str, evaluator: dict[str, Any]) -> str | None:
+    normalized = response.strip().replace(",", "")
+    if not re.fullmatch(r"[-+]?\d+(?:\.\d+)?", normalized):
+        return "not a numeric answer"
+    return _within_tolerance(float(normalized), evaluator)
+
+
+# `all` is not here: it returns the record of the child that fails.
+_CHECKS: dict[str, _Check] = {
+    "nonempty": _nonempty,
+    "exact": _exact,
+    "golden": _golden,
+    "contains": _contains,
+    "regex": _regex,
+    "json_subset": _on_json(_json_subset),
+    "json_set": _on_json(_json_set),
+    "json_schema": _on_json(_json_schema),
+    "json_object": _on_json(_json_object),
+    "json_array": _on_json(_json_array),
+    "exact_count": _on_json(_exact_count),
+    "no_markdown": _no_markdown,
+    "allowed_values": _allowed_values,
+    "max_chars": _max_chars,
+    "numeric": _numeric,
+    "numeric_answer": _numeric_answer,
+}
+
+
+def _record(error: str | None) -> dict[str, Any]:
+    valid = error is None
+    return {"score": 1.0 if valid else 0.0, "valid": valid, "error": error}
+
+
 def evaluate_response(response: str, evaluator: dict[str, Any]) -> dict[str, Any]:
     if not response.strip():
-        return {"score": 0.0, "valid": False, "error": "empty response"}
+        return _record("empty response")
     evaluator_type = evaluator["type"]
     if evaluator_type == "all":
         for child in evaluator["evaluators"]:
             result = evaluate_response(response, child)
             if not result["valid"]:
                 return result
-        return {"score": 1.0, "valid": True, "error": None}
-    if evaluator_type == "nonempty":
-        valid = bool(response.strip())
-        return {
-            "score": 1.0 if valid else 0.0,
-            "valid": valid,
-            "error": None if valid else "empty response",
-        }
-    if evaluator_type == "exact":
-        valid = (
-            response.strip().casefold() == str(evaluator["expected"]).strip().casefold()
-        )
-        return {
-            "score": 1.0 if valid else 0.0,
-            "valid": valid,
-            "error": None if valid else "exact match failed",
-        }
-    if evaluator_type == "golden":
-        golden_value = str(evaluator["expected"])
-        valid = normalize_golden(response) == normalize_golden(golden_value)
-        return {
-            "score": 1.0 if valid else 0.0,
-            "valid": valid,
-            "error": None if valid else "golden answer did not match",
-        }
-    if evaluator_type == "contains":
-        expected = evaluator["contains"]
-        valid = bool(expected) and expected in response
-        return {
-            "score": 1.0 if valid else 0.0,
-            "valid": valid,
-            "error": None if valid else f"response did not contain {expected!r}",
-        }
-    if evaluator_type == "regex":
-        pattern = evaluator["regex"]
-        valid = re.search(pattern, response) is not None
-        return {
-            "score": 1.0 if valid else 0.0,
-            "valid": valid,
-            "error": None if valid else f"response did not match regex {pattern!r}",
-        }
-    if evaluator_type == "json_subset":
-        parsed, parse_error = _load_json_response(
-            response, _structured_parsing_policy(evaluator)
-        )
-        if parse_error:
-            return {"score": 0.0, "valid": False, "error": parse_error}
-        expected = evaluator["expected"]
-        valid = isinstance(parsed, dict) and all(
-            parsed.get(key) == value for key, value in expected.items()
-        )
-        return {
-            "score": 1.0 if valid else 0.0,
-            "valid": valid,
-            "error": None if valid else "required JSON fields did not match",
-        }
-    if evaluator_type == "json_set":
-        parsed, parse_error = _load_json_response(
-            response, _structured_parsing_policy(evaluator)
-        )
-        if parse_error:
-            return {"score": 0.0, "valid": False, "error": parse_error}
-        actual = parsed.get(evaluator["key"]) if isinstance(parsed, dict) else None
-        expected = evaluator["expected"]
-        canonical = lambda values: {
-            json.dumps(value, sort_keys=True) for value in values
-        }
-        valid = (
-            isinstance(actual, list)
-            and len(actual) == len(canonical(actual))
-            and canonical(actual) == canonical(expected)
-        )
-        return {
-            "score": 1.0 if valid else 0.0,
-            "valid": valid,
-            "error": None if valid else "JSON set did not match",
-        }
-    if evaluator_type == "json_schema":
-        parsed, parse_error = _load_json_response(
-            response, _structured_parsing_policy(evaluator)
-        )
-        if parse_error:
-            return {"score": 0.0, "valid": False, "error": parse_error}
-        error = _validate_json_schema(parsed, evaluator["schema"])
-        valid = error is None
-        return {
-            "score": 1.0 if valid else 0.0,
-            "valid": valid,
-            "error": error,
-        }
-    if evaluator_type in {"json_object", "json_array", "exact_count"}:
-        parsed, parse_error = _load_json_response(
-            response, _structured_parsing_policy(evaluator)
-        )
-        if parse_error:
-            return {"score": 0.0, "valid": False, "error": parse_error}
-        if evaluator_type == "json_object":
-            valid = isinstance(parsed, dict)
-            error = "response must be a JSON object"
-        else:
-            if not isinstance(parsed, list):
-                return {
-                    "score": 0.0,
-                    "valid": False,
-                    "error": "response must be a JSON array",
-                }
-            if evaluator_type == "json_array":
-                valid = True
-                error = None
-            else:
-                valid = len(parsed) == int(evaluator["expected"])
-                error = f"JSON array must contain exactly {evaluator['expected']} items"
-        return {
-            "score": 1.0 if valid else 0.0,
-            "valid": valid,
-            "error": None if valid else error,
-        }
-    if evaluator_type == "no_markdown":
-        valid = (
-            re.search(r"```|^\s*(?:#{1,6}\s|[-*+]\s|\d+\.\s)", response, re.MULTILINE)
-            is None
-        )
-        return {
-            "score": 1.0 if valid else 0.0,
-            "valid": valid,
-            "error": None if valid else "response contained Markdown formatting",
-        }
-    if evaluator_type == "allowed_values":
-        normalized = response.strip().casefold()
-        valid = normalized in {
-            str(value).strip().casefold() for value in evaluator["values"]
-        }
-        return {
-            "score": 1.0 if valid else 0.0,
-            "valid": valid,
-            "error": None if valid else "response was not an allowed value",
-        }
-    if evaluator_type == "max_chars":
-        maximum = int(evaluator["maximum"])
-        valid = len(response) <= maximum
-        return {
-            "score": 1.0 if valid else 0.0,
-            "valid": valid,
-            "error": None if valid else f"response exceeded {maximum} characters",
-        }
-    if evaluator_type == "numeric":
-        try:
-            actual = float(response.strip().replace(",", ""))
-        except ValueError:
-            return {"score": 0.0, "valid": False, "error": "not a numeric answer"}
-        valid = abs(actual - float(evaluator["expected"])) <= float(
-            evaluator.get("tolerance", 0)
-        )
-        return {
-            "score": 1.0 if valid else 0.0,
-            "valid": valid,
-            "error": None if valid else "numeric answer outside tolerance",
-        }
-    if evaluator_type == "numeric_answer":
-        normalized = response.strip().replace(",", "")
-        if not re.fullmatch(r"[-+]?\d+(?:\.\d+)?", normalized):
-            return {"score": 0.0, "valid": False, "error": "not a numeric answer"}
-        expected = float(evaluator["expected"])
-        tolerance = float(evaluator.get("tolerance", 0))
-        valid = abs(float(normalized) - expected) <= tolerance
-        return {
-            "score": 1.0 if valid else 0.0,
-            "valid": valid,
-            "error": None if valid else "numeric answer outside tolerance",
-        }
-    raise ValueError(f"unknown evaluator type {evaluator_type!r}")
+        return _record(None)
+    check = _CHECKS.get(evaluator_type)
+    if check is None:
+        raise ValueError(f"unknown evaluator type {evaluator_type!r}")
+    return _record(check(response, evaluator))
 
 
 def _json_value_equal(left: Any, right: Any) -> bool:
@@ -725,7 +741,8 @@ def _json_value_equal(left: Any, right: Any) -> bool:
     return type(left) is type(right) and left == right
 
 
-def _validate_json_schema(
+# Flat ordered checks, not split: the first that fails is the error a user sees.
+def _validate_json_schema(  # noqa: C901, PLR0911, PLR0912
     value: Any, schema: dict[str, Any], path: str = ""
 ) -> str | None:
     expected_type = schema.get("type")

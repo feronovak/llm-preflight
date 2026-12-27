@@ -351,8 +351,8 @@ replace any argument, so nothing in that call is then more than `may_break`. The
 same holds for a `**kwargs` that cannot be read, which may hold an `extra_body`. A name or `**kwargs` is read when the same function, or the
 module as above, binds it once to a literal; if it may change afterwards, is held under a second name or is
 handed to other code, nothing from it is more than `may_break`. A list copy made
-with `[*name]`, `name.copy()` or `+` shares its messages, so storing it under a
-name or handing it on counts as a second name.
+with `[*name]`, `name.copy()`, `+` or `*` (`name * 2`) shares its messages, so
+storing it under a name or handing it on counts as a second name.
 
 A model's behaviour row has a review date. More than 30 days after it, the row
 never clears a call: a call that would be `ok` or `swap_only` is `needs_review`,

@@ -2629,6 +2629,12 @@ def _trimmed(change):
         "t = h + [q]\nclient.messages.create(model='claude-sonnet-5-6', messages=t)",
         "t: list = [*h]\nt[-1]['role'] = 'user'",
         "d = {'m': [*h]}\nd['m'][-1]['role'] = 'user'",
+        "t = h * 1\nt[-1]['role'] = 'user'",
+        "t = 1 * h\nt[-1]['role'] = 'user'",
+        "t = [*h] * 1\nt[-1]['role'] = 'user'",
+        "for m in h * 1:\n    m['role'] = 'user'",
+        "t = h * 1\nprint(len(t))",
+        "change(h * 1)",
     ],
 )
 def test_a_stored_copy_is_never_a_certain_break(tmp_path, change):
@@ -2643,6 +2649,9 @@ def test_a_stored_copy_is_never_a_certain_break(tmp_path, change):
     [
         "client.messages.create(model=MODEL, messages=[*h, q])",
         "h2 = [*h2, q]",
+        "client.messages.create(model=MODEL, messages=h * 1)",
+        "client.messages.create(model=MODEL, messages=2 * h)",
+        "print(h * 2)",
     ],
 )
 def test_a_copy_that_leaves_the_messages_alone_keeps_the_break(tmp_path, change):
@@ -2656,9 +2665,10 @@ def test_a_copy_that_leaves_the_messages_alone_keeps_the_break(tmp_path, change)
     "change",
     [
         "t = h + [q]" + " + [q]" * 1000,  # 3.11 cannot parse 3000
+        "t = h" + " * 1" * 1000,
         "t = q + h\nfor m in h:\n    print(m)\nm = h + []\nm[0] = q",
     ],
-    ids=["long-concatenation", "name-reused"],
+    ids=["long-concatenation", "long-repetition", "name-reused"],
 )
 def test_a_copy_of_any_shape_is_judged(tmp_path, change):
     site = _judged(tmp_path, _trimmed(change))
@@ -2717,13 +2727,35 @@ def test_a_copy_of_a_dict_leaves_its_break_certain(tmp_path, use):
     assert _effects(site) == {"sampling_parameters": "breaks"}
 
 
-@pytest.mark.parametrize("copy", ["h.copy()", "[*h]", "h + []"])
+@pytest.mark.parametrize("copy", ["h.copy()", "[*h]", "h + []", "h * 1"])
 def test_a_returned_copy_is_never_a_certain_break(tmp_path, copy):
     change = f"def f():\n    return {copy}\nt = f()\nt[-1]['role'] = 'user'"
 
     site = _judged(tmp_path, _trimmed(change))
 
     assert _effects(site) == {"assistant_prefill": "may_break"}
+
+
+@pytest.mark.parametrize(
+    "use",
+    [
+        "for k in KW:\n    x = k * 2",
+        "for k in KW:\n    x = (k + 'a') * 2",
+        "x = [k * 2 for k in KW]",
+        "N = 2\nx = N * 2",
+    ],
+    ids=["loop-item", "loop-item-joined", "comprehension-item", "number"],
+)
+def test_a_multiplied_number_or_text_keeps_the_break(tmp_path, use):
+    body = (
+        f"KW = {{'temperature': 0}}\n{use}\n"
+        "client.messages.create(model='claude-sonnet-5-6', messages=[], "
+        "max_tokens=9, **KW)"
+    )
+
+    site = _judged(tmp_path, body)
+
+    assert _effects(site) == {"sampling_parameters": "breaks"}
 
 
 def test_a_name_means_the_modules_beside_and_above_the_importer(tmp_path):

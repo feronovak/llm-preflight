@@ -9,6 +9,7 @@ import argparse
 import json
 import shlex
 import sys
+from datetime import date
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -85,22 +86,24 @@ def _retirement_exit(decision: str, ci: bool) -> None:
 
 
 def _checked_retirement_exit(
-    decision: str, verdicts: list[dict[str, Any]], args: argparse.Namespace
+    decision: str,
+    verdicts: list[dict[str, Any]],
+    args: argparse.Namespace,
+    today: date,
 ) -> None:
     """The `--ci` exit of `--doctor` and `--dry-run`, saying why a stale row passed."""
-    exits_on = ci_decision(decision, verdicts, args.require_fresh_data)
+    exits_on = ci_decision(decision, verdicts, args.require_fresh_data, today)
     if args.ci and exits_on == "pass" != decision:
         print(f"Warning: {reporting.STALE_WARNING}.", file=sys.stderr)
-    if args.ci and (held := held_note(verdicts)):
+    if args.ci and (held := held_note(verdicts, today)):
         line = f"Exit {constants.EXIT_CODES[exits_on]} (--ci): {held}."
         print(redact_secrets(line), file=sys.stderr)
     _retirement_exit(exits_on, args.ci)
 
 
-def _format_doctor(report: dict[str, Any]) -> str:
+def _format_doctor(report: dict[str, Any], today: date) -> str:
     lines = [
-        f"Doctor: {'ok' if report['ok'] else 'failed'}. "
-        + oldest_row_age(clock.today_utc()),
+        f"Doctor: {'ok' if report['ok'] else 'failed'}. " + oldest_row_age(today),
         f"Models: {report['models']}",
     ]
     for check in report["checks"]:
@@ -127,6 +130,7 @@ def _format_doctor(report: dict[str, Any]) -> str:
             lines,
             report["retirement"].get("snapshot", {}),
             report["retirement"]["models"],
+            today,
         )
     return "\n".join(lines) + "\n"
 
@@ -393,12 +397,14 @@ def execute(
         if not report_data["ok"]:
             raise SystemExit(1)
         return None
+    # One date for everything a check or a plan prints and exits on.
+    today = clock.today_utc()
     if args.doctor:
-        report_data = doctor.doctor_report(config, environment, today=clock.today_utc())
+        report_data = doctor.doctor_report(config, environment, today=today)
         print(
             json.dumps(report_data, indent=2)
             if args.json
-            else _format_doctor(report_data)
+            else _format_doctor(report_data, today)
             + redact_secrets(
                 _migrate_pointer(report_data.get("retirement", {}), args.config)
             ),
@@ -409,15 +415,17 @@ def execute(
             report_data["retirement"]["decision"],
             report_data["retirement"]["models"],
             args,
+            today,
         )
         return None
     if args.pricing_check:
         report_data = annotate_coverage(
             pricing_coverage_report(
-                model_catalog.resolve_models(config),
+                model_catalog.resolve_models(config, today=today),
+                today,
                 require_current_pricing=bool(config.get("require_current_pricing")),
             ),
-            clock.today_utc(),
+            today,
         )
         print(json.dumps(report_data, indent=2))
         strict = args.require_fresh_data or bool(config.get("require_current_pricing"))
@@ -434,7 +442,9 @@ def execute(
     if args.catalog:
         print(
             json.dumps(
-                mask_base_urls(_catalog_output(model_catalog.resolve_models(config))),
+                mask_base_urls(
+                    _catalog_output(model_catalog.resolve_models(config, today=today))
+                ),
                 indent=2,
             )
         )
@@ -447,10 +457,10 @@ def execute(
         plan = planning.dry_run_plan(
             config,
             profile_selector,
-            today=clock.today_utc(),
+            today=today,
             owner_models=owner_models,
         )
-        payload: dict[str, Any] = planning.dry_run_output(plan)
+        payload: dict[str, Any] = planning.dry_run_output(plan, today)
         verification = None
         if args.approval_receipt and not plan["budget_limits"]["violations"]:
             receipt = create_approval_receipt(
@@ -464,7 +474,7 @@ def execute(
                 replace=args.replace_approval_receipt,
             )
             payload = {
-                "plan": planning.dry_run_output(plan),
+                "plan": planning.dry_run_output(plan, today),
                 "approval_receipt": {
                     "path": str(args.approval_receipt),
                     "receipt": receipt,
@@ -475,14 +485,14 @@ def execute(
                 load_approval_receipt(args.verify_approval_receipt), plan
             )
             payload = {
-                "plan": planning.dry_run_output(plan),
+                "plan": planning.dry_run_output(plan, today),
                 "approval_verification": verification,
             }
         print(
             json.dumps(redact_secrets(payload), indent=2)
             if args.json
             else redact_secrets(
-                reporting.format_dry_run_plan(plan)
+                reporting.format_dry_run_plan(plan, today)
                 + _migrate_pointer(plan["retirements"], args.config)
             ),
             end="" if not args.json else "\n",
@@ -496,8 +506,9 @@ def execute(
         common.raise_limit_breach(plan)
         _checked_retirement_exit(
             plan["retirements"]["decision"],
-            planning.output_retirements(plan, clock.today_utc()),
+            planning.output_retirements(plan, today),
             args,
+            today,
         )
         return None
     try:

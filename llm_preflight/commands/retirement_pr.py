@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import functools
 import json
 from pathlib import Path
 
@@ -77,12 +78,13 @@ def retirement_pr_main(argv: list[str]) -> None:
     if args.approve_comment:
         text = args.approve_comment.read_bytes()[: retirement_pr.MAX_COMMENT_BYTES + 1]
         approval = (text.decode("utf-8", "replace"), args.approver, args.approval_url)
+    today = clock.today_utc()
     result = retirement_pr.run(
         root=args.source,
         config=args.config,
-        today=clock.today_utc(),
-        plan_for=planning.candidate_plan,
-        smoke_for=lambda path: migrate_command.migrate_smoke(path, args),
+        today=today,
+        plan_for=functools.partial(planning.candidate_plan, today=today),
+        smoke_for=lambda path: migrate_command.migrate_smoke(path, args, today),
         approval=approval,
         allow_dirty=args.allow_dirty,
     )

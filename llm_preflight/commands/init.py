@@ -8,6 +8,7 @@ import re
 import shlex
 import sys
 import tempfile
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -127,7 +128,11 @@ def _starter_request(provider: str) -> dict[str, Any]:
 
 
 def _provider_starter_config(
-    provider: str, model: str, api_key_env: str, env_file: str | None = None
+    provider: str,
+    model: str,
+    api_key_env: str,
+    env_file: str | None = None,
+    today: date | None = None,
 ) -> dict[str, Any]:
     if provider == "foundry":
         raise ValueError(
@@ -175,11 +180,11 @@ def _provider_starter_config(
         config["models"][0]["adapter"] = "openai_responses"
     if env_file is not None:
         config["env_file"] = env_file
-    _fit_output_limit(config)
+    _fit_output_limit(config, today or clock.today_utc())
     return config
 
 
-def _fit_output_limit(config: dict[str, Any]) -> None:
+def _fit_output_limit(config: dict[str, Any], today: date) -> None:
     """Lower the output limit of a starter that its own cost cap would refuse."""
     from .. import plan
 
@@ -189,7 +194,9 @@ def _fit_output_limit(config: dict[str, Any]) -> None:
     for limit in range(default, 15, -1):
         request["max_output_tokens"] = limit
         try:
-            cost = plan.estimate_budget(config)["maximum_estimated_cost_usd"]
+            cost = plan.estimate_budget(config, today=today)[
+                "maximum_estimated_cost_usd"
+            ]
         except ValueError:
             break  # --doctor and --dry-run report why the request is refused
         if cost is None or cost <= config["max_estimated_cost_usd"]:
@@ -252,9 +259,8 @@ def _refresh_instruction_block(path: Path) -> None:
     print("Refreshed the managed agent instruction block.")
 
 
-def _warn_retired_model(provider: str, model: str) -> None:
+def _warn_retired_model(provider: str, model: str, today: date) -> None:
     """Say on stderr that a new starter names a retired or retiring model."""
-    today = clock.today_utc()
     verdict = retirement_verdict(provider, model, today)
     if verdict["status"] not in {"retired", "retiring"}:
         name = f"{provider}:{model}"
@@ -316,6 +322,8 @@ def init_main(argv: list[str]) -> None:
     )
     parser.add_argument("--force", action="store_true")
     args = parser.parse_args(argv)
+    # The starter's limit and its retirement warning are judged on one date.
+    today = clock.today_utc()
     if args.refresh:
         if args.agent_instructions is None:
             parser.error("--refresh requires --agent-instructions PATH")
@@ -368,6 +376,7 @@ def init_main(argv: list[str]) -> None:
                     args.model,
                     args.api_key_env,
                     str(args.env_file) if args.env_file is not None else None,
+                    today,
                 )
         except ValueError as exc:
             parser.error(str(exc))
@@ -397,6 +406,6 @@ def init_main(argv: list[str]) -> None:
         print(f"Then: {command} {args.path} --doctor")
         print(f"Then: {command} {args.path} --smoke --dry-run")
         with model_data.applied(overlay):
-            _warn_retired_model(args.provider, args.model)
+            _warn_retired_model(args.provider, args.model, today)
     else:
         print(f"Run the no-key demo: {command} {args.path} --no-save")

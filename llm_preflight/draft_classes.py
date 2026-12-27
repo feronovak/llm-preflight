@@ -357,6 +357,11 @@ def _module_file(index: Index, level: int, module: list[str], file: str) -> str 
     return nearest[0] if len(nearest) == 1 else None
 
 
+def _source_file(index: Index, item: Import, file: str) -> str | None:
+    """The read file that `item`, an import in `file`, takes its name from."""
+    return _module_file(index, item.level, list(item.target[:-1]), file)
+
+
 def class_named(
     index: Index,
     reference: str,
@@ -496,8 +501,8 @@ def _binding(entries: list[Class], at: At, imported: bool) -> Class | None:
 def _star_sources(index: Index, file: str) -> list[str]:
     """The read files that `file` takes every name from."""
     found = (
-        _module_file(index, level, list(target[:-1]), file)
-        for level, target, *_ in index.imports.get(file, {}).get("*", [])
+        _source_file(index, item, file)
+        for item in index.imports.get(file, {}).get("*", [])
     )
     return [source for source in found if source]
 
@@ -582,12 +587,12 @@ def _binds(index: Index, place: _Place) -> tuple[_Meanings, list[_Place]]:
     if name in imports:
         sources: list[_Place] = []
         other = False  # an import from a module not read, with no fallback
-        for level, target, tried, after in imports[name]:
-            source = _module_file(index, level, list(target[:-1]), file)
+        for item in imports[name]:
+            source = _source_file(index, item, file)
             if source:
-                sources.append((source, target[-1]))
+                sources.append((source, item.target[-1]))
             else:
-                other = other or not (tried or after)
+                other = other or not (item.tried or item.after)
         return ({0: None} if other or not sources else {}), sources
     if name in index.assigned.get(file, ()):
         return {0: None}, []
@@ -818,9 +823,9 @@ def _later_stars(
     """
     stars = index.stars = index.stars or _build_stars(index)
     found: _Meanings = {}
-    for level, target, _, after in index.imports[file]["*"]:
-        source = _module_file(index, level, list(target[:-1]), file)
-        if source and not after & tried:
+    for item in index.imports[file]["*"]:
+        source = _source_file(index, item, file)
+        if source and not item.after & tried:
             found.update(_meanings(index, (stars.group[source], name)))
     return _without(found, at)
 
@@ -947,10 +952,7 @@ def _keys(index: Index, file: str, node: ast.expr) -> set[str]:
                 _keys(index, file, ast.Name(head)) & index.bound.keys()
             )  # such as `str.strip`
             return set() if builtin else {f".{name}"}
-        files = [
-            _module_file(index, level, list(target[:-1]), file)
-            for level, target, *_ in imported.get("*", [])
-        ]
+        files = [_source_file(index, item, file) for item in imported.get("*", [])]
         found = {
             f"{other}:{name}"
             for other in [file, *files]
@@ -967,7 +969,8 @@ def _keys(index: Index, file: str, node: ast.expr) -> set[str]:
     found = set()
     if f"{file}:{head}" in index.bound:  # such as a fallback beside the import
         found |= {f"{file}:{head}", *([f".{name}"] if path else [])}
-    for level, target, *_ in imported[head]:
+    for item in imported[head]:
+        level, target = item.level, item.target
         module = [*target, *path]
         if module[-1] in _LEADS:  # also when a file read is named like its module
             found.add(module[-1])
@@ -977,7 +980,7 @@ def _keys(index: Index, file: str, node: ast.expr) -> set[str]:
             found.add(f"{source}:{module[-1]}")
         elif itself and not path:
             continue  # a module read here is no value of its own
-        elif itself or _module_file(index, level, list(target[:-1]), file):
+        elif itself or _source_file(index, item, file):
             found.add(f".{name}")  # an attribute of what was imported, or a module
         elif module[-1] not in _LEADS:
             found.add(_UNREAD)

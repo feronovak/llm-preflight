@@ -459,7 +459,7 @@ def test_resolve_deduplicates_explicit_and_discovered(monkeypatch):
     monkeypatch.setenv("OPENAI_API_KEY", "test")
     monkeypatch.setattr(
         "llm_preflight.catalog.discover_models",
-        lambda source: [{"provider": "openai", "model": "same"}],
+        lambda source, *_: [{"provider": "openai", "model": "same"}],
     )
     models = resolve_models(
         {
@@ -503,7 +503,7 @@ def test_resolve_models_keeps_entries_with_distinct_names():
 def test_resolve_models_refuses_entries_sharing_provider_model_and_name(
     monkeypatch, entries
 ):
-    def fail_discovery(source):
+    def fail_discovery(source, *_):
         raise AssertionError("discovery must not run before the refusal")
 
     monkeypatch.setattr("llm_preflight.catalog.discover_models", fail_discovery)
@@ -531,7 +531,7 @@ def test_discovery_row_repeating_a_config_row_is_skipped_with_a_warning(monkeypa
     monkeypatch.setenv("OPENAI_API_KEY", "test")
     monkeypatch.setattr(
         "llm_preflight.catalog.discover_models",
-        lambda source: [{"provider": "openai", "model": "same"}],
+        lambda source, *_: [{"provider": "openai", "model": "same"}],
     )
     notes = []
 
@@ -554,7 +554,7 @@ def test_two_discovery_sources_returning_one_model_warn_once(monkeypatch):
     monkeypatch.setenv("OPENAI_API_KEY", "test")
     monkeypatch.setattr(
         "llm_preflight.catalog.discover_models",
-        lambda source: [{"provider": "openai", "model": "same"}],
+        lambda source, *_: [{"provider": "openai", "model": "same"}],
     )
     notes = []
 

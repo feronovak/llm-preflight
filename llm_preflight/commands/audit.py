@@ -13,7 +13,8 @@ from ..scan.audit import scan_source
 
 
 def run(args: argparse.Namespace) -> None:
-    audit, calls = scan_source(args.audit_source, today=clock.today_utc(), to=args.to)
+    today = clock.today_utc()
+    audit, calls = scan_source(args.audit_source, today=today, to=args.to)
     shown = _with_paths_masked(audit)
     print(
         json.dumps(shown, indent=2)
@@ -25,16 +26,17 @@ def run(args: argparse.Namespace) -> None:
             require_fresh=args.require_fresh_data,
             fail_on_call_sites=args.fail_on_call_sites,
             calls=calls,
+            today=today,
         ),
         end="\n" if args.json else "",
     )
-    exits_on = reporting.audit_exits_on(audit, args.require_fresh_data)
+    exits_on = reporting.audit_exits_on(audit, args.require_fresh_data, today)
     calls_held = reporting.held_calls(audit) if args.fail_on_call_sites else []
     code = reporting.audit_exit_code(
-        audit, args.fail_on_call_sites, args.require_fresh_data
+        audit, args.fail_on_call_sites, args.require_fresh_data, today
     )
     calls_note = reporting.held_text(calls_held) if calls_held else None
-    notes = (reporting.audit_held_note(audit), calls_note)
+    notes = (reporting.audit_held_note(audit, today), calls_note)
     if args.ci and args.json and (held := "; ".join(filter(None, notes))):
         print(f"Exit {code} (--ci): {held}.", file=sys.stderr)
     if args.ci and args.json and exits_on == "pass" != audit["decision"]:

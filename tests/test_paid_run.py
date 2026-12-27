@@ -426,7 +426,7 @@ def test_discovery_is_read_once(monkeypatch, tmp_path):
     monkeypatch.setenv("OPENAI_API_KEY", "test")
     reads = []
 
-    def discover(source):
+    def discover(source, *_):
         reads.append(source)
         return [{**MODEL, "model": f"found-{len(reads)}"}]
 
@@ -492,7 +492,7 @@ def test_mcp_run_checks_and_runs_one_discovery(monkeypatch, tmp_path):
     monkeypatch.setenv("OPENAI_API_KEY", "test")
     reads = []
 
-    def discover(source):
+    def discover(source, *_):
         reads.append(source)
         return [{**PRICED, "model": f"found-{n}"} for n in range(len(reads))]
 

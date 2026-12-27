@@ -3542,6 +3542,31 @@ def test_mcp_gate_reports_an_unlistable_records_folder(proof_workspace):
     assert "locked cannot be checked" in content["why"]
 
 
+def test_mcp_gate_reports_a_folder_it_cannot_enter(proof_workspace):
+    locked = proof_workspace / "results" / "closed"
+    locked.mkdir()
+    (locked / "notes.txt").write_text("notes")
+    locked.chmod(0o444)
+    if os.access(locked, os.X_OK):
+        locked.chmod(0o700)
+        pytest.skip("directory permissions do not block reads here, as for root")
+    try:
+        response = _tool(
+            proof_workspace, "gate", {"repository": "acme/app", "records": ["results"]}
+        )
+    finally:
+        locked.chmod(0o700)
+
+    content = response["result"]["structuredContent"]
+    assert (content["decision"], content["reason_code"]) == (
+        "undecided",
+        "record_error",
+    )
+    assert (
+        "closed cannot be checked: it can be listed but not entered" in (content["why"])
+    )
+
+
 def test_mcp_dry_run_refuses_a_text_price(tmp_path):
     (tmp_path / "benchmark.json").write_text(
         '{"prompt":"ok","models":[{"provider":"openai_compatible",'
@@ -3642,7 +3667,7 @@ def _paid_call(workspace, state=None, answers=None, arguments=None):
 def discovery(monkeypatch):
     monkeypatch.setenv("OPENAI_API_KEY", "test")
     found = {"provider": "mock", "model": "local", "response": "ok"}
-    monkeypatch.setattr(catalog, "discover_models", lambda source: [dict(found)])
+    monkeypatch.setattr(catalog, "discover_models", lambda source, *_: [dict(found)])
 
 
 @pytest.fixture
@@ -4315,7 +4340,7 @@ def sent(monkeypatch):
     steps = []
     found = {"provider": "mock", "model": "local", "response": "ok"}
 
-    def discover(source):
+    def discover(source, *_):
         steps.append("list")
         return [dict(found)]
 
@@ -5246,7 +5271,7 @@ def listed(monkeypatch):
     monkeypatch.setenv("OPENAI_API_KEY", "test")
     rows = []
     monkeypatch.setattr(
-        catalog, "discover_models", lambda source: [dict(row) for row in rows]
+        catalog, "discover_models", lambda source, *_: [dict(row) for row in rows]
     )
     created = []
     monkeypatch.setattr(runner, "create_client", lambda *args: created.append(args))

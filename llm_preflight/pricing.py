@@ -656,11 +656,11 @@ def _classify_pricing(
         remediation = (
             f"review the price in {overlay.label} and set a newer as_of"
             if source == OVERLAY_SOURCE and overlay
-            else "refresh the OpenRouter catalog price"
-            if provider == "openrouter"
+            else "refresh the reviewed user override or set a newer as-of date"
+            if source == "user override"
             else (
-                "refresh the reviewed user override or set a newer as-of date"
-                if source == "user override"
+                "refresh the OpenRouter catalog price"
+                if provider == "openrouter"
                 else "upgrade llm-preflight for a refreshed official snapshot or add a reviewed price override"
             )
         )
@@ -683,11 +683,11 @@ def _tier_rows(model: Mapping[str, Any]) -> list[dict[str, Any]]:
     ]
 
 
+_BASE_RATE_KEYS = ("input_cost_per_million", "output_cost_per_million")
+
+
 def _has_both_rates(row: Mapping[str, Any]) -> bool:
-    return all(
-        is_rate(row.get(key))
-        for key in ("input_cost_per_million", "output_cost_per_million")
-    )
+    return all(is_rate(row.get(key)) for key in _BASE_RATE_KEYS)
 
 
 def _unpriced_above_last_tier(model: Mapping[str, Any]) -> bool:
@@ -709,13 +709,37 @@ def _has_usable_pricing(model: Mapping[str, Any]) -> bool:
 
 
 def _unknown_price_remediation(model: Mapping[str, Any]) -> str:
+    """Say what to change so that every input size has a price."""
+    tiers = _tier_rows(model)
+    # A null tier rate overrides the model's own rate, so it needs its own value.
+    nulls = [
+        {key for key in _BASE_RATE_KEYS if key in tier and tier[key] is None}
+        for tier in tiers
+    ]
+    if any(nulls):
+        advice = (
+            "replace each null input_cost_per_million and output_cost_per_million "
+            "in pricing_tiers with a rate"
+        )
+        filled = {
+            **model,
+            "pricing_tiers": [
+                {**tier, **dict.fromkeys(keys, 0)} for tier, keys in zip(tiers, nulls)
+            ],
+        }
+        if _has_usable_pricing(filled):
+            return advice
+        return f"{advice}; then {_unknown_price_remediation(filled)}"
     # An open range comes first: a catalog refresh never prices a `user override` row.
     if _unpriced_above_last_tier(model):
-        return (
-            "set input_cost_per_million and output_cost_per_million, "
-            "or remove the last limit"
-        )
+        advice = "set input_cost_per_million and output_cost_per_million"
+        # Without its limit the model stays unknown if a tier still lacks a rate.
+        if all(_has_both_rates({**model, **tier}) for tier in tiers):
+            return f"{advice}, or remove the last limit"
+        return advice
     if model.get("provider") == "openrouter":
+        if (model.get("pricing_metadata") or {}).get("source") == "user override":
+            return "set input_cost_per_million and output_cost_per_million"
         return "refresh the OpenRouter catalog price"
     return (
         "add a reviewed direct-provider price override or update the official snapshot"

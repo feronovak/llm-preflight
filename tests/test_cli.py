@@ -7139,3 +7139,30 @@ def test_pricing_refresh_write_saves_tiers_and_the_config_loads(
     ]
     assert model["pricing_metadata"]["prompt_sizes"] == "all"
     assert "prices by prompt size changed" in capsys.readouterr().out
+
+
+def test_pricing_refresh_write_saves_the_write_rate_and_the_config_loads(
+    monkeypatch, tmp_path, capsys
+):
+    config = tmp_path / "benchmark.json"
+    config.write_text(
+        '{"prompt":"ok","models":[{"provider":"openrouter","model":"openai/long",'
+        '"input_cost_per_million":1,"output_cost_per_million":2,'
+        '"pricing_metadata":{"source":"live catalog"}}]}'
+    )
+    pricing = {
+        "prompt": "0.000001",
+        "completion": "0.000002",
+        "input_cache_write": "0.000004",
+    }
+    listing = {"data": [{"id": "openai/long", "pricing": pricing}]}
+    monkeypatch.setattr("llm_preflight.catalog._get_json", lambda *a, **k: listing)
+    monkeypatch.setattr(
+        sys, "argv", ["llm-preflight", "pricing-refresh", str(config), "--write"]
+    )
+
+    cli.main()
+
+    (model,) = load_config(config)["models"]
+    assert model["cache_write_input_cost_per_million"] == 4
+    assert "cache-write price changed" in capsys.readouterr().out

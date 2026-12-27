@@ -102,6 +102,11 @@ def pricing_refresh_main(argv: list[str]) -> None:
                     if "pricing_tiers" in change
                     else ""
                 )
+                + (
+                    "; cache-write price changed"
+                    if "cache_write_input_cost_per_million" in change
+                    else ""
+                )
                 for change in payload["changes"]
             ]
         )

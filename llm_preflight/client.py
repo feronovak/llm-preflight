@@ -23,7 +23,11 @@ from .model_data import (
     BUNDLED_REQUEST_LISTS,
     lookup_id,
 )
-from .pricing import has_public_price, valid_token_count
+from .pricing import (
+    default_lifetime_write_rate,
+    has_public_price,
+    valid_token_count,
+)
 from .providers import (
     FOUNDRY_DEPLOYMENT_TYPES,
     PROVIDER_DEFAULTS,
@@ -320,7 +324,52 @@ def unseen_cost_settings(model: dict[str, Any], options: dict[str, Any]) -> list
     settings = [f"request.provider_options.{key}" for key in keys]
     if has_openrouter_suffix(model, "online"):
         settings.append("the :online model suffix")
+    settings += longer_cache_settings(model, options)
     return settings + unpriced_tier_settings(model, options)
+
+
+# Request fields that carry a cache lifetime in `ttl`, and the lifetimes whose
+# writes the listed, bundled or overlay write rate covers.
+_CACHE_CONTROL_KEYS = frozenset(
+    {"cache_control", "prompt_cache_options", "prompt_cache_breakpoint"}
+)
+_DEFAULT_CACHE_LIFETIMES = (None, "5m", "30m")
+
+
+def _asks_longer_lifetime(value: Any) -> bool:
+    """Whether a cache control anywhere inside `value` has a longer `ttl`."""
+    if isinstance(value, list):
+        return any(map(_asks_longer_lifetime, value))
+    if not isinstance(value, dict):
+        return False
+    return any(
+        (
+            key in _CACHE_CONTROL_KEYS
+            and isinstance(item, dict)
+            and item.get("ttl") not in _DEFAULT_CACHE_LIFETIMES
+        )
+        or _asks_longer_lifetime(item)
+        for key, item in value.items()
+    )
+
+
+def longer_cache_settings(model: dict[str, Any], options: dict[str, Any]) -> list[str]:
+    """The settings asking for a cache lifetime the model's write rate is not for.
+
+    An owner's own price is trusted.
+    """
+    if not default_lifetime_write_rate(model):
+        return []
+    sent = sent_provider_options(model, options)
+    settings = [
+        f"request.provider_options.{key}"
+        for key, value in sent.items()
+        if _asks_longer_lifetime({key: value})
+        or (key == "prompt_cache_retention" and value not in _DEFAULT_CACHE_LIFETIMES)
+    ]
+    if _asks_longer_lifetime(options.get("system_prompt")):
+        settings.append("request.system_prompt")
+    return [f"the cache lifetime in {setting}" for setting in settings]
 
 
 # Fields that pick a service tier, and the values that keep the standard price.
@@ -1009,6 +1058,12 @@ class ProviderClient(ABC):
             **(
                 {"unpriced_tier": True}
                 if unpriced_tier_settings(self.model, request_options)
+                else {}
+            ),
+            **(
+                {"unpriced_cache_lifetime": True}
+                if usage.get("cache_write_input_tokens") != 0
+                and longer_cache_settings(self.model, request_options)
                 else {}
             ),
             "output_tokens": usage.get("output_tokens"),

@@ -204,6 +204,15 @@ def sets_write_rate(model: dict[str, Any]) -> bool:
     )
 
 
+def default_lifetime_write_rate(model: dict[str, Any]) -> bool:
+    """Whether the price has a write rate read for the default cache lifetime only.
+
+    True for a catalog, bundled or overlay price, not for an owner's own.
+    """
+    source = (model.get("pricing_metadata") or {}).get("source")
+    return source in (*_SNAPSHOT_SOURCES, *_CATALOG_SOURCES) and sets_write_rate(model)
+
+
 def unreported_cache_writes(sample: dict[str, Any], model: dict[str, Any]) -> bool:
     """True when Gemini writes are surcharged but the response never reports them."""
     return (
@@ -233,6 +242,22 @@ def prompt_sizes_unread(model: Mapping[str, Any]) -> bool:
         metadata.get("source") in _CATALOG_SOURCES
         and metadata.get("prompt_sizes") != "all"
         and not model.get("pricing_tiers")
+    )
+
+
+# Authors whose models can bill cache writes above input.
+_DEARER_WRITE_AUTHORS = ("openai", "anthropic", "qwen")
+
+
+def cache_writes_unread(model: Mapping[str, Any]) -> bool:
+    """Whether a saved catalog price does not say what cache writes cost."""
+    metadata = model.get("pricing_metadata") or {}
+    author = str(model.get("model")).split("/")[0].lstrip("~")
+    return (
+        metadata.get("source") in _CATALOG_SOURCES
+        and metadata.get("prompt_sizes") != "all"
+        and author in _DEARER_WRITE_AUTHORS
+        and not sets_write_rate(dict(model))
     )
 
 
@@ -307,6 +332,7 @@ def sample_cost_evidence(
     missing_price = (
         multiplier is None
         or sample.get("unpriced_tier") is True
+        or sample.get("unpriced_cache_lifetime") is True
         or unpriced_one_hour_writes(sample, model)
         or unreported_cache_writes(sample, model)
         or (
@@ -720,6 +746,15 @@ def _classify_pricing(
             f"{label} is stale by {age_days} days",
             remediation,
         )
+    if cache_writes_unread(model):
+        return _pricing_problem(
+            entry,
+            "priced",
+            "cache_writes_unread",
+            "the saved price does not say what cache writes cost, so the cost "
+            "before a run is unknown",
+            "refresh the OpenRouter catalog price",
+        )
     if prompt_sizes_unread(model):
         return _pricing_problem(
             entry,
@@ -863,10 +898,17 @@ def _price_change(
     after: tuple[Any, Any],
     old_tiers: Any,
     new_tiers: Any,
+    old_write: Any = None,
+    new_write: Any = None,
 ) -> dict[str, Any]:
     change = {"provider": key[0], "model": key[1], "before": before, "after": after}
     if old_tiers != new_tiers:
         change["pricing_tiers"] = {"before": old_tiers, "after": new_tiers}
+    if old_write != new_write:
+        change["cache_write_input_cost_per_million"] = {
+            "before": old_write,
+            "after": new_write,
+        }
     return change
 
 
@@ -913,6 +955,11 @@ def resolve_pricing(
             new_tiers = live.get("pricing_tiers") or None
             if new_tiers:
                 item["pricing_tiers"] = new_tiers
+            # A listing without a write rate keeps the saved one.
+            old_write = item.get("cache_write_input_cost_per_million")
+            new_write = live.get("cache_write_input_cost_per_million", old_write)
+            if new_write is not None:
+                item["cache_write_input_cost_per_million"] = new_write
             sizes = (live.get("pricing_metadata") or {}).get("prompt_sizes")
             item["pricing_metadata"] = {
                 "source": "live catalog",
@@ -925,9 +972,14 @@ def resolve_pricing(
             if (
                 before != after
                 or old_tiers != new_tiers
+                or old_write != new_write
                 or metadata.get("source") != "live catalog"
             ):
-                changes.append(_price_change(key, before, after, old_tiers, new_tiers))
+                changes.append(
+                    _price_change(
+                        key, before, after, old_tiers, new_tiers, old_write, new_write
+                    )
+                )
         elif (
             live is None
             and key in listed

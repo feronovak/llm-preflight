@@ -1458,3 +1458,79 @@ def test_openrouter_model_without_size_prices_is_unchanged(pricing, rates, monke
         model.get("input_cost_per_million"),
         model.get("output_cost_per_million"),
     ) == rates
+
+
+_WRITE = "cache_write_input_cost_per_million"
+
+
+@pytest.mark.parametrize(
+    ("pricing", "base", "tiers"),
+    [
+        ({"input_cache_write": "0.00000125"}, 1.25, []),
+        (
+            {
+                "input_cache_write": "0.00000125",
+                "overrides": [
+                    {
+                        "min_prompt_tokens": 100,
+                        "input_cache_write": "0.000005",
+                        **_DEARER,
+                    }
+                ],
+            },
+            1.25,
+            [1.25, 5],
+        ),
+        # A size entry without a write price keeps the base one, never below input.
+        (
+            {
+                "input_cache_write": "0.00000125",
+                "overrides": [{"min_prompt_tokens": 100, **_DEARER}],
+            },
+            1.25,
+            [1.25, 3],
+        ),
+    ],
+    ids=["base-only", "with-sizes", "size-without-write-price"],
+)
+def test_openrouter_dearer_write_rate_is_read(pricing, base, tiers, monkeypatch):
+    model = _openrouter_priced(monkeypatch, {**_BASE_PRICES, **pricing})
+
+    assert model[_WRITE] == pytest.approx(base)
+    assert [tier[_WRITE] for tier in model.get("pricing_tiers", [])] == pytest.approx(
+        tiers
+    )
+
+
+@pytest.mark.parametrize(
+    "written",
+    [
+        {"input_cache_write": "0.000001"},
+        {"input_cache_write": "0.0000001"},
+        {"input_cache_write": None},
+        {},
+    ],
+    ids=["equal", "lower", "null", "absent"],
+)
+def test_openrouter_write_rate_not_above_input_adds_no_key(written, monkeypatch):
+    sizes = [{"min_prompt_tokens": 100, **_DEARER}]
+    model = _openrouter_priced(
+        monkeypatch, {**_BASE_PRICES, **written, "overrides": sizes}
+    )
+
+    assert model["input_cost_per_million"] == 1
+    assert _WRITE not in model
+    assert not any(_WRITE in tier for tier in model["pricing_tiers"])
+
+
+@pytest.mark.parametrize("price", ["free", "-1", "NaN"])
+@pytest.mark.parametrize("at_size", [False, True], ids=["base", "size"])
+def test_openrouter_unreadable_write_rate_gives_no_price(price, at_size, monkeypatch):
+    entry = {"input_cache_write": price}
+    pricing = {"overrides": [{"min_prompt_tokens": 100, **entry}]} if at_size else entry
+
+    model = _openrouter_priced(monkeypatch, {**_BASE_PRICES, **pricing})
+
+    assert "input_cost_per_million" not in model
+    assert "output_cost_per_million" not in model
+    assert "pricing_tiers" not in model

@@ -13,6 +13,7 @@ from llm_preflight.client import (
     PROVIDER_DEFAULTS,
     MockClient,
     create_client,
+    longer_cache_settings,
     validate_native_request_options,
 )
 from llm_preflight.config import load_config
@@ -21,7 +22,7 @@ from llm_preflight.plan import (
     estimate_budget,
     estimate_prompt_tokens,
 )
-from llm_preflight.pricing import estimate_sample_cost, tier_ends
+from llm_preflight.pricing import estimate_sample_cost, resolve_pricing, tier_ends
 
 # One dollar per input or output token, so a cost reads as a token count.
 PER_TOKEN = 1_000_000
@@ -1115,3 +1116,191 @@ def test_cost_limit_refusal_names_the_way_out_without_a_refresh(way_out):
     config["models"] = [_saved_openrouter() | way_out]
 
     assert check_budget(config)["maximum_estimated_cost_usd"] > 0
+
+
+def _listed_openrouter(monkeypatch, pricing, model_id="openai/long"):
+    """A config whose one model is discovered from a listing with `pricing`."""
+    listing = {"data": [{"id": model_id, "pricing": pricing}]}
+    monkeypatch.setattr("llm_preflight.catalog._get_json", lambda *a, **k: listing)
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test")
+    config = _config({"max_output_tokens": 1}, "word " * 100)
+    config["discovery"] = [{"provider": "openrouter", "limit": 1}]
+    config["models"] = []
+    return config
+
+
+@pytest.mark.parametrize(("below", "rate"), [(0, 2), (1, 5)], ids=["at", "above"])
+def test_openrouter_maximum_covers_the_listed_write_rate(below, rate, monkeypatch):
+    pricing = {"prompt": "1", "completion": "0", "input_cache_write": "2"}
+    config = _listed_openrouter(monkeypatch, pricing)
+    size = estimate_budget(config)["maximum_estimated_cost_usd"]
+    assert size % 2 == 0
+    size = int(size) // 2
+    pricing["overrides"] = [
+        {"min_prompt_tokens": size - below, "input_cache_write": "5"}
+    ]
+
+    budget = estimate_budget(config)
+
+    assert budget["maximum_estimated_cost_usd"] == rate * size
+
+
+@pytest.mark.parametrize("source", ["live catalog", "openrouter routed"])
+@pytest.mark.parametrize(
+    "model_id", ["openai/long", "anthropic/long", "qwen/long", "~openai/long-latest"]
+)
+def test_saved_price_without_a_write_rate_is_unknown(source, model_id):
+    saved = _saved_openrouter(source, model=model_id)
+    config = _config({"max_output_tokens": 1})
+    config["models"] = [saved]
+
+    assert estimate_budget(config)["maximum_estimated_cost_usd"] is None
+    with pytest.raises(ValueError) as refusal:
+        check_budget(config)
+    message = str(refusal.value)
+    assert repr(model_id) in message
+    assert "cache writes" in message
+    assert "pricing-refresh CONFIG --write" in message
+    assert "cache_write_input_cost_per_million" in message
+    # A reply that reports no writes still has a known cost.
+    assert estimate_sample_cost({"input_tokens": 5, "output_tokens": 0}, saved) == 5
+
+
+@pytest.mark.parametrize(
+    "saved",
+    [
+        _saved_openrouter(model="vendor/long"),
+        _saved_openrouter(
+            model="openai/long", cache_write_input_cost_per_million=PER_TOKEN
+        ),
+        _saved_openrouter("user override", model="openai/long"),
+        _saved_openrouter(
+            model="openai/long",
+            pricing_metadata={"source": "live catalog", "prompt_sizes": "all"},
+        ),
+    ],
+    ids=["other-author", "own-write-rate", "user-override", "read-by-this-version"],
+)
+def test_saved_price_that_covers_writes_is_known(saved):
+    config = _config({"max_output_tokens": 1})
+    config["models"] = [saved]
+
+    assert estimate_budget(config)["maximum_estimated_cost_usd"] is not None
+
+
+def _written_model(route):
+    """A priced model that states a write rate, on each route."""
+    if route == "openrouter":
+        return _saved_openrouter(
+            model="anthropic/long",
+            cache_write_input_cost_per_million=PER_TOKEN,
+            pricing_metadata={"source": "openrouter routed", "prompt_sizes": "all"},
+        )
+    provider, model_id = {
+        "anthropic": ("anthropic", "claude-mythos-5-1"),
+        "openai": ("openai", "gpt-6.2-sol"),
+    }[route]
+    return {"provider": provider, "model": model_id}
+
+
+_CONTROL = {"type": "ephemeral"}
+
+
+def _lifetime_request(place, ttl):
+    control = {**_CONTROL, "ttl": ttl}
+    if place == "top":
+        return {"provider_options": {"cache_control": control}}
+    if place == "tool":
+        tool = {"type": "function", "function": {"name": "f"}, "cache_control": control}
+        return {"provider_options": {"tools": [tool]}}
+    if place == "options":
+        return {"provider_options": {"prompt_cache_options": {"ttl": ttl}}}
+    if place == "retention":
+        return {"provider_options": {"prompt_cache_retention": ttl}}
+    part = {"type": "text", "text": "x", "prompt_cache_breakpoint": {"ttl": ttl}}
+    return {"system_prompt": [part]}
+
+
+@pytest.mark.parametrize("route", ["openrouter", "anthropic", "openai"])
+@pytest.mark.parametrize(
+    ("place", "ttl", "setting"),
+    [
+        ("top", "1h", "request.provider_options.cache_control"),
+        ("tool", "1h", "request.provider_options.tools"),
+        ("options", "12h", "request.provider_options.prompt_cache_options"),
+        ("retention", "24h", "request.provider_options.prompt_cache_retention"),
+        ("system", "12h", "request.system_prompt"),
+    ],
+)
+def test_longer_cache_lifetime_makes_the_cost_unknown(route, place, ttl, setting):
+    model = _written_model(route)
+
+    priced = resolve_pricing([model])["models"][0]
+    assert longer_cache_settings(priced, _lifetime_request(place, ttl)) == [
+        f"the cache lifetime in {setting}"
+    ]
+
+
+@pytest.mark.parametrize("route", ["openrouter", "anthropic", "openai"])
+def test_longer_cache_lifetime_is_refused_under_a_cost_limit(route):
+    model = _written_model(route)
+    config = _config(
+        {"max_output_tokens": 1, **_lifetime_request("top", "1h")}, output_rate=0
+    )
+    config["models"] = [model]
+
+    assert estimate_budget(config)["maximum_estimated_cost_usd"] is None
+    with pytest.raises(ValueError) as refusal:
+        check_budget(config)
+    message = str(refusal.value)
+    assert "the cache lifetime in request.provider_options.cache_control" in message
+    assert repr(model["model"]) in message
+    assert "user override" in message
+    assert "cache_write_input_cost_per_million" in message
+
+
+@pytest.mark.parametrize(
+    ("model", "request_options"),
+    [
+        (
+            _written_model("openrouter"),
+            {"provider_options": {"cache_control": _CONTROL}},
+        ),
+        (_written_model("openrouter"), _lifetime_request("top", "5m")),
+        (_written_model("openrouter"), _lifetime_request("options", "30m")),
+        (_written_model("openrouter"), _lifetime_request("retention", None)),
+        (
+            _saved_openrouter(
+                "user override",
+                model="anthropic/long",
+                cache_write_input_cost_per_million=PER_TOKEN,
+            ),
+            _lifetime_request("top", "1h"),
+        ),
+        (_saved_openrouter(model="vendor/long"), _lifetime_request("top", "1h")),
+        (
+            _written_model("openrouter"),
+            {
+                "provider_options": {
+                    "tools": [
+                        {
+                            "type": "function",
+                            "function": {
+                                "name": "f",
+                                "parameters": {
+                                    "properties": {
+                                        "cache_control": {"type": "string"},
+                                        "prompt_cache_retention": {"type": "string"},
+                                    }
+                                },
+                            },
+                        }
+                    ]
+                }
+            },
+        ),
+    ],
+    ids=["no-ttl", "5m", "30m", "null", "user-override", "no-write-rate", "parameter"],
+)
+def test_default_lifetime_and_owner_price_stay_known(model, request_options):
+    assert longer_cache_settings(model, request_options) == []

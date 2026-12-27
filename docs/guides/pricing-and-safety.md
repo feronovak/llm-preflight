@@ -189,6 +189,33 @@ refused, one without a limit ends `inconclusive`, and `--pricing-check` warns
 replaces or removes `pricing_tiers` together with the rates, tiers you added by
 hand too, unless the price's `pricing_metadata.source` is `user override`.
 
+Some OpenRouter models charge more for writing to the cache than for input
+(`input_cache_write` in the listing). When any listed write price, at any prompt
+size, is above its input price, the model and each of its `pricing_tiers` carry
+`cache_write_input_cost_per_million`, the listed rate and never below input, so
+the maximum and the reported cost of written tokens use it. A listing whose write
+price cannot be read gets no price. `pricing-refresh CONFIG --write` replaces a
+saved write rate with the listed one, one you added by hand too, unless the
+price is `user override`; where none dearer is listed, the saved rate stays.
+
+A price labelled `live catalog` or `openrouter routed` for an `openai`,
+`anthropic` or `qwen` model, with no write rate and without
+`pricing_metadata.prompt_sizes` `"all"`, does not say what cache writes cost.
+The cost before a run is unknown at any size: a run with a cost limit is refused
+and `--pricing-check` warns (`cache_writes_unread`). A reply that reports no
+written tokens is still priced. `pricing-refresh CONFIG --write` reads the price
+again.
+
+A write rate from a catalog, the bundle or an overlay is for the default cache
+lifetime. A request can ask for a longer one: a `ttl` in `cache_control`,
+`prompt_cache_options` or `prompt_cache_breakpoint`, in
+`request.provider_options` or in a part of a `system_prompt` list, or
+`prompt_cache_retention`, with a value other than `5m`, `30m` or `null`. On a
+model whose price states a write rate, the cost of such a request is unknown: a
+run with a cost limit is refused, and without one a run whose requests write, or
+do not report what they wrote, ends `inconclusive`. A `user override` price is
+trusted, so state in it the write rate for the lifetime you use.
+
 The refresh cannot help when your `discovery` filter leaves the model out, when
 OpenRouter no longer lists it, or when a route other than OpenRouter carries one
 of these labels. Then check the price and set `pricing_metadata.source` to

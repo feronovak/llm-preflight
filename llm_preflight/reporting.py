@@ -808,6 +808,10 @@ def executive_summary(result: dict[str, Any]) -> list[str]:
         else "no price is known for the service tier; check `service_tier`, "
         "`serviceTier` or `speed` against `pricing_metadata.service_tier`"
         if "unpriced_tier_requests" in coverage_keys
+        else "no price is known for cache writes with a longer lifetime; leave out "
+        "the `ttl` or `prompt_cache_retention`, or set a `user override` price with "
+        "the write rate for that lifetime"
+        if "unpriced_cache_lifetime_requests" in coverage_keys
         else "1h cache writes cannot be priced at the bundled 5-minute write rate"
         if "unpriced_one_hour_requests" in coverage_keys
         else "one or more models lack pricing"

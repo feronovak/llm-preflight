@@ -519,3 +519,36 @@ def test_gemini_4_candidate_already_on_disk_is_refused(
 
     assert code == 2
     assert "Gemini 4 thinkingLevel must be" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "route,request_settings",
+    [
+        (_ARGON, {"max_output_tokens": 100_000}),
+        (_GLM, {"provider_options": {"reasoning_effort": "medium"}}),
+    ],
+)
+def test_responses_adapter_keeps_its_own_rules(
+    tmp_path, monkeypatch, route, request_settings
+):
+    monkeypatch.chdir(tmp_path)
+    provider, model = route
+    path = tmp_path / "bench.json"
+    path.write_text(
+        json.dumps(
+            {
+                "prompt": "hi",
+                "models": [
+                    {
+                        "provider": provider,
+                        "model": model,
+                        "adapter": "openai_responses",
+                    }
+                ],
+                "request": request_settings,
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    assert _cli(monkeypatch, path, "--dry-run") in (0, None)

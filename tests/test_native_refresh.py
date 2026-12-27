@@ -2022,7 +2022,8 @@ def test_native_text_routes_refuse_functions_before_any_request(monkeypatch, pro
     )
     monkeypatch.setenv("FIXTURE_KEY", "fixture-key")
     options = {"provider_options": {"functions": FUNCTIONS}}
-    model = {**native_model(provider), "api_key_env": "FIXTURE_KEY"}
+    model = native_model(provider)
+    model["api_key_env"] = "FIXTURE_KEY"  # pragma: allowlist secret
     sample = create_client(model, 10).run("hi", options)
     assert sample["ok"] is False
     assert "does not execute tools" in sample["error"]

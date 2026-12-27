@@ -126,7 +126,7 @@ def test_no_module_imports_cli_or_commands():
     found = {
         f"{module} imports {used}"
         for module, used, _name in _package_uses()
-        if (used == cli or used == commands or used.startswith(f"{commands}."))
+        if (used in (cli, commands) or used.startswith(f"{commands}."))
         and not allowed(module, used)
     }
 

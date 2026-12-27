@@ -123,7 +123,7 @@ def test_load_env_file_rejects_an_invalid_variable_name(tmp_path):
     path = tmp_path / ".env.production"
     path.write_text("1INVALID=value\n")
 
-    with pytest.raises(ValueError, match=":1: invalid variable name$"):
+    with pytest.raises(ValueError, match=r":1: invalid variable name$"):
         load_env_file(path)
 
 

@@ -1,5 +1,6 @@
 """The scan prints a model name only when the bundled tables hold it."""
 
+import contextlib
 import json
 import subprocess
 import sys
@@ -84,10 +85,8 @@ def _project(root):
 
 def _cli(monkeypatch, capsys, *arguments):
     monkeypatch.setattr(sys, "argv", ["llm-preflight", *arguments])
-    try:
+    with contextlib.suppress(SystemExit):
         cli.main()
-    except SystemExit:
-        pass
     captured = capsys.readouterr()
     return captured.out + captured.err
 

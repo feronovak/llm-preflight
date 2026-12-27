@@ -15,7 +15,7 @@ def _job(text: str, name: str) -> str:
     """The text of one top-level job of a workflow."""
     jobs = text.split("\njobs:\n", 1)[1]
     parts = re.split(r"^  ([\w-]+):\n", jobs, flags=re.MULTILINE)
-    blocks = dict(zip(parts[1::2], parts[2::2]))
+    blocks = dict(zip(parts[1::2], parts[2::2], strict=False))
     return blocks[name]
 
 

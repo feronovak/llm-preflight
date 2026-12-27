@@ -416,7 +416,7 @@ def test_no_save_writes_nothing(tmp_path):
 def test_a_run_that_sends_nothing_leaves_no_partial_file(tmp_path):
     with pytest.raises(ValueError, match="max_requests"):
         runner.paid_run(_config(max_requests=1), tmp_path / "results")
-    with pytest.raises(ValueError, match="base_url|null|prompt"):
+    with pytest.raises(ValueError, match=r"base_url|null|prompt"):
         runner.paid_run(_config(prompt=None), tmp_path / "results")
 
     assert not list(tmp_path.glob("results/*.jsonl"))

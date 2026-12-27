@@ -114,13 +114,13 @@ def _offline_public_route(monkeypatch, sent):
 
 
 def test_http_base_url_with_api_key_is_refused_naming_the_field():
-    with pytest.raises(ValueError, match="https.*api_key_env"):
+    with pytest.raises(ValueError, match=r"https.*api_key_env"):
         create_client({**_PLAIN_HTTP_ROUTE, "api_key_env": "CUSTOM_KEY"}, 10)
 
 
 def test_http_base_url_with_credential_header_is_refused_naming_the_header():
     model = {**_PLAIN_HTTP_ROUTE, "headers": {"X-Api-Key": "fake"}}
-    with pytest.raises(ValueError, match="https.*headers.X-Api-Key"):
+    with pytest.raises(ValueError, match=r"https.*headers.X-Api-Key"):
         create_client(model, 10)
 
 
@@ -1935,7 +1935,7 @@ GEMINI_4_MODELS = [
 @pytest.mark.parametrize("model", ["gemini-3.8-flash", *GEMINI_4_MODELS])
 def test_gemini_provider_options_cannot_bypass_the_planned_output_budget(model):
     client = create_client({"provider": "gemini", "model": model}, 10)
-    with pytest.raises(ValueError, match="request.max_output_tokens"):
+    with pytest.raises(ValueError, match=r"request.max_output_tokens"):
         client.body(
             "hello",
             {

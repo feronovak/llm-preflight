@@ -841,6 +841,34 @@ def test_replay_takes_no_rate_saved_from_an_older_overlay(project):
     assert "cached_input_cost_per_million" not in priced
 
 
+def test_replay_prices_a_discovered_model_without_a_namesake_rate(project):
+    model = {"provider": "cohere", "model": "command-r-plus-08-2024", "name": "n"}
+    namesake = {
+        "provider": "openai",
+        "model": "gpt-4.1",
+        "name": "n",
+        "input_cost_per_million": 100.0,
+        "output_cost_per_million": 200.0,
+    }
+    saved = {
+        **model,
+        "input_cost_per_million": 5.0,
+        "output_cost_per_million": 6.0,
+        "pricing_metadata": {"source": model_data.OVERLAY_SOURCE},
+    }
+    result = {
+        "source_config": {"prompt": "hi", "models": [namesake]},
+        "models": [model],
+        "pricing_ledger": [saved],
+    }
+
+    config = comparison.replay_config(result)
+    priced = pricing.resolve_pricing(config["models"])["models"][0]
+
+    assert priced["pricing_metadata"]["source"] == "official snapshot"
+    assert priced["input_cost_per_million"] == 2.5
+
+
 # --- an overlay must not quietly drop a bundled retirement ----------------------
 
 

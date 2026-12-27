@@ -178,7 +178,7 @@ The draft reads types as written, so check these before you rely on it:
 - A value bound by `:=` or by a `for` loop, and a validator added to a list with
   `.append`, are not followed.
 - A `Field` taken out of a tuple, list or dict, by index or by unpacking
-  (`F, other = Field, None`), is not read: its alias, bounds and options are
+  (`F, other = PAIR`), may not be read: its alias, bounds and options are then
   missing from the rule.
 
 ## From a JSON Schema file

@@ -994,7 +994,8 @@ def _mentions(index: Index, file: str, *nodes: ast.AST | None) -> set[str]:
             found |= _keys(index, file, node)
         if isinstance(node, ast.Call):
             name = base_name(node.func)
-            known = bool(name) and name in _keys(index, file, node.func)
+            keys = _keys(index, file, node.func)
+            known = name in _LEADS and name in keys
             if known and name in VALIDATOR_DECORATORS:
                 found |= {f"=@{opened}" for opened in opened_by(node)}
             elif (
@@ -1003,6 +1004,8 @@ def _mentions(index: Index, file: str, *nodes: ast.AST | None) -> set[str]:
                 and (node.args or _KEY_OPTIONS & call_keywords(node).keys())
             ):
                 found.add("=Field")
+            if known:  # a module read may bind the name itself, as a wrapper
+                found |= keys & index.bound.keys()
             if known or name == "AfterValidator":  # read here, or harmless
                 children = [node.func] if name in OPEN_VALIDATORS else []
         pending += children

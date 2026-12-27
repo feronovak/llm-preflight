@@ -5996,3 +5996,68 @@ def test_an_imported_name_bound_again_counts_both(tmp_path):
     model = _reply_class(header, "n: int\ntags: Annotated[list[str], Split]")
 
     _drops_only_tags(_app(tmp_path, model))
+
+
+_UNREAD_STAR = "from pydantic import BaseModel, BeforeValidator, field_validator\nfrom typing import *"
+_MADE_BEFORE = 'def mk():\n    return field_validator("tags", mode="before")(split)'
+
+
+def _drops_tags(root):
+    """`tags` has no type; a `*names` helper may take `n` with it."""
+    report = _reply_passes(root, {"n": 1, "tags": "a,b"})
+    assert "tags" not in _schema(report)["properties"]
+
+
+@pytest.mark.parametrize(
+    "header, body",
+    [
+        (f"on = {_BEFORE_TAGS}", f"@on{_METHOD}"),
+        (
+            'def on(*names):\n    return field_validator(*names, mode="before")',
+            f'@on("tags"){_METHOD}',
+        ),
+        (_MADE_BEFORE, "_x = mk()"),
+    ],
+    ids=["held", "helper", "made-value"],
+)
+def test_a_call_under_an_unread_star_import_is_followed(tmp_path, header, body):
+    header = f"{_UNREAD_STAR}\n{header}"
+
+    _drops_tags(_two_fields(tmp_path, header, body))
+
+
+def test_a_helper_in_annotated_under_an_unread_star_import_is_followed(tmp_path):
+    header = f"{_UNREAD_STAR}\ndef mk():\n    return BeforeValidator(split)"
+    model = _reply_class(header, "n: int\ntags: Annotated[list[str], mk()]")
+
+    _drops_only_tags(_app(tmp_path, f"def split(value):\n    return value\n{model}"))
+
+
+@pytest.mark.parametrize(
+    "header",
+    ["F = Field", "def F(**options):\n    return Field(**options)"],
+    ids=["held", "wrapped"],
+)
+def test_a_field_under_an_unread_star_import_is_left_out(tmp_path, header):
+    header = f"from pydantic import BaseModel, Field\nfrom typing import *\n{header}"
+    root = _app(tmp_path, _reply_class(header, 'n: int\nb: int = F(alias="B")'))
+
+    _leaves_out(root, "F(alias='B')")
+
+
+@pytest.mark.parametrize(
+    "header",
+    ["from common import field_validator", "from common import *"],
+    ids=["named", "star"],
+)
+def test_a_wrapper_under_the_name_of_a_validator_is_followed(tmp_path, header):
+    wrapper = (
+        "import pydantic\n"
+        "def field_validator(*names):\n"
+        '    return pydantic.field_validator(*names, mode="before")\n'
+    )
+    _app(tmp_path, wrapper, "common.py")
+    header = f"from pydantic import BaseModel\n{header}"
+    body = f"@{_AFTER_TAGS}{_METHOD}"
+
+    _drops_tags(_two_fields(tmp_path, header, body))

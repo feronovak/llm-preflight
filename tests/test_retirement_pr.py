@@ -35,7 +35,7 @@ def rows(monkeypatch):
         ("openai", "gpt-5.6-luna"): _row("active"),
     }
     monkeypatch.setattr(retirements, "PUBLIC_RETIREMENTS", table)
-    monkeypatch.setattr("llm_preflight.retirements.today_utc", lambda: TODAY)
+    monkeypatch.setattr("llm_preflight.clock.today_utc", lambda: TODAY)
     return table
 
 
@@ -1947,7 +1947,7 @@ def test_signal_stops_the_paid_check_and_keeps_what_finished(
 def test_retirement_pr_leaves_compiler_options_unchanged(
     spend, tmp_path, monkeypatch, capsys
 ):
-    monkeypatch.setattr("llm_preflight.retirements.today_utc", lambda: TODAY)
+    monkeypatch.setattr("llm_preflight.clock.today_utc", lambda: TODAY)
     source = tmp_path / "repo"
     source.mkdir()
     files = {

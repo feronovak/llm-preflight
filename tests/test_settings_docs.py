@@ -49,7 +49,7 @@ def test_example_stays_under_its_cost_cap_after_a_price_change(
         def now(cls, tz=None):
             return cls.fromisoformat(day).replace(tzinfo=tz)
 
-    monkeypatch.setattr("llm_preflight.pricing.datetime", Day)
+    monkeypatch.setattr("llm_preflight.clock.datetime", Day)
     path = str(ROOT / f"examples/{example}.json")
     monkeypatch.setattr(
         sys, "argv", ["llm-preflight", path, "--dry-run", "--json", "--no-env-file"]

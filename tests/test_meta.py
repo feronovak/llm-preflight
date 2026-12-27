@@ -230,7 +230,7 @@ def test_meta_ember_1_1_is_never_free(monkeypatch, day):
         def now(cls, tz=None):
             return cls(2026, 12, day, tzinfo=tz)
 
-    monkeypatch.setattr("llm_preflight.pricing.datetime", FixedDatetime)
+    monkeypatch.setattr("llm_preflight.clock.datetime", FixedDatetime)
     priced = apply_public_pricing({"provider": "meta", "model": "muse-ember-1.1"})
     assert (
         priced["input_cost_per_million"],

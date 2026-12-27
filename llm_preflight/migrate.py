@@ -19,7 +19,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
-from . import constants, retirements
+from . import clock, constants, retirements
 from . import plan as planning
 from .approval import load_approval_receipt, verify_approval_receipt
 from .call_sites import (
@@ -51,7 +51,6 @@ from .retirements import (
     oldest_row_age,
     output_fields,
     retirement_verdict,
-    today_utc,
     worst_decision,
 )
 from .scan.audit import scan_source
@@ -849,7 +848,7 @@ def _call_site_lines(report: dict[str, Any], paid: bool) -> list[str]:
             f"{review} {'needs' if review == 1 else 'need'} review. {checked}"
         )
     ]
-    if note := overlay_line(sites, {}, today_utc()):
+    if note := overlay_line(sites, {}, clock.today_utc()):
         lines.append(note)
     if note := old_data_line(sites):
         lines.append(note)
@@ -873,7 +872,7 @@ def format_report(
     if (ci or not run) and (held := held_note(unsmoked(report))):
         line = f"{line.removesuffix('.')}; {held}."
     lines = [
-        f"Decision: {report['decision']}. {oldest_row_age(today_utc())}",
+        f"Decision: {report['decision']}. {oldest_row_age(clock.today_utc())}",
         line,
         _written_line(report, reading or run),
     ]

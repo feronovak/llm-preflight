@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from llm_preflight import __version__, cli, retirements
+from llm_preflight import __version__, cli, clock, retirements
 
 ROOT = Path(__file__).parents[1]
 ARTIFACTS = "Benchmark cancelled; no artifacts saved."
@@ -104,7 +104,7 @@ def test_every_command_reports_bad_json_without_traceback(
     model_id = "claude-3-opus-20240229"
     row = retirements.PUBLIC_RETIREMENTS["anthropic", model_id]
     reviewed = date.fromisoformat(row["as_of"])
-    monkeypatch.setattr(retirements, "today_utc", lambda: reviewed)
+    monkeypatch.setattr(clock, "today_utc", lambda: reviewed)
     Path("app.py").write_text(f'model = "{model_id}"\n')
     model = {"provider": "mock", "model": "local", "response": "ok"}
     Path("ok.json").write_text(json.dumps({"prompt": "ok", "models": [model]}))

@@ -13,12 +13,12 @@ import sys
 import urllib.parse
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
-from datetime import date, datetime, timezone
+from datetime import date
 from importlib import resources
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from . import constants
+from . import clock, constants
 from .providers import PROVIDER_DEFAULTS, bedrock_base_model
 from .redaction import redact_secrets
 
@@ -513,7 +513,7 @@ def _parse(text: str, today: date | None = None, *bundled_only: str) -> Document
         type(version) is int and version == SCHEMA_VERSION,
         f"schema_version must be {SCHEMA_VERSION}",
     )
-    current = today or datetime.now(timezone.utc).date()
+    current = today or clock.today_utc()
     retirements = _section(document, "retirements", _retirement_row, current, lookup_id)
     prices = _section(document, "prices", _price_row, current, lambda _, model: model)
     call_rules = _call_rules(document, BUNDLED_CALL_RULES, current)
@@ -555,10 +555,14 @@ def bundled_text() -> str:
     )
 
 
+# The shipped file, parsed once; the sections below are read from it.
+_BUNDLED = json.loads(bundled_text())
+
+
 def _bundled_call_rules() -> CallRules:
     return {
         (provider, api, name): rule
-        for provider, apis in json.loads(bundled_text())["call_rules"].items()
+        for provider, apis in _BUNDLED["call_rules"].items()
         for api, rules in apis.items()
         for name, rule in rules.items()
     }
@@ -569,7 +573,7 @@ def _bundled_rows(section: str) -> Rows:
     # The test suite runs the validator over the shipped file.
     return {
         (provider, model): runtime_row(row)
-        for provider, models in json.loads(bundled_text())[section].items()
+        for provider, models in _BUNDLED[section].items()
         for model, row in models.items()
     }
 
@@ -677,9 +681,8 @@ def behaviour_models(provider: str) -> set[str]:
 BUNDLED_CALL_RULES = _bundled_call_rules()
 # The model lists of the request checks and the model families the scan knows;
 # bundled only, so no file can set them.
-_BUNDLED_ONLY = json.loads(bundled_text())
-BUNDLED_REQUEST_LISTS = _BUNDLED_ONLY["request_lists"]
-BUNDLED_MODEL_FAMILIES = _BUNDLED_ONLY["model_families"]
+BUNDLED_REQUEST_LISTS = _BUNDLED["request_lists"]
+BUNDLED_MODEL_FAMILIES = _BUNDLED["model_families"]
 # The word before `/` that names a provider, as in `google/gemini-...`.
 ROUTE_PROVIDERS = {
     word: provider

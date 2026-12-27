@@ -2781,6 +2781,20 @@ def test_null_tier_rate_advice_names_the_rate(route, nulls, limited, own):
 
 
 @pytest.mark.parametrize(
+    "limit,then",
+    [({}, _REFRESH), ({"up_to_input_tokens": 1000}, _SET_OWN)],
+    ids=["no-limit", "limit"],
+)
+def test_one_null_and_one_absent_tier_rate_advice(limit, then):
+    tier = {"input_cost_per_million": None, **limit}
+    model = _routed("openrouter-catalog", {"pricing_tiers": [tier]})
+
+    assert _coverage(model)["remediation"] == f"{_FILL_TIERS}; then {then}"
+    statuses = [_coverage(option)["status"] for option in _advice_options(model)]
+    assert statuses == ["priced"]
+
+
+@pytest.mark.parametrize(
     "model",
     [_routed(route, {}) for route in _ROUTES]
     + [_routed(route, {"pricing_tiers": [_LIMITED]}) for route in _ROUTES]

@@ -181,6 +181,8 @@ _NO_VALUE = re.compile(r"(?:[ \t]*(?:(?P<mark>[-?:])|[&!][^\s\[\]{},]*)(?!\S))+"
 # its colon, and a list marker after one, as in `{{ if x }}  - k:`.
 _UNBROKEN_KEY = re.compile(r"x[^ \t:]*(?::(?=\S)[^ \t:]*)*[ \t]*:(?!\S)")
 _PAST_TEMPLATE_MARKER = re.compile(r"x[x \t]*[-?](?!\S)")
+# No more than two blanks before the colon.
+_NARROW_KEY = re.compile(r"x[^ \t]*(?:[ \t][^ \t]*){0,2}:(?!\S)")
 
 
 def _templated_column(shape: str) -> int | None:
@@ -190,9 +192,12 @@ def _templated_column(shape: str) -> int | None:
         return None
     if _UNBROKEN_KEY.match(shape, column):
         return column
-    # After a gap the key may be what follows: a marker says so, and a template
-    # at the margin, as in `{{ if x }}    k:`, is likely a control tag.
-    return column if column and not _PAST_TEMPLATE_MARKER.match(shape, column) else None
+    # After a gap the key may be what follows. A list marker says so, and at the
+    # margin the template is likely a control tag. Over a narrow gap, an indented
+    # template is no shallower than a list marker above the key.
+    if not column or _PAST_TEMPLATE_MARKER.match(shape, column):
+        return None
+    return column if _NARROW_KEY.match(shape, column) else None
 
 
 def _value_end(text: str, end: int, column: int | None) -> int:

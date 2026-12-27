@@ -134,21 +134,31 @@ def url_host(url: str, *, sends: bool = True) -> str:
 
 def _require_sendable(url: str) -> None:
     """Refuse a path, query or host name that a request cannot carry."""
+    import http.client
     import urllib.request
 
-    request = urllib.request.Request(url)
+    # A client appends a path, so whitespace that ends `url` is sent inside it;
+    # `Request` would strip it from `url` alone.
+    request = urllib.request.Request(url.rstrip("/") + "/models")
     if not request.selector.isascii():
         raise ValueError(
             "its path or query has a non-ASCII character; percent-encode it"
         )
     try:
         request.host.encode("latin-1")  # the `Host` header
-        (urllib.parse.urlsplit(url).hostname or "").encode("idna")  # the lookup
-    except UnicodeError:
+        hostname = urllib.parse.urlsplit(request.full_url).hostname or ""
+        looked_up = hostname.encode("idna")
+        # Reads the port from the decoded host, where `%3A` is a colon.
+        http.client.HTTPConnection(request.host)
+    except (UnicodeError, http.client.InvalidURL):
         sendable = False
     else:
-        # `request.host` is percent-decoded, so `%20` is a space here.
-        sendable = not any(char <= " " or char == "\x7f" for char in request.host)
+        # IDNA turns a no-break space into a space; `request.host` is
+        # percent-decoded, so `%20` is one there.
+        sendable = not any(
+            byte <= 32 or byte == 127
+            for byte in looked_up + request.host.encode("latin-1")
+        )
     if not sendable:
         raise ValueError("a request cannot carry its host name")
 

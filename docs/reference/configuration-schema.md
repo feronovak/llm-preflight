@@ -209,8 +209,8 @@ quoting the URL:
 - with a non-ASCII character in its path or query; percent-encode it (`é` is
   `%C3%A9`)
 - a host name a request cannot carry: one with a character outside Latin-1
-  (write its `xn--` form), an empty or over-long label, or a percent-encoded
-  space or control character
+  (write its `xn--` form), an empty or over-long label, a space (a no-break
+  space included), or a percent-encoded control character or stray colon
 - empty, for a provider that has a default one
 - with a user name or password
 - a non-public IP address, `localhost` or a name ending `.localhost`

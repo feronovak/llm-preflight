@@ -3342,3 +3342,60 @@ def test_pricing_check_warns_for_a_saved_gemini_price():
     report = pricing_coverage_report([saved])
 
     assert "cache_writes_unread" in json.dumps(report)
+
+
+def test_the_ledger_row_lists_the_price_fields_in_a_fixed_order():
+    resolved = resolve_pricing(
+        [
+            {
+                "provider": "openai",
+                "model": "m",
+                "input_cost_per_million": 1,
+                "output_cost_per_million": 2,
+                "pricing_tiers": [{"up_to_input_tokens": None}],
+                "cache_write_input_cost_per_million": 3,
+                "cached_input_cost_per_million": 0.5,
+            }
+        ],
+        {"today": date(2026, 12, 27), "refreshed_at": "2026-12-27T00:00:00+00:00"},
+    )
+
+    assert list(resolved["ledger"][0]) == [
+        "provider",
+        "model",
+        "input_cost_per_million",
+        "output_cost_per_million",
+        "source",
+        "as_of",
+        "refreshed_at",
+        "source_url",
+        "cached_input_cost_per_million",
+        "cache_write_input_cost_per_million",
+        "pricing_tiers",
+        "pricing_metadata",
+    ]
+
+
+def test_a_withdrawn_catalog_price_reports_no_write_rate_change():
+    model = {
+        "provider": "openrouter",
+        "model": "a/b",
+        "input_cost_per_million": 1,
+        "output_cost_per_million": 2,
+        "cache_write_input_cost_per_million": 3,
+        "pricing_metadata": {"source": "live catalog"},
+    }
+    listed_without_a_price = [{"provider": "openrouter", "model": "a/b"}]
+
+    resolved = resolve_pricing(
+        [model], {"catalog": listed_without_a_price, "today": date(2026, 12, 27)}
+    )
+
+    assert resolved["changes"] == [
+        {
+            "provider": "openrouter",
+            "model": "a/b",
+            "before": (1, 2),
+            "after": (None, None),
+        }
+    ]

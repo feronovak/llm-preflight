@@ -3960,6 +3960,28 @@ def test_gate_cannot_decide_on_a_link_to_a_file_it_may_not_reach(
     assert "results/notes.txt cannot be checked" in report["why"]
 
 
+def test_gate_asks_about_each_other_entry_of_a_records_folder_once(
+    monkeypatch, capsys, tmp_path
+):
+    _attest(monkeypatch, capsys, tmp_path)
+    names = [f"notes-{number}.txt" for number in range(50)]
+    for name in names:
+        (tmp_path / "results" / name).write_text("notes")
+    asked = []
+    lstat = os.lstat
+
+    def counted(path, *args, **kwargs):
+        asked.append(os.path.basename(path))
+        return lstat(path, *args, **kwargs)
+
+    monkeypatch.setattr(os, "lstat", counted)
+
+    code, _ = _gate(monkeypatch, capsys, "--records", "results")
+
+    assert code == 0
+    assert sorted(name for name in asked if name in names) == sorted(names)
+
+
 def test_gate_ignores_a_link_to_a_file_that_is_not_a_record(
     monkeypatch, capsys, tmp_path
 ):

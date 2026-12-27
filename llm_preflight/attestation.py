@@ -20,6 +20,7 @@ import json
 import os
 import re
 import shlex
+import stat
 
 # Only CalledProcessError is used; run_git starts Git.
 import subprocess  # nosec B404
@@ -1484,12 +1485,13 @@ def _record_files(
                     *folders,
                     *(n for n in names if not n.endswith(RECORD_SUFFIX)),
                 ]
+                links, refused = _links_among(folder, others)
                 found += [
                     (link, _UNFOLLOWED_LINK)
-                    for link in sorted(Path(folder, n) for n in others)
+                    for link in sorted(Path(folder, n) for n in links)
                     if _leads_elsewhere(link, searched)
                 ]
-                if any(_is_off_limits(os.path.join(folder, n)) for n in others):
+                if refused:
                     found.append((Path(folder), _UNENTERED_FOLDER))
             files.sort()
             found += [
@@ -1531,15 +1533,31 @@ def _named_once(
     return list(named.values())
 
 
-def _is_off_limits(path: str) -> bool:
-    """Whether the system refuses to say what a listed entry is."""
+def _links_among(folder: str, names: Sequence[str]) -> tuple[list[str], bool]:
+    """The listed names that are links, and whether the system refused to describe one.
+
+    Asked once per name, on plain strings: a records folder can hold many files.
+    """
+    links: list[str] = []
+    refused = False
+    prefix = os.path.join(folder, "")
+    for name in names:
+        mode = _entry_mode(prefix + name)
+        if mode is None:
+            refused = True
+        elif stat.S_ISLNK(mode):
+            links.append(name)
+    return links, refused
+
+
+def _entry_mode(path: str) -> int | None:
+    """The entry's own mode; None when refused, 0 when it cannot be told."""
     try:
-        os.lstat(path)
+        return os.lstat(path).st_mode
     except PermissionError:
-        return True
+        return None
     except OSError:
-        pass
-    return False
+        return 0
 
 
 def _leads_elsewhere(path: Path, searched: Sequence[Path]) -> bool:

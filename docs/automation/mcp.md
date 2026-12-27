@@ -227,8 +227,8 @@ a link found under a directory that is not to a file and leads out of the
 directories in `records`, broken or not; the gate never follows it. A target
 outside the workspace cannot be added to `records`, so copy its records in and
 remove the link. A link to a file the gate may not reach makes the gate
-undecided too. So does a folder that can be listed but not entered, when the system refuses to describe an entry in it that is not a
-record file.
+undecided too. So does a folder that can be listed but not entered, when the
+system refuses to describe an entry in it that is not a record file.
 `verify` also compares the subject files a record names, and one linked
 from outside counts as absent; the gate never reads them. A record string
 that is not valid Unicode text, such as a lone surrogate, reaches the result

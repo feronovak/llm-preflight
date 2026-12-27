@@ -102,11 +102,14 @@ the plain ID is swapped. The row names the ID before `@`.
 
 An ID that only names a model is left as it is and listed with
 `reason: not_used_as_model`: a dictionary or object key (also a TOML table
-header), a comparison (`==`, `!=`, `case` and `in`, also with parentheses
-around the ID; JavaScript `["..."].includes(m)` and `.indexOf(m)`; and `==` or
-`!=` inside `${{ }}` in JSON, YAML and TOML), an index such as `PRICES["..."]`,
+header), a comparison (`==`, `!=`, `case` and `in`; JavaScript
+`["..."].includes(m)` and `.indexOf(m)`; and `==` or `!=` inside `${{ }}` in
+JSON, YAML and TOML), an index such as `PRICES["..."]`,
 or the key argument of a lookup such as `.get`, `.startswith`, `.hasOwnProperty`, `Object.hasOwn` or
-`.set` with two arguments. Add the new model there yourself if the code needs
+`.set` with two arguments. In Python, JavaScript and TypeScript, parentheses
+around the ID, or around a list it is compared in, change nothing:
+`[("...")].includes(m)`, `(["..."]).indexOf(m)` and `PRICES[("...")]` are left
+as they are too. Add the new model there yourself if the code needs
 it. A key and a value on one line are decided separately. A price written beside
 the ID as a value, as in `("gpt-4o", 30)` or `Price("gpt-4o", 30)`, is still
 swapped, because it cannot be told from an ordinary call setting. When every ID

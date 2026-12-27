@@ -621,6 +621,7 @@ class _Script:
         self.closers: dict[int, int] = {}
         self.openers: dict[int, int] = {}  # the bracket each token is directly in
         self.arguments: dict[int, int] = {}  # the commas before it in that bracket
+        self.list_ends: dict[int, int] = {}  # `after_array` by the list's opener
         self._match_brackets()
 
     def _match_brackets(self) -> None:
@@ -653,7 +654,21 @@ class _Script:
         return "\n" in gap
 
     def is_name(self, index: int) -> bool:
-        return self.is_key(index) or self.is_compared(index) or self.is_looked_up(index)
+        start, end = self.operand(index)
+        return (
+            self.is_key(start, end)
+            or self.is_compared(start, end)
+            or self.is_looked_up(start, end)
+        )
+
+    def operand(self, index: int) -> tuple[int, int]:
+        """The first token of the value at `index` with the parentheses around it,
+        and the token after it and its casts.
+        """
+        start, end = index, self.after_cast(index)
+        while self.at(end) == ")" and self.is_grouping(start - 1):
+            start, end = start - 1, self.after_cast(end)
+        return start, end
 
     def after_cast(self, index: int) -> int:
         """The token after the value at `index` and its TypeScript cast, if any."""
@@ -682,13 +697,12 @@ class _Script:
             and self.at(index - 1) not in _TYPE_TRAILS
         )
 
-    def is_key(self, index: int) -> bool:
+    def is_key(self, start: int, end: int) -> bool:
         """`"a": 1` or `["a"]: 1`; a `? :` branch is not a key."""
-        close = self.after_cast(index)
-        if self.at(index - 1) == "[" and self.at(close) == "]":
-            start, end = index - 1, close
+        if self.at(start - 1) == "[" and self.at(end) == "]":
+            start = start - 1
         else:
-            start, end = index, close - 1
+            end = end - 1
         after = end + 2 if self.at(end + 1) == "?" else end + 1
         return self.at(after) == ":" and self.starts_entry(start)
 
@@ -701,10 +715,7 @@ class _Script:
         )
         return ends_value and self.new_line(index)
 
-    def is_compared(self, index: int) -> bool:
-        start, end = index, self.after_cast(index)
-        while self.at(end) == ")" and self.is_grouping(start - 1):
-            start, end = start - 1, self.after_cast(end)
+    def is_compared(self, start: int, end: int) -> bool:
         before, after = self.at(start - 1), self.at(end)
         if before == "case" or before in _EQUALITY or after in _EQUALITY | {"in"}:
             return True
@@ -719,14 +730,17 @@ class _Script:
         return self.at(end) in (".", "?.") and method in ("includes", "indexOf")
 
     def after_array(self, opener: int) -> int:
-        """Past the list at `opener`, with the parentheses and cast around it."""
-        end = self.closers.get(opener, len(self.tokens)) + 1
-        if not self.is_grouping(opener - 1):
-            return end
-        if self.at(end) in ("as", "satisfies"):
-            ahead = range(end, end + _TYPE_TOKENS)
-            end = next((i for i in ahead if self.at(i) == ")"), end)
-        return end + 1 if self.at(end) == ")" else end
+        """Past the list at `opener`, with the parentheses and casts around it."""
+        if opener not in self.list_ends:
+            outer = opener
+            end = self.closers.get(outer, len(self.tokens)) + 1
+            while self.at(end) in (")", "as", "satisfies") and self.is_grouping(
+                outer - 1
+            ):
+                outer -= 1
+                end = self.closers.get(outer, len(self.tokens)) + 1
+            self.list_ends[opener] = end
+        return self.list_ends[opener]
 
     def is_grouping(self, paren: int) -> bool:
         """Whether the `(` at `paren` groups a value and does not call one."""
@@ -737,26 +751,25 @@ class _Script:
             return _is_keyword(before, self.at(paren - 2))
         return before not in (")", "]", ">", "?.")
 
-    def is_looked_up(self, index: int) -> bool:
+    def is_looked_up(self, start: int, end: int) -> bool:
         """`p["a"]`, or the argument of a method such as `.get` that is a key."""
-        before, after = self.at(index - 1), self.at(self.after_cast(index))
+        before, after = self.at(start - 1), self.at(end)
         if before == "(":
-            return self.is_first_key(index - 1, after)
+            return self.is_first_key(start - 1, end)
         if before == ",":
-            return self.is_own_property(index) and after in (",", ")")
-        return before == "[" and after == "]" and self.is_indexed(index - 1)
+            return self.is_own_property(start) and after in (",", ")")
+        return before == "[" and after == "]" and self.is_indexed(start - 1)
 
-    def is_first_key(self, paren: int, after: str) -> bool:
+    def is_first_key(self, paren: int, end: int) -> bool:
         """Whether the first argument of the call at `paren` is a key."""
         method = self.before_types(paren - 1)
         if self.at(method - 1) not in (".", "?."):
             return False
         name = self.at(method)
         if name == "set":  # with one argument it stores a value
-            end = self.closers.get(paren, len(self.tokens))
-            comma = self.after_cast(paren + 1)
-            return self.at(comma) == "," and comma + 1 < end
-        return name in _SCRIPT_NAME_METHODS and after in (",", ")")
+            close = self.closers.get(paren, len(self.tokens))
+            return self.at(end) == "," and end + 1 < close
+        return name in _SCRIPT_NAME_METHODS and self.at(end) in (",", ")")
 
     def is_own_property(self, index: int) -> bool:
         """The second argument of `Object.hasOwn` or `hasOwnProperty.call`."""

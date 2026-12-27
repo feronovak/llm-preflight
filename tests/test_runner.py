@@ -4532,3 +4532,35 @@ def test_run_benchmark_refuses_unpriced_before_non_text():
                 "require_current_pricing": True,
             }
         )
+
+
+@pytest.mark.parametrize("model_id", ["vendor/model@preset/x", "@PreSet/x:nitro"])
+def test_report_names_the_preset_as_the_cause(monkeypatch, model_id):
+    result, _ = _run_over_stubbed_transport(
+        monkeypatch, model={"provider": "openrouter", "model": model_id}
+    )
+
+    lines = executive_summary(result)
+
+    cost = next(line for line in lines if line.startswith("- Estimated cost:"))
+    assert "model ID with `@preset/`" in cost
+    assert "pricing_metadata.service_tier" not in cost
+    assert "other models" not in cost
+
+
+def test_report_keeps_the_tier_advice_for_models_beside_a_preset(monkeypatch):
+    result, _ = _run_over_stubbed_transport(
+        monkeypatch,
+        model={"provider": "openrouter", "model": "vendor/model@preset/x"},
+    )
+    other, _ = _run_over_stubbed_transport(
+        monkeypatch,
+        model={"provider": "openrouter", "model": "vendor/model:nitro"},
+    )
+    result["models"] += other["models"]
+
+    lines = executive_summary(result)
+
+    cost = next(line for line in lines if line.startswith("- Estimated cost:"))
+    assert "model ID with `@preset/`" in cost
+    assert "check the tier settings of the other models" in cost

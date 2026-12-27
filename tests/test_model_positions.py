@@ -149,6 +149,39 @@ def test_a_family_literal_bound_to_any_name_is_not_counted_twice(tmp_path):
     assert report["unresolved"] == []
 
 
+@pytest.mark.parametrize(
+    ("source", "model"),
+    [
+        ('M = "command-r-plus"\ncreate(model=M)\n', "command-r-plus"),
+        # A routed ID is reported as unknown, so the reference names no model.
+        ('M = "azure/command-r-plus"\ncreate(model=M)\n', None),
+        ('M = "command-r-plus@20250101"\ncreate(model=M)\n', "command-r-plus"),
+        (
+            'def f(name="command-r-plus"):\n    create(model=name)\n',
+            "command-r-plus",
+        ),
+    ],
+)
+def test_a_bundled_literal_bound_to_any_name_is_not_counted_twice(
+    tmp_path, source, model
+):
+    report = _found(tmp_path, "app.py", source)
+
+    assert _models(report) == [(1, model)]
+    assert report["unresolved"] == []
+
+
+@pytest.mark.parametrize(
+    "literal",
+    ['"command-r-" "plus"', '"command-r-plus@latest"', '"foo/command-r-plus"'],
+)
+def test_a_name_bound_to_an_unreported_bundled_literal_is_counted(tmp_path, literal):
+    report = _found(tmp_path, "app.py", f"M = {literal}\ncreate(model=M)\n")
+
+    assert report["references"] == []
+    assert report["coverage"]["runtime_built"] == 1
+
+
 def test_an_unreported_literal_behind_another_name_counts_as_runtime_built(tmp_path):
     report = _found(tmp_path, "app.py", 'M = "zeta-1"\ncreate(model=M)\n')
 

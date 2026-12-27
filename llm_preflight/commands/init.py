@@ -13,8 +13,8 @@ from pathlib import Path
 from typing import Any
 
 from .. import clock, model_data, redaction, reporting
-from ..client import PROVIDER_DEFAULTS
 from ..env import resolve_config_env_file
+from ..providers import PROVIDER_DEFAULTS
 from ..redaction import redact_secrets
 from ..retirements import cleared_retirement, output_fields, retirement_verdict
 from . import common
@@ -290,7 +290,7 @@ def _warn_retired_model(provider: str, model: str, today: date) -> None:
     print(redact_secrets(redaction.printable(line)), file=sys.stderr)
 
 
-def init_main(argv: list[str]) -> None:
+def _init_parser() -> argparse.ArgumentParser:
     parser = common.Parser(prog=f"{common.display_command()} init")
     parser.add_argument("path", nargs="?", type=Path, help="default: benchmark.json")
     parser.add_argument(
@@ -321,29 +321,96 @@ def init_main(argv: list[str]) -> None:
         help="rewrite the managed instruction block without creating a config",
     )
     parser.add_argument("--force", action="store_true")
-    args = parser.parse_args(argv)
+    return parser
+
+
+def _refresh(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
+    if args.agent_instructions is None:
+        parser.error("--refresh requires --agent-instructions PATH")
+    conflicts = _refresh_conflicts(args)
+    if conflicts:
+        parser.error(f"--refresh cannot be used with {', '.join(conflicts)}")
+    if _is_json_file(args.agent_instructions):
+        parser.error(_JSON_REFUSAL)
+    _refresh_instruction_block(args.agent_instructions)
+
+
+def _check(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
+    if args.agent_instructions is None:
+        parser.error("--check requires --agent-instructions PATH")
+    current, expected = _prepare_instruction_block(args.agent_instructions)
+    if current != expected:
+        print("Managed agent instruction block has drifted.", file=sys.stderr)
+        print(_refresh_hint(args.agent_instructions), file=sys.stderr)
+        raise SystemExit(1)
+    print("Managed agent instruction block is current.")
+
+
+def _requested_config(
+    parser: argparse.ArgumentParser, args: argparse.Namespace, today: date
+) -> tuple[dict[str, Any], model_data.Overlay | None]:
+    """The starter the template arguments ask for, and the overlay it read."""
+    if args.template == "mock":
+        if args.write_env_example:
+            parser.error("--write-env-example requires --template provider")
+        if any((args.provider, args.model, args.api_key_env, args.env_file)):
+            parser.error("provider options require --template provider")
+        return starter_config(), None
+    if not all((args.provider, args.model, args.api_key_env)):
+        parser.error(
+            "--template provider requires --provider, --model and --api-key-env"
+        )
+    # Read before anything is written: an invalid file stops the command.
+    overlay = common.load_models_data(parser, None)
+    try:
+        if args.env_file is not None:
+            resolve_config_env_file(args.path, {"env_file": str(args.env_file)})
+        with model_data.applied(overlay):
+            config = _provider_starter_config(
+                args.provider,
+                args.model,
+                args.api_key_env,
+                str(args.env_file) if args.env_file is not None else None,
+                today,
+            )
+    except ValueError as exc:
+        parser.error(str(exc))
+    return config, overlay
+
+
+def _refuse_existing(
+    parser: argparse.ArgumentParser, args: argparse.Namespace, env_example: Path
+) -> None:
+    """Refuse, before any write, a destination that must not be replaced."""
+    if args.path.exists() and not args.force:
+        parser.error(f"{args.path} already exists; refusing to overwrite it")
+    if args.force and args.path.is_symlink():
+        parser.error(f"{args.path} is a symbolic link; refusing to replace it")
+    if args.write_env_example and env_example.is_symlink():
+        parser.error(f"{env_example} is a symbolic link; refusing to write through it")
+    if args.write_env_example and env_example.exists():
+        parser.error(f"{env_example} already exists; refusing to overwrite it")
+
+
+def _print_next_steps(
+    args: argparse.Namespace, overlay: model_data.Overlay | None, today: date
+) -> None:
+    command = common.display_command()
+    print(f"Created {args.path}")
+    if args.template == "mock":
+        print(f"Run the no-key demo: {command} {args.path} --no-save")
+        return
+    print("Live provider starter: review the plan before paid requests.")
+    print(f"Next: {command} {args.path} --contract-check")
+    print(f"Then: {command} {args.path} --doctor")
+    print(f"Then: {command} {args.path} --smoke --dry-run")
+    with model_data.applied(overlay):
+        _warn_retired_model(args.provider, args.model, today)
+
+
+def _create(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
     # The starter's limit and its retirement warning are judged on one date.
     today = clock.today_utc()
-    if args.refresh:
-        if args.agent_instructions is None:
-            parser.error("--refresh requires --agent-instructions PATH")
-        conflicts = _refresh_conflicts(args)
-        if conflicts:
-            parser.error(f"--refresh cannot be used with {', '.join(conflicts)}")
-        if _is_json_file(args.agent_instructions):
-            parser.error(_JSON_REFUSAL)
-        _refresh_instruction_block(args.agent_instructions)
-        return
-    if args.check:
-        if args.agent_instructions is None:
-            parser.error("--check requires --agent-instructions PATH")
-        current, expected = _prepare_instruction_block(args.agent_instructions)
-        if current != expected:
-            print("Managed agent instruction block has drifted.", file=sys.stderr)
-            print(_refresh_hint(args.agent_instructions), file=sys.stderr)
-            raise SystemExit(1)
-        print("Managed agent instruction block is current.")
-        return
     args.path = args.path or Path("benchmark.json")
     args.template = args.template or "mock"
     if (
@@ -353,43 +420,9 @@ def init_main(argv: list[str]) -> None:
         parser.error("--agent-instructions must differ from the benchmark config path")
     if args.path.exists() and args.path.is_dir():
         parser.error("destination must be a file, not a directory")
-    if args.template == "mock":
-        if args.write_env_example:
-            parser.error("--write-env-example requires --template provider")
-        if any((args.provider, args.model, args.api_key_env, args.env_file)):
-            parser.error("provider options require --template provider")
-        config = starter_config()
-        live = False
-    else:
-        if not all((args.provider, args.model, args.api_key_env)):
-            parser.error(
-                "--template provider requires --provider, --model and --api-key-env"
-            )
-        # Read before anything is written: an invalid file stops the command.
-        overlay = common.load_models_data(parser, None)
-        try:
-            if args.env_file is not None:
-                resolve_config_env_file(args.path, {"env_file": str(args.env_file)})
-            with model_data.applied(overlay):
-                config = _provider_starter_config(
-                    args.provider,
-                    args.model,
-                    args.api_key_env,
-                    str(args.env_file) if args.env_file is not None else None,
-                    today,
-                )
-        except ValueError as exc:
-            parser.error(str(exc))
-        live = True
-    if args.path.exists() and not args.force:
-        parser.error(f"{args.path} already exists; refusing to overwrite it")
-    if args.force and args.path.is_symlink():
-        parser.error(f"{args.path} is a symbolic link; refusing to replace it")
+    config, overlay = _requested_config(parser, args, today)
     env_example = args.path.parent / ".env.example"
-    if args.write_env_example and env_example.is_symlink():
-        parser.error(f"{env_example} is a symbolic link; refusing to write through it")
-    if args.write_env_example and env_example.exists():
-        parser.error(f"{env_example} already exists; refusing to overwrite it")
+    _refuse_existing(parser, args, env_example)
     instruction_content: str | None = None
     if args.agent_instructions is not None:
         _, instruction_content = _prepare_instruction_block(args.agent_instructions)
@@ -398,14 +431,15 @@ def init_main(argv: list[str]) -> None:
         _write_env_example(env_example, args.api_key_env)
     if instruction_content is not None:
         _write_instruction_block(args.agent_instructions, instruction_content)
-    command = common.display_command()
-    print(f"Created {args.path}")
-    if live:
-        print("Live provider starter: review the plan before paid requests.")
-        print(f"Next: {command} {args.path} --contract-check")
-        print(f"Then: {command} {args.path} --doctor")
-        print(f"Then: {command} {args.path} --smoke --dry-run")
-        with model_data.applied(overlay):
-            _warn_retired_model(args.provider, args.model, today)
+    _print_next_steps(args, overlay, today)
+
+
+def init_main(argv: list[str]) -> None:
+    parser = _init_parser()
+    args = parser.parse_args(argv)
+    if args.refresh:
+        _refresh(parser, args)
+    elif args.check:
+        _check(parser, args)
     else:
-        print(f"Run the no-key demo: {command} {args.path} --no-save")
+        _create(parser, args)

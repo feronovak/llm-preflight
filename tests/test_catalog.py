@@ -894,6 +894,89 @@ def test_no_source_is_read_when_a_later_one_has_no_base_url(
     assert sent == []
 
 
+_GOOD_SOURCE = {"provider": "openai", "limit": 1, "api_key_env": None}
+_CUSTOM = {"provider": "openai_compatible", "limit": 1}
+_REFUSED_SOURCES = {
+    "no-limit": ({"provider": "openai"}, "positive 'limit'"),
+    "zero-limit": ({"provider": "openai", "limit": 0}, "positive 'limit'"),
+    "negative-limit": ({"provider": "openai", "limit": -1}, "positive 'limit'"),
+    "unsupported": ({"provider": "zai", "limit": 1}, "unsupported for provider"),
+    "no-base-url": (_CUSTOM, "requires base_url"),
+    "empty-base-url": ({**_CUSTOM, "base_url": ""}, "requires base_url"),
+    "empty-default": ({**_GOOD_SOURCE, "base_url": ""}, "cannot be used"),
+    "masked": ({**_CUSTOM, "base_url": "https://a.example/[REDACTED]"}, "masked"),
+    "scheme": ({**_CUSTOM, "base_url": "ftp://a.example/v1"}, "http or https"),
+    "user-name": (
+        {**_CUSTOM, "base_url": "https://someone@a.example/v1"},
+        "embedded credentials",
+    ),
+    "loopback": ({**_CUSTOM, "base_url": "https://127.0.0.1/v1"}, "public host"),
+    "localhost": ({**_CUSTOM, "base_url": "https://localhost/v1"}, "public host"),
+    "private": ({**_CUSTOM, "base_url": "https://10.0.0.1/v1"}, "public host"),
+    "http-credential": (
+        {
+            **_CUSTOM,
+            "base_url": "http://a.example/v1",
+            "api_key_env": "CUSTOM_KEY",  # pragma: allowlist secret
+        },
+        "https when a credential",
+    ),
+}
+
+
+@pytest.mark.parametrize(
+    ("refused", "message"), _REFUSED_SOURCES.values(), ids=_REFUSED_SOURCES
+)
+def test_no_source_is_read_when_a_later_one_is_refused(monkeypatch, refused, message):
+    sent: list = []
+    looked_up: list = []
+    _plain_http_discovery(monkeypatch, sent)
+    monkeypatch.setattr(
+        "llm_preflight.security.socket.getaddrinfo",
+        lambda *a, **k: looked_up.append(a),
+    )
+
+    with pytest.raises(ValueError, match=message) as error:
+        resolve_models({"discovery": [_GOOD_SOURCE, refused]})
+
+    assert sent == []
+    assert looked_up == []
+    assert "someone" not in str(error.value)
+
+
+@pytest.mark.parametrize(
+    ("mode", "code"),
+    [
+        (["--dry-run"], 2),
+        ([], 2),
+        (["--catalog"], 2),
+        (["--pricing-check"], 2),
+        (["--doctor"], 1),
+    ],
+    ids=["dry-run", "live", "catalog", "pricing-check", "doctor"],
+)
+def test_a_command_reads_no_source_when_a_later_one_is_refused(
+    monkeypatch, tmp_path, capsys, own_results, mode, code
+):
+    sent: list = []
+    _plain_http_discovery(monkeypatch, sent)
+    config = tmp_path / "config.json"
+    url = "https://someone:hunter2@a.example/v1"  # pragma: allowlist secret
+    refused = {**_CUSTOM, "base_url": url}
+    sources = [_GOOD_SOURCE, refused]
+    config.write_text(json.dumps({"prompt": "Hi", "discovery": sources}))
+    monkeypatch.setattr(sys, "argv", ["llm-preflight", str(config), *mode])
+
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main()
+
+    assert exit_info.value.code == code
+    output = capsys.readouterr()
+    assert "embedded credentials" in output.out + output.err
+    assert "hunter2" not in output.out + output.err
+    assert sent == []
+
+
 def test_discovery_error_echoing_key_is_redacted(monkeypatch):
     from llm_preflight.redaction import redact_secrets
 

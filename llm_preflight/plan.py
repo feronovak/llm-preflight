@@ -461,6 +461,11 @@ def _request_costs(
     )
 
 
+def _total(costs: list[float]) -> float:
+    """Add costs so that every Python version gets the same last digit."""
+    return math.fsum(costs) if costs else 0
+
+
 def estimate_budget(
     config: dict[str, Any], models: list[dict[str, Any]] | None = None
 ) -> dict[str, Any]:
@@ -484,22 +489,22 @@ def estimate_budget(
             _request_costs(model, prompt, options) for prompt, options in work
         ]
         expected = [cost for cost, _ in request_costs if cost is not None]
-        costs.append(sum(expected) if len(expected) == len(work) else None)
+        costs.append(_total(expected) if len(expected) == len(work) else None)
         highest = [
             cost * retry_config(options)["max_attempts"]
             for (_, cost), (_, options) in zip(request_costs, work)
             if cost is not None
         ]
-        maximum_costs.append(sum(highest) if len(highest) == len(work) else None)
+        maximum_costs.append(_total(highest) if len(highest) == len(work) else None)
     cost = (
         None
         if any(item is None for item in costs)
-        else sum(cast(float, item) for item in costs)
+        else _total(cast(list[float], costs))
     )
     maximum_cost = (
         None
         if any(item is None for item in maximum_costs)
-        else sum(cast(float, item) for item in maximum_costs)
+        else _total(cast(list[float], maximum_costs))
     )
     return {
         "requests": requests,

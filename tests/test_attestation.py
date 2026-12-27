@@ -306,6 +306,35 @@ def test_attest_maps_the_saved_decision_onto_the_test_result_predicate(
     assert "url" not in predicate
 
 
+def test_attest_names_no_price_source_for_a_limited_last_tier_without_own_price(
+    monkeypatch, capsys, tmp_path
+):
+    monkeypatch.chdir(tmp_path)
+    tier = {
+        "up_to_input_tokens": 1000,
+        "input_cost_per_million": 1,
+        "output_cost_per_million": 2,
+    }
+    model = {
+        "provider": "openai_compatible",
+        "model": "local",
+        "base_url": "https://api.example.com/v1",
+        "pricing_tiers": [tier],
+    }
+    config = _config(tmp_path, {**CONFIG, "models": [model]})
+    result = _result(tmp_path, config, route=("openai_compatible", "local"))
+    saved = json.loads(result.read_text())
+    resolved = resolve_pricing(resolve_models(load_config(config)))
+    saved["pricing_ledger"] = resolved["ledger"]
+    result.write_text(json.dumps(saved))
+
+    assert _run(monkeypatch, capsys, "attest", "results/run.json")[0] == 0
+
+    record = json.loads((tmp_path / "results/run.preflight.json").read_text())
+    routes = _descriptor(record, "routes")["annotations"]["routes"]
+    assert routes[0]["priceSource"] is None
+
+
 @pytest.mark.parametrize(
     ("observed", "recorded", "shown"),
     [

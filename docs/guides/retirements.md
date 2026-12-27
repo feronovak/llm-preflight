@@ -352,7 +352,14 @@ same holds for a `**kwargs` that cannot be read, which may hold an `extra_body`.
 module as above, binds it once to a literal; if it may change afterwards, is held under a second name or is
 handed to other code, nothing from it is more than `may_break`. A list copy made
 with `[*name]`, `name.copy()`, `+` or `*` (`name * 2`) shares its messages, so
-storing it under a name or handing it on counts as a second name.
+storing it under a name or handing it on counts as a second name. A dict copy
+made with `name.copy()`, `{**name}`, `name | {...}` or `dict(**name)` shares only
+the lists and dicts inside the original. Such an entry counts as changed, and is
+at most `may_break`, when a use of the copy can reach it: changing, storing,
+returning or handing on the copy or anything inside it. A literal key limits this
+to that entry. `update`, `clear` and `keys`, replacing or deleting an entry of the
+copy, printing it or passing it to an SDK call, and an entry written again after a
+leading `**name` do not count. Strings and numbers in the original stay certain.
 
 A model's behaviour row has a review date. More than 30 days after it, the row
 never clears a call: a call that would be `ok` or `swap_only` is `needs_review`,
@@ -397,8 +404,9 @@ The limits:
   It is missed, for example, when it comes from a file outside the scan or one
   that does not parse, through `app.__dict__`, `vars(app)` or
   `getattr(app, "KW")`, through a name another module re-exports, from code that
-  is handed the module, or in a module reached through `__import__`, a loop, a
-  second alias, an attribute (`self.cfg = app`) or a tuple assignment
+  is handed the module or given `**name`, as in `send(**BASE)`, or in a module
+  reached through `__import__`, a loop, a second alias, an attribute
+  (`self.cfg = app`) or a tuple assignment
   (`a, b = app, 1`). `monkeypatch.setattr` and `mock.patch` are not counted.
 - Message batches are not read.
 - `messages.with_raw_response.create` and `with_streaming_response` calls are

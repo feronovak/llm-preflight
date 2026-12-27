@@ -4164,9 +4164,7 @@ def test_oversized_token_count_is_unknown_usage(monkeypatch, route, field, cut, 
     model = _USAGE_ROUTES[route][0]
     events = _oversized_usage_events(route, _STOPS[route][cut], field, count)
     sample = _run_stream(monkeypatch, model, events)
-    # The Anthropic input count is a sum of three, so an invalid part drops it.
-    summed = (route, field) == ("anthropic", "input")
-    assert sample[f"{field}_tokens"] == (None if summed else count)
+    assert sample[f"{field}_tokens"] == count
 
     result = run_benchmark(
         {
@@ -4184,3 +4182,35 @@ def test_oversized_token_count_is_unknown_usage(monkeypatch, route, field, cut, 
         assert render(result)
     assert result["models"][0]["summary"]["estimated_cost_usd"] is None
     assert result["decision"]["state"] == ("fail" if cut else "inconclusive")
+
+
+@pytest.mark.parametrize(
+    "count", [10**400, 10**308, 1.5, -1], ids=["1e400", "1e308", "fraction", "negative"]
+)
+def test_anthropic_later_invalid_input_count_is_not_priced_as_the_earlier_one(
+    monkeypatch, count
+):
+    from llm_preflight.runner import run_benchmark
+
+    events = _anthropic_usage_events("end_turn")
+    events[-2]["usage"] = {"input_tokens": count, "output_tokens": 9}
+    sample = _run_stream(monkeypatch, _ANTHROPIC, events)
+    assert sample["input_tokens"] == count
+
+    result = run_benchmark(
+        {
+            "prompt": "hello",
+            "validation": {"max_chars": 500},
+            "models": [
+                {
+                    **_ANTHROPIC,
+                    "input_cost_per_million": 1,
+                    "output_cost_per_million": 2,
+                }
+            ],
+            "repetitions": 1,
+            "warmups": 0,
+        }
+    )
+    assert result["models"][0]["summary"]["estimated_cost_usd"] is None
+    assert result["decision"]["state"] == "inconclusive"

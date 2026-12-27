@@ -113,8 +113,8 @@ tools, so this figure does not come from them:
 Some settings leave both figures unknown, and a run with
 `max_estimated_cost_usd` is then refused:
 
-- an output limit of zero or less (`null` or text is refused when the config
-  loads);
+- an output limit of zero or less, or above 2^53 (`null` or text is refused
+  when the config loads);
 - `cachedContent`, `previous_response_id` or `conversation` in
   `request.provider_options`, which add input the prompt does not show;
 - hosted search or other tools the provider runs, with fees or input that cannot

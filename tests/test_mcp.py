@@ -3629,6 +3629,7 @@ def _paid_call(workspace, state=None, answers=None, arguments=None):
 
 @pytest.fixture
 def discovery(monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "test")
     found = {"provider": "mock", "model": "local", "response": "ok"}
     monkeypatch.setattr(catalog, "discover_models", lambda source: [dict(found)])
 
@@ -4471,7 +4472,10 @@ def test_an_accepted_answer_does_not_send_another_key(tmp_path, sent):
         {"api_key_env": ""},
     ],
 )
-def test_the_providers_own_key_is_listed_before_the_question(tmp_path, sent, key):
+def test_the_providers_own_key_is_listed_before_the_question(
+    tmp_path, sent, monkeypatch, key
+):
+    monkeypatch.setenv("OPENAI_API_KEY", "test")
     _paid_config(tmp_path, **_entry("discovery", provider="openai", **key))
 
     assert _paid_call(tmp_path)["resultType"] == "input_required"

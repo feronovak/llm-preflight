@@ -135,6 +135,7 @@ def test_openai_text_family_is_visible_as_a_probe_candidate(monkeypatch):
 def test_auto_example_discovers_gpt_6_1_with_current_pricing(
     monkeypatch, model_id, cache_rate
 ):
+    monkeypatch.setenv("OPENAI_API_KEY", "test")
     config = json.loads(Path("benchmark.auto.example.json").read_text())
     source = next(s for s in config["discovery"] if s["provider"] == "openai")
     monkeypatch.setattr(
@@ -294,6 +295,7 @@ def test_xai_catalog_uses_native_language_models_endpoint_and_pricing(monkeypatc
 
 
 def test_resolve_deduplicates_explicit_and_discovered(monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "test")
     monkeypatch.setattr(
         "llm_preflight.catalog.discover_models",
         lambda source: [{"provider": "openai", "model": "same"}],
@@ -365,6 +367,7 @@ def test_resolve_models_compares_names_exactly_without_casefolding():
 
 
 def test_discovery_row_repeating_a_config_row_is_skipped_with_a_warning(monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "test")
     monkeypatch.setattr(
         "llm_preflight.catalog.discover_models",
         lambda source: [{"provider": "openai", "model": "same"}],
@@ -387,6 +390,7 @@ def test_discovery_row_repeating_a_config_row_is_skipped_with_a_warning(monkeypa
 
 
 def test_two_discovery_sources_returning_one_model_warn_once(monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "test")
     monkeypatch.setattr(
         "llm_preflight.catalog.discover_models",
         lambda source: [{"provider": "openai", "model": "same"}],
@@ -674,6 +678,7 @@ def test_qwen_catalog_marks_max_as_a_text_probe_candidate(monkeypatch):
 
 
 def test_auto_example_discovers_glm_5_3_through_openrouter(monkeypatch):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test")
     source = next(
         s
         for s in json.loads(Path("benchmark.auto.example.json").read_text())[

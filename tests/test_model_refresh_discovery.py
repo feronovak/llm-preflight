@@ -22,6 +22,7 @@ from llm_preflight.scan.audit import audit_source_text
 def test_native_discovery_is_metadata_only_and_remains_a_candidate(
     monkeypatch, provider, model, base_url
 ):
+    monkeypatch.setenv(f"{provider.upper()}_API_KEY", "test")
     seen = []
 
     def metadata(url, key_env, headers):

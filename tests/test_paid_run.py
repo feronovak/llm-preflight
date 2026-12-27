@@ -423,6 +423,7 @@ def test_a_run_that_sends_nothing_leaves_no_partial_file(tmp_path):
 
 
 def test_discovery_is_read_once(monkeypatch, tmp_path):
+    monkeypatch.setenv("OPENAI_API_KEY", "test")
     reads = []
 
     def discover(source):
@@ -488,6 +489,7 @@ def test_stopped_run_attests_unsent_tests_as_warned(monkeypatch, tmp_path):
 
 
 def test_mcp_run_checks_and_runs_one_discovery(monkeypatch, tmp_path):
+    monkeypatch.setenv("OPENAI_API_KEY", "test")
     reads = []
 
     def discover(source):

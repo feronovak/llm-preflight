@@ -5963,6 +5963,7 @@ def test_an_environment_overlay_that_brings_in_a_duplicate_is_refused(
 def test_discovery_row_repeating_config_row_is_skipped_with_warning(
     monkeypatch, tmp_path, capsys
 ):
+    monkeypatch.setenv("OPENAI_API_KEY", "test")
     monkeypatch.setattr(
         "llm_preflight.catalog.discover_models",
         lambda source: [{"provider": "mock", "model": "same-id", "response": "ok"}],

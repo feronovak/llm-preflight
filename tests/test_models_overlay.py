@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from llm_preflight import cli, mcp, model_data, pricing, retirements
+from llm_preflight import cli, clock, mcp, model_data, pricing, retirements
 from llm_preflight import compare as comparison
 from llm_preflight import plan as planning
 from llm_preflight.approval import create_approval_receipt
@@ -29,9 +29,9 @@ def project(tmp_path, monkeypatch):
             return cls(TODAY.year, TODAY.month, TODAY.day, tzinfo=tz)
 
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr("llm_preflight.retirements.today_utc", lambda: TODAY)
-    monkeypatch.setattr(retirements, "today_utc", lambda: TODAY)
-    monkeypatch.setattr(pricing, "datetime", Clock)
+    monkeypatch.setattr("llm_preflight.clock.today_utc", lambda: TODAY)
+    monkeypatch.setattr(clock, "today_utc", lambda: TODAY)
+    monkeypatch.setattr(clock, "datetime", Clock)
     return tmp_path
 
 

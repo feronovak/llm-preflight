@@ -5,7 +5,7 @@ from datetime import date, datetime, timedelta, timezone
 
 import pytest
 
-from llm_preflight import retirements
+from llm_preflight import clock, retirements
 from llm_preflight.migrate import build_report
 from llm_preflight.model_data import provider_for
 from llm_preflight.pricing import PUBLIC_PRICING
@@ -681,9 +681,9 @@ def test_today_utc_reads_the_utc_calendar_date_like_the_pricing_snapshot(
             seen.append(tz)
             return datetime(2026, 10, 9, 23, 30, tzinfo=timezone.utc)
 
-    monkeypatch.setattr(retirements, "datetime", _Clock)
+    monkeypatch.setattr(clock, "datetime", _Clock)
 
-    assert retirements.today_utc() == date(2026, 10, 9)
+    assert clock.today_utc() == date(2026, 10, 9)
     assert seen == [timezone.utc]
 
 

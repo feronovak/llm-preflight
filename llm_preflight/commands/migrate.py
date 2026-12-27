@@ -9,9 +9,8 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from .. import model_data, reporting, runner
+from .. import clock, model_data, reporting, runner
 from .. import plan as planning
-from .. import retirements as retirement_data
 from ..config import load_run_config, prepare_config, selected_profiles
 from ..git import run_git
 from ..migrate import build_report as build_migrate_report
@@ -135,7 +134,7 @@ def _migrate_report(args: argparse.Namespace) -> None:
         source = Path(".")
     report = build_migrate_report(
         args.config,
-        retirement_data.today_utc(),
+        clock.today_utc(),
         output=args.output,
         replace=args.replace,
         plan_for=planning.candidate_plan,

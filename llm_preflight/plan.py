@@ -10,8 +10,7 @@ from pathlib import Path
 from typing import Any, cast
 
 from . import catalog as model_catalog
-from . import model_data
-from . import retirements as retirement_data
+from . import clock, model_data
 from .catalog import resolve_models
 from .client import (
     is_output_limit,
@@ -114,7 +113,7 @@ def dry_run_plan(
     selected = {
         (model.get("provider", "openai_compatible"), model["model"]) for model in models
     }
-    retirements = retirement_report(models, today or retirement_data.today_utc())
+    retirements = retirement_report(models, today or clock.today_utc())
     for entry in retirements["models"]:
         replacement = entry.get("replacement")
         if replacement and (entry["provider"], replacement) in selected:
@@ -205,7 +204,7 @@ def plan_benchmark(plan: dict[str, Any]) -> Any:
 def dry_run_output(plan: dict[str, Any], today: date | None = None) -> dict[str, Any]:
     """Copy of a plan for stdout: each row's `base_url` masked, and where each
     model fact came from. Receipts hash the plan, never this copy."""
-    today = today or retirement_data.today_utc()
+    today = today or clock.today_utc()
     output = {**plan, "models_data": model_data.active_label()}
     if "benchmark" in plan:
         output["benchmark"] = plan_benchmark(plan)
@@ -237,9 +236,7 @@ def config_with_profiles(
 
 def candidate_plan(path: Path) -> dict[str, Any]:
     """The plan `--dry-run` would print for the candidate file at `path`."""
-    return dry_run_plan(
-        load_prepared_config(path), None, today=retirement_data.today_utc()
-    )
+    return dry_run_plan(load_prepared_config(path), None, today=clock.today_utc())
 
 
 def budget_work(

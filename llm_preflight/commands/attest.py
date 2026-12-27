@@ -9,7 +9,7 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
-from .. import retirements as retirement_data
+from .. import clock
 from ..attestation import attest_result, default_record_path
 from ..compare import is_network_path
 from ..config import named_files
@@ -48,7 +48,7 @@ def attest_main(argv: list[str]) -> None:
         args.result,
         config_path=args.config,
         environ=os.environ,
-        today=retirement_data.today_utc(),
+        today=clock.today_utc(),
     )
     if _writes_over(output):
         _refuse_replacing_config(output, args.config, recorded)

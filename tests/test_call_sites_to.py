@@ -6,7 +6,7 @@ from datetime import date
 
 import pytest
 
-from llm_preflight import cli, mcp, retirements
+from llm_preflight import cli, clock, mcp
 from llm_preflight.scan.audit import audit_source
 
 TODAY = date(2026, 12, 23)
@@ -35,7 +35,7 @@ def _sites(tmp_path, **options):
 
 
 def _run(monkeypatch, *arguments):
-    monkeypatch.setattr("llm_preflight.retirements.today_utc", lambda: TODAY)
+    monkeypatch.setattr("llm_preflight.clock.today_utc", lambda: TODAY)
     monkeypatch.setattr(sys, "argv", ["llm-preflight", *map(str, arguments)])
     cli.main()
 
@@ -191,7 +191,7 @@ def test_cli_to_usage_errors_exit_2(tmp_path, monkeypatch, capsys, arguments, me
 
 
 def test_mcp_to_judges_every_call_of_the_provider(tmp_path, monkeypatch):
-    monkeypatch.setattr(retirements, "today_utc", lambda: TODAY)
+    monkeypatch.setattr(clock, "today_utc", lambda: TODAY)
     _write(tmp_path)
 
     content = _mcp(tmp_path, {"to": NEW})["result"]["structuredContent"]
@@ -282,7 +282,7 @@ def test_the_max_tokens_finding_keeps_the_exit_code(tmp_path, monkeypatch, capsy
 
 
 def test_mcp_to_reports_max_tokens(tmp_path, monkeypatch):
-    monkeypatch.setattr(retirements, "today_utc", lambda: TODAY)
+    monkeypatch.setattr(clock, "today_utc", lambda: TODAY)
     _plain_call(tmp_path, OLD)
 
     content = _mcp(tmp_path, {"to": NEW})["result"]["structuredContent"]
@@ -321,7 +321,7 @@ def test_a_leaving_target_never_clears_a_call(tmp_path, written, today, status):
 @EACH_SIDE
 def test_cli_says_the_target_is_leaving(tmp_path, monkeypatch, capsys, today, status):
     _plain_call(tmp_path)
-    monkeypatch.setattr("llm_preflight.retirements.today_utc", lambda: today)
+    monkeypatch.setattr("llm_preflight.clock.today_utc", lambda: today)
     argv = ["llm-preflight", "--audit-source", str(tmp_path), "--to", LEAVING]
     monkeypatch.setattr(sys, "argv", argv)
 
@@ -337,7 +337,7 @@ def test_cli_says_the_target_is_leaving(tmp_path, monkeypatch, capsys, today, st
 @EACH_SIDE
 def test_mcp_says_the_target_is_leaving(tmp_path, monkeypatch, today, status):
     _plain_call(tmp_path)
-    monkeypatch.setattr(retirements, "today_utc", lambda: today)
+    monkeypatch.setattr(clock, "today_utc", lambda: today)
 
     content = _mcp(tmp_path, {"to": LEAVING})["result"]["structuredContent"]
 

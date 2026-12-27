@@ -16,12 +16,11 @@ import uuid
 from collections import deque
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager, suppress
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from . import clock, reporting
 from . import decision as decisions
-from . import reporting
 from .catalog import (
     resolve_models,
 )
@@ -975,7 +974,7 @@ def _build_result(
     result = {
         "schema_version": 1,
         "run_id": control.run_id,
-        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "timestamp": clock.now_utc().isoformat(),
         "benchmark": benchmark_name(config),
         "prompt_name": config.get("prompt_name"),
         "prompt_sha256": hashlib.sha256(
@@ -1149,7 +1148,7 @@ def paid_run(
         partial = None
         if save:
             stem = _file_stem(
-                datetime.now(timezone.utc).isoformat(),
+                clock.now_utc().isoformat(),
                 benchmark_name(config),
                 control.run_id,
             )

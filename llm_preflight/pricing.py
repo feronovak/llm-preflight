@@ -4,11 +4,13 @@ import hashlib
 import json
 import urllib.parse
 from collections.abc import Mapping
-from datetime import date, datetime, timezone
+from datetime import date
 from typing import Any, NamedTuple, TypeGuard, cast
 
+from . import clock
 from .model_data import (
     BUNDLED_PRICES,
+    BUNDLED_REQUEST_LISTS,
     OVERLAY_SOURCE,
     RATE_KEYS,
     active,
@@ -61,14 +63,6 @@ def _details(row: dict[str, Any]) -> dict[str, Any]:
 PUBLIC_PRICING_CHANGES = {
     key: _change(row) for key, row in BUNDLED_PRICES.items() if "change" in row
 }
-# Gemini 4 models without the `gemini-4-` prefix whose cache writes are
-# surcharged but never reported (the prefix covers the rest).
-GEMINI_4_CACHE_WRITE_MODELS = frozenset(
-    model
-    for (provider, model), (_, fields) in PUBLIC_PRICING_CHANGES.items()
-    if provider == "gemini" and "cache_write_input_cost_per_million" in fields
-)
-
 PUBLIC_PRICING_DETAILS: dict[tuple[str, str], dict[str, Any]] = {
     key: details for key, row in BUNDLED_PRICES.items() if (details := _details(row))
 }
@@ -119,7 +113,7 @@ def _public_price(key: tuple[str, str]) -> _Price | None:
 def _rates_in_effect(public: _Price) -> tuple[float, float, dict[str, Any]]:
     """A public row's input rate, output rate and details as of today."""
     input_price, output_price, details = public.input, public.output, public.details
-    if public.change and datetime.now(timezone.utc).date() >= public.change[0]:
+    if public.change and clock.today_utc() >= public.change[0]:
         changed = dict(public.change[1])
         input_price = changed.pop("input_cost_per_million", input_price)
         output_price = changed.pop("output_cost_per_million", output_price)
@@ -192,9 +186,11 @@ def _valid_or_zero(value: Any) -> int:
     return int(value) if valid_token_count(value) else 0
 
 
-# Google bills Gemini 4 cache writes from this date; an owner write rate counts
-# as a surcharge only then, as the bundled rows do.
-GEMINI_4_WRITES_BILLED_FROM = date(2027, 1, 12)
+# Google bills Gemini 4 cache writes from a date; an owner write rate counts as a
+# surcharge only then. Stated apart from the rows' `change`, which a later data
+# refresh folds into the base rate.
+_GEMINI_4_WRITES = BUNDLED_REQUEST_LISTS["gemini_4_cache_writes"]
+GEMINI_4_WRITES_BILLED_FROM = date.fromisoformat(_GEMINI_4_WRITES["billed_from"])
 
 
 def sets_write_rate(model: dict[str, Any]) -> bool:
@@ -254,11 +250,11 @@ def unreported_cache_writes(sample: dict[str, Any], model: dict[str, Any]) -> bo
     return (
         model.get("provider") == "gemini"
         and (
-            str(model.get("model", "")).startswith("gemini-4-")
-            or model.get("model") in GEMINI_4_CACHE_WRITE_MODELS
+            str(model.get("model", "")).startswith(_GEMINI_4_WRITES["prefix"])
+            or model.get("model") in _GEMINI_4_WRITES["models"]
         )
         and sets_write_rate(model)
-        and datetime.now(timezone.utc).date() >= GEMINI_4_WRITES_BILLED_FROM
+        and clock.today_utc() >= GEMINI_4_WRITES_BILLED_FROM
         and "cache_write_input_tokens" not in sample
         and valid_token_count(sample.get("input_tokens"))
         and sample["input_tokens"] > _valid_or_zero(sample.get("cached_input_tokens"))
@@ -621,7 +617,7 @@ def pricing_freshness_report(
     max_age_days: int = 30,
     enforce_override_freshness: bool = False,
 ) -> dict[str, Any]:
-    current = today or datetime.now(timezone.utc).date()
+    current = today or clock.today_utc()
     warnings = []
     for model in models:
         classification = _classify_pricing(
@@ -683,7 +679,7 @@ def pricing_coverage_report(
     require_current_pricing: bool = False,
 ) -> dict[str, Any]:
     """Describe price coverage for every selected billable model or route."""
-    current = today or datetime.now(timezone.utc).date()
+    current = today or clock.today_utc()
     entries: list[dict[str, Any]] = []
     warnings: list[dict[str, Any]] = []
     for model in models:
@@ -1010,8 +1006,8 @@ def resolve_pricing(
     """
     policy = policy or {}
     today = policy.get("today")
-    current = (today or datetime.now(timezone.utc).date()).isoformat()
-    refreshed_at = policy.get("refreshed_at") or datetime.now(timezone.utc).isoformat()
+    current = (today or clock.today_utc()).isoformat()
+    refreshed_at = policy.get("refreshed_at") or clock.now_utc().isoformat()
     source_url = policy.get("source_url")
     catalog = policy.get("catalog", [])
     listed = {(item.get("provider"), item.get("model")) for item in catalog}

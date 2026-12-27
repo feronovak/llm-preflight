@@ -7,16 +7,13 @@ import json
 import sys
 from typing import Any
 
-from .. import reporting
-from .. import retirements as retirement_data
+from .. import clock, reporting
 from ..redaction import redact_except_locales
 from ..scan.audit import scan_source
 
 
 def run(args: argparse.Namespace) -> None:
-    audit, calls = scan_source(
-        args.audit_source, today=retirement_data.today_utc(), to=args.to
-    )
+    audit, calls = scan_source(args.audit_source, today=clock.today_utc(), to=args.to)
     shown = _with_paths_masked(audit)
     print(
         json.dumps(shown, indent=2)

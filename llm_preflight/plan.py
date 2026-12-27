@@ -41,6 +41,7 @@ from .pricing import (
     resolve_pricing,
     sets_write_rate,
     tier_ends,
+    valid_token_count,
 )
 from .providers import bedrock_region, require_supported_providers
 from .redaction import mask_base_url, without_credentials
@@ -419,7 +420,8 @@ def _unknown_cost_settings(model: dict[str, Any], options: dict[str, Any]) -> li
     # a made-up token count for a spend gate.
     if options.get("input_images"):
         settings.append("request.input_images")
-    if not is_output_limit(reply_limit(options)):
+    limit = reply_limit(options)
+    if not (is_output_limit(limit) and valid_token_count(limit)):
         legacy = "max_tokens" in options and "max_output_tokens" not in options
         settings.append(f"request.{'max_tokens' if legacy else 'max_output_tokens'}")
     return settings + unseen_cost_settings(model, options)

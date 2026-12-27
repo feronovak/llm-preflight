@@ -7,7 +7,6 @@ is validated strictly before any of its rows is used.
 from __future__ import annotations
 
 import json
-import math
 import os
 import re
 import sys
@@ -84,7 +83,8 @@ def is_finite_number(value: Any) -> bool:
     return (
         isinstance(value, (int, float))
         and not isinstance(value, bool)
-        and math.isfinite(value)
+        # False for NaN, infinity and an integer too large for a float.
+        and abs(value) <= sys.float_info.max
     )
 
 

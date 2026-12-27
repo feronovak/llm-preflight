@@ -62,7 +62,9 @@ def test_summary_counts_one_hour_writes_priced_at_the_bundled_five_minute_rate()
 
 @pytest.mark.parametrize("missing_field", ["input_tokens", "output_tokens"])
 @pytest.mark.parametrize(
-    "value", [None, -1, True, "10", 1.5, float("nan"), float("inf")]
+    "value",
+    [None, -1, True, "10", 1.5, float("nan"), float("inf")]
+    + [2**53 + 1, 10**308, 10**400],
 )
 def test_summary_does_not_price_missing_or_invalid_usage(missing_field, value):
     sample = {
@@ -78,6 +80,17 @@ def test_summary_does_not_price_missing_or_invalid_usage(missing_field, value):
     assert result["priced_cost_usd"] is None
     assert result["cost_coverage"]["missing_usage_requests"] == 1
     assert result["usage_coverage"][missing_field] == 0
+
+
+def test_summary_of_oversized_counts_in_several_samples_has_unknown_cost():
+    sample = {"ok": True, "input_tokens": 10**308, "output_tokens": 20}
+    result = summarize(
+        [dict(sample) for _ in range(3)],
+        {"input_cost_per_million": 1, "output_cost_per_million": 2},
+    )
+    assert result["estimated_cost_usd"] is None
+    assert result["cost_coverage"]["missing_usage_requests"] == 3
+    assert result["usage_coverage"]["input_tokens"] == 0
 
 
 def test_reported_zero_usage_is_known_cost():

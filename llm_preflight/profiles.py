@@ -299,17 +299,6 @@ def select_profiles(selector: str) -> list[dict[str, Any]]:
     return [profile for profile in BUILTIN_PROFILES if profile["name"] in requested]
 
 
-# The evaluator types that read the response as JSON.
-_JSON_EVALUATORS = frozenset(
-    {
-        "json_subset",
-        "json_set",
-        "json_schema",
-        "json_object",
-        "json_array",
-        "exact_count",
-    }
-)
 # Each `consumer` a validation can name, and the parsing policy it stands for.
 CONSUMER_PARSERS = {
     "raw_json": "raw_json",
@@ -329,7 +318,7 @@ def json_parsing_policy(evaluator: dict[str, Any]) -> str | None:
             if (policy := json_parsing_policy(child))
         }
         return policies.pop() if len(policies) == 1 else None
-    if evaluator.get("type") not in _JSON_EVALUATORS:
+    if evaluator.get("type") not in JSON_EVALUATORS:
         return None
     return "single_fenced_block" if evaluator.get("allow_fenced_json") else "raw_json"
 
@@ -519,7 +508,7 @@ def _with_consumer_parser(evaluator: dict[str, Any], consumer: str) -> dict[str,
             _with_consumer_parser(child, consumer)
             for child in copied.get("evaluators", [])
         ]
-    elif copied.get("type") in _JSON_EVALUATORS:
+    elif copied.get("type") in JSON_EVALUATORS:
         copied["parsing_policy"] = CONSUMER_PARSERS[consumer]
     return copied
 
@@ -682,6 +671,18 @@ def _numeric_answer(response: str, evaluator: dict[str, Any]) -> str | None:
     return _within_tolerance(float(normalized), evaluator)
 
 
+# The evaluator types that read the response as JSON, and how each judges it.
+_JSON_JUDGES = {
+    "json_subset": _json_subset,
+    "json_set": _json_set,
+    "json_schema": _json_schema,
+    "json_object": _json_object,
+    "json_array": _json_array,
+    "exact_count": _exact_count,
+}
+JSON_EVALUATORS = frozenset(_JSON_JUDGES)
+
+
 # `all` is not here: it returns the record of the child that fails.
 _CHECKS: dict[str, _Check] = {
     "nonempty": _nonempty,
@@ -689,12 +690,7 @@ _CHECKS: dict[str, _Check] = {
     "golden": _golden,
     "contains": _contains,
     "regex": _regex,
-    "json_subset": _on_json(_json_subset),
-    "json_set": _on_json(_json_set),
-    "json_schema": _on_json(_json_schema),
-    "json_object": _on_json(_json_object),
-    "json_array": _on_json(_json_array),
-    "exact_count": _on_json(_exact_count),
+    **{name: _on_json(judge) for name, judge in _JSON_JUDGES.items()},
     "no_markdown": _no_markdown,
     "allowed_values": _allowed_values,
     "max_chars": _max_chars,

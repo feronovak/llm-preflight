@@ -27,6 +27,7 @@ from .presets import SUPPORTED_PRESETS, expand_presets
 from .pricing import require_valid_prices, resolve_pricing
 from .profiles import (
     CONSUMER_PARSERS,
+    JSON_EVALUATORS,
     PROFILE_ALIASES,
     normalize_profile_selector,
     select_profiles,
@@ -807,8 +808,6 @@ _VALIDATION_KEYS = frozenset(
         "golden",
     }
 )
-# The rules that parse the response as JSON.
-_JSON_VALIDATORS = ("json_schema", "json_set", "json_object", "json_array")
 
 
 def _check_json_set(validation: dict[str, Any], location: str) -> None:
@@ -896,7 +895,7 @@ def _check_numeric_rules(validation: dict[str, Any], location: str) -> None:
 
 def _check_parsing_options(validation: dict[str, Any], location: str) -> None:
     """`allow_fenced_json` and `consumer`, which need a rule that parses JSON."""
-    parses_json = any(validation.get(key) for key in _JSON_VALIDATORS)
+    parses_json = any(validation.get(key) for key in JSON_EVALUATORS)
     if "allow_fenced_json" in validation:
         if not parses_json:
             raise ValueError(f"{location}.allow_fenced_json requires a JSON validator")

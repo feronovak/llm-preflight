@@ -115,7 +115,8 @@ class Index:
         default_factory=dict
     )  # see `_bound_at`
     own: dict[str, set[str]] = field(default_factory=dict)  # see `_own_names`
-    brought: dict[str, set[str]] = field(default_factory=dict)  # see `_brought`
+    # name -> the files an `import *` can bring it from; see `_bringers`
+    brought: dict[str, list[str]] | None = None
     bindings: dict[str, _Bound] = field(default_factory=dict)
     # (file, name) -> the files that can run between two bindings of the name
     between: dict[tuple[str, str], set[str]] = field(default_factory=dict)
@@ -298,18 +299,26 @@ def _own_names(index: Index, file: str) -> set[str]:
 
 def _brought(index: Index, file: str) -> set[str]:
     """The names an `import *` of `file` can bring: those bound for the module."""
-    if file not in index.brought:
-        pending: list[ast.AST] = [*index.trees[file].body]
-        for node in pending:  # grows while it is read
-            if not isinstance(node, (_Scope, ast.expr)):  # into `with` and `for`
-                pending += ast.iter_child_nodes(node)
-        statements = [n for n in pending if isinstance(n, ast.stmt)]
-        names = {name for s in statements for name, _ in _bound_by(s)}
-        for node in ast.walk(index.trees[file]):
-            if isinstance(node, ast.Global):  # a function binds it for the module
-                names.update(node.names)
-        index.brought[file] = names | set(_scope_imports(statements))
-    return index.brought[file]
+    pending: list[ast.AST] = [*index.trees[file].body]
+    for node in pending:  # grows while it is read
+        if not isinstance(node, (_Scope, ast.expr)):  # into `with` and `for`
+            pending += ast.iter_child_nodes(node)
+    statements = [n for n in pending if isinstance(n, ast.stmt)]
+    names = {name for s in statements for name, _ in _bound_by(s)}
+    for node in ast.walk(index.trees[file]):
+        if isinstance(node, ast.Global):  # a function binds it for the module
+            names.update(node.names)
+    return names | set(_scope_imports(statements))
+
+
+def _bringers(index: Index, name: str) -> list[str]:
+    """The files whose `import *` can bring `name`, found once for all names."""
+    if index.brought is None:
+        index.brought = {}
+        for file in index.trees:
+            for bound in _brought(index, file):
+                index.brought.setdefault(bound, []).append(file)
+    return index.brought.get(name, [])
 
 
 def _led(index: Index, node: ast.expr, file: str) -> list[tuple[ast.AST, str]]:
@@ -337,10 +346,9 @@ def _led(index: Index, node: ast.expr, file: str) -> list[tuple[ast.AST, str]]:
         return led
     stars = index.stars = index.stars or _build_stars(index)
     near = [stars.reach[group] for group in stars.taken[file]]
-    for source in index.trees if near else ():
-        # A local of `source` is not passed on, so it leads nowhere.
-        reached = any(reach >> stars.group[source] & 1 for reach in near)
-        if reached and head in _brought(index, source):
+    # A local of a file is not passed on, so it leads nowhere.
+    for source in _bringers(index, head) if near else ():
+        if any(reach >> stars.group[source] & 1 for reach in near):
             led.append((node, source))
     # A builtin, such as `str.strip`, is known and opens nothing.
     return led or ([] if hasattr(builtins, head) else [(node, "")])

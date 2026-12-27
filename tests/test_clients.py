@@ -4152,9 +4152,7 @@ _STOPS = {
 @pytest.mark.parametrize("cut", [False, True], ids=["complete", "cut"])
 @pytest.mark.parametrize("field", ["input", "output"])
 @pytest.mark.parametrize("route", sorted(_USAGE_ROUTES))
-def test_oversized_token_count_is_unknown_usage(
-    monkeypatch, route, field, cut, count
-):
+def test_oversized_token_count_is_unknown_usage(monkeypatch, route, field, cut, count):
     from llm_preflight.reporting import (
         console_report,
         render_job_summary,

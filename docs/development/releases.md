@@ -38,6 +38,17 @@ cannot succeed, run `mcp-publisher login github` and
 
 ## Version stamp
 
+Release prep sets the build's version with one command:
+
+```bash
+python3 scripts/stamp_version.py X.Y.Z
+```
+
+It writes `llm_preflight/__init__.py`, `pyproject.toml`, `server.json` and both
+plugin manifests under `plugins/llm-preflight/`. If one of them lacks its version
+line, it writes nothing. It leaves the changelog, the README and the
+[published-version pins](#where-the-pins-live) alone.
+
 Only the README names the version it describes, in its `As of` line. The release
 prep updates that line. Other pages carry `Last reviewed` alone, and its date
 moves when someone reads the page against the source.

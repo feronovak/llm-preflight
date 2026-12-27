@@ -4116,3 +4116,71 @@ def test_unsupported_provider_agrees_with_the_live_client(adapter):
     if message:
         assert message.startswith("unsupported provider 'other'")
         assert refused.startswith("unsupported provider 'other'")
+
+
+def _oversized_usage_events(route, stop, field, count):
+    """One route's usage events, with one count replaced by `count`."""
+    build, path = {
+        ("anthropic", "input"): (_anthropic_usage_events, (0, "message", "usage")),
+        ("anthropic", "output"): (_anthropic_usage_events, (-2, "usage")),
+        ("chat", "input"): (_chat_usage_events, (-1, "usage")),
+        ("chat", "output"): (_chat_usage_events, (-1, "usage")),
+        ("gemini", "input"): (_gemini_usage_events, (-1, "usageMetadata")),
+        ("gemini", "output"): (_gemini_usage_events, (-1, "usageMetadata")),
+    }[route, field]
+    key = {
+        "anthropic": ("input_tokens", "output_tokens"),
+        "chat": ("prompt_tokens", "completion_tokens"),
+        "gemini": ("promptTokenCount", "candidatesTokenCount"),
+    }[route][field == "output"]
+    events = build(stop)
+    usage = events
+    for step in path:
+        usage = usage[step]
+    usage[key] = count
+    return events
+
+
+_STOPS = {
+    "anthropic": ("end_turn", "max_tokens"),
+    "chat": ("stop", "length"),
+    "gemini": ("STOP", "MAX_TOKENS"),
+}
+
+
+@pytest.mark.parametrize("count", [10**308, 10**400], ids=["1e308", "1e400"])
+@pytest.mark.parametrize("cut", [False, True], ids=["complete", "cut"])
+@pytest.mark.parametrize("field", ["input", "output"])
+@pytest.mark.parametrize("route", sorted(_USAGE_ROUTES))
+def test_oversized_token_count_is_unknown_usage(
+    monkeypatch, route, field, cut, count
+):
+    from llm_preflight.reporting import (
+        console_report,
+        render_job_summary,
+        render_report_html,
+        report,
+    )
+    from llm_preflight.runner import run_benchmark
+
+    model = _USAGE_ROUTES[route][0]
+    events = _oversized_usage_events(route, _STOPS[route][cut], field, count)
+    sample = _run_stream(monkeypatch, model, events)
+    assert sample[f"{field}_tokens"] == count
+
+    result = run_benchmark(
+        {
+            "prompt": "hello",
+            "validation": {"max_chars": 500},
+            "models": [
+                {**model, "input_cost_per_million": 1, "output_cost_per_million": 2}
+            ],
+            "repetitions": 1,
+            "warmups": 0,
+        }
+    )
+    result = json.loads(json.dumps(result, allow_nan=False))
+    for render in (report, console_report, render_job_summary, render_report_html):
+        assert render(result)
+    assert result["models"][0]["summary"]["estimated_cost_usd"] is None
+    assert result["decision"]["state"] == ("fail" if cut else "inconclusive")

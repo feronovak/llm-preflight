@@ -491,6 +491,8 @@ _OPENING_BEFORE = re.compile(r"\(\s*$")
 _CLOSING_AFTER = re.compile(r"\s*\)")
 # What stands before the `(` of a call rather than of a group.
 _CALLED_BEFORE = re.compile(r"[\w)\]]\s*$")
+# A word operator there is no function name, unless a `.` makes it a method.
+_OPERATOR_BEFORE = re.compile(r"[^.\s]\s*\b(?:and|or|not|if|elif|else|in|is)\s*$")
 
 
 def naming_spans(
@@ -890,6 +892,9 @@ def _parentheses_around(text: str, left: int, right: int) -> tuple[int, int] | N
     if not opening or not closing:
         return None
     at = opening.start()
-    if _CALLED_BEFORE.search(text, max(at - _COMPARED_SPACE, 0), at):
+    low = max(at - _COMPARED_SPACE, 0)
+    if _CALLED_BEFORE.search(text, low, at) and not _OPERATOR_BEFORE.search(
+        text, low, at
+    ):
         return None
     return at, closing.end()

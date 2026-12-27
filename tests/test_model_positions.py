@@ -3380,6 +3380,10 @@ def _expression(condition):
         (".yaml", _expression("!('gpt-4') == m")),
         (".yaml", _expression("a && ('gpt-4') == m")),
         (".yaml", _expression("(('gpt-4') == m)")),
+        (".yaml", _expression("a and ('gpt-4') == m")),
+        (".yaml", _expression("a or (('gpt-4')) == m")),
+        (".yaml", _expression("not ('gpt-4') == m")),
+        (".yaml", _expression("'x' if ('gpt-4') == m else 'y'")),
         (".yaml", "if: \"${{ ('gpt-4') == m }}\"\n"),
         (".yaml", "if: >-\n  ${{ m == (\n    'gpt-4'\n  ) }}\n"),
         (".json", '{"if": "${{ (\'gpt-4\') == m }}"}'),
@@ -3405,6 +3409,10 @@ def test_a_parenthesized_id_compared_in_an_expression_is_not_swapped(suffix, tex
         "f ('gpt-4') == m",
         "m == f(('gpt-4'))",
         "contains('gpt-4', m) == true",
+        "land('gpt-4') == m",
+        "x.is('gpt-4') == m",
+        "x. not ('gpt-4') == m",
+        "a and ('gpt-4')",
     ],
 )
 def test_a_parenthesized_id_used_in_an_expression_is_still_swapped(condition):

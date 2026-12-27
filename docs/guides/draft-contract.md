@@ -281,7 +281,8 @@ fingerprint.
   those files has an attribute of the same name that holds a validator. In
   `Annotated`, a name used without a call that comes from a module that was not
   read can be anything, so it counts too, such as LangGraph's `add_messages`. No type is drafted for
-  what such a validator or name covers. A
+  what such a validator or name covers. A name that a file gets from `import *`
+  and also binds itself counts both, in either order. A
   required field keeps only its key in `required` (a `partial` rule with
   `"schema": null`), an optional one gets no rule, and extra keys are not
   rejected. Pydantic 1 does not require an `Optional` or `Any` field without a

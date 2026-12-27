@@ -5648,12 +5648,12 @@ def test_a_local_does_not_hide_a_star_imported_validator(tmp_path, name, body, l
     _takes_any_shape(_validated(tmp_path, _reply_class(header, body)))
 
 
-def test_the_modules_own_binding_hides_a_star_imported_name(tmp_path):
+def test_a_name_both_star_imported_and_bound_counts_both(tmp_path):
     _app(tmp_path, _COMPAT, "compat.py")
     header = "from compat import *\nSplit = AfterValidator(split)"
     body = "tags: Annotated[list[str], Split]"
 
-    _keeps_the_type(_validated(tmp_path, _reply_class(header, body)))
+    _takes_any_shape(_validated(tmp_path, _reply_class(header, body)))
 
 
 def test_a_long_chain_of_re_exports_of_a_rebound_field_is_read(tmp_path):

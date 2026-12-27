@@ -827,14 +827,7 @@ def _two_prompts(preset: str) -> dict[str, Any]:
 def test_a_replay_sends_the_limits_of_the_saved_run(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, preset: str
 ) -> None:
-    sent: list[int] = []
-    run = client.MockClient.run
-
-    def record(self: Any, prompt: str, options: dict[str, Any]) -> dict[str, Any]:
-        sent.append(client.reply_limit(options))
-        return run(self, prompt, options)
-
-    monkeypatch.setattr(client.MockClient, "run", record)
+    sent = _record_limits(monkeypatch)
     path = _write(tmp_path, _two_prompts(preset))
     mock_run(str(path), "--tests", "own,filled", "--output-dir", str(tmp_path / "out"))
     result = next((tmp_path / "out").glob("*[0-9a-f].json"))
@@ -849,6 +842,92 @@ def test_a_replay_sends_the_limits_of_the_saved_run(
     )
 
     assert sent == [900, 256, 900, 256]
+
+
+def _record_limits(monkeypatch: pytest.MonkeyPatch) -> list[int]:
+    sent: list[int] = []
+    run = client.MockClient.run
+
+    def record(self: Any, prompt: str, options: dict[str, Any]) -> dict[str, Any]:
+        sent.append(client.reply_limit(options))
+        return run(self, prompt, options)
+
+    monkeypatch.setattr(client.MockClient, "run", record)
+    return sent
+
+
+def _saved_run(tmp_path: Path, config: dict[str, Any]) -> dict[str, Any]:
+    out = tmp_path / "out"
+    mock_run(
+        str(_write(tmp_path, config)),
+        "--tests",
+        "own,filled",
+        "--output-dir",
+        str(out),
+    )
+    return json.loads(next(out.glob("*[0-9a-f].json")).read_text(encoding="utf-8"))
+
+
+@pytest.mark.parametrize("preset", ["low-latency", "structured"])
+def test_a_copied_source_config_keeps_the_limit_as_the_presets(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, preset: str
+) -> None:
+    source = _saved_run(tmp_path, _two_prompts(preset))["source_config"]
+    sent = _record_limits(monkeypatch)
+
+    mock_run(str(_write(tmp_path, source)), "--tests", "own,filled", "--no-save")
+
+    assert sent == [900, 256]
+
+
+@pytest.mark.parametrize("preset", ["low-latency", "structured"])
+def test_removing_the_preset_from_a_copied_source_config_removes_its_limit(
+    tmp_path: Path, preset: str
+) -> None:
+    source = _saved_run(tmp_path, _two_prompts(preset))["source_config"]
+    del source["presets"]
+
+    loaded = load_prepared_config(_write(tmp_path, source))
+
+    assert "max_output_tokens" not in loaded.get("request", {})
+
+
+@pytest.mark.parametrize(
+    ("name", "limit"), [("max_output_tokens", 256), ("max_tokens", 300)]
+)
+def test_your_own_limit_stays_in_source_config(
+    tmp_path: Path, name: str, limit: int
+) -> None:
+    config = _two_prompts("low-latency")
+    config["request"] = {name: limit}
+
+    assert _saved_run(tmp_path, config)["source_config"]["request"][name] == limit
+
+
+@pytest.mark.parametrize("marked", [True, False])
+@pytest.mark.parametrize("preset", ["low-latency", "structured"])
+def test_a_replay_of_an_earlier_result_sends_the_same_limits(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, preset: str, marked: bool
+) -> None:
+    earlier = _saved_run(tmp_path, _two_prompts(preset))
+    earlier["source_config"].setdefault("request", {})["max_output_tokens"] = 256
+    if not marked:
+        del earlier["settings"]["preset_output_limit"]
+    path = tmp_path / "earlier.json"
+    path.write_text(json.dumps(earlier), encoding="utf-8")
+    sent = _record_limits(monkeypatch)
+
+    mock_run(
+        "--replay",
+        str(path),
+        "--tests",
+        "own,filled",
+        "--no-save",
+        "--trust-result-routes",
+    )
+
+    # without the marker the recorded 256 reads as the run's own, as before
+    assert sent == ([900, 256] if marked else [256, 256])
 
 
 def test_preset_on_a_non_object_provider_option_is_a_config_error(

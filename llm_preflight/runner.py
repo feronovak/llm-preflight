@@ -963,6 +963,10 @@ def _build_result(
     cancelled = control.cancelled()
     if cancelled and cost_confidence == "complete":
         cost_confidence = "partial"  # an unanswered request may still be billed
+    source = without_private_fields(config)
+    if settings.get("preset_output_limit"):
+        # A load of a copy lets the preset fill the limit again, not read it as yours.
+        source.get("request", {}).pop("max_output_tokens", None)
     result = {
         "schema_version": 1,
         "run_id": control.run_id,
@@ -1005,7 +1009,7 @@ def _build_result(
             *preset_warnings(config, models),
             *discovery_notes,
         ],
-        "source_config": redact_secrets(without_private_fields(config)),
+        "source_config": redact_secrets(source),
         "total_input_tokens": sum(
             model[summary]["input_tokens"]
             for model in models_result

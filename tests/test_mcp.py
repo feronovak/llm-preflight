@@ -4522,13 +4522,14 @@ _ASK = "Ask the person who starts the server to restart it with "
 _OR_ASK = ", or ask the person who starts the server to restart it with "
 _LAST = ". No tool argument or config can allow this"
 _PROXY = "https://proxy.example.com/v1"
+_TEAM = "TEAM_KEY"  # pragma: allowlist secret
 
 
 @pytest.mark.parametrize(
     ("entry", "flags"),
     [
         (
-            {"base_url": _PROXY, "api_key_env": "TEAM_KEY"},
+            {"base_url": _PROXY, "api_key_env": _TEAM},
             "--allow-host proxy.example.com --allow-key-env TEAM_KEY",
         ),
         (
@@ -4540,7 +4541,7 @@ _PROXY = "https://proxy.example.com/v1"
                 "provider": "acme",
                 "adapter": "openai_responses",
                 "base_url": _PROXY,
-                "api_key_env": "TEAM_KEY",
+                "api_key_env": _TEAM,
             },
             "--allow-host proxy.example.com --allow-key-env TEAM_KEY",
         ),
@@ -4549,7 +4550,7 @@ _PROXY = "https://proxy.example.com/v1"
                 "provider": "mock",
                 "adapter": "openai_responses",
                 "base_url": _PROXY,
-                "api_key_env": "TEAM_KEY",
+                "api_key_env": _TEAM,
             },
             "--allow-host proxy.example.com --allow-key-env TEAM_KEY",
         ),
@@ -4571,12 +4572,12 @@ def test_refusal_without_own_values_only_names_the_flags(tmp_path, sent, entry, 
     ("entries", "advice", "flags"),
     [
         (
-            [{"provider": "openai", "base_url": _PROXY, "api_key_env": "TEAM_KEY"}],
+            [{"provider": "openai", "base_url": _PROXY, "api_key_env": _TEAM}],
             "openai's own host and key variable",
             "--allow-host proxy.example.com --allow-key-env TEAM_KEY",
         ),
         (
-            [{"provider": "openai", "api_key_env": "TEAM_KEY"}],
+            [{"provider": "openai", "api_key_env": _TEAM}],
             "openai's own key variable",
             "--allow-key-env TEAM_KEY",
         ),
@@ -4587,7 +4588,7 @@ def test_refusal_without_own_values_only_names_the_flags(tmp_path, sent, entry, 
         ),
         (
             [
-                {"provider": "openai", "api_key_env": "TEAM_KEY"},
+                {"provider": "openai", "api_key_env": _TEAM},
                 {"provider": "xai", "base_url": _PROXY},
             ],
             "openai's own key variable and xai's own host",
@@ -4605,11 +4606,11 @@ def test_refusal_advises_the_providers_own_values(
 
 def test_mixed_refusal_is_right_for_each_provider(tmp_path, sent):
     entries = [
-        {"provider": "openai", "api_key_env": "TEAM_KEY"},
+        {"provider": "openai", "api_key_env": _TEAM},
         {
             "provider": "openai_compatible",
             "base_url": _PROXY,
-            "api_key_env": "TEAM_KEY",
+            "api_key_env": _TEAM,
         },
     ]
 
@@ -4625,7 +4626,7 @@ def test_mixed_refusal_is_right_for_each_provider(tmp_path, sent):
 
 
 def test_mixed_refusal_of_one_provider_advises_only_its_key(tmp_path, sent):
-    entry = {"provider": "foundry", "base_url": _PROXY, "api_key_env": "TEAM_KEY"}
+    entry = {"provider": "foundry", "base_url": _PROXY, "api_key_env": _TEAM}
 
     _, closing = _closing(tmp_path, sent, [entry])
 
@@ -4638,7 +4639,7 @@ def test_mixed_refusal_of_one_provider_advises_only_its_key(tmp_path, sent):
 
 def test_refusal_leaves_out_what_the_server_allows(tmp_path, sent, monkeypatch):
     monkeypatch.setattr(mcp, "_ALLOWED", {"--allow-host proxy.example.com"})
-    entry = {"provider": "openai", "base_url": _PROXY, "api_key_env": "TEAM_KEY"}
+    entry = {"provider": "openai", "base_url": _PROXY, "api_key_env": _TEAM}
 
     error, closing = _closing(tmp_path, sent, [entry])
 

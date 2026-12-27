@@ -1275,10 +1275,10 @@ def test_replay_config_takes_headers_only_from_the_config_file():
     assert model["headers"] == {"X-Key": "real"}
 
 
-def test_replay_config_matches_by_name_and_skips_unmatched_or_ambiguous():
+def test_replay_config_skips_namesake_unmatched_and_ambiguous_entries():
     named = {"provider": "mock", "model": "other", "name": "n", "adapter": "a"}
     model = {"provider": "mock", "model": "m", "name": "n"}
-    assert replay_config(_replay_result(named, model))["models"][0]["adapter"] == "a"
+    assert "adapter" not in replay_config(_replay_result(named, model))["models"][0]
     unmatched = {"provider": "mock", "model": "zzz", "adapter": "a"}
     assert "adapter" not in replay_config(_replay_result(unmatched))["models"][0]
     result = _replay_result({"provider": "mock", "model": "m", "adapter": "a"})
@@ -1763,6 +1763,10 @@ def test_replay_config_lends_a_discovered_model_nothing_of_a_namesake(named):
         "name": "gpt-x",
         "api_key_env": _OWN_VAR,
         "supports_temperature": False,
+        "adapter": "openai_chat",
+        "response": "canned",
+        "latency_seconds": 0.5,
+        "ttft_seconds": 0.1,
     }
     result = _discovered_result({"provider": "openai", "limit": 1})
     result["source_config"]["models"] = [entry]
@@ -1772,6 +1776,38 @@ def test_replay_config_lends_a_discovered_model_nothing_of_a_namesake(named):
 
     assert "api_key_env" not in model
     assert "supports_temperature" not in model
+    assert "adapter" not in model
+    assert "response" not in model
+    assert "latency_seconds" not in model
+    assert "ttft_seconds" not in model
+
+
+@pytest.mark.parametrize("name", [{"name": "n"}, {}], ids=["named", "unnamed"])
+def test_replay_config_keeps_the_adapter_of_an_entry_with_an_empty_provider(name):
+    entry = {
+        "provider": "",
+        "model": "m",
+        "adapter": "openai_responses",
+        "api_key_env": _OWN_VAR,
+        **name,
+    }
+    result = _replay_result(entry, {"provider": "", "model": "m", **name})
+
+    model = replay_config(result)["models"][0]
+
+    assert model["adapter"] == "openai_responses"
+    assert model["api_key_env"] == _OWN_VAR
+
+
+@pytest.mark.parametrize("name", [{"name": "n"}, {}], ids=["named", "unnamed"])
+def test_replay_config_takes_the_headers_of_an_entry_with_an_empty_provider(name):
+    entry = {"provider": "", "model": "m", "headers": {"X": "[REDACTED]"}, **name}
+    result = _replay_result(entry, {"provider": "", "model": "m", **name})
+    file_config = {"models": [{**entry, "headers": {"X": "1"}}]}
+
+    model = replay_config(result, file_config)["models"][0]
+
+    assert model["headers"] == {"X": "1"}
 
 
 @pytest.mark.parametrize("trust_routes", [False, True])

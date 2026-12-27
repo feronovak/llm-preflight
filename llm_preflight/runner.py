@@ -16,10 +16,9 @@ import uuid
 from collections import deque
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager, suppress
-from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 from . import clock, reporting
 from . import decision as decisions
@@ -412,8 +411,7 @@ def _run_pool(
             control.unanswered += len(jobs) - unsent - received
 
 
-@dataclass
-class _ModelRun:
+class _ModelRun(NamedTuple):
     """What every request to one model shares."""
 
     client: Any
@@ -471,8 +469,7 @@ def _run_warmups(
     run.control.context["phase"] = "measured"
 
 
-@dataclass(frozen=True)
-class _Setup:
+class _Setup(NamedTuple):
     """What a run sends to every model, fixed before the first request."""
 
     config: dict[str, Any]
@@ -922,8 +919,7 @@ def run_benchmark(
     return _build_result(setup, outcome, selection, identity, control)
 
 
-@dataclass(frozen=True)
-class _Outcome:
+class _Outcome(NamedTuple):
     """What the run resolved and got back."""
 
     models_result: list[dict[str, Any]]

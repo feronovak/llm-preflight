@@ -1,5 +1,6 @@
 """A `base_url` that carries a credential never reaches result output."""
 
+import contextlib
 import json
 import sys
 
@@ -60,10 +61,8 @@ def write_config(tmp_path, raw):
 
 def run_cli(monkeypatch, *argv):
     monkeypatch.setattr(sys, "argv", ["llm-preflight", *argv])
-    try:
+    with contextlib.suppress(SystemExit):
         cli.main()
-    except SystemExit:
-        pass
 
 
 def tree_text(path):

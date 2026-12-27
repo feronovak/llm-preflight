@@ -164,7 +164,7 @@ def table_rows(data: dict) -> list[dict]:
         if not errors:
             error_label = "0"
         elif group == "none":
-            error_label = f"{errors} × {http_label(row)}"
+            error_label = f"{errors} \N{MULTIPLICATION SIGN} {http_label(row)}"
         else:
             error_label = (
                 f"{errors} rate limits" if rate_limits == errors else str(errors)
@@ -272,7 +272,8 @@ def render(
         + layout["footer_height"]
     )
 
-    def text(
+    # One parameter per SVG text attribute.
+    def text(  # noqa: PLR0913, PLR0917
         x: int,
         y: int,
         value: str,
@@ -329,7 +330,7 @@ def render(
         "Run-day cost",
     )
     baseline = header_top + 27
-    for x, header in zip(columns, headers):
+    for x, header in zip(columns, headers, strict=False):
         parts.append(text(x, baseline, header, layout["header_size"], bold=True))
     top = layout["table_top"]
     for key, members in groups:
@@ -366,7 +367,7 @@ def render(
                 (row["latency"], "text"),
                 (row["cost"], "text"),
             )
-            for x, (value, cell_color) in zip(columns[1:], cells):
+            for x, (value, cell_color) in zip(columns[1:], cells, strict=False):
                 parts.append(text(x, y, value, layout["cell_size"], cell_color))
             parts.append("</g>")
             top += layout["row_height"]

@@ -658,7 +658,7 @@ def test_no_legacy_package_surfaces_remain():
 
 
 def test_every_workflow_action_is_pinned_to_a_full_commit_sha():
-    files = sorted(Path(".github/workflows").glob("*.yml")) + [Path("action.yml")]
+    files = [*sorted(Path(".github/workflows").glob("*.yml")), Path("action.yml")]
     references = [
         (path, match)
         for path in files

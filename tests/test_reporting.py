@@ -215,8 +215,15 @@ def test_null_rate_is_refused(tmp_path, profiled):
     saved.write_text(json.dumps(payload))
 
     completed = subprocess.run(
-        [sys.executable, "-m", "llm_preflight", "report", str(saved)]
-        + ["--format", "markdown"],
+        [
+            sys.executable,
+            "-m",
+            "llm_preflight",
+            "report",
+            str(saved),
+            "--format",
+            "markdown",
+        ],
         text=True,
         capture_output=True,
         check=False,

@@ -1,3 +1,4 @@
+import contextlib
 import json
 import os
 import shutil
@@ -1246,10 +1247,8 @@ def test_audit_source_still_reports_submodule_reference(
     monkeypatch.setattr(
         sys, "argv", ["llm-preflight", "--audit-source", str(repo), "--json"]
     )
-    try:
+    with contextlib.suppress(SystemExit):
         cli.main()
-    except SystemExit:
-        pass
     out = json.loads(capsys.readouterr().out)
     found = {r["path"]: r for r in out["references"]}
     assert found["sub/lib.py"]["retirement"]["status"] == "retiring"

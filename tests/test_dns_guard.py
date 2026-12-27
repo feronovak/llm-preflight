@@ -1,10 +1,11 @@
+import contextlib
 import socket
 
 import pytest
 
 
 def test_real_hostname_lookup_fails_naming_the_host():
-    with pytest.raises(AssertionError, match="example.com"):
+    with pytest.raises(AssertionError, match=r"example.com"):
         socket.getaddrinfo("example.com", 443)
 
 
@@ -27,7 +28,6 @@ def test_none_host_passes():
 
 @pytest.mark.parametrize("host", ["", b""])
 def test_empty_host_is_not_blocked_as_a_real_lookup(host):
-    try:
+    # The real resolver may reject it: that still means the guard let it through.
+    with contextlib.suppress(socket.gaierror):
         socket.getaddrinfo(host, 80)
-    except socket.gaierror:
-        pass  # the real resolver rejected it; the guard let it through

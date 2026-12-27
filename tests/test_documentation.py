@@ -1,4 +1,5 @@
 import ast
+import contextlib
 import hashlib
 import json
 import math
@@ -277,7 +278,12 @@ def test_no_response_group_shows_not_available_not_zero_of_eight(tmp_path):
     )
     assert result.returncode == 0, result.stderr
     _, shown = _svg_cells(output)
-    assert shown["Claude Mythos 5.2"][1:] == ["not available", "8 × HTTP 404", "—", "—"]
+    assert shown["Claude Mythos 5.2"][1:] == [
+        "not available",
+        "8 \N{MULTIPLICATION SIGN} HTTP 404",
+        "—",
+        "—",
+    ]
 
 
 def test_historical_comparison_aggregates_keep_the_original_case_contract():
@@ -972,7 +978,7 @@ def test_build_rating_defines_expiry_gate_five_and_the_verdict_split():
     )
     assert "For an unpublished build, mark this gate" not in rubric
     assert (
-        "Gates 1–4 decide the build verdict and gate 5 decides publication "
+        "Gates 1\N{EN DASH}4 decide the build verdict and gate 5 decides publication "
         "readiness; a failed gate makes its verdict **blocked** regardless of "
         "total, and an unverified required gate makes it **unverified**, not "
         "ready." in rubric
@@ -1325,8 +1331,14 @@ def test_readme_contract_check_demo_passes_then_fails_when_billing_becomes_sales
             )
         )
         result = subprocess.run(
-            [sys.executable, "-m", "llm_preflight", str(path)]
-            + ["--contract-check", "--no-env-file"],
+            [
+                sys.executable,
+                "-m",
+                "llm_preflight",
+                str(path),
+                "--contract-check",
+                "--no-env-file",
+            ],
             cwd=tmp_path,
             env={"PATH": str(Path(sys.executable).parent), "PYTHONPATH": str(ROOT)},
             capture_output=True,
@@ -1354,7 +1366,7 @@ def test_readme_first_run_is_the_isolated_mock_contract_demo(tmp_path):
     ]
     # The no-key walkthrough must not read an existing project's env file.
     (tmp_path / ".env.production").write_text("not a valid environment assignment\n")
-    for command, expected in zip(commands, (0, 3)):
+    for command, expected in zip(commands, (0, 3), strict=False):
         result = subprocess.run(
             [sys.executable, "-m", "llm_preflight", *command.split()[1:]],
             cwd=tmp_path,
@@ -2288,10 +2300,8 @@ def _help_flags(argv, monkeypatch, capsys):
     monkeypatch.setattr(sys, "argv", ["llm-preflight", *argv, "--help"])
     from llm_preflight.cli import main
 
-    try:
+    with contextlib.suppress(SystemExit):
         main()
-    except SystemExit:
-        pass
     # argparse wraps a long flag name inside a help sentence at its hyphen.
     text = re.sub(r"-\n\s+", "-", capsys.readouterr().out)
     return set(re.findall(r"(?<![\w-])--[a-z][a-z0-9-]*", text))

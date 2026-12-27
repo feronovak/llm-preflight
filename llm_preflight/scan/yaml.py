@@ -372,6 +372,7 @@ def yaml_hits(text: str, known: set[str]) -> Iterator[Hit]:
         closes = False
         if (
             rest is None
+            and "#}" in line
             and shape != line
             and (at := _comment_end(text, offset, line, starts, ends))
             and (tail := _without_comment(" " * at + line[at:]).rstrip())
@@ -397,10 +398,11 @@ def yaml_hits(text: str, known: set[str]) -> Iterator[Hit]:
                 # A line that starts in a template is no value of its own.
                 templated = shape[indent : indent + 1] != line[indent : indent + 1]
                 # Nor is one with a list marker after a template: a value may follow.
-                templated = templated or bool(
-                    value != code and _TEMPLATED_MARKER.fullmatch(value)
-                )
-                if block_scalar or not value_due and not templated:
+                if block_scalar or (
+                    not value_due
+                    and not templated
+                    and not (value != code and _TEMPLATED_MARKER.fullmatch(value))
+                ):
                     scalar = _scalar_indent(value, block_scalar)
             if opened is not None:
                 mark = structure[opened]
@@ -517,8 +519,10 @@ def yaml_hits(text: str, known: set[str]) -> Iterator[Hit]:
                 below, item_below = _due_columns(
                     text, lines, offset, offset + len(code), starts, ends, walked
                 )
-        elif shape != line and _TEMPLATED_MARKER.fullmatch(
-            _without_comment(shape).rstrip()
+        elif (
+            shape != line
+            and ("-" in line or "?" in line)
+            and _TEMPLATED_MARKER.fullmatch(_without_comment(shape).rstrip())
         ):
             _, item_below = _due_columns(
                 text, lines, offset, offset + len(code), starts, ends, walked

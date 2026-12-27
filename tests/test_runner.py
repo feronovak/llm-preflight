@@ -4521,3 +4521,14 @@ def test_preset_is_refused_under_a_cost_limit():
 
     with pytest.raises(ValueError, match="because of the @preset/ model ID"):
         check_budget(config)
+
+
+def test_run_benchmark_refuses_unpriced_before_non_text():
+    with pytest.raises(ValueError, match="pricing coverage is incomplete"):
+        run_benchmark(
+            {
+                "prompt": "hi",
+                "models": [{"provider": "openai_compatible", "model": "jev-1"}],
+                "require_current_pricing": True,
+            }
+        )

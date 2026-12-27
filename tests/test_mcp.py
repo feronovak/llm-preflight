@@ -5218,3 +5218,83 @@ def test_dry_run_plan_refuses_an_unusable_base_url(tmp_path, provider, base_url)
 
     assert response["result"]["isError"] is True
     assert UNUSABLE_REFUSAL in response["result"]["content"][0]["text"]
+
+
+_NOT_TEXT = (
+    "typed-decision and other non-text catalogue types are incompatible "
+    "with the text smoke adapter: openai:"
+)
+_NO_MODELS = "model discovery returned no models"
+_TEXT_ROW = {"provider": "openai", "model": "gpt-test"}
+_EMBEDDING_ROW = {"provider": "openai", "model": "embed", "catalog_type": "embedding"}
+
+
+@pytest.fixture
+def listed(monkeypatch):
+    """The rows discovery returns, and no client may be created for them."""
+    monkeypatch.setenv("OPENAI_API_KEY", "test")
+    rows = []
+    monkeypatch.setattr(
+        catalog, "discover_models", lambda source: [dict(row) for row in rows]
+    )
+    created = []
+    monkeypatch.setattr(runner, "create_client", lambda *args: created.append(args))
+    yield rows
+    assert created == []
+
+
+@pytest.mark.parametrize(
+    ("rows", "settings", "refusal"),
+    [
+        ([], {}, _NO_MODELS),
+        ([_EMBEDDING_ROW], {}, _NOT_TEXT + "embed"),
+        ([_TEXT_ROW, _EMBEDDING_ROW], {}, _NOT_TEXT + "embed"),
+        (
+            [],
+            {"models": [{"provider": "openai", "model": "jev-1"}], "discovery": []},
+            _NOT_TEXT + "jev-1",
+        ),
+    ],
+    ids=["no-models", "non-text", "mixed", "configured"],
+)
+def test_a_run_with_no_text_model_is_refused_before_the_question(
+    tmp_path, listed, rows, settings, refusal
+):
+    listed.extend(rows)
+    _paid_config(tmp_path, **settings)
+
+    reply = _paid_call(tmp_path)
+
+    assert reply["isError"] is True
+    assert reply["structuredContent"]["error"] == refusal
+    assert reply.get("resultType") != "input_required"
+    assert not (tmp_path / "results").exists()
+
+
+@pytest.mark.parametrize(
+    ("rows", "refusal"),
+    [([], _NO_MODELS), ([_EMBEDDING_ROW], _NOT_TEXT + "embed")],
+    ids=["no-models", "non-text"],
+)
+def test_confirmed_run_keeps_the_same_refusal(tmp_path, listed, rows, refusal):
+    listed.extend(rows)
+    _paid_config(tmp_path)
+
+    reply = _paid_call(tmp_path, arguments={"confirm_paid_run": True})
+
+    assert reply["isError"] is True
+    assert reply["structuredContent"]["error"] == refusal
+    assert not list((tmp_path / "results").glob("*.json"))
+
+
+def test_accepted_answer_is_refused_when_discovery_turns_empty(tmp_path, listed):
+    listed.append(_TEXT_ROW)
+    _paid_config(tmp_path)
+    question = _paid_call(tmp_path)
+    listed.clear()
+
+    reply = _paid_call(tmp_path, question["requestState"])
+
+    assert reply["isError"] is True
+    assert reply["structuredContent"]["error"] == _NO_MODELS
+    assert not (tmp_path / "results").exists()

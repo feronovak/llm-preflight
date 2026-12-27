@@ -132,6 +132,25 @@ def url_host(url: str, *, sends: bool = True) -> str:
     raise ValueError("it is not a valid URL")
 
 
+def on_openrouter(model: dict[str, Any]) -> bool:
+    """Whether OpenRouter gets the request, by provider name or by host."""
+    if model.get("provider") == "openrouter":
+        return True
+    try:
+        host = url_host(str(model.get("base_url") or ""), sends=False)
+    except ValueError:
+        return False  # A saved route can hold a masked URL; no request uses it.
+    # The leading dot takes in regional hosts such as eu.openrouter.ai.
+    return f".{host}".endswith(".openrouter.ai")
+
+
+def has_openrouter_suffix(model: dict[str, Any], suffix: str) -> bool:
+    """Whether the model ID carries a lower-case `suffix`, in any letter case."""
+    return suffix in str(model.get("model")).lower().split(":")[1:] and on_openrouter(
+        model
+    )
+
+
 def _require_sendable(url: str) -> None:
     """Refuse a path, query or host name that a request cannot carry."""
     import http.client

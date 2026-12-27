@@ -2,6 +2,7 @@
 
 import json
 import random
+import unicodedata
 from pathlib import Path
 
 import pytest
@@ -18,6 +19,7 @@ from llm_preflight.config import load_config
 from llm_preflight.plan import (
     check_budget,
     estimate_budget,
+    estimate_prompt_tokens,
 )
 from llm_preflight.pricing import estimate_sample_cost, tier_ends
 
@@ -887,3 +889,62 @@ def test_cost_totals_of_no_models_stay_zero():
 
     assert json.dumps(budget["estimated_cost_usd"]) == "0"
     assert json.dumps(budget["maximum_estimated_cost_usd"]) == "0"
+
+
+@pytest.mark.parametrize(
+    "character,tokens",
+    [
+        ("\u0870", 2),
+        ("\U0001e030", 2),
+        ("\u2ffc", 8),
+        ("\U0001fae9", 8),
+        ("\u4dc0", 2),
+    ],
+)
+def test_estimate_counts_new_characters_the_same_on_every_python(character, tokens):
+    text = character * 8
+    for options, prompt in (({}, text), ({"system_prompt": text}, "")):
+        config = _config({"max_output_tokens": 1, **options}, prompt, output_rate=0)
+
+        assert estimate_budget(config)["estimated_cost_usd"] == tokens
+
+
+# Unicode 16 made these wide. The estimate keeps the widths of Unicode 15.1.
+_WIDE_SINCE_UNICODE_16 = [
+    (0x2630, 0x2637),
+    (0x268A, 0x268F),
+    (0x4DC0, 0x4DFF),
+    (0x1D300, 0x1D356),
+    (0x1D360, 0x1D376),
+]
+
+
+def test_wide_characters_match_unicode():
+    wrong = []
+    for code in range(0x110000):
+        character = chr(code)
+        if unicodedata.category(character) == "Cn" or any(
+            first <= code <= last for first, last in _WIDE_SINCE_UNICODE_16
+        ):
+            continue
+        wide = unicodedata.east_asian_width(character) in {"W", "F"}
+        if estimate_prompt_tokens(character * 4) != (4 if wide else 1):
+            wrong.append(f"U+{code:04X}")
+
+    assert wrong == []
+
+
+@pytest.mark.parametrize("text,tokens", [("", 0), ("\udc80" * 8, 2)])
+def test_estimate_of_empty_text_and_lone_surrogates(text, tokens):
+    assert estimate_prompt_tokens(text) == tokens
+
+
+@pytest.mark.parametrize("repetitions,price,total", [(0, 1.0, "0"), (2, 0, "0.0")])
+def test_cost_totals_of_no_requests_stay_zero(repetitions, price, total):
+    config = _config({}, output_rate=price, input_cost_per_million=price)
+    config["repetitions"] = repetitions
+
+    budget = estimate_budget(config)
+
+    assert json.dumps(budget["estimated_cost_usd"]) == total
+    assert json.dumps(budget["maximum_estimated_cost_usd"]) == total

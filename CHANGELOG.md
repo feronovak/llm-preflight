@@ -25,6 +25,7 @@ All notable changes to this project are documented here.
 
 ### Changed
 
+- Breaking: the estimated cost of a prompt or system prompt with characters added in recent Unicode versions, such as new emoji or letters of rare scripts, is now the same on every Python version, and so is the plan hash. Before, each Python version used its own Unicode data. For such a prompt the estimate can change, and an approval receipt or `retirement-pr` approval line can stop matching; record it again. The maximum cost does not change.
 - Breaking: the maximum cost of a request that sends tool definitions, a non-empty `tools` or `functions` in `request.provider_options`, now allows 1,250 more input tokens for the instructions a provider adds by itself. Before, it counted the definitions only, so a run could cost more than the maximum. The estimated cost, and the maximum of a request without tools, are unchanged. A run near its `max_estimated_cost_usd` can now be refused: raise the limit if the new maximum passes it. For such a config an approval receipt recorded before this change verifies as `mismatch`, so record it again. See [the maximum cost](docs/guides/pricing-and-safety.md).
 - Breaking: `--dry-run` and `--doctor` now refuse an unsupported provider name, such as `opnai`, and send nothing: `--dry-run` exits 2 and `--doctor` 1. Before, `--dry-run` of a config exited 0, and so did `--doctor` for a model with a `base_url`; without one, `--doctor` already exited 1 and now names the provider. MCP `validate_config` returns `ok: false` and `dry_run_plan` a tool error. A model with `adapter: openai_responses` may still use any name. See [CLI reference](docs/reference/cli.md).
 - Breaking: a live run with a model whose provider name is unsupported now sends no request to any model, saves no result and exits 2, for a config, `--quick` and `--replay`; MCP `run_preflight` returns a tool error. Before, the other models were sent their paid requests, the bad model was reported as failed and the run exited 1; a `--replay` of a saved result whose unsupported model has no `base_url` already exited 2 and now names the provider. A model with `adapter: openai_responses` may still use any name. See [CLI reference](docs/reference/cli.md#exit-codes-and-agent-decisions).
@@ -240,7 +241,6 @@ All notable changes to this project are documented here.
 
 ### Known issues
 
-- A prompt with characters whose width differs between Python versions' Unicode data, such as newly assigned ones, can get a different estimated cost and plan hash on another version.
 - Call-site check: reads only Anthropic Messages calls in Python; no batches, raw-response calls or methods passed by reference (since 2.34.0).
 - Call-site check: with thinking on, a refused `temperature`, `top_p` or `top_k` is at most `may_break` (since 2.34.0).
 - Call-site check: effort is read only with `disabled` or `between_tools` thinking; elsewhere it is not checked (since 2.34.0).

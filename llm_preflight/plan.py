@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import json
 import math
+import re
 from datetime import date
 from pathlib import Path
 from typing import Any, cast
-from unicodedata import east_asian_width
 
 from . import catalog as model_catalog
 from . import model_data
@@ -277,18 +277,34 @@ def budget_work(
     return work
 
 
+# Wide and fullwidth characters of Unicode 15.1, with the unassigned gaps between
+# them. Python's own table changes between versions, and a receipt hashes the cost.
+_WIDE = re.compile(
+    r"[\u1100-\u115f\u231a\u231b\u2329\u232a\u23e9-\u23ec\u23f0\u23f3\u25fd\u25fe"
+    r"\u2614\u2615\u2648-\u2653\u267f\u2693\u26a1\u26aa\u26ab\u26bd\u26be"
+    r"\u26c4\u26c5\u26ce\u26d4\u26ea\u26f2\u26f3\u26f5\u26fa\u26fd\u2705\u270a\u270b"
+    r"\u2728\u274c\u274e\u2753-\u2755\u2757\u2795-\u2797\u27b0\u27bf\u2b1b\u2b1c"
+    r"\u2b50\u2b55\u2e80-\u303e\u3041-\u3247\u3250-\u4dbf\u4e00-\ua4c6\ua960-\ua97c"
+    r"\uac00-\ud7a3\uf900-\ufad9\ufe10-\ufe19\ufe30-\ufe6b\uff01-\uff60\uffe0-\uffe6"
+    r"\U00016fe0-\U0001b2fb\U0001f004\U0001f0cf\U0001f18e\U0001f191-\U0001f19a"
+    r"\U0001f200-\U0001f320\U0001f32d-\U0001f335\U0001f337-\U0001f37c"
+    r"\U0001f37e-\U0001f393\U0001f3a0-\U0001f3ca\U0001f3cf-\U0001f3d3"
+    r"\U0001f3e0-\U0001f3f0\U0001f3f4\U0001f3f8-\U0001f43e\U0001f440"
+    r"\U0001f442-\U0001f4fc\U0001f4ff-\U0001f53d\U0001f54b-\U0001f54e"
+    r"\U0001f550-\U0001f567\U0001f57a\U0001f595\U0001f596\U0001f5a4"
+    r"\U0001f5fb-\U0001f64f\U0001f680-\U0001f6c5\U0001f6cc\U0001f6d0-\U0001f6d2"
+    r"\U0001f6d5-\U0001f6df\U0001f6eb\U0001f6ec\U0001f6f4-\U0001f6fc"
+    r"\U0001f7e0-\U0001f7f0\U0001f90c-\U0001f93a\U0001f93c-\U0001f945"
+    r"\U0001f947-\U0001f9ff\U0001fa70-\U0001faf8\U00020000-\U0003fffd]"
+)
+
+
 def estimate_prompt_tokens(text: str) -> int:
     """Expected input count: wide letters are one token; others are 4 chars."""
-    if not text:
+    if not text:  # a `null` prompt is refused later, with a message
         return 0
-    wide = 0
-    other = 0
-    for char in text:
-        if east_asian_width(char) in {"W", "F"}:
-            wide += 1
-        else:
-            other += 1
-    return wide + other // 4
+    other = len(_WIDE.sub("", text))
+    return len(text) - other + other // 4
 
 
 # Tokens a provider may add to a request beyond its text. A provider listed here
@@ -463,7 +479,8 @@ def _request_costs(
 
 def _total(costs: list[float]) -> float:
     """Add costs so that every Python version gets the same last digit."""
-    return math.fsum(costs) if costs else 0
+    # No request leaves only whole zeros, and a receipt hashes `0` and `0.0` apart.
+    return math.fsum(costs) if float in map(type, costs) else 0
 
 
 def estimate_budget(

@@ -10,6 +10,7 @@ from llm_preflight.approval import (
     verify_approval_receipt,
     write_approval_receipt,
 )
+from llm_preflight.plan import dry_run_plan
 
 NOW = datetime(2026, 11, 30, 12, tzinfo=timezone.utc)
 PLAN = {"benchmark": "b", "possible_requests": 4, "maximum_estimated_cost_usd": 0.1}
@@ -71,6 +72,36 @@ def test_a_symlinked_approval_receipt_is_not_read(tmp_path):
 
     with pytest.raises(ValueError, match="must not be a symbolic link"):
         load_approval_receipt(link)
+
+
+def test_plan_hash_is_the_same_on_every_python():
+    # One warmup, five repetitions and two attempts: totals `sum` rounds
+    # differently before Python 3.12.
+    config = {
+        "prompt": "Summarize this ticket in one sentence.",
+        "repetitions": 5,
+        "warmups": 1,
+        "request": {"max_output_tokens": 120, "retry": {"max_attempts": 2}},
+        "models": [
+            {
+                "provider": "openai_compatible",
+                "model": "priced-model",
+                "base_url": "https://llm.example.test/v1",
+                "input_cost_per_million": 1.25,
+                "output_cost_per_million": 10.0,
+            }
+        ],
+    }
+
+    receipt = create_approval_receipt(
+        dry_run_plan(config, today=NOW.date()),
+        note="Reviewed.",
+        expires_at="2099-01-01T00:00:00+00:00",
+        now=NOW,
+    )
+
+    recorded = "60e8aa3741726fa66cfefd989287c3803aec97ae1ef0d8e2d768383e6fd790bc"  # pragma: allowlist secret
+    assert receipt["plan_sha256"] == recorded
 
 
 def test_a_plan_with_a_nan_maximum_cost_is_never_approved():

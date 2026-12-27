@@ -280,7 +280,9 @@ fingerprint.
   more than once. So a harmless value can lose its type when another object in
   those files has an attribute of the same name that holds a validator. In
   `Annotated`, a name used without a call that comes from a module that was not
-  read can be anything, so it counts too, such as LangGraph's `add_messages`. No type is drafted for
+  read can be anything, so it counts too, such as LangGraph's `add_messages`. In a
+  file with an `import *` from a module that was not read, a held name can come
+  from there, so it counts in the same way, also when the file binds it itself. No type is drafted for
   what such a validator or name covers. A name that a file gets from `import *`
   and also binds itself counts both, in either order. A
   required field keeps only its key in `required` (a `partial` rule with

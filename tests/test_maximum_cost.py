@@ -1355,3 +1355,149 @@ def test_a_bundled_null_write_rate_states_none():
 
     assert longer_cache_settings(model, config["request"]) == []
     assert check_budget(config)["maximum_estimated_cost_usd"] is not None
+
+
+TIER_ENDINGS = ["priority", "fast", "turbo", "highspeed", "prime", "flex", "ultrafast"]
+
+
+def _routed(routing, *, route=OPENROUTER_ROUTES[0], options=None, **model):
+    """A config whose request sends `routing` as OpenRouter's `provider` object."""
+    return _config(
+        {
+            "max_output_tokens": 10,
+            "provider_options": {"provider": routing, **(options or {})},
+        },
+        model="vendor/model",
+        **route,
+        **model,
+    )
+
+
+def _assert_cost_known(config):
+    assert estimate_budget(config)["maximum_estimated_cost_usd"] is not None
+
+
+@pytest.mark.parametrize("route", OPENROUTER_ROUTES)
+@pytest.mark.parametrize("key", ["order", "only"])
+@pytest.mark.parametrize("ending", TIER_ENDINGS)
+def test_openrouter_tier_endpoint_makes_cost_unknown(route, key, ending):
+    _assert_cost_unknown(_routed({key: [f"vendor/{ending}"]}, route=route))
+
+
+@pytest.mark.parametrize(
+    "routing,options",
+    [
+        ({"only": ["vendor/FAST"]}, {}),
+        ({"order": ["vendor/us-east/Flex"]}, {}),
+        ({"only": "vendor/fast"}, {}),
+        ({"only": ["vendor", 7, "vendor/fast"]}, {}),
+        ({"only": ["vendor/fast"]}, {"service_tier": "default"}),
+    ],
+)
+def test_other_forms_of_a_tier_endpoint_make_cost_unknown(routing, options):
+    _assert_cost_unknown(_routed(routing, options=options))
+
+
+@pytest.mark.parametrize("key", ["order", "only"])
+def test_a_refusal_names_the_provider_field(key):
+    named = rf"request\.provider_options\.provider\.{key}"
+
+    with pytest.raises(ValueError, match=named):
+        check_budget(_routed({key: ["vendor/fast"]}))
+
+
+@pytest.mark.parametrize(
+    "routing",
+    [
+        {"only": ["vendor"]},
+        {"only": ["vendor/fp8"]},
+        {"order": ["vendor/us-east5"]},
+        {"order": ["vendor/zdr"]},
+        {"only": ["turbo"]},
+        {"only": ["vendor/fast/us"]},
+        {"only": []},
+        {"order": None},
+        {"only": {"vendor/fast": 1}},
+        {"only": [7, None]},
+        {},
+        None,
+        "vendor/fast",
+    ],
+)
+def test_other_endpoint_names_keep_a_known_cost(routing):
+    _assert_cost_known(_routed(routing))
+
+
+def test_a_tier_endpoint_on_another_host_keeps_a_known_cost():
+    _assert_cost_known(_routed({"only": ["vendor/fast"]}, route={}))
+
+
+@pytest.mark.parametrize(
+    "priced,routing,options",
+    [
+        *[
+            (priced, {"only": [f"vendor/{ending}", f"other/{ending}"]}, {})
+            for priced, ending in (
+                ("priority", "fast"),
+                ("priority", "turbo"),
+                ("priority", "highspeed"),
+                ("priority", "prime"),
+                ("fast", "priority"),
+                ("ultrafast", "ultrafast"),
+                ("flex", "flex"),
+            )
+        ],
+        ("priority", {"order": ["vendor/fast"]}, {"service_tier": "priority"}),
+        ("priority", {"only": ["vendor"]}, {"service_tier": "priority"}),
+        ("flex", {"order": ["vendor/flex"], "allow_fallbacks": False}, {}),
+    ],
+)
+def test_an_owner_tier_price_covers_its_endpoint(priced, routing, options):
+    metadata = {"service_tier": priced}
+
+    _assert_cost_known(_routed(routing, options=options, pricing_metadata=metadata))
+
+
+@pytest.mark.parametrize(
+    "priced,routing,options",
+    [
+        ("priority", {"only": ["vendor/fast", "vendor"]}, {}),
+        ("priority", {"order": ["vendor/fast"], "only": ["vendor"]}, {}),
+        ("priority", {"only": ["vendor/fast", "vendor/flex"]}, {}),
+        ("priority", {"only": ["vendor/ultrafast"]}, {}),
+        ("ultrafast", {"only": ["vendor/fast"]}, {}),
+        ("priority", {"only": ["vendor/fast"]}, {"service_tier": "default"}),
+        ("fast", {"only": ["vendor/fast"]}, {"service_tier": "priority"}),
+        (["priority"], {"only": ["vendor/fast"]}, {}),
+    ],
+)
+def test_an_owner_tier_price_does_not_cover_a_mixed_list(priced, routing, options):
+    metadata = {"service_tier": priced}
+
+    _assert_cost_unknown(_routed(routing, options=options, pricing_metadata=metadata))
+
+
+@pytest.mark.parametrize(
+    "routing",
+    [
+        {"order": ["vendor/flex"]},
+        {"order": ["vendor/flex"], "allow_fallbacks": True},
+        {"order": ["vendor/flex"], "only": []},
+    ],
+)
+def test_flex_order_needs_fallbacks_off(routing):
+    _assert_cost_unknown(_routed(routing, pricing_metadata={"service_tier": "flex"}))
+
+
+@pytest.mark.parametrize("route", OPENROUTER_ROUTES)
+@pytest.mark.parametrize("tier", ["auto", "standard", "standard_only", "unspecified"])
+def test_openrouter_auto_tier_makes_cost_unknown(route, tier):
+    config = _config(
+        {"max_output_tokens": 10, "provider_options": {"service_tier": tier}},
+        model="vendor/model",
+        **route,
+    )
+
+    _assert_cost_unknown(config)
+    with pytest.raises(ValueError, match=r"request\.provider_options\.service_tier"):
+        check_budget(config)

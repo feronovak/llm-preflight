@@ -215,7 +215,14 @@ def test_openrouter_normalization_and_limit(monkeypatch):
 
 @pytest.mark.parametrize(
     "data",
-    [None, [{}], [{"id": "vendor/a"}, {"name": "B"}], ["vendor/a"]],
+    [
+        None,
+        [{}],
+        [{"id": "vendor/a"}, {"name": "B"}],
+        ["vendor/a"],
+        [{"id": "vendor/a", "pricing": {"overrides": {}}}],
+        [{"id": "vendor/a", "pricing": {"overrides": ["dearer"]}}],
+    ],
 )
 def test_openrouter_refuses_a_malformed_listing(data, monkeypatch):
     monkeypatch.setattr(
@@ -1346,3 +1353,108 @@ def test_pricing_check_fails_for_a_model_with_a_request_fee(
 
     assert exit_code == code
     assert json.loads(capsys.readouterr().out)["summary"]["unknown"] == unknown
+
+
+def _openrouter_priced(monkeypatch, pricing):
+    payload = {"data": [{"id": "vendor/long", "pricing": pricing}]}
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test")
+    monkeypatch.setattr("llm_preflight.catalog._get_json", lambda *a, **k: payload)
+    (model,) = discover_models({"provider": "openrouter", "limit": 1})
+    return model
+
+
+_BASE_PRICES = {"prompt": "0.000001", "completion": "0.000002"}
+_DEARER = {"prompt": "0.000003", "completion": "0.000004"}
+
+
+def _tier(limit, input_rate, output_rate, **rates):
+    size = {} if limit is None else {"up_to_input_tokens": limit}
+    return {
+        **size,
+        "input_cost_per_million": input_rate,
+        "output_cost_per_million": output_rate,
+        **rates,
+    }
+
+
+@pytest.mark.parametrize(
+    ("overrides", "tiers"),
+    [
+        (
+            [{"min_prompt_tokens": 200_000, **_DEARER}],
+            [
+                _tier(200_000, 1, 2),
+                _tier(None, 3, 4, cached_input_cost_per_million=3),
+            ],
+        ),
+        (
+            [
+                {"min_prompt_tokens": 256_000, "prompt": "0.000005"},
+                {"min_prompt_tokens": 128_000, "completion": "0.000004"},
+            ],
+            [
+                _tier(128_000, 1, 2),
+                _tier(256_000, 1, 4, cached_input_cost_per_million=1),
+                _tier(None, 5, 2, cached_input_cost_per_million=5),
+            ],
+        ),
+    ],
+    ids=["one-size", "two-unsorted-sizes-with-missing-keys"],
+)
+def test_openrouter_prices_by_prompt_size_become_tiers(overrides, tiers, monkeypatch):
+    model = _openrouter_priced(monkeypatch, {**_BASE_PRICES, "overrides": overrides})
+
+    assert model["pricing_tiers"] == [pytest.approx(tier) for tier in tiers]
+    assert model["input_cost_per_million"] == 1
+    assert model["pricing_metadata"]["prompt_sizes"] == "all"
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        [{"min_unit_index": 2, **_DEARER}],
+        [{"min_prompt_tokens": 10, "utc_start": "01:00", **_DEARER}],
+        [{"min_prompt_tokens": 10, "region": "eu", **_DEARER}],
+        [{**_DEARER}],
+        [{"min_prompt_tokens": 10, **_DEARER}, {"min_prompt_tokens": 10}],
+        [{"min_prompt_tokens": 0, **_DEARER}],
+        [{"min_prompt_tokens": "10", **_DEARER}],
+        [{"min_prompt_tokens": 10, "prompt": "-1"}],
+        [{"min_prompt_tokens": 10, "completion": None}],
+    ],
+)
+def test_openrouter_unreadable_size_price_is_unknown(overrides, monkeypatch):
+    model = _openrouter_priced(monkeypatch, {**_BASE_PRICES, "overrides": overrides})
+
+    assert "input_cost_per_million" not in model
+    assert "output_cost_per_million" not in model
+    assert "pricing_tiers" not in model
+
+
+def test_openrouter_time_priced_model_is_priced_as_before(monkeypatch):
+    hours = {"utc_start": "15:00", "utc_end": "01:00", "utc_days": [1], **_DEARER}
+
+    model = _openrouter_priced(monkeypatch, {**_BASE_PRICES, "overrides": [hours]})
+
+    assert model["input_cost_per_million"] == 1
+    assert model["output_cost_per_million"] == 2
+    assert "pricing_tiers" not in model
+
+
+@pytest.mark.parametrize(
+    ("pricing", "rates"),
+    [
+        (_BASE_PRICES, (1, 2)),
+        ({**_BASE_PRICES, "overrides": []}, (1, 2)),
+        ({"prompt": "-1", "completion": "-1"}, (None, None)),
+        ({"prompt": "0.000001"}, (1, None)),
+    ],
+)
+def test_openrouter_model_without_size_prices_is_unchanged(pricing, rates, monkeypatch):
+    model = _openrouter_priced(monkeypatch, pricing)
+
+    assert "pricing_tiers" not in model
+    assert (
+        model.get("input_cost_per_million"),
+        model.get("output_cost_per_million"),
+    ) == rates

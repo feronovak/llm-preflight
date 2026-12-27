@@ -170,7 +170,33 @@ OpenRouter pricing comes from its live catalog and is labelled `openrouter
 routed` with authoritative confidence: it applies when the benchmark is routed
 through OpenRouter. A model that also charges a fee per request gets no price
 from the catalog. `pricing-refresh --write` removes a price that a catalog saved
-earlier when the catalog now lists the model without one; your own prices stay. Selected direct OpenAI, Gemini, Anthropic, xAI, DeepSeek, Qwen, Z.ai, Moonshot,
+earlier when the catalog now lists the model without one; your own prices stay.
+
+Some OpenRouter models charge more above a prompt size (`pricing.overrides` in the
+listing). Those prices become `pricing_tiers`, so the maximum, the estimate and
+the reported cost of a longer prompt use the listed rate. A long cached prompt is
+priced at that input rate, not at a `cached_input_cost_per_million` of your own,
+and written cache tokens above the size cost at least that input rate, also where
+your own `cache_write_input_cost_per_million` is lower.
+A listing whose conditions cannot be read gets no price. Prices for hours of the
+day are not applied: the price listed when the catalog is read is used.
+`pricing_metadata.prompt_sizes` `"all"` says these prices were read. A price
+labelled `live catalog` or `openrouter routed` without it and without
+`pricing_tiers`, such as one saved by an earlier version, has an unknown cost
+above 32,000 input tokens, the smallest size listed: a run with a cost limit is
+refused, one without a limit ends `inconclusive`, and `--pricing-check` warns
+(`prompt_sizes_unread`). `pricing-refresh CONFIG --write` reads it again. It
+replaces or removes `pricing_tiers` together with the rates, tiers you added by
+hand too, unless the price's `pricing_metadata.source` is `user override`.
+
+The refresh cannot help when your `discovery` filter leaves the model out, when
+OpenRouter no longer lists it, or when a route other than OpenRouter carries one
+of these labels. Then check the price and set `pricing_metadata.source` to
+`user override`, or add `pricing_tiers`. A `--replay` takes its prices from the
+saved result, so refreshing the config does not change them: run the refreshed
+config again instead.
+
+Selected direct OpenAI, Gemini, Anthropic, xAI, DeepSeek, Qwen, Z.ai, Moonshot,
 MiniMax, Mistral, Cohere, Meta (Muse), TypeSafe and Amazon Bedrock (Ergo) prices are maintained as timestamped `official snapshot`
 records. The IDs and headline rates in this package are listed in
 [current snapshots](current-snapshots.md). DeepSeek snapshots use peak

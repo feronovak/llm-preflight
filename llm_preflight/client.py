@@ -389,6 +389,78 @@ _TIER_KEYS = ("service_tier", "serviceTier", "speed")
 _STANDARD_TIERS = (None, "auto", "default", "standard", "standard_only", "unspecified")
 
 
+# The last part of an OpenRouter endpoint slug that names a tier, such as
+# `vendor/us/fast`. All but `flex` and `ultrafast` bill as priority.
+_PRIORITY_ENDINGS = ("priority", "fast", "turbo", "highspeed", "prime")
+_TIER_ENDINGS = (*_PRIORITY_ENDINGS, "flex", "ultrafast")
+
+
+def _routed_endpoints(
+    model: dict[str, Any], sent: dict[str, Any]
+) -> dict[str, list[str]]:
+    """The endpoint names OpenRouter is asked to use, by `provider` field."""
+    routing = sent.get("provider")
+    if not (on_openrouter(model) and isinstance(routing, dict)):
+        return {}
+    routed = {}
+    for key in ("order", "only"):
+        value = routing.get(key)
+        names = value if isinstance(value, list) else [value]
+        routed[key] = [name for name in names if isinstance(name, str)]
+    return routed
+
+
+def _slug_tier(name: str) -> str | None:
+    """The tier an endpoint slug ends in; a bare name is not a slug."""
+    _, slash, ending = name.rpartition("/")
+    ending = ending.lower()
+    return ending if slash and ending in _TIER_ENDINGS else None
+
+
+def _tier_slug_fields(routed: dict[str, list[str]]) -> list[str]:
+    return [key for key, names in routed.items() if any(map(_slug_tier, names))]
+
+
+def _covers_endpoints(
+    priced: Any, routed: dict[str, list[str]], routing: dict[str, Any]
+) -> bool:
+    """Whether a price for one tier holds for every endpoint the request may use."""
+    for names in routed.values():
+        for tier in map(_slug_tier, names):
+            if tier in _PRIORITY_ENDINGS:
+                if priced not in _PRIORITY_ENDINGS:
+                    return False
+            elif tier is None or tier != priced:
+                return False
+    # Without `only`, a failed flex endpoint falls back to a dearer one.
+    return (
+        priced != "flex"
+        or bool(routed["only"])
+        or routing.get("allow_fallbacks") is False
+    )
+
+
+def _keeps_standard_price(model: dict[str, Any], key: str, value: Any) -> bool:
+    """Whether a tier field's value leaves the request at the standard price."""
+    # Of OpenRouter's `service_tier` values, only `default` is documented to
+    # keep priority endpoints out.
+    if key == "service_tier" and on_openrouter(model):
+        return value in (None, "default")
+    return value in _STANDARD_TIERS
+
+
+def _adds_default_tier(model: dict[str, Any], options: dict[str, Any]) -> bool:
+    """Whether to keep priority endpoints out of a request that asks for no tier."""
+    if not on_openrouter(model) or has_openrouter_suffix(model, "nitro"):
+        return False
+    sent = sent_provider_options(model, options)
+    return (
+        sent.get("service_tier") is None
+        and all(sent.get(key) in _STANDARD_TIERS for key in ("serviceTier", "speed"))
+        and not _tier_slug_fields(_routed_endpoints(model, sent))
+    )
+
+
 def unpriced_tier_settings(model: dict[str, Any], options: dict[str, Any]) -> list[str]:
     """The settings that ask for a tier the model's price was not read for."""
     sent = sent_provider_options(model, options)
@@ -396,18 +468,25 @@ def unpriced_tier_settings(model: dict[str, Any], options: dict[str, Any]) -> li
     priced = (model.get("pricing_metadata") or {}).get("service_tier")
     # OpenRouter can serve a :nitro model from a priority endpoint.
     nitro = has_openrouter_suffix(model, "nitro")
+    routed = _routed_endpoints(model, sent)
+    slug_fields = _tier_slug_fields(routed)
     # A tuple compares by equality, so a list or object is unpriced, not hashed.
     if priced in _STANDARD_TIERS:
         settings = [
             f"request.provider_options.{key}"
             for key in _TIER_KEYS
-            if sent.get(key) not in _STANDARD_TIERS
+            if not _keeps_standard_price(model, key, sent.get(key))
         ]
+        settings += [f"request.provider_options.provider.{key}" for key in slug_fields]
         return settings + (["the :nitro model suffix"] if nitro else [])
     # A price for one tier holds only for a request that asks for exactly it.
     asked = [sent[key] for key in _TIER_KEYS if sent.get(key) is not None]
     asked += ["priority"] if nitro else []
-    exact = asked and all(tier == priced for tier in asked)
+    exact = all(tier == priced for tier in asked)
+    if slug_fields:
+        exact = exact and _covers_endpoints(priced, routed, sent["provider"])
+    else:
+        exact = exact and bool(asked)
     return [] if exact else ["pricing_metadata.service_tier"]
 
 
@@ -1167,9 +1246,12 @@ class ProviderClient(ABC):
         """One attempt: the reply as `_reply_result` takes it."""
         endpoint = self.endpoint()
         require_http_url(endpoint)
+        body = self.body(prompt, request_options)
+        if _adds_default_tier(self.model, request_options):
+            body["service_tier"] = "default"
         request = urllib.request.Request(
             endpoint,
-            data=json.dumps(self.body(prompt, request_options)).encode(),
+            data=json.dumps(body).encode(),
             headers={
                 "Content-Type": "application/json",
                 **self.headers(api_key),

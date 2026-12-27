@@ -86,8 +86,9 @@ def compare_results(
                 for name in names
             ],
         }
-    for name in previous.keys() - current_names:
-        rows.append({"name": name, "status": "removed", "regressions": ["removed"]})
+    for name in previous:
+        if name not in current_names:
+            rows.append({"name": name, "status": "removed", "regressions": ["removed"]})
     for model in current["models"]:
         name = model.get("name", model.get("model"))
         if name not in previous:

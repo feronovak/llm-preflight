@@ -2,6 +2,7 @@ import pytest
 
 from llm_preflight.commands.common import result_exit_code
 from llm_preflight.decision import build_decision, model_failed, result_failed
+from llm_preflight.pricing import pricing_coverage_report
 
 
 def test_profiled_run_with_95_percent_valid_output_does_not_pass():
@@ -107,3 +108,24 @@ def test_null_samples_are_read_as_none():
     assert build_decision(_result({"summary": _CLEAN, "samples": None}))["state"] == (
         "pass"
     )
+
+
+def test_limited_last_tier_without_own_price_is_inconclusive():
+    result = _result({"summary": _CLEAN})
+    result["pricing_coverage"] = pricing_coverage_report(
+        [
+            {
+                "provider": "openai_compatible",
+                "model": "local",
+                "pricing_tiers": [
+                    {
+                        "up_to_input_tokens": 1000,
+                        "input_cost_per_million": 1,
+                        "output_cost_per_million": 2,
+                    }
+                ],
+            }
+        ]
+    )
+
+    assert build_decision(result)["state"] == "inconclusive"

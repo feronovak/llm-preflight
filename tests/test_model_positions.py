@@ -3061,6 +3061,30 @@ def test_a_value_that_goes_on_at_a_model_key_is_skipped(tmp_path, shape, gap):
         "models:\n-\n  gpt-4\n- b\n",
         "m:\n  ? a\n  :\n    gpt-4\n  ? b\n  : c\n",
         "m:\n  ?\n    gpt-4\n  : c\n",
+        "m:\n  - {{ x }}:\n      gpt-4\n  - b\n",
+        "models:\n  - {{ x }}:\n      gpt-4\n  - b\n",
+        "m:\n  - {{ x }}: &a\n      gpt-4\n  - b\n",
+        "m:\n  - {{ x # y }}:\n      gpt-4\n  - b\n",
+        "m:\n  - {{ x }}: # {{ y }}: z\n      gpt-4\n  - b\n",
+        "m:\n  - {{ x }}:\n\n      gpt-4\n\n  - b\n",
+        "m:\n  - {{ x\n     }}:\n      gpt-4\n  - b\n",
+        "m:\n  - a:\n      c\n{{ if x }}  - k:\n      gpt-4\n  - b\n",
+        "m:\n  b:\n{{ if x }}  - k:\n      gpt-4\n  - b\n",
+        "m:\n  b:\n{% if x %}  - k:\n      gpt-4\n  - b\n",
+        "a:\n    b:\n{{ if x }}    - k:\n        gpt-4\n    - b\n",
+        "m:\n  b:\n{{ if x }}- k:\n      gpt-4\n  - b\n",
+        "m:\n  - a:\n      c\n{{ if x }}    k:\n      gpt-4\n  - b\n",
+        "m:\n  - {{ x }} k:\n      gpt-4\n  - b\n",
+        "m:\n  - {{ x }} {{ y }}:\n      gpt-4\n  - b\n",
+        "m:\n  - {{ x }}:v1:\n      gpt-4\n  - b\n",
+        "m:\n  - {{ x }}:{{ y }}:\n      gpt-4\n  - b\n",
+        "m:\n  - a: 1\n    {{ x }} k:\n      gpt-4\n  - b\n",
+        "m:\n  b:\n  {{ if x }}  - k:\n      gpt-4\n  - b\n",
+        "m:\n  - a:\n      c\n  {{ if x }}- k:\n      gpt-4\n  - b\n",
+        "m:\n  - model: |\n      t\n{{ if x }}  - k:\n      gpt-4\n  - b\n",
+        "a:\n    - c:\n        1\n  {% if x %}    k:\n        gpt-4\n    - b\n",
+        "m:\n    - model: |\n        t\n  {{ if x }}    k:\n        gpt-4\n    - b\n",
+        "a:\n    - c:\n        1\n  {% if x %}  {% if y %}  k:\n        gpt-4\n    - b\n",
     ],
 )
 def test_a_whole_id_before_another_line_is_still_reported(tmp_path, text):
@@ -3105,6 +3129,20 @@ def test_a_value_below_a_lone_marker_that_goes_on_is_not_a_model(tmp_path, marke
     assert _ids(tmp_path, "c.yaml", text) == []
 
 
+@pytest.mark.parametrize(
+    "text",
+    [
+        "a:\n      deep:\n        1\n{{ x }}:\n  gpt-4\n  is great\n",
+        "m:\n  - {{ x }}:\n      gpt-4\n      is great\n  - b\n",
+        "a:\n      deep:\n        1\n  {{ x }} name:\n    gpt-4\n    is great\n",
+        "model: |\n  foo\n{{ if x }}  - k:\n      gpt-4\n      is great\n",
+    ],
+    ids=["after-a-deeper-key", "list-item", "indented-gap", "after-a-block"],
+)
+def test_a_value_below_a_templated_key_that_goes_on_is_not_a_model(tmp_path, text):
+    assert _ids(tmp_path, "c.yaml", text) == []
+
+
 def test_the_rest_of_a_list_item_is_no_item(tmp_path):
     assert _ids(tmp_path, "c.yaml", "models: [we use\n  gpt-4, b]\n") == []
 
@@ -3128,8 +3166,19 @@ def test_retirement_pr_leaves_a_value_that_goes_on(tmp_path, text):
         (lambda size: "note: gpt-4\n" + "\n" * size + "  is great\n", 80_000),
         (lambda size: "k: model\nmodel: [a\n" + "  b\n" * size + "]\n", 8_000),
         (lambda size: "model: {a: b\n" + "  c\n" * size + "}\n", 8_000),
+        (lambda size: "- {{ x }}:\n    gpt-4\n" * size, 4_000),
+        (lambda size: "- {{ x }} k:\n    gpt-4\n" * size, 4_000),
+        (lambda size: "{{ x }}" + ":a" * size + ":\n  gpt-4\n", 40_000),
     ],
-    ids=["many-values", "blank-run", "list-without-commas", "mapping-without-commas"],
+    ids=[
+        "many-values",
+        "blank-run",
+        "list-without-commas",
+        "mapping-without-commas",
+        "templated-keys",
+        "spaced-templated-keys",
+        "colons-in-a-templated-key",
+    ],
 )
 def test_values_that_go_on_take_linear_time(tmp_path, assert_linear_time, build, size):
     assert_linear_time(lambda text: _found(tmp_path, "c.yaml", text), build, size)

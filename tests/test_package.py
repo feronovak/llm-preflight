@@ -62,9 +62,11 @@ def test_stamp_writes_every_version_file(tmp_path):
 
     assert completed.returncode == 0, completed.stderr
     for name, text in before.items():
-        assert __version__ in text
+        # Quoted: a bare 3.0.0 is also part of the `setuptools==83.0.0` pin.
+        quoted = f'"{__version__}"'
+        assert quoted in text
         stamped = (tmp_path / name).read_text()
-        assert stamped == text.replace(__version__, "98.76.54"), name
+        assert stamped == text.replace(quoted, '"98.76.54"'), name
 
 
 @pytest.mark.parametrize(

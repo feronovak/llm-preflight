@@ -1146,9 +1146,31 @@ def test_openrouter_maximum_covers_the_listed_write_rate(below, rate, monkeypatc
     assert budget["maximum_estimated_cost_usd"] == rate * size
 
 
+@pytest.mark.parametrize(("below", "rate"), [(0, 3), (1, 5)], ids=["at", "above"])
+def test_openrouter_gemini_maximum_covers_input_and_storage(below, rate, monkeypatch):
+    pricing = {"prompt": "1", "completion": "0", "input_cache_write": "2"}
+    config = _listed_openrouter(monkeypatch, pricing, "google/gemini-x")
+    size = estimate_budget(config)["maximum_estimated_cost_usd"]
+    assert size % 3 == 0
+    size = int(size) // 3
+    pricing["overrides"] = [{"min_prompt_tokens": size - below, "prompt": "3"}]
+
+    budget = estimate_budget(config)
+
+    assert budget["maximum_estimated_cost_usd"] == rate * size
+
+
 @pytest.mark.parametrize("source", ["live catalog", "openrouter routed"])
 @pytest.mark.parametrize(
-    "model_id", ["openai/long", "anthropic/long", "qwen/long", "~openai/long-latest"]
+    "model_id",
+    [
+        "openai/long",
+        "anthropic/long",
+        "qwen/long",
+        "~openai/long-latest",
+        "google/gemini-x",
+        "~google/gemini-x",
+    ],
 )
 def test_saved_price_without_a_write_rate_is_unknown(source, model_id):
     saved = _saved_openrouter(source, model=model_id)
@@ -1179,8 +1201,26 @@ def test_saved_price_without_a_write_rate_is_unknown(source, model_id):
             model="openai/long",
             pricing_metadata={"source": "live catalog", "prompt_sizes": "all"},
         ),
+        _saved_openrouter(model="google/gemma-x"),
+        _saved_openrouter("user override", model="google/gemini-x"),
+        _saved_openrouter(
+            model="google/gemini-x", cache_write_input_cost_per_million=PER_TOKEN
+        ),
+        _saved_openrouter(
+            model="google/gemini-x",
+            pricing_metadata={"source": "live catalog", "prompt_sizes": "all"},
+        ),
     ],
-    ids=["other-author", "own-write-rate", "user-override", "read-by-this-version"],
+    ids=[
+        "other-author",
+        "own-write-rate",
+        "user-override",
+        "read-by-this-version",
+        "gemma",
+        "gemini-user-override",
+        "gemini-own-write-rate",
+        "gemini-read-by-this-version",
+    ],
 )
 def test_saved_price_that_covers_writes_is_known(saved):
     config = _config({"max_output_tokens": 1})
@@ -1305,6 +1345,115 @@ def test_longer_cache_lifetime_is_refused_under_a_cost_limit(route):
 )
 def test_default_lifetime_and_owner_price_stay_known(model, request_options):
     assert longer_cache_settings(model, request_options) == []
+
+
+@pytest.mark.parametrize(
+    "rate",
+    [{}, {"cache_write_input_cost_per_million": PER_TOKEN}],
+    ids=["no-write-rate", "write-rate"],
+)
+def test_longer_lifetime_on_openrouter_gemini_is_unknown(rate):
+    model = _saved_openrouter(
+        "openrouter routed",
+        model="google/gemini-x",
+        pricing_metadata={"source": "openrouter routed", "prompt_sizes": "all"},
+        **rate,
+    )
+    longer = _lifetime_request("top", "1h")
+
+    assert longer_cache_settings(model, longer) == [
+        "the cache lifetime in request.provider_options.cache_control"
+    ]
+    assert longer_cache_settings(model, _lifetime_request("top", "5m")) == []
+    assert longer_cache_settings(model, {"provider_options": {}}) == []
+    owned = {**model, "pricing_metadata": {"source": "user override"}}
+    assert longer_cache_settings(owned, longer) == []
+
+
+@pytest.mark.parametrize(
+    "request_options",
+    [
+        _lifetime_request("top", "30m"),
+        _lifetime_request("tool", "30m"),
+        {"system_prompt": [{"type": "text", "cache_control": {"ttl": "30m"}}]},
+    ],
+    ids=["top", "tool", "system"],
+)
+def test_thirty_minutes_on_openrouter_gemini_is_unknown(request_options):
+    model = _saved_openrouter(
+        model="google/gemini-x", cache_write_input_cost_per_million=PER_TOKEN
+    )
+    config = _config({"max_output_tokens": 1, **request_options}, output_rate=0)
+    config["models"] = [model]
+
+    assert estimate_budget(config)["maximum_estimated_cost_usd"] is None
+
+
+@pytest.mark.parametrize(
+    ("model_id", "request_options"),
+    [
+        # OpenRouter drops this `ttl` toward Google.
+        ("google/gemini-x", _lifetime_request("system", "30m")),
+        ("google/gemma-x", _lifetime_request("top", "30m")),
+        ("anthropic/long", _lifetime_request("top", "30m")),
+    ],
+    ids=["gemini-breakpoint", "gemma", "anthropic"],
+)
+def test_thirty_minutes_elsewhere_stays_known(model_id, request_options):
+    model = _saved_openrouter(
+        model=model_id, cache_write_input_cost_per_million=PER_TOKEN
+    )
+
+    assert longer_cache_settings(model, request_options) == []
+
+
+@pytest.mark.parametrize(
+    "rates",
+    [
+        {"cache_write_input_cost_per_million": PER_TOKEN / 2},
+        {
+            "pricing_tiers": [
+                {
+                    "input_cost_per_million": PER_TOKEN,
+                    "output_cost_per_million": 0,
+                    "cache_write_input_cost_per_million": PER_TOKEN / 2,
+                }
+            ]
+        },
+    ],
+    ids=["model", "tier"],
+)
+@pytest.mark.parametrize("sizes", [{}, {"prompt_sizes": "all"}], ids=["old", "all"])
+def test_saved_gemini_write_rate_below_input_is_unknown(rates, sizes):
+    saved = _saved_openrouter(
+        model="google/gemini-x",
+        pricing_metadata={"source": "live catalog", **sizes},
+        **rates,
+    )
+    config = _config({"max_output_tokens": 1})
+    config["models"] = [saved]
+    written = {"input_tokens": 5, "cache_write_input_tokens": 5, "output_tokens": 0}
+
+    assert estimate_budget(config)["maximum_estimated_cost_usd"] is None
+    assert estimate_sample_cost(written, saved) is None
+    unwritten = {**written, "cache_write_input_tokens": 0}
+    assert estimate_sample_cost(unwritten, saved) == 5
+    owned = {**saved, "pricing_metadata": {"source": "user override"}}
+    assert estimate_sample_cost(written, owned) == 2.5
+
+
+def test_saved_gemini_write_rate_at_input_covers_a_dearer_size():
+    """A refresh with no listed write price keeps a rate the tiers do not state."""
+    tier = {"input_cost_per_million": 2 * PER_TOKEN, "output_cost_per_million": 0}
+    saved = _saved_openrouter(
+        model="google/gemini-x",
+        pricing_metadata={"source": "live catalog", "prompt_sizes": "all"},
+        cache_write_input_cost_per_million=PER_TOKEN,
+        pricing_tiers=[{"up_to_input_tokens": 1, **tier}, tier],
+    )
+    written = {"input_tokens": 5, "cache_write_input_tokens": 5, "output_tokens": 0}
+
+    assert estimate_sample_cost(written, saved) == 10
 
 
 def _sonnet_config(**rate):

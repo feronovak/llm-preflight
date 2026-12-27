@@ -451,5 +451,6 @@ safety](../guides/pricing-and-safety.md).
 
 Where a route does not refuse it, a request for a longer cache lifetime, such as
 a `ttl` of `1h`, also has an unknown cost on a model whose catalog price has a
-cache-write rate, or whose bundled or overlay row states one. See
+cache-write rate, on any `google/gemini-` model with a catalog price (where a
+`30m` in `cache_control` is longer too), or whose bundled or overlay row states one. See
 [pricing and safety](../guides/pricing-and-safety.md#pricing-confidence).

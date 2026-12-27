@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from llm_preflight.catalog import resolve_models
+from llm_preflight.catalog import discover_models, resolve_models
 from llm_preflight.plan import estimate_budget
 from llm_preflight.pricing import (
     PUBLIC_PRICING,
@@ -3227,3 +3227,59 @@ def test_refresh_never_keeps_a_write_rate_below_the_new_input_rate(
         None if kept == saved_rate else {"before": saved_rate, "after": kept}
     )
     assert owner[_WRITE] == saved_rate
+
+
+def _gemini_listing(monkeypatch, write="0.000000375"):
+    pricing = {"prompt": "0.000002", "completion": "0.000012"}
+    pricing["input_cache_write"] = write
+    listing = {"data": [{"id": "google/gemini-x", "pricing": pricing}]}
+    monkeypatch.setattr("llm_preflight.catalog._get_json", lambda *a, **k: listing)
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test")
+
+
+def test_reported_gemini_writes_cost_input_plus_storage(monkeypatch):
+    _gemini_listing(monkeypatch)
+    (model,) = resolve_models(
+        {"discovery": [{"provider": "openrouter", "limit": 1}], "models": []}
+    )
+    written = {
+        "input_tokens": 1_000,
+        "cache_write_input_tokens": 1_000,
+        "output_tokens": 0,
+    }
+
+    assert estimate_sample_cost(written, model) == pytest.approx(0.002375)
+
+
+@pytest.mark.parametrize(
+    ("source", "rate"), [("live catalog", 2.375), ("user override", 0.375)]
+)
+def test_refresh_saves_the_gemini_write_rate(source, rate, monkeypatch):
+    _gemini_listing(monkeypatch)
+    live = discover_models({"provider": "openrouter", "limit": 1})
+    saved = {
+        "provider": "openrouter",
+        "model": "google/gemini-x",
+        "input_cost_per_million": 2,
+        "output_cost_per_million": 12,
+        "cache_write_input_cost_per_million": 0.375,
+        "pricing_metadata": {"source": source},
+    }
+
+    (model,), _ = apply_live_catalog_pricing([saved], live)
+
+    assert model["cache_write_input_cost_per_million"] == pytest.approx(rate)
+
+
+def test_pricing_check_warns_for_a_saved_gemini_price():
+    saved = {
+        "provider": "openrouter",
+        "model": "google/gemini-x",
+        "input_cost_per_million": 2,
+        "output_cost_per_million": 12,
+        "pricing_metadata": {"source": "live catalog", "as_of": "2999-01-01"},
+    }
+
+    report = pricing_coverage_report([saved])
+
+    assert "cache_writes_unread" in json.dumps(report)

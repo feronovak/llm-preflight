@@ -48,7 +48,9 @@ _ENV_ENTRY = re.compile(
     re.MULTILINE,
 )
 _ENV_ITEM = re.compile(r"[\w.:/@-]+")
-_ENV_LIST = re.compile(rf"{_ENV_ITEM.pattern}(?:,[ \t]*{_ENV_ITEM.pattern})+,?")
+_ENV_LIST = re.compile(
+    rf"{_ENV_ITEM.pattern}(?:[ \t]*,[ \t]*{_ENV_ITEM.pattern})+(?:[ \t]*,)?"
+)
 _BACKTICKED = re.compile(
     r"`(?P<value>[A-Za-z0-9][A-Za-z0-9._:/-]*)" + DATE_SUFFIX + "`"
 )
@@ -147,7 +149,7 @@ def _env_hits(text: str) -> Iterator[Hit]:
     """The values of an env template; one under another key has no key here."""
     for entry in _ENV_ENTRY.finditer(text):
         key = entry["key"] if is_model_key(entry["key"]) else ""
-        listed = _ENV_LIST.fullmatch(entry["value"].strip("\"'"))
+        listed = _ENV_LIST.fullmatch(entry["value"].strip("\"'").strip())
         if listed and not marks_secret(entry["key"]):
             for item in _ENV_ITEM.finditer(text, *entry.span("value")):
                 yield Hit(*item.span(), item[0], key)

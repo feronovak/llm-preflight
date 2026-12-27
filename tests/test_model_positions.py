@@ -2360,6 +2360,9 @@ def test_a_default_beside_a_secret_name_needs_a_bundled_id(tmp_path, text):
         'MODELS="gpt-4, codestral-2405"',
         "MODELS='gpt-4,codestral-2405,'",
         "MODELS=gpt-4,codestral-2405 # was one",
+        'MODELS="gpt-4 , codestral-2405"',
+        'MODELS="gpt-4,codestral-2405 "',
+        'MODELS=" gpt-4, codestral-2405 , "',
     ],
 )
 def test_an_env_list_is_read_item_by_item(tmp_path, line):

@@ -83,8 +83,9 @@ A model is found by where it is, not only by its name:
 - `.env.example`, `.env.sample`, `.env.template` and `.env.dist`: `KEY=value`
   lines, also with `export`, read as above. An unquoted value is read only when
   the line ends after it or a comment follows. A comma-separated list, quoted
-  (`"a, b"`) or unquoted with no space (`a,b`), is read item by item; under a
-  name that marks a secret it is not split. A folder scan
+  (`"a, b"`, also with spaces before a comma or inside the quotes) or unquoted
+  with no space (`a,b`), is read item by item; under a name that marks a secret
+  it is not split. A folder scan
   reads no other env file. One given as the path is read the same way if its
   name ends in `.example`, `.sample`, `.template` or `.dist`; any other is
   searched for quoted known IDs only.
@@ -210,14 +211,20 @@ only in a comment counts. It does not see:
   letters, digits and `_ . : / @ -`, such as `+gpt-4`: it is not split;
 - in a YAML `[...]` list, an unquoted ID after an item that has brackets more
   than two deep, an apostrophe as in `it's`, a `#` outside quotes or more than
-  1,000 characters, or after a pair whose value is a list (`[a: [x], ID]`);
+  1,000 characters, or after a pair whose value is a list or mapping
+  (`[a: [x], ID]`, `[a: {x: y}, ID]`);
+- in a YAML `[...]` list, an unquoted ID after an item in brackets with a quote
+  that does not start a value right after `[`, `{`, `,` or `:` and at most one
+  space, such as `{id:  'x'}` (two spaces), `{id: !!str "x"}` or
+  `{{ .Values.m | default "a" }}`;
 - in a YAML `[...]` list, an unquoted ID after an item in brackets that has
   anything but `,` or `]` after it, such as `${P}gpt-4` or `{{ p }}gpt-4`;
-- in a YAML list over several lines, a made-up name after an item in brackets,
-  and an ID after such an item on the same later line, or anywhere after it when
-  there is no `]` on the list's first line, except that a known ID that starts
-  its own line is still found;
-- under a model key, a made-up name on the second line of a `- -` list;
+- in a YAML list over several lines with no `]` on its first line, a made-up
+  name, `o1` or `o3` in or after an item in brackets, and an ID after such an
+  item on the same line; a known ID with a hyphen that starts its own line, or
+  is in such an item, is still found;
+- under a model key, a made-up name, `o1` or `o3` on the second line of a `- -`
+  list;
 - unquoted text in other formats than YAML and env templates;
 - the values of a mapping under a model key, such as `model:` with `name: …`
   below it: they get no verdict, unless the value is a known ID, as above. A value of one word is counted as skipped; a label of several
@@ -232,7 +239,10 @@ only in a comment counts. It does not see:
 
 It can also report too much: the first line of a plain YAML value that goes on
 over the next line is read as the whole value, so `note: gpt-4` followed by an
-indented `is great` is reported.
+indented `is great` is reported. In an env template, a quoted sentence with a
+comma, such as `NOTE="gpt-4, really"`, is read as a list, so `gpt-4` is
+reported. In TypeScript, type arguments are read as comparisons, so
+`t<string>(x ? "label-1" : "label-2")` at a model key reports both strings.
 
 An ID of a known family with a date suffix, such as `claude-3-haiku@20240307`,
 is reported as `claude-3-haiku` with that verdict, and `retirement-pr` does not

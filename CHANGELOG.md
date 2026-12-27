@@ -93,6 +93,7 @@ All notable changes to this project are documented here.
 
 ### Fixed
 
+- An attestation record no longer copies the text of a config's `pricing_metadata.as_of` into a route's `pricingAsOf` when it is not a date. The field is the date as `YYYY-MM-DD`, or `null` when there is none or it is written any other way. Records already written verify and gate as before. See [results](docs/reference/results.md).
 - Breaking: `--replay` no longer gives a model that `discovery` found the `adapter`, `response`, mock timings or price of a `models` entry that only shares its name. Before, such a replay could use the wrong endpoint or cost, so its result or exit code can change. See [CLI reference](docs/reference/cli.md).
 - Breaking: `--replay` now keeps the recorded settings of a `models` entry whose `provider` is empty, such as `adapter` and `api_key_env`, and takes its `headers` from the config that ran it, as for other entries. Before, a replay of such an entry with `adapter: openai_responses` and no `name` exited 2 and sent nothing; it now runs and sends its requests. With a `name`, it sent them without that key variable or those `headers`.
 - `retirement-pr` now lists a suffixed value such as `gpt-4o@20250414` under "Not changed" when the same line also holds the plain ID. It used to leave that value out.

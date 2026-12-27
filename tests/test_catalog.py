@@ -1357,6 +1357,7 @@ def test_pricing_check_fails_for_a_model_with_a_request_fee(
 
 def _openrouter_priced(monkeypatch, pricing):
     payload = {"data": [{"id": "vendor/long", "pricing": pricing}]}
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test")
     monkeypatch.setattr("llm_preflight.catalog._get_json", lambda *a, **k: payload)
     (model,) = discover_models({"provider": "openrouter", "limit": 1})
     return model

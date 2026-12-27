@@ -979,6 +979,7 @@ def test_openrouter_long_prompt_maximum_uses_the_listed_rate(below, rate, monkey
         ]
     }
     monkeypatch.setattr("llm_preflight.catalog._get_json", lambda *a, **k: listing)
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test")
     config["discovery"] = [{"provider": "openrouter", "limit": 1}]
     config["models"] = []
 

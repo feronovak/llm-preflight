@@ -101,18 +101,19 @@ def dry_run_plan(
     original model rows when `config["models"]` already holds resolved rows.
     """
     require_supported_providers(config)
+    today = today or clock.today_utc()
     budget_config = config_with_profiles(config, profile_selector)
-    budget = estimate_budget(budget_config)
+    budget = estimate_budget(budget_config, today=today)
     configured_profiles = budget_config.get("profiles")
     profile_selector = profile_selector or (
         profile_selector_text(configured_profiles) if configured_profiles else None
     )
     discovery_notes: list[dict[str, str]] = []
-    models = model_catalog.resolve_models(config, notes=discovery_notes)
+    models = model_catalog.resolve_models(config, notes=discovery_notes, today=today)
     selected = {
         (model.get("provider", "openai_compatible"), model["model"]) for model in models
     }
-    retirements = retirement_report(models, today or clock.today_utc())
+    retirements = retirement_report(models, today)
     for entry in retirements["models"]:
         replacement = entry.get("replacement")
         if replacement and (entry["provider"], replacement) in selected:
@@ -140,7 +141,7 @@ def dry_run_plan(
         "retry_max_attempts": budget["retry_max_attempts"],
         "estimated_cost_usd": budget["estimated_cost_usd"],
         "maximum_estimated_cost_usd": budget["maximum_estimated_cost_usd"],
-        "budget_limits": budget_limits(budget_config, budget, models),
+        "budget_limits": budget_limits(budget_config, budget, models, today),
         "pricing_warnings": [
             *pricing_freshness_report(
                 models,
@@ -233,9 +234,9 @@ def config_with_profiles(
     return budget_config
 
 
-def candidate_plan(path: Path) -> dict[str, Any]:
+def candidate_plan(path: Path, today: date | None = None) -> dict[str, Any]:
     """The plan `--dry-run` would print for the candidate file at `path`."""
-    return dry_run_plan(load_prepared_config(path), None, today=clock.today_utc())
+    return dry_run_plan(load_prepared_config(path), None, today=today)
 
 
 def budget_work(
@@ -416,7 +417,9 @@ def _priced_tokens(
     return max(cast(list[float], costs))
 
 
-def _unknown_cost_settings(model: dict[str, Any], options: dict[str, Any]) -> list[str]:
+def _unknown_cost_settings(
+    model: dict[str, Any], options: dict[str, Any], today: date | None = None
+) -> list[str]:
     """The settings of one request that leave its cost unknown."""
     settings = []
     # Providers meter image inputs differently; do not turn file dimensions into
@@ -427,20 +430,23 @@ def _unknown_cost_settings(model: dict[str, Any], options: dict[str, Any]) -> li
     if not (is_output_limit(limit) and valid_token_count(limit)):
         legacy = "max_tokens" in options and "max_output_tokens" not in options
         settings.append(f"request.{'max_tokens' if legacy else 'max_output_tokens'}")
-    return settings + unseen_cost_settings(model, options)
+    return settings + unseen_cost_settings(model, options, today)
 
 
 def unknown_cost_reason(
-    config: dict[str, Any], models: list[dict[str, Any]] | None = None
+    config: dict[str, Any],
+    models: list[dict[str, Any]] | None = None,
+    today: date | None = None,
 ) -> str | None:
     """Which settings leave the cost unknown; None when only a price is missing."""
-    models = models if models is not None else resolve_models(config)
+    if models is None:
+        models = resolve_models(config, today=today)
     work = budget_work(config, models)
     settings = {
         setting
         for model in models
         for _, options in work
-        for setting in _unknown_cost_settings(model, options)
+        for setting in _unknown_cost_settings(model, options, today)
     }
     if not settings:
         return None
@@ -450,7 +456,7 @@ def unknown_cost_reason(
             repr(model["model"])
             for model in models
             for _, options in work
-            if longer_cache_settings(model, options)
+            if longer_cache_settings(model, options, today)
         }
     )
     if longer:
@@ -464,13 +470,13 @@ def unknown_cost_reason(
 
 
 def _unread_prompt_size_reason(
-    config: dict[str, Any], models: list[dict[str, Any]]
+    config: dict[str, Any], models: list[dict[str, Any]], today: date | None = None
 ) -> str | None:
     """Name a model whose saved price leaves a long prompt's cost unknown."""
     work = budget_work(config, models)
     for model in models:
         if prompt_sizes_unread(model) and any(
-            _request_costs(model, prompt, options)[1] is None
+            _request_costs(model, prompt, options, today)[1] is None
             for prompt, options in work
         ):
             return (
@@ -510,11 +516,14 @@ def _unread_cache_write_reason(models: list[dict[str, Any]]) -> str | None:
 
 
 def _request_costs(
-    model: dict[str, Any], prompt: str, options: dict[str, Any]
+    model: dict[str, Any],
+    prompt: str,
+    options: dict[str, Any],
+    today: date | None = None,
 ) -> tuple[float | None, float | None]:
     """One request's expected cost and the most one attempt can cost."""
     validate_native_request_options(model, options)
-    if _unknown_cost_settings(model, options):
+    if _unknown_cost_settings(model, options, today):
         return None, None
     limit = reply_limit(options)
     system_prompt = options.get("system_prompt", "")
@@ -551,11 +560,14 @@ def _total(costs: list[float]) -> float:
 
 
 def estimate_budget(
-    config: dict[str, Any], models: list[dict[str, Any]] | None = None
+    config: dict[str, Any],
+    models: list[dict[str, Any]] | None = None,
+    today: date | None = None,
 ) -> dict[str, Any]:
     """Estimate against an already-resolved pricing ledger when supplied."""
     pricing_resolution = resolve_pricing(
-        models if models is not None else resolve_models(config)
+        models if models is not None else resolve_models(config, today=today),
+        {"today": today},
     )
     models = pricing_resolution["models"]
     work = budget_work(config, models)
@@ -570,7 +582,7 @@ def estimate_budget(
     maximum_costs: list[float | None] = []
     for model in models:
         request_costs = [
-            _request_costs(model, prompt, options) for prompt, options in work
+            _request_costs(model, prompt, options, today) for prompt, options in work
         ]
         expected = [cost for cost, _ in request_costs if cost is not None]
         costs.append(_total(expected) if len(expected) == len(work) else None)
@@ -621,6 +633,7 @@ def budget_limits(
     config: dict[str, Any],
     budget: dict[str, Any],
     models: list[dict[str, Any]] | None = None,
+    today: date | None = None,
 ) -> dict[str, Any]:
     """The configured caps and every refusal `check_budget` makes, in its order."""
     max_requests = config.get("max_requests")
@@ -634,7 +647,8 @@ def budget_limits(
     violations = []
     if config.get("require_current_pricing"):
         coverage = pricing_coverage_report(
-            models if models is not None else resolve_models(config),
+            models if models is not None else resolve_models(config, today=today),
+            today,
             require_current_pricing=True,
         )
         if not coverage["enforcement_ok"]:
@@ -646,12 +660,14 @@ def budget_limits(
     cost = budget["maximum_estimated_cost_usd"]
     if cost_cap is not None:
         if cost is None:
-            priced = models if models is not None else resolve_models(config)
+            priced = (
+                models if models is not None else resolve_models(config, today=today)
+            )
             reason = (
-                unknown_cost_reason(config, priced)
+                unknown_cost_reason(config, priced, today)
                 or _unread_hours_reason(priced)
                 or _unread_cache_write_reason(priced)
-                or _unread_prompt_size_reason(config, priced)
+                or _unread_prompt_size_reason(config, priced, today)
                 or "pricing is unknown"
             )
             violations.append(f"{reason}; cannot enforce max_estimated_cost_usd")
@@ -667,11 +683,14 @@ def budget_limits(
 
 
 def check_budget(
-    config: dict[str, Any], models: list[dict[str, Any]] | None = None
+    config: dict[str, Any],
+    models: list[dict[str, Any]] | None = None,
+    today: date | None = None,
 ) -> dict[str, Any]:
-    models = resolve_models(config) if models is None else models
-    budget = estimate_budget(config, models)
-    violations = budget_limits(config, budget, models)["violations"]
+    today = today or clock.today_utc()
+    models = resolve_models(config, today=today) if models is None else models
+    budget = estimate_budget(config, models, today)
+    violations = budget_limits(config, budget, models, today)["violations"]
     if violations:
         raise ValueError(violations[0])
     return budget

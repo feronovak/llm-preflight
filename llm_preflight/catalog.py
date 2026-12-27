@@ -5,6 +5,7 @@ import re
 import urllib.parse
 import urllib.request
 from collections.abc import Callable
+from datetime import date
 from typing import Any, cast
 
 from . import clock
@@ -842,7 +843,10 @@ def model_label(model: dict[str, Any], models: list[dict[str, Any]]) -> str:
 
 
 def resolve_models(
-    config: dict[str, Any], *, notes: list[dict[str, str]] | None = None
+    config: dict[str, Any],
+    *,
+    notes: list[dict[str, str]] | None = None,
+    today: date | None = None,
 ) -> list[dict[str, Any]]:
     """Resolve the planned entries; a skipped discovery row is appended to `notes`."""
     models = list(config.get("models", []))
@@ -864,7 +868,8 @@ def resolve_models(
             kept[identity] = row
             models.append(row)
     resolved = resolve_pricing(
-        _enrich_from_openrouter([classify_catalog_model(model) for model in models])
+        _enrich_from_openrouter([classify_catalog_model(model) for model in models]),
+        {"today": today},
     )["models"]
     # Checked once resolved: an owner price the snapshot replaces only warns.
     require_valid_prices(resolved)

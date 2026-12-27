@@ -13,6 +13,7 @@ import urllib.parse
 import urllib.request
 from abc import ABC, abstractmethod
 from collections.abc import Iterable, Sequence
+from datetime import date
 from typing import Any
 
 from .eligibility import IncompatibleCatalogTypeError, incompatible_text_smoke_reason
@@ -312,7 +313,9 @@ def _is_switched_off(key: str, value: Any) -> bool:
     return not value
 
 
-def unseen_cost_settings(model: dict[str, Any], options: dict[str, Any]) -> list[str]:
+def unseen_cost_settings(
+    model: dict[str, Any], options: dict[str, Any], today: date | None = None
+) -> list[str]:
     """The settings that add input or fees whose size cannot be known."""
     sent = sent_provider_options(model, options)
     keys = [key for key in _UNCOUNTED_INPUT_KEYS if key in sent]
@@ -326,7 +329,7 @@ def unseen_cost_settings(model: dict[str, Any], options: dict[str, Any]) -> list
     settings = [f"request.provider_options.{key}" for key in keys]
     if has_openrouter_suffix(model, "online"):
         settings.append("the :online model suffix")
-    settings += longer_cache_settings(model, options)
+    settings += longer_cache_settings(model, options, today)
     return settings + unpriced_tier_settings(model, options)
 
 
@@ -361,12 +364,14 @@ def _asks_longer_lifetime(value: Any, control: tuple[str | None, ...]) -> bool:
     )
 
 
-def longer_cache_settings(model: dict[str, Any], options: dict[str, Any]) -> list[str]:
+def longer_cache_settings(
+    model: dict[str, Any], options: dict[str, Any], today: date | None = None
+) -> list[str]:
     """The settings asking for a cache lifetime the model's write rate is not for.
 
     An owner's own price is trusted.
     """
-    if not default_lifetime_write_rate(model):
+    if not default_lifetime_write_rate(model, today):
         return []
     sent = sent_provider_options(model, options)
     control = (

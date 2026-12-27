@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from .. import catalog as model_catalog
+from .. import clock
 from ..config import apply_model_aliases, check_config, load_config, load_json
 from ..pricing import (
     pricing_coverage_report,
@@ -59,14 +60,16 @@ def pricing_refresh_main(argv: list[str]) -> None:
         model_catalog.require_usable_sources(sources)
         for source in sources:
             catalog.extend(model_catalog.discover_models(source))
+    today = clock.today_utc()
     resolution = resolve_pricing(
         resolved.get("models", []),
         {
+            "today": today,
             "catalog": catalog,
-            "source_url": "https://openrouter.ai/api/v1/models",
-        }
-        if catalog
-        else None,
+            **(
+                {"source_url": "https://openrouter.ai/api/v1/models"} if catalog else {}
+            ),
+        },
     )
     models = resolution["models"]
     payload = {
@@ -77,11 +80,13 @@ def pricing_refresh_main(argv: list[str]) -> None:
         "pricing_fingerprint": resolution["fingerprint"],
         "pricing_warnings": pricing_freshness_report(
             models,
+            today,
             max_age_days=args.max_age_days,
             enforce_override_freshness=bool(config.get("require_current_pricing")),
         )["warnings"],
         "pricing_coverage": pricing_coverage_report(
             models,
+            today,
             max_age_days=args.max_age_days,
             require_current_pricing=bool(config.get("require_current_pricing")),
         ),

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import functools
 import json
 import subprocess  # nosec B404 - only CalledProcessError is used
 import sys
@@ -132,12 +133,13 @@ def _migrate_report(args: argparse.Namespace) -> None:
     reading = args.run or args.verify_approval_receipt
     if source is None and not reading and _in_work_tree(Path(".")):
         source = Path(".")
+    today = clock.today_utc()
     report = build_migrate_report(
         args.config,
-        clock.today_utc(),
+        today,
         output=args.output,
         replace=args.replace,
-        plan_for=planning.candidate_plan,
+        plan_for=functools.partial(planning.candidate_plan, today=today),
         run=args.run,
         receipt=args.verify_approval_receipt,
         smoke_for=lambda path: migrate_smoke(path, args),
@@ -153,12 +155,15 @@ def _migrate_report(args: argparse.Namespace) -> None:
             run=args.run,
             reading=bool(args.verify_approval_receipt),
             require_fresh=args.require_fresh_data,
+            today=today,
         ),
         end="\n" if args.json else "",
     )
-    decision = migrate_exit_decision(report, args.run, args.require_fresh_data, args.ci)
+    decision = migrate_exit_decision(
+        report, args.run, args.require_fresh_data, args.ci, today
+    )
     code = migrate_exit_code(decision, args.ci, args.run)
-    if args.ci and args.json and (held := held_note(unsmoked(report))):
+    if args.ci and args.json and (held := held_note(unsmoked(report), today)):
         print(f"Exit {code} (--ci): {held}.", file=sys.stderr)
     if args.ci and args.json and decision == "pass" != report["decision"]:
         print(f"Warning: {reporting.STALE_WARNING}.", file=sys.stderr)

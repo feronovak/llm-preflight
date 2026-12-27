@@ -552,7 +552,7 @@ def is_stale_warning(verdict: dict[str, Any]) -> bool:
 _EASES_UNMAPPED = {"active", "unknown", "stale"}
 
 
-def held_as(verdict: dict[str, Any]) -> str | None:
+def held_as(verdict: dict[str, Any], today: date) -> str | None:
     """What the bundle says that a default data file may not clear, else None.
 
     `verdict` carries `output_fields`, `provider` and `model`.
@@ -571,7 +571,7 @@ def held_as(verdict: dict[str, Any]) -> str | None:
         provider = verdict["provider"]
         model_id = lookup_id(provider, verdict["model"])
         row = _match_row(PUBLIC_RETIREMENTS, provider, model_id).row
-        old = row and is_old_row(row["as_of"], clock.today_utc(), _MAX_WARNED_AGE_DAYS)
+        old = row and is_old_row(row["as_of"], today, _MAX_WARNED_AGE_DAYS)
         return "more than 90 days old" if old else None
     # One candidate beside a bundled status is a Vertex AI date: the bundle cannot
     # map that. A file that unmaps a bundled alias leaves two or more.
@@ -582,13 +582,13 @@ def held_as(verdict: dict[str, Any]) -> str | None:
     return "retiring" if status in {"active", "unknown", "alias_unmapped"} else None
 
 
-def held_note(entries: Iterable[dict[str, Any]]) -> str | None:
+def held_note(entries: Iterable[dict[str, Any]], today: date) -> str | None:
     """The exit line's part on the models a default data file may not clear."""
     held = sorted(
         {
             f"{entry['provider']}:{entry['model']} is {why}"
             for entry in entries
-            if (why := held_as(entry))
+            if (why := held_as(entry, today))
         }
     )
     if not held:
@@ -601,14 +601,18 @@ def held_note(entries: Iterable[dict[str, Any]]) -> str | None:
 
 
 def ci_decision(
-    decision: str, verdicts: list[dict[str, Any]], require_fresh: bool = False
+    decision: str,
+    verdicts: list[dict[str, Any]],
+    require_fresh: bool = False,
+    today: date | None = None,
 ) -> str:
     """The decision `--ci` exits on; the reported decision does not change.
 
     A shutdown that a data file found by default does not report still counts.
     `inconclusive` turns into `pass` when warnings are its only cause.
     """
-    if held := {why for v in verdicts if (why := held_as(v))}:
+    today = today or clock.today_utc()
+    if held := {why for v in verdicts if (why := held_as(v, today))}:
         return worst_decision(
             [decision, "fail" if "retired" in held else "inconclusive"]
         )

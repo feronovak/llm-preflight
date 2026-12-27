@@ -186,10 +186,13 @@ def _fit_output_limit(config: dict[str, Any]) -> None:
     request = config["request"]
     default = request["max_output_tokens"]
     # 16 is the smallest limit the OpenAI Responses API accepts.
+    today = clock.today_utc()
     for limit in range(default, 15, -1):
         request["max_output_tokens"] = limit
         try:
-            cost = plan.estimate_budget(config)["maximum_estimated_cost_usd"]
+            cost = plan.estimate_budget(config, today=today)[
+                "maximum_estimated_cost_usd"
+            ]
         except ValueError:
             break  # --doctor and --dry-run report why the request is refused
         if cost is None or cost <= config["max_estimated_cost_usd"]:

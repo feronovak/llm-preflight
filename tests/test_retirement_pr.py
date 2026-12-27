@@ -374,9 +374,9 @@ def test_plan_change_between_check_and_receipt_runs_nothing(
     real = planning.candidate_plan
     calls = []
 
-    def changing(path):
+    def changing(path, **options):
         calls.append(path)
-        plan = real(path)
+        plan = real(path, **options)
         if len(calls) > 1:
             plan = {**plan, "possible_requests": plan["possible_requests"] + 1}
         return plan

@@ -587,9 +587,9 @@ def _unquoted(node: ast.expr, file: str, ctx: _Context) -> ast.expr | None:
         parsed = ast.parse(node.value, mode="eval").body
     except SyntaxError:
         return None
-    restore_names(ast.walk(parsed), ctx.index, file)
     for child in ast.walk(parsed):
         ast.copy_location(child, node)  # parsed alone, it would say line 1
+    restore_names(ast.walk(parsed), ctx.index, file)
     return parsed
 
 

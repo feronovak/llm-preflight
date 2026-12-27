@@ -5537,3 +5537,62 @@ def test_an_attribute_of_an_instance_is_looked_up_on_its_class(tmp_path, header,
 
     _keeps_the_type(_validated(tmp_path, kept))
     _takes_any_shape(_validated(tmp_path, dropped))
+
+
+_UNRELATED = """
+def make():
+    return print
+
+def unrelated():
+    F = make()
+    return F
+"""
+
+
+@pytest.mark.parametrize(
+    "header, annotation",
+    [
+        ("F = Field", "int = F(alias='B')"),
+        ("from compat import F", "int = F(alias='B')"),
+        ("if V2:\n    F = Field", "int = F(alias='B')"),
+        ("F = Field", "\"Annotated[int, F(alias='B')]\""),
+    ],
+    ids=["assigned", "other-file", "in-a-block", "quoted"],
+)
+def test_another_scope_does_not_hide_a_renamed_field(tmp_path, header, annotation):
+    _app(tmp_path, "from pydantic import Field\nF = Field\n", "compat.py")
+    header = f"{_UNRELATED}\n{header}"
+    root = _validated(tmp_path, _reply_class(header, f"b: {annotation}"))
+
+    report = _reply_passes(root, {"B": 1})
+
+    assert _schema(report)["required"] == ["B"]
+
+
+def test_a_field_renamed_in_the_class_body_is_read_there(tmp_path):
+    body = "F = Field\nb: int = F(alias='B')"
+
+    report = _reply_passes(
+        _validated(tmp_path, _reply_class(_UNRELATED, body)), {"B": 1}
+    )
+
+    assert _schema(report)["required"] == ["B"]
+
+
+def test_the_nearest_binding_of_a_name_decides_what_it_is(tmp_path):
+    root = _validated(
+        tmp_path,
+        """
+        F = Field
+
+        def build():
+            F = make_text
+
+            class Reply(BaseModel):
+                b: str = F(alias="B")
+        """,
+    )
+
+    report = build_report(root, "app.py:Reply")
+
+    assert list(_schema(report)["properties"]) == ["b"]

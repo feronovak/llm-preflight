@@ -31,6 +31,7 @@ OPEN_VALIDATORS = {"BeforeValidator", "WrapValidator", "PlainValidator"}
 CALLED_BY_NAME = {"Field", "field"} | VALIDATOR_DECORATORS | OPEN_VALIDATORS
 _ENUM_BASES = {"Enum", "IntEnum", "StrEnum"}
 _IMPORT_ERRORS = {"ImportError", "ModuleNotFoundError"}
+_Scope = ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef
 
 
 @dataclass
@@ -105,6 +106,9 @@ class Index:
     renamed: set[str] = field(default_factory=set)
     # What `effects` read from a name, so that each use need not follow it again
     effects: dict[tuple[Any, str, str, bool], set[Any]] = field(default_factory=dict)
+    # file -> its classes and functions, and (scope, name) -> what it binds it to
+    scopes: dict[str, list[_Scope]] = field(default_factory=dict)
+    local: dict[tuple[ast.AST, str], set[str] | None] = field(default_factory=dict)
     bindings: dict[str, _Bound] = field(default_factory=dict)
     # (file, name) -> the files that can run between two bindings of the name
     between: dict[tuple[str, str], set[str]] = field(default_factory=dict)
@@ -374,8 +378,53 @@ def _own_name(item: ast.AST) -> set[str]:
     return {base_name(item) if isinstance(item, ast.expr) else ""}
 
 
-def _renamed_to(index: Index, func: ast.expr, file: str) -> str:
-    """The one of `CALLED_BY_NAME` a call of `func` is read as; "" when none."""
+def _bound_in(
+    index: Index, scope: ast.Module | _Scope, name: str, file: str
+) -> set[str] | None:
+    """What the bindings of `name` in `scope` mean; None when it has none."""
+    statements = list(class_statements(scope.body))
+    imports = [s for s in statements if isinstance(s, (ast.Import, ast.ImportFrom))]
+    imported = _imports(ast.Module(list(imports), [])).get(name, [])
+    values = [v for s in statements for bound, v in _bound_by(s) if bound == name]
+    if not (imported or values):
+        return None
+    meant: set[str] = set()
+    for value in values:
+        if isinstance(value, ast.expr):
+            meant |= effects(index, value, file, _own_name)
+        else:  # a function or class of that name
+            meant |= _own_name(value)
+    for level, target, *_ in imported:
+        source = _module_file(index, level, list(target[:-1]), file)
+        there = ast.Name(target[-1])
+        meant |= effects(index, there, source, _own_name) if source else {target[-1]}
+    return meant
+
+
+def _nearest(index: Index, name: str, call: ast.Call, file: str) -> set[str]:
+    """What `name` means to `call`: by the nearest scope around it that binds it."""
+    tree = index.trees[file]
+    if file not in index.scopes:
+        index.scopes[file] = [n for n in ast.walk(tree) if isinstance(n, _Scope)]
+    around = [  # outermost first
+        scope
+        for scope in index.scopes[file]
+        if scope.lineno <= call.lineno <= (scope.end_lineno or scope.lineno)
+    ]
+    # A class body's names are not seen from the functions and classes inside it.
+    seen = [s for s in around if s is around[-1] or not isinstance(s, ast.ClassDef)]
+    for scope in [*reversed(seen), tree]:
+        if (scope, name) not in index.local:
+            index.local[scope, name] = _bound_in(index, scope, name, file)
+        meant = index.local[scope, name]
+        if meant is not None:
+            return meant
+    return set()
+
+
+def _renamed_to(index: Index, call: ast.Call, file: str) -> str:
+    """The one of `CALLED_BY_NAME` that `call` is read as; "" when none."""
+    func = call.func
     meant = effects(index, func, file, _own_name)
     # One validator among the meanings is enough: any of them may be the one.
     validators = meant & (OPEN_VALIDATORS | VALIDATOR_DECORATORS)
@@ -386,6 +435,10 @@ def _renamed_to(index: Index, func: ast.expr, file: str) -> str:
     for names in (imported, meant):  # an import rename stands beside other bindings
         if len(names) == 1 and names <= CALLED_BY_NAME:
             return min(names)
+    if name and meant & CALLED_BY_NAME:  # they differ: the nearest binding decides
+        names = _nearest(index, name, call, file)
+        if len(names) == 1 and names <= CALLED_BY_NAME:
+            return min(names)
     return ""
 
 
@@ -393,7 +446,7 @@ def restore_names(nodes: Iterable[ast.AST], index: Index, file: str) -> None:
     """Call each renamed one of `CALLED_BY_NAME` among `nodes` by its own name."""
     for node in nodes if index.renamed else ():
         if isinstance(node, ast.Call) and base_name(node.func) in index.renamed:
-            name = _renamed_to(index, node.func, file)
+            name = _renamed_to(index, node, file)
             if name:
                 node.func = ast.copy_location(ast.Name(name), node.func)
 

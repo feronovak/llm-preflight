@@ -132,8 +132,8 @@ def url_host(url: str, *, sends: bool = True) -> str:
     raise ValueError("it is not a valid URL")
 
 
-def unusable_base_url(model: dict[str, Any]) -> str | None:
-    """Why every request to this model's `base_url` would be refused, else None.
+def base_url_fault(model: dict[str, Any]) -> str | None:
+    """What makes every request to this route's `base_url` fail, else None.
 
     No host is looked up, so a name that leads to a private address still fails
     at its request. No message quotes the URL: it can hold a credential.
@@ -160,9 +160,17 @@ def unusable_base_url(model: dict[str, Any]) -> str | None:
             raise ValueError("URL must use a public host")
         require_https_for_credentials(route, url)
     except ValueError as exc:
-        name = model.get("name", model.get("model"))
-        return f"model {name!r} has a base_url that cannot be used: {exc}"
+        return str(exc)
     return None
+
+
+def unusable_base_url(model: dict[str, Any]) -> str | None:
+    """Why every request to this model's `base_url` would be refused, else None."""
+    fault = base_url_fault(model)
+    if fault is None:
+        return None
+    name = model.get("name", model.get("model"))
+    return f"model {name!r} has a base_url that cannot be used: {fault}"
 
 
 def model_route_error(model: dict[str, Any]) -> str | None:

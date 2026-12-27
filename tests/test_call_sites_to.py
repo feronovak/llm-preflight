@@ -214,6 +214,82 @@ def test_mcp_to_must_be_a_non_empty_string(tmp_path, value):
     assert "to must be a non-empty string" in json.dumps(result)
 
 
+def _cap_rules(site):
+    return [f["field"] for f in site["findings"] if f["rule"] == "max_tokens"]
+
+
+def test_to_a_model_that_thinks_by_default_warns_on_max_tokens(tmp_path):
+    _plain_call(tmp_path, OLD)
+
+    (site,) = _sites(tmp_path, to=NEW)
+
+    assert _cap_rules(site) == ["max_tokens"]
+
+
+def test_no_max_tokens_finding_for_an_accepted_forced_tool(tmp_path):
+    _write(tmp_path, [repr(OLD)])
+
+    (site,) = _sites(tmp_path, to="claude-haiku-5-5")
+
+    assert _cap_rules(site) == []
+
+
+def test_an_unreadable_model_gets_no_max_tokens_finding_with_to(tmp_path):
+    _plain_call(tmp_path)
+    (tmp_path / "app.py").write_text(
+        "import anthropic\n"
+        "client.messages.create(model=settings.MODEL, max_tokens=9, messages=[])\n"
+    )
+
+    (site,) = _sites(tmp_path, to=NEW)
+
+    assert _cap_rules(site) == []
+
+
+@pytest.mark.parametrize("model", ["claude-unheard-of", "claude-3-haiku-20240307"])
+def test_an_unknown_default_is_not_checked(tmp_path, model):
+    _plain_call(tmp_path, model)
+
+    (site,) = _sites(tmp_path, to=NEW)
+
+    assert _cap_rules(site) == []
+    assert (site["result"], site["not_checked"]) == ("needs_review", ["model"])
+
+
+def test_a_model_without_a_row_that_thought_by_default_stays_clean(tmp_path):
+    _plain_call(tmp_path, "claude-mythos-preview")
+
+    (site,) = _sites(tmp_path, to="claude-mythos-5-2")
+
+    assert (site["result"], site["not_checked"]) == ("swap_only", [])
+
+
+def test_the_max_tokens_finding_keeps_the_exit_code(tmp_path, monkeypatch, capsys):
+    _plain_call(tmp_path, OLD)
+
+    # Exit 0: `cli.main` returns; any other code would raise SystemExit here.
+    _run(
+        monkeypatch,
+        "--audit-source",
+        tmp_path,
+        "--to",
+        NEW,
+        "--ci",
+        "--fail-on-call-sites",
+    )
+
+    assert "may_break: max_tokens" in capsys.readouterr().out
+
+
+def test_mcp_to_reports_max_tokens(tmp_path, monkeypatch):
+    monkeypatch.setattr(retirements, "today_utc", lambda: TODAY)
+    _plain_call(tmp_path, OLD)
+
+    content = _mcp(tmp_path, {"to": NEW})["result"]["structuredContent"]
+
+    assert _cap_rules(content["call_sites"][0]) == ["max_tokens"]
+
+
 # Retires on 2027-01-22: announced the day before, retired from that day.
 LEAVING = "claude-opus-4-5-20251101"
 EACH_SIDE = pytest.mark.parametrize(

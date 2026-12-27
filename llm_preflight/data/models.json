@@ -358,7 +358,7 @@
         "thinking_type": {"match": "argument_values", "arguments": ["thinking.type"], "message": "The model does not accept this thinking type.", "fix": "Use a thinking type the model accepts (adaptive on current models), and set the depth with effort."},
         "forced_tool_choice": {"match": "argument_values", "arguments": ["tool_choice.type"], "message": "The model rejects a forced tool_choice.", "fix": "Use tool_choice auto with a strict tool, or structured outputs."},
         "assistant_prefill": {"match": "last_message_role", "arguments": ["messages"], "roles": ["assistant"], "message": "The model rejects a conversation that ends in an assistant turn (prefill).", "fix": "End with a user turn; use structured outputs or an instruction to fix the format."},
-        "first_block_read": {"match": "reads_first_block", "arguments": ["thinking.type"], "effect": "may_break", "off_values": ["disabled", "between_tools"], "off_only_without": {"between_tools": "tools"}, "on_values": ["adaptive", "enabled"], "forced_by": "forced_tool_choice", "forced_values": ["any", "tool"], "forced_with": ["adaptive"], "message": "The reply can start with a thinking block, so content[0] is not the text.", "fix": "Select content blocks by type."}
+        "first_block_read": {"match": "reads_first_block", "arguments": ["thinking.type"], "effect": "may_break", "off_values": ["disabled", "between_tools"], "off_only_without": {"between_tools": "tools"}, "on_values": ["adaptive", "enabled"], "forced_by": "forced_tool_choice", "forced_values": ["any", "tool"], "forced_with": ["adaptive"], "message": "The reply can start with a thinking block, so content[0] is not the text.", "fix": "Select content blocks by type.", "turned_on": {"field": "max_tokens", "message": "This model thinks by default and the current one does not; thinking counts toward max_tokens, so the reply can be cut off.", "fix": "Raise max_tokens. The Sonnet 5.6 guide adds, at low effort, about 1,024 for classifiers and chat and about 16,000 for coding, agents and documents.", "source_url": "https://platform.claude.com/docs/en/models/sonnet-5-6/migration-guide#thinking-off-use-cases", "as_of": "2026-12-26"}}
       }
     }
   },
@@ -401,6 +401,8 @@
     "cohere": {"routes": ["cohere"], "names": {"command-a-plus-": "[0-9]"}, "page_ids": "command-"}
   },
   "request_lists": {
+    "anthropic_default_thinking": ["claude-mythos-preview"],
+    "anthropic_no_default_thinking": ["claude-sonnet-4-5-20250929", "claude-sonnet-4-20250514", "claude-3-7-sonnet-20250219", "claude-3-5-sonnet-20241022", "claude-3-5-sonnet-20240620", "claude-3-sonnet-20240229", "claude-opus-4-1-20250805", "claude-opus-4-20250514"],
     "anthropic_no_inference_geo": ["claude-haiku-4-5-20251001", "claude-opus-4-5-20251101"],
     "openai_no_temperature": ["gpt-5.5"],
     "openai_no_temperature_prefixes": ["gpt-5.5-", "gpt-5.6-"],

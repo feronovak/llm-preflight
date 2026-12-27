@@ -114,6 +114,13 @@ _CALL_RULE: dict[str, Any] = {
     "forced_values": [_TEXT],
     "forced_with": [_TEXT],
     "on_values": [_TEXT],
+    "turned_on": {
+        "field": _TEXT,
+        "message": _TEXT,
+        "fix": _TEXT,
+        "source_url": _TEXT,
+        "as_of": _TEXT,
+    },
 }
 # `accepts` is true, false or the accepted values of each argument.
 _BEHAVIOUR_ROW: dict[str, Any] = {

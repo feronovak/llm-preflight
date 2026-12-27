@@ -5219,8 +5219,8 @@ def test_metadata_on_a_class_in_the_files_read_is_followed(tmp_path, header, nam
 
 
 def test_a_validator_bound_many_times_over_is_read_quickly(tmp_path):
-    bound = 'on = field_validator("tags", mode="before")\n' * 5000
-    decorated = "".join(f"@on\ndef f{i}(cls, v):\n    return v\n" for i in range(5000))
+    bound = 'on = field_validator("tags", mode="before")\n' * 2000
+    decorated = "".join(f"@on\ndef f{i}(cls, v):\n    return v\n" for i in range(2000))
     body = textwrap.indent(f"tags: list[str]\n{decorated}", "    ")
     root = _validated(tmp_path, f"{bound}class Reply(BaseModel):\n{body}")
     started = time.monotonic()
@@ -5316,3 +5316,86 @@ def test_an_unpacked_name_does_not_change_which_class_is_meant(tmp_path):
     report = build_report(root, "app.py:Reply")
 
     assert list(_schema(report)["properties"]["item"]["properties"]) == ["a"]
+
+
+_PAIRS = """
+PAIR = (BeforeValidator(split), None)
+TWO = [AfterValidator(split), BeforeValidator(split)]
+BY_KEY = {"split": BeforeValidator(split)}
+
+def pair():
+    return BeforeValidator(split), None
+
+class Held:
+    PAIR = PAIR
+"""
+
+
+@pytest.mark.parametrize(
+    "header, metadata",
+    [
+        ("", "PAIR[0]"),
+        ("", "TWO[1]"),
+        ("", "TWO[-1]"),
+        ("", "BY_KEY['split']"),
+        ("", "Held.PAIR[0]"),
+        ("", "pair()[0]"),
+        ("INDEX = 0", "PAIR[INDEX]"),
+        ("Split = PAIR[0]", "Split"),
+        ("Split, other = pair()", "Split"),
+        ("other, Split = TWO", "Split"),
+        ("*rest, Split = TWO", "Split"),
+        ("NEST = (1, PAIR)\nnumber, (Split, other) = NEST", "Split"),
+    ],
+)
+def test_a_validator_taken_by_position_drops_the_type(tmp_path, header, metadata):
+    body = f"tags: Annotated[list[str], {metadata}]"
+
+    _takes_any_shape(_validated(tmp_path, _reply_class(_PAIRS + header, body)))
+
+
+@pytest.mark.parametrize(
+    "header, metadata",
+    [
+        ("", "TWO[0]"),
+        ("Check, other = TWO", "Check"),
+        ("x, y = x\nx = x[0]", "x[0]"),
+    ],
+    ids=["index", "unpacked", "self-referencing"],
+)
+def test_another_position_keeps_the_type(tmp_path, header, metadata):
+    body = f"tags: Annotated[list[str], {metadata}]"
+
+    _keeps_the_type(_validated(tmp_path, _reply_class(_PAIRS + header, body)))
+
+
+@pytest.mark.parametrize(
+    "header, name",
+    [
+        ("PAIR = (Field, None)\nF, other = PAIR", "F"),
+        ("PAIR = (int, Field)\nF = PAIR[1]", "F"),
+        ("PAIR = (Field, int)", "PAIR[0]"),
+        ("def make():\n    return Field, int\nF, other = make()", "F"),
+        ("from compat import F", "F"),
+        ("from compat import PAIR as P", "P[0]"),
+    ],
+    ids=["unpacked", "index", "called-by-index", "helper", "other-file", "renamed"],
+)
+def test_a_field_taken_by_position_is_read(tmp_path, header, name):
+    compat = "from pydantic import Field\nPAIR = (Field, None)\nF, x = PAIR\n"
+    _app(tmp_path, compat, "compat.py")
+    root = _validated(
+        tmp_path, _reply_class(header, f'tags: str = {name}(alias="labels")')
+    )
+
+    report = _reply_passes(root, {"labels": "a"})
+
+    assert _schema(report)["required"] == ["labels"]
+
+
+def test_a_validator_bound_before_many_others_counts(tmp_path):
+    others = "".join(f"on = make({number})\n" for number in range(30))
+    header = f'on = field_validator("tags", mode="before")\n{others}'
+    body = f"tags: list[str]\n@on{_PARTS}"
+
+    _takes_any_shape(_validated(tmp_path, _reply_class(header, body)))

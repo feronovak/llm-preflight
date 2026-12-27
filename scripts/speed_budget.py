@@ -113,8 +113,13 @@ _TEMPLATED_FILES = {
     "  timeout: {{ .Values.timeout | default 30 }}\n",
     "keys": "{{ .Values.name }}:\n  model: gpt-4o\n  temperature: 0\n",
     "two-line-keys": "{{ .Values.name\n}}:\n  model: gpt-4o\n  temperature: 0\n",
+    "commented-values": "- model: gpt-4o\n"
+    "  host: {{ .Values.host }} # why\n"
+    '  port: "{{ .Values.port }}" # why\n',
+    "quoted-keys": '"{{ .Values.name }}":\n  model: gpt-4o\n  temperature: 0\n',
+    "prefixed-keys": "llm-{{ .Values.name }}:\n  model: gpt-4o\n  temperature: 0\n",
 }
-_TEMPLATED_BLOCKS = 100  # in each file, ten files of each kind
+_TEMPLATED_BLOCKS = 60  # in each file, ten files of each kind
 TEMPLATED_FOUND = len(_TEMPLATED_FILES) * 10 * _TEMPLATED_BLOCKS
 
 
@@ -130,7 +135,8 @@ def templated_probe(folder: Path, tree: Path = ROOT) -> Probe:
     """The audit of the templated files in `folder` by the package in `tree`."""
     args = ("-m", "llm_preflight", "--audit-source", str(folder))
     name = "scan of templated YAML"
-    # 30% over the slowest figure seen on GitHub's runner when added, 336.7 ms.
+    # 30% over 336.7 ms, the slowest on GitHub's runner for the first four kinds.
+    # The seven kinds have fewer blocks each, so that they take about as long.
     return Probe(name, args, expects="Coverage: ", limit=437, cwd=tree)
 
 

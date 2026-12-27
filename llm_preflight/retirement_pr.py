@@ -38,7 +38,7 @@ from .migrate import (
     unique_rows,
 )
 from .migrate import load_json_object as _load_config
-from .redaction import redact_secrets
+from .redaction import redact_except_locales, redact_secrets
 from .retirements import is_old_row
 from .scan.audit import VERTEX_DATE, audit_source, scan_source
 from .scan.files import display_path
@@ -64,24 +64,15 @@ _BLOCKING = {_OVERRIDES, _NOT_COVERED}
 _REPORTED = _AFFECTED | {"stale", "alias_unmapped"}
 _WORKFLOWS = (".github", "workflows")
 _CALL_ROWS = 25
-# `sk-SK` names the Slovak locale but reads like a key.
-_LOCALE = re.compile(r"\bsk-[A-Z]{2}(?=(?:\.[a-z0-9]{1,5})?(?:[/:`]|$))")
 _LFS_POINTER = re.compile(
     r"version https://git-lfs\.github\.com/spec/v1\n"
     r"oid sha256:([0-9a-f]{64})\nsize ([0-9]+)\n"
 )
 
 
-def _redact_except_locales(text: str) -> str:
-    """`redact_secrets`, unless locale names are all that it would mask."""
-    # Same length, so a pattern's minimum still counts what follows the locale.
-    rest = _LOCALE.sub("local", text)
-    return text if redact_secrets(rest) == rest else str(redact_secrets(text))
-
-
 def _redact_places(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [
-        redact_secrets(item) | {"path": _redact_except_locales(item["path"])}
+        redact_secrets(item) | {"path": redact_except_locales(item["path"])}
         for item in items
     ]
 
@@ -801,7 +792,7 @@ def build_body(result: dict[str, Any]) -> str:
                 f"Tested default-branch commit: {result['tested_ref'] or 'unknown'}."
             ),
         ]
-    return _redact_except_locales("\n".join(lines) + "\n")
+    return redact_except_locales("\n".join(lines) + "\n")
 
 
 def run(

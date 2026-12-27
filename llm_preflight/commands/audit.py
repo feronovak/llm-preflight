@@ -5,9 +5,11 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from typing import Any
 
 from .. import reporting
 from .. import retirements as retirement_data
+from ..redaction import redact_except_locales
 from ..scan.audit import scan_source
 
 
@@ -15,11 +17,12 @@ def run(args: argparse.Namespace) -> None:
     audit, calls = scan_source(
         args.audit_source, today=retirement_data.today_utc(), to=args.to
     )
+    shown = _with_paths_masked(audit)
     print(
-        json.dumps(audit, indent=2)
+        json.dumps(shown, indent=2)
         if args.json
         else reporting.format_audit_source(
-            audit,
+            shown,
             show_all=args.all,
             ci=args.ci,
             require_fresh=args.require_fresh_data,
@@ -44,3 +47,19 @@ def run(args: argparse.Namespace) -> None:
         print(f"Warning: {warning}.", file=sys.stderr)
     if args.ci and code:
         raise SystemExit(code)
+
+
+def _with_paths_masked(audit: dict[str, Any]) -> dict[str, Any]:
+    """The audit as printed; the exit code is judged from the unmasked one."""
+    lists = ("references", "findings", "unresolved", "call_sites")
+    return {
+        **audit,
+        "root": redact_except_locales(audit["root"]),
+        **{
+            name: [
+                {**item, "path": redact_except_locales(item["path"])}
+                for item in audit[name]
+            ]
+            for name in lists
+        },
+    }

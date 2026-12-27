@@ -97,6 +97,11 @@ def pricing_refresh_main(argv: list[str]) -> None:
             + [
                 f"- {change['provider']}:{change['model']}: "
                 f"{change['before']} -> {change['after']}"
+                + (
+                    "; prices by prompt size changed"
+                    if "pricing_tiers" in change
+                    else ""
+                )
                 for change in payload["changes"]
             ]
         )

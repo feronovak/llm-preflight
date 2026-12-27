@@ -222,6 +222,29 @@ def unreported_cache_writes(sample: dict[str, Any], model: dict[str, Any]) -> bo
 
 ANTHROPIC_US_INFERENCE_MULTIPLIER = 1.1
 
+# The smallest prompt size above which a listing states a dearer price.
+_UNREAD_PROMPT_SIZES_ABOVE = 32_000
+
+
+def prompt_sizes_unread(model: Mapping[str, Any]) -> bool:
+    """Whether a saved catalog price does not say what long prompts cost."""
+    metadata = model.get("pricing_metadata") or {}
+    return (
+        metadata.get("source") in _CATALOG_SOURCES
+        and metadata.get("prompt_sizes") != "all"
+        and not model.get("pricing_tiers")
+    )
+
+
+def _above_listed_size(model: dict[str, Any], input_tokens: int) -> bool:
+    """Whether a tier read from a listing, above its first size, prices the call."""
+    metadata = model.get("pricing_metadata") or {}
+    return (
+        metadata.get("source") in _CATALOG_SOURCES
+        and metadata.get("prompt_sizes") == "all"
+        and bool(tier_ends(model, input_tokens))
+    )
+
 
 def _inference_geo_multiplier(
     sample: dict[str, Any], model: dict[str, Any]
@@ -265,6 +288,15 @@ def sample_cost_evidence(
     output_price = tier.get("output_cost_per_million")
     cached_price = tier.get("cached_input_cost_per_million", input_price)
     write_price = tier.get("cache_write_input_cost_per_million")
+    # A write rate saved on the model is for short prompts; above a listed size
+    # a written token costs no less than an ordinary one.
+    if (
+        is_rate(write_price)
+        and is_rate(input_price)
+        and valid_token_count(input_tokens)
+        and _above_listed_size(model, int(input_tokens))
+    ):
+        write_price = max(cast(float, write_price), cast(float, input_price))
     required_prices = [input_price, output_price]
     if cached_tokens and valid_token_count(cached_tokens):
         required_prices.append(cached_price)
@@ -277,6 +309,11 @@ def sample_cost_evidence(
         or sample.get("unpriced_tier") is True
         or unpriced_one_hour_writes(sample, model)
         or unreported_cache_writes(sample, model)
+        or (
+            valid_token_count(input_tokens)
+            and input_tokens > _UNREAD_PROMPT_SIZES_ABOVE
+            and prompt_sizes_unread(model)
+        )
         or any(not is_rate(value) for value in required_prices)
     )
     if missing_usage or missing_price:
@@ -525,9 +562,12 @@ def price_layer(entry: Mapping[str, Any]) -> str | None:
         return "bundled" if key in PUBLIC_PRICING else None
     if source == OVERLAY_SOURCE:
         return "overlay"
-    # No catalog writes tiers. They apply before its rates, so the route reads
-    # "owner" even if calls above the last tier's limit pay the catalog rate.
-    if source in _CATALOG_SOURCES and not entry.get("pricing_tiers"):
+    # Tiers beside `prompt_sizes` came from the catalog. Others apply before its
+    # rates, so the route reads "owner" even if calls above the last tier's limit
+    # pay the catalog rate.
+    metadata = entry.get("pricing_metadata")
+    read = isinstance(metadata, dict) and metadata.get("prompt_sizes") == "all"
+    if source in _CATALOG_SOURCES and (read or not entry.get("pricing_tiers")):
         return "catalog"
     return "owner"
 
@@ -680,6 +720,15 @@ def _classify_pricing(
             f"{label} is stale by {age_days} days",
             remediation,
         )
+    if prompt_sizes_unread(model):
+        return _pricing_problem(
+            entry,
+            "priced",
+            "prompt_sizes_unread",
+            "the saved price does not say what long prompts cost, so the cost "
+            f"above {_UNREAD_PROMPT_SIZES_ABOVE:,} input tokens is unknown",
+            "refresh the OpenRouter catalog price",
+        )
     return {"entry": entry, "warning": None}
 
 
@@ -808,6 +857,19 @@ def apply_live_catalog_pricing(
     return resolution["models"], resolution["changes"]
 
 
+def _price_change(
+    key: tuple[Any, Any],
+    before: tuple[Any, Any],
+    after: tuple[Any, Any],
+    old_tiers: Any,
+    new_tiers: Any,
+) -> dict[str, Any]:
+    change = {"provider": key[0], "model": key[1], "before": before, "after": after}
+    if old_tiers != new_tiers:
+        change["pricing_tiers"] = {"before": old_tiers, "after": new_tiers}
+    return change
+
+
 def resolve_pricing(
     models: list[dict[str, Any]], policy: dict[str, Any] | None = None
 ) -> dict[str, Any]:
@@ -846,22 +908,26 @@ def resolve_pricing(
             item.update(
                 input_cost_per_million=after[0], output_cost_per_million=after[1]
             )
+            # Tiers apply before the rates above, so they change with them.
+            old_tiers = item.pop("pricing_tiers", None) or None
+            new_tiers = live.get("pricing_tiers") or None
+            if new_tiers:
+                item["pricing_tiers"] = new_tiers
+            sizes = (live.get("pricing_metadata") or {}).get("prompt_sizes")
             item["pricing_metadata"] = {
                 "source": "live catalog",
                 "confidence": "live",
                 "as_of": current,
                 "refreshed_at": refreshed_at,
                 **({"source_url": source_url} if source_url else {}),
+                **({"prompt_sizes": sizes} if sizes else {}),
             }
-            if before != after or metadata.get("source") != "live catalog":
-                changes.append(
-                    {
-                        "provider": key[0],
-                        "model": key[1],
-                        "before": before,
-                        "after": after,
-                    }
-                )
+            if (
+                before != after
+                or old_tiers != new_tiers
+                or metadata.get("source") != "live catalog"
+            ):
+                changes.append(_price_change(key, before, after, old_tiers, new_tiers))
         elif (
             live is None
             and key in listed
@@ -871,15 +937,9 @@ def resolve_pricing(
                 item.get("input_cost_per_million"),
                 item.get("output_cost_per_million"),
             )
+            old_tiers = item.get("pricing_tiers") or None
             item = {**_without_prices(item), "pricing_metadata": {"source": "unknown"}}
-            changes.append(
-                {
-                    "provider": key[0],
-                    "model": key[1],
-                    "before": before,
-                    "after": (None, None),
-                }
-            )
+            changes.append(_price_change(key, before, (None, None), old_tiers, None))
         updated.append(apply_public_pricing(item))
     ledger = [
         {

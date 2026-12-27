@@ -1454,9 +1454,7 @@ def test_malformed_openrouter_listing_is_one_error_line(
         {"prompt": "ok", "discovery": [{"provider": "openrouter", "limit": 1}]}
     )
     config.write_text(text)
-    monkeypatch.setattr(
-        sys, "argv", ["llm-preflight", *command, str(config), *options]
-    )
+    monkeypatch.setattr(sys, "argv", ["llm-preflight", *command, str(config), *options])
 
     with pytest.raises(SystemExit) as exit_info:
         cli.main()

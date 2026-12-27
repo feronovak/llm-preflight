@@ -134,13 +134,31 @@ def _text_spans(text: str) -> Iterator[tuple[int, int, int]]:
             yield offset + comment, end, end
 
 
-def _without_templates(text: str) -> str:
+def _comment_end(
+    text: str, offset: int, line: str, starts: list[int], ends: list[int]
+) -> int:
+    """Where on a line a `{#` comment from an earlier line ends; 0 when none does."""
+    index = bisect_right(ends, offset)
+    if (
+        index == len(ends)
+        or starts[index] >= offset
+        or ends[index] > offset + len(line)
+    ):
+        return 0
+    return ends[index] - offset if text.startswith("{#", starts[index]) else 0
+
+
+def _without_templates(text: str) -> tuple[str, list[int], list[int]]:
     """The text with each template span as plain letters, at the same offsets.
+
+    Also where each span starts, and where each ends.
 
     An opener whose closer never comes is left as it is, and so is one in a
     string or comment whose closer is on a later line: it is text.
     """
     parts: list[str] = []
+    starts: list[int] = []
+    ends_at: list[int] = []
     copied = position = 0
     ends: dict[str, int] = {}  # the next closer of each kind; -1 when none is left
     spans: list[tuple[int, int, int]] | None = None  # for a closer on a later line
@@ -159,7 +177,9 @@ def _without_templates(text: str) -> str:
         position = found + 2
         parts += [text[copied:start], _NO_LINE_END.sub("x", text[start:position])]
         copied = position
-    return "".join(parts) + text[copied:]
+        starts.append(start)
+        ends_at.append(position)
+    return "".join(parts) + text[copied:], starts, ends_at
 
 
 def known_words(text: str, bundled: frozenset[str]) -> set[str]:
@@ -177,38 +197,83 @@ _REST_OF_ITEM = re.compile(r"[^\[\]{},'\"#]*")
 # A line, or what it holds of a value, that is only markers, anchors and tags.
 _NO_VALUE = re.compile(r"(?:[ \t]*(?:(?P<mark>[-?:])|[&!][^\s\[\]{},]*)(?!\S))+")
 
-# In a line with its templates as letters: a key that begins with one and runs to
-# its colon, and a list marker after one, as in `{{ if x }}  - k:`.
-_UNBROKEN_KEY = re.compile(r"x[^ \t:]*(?::(?=\S)[^ \t:]*)*[ \t]*:(?!\S)")
-_PAST_TEMPLATE_MARKER = re.compile(r"x[x \t]*[-?](?!\S)")
-# No more than two blanks before the colon.
-_NARROW_KEY = re.compile(r"x[^ \t]*(?:[ \t][^ \t]*){0,2}:(?!\S)")
+# A run of list markers, each with the blanks after it.
+_MARKERS = re.compile(r"(?:[-?](?!\S)[ \t]*)+")
+_BLANKS = re.compile(r"[ \t]*")
+# In a line with its templates as letters: only templates, then a list marker.
+_TEMPLATED_MARKER = re.compile(r"[ \t?-]*x[x \t?-]*(?<!\S)[-?][ \t]*")
+# Where a walk over the start of a line stands: the position, the column there,
+# that of the first template, of the last marker and of the last one before it.
+_Walk = tuple[int, int, int | None, int | None, int | None]
 
 
-def _templated_column(shape: str) -> int | None:
-    """Where a key that begins with a template starts, if that is its column."""
-    column = _key_column(shape)
-    if column is None or not shape.startswith("x", column):
-        return None
-    if _UNBROKEN_KEY.match(shape, column):
-        return column
-    # After a gap the key may be what follows. A list marker says so, and at the
-    # margin the template is likely a control tag. Over a narrow gap, an indented
-    # template is no shallower than a list marker above the key.
-    if not column or _PAST_TEMPLATE_MARKER.match(shape, column):
-        return None
-    return column if _NARROW_KEY.match(shape, column) else None
+def _due_columns(
+    text: str,
+    lines: list[tuple[int, str]],
+    offset: int,
+    end: int,
+    starts: list[int],
+    ends: list[int],
+    walked: dict[int, _Walk],
+) -> tuple[int, int, int]:
+    """What the value below a line is indented beyond, where text and an item follow.
+
+    A template that leads the line may be the start of its key, or a control tag
+    that leaves no text. A further line of text is beyond the first of the two
+    columns; one that is a list item is beyond the key without the template. The
+    third is the last list marker before the first template, or without one the
+    first column: below a marker, its item's text is beyond no more than that.
+
+    `walked` holds, for a template that goes on past a line, where the walk to it
+    stood, so that the lines inside it do not walk there again.
+    """
+    index = bisect_right(ends, offset)
+    position = offset
+    column = 0  # without the templates
+    first = marker = None  # the column of the first template and the last marker
+    lead = None  # the last marker before the first template
+    # A line that starts in a template goes on from the line that opens it.
+    while index < len(starts) and starts[index] < position:
+        if index in walked:
+            position, column, first, marker, lead = walked[index]
+        else:
+            position = lines[bisect_left(lines, (starts[index] + 1, "")) - 1][0]
+        index = bisect_right(ends, position)
+    last = bisect_right(ends, end)  # the template that goes on past this line
+    open_at = starts[last] if last < len(starts) and starts[last] < end else None
+    while True:
+        # The pattern can match nothing, so `match` never returns None.
+        blanks = _BLANKS.match(text, position).end()  # type: ignore[union-attr]
+        column, position = column + blanks - position, blanks
+        if index < len(starts) and starts[index] == position:
+            if position == open_at:
+                walked[index] = position, column, first, marker, lead
+            if first is None:
+                first, lead = column, marker
+            position, index = ends[index], index + 1
+        elif position < end and (run := _MARKERS.match(text, position)):
+            marker = column + len(run[0].rstrip()) - 1  # of the last one
+            column, position = column + len(run[0]), run.end()
+        else:
+            break
+    if open_at is not None and position < open_at:  # it stopped short of it
+        walked[last] = position, column, first, marker, lead
+    if marker is not None and position >= end:
+        column = marker
+    first = column if first is None else first
+    return first, column, first if lead is None else lead
 
 
-def _value_end(text: str, end: int, column: int | None) -> int:
+def _value_end(text: str, end: int, column: int | None, item: int = 0) -> int:
     """Where a plain value ends whose first line ends at `end`, with its next line.
 
-    `column` is what a further line is indented beyond; None in a flow. A next line
-    that may be no text (a comment, a key, a template) leaves the value as it is.
+    `column` is what a further line is indented beyond; None in a flow. One that
+    starts with a list marker is beyond `item` too. A next line that may be no text
+    (a comment, a key, a template) leaves the value as it is.
     """
     if usual := _USUAL_NEXT.match(text, end):
         dash = usual.end(1)
-        if dash < 0 or column is None or usual.end(1) - usual.start(1) <= column:
+        if dash < 0 or column is None or dash - usual.start(1) <= max(column, item):
             return end
     # The pattern can match nothing, so `match` never returns None.
     more = _SPACES.match(text, end).end()  # type: ignore[union-attr]
@@ -221,14 +286,14 @@ def _value_end(text: str, end: int, column: int | None) -> int:
         line = _FLOW_END.split(line, maxsplit=1)[0]
         if not line or line[0] in "[{:" or line.startswith("- "):
             return end
-    elif len(gap[-1]) - 1 <= column:
+    elif len(gap[-1]) - 1 <= (max(column, item) if _MARKERS.match(line) else column):
         return end
     line = _without_comment(line).rstrip()
     return end if _KEY_LINE.match(line) else more + len(line)
 
 
 def _bare_hits(
-    text: str, at: int, value: str, known: set[str], column: int | None
+    text: str, at: int, value: str, known: set[str], column: int | None, item: int = 0
 ) -> Iterator[Hit]:
     """The `known` IDs that a plain value or a `[...]` list holds, without a key."""
     # A list that opens on a collection and does not close has no item of its own.
@@ -238,10 +303,10 @@ def _bare_hits(
         yield from (
             h for h in _flow_hits(text, at + 1, "", "]" in value) if h.value in known
         )
-    elif value in known and _value_end(text, at + len(value), column) == at + len(
-        value
-    ):
-        yield Hit(at, at + len(value), value, "")
+    elif value in known:
+        end = at + len(value)
+        if _value_end(text, end, column, item) == end:
+            yield Hit(at, end, value, "")
 
 
 def yaml_hits(text: str, known: set[str]) -> Iterator[Hit]:
@@ -254,11 +319,13 @@ def yaml_hits(text: str, known: set[str]) -> Iterator[Hit]:
     quote = ""  # of a string that is still open
     value_due = True  # whether a node may start on the next line
     below = 0  # the column of the last key whose value is on a later line
+    item_below = 0  # what a list item is beyond too, after a template
     scalar: int | None = None  # indent that the rest of a scalar is beyond
     block_scalar = False  # whether that scalar is a block, which may hold `a: b`
     env: tuple[int, int, str] | None = None  # column, line and model `name:`
+    walked: dict[int, _Walk] = {}  # see `_due_columns`
     # Flows and strings are followed without templates; keys are read with them.
-    shapes = _without_templates(text)
+    shapes, starts, ends = _without_templates(text)
     closing = _LastEnds(shapes)
     lines = list(split_lines(text))
     shaped = lines if shapes == text else split_lines(shapes)
@@ -279,7 +346,8 @@ def yaml_hits(text: str, known: set[str]) -> Iterator[Hit]:
             ):
                 block, block_scalar = None, False
                 value_due = line.rstrip()[-1] == ":"
-                below = entry.start("key") if value_due else below
+                if value_due:
+                    below, item_below = entry.start("key"), 0
                 scalar = None if value_due else entry.start("key")
                 if env and (entry["item"] or entry.end("indent") < env[0]):
                     env = None
@@ -303,6 +371,18 @@ def yaml_hits(text: str, known: set[str]) -> Iterator[Hit]:
             block = None
         code = _without_comment(line).rstrip()
         also = _without_comment(also).rstrip() if also else also
+        reads: tuple[str, ...] = (code, also)  # what keys are read in
+        # A comment's closer is no YAML comment, so a key after it is read. Such a
+        # line goes on from an earlier one, so it ends no list and no pair.
+        closes = False
+        if (
+            rest is None
+            and "#}" in line
+            and shape != line
+            and (at := _comment_end(text, offset, line, starts, ends))
+            and ":" in (tail := _without_comment(" " * at + line[at:]).rstrip())
+        ):
+            code, reads, closes = line[: len(tail)], (tail,), True
         if not code and not also:
             continue
         structure = shape if rest is None else rest
@@ -322,7 +402,12 @@ def yaml_hits(text: str, known: set[str]) -> Iterator[Hit]:
                 block_scalar = _opens_block(value)
                 # A line that starts in a template is no value of its own.
                 templated = shape[indent : indent + 1] != line[indent : indent + 1]
-                if block_scalar or not value_due and not templated:
+                # Nor is one with a list marker after a template: a value may follow.
+                if block_scalar or (
+                    not value_due
+                    and not templated
+                    and not (value != code and _TEMPLATED_MARKER.fullmatch(value))
+                ):
                     scalar = _scalar_indent(value, block_scalar)
             if opened is not None:
                 mark = structure[opened]
@@ -332,7 +417,7 @@ def yaml_hits(text: str, known: set[str]) -> Iterator[Hit]:
         next_line, awaiting = awaiting, False
         # A block mark alone, as a list item or on the line after its key.
         alone = item["item"] if item else code[indent:]
-        if env and (item or indent < env[0]):
+        if env and not closes and (item or indent < env[0]):
             env = None
         if begins:  # a list item, or a value below its key
             value = _DECORATED.sub("", alone) if alone[:1] in "&!" else alone
@@ -340,10 +425,10 @@ def yaml_hits(text: str, known: set[str]) -> Iterator[Hit]:
             if depth:  # in a flow, a line may only go on with a plain value
                 value = _plain_value(value, 0, in_flow=True) if due else ""
             if value in known or value[:1] == "[":
-                beyond = None if depth else below
+                beyond, beyond_item = None if depth else below, item_below
                 if item and not depth:  # the column of the last `-`
-                    beyond = code.rfind("-", 0, item.start("item"))
-                yield from _bare_hits(text, at, value, known, beyond)
+                    beyond, beyond_item = code.rfind("-", 0, item.start("item")), 0
+                yield from _bare_hits(text, at, value, known, beyond, beyond_item)
         if listing and (item or next_line) and _BLOCK_MARK.fullmatch(alone):
             column = indent if item else listing[1]
             if column >= listing[1] and listing[2] in (None, column):
@@ -368,13 +453,13 @@ def yaml_hits(text: str, known: set[str]) -> Iterator[Hit]:
             value = _plain_value(code, start, in_flow=depth > 0)
             beyond = None if depth else listing[1]
             yield from _yaml_value(text, offset + start, value, listing[0], beyond)
-        elif listing and indent <= listing[1]:
+        elif listing and not closes and indent <= listing[1]:
             listing = None
         elif listing and not item and listing[2] is None and names_model(listing[0]):
             child = indent if child is None else child
             if indent == child and (entry := _YAML_ENTRY.fullmatch(code)):
                 yield from _entry_hits(text, offset, entry)
-        for read in (code, also):
+        for read in reads:
             if ":" not in read:  # no key
                 continue
             quote_mark = _QUOTE.search(read)
@@ -401,7 +486,7 @@ def yaml_hits(text: str, known: set[str]) -> Iterator[Hit]:
                     if not quote:  # in the text of a string, no block opens
                         block = column
                         if is_model_key(key) and _BLOCK_MARK.fullmatch(read, start):
-                            below = column  # the text starts on the next line
+                            below, item_below = column, 0  # the text is below
                             yield from _block_value(
                                 text, offset + len(line), column, key
                             )
@@ -427,13 +512,27 @@ def yaml_hits(text: str, known: set[str]) -> Iterator[Hit]:
                     beyond = _ONE_LINE if quote else None if in_flow else column
                     yield from _yaml_value(text, offset + start, value, key, beyond)
         if value_due:  # what a value on a later line is indented beyond
-            at_key = _key_column(code)
-            if at_key is None and shape != line:  # a key that starts in a template
-                at_key = _templated_column(_without_comment(shape))
+            index = bisect_right(ends, offset) if shape != line else len(ends)
+            inside = index < len(ends) and starts[index] < offset
+            at_key = None if inside else _key_column(code)
             if at_key is not None:
-                below = at_key
-            elif (bare := _NO_VALUE.fullmatch(code)) and bare["mark"]:
-                below = bare.start("mark")  # of the last marker
+                below, item_below = at_key, 0
+            elif not inside and (bare := _NO_VALUE.fullmatch(code)):
+                if bare["mark"]:  # of the last marker
+                    below, item_below = bare.start("mark"), 0
+            elif not depth and not depth_after:  # after a template, or in brackets
+                below, item_below, _ = _due_columns(
+                    text, lines, offset, offset + len(code), starts, ends, walked
+                )
+        elif (
+            shape != line
+            and ("-" in line or "?" in line)
+            and _TEMPLATED_MARKER.fullmatch(_without_comment(shape).rstrip())
+        ):
+            _, item_below, limit = _due_columns(
+                text, lines, offset, offset + len(code), starts, ends, walked
+            )
+            below = min(below, limit)  # a deeper key from above is no longer the limit
         depth = depth_after
 
 

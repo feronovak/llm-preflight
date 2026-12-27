@@ -161,8 +161,9 @@ only; no live request has been made against it.
   covered.
 - Preflight refuses, before any spend, `stop`, `n` above 1, `logprobs`, the
   presence and frequency penalties, `reasoning_effort: none`, `functions`,
-  `tools` (such as hosted `web_search`) and image input (text only). Meta
-  answers the first five with an error or does not support them. Tool and
+  `tools` (such as hosted `web_search`), the
+  [hosted-search keys](#request-and-price-limits) and image input (text only).
+  Meta answers the first five with an error or does not support them. Tool and
   Realtime Voice charges are not priced.
 - The `json` and `structured` presets set no `response_format` for `meta`, so
   a built-in test such as `strict-json-extraction` runs on Muse without JSON
@@ -196,9 +197,9 @@ route, which must be `https` and end `/openai/v1`, for example
   ASCII letters, digits, `.`, `_` or `-`, starting with a letter or digit.
 - `api_version` is refused: the v1 route takes no version query.
 - Only the Chat adapter is supported (`openai_responses` is refused), text
-  only. `tools`, `functions`, `documents`, `connectors`, `web_search` and
-  `data_sources` in `provider_options` are refused, as is a `service_tier`
-  other than `standard` or `auto`.
+  only. `tools`, `functions`, `documents`, `connectors`, `web_search` and the
+  [hosted-search keys](#request-and-price-limits) in `provider_options` are
+  refused, as is a `service_tier` other than `standard` or `auto`.
 - The output cap is sent as `max_completion_tokens`, which bounds reasoning and
   answer together. Set `max_tokens_parameter` to `max_tokens` to use the other
   name.
@@ -240,9 +241,9 @@ and no model listing, so the model ID is entered explicitly.
 - `model` is the inference-profile ID, for example `global.amazon.ergo-1.0`,
   sent unchanged as the request `model`. An ARN is refused.
 - Only the Chat adapter is supported (`openai_responses` is refused), text
-  only. `tools`, `functions`, `documents`, `connectors` and `web_search` in
-  `provider_options` are refused, as is a `service_tier` other than `standard`
-  or `auto`.
+  only. `tools`, `functions`, `documents`, `connectors`, `web_search` and the
+  [hosted-search keys](#request-and-price-limits) in `provider_options` are
+  refused, as is a `service_tier` other than `standard` or `auto`.
 - The output cap is sent as `max_completion_tokens`, the parameter AWS's
   [Ergo model card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-ergo-1-0.html)
   uses in its Chat Completions sample (AWS's
@@ -394,6 +395,12 @@ provider error events and malformed text. Missing usage remains unavailable
 cost even when text arrives. Provider options cannot replace the model,
 messages or output cap that the planner reviewed. On every route they also
 cannot set `stream` or `stream_options`.
+
+The `moonshot`, `minimax`, `mistral`, `meta`, `cohere`, `foundry` and `bedrock`
+routes also refuse `web_search_options`, `search_parameters`, `enable_search`,
+`plugins`, `mcp_servers` and `data_sources` in `provider_options`, before any
+request. Any value is refused, also one that switches the feature off, such as
+`enable_search: false`.
 
 ### Claude request checks
 

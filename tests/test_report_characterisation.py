@@ -57,7 +57,7 @@ def _result():
         "benchmark": "pinned",
         "run_id": "abc",
         "timestamp": "2026-01-01T00:00:00+00:00",
-        "prompt_sha256": "1234567890abcdef",
+        "prompt_sha256": "f" * 64,
         "models": [
             {
                 "name": "old",

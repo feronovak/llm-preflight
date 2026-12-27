@@ -75,9 +75,8 @@ max-complexity = 15
 "llm_preflight/commands/common.py" = ["PERF401", "PLR2004"]
 "llm_preflight/commands/pricing_refresh.py" = ["B905"]
 "llm_preflight/compare.py" = ["PLR0911"]
-"llm_preflight/config.py" = ["C901", "PLR0912", "PLR0915"]
 "llm_preflight/contract_draft.py" = ["PERF401", "PLR0911", "PLR0913", "PLR0917", "PLR2004"]
-"llm_preflight/contracts.py" = ["C901", "PLR0912", "PLR0915", "PLR2004"]
+"llm_preflight/contracts.py" = ["PLR2004"]
 "llm_preflight/doctor.py" = ["B905"]
 "llm_preflight/draft_classes.py" = ["PERF401", "PLR0911", "PLR0913", "PLR0917", "PLR2004"]
 "llm_preflight/env.py" = ["PLR2004"]
@@ -86,7 +85,7 @@ max-complexity = 15
 "llm_preflight/migrate.py" = ["B905", "C901", "PLR0911", "PLR0912", "PLR0913", "PLR0915", "PLR0917"]
 "llm_preflight/plan.py" = ["B905"]
 "llm_preflight/private_files.py" = ["SIM105"]
-"llm_preflight/profiles.py" = ["B905", "C901", "PLR0911", "PLR0912", "PLR0915"]
+"llm_preflight/profiles.py" = ["B905"]
 "llm_preflight/providers.py" = ["PLR2004"]
 "llm_preflight/reporting.py" = ["B905", "C901", "PERF401", "PLR0912", "PLR0913", "PLR0915", "PLR0917", "PLR2004", "SIM300"]
 "llm_preflight/retirement_pr.py" = ["B905", "PLR0911", "PLR0913", "PLR0917", "PLR2004"]
@@ -108,12 +107,10 @@ module = [
   "llm_preflight.attestation",
   "llm_preflight.call_sites",
   "llm_preflight.compare",
-  "llm_preflight.config",
   "llm_preflight.mcp",
   "llm_preflight.metrics",
   "llm_preflight.migrate",
   "llm_preflight.model_data",
-  "llm_preflight.profiles",
   "llm_preflight.retirement_pr",
   "llm_preflight.runner",
   "llm_preflight.scan.calls",

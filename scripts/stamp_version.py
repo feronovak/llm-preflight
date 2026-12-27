@@ -40,7 +40,9 @@ def stamped(version: str) -> dict[Path, str]:
 
 
 def main(arguments: list[str]) -> int:
-    if len(arguments) != 1 or not re.fullmatch(r"\d+\.\d+\.\d+", arguments[0], re.A):
+    if len(arguments) != 1 or not re.fullmatch(
+        r"\d+\.\d+\.\d+", arguments[0], re.ASCII
+    ):
         print("usage: stamp_version.py X.Y.Z", file=sys.stderr)
         return 2
     try:

@@ -836,3 +836,54 @@ def test_tool_allowance_counts_every_attempt():
     twice = _maximum({**options, "retry": {"max_attempts": 2}})
 
     assert twice == pytest.approx(2 * once)
+
+
+# The figures a receipt hashes. `sum` rounds differently from Python 3.12.
+def _plan_with_rates(*rates):
+    config = _config(
+        {"max_output_tokens": 120, "retry": {"max_attempts": 2}},
+        prompt="Summarize this ticket in one sentence.",
+    )
+    config.update(repetitions=5, warmups=1)
+    config["models"] = [
+        {
+            **config["models"][0],
+            "model": f"priced-model-{index}",
+            "input_cost_per_million": input_rate,
+            "output_cost_per_million": output_rate,
+        }
+        for index, (input_rate, output_rate) in enumerate(rates)
+    ]
+    return config
+
+
+@pytest.mark.parametrize(
+    "rates,estimate,maximum",
+    [
+        ([(1.25, 10.0)], 0.0072675000000000005, 0.01545),
+        (
+            [(8, 40), (3, 15), (0.21, 0.6)],
+            0.040637339999999994,
+            0.0894804,
+        ),
+    ],
+)
+def test_cost_totals_are_the_same_on_every_python(rates, estimate, maximum):
+    budget = estimate_budget(_plan_with_rates(*rates))
+
+    assert budget["estimated_cost_usd"] == estimate
+    assert budget["maximum_estimated_cost_usd"] == maximum
+
+
+def test_cost_cap_equal_to_the_maximum_is_allowed():
+    config = _plan_with_rates((1.25, 10.0))
+    config["max_estimated_cost_usd"] = 0.01545
+
+    assert check_budget(config)["maximum_estimated_cost_usd"] == 0.01545
+
+
+def test_cost_totals_of_no_models_stay_zero():
+    budget = estimate_budget(_config({}), models=[])
+
+    assert json.dumps(budget["estimated_cost_usd"]) == "0"
+    assert json.dumps(budget["maximum_estimated_cost_usd"]) == "0"

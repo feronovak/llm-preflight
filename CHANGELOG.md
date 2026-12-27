@@ -96,6 +96,7 @@ All notable changes to this project are documented here.
 
 ### Fixed
 
+- Breaking: the estimated and maximum cost of a plan no longer differ in the last digit between Python 3.10/3.11 and 3.12 or later, so an approval receipt recorded on one verifies on the other. Before, a cost limit equal to the maximum could also refuse the run on 3.10/3.11 only. A receipt or `retirement-pr` approval line made on Python 3.10 or 3.11 can stop matching; record it again.
 - `--audit-source` and `--change-plan`, in text and `--json`, now show a file or folder path that looks like a credential as `[REDACTED]`, as does the config path in the commands `--change-plan` recommends, which then do not run as printed. The files are still read, and decisions, counts and exit codes are unchanged. A script that opens a `path` from `--audit-source --json` or `--change-plan --json` no longer finds such a file. So for such a file the Claude Code plugin's Stop hook does not report again when one unknown model ID replaces another on the same line (see [repeated results](docs/automation/claude-code-plugin.md#repeated-results)). Harmless names that match the pattern are masked too: `sk-learn/a.py` shows as `[REDACTED]/a.py` and `sk-demo.py` as `[REDACTED]`. A locale name such as `sk-SK` shows as before. See [results](docs/reference/results.md#source-audit-json).
 - An attestation record no longer copies the text of a config's `pricing_metadata.as_of` into a route's `pricingAsOf` when it is not a date. The field is the date as `YYYY-MM-DD`, or `null` when there is none or it is written any other way. Records already written verify and gate as before. See [results](docs/reference/results.md).
 - A run, `--dry-run`, `--catalog`, `--pricing-check`, `--doctor` and MCP `run_preflight` now check every `discovery` source before they read the first one. In these, a source with no positive `limit`, an unsupported provider, or a `base_url` that is empty, masked or unusable is refused while nothing has been sent; before, the sources ahead of it had already been read. An empty `base_url` on a provider with no default one is now reported as missing. See [configuration](docs/reference/configuration.md#openai-compatible-endpoints). `pricing-refresh` still checks each source as it reaches it.
@@ -236,6 +237,7 @@ All notable changes to this project are documented here.
 
 ### Known issues
 
+- A prompt with characters whose width differs between Python versions' Unicode data, such as newly assigned ones, can get a different estimated cost and plan hash on another version.
 - Call-site check: reads only Anthropic Messages calls in Python; no batches, raw-response calls or methods passed by reference (since 2.34.0).
 - Call-site check: with thinking on, a refused `temperature`, `top_p` or `top_k` is at most `may_break` (since 2.34.0).
 - Call-site check: effort is read only with `disabled` or `between_tools` thinking; elsewhere it is not checked (since 2.34.0).

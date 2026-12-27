@@ -47,6 +47,8 @@ Before changing a model ID, provider call, prompt, parser, or tool definition:
 This block is managed by `llm-preflight init --agent-instructions PATH`.
 <!-- llm-preflight:agent-instructions:v1:end -->"""
 _JSON_REFUSAL = "--refresh does not write to a .json file"
+# OpenAI serves these models only on the Responses API.
+_RESPONSES_ONLY_MODELS = frozenset({"gpt-5.6-cyber", "gpt-6.2-cyber"})
 
 
 def _render_instruction_block(current: str) -> str:
@@ -170,6 +172,8 @@ def _provider_starter_config(
         "save_responses": "failures",
         "request": _starter_request(provider),
     }
+    if provider == "openai" and model in _RESPONSES_ONLY_MODELS:
+        config["models"][0]["adapter"] = "openai_responses"
     if env_file is not None:
         config["env_file"] = env_file
     _fit_output_limit(config)

@@ -1428,7 +1428,7 @@ def test_init_fails_cleanly_without_hard_link_support(monkeypatch, tmp_path, cap
     assert list(tmp_path.iterdir()) == []
 
 
-@pytest.mark.parametrize("data", [None, [{}]])
+@pytest.mark.parametrize("data", [None, [{}], [{"id": None}], "x"])
 @pytest.mark.parametrize(
     ("command", "options", "code"),
     [

@@ -35,6 +35,7 @@ from .providers import (
     FOUNDRY_DEPLOYMENT_TYPES,
     PROVIDER_DEFAULTS,
     PROVIDER_OPTION_SECTIONS,
+    adapter_fault,
     bedrock_region,
     has_openrouter_preset,
     has_openrouter_suffix,
@@ -900,12 +901,9 @@ def validate_native_request_options(
         validate_foundry_route(model)
     if provider == "bedrock":
         validate_bedrock_route(model)
+    if fault := adapter_fault(model):
+        raise ValueError(fault)
     if provider in _NATIVE_TEXT_PROVIDERS:
-        expected_adapter = (
-            "cohere_chat" if provider == "cohere" else "openai_compatible_chat"
-        )
-        if model.get("adapter") not in {None, expected_adapter}:
-            raise ValueError(f"native {provider} requires adapter={expected_adapter}")
         expected_parameter = (
             "max_completion_tokens"
             if provider in {"minimax", "meta", "foundry", "bedrock"}

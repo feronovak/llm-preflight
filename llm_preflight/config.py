@@ -26,6 +26,7 @@ from .model_data import RATE_KEYS, is_token_limit
 from .presets import SUPPORTED_PRESETS, expand_presets
 from .pricing import require_valid_prices, resolve_pricing
 from .profiles import PROFILE_ALIASES, normalize_profile_selector, select_profiles
+from .providers import adapter_fault
 from .redaction import redact_secrets, without_credentials
 
 
@@ -272,7 +273,7 @@ def _output_limit_name(value: Any, path: str) -> None:
         raise ValueError(f"'{path}' must be {names}")
 
 
-_MODEL = _settings(
+_MODEL_SETTINGS = _settings(
     {
         "name": _TEXT_OR_NULL,
         "max_tokens_parameter": _output_limit_name,
@@ -324,9 +325,15 @@ _MODEL = _settings(
 )
 
 
+def _model(value: Any, path: str) -> None:
+    _MODEL_SETTINGS(value, path)
+    if fault := adapter_fault(value):
+        raise ValueError(f"'{path}.adapter' is on the wrong provider: {fault}")
+
+
 def _model_or_alias(value: Any, path: str) -> None:
     if not isinstance(value, str):
-        _MODEL(value, path)
+        _model(value, path)
 
 
 _DISCOVERY = _settings(
@@ -389,7 +396,7 @@ _TOP_LEVEL: dict[str, _Check] = {
     "max_requests": _BOUNDED_INTEGER,
     "max_estimated_cost_usd": _NUMBER,
     "require_current_pricing": _FLAG,
-    "aliases": _named(_MODEL),
+    "aliases": _named(_model),
     "approvals": _LIST,
     "removals": _LIST,
 }

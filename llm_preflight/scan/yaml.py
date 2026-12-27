@@ -403,7 +403,10 @@ def yaml_hits(text: str, known: set[str]) -> Iterator[Hit]:
                     beyond = _ONE_LINE if quote else None if in_flow else column
                     yield from _yaml_value(text, offset + start, value, key, beyond)
         if value_due:  # what a value on a later line is indented beyond
-            if (at_key := _key_column(code)) is not None:
+            at_key = _key_column(code)
+            if at_key is None and shape != line:  # a key that starts in a template
+                at_key = _key_column(_without_comment(shape))
+            if at_key is not None:
                 below = at_key
             elif (bare := _NO_VALUE.fullmatch(code)) and bare["mark"]:
                 below = bare.start("mark")  # of the last marker

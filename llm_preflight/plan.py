@@ -301,6 +301,8 @@ _WIDE = re.compile(
 
 def estimate_prompt_tokens(text: str) -> int:
     """Expected input count: wide letters are one token; others are 4 chars."""
+    if not text:  # a `null` prompt is refused later, with a message
+        return 0
     other = len(_WIDE.sub("", text))
     return len(text) - other + other // 4
 

@@ -186,10 +186,12 @@ def _value_end(text: str, end: int, column: int | None) -> int:
         dash = usual.end(1)
         if dash < 0 or column is None or usual.end(1) - usual.start(1) <= column:
             return end
+    # The pattern can match nothing, so `match` never returns None.
     more = _SPACES.match(text, end).end()  # type: ignore[union-attr]
     gap = (text[end:more] + "x").splitlines()
     if len(gap) == 1 or more == len(text) or text.startswith(_NOT_TEXT, more):
         return end
+    # The pattern can match nothing, so `match` never returns None.
     line = _REST_OF_LINE.match(text, more)[0]  # type: ignore[index]
     if column is None:
         line = _FLOW_END.split(line, maxsplit=1)[0]
@@ -621,7 +623,8 @@ def _flow_hits(text: str, offset: int, key: str, closes: bool) -> Iterator[Hit]:
             end = _value_end(text, start + len(value), None)
             if end > start + len(value):
                 value = text[start:end]
-                offset = _REST_OF_ITEM.match(text, end).end()
+                # The pattern can match nothing, so `match` never returns None.
+                offset = _REST_OF_ITEM.match(text, end).end()  # type: ignore[union-attr]
             if value.casefold() not in YAML_NOT_TEXT:
                 yield Hit(start, start + len(value), value, key)
             keyed = value[-1] == ":"

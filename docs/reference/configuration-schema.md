@@ -94,7 +94,7 @@ a negative cost limit and wrong `discovery` values.
 | `require_current_pricing` | `false` | Reject a paid run when any selected direct model or OpenRouter route has unknown, undated, or stale pricing. Mock fixtures are exempt. Use `--pricing-check` for remediation before running. |
 | `aliases` | `{}` | Named model definitions. |
 | `environments` | `{}` | Named shallow config overlays selected with `--env`. |
-| `prompt_name` | — | Written by the tool into saved results and exported configs after `--prompt`. |
+| `prompt_name` | — | Written by the tool into saved results after `--prompt`. |
 
 ## `request`
 

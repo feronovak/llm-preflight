@@ -174,6 +174,8 @@ _ONE_LINE = 1 << 30  # a column no line is beyond: the value ends on its line
 _NOT_TEXT = ("#", "<", "%", "{{", "{%", "{#")
 _REST_OF_LINE = re.compile("[^\r\n\x0b\x0c\x1c-\x1e\x85\u2028\u2029]*")
 _REST_OF_ITEM = re.compile(r"[^\[\]{},'\"#]*")
+# A line, or what it holds of a value, that is only markers, anchors and tags.
+_NO_VALUE = re.compile(r"(?:[ \t]*(?:(?P<mark>[-?:])|[&!][^\s\[\]{},]*)(?!\S))+")
 
 
 def _value_end(text: str, end: int, column: int | None) -> int:
@@ -400,8 +402,11 @@ def yaml_hits(text: str, known: set[str]) -> Iterator[Hit]:
                     value = _plain_value(read, start, in_flow)
                     beyond = _ONE_LINE if quote else None if in_flow else column
                     yield from _yaml_value(text, offset + start, value, key, beyond)
-        if value_due and (at_key := _key_column(code)) is not None:
-            below = at_key
+        if value_due:  # what a value on a later line is indented beyond
+            if (at_key := _key_column(code)) is not None:
+                below = at_key
+            elif (bare := _NO_VALUE.fullmatch(code)) and bare["mark"]:
+                below = bare.start("mark")  # of the last marker
         depth = depth_after
 
 
@@ -552,9 +557,6 @@ def _plain_value(code: str, start: int, in_flow: bool) -> str:
 def _pair_values(text: str, offset: int) -> Iterator[Hit]:
     """The entries of a `{...}`, without the anchors and tags of bare ones."""
     for hit in pair_hits(text, offset, yaml=True):
-        if text[hit.start - 1] not in "\"'":
-            end = _value_end(text, hit.end, None)
-            hit = hit._replace(end=end, value=text[hit.start : end])
         rest = _DECORATED.sub("", hit.value)
         if rest == hit.value or text[hit.start - 1] in "\"'":
             yield hit
@@ -590,8 +592,9 @@ def _yaml_value(
         if names_model(key):
             yield from _pair_values(text, offset)
     elif rest:
-        # What follows a block mark is the block, not more of a plain value.
-        column = _ONE_LINE if _opens_block(rest) else column
+        # A block mark, or a marker, anchor or tag alone, starts no plain value.
+        if _opens_block(rest) or _NO_VALUE.fullmatch(rest):
+            column = _ONE_LINE
         end = _value_end(text, offset + len(rest), column)
         if (value := text[offset:end]).casefold() not in YAML_NOT_TEXT:
             yield Hit(offset, end, value, key)

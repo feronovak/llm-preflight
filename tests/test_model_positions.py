@@ -3053,10 +3053,56 @@ def test_a_value_that_goes_on_at_a_model_key_is_skipped(tmp_path, shape, gap):
         "note: gpt-4\n  deeper: 1\n",
         "note: gpt-4\n  <<: *a\n",
         "model:\n  gpt-4\nother: 1\n",
+        "models:\n  -\n    gpt-4\n  - b\n",
+        "notes:\n  -\n    gpt-4\n  - b\n",
+        "models:\n  - &a\n    gpt-4\n  - b\n",
+        "models:\n  - !!str\n    gpt-4\n  - b\n",
+        "models:\n  - -\n      gpt-4\n    - b\n",
+        "models:\n-\n  gpt-4\n- b\n",
+        "m:\n  ? a\n  :\n    gpt-4\n  ? b\n  : c\n",
+        "m:\n  ?\n    gpt-4\n  : c\n",
     ],
 )
 def test_a_whole_id_before_another_line_is_still_reported(tmp_path, text):
     assert _ids(tmp_path, "c.yaml", text) == ["gpt-4"]
+
+
+@pytest.mark.parametrize("key", ["models", "notes"])
+@pytest.mark.parametrize("first", ["-", "- # first", "- &a", "- !!str", "- -"])
+def test_each_id_below_a_lone_marker_is_reported(tmp_path, key, first):
+    pad = "      " if first == "- -" else "    "
+    text = f"{key}:\n  {first}\n{pad}gpt-4\n  {first}\n{pad}gpt-5\n"
+
+    assert _ids(tmp_path, "c.yaml", text) == ["gpt-4", "gpt-5"]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "models:\n  -\n    gpt-4\nx: 1\n",
+        "models:\n  -\n    gpt-4\n  - gpt-5\n",
+    ],
+)
+def test_a_lone_marker_is_no_value_that_goes_on(tmp_path, text):
+    report = _found(tmp_path, "c.yaml", text)
+
+    assert report["coverage"]["skipped"] == 0
+
+
+@pytest.mark.parametrize("first", ["- &a", "- !!str"])
+def test_an_anchor_or_tag_alone_does_not_take_the_id_below(tmp_path, first):
+    text = f"models:\n  {first}\n    gpt-4\n"
+
+    values = [p.value for p in scan_positions(text, ".yaml")]
+
+    assert values == [first[2:], "gpt-4"]
+
+
+@pytest.mark.parametrize("marker", ["-", "- &a", "?"])
+def test_a_value_below_a_lone_marker_that_goes_on_is_not_a_model(tmp_path, marker):
+    text = f"notes:\n  {marker}\n    gpt-4\n    is great\n"
+
+    assert _ids(tmp_path, "c.yaml", text) == []
 
 
 def test_the_rest_of_a_list_item_is_no_item(tmp_path):

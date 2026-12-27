@@ -144,7 +144,8 @@ def _prompt_selection_flag(names: list[str]) -> str:
 def _change_plan_commands(
     config: dict[str, Any], config_path: Path, environment: str | None = None
 ) -> list[str]:
-    command = f"{common.display_command()} {shlex.quote(str(config_path))}"
+    shown = redaction.redact_except_locales(str(config_path))
+    command = f"{common.display_command()} {shlex.quote(shown)}"
     flags = selection_flags({"environment": environment})
     suffix = "".join(f" {flag}" for flag in flags) + models_data_flag()
     commands = [f"{command} --doctor{suffix} --json"]

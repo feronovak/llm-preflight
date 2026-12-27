@@ -121,7 +121,8 @@ lists the choices, and for a retired or retiring one each `target_reason` gives
 its status and date and no call is `ok` or `swap_only`. It returns the object of
 `llm-preflight --audit-source PATH --json`, with secret-like strings redacted
 as in every MCP tool result, so a path segment such as `sk-demo` reads
-`[REDACTED]`. The object holds the literal model IDs in the workspace's
+`[REDACTED]`. The CLI masks such a path too; MCP also masks a locale name such
+as `sk-SK`, which the CLI keeps. The object holds the literal model IDs in the workspace's
 source files (`model` is `null` for one the bundled tables do not hold) with a
 pricing status and a retirement verdict (capped, see
 below), plus the

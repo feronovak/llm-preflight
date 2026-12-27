@@ -1699,6 +1699,7 @@ def test_a_path_that_holds_a_key_is_still_redacted(
     printed = json.dumps(result) + _body(repo)
     assert "abcdefghijk" not in printed
     assert "[REDACTED]" in printed
+    assert "gpt-5.6-luna" in (repo / where / "app.py").read_text()
 
 
 @pytest.mark.parametrize(

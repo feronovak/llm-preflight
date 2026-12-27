@@ -3,13 +3,14 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import tracemalloc
 from datetime import date
 from pathlib import Path
 
 import pytest
 
-from llm_preflight import retirements
+from llm_preflight import cli, retirements
 from llm_preflight.reporting import audit_exit_code, format_audit_source
 from llm_preflight.scan.audit import audit_source, audit_source_text
 
@@ -1037,3 +1038,88 @@ def test_files_shown_under_one_name_keep_their_own_calls(tmp_path, non_utf8_file
     audit = audit_source(tmp_path, today=TODAY)
 
     assert [site["path"] for site in audit["call_sites"]] == ["a\\xff.py"] * 2
+
+
+# Built from parts, so the secret scan stays clean.
+_KEY_NAME = "sk-" + "abcdefghijklmnop123"
+_EVERY_LIST = (
+    "import anthropic\n"
+    'client.messages.create(model="claude-3-opus", messages=[], temperature=0)\n'
+    'model = f"gpt-{tier}"\n'
+)
+_LISTS = ("references", "findings", "unresolved", "call_sites")
+
+
+def _audit_cli(monkeypatch, capsys, source, *flags):
+    monkeypatch.setattr(
+        sys, "argv", ["llm-preflight", "--audit-source", str(source), *flags]
+    )
+    try:
+        cli.main()
+        code = 0
+    except SystemExit as exc:
+        code = exc.code
+    return code, capsys.readouterr().out
+
+
+def _audited_folder(root, folder):
+    (root / folder).mkdir(parents=True)
+    (root / folder / "app.py").write_text(_EVERY_LIST)
+    return root
+
+
+@pytest.mark.parametrize("flags", [("--all",), ("--json",)], ids=["text", "json"])
+def test_audit_source_masks_a_credential_shaped_path(
+    tmp_path, monkeypatch, capsys, flags
+):
+    root = _audited_folder(tmp_path / _KEY_NAME, _KEY_NAME)
+
+    _, out = _audit_cli(monkeypatch, capsys, root, *flags)
+
+    assert _KEY_NAME not in out
+    assert "[REDACTED]/app.py" in out
+    if flags == ("--json",):
+        audit = json.loads(out)
+        assert audit["root"] == str(tmp_path / "[REDACTED]")
+        for name in _LISTS:
+            assert {item["path"] for item in audit[name]} == {"[REDACTED]/app.py"}
+
+
+@pytest.mark.parametrize("flags", [("--all",), ("--json",)], ids=["text", "json"])
+def test_audit_source_masks_a_credential_shaped_single_file(
+    tmp_path, monkeypatch, capsys, flags
+):
+    source = tmp_path / (_KEY_NAME + ".py")
+    source.write_text(_EVERY_LIST)
+
+    _, out = _audit_cli(monkeypatch, capsys, source, *flags)
+
+    assert _KEY_NAME not in out
+    assert "[REDACTED]" in out
+
+
+@pytest.mark.parametrize("flags", [("--ci",), ("--ci", "--fail-on-call-sites")])
+def test_audit_source_exit_code_is_the_same_for_a_masked_path(
+    tmp_path, monkeypatch, capsys, flags
+):
+    codes = [
+        _audit_cli(
+            monkeypatch,
+            capsys,
+            _audited_folder(tmp_path / str(index), folder),
+            *flags,
+        )[0]
+        for index, folder in enumerate(("src", _KEY_NAME))
+    ]
+
+    assert codes[0] == codes[1] != 0
+
+
+def test_audit_source_shows_a_locale_path_as_before(tmp_path, monkeypatch, capsys):
+    root = _audited_folder(tmp_path, "locales/sk-SK")
+
+    _, out = _audit_cli(monkeypatch, capsys, root, "--json")
+
+    assert {item["path"] for item in json.loads(out)["references"]} == {
+        "locales/sk-SK/app.py"
+    }

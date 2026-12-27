@@ -180,6 +180,8 @@ The draft reads types as written, so check these before you rely on it:
 - A `Field` taken out of a tuple, list or dict, by index or by unpacking
   (`F, other = PAIR`), may not be read: its alias, bounds and options are then
   missing from the rule.
+- A `Field` alias is not read when one scope binds the name both to `Field` and
+  to another callable, such as `F = Field` followed by `F = make()`.
 
 ## From a JSON Schema file
 

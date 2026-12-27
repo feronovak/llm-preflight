@@ -92,6 +92,7 @@ All notable changes to this project are documented here.
 
 ### Fixed
 
+- Breaking: the estimated and maximum cost of a plan no longer differ in the last digit between Python 3.10/3.11 and 3.12 or later, so an approval receipt recorded on one verifies on the other. Before, a cost limit equal to the maximum could also refuse the run on 3.10/3.11 only. A receipt or `retirement-pr` approval line made on Python 3.10 or 3.11 can stop matching; record it again.
 - Breaking: `--replay` no longer gives a model that `discovery` found the `adapter`, `response`, mock timings or price of a `models` entry that only shares its name. Before, such a replay could use the wrong endpoint or cost, so its result or exit code can change. See [CLI reference](docs/reference/cli.md).
 - Breaking: `--replay` now keeps the recorded settings of a `models` entry whose `provider` is empty, such as `adapter` and `api_key_env`, and takes its `headers` from the config that ran it, as for other entries. Before, a replay of such an entry with `adapter: openai_responses` and no `name` exited 2 and sent nothing; it now runs and sends its requests. With a `name`, it sent them without that key variable or those `headers`.
 - `retirement-pr` now lists a suffixed value such as `gpt-4o@20250414` under "Not changed" when the same line also holds the plain ID. It used to leave that value out.
@@ -226,6 +227,7 @@ All notable changes to this project are documented here.
 
 ### Known issues
 
+- A prompt with characters whose width differs between Python versions' Unicode data, such as newly assigned ones, can get a different estimated cost and plan hash on another version.
 - Call-site check: reads only Anthropic Messages calls in Python; no batches, raw-response calls or methods passed by reference (since 2.34.0).
 - Call-site check: with thinking on, a refused `temperature`, `top_p` or `top_k` is at most `may_break` (since 2.34.0).
 - Call-site check: effort is read only with `disabled` or `between_tools` thinking; elsewhere it is not checked (since 2.34.0).

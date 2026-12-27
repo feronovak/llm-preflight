@@ -99,6 +99,10 @@ warnings, and the text and summary of the retirement
 verdicts. A `stale` status counts as `active`. So a release that only re-dates
 rows keeps your approvals, and a changed price or retirement date voids them.
 
+The same plan has the same hash on every supported Python version. The one
+exception: a prompt with characters whose width differs between those versions'
+Unicode data can get a different estimated cost, and so a different hash.
+
 A receipt is audit evidence only. It never raises a cap, promotes a model, or
 authorizes a provider call. It is a required precondition of `migrate --run`, which is itself the authorizing act; the receipt alone starts nothing; it bounds each run, not repeated runs before it expires. A direct CLI run does not check a receipt or ask
 for separate approval; authorize the reviewed plan before invoking it.

@@ -274,7 +274,7 @@ def test_discovery_refuses_a_null_model_id(provider, settings, monkeypatch):
     _assert_refused(provider, payload, monkeypatch, **settings)
 
 
-@pytest.mark.parametrize("provider", set(DISCOVERERS) - {"typesafe"})
+@pytest.mark.parametrize("provider", sorted(set(DISCOVERERS) - {"typesafe"}))
 def test_discovery_refuses_a_row_without_an_id(provider, monkeypatch):
     row = _row(provider, "a")
     del row["name" if "name" in row else "id"]
@@ -302,6 +302,20 @@ def test_discovery_refuses_a_row_without_an_id(provider, monkeypatch):
 def test_discovery_refuses_a_wrongly_typed_field(provider, field, monkeypatch):
     payload = _listing(provider, [{**_row(provider, "a"), **field}])
     _assert_refused(provider, payload, monkeypatch)
+
+
+@pytest.mark.parametrize(
+    "settings", [{"limit": 1}, {"limit": 5, "exclude": "claude-b"}]
+)
+def test_discovery_reads_past_a_bad_name_on_a_row_it_drops(settings, monkeypatch):
+    rows = [
+        {"id": "claude-a", "display_name": "A", "created_at": "2026-02"},
+        {"id": "claude-b", "display_name": ["B"], "created_at": "2026-01"},
+    ]
+
+    models = _discover("anthropic", {"data": rows}, monkeypatch, **settings)
+
+    assert [model["model"] for model in models] == ["claude-a"]
 
 
 @pytest.mark.parametrize(

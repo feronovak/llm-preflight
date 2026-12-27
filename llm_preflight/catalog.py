@@ -524,15 +524,19 @@ def require_usable_sources(sources: list[dict[str, Any]]) -> None:
         _require_usable_source(source)
 
 
+def _malformed(provider: str) -> ValueError:
+    return ValueError(
+        f"{provider} catalog listing is malformed: the response, its model "
+        "list, a row, a model ID or another field is missing or has the wrong type"
+    )
+
+
 def _read_listing(source: dict[str, Any]) -> list[dict[str, Any]]:
     provider = source["provider"]
     try:
         models = DISCOVERERS[provider](source)
         if not all(isinstance(model["model"], str) for model in models):
             raise TypeError("a row ID is null or not a string")
-        # Pricing later keys each row on its name, so it must be hashable.
-        if any(isinstance(model.get("name"), (list, dict)) for model in models):
-            raise TypeError("a row name is a list or an object")
     except (
         AttributeError,
         KeyError,
@@ -542,10 +546,7 @@ def _read_listing(source: dict[str, Any]) -> list[dict[str, Any]]:
         json.JSONDecodeError,
         UnicodeDecodeError,
     ) as exc:
-        raise ValueError(
-            f"{provider} catalog listing is malformed: the response, its model "
-            "list, a row, a model ID or another field is missing or has the wrong type"
-        ) from exc
+        raise _malformed(provider) from exc
     return models
 
 
@@ -580,11 +581,12 @@ def discover_models(source: dict[str, Any]) -> list[dict[str, Any]]:
         )
         if key in source
     }
+    models = models[: int(source["limit"])]
+    # Pricing keys each kept row on its name, so it must be hashable.
+    if any(isinstance(model.get("name"), (list, dict)) for model in models):
+        raise _malformed(source["provider"])
     return resolve_pricing(
-        [
-            classify_catalog_model({**model, **inherited})
-            for model in models[: int(source["limit"])]
-        ]
+        [classify_catalog_model({**model, **inherited}) for model in models]
     )["models"]
 
 

@@ -363,6 +363,88 @@ def test_hosted_search_makes_cost_unknown(model, provider_options):
     )
 
 
+# The ways a route reaches OpenRouter.
+OPENROUTER_ROUTES = [
+    {"provider": "openrouter"},
+    {"base_url": "https://openrouter.ai/api/v1"},
+    {"base_url": "https://eu.OpenRouter.ai./api/v1"},
+]
+
+
+@pytest.mark.parametrize("route", OPENROUTER_ROUTES)
+@pytest.mark.parametrize(
+    "model_id",
+    [
+        "vendor/model:online",
+        "vendor/model:nitro",
+        "vendor/model:free:nitro",
+        "vendor/model:nitro:free",
+        "vendor/model:NITRO",
+        "vendor/model:Online",
+    ],
+)
+def test_openrouter_suffix_makes_cost_unknown(route, model_id):
+    _assert_cost_unknown(_config({"max_output_tokens": 10}, model=model_id, **route))
+
+
+@pytest.mark.parametrize(
+    "model",
+    [
+        {"provider": "openrouter", "model": "vendor/model"},
+        {"provider": "openrouter", "model": "vendor/nitro"},
+        {"provider": "openrouter", "model": "vendor/model:free"},
+        {"model": "vendor/model:nitro"},
+        {"model": "vendor/model:online", "base_url": "https://notopenrouter.ai/v1"},
+    ],
+)
+def test_other_models_and_hosts_keep_a_known_cost(model):
+    assert _maximum({}, **model) is not None
+
+
+@pytest.mark.parametrize("route", OPENROUTER_ROUTES)
+@pytest.mark.parametrize("provider_options", [{}, {"service_tier": "priority"}])
+def test_an_owner_priority_price_covers_nitro(route, provider_options):
+    assert (
+        _maximum(
+            {"provider_options": provider_options},
+            model="vendor/model:nitro",
+            pricing_metadata={"service_tier": "priority"},
+            **route,
+        )
+        is not None
+    )
+
+
+@pytest.mark.parametrize(
+    "priced,provider_options",
+    [
+        ("flex", {}),
+        ("flex", {"service_tier": "flex"}),
+        ("priority", {"service_tier": "default"}),
+        ("default", {}),
+        ("default", {"service_tier": "default"}),
+    ],
+)
+def test_a_price_for_another_tier_does_not_cover_nitro(priced, provider_options):
+    _assert_cost_unknown(
+        _config(
+            {"max_output_tokens": 10, "provider_options": provider_options},
+            provider="openrouter",
+            model="vendor/model:nitro",
+            pricing_metadata={"service_tier": priced},
+        )
+    )
+
+
+def test_a_refusal_names_the_nitro_suffix():
+    config = _config(
+        {"max_output_tokens": 10}, provider="openrouter", model="vendor/model:nitro"
+    )
+
+    with pytest.raises(ValueError, match="the :nitro model suffix"):
+        check_budget(config)
+
+
 def test_a_switched_off_search_leaves_the_cost_known():
     options = {"enable_search": False, "tools": [], "plugins": []}
 

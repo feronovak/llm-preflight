@@ -439,4 +439,5 @@ whole run. Remove the setting or use an allowed value.
 On routes that do not refuse it, a `service_tier`, `serviceTier` or `speed` that
 is not standard is sent, but the cost is unknown unless
 `pricing_metadata.service_tier` names it. A price declared for such a tier is
-used only for requests that send that tier. See [pricing and safety](../guides/pricing-and-safety.md).
+used only for requests that send that tier. The `:nitro` suffix on an OpenRouter
+model counts as asking for `priority`. See [pricing and safety](../guides/pricing-and-safety.md).

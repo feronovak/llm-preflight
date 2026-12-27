@@ -187,6 +187,9 @@ _MARKER = re.compile(r"[-?](?!\S)")
 _BLANKS = re.compile(r"[ \t]*")
 # In a line with its templates as letters: only templates, then a list marker.
 _TEMPLATED_MARKER = re.compile(r"[ \t?-]*x[x \t?-]*(?<!\S)[-?][ \t]*")
+# Where a walk over the start of a line stands: the position, the column there,
+# that of the first template and that of the last marker.
+_Walk = tuple[int, int, int | None, int | None]
 
 
 def _due_columns(
@@ -196,26 +199,37 @@ def _due_columns(
     end: int,
     starts: list[int],
     ends: list[int],
+    walked: dict[int, _Walk],
 ) -> tuple[int, int]:
     """What the value below a line is indented beyond, where text and an item follow.
 
     A template that leads the line may be the start of its key, or a control tag
     that leaves no text. A further line of text is beyond the first of the two
     columns; one that is a list item is beyond the key without the template.
+
+    `walked` holds, for a template that goes on past a line, where the walk to it
+    stood, so that the lines inside it do not walk there again.
     """
     index = bisect_right(ends, offset)
     position = offset
-    # A line that starts in a template goes on from the line that opens it.
-    while index < len(starts) and starts[index] < position:
-        position = lines[bisect_left(lines, (starts[index] + 1, "")) - 1][0]
-        index = bisect_right(ends, position)
     column = 0  # without the templates
     first = marker = None  # the column of the first template and the last marker
+    # A line that starts in a template goes on from the line that opens it.
+    while index < len(starts) and starts[index] < position:
+        if index in walked:
+            position, column, first, marker = walked[index]
+        else:
+            position = lines[bisect_left(lines, (starts[index] + 1, "")) - 1][0]
+        index = bisect_right(ends, position)
+    last = bisect_right(ends, end)  # the template that goes on past this line
+    open_at = starts[last] if last < len(starts) and starts[last] < end else None
     while True:
         # The pattern can match nothing, so `match` never returns None.
         blanks = _BLANKS.match(text, position).end()  # type: ignore[union-attr]
         column, position = column + blanks - position, blanks
         if index < len(starts) and starts[index] == position:
+            if position == open_at:
+                walked[index] = position, column, first, marker
             first = column if first is None else first
             position, index = ends[index], index + 1
         elif position < end and _MARKER.match(text, position):
@@ -223,6 +237,8 @@ def _due_columns(
             column, position = column + 1, position + 1
         else:
             break
+    if open_at is not None and position < open_at:  # it stopped short of it
+        walked[last] = position, column, first, marker
     if marker is not None and position >= end:
         column = marker
     return column if first is None else first, column
@@ -287,6 +303,7 @@ def yaml_hits(text: str, known: set[str]) -> Iterator[Hit]:
     scalar: int | None = None  # indent that the rest of a scalar is beyond
     block_scalar = False  # whether that scalar is a block, which may hold `a: b`
     env: tuple[int, int, str] | None = None  # column, line and model `name:`
+    walked: dict[int, _Walk] = {}  # see `_due_columns`
     # Flows and strings are followed without templates; keys are read with them.
     shapes, starts, ends = _without_templates(text)
     closing = _LastEnds(shapes)
@@ -468,11 +485,11 @@ def yaml_hits(text: str, known: set[str]) -> Iterator[Hit]:
                     below, item_below = bare.start("mark"), 0
             elif not depth and not depth_after:  # after a template, or in brackets
                 below, item_below = _due_columns(
-                    text, lines, offset, offset + len(code), starts, ends
+                    text, lines, offset, offset + len(code), starts, ends, walked
                 )
         elif shape != line and _TEMPLATED_MARKER.fullmatch(shape):
             _, item_below = _due_columns(
-                text, lines, offset, offset + len(code), starts, ends
+                text, lines, offset, offset + len(code), starts, ends, walked
             )
         depth = depth_after
 

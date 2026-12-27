@@ -3206,6 +3206,12 @@ def test_retirement_pr_leaves_a_value_that_goes_on(tmp_path, text):
         (lambda size: "- {{ x\r}}:\r    gpt-4\r- b\r" * size, 4_000),
         (lambda size: "{{ a\n}} " * size + "k:\n  gpt-4\n", 20_000),
         (lambda size: "{{ x }}" + " -" * size + "\n  gpt-4\n", 40_000),
+        (lambda size: "&{{ a\n" + "}}: &{{ a\n" * size + "}}:\n  gpt-4\n", 1_000),
+        (lambda size: "!{{ a\n" + "}}: !{{ a\n" * size + "}}:\n  gpt-4\n", 1_000),
+        (
+            lambda size: "&{{ a\n" + "}} {{ b\n}}: &{{ a\n" * size + "}}:\n  gpt-4\n",
+            1_000,
+        ),
     ],
     ids=[
         "many-values",
@@ -3219,6 +3225,9 @@ def test_retirement_pr_leaves_a_value_that_goes_on(tmp_path, text):
         "two-line-keys-with-cr",
         "chained-openers",
         "markers-after-a-template",
+        "anchors-between-templates",
+        "tags-between-templates",
+        "anchors-on-every-other-line",
     ],
 )
 def test_values_that_go_on_take_linear_time(tmp_path, assert_linear_time, build, size):

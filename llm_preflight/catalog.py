@@ -487,6 +487,14 @@ DISCOVERERS = {
 }
 
 
+def _require_base_url(source: dict[str, Any]) -> None:
+    provider = source.get("provider")
+    if provider in DISCOVERERS and "base_url" not in _base(source):
+        raise ValueError(
+            f"discovery source for provider {provider!r} requires base_url"
+        )
+
+
 def discover_models(source: dict[str, Any]) -> list[dict[str, Any]]:
     provider = source.get("provider")
     if provider not in DISCOVERERS:
@@ -495,15 +503,15 @@ def discover_models(source: dict[str, Any]) -> list[dict[str, Any]]:
         raise ValueError("every discovery source requires a positive 'limit'")
     if "[REDACTED]" in str(source.get("base_url")):
         raise ValueError("base_url is masked; copy the route from your config")
+    _require_base_url(source)
     route = _base(source)
-    if "base_url" in route:
-        try:
-            url_host(str(route["base_url"]))
-        except ValueError as exc:
-            raise ValueError(
-                f"{provider} discovery has a base_url that cannot be used: {exc}"
-            ) from None
-        require_https_for_credentials(route, route["base_url"])
+    try:
+        url_host(str(route["base_url"]))
+    except ValueError as exc:
+        raise ValueError(
+            f"{provider} discovery has a base_url that cannot be used: {exc}"
+        ) from None
+    require_https_for_credentials(route, route["base_url"])
     models = DISCOVERERS[provider](source)
     include = source.get("include")
     exclude = source.get("exclude")
@@ -595,7 +603,11 @@ def resolve_models(
     kept: dict[tuple[str, str], dict[str, Any]] = {}
     for model in models:
         kept.setdefault((_provider_of(model), model["model"]), model)
-    for source in config.get("discovery", []):
+    sources = config.get("discovery", [])
+    # All sources first: a refusal must not follow a request to an earlier one.
+    for source in sources:
+        _require_base_url(source)
+    for source in sources:
         for row in discover_models(source):
             identity = (_provider_of(row), row["model"])
             if identity in kept:

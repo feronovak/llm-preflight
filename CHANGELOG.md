@@ -93,6 +93,7 @@ All notable changes to this project are documented here.
 
 ### Fixed
 
+- A `discovery` source with no `base_url` whose provider has no default one, such as `openai_compatible`, now exits 2 with one error line that names `base_url`, and sends nothing. `--catalog` does the same, and `--doctor` reports a failed check (exit 1). Before, these ended in a `KeyError` traceback, after any earlier source had been read.
 - Breaking: `--replay` no longer gives a model that `discovery` found the `adapter`, `response`, mock timings or price of a `models` entry that only shares its name. Before, such a replay could use the wrong endpoint or cost, so its result or exit code can change. See [CLI reference](docs/reference/cli.md).
 - Breaking: `--replay` now keeps the recorded settings of a `models` entry whose `provider` is empty, such as `adapter` and `api_key_env`, and takes its `headers` from the config that ran it, as for other entries. Before, a replay of such an entry with `adapter: openai_responses` and no `name` exited 2 and sent nothing; it now runs and sends its requests. With a `name`, it sent them without that key variable or those `headers`.
 - `retirement-pr` now lists a suffixed value such as `gpt-4o@20250414` under "Not changed" when the same line also holds the plain ID. It used to leave that value out.

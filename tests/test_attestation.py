@@ -3837,7 +3837,7 @@ def test_gate_cannot_decide_on_a_link_to_a_target_it_may_not_reach(
     assert "results/latest cannot be checked" in report["why"]
 
 
-@pytest.mark.parametrize("given", ["results", "results/closed"])
+@pytest.mark.parametrize("given", ["results", "results/closed", "alias"])
 @pytest.mark.parametrize("entry", ["plain-file", "inside-link"])
 def test_gate_cannot_decide_on_any_entry_in_a_folder_it_cannot_enter(
     monkeypatch, capsys, tmp_path, entry, given
@@ -3850,6 +3850,7 @@ def test_gate_cannot_decide_on_any_entry_in_a_folder_it_cannot_enter(
             (locked / name).write_text("notes")
         else:
             (locked / name).symlink_to("..")
+    (tmp_path / "alias").symlink_to(locked)
     _locked(locked, 0o444)
     try:
         code, report = _gate(
@@ -3924,9 +3925,10 @@ def test_gate_names_each_problem_once_when_records_folders_overlap(
     (tmp_path / "shared").mkdir()
     (sub / "latest").symlink_to(tmp_path / "shared")
     (sub / "gone.preflight.json").symlink_to("missing")
+    (tmp_path / "current").symlink_to(sub / "closed")
     _locked(sub / "closed", 0)
     try:
-        code, report = _gate(monkeypatch, capsys, "--records", *given)
+        code, report = _gate(monkeypatch, capsys, "--records", *given, "current")
     finally:
         (sub / "closed").chmod(0o700)
 

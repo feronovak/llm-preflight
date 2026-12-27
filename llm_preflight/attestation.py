@@ -61,6 +61,7 @@ PREDICATE_TYPE = "https://in-toto.io/attestation/test-result/v0.1"
 RECORD_SUFFIX = ".preflight.json"
 _UNFOLLOWED_LINK = "it is a link the gate does not follow"
 _UNENTERED_FOLDER = "it can be listed but not entered"
+_UNLISTED_FOLDER = "it cannot be listed"
 DEFAULT_MAX_AGE_DAYS = 30
 # A record is untrusted input: one larger or deeper than any attest writes is
 # refused before it can exhaust memory or the stack.
@@ -1492,7 +1493,7 @@ def _record_files(
                     found.append((Path(folder), _UNENTERED_FOLDER))
             files.sort()
             found += [
-                (Path(exc.filename), f"it cannot be listed ({exc.strerror})")
+                (Path(exc.filename), f"{_UNLISTED_FOLDER} ({exc.strerror})")
                 for exc in unlisted
             ]
         elif os.path.isfile(path):
@@ -1515,7 +1516,11 @@ def _record_files(
     # Folders given to --records can overlap; name each problem once.
     named: dict[tuple[str, str | None], tuple[Path, str | None]] = {}
     for path, error in found:
-        place = os.path.join(os.path.realpath(path.parent), path.name)
+        # A folder is the same however it is spelled; a link is named where it is.
+        if error and error.startswith((_UNENTERED_FOLDER, _UNLISTED_FOLDER)):
+            place = os.path.realpath(path)
+        else:
+            place = os.path.join(os.path.realpath(path.parent), path.name)
         named.setdefault((place, error), (path, error))
     return list(named.values())
 

@@ -463,6 +463,9 @@ def _adds_default_tier(model: dict[str, Any], options: dict[str, Any]) -> bool:
 
 def unpriced_tier_settings(model: dict[str, Any], options: dict[str, Any]) -> list[str]:
     """The settings that ask for a tier the model's price was not read for."""
+    # An OpenRouter preset's `provider` settings, unseen here, can pick a tier.
+    if on_openrouter(model) and "@preset/" in str(model.get("model")).lower():
+        return ["the @preset/ model ID"]
     sent = sent_provider_options(model, options)
     # An owner names the tier their own price was read for.
     priced = (model.get("pricing_metadata") or {}).get("service_tier")

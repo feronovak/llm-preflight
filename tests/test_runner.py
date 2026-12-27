@@ -4495,3 +4495,29 @@ def test_nitro_report_also_names_the_provider_field(monkeypatch):
     cost = next(line for line in lines if line.startswith("- Estimated cost:"))
     assert "`:nitro` model suffix" in cost
     assert "`provider.order` or `provider.only`" in cost
+
+
+def test_preset_result_is_never_complete(monkeypatch):
+    result, sent = _run_over_stubbed_transport(
+        monkeypatch,
+        model={"provider": "openrouter", "model": "vendor/model@preset/x"},
+    )
+
+    model = result["models"][0]
+    assert sent[0]["model"] == "vendor/model@preset/x"
+    assert result["cost_confidence"] == "unknown"
+    assert model["summary"]["estimated_cost_usd"] is None
+    assert all(sample["unpriced_tier"] for sample in model["samples"])
+
+
+def test_preset_is_refused_under_a_cost_limit():
+    model = {
+        "provider": "openrouter",
+        "model": "@preset/x",
+        "input_cost_per_million": 1,
+        "output_cost_per_million": 2,
+    }
+    config = {"prompt": "hi", "max_estimated_cost_usd": 1, "models": [model]}
+
+    with pytest.raises(ValueError, match="because of the @preset/ model ID"):
+        check_budget(config)

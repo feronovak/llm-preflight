@@ -2679,7 +2679,9 @@ _OWN = ("input_cost_per_million", "output_cost_per_million")
 _SET_OWN = "set input_cost_per_million and output_cost_per_million"
 _REMOVE_LIMIT = "remove the last limit"
 _REFRESH = "refresh the OpenRouter catalog price"
-_REVIEW = "add a reviewed direct-provider price override or update the official snapshot"
+_REVIEW = (
+    "add a reviewed direct-provider price override or update the official snapshot"
+)
 _FILL_TIERS = (
     "replace each null input_cost_per_million and output_cost_per_million "
     "in pricing_tiers with a rate"
@@ -2702,9 +2704,8 @@ def _routed(route, prices):
 
 
 def _coverage(model, today=_TODAY):
-    return pricing_coverage_report(
-        [model], today=today, require_current_pricing=True
-    )["models"][0]
+    report = pricing_coverage_report([model], today, require_current_pricing=True)
+    return report["models"][0]
 
 
 def _after_null_tiers(own, limited):

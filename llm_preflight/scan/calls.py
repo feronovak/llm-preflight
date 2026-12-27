@@ -495,12 +495,15 @@ class _Scopes:
             written = parent if parent.values[0] is use else None
         elif isinstance(parent, ast.BinOp) and isinstance(parent.op, ast.BitOr):
             written = parent.right
-        elif not isinstance(outer, ast.Call):
-            return None
         elif isinstance(parent, ast.Attribute) and parent.attr == "copy":
-            copy = outer
-        elif isinstance(parent, ast.keyword) and dotted_name(outer.func) == "dict":
-            copy, written = outer, outer if outer.keywords[0] is parent else None
+            # A method that is not called here stands for the copies it will make.
+            copy = outer if getattr(outer, "func", None) is parent else parent
+        elif (
+            isinstance(parent, ast.keyword)
+            and isinstance(outer, ast.Call)
+            and dotted_name(outer.func) == "dict"
+        ):
+            copy = outer  # a key it names again raises, so none is written anew
         else:
             return None
         entries = _entries(written) if written else None
@@ -547,6 +550,9 @@ class _Scopes:
         else:
             # Returned, copied or changed by a method, it is out of sight.
             hidden = isinstance(user, ast.Return | ast.Dict | ast.Attribute)
+            hidden |= isinstance(getattr(user, "op", None), ast.BitOr)
+            if isinstance(user, ast.keyword):  # `**item` hands over what it holds
+                hidden = not _only_reads(self.parents[user])
             kept = not hidden and self._keeps(item)
         if kept:
             return set()

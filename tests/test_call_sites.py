@@ -2821,9 +2821,8 @@ def test_a_dict_copy_that_cannot_reach_the_messages_keeps_the_break(tmp_path, us
     [
         "kw = {**BASE, 'messages': []}\nsend(kw)",
         "kw = BASE | {'messages': []}\nsend(kw)",
-        "kw = dict(**BASE, messages=[])\nsend(kw)",
     ],
-    ids=["spread", "union", "dict call"],
+    ids=["spread", "union"],
 )
 def test_an_entry_a_dict_copy_writes_anew_keeps_its_break(tmp_path, body):
     site = _based(tmp_path, body)
@@ -2864,6 +2863,48 @@ def test_a_change_through_a_dict_copy_reaches_an_extra_body(tmp_path):
     )
 
     assert _effects(site)["thinking_type"] == "may_break"
+
+
+NESTED_COPIES = {
+    "union": "eb = kw['extra_body'] | {}",
+    "union on the right": "eb = {} | kw['extra_body']",
+    "dict call": "eb = dict(**kw['extra_body'])",
+    "handed on": "send(**kw['extra_body'])",
+}
+
+
+@pytest.mark.parametrize("copy", NESTED_COPIES.values(), ids=list(NESTED_COPIES))
+def test_a_dict_copied_out_of_a_dict_copy_is_never_a_certain_break(tmp_path, copy):
+    site = _judged(
+        tmp_path,
+        "BASE = {'extra_body': {'thinking': "
+        "{'type': 'enabled', 'budget_tokens': 2000}}}\n"
+        f"kw = BASE.copy()\n{copy}\neb['thinking']['type'] = 'adaptive'\n"
+        f"{SEND_BASE}",
+    )
+
+    assert _effects(site)["thinking_type"] == "may_break"
+
+
+BOUND_COPIES = {
+    "stored": "make = BASE.copy\nmake()['messages'].pop()",
+    "handed on": "d = defaultdict(BASE.copy)\nd['x']['messages'].pop()",
+    "keyword": "d = build(factory=BASE.copy)",
+}
+
+
+@pytest.mark.parametrize("body", BOUND_COPIES.values(), ids=list(BOUND_COPIES))
+def test_a_copy_method_that_is_not_called_is_never_a_certain_break(tmp_path, body):
+    site = _based(tmp_path, body)
+
+    assert _effects(site) == {"assistant_prefill": "may_break"}
+
+
+@pytest.mark.parametrize("use", ["print(BASE.copy)", "make = BASE.copy"])
+def test_a_copy_method_that_cannot_reach_the_messages_keeps_the_break(tmp_path, use):
+    site = _based(tmp_path, use)
+
+    assert _effects(site) == {"assistant_prefill": "breaks"}
 
 
 def test_a_change_through_a_dict_copy_reaches_a_nested_argument(tmp_path):

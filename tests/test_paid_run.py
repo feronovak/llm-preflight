@@ -430,7 +430,9 @@ def test_discovery_is_read_once(monkeypatch, tmp_path):
         return [{**MODEL, "model": f"found-{len(reads)}"}]
 
     monkeypatch.setattr("llm_preflight.catalog.discover_models", discover)
-    config = _config(models=[], discovery=[{"provider": "mock"}], max_requests=12)
+    config = _config(
+        models=[], discovery=[{"provider": "openai", "limit": 1}], max_requests=12
+    )
 
     result, _path = runner.paid_run(config, tmp_path)
 
@@ -494,7 +496,9 @@ def test_mcp_run_checks_and_runs_one_discovery(monkeypatch, tmp_path):
 
     monkeypatch.setattr("llm_preflight.catalog.discover_models", discover)
     monkeypatch.setattr(client.OpenAICompatibleClient, "run", MockClient.run)
-    config = _config(models=[], discovery=[{"provider": "openai"}], max_requests=2)
+    config = _config(
+        models=[], discovery=[{"provider": "openai", "limit": 1}], max_requests=2
+    )
     config["repetitions"] = 1
     (tmp_path / "benchmark.json").write_text(json.dumps(config))
 

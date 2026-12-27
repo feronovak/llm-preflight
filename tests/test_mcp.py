@@ -4112,7 +4112,6 @@ def test_no_key_leaves_for_a_custom_host_before_the_question(
     tmp_path, monkeypatch, provider
 ):
     sent = []
-    monkeypatch.setattr(catalog, "require_https_for_credentials", lambda *_: None)
     monkeypatch.setattr(catalog, "require_http_url", lambda *_: None)
     monkeypatch.setattr(
         catalog, "open_public_url", lambda request, **_: sent.append(request)
@@ -4395,6 +4394,50 @@ def test_confirmed_run_refuses_another_key_variable(
 
     assert f"{provider} would send the variable '{name}'" in error
     assert f"--allow-key-env {name}" in error
+    assert sent == []
+
+
+@pytest.mark.parametrize(
+    ("provider", "route"),
+    [
+        ("openai_compatible", {}),
+        ("acme", {"adapter": "openai_responses"}),
+        ("mock", {"adapter": "openai_responses"}),
+    ],
+)
+def test_key_refusal_says_the_provider_has_no_default_variable(
+    tmp_path, sent, provider, route
+):
+    entry = _entry(
+        "models",
+        provider=provider,
+        api_key_env="TEAM_KEY",  # pragma: allowlist secret
+        base_url="https://api.example.com/v1",
+        **route,
+    )
+    _paid_config(tmp_path, **entry)
+
+    error = _refusal(_paid_call(tmp_path, arguments=_CONFIRMED))
+
+    assert (
+        f"{provider} would send the variable 'TEAM_KEY', but {provider} has no "
+        "default key variable" in error
+    )
+    assert "(any)" not in error
+    assert "--allow-key-env TEAM_KEY" in error
+    assert sent == []
+
+
+def test_key_refusal_names_the_providers_default_variable(tmp_path, sent):
+    name = "TEAM_KEY"  # pragma: allowlist secret
+    _paid_config(tmp_path, **_entry("models", provider="openai", api_key_env=name))
+
+    error = _refusal(_paid_call(tmp_path, arguments=_CONFIRMED))
+
+    assert (
+        "openai would send the variable 'TEAM_KEY', not its own (OPENAI_API_KEY)"
+        in error
+    )
     assert sent == []
 
 
@@ -4862,6 +4905,24 @@ def test_run_preflight_refuses_a_discovery_source_with_no_base_url(
     assert "requires base_url" in result["content"][0]["text"]
     assert sent == []
     assert not (tmp_path / "results").exists()
+
+
+def test_run_preflight_reads_no_source_when_a_later_one_is_refused(
+    tmp_path, monkeypatch
+):
+    sources = [
+        {"provider": "openai", "limit": 1, "api_key_env": None},
+        {"provider": "openai", "limit": 0},
+    ]
+    _paid_config(tmp_path, discovery=sources)
+    sent: list = []
+    monkeypatch.setattr(catalog, "open_public_url", lambda *a, **k: sent.append(1))
+
+    result = _paid_call(tmp_path, arguments={"confirm_paid_run": True})
+
+    assert result["isError"] is True
+    assert "positive 'limit'" in result["content"][0]["text"]
+    assert sent == []
 
 
 NO_ROUTE_REFUSAL = "model 'bad' requires base_url for provider 'openai_compatible'"

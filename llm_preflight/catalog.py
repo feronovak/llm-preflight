@@ -6,7 +6,7 @@ import urllib.parse
 import urllib.request
 from collections.abc import Callable
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, cast
 
 from .client import GEMINI_4_MODELS, PROVIDER_DEFAULTS
 from .model_data import is_rate, is_token_limit
@@ -370,13 +370,81 @@ def _gemini(source: dict[str, Any]) -> list[dict[str, Any]]:
 _TIME_CONDITIONS = frozenset({"utc_start", "utc_end", "utc_days"})
 
 
+_DAYS = frozenset(
+    ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+)
+_HOUR_MINUTES = 60
+_DAY_MINUTES = 24 * _HOUR_MINUTES
+_WEEK_MINUTES = 7 * _DAY_MINUTES
+_LAST_CLOCK = 2400
+# The prices an hour-of-day entry may change that a cost is read from.
+_HOURLY_PRICES = ("prompt", "completion", "request", "input_cache_write")
+
+
+def _minute_of_day(clock: Any) -> int | None:
+    """A listing's whole-number HHMM clock value in minutes; None when unreadable."""
+    if type(clock) is not int or not 0 <= clock <= _LAST_CLOCK:
+        return None
+    hour, minute = divmod(clock, 100)
+    return hour * _HOUR_MINUTES + minute if minute < _HOUR_MINUTES else None
+
+
+def _weekly_minutes(entry: dict[str, Any]) -> int | None:
+    """Minutes a week that an hour-of-day entry covers; None when unreadable."""
+    days = entry.get("utc_days", sorted(_DAYS))
+    if (
+        not isinstance(days, list)
+        or not all(isinstance(day, str) and day in _DAYS for day in days)
+        or ("utc_start" in entry) != ("utc_end" in entry)
+    ):
+        return None
+    start = _minute_of_day(entry.get("utc_start", 0))
+    end = _minute_of_day(entry.get("utc_end", 0))
+    if start is None or end is None:
+        return None
+    # An end at or before the start is on the next day.
+    return len(set(days)) * ((end - start) % _DAY_MINUTES or _DAY_MINUTES)
+
+
+def _at_dearest_hour(pricing: dict[str, Any]) -> tuple[dict[str, Any], bool] | None:
+    """`pricing` at the dearest listed rates, and whether it lists any hour.
+
+    The base prices are those of the hour the listing is read. None when the
+    hour entries cannot prove the dearest rate: they must cover the week and
+    each state the same prices.
+    """
+    overrides = pricing.get("overrides")
+    hours = [
+        entry
+        for entry in (overrides if isinstance(overrides, list) else [])
+        if isinstance(entry, dict)
+        and (conditions := entry.keys() - pricing.keys())
+        and conditions <= _TIME_CONDITIONS
+    ]
+    if not hours:
+        return pricing, False
+    minutes = [_weekly_minutes(entry) for entry in hours]
+    if None in minutes or sum(cast(list[int], minutes)) != _WEEK_MINUTES:
+        return None
+    dearest = dict(pricing)
+    for key in _HOURLY_PRICES:
+        stated = [entry[key] for entry in hours if key in entry]
+        if not stated:
+            continue
+        rates = [_number(value) for value in (pricing.get(key), *stated)]
+        if len(stated) != len(hours) or None in rates:
+            return None
+        dearest[key] = max(cast(list[float], rates))
+    return dearest, True
+
+
 def _prices_by_prompt_size(
     pricing: dict[str, Any],
 ) -> list[tuple[int, dict[str, Any]]] | None:
     """The `pricing.overrides` entries by prompt size, smallest first.
 
     An entry's conditions are its keys that the base `pricing` lacks. Entries
-    for hours of the day only are skipped. None when an entry cannot be read.
+    for hours of the day only are skipped: `_at_dearest_hour` reads them. None when an entry cannot be read.
     """
     overrides = pricing.get("overrides")
     if overrides is None:
@@ -455,15 +523,19 @@ def _with_dearer_write_rates(
 
 
 def _prompt_size_tiers(
-    pricing: dict[str, Any], *, adds_input: bool
+    pricing: dict[str, Any], *, adds_input: bool, by_hour: bool
 ) -> list[dict[str, Any]] | None:
     """`pricing_tiers` for the listed prices by prompt size.
 
-    Empty when the listing states none, None when they cannot be read.
+    Empty when the listing states none, None when they cannot be read. A
+    model priced by hour always has tiers, so that a cached rate saved on it
+    does not apply and a refresh replaces them.
     """
     sizes = _prices_by_prompt_size(pricing)
-    if not sizes:
-        return None if sizes is None else []
+    if sizes is None:
+        return None
+    if not (sizes or by_hour):
+        return []
     rows = [_token_rates(pricing, adds_input=adds_input)]
     # A price key an entry leaves out keeps the base price.
     rows += [
@@ -471,14 +543,17 @@ def _prompt_size_tiers(
     ]
     tiers: list[dict[str, Any]] = []
     for index, rates in enumerate(rows):
-        if rates is None:
+        if rates is None or rows[0] is None:
             return None
+        if by_hour:
+            # A long prompt's rate is never below the dearest hour's.
+            rates = {key: max(rate, rows[0][key]) for key, rate in rates.items()}
         limit = {"up_to_input_tokens": sizes[index][0]} if index < len(sizes) else {}
         # No cached rate is read: a long cached prompt costs the tier's input
         # rate, not a cached rate saved on the model.
         cached = (
             {"cached_input_cost_per_million": rates["input_cost_per_million"]}
-            if index
+            if index or by_hour
             else {}
         )
         tiers.append({**limit, **rates, **cached})
@@ -501,14 +576,15 @@ def _openrouter(source: dict[str, Any]) -> list[dict[str, Any]]:
     result = []
     for item in _listing_rows(payload, "data"):
         parameters = item.get("supported_parameters") or []
-        pricing = item.get("pricing") or {}
+        # No price at all when the hours of the day cannot be read.
+        pricing, by_hour = _at_dearest_hour(item.get("pricing") or {}) or ({}, False)
         prompt_price = _number(pricing.get("prompt"))
         completion_price = _number(pricing.get("completion"))
         # With a fee per request, token prices alone would understate the cost.
         if _number(pricing.get("request") or 0) != 0:
             prompt_price = completion_price = None
         adds_input = lists_write_storage_only(item["id"])
-        tiers = _prompt_size_tiers(pricing, adds_input=adds_input)
+        tiers = _prompt_size_tiers(pricing, adds_input=adds_input, by_hour=by_hour)
         if tiers is None or _write_price_unreadable(pricing):
             prompt_price = completion_price = None
         architecture = item.get("architecture") or {}

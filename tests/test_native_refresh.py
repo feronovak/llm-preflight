@@ -1964,3 +1964,72 @@ def test_gpt_6_3_chat_provider_options_cannot_replace_planned_identity(adapter, 
     options = {"provider_options": {"openai": {field: "override"}}}
     with pytest.raises(ValueError, match="cannot override"):
         validate_native_request_options(config, options)
+
+
+NATIVE_TEXT_PROVIDERS = [
+    "moonshot",
+    "minimax",
+    "mistral",
+    "meta",
+    "cohere",
+    "foundry",
+    "bedrock",
+]
+FUNCTIONS = [{"name": "lookup", "parameters": {"type": "object"}}]
+
+
+def native_model(provider):
+    model = {"provider": provider, "model": "fixture-model"}
+    if provider == "foundry":
+        model["base_url"] = "https://fixture.services.ai.azure.com/openai/v1"
+    if provider == "bedrock":
+        model["base_url"] = "https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1"
+    return model
+
+
+def refusal(model, provider_options):
+    with pytest.raises(ValueError) as raised:
+        validate_native_request_options(model, {"provider_options": provider_options})
+    return str(raised.value)
+
+
+@pytest.mark.parametrize("provider", NATIVE_TEXT_PROVIDERS)
+@pytest.mark.parametrize("form", ["flat", "all", "provider"])
+def test_native_text_routes_refuse_functions_like_tools(provider, form):
+    def options(key):
+        settings = {key: FUNCTIONS}
+        if form == "flat":
+            return settings
+        return {provider if form == "provider" else form: settings}
+
+    model = native_model(provider)
+    assert refusal(model, options("functions")) == refusal(model, options("tools"))
+
+
+@pytest.mark.parametrize("provider", NATIVE_TEXT_PROVIDERS)
+@pytest.mark.parametrize("value", [[], None])
+def test_native_text_routes_refuse_functions_by_presence(provider, value):
+    message = refusal(native_model(provider), {"functions": value})
+    assert message == "native text preflight does not execute tools or hosted retrieval"
+
+
+@pytest.mark.parametrize("provider", NATIVE_TEXT_PROVIDERS)
+def test_native_text_routes_refuse_functions_before_any_request(monkeypatch, provider):
+    sent = []
+    monkeypatch.setattr(
+        "llm_preflight.client.open_public_url",
+        lambda request, timeout: sent.append(request),
+    )
+    monkeypatch.setenv("FIXTURE_KEY", "fixture-key")
+    options = {"provider_options": {"functions": FUNCTIONS}}
+    model = native_model(provider)
+    model["api_key_env"] = "FIXTURE_KEY"  # pragma: allowlist secret
+    sample = create_client(model, 10).run("hi", options)
+    assert sample["ok"] is False
+    assert "does not execute tools" in sample["error"]
+    assert sent == []
+
+
+def test_native_text_routes_ignore_functions_in_another_section():
+    options = {"provider_options": {"openai": {"functions": FUNCTIONS}}}
+    validate_native_request_options(native_model("mistral"), options)

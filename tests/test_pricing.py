@@ -2610,7 +2610,8 @@ _REVIEWED = {"source": "user override", "as_of": "2026-08-14"}
 
 
 def _reviewed_coverage(prices):
-    model = _own_model(**{**dict.fromkeys(_RATES), **prices})
+    unpriced = {key: value for key, value in _own_model().items() if key not in _RATES}
+    model = {**unpriced, **prices}
     return pricing_coverage_report(
         resolve_models({"models": [{**model, "pricing_metadata": _REVIEWED}]}),
         today=date(2026, 8, 14),
@@ -2657,6 +2658,20 @@ def test_open_range_with_a_price_stays_priced(prices):
     report = _reviewed_coverage(prices)
 
     assert report["models"][0]["status"] == "priced"
+
+
+@pytest.mark.parametrize(
+    "route",
+    [{}, {"provider": "openrouter", "model": "vendor/song", "base_url": None}],
+    ids=["openai-compatible", "openrouter-user-override"],
+)
+def test_limited_last_tier_advice_names_the_two_fixes(route):
+    report = _reviewed_coverage({**route, "pricing_tiers": [_LIMITED]})
+
+    assert report["models"][0]["remediation"] == (
+        "set input_cost_per_million and output_cost_per_million, "
+        "or remove the last limit"
+    )
 
 
 @pytest.mark.parametrize("source", ["live catalog", "openrouter routed"])

@@ -618,7 +618,7 @@ def validate_native_request_options(
             )
         if provider_options.get("service_tier", "standard") not in ("standard", "auto"):
             raise ValueError("native provider service_tier requires standard pricing")
-        hosted = {"tools", "documents", "connectors", "web_search"}
+        hosted = {"tools", "functions", "documents", "connectors", "web_search"}
         if provider == "foundry":
             hosted.add("data_sources")
         if hosted & provider_options.keys():

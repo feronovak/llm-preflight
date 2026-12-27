@@ -612,11 +612,7 @@ def _classify_pricing(
             "unknown",
             "unknown_pricing",
             "pricing is unknown",
-            (
-                "refresh the OpenRouter catalog price"
-                if provider == "openrouter"
-                else "add a reviewed direct-provider price override or update the official snapshot"
-            ),
+            _unknown_price_remediation(model),
         )
     if not as_of:
         return _pricing_problem(
@@ -678,18 +674,51 @@ def _classify_pricing(
     return {"entry": entry, "warning": None}
 
 
-def _has_usable_pricing(model: Mapping[str, Any]) -> bool:
-    """Return whether direct prices or every configured tier can price a call."""
+def _tier_rows(model: Mapping[str, Any]) -> list[dict[str, Any]]:
     tiers = model.get("pricing_tiers")
-    rows: list[Mapping[str, Any]] = [
-        {**model, **tier}
+    return [
+        tier
         for tier in (tiers if isinstance(tiers, list) else [])
         if isinstance(tier, dict)
     ]
+
+
+def _has_both_rates(row: Mapping[str, Any]) -> bool:
     return all(
         is_rate(row.get(key))
-        for row in rows or [model]
         for key in ("input_cost_per_million", "output_cost_per_million")
+    )
+
+
+def _unpriced_above_last_tier(model: Mapping[str, Any]) -> bool:
+    """Whether the last tier has a limit and no own rates price larger calls."""
+    tiers = _tier_rows(model)
+    return (
+        bool(tiers)
+        and tiers[-1].get("up_to_input_tokens") is not None
+        and not _has_both_rates(model)
+    )
+
+
+def _has_usable_pricing(model: Mapping[str, Any]) -> bool:
+    """Return whether every input size a call can have has a price."""
+    rows: list[Mapping[str, Any]] = [{**model, **tier} for tier in _tier_rows(model)]
+    return not _unpriced_above_last_tier(model) and all(
+        _has_both_rates(row) for row in rows or [model]
+    )
+
+
+def _unknown_price_remediation(model: Mapping[str, Any]) -> str:
+    # An open range comes first: a catalog refresh never prices a `user override` row.
+    if _unpriced_above_last_tier(model):
+        return (
+            "set input_cost_per_million and output_cost_per_million, "
+            "or remove the last limit"
+        )
+    if model.get("provider") == "openrouter":
+        return "refresh the OpenRouter catalog price"
+    return (
+        "add a reviewed direct-provider price override or update the official snapshot"
     )
 
 

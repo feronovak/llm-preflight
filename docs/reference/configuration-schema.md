@@ -146,7 +146,8 @@ a tier applies up to its `up_to_input_tokens`, and the next tier above that.
 A tier takes only `up_to_input_tokens` (a whole number of one or more) and the
 four `*_cost_per_million` rates. Only the last tier may leave out the limit or
 set it to `null`, and each limit must be higher than the one before it. Above a
-last tier's limit, the model's own rates apply. `pricing_metadata` takes only `source`,
+last tier's limit, the model's own rates apply, so without its own input and
+output price such a model's pricing is `unknown`. `pricing_metadata` takes only `source`,
 `source_url`, `as_of`, `refreshed_at`, `confidence`, `service_tier` and `scope`,
 each a string or `null`.
 `official snapshot` is reserved tool-owned provenance: use another source label

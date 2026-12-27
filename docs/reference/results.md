@@ -519,7 +519,7 @@ values; the text in a config's `pricing_metadata.source` is never copied.
 | `overlay` | a [models data file](configuration.md#your-own-model-rows) |
 | `catalog` | a provider's live catalog |
 | `owner` | the config: any other source, or none; also `pricing_tiers` on a route labelled `live catalog` or `openrouter routed` |
-| `null` | no usable price, or a price labelled `official snapshot` for a model the attesting version does not bundle |
+| `null` | no usable price (also a price that leaves some input sizes unpriced), or a price labelled `official snapshot` for a model the attesting version does not bundle |
 
 The value does not cover cache rates. A config's own cache rate that applies
 on top of a bundled or models data row (see

@@ -24,16 +24,23 @@ so a job whose earlier step changed a tracked file still works.
 
 ## When the replacement refuses a setting
 
-The replacement keeps your request settings, and it can refuse one of them in
-Anthropic `provider_options`. `claude-opus-5-6` and `claude-sonnet-5-6`, the
+The replacement keeps your request settings, and it can refuse one of them.
+With a refused setting, `retirement-pr` and `migrate --output` exit `2` and
+write nothing, and the Action step fails. The message names the setting; change
+or remove it and run again.
+
+In Anthropic `provider_options`, `claude-opus-5-6` and `claude-sonnet-5-6`, the
 replacements for `claude-opus-4-5-20251101` and `claude-sonnet-4-5-20250929`,
 take less than the models they replace; see
-[Claude request checks](native-providers.md#claude-request-checks). `stream` and
-`stream_options` are refused on every model. With a refused setting,
-`retirement-pr` and `migrate --output` exit `2` and write nothing, and the
-Action step fails. The message names the setting; change or remove it and run
-again. In 2.32.0 the replacements were other models and both commands exited
-`0`.
+[Claude request checks](native-providers.md#claude-request-checks). In 2.32.0
+the replacements were other models and both commands exited `0`. `stream` and
+`stream_options` are refused on every model.
+
+A Gemini 4 replacement, such as `gemini-4-carbon` for `gemini-4-argon`, refuses
+a `thinkingLevel` it does not list (`MINIMAL`, for one), a `thinkingConfig` that
+is not an object and `cachedContent` in `provider_options`. It also refuses a
+`request.max_output_tokens` that is not a positive whole number or is above
+65,536.
 
 ## Set it up
 

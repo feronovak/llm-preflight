@@ -671,12 +671,38 @@ def _validate_claude_options(model: dict[str, Any], options: dict[str, Any]) -> 
             raise ValueError(f"{model.get('model')} needs a change to {refused}")
 
 
+def _validate_gemini_4_options(model_id: str, options: dict[str, Any]) -> None:
+    """Refuse the limits and settings Gemini 4 does not take."""
+    limit = reply_limit(options)
+    if not is_output_limit(limit):
+        raise ValueError(
+            "Gemini 4 needs request.max_output_tokens to be a positive whole number"
+        )
+    if limit > 65_536:
+        raise ValueError("Gemini 4 synchronous output is limited to 65536 tokens")
+    provider_options = _provider_options(options, "gemini")
+    if "cachedContent" in provider_options:
+        raise ValueError("Gemini 4 supports implicit caching only")
+    thinking = provider_options.get("generationConfig", {}).get("thinkingConfig", {})
+    if not isinstance(thinking, dict):
+        raise ValueError("Gemini 4 thinkingConfig must be an object")  # noqa: TRY004 - callers catch ValueError
+    levels = GEMINI_4_THINKING_LEVELS[model_id]
+    if thinking.get("thinkingLevel", "MEDIUM") not in levels:
+        raise ValueError(f"Gemini 4 thinkingLevel must be {', '.join(levels)}")
+
+
 def validate_native_request_options(
     model: dict[str, Any], options: dict[str, Any]
 ) -> None:
     """Keep native request identity and limits aligned with the shared plan."""
     provider = str(model.get("provider") or "")
     model_id = model.get("model", "")
+    # The Responses adapter builds its own body, without these models' rules.
+    own_route = model.get("adapter") != "openai_responses"
+    glm_5_3 = own_route and provider == "zai" and model_id == "glm-5.3"
+    # First, so that images get this message whatever else is wrong.
+    if glm_5_3 and options.get("input_images"):
+        raise ValueError("GLM-5.3 is text-only; remove input_images")
     strict_openai = provider == "openai" and model_id.startswith(_GPT_6_PREFIXES)
     if provider == "openai" and model.get("adapter") == "openai_responses":
         supported = {
@@ -829,6 +855,14 @@ def validate_native_request_options(
         thinking = provider_options.get("thinking", {"type": "enabled"})
         if not isinstance(thinking, dict) or thinking.get("type") != "enabled":
             raise ValueError("GLM-5.3 models require enabled reasoning")
+    if glm_5_3 and provider_options.get("reasoning_effort", "max") not in (
+        "low",
+        "high",
+        "max",
+    ):
+        raise ValueError("GLM-5.3 reasoning effort must be low, high, or max")
+    if own_route and provider == "gemini" and model_id in GEMINI_4_MODELS:
+        _validate_gemini_4_options(model_id, options)
     if provider != "qwen" or model.get("model") not in _LISTS["qwen_combined_output"]:
         return
     parameter = model.get("max_tokens_parameter", "max_completion_tokens")
@@ -1629,19 +1663,8 @@ class ZaiClient(NativeTextClient):
     """Z.ai's native Chat Completion protocol, with usage in the final event."""
 
     def body(self, prompt: str, options: dict[str, Any]) -> dict[str, Any]:
-        if self.model["model"] == "glm-5.3" and options.get("input_images"):
-            raise ValueError("GLM-5.3 is text-only; remove input_images")
         body = super().body(prompt, options)
         body.pop("stream_options", None)
-        if self.model["model"] == "glm-5.3":
-            thinking = body.get("thinking", {})
-            if (
-                not isinstance(thinking, dict)
-                or thinking.get("type", "enabled") != "enabled"
-            ):
-                raise ValueError("GLM-5.3 requires enabled reasoning")
-            if body.get("reasoning_effort", "max") not in ("low", "high", "max"):
-                raise ValueError("GLM-5.3 reasoning effort must be low, high, or max")
         return body
 
 
@@ -1972,23 +1995,6 @@ class GeminiClient(ProviderClient):
         if self.model["model"] in GEMINI_4_MODELS:
             for parameter in ("temperature", "topP", "topK"):
                 generation.pop(parameter, None)
-            if not is_output_limit(limit):
-                raise ValueError(
-                    "Gemini 4 needs request.max_output_tokens to be a positive "
-                    "whole number"
-                )
-            if limit > 65_536:
-                raise ValueError(
-                    "Gemini 4 synchronous output is limited to 65536 tokens"
-                )
-            if "cachedContent" in provider_options:
-                raise ValueError("Gemini 4 supports implicit caching only")
-            thinking = generation.get("thinkingConfig", {})
-            if not isinstance(thinking, dict):
-                raise ValueError("Gemini 4 thinkingConfig must be an object")
-            levels = GEMINI_4_THINKING_LEVELS[self.model["model"]]
-            if thinking.get("thinkingLevel", "MEDIUM") not in levels:
-                raise ValueError(f"Gemini 4 thinkingLevel must be {', '.join(levels)}")
         body.update(provider_options)
         return body
 

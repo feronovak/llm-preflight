@@ -212,7 +212,9 @@ A price labelled `live catalog` or `openrouter routed` for an `openai`,
 The cost before a run is unknown at any size: a run with a cost limit is refused
 and `--pricing-check` warns (`cache_writes_unread`). A reply that reports no
 written tokens is still priced. `pricing-refresh CONFIG --write` reads the price
-again.
+again. The same holds for a `google/gemini-` price with one of these labels
+whose write rate is below its input rate, such as the listed storage price added
+by hand: its written tokens also have no known cost.
 
 A write rate from a catalog, a bundled row or an overlay row is for the default
 cache lifetime. One you add to a bundled or overlay row that states none is yours
@@ -220,6 +222,8 @@ and is trusted. A request can ask for a longer one: a `ttl` in `cache_control`,
 `prompt_cache_options` or `prompt_cache_breakpoint`, in
 `request.provider_options` or in a part of a `system_prompt` list, or
 `prompt_cache_retention`, with a value other than `5m`, `30m` or `null`. On a
+`google/gemini-` model, a `ttl` of `30m` in `cache_control` is a longer one too:
+only `5m` or `null` is the default there. On a
 model whose price states a write rate, and on any `google/gemini-` model with a
 catalog price, the cost of such a request is unknown: a
 run with a cost limit is refused, and without one a run whose requests write, or

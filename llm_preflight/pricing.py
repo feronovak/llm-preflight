@@ -285,12 +285,32 @@ def prompt_sizes_unread(model: Mapping[str, Any]) -> bool:
 _DEARER_WRITE_AUTHORS = ("openai", "anthropic", "qwen")
 
 
+def _saved_storage_rate_only(model: Mapping[str, Any]) -> bool:
+    """Whether a catalog price holds a write rate that can only be the storage price.
+
+    Such a rate is below its input rate, as one copied from the listing is.
+    """
+    if (model.get("pricing_metadata") or {}).get(
+        "source"
+    ) not in _CATALOG_SOURCES or not lists_write_storage_only(str(model.get("model"))):
+        return False
+    key = "cache_write_input_cost_per_million"
+    # Only rows that state a write rate: a tier without one takes the model's.
+    rows = [model, *({**model, **tier} for tier in _tier_rows(model) if key in tier)]
+    return any(
+        is_rate(row.get(key))
+        and is_rate(row.get("input_cost_per_million"))
+        and row[key] < row["input_cost_per_million"]
+        for row in rows
+    )
+
+
 def cache_writes_unread(model: Mapping[str, Any]) -> bool:
     """Whether a saved catalog price does not say what cache writes cost."""
     metadata = model.get("pricing_metadata") or {}
     model_id = str(model.get("model"))
     author = model_id.split("/")[0].lstrip("~")
-    return (
+    return _saved_storage_rate_only(model) or (
         metadata.get("source") in _CATALOG_SOURCES
         and metadata.get("prompt_sizes") != "all"
         and (author in _DEARER_WRITE_AUTHORS or lists_write_storage_only(model_id))
@@ -349,7 +369,11 @@ def sample_cost_evidence(
     input_price = tier.get("input_cost_per_million")
     output_price = tier.get("output_cost_per_million")
     cached_price = tier.get("cached_input_cost_per_million", input_price)
-    write_price = tier.get("cache_write_input_cost_per_million")
+    write_price = (
+        None
+        if _saved_storage_rate_only(model)
+        else tier.get("cache_write_input_cost_per_million")
+    )
     # A write rate saved on the model is for short prompts; above a listed size
     # a written token costs no less than an ordinary one.
     if (

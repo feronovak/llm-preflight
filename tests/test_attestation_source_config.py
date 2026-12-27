@@ -697,3 +697,120 @@ def test_attest_force_checks_every_name_beside_one_that_cannot_be_resolved(
     _change(path, lambda c: c.update(environments=odd, env_file="greet.txt"))
 
     _assert_keeps(monkeypatch, capsys, result, "greet.txt")
+
+
+DEFAULT_ROLE = "is the env file a run of the benchmark config reads by default"
+
+
+def _write_default_env(folder):
+    path = folder / ".env.production"
+    path.write_text("EXAMPLE_SETTING=1\n")
+    return path
+
+
+def _assert_keeps_default(monkeypatch, capsys, result, output, *flags):
+    # `output` may pass through a folder that does not exist.
+    target = Path(os.path.normpath(output))
+    before = target.read_bytes()
+
+    code, err = _attest(
+        monkeypatch, capsys, result, "--output", output, "--force", *flags
+    )
+
+    assert code == 2
+    assert DEFAULT_ROLE in err
+    assert target.read_bytes() == before
+
+
+@pytest.mark.parametrize("reached", ["name", "dotted", "symlink", "hard_link"])
+def test_attest_force_never_replaces_the_default_env_file(
+    monkeypatch, capsys, tmp_path, reached
+):
+    _write(tmp_path, CONFIG)
+    default = _write_default_env(tmp_path)
+    result = _ran(monkeypatch, capsys, tmp_path)
+    output = default.name
+    if reached == "dotted":
+        output = f"missing/../{default.name}"
+    elif reached == "symlink":
+        output = "other"
+        (tmp_path / output).symlink_to(default)
+    elif reached == "hard_link":
+        output = "other"
+        os.link(default, tmp_path / output)
+
+    _assert_keeps_default(monkeypatch, capsys, result, output)
+
+
+@pytest.mark.parametrize("named_by", ["given", "recorded"])
+def test_attest_force_keeps_the_default_env_file_of_either_config(
+    monkeypatch, capsys, tmp_path, named_by
+):
+    (tmp_path / "copy").mkdir()
+    for folder in (tmp_path, tmp_path / "copy"):
+        _write(folder, CONFIG)
+        _write_default_env(folder)
+    (tmp_path / "copy/greet.txt").write_bytes((tmp_path / "greet.txt").read_bytes())
+    result = _ran(monkeypatch, capsys, tmp_path)
+    output = "copy/.env.production" if named_by == "given" else ".env.production"
+
+    _assert_keeps_default(
+        monkeypatch, capsys, result, output, "--config", "copy/benchmark.json"
+    )
+
+
+def test_attest_force_keeps_the_default_env_file_when_environments_name_others(
+    monkeypatch, capsys, tmp_path
+):
+    """A run with no environment still reads the default."""
+    path = _write(tmp_path, CONFIG)
+    _write_default_env(tmp_path)
+    result = _ran(monkeypatch, capsys, tmp_path)
+    environments = {"staging": {"env_file": "staging.env"}}
+    _change(path, lambda c: c.update(environments=environments))
+
+    _assert_keeps_default(monkeypatch, capsys, result, ".env.production")
+
+
+def test_attest_force_keeps_the_default_env_file_beside_a_linked_config_target(
+    monkeypatch, capsys, tmp_path
+):
+    """A run looks for the default beside the file the link reaches."""
+    for folder in ("real", "linked"):
+        (tmp_path / folder).mkdir()
+    target = _write(tmp_path / "real", CONFIG)
+    (tmp_path / "linked/benchmark.json").symlink_to(target)
+    (tmp_path / "linked/greet.txt").write_bytes(
+        (tmp_path / "real/greet.txt").read_bytes()
+    )
+    _write_default_env(tmp_path / "real")
+    code, err = _cli(
+        monkeypatch, capsys, "linked/benchmark.json", "--output-dir", "results"
+    )
+    assert code in {0, 1, 3}, err
+    (result,) = (tmp_path / "results").glob("*.json")
+
+    _assert_keeps_default(
+        monkeypatch,
+        capsys,
+        result,
+        "real/.env.production",
+        "--config",
+        "linked/benchmark.json",
+    )
+
+
+def test_attest_force_replaces_a_default_env_file_no_run_reads(
+    monkeypatch, capsys, tmp_path
+):
+    """The config names its own env file, so no run reads the default."""
+    _write_naming_files(tmp_path)
+    result = _ran(monkeypatch, capsys, tmp_path)
+    default = _write_default_env(tmp_path)
+
+    code, err = _attest(
+        monkeypatch, capsys, result, "--output", default.name, "--force"
+    )
+
+    assert code == 0, err
+    assert json.loads(default.read_text())["predicateType"]

@@ -175,6 +175,11 @@ The draft reads types as written, so check these before you rely on it:
   recognised.
 - `SkipValidation()` and `ValidateAs(...)` in `Annotated` can accept another
   shape too, and the field's type rule is still drafted.
+- A value bound by `:=` or by a `for` loop, and a validator added to a list with
+  `.append`, are not followed.
+- A `Field` taken out of a tuple, list or dict, by index or by unpacking
+  (`F, other = Field, None`), is not read: its alias, bounds and options are
+  missing from the rule.
 
 ## From a JSON Schema file
 
@@ -272,7 +277,8 @@ fingerprint.
   files read. In `Annotated`, a name that leads out of those files, such as
   `SkipValidation` or LangGraph's `add_messages`, is treated the same way,
   because what it does cannot be read. No type is drafted for what such a
-  validator or name covers. A
+  validator or name covers. A tuple, list or dict is not read by position: an
+  item stored beside such a validator is treated as the validator. A
   required field keeps only its key in `required` (a `partial` rule with
   `"schema": null`), an optional one gets no rule, and extra keys are not
   rejected. Pydantic 1 does not require an `Optional` or `Any` field without a

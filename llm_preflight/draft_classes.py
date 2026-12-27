@@ -9,7 +9,7 @@ from __future__ import annotations
 import ast
 import builtins
 import os
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -19,8 +19,6 @@ from .scan.python import dotted_name
 # Declarations of one class name kept per scope; the last ones are what the name
 # means, and reading every one on every lookup does not finish.
 _MAX_REDECLARED = 20
-# Positions followed inside one another; `x = x[0]` would not end.
-_MAX_DEPTH = 5
 LIST_TYPES = {"list", "List", "Sequence", "Set", "set", "FrozenSet", "frozenset"}
 VALIDATOR_DECORATORS = {
     "field_validator",
@@ -82,7 +80,6 @@ class _Stars:
     reach: list[int]  # group -> a bit for every group its names can come from
     taken: dict[str, list[int]]  # file -> the groups it star-imports
     binders: dict[str, set[str]]  # name -> the files that bind it themselves
-    holders: dict[str, list[str]]  # name -> the files with a value or import of it
 
 
 @dataclass
@@ -106,6 +103,8 @@ class Index:
     values: dict[str, dict[str, list[ast.AST]]] = field(default_factory=dict)
     # Names that some file gives to one of `CALLED_BY_NAME`
     renamed: set[str] = field(default_factory=set)
+    # What `effects` read from a name, so that each use need not follow it again
+    effects: dict[tuple[Any, str, str, bool], set[Any]] = field(default_factory=dict)
     bindings: dict[str, _Bound] = field(default_factory=dict)
     # (file, name) -> the files that can run between two bindings of the name
     between: dict[tuple[str, str], set[str]] = field(default_factory=dict)
@@ -201,18 +200,16 @@ def _declared_classes(
     return found
 
 
-def _assigned_names(nodes: list[ast.AST]) -> set[str]:
-    """Names the file binds with an assignment or a `type` statement."""
-    alias = getattr(ast, "TypeAlias", ())  # Python 3.12 and later
-    targets: list[ast.expr] = []
-    for node in nodes:
-        if isinstance(node, ast.Assign):
-            targets += node.targets
-        elif isinstance(node, ast.AnnAssign) and node.value is not None:
-            targets.append(node.target)
-        elif isinstance(node, alias):
-            targets.append(node.name)
-    return {item.id for item in targets if isinstance(item, ast.Name)}
+def _targets(node: ast.AST) -> list[ast.expr]:
+    """What an assignment or a `type` statement gives its value to."""
+    if isinstance(node, ast.Assign):
+        return node.targets
+    if isinstance(node, ast.AnnAssign) and node.value is not None:
+        return [node.target]
+    if isinstance(node, getattr(ast, "TypeAlias", ())):  # Python 3.12 and later
+        # mypy checks as Python 3.10, where `ast` has no `TypeAlias` to narrow to.
+        return [node.name]  # type: ignore[attr-defined]
+    return []
 
 
 def _kept_classes(
@@ -244,52 +241,18 @@ def class_statements(body: list[ast.stmt]) -> Iterator[ast.stmt]:
             yield item
 
 
-def _unpacked(target: ast.expr, value: ast.expr) -> list[tuple[str, ast.AST]]:
-    """The names `target` binds, and what each is of `value`."""
-    if isinstance(target, ast.Name):
-        return [(target.id, value)]
-    if isinstance(target, ast.Starred):
-        return _unpacked(target.value, value)
-    if not isinstance(target, (ast.Tuple, ast.List)):
-        return []
-    items = target.elts
-    values = value.elts if isinstance(value, (ast.Tuple, ast.List)) else []
-    star = next(
-        (at for at, item in enumerate(items) if isinstance(item, ast.Starred)), None
-    )
-    if len(values) != len(items) or any(
-        isinstance(item, ast.Starred) for item in [*items, *values]
-    ):
-        # Each takes a position, counted from the end after `*`, which takes the rest.
-        values = [
-            value
-            if at == star
-            else ast.Subscript(
-                value,
-                ast.Constant(at if star is None or at < star else at - len(items)),
-                ast.Load(),
-            )
-            for at in range(len(items))
-        ]
-    return [bound for pair in zip(items, values) for bound in _unpacked(*pair)]
-
-
 def _bound_by(node: ast.AST) -> list[tuple[str, ast.AST]]:
-    """The names `node` binds, imports aside, and what it binds each to."""
+    """The names `node` binds, imports aside, each to the whole of the value."""
     if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
         return [(node.name, node)]
-    targets: list[ast.expr] = []
-    if isinstance(node, ast.Assign):
-        targets = node.targets
-    elif isinstance(node, ast.AnnAssign) and node.value is not None:
-        targets = [node.target]
-    elif isinstance(node, getattr(ast, "TypeAlias", ())):  # Python 3.12 and later
-        # mypy checks as Python 3.10, where `ast` has no `TypeAlias` to narrow to.
-        targets = [node.name]  # type: ignore[attr-defined]
+    held = (ast.Name, ast.Tuple, ast.List)
+    names = [n for t in _targets(node) if isinstance(t, held) for n in ast.walk(t)]
     value = getattr(node, "value", None)
-    if not value:
-        return []
-    return [bound for target in targets for bound in _unpacked(target, value)]
+    return [
+        (n.id, value)
+        for n in names
+        if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store) and value
+    ]
 
 
 def _values(nodes: list[ast.AST]) -> dict[str, list[ast.AST]]:
@@ -304,13 +267,6 @@ def _values(nodes: list[ast.AST]) -> dict[str, list[ast.AST]]:
             for item in class_statements(node.body):
                 for name, value in _bound_by(item):
                     found.setdefault(f"{node.name}.{name}", []).append(value)
-    for name, values in found.items():
-        if len(values) > _MAX_REDECLARED:  # follow each repeated binding once
-            unique = {
-                ast.dump(item) if isinstance(item, ast.expr) else id(item): item
-                for item in values
-            }
-            found[name] = list(unique.values())
     return found
 
 
@@ -333,93 +289,81 @@ def _led(index: Index, node: ast.expr, file: str) -> list[tuple[ast.AST, str]]:
         return led
     stars = index.stars = index.stars or _build_stars(index)
     near = [stars.reach[group] for group in stars.taken[file]]
-    for source in stars.holders.get(head, ()) if near else ():
-        if any(reach >> stars.group[source] & 1 for reach in near):
+    for source in index.trees if near else ():
+        held = head in index.values[source] or head in index.imports[source]
+        if held and any(reach >> stars.group[source] & 1 for reach in near):
             led.append((node, source))
     # A builtin, such as `str.strip`, is known and opens nothing.
     return led or ([] if hasattr(builtins, head) else [(node, "")])
 
 
-def _key(node: ast.expr) -> int | str | None:
-    """The position or key a subscript names, when it is written out."""
-    if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub):
-        value = constant_value(node.operand)
-        return -value if isinstance(value, int) else None
-    value = constant_value(node)
-    return value if isinstance(value, (int, str)) else None
-
-
-def _entries(node: ast.AST, key: int | str | None = None) -> list[ast.expr]:
-    """What a list, tuple or dict holds at `key`; all of it when that is not known."""
-    if isinstance(node, ast.Dict):
-        pairs = zip(node.keys, node.values)
-        taken = [v for k, v in pairs if key is not None and constant_value(k) == key]
-        return taken or node.values
-    items = node.elts if isinstance(node, (ast.Tuple, ast.List)) else []
-    starred = any(isinstance(item, ast.Starred) for item in items)
-    if isinstance(key, int) and -len(items) <= key < len(items) and not starred:
-        return [items[key]]
-    return items
-
-
-def origins(index: Index, node: ast.expr, file: str) -> list[ast.AST]:
+def origins(index: Index, node: ast.expr, file: str, call: bool) -> list[ast.AST]:
     """What `node` can stand for, following names, and calls to what they return.
 
     A name that leads out of the files read stays a name, unless it is called.
+    Of a value that holds others, such as a tuple, each one counts.
     """
     found: list[ast.AST] = []
-    # what to read, its file, whether it is called, and the positions to take
-    pending: list[tuple[ast.AST, str, bool, tuple[int | str | None, ...]]]
-    pending = [(node, file, False, ())]
-    seen: set[tuple[str, str, bool, tuple[int | str | None, ...]]] = set()
-    for item, where, called, path in pending:  # grows while it is read
+    pending: list[tuple[ast.AST, str, bool]] = [(node, file, call)]
+    seen: set[tuple[str, str, bool]] = set()
+    for item, where, called in pending:  # grows while it is read
+        parts: list[ast.expr] = []
         if isinstance(item, (ast.Name, ast.Attribute)):
-            key = (dotted_name(item, plain=True), where, called, path)
+            key = (dotted_name(item, plain=True), where, called)
             if where and key not in seen:
                 seen.add(key)
-                pending += [(*led, called, path) for led in _led(index, item, where)]
-            elif not (where or called or path):
+                pending += [(*led, called) for led in _led(index, item, where)]
+            elif not (where or called):
                 found.append(item)
-        elif isinstance(item, ast.Subscript):
-            if len(path) < _MAX_DEPTH:
-                taken = (_key(item.slice), *path)
-                pending.append((item.value, where, called, taken))
-        elif isinstance(item, (ast.Tuple, ast.List, ast.Dict)):
-            parts = _entries(item, path[0] if path else None)
-            pending += [(part, where, called, path[1:]) for part in parts]
-        elif isinstance(item, ast.Call) and path:  # a position of what it returns
-            pending.append((item.func, where, True, path))
+        elif isinstance(item, (ast.Subscript, ast.Starred)):
+            parts = [item.value]
+        elif isinstance(item, (ast.Tuple, ast.List)):
+            parts = item.elts
+        elif isinstance(item, (ast.Dict, ast.BoolOp)):
+            parts = item.values
+        elif isinstance(item, ast.IfExp):
+            parts = [item.body, item.orelse]
         elif called and isinstance(item, (ast.FunctionDef, ast.Lambda)):
             returns = [n for n in ast.walk(item) if isinstance(n, ast.Return)]
             values = [item.body] if isinstance(item, ast.Lambda) else []
             values += [n.value for n in returns if n.value]
-            pending += [(value, where, False, path) for value in values]
-        elif isinstance(item, ast.ClassDef) or not path:  # `Model[int]` is `Model`
+            pending += [(value, where, False) for value in values]
+        else:
             found.append(item)
             if isinstance(item, ast.Call):
-                pending.append((item.func, where, True, ()))
+                pending.append((item.func, where, True))
+        pending += [(part, where, called) for part in parts]
     return found
+
+
+def effects(
+    index: Index,
+    node: ast.expr,
+    file: str,
+    read: Callable[[ast.AST], set[Any]],
+    called: bool = False,
+) -> set[Any]:
+    """`read` of all that `node` can stand for, worked out once for each name."""
+    if isinstance(node, ast.Call):  # its arguments differ, what it calls does not
+        return read(node) | effects(index, node.func, file, read, True)
+    key = (read, file, ast.dump(node), called)
+    if key not in index.effects:
+        found = map(read, origins(index, node, file, called))
+        index.effects[key] = set().union(*found)
+    return index.effects[key]
+
+
+def _own_name(item: ast.AST) -> set[str]:
+    return {base_name(item) if isinstance(item, ast.expr) else ""}
 
 
 def restore_names(nodes: Iterable[ast.AST], index: Index, file: str) -> None:
     """Call each renamed one of `CALLED_BY_NAME` among `nodes` by its own name."""
     for node in nodes if index.renamed else ():
-        if isinstance(node, ast.Call) and (
-            isinstance(node.func, ast.Subscript)
-            or base_name(node.func) in index.renamed
-        ):
-            found = origins(index, node.func, file)
-            names = {base_name(i) if isinstance(i, ast.expr) else "" for i in found}
+        if isinstance(node, ast.Call) and base_name(node.func) in index.renamed:
+            names = effects(index, node.func, file, _own_name)
             if len(names) == 1 and names <= CALLED_BY_NAME:
-                node.func = ast.copy_location(ast.Name(names.pop()), node.func)
-
-
-def _may_rename(name: str, value: ast.AST) -> bool:
-    """Whether calling `name`, or a part of it, can call one of `CALLED_BY_NAME`."""
-    if isinstance(value, ast.Subscript):
-        return _key(value.slice) is not None
-    parts = _entries(value) or ([value] if isinstance(value, ast.expr) else [])
-    return any(base_name(part) in CALLED_BY_NAME - {name} for part in parts)
+                node.func = ast.copy_location(ast.Name(*names), node.func)
 
 
 def index_classes(python: dict[str, ast.Module], root: Path) -> Index:
@@ -430,16 +374,12 @@ def index_classes(python: dict[str, ast.Module], root: Path) -> Index:
         calls[file] = [node for node in nodes if isinstance(node, ast.Call)]
         index.imports[file] = _imports(tree)
         index.values[file] = _values(nodes)
-        index.assigned[file] = _assigned_names(nodes)
-        index.renamed |= {
-            name
-            for name, values in index.values[file].items()
-            if any(_may_rename(name, value) for value in values)
-        }
+        targets = [item for node in nodes for item in _targets(node)]
+        index.assigned[file] = {i.id for i in targets if isinstance(i, ast.Name)}
+        given = [(n, _own_name(v)) for n, vs in index.values[file].items() for v in vs]
         for name, items in index.imports[file].items():
-            targets = {item.target[-1] for item in items} - {name}
-            if targets & CALLED_BY_NAME:
-                index.renamed.add(name)
+            given += [(name, {item.target[-1]}) for item in items]
+        index.renamed |= {n for n, own in given if own & CALLED_BY_NAME - {n}}
         parts = _module_parts(root / file)
         index.modules.setdefault(parts[-1], []).append((parts, file))
         for node, outer in _kept_classes(tree):
@@ -747,11 +687,7 @@ def _build_stars(index: Index) -> _Stars:
     for file in index.files:
         for name in [*index.imports.get(file, {}), *index.assigned.get(file, ())]:
             binders.setdefault(name, set()).add(file)
-    holders: dict[str, list[str]] = {}
-    for file in sorted(index.files):
-        for name in {*index.values[file], *index.imports[file]}:
-            holders.setdefault(name, []).append(file)
-    return _Stars(group, reach, taken, binders, holders)
+    return _Stars(group, reach, taken, binders)
 
 
 def _binds(index: Index, place: _Place) -> tuple[_Meanings, list[_Place]]:

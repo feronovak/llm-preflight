@@ -44,11 +44,11 @@ from .draft_classes import (
     classes_named,
     constant_value,
     decorator_name,
+    effects,
     index_classes,
     kind_is_sure,
     model_class,
     order_decides,
-    origins,
     own_kind,
     restore_names,
 )
@@ -665,17 +665,17 @@ def _union(
     )
 
 
-def _opens(metadata: ast.AST) -> bool:
-    """Whether `Annotated` metadata can take the value before the type does.
+def _opens(metadata: ast.AST) -> set[str]:
+    """Not empty when `Annotated` metadata can take the value before the type does.
 
     A name that leads out of the files read can stand for anything, so it can.
     """
     if isinstance(metadata, ast.ClassDef):
         names = {getattr(item, "name", "") for item in metadata.body}
-        return "__get_pydantic_core_schema__" in names
+        return names & {"__get_pydantic_core_schema__"}
     if isinstance(metadata, ast.Call):
-        return base_name(metadata.func) in OPEN_VALIDATORS
-    return isinstance(metadata, (ast.Name, ast.Attribute))
+        return {base_name(metadata.func)} & OPEN_VALIDATORS
+    return {_OPEN} if isinstance(metadata, (ast.Name, ast.Attribute)) else set()
 
 
 def _subscript(node: ast.Subscript, file: str, ctx: _Context, path: str) -> _Mapped:
@@ -697,7 +697,7 @@ def _subscript(node: ast.Subscript, file: str, ctx: _Context, path: str) -> _Map
         return _union(list(inner), file, ctx, path, node)
     if head in {"Annotated", "Required", "NotRequired"}:
         for extra in inner[1:]:
-            if any(map(_opens, origins(ctx.index, extra, file))):
+            if effects(ctx.index, extra, file, _opens):
                 ctx.skip(file, extra, ast.unparse(extra)[:80], _OPEN)
                 return _Mapped(None, opened=True)
         mapped = _map(inner[0], file, ctx, path)
@@ -1193,12 +1193,12 @@ def _object_schema(
     return schema
 
 
-def _opened_by(decorator: ast.expr) -> set[str]:
+def _opened_by(decorator: ast.AST) -> set[str]:
     """The fields a validator takes before their type does, so in any shape.
 
     "*" stands for every field, "" for the model itself.
     """
-    if not isinstance(decorator, ast.Call):
+    if not isinstance(decorator, ast.Call) or not _made_by(decorator):
         return set()
     options = call_keywords(decorator)
     mode = options.get("mode", options.get("pre", options.get("**")))
@@ -1208,6 +1208,12 @@ def _opened_by(decorator: ast.expr) -> set[str]:
         return {""}
     names = [constant_value(arg) for arg in decorator.args]
     return {name if isinstance(name, str) else "*" for name in names} or {"*"}
+
+
+def _made_by(item: ast.AST) -> set[str]:
+    """The validator decorator that a call is of, if it is one."""
+    name = decorator_name(item) if isinstance(item, ast.Call) else ""
+    return {name} & VALIDATOR_DECORATORS
 
 
 def _note_validators(cls: Class, ctx: _Context) -> set[str]:
@@ -1225,16 +1231,12 @@ def _note_validators(cls: Class, ctx: _Context) -> set[str]:
             calls = [item.value]  # `x = validator(...)(function)`, `x = helper()`
         else:
             continue
-        made = [o for call in calls for o in origins(ctx.index, call, cls.file)]
-        found = [
-            call
-            for call in made
-            if isinstance(call, ast.Call)
-            and decorator_name(call) in VALIDATOR_DECORATORS
-        ]
-        marker = sorted({decorator_name(deco) for deco in found})
+        made, opens = (
+            set().union(*(effects(ctx.index, call, cls.file, read) for call in calls))
+            for read in (_made_by, _opened_by)
+        )
+        marker = sorted(made)
         if marker or name == "__get_validators__":
-            opens = set().union(*map(_opened_by, found))
             opened |= opens
             ctx.skip(
                 cls.file,

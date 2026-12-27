@@ -446,7 +446,8 @@ On an OpenRouter model, a request that asks for no tier is sent with
 `service_tier: "default"`, a `service_tier` other than `default` leaves the cost
 unknown, and so does a tier endpoint such as `fireworks/fast` in
 `provider.order` or `provider.only`. See [OpenRouter
-tiers](../guides/pricing-and-safety.md#openrouter-tiers). See [pricing and safety](../guides/pricing-and-safety.md).
+tiers](../guides/pricing-and-safety.md#openrouter-tiers) and [pricing and
+safety](../guides/pricing-and-safety.md).
 
 Where a route does not refuse it, a request for a longer cache lifetime, such as
 a `ttl` of `1h`, also has an unknown cost on a model whose catalog price has a

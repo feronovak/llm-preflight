@@ -4481,3 +4481,17 @@ def test_default_tier_leaves_the_saved_result_unchanged(monkeypatch):
 
     assert sent[0]["service_tier"] == "default"
     assert '"service_tier"' not in json.dumps(result)
+
+
+def test_nitro_report_also_names_the_provider_field(monkeypatch):
+    result, _ = _run_over_stubbed_transport(
+        monkeypatch,
+        model={"provider": "openrouter", "model": "vendor/model:nitro"},
+        request={"provider_options": {"provider": {"only": ["vendor/fast"]}}},
+    )
+
+    lines = executive_summary(result)
+
+    cost = next(line for line in lines if line.startswith("- Estimated cost:"))
+    assert "`:nitro` model suffix" in cost
+    assert "`provider.order` or `provider.only`" in cost

@@ -808,8 +808,9 @@ def executive_summary(result: dict[str, Any]) -> list[str]:
         else "unobserved retry usage prevents complete cost evidence"
         if result.get("cost_coverage", {}).get("unobserved_retry_requests", 0)
         else "no price is known for the service tier; the `:nitro` model suffix can "
-        "use a priority endpoint, so check it and any `service_tier`, `serviceTier` "
-        "or `speed` against `pricing_metadata.service_tier`"
+        "use a priority endpoint, so check it, any `service_tier`, `serviceTier` or "
+        "`speed`, and any tier endpoint in `provider.order` or `provider.only` "
+        "against `pricing_metadata.service_tier`"
         if nitro_unpriced
         else "no price is known for the service tier; check `service_tier`, "
         "`serviceTier`, `speed` and any tier endpoint in `provider.order` or "

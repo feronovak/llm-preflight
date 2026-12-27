@@ -169,16 +169,23 @@ It also counts one completion per request: `n`, `best_of` and Gemini's
 
 ## OpenRouter tiers
 
-OpenRouter can serve a request that names no tier from a priority endpoint. So
-on an OpenRouter model, llm-preflight adds `service_tier: "default"` to the
+OpenRouter can serve a request that names no tier from a priority or `flex`
+endpoint. `service_tier: "default"` keeps both out. So on an OpenRouter model, llm-preflight adds `service_tier: "default"` to the
 request body when `service_tier` is absent or `null`, `serviceTier` and `speed`
 are absent or standard, and there is no `:nitro` suffix or tier endpoint. Your
-config, the plan and the fingerprints do not change. A check therefore does not
-reach priority endpoints that your application may reach: to test those, set
-`service_tier`, and state their price with `pricing_metadata.service_tier`.
+config, the plan and the fingerprints do not change.
+
+A check therefore does not reach priority or `flex` endpoints that your
+application may reach. This includes a `:floor` model, which admits `flex`
+endpoints when no tier is sent, and an open-weight model with two or more
+providers and no suffix. Such a check uses standard endpoints, which can cost
+more than `flex` ones. To test `flex`, set `service_tier: "flex"` in
+`request.provider_options`, set the model's prices to the `flex` rates and name
+them with `pricing_metadata.service_tier: "flex"`. Do the same with `priority`
+to test priority endpoints.
 
 Of the `service_tier` values, only `default` is documented to keep priority
-endpoints out. `auto`, `standard`, `standard_only` and `unspecified` are sent as
+and `flex` endpoints out. `auto`, `standard`, `standard_only` and `unspecified` are sent as
 you wrote them, and the cost is unknown.
 
 A tier endpoint is an entry of `provider.order` or `provider.only` with a `/`

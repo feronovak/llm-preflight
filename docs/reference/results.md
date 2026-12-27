@@ -254,7 +254,8 @@ reasoning tokens. The pricing ledger retains
 `cache_write_input_cost_per_million` and any applicable per-request tiers.
 
 Absent usage is distinct from explicitly reported zero usage. Usable counts are
-nonnegative finite integral numbers, excluding booleans and numeric strings.
+nonnegative finite integral numbers of at most 2^53, excluding booleans and
+numeric strings.
 Missing or invalid input/output counts make cost unavailable; an explicitly
 reported invalid cache read/write count, or a combined cache count above total
 input, also makes it unavailable. Reported writes need a known write price.

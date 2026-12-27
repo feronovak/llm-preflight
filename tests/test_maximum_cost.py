@@ -209,8 +209,8 @@ def test_example_configs_pass_their_own_limits(path, snapshot_review_day):
         assert cost <= config["max_estimated_cost_usd"]
 
 
-def _write_zero_limit_config(tmp_path):
-    config = _config({"max_output_tokens": 0})
+def _write_zero_limit_config(tmp_path, limit=0):
+    config = _config({"max_output_tokens": limit})
     (tmp_path / "benchmark.json").write_text(json.dumps(config), encoding="utf-8")
 
 
@@ -228,8 +228,9 @@ def test_cli_refuses_a_zero_limit_under_a_cost_limit(tmp_path, monkeypatch, caps
     assert "cannot enforce max_estimated_cost_usd" in capsys.readouterr().err
 
 
-def test_mcp_dry_run_reports_a_zero_limit_under_a_cost_limit(tmp_path):
-    _write_zero_limit_config(tmp_path)
+@pytest.mark.parametrize("limit", [0, 2**53 + 1], ids=["zero", "past-2^53"])
+def test_mcp_dry_run_names_an_unpriceable_limit_under_a_cost_limit(tmp_path, limit):
+    _write_zero_limit_config(tmp_path, limit)
     params = {"name": "dry_run_plan", "arguments": {"config": "benchmark.json"}}
 
     response = mcp._response(

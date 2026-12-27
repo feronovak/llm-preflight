@@ -4164,7 +4164,9 @@ def test_oversized_token_count_is_unknown_usage(monkeypatch, route, field, cut, 
     model = _USAGE_ROUTES[route][0]
     events = _oversized_usage_events(route, _STOPS[route][cut], field, count)
     sample = _run_stream(monkeypatch, model, events)
-    assert sample[f"{field}_tokens"] == count
+    # The Anthropic input count is a sum of three, so an invalid part drops it.
+    summed = (route, field) == ("anthropic", "input")
+    assert sample[f"{field}_tokens"] == (None if summed else count)
 
     result = run_benchmark(
         {

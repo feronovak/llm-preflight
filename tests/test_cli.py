@@ -7071,6 +7071,7 @@ def test_run_with_oversized_token_count_exits_3(tmp_path, monkeypatch, capsys):
     ]
     stream = [f"data: {json.dumps(event)}\n".encode() for event in events]
     _capture_requests(monkeypatch, tmp_path)
+    monkeypatch.setenv(_OWN_KEY_MODEL["api_key_env"], "test")
     monkeypatch.setattr(
         "llm_preflight.client.open_public_url",
         lambda request, timeout: io.BytesIO(b"".join(stream) + b"data: [DONE]\n"),

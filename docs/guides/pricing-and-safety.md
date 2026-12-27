@@ -143,8 +143,12 @@ Some settings leave both figures unknown, and a run with
 - a [tier endpoint](#openrouter-tiers) in `provider.order` or `provider.only` of
   `request.provider_options` on an OpenRouter model;
 - a model whose `pricing_metadata.service_tier` names a tier other than
-  standard, when the request does not send that tier. A `:nitro` suffix counts as
-  asking for `priority`.
+  standard, when the request does not send that tier or, on an OpenRouter model,
+  name [only endpoints of that tier](#openrouter-tiers). A `:nitro` suffix
+  counts as asking for `priority`;
+- an OpenRouter model ID with `@preset/`, such as `vendor/model@preset/x` or
+  `@preset/x`. The preset's `provider` settings can name a tier endpoint. No
+  price or `pricing_metadata.service_tier` makes this cost known.
 
 An OpenRouter model here is one on `provider: openrouter`, or with a `base_url`
 on `openrouter.ai` or one of its subdomains. A suffix counts in any letter case.
@@ -204,6 +208,10 @@ tier, and any `service_tier`, `serviceTier`, `speed` or `:nitro` suffix matches
 it. `priority`, `fast`, `turbo`, `highspeed` and `prime` endpoints count as one
 tier. A `flex` price with `order` and no `only` also needs
 `allow_fallbacks: false`, because the fallback costs more.
+
+A model ID with `@preset/`, in any letter case, has an unknown cost: the preset
+is kept at OpenRouter, and its `provider` settings can name such an endpoint.
+The request is still sent when no cost limit is set.
 
 ## Pricing confidence
 

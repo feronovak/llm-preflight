@@ -22,7 +22,11 @@ from .call_sites import (
     text_lines,
 )
 from .decision import build_decision, legacy_cost_evidence
-from .providers import has_openrouter_suffix, on_openrouter
+from .providers import (
+    has_openrouter_preset,
+    has_openrouter_suffix,
+    on_openrouter,
+)
 from .retirements import (
     DEFAULT_MAX_AGE_DAYS as ROW_MAX_AGE_DAYS,
 )
@@ -788,18 +792,17 @@ def executive_summary(result: dict[str, Any]) -> list[str]:
         for summary in ("summary", "warmup_summary")
         for key in item.get(summary, {}).get("cost_coverage", {})
     }
-    nitro_unpriced = any(
-        "unpriced_tier_requests" in item.get(summary, {}).get("cost_coverage", {})
-        and has_openrouter_suffix(item, "nitro")
+    tier_unpriced = [
+        item
         for item in result.get("models", [])
-        for summary in ("summary", "warmup_summary")
-    )
-    openrouter_unpriced = any(
-        "unpriced_tier_requests" in item.get(summary, {}).get("cost_coverage", {})
-        and on_openrouter(item)
-        for item in result.get("models", [])
-        for summary in ("summary", "warmup_summary")
-    )
+        if any(
+            "unpriced_tier_requests" in item.get(summary, {}).get("cost_coverage", {})
+            for summary in ("summary", "warmup_summary")
+        )
+    ]
+    preset_unpriced = sum(map(has_openrouter_preset, tier_unpriced))
+    nitro_unpriced = any(has_openrouter_suffix(item, "nitro") for item in tier_unpriced)
+    openrouter_unpriced = any(map(on_openrouter, tier_unpriced))
     unavailable_reason = (
         "legacy cost completeness is unverified"
         if legacy_cost_evidence(result)
@@ -807,6 +810,15 @@ def executive_summary(result: dict[str, Any]) -> list[str]:
         if result.get("cost_coverage", {}).get("missing_usage_requests", 0)
         else "unobserved retry usage prevents complete cost evidence"
         if result.get("cost_coverage", {}).get("unobserved_retry_requests", 0)
+        else "no price is known for a model ID with `@preset/`, whose preset can "
+        "name a tier endpoint; no configured price lifts this, so use a model ID "
+        "without `@preset/`"
+        + (
+            ", and check the tier settings of the other models"
+            if preset_unpriced < len(tier_unpriced)
+            else ""
+        )
+        if preset_unpriced
         else "no price is known for the service tier; the `:nitro` model suffix can "
         "use a priority endpoint, so check it, any `service_tier`, `serviceTier` or "
         "`speed`, and any tier endpoint in `provider.order` or `provider.only` "

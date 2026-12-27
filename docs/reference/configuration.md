@@ -439,13 +439,16 @@ whole run. Remove the setting or use an allowed value.
 On routes that do not refuse it, a `service_tier`, `serviceTier` or `speed` that
 is not standard is sent, but the cost is unknown unless
 `pricing_metadata.service_tier` names it. A price declared for such a tier is
-used only for requests that send that tier. The `:nitro` suffix on an OpenRouter
-model counts as asking for `priority`.
+used only for requests that send that tier or, on an OpenRouter model, name only
+endpoints of that tier in `provider.order` and `provider.only`. A `flex` price
+for named endpoints also needs `provider.only` or `allow_fallbacks: false`. The
+`:nitro` suffix on an OpenRouter model counts as asking for `priority`.
 
 On an OpenRouter model, a request that asks for no tier is sent with
 `service_tier: "default"`, a `service_tier` other than `default` leaves the cost
 unknown, and so does a tier endpoint such as `fireworks/fast` in
-`provider.order` or `provider.only`. See [OpenRouter
+`provider.order` or `provider.only`. A model ID with `@preset/` has an unknown
+cost whatever its price says. See [OpenRouter
 tiers](../guides/pricing-and-safety.md#openrouter-tiers) and [pricing and
 safety](../guides/pricing-and-safety.md).
 

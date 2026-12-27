@@ -5886,3 +5886,113 @@ def test_many_fields_of_an_ambiguous_field_name_are_read_quickly(tmp_path):
 
     assert time.monotonic() - started < 5
     assert len(_schema(report)["properties"]) == 300
+
+
+def _two_fields(tmp_path, header, body=""):
+    """A model with `n` and `tags` below `header`, and the report on it."""
+    model = _reply_class(header, f"n: int\ntags: list[str]\n{body}")
+    return _app(tmp_path, f"def split(value):\n    return value\n{model}")
+
+
+def _drops_only_tags(root):
+    report = _reply_passes(root, {"n": 1, "tags": "a,b"})
+    assert list(_schema(report)["properties"]) == ["n"]
+
+
+def _keeps_both(root):
+    report = _reply_passes(root, {"n": 1, "tags": ["a"]})
+    assert list(_schema(report)["properties"]) == ["n", "tags"]
+
+
+_BEFORE_TAGS = 'field_validator("tags", mode="before")'
+_AFTER_TAGS = 'field_validator("tags")'
+_METHOD = "\n@classmethod\ndef parts(cls, value):\n    return split(value)"
+
+
+@pytest.mark.parametrize(
+    "header",
+    [
+        "from pydantic import *",
+        "from pydantic import BaseModel, field_validator\nfrom typing import *",
+    ],
+    ids=["the-validators", "another-module"],
+)
+@pytest.mark.parametrize(
+    "body",
+    [f"@{_BEFORE_TAGS}{_METHOD}", f"_split = {_BEFORE_TAGS}(split)"],
+    ids=["decorator", "class-body"],
+)
+def test_a_validator_beside_an_unread_star_import_is_read(tmp_path, header, body):
+    _drops_only_tags(_two_fields(tmp_path, header, body))
+
+
+@pytest.mark.parametrize(
+    "header, decorator",
+    [
+        ("from pydantic import BaseModel\nfrom functools import *", "cached_property"),
+        ("from pydantic import *", "computed_field"),
+    ],
+    ids=["cached-property", "computed-field"],
+)
+def test_a_decorator_from_an_unread_star_import_keeps_the_types(
+    tmp_path, header, decorator
+):
+    body = f"@{decorator}\ndef size(self) -> int:\n    return 1"
+
+    _keeps_both(_two_fields(tmp_path, header, body))
+
+
+@pytest.mark.parametrize(
+    "header",
+    ["from common import *", "from again import *"],
+    ids=["direct", "passed-on"],
+)
+@pytest.mark.parametrize(
+    "validator, check",
+    [(_AFTER_TAGS, _keeps_both), (_BEFORE_TAGS, _drops_only_tags)],
+    ids=["after", "before"],
+)
+def test_a_validator_passed_on_by_a_star_import_is_read(
+    tmp_path, header, validator, check
+):
+    _app(tmp_path, "from pydantic import BaseModel, field_validator\n", "common.py")
+    _app(tmp_path, "from common import *\n", "again.py")
+
+    check(_two_fields(tmp_path, header, f"@{validator}{_METHOD}"))
+
+
+_FALLBACK = "try:\n    from fastlib import {0}\nexcept ImportError:\n    {1}"
+
+
+@pytest.mark.parametrize(
+    "header, body",
+    [
+        (_FALLBACK.format("on", f"on = {_BEFORE_TAGS}"), f"@on{_METHOD}"),
+        (
+            _FALLBACK.format(
+                "tags_v", f"def tags_v():\n        return {_BEFORE_TAGS}(split)"
+            ),
+            "_split = tags_v()",
+        ),
+    ],
+    ids=["assigned", "function"],
+)
+def test_a_fallback_for_an_imported_name_counts(tmp_path, header, body):
+    header = f"from pydantic import BaseModel, field_validator\n{header}"
+
+    _drops_only_tags(_two_fields(tmp_path, header, body))
+
+
+def test_an_imported_name_bound_again_counts_both(tmp_path):
+    lib = "from pydantic import AfterValidator\nSplit = AfterValidator(str.strip)\n"
+    _app(tmp_path, lib, "lib.py")
+    header = (
+        "from typing import Annotated\n"
+        "from pydantic import BaseModel, BeforeValidator\n"
+        "from lib import Split\n"
+        "def split(value):\n    return value\n"
+        "Split = BeforeValidator(split)"
+    )
+    model = _reply_class(header, "n: int\ntags: Annotated[list[str], Split]")
+
+    _drops_only_tags(_app(tmp_path, model))

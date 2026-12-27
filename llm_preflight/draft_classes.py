@@ -960,10 +960,13 @@ def _keys(index: Index, file: str, node: ast.expr) -> set[str]:
                 or {name, "*"} & index.imports[other].keys()
             )
         } or {f"{file}:{name}"}
-        if name in index.renamed.get(file, {}).values() or None in files:
+        passed = files and name in _LEADS and f"{file}:{name}" not in index.bound
+        if passed or None in files or name in index.renamed.get(file, {}).values():
             found.add(name)
         return found
     found = set()
+    if f"{file}:{head}" in index.bound:  # such as a fallback beside the import
+        found |= {f"{file}:{head}", *([f".{name}"] if path else [])}
     for level, target, *_ in imported[head]:
         module = [*target, *path]
         if module[-1] in _LEADS:  # also when a file read is named like its module
@@ -991,7 +994,7 @@ def _mentions(index: Index, file: str, *nodes: ast.AST | None) -> set[str]:
             found |= _keys(index, file, node)
         if isinstance(node, ast.Call):
             name = base_name(node.func)
-            known = name in _keys(index, file, node.func)
+            known = bool(name) and name in _keys(index, file, node.func)
             if known and name in VALIDATOR_DECORATORS:
                 found |= {f"=@{opened}" for opened in opened_by(node)}
             elif (
@@ -1112,7 +1115,8 @@ def _next(index: Index, name: str) -> list[tuple[set[str], bool]]:
         same = isinstance(getattr(node, "value", None), (ast.Name, ast.Attribute))
         found.append((_led_by(index, source, node), same))
     if not found and not hasattr(builtins, local):  # bound in no way read here
-        found.append(({_UNREAD if name[0] == "." else _UNBOUND}, True))
+        unread = not file or name[0] == "."
+        found.append(({_UNREAD if unread else _UNBOUND}, True))
     return found
 
 

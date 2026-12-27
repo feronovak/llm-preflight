@@ -432,3 +432,90 @@ def test_client_refusal_is_reported_before_a_run(
     report = response["result"]["structuredContent"]
     assert report["ok"] is False
     assert message in json.dumps(report["checks"])
+
+
+@pytest.mark.parametrize(
+    "request_settings,message",
+    [
+        (
+            {"provider_options": _thinking({"thinkingLevel": "MINIMAL"})},
+            "Gemini 4 thinkingLevel must be LOW, MEDIUM, HIGH",
+        ),
+        (
+            {"max_output_tokens": 100_000},
+            "Gemini 4 synchronous output is limited to 65536 tokens",
+        ),
+    ],
+)
+@pytest.mark.parametrize("command", ["migrate", "retirement-pr"])
+def test_gemini_4_replacement_refusal_writes_nothing(
+    tmp_path, monkeypatch, capsys, command, request_settings, message
+):
+    monkeypatch.chdir(tmp_path)
+    reviewed = date.fromisoformat(retirements.PUBLIC_RETIREMENTS[_ARGON]["as_of"])
+    monkeypatch.setattr(retirements, "today_utc", lambda: reviewed)
+    path = tmp_path / "bench.json"
+    path.write_text(
+        json.dumps(
+            {
+                "prompt": "hi",
+                "models": [{"provider": _ARGON[0], "model": _ARGON[1]}],
+                "request": request_settings,
+            }
+        ),
+        encoding="utf-8",
+    )
+    before = path.read_text(encoding="utf-8")
+    arguments = {
+        "migrate": ["migrate", path, "--output", tmp_path / "new.json"],
+        "retirement-pr": [
+            "retirement-pr",
+            "--source",
+            tmp_path,
+            "--config",
+            path,
+            "--body",
+            tmp_path / "body.md",
+        ],
+    }[command]
+
+    assert _cli(monkeypatch, *arguments) == 2
+
+    error = capsys.readouterr().err
+    assert f"replacing gemini-4-argon with gemini-4-carbon: {message}" in error
+    assert [entry.name for entry in tmp_path.iterdir()] == ["bench.json"]
+    assert path.read_text(encoding="utf-8") == before
+
+
+@pytest.mark.parametrize("flags", [[], ["--run"]])
+def test_gemini_4_candidate_already_on_disk_is_refused(
+    tmp_path, monkeypatch, capsys, flags
+):
+    monkeypatch.chdir(tmp_path)
+    reviewed = date.fromisoformat(retirements.PUBLIC_RETIREMENTS[_ARGON]["as_of"])
+    monkeypatch.setattr(retirements, "today_utc", lambda: reviewed)
+    path = tmp_path / "bench.json"
+    path.write_text(
+        json.dumps(
+            {
+                "prompt": "hi",
+                "models": [{"provider": _ARGON[0], "model": _ARGON[1]}],
+                "request": {
+                    "provider_options": _thinking({"thinkingLevel": "HIGH"}),
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    assert _cli(monkeypatch, "migrate", path, "--output", "new.json") in (0, None)
+    # A candidate that an earlier version wrote with a level Gemini 4 refuses.
+    for file in (path, tmp_path / "new.json"):
+        text = file.read_text(encoding="utf-8")
+        file.write_text(text.replace("HIGH", "MINIMAL"), encoding="utf-8")
+    capsys.readouterr()
+    receipt = ["--verify-approval-receipt", "receipt.json"]
+
+    code = _cli(monkeypatch, "migrate", path, "--output", "new.json", *flags, *receipt)
+
+    assert code == 2
+    assert "Gemini 4 thinkingLevel must be" in capsys.readouterr().err

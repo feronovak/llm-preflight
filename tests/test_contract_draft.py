@@ -4872,3 +4872,360 @@ def test_a_decorated_validator_inside_a_block_counts(tmp_path):
     report = _reply_passes(root, {"tags": "a,b"})
 
     assert _schema(report)["properties"] == {}
+
+
+def _takes_any_shape(root, listed=None):
+    """Check that only the key of `tags` is kept, and a reply as text passes."""
+    report = _reply_passes(root, {"tags": "a,b"})
+    assert _schema(report)["properties"] == {}
+    assert _schema(report)["required"] == ["tags"]
+    if listed:
+        assert _not_inferred(report) == listed
+
+
+def _keeps_the_type(root):
+    report = build_report(root, "app.py:Reply")
+    assert _schema(report)["properties"]["tags"]["items"] == {"type": "string"}
+
+
+def _reply_class(header, body):
+    return f"{header}\nclass Reply(BaseModel):\n{textwrap.indent(body, '    ')}\n"
+
+
+_HELD = """
+from pydantic import BaseModel, BeforeValidator, Field, field_validator
+
+Split = BeforeValidator(split)
+on = field_validator("tags", mode="before")
+F = Field
+
+def splits(*names):
+    return field_validator(*names, mode="before")(split)
+
+def splitter():
+    return BeforeValidator(split)
+
+def deco(*names):
+    def wrap(function):
+        return field_validator(*names, mode="before")(function)
+
+    return wrap
+"""
+
+_PARTS = "\n@classmethod\ndef parts(cls, value):\n    return split(value)"
+
+
+@pytest.mark.parametrize(
+    "header, annotation",
+    [
+        ("Split = BeforeValidator(split)", "Annotated[list[str], Split]"),
+        ("from lib import Split", "Annotated[list[str], Split]"),
+        ("import lib", "Annotated[list[str], lib.Split]"),
+        ("from lib import *", "Annotated[list[str], Split]"),
+        ("A = BeforeValidator(split)\nSplit = A", "Annotated[list[str], Split]"),
+        ("from lib import Split", '"Annotated[list[str], Split]"'),
+        (
+            "Split = AfterValidator(split)\nSplit = BeforeValidator(split)",
+            "Annotated[list[str], Split]",
+        ),
+    ],
+    ids=["same-file", "other-file", "dotted", "star", "alias", "quoted", "two"],
+)
+def test_a_validator_held_in_a_variable_drops_the_type(tmp_path, header, annotation):
+    _app(tmp_path, _HELD, "lib.py")
+
+    _takes_any_shape(_validated(tmp_path, _reply_class(header, f"tags: {annotation}")))
+
+
+def test_a_held_validator_inside_a_list_drops_the_item_type(tmp_path):
+    root = _validated(
+        tmp_path,
+        """
+        Split = BeforeValidator(split)
+
+        class Reply(BaseModel):
+            rows: list[Annotated[list[str], Split]]
+        """,
+    )
+
+    report = _reply_passes(root, {"rows": ["a,b"]})
+
+    assert _schema(report)["properties"] == {"rows": {"type": "array"}}
+
+
+@pytest.mark.parametrize(
+    "header, body",
+    [
+        ('on = field_validator("tags", mode="before")', "@on"),
+        ("from lib import on", "@on"),
+        ("import lib", "@lib.on"),
+        ("", 'on = field_validator("tags", mode="before")\n@on'),
+        ("on = field_validator", '@on("tags", mode="before")'),
+    ],
+    ids=["same-file", "other-file", "dotted", "class-body", "renamed"],
+)
+def test_a_validator_decorator_held_in_a_variable_counts(tmp_path, header, body):
+    _app(tmp_path, _HELD, "lib.py")
+
+    _takes_any_shape(
+        _validated(tmp_path, _reply_class(header, f"tags: list[str]\n{body}{_PARTS}"))
+    )
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        """
+        on = field_validator("tags", mode="before")
+
+        class Reply(BaseModel):
+            tags: list[str]
+            _split = on(split)
+        """,
+        """
+        from lib import on
+
+        class Base(BaseModel):
+            tags: list[str]
+
+            @on
+            @classmethod
+            def parts(cls, value):
+                return split(value)
+
+        class Reply(Base):
+            pass
+        """,
+    ],
+    ids=["applied", "inherited"],
+)
+def test_a_held_validator_applied_or_inherited_counts(tmp_path, source):
+    _app(tmp_path, _HELD, "lib.py")
+
+    _takes_any_shape(_validated(tmp_path, source))
+
+
+def test_a_held_model_validator_drafts_no_rule(tmp_path):
+    root = _validated(
+        tmp_path,
+        """
+        on = model_validator(mode="before")
+
+        class Reply(BaseModel):
+            tags: list[str]
+
+            @on
+            @classmethod
+            def shape(cls, data):
+                return {"tags": split(data["tags"])}
+        """,
+    )
+
+    report = build_report(root, "app.py:Reply")
+
+    assert report["config"] is None
+    assert contract_draft.exit_code(report) == 1
+
+
+@pytest.mark.parametrize(
+    "header, call",
+    [
+        ("from lib import splits", 'splits("tags")'),
+        ("from lib import *", 'splits("tags")'),
+        ("import lib", 'lib.splits("tags")'),
+        ("from lib import splits\ndef two(n):\n    return splits(n)", 'two("tags")'),
+        ('make = lambda n: field_validator(n, mode="before")(split)', 'make("tags")'),
+    ],
+    ids=["function", "star", "module", "helper-of-helper", "lambda"],
+)
+def test_a_validator_made_by_a_helper_counts(tmp_path, header, call):
+    _app(tmp_path, _HELD, "lib.py")
+    body = f"tags: list[str]\n_t = {call}"
+
+    _takes_any_shape(_validated(tmp_path, _reply_class(header, body)))
+
+
+def test_a_validator_wrapper_made_by_a_helper_counts(tmp_path):
+    _app(tmp_path, _HELD, "lib.py")
+    body = f'tags: list[str]\n@deco("tags"){_PARTS}'
+
+    _takes_any_shape(_validated(tmp_path, _reply_class("from lib import deco", body)))
+
+
+def test_a_validator_a_helper_makes_in_annotated_drops_the_type(tmp_path):
+    _app(tmp_path, _HELD, "lib.py")
+    body = "tags: Annotated[list[str], splitter()]"
+    root = _validated(tmp_path, _reply_class("from lib import splitter", body))
+
+    _takes_any_shape(root, listed=["splitter()"])
+
+
+@pytest.mark.parametrize(
+    "header, name",
+    [
+        ("F = Field", "F"),
+        ("F = pydantic.Field", "F"),
+        ("from lib import F", "F"),
+        ("import lib", "lib.F"),
+        ("from lib import *", "F"),
+    ],
+    ids=["assigned", "dotted", "other-file", "module", "star"],
+)
+def test_a_field_renamed_by_assignment_or_in_another_file_is_read(
+    tmp_path, header, name
+):
+    _app(tmp_path, _HELD, "lib.py")
+    body = f"""model_config = ConfigDict(extra="forbid")
+b: int = {name}(alias="B")
+c: "Annotated[int, {name}(default=3, le=5)]"
+"""
+    root = _validated(tmp_path, _reply_class(f"import pydantic\n{header}", body))
+
+    report = _reply_passes(root, {"B": 1})
+
+    assert _schema(report)["properties"] == {
+        "B": {"type": "integer"},
+        "c": {"type": "integer", "maximum": 5},
+    }
+    assert _schema(report)["required"] == ["B"]
+    assert _schema(report)["additionalProperties"] is False
+
+
+_MARKER = """
+class Marker:
+    @classmethod
+    def __get_pydantic_core_schema__(cls, source, handler): ...
+"""
+
+_CONF = """
+class Conf(BaseModel):
+    tags: list[str] = []
+
+    @field_validator("tags", mode="before")
+    def f(cls, value):
+        return value
+"""
+
+
+@pytest.mark.parametrize(
+    "header, metadata",
+    [
+        ("from pydantic import SkipValidation", "SkipValidation"),
+        ("from elsewhere import Split", "Split"),
+        ("import elsewhere", "elsewhere.Split"),
+        (_MARKER, "Marker"),
+        (_MARKER, "Marker()"),
+    ],
+    ids=["skip-validation", "unread", "unread-module", "marker", "marker-instance"],
+)
+def test_metadata_that_leads_out_of_the_files_read_drops_the_type(
+    tmp_path, header, metadata
+):
+    body = f"tags: Annotated[list[str], {metadata}]"
+
+    _takes_any_shape(
+        _validated(tmp_path, _reply_class(header, body)), listed=[metadata]
+    )
+
+
+@pytest.mark.parametrize(
+    "header, metadata",
+    [
+        ("Check = AfterValidator(same)", "Check"),
+        ("Limit = StringConstraints(min_length=1)", "Limit"),
+        ("", "same"),
+        ("", "str.strip"),
+        ("", "len"),
+        ("DOC = 'words'", "DOC"),
+        ("", "StringConstraints(min_length=1)"),
+    ],
+    ids=["after", "held", "function", "builtin-method", "builtin", "text", "call"],
+)
+def test_metadata_that_is_not_an_open_validator_keeps_the_type(
+    tmp_path, header, metadata
+):
+    header = f"def same(value):\n    return value\n{header}"
+    body = f"tags: Annotated[list[str], {metadata}]"
+
+    _keeps_the_type(_validated(tmp_path, _reply_class(header, body)))
+
+
+@pytest.mark.parametrize(
+    "header, body",
+    [
+        ("import functools", "@functools.cached_property\ndef n(self):\n    return 1"),
+        ("import logging", "_log = logging.getLogger('x')"),
+        (
+            "def wants(*n):\n    return field_validator(*n)(split)",
+            "_t = wants('tags')",
+        ),
+        ("def loop(n):\n    return loop(n)", "_t = loop('tags')"),
+        (_CONF, "_c = Conf()"),
+    ],
+    ids=["property", "logger", "after-helper", "recursive", "own-model"],
+)
+def test_a_helper_or_decorator_that_opens_nothing_keeps_the_type(
+    tmp_path, header, body
+):
+    body = f"tags: list[str]\n{body}"
+
+    _keeps_the_type(_validated(tmp_path, _reply_class(header, body)))
+
+
+def test_a_star_import_cycle_with_a_renamed_field_is_read_quickly(tmp_path):
+    package = tmp_path / "pkg"
+    package.mkdir()
+    names = [f"m{number}" for number in range(300)]
+    stars = "".join(f"from .{name} import *\n" for name in names)
+    (package / "__init__.py").write_text(stars)
+    (package / "compat.py").write_text("from pydantic import Field\nF = Field\n")
+    for name in names:
+        fields = "".join(f"    x{i}: int = F(alias='X{i}')\n" for i in range(5))
+        (package / f"{name}.py").write_text(
+            "from . import *\nfrom .compat import *\nfrom pydantic import BaseModel\n"
+            f"class {name.upper()}(BaseModel):\n{fields}"
+            "    @classmethod\n    def make(cls):\n        return cls\n"
+        )
+    started = time.monotonic()
+
+    report = build_report(package, target="m0.py:M0")
+
+    assert time.monotonic() - started < 5
+    assert list(_schema(report)["properties"]) == ["X0", "X1", "X2", "X3", "X4"]
+
+
+_CLASS_HELD = """
+from pydantic import BeforeValidator
+
+class Unit:
+    KG = "kg"
+    split = BeforeValidator(split)
+"""
+
+
+@pytest.mark.parametrize(
+    "header, name",
+    [("", "Unit"), ("from held import Unit", "Unit"), ("import held", "held.Unit")],
+    ids=["same-file", "imported", "module"],
+)
+def test_metadata_on_a_class_in_the_files_read_is_followed(tmp_path, header, name):
+    _app(tmp_path, _CLASS_HELD, "held.py")
+    header = header or _CLASS_HELD
+    kept = _reply_class(header, f"tags: Annotated[list[str], {name}.KG]")
+    dropped = _reply_class(header, f"tags: Annotated[list[str], {name}.split]")
+
+    _keeps_the_type(_validated(tmp_path, kept))
+    _takes_any_shape(_validated(tmp_path, dropped))
+
+
+def test_a_validator_bound_many_times_over_is_read_quickly(tmp_path):
+    bound = 'on = field_validator("tags", mode="before")\n' * 5000
+    decorated = "".join(f"@on\ndef f{i}(cls, v):\n    return v\n" for i in range(5000))
+    body = textwrap.indent(f"tags: list[str]\n{decorated}", "    ")
+    root = _validated(tmp_path, f"{bound}class Reply(BaseModel):\n{body}")
+    started = time.monotonic()
+
+    report = build_report(root, "app.py:Reply")
+
+    assert time.monotonic() - started < 5
+    assert _schema(report)["properties"] == {}

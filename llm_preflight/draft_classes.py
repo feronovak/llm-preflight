@@ -7,6 +7,7 @@ is imported or run. `contract_draft` drafts from what is found here.
 from __future__ import annotations
 
 import ast
+import builtins
 import os
 from collections.abc import Iterator
 from dataclasses import dataclass, field
@@ -15,8 +16,8 @@ from typing import Any, NamedTuple
 
 from .scan.python import dotted_name
 
-# Declarations of one class name kept per scope; the last ones are what the name
-# means, and reading every one on every lookup does not finish.
+# Declarations of one class name kept per scope, and bindings of one name
+# followed; reading every one on every lookup does not finish.
 _MAX_REDECLARED = 20
 LIST_TYPES = {"list", "List", "Sequence", "Set", "set", "FrozenSet", "frozenset"}
 VALIDATOR_DECORATORS = {
@@ -79,6 +80,7 @@ class _Stars:
     reach: list[int]  # group -> a bit for every group its names can come from
     taken: dict[str, list[int]]  # file -> the groups it star-imports
     binders: dict[str, set[str]]  # name -> the files that bind it themselves
+    holders: dict[str, list[str]]  # name -> the files with a value or import of it
 
 
 @dataclass
@@ -98,8 +100,10 @@ class Index:
     starred: dict[tuple[str, str], _Meanings] = field(default_factory=dict)
     stars: _Stars | None = None  # built on the first `import *` lookup
     trees: dict[str, ast.Module] = field(default_factory=dict)
-    # file -> the names `restore_names` changes in it
-    renamed: dict[str, dict[str, str]] = field(default_factory=dict)
+    # file -> name, or class.name -> each value, function and class bound to it
+    values: dict[str, dict[str, list[ast.AST]]] = field(default_factory=dict)
+    # Names that some file gives to one of `CALLED_BY_NAME`
+    renamed: set[str] = field(default_factory=set)
     bindings: dict[str, _Bound] = field(default_factory=dict)
     # (file, name) -> the files that can run between two bindings of the name
     between: dict[tuple[str, str], set[str]] = field(default_factory=dict)
@@ -195,20 +199,6 @@ def _declared_classes(
     return found
 
 
-def _assigned_names(tree: ast.Module) -> set[str]:
-    """Names the file binds with an assignment or a `type` statement."""
-    alias = getattr(ast, "TypeAlias", ())  # Python 3.12 and later
-    targets: list[ast.expr] = []
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Assign):
-            targets += node.targets
-        elif isinstance(node, ast.AnnAssign) and node.value is not None:
-            targets.append(node.target)
-        elif isinstance(node, alias):
-            targets.append(node.name)
-    return {item.id for item in targets if isinstance(item, ast.Name)}
-
-
 def _kept_classes(
     tree: ast.Module,
 ) -> list[tuple[ast.ClassDef, tuple[ast.AST, ...]]]:
@@ -222,36 +212,140 @@ def _kept_classes(
     return [item for found in scopes.values() for item in found[-_MAX_REDECLARED:]]
 
 
-def _renamed(imports: dict[str, list[Import]]) -> dict[str, str]:
-    """Local names that only ever import one of `CALLED_BY_NAME`, to that one."""
-    renamed = {}
-    for local, items in imports.items():
-        names = {item.target[-1] for item in items}
-        if len(names) == 1 and local not in names and names <= CALLED_BY_NAME:
-            renamed[local] = names.pop()
-    return renamed
+def class_statements(body: list[ast.stmt]) -> Iterator[ast.stmt]:
+    """The statements of a class body, those inside its `if` and `try` too."""
+    for item in body:
+        if isinstance(item, (ast.If, ast.Try, getattr(ast, "TryStar", ast.Try))):
+            handlers = getattr(item, "handlers", [])
+            for block in (
+                getattr(item, "body", []),
+                *(handler.body for handler in handlers),
+                getattr(item, "orelse", []),
+                getattr(item, "finalbody", []),
+            ):
+                yield from class_statements(block)
+        else:
+            yield item
 
 
-def restore_names(tree: ast.AST, renamed: dict[str, str]) -> None:
-    """Call each renamed import in `tree` by its own name, in place."""
-    for node in ast.walk(tree) if renamed else ():
-        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
-            node.func.id = renamed.get(node.func.id, node.func.id)
+def _bound_by(node: ast.AST) -> list[tuple[str, ast.AST]]:
+    """The names `node` binds, imports aside, and what it binds each to."""
+    if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+        return [(node.name, node)]
+    targets: list[ast.expr] = []
+    if isinstance(node, ast.Assign):
+        targets = node.targets
+    elif isinstance(node, ast.AnnAssign) and node.value is not None:
+        targets = [node.target]
+    elif isinstance(node, getattr(ast, "TypeAlias", ())):  # Python 3.12 and later
+        targets = [node.name]  # type: ignore[attr-defined]
+    value = getattr(node, "value", None)
+    return [
+        (item.id, value) for item in targets if isinstance(item, ast.Name) and value
+    ]
+
+
+def _values(tree: ast.Module) -> dict[str, list[ast.AST]]:
+    """What the file binds each name, and each class attribute, to in any scope."""
+    found: dict[str, list[ast.AST]] = {}
+    for node in ast.walk(tree):
+        for name, value in _bound_by(node):
+            found.setdefault(name, []).append(value)
+        if isinstance(node, ast.ClassDef):
+            for item in class_statements(node.body):
+                for name, value in _bound_by(item):
+                    found.setdefault(f"{node.name}.{name}", []).append(value)
+    return found
+
+
+def _led(index: Index, node: ast.expr, file: str) -> list[tuple[ast.AST, str]]:
+    """What a name stands for, one step on, and the file that is in; "": not read."""
+    name = dotted_name(node, plain=True)
+    head, *rest = name.split(".")
+    imports = index.imports.get(file, {})
+    bound = index.values[file].get(name, [])[-_MAX_REDECLARED:]
+    led: list[tuple[ast.AST, str]] = [(item, file) for item in bound]
+    for level, target, *_ in imports.get(head, []):
+        full = [*target, *rest]
+        for cut in (1, 2):  # a name in a module, or a class attribute in one
+            source = _module_file(index, level, full[:-cut], file)
+            if source:
+                led.append((ast.Name(".".join(full[-cut:])), source))
+                break
+        else:
+            led.append((ast.Name(full[-1]), ""))
+    if led:
+        return led
+    stars = index.stars = index.stars or _build_stars(index)
+    near = [stars.reach[group] for group in stars.taken[file]]
+    for source in stars.holders.get(head, ()) if near else ():
+        if any(reach >> stars.group[source] & 1 for reach in near):
+            led.append((node, source))
+    # A builtin, such as `str.strip`, is known and opens nothing.
+    return led or ([] if hasattr(builtins, head) else [(node, "")])
+
+
+def origins(index: Index, node: ast.expr, file: str) -> list[ast.AST]:
+    """What `node` can stand for, following names, and calls to what they return.
+
+    A name that leads out of the files read stays a name, unless it is called.
+    """
+    found: list[ast.AST] = []
+    pending: list[tuple[ast.AST, str, bool]] = [(node, file, False)]
+    seen: set[tuple[str, str, bool]] = set()
+    for item, where, called in pending:  # grows while it is read
+        if isinstance(item, (ast.Name, ast.Attribute)):
+            key = (dotted_name(item, plain=True), where, called)
+            if where and key not in seen:
+                seen.add(key)
+                pending += [(*led, called) for led in _led(index, item, where)]
+            elif not where and not called:
+                found.append(item)
+        elif called and isinstance(item, (ast.FunctionDef, ast.Lambda)):
+            returns = [n for n in ast.walk(item) if isinstance(n, ast.Return)]
+            values = [item.body] if isinstance(item, ast.Lambda) else []
+            values += [n.value for n in returns if n.value]
+            pending += [(value, where, False) for value in values]
+        else:
+            found.append(item)
+            if isinstance(item, ast.Call):
+                pending.append((item.func, where, True))
+    return found
+
+
+def restore_names(tree: ast.AST, index: Index, file: str) -> None:
+    """Call each renamed one of `CALLED_BY_NAME` in `tree` by its own name."""
+    for node in ast.walk(tree) if index.renamed else ():
+        if isinstance(node, ast.Call) and base_name(node.func) in index.renamed:
+            found = origins(index, node.func, file)
+            names = {base_name(i) if isinstance(i, ast.expr) else "" for i in found}
+            if len(names) == 1 and names <= CALLED_BY_NAME:
+                node.func = ast.copy_location(ast.Name(names.pop()), node.func)
 
 
 def index_classes(python: dict[str, ast.Module], root: Path) -> Index:
     index = Index({}, {}, set(python), {}, {}, trees=python)
     for file, tree in python.items():
         index.imports[file] = _imports(tree)
-        index.renamed[file] = _renamed(index.imports[file])
-        restore_names(tree, index.renamed[file])
-        index.assigned[file] = _assigned_names(tree)
+        index.values[file] = _values(tree)
+        given = [
+            (name, base_name(value))
+            for name, values in index.values[file].items()
+            for value in values
+            if isinstance(value, ast.expr)
+        ]
+        index.assigned[file] = {name for name, _ in given}
+        for name, items in index.imports[file].items():
+            given += [(name, item.target[-1]) for item in items]
+        index.renamed |= {n for n, to in given if to in CALLED_BY_NAME and n != to}
         parts = _module_parts(root / file)
         index.modules.setdefault(parts[-1], []).append((parts, file))
         for node, outer in _kept_classes(tree):
             index.classes.setdefault(node.name, []).append(
                 Class(node.name, file, node, "", outer)
             )
+    for file, tree in python.items():
+        restore_names(tree, index, file)
     resolved: set[int] = set()
     takers: dict[int, list[Class]] = {}  # base -> the classes based on it
     for entries in index.classes.values():
@@ -551,7 +645,11 @@ def _build_stars(index: Index) -> _Stars:
     for file in index.files:
         for name in [*index.imports.get(file, {}), *index.assigned.get(file, ())]:
             binders.setdefault(name, set()).add(file)
-    return _Stars(group, reach, taken, binders)
+    holders: dict[str, list[str]] = {}
+    for file in sorted(index.files):
+        for name in {*index.values[file], *index.imports[file]}:
+            holders.setdefault(name, []).append(file)
+    return _Stars(group, reach, taken, binders, holders)
 
 
 def _binds(index: Index, place: _Place) -> tuple[_Meanings, list[_Place]]:

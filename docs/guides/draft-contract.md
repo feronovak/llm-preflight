@@ -162,19 +162,19 @@ The draft reads types as written, so check these before you rely on it:
 - Pydantic converts values by default, such as `"5"` for an `int` field. The
   drafted type rejects the unconverted reply. If your model sends such values,
   edit the rule by hand.
-- A validator held in a variable is not recognised, and the field's type rule is
-  still drafted: `Split = BeforeValidator(split)` used as
-  `Annotated[list[str], Split]`, or `on = field_validator("tags", mode="before")`
-  used as `@on`.
-- A validator made by a helper, such as `_tags = splits("tags")` in the class
-  body, is not recognised either.
-- `SkipValidation()` and `ValidateAs(...)` in `Annotated` can accept another
-  shape too, and the field's type rule is still drafted.
-- `Field` renamed in another file, or by assignment (`F = Field`), is not
-  recognised: its alias, bounds and options are not read. A rename in the
-  `import` line of the file that uses it is read, also in a quoted annotation.
+- A decorator, a helper or a call in `Annotated` that comes from a module that
+  was not read, such as a library, is taken to be no validator: the type rule is
+  still drafted and nothing is listed for it.
 - A validator of a base that was not found in the files read is unknown. The
   base is listed under `not_inferred`.
+- `Named = Field(alias="B")` used as `Annotated[int, Named]` is not read: the
+  alias and bounds are missing from the rule.
+- `functools.partial(field_validator, ...)` used as a decorator is not
+  recognised.
+- A renamed `Field` renamed again on import (`from compat import F as H`) is not
+  recognised.
+- `SkipValidation()` and `ValidateAs(...)` in `Annotated` can accept another
+  shape too, and the field's type rule is still drafted.
 
 ## From a JSON Schema file
 
@@ -267,7 +267,12 @@ fingerprint.
   shape: a `field_validator` with `mode` `before`, `wrap` or `plain`,
   `validator(pre=True)`, and `BeforeValidator`, `WrapValidator` or
   `PlainValidator` in `Annotated`. A reused one, `name = validator(...)(function)`
-  in the class body, counts too, as does a validator inside an `if` or `try` there. No type is drafted for what it covers. A
+  in the class body, counts too, as does a validator inside an `if` or `try`
+  there. So does one held in a variable or made by a helper function in the
+  files read. In `Annotated`, a name that leads out of those files, such as
+  `SkipValidation` or LangGraph's `add_messages`, is treated the same way,
+  because what it does cannot be read. No type is drafted for what such a
+  validator or name covers. A
   required field keeps only its key in `required` (a `partial` rule with
   `"schema": null`), an optional one gets no rule, and extra keys are not
   rejected. Pydantic 1 does not require an `Optional` or `Any` field without a

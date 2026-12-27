@@ -13,7 +13,7 @@ import math
 import os
 import shlex
 from bisect import bisect_right
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -40,6 +40,7 @@ from .draft_classes import (
     calls_in,
     class_named,
     class_reference,
+    class_statements,
     classes_named,
     constant_value,
     decorator_name,
@@ -47,6 +48,7 @@ from .draft_classes import (
     kind_is_sure,
     model_class,
     order_decides,
+    origins,
     own_kind,
     restore_names,
 )
@@ -120,7 +122,7 @@ _FIELDLESS_BASES = {
 _NOT_FOUND = "it is imported, and no class of this name was found where it comes from"
 _SEVERAL = "its imports lead to more than one class of this name"
 _OPEN = "it can accept a value of another shape, so what it validates is left out"
-_NO_BASE = "this base was not found in the files read, so its fields are unknown"
+_NO_BASE = "this base was not found in the files read, so its fields and validators are unknown"
 
 
 _Options = dict[str, ast.expr]
@@ -585,7 +587,7 @@ def _unquoted(node: ast.expr, file: str, ctx: _Context) -> ast.expr | None:
         parsed = ast.parse(node.value, mode="eval").body
     except SyntaxError:
         return None
-    restore_names(parsed, ctx.index.renamed.get(file, {}))
+    restore_names(parsed, ctx.index, file)
     for child in ast.walk(parsed):
         ast.copy_location(child, node)  # parsed alone, it would say line 1
     return parsed
@@ -663,6 +665,19 @@ def _union(
     )
 
 
+def _opens(metadata: ast.AST) -> bool:
+    """Whether `Annotated` metadata can take the value before the type does.
+
+    A name that leads out of the files read can stand for anything, so it can.
+    """
+    if isinstance(metadata, ast.ClassDef):
+        names = {getattr(item, "name", "") for item in metadata.body}
+        return "__get_pydantic_core_schema__" in names
+    if isinstance(metadata, ast.Call):
+        return base_name(metadata.func) in OPEN_VALIDATORS
+    return isinstance(metadata, (ast.Name, ast.Attribute))
+
+
 def _subscript(node: ast.Subscript, file: str, ctx: _Context, path: str) -> _Mapped:
     head = base_name(node.value)
     inner = node.slice.elts if isinstance(node.slice, ast.Tuple) else [node.slice]
@@ -682,7 +697,7 @@ def _subscript(node: ast.Subscript, file: str, ctx: _Context, path: str) -> _Map
         return _union(list(inner), file, ctx, path, node)
     if head in {"Annotated", "Required", "NotRequired"}:
         for extra in inner[1:]:
-            if isinstance(extra, ast.Call) and base_name(extra.func) in OPEN_VALIDATORS:
+            if any(map(_opens, origins(ctx.index, extra, file))):
                 ctx.skip(file, extra, ast.unparse(extra)[:80], _OPEN)
                 return _Mapped(None, opened=True)
         mapped = _map(inner[0], file, ctx, path)
@@ -1195,36 +1210,27 @@ def _opened_by(decorator: ast.expr) -> set[str]:
     return {name if isinstance(name, str) else "*" for name in names} or {"*"}
 
 
-def _class_statements(body: list[ast.stmt]) -> Iterator[ast.stmt]:
-    """The statements of a class body, those inside its `if` and `try` too."""
-    for item in body:
-        if isinstance(item, (ast.If, ast.Try, getattr(ast, "TryStar", ast.Try))):
-            handlers = getattr(item, "handlers", [])
-            for block in (
-                getattr(item, "body", []),
-                *(handler.body for handler in handlers),
-                getattr(item, "orelse", []),
-                getattr(item, "finalbody", []),
-            ):
-                yield from _class_statements(block)
-        else:
-            yield item
-
-
 def _note_validators(cls: Class, ctx: _Context) -> set[str]:
     """List the validators of the class; the fields they open, as `_opened_by`."""
     opened: set[str] = set()
-    for item in _class_statements(cls.node.body):
+    for item in class_statements(cls.node.body):
         name = ""
         if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            name, decorators = item.name, item.decorator_list
+            name = item.name
+            calls = [ast.Call(deco, [], []) for deco in item.decorator_list]
         elif isinstance(item, (ast.Assign, ast.AnnAssign)) and isinstance(
             item.value, ast.Call
         ):
-            decorators = [item.value.func]  # `x = validator(...)(function)`
+            calls = [item.value]  # `x = validator(...)(function)`, `x = helper()`
         else:
             continue
-        found = [d for d in decorators if decorator_name(d) in VALIDATOR_DECORATORS]
+        made = [o for call in calls for o in origins(ctx.index, call, cls.file)]
+        found = [
+            call
+            for call in made
+            if isinstance(call, ast.Call)
+            and decorator_name(call) in VALIDATOR_DECORATORS
+        ]
         marker = sorted({decorator_name(deco) for deco in found})
         if marker or name == "__get_validators__":
             opens = set().union(*map(_opened_by, found))

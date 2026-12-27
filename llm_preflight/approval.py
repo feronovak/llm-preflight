@@ -176,7 +176,9 @@ def _hashed_model(model: dict[str, Any]) -> dict[str, Any]:
     metadata = model.get("pricing_metadata")
     if not isinstance(metadata, dict):
         return model
-    return {**model, "pricing_metadata": _without(metadata, "as_of", "refreshed_at")}
+    # `prompt_sizes` says how the price was read; the tiers it brings are hashed.
+    hashed = _without(metadata, "as_of", "refreshed_at", "prompt_sizes")
+    return {**model, "pricing_metadata": hashed}
 
 
 def _hashed_verdict(verdict: dict[str, Any]) -> dict[str, Any]:

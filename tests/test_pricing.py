@@ -14,6 +14,7 @@ from llm_preflight.pricing import (
     apply_public_pricing,
     estimate_sample_cost,
     owner_price_warnings,
+    pricing_check_passes,
     pricing_coverage_report,
     pricing_freshness_report,
     resolve_pricing,
@@ -1289,6 +1290,7 @@ def test_pricing_coverage_reports_selected_models_and_actionable_remediation():
                 "pricing_metadata": {
                     "source": "live catalog",
                     "as_of": "2026-08-11",
+                    "prompt_sizes": "all",
                 },
             },
             {"provider": "gemini", "model": "new-model"},
@@ -2992,3 +2994,122 @@ def test_replaced_tier_list_only_warns(tiers):
     assert "pricing_tiers" not in resolved[0]
     warnings = owner_price_warnings(models, resolved)
     assert [w["code"] for w in warnings] == ["owner_price_ignored"]
+
+
+def _long_listing(input_rate=1, long_rate=3, **metadata):
+    """A live catalog row with a dearer price above 100 tokens."""
+    rates = {"input_cost_per_million": input_rate, "output_cost_per_million": 2}
+    return {
+        "provider": "openrouter",
+        "model": "vendor/long",
+        **rates,
+        "pricing_tiers": [
+            {"up_to_input_tokens": 100, **rates},
+            {
+                **rates,
+                "input_cost_per_million": long_rate,
+                "cached_input_cost_per_million": long_rate,
+            },
+        ],
+        "pricing_metadata": {"source": "openrouter routed", "prompt_sizes": "all"},
+    }
+
+
+def _saved_long(source="live catalog", **extra):
+    return {
+        "provider": "openrouter",
+        "model": "vendor/long",
+        "input_cost_per_million": 1,
+        "output_cost_per_million": 2,
+        "pricing_metadata": {"source": source, "prompt_sizes": "all"},
+        **extra,
+    }
+
+
+def test_reported_cost_above_the_size_uses_the_listed_rate():
+    saved = _saved_long(cached_input_cost_per_million=0.5)
+    (model,), _ = apply_live_catalog_pricing([saved], [_long_listing()])
+    usage = {"output_tokens": 0, "cached_input_tokens": 50}
+
+    short = estimate_sample_cost({"input_tokens": 100, **usage}, model)
+    long = estimate_sample_cost({"input_tokens": 101, **usage}, model)
+
+    assert short == pytest.approx((50 * 1 + 50 * 0.5) / 1_000_000)
+    assert long == pytest.approx(101 * 3 / 1_000_000)
+
+
+def test_refresh_adds_replaces_and_removes_tiers():
+    listing = _long_listing()
+    flat = {key: value for key, value in listing.items() if key != "pricing_tiers"}
+    old = [{"input_cost_per_million": 9, "output_cost_per_million": 9}]
+
+    (added,), _ = apply_live_catalog_pricing([_saved_long()], [listing])
+    (replaced,), _ = apply_live_catalog_pricing(
+        [_saved_long(pricing_tiers=old)], [listing]
+    )
+    (removed,), _ = apply_live_catalog_pricing([_saved_long(pricing_tiers=old)], [flat])
+    (kept,), _ = apply_live_catalog_pricing(
+        [_saved_long("user override", pricing_tiers=old)], [listing]
+    )
+
+    assert added["pricing_tiers"] == listing["pricing_tiers"]
+    assert added["pricing_metadata"]["prompt_sizes"] == "all"
+    assert replaced["pricing_tiers"] == listing["pricing_tiers"]
+    assert "pricing_tiers" not in removed
+    assert kept["pricing_tiers"] == old
+
+
+def test_refresh_reports_a_tier_only_change():
+    listing = _long_listing()
+    saved = _saved_long()
+
+    _, changes = apply_live_catalog_pricing([saved], [listing])
+    (current,), _ = apply_live_catalog_pricing([saved], [listing])
+    _, unchanged = apply_live_catalog_pricing([current], [listing])
+
+    assert changes == [
+        {
+            "provider": "openrouter",
+            "model": "vendor/long",
+            "before": (1, 2),
+            "after": (1, 2),
+            "pricing_tiers": {"before": None, "after": listing["pricing_tiers"]},
+        }
+    ]
+    assert unchanged == []
+
+
+def test_pricing_check_warns_for_unread_prompt_sizes():
+    model = _saved_long()
+    model["pricing_metadata"] = {"source": "live catalog", "as_of": "2026-10-16"}
+
+    report = pricing_coverage_report([model], today=date(2026, 10, 16))
+
+    assert report["models"][0]["status"] == "priced"
+    assert report["models"][0]["remediation"] == "refresh the OpenRouter catalog price"
+    assert [warning["code"] for warning in report["warnings"]] == [
+        "prompt_sizes_unread"
+    ]
+    assert pricing_check_passes(report, strict=True)
+
+
+def test_long_cache_writes_cost_at_least_the_listed_input_rate():
+    saved = _saved_long(cache_write_input_cost_per_million=1.25)
+    (listed,), _ = apply_live_catalog_pricing([saved], [_long_listing()])
+
+    def writes(model, tokens):
+        usage = {"input_tokens": tokens, "output_tokens": 0}
+        return estimate_sample_cost(
+            {**usage, "cache_write_input_tokens": tokens}, model
+        ) * (1_000_000 / tokens)
+
+    assert writes(listed, 100) == pytest.approx(1.25)
+    assert writes(listed, 101) == pytest.approx(3)
+    assert writes({**listed, "cache_write_input_cost_per_million": 4}, 101) == (
+        pytest.approx(4)
+    )
+    for own in (
+        {**listed, "pricing_metadata": {"source": "user override"}},
+        {**listed, "pricing_metadata": {"source": "live catalog"}},
+    ):
+        assert writes(own, 101) == pytest.approx(1.25)

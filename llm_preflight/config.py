@@ -258,6 +258,7 @@ _PRICING_METADATA = _settings(
             "confidence",
             "service_tier",
             "scope",
+            "prompt_sizes",
         ),
         _TEXT_OR_NULL,
     )

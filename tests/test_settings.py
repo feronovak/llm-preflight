@@ -449,6 +449,7 @@ def test_valid_price_settings_load(tmp_path: Path) -> None:
             "confidence",
             "service_tier",
             "scope",
+            "prompt_sizes",
         ),
         "x",
     )

@@ -12,13 +12,13 @@ from itertools import accumulate
 from typing import Any
 
 from .positions import (
-    MODEL_PREFIX,
     QUOTED_ID,
     RUNTIME_ARGUMENTS,
     Hit,
     bundled_ids,
     hit_kind,
     is_bundled,
+    is_known_id,
     is_model_key,
     line_starts,
     marks_secret,
@@ -201,18 +201,18 @@ class _PythonSource:
             for node in nodes
             for name, value in _assignments(node)
             if any(
-                id(part) in at_position or self.is_family_string(part)
+                id(part) in at_position or self.is_known_string(part, bundled)
                 for part in _values(value)
             )
         }
 
-    def is_family_string(self, node: ast.expr) -> bool:
-        """Whether the family rule reports exactly this literal."""
+    def is_known_string(self, node: ast.expr, bundled: frozenset[str]) -> bool:
+        """Whether the known-ID rule reports exactly this literal."""
         value = literal_text(node)
-        if not MODEL_PREFIX.match(value):
+        named = value.partition("@")[0]  # the known-ID rule drops a date suffix
+        if not is_known_id(named, bundled):
             return False
         written = self.text[slice(*self.span(node))]
-        named = value.partition("@")[0]  # the family rule drops a date suffix
         return any(match["value"] == named for match in QUOTED_ID.finditer(written))
 
     def literal(self, node: ast.expr, value: str, key: str) -> Hit:

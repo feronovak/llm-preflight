@@ -444,7 +444,8 @@ def _prices_by_prompt_size(
     """The `pricing.overrides` entries by prompt size, smallest first.
 
     An entry's conditions are its keys that the base `pricing` lacks. Entries
-    for hours of the day only are skipped: `_at_dearest_hour` reads them. None when an entry cannot be read.
+    for hours of the day only are skipped: `_at_dearest_hour` reads them. None
+    when an entry cannot be read.
     """
     overrides = pricing.get("overrides")
     if overrides is None:

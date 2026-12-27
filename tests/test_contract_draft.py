@@ -4590,12 +4590,11 @@ def test_a_name_imported_as_two_things_is_not_renamed(tmp_path):
 
         class Reply(BaseModel):
             b: str = F(alias="B")
+            n: int
         """,
     )
 
-    report = build_report(root, "app.py:Reply")
-
-    assert list(_schema(report)["properties"]) == ["b"]
+    _leaves_out(root, "F(alias='B')")
 
 
 def test_a_required_only_draft_ignores_unrelated_json_files(tmp_path):
@@ -4888,6 +4887,13 @@ def _keeps_the_type(root):
     assert _schema(report)["properties"]["tags"]["items"] == {"type": "string"}
 
 
+def _leaves_out(root, construct):
+    """`b` is left out and listed; `n` beside it is drafted."""
+    report = _reply_passes(root, {"B": 1, "n": 1})
+    assert list(_schema(report)["properties"]) == ["n"]
+    assert _not_inferred(report) == [construct]
+
+
 def _reply_class(header, body):
     return f"{header}\nclass Reply(BaseModel):\n{textwrap.indent(body, '    ')}\n"
 
@@ -5071,24 +5077,12 @@ def test_a_validator_a_helper_makes_in_annotated_drops_the_type(tmp_path):
     ],
     ids=["assigned", "dotted", "other-file", "module", "star"],
 )
-def test_a_field_renamed_by_assignment_or_in_another_file_is_read(
-    tmp_path, header, name
-):
+def test_a_field_held_or_renamed_outside_the_import_is_left_out(tmp_path, header, name):
     _app(tmp_path, _HELD, "lib.py")
-    body = f"""model_config = ConfigDict(extra="forbid")
-b: int = {name}(alias="B")
-c: "Annotated[int, {name}(default=3, le=5)]"
-"""
+    body = f'n: int\nb: int = {name}(alias="B")'
     root = _validated(tmp_path, _reply_class(f"import pydantic\n{header}", body))
 
-    report = _reply_passes(root, {"B": 1})
-
-    assert _schema(report)["properties"] == {
-        "B": {"type": "integer"},
-        "c": {"type": "integer", "maximum": 5},
-    }
-    assert _schema(report)["required"] == ["B"]
-    assert _schema(report)["additionalProperties"] is False
+    _leaves_out(root, f"{name}(alias='B')")
 
 
 _MARKER = """
@@ -5192,7 +5186,7 @@ def test_a_star_import_cycle_with_a_renamed_field_is_read_quickly(tmp_path):
     report = build_report(package, target="m0.py:M0")
 
     assert time.monotonic() - started < 5
-    assert list(_schema(report)["properties"]) == ["X0", "X1", "X2", "X3", "X4"]
+    assert _not_inferred(report) == [f"F(alias='X{i}')" for i in range(5)]
 
 
 _CLASS_HELD = """
@@ -5235,14 +5229,14 @@ _MADE_BY_HELPER = """def on(*names):
 @pytest.mark.parametrize(
     "binding, use, first_keys",
     [
-        ("F = other{0}\n", "a{0}: int = compat.F(alias='b{0}')\n", ["tags", "a0"]),
+        ("F = other{0}\n", "a{0}: int = compat.F(alias='b{0}')\n", ["tags"]),
         (
             'on = field_validator("tags", "t{0}", mode="before")\n',
             "@on\ndef f{0}(cls, v):\n    return v\n",
             [],
         ),
         (_MADE_BY_HELPER, '@on("x{0}")\ndef f{0}(cls, v):\n    return v\n', []),
-        ("F = Field\nF = other{0}\n", "a{0}: int = F(alias='b{0}')\n", ["tags", "a0"]),
+        ("F = Field\nF = other{0}\n", "a{0}: int = F(alias='b{0}')\n", ["tags"]),
         ("S = BeforeValidator(split, {0})\n", "a{0}: Annotated[int, S]\n", ["tags"]),
     ],
     ids=["module", "decorator", "helper", "field", "annotated"],
@@ -5481,18 +5475,30 @@ def test_a_name_that_can_be_an_open_validator_drops_the_type(tmp_path, header):
             "try:\n    from pydantic import Field as F\n"
             "except ImportError:\n    def F(*names, **options): ..."
         ),
-        "F = Field\ndef other():\n    F = 3",
-        "from compat import F\ndef other():\n    F = None",
     ],
-    ids=["local", "local-call", "fallback-def", "assigned", "other-file"],
+    ids=["local", "local-call", "fallback-def"],
 )
 def test_another_binding_does_not_hide_a_renamed_field(tmp_path, header):
-    _app(tmp_path, "from pydantic import Field\nF = Field\n", "compat.py")
     root = _validated(tmp_path, _reply_class(header, 'b: int = F(alias="B")'))
 
     report = _reply_passes(root, {"B": 1})
 
     assert _schema(report)["required"] == ["B"]
+
+
+@pytest.mark.parametrize(
+    "header",
+    [
+        "F = Field\ndef other():\n    F = 3",
+        "from compat import F\ndef other():\n    F = None",
+    ],
+    ids=["assigned", "other-file"],
+)
+def test_a_held_field_bound_again_elsewhere_is_left_out(tmp_path, header):
+    _app(tmp_path, "from pydantic import Field\nF = Field\n", "compat.py")
+    body = 'n: int\nb: int = F(alias="B")'
+
+    _leaves_out(_validated(tmp_path, _reply_class(header, body)), "F(alias='B')")
 
 
 _MARKED = """
@@ -5557,7 +5563,7 @@ def unrelated():
 
 
 @pytest.mark.parametrize(
-    "header, annotation",
+    "header, value",
     [
         ("F = Field", "int = F(alias='B')"),
         ("from compat import F", "int = F(alias='B')"),
@@ -5566,43 +5572,18 @@ def unrelated():
     ],
     ids=["assigned", "other-file", "in-a-block", "quoted"],
 )
-def test_another_scope_does_not_hide_a_renamed_field(tmp_path, header, annotation):
+def test_another_scope_does_not_hide_a_held_field(tmp_path, header, value):
     _app(tmp_path, "from pydantic import Field\nF = Field\n", "compat.py")
     header = f"{_UNRELATED}\n{header}"
-    root = _validated(tmp_path, _reply_class(header, f"b: {annotation}"))
+    root = _validated(tmp_path, _reply_class(header, f"n: int\nb: {value}"))
 
-    report = _reply_passes(root, {"B": 1})
-
-    assert _schema(report)["required"] == ["B"]
+    _leaves_out(root, "F(alias='B')")
 
 
-def test_a_field_renamed_in_the_class_body_is_read_there(tmp_path):
-    body = "F = Field\nb: int = F(alias='B')"
+def test_a_field_held_in_the_class_body_is_left_out(tmp_path):
+    body = "F = Field\nn: int\nb: int = F(alias='B')"
 
-    report = _reply_passes(
-        _validated(tmp_path, _reply_class(_UNRELATED, body)), {"B": 1}
-    )
-
-    assert _schema(report)["required"] == ["B"]
-
-
-def test_the_nearest_binding_of_a_name_decides_what_it_is(tmp_path):
-    root = _validated(
-        tmp_path,
-        """
-        F = Field
-
-        def build():
-            F = make_text
-
-            class Reply(BaseModel):
-                b: str = F(alias="B")
-        """,
-    )
-
-    report = build_report(root, "app.py:Reply")
-
-    assert list(_schema(report)["properties"]) == ["b"]
+    _leaves_out(_validated(tmp_path, _reply_class(_UNRELATED, body)), "F(alias='B')")
 
 
 _COMPAT = """
@@ -5637,23 +5618,18 @@ def test_a_rebinding_in_the_source_module_does_not_hide_a_field(tmp_path, header
     _app(tmp_path, _COMPAT, "compat.py")
     _app(tmp_path, "from compat import F\n", "again.py")
     _app(tmp_path, "from compat import *\n", "onward.py")
-    body = f'b: int = {name}(alias="B")'
+    body = f'n: int\nb: int = {name}(alias="B")'
 
-    report = _reply_passes(_validated(tmp_path, _reply_class(header, body)), {"B": 1})
-
-    assert _schema(report)["required"] == ["B"]
+    _leaves_out(_validated(tmp_path, _reply_class(header, body)), f"{name}(alias='B')")
 
 
 @pytest.mark.parametrize("local", ["3", "make_other()"], ids=["number", "call"])
 def test_a_local_does_not_hide_a_star_imported_field(tmp_path, local):
     _app(tmp_path, _COMPAT, "compat.py")
     header = f"from compat import *\ndef other():\n    F = {local}"
+    body = 'n: int\nb: int = F(alias="B")'
 
-    report = _reply_passes(
-        _validated(tmp_path, _reply_class(header, 'b: int = F(alias="B")')), {"B": 1}
-    )
-
-    assert _schema(report)["required"] == ["B"]
+    _leaves_out(_validated(tmp_path, _reply_class(header, body)), "F(alias='B')")
 
 
 @pytest.mark.parametrize("local", ["3", "make_other()"], ids=["number", "call"])
@@ -5684,23 +5660,19 @@ def test_a_long_chain_of_re_exports_of_a_rebound_field_is_read(tmp_path):
     _app(tmp_path, _COMPAT, "m0.py")
     for number in range(1, 1500):
         _app(tmp_path, f"from m{number - 1} import F\n", f"m{number}.py")
-    body = 'b: int = F(alias="B")'
+    body = 'n: int\nb: int = F(alias="B")'
     root = _validated(tmp_path, _reply_class("from m1499 import F", body))
 
-    report = _reply_passes(root, {"B": 1})
-
-    assert _schema(report)["required"] == ["B"]
+    _leaves_out(root, "F(alias='B')")
 
 
 def test_a_star_import_brings_a_name_a_function_binds_for_its_module(tmp_path):
     setup = "def setup():\n    global F\n    F = Field\n"
     _app(tmp_path, f"from pydantic import Field\n{setup}", "compat.py")
-    body = 'b: int = F(alias="B")'
+    body = 'n: int\nb: int = F(alias="B")'
     root = _validated(tmp_path, _reply_class("from compat import *", body))
 
-    report = _reply_passes(root, {"B": 1})
-
-    assert _schema(report)["required"] == ["B"]
+    _leaves_out(root, "F(alias='B')")
 
 
 @pytest.mark.parametrize("cycle", [False, True], ids=["from", "star-cycle"])
@@ -5727,3 +5699,190 @@ def test_many_modules_using_one_rebound_field_are_read_quickly(tmp_path, cycle):
 
     assert time.monotonic() - started < 5
     assert len(_schema(report)["properties"]) == 600
+
+
+_MADE_VALUE = '_v = field_validator("tags", mode="before")(split)'
+
+
+@pytest.mark.parametrize(
+    "header, value",
+    [
+        (_MADE_VALUE, "_v"),
+        (_MADE_VALUE, "_v if V2 else None"),
+        ('VS = [field_validator("tags", mode="before")(split)]', "VS[0]"),
+        ("import lib", "lib.v"),
+    ],
+    ids=["name", "conditional", "index", "module"],
+)
+def test_a_class_body_value_that_can_be_a_validator_counts(tmp_path, header, value):
+    _app(tmp_path, f"{_HELD}\nv = {_MADE_VALUE.partition(' = ')[2]}\n", "lib.py")
+    body = f"tags: list[str]\n_split = {value}"
+
+    _takes_any_shape(_validated(tmp_path, _reply_class(header, body)))
+
+
+@pytest.mark.parametrize(
+    "header, body",
+    [
+        ("A = BeforeValidator\nB = A", "tags: Annotated[list[str], B(split)]"),
+        ("from again import BV as H", "tags: Annotated[list[str], H(split)]"),
+        (
+            "fv = field_validator\nfw = fv",
+            f'tags: list[str]\n@fw("tags", mode="before"){_PARTS}',
+        ),
+    ],
+    ids=["assigned", "other-file", "decorator"],
+)
+def test_a_validator_renamed_twice_is_not_trusted(tmp_path, header, body):
+    _app(tmp_path, "from pydantic import BeforeValidator as BV\n", "again.py")
+
+    _takes_any_shape(_validated(tmp_path, _reply_class(header, body)))
+
+
+@pytest.mark.parametrize(
+    "header",
+    ["F = Field\nG = F", "from again import H as G"],
+    ids=["assigned", "other-file"],
+)
+def test_a_field_renamed_twice_is_not_trusted(tmp_path, header):
+    _app(tmp_path, "from pydantic import Field as H\n", "again.py")
+    body = 'n: int\nb: int = G(alias="B")'
+
+    _leaves_out(_validated(tmp_path, _reply_class(header, body)), "G(alias='B')")
+
+
+@pytest.mark.parametrize(
+    "header, body",
+    [
+        (
+            "@BeforeValidator\ndef Split(value):\n    return split(value)",
+            "tags: Annotated[list[str], Split]",
+        ),
+        (
+            (
+                '@field_validator("tags", mode="before")\ndef go(cls, value):\n'
+                "    return split(value)"
+            ),
+            "tags: list[str]\n_go = go",
+        ),
+    ],
+    ids=["annotated", "class-body"],
+)
+def test_a_function_decorated_with_a_validator_counts(tmp_path, header, body):
+    _takes_any_shape(_validated(tmp_path, _reply_class(header, body)))
+
+
+_MAKES = "    @staticmethod\n    def make():\n        return BeforeValidator(split)\n"
+
+
+@pytest.mark.parametrize(
+    "header, name",
+    [
+        (f"class P:\n{_MAKES}class K(P):\n    pass", "K.make()"),
+        (
+            "class K:\n    def make(self):\n        return BeforeValidator(split)",
+            "K().make()",
+        ),
+        (f"class O:\n    class I:\n{textwrap.indent(_MAKES, '    ')}", "O.I.make()"),
+        ("import lib\nm = lib", "m.Split"),
+    ],
+    ids=["inherited", "instance", "nested-class", "module-alias"],
+)
+def test_a_helper_reached_through_an_attribute_counts(tmp_path, header, name):
+    _app(tmp_path, _HELD, "lib.py")
+    body = f"tags: Annotated[list[str], {name}]"
+
+    _takes_any_shape(_validated(tmp_path, _reply_class(header, body)))
+
+
+def test_a_local_of_another_function_does_not_drop_the_type(tmp_path):
+    header = (
+        "def mk_a():\n    v = AfterValidator(split)\n    return v\n"
+        "def mk_b():\n    v = BeforeValidator(split)\n    return v"
+    )
+    body = "tags: Annotated[list[str], mk_a()]"
+
+    _keeps_the_type(_validated(tmp_path, _reply_class(header, body)))
+
+
+@pytest.mark.parametrize(
+    "header, name",
+    [
+        ("P = [BeforeValidator(split)] + [1]", "P[0]"),
+        ("P = [BeforeValidator(f) for f in (split,)]", "P[0]"),
+        ("P = dict(a=BeforeValidator(split))", "P['a']"),
+        ("P = []\nP += [BeforeValidator(split)]", "P[0]"),
+        ("P = {}\nP['a'] = BeforeValidator(split)", "P['a']"),
+        (
+            (
+                "class K:\n    def __call__(self):\n"
+                "        return BeforeValidator(split)\nk = K()"
+            ),
+            "k()",
+        ),
+        ("def mk(made):\n    return made(split)", "mk(BeforeValidator)"),
+    ],
+    ids=["plus", "comprehension", "dict", "augmented", "item", "callable", "passed"],
+)
+def test_a_validator_in_a_changed_or_built_container_counts(tmp_path, header, name):
+    body = f"tags: Annotated[list[str], {name}]"
+
+    _takes_any_shape(_validated(tmp_path, _reply_class(header, body)))
+
+
+@pytest.mark.parametrize(
+    "header, value",
+    [
+        ("def F(**options):\n    return Field(**options)", "F(alias='B')"),
+        ("F = lambda **options: Field(**options)", "F(alias='B')"),
+        ("import functools\nF = functools.partial(Field, alias='B')", "F()"),
+        ("import lib\nm = lib", "m.F(alias='B')"),
+    ],
+    ids=["function", "lambda", "partial", "module-alias"],
+)
+def test_a_wrapped_or_held_field_is_left_out_and_listed(tmp_path, header, value):
+    _app(tmp_path, _HELD, "lib.py")
+    body = f"n: int\nb: int = {value}"
+
+    _leaves_out(_validated(tmp_path, _reply_class(header, body)), value)
+
+
+def test_metadata_that_holds_a_field_leaves_the_field_out(tmp_path):
+    header = "Named = Field(alias='B')"
+    body = "n: int\nb: Annotated[int, Named]"
+
+    _leaves_out(_validated(tmp_path, _reply_class(header, body)), "Named")
+
+
+def test_a_decorator_name_bound_in_no_known_way_drops_the_type(tmp_path):
+    header = 'globals()["on"] = field_validator("tags", mode="before")'
+    body = f"tags: list[str]\n@on{_PARTS}"
+
+    report = build_report(
+        _validated(tmp_path, _reply_class(header, body)), "app.py:Reply"
+    )
+
+    assert not [r for r in report["rules"] if r["path"].startswith("$.")]
+    assert "on" in _not_inferred(report)
+
+
+def test_a_property_setter_keeps_the_type(tmp_path):
+    setter = "@property\ndef n(self):\n    return 1\n@n.setter\ndef n(self, value):\n    pass"
+    body = f"tags: list[str]\n{setter}"
+
+    _keeps_the_type(_validated(tmp_path, _reply_class("", body)))
+
+
+def test_many_fields_of_an_ambiguous_field_name_are_read_quickly(tmp_path):
+    fields = "".join(f"    a{i}: int = F(alias='b{i}')\n" for i in range(10))
+    models = "".join(f"class M{n}(BaseModel):\n{fields}" for n in range(300))
+    held = "".join(f"    m{n}: M{n}\n" for n in range(300))
+    header = "F = Field\ndef other():\n    F = make()\n"
+    header += "".join(f"def f{n}():\n    pass\n" for n in range(6000))
+    root = _validated(tmp_path, f"{header}{models}class Reply(BaseModel):\n{held}")
+    started = time.monotonic()
+
+    report = build_report(root, "app.py:Reply")
+
+    assert time.monotonic() - started < 5
+    assert len(_schema(report)["properties"]) == 300

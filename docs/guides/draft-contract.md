@@ -162,26 +162,19 @@ The draft reads types as written, so check these before you rely on it:
 - Pydantic converts values by default, such as `"5"` for an `int` field. The
   drafted type rejects the unconverted reply. If your model sends such values,
   edit the rule by hand.
-- A decorator, a helper or a call in `Annotated` that comes from a module that
-  was not read, such as a library, is taken to be no validator: the type rule is
-  still drafted and nothing is listed for it.
+- These validators are not found, and the field's type rule is still drafted.
+  Used as a decorator or a class-body value, nothing is listed for them:
+  - a decorator or helper from a module that was not read, such as a library,
+    or one of a base class that was not read;
+  - a validator that is only a default argument of a helper;
+  - a validator added to a list or dict inside a call it is passed to, such as
+    `list.append(P, v)` or `add(P)`;
+  - a name made at run time: `getattr` with a built string, or `setattr` and
+    then used as a decorator.
 - A validator of a base that was not found in the files read is unknown. The
   base is listed under `not_inferred`.
-- `Named = Field(alias="B")` used as `Annotated[int, Named]` is not read: the
-  alias and bounds are missing from the rule.
-- `functools.partial(field_validator, ...)` used as a decorator is not
-  recognised.
-- A renamed `Field` renamed again on import (`from compat import F as H`) is not
-  recognised.
 - `SkipValidation()` and `ValidateAs(...)` in `Annotated` can accept another
   shape too, and the field's type rule is still drafted.
-- A value bound by `:=` or by a `for` loop, and a validator added to a list with
-  `.append`, are not followed.
-- A `Field` taken out of a tuple, list or dict, by index or by unpacking
-  (`F, other = PAIR`), may not be read: its alias, bounds and options are then
-  missing from the rule.
-- A `Field` alias is not read when one scope binds the name both to `Field` and
-  to another callable, such as `F = Field` followed by `F = make()`.
 
 ## From a JSON Schema file
 
@@ -270,19 +263,25 @@ fingerprint.
   `validate_by_name` is read by two keys, and a fixed-length tuple such as `Tuple[int, str]` has no
   equivalent; only `Tuple[X, ...]` maps to an array. A string `alias` or
   `validation_alias` names the key.
+- A field whose value or `Annotated` metadata can lead to a `Field` that is not
+  written there is left out and listed, because its key and default are unknown:
+  `F = Field`, a function that returns `Field(...)`, or
+  `Named = Field(alias="B")`. `Field` itself, and a rename of it in the same
+  file's `import` line (`Field as F`), are read.
 - A validator that runs before the type does can accept a value of another
   shape: a `field_validator` with `mode` `before`, `wrap` or `plain`,
   `validator(pre=True)`, and `BeforeValidator`, `WrapValidator` or
   `PlainValidator` in `Annotated`. A reused one, `name = validator(...)(function)`
   in the class body, counts too, as does a validator inside an `if` or `try`
-  there. So does one held in a variable or made by a helper function in the
-  files read. In `Annotated`, a name that leads out of those files, such as
-  `SkipValidation` or LangGraph's `add_messages`, is treated the same way,
-  because what it does cannot be read. No type is drafted for what such a
-  validator or name covers. A tuple, list or dict is not read by position: an
-  item stored beside such a validator is treated as the validator. An
-  attribute that cannot be found in the files read, such as one set in
-  `__init__`, is treated like a name that leads out of them. A
+  there. The draft does not work out what a name is, only what it can lead to:
+  if any binding or change of that name in the files read can give such a
+  validator, whatever the order or scope, it counts. That covers a validator
+  held in a variable, container or class attribute, made by a helper, or renamed
+  more than once. So a harmless value can lose its type when another object in
+  those files has an attribute of the same name that holds a validator. In
+  `Annotated`, a name used without a call that comes from a module that was not
+  read can be anything, so it counts too, such as LangGraph's `add_messages`. No type is drafted for
+  what such a validator or name covers. A
   required field keeps only its key in `required` (a `partial` rule with
   `"schema": null`), an optional one gets no rule, and extra keys are not
   rejected. Pydantic 1 does not require an `Optional` or `Any` field without a

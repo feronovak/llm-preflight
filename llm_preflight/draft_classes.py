@@ -9,7 +9,7 @@ from __future__ import annotations
 import ast
 import builtins
 import os
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -31,7 +31,6 @@ OPEN_VALIDATORS = {"BeforeValidator", "WrapValidator", "PlainValidator"}
 CALLED_BY_NAME = {"Field", "field"} | VALIDATOR_DECORATORS | OPEN_VALIDATORS
 _ENUM_BASES = {"Enum", "IntEnum", "StrEnum"}
 _IMPORT_ERRORS = {"ImportError", "ModuleNotFoundError"}
-_Scope = ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef
 
 
 @dataclass
@@ -100,23 +99,13 @@ class Index:
     starred: dict[tuple[str, str], _Meanings] = field(default_factory=dict)
     stars: _Stars | None = None  # built on the first `import *` lookup
     trees: dict[str, ast.Module] = field(default_factory=dict)
-    # file -> name, or class.name -> each value, function and class bound to it
-    values: dict[str, dict[str, list[ast.AST]]] = field(default_factory=dict)
-    # Names that some file gives to one of `CALLED_BY_NAME`
-    renamed: set[str] = field(default_factory=set)
-    # What `effects` read from a name, so that each use need not follow it again
-    effects: dict[tuple[Any, str, str, bool], set[Any]] = field(default_factory=dict)
-    # file -> its classes and functions, and (scope, name) -> what it binds it to
-    scopes: dict[str, list[_Scope]] = field(default_factory=dict)
-    local: dict[tuple[ast.AST, str], set[str] | None] = field(default_factory=dict)
-    # (file, `module.name`) -> what it means there
-    attributes: dict[tuple[str, str], set[str]] = field(default_factory=dict)
-    places: dict[tuple[str, str], tuple[set[str], list[tuple[str, str]]]] = field(
-        default_factory=dict
-    )  # see `_bound_at`
-    own: dict[str, set[str]] = field(default_factory=dict)  # see `_own_names`
-    # name -> the files an `import *` can bring it from; see `_bringers`
-    brought: dict[str, list[str]] | None = None
+    # file -> the names `restore_names` changes in it
+    renamed: dict[str, dict[str, str]] = field(default_factory=dict)
+    # name -> what it can lead to in the files read; see `reached`
+    bound: dict[str, list[tuple[str, ast.AST]]] = field(default_factory=dict)
+    nexts: dict[str, list[tuple[set[str], bool]]] = field(default_factory=dict)
+    # (key, whether it is just another name) -> what it leads to
+    leads: dict[tuple[str, bool], set[str]] = field(default_factory=dict)
     bindings: dict[str, _Bound] = field(default_factory=dict)
     # (file, name) -> the files that can run between two bindings of the name
     between: dict[tuple[str, str], set[str]] = field(default_factory=dict)
@@ -212,16 +201,18 @@ def _declared_classes(
     return found
 
 
-def _targets(node: ast.AST) -> list[ast.expr]:
-    """What an assignment or a `type` statement gives its value to."""
-    if isinstance(node, ast.Assign):
-        return node.targets
-    if isinstance(node, ast.AnnAssign) and node.value is not None:
-        return [node.target]
-    if isinstance(node, getattr(ast, "TypeAlias", ())):  # Python 3.12 and later
-        # mypy checks as Python 3.10, where `ast` has no `TypeAlias` to narrow to.
-        return [node.name]  # type: ignore[attr-defined]
-    return []
+def _assigned_names(tree: ast.Module) -> set[str]:
+    """Names the file binds with an assignment or a `type` statement."""
+    alias = getattr(ast, "TypeAlias", ())  # Python 3.12 and later
+    targets: list[ast.expr] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Assign):
+            targets += node.targets
+        elif isinstance(node, ast.AnnAssign) and node.value is not None:
+            targets.append(node.target)
+        elif isinstance(node, alias):
+            targets.append(node.name)
+    return {item.id for item in targets if isinstance(item, ast.Name)}
 
 
 def _kept_classes(
@@ -237,375 +228,36 @@ def _kept_classes(
     return [item for found in scopes.values() for item in found[-_MAX_REDECLARED:]]
 
 
-def class_statements(body: list[ast.stmt]) -> Iterator[ast.stmt]:
-    """The statements of a class body, those inside its `if` and `try` too."""
-    for item in body:
-        if isinstance(item, (ast.If, ast.Try, getattr(ast, "TryStar", ast.Try))):
-            handlers = getattr(item, "handlers", [])
-            for block in (
-                getattr(item, "body", []),
-                *(handler.body for handler in handlers),
-                getattr(item, "orelse", []),
-                getattr(item, "finalbody", []),
-            ):
-                yield from class_statements(block)
-        else:
-            yield item
+def _renamed(imports: dict[str, list[Import]]) -> dict[str, str]:
+    """Local names that only ever import one of `CALLED_BY_NAME`, to that one."""
+    renamed = {}
+    for local, items in imports.items():
+        names = {item.target[-1] for item in items}
+        if len(names) == 1 and local not in names and names <= CALLED_BY_NAME:
+            renamed[local] = names.pop()
+    return renamed
 
 
-def _bound_by(node: ast.AST) -> list[tuple[str, ast.AST]]:
-    """The names `node` binds, imports aside, each to the whole of the value."""
-    if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-        return [(node.name, node)]
-    held = (ast.Name, ast.Tuple, ast.List)
-    names = [n for t in _targets(node) if isinstance(t, held) for n in ast.walk(t)]
-    value = getattr(node, "value", None)
-    return [
-        (n.id, value)
-        for n in names
-        if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store) and value
-    ]
-
-
-def _values(nodes: list[ast.AST]) -> dict[str, list[ast.AST]]:
-    """What the file binds each name, and each class attribute, to in any scope."""
-    found: dict[str, list[ast.AST]] = {}
-    for node in nodes:
-        if not isinstance(node, ast.stmt):  # only a statement binds these
-            continue
-        for name, value in _bound_by(node):
-            found.setdefault(name, []).append(value)
-        if isinstance(node, ast.ClassDef):
-            for item in class_statements(node.body):
-                for name, value in _bound_by(item):
-                    found.setdefault(f"{node.name}.{name}", []).append(value)
-    return found
-
-
-def _scope_imports(statements: list[ast.stmt]) -> dict[str, list[Import]]:
-    """The imports that are statements of one scope."""
-    found = [s for s in statements if isinstance(s, (ast.Import, ast.ImportFrom))]
-    return _imports(ast.Module(list(found), []))
-
-
-def _own_names(index: Index, file: str) -> set[str]:
-    """The names that the module's own scope binds, star imports aside."""
-    if file not in index.own:
-        statements = list(class_statements(index.trees[file].body))
-        names = {name for s in statements for name, _ in _bound_by(s)}
-        index.own[file] = names | (set(_scope_imports(statements)) - {"*"})
-    return index.own[file]
-
-
-def _brought(index: Index, file: str) -> set[str]:
-    """The names an `import *` of `file` can bring: those bound for the module."""
-    pending: list[ast.AST] = [*index.trees[file].body]
-    for node in pending:  # grows while it is read
-        if not isinstance(node, (_Scope, ast.expr)):  # into `with` and `for`
-            pending += ast.iter_child_nodes(node)
-    statements = [n for n in pending if isinstance(n, ast.stmt)]
-    names = {name for s in statements for name, _ in _bound_by(s)}
-    for node in ast.walk(index.trees[file]):
-        if isinstance(node, ast.Global):  # a function binds it for the module
-            names.update(node.names)
-    return names | set(_scope_imports(statements))
-
-
-def _bringers(index: Index, name: str) -> list[str]:
-    """The files whose `import *` can bring `name`, found once for all names."""
-    if index.brought is None:
-        index.brought = {}
-        for file in index.trees:
-            for bound in _brought(index, file):
-                index.brought.setdefault(bound, []).append(file)
-    return index.brought.get(name, [])
-
-
-def _led(index: Index, node: ast.expr, file: str) -> list[tuple[ast.AST, str]]:
-    """What a name stands for, one step on, and the file that is in; "": not read."""
-    name = dotted_name(node, plain=True)
-    head, *rest = name.split(".")
-    imports = index.imports.get(file, {})
-    led = [(item, file) for item in index.values[file].get(name, [])]
-    for level, target, *_ in imports.get(head, []):
-        full = [*target, *rest]
-        for cut in (1, 2):  # a name in a module, or a class attribute in one
-            source = _module_file(index, level, full[:-cut], file)
-            if source:
-                led.append((ast.Name(".".join(full[-cut:])), source))
-                break
-        else:
-            led.append((ast.Name(full[-1]), ""))
-    if not led and len(rest) == 1:  # an instance's attribute is looked up on its class
-        led = [
-            (ast.Name(f"{value.func.id}.{rest[0]}"), file)
-            for value in index.values[file].get(head, [])
-            if isinstance(value, ast.Call) and isinstance(value.func, ast.Name)
-        ]
-    if led and head in _own_names(index, file):
-        return led
-    stars = index.stars = index.stars or _build_stars(index)
-    near = [stars.reach[group] for group in stars.taken[file]]
-    # A local of a file is not passed on, so it leads nowhere.
-    for source in _bringers(index, head) if near else ():
-        if any(reach >> stars.group[source] & 1 for reach in near):
-            led.append((node, source))
-    # A builtin, such as `str.strip`, is known and opens nothing.
-    return led or ([] if hasattr(builtins, head) else [(node, "")])
-
-
-def _parts(item: ast.AST) -> list[ast.expr]:
-    """What a value that holds others, or chooses between them, is made of."""
-    if isinstance(item, (ast.Subscript, ast.Starred)):
-        return [item.value]
-    if isinstance(item, (ast.Tuple, ast.List)):
-        return item.elts
-    if isinstance(item, (ast.Dict, ast.BoolOp)):
-        return item.values
-    if isinstance(item, ast.IfExp):
-        return [item.body, item.orelse]
-    return []
-
-
-def origins(index: Index, node: ast.expr, file: str, call: bool) -> list[ast.AST]:
-    """What `node` can stand for, following names, and calls to what they return.
-
-    A name that leads out of the files read stays a name, unless it is called.
-    Of a value that holds others, such as a tuple, each one counts.
-    """
-    found: list[ast.AST] = []
-    pending: list[tuple[ast.AST, str, bool]] = [(node, file, call)]
-    seen: set[tuple[str, str, bool]] = set()
-    for item, where, called in pending:  # grows while it is read
-        parts: list[ast.expr] = []
-        if isinstance(item, (ast.Name, ast.Attribute)):
-            key = (dotted_name(item, plain=True), where, called)
-            if where and key not in seen:
-                seen.add(key)
-                pending += [(*led, called) for led in _led(index, item, where)]
-            elif not (where or called):
-                found.append(item)
-        elif parts := _parts(item):
-            pass  # read below, each as `item` itself would be
-        elif called and isinstance(item, (ast.FunctionDef, ast.Lambda)):
-            returns = [n for n in ast.walk(item) if isinstance(n, ast.Return)]
-            values = [item.body] if isinstance(item, ast.Lambda) else []
-            values += [n.value for n in returns if n.value]
-            pending += [(value, where, False) for value in values]
-        else:
-            found.append(item)
-            if isinstance(item, ast.Call):
-                pending.append((item.func, where, True))
-            elif isinstance(item, ast.ClassDef):  # what a base defines counts too
-                pending += [(base, where, True) for base in item.bases]
-        pending += [(part, where, called) for part in parts]
-    return found
-
-
-def _passed_from(index: Index, node: ast.expr, file: str) -> tuple[ast.expr, str]:
-    """Where a name that is only passed on comes from, so that it is read once."""
-    seen: set[tuple[str, str]] = set()
-    while isinstance(node, ast.Name) and (node.id, file) not in seen:
-        seen.add((node.id, file))
-        led = _led(index, node, file)
-        if len(led) != 1:
-            break
-        item, where = led[0]
-        if not (isinstance(item, ast.Name) and where):
-            break
-        node, file = item, where
-    return node, file
-
-
-def effects(
-    index: Index,
-    node: ast.expr,
-    file: str,
-    read: Callable[[ast.AST], set[Any]],
-    called: bool = False,
-) -> set[Any]:
-    """`read` of all that `node` can stand for, worked out once for each name."""
-    if isinstance(node, ast.Call):  # its arguments differ, what it calls does not
-        return read(node) | effects(index, node.func, file, read, True)
-    key = (read, file, ast.dump(node), called)
-    if key not in index.effects:
-        source, where = _passed_from(index, node, file)
-        end = (read, where, ast.dump(source), called)
-        if end not in index.effects:
-            found = map(read, origins(index, source, where, called))
-            index.effects[end] = set().union(*found)
-        index.effects[key] = index.effects[end]
-    return index.effects[key]
-
-
-def _own_name(item: ast.AST) -> set[str]:
-    if isinstance(item, ast.Constant):  # `F = None` is nothing a call can mean
-        return set()
-    return {base_name(item) if isinstance(item, ast.expr) else ""}
-
-
-# (module, name) places still to read
-_Places = list[tuple[str, str]]
-
-
-def _bound_in(
-    index: Index, scope: ast.Module | _Scope, name: str, file: str
-) -> tuple[set[str], _Places] | None:
-    """What `scope` binds `name` to, and what it imports it from; None if unbound."""
-    statements = list(class_statements(scope.body))
-    imported = _scope_imports(statements).get(name, [])
-    values = [v for s in statements for bound, v in _bound_by(s) if bound == name]
-    if not (imported or values):
-        return None
-    meant: set[str] = set()
-    for value in values:
-        if isinstance(value, ast.expr):
-            meant |= effects(index, value, file, _own_name)
-        else:  # a function or class of that name
-            meant |= _own_name(value)
-    places = []
-    for level, target, *_ in imported:
-        source = _module_file(index, level, list(target[:-1]), file)
-        if source:
-            places.append((source, target[-1]))
-        else:
-            meant.add(target[-1])
-    return meant, places
-
-
-def _starred_places(index: Index, name: str, file: str) -> _Places:
-    """Where an `import *` of `file` may bring `name` from."""
-    return [(source, name) for source in _star_sources(index, file)]
-
-
-def _bound_at(index: Index, file: str, name: str) -> tuple[set[str], _Places]:
-    """What the module `file` binds `name` to and takes it from, worked out once."""
-    if (file, name) not in index.places:
-        bound = _bound_in(index, index.trees[file], name, file)
-        if bound is None:  # not bound by the module itself: a star may pass it on
-            bound = set(), _starred_places(index, name, file)
-        index.places[file, name] = bound
-    return index.places[file, name]
-
-
-def _read_on(index: Index, meant: set[str], places: _Places) -> set[str]:
-    """`meant`, and what the scope of each module in `places` binds, and onward."""
-    seen = set(places)
-    for file, name in places:  # grows while it is read
-        bound = _bound_at(index, file, name)
-        meant |= bound[0]
-        onward = [place for place in bound[1] if place not in seen]
-        seen.update(onward)
-        places += onward
-    return meant
-
-
-def _scope_meaning(
-    index: Index, scope: ast.Module | _Scope, name: str, file: str
-) -> set[str] | None:
-    """What `name` means by `scope`, worked out once; None if it has no say."""
-    if (scope, name) not in index.local:
-        bound = _bound_in(index, scope, name, file)
-        if bound is None and isinstance(scope, ast.Module):
-            bound = set(), _starred_places(index, name, file)
-        index.local[scope, name] = None if bound is None else _read_on(index, *bound)
-    return index.local[scope, name]
-
-
-def _through_module(index: Index, func: ast.Attribute, file: str) -> set[str]:
-    """What `module.name` means, by the scope of the module imported as `module`."""
-    key = (file, dotted_name(func, plain=True))
-    if key not in index.attributes:
-        head, *rest = dotted_name(func.value, plain=True).split(".")
-        places = []
-        for level, target, *_ in index.imports.get(file, {}).get(head, []):
-            source = _module_file(index, level, [*target, *rest], file)
-            if source:
-                places.append((source, func.attr))
-        index.attributes[key] = _read_on(index, set(), places)
-    return index.attributes[key]
-
-
-def _nearest(index: Index, name: str, call: ast.Call, file: str) -> set[str]:
-    """What `name` means to `call`: by the nearest scope around it that binds it."""
-    tree = index.trees[file]
-    if file not in index.scopes:
-        index.scopes[file] = [n for n in ast.walk(tree) if isinstance(n, _Scope)]
-    around = [  # outermost first
-        scope
-        for scope in index.scopes[file]
-        if scope.lineno <= call.lineno <= (scope.end_lineno or scope.lineno)
-    ]
-    # A class body's names are not seen from the functions and classes inside it.
-    seen = [s for s in around if s is around[-1] or not isinstance(s, ast.ClassDef)]
-    for scope in [*reversed(seen), tree]:
-        meant = _scope_meaning(index, scope, name, file)
-        if meant is not None:
-            return meant
-    return set()
-
-
-def _renamed_to(index: Index, call: ast.Call, file: str) -> str:
-    """The one of `CALLED_BY_NAME` that `call` is read as; "" when none."""
-    func = call.func
-    meant: set[str] = effects(index, func, file, _own_name)
-    # One validator among the meanings is enough: any of them may be the one.
-    validators = meant & (OPEN_VALIDATORS | VALIDATOR_DECORATORS)
-    if validators:
-        return min(validators)
-    name = func.id if isinstance(func, ast.Name) else ""
-    imported = {item.target[-1] for item in index.imports.get(file, {}).get(name, [])}
-    for names in (imported, meant):  # an import rename stands beside other bindings
-        if len(names) == 1 and names <= CALLED_BY_NAME:
-            return min(names)
-    if meant & CALLED_BY_NAME:  # they differ: the binding the call sees decides
-        names = set()
-        if name:
-            names = _nearest(index, name, call, file)
-        elif isinstance(func, ast.Attribute):
-            names = _through_module(index, func, file)
-        if len(names) == 1 and names <= CALLED_BY_NAME:
-            return min(names)
-    return ""
-
-
-def restore_names(nodes: Iterable[ast.AST], index: Index, file: str) -> None:
-    """Call each renamed one of `CALLED_BY_NAME` among `nodes` by its own name."""
-    for node in nodes if index.renamed else ():
-        if isinstance(node, ast.Call) and base_name(node.func) in index.renamed:
-            name = _renamed_to(index, node, file)
-            if name:
-                node.func = ast.copy_location(ast.Name(name), node.func)
+def restore_names(tree: ast.AST, renamed: dict[str, str]) -> None:
+    """Call each renamed import in `tree` by its own name, in place."""
+    for node in ast.walk(tree) if renamed else ():
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
+            node.func.id = renamed.get(node.func.id, node.func.id)
 
 
 def index_classes(python: dict[str, ast.Module], root: Path) -> Index:
     index = Index({}, {}, set(python), {}, {}, trees=python)
-    calls: dict[str, list[ast.Call]] = {}
     for file, tree in python.items():
-        nodes = list(ast.walk(tree))  # walked once for all that read it
-        calls[file] = [node for node in nodes if isinstance(node, ast.Call)]
         index.imports[file] = _imports(tree)
-        index.values[file] = _values(nodes)
-        targets = [item for node in nodes for item in _targets(node)]
-        index.assigned[file] = {i.id for i in targets if isinstance(i, ast.Name)}
-        given = [
-            (name, _own_name(part))
-            for name, values in index.values[file].items()
-            for value in values
-            for part in _parts(value)
-            or ([value] if isinstance(value, ast.expr) else [])
-        ]
-        for name, items in index.imports[file].items():
-            given += [(name, {item.target[-1]}) for item in items]
-        index.renamed |= {n for n, own in given if own & CALLED_BY_NAME - {n}}
+        index.renamed[file] = _renamed(index.imports[file])
+        restore_names(tree, index.renamed[file])
+        index.assigned[file] = _assigned_names(tree)
         parts = _module_parts(root / file)
         index.modules.setdefault(parts[-1], []).append((parts, file))
         for node, outer in _kept_classes(tree):
             index.classes.setdefault(node.name, []).append(
                 Class(node.name, file, node, "", outer)
             )
-    for file, found in calls.items():
-        restore_names(found, index, file)
     resolved: set[int] = set()
     takers: dict[int, list[Class]] = {}  # base -> the classes based on it
     for entries in index.classes.values():
@@ -1221,4 +873,284 @@ def calls_in(
             )
 
     visit(tree, tree, ())
+    return found
+
+
+def field_call(value: ast.expr | None) -> ast.Call | None:
+    if isinstance(value, ast.Call) and base_name(value.func) in {"Field", "field"}:
+        return value
+    return None
+
+
+def opened_by(decorator: ast.expr) -> set[str]:
+    """The fields a validator takes before their type does, so in any shape.
+
+    "*" stands for every field, "" for the model itself.
+    """
+    if not isinstance(decorator, ast.Call):
+        return set()
+    options = call_keywords(decorator)
+    mode = options.get("mode", options.get("pre", options.get("**")))
+    if mode is None or constant_value(mode) in ("after", False):
+        return set()
+    if decorator_name(decorator) in {"model_validator", "root_validator"}:
+        return {""}
+    names = [constant_value(arg) for arg in decorator.args]
+    return {name if isinstance(name, str) else "*" for name in names} or {"*"}
+
+
+def class_statements(body: list[ast.stmt]) -> Iterator[ast.stmt]:
+    """The statements of a class body, those inside its `if` and `try` too."""
+    for item in body:
+        if isinstance(item, (ast.If, ast.Try, getattr(ast, "TryStar", ast.Try))):
+            handlers = getattr(item, "handlers", [])
+            for block in (
+                getattr(item, "body", []),
+                *(handler.body for handler in handlers),
+                getattr(item, "orelse", []),
+                getattr(item, "finalbody", []),
+            ):
+                yield from class_statements(block)
+        else:
+            yield item
+
+
+# What a name can lead to: "metadata" (an open validator in `Annotated`), "Field" (one
+# that sets a key or default), and "@" with what `opened_by` says of a decorator.
+_CORE_SCHEMA = "__get_pydantic_core_schema__"
+_UNREAD = "unread"  # from a module that was not read, so it can be anything
+_UNBOUND = "unbound"  # bound in a way that is not followed
+_LEADS: dict[str, set[str]] = {
+    **{name: {"metadata"} for name in [*OPEN_VALIDATORS, _CORE_SCHEMA]},
+    **{name: {"@*"} for name in VALIDATOR_DECORATORS},  # every field
+    **{name: {"@"} for name in ("model_validator", "root_validator")},
+    "Field": {"Field"},
+    "field": {"Field"},
+    _UNREAD: {_UNREAD},
+    _UNBOUND: {_UNREAD, _UNBOUND},
+}
+_KEY_OPTIONS = {"default", "default_factory", "alias", "validation_alias", "**"}
+
+
+def _keys(index: Index, file: str, node: ast.expr) -> set[str]:
+    """What `node`, a name or an attribute, is looked up by in `reached`.
+
+    `file:name` for a name, `.name` for an attribute of something not known, and
+    a validator's own name, also for what comes from a module that was not read.
+    """
+    name = base_name(node)
+    head, *path = dotted_name(node, plain=True).split(".")
+    imported = index.imports.get(file, {})
+    if head not in imported:
+        if isinstance(node, ast.Attribute):
+            builtin = hasattr(builtins, head) and not (
+                _keys(index, file, ast.Name(head)) & index.bound.keys()
+            )  # such as `str.strip`
+            return set() if builtin else {f".{name}"}
+        files = [
+            _module_file(index, level, list(target[:-1]), file)
+            for level, target, *_ in imported.get("*", [])
+        ]
+        found = {
+            f"{other}:{name}"
+            for other in [file, *files]
+            if other
+            and (
+                f"{other}:{name}" in index.bound
+                or {name, "*"} & index.imports[other].keys()
+            )
+        } or {f"{file}:{name}"}
+        if name in index.renamed.get(file, {}).values() or None in files:
+            found.add(name)
+        return found
+    found = set()
+    for level, target, *_ in imported[head]:
+        module = [*target, *path]
+        if module[-1] in _LEADS:  # also when a file read is named like its module
+            found.add(module[-1])
+        source = _module_file(index, level, module[:-1], file)
+        itself = _module_file(index, level, list(target), file)
+        if source:
+            found.add(f"{source}:{module[-1]}")
+        elif itself and not path:
+            continue  # a module read here is no value of its own
+        elif itself or _module_file(index, level, list(target[:-1]), file):
+            found.add(f".{name}")  # an attribute of what was imported, or a module
+        elif module[-1] not in _LEADS:
+            found.add(_UNREAD)
+    return found
+
+
+def _mentions(index: Index, file: str, *nodes: ast.AST | None) -> set[str]:
+    """The keys used in `nodes`; a call of a validator or `Field` as "=" and its effects."""
+    found: set[str] = set()
+    pending = [node for node in nodes if node]
+    for node in pending:  # grows while it is read
+        children = list(ast.iter_child_nodes(node))
+        if isinstance(node, (ast.Name, ast.Attribute)):
+            found |= _keys(index, file, node)
+        if isinstance(node, ast.Call):
+            name = base_name(node.func)
+            known = name in _keys(index, file, node.func)
+            if known and name in VALIDATOR_DECORATORS:
+                found |= {f"=@{opened}" for opened in opened_by(node)}
+            elif (
+                known
+                and name in {"Field", "field"}
+                and (node.args or _KEY_OPTIONS & call_keywords(node).keys())
+            ):
+                found.add("=Field")
+            if known or name == "AfterValidator":  # read here, or harmless
+                children = [node.func] if name in OPEN_VALIDATORS else []
+        pending += children
+    return found
+
+
+def _stored(file: str, target: ast.AST | None) -> set[str]:
+    """The keys an assignment to `target` changes; the attribute for `a.b`."""
+    if isinstance(target, ast.Attribute):
+        return {f".{target.attr}"}
+    if isinstance(target, (ast.Subscript, ast.Starred)):
+        return _stored(file, target.value)
+    if isinstance(target, (ast.Tuple, ast.List)):
+        return set().union(*(_stored(file, item) for item in target.elts))
+    return {f"{file}:{target.id}"} if isinstance(target, ast.Name) else set()
+
+
+def _bound(file: str, node: ast.AST) -> set[str]:
+    """The keys that `node` binds or changes."""
+    if isinstance(node, ast.arg):
+        return {f"{file}:{node.arg}"}
+    if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+        return {f"{file}:{node.name}"}
+    if isinstance(node, ast.withitem):
+        return _stored(file, node.optional_vars)
+    if isinstance(node, ast.Expr):  # `x.append(y)`
+        func = getattr(node.value, "func", None)
+        return _stored(file, func.value) if isinstance(func, ast.Attribute) else set()
+    targets = [*getattr(node, "targets", []), getattr(node, "target", None)]
+    return set().union(*(_stored(file, target) for target in targets))
+
+
+def _led_by(index: Index, file: str, node: ast.AST) -> set[str]:
+    """The keys of what `node` gives to the names it binds."""
+    if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+        return _returned(index, file, node)
+    if isinstance(node, ast.ClassDef):
+        used = _mentions(index, file, *node.bases, *node.decorator_list)
+        for item in node.body:
+            if getattr(item, "name", "") == "__call__":
+                used |= _returned(index, file, item)
+            elif getattr(item, "name", "") == _CORE_SCHEMA:
+                used.add(_CORE_SCHEMA)
+        return used
+    if isinstance(node, ast.Expr) and isinstance(node.value, ast.Call):
+        return _mentions(index, file, *node.value.args, *node.value.keywords)
+    parts = (getattr(node, name, None) for name in ("value", "iter", "context_expr"))
+    return _mentions(index, file, *parts)
+
+
+def _returned(index: Index, file: str, function: ast.AST) -> set[str]:
+    """The keys that what `function` returns is made from, its own locals followed."""
+    local: dict[str, list[ast.AST]] = {}
+    returned = list(getattr(function, "decorator_list", []))
+    for node in ast.walk(function):
+        if isinstance(node, (ast.Return, ast.Yield)):
+            returned.append(node.value)
+        elif node is not function:
+            for name in _bound(file, node):
+                local.setdefault(name, []).append(node)
+    pending = list(_mentions(index, file, *returned))
+    seen = set(pending)
+    for name in pending:  # grows while it is read
+        for node in local.get(name, []):
+            new = _led_by(index, file, node) - seen
+            seen |= new
+            pending += new
+    return {name for name in seen if name[0] == "." or name not in local}
+
+
+def _bound_names(index: Index) -> dict[str, list[tuple[str, ast.AST]]]:
+    """Where each key is bound or changed. What a model declares is not listed: it
+    is read from the model itself. Nor is what a function binds for itself: only
+    its own `return` and a class inside it can use that.
+    """
+    found: dict[str, list[tuple[str, ast.AST]]] = {}
+    for file, tree in index.trees.items():
+        pending: list[tuple[ast.AST, bool]] = [(tree, True)]
+        for node, shared in pending:  # grows while it is read
+            function = isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+            for child in ast.iter_child_nodes(node):
+                if isinstance(
+                    child, (ast.stmt, ast.withitem, ast.NamedExpr, ast.excepthandler)
+                ):
+                    pending.append(
+                        (
+                            child,
+                            isinstance(node, ast.ClassDef) or (shared and not function),
+                        )
+                    )
+            if isinstance(node, ast.AnnAssign) and field_call(node.value):
+                continue
+            for name in _bound(file, node):
+                found.setdefault(name, []).append((file, node))
+                if (
+                    shared and name[0] != "."
+                ):  # also an attribute of its module or class
+                    found.setdefault(f".{name.rpartition(':')[2]}", []).append(
+                        (file, node)
+                    )
+    return found
+
+
+def _next(index: Index, name: str) -> list[tuple[set[str], bool]]:
+    """What the key `name` is made from; whether it is just another name for it."""
+    file, _, local = name.rpartition(":")
+    found = []
+    known = _keys(index, file, ast.Name(local)) - {name} if file else set()
+    if known:
+        found.append((known, True))
+    for source, node in index.bound.get(name, []):
+        same = isinstance(getattr(node, "value", None), (ast.Name, ast.Attribute))
+        found.append((_led_by(index, source, node), same))
+    if not found and not hasattr(builtins, local):  # bound in no way read here
+        found.append(({_UNREAD if name[0] == "." else _UNBOUND}, True))
+    return found
+
+
+def reached(index: Index, file: str, node: ast.expr) -> set[str]:
+    """What `node`, in `file`, can lead to in the files read, by the names it uses.
+
+    The order and the scopes of one file are not told apart, nor are objects with an
+    attribute of one name: it can say more than is so.
+    """
+    index.bound = index.bound or _bound_names(index)
+    same = isinstance(node, (ast.Name, ast.Attribute))
+    used = _mentions(index, file, node)
+    return set().union(*(_leads(index, name, same) for name in used))
+
+
+def _leads(index: Index, start: str, same: bool) -> set[str]:
+    """What the key `start` can lead to; worked out once."""
+    if (start, same) in index.leads:
+        return index.leads[start, same]
+    found: set[str] = set()
+    pending = [(start, same)]
+    seen = set(pending)
+    for name, plain in pending:  # grows while it is read
+        if name[0] == "=":
+            found.add(name[1:])
+        elif name in _LEADS:
+            found |= _LEADS[name] if plain or name not in {_UNREAD, _UNBOUND} else set()
+        elif (name, plain) in index.leads:
+            found |= index.leads[name, plain]
+        else:
+            if name not in index.nexts:
+                index.nexts[name] = _next(index, name)
+            new = {(n, plain and s) for used, s in index.nexts[name] for n in used}
+            pending += new - seen
+            seen |= new
+    index.leads[start, pending[0][1]] = found
+    if not found:
+        index.leads.update(dict.fromkeys(seen, found))
     return found

@@ -28,7 +28,6 @@ from .contracts import (
 )
 from .draft_classes import (
     LIST_TYPES,
-    OPEN_VALIDATORS,
     VALIDATOR_DECORATORS,
     At,
     Class,
@@ -44,12 +43,13 @@ from .draft_classes import (
     classes_named,
     constant_value,
     decorator_name,
-    effects,
+    field_call,
     index_classes,
     kind_is_sure,
     model_class,
     order_decides,
     own_kind,
+    reached,
     restore_names,
 )
 from .model_data import is_finite_number
@@ -119,6 +119,7 @@ _FIELDLESS_BASES = {
     "TypedDict",
     "object",
 }
+_HELD_FIELD = "it may stand for a Field, so the key and default are unknown"
 _NOT_FOUND = "it is imported, and no class of this name was found where it comes from"
 _SEVERAL = "its imports lead to more than one class of this name"
 _OPEN = "it can accept a value of another shape, so what it validates is left out"
@@ -470,16 +471,10 @@ def _consumer(site: _Site) -> tuple[str | None, str | None]:
 # --- mapping --------------------------------------------------------------
 
 
-def _field_call(value: ast.expr | None) -> ast.Call | None:
-    if isinstance(value, ast.Call) and base_name(value.func) in {"Field", "field"}:
-        return value
-    return None
-
-
 def _has_default(value: ast.expr | None) -> bool:
     if value is None or constant_value(value) is Ellipsis:
         return False
-    call = _field_call(value)
+    call = field_call(value)
     if call is None:
         return True
     options = call_keywords(call)
@@ -587,9 +582,9 @@ def _unquoted(node: ast.expr, file: str, ctx: _Context) -> ast.expr | None:
         parsed = ast.parse(node.value, mode="eval").body
     except SyntaxError:
         return None
+    restore_names(parsed, ctx.index.renamed.get(file, {}))
     for child in ast.walk(parsed):
         ast.copy_location(child, node)  # parsed alone, it would say line 1
-    restore_names(ast.walk(parsed), ctx.index, file)
     return parsed
 
 
@@ -665,19 +660,6 @@ def _union(
     )
 
 
-def _opens(metadata: ast.AST) -> set[str]:
-    """Not empty when `Annotated` metadata can take the value before the type does.
-
-    A name that leads out of the files read can stand for anything, so it can.
-    """
-    if isinstance(metadata, ast.ClassDef):
-        names = {getattr(item, "name", "") for item in metadata.body}
-        return names & {"__get_pydantic_core_schema__"}
-    if isinstance(metadata, ast.Call):
-        return {base_name(metadata.func)} & OPEN_VALIDATORS
-    return {_OPEN} if isinstance(metadata, (ast.Name, ast.Attribute)) else set()
-
-
 def _subscript(node: ast.Subscript, file: str, ctx: _Context, path: str) -> _Mapped:
     head = base_name(node.value)
     inner = node.slice.elts if isinstance(node.slice, ast.Tuple) else [node.slice]
@@ -697,12 +679,12 @@ def _subscript(node: ast.Subscript, file: str, ctx: _Context, path: str) -> _Map
         return _union(list(inner), file, ctx, path, node)
     if head in {"Annotated", "Required", "NotRequired"}:
         for extra in inner[1:]:
-            if effects(ctx.index, extra, file, _opens):
+            if reached(ctx.index, file, extra) & {"metadata", "unread"}:
                 ctx.skip(file, extra, ast.unparse(extra)[:80], _OPEN)
                 return _Mapped(None, opened=True)
         mapped = _map(inner[0], file, ctx, path)
         for extra in inner[1:]:
-            call = _field_call(extra)
+            call = field_call(extra)
             if call is not None and mapped.schema is not None:
                 _apply_bounds(mapped.schema, call_keywords(call), mapped.notes)
             elif call is None:
@@ -962,7 +944,7 @@ def _annotated_fields(annotation: ast.expr) -> list[ast.Call]:
         and isinstance(annotation.slice, ast.Tuple)
     ):
         return []
-    calls = (_field_call(extra) for extra in annotation.slice.elts[1:])
+    calls = (field_call(extra) for extra in annotation.slice.elts[1:])
     return [call for call in calls if call is not None]
 
 
@@ -971,7 +953,7 @@ def _field_options(item: ast.AnnAssign) -> dict[str, ast.expr]:
     options: dict[str, ast.expr] = {}
     for call in _annotated_fields(item.annotation):
         options.update(call_keywords(call))
-    assigned = _field_call(item.value)
+    assigned = field_call(item.value)
     if assigned is not None:
         options.update(call_keywords(assigned))
     return options
@@ -1021,6 +1003,18 @@ def _unreadable(
     if kind == "dataclass" and init is not None and constant_value(init) is not True:
         return f"init={ast.unparse(init)}", "the constructor does not take this field"
     return "", ""
+
+
+def _held_field(item: ast.AnnAssign, file: str, ctx: _Context) -> str:
+    """The value or metadata that may be a `Field` whose options cannot be read."""
+    held = [item.value] if item.value else []
+    note = item.annotation
+    if isinstance(note, ast.Subscript) and base_name(note.value) == "Annotated":
+        held += note.slice.elts[1:] if isinstance(note.slice, ast.Tuple) else []
+    for value in held:
+        if not field_call(value) and "Field" in reached(ctx.index, file, value):
+            return ast.unparse(value)
+    return ""
 
 
 def _field_has_default(item: ast.AnnAssign) -> bool:
@@ -1112,6 +1106,8 @@ def _object_schema(
         key = None
         hidden, reason = _unreadable(cls.kind, config, declared)
         if not hidden:
+            hidden, reason = _held_field(item, entry.file, ctx), _HELD_FIELD
+        if not hidden:
             key, hidden = _field_key(declared, name, generated, _by_name_option(config))
             reason = (
                 "the key this field is read from is not one name that can be stated"
@@ -1123,7 +1119,7 @@ def _object_schema(
                 if hidden == "alias_generator" or reason.startswith("the model config"):
                     noted.add(hidden)
             continue
-        call = _field_call(item.value)
+        call = field_call(item.value)
         options = call_keywords(call) if call is not None else {}
         ctx.at = At((*entry.outer, entry.node), item.lineno)
         if opened & {name, "*"}:
@@ -1193,51 +1189,39 @@ def _object_schema(
     return schema
 
 
-def _opened_by(decorator: ast.AST) -> set[str]:
-    """The fields a validator takes before their type does, so in any shape.
-
-    "*" stands for every field, "" for the model itself.
-    """
-    if not isinstance(decorator, ast.Call) or not _made_by(decorator):
-        return set()
-    options = call_keywords(decorator)
-    mode = options.get("mode", options.get("pre", options.get("**")))
-    if mode is None or constant_value(mode) in ("after", False):
-        return set()
-    if decorator_name(decorator) in {"model_validator", "root_validator"}:
-        return {""}
-    names = [constant_value(arg) for arg in decorator.args]
-    return {name if isinstance(name, str) else "*" for name in names} or {"*"}
-
-
-def _made_by(item: ast.AST) -> set[str]:
-    """The validator decorator that a call is of, if it is one."""
-    name = decorator_name(item) if isinstance(item, ast.Call) else ""
-    return {name} & VALIDATOR_DECORATORS
-
-
 def _note_validators(cls: Class, ctx: _Context) -> set[str]:
     """List the validators of the class; the fields they open, as `_opened_by`."""
-    opened: set[str] = set()
+    opening: set[str] = set()  # what the validators lead to, "@" and a field
     for item in class_statements(cls.node.body):
         name = ""
-        calls: list[ast.expr]  # each, or a tuple of them, can make a validator
+        uses: list[ast.expr]
         if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            name = item.name
-            calls = [ast.Call(deco, [], []) for deco in item.decorator_list]
-        elif isinstance(item, (ast.Assign, ast.AnnAssign)) and isinstance(
-            item.value, (ast.Call, ast.Tuple, ast.List)
-        ):
-            calls = [item.value]  # `x = validator(...)(function)`, `x = helper()`
+            name, decorators = (
+                item.name,
+                [
+                    deco  # `@x.setter` is of a property, whatever that returns
+                    for deco in item.decorator_list
+                    if base_name(deco) not in {"setter", "deleter"}
+                ],
+            )
+            uses = [ast.Call(deco, [], []) for deco in decorators]
+        elif isinstance(item, (ast.Assign, ast.AnnAssign)) and item.value:
+            uses = [item.value]
+            decorators = [getattr(item.value, "func", item.value)]
         else:
             continue
-        made, opens = (
-            set().union(*(effects(ctx.index, call, cls.file, read) for call in calls))
-            for read in (_made_by, _opened_by)
-        )
-        marker = sorted(made)
+        found = [d for d in decorators if decorator_name(d) in VALIDATOR_DECORATORS]
+        marker = sorted({decorator_name(deco) for deco in found})
+        effects = set().union(*(reached(ctx.index, cls.file, use) for use in uses))
+        if name and any(
+            "unbound" in reached(ctx.index, cls.file, d) for d in decorators
+        ):
+            effects |= {"@", "@*"}  # the decorator can be anything
+        opens = any(effect[0] == "@" for effect in effects)
+        if opens and not marker:
+            marker = [ast.unparse(decorators[0])[:80]]
         if marker or name == "__get_validators__":
-            opened |= opens
+            opening |= effects
             ctx.skip(
                 cls.file,
                 item,
@@ -1246,7 +1230,7 @@ def _note_validators(cls: Class, ctx: _Context) -> set[str]:
                 if opens
                 else "validator logic cannot be expressed in the output-schema subset",
             )
-    return opened
+    return {effect[1:] for effect in opening if effect[0] == "@"}
 
 
 # --- fixtures -------------------------------------------------------------

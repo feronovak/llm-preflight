@@ -63,8 +63,18 @@ def test_summary_counts_one_hour_writes_priced_at_the_bundled_five_minute_rate()
 @pytest.mark.parametrize("missing_field", ["input_tokens", "output_tokens"])
 @pytest.mark.parametrize(
     "value",
-    [None, -1, True, "10", 1.5, float("nan"), float("inf")]
-    + [2**53 + 1, 10**308, 10**400],
+    [
+        None,
+        -1,
+        True,
+        "10",
+        1.5,
+        float("nan"),
+        float("inf"),
+        2**53 + 1,
+        10**308,
+        10**400,
+    ],
 )
 def test_summary_does_not_price_missing_or_invalid_usage(missing_field, value):
     sample = {

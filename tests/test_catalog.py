@@ -339,7 +339,7 @@ def test_discovery_refuses_a_response_that_cannot_be_decoded(error, monkeypatch)
 
     monkeypatch.setattr("llm_preflight.catalog._get_json", fail)
 
-    with pytest.raises(ValueError, match="^openai catalog listing is malformed"):
+    with pytest.raises(ValueError, match=r"^openai catalog listing is malformed"):
         discover_models({"provider": "openai", "limit": 1, "api_key_env": None})
 
 
@@ -362,7 +362,7 @@ def test_discovery_does_not_blame_the_listing_for_a_header_it_cannot_send(
     monkeypatch.setattr("llm_preflight.catalog.require_http_url", lambda url: None)
     monkeypatch.setattr("llm_preflight.catalog.open_public_url", fail)
 
-    with pytest.raises(ValueError, match="^discovery request cannot be sent"):
+    with pytest.raises(ValueError, match=r"^discovery request cannot be sent"):
         discover_models(
             {
                 "provider": "openai",

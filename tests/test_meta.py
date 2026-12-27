@@ -122,7 +122,7 @@ def test_meta_sends_max_completion_tokens(monkeypatch):
 )
 def test_meta_rejects_unsupported_request_options(provider_options):
     model = {"provider": "meta", "model": "muse-spark-1.3"}
-    with pytest.raises(ValueError, match="meta|hosted retrieval"):
+    with pytest.raises(ValueError, match=r"meta|hosted retrieval"):
         validate_native_request_options(
             model, {"provider_options": {"meta": provider_options}}
         )

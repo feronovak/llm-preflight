@@ -391,7 +391,7 @@ def test_classify_rejects_schema_version_unknown_key_duplicate_key_or_added_file
 def test_classify_rejects_json_that_is_not_strict(repo, change):
     repo.edit(MODELS, change)
     repo.release_prep()
-    with pytest.raises(rc.ClassifierError, match="models.json"):
+    with pytest.raises(rc.ClassifierError, match=r"models.json"):
         repo.classify()
 
 

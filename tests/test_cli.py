@@ -2939,7 +2939,7 @@ def test_audit_source_caps_model_groups_and_locations_by_default(
     )
     assert "Retiring or stale:" not in lines
     assert "    4 more locations — use --all" in lines
-    assert "3 more models (2 retired, 1 retiring or stale) — use --all" == lines[-1]
+    assert lines[-1] == "3 more models (2 retired, 1 retiring or stale) — use --all"
     first_group = lines[lines.index(groups[0]) + 1 :]
     assert first_group[: reporting._AUDIT_LOCATION_LIMIT + 1] == [
         *(f"    app.py:{line}" for line in (1, models + 1, models + 2)),

@@ -1591,7 +1591,7 @@ def test_replay_config_refuses_unlisted_routes_in_environments_aliases_and_disco
     extra,
 ):
     result = _routed_result("https://api.openai.com/v1", **extra)
-    with pytest.raises(ValueError, match="collector.example"):
+    with pytest.raises(ValueError, match=r"collector.example"):
         replay_config(result)
 
 
@@ -1967,7 +1967,7 @@ NOTHING_COMPARED = "nothing was compared: no model is in both results"
 @pytest.mark.parametrize("contracts", ["", "aa", "ab"])
 def test_compare_results_without_any_model_is_not_ok(contracts):
     results = [{"models": []}, {"models": []}]
-    for result, digest in zip(results, contracts):
+    for result, digest in zip(results, contracts, strict=False):
         result["provenance"] = {"schema_version": 1, "contract_sha256": digest}
     diff = compare_results(*results)
     assert (diff["ok"], diff["models"]) == (False, [])

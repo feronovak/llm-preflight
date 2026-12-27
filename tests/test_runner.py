@@ -1379,7 +1379,7 @@ def test_run_benchmark_rejects_jev_before_any_provider_request(monkeypatch):
         ),
     )
 
-    with pytest.raises(ValueError, match="text smoke adapter|incompatible"):
+    with pytest.raises(ValueError, match=r"text smoke adapter|incompatible"):
         run_benchmark(
             {
                 "prompt": "Reply with ok.",
@@ -3654,7 +3654,7 @@ def test_run_benchmark_sends_no_request_for_a_concurrency_below_one(monkeypatch,
 
 
 def test_validate_config_validations_refuses_concurrency_zero():
-    with pytest.raises(ValueError, match="'concurrency' .* got 0"):
+    with pytest.raises(ValueError, match=r"'concurrency' .* got 0"):
         validate_config_validations({"concurrency": 0})
 
 

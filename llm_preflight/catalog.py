@@ -9,14 +9,14 @@ from datetime import date
 from typing import Any, cast
 
 from . import clock
-from .client import GEMINI_4_MODELS, PROVIDER_DEFAULTS
+from .client import GEMINI_4_MODELS
 from .model_data import is_rate, is_token_limit
 from .pricing import (
     lists_write_storage_only,
     require_valid_prices,
     resolve_pricing,
 )
-from .providers import base_url_fault
+from .providers import PROVIDER_DEFAULTS, base_url_fault, with_provider_defaults
 from .redaction import credential_from_env
 from .security import open_public_url, require_http_url
 
@@ -110,12 +110,8 @@ def _get_json(
         raise ValueError(f"discovery request cannot be sent: {exc}") from None
     if len(body) > _MAX_CATALOG_RESPONSE_BYTES:
         raise ValueError("catalog response exceeded the 8 MiB safety limit")
-    return json.loads(body)
-
-
-def _base(source: dict[str, Any]) -> dict[str, Any]:
-    provider = source["provider"]
-    return {**PROVIDER_DEFAULTS.get(provider, {}), **source}
+    payload: dict[str, Any] = json.loads(body)
+    return payload
 
 
 def _listing_rows(payload: dict[str, Any], key: str) -> list[Any]:
@@ -125,16 +121,8 @@ def _listing_rows(payload: dict[str, Any], key: str) -> list[Any]:
     return rows
 
 
-def _openai(source: dict[str, Any]) -> list[dict[str, Any]]:
-    return _openai_compatible_catalog(source, capabilities=_openai_capabilities)
-
-
-def _openai_compatible_catalog(
-    source: dict[str, Any],
-    *,
-    capabilities: Callable[[str], dict[str, Any]],
-) -> list[dict[str, Any]]:
-    config = _base(source)
+def _openai_compatible_catalog(source: dict[str, Any]) -> list[dict[str, Any]]:
+    config = with_provider_defaults(source)
     payload = _get_json(
         config["base_url"].rstrip("/") + "/models",
         config.get("api_key_env"),
@@ -149,51 +137,13 @@ def _openai_compatible_catalog(
             "owned_by": item.get("owned_by"),
             "capabilities": {
                 "reasoning": None,
-                **capabilities(item["id"]),
+                **_text_capabilities(source["provider"], item["id"]),
             },
             "capability_evidence": [{"source": "official-id", "confidence": "low"}],
             "catalog_metadata": item,
         }
         for item in _listing_rows(payload, "data")
     ]
-
-
-def _openai_capabilities(model_id: str) -> dict[str, Any]:
-    name = model_id.casefold()
-    if name.startswith("gpt-") and not any(
-        term in name for term in ("realtime", "audio", "image", "transcribe", "tts")
-    ):
-        return {
-            "text_generation": "candidate",
-            "adapter": "openai_responses",
-        }
-    return {}
-
-
-def _deepseek_capabilities(model_id: str) -> dict[str, Any]:
-    if model_id.casefold().startswith("deepseek-"):
-        return {
-            "text_generation": "candidate",
-            "adapter": "openai_compatible_chat",
-        }
-    return {}
-
-
-def _qwen_capabilities(model_id: str) -> dict[str, Any]:
-    if "qwen" in model_id.casefold():
-        return {
-            "text_generation": "candidate",
-            "adapter": "openai_compatible_chat",
-        }
-    return {}
-
-
-def _deepseek(source: dict[str, Any]) -> list[dict[str, Any]]:
-    return _openai_compatible_catalog(source, capabilities=_deepseek_capabilities)
-
-
-def _qwen(source: dict[str, Any]) -> list[dict[str, Any]]:
-    return _openai_compatible_catalog(source, capabilities=_qwen_capabilities)
 
 
 _REVIEWED_NATIVE_TEXT_IDS = {
@@ -214,18 +164,43 @@ _REVIEWED_NATIVE_TEXT_IDS = {
 }
 
 
-def _native_text_capabilities(model_id: str) -> dict[str, Any]:
-    if model_id in _REVIEWED_NATIVE_TEXT_IDS:
-        return {"text_generation": "candidate", "adapter": "openai_compatible_chat"}
+_NOT_TEXT_TERMS = ("realtime", "audio", "image", "transcribe", "tts")
+
+
+def _openai_text(model_id: str) -> bool:
+    name = model_id.casefold()
+    return name.startswith("gpt-") and not any(term in name for term in _NOT_TEXT_TERMS)
+
+
+# Per discovery provider: which listed IDs are text candidates, and their adapter.
+_TEXT_CANDIDATES: dict[str, tuple[Callable[[str], bool], str]] = {
+    **dict.fromkeys(
+        ("openai", "openai_compatible"), (_openai_text, "openai_responses")
+    ),
+    "deepseek": (
+        lambda model_id: model_id.casefold().startswith("deepseek-"),
+        "openai_compatible_chat",
+    ),
+    "qwen": (
+        lambda model_id: "qwen" in model_id.casefold(),
+        "openai_compatible_chat",
+    ),
+    **dict.fromkeys(
+        ("moonshot", "minimax", "mistral", "meta"),
+        (_REVIEWED_NATIVE_TEXT_IDS.__contains__, "openai_compatible_chat"),
+    ),
+}
+
+
+def _text_capabilities(provider: str, model_id: str) -> dict[str, Any]:
+    is_candidate, adapter = _TEXT_CANDIDATES[provider]
+    if is_candidate(model_id):
+        return {"text_generation": "candidate", "adapter": adapter}
     return {}
 
 
-def _native_text(source: dict[str, Any]) -> list[dict[str, Any]]:
-    return _openai_compatible_catalog(source, capabilities=_native_text_capabilities)
-
-
 def _cohere(source: dict[str, Any]) -> list[dict[str, Any]]:
-    config = _base(source)
+    config = with_provider_defaults(source)
     base_url = config["base_url"].rstrip("/").removesuffix("/v2") + "/v1/models"
     rows: list[dict[str, Any]] = []
     token = None
@@ -269,7 +244,7 @@ def _cohere(source: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def _typesafe(source: dict[str, Any]) -> list[dict[str, Any]]:
-    config = _base(source)
+    config = with_provider_defaults(source)
     payload = _get_json(
         config["base_url"].rstrip("/") + "/models",
         config.get("api_key_env"),
@@ -299,7 +274,7 @@ def _typesafe(source: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def _anthropic(source: dict[str, Any]) -> list[dict[str, Any]]:
-    config = _base(source)
+    config = with_provider_defaults(source)
     headers = {
         "x-api-key": credential_from_env(config.get("api_key_env")) or "",
         "anthropic-version": config.get("api_version", "2023-06-01"),
@@ -330,7 +305,7 @@ def _anthropic(source: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def _gemini(source: dict[str, Any]) -> list[dict[str, Any]]:
-    config = _base(source)
+    config = with_provider_defaults(source)
     key = credential_from_env(config.get("api_key_env")) or ""
     url = config["base_url"].rstrip("/") + "/models?pageSize=1000"
     payload = _get_json(url, None, {"x-goog-api-key": key, **config.get("headers", {})})
@@ -563,7 +538,7 @@ def _prompt_size_tiers(
 
 
 def _openrouter(source: dict[str, Any]) -> list[dict[str, Any]]:
-    config = _base(source)
+    config = with_provider_defaults(source)
     query = {"output_modalities": source.get("output_modalities", "text")}
     if source.get("sort"):
         query["sort"] = source["sort"]
@@ -631,7 +606,7 @@ def _openrouter(source: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def _xai(source: dict[str, Any]) -> list[dict[str, Any]]:
-    config = _base(source)
+    config = with_provider_defaults(source)
     result = []
     for endpoint, output_type in (
         ("language-models", None),
@@ -681,19 +656,19 @@ def _number(value: Any) -> float | None:
 
 
 DISCOVERERS = {
-    "openai": _openai,
-    "openai_compatible": _openai,
+    "openai": _openai_compatible_catalog,
+    "openai_compatible": _openai_compatible_catalog,
     "xai": _xai,
     "anthropic": _anthropic,
     "gemini": _gemini,
     "openrouter": _openrouter,
-    "deepseek": _deepseek,
-    "qwen": _qwen,
+    "deepseek": _openai_compatible_catalog,
+    "qwen": _openai_compatible_catalog,
     "typesafe": _typesafe,
-    "moonshot": _native_text,
-    "minimax": _native_text,
-    "mistral": _native_text,
-    "meta": _native_text,
+    "moonshot": _openai_compatible_catalog,
+    "minimax": _openai_compatible_catalog,
+    "mistral": _openai_compatible_catalog,
+    "meta": _openai_compatible_catalog,
     "cohere": _cohere,
 }
 
@@ -714,7 +689,7 @@ def _require_usable_source(source: dict[str, Any]) -> None:
         raise ValueError(
             f"{provider} discovery has a base_url that cannot be used: {fault}"
         )
-    key_env = _base(source).get("api_key_env")
+    key_env = with_provider_defaults(source).get("api_key_env")
     # Gemini needs a key even where the source turns the key variable off.
     if (key_env or provider == "gemini") and not credential_from_env(key_env):
         raise ValueError(f"environment variable {key_env!r} is not set")
@@ -802,10 +777,11 @@ def discover_models(
     # Pricing keys each kept row on its name, so it must be hashable.
     if any(isinstance(model.get("name"), (list, dict)) for model in models):
         raise _malformed(source["provider"])
-    return resolve_pricing(
+    priced: list[dict[str, Any]] = resolve_pricing(
         [classify_catalog_model({**model, **inherited}) for model in models],
         {"today": today},
     )["models"]
+    return priced
 
 
 def _provider_of(model: dict[str, Any]) -> str:
@@ -877,7 +853,7 @@ def resolve_models(
                 continue
             kept[identity] = row
             models.append(row)
-    resolved = resolve_pricing(
+    resolved: list[dict[str, Any]] = resolve_pricing(
         _enrich_from_openrouter([classify_catalog_model(model) for model in models]),
         {"today": today},
     )["models"]
@@ -897,6 +873,20 @@ def _discovery_duplicate_note(
             "discovery returned a model that is already planned; skipped it and "
             f"kept the entry named {keeper.get('name', keeper['model'])!r}"
         ),
+    }
+
+
+def _with_router_capabilities(
+    model: dict[str, Any], router: dict[str, Any], skipped: set[str]
+) -> dict[str, Any]:
+    """The model's capabilities, filled from the router's but for `skipped`."""
+    return {
+        **(model.get("capabilities") or {}),
+        **{
+            key: value
+            for key, value in router.items()
+            if value is not None and key not in skipped
+        },
     }
 
 
@@ -938,12 +928,9 @@ def _enrich_from_openrouter(models: list[dict[str, Any]]) -> list[dict[str, Any]
         if catalog_type == "text-candidate":
             merged = dict(model)
             merged["capabilities"] = {
-                **(model.get("capabilities") or {}),
-                **{
-                    key: value
-                    for key, value in router_capabilities.items()
-                    if value is not None and key not in {"text_generation", "adapter"}
-                },
+                **_with_router_capabilities(
+                    model, router_capabilities, {"text_generation", "adapter"}
+                ),
                 "text_generation": "candidate",
             }
             merged["catalog_type"] = "text-candidate"
@@ -956,20 +943,13 @@ def _enrich_from_openrouter(models: list[dict[str, Any]]) -> list[dict[str, Any]
         if not router_capabilities.get("output_modalities"):
             enriched.append(model)
             continue
+        skipped = {"adapter"}
+        if model.get("catalog_confidence") == "official":
+            skipped.add("text_generation")
         merged = dict(model)
-        merged["capabilities"] = {
-            **(model.get("capabilities") or {}),
-            **{
-                key: value
-                for key, value in router_capabilities.items()
-                if value is not None
-                and key != "adapter"
-                and not (
-                    key == "text_generation"
-                    and model.get("catalog_confidence") == "official"
-                )
-            },
-        }
+        merged["capabilities"] = _with_router_capabilities(
+            model, router_capabilities, skipped
+        )
         merged = classify_catalog_model(
             {key: value for key, value in merged.items() if key != "catalog_type"}
         )

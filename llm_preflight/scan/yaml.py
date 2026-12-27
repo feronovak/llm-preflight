@@ -409,8 +409,8 @@ def yaml_hits(text: str, known: set[str]) -> Iterator[Hit]:
         if value_due:  # what a value on a later line is indented beyond
             at_key = _key_column(code)
             if at_key is None and shape != line:  # a key that starts in a template
-                templated = _TEMPLATED_KEY.match(_without_comment(shape))
-                at_key = templated.start("key") if templated else None
+                leading = _TEMPLATED_KEY.match(_without_comment(shape))
+                at_key = leading.start("key") if leading else None
             if at_key is not None:
                 below = at_key
             elif (bare := _NO_VALUE.fullmatch(code)) and bare["mark"]:

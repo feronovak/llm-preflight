@@ -4441,3 +4441,14 @@ def test_longer_lifetime_is_marked_when_tokens_were_written(
     assert summary["cost_coverage"].get("unpriced_cache_lifetime_requests") == (
         1 if marked else None
     )
+
+
+def test_run_benchmark_refuses_unpriced_before_non_text():
+    with pytest.raises(ValueError, match="pricing coverage is incomplete"):
+        run_benchmark(
+            {
+                "prompt": "hi",
+                "models": [{"provider": "openai_compatible", "model": "jev-1"}],
+                "require_current_pricing": True,
+            }
+        )

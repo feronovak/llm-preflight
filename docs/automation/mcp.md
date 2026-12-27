@@ -446,7 +446,8 @@ file. A live run needs approval in one of two ways:
   A model gets the question anyway, which names its masked host when it is not
   its provider's own and the variable its `api_key_env` names when that is not
   the provider's default. A config that a run would refuse for its validation
-  fixtures or a missing prompt selection is refused without a question.
+  fixtures or a missing prompt selection is refused without a question, and so
+  is one for which no model is found or a model is not a text model.
 - **`confirm_paid_run: true`.** It starts the run without a question, so both
   models and `discovery` sources are held to
   [where keys may go](#where-keys-may-go). On

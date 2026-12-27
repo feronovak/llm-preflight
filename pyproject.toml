@@ -70,12 +70,10 @@ max-complexity = 15
 "llm_preflight/call_sites.py" = ["B905", "PLR0911", "PLR0912", "PLR0913", "PLR0915", "PLR0917"]
 "llm_preflight/catalog.py" = ["PERF203", "PERF401", "PLR0912"]
 "llm_preflight/change_plan.py" = ["B905"]
-"llm_preflight/cli.py" = ["PLR0912", "PLR0915", "PLR2004"]
+"llm_preflight/cli.py" = ["PLR0915", "PLR2004"]
 "llm_preflight/client.py" = ["C901", "PLR0911", "PLR0912", "PLR0915", "PLR2004"]
 "llm_preflight/commands/common.py" = ["PERF401", "PLR2004"]
-"llm_preflight/commands/init.py" = ["C901", "PLR0912", "PLR0915"]
 "llm_preflight/commands/pricing_refresh.py" = ["B905"]
-"llm_preflight/commands/run.py" = ["C901", "PLR0911", "PLR0912", "PLR0915"]
 "llm_preflight/compare.py" = ["PLR0911"]
 "llm_preflight/config.py" = ["C901", "PLR0912", "PLR0915"]
 "llm_preflight/contract_draft.py" = ["C901", "PERF401", "PLR0911", "PLR0912", "PLR0913", "PLR0915", "PLR0917", "PLR2004"]
@@ -113,8 +111,6 @@ module = [
   "llm_preflight.call_sites",
   "llm_preflight.catalog",
   "llm_preflight.client",
-  "llm_preflight.commands.init",
-  "llm_preflight.commands.run",
   "llm_preflight.compare",
   "llm_preflight.config",
   "llm_preflight.doctor",

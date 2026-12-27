@@ -11,6 +11,7 @@ import os
 import signal
 import sys
 import tempfile
+from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NoReturn
 
@@ -52,6 +53,33 @@ SMOKE_REQUEST: dict[str, Any] = {
     "max_output_tokens": 128,
     "provider_options": {"mistral": {"top_p": 1}},
 }
+
+
+# A refused argument combination: whether the arguments break it, and the error.
+# Rows are checked in order, so the first broken one is the error a user sees.
+Exclusion = tuple[Callable[[argparse.Namespace], object], str]
+
+# The run selection, which `gate` takes too.
+SELECTION_EXCLUSIONS: tuple[Exclusion, ...] = (
+    (
+        lambda args: args.migration_check and (args.tests or args.prompt_name),
+        "--migration-check cannot be combined with --tests or --prompt",
+    ),
+    (
+        lambda args: args.tests and args.prompt_name,
+        "--tests cannot be combined with --prompt",
+    ),
+)
+
+
+def refuse_exclusions(
+    parser: argparse.ArgumentParser,
+    args: argparse.Namespace,
+    exclusions: tuple[Exclusion, ...],
+) -> None:
+    for broken, text in exclusions:
+        if broken(args):
+            parser.error(text)
 
 
 def max_age_days(value: str) -> int:

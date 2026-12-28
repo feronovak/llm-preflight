@@ -6509,3 +6509,237 @@ def test_a_class_named_without_an_import_is_read_only_when_one_has_the_name(
         assert "name" in _schema(report)["properties"]["item"]["properties"]
     else:
         assert report["config"] is None
+
+
+_HEAD = "from pydantic import BaseModel\n"
+
+
+def _class(name, *lines, base="BaseModel"):
+    return f"class {name}({base}):\n" + "".join(f"    {line}\n" for line in lines)
+
+
+def _lines(size, line):
+    """Numbered copies of `line` until they hold `size` characters."""
+    found, held = [], 0
+    while held < size:
+        found.append(line.format(len(found)))
+        held += len(found[-1]) + 5
+    return found
+
+
+def _many_call_sites(size):
+    calls = _lines(size, "client.create(response_format=M)")
+    body = "".join(f"    {call}\n" for call in calls)
+    return f"{_HEAD}{_class('M', 'name: str')}def run(client):\n{body}"
+
+
+def _assignment_chain(size):
+    links = len(_lines(size, "a{0} = b{0}"))
+    body = "".join(f"    a{i + 1} = a{i}\n" for i in range(links))
+    return (
+        f"{_HEAD}{_class('M', 'name: str')}def run(client):\n"
+        f"    a0 = client.create(response_format=M)\n{body}"
+        f"    return M.model_validate_json(a{links})\n"
+    )
+
+
+def _reused_model(size):
+    inner = _class("Inner", *_lines(size // 2, "f{0}: str"))
+    return _HEAD + inner + _class("M", *_lines(size // 2, "g{0}: Inner"))
+
+
+def _doubling_models(count):
+    models = [_class(f"M{i}", f"x: M{i - 1}", f"y: M{i - 1}") for i in range(1, count)]
+    return _HEAD + _class("M0", "a: str") + "".join(models)
+
+
+def _shared_base(size):
+    base = _class("Base", *_lines(size // 3, "f{0}: str"))
+    fields = _lines(size // 3, "g{0}: C{0}")
+    children = "".join(_class(f"C{i}", "pass", base="Base") for i in range(len(fields)))
+    return _HEAD + base + children + _class("M", *fields)
+
+
+def _many_methods(size):
+    methods = _lines(size // 2, "def m{0}(self): pass")
+    inner = _class("Inner", "a: str", *methods)
+    return _HEAD + inner + _class("M", *_lines(size // 2, "g{0}: Inner"))
+
+
+def _large_enum(size):
+    values = _class("Color", *_lines(size // 2, 'V{0} = "v{0}"'), base="Enum")
+    model = _class("M", *_lines(size // 2, "g{0}: Color"))
+    return f"from enum import Enum\n{_HEAD}{values}{model}"
+
+
+def _takes_linear_time(tmp_path, assert_linear_time, build, target=None):
+    """Under 3x per doubling up to 40 KB, and under 1 s of CPU at 40 KB."""
+
+    def app(size):
+        root = tmp_path / str(size)
+        root.mkdir()
+        (root / "app.py").write_text(build(size))
+        return root
+
+    def run(root):
+        report = build_report(root, target and target(root))
+        json.dumps(report)
+        contract_draft.format_report(report)
+
+    assert_linear_time(run, app, size=40_000, times=8)
+    spent = []
+    for _ in range(3):
+        start = time.process_time()
+        run(tmp_path / "40000")
+        spent.append(time.process_time() - start)
+    assert min(spent) < 1
+
+
+def test_many_call_sites_in_one_function_take_linear_time(tmp_path, assert_linear_time):
+    _takes_linear_time(tmp_path, assert_linear_time, _many_call_sites)
+
+
+def test_a_long_assignment_chain_takes_linear_time(tmp_path, assert_linear_time):
+    _takes_linear_time(tmp_path, assert_linear_time, _assignment_chain)
+
+
+@pytest.mark.parametrize(
+    "build",
+    [
+        _reused_model,
+        lambda size: _doubling_models(size // 50),
+        _shared_base,
+        _many_methods,
+        _large_enum,
+    ],
+    ids=["reused", "doubling", "shared-base", "many-methods", "large-enum"],
+)
+def test_reused_nested_models_take_linear_time(tmp_path, assert_linear_time, build):
+    def last_model(root):
+        source = (root / "app.py").read_text()
+        return "app.py:" + source.rsplit("\nclass ", 1)[1].split("(")[0]
+
+    _takes_linear_time(tmp_path, assert_linear_time, build, last_model)
+
+
+def test_a_small_file_of_doubling_models_gives_a_bounded_draft(tmp_path):
+    source = _doubling_models(17)
+    (tmp_path / "app.py").write_text(source)
+
+    report = build_report(tmp_path, "app.py:M16")
+
+    assert len(source) < 800
+    assert len(json.dumps(report)) < 5_000_000
+    assert report["ok"] is True
+    left_out = [i for i in report["not_inferred"] if "too long" in i["reason"]]
+    lines = source.splitlines()
+    assert left_out
+    for note in left_out:
+        line = lines[int(note["source"].rpartition(":")[2]) - 1]
+        assert line.endswith(f": {note['construct']}"), note
+    path = tmp_path / "draft.json"
+    contract_draft.write_config(report, path, replace=False)
+    assert check_contract(load_config(path))["ok"] is True
+
+
+def _nested_models(count):
+    models = [_class(f"M{i}", "name: str", f"child: M{i - 1}") for i in range(1, count)]
+    return _HEAD + _class("M0", "name: str") + "".join(models)
+
+
+@pytest.mark.parametrize("count", [33, 200])
+def test_models_nested_past_the_limit_are_left_out_and_named(tmp_path, count):
+    (tmp_path / "app.py").write_text(_nested_models(count))
+
+    report = build_report(tmp_path, f"app.py:M{count - 1}")
+
+    schema, drafted = _schema(report), 1
+    while "child" in schema["properties"]:
+        schema, drafted = schema["properties"]["child"], drafted + 1
+    assert drafted == 32
+    assert [(i["construct"], i["reason"]) for i in report["not_inferred"]] == [
+        (f"M{count - 33}", "it is nested more than 32 models deep, so it is left out")
+    ]
+
+
+def _past_the_cap(tmp_path):
+    values = _class("Big", *(f"V{i} = {i}" for i in range(10_001)), base="Enum")
+    model = _class(
+        "M",
+        'model_config = ConfigDict(extra="forbid")',
+        "first: Big",
+        "inner: Inner",
+        "after: str",
+    )
+    (tmp_path / "app.py").write_text(
+        "from enum import Enum\nfrom pydantic import BaseModel, ConfigDict\n"
+        + values
+        + _class("Inner", "a: str")
+        + model
+    )
+    return build_report(tmp_path, "app.py:M")
+
+
+def test_a_model_with_a_field_past_the_cap_does_not_reject_extra_keys(tmp_path):
+    report = _past_the_cap(tmp_path)
+
+    assert "inner" not in _schema(report)["properties"]
+    assert "additionalProperties" not in _schema(report)
+
+
+def test_plain_fields_after_the_cap_are_still_drafted(tmp_path):
+    report = _past_the_cap(tmp_path)
+
+    assert _schema(report)["properties"]["after"] == {"type": "string"}
+    assert "after" in _schema(report)["required"]
+
+
+def test_a_reused_model_lists_its_validator_and_base_notes_at_each_use(tmp_path):
+    root = _app(
+        tmp_path,
+        """
+        from pydantic import BaseModel, field_validator
+        from elsewhere import Missing
+
+        class Item(Missing, BaseModel):
+            name: str
+
+            @field_validator("name")
+            def check(cls, value):
+                return value
+
+        class M(BaseModel):
+            first: Item
+            second: Item
+        """,
+    )
+
+    report = build_report(root, "app.py:M")
+
+    notes = [i["construct"] for i in report["not_inferred"]]
+    assert notes.count("Missing") == 2
+    assert notes.count("field_validator") == 2
+
+
+def test_the_parser_is_found_in_a_later_function(tmp_path):
+    root = _app(
+        tmp_path,
+        """
+        from pydantic import BaseModel
+
+        class M(BaseModel):
+            name: str
+
+        def first(client):
+            client.create(response_format=M)
+
+        def second(client):
+            reply = client.create(response_format=M)
+            return M.model_validate_json(reply)
+        """,
+    )
+
+    report = build_report(root)
+
+    consumer = report["config"]["prompts"][0]["validation"]["consumer"]
+    assert consumer == "raw_json"
